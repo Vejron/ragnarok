@@ -14,6 +14,7 @@ import { reliefPixels, type Pixels, type TerrainBuffers } from './terrainmesh'
 import { prepareTile, type PreparedTile } from './tileprep'
 import { buildTrees } from './trees'
 import { buildLines } from './lines'
+import { buildBaskets } from './baskets'
 import { buildGraves } from './graves'
 import { hasRock, stonesTexture } from './stones'
 import { shoreOf, type Shore } from './shore'
@@ -187,7 +188,7 @@ export function remeshTerrain(group: Group, buffers: TerrainBuffers) {
 /**
  * A prepared tile (`prepareTile`) as meshes: its terrain, roads and rails draped on it, its
  * buildings and bridges merged into one mesh with a colour a vertex, its trees, its fences,
- * walls and power lines, and its tombstones. Water is drawn
+ * walls and power lines, its tombstones and its disc golf baskets. Water is drawn
  * apart (`buildWater`). Only wrapping arrays, so it is cheap enough for the frame.
  */
 export function tileGroup(tile: Pick<TileData, 'cover' | 'detail' | 'trees' | 'lines' | 'graves' | 'stones' | 'water'>, ground: TileGround | null, prepared: PreparedTile): Group {
@@ -206,6 +207,7 @@ export function tileGroup(tile: Pick<TileData, 'cover' | 'detail' | 'trees' | 'l
   group.add(...buildLines(tile.lines, ground, undefined, prepared.lines))
   t = lap('group.lines', t)
   group.add(...buildGraves(tile.graves))
+  group.add(...buildBaskets(tile.trees))
   lap('group.graves', t)
   return group
 }

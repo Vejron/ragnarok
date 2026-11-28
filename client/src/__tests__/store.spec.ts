@@ -6,7 +6,7 @@ import type { Components } from '@/net/components.generated'
 
 /** A soldier at `x` metres facing `yaw` radians, as the wire has it. */
 const person = (x: number, yaw = 0): Components => ({
-  kind: { kind: 0 }, place: { x: Math.round(x * 100), y: 100, z: 0 }, heading: { yaw: Math.round(yaw * 1000) }, flags: { flags: 1, stance: 0 },
+  kind: { kind: 0 }, place: { x: Math.round(x * 100), y: 100, z: 0 }, heading: { yaw: Math.round(yaw * 1000) }, flags: { flags: 1, stance: 0, held: 0 },
 })
 const scene = (entries: [number, Components][]) => new Map(entries)
 const x = (sampled: Sampled | null) => sampled!.entity.place!.x
@@ -116,7 +116,7 @@ describe('Presenters', () => {
     store.push(10, scene([[7, person(0)], [8, person(1)]]), true)
     presenters.run(store.sampleAll(10), frame(10))
     // 8 falls over, and 7 goes out of range.
-    store.push(12, scene([[8, { ...person(1), flags: { flags: 0, stance: 0 } }]]), true)
+    store.push(12, scene([[8, { ...person(1), flags: { flags: 0, stance: 0, held: 0 } }]]), true)
     presenters.run(store.sampleAll(12), frame(12))
     presenters.run(store.sampleAll(13), frame(13))
     expect(standing.log).toEqual(['update 7', 'update 8', 'remove 8', 'remove 7'])

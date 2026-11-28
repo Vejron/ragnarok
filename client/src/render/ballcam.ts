@@ -33,9 +33,16 @@ export class BallCam {
   private heading: [number, number] = [0, -1]
   /** How much of the view is the ball camera's, 0..1. */
   private blend = 0
+  private behind = BEHIND
+  private above = ABOVE
 
-  /** Follows the ball just struck, which heads off along `yaw` (camera yaw: 0 looks down -z). */
-  start(yaw: number) {
+  /**
+   * Follows the ball just struck, which heads off along `yaw` (camera yaw: 0 looks down -z), from
+   * `behind` it and `above` it, metres: nearer for a disc thrown through the trees than for a drive.
+   */
+  start(yaw: number, behind = BEHIND, above = ABOVE) {
+    this.behind = behind
+    this.above = above
     this.following = true
     this.age = 0
     this.still = 0
@@ -91,8 +98,8 @@ export class BallCam {
         this.heading = [hx / length, hz / length]
       } else if ((this.still += dt) > SETTLED) this.following = false
     }
-    const want: Vec = [at[0] - this.heading[0] * BEHIND, 0, at[2] - this.heading[1] * BEHIND]
-    want[1] = Math.max(at[1] + ABOVE, groundAt(want[0], want[2]) + CLEARANCE)
+    const want: Vec = [at[0] - this.heading[0] * this.behind, 0, at[2] - this.heading[1] * this.behind]
+    want[1] = Math.max(at[1] + this.above, groundAt(want[0], want[2]) + CLEARANCE)
     if (!this.eye) this.eye = want
     else {
       const k = Math.min(1, dt * CHASE)

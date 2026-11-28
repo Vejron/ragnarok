@@ -4,7 +4,7 @@ import { span } from './spans'
 
 /** Mirrors `crates/shared/src/world.rs`. Coordinates are metres: +X east, +Z south, +Y up. */
 
-export const WORLD_VERSION = 46
+export const WORLD_VERSION = 47
 
 /** `Manifest::theme`, mirrors `crates/shared/src/world.rs`. */
 export const THEME_WINTER = 1
@@ -133,6 +133,8 @@ export const TREE_ROCK_SLAB = 8
 export const TREE_BUSH = 9
 /** A golf hole's flagstick and its cup. */
 export const TREE_FLAG = 10
+/** A disc golf basket: drawn by `render/baskets.ts`, not as a tree. */
+export const TREE_BASKET = 11
 
 /**
  * How an archetype's collider is sized and whether it can fall: `TREE_KINDS` in
@@ -469,6 +471,14 @@ export interface SkiTrail {
  * radians: the middle of its open mouth, how far its frame is turned (its +Z, out of the mouth onto the
  * store's car park, goes to `(sin, cos)`), and the height of its floor (`shared::dealer`).
  */
+/** A disc golf hole (`DiscHole` in `crates/shared/src/world.rs`), in metres: from any of its tees into any of its baskets. */
+export interface DiscHole {
+  number: number
+  par: number
+  tees: Point2[]
+  baskets: Point2[]
+}
+
 export interface Dealer {
   x: number
   z: number
@@ -557,6 +567,8 @@ export interface WorldData {
   fuelStations?: FuelStation[]
   /** The vehicle dealers (`Manifest::dealers`): a soldier by one buys a vehicle on the phone (DEALERS.md). */
   dealers?: Dealer[]
+  /** The disc golf holes (`Manifest::disc_golf`): a pad lies on every tee (DISC-GOLF.md). */
+  discGolf?: DiscHole[]
   /**
    * Which tiles of the square grid are part of the world, `grid × grid` row-major, or `null` when
    * every one is. Tiles outside it have no ground and are walled off.
@@ -671,7 +683,7 @@ export function trunkRadiusCm(kind: number, heightCm: number, crownCm: number): 
 const noCollision = (): CollisionMesh => ({ vertices: new Float32Array(), triangles: new Uint32Array() })
 
 export function decodeManifest(bytes: Uint8Array): WorldData {
-  const [version, frame, halfExtent, tileSize, spawns, tiles, groundCell, theme, lifts, openWater, busLines, riverTint, tintAll, fuelStations, dealers] = decode(bytes) as [number, [number, number, number], number, number, number[][], number[][], number, number, [number, number, number[][], number[], number[]][], boolean, [number[][], number[], number[][]][], [number, number, number], boolean, [[number, number], number, number][], [[number, number], number, number][]]
+  const [version, frame, halfExtent, tileSize, spawns, tiles, groundCell, theme, lifts, openWater, busLines, riverTint, tintAll, fuelStations, dealers, discGolf] = decode(bytes) as [number, [number, number, number], number, number, number[][], number[][], number, number, [number, number, number[][], number[], number[]][], boolean, [number[][], number[], number[][]][], [number, number, number], boolean, [[number, number], number, number][], [[number, number], number, number][], [number, number, number[][], number[][]][]]
   if (version !== WORLD_VERSION) throw new Error(`world version ${version}, expected ${WORLD_VERSION}`)
   const refs = tiles.map(([col, row, hash]) => ({ col: col!, row: row!, hash: hash! }))
   const grid = Math.max(1, Math.ceil((2 * halfExtent) / Math.max(tileSize, 1)))
@@ -695,6 +707,7 @@ export function decodeManifest(bytes: Uint8Array): WorldData {
     tintAll,
     fuelStations: fuelStations.map(([[x, z], yaw, base]) => ({ x: metres(x), z: metres(z), yaw: yaw / 1000, base: metres(base) })),
     dealers: dealers.map(([[x, z], yaw, base]) => ({ x: metres(x), z: metres(z), yaw: yaw / 1000, base: metres(base) })),
+    discGolf: discGolf.map(([number, par, tees, baskets]) => ({ number, par, tees: tees.map(point), baskets: baskets.map(point) })),
     inside,
     collision: noCollision(),
     bytes,

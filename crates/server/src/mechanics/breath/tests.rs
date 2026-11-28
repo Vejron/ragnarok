@@ -82,7 +82,7 @@ fn a_swimmer_cannot_fire_and_shows_no_gun() {
     let scene = game.replicated();
     let (_, me) = scene.iter().find(|(entity, _)| *entity == id).unwrap();
     let flags = me.flags.as_ref().unwrap();
-    assert_eq!(flags.flags & shared::protocol::FLAG_HELD_MASK, 0, "the gun is put away");
+    assert_eq!(flags.held, 0, "the gun is put away");
     assert_eq!(flags.stance, STANCE_SWIM);
 }
 

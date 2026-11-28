@@ -1,5 +1,7 @@
-import { Group, Material, Mesh, boxGeometry, cylinderGeometry, sphereGeometry, Vector3 } from '@ragnarok/engine'
+import { Group, Material, Mesh, boxGeometry, cylinderGeometry, sphereGeometry, Vector3, type Node } from '@ragnarok/engine'
 import { toonMaterial } from './toon'
+import { buildDisc, discBank, turned } from './disc'
+import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER } from '@/sim/items'
 
 /** `PROJECTILE_GRENADE`, `PROJECTILE_SHELL` and `PROJECTILE_CANNON` in codec.ts. */
 const GRENADE = 1
@@ -25,6 +27,24 @@ const CANNON_AP = 12
 const ROTARY = 13
 /** `PROJECTILE_AMV_BOMB`: a mortar carrier's bomb, drawn as the field mortar's. */
 const AMV_BOMB = 14
+/** `PROJECTILE_DISC_DRIVER` and `PROJECTILE_DISC_PUTTER`: disc golf discs. */
+const DISC_DRIVER = 15
+const DISC_PUTTER = 16
+const isDisc = (kind: number) => kind === DISC_DRIVER || kind === DISC_PUTTER
+
+/** A disc is drawn a little over its real size, so it can be followed in the air and found in the grass. */
+const DISC_SHOWN = 1.25
+/** How fast a disc in the air spins, rad/s. */
+const DISC_SPIN = 28
+/** A disc's nose follows this share of its climb or its fall. */
+const DISC_PITCH = 0.5
+
+/** How a disc is drawn: which way it last flew, how far it is tilted into its turn, and when that was. */
+interface DiscPose {
+  heading: number
+  bank: number
+  at: number
+}
 
 /** The projectiles in flight: a glowing missile or a tank shell pointed along its velocity, or a tumbling grenade. Their trails are `ProjectileTrails`. */
 export class Rockets {
@@ -59,7 +79,8 @@ export class Rockets {
   private readonly flareMaterial = new Material({ color: 0xfff6e0, lit: false, fog: false })
   private readonly canopy = cylinderGeometry(0.08, 0.7, 0.4, 10)
   private readonly canopyMaterial = toonMaterial({ color: 0xe8e4d8 })
-  private readonly meshes = new Map<number, Mesh>()
+  private readonly meshes = new Map<number, Node>()
+  private readonly discs = new Map<number, DiscPose>()
   private readonly kinds = new Map<number, number>()
   private readonly up = new Vector3(0, 1, 0)
 
@@ -70,6 +91,12 @@ export class Rockets {
       if (kind === GRENADE) mesh = new Mesh(this.ball, this.ballMaterial)
       else if (kind === ROUND_SHOT) mesh = new Mesh(this.roundShot, this.ironMaterial)
       else if (kind === GOLF_BALL) mesh = new Mesh(this.golfBall, this.golfMaterial)
+      else if (isDisc(kind)) {
+        // The disc spins inside a frame that follows its flight.
+        mesh = new Group()
+        mesh.add(buildDisc(kind === DISC_PUTTER ? ITEM_DISC_PUTTER : ITEM_DISC_DRIVER))
+        mesh.scale.setScalar(DISC_SHOWN)
+      }
       else if (kind === FLARE) {
         mesh = new Mesh(this.flare, this.flareMaterial)
         const canopy = new Mesh(this.canopy, this.canopyMaterial)
@@ -100,6 +127,10 @@ export class Rockets {
     }
     mesh.position.set(...position)
     if (kind === GOLF_BALL) return
+    if (isDisc(kind)) {
+      this.fly(id, mesh, velocity)
+      return
+    }
     if (kind === GRENADE) {
       mesh.rotation.x += 0.25
       return
@@ -122,12 +153,38 @@ export class Rockets {
     if (heading.lengthSq() > 1e-6) mesh.quaternion.setFromUnitVectors(this.up, heading.normalize())
   }
 
+  /**
+   * Turns disc `id` as it flies along `velocity`: flat to its flight with its nose a little up or down
+   * with it, tilted into the turn its flight is making (`discBank`), and spinning. Lying still it is flat.
+   */
+  private fly(id: number, mesh: Node, velocity: readonly [number, number, number]) {
+    const now = performance.now() / 1000
+    const [vx, vy, vz] = velocity
+    const level = Math.hypot(vx, vz)
+    const speed = Math.hypot(level, vy)
+    const pose = this.discs.get(id) ?? { heading: Math.atan2(-vx, -vz), bank: 0, at: now }
+    this.discs.set(id, pose)
+    const dt = Math.min(0.1, Math.max(0, now - pose.at))
+    pose.at = now
+    if (level > 0.5 && dt > 0) {
+      const heading = Math.atan2(-vx, -vz)
+      pose.bank = discBank(pose.bank, turned(pose.heading, heading) / dt, speed, dt)
+      pose.heading = heading
+    } else if (dt > 0) pose.bank = discBank(pose.bank, 0, 0, dt)
+    const pitch = speed > 0.5 ? Math.atan2(vy, level) * DISC_PITCH : 0
+    // Yaw first, then the nose, then the tilt: a positive tilt drops the right side, the frame's +X.
+    mesh.rotation.set(pitch, pose.heading, -pose.bank, 'YXZ')
+    const disc = mesh.children[0]!
+    if (speed > 0.5) disc.rotation.y -= DISC_SPIN * dt
+  }
+
   remove(id: number) {
     const mesh = this.meshes.get(id)
     if (!mesh) return
     mesh.removeFromParent()
     this.meshes.delete(id)
     this.kinds.delete(id)
+    this.discs.delete(id)
   }
 
   has(id: number) {
@@ -146,6 +203,28 @@ export class Rockets {
     return found
   }
 
+  /** The disc golf disc drawn nearest `at`, within `radius` metres, or null. */
+  nearestDisc(at: { readonly x: number; readonly y: number; readonly z: number }, radius: number): number | null {
+    let found: number | null = null
+    let best = radius
+    for (const [id, mesh] of this.meshes) {
+      if (!isDisc(this.kinds.get(id) ?? -1)) continue
+      const distance = Math.hypot(mesh.position.x - at.x, mesh.position.y - at.y, mesh.position.z - at.z)
+      if (distance < best) [found, best] = [id, distance]
+    }
+    return found
+  }
+
+  /** Every disc drawn: its id and where it is. */
+  *discsDrawn(): IterableIterator<[number, { readonly x: number; readonly y: number; readonly z: number }]> {
+    for (const [id, mesh] of this.meshes) if (isDisc(this.kinds.get(id) ?? -1)) yield [id, mesh.position]
+  }
+
+  /** The kind (`PROJECTILE_*`) projectile `id` is drawn as, or null when it is gone. */
+  kindOf(id: number): number | null {
+    return this.kinds.get(id) ?? null
+  }
+
   /** Where projectile `id` is drawn, or null when it is gone. */
   position(id: number): { readonly x: number; readonly y: number; readonly z: number } | null {
     return this.meshes.get(id)?.position ?? null
@@ -154,6 +233,7 @@ export class Rockets {
   dispose() {
     this.meshes.clear()
     this.kinds.clear()
+    this.discs.clear()
     this.body.dispose()
     this.material.dispose()
     this.slug.dispose()

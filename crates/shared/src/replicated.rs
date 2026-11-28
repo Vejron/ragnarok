@@ -329,8 +329,9 @@ replicated! {
     Motion { vy: i16 as cm, knock_x: i16 as cm, knock_z: i16 as cm }
 
     set 3 flags
-    /// `FLAG_*` bits and the `STANCE_*`. A vehicle has it only while its lamps (`FLAG_LAMP`) or its siren (`FLAG_SIREN`) are on, or once it is a wreck (`FLAG_WRECKED`).
-    Flags { flags: u8, stance: u8 }
+    /// `FLAG_*` bits, the `STANCE_*`, and the item in a soldier's hands (`ITEM_*`, 0 for none), so others
+    /// can draw it. A vehicle has it only while its lamps (`FLAG_LAMP`) or its siren (`FLAG_SIREN`) are on, or once it is a wreck (`FLAG_WRECKED`).
+    Flags { flags: u8, stance: u8, held: u8 }
 
     diff 4 orientation
     /// A vehicle's chassis as the x, y, z of a unit quaternion scaled by 32767, `w >= 0`.

@@ -726,6 +726,12 @@ fn main() -> Result<()> {
             let laid = shared::golf::Course { holes: laid.holes.into_iter().filter(|hole| inside(hole.tee) && inside(hole.cup)).collect(), ..laid };
             (!laid.holes.is_empty() || !laid.surfaces.is_empty()).then_some(laid)
         };
+        let disc_holes = {
+            let mapped = osm_import::osm_disc_golf::from(&data);
+            let laid = osm_import::osm_disc_golf::lay_out(&mapped, |lat, lon| place.frame.project(lat, lon));
+            eprintln!("disc golf: {} holes of {} lines, {} tees and {} baskets from OpenStreetMap", laid.len(), mapped.lines.len(), mapped.tees.len(), mapped.baskets.len());
+            laid
+        };
         let lifts = osm_import::osm_lifts::from(&data);
         let bus_stops: Vec<[f64; 2]> = if options.buses { osm_import::buslines::stops(&data).iter().map(|stop| place.frame.project(stop.lat, stop.lon)).collect() } else { Vec::new() };
         drop(data);
@@ -734,6 +740,12 @@ fn main() -> Result<()> {
         eprintln!("lifts: {} in the world", built.manifest.lifts.len());
         osm_import::fuel::lay(&mut built, &lots);
         eprintln!("fuel: {} stations in the world", built.manifest.fuel_stations.len());
+        let hardened = osm_import::osm_disc_golf::lay(&mut built, &disc_holes);
+        if let Some(first) = built.manifest.disc_golf.first() {
+            let (holes, tees, baskets) = (built.manifest.disc_golf.len(), built.manifest.disc_golf.iter().map(|hole| hole.tees.len()).sum::<usize>(), built.manifest.disc_golf.iter().map(|hole| hole.baskets.len()).sum::<usize>());
+            let (lat, lon) = place.frame.unproject(f64::from(first.tees[0][0]) / 100.0, f64::from(first.tees[0][1]) / 100.0);
+            eprintln!("disc golf: {holes} holes in the world, with {tees} tees and {baskets} baskets; {hardened} trees along them made solid; hole {}'s tee is at {lat:.6}, {lon:.6}", first.number);
+        }
         let parking = osm_import::dealer::parking(&osm, place.frame);
         let parks = parking.len();
         osm_import::dealer::lay(&mut built, parking);

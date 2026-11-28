@@ -15,7 +15,8 @@ import { mayPlace } from './sim/bricks'
 import { crewGun, vehicleDef } from './sim/vehicles'
 import { blockedAt, lookDir, spreadPixels } from './aimline'
 import { Meter, called } from './sim/golf'
-import { ITEM_DRIVER, ITEM_NONE, aimSpeedScale, effectiveSpread, fillsHands, itemDef, type ItemDef, type ItemSlot } from './sim/items'
+import { calledThrow } from './sim/disc'
+import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_NONE, aimSpeedScale, effectiveSpread, fillsHands, itemDef, type ItemDef, type ItemSlot } from './sim/items'
 import { backswingPhase, downswingPhase } from './render/golfclub'
 import { InputController, type PhoneApp } from './sim/input'
 import type { Character } from './render/character'
@@ -53,6 +54,7 @@ import { Debris } from './render/debris'
 import { Gore } from './render/gore'
 import { spatterCar } from './render/carblood'
 import { Ragdolls } from './sim/ragdoll'
+import { BasketChains } from './sim/chains'
 import { Surfaces, SURFACE_GRASS } from './sim/surface'
 import { Waters } from './sim/waters'
 import { Pickups } from './render/pickups'
@@ -75,6 +77,7 @@ import { GARDENS_FULL, GARDENS_LITE, Gardens } from './render/gardens'
 import { Stones } from './render/stones'
 import { AIM_DISTANCE_SCALE, DEFAULT_FOV, ON_FOOT_DISTANCE, ON_FOOT_HEIGHT, ON_FOOT_SHOULDER, Scene } from './render/scene'
 import { BallCam } from './render/ballcam'
+import { discColor } from './render/disc'
 import { ChaseCam } from './render/chase'
 import { PerfReadout } from './render/perf'
 import { clock, lap } from './spans'
@@ -82,7 +85,7 @@ import { LoadTracker, type LoadProgress } from './loading'
 import { bakeTreesAhead } from './render/treebake'
 import { Screenshots, type TiledBuilding } from './screenshot'
 import { LookWorker } from './render/lookworker'
-import { encodeHands, encodePhone, encodeRtc, KIND_AMV, KIND_CB90, KIND_MISSILE, KIND_PBV, KIND_SOLDIER, KIND_STRF, KIND_STRV, KIND_SUBMARINE, KIND_TANK, LIMB_ALL, LIMB_ARMS, LIMB_LEGS, THRUST_LOW_ROTOR, TURRET_ALT, TURRET_EMPTY } from './net/codec'
+import { PROJECTILE_DISC_PUTTER, encodeHands, encodePhone, encodeRtc, KIND_AMV, KIND_CB90, KIND_MISSILE, KIND_PBV, KIND_SOLDIER, KIND_STRF, KIND_STRV, KIND_SUBMARINE, KIND_TANK, LIMB_ALL, LIMB_ARMS, LIMB_LEGS, THRUST_LOW_ROTOR, TURRET_ALT, TURRET_EMPTY } from './net/codec'
 import { TankMusic } from './music'
 import { VoiceChat } from './voice'
 import { PlaneModel } from './render/plane'
@@ -125,7 +128,9 @@ import { Soldiers } from './entities/presenters/people'
 import { Riders, doorStep, seatFrame } from './entities/presenters/riders'
 import type { DoorStep } from './render/character'
 import { LiftRiders } from './entities/presenters/liftriders'
+import { TeePads } from './render/baskets'
 import { BusStops } from './render/busstops'
+import { ChainsView } from './render/chains'
 import { FuelStations } from './render/fuelstations'
 import { Dealers } from './render/dealers'
 import { fuelGauge } from './fuel'
@@ -153,7 +158,7 @@ import { WorldView } from './worldview'
 import type { GolfMeterView, HudStats } from './hud'
 import { Notices } from './notices'
 import { Scoreboard, sides } from './scoreboard'
-import { Blips, emergencyBlips, type Blip } from './blips'
+import { Blips, DISC_CLAIM_RADIUS, emergencyBlips, type Blip } from './blips'
 import { BackpackTracker } from './backpack'
 import { DeliveryTracker, money } from './deliveries'
 import { Bodies } from './bodies'
@@ -190,6 +195,9 @@ const SCOPED_MUZZLE_DROP = 0.08
 const SCOPE_JOLT = 0.2
 /** The crosshair's arms stand at least this far from its middle, px, however true the gun. */
 const MIN_CROSS_GAP = 3
+/** Behind a thrown disc and above it, metres: the camera follows it closer than a golf ball, among the trees. */
+const DISC_CAM_BEHIND = 4.5
+const DISC_CAM_ABOVE = 1.6
 /** How long a golf strike's name stays over the meter, ms. */
 const GOLF_CALL_MS = 1800
 /** Looking down a tank's sight is as slow as a rifle scope. */
@@ -407,6 +415,10 @@ export class Game {
   private firedBefore = false
   /** The golf swing meter, stepped by the same frames as the server's, and what the last strike was called and when. */
   private golf = new Meter()
+  /** The item the meter was last stepped for. */
+  private golfItem = 0
+  /** What the ball camera follows: the golf ball last struck, or the disc last thrown. */
+  private followed: 'ball' | 'disc' = 'ball'
   private golfCall: { text: string; at: number } | null = null
   /** Whether the last sampled input held crouch, for the local avatar. */
   private crouching = false
@@ -497,6 +509,10 @@ export class Game {
   private motor: SimMotor | null = null
   /** Knocked-down soldiers tumbling as ragdolls (KNOCKDOWN.md), once the world's physics is up. */
   private ragdolls: Ragdolls | null = null
+  /** The chains of the disc golf baskets near the player, swinging (DISC-GOLF.md), and their tees. */
+  private chains: BasketChains | null = null
+  private chainsView: ChainsView | null = null
+  private teePads: TeePads | null = null
   /** Where the local soldier is drawn this frame. */
   private localAt: readonly number[] | null = null
   /** Predicts the vehicle the local player drives. */
@@ -632,8 +648,18 @@ export class Game {
       fx: () => this.fxWorld, localId: () => this.localId, driving: () => this.driver?.driving ?? null,
       struckGolfBall: (id) => {
         this.blips.golfBall = id
+        this.followed = 'ball'
         if (this.held().item === ITEM_DRIVER) this.ballCam.start(this.input.yaw)
       },
+      threwDisc: (at) => {
+        // Their disc is the one seen near the hand: there already, or drawn a frame or two after.
+        this.blips.threwDisc(at.x, at.y, at.z, performance.now())
+        const flying = this.rocketModels.nearestDisc(at, DISC_CLAIM_RADIUS)
+        if (flying !== null) this.blips.sawDisc(flying, at.x, at.y, at.z, performance.now())
+        this.followed = 'disc'
+        if (this.held().item === ITEM_DISC_DRIVER) this.ballCam.start(this.input.yaw, DISC_CAM_BEHIND, DISC_CAM_ABOVE)
+      },
+      basketStruck: (at, velocity) => this.chains?.kick(at, velocity),
     })
     this.machines.add(new Smoke(world, this.vehicles, (id) => this.hullMarks.vents(id)))
     this.machines.add(new Slits(this.vehicles))
@@ -772,6 +798,12 @@ export class Game {
     this.scene.scene.add(this.dealers.root)
     this.motor = this.view.motor = motor
     this.ragdolls = new Ragdolls(motor)
+    this.teePads = new TeePads(world.discGolf ?? [])
+    this.scene.scene.add(this.teePads.root)
+    // Before the first tile is attached, so its baskets are known.
+    this.chains = this.view.baskets = new BasketChains(motor)
+    this.chainsView = new ChainsView(this.chains)
+    this.scene.scene.add(this.chainsView.mesh)
     this.driver = new VehicleDriver(motor)
     // A wall the driven vehicle breaks through is seen to break as it hits, not a round trip later.
     this.driver.onBreach = (holes) => this.view.rammed(holes)
@@ -1411,6 +1443,7 @@ export class Game {
     this.followClock(renderTick)
     this.liftView?.update(this.liftTick(now), eye, this.scene.scene.fog?.far ?? Infinity)
     this.busStops?.update(eye, this.scene.scene.fog?.far ?? Infinity, (x, z) => this.terrain?.sample(x, z) ?? null)
+    this.teePads?.update(eye, this.scene.scene.fog?.far ?? Infinity, (x, z) => this.terrain?.sample(x, z) ?? null)
     this.fuelStations?.update(eye, this.scene.scene.fog?.far ?? Infinity, nightAt(this.scene.phase), dt, this.vehicles.placed.values(), this.halo)
     this.dealers?.update(eye, this.scene.scene.fog?.far ?? Infinity, nightAt(this.scene.phase), dt, this.vehicles.placed.values(), this.halo)
 
@@ -1433,6 +1466,9 @@ export class Game {
     t = lap('frame.tiles', t)
     this.events.play(renderTick)
     this.flying.run(sampled, entityFrame)
+    // After the discs are placed, so the chains meet a disc where it is drawn.
+    this.chains?.update(this.scene.camera.position, this.rocketModels.discsDrawn(), dt)
+    this.chainsView?.update()
     this.events.drawBullets(renderTick)
     this.events.smokeBarrels(dt)
     this.drawAims(moment)
@@ -1738,7 +1774,11 @@ export class Game {
 
   /** Hands the on-foot view over to the ball camera while it follows a drive, easing between the two. */
   private followBall(yaw: number, pitch: number, dt: number) {
-    const ball = this.blips.golfBall === null ? null : this.rocketModels.position(this.blips.golfBall)
+    const id = this.followed === 'disc' ? this.blips.disc : this.blips.golfBall
+    // A disc just thrown may not be drawn yet: the camera waits for it rather than giving up.
+    const waiting = this.followed === 'disc' && this.blips.awaitingDisc(performance.now())
+    const here = this.localAt
+    const ball = id === null ? (waiting && here ? { x: here[0]!, y: here[1]!, z: here[2]! } : null) : this.rocketModels.position(id)
     const eye = this.scene.camera.position
     const look = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)]
     const view = this.ballCam.update(ball, [eye.x, eye.y, eye.z], [eye.x + look[0]! * 10, eye.y + look[1]! * 10, eye.z + look[2]! * 10], dt, (x, z) => this.scene.groundAt(x, z))
@@ -1755,10 +1795,13 @@ export class Game {
   /** The arcs of what is in hand or in the rack, and the ghost of the cube bricks in hand would place or dig. */
   private drawAims({ seat, view, ride, position, seated, able, item }: Moment) {
     this.arcs.update({
+      eye: this.scene.camera.position,
       // Open water is as good as the ground to a bomb rack: a seaplane afloat is down.
       motor: this.motor, arc: view?.arc ?? null, groundAt: (x, z) => Math.max(this.scene.groundAt(x, z), this.waters?.surfaceAt(x, z, this.waveClock) ?? NO_WATER),
       vehicle: seat && ride ? { model: this.vehicles.model(seat.vehicle), motion: this.vehicles.fx(seat.vehicle), bombs: ride.arms?.bombs ?? 0 } : null,
       grenade: !seated && able && item?.kind === 'grenade' ? { eye: [position[0]!, position[1]! + this.eyeHeight(), position[2]!], yaw: this.input.yaw, pitch: this.input.pitch } : null,
+      // A disc in hand shows where a full, pure throw would go, but not while the view is away following one.
+      disc: !seated && able && item?.kind === 'disc' && !this.ballCam.active ? { item: this.held().item, eye: [position[0]!, position[1]! + this.eyeHeight(), position[2]!], yaw: this.input.yaw, pitch: this.input.pitch, high: this.input.aimHeld } : null,
     })
     const brick = !seated && able && item?.kind === 'build' ? this.bricks.aim(position, this.input.yaw, this.input.pitch) : null
     const digging = this.input.aimHeld
@@ -1940,7 +1983,7 @@ export class Game {
       z: ride?.z ?? position[2],
       yaw: this.input.yaw,
       halfExtent: this.world?.halfExtent ?? 0,
-      blips: [...this.blips.view(now, this.localId, ride?.x ?? position[0]!, ride?.z ?? position[2]!, this.alliesInView(), MAP_SIDES), ...emergencyBlips(this.vehicles.placed.values()), ...this.golfBlip()],
+      blips: [...this.blips.view(now, this.localId, ride?.x ?? position[0]!, ride?.z ?? position[2]!, this.alliesInView(), MAP_SIDES), ...emergencyBlips(this.vehicles.placed.values()), ...this.golfBlip(), ...this.discBlip()],
       backpack: this.backpack.view(this.localId),
       delivery: this.deliveries.view(this.board.cashOf(this.localId)),
       phoneUp: this.input.phone !== null,
@@ -2029,9 +2072,22 @@ export class Game {
     return [{ x: at.x, z: at.z, color: '#ffffff', kind: 'ball', strength: 1 }]
   }
 
-  /** The golf meter for the HUD, while a club is in hand. */
+  /** The disc the player last threw, where it is drawn, until it is thrown again, taken out of a basket or lost. */
+  private discBlip(): Blip[] {
+    const id = this.blips.disc
+    const at = id === null ? null : this.rocketModels.position(id)
+    if (!at) {
+      this.blips.disc = null
+      return []
+    }
+    const putter = this.rocketModels.kindOf(id!) === PROJECTILE_DISC_PUTTER
+    return [{ x: at.x, z: at.z, color: `#${discColor(putter ? ITEM_DISC_PUTTER : ITEM_DISC_DRIVER).toString(16).padStart(6, '0')}`, kind: 'disc', strength: 1 }]
+  }
+
+  /** The swing meter for the HUD, while a club or a disc is in hand. */
   private golfView(now: number): GolfMeterView | null {
-    if (itemDef(this.held().item)?.kind !== 'club') return null
+    const kind = itemDef(this.held().item)?.kind
+    if (kind !== 'club' && kind !== 'disc') return null
     const call = this.golfCall && now - this.golfCall.at < GOLF_CALL_MS ? this.golfCall.text : null
     return { reading: this.golf.reading(), call }
   }
@@ -2047,14 +2103,18 @@ export class Game {
     // power fills, starting down as the marker runs back, and struck the frame the server strikes.
     // Moving on, or starting another swing, brings the view back from a ball being followed.
     if (frame.forward !== 0 || frame.strafe !== 0 || fresh) this.ballCam.stop()
-    if (item?.kind !== 'club' || !this.player.alive || this.seat) this.golf.reset()
+    // A disc is thrown on the same meter. Changing what is in hand lets go of a swing half made.
+    const swings = item?.kind === 'club' || item?.kind === 'disc'
+    if (slot.item !== this.golfItem) this.golf.reset()
+    this.golfItem = slot.item
+    if (!swings || !this.player.alive || this.seat) this.golf.reset()
     else {
       const me = this.avatars.local()
       const strike = this.golf.step(pressed)
       const reading = this.golf.reading()
       if (strike) {
         me.swing()
-        this.golfCall = { text: called(strike), at: now }
+        this.golfCall = { text: item.kind === 'disc' ? calledThrow(strike) : called(strike), at: now }
       } else if (reading) me.clubPose = reading.returning ? downswingPhase(1 - reading.marker / Math.max(reading.power, 1e-3)) : backswingPhase(reading.power)
       else me.clubPose = 0
     }

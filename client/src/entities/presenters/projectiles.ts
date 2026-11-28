@@ -5,7 +5,7 @@ import type { Rockets } from '@/render/rockets'
 import type { ProjectileTrails } from '@/render/trails'
 import type { FxWorld } from '@/render/tyres'
 import { rocketTrail } from '@/render/vehiclesmoke'
-import { PROJECTILE_BOMB, PROJECTILE_FLARE, PROJECTILE_GOLF_BALL, PROJECTILE_GRENADE, PROJECTILE_ROCKET } from '@/net/codec'
+import { PROJECTILE_BOMB, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_FLARE, PROJECTILE_GOLF_BALL, PROJECTILE_GRENADE, PROJECTILE_ROCKET } from '@/net/codec'
 import type { VehicleSounds } from '@/vehicleaudio'
 import type { Presenter, Frame } from '../presenter'
 import type { Sampled } from '../store'
@@ -64,10 +64,11 @@ export class Projectiles implements Presenter<Frame> {
     const { vx, vy, vz } = entity.velocity!
     const kind = entity.projectile!.kind
     // Nobody is named as a rocket's shooter: the map marks it as gunfire from where it was first seen.
-    // A golf ball is no gunfire.
+    // A golf ball is no gunfire, and nor is a disc: a disc new in the air may be the one the player just threw.
     if (!this.seen.has(id)) {
       this.seen.add(id)
-      if (kind !== PROJECTILE_GOLF_BALL) this.world.blips.fired(0, x, z, frame.now)
+      if (kind === PROJECTILE_DISC_DRIVER || kind === PROJECTILE_DISC_PUTTER) this.world.blips.sawDisc(id, x, y, z, frame.now)
+      else if (kind !== PROJECTILE_GOLF_BALL) this.world.blips.fired(0, x, z, frame.now)
       // A helicopter's rocket pods, a plane's bomb rack and a thrown grenade send no shot of their own:
       // a new one in the air is heard leaving.
       const launched = LAUNCHED[kind]

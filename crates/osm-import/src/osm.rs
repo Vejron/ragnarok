@@ -239,6 +239,16 @@ pub fn is_golf_node<T: Lookup + ?Sized>(tags: &T) -> bool {
     tag(tags, "golf") == Some("pin")
 }
 
+/// A way of the disc golf query: a hole's line from its tee to its basket.
+pub fn is_disc_golf_way<T: Lookup + ?Sized>(tags: &T) -> bool {
+    tag(tags, "disc_golf") == Some("hole")
+}
+
+/// A node of the disc golf query: a tee, a basket, or where a course is.
+pub fn is_disc_golf_node<T: Lookup + ?Sized>(tags: &T) -> bool {
+    matches!(tag(tags, "disc_golf"), Some("tee" | "basket")) || tag(tags, "leisure") == Some("disc_golf_course")
+}
+
 /// A node of the bus query: a bus stop.
 pub fn is_bus_stop<T: Lookup + ?Sized>(tags: &T) -> bool {
     tag(tags, "highway") == Some("bus_stop")
@@ -270,7 +280,7 @@ pub fn is_ski_relation<T: Lookup + ?Sized>(tags: &T) -> bool {
 
 /// Whether any pass wants this way.
 pub fn wants_way<T: Lookup + ?Sized>(tags: &T) -> bool {
-    is_main_way(tags) || is_water_way(tags) || is_golf_way(tags) || is_lift(tags) || is_nordic(tags) || crate::fuel::is_fuel(tags)
+    is_main_way(tags) || is_water_way(tags) || is_golf_way(tags) || is_disc_golf_way(tags) || is_lift(tags) || is_nordic(tags) || crate::fuel::is_fuel(tags)
 }
 
 /// Whether any pass wants this relation.
@@ -280,7 +290,7 @@ pub fn wants_relation<T: Lookup + ?Sized>(tags: &T) -> bool {
 
 /// Whether any pass wants this node.
 pub fn wants_node<T: Lookup + ?Sized>(tags: &T) -> bool {
-    is_golf_node(tags) || is_bus_stop(tags) || is_poi(tags)
+    is_golf_node(tags) || is_disc_golf_node(tags) || is_bus_stop(tags) || is_poi(tags)
 }
 
 /// Reads everything any pass wants in each of `pieces` (`[south, west, north, east]`): from a local

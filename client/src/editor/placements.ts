@@ -124,6 +124,8 @@ export const ITEM_KINDS: { item: number; name: string; count: number }[] = [
   { item: 13, name: 'AT rifle', count: 1 },
   { item: 14, name: 'Driver', count: 1 },
   { item: 15, name: 'Putter', count: 1 },
+  { item: 16, name: 'Driver disc', count: 1 },
+  { item: 17, name: 'Putter disc', count: 1 },
 ]
 
 /** The teams a bot can be put on, and the colour each is drawn in. */

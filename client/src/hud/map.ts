@@ -104,11 +104,11 @@ export function paintMap(g: CanvasRenderingContext2D, tiles: MapTiles, cx: numbe
   for (const blip of marks.blips) {
     let [bx, by] = at(blip.x, blip.z)
     const edge = 4 * scale
-    if (blip.kind === 'ball') {
-      // The player's golf ball: kept on the edge, the way to it, when it is off the map.
+    if (blip.kind === 'ball' || blip.kind === 'disc') {
+      // The player's golf ball or disc: kept on the edge, the way to it, when it is off the map.
       const inset = 7 * scale
       ;[bx, by] = [Math.max(inset, Math.min(width - inset, bx)), Math.max(inset, Math.min(height - inset, by))]
-      golfBall(g, bx, by, scale)
+      golfBall(g, bx, by, scale, blip.kind === 'disc' ? blip.color : '#ffffff')
       continue
     }
     if (bx < edge || by < edge || bx > width - edge || by > height - edge) continue
@@ -155,11 +155,11 @@ export function arrow(g: CanvasRenderingContext2D, x: number, y: number, turn: n
   g.restore()
 }
 
-/** A golf ball's mark: white, ringed dark so it shows on the paper's pale greens. */
-function golfBall(g: CanvasRenderingContext2D, x: number, y: number, scale: number) {
+/** A golf ball's mark, white, or a disc's in its own colour: ringed dark so it shows on the paper's pale greens. */
+function golfBall(g: CanvasRenderingContext2D, x: number, y: number, scale: number, fill: string) {
   g.beginPath()
   g.arc(x, y, 5 * scale, 0, Math.PI * 2)
-  g.fillStyle = '#ffffff'
+  g.fillStyle = fill
   g.fill()
   g.lineWidth = 2 * scale
   g.strokeStyle = INK_CSS

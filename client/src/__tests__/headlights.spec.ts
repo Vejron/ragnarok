@@ -38,7 +38,7 @@ const NOON = DAY_SECONDS * TICK_RATE
 const vehicle = (kind: number, x: number, { hp = 100, front = 0, lit = true } = {}): Components => ({
   kind: { kind }, place: { x: x * 100, y: 100, z: 0 }, orientation: { qx: 0, qy: 0, qz: 0 }, steer: { steer: 0, throttle: 0, spin: 0 }, health: { hp },
   ...(front ? { damage: { parts: [front, 0, 0, 0, 0, 0, 0, 0] } } : {}),
-  ...(lit ? { flags: { flags: FLAG_LAMP, stance: 0 } } : {}),
+  ...(lit ? { flags: { flags: FLAG_LAMP, stance: 0, held: 0 } } : {}),
 })
 const rider = (vehicle: number, seat: number): Components => ({ kind: { kind: 0 }, seated: { vehicle, seat, step: 0 } })
 
@@ -127,7 +127,7 @@ describe('headlights', () => {
     const heli = (yaw: number, lit = true): Components => ({
       kind: { kind: KIND_HELI }, place: { x: 0, y: 3000, z: 0 }, orientation: { qx: 0, qy: 0, qz: 0 }, steer: { steer: 0, throttle: 0, spin: 0 }, health: { hp: 100 },
       turret: { yaw: yaw * 1000, pitch: -300, shots: 0, range: 0, heat: 0, flags: 0 },
-      ...(lit ? { flags: { flags: FLAG_LAMP, stance: 0 } } : {}),
+      ...(lit ? { flags: { flags: FLAG_LAMP, stance: 0, held: 0 } } : {}),
     })
     store.push(MIDNIGHT, new Map([[1, heli(0)], [2, { ...heli(0, false), place: { x: 5000, y: 3000, z: 0 } }], [11, rider(1, 0)]]), true)
     const ahead = settle(MIDNIGHT)

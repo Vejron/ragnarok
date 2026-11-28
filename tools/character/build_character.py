@@ -1372,10 +1372,10 @@ def catmull(p0, p1, p2, p3, u):
     return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u)
 
 
-def golf_key(t):
+def golf_key(t, keys=None):
     """The hands, the club's way and the turn at phase `t`, through the keys on a smooth curve. The held
-    finish stays put."""
-    keys = GOLF_KEYS
+    finish stays put. `keys` for another swing on the same phases (`DISC_KEYS`)."""
+    keys = keys or GOLF_KEYS
     i = max(k for k in range(len(keys) - 1) if keys[k][0] <= t)
     (t1, h1, d1, b1), (t2, h2, d2, b2) = keys[i], keys[i + 1]
     u = (t - t1) / (t2 - t1)
@@ -1459,6 +1459,76 @@ def golf_swing(t):
     w, f = GOLF_TURN @ way, GOLF_TURN @ face
     golf_arm("L", GOLF_TURN @ (left - way * HAND_LEN * 0.5), pole_l, w, f)
     golf_arm("R", GOLF_TURN @ (right - way * HAND_LEN * 0.5), pole_r, w, f)
+
+
+# --------------------------------------------------------------------------------------------------
+# Disc golf: one backhand throw, on the golf swing's phases so the game scrubs it the same way
+# (`disc_throw`; `render/golfclub.ts` times both): the reach back as the throw is charged, to the top;
+# the pull across the chest to the release, where the swing has its impact; the follow-through, held,
+# and back to standing.
+#
+# The thrower stands side-on with their right shoulder to the target: the hips turn a quarter left, so
+# the target (the game's forward) is on their right. Positions below are in the thrower's own axes
+# before that turn: x their left, away from the target; -y their front; z up. The disc is pulled along a
+# straight, level line at chest height, as a backhand is.
+# --------------------------------------------------------------------------------------------------
+DISC_TURN = Matrix.Rotation(math.pi / 2, 3, "Z")
+DISC_BEND = 0.16
+DISC_KNEE = 0.2
+DISC_DROP = (HIP_Z - ANKLE_Z) * (1 - math.cos(DISC_KNEE))
+# Where the throwing hand rests with the disc, at the waist in front of the right hip.
+DISC_REST = Vector((-0.14, -0.30, 1.00))
+DISC_REST_WAY = Vector((-0.45, -0.9, 0.0))
+# (phase, the right wrist, the way from the hand to the disc's middle, the torso's turn about the spine).
+DISC_KEYS = [
+    (0.00, DISC_REST, DISC_REST_WAY, 0.0),
+    (0.14, Vector((0.02, -0.36, 1.10)), Vector((0.1, -1.0, 0.0)), 0.35),
+    (0.28, Vector((0.34, -0.36, 1.17)), Vector((0.6, -0.8, 0.0)), 0.9),
+    (GOLF_TOP, Vector((0.62, -0.26, 1.20)), Vector((0.95, -0.3, 0.0)), 1.35),
+    (0.49, Vector((0.10, -0.34, 1.21)), Vector((0.5, -0.85, 0.0)), 0.55),
+    (GOLF_IMPACT, Vector((-0.56, -0.30, 1.23)), Vector((-1.0, -0.15, 0.0)), -0.45),
+    (0.64, Vector((-0.52, 0.16, 1.30)), Vector((-0.6, 0.8, 0.1)), -1.15),
+    (GOLF_FINISH, Vector((-0.30, 0.30, 1.28)), Vector((0.1, 1.0, 0.1)), -1.5),
+    (GOLF_HOLD, Vector((-0.30, 0.30, 1.28)), Vector((0.1, 1.0, 0.1)), -1.5),
+    (1.00, DISC_REST, DISC_REST_WAY, 0.0),
+]
+
+
+def disc_throw(t):
+    hand, way, turn = golf_key(t, DISC_KEYS)
+    # Weight goes onto the rear foot (away from the target) in the reach back, and through onto the front.
+    back = math.sin(math.pi * min(1.0, t / GOLF_TOP) * 0.5) if t < GOLF_TOP else 0.0
+    through = ease((t - GOLF_TOP) / (GOLF_IMPACT - GOLF_TOP)) * (1 - ease((t - GOLF_HOLD) / (1 - GOLF_HOLD))) if t >= GOLF_TOP else 0.0
+    shift = 0.07 * back * (1 - through) - 0.09 * through if t < GOLF_TOP else 0.07 * (1 - through) - 0.09 * through
+    if t >= GOLF_HOLD:
+        shift = -0.09 * through
+    pose_loc("hips", DISC_TURN @ Vector((shift, 0, -DISC_DROP)))
+    pose_rot("hips", DISC_BEND, 0, math.pi / 2)
+    # The hips lead the shoulders through, the legs staying planted.
+    hips_turn = 0.5 * turn
+    pose_rot("spine", 0, 0, hips_turn * 0.6)
+    pose_rot("chest", 0.04, 0, turn - hips_turn * 0.6)
+    for side, spread in (("L", -0.14), ("R", 0.14)):
+        pose_rot(f"thigh_{side}", -DISC_BEND - DISC_KNEE, spread, 0)
+        pose_rot(f"shin_{side}", 2 * DISC_KNEE, 0, 0)
+        pose_rot(f"foot_{side}", -DISC_KNEE, 0, 0)
+    # The head turns away with the reach back, and is on the target from the pull on.
+    watching = -0.55 - 0.35 * turn
+    pose_rot("neck", 0.05, 0, watching)
+    pose_rot("head", 0.0, 0, watching)
+    bpy.context.view_layer.update()
+    # The throwing hand on the disc's rim: the disc lies flat, its middle out along the hand (`way`).
+    up = Vector((0, 0, 1))
+    way = (way - up * way.dot(up) * 0.5).normalized()
+    face = up.cross(way).normalized()
+    pole_r = DISC_TURN @ Vector((-0.2, 0.5, -0.9))
+    golf_arm("R", DISC_TURN @ (hand - way * HAND_LEN * 0.5), pole_r, DISC_TURN @ way, DISC_TURN @ face)
+    # The free hand: by the left hip, coming in to the chest as the pull turns the body through.
+    tucked = ease((t - GOLF_TOP) / (GOLF_IMPACT - GOLF_TOP)) * (1 - ease((t - GOLF_HOLD) / (1 - GOLF_HOLD))) if t >= GOLF_TOP else 0.0
+    left = Vector((0.26, -0.12, 0.92)).lerp(Vector((0.14, -0.26, 1.12)), tucked) + Vector((-0.06 * back, -0.08 * back, 0.04 * back))
+    down = Vector((0.1, -0.35, -1.0)).lerp(Vector((-0.5, -0.6, -0.4)), tucked).normalized()
+    pole_l = DISC_TURN @ Vector((0.5, 0.5, -0.6))
+    golf_arm("L", DISC_TURN @ left, pole_l, DISC_TURN @ down, DISC_TURN @ Vector((1, 0, 0)))
 
 
 # One crawl cycle, two pushes, at 60 fps.
@@ -1874,6 +1944,8 @@ def build_actions():
     CURRENT = "rifle"
     # Both hands on the club: whatever stance a club is held in.
     bake("golf_swing", 150, golf_swing, loop=False)
+    # One hand on the disc, the other free: whatever stance a disc is held in.
+    bake("disc_throw", 150, disc_throw, loop=False)
     # A zombie's own: its hands are empty, whatever stance it would have.
     bake("zombie_idle", 120, empty_handed(zombie_idle, 0.7))
     bake("zombie_walk", 60, empty_handed(zombie_walk, 0.7))
@@ -2589,6 +2661,8 @@ def preview_people(directory):
         "side": (Vector((6, 0, 0.9)), Vector((0, 0, 0.9))),
         "three": (Vector((-4, -5, 3.0)), Vector((0, 0, 0.85))),
         "lie": (Vector((-3.5, -4.0, 2.4)), Vector((0, -0.85, 0.2))),
+        # Straight down, forward (-Y) to the bottom of the picture: where the arms reach shows only here.
+        "top": (Vector((0, 0.01, 7.0)), Vector((0, 0, 0.9))),
     }
     target.animation_data_create()
     # The water's surface for the swimming clips (`SWIM_DEPTH`, 1.3 m over the origin), seen edge on
@@ -2612,7 +2686,7 @@ def preview_people(directory):
         ("swim_tread", 0.15, "front"),
     ]
     if STRIP:
-        shots = [(clip, i / 8, view) for clip in STRIP for view in ("side", "three") for i in range(8)]
+        shots = [(clip, i / 8, view) for clip in STRIP for view in ("side", "three", "front", "top") for i in range(8)]
     for body_obj in people_objects:
         name = body_obj.name[len("body_"):]
         for obj in people_objects:

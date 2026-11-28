@@ -62,7 +62,7 @@ describe('animal models', () => {
 describe('animal blood', () => {
   const frame = (now: number) => ({ tick: 0, dt: 1 / 60, now, localId: null })
   const deer = (more: Partial<Entity> = {}): { entity: Entity; velocity: [number, number] } => ({
-    entity: { kind: { kind: KIND_DEER }, place: { x: 1, y: 2, z: 3 }, heading: { yaw: 0 }, flags: { flags: 1, stance: 0 }, ...more } as Entity,
+    entity: { kind: { kind: KIND_DEER }, place: { x: 1, y: 2, z: 3 }, heading: { yaw: 0 }, flags: { flags: 1, stance: 0, held: 0 }, ...more } as Entity,
     velocity: [0, 0],
   })
   const struck = (count: number, amount: number) => ({ count, part: 0, amount, yaw: 0.5, x: 0, y: 0, z: 0 })
@@ -92,12 +92,12 @@ describe('animal blood', () => {
   it('falls and bleeds out when shot dead, and is torn into pieces by a blast', () => {
     const { animals, calls } = setup()
     animals.update(1, deer(), frame(0))
-    animals.update(1, deer({ flags: { flags: 1 | FLAG_DEAD, stance: 0 }, fell: { style: DEATH_BODY }, struck: struck(1, 60) }), frame(16))
+    animals.update(1, deer({ flags: { flags: 1 | FLAG_DEAD, stance: 0, held: 0 }, fell: { style: DEATH_BODY }, struck: struck(1, 60) }), frame(16))
     animals.update(2, deer(), frame(0))
-    animals.update(2, deer({ flags: { flags: 1 | FLAG_DEAD, stance: 0 }, fell: { style: DEATH_BLAST } }), frame(16))
+    animals.update(2, deer({ flags: { flags: 1 | FLAG_DEAD, stance: 0, held: 0 }, fell: { style: DEATH_BLAST } }), frame(16))
     expect(calls.fell).toEqual([[DEATH_BODY, 0], [DEATH_BLAST, 10]])
     // One already lying dead when first drawn is just lying there.
-    animals.update(3, deer({ flags: { flags: 1 | FLAG_DEAD, stance: 0 }, fell: { style: DEATH_BODY } }), frame(0))
+    animals.update(3, deer({ flags: { flags: 1 | FLAG_DEAD, stance: 0, held: 0 }, fell: { style: DEATH_BODY } }), frame(0))
     expect(calls.fell.length).toBe(2)
   })
 })

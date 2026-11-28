@@ -84,7 +84,7 @@ fn lay_balls(world: &mut World) {
 }
 
 /// What a score is called against the hole's par.
-fn called(strokes: u8, par: u8) -> &'static str {
+pub(super) fn called(strokes: u8, par: u8) -> &'static str {
     match i16::from(strokes) - i16::from(par) {
         _ if strokes == 1 => "a hole in one!",
         ..=-3 => "an albatross!",

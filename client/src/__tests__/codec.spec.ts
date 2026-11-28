@@ -69,7 +69,7 @@ describe('codec', () => {
             hotbar: { slots: [{ item: 2, count: 1, ammo: 17 }, { item: 0, count: 0, ammo: 0 }, { item: 3, count: 2, ammo: 0 }, { item: 0, count: 0, ammo: 0 }, { item: 0, count: 0, ammo: 0 }] },
           },
         },
-        { id: 7, cleared: 0, set: { place: { x: 0, y: 85, z: 100000 }, heading: { yaw: 0 }, motion: { vy: 0, knock_x: 0, knock_z: 0 }, flags: { flags: FLAG_GROUNDED | FLAG_DEAD, stance: 0 }, kind: { kind: 0 } } },
+        { id: 7, cleared: 0, set: { place: { x: 0, y: 85, z: 100000 }, heading: { yaw: 0 }, motion: { vy: 0, knock_x: 0, knock_z: 0 }, flags: { flags: FLAG_GROUNDED | FLAG_DEAD, stance: 0, held: 0 }, kind: { kind: 0 } } },
         {
           id: 10, cleared: 0,
           set: { place: { x: 300, y: 90, z: -2000 }, orientation: { qx: 0, qy: 700, qz: 0 }, steer: { steer: 32, throttle: -64, spin: 128 }, turret: { yaw: -700, pitch: 250, shots: 3, range: 1234, heat: 0, flags: TURRET_STOWED }, health: { hp: 250 }, kind: { kind: 2 },
@@ -78,7 +78,7 @@ describe('codec', () => {
         },
         { id: 12, cleared: 1 << 12, set: {} },
         // Someone sitting in the tank: no longer anywhere, but in their seat, looking about.
-        { id: 13, cleared: 1 << 0 | 1 << 2, set: { heading: { yaw: 900 }, flags: { flags: 4, stance: 0 }, seated: { vehicle: 12, seat: 1, step: 0 }, look: { pitch: -60 } } },
+        { id: 13, cleared: 1 << 0 | 1 << 2, set: { heading: { yaw: 900 }, flags: { flags: 4, stance: 0, held: 0 }, seated: { vehicle: 12, seat: 1, step: 0 }, look: { pitch: -60 } } },
       ],
       removed: [3, 11],
       shots: [

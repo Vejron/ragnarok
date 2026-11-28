@@ -121,6 +121,8 @@ pub struct ClientSim {
     cars: std::collections::BTreeMap<u32, u8>,
     /// Soldiers knocked down, tumbling as ragdolls among this world's scenery (KNOCKDOWN.md).
     ragdolls: Ragdolls,
+    /// The chains of the disc golf baskets near the player, swinging for show (DISC-GOLF.md).
+    chains: sim::chains::Chains,
 }
 
 #[wasm_bindgen]
@@ -129,7 +131,7 @@ impl ClientSim {
     #[wasm_bindgen(constructor)]
     pub fn new(manifest: &[u8]) -> Result<ClientSim, JsError> {
         let manifest = Manifest::decode(manifest).map_err(|e| error("decoding the manifest", e))?;
-        Ok(ClientSim { physics: Physics::streamed(&manifest), manifest, cars: Default::default(), ragdolls: Ragdolls::new() })
+        Ok(ClientSim { physics: Physics::streamed(&manifest), manifest, cars: Default::default(), ragdolls: Ragdolls::new(), chains: sim::chains::Chains::new() })
     }
 
     /// Adds tile `(col, row)` from its file's bytes, replacing it if it is already there. Its buildings
@@ -597,6 +599,61 @@ impl ClientSim {
         vec![x, y, z, qx, qy, qz, qw, vx, vy, vz, wx, wy, wz, motion.steer, motion.spin, tank, f32::from(firing), pose.steer]
     }
 
+    /// The flight of a full, pure throw of the disc `item` (`ITEM_DISC_*`) by someone whose eye is at
+    /// `(ex, ey, ez)`, looking along `yaw` and `pitch`, thrown high with `high`: the aiming arc. As
+    /// `[flying, x0, y0, z0, x1, …]`: where the disc is every `every` ticks and where it ends (lying
+    /// still, or in open water), and how many of those points come before it first lands or meets
+    /// something. Empty for an item that is no disc.
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(js_name = discPath)]
+    pub fn disc_path(&self, item: u8, ex: f32, ey: f32, ez: f32, yaw: f32, pitch: f32, high: bool, every: u32) -> Vec<f32> {
+        let Some(disc) = shared::items::disc(item) else { return Vec::new() };
+        let cast = |from: [f32; 3], dir: [f32; 3], max: f32| self.physics.cast_ray_normal(from, dir, max);
+        let strike = shared::golf::Strike { power: 1.0, curve: 0.0, mishit: false };
+        let flight = shared::disc_golf::release(&disc, [ex, ey, ez], yaw, pitch, strike, high, 0.0, &cast);
+        let (points, flying) = shared::disc_golf::path(&disc, flight, &cast, &|x, z| self.physics.water_level(x, z), every);
+        std::iter::once(flying as f32).chain(points.into_iter().flatten()).collect()
+    }
+
+    /// Hangs the chains of the basket `key`, standing on `(x, y, z)`, at rest.
+    #[wasm_bindgen(js_name = spawnChains)]
+    pub fn spawn_chains(&mut self, key: u32, x: f32, y: f32, z: f32) {
+        self.chains.spawn(key, [x, y, z]);
+    }
+
+    /// Takes down the chains of basket `key`.
+    #[wasm_bindgen(js_name = removeChains)]
+    pub fn remove_chains(&mut self, key: u32) {
+        self.chains.remove(key);
+    }
+
+    /// Where the disc among the chains is now; `on` false once none is.
+    #[wasm_bindgen(js_name = strikeChains)]
+    pub fn strike_chains(&mut self, x: f32, y: f32, z: f32, on: bool) {
+        self.chains.strike(on.then_some([x, y, z]));
+    }
+
+    /// A disc flying at `(vx, vy, vz)` m/s met the chains of basket `key` at `(x, y, z)`: they swing.
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(js_name = kickChains)]
+    pub fn kick_chains(&mut self, key: u32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32) {
+        self.chains.kick(key, [x, y, z], [vx, vy, vz]);
+    }
+
+    /// Runs every basket's chains on by `dt` seconds. Says whether any are moving.
+    #[wasm_bindgen(js_name = stepChains)]
+    pub fn step_chains(&mut self, dt: f32) -> bool {
+        self.chains.step(dt)
+    }
+
+    /// Writes where the points of basket `key`'s chains are into `out` (`chainFloats` of them, x, y, z
+    /// of each, chain by chain from the band down). False when its chains hang still, or are not hung:
+    /// there is nothing new to draw.
+    #[wasm_bindgen(js_name = chainPoints)]
+    pub fn chain_points(&self, key: u32, out: &mut [f32]) -> bool {
+        !self.chains.asleep(key) && self.chains.points(key, out)
+    }
+
     /// Whether the standing body fits with its centre at `(x, y, z)`.
     pub fn fits(&self, x: f32, y: f32, z: f32) -> bool {
         self.physics.character_fits([x, y, z])
@@ -609,6 +666,24 @@ impl ClientSim {
     pub fn cast_ray(&self, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, max: f32) -> Vec<f32> {
         self.physics.cast_ray_normal([ox, oy, oz], [dx, dy, dz], max).map_or_else(Vec::new, |(t, [nx, ny, nz])| vec![t, nx, ny, nz])
     }
+}
+
+/// Where the points of the chains of a disc golf basket standing on `(x, y, z)` hang at rest, as
+/// `ClientSim::chainPoints` gives them: `chain_ropes()` chains of `chain_points()` points each.
+#[wasm_bindgen(js_name = chainLayout)]
+pub fn chain_layout(x: f32, y: f32, z: f32) -> Vec<f32> {
+    sim::chains::layout([x, y, z])
+}
+
+/// The chains of a basket, and the points of each.
+#[wasm_bindgen(js_name = chainRopes)]
+pub fn chain_ropes() -> u32 {
+    sim::chains::CHAIN_ROPES as u32
+}
+
+#[wasm_bindgen(js_name = chainPointsEach)]
+pub fn chain_points_each() -> u32 {
+    sim::chains::CHAIN_POINTS as u32
 }
 
 /// A building cut into cells from its triangles (`carve_cut`): the corner of its grid, its size in

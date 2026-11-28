@@ -8,8 +8,8 @@ export interface Blip {
   z: number
   /** CSS colour. */
   color: string
-  /** An ally, shown while in view, someone who fired, the golf ball the player last struck, or a police car or an ambulance in view. */
-  kind: 'ally' | 'shot' | 'ball' | 'police' | 'ambulance'
+  /** An ally, shown while in view, someone who fired, the golf ball the player last struck or the disc they last threw, or a police car or an ambulance in view. */
+  kind: 'ally' | 'shot' | 'ball' | 'disc' | 'police' | 'ambulance'
   /** 1 when new, falling to 0 as it goes. */
   strength: number
 }
@@ -19,6 +19,9 @@ export const SHOT_MS = 4000
 export const MAX_SHOTS = 24
 /** A shot fired by nobody known (a shell or a rocket) this near the player is taken to be theirs. */
 export const OWN_SHOT_RADIUS = 10
+/** A disc first seen within this of where the player threw one (metres), this soon after (ms), is theirs. */
+export const DISC_CLAIM_RADIUS = 5
+export const DISC_CLAIM_MS = 600
 /** Shots this close together, by the same shooter, are one mark. */
 const SAME_MARK = 5
 
@@ -54,10 +57,39 @@ export class Blips {
   private shots: { shooter: number; x: number; z: number; at: number }[] = []
   /** The projectile id of the golf ball the player last struck, marked while it is about. */
   golfBall: number | null = null
+  /** The projectile id of the disc golf disc the player last threw, marked while it is about. */
+  disc: number | null = null
+  /** A throw of the player's whose disc has not been seen yet: where it left the hand, and until when (ms) a disc first seen near there is taken to be it. */
+  private thrown: { x: number; y: number; z: number; until: number } | null = null
 
   clear() {
     this.shots = []
     this.golfBall = null
+    this.disc = null
+    this.thrown = null
+  }
+
+  /**
+   * The player threw a disc from `(x, y, z)` at `now`. Its projectile may only be drawn a frame or two
+   * later, so the next disc first seen near there is theirs (`sawDisc`).
+   */
+  threwDisc(x: number, y: number, z: number, now: number) {
+    this.disc = null
+    this.thrown = { x, y, z, until: now + DISC_CLAIM_MS }
+  }
+
+  /** Whether a disc the player threw has yet to be seen, at `now`. */
+  awaitingDisc(now: number): boolean {
+    return this.thrown !== null && now <= this.thrown.until
+  }
+
+  /** Disc `id` was first drawn at `(x, y, z)` at `now`: the player's, if they have just thrown one from near there. Says whether it is. */
+  sawDisc(id: number, x: number, y: number, z: number, now: number): boolean {
+    const thrown = this.thrown
+    if (!thrown || now > thrown.until || Math.hypot(x - thrown.x, y - thrown.y, z - thrown.z) > DISC_CLAIM_RADIUS) return false
+    this.disc = id
+    this.thrown = null
+    return true
   }
 
   /** `shooter` fired from `(x, z)` at `now`; 0 when nobody is known, as for a shell or a rocket. */

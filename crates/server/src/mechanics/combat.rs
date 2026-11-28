@@ -1207,14 +1207,20 @@ fn use_item(world: &mut World, id: u32) {
                 super::building::use_bricks(world, id, buttons & BUTTON_ALT != 0);
             }
         }
-        ItemKind::Club => {
+        ItemKind::Club | ItemKind::Disc => {
             // The swing meter counts the golfer's own input frames, not ticks: a frame repeated for one
-            // that is late neither lets go of a swing nor runs its marker on.
+            // that is late neither lets go of a swing nor runs its marker on. A disc is thrown on the
+            // same meter.
             let seq = player.input.seq();
             if seq != player.hands.golf_seen {
                 player.hands.golf_seen = seq;
                 if let Some(strike) = player.hands.golf.step(pressed) {
-                    super::golf::swing(world, id, held.item, strike, buttons & BUTTON_ALT != 0);
+                    let high = buttons & BUTTON_ALT != 0;
+                    if item.kind == ItemKind::Disc {
+                        super::disc_golf::throw(world, id, held.item, strike, high);
+                    } else {
+                        super::golf::swing(world, id, held.item, strike, high);
+                    }
                 }
             }
         }

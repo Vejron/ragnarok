@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 105
+export const PROTOCOL_VERSION = 106
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -1742,6 +1742,125 @@ export const GOLF_BALL_TTL_TICKS = 300 * TICK_RATE
 
 /** Golf balls in the world at once. */
 export const MAX_GOLF_BALLS = 32
+
+/**
+ * Disc golf (`ITEM_DISC_DRIVER`, `ITEM_DISC_PUTTER`, `crate::disc_golf`). A disc falls at this share of
+ * `GRAVITY`, as a golf ball does, less what its wing carries.
+ */
+export const DISC_GRAVITY_SCALE = 0.5
+
+/**
+ * A disc's radius as it is drawn, and as it meets the ground and what stands on it, metres: it flies
+ * flat, so it is much thinner to the world than it is wide.
+ */
+export const DISC_RADIUS = 0.105
+export const DISC_CONTACT = 0.03
+
+/**
+ * A full throw's speed out of the hand, m/s, and how far above the look it leaves, radians: a flat
+ * throw's, the same for both discs, and each disc's with aim held, thrown high.
+ */
+export const DISC_DRIVER_SPEED = 24.0
+export const DISC_PUTTER_SPEED = 14.0
+export const DISC_LOFT = 0.12
+export const DISC_DRIVER_HIGH_LOFT = 0.5
+export const DISC_PUTTER_HIGH_LOFT = 0.55
+
+/**
+ * The speed along the ground (m/s) at which each disc's wing carries all its weight, and the most of
+ * its weight a wing ever carries: all of it, so a hard throw holds the line it left on.
+ */
+export const DISC_DRIVER_FLOAT = 17.0
+export const DISC_PUTTER_FLOAT = 14.0
+export const DISC_LIFT_MAX = 1.0
+
+/** Speed a disc loses to the air each second, for each (m/s)² it flies at. */
+export const DISC_DRIVER_DRAG = 0.008
+export const DISC_PUTTER_DRAG = 0.016
+
+/**
+ * A driver thrown at its full speed turns to the right by this, rad/s, less as it slows to
+ * `DISC_TURN_FROM` of that speed and not at all below; from there every disc fades to the left, by
+ * its fade (rad/s) when it has all but stopped.
+ */
+export const DISC_DRIVER_TURN = 0.06
+export const DISC_DRIVER_FADE = 0.35
+export const DISC_PUTTER_FADE = 0.12
+export const DISC_TURN_FROM = 0.8
+
+/**
+ * A throw let go off the meter's line is tilted: a full curve bends its flight by this much, rad/s,
+ * to the left let go early (a hyzer) and to the right let go late (an anhyzer).
+ */
+export const DISC_HYZER = 0.06
+
+/**
+ * A mishit wobbles: its wing carries this share of what it would, and the air drags it this many
+ * times harder. It also leaves this share of the loft it was thrown with.
+ */
+export const DISC_WOBBLE_LIFT = 0.4
+export const DISC_WOBBLE_DRAG = 2.5
+export const DISC_WOBBLE_LOFT = 0.5
+
+/**
+ * Landing, a disc keeps this share of its speed along the ground; sliding, the ground holds it back
+ * with this share of its weight; slower than `DISC_REST_SPEED` (m/s) where the slope cannot move it,
+ * it lies still. Off a trunk or a wall it keeps `DISC_KICK` of its speed and drops.
+ */
+export const DISC_SKID = 0.6
+export const DISC_SLIDE = 1.5
+export const DISC_REST_SPEED = 0.3
+export const DISC_KICK = 0.3
+
+/** Where a throw leaves the hand: this far below the eye and this far out along the throw, metres. */
+export const DISC_RELEASE_DROP = 0.45
+export const DISC_MUZZLE = 0.6
+
+/**
+ * A player this close (metres, along the ground) to their disc where it lies throws it from that lie:
+ * the throw counts on its card. And this close to a tee, a throw with no lie starts that hole.
+ */
+export const DISC_REACH = 2.0
+export const DISC_TEE_REACH = 3.0
+
+/**
+ * A disc into a basket's chains at up to this speed (m/s) drops into the tray; faster, it goes
+ * through them, keeping `DISC_CHAIN_KEEP` of its speed.
+ */
+export const DISC_CATCH_SPEED = 18.0
+export const DISC_CHAIN_KEEP = 0.3
+
+/**
+ * A disc that hits someone hurts them, by how hard it was going: this much at a driver's full speed
+ * or more (a revolver round's), and in proportion below. At `DISC_KNOCKDOWN_SPEED` (m/s) or faster it
+ * also knocks them off their feet, shoved `DISC_KNOCK_PUSH` m/s along its way.
+ */
+export const DISC_DAMAGE = 35
+export const DISC_KNOCKDOWN_SPEED = 15.0
+export const DISC_KNOCK_PUSH = 3.0
+
+/**
+ * A disc golf basket (`world::TREE_BASKET`), metres above its foot: the top of its band, the floor of
+ * its tray (the top of its solid part), and the top of its chains, which hang inside `BASKET_CHAINS_RADIUS`
+ * of its pole and are gathered `BASKET_CHAINS_FOOT` from it at the tray. The tray is `BASKET_RADIUS` wide
+ * and `BASKET_TRAY_DEPTH` deep, the band `BASKET_BAND_RADIUS` wide, and the pole `BASKET_POLE_RADIUS` thick.
+ */
+export const BASKET_HEIGHT = 1.34
+export const BASKET_TRAY = 0.67
+export const BASKET_CHAINS_TOP = 1.28
+export const BASKET_CHAINS_RADIUS = 0.27
+export const BASKET_CHAINS_FOOT = 0.06
+export const BASKET_RADIUS = 0.33
+export const BASKET_TRAY_DEPTH = 0.18
+export const BASKET_BAND_RADIUS = 0.29
+export const BASKET_POLE_RADIUS = 0.025
+
+/** A disc nobody has thrown for this long is gone; one in a basket, sooner. */
+export const DISC_TTL_TICKS = 900 * TICK_RATE
+export const DISC_HOLED_TTL_TICKS = 10 * TICK_RATE
+
+/** The longest flight the aiming arc follows, ticks. */
+export const DISC_PATH_TICKS = 15 * TICK_RATE
 
 /**
  * Speed of a ski lift's cable and its chairs, m/s: quicker than a real chair lift, so a ride up a

@@ -10,6 +10,7 @@ pub mod carve;
 pub mod consts;
 pub mod construct;
 pub mod dealer;
+pub mod disc_golf;
 pub mod facade;
 pub mod ghost;
 pub mod golf;

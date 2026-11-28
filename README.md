@@ -49,6 +49,7 @@ The docs are in [docs/](docs/).
 - [WRECKS.md](docs/WRECKS.md): a vehicle whose health is gone burns for three seconds while its crew gets out, then goes up as its kind does: a car thrown, a tank where it stands, a Titan falling away from the blow
 - [FUEL.md](docs/FUEL.md): vehicles burn fuel while a player drives them, leak it through a holed tank, fill up at the fuel stations of OpenStreetMap, and go home when left empty where nobody is near; each station has a drive-through wash that mends a car and loses the police
 - [DEALERS.md](docs/DEALERS.md): vehicle dealers at OpenStreetMap stores with big car parks, about one or two to a square kilometre: buy a car, a helicopter or a tank on the phone with your delivery cash, and it comes out of a carport against the store; drive one in through the door to sell it for a sixth, less for damage, while the police are not after you
+- [DISC-GOLF.md](docs/DISC-GOLF.md): disc golf on the courses of OpenStreetMap: a driver and a putter thrown on the golf swing's meter, with an arc showing the throw, played from where the disc lies into baskets whose chains are soft bodies
 - [DRONES.md](docs/DRONES.md): FPV and loitering drones
 - [GYRO-AIM.md](docs/GYRO-AIM.md): aiming on a phone by turning it
 - [BACKPACK.md](docs/BACKPACK.md): backpack mode

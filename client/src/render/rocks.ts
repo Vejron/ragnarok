@@ -1,5 +1,5 @@
 import { Color, Geometry, InstancedMesh, ShaderMaterial, type Material, icosphereGeometry, mat4 } from '@ragnarok/engine'
-import { TREE_BUSH, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, type Tree } from '@/world'
+import { TREE_BASKET, TREE_BUSH, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, type Tree } from '@/world'
 import { winter } from './season'
 import { shoreLevelAt, WET_HEIGHT, type Shore } from './shore'
 
@@ -255,7 +255,7 @@ function mossOf(trees: readonly Tree[], rocks: readonly Tree[]): number[] {
   const counts = new Map<number, number>()
   const key = (x: number, z: number) => (Math.floor(z / FOREST_CELL) + 32768) * 65536 + Math.floor(x / FOREST_CELL) + 32768
   for (const tree of trees) {
-    if (isRock(tree.kind) || tree.kind === TREE_BUSH) continue
+    if (isRock(tree.kind) || tree.kind === TREE_BUSH || tree.kind === TREE_BASKET) continue
     const k = key(tree.x, tree.z)
     counts.set(k, (counts.get(k) ?? 0) + 1)
   }

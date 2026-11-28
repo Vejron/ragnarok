@@ -11,7 +11,8 @@ import { PlaneModel } from '@/render/plane'
 import type { TrajectoryView } from '@/render/trajectory'
 import type { VehicleFx } from '@/render/tyres'
 import { PLANE_BOMB_MIN_HEIGHT } from '@/sim/consts'
-import { dropTrajectory, throwTrajectory } from '@/sim/grenade'
+import { discArc } from '@/sim/disc'
+import { dropTrajectory, throwTrajectory, type Trajectory } from '@/sim/grenade'
 import type { SimMotor } from '@/sim/motor'
 import type { SeatView } from '@/seats'
 
@@ -24,21 +25,52 @@ export interface Aim {
   vehicle: { model: VehicleModel | undefined; motion: VehicleFx | undefined; bombs: number } | null
   /** A grenade in hand, free to throw: where from, and the look. */
   grenade: { eye: [number, number, number]; yaw: number; pitch: number } | null
+  /** A disc golf disc in hand, free to throw: which, where from, the look, and whether it would be thrown high. */
+  disc: { item: number; eye: [number, number, number]; yaw: number; pitch: number; high: boolean } | null
   groundAt: (x: number, z: number) => number
+  /** Where the view is from: the arc's ribbon is turned to face it. */
+  eye: { readonly x: number; readonly y: number; readonly z: number }
 }
 
+/** A disc's arc is sampled every this many ticks, and worked out anew at most every this many frames. */
+const DISC_EVERY = 4
+const DISC_FRAMES = 2
+
 export class Arcs {
+  /** The disc's arc last worked out, what it was worked out for, and the frames since. */
+  private discKey = ''
+  private discPath: Trajectory | null = null
+  private discAge = 0
+
   constructor(private readonly trajectory: TrajectoryView, private readonly mortarArc: MortarArc) {}
 
-  update({ motor, arc, vehicle, grenade, groundAt }: Aim) {
+  update({ motor, arc, vehicle, grenade, disc, groundAt, eye }: Aim) {
     const castRay = (origin: [number, number, number], dir: [number, number, number], max: number) => motor!.castRay(origin, dir, max)
     const model = vehicle?.model
     const lob = motor && arc === 'mortar' && isLobGun(model) ? model : null
     this.mortarArc.set(lob ? this.mortarPath(lob, castRay) : null, lob?.lob.radius ?? 0)
     if (motor && arc === 'mortar') this.trajectory.set(null)
-    else if (motor && arc === 'bombs' && vehicle) this.trajectory.set(this.bombPath(vehicle, castRay, groundAt))
-    else if (motor && grenade) this.trajectory.set(throwTrajectory(castRay, grenade.eye, grenade.yaw, grenade.pitch))
+    else if (motor && arc === 'bombs' && vehicle) this.trajectory.set(this.bombPath(vehicle, castRay, groundAt), eye)
+    else if (motor && grenade) this.trajectory.set(throwTrajectory(castRay, grenade.eye, grenade.yaw, grenade.pitch), eye)
+    else if (motor && disc) this.trajectory.set(this.discArc(motor, disc), eye)
     else this.trajectory.set(null)
+    if (!disc) this.discKey = ''
+  }
+
+  /**
+   * Where a full, pure throw of the disc in hand would fly and come to lie. The whole flight is stepped
+   * for it (hundreds of rays), so it is kept while the aim stands still, and worked out anew at most
+   * every other frame while it moves.
+   */
+  private discArc(motor: SimMotor, disc: NonNullable<Aim['disc']>): Trajectory | null {
+    const key = `${disc.item}:${disc.high}:${disc.yaw.toFixed(3)}:${disc.pitch.toFixed(3)}:${disc.eye.map((v) => v.toFixed(1)).join(',')}`
+    this.discAge++
+    if (key !== this.discKey && (this.discKey === '' || this.discAge >= DISC_FRAMES)) {
+      this.discKey = key
+      this.discAge = 0
+      this.discPath = discArc(motor.discPath(disc.item, disc.eye, disc.yaw, disc.pitch, disc.high, DISC_EVERY))
+    }
+    return this.discPath
   }
 
   /** For a mortar's gunner: where a bomb fired now would land, from the tube's muzzle at its bomb's muzzle speed. */

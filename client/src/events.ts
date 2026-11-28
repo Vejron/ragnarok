@@ -12,7 +12,7 @@ import type { Blips } from '@/blips'
 import { HIT_DEER, HIT_KILL, HIT_ROOSTER, HIT_VEHICLE } from '@/feedback'
 import {
   PROJECTILE_BULLET, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_BULLET, WEAPON_CRASH, WEAPON_DRONE, WEAPON_EGG, WEAPON_FLARE, WEAPON_GRENADE, WEAPON_LASER, WEAPON_LAUNCHER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_MORTAR,
-  KIND_TITAN, MARK_GLANCE, MARK_HEAVY, MARK_PIERCED, MARK_SCUFF, MARK_VITAL, WEAPON_AP, WEAPON_BALL, WEAPON_CUP, WEAPON_GLASS, WEAPON_GOLF, WEAPON_SPLASH, WEAPON_PELLET, WEAPON_RICOCHET, WEAPON_ROCKET, WEAPON_SCRAPE, WEAPON_SHELL, WEAPON_SHOTGUN, WEAPON_SNIPER, WEAPON_TURRET, WEAPON_WRECK,
+  KIND_TITAN, MARK_GLANCE, MARK_HEAVY, MARK_PIERCED, MARK_SCUFF, MARK_VITAL, WEAPON_AP, WEAPON_BALL, WEAPON_BASKET, WEAPON_CUP, WEAPON_DISC, WEAPON_GLASS, WEAPON_GOLF, WEAPON_SPLASH, WEAPON_PELLET, WEAPON_RICOCHET, WEAPON_ROCKET, WEAPON_SCRAPE, WEAPON_SHELL, WEAPON_SHOTGUN, WEAPON_SNIPER, WEAPON_TURRET, WEAPON_WRECK,
   type BulletSpawn, type HullMark, type ShotEvent,
 } from '@/net/codec'
 import { CarModel } from '@/render/car'
@@ -108,6 +108,8 @@ function passing(from: readonly number[], to: readonly number[], ear: { x: numbe
   return Math.hypot(p[0] - ear.x, p[1] - ear.y, p[2] - ear.z) < CRACK_DISTANCE ? p : null
 }
 
+/** The speed (m/s) a basket's chains are struck at, along the way the disc that met them flew. */
+const BASKET_KICK_SPEED = 9
 /** How far from a club's head (metres) the ball it struck can be drawn when the swing is played. */
 const STRUCK_BALL_RADIUS = 2.5
 
@@ -141,6 +143,10 @@ export interface EventWorld {
   driving: () => number | null
   /** The local player struck golf ball `id`. */
   struckGolfBall: (id: number) => void
+  /** The local player threw a disc, which left their hand at `at`. */
+  threwDisc: (at: Vector3) => void
+  /** A disc flying at `velocity` (m/s) met a basket's chains, the middle of them at `at`. */
+  basketStruck: (at: Vector3, velocity: [number, number, number]) => void
 }
 
 /** How big a vehicle of `kind` is against a tank (1), for how far its marks reach and how it rocks: from its hull's size. */
@@ -452,6 +458,20 @@ export class Events {
       view.glassStruck(to.x, to.y, to.z)
     } else if (shot.weapon === WEAPON_CUP) {
       sounds.golfCup([to.x, to.y, to.z])
+    } else if (shot.weapon === WEAPON_DISC) {
+      // A disc thrown, from the hand. The local player's own throw started when the meter struck; the
+      // disc is theirs to follow on the map, and a drive by the camera.
+      if (shot.shooter !== local) avatars.of(shot.shooter)?.swing(true)
+      else this.world.threwDisc(to)
+      sounds.discThrow([to.x, to.y, to.z])
+    } else if (shot.weapon === WEAPON_BASKET) {
+      // A disc into a basket's chains: they ring, and swing the way it flew. A disc caught is slow
+      // enough for the server to have kept it, so the chains are given a putt's speed along its heading.
+      const flat = 1 - shot.dip
+      const drop = -Math.sqrt(Math.max(0, 1 - flat * flat))
+      const velocity: [number, number, number] = [-Math.sin(shot.yaw) * flat * BASKET_KICK_SPEED, drop * BASKET_KICK_SPEED, -Math.cos(shot.yaw) * flat * BASKET_KICK_SPEED]
+      this.world.basketStruck(to, velocity)
+      sounds.basketChains([to.x, to.y, to.z])
     } else if (shot.weapon === WEAPON_SPLASH) {
       // A round came down in open water: a tall column where it went in, whatever burst there.
       surroundings.watery(to, 1.6, 22)

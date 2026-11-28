@@ -4,7 +4,7 @@
 //! - How it moves: `Gravity`, a rocket `Motor`, a flare's `Sinks`.
 //! - What meeting something does, one of: `Strikes` (bursts on what it meets, a shell through the
 //!   armor it meets first), `Bounces` (a grenade or an egg), `Sticks` (a flare), `Rolls` (a golf
-//!   ball) or `Round` (a gun's bullet, which hurts what it meets).
+//!   ball), `Glides` (a disc golf disc) or `Round` (a gun's bullet, which hurts what it meets).
 //! - What bursting does: `Burst`, absent for what only goes out.
 //! - When it moves: at the end of `Combat`'s tick, the tick it is thrown or fired by hand, or with
 //!   `GunStage` at the start of `Gunnery`'s, before the vehicle guns fire.
@@ -19,8 +19,8 @@ use crate::entities::{Component, Transform, With};
 use crate::game::{Player, Strike, World};
 use shared::armor::Pen;
 use shared::consts::*;
-use shared::items::{FLARE_DRAG, FLARE_RADIUS, FLARE_SINK, Falloff, GRENADE_BLAST_RADIUS, GRENADE_BOUNCE, GRENADE_DAMAGE, GRENADE_KNOCK, GRENADE_RADIUS, def};
-use shared::protocol::{PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_GOLF_BALL, PROJECTILE_BOMB, PROJECTILE_BULLET, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_EGG, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, ShotEvent, WEAPON_AP, WEAPON_BALL, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_BULLET, WEAPON_EGG, WEAPON_GRENADE, WEAPON_MORTAR, WEAPON_RIFLE, WEAPON_ROCKET, WEAPON_ROTARY, WEAPON_SHELL, WEAPON_SPLASH};
+use shared::items::{Disc, disc, disc_of_projectile, FLARE_DRAG, FLARE_RADIUS, FLARE_SINK, Falloff, GRENADE_BLAST_RADIUS, GRENADE_BOUNCE, GRENADE_DAMAGE, GRENADE_KNOCK, GRENADE_RADIUS, def};
+use shared::protocol::{PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_GOLF_BALL, PROJECTILE_BOMB, PROJECTILE_BULLET, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_EGG, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, ShotEvent, WEAPON_AP, WEAPON_BALL, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_BULLET, WEAPON_EGG, WEAPON_GRENADE, WEAPON_MORTAR, WEAPON_RIFLE, WEAPON_ROCKET, WEAPON_ROTARY, WEAPON_SHELL, WEAPON_SPLASH};
 use shared::quant::to_cm;
 use std::collections::BTreeMap;
 
@@ -94,6 +94,19 @@ pub struct Rolls {
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct Spin(pub f32);
 
+/// A disc golf disc: it flies as `shared::disc_golf::step` says its `disc` does, bent by how it was let
+/// go (`curve`, a hyzer below zero and an anhyzer above), and lies where it comes to rest until it is
+/// thrown again (`DiscGolf`). It goes when its time runs out, into open water or out of the world.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Glides {
+    pub disc: Disc,
+    pub curve: f32,
+    /// Mishit: it wobbles and falls short.
+    pub wobbling: bool,
+    /// It has met a trunk, a wall or a basket's chains at speed: it only falls now.
+    pub tumbling: bool,
+}
+
 /// Of a golf ball's spin, what it keeps each tick it is on the ground.
 const SPIN_KEPT: f32 = 0.3;
 
@@ -163,6 +176,7 @@ pub fn register(ecs: &mut bevy_ecs::world::World) {
     ecs.register_component::<Sticks>();
     ecs.register_component::<Rolls>();
     ecs.register_component::<Spin>();
+    ecs.register_component::<Glides>();
     ecs.register_component::<Round>();
     ecs.register_component::<MountRound>();
     ecs.register_component::<Burst>();
@@ -298,6 +312,11 @@ fn prefab(kind: u8, round: Round, entity: &mut bevy_ecs::world::EntityWorldMut) 
         PROJECTILE_GOLF_BALL => {
             entity.insert((Gravity(GOLF_GRAVITY_SCALE), Rolls { radius: GOLF_BALL_RADIUS }));
         }
+        PROJECTILE_DISC_DRIVER | PROJECTILE_DISC_PUTTER => {
+            if let Some(disc) = disc(disc_of_projectile(kind)) {
+                entity.insert(Glides { disc, curve: 0.0, wobbling: false, tumbling: false });
+            }
+        }
         PROJECTILE_FLARE => {
             entity.insert((Gravity(1.0), Sinks { drag: FLARE_DRAG, max_sink: FLARE_SINK }, Sticks { radius: FLARE_RADIUS }));
         }
@@ -357,10 +376,10 @@ impl World {
 }
 
 /// How many projectiles are in flight; `kind` counts only those of one kind, and `None` all but the
-/// golf balls and the bullets, which are bounded on their own (by the guns' rates of fire and ranges). On the entities alone, so it can be asked while a
+/// golf balls, the discs (one to a player) and the bullets, which are bounded on their own (by the guns' rates of fire and ranges). On the entities alone, so it can be asked while a
 /// player is borrowed.
 pub fn count(entities: &crate::entities::Entities, kind: Option<u8>) -> usize {
-    entities.scan::<&Projectile, (), _>(|flying| flying.filter(|p| kind.map_or(p.kind != PROJECTILE_GOLF_BALL && p.kind != PROJECTILE_BULLET, |kind| p.kind == kind)).count()).unwrap_or(0)
+    entities.scan::<&Projectile, (), _>(|flying| flying.filter(|p| kind.map_or(!matches!(p.kind, PROJECTILE_GOLF_BALL | PROJECTILE_BULLET | PROJECTILE_DISC_DRIVER | PROJECTILE_DISC_PUTTER), |kind| p.kind == kind)).count()).unwrap_or(0)
 }
 
 /// Moves every projectile of `stage` one tick, in id order, and carries out what each meets.
@@ -375,6 +394,8 @@ pub fn step(world: &mut World, dt: f32, stage: Stage) {
             step_round(world, id, dt);
         } else if let Some(rolls) = entities.get::<Rolls>(id).copied() {
             step_rolling(world, id, dt, rolls);
+        } else if let Some(glides) = entities.get::<Glides>(id).copied() {
+            step_gliding(world, id, dt, glides);
         } else if let Some(bounces) = entities.get::<Bounces>(id).copied() {
             step_bouncing(world, id, dt, bounces);
         } else if let Some(sticks) = entities.get::<Sticks>(id).copied() {
@@ -730,6 +751,38 @@ fn step_rolling(world: &mut World, id: u32, dt: f32, rolls: Rolls) {
                 break;
             }
         }
+    }
+    // Into open water: gone, with a splash.
+    if let Some(level) = world.physics.water_level(s.position[0], s.position[2])
+        && s.position[1] < level
+    {
+        let [x, _, z] = s.position.map(to_cm);
+        world.shots.push(ShotEvent { shooter: s.owner, weapon: WEAPON_SPLASH, x, y: to_cm(level), z, yaw: SHOT_NO_YAW, dip: SHOT_NO_DIP });
+        world.entities.despawn(id);
+        return;
+    }
+    write(world, id, &s);
+}
+
+/// A disc golf disc: glides, lands and skids to where it lies, and is lost in open water.
+fn step_gliding(world: &mut World, id: u32, dt: f32, glides: Glides) {
+    let Some(mut s) = read(world, id) else { return };
+    s.ttl = s.ttl.saturating_sub(1);
+    if s.ttl == 0 || s.position[1] < KILL_Y {
+        world.entities.despawn(id);
+        return;
+    }
+    // Lying where it landed, it stays put: no work at all.
+    if s.velocity == [0.0; 3] {
+        write(world, id, &s);
+        return;
+    }
+    let mut flight = shared::disc_golf::Flight { position: s.position, velocity: s.velocity, curve: glides.curve, wobbling: glides.wobbling, tumbling: glides.tumbling };
+    let physics = &world.physics;
+    shared::disc_golf::step(&glides.disc, &mut flight, dt, &|from, dir, max| physics.cast_ray_normal(from, dir, max));
+    (s.position, s.velocity) = (flight.position, flight.velocity);
+    if flight.tumbling != glides.tumbling {
+        world.entities.insert(id, Glides { tumbling: flight.tumbling, ..glides });
     }
     // Into open water: gone, with a splash.
     if let Some(level) = world.physics.water_level(s.position[0], s.position[2])

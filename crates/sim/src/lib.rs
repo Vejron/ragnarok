@@ -23,6 +23,7 @@ use shared::world::{ObjId, SkiTrail, WorldFile};
 use std::collections::HashMap;
 
 pub mod cells;
+pub mod chains;
 pub mod fences;
 pub mod waters;
 mod ragdoll;

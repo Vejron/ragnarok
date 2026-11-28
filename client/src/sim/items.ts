@@ -36,9 +36,12 @@ export const ITEM_AT_RIFLE = 13
 /** Golf clubs: hold fire to charge a swing, let go to hit the ball at your feet. Aim held pitches the driver high. */
 export const ITEM_DRIVER = 14
 export const ITEM_PUTTER = 15
+/** Disc golf discs: thrown on the golf swing's meter, and never used up. The driver flies far; the putter short and straight. */
+export const ITEM_DISC_DRIVER = 16
+export const ITEM_DISC_PUTTER = 17
 /** Skis: used, they go on or off when standing about. Worn whatever is in hand. */
 
-export type ItemKind = 'gun' | 'grenade' | 'heal' | 'drone' | 'flare' | 'build' | 'launcher' | 'club'
+export type ItemKind = 'gun' | 'grenade' | 'heal' | 'drone' | 'flare' | 'build' | 'launcher' | 'club' | 'disc'
 
 export interface ItemDef {
   name: string
@@ -101,6 +104,8 @@ const PRESENTATION: Record<number, Presentation> = {
   [ITEM_AT_RIFLE]: { stance: 'rifle', sound: 'sniper' },
   [ITEM_DRIVER]: { stance: 'hold', sound: 'rifle' },
   [ITEM_PUTTER]: { stance: 'hold', sound: 'rifle' },
+  [ITEM_DISC_DRIVER]: { stance: 'hold', sound: 'rifle' },
+  [ITEM_DISC_PUTTER]: { stance: 'hold', sound: 'rifle' },
 }
 
 /** The server's rows, as the generated table has them. */

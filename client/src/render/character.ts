@@ -10,7 +10,8 @@ import { buildBackpack } from './backpack'
 import { buildParcel } from './parcel'
 import { Headlamp } from './headlamp'
 import { POLE_REACH, SOLE_DROP, buildPole, buildSki } from './skigear'
-import { buildClub, swingLength, swingPhase } from './golfclub'
+import { buildDisc } from './disc'
+import { IMPACT_PHASE, TOP_PHASE, buildClub, swingLength, swingPhase } from './golfclub'
 import { smoothstep } from '@/math'
 import { Feet, Follow, Grip, Inertia, Sway } from './ik'
 import { assetUrl } from '@/assets'
@@ -449,6 +450,13 @@ class Targets extends Map<string, number> {
 
 const AXIS_X = new Vector3(1, 0, 0)
 const AXIS_Y = new Vector3(0, 1, 0)
+/**
+ * Where a disc lies in the right hand bone's frame, and how it is turned there (radians about the
+ * bone's X, Y and Z): gripped by its rim, its middle out along the fingers (the bone's +Y), and flat
+ * across the palm, as `disc_throw` in `tools/character/build_character.py` keeps the hand level.
+ */
+const DISC_IN_HAND: [number, number, number] = [0, 0.13, 0]
+const DISC_TURNED: [number, number, number] = [Math.PI / 2, 0, 0]
 const AXIS_Z = new Vector3(0, 0, 1)
 /**
  * The bones a wound can be pinned to, each with the bone at its far end: the segment between them is
@@ -657,6 +665,9 @@ export class Character {
   /** The golf club in its right hand, made when it first holds one, and which club that is. */
   private club: Group | null = null
   private clubItem = 0
+  /** The disc golf disc in its right hand, likewise; it is out of the hand from the throw's release until the throw is over. */
+  private disc: Group | null = null
+  private discItem = 0
   /** The `golf_swing` phase the club is held at while the swing is made on the meter; seconds into a swing (-1 for none), and the phase it was struck from. */
   private clubHeld = 0
   private swingTime = -1
@@ -1074,8 +1085,12 @@ export class Character {
     // With a club, standing still is standing over the ball; a swing is played out wherever it goes.
     this.swingOn(dt)
     const golfing = this.golfer && !crouching && !prone
-    const addressing = golfing ? (this.swingTime >= 0 ? 1 : 1 - moving) : 0
-    targets.set('golf_swing', standing * addressing)
+    // A disc is carried as anything else is until the throw is being made: only then is the thrower side-on.
+    const throwing = this.thrower
+    const addressing = golfing ? (this.swingTime >= 0 ? 1 : throwing ? (this.clubHeld > 0 ? 1 : 0) : 1 - moving) : 0
+    targets.set('golf_swing', throwing ? 0 : standing * addressing)
+    targets.set('disc_throw', throwing ? standing * addressing : 0)
+    if (this.disc) this.disc.visible = throwing && !this.handsUp && !this.onSkis && !(this.swingTime >= 0 && this.golfPhase >= IMPACT_PHASE)
     this.golf = chase(this.golf, standing * addressing, BLEND_RATE, dt)
     set('idle', standing * (1 - moving) * (1 - addressing) * (1 - landing))
     set('jump_land', standing * (1 - moving) * (1 - addressing) * landing)
@@ -1159,7 +1174,7 @@ export class Character {
       else if (base === 'jump_air') action.time = (this.idleTime / (idle?.clip.duration ?? 1)) * action.clip.duration
       else if (base === 'freefall' || base === 'chute') action.time = this.clock % action.clip.duration
       else if (base === 'getup_back' || base === 'getup_front') action.time = Math.min(1, (this.rising?.time ?? GETUP_TIME) / GETUP_TIME) * action.clip.duration
-      else if (base === 'golf_swing') action.time = this.golfPhase * action.clip.duration
+      else if (base === 'golf_swing' || base === 'disc_throw') action.time = this.golfPhase * action.clip.duration
       else if (base === 'swim_tread' || base === 'dive_idle') action.time = this.clock % action.clip.duration
       else if (base === 'swim_fwd' || base === 'dive_fwd') action.time = this.swimPhase * action.clip.duration
       else if (base === 'zombie_idle') action.time = this.clock % action.clip.duration
@@ -1933,10 +1948,14 @@ export class Character {
     this.recoil = RECOIL_KICK
   }
 
-  /** Swings the golf club in hand through; call when this player strikes. */
-  swing() {
+  /**
+   * Swings the golf club in hand through, or throws the disc in hand; call when this player strikes.
+   * `fromTop` for a swing first heard of as it strikes (another player's throw, whose disc is already in
+   * the air): it is played from the top, with no wind-up.
+   */
+  swing(fromTop = false) {
     if (this.swingTime >= 0 && this.swingTime < 0.3) return
-    this.swungFrom = this.clubHeld > 0 ? this.golfPhase : 0
+    this.swungFrom = this.clubHeld > 0 ? this.golfPhase : fromTop ? TOP_PHASE : 0
     this.swingTime = 0
     this.clubHeld = 0
   }
@@ -1946,9 +1965,15 @@ export class Character {
     if (this.swingTime < 0) this.clubHeld = phase
   }
 
-  /** Whether it holds a golf club as one: on its feet, not on skis. */
+  /** Whether it holds a golf club or a disc as one: on its feet, not on skis. */
   private get golfer() {
-    return itemDef(this.item)?.kind === 'club' && !this.onSkis && !this.handsUp
+    const kind = itemDef(this.item)?.kind
+    return (kind === 'club' || kind === 'disc') && !this.onSkis && !this.handsUp
+  }
+
+  /** Whether what it would swing is a disc, to throw. */
+  private get thrower() {
+    return itemDef(this.item)?.kind === 'disc'
   }
 
   /** Moves the swing on: the clip's phase from the charge, or from how far the swing has got. */
@@ -1992,6 +2017,19 @@ export class Character {
       this.clubHeld = 0
     }
     if (this.club) this.club.visible = golf && !this.handsUp && !this.onSkis
+    const throws = itemDef(this.item)?.kind === 'disc'
+    if (throws && this.discItem !== this.item && this.gunHand) {
+      this.disc?.removeFromParent()
+      // Gripped by its rim: flat across the palm, its middle out past the fingers.
+      this.disc = buildDisc(this.item)
+      this.disc.position.set(...DISC_IN_HAND)
+      this.disc.rotation.set(...DISC_TURNED)
+      this.gunHand.add(this.disc)
+      this.discItem = this.item
+      this.swingTime = -1
+      this.clubHeld = 0
+    }
+    if (this.disc) this.disc.visible = throws && !this.handsUp && !this.onSkis
   }
 
   /** Drawn as a zombie (`KIND_ZOMBIE`): rags, grey-green skin, and its own clips standing and walking. */

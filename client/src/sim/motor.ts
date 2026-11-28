@@ -338,6 +338,44 @@ export class SimMotor {
   }
 
   /**
+   * The flight of a full, pure throw of the disc `item` from `eye`, looking along `yaw` and `pitch`,
+   * thrown high with `high` (`shared::disc_golf::path`, the server's own): `[flying, x0, y0, z0, …]`,
+   * a point every `every` ticks and where it comes to lie. Empty for an item that is no disc.
+   */
+  discPath(item: number, eye: Vec3, yaw: number, pitch: number, high: boolean, every: number): Float32Array {
+    return timed(() => this.sim.discPath(item, eye[0], eye[1], eye[2], yaw, pitch, high, every))
+  }
+
+  /** Hangs the chains of disc golf basket `key`, standing on `foot`, at rest (`crates/sim/src/chains.rs`). */
+  spawnChains(key: number, foot: Vec3) {
+    this.sim.spawnChains(key, foot[0], foot[1], foot[2])
+  }
+
+  removeChains(key: number) {
+    this.sim.removeChains(key)
+  }
+
+  /** Where the disc among the chains is now, or null once none is. */
+  strikeChains(at: Vec3 | null) {
+    this.sim.strikeChains(at?.[0] ?? 0, at?.[1] ?? 0, at?.[2] ?? 0, at !== null)
+  }
+
+  /** A disc flying at `velocity` (m/s) met the chains of basket `key` at `at`. */
+  kickChains(key: number, at: Vec3, velocity: Vec3) {
+    this.sim.kickChains(key, at[0], at[1], at[2], velocity[0], velocity[1], velocity[2])
+  }
+
+  /** Runs every basket's chains on by `dt` seconds. Whether any are moving. */
+  stepChains(dt: number): boolean {
+    return timed(() => this.sim.stepChains(dt))
+  }
+
+  /** Writes where the points of basket `key`'s chains are into `out`. False when they hang still or are not hung: nothing new to draw. */
+  chainPoints(key: number, out: Float32Array): boolean {
+    return this.sim.chainPoints(key, out)
+  }
+
+  /**
    * Makes ragdoll `key` (`crates/sim/src/ragdoll.rs`) from `segments`, thrown at `velocity` turning at
    * `spin`, without the limbs in `lost`. Whether it was made.
    */

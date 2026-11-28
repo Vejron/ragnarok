@@ -18,6 +18,7 @@ mod emergency;
 mod fuel;
 mod gates;
 mod ghosts;
+mod disc_golf;
 mod golf;
 mod gunnery;
 mod life;
@@ -58,6 +59,7 @@ pub use deliveries::{Deliveries, DeliveryState};
 pub use drones::Drones;
 pub use gates::Gates;
 pub use ghosts::{Ghost, Ghosts, shown as ghost_shown};
+pub use disc_golf::DiscGolf;
 pub use golf::Golf;
 pub use gunnery::Gunnery;
 pub use life::{Life, record_trails};
@@ -156,6 +158,7 @@ pub fn register_components(ecs: &mut bevy_ecs::world::World) {
     ecs.register_component::<deliveries::LyingParcel>();
     projectiles::register(ecs);
     golf::register(ecs);
+    disc_golf::register(ecs);
 }
 
 /// The mechanics a room runs, in tick order. `Titans` goes before `Lifts` and `Vehicles`, so that whoever
@@ -167,7 +170,7 @@ pub fn register_components(ecs: &mut bevy_ecs::world::World) {
 /// `Vehicles`, which steps the cars it places and drives, and `Carwash` after it heals what that drove out of a wash. `Life` brings the dead back before `Npcs` and `Wildlife` move them.
 /// `Ghosts` goes before `Movement`, so that a ghost that starts taking shape is not flown that tick.
 pub fn default_mechanics() -> Vec<Box<dyn Mechanic>> {
-    vec![Box::<Bots>::default(), Box::<Zombies>::default(), Box::<Emergency>::default(), Box::<Civilians>::default(), Box::<Buses>::default(), Box::new(Spawn), Box::<Titans>::default(), Box::<Lifts>::default(), Box::new(Pickups), Box::new(Submarines), Box::new(Drones), Box::new(Gates::seated()), Box::<Traffic>::default(), Box::new(Vehicles), Box::<Carwash>::default(), Box::<Dealers>::default(), Box::<Gates>::default(), Box::new(Gunnery), Box::new(Ghosts), Box::new(Movement), Box::new(Breath), Box::<Mend>::default(), Box::new(Backpack), Box::new(Deliveries), Box::new(Life), Box::new(Npcs), Box::<Wildlife>::default(), Box::new(Combat), Box::new(Golf), Box::new(Structure), Box::new(Scores)]
+    vec![Box::<Bots>::default(), Box::<Zombies>::default(), Box::<Emergency>::default(), Box::<Civilians>::default(), Box::<Buses>::default(), Box::new(Spawn), Box::<Titans>::default(), Box::<Lifts>::default(), Box::new(Pickups), Box::new(Submarines), Box::new(Drones), Box::new(Gates::seated()), Box::<Traffic>::default(), Box::new(Vehicles), Box::<Carwash>::default(), Box::<Dealers>::default(), Box::<Gates>::default(), Box::new(Gunnery), Box::new(Ghosts), Box::new(Movement), Box::new(Breath), Box::<Mend>::default(), Box::new(Backpack), Box::new(Deliveries), Box::new(Life), Box::new(Npcs), Box::<Wildlife>::default(), Box::new(Combat), Box::new(Golf), Box::<DiscGolf>::default(), Box::new(Structure), Box::new(Scores)]
 }
 
 /// What a tap on player `id`'s phone asks: to buy a vehicle at the dealer they stand by

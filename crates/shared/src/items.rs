@@ -2,7 +2,7 @@
 
 use crate::armor::Pen;
 use crate::consts::TICK_RATE;
-use crate::protocol::{KIND_DRONE, KIND_LOITER, WEAPON_DRONE, WEAPON_GOLF, WEAPON_FLARE, WEAPON_GRENADE, WEAPON_LAUNCHER, WEAPON_LOITER, WEAPON_REVOLVER, WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_SNIPER};
+use crate::protocol::{KIND_DRONE, KIND_LOITER, WEAPON_DISC, WEAPON_DRONE, WEAPON_GOLF, WEAPON_FLARE, WEAPON_GRENADE, WEAPON_LAUNCHER, WEAPON_LOITER, WEAPON_REVOLVER, WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_SNIPER};
 
 /// Slots in the hotbar. A player picks one with the `slot` field of their input.
 pub const HOTBAR_SLOTS: usize = 5;
@@ -36,8 +36,13 @@ pub const ITEM_AT_RIFLE: u8 = 13;
 /// The driver sends it far, and higher with aim held; the putter rolls it along the green.
 pub const ITEM_DRIVER: u8 = 14;
 pub const ITEM_PUTTER: u8 = 15;
+/// Disc golf discs: thrown on the golf swing's meter (`crate::disc_golf`), and never used up: the disc
+/// lies where it lands, and its thrower's next throw is made from there. The driver flies far, turning
+/// and fading; the putter flies short and straight, for the basket.
+pub const ITEM_DISC_DRIVER: u8 = 16;
+pub const ITEM_DISC_PUTTER: u8 = 17;
 /// One past the largest item id.
-pub const ITEM_COUNT: u8 = 16;
+pub const ITEM_COUNT: u8 = 18;
 /// The input's `slot` with nothing in hand: the gun is slung, the hands are free.
 pub const SLOT_NONE: u8 = 255;
 
@@ -62,6 +67,8 @@ pub enum ItemKind {
     Launcher,
     /// A golf club: held fire charges a swing, letting go hits the ball in reach (`club`).
     Club,
+    /// A disc golf disc: held fire charges a throw on the golf meter, and the strike throws it (`disc`).
+    Disc,
 }
 
 /// How a golf club sends the ball: at most `speed` m/s on a full swing, `loft` radians above level,
@@ -80,6 +87,63 @@ pub fn club(item: u8) -> Option<Club> {
         ITEM_DRIVER => Some(Club { speed: GOLF_DRIVER_SPEED, loft: GOLF_DRIVER_LOFT, high_loft: GOLF_DRIVER_HIGH_LOFT }),
         ITEM_PUTTER => Some(Club { speed: GOLF_PUTTER_SPEED, loft: 0.0, high_loft: 0.0 }),
         _ => None,
+    }
+}
+
+/// How a disc golf disc flies (`crate::disc_golf::step`). It leaves the hand at most at `speed` m/s on
+/// a full throw, `loft` radians above the look, or `high_loft` with aim held. Its wing carries all its
+/// weight at `float` m/s along the ground (and a share of it by the square of its speed below that);
+/// `drag` is the speed it loses each second for each (m/s)² it flies at. Thrown hard it turns to the
+/// right, `turn` rad/s at its full speed, and as it slows it fades to the left, `fade` rad/s when it
+/// has all but stopped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Disc {
+    pub speed: f32,
+    pub loft: f32,
+    pub high_loft: f32,
+    pub float: f32,
+    pub drag: f32,
+    pub turn: f32,
+    pub fade: f32,
+}
+
+/// The disc `item` is, if it is one.
+pub fn disc(item: u8) -> Option<Disc> {
+    use crate::consts::*;
+    match item {
+        ITEM_DISC_DRIVER => Some(Disc {
+            speed: DISC_DRIVER_SPEED,
+            loft: DISC_LOFT,
+            high_loft: DISC_DRIVER_HIGH_LOFT,
+            float: DISC_DRIVER_FLOAT,
+            drag: DISC_DRIVER_DRAG,
+            turn: DISC_DRIVER_TURN,
+            fade: DISC_DRIVER_FADE,
+        }),
+        ITEM_DISC_PUTTER => Some(Disc {
+            speed: DISC_PUTTER_SPEED,
+            loft: DISC_LOFT,
+            high_loft: DISC_PUTTER_HIGH_LOFT,
+            float: DISC_PUTTER_FLOAT,
+            drag: DISC_PUTTER_DRAG,
+            turn: 0.0,
+            fade: DISC_PUTTER_FADE,
+        }),
+        _ => None,
+    }
+}
+
+/// The projectile a thrown disc `item` flies as.
+pub fn disc_projectile(item: u8) -> u8 {
+    if item == ITEM_DISC_PUTTER { crate::protocol::PROJECTILE_DISC_PUTTER } else { crate::protocol::PROJECTILE_DISC_DRIVER }
+}
+
+/// The disc a projectile of `kind` is, or `ITEM_NONE`.
+pub fn disc_of_projectile(kind: u8) -> u8 {
+    match kind {
+        crate::protocol::PROJECTILE_DISC_DRIVER => ITEM_DISC_DRIVER,
+        crate::protocol::PROJECTILE_DISC_PUTTER => ITEM_DISC_PUTTER,
+        _ => ITEM_NONE,
     }
 }
 
@@ -525,6 +589,13 @@ const fn golf_club(name: &'static str) -> ItemDef {
 const DRIVER: ItemDef = golf_club("Driver");
 const PUTTER: ItemDef = golf_club("Putter");
 
+const fn disc_item(name: &'static str) -> ItemDef {
+    ItemDef { range: crate::consts::DISC_REACH, kind: ItemKind::Disc, weapon: WEAPON_DISC, ..golf_club(name) }
+}
+
+const DISC_DRIVER: ItemDef = disc_item("Driver disc");
+const DISC_PUTTER: ItemDef = disc_item("Putter disc");
+
 /// Whether a player may choose to start with `item`: anything but what only a rooster gives.
 pub fn can_start_with(item: u8) -> bool {
     item != ITEM_GOLDEN_EGG && def(item).is_some()
@@ -548,6 +619,8 @@ pub fn def(item: u8) -> Option<&'static ItemDef> {
         ITEM_AT_RIFLE => Some(&AT_RIFLE),
         ITEM_DRIVER => Some(&DRIVER),
         ITEM_PUTTER => Some(&PUTTER),
+        ITEM_DISC_DRIVER => Some(&DISC_DRIVER),
+        ITEM_DISC_PUTTER => Some(&DISC_PUTTER),
         _ => None,
     }
 }
@@ -686,6 +759,7 @@ mod tests {
                     ItemKind::Build => "build",
                     ItemKind::Launcher => "launcher",
                     ItemKind::Club => "club",
+                    ItemKind::Disc => "disc",
                 };
                 format!(
                     "    {{\"id\": {id}, \"name\": \"{}\", \"kind\": \"{kind}\", \"auto\": {}, \"damage\": {}, \"cooldownTicks\": {}, \"mag\": {}, \"reloadTicks\": {}, \"range\": {}, \"aimSpeed\": {}, \"scope\": {}, \"stack\": {}, \"weapon\": {}, \"projectile\": {}, \"pellets\": {}, \"falloffStart\": {}, \"falloffEnd\": {}, \"falloffMin\": {}, \"spread\": {}, \"bloomPerShot\": {}, \"bloomMax\": {}, \"recoilRise\": {}, \"recoilLeft\": {}, \"recoilJitter\": {}}}",

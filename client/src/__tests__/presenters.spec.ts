@@ -99,8 +99,8 @@ describe('the soldiers presenter', () => {
     const soldiers = presenters.add(new Soldiers({ avatars: avatars as never, blobFoot: (x, y, z) => shadows.push([x, y, z]), rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, zombie: () => {} }))
     const store = new EntityStore()
     // Flags: grounded | crouching | holding item 2; lying down. And a dead one, and the local player.
-    const crouched: Components = { kind: { kind: 0 }, place: { x: 100, y: 90, z: 0 }, heading: { yaw: 500 }, flags: { flags: 1 | 4 | (2 << 3), stance: 1 }, motion: { vy: 0, knock_x: 900, knock_z: 0 } }
-    const dead: Components = { ...crouched, place: { x: 300, y: 90, z: 0 }, flags: { flags: 2, stance: 0 } }
+    const crouched: Components = { kind: { kind: 0 }, place: { x: 100, y: 90, z: 0 }, heading: { yaw: 500 }, flags: { flags: 1 | 4, stance: 1, held: 2 }, motion: { vy: 0, knock_x: 900, knock_z: 0 } }
+    const dead: Components = { ...crouched, place: { x: 300, y: 90, z: 0 }, flags: { flags: 2, stance: 0, held: 0 } }
     store.push(10, new Map([[3, crouched], [4, dead], [5, crouched], [6, { ...crouched, kind: { kind: 5 } }]]), true)
     presenters.run(store.sampleAll(10), { ...frame(10), localId: 5 })
     expect(soldiers.inView).toEqual([3, 4])
@@ -117,7 +117,7 @@ describe('a driver of the traffic', () => {
   it('drawn as a civilian is remembered as one, and a soldier is not', () => {
     const presenters = new Presenters<Frame>()
     const soldiers = presenters.add(new Soldiers({ avatars: { draw: () => ({ update() {}, takeSteps: () => [] }) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, zombie: () => {} }))
-    const person = (kind: number): Components => ({ kind: { kind }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0 } })
+    const person = (kind: number): Components => ({ kind: { kind }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0, held: 0 } })
     const store = new EntityStore()
     store.push(10, new Map([[3, person(KIND_CIVILIAN)], [4, person(0)]]), true)
     presenters.run(store.sampleAll(10), frame(10))
@@ -133,7 +133,7 @@ describe('a driver of the traffic', () => {
     }
     const presenters = new Presenters<Frame>()
     const soldiers = presenters.add(new Soldiers({ avatars: { draw: (id: number) => (drawn.push(id), avatar(id)) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, zombie: () => {} }))
-    const person = (kind: number): Components => ({ kind: { kind }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0 } })
+    const person = (kind: number): Components => ({ kind: { kind }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0, held: 0 } })
     const store = new EntityStore()
     store.push(10, new Map([[3, person(KIND_OFFICER)], [4, person(KIND_MEDIC)], [5, person(0)]]), true)
     presenters.run(store.sampleAll(10), frame(10))
@@ -151,7 +151,7 @@ describe('a swimmer in a current', () => {
     const presenters = new Presenters<Frame>()
     presenters.add(new Soldiers({ avatars: avatars as never, blobFoot: () => {}, rewave: () => 0, current: () => [2, 0.5], wade: (id, _x, _y, _z, speed) => wakes.set(id, speed), skiRun: () => {}, headlamp: () => {}, footfall: () => {}, zombie: () => {} }))
     // The same move east, once swimming in the river and once walking on its bank.
-    const at = (x: number, stance: number): Components => ({ kind: { kind: 0 }, place: { x, y: 0, z: 0 }, heading: { yaw: 0 }, flags: { flags: 0, stance }, motion: { vy: 0, knock_x: 0, knock_z: 0 } })
+    const at = (x: number, stance: number): Components => ({ kind: { kind: 0 }, place: { x, y: 0, z: 0 }, heading: { yaw: 0 }, flags: { flags: 0, stance, held: 0 }, motion: { vy: 0, knock_x: 0, knock_z: 0 } })
     const store = new EntityStore()
     store.push(10, new Map([[3, at(0, STANCE_SWIM)], [4, at(0, 0)]]), true)
     store.push(16, new Map([[3, at(50, STANCE_SWIM)], [4, at(50, 0)]]), true)
@@ -178,7 +178,7 @@ describe('the ghosts presenter', () => {
       own: () => ({ at: [9, 2, 0], velocity: [0, 0, 0], yaw: 0 }),
       ownBlock: () => GHOST_BLOCK_ENEMY,
     }))
-    const ghost = (x: number, stance: number): Components => ({ kind: { kind: 0 }, place: { x: x * 100, y: 300, z: 0 }, heading: { yaw: 0 }, flags: { flags: 2, stance }, motion: { vy: 0, knock_x: 0, knock_z: 0 } })
+    const ghost = (x: number, stance: number): Components => ({ kind: { kind: 0 }, place: { x: x * 100, y: 300, z: 0 }, heading: { yaw: 0 }, flags: { flags: 2, stance, held: 0 }, motion: { vy: 0, knock_x: 0, knock_z: 0 } })
     const store = new EntityStore()
     store.push(10, new Map([[3, ghost(1, STANCE_GHOST)], [4, ghost(2, STANCE_FORM)], [5, ghost(3, STANCE_GHOST)]]), true)
     presenters.run(store.sampleAll(10), { ...frame(10), localId: 5, now: 1000 })

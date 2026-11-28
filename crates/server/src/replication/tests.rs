@@ -9,7 +9,7 @@ fn person(id: u32, x_m: f32, z_m: f32) -> (u32, Replicated) {
             place: Some(wire::Place { x: (x_m * 100.0) as i32, y: 90, z: (z_m * 100.0) as i32 }),
             heading: Some(wire::Heading { yaw: 0 }),
             motion: Some(wire::Motion::default()),
-            flags: Some(wire::Flags { flags: FLAG_GROUNDED, stance: 0 }),
+            flags: Some(wire::Flags { flags: FLAG_GROUNDED, stance: 0, held: 0 }),
             ..Default::default()
         },
     )

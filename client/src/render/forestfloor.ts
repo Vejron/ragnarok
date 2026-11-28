@@ -1,5 +1,5 @@
 import { Color, Geometry, Group, Mesh, ShaderMaterial } from '@ragnarok/engine'
-import type { TileData, TileRef } from '@/world'
+import { TREE_BASKET, type TileData, type TileRef } from '@/world'
 import { WIND_HEADING } from '@/sim/wind'
 import { FLOOR_HEATH, FLOOR_LEAF, FLOOR_MIXED, FLOOR_MOSS } from './forest'
 import { random, valueNoise } from './grass'
@@ -532,7 +532,7 @@ export class ForestFloor {
     this.dropStanding(key)
     for (const tree of tile.trees) {
       const rock = isRock(tree.kind)
-      if (!rock && !tree.solid) continue
+      if ((!rock && !tree.solid) || tree.kind === TREE_BASKET) continue
       const at = chunkKey(Math.floor(tree.x / TIMBER_CHUNK), Math.floor(tree.z / TIMBER_CHUNK))
       const byTile = this.standing.get(at) ?? new Map<number, Standing[]>()
       this.standing.set(at, byTile)

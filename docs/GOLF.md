@@ -59,5 +59,5 @@ The tee and strike details (`TEE_EVERY`, `REACH_ANGLE`, `SPRAY`, `START_LINE`, `
 - **Wire.** Nothing of the meter is sent.
   - A swing is a shot event of `WEAPON_GOLF` (31) at the club head, and a ball dropping in is `WEAPON_CUP` (32).
   - A holed ball is announced as a `Notice` of `NOTICE_SAY`.
-  - Protocol 69.
+  - Protocol 69. Disc golf, on the same meter, is [DISC-GOLF.md](DISC-GOLF.md).
 - **Animation.** The character model has a `golf_swing` clip (`golf_swing` in `tools/character/build_character.py`), shared by every stance. It runs from the address, through the backswing to the top (phase 0.4), impact (0.56) and the finish (0.75, held to 0.86), and back to the address. Both arms are reached onto the grip, and the right hand is laid along the shaft, its +Z towards the face. The client hangs the club on that hand as it is (`render/golfclub.ts`). Standing still with a club plays the address. Charging scrubs the backswing by the power, and the marker running back brings the club a little way down. The strike plays the rest: on the local meter's strike for the local player, and on `WEAPON_GOLF` for anyone else. Their backswing is not sent, so it is played quickly first. Rebuild the model with `Blender -b -P tools/character/build_character.py`; `--preview DIR --only golf` renders the swing face on and down the line.

@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
-import { FLAG_DEAD, FLAG_HELD_MASK, FLAG_HELD_SHIFT } from '@/net/codec'
+import { FLAG_DEAD } from '@/net/codec'
 import { CARRY_BACKPACK, CARRY_PARCEL, CARRY_LAMP } from '@/sim/consts'
 import type { LiftView } from '@/render/lifts'
 import type { Avatars } from '../avatars'
@@ -34,7 +34,6 @@ export class LiftRiders implements Presenter<Frame> {
     if (!this.lifts()?.rider(lift, chair, seat, this.tick(), this.head, this.turn)) return
     this.seated.push({ id, x: this.head.x, y: this.head.y, z: this.head.z })
     const avatar = this.avatars.draw(id)
-    const flags = entity.flags?.flags ?? 0
     const worn = entity.carry?.what ?? 0
     avatar.dead = false
     avatar.swim = 0
@@ -42,7 +41,7 @@ export class LiftRiders implements Presenter<Frame> {
     avatar.pack = (worn & CARRY_BACKPACK) !== 0
     avatar.parcel = (worn & CARRY_PARCEL) !== 0
     avatar.lamp = (worn & CARRY_LAMP) !== 0
-    avatar.held = (flags & FLAG_HELD_MASK) >> FLAG_HELD_SHIFT
+    avatar.held = entity.flags?.held ?? 0
     avatar.seat(this.head, this.turn, entity.heading?.yaw ?? 0, 0, frame.dt)
   }
 

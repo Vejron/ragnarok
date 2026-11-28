@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::terrain::Ground;
 
-pub const WORLD_VERSION: u8 = 46;
+pub const WORLD_VERSION: u8 = 47;
 
 /// `Manifest::theme`: the world as it always was.
 pub const THEME_PLAIN: u8 = 0;
@@ -158,6 +158,24 @@ pub struct Manifest {
     /// against an OSM store's wall over its parking, where an ordered vehicle stands ready. The server
     /// sells from them and the client draws them and marks them on the map.
     pub dealers: Vec<Dealer>,
+    /// The disc golf holes (`crate::disc_golf`, DISC-GOLF.md), whole for the same reason: the server
+    /// counts throws from their tees into their baskets, and the client lays a pad on every tee. Their
+    /// baskets also stand in the tiles, as `TREE_BASKET`s. From OpenStreetMap's `disc_golf=*`.
+    pub disc_golf: Vec<DiscHole>,
+}
+
+/// A disc golf hole: from any of its tees into any of its baskets (a course often has a short and a
+/// long tee, or a summer and a winter basket, for one hole).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscHole {
+    /// The hole's number on the course, from 1.
+    pub number: u8,
+    /// The throws a good player takes.
+    pub par: u8,
+    /// Where its tees are, `[x, z]` in centimetres. Never empty.
+    pub tees: Vec<[i32; 2]>,
+    /// Where its baskets stand, `[x, z]` in centimetres. Never empty.
+    pub baskets: Vec<[i32; 2]>,
 }
 
 /// A vehicle dealer's carport (`shared::dealer`): a roof on posts against a store's wall, open on the
@@ -699,6 +717,9 @@ pub struct WorldFile {
     /// The vehicle dealers, from the manifest.
     #[serde(skip)]
     pub dealers: Vec<Dealer>,
+    /// The disc golf holes, from the manifest.
+    #[serde(skip)]
+    pub disc_golf: Vec<DiscHole>,
     /// Every ski track. Filled by `assemble`.
     #[serde(skip)]
     pub ski: Vec<SkiTrail>,
@@ -1355,6 +1376,10 @@ pub const TREE_ROCK_SLAB: u8 = 8;
 pub const TREE_BUSH: u8 = 9;
 /// A golf hole's flagstick and the cup it stands in, never solid. `height` is the pole's.
 pub const TREE_FLAG: u8 = 10;
+/// A disc golf basket: a pole with a tray, chains hanging over it from a band at the top. Always
+/// solid, up to the tray's floor, so a disc dropped in from above lies in it. `height` is the band's
+/// top, `consts::BASKET_HEIGHT`.
+pub const TREE_BASKET: u8 = 11;
 
 /// What an archetype is: how its collider is sized and what can break it. One table for server and
 /// client (`client/src/world.ts` builds its table from `client/src/sim/tables.generated.json`), so a
@@ -1382,7 +1407,7 @@ const fn tree_kind(kind: u8, name: &'static str, radius: i32, ref_height: i32) -
     TreeKindDef { kind, name, radius, ref_height, radius_pct_of_crown: 0, max_radius: 60, collider_height_pct: 50, destructible: true }
 }
 
-pub const TREE_KINDS: [TreeKindDef; 11] = [
+pub const TREE_KINDS: [TreeKindDef; 12] = [
     tree_kind(TREE_BIRCH, "Birch", 15, 1200),
     tree_kind(TREE_PINE, "Pine", 20, 1600),
     tree_kind(TREE_SPRUCE, "Spruce", 20, 1600),
@@ -1394,6 +1419,8 @@ pub const TREE_KINDS: [TreeKindDef; 11] = [
     TreeKindDef { radius_pct_of_crown: 85, max_radius: 250, collider_height_pct: 85, destructible: false, ..tree_kind(TREE_ROCK_SLAB, "Rock slab", 0, 1) },
     tree_kind(TREE_BUSH, "Bush", 10, 100),
     TreeKindDef { destructible: false, ..tree_kind(TREE_FLAG, "Flag", 2, 230) },
+    // As wide as its tray and solid up to the tray's floor, half its height.
+    TreeKindDef { destructible: false, ..tree_kind(TREE_BASKET, "Disc golf basket", 33, 134) },
 ];
 
 /// The definition of an archetype. Unknown kinds are birches, as they are drawn.
@@ -1531,6 +1558,7 @@ impl WorldFile {
             bus_lines: manifest.bus_lines.clone(),
             fuel_stations: manifest.fuel_stations.clone(),
             dealers: manifest.dealers.clone(),
+            disc_golf: manifest.disc_golf.clone(),
             ..Default::default()
         };
         let grid = manifest.grid() as usize;
@@ -1645,13 +1673,16 @@ mod tests {
         // A tree is solid to half its height, a boulder to four fifths.
         assert_eq!(object(TREE_PINE, 1600, 300).trunk_height(), 800);
         assert_eq!(object(TREE_ROCK_BOULDER, 150, 100).trunk_height(), 120);
+        // A disc golf basket is solid as wide as its tray and up to the tray's floor.
+        let basket = object(TREE_BASKET, (crate::consts::BASKET_HEIGHT * 100.0) as i32, 33);
+        assert_eq!((basket.trunk_radius(), basket.trunk_height()), ((crate::consts::BASKET_RADIUS * 100.0) as i32, (crate::consts::BASKET_TRAY * 100.0) as i32));
     }
 
     #[test]
-    fn only_rocks_and_flags_are_indestructible_and_every_kind_is_in_the_table() {
+    fn only_rocks_flags_and_baskets_are_indestructible_and_every_kind_is_in_the_table() {
         for (index, def) in TREE_KINDS.iter().enumerate() {
             assert_eq!(def.kind as usize, index, "{} sits at its own id", def.name);
-            assert_eq!(object(def.kind, 500, 100).destructible(), !matches!(def.kind, TREE_ROCK_BOULDER | TREE_ROCK_SLAB | TREE_FLAG));
+            assert_eq!(object(def.kind, 500, 100).destructible(), !matches!(def.kind, TREE_ROCK_BOULDER | TREE_ROCK_SLAB | TREE_FLAG | TREE_BASKET));
         }
     }
 
@@ -1740,6 +1771,7 @@ mod tests {
             tint_all: true,
             fuel_stations: vec![FuelStation { at: [1_200, -3_400], yaw: 1_571, base: 250 }],
             dealers: vec![Dealer { at: [-5_000, 800], yaw: -3_000, base: 410 }],
+            disc_golf: vec![DiscHole { number: 3, par: 4, tees: vec![[100, 200], [-300, 250]], baskets: vec![[9_000, -4_000]] }],
         };
         assert_eq!(Manifest::decode(&manifest.encode()).unwrap(), manifest);
         // A bus line knows its length, and where it is and which way it runs any distance along it.

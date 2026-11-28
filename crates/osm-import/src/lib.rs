@@ -33,6 +33,7 @@ pub mod osm;
 pub mod finish;
 pub mod paint;
 pub mod pbf;
+pub mod osm_disc_golf;
 pub mod osm_golf;
 pub mod osm_lifts;
 pub mod osm_ski;

@@ -32,6 +32,7 @@ export interface Motion {
 export interface Flags {
   flags: number
   stance: number
+  held: number
 }
 
 export interface Orientation {
@@ -259,7 +260,7 @@ export const SCHEMA: readonly { id: number; name: ComponentName; diff: boolean; 
   { id: 0, name: 'place', diff: true, owner: false, fields: [{ name: 'x', unit: 'cm' }, { name: 'y', unit: 'cm' }, { name: 'z', unit: 'cm' }] },
   { id: 1, name: 'heading', diff: true, owner: false, fields: [{ name: 'yaw', unit: 'mrad' }] },
   { id: 2, name: 'motion', diff: true, owner: false, fields: [{ name: 'vy', unit: 'cm' }, { name: 'knock_x', unit: 'cm' }, { name: 'knock_z', unit: 'cm' }] },
-  { id: 3, name: 'flags', diff: false, owner: false, fields: [{ name: 'flags' }, { name: 'stance' }] },
+  { id: 3, name: 'flags', diff: false, owner: false, fields: [{ name: 'flags' }, { name: 'stance' }, { name: 'held' }] },
   { id: 4, name: 'orientation', diff: true, owner: false, fields: [{ name: 'qx', unit: 'quat' }, { name: 'qy', unit: 'quat' }, { name: 'qz', unit: 'quat' }] },
   { id: 5, name: 'steer', diff: true, owner: false, fields: [{ name: 'steer', unit: 'axis' }, { name: 'throttle', unit: 'axis' }, { name: 'spin', unit: 'byte' }] },
   { id: 6, name: 'turret', diff: false, owner: false, fields: [{ name: 'yaw', unit: 'mrad' }, { name: 'pitch', unit: 'mrad' }, { name: 'shots' }, { name: 'range', unit: 'dm' }, { name: 'heat', unit: 'byte' }, { name: 'flags' }] },

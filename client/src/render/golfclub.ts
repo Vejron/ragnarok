@@ -50,6 +50,10 @@ const DOWN_TIME = 0.4
 const HOLD_TIME = 0.6
 const RETURN_TIME = 0.8
 
+/** The clip's phase at the top of the backswing, and at impact: a thrown disc leaves the hand there (`disc_throw` keeps the swing's phases). */
+export const TOP_PHASE = TOP
+export const IMPACT_PHASE = IMPACT
+
 /** The clip's phase with the backswing drawn `charge` (0..1) of the way to the top. */
 export const backswingPhase = (charge: number) => TOP * Math.min(1, Math.max(0, charge))
 

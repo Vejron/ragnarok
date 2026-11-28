@@ -32,7 +32,8 @@ import type { Gardens } from './render/gardens'
 import type { Stones } from './render/stones'
 import { Smoulders } from './render/smoulder'
 import { clock, lap, span } from './spans'
-import { lineKindDef, TREE_BUSH, TREE_FLAG, type Point2, type TileData, type TileRef, type WorldData } from './world'
+import type { BasketChains } from './sim/chains'
+import { lineKindDef, TREE_BASKET, TREE_BUSH, TREE_FLAG, type Point2, type TileData, type TileRef, type WorldData } from './world'
 
 /** Tiles are keyed by `row * 65536 + col`, as the server names the objects in them. */
 export const tileKey = (col: number, row: number) => row * 65536 + col
@@ -129,6 +130,8 @@ export class WorldView {
   stones: Stones | null = null
   /** What stands on the forests' floors. It reads the grass's mask, so it is told of a tile after the grass is. */
   forestFloor: ForestFloor | null = null
+  /** The disc golf baskets whose chains hang near the player (`sim/chains.ts`), once the world's physics is up. */
+  baskets: BasketChains | null = null
   /** What grows round the houses, where the tile's `gardenPlan` put it. */
   gardens: Gardens | null = null
   waters: Waters | null = null
@@ -717,6 +720,7 @@ export class WorldView {
     this.stones?.addTile(ref, tile, ground, prepared.shore)
     t = lap('attach.stones', t)
     this.forestFloor?.addTile(ref, tile)
+    this.baskets?.addTile(ref, tile)
     this.gardens?.addTile(ref, prepared.gardens)
     t = lap('attach.floorGardens', t)
     if (ground) {
@@ -793,6 +797,7 @@ export class WorldView {
       this.cropLid?.removeTile(ref)
       this.stones?.removeTile(ref)
       this.forestFloor?.removeTile(ref)
+      this.baskets?.removeTile(ref)
       this.gardens?.removeTile(ref)
       this.waters?.delete(ref)
       this.motor?.removeTile(ref)
@@ -992,7 +997,7 @@ export class WorldView {
         const felled = this.fellTrees.get(tileKey(col, row))
         loaded.tile.trees.forEach((tree, index) => {
           // A sapling does not make a wood; a young tree does.
-          if (tree.kind === TREE_BUSH || tree.kind === TREE_FLAG || (felled?.get(index)?.stage ?? GROWN_WHOLE) < GROWN_YOUNG) return
+          if (tree.kind === TREE_BUSH || tree.kind === TREE_FLAG || tree.kind === TREE_BASKET || (felled?.get(index)?.stage ?? GROWN_WHOLE) < GROWN_YOUNG) return
           if ((tree.x - x) ** 2 + (tree.z - z) ** 2 <= r2) count++
         })
       }

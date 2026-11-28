@@ -1,5 +1,5 @@
 import { lookOf, type Character } from '@/render/character'
-import { FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_HELD_MASK, FLAG_HELD_SHIFT, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE } from '@/net/codec'
+import { FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE } from '@/net/codec'
 import { CARRY_BACKPACK, CARRY_PARCEL, CARRY_LAMP, CARRY_POLING, CARRY_SKIS, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM } from '@/sim/consts'
 import type { Avatars } from '../avatars'
 import { ghostly } from './ghosts'
@@ -95,7 +95,7 @@ export class Soldiers implements Presenter<Frame> {
     avatar.swim = dead ? 0 : swim
     avatar.dead = dead
     if (BYSTANDERS.has(entity.kind!.kind)) this.civilians.add(id)
-    avatar.held = (flags & FLAG_HELD_MASK) >> FLAG_HELD_SHIFT
+    avatar.held = entity.flags?.held ?? 0
     const worn = entity.carry?.what ?? 0
     avatar.pack = (worn & CARRY_BACKPACK) !== 0
     avatar.parcel = (worn & CARRY_PARCEL) !== 0

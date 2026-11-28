@@ -408,7 +408,7 @@ auth. They are never written to the cache or to the world files. OSM and Umeå's
 ### OpenStreetMap
 One read of the box (`osm::load`) returns everything any pass wants (`osm::wants_way`, `wants_relation`,
 `wants_node`): buildings, highways, railways and cover (landuse, natural, leisure, and `amenity=grave_yard`) as ways with inline
-geometry and multipolygon relations for cover and for buildings round a yard ([COURTYARDS.md](COURTYARDS.md)), and also water, golf, lifts and ski tracks. Each pass then
+geometry and multipolygon relations for cover and for buildings round a yard ([COURTYARDS.md](COURTYARDS.md)), and also water, golf, disc golf, lifts and ski tracks. Each pass then
 takes its own view of the answer with the tag filter its own Overpass query once had (`Data::main`,
 `osm_water::from`, `osm_golf::from`, `osm_lifts::from`, `osm_ski::from`), so a world comes out the same
 whichever source served it. The read comes from a local extract when one covers every block of the world,
@@ -927,6 +927,7 @@ under the deck, and nobody spawns on it. A road that crosses under a bridge is n
 `WORLD_VERSION` 42 added the fuel stations to the manifest (`Manifest::fuel_stations`, FUEL.md).
 `WORLD_VERSION` 43 made each fuel station a lot with a turn and a height (`FuelStation { at, yaw, base }`), levelled, paved and cleared of OpenStreetMap's buildings (FUEL.md).
 `WORLD_VERSION` 44 added the vehicle dealers to the manifest (`Manifest::dealers`, `Dealer { at, yaw, base }`): a carport against a store by a big car park, its ground levelled and paved (DEALERS.md).
+`WORLD_VERSION` 47 added the disc golf holes to the manifest (`Manifest::disc_golf`, `DiscHole { number, par, tees, baskets }`) and their baskets to the tiles' trees (`TREE_BASKET`, DISC-GOLF.md).
 
 Both sides check `WORLD_VERSION` and read only the current layout: there is no reading of older
 worlds. When the layout changes, bump it in `crates/shared/src/world.rs` **and**

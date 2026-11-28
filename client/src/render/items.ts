@@ -1,6 +1,7 @@
 import { Group, Material, Mesh, boxGeometry, sphereGeometry, type Geometry } from '@ragnarok/engine'
+import { buildDisc } from './disc'
 import { toonMaterial } from './toon'
-import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_LOITER, ITEM_GRENADE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER } from '@/sim/items'
+import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_LOITER, ITEM_GRENADE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER } from '@/sim/items'
 
 const GUN_METAL = 0x3b3f47
 const GUN_TRIM = 0xf2a33a
@@ -115,6 +116,15 @@ export function buildItem(item: number): Group {
       if (item === ITEM_DRIVER) box(group, [0.12, 0.06, 0.09], [0.03, 0, -0.88], GRIP)
       else box(group, [0.11, 0.03, 0.03], [0.04, 0, -0.86], STEEL)
       break
+    case ITEM_DISC_DRIVER:
+    case ITEM_DISC_PUTTER: {
+      // A disc lying flat, a little off the ground so it shows in the grass.
+      const disc = buildDisc(item)
+      disc.position.y = 0.03
+      disc.scale.setScalar(1.4)
+      group.add(disc)
+      break
+    }
     case ITEM_FLARE:
       // A stubby orange pistol with a fat barrel and a dark breech.
       box(group, [0.06, 0.06, 0.2], [0, 0.045, -0.11], FLARE_ORANGE)

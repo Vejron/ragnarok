@@ -106,12 +106,12 @@ impl Game {
         if !shows {
             return Replicated { kind, ..Default::default() };
         }
-        let flags = FLAG_CROUCHING | ((player.held().item << FLAG_HELD_SHIFT) & FLAG_HELD_MASK);
+        let flags = FLAG_CROUCHING;
         Replicated {
             kind,
             heading: Some(wire::Heading { yaw: player.input.yaw }),
             look: Some(wire::Look { pitch: player.input.pitch() }),
-            flags: Some(wire::Flags { flags, stance: STANCE_STANDING }),
+            flags: Some(wire::Flags { flags, stance: STANCE_STANDING, held: player.held().item }),
             ..Default::default()
         }
     }
@@ -141,7 +141,7 @@ impl Game {
                         kind: Some(wire::Kind { kind }),
                         place: Some(wire::Place { x, y, z }),
                         heading: Some(wire::Heading { yaw: to_mrad(transform.yaw) }),
-                        flags: Some(wire::Flags { flags: FLAG_GROUNDED | calling | if entities.dead(id) { FLAG_DEAD } else { 0 }, stance: STANCE_STANDING }),
+                        flags: Some(wire::Flags { flags: FLAG_GROUNDED | calling | if entities.dead(id) { FLAG_DEAD } else { 0 }, stance: STANCE_STANDING, held: 0 }),
                         struck: struck_of(&self.world, id),
                         fell: crate::mechanics::fell(&self.world, id).map(|style| wire::Fell { style }),
                         ..Default::default()
@@ -166,7 +166,7 @@ impl Game {
                         seated: Some(wire::Seated { vehicle: driver.vehicle, seat: driver.seat as u8, step: crate::mechanics::step_byte(&self.world, id) }),
                         heading: Some(wire::Heading { yaw: to_mrad(pose.yaw()) }),
                         look: Some(wire::Look { pitch: 0 }),
-                        flags: Some(wire::Flags { flags: FLAG_CROUCHING | if entities.dead(id) { FLAG_DEAD } else { 0 }, stance: STANCE_STANDING }),
+                        flags: Some(wire::Flags { flags: FLAG_CROUCHING | if entities.dead(id) { FLAG_DEAD } else { 0 }, stance: STANCE_STANDING, held: 0 }),
                         struck: struck_of(&self.world, id),
                         ..Default::default()
                     },
@@ -268,7 +268,7 @@ impl Game {
             // Only while its lamps or its siren are on, or once it has gone up: most vehicles send no flags at all.
             flags: {
                 let flags = if vehicle.lamp { FLAG_LAMP } else { 0 } | if vehicle.siren { FLAG_SIREN } else { 0 } | if entities.has::<Wreck>(id) { FLAG_WRECKED } else { 0 };
-                (flags != 0).then_some(wire::Flags { flags, stance: STANCE_STANDING })
+                (flags != 0).then_some(wire::Flags { flags, stance: STANCE_STANDING, held: 0 })
             },
             fuel: def.spec.fuel.map(|_| wire::Fuel { level: crate::mechanics::fuel_byte(vehicle.fuel) }),
             health: Some(wire::Health { hp: entities.get::<Health>(id).map_or(0, |health| health.hp) }),
@@ -312,9 +312,8 @@ fn soldier(player: &Player, alive: bool, under: bool) -> Replicated {
     if (player.input.buttons() & BUTTON_CROUCH != 0 && !c.swimming) || player.seat.is_some() || player.lift.is_some() {
         flags |= FLAG_CROUCHING;
     }
-    if !c.swimming {
-        flags |= (player.held().item << FLAG_HELD_SHIFT) & FLAG_HELD_MASK;
-    }
+    // A swimmer's hands are empty: what they hold is put away.
+    let held = if c.swimming { 0 } else { player.held().item };
     let stance = if c.swimming && under {
         STANCE_DIVE
     } else if c.swimming {
@@ -326,7 +325,7 @@ fn soldier(player: &Player, alive: bool, under: bool) -> Replicated {
         place: Some(wire::Place { x, y, z }),
         heading: Some(wire::Heading { yaw: to_mrad(c.yaw) }),
         motion: Some(wire::Motion { vy: to_cm_i16(c.vy), knock_x: to_cm_i16(c.knock[0]), knock_z: to_cm_i16(c.knock[1]) }),
-        flags: Some(wire::Flags { flags, stance }),
+        flags: Some(wire::Flags { flags, stance, held }),
         ..Default::default()
     }
 }

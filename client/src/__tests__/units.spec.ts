@@ -12,7 +12,7 @@ const q = (n: number) => n / 32767
 
 describe('replicated components in the game’s units', () => {
   it('scale each field by its unit: centimetres, milliradians, a share of full, tenths of a metre', () => {
-    const person = toGame({ kind: { kind: 0 }, place: { x: 1234, y: -123456, z: 101 }, heading: { yaw: 1571 }, motion: { vy: -500, knock_x: 650, knock_z: -300 }, flags: { flags: 0, stance: 0 } })
+    const person = toGame({ kind: { kind: 0 }, place: { x: 1234, y: -123456, z: 101 }, heading: { yaw: 1571 }, motion: { vy: -500, knock_x: 650, knock_z: -300 }, flags: { flags: 0, stance: 0, held: 0 } })
     expect(person).toMatchObject({ place: { x: 12.34, y: -1234.56, z: 1.01 }, heading: { yaw: 1.571 }, motion: { vy: -5, knock_x: 6.5, knock_z: -3 } })
     const roadster = toGame({
       kind: { kind: KIND_ROADSTER }, place: { x: -250, y: 80, z: 4100 }, orientation: { qx: 1200, qy: -3000, qz: 15 }, steer: { steer: -64, throttle: 0, spin: 0 },

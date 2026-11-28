@@ -1314,6 +1314,29 @@ export class VehicleSounds {
     })
   }
 
+  /** A disc golf disc thrown: a short rising whip of air off its rim. */
+  discThrow(at: Vec3) {
+    this.emit(at, 0.4, (ctx, out, t) => {
+      VehicleSounds.burst(ctx, out, t, 'bandpass', 700, 1900, 0.14, 0.22)
+      VehicleSounds.burst(ctx, out, t, 'highpass', 2600, 3400, 0.06, 0.1, 0.05)
+    })
+  }
+
+  /**
+   * A disc into a basket's chains: a spray of bright rings as the links knock together, dying away, over
+   * the dull clank of the disc on the pole. The rings are always the same ones, so every throw sounds alike.
+   */
+  basketChains(at: Vec3) {
+    this.emit(at, 0.9, (ctx, out, t) => {
+      VehicleSounds.ping(ctx, out, t, 'triangle', 520, 300, 0.1, 0.35)
+      for (let i = 0; i < 10; i++) {
+        const pitch = 2100 + ((i * 739) % 2900)
+        VehicleSounds.ping(ctx, out, t, i % 2 ? 'triangle' : 'square', pitch, pitch * 0.92, 0.07, 0.16 / (1 + i * 0.35), 0.01 + i * 0.045 + ((i * 37) % 11) * 0.003)
+      }
+      VehicleSounds.burst(ctx, out, t, 'highpass', 4200, 3000, 0.3, 0.12, 0.02)
+    })
+  }
+
   /** An egg leaving a hen: a hollow plop and a clunk of the hatch. */
   plop(at: Vec3) {
     this.emit(at, 0.4, (ctx, out, t) => {

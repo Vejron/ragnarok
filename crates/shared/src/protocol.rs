@@ -97,9 +97,6 @@ pub const FLAG_GROUNDED: u8 = 1 << 0;
 pub const FLAG_DEAD: u8 = 1 << 1;
 /// Holding crouch, so other clients can pose them low.
 pub const FLAG_CROUCHING: u8 = 1 << 2;
-/// Bits 3..=6 hold the item in the player's hands (`ITEM_*`), so others can draw it: up to 15 items.
-pub const FLAG_HELD_SHIFT: u8 = 3;
-pub const FLAG_HELD_MASK: u8 = 0b1111 << FLAG_HELD_SHIFT;
 /// A rooster is mid-crow, so clients play its crow animation and sound.
 pub const FLAG_CROWING: u8 = 1 << 7;
 /// A deer has its head down grazing. The rooster's crowing bit: no creature does both.
@@ -116,11 +113,6 @@ pub const FLAG_SIREN: u8 = FLAG_DEAD;
 /// A vehicle has gone up (its last blast, after it burnt with its health gone), and is now a burnt-out
 /// wreck: clients char its paint only from then. The crouching bit: a vehicle never crouches.
 pub const FLAG_WRECKED: u8 = FLAG_CROUCHING;
-
-const _: () = assert!(
-    crate::items::ITEM_COUNT as u16 <= (FLAG_HELD_MASK >> FLAG_HELD_SHIFT) as u16 + 1,
-    "an item id no longer fits the held bits of the entity flags"
-);
 
 /// Weapons, as named in shot and kill events.
 /// The AK5, and what an unarmed death (a fall) is credited to.
@@ -194,6 +186,11 @@ pub const WEAPON_MISSILE: u8 = 35;
 pub const WEAPON_TITAN: u8 = 36;
 /// A Titan's rotary cannon's heavy round bursting (`PROJECTILE_ROTARY`).
 pub const WEAPON_ROTARY: u8 = 37;
+/// Shot events only: `shooter` threw a disc golf disc, which left their hand at `x, y, z`.
+pub const WEAPON_DISC: u8 = 38;
+/// Shot events only: a disc met a basket's chains, the middle of them at `x, y, z`, flying along
+/// `yaw` and `dip`: caught, or too fast and through them. `shooter` is who threw it.
+pub const WEAPON_BASKET: u8 = 39;
 
 /// `ClientHands::flags` and `replicated::Titan::flags` bits: a hand is closed (it holds what it closes
 /// on), and a hand is being moved by its pilot (otherwise it hangs).
@@ -284,6 +281,11 @@ pub const PROJECTILE_CANNON_AP: u8 = 12;
 pub const PROJECTILE_ROTARY: u8 = 13;
 /// A mortar carrier's bomb (`KIND_AMV`): lobbed as `PROJECTILE_MORTAR` is, and bursting a little smaller.
 pub const PROJECTILE_AMV_BOMB: u8 = 14;
+/// A disc golf driver in the air or lying where it landed (`DiscGolf`): it glides, turns and fades,
+/// skids to a stop, and hurts nobody.
+pub const PROJECTILE_DISC_DRIVER: u8 = 15;
+/// A disc golf putter: as the driver, but it flies short and straight.
+pub const PROJECTILE_DISC_PUTTER: u8 = 16;
 
 /// A message's field: its name, its Rust type and its unit (`UNITS`), or `""` for a count, a set of
 /// bits, an id or text, which have none.

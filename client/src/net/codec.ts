@@ -33,9 +33,6 @@ export { isDrone } from '@/sim/vehicles'
 export const FLAG_GROUNDED = 1 << 0
 export const FLAG_DEAD = 1 << 1
 export const FLAG_CROUCHING = 1 << 2
-/** Bits 3..=6 hold the item in the player's hands. */
-export const FLAG_HELD_SHIFT = 3
-export const FLAG_HELD_MASK = 0b1111 << FLAG_HELD_SHIFT
 /** A rooster is mid-crow. */
 export const FLAG_CROWING = 1 << 7
 /** A deer has its head down grazing: the rooster's crowing bit, as no creature does both. */
@@ -114,6 +111,10 @@ export const WEAPON_MISSILE = 35
 export const WEAPON_TITAN = 36
 /** A Titan's rotary cannon's heavy round bursting. */
 export const WEAPON_ROTARY = 37
+/** Shot events only: `shooter` threw a disc golf disc, which left their hand at the event's point. */
+export const WEAPON_DISC = 38
+/** Shot events only: a disc met a basket's chains, the middle of them at the event's point: caught, or through them. */
+export const WEAPON_BASKET = 39
 
 /** `Limbs`'s lost limbs, the low four bits; the same bits above `LIMB_BLEED_SHIFT` still bleed. Mirrors `LIMB_*`. */
 export const LIMB_ARM_L = 1 << 0
@@ -194,6 +195,10 @@ export const PROJECTILE_CANNON_AP = 12
 export const PROJECTILE_ROTARY = 13
 /** A mortar carrier's bomb, lobbed as a field mortar's is. */
 export const PROJECTILE_AMV_BOMB = 14
+/** A disc golf driver, in the air or lying where it landed. */
+export const PROJECTILE_DISC_DRIVER = 15
+/** A disc golf putter. */
+export const PROJECTILE_DISC_PUTTER = 16
 
 /** `Turret`'s flags: a field mortar is hitched to a car, so it is drawn folded up for travel. Mirrors `TURRET_STOWED`. */
 export const TURRET_STOWED = 1 << 0

@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import type { VehicleModel } from '@/render/car'
 import { TowedGun } from '@/render/towedgun'
-import { FLAG_HELD_MASK, FLAG_HELD_SHIFT, KIND_MEDIC, KIND_OFFICER } from '@/net/codec'
+import { KIND_MEDIC, KIND_OFFICER } from '@/net/codec'
 import { colorFor, knownPlayer, setPlayer } from '@/profile'
 import { seatView } from '@/seats'
 import { doorOf, seatHead } from '@/sim/vehicles'
@@ -94,7 +94,7 @@ export class Riders implements Presenter<Frame> {
     // In their uniform at the wheel too: a police car's crew as police, an ambulance's as medics.
     avatar.look = lookOf(kind)
     avatar.dead = false
-    avatar.held = ((entity.flags?.flags ?? 0) & FLAG_HELD_MASK) >> FLAG_HELD_SHIFT
+    avatar.held = entity.flags?.held ?? 0
     avatar.seat(this.head, this.turn, entity.heading?.yaw ?? car.yaw, entity.look?.pitch ?? 0, frame.dt, seatView(car.kind, seat).stand === true, doorStep(model, car.kind, seat, step, this.door))
   }
 

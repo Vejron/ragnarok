@@ -2,6 +2,7 @@ import { Color, Geometry, Group, InstancedMesh, Mesh, ShaderMaterial, Texture, t
 import {
   TREE_BIRCH,
   TREE_BROADLEAF,
+  TREE_BASKET,
   TREE_BUSH,
   TREE_COLUMNAR,
   TREE_FLAG,
@@ -1477,6 +1478,8 @@ export function buildTrees(trees: readonly Tree[], shore: Shore | null = null): 
   const rocks: { tree: Tree; index: number }[] = []
   trees.forEach((tree, index) => {
     if (isRock(tree.kind)) return void rocks.push({ tree, index })
+    // A disc golf basket stands among the trees for its collider only: `render/baskets.ts` draws it.
+    if (tree.kind === TREE_BASKET) return
     const list = byKind.get(tree.kind) ?? []
     list.push({ tree, index })
     byKind.set(tree.kind, list)

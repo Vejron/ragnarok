@@ -7,7 +7,7 @@ fn soldier(x: i32, yaw: i16) -> Replicated {
         place: Some(Place { x, y: 90, z: -400 }),
         heading: Some(Heading { yaw }),
         motion: Some(Motion::default()),
-        flags: Some(Flags { flags: 1, stance: 0 }),
+        flags: Some(Flags { flags: 1, stance: 0, held: 0 }),
         ..Default::default()
     }
 }
@@ -41,7 +41,7 @@ fn a_new_entity_brings_everything_it_has_and_decodes_back() {
         place: Some(Place { x: -12_345, y: 678, z: 90_000 }),
         heading: Some(Heading { yaw: -3141 }),
         motion: Some(Motion { vy: -500, knock_x: 120, knock_z: -80 }),
-        flags: Some(Flags { flags: 0b1000_0101, stance: 1 }),
+        flags: Some(Flags { flags: 0b1000_0101, stance: 1, held: 0 }),
         orientation: Some(Orientation { qx: -32767, qy: 5, qz: 32767 }),
         steer: Some(Steer { steer: -127, throttle: 90, spin: 200 }),
         turret: Some(Turret { yaw: 100, pitch: -50, shots: 255, range: 65535, heat: 200, flags: 1 }),
@@ -337,7 +337,7 @@ fn fixture_json() -> String {
         place: Some(Place { x: -12_345, y: 678, z: 90_000 }),
         heading: Some(Heading { yaw: -3141 }),
         motion: Some(Motion { vy: -500, knock_x: 120, knock_z: -80 }),
-        flags: Some(Flags { flags: 0b1000_0101, stance: 1 }),
+        flags: Some(Flags { flags: 0b1000_0101, stance: 1, held: 0 }),
         orientation: Some(Orientation { qx: -32767, qy: 5, qz: 32767 }),
         steer: Some(Steer { steer: -127, throttle: 90, spin: 200 }),
         turret: Some(Turret { yaw: 100, pitch: -50, shots: 255, range: 65535, heat: 200, flags: 1 }),
@@ -399,9 +399,9 @@ fn scene_fixture_json() -> String {
     let vehicle = |kind: u8| Replicated { kind: Some(Kind { kind }), place: Some(Place { x: 500, y: 80, z: -900 }), orientation: Some(Orientation { qx: 10, qy: -2000, qz: 30 }), steer: Some(Steer { steer: 40, throttle: 127, spin: 0 }), health: Some(Health { hp: 100 }), ..Default::default() };
     let scene: Scene = vec![
         // Prone, knocked, crouching, holding a gun (flags carry the held item).
-        (1, Replicated { motion: Some(Motion { vy: -320, knock_x: 150, knock_z: -40 }), flags: Some(Flags { flags: 0b0001_0101, stance: 1 }), ..soldier(-700, -1500) }),
+        (1, Replicated { motion: Some(Motion { vy: -320, knock_x: 150, knock_z: -40 }), flags: Some(Flags { flags: 0b0000_0101, stance: 1, held: 2 }), ..soldier(-700, -1500) }),
         // A rooster: no motion, crowing.
-        (2, Replicated { kind: Some(Kind { kind: 5 }), place: Some(Place { x: 10, y: 0, z: 20 }), heading: Some(Heading { yaw: 900 }), flags: Some(Flags { flags: 0b1000_0001, stance: 0 }), ..Default::default() }),
+        (2, Replicated { kind: Some(Kind { kind: 5 }), place: Some(Place { x: 10, y: 0, z: 20 }), heading: Some(Heading { yaw: 900 }), flags: Some(Flags { flags: 0b1000_0001, stance: 0, held: 0 }), ..Default::default() }),
         (4, tank(300, -700)),
         // A field mortar, hitched: its turret stowed, its crew showing and empty.
         (5, Replicated { turret: Some(Turret { yaw: 0, pitch: 600, shots: 0, range: 1500, heat: 0, flags: 1 }), ..vehicle(9) }),
@@ -412,7 +412,7 @@ fn scene_fixture_json() -> String {
         // The receiver themself, piloting the plane: what is theirs, and their seat.
         (11, Replicated { kind: Some(Kind { kind: 0 }), seated: Some(Seated { vehicle: 6, seat: 0, step: 0 }), vitals: Some(Vitals { hp: 55, progress: 255, spent: 0, winded: 0, parts: [50, 40, 40, 0, 40], down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }), hotbar: Some(Hotbar { slots: [ItemSlot { item: 2, count: 1, ammo: 30 }, ItemSlot::default(), ItemSlot::default(), ItemSlot::default(), ItemSlot::default()] }), ..Default::default() }),
         // Their gunner, looking back and down, holding a gun.
-        (12, Replicated { kind: Some(Kind { kind: 0 }), seated: Some(Seated { vehicle: 6, seat: 1, step: 0 }), heading: Some(Heading { yaw: -3000 }), look: Some(Look { pitch: -40 }), flags: Some(Flags { flags: 0b0001_0100, stance: 0 }), ..Default::default() }),
+        (12, Replicated { kind: Some(Kind { kind: 0 }), seated: Some(Seated { vehicle: 6, seat: 1, step: 0 }), heading: Some(Heading { yaw: -3000 }), look: Some(Look { pitch: -40 }), flags: Some(Flags { flags: 0b0000_0100, stance: 0, held: 2 }), ..Default::default() }),
         // A drone's pilot, kneeling where they stood.
         (13, Replicated { seated: Some(Seated { vehicle: 7, seat: 0, step: 0 }), ..soldier(40, 0) }),
         (8, Replicated { health: Some(Health { hp: 0 }), ..vehicle(1) }),

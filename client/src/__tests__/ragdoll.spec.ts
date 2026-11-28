@@ -202,7 +202,9 @@ describe('A ragdolled soldier', () => {
     person.throwBody([0, 1.2, 3])
     frame(true)
     expect(person.ragdolled).toBe(true)
-    for (let i = 0; i < 360 && person.ragdolled; i++) frame(true)
+    // How it tumbles hangs on the last digit of the pose it is thrown from, which a rebuild of the model
+    // changes: it has lain still in four seconds or in ten.
+    for (let i = 0; i < 900 && person.ragdolled; i++) frame(true)
     expect(person.ragdolled).toBe(false)
     expect(person.frozen).toBe(true)
     const lying = hips()

@@ -28,4 +28,8 @@ export const HOTBAR_ICONS: Record<number, string> = {
   14: '<path d="M6 2l9 15" stroke="#c8ccd0" stroke-width="1.6" stroke-linecap="round"/><path d="M5 1l2.5 4.3" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M12.5 16.5c1-1.6 4.5-2.3 7-1.2 1.6.7 1.6 3.4 0 4.3-2.4 1.3-6.2.9-7.3-.6-.4-.6-.3-1.6.3-2.5z" fill="currentColor"/><circle cx="20" cy="21.5" r="1.6" fill="#fff" stroke="currentColor" stroke-width=".6"/>',
   // Putter
   15: '<path d="M7 2l7 17" stroke="#c8ccd0" stroke-width="1.6" stroke-linecap="round"/><path d="M6 1l2 4.6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><rect x="11" y="18" width="9" height="3" rx="1" fill="currentColor"/><circle cx="4" cy="20" r="1.6" fill="#fff" stroke="currentColor" stroke-width=".6"/>',
+  // Driver disc: flat, in flight
+  16: '<ellipse cx="12" cy="13" rx="10" ry="4" fill="#ff6a1a" stroke="currentColor" stroke-width="1.2"/><ellipse cx="12" cy="12" rx="6.5" ry="2.2" fill="none" stroke="#ffd0a8" stroke-width="1"/><path d="M1 7h4M2 10h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
+  // Putter disc: deep and blunt, over the basket's chains
+  17: '<ellipse cx="12" cy="8" rx="8" ry="3.6" fill="#2a7fd6" stroke="currentColor" stroke-width="1.2"/><path d="M4 8.5v2c0 2 3.6 3.6 8 3.6s8-1.6 8-3.6v-2" fill="#2a7fd6" stroke="currentColor" stroke-width="1.2"/><path d="M8 17v5M12 17.5V22M16 17v5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="1.5 1.5"/>',
 }
