@@ -505,7 +505,8 @@ export class Events {
       const gun = hitscanGunFor(shot.weapon)
       if (!gun) return
       const from = this.muzzleOf(shot.shooter)
-      avatars.of(shot.shooter)?.fire()
+      // The local player's own gun kicked when they fired it (`Game.fireFeedback`).
+      if (shot.shooter !== this.world.localId()) avatars.of(shot.shooter)?.fire()
       if (from) {
         this.world.blips.fired(shot.shooter, from.x, from.z, performance.now())
         const landed = from.distanceTo(to) < gun.range - 1
@@ -616,7 +617,8 @@ export class Events {
   private bulletLeft(bullet: LiveBullet, at: readonly number[]) {
     const { shooter, item } = bullet.spawn
     const gun = itemDef(item)
-    this.world.avatars.of(shooter)?.fire()
+    // The local player's own gun kicked when they fired it (`Game.fireFeedback`).
+    if (shooter !== this.world.localId()) this.world.avatars.of(shooter)?.fire()
     const muzzle = this.muzzleOf(shooter)
     if (muzzle) {
       bullet.offset = muzzle.clone().sub(new Vector3(at[0], at[1], at[2]))

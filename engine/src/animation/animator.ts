@@ -11,6 +11,12 @@ export class Action {
   loop: 'repeat' | 'once' = 'repeat'
   /** Disabled actions are skipped whatever their weight. */
   enabled = true
+  /**
+   * 'base' actions are summed by weight; an 'over' action is laid over what they make, on the
+   * properties it has tracks for only, its weight how far it takes them (0 leaves them, 1 replaces
+   * them): an upper body's aim over whatever the legs do.
+   */
+  layer: 'base' | 'over' = 'base'
 
   constructor(readonly clip: AnimationClip) {}
 }
@@ -100,9 +106,14 @@ export class Animator {
     const totals = this.totals
     sums.fill(0)
     totals.fill(0)
+    let over = false
     for (const { action, tracks } of this.playing) {
       const w = action.weight
       if (!action.enabled || w <= 0) continue
+      if (action.layer === 'over') {
+        over = true
+        continue
+      }
       const time = action.time
       for (const { slot, rotation, track } of tracks) {
         sampleTrack(track, time, sample)
@@ -121,6 +132,7 @@ export class Animator {
       }
     }
     const bindings = this.bindings
+    // Each property's blend, topped up with its rest and made a unit rotation or a mean, into `sums`.
     for (let slot = 0; slot < bindings.length; slot++) {
       const binding = bindings[slot]!
       const at = slot * 4
@@ -134,13 +146,42 @@ export class Animator {
         for (let k = 0; k < size; k++) sums[at + k] = sums[at + k]! + rest[k]! * w * sign
         total = 1
       }
-      const node = binding.node
       if (size === 4) {
         const len = Math.hypot(sums[at]!, sums[at + 1]!, sums[at + 2]!, sums[at + 3]!) || 1
-        node.quaternion.set(sums[at]! / len, sums[at + 1]! / len, sums[at + 2]! / len, sums[at + 3]! / len)
+        for (let k = 0; k < 4; k++) sums[at + k] = sums[at + k]! / len
+      } else {
+        for (let k = 0; k < 3; k++) sums[at + k] = sums[at + k]! / total
+      }
+    }
+    if (over) {
+      for (const { action, tracks } of this.playing) {
+        const w = Math.min(action.weight, 1)
+        if (action.layer !== 'over' || !action.enabled || w <= 0) continue
+        for (const { slot, rotation, track } of tracks) {
+          sampleTrack(track, action.time, sample)
+          const at = slot * 4
+          if (rotation) {
+            // Towards the overlay's turn the short way round, then back to a unit rotation.
+            const dot = sums[at]! * sample[0]! + sums[at + 1]! * sample[1]! + sums[at + 2]! * sample[2]! + sums[at + 3]! * sample[3]!
+            const sign = dot < 0 ? -1 : 1
+            for (let k = 0; k < 4; k++) sums[at + k] = sums[at + k]! * (1 - w) + sample[k]! * sign * w
+            const len = Math.hypot(sums[at]!, sums[at + 1]!, sums[at + 2]!, sums[at + 3]!) || 1
+            for (let k = 0; k < 4; k++) sums[at + k] = sums[at + k]! / len
+          } else {
+            for (let k = 0; k < 3; k++) sums[at + k] = sums[at + k]! * (1 - w) + sample[k]! * w
+          }
+        }
+      }
+    }
+    for (let slot = 0; slot < bindings.length; slot++) {
+      const binding = bindings[slot]!
+      const at = slot * 4
+      const node = binding.node
+      if (binding.path === 'rotation') {
+        node.quaternion.set(sums[at]!, sums[at + 1]!, sums[at + 2]!, sums[at + 3]!)
       } else {
         const v = binding.path === 'translation' ? node.position : node.scale
-        v.set(sums[at]! / total, sums[at + 1]! / total, sums[at + 2]! / total)
+        v.set(sums[at]!, sums[at + 1]!, sums[at + 2]!)
       }
     }
   }

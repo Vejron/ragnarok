@@ -314,6 +314,12 @@ fn soldier(player: &Player, alive: bool, under: bool) -> Replicated {
     }
     // A swimmer's hands are empty: what they hold is put away.
     let held = if c.swimming { 0 } else { player.held().item };
+    if alive && player.input.buttons() & BUTTON_ALT != 0 && shared::items::fills_hands(held) {
+        flags |= FLAG_AIMING;
+    }
+    if alive && player.hands.reload_left > 0 && held != 0 {
+        flags |= FLAG_RELOADING;
+    }
     let stance = if c.swimming && under {
         STANCE_DIVE
     } else if c.swimming {
@@ -324,6 +330,8 @@ fn soldier(player: &Player, alive: bool, under: bool) -> Replicated {
         kind: Some(wire::Kind { kind: KIND_SOLDIER }),
         place: Some(wire::Place { x, y, z }),
         heading: Some(wire::Heading { yaw: to_mrad(c.yaw) }),
+        // Where they look up or down, so others see the gun pointed there.
+        look: Some(wire::Look { pitch: player.input.pitch() }),
         motion: Some(wire::Motion { vy: to_cm_i16(c.vy), knock_x: to_cm_i16(c.knock[0]), knock_z: to_cm_i16(c.knock[1]) }),
         flags: Some(wire::Flags { flags, stance, held }),
         ..Default::default()

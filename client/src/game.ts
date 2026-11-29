@@ -676,7 +676,7 @@ export class Game {
     this.flying.add(new Backpacks(this.backpackModels))
     this.flying.add(new Parcels(this.parcelModels))
     const blobFoot = (x: number, y: number, z: number) => this.surroundings.blobFoot(x, y, z)
-    this.soldiers = this.people.add(new Soldiers({ avatars: this.avatars, blobFoot, rewave: (x, z, tick) => this.rewave(x, z, tick), current: (x, z) => this.waters?.flowAt(x, z) ?? [0, 0], wade: (id, x, y, z, speed, dt) => this.surroundings.wade(id, x, y, z, speed, dt), skiRun: (id, x, z, vx, vz, grounded, dt) => this.skiTracks?.run(id, x, z, vx, vz, grounded, dt), headlamp: (avatar) => this.shine(avatar), footfall: (x, y, z, weight) => this.sounds.step([x, y - STANDING_Y, z], this.surroundings.stepGround(x, y, z), weight), zombie: (id, x, y, z, clawing, dt) => this.zombieVoices.hear(id, x, y, z, clawing, dt) }))
+    this.soldiers = this.people.add(new Soldiers({ avatars: this.avatars, blobFoot, rewave: (x, z, tick) => this.rewave(x, z, tick), current: (x, z) => this.waters?.flowAt(x, z) ?? [0, 0], wade: (id, x, y, z, speed, dt) => this.surroundings.wade(id, x, y, z, speed, dt), skiRun: (id, x, z, vx, vz, grounded, dt) => this.skiTracks?.run(id, x, z, vx, vz, grounded, dt), headlamp: (avatar) => this.shine(avatar), footfall: (x, y, z, weight) => this.sounds.step([x, y - STANDING_Y, z], this.surroundings.stepGround(x, y, z), weight), handling: (x, y, z, sound) => this.sounds.handling([x, y, z], sound), zombie: (id, x, y, z, clawing, dt) => this.zombieVoices.hear(id, x, y, z, clawing, dt) }))
     this.riders = this.people.add(new Riders(this.avatars, this.vehicles))
     this.liftRiders = this.people.add(new LiftRiders(this.avatars, () => this.liftView, () => this.liftTick()))
     this.people.add(new Roosters({ root: this.scene.scene, listener: () => this.predictor?.state.position ?? [0, 0, 0], blobFoot }))
@@ -1665,6 +1665,9 @@ export class Game {
     me.parcel = this.player.parcel
     me.skis = local.skis && !local.swimming
     me.skiAim = local.skis && this.input.aimHeld
+    // A gun brought up to the eye while aim is held, and the reload as far as the server has it got.
+    me.aiming = this.input.aimHeld && this.player.alive && !seated
+    me.reloadOn(this.player.alive && this.player.progress > 0 && fillsHands(me.held), this.player.progress)
     me.skiPoling = this.polingHard && !fillsHands(me.held) && !this.crouching && !this.input.aimHeld && !local.winded && local.grounded
     me.lamp = this.player.lamp && this.player.alive
     this.skiSounds(local, position, dt)
@@ -1678,6 +1681,7 @@ export class Game {
     this.shine(me)
     // The local player's own steps are heard in their head.
     for (const weight of me.takeSteps()) if (!sitting && this.player.alive) this.sounds.step(null, this.surroundings.stepGround(position[0]!, position[1]!, position[2]!), weight)
+    for (const sound of me.takeHandling()) this.sounds.handling(null, sound)
     if (!seated && this.player.alive) this.surroundings.wade(0, position[0], position[1], position[2], Math.hypot(vx, vz), dt)
     else this.surroundings.dry(0)
     if (local.skis && !seated && this.player.alive) this.skiTracks?.run(LOCAL_TRACK, position[0], position[2], vx, vz, local.grounded, dt)
@@ -2124,6 +2128,7 @@ export class Game {
     if (!this.seat && this.predictor?.state.swimming) return
     // A local mirror of the server's rules for a shot, so the flash does not wait for its reply.
     if (!item || item.kind !== 'gun' || !pressed || (!item.auto && !fresh)) return
+    if (slot.ammo === 0 && fresh && this.player.progress === 0) this.sounds.handling(null, 'dry')
     if (slot.ammo === 0 || this.player.progress > 0 || (frame.buttons & BUTTON_RELOAD) !== 0) return
     if (now - this.lastFireAt < item.cooldownTicks * TICK_MS) return
     this.lastFireAt = now

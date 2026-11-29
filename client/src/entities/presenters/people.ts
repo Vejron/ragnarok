@@ -1,5 +1,6 @@
+import type { GunHandling } from '@/vehicleaudio'
 import { lookOf, type Character } from '@/render/character'
-import { FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE } from '@/net/codec'
+import { FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE } from '@/net/codec'
 import { CARRY_BACKPACK, CARRY_PARCEL, CARRY_LAMP, CARRY_POLING, CARRY_SKIS, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM } from '@/sim/consts'
 import type { Avatars } from '../avatars'
 import { ghostly } from './ghosts'
@@ -40,6 +41,8 @@ export interface PeopleWorld {
   current(x: number, z: number): [number, number]
   /** A foot of someone whose capsule is centred at `(x, y, z)` coming down, `weight` 0 a shuffle to 1 a sprint. */
   footfall(x: number, y: number, z: number, weight: number): void
+  /** A soldier at (x, y, z) working their gun: a reload's clicks (`GunHandling`). */
+  handling(x: number, y: number, z: number, sound: GunHandling): void
   /** The grooves and spray of a skier at `(x, z)` going `(vx, vz)`. */
   skiRun(id: number, x: number, z: number, vx: number, vz: number, grounded: boolean, dt: number): void
 }
@@ -108,9 +111,12 @@ export class Soldiers implements Presenter<Frame> {
     const [cx, cz] = swimming ? this.world.current(x, z) : [0, 0]
     const vx = velocity[0] - cx
     const vz = velocity[1] - cz
-    avatar.update([x, y, z], entity.heading?.yaw ?? 0, vx, vz, grounded, frame.dt, 0, crouching,
+    avatar.aiming = (flags & FLAG_AIMING) !== 0 && !dead
+    avatar.reloadOn((flags & FLAG_RELOADING) !== 0 && !dead)
+    avatar.update([x, y, z], entity.heading?.yaw ?? 0, vx, vz, grounded, frame.dt, entity.look?.pitch ?? 0, crouching,
       crouching && grounded && knock > SLIDE_MIN_SPEED, stance === STANCE_PRONE || stance === STANCE_DOWN, stance === STANCE_CHUTE, entity.motion?.vy ?? 0)
     for (const weight of avatar.takeSteps()) if (!dead && !buried) this.world.footfall(x, y, z, weight)
+    for (const sound of avatar.takeHandling()) this.world.handling(x, y, z, sound)
     if (!dead && !buried) this.world.wade(id, x, y, z, Math.hypot(vx, vz), frame.dt)
     this.world.headlamp(avatar)
     if (avatar.skis && !dead) this.world.skiRun(id, x, z, velocity[0], velocity[1], grounded, frame.dt)

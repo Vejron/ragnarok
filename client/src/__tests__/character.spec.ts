@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import { describe, expect, it } from 'vitest'
-import { Character, Crowd, parseCharacter } from '@/render/character'
+import { Character, Crowd, MAG_IN, parseCharacter } from '@/render/character'
 import { boxOf } from './helpers'
 import { colorFor } from '@/profile'
 import { LIMB_ARM_L } from '@/net/codec'
-import { ITEM_AK5, ITEM_BANDAGE, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER, fillsHands } from '@/sim/items'
+import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, fillsHands, itemDef } from '@/sim/items'
+import { TICK_RATE } from '@/sim/consts'
 
 const file = resolve(process.cwd(), 'public/models/player.glb')
 
@@ -86,7 +87,7 @@ describe('Character holding things', () => {
         expect(c.asset!.clips.has(prefix + name), prefix + name).toBe(true)
       }
     }
-    for (const name of ['weapon_ak5', 'weapon_sniper', 'weapon_revolver', 'weapon_grenade', 'weapon_bandage', 'muzzle', 'muzzle_pistol']) {
+    for (const name of ['weapon_ak5', 'weapon_sniper', 'weapon_shotgun', 'weapon_at_rifle', 'weapon_revolver', 'weapon_grenade', 'weapon_bandage', 'weapon_ak5_mag', 'mag_ak5', 'muzzle_ak5', 'muzzle_sniper', 'muzzle_shotgun', 'muzzle_at_rifle', 'muzzle_revolver', 'muzzle_carl_gustaf']) {
       expect(c.asset!.scene.getObjectByName(name), name).toBeTruthy()
     }
     c.dispose()
@@ -157,7 +158,7 @@ describe('Character', () => {
     for (const name of ['idle', 'jump_air', 'walk_fwd', 'walk_back', 'walk_left', 'walk_right', 'run_fwd', 'run_back', 'run_left', 'run_right', 'crouch_idle', 'crouch_fwd', 'crouch_back', 'crouch_left', 'crouch_right', 'crawl_idle', 'crawl_fwd', 'crawl_back', 'crawl_left', 'crawl_right', 'slide', 'swim_tread', 'swim_fwd', 'dive_idle', 'dive_fwd', 'zombie_idle', 'zombie_walk', 'zombie_claw', 'zombie_rise']) {
       expect(c.asset!.clips.has(name), name).toBe(true)
     }
-    expect(c.asset!.scene.getObjectByName('muzzle')).toBeTruthy()
+    expect(c.asset!.scene.getObjectByName('muzzle_ak5')).toBeTruthy()
     c.dispose()
   })
 
@@ -558,7 +559,7 @@ describe('Character’s looks', () => {
 
   it('has every body, and the joints the game moves by name', async () => {
     const c = await crowd()
-    for (const name of [...ALL, 'hips', 'spine', 'chest', 'neck', 'head', 'upper_arm_L', 'forearm_R', 'hand_R', 'fingers_L', 'thumb_R', 'thigh_L', 'shin_R', 'foot_L', 'muzzle']) expect(c.asset!.scene.getObjectByName(name), name).toBeTruthy()
+    for (const name of [...ALL, 'hips', 'spine', 'chest', 'neck', 'head', 'upper_arm_L', 'forearm_R', 'hand_R', 'fingers_L', 'thumb_R', 'thigh_L', 'shin_R', 'foot_L', 'muzzle_ak5']) expect(c.asset!.scene.getObjectByName(name), name).toBeTruthy()
     c.dispose()
   })
 
@@ -863,6 +864,178 @@ describe('Character landing', () => {
   it('has a landing in every stance', async () => {
     const c = await crowd()
     for (const prefix of ['', 'pistol_', 'hold_', 'shoulder_', 'free_']) expect(c.asset!.clips.has(`${prefix}jump_land`), prefix).toBe(true)
+    c.dispose()
+  })
+})
+
+describe('Character’s gun handling', () => {
+  /** The world place of `name` among the crowd's bones. */
+  const where = (c: Crowd, name: string) => {
+    let found: Vector3 | null = null
+    c.root.updateWorldMatrix(true, true)
+    c.root.traverse((node) => {
+      if (node.name === name && !found) found = node.getWorldPosition(new Vector3())
+    })
+    return found! as Vector3
+  }
+  /** Whether a mesh named `name` is drawn, its parents and all. */
+  const drawn = (c: Crowd, name: string) => {
+    let shown = false
+    c.root.traverse((node) => {
+      if (node.name !== name) return
+      let visible = true
+      for (let n: typeof node | null = node; n; n = n.parent) visible &&= n.visible
+      shown ||= visible
+    })
+    return shown
+  }
+  const stand = (person: Character, seconds: number, pitch = 0) => {
+    for (let t = 0; t < seconds; t += 1 / 60) person.update([0, 0.85, 0], 0, 0, 0, true, 1 / 60, pitch)
+  }
+
+  it('has an aim overlay for each stance that holds a gun, and a reload for each gun that is reloaded', async () => {
+    const c = await crowd()
+    for (const name of ['aim', 'pistol_aim', 'shoulder_aim', 'reload', 'reload_shell', 'pistol_reload']) expect(c.asset!.clips.has(name), name).toBe(true)
+    c.dispose()
+  })
+
+  it('brings the rifle up to the eye while aim is held, and lowers it again', async () => {
+    const c = await crowd()
+    c.groundAt = () => 0
+    const person = new Character(c, 1)
+    person.held = ITEM_AK5
+    stand(person, 1)
+    const low = person.muzzle()!.clone()
+    person.aiming = true
+    stand(person, 0.6)
+    expect(person.raisedShown).toBeGreaterThan(0.95)
+    const up = person.muzzle()!.clone()
+    const head = where(c, 'head')
+    // Up near the eye, a rifle's length ahead of it, and still pointing ahead.
+    expect(up.y - low.y).toBeGreaterThan(0.2)
+    // The bore, under the sights, which are at the eye.
+    expect(Math.abs(up.y - head.y)).toBeLessThan(0.06)
+    expect(up.z).toBeLessThan(head.z - 0.5)
+    person.aiming = false
+    stand(person, 0.8)
+    expect(person.raisedShown).toBeLessThan(0.05)
+    c.dispose()
+  })
+
+  it('keeps the left hand on the rifle while it is up at the eye and as it kicks', async () => {
+    const c = await crowd()
+    c.groundAt = () => 0
+    const person = new Character(c, 1)
+    person.held = ITEM_AK5
+    person.aiming = true
+    stand(person, 0.8, 0.3)
+    expect(where(c, 'hand_L').distanceTo(where(c, 'grip'))).toBeLessThan(0.005)
+    person.fire()
+    stand(person, 0.03, 0.3)
+    expect(where(c, 'hand_L').distanceTo(where(c, 'grip'))).toBeLessThan(0.005)
+    c.dispose()
+  })
+
+  it('kicks the gun back and its muzzle up when it fires, and settles it within a quarter of a second', async () => {
+    // Against a twin that does not fire, so the idle's breathing is not taken for the kick.
+    const [c, d] = [await crowd(), await crowd()]
+    const [person, twin] = [new Character(c, 1), new Character(d, 1)]
+    for (const p of [person, twin]) {
+      p.held = ITEM_SNIPER
+      stand(p, 1)
+    }
+    person.fire()
+    for (const p of [person, twin]) stand(p, 0.04)
+    const kicked = person.muzzle()!.clone().sub(twin.muzzle()!)
+    // Back towards the shooter (+Z, as it faces -Z) and up.
+    expect(kicked.z).toBeGreaterThan(0.03)
+    expect(kicked.y).toBeGreaterThan(0.02)
+    for (const p of [person, twin]) stand(p, 0.25)
+    expect(person.muzzle()!.distanceTo(twin.muzzle()!)).toBeLessThan(0.005)
+    c.dispose()
+    d.dispose()
+  })
+
+  /** Plays a reload from its start until it has got to `progress`. */
+  const reloadTo = (person: Character, progress: number) => {
+    if (person.reload === null) person.reloadOn(true)
+    for (let k = 0; k < 600 && person.reload! < progress; k++) stand(person, 1 / 60)
+  }
+
+  it('takes the left hand off the rifle through a reload and swaps the magazine into it', async () => {
+    const c = await crowd()
+    c.groundAt = () => 0
+    const person = new Character(c, 1)
+    person.held = ITEM_AK5
+    stand(person, 1)
+    expect(drawn(c, 'weapon_ak5_mag')).toBe(true)
+    expect(drawn(c, 'mag_ak5')).toBe(false)
+    reloadTo(person, 0.5)
+    // Between the pouch and the gun, a new magazine in the left hand and none in the gun.
+    expect(drawn(c, 'weapon_ak5_mag')).toBe(false)
+    expect(drawn(c, 'mag_ak5')).toBe(true)
+    expect(where(c, 'hand_L').distanceTo(where(c, 'grip'))).toBeGreaterThan(0.1)
+    reloadTo(person, 0.8)
+    expect(drawn(c, 'weapon_ak5_mag')).toBe(true)
+    expect(drawn(c, 'mag_ak5')).toBe(false)
+    person.reloadOn(false)
+    stand(person, 0.5)
+    expect(where(c, 'hand_L').distanceTo(where(c, 'grip'))).toBeLessThan(0.005)
+    c.dispose()
+  })
+
+  it('lays the loose magazine where the gun’s own is at the moment it goes in', async () => {
+    const c = await crowd()
+    c.groundAt = () => 0
+    const person = new Character(c, 1)
+    person.held = ITEM_AK5
+    stand(person, 0.5)
+    // A frame short of it: a frame moves an AK5's reload on by 1/120.
+    reloadTo(person, MAG_IN - 0.012)
+    expect(person.reload!).toBeLessThan(MAG_IN)
+    const loose = boxOf(c.root.getObjectByName('mag_ak5')!)
+    // The gun's own, hidden until the next frame, measured where it is.
+    c.root.getObjectByName('weapon_ak5_mag')!.visible = true
+    const inGun = boxOf(c.root.getObjectByName('weapon_ak5_mag')!)
+    expect(loose.min.distanceTo(inGun.min)).toBeLessThan(0.02)
+    expect(loose.max.distanceTo(inGun.max)).toBeLessThan(0.02)
+    c.dispose()
+  })
+
+  it('is heard working the gun through a reload: the magazine out and in, then the charging handle', async () => {
+    const c = await crowd()
+    const person = new Character(c, 1)
+    person.held = ITEM_AK5
+    person.reloadOn(true)
+    const heard: string[] = []
+    for (let k = 0; k < 200; k++) {
+      stand(person, 1 / 60)
+      heard.push(...person.takeHandling())
+    }
+    expect(heard).toEqual(['mag_out', 'mag_in', 'rack', 'release'])
+    c.dispose()
+  })
+
+  it('takes as long to reload each gun as its reload clip runs', async () => {
+    const c = await crowd()
+    for (const [item, clip] of [[ITEM_AK5, 'reload'], [ITEM_SNIPER, 'reload'], [ITEM_AT_RIFLE, 'reload'], [ITEM_SHOTGUN, 'reload_shell'], [ITEM_REVOLVER, 'pistol_reload']] as const) {
+      expect(itemDef(item)!.reloadTicks / TICK_RATE, clip).toBeCloseTo(c.asset!.clips.get(clip)!.duration, 2)
+    }
+    c.dispose()
+  })
+
+  it('runs a reload on by itself over the gun’s reload time, from when it began', async () => {
+    const c = await crowd()
+    const person = new Character(c, 1)
+    person.held = ITEM_AK5
+    person.reloadOn(true)
+    stand(person, 1)
+    // The AK5 takes 2 s.
+    expect(person.reload!).toBeCloseTo(1 / 2, 1)
+    person.reloadOn(true, 0.9)
+    expect(person.reload!).toBeCloseTo(0.9, 5)
+    person.reloadOn(false)
+    expect(person.reload).toBeNull()
     c.dispose()
   })
 })

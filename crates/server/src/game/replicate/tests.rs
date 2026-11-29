@@ -226,3 +226,42 @@ fn a_vehicle_says_it_is_a_wreck_only_once_it_has_gone_up() {
     }
     assert_eq!(flags(&game) & FLAG_WRECKED, FLAG_WRECKED, "once it has gone up it says so");
 }
+
+#[test]
+fn others_see_a_soldier_aim_where_they_look_and_reload_until_the_magazine_is_full() {
+    use shared::items::{ITEM_AK5, def};
+    use shared::consts::{BUTTON_ALT, BUTTON_RELOAD};
+    use shared::protocol::{FLAG_AIMING, FLAG_RELOADING};
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 20_000, spawns: vec![[0, 0]], ..Default::default() };
+    let mut game = Game::new(map, 0).unwrap();
+    let (outbox, _inbox) = mpsc::channel(4096);
+    let (reply, mut response) = oneshot::channel();
+    game.handle(Command::Join { outbox, reply, profile: Default::default() });
+    let id = response.try_recv().unwrap().unwrap();
+    let slot = game.world.entities.of::<Player>(id).hands.hotbar.iter().position(|s| s.item == ITEM_AK5).expect("the loadout has an AK5") as u8;
+    let mut seq = 0;
+    let mut hold = |game: &mut Game, buttons: u16, ticks: u32| {
+        for _ in 0..ticks {
+            seq += 1;
+            game.handle(Command::Input(id, 0, vec![InputFrame { seq, buttons, slot, pitch: 300, ..Default::default() }]));
+            game.step();
+        }
+    };
+    let flags = |game: &Game| game.seen(id).and_then(|seen| seen.flags).map_or(0, |flags| flags.flags);
+    hold(&mut game, 0, 10);
+    assert_eq!(flags(&game) & (FLAG_AIMING | FLAG_RELOADING), 0, "neither aiming nor reloading");
+    assert_eq!(game.seen(id).and_then(|seen| seen.look).map(|look| look.pitch), Some(300), "where they look up, for everyone");
+
+    hold(&mut game, BUTTON_ALT, 5);
+    assert_ne!(flags(&game) & FLAG_AIMING, 0, "aim held with a gun in hand");
+    hold(&mut game, 0, 5);
+    assert_eq!(flags(&game) & FLAG_AIMING, 0, "and let go");
+
+    game.world.entities.of_mut::<Player>(id).hands.hotbar[slot as usize].ammo = 3;
+    hold(&mut game, BUTTON_RELOAD, 1);
+    hold(&mut game, 0, 4);
+    assert_ne!(flags(&game) & FLAG_RELOADING, 0, "reloading a part-empty magazine");
+    hold(&mut game, 0, def(ITEM_AK5).unwrap().reload_ticks as u32);
+    assert_eq!(flags(&game) & FLAG_RELOADING, 0, "done once the magazine is full");
+    assert_eq!(game.world.entities.of::<Player>(id).hands.hotbar[slot as usize].ammo, def(ITEM_AK5).unwrap().mag);
+}

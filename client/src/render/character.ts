@@ -1,7 +1,7 @@
 import { Animator, Group, Mesh, SkinnedMesh, parseGlb, type AnimationClip, type Geometry, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { Canopy } from './canopy'
 import { toonMaterial } from './toon'
-import { CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, PRONE_CENTRE, RUN_SPEED, SKI_BOOST_TOP, STAND_CENTRE, STEP_OUT_S, TICK_RATE, WALK_SPEED, ZOMBIE_RISE_TICKS } from '@/sim/consts'
+import { CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, ONE_ARM_RELOAD, PRONE_CENTRE, RUN_SPEED, SKI_BOOST_TOP, STAND_CENTRE, STEP_OUT_S, TICK_RATE, WALK_SPEED, ZOMBIE_RISE_TICKS } from '@/sim/consts'
 import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_GRENADE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, fillsHands, itemDef, type ItemDef } from '@/sim/items'
 import { type Limb, poseLimb, splitLimbs } from './gibs'
 import { colorFor } from '@/profile'
@@ -13,7 +13,8 @@ import { POLE_REACH, SOLE_DROP, buildPole, buildSki } from './skigear'
 import { buildDisc } from './disc'
 import { IMPACT_PHASE, TOP_PHASE, buildClub, swingLength, swingPhase } from './golfclub'
 import { smoothstep } from '@/math'
-import { Feet, Follow, Grip, Inertia, Sway } from './ik'
+import type { GunHandling } from '@/vehicleaudio'
+import { ArmKick, Feet, Follow, Grip, Inertia, Sway } from './ik'
 import { assetUrl } from '@/assets'
 
 /** The worn backpack's bottom: this high above the feet standing, this much lower crouched, and this far behind the body's middle. */
@@ -81,8 +82,7 @@ const WEAPON_MESH: Record<number, string> = {
   [ITEM_AK5]: 'weapon_ak5',
   [ITEM_SNIPER]: 'weapon_sniper',
   [ITEM_REVOLVER]: 'weapon_revolver',
-  // No model of its own yet: it borrows the AK5's in hand.
-  [ITEM_SHOTGUN]: 'weapon_ak5',
+  [ITEM_SHOTGUN]: 'weapon_shotgun',
   [ITEM_GRENADE]: 'weapon_grenade',
   [ITEM_BANDAGE]: 'weapon_bandage',
   // The same: a pistol grip, so it borrows the revolver's.
@@ -90,10 +90,78 @@ const WEAPON_MESH: Record<number, string> = {
   // A block in the hand, as a bandage roll is.
   [ITEM_BRICKS]: 'weapon_bandage',
   [ITEM_CARL_GUSTAF]: 'weapon_carl_gustaf',
-  // No model of its own yet: a long rifle, it borrows the sniper's in hand.
-  [ITEM_AT_RIFLE]: 'weapon_sniper',
+  [ITEM_AT_RIFLE]: 'weapon_at_rifle',
 }
-/** The muzzle bone of the stance whose hand pose a gun is modelled in; none for the hands-low stance. */
+/**
+ * A gun's muzzle bone is `muzzle_<name>` and its magazine `weapon_<name>_mag`, which the build makes
+ * for the guns that have them, with a loose copy in the left hand for a reload (`mag_<name>`).
+ */
+const muzzleOf = (mesh: string) => `muzzle_${mesh.slice('weapon_'.length)}`
+/** The upper body's overlay that holds the item up to the eye while aim is held, per stance (GUN-HANDLING.md). */
+const AIM_CLIP: Record<Stance, string | null> = { rifle: 'aim', pistol: 'pistol_aim', hold: null, shoulder: 'shoulder_aim', free: null }
+/** The upper body's overlay played through a reload, by progress, per gun. The Carl Gustaf is not reloaded. */
+const RELOAD_CLIP: Record<number, string> = {
+  [ITEM_AK5]: 'reload',
+  [ITEM_SNIPER]: 'reload',
+  [ITEM_AT_RIFLE]: 'reload',
+  [ITEM_SHOTGUN]: 'reload_shell',
+  [ITEM_REVOLVER]: 'pistol_reload',
+}
+/** Every overlay: laid over the clips of the legs, never one of the blend's own. */
+const OVERLAYS = new Set(['aim', 'pistol_aim', 'shoulder_aim', 'reload', 'reload_shell', 'pistol_reload'])
+/**
+ * Phases of `reload` (the build's `MAG_*`): the magazine leaves the gun for the left hand, is let go
+ * of, a new one is taken from the pouch, and it goes into the gun.
+ */
+export const MAG_OUT = 0.23
+export const MAG_DROP = 0.335
+export const MAG_NEW = 0.44
+export const MAG_IN = 0.65
+/**
+ * What is heard through each reload clip, at its phases (the build's `MAG_*`, `RACK_*`, `SHELLS_IN`,
+ * `PUMP_*` and `CYLINDER_*`).
+ */
+const RELOAD_SOUNDS: Record<string, [number, GunHandling][]> = {
+  reload: [[MAG_OUT, 'mag_out'], [MAG_IN, 'mag_in'], [0.83, 'rack'], [0.86, 'release']],
+  reload_shell: [[0.24, 'shell'], [0.4, 'shell'], [0.56, 'shell'], [0.72, 'shell'], [0.86, 'pump'], [0.91, 'release']],
+  pistol_reload: [[0.18, 'cylinder_out'], [0.5, 'shell'], [0.6, 'shell'], [0.7, 'cylinder_in']],
+}
+/** How far a reload's progress as the server knows it may be from where it is drawn before it is put right. */
+const RELOAD_SLIP = 0.15
+/** How much of a reload's start and end its overlay fades in and out over, as the arms leave the legs' clips. */
+const RELOAD_FADE = 0.06
+/** How fast the gun comes up to the eye and goes back down, per second. */
+const RAISE_RATE = 10
+const LOWER_RATE = 7
+/**
+ * A shot's kick (GUN-HANDLING.md), cosmetic, as shots leave from the camera: the right hand is driven
+ * `back` metres along the barrel and the muzzle tipped up `flip` radians about the hand, and the chest
+ * rocks back `rock` radians, on a spring a little under critical (`KICK_HZ`, `KICK_DAMPING`): back in
+ * about 30 ms, settled by about 150 ms. Held up to the eye a gun is braced, and kicks `BRACED` of that.
+ */
+interface Kick {
+  back: number
+  flip: number
+  rock: number
+}
+const KICKS: Record<number, Kick> = {
+  [ITEM_AK5]: { back: 0.02, flip: 0.04, rock: 0.025 },
+  [ITEM_REVOLVER]: { back: 0.03, flip: 0.25, rock: 0.03 },
+  [ITEM_SNIPER]: { back: 0.06, flip: 0.12, rock: 0.08 },
+  [ITEM_SHOTGUN]: { back: 0.07, flip: 0.18, rock: 0.1 },
+  [ITEM_AT_RIFLE]: { back: 0.08, flip: 0.1, rock: 0.12 },
+  [ITEM_CARL_GUSTAF]: { back: 0.05, flip: 0.06, rock: 0.1 },
+  [ITEM_FLARE]: { back: 0.02, flip: 0.15, rock: 0.02 },
+}
+const KICK_OTHER: Kick = { back: 0.02, flip: 0.05, rock: 0.03 }
+const KICK_HZ = 6
+const KICK_DAMPING = 0.55
+const BRACED = 0.6
+/** The spring's speed a shot sets it going at, per unit of kick: it then peaks at about 1. */
+const KICK_START = 2 * Math.PI * KICK_HZ * 1.95
+/** Up at the eye, how much of the look's pitch the spine and chest take: all of it, the neck none, so the barrel follows the look. */
+const RAISED_SPINE = 0.3
+const RAISED_CHEST = 0.7
 /** The bones a lost limb is shrunk away at, in `LIMB_*` bit order. */
 const LIMB_BONES = ['upper_arm_L', 'upper_arm_R', 'thigh_L', 'thigh_R']
 
@@ -106,7 +174,6 @@ function limbBit(key: string): number {
   return 0
 }
 
-const MUZZLE_BONE: Record<Stance, string | null> = { rifle: 'muzzle', pistol: 'muzzle_pistol', hold: null, shoulder: 'muzzle_shoulder', free: null }
 /** The bone on the right hand that each stance lays the left hand on (the build's `GRIPS`): what the left hand is held to. */
 const GRIP_BONE: Record<Stance, string | null> = { rifle: 'grip', pistol: 'grip_pistol', hold: 'grip_hold', shoulder: 'grip_shoulder', free: null }
 /** The bones the clips' pose is smoothed over when it jumps (`Inertia`): the body, not the fingers. */
@@ -303,8 +370,6 @@ const SPRING_C = 16
 const KICK_PER_POINT = 0.22
 const KICK_MIN = 3
 const KICK_MAX = 14
-const RECOIL_KICK = 0.09
-const RECOIL_DECAY = 14
 /**
  * Height of the head's middle above the model's origin in the `sit` clip, as the build script prints
  * it (`HEAD sit`, plus the 0.1 m from the head bone to the head's middle). A seated player is placed
@@ -598,9 +663,25 @@ export class Character {
   private readonly lowerLimbs: (Node | null)[]
   /** `WOUND_BONES` as found in the model. */
   private readonly woundBones: [Node, Node | null][]
-  private readonly muzzleBones = new Map<Stance, Node>()
+  /** Each gun's muzzle bone, by item id. */
+  private readonly muzzleBones = new Map<number, Node>()
   /** Each weapon's mesh, by item id; only the one in hand is shown. */
   private readonly weapons = new Map<number, Node>()
+  /** Each gun's magazine in it, and its loose copy in the left hand through a reload, by item id. */
+  private readonly mags = new Map<number, { inGun: Node; loose: Node | null }>()
+  /** Aim held, and how far the item is up at the eye, 0 to 1. */
+  private aimHeld = false
+  private raised = 0
+  /** How far through a reload, 0 to 1, or null when not reloading; and how much its overlay counts. */
+  private reloading: number | null = null
+  private reloadShown = 0
+  /** The sounds of the gun being worked that have come due since they were last asked for. */
+  private readonly handlings: GunHandling[] = []
+  /** The kick's spring: where it is (1 about its peak) and how fast it goes, and the last shot's kick. */
+  private kick = 0
+  private kickSpeed = 0
+  private kicked: Kick = KICK_OTHER
+  private readonly armKick: ArmKick
   private stance: Stance = 'rifle'
   private item = ITEM_AK5
   /** Walk/run cycle position, 0..1, shared by every locomotion clip so blends stay in step. */
@@ -623,7 +704,6 @@ export class Character {
   /** Where the model stood against `position` when last posed, to carry it along on the frames between. */
   private readonly posedOffset = new Vector3()
   private pitch = 0
-  private recoil = 0
   /** Seconds of hit flash left, which whitens the outfit. */
   private flashLeft = 0
   /** Blown to pieces: the body is gone, only gibs remain. */
@@ -803,13 +883,13 @@ export class Character {
       return bone ? [[bone, end === null ? null : (this.object.getObjectByName(end) ?? null)]] : []
     })
     this.gunHand = this.object.getObjectByName('hand_R') ?? null
-    for (const stance of Object.keys(MUZZLE_BONE) as Stance[]) {
-      const bone = MUZZLE_BONE[stance] ? this.object.getObjectByName(MUZZLE_BONE[stance]!) : null
-      if (bone) this.muzzleBones.set(stance, bone)
-    }
     for (const [item, name] of Object.entries(WEAPON_MESH)) {
       const mesh = this.object.getObjectByName(name)
       if (mesh) this.weapons.set(Number(item), mesh)
+      const muzzle = this.object.getObjectByName(muzzleOf(name))
+      if (muzzle) this.muzzleBones.set(Number(item), muzzle)
+      const inGun = this.object.getObjectByName(`${name}_mag`)
+      if (inGun) this.mags.set(Number(item), { inGun, loose: this.object.getObjectByName(`mag_${name.slice('weapon_'.length)}`) ?? null })
     }
     this.showWeapon()
     this.dress()
@@ -819,6 +899,7 @@ export class Character {
     const bone = (name: string) => this.bones.get(name)
     this.feet = new Feet(bone)
     this.grip = new Grip(bone)
+    this.armKick = new ArmKick(bone)
     this.inertia = new Inertia(
       INERTIA_BONES.flatMap((name) => this.bones.get(name) ?? []),
       ['root', 'hips'].flatMap((name) => this.bones.get(name) ?? []),
@@ -838,7 +919,8 @@ export class Character {
       // Weights and time are driven by hand, so the animator only has to sample.
       action.timeScale = 0
       action.weight = 0
-      this.weights.set(name, 0)
+      if (OVERLAYS.has(name)) action.layer = 'over'
+      else this.weights.set(name, 0)
     }
     this.weights.set(this.clip('idle'), 1)
     this.playing.add(this.clip('idle'))
@@ -1183,13 +1265,17 @@ export class Character {
       else if (base === 'zombie_claw') action.time = (Math.max(0, this.clawTime) / ZOMBIE_CLAW_TIME) * action.clip.duration
       else action.time = this.phase * action.clip.duration
     }
+    // The item up at the eye, and a reload, over whatever the legs do: not lying, swimming, falling,
+    // hanging, golfing, poling on skis, getting up or as a zombie.
+    const settled = this.rising || this.graveTime >= 0 || this.undead || this.handsUp ? 0 : 1
+    this.overlay(dry * (1 - this.lie) * (1 - Math.max(this.fall, this.hang)) * (1 - this.golf) * (1 - this.ski) * settled, dt)
 
     this.animator.update(dt)
     const near = this.nearCamera()
     this.smooth(near, dt)
     this.head?.scale.setScalar(this.headless ? 0.001 : 1)
     this.hideLimbs()
-    this.recoil = chase(this.recoil, 0, RECOIL_DECAY, dt)
+    this.stepKick(dt)
     this.aim(dt)
     // The waist and chest take what the legs have not turned, so the gun points where it looks.
     // On skis with a gun the legs go the way the skis do and the torso alone carries it to the look.
@@ -1208,8 +1294,9 @@ export class Character {
     if (near) {
       this.swayHead(facing, ground * (1 - this.lie), dt)
       // Stood on the ground under each foot: not in the air, lying, sliding, on skis, getting up or out of a grave.
-      const settled = this.rising || this.graveTime >= 0 ? 0 : 1
-      this.fitFeet(facing, ground * walking * (1 - this.lie) * (1 - this.slide) * settled, dt)
+      const standingUp = this.rising || this.graveTime >= 0 ? 0 : 1
+      this.fitFeet(facing, ground * walking * (1 - this.lie) * (1 - this.slide) * standingUp, dt)
+      this.kickArm()
       this.holdGrip()
     }
     this.easeUp()
@@ -1277,7 +1364,77 @@ export class Character {
     if (!grip || this.lostLimbs & (LIMB_ARM_L | LIMB_ARM_R) || !this.object.visible) return
     let weight = 0
     for (const name of this.gripClips.get(this.stance)!) weight += this.weights.get(name) ?? 0
-    this.grip.hold(grip, Math.min(1, weight))
+    // Through a reload the left hand leaves the gun, as the overlay has it.
+    this.grip.hold(grip, Math.min(1, weight) * (1 - this.reloadShown))
+  }
+
+  /**
+   * Weighs the overlays (GUN-HANDLING.md): the stance's aim as far as the item is up at the eye, and
+   * the gun's reload by its progress, faded in and out at its ends; `able` of the way, as what the
+   * body is doing allows.
+   */
+  private overlay(able: number, dt: number) {
+    this.runReload(dt)
+    const aimClip = AIM_CLIP[this.stance]
+    const upWanted = this.aimHeld && fillsHands(this.item) && aimClip !== null && this.actions.has(aimClip) && able > 0.5
+    this.raised = chase(this.raised, upWanted ? 1 : 0, upWanted ? RAISE_RATE : LOWER_RATE, dt)
+    const reloadClip = this.reloading !== null ? RELOAD_CLIP[this.item] : undefined
+    const progress = this.reloading ?? 0
+    const reloadAction = reloadClip ? this.actions.get(reloadClip) : undefined
+    this.reloadShown = reloadAction ? able * smoothstep(0, RELOAD_FADE, progress) * (1 - smoothstep(1 - RELOAD_FADE, 1, progress)) : 0
+    for (const name of OVERLAYS) {
+      const action = this.actions.get(name)
+      if (!action) continue
+      let weight = 0
+      if (action === reloadAction) {
+        weight = this.reloadShown
+        action.time = Math.min(progress, 1) * (action.clip.duration - 1e-4)
+      } else if (name === aimClip) {
+        weight = this.raised * able * (1 - this.reloadShown)
+        action.time = this.clock % action.clip.duration
+      }
+      action.weight = weight
+      action.enabled = weight > 0.0005
+    }
+    this.showMags()
+  }
+
+  /** The magazine in the gun or in the left hand, as far as a reload has got. */
+  private showMags() {
+    const mag = this.mags.get(this.item)
+    if (!mag) return
+    const weapon = this.weapons.get(this.item)
+    const shown = !!weapon?.visible
+    const t = RELOAD_CLIP[this.item] === 'reload' && this.reloadShown > 0 ? this.reloading : null
+    const out = t !== null && t >= MAG_OUT && t < MAG_IN
+    mag.inGun.visible = shown && !out
+    if (mag.loose) mag.loose.visible = shown && t !== null && ((t >= MAG_OUT && t < MAG_DROP) || (t >= MAG_NEW && t < MAG_IN))
+  }
+
+  /** Steps the kick's spring (`KICK_HZ`, `KICK_DAMPING`) in steps short enough to stay stable. */
+  private stepKick(dt: number) {
+    const w = 2 * Math.PI * KICK_HZ
+    let left = Math.min(dt, 0.25)
+    while (left > 1e-6 && (Math.abs(this.kick) > 1e-4 || Math.abs(this.kickSpeed) > 1e-3)) {
+      const h = Math.min(left, 1 / 240)
+      this.kickSpeed += (-w * w * this.kick - 2 * KICK_DAMPING * w * this.kickSpeed) * h
+      this.kick += this.kickSpeed * h
+      left -= h
+    }
+    if (Math.abs(this.kick) <= 1e-4 && Math.abs(this.kickSpeed) <= 1e-3) this.kick = this.kickSpeed = 0
+  }
+
+  /** How much of the last shot's kick shows: braced at the eye, less. */
+  private get kickScale() {
+    return this.kick * (1 - (1 - BRACED) * this.raised)
+  }
+
+  /** The kick on the right arm: the gun driven back and its muzzle up (`ArmKick`), near the camera. */
+  private kickArm() {
+    const muzzle = this.muzzleBones.get(this.item)
+    if (!muzzle || this.kick === 0 || this.lostLimbs & LIMB_ARM_R || !this.object.visible) return
+    const k = this.kickScale
+    this.armKick.apply(muzzle, this.kicked.back * k, this.kicked.flip * k)
   }
 
   /**
@@ -1627,13 +1784,14 @@ export class Character {
       if (stepping && name === sit) action.time = this.stepShown * (action.clip.duration - 1e-4)
       else if (name.endsWith(pose)) action.time = this.idleTime
     }
+    this.overlay(0, dt)
     this.animator.update(dt)
     const near = this.nearCamera()
     this.smooth(near, dt)
     this.feet.reset()
     this.head?.scale.setScalar(this.headless ? 0.001 : 1)
     this.hideLimbs()
-    this.recoil = chase(this.recoil, 0, RECOIL_DECAY, dt)
+    this.stepKick(dt)
     this.aim(dt)
 
     // The legs stay with the seat; the waist and chest turn towards the aim, as far as a body turns.
@@ -1925,10 +2083,13 @@ export class Character {
     // A golfer's look is down at the ball, which the swing clip already has.
     // A swimmer has nothing in hand, and the strokes hold the body as it swims.
     const held = (1 - Math.max(this.fall, this.hang)) * (1 - this.golf) * (1 - this.wet)
-    const lean = (-pitch - this.recoil) * held
-    this.turn(this.spine, lean * AIM_SPINE, AXIS_X)
-    this.turn(this.chest, lean * AIM_CHEST, AXIS_X)
-    this.turn(this.neck, -pitch * AIM_NECK * held, AXIS_X)
+    // Up at the eye the head rides the stock, so the chest takes the whole pitch and the neck none.
+    const up = this.raised
+    const look = -pitch * held
+    const rock = -this.kicked.rock * this.kickScale * held
+    this.turn(this.spine, look * (AIM_SPINE + (RAISED_SPINE - AIM_SPINE) * up) + rock * AIM_SPINE, AXIS_X)
+    this.turn(this.chest, look * (AIM_CHEST + (RAISED_CHEST - AIM_CHEST) * up) + rock * AIM_CHEST, AXIS_X)
+    this.turn(this.neck, -pitch * AIM_NECK * (1 - up) * held, AXIS_X)
   }
 
   /** Rotates a bone about `axis` in model space: X bends it forward and back, Y turns it. */
@@ -1943,9 +2104,63 @@ export class Character {
     bone.quaternion.premultiply(SCRATCH.q.setFromAxisAngle(SCRATCH.axis, angle))
   }
 
-  /** Kicks the rifle back; call when this player fires. */
+  /** Kicks the gun back and up (`KICKS`); call when this player fires. */
   fire() {
-    this.recoil = RECOIL_KICK
+    this.kicked = KICKS[this.item] ?? KICK_OTHER
+    this.kickSpeed = KICK_START
+  }
+
+  /** Whether aim is held: a gun is brought up to the eye (`AIM_CLIP`). */
+  set aiming(on: boolean) {
+    this.aimHeld = on
+  }
+
+  get aiming() {
+    return this.aimHeld
+  }
+
+  /** How far the item is up at the eye, 0 to 1: for tests and debugging. */
+  get raisedShown() {
+    return this.raised
+  }
+
+  /** How far through reloading the gun in hand, 0 to 1, or null when not reloading (`RELOAD_CLIP`). */
+  set reload(progress: number | null) {
+    this.reloading = progress === null ? null : Math.min(Math.max(progress, 0), 1)
+  }
+
+  /**
+   * Whether the gun in hand is being reloaded, and how far, 0 to 1, where that is known (the local
+   * player's own, from the server). Between what is known the reload runs on by itself over the gun's
+   * `reloadTicks` (twice that with an arm gone), so it moves smoothly and a remote soldier's, known only
+   * as a flag, is played from when it began; a known progress far from it puts it right.
+   */
+  reloadOn(active: boolean, known: number | null = null) {
+    if (!active) this.reloading = null
+    else if (this.reloading === null) this.reloading = known ?? 0
+    else if (known !== null && Math.abs(known - this.reloading) > RELOAD_SLIP) this.reloading = known
+  }
+
+  /** Runs a reload on by `dt` seconds, over as long as the gun in hand takes. */
+  private runReload(dt: number) {
+    if (this.reloading === null) return
+    const ticks = itemDef(this.item)?.reloadTicks ?? 0
+    if (ticks <= 0) return
+    const seconds = (ticks * (this.lostLimbs & (LIMB_ARM_L | LIMB_ARM_R) ? ONE_ARM_RELOAD : 1)) / TICK_RATE
+    const before = this.reloading
+    // Held just short of the end until the server says it is done.
+    this.reloading = Math.min(this.reloading + dt / seconds, 1 - 1e-3)
+    const clip = RELOAD_CLIP[this.item]
+    for (const [phase, sound] of (clip && RELOAD_SOUNDS[clip]) || []) if (before < phase && this.reloading >= phase) this.handlings.push(sound)
+  }
+
+  /** The sounds of the gun being worked that have come due since this was last asked (`RELOAD_SOUNDS`). */
+  takeHandling(): GunHandling[] {
+    return this.handlings.splice(0)
+  }
+
+  get reload(): number | null {
+    return this.reloading
   }
 
   /**
@@ -2003,9 +2218,14 @@ export class Character {
   private showWeapon() {
     // Two items may share a mesh, so hide them all before showing the one in hand.
     for (const mesh of this.weapons.values()) mesh.visible = false
+    for (const mag of this.mags.values()) {
+      mag.inGun.visible = false
+      if (mag.loose) mag.loose.visible = false
+    }
     const mesh = this.weapons.get(this.item)
     // The poles fill both hands: on skis the weapon shows only instead of them.
     if (mesh) mesh.visible = !this.handsUp && (!this.onSkis || this.gunUp)
+    this.showMags()
     const golf = itemDef(this.item)?.kind === 'club'
     if (golf && this.clubItem !== this.item && this.gunHand) {
       this.club?.removeFromParent()
@@ -2114,7 +2334,7 @@ export class Character {
 
   /** Where the gun in hand ends, in the world; null while hidden or when nothing is held that shoots. */
   muzzle(out = new Vector3()): Vector3 | null {
-    const bone = this.muzzleBones.get(this.stance)
+    const bone = this.muzzleBones.get(this.item)
     if (!this.shown || !bone) return null
     this.object.updateWorldMatrix(true, true)
     return bone.getWorldPosition(out)

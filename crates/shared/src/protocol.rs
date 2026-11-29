@@ -97,6 +97,12 @@ pub const FLAG_GROUNDED: u8 = 1 << 0;
 pub const FLAG_DEAD: u8 = 1 << 1;
 /// Holding crouch, so other clients can pose them low.
 pub const FLAG_CROUCHING: u8 = 1 << 2;
+/// A soldier holds aim with a gun in hand, so other clients draw it brought up to the eye
+/// (GUN-HANDLING.md).
+pub const FLAG_AIMING: u8 = 1 << 3;
+/// A soldier is reloading the gun in hand, so other clients play the reload from when the bit comes on,
+/// over the gun's `reload_ticks` (GUN-HANDLING.md).
+pub const FLAG_RELOADING: u8 = 1 << 4;
 /// A rooster is mid-crow, so clients play its crow animation and sound.
 pub const FLAG_CROWING: u8 = 1 << 7;
 /// A deer has its head down grazing. The rooster's crowing bit: no creature does both.

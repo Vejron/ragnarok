@@ -428,8 +428,8 @@ replicated! {
     Seated { vehicle: u32, seat: u8, step: u8 as byte }
 
     diff 21 look
-    /// How far a rider whose crew show looks up (+) or down, milliradians; their `heading` is where
-    /// they look about, in the world.
+    /// How far a soldier on foot, or a rider whose crew show, looks up (+) or down, milliradians; their
+    /// `heading` is where they look about, in the world.
     Look { pitch: i16 as mrad }
 
     set 22 carry

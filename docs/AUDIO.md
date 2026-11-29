@@ -238,12 +238,20 @@ This writes a WAV for every engine, plus `grounds.wav`. Each engine idles, is bl
 
 The fake Web Audio context these share is `__tests__/fakeaudio.ts`.
 
+## Working a gun
+
+A reload is heard as it is played (GUN-HANDLING.md): `VehicleSounds.handling` synthesises the clicks
+and clacks of a magazine out and in, a charging handle back and let go, a shell into a tube, a pump,
+and a revolver's cylinder out and shut, each at its phase of the reload clip, heard to 35 m. Another
+soldier's are placed where they stand; your own are in your head. A trigger pulled on an empty gun
+clicks. A recording named `gun_<sound>` in the sound bank would be played instead.
+
 ## Not done, or not checked
 
 - Not yet heard in the game. The engines have been rendered to WAVs and measured, and the worklet has rendered in headless Chrome, but levels and tone are first guesses to tune by ear.
 - The mech walker's, hen's and Titan's feet keep their own clanks and thuds, with no ground under them.
 - The ambience has not been heard in the game: its levels and its birds are first guesses to tune by ear. It has run in headless Chrome. There are no recordings for it yet; `sfx.ts` could take them as it does the guns'.
-- Small actions are silent: reloading, an empty click, a weapon switch, a pickup, a parachute opening, gates, and other players getting into vehicles.
+- Small actions are silent: a weapon switch, a pickup, a parachute opening, gates, and other players getting into vehicles.
 - Deaths, gibs and knockdowns make no sound of their own.
 - A round striking a tree is heard as earth.
 - The new recordings were chosen by their length, loudness and brightness, not by ear.

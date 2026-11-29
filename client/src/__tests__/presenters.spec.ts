@@ -89,14 +89,14 @@ describe('the item presenter', () => {
 
 describe('the soldiers presenter', () => {
   /** Stands in for a soldier: records what it was last told. */
-  const body = () => ({ dead: false, held: 0, pose: [] as unknown[], update(...args: unknown[]) { this.pose = args }, takeSteps: () => [] })
+  const body = () => ({ dead: false, held: 0, pose: [] as unknown[], update(...args: unknown[]) { this.pose = args }, takeSteps: () => [], reloadOn() {}, takeHandling: () => [] })
 
   it('draws everyone else on foot as their flags say, and not the local player', () => {
     const bodies = new Map<number, ReturnType<typeof body>>()
     const avatars = { draw: (id: number) => bodies.get(id) ?? bodies.set(id, body()).get(id)! }
     const shadows: number[][] = []
     const presenters = new Presenters<Frame>()
-    const soldiers = presenters.add(new Soldiers({ avatars: avatars as never, blobFoot: (x, y, z) => shadows.push([x, y, z]), rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, zombie: () => {} }))
+    const soldiers = presenters.add(new Soldiers({ avatars: avatars as never, blobFoot: (x, y, z) => shadows.push([x, y, z]), rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
     const store = new EntityStore()
     // Flags: grounded | crouching | holding item 2; lying down. And a dead one, and the local player.
     const crouched: Components = { kind: { kind: 0 }, place: { x: 100, y: 90, z: 0 }, heading: { yaw: 500 }, flags: { flags: 1 | 4, stance: 1, held: 2 }, motion: { vy: 0, knock_x: 900, knock_z: 0 } }
@@ -116,7 +116,7 @@ describe('the soldiers presenter', () => {
 describe('a driver of the traffic', () => {
   it('drawn as a civilian is remembered as one, and a soldier is not', () => {
     const presenters = new Presenters<Frame>()
-    const soldiers = presenters.add(new Soldiers({ avatars: { draw: () => ({ update() {}, takeSteps: () => [] }) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, zombie: () => {} }))
+    const soldiers = presenters.add(new Soldiers({ avatars: { draw: () => ({ update() {}, takeSteps: () => [], reloadOn() {}, takeHandling: () => [] }) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
     const person = (kind: number): Components => ({ kind: { kind }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0, held: 0 } })
     const store = new EntityStore()
     store.push(10, new Map([[3, person(KIND_CIVILIAN)], [4, person(0)]]), true)
@@ -128,11 +128,11 @@ describe('a driver of the traffic', () => {
     const drawn: number[] = []
     const avatars = new Map<number, { look?: string }>()
     const avatar = (id: number) => {
-      if (!avatars.has(id)) avatars.set(id, { update() {}, takeSteps: () => [] } as { look?: string })
+      if (!avatars.has(id)) avatars.set(id, { update() {}, takeSteps: () => [], reloadOn() {}, takeHandling: () => [] } as { look?: string })
       return avatars.get(id)!
     }
     const presenters = new Presenters<Frame>()
-    const soldiers = presenters.add(new Soldiers({ avatars: { draw: (id: number) => (drawn.push(id), avatar(id)) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, zombie: () => {} }))
+    const soldiers = presenters.add(new Soldiers({ avatars: { draw: (id: number) => (drawn.push(id), avatar(id)) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
     const person = (kind: number): Components => ({ kind: { kind }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0, held: 0 } })
     const store = new EntityStore()
     store.push(10, new Map([[3, person(KIND_OFFICER)], [4, person(KIND_MEDIC)], [5, person(0)]]), true)
@@ -146,10 +146,10 @@ describe('a driver of the traffic', () => {
 describe('a swimmer in a current', () => {
   it('strokes, and stirs the water, as fast as they go through it, not as fast as it carries them', () => {
     const poses = new Map<number, unknown[]>()
-    const avatars = { draw: (id: number) => ({ update(...args: unknown[]) { poses.set(id, args) }, takeSteps: () => [] }) }
+    const avatars = { draw: (id: number) => ({ update(...args: unknown[]) { poses.set(id, args) }, takeSteps: () => [], reloadOn() {}, takeHandling: () => [] }) }
     const wakes = new Map<number, number>()
     const presenters = new Presenters<Frame>()
-    presenters.add(new Soldiers({ avatars: avatars as never, blobFoot: () => {}, rewave: () => 0, current: () => [2, 0.5], wade: (id, _x, _y, _z, speed) => wakes.set(id, speed), skiRun: () => {}, headlamp: () => {}, footfall: () => {}, zombie: () => {} }))
+    presenters.add(new Soldiers({ avatars: avatars as never, blobFoot: () => {}, rewave: () => 0, current: () => [2, 0.5], wade: (id, _x, _y, _z, speed) => wakes.set(id, speed), skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
     // The same move east, once swimming in the river and once walking on its bank.
     const at = (x: number, stance: number): Components => ({ kind: { kind: 0 }, place: { x, y: 0, z: 0 }, heading: { yaw: 0 }, flags: { flags: 0, stance, held: 0 }, motion: { vy: 0, knock_x: 0, knock_z: 0 } })
     const store = new EntityStore()
@@ -169,7 +169,7 @@ describe('the ghosts presenter', () => {
   it('draws a ghost as a cloud and not as a soldier, the local one from its prediction, and one taking shape as a swirl', () => {
     const log: string[] = []
     const presenters = new Presenters<Frame>()
-    const soldiers = presenters.add(new Soldiers({ avatars: { draw: () => ({ update() {} }) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, zombie: () => {} }))
+    const soldiers = presenters.add(new Soldiers({ avatars: { draw: () => ({ update() {}, reloadOn() {}, takeHandling: () => [] }) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
     presenters.add(new Ghosts({
       draw: {
         flying: ([x], _velocity, _yaw, own, blocked) => log.push(`fly ${x} ${own ? 'own' : 'other'}${blocked ? ' blocked' : ''}`),

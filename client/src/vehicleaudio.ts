@@ -17,6 +17,12 @@ import { workletReady } from '@/sound/worklet'
  */
 
 export type Vec3 = readonly [number, number, number]
+/**
+ * The sounds of working a gun (GUN-HANDLING.md): a magazine out and in, a charging handle or bolt
+ * pulled back and let go, a shell into a tube, a pump worked, a revolver's cylinder out and shut, and
+ * the click of a trigger on an empty gun.
+ */
+export type GunHandling = 'mag_out' | 'mag_in' | 'rack' | 'release' | 'shell' | 'pump' | 'cylinder_out' | 'cylinder_in' | 'dry'
 
 /** Engines further than this are not heard, metres, and no more than this many play at once. */
 const HEARING = 160
@@ -53,6 +59,8 @@ const SPEED_OF_SOUND = 343
  * where a fight is from a kilometre off.
  */
 const GUN_REACH = 800
+/** How far a gun being worked is heard, metres: a click, close by. */
+const HANDLING_REACH = 35
 const BLAST_REACH = 1100
 const BOOM_REACH = 1600
 /** Slots a shot from beyond `HEARING` leaves free for nearer sounds. */
@@ -996,6 +1004,60 @@ export class VehicleSounds {
       },
       0,
       GUN_REACH,
+    )
+  }
+
+  /**
+   * A gun being worked at `at` (null: the listener's own, in their head): the dry clicks and clacks of
+   * metal on metal and polymer, quiet and short (`GunHandling`).
+   */
+  handling(at: Vec3 | null, kind: GunHandling) {
+    if (this.play(`gun_${kind}`, at, 0.7, 1, 2, HANDLING_REACH)) return
+    this.emit(
+      at,
+      0.3,
+      (ctx, out, t) => {
+        const burst = VehicleSounds.burst
+        const ping = VehicleSounds.ping
+        switch (kind) {
+          case 'mag_out':
+            ping(ctx, out, t, 'square', 950, 620, 0.03, 0.05)
+            burst(ctx, out, t, 'bandpass', 2600, 1400, 0.09, 0.22)
+            break
+          case 'mag_in':
+            burst(ctx, out, t, 'lowpass', 2400, 700, 0.05, 0.35)
+            ping(ctx, out, t, 'square', 640, 420, 0.035, 0.07)
+            burst(ctx, out, t, 'highpass', 4200, 2600, 0.03, 0.12, 0.06)
+            break
+          case 'rack':
+            burst(ctx, out, t, 'highpass', 3600, 1500, 0.1, 0.22)
+            ping(ctx, out, t, 'square', 1250, 900, 0.02, 0.05)
+            break
+          case 'release':
+            burst(ctx, out, t, 'lowpass', 2800, 600, 0.06, 0.4)
+            ping(ctx, out, t, 'sine', 320, 150, 0.05, 0.25)
+            break
+          case 'shell':
+            ping(ctx, out, t, 'triangle', 1500, 1000, 0.025, 0.08)
+            burst(ctx, out, t, 'highpass', 4000, 2500, 0.035, 0.12)
+            break
+          case 'pump':
+            burst(ctx, out, t, 'bandpass', 1800, 900, 0.07, 0.3)
+            ping(ctx, out, t, 'square', 700, 500, 0.03, 0.06)
+            break
+          case 'cylinder_out':
+          case 'cylinder_in':
+            ping(ctx, out, t, 'square', kind === 'cylinder_in' ? 1100 : 900, 700, 0.03, 0.06)
+            burst(ctx, out, t, 'highpass', 3800, 2200, 0.05, 0.18)
+            break
+          case 'dry':
+            ping(ctx, out, t, 'square', 1800, 1400, 0.015, 0.06)
+            burst(ctx, out, t, 'highpass', 5200, 3500, 0.02, 0.12)
+            break
+        }
+      },
+      2,
+      HANDLING_REACH,
     )
   }
 

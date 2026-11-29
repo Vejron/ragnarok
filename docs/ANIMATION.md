@@ -23,6 +23,11 @@ what makes the body sit on the world rather than play over it. It runs only for 
 
 A seated character runs steps 1–3 and 7.
 
+Between 1 and 2 the animator lays the overlays over the blend (GUN-HANDLING.md): the gun up at the eye
+and the reloads, upper body only, an action with `layer: 'over'` taking the bones it drives its
+weight's share of the way to its own pose. Between 6 and 7 a shot's kick drives the right hand back and
+the muzzle up (`ArmKick`), so the grip carries the left hand along with the gun.
+
 ## Feet on the ground
 
 `Feet.fit` takes the clip's pose and the terrain (`Crowd.groundAt`, which `game.ts` sets to the loaded
@@ -60,7 +65,7 @@ two-bone solver, and gives the hand the bone's rotation.
 
 So the hand stays on the gun whatever pulls the arms apart: a blend between two clips' arms, a
 flinch's spring on the upper arm, the aim and the twist. Its weight is the summed weight of the
-stance's own clips. The crawls are left out: their left hand leaves the gun (the build prints `GRIP
+stance's own clips, less a reload's, which takes the left hand off the gun. The crawls are left out: their left hand leaves the gun (the build prints `GRIP
 <stance>: ...` with how far each clip's left hand strays). Free hands, the shared clips (swimming,
 skiing with poles, golf, falling) and a lost arm get no grip.
 

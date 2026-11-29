@@ -114,4 +114,29 @@ describe('Animator', () => {
       }
     }
   })
+
+  it('lays an overlay over the mix on the bones it drives only, by its weight', () => {
+    const root = rig()
+    const turn = (angle: number) => new Float32Array([0, 0, Math.sin(angle / 2), Math.cos(angle / 2), 0, 0, Math.sin(angle / 2), Math.cos(angle / 2)])
+    const times = new Float32Array([0, 1])
+    const legs = new AnimationClip('legs', [
+      { node: 'hips', path: 'rotation', interpolation: 'LINEAR', times, values: turn(0.4) },
+      { node: 'spine', path: 'rotation', interpolation: 'LINEAR', times, values: turn(0.2) },
+    ], 1)
+    const aim = new AnimationClip('aim', [{ node: 'spine', path: 'rotation', interpolation: 'LINEAR', times, values: turn(-0.6) }], 1)
+    const animator = new Animator(root, [legs, aim])
+    animator.action('legs')!.weight = 1
+    const over = animator.action('aim')!
+    over.layer = 'over'
+    const angle = (name: string) => {
+      const q = root.getObjectByName(name)!.quaternion
+      return 2 * Math.atan2(q.z, q.w)
+    }
+    for (const [weight, spine] of [[0, 0.2], [0.5, -0.2], [1, -0.6]] as const) {
+      over.weight = weight
+      animator.apply()
+      expect(angle('hips')).toBeCloseTo(0.4, 5)
+      expect(angle('spine')).toBeCloseTo(spine, 2)
+    }
+  })
 })

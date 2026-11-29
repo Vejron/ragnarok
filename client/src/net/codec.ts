@@ -33,6 +33,10 @@ export { isDrone } from '@/sim/vehicles'
 export const FLAG_GROUNDED = 1 << 0
 export const FLAG_DEAD = 1 << 1
 export const FLAG_CROUCHING = 1 << 2
+/** A soldier holds aim with a gun in hand: drawn brought up to the eye. */
+export const FLAG_AIMING = 1 << 3
+/** A soldier is reloading the gun in hand: played from when the bit comes on (GUN-HANDLING.md). */
+export const FLAG_RELOADING = 1 << 4
 /** A rooster is mid-crow. */
 export const FLAG_CROWING = 1 << 7
 /** A deer has its head down grazing: the rooster's crowing bit, as no creature does both. */

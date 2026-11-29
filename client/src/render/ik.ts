@@ -344,6 +344,57 @@ export class Grip {
   }
 }
 
+/**
+ * A shot's kick on the right arm, which holds the gun (GUN-HANDLING.md): the hand driven back along
+ * the barrel and the muzzle tipped up about the hand, the upper arm and forearm solved to follow. The
+ * left hand is laid on the gun again after it (`Grip`), so it goes with the gun.
+ */
+export class ArmKick {
+  private readonly upper: Node | null
+  private readonly fore: Node | null
+  private readonly hand: Node | null
+  private readonly shoulder = new Vector3()
+  private readonly elbow = new Vector3()
+  private readonly wrist = new Vector3()
+  private readonly along = new Vector3()
+  private readonly target = new Vector3()
+  private readonly bend = new Vector3()
+  private readonly axis = new Vector3()
+  private readonly flip = new Quaternion()
+  private readonly handWorld = new Quaternion()
+  private readonly rootTurn = new Quaternion()
+  private readonly midTurn = new Quaternion()
+
+  constructor(bones: (name: string) => Node | undefined) {
+    this.upper = bones('upper_arm_R') ?? null
+    this.fore = bones('forearm_R') ?? null
+    this.hand = bones('hand_R') ?? null
+  }
+
+  /** Drives the hand `back` metres from the muzzle (a bone) and tips the muzzle up `flip` radians. */
+  apply(muzzle: Node, back: number, flip: number) {
+    const { upper, fore, hand } = this
+    if (!upper || !fore || !hand || (Math.abs(back) < 1e-4 && Math.abs(flip) < 1e-4)) return
+    upper.getWorldPosition(this.shoulder)
+    fore.getWorldPosition(this.elbow)
+    hand.getWorldPosition(this.wrist)
+    worldRotation(hand, this.handWorld)
+    muzzle.getWorldPosition(this.along).sub(this.wrist)
+    if (this.along.lengthSq() < 1e-6) return
+    this.along.normalize()
+    this.target.copy(this.wrist).addScaledVector(this.along, -back)
+    this.bend.set(0, -1, 0)
+    twoBone(this.shoulder, this.elbow, this.wrist, this.target, this.bend, this.rootTurn, this.midTurn)
+    turnWorld(fore, this.midTurn)
+    turnWorld(upper, this.rootTurn)
+    // About the barrel's cross axis, which turns the barrel towards the sky.
+    this.axis.set(-this.along.z, 0, this.along.x)
+    if (this.axis.lengthSq() < 1e-6) return
+    this.flip.setFromAxisAngle(this.axis.normalize(), flip)
+    setWorldRotation(hand, this.handWorld.premultiply(this.flip))
+  }
+}
+
 /** Copies the places of `nodes` into `out`, three numbers each. */
 function copyPlaces(nodes: Node[], out: Float32Array) {
   for (let i = 0; i < nodes.length; i++) {

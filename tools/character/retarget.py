@@ -49,7 +49,7 @@ class Retarget:
     - `moved` names the target bones whose location follows their source bone's (the root and the
       hips)."""
 
-    def __init__(self, source, target, mapping, reference=None, place=None, moved=("hips",)):
+    def __init__(self, source, target, mapping, reference=None, place=None, moved=("hips",), split=None):
         self.src = Rig(source)
         self.tgt = Rig(target)
         self.target = target
@@ -57,12 +57,16 @@ class Retarget:
         self.reference = reference or {s: rot3(self.src.rest[s]) for s in mapping.values()}
         self.place = place or (lambda name, p: p)
         self.moved = moved
-        # Target bones, parents first, with their rest relative to their parent.
+        # {target bone: its child}: the bone's turn from its parent is shared half and half with the
+        # child, which no source bone drives (a finger curled at two joints rather than one).
+        self.split = split or {}
+        # Target bones, parents first, with their rest relative to their parent. The right side comes
+        # before the left, so a left arm can be solved onto where the right hand went.
         self.order = []
 
         def walk(bone):
             self.order.append(bone.name)
-            for child in bone.children:
+            for child in sorted(bone.children, key=lambda c: c.name.endswith("_L")):
                 walk(child)
 
         for b in target.data.bones:
@@ -84,12 +88,15 @@ class Retarget:
     def pose(self, arms=None, fixed=None):
         """Poses the target from the source as it is posed now, and returns the target's world
         matrices. `arms` is {side: (wrist from the shoulder, elbow pole, hand rotation or None for the
-        retargeted one)} in world axes, for arms solved onto a grip, or None. `fixed` is {target bone:
+        retargeted one[, side whose wrist, already solved, the wrist is measured from instead])} in
+        world axes, for arms solved onto a grip, or None. `fixed` is {target bone:
         world rotation} for bones that turn as given whatever the source does (an upper body that
         holds a gun level over another clip's legs), or None."""
         pbs = self.target.pose.bones
         mats = {}
         world = self.tgt.world
+        self._wrists = {}
+        halves = {}
         for name in self.order:
             b = self.target.data.bones[name]
             parent = mats[b.parent.name] if b.parent else world
@@ -104,9 +111,12 @@ class Retarget:
             if arms and side in arms and name.startswith(("upper_arm", "forearm", "hand_")):
                 want_rot = self.solve_arm(name, side, arms[side], at, mats, want_rot)
             if want_rot is None:
-                q = Quaternion()
+                q = halves.get(name, Quaternion())
             else:
                 q = (rot3(at).inverted() @ want_rot).to_quaternion()
+            if name in self.split:
+                q = Quaternion().slerp(q, 0.5)
+                halves[self.split[name]] = q
             pbs[name].location = loc
             pbs[name].rotation_quaternion = q
             mats[name] = at @ q.to_matrix().to_4x4()
@@ -114,15 +124,16 @@ class Retarget:
 
     def solve_arm(self, name, side, grip, at, mats, retargeted):
         """The world rotation of an arm bone solved so the wrist reaches `grip`'s wrist."""
-        reach_to, pole, hand_rot = grip
+        reach_to, pole, hand_rot = grip[:3]
         if name.startswith("hand_"):
             return hand_rot if hand_rot is not None else retargeted
         upper, fore = f"upper_arm_{side}", f"forearm_{side}"
         a, b = self.length[upper], self.length[fore]
         if name == upper:
             shoulder = at.to_translation()
-            wrist = shoulder + reach_to
+            wrist = (self._wrists[grip[3]] if len(grip) > 3 else shoulder) + reach_to
             self._wrist = wrist
+            self._wrists[side] = wrist
             to = wrist - shoulder
             reach = min(to.length, (a + b) * 0.999)
             d = to.normalized()

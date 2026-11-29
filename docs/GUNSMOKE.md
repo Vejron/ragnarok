@@ -108,6 +108,8 @@ The climb goes into the aim itself (`GunClimb`, handed to `InputController.climb
 up and left unless held down. A 30-round AK5 burst left alone climbs about 7°. The AK5's bloom
 was lowered for it, from 0.005 a shot up to 0.05 to 0.0035 up to 0.035.
 
+The soldier's arms and gun kick too, on a spring, per gun (GUN-HANDLING.md); that is drawn only.
+
 Down a scope, four fifths of the kick only throws the view (`ScopeRecoil`: up in 0.05 s, a
 critically damped settle back over about half a second), and a fifth (`CLIMB_SHARE`) goes into the
 aim, so the next shot needs a small pull back down. A light camera jolt goes with it.
