@@ -84,6 +84,9 @@ pub struct Game {
     pub world: World,
     mechanics: Vec<Box<dyn Mechanic>>,
     outboxes: BTreeMap<u32, mpsc::Sender<Outgoing>>,
+    /// Each player's voice channel, for those on one. Voice signaling only goes between players on
+    /// the same code.
+    voices: BTreeMap<u32, [u8; crate::profile::VOICE_CODE_CHARS]>,
     /// What each player has been sent, to diff their next snapshot against.
     replicas: BTreeMap<u32, Replica>,
     /// Players whose outbox rejected a reliable message this tick. Reliable messages carry state
@@ -149,6 +152,7 @@ impl Game {
             },
             mechanics: default_mechanics(),
             outboxes: BTreeMap::new(),
+            voices: BTreeMap::new(),
             stalled: Vec::new(),
             replicas: BTreeMap::new(),
             world_hash,
@@ -181,9 +185,10 @@ impl Game {
             Command::Leave(id) => self.leave(id),
             Command::Rtc { from, to, kind, json } => {
                 // Signaling is retried by WebRTC itself, so a full outbox just sheds it: unlike
-                // game state it must not cost the receiver their session.
+                // game state it must not cost the receiver their session. It only goes between two
+                // players on the same voice channel, so nobody else can open a connection to them.
                 if from != to
-                    && self.world.entities.has::<Player>(from)
+                    && self.voices.get(&from).is_some_and(|code| self.voices.get(&to) == Some(code))
                     && let Some(outbox) = self.outboxes.get(&to)
                 {
                     let _ = outbox.try_send(Outgoing::Reliable(encode(&Rtc { tag: S_RTC, peer: from, kind, json }).into()));
@@ -217,6 +222,7 @@ impl Game {
         if outbox.try_send(Outgoing::Reliable(welcome.into())).is_err() {
             return None;
         }
+        let voice = profile.voice;
         let loadout = profile.loadout.map_or_else(starting_hotbar, hotbar_of);
         let name = if profile.name.is_empty() { format!("Player {id}") } else { profile.name };
         let color = profile.color.unwrap_or((id % PLAYER_COLOR_COUNT as u32) as u8);
@@ -236,6 +242,9 @@ impl Game {
         self.broadcast(scores);
         self.outboxes.insert(id, outbox);
         self.replicas.insert(id, Replica::default());
+        if let Some(code) = voice {
+            self.join_voice(id, code);
+        }
         for mechanic in &mut self.mechanics {
             mechanic.on_join(&mut self.world, id);
         }
@@ -257,8 +266,27 @@ impl Game {
         self.world.entities.despawn(id);
         self.outboxes.remove(&id);
         self.replicas.remove(&id);
+        // The others on their channel close the connection on `leave`.
+        self.voices.remove(&id);
         self.broadcast(encode(&Leave { tag: S_LEAVE, id }));
         tracing::info!(id, frames_dropped, underruns, snapshots_skipped, players = self.world.entities.count::<Player>(), "player left");
+    }
+
+    /// Puts `id` on voice channel `code` and introduces them and everyone already on it to each other
+    /// (`RTC_JOIN`), so each pair can open a WebRTC connection. Sent reliably: a lost introduction
+    /// would leave the pair deaf to each other for good.
+    fn join_voice(&mut self, id: u32, code: [u8; crate::profile::VOICE_CODE_CHARS]) {
+        let others: Vec<u32> = self.voices.iter().filter(|&(_, other)| *other == code).map(|(&other, _)| other).collect();
+        self.voices.insert(id, code);
+        let Some(outbox) = self.outboxes.get(&id) else { return };
+        for other in others {
+            let to_joiner = Bytes::from(encode(&Rtc { tag: S_RTC, peer: other, kind: RTC_JOIN, json: String::new() }));
+            send_reliable(outbox, id, &to_joiner, &mut self.stalled);
+            if let Some(theirs) = self.outboxes.get(&other) {
+                let to_other = Bytes::from(encode(&Rtc { tag: S_RTC, peer: id, kind: RTC_JOIN, json: String::new() }));
+                send_reliable(theirs, other, &to_other, &mut self.stalled);
+            }
+        }
     }
 
     /// The room's mechanic of type `M`, for a test that looks inside it.
@@ -876,6 +904,18 @@ mod tests {
         (response.try_recv().unwrap().unwrap(), inbox)
     }
 
+    fn join_channel(game: &mut Game, code: &str) -> (u32, mpsc::Receiver<Outgoing>) {
+        let (outbox, inbox) = mpsc::channel(256);
+        let (reply, mut response) = oneshot::channel();
+        game.handle(Command::Join { outbox, reply, profile: Profile::from_query([("voice", code)]) });
+        (response.try_recv().unwrap().unwrap(), inbox)
+    }
+
+    /// The `rtc` messages among what `inbox` holds.
+    fn rtcs(inbox: &mut mpsc::Receiver<Outgoing>) -> Vec<Rtc> {
+        drain(inbox).into_iter().filter_map(|out| if let Outgoing::Reliable(bytes) = out { decode::<Rtc>(&bytes).filter(|rtc| rtc.tag == S_RTC) } else { None }).collect()
+    }
+
     fn drain(inbox: &mut mpsc::Receiver<Outgoing>) -> Vec<Outgoing> {
         std::iter::from_fn(|| inbox.try_recv().ok()).collect()
     }
@@ -1245,8 +1285,8 @@ mod tests {
     #[test]
     fn rtc_is_relayed_with_the_sender_filled_in() {
         let mut game = game();
-        let (a, _a) = join(&mut game);
-        let (b, mut inbox_b) = join(&mut game);
+        let (a, _a) = join_channel(&mut game, "AB12");
+        let (b, mut inbox_b) = join_channel(&mut game, "AB12");
         drain(&mut inbox_b);
         game.handle(Command::Rtc { from: a, to: b, kind: RTC_OFFER, json: "{}".into() });
         let Some(Outgoing::Reliable(bytes)) = drain(&mut inbox_b).into_iter().next() else { panic!("no rtc") };
@@ -1255,6 +1295,38 @@ mod tests {
         game.handle(Command::Rtc { from: a, to: 9999, kind: RTC_ICE, json: String::new() });
         game.handle(Command::Rtc { from: b, to: b, kind: RTC_ICE, json: String::new() });
         assert!(drain(&mut inbox_b).is_empty());
+    }
+
+    #[test]
+    fn players_on_one_voice_channel_are_introduced_to_each_other_and_nobody_else() {
+        let mut game = game();
+        let (a, mut inbox_a) = join_channel(&mut game, "ab12");
+        let (_, mut inbox_x) = join_channel(&mut game, "ZZZZ");
+        let (_, mut inbox_none) = join(&mut game);
+        assert!(rtcs(&mut inbox_a).is_empty(), "alone on a channel, and nobody else is on it");
+        let (b, mut inbox_b) = join_channel(&mut game, "AB12");
+        assert_eq!(rtcs(&mut inbox_b), vec![Rtc { tag: S_RTC, peer: a, kind: RTC_JOIN, json: String::new() }]);
+        assert_eq!(rtcs(&mut inbox_a), vec![Rtc { tag: S_RTC, peer: b, kind: RTC_JOIN, json: String::new() }]);
+        assert!(rtcs(&mut inbox_x).is_empty());
+        assert!(rtcs(&mut inbox_none).is_empty());
+    }
+
+    #[test]
+    fn rtc_is_not_relayed_off_the_channel() {
+        let mut game = game();
+        let (a, _a) = join_channel(&mut game, "AB12");
+        let (x, mut inbox_x) = join_channel(&mut game, "ZZZZ");
+        let (none, mut inbox_none) = join(&mut game);
+        game.handle(Command::Rtc { from: a, to: x, kind: RTC_OFFER, json: "{}".into() });
+        game.handle(Command::Rtc { from: a, to: none, kind: RTC_OFFER, json: "{}".into() });
+        assert!(rtcs(&mut inbox_x).is_empty());
+        assert!(rtcs(&mut inbox_none).is_empty());
+        // After leaving, a channel mate's id is no way in either.
+        let (b, mut inbox_b) = join_channel(&mut game, "AB12");
+        game.handle(Command::Leave(a));
+        drain(&mut inbox_b);
+        game.handle(Command::Rtc { from: a, to: b, kind: RTC_OFFER, json: "{}".into() });
+        assert!(rtcs(&mut inbox_b).is_empty());
     }
 
     #[test]

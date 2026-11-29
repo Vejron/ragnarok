@@ -241,11 +241,10 @@ function status(p: Painter, s: HudStats): number {
   if (s.wanted) pills.push({ text: `WANTED ${'★'.repeat(s.wanted.stars)}${'☆'.repeat(5 - s.wanted.stars)}`, color: '#b3261e', alpha: s.wanted.unseen ? 0.45 : 1 })
   if (s.netStats && s.rtt !== null) pills.push({ text: `${Math.round(s.rtt)} ms`, color: INK })
   if (s.netStats) pills.push({ text: `${s.players} ${s.players === 1 ? 'player' : 'players'} in view`, color: INK })
-  if (s.status === 'CONNECTED' && s.voice.mic !== 'unavailable') {
-    const mic = s.voice.mic === 'denied' ? 'mic blocked' : s.voice.talking ? 'talking' : s.touch ? '' : 'V to talk'
-    const peers = s.voice.peers > 0 ? `${s.voice.peers} in earshot` : ''
-    const text = [mic, peers].filter(Boolean).join(' · ')
-    if (text && (s.netStats || s.voice.talking || s.voice.mic === 'denied' || s.voice.peers > 0)) pills.push({ text, color: s.voice.talking ? GREEN_CSS : INK })
+  if (s.status === 'CONNECTED' && s.voice.channel !== null && s.voice.mic !== 'unavailable') {
+    const mic = s.voice.mic === 'denied' ? 'mic blocked' : s.voice.talking ? 'mic on' : s.touch ? 'mic off' : 'mic off · V'
+    const peers = `${s.voice.peers} ${s.voice.peers === 1 ? 'other' : 'others'}`
+    pills.push({ text: `voice ${s.voice.channel} · ${mic} · ${peers}`, color: s.voice.talking ? GREEN_CSS : INK })
   }
   if (s.netStats && s.status === 'CONNECTED') pills.push({ text: `${s.kills} kills · ${s.deaths} deaths`, color: INK })
   if (s.netStats) pills.push({ text: `tiles ${s.tiles} · interp ${Math.round(s.interpDelayMs)} ms · fix ${s.correction.toFixed(2)} m · unacked ${s.pending} · link ${s.link}`, color: INK, weight: 600 })

@@ -77,11 +77,22 @@ export interface Profile {
   spawns: Record<string, SpawnPoint[]>
   /** The item in each hotbar slot at the start of a life, `ITEM_NONE` for empty; each item at most once. Null is the standard loadout. */
   loadout: number[] | null
+  /** The voice channel: `VOICE_CODE_CHARS` letters and digits, upper case. Everyone on the same code hears each other; null is no voice. */
+  voice: string | null
+}
+
+/** Characters in a voice channel code. Mirrors `VOICE_CODE_CHARS` in `crates/server/src/profile.rs`. */
+export const VOICE_CODE_CHARS = 4
+
+/** `ab12` → `AB12`; null unless it is exactly `VOICE_CODE_CHARS` ASCII letters and digits. Mirrors `parse_voice`. */
+export function parseVoiceCode(value: string): string | null {
+  const code = value.trim().toUpperCase()
+  return new RegExp(`^[A-Z0-9]{${VOICE_CODE_CHARS}}$`).test(code) ? code : null
 }
 
 const STORAGE_KEY = 'ragnarok.profile'
 
-export const emptyProfile = (): Profile => ({ version: 1, name: '', color: null, spawns: {}, loadout: null })
+export const emptyProfile = (): Profile => ({ version: 1, name: '', color: null, spawns: {}, loadout: null, voice: null })
 
 /** Characters that are invisible or reorder text. Mirrors `hidden` in `crates/server/src/profile.rs`. */
 const HIDDEN = /[\p{Cc}​-‏‪-‮⁠-⁩﻿]/gu
@@ -107,7 +118,7 @@ const isLoadout = (value: unknown): value is number[] => {
 export function parseProfile(raw: unknown): Profile {
   const profile = emptyProfile()
   if (!raw || typeof raw !== 'object') return profile
-  const { name, color, spawns, loadout } = raw as Record<string, unknown>
+  const { name, color, spawns, loadout, voice } = raw as Record<string, unknown>
   if (typeof name === 'string') profile.name = sanitizeName(name)
   if (Number.isInteger(color) && (color as number) >= 0 && (color as number) < PLAYER_COLOR_COUNT) profile.color = color as number
   if (spawns && typeof spawns === 'object') {
@@ -116,6 +127,7 @@ export function parseProfile(raw: unknown): Profile {
     }
   }
   if (isLoadout(loadout)) profile.loadout = loadout
+  if (typeof voice === 'string') profile.voice = parseVoiceCode(voice)
   return profile
 }
 
@@ -145,5 +157,6 @@ export function profileQuery(profile: Profile, worldHash: number): string {
   if (profile.color !== null) params.set('color', String(profile.color))
   for (const [x, z] of (profile.spawns[worldKey(worldHash)] ?? []).slice(0, MAX_SPAWNS)) params.append('spawn', `${x},${z}`)
   if (profile.loadout) params.set('loadout', profile.loadout.join(','))
+  if (profile.voice) params.set('voice', profile.voice)
   return params.toString()
 }

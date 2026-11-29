@@ -651,11 +651,12 @@ messages! {
     #[derive(Eq)]
     [S_HIT] Hit { role: u8, kind: u8, amount: u8, weapon: u8, bearing: Option<i16> as mrad, x: i32 as cm, y: i32 as cm, z: i32 as cm, target: u32 }
 
-    /// WebRTC signaling for proximity voice, relayed by the server and never interpreted. Client →
-    /// server (`C_RTC`, on a reliable stream) `peer` is the player it is for; server → client (`S_RTC`,
-    /// on the reliable stream) `peer` is the player it is from, which the server fills in, so it cannot
-    /// be forged. `kind` is `RTC_*` and `json` the session description or ICE candidate as a JSON
-    /// string. The voice itself goes peer to peer.
+    /// WebRTC signaling for channel voice, relayed by the server between players on the same voice
+    /// channel and never interpreted. Client → server (`C_RTC`, on a reliable stream) `peer` is the
+    /// player it is for; server → client (`S_RTC`, on the reliable stream) `peer` is the player it is
+    /// from, which the server fills in, so it cannot be forged. `kind` is `RTC_*` and `json` the
+    /// session description or ICE candidate as a JSON string; `RTC_JOIN` comes from the server alone
+    /// and introduces a player on your channel. The voice itself goes peer to peer.
     #[derive(Eq)]
     [C_RTC, S_RTC] Rtc { peer: u32, kind: u8, json: String }
 }
@@ -777,6 +778,9 @@ pub const NOTICE_LOST: u8 = 3;
 pub const RTC_OFFER: u8 = 0;
 pub const RTC_ANSWER: u8 = 1;
 pub const RTC_ICE: u8 = 2;
+/// Server → client only, with an empty `json`: `peer` is on the same voice channel as you. Sent to
+/// both sides when a player joins a channel someone is already on, and never relayed from a client.
+pub const RTC_JOIN: u8 = 3;
 /// Longest `Rtc` payload the server relays, bytes. A voice-only SDP is under 2 KiB.
 pub const RTC_MAX_PAYLOAD: usize = 8192;
 

@@ -1,5 +1,5 @@
 //! The player's own settings, sent as query parameters on the `/transport` URL when they connect:
-//! `name=Åsa&color=3&spawn=1200,-4500&spawn=...&loadout=2,5,0,8,11`. Set on the client's `/settings.html` page.
+//! `name=Åsa&color=3&spawn=1200,-4500&spawn=...&loadout=2,5,0,8,11&voice=AB12`. Set on the client's `/settings.html` page.
 
 use shared::consts::{MAX_NAME_CHARS, MAX_SPAWNS, PLAYER_COLOR_COUNT};
 use shared::items::{HOTBAR_SLOTS, ITEM_NONE, can_start_with};
@@ -17,6 +17,18 @@ pub struct Profile {
     /// The item in each hotbar slot at the start of a life, `ITEM_NONE` for an empty one; each item at
     /// most once. `None` for the standard loadout.
     pub loadout: Option<[u8; HOTBAR_SLOTS]>,
+    /// The voice channel: `VOICE_CODE_CHARS` ASCII letters and digits, upper case. Everyone on the same
+    /// code hears each other; `None` is no voice.
+    pub voice: Option<[u8; VOICE_CODE_CHARS]>,
+}
+
+/// Characters in a voice channel code.
+pub const VOICE_CODE_CHARS: usize = 4;
+
+/// `ab12` → `AB12`. `None` unless it is exactly `VOICE_CODE_CHARS` ASCII letters and digits.
+fn parse_voice(value: &str) -> Option<[u8; VOICE_CODE_CHARS]> {
+    let code: [u8; VOICE_CODE_CHARS] = value.trim().as_bytes().try_into().ok()?;
+    code.iter().all(u8::is_ascii_alphanumeric).then(|| code.map(|c| c.to_ascii_uppercase()))
 }
 
 /// Characters that are invisible or reorder text, which a name could use to hide or spoof another.
@@ -54,6 +66,7 @@ impl Profile {
                 "name" => profile.name = clean_name(value),
                 "color" => profile.color = value.parse::<u8>().ok().filter(|&color| color < PLAYER_COLOR_COUNT),
                 "loadout" => profile.loadout = parse_loadout(value),
+                "voice" => profile.voice = parse_voice(value),
                 "spawn" if profile.spawns.len() < MAX_SPAWNS => {
                     if let Some((x, z)) = value.split_once(',')
                         && let (Ok(x), Ok(z)) = (x.trim().parse::<i32>(), z.trim().parse::<i32>())
@@ -74,8 +87,8 @@ mod tests {
 
     #[test]
     fn a_full_profile_is_read() {
-        let profile = Profile::from_query([("name", "Åsa"), ("color", "3"), ("spawn", "1200,-4500"), ("spawn", "0,7"), ("loadout", "2,0,13,8,11"), ("class", "medic")]);
-        assert_eq!(profile, Profile { name: "Åsa".into(), color: Some(3), spawns: vec![[1200, -4500], [0, 7]], loadout: Some([2, 0, 13, 8, 11]) });
+        let profile = Profile::from_query([("name", "Åsa"), ("color", "3"), ("spawn", "1200,-4500"), ("spawn", "0,7"), ("loadout", "2,0,13,8,11"), ("voice", "ab12"), ("class", "medic")]);
+        assert_eq!(profile, Profile { name: "Åsa".into(), color: Some(3), spawns: vec![[1200, -4500], [0, 7]], loadout: Some([2, 0, 13, 8, 11]), voice: Some(*b"AB12") });
     }
 
     #[test]
@@ -85,6 +98,14 @@ mod tests {
         assert_eq!(clean_name("abcdefghijklmnopqrstuvwxyz"), "abcdefghijklmnop");
         assert_eq!(clean_name("abcdefghijklmno pq"), "abcdefghijklmno", "no trailing space after the cut");
         assert_eq!(clean_name(" \u{7} "), "");
+    }
+
+    #[test]
+    fn a_voice_code_is_four_letters_or_digits_in_upper_case() {
+        assert_eq!(Profile::from_query([("voice", "xYz9")]).voice, Some(*b"XYZ9"));
+        for junk in ["", "ABC", "ABCDE", "AB 1", "AB-1", "ÅÄÖ1", "ÅB1"] {
+            assert_eq!(Profile::from_query([("voice", junk)]).voice, None, "{junk:?}");
+        }
     }
 
     #[test]

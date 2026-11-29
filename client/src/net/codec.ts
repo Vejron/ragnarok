@@ -264,6 +264,8 @@ export function encodeInput(frames: readonly InputFrame[], baseline = 0): Uint8A
 export const RTC_OFFER = 0
 export const RTC_ANSWER = 1
 export const RTC_ICE = 2
+/** Server → client only: `peer` is on your voice channel. */
+export const RTC_JOIN = 3
 
 /** Voice signaling for player `peer`. Goes down the signaling stream, not as a datagram. */
 export function encodeRtc(peer: number, kind: number, json: string): Uint8Array {

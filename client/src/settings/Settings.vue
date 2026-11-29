@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
-import { cssColor, loadProfile, PLAYER_COLORS, sanitizeName, saveProfile, worldKey, type SpawnPoint } from '@/profile'
+import { cssColor, loadProfile, parseVoiceCode, PLAYER_COLORS, sanitizeName, saveProfile, VOICE_CODE_CHARS, worldKey, type SpawnPoint } from '@/profile'
 import { MAX_NAME_CHARS, MAX_SPAWNS } from '@/sim/consts'
 import { HOTBAR_ICONS } from '@/hotbarIcons'
 import { ITEM_NONE, itemDef, LOADOUT_ITEMS, STANDARD_LOADOUT } from '@/sim/items'
@@ -131,6 +131,16 @@ function pickColor(index: number | null) {
   profile.value = { ...profile.value, color: index }
 }
 
+/** What is typed in the voice channel box: kept as typed (letters and digits only) until it is a whole code. */
+const voiceDraft = ref(profile.value.voice ?? '')
+const voiceIncomplete = computed(() => voiceDraft.value.length > 0 && parseVoiceCode(voiceDraft.value) === null)
+function onVoiceInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  voiceDraft.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, VOICE_CODE_CHARS)
+  input.value = voiceDraft.value
+  profile.value = { ...profile.value, voice: parseVoiceCode(voiceDraft.value) }
+}
+
 /** What each slot starts with, standard or chosen. */
 const loadout = computed(() => profile.value.loadout ?? STANDARD_LOADOUT)
 const customLoadout = computed(() => profile.value.loadout !== null)
@@ -249,6 +259,24 @@ const metres = ([x, z]: SpawnPoint) => `${Math.round(x / 100)} m E, ${Math.round
             <button v-if="profile.color !== null" type="button" class="link" @click="pickColor(null)">Use automatic</button>
           </p>
         </fieldset>
+
+        <label for="voice">Voice channel</label>
+        <input
+          id="voice"
+          :value="voiceDraft"
+          :maxlength="VOICE_CODE_CHARS"
+          placeholder="AB12"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          aria-describedby="voice-hint"
+          class="code"
+          @input="onVoiceInput"
+        />
+        <p id="voice-hint" class="hint" :class="{ error: voiceIncomplete }">
+          <template v-if="voiceIncomplete">A code is {{ VOICE_CODE_CHARS }} letters or digits.</template>
+          <template v-else>Everyone with the same {{ VOICE_CODE_CHARS }}-character code hears each other, anywhere on the map. Press V in the game to turn your microphone on or off. Leave empty for no voice. Takes effect the next time you join.</template>
+        </p>
       </div>
     </section>
 
@@ -416,6 +444,7 @@ input {
   color: var(--ink); background: white; max-width: 320px;
 }
 input:focus { outline: none; border-color: #3a86ff; }
+input.code { max-width: 120px; font-family: ui-monospace, monospace; letter-spacing: 0.2em; text-transform: uppercase; }
 .hint { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .error { color: #b3261e; font-weight: 700; }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }

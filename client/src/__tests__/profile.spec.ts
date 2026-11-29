@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  allies, colorFor, emptyProfile, forgetAllPlayers, forgetPlayer, isBot, loadProfile, nameFor, parseProfile, PLAYER_COLORS, profileQuery,
+  allies, colorFor, emptyProfile, forgetAllPlayers, forgetPlayer, isBot, loadProfile, nameFor, parseProfile, parseVoiceCode, PLAYER_COLORS, profileQuery,
   sanitizeName, saveProfile, setPlayer, teamFor, worldKey,
 } from '@/profile'
 import { ITEM_GOLDEN_EGG } from '@/sim/items'
@@ -22,7 +22,7 @@ describe('profile', () => {
   it('keeps only what is well formed from storage', () => {
     expect(parseProfile(null)).toEqual(emptyProfile())
     expect(parseProfile({ name: ' Åsa ', color: 99, spawns: { a: [[1, 2], [1.5, 2], 'x', [3, 4], [5, 6], [7, 8], [9, 10], [11, 12]], b: 'no' } })).toEqual({
-      version: 1, name: 'Åsa', color: null, spawns: { a: [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]] }, loadout: null,
+      version: 1, name: 'Åsa', color: null, spawns: { a: [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]] }, loadout: null, voice: null,
     })
   })
 
@@ -36,6 +36,15 @@ describe('profile', () => {
   it('sends a chosen loadout, and nothing for the standard one', () => {
     expect(profileQuery({ ...emptyProfile(), loadout: [2, 0, 13, 0, 11] }, 7)).toBe('loadout=2%2C0%2C13%2C0%2C11')
     expect(profileQuery(emptyProfile(), 7)).toBe('')
+  })
+
+  it('takes a voice code of four letters or digits in upper case, as the server does, and sends it', () => {
+    expect(parseVoiceCode(' xYz9 ')).toBe('XYZ9')
+    for (const junk of ['', 'ABC', 'ABCDE', 'AB 1', 'AB-1', 'ÅB12']) expect(parseVoiceCode(junk)).toBeNull()
+    expect(parseProfile({ voice: 'ab12' }).voice).toBe('AB12')
+    expect(parseProfile({ voice: 'nope!' }).voice).toBeNull()
+    expect(parseProfile({ voice: 1234 }).voice).toBeNull()
+    expect(profileQuery({ ...emptyProfile(), voice: 'AB12' }, 7)).toBe('voice=AB12')
   })
 
   it('saves and loads, and survives junk in storage', () => {

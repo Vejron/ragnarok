@@ -78,12 +78,13 @@ const buttons = computed(() => touchButtons(props.seat, { canSwitch: props.canSw
 /** The buttons under a finger, by pointer, so a lift (or the button going away) lets go of the right one. */
 const pressed = reactive(new Map<number, TouchButton>())
 /** The toggles' states, read off the input each frame: Z or a jump also changes them. */
-const toggled = reactive({ prone: false, holster: false, phone: false })
+const toggled = reactive({ prone: false, holster: false, phone: false, talk: false })
 let frame = 0
 const poll = () => {
   toggled.prone = props.input.prone
   toggled.holster = props.input.holstered
   toggled.phone = props.input.phone !== null
+  toggled.talk = props.input.talkOn
   frame = requestAnimationFrame(poll)
 }
 frame = requestAnimationFrame(poll)
@@ -120,9 +121,6 @@ onBeforeUnmount(() => {
   releaseAll()
 })
 
-function talk(on: boolean) {
-  props.input.touchTalk = on
-}
 </script>
 
 <template>
@@ -148,7 +146,7 @@ function talk(on: boolean) {
     </div>
     <div class="top">
       <button type="button" class="chip" :class="{ on: toggled.phone }" @pointerdown.prevent="input.phone ? input.putPhoneAway() : input.togglePhone('map')">PHONE</button>
-      <button v-if="voice" type="button" class="chip" @pointerdown.prevent="talk(true)" @pointerup="talk(false)" @pointercancel="talk(false)">TALK</button>
+      <button v-if="voice" type="button" class="chip" :class="{ on: toggled.talk }" :aria-pressed="toggled.talk" @pointerdown.prevent="input.toggleTalk()">TALK</button>
     </div>
     <div class="rotate">Turn your device sideways to play</div>
   </div>

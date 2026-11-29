@@ -165,18 +165,16 @@ export class InputController {
     return this.held.has(code)
   }
 
-  /** Push-to-talk held on screen; V on a keyboard. */
-  touchTalk = false
+  /** The voice chat microphone is on: V, or TALK on a touch screen, turns it on and off. */
+  talkOn = false
 
-  /** Talking: V held, or the touch button. */
-  get talkHeld() {
-    return this.touchTalk || this.held.has('KeyV')
+  toggleTalk() {
+    this.talkOn = !this.talkOn
   }
 
   /** Lets go of every button held on screen: for when the touch controls change or go away under a finger. */
   releaseTouch() {
     this.touchHeld = 0
-    this.touchTalk = false
     this.stick = [0, 0, false]
   }
 
@@ -328,6 +326,7 @@ export class InputController {
       // Esc frees the mouse itself; with the phone up, it puts the phone away too and pauses.
       if (event.code === 'Escape') this.phone = null
       if (event.code === 'KeyB') this.cockpit = !this.cockpit
+      if (event.code === 'KeyV') this.toggleTalk()
       if (event.code === 'F3') this.statsToggle = true
       if (event.code === 'KeyR') this.latched |= BUTTON_RELOAD
       // Q loads a gun's other kind of round: a tank's high explosive, or back to armour-piercing.

@@ -107,7 +107,7 @@ const KEYS: [string, string][] = [
   ['WASD', 'move'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch'], ['Z', 'lie down'],
   ['E', 'take, drive, ride, man a gun or work a gate'], ['1–5 / wheel', 'pick an item'], ['Click', 'fire'],
   ['Right mouse', 'aim (scope with the sniper or Carl Gustaf)'], ['R', 'reload'], ['X', 'holster'],
-  ['G', 'parachute'], ['K', 'skis (winter)'], ['L', 'headlamp'], ['V', 'talk'], ['M', 'the phone: map'], ['T', 'the phone: deliveries'], ['B', 'a Titan: from its head'], ['Space', 'a Titan: leap, hold to fly'],
+  ['G', 'parachute'], ['K', 'skis (winter)'], ['L', 'headlamp'], ['V', 'voice chat microphone on/off'], ['M', 'the phone: map'], ['T', 'the phone: deliveries'], ['B', 'a Titan: from its head'], ['Space', 'a Titan: leap, hold to fly'],
   ['Tab', 'scores'], ['F2', 'screenshot'], ['F3', 'network stats'], ['Esc', 'release the mouse'],
 ]
 </script>
@@ -121,7 +121,7 @@ const KEYS: [string, string][] = [
     :can-switch="stats.canSwitchSeat"
     :ammo="stats.ammo !== null"
     :boost="stats.boost !== null"
-    :voice="stats.status === 'CONNECTED' && stats.voice.mic !== 'unavailable'"
+    :voice="stats.status === 'CONNECTED' && stats.voice.channel !== null && stats.voice.mic !== 'unavailable'"
   />
   <button
     v-for="(slot, k) in slotTaps"

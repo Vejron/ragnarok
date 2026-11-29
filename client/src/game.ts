@@ -85,7 +85,7 @@ import { LoadTracker, type LoadProgress } from './loading'
 import { bakeTreesAhead } from './render/treebake'
 import { Screenshots, type TiledBuilding } from './screenshot'
 import { LookWorker } from './render/lookworker'
-import { PROJECTILE_DISC_PUTTER, encodeHands, encodePhone, encodeRtc, KIND_AMV, KIND_CB90, KIND_MISSILE, KIND_PBV, KIND_SOLDIER, KIND_STRF, KIND_STRV, KIND_SUBMARINE, KIND_TANK, LIMB_ALL, LIMB_ARMS, LIMB_LEGS, THRUST_LOW_ROTOR, TURRET_ALT, TURRET_EMPTY } from './net/codec'
+import { PROJECTILE_DISC_PUTTER, encodeHands, encodePhone, encodeRtc, KIND_AMV, KIND_CB90, KIND_MISSILE, KIND_PBV, KIND_STRF, KIND_STRV, KIND_SUBMARINE, KIND_TANK, LIMB_ALL, LIMB_ARMS, LIMB_LEGS, THRUST_LOW_ROTOR, TURRET_ALT, TURRET_EMPTY } from './net/codec'
 import { TankMusic } from './music'
 import { VoiceChat } from './voice'
 import { PlaneModel } from './render/plane'
@@ -287,7 +287,7 @@ export class Game {
   private readonly scene: Scene
   readonly input: InputController
   private readonly transport: Transport
-  /** Proximity voice chat, peer to peer; the server only relays its signaling. */
+  /** Channel voice chat, peer to peer; the server only introduces the channel and relays its signaling. */
   private readonly voice = new VoiceChat((peer, kind, json) => this.transport.sendReliable(encodeRtc(peer, kind, json)))
   private readonly clock = new ServerClock()
   private readonly rtt = new RttEstimator()
@@ -849,7 +849,9 @@ export class Game {
     }
     if (this.disposed) return
     try {
-      await this.transport.connect(profileQuery(loadProfile(), this.worldHash))
+      const profile = loadProfile()
+      this.voice.channel = profile.voice
+      await this.transport.connect(profileQuery(profile, this.worldHash))
     } catch (error) {
       console.warn('connect failed', error)
       this.transport.close()
@@ -946,6 +948,8 @@ export class Game {
         this.rejoining = null
         this.backoff.reset()
         this.localId = this.avatars.localId = message.id
+        // The server introduces this session's voice channel afresh, right after the welcome.
+        this.voice.reset()
         this.awaitingCatchUp = true
         this.replica.reset()
         // Recreate the local soldier in this player's colour.
@@ -1495,12 +1499,10 @@ export class Game {
     this.forestFloor?.update(this.scene.camera.position.x, this.scene.camera.position.z)
     this.gardens?.update(this.scene.camera.position.x, this.scene.camera.position.z)
     t = lap('frame.layers', t)
-    const nearby = [...this.soldiers.nearby, ...this.riders.seated, ...this.liftRiders.seated]
     this.avatars.sweep((key) => this.surroundings.dry(key))
     this.zombieVoices.sweep()
-    this.voice.setTalking(this.localId !== null && this.player.alive && this.input.talkHeld)
-    // Only people talk: a connection offered to a civilian, the police, a zombie or a bot is never answered.
-    this.voice.update(this.localId, position, nearby.filter((near) => (this.store.newest(near.id)?.kind?.kind ?? KIND_SOLDIER) === KIND_SOLDIER && !isBot(near.id)))
+    this.voice.setTalking(this.localId !== null && this.voice.channel !== null && this.input.talkOn)
+    this.voice.update(this.localId)
     this.scene.contact.end()
     this.surroundings.mirrorWater(dt)
     const stats = this.report(moment)

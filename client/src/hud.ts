@@ -20,7 +20,7 @@ export interface HudStats {
   status: ConnectionStatus
   rtt: number | null
   players: number
-  /** Proximity voice: the microphone, whether it is open, and the voices in range. */
+  /** Channel voice: the channel, the microphone, whether it is on, and the voices connected. */
   voice: VoiceStatus
   interpDelayMs: number
   /** Map tiles loaded around the player. */
