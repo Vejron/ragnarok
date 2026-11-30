@@ -1,7 +1,9 @@
 import type { GyroMode } from './sim/gyro'
 
-/** How the player likes to steer: the touch controls' options, kept apart from the graphics' `Look`. */
+/** How the player likes to steer and look, kept apart from the graphics' `Look`. */
 export interface Controls {
+  /** The view is from the player's eyes rather than from behind (B switches it in the game). */
+  firstPerson: boolean
   /** When turning the phone turns the view (GYRO-AIM.md). */
   gyro: GyroMode
   /** Gyro sensitivity, a multiple of the standard gain, `GYRO_SENSITIVITY_MIN..MAX`. */
@@ -16,15 +18,19 @@ export const GYRO_SENSITIVITY_MAX = 3
 const KEY = 'ragnarok.controls'
 const MODES: GyroMode[] = ['off', 'always', 'aiming']
 
-/** Gyro aim is off until the player asks for it: on iOS it needs a permission, and a tilt nobody expected is a surprise. */
+/**
+ * Third person, and gyro aim off until the player asks for it: on iOS it needs a permission, and a tilt
+ * nobody expected is a surprise.
+ */
 export function defaultControls(): Controls {
-  return { gyro: 'off', gyroSensitivity: 1 }
+  return { firstPerson: false, gyro: 'off', gyroSensitivity: 1 }
 }
 
 export function loadControls(): Controls {
   const controls = defaultControls()
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Controls> | null
+    if (typeof saved?.firstPerson === 'boolean') controls.firstPerson = saved.firstPerson
     if (saved && MODES.includes(saved.gyro as GyroMode)) controls.gyro = saved.gyro as GyroMode
     if (typeof saved?.gyroSensitivity === 'number' && Number.isFinite(saved.gyroSensitivity)) {
       controls.gyroSensitivity = Math.max(GYRO_SENSITIVITY_MIN, Math.min(GYRO_SENSITIVITY_MAX, saved.gyroSensitivity))

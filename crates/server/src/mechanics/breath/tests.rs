@@ -34,7 +34,7 @@ fn lake() -> (Game, u32, mpsc::Receiver<crate::game::Outgoing>) {
     (game, id, inbox)
 }
 
-fn hold(game: &mut Game, id: u32, seq: &mut u32, buttons: u16, seconds: f32) {
+fn hold(game: &mut Game, id: u32, seq: &mut u32, buttons: u32, seconds: f32) {
     for _ in 0..(seconds * TICK_RATE as f32) as u32 {
         *seq += 1;
         game.handle(Command::Input(id, 0, vec![InputFrame { seq: *seq, buttons, slot: 0, ..Default::default() }]));

@@ -292,19 +292,25 @@ export class CarWear {
       const index = geometry.indices!
       const kept: number[] = []
       const cut: number[] = []
+      // A merged part's colours are in its vertices (`parseToonModel`), and go with the piece.
+      const colours = geometry.colors
+      const colourSize = colours ? colours.length / geometry.vertexCount : 0
+      const cutColours: number[] = []
       for (let t = 0; t + 2 < index.length; t += 3) {
         const [i, j, k] = [index[t]!, index[t + 1]!, index[t + 2]!]
         a.fromArray(positions, i * 3).applyMatrix4(part.toRoot)
         b.fromArray(positions, j * 3).applyMatrix4(part.toRoot)
         c.fromArray(positions, k * 3).applyMatrix4(part.toRoot)
         centroid.copy(a).add(b).add(c).divideScalar(3)
-        if (panel.inside(centroid)) cut.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
-        else kept.push(i, j, k)
+        if (panel.inside(centroid)) {
+          cut.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+          for (const v of [i, j, k]) for (let n = 0; n < colourSize; n++) cutColours.push(colours![v * colourSize + n]!)
+        } else kept.push(i, j, k)
       }
       if (cut.length === 0) continue
       geometry.indices = Uint32Array.from(kept)
       geometry.needsUpdate()
-      const loose = new Geometry({ positions: Float32Array.from(cut) })
+      const loose = new Geometry({ positions: Float32Array.from(cut), colors: colourSize ? Float32Array.from(cutColours) : undefined })
       loose.computeNormals()
       owned.push(loose)
       // The car's own paint goes when the car does; the piece keeps a copy.

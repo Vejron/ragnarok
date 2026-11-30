@@ -16,6 +16,8 @@ The docs are in [docs/](docs/).
 - [TILE-STREAMING.md](docs/TILE-STREAMING.md): how the map reaches the browser
 - [LOAD-TIME.md](docs/LOAD-TIME.md): a cold start, measured by a benchmark that loads the built game with an empty cache: the start run in parallel, the near tiles awaited and the rest left to stream, the trees' atlas baked in a worker, the models' idle tracks pruned, and the loading screen
 - [FRAME-PERFORMANCE.md](docs/FRAME-PERFORMANCE.md): the main thread's frame while tiles stream in and houses come down: a benchmark that drives and shells the real game, and what was taken out of the frame (buildings made solid from a queue, meshes packed in the workers, falling sections and heaps cut in the look worker, a house's faces kept between cuts)
+- [FAR-CROWD.md](docs/FAR-CROWD.md): soldiers past the runtime layer's range drawn together by instanced skinning, one draw a mesh for the whole crowd and their clones out of the scene
+- [HERDS.md](docs/HERDS.md): deer and stags drawn by their herd, clips baked once and every animal of a kind in one draw, for herds of hundreds
 - [MEMORY.md](docs/MEMORY.md): what the client holds in memory and how to measure it: a tile's buildings welded and kept on the GPU only, the multisampled image given no memory, and the per-frame garbage
 
 **Making worlds**
@@ -36,6 +38,8 @@ The docs are in [docs/](docs/).
 - [ANIMATION.md](docs/ANIMATION.md): what moves a character besides its clips: feet stood on the slope and held where they land, the left hand kept on the gun, jumps in the pose eased out, the aim followed a moment late and the head swaying with the hips
 - [DOORS.md](docs/DOORS.md): getting in and out of a car by its doors, which swing open, bailing out of one going fast, police and ambulance crews who are the same people in the car and out of it, and doors shot or crashed off
 - [KNOCKDOWN.md](docs/KNOCKDOWN.md): blasts, cars and ragdolls; every death a ragdoll thrown by the blow, with joint limits, that loses limbs and freezes where it lies
+- [CAR-INTERIORS.md](docs/CAR-INTERIORS.md): what a car looks like from its seats: a lining that is the backs of its own body, drawn only from close up, a steering wheel that turns, instruments and a mirror
+- [FIRST-PERSON.md](docs/FIRST-PERSON.md): first person everywhere (B): from the eyes on foot, from the seat in a vehicle, through the sight at a gun, with shots and bricks going where the crosshair is
 - [GHOSTS.md](docs/GHOSTS.md): coming back from death as a flying shadow that takes shape again, never right beside an enemy
 - [SWIMMING.md](docs/SWIMMING.md): swimming, diving where you look, holding your breath and drowning
 - [ZOMBIES.md](docs/ZOMBIES.md): zombies that rise in hordes at night, shamble after you and claw, and can be shot apart limb by limb

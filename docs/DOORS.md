@@ -71,8 +71,9 @@ far sooner. A door left open swings on its hinge as the car goes, and is torn of
 - **The model.** `build_saloon` splits each front door off the body at its seams, as `door_FL` and
   `door_FR`, with the origin on the hinge.
   - The door carries its glass, handle and livery, with a dark inner skin.
-  - The body has dark jambs at the opening's seams and a cabin floor at the sill, so the gap shows
-    the seats and the dash, whether the door stands open or has come off.
+  - The body has dark jambs at the opening's seams, a dark lining a little inside its side from the
+    sill to the waist and a sill under the window, so the gap shows the cabin and not the inside of
+    the body's skin, whether the door stands open or has come off.
   - `--open RADIANS` with `--preview` draws them swung open.
 - **The climb** is the soldier's `car_out` clip (`car_out_r` to the right), 0.8 s long, in every stance.
   - It starts as `sit` does and ends as `idle` does.

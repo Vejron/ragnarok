@@ -706,7 +706,7 @@ fn crosshair_muzzle(world: &World, pivot: [f32; 3], eye: [f32; 3], look_dir: [f3
 /// The cone a shot of `item` is scattered over, `bloom` wider from held fire if it blooms: aim held
 /// (`BUTTON_ALT`) tightens it, and makes the first shot of a gun that blooms dead true, unless the gun
 /// is held in `one_arm`, which widens it by `ONE_ARM_SPREAD` and can steady it no more.
-pub(crate) fn effective_spread(item: &ItemDef, buttons: u16, one_arm: bool, bloom: f32) -> f32 {
+pub(crate) fn effective_spread(item: &ItemDef, buttons: u32, one_arm: bool, bloom: f32) -> f32 {
     let bloom = if item.bloom.any() { bloom } else { 0.0 };
     if one_arm {
         item.spread + bloom + ONE_ARM_SPREAD
@@ -772,7 +772,8 @@ struct Aim {
 
 /// How player `id` aims `item`: along the crosshair's own line, or from their eye (their head, in a seat)
 /// towards what it is on if a wall is in the way of that, scattered over the item's cone; or, looking
-/// down its scope, straight along the look.
+/// down its scope, straight along the look. In first person the camera is the eye, so the crosshair's
+/// line is the eye's: the shot goes along the look from there, scattered.
 fn aim(world: &mut World, id: u32, item: &ItemDef) -> Option<Aim> {
     let player = world.entities.get::<Player>(id)?;
     let input = player.input;
@@ -796,8 +797,8 @@ fn aim(world: &mut World, id: u32, item: &ItemDef) -> Option<Aim> {
     // direction, true; held in one hand, not even then.
     let scoped = item.scope && input.buttons() & BUTTON_ALT != 0;
     let one_arm = one_armed(world, id);
-    // A bot has no camera: it aims its look from the eye itself.
-    let eye_line = scoped || world.entities.has::<Bot>(id);
+    // A bot has no camera: it aims its look from the eye itself. In first person the camera is the eye.
+    let eye_line = scoped || player.first_person() || world.entities.has::<Bot>(id);
     let (origin, aim) = match crosshair_muzzle(world, pivot, origin, look_dir, vehicle).filter(|_| !eye_line) {
         Some(muzzle) => (muzzle, look_dir),
         None if eye_line => (origin, look_dir),

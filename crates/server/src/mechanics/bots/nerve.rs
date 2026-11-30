@@ -106,7 +106,7 @@ pub(super) fn frozen(bot: &Bot) -> bool {
 /// long way off; kneeling most of the time past a few metres, the more often the more patient it
 /// is; otherwise on its feet.
 /// It thinks again every few seconds, so its height changes between bursts.
-pub(super) fn pose(world: &mut World, bot: &mut Bot, item: u8, distance: f32) -> u16 {
+pub(super) fn pose(world: &mut World, bot: &mut Bot, item: u8, distance: f32) -> u32 {
     bot.pose_left = bot.pose_left.saturating_sub(1);
     let pinned = broken(bot);
     if bot.pose_left == 0 || (pinned && bot.pose != BUTTON_PRONE) {

@@ -34,7 +34,7 @@ fn aim_for(game: &Game, id: u32, slot: usize) -> f32 {
 }
 
 /// Feeds `ticks` frames of `buttons`, facing `yaw`.
-fn hold(game: &mut Game, id: u32, seq: &mut u32, yaw: f32, buttons: u16, ticks: u32) {
+fn hold(game: &mut Game, id: u32, seq: &mut u32, yaw: f32, buttons: u32, ticks: u32) {
     let aim = aim_for(game, id, 0);
     for _ in 0..ticks {
         *seq += 1;
@@ -72,7 +72,7 @@ fn give(game: &mut Game, id: u32, slot: usize, item: u8, count: u8) {
 }
 
 /// One tick of `buttons` with `slot` selected, looking `pitch` radians up.
-fn press(game: &mut Game, id: u32, seq: &mut u32, buttons: u16, slot: u8, pitch: f32) {
+fn press(game: &mut Game, id: u32, seq: &mut u32, buttons: u32, slot: u8, pitch: f32) {
     *seq += 1;
     game.handle(Command::Input(id, 0, vec![InputFrame { seq: *seq, strafe: 0, forward: 0, yaw: 0, buttons, pitch: to_mrad(pitch), view: 0, slot, collective: 0 }]));
     game.step();
@@ -182,6 +182,33 @@ fn up_close_a_crosshair_beside_the_body_misses_it() {
         assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "{beside} m off");
         assert!(wounds_of(&game, target).taken.iter().all(|&taken| taken == 0), "{beside} m off");
     }
+}
+
+/// Puts `target` 4 m off, `beside` metres to the right of the line straight ahead of the shooter's eye,
+/// and fires four aimed rounds at their chest in first person.
+fn fire_first_person(beside: f32) -> (Game, u32) {
+    let (mut game, shooter, target, mut seq, _) = duel();
+    game.world.entities.get_mut::<Player>(target).unwrap().character.position = [100.0 + beside, STANDING_Y, -4.0];
+    for _ in 0..=MAX_REWIND_TICKS {
+        game.step();
+    }
+    let pitch = -((EYE_HEIGHT - 0.3) / 4.0).atan();
+    for _ in 0..4 {
+        press(&mut game, shooter, &mut seq, BUTTON_FIRE | BUTTON_ALT | BUTTON_FIRST_PERSON, 0, pitch);
+        hold_slot(&mut game, shooter, &mut seq, 0, 0, 8);
+    }
+    (game, target)
+}
+
+#[test]
+fn in_first_person_a_shot_leaves_the_eye_along_the_look() {
+    // The crosshair is on the line from the eye: a body straight ahead of it is hit up close,
+    let (game, target) = fire_first_person(0.0);
+    assert!(hp_of(&game, target) < PLAYER_MAX_HP, "straight ahead of the eye");
+    // and one under where the shoulder camera's crosshair would be is not.
+    let (game, target) = fire_first_person(ON_FOOT_SHOULDER);
+    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "on the shoulder's line");
+    assert!(wounds_of(&game, target).taken.iter().all(|&taken| taken == 0), "on the shoulder's line");
 }
 
 #[test]
@@ -512,7 +539,7 @@ fn an_empty_hand_does_nothing() {
     assert!(game.world.shots.is_empty());
 }
 
-fn hold_slot(game: &mut Game, id: u32, seq: &mut u32, buttons: u16, slot: u8, ticks: u32) {
+fn hold_slot(game: &mut Game, id: u32, seq: &mut u32, buttons: u32, slot: u8, ticks: u32) {
     for _ in 0..ticks {
         press(game, id, seq, buttons, slot, aim_for(game, id, slot as usize));
     }
@@ -2004,6 +2031,26 @@ fn a_lagging_shooter_hits_them_lying_as_they_lay() {
     let was_lying = |back: u32| crate::mechanics::life::body(&game.world, id, back).unwrap().lying.is_some();
     assert!(!was_lying(0), "up again");
     assert!(was_lying(2), "as the shooter saw them");
+}
+
+#[test]
+fn lying_down_a_soldier_sees_and_shoots_from_the_head_at_the_front_of_their_body() {
+    let mut game = game();
+    let (id, at) = lying(&mut game);
+    // The eye is over the front of the lying body, where its head is, not over its middle.
+    let eye = game.world.entities.of::<Player>(id).eye();
+    assert!((eye[2] - (at[2] - PRONE_EYE_AHEAD)).abs() < 0.05 && (eye[0] - at[0]).abs() < 0.05, "{eye:?} from {at:?}");
+    assert!((eye[1] - (at[1] + PRONE_EYE_HEIGHT)).abs() < 1e-4);
+    let body = crate::mechanics::life::body(&game.world, id, 0).unwrap();
+    assert!(eye[2] < body.centre[2] - HEAD_ZONE_Y && eye[2] > body.centre[2] - body.half_height - body.radius, "in the head's zone of the body");
+    // A round fired in first person leaves from there.
+    give(&mut game, id, 0, ITEM_AK5, 1);
+    let mut seq = 100;
+    hold(&mut game, id, &mut seq, 0.0, BUTTON_PRONE | BUTTON_FIRE | BUTTON_FIRST_PERSON, 3);
+    let spawn = *game.world.bullets.last().expect("a round was fired");
+    let from = [spawn.x, spawn.y, spawn.z].map(|cm| cm as f32 / 100.0);
+    // Within the few centimetres the body settles by while the input waits in the jitter buffer.
+    assert!(vec3::distance(from, game.world.entities.of::<Player>(id).eye()) < 0.1, "{from:?}");
 }
 
 #[test]

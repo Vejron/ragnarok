@@ -48,7 +48,7 @@ fn thrower(game: &mut Game, id: u32, [x, z]: [f32; 2], item: u8) {
 }
 
 /// Steps `ticks` with player `id` facing -Z and `buttons` held.
-fn hold(game: &mut Game, id: u32, seq: &mut u32, buttons: u16, ticks: u32) {
+fn hold(game: &mut Game, id: u32, seq: &mut u32, buttons: u32, ticks: u32) {
     for _ in 0..ticks {
         *seq += 1;
         game.handle(Command::Input(id, 0, vec![InputFrame { seq: *seq, buttons, slot: 0, ..Default::default() }]));

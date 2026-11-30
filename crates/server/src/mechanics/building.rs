@@ -22,7 +22,8 @@ pub struct Aim {
 
 /// Where player `id`'s crosshair puts a brick: the ray from the on-foot camera pivot (`ON_FOOT_SHOULDER`
 /// right of the capsule, `ON_FOOT_HEIGHT` up) along the look, as the client's camera and ghost cube
-/// build it. Only a target whose middle is within `BUILD_REACH` of the eye counts.
+/// build it, or from the eye in first person, where the camera is the eye. Only a target whose middle is
+/// within `BUILD_REACH` of the eye counts.
 pub fn aim(world: &World, id: u32) -> Option<Aim> {
     let player = world.entities.get::<Player>(id)?;
     if player.seat.is_some() {
@@ -31,8 +32,8 @@ pub fn aim(world: &World, id: u32) -> Option<Aim> {
     let input = player.input;
     let yaw = from_mrad(input.yaw);
     let dir = look(yaw, from_mrad(input.pitch()).clamp(-MAX_PITCH, MAX_PITCH));
-    let pivot: [f32; 3] = player.pivot();
     let eye = player.eye();
+    let pivot: [f32; 3] = if player.first_person() { eye } else { player.pivot() };
     let (t, normal) = world.physics.cast_ray_normal(pivot, dir, BUILD_REACH + ON_FOOT_SHOULDER + ON_FOOT_HEIGHT)?;
     let hit: [f32; 3] = vec3::along(pivot, dir, t);
     let place = cell_at(vec3::along(hit, normal, HALF_CUBE));

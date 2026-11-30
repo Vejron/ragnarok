@@ -87,7 +87,7 @@ pub fn breathe(breath: u16, under: bool) -> u16 {
 mod tests {
     use super::*;
 
-    fn frame(forward: i8, buttons: u16, pitch: f32) -> InputFrame {
+    fn frame(forward: i8, buttons: u32, pitch: f32) -> InputFrame {
         InputFrame { forward, buttons, pitch: crate::quant::to_mrad(pitch), ..Default::default() }
     }
 

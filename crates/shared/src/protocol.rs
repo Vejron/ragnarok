@@ -371,7 +371,7 @@ messages! {
         /// Facing in milliradians, `[-π, π)`. 0 faces -Z.
         yaw: i16,
         /// `BUTTON_*` bits.
-        buttons: u16,
+        buttons: u32,
         /// Where the player looks up or down, milliradians (+ is up). Used by a tank gunner and the rifle.
         pitch: i16,
         /// The server tick this frame's picture showed, modulo 65536: the interpolated world the player was looking at when they pulled the trigger. The server rewinds other players to it.
@@ -671,7 +671,7 @@ impl InputFrame {
     pub fn seq(&self) -> u32 {
         self.seq
     }
-    pub fn buttons(&self) -> u16 {
+    pub fn buttons(&self) -> u32 {
         self.buttons
     }
     pub fn pitch(&self) -> i16 {

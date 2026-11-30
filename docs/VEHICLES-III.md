@@ -79,7 +79,7 @@ Protocol **17**:
 | `sim/surface.ts` | A 2 m surface grid per tile (grass, tarmac, dirt, sand, water), built once per tile from its cover, roads and water depth. |
 | `sim/slip.ts` | Each kind's wheel contact points, and `tyreSlip`: sideways speed of the contact point, locked wheels under hard braking, spinning wheels on a hard launch. |
 | `render/tyres.ts` | `VehicleFx` per vehicle: marks, smoke, dust, gravel, spray, exhaust, backfire and downwash. Also `crashBurst` and `scrapeSparks`. |
-| `render/carwear.ts` | `CarWear`: dents, broken lights, cracked glass, paint, panels cut out of the body mesh at runtime and thrown off, wheel lean and lost wheels. |
+| `render/carwear.ts` | `CarWear`: dents, broken lights, cracked glass, paint, panels cut out of the body mesh at runtime and thrown off (in the vertex colours of a merged part, RENDERING.md), wheel lean and lost wheels. |
 | `render/debris.ts` | Loose pieces that tumble, bounce, settle and shrink away. |
 
 A dent waits up to 150 ms for the crash event that says where the hit was, because the damage in the snapshot can arrive a tick before the event. Without an event, as for a late joiner, it dents the middle of that side. Dents and cut panels go on a per-car copy of the body geometry, which is dropped on a repair.

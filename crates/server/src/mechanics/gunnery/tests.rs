@@ -61,7 +61,7 @@ fn heli(game: &Game) -> u32 {
 }
 
 /// Feeds the gunner's look and trigger for `ticks` ticks.
-fn aim_and_hold(game: &mut Game, id: u32, seq: &mut u32, yaw: f32, pitch: f32, buttons: u16, ticks: u32) {
+fn aim_and_hold(game: &mut Game, id: u32, seq: &mut u32, yaw: f32, pitch: f32, buttons: u32, ticks: u32) {
     for _ in 0..ticks {
         *seq += 1;
         game.handle(Command::Input(id, 0, vec![InputFrame { seq: *seq, strafe: 0, forward: 0, yaw: to_mrad(yaw), buttons, pitch: to_mrad(pitch), view: 0, slot: 0, collective: 0 }]));
@@ -136,7 +136,7 @@ fn on_reticle(game: &Game, vid: u32, index: usize, look_dir: [f32; 3], t: f32) -
 
 /// Feeds the gunner's look and trigger for `ticks` ticks, as `aim_and_hold`, holding each of `held` where it is put.
 #[allow(clippy::too_many_arguments)]
-fn aim_holding(game: &mut Game, id: u32, seq: &mut u32, yaw: f32, pitch: f32, buttons: u16, ticks: u32, held: &[(u32, [f32; 3])]) {
+fn aim_holding(game: &mut Game, id: u32, seq: &mut u32, yaw: f32, pitch: f32, buttons: u32, ticks: u32, held: &[(u32, [f32; 3])]) {
     for _ in 0..ticks {
         for &(who, at) in held {
             game.world.entities.get_mut::<Player>(who).unwrap().character.position = at;
@@ -706,7 +706,7 @@ fn plane_crewed(index: usize) -> (Game, u32, u32, u32) {
 }
 
 /// The shot events of `weapon` seen while looking level along `yaw` and holding `buttons` for `ticks`.
-fn hold_watching(game: &mut Game, id: u32, seq: &mut u32, yaw: f32, buttons: u16, ticks: u32, weapon: u8) -> Vec<ShotEvent> {
+fn hold_watching(game: &mut Game, id: u32, seq: &mut u32, yaw: f32, buttons: u32, ticks: u32, weapon: u8) -> Vec<ShotEvent> {
     let mut seen = vec![];
     for _ in 0..ticks {
         aim_and_hold(game, id, seq, yaw, 0.0, buttons, 1);
@@ -1280,6 +1280,17 @@ fn looking_down_the_sight_the_shell_lands_on_the_crosshair() {
     let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: 0.0, up: SIGHT_EYE_UP });
     assert!(range < 200.0, "the crosshair is on the ground ahead: {range} m");
     assert!(miss < 0.1, "the shell meets it: {miss} m off at {range} m");
+}
+
+#[test]
+fn in_first_person_a_gunner_lays_the_gun_from_its_sights_eye() {
+    // The roof gun has no sight to look down, but in first person its gunner looks from over its pivot.
+    let (mut game, gunner, vid, mut seq) = mg_crewed();
+    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
+    aim_and_hold(&mut game, gunner, &mut seq, hull + 0.4, -0.12, BUTTON_FIRST_PERSON, 240);
+    let (miss, range) = reticle_miss(&game, vid, 1, gunner, Eye { back: 0.0, up: SIGHT_EYE_UP });
+    assert!(range < 200.0, "the crosshair is on the ground ahead: {range} m");
+    assert!(miss < 0.1, "the round meets it: {miss} m off at {range} m");
 }
 
 #[test]

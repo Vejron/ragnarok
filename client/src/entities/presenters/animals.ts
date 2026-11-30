@@ -1,6 +1,6 @@
 import { Vector3, type Node } from '@ragnarok/engine'
 import { DEATH_BLAST, DEATH_OVERKILL, DEATH_ROADKILL, FLAG_DEAD, FLAG_GRAZING } from '@/net/codec'
-import { ANIMAL_URLS, AnimalModel } from '@/render/animal'
+import { ANIMAL_URLS, AnimalModel, animalHerds } from '@/render/animal'
 import type { Gore } from '@/render/gore'
 import { CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
@@ -39,7 +39,8 @@ const torn = (style: number | undefined) => style === DEATH_BLAST || style === D
 /**
  * Wild animals, deer and stags: grazing, walking and galloping off, as the server moves them. Shot,
  * they bleed as a soldier does and leave a trail of drops while wounded; killed, they fall and lie in
- * a pool of blood, or are blown into pieces, until they come back.
+ * a pool of blood, or are blown into pieces, until they come back. Each kind is drawn by its herd
+ * (herd.ts), every animal of it at once, once they have all been updated (`end`).
  */
 export class Animals implements Presenter<Frame> {
   private readonly shown = new Map<number, Shown>()
@@ -63,6 +64,8 @@ export class Animals implements Presenter<Frame> {
       shown?.model.dispose()
       const model = new AnimalModel(kind)
       this.world.root.add(model.root)
+      const herd = animalHerds().get(kind)!
+      if (herd.root.parent !== this.world.root) this.world.root.add(herd.root)
       shown = { model, hits: struck?.count, hurt: struck?.amount ?? 0, dead, drippedAt: frame.now }
       this.shown.set(id, shown)
       if (dead && torn(entity.fell?.style)) model.root.visible = false
@@ -100,6 +103,11 @@ export class Animals implements Presenter<Frame> {
       }
     }
     if (!dead) this.world.blobFoot(x, y + CAPSULE_HALF_HEIGHT + CAPSULE_RADIUS, z)
+  }
+
+  /** Draws every herd: each animal where it is now, in its last pose. */
+  end() {
+    for (const herd of animalHerds().values()) herd.flush()
   }
 
   remove(id: number) {

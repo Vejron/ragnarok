@@ -72,18 +72,31 @@ function toggleLook(key: keyof Look) {
 /** Picks a gyro mode. The click is the gesture iOS needs before it hands over the motion sensors. */
 async function chooseGyro(mode: GyroMode) {
   motionDenied.value = false
-  controls.value = { ...controls.value, gyro: mode }
+  controls.value = { ...(game?.controls ?? controls.value), gyro: mode }
   game?.setControls(controls.value)
   if (mode === 'off' || !input.value) return
   if (!(await input.value.enableMotion())) {
     motionDenied.value = true
-    controls.value = { ...controls.value, gyro: 'off' }
+    controls.value = { ...(game?.controls ?? controls.value), gyro: 'off' }
     game?.setControls(controls.value)
   }
 }
 
 function setGyroSensitivity(event: Event) {
-  controls.value = { ...controls.value, gyroSensitivity: Number((event.target as HTMLInputElement).value) }
+  controls.value = { ...(game?.controls ?? controls.value), gyroSensitivity: Number((event.target as HTMLInputElement).value) }
+  game?.setControls(controls.value)
+}
+
+/** Opens or closes the touch controls' options, showing them as they are now (B may have switched first person). */
+function toggleControls() {
+  if (game) controls.value = game.controls
+  controlsOpen.value = !controlsOpen.value
+}
+
+/** First person on or off: B does it at the keyboard, this on a touch screen. */
+function toggleFirstPerson() {
+  const current = game?.controls ?? controls.value
+  controls.value = { ...current, firstPerson: !current.firstPerson }
   game?.setControls(controls.value)
 }
 
@@ -104,10 +117,10 @@ const slotTaps = computed(() => (stats.value?.touch && stats.value.hands ? hotba
 
 /** The keys, in pairs, for the pause screen. */
 const KEYS: [string, string][] = [
-  ['WASD', 'move'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch'], ['Z', 'lie down'],
+  ['WASD', 'move'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch, then lie down, then stand'], ['Z', 'lie down or stand'],
   ['E', 'take, drive, ride, man a gun or work a gate'], ['1–5 / wheel', 'pick an item'], ['Click', 'fire'],
   ['Right mouse', 'aim (scope with the sniper or Carl Gustaf)'], ['R', 'reload'], ['X', 'holster'],
-  ['G', 'parachute'], ['K', 'skis (winter)'], ['L', 'headlamp'], ['V', 'voice chat microphone on/off'], ['M', 'the phone: map'], ['T', 'the phone: deliveries'], ['B', 'a Titan: from its head'], ['Space', 'a Titan: leap, hold to fly'],
+  ['G', 'parachute'], ['K', 'skis (winter)'], ['L', 'headlamp'], ['V', 'voice chat microphone on/off'], ['M', 'the phone: map'], ['T', 'the phone: deliveries'], ['B', 'first person: from your eyes, the driver\'s seat or a gun\'s sight'], ['Space', 'a Titan: leap, hold to fly'],
   ['Tab', 'scores'], ['F2', 'screenshot'], ['F3', 'network stats'], ['Esc', 'release the mouse'],
 ]
 </script>
@@ -148,9 +161,12 @@ const KEYS: [string, string][] = [
       <a class="chip" :href="settingsUrl" title="Leaves the match: you join again when you come back">Settings · name, colour, loadout, spawns</a>
       <button type="button" class="chip" :aria-expanded="lookOpen" @click="lookOpen = !lookOpen">Graphics {{ lookOpen ? '▴' : '▾' }}</button>
       <button v-if="vrOk" type="button" class="chip" title="Shows the game in the headset. Pilot a Titan with your own hands" @click="enterVr">Enter VR</button>
-      <button v-if="stats.touch" type="button" class="chip" :aria-expanded="controlsOpen" @click="controlsOpen = !controlsOpen">Controls {{ controlsOpen ? '▴' : '▾' }}</button>
+      <button v-if="stats.touch" type="button" class="chip" :aria-expanded="controlsOpen" @click="toggleControls">Controls {{ controlsOpen ? '▴' : '▾' }}</button>
     </div>
     <div v-if="controlsOpen && stats.touch" class="look" @click.stop>
+      <label title="See through your own eyes, from the driver's seat, or down a gun's sight, rather than from behind">
+        <input type="checkbox" :checked="controls.firstPerson" @change="toggleFirstPerson" />First person
+      </label>
       <div class="quality" role="radiogroup" aria-label="Gyro aim">
         <span>Gyro aim</span>
         <button

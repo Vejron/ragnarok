@@ -1,4 +1,4 @@
-import type { SkinnedMesh } from '../scene/skin'
+import type { InstanceSkin, SkinnedMesh } from '../scene/skin'
 import { RangeAllocator } from './allocator'
 
 interface BoneSlot {
@@ -20,7 +20,9 @@ export class BoneTable {
   generation = 0
   private data: Float32Array<ArrayBuffer>
   private readonly slots: RangeAllocator
-  private readonly live = new Map<SkinnedMesh, BoneSlot>()
+  private readonly live = new Map<SkinnedMesh | InstanceSkin, BoneSlot>()
+  /** The version of each instance skin last written. */
+  private readonly versions = new Map<InstanceSkin, number>()
   private dirtyMin = Infinity
   private dirtyMax = -1
 
@@ -65,6 +67,30 @@ export class BoneTable {
     return slot.first
   }
 
+  /**
+   * Writes the bones of the first `count` instances of `skin` (`InstanceSkin.count`) (once a frame, and only when it has
+   * changed); returns the index of its first one. Room is kept for all its instances.
+   */
+  syncSkin(skin: InstanceSkin, count: number, frame: number): number {
+    const size = skin.boneCount * skin.capacity
+    let slot = this.live.get(skin)
+    if (!slot) {
+      slot = { first: this.alloc(size), count: size, seen: -1 }
+      this.live.set(skin, slot)
+      this.versions.delete(skin)
+    }
+    if (slot.seen === frame) return slot.first
+    slot.seen = frame
+    if (this.versions.get(skin) === skin.version) return slot.first
+    this.versions.set(skin, skin.version)
+    const used = Math.min(count, skin.capacity) * skin.boneCount
+    if (!used) return slot.first
+    this.data.set(skin.matrices.subarray(0, used * 16), slot.first * 16)
+    this.dirtyMin = Math.min(this.dirtyMin, slot.first)
+    this.dirtyMax = Math.max(this.dirtyMax, slot.first + used - 1)
+    return slot.first
+  }
+
   flush() {
     if (this.dirtyMax < 0) return
     const start = this.dirtyMin * 16
@@ -80,6 +106,7 @@ export class BoneTable {
       if (frame - slot.seen < RETAIN_FRAMES) continue
       this.slots.release(slot.first, slot.count)
       this.live.delete(mesh)
+      if (!('skeleton' in mesh)) this.versions.delete(mesh)
     }
   }
 

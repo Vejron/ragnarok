@@ -1,4 +1,5 @@
-import { Animator, Group, Mesh, SkinnedMesh, parseGlb, type AnimationClip, type Geometry, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
+import { Animator, Group, Mesh, SkinnedMesh, mat4, parseGlb, type AnimationClip, type Geometry, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
+import { FarCrowd, type FarFigure } from './far'
 import { Canopy } from './canopy'
 import { toonMaterial } from './toon'
 import { CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, ONE_ARM_RELOAD, PRONE_CENTRE, RUN_SPEED, SKI_BOOST_TOP, STAND_CENTRE, STEP_OUT_S, TICK_RATE, WALK_SPEED, ZOMBIE_RISE_TICKS } from '@/sim/consts'
@@ -311,6 +312,12 @@ const AIR_RATE = 10
 const CROUCH_RATE = 10
 /** Getting down onto the belly and back up is slower than a crouch, so it reads as a movement. */
 const LIE_RATE = 5
+/**
+ * How far back the model is drawn lying down, metres: the crawl clips lie face down from the feet at the
+ * model's origin, with the hips 0.8 m ahead of them. Moved back by this, the hips are over the capsule's
+ * centre and the head at the front, where the lying hurtbox and the eye (`PRONE_EYE_AHEAD`) have them.
+ */
+const LIE_BACK = 0.8
 const SLIDE_RATE = 14
 /** Torso lean for aiming: how much of the camera pitch the chest and spine take. */
 const AIM_CHEST = 0.4
@@ -429,10 +436,24 @@ export class Crowd {
   readonly limbs = new Map<Geometry, Limb[]>()
   /** The terrain's height under (x, z), which the feet are stood on; null where it is not known. */
   groundAt: ((x: number, z: number) => number) | null = null
+  /** The soldiers past the runtime layer's range, drawn together (far.ts); null until the model has come. */
+  far: FarCrowd | null = null
   private count = 0
 
   async load(url = MODEL_URL) {
-    this.asset = await loadCharacter(url)
+    this.use(await loadCharacter(url))
+  }
+
+  /** Takes the model every character is a clone of. */
+  use(asset: CharacterAsset) {
+    this.asset = asset
+    this.far = new FarCrowd(asset.scene)
+    this.root.add(this.far.root)
+  }
+
+  /** Draws this frame's far soldiers. Call once a frame, after every character has been updated. */
+  flush() {
+    this.far?.flush()
   }
 
   /** How many characters are being drawn. */
@@ -446,6 +467,8 @@ export class Crowd {
   }
 
   dispose() {
+    this.far?.dispose()
+    this.far = null
     for (const material of this.outfits) material.dispose()
     this.outfits.clear()
     for (const limbs of this.limbs.values()) for (const limb of limbs) limb.geometry.dispose()
@@ -626,7 +649,7 @@ export const animationFocus = { x: 0, y: 0, z: 0, radius: Infinity, zoom: 1, fra
 /** How long a hit whitens a character, seconds. */
 const HIT_FLASH = 0.14
 
-export class Character {
+export class Character implements FarFigure {
   /** The capsule centre, as last placed. */
   readonly position = new Vector3()
   private readonly object: Node
@@ -710,6 +733,8 @@ export class Character {
   private gibbed = false
   private readonly head: Node | null
   private headless = false
+  /** The camera is in its head (its own player looks in first person): the head is not drawn, the rest is. */
+  eyesInside = false
   /** The bone each limb hangs from, in `LIMB_*` bit order: left arm, right arm, left leg, right leg. */
   private readonly limbBones: (Node | null)[]
   /** The right hand, which holds the gun: kept its size when the right arm is gone. */
@@ -840,6 +865,18 @@ export class Character {
   private readonly gripClips = new Map<Stance, string[]>()
   /** Whether it was near enough for the runtime layer when last posed. */
   private layered = false
+  /**
+   * Whether it is drawn with the far crowd (`Crowd.far`) rather than as its own clone in the scene,
+   * which is then out of the scene. Its meshes in the model's order, its bones, its pose from when it
+   * was last posed (bone × inverse bind, from the model), and which of the meshes it showed then.
+   */
+  private far = false
+  private readonly farMeshes: SkinnedMesh[] = []
+  private readonly farBones: Node[] = []
+  private readonly farSkin: Float32Array
+  private readonly farShown: number[] = []
+  private readonly farModel = mat4.create()
+  private readonly farColours: readonly [Material['color'], Material['color'], Material['color']]
 
   constructor(private readonly crowd: Crowd, private readonly id: number) {
     const asset = crowd.asset
@@ -858,6 +895,11 @@ export class Character {
     for (const node of this.bodies.values()) if (node.parent) this.bodyParents.set(node, node.parent)
     crowd.root.add(this.object)
     crowd.adjust(1)
+    // Every body, before `dress` takes those not worn out of the model.
+    if (crowd.far) this.farMeshes.push(...crowd.far.meshesOf(this.object))
+    this.farBones.push(...(this.farMeshes[0]?.skeleton.bones ?? []))
+    this.farSkin = new Float32Array(this.farBones.length * 16)
+    this.farColours = [this.outfit.color, this.kit.color, this.skin.color]
 
     this.canopy = new Canopy(colorFor(id))
     this.object.add(this.canopy.root)
@@ -1038,14 +1080,18 @@ export class Character {
     this.fadeFlash(dt)
     if (!this.shown || this.gibbed) return this.unlayer()
     // A ragdoll poses it (`driveRagdoll`), or a body lies as its ragdoll left it; nothing here does.
+    // A body lying still far off keeps the pose it was left in, and joins the far crowd with it.
     if (this.ragdoll || this.still) {
       this.canopy.update(false, dt)
+      if (this.ragdoll || this.nearCamera()) this.drawNear()
+      else if (!this.far) this.settle(true)
       return this.unlayer()
     }
     // Far off, the pose waits for a later frame; the body still goes where it is. A turn (`turn`)
     // adds to the bones' pose, so the whole pose is skipped, never just the clips.
     // Dead, its ragdoll is made from the pose it died in (`ragdollSegments`): it holds that pose until then.
     if (this.down && this.placed) {
+      if (this.nearCamera()) this.drawNear()
       this.object.position.copy(this.position).add(this.posedOffset)
       return this.unlayer()
     }
@@ -1274,6 +1320,8 @@ export class Character {
     const near = this.nearCamera()
     this.smooth(near, dt)
     this.head?.scale.setScalar(this.headless ? 0.001 : 1)
+    // From the neck down, so what was the head folds onto the top of the chest rather than up into the view.
+    this.neck?.scale.setScalar(this.eyesInside ? 0.001 : 1)
     this.hideLimbs()
     this.stepKick(dt)
     this.aim(dt)
@@ -1302,6 +1350,50 @@ export class Character {
     this.easeUp()
     if (this.onSkis) this.fitSkis()
     this.posedOffset.copy(this.object.position).sub(this.position)
+    this.settle(!near)
+  }
+
+  /**
+   * Once posed: far from the camera, with nothing on it the far crowd cannot draw (`farDrawable`), it is
+   * drawn there, with the pose as it is now; else as its own clone.
+   */
+  private settle(far: boolean) {
+    const crowd = this.crowd.far
+    if (!crowd || !far || !this.farDrawable || (!this.far && crowd.full)) return this.drawNear()
+    crowd.pose(this.farBones, this.farSkin)
+    this.farShown.length = 0
+    this.farMeshes.forEach((mesh, i) => {
+      if (this.isShown(mesh)) this.farShown.push(i)
+    })
+    if (this.far) return
+    this.far = true
+    this.object.removeFromParent()
+    crowd.join(this)
+  }
+
+  /** Puts its own clone back in the scene, if it was drawn with the far crowd. */
+  private drawNear() {
+    if (!this.far) return
+    this.far = false
+    this.crowd.far?.leave(this)
+    this.crowd.root.add(this.object)
+  }
+
+  /**
+   * Whether the far crowd can draw it: it only draws the model's own meshes, so not with skis, a
+   * backpack, a parcel, a club, a disc, a lit headlamp or an open canopy, made apart from the model.
+   */
+  private get farDrawable() {
+    return !this.onSkis && !this.backpack?.visible && !this.bag?.visible && !this.club?.visible && !this.disc?.visible && !this.lampOn && !this.canopy.root.visible
+  }
+
+  /** Adds itself to the far crowd for this frame (`FarFigure`), where it is now, in the pose it was last given. */
+  drawFar(crowd: FarCrowd) {
+    const o = this.object
+    if (!o.visible) return
+    const p = o.position, q = o.quaternion, s = o.scale
+    mat4.compose(this.farModel, p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z)
+    crowd.add(this.farModel, this.farSkin, this.farShown, this.farColours)
   }
 
   /** Whether it is near enough the camera for the runtime layer (`LAYER_RANGE`). */
@@ -1748,6 +1840,7 @@ export class Character {
     this.placed = true
     this.object.visible = this.shown && !this.gibbed
     if (posed && this.layered) this.holdGrip()
+    if (posed) this.settle(!this.layered)
   }
 
   /**
@@ -1790,6 +1883,8 @@ export class Character {
     this.smooth(near, dt)
     this.feet.reset()
     this.head?.scale.setScalar(this.headless ? 0.001 : 1)
+    // From the neck down, so what was the head folds onto the top of the chest rather than up into the view.
+    this.neck?.scale.setScalar(this.eyesInside ? 0.001 : 1)
     this.hideLimbs()
     this.stepKick(dt)
     this.aim(dt)
@@ -1816,8 +1911,10 @@ export class Character {
   }
 
   private place(yaw: number) {
-    // Lying down, the centre is already lower; the pivot goes back up to the ground the feet stand on.
-    this.object.position.set(this.position.x, this.position.y - FOOT_OFFSET + (STAND_CENTRE - PRONE_CENTRE) * this.lie, this.position.z)
+    // Lying down, the centre is already lower; the pivot goes back up to the ground the feet stand on,
+    // and back along the body, so it lies over the centre rather than ahead of it.
+    const back = LIE_BACK * this.lie
+    this.object.position.set(this.position.x + Math.sin(yaw) * back, this.position.y - FOOT_OFFSET + (STAND_CENTRE - PRONE_CENTRE) * this.lie, this.position.z + Math.cos(yaw) * back)
     // The model faces +Z; the game's yaw 0 faces -Z.
     // Set all three: a ragdoll leaves its pitch and roll in the Euler angles, and `rotation.y` alone
     // would keep them, leaving a respawned player tilted.
@@ -1940,6 +2037,7 @@ export class Character {
    * `ragdollSegments` a moment ago: from now on `driveRagdoll` poses it, until `endRagdoll`.
    */
   startRagdoll(pose: ArrayLike<number>) {
+    this.drawNear()
     this.object.updateWorldMatrix(true, true)
     const bones: { bone: Node; part: number; offset: Matrix4 }[] = []
     for (const [name, part] of RAGDOLL_BONES) {
@@ -2071,8 +2169,10 @@ export class Character {
 
   /** Whether `node` is shown, as far up as the character's own root. */
   private isShown(node: Node): boolean {
-    for (let at: Node | null = node; at && at !== this.object; at = at.parent) if (!at.visible) return false
-    return true
+    let at: Node | null = node
+    for (; at && at !== this.object; at = at.parent) if (!at.visible) return false
+    // A body not worn is out of the model altogether.
+    return at === this.object
   }
 
   /** Leans the torso (and the rifle it carries) with the camera pitch, followed a moment late, and the last shot's kick. */
@@ -2467,6 +2567,7 @@ export class Character {
   }
 
   dispose() {
+    this.crowd.far?.leave(this)
     this.canopy.dispose()
     this.object.removeFromParent()
     for (const material of [this.outfit, this.kit, this.skin]) {

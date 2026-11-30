@@ -35,7 +35,7 @@ fn put(game: &mut Game, id: u32, [x, z]: [f32; 2]) {
 
 /// Steps a tick with player `id` at `[x, z]`, as they hold `forward` and `buttons`: walking on the
 /// spot, so to speak, for them to be seen as they go about it.
-fn hold(game: &mut Game, id: u32, place: [f32; 2], forward: i8, buttons: u16) {
+fn hold(game: &mut Game, id: u32, place: [f32; 2], forward: i8, buttons: u32) {
     let seq = game.world.tick + 1;
     game.handle(Command::Input(id, 0, vec![InputFrame { seq, forward, buttons, ..Default::default() }]));
     put(game, id, place);

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { InputController } from '@/sim/input'
-import { BUTTON_ALT, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RELOAD, BUTTON_SKIS, BUTTON_USE } from '@/sim/consts'
+import { BUTTON_ALT, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RELOAD, BUTTON_SKIS, BUTTON_SLIDE, BUTTON_USE } from '@/sim/consts'
 import { SLOT_NONE } from '@/sim/items'
 
 const press = (code: string) => window.dispatchEvent(new KeyboardEvent('keydown', { code }))
@@ -64,7 +64,57 @@ describe('InputController hotbar', () => {
     expect(i.sample().slot).toBe(3)
   })
 
-  it('toggles prone with Z, and gets up on jump or crouch', () => {
+  it('steps through crouching, lying down and standing with C on foot', () => {
+    const i = make()
+    const stance = () => {
+      const buttons = i.sample().buttons
+      return (buttons & BUTTON_PRONE ? 'prone' : '') + (buttons & BUTTON_CROUCH ? 'crouch' : '') || 'stand'
+    }
+    expect(stance()).toBe('stand')
+    for (const next of ['crouch', 'prone', 'stand', 'crouch']) {
+      press('KeyC')
+      release('KeyC')
+      // It stays so with C let go, frame after frame.
+      expect(stance()).toBe(next)
+      expect(stance()).toBe(next)
+    }
+    // Starting to run gets up out of a crouch, and jumping out of lying down.
+    press('ShiftLeft')
+    release('ShiftLeft')
+    expect(stance()).toBe('stand')
+    press('KeyC')
+    press('KeyC')
+    press('Space')
+    release('Space')
+    expect(stance()).toBe('stand')
+    // Taking a seat stands up.
+    press('KeyC')
+    i.standUp()
+    expect(stance()).toBe('stand')
+  })
+
+  it('slides on C while running, and stays crouched once it has run out', () => {
+    const i = make()
+    press('ShiftLeft')
+    press('KeyC')
+    release('KeyC')
+    expect(i.sample().buttons & (BUTTON_CROUCH | BUTTON_SLIDE)).toBe(BUTTON_CROUCH | BUTTON_SLIDE)
+    expect(i.sample().buttons & BUTTON_SLIDE).toBe(0)
+    release('ShiftLeft')
+    expect(i.crouched).toBe(true)
+  })
+
+  it('holds C as a key in a seat, for what a vehicle does with it', () => {
+    const i = make()
+    i.seated = true
+    press('KeyC')
+    expect(i.sample().buttons & BUTTON_CROUCH).toBeTruthy()
+    expect(i.sample().buttons & BUTTON_CROUCH).toBeTruthy()
+    release('KeyC')
+    expect(i.sample().buttons & (BUTTON_CROUCH | BUTTON_PRONE)).toBe(0)
+  })
+
+  it('toggles prone with Z, and gets up on jump or Ctrl', () => {
     const i = make()
     press('KeyZ')
     release('KeyZ')
@@ -80,14 +130,14 @@ describe('InputController hotbar', () => {
     expect(i.sample().buttons & BUTTON_PRONE).toBe(0)
     press('KeyZ')
     release('KeyZ')
-    press('KeyC')
+    press('ControlLeft')
     const crouched = i.sample().buttons
     expect(crouched & BUTTON_PRONE).toBe(0)
     expect(crouched & BUTTON_CROUCH).toBeTruthy()
-    release('KeyC')
+    release('ControlLeft')
     press('KeyZ')
     release('KeyZ')
-    i.clearProne()
+    i.standUp()
     expect(i.sample().buttons & BUTTON_PRONE).toBe(0)
   })
 

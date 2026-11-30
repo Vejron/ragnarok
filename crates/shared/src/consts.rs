@@ -47,7 +47,7 @@ pub use crate::vehicles::ambulance::*;
 pub use crate::vehicles::police_van::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 107;
+pub const PROTOCOL_VERSION: u8 = 108;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -216,35 +216,39 @@ pub const BASELINE_WINDOW_CLIENT: usize = 64;
 pub const INPUT_REDUNDANCY: usize = 4;
 
 /// Input buttons, as bits of `InputFrame::buttons`.
-pub const BUTTON_JUMP: u16 = 1 << 0;
-pub const BUTTON_RUN: u16 = 1 << 1;
-pub const BUTTON_USE: u16 = 1 << 2;
+pub const BUTTON_JUMP: u32 = 1 << 0;
+pub const BUTTON_RUN: u32 = 1 << 1;
+pub const BUTTON_USE: u32 = 1 << 2;
 /// Gunner's trigger. Held to keep firing; the gun's reload paces it.
-pub const BUTTON_FIRE: u16 = 1 << 3;
+pub const BUTTON_FIRE: u32 = 1 << 3;
 /// Aim held (right mouse): looks down the scope of a gun that has one, and tightens any gun's spread.
-pub const BUTTON_ALT: u16 = 1 << 4;
+pub const BUTTON_ALT: u32 = 1 << 4;
 /// Held to crouch: slower, and a lower eye.
-pub const BUTTON_CROUCH: u16 = 1 << 5;
+pub const BUTTON_CROUCH: u32 = 1 << 5;
 /// One press, sent with run and crouch held: starts a slide. Like a jump it is not repeated.
-pub const BUTTON_SLIDE: u16 = 1 << 6;
+pub const BUTTON_SLIDE: u32 = 1 << 6;
 /// One press: reload the selected gun. Like a jump it is not repeated.
-pub const BUTTON_RELOAD: u16 = 1 << 7;
+pub const BUTTON_RELOAD: u32 = 1 << 7;
 /// Held to lie down: slower, and a low eye. Lets go to stand again, if there is room overhead.
-pub const BUTTON_PRONE: u16 = 1 << 8;
+pub const BUTTON_PRONE: u32 = 1 << 8;
 /// One press: hitch a free mortar to the car in front of you, or unhitch the one it tows. Like a jump it is not repeated.
-pub const BUTTON_HITCH: u16 = 1 << 9;
+pub const BUTTON_HITCH: u32 = 1 << 9;
 /// Held by a mortar's gunner to walk the range dial out and in (W and S).
-pub const BUTTON_RANGE_UP: u16 = 1 << 10;
-pub const BUTTON_RANGE_DOWN: u16 = 1 << 11;
+pub const BUTTON_RANGE_UP: u32 = 1 << 10;
+pub const BUTTON_RANGE_DOWN: u32 = 1 << 11;
 /// One press: open or cut the parachute while in the air, or, for a Titan's pilot, send up a missile
 /// from its shoulder (G). Like a jump it is not repeated.
-pub const BUTTON_CHUTE: u16 = 1 << 12;
+pub const BUTTON_CHUTE: u32 = 1 << 12;
 /// One press, at a gun that has two kinds of round: load the other one (Q). Like a jump it is not repeated.
-pub const BUTTON_AMMO: u16 = 1 << 13;
+pub const BUTTON_AMMO: u32 = 1 << 13;
 /// One press: the headlamp on or off (L). Like a jump it is not repeated.
-pub const BUTTON_LAMP: u16 = 1 << 14;
-/// Puts skis on or takes them off, in a winter world, nearly still (`SKI_CLIP_SPEED`). The last bit.
-pub const BUTTON_SKIS: u16 = 1 << 15;
+pub const BUTTON_LAMP: u32 = 1 << 14;
+/// Puts skis on or takes them off, in a winter world, nearly still (`SKI_CLIP_SPEED`).
+pub const BUTTON_SKIS: u32 = 1 << 15;
+/// Held while the player looks in first person (B): the camera is the eye, so a shot or a brick goes
+/// straight along the look from the eye (the head, in a seat) rather than along the line from behind the
+/// shoulder, and a gunner looks from the gun's sight (`SIGHT_EYE_UP` over its pivot).
+pub const BUTTON_FIRST_PERSON: u32 = 1 << 16;
 
 /// Soldier movement, in metres and seconds.
 pub const WALK_SPEED: f32 = 4.0;
@@ -852,8 +856,11 @@ pub const PRONE_HURT_RADIUS: f32 = 0.38;
 /// A whole day and night, seconds (an hour), and where in it (0 midnight, 0.5 noon) tick 0 falls.
 pub const DAY_SECONDS: f32 = 3600.0;
 pub const DAY_START_PHASE: f32 = 0.36;
-/// A prone soldier's eye is 0.2 m above its feet, so this is relative to the capsule centre.
-pub const PRONE_EYE_HEIGHT: f32 = 0.2 - PRONE_CENTRE;
+/// A prone soldier lies along the way they face with the hips over the capsule centre and the head at
+/// the front, where the lying hurtbox has it, propped on the elbows. Their eye is 0.4 m above the
+/// ground, so this is relative to the capsule centre, and `PRONE_EYE_AHEAD` metres ahead of the centre.
+pub const PRONE_EYE_HEIGHT: f32 = 0.4 - PRONE_CENTRE;
+pub const PRONE_EYE_AHEAD: f32 = 0.75;
 /// How high a field of wheat stands, metres (`Tile::crops`): over a crouched soldier's head and under
 /// a standing one's shoulders, so the first is hidden in it and the second is not.
 pub const CROP_HEIGHT: f32 = 1.3;
@@ -892,8 +899,15 @@ pub const PASSENGER_SHOULDER: f32 = 0.6;
 pub const PASSENGER_HEIGHT: f32 = 0.5;
 pub const PASSENGER_DISTANCE: f32 = 3.0;
 
+/// Where the eye is from the capsule centre, metres, for a player holding `buttons`, lying down or not,
+/// whose body faces `yaw` (radians, 0 faces -Z): over it, or lying down over the head at the front.
+pub fn eye_offset(buttons: u32, prone: bool, yaw: f32) -> [f32; 3] {
+    let ahead = if prone { PRONE_EYE_AHEAD } else { 0.0 };
+    [-yaw.sin() * ahead, eye_height(buttons, prone), -yaw.cos() * ahead]
+}
+
 /// Eye height above the capsule centre for a player holding `buttons`, lying down or not.
-pub fn eye_height(buttons: u16, prone: bool) -> f32 {
+pub fn eye_height(buttons: u32, prone: bool) -> f32 {
     if prone {
         PRONE_EYE_HEIGHT
     } else if buttons & BUTTON_CROUCH != 0 {

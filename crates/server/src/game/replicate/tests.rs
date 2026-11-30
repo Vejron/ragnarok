@@ -240,7 +240,7 @@ fn others_see_a_soldier_aim_where_they_look_and_reload_until_the_magazine_is_ful
     let id = response.try_recv().unwrap().unwrap();
     let slot = game.world.entities.of::<Player>(id).hands.hotbar.iter().position(|s| s.item == ITEM_AK5).expect("the loadout has an AK5") as u8;
     let mut seq = 0;
-    let mut hold = |game: &mut Game, buttons: u16, ticks: u32| {
+    let mut hold = |game: &mut Game, buttons: u32, ticks: u32| {
         for _ in 0..ticks {
             seq += 1;
             game.handle(Command::Input(id, 0, vec![InputFrame { seq, buttons, slot, pitch: 300, ..Default::default() }]));

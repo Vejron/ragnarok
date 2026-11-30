@@ -639,7 +639,7 @@ fn ski_run_matches_fixture() {
 }
 
 /// `on_skis`, up a ramp of `degrees` rising towards -Z, for six seconds of pushing: how far it got, metres.
-fn climbed(degrees: f32, buttons: u16) -> f32 {
+fn climbed(degrees: f32, buttons: u32) -> f32 {
     let rise = degrees.to_radians().tan();
     let world = terrain_world(|_, z| (100.0 - z) * rise);
     let physics = Physics::new(&world).unwrap();
@@ -743,7 +743,7 @@ fn world_with_low_roof() -> WorldFile {
     WorldFile { collision: CollisionMesh { vertices, triangles }, ..flat_world() }
 }
 
-fn held(buttons: u16, forward: i8) -> InputFrame {
+fn held(buttons: u32, forward: i8) -> InputFrame {
     InputFrame { seq: 1, strafe: 0, forward, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0 }
 }
 
@@ -1068,7 +1068,7 @@ fn calm_lake() -> Physics {
 }
 
 /// Input facing yaw (radians; 0 faces -Z) and looking `pitch` up, pushing `forward`, with `buttons`.
-fn swim_input(forward: i8, yaw: f32, pitch: f32, buttons: u16) -> InputFrame {
+fn swim_input(forward: i8, yaw: f32, pitch: f32, buttons: u32) -> InputFrame {
     InputFrame { forward, yaw: shared::quant::to_mrad(yaw), pitch: shared::quant::to_mrad(pitch), buttons, ..Default::default() }
 }
 

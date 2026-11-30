@@ -95,6 +95,9 @@ has the numbers.
   GPU's finish at Retina size, each variant timed alternately with the full frame (`--extra`, `--parts`,
   `--breakdown`). Don't trust the per-pass GPU timers on headless Metal, and don't compare against an
   older run. A change that doesn't measure faster is reverted.
+- **The main thread is measured with `node client/scripts/frame-bench.mjs`** ([docs/FRAME-PERFORMANCE.md](docs/FRAME-PERFORMANCE.md)).
+  One run of it is not enough: the same build's median frame differs by half a millisecond from run
+  to run. Run before and after in turn, two or three times each, and compare the spreads.
 - **The GPU is tile-based (Apple).** It skips hidden opaque pixels itself, so overdraw of opaque,
   non-discarding surfaces is nearly free, and a depth pre-pass only pays for materials that `discard`
   (`ShaderMaterial.depthPrepass`). Never store a multisampled attachment: resolve it in the pass that

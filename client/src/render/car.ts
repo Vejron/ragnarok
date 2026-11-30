@@ -14,6 +14,7 @@ import type { Debris } from './debris'
 import { halfExtentsOf } from '@/sim/kinds'
 import { AMV_STEER_SHARES } from '@/sim/slip'
 import { assetUrl } from '@/assets'
+import { notSurface } from './hullmarks'
 
 /** What `Game` needs from a vehicle's model, whatever the kind. */
 export interface VehicleModel {
@@ -86,12 +87,34 @@ const BODY_COLORS = [0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5,
 /** A lens of a light bar while it flashes: bright blue and unlit, so it shows lit by night and by day. */
 const BEACON_LIT = new Material({ color: Color.hex(0x5a9cff), name: 'beacon_lit', lit: false })
 
+/**
+ * The inside of a car's body, drawn only for a car the camera is in or right beside (`showInside`): the
+ * backs of the body's own faces, in the grey of a roof lining. A body is a skin one face thick whose
+ * fronts face out, so without it the roof, the posts and the sides are not there from the driver's seat.
+ */
+const LINING = toonMaterial({ color: Color.hex(0x7d776c), name: 'lining', side: 'back' })
+// Rounds and blood mark the body itself, not the lining over the same faces.
+notSurface(LINING)
+/** How far past the ends of its hull a car still shows its lining, metres: to someone leaning in at a window, not to the chase camera. */
+const INSIDE_RANGE = 1.5
+/** How many times further the steering wheel turns than the front wheels it steers. */
+const STEERING_RATIO = 4
+
 const assets = new Map<CarKind, Node>()
+
+/**
+ * The materials a car's parts keep apart when the rest are merged into fewer draws (`parseToonModel`):
+ * the tail lights and the windows, which `CarWear` swaps for broken and cracked ones when they are hit.
+ * The paint and the unlit lamps are kept apart anyway.
+ */
+const CAR_KEEP = ['red', 'glass'] as const
 
 /**
  * Parses `jeep.glb`, `sports.glb`, `roadster.glb`, `snowmobile.glb`, `golf_cart.glb`, `technical.glb`, `snowracer.glb`, `bus.glb`, `amv.glb`, `epa.glb` or one of the period cars' (built by `tools/vehicles/build_car.py`) for every `CarModel` of
  * that kind to share. Materials become flat toon ones to match the rest of the scene (`lamp` ones are
  * unlit, like a headlight); `paint` is replaced per car, and `glass` is see-through where the kind gives it an opacity.
+ * Its plain parts are merged, a wheel's tyre and rim into one mesh and the body's trim into another, and
+ * the wheels share one geometry a side, so a car is some ten meshes rather than twenty-five.
  */
 export async function parseCarModel(kind: CarKind, data: ArrayBuffer) {
   const { glass } = KINDS[kind]
@@ -101,7 +124,7 @@ export async function parseCarModel(kind: CarKind, data: ArrayBuffer) {
       if (source.name === 'lamp') return unlitMaterial(source)
       if (source.name === 'glass' && glass !== undefined) return toonMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: glass, depthWrite: false })
       return null
-    }),
+    }, { merge: true, keep: CAR_KEEP }),
   )
 }
 
@@ -187,6 +210,14 @@ export class CarModel implements VehicleModel {
    */
   private readonly beacons: { meshes: { mesh: Mesh; dark: Material }[]; at: Vector3 }[] = []
   private readonly beaconAt = new Vector3()
+  /** The steering wheel (`steering`), which turns about its column, the node's own Z; null for a car without one. */
+  private readonly steering: Node | null
+  /** The body's opaque meshes, whose backs are its lining. */
+  private readonly skins: Mesh[] = []
+  /** The lining over each of `skins`, once the camera has first come close; null until then. */
+  private linings: Mesh[] | null = null
+  /** How far from the car's middle the camera still sees its lining, metres. */
+  private readonly insideReach: number
 
   /** `name` is which of the car bodies it is. */
   constructor(name: CarKind, id: number) {
@@ -207,6 +238,12 @@ export class CarModel implements VehicleModel {
       const nozzle = /^nozzle_(rear|lift)_\d+$/.exec(node.name)
       if (nozzle) this.nozzles.push({ at: new Vector3(node.position.x, node.position.y, node.position.z), lift: nozzle[1] === 'lift' })
     })
+
+    model.getObjectByName('body')?.traverse((node) => {
+      if (node instanceof Mesh && (node.material === paint || node.material.name === 'merged')) this.skins.push(node)
+    })
+    this.steering = model.getObjectByName('steering') ?? null
+    this.insideReach = halfExtentsOf(kind)[2] + INSIDE_RANGE
 
     this.damage = new CarWear(this.root, model, halfExtentsOf(kind), wheelRadius, paint)
     this.lamps = frontLamps(model)
@@ -245,6 +282,38 @@ export class CarModel implements VehicleModel {
     for (const spinner of this.spinners) spinner.rotation.x = this.roll
     // Turning right (positive) is a clockwise yaw, which is a negative rotation about +Y.
     for (const { pivot, share } of this.frontPivots) pivot.rotation.y = -steer * this.maxSteer * share
+    // Seen from the driver's seat, looking along the column at the wheel's face.
+    if (this.steering) this.steering.rotation.z = -steer * this.maxSteer * STEERING_RATIO
+  }
+
+  /**
+   * Draws the inside of the body while the camera at world `camera` is in the car or right beside it,
+   * and not otherwise: call it each frame after `update` and `wear`. The lining is the body's own
+   * geometry, dents and missing panels and all, so it costs no memory, and a car further off nothing at all.
+   */
+  showInside(camera: { x: number; y: number; z: number }) {
+    const { x, y, z } = this.root.position
+    const near = Math.hypot(camera.x - x, camera.y - y, camera.z - z) < this.insideReach
+    if (!near && !this.linings) return
+    this.linings ??= this.skins.map((skin) => {
+      const lining = new Mesh(skin.geometry, LINING)
+      lining.name = 'lining'
+      lining.position.copy(skin.position)
+      lining.quaternion.copy(skin.quaternion)
+      lining.scale.copy(skin.scale)
+      skin.parent!.add(lining)
+      return lining
+    })
+    this.linings.forEach((lining, i) => {
+      const skin = this.skins[i]!
+      lining.geometry = skin.geometry
+      lining.visible = near && skin.visible
+    })
+  }
+
+  /** Whether the inside of its body is drawn: for tests. */
+  get insideShown(): boolean {
+    return this.linings?.some((lining) => lining.visible) ?? false
   }
 
   /**

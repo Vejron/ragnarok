@@ -41,14 +41,14 @@ fn in_hull(game: &Game, vid: u32, world: [f32; 3]) -> [i16; 3] {
 }
 
 /// One tick with `pilot` holding `buttons` and asking for its right fist at `right` (world), `closed` or not.
-fn tick(game: &mut Game, vid: u32, pilot: u32, seq: &mut u32, buttons: u16, right: Option<[f32; 3]>, closed: bool) {
+fn tick(game: &mut Game, vid: u32, pilot: u32, seq: &mut u32, buttons: u32, right: Option<[f32; 3]>, closed: bool) {
     tick_hand(game, vid, pilot, seq, buttons, 1, right, closed);
 }
 
 /// One tick with `pilot` holding `buttons` and asking for fist `hand` (0 the left, 1 the right) at `at`
 /// (world), `closed` or not; the other hangs.
 #[allow(clippy::too_many_arguments)]
-fn tick_hand(game: &mut Game, vid: u32, pilot: u32, seq: &mut u32, buttons: u16, hand: usize, at: Option<[f32; 3]>, closed: bool) {
+fn tick_hand(game: &mut Game, vid: u32, pilot: u32, seq: &mut u32, buttons: u32, hand: usize, at: Option<[f32; 3]>, closed: bool) {
     *seq += 1;
     game.handle(Command::Input(pilot, 0, vec![InputFrame { seq: *seq, strafe: 0, forward: 0, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0 }]));
     let [x, y, z] = at.map_or([0; 3], |point| in_hull(game, vid, point));
@@ -307,7 +307,7 @@ fn a_placed_titan_stands_is_boarded_from_between_its_feet_walks_and_sets_its_pil
     let pilot = join(&mut game);
     stand(&mut game, pilot, [0.5, 0.5]);
     let mut seq = 0;
-    let mut press = |game: &mut Game, buttons: u16, forward: i8, ticks: u32| {
+    let mut press = |game: &mut Game, buttons: u32, forward: i8, ticks: u32| {
         for _ in 0..ticks {
             seq += 1;
             game.handle(Command::Input(pilot, 0, vec![InputFrame { seq, strafe: 0, forward, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0 }]));
@@ -546,7 +546,7 @@ fn a_titans_gun_hand_punches_but_never_grips() {
 }
 
 /// One tick of `pilot` holding `buttons` and the stick `forward`, with no hands sent.
-fn drive(game: &mut Game, pilot: u32, seq: &mut u32, buttons: u16, forward: i8) {
+fn drive(game: &mut Game, pilot: u32, seq: &mut u32, buttons: u32, forward: i8) {
     *seq += 1;
     game.handle(Command::Input(pilot, 0, vec![InputFrame { seq: *seq, strafe: 0, forward, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0 }]));
     game.step();

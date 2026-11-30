@@ -1,5 +1,5 @@
 import { wrapAngle } from '@/net/codec'
-import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_HITCH, BUTTON_JUMP, BUTTON_LAMP, BUTTON_PRONE, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SKIS, BUTTON_SLIDE, BUTTON_USE } from './consts'
+import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_HITCH, BUTTON_JUMP, BUTTON_LAMP, BUTTON_PRONE, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SKIS, BUTTON_SLIDE, BUTTON_USE } from './consts'
 import { followGravity, GYRO_GAIN, gyroTurn, type DeviceVector, type GyroMode } from './gyro'
 import { HOTBAR_SLOTS, SLOT_NONE } from './items'
 
@@ -11,6 +11,10 @@ const MAX_PITCH = 0.6
 const LOOK_HOLD_MS = 1500
 /** How quickly the camera swings behind a car, per second. */
 const FOLLOW_RATE = 2
+
+/** How a soldier on foot has chosen to stand: C steps through them in this order, and round again. */
+export type Stance = 'stand' | 'crouch' | 'prone'
+const NEXT_STANCE: Record<Stance, Stance> = { stand: 'crouch', crouch: 'prone', prone: 'stand' }
 
 /** The phone's apps (PHONE.md). */
 export type PhoneApp = 'map' | 'jobs' | 'dealer'
@@ -61,16 +65,27 @@ export class InputController {
   private touching = false
   private stick: [number, number, boolean] = [0, 0, false]
   private touchHeld = 0
-  /** Lying down: Z toggles it, and jumping or crouching gets up. */
-  private proneLatched = false
+  /**
+   * How the soldier stands on foot. C steps from standing to crouched to lying down and back up; Z lies
+   * down and gets up; jumping stands up, and so does starting to run from a crouch.
+   */
+  private stance: Stance = 'stand'
+  /**
+   * The player is in a seat: C is then a key held down, as a vehicle reads it (a plane's bombs, a
+   * Roadster's handbrake, a walker's or a Titan's crouch), not a step through the stances.
+   */
+  seated = false
   /**
    * The phone held up in both hands (PHONE.md), and the app it shows: M brings it up on the map, T on
    * the deliveries, the same key again puts it away and the other switches app. It frees the mouse to
    * tap it with while the keys still move the soldier, so the game counts as `locked` and does not pause.
    */
   phone: PhoneApp | null = null
-  /** A Titan's pilot looks out from its head, not from behind its shoulders: B swaps the two. */
-  cockpit = false
+  /**
+   * The player looks in first person, from their eyes (a Titan's pilot from its head, a gunner through
+   * the gun's sight), rather than from behind: B swaps the two. The input carries it as `BUTTON_FIRST_PERSON`.
+   */
+  firstPerson = false
   /** F3 was pressed since last asked (`takeStatsToggle`): show or hide the HUD's network numbers. */
   private statsToggle = false
   /** When turning the phone turns the view (GYRO-AIM.md). Off until the player picks a mode. */
@@ -266,16 +281,16 @@ export class InputController {
   /** A button held down on screen, like a key. */
   hold(mask: number, down: boolean) {
     this.touchHeld = down ? this.touchHeld | mask : this.touchHeld & ~mask
-    if (down && mask & (BUTTON_JUMP | BUTTON_CROUCH)) this.proneLatched = false
+    if (down && mask & (BUTTON_JUMP | BUTTON_CROUCH)) this.stance = 'stand'
     if (down) this.latched |= mask | (mask === BUTTON_CROUCH && this.running() ? BUTTON_SLIDE : 0)
     if (down && mask === BUTTON_USE) this.used = true
   }
 
   /** A button pressed once on screen. Prone is a toggle, as Z is. */
   tap(mask: number) {
-    if (mask === BUTTON_PRONE) this.proneLatched = !this.proneLatched
+    if (mask === BUTTON_PRONE) this.toggleProne()
     else {
-      if (mask & (BUTTON_JUMP | BUTTON_CROUCH)) this.proneLatched = false
+      if (mask & (BUTTON_JUMP | BUTTON_CROUCH)) this.stance = 'stand'
       this.latched |= mask
       if (mask === BUTTON_USE) this.used = true
     }
@@ -283,12 +298,31 @@ export class InputController {
 
   /** Whether the player has asked to lie down. */
   get prone() {
-    return this.proneLatched
+    return this.stance === 'prone'
   }
 
-  /** Gets up: dying or taking a seat should not leave the player lying down afterwards. */
-  clearProne() {
-    this.proneLatched = false
+  /** Whether the player has asked to crouch, by C (not by holding Ctrl or the on-screen button). */
+  get crouched() {
+    return this.stance === 'crouch'
+  }
+
+  /** Stands up: dying or taking a seat should not leave the player crouched or lying down afterwards. */
+  standUp() {
+    this.stance = 'stand'
+  }
+
+  private toggleProne() {
+    this.stance = this.stance === 'prone' ? 'stand' : 'prone'
+  }
+
+  /** C on foot: the next stance, or, running from standing, a slide that ends crouched. */
+  private stepStance() {
+    if (this.stance === 'stand' && this.running()) {
+      this.latched |= BUTTON_CROUCH | BUTTON_SLIDE
+      this.stance = 'crouch'
+      return
+    }
+    this.stance = NEXT_STANCE[this.stance]
   }
 
   /** Eases the camera yaw towards `target` (e.g. behind a car) unless the mouse moved recently. */
@@ -309,9 +343,13 @@ export class InputController {
     if (down) {
       this.held.add(event.code)
       if (event.code === 'Space') this.latched |= BUTTON_JUMP
-      // Z lies down and gets up again; jumping or crouching also gets up.
-      if (event.code === 'KeyZ') this.proneLatched = !this.proneLatched
-      if (event.code === 'Space' || event.code === 'KeyC' || event.code === 'ControlLeft') this.proneLatched = false
+      // C steps through the stances on foot; Z lies down and gets up again. Jumping stands up, holding Ctrl
+      // gets up off the ground into a crouch, and starting to run gets up out of one.
+      if (event.code === 'KeyC' && !this.seated) this.stepStance()
+      if (event.code === 'KeyZ') this.toggleProne()
+      if (event.code === 'Space') this.stance = 'stand'
+      if (event.code === 'ControlLeft' && this.stance === 'prone') this.stance = 'stand'
+      if ((event.code === 'ShiftLeft' || event.code === 'ShiftRight') && this.stance === 'crouch') this.stance = 'stand'
       if (event.code === 'KeyE') {
         this.latched |= BUTTON_USE
         this.used = true
@@ -325,7 +363,7 @@ export class InputController {
       if (event.code === 'KeyT') this.togglePhone('jobs')
       // Esc frees the mouse itself; with the phone up, it puts the phone away too and pauses.
       if (event.code === 'Escape') this.phone = null
-      if (event.code === 'KeyB') this.cockpit = !this.cockpit
+      if (event.code === 'KeyB') this.firstPerson = !this.firstPerson
       if (event.code === 'KeyV') this.toggleTalk()
       if (event.code === 'F3') this.statsToggle = true
       if (event.code === 'KeyR') this.latched |= BUTTON_RELOAD
@@ -334,8 +372,8 @@ export class InputController {
       // Digit1..Digit5 pick a hotbar slot.
       const digit = /^Digit([1-9])$/.exec(event.code)
       if (digit) this.selectSlot(Number(digit[1]) - 1)
-      // Crouching while running is a slide.
-      if ((event.code === 'KeyC' || event.code === 'ControlLeft') && this.running()) this.latched |= BUTTON_CROUCH | BUTTON_SLIDE
+      // Crouching while running is a slide (C's is in `stepStance`).
+      if (event.code === 'ControlLeft' && this.running()) this.latched |= BUTTON_CROUCH | BUTTON_SLIDE
     } else {
       this.held.delete(event.code)
     }
@@ -405,12 +443,14 @@ export class InputController {
     if (this.aiming) buttons |= BUTTON_ALT
     // Both hands are on the phone.
     if (this.phone) buttons &= ~(BUTTON_FIRE | BUTTON_ALT)
-    if (this.held.has('KeyC') || this.held.has('ControlLeft')) buttons |= BUTTON_CROUCH
-    if (this.proneLatched) buttons |= BUTTON_PRONE
+    // In a seat C is held like any key; on foot it has set the stance.
+    if (this.held.has('ControlLeft') || (this.seated ? this.held.has('KeyC') : this.stance === 'crouch')) buttons |= BUTTON_CROUCH
+    if (this.stance === 'prone') buttons |= BUTTON_PRONE
     // W and S (or the stick pushed up or down) walk a mortar's range dial; nobody on foot or driving needs them for anything else here.
     if (this.held.has('KeyW') || this.stick[1] > 0.5) buttons |= BUTTON_RANGE_UP
     if (this.held.has('KeyS') || this.stick[1] < -0.5) buttons |= BUTTON_RANGE_DOWN
     if (this.held.has('ShiftLeft') || this.held.has('ShiftRight')) buttons |= BUTTON_RUN
+    if (this.firstPerson) buttons |= BUTTON_FIRST_PERSON
     return {
       strafe: Math.max(-1, Math.min(1, this.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']) + this.stick[0])),
       forward: Math.max(-1, Math.min(1, this.axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']) + this.stick[1])),

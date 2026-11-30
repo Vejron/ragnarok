@@ -67,6 +67,11 @@ export interface SeatView {
   standIn?: number
   /** The arc drawn ahead of what it fires: a mortar's bomb, or where a plane's bomb would land. */
   arc?: 'mortar' | 'bombs'
+  /**
+   * Where its occupant's eye is in the hull frame (metres, -Z ahead), for first person in a hull whose
+   * crew does not show. Without it the eye is over the top of the hull, a little ahead of its middle.
+   */
+  eye?: readonly [number, number, number]
 }
 
 export interface RideView {

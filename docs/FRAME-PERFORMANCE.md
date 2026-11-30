@@ -14,13 +14,13 @@ is left is a frame's share at a time.
 ## Measuring
 
 ```sh
-# 40 s across worlds/test at 25 m/s, tiles streaming in all the way
+# 40 s across worlds/umea at 25 m/s, tiles streaming in all the way
 node client/scripts/frame-bench.mjs --scenario drive --seconds 40 [--speed 25] [--heading 90]
 # the cuts the server made of a house, replayed through `WorldView.carved` one every 0.6 s
-HOUSE=10 DEMOLITION_OUT=$PWD/client/bench-out/cuts.json RAGNAROK_WORLD=$PWD/worlds/test/world.msgpack cargo test --release -p server -- --ignored --nocapture demolition_cost
+HOUSE=10 DEMOLITION_OUT=$PWD/client/bench-out/cuts.json RAGNAROK_WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture demolition_cost
 node client/scripts/frame-bench.mjs --scenario demolish --cuts client/bench-out/cuts.json --every 0.6 [--shoot]
 # the end of a long fight: craters already dug, people on foot and cars with their crews all round
-node client/scripts/frame-bench.mjs --scenario chaos --world home --seconds 30 --craters 2000 --people 150 --cars 40 [--shoot]
+node client/scripts/frame-bench.mjs --scenario chaos --world umea --seconds 30 --craters 2000 --people 150 --cars 40 [--shoot]
 ```
 
 It drives the real game in headless Chrome (Windows and Mac), loaded with `?bench`, and records a CPU

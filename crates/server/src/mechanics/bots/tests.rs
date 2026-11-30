@@ -859,7 +859,7 @@ fn a_suppressor_does_little_harm_for_its_noise() {
 
 /// How many seconds a calm bot at the origin, facing -Z, takes to see someone at 45 m ahead holding
 /// `buttons`, at `tick`; none within 10 s.
-fn time_to_see(buttons: u16, lamp: bool, tick: u32) -> Option<f32> {
+fn time_to_see(buttons: u32, lamp: bool, tick: u32) -> Option<f32> {
     let mut game = game(false);
     game.world.tick = tick;
     let bot = guard(&mut game, 0.5);
@@ -899,7 +899,7 @@ fn game_with_a_field(theme: u8) -> Game {
 
 /// How many seconds a calm bot at `[0, from]`, facing -Z, takes to see someone at `[0, z]` holding
 /// `buttons` and walking if `forward` is not 0, in `game_with_a_field`; none within 10 s.
-fn time_to_see_in_wheat(theme: u8, from: f32, z: f32, buttons: u16, forward: i8) -> Option<f32> {
+fn time_to_see_in_wheat(theme: u8, from: f32, z: f32, buttons: u32, forward: i8) -> Option<f32> {
     let mut game = game_with_a_field(theme);
     let bot = guard(&mut game, 0.5);
     put(&mut game, bot, [0.0, from]);
@@ -949,7 +949,7 @@ fn someone_it_is_watching_is_lost_when_they_drop_into_the_wheat() {
     game.world.entities.get_mut::<Player>(human).unwrap().character.chute = false;
     game.world.entities.get_mut::<Player>(human).unwrap().hands.hotbar = Default::default();
     let mut seq = 0;
-    let mut hold = |game: &mut Game, buttons: u16, seconds: f32| {
+    let mut hold = |game: &mut Game, buttons: u32, seconds: f32| {
         for _ in 0..(seconds * TICK_RATE as f32) as u32 {
             seq += 1;
             game.handle(Command::Input(human, 0, vec![InputFrame { seq, buttons, ..Default::default() }]));

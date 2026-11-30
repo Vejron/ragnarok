@@ -49,7 +49,7 @@ fn sub(game: &Game) -> u32 {
 
 /// Feeds `ticks` frames of `buttons` and the lift (jump or run) to each of `players`, all looking
 /// `yaw`, then steps.
-fn frames(game: &mut Game, players: &mut [(u32, u32)], buttons: u16, yaw: f32, ticks: u32) {
+fn frames(game: &mut Game, players: &mut [(u32, u32)], buttons: u32, yaw: f32, ticks: u32) {
     for _ in 0..ticks {
         for (id, seq) in players.iter_mut() {
             *seq += 1;

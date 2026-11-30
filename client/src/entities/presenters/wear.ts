@@ -35,6 +35,8 @@ export class Wear implements Presenter<Frame> {
       const wrecked = ((sampled.entity.flags?.flags ?? 0) & FLAG_WRECKED) !== 0
       model.wear(placed.damage, wrecked, this.world.debris, velocity)
       model.swingDoors(placed.doors.left, placed.doors.right, placed.doors.gone, frame.dt, this.world.debris, velocity)
+      // After its wear, so the lining is the body as it is now.
+      model.showInside(this.world.fx().camera)
     }
     if (model instanceof TankModel && vehicleDef(placed.kind).shedsTurret) {
       if (placed.damage[DAMAGE_TURRET] === TURRET_GONE) this.shedTurret(id)

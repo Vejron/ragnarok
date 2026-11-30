@@ -4,6 +4,7 @@ import { Matrix4, Mesh, Vector3 } from '@ragnarok/engine'
 import { kindView } from '@/kinds'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { CarModel, parseCarModel } from '@/render/car'
+import { Debris } from '@/render/debris'
 import {
   BUS_AXLE_Z, BUS_RIDE_HEIGHT, BUS_SEATS, BUS_TRACK_HALF, BUS_WHEEL_RADIUS, EPA_AXLE_Z, EPA_RIDE_HEIGHT, EPA_SEATS, EPA_TRACK_HALF, EPA_WHEEL_RADIUS,
   JEEP_AXLE_Z, JEEP_RIDE_HEIGHT, JEEP_TRACK_HALF, JEEP_WHEEL_RADIUS, ROADSTER_AXLE_Z, ROADSTER_HALF_EXTENTS, ROADSTER_RIDE_HEIGHT, ROADSTER_SEATS, ROADSTER_TRACK_HALF,
@@ -144,6 +145,122 @@ describe.each([
     expect(car.root.getObjectByName('pivot_FL')!.rotation.y).toBeLessThan(-0.3)
     expect(car.root.getObjectByName('pivot_RL')!.rotation.y).toBe(0)
     expect(triangles(car)).toBeLessThan(2500)
+    car.dispose()
+  })
+})
+
+describe('a car’s parts merged', () => {
+  const meshesOf = (car: CarModel) => {
+    const meshes: Mesh[] = []
+    car.root.traverse((node) => {
+      if (node instanceof Mesh) meshes.push(node)
+    })
+    return meshes
+  }
+
+  it('draws a period car with some ten meshes, its wheels sharing a geometry a side', () => {
+    const car = kindView(KIND_VOLVO_240).model(1) as CarModel
+    expect(meshesOf(car).length).toBeLessThanOrEqual(16)
+    const wheel = (name: string) => meshesOf(car).find((mesh) => mesh.parent?.name === name || mesh.parent?.parent?.name === name)!.geometry
+    expect(wheel('wheel_FL')).toBe(wheel('wheel_RL'))
+    expect(wheel('wheel_FR')).toBe(wheel('wheel_RR'))
+    car.dispose()
+  })
+
+  it('still breaks its lights, cracks its glass and throws off a bumper in its own colours', () => {
+    const car = kindView(KIND_VOLVO_240).model(1) as CarModel
+    const names = () => meshesOf(car).map((mesh) => mesh.material.name)
+    expect(names()).toEqual(expect.arrayContaining(['lamp', 'red', 'glass', 'merged']))
+    const debris = new Debris()
+    // A battered front and back, and the right rear wheel gone.
+    car.wear([200, 200, 0, 0, 0, 0, 0, 255], false, debris, new Vector3())
+    expect(names()).not.toContain('lamp')
+    expect(names()).not.toContain('red')
+    expect(names()).toContain('broken')
+    expect(names()).toContain('cracked')
+    expect(debris.count).toBeGreaterThanOrEqual(2)
+    // Every merged piece that flew off carries a colour for each of its corners.
+    let pieces = 0
+    debris.root.traverse((node) => {
+      if (!(node instanceof Mesh) || node.material.name !== 'merged') return
+      pieces++
+      expect([3, 4].map((size) => size * node.geometry.vertexCount)).toContain(node.geometry.colors?.length)
+    })
+    expect(pieces).toBeGreaterThan(0)
+    car.wear([0, 0, 0, 0, 0, 0, 0, 0], false, debris, new Vector3())
+    expect(names()).toEqual(expect.arrayContaining(['lamp', 'red', 'glass']))
+    car.dispose()
+  })
+})
+
+describe('the inside of a car', () => {
+  const linings = (car: CarModel) => {
+    const meshes: Mesh[] = []
+    car.root.traverse((node) => {
+      if (node instanceof Mesh && node.material.name === 'lining') meshes.push(node)
+    })
+    return meshes
+  }
+  const place = (car: CarModel, steer = 0) => car.update([100, 5, 100], IDENTITY, steer)
+
+  it('is not drawn, nor even built, for a car seen from a way off', () => {
+    const car = kindView(KIND_VOLVO_240).model(1) as CarModel
+    place(car)
+    // The chase camera, nine metres behind.
+    car.showInside({ x: 100, y: 7, z: 109 })
+    expect(car.insideShown).toBe(false)
+    expect(linings(car)).toHaveLength(0)
+    car.dispose()
+  })
+
+  it('is the backs of the body, drawn from the driver’s seat and gone again from outside', () => {
+    const car = kindView(KIND_VOLVO_240).model(1) as CarModel
+    place(car)
+    const [hx, hy, hz] = vehicleDef(KIND_VOLVO_240).seatHeads[0]!
+    car.showInside({ x: 100 + hx, y: 5 + hy, z: 100 + hz })
+    expect(car.insideShown).toBe(true)
+    const inside = linings(car)
+    expect(inside.length).toBeGreaterThanOrEqual(2)
+    for (const lining of inside) {
+      expect(lining.material.side).toBe('back')
+      expect(lining.castShadow).toBe(false)
+      // The same faces as a mesh of the body beside it, not a copy of them.
+      expect(lining.parent!.children.some((skin) => skin !== lining && skin instanceof Mesh && skin.geometry === lining.geometry)).toBe(true)
+    }
+    car.showInside({ x: 100, y: 7, z: 109 })
+    expect(car.insideShown).toBe(false)
+    car.dispose()
+  })
+
+  it('follows the body as it is dented and loses a bumper', () => {
+    const car = kindView(KIND_VOLVO_240).model(1) as CarModel
+    place(car)
+    car.showInside({ x: 100, y: 5.6, z: 100 })
+    const before = linings(car).map((lining) => lining.geometry)
+    car.wear([200, 200, 0, 0, 0, 0, 0, 0], false, new Debris(), new Vector3())
+    car.showInside({ x: 100, y: 5.6, z: 100 })
+    const after = linings(car)
+    expect(after.some((lining, i) => lining.geometry !== before[i])).toBe(true)
+    for (const lining of after) expect(lining.parent!.children.some((skin) => skin !== lining && skin instanceof Mesh && skin.geometry === lining.geometry)).toBe(true)
+    car.dispose()
+  })
+
+  it.each([KIND_VOLVO_240, KIND_TRANSPORTER, KIND_JEEP, KIND_BUS, KIND_EPA, KIND_TECHNICAL])('has a steering wheel before the driver that turns with the front wheels (kind %i)', (kind) => {
+    const car = kindView(kind).model(1) as CarModel
+    const wheel = car.root.getObjectByName('steering')!
+    expect(wheel).toBeDefined()
+    // Ahead of the driver's head and below it, on their side of the car.
+    const [hx, hy, hz] = vehicleDef(kind).seatHeads[0]!
+    expect(wheel.position.x).toBeCloseTo(hx, 1)
+    expect(wheel.position.z).toBeLessThan(hz - 0.2)
+    expect(wheel.position.y).toBeLessThan(hy)
+    place(car, 0)
+    expect(wheel.rotation.z).toBeCloseTo(0)
+    // To the right is clockwise from the seat, which looks along -Z: a negative turn about +Z.
+    place(car, 1)
+    expect(wheel.rotation.z).toBeLessThan(-1)
+    const pivot = car.root.getObjectByName('pivot_FL')!
+    expect(Math.sign(wheel.rotation.z)).toBe(Math.sign(pivot.rotation.y))
     car.dispose()
   })
 })

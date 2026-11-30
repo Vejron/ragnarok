@@ -1,6 +1,7 @@
 import type { Geometry } from './geometry'
 import type { Material } from './material'
 import { Node } from './node'
+import type { InstanceSkin } from './skin'
 
 /** Geometry drawn with a material at this node's transform. */
 export class Mesh extends Node {
@@ -112,6 +113,13 @@ export class InstancedMesh extends Mesh {
   levels: DetailLevel[] | null = null
   /** The finest level the shadow pass draws an instance at: a shadow needs less than the thing itself. */
   shadowLevel = 0
+  /** Each instance's bones, for skinned geometry (`InstanceSkin`); without it the geometry is rigid. */
+  skin: InstanceSkin | null = null
+  /**
+   * Which of the skin's instances each instance follows, when not every instance of the skin shows this
+   * mesh; without it instance `i` follows the skin's `i`th. Call `needsUpdate` after changing it.
+   */
+  skinSlots: Uint32Array | null = null
   /** @internal each instance's bounding sphere in world space (x, y, z, radius), and what it was worked out from. */
   spheres: Float32Array | null = null
   spheresVersion = -1
@@ -154,6 +162,8 @@ export class InstancedMesh extends Mesh {
     copy.colors.set(this.colors)
     copy.levels = this.levels
     copy.shadowLevel = this.shadowLevel
+    copy.skin = this.skin
+    copy.skinSlots = this.skinSlots
     copy.castShadow = this.castShadow
     copy.receiveShadow = this.receiveShadow
     copy.renderOrder = this.renderOrder

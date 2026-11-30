@@ -5,16 +5,17 @@
 // It prints the spread of frame times, how many frames were long, where the long ones went by span,
 // and the functions that took the most time inside them.
 //
-//   node client/scripts/frame-bench.mjs --scenario drive|demolish|chaos [--world test] [--seconds 60]
+//   node client/scripts/frame-bench.mjs --scenario drive|demolish|chaos [--world umea] [--seconds 60]
 //                                       [--speed 25] [--heading <degrees>] [--cuts <json>]
 //                                       [--every 0.4] [--label <name>] [--quality high] [--scale 1]
 //                                       [--url <url>] [--out <dir>] [--probe <js>]
-//                                       [--craters 0] [--people 0] [--cars 0] [--reach 150]
+//                                       [--craters 0] [--people 0] [--cars 0] [--deer 0] [--reach 150]
 //
 // `chaos` is the end of a long fight: `--craters` already dug within `--reach` metres, `--people` on
 // foot and `--cars` driving round with their crews (fed to the entity store as rebuilt snapshots, as
 // there is no server), and the player walking a circle for `--seconds` while another crater lands
-// every `--every` seconds.
+// every `--every` seconds. `--deer` adds herds of 25 deer and stags within `--reach`, each herd grazing,
+// walking and galloping by turns, eight seconds of each, the herds out of step.
 //
 // `--shoot` saves pictures of a demolition to `--out`: just after the first cut, half way, and at the end;
 // of `chaos`, one at the end.
@@ -48,7 +49,7 @@ const heading = option('heading', null)
 const every = Number(option('every', 0.4))
 const scale = Number(option('scale', 1))
 const label = option('label', scenario)
-const world = option('world', 'test')
+const world = option('world', 'umea')
 const cutsFile = option('cuts', null)
 const probe = option('probe', null)
 const after = option('after', null)
@@ -243,7 +244,7 @@ await evaluate(`(() => {
      * new crater lands every 'every' seconds. The people and cars are fed to the entity store as the
      * scenes the server's snapshots rebuild, 30 a second; decoding a snapshot is not part of it.
      */
-    async chaos(kinds, craters, people, cars, seconds, every, reach, shoot) {
+    async chaos(kinds, craters, people, cars, seconds, every, reach, shoot, deer = 0) {
       const p = state().position
       const [x0, z0] = [p[0], p[2]]
       const eye = p[1] - ground(x0, z0, p[1])
@@ -273,8 +274,33 @@ await evaluate(`(() => {
         for (let seat = 0; seat < (police ? 2 : 1); seat++) drivers.push({ id: FIRST + 20000 + i * 4 + seat, car, seat })
         return car
       })
+      // Herds of 25 about a centre each, all going round it at the herd's pace.
+      const herds = Array.from({ length: Math.ceil(deer / 25) }, (_, h) => {
+        const a = next() * Math.PI * 2, d = 20 + Math.sqrt(next()) * (reach - 20)
+        return { cx: x0 + Math.sin(a) * d, cz: z0 + Math.cos(a) * d, r: 18 + next() * 12, offset: next() * 24, phase: next() * 6.28 }
+      })
+      const animals = Array.from({ length: deer }, (_, i) => ({ id: FIRST + 30000 + i, herd: herds[Math.floor(i / 25)], dx: (next() - 0.5) * 14, dz: (next() - 0.5) * 14, kind: i % 2 ? kinds.stag : kinds.deer }))
+      // Where each herd has gone round to, radians, as its pace changed.
+      const along = herds.map(() => 0)
+      let herdTime = 0
       const scene = (seconds) => {
         const out = new Map()
+        const step = seconds - herdTime
+        herdTime = seconds
+        herds.forEach((herd, h) => {
+          const state = Math.floor((seconds + herd.offset) / 8) % 3
+          herd.state = state
+          along[h] += (step * [0, 1.3, 9][state]) / herd.r
+        })
+        for (const a of animals) {
+          const h = herds.indexOf(a.herd)
+          const angle = a.herd.phase + along[h]
+          const [x, z] = [a.herd.cx + Math.sin(angle) * a.herd.r + a.dx, a.herd.cz + Math.cos(angle) * a.herd.r + a.dz]
+          out.set(a.id, {
+            kind: { kind: a.kind }, place: { x: Math.round(x * 100), y: Math.round(ground(x, z, p[1]) * 100), z: Math.round(z * 100) },
+            heading: { yaw: Math.round(Math.atan2(-Math.cos(angle), Math.sin(angle)) * 1000) }, flags: { flags: a.herd.state === 0 ? kinds.grazing : 0, stance: 0 },
+          })
+        }
         for (const w of walkers) {
           if (w.dead && w.wire) { out.set(w.id, w.wire); continue }
           const a = w.phase + seconds * w.w
@@ -293,7 +319,7 @@ await evaluate(`(() => {
           const yaw = Math.atan2(-Math.cos(a) * Math.sign(c.w), -Math.sin(a) * Math.sign(c.w))
           out.set(c.id, {
             kind: { kind: c.kind }, place: { x: Math.round(x * 100), y: Math.round((ground(x, z, p[1]) + 0.65) * 100), z: Math.round(z * 100) },
-            orientation: { qx: 0, qy: Math.round(Math.sin(yaw / 2) * 32767), qz: 0 }, steer: { steer: 20, throttle: 60 }, health: { hp: 100 },
+            orientation: { qx: 0, qy: Math.round(Math.sin(yaw / 2) * 32767), qz: 0 }, steer: { steer: 20, throttle: 60, spin: 0 }, health: { hp: 100 },
             ...(c.police ? { flags: { flags: kinds.lamp | kinds.siren, stance: 0 } } : {}),
           })
         }
@@ -313,7 +339,7 @@ await evaluate(`(() => {
           const now = performance.now()
           const t = (now - start) / 1000
           const tick = Math.floor((now * 60) / 1000 / 2) * 2
-          if (people + cars > 0 && tick > pushed) {
+          if (people + cars + deer > 0 && tick > pushed) {
             pushed = tick
             g.store.push(tick, scene(t), true)
             g.clock.observe(tick, now)
@@ -330,7 +356,7 @@ await evaluate(`(() => {
           g.input.pitch = 0.05
           if (t < seconds) return requestAnimationFrame(step)
           if (shoot) { g.scene.render(); (window.__shots = []).push(['end', g.scene.canvas.toDataURL('image/png').split(',')[1]]) }
-          done({ craters: craters + dug, people, cars, crews: drivers.length, drawn: { people: g.avatars?.all?.size ?? null, cars: g.vehicles?.placed?.size ?? null } })
+          done({ craters: craters + dug, people, cars, deer, crews: drivers.length, drawn: { people: g.avatars?.all?.size ?? null, cars: g.vehicles?.placed?.size ?? null } })
         }
         requestAnimationFrame(step)
       })
@@ -363,14 +389,14 @@ if (scenario === 'drive') {
   const n = await evaluate(`window.__bench.demolish(${JSON.stringify(cuts)}, ${every}, 5, ${args.includes('--shoot')})`)
   what = `replayed ${n} cuts of building ${first.index} on tile ${first.col},${first.row}, one every ${every} s`
 } else if (scenario === 'chaos') {
-  const [craters, people, cars] = [Number(option('craters', 0)), Number(option('people', 0)), Number(option('cars', 0))]
+  const [craters, people, cars, deer] = [Number(option('craters', 0)), Number(option('people', 0)), Number(option('cars', 0)), Number(option('deer', 0))]
   // The page's own copies of the kinds and flags, so the scenes say what the server's would.
   const done = await evaluate(`(async () => {
     const c = await import('/src/net/codec.ts')
-    const kinds = { civilian: c.KIND_CIVILIAN, officer: c.KIND_OFFICER, police: c.KIND_POLICE_CAR, car: c.KIND_VOLVO_240, grounded: c.FLAG_GROUNDED, dead: c.FLAG_DEAD, lamp: c.FLAG_LAMP, siren: c.FLAG_SIREN }
-    return await window.__bench.chaos(kinds, ${craters}, ${people}, ${cars}, ${seconds}, ${every}, ${Number(option('reach', 150))}, ${args.includes('--shoot')})
+    const kinds = { civilian: c.KIND_CIVILIAN, officer: c.KIND_OFFICER, police: c.KIND_POLICE_CAR, car: c.KIND_VOLVO_240, grounded: c.FLAG_GROUNDED, dead: c.FLAG_DEAD, lamp: c.FLAG_LAMP, siren: c.FLAG_SIREN, deer: c.KIND_DEER, stag: c.KIND_STAG, grazing: c.FLAG_GRAZING }
+    return await window.__bench.chaos(kinds, ${craters}, ${people}, ${cars}, ${seconds}, ${every}, ${Number(option('reach', 150))}, ${args.includes('--shoot')}, ${deer})
   })()`)
-  what = `walked a circle for ${seconds} s among ${done?.craters} craters (one more every ${every} s), ${done?.people} people on foot and ${done?.cars} cars with ${done?.crews} aboard; drawn at the end: ${JSON.stringify(done?.drawn)}`
+  what = `walked a circle for ${seconds} s among ${done?.craters} craters (one more every ${every} s), ${done?.people} people on foot, ${done?.cars} cars with ${done?.crews} aboard and ${done?.deer} deer; drawn at the end: ${JSON.stringify(done?.drawn)}`
 } else {
   throw new Error(`no scenario ${scenario}`)
 }

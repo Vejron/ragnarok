@@ -90,6 +90,8 @@ export interface Seated {
   aimHeld: boolean
   /** Where the local player's head is, when they show in their seat. */
   head: Vector3 | null
+  /** Looking in first person (B): from the seat's eye, or through a gun's sight. */
+  firstPerson: boolean
 }
 
 /** How far a periscope tilts up or down, radians, and how far over its head the eye is, metres, clear of its own lens. */
@@ -98,6 +100,17 @@ const PERISCOPE_EYE_UP = 0.15
 
 /** How far down a Titan's pilot looks from its cockpit, radians: further than its head turns (69°, `TITAN_HEAD_DOWN`), to see its own feet and fists. */
 const COCKPIT_DOWN = 1.45
+
+/**
+ * In first person, where the eye is in a hull whose crew does not show and whose seat names no `eye`:
+ * this far over the top of its box, metres, and this share of its half-length ahead of the middle, as a
+ * head out of a hatch would be.
+ */
+const HATCH_UP = 0.3
+const HATCH_AHEAD = 0.4
+
+const UP = new Vector3(0, 1, 0)
+const RIGHT = new Vector3(1, 0, 0)
 
 type RigName = Rig['name']
 
@@ -168,10 +181,28 @@ export class Cameras {
     this.scene.gunsight.hide()
   }
 
-  /** Behind the vehicle, easing round behind it when the mouse rests; the chase camera leans, pulls back and shakes. */
+  /**
+   * Behind the vehicle, easing round behind it when the mouse rests; the chase camera leans, pulls back and
+   * shakes. In first person, from the seat's eye: the look turns, tilts and rolls with the hull, and eases
+   * back ahead when the mouse rests.
+   */
   private drive(): RigImpl {
+    // The way the hull faced a frame ago, radians, or null on taking the seat.
+    let facing: number | null = null
     return {
-      frame: ({ ride, dt, distance, chase }) => {
+      enter: () => {
+        facing = null
+      },
+      frame: (c) => {
+        const { ride, dt, distance, chase } = c
+        const turned = facing === null ? 0 : wrapAngle(ride.yaw - facing)
+        facing = ride.yaw
+        if (c.firstPerson) {
+          this.input.yaw += turned
+          this.input.followYaw(ride.yaw, dt)
+          this.fromHull(c, this.seatEye(c))
+          return
+        }
         this.input.followYaw(ride.yaw, dt)
         const yaw = this.input.yaw + (chase?.lean ?? 0)
         this.scene.follow([ride.x, ride.y + 0.4, ride.z], yaw, this.input.pitch, distance + (chase?.distance ?? 0), 0, CAMERA_HEIGHT, chase?.shake)
@@ -198,6 +229,7 @@ export class Cameras {
         this.limitGun(model, rig.hull[0], rig.hull[1], rig.hull[2])
         const { origin } = model.barrel()
         if (sighted) this.sightFrom(origin, this.input.yaw, this.input.pitch)
+        else if (c.firstPerson) this.overSight(origin)
         else this.scene.aimFrom([origin.x, origin.y, origin.z], this.input.yaw, this.input.pitch)
       },
     }
@@ -275,11 +307,17 @@ export class Cameras {
         view[0] = ride.yaw
         view[1] = 0
       },
-      frame: ({ ride, model, motion, dt }) => {
+      frame: (c) => {
+        const { ride, model, motion, dt } = c
         this.input.clampPitch(-PLANE_AIM_MAX_PITCH, PLANE_AIM_MAX_PITCH)
         const ease = 1 - Math.exp(-PLANE_VIEW_EASE * dt)
         view[0] += wrapAngle(this.input.yaw - view[0]) * ease
         view[1] += (this.input.pitch - view[1]) * ease
+        // In first person, from the pilot's seat, along the same easy view, rolled all the way with the plane.
+        if (c.firstPerson) {
+          this.scene.fpvFrom(this.seatEye(c), view[0], view[1], this.bank(c))
+          return
+        }
         // A little further back the faster it goes, and only part of the plane's roll reaches the view.
         const fast = Math.min(1, Math.max(0, (motion?.forwardSpeed ?? 0) / PLANE_CRUISE_SPEED))
         this.scene.follow([ride.x, ride.y, ride.z], view[0], view[1], PLANE_DISTANCE + PLANE_PULLBACK * fast, 0, PLANE_CAMERA_HEIGHT)
@@ -305,11 +343,17 @@ export class Cameras {
         view[0] = ride.yaw
         view[1] = 0
       },
-      frame: ({ ride, dt, distance, motion, now }) => {
+      frame: (c) => {
+        const { ride, dt, distance, motion, now } = c
         this.input.clampPitch(-PILOT_PITCH, PILOT_PITCH)
         const ease = 1 - Math.exp(-PILOT_VIEW_EASE * dt)
         view[0] += wrapAngle(this.input.yaw - view[0]) * ease
         view[1] += (this.input.pitch - view[1]) * ease
+        // In first person, from the pilot's seat, along the same easy view, rolled with the airframe.
+        if (c.firstPerson) {
+          this.scene.fpvFrom(this.seatEye(c), view[0], view[1], this.bank(c))
+          return
+        }
         // The airframe shudders as the rotor flies into clean air (the ground speed stands in for the airspeed).
         const speed = motion ? Math.hypot(motion.velocity.x, motion.velocity.z) : 0
         const rotor = vehicleDef(ride.kind).rotor
@@ -331,7 +375,8 @@ export class Cameras {
       enter: ({ ride }) => {
         this.input.yaw = ride.yaw
       },
-      frame: ({ ride, model, seat, sighted, dt, distance }) => {
+      frame: (c) => {
+        const { ride, model, seat, sighted, dt, distance } = c
         const rig: { pitch?: readonly [number, number]; eye?: readonly [number, number] } = seat.rig.name === 'tanker' ? seat.rig : {}
         if (!sighted) this.input.followYaw(ride.yaw, dt)
         const [min, max] = rig.pitch ?? [STRV_BARREL_MIN, STRV_BARREL_MAX]
@@ -343,7 +388,10 @@ export class Cameras {
           // The hull aims the gun sideways, so the sight looks the way it points.
           if (sighted) this.input.yaw = Math.atan2(-direction.x, -direction.z)
           if (sighted) this.sightFrom(origin, this.input.yaw, this.input.pitch)
+          else if (c.firstPerson) this.overSight(origin)
           else this.scene.aimFrom([origin.x, origin.y, origin.z], this.input.yaw, this.input.pitch, back, up)
+        } else if (c.firstPerson) {
+          this.fromHull(c, this.seatEye(c))
         } else {
           this.scene.follow([ride.x, ride.y + 0.4, ride.z], this.input.yaw, this.input.pitch, distance, 0, CAMERA_HEIGHT)
         }
@@ -358,13 +406,17 @@ export class Cameras {
         this.input.yaw = ride.yaw
         this.input.pitch = 0
       },
-      frame: ({ ride, model, distance }) => {
+      frame: (c) => {
+        const { ride, model, distance } = c
         if (model instanceof WalkerModel || model instanceof TuppModel) {
           if (model instanceof WalkerModel) this.limitGun(model, WALKER_TORSO_LIMIT, WALKER_GUN_PITCH_MIN, WALKER_GUN_PITCH_MAX)
           else this.limitGun(model, TUPP_HEAD_LIMIT, TUPP_HEAD_PITCH_MIN, TUPP_HEAD_PITCH_MAX)
           // Behind and above the guns, looking along their line, so the middle of the screen is where they point.
           const { origin } = model.barrel()
-          this.scene.aimFrom([origin.x, origin.y, origin.z], this.input.yaw, this.input.pitch, WALKER_AIM_BACK, WALKER_AIM_UP)
+          if (c.firstPerson) this.overSight(origin)
+          else this.scene.aimFrom([origin.x, origin.y, origin.z], this.input.yaw, this.input.pitch, WALKER_AIM_BACK, WALKER_AIM_UP)
+        } else if (c.firstPerson) {
+          this.fromHull(c, this.seatEye(c))
         } else {
           this.scene.follow([ride.x, ride.y + 0.4, ride.z], this.input.yaw, this.input.pitch, distance, 0, CAMERA_HEIGHT)
         }
@@ -386,7 +438,8 @@ export class Cameras {
         this.input.pitch = -0.2
         facing = ride.yaw
       },
-      frame: ({ ride, distance, model }) => {
+      frame: (c) => {
+        const { ride, distance, model } = c
         const turned = wrapAngle(ride.yaw - facing)
         facing = ride.yaw
         const titan = model instanceof TitanModel ? model : null
@@ -407,7 +460,7 @@ export class Cameras {
         // From its head (B): the eye leans and crouches with the hull and rides round the neck with the
         // head, the look turns with the hull and is the pilot's as far as the neck turns, and the fists
         // still go to the middle of the screen.
-        if (this.input.cockpit) {
+        if (c.firstPerson) {
           this.input.yaw = ride.yaw + clamp(wrapAngle(this.input.yaw + turned - ride.yaw), -TITAN_HEAD_TURN, TITAN_HEAD_TURN)
           this.input.clampPitch(-COCKPIT_DOWN, TITAN_HEAD_UP)
           const head = headTurn(this.input.yaw, this.input.pitch, ride.rotation)
@@ -443,7 +496,8 @@ export class Cameras {
         this.input.yaw = turret + clamp(wrapAngle(this.input.yaw - turret), -seat.rig.limit, seat.rig.limit)
         this.input.clampPitch(seat.rig.pitch[0], seat.rig.pitch[1])
         const { origin } = barrel
-        this.scene.aimFrom([origin.x, origin.y, origin.z], this.input.yaw, this.input.pitch, ROOF_AIM_BACK, ROOF_AIM_UP)
+        if (c.firstPerson) this.overSight(origin)
+        else this.scene.aimFrom([origin.x, origin.y, origin.z], this.input.yaw, this.input.pitch, ROOF_AIM_BACK, ROOF_AIM_UP)
       },
     }
   }
@@ -480,7 +534,7 @@ export class Cameras {
         stop()
         if (ride.turret) this.input.yaw = ride.yaw + ride.turret.yaw
       },
-      frame: ({ ride, dt, distance, aimHeld, model }) => {
+      frame: ({ ride, dt, distance, aimHeld, model, head, firstPerson }) => {
         const at = new Vector3(ride.x, ride.y + 0.4, ride.z)
         const gun = isLobGun(model) && ride.turret ? { model, turret: ride.turret } : null
         if (aimHeld && gun && !laying) {
@@ -522,7 +576,9 @@ export class Cameras {
         blend += ((laying ? 1 : 0) - blend) * Math.min(1, dt * LAY_EASE)
         if (blend < 1e-3) {
           blend = 0
-          this.scene.follow([at.x, at.y, at.z], this.input.yaw, this.input.pitch, distance, 0, CAMERA_HEIGHT)
+          // In first person, from the crew's eyes behind it.
+          if (firstPerson && head) this.scene.scopeFrom([head.x, head.y, head.z], this.input.yaw, this.input.pitch)
+          else this.scene.follow([at.x, at.y, at.z], this.input.yaw, this.input.pitch, distance, 0, CAMERA_HEIGHT)
           return
         }
         const look = laying ? lookPitch : this.input.pitch
@@ -544,14 +600,14 @@ export class Cameras {
     }
   }
 
-  /** Free to look all round and shoot: over their own shoulder, as on foot, from where they sit. */
+  /** Free to look all round and shoot: over their own shoulder, as on foot, from where they sit, or in first person from their eyes. */
   private passenger(): RigImpl {
     return {
       frame: (c) => {
         const { head, scoped, aimBlend } = c
         if (!head) return this.rigs.drive.frame(c)
         const at = [head.x, head.y, head.z]
-        if (scoped) this.scene.scopeFrom(at, this.input.yaw, this.input.pitch)
+        if (scoped || c.firstPerson) this.scene.scopeFrom(at, this.input.yaw, this.input.pitch)
         else this.scene.overShoulder(at, this.input.yaw, this.input.pitch, PASSENGER_DISTANCE * (1 - (1 - AIM_DISTANCE_SCALE) * aimBlend), PASSENGER_SHOULDER, PASSENGER_HEIGHT)
       },
     }
@@ -582,6 +638,49 @@ export class Cameras {
     const limited = new Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).applyQuaternion(mount.root.quaternion)
     this.input.yaw = Math.atan2(-limited.x, -limited.z)
     this.input.pitch = Math.asin(clamp(limited.y, -1, 1))
+  }
+
+  /**
+   * In first person at a mounted gun: the sight's eye, `SIGHT_EYE_UP` over its pivot at `origin`, looking
+   * along the look at the gun's usual field of view. The server lays the gun from the same eye
+   * (`gunnery::wanted`), so the middle of the screen is what it is laid on.
+   */
+  private overSight(origin: Vector3) {
+    this.scene.scopeFrom([origin.x, origin.y + SIGHT_EYE_UP, origin.z], this.input.yaw, this.input.pitch)
+  }
+
+  /**
+   * Where the eye of whoever sits in the seat is, in the world: their head when they show, else the seat's
+   * own `eye` in the hull, else over the top of the hull a little ahead of its middle, as from a hatch.
+   */
+  private seatEye({ head, ride, model, seat }: Seated): [number, number, number] {
+    if (head) return [head.x, head.y, head.z]
+    const [, hy, hz] = vehicleDef(ride.kind).halfExtents
+    const local = new Vector3(...(seat.eye ?? [0, hy + HATCH_UP, -hz * HATCH_AHEAD]))
+    const rotation = model?.root.quaternion ?? new Quaternion(...ride.rotation)
+    const at = model?.root.position ?? { x: ride.x, y: ride.y, z: ride.z }
+    local.applyQuaternion(rotation)
+    return [at.x + local.x, at.y + local.y, at.z + local.z]
+  }
+
+  /** How far the hull is rolled, radians, + to the right. */
+  private bank({ model, ride }: Seated): number {
+    const rotation = model?.root.quaternion ?? new Quaternion(...ride.rotation)
+    const right = RIGHT.clone().applyQuaternion(rotation)
+    const top = UP.clone().applyQuaternion(rotation)
+    return -Math.atan2(-right.y, top.y)
+  }
+
+  /**
+   * From `eye`, fixed to the hull: the look's turn from the way the hull faces and its pitch are taken in
+   * the hull's frame, so the view climbs, dips and rolls with it, as from a seat inside.
+   */
+  private fromHull({ model, ride }: Seated, eye: readonly number[]) {
+    const rotation = model?.root.quaternion ?? new Quaternion(...ride.rotation)
+    this.scene.scopeFrom(eye, this.input.yaw, this.input.pitch)
+    const turn = new Quaternion().setFromAxisAngle(UP, wrapAngle(this.input.yaw - ride.yaw))
+    const tilt = new Quaternion().setFromAxisAngle(RIGHT, this.input.pitch)
+    this.scene.camera.quaternion.copy(rotation).multiply(turn).multiply(tilt)
   }
 
   /**

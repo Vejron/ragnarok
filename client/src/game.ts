@@ -7,7 +7,7 @@ import { RttEstimator, ServerClock } from './net/clock'
 import { ConnectionHealth } from './net/health'
 import { Transport } from './net/transport'
 import {
-  BUTTON_ALT, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_LAMP, BUTTON_RELOAD, BUTTON_RUN, BYE_LEAVING, BYE_REJOINING, CROUCH_EYE_DROP, PRONE_EYE_HEIGHT, SLIDE_MIN_SPEED, EYE_HEIGHT, INPUT_REDUNDANCY, PLAYER_MAX_HP, PROTOCOL_VERSION,
+  BUTTON_ALT, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_LAMP, BUTTON_RELOAD, BUTTON_RUN, BYE_LEAVING, BYE_REJOINING, CROUCH_EYE_DROP, PRONE_EYE_AHEAD, PRONE_EYE_HEIGHT, SLIDE_MIN_SPEED, EYE_HEIGHT, INPUT_REDUNDANCY, PLAYER_MAX_HP, PROTOCOL_VERSION,
   SHELL_COOLDOWN_TICKS, STANDING_Y, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_SWIM, STANCE_GHOST,
   DOOM_TICKS, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, BLOOM_RECOVER, STAMINA_FULL, ONE_ARM_SWAY, BACKPACK_SPEED, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH } from './sim/consts'
 import { easeSway, sway, swayAmplitude } from './sway'
@@ -277,6 +277,8 @@ interface Moment {
   distance: number
   /** How far the phone is up in front of the eyes, 0..1: the view goes first person with it. */
   reading: number
+  /** Alive and looking in first person (B): the camera is at the eyes, or a gun's sight. */
+  firstPerson: boolean
 }
 
 /**
@@ -426,6 +428,8 @@ export class Game {
   private scoped = false
   /** The scope's view thrown up by the last shot down it, settling back. */
   private readonly scopeRecoil = new ScopeRecoil()
+  /** Whether first person was on when the controls were last saved, so B's switch is remembered for next time. */
+  private savedFirstPerson = false
   /** The last shots' climb, on its way into the aim. */
   private readonly climb = new GunClimb()
   /** Aiming a gun over the shoulder this frame, and how far the camera has eased in (0..1). */
@@ -584,7 +588,7 @@ export class Game {
     this.applyControls(loadControls())
     this.cameras = new Cameras(this.scene, this.input, (origin, direction, max) => this.motor?.castRay(origin, direction, max) ?? null)
     this.view = new WorldView(this.scene.scene, this.debris)
-    this.bricks = new Bricklayer(this.view, () => this.motor, () => this.eyeHeight())
+    this.bricks = new Bricklayer(this.view, () => this.motor, (position) => this.eyeAt(position))
     this.view.scorch = this.scene.look.scorch
     this.scorches.root.visible = this.scene.look.scorch
     this.view.onTreeNoise = ({ phase, at, size }) => {
@@ -1176,8 +1180,9 @@ export class Game {
   }
 
   private tick() {
-    // Dead or seated, nobody is lying down: respawning or stepping out starts on their feet.
-    if (this.seat || !this.player.alive) this.input.clearProne()
+    // Dead or seated, nobody is crouched or lying down: respawning or stepping out starts on their feet.
+    this.input.seated = this.seat !== null
+    if (this.seat || !this.player.alive) this.input.standUp()
     const sample = this.input.sample()
     this.crouching = (sample.buttons & BUTTON_CROUCH) !== 0
     this.pushing = sample.forward > 0
@@ -1460,6 +1465,8 @@ export class Game {
     const entityFrame: Frame = { tick: renderTick, dt, now, localId: this.localId }
     this.machines.run(sampled, entityFrame)
 
+    // B switched first person: it is the view the next game starts in, too.
+    if (this.input.firstPerson !== this.savedFirstPerson) this.setControls(this.controls)
     const moment = this.momentOf(now, dt, renderTick, seat, view)
     this.poseLocal(moment)
     this.aimCamera(moment)
@@ -1500,6 +1507,7 @@ export class Game {
     this.gardens?.update(this.scene.camera.position.x, this.scene.camera.position.z)
     t = lap('frame.layers', t)
     this.avatars.sweep((key) => this.surroundings.dry(key))
+    this.crowd.flush()
     this.zombieVoices.sweep()
     this.voice.setTalking(this.localId !== null && this.voice.channel !== null && this.input.talkOn)
     this.voice.update(this.localId)
@@ -1641,13 +1649,14 @@ export class Game {
       lookPitch: this.input.pitch + this.sway[1],
       distance: ride ? rideView(ride.kind).distance : 0,
       reading: this.scene.heldPhone.raised,
+      firstPerson: this.input.firstPerson && this.player.alive,
       // Aim held at a gun with a sight (a tank's, a Strv S's, a Pak's): look down it, which shows where the barrel really points.
       sighted: this.player.alive && this.input.aimHeld && ride !== undefined && view?.sight === true,
     }
   }
 
   /** Draws the local soldier. */
-  private poseLocal({ dt, seated, flying, sitting, scoped, reading, position, local, velocity, lookYaw, lookPitch, view }: Moment) {
+  private poseLocal({ dt, seated, flying, sitting, scoped, reading, position, local, velocity, lookYaw, lookPitch, view, firstPerson }: Moment) {
     // A swimmer strokes, and stirs the water, as fast as they go through it: the current carrying them is not theirs.
     const [cx, cz] = local.swimming && !seated ? (this.waters?.flowAt(position[0], position[2]) ?? [0, 0]) : [0, 0]
     const vx = velocity[0] - cx
@@ -1659,6 +1668,8 @@ export class Game {
     // A ghost, or one taking shape, is a cloud (`Ghosts`), not a body.
     me.hidden = (seated && !flying && !sitting) || (flying && view !== null && this.seat?.kind === KIND_MISSILE) || scoped || reading > 0.4 || this.player.ghost || this.player.forming
     me.dead = !this.player.alive
+    // In first person the camera is in the head: the rest of the body, and what it holds, stay in view.
+    me.eyesInside = firstPerson
     me.held = local.swimming && !seated ? ITEM_NONE : this.player.slot(this.input.heldSlot).item
     me.swim = !local.swimming || seated || !this.player.alive ? 0 : this.submerged(local) ? 2 : 1
     me.pack = this.player.carrying
@@ -1666,7 +1677,8 @@ export class Game {
     me.skis = local.skis && !local.swimming
     me.skiAim = local.skis && this.input.aimHeld
     // A gun brought up to the eye while aim is held, and the reload as far as the server has it got.
-    me.aiming = this.input.aimHeld && this.player.alive && !seated
+    // In first person the camera is that eye: the gun stays down out of the view, which narrows instead.
+    me.aiming = this.input.aimHeld && this.player.alive && !seated && !firstPerson
     me.reloadOn(this.player.alive && this.player.progress > 0 && fillsHands(me.held), this.player.progress)
     me.skiPoling = this.polingHard && !fillsHands(me.held) && !this.crouching && !this.input.aimHeld && !local.winded && local.grounded
     me.lamp = this.player.lamp && this.player.alive
@@ -1742,7 +1754,7 @@ export class Game {
   }
 
   /** Puts the camera where this frame wants it. */
-  private aimCamera({ now, dt, seat, view, ride, position, distance, sighted, scoped, aiming, lookYaw, lookPitch, sitting, reading }: Moment) {
+  private aimCamera({ now, dt, seat, view, ride, position, distance, sighted, scoped, aiming, lookYaw, lookPitch, sitting, reading, firstPerson }: Moment) {
     // The climb of the last shots reaches the aim: it shows from the next frame, and the next input sent carries it.
     const climbed = this.climb.step(dt)
     if (this.player.alive) this.input.climb(climbed.yaw, climbed.pitch)
@@ -1757,23 +1769,25 @@ export class Game {
     if (seat && ride && view) {
       this.cameras.seated({
         now, dt, vehicle: seat.vehicle, seat: view, ride, model: this.vehicles.model(seat.vehicle), motion: this.vehicles.fx(seat.vehicle),
-        distance, sighted, scoped, aimBlend: this.aimBlend, chase, aimHeld: this.input.aimHeld, head: sitting ? this.seatAt : null,
+        distance, sighted, scoped, aimBlend: this.aimBlend, chase, aimHeld: this.input.aimHeld, head: sitting ? this.seatAt : null, firstPerson,
       }, seat.index)
       // A passenger reading the map: the view moves to their eyes.
       if (reading > 0 && sitting) this.toEyes([this.seatAt.x, this.seatAt.y, this.seatAt.z], reading)
       return
     }
     this.cameras.leave(now)
-    if (scoped) {
+    if (scoped || firstPerson) {
+      // Down a scope, or in first person: the eye is the camera, and the shot leaves it along the look.
       const recoil = this.scopeRecoil.step(dt)
-      this.scene.scopeFrom([position[0]!, position[1]! + this.eyeHeight(), position[2]!], lookYaw + recoil.yaw, lookPitch + recoil.pitch, shake)
+      this.scene.scopeFrom(this.eyeAt(position), lookYaw + recoil.yaw, lookPitch + recoil.pitch, shake)
+      if (!scoped) this.followBall(lookYaw, lookPitch, dt)
     } else {
       this.scopeRecoil.reset()
       // Only the distance changes: the pivot is what the server's crosshair ray is built from.
       // Indoors both come in to keep the view in the room; the crosshair is then a little off the server's ray.
       const { arm, shoulder } = this.roomArm(position, lookYaw, lookPitch, ON_FOOT_DISTANCE * (1 - (1 - AIM_DISTANCE_SCALE) * this.aimBlend), dt)
       this.scene.overShoulder(position, lookYaw, lookPitch, arm, shoulder, ON_FOOT_HEIGHT, shake)
-      if (reading > 0) this.toEyes([position[0]!, position[1]! + this.eyeHeight(), position[2]!], reading)
+      if (reading > 0) this.toEyes(this.eyeAt(position), reading)
       else this.followBall(lookYaw, lookPitch, dt)
     }
   }
@@ -1799,17 +1813,17 @@ export class Game {
   }
 
   /** The arcs of what is in hand or in the rack, and the ghost of the cube bricks in hand would place or dig. */
-  private drawAims({ seat, view, ride, position, seated, able, item }: Moment) {
+  private drawAims({ seat, view, ride, position, seated, able, item, firstPerson }: Moment) {
     this.arcs.update({
       eye: this.scene.camera.position,
       // Open water is as good as the ground to a bomb rack: a seaplane afloat is down.
       motor: this.motor, arc: view?.arc ?? null, groundAt: (x, z) => Math.max(this.scene.groundAt(x, z), this.waters?.surfaceAt(x, z, this.waveClock) ?? NO_WATER),
       vehicle: seat && ride ? { model: this.vehicles.model(seat.vehicle), motion: this.vehicles.fx(seat.vehicle), bombs: ride.arms?.bombs ?? 0 } : null,
-      grenade: !seated && able && item?.kind === 'grenade' ? { eye: [position[0]!, position[1]! + this.eyeHeight(), position[2]!], yaw: this.input.yaw, pitch: this.input.pitch } : null,
+      grenade: !seated && able && item?.kind === 'grenade' ? { eye: this.eyeAt(position), yaw: this.input.yaw, pitch: this.input.pitch } : null,
       // A disc in hand shows where a full, pure throw would go, but not while the view is away following one.
-      disc: !seated && able && item?.kind === 'disc' && !this.ballCam.active ? { item: this.held().item, eye: [position[0]!, position[1]! + this.eyeHeight(), position[2]!], yaw: this.input.yaw, pitch: this.input.pitch, high: this.input.aimHeld } : null,
+      disc: !seated && able && item?.kind === 'disc' && !this.ballCam.active ? { item: this.held().item, eye: this.eyeAt(position), yaw: this.input.yaw, pitch: this.input.pitch, high: this.input.aimHeld } : null,
     })
-    const brick = !seated && able && item?.kind === 'build' ? this.bricks.aim(position, this.input.yaw, this.input.pitch) : null
+    const brick = !seated && able && item?.kind === 'build' ? this.bricks.aim(position, this.input.yaw, this.input.pitch, firstPerson) : null
     const digging = this.input.aimHeld
     const place = brick && !digging ? brick.place : null
     const world = place ? this.bricks.world(position) : null
@@ -1849,7 +1863,7 @@ export class Game {
   /** Where on the screen something stops a round of `gun` short of the crosshair, or null. */
   private blockedMark(gun: ItemDef, position: Vec3, yaw: number, pitch: number): [number, number] | null {
     const castRay = (origin: Vec3, direction: Vec3, max: number) => this.motor?.castRay(origin, direction, max) ?? null
-    const hit = blockedAt(castRay, position, [position[0]!, position[1]! + this.eyeHeight(), position[2]!], yaw, pitch, gun.range)
+    const hit = blockedAt(castRay, position, this.eyeAt(position), yaw, pitch, gun.range)
     if (!hit) return null
     const point = new Vector3(hit[0], hit[1], hit[2])
     return this.scene.camera.project(point) ? [(point.x + 1) / 2, (1 - point.y) / 2] : null
@@ -1880,7 +1894,7 @@ export class Game {
   }
 
   /** How things stand, for the HUD and the page. */
-  private report({ now, seat, view, ride, position, local, seated, hands, able, handy, sighted, scoped, lookYaw, lookPitch }: Moment): HudStats {
+  private report({ now, seat, view, ride, position, local, seated, hands, able, handy, sighted, scoped, lookYaw, lookPitch, firstPerson }: Moment): HudStats {
     const { player, predictor } = this
     const cars = this.vehicles.placed
     const aviator = view?.rig.name === 'aviator'
@@ -1896,7 +1910,8 @@ export class Game {
     const gun = held?.kind === 'gun' ? held : undefined
     // Seated, the ray cannot leave out the vehicle round the soldier.
     const reading = this.scene.heldPhone.raised > 0.3
-    const blocked = handy && gun && !seated && !scoped && !reading ? this.blockedMark(gun, position, lookYaw, lookPitch) : null
+    // Down a scope or in first person the shot leaves the eye along the crosshair's own line: nothing comes between.
+    const blocked = handy && gun && !seated && !scoped && !firstPerson && !reading ? this.blockedMark(gun, position, lookYaw, lookPitch) : null
     const fx = seat ? this.vehicles.fx(seat.vehicle) : undefined
     const def = ride ? vehicleDef(ride.kind) : null
     return {
@@ -2140,7 +2155,8 @@ export class Game {
     const me = this.avatars.local()
     me.fire()
     // Down a scope the soldier is not drawn: the shot leaves just below the eye.
-    const barrel = me.muzzle() ?? new Vector3(x, y + this.eyeHeight() - (this.scoped ? SCOPED_MUZZLE_DROP : 0), z).addScaledVector(direction, this.scoped ? SCOPED_MUZZLE_REACH : 0.6)
+    const [ex, ey, ez] = this.eyeAt([x, y, z])
+    const barrel = me.muzzle() ?? new Vector3(ex, ey - (this.scoped ? SCOPED_MUZZLE_DROP : 0), ez).addScaledVector(direction, this.scoped ? SCOPED_MUZZLE_REACH : 0.6)
     this.events.soldierFired(this.localId ?? -1, barrel, direction, smallArmsOf(slot.item), this.scoped)
     // The gun climbs: up and to the left. Down a scope most of it throws the view and settles back.
     const rise = item.recoilRise
@@ -2150,6 +2166,15 @@ export class Game {
       this.climb.add(left * CLIMB_SHARE, rise * CLIMB_SHARE)
       this.chase.kick(SCOPE_JOLT)
     } else this.climb.add(left, rise)
+  }
+
+  /**
+   * Where the local player's eye is for a body whose centre is at `position`, as the server's
+   * `Player::eye` has it: over the centre, or lying down over the head at the front.
+   */
+  private eyeAt(position: ArrayLike<number>): Vec3 {
+    const ahead = this.predictor?.state.prone ? PRONE_EYE_AHEAD : 0
+    return [position[0]! - Math.sin(this.input.yaw) * ahead, position[1]! + this.eyeHeight(), position[2]! - Math.cos(this.input.yaw) * ahead]
   }
 
   /** Height of the local player's eye above the capsule centre, for the stance they are in. */
@@ -2316,9 +2341,9 @@ export class Game {
     saveLook(look)
   }
 
-  /** The touch controls' options in force: gyro aim and its sensitivity. */
+  /** The controls' options in force: first person, gyro aim and its sensitivity. */
   get controls(): Controls {
-    return { gyro: this.input.gyroMode, gyroSensitivity: this.input.gyroSensitivity }
+    return { firstPerson: this.input.firstPerson, gyro: this.input.gyroMode, gyroSensitivity: this.input.gyroSensitivity }
   }
 
   /** Switches the touch controls' options and remembers them for next time. */
@@ -2328,6 +2353,8 @@ export class Game {
   }
 
   private applyControls(controls: Controls) {
+    this.input.firstPerson = controls.firstPerson
+    this.savedFirstPerson = controls.firstPerson
     this.input.gyroMode = controls.gyro
     this.input.gyroSensitivity = controls.gyroSensitivity
   }

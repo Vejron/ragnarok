@@ -60,7 +60,7 @@ fn hold(game: &mut Game, id: u32, input: InputFrame, ticks: u32) {
     }
 }
 
-fn press(game: &mut Game, id: u32, buttons: u16) {
+fn press(game: &mut Game, id: u32, buttons: u32) {
     hold(game, id, InputFrame { buttons, ..Default::default() }, 1);
     hold(game, id, InputFrame::default(), 1);
 }

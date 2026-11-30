@@ -30,7 +30,7 @@ All messages are MessagePack arrays whose first element is a tag. The client→s
 | 4 | `bye` | `[4, reason u8]` | The page is closing its session: `BYE_LEAVING` (0, the tab is closing or reloading) or `BYE_REJOINING` (1, it rejoins to heal the session, [Healing](#healing)). Sent 3 times, as a datagram can be lost. The server cannot see a WebTransport session close while the QUIC connection under it stays open, so without it the player would stand on in the world until the idle timeout (protocol 91) |
 | 5 | `phone` | `[5, action u8, job u32]` | A tap on the delivery phone ([DELIVERY.md](DELIVERY.md)): `PHONE_ACCEPT` (0) takes job `job` off the board, `PHONE_CANCEL` (1) gives back one not yet fetched; `PHONE_ORDER` (2) buys a vehicle of kind `job` at the dealer the player stands by ([DEALERS.md](DEALERS.md), protocol 103). Sent down the signaling stream, framed like `rtc`, so it is never lost (protocol 92) |
 
-`frame` is `[seq u32, strafe i8, forward i8, yaw i16, buttons u8, pitch i16, view u16, slot u8, collective u8]`:
+`frame` is `[seq u32, strafe i8, forward i8, yaw i16, buttons u32, pitch i16, view u16, slot u8, collective u8]`:
 
 | Field | Unit | Range |
 |---|---|---|
@@ -38,7 +38,7 @@ All messages are MessagePack arrays whose first element is a tag. The client→s
 | `strafe` | axis, + is right | −127..127 |
 | `forward` | axis, + is forward | −127..127 |
 | `yaw` | milliradians, 0 faces −Z | [−3142, 3141] |
-| `buttons` | bits: 1 jump, 2 run, 4 use, 8 fire, 16 alt (aim held: the scope, a tighter spread, and on foot the gun up at the eye, [GUN-HANDLING.md](GUN-HANDLING.md)), 32 crouch, 64 slide, 128 reload | |
+| `buttons` | bits: 1 jump, 2 run, 4 use, 8 fire, 16 alt (aim held: the scope, a tighter spread, and on foot the gun up at the eye, [GUN-HANDLING.md](GUN-HANDLING.md)), 32 crouch, 64 slide, 128 reload, and on through `BUTTON_SKIS` (bit 15). Bit 16 (65536, `BUTTON_FIRST_PERSON`) is held while the player looks in first person: shots and bricks then leave the eye along the look, and a gunner's gun is laid from its sight's eye ([FIRST-PERSON.md](FIRST-PERSON.md), protocol 108, which widened `buttons` from 16 bits) | |
 | `pitch` | milliradians, + looks up. Aims a tank gunner's barrel and a held gun or grenade. A field mortar's gunner holding alt sends the tube's elevation here instead (VEHICLES-V.md) | about [−1200, 600]; a mortar's elevation about [785, 1470] |
 | `view` | the server tick the picture on screen showed, modulo 65536. The server rewinds other players to it to resolve a gunshot, by at most 15 ticks and never forwards | |
 | `slot` | the hotbar slot the player has in hand. Fire, reload and use-item act on it | 0..4 |

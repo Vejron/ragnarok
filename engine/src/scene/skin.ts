@@ -14,6 +14,33 @@ export class Skeleton {
 }
 
 /**
+ * The bones of many instances at once, for an `InstancedMesh` whose geometry is skinned (`joints` and
+ * `weights`): instance `i` is moved by matrices `i * boneCount` to `(i + 1) * boneCount - 1`, each a
+ * skinning matrix (bone × inverse bind) in world space, as a `SkinnedMesh`'s are. Instanced meshes that
+ * share one skin share its bones: a crowd split by material is posed once, and a mesh not every one of
+ * them shows says which of the skin's instances each of its own follows (`InstancedMesh.skinSlots`).
+ * Each instance's own matrix (`InstancedMesh.matrices`) then only places its bounds, for culling and
+ * levels of detail, so its bounds must hold every pose: scale the instance matrix, or set
+ * `Geometry.bounds` by hand.
+ */
+export class InstanceSkin {
+  readonly matrices: Float32Array
+  /** How many instances are posed: the bones of the first `count` are uploaded. */
+  count = 0
+  /** Bumped by `needsUpdate`, so the renderer uploads the bones again. */
+  version = 0
+
+  constructor(readonly boneCount: number, readonly capacity: number) {
+    this.matrices = new Float32Array(boneCount * capacity * 16)
+  }
+
+  /** Call after changing `matrices`. */
+  needsUpdate() {
+    this.version++
+  }
+}
+
+/**
  * A mesh deformed by a skeleton: each vertex is moved by up to four bones. Its own transform is ignored
  * for drawing (the bones are in world space), as glTF specifies; it still places the mesh for culling.
  */

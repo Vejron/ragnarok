@@ -822,7 +822,10 @@ export class Renderer {
       radius * radius > distance2 * (REFLECT_MIN_SIZE * REFLECT_MIN_SIZE) &&
       (!mesh.frustumCulled || this.reflectionFrustum.intersectsSphere(cx, cy, cz, radius))
     if (!inView && !inShadow && !inFarShadow && !inReflection) return
-    const bones = mesh instanceof SkinnedMesh ? this.bones.sync(mesh, this.frameNumber) + 1 : 0
+    const bones =
+      mesh instanceof SkinnedMesh ? this.bones.sync(mesh, this.frameNumber) + 1
+      : mesh instanceof InstancedMesh && mesh.skin ? this.bones.syncSkin(mesh.skin, mesh.skin.count, this.frameNumber) + 1
+      : 0
     const record = this.objects.sync(mesh, this.materials.sync(material), this.frameNumber, bones)
     if (mesh instanceof InstancedMesh && mesh.levels) {
       return this.considerLevels(mesh, mesh.levels, slot, record, layer, inView, inShadow, inFarShadow, inReflection, Math.max(0, Math.sqrt(distance2) - radius), distance2)

@@ -242,7 +242,7 @@ impl CarControls {
     /// What the driver's `input` asks of a vehicle of `kind`. The server drives with it, and the
     /// client predicts its own vehicle with the same.
     pub fn driven(kind: u8, input: &shared::protocol::InputFrame) -> CarControls {
-        let held = |button: u16| input.buttons() & button != 0;
+        let held = |button: u32| input.buttons() & button != 0;
         let spec = spec(kind);
         let stick = CarControls {
             steer: shared::quant::from_axis(input.strafe),

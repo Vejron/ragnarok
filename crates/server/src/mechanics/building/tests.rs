@@ -55,14 +55,14 @@ fn builder(game: &mut Game, x: f32, z: f32) -> u32 {
 }
 
 /// One tick of `buttons` with slot 0 in hand, facing -Z and looking `pitch` radians up.
-fn press(game: &mut Game, id: u32, seq: &mut u32, buttons: u16, pitch: f32) {
+fn press(game: &mut Game, id: u32, seq: &mut u32, buttons: u32, pitch: f32) {
     *seq += 1;
     game.handle(Command::Input(id, 0, vec![InputFrame { seq: *seq, strafe: 0, forward: 0, yaw: 0, buttons, pitch: to_mrad(pitch), view: 0, slot: 0, collective: 0 }]));
     game.step();
 }
 
 /// `buttons` held for a few ticks, fewer than the cooldown: one use, once the input has come through.
-fn tap(game: &mut Game, id: u32, seq: &mut u32, buttons: u16) {
+fn tap(game: &mut Game, id: u32, seq: &mut u32, buttons: u32) {
     for _ in 0..3 {
         press(game, id, seq, buttons, -0.5);
     }
@@ -125,6 +125,20 @@ fn fire_puts_a_cube_of_the_builders_colour_on_the_ground_where_the_crosshair_is(
     // It is solid from the end of the tick.
     let down = game.world.physics.cast_ray_static([c[0], 10.0, c[2]], [0.0, -1.0, 0.0], 20.0).unwrap();
     assert!((down - (10.0 - from_cm(CELL))).abs() < 0.01, "{down}");
+}
+
+#[test]
+fn in_first_person_a_brick_goes_where_the_eye_looks() {
+    let (mut game, _) = game();
+    let id = builder(&mut game, 100.0, 0.0);
+    let mut seq = 0;
+    wait(&mut game, id, &mut seq);
+    tap(&mut game, id, &mut seq, BUTTON_FIRE | BUTTON_FIRST_PERSON);
+    let cubes: Vec<(Pos, Cube)> = game.world.construct.cubes().collect();
+    assert_eq!(cubes.len(), 1);
+    // Straight ahead of the eye, not off to the right where the shoulder camera's crosshair would be.
+    let c = cube_centre(cubes[0].0);
+    assert!((c[0] - 100.0).abs() <= from_cm(CELL) / 2.0 + 1e-3 && c[2] < -1.0 && c[2] > -6.0, "{c:?}");
 }
 
 #[test]

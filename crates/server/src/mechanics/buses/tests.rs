@@ -45,7 +45,7 @@ fn run_until(game: &mut Game, seconds: f32, what: &str, mut done: impl FnMut(&Ga
 }
 
 /// Feeds `id` one frame a tick with `buttons` held.
-fn press(game: &mut Game, id: u32, seq: &mut u32, buttons: u16, ticks: u32) {
+fn press(game: &mut Game, id: u32, seq: &mut u32, buttons: u32, ticks: u32) {
     for _ in 0..ticks {
         *seq += 1;
         game.handle(Command::Input(id, 0, vec![InputFrame { seq: *seq, buttons, ..Default::default() }]));

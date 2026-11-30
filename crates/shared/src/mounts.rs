@@ -15,7 +15,7 @@ pub struct MountDef {
     pub muzzle: Muzzle,
     pub fire: Fire,
     /// The `BUTTON_*` that fires it.
-    pub trigger: u16,
+    pub trigger: u32,
     /// Ticks between rounds.
     pub cooldown: u32,
     /// How far a round strays from the barrel, radians (0 for none).
@@ -197,7 +197,7 @@ pub enum Need {
     Clear(f32),
     /// This button (`BUTTON_*`) is not held: a Titan's gun fist thrown as a punch (Shift held) does not
     /// fire.
-    Released(u16),
+    Released(u32),
 }
 
 /// Where the snapshot shows a mount. Until components replicate on their own (protocol v2) a vehicle

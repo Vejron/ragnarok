@@ -270,7 +270,7 @@ pub struct Bot {
     /// How many limbs it has lost so far, to notice the next.
     pub limbs: u32,
     /// The stance it fights in (`BUTTON_CROUCH`, `BUTTON_PRONE` or 0), and ticks until it thinks again.
-    pub pose: u16,
+    pub pose: u32,
     pub pose_left: u32,
     /// The point it is taking cover at, and ticks until it may look for cover again.
     pub cover: Option<[f32; 3]>,
@@ -509,7 +509,13 @@ impl Player {
         let c = &self.character;
         // A swimmer's crouch takes them down, not their head.
         let buttons = if c.swimming { 0 } else { self.input.buttons() };
-        [c.position[0], c.position[1] + eye_height(buttons, c.prone), c.position[2]]
+        let [x, y, z] = eye_offset(buttons, c.prone, c.yaw);
+        [c.position[0] + x, c.position[1] + y, c.position[2] + z]
+    }
+
+    /// The player looks in first person (`BUTTON_FIRST_PERSON`): their camera is their eye.
+    pub fn first_person(&self) -> bool {
+        self.input.buttons() & BUTTON_FIRST_PERSON != 0
     }
 
     /// The point the over-the-shoulder camera turns about on foot, which the crosshair's ray starts from.

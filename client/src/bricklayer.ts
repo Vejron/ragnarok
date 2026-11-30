@@ -1,4 +1,4 @@
-import { BUTTON_ALT, BUTTON_FIRE, BUILD_REACH } from './sim/consts'
+import { BUTTON_ALT, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUILD_REACH } from './sim/consts'
 import { CELL } from './sim/carve'
 import { BrickTrigger, mayPlace, type BuildWorld } from './sim/bricks'
 import { MATERIAL_BRICK, cellAt, cubeCentre, type Pos } from './sim/construct'
@@ -21,25 +21,26 @@ export class Bricklayer {
   constructor(
     private readonly view: WorldView,
     private readonly motor: () => SimMotor | null,
-    private readonly eyeHeight: () => number,
+    /** Where the local player's eye is with their body's centre at a position. */
+    private readonly eyeAt: (position: ArrayLike<number>) => Vec3,
   ) {}
 
   /**
    * Where bricks in the local player's hand would put a cube and which cube they would dig out, as the
    * server's `building::aim` finds them for a player standing at `position`: the crosshair ray from the
-   * camera's pivot, and the cubes on the near and far side of the face it meets, within `BUILD_REACH`
-   * of the eye.
+   * camera's pivot (from the eye in first person), and the cubes on the near and far side of the face it
+   * meets, within `BUILD_REACH` of the eye.
    */
-  aim(position: ArrayLike<number>, yaw: number, pitch: number): { place: Pos; dig: Pos } | null {
+  aim(position: ArrayLike<number>, yaw: number, pitch: number, firstPerson: boolean): { place: Pos; dig: Pos } | null {
     const dir = lookDir(yaw, pitch)
-    const pivot = shoulderPivot(position, yaw)
+    const eye = this.eyeAt(position)
+    const pivot = firstPerson ? eye : shoulderPivot(position, yaw)
     const hit = this.motor()?.castRay(pivot, dir, BUILD_REACH + ON_FOOT_SHOULDER + ON_FOOT_HEIGHT)
     if (!hit) return null
     const half = CELL / 200
     const across = (side: number) => cellAt(...([0, 1, 2].map((a) => pivot[a]! + dir[a]! * hit.t + hit.normal[a]! * half * side) as [number, number, number]))
     const place = across(1)
     const middle = cubeCentre(place)
-    const eye = [position[0]!, position[1]! + this.eyeHeight(), position[2]!]
     if (Math.hypot(middle[0] - eye[0]!, middle[1] - eye[1]!, middle[2] - eye[2]!) > BUILD_REACH) return null
     return { place, dig: across(-1) }
   }
@@ -64,7 +65,7 @@ export class Bricklayer {
    */
   feedback(frame: InputFrame, onFoot: boolean, position: ArrayLike<number>, colour: number, rtt: number | null) {
     if (!this.trigger.tick(onFoot && (frame.buttons & BUTTON_FIRE) !== 0)) return
-    const aim = this.aim(position, frame.yaw / 1000, frame.pitch / 1000)
+    const aim = this.aim(position, frame.yaw / 1000, frame.pitch / 1000, (frame.buttons & BUTTON_FIRST_PERSON) !== 0)
     if (!aim) return
     // The server's `built` comes a round trip later, plus the ticks the input waits in its jitter buffer.
     const until = performance.now() + (rtt ?? ROUND_TRIP_GUESS_MS) * 1.5 + BRICK_PREDICTION_SLACK_MS

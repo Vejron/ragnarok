@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 107
+export const PROTOCOL_VERSION = 108
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -322,8 +322,15 @@ export const BUTTON_AMMO = 1 << 13
 /** One press: the headlamp on or off (L). Like a jump it is not repeated. */
 export const BUTTON_LAMP = 1 << 14
 
-/** Puts skis on or takes them off, in a winter world, nearly still (`SKI_CLIP_SPEED`). The last bit. */
+/** Puts skis on or takes them off, in a winter world, nearly still (`SKI_CLIP_SPEED`). */
 export const BUTTON_SKIS = 1 << 15
+
+/**
+ * Held while the player looks in first person (B): the camera is the eye, so a shot or a brick goes
+ * straight along the look from the eye (the head, in a seat) rather than along the line from behind the
+ * shoulder, and a gunner looks from the gun's sight (`SIGHT_EYE_UP` over its pivot).
+ */
+export const BUTTON_FIRST_PERSON = 1 << 16
 
 /** Soldier movement, in metres and seconds. */
 export const WALK_SPEED = 4.0
@@ -1239,8 +1246,13 @@ export const PRONE_HURT_RADIUS = 0.38
 export const DAY_SECONDS = 3600.0
 export const DAY_START_PHASE = 0.36
 
-/** A prone soldier's eye is 0.2 m above its feet, so this is relative to the capsule centre. */
-export const PRONE_EYE_HEIGHT = 0.2 - PRONE_CENTRE
+/**
+ * A prone soldier lies along the way they face with the hips over the capsule centre and the head at
+ * the front, where the lying hurtbox has it, propped on the elbows. Their eye is 0.4 m above the
+ * ground, so this is relative to the capsule centre, and `PRONE_EYE_AHEAD` metres ahead of the centre.
+ */
+export const PRONE_EYE_HEIGHT = 0.4 - PRONE_CENTRE
+export const PRONE_EYE_AHEAD = 0.75
 
 /**
  * How high a field of wheat stands, metres (`Tile::crops`): over a crouched soldier's head and under

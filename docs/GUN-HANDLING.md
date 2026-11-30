@@ -130,6 +130,13 @@ The Carl Gustaf is not reloaded: its rounds are a stack.
   end until the reload is over.
   - The local player's is started and put right from `vitals.progress`.
   - Another soldier's starts when their `FLAG_RELOADING` comes on.
+- **The left hand turns the short way between keys.** Each reload keys the left hand by where it is
+  and which way the fingers and palm face (`left_keys`), and its turn runs along the curve as a
+  quaternion. The two directions used to be blended as vectors. Between two keys far apart they could
+  pass through each other, and the wrist flipped in a frame: in `reload` the hand turned 177° between
+  two frames coming off the charging handle (palm down) to the handguard (palm up), and 88° going from
+  the magazine to the handle. Coming off the handle the hand now rolls down the gun's left side, the
+  palm to the gun, in two quarter turns. No reload turns a bone more than 0.6 rad between two frames.
 - **The magazine.** Between `MAG_OUT` and `MAG_IN` the gun's magazine is hidden. The loose copy shows
   in the left hand until it is let go of, and again from the pouch. The loose copy is made where the
   gun's own is at `MAG_IN`, so the swap does not jump (a spec checks it).

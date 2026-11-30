@@ -2257,7 +2257,7 @@ fn scripted_hen_matches_fixture() {
     }
 }
 
-fn frame(buttons: u16) -> shared::protocol::InputFrame {
+fn frame(buttons: u32) -> shared::protocol::InputFrame {
     shared::protocol::InputFrame { seq: 1, buttons, ..Default::default() }
 }
 
@@ -2273,7 +2273,7 @@ fn a_roadster_boosts_on_run_hops_on_jump_and_brakes_on_crouch() {
 
 #[test]
 fn a_helicopters_collective_is_the_lever_its_input_carries_not_jump_or_run() {
-    let set = |collective: u8, buttons: u16| CarControls::driven(KIND_HELI, &shared::protocol::InputFrame { collective, buttons, ..Default::default() });
+    let set = |collective: u8, buttons: u32| CarControls::driven(KIND_HELI, &shared::protocol::InputFrame { collective, buttons, ..Default::default() });
     assert_eq!(set(255, 0).lift, 1.0);
     assert_eq!(set(0, BUTTON_JUMP).lift, 0.0);
     assert!((set(128, BUTTON_RUN).lift - 128.0 / 255.0).abs() < 1e-6);

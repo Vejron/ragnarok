@@ -229,8 +229,8 @@ pub(super) fn pivot(muzzle: Muzzle, mount: &Mount, turret_yaw: f32) -> [f32; 3] 
 /// gun turning about `pivot` (world), `dt` after the last time. A mount aimed with the reticle
 /// (`MountDef::eye`) points at what the camera's ray meets, as a third-person shooter's gun does: the
 /// camera sits behind and above the gun, so a gun only parallel to the look would put its round below
-/// the reticle up close and above it far off. Looking down a gun sight the camera is the sight's eye,
-/// `SIGHT_EYE_UP` over the pivot. The ray is followed from abreast of the pivot, as nothing behind the gun
+/// the reticle up close and above it far off. Looking down a gun sight, or in first person, the camera
+/// is the sight's eye, `SIGHT_EYE_UP` over the pivot. The ray is followed from abreast of the pivot, as nothing behind the gun
 /// can be what it is aimed at; it stops at the ground, a wall, a vehicle (not this one) or a soldier as
 /// the occupant saw them, or at the end of its reach. How far along it the gun is laid is `reach`, eased
 /// to that ([`MOUNT_AIM_EASE`]). A shell's barrel is raised for the fall as far as `MOUNT_ZERO_RANGE`
@@ -242,7 +242,8 @@ pub(super) fn wanted(world: &World, vid: u32, def: &MountDef, occupant: u32, inp
     let look_dir = look(from_mrad(input.yaw), from_mrad(input.pitch()).clamp(-MAX_PITCH, MAX_PITCH));
     // A bot has no camera: its look is the way it wants the gun, laid for the fall already.
     let Some(Eye { back, up }) = def.eye.filter(|_| !world.entities.has::<Bot>(occupant)) else { return look_dir };
-    let (back, up) = if def.sight && input.buttons() & BUTTON_ALT != 0 { (0.0, SIGHT_EYE_UP) } else { (back, up) };
+    let sighted = def.sight && input.buttons() & BUTTON_ALT != 0;
+    let (back, up) = if sighted || input.buttons() & BUTTON_FIRST_PERSON != 0 { (0.0, SIGHT_EYE_UP) } else { (back, up) };
     let camera = eye_at(world, pivot, look_dir, back, up);
     let far = match def.fire {
         Fire::Bullet { range, .. } | Fire::Beam { range, .. } => range,

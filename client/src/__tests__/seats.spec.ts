@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { Group, Vector3 } from '@ragnarok/engine'
+import { Group, Quaternion, Vector3 } from '@ragnarok/engine'
 import { Cameras, type Seated } from '@/cameras'
 import { KIND_DRONE, KIND_JEEP, KIND_LOITER, KIND_MORTAR, KIND_PBV, KIND_STRF, KIND_TANK } from '@/net/codec'
 import type { Placed } from '@/entities/presenters/vehicles'
 import { MortarModel } from '@/render/mortar'
 import { TankModel } from '@/render/tank'
 import { crewedSeatView, seatView } from '@/seats'
-import { MORTAR_RANGE_MAX, TANK_MG_PITCH_MAX, TANK_MG_SEAT, TANK_MG_YAW_LIMIT } from '@/sim/consts'
+import { MORTAR_RANGE_MAX, SIGHT_EYE_UP, TANK_MG_PITCH_MAX, TANK_MG_SEAT, TANK_MG_YAW_LIMIT } from '@/sim/consts'
+import { vehicleDef } from '@/sim/vehicles'
 
 describe('the seats table', () => {
   it('gives a seat past the last its last row', () => {
@@ -31,6 +32,8 @@ describe('the seats table', () => {
 /** A camera rig's world: the look it moves and the views it asks for. */
 function rigged() {
   const views: string[] = []
+  /** Where each first-person view (`scopeFrom`, `fpvFrom`) put the eye. */
+  const eyes: number[][] = []
   const input = {
     yaw: 0,
     pitch: 0,
@@ -44,14 +47,20 @@ function rigged() {
     gunsight: { hide() {}, show: () => views.push('sight') },
     follow: () => views.push('follow'),
     aimFrom: () => views.push('aim'),
-    fpvFrom: () => views.push('fpv'),
+    fpvFrom: (eye: number[]) => {
+      views.push('fpv')
+      eyes.push([...eye])
+    },
     downFrom: () => views.push('down'),
-    scopeFrom: () => views.push('scope'),
-    camera: { fov: 60, rotateZ() {}, project: () => false },
+    scopeFrom: (eye: number[]) => {
+      views.push('scope')
+      eyes.push([...eye])
+    },
+    camera: { fov: 60, rotateZ() {}, project: () => false, quaternion: new Quaternion() },
     groundAt: () => 0,
   }
   const cameras = new Cameras(scene as never, input as never, () => null)
-  return { views, input, cameras }
+  return { views, eyes, input, cameras, scene }
 }
 
 /** The nodes of a tank a roof gun needs. */
@@ -73,7 +82,7 @@ const placed = (kind: number, turretYaw = 0): Placed => ({
 function seated(kind: number, index: number, extra: Partial<Seated> = {}): Seated {
   return {
     now: 0, dt: 1 / 60, vehicle: 9, seat: seatView(kind, index), ride: placed(kind), model: undefined, motion: undefined, distance: 10,
-    sighted: false, scoped: false, aimBlend: 0, chase: null, aimHeld: false, head: null, ...extra,
+    sighted: false, scoped: false, aimBlend: 0, chase: null, aimHeld: false, head: null, firstPerson: false, ...extra,
   }
 }
 
@@ -172,5 +181,40 @@ describe('camera rigs', () => {
     expect(views).toEqual(['follow', 'aim'])
     // Hull yaw 0.5 and turret 0.3: the gunner looks along the barrel.
     expect(input.yaw).toBeCloseTo(0.8)
+  })
+
+  it("look from the driver's eyes in first person, the look turning with the car", () => {
+    const { views, eyes, input, cameras, scene } = rigged()
+    const head = new Vector3(1, 2, 3)
+    const drive = (yaw: number) => cameras.seated(seated(KIND_JEEP, 0, { ride: { ...placed(KIND_JEEP), yaw }, head, firstPerson: true }), 0)
+    input.yaw = 0.5
+    drive(0.5)
+    expect(views).toEqual(['scope'])
+    expect(eyes[0]).toEqual([1, 2, 3])
+    // The car turns 0.2 to the left: so does the look, and the view is still straight ahead out of it.
+    drive(0.7)
+    expect(input.yaw).toBeCloseTo(0.7)
+    const ahead = new Vector3(0, 0, -1).applyQuaternion(scene.camera.quaternion)
+    expect(Math.atan2(-ahead.x, -ahead.z)).toBeCloseTo(0)
+  })
+
+  it("look through a gun's sight in first person, from the eye the server lays it from", () => {
+    const { views, eyes, cameras } = rigged()
+    const barrel = { root: new Group(), barrel: () => ({ origin: new Vector3(4, 5, 6), direction: new Vector3(0, 0, -1) }) } as never
+    cameras.seated(seated(KIND_TANK, 1, { ride: placed(KIND_TANK), model: barrel, firstPerson: true }), 1)
+    expect(views).toEqual(['scope'])
+    expect(eyes[0]![0]).toBeCloseTo(4)
+    expect(eyes[0]![1]).toBeCloseTo(5 + SIGHT_EYE_UP)
+    expect(eyes[0]![2]).toBeCloseTo(6)
+  })
+
+  it('look out over the top of a sealed hull in first person, as from its hatch', () => {
+    const { eyes, cameras } = rigged()
+    // With a gunner aboard the tank's driver drives, and shows nowhere.
+    const ride = { ...placed(KIND_TANK), yaw: 0, seats: [1, 2, 0] }
+    cameras.seated(seated(KIND_TANK, 0, { seat: crewedSeatView(KIND_TANK, 0, ride.seats), ride, firstPerson: true }), 0)
+    const [, hy, hz] = vehicleDef(KIND_TANK).halfExtents
+    expect(eyes[0]![1]).toBeGreaterThan(ride.y + hy)
+    expect(eyes[0]![2]).toBeLessThan(ride.z - hz * 0.2)
   })
 })

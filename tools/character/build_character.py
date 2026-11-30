@@ -2201,17 +2201,35 @@ def left_keys(t, keys, at_of):
     """The left hand along `keys`, `[(phase, (where, point, way, palm)), ...]`: `where` is "gun" for a
     point, way and palm in the item's axes from its origin, or "body" for armature space. Each key is
     taken where the item is at that key's phase (`at_of(phase)` gives its place and turn), and a smooth
-    curve run through them (`keyed`), so the hand meets the gun exactly at each key."""
+    curve run through them (`keyed`), so the hand meets the gun exactly at each key.
+
+    The hand's turn goes along the curve as a quaternion, each key's on the side of the one before, so
+    it turns the short way from key to key. Blending the finger and palm directions themselves let them
+    pass through each other between two keys far apart (fingers down to fingers across, palm down to
+    palm up), and the wrist flipped over in a frame."""
     flat = []
+    before = None
     for phase, (where, point, way, palm) in keys:
         if where == "gun":
             at, turn = at_of(phase)
             wrist, w, n = on_gun(CURRENT, at, turn, point, way, palm)
         else:
             wrist, w, n = point - way * PALM_REACH - palm * PALM_DEPTH, way, palm
-        flat.append((phase, tuple(wrist) + tuple(w) + tuple(n)))
+        q = hand_frame(w, n)
+        if before is not None and q.dot(before) < 0:
+            q.negate()
+        before = q
+        flat.append((phase, tuple(wrist) + tuple(q)))
     v = keyed(t, flat)
-    return Vector(v[0:3]), Vector(v[3:6]).normalized(), Vector(v[6:9]).normalized()
+    frame = Quaternion(v[3:7]).normalized().to_matrix()
+    return Vector(v[0:3]), frame.col[0].normalized(), frame.col[1].normalized()
+
+
+def hand_frame(way, palm):
+    """The turn whose x axis is `way` and whose y axis is `palm`, made square to `way`."""
+    x = way.normalized()
+    y = (palm - x * palm.dot(x)).normalized()
+    return Matrix((x, y, x.cross(y))).transposed().to_quaternion()
 
 
 def reload_rifle(t):
@@ -2245,6 +2263,10 @@ def reload_rifle(t):
         (0.78, ("gun", handle) + over),
         (RACK_BACK, ("gun", handle + Vector((0, 0.09, 0))) + over),
         (RACK_GO, ("gun", handle + Vector((0.01, 0.05, 0.03))) + over),
+        # Down the gun's left side, the fingers forward and the palm to the gun: from over the top
+        # (palm down) to under the handguard (palm up) the hand rolls over in two quarter turns. Without
+        # it the palm's way is blended straight through nothing and the wrist flips in a frame.
+        (0.9, ("gun", (handle + guard[1]) * 0.5 + Vector((0.06, 0.02, -0.03)), unit(-0.3, -1.0, 0.0), unit(-1.0, 0.0, 0.0))),
         (0.94, ("gun", guard[1] + Vector((0.02, 0.04, -0.04)), guard[2], guard[3])),
     ]
     hold_item(CURRENT, at, turn, left=left_keys(t, keys, at_of))

@@ -375,6 +375,17 @@ const metres = ([x, z]: SpawnPoint) => `${Math.round(x / 100)} m E, ${Math.round
         <h2>Controls</h2>
         <button v-if="customControls" type="button" class="reset" @click="controls = defaultControls()">Use defaults</button>
       </div>
+      <ul class="looks">
+        <li>
+          <label>
+            <input v-model="controls.firstPerson" type="checkbox" />
+            <span>
+              <span class="name"><strong>First person</strong></span>
+              <small>See through your own eyes, from the driver's seat, or down a gun's sight, rather than from behind. B switches it in the game.</small>
+            </span>
+          </label>
+        </li>
+      </ul>
       <p class="hint">For phones and tablets. Gyro aim turns the view as you turn the device, the way the big mobile shooters do. The first tap in a match asks for access to motion, where the browser wants asking.</p>
       <div class="quality" role="radiogroup" aria-label="Gyro aim">
         <strong>Gyro aim</strong>

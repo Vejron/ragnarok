@@ -41,7 +41,7 @@ fn ship(game: &Game) -> u32 {
 }
 
 /// Feeds one frame of `axes`, `buttons` and a look of `yaw` / `pitch` (radians) to each of `players`, then steps.
-fn frame(game: &mut Game, players: &mut [(u32, u32)], axes: (i8, i8), buttons: u16, look: [f32; 2]) {
+fn frame(game: &mut Game, players: &mut [(u32, u32)], axes: (i8, i8), buttons: u32, look: [f32; 2]) {
     for (id, seq) in players.iter_mut() {
         *seq += 1;
         let [yaw, pitch] = look.map(shared::quant::to_mrad);

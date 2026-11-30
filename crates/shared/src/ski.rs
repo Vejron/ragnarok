@@ -301,7 +301,7 @@ mod tests {
         SkiGround { normal: [0.0, cos, -sin], track, groove: None }
     }
 
-    fn input(forward: i8, buttons: u16) -> InputFrame {
+    fn input(forward: i8, buttons: u32) -> InputFrame {
         InputFrame { forward, buttons, ..Default::default() }
     }
 

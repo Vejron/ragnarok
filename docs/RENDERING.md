@@ -545,8 +545,15 @@ frame, materials, pipelines, and GPU milliseconds per pass when the browser expo
   parts with identical geometry (a tank's fourteen wheels) share one copy so they instance across
   every vehicle of the type. `paint`, glass and lamps stay separate, and the nodes stay, so the parts
   the game moves by name still move. With a server and a full set of vehicles in view that took the
-  dev world from about 390 draws (250 of them shadow) to about 240 (120 shadow). Cars are not merged:
-  `carwear.ts` dents and cuts their body parts by material. Not done: render bundles per tile, a
+  dev world from about 390 draws (250 of them shadow) to about 240 (120 shadow). Cars are merged too,
+  keeping their tail lights (`red`) and windows apart as well, which `carwear.ts` swaps for broken and
+  cracked ones. Its dents and cut-out panels work on a merged part as on any other, a panel taking its
+  vertex colours with it. A period car went from 23–31 meshes to 14–16, and its four wheels to one
+  geometry a side. With 100 cars driving round (`frame-bench.mjs --scenario chaos --cars 100`) the
+  render took 2.0–2.2 ms a frame at the median rather than 2.4–2.6, and the whole frame's work 4.8–5.3 ms
+  rather than 5.4–5.9. Different models sharing a wheel would save only some two draws a model in
+  view, as the time left goes on each car's meshes and not its draws; a far tier for cars, drawn as
+  whole instanced cars as the far soldiers are (FAR-CROWD.md), is what would cut that. Not done: render bundles per tile, a
   cached shadow map for static casters, and GPU culling (instances with `levels` are culled one by one
   on the CPU).
 - A hurt building with a look is redrawn whole (`lookFracture`) when it changes, in a worker of its own

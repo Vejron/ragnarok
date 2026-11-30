@@ -91,7 +91,7 @@ export class ObjectTable {
       r.bones = bones
       r.scars = scars
       tint.set(t)
-      if (instanced) for (let i = 0; i < count; i++) this.writeInstance(r.first + i, mesh, i, material, flags)
+      if (instanced) for (let i = 0; i < count; i++) this.writeInstance(r.first + i, mesh, i, material, flags, bones)
       else this.write(r.first, mesh.matrixWorld, t, material, flags, bones, scars)
       this.dirtyMin = Math.min(this.dirtyMin, r.first)
       this.dirtyMax = Math.max(this.dirtyMax, r.first + count - 1)
@@ -160,7 +160,8 @@ export class ObjectTable {
     this.words[o + 23] = scars
   }
 
-  private writeInstance(index: number, mesh: InstancedMesh, i: number, material: number, flags: number) {
+  /** One instance's record; `bones` is its skin's first bone plus one (0 for a rigid mesh), and the instance's are its own run of them. */
+  private writeInstance(index: number, mesh: InstancedMesh, i: number, material: number, flags: number, bones: number) {
     const o = index * OBJECT_FLOATS
     const d = this.data
     const a = mesh.matrixWorld
@@ -181,7 +182,7 @@ export class ObjectTable {
     d[o + 19] = t[3]! * col[i * 4 + 3]!
     this.words[o + 20] = material
     this.words[o + 21] = flags
-    this.words[o + 22] = 0
+    this.words[o + 22] = bones && mesh.skin ? bones + (mesh.skinSlots ? mesh.skinSlots[i]! : i) * mesh.skin.boneCount : 0
     this.words[o + 23] = 0
   }
 

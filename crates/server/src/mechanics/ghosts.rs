@@ -33,7 +33,7 @@ pub struct Ghost {
     /// Ticks left taking shape, 0 while it is not.
     pub forming: u32,
     /// The buttons held last tick, so that a press is seen once.
-    pub held: u16,
+    pub held: u32,
 }
 
 /// Whether player `id` comes back from death as a ghost: everyone with a mind of their own.

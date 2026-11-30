@@ -291,7 +291,7 @@ mod tests {
         assert!(air[0] > 4.0);
     }
 
-    fn frame(forward: i8, buttons: u16) -> InputFrame {
+    fn frame(forward: i8, buttons: u32) -> InputFrame {
         InputFrame { seq: 1, strafe: 0, forward, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0 }
     }
 

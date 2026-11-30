@@ -531,7 +531,7 @@ thread_local! {
 }
 
 /// Player `id` looks at the point `at`, with `buttons` held, as their next input.
-fn look_at(game: &mut Game, id: u32, at: [f32; 3], buttons: u16) {
+fn look_at(game: &mut Game, id: u32, at: [f32; 3], buttons: u32) {
     let seq = SEQ.with(|seq| {
         seq.set(seq.get() + 1);
         seq.get()
