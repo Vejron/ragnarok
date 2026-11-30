@@ -183,6 +183,12 @@ const riders = (cars: ReadonlyMap<number, Placed>, seen: ReadonlySet<number>, lo
 
 /** Fixed ticks run per animation frame at most, so a backgrounded tab does not spiral. */
 const MAX_TICKS_PER_FRAME = 8
+/** Scratch for `behindSights`: the look, its up, and the eye behind the sights. */
+const SIGHT_FORWARD = new Vector3()
+const SIGHT_UP = new Vector3()
+const SIGHT_EYE = new Vector3()
+/** How far out the view from a gun's sights meets the server's ray from the eye when that ray meets nothing, metres. */
+const SIGHT_CONVERGE = 300
 const PING_INTERVAL_MS = 1000
 /** This page's build, as the server names the one it hands out in `welcome`: 0 in development, where nothing is checked. */
 const BUILD = __BUILD_ID__ ? worldHash(new TextEncoder().encode(__BUILD_ID__)) : 0
@@ -1677,8 +1683,8 @@ export class Game {
     me.skis = local.skis && !local.swimming
     me.skiAim = local.skis && this.input.aimHeld
     // A gun brought up to the eye while aim is held, and the reload as far as the server has it got.
-    // In first person the camera is that eye: the gun stays down out of the view, which narrows instead.
-    me.aiming = this.input.aimHeld && this.player.alive && !seated && !firstPerson
+    // In first person the camera is that eye, and looks down the gun's sights (`behindSights`).
+    me.aiming = this.input.aimHeld && this.player.alive && !seated
     me.reloadOn(this.player.alive && this.player.progress > 0 && fillsHands(me.held), this.player.progress)
     me.skiPoling = this.polingHard && !fillsHands(me.held) && !this.crouching && !this.input.aimHeld && !local.winded && local.grounded
     me.lamp = this.player.lamp && this.player.alive
@@ -1779,7 +1785,9 @@ export class Game {
     if (scoped || firstPerson) {
       // Down a scope, or in first person: the eye is the camera, and the shot leaves it along the look.
       const recoil = this.scopeRecoil.step(dt)
-      this.scene.scopeFrom(this.eyeAt(position), lookYaw + recoil.yaw, lookPitch + recoil.pitch, shake)
+      const eye = this.eyeAt(position)
+      const view = scoped ? { eye, yaw: lookYaw, pitch: lookPitch } : this.behindSights(eye, lookYaw, lookPitch)
+      this.scene.scopeFrom(view.eye, view.yaw + recoil.yaw, view.pitch + recoil.pitch, shake)
       if (!scoped) this.followBall(lookYaw, lookPitch, dt)
     } else {
       this.scopeRecoil.reset()
@@ -1790,6 +1798,26 @@ export class Game {
       if (reading > 0) this.toEyes(this.eyeAt(position), reading)
       else this.followBall(lookYaw, lookPitch, dt)
     }
+  }
+
+  /**
+   * In first person, the eye moves from the head to behind the sights of the gun in hand as it comes up
+   * to the eye (`Character.sightEye`), so aiming looks down the sights. The server shoots from the head's
+   * eye along the look, so the view from the sights turns onto what that ray meets (or a point
+   * `SIGHT_CONVERGE` metres out), and the middle of the screen stays where the round goes.
+   */
+  private behindSights(eye: Vec3, yaw: number, pitch: number): { eye: Vec3; yaw: number; pitch: number } {
+    const forward = SIGHT_FORWARD.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch))
+    const up = SIGHT_UP.set(Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), Math.cos(yaw) * Math.sin(pitch))
+    const sights = this.avatars.local().sightEye(forward, up, SIGHT_EYE)
+    if (!sights) return { eye, yaw, pitch }
+    const t = sights.share * sights.share * (3 - 2 * sights.share)
+    const at: Vec3 = [eye[0] + (sights.at.x - eye[0]) * t, eye[1] + (sights.at.y - eye[1]) * t, eye[2] + (sights.at.z - eye[2]) * t]
+    const reach = this.motor?.castRay(eye, [forward.x, forward.y, forward.z], SIGHT_CONVERGE)?.t ?? SIGHT_CONVERGE
+    const dx = eye[0] + forward.x * reach - at[0]
+    const dy = eye[1] + forward.y * reach - at[1]
+    const dz = eye[2] + forward.z * reach - at[2]
+    return { eye: at, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) }
   }
 
   /** Hands the on-foot view over to the ball camera while it follows a drive, easing between the two. */

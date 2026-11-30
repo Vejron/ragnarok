@@ -281,14 +281,18 @@ describe('the EPA traktor model', () => {
     return panes
   }
 
-  it('is seen through its glass, so its driver and passenger show in the cab, where the bus is not', () => {
-    const epa = kindView(KIND_EPA).model(1) as CarModel
-    const bus = kindView(KIND_BUS).model(1) as CarModel
-    expect(glassOf(epa).length).toBeGreaterThan(0)
-    expect(glassOf(epa).every((opacity) => opacity < 0.6)).toBe(true)
-    expect(glassOf(bus).every((opacity) => opacity === 1)).toBe(true)
-    epa.dispose()
-    bus.dispose()
+  it.each([KIND_EPA, KIND_TECHNICAL, KIND_BUS])('is seen through its glass, so whoever sits behind it shows (kind %i)', (kind) => {
+    const car = kindView(kind).model(1) as CarModel
+    expect(glassOf(car).length).toBeGreaterThan(0)
+    expect(glassOf(car).every((opacity) => opacity < 0.6)).toBe(true)
+    car.dispose()
+  })
+
+  it('keeps the glass of a kind that gives it no opacity solid, as the jeep\'s windscreen', () => {
+    const jeep = kindView(KIND_JEEP).model(1) as CarModel
+    expect(glassOf(jeep).length).toBeGreaterThan(0)
+    expect(glassOf(jeep).every((opacity) => opacity === 1)).toBe(true)
+    jeep.dispose()
   })
 })
 

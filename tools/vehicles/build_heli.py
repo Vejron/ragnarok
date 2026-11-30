@@ -12,7 +12,8 @@ Conventions
   * Origin is the centre of the hull collider (a 2.0 x 1.6 x 4.8 m box). The wheels touch the ground 0.8 m
     below it. The tail boom, the wings and the rotor stick out of that box, as the toy helicopter's did.
   * Nodes the game looks up by name:
-      `hull`        everything fixed to the airframe, wings, pods and landing gear included
+      `hull`        everything fixed to the airframe, wings, pods and landing gear included, with the crew's
+                    wells cut out of it under the glass; the `canopy` (bubbles and cabin windows) is its child
       `rotor`       origin on the rotor head: the game spins it about Y
       `tail_rotor`  origin on the tail rotor's hub: the game spins it about X
       `turret`      the chin gun's mount, origin on its pivot (HELI_GUN_PIVOT): the game yaws it
@@ -139,14 +140,13 @@ hull.loft(
 )
 
 # Cockpits: the gunner low in the nose under a glass bubble, the pilot raised behind and above him, the two
-# split by an armoured plate. Side windows and a door on the cabin.
-hull.dome((0.0, 1.55, 0.05), (0.5, 0.95, 0.5), GLASS, u=12, v=6)
+# split by an armoured plate. The bubbles themselves are the `canopy`, added once the wells under them are
+# cut (below), with the cabin's side windows. A door on each side of the cabin.
+GUNNER_CANOPY = ((0.0, 1.55, 0.05), (0.5, 0.95, 0.5))
+PILOT_CANOPY = ((0.0, 0.5, 0.42), (0.5, 0.85, 0.58))
 hull.box((0.0, 2.38, -0.02), (0.42, 0.06, 0.34), METAL)  # the flat armoured glass in front
-hull.dome((0.0, 0.5, 0.42), (0.5, 0.85, 0.58), GLASS, u=12, v=6)
 hull.box((0.0, 0.98, 0.5), (0.95, 0.1, 0.6), PAINT)  # armour plate between the two
-hull.box((0.0, 0.38, 0.4), (0.9, 0.06, 0.1), PAINT)  # the pilot's windscreen frame
 for side in (-1, 1):
-    hull.box((side * 0.755, -0.5, 0.1), (0.04, 1.0, 0.34), GLASS)  # cabin window
     hull.box((side * 0.76, -0.5, -0.3), (0.04, 0.9, 0.5), METAL)  # door
     hull.box((side * 0.72, 1.3, 0.15), (0.05, 0.4, 0.2), METAL)  # cockpit step
 # The nose sight under the gunner's bubble, an air-data probe on its side.
@@ -207,6 +207,33 @@ for side in (-1, 1):
     hull.box((side * 0.8, 0.45, -0.52), (0.1, 0.12, 0.42), METAL)  # leg
     hull.box((side * 0.66, 0.45, -0.4), (0.3, 0.14, 0.1), PAINT)  # the fairing it hangs from
 hull_obj = hull.build()
+
+# The wells the crew sit in, cut out of the airframe under the bubbles so the glass shows them and not the
+# paint, and a shallow recess behind each cabin window. The cuts' walls are dark metal, an inside seen
+# through glass; the game draws only the fronts of faces, and these face into the hollow.
+wells = Part("wells")
+wells.dome((0.0, 1.6, 0.05), (0.46, 0.55, 0.5), METAL, floor=-1.0, u=10, v=6)  # the gunner's
+wells.dome((0.0, 0.56, 0.42), (0.48, 0.36, 0.75), METAL, floor=-1.0, u=10, v=6)  # the pilot's
+for side in (-1, 1):
+    wells.box((side * 0.7, -0.5, 0.1), (0.2, 0.92, 0.28), METAL)
+wells_obj = wells.build()
+carve = hull_obj.modifiers.new("wells", "BOOLEAN")
+carve.operation = "DIFFERENCE"
+carve.solver = "EXACT"
+carve.object = wells_obj
+carve.use_self = False
+carve.use_hole_tolerant = True
+carve.material_mode = "INDEX"
+bpy.context.view_layer.objects.active = hull_obj
+bpy.ops.object.modifier_apply(modifier=carve.name)
+bpy.data.objects.remove(wells_obj)
+
+canopy = Part("canopy", parent=hull_obj)
+for centre, scale in (GUNNER_CANOPY, PILOT_CANOPY):
+    canopy.dome(centre, scale, GLASS, u=12, v=6)
+for side in (-1, 1):
+    canopy.box((side * 0.755, -0.5, 0.1), (0.04, 1.0, 0.34), GLASS)  # cabin window
+canopy_obj = canopy.build()
 
 # --------------------------------------------------------------------------------------------------
 # Wheels (fixed, so part of the hull's own mesh would do, but a tyre and a rim make the gear read).
@@ -271,7 +298,7 @@ gun_obj = gun.build()
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, gear_obj, rotor_obj, tail_rotor_obj, turret_obj, gun_obj]
+everything = [hull_obj, canopy_obj, gear_obj, rotor_obj, tail_rotor_obj, turret_obj, gun_obj]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 

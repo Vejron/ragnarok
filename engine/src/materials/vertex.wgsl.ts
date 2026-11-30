@@ -58,7 +58,12 @@ ${scars ? `  // A scarred mesh is pressed in where its scars dent it (scars.wgsl
   if (object.misc.w != 0u && object.misc.z == 0u) {
     position += scarDent(object.misc.w, position);
   }` : ''}
-  ${displace ? 'let world = vec4f(displace((model * vec4f(position, 1.0)).xyz, in.custom, color), 1.0);' : 'let world = model * vec4f(position, 1.0);'}
+  ${displace ? 'var world = vec4f(displace((model * vec4f(position, 1.0)).xyz, in.custom, color), 1.0);' : 'var world = model * vec4f(position, 1.0);'}
+  // A vertex mostly on bones the camera does not see goes to the eye: each triangle it is part of then
+  // lies in a plane through the eye, is seen edge on and covers nothing. The mirror image shows it all.
+  if (skinHidden > 0.5 && frame.lightCount.z < 0.5) {
+    world = vec4f(frame.cameraPos.xyz, 1.0);
+  }
   var out: VertexOut;
   out.clip = frame.viewProj * world;
   out.world = world.xyz;

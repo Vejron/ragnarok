@@ -45,6 +45,14 @@ export class InstanceSkin {
  * for drawing (the bones are in world space), as glTF specifies; it still places the mesh for culling.
  */
 export class SkinnedMesh extends Mesh {
+  /**
+   * Bones, by index in the skeleton, whose part of the mesh the camera does not see: 1 hides a bone, 0
+   * shows it. A vertex that mostly follows hidden bones is drawn at the eye, so every triangle it is
+   * part of is seen edge on and covers nothing. The shadow passes and the mirror image still draw it
+   * all: a body seen from its own eyes keeps its shadow and reflection. Null shows every bone.
+   */
+  hiddenBones: Uint8Array | null = null
+
   constructor(geometry: Geometry, material: Material, public skeleton: Skeleton) {
     super(geometry, material)
   }
@@ -56,6 +64,7 @@ export class SkinnedMesh extends Mesh {
     copy.renderOrder = this.renderOrder
     copy.frustumCulled = this.frustumCulled
     copy.tint.set(this.tint)
+    copy.hiddenBones = this.hiddenBones
     return copy
   }
 

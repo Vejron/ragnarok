@@ -47,10 +47,12 @@ const KINDS: Record<CarKind, { kind: number; url: string; wheelRadius: number; m
   // Its skis steer on the front pivots and do not roll; the idlers in its track do.
   snowmobile: { kind: KIND_SNOWMOBILE, url: assetUrl('models/snowmobile.glb'), wheelRadius: SNOWMOBILE_WHEEL_RADIUS, maxSteer: SNOWMOBILE_MAX_STEER, seats: SNOWMOBILE_SEATS },
   golf_cart: { kind: KIND_GOLF_CART, url: assetUrl('models/golf_cart.glb'), wheelRadius: GOLF_CART_WHEEL_RADIUS, maxSteer: GOLF_CART_MAX_STEER, seats: GOLF_CART_SEATS },
-  technical: { kind: KIND_TECHNICAL, url: assetUrl('models/technical.glb'), wheelRadius: TECHNICAL_WHEEL_RADIUS, maxSteer: TECHNICAL_MAX_STEER, seats: TECHNICAL_SEATS },
+  // Clear glass front and back, so the two in its cab are seen through the windscreen as well as the doors.
+  technical: { kind: KIND_TECHNICAL, url: assetUrl('models/technical.glb'), wheelRadius: TECHNICAL_WHEEL_RADIUS, maxSteer: TECHNICAL_MAX_STEER, seats: TECHNICAL_SEATS, glass: 0.4 },
   // One steering ski on its front pivot, and runners that are part of the body: nothing rolls.
   snowracer: { kind: KIND_SNOWRACER, url: assetUrl('models/snowracer.glb'), wheelRadius: SNOWRACER_WHEEL_RADIUS, maxSteer: SNOWRACER_MAX_STEER, seats: SNOWRACER_SEATS },
-  bus: { kind: KIND_BUS, url: assetUrl('models/bus.glb'), wheelRadius: BUS_WHEEL_RADIUS, maxSteer: BUS_MAX_STEER, seats: BUS_SEATS },
+  // Clear glass in the windscreen, the back window and the doors, so the driver and the riders are seen through it.
+  bus: { kind: KIND_BUS, url: assetUrl('models/bus.glb'), wheelRadius: BUS_WHEEL_RADIUS, maxSteer: BUS_MAX_STEER, seats: BUS_SEATS, glass: 0.4 },
   // Army green, whoever drives it.
   amv: { kind: KIND_AMV, url: assetUrl('models/amv.glb'), wheelRadius: AMV_WHEEL_RADIUS, maxSteer: AMV_MAX_STEER, seats: AMV_SEATS, paint: 0x5b6440, secondSteer: AMV_STEER_SHARES[1] },
   // Old white paint, as most of them wear, and clear glass, so the two in its cab are seen.

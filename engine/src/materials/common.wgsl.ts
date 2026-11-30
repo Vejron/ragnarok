@@ -101,13 +101,22 @@ const PI = 3.141592653589793;
 // Skinning matrices (bone world × inverse bind) of every skinned mesh drawn this frame.
 @group(0) @binding(4) var<storage, read> bones: array<mat4x4f>;
 
-// The object's model matrix, or for a skinned object the weighted blend of its vertex's bones.
+// How much of the last vertex skinned by \`modelMatrix\` follows bones the camera does not see
+// (\`SkinnedMesh.hiddenBones\`), 0 to 1.
+var<private> skinHidden: f32;
+
+// The object's model matrix, or for a skinned object the weighted blend of its vertex's bones. A bone
+// matrix carries whether the camera sees the bone in its first column's w: taken out into \`skinHidden\`.
 fn modelMatrix(object: Object, joints: vec4u, weights: vec4f) -> mat4x4f {
+  skinHidden = 0.0;
   if (object.misc.z == 0u) {
     return object.model;
   }
   let b = object.misc.z - 1u;
-  return bones[b + joints.x] * weights.x + bones[b + joints.y] * weights.y + bones[b + joints.z] * weights.z + bones[b + joints.w] * weights.w;
+  var m = bones[b + joints.x] * weights.x + bones[b + joints.y] * weights.y + bones[b + joints.z] * weights.z + bones[b + joints.w] * weights.w;
+  skinHidden = m[0].w;
+  m[0].w = 0.0;
+  return m;
 }
 
 // The inverse-transpose of the model's upper 3×3, up to scale: the cofactor matrix. Normals only need

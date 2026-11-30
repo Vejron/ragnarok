@@ -12,7 +12,7 @@ const RETAIN_FRAMES = 120
 
 /**
  * The skinning matrices of every skinned mesh drawn this frame (bone world × inverse bind), in one
- * storage buffer. Each mesh keeps its slice across frames so its object record does not change; the
+ * storage buffer, each with whether the camera sees its bone in the first column's w (`modelMatrix`). Each mesh keeps its slice across frames so its object record does not change; the
  * matrices themselves are rewritten every frame the mesh is drawn.
  */
 export class BoneTable {
@@ -49,6 +49,7 @@ export class BoneTable {
     if (slot.seen === frame) return slot.first
     slot.seen = frame
     const inverse = mesh.skeleton.inverseBind
+    const hidden = mesh.hiddenBones
     const d = this.data
     for (let b = 0; b < bones.length; b++) {
       const a = bones[b]!.matrixWorld
@@ -61,6 +62,9 @@ export class BoneTable {
         d[o + c * 4 + 2] = a[2]! * b0 + a[6]! * b1 + a[10]! * b2 + a[14]! * b3
         d[o + c * 4 + 3] = a[3]! * b0 + a[7]! * b1 + a[11]! * b2 + a[15]! * b3
       }
+      // The first column's w, nought in an affine matrix, carries whether the camera sees the bone
+      // (`SkinnedMesh.hiddenBones`): blended by the vertex's weights it is how much of the vertex is hidden.
+      d[o + 3] = hidden?.[b] ? 1 : 0
     }
     this.dirtyMin = Math.min(this.dirtyMin, slot.first)
     this.dirtyMax = Math.max(this.dirtyMax, slot.first + slot.count - 1)

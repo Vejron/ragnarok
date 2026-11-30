@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Quaternion, Vector3 } from '@ragnarok/engine'
+import { Quaternion, SkinnedMesh, Vector3 } from '@ragnarok/engine'
 import { describe, expect, it } from 'vitest'
 import { Character, Crowd, MAG_IN, parseCharacter } from '@/render/character'
 import { boxOf } from './helpers'
@@ -1036,6 +1036,100 @@ describe('Character’s gun handling', () => {
     expect(person.reload!).toBeCloseTo(0.9, 5)
     person.reloadOn(false)
     expect(person.reload).toBeNull()
+    c.dispose()
+  })
+})
+
+describe('Character seen from its own eyes', () => {
+  const stand = (person: Character, seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 60) person.update([0, 0.85, 0], 0, 0, 0, true, 1 / 60)
+  }
+  const skinned = (c: Crowd) => {
+    const meshes: SkinnedMesh[] = []
+    c.root.traverse((node) => {
+      if (node instanceof SkinnedMesh) meshes.push(node)
+    })
+    return meshes
+  }
+  const hides = (mesh: SkinnedMesh, bone: string) => mesh.hiddenBones?.[mesh.skeleton.bones.findIndex((b) => b.name === bone)] === 1
+  const where = (c: Crowd, name: string) => {
+    const at = new Vector3()
+    c.root.updateWorldMatrix(true, true)
+    c.root.getObjectByName(name)?.getWorldPosition(at)
+    return at
+  }
+
+  it('on foot shows only the forearms, the hands and what they hold, and the whole body again after', async () => {
+    const c = await crowd()
+    const person = new Character(c, 1)
+    person.held = ITEM_AK5
+    person.eyesInside = true
+    stand(person, 0.1)
+    const meshes = skinned(c)
+    expect(meshes.length).toBeGreaterThan(0)
+    for (const mesh of meshes) {
+      for (const bone of ['head', 'neck', 'chest', 'hips', 'thigh_L', 'shin_R', 'upper_arm_R', 'clavicle_L']) expect(hides(mesh, bone), `${mesh.name} ${bone}`).toBe(true)
+      for (const bone of ['forearm_L', 'hand_R', 'fingers_L', 'grip', 'muzzle_ak5']) expect(hides(mesh, bone), `${mesh.name} ${bone}`).toBe(false)
+    }
+    // The head is posed where it is, not folded away, so its shadow and lamp stay on it.
+    c.root.updateWorldMatrix(true, true)
+    expect(scaleOf(c.root.getObjectByName('neck')!.matrixWorld)).toBeGreaterThan(0.9)
+    person.eyesInside = false
+    stand(person, 0.1)
+    for (const mesh of meshes) expect(mesh.hiddenBones).toBeNull()
+    c.dispose()
+  })
+
+  it('sitting, hides only the head, as it always has', async () => {
+    const c = await crowd()
+    const person = new Character(c, 1)
+    person.eyesInside = true
+    for (let t = 0; t < 0.2; t += 1 / 60) person.seat(new Vector3(0, 1, 0), new Quaternion(), 0, 0, 1 / 60)
+    for (const mesh of skinned(c)) expect(mesh.hiddenBones).toBeNull()
+    c.root.updateWorldMatrix(true, true)
+    expect(scaleOf(c.root.getObjectByName('neck')!.matrixWorld)).toBeLessThan(0.01)
+    c.dispose()
+  })
+
+  it('holds a gun low and ready in the view rather than at the hip', async () => {
+    const c = await crowd()
+    c.groundAt = () => 0
+    const person = new Character(c, 1)
+    person.held = ITEM_AK5
+    stand(person, 1)
+    expect(person.raisedShown).toBeLessThan(0.05)
+    person.eyesInside = true
+    stand(person, 1)
+    expect(person.raisedShown).toBeGreaterThan(0.3)
+    expect(person.raisedShown).toBeLessThan(0.4)
+    // Nothing with sights in hand, nothing is brought up.
+    person.held = ITEM_BANDAGE
+    stand(person, 1)
+    expect(person.raisedShown).toBeLessThan(0.05)
+    c.dispose()
+  })
+
+  it('puts the eye behind the sights of the rifle as it comes up, near where the head is', async () => {
+    const c = await crowd()
+    c.groundAt = () => 0
+    const person = new Character(c, 1)
+    person.held = ITEM_AK5
+    person.eyesInside = true
+    stand(person, 1)
+    const forward = new Vector3(0, 0, -1)
+    const up = new Vector3(0, 1, 0)
+    // Held ready, the eye stays in the head.
+    expect(person.sightEye(forward, up)).toBeNull()
+    person.aiming = true
+    stand(person, 0.8)
+    const sights = person.sightEye(forward, up)!
+    expect(sights.share).toBeGreaterThan(0.95)
+    const muzzle = person.muzzle()!
+    // Behind the muzzle and over the bore, by the rifle's sights.
+    expect(sights.at.z - muzzle.z).toBeCloseTo(0.78, 3)
+    expect(sights.at.y - muzzle.y).toBeCloseTo(0.1, 3)
+    // Where an eye behind the stock would be: the head bone is the base of the skull, a little below and behind it.
+    expect(sights.at.distanceTo(where(c, 'head'))).toBeLessThan(0.3)
     c.dispose()
   })
 })

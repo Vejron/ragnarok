@@ -94,6 +94,26 @@ const WEAPON_MESH: Record<number, string> = {
   [ITEM_AT_RIFLE]: 'weapon_at_rifle',
 }
 /**
+ * Where the eye is behind each gun's sights when it is up at the eye, from its muzzle, metres, measured
+ * on the guns in build_character.py: how far back along the bore, how far over it, and how far to the
+ * gun's left (the Carl Gustaf's sight is on its left side). First person looks from here while aiming.
+ */
+const SIGHTS: Record<string, { back: number; up: number; left: number }> = {
+  // Over the top of the red dot, a hand's breadth behind it: the sight is a solid tube.
+  weapon_ak5: { back: 0.78, up: 0.1, left: 0 },
+  weapon_sniper: { back: 1.02, up: 0.08, left: 0 },
+  // Down the rib to the bead, high enough that the stock, dipping a little to the shoulder, stays under the eye.
+  weapon_shotgun: { back: 0.85, up: 0.07, left: 0 },
+  weapon_at_rifle: { back: 1.25, up: 0.09, left: 0 },
+  // At arm's length.
+  weapon_revolver: { back: 0.78, up: 0.03, left: 0 },
+}
+/**
+ * How far a gun is brought up towards the eye while it is not aimed, seen from its own eyes on foot: held
+ * low and ready in the bottom of the view rather than at the hip, out of it.
+ */
+const FIRST_PERSON_READY = 0.35
+/**
  * A gun's muzzle bone is `muzzle_<name>` and its magazine `weapon_<name>_mag`, which the build makes
  * for the guns that have them, with a loose copy in the left hand for a reload (`mag_<name>`).
  */
@@ -695,6 +715,8 @@ export class Character implements FarFigure {
   /** Aim held, and how far the item is up at the eye, 0 to 1. */
   private aimHeld = false
   private raised = 0
+  /** How far the gun is up while it is not aimed: `FIRST_PERSON_READY` seen from its own eyes, else 0. */
+  private ready = 0
   /** How far through a reload, 0 to 1, or null when not reloading; and how much its overlay counts. */
   private reloading: number | null = null
   private reloadShown = 0
@@ -733,8 +755,15 @@ export class Character implements FarFigure {
   private gibbed = false
   private readonly head: Node | null
   private headless = false
-  /** The camera is in its head (its own player looks in first person): the head is not drawn, the rest is. */
+  /**
+   * The camera is in its head (its own player looks in first person). Sitting, the head is not drawn and
+   * the rest is; on foot only the forearms, the hands and what they hold are (`ARMS_ONLY`), and the whole
+   * body still casts its shadow.
+   */
   eyesInside = false
+  /** Every skinned mesh of the model, worn or not, and whether they were last told to show only the arms. */
+  private readonly skinned: SkinnedMesh[] = []
+  private armsOnly = false
   /** The bone each limb hangs from, in `LIMB_*` bit order: left arm, right arm, left leg, right leg. */
   private readonly limbBones: (Node | null)[]
   /** The right hand, which holds the gun: kept its size when the right arm is gone. */
@@ -892,6 +921,9 @@ export class Character implements FarFigure {
       if (node.name.startsWith('body_') && !this.bodies.has(node.name) && !(node.parent?.name === node.name)) this.bodies.set(node.name, node)
     })
     for (const material of [this.outfit, this.kit, this.skin]) crowd.outfits.add(material)
+    this.object.traverse((node) => {
+      if (node instanceof SkinnedMesh) this.skinned.push(node)
+    })
     for (const node of this.bodies.values()) if (node.parent) this.bodyParents.set(node, node.parent)
     crowd.root.add(this.object)
     crowd.adjust(1)
@@ -1320,8 +1352,8 @@ export class Character implements FarFigure {
     const near = this.nearCamera()
     this.smooth(near, dt)
     this.head?.scale.setScalar(this.headless ? 0.001 : 1)
-    // From the neck down, so what was the head folds onto the top of the chest rather than up into the view.
-    this.neck?.scale.setScalar(this.eyesInside ? 0.001 : 1)
+    this.neck?.scale.setScalar(1)
+    this.showArmsOnly(this.eyesInside)
     this.hideLimbs()
     this.stepKick(dt)
     this.aim(dt)
@@ -1468,8 +1500,11 @@ export class Character implements FarFigure {
   private overlay(able: number, dt: number) {
     this.runReload(dt)
     const aimClip = AIM_CLIP[this.stance]
-    const upWanted = this.aimHeld && fillsHands(this.item) && aimClip !== null && this.actions.has(aimClip) && able > 0.5
-    this.raised = chase(this.raised, upWanted ? 1 : 0, upWanted ? RAISE_RATE : LOWER_RATE, dt)
+    const canRaise = fillsHands(this.item) && aimClip !== null && this.actions.has(aimClip) && able > 0.5
+    const upWanted = this.aimHeld && canRaise
+    // Seen from its own eyes on foot, a gun is held low and ready rather than at the hip, out of the view.
+    this.ready = this.armsOnly && canRaise && this.sights() ? FIRST_PERSON_READY : 0
+    this.raised = chase(this.raised, upWanted ? 1 : this.ready, upWanted || this.raised < this.ready ? RAISE_RATE : LOWER_RATE, dt)
     const reloadClip = this.reloading !== null ? RELOAD_CLIP[this.item] : undefined
     const progress = this.reloading ?? 0
     const reloadAction = reloadClip ? this.actions.get(reloadClip) : undefined
@@ -1885,6 +1920,7 @@ export class Character implements FarFigure {
     this.head?.scale.setScalar(this.headless ? 0.001 : 1)
     // From the neck down, so what was the head folds onto the top of the chest rather than up into the view.
     this.neck?.scale.setScalar(this.eyesInside ? 0.001 : 1)
+    this.showArmsOnly(false)
     this.hideLimbs()
     this.stepKick(dt)
     this.aim(dt)
@@ -2129,6 +2165,18 @@ export class Character implements FarFigure {
    * Shrinks each lost limb to nothing at its root bone. The gun is skinned to the right hand, so with
    * the right arm gone that hand is grown back to size: the gun stays, held at the shoulder.
    */
+  /**
+   * Seen from its own eyes on foot, only the forearms, the hands and what they hold are drawn
+   * (`SkinnedMesh.hiddenBones`): a body posed to be seen from behind folds and clips about an eye inside
+   * it. The lamp on its head is not drawn either, though its beam still shines.
+   */
+  private showArmsOnly(on: boolean) {
+    if (this.headlamp) this.headlamp.root.visible = !on
+    if (on === this.armsOnly) return
+    this.armsOnly = on
+    for (const mesh of this.skinned) mesh.hiddenBones = on ? armsOnlyMask(mesh) : null
+  }
+
   private hideLimbs() {
     this.limbBones.forEach((bone, i) => bone?.scale.setScalar(this.lostLimbs & (1 << i) ? 0.001 : 1))
     this.gunHand?.scale.setScalar(this.lostLimbs & LIMB_ARM_R ? 1000 : 1)
@@ -2432,6 +2480,26 @@ export class Character implements FarFigure {
     return this.item
   }
 
+  /** The sights of the gun in hand (`SIGHTS`), or undefined when it has none. */
+  private sights() {
+    const mesh = WEAPON_MESH[this.item]
+    return mesh === undefined ? undefined : SIGHTS[mesh]
+  }
+
+  /**
+   * Where the eye is behind the sights of the gun in hand, for a look along `forward` with `up` square
+   * to it (unit vectors), into `out`, and how far the gun is up at the eye beyond its ready hold, 0 to 1;
+   * null when nothing with sights is in hand or it is not up at all.
+   */
+  sightEye(forward: Vector3, up: Vector3, out = new Vector3()): { at: Vector3; share: number } | null {
+    const sights = this.sights()
+    const share = this.ready < 1 ? Math.max(0, (this.raised - this.ready) / (1 - this.ready)) : 0
+    if (!sights || share <= 0 || !this.muzzle(out)) return null
+    const left = SCRATCH.axis.crossVectors(up, forward)
+    out.addScaledVector(forward, -sights.back).addScaledVector(up, sights.up).addScaledVector(left, sights.left)
+    return { at: out, share }
+  }
+
   /** Where the gun in hand ends, in the world; null while hidden or when nothing is held that shoots. */
   muzzle(out = new Vector3()): Vector3 | null {
     const bone = this.muzzleBones.get(this.item)
@@ -2576,4 +2644,22 @@ export class Character implements FarFigure {
     }
     this.crowd.adjust(-1)
   }
+}
+
+/**
+ * The bones still seen from inside the head on foot: the forearms, the hands, and the grips and muzzles
+ * of what they hold. Cut at the elbow, a look straight down finds sleeves ending at the cuff rather than
+ * shoulders hanging in the air.
+ */
+const ARMS_ONLY = /^(forearm|hand|palm|fingers|thumb2?)_[LR]$|^grip|^muzzle_/
+
+/** Each skeleton's `hiddenBones` for showing only the arms (`ARMS_ONLY`), made once. */
+const armsOnlyMasks = new WeakMap<readonly Node[], Uint8Array>()
+
+/** Which of `mesh`'s bones are hidden when only the arms are drawn: all but `ARMS_ONLY`. */
+function armsOnlyMask(mesh: SkinnedMesh): Uint8Array {
+  const bones = mesh.skeleton.bones
+  let mask = armsOnlyMasks.get(bones)
+  if (!mask) armsOnlyMasks.set(bones, (mask = Uint8Array.from(bones, (bone) => (ARMS_ONLY.test(bone.name) ? 0 : 1))))
+  return mask
 }

@@ -39,7 +39,7 @@ The docs are in [docs/](docs/).
 - [DOORS.md](docs/DOORS.md): getting in and out of a car by its doors, which swing open, bailing out of one going fast, police and ambulance crews who are the same people in the car and out of it, and doors shot or crashed off
 - [KNOCKDOWN.md](docs/KNOCKDOWN.md): blasts, cars and ragdolls; every death a ragdoll thrown by the blow, with joint limits, that loses limbs and freezes where it lies
 - [CAR-INTERIORS.md](docs/CAR-INTERIORS.md): what a car looks like from its seats: a lining that is the backs of its own body, drawn only from close up, a steering wheel that turns, instruments and a mirror
-- [FIRST-PERSON.md](docs/FIRST-PERSON.md): first person everywhere (B): from the eyes on foot, from the seat in a vehicle, through the sight at a gun, with shots and bricks going where the crosshair is
+- [FIRST-PERSON.md](docs/FIRST-PERSON.md): first person everywhere (B): from the eyes on foot with only the hands and what they hold drawn, aiming down the sights, from the seat in a vehicle, through the sight at a gun, with shots and bricks going where the crosshair is
 - [GHOSTS.md](docs/GHOSTS.md): coming back from death as a flying shadow that takes shape again, never right beside an enemy
 - [SWIMMING.md](docs/SWIMMING.md): swimming, diving where you look, holding your breath and drowning
 - [ZOMBIES.md](docs/ZOMBIES.md): zombies that rise in hordes at night, shamble after you and claw, and can be shot apart limb by limb

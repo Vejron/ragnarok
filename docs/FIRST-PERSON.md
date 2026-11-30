@@ -14,8 +14,27 @@ along the look (`Game.aimCamera`, through `Scene.scopeFrom`). The rest works as 
 - a scope still zooms;
 - the camera still follows a golf ball or a thrown disc.
 
-Holding aim narrows the view, but the gun is not brought up to the eye as it is behind the shoulder
-(`Character.aiming` stays off): from the eye the raised gun and the hands filled the screen.
+A gun with sights (`SIGHTS` in `render/character.ts`) is held low and ready at the bottom of the view,
+`FIRST_PERSON_READY` of the way up to the eye, rather than at the hip where it is out of sight. Holding
+aim brings it the rest of the way up with the same aim overlay as behind the shoulder. As it comes up the
+eye moves from the head to behind the sights (`Character.sightEye`, `Game.behindSights`). Each gun's
+eye is a distance back from its muzzle along the look and a height over its bore, measured on the guns
+in `build_character.py`:
+
+| Gun | Back from the muzzle (m) | Over the bore (m) | Where |
+|---|---|---|---|
+| Ak 5 | 0.78 | 0.10 | Over the top of the red dot: in the model it is a solid tube that cannot be looked through. |
+| Shotgun | 0.85 | 0.07 | Down the rib to the bead, high enough to clear the stock as it dips to the shoulder. |
+| Revolver | 0.78 | 0.03 | At arm's length. |
+| Psg 90, anti-tank rifle | 1.02, 1.25 | 0.08, 0.09 | Rarely used: aiming with them looks down the scope instead. |
+
+The Carl Gustaf has no sight eye. Its shoulder pose does not hold the tube level, so a fixed offset from
+its muzzle missed its sight. It is raised as before, and the eye stays in the head.
+
+The server shoots from the head's eye along the look, and the eye behind the sights is some 10 cm above
+it. Looking parallel to that ray, the shot would land 10 cm under the crosshair at every range. So the
+view from the sights turns a little, onto what the eye's ray meets (or a point `SIGHT_CONVERGE`, 300 m,
+out). The middle of the screen is then where the round goes, as for a mounted gun's reticle.
 
 Lying down, the eye is over the head at the front of the body (`PRONE_EYE_AHEAD`), with the arms and
 the gun in view ahead. This needed a fix that goes beyond first person. The crawl clips lie face down
@@ -26,10 +45,25 @@ left from where the feet were drawn. Now the body is drawn `LIE_BACK` (0.8 m) fu
 centre. The eye is over the head, on the server (`eye_offset`, `Player::eye`) and the client
 (`Game.eyeAt`), so shots, bricks, thrown arcs and the camera all start at the head.
 
-The soldier is still drawn, but from the neck up it is folded away (`Character.eyesInside` scales the
-neck bone to nothing). Looking down shows the arms, the body and what the hands hold. The neck
-folds onto the top of the chest rather than the head shrinking to a point, which left spikes from the
-collar into the view.
+On foot, only the forearms, the hands and what they hold are drawn (`ARMS_ONLY`). The clips pose the
+body to be seen from behind, and an eye inside it saw it fold and clip: the chest twisting to the aim,
+the shoulders and collar rising into the view, legs striding below. The whole body still casts its shadow,
+and shows in the water's mirror image. The cut is at the elbow, so a look straight down finds sleeves
+ending at the cuff rather than shoulders hanging in the air. The headlamp is not drawn either, but its
+beam still shines from the head.
+
+The hiding is done on the GPU, per bone (`SkinnedMesh.hiddenBones`). The bone table writes whether a bone
+is hidden into the w of its matrix's first column, which is nought in an affine matrix
+(`BoneTable.sync`). Blended by the vertex's weights it is how much of the vertex is hidden
+(`skinHidden` in `common.wgsl.ts`). The vertex stage moves a vertex mostly on hidden bones to the eye
+(`frame.cameraPos`). Every triangle it is part of then lies in a plane through the eye, is seen edge on
+and covers nothing. Nothing is discarded, so the tiled GPU keeps its hidden-surface removal for the
+character's pipelines. The shadow passes take the flag out of the matrix and draw it all, and so does the
+mirror image's pass.
+
+In a seat the soldier is drawn whole but for the head, which is folded away from the neck
+(`Character.eyesInside` scales the neck bone to nothing): sitting still, the body barely moves, and the
+legs and the arms on the wheel help place the eye in the cab.
 
 **In a seat** each camera rig (`cameras.ts`) has a first-person view.
 
@@ -79,3 +113,6 @@ On foot the client draws no blocked-shot mark in first person, since the eye's l
 - `gunnery::tests::in_first_person_a_gunner_lays_the_gun_from_its_sights_eye`
 - `combat::tests::lying_down_a_soldier_sees_and_shoots_from_the_head_at_the_front_of_their_body`
 - `seats.spec.ts`: the driver's view turning with the car, a gun's sight eye, and a sealed hull's hatch.
+- `character.spec.ts`, "Character seen from its own eyes": only the forearms, hands and gun shown on foot, the
+  head alone hidden sitting, the gun held ready, and the eye behind the rifle's sights.
+- `engine/test/bones.test.ts`: the bone table carries the hidden flag and leaves the matrix otherwise as it was.
