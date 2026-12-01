@@ -419,7 +419,11 @@ taken over the laser's: a building tagged with either keeps the roof the laser s
 `assemble.rs`), but the roof is moved up or down whole, its walls stretched under it, until its top
 or its eaves stand where the tags say. Along Bofinksvägen in Umeå the laser had the two-storey terraces'
 flat roofs at 5.3 m, too low for a second row of windows. The import prints how many were moved and
-by how much (`stood at the height the map gives them`). Where the laser
+by how much (`stood at the height the map gives them`). A `height` is only believed when the
+`building:levels` beside it can explain it (`levels_band`: from 2.2 m a storey to the eaves of that
+many storeys under a 4 m roof): two storeys do not make 16 m, nor one storey 8 m, as some Umeå houses
+are tagged. Such a `height` is dropped for the storeys (`Tagged::Slipped`), and a laser roof that
+stands within what the storeys allow is then left as measured instead of being moved. Where the laser
 has too few returns over a building for a roof (a roof too dark to answer, or newer than the flight)
 and the map gives it no height, it is a box of the height those few show instead of the guess
 (`glimpsed` in `assemble.rs`): the height half of them lie under, 12 m at most, and at least a

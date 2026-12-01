@@ -197,25 +197,41 @@ pub enum Tagged {
     Top(f64),
     /// Its `building:levels`: the eaves stand that many storeys (`STOREY`) over the plinth (`PLINTH`).
     Eaves(f64),
+    /// Its `building:levels` where its `height` is more than that many storeys can explain: the eaves
+    /// as `Eaves`, but a laser roof within what the storeys allow is the better number and stays.
+    Slipped(f64),
 }
 
 impl Tagged {
-    /// What `way`'s tags say of its height: `height` before `building:levels`, as OpenStreetMap has it.
+    /// What `way`'s tags say of its height: `height` before `building:levels`, as OpenStreetMap has it,
+    /// unless the two disagree (see `levels_band`): a `height` that no number of storeys can explain is a
+    /// mapper's slip, and the storeys are the likelier number.
     fn of(way: &Way) -> Option<Tagged> {
         let tag = |key: &str| way.tags.get(key).map(String::as_str);
+        let levels = tag("building:levels").and_then(parse_metres);
+        let eaves = levels.map(|levels| Tagged::Eaves((levels * STOREY + PLINTH).min(200.0)));
         if let Some(height) = tag("height").and_then(parse_metres) {
-            return Some(Tagged::Top(height.min(200.0)));
+            return match levels {
+                Some(levels) if !levels_band(levels).contains(&height) => eaves.map(|eaves| Tagged::Slipped(eaves.boxed())),
+                _ => Some(Tagged::Top(height.min(200.0))),
+            };
         }
-        let levels = tag("building:levels").and_then(parse_metres)?;
-        Some(Tagged::Eaves((levels * STOREY + PLINTH).min(200.0)))
+        eaves
     }
 
     /// How tall the building stands as a box with a flat roof, metres.
     fn boxed(self) -> f64 {
         match self {
-            Tagged::Top(y) | Tagged::Eaves(y) => y,
+            Tagged::Top(y) | Tagged::Eaves(y) | Tagged::Slipped(y) => y,
         }
     }
+}
+
+/// The tops (metres over the floor) a building of `levels` storeys can have: from each storey at its
+/// lowest (`STOREY_LOWEST`) to the eaves of `levels` storeys under the steepest roof (`MAX_RISE`).
+/// Beyond that, the `height` or the `building:levels` tag is wrong, and the laser says which.
+fn levels_band(levels: f64) -> std::ops::RangeInclusive<f64> {
+    levels * STOREY_LOWEST..=levels * STOREY + PLINTH + MAX_RISE
 }
 
 /// Height in metres: what the map says (`Tagged`), else a varied 6–12 m so blocks of untagged
@@ -261,6 +277,8 @@ const SMALL_HOUSE: f64 = 40.0;
 /// One storey, the plinth under them, and the steepest roof (rise per run), in metres.
 const STOREY: f64 = 3.0;
 const PLINTH: f64 = 0.5;
+/// The least a storey adds to a building's top, metres: below it the `height` is too low for its levels.
+const STOREY_LOWEST: f64 = 2.2;
 const STEEPEST: f64 = 0.8;
 /// Highest a roof rises over its eaves, metres.
 const MAX_RISE: f64 = 4.0;
@@ -667,8 +685,9 @@ fn assemble(frame: Frame, half: f64, tile_size: f64, mask: Option<&std::collecti
             let eaves = roofs.iter().flatten().map(|&v| f64::from(tile.collision.vertices[v as usize][1]) / 100.0).fold(f64::INFINITY, f64::min);
             let dy = match tagged {
                 Tagged::Top(top) => floor + top - parts.top,
-                Tagged::Eaves(at) if eaves.is_finite() => floor + at - eaves,
-                Tagged::Eaves(_) => 0.0,
+                Tagged::Slipped(at) if levels_band(((at - PLINTH) / STOREY).round()).contains(&(parts.top - floor)) => 0.0,
+                Tagged::Eaves(at) | Tagged::Slipped(at) if eaves.is_finite() => floor + at - eaves,
+                Tagged::Eaves(_) | Tagged::Slipped(_) => 0.0,
             };
             lift(&mut tile.collision.vertices[vertices..], floor, dy);
             parts.top += dy;
@@ -4410,6 +4429,17 @@ mod tests {
         assert_eq!(built(Tagged::of(&way(&[("building", "terrace"), ("building:levels", "2")]))), (650, 850, 0, ROOF_GABLE));
         // A height: the top of the roof there.
         assert_eq!(built(Tagged::of(&way(&[("building:levels", "2"), ("height", "10")]))), (800, 1000, 0, ROOF_GABLE));
+    }
+
+    #[test]
+    fn a_height_no_number_of_levels_explains_gives_way_to_the_levels_and_to_a_laser_roof_that_fits_them() {
+        let way = |tags: &[(&str, &str)]| Way { id: 3, tags: tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), geometry: vec![] };
+        // Two storeys cannot make 16 m, nor one storey 8 m: the levels are what is left.
+        assert_eq!(Tagged::of(&way(&[("building:levels", "2"), ("height", "16")])), Some(Tagged::Slipped(6.5)));
+        assert_eq!(building_height(&way(&[("building:levels", "1"), ("height", "8")])), 3.5);
+        // A height inside what the levels allow stands, and so does one with no levels beside it.
+        assert_eq!(Tagged::of(&way(&[("building:levels", "2"), ("height", "9")])), Some(Tagged::Top(9.0)));
+        assert_eq!(Tagged::of(&way(&[("height", "16")])), Some(Tagged::Top(16.0)));
     }
 
     #[test]
