@@ -8,6 +8,7 @@ anyhow.workspace = true
 bevy_ecs = { version = "0.20", default-features = false, features = ["std"] }
 bytes = "1"
 certon = "0.3"
+h3-datagram = "0.0.2"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 rmp-serde.workspace = true
 salvo = { version = "1.0.1", features = ["quinn", "acme", "serve-static"] }

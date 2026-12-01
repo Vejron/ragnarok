@@ -3935,6 +3935,7 @@ dependencies = [
  "bevy_ecs",
  "bytes",
  "certon",
+ "h3-datagram",
  "rcgen",
  "rmp-serde",
  "salvo",

@@ -32,7 +32,28 @@ fn round_trip(update: &Update) -> Update {
 fn every_component_has_its_own_bit_in_wire_order() {
     let ids: Vec<u8> = schema().iter().map(|component| component.id).collect();
     assert!(ids.windows(2).all(|pair| pair[0] < pair[1]), "listed in ascending wire-id order: {ids:?}");
-    assert!(ids.iter().all(|&id| id < 31), "bit 31 is CLEARED");
+    assert!(ids.iter().all(|&id| u64::from(id) < u64::from(CLEARED.trailing_zeros())), "CLEARED has the bit above them all");
+}
+
+/// The bytes MessagePack spends on `mask`: a positive fixint is one.
+fn mask_bytes(mask: u64) -> usize {
+    let bytes = encode(&mask);
+    assert_eq!(bytes.len(), match mask { 0..0x80 => 1, 0x80..0x100 => 2, 0x100..0x1_0000 => 3, 0x1_0000..0x1_0000_0000 => 5, _ => 9 });
+    bytes.len()
+}
+
+#[test]
+fn a_soldier_running_and_aiming_and_a_driven_car_spend_one_byte_on_their_masks() {
+    let standing = Replicated { look: Some(Look { pitch: 0 }), ..soldier(0, 0) };
+    let running = Replicated { look: Some(Look { pitch: -80 }), motion: Some(Motion { vy: 120, knock_x: 0, knock_z: 0 }), flags: Some(Flags { flags: 0, stance: 0, held: 2 }), ..soldier(45, 300) };
+    let update = running.update(5, Some(&standing)).unwrap();
+    assert_eq!(update.set(), standing.mask() & !(1 << Kind::ID), "everything but its kind changed");
+    assert_eq!(mask_bytes(update.set()), 1);
+    let mut driven = tank(30, 0);
+    driven.orientation = Some(Orientation { qx: 10, qy: 1180, qz: -4 });
+    driven.steer = Some(Steer { steer: 40, throttle: 127, spin: 0 });
+    let update = driven.update(9, Some(&tank(0, 0))).unwrap();
+    assert_eq!(mask_bytes(update.set()), 1);
 }
 
 #[test]
@@ -83,7 +104,7 @@ fn anyone_but_the_owner_is_told_everything_but_the_owners_components() {
     let own = Replicated { vitals: Some(Vitals { hp: 40, progress: 0, spent: 0, winded: 0, parts: [50, 40, 40, 0, 40], down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }), hotbar: Some(Hotbar::default()), drive: Some(Drive::default()), ..tank(0, 0) };
     assert_eq!(own.public(), tank(0, 0));
     let owned: Vec<&str> = schema().iter().filter(|component| component.owner).map(|component| component.name).collect();
-    assert_eq!(owned, ["vitals", "hotbar", "drive"]);
+    assert_eq!(owned, ["drive", "vitals", "hotbar"]);
 }
 
 #[test]
@@ -180,7 +201,7 @@ fn ts_type(rust: &str) -> String {
 /// shared` rewrites it.
 fn components_ts() -> String {
     let mut out = String::from("// GENERATED from crates/shared/src/replicated.rs by its tests. Do not edit: change the Rust and\n// run `UPDATE_PARITY=1 cargo test -p shared`. What each component means is documented there.\n\n");
-    out += &format!("/** Bit 31 of an update's `set` mask: a `cleared` mask follows it. */\nexport const CLEARED = {CLEARED}\n\n");
+    out += &format!("/** Bit 52 of an update's `set` mask: a `cleared` mask follows it. */\nexport const CLEARED = {CLEARED}\n\n");
     let units: Vec<String> = UNITS.iter().map(|unit| format!("'{unit}'")).collect();
     out += &format!("/** What a field's integer counts (`UNITS` in the Rust): how the client turns it into its own units, and blends it. */\nexport type Unit = {}\n\n", units.join(" | "));
     for (name, fields) in STRUCTS {

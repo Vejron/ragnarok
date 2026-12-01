@@ -403,7 +403,8 @@ messages! {
     [C_HANDS] ClientHands { lx: i16, ly: i16, lz: i16, rx: i16, ry: i16, rz: i16, flags: u8 }
 
     /// A tap on the delivery phone (DELIVERY.md): `action` is `PHONE_ACCEPT` to take job `job` off the
-    /// board, or `PHONE_CANCEL` to give it back before its parcel is fetched.
+    /// board, `PHONE_CANCEL` to give it back before its parcel is fetched, or `PHONE_ORDER` to buy a
+    /// vehicle of kind `job` at the dealer the player stands by (DEALERS.md).
     #[derive(Copy, Eq)]
     [C_PHONE] Phone { action: u8, job: u32 }
 
@@ -412,9 +413,6 @@ messages! {
     /// development): a page whose world or build differs must reload rather than play.
     [S_WELCOME] Welcome { version: u8, id: u32, tick_rate: u8, snapshot_every: u8, world_hash: u32, build: u32 }
 
-    /// Something that just happened, for drawing; `x, y, z` is where it ended. A rifle shot is a tracer
-    /// from the shooter's own position to there; a rocket or a wreck is a burst at there (the shooter is
-    /// 0 for a wreck with no culprit).
     /// Where a round met vehicle `vehicle`'s armour and what it left there (`MARK_*`): the point in the
     /// vehicle's own frame (+X right, +Y up, -Z forward) and the way the round was going in that frame,
     /// as a unit vector times 127. In the vehicle's frame, so the client puts it on the vehicle as it
@@ -453,7 +451,8 @@ messages! {
     [S_KILL] Kill { killer: u32, victim: u32, weapon: u8, killer_kills: u16, victim_deaths: u16, style: u8, yaw: i16 as mrad, power: u8 as fifth }
 
     /// `held` is the seconds they have carried the backpack (BACKPACK.md), 0 where there is none, and
-    /// `cash` what they have earned delivering (DELIVERY.md).
+    /// `cash` what they have to spend: `STARTING_CASH` on joining, plus what they have earned
+    /// delivering (DELIVERY.md), less what they have bought (DEALERS.md).
     #[derive(Eq)]
     [] Score { id: u32, kills: u16, deaths: u16, held: u16, cash: u32 }
 
@@ -587,16 +586,6 @@ messages! {
     #[derive(Eq)]
     [S_HEALED] Healed { tiles: Vec<HealedTile> }
 
-    /// Sent on a reliable stream to the one player it is about, once per tick per `(role, kind)` with
-    /// the amounts summed. `role` is `HIT_*`: dealt (you hurt something) or taken (something hurt you
-    /// or your vehicle); `kind` is `HIT_*` too; `amount` is the health lost; `weapon` is `WEAPON_*`. For
-    /// a taken hit `bearing` is the yaw (0 faces -Z, as for a look) from you towards where it came
-    /// from, if it came from anywhere. `(x, y, z)` is about where the thing hit is, chest height for a
-    /// soldier, and `target` is its id, so clients can show a number and a flash on it.
-    /// Sent on a reliable stream to whoever fired a round that met a vehicle's armour (`role`
-    /// `HIT_DEALT`), and to its crew (`HIT_TAKEN`): what the armour made of it (`ARMOR_*`), the parts it
-    /// hurt and the ones it finished off (bits by `armor::Part::slot`), and the seats whose occupant it
-    /// killed (bits by seat). `(x, y, z)` is where it struck, so the shooter's callout can sit there.
     /// Sent on a reliable stream with each snapshot to the players near any: the marks rounds left on
     /// vehicles' armour since the last, as of `tick`, so they are drawn when the picture gets there.
     #[derive(Eq)]
@@ -651,9 +640,19 @@ messages! {
     #[derive(Copy, Eq)]
     [S_DELIVERED] Delivered { by: u32, courier: u32, job: u32, pay: u32, cash: u32 }
 
+    /// Sent on a reliable stream to whoever fired a round that met a vehicle's armour (`role`
+    /// `HIT_DEALT`), and to its crew (`HIT_TAKEN`): what the armour made of it (`ARMOR_*`), the parts it
+    /// hurt and the ones it finished off (bits by `armor::Part::slot`), and the seats whose occupant it
+    /// killed (bits by seat). `(x, y, z)` is where it struck, so the shooter's callout can sit there.
     #[derive(Eq)]
     [S_ARMOR] Armor { role: u8, vehicle: u32, result: u8, hurt: u8, gone: u8, killed: u8, x: i32 as cm, y: i32 as cm, z: i32 as cm }
 
+    /// Sent on a reliable stream to the one player it is about, once per tick per `(role, kind)` with
+    /// the amounts summed. `role` is `HIT_*`: dealt (you hurt something) or taken (something hurt you
+    /// or your vehicle); `kind` is `HIT_*` too; `amount` is the health lost; `weapon` is `WEAPON_*`. For
+    /// a taken hit `bearing` is the yaw (0 faces -Z, as for a look) from you towards where it came
+    /// from, if it came from anywhere. `(x, y, z)` is about where the thing hit is, chest height for a
+    /// soldier, and `target` is its id, so clients can show a number and a flash on it.
     #[derive(Eq)]
     [S_HIT] Hit { role: u8, kind: u8, amount: u8, weapon: u8, bearing: Option<i16> as mrad, x: i32 as cm, y: i32 as cm, z: i32 as cm, target: u32 }
 

@@ -76,9 +76,9 @@ describe('codec', () => {
             drive: { vx: 120, vy: -5, vz: -2500, wx: 30, wy: -400, wz: 15, steer: 250, spin: -600 },
           },
         },
-        { id: 12, cleared: 1 << 12, set: {} },
+        { id: 12, cleared: 1 << 22, set: {} },
         // Someone sitting in the tank: no longer anywhere, but in their seat, looking about.
-        { id: 13, cleared: 1 << 0 | 1 << 2, set: { heading: { yaw: 900 }, flags: { flags: 4, stance: 0, held: 0 }, seated: { vehicle: 12, seat: 1, step: 0 }, look: { pitch: -60 } } },
+        { id: 13, cleared: 1 << 0 | 1 << 3, set: { heading: { yaw: 900 }, flags: { flags: 4, stance: 0, held: 0 }, seated: { vehicle: 12, seat: 1, step: 0 }, look: { pitch: -60 } } },
       ],
       removed: [3, 11],
       shots: [

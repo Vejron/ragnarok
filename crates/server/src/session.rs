@@ -5,6 +5,7 @@ use crate::game::{Command, Outgoing};
 use crate::netem::{DelayQueue, NetemConfig};
 use crate::profile::Profile;
 use bytes::Bytes;
+use h3_datagram::datagram_handler::SendDatagramError;
 use salvo::prelude::*;
 use shared::consts::*;
 use shared::protocol::*;
@@ -127,8 +128,23 @@ async fn writer_ended(writer: &mut Option<tokio::task::JoinHandle<&'static str>>
 struct Tally {
     datagrams_in: u64,
     datagrams_out: u64,
+    /// Datagrams dropped as too big for the path as QUIC knew it then.
+    too_large: u64,
     inputs_shed: u64,
     reliable: u64,
+}
+
+/// Whether a datagram send that went `result` ends the session. One too big for the path as QUIC knows
+/// it then is only dropped and counted, as a lost one would be: the next snapshot says the same.
+fn send_ends_session(result: Result<(), SendDatagramError>, tally: &mut Tally) -> bool {
+    match result {
+        Ok(()) => false,
+        Err(SendDatagramError::TooLarge { .. }) => {
+            tally.too_large += 1;
+            false
+        }
+        Err(_) => true,
+    }
 }
 
 pub struct Transport {
@@ -272,7 +288,7 @@ impl Transport {
                         tally.datagrams_out += 1;
                         if netem {
                             delayed_out.push(bytes, Instant::now());
-                        } else if sender.send_datagram(bytes).is_err() {
+                        } else if send_ends_session(sender.send_datagram(bytes), &mut tally) {
                             break 'session "datagram send failed";
                         }
                     }
@@ -296,7 +312,7 @@ impl Transport {
                         break 'session "idle";
                     }
                     while let Some(bytes) = delayed_out.pop_due(now) {
-                        if sender.send_datagram(bytes).is_err() { break 'session "datagram send failed"; }
+                        if send_ends_session(sender.send_datagram(bytes), &mut tally) { break 'session "datagram send failed"; }
                     }
                     while let Some(bytes) = delayed_in.pop_due(now) {
                         incoming.push(bytes);
@@ -341,7 +357,7 @@ impl Transport {
                         let pong = Bytes::from(encode(&Pong { tag: S_PONG, nonce }));
                         if netem {
                             delayed_out.push(pong, Instant::now());
-                        } else if sender.send_datagram(pong).is_err() {
+                        } else if send_ends_session(sender.send_datagram(pong), &mut tally) {
                             break 'session "datagram send failed";
                         }
                     }
@@ -352,8 +368,8 @@ impl Transport {
         if let Some(writer) = writer {
             writer.abort();
         }
-        let Tally { datagrams_in, datagrams_out, inputs_shed, reliable } = tally;
-        tracing::info!(id, reason, seconds = started.elapsed().as_secs(), datagrams_in, datagrams_out, inputs_shed, reliable, "session ended");
+        let Tally { datagrams_in, datagrams_out, too_large, inputs_shed, reliable } = tally;
+        tracing::info!(id, reason, seconds = started.elapsed().as_secs(), datagrams_in, datagrams_out, too_large, inputs_shed, reliable, "session ended");
         Ok(())
     }
 }

@@ -48,7 +48,7 @@ pub use crate::vehicles::ambulance::*;
 pub use crate::vehicles::police_van::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 108;
+pub const PROTOCOL_VERSION: u8 = 109;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -204,8 +204,11 @@ pub const PLAYER_COLOR_COUNT: u8 = 12;
 pub const MAX_SPAWNS: usize = 5;
 /// Longest player name, in characters.
 pub const MAX_NAME_CHARS: usize = 16;
-/// Datagrams above this size are dropped unread. Stays under a typical QUIC datagram MTU.
-pub const MAX_PACKET: usize = 1200;
+/// The largest datagram either side sends, bytes; bigger ones are dropped unread. QUIC starts every
+/// connection at a 1200-byte packet and only grows it once path MTU discovery has probed (and never on
+/// some VPN and mobile paths), and its header, the AEAD tag and the datagram and WebTransport framing
+/// take about 50 of those 1200, so a snapshot filled to this still fits the smallest path.
+pub const MAX_PACKET: usize = 1100;
 /// A player is sent the entities, vehicles and effects within this many metres of their soldier
 /// (measured on the ground plane), and keeps them until they are `INTEREST_HYSTERESIS` further out,
 /// so something at the edge does not flicker in and out.

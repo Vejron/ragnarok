@@ -10,8 +10,11 @@
 //!
 //! - `set` is a bit mask of the components whose fields follow, in wire-id order, each component's
 //!   fields one after another (no array of their own).
-//! - Bit 31 of `set` (`CLEARED`) says a `cleared` mask follows: the components the entity no longer
+//! - Bit 52 of `set` (`CLEARED`) says a `cleared` mask follows: the components the entity no longer
 //!   has, such as a repaired hull's `damage` or a turret shot off.
+//! - MessagePack writes a mask in as few bytes as its value needs (1 under bit 7, 3 under bit 16, 5 under
+//!   bit 32), so the components that change in most snapshots have the lowest ids: a moving soldier's
+//!   or vehicle's update spends one byte on its mask.
 //! - A `diff` component is sent as the difference from the receiver's baseline when that baseline
 //!   has it, and whole when it does not: its fields widened to `i32` either way. Both sides know which,
 //!   since both hold the baseline.
@@ -25,8 +28,9 @@ use std::borrow::Borrow;
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Bit 31 of an update's `set` mask: a `cleared` mask follows it.
-pub const CLEARED: u32 = 1 << 31;
+/// Bit 52 of an update's `set` mask: a `cleared` mask follows it. The highest bit a client's JavaScript
+/// number holds exactly, so components can have ids up to 51.
+pub const CLEARED: u64 = 1 << 52;
 
 /// What every component can do on the wire. Made by `replicated!`; nothing implements it by hand.
 pub trait Component: Clone + PartialEq {
@@ -198,16 +202,16 @@ macro_rules! replicated {
         pub struct Update {
             pub id: u32,
             /// Bits of the components it no longer has.
-            pub cleared: u32,
+            pub cleared: u64,
             $( pub $field: Option<<$Name as Component>::Wire>, )*
         }
 
         /// Bits of the `[owner]` components.
-        pub const OWNER_MASK: u32 = 0 $( | if <$Name as Component>::OWNER { 1 << <$Name as Component>::ID } else { 0 } )*;
+        pub const OWNER_MASK: u64 = 0 $( | if <$Name as Component>::OWNER { 1 << <$Name as Component>::ID } else { 0 } )*;
 
         impl Replicated {
             /// Bits of the components it has.
-            pub fn mask(&self) -> u32 {
+            pub fn mask(&self) -> u64 {
                 0 $( | if self.$field.is_some() { 1 << <$Name as Component>::ID } else { 0 } )*
             }
 
@@ -248,7 +252,7 @@ macro_rules! replicated {
 
         impl Update {
             /// Bits of the components it sets, with `CLEARED` when any are cleared.
-            pub fn set(&self) -> u32 {
+            pub fn set(&self) -> u64 {
                 let set = 0 $( | if self.$field.is_some() { 1 << <$Name as Component>::ID } else { 0 } )*;
                 if self.cleared != 0 { set | CLEARED } else { set }
             }
@@ -283,7 +287,7 @@ macro_rules! replicated {
                     }
                     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Update, A::Error> {
                         let id = next(&mut seq)?;
-                        let set: u32 = next(&mut seq)?;
+                        let set: u64 = next(&mut seq)?;
                         let cleared = if set & CLEARED != 0 { next(&mut seq)? } else { 0 };
                         let has = |id: u8| set & (1 << id) != 0;
                         Ok(Update {
@@ -323,15 +327,15 @@ replicated! {
     /// Its facing, milliradians, 0 facing -Z.
     Heading { yaw: i16 as mrad }
 
-    diff 2 motion
+    diff 2 look
+    /// How far a soldier on foot, or a rider whose crew show, looks up (+) or down, milliradians; their
+    /// `heading` is where they look about, in the world.
+    Look { pitch: i16 as mrad }
+
+    diff 3 motion
     /// What a predicted soldier resumes from: vertical speed, and the slide a car's knock left
     /// them in, cm/s.
     Motion { vy: i16 as cm, knock_x: i16 as cm, knock_z: i16 as cm }
-
-    set 3 flags
-    /// `FLAG_*` bits, the `STANCE_*`, and the item in a soldier's hands (`ITEM_*`, 0 for none), so others
-    /// can draw it. A vehicle has it only while its lamps (`FLAG_LAMP`) or its siren (`FLAG_SIREN`) are on, or once it is a wreck (`FLAG_WRECKED`).
-    Flags { flags: u8, stance: u8, held: u8 }
 
     diff 4 orientation
     /// A vehicle's chassis as the x, y, z of a unit quaternion scaled by 32767, `w >= 0`.
@@ -344,61 +348,18 @@ replicated! {
     /// spin, 0..=255 of wholly (a rear-driven car floored), so every client sees the smoke of a burnout.
     Steer { steer: i8 as axis, throttle: i8 as axis, spin: u8 as byte }
 
-    set 6 turret
-    /// A gun on a mount, as it is drawn: the turret's yaw (+ turns left) and the barrel's elevation (+ is
-    /// up), both in the hull's frame; the shots fired, modulo 256, so a client sees a new one as a change;
-    /// a field mortar's range dial; how hot a machine gun's barrel is; and `TURRET_*` flags.
-    Turret { yaw: i16 as mrad, pitch: i16 as mrad, shots: u8, range: u16 as dm, heat: u8 as byte, flags: u8 }
+    set 6 flags
+    /// `FLAG_*` bits, the `STANCE_*`, and the item in a soldier's hands (`ITEM_*`, 0 for none), so others
+    /// can draw it. A vehicle has it only while its lamps (`FLAG_LAMP`) or its siren (`FLAG_SIREN`) are on, or once it is a wreck (`FLAG_WRECKED`).
+    Flags { flags: u8, stance: u8, held: u8 }
 
-    set 7 limbs
-    /// The limbs a soldier has lost (`LIMB_*`, low four bits) and the stumps that still bleed (the same
-    /// bits above `LIMB_BLEED_SHIFT`). Absent while whole.
-    Limbs { lost: u8 }
+    set 7 drive [owner]
+    /// The exact motion of a vehicle, which its pose does not carry, for its driver's prediction:
+    /// velocity, cm/s; angular velocity about the world axes, mrad/s; the front wheels' angle, mrad,
+    /// + is right; and the yaw rate a tank has ramped to, mrad/s, + is clockwise.
+    Drive { vx: i16 as cm, vy: i16 as cm, vz: i16 as cm, wx: i16 as mrad, wy: i16 as mrad, wz: i16 as mrad, steer: i16 as mrad, spin: i16 as mrad }
 
-    set 8 thrust
-    /// What is left of a Roadster's air, a hen's wings' stamina or a drone's battery, 0..=255 of full,
-    /// and the `THRUST_*` flags: the nozzles firing, a hen's glide or lift, a drone still linked.
-    Thrust { air: u8 as byte, flags: u8 }
-
-    set 9 arms
-    /// A plane's pilot weapons and engine, as drawn and shown on the crew's gauges: the forward guns'
-    /// rounds modulo 256 (the left gun fires the even ones), the heat of both sets of guns (they jam at
-    /// 255), the bombs on the rack, and `ARMS_*` flags. A hen sends its clutch of eggs as `bombs`.
-    Arms { shots: u8, heat: u8 as byte, rear_heat: u8 as byte, bombs: u8, flags: u8 }
-
-    set 10 fuel
-    /// What is left in a vehicle's fuel tank, 0..=255 of full, rounded up: 0 is dry, and its engine
-    /// gives nothing (FUEL.md). Only on a kind that burns fuel (`Spec::fuel`).
-    Fuel { level: u8 as byte }
-
-    set 11 health
-    /// A vehicle's health; 0 is a burning wreck.
-    Health { hp: u8 }
-
-    set 12 damage
-    /// A hurt hull and wheels, each 0..=255: front, rear, left, right, then the wheels front left, front
-    /// right, rear left, rear right (`DAMAGE_*`). A wheel at `WHEEL_GONE` has come off; a tank's slot 4 at
-    /// `TURRET_GONE` means its turret has been shot off. Then the parts' states and the fire
-    /// (`DAMAGE_PARTS`, `DAMAGE_FIRE`). Absent while unhurt.
-    Damage { parts: [u8; 11] }
-
-    diff 13 velocity
-    /// A projectile's velocity, cm/s.
-    Velocity { vx: i16 as cm, vy: i16 as cm, vz: i16 as cm }
-
-    set 14 kind
-    /// `KIND_*`: which model a soldier, a creature or a vehicle is drawn as.
-    Kind { kind: u8 }
-
-    set 15 projectile
-    /// `PROJECTILE_*`: what is in flight.
-    Projectile { kind: u8 }
-
-    set 16 pickup
-    /// `ITEM_*`: what lies on the ground here.
-    Pickup { item: u8 }
-
-    set 17 vitals [owner]
+    set 8 vitals [owner]
     /// A player's own torso health (0 is dead), how far their reload or bandage has got, 0..=255 of done,
     /// or 0 when neither is going on, and their stamina on foot as their prediction steps it: the points
     /// spent (0 is rested, `STAMINA_FULL` is out) and whether they are winded, 0 or 1.
@@ -409,63 +370,22 @@ replicated! {
     /// none, and `block` why it may not take shape here and now (`GHOST_BLOCK_*`).
     Vitals { hp: u8, progress: u8 as byte, spent: u16, winded: u8, parts: [u8; 5], down: u8, strain: u8, breath: u8 as byte, ghost: u8, block: u8, wanted: u8 }
 
-    set 18 hotbar [owner]
-    /// A player's own hotbar.
-    Hotbar { slots: [ItemSlot; HOTBAR_SLOTS] }
+    diff 9 velocity
+    /// A projectile's velocity, cm/s.
+    Velocity { vx: i16 as cm, vy: i16 as cm, vz: i16 as cm }
 
-    set 19 drive [owner]
-    /// The exact motion of a vehicle, which its pose does not carry, for its driver's prediction:
-    /// velocity, cm/s; angular velocity about the world axes, mrad/s; the front wheels' angle, mrad,
-    /// + is right; and the yaw rate a tank has ramped to, mrad/s, + is clockwise.
-    Drive { vx: i16 as cm, vy: i16 as cm, vz: i16 as cm, wx: i16 as mrad, wy: i16 as mrad, wz: i16 as mrad, steer: i16 as mrad, spin: i16 as mrad }
+    set 10 turret
+    /// A gun on a mount, as it is drawn: the turret's yaw (+ turns left) and the barrel's elevation (+ is
+    /// up), both in the hull's frame; the shots fired, modulo 256, so a client sees a new one as a change;
+    /// a field mortar's range dial; how hot a machine gun's barrel is; and `TURRET_*` flags.
+    Turret { yaw: i16 as mrad, pitch: i16 as mrad, shots: u8, range: u16 as dm, heat: u8 as byte, flags: u8 }
 
-    set 20 seated
-    /// A player sitting in seat `seat` of vehicle `vehicle` (0 drives). They have no `place` of their
-    /// own unless their body stays behind (a drone's pilot): they are where the kind's seat puts them.
-    /// `step` is how far they are through
-    /// getting out by the seat's door, 0 in the seat and 1 standing outside it (DOORS.md): getting in
-    /// runs it back from 1 to 0.
-    Seated { vehicle: u32, seat: u8, step: u8 as byte }
+    set 11 thrust
+    /// What is left of a Roadster's air, a hen's wings' stamina or a drone's battery, 0..=255 of full,
+    /// and the `THRUST_*` flags: the nozzles firing, a hen's glide or lift, a drone still linked.
+    Thrust { air: u8 as byte, flags: u8 }
 
-    diff 21 look
-    /// How far a soldier on foot, or a rider whose crew show, looks up (+) or down, milliradians; their
-    /// `heading` is where they look about, in the world.
-    Look { pitch: i16 as mrad }
-
-    set 22 carry
-    /// What a soldier carries and wears, a mask of `CARRY_*`: the backpack (BACKPACK.md), skis. Absent when nothing.
-    Carry { what: u8 }
-
-    set 23 struck
-    /// The last hit a soldier took this life, so everyone sees it flinch: the hits so far, modulo 256 (a
-    /// new one is a change), the part struck (`PART_*`, a limb by its `LIMB_*` bit), how much it lost,
-    /// the bearing it came from, in the world, and where on the body it struck, from the point the
-    /// soldier is drawn from (`Place`, or their head in a seat), all zero when not known (a blast).
-    /// Absent until the first hit of a life.
-    Struck { count: u8, part: u8, amount: u8, yaw: i16 as mrad, x: i16 as cm, y: i16 as cm, z: i16 as cm }
-
-    set 24 pintle
-    /// A gun on a turret's roof, as drawn and shown on its gunner's gauges: its yaw from the turret and
-    /// its elevation, the rounds fired, modulo 256, its heat (it jams at 255) and `PINTLE_*` flags.
-    Pintle { yaw: i16 as mrad, pitch: i16 as mrad, shots: u8, heat: u8 as byte, flags: u8 }
-
-    set 25 fell
-    /// How a wild animal lying dead was killed (`DEATH_*`), so clients draw it fallen or blown apart.
-    /// Present only while it lies there, which it does until it respawns (`FLAG_DEAD`).
-    Fell { style: u8 }
-
-    set 26 sub
-    /// A submarine's periscope and launch tubes, as drawn and shown on its officer's gauges: a mask of
-    /// the tubes loaded (bit `n` for `SUB_TUBE_AT[n]`), the periscope's yaw from the hull (+ turns
-    /// left), and `SUB_*` flags (`SUB_MAST_UP`: the periscope is raised).
-    Sub { tubes: u8, scope: i16 as mrad, flags: u8 }
-
-    set 27 lifted
-    /// A soldier riding chair `chair` of ski lift `lift` (`Manifest::lifts`) in place `seat` (0 on the
-    /// left): the client puts them on the chair it draws, which is where their `place` is too (LIFTS.md).
-    Lifted { lift: u16, chair: u16, seat: u8 }
-
-    set 28 titan
+    set 12 titan
     /// A Titan's limbs, as drawn: its left and right fists in its hull frame, its left and right feet
     /// from its hull's centre along the world's axes, and `HANDS_*` flags. The arms and legs between are
     /// the client's to draw. A foot is given where it stands, or the ground it is over while it steps:
@@ -475,6 +395,90 @@ replicated! {
     /// and `head_pitch` are how its head is turned from its hull to follow its pilot's look (+ yaw
     /// turns left, + pitch looks up).
     Titan { lx: i16 as cm, ly: i16 as cm, lz: i16 as cm, rx: i16 as cm, ry: i16 as cm, rz: i16 as cm, flx: i16 as cm, fly: i16 as cm, flz: i16 as cm, frx: i16 as cm, fry: i16 as cm, frz: i16 as cm, flags: u8, step: u8, weight: u8 as byte, head_yaw: i16 as mrad, head_pitch: i16 as mrad }
+
+    set 13 hotbar [owner]
+    /// A player's own hotbar.
+    Hotbar { slots: [ItemSlot; HOTBAR_SLOTS] }
+
+    set 14 arms
+    /// A plane's pilot weapons and engine, as drawn and shown on the crew's gauges: the forward guns'
+    /// rounds modulo 256 (the left gun fires the even ones), the heat of both sets of guns (they jam at
+    /// 255), the bombs on the rack, and `ARMS_*` flags. A hen sends its clutch of eggs as `bombs`.
+    Arms { shots: u8, heat: u8 as byte, rear_heat: u8 as byte, bombs: u8, flags: u8 }
+
+    set 15 struck
+    /// The last hit a soldier took this life, so everyone sees it flinch: the hits so far, modulo 256 (a
+    /// new one is a change), the part struck (`PART_*`, a limb by its `LIMB_*` bit), how much it lost,
+    /// the bearing it came from, in the world, and where on the body it struck, from the point the
+    /// soldier is drawn from (`Place`, or their head in a seat), all zero when not known (a blast).
+    /// Absent until the first hit of a life.
+    Struck { count: u8, part: u8, amount: u8, yaw: i16 as mrad, x: i16 as cm, y: i16 as cm, z: i16 as cm }
+
+    set 16 health
+    /// A vehicle's health; 0 is a burning wreck.
+    Health { hp: u8 }
+
+    set 17 kind
+    /// `KIND_*`: which model a soldier, a creature or a vehicle is drawn as.
+    Kind { kind: u8 }
+
+    set 18 projectile
+    /// `PROJECTILE_*`: what is in flight.
+    Projectile { kind: u8 }
+
+    set 19 pickup
+    /// `ITEM_*`: what lies on the ground here.
+    Pickup { item: u8 }
+
+    set 20 seated
+    /// A player sitting in seat `seat` of vehicle `vehicle` (0 drives). They have no `place` of their
+    /// own unless their body stays behind (a drone's pilot): they are where the kind's seat puts them.
+    /// `step` is how far they are through
+    /// getting out by the seat's door, 0 in the seat and 1 standing outside it (DOORS.md): getting in
+    /// runs it back from 1 to 0.
+    Seated { vehicle: u32, seat: u8, step: u8 as byte }
+
+    set 21 fuel
+    /// What is left in a vehicle's fuel tank, 0..=255 of full, rounded up: 0 is dry, and its engine
+    /// gives nothing (FUEL.md). Only on a kind that burns fuel (`Spec::fuel`).
+    Fuel { level: u8 as byte }
+
+    set 22 damage
+    /// A hurt hull and wheels, each 0..=255: front, rear, left, right, then the wheels front left, front
+    /// right, rear left, rear right (`DAMAGE_*`). A wheel at `WHEEL_GONE` has come off; a tank's slot 4 at
+    /// `TURRET_GONE` means its turret has been shot off. Then the parts' states and the fire
+    /// (`DAMAGE_PARTS`, `DAMAGE_FIRE`). Absent while unhurt.
+    Damage { parts: [u8; 11] }
+
+    set 23 limbs
+    /// The limbs a soldier has lost (`LIMB_*`, low four bits) and the stumps that still bleed (the same
+    /// bits above `LIMB_BLEED_SHIFT`). Absent while whole.
+    Limbs { lost: u8 }
+
+    set 24 carry
+    /// What a soldier carries and wears, a mask of `CARRY_*`: the backpack (BACKPACK.md), skis. Absent when nothing.
+    Carry { what: u8 }
+
+    set 25 pintle
+    /// A gun on a turret's roof, as drawn and shown on its gunner's gauges: its yaw from the turret and
+    /// its elevation, the rounds fired, modulo 256, its heat (it jams at 255) and `PINTLE_*` flags.
+    Pintle { yaw: i16 as mrad, pitch: i16 as mrad, shots: u8, heat: u8 as byte, flags: u8 }
+
+    set 26 fell
+    /// How a wild animal lying dead was killed (`DEATH_*`), so clients draw it fallen or blown apart.
+    /// Present only while it lies there, which it does until it respawns (`FLAG_DEAD`).
+    Fell { style: u8 }
+
+    set 27 sub
+    /// A submarine's periscope and launch tubes, as drawn and shown on its officer's gauges: a mask of
+    /// the tubes loaded (bit `n` for `SUB_TUBE_AT[n]`), the periscope's yaw from the hull (+ turns
+    /// left), and `SUB_*` flags (`SUB_MAST_UP`: the periscope is raised).
+    Sub { tubes: u8, scope: i16 as mrad, flags: u8 }
+
+    set 28 lifted
+    /// A soldier riding chair `chair` of ski lift `lift` (`Manifest::lifts`) in place `seat` (0 on the
+    /// left): the client puts them on the chair it draws, which is where their `place` is too (LIFTS.md).
+    Lifted { lift: u16, chair: u16, seat: u8 }
 
     set 29 held
     /// A soldier held in a fist of Titan `vehicle` (hand 0 is its left): they are carried where it is,

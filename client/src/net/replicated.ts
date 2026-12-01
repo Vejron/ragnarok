@@ -4,12 +4,12 @@
  * generated `SCHEMA`, so a new component on the server is decoded here without a change.
  *
  * An update is `[id, set, (cleared), fields…]`: `set` says which components' fields follow, in
- * wire-id order; bit 31 of it says a `cleared` mask follows, of the components the entity no longer
+ * wire-id order; bit 52 of it (`CLEARED`) says a `cleared` mask follows, of the components the entity no longer
  * has. A component sent as a difference (`diff`) adds to the baseline's when the baseline has it, and
  * is the value itself when it does not.
  */
 
-import { SCHEMA, type ComponentName, type Components, type FieldSchema } from './components.generated'
+import { CLEARED, SCHEMA, type ComponentName, type Components, type FieldSchema } from './components.generated'
 
 type Fields = Record<string, unknown>
 
@@ -23,7 +23,11 @@ export interface Update {
 /** What a client holds after a snapshot: every entity it has been told of, by id. */
 export type Scene = ReadonlyMap<number, Components>
 
-const has = (mask: number, bit: number) => ((mask >>> bit) & 1) === 1
+/** Whether bit `bit` of `mask` is set. By arithmetic, not `>>>`, which sees only 32 bits: a mask reaches bit 52 (`CLEARED`). */
+const has = (mask: number, bit: number) => Math.floor(mask / 2 ** bit) % 2 === 1
+
+/** The bit of `CLEARED`. */
+const CLEARED_BIT = Math.log2(CLEARED)
 
 const isInt = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value)
 const ints = (value: unknown): value is number[] => Array.isArray(value) && value.every(isInt)
@@ -48,7 +52,7 @@ export function decodeUpdate(raw: unknown): Update | null {
   if (!isInt(id) || !isInt(set)) return null
   let at = 2
   let cleared = 0
-  if (has(set, 31)) {
+  if (has(set, CLEARED_BIT)) {
     const mask = raw[at++]
     if (!isInt(mask)) return null
     cleared = mask

@@ -6,30 +6,57 @@ export class FrameError extends Error {}
 
 /**
  * Splits the server's reliable stream back into messages: each is a 4-byte big-endian length and
- * then that many bytes, in the order the server wrote them. Chunks arrive at any size.
+ * then that many bytes, in the order the server wrote them. Chunks arrive at any size. They are kept
+ * as they came and each byte is copied once, into the message it belongs to, so a catch-up of
+ * megabytes arriving in small chunks costs no more than one arriving whole.
  */
 export class FrameReader {
-  private pending = new Uint8Array(0)
+  /** Chunks not yet read, oldest first; the first is read from `offset`. */
+  private chunks: Uint8Array[] = []
+  private offset = 0
+  /** Bytes held in `chunks` past `offset`. */
+  private held = 0
+  /** The length of the message being waited for, once its header has been read. */
+  private wanted: number | null = null
 
   /** Adds a chunk and returns every message it completes, in order. */
   push(chunk: Uint8Array): Uint8Array[] {
     if (chunk.byteLength > 0) {
-      const joined = new Uint8Array(this.pending.byteLength + chunk.byteLength)
-      joined.set(this.pending)
-      joined.set(chunk, this.pending.byteLength)
-      this.pending = joined
+      this.chunks.push(chunk)
+      this.held += chunk.byteLength
     }
     const messages: Uint8Array[] = []
-    let at = 0
-    while (this.pending.byteLength - at >= 4) {
-      const length = new DataView(this.pending.buffer, this.pending.byteOffset + at, 4).getUint32(0, false)
-      if (length > MAX_FRAME) throw new FrameError(`reliable message of ${length} bytes`)
-      if (this.pending.byteLength - at - 4 < length) break
-      messages.push(this.pending.slice(at + 4, at + 4 + length))
-      at += 4 + length
+    for (;;) {
+      if (this.wanted === null) {
+        if (this.held < 4) break
+        const length = new DataView(this.take(4).buffer).getUint32(0, false)
+        if (length > MAX_FRAME) throw new FrameError(`reliable message of ${length} bytes`)
+        this.wanted = length
+      }
+      if (this.held < this.wanted) break
+      messages.push(this.take(this.wanted))
+      this.wanted = null
     }
-    if (at > 0) this.pending = this.pending.slice(at)
     return messages
+  }
+
+  /** The next `count` bytes, copied out of the chunks, which must hold them. */
+  private take(count: number): Uint8Array {
+    const out = new Uint8Array(count)
+    let filled = 0
+    while (filled < count) {
+      const chunk = this.chunks[0]!
+      const n = Math.min(count - filled, chunk.byteLength - this.offset)
+      out.set(chunk.subarray(this.offset, this.offset + n), filled)
+      filled += n
+      this.offset += n
+      if (this.offset === chunk.byteLength) {
+        this.chunks.shift()
+        this.offset = 0
+      }
+    }
+    this.held -= count
+    return out
   }
 }
 

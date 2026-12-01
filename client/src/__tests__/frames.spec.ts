@@ -18,6 +18,21 @@ describe('FrameReader', () => {
     expect(out).toEqual([[1, 2, 3, 4, 5], [6, 7]])
   })
 
+  it('rebuilds a big message from many small chunks, with what follows it', () => {
+    const size = 1 << 20
+    const message = new Uint8Array(size).map((_, i) => i % 251)
+    const all = new Uint8Array(4 + size + 5)
+    new DataView(all.buffer).setUint32(0, size)
+    all.set(message, 4)
+    all.set(frame(7), 4 + size)
+    const reader = new FrameReader()
+    const out: Uint8Array[] = []
+    for (let at = 0; at < all.length; at += 1000) out.push(...reader.push(all.subarray(at, at + 1000)))
+    expect(out.length).toBe(2)
+    expect(out[0]).toEqual(message)
+    expect([...out[1]!]).toEqual([7])
+  })
+
   it('delivers an empty message', () => {
     expect(new FrameReader().push(Uint8Array.of(0, 0, 0, 0)).map((m) => m.length)).toEqual([0])
   })

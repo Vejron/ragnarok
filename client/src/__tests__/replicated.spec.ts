@@ -1,6 +1,6 @@
 import { decode } from '@msgpack/msgpack'
 import { describe, expect, it } from 'vitest'
-import type { Components } from '../net/components.generated'
+import { CLEARED, SCHEMA, type Components } from '../net/components.generated'
 import { applyUpdates, decodeUpdate, decodeUpdates } from '../net/replicated'
 import fixture from './replicated.fixture.json'
 
@@ -9,6 +9,8 @@ import fixture from './replicated.fixture.json'
 // removed, and the scene they must make.
 type Listed = [number, Components][]
 const scene = (listed: unknown) => new Map(listed as Listed)
+/** Component `name`'s bit in a mask. */
+const bit = (name: string) => 2 ** SCHEMA.find((component) => component.name === name)!.id
 
 describe('replicated components', () => {
   for (const { name, base, bytes, removed, expected } of fixture.cases) {
@@ -35,11 +37,13 @@ describe('replicated components', () => {
     // One field too many.
     expect(decodeUpdate([5, 2, 30, 99])).toBeNull()
     // A hotbar slot that is not three numbers.
-    expect(decodeUpdate([5, 1 << 18, [[1, 2], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]])).toBeNull()
+    expect(decodeUpdate([5, bit('hotbar'), [[1, 2], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]])).toBeNull()
     // A field that is not an integer, or a list of them.
     expect(decodeUpdate([5, 2, 'north'])).toBeNull()
-    expect(decodeUpdate([5, 1 << 12, [1, 'x']])).toBeNull()
+    expect(decodeUpdate([5, bit('damage'), [1, 'x']])).toBeNull()
     expect(decodeUpdate([5, 2, 30])).toEqual({ id: 5, cleared: 0, set: { heading: { yaw: 30 } } })
+    // A mask past 32 bits: the clearing bit, and a cleared mask of a high component.
+    expect(decodeUpdate([5, CLEARED + bit('heading'), bit('doors'), 30])).toEqual({ id: 5, cleared: bit('doors'), set: { heading: { yaw: 30 } } })
     expect(decodeUpdates('nope')).toBeNull()
   })
 })
