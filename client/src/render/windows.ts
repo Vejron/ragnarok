@@ -1,4 +1,4 @@
-import { BUILDING_BARN, BUILDING_BRIDGE, BUILDING_CHURCH, BUILDING_FARMHOUSE, BUILDING_FIRE_STATION, BUILDING_HALL, BUILDING_OUTBUILDING, BUILDING_PUBLIC, BUILDING_SHELTER, BUILDING_SHOP, BUILDING_VILLA, type CollisionMesh } from '@/world'
+import { BUILDING_BARN, BUILDING_BRIDGE, BUILDING_CHURCH, BUILDING_FARMHOUSE, BUILDING_FIRE_STATION, BUILDING_HALL, BUILDING_OUTBUILDING, BUILDING_PUBLIC, BUILDING_SHELTER, BUILDING_SHOP, BUILDING_TERRACE, BUILDING_VILLA, type CollisionMesh } from '@/world'
 
 /*
  * Windows and a door on a building's walls, worked out from its look (`Tile.look`), so a house reads
@@ -89,17 +89,19 @@ interface Style {
   walls: readonly [number, number]
   most: number
   storeys: boolean
+  doorEvery: number
 }
 const DOOR = [DOOR_WIDTH, DOOR_HEIGHT] as const
 const STYLES: Readonly<Record<number, Style>> = {
-  [BUILDING_BARN]: { doors: [[3.2, 3.0], [2.4, 2.4], DOOR], doored: 1, bays: 1, window: [1.5, 0.7, 0.7, 7.0], walls: [0, 2], most: Infinity, storeys: false },
-  [BUILDING_OUTBUILDING]: { doors: [[2.4, 2.1], DOOR], doored: 1, bays: 1, window: [1.2, 0.7, 0.7, 2.8], walls: [1, 2], most: 1, storeys: false },
-  [BUILDING_HALL]: { doors: [[4.0, 4.0], [3.2, 3.0], DOOR], doored: 2, bays: 1, window: [3.0, 1.0, 2.0, 3.2], walls: [0, Infinity], most: Infinity, storeys: false },
-  [BUILDING_SHOP]: { doors: [[1.6, 2.3], DOOR], doored: 1, bays: 1, window: [0.5, 2.0, 2.2, 3.0], walls: [0, 1], most: Infinity, storeys: false },
-  [BUILDING_PUBLIC]: { doors: [[1.6, 2.3], DOOR], doored: 1, bays: 1, window: [0.9, 1.6, 1.8, 3.0], walls: [0, Infinity], most: Infinity, storeys: true },
-  [BUILDING_FARMHOUSE]: { doors: [DOOR], doored: 1, bays: 1, window: [0.8, 1.5, 0.9, 2.3], walls: [0, Infinity], most: Infinity, storeys: true },
-  [BUILDING_VILLA]: { doors: [DOOR], doored: 1, bays: 1, window: [1.0, 1.2, 1.7, 3.6], walls: [0, Infinity], most: Infinity, storeys: true },
-  [BUILDING_FIRE_STATION]: { doors: [[3.6, 3.6], [3.0, 3.0], DOOR], doored: 1, bays: 3, window: [0.9, 1.6, 1.8, 3.0], walls: [0, Infinity], most: Infinity, storeys: true },
+  [BUILDING_BARN]: { doors: [[3.2, 3.0], [2.4, 2.4], DOOR], doored: 1, bays: 1, window: [1.5, 0.7, 0.7, 7.0], walls: [0, 2], most: Infinity, storeys: false, doorEvery: 0 },
+  [BUILDING_OUTBUILDING]: { doors: [[2.4, 2.1], DOOR], doored: 1, bays: 1, window: [1.2, 0.7, 0.7, 2.8], walls: [1, 2], most: 1, storeys: false, doorEvery: 0 },
+  [BUILDING_HALL]: { doors: [[4.0, 4.0], [3.2, 3.0], DOOR], doored: 2, bays: 1, window: [3.0, 1.0, 2.0, 3.2], walls: [0, Infinity], most: Infinity, storeys: false, doorEvery: 0 },
+  [BUILDING_SHOP]: { doors: [[1.6, 2.3], DOOR], doored: 1, bays: 1, window: [0.5, 2.0, 2.2, 3.0], walls: [0, 1], most: Infinity, storeys: false, doorEvery: 0 },
+  [BUILDING_PUBLIC]: { doors: [[1.6, 2.3], DOOR], doored: 1, bays: 1, window: [0.9, 1.6, 1.8, 3.0], walls: [0, Infinity], most: Infinity, storeys: true, doorEvery: 0 },
+  [BUILDING_FARMHOUSE]: { doors: [DOOR], doored: 1, bays: 1, window: [0.8, 1.5, 0.9, 2.3], walls: [0, Infinity], most: Infinity, storeys: true, doorEvery: 0 },
+  [BUILDING_VILLA]: { doors: [DOOR], doored: 1, bays: 1, window: [1.0, 1.2, 1.7, 3.6], walls: [0, Infinity], most: Infinity, storeys: true, doorEvery: 0 },
+  [BUILDING_FIRE_STATION]: { doors: [[3.6, 3.6], [3.0, 3.0], DOOR], doored: 1, bays: 3, window: [0.9, 1.6, 1.8, 3.0], walls: [0, Infinity], most: Infinity, storeys: true, doorEvery: 0 },
+  [BUILDING_TERRACE]: { doors: [DOOR], doored: 0, bays: 1, window: [SILL, WINDOW_HEIGHT, WINDOW_WIDTH, 3.0], walls: [0, Infinity], most: Infinity, storeys: true, doorEvery: 2 },
 }
 /** Mirror `BAY_GAP`, `FRONT_SHARE`, `FRONT_FACING` and `YARD_WALL` in `windows.rs`, where each is described. */
 const YARD_WALL = 0.05
@@ -257,6 +259,8 @@ export function openingsOf(look: CollisionMesh, range: LookRange): Opening[] {
         }
       }
       if (rank < style.walls[0] || rank >= style.walls[1] || length < width + 2 * MARGIN) return
+      // Whether its ground row has the homes' doors: the front of a terrace.
+      const homes = style.doorEvery > 0 && rank === 0 && !yard.has(plane)
       const count = Math.min(Math.max(1, Math.round(length / pitch)), style.most)
       const step = length / count
       for (let storey = 0; plane.v0 + sill + storey * STOREY + height + MARGIN <= plane.v1 && (style.storeys || storey < 1); storey++) {
@@ -264,6 +268,14 @@ export function openingsOf(look: CollisionMesh, range: LookRange): Opening[] {
         for (let i = 0; i < count; i++) {
           const at = plane.u0 + (i + 0.5) * step
           const [u0, u1] = [at - width / 2, at + width / 2]
+          // A home's door in the front, where one of its windows would be.
+          if (homes && storey === 0 && i % style.doorEvery === 0) {
+            const [w, h] = style.doors[0]!
+            if (fits(plane, at - w / 2, at + w / 2, plane.v0 + MARGIN, plane.v0 + h)) {
+              push(at - w / 2, at + w / 2, plane.v0 + 0.02, plane.v0 + h, true)
+              continue
+            }
+          }
           // A window keeps clear of the door in its wall.
           const byDoor = door !== undefined && u1 + MARGIN > door[0] && u0 - MARGIN < door[1] && v0 - MARGIN < door[2]
           if (!byDoor && fits(plane, u0, u1, v0, v0 + height)) push(u0, u1, v0, v0 + height, false)

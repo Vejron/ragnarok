@@ -4,7 +4,7 @@ import { span } from './spans'
 
 /** Mirrors `crates/shared/src/world.rs`. Coordinates are metres: +X east, +Z south, +Y up. */
 
-export const WORLD_VERSION = 47
+export const WORLD_VERSION = 48
 
 /** `Manifest::theme`, mirrors `crates/shared/src/world.rs`. */
 export const THEME_WINTER = 1
@@ -331,6 +331,8 @@ export const BUILDING_FIRE_STATION = 11
 export const BUILDING_BRIDGE = 12
 /** A lean-to (vindskydd): three walls, its `front` side open, a roof that falls to the back, no door or windows. */
 export const BUILDING_SHELTER = 13
+/** A terrace (radhus): a row of homes, a front door for each along its road side, windows on every storey of every wall. */
+export const BUILDING_TERRACE = 14
 /** `Building.clad[0]`, what the walls are of: not known, boards or timber, brick, render or concrete, cut stone, profiled sheet metal. Mirrors `CLAD_*`. */
 export const CLAD_UNKNOWN = 0
 export const CLAD_WOOD = 1

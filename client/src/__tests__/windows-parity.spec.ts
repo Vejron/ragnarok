@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { serverOpenings, type Tri } from '@/sim/carve'
 import { HEAD_ARCH, HEAD_ROUND, HEAD_SQUARE, drawnOpenings, openingQuads, openingTriangles, openingsOf } from '@/render/windows'
-import { BUILDING_BARN, BUILDING_CHURCH, BUILDING_FARMHOUSE, BUILDING_FIRE_STATION, BUILDING_HALL, BUILDING_OUTBUILDING, BUILDING_PUBLIC, BUILDING_SHELTER, BUILDING_SHOP, BUILDING_VILLA, type CollisionMesh } from '@/world'
+import { BUILDING_BARN, BUILDING_CHURCH, BUILDING_FARMHOUSE, BUILDING_FIRE_STATION, BUILDING_HALL, BUILDING_OUTBUILDING, BUILDING_PUBLIC, BUILDING_SHELTER, BUILDING_SHOP, BUILDING_TERRACE, BUILDING_VILLA, type CollisionMesh } from '@/world'
 
 /*
  * The server places windows with its own port of `openingsOf` (`shared::windows`), and cuts them out
@@ -95,7 +95,7 @@ function lookOf(tris: Tri[]): CollisionMesh {
 
 describe('window placement', () => {
   it('is the same on the server as on the client, house for house', () => {
-    for (const [walls, kind] of [[gable(), 0], [turned(), 0], [dormered(), 0], [church(), BUILDING_CHURCH], [gable(), BUILDING_CHURCH], [hall(), BUILDING_BARN], [hall(), BUILDING_HALL], [hall(), BUILDING_SHOP], [hall(), BUILDING_OUTBUILDING], [gable(), BUILDING_BARN], [turned(), BUILDING_OUTBUILDING], [dormered(), BUILDING_HALL], [church(), BUILDING_SHOP], [hall(), BUILDING_PUBLIC], [church(), BUILDING_PUBLIC], [dormered(), BUILDING_PUBLIC], [gable(), BUILDING_FARMHOUSE], [dormered(), BUILDING_FARMHOUSE], [turned(), BUILDING_VILLA], [gable(), BUILDING_VILLA], [hall(), BUILDING_FIRE_STATION], [gable(), BUILDING_FIRE_STATION]] as const) {
+    for (const [walls, kind] of [[gable(), 0], [turned(), 0], [dormered(), 0], [church(), BUILDING_CHURCH], [gable(), BUILDING_CHURCH], [hall(), BUILDING_BARN], [hall(), BUILDING_HALL], [hall(), BUILDING_SHOP], [hall(), BUILDING_OUTBUILDING], [gable(), BUILDING_BARN], [turned(), BUILDING_OUTBUILDING], [dormered(), BUILDING_HALL], [church(), BUILDING_SHOP], [hall(), BUILDING_PUBLIC], [church(), BUILDING_PUBLIC], [dormered(), BUILDING_PUBLIC], [gable(), BUILDING_FARMHOUSE], [dormered(), BUILDING_FARMHOUSE], [turned(), BUILDING_VILLA], [gable(), BUILDING_VILLA], [hall(), BUILDING_FIRE_STATION], [gable(), BUILDING_FIRE_STATION], [hall(), BUILDING_TERRACE], [gable(), BUILDING_TERRACE]] as const) {
       const ours = openingsOf(lookOf(walls), { first: 0, walls: walls.length, roof: 0, kind })
       const theirs = serverOpenings(walls, kind)
       expect(theirs.length).toBe(ours.length)
@@ -121,7 +121,7 @@ describe('window placement', () => {
 
   it('is the same on the server as on the client for a building by a road, whichever way the road lies', () => {
     const fronts = [[0, 127], [0, -127], [127, 0], [-127, 0], [90, 90], [-110, 64], [34, -122]] as const
-    const cases = [[gable(), 0], [turned(), 0], [dormered(), 0], [hall(), BUILDING_BARN], [hall(), BUILDING_HALL], [turned(), BUILDING_SHOP], [gable(), BUILDING_OUTBUILDING], [hall(), BUILDING_FIRE_STATION], [church(), BUILDING_FIRE_STATION], [church(), BUILDING_CHURCH], [dormered(), BUILDING_VILLA]] as const
+    const cases = [[gable(), 0], [turned(), 0], [dormered(), 0], [hall(), BUILDING_BARN], [hall(), BUILDING_HALL], [turned(), BUILDING_SHOP], [gable(), BUILDING_OUTBUILDING], [hall(), BUILDING_FIRE_STATION], [church(), BUILDING_FIRE_STATION], [church(), BUILDING_CHURCH], [dormered(), BUILDING_VILLA], [turned(), BUILDING_TERRACE]] as const
     for (const [walls, kind, front] of cases.flatMap(([walls, kind]) => fronts.map((front) => [walls, kind, front] as const))) {
       const ours = openingsOf(lookOf(walls), { first: 0, walls: walls.length, roof: 0, kind, front })
       const theirs = serverOpenings(walls, kind, front)

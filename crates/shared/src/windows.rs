@@ -4,7 +4,7 @@
 //! round goes through a window and nowhere else, and the pane it went through (`crossed`) is told to
 //! every client to break.
 
-use crate::world::{BUILDING_BARN, BUILDING_CHURCH, BUILDING_FARMHOUSE, BUILDING_FIRE_STATION, BUILDING_HALL, BUILDING_OUTBUILDING, BUILDING_PUBLIC, BUILDING_SHOP, BUILDING_VILLA, Look};
+use crate::world::{BUILDING_BARN, BUILDING_CHURCH, BUILDING_FARMHOUSE, BUILDING_FIRE_STATION, BUILDING_HALL, BUILDING_OUTBUILDING, BUILDING_PUBLIC, BUILDING_SHOP, BUILDING_TERRACE, BUILDING_VILLA, Look};
 use serde::{Deserialize, Serialize};
 
 const STOREY: f64 = 2.8;
@@ -68,23 +68,26 @@ struct Style {
     most: f64,
     /// Whether the row is repeated a storey up for as long as the wall reaches, or is the only one.
     storeys: bool,
+    /// Every this-many-th place for a window in the front's ground row, from the first, is a door
+    /// (the first of `doors`) instead: a terrace's homes each with its own. 0 for none.
+    door_every: f64,
 }
 
 /// The door of a house, `[width, height]`, metres: what any kind falls back on where its own does not fit.
 const DOOR: [f64; 2] = [DOOR_WIDTH, DOOR_HEIGHT];
 /// A barn: a gate a tractor drives in by, and small square windows far apart along its two long walls.
-const BARN: Style = Style { doors: &[[3.2, 3.0], [2.4, 2.4], DOOR], doored: 1, bays: 1.0, window: [1.5, 0.7, 0.7, 7.0], walls: [0, 2], most: f64::INFINITY, storeys: false };
+const BARN: Style = Style { doors: &[[3.2, 3.0], [2.4, 2.4], DOOR], doored: 1, bays: 1.0, window: [1.5, 0.7, 0.7, 7.0], walls: [0, 2], most: f64::INFINITY, storeys: false, door_every: 0.0 };
 /// An outbuilding: a garage door, and one small window in the wall after the door's.
-const OUTBUILDING: Style = Style { doors: &[[2.4, 2.1], DOOR], doored: 1, bays: 1.0, window: [1.2, 0.7, 0.7, 2.8], walls: [1, 2], most: 1.0, storeys: false };
+const OUTBUILDING: Style = Style { doors: &[[2.4, 2.1], DOOR], doored: 1, bays: 1.0, window: [1.2, 0.7, 0.7, 2.8], walls: [1, 2], most: 1.0, storeys: false, door_every: 0.0 };
 /// A hall: a gate for lorries in each long wall, and a ribbon of wide low windows high up all round.
-const HALL: Style = Style { doors: &[[4.0, 4.0], [3.2, 3.0], DOOR], doored: 2, bays: 1.0, window: [3.0, 1.0, 2.0, 3.2], walls: [0, usize::MAX], most: f64::INFINITY, storeys: false };
+const HALL: Style = Style { doors: &[[4.0, 4.0], [3.2, 3.0], DOOR], doored: 2, bays: 1.0, window: [3.0, 1.0, 2.0, 3.2], walls: [0, usize::MAX], most: f64::INFINITY, storeys: false, door_every: 0.0 };
 /// A shop: tall panes from near the ground along its front, with a double door in the middle of them.
-const SHOP: Style = Style { doors: &[[1.6, 2.3], DOOR], doored: 1, bays: 1.0, window: [0.5, 2.0, 2.2, 3.0], walls: [0, 1], most: f64::INFINITY, storeys: false };
+const SHOP: Style = Style { doors: &[[1.6, 2.3], DOOR], doored: 1, bays: 1.0, window: [0.5, 2.0, 2.2, 3.0], walls: [0, 1], most: f64::INFINITY, storeys: false, door_every: 0.0 };
 /// A public building: a double door, and wide tall windows round every wall on every storey.
-const PUBLIC: Style = Style { doors: &[[1.6, 2.3], DOOR], doored: 1, bays: 1.0, window: [0.9, 1.6, 1.8, 3.0], walls: [0, usize::MAX], most: f64::INFINITY, storeys: true };
+const PUBLIC: Style = Style { doors: &[[1.6, 2.3], DOOR], doored: 1, bays: 1.0, window: [0.9, 1.6, 1.8, 3.0], walls: [0, usize::MAX], most: f64::INFINITY, storeys: true, door_every: 0.0 };
 
 /// A fire station: a row of garage doors for the engines in its front, and a public building's windows.
-const FIRE_STATION: Style = Style { doors: &[[3.6, 3.6], [3.0, 3.0], DOOR], doored: 1, bays: 3.0, window: [0.9, 1.6, 1.8, 3.0], walls: [0, usize::MAX], most: f64::INFINITY, storeys: true };
+const FIRE_STATION: Style = Style { doors: &[[3.6, 3.6], [3.0, 3.0], DOOR], doored: 1, bays: 3.0, window: [0.9, 1.6, 1.8, 3.0], walls: [0, usize::MAX], most: f64::INFINITY, storeys: true, door_every: 0.0 };
 /// How much wall stands between two doors of a row, metres.
 const BAY_GAP: f64 = 0.8;
 /// The front of a building that stands by a road (`Building::front`) is the wall that faces the road
@@ -94,9 +97,12 @@ const FRONT_SHARE: f64 = 0.6;
 const FRONT_FACING: f64 = 63.5;
 
 /// An old wooden house: tall narrow windows close together, on every wall and storey.
-const FARMHOUSE: Style = Style { doors: &[DOOR], doored: 1, bays: 1.0, window: [0.8, 1.5, 0.9, 2.3], walls: [0, usize::MAX], most: f64::INFINITY, storeys: true };
+const FARMHOUSE: Style = Style { doors: &[DOOR], doored: 1, bays: 1.0, window: [0.8, 1.5, 0.9, 2.3], walls: [0, usize::MAX], most: f64::INFINITY, storeys: true, door_every: 0.0 };
 /// A post-war villa: wide low windows far apart.
-const VILLA: Style = Style { doors: &[DOOR], doored: 1, bays: 1.0, window: [1.0, 1.2, 1.7, 3.6], walls: [0, usize::MAX], most: f64::INFINITY, storeys: true };
+const VILLA: Style = Style { doors: &[DOOR], doored: 1, bays: 1.0, window: [1.0, 1.2, 1.7, 3.6], walls: [0, usize::MAX], most: f64::INFINITY, storeys: true, door_every: 0.0 };
+/// A terrace: a house's windows on every wall and storey, two to a home of about 6 m, and in its
+/// front's ground row a door and a window by turns, a door for each home.
+const TERRACE: Style = Style { doors: &[DOOR], doored: 0, bays: 1.0, window: [SILL, WINDOW_HEIGHT, WINDOW_WIDTH, 3.0], walls: [0, usize::MAX], most: f64::INFINITY, storeys: true, door_every: 2.0 };
 
 /// The style of a `kind` (`BUILDING_*`) that has one; a house and a church are opened by their own rules.
 fn style_of(kind: u8) -> Option<&'static Style> {
@@ -109,6 +115,7 @@ fn style_of(kind: u8) -> Option<&'static Style> {
         BUILDING_FARMHOUSE => Some(&FARMHOUSE),
         BUILDING_VILLA => Some(&VILLA),
         BUILDING_FIRE_STATION => Some(&FIRE_STATION),
+        BUILDING_TERRACE => Some(&TERRACE),
         _ => None,
     }
 }
@@ -337,6 +344,8 @@ pub fn openings_round(look: &Look, [first, walls, _]: [u32; 3], kind: u8, front:
             if rank < style.walls[0] || rank >= style.walls[1] || length < width + 2.0 * MARGIN {
                 continue;
             }
+            // Whether its ground row has the homes' doors: the front of a terrace.
+            let homes = style.door_every > 0.0 && rank == 0 && !in_yard[at];
             let count = js_round(length / pitch).max(1.0).min(style.most);
             let step = length / count;
             let mut storey = 0.0f64;
@@ -346,6 +355,15 @@ pub fn openings_round(look: &Look, [first, walls, _]: [u32; 3], kind: u8, front:
                 while i < count {
                     let at = plane.u0 + (i + 0.5) * step;
                     let (u0, u1) = (at - width / 2.0, at + width / 2.0);
+                    // A home's door in the front, where one of its windows would be.
+                    if homes && storey == 0.0 && i % style.door_every == 0.0 {
+                        let [w, h] = style.doors[0];
+                        if fits(plane, at - w / 2.0, at + w / 2.0, plane.v0 + MARGIN, plane.v0 + h, MARGIN) {
+                            push(at - w / 2.0, at + w / 2.0, plane.v0 + 0.02, plane.v0 + h, true);
+                            i += 1.0;
+                            continue;
+                        }
+                    }
                     // A window keeps clear of the door in its wall.
                     let by_door = door.is_some_and(|[from, to, top]| u1 + MARGIN > from && u0 - MARGIN < to && v0 - MARGIN < top);
                     if !by_door && fits(plane, u0, u1, v0, v0 + height, MARGIN) {
@@ -560,6 +578,24 @@ mod tests {
             if front == [0, 0] {
                 assert!(openings_of(&look, look.buildings[0], kind, front).iter().any(|o| o.door && in_yard(o)), "kind {kind}");
             }
+        }
+    }
+
+    #[test]
+    fn a_terrace_has_a_door_for_each_home_along_its_front_and_two_storeys_of_windows_round_it() {
+        // Four homes in a row, 24 m by 9 m, two storeys: 6.5 m to the eaves.
+        let look = block(2400, 900, 650);
+        for side in [127, -127] {
+            let openings = openings_of(&look, look.buildings[0], crate::world::BUILDING_TERRACE, [0, side]);
+            let facing = |o: &Window, sign: f32| o.normal[2] * sign > 0.9;
+            let front = f32::from(side.signum());
+            let doors: Vec<&Window> = openings.iter().filter(|o| o.door).collect();
+            assert_eq!(doors.len(), 4, "a door for each home");
+            assert!(doors.iter().all(|door| facing(door, front)), "the doors are on the road's side");
+            let windows = |sign: f32, low: bool| openings.iter().filter(|o| !o.door && facing(o, sign) && (o.corners[0][1] < 2.8) == low).count();
+            assert_eq!((windows(front, true), windows(front, false)), (4, 8), "a window by each door, and a row over them");
+            assert_eq!((windows(-front, true), windows(-front, false)), (8, 8), "the gardens' side: both storeys");
+            assert!(openings.iter().any(|o| o.normal[0].abs() > 0.9 && o.corners[0][1] > 2.8), "the ends too, up a storey");
         }
     }
 

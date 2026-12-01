@@ -429,7 +429,7 @@ pub fn rooms(footprint: &[[i32; 2]], holes: &[Vec<[i32; 2]>], walls: &[Tri], roo
 
     // The floors: the ground floor on its plinth, then one a storey while there is room under the roof.
     let mut levels = vec![off_lattice(base + plinth(kind))];
-    let floored = matches!(kind, crate::world::BUILDING_PLAIN | crate::world::BUILDING_FLATS | crate::world::BUILDING_PUBLIC | crate::world::BUILDING_CABIN | crate::world::BUILDING_FARMHOUSE | crate::world::BUILDING_VILLA);
+    let floored = matches!(kind, crate::world::BUILDING_PLAIN | crate::world::BUILDING_TERRACE | crate::world::BUILDING_FLATS | crate::world::BUILDING_PUBLIC | crate::world::BUILDING_CABIN | crate::world::BUILDING_FARMHOUSE | crate::world::BUILDING_VILLA);
     let storeys = if floored { MAX_STOREYS as i32 } else { 0 };
     for k in 1..=storeys {
         let y = off_lattice(base + k * STOREY);

@@ -1,4 +1,4 @@
-import { BUILDING_CABIN, BUILDING_FARMHOUSE, BUILDING_FLATS, BUILDING_PLAIN, BUILDING_VILLA, COVER_GARDEN, COVER_PARK, type Building, type Point2, type TileData } from '@/world'
+import { BUILDING_CABIN, BUILDING_FARMHOUSE, BUILDING_FLATS, BUILDING_PLAIN, BUILDING_TERRACE, BUILDING_VILLA, COVER_GARDEN, COVER_PARK, type Building, type Point2, type TileData } from '@/world'
 import { SURFACE_CELL, SURFACE_GRASS, type TileSurface } from '@/sim/surface'
 import { WOOD_STRIDE } from './forest'
 import { coverIds } from './fray'
@@ -34,6 +34,8 @@ const CHANCES: Record<number, readonly [number, number]> = {
   // An old wooden house keeps the garden its grandparents planted.
   [BUILDING_FARMHOUSE]: [0.6, 0.65],
   [BUILDING_PLAIN]: [0.6, 0.3],
+  // A terrace's homes have a bed by the door and a small garden behind, seldom a rhubarb patch.
+  [BUILDING_TERRACE]: [0.5, 0.1],
   [BUILDING_VILLA]: [0.75, 0.25],
   [BUILDING_CABIN]: [0.15, 0.3],
   [BUILDING_FLATS]: [0.3, 0],

@@ -1,4 +1,4 @@
-//! What each building is (`BUILDING_*`): a house, a church, a barn, an outbuilding, a hall, a shop,
+//! What each building is (`BUILDING_*`): a house, a terrace, a church, a barn, an outbuilding, a hall, a shop,
 //! a block of flats, a public building, a fire station, a cabin or a shelter (a lean-to).
 //!
 //! OpenStreetMap says so for few of them: nine in ten of Sweden's are `building=yes` and no more.
@@ -182,6 +182,7 @@ pub fn by_tags(tags: &Tags, area: f64) -> Option<u8> {
         Some("fire_station") => Some(BUILDING_FIRE_STATION),
         Some("school" | "kindergarten" | "university" | "college" | "hospital" | "civic" | "public" | "government" | "train_station") => Some(BUILDING_PUBLIC),
         Some("cabin" | "hut") => Some(BUILDING_CABIN),
+        Some("terrace") => Some(BUILDING_TERRACE),
         _ => None,
     };
     // `building=retail` with `tourism=hotel` on it: the hotel over a shop on its ground floor.
@@ -485,10 +486,10 @@ mod tests {
         let mut squat = rings.clone();
         squat[mixed] = rect(30.0 * (mixed % 20) as f64, 30.0 * (mixed / 20) as f64, 14.0, 10.0);
         assert_eq!(styles(&squat, &[(Land::Residential, rect(-50.0, -50.0, 700.0, 700.0))])[mixed], BUILDING_VILLA);
-        // A school is not restyled, nor a block too big to be a house.
-        let school = tags(&[("building", "terrace")]);
+        // A terrace is not restyled, nor a block too big to be a house.
+        let terrace = tags(&[("building", "terrace")]);
         let ring = rect(0.0, 0.0, 12.0, 9.0);
-        assert_eq!(classify(&[(&school, ring.as_slice())], &[], &[]).0, [BUILDING_PLAIN]);
+        assert_eq!(classify(&[(&terrace, ring.as_slice())], &[], &[]).0, [BUILDING_TERRACE]);
         assert_eq!(styles(&[rect(0.0, 0.0, 30.0, 12.0)], &[(Land::Residential, rect(-50.0, -50.0, 200.0, 200.0))]), [BUILDING_PLAIN]);
     }
 
@@ -519,7 +520,7 @@ mod tests {
             (&[("building", "yes"), ("name", "Folkets Hus")], 300.0, BUILDING_PUBLIC),
             // What a mapper called a house is one, however much it looks like a barn.
             (&[("building", "house")], 300.0, BUILDING_PLAIN),
-            (&[("building", "terrace")], 300.0, BUILDING_PLAIN),
+            (&[("building", "terrace")], 300.0, BUILDING_TERRACE),
             (&[("building", "apartments")], 500.0, BUILDING_FLATS),
             (&[("building", "yes"), ("building:levels", "4")], 500.0, BUILDING_FLATS),
             (&[("building", "school")], 500.0, BUILDING_PUBLIC),
@@ -650,6 +651,6 @@ mod tests {
         let sites: Vec<(&Tags, &[P])> = vec![(&yes, &rings[0]), (&yes, &rings[1]), (&barn, &rings[2])];
         let (kinds, tally) = classify(&sites, &[], &[]);
         assert_eq!(kinds, [BUILDING_FARMHOUSE, BUILDING_OUTBUILDING, BUILDING_BARN]);
-        assert_eq!(tally, Tally { by_tags: 1, by_node: 0, by_land: 0, by_yard: 1, kinds: [0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0] });
+        assert_eq!(tally, Tally { by_tags: 1, by_node: 0, by_land: 0, by_yard: 1, kinds: [0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0] });
     }
 }

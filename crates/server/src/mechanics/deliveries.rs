@@ -15,7 +15,7 @@ use crate::game::{Died, Player, World};
 use shared::consts::*;
 use shared::protocol::{Delivered, JobOffer, JobState, Jobs, Phone, S_DELIVERED, S_JOBS};
 use shared::quant::to_cm;
-use shared::world::{BUILDING_CABIN, BUILDING_FARMHOUSE, BUILDING_FLATS, BUILDING_PLAIN, BUILDING_SHOP, BUILDING_VILLA, WorldFile};
+use shared::world::{BUILDING_CABIN, BUILDING_FARMHOUSE, BUILDING_FLATS, BUILDING_PLAIN, BUILDING_SHOP, BUILDING_TERRACE, BUILDING_VILLA, WorldFile};
 use std::collections::BTreeSet;
 
 pub struct Deliveries;
@@ -122,7 +122,7 @@ impl DeliveryState {
         for (index, building) in map.buildings.iter().enumerate() {
             let list = match building.kind {
                 BUILDING_SHOP => &mut shops,
-                BUILDING_PLAIN | BUILDING_VILLA | BUILDING_FLATS | BUILDING_FARMHOUSE | BUILDING_CABIN => &mut houses,
+                BUILDING_PLAIN | BUILDING_TERRACE | BUILDING_VILLA | BUILDING_FLATS | BUILDING_FARMHOUSE | BUILDING_CABIN => &mut houses,
                 _ => continue,
             };
             if let Some(door) = map.looks.get(index).and_then(|look| look.windows.iter().find(|window| window.door && !window.is_gate())) {

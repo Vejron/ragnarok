@@ -190,17 +190,38 @@ fn parse_metres(text: &str) -> Option<f64> {
     number.parse::<f64>().ok().filter(|value| *value > 0.0)
 }
 
-/// Height in metres: `height`, else `building:levels` × 3, else a varied 6–12 m so blocks of
-/// untagged buildings do not look like one flat slab.
+/// How high the map says a building stands, metres over its floor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tagged {
+    /// Its `height`: the top of its roof.
+    Top(f64),
+    /// Its `building:levels`: the eaves stand that many storeys (`STOREY`) over the plinth (`PLINTH`).
+    Eaves(f64),
+}
+
+impl Tagged {
+    /// What `way`'s tags say of its height: `height` before `building:levels`, as OpenStreetMap has it.
+    fn of(way: &Way) -> Option<Tagged> {
+        let tag = |key: &str| way.tags.get(key).map(String::as_str);
+        if let Some(height) = tag("height").and_then(parse_metres) {
+            return Some(Tagged::Top(height.min(200.0)));
+        }
+        let levels = tag("building:levels").and_then(parse_metres)?;
+        Some(Tagged::Eaves((levels * STOREY + PLINTH).min(200.0)))
+    }
+
+    /// How tall the building stands as a box with a flat roof, metres.
+    fn boxed(self) -> f64 {
+        match self {
+            Tagged::Top(y) | Tagged::Eaves(y) => y,
+        }
+    }
+}
+
+/// Height in metres: what the map says (`Tagged`), else a varied 6–12 m so blocks of untagged
+/// buildings do not look like one flat slab.
 fn building_height(way: &Way) -> f64 {
-    let tag = |key: &str| way.tags.get(key).map(String::as_str);
-    if let Some(height) = tag("height").and_then(parse_metres) {
-        return height.min(200.0);
-    }
-    if let Some(levels) = tag("building:levels").and_then(parse_metres) {
-        return (levels * 3.0 + 1.0).min(200.0);
-    }
-    6.0 + (way.id % 4) as f64 * 2.0
+    Tagged::of(way).map_or(6.0 + (way.id % 4) as f64 * 2.0, Tagged::boxed)
 }
 
 /// From this footprint, square metres, a building is a barn or a block: the laser is trusted.
@@ -216,7 +237,7 @@ const GLIMPSED_FEWEST: usize = 10;
 
 /// Whether the map says how high the building is: `building_height` then has no guess in it.
 fn height_mapped(way: &Way) -> bool {
-    ["height", "building:levels"].iter().any(|key| way.tags.contains_key(*key))
+    Tagged::of(way).is_some()
 }
 
 /// The flat top (local y, metres) of a building whose roof could not be fitted, from the few
@@ -260,6 +281,19 @@ fn cap(way: &Way, ring: &[P]) -> Option<[f64; 2]> {
     let eaves = storeys * STOREY + PLINTH;
     let rise = roof::half_width(ring).map_or(MAX_RISE, |half| (half * STEEPEST).min(MAX_RISE));
     Some([eaves, eaves + rise])
+}
+
+/// How far over its floor a corner of a building must stand to be lifted with its roof, metres: the
+/// feet of its walls and its floor stay on the ground.
+const FOOT: f64 = 0.05;
+
+/// Raises (or lowers, `dy` under 0) by `dy` metres every one of a building's `vertices` (centimetres)
+/// that stands over its `floor` (metres): its walls stretch and its roof keeps its shape.
+fn lift(vertices: &mut [[i32; 3]], floor: f64, dy: f64) {
+    let (over, by) = (cm(floor + FOOT), cm(dy));
+    for vertex in vertices.iter_mut().filter(|vertex| vertex[1] > over) {
+        vertex[1] += by;
+    }
 }
 
 /// The floor of a building: the lowest ground under its corners and its centre, so no wall hangs in the air.
@@ -497,11 +531,12 @@ fn front_of(mid: P, streets: &HashMap<(i32, i32), Vec<[P; 2]>>) -> [i8; 2] {
     }
 }
 
-/// A building to assemble: its footprint, its tagged height, its roof (if the laser gave one), its
+/// A building to assemble: its footprint, its height (tagged or guessed), how high the map says it
+/// stands (`Tagged`), its roof (if the laser gave one), its
 /// colours and materials (as far as the photo or its tags gave them), the most it may rise over its floor
 /// (`cap`), what it is (`BUILDING_*`), for a shelter the way its open side faces if it is mapped, and
 /// the yards inside it (rings, any winding).
-type Footprint = (Vec<P>, f64, Option<Top>, Finish, Option<f64>, u8, Option<P>, Vec<Vec<P>>);
+type Footprint = (Vec<P>, f64, Option<Tagged>, Option<Top>, Finish, Option<f64>, u8, Option<P>, Vec<Vec<P>>);
 
 /// A footprint to fit a roof to (`fit_roofs`): its ring, the most it may rise over its floor (`cap`),
 /// the roof shape OpenStreetMap names for it, what it is (`BUILDING_*`), the yards inside it, and
@@ -509,7 +544,7 @@ type Footprint = (Vec<P>, f64, Option<Top>, Finish, Option<f64>, u8, Option<P>, 
 type Ring<'a> = (&'a [P], Option<f64>, Option<Category>, u8, &'a [Vec<P>], bool);
 
 /// A building outline before its roof is fitted: a `Footprint` without the `Top`.
-type Outline = (Vec<P>, f64, Finish, Option<f64>, u8, Option<P>, Vec<Vec<P>>);
+type Outline = (Vec<P>, f64, Option<Tagged>, Finish, Option<f64>, u8, Option<P>, Vec<Vec<P>>);
 
 /// Assembles the world from building outlines (metres, any winding) and road polylines, and cuts
 /// it into square tiles of `tile_size` metres.
@@ -568,7 +603,9 @@ fn assemble(frame: Frame, half: f64, tile_size: f64, mask: Option<&std::collecti
         }
         ring.dedup();
     };
-    for (mut footprint, height, fitted, paint, ceiling, kind, facing, mut holes) in buildings {
+    // How far the laser's roof of each building the map gives a height was moved to stand there, metres.
+    let mut moved: Vec<f64> = Vec::new();
+    for (mut footprint, height, tagged, fitted, paint, ceiling, kind, facing, mut holes) in buildings {
         open(&mut footprint);
         if footprint.iter().any(|p| p[0].abs() > inner || p[1].abs() > inner) {
             left_out.edge += 1;
@@ -599,6 +636,7 @@ fn assemble(frame: Frame, half: f64, tile_size: f64, mask: Option<&std::collecti
         let vertices = tile.collision.vertices.len();
         let boxed = Roof::Leaf(Shape::Flat { y: floor + height });
         let mut front = front_of(centre, &streets);
+        let laser = fitted.is_some() && kind != BUILDING_SHELTER;
         let (mut parts, mut roof_kind) = match fitted {
             // A shelter is open on the side it faces (else towards the road, else on its longest), under a roof that falls to the back.
             _ if kind == BUILDING_SHELTER => {
@@ -623,6 +661,19 @@ fn assemble(frame: Frame, half: f64, tile_size: f64, mask: Option<&std::collecti
             tile.collision.vertices.truncate(vertices);
             (parts, roof_kind) = (roof::build_with(&mut tile.collision, &footprint, &holes, floor, &boxed, roof::Walls::CLOSED), boxed.kind());
         }
+        // The map says how high it stands: the laser's roof keeps its shape but is set at that height.
+        if let Some(tagged) = tagged.filter(|_| laser) {
+            let roofs = &tile.collision.triangles[(first + parts.walls) as usize..(first + parts.walls + parts.roof) as usize];
+            let eaves = roofs.iter().flatten().map(|&v| f64::from(tile.collision.vertices[v as usize][1]) / 100.0).fold(f64::INFINITY, f64::min);
+            let dy = match tagged {
+                Tagged::Top(top) => floor + top - parts.top,
+                Tagged::Eaves(at) if eaves.is_finite() => floor + at - eaves,
+                Tagged::Eaves(_) => 0.0,
+            };
+            lift(&mut tile.collision.vertices[vertices..], floor, dy);
+            parts.top += dy;
+            moved.push(dy);
+        }
         tile.buildings.push(Building {
             height: cm(parts.top - floor),
             footprint: footprint.iter().map(|&[x, z]| [cm(x), cm(z)]).collect(),
@@ -640,6 +691,10 @@ fn assemble(frame: Frame, half: f64, tile_size: f64, mask: Option<&std::collecti
         });
         footprints.push(Plan { outer: footprint, holes });
         tall.push(parts.top - floor);
+    }
+    if !moved.is_empty() {
+        moved.sort_by(f64::total_cmp);
+        eprintln!("buildings: {} stood at the height the map gives them, their laser roofs moved by a median of {:+.1} m", moved.len(), moved[moved.len() / 2]);
     }
     let mut candidates = Vec::new();
     let side = tile_size;
@@ -1267,8 +1322,8 @@ pub fn from_osm(place: &Place, tile_size: f64, mask: Option<&std::collections::B
         let sites: Vec<(&crate::osm::Tags, &[P])> = osm.ways.iter().filter(|way| is_building(way)).zip(&rings).map(|(way, ring)| (&way.tags, ring.as_slice())).collect();
         let nodes: Vec<(u8, P)> = osm.pois.iter().filter_map(|node| Some((crate::classify::by_use(&node.tags)?, frame.project(node.at.lat, node.at.lon)))).filter(|(_, at)| nodes_in(*at)).collect();
         let (kinds, tally) = crate::classify::classify(&sites, &lands, &nodes);
-        let [plain, churches, barns, outbuildings, halls, shops, flats, public, cabins, old, villas, fire, _bridges, shelters] = tally.kinds;
-        eprintln!("buildings: {plain} houses, {old} old houses, {villas} villas, {churches} churches, {barns} barns, {outbuildings} outbuildings, {halls} halls, {shops} shops, {flats} blocks of flats, {public} public, {fire} fire stations, {cabins} cabins, {shelters} shelters; {} known by their tags, {} by a node in them, {} by the land they stand on, {} by their yard", tally.by_tags, tally.by_node, tally.by_land, tally.by_yard);
+        let [plain, churches, barns, outbuildings, halls, shops, flats, public, cabins, old, villas, fire, _bridges, shelters, terraces] = tally.kinds;
+        eprintln!("buildings: {plain} houses, {terraces} terraces, {old} old houses, {villas} villas, {churches} churches, {barns} barns, {outbuildings} outbuildings, {halls} halls, {shops} shops, {flats} blocks of flats, {public} public, {fire} fire stations, {cabins} cabins, {shelters} shelters; {} known by their tags, {} by a node in them, {} by the land they stand on, {} by their yard", tally.by_tags, tally.by_node, tally.by_land, tally.by_yard);
         kinds
     };
     let mut kinds = kinds.into_iter();
@@ -1297,6 +1352,7 @@ pub fn from_osm(place: &Place, tile_size: f64, mask: Option<&std::collections::B
             let cap = if measured { None } else { cap(way, ring) };
             let height = cap.map_or(building_height(way), |[eaves, _]| building_height(way).min(eaves));
             let ceiling = cap.map(|[_, top]| top);
+            let tagged_height = Tagged::of(way);
             // A shelter is painted as its tags say, and faces where they say. Any other building is
             // too, where it is mapped so; what its tags leave unsaid the photo gives, or the client picks.
             let shelter = kind == BUILDING_SHELTER;
@@ -1305,9 +1361,9 @@ pub fn from_osm(place: &Place, tile_size: f64, mask: Option<&std::collections::B
             let paint = if shelter { seen.or(tagged) } else { tagged.or(seen) };
             let facing = if shelter { crate::shelter::facing(&way.tags) } else { None };
             let found: Vec<Outline> = if big {
-                crate::footprints::pieces(ring).into_iter().map(|piece| (piece, height, paint, ceiling, kind, facing, Vec::new())).collect()
+                crate::footprints::pieces(ring).into_iter().map(|piece| (piece, height, tagged_height, paint, ceiling, kind, facing, Vec::new())).collect()
             } else {
-                vec![(points.clone(), height, paint, ceiling, kind, facing, holes)]
+                vec![(points.clone(), height, tagged_height, paint, ceiling, kind, facing, holes)]
             };
             hints.extend(found.iter().map(|_| hint));
             mapped.extend(found.iter().map(|_| height_mapped(way)));
@@ -1317,12 +1373,12 @@ pub fn from_osm(place: &Place, tile_size: f64, mask: Option<&std::collections::B
     eprintln!("footprints: {} of {} squared", squared.into_inner(), outlines.len());
     let mapped_finish = osm.ways.iter().filter(|way| is_building(way) && crate::finish::of(&way.tags) != Finish::default()).count();
     eprintln!("finish: {mapped_finish} buildings with a colour or a material mapped");
-    let rings: Vec<Ring> = outlines.iter().zip(hints.iter().zip(&mapped)).map(|((points, _, _, ceiling, kind, _, holes), (hint, mapped))| (points.as_slice(), *ceiling, *hint, *kind, holes.as_slice(), *mapped)).collect();
+    let rings: Vec<Ring> = outlines.iter().zip(hints.iter().zip(&mapped)).map(|((points, _, _, _, ceiling, kind, _, holes), (hint, mapped))| (points.as_slice(), *ceiling, *hint, *kind, holes.as_slice(), *mapped)).collect();
     let shapes = lidar.map(|cloud| fit_roofs(cloud, &source, measured, half, tile_size, mask, &ground, &rings)).unwrap_or_default();
     let mut shapes = shapes.into_iter();
-    for (points, height, paint, ceiling, kind, facing, holes) in outlines {
+    for (points, height, tagged, paint, ceiling, kind, facing, holes) in outlines {
         // Roofs come from the laser returns over the footprint, where there are any.
-        buildings.push((points, height, shapes.next().flatten(), paint, ceiling, kind, facing, holes));
+        buildings.push((points, height, tagged, shapes.next().flatten(), paint, ceiling, kind, facing, holes));
     }
     crate::progress::stage("buildings and roads");
     for (index, way) in osm.ways.iter().enumerate() {
@@ -1413,15 +1469,15 @@ pub fn from_osm(place: &Place, tile_size: f64, mask: Option<&std::collections::B
                 }
                 let returns = cloud.over(&ring, source);
                 if let Some(top) = from_catalogue(&ring, &returns, true, None, None, &Tally::default()).or_else(|| crate::field::Field::measure(&ring, &[], &returns).map(Top::Measured)) {
-                    buildings.push((ring, 0.0, Some(top), paint, None, BUILDING_PLAIN, None, Vec::new()));
+                    buildings.push((ring, 0.0, None, Some(top), paint, None, BUILDING_PLAIN, None, Vec::new()));
                 }
             }
         }
         eprintln!("buildings: {} from the laser that OpenStreetMap does not have", buildings.len() - before);
     }
     if lidar.is_some() {
-        let split = buildings.iter().filter(|(_, _, shape, ..)| matches!(shape, Some(Top::Fitted(Roof::Cut { .. })))).count();
-        let measured = buildings.iter().filter(|(_, _, shape, ..)| matches!(shape, Some(Top::Measured(_)))).count();
+        let split = buildings.iter().filter(|(_, _, _, shape, ..)| matches!(shape, Some(Top::Fitted(Roof::Cut { .. })))).count();
+        let measured = buildings.iter().filter(|(_, _, _, shape, ..)| matches!(shape, Some(Top::Measured(_)))).count();
         eprintln!("roofs: {measured} of {} buildings measured, {split} fitted in more than one part", buildings.len());
     }
     if photo.is_some() {
@@ -3210,7 +3266,7 @@ pub fn synthetic_city(half: f64, tile_size: f64, ground: Ground, water: Placed) 
             if (i, j) == SYNTHETIC_DEALER {
                 // A store along the block's north side and its car park filling the rest, so the offline
                 // world has a vehicle dealer (`crate::dealer`).
-                buildings.push((vec![[bx + 7.0, bz], [bx + 37.0, bz], [bx + 37.0, bz + 14.0], [bx + 7.0, bz + 14.0]], 6.0, None, Finish::default(), None, BUILDING_SHOP, None, Vec::new()));
+                buildings.push((vec![[bx + 7.0, bz], [bx + 37.0, bz], [bx + 37.0, bz + 14.0], [bx + 7.0, bz + 14.0]], 6.0, None, None, Finish::default(), None, BUILDING_SHOP, None, Vec::new()));
                 let lot = vec![[bx, bz + 16.0], [bx + size, bz + 16.0], [bx + size, bz + size], [bx, bz + size]];
                 covers.push((COVER_ASPHALT, vec![lot.clone()]));
                 dealer_parking.push(lot);
@@ -3247,7 +3303,7 @@ pub fn synthetic_city(half: f64, tile_size: f64, ground: Ground, water: Placed) 
                         Shape::Hip { y: top, at, ridge, pitch: 0.6, half: 0.0 }
                     }))
                 });
-                buildings.push((vec![[x, z], [x + half_size, z], [x + half_size, z + half_size], [x, z + half_size]], height, roof, Finish::default(), None, BUILDING_PLAIN, None, Vec::new()));
+                buildings.push((vec![[x, z], [x + half_size, z], [x + half_size, z + half_size], [x, z + half_size]], height, None, roof, Finish::default(), None, BUILDING_PLAIN, None, Vec::new()));
             }
         }
     }
@@ -3919,7 +3975,7 @@ mod tests {
         let yard = vec![[30.0, 30.0], [50.0, 30.0], [50.0, 50.0], [30.0, 50.0], [30.0, 30.0]];
         let speck = vec![[22.0, 22.0], [23.0, 22.0], [23.0, 23.0], [22.0, 23.0]];
         for yard in [yard.clone(), yard.iter().rev().copied().collect()] {
-            let block = (outer.clone(), 9.0, None, Finish::default(), None, BUILDING_FLATS, None, vec![yard, speck.clone()]);
+            let block = (outer.clone(), 9.0, None, None, Finish::default(), None, BUILDING_FLATS, None, vec![yard, speck.clone()]);
             // One tree in the yard, clear of its walls, one under the roof, one outside.
             let trees = vec![([40.0, 40.0], TREE_BIRCH, 8.0, 2.0, true), ([25.0, 40.0], TREE_BIRCH, 8.0, 2.0, true), ([0.0, 0.0], TREE_BIRCH, 8.0, 2.0, true)];
             let built = assemble(Frame::default(), 150.0, 100.0, None, vec![block], vec![], &[], 0, vec![], vec![], vec![], Railway::default(), vec![], vec![], trees, &[], Ground::default(), Placed::default());
@@ -3948,7 +4004,7 @@ mod tests {
     #[test]
     fn buildings_left_out_are_counted_by_why() {
         let square = |x: f64, side: f64| vec![[x, 0.0], [x + side, 0.0], [x + side, side], [x, side]];
-        let house = |ring: Vec<P>| (ring, 6.0, None, Finish::default(), None, BUILDING_PLAIN, None, Vec::new());
+        let house = |ring: Vec<P>| (ring, 6.0, None, None, Finish::default(), None, BUILDING_PLAIN, None, Vec::new());
         let built = assemble(Frame::default(), 150.0, 100.0, None, vec![house(square(0.0, 10.0)), house(square(145.0, 10.0)), house(square(30.0, 1.0))], vec![], &[], 0, vec![], vec![], vec![], Railway::default(), vec![], vec![], vec![], &[], Ground::default(), Placed::default());
         assert_eq!(built.left_out, LeftOut { edge: 1, small: 1, station: 0, masked: 0 });
         assert_eq!(built.tiles.values().map(|tile| tile.buildings.len()).sum::<usize>(), 1);
@@ -3957,7 +4013,7 @@ mod tests {
     #[test]
     fn trees_keep_their_trunks_and_crowns_off_a_house_and_shrubs_need_not() {
         // A 10 m house with its west wall at x = 20; trees west of it, along one line.
-        let house = (vec![[20.0, 20.0], [30.0, 20.0], [30.0, 30.0], [20.0, 30.0]], 6.0, None, Finish::default(), None, BUILDING_PLAIN, None, Vec::new());
+        let house = (vec![[20.0, 20.0], [30.0, 20.0], [30.0, 30.0], [20.0, 30.0]], 6.0, None, None, Finish::default(), None, BUILDING_PLAIN, None, Vec::new());
         let trees = vec![
             ([19.0, 22.0], TREE_BIRCH, 8.0, 0.8, true),
             ([17.5, 25.0], TREE_BIRCH, 8.0, 3.0, false),
@@ -3974,7 +4030,7 @@ mod tests {
     #[test]
     fn a_tree_the_laser_found_at_the_roof_of_a_tall_house_beside_it_is_dropped_as_its_wall() {
         // A house 15 m tall with its west wall at x = 20; trees 5 m west of it, clear of the wall.
-        let house = (vec![[20.0, 20.0], [30.0, 20.0], [30.0, 30.0], [20.0, 30.0]], 15.0, None, Finish::default(), None, BUILDING_PLAIN, None, Vec::new());
+        let house = (vec![[20.0, 20.0], [30.0, 20.0], [30.0, 30.0], [20.0, 30.0]], 15.0, None, None, Finish::default(), None, BUILDING_PLAIN, None, Vec::new());
         // (The low tree stands east of the house, out of the tall ones' shade.)
         let trees = vec![([15.0, 22.0], TREE_PINE, 14.0, 3.0, false), ([35.0, 25.0], TREE_PINE, 7.0, 3.0, false), ([15.0, 28.0], TREE_PINE, 14.0, 3.0, true), ([-10.0, 25.0], TREE_PINE, 14.0, 3.0, false)];
         let built = assemble(Frame::default(), 150.0, 100.0, None, vec![house], vec![], &[], 0, vec![], vec![], vec![], Railway::default(), vec![], vec![], trees, &[], Ground::default(), Placed::default());
@@ -4267,7 +4323,7 @@ mod tests {
     fn heights_prefer_tags() {
         let way = |tags: &[(&str, &str)]| Way { id: 3, tags: tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), geometry: vec![] };
         assert_eq!(building_height(&way(&[("height", "12.5 m")])), 12.5);
-        assert_eq!(building_height(&way(&[("building:levels", "4")])), 13.0);
+        assert_eq!(building_height(&way(&[("building:levels", "4")])), 12.5);
         assert_eq!(building_height(&way(&[])), 12.0);
     }
 
@@ -4330,6 +4386,30 @@ mod tests {
         assert!(y > 15.0, "uncapped, the crown is the roof: {y}");
         let Some(Top::Fitted(Roof::Leaf(Shape::Flat { y }))) = tops[1] else { panic!("{:?}", tops[1]) };
         assert!((y - 4.0).abs() < 0.3, "capped, the roof is {y}");
+    }
+
+    #[test]
+    fn a_building_the_map_gives_a_height_stands_that_high_under_the_roof_the_laser_shaped() {
+        let way = |tags: &[(&str, &str)]| Way { id: 3, tags: tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), geometry: vec![] };
+        // A terrace 14 m by 8 m whose laser gable has its eaves 5 m up and its ridge 7 m up.
+        let ring = vec![[20.0, 20.0], [34.0, 20.0], [34.0, 28.0], [20.0, 28.0]];
+        let gable = Top::Fitted(Roof::Leaf(Shape::Gable { y: 7.0, at: [27.0, 24.0], ridge: [1.0, 0.0], pitch: 0.5 }));
+        let built = |tagged: Option<Tagged>| {
+            let terrace = (ring.clone(), 6.0, tagged, Some(gable.clone()), Finish::default(), None, BUILDING_PLAIN, None, Vec::new());
+            let built = assemble(Frame::default(), 150.0, 100.0, None, vec![terrace], vec![], &[], 0, vec![], vec![], vec![], Railway::default(), vec![], vec![], vec![], &[], Ground::default(), Placed::default());
+            let tile = built.tiles.into_values().find(|tile| !tile.buildings.is_empty()).unwrap();
+            let building = &tile.buildings[0];
+            let roof = &tile.collision.triangles[(building.first + building.walls) as usize..(building.first + building.walls + building.roof) as usize];
+            let eaves = roof.iter().flatten().map(|&v| tile.collision.vertices[v as usize][1]).min().unwrap();
+            let feet = tile.collision.vertices.iter().map(|vertex| vertex[1]).min().unwrap();
+            (eaves - building.base, building.height, feet - building.base, building.roof_kind)
+        };
+        // Untagged: what the laser shows.
+        assert_eq!(built(None), (500, 700, 0, ROOF_GABLE));
+        // Two storeys: the eaves at 6.5 m, the roof as steep as the laser saw it, the walls still on the ground.
+        assert_eq!(built(Tagged::of(&way(&[("building", "terrace"), ("building:levels", "2")]))), (650, 850, 0, ROOF_GABLE));
+        // A height: the top of the roof there.
+        assert_eq!(built(Tagged::of(&way(&[("building:levels", "2"), ("height", "10")]))), (800, 1000, 0, ROOF_GABLE));
     }
 
     #[test]

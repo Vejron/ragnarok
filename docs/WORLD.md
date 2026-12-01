@@ -413,7 +413,13 @@ takes its own view of the answer with the tag filter its own Overpass query once
 `osm_water::from`, `osm_golf::from`, `osm_lifts::from`, `osm_ski::from`), so a world comes out the same
 whichever source served it. The read comes from a local extract when one covers every block of the world,
 else from Overpass. Heights
-come from the `height` tag, else `building:levels` × 3 + 1, else a guess of 6–12 m. Where the laser
+come from the `height` tag (the top of the roof), else `building:levels` (the eaves 3 m a storey over a
+0.5 m plinth, so two storeys have theirs at 6.5 m), else a guess of 6–12 m. The map's height is
+taken over the laser's: a building tagged with either keeps the roof the laser shaped (`Tagged` in
+`assemble.rs`), but the roof is moved up or down whole, its walls stretched under it, until its top
+or its eaves stand where the tags say. Along Bofinksvägen in Umeå the laser had the two-storey terraces'
+flat roofs at 5.3 m, too low for a second row of windows. The import prints how many were moved and
+by how much (`stood at the height the map gives them`). Where the laser
 has too few returns over a building for a roof (a roof too dark to answer, or newer than the flight)
 and the map gives it no height, it is a box of the height those few show instead of the guess
 (`glimpsed` in `assemble.rs`): the height half of them lie under, 12 m at most, and at least a
@@ -721,7 +727,7 @@ A house (under 250 m², `roof::SPLIT_FROM`) gets its roof from a catalogue of co
 - A house whose best fit is flat or shed and still misses by about 0.3 m was seen only through
   trees: it gets the usual roof, a gable (or the shape OSM names) at 27° from the eaves a house its
   size has (one storey under 40 m², else two, as `cap` reckons them). A house tagged with its height,
-  or tall, keeps what the laser shows.
+  or tall, keeps the shape the laser shows, set at the height its tags give.
 - On a slope of 25° or more, at least 2.5 m from eave to ridge, a run of returns 2 to 6 m along the
   eave whose middle return stands 0.6 m or more over the slope is a dormer, when its own gently
   sloping roof takes 30% off what the slope round it misses by and its front is at least 1.2 m tall.

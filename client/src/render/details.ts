@@ -1,4 +1,4 @@
-import { BUILDING_CABIN, BUILDING_FARMHOUSE, BUILDING_PLAIN, BUILDING_SHELTER, BUILDING_VILLA, type CollisionMesh } from '@/world'
+import { BUILDING_CABIN, BUILDING_FARMHOUSE, BUILDING_PLAIN, BUILDING_SHELTER, BUILDING_TERRACE, BUILDING_VILLA, type CollisionMesh } from '@/world'
 import type { P, RGB } from './geom'
 import { FRAME_RGB, type LookRange, type Opening } from './windows'
 
@@ -174,9 +174,9 @@ export function detailsOf(look: CollisionMesh, range: LookRange, openings: reado
       box(out, centre, u, CHIMNEY_HALF[0], CHIMNEY_HALF[1], Math.min(...ys) - CHIMNEY_DOWN, Math.max(...ys) + CHIMNEY_UP, 'chimney', [centre[0], ys[0]! - CHIMNEY_ROOTED, centre[1]])
     }
   }
-  // Over the front door.
+  // Over the front door; a terrace's row of doors has none.
   const door = openings.find((o) => o.door)
-  if (!door || kind === BUILDING_PLAIN) return out
+  if (!door || kind === BUILDING_PLAIN || kind === BUILDING_TERRACE) return out
   const [a, b, , d] = door.corners
   const width = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1
   const [ux, uz] = [(b[0] - a[0]) / width, (b[2] - a[2]) / width]

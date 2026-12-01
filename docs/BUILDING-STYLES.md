@@ -19,11 +19,15 @@ doors, windows, inside and colours follow from it:
 | `BUILDING_FARMHOUSE` 9, an old wooden house | as a house | tall and narrow, 0.9 × 1.5 m, 2.3 m apart, on every wall and storey | floors and stairs | falu red, ochre or white boards |
 | `BUILDING_VILLA` 10, a post-war villa | as a house | wide and low, 1.7 × 1.2 m, 3.6 m apart | floors and stairs | brick, pale boards or render |
 | `BUILDING_FIRE_STATION` 11 | up to three overhead doors 3.6 × 3.6 m side by side in its front, 0.8 m of wall between them | as a public building | one hall, driven into | red or yellow brick, render |
+| `BUILDING_TERRACE` 14, a terrace (radhus) | one for each home, 1.0 × 2.1 m, along its front, a window between each two | 1.0 × 1.3 m, two to a home of about 6 m (3 m apart), on every wall and storey | floors and stairs | the house palette |
 | `BUILDING_SHELTER` 13, a lean-to (vindskydd) | none: one side is open | none | a plank bed, drawn only | tarred timber, falu red or grey boards; sheet or felt; or as its tags say |
 
 A door that does not fit its wall is tried smaller (a barn's at 2.4 × 2.4 m), and last as a house's
 door. A window keeps clear of the door in its wall. A fire station gets as many doors as its front
-has room for, at most three, in a row about its middle.
+has room for, at most three, in a row about its middle. A terrace's front ground row is its window
+row with every other window, from the first, made a door (`Style::door_every`), so each home has
+its own door on the road's side and its garden behind; the other walls have windows on both
+storeys. A terrace has no porch over its doors.
 
 ## The front
 
@@ -53,7 +57,8 @@ therefore decides in this order, and the first rule that names a kind wins:
    blocks of flats (a hotel tagged on a `retail` or `commercial` building wins over the shop: it is the hotel over its ground floor); `school`, `kindergarten`, `university`, `college`, `hospital`, `civic`, `public`,
    `government`, `train_station`, and an `amenity` of school, kindergarten, library,
    police, town hall, hospital, clinic, community or social centre or courthouse,
-   public buildings; `building` or `amenity` `fire_station` fire stations; `cabin`, `hut` and a `tourism` hut or chalet cabins. Any other value than `yes`
+   public buildings; `building` or `amenity` `fire_station` fire stations; `cabin`, `hut` and a `tourism` hut or chalet cabins;
+   `terrace` terraces. Any other value than `yes`
    is a house: what a mapper called a house is not second-guessed.
 2. **A word in its name**: lada, ladugård, loge or stall make a barn; bygdegård, byastuga, EFS,
    missionshus, bönhus, folkets hus, hembygdsgård, skola and förskola a public building;

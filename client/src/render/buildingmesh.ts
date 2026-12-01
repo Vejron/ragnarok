@@ -1,6 +1,6 @@
 import { Color, WALL_KINDS, WALL_TRIMS } from '@ragnarok/engine'
 import type { Sphere } from '@ragnarok/engine'
-import { CLAD_BRICK, CLAD_RENDER, CLAD_SHEET, CLAD_STONE, CLAD_UNKNOWN, CLAD_WOOD, ROOFING_FELT, ROOFING_SHEET, ROOFING_SHINGLES, ROOFING_TILES, ROOFING_UNKNOWN, BUILDING_BARN, BUILDING_BRIDGE, BUILDING_CABIN, BUILDING_CHURCH, BUILDING_FARMHOUSE, BUILDING_FIRE_STATION, BUILDING_FLATS, BUILDING_HALL, BUILDING_PLAIN, BUILDING_VILLA, BUILDING_OUTBUILDING, BUILDING_PUBLIC, BUILDING_SHELTER, BUILDING_SHOP, DECK_ASPHALT, DECK_BALLAST, DECK_PLANKS, ROOF_FLAT, type Bridge, type Building, type TileData } from '@/world'
+import { CLAD_BRICK, CLAD_RENDER, CLAD_SHEET, CLAD_STONE, CLAD_UNKNOWN, CLAD_WOOD, ROOFING_FELT, ROOFING_SHEET, ROOFING_SHINGLES, ROOFING_TILES, ROOFING_UNKNOWN, BUILDING_BARN, BUILDING_BRIDGE, BUILDING_CABIN, BUILDING_CHURCH, BUILDING_FARMHOUSE, BUILDING_FIRE_STATION, BUILDING_FLATS, BUILDING_HALL, BUILDING_PLAIN, BUILDING_VILLA, BUILDING_OUTBUILDING, BUILDING_PUBLIC, BUILDING_SHELTER, BUILDING_SHOP, BUILDING_TERRACE, DECK_ASPHALT, DECK_BALLAST, DECK_PLANKS, ROOF_FLAT, type Bridge, type Building, type TileData } from '@/world'
 import { winter } from './season'
 import { DOOR_RGB, FRAME_RGB, drawnOpenings, facing, openingQuads, openingTriangles, openingsFor, type Opening } from './windows'
 import { SOFFIT_RGB, eaveQuads, eaveTriangles, eavesFor, type EaveStrip } from './eaves'
@@ -105,7 +105,7 @@ export function buildingTransferables(buffers: BuildingBuffers): ArrayBuffer[] {
 /** An outbuilding is painted as the house within this of it, metres between their middles. */
 const YARD = 40
 /** The kinds an outbuilding belongs to: the houses. */
-const HOUSES: ReadonlySet<number> = new Set([BUILDING_PLAIN, BUILDING_FARMHOUSE, BUILDING_VILLA, BUILDING_CABIN])
+const HOUSES: ReadonlySet<number> = new Set([BUILDING_PLAIN, BUILDING_TERRACE, BUILDING_FARMHOUSE, BUILDING_VILLA, BUILDING_CABIN])
 const yards = new WeakMap<object, Map<number, number | null>>()
 
 /** The house of the tile that outbuilding `index` stands beside (the nearest within `YARD`), if any. */
@@ -423,7 +423,7 @@ const HOME_PANES = { curtained: 0.3, lit: 0.45 }
 /** The same where people work, and in a barn, a hall or a shed: few curtains, and lamps left on here and there. */
 const WORK_PANES = { curtained: 0.1, lit: 0.22 }
 const BARE_PANES = { curtained: 0, lit: 0.06 }
-const HOMES: ReadonlySet<number> = new Set([BUILDING_PLAIN, BUILDING_FARMHOUSE, BUILDING_VILLA, BUILDING_CABIN, BUILDING_FLATS])
+const HOMES: ReadonlySet<number> = new Set([BUILDING_PLAIN, BUILDING_TERRACE, BUILDING_FARMHOUSE, BUILDING_VILLA, BUILDING_CABIN, BUILDING_FLATS])
 const BARE: ReadonlySet<number> = new Set([BUILDING_BARN, BUILDING_OUTBUILDING, BUILDING_HALL])
 
 /** How the panes of a building of `kind` with `seed` (`buildingSeed`) are dressed (`glass.ts`). */

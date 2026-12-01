@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::terrain::Ground;
 
-pub const WORLD_VERSION: u8 = 47;
+pub const WORLD_VERSION: u8 = 48;
 
 /// `Manifest::theme`: the world as it always was.
 pub const THEME_PLAIN: u8 = 0;
@@ -1168,8 +1168,12 @@ pub const DECK_BALLAST: u32 = 0x8a8478;
 /// over the open side and falls towards the back, no door and no windows. `Building::front` is the
 /// way the open side faces (OSM `direction`), and the importer leaves that wall out.
 pub const BUILDING_SHELTER: u8 = 13;
+/// A terrace (radhus, `building=terrace`): a row of homes under one roof, each with its own front
+/// door along the side facing the road (`Building::front`), and windows on every storey of every
+/// wall, its gardens' side included.
+pub const BUILDING_TERRACE: u8 = 14;
 /// How many kinds of building there are.
-pub const BUILDING_KINDS: usize = 14;
+pub const BUILDING_KINDS: usize = 15;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Road {
