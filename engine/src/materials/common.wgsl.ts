@@ -68,8 +68,9 @@ struct Object {
 struct Material {
   // linear rgb, opacity.
   color: vec4f,
+  // linear rgb, and in w the rim light (Material.rim).
   emissive: vec4f,
-  // flags (MAT_*), ramp row, unused, unused.
+  // params: flags (MAT_*), ramp row, the gloss (Material.gloss) as a float's bits, unused.
   params: vec4u,
 }
 

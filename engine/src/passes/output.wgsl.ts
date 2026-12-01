@@ -163,6 +163,24 @@ fn inkEdge(p: vec2i, w: i32, mid: f32) -> vec2f {
   return vec2f(smoothstep(threshold, threshold * 1.6, jump), min(mid, min(min(l, r), min(d, u))));
 }
 
+// How much ink the edge at p takes, 0 to 1: the line is the nearer thing's, and what that thing wrote
+// to the picture's alpha says whether it takes one (0 for a material that is \`inkless\`).
+fn inkTaken(p: vec2i, w: i32) -> f32 {
+  var at = p;
+  var nearest = viewDepth(p);
+  // Copied to a variable first: WGSL only indexes a constant array with a constant.
+  var sides = array<vec2i, 4>(vec2i(-w, 0), vec2i(w, 0), vec2i(0, w), vec2i(0, -w));
+  for (var i = 0; i < 4; i++) {
+    let q = p + sides[i];
+    let d = viewDepth(q);
+    if (d < nearest) {
+      nearest = d;
+      at = q;
+    }
+  }
+  return textureLoad(hdr, clamp(at, vec2i(0), vec2i(textureDimensions(hdr)) - 1), 0).a;
+}
+
 fn toSrgb(c: vec3f) -> vec3f {
   let lo = c * 12.92;
   let hi = 1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055;
@@ -209,7 +227,10 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
         found = inkEdge(q, base + select(0, 2, swell > 1.0 - PEN_SWELLS * waver), viewDepth(q));
       }
     }
-    let edge = found.x;
+    var edge = found.x;
+    if (edge > 0.0) {
+      edge *= inkTaken(p, base);
+    }
     let nearest = found.y;
     // Smoke has no depth to find an edge in: the lines of what is behind it would show through it, so
     // they fade by how much of the pixel the smoke covers.

@@ -70,6 +70,7 @@ import { saveLook, type Look } from './render/look'
 import { loadControls, saveControls, type Controls } from './controls'
 import { loadQuality, PRESETS, resolveQuality, saveQuality, type Quality } from './render/quality'
 import { AdaptiveScale } from './render/adaptive'
+import { Turf, TURF_FULL, TURF_LITE } from './render/turf'
 import { Grass, GRASS_FULL, GRASS_LITE, STUBBLE, STUBBLE_DENSITY, WHEAT, WHEAT_DENSITY } from './render/grass'
 import { CropLid } from './render/croplid'
 import { FLOOR_FULL, FLOOR_LITE, ForestFloor } from './render/forestfloor'
@@ -331,6 +332,7 @@ export class Game {
   private terrain: Terrain | null = null
   private surfaces: Surfaces | null = null
   private grass: Grass | null = null
+  private turf: Turf | null = null
   /** The wheat of the fields (`TileData.crops`), and the lid that stands for it past where its stalks are drawn. */
   private crops: Grass | null = null
   private cropLid: CropLid | null = null
@@ -749,6 +751,11 @@ export class Game {
     this.crowd.groundAt = (x, z) => terrain.sample(x, z) ?? Number.NaN
     this.grass = this.view.grass = this.surroundings.grass = new Grass(world.halfExtent, world.tileSize, (x, z) => terrain.sample(x, z))
     this.scene.scene.add(this.grass.root)
+    const meadow = this.grass
+    this.turf = this.surroundings.turf = new Turf({ shadeAt: (x, z) => meadow.growsAt(x, z), heightAt: (x, z) => terrain.sample(x, z) })
+    const turf = this.turf
+    meadow.onChange = (x0, z0, x1, z1) => turf.invalidate(x0, z0, x1, z1)
+    this.scene.scene.add(this.turf.root)
     this.crops = this.view.crops = this.surroundings.crops = new Grass(world.halfExtent, world.tileSize, (x, z) => terrain.sample(x, z), WHEAT)
     this.cropLid = this.view.cropLid = new CropLid(world.halfExtent, world.tileSize)
     this.scene.scene.add(this.crops.root, this.cropLid.root)
@@ -1439,6 +1446,7 @@ export class Game {
       this.trails.blowing(seaWind.blowing)
       setTreeWind(seaWind.blowing)
       this.grass?.blowing(seaWind.blowing)
+      this.turf?.blowing(seaWind.blowing)
       this.forestFloor?.blowing(seaWind.blowing)
       this.gardens?.blowing(seaWind.blowing)
       this.crops?.blowing(seaWind.blowing)
@@ -2390,6 +2398,8 @@ export class Game {
   private applyGrass(look: Look) {
     this.grass?.setDensity(this.scene.quality.grass === 'full' ? GRASS_FULL : GRASS_LITE)
     this.grass?.setEnabled(look.grass && !winter)
+    this.turf?.setDensity(this.scene.quality.grass === 'full' ? TURF_FULL : TURF_LITE, this.scene.quality.treeDetail)
+    this.turf?.setEnabled(look.grass && !winter)
     this.forestFloor?.setDensity(this.scene.quality.grass === 'full' ? FLOOR_FULL : FLOOR_LITE)
     this.forestFloor?.setPlants(look.grass && !winter)
     this.gardens?.setReach(this.scene.quality.grass === 'full' ? GARDENS_FULL : GARDENS_LITE)
@@ -2488,6 +2498,7 @@ export class Game {
     this.trails.dispose()
     this.damageNumbers.dispose()
     this.grass?.dispose()
+    this.turf?.dispose()
     this.crops?.dispose()
     this.cropLid?.dispose()
     this.stones?.dispose()

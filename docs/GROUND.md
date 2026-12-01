@@ -52,7 +52,7 @@ which are what make the 1 m relief read on a slab. Its slow sine wobble is gone:
 
 In a garden each house has `APRON_WIDTH` (2 m) of gravel round its walls, stroked along its footprint
 and clipped to the garden. The lawn has short, even blades (`GARDEN_SHADE` in `grassmask.ts`,
-`LAWN_HEIGHT` in `grass.ts`), and none on the gravel. A house's gravel stops at its tile's edge: a tile
+`turfHeight` in `turf.ts`), and none on the gravel. A house's gravel stops at its tile's edge: a tile
 is painted from its own buildings.
 
 ## Rock near the eye

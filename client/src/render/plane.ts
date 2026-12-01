@@ -1,6 +1,6 @@
 import { Group, Mesh, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { parseToonModel } from './models'
-import { toonMaterial } from './toon'
+import { PAINTED, toonMaterial } from './toon'
 import { PLANE_BOMB_PIVOT, PLANE_BOMBS, PLANE_REAR_LENGTH } from '@/sim/consts'
 import { ARMS_CUT } from '@/net/codec'
 import type { Arms, Turret } from '@/entities/units'
@@ -102,7 +102,7 @@ export class PlaneModel implements VehicleModel {
     const model = look.asset.clone()
     this.root.add(model)
     this.bombPivot = look.bombPivot
-    this.paint = toonMaterial({ color: look.paints[id % look.paints.length]! })
+    this.paint = toonMaterial({ color: look.paints[id % look.paints.length]!, ...PAINTED })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })

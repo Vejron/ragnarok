@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { VERTEX_STRIDE, type Geometry } from '@ragnarok/engine'
+import { maskShadeAt } from '@/render/grassmask'
 import { bladeGeometry, chunkBlades, cropMask, GRASS_CHUNK, GRASS_FULL, grassMask, keptAt, patchAt, STUBBLE, tierFor, WHEAT, WHEAT_DENSITY } from '@/render/grass'
 import { CROP_HEIGHT } from '@/sim/consts.generated'
 import { COVER_PARK, COVER_URBAN, COVER_WATER, CROP_NONE, CROP_WHEAT, ROAD_MINOR, type Building, type Point2 } from '@/world'
@@ -26,7 +27,7 @@ describe('grass', () => {
     streams: [{ width: 2, points: [[90, 0], [90, 40]] as Point2[] }],
   }
   const mask = grassMask(tile, 0, 0, 100)
-  const at = (x: number, z: number) => mask.cells[Math.floor(z / 2) * mask.side + Math.floor(x / 2)]
+  const at = (x: number, z: number) => maskShadeAt(mask, x, z)
 
   it('grows on green ground, and not on roads, water, streams, built-up land or under buildings', () => {
     expect(at(95, 95)).toBe(1)
@@ -41,10 +42,10 @@ describe('grass', () => {
   it('grows the same blades in a chunk every time, a smaller share the first blades of a larger one', () => {
     const everywhere = () => 1
     const flat = () => 0
-    const a = chunkBlades(3, -2, 8, 1, everywhere, flat)
+    const a = chunkBlades(3, -2, 8, 1, everywhere, flat, WHEAT)
     expect(a.length).toBeGreaterThan(0)
-    expect(chunkBlades(3, -2, 8, 1, everywhere, flat)).toEqual(a)
-    expect(chunkBlades(3, -2, 8, 0.25, everywhere, flat)).toEqual(a.filter((b) => b.rank < 0.25))
+    expect(chunkBlades(3, -2, 8, 1, everywhere, flat, WHEAT)).toEqual(a)
+    expect(chunkBlades(3, -2, 8, 0.25, everywhere, flat, WHEAT)).toEqual(a.filter((b) => b.rank < 0.25))
     for (const blade of a) {
       expect(blade.x).toBeGreaterThanOrEqual(3 * GRASS_CHUNK)
       expect(blade.x).toBeLessThan(4 * GRASS_CHUNK)
@@ -54,7 +55,7 @@ describe('grass', () => {
   })
 
   it('skips blades where the mask is bare or the ground is not loaded', () => {
-    const blades = chunkBlades(0, 0, 40, 1, (x) => (x < 8 ? 1 : 0), (x, z) => (z < 8 ? 2 : null))
+    const blades = chunkBlades(0, 0, 40, 1, (x) => (x < 8 ? 1 : 0), (x, z) => (z < 8 ? 2 : null), WHEAT)
     expect(blades.length).toBeGreaterThan(0)
     for (const blade of blades) {
       expect(blade.x).toBeLessThan(8)
@@ -64,8 +65,8 @@ describe('grass', () => {
   })
 
   it('builds each blade about its root, with its height above it in custom', () => {
-    const blades = chunkBlades(0, 0, 1, 1, () => 1, () => 1)
-    const geometry = bladeGeometry(blades)
+    const blades = chunkBlades(0, 0, 1, 1, () => 1, () => 1, WHEAT)
+    const geometry = bladeGeometry(blades, false, WHEAT)
     expect(geometry.vertexCount).toBe(blades.length * 5)
     const tip = vertexOf(geometry, 4)
     expect(tip.custom[0]).toBeCloseTo(blades[0]!.x)
@@ -73,7 +74,7 @@ describe('grass', () => {
     expect(tip.position[1]).toBeCloseTo(1 + blades[0]!.height)
   })
 
-  it('grows in patches, with bare ground between', () => {
+  it('grows thick in patches, with thin ground between', () => {
     let thick = 0, bare = 0
     for (let x = 0; x < 400; x += 2) for (let z = 0; z < 400; z += 2) {
       const p = patchAt(x, z)

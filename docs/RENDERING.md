@@ -106,6 +106,25 @@ The style is flat, bright and few-banded, not physically based.
 - **Building surfaces.** Walls and roofs carry a pattern drawn in the shader (`MAT_WALLS`, `engine/src/materials/walls.wgsl.ts`), picked per building in `buildingSurfaces` (buildingmesh.ts) and passed as each vertex's custom x: upright boards for falu red and dark wood, lap boards for ochre, white and beige, brick for dark red, mottled render for greys; France's painted walls (`paint::WALLS` in the importer) get cut stone for limestone and sandstone, render for plaster and ochre and brick for its brick. Roof tiles for red and slate roofs, standing-seam sheet for the rest, felt for flat ones. Laid out in world space along each face, so no uvs; every line is antialiased and evens out into its average tone as it nears a pixel, so it does not shimmer far off. Kept on a hurt building's standing walls (`lookFracture`), not on hole edges, chips, windows or falling pieces (those move, and a world-space pattern would slide over them). The roof's pattern carries on over the top of its overhang (`eaves.ts`), which lies in the same plane; the fascia and soffit are plain. Tiles and slate are courses with a deep shadow under each course's edge and a lit lip on the one below, every tile's lower edge a little higher or lower than its neighbours' so the courses run unevenly; the timber roof colour is wooden shingles, shorter and narrower courses of the same. Each patterned vertex also carries its building's seed, the foot of its walls and its plinth's height in custom y, z and w (unused before, so no vertex is added or split), from which the shader gives the building a tint, board widths, a plinth and an age of its own ([BUILDING-STYLES.md](BUILDING-STYLES.md)). A boarded house's wall vertices also carry how far along the wall its two ends are in their uv, and the colour of its corner boards as a place in `WALL_TRIMS` in what is over 16 in custom x: the shader draws a board over each corner from them, again with no vertex added. The pattern cost 0.02 ms of a frame before that and costs about 0.04 ms now ([GPU-PERFORMANCE.md](GPU-PERFORMANCE.md)). Window glass is one translucent mesh a tile whose material has `glow`: each vertex's custom x scales the material's `emissive`, so some panes are lit after dark and one colour turns every lamp up or down.
 - **Fixed palettes.** Building colours (natural house paint: falu red, ochre, white, render greys, dark wood), roof colours, cover colours (`cover.ts`) and player outfits
   (`character.ts` `PALETTE`) are fixed lists, picked by index so they are stable between reloads.
+- **Rim light and gloss** (`Material.rim`, `Material.gloss`; `FIGURE`, `PAINTED`, `MATTE` and `GLASSY`
+  in `toon.ts`). What moves through the world (soldiers, vehicles, animals) has a rim light: a hard
+  band of the sky's light round its outline, where the surface turns away from the eye (past 0.62 of
+  edge-on), and of the sun's on the side toward it. It goes by the normal, not by pixels, so a far
+  figure keeps it, and it lifts a green soldier off a green lawn. A vehicle's paint and glass also
+  have a toon highlight: one hard-edged spot of sunlight where the surface mirrors the sun toward the
+  eye (N·H to the 48th, cut at 0.5), none in shadow; camouflage paint (`MATTE`) barely any. Terrain,
+  buildings and trees have neither. Both are a material's numbers (`emissive.w` and `params.z` of its
+  record), so they cost nothing where they are 0; `parseToonModel` gives every model's materials the
+  rim, and each vehicle's paint material takes its look from `toon.ts`.
+- **Sky shut out at a wall's foot.** The ground is darkened along the foot of every house, by
+  `FOOT_SHADE` (0.45) at the wall and fading out over `FOOT_SHADE_REACH` (2.8 m), painted into the
+  cover texture (`paintOcclusion` in `terrainmesh.ts`) in thin black bands, each house's on its own, so
+  a narrow gap between two houses is darker than either side of one, and an outer corner lighter than
+  the middle of a wall. Lone trees darken the ground under their crowns a little (`TREE_SHADE`, 0.2);
+  in a wood, its floor has its own shade. The wall itself darkens toward its foot too
+  (`WALL_FOOT_SHADE`, 0.3, fading over 1.6 m, in `wallsLook`). Both are what ambient occlusion would
+  give, at no cost to the frame. A house blown away leaves the darkened ground round where it stood,
+  under its rubble.
 - **Baked terrain tone.** `shade.ts` computes a brightness multiplier for the terrain: hillshade
   from a lower light than the sun, darker on steep ground and in hollows, brighter on rises. It is
   kept in the alpha of the tile's relief map (`reliefPixels`) and multiplied over the ground's colour

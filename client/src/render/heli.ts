@@ -1,6 +1,6 @@
 import { Mesh, type Material, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
 import { parseToonModel } from './models'
-import { toonMaterial } from './toon'
+import { PAINTED, toonMaterial } from './toon'
 import { HELI_GUN_LENGTH } from '@/sim/consts'
 import type { Turret } from '@/entities/units'
 import { RotorModel, type RotorLook } from './rotor'
@@ -57,7 +57,7 @@ export class HeliModel extends RotorModel {
     if (!asset) throw new Error('loadHeliModel() must finish before helicopters are created')
     const model = asset.clone()
     super(model, ROTORS)
-    this.paint = toonMaterial({ color: PAINTS[id % PAINTS.length]! })
+    this.paint = toonMaterial({ color: PAINTS[id % PAINTS.length]!, ...PAINTED })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })

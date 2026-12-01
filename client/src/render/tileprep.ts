@@ -5,7 +5,7 @@ import { buildingBuffers, buildingTransferables, type BuildingBuffers } from './
 import { drapedMeshes, drapedTransferables, type Draped } from './groundmesh'
 import { forestOf, woodsOf } from './forest'
 import { gardenPlan, type GardenPlan } from './gardenplan'
-import { grassMask, type GrassMask } from './grassmask'
+import { grassMask, packMask, type PackedGrassMask } from './grassmask'
 import { wetnessPixels } from './marshnoise'
 import type { HeightSource } from './shade'
 import { reliefPixels, terrainBuffers, TERRAIN_LOD_ERRORS, type CoverSource, type Pixels, type TerrainBuffers } from './terrainmesh'
@@ -80,7 +80,7 @@ export interface PreparedTile {
   buildings: BuildingBuffers | null
   /** What lies under each cell (`Surfaces`), and where grass grows (`Grass`); null without `place`. */
   surface: TileSurface | null
-  grass: GrassMask | null
+  grass: PackedGrassMask | null
   /** What grows in its houses' gardens (`gardenPlan`); null without `place`. */
   gardens: GardenPlan | null
   /** Where its gates are (`gatesOfTile`), for `GateView` to hang them without looking at every house. */
@@ -114,7 +114,7 @@ export function prepareTile(input: TileInput, around?: HeightSource, paint?: Cov
     draped: ground ? drapedMeshes(tile, ground, around) : null,
     buildings: buildingBuffers(tile, input.salt, new Set(input.undrawn)),
     surface,
-    grass: place && surface ? grassMask(tile, place.x0, place.z0, place.size, ground, surface, forest, gardens?.beds) : null,
+    grass: place ? packMask(grassMask(tile, place.x0, place.z0, place.size, ground, forest, gardens?.beds)) : null,
     gardens,
     gates: gatesOfTile(tile),
     lines: lineBuffers(tile.lines, ground),
@@ -157,7 +157,7 @@ export function preparedTransferables(prepared: PreparedTile): Transferable[] {
   if (prepared.draped) out.push(...drapedTransferables(prepared.draped))
   if (prepared.buildings) out.push(...buildingTransferables(prepared.buildings))
   if (prepared.surface) out.push(prepared.surface.cells.buffer as ArrayBuffer)
-  if (prepared.grass) out.push(prepared.grass.cells.buffer as ArrayBuffer)
+  if (prepared.grass) out.push(prepared.grass.rows.buffer as ArrayBuffer, prepared.grass.starts.buffer as ArrayBuffer, prepared.grass.shades.buffer as ArrayBuffer)
   if (prepared.gardens) out.push(prepared.gardens.items.buffer as ArrayBuffer, prepared.gardens.beds.buffer as ArrayBuffer)
   return out
 }

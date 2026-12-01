@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { Mesh } from '@ragnarok/engine'
 import { FLOOR_HEATH, FLOOR_LEAF, FLOOR_MIXED, FLOOR_MOSS, floorAt, forestOf, standAt, woodsOf } from '@/render/forest'
 import { FLOOR_FULL, FLOOR_LITE, FloorBuilder, ForestFloor, addFern, addStone, addStump, driftsAt } from '@/render/forestfloor'
-import { chunkBlades, random } from '@/render/grass'
-import { FLOOR_SHADES, grassMask } from '@/render/grassmask'
+import { random } from '@/render/grass'
+import { TurfField } from '@/render/turf'
+import { FLOOR_SHADES, grassMask, maskShadeAt } from '@/render/grassmask'
 import { COVER_WOOD, TREE_BIRCH, TREE_BUSH, TREE_PINE, TREE_ROCK_BOULDER, TREE_SPRUCE, type Point2, type Tree } from '@/world'
 
 const square = (x0: number, z0: number, x1: number, z1: number): Point2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
@@ -58,8 +59,8 @@ describe('the forest floor', () => {
 
   it('gives a wood the grass of its stands, and other ground its own', () => {
     const tile = { cover: [{ kind: COVER_WOOD, rings: [square(0, 0, 128, 100)] }], roads: [], water: new Float32Array(), buildings: [], streams: [] }
-    const mask = grassMask(tile, 0, 0, 128, null, undefined, forest)
-    const at = (x: number, z: number) => mask.cells[Math.floor(z / 2) * mask.side + Math.floor(x / 2)]
+    const mask = grassMask(tile, 0, 0, 128, null, forest)
+    const at = (x: number, z: number) => maskShadeAt(mask, x, z)
     expect(at(24, 60)).toBe(FLOOR_SHADES[FLOOR_HEATH])
     expect(at(100, 24)).toBe(FLOOR_SHADES[FLOOR_MOSS])
     expect(at(100, 90)).toBe(FLOOR_SHADES[FLOOR_LEAF])
@@ -69,12 +70,17 @@ describe('the forest floor', () => {
     expect(grassMask(tile, 0, 0, 128).cells[0]).toBe(FLOOR_SHADES[FLOOR_MIXED])
   })
 
-  it('grows little grass in the moss under spruce and the most under birch', () => {
-    const blades = (floor: number) => chunkBlades(3, 4, 12, 1, () => FLOOR_SHADES[floor]!, () => 0).length
-    expect(blades(FLOOR_MOSS)).toBeLessThan(blades(FLOOR_HEATH))
-    expect(blades(FLOOR_HEATH)).toBeLessThan(blades(FLOOR_MIXED))
-    expect(blades(FLOOR_MIXED)).toBeLessThan(blades(FLOOR_LEAF))
-    expect(blades(FLOOR_MOSS) * 5).toBeLessThan(blades(FLOOR_LEAF))
+  it('grows the lowest grass in the moss under spruce and the tallest under birch', () => {
+    const grown = (floor: number) => {
+      const field = new TurfField({ shadeAt: () => FLOOR_SHADES[floor]!, heightAt: () => 0 })
+      field.centre(0, 0)
+      while (!field.settled) field.work()
+      return field.bladeAt(0, 0)
+    }
+    expect(grown(FLOOR_MOSS)).toBeLessThan(grown(FLOOR_HEATH))
+    expect(grown(FLOOR_HEATH)).toBeLessThan(grown(FLOOR_MIXED))
+    expect(grown(FLOOR_MIXED)).toBeLessThan(grown(FLOOR_LEAF))
+    expect(grown(FLOOR_MOSS) * 2).toBeLessThan(grown(FLOOR_LEAF))
   })
 
   it('builds each thing about a root under it, which it shrinks into far off', () => {

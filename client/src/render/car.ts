@@ -1,6 +1,6 @@
 import { Color, Group, Material, Mesh, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
 import { parseToonModel, unlitMaterial } from './models'
-import { toonMaterial } from './toon'
+import { GLASSY, PAINTED, toonMaterial } from './toon'
 import {
   AMV_MAX_STEER, AMV_SEATS, AMV_WHEEL_RADIUS, BUS_MAX_STEER, BUS_SEATS, BUS_WHEEL_RADIUS, EPA_MAX_STEER, EPA_SEATS, EPA_WHEEL_RADIUS, GOLF_CART_MAX_STEER, GOLF_CART_SEATS, GOLF_CART_WHEEL_RADIUS, TECHNICAL_MAX_STEER, TECHNICAL_SEATS, TECHNICAL_WHEEL_RADIUS, JEEP_MAX_STEER, JEEP_WHEEL_RADIUS, ROADSTER_MAX_STEER, ROADSTER_SEATS, ROADSTER_WHEEL_RADIUS, SNOWMOBILE_MAX_STEER, SNOWMOBILE_SEATS, SNOWMOBILE_WHEEL_RADIUS, SNOWRACER_MAX_STEER, SNOWRACER_SEATS, SNOWRACER_WHEEL_RADIUS, SPORTS_MAX_STEER, SPORTS_SEATS,
   SPORTS_WHEEL_RADIUS, CAR_SEATS,
@@ -124,7 +124,7 @@ export async function parseCarModel(kind: CarKind, data: ArrayBuffer) {
     kind,
     parseToonModel(data, (source) => {
       if (source.name === 'lamp') return unlitMaterial(source)
-      if (source.name === 'glass' && glass !== undefined) return toonMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: glass, depthWrite: false })
+      if (source.name === 'glass' && glass !== undefined) return toonMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: glass, depthWrite: false, ...GLASSY })
       return null
     }, { merge: true, keep: CAR_KEEP }),
   )
@@ -230,7 +230,7 @@ export class CarModel implements VehicleModel {
     this.maxSteer = maxSteer
     const model = asset.clone()
     this.root.add(model)
-    const paint = (this.paint = toonMaterial({ color: color ?? (palette ?? BODY_COLORS)[id % (palette ?? BODY_COLORS).length]! }))
+    const paint = (this.paint = toonMaterial({ color: color ?? (palette ?? BODY_COLORS)[id % (palette ?? BODY_COLORS).length]!, ...PAINTED }))
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = paint
       // An eight-wheeler's middle axles are `wheel_FL2` and so on.

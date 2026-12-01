@@ -1,7 +1,7 @@
 import { Group, Mesh, sphereGeometry, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { Legs } from './legs'
 import { parseToonModel, unlitMaterial } from './models'
-import { toonMaterial } from './toon'
+import { MATTE, toonMaterial } from './toon'
 import { WALKER_FOOT_HALF, WALKER_GUN_BARREL_DROP, WALKER_GUN_BARREL_X, WALKER_HALF_EXTENTS, WALKER_LEG_LENGTH, WALKER_LEG_SPRING, CAR_GRAVITY } from '@/sim/consts'
 import type { Turret } from '@/entities/units'
 import { colorFor } from '@/profile'
@@ -67,7 +67,7 @@ export class WalkerModel implements VehicleModel {
     if (!asset) throw new Error('loadWalkerModel() must finish before walkers are created')
     const model = asset.clone()
     this.root.add(model)
-    this.paint = toonMaterial({ color: PAINTS[id % PAINTS.length]! })
+    this.paint = toonMaterial({ color: PAINTS[id % PAINTS.length]!, ...MATTE })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })

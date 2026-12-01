@@ -1,6 +1,6 @@
 import { Group, Mesh, sphereGeometry, type Geometry, type Material, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
 import { parseToonModel } from './models'
-import { toonMaterial } from './toon'
+import { MATTE, toonMaterial } from './toon'
 import { boxUvs, camoTexture } from './camo'
 import { CAR_SEATS, TANK_MG_SEAT, TANK_TRACK_HALF } from '@/sim/consts'
 import { wrapAngle } from '@/net/codec'
@@ -109,7 +109,7 @@ export class TankModel implements VehicleModel {
     const model = source.clone()
     this.root.add(model)
     const paints = layout.paints ?? PAINTS
-    this.paint = toonMaterial({ map: camoTexture(paints[id % paints.length]!) })
+    this.paint = toonMaterial({ map: camoTexture(paints[id % paints.length]!), ...MATTE })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
       const wheel = /^wheel_([LR])_/.exec(node.name)

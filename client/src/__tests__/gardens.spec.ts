@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Mesh } from '@ragnarok/engine'
 import { BED_STRIDE, GARDEN_FLOWERS, GARDEN_RHUBARB, ITEM_STRIDE, gardenPlan } from '@/render/gardenplan'
 import { Gardens } from '@/render/gardens'
-import { grassMask } from '@/render/grassmask'
+import { grassMask, maskShadeAt, type GrassMask } from '@/render/grassmask'
 import { SURFACE_ASPHALT, SURFACE_CELL, SURFACE_GRASS, type TileSurface } from '@/sim/surface'
 import { BUILDING_FARMHOUSE, BUILDING_HALL, COVER_URBAN, COVER_WOOD, type Point2 } from '@/world'
 
@@ -69,12 +69,12 @@ describe('gardens', () => {
 
   it('keep the grass out of the beds', () => {
     const tile = { cover: [], roads: [], water: new Float32Array(), buildings, streams: [] }
-    const mask = grassMask(tile, 0, 0, 256, null, undefined, null, plan.beds)
+    const mask = grassMask(tile, 0, 0, 256, null, null, plan.beds)
     const plain = grassMask(tile, 0, 0, 256)
-    const at = (cells: Uint8Array, x: number, z: number) => cells[Math.floor(z / SURFACE_CELL) * mask.side + Math.floor(x / SURFACE_CELL)]
+    const at = (m: GrassMask, x: number, z: number) => maskShadeAt(m, x, z)
     const [x, z] = [(plan.beds[0]! + plan.beds[4]!) / 2, (plan.beds[1]! + plan.beds[5]!) / 2]
-    expect(at(plain.cells, x, z)).toBe(1)
-    expect(at(mask.cells, x, z)).toBe(0)
+    expect(at(plain, x, z)).toBe(1)
+    expect(at(mask, x, z)).toBe(0)
   })
 
   it('are drawn about each thing’s root, and not at all in a winter world', () => {

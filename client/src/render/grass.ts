@@ -9,16 +9,18 @@ import { GROUND_LIGHT_WGSL } from './groundlight'
 import { isRock } from './rocks'
 import { normalAt } from './shade'
 import { FLOOR_HEATH, FLOOR_LEAF, FLOOR_MIXED, FLOOR_MOSS } from './forest'
-import { GARDEN_SHADE, SHADE_FLOORS, grassMask, type GrassMask } from './grassmask'
+import { grassMask, packMask, packedShadeAt, type GrassMask, type PackedGrassMask } from './grassmask'
 import { inMarshPool, marshField, marshPoolLevel } from './marshnoise'
 import { CraterGrid } from './cratergrid'
 
-export { grassMask, type GrassMask }
+export { grassMask, type GrassMask, type PackedGrassMask }
 
 /**
- * Grass: short blades near the camera that lean with the wind, part around whoever walks or drives
- * through them, and are flattened by a blast's shock and spring back. It is all for show: nothing
- * on the server knows it is there, and it hides nothing.
+ * Blades that stand apart: a marsh's sedge, reeds and cottongrass (`SEDGE`), which lean with the wind,
+ * part around whoever walks or drives through them, and are flattened by a blast's shock and spring
+ * back. They are all for show: nothing on the server knows they are there, and they hide nothing. Dry
+ * ground's grass is the turf's (turf.ts, GRASS-II.md), which grows by this class's mask (`growsAt`)
+ * and is told when the ground changes (`onChange`).
  *
  * Crops are grown the same way (`WHEAT`), by a second `Grass` over the fields of `TileData.crops`.
  * Those the server does know: wheat stands `CROP_HEIGHT` high and hides whoever is low in it, from
@@ -37,11 +39,11 @@ export { grassMask, type GrassMask }
 /** Side of a chunk of blades, metres. */
 export const GRASS_CHUNK = 16
 /** Most movers (players, vehicles, rotor wash) that bend the grass at once. */
-const BENDERS = 8
+export const BENDERS = 8
 /** Most blasts whose shock is still crossing the grass. */
-const BLASTS = 4
+export const BLASTS = 4
 /** Seconds a blast moves the grass for. */
-const BLAST_LIFE = 3
+export const BLAST_LIFE = 3
 /**
  * About how long a frame spends building chunks, ms, at least one a frame: so walking into a meadow, or
  * driving through miles of it, does not hitch. A chunk takes a fraction of a millisecond.
@@ -89,17 +91,15 @@ export function tierFor(density: GrassDensity, distance: number) {
  * garden's lawn (`GARDEN_SHADE`), and last what grows under pine, spruce and birch (`FLOOR_SHADES`): a
  * heath's pale hair-grass, the few dark blades the moss lets through, and a birch wood's fresh green.
  */
-const PALETTE = [0, GRASS_COLOR, COVER_COLORS[COVER_PARK]!, COVER_COLORS[COVER_WOOD]!, 0x9fae62, 0x9a9f55, 0x8e8a4c, COVER_COLORS[COVER_GARDEN]!, 0x8f9c5c, 0x5c8540, 0x70a548].map((hex) => Color.hex(hex))
+export const PALETTE = [0, GRASS_COLOR, COVER_COLORS[COVER_PARK]!, COVER_COLORS[COVER_WOOD]!, 0x9fae62, 0x9a9f55, 0x8e8a4c, COVER_COLORS[COVER_GARDEN]!, 0x8f9c5c, 0x5c8540, 0x70a548].map((hex) => Color.hex(hex))
 /**
  * How much of a meadow's grass grows on each forest floor, as a share of the blades: thin on a
  * heath, next to none in the moss under spruce, thick under birch. The shrubs and ferns of
  * `forestfloor.ts` stand where the grass does not.
  */
-const FLOOR_GRASS: Record<number, number> = { [FLOOR_MIXED]: 0.5, [FLOOR_HEATH]: 0.3, [FLOOR_MOSS]: 0.12, [FLOOR_LEAF]: 1 }
-/** A mown lawn's blades against a meadow's. */
-const LAWN_HEIGHT = 0.3
+export const FLOOR_GRASS: Record<number, number> = { [FLOOR_MIXED]: 0.5, [FLOOR_HEATH]: 0.3, [FLOOR_MOSS]: 0.12, [FLOOR_LEAF]: 1 }
 /** How wet the ground of each `PALETTE` entry is: as `surfaceWetness` has the marsh's grades. */
-const PALETTE_WET = [0, 0, 0, 0, 0.35, 0.65, 1]
+export const PALETTE_WET = [0, 0, 0, 0, 0.35, 0.65, 1]
 /** Cottongrass's seed heads. */
 const COTTON = Color.hex(0xf4f1e6)
 
@@ -216,8 +216,8 @@ export function patchAt(x: number, z: number) {
   return t * t * (3 - 2 * t)
 }
 
-/** A meadow: grass in patches, and a marsh's sedge. */
-export const MEADOW: Growth = {
+/** A marsh's sedge, reeds and cottongrass. Dry ground's grass is the turf's (turf.ts), by the same mask. */
+export const SEDGE: Growth = {
   name: 'grass',
   palette: PALETTE,
   head: COTTON,
@@ -233,14 +233,8 @@ export const MEADOW: Growth = {
   plant(x, z, shade, height, tone, chance) {
     const wet = PALETTE_WET[shade] ?? 0
     if (wet > 0) return sedge(x, z, wet, chance, height, (tone - 0.85) / 0.3)
-    // A lawn is mown: short, and even all over.
-    if (shade === GARDEN_SHADE) return { height: height * LAWN_HEIGHT, head: false, tuft: false }
-    const patch = patchAt(x, z)
-    const floor = SHADE_FLOORS[shade]
-    // A few stray tufts grow between the patches; fewer blades of either on a forest's floor.
-    if (chance > (patch * 0.96 + 0.04) * (floor === undefined ? 1 : FLOOR_GRASS[floor]!)) return null
-    // Taller in the thick of a patch, short at its edge.
-    return { height: height * (0.55 + 0.6 * patch), head: false, tuft: false }
+    // Dry ground's grass is the turf's (turf.ts).
+    return null
   },
 }
 
@@ -249,7 +243,7 @@ export const MEADOW: Growth = {
  * are any. A tile without crops has a mask of no cells.
  */
 export function cropMask(crops: Uint8Array | undefined, x0: number, z0: number, size: number): GrassMask {
-  if (!crops) return { x0, z0, side: 0, cells: new Uint8Array() }
+  if (!crops) return { x0, z0, side: 0, cell: SURFACE_CELL, cells: new Uint8Array() }
   const n = Math.round(Math.sqrt(crops.length))
   const side = Math.max(1, Math.ceil(size / SURFACE_CELL))
   const cells = new Uint8Array(side * side)
@@ -257,7 +251,7 @@ export function cropMask(crops: Uint8Array | undefined, x0: number, z0: number, 
   for (let row = 0; row < side; row++) {
     for (let column = 0; column < side; column++) cells[row * side + column] = crops[under(row) * n + under(column)] === CROP_NONE ? 0 : 1
   }
-  return { x0, z0, side, cells }
+  return { x0, z0, side, cell: SURFACE_CELL, cells }
 }
 
 /**
@@ -298,7 +292,7 @@ export const STUBBLE: Growth = {
  * blades it had. `shadeAt` is the mask (0 where nothing grows), `heightAt` the ground (null where it is
  * not loaded).
  */
-export function chunkBlades(cx: number, cz: number, perMetre: number, share: number, shadeAt: (x: number, z: number) => number, heightAt: (x: number, z: number) => number | null, growth: Growth = MEADOW): Blade[] {
+export function chunkBlades(cx: number, cz: number, perMetre: number, share: number, shadeAt: (x: number, z: number) => number, heightAt: (x: number, z: number) => number | null, growth: Growth = SEDGE): Blade[] {
   const next = random(Math.imul(cx, 0x9e3779b1) ^ Math.imul(cz, 0x85ebca77) ^ 0x2545f491)
   const total = Math.round(perMetre * GRASS_CHUNK * GRASS_CHUNK)
   const count = Math.min(total, Math.ceil(total * share))
@@ -353,7 +347,7 @@ const MAX_BEND = 1.35
  * Written straight in the renderer's vertex layout (`GeometryData.packed`, as `packVertices` lays it
  * out), so the frame a chunk is built in neither fills four arrays nor has them interleaved again.
  */
-export function bladeGeometry(blades: readonly Blade[], simple = false, growth: Growth = MEADOW): Geometry {
+export function bladeGeometry(blades: readonly Blade[], simple = false, growth: Growth = SEDGE): Geometry {
   const perBlade = simple ? 3 : 5
   const packed = new ArrayBuffer(blades.length * perBlade * VERTEX_STRIDE)
   const f32 = new Float32Array(packed)
@@ -443,7 +437,7 @@ function unorm16(v: number) {
  * show, those near the cut shrinking away, and the ones left grow wider to fill in. From `fade.x`
  * to `fade.y` the last of them shrink to nothing.
  */
-const GRASS_VERTEX_WGSL = /* wgsl */ `
+export const GRASS_LEAN_WGSL = /* wgsl */ `
 fn grassLean(root: vec2f, phase: f32) -> vec2f {
   let time = frame.fog.w;
   let wind = params.wind.xy;
@@ -483,7 +477,10 @@ fn grassLean(root: vec2f, phase: f32) -> vec2f {
   }
   return lean + push;
 }
+`
 
+const GRASS_VERTEX_WGSL = /* wgsl */ `
+${GRASS_LEAN_WGSL}
 fn displace(world: vec3f, custom: vec4f, color: vec4f) -> vec3f {
   let root = custom.xy;
   let along = custom.z;
@@ -565,8 +562,8 @@ interface Chunk {
   stale: boolean
 }
 
-/** Metres a blade keeps from bare ground. */
-const EDGE = 0.8
+/** How far a blade keeps from bare ground, in cells of the mask: a cell's edge is up to half a cell from what it stands for. */
+const EDGE = 0.4
 const BENDER_KEYS = Array.from({ length: BENDERS }, (_, i) => `b${i}`)
 const BLAST_KEYS = Array.from({ length: BLASTS }, (_, i) => `e${i}`)
 
@@ -580,16 +577,52 @@ function set4(v: number[], a: number, b: number, c: number, d: number) {
   return true
 }
 
+/** A blast still moving the grass: x, z, when it went off (seconds on the shader's clock) and its radius, metres. */
+export type GrassBlast = [number, number, number, number]
+
+/**
+ * Writes this frame's benders and blasts into a grass material's `uniforms` (`GRASS_LEAN_WGSL` reads
+ * them): the movers nearest the camera at `(x, z)`, within `far` metres of it. `picked` is scratch.
+ * True when a uniform changed, and the material wants `needsUpdate`.
+ */
+export function writeBends(u: ShaderMaterial['uniforms'], x: number, z: number, far: number, benders: readonly Bender[], blasts: readonly GrassBlast[], picked: Bender[]): boolean {
+  // The movers nearest the camera, where the bending shows.
+  picked.length = 0
+  for (const b of benders) if (Math.hypot(b.x - x, b.z - z) < Math.min(far, 60)) picked.push(b)
+  picked.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+  // Written in place, and uploaded only when something moved: most frames nothing near is bending it.
+  let changed = false
+  for (let i = 0; i < BENDERS; i++) {
+    const b = picked[i]
+    changed = set4(u[BENDER_KEYS[i]!] as number[], b ? b.x : 0, b ? b.z : 0, b ? b.radius : 0, b ? b.strength : 0) || changed
+  }
+  const now = performance.now() / 1000
+  for (let i = 0; i < BLASTS; i++) {
+    const e = blasts[i]!
+    const live = now - e[2] < BLAST_LIFE + e[3] / 10
+    changed = set4(u[BLAST_KEYS[i]!] as number[], live ? e[0] : 0, live ? e[1] : 0, live ? e[2] : -1000, live ? e[3] : 0) || changed
+  }
+  return changed
+}
+
+/** The uniforms `GRASS_LEAN_WGSL` reads, at rest: the wind (its direction along x and z, and how far it leans a blade), no movers and no blasts. */
+export function leanUniforms(lean: number): ShaderMaterial['uniforms'] {
+  const uniforms: ShaderMaterial['uniforms'] = { wind: [Math.cos(WIND_HEADING), Math.sin(WIND_HEADING), lean, 0] }
+  for (let i = 0; i < BENDERS; i++) uniforms[`b${i}`] = [0, 0, 0, 0]
+  for (let i = 0; i < BLASTS; i++) uniforms[`e${i}`] = [0, 0, -1000, 0]
+  return uniforms
+}
+
 /** The share of a crater's radius that is bare earth: the rim keeps its grass, thinned by the slope. */
 const CRATER_BARE = 0.8
-const EDGE_PROBES = [[EDGE, 0], [-EDGE, 0], [0, EDGE], [0, -EDGE]] as const
+const EDGE_PROBES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
 
 const chunkKey = (cx: number, cz: number) => (cz + 32768) * 65536 + (cx + 32768)
 
 export class Grass {
   readonly root = new Group()
   private readonly material: ShaderMaterial
-  private readonly masks = new Map<number, GrassMask>()
+  private readonly masks = new Map<number, PackedGrassMask>()
   /** Each tile's stony ground (`TileData.stones`), where the grass thins out between the stones. */
   private readonly stones = new Map<number, Uint8Array>()
   private readonly chunks = new Map<number, Chunk>()
@@ -603,6 +636,8 @@ export class Grass {
   private readonly blasts: [number, number, number, number][] = Array.from({ length: BLASTS }, () => [0, 0, -1000, 0])
   private nextBlast = 0
   private readonly picked: Bender[] = []
+  /** Told when the ground between `(x0, z0)` and `(x1, z1)`, metres, changed what grows on it: a tile came or went, a crater was dug or healed. */
+  onChange: ((x0: number, z0: number, x1: number, z1: number) => void) | null = null
   /** Craters shells dug: bare earth inside, no grass grows there. Keyed by `x,z,radius` so telling of one twice adds nothing. */
   private readonly craters = new CraterGrid()
   /** Rocks as `[x, z, radius²]` runs, by the chunk they stand over and then by tile, so no blade grows through one. */
@@ -612,7 +647,7 @@ export class Grass {
     private readonly halfExtent: number,
     private readonly tileSize: number,
     private readonly heightAt: (x: number, z: number) => number | null,
-    private growth: Growth = MEADOW,
+    private growth: Growth = SEDGE,
   ) {
     this.root.name = growth.name
     // The wind's direction along x and z (its average heading until `blowing` says otherwise), and how far it leans a blade.
@@ -628,11 +663,11 @@ export class Grass {
   }
 
   /** Grows grass on a streamed-in tile, by `mask` when it was worked out already (`prepareTile`). Chunks already built over it are rebuilt. */
-  addTile(ref: TileRef, tile: TileData, ground: TileGround | null, mask?: GrassMask | null) {
+  addTile(ref: TileRef, tile: TileData, ground: TileGround | null, mask?: PackedGrassMask | null) {
     const x0 = -this.halfExtent + ref.col * this.tileSize
     const z0 = -this.halfExtent + ref.row * this.tileSize
     this.rescan = true
-    this.masks.set(this.tileKey(ref.col, ref.row), mask ?? this.growth.mask(tile, x0, z0, this.tileSize, ground))
+    this.masks.set(this.tileKey(ref.col, ref.row), mask ?? packMask(this.growth.mask(tile, x0, z0, this.tileSize, ground)))
     const tileKey = this.tileKey(ref.col, ref.row)
     if (tile.stones) this.stones.set(tileKey, tile.stones)
     else this.stones.delete(tileKey)
@@ -677,6 +712,7 @@ export class Grass {
   private dropOver(x0: number, z0: number) {
     this.rescan = true
     const x1 = x0 + this.tileSize, z1 = z0 + this.tileSize
+    this.onChange?.(x0, z0, x1, z1)
     for (const [key, chunk] of this.chunks) {
       const cx = (key % 65536) - 32768, cz = Math.floor(key / 65536) - 32768
       if ((cx + 1) * GRASS_CHUNK < x0 || cx * GRASS_CHUNK > x1 || (cz + 1) * GRASS_CHUNK < z0 || cz * GRASS_CHUNK > z1) continue
@@ -690,16 +726,17 @@ export class Grass {
     this.chunks.delete(key)
   }
 
-  /** 0 where no grass grows (or the tile is not loaded), else the colour to grow it in. */
-  shadeAt(x: number, z: number): number {
+  /** The mask over `(x, z)`, or undefined where its tile is not loaded. */
+  private maskOver(x: number, z: number): PackedGrassMask | undefined {
     const grid = Math.max(1, Math.ceil((2 * this.halfExtent) / this.tileSize))
     const cell = (v: number) => Math.min(Math.max(Math.floor((v + this.halfExtent) / this.tileSize), 0), grid - 1)
-    const mask = this.masks.get(this.tileKey(cell(x), cell(z)))
-    if (!mask) return 0
-    const column = Math.floor((x - mask.x0) / SURFACE_CELL)
-    const row = Math.floor((z - mask.z0) / SURFACE_CELL)
-    if (column < 0 || row < 0 || column >= mask.side || row >= mask.side) return 0
-    return mask.cells[row * mask.side + column]!
+    return this.masks.get(this.tileKey(cell(x), cell(z)))
+  }
+
+  /** 0 where no grass grows (or the tile is not loaded), else the colour to grow it in. */
+  shadeAt(x: number, z: number): number {
+    const mask = this.maskOver(x, z)
+    return mask ? packedShadeAt(mask, x, z) : 0
   }
 
   /** How stony the ground is at `(x, z)`, 0 to 1. */
@@ -715,17 +752,19 @@ export class Grass {
   }
 
   /**
-   * `shadeAt`, but bare within `EDGE` of a cell without grass: the mask is coarse, and a road's edge
-   * can be up to half a cell either side of where its cells end.
+   * `shadeAt`, but bare within `EDGE` cells of a cell without grass: a road's edge can be up to half a
+   * cell either side of where its cells end.
    */
   growsAt(x: number, z: number): number {
-    const shade = this.shadeAt(x, z)
+    const mask = this.maskOver(x, z)
+    const shade = mask ? packedShadeAt(mask, x, z) : 0
     if (shade === 0) return 0
     if (this.craters.covers(x, z)) return 0
     for (const list of this.rocks.get(chunkKey(Math.floor(x / GRASS_CHUNK), Math.floor(z / GRASS_CHUNK)))?.values() ?? []) {
       for (let i = 0; i < list.length; i += 3) if ((x - list[i]!) ** 2 + (z - list[i + 1]!) ** 2 < list[i + 2]!) return 0
     }
-    for (const [dx, dz] of EDGE_PROBES) if (this.shadeAt(x + dx, z + dz) === 0) return 0
+    const reach = mask!.cell * EDGE
+    for (const [dx, dz] of EDGE_PROBES) if (this.shadeAt(x + dx * reach, z + dz * reach) === 0) return 0
     // Between stones a tuft here and there; on the stoniest ground none.
     const stony = this.stonyAt(x, z)
     if (stony > 0 && (Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 43758.5453) % 1 < stony * 2) return 0
@@ -739,6 +778,7 @@ export class Grass {
   dent(x: number, z: number, radius: number) {
     if (!this.craters.add(x, z, radius * CRATER_BARE)) return
     this.rescan = true
+    this.onChange?.(x - radius, z - radius, x + radius, z + radius)
     for (const [chunkAt, chunk] of this.chunks) {
       const cx = (chunkAt % 65536) - 32768, cz = Math.floor(chunkAt / 65536) - 32768
       if ((cx + 1) * GRASS_CHUNK < x - radius || cx * GRASS_CHUNK > x + radius || (cz + 1) * GRASS_CHUNK < z - radius || cz * GRASS_CHUNK > z + radius) continue
@@ -750,6 +790,7 @@ export class Grass {
   heal(x: number, z: number, radius: number) {
     if (!this.craters.remove(x, z, radius * CRATER_BARE)) return
     this.rescan = true
+    this.onChange?.(x - radius, z - radius, x + radius, z + radius)
     for (const [chunkAt, chunk] of this.chunks) {
       const cx = (chunkAt % 65536) - 32768, cz = Math.floor(chunkAt / 65536) - 32768
       if ((cx + 1) * GRASS_CHUNK < x - radius || cx * GRASS_CHUNK > x + radius || (cz + 1) * GRASS_CHUNK < z - radius || cz * GRASS_CHUNK > z + radius) continue
@@ -871,24 +912,7 @@ export class Grass {
 
   /** Hands the shader this frame's benders and blasts. */
   private bend(x: number, z: number, far: number, benders: readonly Bender[]) {
-    // The movers nearest the camera, where the bending shows.
-    this.picked.length = 0
-    for (const b of benders) if (Math.hypot(b.x - x, b.z - z) < Math.min(far, 60)) this.picked.push(b)
-    this.picked.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
-    // Written in place, and uploaded only when something moved: most frames nothing near is bending it.
-    const u = this.material.uniforms
-    let changed = false
-    for (let i = 0; i < BENDERS; i++) {
-      const b = this.picked[i]
-      changed = set4(u[BENDER_KEYS[i]!] as number[], b ? b.x : 0, b ? b.z : 0, b ? b.radius : 0, b ? b.strength : 0) || changed
-    }
-    const now = performance.now() / 1000
-    for (let i = 0; i < BLASTS; i++) {
-      const e = this.blasts[i]!
-      const live = now - e[2] < BLAST_LIFE + e[3] / 10
-      changed = set4(u[BLAST_KEYS[i]!] as number[], live ? e[0] : 0, live ? e[1] : 0, live ? e[2] : -1000, live ? e[3] : 0) || changed
-    }
-    if (changed) this.material.needsUpdate()
+    if (writeBends(this.material.uniforms, x, z, far, benders, this.blasts, this.picked)) this.material.needsUpdate()
   }
 
   dispose() {

@@ -6,6 +6,7 @@
 
 import { inMarshPool } from '@/render/marshnoise'
 import type { Grass, Bender } from '@/render/grass'
+import type { Turf } from '@/render/turf'
 import type { Scene } from '@/render/scene'
 import { splash } from '@/render/splash'
 import type { FxWorld } from '@/render/tyres'
@@ -40,6 +41,7 @@ interface At {
 export class Surroundings {
   waters: Waters | null = null
   grass: Grass | null = null
+  turf: Turf | null = null
   /** The fields' wheat, parted and flattened as the grass is. */
   crops: Grass | null = null
   private readonly wading = new Map<number, { wet: boolean; stride: number; x: number; z: number }>()
@@ -177,6 +179,7 @@ export class Surroundings {
     }
     const eye = this.scene.camera.position
     this.grass?.update(eye.x, eye.z, benders)
+    this.turf?.update(eye.x, eye.z, benders)
     this.crops?.update(eye.x, eye.z, benders)
   }
 }

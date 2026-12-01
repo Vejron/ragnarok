@@ -7,6 +7,7 @@ import { vertexWgsl } from './vertex.wgsl'
 import { WALLS_WGSL, WALL_KINDS } from './walls.wgsl'
 import { WORN_WGSL } from './worn.wgsl'
 import { ASPHALT_WGSL } from './asphalt.wgsl'
+import { SWARD_WGSL } from './sward.wgsl'
 import { WET_WGSL } from './wet.wgsl'
 
 /**
@@ -42,6 +43,7 @@ ${MARSH_WGSL}
 ${STONES_WGSL}
 ${WORN_WGSL}
 ${ASPHALT_WGSL}
+${SWARD_WGSL}
 ${ROCK_WGSL}
 ${WALLS_WGSL}
 ${WET_WGSL}
@@ -108,6 +110,15 @@ const SCAR_CRACK_RGB = vec3f(0.82, 0.86, 0.88);
 const SCAR_BLOOD_RGB = vec3f(0.22, 0.012, 0.01);
 // How strongly a dent's slope shades it against the sun, beyond what the toon ramp's bands show.
 const SCAR_RELIEF = 2.4;
+// The rim light (Material.rim): how far the surface must be turned from the eye before the band
+// starts (1 is edge-on), how soft its edge is, and how much of the sky's and the sun's light it takes.
+const RIM_FROM = 0.62;
+const RIM_SOFT = 0.04;
+const RIM_SKY = 0.22;
+const RIM_SUN = 0.3;
+// The highlight (Material.gloss): how tight the spot is, and how bright at full gloss.
+const GLOSS_POWER = 48.0;
+const GLOSS_STRENGTH = 0.45;
 
 @fragment
 fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
@@ -116,7 +127,8 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let normalTexel = textureSample(normalMap, mapSampler, in.uv);
   let stonesTexel = textureSample(stonesMap, mapSampler, in.uv);
   // Metres a pixel spans on the surface, for the craters' rim lines: a derivative, so taken up here too.
-  let pixel = length(fwidth(in.world.xz)) * 0.7071;
+  let groundSpan = fwidth(in.world.xz);
+  let pixel = length(groundSpan) * 0.7071;
   // The same on any face, upright ones too, for walls' patterns.
   let facePixel = length(fwidth(in.world)) * 0.6;
   let material = materials[in.ids.x];
@@ -135,6 +147,12 @@ ${reflect ? `  if (frame.lightCount.z > 0.5 && dot(in.world, frame.mirror.xyz) <
   var rgb = select(in.color.rgb * texel.rgb, in.color.rgb, onGround);
   if ((flags & MAT_NORMAL_TONE) != 0u) {
     rgb *= normalTexel.a * 2.0;
+    // Grassy ground, told by its colour (green over red and blue, which leaves farmland, sand, paving
+    // and rock alone), is a mat of small blades (sward.wgsl), for as long as they are a few pixels across.
+    let green = smoothstep(0.02, 0.07, texel.g - max(texel.r, texel.b));
+    if (green > 0.0 && pixel < 0.12) {
+      rgb *= mix(vec3f(1.0), swardLook(in.world.xz, groundSpan), green);
+    }
   }
   if ((flags & MAT_WALLS) != 0u && in.custom.x > 0.5) {
     // Custom x is the pattern, and over ${WALL_KINDS} the colour of the corner boards (WALL_TRIMS); the uv is then the wall's two ends.
@@ -261,7 +279,27 @@ ${edges ? `    if (!asphalt.keep) {
       shadow *= unshadowed * cloudShade(in.world);
     }
     let hemi = mix(frame.hemiGround.rgb, frame.hemiSky.rgb, 0.5 * n.y + 0.5) * marks.sky;
+    let albedo = rgb;
     rgb = rgb / PI * (frame.sunColor.rgb * ramp * shadow + hemi + pointLight(in.world, n));
+    let rim = material.emissive.w;
+    let gloss = bitcast<f32>(material.params.z);
+    if (rim + gloss > 0.0) {
+      let toEye = normalize(frame.cameraPos.xyz - in.world);
+      if (rim > 0.0) {
+        // A hard band round the outline, as wide on a far figure as on a near one (it goes by the
+        // normal, not by pixels), lit by the sky and more on the side toward the sun.
+        let turned = 1.0 - max(dot(n, toEye), 0.0);
+        let band = smoothstep(RIM_FROM - RIM_SOFT, RIM_FROM + RIM_SOFT, turned);
+        let sunward = smoothstep(-0.3, 0.5, dotNL) * shadow;
+        rgb += albedo * band * rim * (frame.hemiSky.rgb * RIM_SKY + frame.sunColor.rgb * sunward * RIM_SUN);
+      }
+      if (gloss > 0.0) {
+        // One hard-edged spot where the surface mirrors the sun toward the eye.
+        let toSun = normalize(frame.sunDir.xyz + toEye);
+        let mirror = pow(max(dot(n, toSun), 0.0), GLOSS_POWER);
+        rgb += frame.sunColor.rgb * smoothstep(0.45, 0.6, mirror) * gloss * shadow * GLOSS_STRENGTH;
+      }
+    }
     if (frame.clip.w > 0.0) {
       // Hatching: what is in shadow, or turned from the light, is shaded with a pen's strokes too, by
       // day; the moon's light is too faint to draw by.

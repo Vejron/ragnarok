@@ -14,6 +14,7 @@ import { buildingBuffers } from '@/render/buildingmesh'
 import { buildTile, rebuildBuildings } from '@/render/world'
 import { prepareTile } from '@/render/tileprep'
 import { grassMask } from '@/render/grass'
+import { packMask } from '@/render/grassmask'
 import { ribbonsOf, waterBuffers } from '@/render/groundmesh'
 import { terrainBuffers, TERRAIN_LOD_ERRORS } from '@/render/terrainmesh'
 import { buildTrees } from '@/render/trees'
@@ -49,6 +50,7 @@ it.skipIf(!process.env.BENCH || !existsSync(resolve(root, 'world.msgpack')))('wh
     return out
   }
   const ribbonVertices: number[] = []
+  const packedBytes: number[] = []
 
   for (const { col, row, bytes } of tiles) {
     time('hash', () => worldHash(bytes))
@@ -74,7 +76,9 @@ it.skipIf(!process.env.BENCH || !existsSync(resolve(root, 'world.msgpack')))('wh
     // All of the above but the colliders, as the tile worker does it.
     time('prepareTile (worker)', () => prepareTile({ tile, ground, salt: 0, level: 0, undrawn: [], place: { x0, z0, size: world.tileSize } }, terrain))
     time('surface raster', () => rasterSurface(tile, x0, z0, world.tileSize, ground))
-    time('grass mask', () => grassMask(tile, x0, z0, world.tileSize, ground))
+    const mask = time('grass mask', () => grassMask(tile, x0, z0, world.tileSize, ground))
+    const packed = time('grass mask packed', () => packMask(mask))
+    packedBytes.push(packed.rows.byteLength + packed.starts.byteLength + packed.shades.byteLength)
     time('trees', () => buildTrees(tile.trees))
     if (!ground) continue
     time('terrain mesh (finest)', () => terrainBuffers(ground, TERRAIN_LOD_ERRORS[0]!))
@@ -96,5 +100,7 @@ it.skipIf(!process.env.BENCH || !existsSync(resolve(root, 'world.msgpack')))('wh
   }
   const { median, p95, max } = summary(ribbonVertices)
   lines.push(`road + rail vertices a tile: median ${median}, p95 ${p95}, max ${max}`)
+  const bytes = summary(packedBytes)
+  lines.push(`grass mask packed, bytes a tile: median ${bytes.median}, p95 ${bytes.p95}, max ${bytes.max}`)
   console.log(lines.join('\n'))
 })

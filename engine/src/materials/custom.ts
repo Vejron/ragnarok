@@ -125,11 +125,11 @@ ${material.coverage ? '  out.mask = surfaceMask;' : ''}
     return out;
   }
 ${MIRROR_CLIP_MARK}
-  out.color = vec4f(applyFog(c.rgb, flags, in.viewDepth, in.world), c.a);
+  out.color = vec4f(applyFog(c.rgb, flags, in.viewDepth, in.world), ${material.inkless ? '0.0' : 'c.a'});
   return out;
 }
 `
-  const key = `${material.wgsl}|${material.vertex ?? ''}|${material.shadows}|${material.coverage}|${fields.map((f) => `${f.name}:${f.type}`).join(',')}|${textureNames.join(',')}`
+  const key = `${material.wgsl}|${material.vertex ?? ''}|${material.shadows}|${material.coverage}|${material.inkless}|${fields.map((f) => `${f.name}:${f.type}`).join(',')}|${textureNames.join(',')}`
   return {
     key,
     code,

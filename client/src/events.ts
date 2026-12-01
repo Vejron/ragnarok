@@ -583,6 +583,7 @@ export class Events {
     if (at.y - ground < radius && (profile.ring ?? true)) {
       effects.shockwave({ x: at.x, y: ground + 0.25, z: at.z }, radius)
       surroundings.grass?.blast(at.x, at.z, radius)
+      surroundings.turf?.blast(at.x, at.z, radius)
       surroundings.crops?.blast(at.x, at.z, radius)
     }
     const distance = at.distanceTo(scene.camera.position)

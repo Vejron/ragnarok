@@ -77,6 +77,16 @@ export interface MaterialParams {
    * `emissive` alone turns every lamp up or down.
    */
   glow?: boolean
+  /**
+   * A toon rim light, 0 for none to 1: a hard band of the sky's and sun's light round the outline,
+   * where the surface turns away from the eye, so a figure stands out from what is behind it.
+   */
+  rim?: number
+  /**
+   * A toon highlight, 0 for none to 1: one hard-edged spot of sunlight where the surface mirrors the
+   * sun toward the eye, as on paint, glass or a helmet. Only where the sun is not shadowed.
+   */
+  gloss?: number
   ramp?: Ramp | null
   blend?: Blend
   side?: Side
@@ -115,6 +125,8 @@ export class Material {
   ground: boolean
   walls: boolean
   glow: boolean
+  rim: number
+  gloss: number
   ramp: Ramp | null
   blend: Blend
   side: Side
@@ -149,6 +161,8 @@ export class Material {
     this.ground = params.ground ?? false
     this.walls = params.walls ?? false
     this.glow = params.glow ?? false
+    this.rim = params.rim ?? 0
+    this.gloss = params.gloss ?? 0
     this.ramp = params.ramp ?? null
     this.blend = params.blend ?? 'opaque'
     this.side = params.side ?? 'front'
@@ -187,6 +201,8 @@ export class Material {
       ground: this.ground,
       walls: this.walls,
       glow: this.glow,
+      rim: this.rim,
+      gloss: this.gloss,
       ramp: this.ramp,
       blend: this.blend,
       side: this.side,
@@ -260,6 +276,12 @@ export interface ShaderMaterialParams extends Omit<MaterialParams, 'lit' | 'map'
    * alpha-tested edge that is anti-aliased.
    */
   coverage?: boolean
+  /**
+   * Takes no ink line (`Ink`) along its own edges: for a surface of many small shapes, such as blades of
+   * grass, that a line round each would blacken. Something nearer still draws its line over it. An opaque
+   * material's alpha in the picture says how much ink its edges take; this writes 0 there.
+   */
+  inkless?: boolean
 }
 
 /**
@@ -275,6 +297,7 @@ export class ShaderMaterial extends Material {
   readonly shadows: boolean
   readonly depthPrepass: boolean
   readonly coverage: boolean
+  readonly inkless: boolean
 
   constructor(params: ShaderMaterialParams) {
     super({ ...params, lit: false })
@@ -285,5 +308,6 @@ export class ShaderMaterial extends Material {
     this.shadows = params.shadows ?? false
     this.depthPrepass = params.depthPrepass ?? false
     this.coverage = params.coverage ?? false
+    this.inkless = params.inkless ?? false
   }
 }

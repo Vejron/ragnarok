@@ -62,14 +62,15 @@ export interface TileSurface {
 const DECK_ON_GROUND = 0.7
 
 /**
- * Rasterises `tile`'s ground cover, tracks, roads and water into a grid of surfaces. Covers are
- * painted in their order, then the ballast of railway tracks (gravel), then roads over them, as the
- * terrain is drawn; water that is deep enough wins. A tile without `rails` has no tracks.
+ * Rasterises `tile`'s ground cover, tracks, roads and water into a grid of surfaces, `cell` metres a
+ * cell (`SURFACE_CELL` for the physics; the grass's mask asks for a finer one). Covers are painted in
+ * their order, then the ballast of railway tracks (gravel), then roads over them, as the terrain is
+ * drawn; water that is deep enough wins. A tile without `rails` has no tracks.
  */
-export function rasterSurface(tile: Pick<TileData, 'cover' | 'roads' | 'water'> & Partial<Pick<TileData, 'rails'>>, x0: number, z0: number, size: number, ground: TileGround | null = null): TileSurface {
-  const side = Math.max(1, Math.ceil(size / SURFACE_CELL))
+export function rasterSurface(tile: Pick<TileData, 'cover' | 'roads' | 'water'> & Partial<Pick<TileData, 'rails'>>, x0: number, z0: number, size: number, ground: TileGround | null = null, cell = SURFACE_CELL): TileSurface {
+  const side = Math.max(1, Math.ceil(size / cell))
   const cells = new Uint8Array(side * side)
-  const centre = (index: number) => (index + 0.5) * SURFACE_CELL
+  const centre = (index: number) => (index + 0.5) * cell
 
   for (const cover of tile.cover) {
     const surface = coverSurface(cover.kind)
@@ -87,8 +88,8 @@ export function rasterSurface(tile: Pick<TileData, 'cover' | 'roads' | 'water'> 
       }
       crossings.sort((a, b) => a - b)
       for (let k = 0; k + 1 < crossings.length; k += 2) {
-        const from = Math.max(0, Math.ceil((crossings[k]! - x0) / SURFACE_CELL - 0.5))
-        const to = Math.min(side - 1, Math.floor((crossings[k + 1]! - x0) / SURFACE_CELL - 0.5))
+        const from = Math.max(0, Math.ceil((crossings[k]! - x0) / cell - 0.5))
+        const to = Math.min(side - 1, Math.floor((crossings[k + 1]! - x0) / cell - 0.5))
         for (let column = from; column <= to; column++) cells[row * side + column] = surface
       }
     }
@@ -102,10 +103,10 @@ export function rasterSurface(tile: Pick<TileData, 'cover' | 'roads' | 'water'> 
       const dx = bx - ax
       const dz = bz - az
       const length2 = dx * dx + dz * dz
-      const column0 = Math.max(0, Math.floor((Math.min(ax, bx) - half - x0) / SURFACE_CELL))
-      const column1 = Math.min(side - 1, Math.floor((Math.max(ax, bx) + half - x0) / SURFACE_CELL))
-      const row0 = Math.max(0, Math.floor((Math.min(az, bz) - half - z0) / SURFACE_CELL))
-      const row1 = Math.min(side - 1, Math.floor((Math.max(az, bz) + half - z0) / SURFACE_CELL))
+      const column0 = Math.max(0, Math.floor((Math.min(ax, bx) - half - x0) / cell))
+      const column1 = Math.min(side - 1, Math.floor((Math.max(ax, bx) + half - x0) / cell))
+      const row0 = Math.max(0, Math.floor((Math.min(az, bz) - half - z0) / cell))
+      const row1 = Math.min(side - 1, Math.floor((Math.max(az, bz) + half - z0) / cell))
       for (let row = row0; row <= row1; row++) {
         for (let column = column0; column <= column1; column++) {
           const px = x0 + centre(column) - ax

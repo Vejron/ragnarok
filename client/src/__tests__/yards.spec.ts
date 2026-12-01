@@ -4,7 +4,7 @@ import { serverOpenings, type Tri } from '@/sim/carve'
 import { openingsOf } from '@/render/windows'
 import { facadeOf } from '@/render/facade'
 import { joinHoles, triangulate } from '@/render/geom'
-import { grassMask } from '@/render/grassmask'
+import { grassMask, maskShadeAt } from '@/render/grassmask'
 import { buildingAt } from '@/screenshot'
 import { BUILDING_FLATS, BUILDING_HALL, decodeTile, yardsOf, type Building, type CollisionMesh, type TileRef } from '@/world'
 
@@ -110,7 +110,7 @@ describe('a building round a yard', () => {
     const metres = (ring: Q[]) => ring.map(([x, z]) => [x / 100, z / 100] as Q)
     const building = { footprint: metres(OUTER), holes: [metres(YARD)], kind: BUILDING_FLATS }
     const mask = grassMask({ cover: [], roads: [], water: null as never, streams: [], buildings: [building] }, 0, 0, 64)
-    const at = (x: number, z: number) => mask.cells[Math.floor((z / 64) * mask.side) * mask.side + Math.floor((x / 64) * mask.side)]!
+    const at = (x: number, z: number) => maskShadeAt(mask, x, z)
     expect(at(20, 20)).toBeGreaterThan(0)
     expect(at(20, 10)).toBe(0)
     expect(at(50, 50)).toBeGreaterThan(0)

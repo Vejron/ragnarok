@@ -1,5 +1,5 @@
 import { Group, Mesh, Matrix4, Quaternion, Vector3, type Node } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { MATTE, toonMaterial } from './toon'
 import type { VehicleModel } from './car'
 
 /**
@@ -35,7 +35,7 @@ export abstract class TowedGun implements Pick<VehicleModel, 'root'> {
   private readonly matrix = new Matrix4()
 
   constructor(paint: number, steel: number, rubber: number) {
-    this.paint = toonMaterial({ color: paint })
+    this.paint = toonMaterial({ color: paint, ...MATTE })
     this.steel = toonMaterial({ color: steel })
     this.rubber = toonMaterial({ color: rubber })
   }

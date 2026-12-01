@@ -1,7 +1,7 @@
 import { Animator, Group, Mesh, SkinnedMesh, mat4, parseGlb, type AnimationClip, type Geometry, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { FarCrowd, type FarFigure } from './far'
 import { Canopy } from './canopy'
-import { toonMaterial } from './toon'
+import { FIGURE, toonMaterial } from './toon'
 import { CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, ONE_ARM_RELOAD, PRONE_CENTRE, RUN_SPEED, SKI_BOOST_TOP, STAND_CENTRE, STEP_OUT_S, TICK_RATE, WALK_SPEED, ZOMBIE_RISE_TICKS } from '@/sim/consts'
 import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_GRENADE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, fillsHands, itemDef, type ItemDef } from '@/sim/items'
 import { type Limb, poseLimb, splitLimbs } from './gibs'
@@ -431,7 +431,7 @@ export async function parseCharacter(data: ArrayBuffer): Promise<CharacterAsset>
   const gltf = parseGlb(data)
   gltf.scene.traverse((node) => {
     if (!(node instanceof Mesh)) return
-    node.material = toonMaterial({ vertexColors: true, name: node.material.name })
+    node.material = toonMaterial({ vertexColors: true, name: node.material.name, ...FIGURE })
     node.castShadow = true
   })
   return { scene: gltf.scene, clips: new Map(gltf.clips.map((clip) => [clip.name, clip])) }
@@ -912,9 +912,9 @@ export class Character implements FarFigure {
     if (!asset) throw new Error('Crowd.load() must finish before characters are created')
     this.object = asset.scene.clone()
     this.color = colorFor(id)
-    this.outfit = toonMaterial({ vertexColors: true, color: this.color, name: 'outfit' })
-    this.kit = toonMaterial({ vertexColors: true, color: 0xffffff, name: 'gear' })
-    this.skin = toonMaterial({ vertexColors: true, color: SKIN_TONES[pick(id, 3, SKIN_TONES.length)]!, name: 'skin' })
+    this.outfit = toonMaterial({ vertexColors: true, color: this.color, name: 'outfit', ...FIGURE })
+    this.kit = toonMaterial({ vertexColors: true, color: 0xffffff, name: 'gear', ...FIGURE })
+    this.skin = toonMaterial({ vertexColors: true, color: SKIN_TONES[pick(id, 3, SKIN_TONES.length)]!, name: 'skin', ...FIGURE })
     const own: Record<string, Material> = { outfit: this.outfit, gear: this.kit, skin: this.skin }
     this.object.traverse((node) => {
       if (node instanceof Mesh && own[node.material.name]) node.material = own[node.material.name]!

@@ -1,7 +1,7 @@
 import { Group, Mesh, sphereGeometry, type Material, type Node, Quaternion, Vector3 } from '@ragnarok/engine'
 import { Legs } from './legs'
 import { parseToonModel, unlitMaterial } from './models'
-import { toonMaterial } from './toon'
+import { FIGURE, toonMaterial } from './toon'
 import { WALKER_HALF_EXTENTS, WALKER_LEG_LENGTH, WALKER_LEG_SPRING, CAR_GRAVITY } from '@/sim/consts'
 import { THRUST_AIR, THRUST_GLIDE, THRUST_LIFT } from '@/net/codec'
 import type { Arms } from '@/entities/units'
@@ -98,7 +98,7 @@ export class HenModel implements VehicleModel {
     const model = source.clone()
     this.root.add(model)
     const breed = breeds[id % breeds.length]!
-    this.paint = toonMaterial({ color: breed.paint })
+    this.paint = toonMaterial({ color: breed.paint, ...FIGURE })
     this.comb = breed.comb === null ? null : toonMaterial({ color: breed.comb })
     model.traverse((node) => {
       if (!(node instanceof Mesh)) return

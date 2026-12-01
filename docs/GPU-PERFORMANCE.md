@@ -341,6 +341,35 @@ building's own numbers, half the plinth and the weathering (with both switched o
   in the shader, in runs one after the other: 2.30 to 2.31 ms against 2.30 ms on the street, 2.10
   to 2.11 ms against 2.10 ms at the wall, and the pattern (`plainwalls`) 0.03 to 0.05 ms both ways.
 
+## The rim light and the gloss
+
+Both are skipped on every material without them (RENDERING.md, "Look"), and the darkening at a wall's
+foot is in the cover texture, so neither has a cost to measure. Clumps and tufts drawn on grassy ground
+by the terrain's shader were tried with them and taken out: within the spread between runs to draw, but
+too coarse beside the turf's blades, and their swaying drew the eye.
+
+## Turf
+
+The dense grass (GRASS-II.md) is opaque triangles that discard nothing. Timed on `umea` at quality
+high with the turf hidden and shown in turn (`lawn` is `--at 'lawn=-540,-2000,-1.57,-0.25,1.7'`, a
+lawn that fills the view):
+
+| | forest | vista | water | night | lawn |
+|---|---|---|---|---|---|
+| frame | 3.36 ms | 2.50 ms | 3.26 ms | 3.43 ms | 3.28 ms |
+| of which turf | 0.26 ms | 0.35 ms | 0.28 ms | 0.26 ms | 0.38 ms |
+
+## Sward
+
+The strokes painted on grassy ground (GRASS-II.md) cost about 0.1 ms of GPU where grassy ground fills
+the view, and nothing in the forest view, at quality high on `umea`:
+
+| | vista | forest | lawn |
+|---|---|---|---|
+| on | 2.62 ms | 3.33 ms | 3.08 ms |
+| off | 2.52 ms | 3.34 ms | 2.96 ms |
+| on | 2.58 ms | 3.36 ms | 3.05 ms |
+
 ## Tried and dropped
 
 - **Half-precision floats (`shader-f16`) for the water's colour maths.** The tint, the mirror's blend,

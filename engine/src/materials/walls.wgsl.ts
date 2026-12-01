@@ -76,6 +76,11 @@ const WALL_RUST = vec3f(0.23, 0.09, 0.035);
 const WALL_TRIMS = array<vec3f, ${WALL_TRIMS.length}>(${WALL_TRIMS.map(([r, g, b]) => `vec3f(${r}, ${g}, ${b})`).join(', ')});
 const WALL_CORNER = 0.13;
 
+// How much darker a wall is at its foot, where the ground beside it shuts out half the sky, and how
+// far up it that fades out, metres. It matches the darkening painted on the ground at its foot.
+const WALL_FOOT_SHADE = 0.3;
+const WALL_FOOT_REACH = 1.6;
+
 // The pattern of wall \`kind\` on \`rgb\`, \`along\` the wall and \`up\` it (metres), for a building whose
 // own numbers are \`build\` (where its boards start, their width, how far their shades spread, and its
 // mortar or bond): so two houses side by side do not line up.
@@ -176,13 +181,15 @@ fn wallsLook(rgb0: vec3f, world: vec3f, n: vec3f, kind: f32, pixel: f32, seed: f
     let up = world.y;
     // How far over the top of the plinth this is: under it the wall is the plinth's concrete.
     let over = up - foot - plinth;
+    // The ground and what stands on it shut out part of the sky near a wall's foot.
+    let grounded = 1.0 - WALL_FOOT_SHADE * (1.0 - smoothstep(0.0, WALL_FOOT_REACH, up - foot));
     if (plinth > 0.0 && over < -pixel) {
       // Cast concrete: plain from afar, a little mottled near to.
       var poured = 1.0;
       if (pixel < 0.1) {
         poured = mix(1.0, 0.9 + 0.2 * marshValue(vec2f(along, up) * 2.1), 1.0 - smoothstep(0.03, 0.1, pixel));
       }
-      return WALL_PLINTH * (0.85 + 0.3 * base) * poured;
+      return WALL_PLINTH * (0.85 + 0.3 * base) * poured * grounded;
     }
     var wall = wallPattern(rgb, along, up, kind, pixel, build);
     if (trim > 0.5) {
@@ -211,7 +218,7 @@ fn wallsLook(rgb0: vec3f, world: vec3f, n: vec3f, kind: f32, pixel: f32, seed: f
       let concrete = WALL_PLINTH * (0.85 + 0.3 * base);
       wall = mix(concrete, wall, smoothstep(-pixel, pixel, over));
     }
-    return wall;
+    return wall * grounded;
   }
   // A bridge's roadway, as the road on the ground is drawn but with no crumbling edge: it runs between kerbs.
   if (kind > ROOF_ASPHALT - 0.5 && kind < ROOF_ASPHALT + 0.5) {

@@ -902,4 +902,90 @@ export function paintCover(
       ctx.stroke()
     }
   }
+
+  paintOcclusion(ctx, tile, x0, z0, scale, pixels)
+}
+
+/** How far from a wall the ground is darkened by the house shutting out the sky, metres. */
+export const FOOT_SHADE_REACH = 2.8
+/** How much darker the ground is right at a wall's foot, 0..1 (one house; two close together darken it more). */
+export const FOOT_SHADE = 0.45
+/** How many bands the darkening at a wall's foot is painted in: about one a texel. */
+const FOOT_SHADE_STEPS = 9
+/** How much darker the ground is under the middle of a lone tree's crown, 0..1. */
+export const TREE_SHADE = 0.2
+/** How far out from the trunk a lone tree's crown darkens the ground, in crown radii. */
+const TREE_SHADE_REACH = 1.35
+
+/** A soft black disc, darkest in the middle, made once: the ground under a tree. */
+let treeShadeDisc: CanvasImageSource | null | undefined
+
+function treeShade(): CanvasImageSource | null {
+  if (treeShadeDisc !== undefined) return treeShadeDisc
+  const ctx = scratchCanvas(LITTER_PIXELS)
+  if (!ctx) return (treeShadeDisc = null)
+  const half = LITTER_PIXELS / 2
+  const fade = ctx.createRadialGradient(half, half, 0, half, half, half)
+  fade.addColorStop(0, 'rgba(0, 0, 0, 1)')
+  fade.addColorStop(0.5, 'rgba(0, 0, 0, 0.75)')
+  fade.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  ctx.fillStyle = fade
+  ctx.fillRect(0, 0, LITTER_PIXELS, LITTER_PIXELS)
+  return (treeShadeDisc = ctx.canvas)
+}
+
+/**
+ * The ground darkened where what stands on it shuts out the sky: along the foot of every house's
+ * walls, fading out over `FOOT_SHADE_REACH`, and under each tree outside the woods (a wood's floor has
+ * its own shade). Painted in thin black bands, each house's on its own, so where two houses stand
+ * close their darkening adds up, as a narrow gap between them sees little sky. It is in the cover's
+ * colour, so it costs the frame nothing; the sun still lights it, as the toon ramp has no ambient term
+ * of its own to take it from.
+ */
+export function paintOcclusion(ctx: Painter, tile: CoverSource, x0: number, z0: number, scale: number, pixels: number) {
+  const at = ([x, z]: readonly [number, number]) => [(x - x0) * scale, (z - z0) * scale] as const
+  ctx.save()
+  ctx.fillStyle = 'black'
+  ctx.strokeStyle = 'black'
+  ctx.lineJoin = 'round'
+
+  const woods = tile.woods
+  const disc = woods && woods.length > 0 ? treeShade() : null
+  if (woods && disc) {
+    // Outside the woods only: the frame round the tile with each wood cut out of it.
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, 0, pixels, pixels)
+    for (const { kind, rings } of tile.cover) {
+      if (kind !== COVER_WOOD) continue
+      for (const ring of rings) {
+        ring.forEach((p, i) => (i === 0 ? ctx.moveTo(...at(p)) : ctx.lineTo(...at(p))))
+        ctx.closePath()
+      }
+    }
+    ctx.clip('evenodd')
+    ctx.globalAlpha = TREE_SHADE
+    for (let i = 0; i < woods.length; i += WOOD_STRIDE) {
+      const radius = woods[i + 2]! * TREE_SHADE_REACH * scale
+      if (radius <= 0) continue
+      ctx.drawImage(disc, (woods[i]! - x0) * scale - radius, (woods[i + 1]! - z0) * scale - radius, radius * 2, radius * 2)
+    }
+    ctx.restore()
+  }
+
+  // Each band takes this much off what is left, so the bands together take `FOOT_SHADE` at the wall.
+  ctx.globalAlpha = 1 - Math.pow(1 - FOOT_SHADE, 1 / FOOT_SHADE_STEPS)
+  for (const { footprint, holes } of tile.buildings ?? []) {
+    for (let k = 1; k <= FOOT_SHADE_STEPS; k++) {
+      // Each band is a line along the walls, half of it under the house; the widest reaches furthest.
+      ctx.lineWidth = ((FOOT_SHADE_REACH * k) / FOOT_SHADE_STEPS) * 2 * scale
+      ctx.beginPath()
+      for (const ring of [footprint, ...(holes ?? [])]) {
+        ring.forEach((p, i) => (i === 0 ? ctx.moveTo(...at(p)) : ctx.lineTo(...at(p))))
+        ctx.closePath()
+      }
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
 }
