@@ -321,3 +321,39 @@ whole room is 0.05 ms with no buses and 0.35 ms with them: about 0.025 ms a bus,
 16.7 ms tick for all twelve. Nearly all of it is the physics of twelve vehicles on the move; finding
 its place on the line and steering costs a bus nothing that shows. Not measured: the same with a
 full room of players, where each bus is also replicated to whoever is within 300 m of it.
+
+## Physics (Rapier)
+
+What Rapier's own settings and the shapes of the world cost, measured on three benches in `crates/sim`
+(native, release, one machine; the client runs the same code as WASM):
+
+```sh
+cargo test --release -p sim --lib -- --ignored --nocapture a_car_park_step_cost         # 40 vehicles parked, 6 driven
+cargo test --release -p sim --lib -- --ignored --nocapture running_through_a_wood_cost  # 64 soldiers and 64 rays a tick in a pine wood
+cargo test --release -p sim --lib -- --ignored --nocapture a_crowd_of_ragdolls_step_cost # 20 ragdolls thrown at once
+BENCH=1 npx vitest run sim.bench --silent=false                                         # (client/) the same paths in WASM
+```
+
+| Tried | Bench | Before | After | Kept |
+|---|---|---|---|---|
+| Ragdoll world: 3 solver iterations, not Rapier's 4 | ragdolls | 253 µs a step | 215 µs | yes |
+| Ragdoll world: 2 iterations | ragdolls | 253 µs | 183 µs | no: elbows and knees pass their limits |
+| A felled-able tree's trunk a capsule, not a cylinder | wood, rays | 125 µs a tick | 63 µs | yes |
+| The same | wood, movement | 465 µs a tick | 465 µs | (no change) |
+| Main world: 2 solver iterations | car park | 48 µs a tick | 48 µs | no: no faster, and the recorded drives change |
+| Rapier's `simd8` feature | all three | | 5 to 18% slower | no |
+| CCD on a ragdoll's pelvis and torso only | ragdolls | 215 µs | 203 to 215 µs | no: within the noise |
+| Parked vehicles sleeping | car park | 48 µs a tick | 16 µs | no, see below |
+
+- **Rapier is not where the time goes.** A vehicle is a ray-cast vehicle, so the solver has almost no
+  contacts to work on: fewer iterations or SIMD batches change nothing. What costs is the queries
+  (the character controller's shape casts and the rays), and a ray meets a capsule for half the price
+  of a cylinder. Rocks keep their cylinders: a soldier stands on their flat tops.
+- **A wheeled vehicle never sleeps.** Rapier puts a body to sleep under 0.05 m/s; a car at rest on its
+  springs reads about 0.06 m/s, and the downforce (`assist`) wakes it every tick besides. Letting
+  parked cars sleep made the car park three times cheaper, but a sleeping body joins the solver a tick
+  after something touches it, which let a Titan's fist pass through a parked jeep, and a room has
+  few parked vehicles (`home`: 13, 0.05 ms a tick in all). Not worth the waking it would need.
+- **The client's prediction** replays every input the server has not yet acknowledged on each
+  snapshot, a whole step of the world each (about 50 µs in WASM with 8 vehicles on the fixture world):
+  some 0.15 ms a frame for a driver at 100 ms of ping.

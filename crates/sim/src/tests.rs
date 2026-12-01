@@ -1261,3 +1261,49 @@ fn a_ghost_flies_through_a_building_and_keeps_over_the_hills() {
     }
     assert!((ghost.position[1] - (ghost.position[0] * 0.1 + GHOST_CEILING)).abs() < 0.2, "{:?}", ghost.position);
 }
+
+/// The cost of soldiers running through a wood: `SOLDIERS` running each their own way among pines on
+/// a 3 m grid over a 200 m square, and as many rays a tick (shots, sight) cast across it. Prints
+/// microseconds a tick for each. Run it with `--release --ignored`.
+#[test]
+#[ignore]
+fn running_through_a_wood_cost() {
+    const SOLDIERS: usize = 64;
+    const TICKS: u32 = 600;
+    let trees = (0..67)
+        .flat_map(|i| (0..67).map(move |j| (i, j)))
+        .map(|(i, j)| shared::world::Tree { x: i * 300 - 10_000 + (j % 3) * 70, z: j * 300 - 10_000 + (i % 3) * 70, base: 0, height: 1500, crown: 250, kind: shared::world::TREE_PINE, solid: true })
+        .collect::<Vec<_>>();
+    let tree_ids = (0..trees.len() as u32).map(|index| shared::world::ObjId { col: 0, row: 0, index }).collect();
+    let physics = Physics::new(&WorldFile { trees, tree_ids, ..flat_world() }).unwrap();
+    let mut soldiers: Vec<(Character, InputFrame)> = (0..SOLDIERS)
+        .map(|n| {
+            let (x, z) = ((n % 8) as f32 * 20.0 - 70.0 + 1.5, (n / 8) as f32 * 20.0 - 70.0 + 1.5);
+            let yaw = (n as f32 * 0.7).sin() * 3000.0;
+            (Character { position: [x, STANDING_Y, z], grounded: true, ..Default::default() }, InputFrame { forward: 127, yaw: yaw as i16, buttons: BUTTON_RUN, ..Default::default() })
+        })
+        .collect();
+    let start = std::time::Instant::now();
+    for tick in 0..TICKS {
+        for (character, input) in &mut soldiers {
+            // A soldier turns now and then, as one weaving through trees would.
+            if tick % 90 == 0 {
+                input.yaw = input.yaw.wrapping_add(1300);
+            }
+            physics.move_character(character, input, TICK_DT);
+        }
+    }
+    let moving = start.elapsed().as_secs_f64() * 1e6 / f64::from(TICKS);
+    let start = std::time::Instant::now();
+    let mut hits = 0;
+    for tick in 0..TICKS {
+        for (n, (character, _)) in soldiers.iter().enumerate() {
+            let angle = (n as f32 + tick as f32 * 0.01) * 0.9;
+            let [x, y, z] = character.position;
+            hits += usize::from(physics.cast_ray([x, y + 1.0, z], [angle.cos(), -0.01, angle.sin()], 150.0, 0).is_some());
+        }
+    }
+    let rays = start.elapsed().as_secs_f64() * 1e6 / f64::from(TICKS);
+    let spread = soldiers.iter().map(|(c, _)| c.position[0].abs().max(c.position[2].abs())).fold(0.0, f32::max);
+    eprintln!("wood: moving {moving:.0} us a tick, rays {rays:.0} us a tick ({hits} hits, farthest {spread:.0} m out)");
+}

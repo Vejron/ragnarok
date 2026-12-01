@@ -204,3 +204,27 @@ fn a_severed_limb_leaves_the_ragdoll_and_the_rest_holds_together() {
         assert!(gap < 0.7, "part {part} is still on: {gap}");
     }
 }
+
+/// The cost of `DOLLS` ragdolls thrown at once, from the throw to rest: microseconds a step, over
+/// the first `SECONDS`. Run it with `--release --ignored`.
+#[test]
+#[ignore]
+fn a_crowd_of_ragdolls_step_cost() {
+    const DOLLS: u32 = 20;
+    const SECONDS: f32 = 3.0;
+    let physics = walled();
+    let mut dolls = Ragdolls::new();
+    for key in 0..DOLLS {
+        let x = (key % 5) as f32 * 1.5 - 4.0;
+        let z = (key / 5) as f32 * 1.5 - 2.0;
+        let mut segments = standing(x);
+        segments.chunks_mut(3).for_each(|point| point[2] += z);
+        assert!(dolls.spawn(&physics, key, &segments, [1.0, 0.0, 0.0], [9.0, 6.0, 1.0], [0.0, 2.0, -7.0], 0));
+    }
+    let steps = (SECONDS * 60.0) as u32;
+    let start = std::time::Instant::now();
+    run(&mut dolls, &physics, SECONDS);
+    let each = start.elapsed().as_secs_f64() * 1e6 / f64::from(steps);
+    let resting = (0..DOLLS).filter(|&key| dolls.asleep(key)).count();
+    eprintln!("ragdolls: {each:.1} us a step, {resting} of {DOLLS} at rest");
+}

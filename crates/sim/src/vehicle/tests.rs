@@ -3550,3 +3550,43 @@ fn a_stations_bay_walls_are_solid() {
     let pose = run(&mut physics, WASHED_DRIVER, 60 * 6);
     assert!(pose.position[2] < wall, "the wall held it: {pose:?}");
 }
+
+/// The cost of a tick of a car park: `PARKED` vehicles standing (cars, vans, a bus, tanks) beside
+/// `DRIVEN` cars driven in circles. Prints microseconds a tick. Run it with `--release --ignored`.
+#[test]
+#[ignore]
+fn a_car_park_step_cost() {
+    const PARKED: u32 = 40;
+    const DRIVEN: u32 = 6;
+    let kinds = [KIND_VOLVO_240, KIND_SAAB_900, KIND_TRANSPORTER, KIND_BUS, KIND_JEEP, KIND_TANK, KIND_GTI, KIND_POLICE_CAR];
+    let mut physics = Physics::new(&flat()).unwrap();
+    for id in 0..PARKED {
+        let (x, z) = ((id % 8) as f32 * 12.0 - 42.0, (id / 8) as f32 * 20.0 + 40.0);
+        physics.add_car(id + 1, kinds[id as usize % kinds.len()], [x, 1.5, z], 0.0);
+    }
+    for id in 0..DRIVEN {
+        physics.add_car(1000 + id, KIND_VOLVO_240, [id as f32 * 30.0 - 75.0, 1.5, -80.0], 0.0);
+    }
+    let turning = CarControls { throttle: 0.6, steer: 0.5, ..CarControls::IDLE };
+    let tick = |physics: &mut Physics| {
+        for id in 0..PARKED {
+            physics.drive_car(id + 1, COAST, TICK_DT);
+        }
+        for id in 0..DRIVEN {
+            physics.drive_car(1000 + id, turning, TICK_DT);
+        }
+        physics.step_cars(TICK_DT);
+    };
+    // Settled first, so a parked car has had the time to come to rest.
+    for _ in 0..300 {
+        tick(&mut physics);
+    }
+    let ticks = 3000;
+    let start = std::time::Instant::now();
+    for _ in 0..ticks {
+        tick(&mut physics);
+    }
+    let each = start.elapsed().as_secs_f64() * 1e6 / f64::from(ticks);
+    let asleep = (0..PARKED).filter(|id| physics.bodies[physics.cars[&(id + 1)].body].is_sleeping()).count();
+    eprintln!("car park: {each:.1} us a tick, {asleep} of {PARKED} parked asleep");
+}

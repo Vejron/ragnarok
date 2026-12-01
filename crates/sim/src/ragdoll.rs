@@ -126,7 +126,9 @@ impl Ragdolls {
             narrow_phase: NarrowPhase::new(),
             pipeline: PhysicsPipeline::new(),
             ccd: CCDSolver::new(),
-            parameters: IntegrationParameters { dt: TICK_DT, ..Default::default() },
+            // Three passes of the solver rather than Rapier's four: a ragdoll is only looked at, and three
+            // still hold every joint within its limits (`a_crowd_of_ragdolls_step_cost`: 15% cheaper).
+            parameters: IntegrationParameters { dt: TICK_DT, num_solver_iterations: 3, ..Default::default() },
             dolls: BTreeMap::new(),
             scenery: HashMap::new(),
             owed: 0.0,

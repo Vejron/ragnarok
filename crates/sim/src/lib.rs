@@ -390,12 +390,12 @@ pub(crate) fn static_object_colliders(world: &WorldFile) -> Result<Vec<(Collider
         let trimesh = ColliderBuilder::trimesh(vertices, rest).context("world collision mesh is invalid")?;
         colliders.push((trimesh.build(), None));
     }
-    // A tree is solid up to the crown: an upright cylinder on the ground at its foot.
+    // A tree is solid up to the crown, standing on the ground at its foot (`tree_collider`).
     for (index, tree) in world.trees.iter().enumerate().filter(|(_, tree)| tree.solid) {
-        let cylinder = tree_collider(tree, 1.0);
+        let trunk = tree_collider(tree, 1.0);
         // A rock is solid but is no `Obj`: nothing damages or fells it.
         let object = if tree.destructible() { world.tree_ids.get(index).map(|&id| Obj::Tree(id)) } else { None };
-        colliders.push((cylinder, object));
+        colliders.push((trunk, object));
     }
     // Power poles stand like rocks: nothing fells them.
     let lines: Vec<shared::world::Line> = world.lines.iter().map(|(_, _, line)| line.clone()).collect();
@@ -406,16 +406,22 @@ pub(crate) fn static_object_colliders(world: &WorldFile) -> Result<Vec<(Collider
     Ok(colliders)
 }
 
-/// A tree's collider, solid up to the crown: an upright cylinder on the ground at its foot, its height
-/// and radius times `scale` (a young tree growing back, REGROWTH.md, is smaller).
+/// A tree's collider, solid up to the crown and standing on the ground at its foot, its height and radius
+/// times `scale` (a young tree growing back, REGROWTH.md, is smaller).
+///
+/// A trunk is a capsule whose ends round off below the ground and up in the crown, so it is its full
+/// width over the whole of its height, as a cylinder would be: a ray meets a capsule for half what it
+/// costs to meet a cylinder (`running_through_a_wood_cost`). A rock keeps the flat-topped cylinder,
+/// since a soldier stands on it.
 pub fn tree_collider(tree: &shared::world::Tree, scale: f32) -> Collider {
     let half_height = from_cm(tree.trunk_height()) * scale / 2.0;
-    let mut cylinder = ColliderBuilder::cylinder(half_height, from_cm(tree.trunk_radius()) * scale)
-        .translation(Vector::new(from_cm(tree.x), from_cm(tree.base) + half_height, from_cm(tree.z)));
-    if tree.destructible() {
-        cylinder = cylinder.collision_groups(InteractionGroups::new(TREE_GROUP, Group::ALL, InteractionTestMode::And));
-    }
-    cylinder.build()
+    let radius = from_cm(tree.trunk_radius()) * scale;
+    let trunk = if tree.destructible() {
+        ColliderBuilder::capsule_y(half_height, radius).collision_groups(InteractionGroups::new(TREE_GROUP, Group::ALL, InteractionTestMode::And))
+    } else {
+        ColliderBuilder::cylinder(half_height, radius)
+    };
+    trunk.translation(Vector::new(from_cm(tree.x), from_cm(tree.base) + half_height, from_cm(tree.z))).build()
 }
 
 /// The collider `object` has in `world` when standing whole, or as a young tree `scale` of its size:
