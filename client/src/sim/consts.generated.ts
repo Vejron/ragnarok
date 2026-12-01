@@ -234,6 +234,12 @@ export const KIND_MEDIC = 53
  */
 export const KIND_POLICE_VAN = 54
 
+/**
+ * The Strv 122: the heaviest tank, a Leopard 2 with a wedge turret, a driver, a gunner on the 120 mm
+ * gun and a commander on a roof machine gun.
+ */
+export const KIND_STRV122 = 56
+
 /** Fixed simulation rate, in ticks per second. */
 export const TICK_RATE = 60
 
@@ -3822,6 +3828,102 @@ export const STRV_BARREL_LENGTH = 4.5
 export const STRV_BARREL_SLEW = 1.2
 export const STRV_BARREL_MIN = -0.15
 export const STRV_BARREL_MAX = 0.3
+
+/**
+ * The Strv 122 (`KIND_STRV122`): the Swedish Leopard 2 with a wedge of add-on armour on its turret,
+ * the heaviest tank in the game. A driver (seat 0) in the hull front, a gunner (seat 1) who aims the
+ * turret and fires the 120 mm gun, and a commander (seat 2) out of the roof hatch on a 7.62 mm
+ * machine gun. Its size and shape are the real tank's. Same body axes as the car.
+ */
+export const STRV122_SEATS = 3
+
+/**
+ * Half the hull's bounding box, metres: 7.72 m long, 3.54 m wide over the tracks and their skirts and
+ * 1.35 m deep from the belly, which is 0.5 m off the ground, to the hull roof, 1.85 m off it.
+ */
+export const STRV122_HALF_EXTENTS = [1.77, 0.675, 3.86] as const
+
+/** Road wheel radius, metres: the real wheels are 0.79 m across. */
+export const STRV122_WHEEL_RADIUS = 0.4
+
+/** How far each track runs from the middle, metres. */
+export const STRV122_TRACK_HALF = 1.38
+
+/** Z of the three axles the physics rides on, front first. The model draws seven road wheels between. */
+export const STRV122_AXLES_Z = [-2.7, 0.0, 2.7] as const
+
+/** Where the hull's centre settles over flat ground, metres: measured by `a_strv122_settles_at_its_ride_height`. */
+export const STRV122_RIDE_HEIGHT = 1.18
+export const STRV122_HARD_POINT_Y = -0.3
+export const STRV122_SUSPENSION_REST = 0.54
+
+/** Top speed on the flat, m/s (about 61 km/h): quicker than the Strv 104 for its far more powerful engine. */
+export const STRV122_MAX_SPEED = 17.0
+
+/** Yaw rate at full stick, rad/s: a slower pivot than the lighter tanks. */
+export const STRV122_TURN_RATE = 1.0
+
+/**
+ * Where the turret ring sits in the hull frame (the middle of the turret's solid), a little ahead of
+ * the hull's middle.
+ */
+export const STRV122_TURRET_PIVOT = [0.0, 1.075, -0.3] as const
+
+/**
+ * How far the muzzle is from the ring, metres: the 120 mm gun reaches 2.25 m past the nose, which makes
+ * the tank 9.97 m long with the gun forward.
+ */
+export const STRV122_BARREL_LENGTH = 5.8
+
+/** The turret is solid: a cylinder on the ring, its base the hull's roof and its top 2.6 m off the ground. */
+export const STRV122_TURRET_RADIUS = 1.3
+export const STRV122_TURRET_HALF_HEIGHT = 0.4
+
+/** How fast the turret and barrel follow the gunner's aim, rad/s. */
+export const STRV122_TURRET_SLEW = 1.5
+export const STRV122_BARREL_SLEW = 1.0
+
+/** Barrel elevation limits, radians (+ is up): it depresses far, 9 degrees, as the real one does. */
+export const STRV122_BARREL_MIN = -0.16
+export const STRV122_BARREL_MAX = 0.34
+
+/**
+ * What it takes to knock the turret off: damage from hits on the turret and the hull's roof. Past it
+ * `DAMAGE_TURRET` is set, the gunner dies and the gun is gone until the tank respawns. Mirrors
+ * `STRV122_TURRET_HP` in `sim/consts.ts`.
+ */
+export const STRV122_TURRET_HP = 110
+
+/** The seat that works the roof machine gun. */
+export const STRV122_MG_SEAT = 2
+
+/**
+ * Where the roof gun turns, from the turret ring in the turret's frame, over the commander's hatch on
+ * the right at the back of the roof.
+ */
+export const STRV122_MG_AT = [0.55, 0.55, 0.45] as const
+
+/**
+ * The commander's head from the ring, with the turret ahead: out of the hatch, behind the gun, and
+ * clear over the turret's solid.
+ */
+export const STRV122_MG_HEAD = [0.55, 0.95, 0.9] as const
+export const STRV122_MG_LENGTH = 1.0
+
+/** How far the roof gun turns either side of where the cannon points, and its elevation, radians (+ is up). */
+export const STRV122_MG_YAW_LIMIT = 1.57
+export const STRV122_MG_PITCH_MIN = -0.2
+export const STRV122_MG_PITCH_MAX = 0.9
+export const STRV122_MG_SLEW = 2.5
+export const STRV122_MG_COOLDOWN_TICKS = 5
+export const STRV122_MG_SPREAD = 0.01
+export const STRV122_MG_RANGE = 300.0
+export const STRV122_MG_DAMAGE = 12
+export const STRV122_MG_PLANE_DAMAGE = 6
+export const STRV122_MG_VEHICLE_DAMAGE = 3
+
+/** Heat a round puts in the barrel, of 255: about six seconds of holding the trigger jams it. */
+export const STRV122_MG_HEAT = 10.0
 
 /**
  * The submarine (`KIND_SUBMARINE`): a small diesel-electric boat of about 22 m, with a sail (its conning

@@ -86,7 +86,7 @@ import { LoadTracker, type LoadProgress } from './loading'
 import { bakeTreesAhead } from './render/treebake'
 import { Screenshots, type TiledBuilding } from './screenshot'
 import { LookWorker } from './render/lookworker'
-import { PROJECTILE_DISC_PUTTER, encodeHands, encodePhone, encodeRtc, KIND_AMV, KIND_CB90, KIND_MISSILE, KIND_PBV, KIND_STRF, KIND_STRV, KIND_SUBMARINE, KIND_TANK, LIMB_ALL, LIMB_ARMS, LIMB_LEGS, THRUST_LOW_ROTOR, TURRET_ALT, TURRET_EMPTY } from './net/codec'
+import { PROJECTILE_DISC_PUTTER, encodeHands, encodePhone, encodeRtc, KIND_AMV, KIND_CB90, KIND_MISSILE, KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, LIMB_ALL, LIMB_ARMS, LIMB_LEGS, THRUST_LOW_ROTOR, TURRET_ALT, TURRET_EMPTY } from './net/codec'
 import { TankMusic } from './music'
 import { VoiceChat } from './voice'
 import { PlaneModel } from './render/plane'
@@ -1472,7 +1472,7 @@ export class Game {
 
     const seat = this.seat
     const view = seat ? crewedSeatView(seat.kind, seat.index, this.vehicles.placed.get(seat.vehicle)?.seats ?? []) : null
-    this.music.want(seat !== null && this.player.alive && (seat.kind === KIND_TANK || seat.kind === KIND_STRV || seat.kind === KIND_STRF || seat.kind === KIND_PBV || seat.kind === KIND_AMV || seat.kind === KIND_CB90))
+    this.music.want(seat !== null && this.player.alive && (seat.kind === KIND_TANK || seat.kind === KIND_STRV || seat.kind === KIND_STRV122 || seat.kind === KIND_STRF || seat.kind === KIND_PBV || seat.kind === KIND_AMV || seat.kind === KIND_CB90))
     this.driven = this.driver?.pose(this.accumulator / TICK_MS, dt) ?? null
     // Everything replicated, sampled once at the render tick; each group of presenters draws its part.
     const sampled = this.store.sampleAll(renderTick)

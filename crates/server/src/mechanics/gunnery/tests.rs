@@ -1769,3 +1769,53 @@ fn a_cb90s_machine_guns_point_at_what_the_drivers_reticle_is_on_ahead() {
     assert!(range < 150.0, "the reticle is on the ground ahead: {range} m");
     assert!(miss < 0.3, "the bullets meet it: {miss} m off at {range} m");
 }
+
+/// A Strv 122 off the road with a gunner (seat 1) or the commander (seat 2) aboard, settled.
+fn strv122_crewed(seat_index: usize) -> (Game, u32, u32, u32) {
+    let mut game = game();
+    let (crew, inbox) = join(&mut game);
+    std::mem::forget(inbox);
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::protocol::KIND_STRV122, [0.0, STRV122_RIDE_HEIGHT + 0.2, 25.0], 0.0);
+    seat(&mut game, crew, vid, seat_index);
+    let mut seq = 0;
+    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
+    aim_and_hold(&mut game, crew, &mut seq, yaw, 0.0, 0, 90);
+    (game, crew, vid, seq)
+}
+
+#[test]
+fn a_strv122_gunner_turns_the_turret_and_fires_the_120_mm_gun_slowly() {
+    let (mut game, gunner, vid, mut seq) = strv122_crewed(1);
+    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
+    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.0, 0.1, 0, 120);
+    let gun = turret(&game, vid);
+    assert!((gun.yaw - 1.0).abs() < 0.05 && gun.pitch >= 0.1, "turned round and raised for the shell's drop: {gun:?}");
+    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.0, 0.1, BUTTON_FIRE, 2);
+    assert_eq!(game.seen_projectiles().len(), 1, "one shell in the air");
+    assert_eq!(turret(&game, vid).shots, 1);
+    // The next round waits for the reload.
+    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.0, 0.1, BUTTON_FIRE, SHELL_COOLDOWN_TICKS / 2);
+    assert_eq!(turret(&game, vid).shots, 1, "still reloading");
+}
+
+#[test]
+fn a_strv122_commander_fires_the_roof_gun_which_jams_when_hot_and_clears() {
+    let (mut game, commander, vid, mut seq) = strv122_crewed(STRV122_MG_SEAT);
+    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
+    aim_and_hold(&mut game, commander, &mut seq, hull + 1.0, 0.3, 0, 120);
+    let gun = shown(&game, vid, Show::Pintle);
+    assert!((gun.yaw - 1.0).abs() < 0.02 && (gun.pitch - 0.3).abs() < 0.02, "{gun:?}");
+    assert_eq!(turret(&game, vid).yaw, 0.0, "the cannon has not moved");
+    let mut jammed_at = None;
+    for tick in 0..60 * 12 {
+        aim_and_hold(&mut game, commander, &mut seq, hull + 1.0, 0.3, BUTTON_FIRE, 1);
+        if shown(&game, vid, Show::Pintle).jammed {
+            jammed_at = Some(tick);
+            break;
+        }
+    }
+    let jammed_at = jammed_at.expect("the roof gun jams");
+    assert!((60 * 3..60 * 10).contains(&jammed_at), "after some seconds: {jammed_at} ticks");
+    aim_and_hold(&mut game, commander, &mut seq, hull + 1.0, 0.3, 0, 60 * 5);
+    assert!(!shown(&game, vid, Show::Pintle).jammed, "cool again");
+}

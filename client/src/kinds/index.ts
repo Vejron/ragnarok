@@ -42,6 +42,7 @@ import { SNOWRACER } from './snowracer'
 import { SPORTS } from './sports'
 import { PBV } from './pbv'
 import { STRF } from './strf'
+import { STRV122 } from './strv122'
 import { STRV } from './strv'
 import { SUBMARINE } from './submarine'
 import { TANK } from './tank'
@@ -52,7 +53,7 @@ import { WALKER } from './walker'
 
 export type { VehicleKind } from './kind'
 
-export const KINDS: readonly VehicleKind[] = [JEEP, TANK, HELI, SPORTS, PLANE, WALKER, STRV, MORTAR, ROADSTER, DRONE, HEN, LOITER, PAK, TUPP, SNOWMOBILE, SHIP, SHIP_GUN, GOLF_CART, TECHNICAL, SUBMARINE, MISSILE, SEAPLANE, STRF, SNOWRACER, TITAN, BUS, PBV, AMV, CB90, RAFT, AIR_AMBULANCE, EPA, SAAB_900, SAAB_9000, VOLVO_240, VOLVO_740, GTI, TRANSPORTER, KADETT, OMEGA, SIERRA, ESCORT, POLICE_CAR, AMBULANCE, POLICE_VAN]
+export const KINDS: readonly VehicleKind[] = [JEEP, TANK, HELI, SPORTS, PLANE, WALKER, STRV, MORTAR, ROADSTER, DRONE, HEN, LOITER, PAK, TUPP, SNOWMOBILE, SHIP, SHIP_GUN, GOLF_CART, TECHNICAL, SUBMARINE, MISSILE, SEAPLANE, STRF, SNOWRACER, TITAN, BUS, PBV, AMV, CB90, RAFT, AIR_AMBULANCE, EPA, SAAB_900, SAAB_9000, VOLVO_240, VOLVO_740, GTI, TRANSPORTER, KADETT, OMEGA, SIERRA, ESCORT, POLICE_CAR, AMBULANCE, POLICE_VAN, STRV122]
 
 const byKind = new Map(KINDS.map((kind) => [kind.kind, kind]))
 

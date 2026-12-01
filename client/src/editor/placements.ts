@@ -50,6 +50,8 @@ export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   { kind: 2, name: 'Tank', icon: 'T' },
   { kind: 8, name: 'Strv', icon: 'V' },
   { kind: 28, name: 'Strf 90', icon: 'I' },
+  // Every letter is taken: a star, for the heaviest tank.
+  { kind: 56, name: 'Strv 122', icon: '★' },
   { kind: 3, name: 'Helicopter', icon: 'H' },
   // Every letter is taken, and a cross says it better. It wants twelve metres clear for its rotor and tail.
   { kind: 37, name: 'Air ambulance', icon: '+' },

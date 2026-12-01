@@ -88,6 +88,7 @@ The docs are in [docs/](docs/).
 - [VEHICLES-XXIV.md](docs/VEHICLES-XXIV.md): a boost on run for every car, tank and boat, a few seconds of much more pull, with the top speed now 90% of the old one off it and 105% on it, and tyre dust only off tyres that slide, lock or spin
 - [VEHICLES-XXVI.md](docs/VEHICLES-XXVI.md): each car driven by its real wheels (front, rear or all), rear-driven cars spinning their tyres and swinging their tails round floored at low speed (burnouts and donuts on the boost), the spin replicated for smoke and marks, and Run alone as a full pedal on the boost
 - [VEHICLES-XXVII.md](docs/VEHICLES-XXVII.md): the police van, a Transporter in police white and blue with a light bar, which brings four armed officers for a player with four stars or more
+- [VEHICLES-XXVIII.md](docs/VEHICLES-XXVIII.md): the Strv 122, a Leopard 2 with the Swedish wedge turret at its real size, a driver, a gunner on the 120 mm gun and a commander on a roof machine gun
 - [VR.md](docs/VR.md): the game in a VR headset through WebXR on WebGPU, to pilot a Titan with your own hands; built but not yet run on a headset
 - [CHURCHES.md](docs/CHURCHES.md): churches get a roof fit, windows, a door and colours of their own: one steep gable down the nave with the sacristy roofed lower, tall round-headed windows, and one open hall inside
 - [COURTYARDS.md](docs/COURTYARDS.md): buildings round a yard open to the sky, read from OpenStreetMap's multipolygons: walls round the yard, no door into it, floors that run round it, and the count of buildings an import leaves out

@@ -41,6 +41,8 @@ export const MORTAR_DISTANCE = 9
 export const STRV_DISTANCE = 15
 /** Behind the Strf 90, which is shorter than the tank and lower. */
 export const STRF_DISTANCE = 15
+/** Behind the Strv 122, which is 8 m long over the hull and 2.6 m high. */
+export const STRV122_DISTANCE = 17
 export const PBV_DISTANCE = 14
 /** Behind the AMV, which is longer than the Pbv 302 and taller. */
 export const AMV_DISTANCE = 15

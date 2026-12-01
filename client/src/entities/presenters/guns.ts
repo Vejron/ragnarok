@@ -10,6 +10,7 @@ import { PbvModel } from '@/render/pbv'
 import { ShipGunModel } from '@/render/shipgun'
 import { PlaneModel } from '@/render/plane'
 import { StrfModel } from '@/render/strf'
+import { Strv122Model } from '@/render/strv122'
 import { StrvModel } from '@/render/strvs'
 import { TankModel } from '@/render/tank'
 import { TechnicalModel } from '@/render/technical'
@@ -17,7 +18,7 @@ import { TitanModel } from '@/render/titan'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
 import { arcTime } from '@/render/rounds'
-import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, HELI_GUN_LENGTH, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, SHIP_GUN_BARREL_LENGTH, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
+import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, HELI_GUN_LENGTH, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, SHIP_GUN_BARREL_LENGTH, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
 import type { VehicleWorld, Vehicles } from './vehicles'
@@ -46,6 +47,7 @@ function cannonOf(model: unknown): Cannon | null {
   if (model instanceof HeliModel) return { length: HELI_GUN_LENGTH, profile: AUTOCANNON, gunner: 1, heavy: false }
   if (model instanceof WalkerModel) return { length: WALKER_GUN_LENGTH, profile: BEAM, gunner: 0, heavy: false }
   if (model instanceof StrvModel) return { length: STRV_BARREL_LENGTH, profile: CANNON, gunner: 0, heavy: true }
+  if (model instanceof Strv122Model) return { length: STRV122_BARREL_LENGTH, profile: CANNON, gunner: 1, heavy: true }
   if (model instanceof StrfModel) return { length: STRF_BARREL_LENGTH, profile: AUTOCANNON, gunner: 1, heavy: false }
   if (model instanceof Cb90Model) return { length: CB90_CANNON_LENGTH, profile: AUTOCANNON, gunner: 1, heavy: false, range: CB90_CANNON_RANGE }
   if (model instanceof PbvModel) return { length: PBV_BARREL_LENGTH, profile: AUTOCANNON, gunner: 1, heavy: false, range: PBV_CANNON_RANGE }
@@ -225,7 +227,7 @@ export class RoofGuns implements Presenter<Frame> {
     this.shots.set(id, shots)
     if (before === undefined || before === shots) return
     const rounds = Math.min(MAX_ROUNDS, (shots - before + 256) % 256)
-    const [length, range] = tank instanceof Cb90Model ? [CB90_MG_LENGTH, CB90_MG_RANGE] : [TANK_MG_LENGTH, TANK_MG_RANGE]
+    const [length, range] = tank instanceof Cb90Model ? [CB90_MG_LENGTH, CB90_MG_RANGE] : tank instanceof Strv122Model ? [STRV122_MG_LENGTH, STRV122_MG_RANGE] : [TANK_MG_LENGTH, TANK_MG_RANGE]
     let last: Vector3 | null = null
     for (let k = 1; k <= rounds; k++) {
       // The counter had gone up for each round: an even count left the left barrel, as the server takes turns.

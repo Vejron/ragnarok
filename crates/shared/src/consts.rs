@@ -28,6 +28,7 @@ pub use crate::vehicles::snowracer::*;
 pub use crate::vehicles::sports::*;
 pub use crate::vehicles::strv::*;
 pub use crate::vehicles::strf::*;
+pub use crate::vehicles::strv122::*;
 pub use crate::vehicles::submarine::*;
 pub use crate::vehicles::tank::*;
 pub use crate::vehicles::titan::*;
@@ -183,6 +184,9 @@ pub const KIND_MEDIC: u8 = 53;
 /// A police van: a Transporter van in police white and blue with a light bar and a siren, which
 /// brings four armed officers.
 pub const KIND_POLICE_VAN: u8 = 54;
+/// The Strv 122: the heaviest tank, a Leopard 2 with a wedge turret, a driver, a gunner on the 120 mm
+/// gun and a commander on a roof machine gun.
+pub const KIND_STRV122: u8 = 56;
 
 /// Fixed simulation rate, in ticks per second.
 pub const TICK_RATE: u32 = 60;

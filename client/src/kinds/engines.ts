@@ -14,6 +14,8 @@ export const METEOR_V12: SynthSpec = { ...NONE, cylinders: 12, imbalance: 0.3, j
 /** The Strv 103's six-cylinder diesel with its Boeing gas turbine whining over it: the two run together. */
 export const DIESEL_AND_TURBINE: SynthSpec = { ...NONE, cylinders: 6, imbalance: 0.22, jitter: 0.2, pulse: 2.5, knock: 0.6, pipe: 1.6, resonance: 0.5, body: 220, intake: 0.3, mech: 0.3, whine: 0.4, whineRatio: 40, roar: 0.28, roarHz: 2600, gain: 1.15 }
 
+/** A turbocharged V12 diesel, as a modern main battle tank has: deep and smooth, with a turbine's whine over it. */
+export const DIESEL_V12: SynthSpec = { ...NONE, cylinders: 12, imbalance: 0.2, jitter: 0.15, pulse: 2.8, knock: 0.35, pipe: 2.2, resonance: 0.55, body: 170, intake: 0.4, mech: 0.2, whine: 0.28, whineRatio: 30, roar: 0.12, roarHz: 2400, gain: 1.25 }
 /** A big turbocharged V8 diesel (the Strf 90's Scania): a heavy, lumpy beat with the turbo's whistle. */
 export const DIESEL_V8: SynthSpec = { ...NONE, cylinders: 8, imbalance: 0.32, jitter: 0.2, pulse: 2.5, knock: 0.5, pipe: 1.8, resonance: 0.55, body: 200, intake: 0.4, mech: 0.25, whine: 0.16, whineRatio: 22, roar: 0.08, roarHz: 3000, gain: 1.15 }
 

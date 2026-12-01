@@ -1,7 +1,7 @@
 use shared::vec3;
 use super::*;
 use shared::consts::TICK_DT;
-use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
+use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 
 fn flat() -> WorldFile {
@@ -701,6 +701,33 @@ fn a_strf_outruns_the_tank_and_stays_upright_pivoting_flat_out() {
     assert!(yaw(&turned) < -0.8, "turns right: {}", yaw(&turned));
 }
 
+fn with_strv122(world: &WorldFile) -> Physics {
+    let mut physics = Physics::new(world).unwrap();
+    physics.add_car(1, KIND_STRV122, [0.0, 1.4, 0.0], 0.0);
+    physics
+}
+
+#[test]
+fn a_strv122_settles_at_its_ride_height() {
+    let mut physics = with_strv122(&flat());
+    let rest = run(&mut physics, COAST, 240);
+    assert!(rest.up_y > 0.99 && (rest.position[1] - STRV122_RIDE_HEIGHT).abs() < 0.01, "settles at {STRV122_RIDE_HEIGHT}: {rest:?}");
+}
+
+#[test]
+fn a_strv122_outruns_the_tank_and_stays_upright_pivoting_flat_out() {
+    let (mut tank, mut strv122) = (with_tank(&flat()), with_strv122(&flat()));
+    run(&mut tank, COAST, 120);
+    run(&mut strv122, COAST, 120);
+    let (tank_pose, pose) = (run(&mut tank, FORWARD, 60 * 6), run(&mut strv122, FORWARD, 60 * 6));
+    assert!(pose.forward_speed > tank_pose.forward_speed + 2.0, "{} vs {}", pose.forward_speed, tank_pose.forward_speed);
+    assert!(pose.forward_speed <= STRV122_MAX_SPEED + 0.5 && pose.position[0].abs() < 1.0, "{pose:?}");
+    // Full stick over at speed: it slews round without rolling over.
+    let turned = run(&mut strv122, CarControls { steer: 1.0, ..FORWARD }, 60);
+    assert!(turned.up_y > 0.9, "stays upright: {turned:?}");
+    assert!(yaw(&turned) < -0.5, "turns right: {}", yaw(&turned));
+}
+
 fn with_pbv(world: &WorldFile) -> Physics {
     let mut physics = Physics::new(world).unwrap();
     physics.add_car(1, KIND_PBV, [0.0, 1.3, 0.0], 0.0);
@@ -742,7 +769,7 @@ fn over_the_step(kind: u8, height: f32, boost: bool) -> f32 {
 #[test]
 fn tracked_vehicles_climb_a_step_and_the_strv_and_strf_a_taller_one() {
     // All three take a kerb, and a 0.8 m wall, riding up it on the plate under their nose.
-    for kind in [KIND_TANK, KIND_STRV, KIND_STRF, KIND_PBV] {
+    for kind in [KIND_TANK, KIND_STRV, KIND_STRV122, KIND_STRF, KIND_PBV] {
         assert!(over_the_step(kind, 0.3, false) > 100.0, "kind {kind}");
         assert!(over_the_step(kind, 0.8, false) > 100.0, "kind {kind}: {}", over_the_step(kind, 0.8, false));
     }
@@ -2441,7 +2468,7 @@ fn humps(amp: f32, wave: f32, cross: f32) -> WorldFile {
 
 #[test]
 fn tracked_vehicles_ride_over_metre_high_humps_without_stopping() {
-    for kind in [KIND_TANK, KIND_STRV, KIND_STRF, KIND_PBV] {
+    for kind in [KIND_TANK, KIND_STRV, KIND_STRV122, KIND_STRF, KIND_PBV] {
         let mut physics = Physics::new(&humps(1.0, 10.0, 0.0)).unwrap();
         physics.add_car(1, kind, [0.0, 1.4, 0.0], 0.0);
         run(&mut physics, COAST, 60);
@@ -2451,9 +2478,10 @@ fn tracked_vehicles_ride_over_metre_high_humps_without_stopping() {
             pose = run(&mut physics, FORWARD, 10);
             slowest = slowest.min(pose.forward_speed);
         }
-        // The nose rides up each hump on the plate under it instead of ramming it. The tank is long
-        // enough to touch a crest with its belly between two humps, which slows it more than the others.
-        let floor = if kind == KIND_TANK { 2.5 } else { 4.0 };
+        // The nose rides up each hump on the plate under it instead of ramming it. The tank and the
+        // Strv 122 are long enough to touch a crest with their bellies between two humps, which slows them more
+        // than the others.
+        let floor = if kind == KIND_TANK || kind == KIND_STRV122 { 2.5 } else { 4.0 };
         assert!(pose.position[2] < -55.0 && slowest > floor && pose.up_y > 0.9, "kind {kind}: {pose:?}, slowest {slowest}");
     }
 }

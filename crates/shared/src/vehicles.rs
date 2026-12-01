@@ -13,7 +13,7 @@ use crate::consts::*;
 use crate::mounts::{Aim, Ammo, Dial, Eye, Fire, MountDef, Muzzle, Need, Refill, Show};
 use crate::items::*;
 use crate::protocol::{
-    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SEAPLANE, KIND_SHIP, KIND_SHIP_GUN, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
+    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SEAPLANE, KIND_SHIP, KIND_SHIP_GUN, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
     PROJECTILE_EGG, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROTARY, PROJECTILE_SHELL, WEAPON_AUTOCANNON, WEAPON_DRONE, WEAPON_LASER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_ROCKET, WEAPON_SHELL,
 };
 
@@ -43,6 +43,7 @@ pub mod snowracer;
 mod spec;
 pub mod sports;
 pub mod strf;
+pub mod strv122;
 pub mod strv;
 pub mod submarine;
 pub mod tank;
@@ -387,6 +388,7 @@ pub static VEHICLES: &[VehicleDef] = &[
     police_car::POLICE_CAR,
     ambulance::AMBULANCE,
     police_van::POLICE_VAN,
+    strv122::STRV122,
 ];
 
 /// Where each kind id's definition is in `VEHICLES`: 0, the jeep's, for ids that are not a vehicle.
@@ -491,7 +493,7 @@ mod tests {
     #[test]
     fn only_armed_kinds_have_a_gun_and_only_the_planes_and_the_hen_have_pilot_arms() {
         assert!(vehicle_def(KIND_PLANE).arms() && vehicle_def(KIND_SEAPLANE).arms() && vehicle_def(KIND_HEN).arms() && !vehicle_def(KIND_TANK).arms());
-        assert!(vehicle_def(KIND_TANK).gun() && vehicle_def(KIND_HELI).gun() && vehicle_def(KIND_PLANE).gun() && vehicle_def(KIND_SEAPLANE).gun() && vehicle_def(KIND_WALKER).gun() && vehicle_def(KIND_STRV).gun() && vehicle_def(KIND_STRF).gun() && vehicle_def(KIND_PBV).gun() && vehicle_def(KIND_AMV).gun() && vehicle_def(KIND_CB90).gun());
+        assert!(vehicle_def(KIND_TANK).gun() && vehicle_def(KIND_HELI).gun() && vehicle_def(KIND_PLANE).gun() && vehicle_def(KIND_SEAPLANE).gun() && vehicle_def(KIND_WALKER).gun() && vehicle_def(KIND_STRV).gun() && vehicle_def(KIND_STRV122).gun() && vehicle_def(KIND_STRF).gun() && vehicle_def(KIND_PBV).gun() && vehicle_def(KIND_AMV).gun() && vehicle_def(KIND_CB90).gun());
         assert!(!vehicle_def(KIND_JEEP).gun() && !vehicle_def(KIND_SPORTS).gun() && !vehicle_def(KIND_ROADSTER).gun() && !vehicle_def(KIND_HEN).gun());
         assert!(vehicle_def(KIND_TUPP).gun() && !vehicle_def(KIND_TUPP).arms());
         assert!(vehicle_def(KIND_MORTAR).gun() && vehicle_def(KIND_PAK).gun());
@@ -568,7 +570,7 @@ mod tests {
     fn a_hulls_outline_is_convex_fills_its_box_and_only_tracked_kinds_and_the_raft_have_one() {
         for def in VEHICLES {
             let profile = def.spec.profile;
-            assert_eq!(!profile.is_empty(), [KIND_TANK, KIND_STRV, KIND_STRF, KIND_PBV, KIND_RAFT].contains(&def.kind), "{}", def.name);
+            assert_eq!(!profile.is_empty(), [KIND_TANK, KIND_STRV, KIND_STRV122, KIND_STRF, KIND_PBV, KIND_RAFT].contains(&def.kind), "{}", def.name);
             if profile.is_empty() {
                 continue;
             }
@@ -589,8 +591,9 @@ mod tests {
 
     #[test]
     fn every_face_of_a_tracked_hulls_outline_meets_its_own_plate() {
-        let cases: [(u8, &[&str]); 4] = [
+        let cases: [(u8, &[&str]); 5] = [
             (KIND_TANK, &["glacis", "hull roof", "hull rear", "hull rear", "hull rear", "belly", "lower front"]),
+            (KIND_STRV122, &["glacis", "hull roof", "hull rear", "hull rear", "hull rear", "belly", "lower front"]),
             (KIND_STRV, &["glacis", "hull roof", "engine deck", "hull rear", "hull rear", "belly", "lower front"]),
             (KIND_STRF, &["engine cover", "hull roof", "rear ramp", "rear ramp", "belly", "lower front"]),
             (KIND_PBV, &["glacis", "hull roof", "rear doors", "rear doors", "belly", "lower front", "lower front"]),
@@ -613,7 +616,7 @@ mod tests {
         assert!((level(KIND_TANK) - 57.0).abs() < 1.0, "the tank's glacis leans back {}", level(KIND_TANK));
         assert!(level(KIND_STRV) > 75.0 && level(KIND_STRF) > 75.0);
         // Each slit is in the face it is struck on, close enough to the outline to be met.
-        for kind in [KIND_TANK, KIND_STRV, KIND_STRF, KIND_PBV] {
+        for kind in [KIND_TANK, KIND_STRV, KIND_STRV122, KIND_STRF, KIND_PBV] {
             let def = vehicle_def(kind);
             let slit = def.armor.plates.iter().find(|plate| plate.slit && plate.on == crate::armor::On::Hull).unwrap();
             let [x, _, z] = slit.region.unwrap().centre;
