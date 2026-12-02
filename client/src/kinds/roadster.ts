@@ -1,4 +1,4 @@
-/** The Roadster: the sports car's wheels under an electric motor, with cold-gas thrusters. */
+/** The Roadster, shown as the Gullwing: a steel wedge on gull-wing doors with an electric motor and cold-gas thrusters. */
 
 import { KIND_ROADSTER } from '@/net/codec'
 import { CarModel, loadCarModels } from '@/render/car'
@@ -15,7 +15,7 @@ export const ROADSTER: VehicleKind = {
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,
-    seats: [{ rig: DRIVE, role: 'roadster', board: 'E: drive the Roadster', chase: true, gauges: ['air'] }, RIDE_ALONG],
+    seats: [{ rig: DRIVE, role: 'roadster', board: 'E: drive the Gullwing', chase: true, gauges: ['air'] }, RIDE_ALONG],
   },
   sound: {
     chop: PLAIN_CHOP,

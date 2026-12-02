@@ -154,6 +154,10 @@ the server.
   is credited. A shell kills; a bullet through a slit does its own damage.
 - A shell of 20 mm or more that bursts on or within 1.5 m of a track hurts it, whether or not it
   got through the armour.
+- A turret has health of its own (`TANK_TURRET_HP`). A round or shell that strikes the turret takes
+  from it and not from the hull; the hull feels only a shell's splash that reaches it. Blowing the
+  turret off therefore leaves the hull as it was, unless the ammunition cooks off. Wings, tail rotors
+  and walker legs work the same way ([SHOT-OFF.md](SHOT-OFF.md)).
 
 | part | hurt | gone |
 |---|---|---|

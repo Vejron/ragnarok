@@ -1932,13 +1932,16 @@ fn four_20_mm_rounds_shoot_a_planes_wing_off_and_the_next_goes_through_where_it_
         game.step();
     }
     assert_eq!(game.world.entities.of::<Vehicle>(target).parts[slot], 0, "the left wing is gone");
-    assert_eq!(game.world.entities.of::<Health>(target).hp, shared::protocol::vehicle_hp(KIND_PLANE) - 4 * PBV_CANNON_PLANE_DAMAGE);
-    assert!(!game.world.entities.dead(target), "the plane itself is still whole enough to fall");
-    let hp = game.world.entities.of::<Health>(target).hp;
+    let full = shared::protocol::vehicle_hp(KIND_PLANE);
+    assert_eq!(game.world.entities.of::<Health>(target).hp, full, "the wing took it all, and the fuselage none");
     let from = left(&game);
     hitscan(&mut game.world, shooter, from, [0.0, -1.0, 0.0], &round, 0, 0);
-    assert_eq!(game.world.entities.of::<Health>(target).hp, hp, "nothing is left there to hit");
+    assert_eq!(game.world.entities.of::<Health>(target).hp, full, "nothing is left there to hit");
     assert_eq!(game.world.entities.of::<Vehicle>(target).parts[Part::WingRight.slot().unwrap()], shared::consts::PLANE_WING_HP, "the right wing is untouched");
+    // A round into the fuselage hurts the plane itself.
+    let middle = game.world.physics.car_pose(target).unwrap().world_point([0.0, 0.0, 1.5]);
+    hitscan(&mut game.world, shooter, [middle[0], middle[1] + 10.0, middle[2]], [0.0, -1.0, 0.0], &round, 0, 0);
+    assert_eq!(game.world.entities.of::<Health>(target).hp, full - PBV_CANNON_PLANE_DAMAGE, "the fuselage takes its own");
 }
 
 #[test]
@@ -1965,4 +1968,5 @@ fn rounds_into_an_air_ambulances_tail_fan_shoot_it_away() {
         game.step();
     }
     assert_eq!(game.world.entities.of::<Vehicle>(target).parts[slot], 0, "the fan is gone");
+    assert_eq!(game.world.entities.of::<Health>(target).hp, shared::protocol::vehicle_hp(shared::protocol::KIND_AIR_AMBULANCE), "and the airframe took none of it");
 }

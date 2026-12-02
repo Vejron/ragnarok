@@ -64,6 +64,10 @@ far sooner. A door left open swings on its hinge as the car goes, and is torn of
 
 - **The doors** are `VehicleDef::doors`: a `DoorDef` for each, with its seat, hinge, length, height,
   how far it swings and the damage it takes. Kinds without doors have `NO_DOORS`.
+  - `hang` is what it turns on. A saloon's door hangs on an upright hinge at its front edge
+    (`Hang::Front`). The Gullwing's doors are gull wings on a hinge along the roof (`Hang::Roof`,
+    [VEHICLES-XXIX.md](VEHICLES-XXIX.md)): they lift up and out, struts hold up their weight, and
+    the wind along the car does not catch them.
   - The hinges are measured off the models (`build_car.py` prints them) and written into each kind's
     `<KIND>_DOOR`.
   - `every_door_hangs_on_its_cars_side…` in `shared` checks them against the body and the seats, and

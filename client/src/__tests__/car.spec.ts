@@ -89,24 +89,37 @@ describe.each([
     expect(doors).toHaveLength(2)
     doors.forEach((door, n) => {
       const node = car.root.getObjectByName(n === 0 ? 'door_FL' : 'door_FR')!
-      expect([node.position.x, node.position.y, node.position.z].map((v) => Math.round(v * 1000) / 1000)).toEqual([...door.hinge])
+      expect([node.position.x, node.position.y, node.position.z].map((v) => Math.round(v * 1000) / 1000)).toEqual([...door.pivot])
     })
+    const door = doors[0]!
     car.update([0, 0, 0], IDENTITY, 0)
-    const rearEdge = () => {
+    // The door's free edge: a front door's back edge, or a gull wing's foot, halfway along it.
+    const freeEdge = () => {
       car.root.updateMatrixWorld(true)
       const node = car.root.getObjectByName('door_FL')!
-      return new Vector3(0, 0, doors[0]!.length).applyMatrix4(new Matrix4().fromArray(node.matrixWorld))
+      const local = door.gull
+        ? new Vector3(door.hinge[0] - door.pivot[0], door.hinge[1] - door.pivot[1], door.length / 2)
+        : new Vector3(0, 0, door.length)
+      return local.applyMatrix4(new Matrix4().fromArray(node.matrixWorld))
     }
-    const shut = rearEdge()
+    const shut = freeEdge()
     // It eases towards how far open the server says, between snapshots, and gets there.
     car.swingDoors(1, 0, 0, 1 / 60, null, new Vector3())
-    expect(car.doorsOpen[0]).toBeGreaterThan(0.1 * DOOR_SWING)
-    expect(car.doorsOpen[0]).toBeLessThan(0.6 * DOOR_SWING)
+    expect(car.doorsOpen[0]).toBeGreaterThan(0.1 * door.swing)
+    expect(car.doorsOpen[0]).toBeLessThan(0.6 * door.swing)
     car.swingDoors(1, 0, 0, 1, null, new Vector3())
-    expect(car.doorsOpen).toEqual([DOOR_SWING, 0])
-    const open = rearEdge()
-    expect(open.x).toBeLessThan(shut.x - 0.8 * doors[0]!.length * Math.sin(DOOR_SWING))
-    expect(open.z).toBeLessThan(shut.z)
+    expect(car.doorsOpen).toEqual([door.swing, 0])
+    const open = freeEdge()
+    if (door.gull) {
+      // A gull wing lifts its foot up and out, over the roof's height.
+      expect(open.x).toBeLessThan(shut.x - 0.1)
+      expect(open.y).toBeGreaterThan(door.pivot[1])
+      expect(open.z).toBeCloseTo(shut.z, 3)
+    } else {
+      expect(door.swing).toBe(DOOR_SWING)
+      expect(open.x).toBeLessThan(shut.x - 0.8 * door.length * Math.sin(DOOR_SWING))
+      expect(open.z).toBeLessThan(shut.z)
+    }
     // Off it comes, and is not drawn on the car.
     car.swingDoors(1, 0, 0b10, 1 / 60, null, new Vector3())
     expect(car.root.getObjectByName('door_FR')!.visible).toBe(false)

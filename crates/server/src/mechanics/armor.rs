@@ -407,7 +407,7 @@ fn sync_parts(world: &mut World, vid: u32) {
 /// Takes `amount` off part `slot` of vehicle `vid`. A part that is finished off does what it does:
 /// ammunition cooks off and wrecks the vehicle, throwing its turret; fuel catches fire. A `fragment`
 /// can hurt the ammunition but not set it off: only a round itself does that.
-fn hit_part(world: &mut World, vid: u32, slot: usize, amount: f32, attacker: Option<u32>, fragment: bool) -> Inside {
+pub fn hit_part(world: &mut World, vid: u32, slot: usize, amount: f32, attacker: Option<u32>, fragment: bool) -> Inside {
     let Some(mut vehicle) = world.entities.get_mut::<Vehicle>(vid) else { return Inside::default() };
     let before = vehicle.parts[slot];
     if before == 0 || amount < 1.0 {
@@ -498,46 +498,60 @@ pub fn inside(world: &mut World, vid: u32, entry: Entry) -> Inside {
 
 /// A shell of `calibre` that bursts for `damage` on vehicle `vid` at `at` (the hull frame), through its
 /// armour or not: a track it lands on takes the shot itself as well as its burst; one beside it, the burst.
-pub fn on_outside(world: &mut World, vid: u32, at: [f32; 3], calibre: f32, damage: f32, attacker: Option<u32>) -> Inside {
+/// `except` is the slot of a part the shell struck, which takes the direct hit instead (`combat::Struck`).
+pub fn on_outside(world: &mut World, vid: u32, at: [f32; 3], calibre: f32, damage: f32, attacker: Option<u32>, except: Option<usize>) -> Inside {
     if calibre < SPALL_CALIBRE {
         return Inside::default();
     }
     let Some(kind) = world.entities.get::<Vehicle>(vid).map(|vehicle| vehicle.kind) else { return Inside::default() };
     let mut done = Inside::default();
     for module in vehicle_def(kind).armor.modules.iter().filter(|module| module.part.outside() && module.at.holds(at, 0.15)) {
-        if let Some(slot) = module.part.slot() {
+        if let Some(slot) = module.part.slot().filter(|&slot| Some(slot) != except) {
             done.add(hit_part(world, vid, slot, TRACK_HIT + calibre * TRACK_PER_CALIBRE, attacker, false));
         }
     }
-    done.add(track_splash(world, vid, at, damage, attacker));
+    done.add(track_splash(world, vid, at, damage, attacker, except));
     done
 }
 
-/// A round of any calibre that struck vehicle `vid` at world point `point` for `damage` to its hull: a
-/// frail part outside it there (`Part::frail`: a wing, a leg, a tail rotor) takes the same.
-pub fn struck_outside(world: &mut World, vid: u32, point: [f32; 3], damage: f32, attacker: Option<u32>) -> Inside {
-    let Some(kind) = world.entities.get::<Vehicle>(vid).map(|vehicle| vehicle.kind) else { return Inside::default() };
-    let modules = vehicle_def(kind).armor.modules;
-    if !modules.iter().any(|module| module.part.frail()) {
-        return Inside::default();
-    }
-    let Some(pose) = world.physics.car_pose(vid) else { return Inside::default() };
+/// A round of any calibre that struck vehicle `vid` at world point `point` for `damage`: a frail part
+/// outside the hull there (`Part::frail`: a wing, a leg, a tail rotor) takes it, instead of the hull.
+/// `None` when no such part was there to take it, and the hull does.
+pub fn struck_outside(world: &mut World, vid: u32, point: [f32; 3], damage: f32, attacker: Option<u32>) -> Option<Inside> {
+    let pose = world.physics.car_pose(vid)?;
     let at = pose.local_dir([point[0] - pose.position[0], point[1] - pose.position[1], point[2] - pose.position[2]]);
-    let mut done = Inside::default();
-    for module in modules.iter().filter(|module| module.part.frail() && module.at.holds(at, OUTSIDE_MARGIN)) {
-        if let Some(slot) = module.part.slot() {
-            done.add(hit_part(world, vid, slot, damage, attacker, false));
-        }
+    let slot = frail_at(world, vid, at)?;
+    if super::combat::spares(world, vid, attacker) {
+        return Some(Inside::default());
     }
-    done
+    Some(hit_part(world, vid, slot, damage, attacker, false))
+}
+
+/// The slot of the frail part of vehicle `vid` (`Part::frail`), still on it, whose box holds `at` (the
+/// hull frame), if any.
+pub fn frail_at(world: &World, vid: u32, at: [f32; 3]) -> Option<usize> {
+    let vehicle = world.entities.get::<Vehicle>(vid)?;
+    vehicle_def(vehicle.kind)
+        .armor
+        .modules
+        .iter()
+        .filter(|module| module.part.frail() && module.at.holds(at, OUTSIDE_MARGIN))
+        .filter_map(|module| module.part.slot())
+        .find(|&slot| vehicle.parts[slot] > 0)
+}
+
+/// Whether vehicle `vid` has a turret that can be shot off, still on it.
+pub fn turret_on(world: &World, vid: u32) -> bool {
+    world.entities.get::<Vehicle>(vid).is_some_and(|vehicle| vehicle_def(vehicle.kind).sheds_turret() && vehicle.damage[DAMAGE_TURRET] != TURRET_GONE)
 }
 
 /// How far, metres, a strike may land outside a frail part's box and still be on it: the solids it is
 /// struck on and its box are the same, give or take a ray's rounding.
 const OUTSIDE_MARGIN: f32 = 0.05;
 
-/// A blast of `damage` at `at` (the hull frame of vehicle `vid`) hurts the tracks within reach.
-fn track_splash(world: &mut World, vid: u32, at: [f32; 3], damage: f32, attacker: Option<u32>) -> Inside {
+/// A blast of `damage` at `at` (the hull frame of vehicle `vid`) hurts the tracks and the other parts
+/// outside the hull within reach, but for the one in slot `except`.
+fn track_splash(world: &mut World, vid: u32, at: [f32; 3], damage: f32, attacker: Option<u32>, except: Option<usize>) -> Inside {
     let Some(kind) = world.entities.get::<Vehicle>(vid).map(|vehicle| vehicle.kind) else { return Inside::default() };
     let mut done = Inside::default();
     for module in vehicle_def(kind).armor.modules.iter().filter(|module| module.part.outside()) {
@@ -546,7 +560,7 @@ fn track_splash(world: &mut World, vid: u32, at: [f32; 3], damage: f32, attacker
             continue;
         }
         let amount = damage * TRACK_SPLASH_SHARE * (1.0 - gap / TRACK_SPLASH_REACH);
-        if let Some(slot) = module.part.slot() {
+        if let Some(slot) = module.part.slot().filter(|&slot| Some(slot) != except) {
             done.add(hit_part(world, vid, slot, amount, attacker, false));
         }
     }
@@ -557,7 +571,7 @@ fn track_splash(world: &mut World, vid: u32, at: [f32; 3], damage: f32, attacker
 pub fn blast_parts(world: &mut World, vid: u32, point: [f32; 3], damage: f32, attacker: Option<u32>) {
     let Some(pose) = world.physics.car_pose(vid) else { return };
     let at = pose.local_dir([point[0] - pose.position[0], point[1] - pose.position[1], point[2] - pose.position[2]]);
-    track_splash(world, vid, at, damage, attacker);
+    track_splash(world, vid, at, damage, attacker, None);
 }
 
 /// Burning vehicles lose health, a little at a time, until they are wrecks. Called every tick.

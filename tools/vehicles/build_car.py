@@ -18,7 +18,9 @@ Conventions
       `seat_0` ... `seat_N`                            empties where a seated player's head is drawn, driver first
       `door_FL`, `door_FR`                             a saloon's front doors (FL the driver's, -X), origin on the hinge:
                                                        the front seam, on the outer skin, at the door's foot. The game
-                                                       swings them about Z (glTF Y), FL by a negative angle, FR positive
+                                                       swings them about Z (glTF Y), FL by a negative angle, FR positive.
+                                                       The Roadster's are gull wings, origin on the roof hinge's front
+                                                       end: the game lifts them about -Y (glTF Z), FL negative, FR positive
       `steering`                                       the steering wheel (`cockpit`), origin at the middle of its rim, upright and
                                                        facing the driver: the game turns it about Y (glTF Z) with the front wheels
       `nozzle_rear_N`, `nozzle_lift_N`                the Roadster's thruster mouths: the rear ones blow backwards, the lift ones down
@@ -56,8 +58,8 @@ SPECS = {
     "jeep": dict(half=(1.0, 0.42, 1.95), wheel_radius=0.55, wheel_width=0.3, track=0.9, axle=1.25, ride=0.857),
     # SPORTS_*: the Manta, low on small wheels.
     "sports": dict(half=(0.84, 0.3, 2.2), wheel_radius=0.3, wheel_width=0.2, track=0.7, axle=1.26, ride=0.417),
-    # ROADSTER_*: a flat chassis on small wheels.
-    "roadster": dict(half=(0.95, 0.3, 2.2), wheel_radius=0.32, wheel_width=0.28, track=0.82, axle=1.45, ride=0.397),
+    # ROADSTER_*: a flat chassis, standing a little higher than the sports car on bigger wheels.
+    "roadster": dict(half=(0.95, 0.3, 2.2), wheel_radius=0.34, wheel_width=0.26, track=0.8, axle=1.42, ride=0.477),
     # SNOWMOBILE_*: `track` is half the ski stance, `axle` where the skis and the rear idlers are.
     "snowmobile": dict(half=(0.55, 0.3, 1.6), wheel_radius=0.22, wheel_width=0.16, track=0.55, axle=1.2, ride=0.559),
     # GOLF_CART_*: small wheels close in under a short body.
@@ -129,6 +131,18 @@ class Part(common.Part):
         # Faces that stand alone (panels on a surface, a wheel's face), each as (points, material,
         # the way it faces): added once the solids' normals are set, wound to face that way.
         self.flat = []
+
+    def slab(self, points, offset, mat):
+        """A flat plate of any outline: the polygon `points` (3D, in order round it) and its copy moved
+        by `offset`, joined round the edge. For panels that lean every way, as a prism cannot."""
+        a = [self.bm.verts.new(p) for p in points]
+        b = [self.bm.verts.new(Vector(p) + Vector(offset)) for p in points]
+        faces = [self.bm.faces.new(a), self.bm.faces.new(b[::-1])]
+        for i in range(len(points)):
+            j = (i + 1) % len(points)
+            faces.append(self.bm.faces.new((a[i], a[j], b[j], b[i])))
+        for face in faces:
+            face.material_index = mat
 
     def decal(self, centre, size, normal, mat, sides=4):
         """A flat panel lying on a surface and facing along `normal`: a rectangle `size` (across, up), or
@@ -295,55 +309,159 @@ def add_seats(positions):
 
 
 # --------------------------------------------------------------------------------------------------
-# The Roadster (2026): a smooth, low two-seater wedge with a glass canopy under a black targa roof, a
-# full-width light bar at the back and ten cold-gas nozzles: four in the rear diffuser that push it
-# forward, and six along the underside (nose corners, sills, tail corners) that lift it.
+# The Roadster: a flat, sharp-edged two-seater wedge in bare brushed steel (`paint`, which the game
+# tints a fixed steel grey), with gull-wing doors hung from the roof, a fastback under black louvres,
+# black bumpers and a black rubbing strip round its waist. It keeps the cold-gas nozzles: four in the
+# rear diffuser that push it forward, and six along the underside (nose corners, sills, tail corners)
+# that lift it.
+#
+# Heights are above the chassis centre; the ground is `ride` below it.
 # --------------------------------------------------------------------------------------------------
-REAR_NOZZLES = [(-0.5, -2.24, -0.1), (-0.18, -2.24, -0.1), (0.18, -2.24, -0.1), (0.5, -2.24, -0.1)]
-LIFT_NOZZLES = [(-0.62, 1.95, -0.21), (0.62, 1.95, -0.21), (-0.86, 0.0, -0.21), (0.86, 0.0, -0.21), (-0.62, -1.95, -0.21), (0.62, -1.95, -0.21)]
+REAR_NOZZLES = [(-0.5, -2.2, -0.2), (-0.18, -2.2, -0.2), (0.18, -2.2, -0.2), (0.5, -2.2, -0.2)]
+LIFT_NOZZLES = [(-0.6, 1.85, -0.3), (0.6, 1.85, -0.3), (-0.8, -0.15, -0.3), (0.8, -0.15, -0.3), (-0.6, -1.95, -0.3), (0.6, -1.95, -0.3)]
+
+# The cabin, (y) along the car: the door from the windscreen's foot back to the B-post, the roof over it.
+GULL_FRONT, GULL_REAR = 0.5, -0.78
+# The door's foot (z) over the sill, the waist where the glass starts, the roof and the hinge's x on it.
+GULL_FOOT, GULL_WAIST, GULL_ROOF, GULL_HINGE_X = -0.12, 0.37, 0.68, 0.2
+# How far out the outer skin is at the waist, and the glass's top edge, leaning in.
+GULL_SIDE, GULL_TOP_X = 0.9, 0.66
+
+
+def gull_door(side):
+    """One gull wing (`door_FL` for side -1): the lower skin from the sill to the waist, the side glass
+    leaning in to the roof, and the roof panel up to the hinge on the car's middle. Dark inside, so an
+    opened door shows its lining. Its origin is the roof hinge's front end."""
+    name = "door_FL" if side < 0 else "door_FR"
+    door = Part(name)
+    x, inward = side * GULL_SIDE, (-side * 0.03, 0.0, 0.0)
+    # The lower skin and its dark inner panel, with the rubbing strip across it.
+    door.slab([(x, GULL_FRONT, GULL_FOOT), (x, GULL_REAR, GULL_FOOT), (x, GULL_REAR, GULL_WAIST), (x, GULL_FRONT - 0.05, GULL_WAIST)], inward, PAINT)
+    door.slab([(x - side * 0.03, GULL_FRONT - 0.04, GULL_FOOT + 0.03), (x - side * 0.03, GULL_REAR + 0.04, GULL_FOOT + 0.03), (x - side * 0.03, GULL_REAR + 0.04, GULL_WAIST - 0.02), (x - side * 0.03, GULL_FRONT - 0.08, GULL_WAIST - 0.02)], (-side * 0.02, 0.0, 0.0), DARK)
+    door.box((x + side * 0.005, (GULL_FRONT + GULL_REAR) / 2, 0.08), (0.02, GULL_FRONT - GULL_REAR - 0.02, 0.06), DARK)
+    door.box((x + side * 0.01, GULL_REAR + 0.22, 0.24), (0.02, 0.14, 0.03), DARK)
+    # The side glass, leaning in from the waist to the roof's edge, and the black frame round it.
+    top = side * GULL_TOP_X
+    glass = [(x - side * 0.01, GULL_FRONT - 0.06, GULL_WAIST), (x - side * 0.01, GULL_REAR + 0.04, GULL_WAIST), (top, GULL_REAR + 0.04, GULL_ROOF - 0.03), (top, 0.0, GULL_ROOF - 0.03)]
+    door.slab(glass, (-side * 0.015, 0.0, 0.0), GLASS)
+    door.slab([(x, GULL_REAR + 0.04, GULL_WAIST), (x, GULL_REAR, GULL_WAIST), (top + side * 0.01, GULL_REAR, GULL_ROOF), (top + side * 0.01, GULL_REAR + 0.04, GULL_ROOF)], inward, DARK)
+    # The roof panel from the glass's edge in to the hinge, and its lining.
+    door.slab([(top, 0.02, GULL_ROOF), (top, GULL_REAR, GULL_ROOF), (side * GULL_HINGE_X, GULL_REAR, GULL_ROOF + 0.01), (side * GULL_HINGE_X, -0.02, GULL_ROOF + 0.01)], (0.0, 0.0, 0.025), PAINT)
+    door.slab([(top - side * 0.02, -0.02, GULL_ROOF - 0.02), (top - side * 0.02, GULL_REAR + 0.03, GULL_ROOF - 0.02), (side * (GULL_HINGE_X + 0.02), GULL_REAR + 0.03, GULL_ROOF - 0.01), (side * (GULL_HINGE_X + 0.02), 0.0, GULL_ROOF - 0.01)], (0.0, 0.0, 0.015), DARK)
+    obj = door.build()
+    common.rebase(obj, (side * GULL_HINGE_X, GULL_FRONT, GULL_ROOF))
+    return obj
 
 
 def build_roadster():
     spec = SPECS["roadster"]
+    w = GULL_SIDE
     body = Part("body")
-    body.box((0.0, 0.0, -0.17), (1.56, 4.3, 0.1), DARK)
-    # One flowing side profile, (y, z), nose to tail: a long low bonnet rising to the cowl, then
-    # the rear deck falling away to a short cut-off tail.
-    body.prism(
-        [(2.22, -0.18), (2.24, -0.04), (1.95, 0.06), (1.3, 0.14), (0.75, 0.22), (-0.6, 0.27), (-1.6, 0.26), (-2.12, 0.16), (-2.2, 0.0), (-2.2, -0.18)],
-        -0.86, 0.86, PAINT,
-    )
-    # Wide haunches over the rear wheels and softer swells over the front ones.
-    for y, size in ((-1.45, (0.16, 1.15, 0.2)), (1.45, (0.12, 0.95, 0.14))):
-        mirrored(body, 0.86, y, 0.06, size, PAINT)
-    # The canopy: a glass bubble over both seats, with the black targa panel on top of it.
-    body.prism([(0.75, 0.22), (0.2, 0.52), (-0.45, 0.56), (-1.15, 0.32), (-1.15, 0.26), (0.75, 0.2)], -0.64, 0.64, GLASS)
-    body.box((0.0, -0.15, 0.565), (1.18, 0.62, 0.035), DARK)
-    # Slim headlamps and a black intake under the nose; a full-width light bar and a diffuser at the back.
+    # The belly pan and the black lower body all round, under the steel.
+    body.prism([(2.12, -0.3), (2.2, -0.16), (-2.17, -0.16), (-2.12, -0.3)], -w + 0.04, w - 0.04, DARK)
+    # The steel nose and tail, each a prism in side view (y, z) from the waist down to the black, cut
+    # round the wheels by the arches below. The nose: a low sharp front rising in a straight wedge to
+    # the windscreen's foot.
+    body.prism([(2.2, -0.16), (2.24, 0.1), (2.16, 0.16), (1.2, 0.27), (GULL_FRONT, 0.36), (GULL_FRONT, -0.16)], -w, w, PAINT)
+    # The tail: the waist running back and up a little to a flat deck and a cut-off end.
+    body.prism([(GULL_REAR, -0.16), (GULL_REAR, GULL_WAIST), (-1.75, 0.4), (-2.18, 0.39), (-2.2, 0.3), (-2.2, -0.16)], -w, w, PAINT)
+    # The cabin between: the sills under the doors, the floor and the bulkheads, all dark inside.
+    mirrored(body, w - 0.04, (GULL_FRONT + GULL_REAR) / 2, (GULL_FOOT - 0.16) / 2, (0.08, GULL_FRONT - GULL_REAR, GULL_FOOT + 0.16), PAINT)
+    body.box((0.0, (GULL_FRONT + GULL_REAR) / 2, -0.15), (2 * w - 0.1, GULL_FRONT - GULL_REAR, 0.04), DARK)
+    body.box((0.0, (GULL_FRONT + GULL_REAR) / 2, -0.02), (0.22, GULL_FRONT - GULL_REAR - 0.1, 0.22), DARK)
+    # Arches: black wells round the wheels, standing proud of the side.
+    r = spec["wheel_radius"]
+    wheel_z = r - spec["ride"]
+    for y in (spec["axle"], -spec["axle"]):
+        for side in (-1, 1):
+            body.cylinder((side * (w - 0.04), y, wheel_z), r + 0.025, 0.1, DARK, axis="X", segments=12)
+    # The black rubbing strip along the waist of the nose and tail, and black bumpers wrapping round.
+    for y0, y1 in ((2.15, GULL_FRONT), (GULL_REAR, -2.15)):
+        mirrored(body, w + 0.005, (y0 + y1) / 2, 0.08, (0.02, abs(y0 - y1), 0.06), DARK)
+    body.box((0.0, 2.21, -0.06), (1.86, 0.1, 0.16), DARK)
+    body.box((0.0, -2.2, -0.06), (1.86, 0.1, 0.16), DARK)
+    # The front: four square lamps either side of a black slatted grille, and amber corners.
     for side in (-1, 1):
-        body.box((side * 0.55, 1.98, 0.05), (0.42, 0.08, 0.04), LAMP, rx=-0.2)
-        # The side intakes that feed the air tanks.
-        body.box((side * 0.86, -0.75, 0.05), (0.04, 0.5, 0.12), DARK)
-    body.box((0.0, 2.22, -0.11), (1.1, 0.06, 0.08), DARK)
-    body.box((0.0, -2.2, 0.11), (1.62, 0.04, 0.05), RED)
-    body.box((0.0, -2.16, -0.1), (1.5, 0.14, 0.14), DARK)
-    # The nozzles: steel mouths, the rear ones facing back, the lift ones facing down.
+        for k, x in enumerate((0.38, 0.6)):
+            body.box((side * x, 2.2, 0.17 - 0.008 * k), (0.18, 0.04, 0.1), LAMP)
+        body.box((side * 0.82, 2.17, 0.15), (0.1, 0.06, 0.06), AMBER)
+    for k in range(4):
+        body.box((0.0, 2.205, 0.12 + 0.022 * k), (0.48, 0.03, 0.01), DARK)
+    # The tail: a full-width band of ribbed lamps under the deck's edge, and black louvres over them.
+    body.box((0.0, -2.205, 0.21), (1.7, 0.03, 0.14), RED)
+    for side in (-1, 1):
+        body.box((side * 0.72, -2.21, 0.21), (0.16, 0.03, 0.14), AMBER)
+    for k in range(4):
+        body.box((0.0, -2.225, 0.155 + 0.035 * k), (1.72, 0.02, 0.008), DARK)
+    # The windscreen, steep and leaning back from the nose's top to the roof.
+    body.slab([(-w + 0.04, GULL_FRONT, 0.36), (w - 0.04, GULL_FRONT, 0.36), (GULL_TOP_X, 0.0, GULL_ROOF), (-GULL_TOP_X, 0.0, GULL_ROOF)], (0.0, -0.015, 0.0), GLASS)
+    # The fixed roof spine between the hinges, with a header over the windscreen.
+    body.box((0.0, (GULL_REAR - 0.02) / 2, GULL_ROOF + 0.015), (2 * GULL_HINGE_X, -GULL_REAR + 0.02, 0.04), PAINT)
+    body.slab([(-GULL_TOP_X, 0.02, GULL_ROOF - 0.02), (GULL_TOP_X, 0.02, GULL_ROOF - 0.02), (GULL_TOP_X, -0.03, GULL_ROOF + 0.02), (-GULL_TOP_X, -0.03, GULL_ROOF + 0.02)], (0.0, -0.04, 0.0), DARK)
+    # The fastback: the rear glass falling to the deck, under a set of black louvres, and the steel sail
+    # panels either side of it behind the doors.
+    back = 1.75
+    body.slab([(-GULL_TOP_X, GULL_REAR, GULL_ROOF), (GULL_TOP_X, GULL_REAR, GULL_ROOF), (0.78, -back, 0.4), (-0.78, -back, 0.4)], (0.0, 0.0, -0.015), GLASS)
+    slope = math.atan2(GULL_ROOF - 0.4, back + GULL_REAR)
+    for k in range(7):
+        t = (k + 0.5) / 7
+        y = GULL_REAR + (-back - GULL_REAR) * t
+        z = GULL_ROOF + (0.4 - GULL_ROOF) * t + 0.03
+        body.box((0.0, y, z), (2 * (GULL_TOP_X + 0.12 * t), 0.08, 0.012), DARK, rx=slope)
+    for side in (-1, 1):
+        body.slab([(side * w, GULL_REAR, GULL_WAIST), (side * (GULL_TOP_X + 0.01), GULL_REAR, GULL_ROOF), (side * 0.79, -back, 0.4), (side * w, -back, 0.4)], (-side * 0.03, 0.0, 0.0), PAINT)
+        # A small black vent in each sail panel.
+        body.box((side * (w - 0.08), GULL_REAR - 0.35, 0.47), (0.02, 0.3, 0.05), DARK)
+    # The engine cover on the deck behind the glass, a few slots in it.
+    for k in range(3):
+        body.box((0.0, -1.85 - 0.09 * k, 0.405), (1.1, 0.04, 0.012), DARK)
+    # Inside: two low bucket seats either side of the tunnel, the dash and the wheel, seen through the glass.
+    for side in (-1, 1):
+        body.box((side * 0.38, -0.3, -0.06), (0.46, 0.5, 0.12), DARK)
+        body.box((side * 0.38, -0.58, 0.18), (0.46, 0.1, 0.48), DARK, rx=0.25)
+    body.box((0.0, 0.38, 0.26), (2 * w - 0.14, 0.2, 0.12), DARK)
+    cockpit(body, (-0.38, 0.12, 0.2), radius=0.16, dash=(0.25, 0.25))
+    # The nozzles: steel mouths, the rear ones in the diffuser facing back, the lift ones facing down.
     for x, y, z in REAR_NOZZLES:
         body.cylinder((x, y, z), 0.06, 0.12, STEEL, axis="Y", segments=8, radius2=0.045)
     for x, y, z in LIFT_NOZZLES:
-        body.cylinder((x, y, z), 0.07, 0.08, STEEL, axis="Z", segments=8)
-    # Two low bucket seats in the cockpit.
-    for side in (-1, 1):
-        body.box((side * 0.33, -0.15, 0.22), (0.44, 0.5, 0.06), DARK)
-        body.box((side * 0.33, -0.45, 0.36), (0.44, 0.08, 0.3), DARK, rx=0.25)
+        body.cylinder((x, y, z), 0.07, 0.06, STEEL, axis="Z", segments=8)
     body_obj = body.build()
-    wheels = add_wheels(spec, lugs=0, rim_ratio=0.72)
-    add_seats([(-0.33, -0.12, 0.42), (0.33, -0.12, 0.42)])
+    doors = [gull_door(-1), gull_door(1)]
+    # The door as the game knows it: its foot's front outer corner, how long and tall it is, and the roof hinge.
+    print(f"doors roadster: hinge_L (game) [{-w:.3f}, {GULL_FOOT:.3f}, {-GULL_FRONT:.3f}] length {GULL_FRONT - GULL_REAR:.3f} height {GULL_ROOF - GULL_FOOT:.3f} roof [{-GULL_HINGE_X:.3f}, {GULL_ROOF:.3f}]")
+    wheels = add_turbine_wheels(spec)
+    add_seats([(-0.38, -0.32, 0.48), (0.38, -0.32, 0.48)])
     for index, (x, y, z) in enumerate(REAR_NOZZLES):
         empty(f"nozzle_rear_{index}", (x, y - 0.07, z))
     for index, (x, y, z) in enumerate(LIFT_NOZZLES):
-        empty(f"nozzle_lift_{index}", (x, y, z - 0.05))
-    return [body_obj, *wheels]
+        empty(f"nozzle_lift_{index}", (x, y, z - 0.04))
+    return [body_obj, *doors, *wheels]
+
+
+def add_turbine_wheels(spec):
+    """Four wheels with flat steel discs of many thin fins, like an eighties sports car's."""
+    radius, width = spec["wheel_radius"], spec["wheel_width"]
+    z = radius - spec["ride"]
+    built = []
+    for fore, y in (("F", spec["axle"]), ("R", -spec["axle"])):
+        for side, x in (("L", -spec["track"]), ("R", spec["track"])):
+            tag = fore + side
+            pivot = empty(f"pivot_{tag}", (x, y, z))
+            wheel = Part(f"wheel_{tag}", parent=pivot)
+            wheel.cylinder((0, 0, 0), radius, width, DARK, axis="X", segments=14)
+            wheel.cylinder((0, 0, 0), radius * 0.7, width + 0.02, STEEL, axis="X", segments=14)
+            # The fins on the outer face, dark slots drawn flat on the disc, and the hub.
+            s = 1 if x > 0 else -1
+            outer = (width + 0.02) / 2 + 0.003
+            for k in range(12):
+                a = 2 * math.pi * k / 12
+                c, n = math.cos(a), math.sin(a)
+                points = [(s * outer, rr * c - h * n, rr * n + h * c) for rr, h in ((0.14 * radius, -0.009), (0.66 * radius, -0.009), (0.66 * radius, 0.009), (0.14 * radius, 0.009))]
+                wheel.flat.append((points, DARK, (s, 0.0, 0.0)))
+            wheel.cylinder((s * (outer + 0.01), 0, 0), 0.06, 0.02, STEEL, axis="X", segments=8)
+            built.append(wheel.build())
+    return built
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1984,9 +2102,12 @@ for name in [ONLY] if ONLY else BUILDERS:
     print(name, "tris:", sum(len(p.vertices) - 2 for o in objects for p in o.data.polygons))
     if PREVIEW:
         # The front doors swung open `--open` radians about their hinges for the pictures (only after
-        # the export): each one's back edge out, away from the car.
+        # the export): each one's back edge out, away from the car, or a gull wing's foot up and out.
         for tag, sx in (("FL", -1), ("FR", 1)):
             door = bpy.data.objects.get(f"door_{tag}")
             if door and OPEN:
-                door.rotation_euler.z = sx * float(OPEN)
+                if name == "roadster":
+                    door.rotation_euler.y = -sx * float(OPEN)
+                else:
+                    door.rotation_euler.z = sx * float(OPEN)
         preview(PREVIEW, name)

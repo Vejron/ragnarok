@@ -36,9 +36,10 @@ pub const TANK_BARREL_SLEW: f32 = 0.9;
 /// Barrel elevation limits, radians (+ is up).
 pub const TANK_BARREL_MIN: f32 = -0.12;
 pub const TANK_BARREL_MAX: f32 = 0.5;
-/// What it takes to knock the turret off: damage from hits on the turret and the hull's roof, which a
-/// hull hit never adds to. Past it `DAMAGE_TURRET` is set, the gunner dies and the gun is gone until the
-/// tank respawns. Mirrors `TANK_TURRET_HP` in `sim/consts.ts`.
+/// What it takes to knock the turret off: damage from hits on the turret, which a hull hit never adds
+/// to, and which takes nothing from the hull itself (only a shell's splash that reaches it does). Past
+/// it `DAMAGE_TURRET` is set, the gunner dies and the gun is gone until the tank respawns. Mirrors
+/// `TANK_TURRET_HP` in `sim/consts.ts`.
 pub const TANK_TURRET_HP: u8 = 90;
 
 /// The seat that works the roof machine gun.

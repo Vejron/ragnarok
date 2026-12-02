@@ -2,6 +2,7 @@ import { Geometry, Group, Mesh, Color, type Material, type Node, Matrix4, Quater
 import { toonMaterial } from './toon'
 import { DAMAGE_FRONT, DAMAGE_LEFT, DAMAGE_REAR, DAMAGE_RIGHT, DAMAGE_WHEELS, WHEEL_GONE } from '@/net/codec'
 import { DOOR_SWING } from '@/sim/consts.generated'
+import type { Door } from '@/sim/vehicles'
 import type { Debris } from './debris'
 
 /**
@@ -96,6 +97,8 @@ export class CarWear {
     private readonly half: readonly [number, number, number],
     wheelRadius: number,
     private readonly paint: Material,
+    /** How its doors hang (`VehicleDef.doors`): how far each swings, and whether it is a gull wing. */
+    private readonly doorDefs: readonly Door[] = [],
   ) {
     this.wheelRadius = wheelRadius
     this.baseColor = paint.color.clone()
@@ -133,7 +136,7 @@ export class CarWear {
         if (this.doorGone[n]) return
         // One that was standing open was torn off by what it snagged on, and stays there; a shut one
         // is thrown off with the car.
-        const torn = this.doorAngle[n]! > 0.2 * DOOR_SWING
+        const torn = this.doorAngle[n]! > 0.2 * this.swingOf(n)
         this.shed(n, debris, torn ? this.leftBehind.copy(velocity).multiplyScalar(TORN_KEEPS) : velocity)
         return
       }
@@ -141,13 +144,21 @@ export class CarWear {
         this.doorGone[n] = false
         door.visible = true
       }
-      const want = (n === 0 ? left : right) * DOOR_SWING
+      const want = (n === 0 ? left : right) * this.swingOf(n)
       const angle = this.doorAngle[n]!
       const next = angle + (want - angle) * follow
       this.doorAngle[n] = Math.abs(want - next) < 1e-3 ? want : next
-      // The left door swings out to the left, a turn the other way about +Y from the right one's.
-      door.rotation.y = (n === 0 ? -1 : 1) * this.doorAngle[n]!
+      // The left door swings out to the left, a turn the other way from the right one's: about +Y
+      // for a front door, about the car's length (+Z) for a gull wing, which lifts up and out.
+      const turn = (n === 0 ? -1 : 1) * this.doorAngle[n]!
+      if (this.doorDefs[n]?.gull) door.rotation.z = turn
+      else door.rotation.y = turn
     })
+  }
+
+  /** How far door `n` swings open, radians. */
+  private swingOf(n: number): number {
+    return this.doorDefs[n]?.swing ?? DOOR_SWING
   }
 
   /** How far each door is open, radians: for tests. */

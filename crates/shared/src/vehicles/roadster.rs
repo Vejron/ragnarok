@@ -2,20 +2,21 @@
 
 use super::*;
 
-/// The Roadster (`KIND_ROADSTER`): Tesla's 2026 two-seater with SpaceX cold-gas thrusters fed from a
-/// tank of compressed air. A low, flat chassis on small wheels, a strong motor, and three
-/// tricks: rear nozzles that push it far past what the tyres could (Shift), a hop straight up off the
+/// The Roadster (`KIND_ROADSTER`), shown as the Gullwing: a flat, sharp-edged eighties wedge in bare
+/// brushed steel, two seats behind glass under gull-wing doors, rebuilt with an electric motor and
+/// cold-gas thrusters fed from a tank of compressed air. It stands a little higher than a sports car
+/// on bigger wheels, and has three tricks: rear nozzles that push it far past what the tyres could (Shift), a hop straight up off the
 /// ground (Space), and lift nozzles that hold it in the air while Space stays held. Thrust drains
 /// the tank, which refills while it sits on its wheels.
 pub const ROADSTER_SEATS: usize = 2;
 pub const ROADSTER_HALF_EXTENTS: [f32; 3] = [0.95, 0.3, 2.2];
-pub const ROADSTER_WHEEL_RADIUS: f32 = 0.32;
-pub const ROADSTER_TRACK_HALF: f32 = 0.82;
-pub const ROADSTER_AXLE_Z: f32 = 1.45;
+pub const ROADSTER_WHEEL_RADIUS: f32 = 0.34;
+pub const ROADSTER_TRACK_HALF: f32 = 0.8;
+pub const ROADSTER_AXLE_Z: f32 = 1.42;
 pub const ROADSTER_HARD_POINT_Y: f32 = 0.05;
-pub const ROADSTER_SUSPENSION_REST: f32 = 0.22;
+pub const ROADSTER_SUSPENSION_REST: f32 = 0.28;
 /// Measured by `ride_heights_differ_between_cars` in vehicle.rs.
-pub const ROADSTER_RIDE_HEIGHT: f32 = 0.397;
+pub const ROADSTER_RIDE_HEIGHT: f32 = 0.477;
 pub const ROADSTER_MAX_STEER: f32 = 0.4;
 pub const ROADSTER_MAX_SPEED: f32 = 62.0;
 /// The air tank, as a share of full.
@@ -44,11 +45,20 @@ pub const ROADSTER_HOVER_YAW: f32 = 1.2;
 pub const ROADSTER_CEILING: f32 = 40.0;
 /// Refill rate on the ground with no nozzle firing, share of the tank per second.
 pub const ROADSTER_AIR_REFILL: f32 = 0.2;
-pub const ROADSTER_SEAT_HEADS: [[f32; 3]; 2] = [[-0.33, 0.42, 0.12], [0.33, 0.42, 0.12]];
+/// The driver on the left and a passenger beside them, under the roof.
+pub const ROADSTER_SEAT_HEADS: [[f32; 3]; 2] = [[-0.38, 0.48, 0.32], [0.38, 0.48, 0.32]];
 
-/// The engine up front and the fuel tank behind the seats; the crew are in the open.
+/// Its cabin over the hull box, measured off the model's glass: the windscreen's foot to the rear
+/// glass's, under the roof. It is glass (`GLAZED`): a round goes through it to whoever sits behind.
+const CABIN: Solid = Solid::cabin(ROADSTER_HALF_EXTENTS[1], 0.7, [-0.5, 1.75], [0.0, 0.78], [0.86, 0.66]);
+
+/// The driver's gull wing, measured off the model (`build_car.py` prints it): the front of its foot,
+/// how long and tall it is, and the roof hinge it lifts on. The passenger's is its mirror.
+pub const ROADSTER_DOOR: DoorDef = DoorDef::gull([-0.9, -0.12, -0.5], 1.28, 0.8, [-0.2, 0.68]);
+
+/// The motor up front and the air and fuel tanks behind the seats; the crew sit behind glass.
 const ARMOR: Armor = Armor {
-    plates: SHEET.plates,
+    plates: GLAZED.plates,
     modules: &[
         Module::new(Part::Engine, [0.0, 0.0, -1.6], [0.45, 0.22, 0.45], 110),
         Module::new(Part::Fuel, [0.0, -0.05, 1.75], [0.4, 0.12, 0.25], 90),
@@ -58,12 +68,12 @@ const ARMOR: Armor = Armor {
 
 pub(super) const ROADSTER: VehicleDef = VehicleDef {
     kind: KIND_ROADSTER,
-    name: "Roadster",
+    name: "Gullwing",
     hp: 100,
     seats: ROADSTER_SEATS,
     mounts: &[],
     car_wheels: true,
-    crew: Exposure::Open,
+    crew: Exposure::Glazed,
     seat_heads: &ROADSTER_SEAT_HEADS,
     crew_guns: true,
     body: CAR,
@@ -91,7 +101,7 @@ pub(super) const ROADSTER: VehicleDef = VehicleDef {
         buttons: Buttons::Stunt,
         boost: Spec::NO_BOOST,
         aims: false,
-        solids: &[],
+        solids: &[CABIN],
         tongue: 0.0,
         slide: 0.0,
         roll: 0.0,
@@ -118,5 +128,5 @@ pub(super) const ROADSTER: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     fittings: &[],
-    doors: NO_DOORS,
+    doors: &[ROADSTER_DOOR, ROADSTER_DOOR.mirrored()],
 };

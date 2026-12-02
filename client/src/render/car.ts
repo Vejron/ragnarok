@@ -12,6 +12,7 @@ import type { Arms, Turret } from '@/entities/units'
 import { CarWear } from './carwear'
 import type { Debris } from './debris'
 import { halfExtentsOf } from '@/sim/kinds'
+import { vehicleDef } from '@/sim/vehicles'
 import { AMV_STEER_SHARES } from '@/sim/slip'
 import { assetUrl } from '@/assets'
 import { notSurface } from './hullmarks'
@@ -43,7 +44,8 @@ const KINDS: Record<CarKind, { kind: number; url: string; wheelRadius: number; m
   jeep: { kind: KIND_JEEP, url: assetUrl('models/jeep.glb'), wheelRadius: JEEP_WHEEL_RADIUS, maxSteer: JEEP_MAX_STEER, seats: CAR_SEATS, palette: [0xc79a5b, 0x9b2a22, 0x2d4a78, 0x5a3b26, 0xe8e2d2] },
   // Signal yellow, red, white, black and silver, as the Mantas came; clear glass, so its four are seen.
   sports: { kind: KIND_SPORTS, url: assetUrl('models/sports.glb'), wheelRadius: SPORTS_WHEEL_RADIUS, maxSteer: SPORTS_MAX_STEER, seats: SPORTS_SEATS, palette: [0xf0c419, 0xb3161c, 0xf0eee8, 0x151517, 0xa4a8ab], glass: 0.4 },
-  roadster: { kind: KIND_ROADSTER, url: assetUrl('models/roadster.glb'), wheelRadius: ROADSTER_WHEEL_RADIUS, maxSteer: ROADSTER_MAX_STEER, seats: ROADSTER_SEATS },
+  // Bare brushed steel, whoever drives it, and clear glass, so the two under its gull wings are seen.
+  roadster: { kind: KIND_ROADSTER, url: assetUrl('models/roadster.glb'), wheelRadius: ROADSTER_WHEEL_RADIUS, maxSteer: ROADSTER_MAX_STEER, seats: ROADSTER_SEATS, paint: 0xb9bdc1, glass: 0.4 },
   // Its skis steer on the front pivots and do not roll; the idlers in its track do.
   snowmobile: { kind: KIND_SNOWMOBILE, url: assetUrl('models/snowmobile.glb'), wheelRadius: SNOWMOBILE_WHEEL_RADIUS, maxSteer: SNOWMOBILE_MAX_STEER, seats: SNOWMOBILE_SEATS },
   golf_cart: { kind: KIND_GOLF_CART, url: assetUrl('models/golf_cart.glb'), wheelRadius: GOLF_CART_WHEEL_RADIUS, maxSteer: GOLF_CART_MAX_STEER, seats: GOLF_CART_SEATS },
@@ -247,7 +249,7 @@ export class CarModel implements VehicleModel {
     this.steering = model.getObjectByName('steering') ?? null
     this.insideReach = halfExtentsOf(kind)[2] + INSIDE_RANGE
 
-    this.damage = new CarWear(this.root, model, halfExtentsOf(kind), wheelRadius, paint)
+    this.damage = new CarWear(this.root, model, halfExtentsOf(kind), wheelRadius, paint, vehicleDef(kind).doors)
     this.lamps = frontLamps(model)
     for (const name of ['beacon_L', 'beacon_R']) {
       const lens = model.getObjectByName(name)

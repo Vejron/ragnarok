@@ -58,7 +58,7 @@ export interface VehicleDef {
   doors: readonly Door[]
 }
 
-/** A side door, hung on its front edge, that whoever sits in `seat` gets in and out by. */
+/** A side door that whoever sits in `seat` gets in and out by: hung on its front edge, or a gull wing hung from the roof. */
 export interface Door {
   seat: number
   /** Its hinge in the hull frame: the front edge, outside, at its foot. A door on the left has a negative x and swings out to the left. */
@@ -70,6 +70,10 @@ export interface Door {
   swing: number
   /** Where whoever got out by it stands, in the hull frame, at the hinge's height (`DoorDef::spot`). */
   spot: Triple
+  /** Where it turns, in the hull frame, which the model's door node has as its origin (`DoorDef::pivot`): the hinge, or a gull wing's roof hinge. */
+  pivot: Triple
+  /** A gull wing, which lifts up and out about the car's length rather than swinging forwards about the upright. */
+  gull: boolean
 }
 
 /** What the client needs of how a helicopter flies: the rest is the sim's. */
@@ -105,7 +109,7 @@ export const VEHICLES: readonly VehicleDef[] = tables.vehicles.map((row) => ({
   mountSeat: row.mountSeat && { seat: row.mountSeat.seat, pivot: triple(row.mountSeat.pivot), head: triple(row.mountSeat.head) },
   board: row.board ? triple(row.board) : null,
   slits: row.slits.map((slit) => ({ ...slit, centre: triple(slit.centre), half: triple(slit.half), out: triple(slit.out), pivot: triple(slit.pivot) })),
-  doors: row.doors.map((door) => ({ ...door, hinge: triple(door.hinge), spot: triple(door.spot) })),
+  doors: row.doors.map((door) => ({ ...door, hinge: triple(door.hinge), spot: triple(door.spot), pivot: triple(door.pivot) })),
 }))
 
 /** The door of seat `index` of a `kind`, if it has one. */

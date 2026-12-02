@@ -32,6 +32,21 @@ each with what losing it does to how the vehicle moves:
   lets go as a wreck does, its leg's solid goes, and it falls over the side the leg was on. A hurt leg
   does nothing yet.
 
+## Where the damage goes
+
+Each part has health of its own, and a strike on it is its alone:
+
+- A round that strikes a wing, a leg, a tail rotor or a turret hurts that part, and the hull not at all.
+  The shooter still sees the hit and its number, and those aboard feel it.
+- A shell that strikes one of them gives that part its direct hit. The hull then takes only the splash
+  that reaches it, measured from its middle as any blast is (and for an armoured hull, the small share
+  splash gets through). A shell bursting out on a wing tip barely touches the fuselage; one on a
+  tank's turret, a metre or two above the hull, splashes it a little.
+- Once a part is gone its solid goes with it (the turret, a wing, a leg), so the next round strikes
+  whatever was behind it. A gone tail rotor leaves its boom, and a round there hurts the hull.
+- What a round that gets into a turret does inside is unchanged: it can still smash the breech, set off
+  the ammunition (which wrecks the tank) or kill the crew.
+
 The callout names the part: "Left wing hit", "Tail rotor shot off!", "Right leg shot off!".
 
 ## How it works
@@ -42,9 +57,15 @@ The callout names the part: "Left wing hit", "Tail rotor shot off!", "Right leg 
   exist: nothing on the wire changed and there is no protocol bump. `CarCondition::of` reads each slot
   by the module in it, so a plane's slot 2 is a wing and a tank's is a track.
 - **They are `Part::frail`**: outside the armour, and hurt by any round that strikes their box, for
-  the damage the hull takes there (`armor::struck_outside`, called from `combat::strike`). A track still
-  only gives to a shell of 20 mm or more (`on_outside`), and blasts near either reach them through
-  `track_splash`.
+  the damage the hull would have taken there, instead of the hull (`armor::struck_outside`, called from
+  `combat::strike`, which then skips `damage_vehicle_at`). A turret strike likewise goes to
+  `damage_turret` alone. Both send a `Damaged` event without touching the hull's health
+  (`combat::part_struck`), so the hit marker and the number still show. A track still only gives to a
+  shell of 20 mm or more (`on_outside`), and blasts near either reach them through `track_splash`.
+- **A shell's direct hit** says what it struck (`combat::Struck`: the hull, the turret or a part by its
+  slot, picked in `projectiles.rs` before `on_outside`, which leaves that part out). In `combat::burst`
+  a struck turret or part takes the direct share, and the hull is treated as if the shell had burst
+  beside it.
 - **The solids that come off.** The planes' wing box is now three solids (`wing_solids` in
   `vehicles.rs`): the middle, which stays, and each side's panels, `Role::Wings`. A walker's legs are its
   `Role::Part` solids. `Armor::sheds` names the role, and `Physics::set_car_condition` switches the

@@ -22,7 +22,7 @@
 use crate::entities::Component;
 use crate::game::{Player, Vehicle, World};
 use shared::consts::*;
-use shared::vehicles::{DoorDef, door_of, vehicle_def};
+use shared::vehicles::{DoorDef, Hang, door_of, vehicle_def};
 use sim::CarPose;
 
 /// Ticks in `seconds`, at least one.
@@ -248,7 +248,8 @@ pub fn bail(world: &mut World, id: u32) {
 /// How far open a door must stand for what it meets to snag it, radians.
 const SNAG_FROM: f32 = 0.1;
 /// The heights along a door, as shares of its height up from its bottom, that rays look along for
-/// what it snags on: below the waist and below the top of the window.
+/// what it snags on: below the waist and below the top of the window. A gull wing's rays run down it
+/// from the roof at these shares of its length back from its front edge.
 const SNAG_HEIGHTS: [f32; 2] = [0.4, 0.85];
 /// Above this, m/s², a change in the car's velocity from one tick to the next is a crash, which
 /// `crash_doors` deals with, not something that swings a door.
@@ -332,17 +333,47 @@ fn latch(doors: &mut crate::game::DoorState, n: usize) {
 }
 
 /// The outward face of `door` standing `angle` open, a unit vector in the hull frame: it faces out of
-/// the side shut, and turns forwards as the door opens.
+/// the side shut, and turns forwards as a front door opens, or upwards as a gull wing lifts.
 fn face_of(door: &DoorDef, angle: f32) -> [f32; 3] {
-    [door.side() * angle.cos(), 0.0, -angle.sin()]
+    match door.hang {
+        Hang::Front => [door.side() * angle.cos(), 0.0, -angle.sin()],
+        Hang::Roof { .. } => [door.side() * angle.cos(), angle.sin(), 0.0],
+    }
 }
 
-/// The outer edge of `door` standing `angle` open, `share` of the way up it, in the hull frame.
+/// How far the door's free edge is from what it turns on, metres: a front door's length, or a gull
+/// wing's drop from its roof hinge to its sill.
+fn reach(door: &DoorDef) -> f32 {
+    match door.hang {
+        Hang::Front => door.length,
+        Hang::Roof { x, y } => (door.hinge[0] - x).hypot(door.hinge[1] - y),
+    }
+}
+
+/// The point on what `door` turns on that a ray along it starts from, `share` of the way up a front
+/// door or back along a gull wing, in the hull frame.
+fn root_of(door: &DoorDef, share: f32) -> [f32; 3] {
+    match door.hang {
+        Hang::Front => [door.hinge[0], door.hinge[1] + door.height * share, door.hinge[2]],
+        Hang::Roof { x, y } => [x, y, door.hinge[2] + door.length * share],
+    }
+}
+
+/// The free edge of `door` standing `angle` open, `share` of the way up a front door or back along a
+/// gull wing, in the hull frame.
 fn tip_of(door: &DoorDef, angle: f32, share: f32) -> [f32; 3] {
-    [door.hinge[0] + door.side() * door.length * angle.sin(), door.hinge[1] + door.height * share, door.hinge[2] + door.length * angle.cos()]
+    match door.hang {
+        Hang::Front => [door.hinge[0] + door.side() * door.length * angle.sin(), door.hinge[1] + door.height * share, door.hinge[2] + door.length * angle.cos()],
+        Hang::Roof { x, y } => {
+            // The sill turns about the roof hinge, out and then up.
+            let (dx, dy) = (door.hinge[0] - x, door.hinge[1] - y);
+            let (sin, cos) = (door.side() * angle).sin_cos();
+            [x + dx * cos - dy * sin, y + dx * sin + dy * cos, door.hinge[2] + door.length * share]
+        }
+    }
 }
 
-/// Door `n`, a flat plate hung on its front edge, swings for `dt` seconds under `pull` (what the car's
+/// Door `n`, a flat plate hung on one edge, swings for `dt` seconds under `pull` (what the car's
 /// motion and gravity do to each kilogram of it, m/s², in the hull frame) and the `wind` across it
 /// (m/s, in the hull frame). It latches if it swings shut. What it takes from slamming onto or being
 /// bent past its open stop.
@@ -351,7 +382,12 @@ fn free_swing(doors: &mut crate::game::DoorState, n: usize, door: &DoorDef, pull
     // A uniform plate turning on one edge: its middle, where the push acts, is half its length out,
     // and it turns a third as easily as its length squared.
     let across = shared::vec3::dot(wind, face);
-    let push = 1.5 * (shared::vec3::dot(pull, face) + DOOR_AIR * across * across.abs()) / door.length;
+    // A gull wing's struts hold up its weight, so on level ground it stays where it was left.
+    let strut = match door.hang {
+        Hang::Front => 0.0,
+        Hang::Roof { .. } => CAR_GRAVITY * doors.angle[n].sin(),
+    };
+    let push = 1.5 * (shared::vec3::dot(pull, face) + strut + DOOR_AIR * across * across.abs()) / reach(door);
     let mut rate = doors.rate[n];
     if rate.abs() < 0.05 && push.abs() < DOOR_HINGE_HOLD {
         rate = 0.0;
@@ -393,7 +429,7 @@ fn snag(world: &World, vid: u32, pose: &CarPose, doors: &mut crate::game::DoorSt
     // Where it meets something, and how far out from the hinge.
     let mut met: Option<(f32, Option<u32>)> = None;
     for share in SNAG_HEIGHTS {
-        let from = pose.world_point([door.hinge[0], door.hinge[1] + door.height * share, door.hinge[2]]);
+        let from = pose.world_point(root_of(door, share));
         let to = pose.world_point(tip_of(door, angle, share));
         if let Some(hit) = ray_between(world, from, to, vid) {
             met = Some(met.map_or(hit, |seen: (f32, Option<u32>)| if hit.0 < seen.0 { hit } else { seen }));
@@ -402,7 +438,7 @@ fn snag(world: &World, vid: u32, pose: &CarPose, doors: &mut crate::game::DoorSt
     if let Some(last) = doors.tip[n]
         && let Some((_, car)) = ray_between(world, last, edge, vid)
     {
-        met = Some((door.length, car));
+        met = Some((reach(door), car));
     }
     let Some((out, car)) = met else { return 0.0 };
     // How fast the door goes past what it met, m/s.
@@ -414,16 +450,17 @@ fn snag(world: &World, vid: u32, pose: &CarPose, doors: &mut crate::game::DoorSt
     // The edge's going is the car's and the door's own swing; where it met something, nearer the
     // hinge, the swing carries it less far.
     let face = pose.world_dir(face_of(door, angle));
-    let out = out.clamp(0.3, door.length);
+    let reach = reach(door);
+    let out = out.clamp(0.3, reach);
     let rate = doors.rate[n];
-    let at = shared::vec3::sub(past, [face[0] * rate * (door.length - out), 0.0, face[2] * rate * (door.length - out)]);
+    let at = shared::vec3::sub(past, [face[0] * rate * (reach - out), 0.0, face[2] * rate * (reach - out)]);
     let speed = shared::vec3::length(at);
     if speed >= DOOR_SNAG_TEAR {
         tracing::debug!(vid, door = n, speed, "an open door snagged and was torn off");
         return f32::from(door.hp);
     }
     // Shoved aside: it swings so that where it met something goes no further into it.
-    let carried = shared::vec3::dot(past, face) - rate * door.length;
+    let carried = shared::vec3::dot(past, face) - rate * reach;
     doors.rate[n] = -carried / out;
     speed * DOOR_SNAG_HURT * dt
 }

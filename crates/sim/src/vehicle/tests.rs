@@ -160,7 +160,7 @@ fn a_car_climbs_a_slope_like_wasm() {
 #[test]
 fn ride_heights_differ_between_cars() {
     let mut heights = vec![];
-    for (kind, ride) in [(KIND_JEEP, JEEP_RIDE_HEIGHT), (KIND_SPORTS, SPORTS_RIDE_HEIGHT), (KIND_GOLF_CART, GOLF_CART_RIDE_HEIGHT), (KIND_TECHNICAL, TECHNICAL_RIDE_HEIGHT), (KIND_SNOWRACER, SNOWRACER_RIDE_HEIGHT), (KIND_BUS, BUS_RIDE_HEIGHT), (KIND_AMV, AMV_RIDE_HEIGHT), (KIND_EPA, EPA_RIDE_HEIGHT), (KIND_SAAB_900, SAAB_900_RIDE_HEIGHT), (KIND_SAAB_9000, SAAB_9000_RIDE_HEIGHT), (KIND_VOLVO_240, VOLVO_240_RIDE_HEIGHT), (KIND_VOLVO_740, VOLVO_740_RIDE_HEIGHT), (KIND_GTI, GTI_RIDE_HEIGHT), (KIND_TRANSPORTER, TRANSPORTER_RIDE_HEIGHT), (KIND_KADETT, KADETT_RIDE_HEIGHT), (KIND_OMEGA, OMEGA_RIDE_HEIGHT), (KIND_SIERRA, SIERRA_RIDE_HEIGHT), (KIND_ESCORT, ESCORT_RIDE_HEIGHT), (KIND_POLICE_CAR, POLICE_CAR_RIDE_HEIGHT), (KIND_AMBULANCE, AMBULANCE_RIDE_HEIGHT), (KIND_POLICE_VAN, POLICE_VAN_RIDE_HEIGHT)] {
+    for (kind, ride) in [(KIND_JEEP, JEEP_RIDE_HEIGHT), (KIND_SPORTS, SPORTS_RIDE_HEIGHT), (KIND_GOLF_CART, GOLF_CART_RIDE_HEIGHT), (KIND_TECHNICAL, TECHNICAL_RIDE_HEIGHT), (KIND_SNOWRACER, SNOWRACER_RIDE_HEIGHT), (KIND_BUS, BUS_RIDE_HEIGHT), (KIND_AMV, AMV_RIDE_HEIGHT), (KIND_EPA, EPA_RIDE_HEIGHT), (KIND_SAAB_900, SAAB_900_RIDE_HEIGHT), (KIND_SAAB_9000, SAAB_9000_RIDE_HEIGHT), (KIND_VOLVO_240, VOLVO_240_RIDE_HEIGHT), (KIND_VOLVO_740, VOLVO_740_RIDE_HEIGHT), (KIND_GTI, GTI_RIDE_HEIGHT), (KIND_TRANSPORTER, TRANSPORTER_RIDE_HEIGHT), (KIND_KADETT, KADETT_RIDE_HEIGHT), (KIND_OMEGA, OMEGA_RIDE_HEIGHT), (KIND_SIERRA, SIERRA_RIDE_HEIGHT), (KIND_ESCORT, ESCORT_RIDE_HEIGHT), (KIND_POLICE_CAR, POLICE_CAR_RIDE_HEIGHT), (KIND_AMBULANCE, AMBULANCE_RIDE_HEIGHT), (KIND_POLICE_VAN, POLICE_VAN_RIDE_HEIGHT), (KIND_ROADSTER, ROADSTER_RIDE_HEIGHT)] {
         let mut physics = Physics::new(&flat()).unwrap();
         physics.add_car(1, kind, [0.0, 1.5, 0.0], 0.0);
         let pose = run(&mut physics, COAST, 240);
@@ -172,6 +172,8 @@ fn ride_heights_differ_between_cars() {
     // The technical clears more than the jeep, and the AMV nearly as much as the technical.
     assert!(heights[3] > heights[0] + 0.1, "{heights:?}");
     assert!(heights[6] > 0.4, "{heights:?}");
+    // The Gullwing stands clear of the ground by more than the sports car does.
+    assert!(heights[21] > heights[1] + 0.06, "{heights:?}");
 }
 
 #[test]
@@ -2183,10 +2185,10 @@ fn scripted_thrust(tick: u32) -> CarControls {
 
 /// `(tick, position, tank)` after `scripted_thrust`, mirrored in `vehicle.spec.ts`.
 const THRUST_CHECKPOINTS: [(u32, [f32; 3], f32); 4] = [
-    (120, [-0.0028, 0.3968, -8.9719], 1.0000),
-    (180, [-0.0028, 0.3992, -46.4499], 0.6700),
-    (240, [0.8566, 4.5892, -100.0662], 0.2742),
-    (420, [20.8949, 0.3971, -188.5134], 0.6808),
+    (120, [-0.0018, 0.4766, -8.9730], 1.0000),
+    (180, [-0.0018, 0.4803, -46.4491], 0.6700),
+    (240, [0.8101, 4.6659, -100.0659], 0.2742),
+    (420, [22.1807, 0.4771, -187.343], 0.6808),
 ];
 
 #[test]

@@ -473,6 +473,8 @@ pub const ENTER_RADIUS: f32 = 4.0;
 /// How far a car's door swings open, radians, and the damage it takes before it comes off (DOORS.md).
 pub const DOOR_SWING: f32 = 1.1;
 pub const DOOR_HP: u8 = 120;
+/// How far a gull wing lifts open about its roof hinge, radians: up past level, clear of a head.
+pub const GULL_SWING: f32 = 1.4;
 /// How long a door takes to swing open or shut, seconds: who gets out waits for it to open first.
 pub const DOOR_OPEN_S: f32 = 0.25;
 /// How long getting out of a seat by its door takes, once the door is open, seconds; getting in

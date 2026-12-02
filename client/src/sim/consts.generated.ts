@@ -676,6 +676,9 @@ export const ENTER_RADIUS = 4.0
 export const DOOR_SWING = 1.1
 export const DOOR_HP = 120
 
+/** How far a gull wing lifts open about its roof hinge, radians: up past level, clear of a head. */
+export const GULL_SWING = 1.4
+
 /** How long a door takes to swing open or shut, seconds: who gets out waits for it to open first. */
 export const DOOR_OPEN_S = 0.25
 
@@ -3383,22 +3386,23 @@ export const RAFT_MOTOR_SWING = 0.5
 export const RAFT_SEAT_HEADS = [[-0.5, 1.05, 1.15], [0.0, 1.0, -0.85]] as const
 
 /**
- * The Roadster (`KIND_ROADSTER`): Tesla's 2026 two-seater with SpaceX cold-gas thrusters fed from a
- * tank of compressed air. A low, flat chassis on small wheels, a strong motor, and three
- * tricks: rear nozzles that push it far past what the tyres could (Shift), a hop straight up off the
+ * The Roadster (`KIND_ROADSTER`), shown as the Gullwing: a flat, sharp-edged eighties wedge in bare
+ * brushed steel, two seats behind glass under gull-wing doors, rebuilt with an electric motor and
+ * cold-gas thrusters fed from a tank of compressed air. It stands a little higher than a sports car
+ * on bigger wheels, and has three tricks: rear nozzles that push it far past what the tyres could (Shift), a hop straight up off the
  * ground (Space), and lift nozzles that hold it in the air while Space stays held. Thrust drains
  * the tank, which refills while it sits on its wheels.
  */
 export const ROADSTER_SEATS = 2
 export const ROADSTER_HALF_EXTENTS = [0.95, 0.3, 2.2] as const
-export const ROADSTER_WHEEL_RADIUS = 0.32
-export const ROADSTER_TRACK_HALF = 0.82
-export const ROADSTER_AXLE_Z = 1.45
+export const ROADSTER_WHEEL_RADIUS = 0.34
+export const ROADSTER_TRACK_HALF = 0.8
+export const ROADSTER_AXLE_Z = 1.42
 export const ROADSTER_HARD_POINT_Y = 0.05
-export const ROADSTER_SUSPENSION_REST = 0.22
+export const ROADSTER_SUSPENSION_REST = 0.28
 
 /** Measured by `ride_heights_differ_between_cars` in vehicle.rs. */
-export const ROADSTER_RIDE_HEIGHT = 0.397
+export const ROADSTER_RIDE_HEIGHT = 0.477
 export const ROADSTER_MAX_STEER = 0.4
 export const ROADSTER_MAX_SPEED = 62.0
 
@@ -3439,7 +3443,9 @@ export const ROADSTER_CEILING = 40.0
 
 /** Refill rate on the ground with no nozzle firing, share of the tank per second. */
 export const ROADSTER_AIR_REFILL = 0.2
-export const ROADSTER_SEAT_HEADS = [[-0.33, 0.42, 0.12], [0.33, 0.42, 0.12]] as const
+
+/** The driver on the left and a passenger beside them, under the roof. */
+export const ROADSTER_SEAT_HEADS = [[-0.38, 0.48, 0.32], [0.38, 0.48, 0.32]] as const
 
 /**
  * The Saab 900 Turbo (`KIND_SAAB_900`): a three-door hatchback from Trollhättan with a wraparound
@@ -4156,9 +4162,10 @@ export const TANK_BARREL_MIN = -0.12
 export const TANK_BARREL_MAX = 0.5
 
 /**
- * What it takes to knock the turret off: damage from hits on the turret and the hull's roof, which a
- * hull hit never adds to. Past it `DAMAGE_TURRET` is set, the gunner dies and the gun is gone until the
- * tank respawns. Mirrors `TANK_TURRET_HP` in `sim/consts.ts`.
+ * What it takes to knock the turret off: damage from hits on the turret, which a hull hit never adds
+ * to, and which takes nothing from the hull itself (only a shell's splash that reaches it does). Past
+ * it `DAMAGE_TURRET` is set, the gunner dies and the gun is gone until the tank respawns. Mirrors
+ * `TANK_TURRET_HP` in `sim/consts.ts`.
  */
 export const TANK_TURRET_HP = 90
 

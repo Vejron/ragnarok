@@ -149,14 +149,24 @@ pub struct Blast {
     pub weapon: u8,
 }
 
-/// A vehicle the blast's shell struck directly: it takes `DIRECT_SHARE` of the damage times `scale`
-/// (what its armor made of the shot: nothing when the plate stopped it) instead of the damage its distance from the centre would give, and
-/// the turret takes it too if that was what was hit.
+/// A vehicle the blast's shell struck directly: what it struck (`on`) takes `DIRECT_SHARE` of the
+/// damage times `scale` (what its armor made of the shot: nothing when the plate stopped it). Struck on
+/// the hull, that is instead of the damage its distance from the centre would give; struck on a turret
+/// or a part outside the hull, the part takes it alone and the hull only the splash that reaches it.
 #[derive(Clone, Copy)]
 pub struct Direct {
     pub vehicle: u32,
     pub scale: f32,
-    pub turret: bool,
+    pub on: Struck,
+}
+
+/// What on a vehicle a shell struck.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck {
+    Hull,
+    Turret,
+    /// A frail part outside the hull (`Part::frail`), by its slot.
+    Part(usize),
 }
 
 /// Throws and hurts the standing players within `blast.radius`, and shoves and hurts the vehicles.
@@ -225,22 +235,35 @@ fn burst(world: &mut World, blast: Blast, direct: Option<Direct>, spare: Option<
     }
     for (vid, falloff) in reached {
         let direct = direct.filter(|direct| direct.vehicle == vid);
-        let dealt = match direct {
+        // A turret or a part outside the hull that the shell struck takes the direct hit itself...
+        if let Some(direct) = direct.filter(|direct| direct.on != Struck::Hull)
+            && !spares(world, vid, blast.attacker)
+        {
+            let amount = (blast.damage * super::armor::DIRECT_SHARE * direct.scale).round().min(255.0) as u8;
+            match direct.on {
+                Struck::Turret => super::armor::damage_turret(world, vid, amount, blast.attacker),
+                Struck::Part(slot) => {
+                    super::armor::hit_part(world, vid, slot, f32::from(amount), blast.attacker, false);
+                }
+                Struck::Hull => {}
+            }
+            part_struck(world, vid, amount, blast.attacker, blast.point);
+        }
+        // ...and the hull only what reaches it.
+        let hull_direct = direct.filter(|direct| direct.on == Struck::Hull);
+        let dealt = match hull_direct {
             Some(direct) => blast.damage * super::armor::DIRECT_SHARE * direct.scale,
             // Splash is mostly turned by armour plate.
             None if super::armor::armoured(world, vid) => blast.damage * falloff * super::armor::SPLASH_ARMOURED,
             None => blast.damage * falloff,
         };
         let amount = dealt.round().min(255.0) as u8;
-        // A shell that struck the vehicle has had its say about the tracks already.
+        // A shell that struck the vehicle has had its say about the tracks and parts already.
         if direct.is_none() {
             super::armor::blast_parts(world, vid, blast.point, blast.damage * falloff.max(0.0), blast.attacker);
         }
         // A shell that struck it shows its number where it burst; splash, in the vehicle's middle.
-        damage_vehicle_at(world, vid, amount, blast.attacker, direct.map(|_| blast.point));
-        if amount > 0 && direct.is_some_and(|direct| direct.turret) {
-            super::armor::damage_turret(world, vid, amount, blast.attacker);
-        }
+        damage_vehicle_at(world, vid, amount, blast.attacker, hull_direct.map(|_| blast.point));
         super::vehicles::shoot_wheels(world, vid, blast.point, dealt, super::vehicles::WHEEL_REACH);
         super::vehicles::doors::blast_doors(world, vid, blast.point, dealt, blast.radius);
     }
@@ -479,12 +502,7 @@ pub fn damage_vehicle(world: &mut World, vid: u32, amount: u8, attacker: Option<
 /// that landed on it is: the shooter's number shows there rather than in the vehicle's middle.
 pub fn damage_vehicle_at(world: &mut World, vid: u32, amount: u8, attacker: Option<u32>, point: Option<[f32; 3]>) {
     let Some(seated) = world.entities.get::<Seats>(vid).map(|seats| seats.riders().collect::<Vec<u32>>()) else { return };
-    // A crew's own side spares it, as it spares them on foot.
-    if attacker.is_some_and(|by| seated.iter().any(|&rider| rider != by && same_team(world, by, rider))) {
-        return;
-    }
-    // An officer's fire is for the vehicle their suspect is in alone.
-    if attacker.is_some_and(|by| super::emergency::misses(world, by, vid)) {
+    if spares(world, vid, attacker) {
         return;
     }
     // What is left of the hit on a kind built to take it (`Body::tough`): nothing at all, of a small one.
@@ -513,6 +531,26 @@ pub fn damage_vehicle_at(world: &mut World, vid: u32, amount: u8, attacker: Opti
         });
         doom(world, vid, away);
     }
+}
+
+/// Whether `attacker`'s harm passes vehicle `vid` by: a crew's own side spares it, as it spares them on
+/// foot, and an officer's fire is for the vehicle their suspect is in alone.
+pub fn spares(world: &World, vid: u32, attacker: Option<u32>) -> bool {
+    let Some(by) = attacker else { return false };
+    let crewed_by_friends = world.entities.get::<Seats>(vid).is_some_and(|seats| seats.riders().any(|rider| rider != by && same_team(world, by, rider)));
+    crewed_by_friends || super::emergency::misses(world, by, vid)
+}
+
+/// A part of vehicle `vid` (a wing, a leg, a tail rotor, a turret) lost `lost` to a strike at world
+/// point `point`: the shooter sees the hit and its number and those aboard feel it, as for a hit on the
+/// hull, but the hull's own health is not touched.
+pub fn part_struck(world: &mut World, vid: u32, lost: u8, attacker: Option<u32>, point: [f32; 3]) {
+    if lost == 0 {
+        return;
+    }
+    let aboard = world.entities.get::<Seats>(vid).map(|seats| seats.riders().collect::<Vec<u32>>()).unwrap_or_default();
+    let from = attacker.and_then(|id| position_of(world, id));
+    crate::events::damaged(world, Damaged { victim: vid, lost, attacker, weapon: 0, from, at: point, head: false, killed: false, aboard });
 }
 
 /// Vehicle `vid`'s ammunition goes up: it is a wreck at once, with nobody given the time to get out.
@@ -1065,22 +1103,33 @@ pub fn land(world: &mut World, flight: &Flight, met: &Strike, round: &Round) {
             struck => {
                 let scale = if let Some(Outcome::Pierced { scale, .. }) = struck { scale } else { 1.0 };
                 let base = if canvas { round.plane } else { round.vehicle };
-                // A wing, a leg or a tail rotor it lands on takes what the hull does.
-                let outside = super::armor::struck_outside(world, car, point, f32::from(base) * scale, attacker);
+                let amount = (f32::from(base) * scale).round().max(1.0);
+                // A wing, a leg or a tail rotor it lands on takes it, and the hull none of it.
+                let outside = super::armor::struck_outside(world, car, point, amount, attacker);
                 // Through a slit or a thin plate, it goes on to whoever and whatever is behind.
                 if let (Some(outcome @ Outcome::Pierced { residual, slit, at, .. }), Some(pose)) = (struck, world.physics.car_pose(car)) {
                     let entry = super::armor::Entry { at, dir: pose.local_dir(dir), residual, calibre: round.pen.calibre, kind: round.pen.kind, slit, crew: dealt, weapon: round.weapon, attacker };
                     let mut done = super::armor::inside(world, car, entry);
-                    done.add(outside);
+                    done.add(outside.unwrap_or_default());
                     super::armor::report(world, car, &outcome, point, dir, round.pen.calibre, done, attacker);
                     // Through a gap, it never touched the vehicle itself.
                     if slit {
                         return;
                     }
                 }
-                damage_vehicle_at(world, car, (f32::from(base) * scale).round().max(1.0) as u8, attacker, Some(point));
-                super::vehicles::shoot_wheels(world, car, point, f32::from(round.damage), super::vehicles::BULLET_WHEEL_REACH);
-                super::vehicles::doors::shoot_doors(world, car, point, f32::from(round.damage));
+                if outside.is_some() {
+                    part_struck(world, car, amount as u8, attacker, point);
+                } else if struck.is_some_and(|outcome| outcome.turret()) && super::armor::turret_on(world, car) {
+                    // A turret takes its own hits.
+                    if !spares(world, car, attacker) {
+                        super::armor::damage_turret(world, car, amount as u8, attacker);
+                        part_struck(world, car, amount as u8, attacker, point);
+                    }
+                } else {
+                    damage_vehicle_at(world, car, amount as u8, attacker, Some(point));
+                    super::vehicles::shoot_wheels(world, car, point, f32::from(round.damage), super::vehicles::BULLET_WHEEL_REACH);
+                    super::vehicles::doors::shoot_doors(world, car, point, f32::from(round.damage));
+                }
             }
         }
     } else if wall.is_some() {

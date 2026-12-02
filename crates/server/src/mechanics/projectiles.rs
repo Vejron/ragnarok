@@ -14,7 +14,7 @@
 
 use shared::vec3;
 use super::armor::{self, Outcome};
-use super::combat::{Blast, Direct, Flight, Round as Damage, blast_at, land, strike};
+use super::combat::{Blast, Direct, Flight, Round as Damage, Struck, blast_at, land, strike};
 use crate::entities::{Component, Transform, With};
 use crate::game::{Player, Strike, World};
 use shared::armor::Pen;
@@ -586,8 +586,18 @@ fn step_striking(world: &mut World, id: u32, dt: f32, strikes: Strikes) {
                 Some(outcome) => {
                     let burst = world.entities.get::<Burst>(id).copied();
                     let (damage, weapon) = burst.map_or((0.0, WEAPON_SHELL), |burst| (burst.damage, burst.weapon));
+                    // What it struck: the hull, the turret or a part outside the hull, which takes the hit itself.
+                    let on = if outcome.turret() && armor::turret_on(world, vid) {
+                        Struck::Turret
+                    } else {
+                        outcome.at().and_then(|at| armor::frail_at(world, vid, at)).map_or(Struck::Hull, Struck::Part)
+                    };
+                    let except = match on {
+                        Struck::Part(slot) => Some(slot),
+                        _ => None,
+                    };
                     // It bursts on the plate or behind it: a track there is hurt either way...
-                    let mut done = outcome.at().map_or_else(armor::Inside::default, |at| armor::on_outside(world, vid, at, pen.calibre, damage, attacker));
+                    let mut done = outcome.at().map_or_else(armor::Inside::default, |at| armor::on_outside(world, vid, at, pen.calibre, damage, attacker, except));
                     // ...and one that went through goes on into what is inside.
                     if let (Outcome::Pierced { residual, slit, at, .. }, Some(pose)) = (outcome, world.physics.car_pose(vid)) {
                         // A shaped charge's jet does less inside than a shell that comes in whole.
@@ -599,7 +609,7 @@ fn step_striking(world: &mut World, id: u32, dt: f32, strikes: Strikes) {
                     // Stopped or through, the round's whole knock goes into the vehicle where it met it.
                     world.physics.strike_car(vid, dir, point, hit_knock);
                     let scale = if shaped.is_some() { armor::shaped_share(&outcome, pen.near) } else { outcome.share(pen.kind) };
-                    direct = Some(Direct { vehicle: vid, scale, turret: outcome.turret() });
+                    direct = Some(Direct { vehicle: vid, scale, on });
                 }
                 None => {}
             }

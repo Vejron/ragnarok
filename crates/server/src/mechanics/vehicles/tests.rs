@@ -722,11 +722,15 @@ fn a_roadster_driver_boosts_on_run_hops_on_jump_and_brakes_on_crouch() {
     let mut seq = 0;
     idle(&mut game, id, &mut seq, 30);
     let (vid, _) = game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == KIND_ROADSTER).expect("a roadster is placed");
-    let pose = game.world.physics.car_pose(vid).unwrap();
-    game.world.entities.get_mut::<Player>(id).unwrap().character.position = [pose.position[0], STANDING_Y, pose.position[2] + 2.0];
+    // At the driver's gull wing, which it climbs in by.
+    let (_, door) = shared::vehicles::door_of(KIND_ROADSTER, 0).unwrap();
+    let spot = game.world.physics.car_pose(vid).unwrap().world_point(door.spot());
+    game.world.entities.get_mut::<Player>(id).unwrap().character.position = [spot[0], STANDING_Y, spot[2]];
     press(&mut game, id, &mut seq, (0, 0), BUTTON_USE, 1);
     idle(&mut game, id, &mut seq, 3);
     assert_eq!(game.world.entities.of::<Seats>(vid)[0], Some(id));
+    // It drives only once in, after the climb.
+    idle(&mut game, id, &mut seq, (STEP_OUT_S * TICK_RATE as f32) as u32 + 10);
 
     press(&mut game, id, &mut seq, (0, 0), BUTTON_RUN, 30);
     let controls = game.world.entities.of::<Vehicle>(vid).controls;

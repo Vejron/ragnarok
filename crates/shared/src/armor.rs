@@ -246,7 +246,8 @@ impl Part {
         matches!(self, Part::TrackLeft | Part::TrackRight) || self.frail()
     }
 
-    /// Outside, and hurt by any round that strikes it for what it does to the hull there, where a track
+    /// Outside, and hurt by any round that strikes it for what it would do to the hull there, which it
+    /// takes instead of the hull (a shell's splash that reaches the hull still hurts it), where a track
     /// only gives to a shell of 20 mm or more.
     pub const fn frail(self) -> bool {
         matches!(self, Part::WingLeft | Part::WingRight | Part::LegLeft | Part::LegRight | Part::TailRotor)

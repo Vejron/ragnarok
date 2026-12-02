@@ -268,3 +268,48 @@ fn reversing_fast_with_a_door_open_bends_it_past_its_stop_and_off() {
     }
     assert!(game.world.entities.of::<Vehicle>(vid).doors.off(1), "the wind tore it off, reversing at up to {fastest} m/s: {:?}", game.world.entities.of::<Vehicle>(vid).doors);
 }
+
+/// A Gullwing standing off the road at `[x, z]`, facing -z, and a player who has settled in.
+fn gullwing(game: &mut Game, x: f32, z: f32) -> (u32, u32, u32) {
+    let (id, _) = join(game);
+    let mut seq = 0;
+    idle(game, id, &mut seq, 30);
+    let position = start_position(&game.world, shared::protocol::KIND_ROADSTER, x, z).unwrap();
+    let vid = add_vehicle(&mut game.world, shared::protocol::KIND_ROADSTER, position, 0.0);
+    idle(game, id, &mut seq, 20);
+    (id, vid, seq)
+}
+
+#[test]
+fn a_gullwing_driver_climbs_out_under_a_door_that_lifts_and_is_pulled_down_behind_them() {
+    let mut game = game();
+    let (id, vid, mut seq) = gullwing(&mut game, 0.0, 60.0);
+    assert!(seat(&mut game.world, id, vid, 0));
+    press(&mut game, id, &mut seq, (0, 0), BUTTON_USE, 1);
+    idle(&mut game, id, &mut seq, ticks_of(0.5));
+    let doors = game.world.entities.of::<Vehicle>(vid).doors;
+    assert_eq!(doors.open, 0b01, "the driver's gull wing is up");
+    assert!((doors.angle[0] - GULL_SWING).abs() < 1e-3, "all the way: {doors:?}");
+    idle(&mut game, id, &mut seq, ticks_of(0.6));
+    assert!(!seated(&game, id), "out after a second");
+    let at = game.world.entities.of::<Player>(id).character.position;
+    let (_, door) = door_of(shared::protocol::KIND_ROADSTER, 0).unwrap();
+    let spot = game.world.physics.car_pose(vid).unwrap().world_point(door.spot());
+    assert!((at[0] - spot[0]).hypot(at[2] - spot[2]) < 0.2, "standing under the door: {at:?}, not {spot:?}");
+    idle(&mut game, id, &mut seq, ticks_of(0.6));
+    assert_eq!(game.world.entities.of::<Vehicle>(vid).doors.open, 0, "and it is pulled down behind them");
+}
+
+#[test]
+fn a_parked_gullwings_door_stays_up_on_its_struts() {
+    let mut game = game();
+    let (id, vid, mut seq) = gullwing(&mut game, 0.0, 60.0);
+    // Settled on its springs: a car still bobbing swings a gull wing as gravity does.
+    idle(&mut game, id, &mut seq, ticks_of(2.0));
+    let doors = &mut game.world.entities.of_mut::<Vehicle>(vid).doors;
+    doors.open |= 1;
+    doors.angle[0] = 1.0;
+    idle(&mut game, id, &mut seq, ticks_of(3.0));
+    let doors = game.world.entities.of::<Vehicle>(vid).doors;
+    assert!(doors.ajar(0) && (doors.angle[0] - 1.0).abs() < 0.02, "it neither drops shut nor flies up: {doors:?}");
+}

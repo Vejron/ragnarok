@@ -212,11 +212,11 @@ const thrusted = (tick: number): CarControls => {
 
 /** `THRUST_CHECKPOINTS` in vehicle.rs: `[tick, position, tank]`. */
 const thrustCheckpoints: [number, [number, number, number], number, number?][] = [
-  [120, [-0.0028, 0.3968, -8.9719], 1.0],
-  [180, [-0.0028, 0.3992, -46.4499], 0.67],
-  [240, [0.8566, 4.5892, -100.0662], 0.2742],
-  // After the hop it lands on its belly and slides on the handbrake, where the two builds drift apart.
-  [420, [20.8949, 0.3971, -188.5134], 0.6808, 1.0],
+  [120, [-0.0018, 0.4766, -8.973], 1.0],
+  [180, [-0.0018, 0.4803, -46.4491], 0.67],
+  [240, [0.8101, 4.6659, -100.0659], 0.2742],
+  // After the hop it lands and slides on the handbrake, where the two builds drift apart.
+  [420, [22.1807, 0.4771, -187.343], 0.6808, 1.0],
 ]
 
 describe('roadster prediction', () => {

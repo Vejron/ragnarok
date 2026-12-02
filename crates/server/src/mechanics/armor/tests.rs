@@ -338,14 +338,11 @@ fn a_tank_without_its_turret_cannot_fire_and_gets_one_back_on_respawn() {
     assert_eq!(vehicle.turret_hp, TANK_TURRET_HP);
 }
 
-#[test]
-fn a_shell_into_a_tanks_turret_damages_the_turret() {
-    let mut game = game();
-    let vid = of_kind(&game, KIND_TANK);
+/// Fires a tank shell at hull-frame point `target` on vehicle `vid` from hull-frame point `from`, and
+/// lets it fly and burst.
+fn shell_into(game: &mut Game, vid: u32, target: [f32; 3], from: [f32; 3]) {
     let pose = game.world.physics.car_pose(vid).unwrap();
-    // A shell from the side, at the height of the turret drum.
-    let target = pose.world_point(TANK_TURRET_PIVOT);
-    let from = pose.world_point([-12.0, TANK_TURRET_PIVOT[1], TANK_TURRET_PIVOT[2]]);
+    let (target, from) = (pose.world_point(target), pose.world_point(from));
     let dir = [target[0] - from[0], target[1] - from[1], target[2] - from[2]];
     let len = vec3::length(dir);
     let id = game.world.alloc_id();
@@ -353,7 +350,50 @@ fn a_shell_into_a_tanks_turret_damages_the_turret() {
     for _ in 0..40 {
         game.step();
     }
+}
+
+#[test]
+fn a_shell_into_a_tanks_turret_takes_the_turret_and_only_splashes_the_hull() {
+    // A shell from the side, at the height of the turret drum...
+    let mut game = game();
+    let vid = of_kind(&game, KIND_TANK);
+    let full = game.world.entities.of::<Health>(vid).hp;
+    shell_into(&mut game, vid, TANK_TURRET_PIVOT, [-12.0, TANK_TURRET_PIVOT[1], TANK_TURRET_PIVOT[2]]);
     assert!(game.world.entities.of::<Vehicle>(vid).turret_hp < TANK_TURRET_HP, "turret took the hit");
+    let splashed = full - game.world.entities.of::<Health>(vid).hp;
+    // ...and the same shell into the hull's side below it.
+    let mut other = self::game();
+    let vid = of_kind(&other, KIND_TANK);
+    shell_into(&mut other, vid, [0.0, 0.0, TANK_TURRET_PIVOT[2]], [-12.0, 0.0, TANK_TURRET_PIVOT[2]]);
+    let struck = full - other.world.entities.of::<Health>(vid).hp;
+    assert!(struck > 0 && splashed * 2 < struck, "the hull feels only the splash of a turret hit: {splashed} against {struck}");
+}
+
+/// The test world with a plane standing on its wheels well clear of the vehicles on the road.
+fn with_plane() -> Game {
+    let mut game = game();
+    crate::mechanics::for_tests::add_vehicle(&mut game.world, KIND_PLANE, [0.0, 1.5, 15.0], 0.0);
+    for _ in 0..60 {
+        game.step();
+    }
+    game
+}
+
+#[test]
+fn a_shell_bursting_on_a_wing_tip_hurts_the_wing_and_the_fuselage_only_by_its_reach() {
+    use shared::consts::{PLANE_WING_CENTRE, PLANE_WING_HP};
+    let [_, wy, wz] = PLANE_WING_CENTRE;
+    let mut game = with_plane();
+    let vid = of_kind(&game, KIND_PLANE);
+    let full = game.world.entities.of::<Health>(vid).hp;
+    shell_into(&mut game, vid, [-3.3, wy, wz], [-3.3, wy + 12.0, wz]);
+    assert!(part(&game, vid, Part::WingLeft) < PLANE_WING_HP, "the wing took the hit");
+    let splashed = full - game.world.entities.of::<Health>(vid).hp;
+    let mut other = with_plane();
+    let vid = of_kind(&other, KIND_PLANE);
+    shell_into(&mut other, vid, [0.0, 0.0, 1.5], [0.0, 12.0, 1.5]);
+    let struck = full - other.world.entities.of::<Health>(vid).hp;
+    assert!(splashed < struck, "the fuselage feels only what reaches it from out on the wing: {splashed} against {struck}");
 }
 
 /// Fires an AK5 round at hull-frame point `target` on vehicle `vid` from 12 m away in the direction
@@ -585,9 +625,10 @@ fn an_at_rifle_goes_through_a_tanks_sides_and_rear_but_not_its_front() {
     let before = game.world.entities.of::<Health>(vid).hp;
     gun_at(&mut game, shared::items::ITEM_AT_RIFLE, vid, [-1.7, 0.0, 0.5], [-1.0, 0.0, -0.3]);
     assert!(game.world.entities.of::<Health>(vid).hp < before, "nor the side plate, a little off square");
-    let before = game.world.entities.of::<Health>(vid).hp;
+    let (before, turret) = (game.world.entities.of::<Health>(vid).hp, game.world.entities.of::<Vehicle>(vid).turret_hp);
     gun_at(&mut game, shared::items::ITEM_AT_RIFLE, vid, [-1.15, 1.2, -0.4], [-1.0, 0.0, 0.0]);
-    assert!(game.world.entities.of::<Health>(vid).hp < before, "nor the turret's side");
+    assert!(game.world.entities.of::<Vehicle>(vid).turret_hp < turret, "nor the turret's side");
+    assert_eq!(game.world.entities.of::<Health>(vid).hp, before, "which hurts the turret, not the hull");
 }
 
 /// Fires a high-explosive shell, as [`shoot_at`] does an armour-piercing one.
