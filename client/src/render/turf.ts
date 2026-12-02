@@ -354,7 +354,10 @@ ${GROUND_LIGHT_WGSL}
 
 fn surface(s: Surface) -> vec4f {
   let burnt = s.extra[0].x;
-  let t = s.extra[0].y;
+  // Clamped: with multisampling a pixel whose middle lies off a blade thinner than itself is shaded
+  // there, out past the blade's root, where how far up it has run below 0, and pow() of that is NaN,
+  // which the bloom draws as a white speck.
+  let t = clamp(s.extra[0].y, 0.0, 1.0);
   let across = s.extra[0].z;
   let gust = s.extra[0].w;
   let ground = normalize(s.extra[1].xyz);
