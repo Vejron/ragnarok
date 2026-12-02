@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { VERTEX_STRIDE, type Geometry } from '@ragnarok/engine'
 import { packedShadeAt } from '@/render/grassmask'
-import { bladeGeometry, chunkBlades, cropMask, GRASS_CHUNK, GRASS_FULL, grassMask, keptAt, patchAt, STUBBLE, tierFor, WHEAT, WHEAT_DENSITY } from '@/render/grass'
+import { bladeGeometry, chunkBlades, cropMask, GRASS_CHUNK, GRASS_FULL, grassMask, keptAt, patchAt, SEDGE, STUBBLE, tierFor, WHEAT, WHEAT_DENSITY } from '@/render/grass'
 import { CROP_HEIGHT } from '@/sim/consts.generated'
 import { COVER_PARK, COVER_URBAN, COVER_WATER, CROP_NONE, CROP_WHEAT, ROAD_MINOR, type Building, type Point2 } from '@/world'
 
@@ -51,6 +51,21 @@ describe('grass', () => {
       expect(blade.x).toBeLessThan(4 * GRASS_CHUNK)
       expect(blade.z).toBeGreaterThanOrEqual(-2 * GRASS_CHUNK)
       expect(blade.z).toBeLessThan(-1 * GRASS_CHUNK)
+    }
+  })
+
+  it('grows the same blades when what else bars one is asked last, as when it is folded into the mask', () => {
+    // Every shade a mask has, dry and wet, in stripes; and something bare in rings across them (a crater, rocks, a road's edge).
+    const shade = (x: number, z: number) => (((Math.floor(x / 3 + z / 7) % 7) + 7) % 7)
+    const clear = (x: number, z: number) => Math.hypot((((x % 11) + 11) % 11) - 5, (((z % 9) + 9) % 9) - 4) > 2
+    const folded = (x: number, z: number) => (clear(x, z) ? shade(x, z) : 0)
+    const flat = () => 1
+    for (const growth of [SEDGE, WHEAT, STUBBLE]) {
+      for (const [cx, cz] of [[0, 0], [2, 5], [-3, 1]] as const) {
+        const asked = chunkBlades(cx, cz, 12, 1, shade, flat, growth, clear)
+        expect(asked).toEqual(chunkBlades(cx, cz, 12, 1, folded, flat, growth))
+        expect(asked.length).toBeGreaterThan(0)
+      }
     }
   })
 

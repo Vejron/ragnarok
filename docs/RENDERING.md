@@ -580,7 +580,7 @@ frame, materials, pipelines, and GPU milliseconds per pass when the browser expo
   (`look.worker.ts`, driven by `LookWorker` in `lookworker.ts`), not on the main thread. The worker is
   told each building once, its own triangles of the look with its footprint, yards and rooms
   (`lookSlice`) and its cells (`Shell.flags`), and keeps the Rust's `HurtBuilding` for it, with its
-  facade, windows, overhang and details worked out once; then it is told only what is gone from it; it hands back the mesh with its normals, without a copy. One redraw
+  facade, windows, overhang and details worked out once; then it is told only what is gone from it; it hands back the mesh packed in the renderer's layout, flat normals, bounds and all, by the Rust (`worldmesh::packed`, to the byte as `computeNormals` and `packVertices` packed it), without a copy. One redraw
   of a building is out at a time, and what changes meanwhile goes in the next, so a barrage never
   queues work. A building hit while whole is drawn whole by its tile until its first look is back
   (`BuildingDamage.onShown`), so it never vanishes; a hole shows a frame or two late, under the dust.
@@ -595,6 +595,28 @@ frame, materials, pipelines, and GPU milliseconds per pass when the browser expo
   (`lookChunk`, up to 12 ms when a big one comes down) and the rubble heap (3 to 6 ms). Pieces lying
   about cost a draw each that is not a shared shard shape: about 110 more draws for some 750 pieces,
   gone 30 s after they land.
+- The Rust redraw was made faster again on the biggest house of Umeå (101 redraws as 60 tank shells
+  take 37% of it, up to 119,000 corners a redraw), with every redraw's bytes unchanged:
+  - The soot search reads, for each cell, a five-bit mask of which cells of its row are gone, built
+    once a redraw, rather than looking at all 125 cells round each corner. It ran 63 steps a corner.
+  - What files pieces and edges by cell (`Buckets`) is laid out flat over the building's grid rather
+    than a hash map of lists, and the maps keyed by cell or corner hash with Fx's hash, not SipHash.
+  - Corners are worked out once a polygon on the stack, not in two lists per polygon, the soup is
+    given room for the last redraw's size, and slicing no longer clones each piece's polygon.
+  - The worker no longer works out the normals and bounds and packs in JavaScript (1.6 and 2.8 ms a
+    redraw): the Rust writes each polygon's fan straight in the renderer's layout as it draws it
+    (`Hurt::fracture_packed`, `worldmesh::packed::Packer`), each corner encoded once and each triangle
+    given its own normal. That is 0.9 ms a redraw less than packing the soup after, natively, and
+    about the same in WebAssembly, where the 64 bytes a corner cost what the pass after did.
+  - Slicing on one stack of corners rather than a list for each half of each cut measured no faster,
+    natively or in WebAssembly: its time is each piece's box and the cut, not allocation.
+
+  Natively a redraw went from 14.2 to 9.5 ms. In the worker (WebAssembly in Node, the `wasm-dev`
+  build), a redraw with its sections, packed, went from about 26 ms to 17.7 ms. `cargo test --release
+  -p worldmesh -- --ignored --nocapture fracture_cost` times each stage of it from the asks
+  `destruction.bench` dumps (`BENCH_DUMP`), with a checksum of the soups, and checks the packed redraw
+  against the soup packed after. What is left is
+  slicing (2.8 ms), the outline (1.5 ms) and the rooms (1.7 ms), each in proportion to the hole.
 - Trees were nine tenths of the frame's triangles. At the spawn of `bussjobanan` (27,500 trees loaded in
   18 tiles, quality high) a frame was 4.59 M triangles, 4.3 M of them trees: 2.6 M in the shadow pass
   and 1.7 M in the main one, since a tile's trees were drawn whole and at full detail however far off.

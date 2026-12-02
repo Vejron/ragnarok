@@ -63,6 +63,8 @@ Per frame, measured playing alone:
 - **The renderer** built a string key for every textured mesh in sight to find its bind group, another for every material whose uniforms had moved to find its pipeline, and a new object per batch. All three are found by comparing numbers now.
 - **Grass** looked over the few hundred chunks round the camera every frame. It does so when the camera has moved half a metre or the ground under a chunk changed.
 - **The arena** made a new buffer for every upload. Uploads of up to 1 MB (a grass chunk, a few changed quads) share one.
+- **The forest floor and the gardens** looked over their chunks every frame (`ChunkLayer.update`), 16.6 KB a frame. They do so when the camera has moved half a metre, as the grass does. Playing alone, a frame's garbage went from 119.6 to 99.5 KB.
+- **The physics' answers** (`castRay`, `carState`, `ragdollPose`) are a new array each, but `castRay`, the only one asked every frame on foot, is under half a kilobyte a frame and not in the top forty: left as it is.
 - **Interpolation** made a wrapper and a velocity pair for every entity every frame; each track keeps its own. Not measured: there are no entities when playing alone.
 
 ## Open

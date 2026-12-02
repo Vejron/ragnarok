@@ -158,6 +158,22 @@ deleted.
   the rounding, so it waits until there is no TypeScript left to match. Keeping a tile's errors between
   levels of detail, rather than working them out again for each remesh, is the next saving.
   `cargo test -p worldmesh --release -- --ignored --nocapture` times it.
+- **Cutting the windows was most of a tile's buildings.** Every piece of wall in a window's plane is
+  cut along all four of its lines, also where the window is not, so the wall stays one mesh with no
+  T-junctions and the window's sides stay edges (`fracture`'s `window_edge` reads them). The pieces
+  therefore multiply with the windows along a facade, and each window looked at every piece, worked
+  out its normal again and copied it through four cuts that left it whole: 85% of the time on Umeå's
+  costliest tiles. Each piece now carries its normal, and a piece no line cuts (`uncut`: nothing
+  beyond `EPS` on both sides, fewer than three corners on the line) goes on without a copy. The
+  vertex welding hashes with Fx, as the redraw does. Every byte is the same on all 232 tiles of Umeå;
+  the buildings of them all, in WebAssembly, went from 6.7 to 2.4 s, the costliest tile from 482 to
+  131 ms (`tiles.bench`: median 5.4 → 3.0 ms, p95 114 → 43 ms; `prepareTile` p95 130 → 58 ms). The
+  physics' copy (`shared::facade::cut_windows`) leaves a piece clear of the window whole instead,
+  which is faster but makes T-junctions and edges that run past a window's side: the drawing cannot
+  do that, and three specs of the hurt look say so. What is left is each window looking at every
+  piece in its plane.
+- **Packing a tile in Rust is not worth it yet.** `packPrepared` takes 1.0 ms of a tile's 23 (p95 3.8 of
+  58), and the redraw found the Rust's packing about as fast as the JavaScript's in WebAssembly.
 - **The grounds round a tile are copied in** for each relief map: the up to nine the client's `Terrain`
   holds there, with their own corners, since a height is rounded from its own tile's origin. That is
   about 2 MB, already counted in the times above. Keeping them in the module instead would save the copy,

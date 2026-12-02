@@ -45,6 +45,8 @@ const PLANTS_PER_METRE = 1.5
 const TIMBER_PER_CHUNK = 30
 /** Chunks of each layer built a frame, at most. */
 const BUILDS_PER_FRAME = 2
+/** The camera moves this far, metres, before a layer's chunks round it are looked over again. */
+const RESCAN_DISTANCE = 0.5
 
 const hex = (color: number) => Color.hex(color)
 
@@ -395,6 +397,12 @@ export class ChunkLayer {
   readonly root = new Group()
   readonly material: ShaderMaterial
   private readonly chunks = new Map<number, Chunk>()
+  /** Where the chunks were last looked over from, and how far out; NaN before the first look. */
+  private scannedX = Number.NaN
+  private scannedZ = Number.NaN
+  private scannedFar = Number.NaN
+  /** Whether to look them over again at the next update however little the camera moved: one went stale, or more were wanted than a frame builds. */
+  private rescan = true
 
   constructor(
     name: string,
@@ -425,14 +433,28 @@ export class ChunkLayer {
       const [cx, cz] = chunkAt(key)
       if ((cx + 1) * this.size < x0 || cx * this.size > x1 || (cz + 1) * this.size < z0 || cz * this.size > z1) continue
       chunk.stale = true
+      this.rescan = true
     }
   }
 
-  /** Drops the chunks past `far` metres of `(x, z)` and builds the nearest of those missing or stale. */
+  /**
+   * Drops the chunks past `far` metres of `(x, z)` and builds the nearest of those missing or stale.
+   * Which those are is the same answer until the camera has moved, `far` changed or a chunk went stale,
+   * so most frames look at none of them.
+   */
   update(x: number, z: number, far: number) {
+    const moved = Math.abs(x - this.scannedX) > RESCAN_DISTANCE || Math.abs(z - this.scannedZ) > RESCAN_DISTANCE || far !== this.scannedFar
+    if (!moved && !this.rescan) return
+    this.scannedX = x
+    this.scannedZ = z
+    this.scannedFar = far
     const { size } = this
-    const distance = (cx: number, cz: number) => Math.hypot(Math.max(cx * size - x, 0, x - (cx + 1) * size), Math.max(cz * size - z, 0, z - (cz + 1) * size))
-    for (const [key, chunk] of this.chunks) if (distance(...chunkAt(key)) > far + size) this.drop(key, chunk)
+    const distance = (cx: number, cz: number) => {
+      const dx = Math.max(cx * size - x, 0, x - (cx + 1) * size)
+      const dz = Math.max(cz * size - z, 0, z - (cz + 1) * size)
+      return Math.sqrt(dx * dx + dz * dz)
+    }
+    for (const [key, chunk] of this.chunks) if (distance((key % 65536) - 32768, Math.floor(key / 65536) - 32768) > far + size) this.drop(key, chunk)
     const wanted: [number, number, number][] = []
     for (let cz = Math.floor((z - far) / size); cz <= Math.floor((z + far) / size); cz++) {
       for (let cx = Math.floor((x - far) / size); cx <= Math.floor((x + far) / size); cx++) {
@@ -457,10 +479,12 @@ export class ChunkLayer {
       this.root.add(mesh)
       this.chunks.set(key, { mesh, stale: false })
     }
+    this.rescan = wanted.length > BUILDS_PER_FRAME
   }
 
   clear() {
     for (const [key, chunk] of this.chunks) this.drop(key, chunk)
+    this.rescan = true
   }
 
   private drop(key: number, chunk: Chunk) {

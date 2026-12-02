@@ -4,12 +4,14 @@
 //! - `terrain`: a tile's ground as a simplified mesh at a level of detail, with skirts.
 //! - `relief`: the map that shades it: normals and a baked tone, carried into the neighbours.
 //! - `ribbons`: what is draped on the ground: roads and car parks, rails, ski tracks.
+//! - `packed`: a soup in the browser renderer's vertex layout, ready to copy to the GPU.
 
 // The buildings follow the TypeScript they replaced loop for loop, indices and all.
 #[allow(clippy::needless_range_loop)]
 pub mod buildings;
 pub mod ground;
 pub mod lines;
+pub mod packed;
 pub mod relief;
 pub mod ribbons;
 pub mod terrain;

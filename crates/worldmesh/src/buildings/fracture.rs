@@ -4,16 +4,15 @@
 //! the corners round it pushed about in the wall's plane so it is ragged, not square; corners near a
 //! hole are darkened by soot. Ported from `client/src/render/lookfracture.ts`, which it replaced, to the bit.
 
-use std::collections::{HashMap, HashSet};
-
 use super::corners::{Run, WallRuns, ends_at};
 use super::details::{CHAR_RGB, CHIMNEY_RGB, DetailPaint, DetailQuad, PLANKS_RGB, STONE_RGB, details_of};
 use super::eaves::{EavePart, EaveStrip, eaves_of};
 use super::facade::{FLOOR_RGB, Facade, INSIDE_RGB, INTERIOR_SHADE, InsidePiece, facade_of, inner_of, inner_placed};
-use super::geom::{Key, P, Poly, Rgb, add, centre_of, cross, dot, edge_key, hash, key_of, normal_of, or_one, split, sub, unit};
+use super::geom::{FastMap, FastSet, Key, P, Poly, Rgb, add, centre_of, cross, dot, edge_key, hash, key_of, normal_of, or_one, split, sub, unit};
 use super::openings::{Opening, Paint, drawn, facing, opening_quads};
 use super::surface::{BRICK, PLAIN, PLANKS};
 use super::{BUILDING_BRIDGE, LookRange, Mesh, Style};
+use crate::packed::{Packed, Packer, Vertex};
 use crate::{js_hypot3, js_max, js_min};
 
 /// Side of a cell, centimetres (`CELL` in `shared::carve`), and its health against bullets (`CELL_HP`).
@@ -66,6 +65,49 @@ const SECTION_SHADE: f64 = 0.72;
 const SLICE_REACH: i64 = 2;
 /// A hair, metres: a face on a grid plane is taken to lie in the cell on one side of it.
 const ON_PLANE: f64 = 1e-4;
+
+/// Time spent in each stage of `Hurt::fracture`, for its bench (`fracture_bench.rs`); outside the tests
+/// a stage is only run.
+pub(crate) mod stages {
+    #[cfg(test)]
+    use std::{cell::RefCell, time::Duration, time::Instant};
+
+    #[cfg(test)]
+    thread_local! {
+        static SPENT: RefCell<Vec<(&'static str, Duration)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Runs `f`, adding its time to stage `name` in the tests.
+    #[inline(always)]
+    pub fn time<T>(#[allow(unused_variables)] name: &'static str, f: impl FnOnce() -> T) -> T {
+        #[cfg(test)]
+        {
+            let started = Instant::now();
+            let out = f();
+            let spent = started.elapsed();
+            SPENT.with(|s| {
+                let mut s = s.borrow_mut();
+                match s.iter_mut().find(|(n, _)| *n == name) {
+                    Some((_, total)) => *total += spent,
+                    None => s.push((name, spent)),
+                }
+            });
+            out
+        }
+        #[cfg(not(test))]
+        f()
+    }
+
+    #[cfg(test)]
+    pub fn reset() {
+        SPENT.with(|s| s.borrow_mut().clear());
+    }
+
+    #[cfg(test)]
+    pub fn take() -> Vec<(&'static str, Duration)> {
+        SPENT.with(|s| std::mem::take(&mut *s.borrow_mut()))
+    }
+}
 
 /// The patterns that are wood, that crack, and roofs laid in loose pieces.
 fn wooden(surface: u8) -> bool {
@@ -133,18 +175,37 @@ impl<'a> Grid<'a> {
     }
 }
 
-/// Things with a size, by the cells of a building's grid their boxes reach into (`Buckets`).
+/// Things with a size, by the cells of a building's grid their boxes reach into (`Buckets`): filed with
+/// `add`, then looked up with `at` once `finished`. The grid and a few cells round it are laid out flat,
+/// each cell's things in one run of a list; a thing reaching further out is kept in a map.
 struct Buckets {
-    cells: HashMap<i64, Vec<usize>>,
+    /// The first cell laid out flat, and how many along each axis.
+    lo: [i64; 3],
+    size: [i64; 3],
+    /// Each laid-out cell and a thing in it, as filed.
+    filed: Vec<(u32, usize)>,
+    /// Where each laid-out cell's run starts in `items`, and one past the last cell's.
+    starts: Vec<u32>,
+    items: Vec<usize>,
+    beyond: FastMap<[i64; 3], Vec<usize>>,
 }
 
+/// Cells round a building's grid laid out flat with it, for things that hang over it.
+const BUCKET_PAD: i64 = 3;
+
 impl Buckets {
-    fn new() -> Self {
-        Self { cells: HashMap::new() }
+    fn new(grid: &Grid) -> Self {
+        let d = grid.shell.dims;
+        Self { lo: [-BUCKET_PAD; 3], size: [0, 1, 2].map(|a| d[a] as i64 + 2 * BUCKET_PAD), filed: Vec::new(), starts: Vec::new(), items: Vec::new(), beyond: FastMap::default() }
     }
 
-    fn key(x: i64, y: i64, z: i64) -> i64 {
-        ((x + 4096) * 8192 + (y + 4096)) * 8192 + (z + 4096)
+    /// Where cell `c` is laid out, if it is.
+    fn flat(&self, c: [i64; 3]) -> Option<usize> {
+        let [x, y, z] = [0, 1, 2].map(|a| c[a] - self.lo[a]);
+        if x < 0 || y < 0 || z < 0 || x >= self.size[0] || y >= self.size[1] || z >= self.size[2] {
+            return None;
+        }
+        Some(((y * self.size[2] + z) * self.size[0] + x) as usize)
     }
 
     /// Files `item` under every cell the box round `points`, grown by `margin` metres, reaches into.
@@ -162,16 +223,48 @@ impl Buckets {
         for y in y0..=y1 {
             for z in z0..=z1 {
                 for x in x0..=x1 {
-                    self.cells.entry(Self::key(x, y, z)).or_default().push(item);
+                    match self.flat([x, y, z]) {
+                        Some(at) => self.filed.push((at as u32, item)),
+                        None => self.beyond.entry([x, y, z]).or_default().push(item),
+                    }
                 }
             }
         }
     }
 
+    /// The buckets with everything filed, ready to be looked in: each cell's things gathered into one run.
+    fn finished(mut self) -> Self {
+        if self.filed.is_empty() {
+            return self;
+        }
+        let cells = (self.size[0] * self.size[1] * self.size[2]) as usize;
+        let mut starts = vec![0u32; cells + 1];
+        for &(at, _) in &self.filed {
+            starts[at as usize + 1] += 1;
+        }
+        for k in 1..starts.len() {
+            starts[k] += starts[k - 1];
+        }
+        let mut next = starts.clone();
+        let mut items = vec![0; self.filed.len()];
+        for &(at, item) in &self.filed {
+            items[next[at as usize] as usize] = item;
+            next[at as usize] += 1;
+        }
+        self.filed = Vec::new();
+        self.starts = starts;
+        self.items = items;
+        self
+    }
+
     /// What was filed under the cell holding `p`.
     fn at(&self, grid: &Grid, p: P) -> &[usize] {
-        let [x, y, z] = grid.cell_of(p);
-        self.cells.get(&Self::key(x, y, z)).map_or(&[], |v| v.as_slice())
+        let c = grid.cell_of(p);
+        match self.flat(c) {
+            Some(at) if !self.starts.is_empty() => &self.items[self.starts[at] as usize..self.starts[at + 1] as usize],
+            Some(_) => &[],
+            None => self.beyond.get(&c).map_or(&[], |v| v.as_slice()),
+        }
     }
 }
 
@@ -262,6 +355,13 @@ struct Piece {
     inside: Option<u8>,
 }
 
+impl Piece {
+    /// A piece of this one's face: `poly`, facing as it does.
+    fn with(&self, poly: Poly) -> Piece {
+        Piece { poly, normal: self.normal, roof: self.roof, inside: self.inside }
+    }
+}
+
 /// A face of a facade as `slice` starts from it, and the cells its box reaches into grown by `SLICE_REACH`.
 struct Face {
     piece: Piece,
@@ -334,7 +434,7 @@ fn slice(faces: &[Face], grid: &Grid, near: &[[i64; 3]], cut: &dyn Fn(usize) -> 
             hi[a] = lo[a].max(grid.of(max - ON_PLANE, a));
         }
         if !close.any(lo.map(|v| v - SLICE_REACH), hi.map(|v| v + SLICE_REACH)) {
-            out.whole.push(if first { piece.clone() } else { Piece { poly, ..piece.clone() } });
+            out.whole.push(if first { piece.clone() } else { piece.with(poly) });
             return;
         }
         let mut axis = 0;
@@ -355,7 +455,7 @@ fn slice(faces: &[Face], grid: &Grid, near: &[[i64; 3]], cut: &dyn Fn(usize) -> 
             let at = [0, 1, 2].map(|a| grid.of(c[a] - piece.normal[a] * 0.01, a));
             let in_cut = grid.has(at) && cut(grid.id(at));
             let target = if in_cut || orphan(grid, at, cut) { &mut out.taken } else { &mut out.kept };
-            target.push(Piece { poly, ..piece.clone() });
+            target.push(piece.with(poly));
             return;
         }
         let k = ((lo[axis] + hi[axis] + 1) as f64 / 2.0).floor();
@@ -417,7 +517,10 @@ fn floor_standing(floor: &[Poly], grid: &Grid, removed: &[usize], gone: &[bool])
     }
     let shell = grid.shell;
     let gone_at: Vec<[i64; 3]> = removed.iter().map(|&id| shell.coords(id)).collect();
-    let mut columns: HashMap<(i64, i64), bool> = HashMap::new();
+    // Any height: a floor goes with the columns of cells round it.
+    let near = Near::new(&gone_at, 0);
+    let (low, high) = (-(1i64 << 40), 1i64 << 40);
+    let mut columns: FastMap<(i64, i64), bool> = FastMap::default();
     let mut column_stands = |x: i64, z: i64| -> bool {
         if let Some(&stands) = columns.get(&(x, z)) {
             return stands;
@@ -447,7 +550,7 @@ fn floor_standing(floor: &[Poly], grid: &Grid, removed: &[usize], gone: &[bool])
         let max = |a: usize| poly.iter().fold(f64::NEG_INFINITY, |m, p| js_max(m, p[a]));
         let lo = [grid.of(min(0), 0) - SLICE_REACH, grid.of(min(2), 2) - SLICE_REACH];
         let hi = [grid.of(max(0), 0) + SLICE_REACH, grid.of(max(2), 2) + SLICE_REACH];
-        if !gone_at.iter().any(|c| c[0] >= lo[0] && c[0] <= hi[0] && c[2] >= lo[1] && c[2] <= hi[1]) {
+        if !near.any([lo[0], low, lo[1]], [hi[0], high, hi[1]]) {
             out.push(poly.clone());
             continue;
         }
@@ -495,10 +598,11 @@ fn bordering(grid: &Grid, rims: Vec<Rim>, standing: &[Piece]) -> Vec<Rim> {
     if rims.is_empty() {
         return rims;
     }
-    let mut near = Buckets::new();
+    let mut near = Buckets::new(grid);
     for (k, piece) in standing.iter().enumerate() {
         near.add(grid, k, &piece.poly, 0.02);
     }
+    let near = near.finished();
     rims.into_iter()
         .filter(|Rim { a, b, .. }| {
             let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
@@ -530,7 +634,7 @@ fn bordering(grid: &Grid, rims: Vec<Rim>, standing: &[Piece]) -> Vec<Rim> {
 /// Where each corner round a hole is drawn, pushed about in its wall's plane.
 struct Place<'a> {
     grid: &'a Grid<'a>,
-    moved: HashMap<Key, P>,
+    moved: FastMap<Key, P>,
     corner_cells: Buckets,
 }
 
@@ -545,7 +649,7 @@ impl Place<'_> {
 
 /// The outline of `taken`, each side to be drawn with a wall's depth, and where each of its corners goes (`outline`).
 fn outline<'a>(grid: &'a Grid<'a>, taken: &[&Piece], all: &[&Piece], skip: &dyn Fn(P, P) -> bool) -> (Vec<Rim>, Place<'a>) {
-    let mut edges: HashMap<[Key; 2], u32> = HashMap::new();
+    let mut edges: FastMap<[Key; 2], u32> = FastMap::default();
     for piece in taken {
         let poly = &piece.poly;
         for i in 0..poly.len() {
@@ -563,10 +667,11 @@ fn outline<'a>(grid: &'a Grid<'a>, taken: &[&Piece], all: &[&Piece], skip: &dyn 
             }
         }
     }
-    let mut nearby = Buckets::new();
+    let mut nearby = Buckets::new(grid);
     for (k, &(a, b, _)) in loose.iter().enumerate() {
         nearby.add(grid, k, &[a, b], 0.02);
     }
+    let nearby = nearby.finished();
     let covered = |a: P, b: P, own: usize| {
         let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
         let d = unit(sub(b, a));
@@ -593,8 +698,8 @@ fn outline<'a>(grid: &'a Grid<'a>, taken: &[&Piece], all: &[&Piece], skip: &dyn 
         false
     };
     let mut rims = Vec::new();
-    let mut corners: HashSet<Key> = HashSet::new();
-    let mut corner_cells = Buckets::new();
+    let mut corners: FastSet<Key> = FastSet::default();
+    let mut corner_cells = Buckets::new(grid);
     for &(a, b, piece) in &loose {
         if covered(a, b, piece) {
             continue;
@@ -611,7 +716,8 @@ fn outline<'a>(grid: &'a Grid<'a>, taken: &[&Piece], all: &[&Piece], skip: &dyn 
         corners.insert(key_of(b));
         corner_cells.add(grid, 0, &[a, b], 0.01);
     }
-    let mut planes: HashMap<Key, Vec<P>> = HashMap::new();
+    let corner_cells = corner_cells.finished();
+    let mut planes: FastMap<Key, Vec<P>> = FastMap::default();
     for piece in all {
         for &p in &piece.poly {
             if corner_cells.at(grid, p).is_empty() {
@@ -628,7 +734,7 @@ fn outline<'a>(grid: &'a Grid<'a>, taken: &[&Piece], all: &[&Piece], skip: &dyn 
             }
         }
     }
-    let mut moved = HashMap::new();
+    let mut moved = FastMap::default();
     for (key, normals) in planes {
         if normals.len() != 1 {
             continue;
@@ -652,10 +758,11 @@ fn thin_pieces(grid: &Grid, pieces: &[&Piece], bridge: bool) -> Vec<bool> {
     if !bridge {
         return thin;
     }
-    let mut near = Buckets::new();
+    let mut near = Buckets::new(grid);
     for (k, piece) in pieces.iter().enumerate() {
         near.add(grid, k, &piece.poly, THIN);
     }
+    let near = near.finished();
     for (k, piece) in pieces.iter().enumerate() {
         let c = centre_of(&piece.poly);
         let n = piece.normal;
@@ -699,11 +806,53 @@ pub struct LookSoup {
     pub uvs: Vec<f32>,
 }
 
+impl LookSoup {
+    /// An empty soup with room for `vertices` corners.
+    fn with_room(vertices: usize) -> Self {
+        Self { positions: Vec::with_capacity(vertices * 3), colors: Vec::with_capacity(vertices * 3), custom: Vec::with_capacity(vertices * 4), uvs: Vec::with_capacity(vertices * 2) }
+    }
+}
+
+/// Where a redraw's triangles go as they are drawn: a soup's four arrays, or the renderer's vertices packed.
+trait Sink {
+    /// The polygon `corners` as a fan from its first corner.
+    fn fan(&mut self, corners: &[Vertex]);
+    /// Corners written so far.
+    fn corners(&self) -> usize;
+}
+
+impl Sink for LookSoup {
+    fn fan(&mut self, corners: &[Vertex]) {
+        for i in 1..corners.len().saturating_sub(1) {
+            for c in [&corners[0], &corners[i], &corners[i + 1]] {
+                self.positions.extend_from_slice(&c.position);
+                self.colors.extend_from_slice(&c.colour);
+                self.custom.extend_from_slice(&c.custom);
+                self.uvs.extend_from_slice(&c.uv);
+            }
+        }
+    }
+
+    fn corners(&self) -> usize {
+        self.positions.len() / 3
+    }
+}
+
+impl Sink for Packer {
+    fn fan(&mut self, corners: &[Vertex]) {
+        Packer::fan(self, corners);
+    }
+
+    fn corners(&self) -> usize {
+        self.len()
+    }
+}
+
 /// Soup being written (`Writer`).
 struct Writer<'a> {
     place: &'a dyn Fn(P) -> P,
     offset: P,
-    soup: LookSoup,
+    sink: &'a mut dyn Sink,
     run: Option<Run>,
     surface: u8,
     style: Style,
@@ -712,30 +861,43 @@ struct Writer<'a> {
 impl Writer<'_> {
     /// `poly` as a fan, each corner in `base` times what `tone` gives it; `placed` when its corners are where they go already.
     fn poly(&mut self, poly: &[P], base: Rgb, tone: Option<&dyn Fn(P) -> f64>, placed: bool) {
-        let at: Vec<P> = if placed { poly.to_vec() } else { poly.iter().map(|&p| (self.place)(p)).collect() };
-        let tones: Option<Vec<f64>> = tone.map(|tone| at.iter().map(|&p| tone(p)).collect());
-        let tone_at = |i: usize| tones.as_ref().map_or(1.0, |t| t[i]);
-        for i in 1..at.len().saturating_sub(1) {
-            self.corner(at[0], base, tone_at(0));
-            self.corner(at[i], base, tone_at(i));
-            self.corner(at[i + 1], base, tone_at(i + 1));
+        if poly.len() < 3 {
+            return;
         }
+        // Each corner worked out once, then handed on for each triangle of the fan it is in: on the stack
+        // for all but the rare long outline.
+        const ON_STACK: usize = 16;
+        let mut stack = [Vertex::default(); ON_STACK];
+        let mut heap = Vec::new();
+        let corners: &mut [Vertex] = if poly.len() <= ON_STACK {
+            &mut stack[..poly.len()]
+        } else {
+            heap.resize(poly.len(), Vertex::default());
+            &mut heap
+        };
+        for (corner, &p) in corners.iter_mut().zip(poly) {
+            let p = if placed { p } else { (self.place)(p) };
+            *corner = self.corner(p, base, tone.map_or(1.0, |tone| tone(p)));
+        }
+        self.sink.fan(corners);
     }
 
-    fn corner(&mut self, p: P, base: Rgb, tone: f64) {
+    /// A corner at `p` as the soup has it: its position, colour, pattern and corner boards' ends.
+    fn corner(&self, p: P, base: Rgb, tone: f64) -> Vertex {
         let o = self.offset;
-        self.soup.positions.extend([p[0] - o[0], p[1] - o[1], p[2] - o[2]].map(|v| v as f32));
-        self.soup.colors.extend([base[0] * tone, base[1] * tone, base[2] * tone].map(|v| v as f32));
+        let mut out = Vertex {
+            position: [p[0] - o[0], p[1] - o[1], p[2] - o[2]].map(|v| v as f32),
+            colour: [base[0] * tone, base[1] * tone, base[2] * tone].map(|v| v as f32),
+            ..Vertex::default()
+        };
         let run = if self.surface != 0 && self.style.corners > 0 { self.run } else { None };
-        if self.surface == 0 {
-            self.soup.custom.extend([0.0; 4]);
-        } else {
+        if self.surface != 0 {
             let pattern = if run.is_some() { self.surface + 16 * self.style.corners } else { self.surface };
-            self.soup.custom.extend([f64::from(pattern), self.style.seed, self.style.foot, self.style.plinth].map(|v| v as f32));
+            out.custom = [f64::from(pattern), self.style.seed, self.style.foot, self.style.plinth].map(|v| v as f32);
         }
         // A corner pushed about at a hole's edge says where it is now along the wall as it stood whole.
-        let ends = run.map_or([0.0, 0.0], |run| ends_at(&run, p[0], p[2]));
-        self.soup.uvs.extend(ends.map(|v| v as f32));
+        out.uv = run.map_or([0.0, 0.0], |run| ends_at(&run, p[0], p[2])).map(|v| v as f32);
+        out
     }
 
     /// The edges in `rims` given their depth, going in from the outer face, in the cross-section colour.
@@ -765,6 +927,8 @@ pub struct Hurt {
     eaves: Vec<EaveStrip>,
     details: Vec<DetailQuad>,
     shell: Cells,
+    /// Corners in its last redraw: the next one, a little bigger, is given room for as many up front.
+    drawn: std::sync::atomic::AtomicUsize,
 }
 
 /// What the facade, windows and details are worked out from: the building's own look, its range in it,
@@ -774,7 +938,7 @@ pub fn hurt(look: &Mesh, range: &LookRange, inside: Vec<InsidePiece>, shell: Cel
     let openings: Vec<Opening> = shared::windows::openings_exact(&look_cm, [range.first, range.walls, range.roof], range.kind, range.front, &range.yards).into_iter().map(Opening::from).collect();
     let facade = facade_of(look, range, &openings, inside);
     let details = details_of(look, range, &drawn(&openings, !facade.inside.is_empty()));
-    Hurt { kind: range.kind, eaves: eaves_of(look, range), facade, openings, details, shell }
+    Hurt { kind: range.kind, eaves: eaves_of(look, range), facade, openings, details, shell, drawn: Default::default() }
 }
 
 /// The section style when nothing more is known of it: no patterns, white frames and a brown door.
@@ -786,6 +950,27 @@ impl Hurt {
     /// The building as it stands with the cells `removed` gone and those in `dents` worn (cell, damage),
     /// in `wall` and `roof` (`lookFracture`). Faces far from any hole are drawn whole.
     pub fn fracture(&self, removed: &[usize], dents: &[(usize, f64)], wall: Rgb, roof: Rgb, style: &Style) -> LookSoup {
+        let mut soup = LookSoup::with_room(self.room());
+        self.draw(removed, dents, wall, roof, style, &mut soup);
+        soup
+    }
+
+    /// The same as `fracture`, written straight into the renderer's vertex layout with flat normals and
+    /// its bounds (`worldmesh::packed`), as the look worker hands it over.
+    pub fn fracture_packed(&self, removed: &[usize], dents: &[(usize, f64)], wall: Rgb, roof: Rgb, style: &Style) -> Packed {
+        let mut packer = Packer::with_room(self.room());
+        self.draw(removed, dents, wall, roof, style, &mut packer);
+        packer.finish()
+    }
+
+    /// Corners to make room for in a redraw: those of the last, and an eighth more for the hole to grow.
+    fn room(&self) -> usize {
+        let last = self.drawn.load(std::sync::atomic::Ordering::Relaxed);
+        last + last / 8
+    }
+
+    /// The redraw `fracture` gives, written into `sink`.
+    fn draw(&self, removed: &[usize], dents: &[(usize, f64)], wall: Rgb, roof: Rgb, style: &Style, sink: &mut dyn Sink) {
         let shell = &self.shell;
         let grid = Grid::new(shell);
         let count = shell.dims[0] * shell.dims[1] * shell.dims[2];
@@ -796,54 +981,79 @@ impl Hurt {
             }
         }
         let near: Vec<[i64; 3]> = removed.iter().map(|&id| shell.coords(id)).chain(dents.iter().map(|&(id, _)| shell.coords(id))).collect();
-        let faces = faces_of(&self.facade, &grid);
+        let faces = stages::time("faces", || faces_of(&self.facade, &grid));
         let cut = |id: usize| gone.get(id).copied().unwrap_or(false);
-        let sliced = slice(&faces, &grid, &near, &cut);
+        let sliced = stages::time("slice", || slice(&faces, &grid, &near, &cut));
         let bridge = self.kind == BUILDING_BRIDGE;
         // What stands in the rooms is drawn as it is cut, apart from the walls and roof.
         let shell_only = |pieces: &[Piece]| pieces.iter().filter(|p| p.inside.is_none()).cloned().collect::<Vec<Piece>>();
-        let (whole, kept, taken) = (shell_only(&sliced.whole), shell_only(&sliced.kept), shell_only(&sliced.taken));
+        let (whole, kept, taken) = stages::time("clone", || (shell_only(&sliced.whole), shell_only(&sliced.kept), shell_only(&sliced.taken)));
         let rooms: Vec<&Piece> = sliced.whole.iter().chain(&sliced.kept).filter(|p| p.inside.is_some()).collect();
         let all: Vec<&Piece> = whole.iter().chain(&kept).chain(&taken).collect();
-        let thin = thin_pieces(&grid, &all, bridge);
+        let thin = stages::time("thin", || thin_pieces(&grid, &all, bridge));
         let (thin_kept, thin_taken) = (&thin[whole.len()..whole.len() + kept.len()], &thin[whole.len() + kept.len()..]);
         let thick_taken: Vec<&Piece> = taken.iter().zip(thin_taken).filter(|(_, t)| !**t).map(|(p, _)| p).collect();
         let thick_kept_taken: Vec<&Piece> = kept.iter().zip(thin_kept).chain(taken.iter().zip(thin_taken)).filter(|(_, t)| !**t).map(|(p, _)| p).collect();
         let skip = window_edge(&self.openings);
-        let (rims, place) = outline(&grid, &thick_taken, &thick_kept_taken, &skip);
+        let (rims, place) = stages::time("outline", || outline(&grid, &thick_taken, &thick_kept_taken, &skip));
         // A house gone to its foot keeps the broken edge of its walls along the ground; a bridge has none.
         let rims = if bridge { bordering(&grid, rims, &kept) } else { rims };
         // Which cells have a gone cell within two of them: only a corner in one of those can be sooted.
         let [nx, ny, nz] = shell.dims;
         let mut sooty = vec![false; count];
-        for &id in removed {
-            let [x, y, z] = shell.coords(id);
-            for dy in -2..=2 {
-                for dz in -2..=2 {
-                    for dx in -2..=2 {
-                        let at = [x + dx, y + dy, z + dz];
-                        if grid.has(at) {
-                            sooty[grid.id(at)] = true;
+        stages::time("sooty", || {
+            for &id in removed {
+                let [x, y, z] = shell.coords(id);
+                for dy in -2..=2 {
+                    for dz in -2..=2 {
+                        for dx in -2..=2 {
+                            let at = [x + dx, y + dy, z + dz];
+                            if grid.has(at) {
+                                sooty[grid.id(at)] = true;
+                            }
                         }
                     }
                 }
             }
-        }
+        });
         let (cell, origin) = (grid.cell, grid.origin);
+        // For each cell, which of the five cells of its row from two before it to two after it are gone,
+        // a bit each from the first: what a corner's search for the nearest gone cell reads, a row at a time.
+        let mut rows = vec![0u8; count];
+        for y in 0..ny {
+            for z in 0..nz {
+                let row = (y * nz + z) * nx;
+                let at = |x: usize| u8::from(x < nx && gone[row + x]);
+                let mut mask = at(0) << 2 | at(1) << 3 | at(2) << 4;
+                for x in 0..nx {
+                    rows[row + x] = mask;
+                    mask = mask >> 1 | at(x + 3) << 4;
+                }
+            }
+        }
         // Soot and wear at a corner: by how near the nearest cell that is gone is.
         let shade = |p: P| -> f64 {
             let [gx, gy, gz] = grid.cell_of(p);
             if grid.has([gx, gy, gz]) && !sooty[grid.id([gx, gy, gz])] {
                 return 1.0;
             }
+            // The nearest gone cell's middle within two cells; on a tie, the first in rows of x, then z, then y.
             let (mut best, mut ex, mut ey, mut ez) = (f64::INFINITY, 0.0, 0.0, 0.0);
             for y in (gy - 2).max(0)..=(gy + 2).min(ny as i64 - 1) {
+                let dy = origin[1] + (y as f64 + 0.5) * cell - p[1];
                 for z in (gz - 2).max(0)..=(gz + 2).min(nz as i64 - 1) {
-                    for x in (gx - 2).max(0)..=(gx + 2).min(nx as i64 - 1) {
-                        if !gone[((y as usize) * nz + z as usize) * nx + x as usize] {
-                            continue;
-                        }
-                        let (dx, dy, dz) = (origin[0] + (x as f64 + 0.5) * cell - p[0], origin[1] + (y as f64 + 0.5) * cell - p[1], origin[2] + (z as f64 + 0.5) * cell - p[2]);
+                    let dz = origin[2] + (z as f64 + 0.5) * cell - p[2];
+                    let row = ((y as usize) * nz + z as usize) * nx;
+                    let mut mask = if gx >= 0 && gx < nx as i64 {
+                        rows[row + gx as usize]
+                    } else {
+                        // Beside the grid: its row worked out here.
+                        (0..5).filter(|&k| (0..nx as i64).contains(&(gx - 2 + k)) && gone[row + (gx - 2 + k) as usize]).fold(0u8, |m, k| m | 1 << k)
+                    };
+                    while mask != 0 {
+                        let k = i64::from(mask.trailing_zeros() as u8);
+                        mask &= mask - 1;
+                        let dx = origin[0] + ((gx - 2 + k) as f64 + 0.5) * cell - p[0];
                         let d = dx * dx + dy * dy + dz * dz;
                         if d < best {
                             (best, ex, ey, ez) = (d, dx, dy, dz);
@@ -860,74 +1070,86 @@ impl Hurt {
             1.0 - burn * (1.0 - SOOT)
         };
         let place_at = |p: P| place.at(p);
-        let mut out = Writer { place: &place_at, offset: [0.0; 3], soup: LookSoup::default(), run: None, surface: 0, style: *style };
+        let mut out = Writer { place: &place_at, offset: [0.0; 3], sink, run: None, surface: 0, style: *style };
         // The walls' runs are those of the house as it stood whole: a hole's edge is no corner.
         let runs = (style.corners > 0).then(|| WallRuns::new(&self.facade.walls));
         let run_of = |piece: &Piece| if piece.roof { None } else { runs.as_ref().and_then(|runs| runs.of(piece.normal, piece.poly[0])) };
         let paint_of = |piece: &Piece| if piece.roof { roof } else { wall };
-        for piece in &whole {
-            out.surface = if piece.roof { style.roof } else { style.wall };
-            out.run = run_of(piece);
-            out.poly(&piece.poly, paint_of(piece), None, true);
-        }
-        for (piece, &is_thin) in kept.iter().zip(thin_kept) {
-            out.surface = if piece.roof { style.roof } else { style.wall };
-            out.run = run_of(piece);
-            if is_thin {
+        stages::time("whole", || {
+            for piece in &whole {
+                out.surface = if piece.roof { style.roof } else { style.wall };
+                out.run = run_of(piece);
                 out.poly(&piece.poly, paint_of(piece), None, true);
-            } else {
-                out.poly(&piece.poly, paint_of(piece), Some(&shade), false);
             }
-        }
+        });
+        stages::time("kept", || {
+            for (piece, &is_thin) in kept.iter().zip(thin_kept) {
+                out.surface = if piece.roof { style.roof } else { style.wall };
+                out.run = run_of(piece);
+                if is_thin {
+                    out.poly(&piece.poly, paint_of(piece), None, true);
+                } else {
+                    out.poly(&piece.poly, paint_of(piece), Some(&shade), false);
+                }
+            }
+        });
         out.surface = 0;
         out.run = None;
         // The room inside: what stands, turned in a wall's thickness, dim, with the same ragged edge.
         let facade = &self.facade;
         let dim = |c: Rgb| c.map(|v| v * facade.shade);
-        if !bridge {
-            for piece in &whole {
-                out.poly(&inner_of(&piece.poly, piece.normal, Some(&facade.inset)), dim(paint_of(piece)), Some(&shade), true);
+        stages::time("inner", || {
+            if !bridge {
+                for piece in &whole {
+                    out.poly(&inner_of(&piece.poly, piece.normal, Some(&facade.inset)), dim(paint_of(piece)), Some(&shade), true);
+                }
             }
-        }
-        for (piece, &is_thin) in kept.iter().zip(thin_kept) {
-            if !is_thin {
-                out.poly(&inner_placed(&piece.poly, piece.normal, Some(&facade.inset), &place_at), dim(paint_of(piece)), Some(&shade), true);
+            for (piece, &is_thin) in kept.iter().zip(thin_kept) {
+                if !is_thin {
+                    out.poly(&inner_placed(&piece.poly, piece.normal, Some(&facade.inset), &place_at), dim(paint_of(piece)), Some(&shade), true);
+                }
             }
-        }
-        for poly in floor_standing(&facade.floor, &grid, removed, &gone) {
-            out.poly(&poly, FLOOR_RGB, None, true);
-        }
-        for piece in &rooms {
-            out.poly(&piece.poly, INSIDE_RGB.get(piece.inside.unwrap_or(0) as usize).copied().unwrap_or(FLOOR_RGB), Some(&shade), true);
-        }
-        out.rims(&rims, wall, roof, Some(&shade));
+        });
+        stages::time("floor", || {
+            for poly in floor_standing(&facade.floor, &grid, removed, &gone) {
+                out.poly(&poly, FLOOR_RGB, None, true);
+            }
+        });
+        stages::time("rooms", || {
+            for piece in &rooms {
+                out.poly(&piece.poly, INSIDE_RGB.get(piece.inside.unwrap_or(0) as usize).copied().unwrap_or(FLOOR_RGB), Some(&shade), true);
+            }
+        });
+        stages::time("rims", || out.rims(&rims, wall, roof, Some(&shade)));
         // The roof's overhang, each strip while the roof it hangs from still stands.
-        for strip in &self.eaves {
-            let at = grid.cell_of(strip.anchor());
-            if grid.has(at) && cut(grid.id(at)) {
-                continue;
+        stages::time("eaves", || {
+            for strip in &self.eaves {
+                let at = grid.cell_of(strip.anchor());
+                if grid.has(at) && cut(grid.id(at)) {
+                    continue;
+                }
+                for &(corners, part) in &strip.quads {
+                    out.surface = if part == EavePart::Top { style.roof } else { 0 };
+                    let rgb = match part {
+                        EavePart::Top => roof,
+                        EavePart::Soffit => trimmed(Paint::Soffit, style),
+                        _ => trimmed(Paint::Frame, style),
+                    };
+                    out.poly(&corners, rgb, Some(&shade), true);
+                }
             }
-            for &(corners, part) in &strip.quads {
-                out.surface = if part == EavePart::Top { style.roof } else { 0 };
-                let rgb = match part {
-                    EavePart::Top => roof,
-                    EavePart::Soffit => trimmed(Paint::Soffit, style),
-                    _ => trimmed(Paint::Frame, style),
-                };
-                out.poly(&corners, rgb, Some(&shade), true);
-            }
-        }
+        });
         out.surface = 0;
         // Whether `p` lies on what stands of a wall facing `normal`: within one of its pieces, in their plane.
         let standing_pieces: Vec<&Piece> = whole.iter().chain(&kept).collect();
         let standing = std::cell::OnceCell::new();
         let on_wall = |p: P, normal: P| -> bool {
             let buckets = standing.get_or_init(|| {
-                let mut b = Buckets::new();
+                let mut b = Buckets::new(&grid);
                 for (k, piece) in standing_pieces.iter().enumerate() {
                     b.add(&grid, k, &piece.poly, 0.035);
                 }
-                b
+                b.finished()
             });
             buckets.at(&grid, p).iter().any(|&k| {
                 let poly = &standing_pieces[k].poly;
@@ -953,54 +1175,60 @@ impl Hurt {
                 true
             })
         };
-        edge_detail(&mut out, &rims, style, wall, roof, &on_wall, bridge);
+        stages::time("edges", || edge_detail(&mut out, &rims, style, wall, roof, &on_wall, bridge));
         // Chips where rounds struck: a few ragged marks on the wall in each worn cell, more as it wears.
-        if !dents.is_empty() {
-            let mut in_cell: HashMap<usize, &Piece> = HashMap::new();
-            for piece in &kept {
-                let mut c = [0.0; 3];
-                let n = piece.poly.len() as f64;
-                for p in &piece.poly {
-                    for a in 0..3 {
-                        c[a] += p[a] / n;
+        stages::time("chips", || {
+            if !dents.is_empty() {
+                let mut in_cell: FastMap<usize, &Piece> = FastMap::default();
+                for piece in &kept {
+                    let mut c = [0.0; 3];
+                    let n = piece.poly.len() as f64;
+                    for p in &piece.poly {
+                        for a in 0..3 {
+                            c[a] += p[a] / n;
+                        }
+                    }
+                    let at = [0, 1, 2].map(|a| grid.of(c[a] - piece.normal[a] * 0.01, a));
+                    if !grid.has(at) {
+                        continue;
+                    }
+                    let id = grid.id(at);
+                    if dents.iter().any(|&(d, _)| d == id) {
+                        in_cell.entry(id).or_insert(piece);
                     }
                 }
-                let at = [0, 1, 2].map(|a| grid.of(c[a] - piece.normal[a] * 0.01, a));
-                if !grid.has(at) {
+                for &(id, damage) in dents {
+                    let Some(piece) = in_cell.get(&id) else { continue };
+                    chips(&mut out, piece, id, CHIPS.min(((damage / CELL_HP) * CHIPS).ceil()) as usize, paint_of(piece));
+                }
+            }
+        });
+        // Windows and doors, but only those with wall still standing round them: a frame does not hang in the air.
+        stages::time("openings", || {
+            let furnished = !facade.inside.is_empty();
+            let framed: Vec<Opening> = if removed.is_empty() { self.openings.clone() } else { self.openings.iter().copied().filter(|o| stands(&grid, &gone, o)).collect() };
+            opening_quads(&drawn(&framed, furnished), |corners, paint, _normal, masonry| out.poly(&corners, if masonry { wall } else { trimmed(paint, style) }, Some(&shade), true));
+        });
+        // The chimney and porch, each while the cell it stands on stands, and has something to hang from.
+        stages::time("details", || {
+            for quad in &self.details {
+                let at = grid.cell_of(quad.anchor);
+                if (grid.has(at) && cut(grid.id(at))) || orphan(&grid, at, &cut) {
                     continue;
                 }
-                let id = grid.id(at);
-                if dents.iter().any(|&(d, _)| d == id) {
-                    in_cell.entry(id).or_insert(piece);
-                }
+                let (paint, surface) = match quad.paint {
+                    DetailPaint::Chimney => (Paint::Rgb(CHIMNEY_RGB), BRICK),
+                    DetailPaint::Roof => (Paint::Rgb(roof), style.roof),
+                    DetailPaint::Planks => (Paint::Rgb(PLANKS_RGB), PLANKS),
+                    DetailPaint::Stone => (Paint::Rgb(STONE_RGB), PLAIN),
+                    DetailPaint::Char => (Paint::Rgb(CHAR_RGB), PLAIN),
+                    DetailPaint::Trim => (Paint::Frame, PLAIN),
+                };
+                out.surface = surface;
+                out.poly(&facing(quad.corners, quad.normal), trimmed(paint, style), Some(&shade), true);
             }
-            for &(id, damage) in dents {
-                let Some(piece) = in_cell.get(&id) else { continue };
-                chips(&mut out, piece, id, CHIPS.min(((damage / CELL_HP) * CHIPS).ceil()) as usize, paint_of(piece));
-            }
-        }
-        // Windows and doors, but only those with wall still standing round them: a frame does not hang in the air.
-        let furnished = !facade.inside.is_empty();
-        let framed: Vec<Opening> = if removed.is_empty() { self.openings.clone() } else { self.openings.iter().copied().filter(|o| stands(&grid, &gone, o)).collect() };
-        opening_quads(&drawn(&framed, furnished), |corners, paint, _normal, masonry| out.poly(&corners, if masonry { wall } else { trimmed(paint, style) }, Some(&shade), true));
-        // The chimney and porch, each while the cell it stands on stands, and has something to hang from.
-        for quad in &self.details {
-            let at = grid.cell_of(quad.anchor);
-            if (grid.has(at) && cut(grid.id(at))) || orphan(&grid, at, &cut) {
-                continue;
-            }
-            let (paint, surface) = match quad.paint {
-                DetailPaint::Chimney => (Paint::Rgb(CHIMNEY_RGB), BRICK),
-                DetailPaint::Roof => (Paint::Rgb(roof), style.roof),
-                DetailPaint::Planks => (Paint::Rgb(PLANKS_RGB), PLANKS),
-                DetailPaint::Stone => (Paint::Rgb(STONE_RGB), PLAIN),
-                DetailPaint::Char => (Paint::Rgb(CHAR_RGB), PLAIN),
-                DetailPaint::Trim => (Paint::Frame, PLAIN),
-            };
-            out.surface = surface;
-            out.poly(&facing(quad.corners, quad.normal), trimmed(paint, style), Some(&shade), true);
-        }
-        out.soup
+        });
+        self.drawn.store(out.sink.corners(), std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Whether opening `index` (in the order `shared::windows` places them) still stands with the cells
@@ -1044,7 +1272,8 @@ impl Hurt {
         let (rims, place) = outline(&grid, &thick_taken, &thick_all, &skip);
         let rims = if bridge { bordering(&grid, rims, &kept) } else { rims };
         let place_at = |p: P| place.at(p);
-        let mut out = Writer { place: &place_at, offset: pivot, soup: LookSoup::default(), run: None, surface: 0, style: plain_style() };
+        let mut soup = LookSoup::default();
+        let mut out = Writer { place: &place_at, offset: pivot, sink: &mut soup, run: None, surface: 0, style: plain_style() };
         // The floors and walls of its rooms that were in those cells go with it.
         for piece in sliced.taken.iter().filter(|p| p.inside.is_some()) {
             out.poly(&piece.poly, INSIDE_RGB.get(piece.inside.unwrap_or(0) as usize).copied().unwrap_or(FLOOR_RGB), None, true);
@@ -1073,7 +1302,7 @@ impl Hurt {
                 out.poly(&corners, rgb, None, true);
             }
         }
-        out.soup
+        soup
     }
 }
 

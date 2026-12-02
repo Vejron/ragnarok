@@ -3,17 +3,21 @@
 //
 //   DEMOLITION_OUT=/tmp/cuts.json RAGNAROK_WORLD=$PWD/worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture demolition_cost
 //   BENCH=1 BENCH_WORLD=../worlds/home BENCH_CUTS=/tmp/cuts.json npx vitest run destruction.bench --silent=false
-import { existsSync, readFileSync } from 'node:fs'
+//
+// `BENCH_DUMP=/tmp/looks.json` also writes what the look worker was told and asked, for the Rust's own
+// bench of the redraw (`fracture_cost` in `crates/worldmesh/src/buildings/fracture_bench.rs`).
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { it } from 'vitest'
-import { Vector3 } from '@ragnarok/engine'
+import { Geometry, Vector3 } from '@ragnarok/engine'
 import { decodeManifest, decodeTile } from '@/world'
 import { ClientSim } from '@/sim/wasm/sim'
 import { BuildingDamage } from '@/render/damage'
 import { Glazing } from '@/render/glazing'
 import { Debris } from '@/render/debris'
 import { buildTile } from '@/render/world'
-import { hurtBuilding, lookFracture } from '@/render/hurtlook'
+import { fractured, hurtBuilding, lookFracture } from '@/render/hurtlook'
+import { pack, type Packable } from '@/render/packing'
 import type { HurtBuilding } from '@/sim/wasm/sim'
 import { shellOf } from '@/sim/carve'
 import { buildingColors, buildingSurfaces } from '@/render/buildingmesh'
@@ -58,12 +62,33 @@ it.skipIf(!process.env.BENCH || !existsSync(cutsFile) || !existsSync(resolve(roo
   // thread's share (a redraw, and the sections cut out with it), and answers when the main thread next yields.
   let source: LookSource | null = null
   let built: HurtBuilding | null = null
+  const asked: LookAsk[] = []
+  let checked = 0
   damage.looks = {
     draw: (_: string, from: () => LookSource, ask: LookAsk) => {
       source ??= from()
       built ??= hurtBuilding(source.slice, source.shell)
+      asked.push(structuredClone(ask))
       const label = ask.sections.length ? 'look worker: redraw and sections' : 'look worker: redraw alone'
-      return Promise.resolve(time(label, () => drawLook(built!, ask)))
+      // As the worker does: redrawn and packed, then its sections packed before they are handed over.
+      const drawn = time(label, () => {
+        const drawn = drawLook(built!, ask)
+        pack(drawn)
+        for (const section of drawn.sections) pack(section)
+        return drawn
+      })
+      if (process.env.CHECK_PACKED) {
+        const dents = new Map<number, number>()
+        for (let i = 0; i < ask.dents.length; i += 2) dents.set(ask.dents[i]!, ask.dents[i + 1]!)
+        const soup = fractured(built!, ask.removed, dents, ask.wall, ask.roof, ask.surfaces)
+        const geometry = new Geometry({ positions: soup.positions })
+        geometry.computeNormals()
+        const engine: Packable = pack({ positions: soup.positions, colors: soup.colors, normals: geometry.normals!, custom: soup.custom, uvs: soup.uvs })
+        const [a, b] = [new Uint8Array(drawn.packed!), new Uint8Array(engine.packed!)]
+        if (a.length !== b.length || a.some((v, i) => v !== b[i]) || JSON.stringify(drawn.bounds) !== JSON.stringify(geometry.bounds)) throw new Error('packed in Rust differs')
+        checked++
+      }
+      return Promise.resolve(drawn)
     },
     heap: () => new Promise(() => {}),
     dispose: () => {},
@@ -104,6 +129,20 @@ it.skipIf(!process.env.BENCH || !existsSync(cutsFile) || !existsSync(resolve(roo
   const { wall, roof } = buildingColors(tile, index, 0)
   for (let i = 0; i < 3; i++) time('lookFracture (worker)', () => lookFracture(tile.look!, range, shell, removed, new Map(), rgb(wall), rgb(roof), buildingSurfaces(tile, index, 0)))
 
+  if (process.env.BENCH_DUMP && source) {
+    const { slice, shell } = source as LookSource
+    const list = (a: ArrayLike<number>) => Array.from(a)
+    const dump = {
+      vertices: list(slice.look.vertices),
+      triangles: list(slice.look.triangles),
+      range: { walls: slice.range.walls, roof: slice.range.roof, kind: slice.range.kind, front: slice.range.front, footprint: list(slice.range.footprint), yards: list(slice.range.yards), inside: list(slice.range.inside) },
+      shell: { origin: list(shell.origin), dims: list(shell.dims), solid: list(shell.solid), roof: list(shell.roof) },
+      asks: (asked as LookAsk[]).map((a) => ({ removed: list(a.removed), dents: list(a.dents), wall: a.wall, roof: a.roof, surfaces: a.surfaces, sections: a.sections.map((s) => ({ cells: list(s.cells), pivot: s.pivot })) })),
+    }
+    writeFileSync(process.env.BENCH_DUMP, JSON.stringify(dump))
+    console.log(`wrote ${asked.length} asks to ${process.env.BENCH_DUMP}`)
+  }
+  if (checked) console.log(`packed in Rust as in the engine, to the byte: ${checked} redraws`)
   const summary = (values: number[]) => {
     const sorted = [...values].sort((a, b) => a - b)
     const total = values.reduce((a, b) => a + b, 0)

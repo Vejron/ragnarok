@@ -1,6 +1,9 @@
 //! Small geometry helpers for drawing buildings from their looks: windows, eaves, glass and the
 //! walls' inner faces. Ported from `client/src/render/geom.ts` to the bit.
 
+use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
+
 use crate::{js_hypot3, js_round};
 
 /// A point, metres.
@@ -10,7 +13,45 @@ pub type Poly = Vec<P>;
 /// A linear colour.
 pub type Rgb = [f64; 3];
 
-const EPS: f64 = 1e-4;
+/// How near a plane a point counts as on it, metres.
+pub const EPS: f64 = 1e-4;
+
+/// A fast hash for the small integer keys of the meshing (cells, corners in millimetres, a vertex's
+/// bits), Fx's: the standard one is built to stand up to chosen keys, and was a tenth of a redraw. What a map is read
+/// back in never depends on the hash, so the drawing is the same.
+#[derive(Default, Clone, Copy)]
+pub struct Fx(u64);
+
+impl Hasher for Fx {
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut word = [0u8; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u64(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+
+    fn write_i64(&mut self, v: i64) {
+        self.write_u64(v as u64);
+    }
+
+    fn write_usize(&mut self, v: usize) {
+        self.write_u64(v as u64);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+/// A map hashed with `Fx`.
+pub type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
+/// A set hashed with `Fx`.
+pub type FastSet<K> = HashSet<K, BuildHasherDefault<Fx>>;
 
 /// FNV-1a's step over the two words of `v`'s bits, `-0` taken as `0`.
 fn mix(h: u32, v: f64) -> u32 {
@@ -96,7 +137,8 @@ pub fn lerp(a: P, b: P, t: f64) -> P {
 
 /// `poly` cut by the plane `axis = at` into the part below and the part above; either may be empty (`split`).
 pub fn split(poly: &[P], axis: usize, at: f64) -> (Poly, Poly) {
-    let (mut below, mut above) = (Vec::new(), Vec::new());
+    // A plane adds at most two corners to a convex piece, so neither side grows past this.
+    let (mut below, mut above) = (Vec::with_capacity(poly.len() + 2), Vec::with_capacity(poly.len() + 2));
     let side = |p: P| {
         if p[axis] - at > EPS {
             1

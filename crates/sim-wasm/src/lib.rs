@@ -1392,6 +1392,24 @@ impl LookSoup {
     }
 }
 
+/// A hurt building's redraw packed in the renderer's vertex layout with flat normals
+/// (`worldmesh::packed`), and the sphere round it: its vertices taken once.
+#[wasm_bindgen]
+pub struct PackedLook(worldmesh::packed::Packed);
+
+#[wasm_bindgen]
+impl PackedLook {
+    #[wasm_bindgen(js_name = takeVertices)]
+    pub fn take_vertices(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.0.vertices)
+    }
+
+    /// The sphere round the vertices, `x, y, z, radius` (metres).
+    pub fn bounds(&self) -> Vec<f64> {
+        self.0.bounds.to_vec()
+    }
+}
+
 /// A building's style from the twelve numbers after its colours in `building_styles`.
 fn style_of(style: &[f64]) -> worldmesh::buildings::Style {
     let at = |k: usize| style.get(k).copied().unwrap_or(0.0);
@@ -1432,6 +1450,14 @@ impl HurtBuilding {
         let removed: Vec<usize> = removed.iter().map(|&id| id as usize).collect();
         let dents: Vec<(usize, f64)> = dents.chunks_exact(2).map(|d| (d[0] as usize, d[1])).collect();
         LookSoup(self.0.fracture(&removed, &dents, rgb(wall), rgb(roof), &style_of(style)))
+    }
+
+    /// `fracture`, written straight into the renderer's vertex layout: what the look worker hands over.
+    #[wasm_bindgen(js_name = fracturePacked)]
+    pub fn fracture_packed(&self, removed: &[u32], dents: &[f64], wall: &[f64], roof: &[f64], style: &[f64]) -> PackedLook {
+        let removed: Vec<usize> = removed.iter().map(|&id| id as usize).collect();
+        let dents: Vec<(usize, f64)> = dents.chunks_exact(2).map(|d| (d[0] as usize, d[1])).collect();
+        PackedLook(self.0.fracture_packed(&removed, &dents, rgb(wall), rgb(roof), &style_of(style)))
     }
 
     /// Whether opening `index` still stands with the cells `removed` gone (`openingStands` mirrors it).

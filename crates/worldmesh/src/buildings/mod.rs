@@ -9,6 +9,8 @@ pub mod details;
 pub mod eaves;
 pub mod facade;
 pub mod fracture;
+#[cfg(test)]
+mod fracture_bench;
 pub mod geom;
 pub mod glass;
 pub mod openings;
@@ -26,7 +28,7 @@ use corners::{Run, WallRuns, ends_at};
 use details::{CHAR_RGB, CHIMNEY_RGB, DetailPaint, PLANKS_RGB, STONE_RGB, detail_triangles, details_of};
 use eaves::{EavePart, eave_triangles, eaves_of};
 use facade::{FLOOR_RGB, Facade, INSIDE_RGB, facade_of, inner_of, inside_of};
-use geom::{P, Rgb, normal_of};
+use geom::{FastMap, P, Rgb, normal_of};
 use glass::{Dressing, GlassMesh, glass_mesh};
 use openings::{DOOR_RGB, FRAME_RGB, Opening, Paint, drawn, facing, opening_quads, opening_triangles};
 
@@ -636,7 +638,7 @@ impl Soup {
         let mut indices = vec![0u32; count];
         let mut share = |from: usize, to: usize, mesh: &mut BuildingMesh| -> u32 {
             let first = (mesh.positions.len() / 3) as u32;
-            let mut seen: HashMap<[u32; 15], u32> = HashMap::with_capacity(to - from);
+            let mut seen: FastMap<[u32; 15], u32> = FastMap::with_capacity_and_hasher(to - from, Default::default());
             for v in from..to {
                 let mut key = [0u32; 15];
                 for k in 0..3 {

@@ -167,6 +167,11 @@ export interface Growth {
   simpleHeadLevels: readonly (readonly [number, number])[]
   /** Where it grows on a tile. */
   mask(tile: TileData, x0: number, z0: number, size: number, ground: TileGround | null): PackedGrassMask
+  /**
+   * Whether it can grow on ground of this `shade` (1 and up) at all: false only where `plant` gives
+   * null for every draw, so a chunk over ground of no such shade is skipped without drawing its blades.
+   */
+  plantsOn(shade: number): boolean
   /** The blade at `(x, z)` on ground of this `shade`, or null for none. `height` (0.3 to 0.7, mostly low), `tone` (0.85 to 1.15) and `chance` (0 to 1) are the blade's own draws. */
   plant(x: number, z: number, shade: number, height: number, tone: number, chance: number): Planted | null
 }
@@ -230,6 +235,8 @@ export const SEDGE: Growth = {
   headLevels: [[0, 0.4], [0.82, 1.7]],
   simpleHeadLevels: [[0, 0.5]],
   mask: (tile, x0, z0, size, ground) => grassMask(tile, x0, z0, size, ground),
+  // Only the marsh's wet ground: dry ground's grass is the turf's.
+  plantsOn: (shade) => (PALETTE_WET[shade] ?? 0) > 0,
   plant(x, z, shade, height, tone, chance) {
     const wet = PALETTE_WET[shade] ?? 0
     if (wet > 0) return sedge(x, z, wet, chance, height, (tone - 0.85) / 0.3)
@@ -273,6 +280,7 @@ export const WHEAT: Growth = {
   headLevels: [[0, 0.75], [0.72, 1]],
   simpleHeadLevels: [[0, 0.9]],
   mask: (tile, x0, z0, size) => packMask(cropMask(tile.crops, x0, z0, size)),
+  plantsOn: () => true,
   plant: (_x, _z, _shade, _height, tone) => ({ height: CROP_HEIGHT * (0.9 + ((tone - 0.85) / 0.3) * 0.2), head: true, tuft: false }),
 }
 
@@ -290,9 +298,11 @@ export const STUBBLE: Growth = {
  * The blades of chunk `(cx, cz)`: `share` (0..1) of the `perMetre` a square metre a full chunk has.
  * A smaller share is the first blades of a larger one, so a chunk that is rebuilt with more keeps the
  * blades it had. `shadeAt` is the mask (0 where nothing grows), `heightAt` the ground (null where it is
- * not loaded).
+ * not loaded). `clearAt`, when given, is what else keeps a blade from growing where the mask has it (a
+ * crater, a rock, a road's edge): it is the dearest to ask, so it is asked last, of blades the growth
+ * would plant.
  */
-export function chunkBlades(cx: number, cz: number, perMetre: number, share: number, shadeAt: (x: number, z: number) => number, heightAt: (x: number, z: number) => number | null, growth: Growth = SEDGE): Blade[] {
+export function chunkBlades(cx: number, cz: number, perMetre: number, share: number, shadeAt: (x: number, z: number) => number, heightAt: (x: number, z: number) => number | null, growth: Growth = SEDGE, clearAt?: (x: number, z: number) => boolean): Blade[] {
   const next = random(Math.imul(cx, 0x9e3779b1) ^ Math.imul(cz, 0x85ebca77) ^ 0x2545f491)
   const total = Math.round(perMetre * GRASS_CHUNK * GRASS_CHUNK)
   const count = Math.min(total, Math.ceil(total * share))
@@ -309,6 +319,7 @@ export function chunkBlades(cx: number, cz: number, perMetre: number, share: num
     if (shade === 0) continue
     const planted = growth.plant(x, z, shade, height, tone, chance)
     if (!planted) continue
+    if (clearAt && !clearAt(x, z)) continue
     const grown = planted.height
     const y = heightAt(x, z)
     if (y === null) continue
@@ -623,6 +634,8 @@ export class Grass {
   readonly root = new Group()
   private readonly material: ShaderMaterial
   private readonly masks = new Map<number, PackedGrassMask>()
+  /** Which shades each tile's mask holds anywhere, a bit each (`1 << shade`). */
+  private readonly shadesHeld = new Map<number, number>()
   /** Each tile's stony ground (`TileData.stones`), where the grass thins out between the stones. */
   private readonly stones = new Map<number, Uint8Array>()
   private readonly chunks = new Map<number, Chunk>()
@@ -667,8 +680,12 @@ export class Grass {
     const x0 = -this.halfExtent + ref.col * this.tileSize
     const z0 = -this.halfExtent + ref.row * this.tileSize
     this.rescan = true
-    this.masks.set(this.tileKey(ref.col, ref.row), mask ?? this.growth.mask(tile, x0, z0, this.tileSize, ground))
     const tileKey = this.tileKey(ref.col, ref.row)
+    const made = mask ?? this.growth.mask(tile, x0, z0, this.tileSize, ground)
+    this.masks.set(tileKey, made)
+    let held = 0
+    for (const shade of made.shades) held |= 1 << shade
+    this.shadesHeld.set(tileKey, held)
     if (tile.stones) this.stones.set(tileKey, tile.stones)
     else this.stones.delete(tileKey)
     this.dropRocks(tileKey)
@@ -703,6 +720,7 @@ export class Grass {
   removeTile(ref: Pick<TileRef, 'col' | 'row'>) {
     this.rescan = true
     this.masks.delete(this.tileKey(ref.col, ref.row))
+    this.shadesHeld.delete(this.tileKey(ref.col, ref.row))
     this.dropRocks(this.tileKey(ref.col, ref.row))
     this.stones.delete(this.tileKey(ref.col, ref.row))
     this.dropOver(-this.halfExtent + ref.col * this.tileSize, -this.halfExtent + ref.row * this.tileSize)
@@ -731,6 +749,21 @@ export class Grass {
     const grid = Math.max(1, Math.ceil((2 * this.halfExtent) / this.tileSize))
     const cell = (v: number) => Math.min(Math.max(Math.floor((v + this.halfExtent) / this.tileSize), 0), grid - 1)
     return this.masks.get(this.tileKey(cell(x), cell(z)))
+  }
+
+  /**
+   * Whether anything of the growth can grow in chunk `(cx, cz)`: whether a tile under it holds a shade
+   * the growth plants on. Its blades stand from its low corner up to its high one, that included.
+   */
+  private mightGrow(cx: number, cz: number): boolean {
+    const grid = Math.max(1, Math.ceil((2 * this.halfExtent) / this.tileSize))
+    const cell = (v: number) => Math.min(Math.max(Math.floor((v + this.halfExtent) / this.tileSize), 0), grid - 1)
+    let held = 0
+    for (let row = cell(cz * GRASS_CHUNK); row <= cell((cz + 1) * GRASS_CHUNK); row++) {
+      for (let col = cell(cx * GRASS_CHUNK); col <= cell((cx + 1) * GRASS_CHUNK); col++) held |= this.shadesHeld.get(this.tileKey(col, row)) ?? 0
+    }
+    for (let shade = 1; held >> shade; shade++) if ((held >> shade) & 1 && this.growth.plantsOn(shade)) return true
+    return false
   }
 
   /** 0 where no grass grows (or the tile is not loaded), else the colour to grow it in. */
@@ -894,7 +927,10 @@ export class Grass {
       if (built > 0 && performance.now() - start >= BUILD_MS) break
       built++
       const key = chunkKey(cx, cz)
-      const blades = chunkBlades(cx, cz, density.perMetre, share, (bx, bz) => this.growsAt(bx, bz), this.heightAt, this.growth)
+      // The mask first, then what the growth plants, and only then the craters, rocks and edges
+      // (`growsAt`). The marsh's sedge plants nothing on dry ground, which is most of a meadow: a chunk
+      // over tiles with no marsh at all is not drawn blade by blade.
+      const blades = this.mightGrow(cx, cz) ? chunkBlades(cx, cz, density.perMetre, share, (bx, bz) => this.shadeAt(bx, bz), this.heightAt, this.growth, (bx, bz) => this.growsAt(bx, bz) !== 0) : []
       const geometry = bladeGeometry(blades, share <= this.growth.simpleShare, this.growth)
       // A megabyte a chunk that nothing reads again: a chunk that changes is built anew.
       geometry.uploadOnce = true

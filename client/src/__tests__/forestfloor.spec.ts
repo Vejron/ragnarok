@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Mesh } from '@ragnarok/engine'
 import { FLOOR_HEATH, FLOOR_LEAF, FLOOR_MIXED, FLOOR_MOSS, woodsOf } from '@/render/forest'
-import { FLOOR_FULL, FLOOR_LITE, FloorBuilder, ForestFloor, addFern, addStone, addStump, driftsAt } from '@/render/forestfloor'
+import { ChunkLayer, FLOOR_FULL, FLOOR_LITE, FloorBuilder, ForestFloor, addFern, addStone, addStump, driftsAt } from '@/render/forestfloor'
 import { random } from '@/render/grass'
 import { TurfField } from '@/render/turf'
 import { FLOOR_SHADES, grassMask, packedShadeAt } from '@/render/grassmask'
@@ -140,5 +140,30 @@ describe('the forest floor', () => {
     floor.dent(cx!, cz!, 6)
     for (let frame = 0; frame < 200; frame++) floor.update(0, 0)
     expect(vertices(floor.root.children[1]!).every(([ax, , az]) => Math.hypot(ax! - cx!, az! - cz!) > 5)).toBe(true)
+  })
+})
+
+describe('a layer of chunks', () => {
+  it('builds again only the chunk that went stale, and those the camera comes in reach of', () => {
+    const built: string[] = []
+    const layer = new ChunkLayer('test', 8, (cx, cz) => {
+      built.push(`${cx},${cz}`)
+      return null
+    })
+    // Every chunk within 10 m, two a frame, until all are built.
+    for (let frame = 0; frame < 40; frame++) layer.update(4, 4, 10)
+    const all = built.length
+    expect(all).toBeGreaterThan(4)
+    // Standing still, or a few centimetres off: nothing is built again.
+    for (let frame = 0; frame < 10; frame++) layer.update(4.1, 3.9, 10)
+    expect(built.length).toBe(all)
+    // The chunk under the camera goes stale: it alone is built again.
+    layer.staleOver(1, 1, 2, 2)
+    layer.update(4, 4, 10)
+    expect(built.slice(all)).toEqual(['0,0'])
+    // Walking on: the chunks come into reach are built.
+    for (let frame = 0; frame < 40; frame++) layer.update(30, 4, 10)
+    expect(built).toContain('4,0')
+    layer.dispose()
   })
 })

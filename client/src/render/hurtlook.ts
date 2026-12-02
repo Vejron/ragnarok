@@ -104,6 +104,30 @@ export function fractured(building: HurtBuilding, removed: Iterable<number>, den
   return taken(building.fracture(Uint32Array.from(removed), worn, Float64Array.from(wall), Float64Array.from(roof), styleNumbers(surfaces)))
 }
 
+/** A hurt building's soup packed in the renderer's vertex layout with flat normals, and the sphere round it, as the Rust packs it. */
+export interface PackedLook {
+  packed: ArrayBuffer
+  bounds: { x: number; y: number; z: number; radius: number }
+}
+
+/** `fractured`, written by the Rust straight into the layout `piece` and `pack` would pack it in (`worldmesh::packed`): what the look worker hands over. */
+export function fracturedPacked(building: HurtBuilding, removed: Uint32Array, dents: ReadonlyMap<number, number>, wall: RGB, roof: RGB, surfaces: Surfaces = PLAIN): PackedLook {
+  const worn = new Float64Array(dents.size * 2)
+  let at = 0
+  for (const [cell, damage] of dents) {
+    worn[at++] = cell
+    worn[at++] = damage
+  }
+  const look = building.fracturePacked(removed, worn, Float64Array.from(wall), Float64Array.from(roof), styleNumbers(surfaces))
+  try {
+    const packed = look.takeVertices()
+    const [x, y, z, radius] = look.bounds()
+    return { packed: packed.buffer as ArrayBuffer, bounds: { x: x!, y: y!, z: z!, radius: radius! } }
+  } finally {
+    look.free()
+  }
+}
+
 /** The part of `building` in `cells`, cut out to fall whole about `pivot` (metres). */
 export function chunked(building: HurtBuilding, cells: Iterable<number>, pivot: readonly [number, number, number], wall: RGB, roof: RGB, surfaces: Surfaces = PLAIN): LookSoup {
   return taken(building.chunk(Uint32Array.from(cells), Float64Array.from(pivot), Float64Array.from(wall), Float64Array.from(roof), styleNumbers(surfaces)))

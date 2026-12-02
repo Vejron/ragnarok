@@ -1,15 +1,16 @@
 import { Geometry } from '@ragnarok/engine'
 import type { Shell } from '@/sim/carve'
 import type { HurtBuilding } from '@/sim/wasm/sim'
-import { chunked, fractured, type Surfaces } from './hurtlook'
+import { chunked, fracturedPacked, type Surfaces } from './hurtlook'
 import { rubbleSoup, type RubbleMemo } from './shards'
 import { reachOf } from './reach'
 import type { GroundGrid, HeapAsk, LookAsk, LookBuffers, PieceBuffers, SectionAsk, SectionBuffers } from './lookworker'
 import type { RGB } from './geom'
 
 /*
- * What the look worker does for a hurt building with a look: redraw it with its holes (`fractured`),
- * cut out the sections that fell (`chunked`), both in Rust on the building it keeps, and heap its rubble
+ * What the look worker does for a hurt building with a look: redraw it with its holes, packed for the
+ * GPU (`fracturedPacked`), cut out the sections that fell (`chunked`), both in Rust on the building it
+ * keeps, and heap its rubble
  * (`rubbleSoup`). The main thread runs the same when there is no worker, or it failed.
  */
 
@@ -26,12 +27,16 @@ export function cutSection(building: HurtBuilding, section: SectionAsk, wall: RG
   return { ...piece(soup.positions, soup.colors), ...reachOf(soup.positions) }
 }
 
-/** The building redrawn as `ask` has it, and the sections it asks for cut out, in order. */
+/**
+ * The building redrawn as `ask` has it, packed in the renderer's layout by the Rust (its arrays empty,
+ * each its own so each can be handed over), and the sections it asks for cut out, in order.
+ */
 export function drawLook(building: HurtBuilding, ask: LookAsk): LookBuffers {
   const dents = new Map<number, number>()
   for (let i = 0; i < ask.dents.length; i += 2) dents.set(ask.dents[i]!, ask.dents[i + 1]!)
-  const soup = fractured(building, ask.removed, dents, ask.wall, ask.roof, ask.surfaces)
-  return { ...piece(soup.positions, soup.colors), custom: soup.custom, uvs: soup.uvs, sections: ask.sections.map((section) => cutSection(building, section, ask.wall, ask.roof, ask.surfaces)) }
+  const { packed, bounds } = fracturedPacked(building, ask.removed, dents, ask.wall, ask.roof, ask.surfaces)
+  const empty = () => new Float32Array(0)
+  return { positions: empty(), colors: empty(), normals: empty(), custom: empty(), uvs: empty(), bounds, packed, sections: ask.sections.map((section) => cutSection(building, section, ask.wall, ask.roof, ask.surfaces)) }
 }
 
 /** Height of `grid` at `(x, z)`, metres: between its four nearest samples, its edge beyond them. */

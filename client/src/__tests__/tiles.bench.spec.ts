@@ -12,7 +12,7 @@ import { groundOf, Terrain, type TileGround } from '@/sim/terrain'
 import { rasterSurface } from '@/sim/surface'
 import { buildingBuffers } from '@/render/buildingmesh'
 import { buildTile, rebuildBuildings } from '@/render/world'
-import { prepareTile } from '@/render/tileprep'
+import { packPrepared, prepareTile } from '@/render/tileprep'
 import { grassMask } from '@/render/grass'
 import { ribbonsOf, waterBuffers } from '@/render/groundmesh'
 import { terrainBuffers, TERRAIN_LOD_ERRORS } from '@/render/terrainmesh'
@@ -73,7 +73,9 @@ it.skipIf(!process.env.BENCH || !existsSync(resolve(root, 'world.msgpack')))('wh
     const x0 = -world.halfExtent + col * world.tileSize
     const z0 = -world.halfExtent + row * world.tileSize
     // All of the above but the colliders, as the tile worker does it.
-    time('prepareTile (worker)', () => prepareTile({ tile, ground, salt: 0, level: 0, undrawn: [], place: { x0, z0, size: world.tileSize } }, terrain))
+    const prepared = time('prepareTile (worker)', () => prepareTile({ tile, ground, salt: 0, level: 0, undrawn: [], place: { x0, z0, size: world.tileSize } }, terrain))
+    // What the worker does next: packs the big meshes in the renderer's layout.
+    time('packPrepared (worker)', () => packPrepared(prepared))
     time('surface raster', () => rasterSurface(tile, x0, z0, world.tileSize, ground))
     const packed = time('grass mask', () => grassMask(tile, x0, z0, world.tileSize, ground))
     packedBytes.push(packed.rows.byteLength + packed.starts.byteLength + packed.shades.byteLength)

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use super::geom::{Key, P, Poly, add, centre_of, dot, join_holes, key_of, normal_of, split_plane, sub, triangulate, unit};
+use super::geom::{EPS, Key, P, Poly, add, centre_of, dot, join_holes, key_of, normal_of, split_plane, sub, triangulate, unit};
 use super::openings::{Opening, REVEAL};
 use super::{BUILDING_BRIDGE, BUILDING_SHELTER, LookRange, Mesh, Rgb};
 use crate::{js_hypot2, js_hypot3};
@@ -92,15 +92,23 @@ pub fn look_poly(look: &Mesh, t: u32) -> Poly {
 
 /// The faces of building `range` of `look`, whose openings are `openings` and inside `inside`.
 pub fn facade_of(look: &Mesh, range: &LookRange, openings: &[Opening], inside: Vec<InsidePiece>) -> Facade {
-    let mut walls: Vec<Poly> = (range.first..range.first + range.walls).map(|t| look_poly(look, t)).collect();
+    // Each piece of wall with its normal, worked out once when the piece is made.
+    let mut pieces: Vec<(Poly, P)> = (range.first..range.first + range.walls)
+        .map(|t| {
+            let poly = look_poly(look, t);
+            let normal = normal_of(&poly);
+            (poly, normal)
+        })
+        .collect();
     let roof: Vec<Poly> = (range.first + range.walls..range.first + range.walls + range.roof).map(|t| look_poly(look, t)).collect();
     for o in openings {
         if !o.door {
-            walls = cut_window(walls, o);
+            pieces = cut_window(pieces, o);
         } else if !inside.is_empty() {
-            walls = cut_window(walls, &doorway(o));
+            pieces = cut_window(pieces, &doorway(o));
         }
     }
+    let walls: Vec<Poly> = pieces.into_iter().map(|(poly, _)| poly).collect();
     // A house with rooms has its ground floor among them. A bridge is solid concrete with no floor in it.
     let shelter = range.kind == BUILDING_SHELTER;
     let faces: Vec<Poly> = walls.iter().chain(&roof).cloned().collect();
@@ -153,41 +161,76 @@ fn doorway(o: &Opening) -> Opening {
     Opening { corners: [[a[0], a[1] - DOOR_SILL, a[2]], [b[0], b[1] - DOOR_SILL, b[2]], [c[0], c[1] + DOOR_RISE, c[2]], [d[0], d[1] + DOOR_RISE, d[2]]], ..*o }
 }
 
-/// `walls` with window `o` cut out of the ones in its plane.
-fn cut_window(walls: Vec<Poly>, o: &Opening) -> Vec<Poly> {
+/// Whether `split_plane` would hand `poly` back unchanged as one part and nothing as the other: no
+/// corner of it lies beyond `EPS` on one side of the plane `n · p = d` and some on the other, and
+/// fewer than three lie on the plane (three or more there would make a sliver of the other part).
+fn uncut(poly: &[P], n: P, d: f64) -> bool {
+    let (mut behind, mut front, mut on) = (false, false, 0);
+    for &p in poly {
+        let s = dot(p, n) - d;
+        if s > EPS {
+            front = true;
+        } else if s < -EPS {
+            behind = true;
+        } else {
+            on += 1;
+        }
+    }
+    behind != front && on < 3
+}
+
+/// `walls` (each piece with its normal) with window `o` cut out of the ones in its plane.
+fn cut_window(walls: Vec<(Poly, P)>, o: &Opening) -> Vec<(Poly, P)> {
     let [a, b, _, d] = o.corners;
     let n = o.normal;
     let along = unit([b[0] - a[0], 0.0, b[2] - a[2]]);
     let plane_d = dot(a, n);
     let (u0, u1) = (dot(a, along), dot(b, along));
     let (v0, v1) = (a[1], d[1]);
-    let mut out = Vec::new();
-    for wall in walls {
-        let wn = normal_of(&wall);
+    let mut out = Vec::with_capacity(walls.len());
+    for (wall, wn) in walls {
         if dot(wn, n) < 0.999 || (dot(wall[0], n) - plane_d).abs() > 0.03 {
-            out.push(wall);
+            out.push((wall, wn));
             continue;
         }
-        let mut pieces = vec![wall];
-        for (pn, pd) in [(along, u0), (along, u1), ([0.0, 1.0, 0.0], v0), ([0.0, 1.0, 0.0], v1)] {
-            let mut next = Vec::new();
-            for piece in &pieces {
-                let (behind, front) = split_plane(piece, pn, pd);
+        // Every piece in the plane is cut along all four of the opening's lines, also where the opening
+        // is not, so the wall stays one mesh without T-junctions, and its edges along the opening's sides
+        // stay edges of it (`fracture::window_edge`). A piece no line cuts goes on as it is, normal and all.
+        let lines = [(along, u0), (along, u1), ([0.0, 1.0, 0.0], v0), ([0.0, 1.0, 0.0], v1)];
+        let inside = |piece: &[P]| {
+            let c = centre_of(piece);
+            let (u, v) = (dot(c, along), c[1]);
+            u > u0 && u < u1 && v > v0 && v < v1
+        };
+        if lines.iter().all(|&(pn, pd)| uncut(&wall, pn, pd)) {
+            if !inside(&wall) {
+                out.push((wall, wn));
+            }
+            continue;
+        }
+        let mut pieces = vec![(wall, Some(wn))];
+        for (pn, pd) in lines {
+            let mut next = Vec::with_capacity(pieces.len() + 1);
+            for (piece, normal) in pieces {
+                if uncut(&piece, pn, pd) {
+                    next.push((piece, normal));
+                    continue;
+                }
+                let (behind, front) = split_plane(&piece, pn, pd);
                 for part in [behind, front] {
                     if part.len() >= 3 {
-                        next.push(part);
+                        next.push((part, None));
                     }
                 }
             }
             pieces = next;
         }
-        for piece in pieces {
-            let c = centre_of(&piece);
-            let (u, v) = (dot(c, along), c[1]);
-            if u > u0 && u < u1 && v > v0 && v < v1 {
+        for (piece, normal) in pieces {
+            if inside(&piece) {
                 continue;
             }
-            out.push(piece);
+            let normal = normal.unwrap_or_else(|| normal_of(&piece));
+            out.push((piece, normal));
         }
     }
     out

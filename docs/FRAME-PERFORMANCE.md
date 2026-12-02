@@ -101,7 +101,7 @@ is the dust and shards, and 3.9 ms for its collider.
 The arena interleaved every new mesh into its 64-byte layout on the main thread when it first drew it,
 and that was the costliest part of a tile's frame. The tile worker now packs a tile's terrain, roads,
 rails and buildings (`packPrepared`), and the water too, keeping the arrays the water's refinement reads
-(`packAlongside`). The look worker packs what it draws, and the grass writes its blades straight in the
+(`packAlongside`). The look worker's redraw comes packed from the Rust (`worldmesh::packed`), and the grass writes its blades straight in the
 renderer's layout (`bladeGeometry`). The arena copies packed bytes as they are, and does not zero what it
 is about to overwrite.
 
@@ -141,6 +141,22 @@ a minute after its last cut. SERVER-PERFORMANCE.md has the server's numbers.
   first hit.
 - `Shell.clusters` allocates nothing per neighbour. Grass chunks are built for about 1.5 ms a frame,
   not three a frame.
+- **A grass chunk asked the dearest question first.** `chunkBlades` asked `growsAt` (the mask at the
+  root and four probes round it, the craters, the rocks and the stones) of each of a chunk's 3,072
+  candidate blades before asking the growth whether it plants one there. The meadow's `Grass` grows the
+  marsh's sedge, which plants nothing on dry ground, so over a meadow every chunk did all of that to
+  draw no blade. It now looks at the mask, then the growth (`plant`), and asks the rest (`clearAt`) of
+  what would grow. A tile's mask also says once which shades it holds, and a chunk over tiles where the
+  growth plants on none (`Growth.plantsOn`) draws nothing: 85% of the chunks over Umeå. The blades are
+  the same (`grass.spec.ts`, and every skipped chunk of Umeå drawn the old way grew none). A sedge chunk
+  went from 0.41 to 0.066 ms on average over Umeå, and an empty one from 0.36 ms to nothing. Driving
+  across Umeå for 40 s (`--scenario drive`), `frame.grass` went from 1,371 to 813 ms in all, its
+  median from 0.4 to 0.2 ms and its worst from 3.9 to about 3 ms; `growsAt` had been the costliest
+  function of the run (504 ms of its own time).
+- **The forest floor and the gardens looked over their chunks every frame** (`ChunkLayer.update`),
+  making a pair of numbers for each: 16.6 KB of garbage a frame, the most of anything. They now look
+  again only once the camera has moved half a metre, the reach changed or a chunk went stale, as the
+  grass does.
 
 ## A long fight: craters and crowds
 
@@ -189,6 +205,12 @@ The longest frames still over are the first, where 205 soldiers are made at once
   weights and targets of all 177 clips, in three maps, to move the few with a weight. The clips with a
   weight or a target are kept in a set of their own, and one that has faded below a millionth with
   nothing asking for it is let go. `Character.update` took 2.0 s, and takes 0.5 s.
+- **A crater gives the physics its tile's heights with a plain loop** (`centimetres` in `worldview.ts`).
+  Each crater gave `ClientSim.setTileGround` the whole tile's 66,049 heights, converted to whole
+  centimetres by `Int32Array.from(heights, map)`. That generic path took 2.4 ms a tile, eight times as
+  long as a loop, and left 264 KB of garbage each time. The loop now fills one array kept between calls,
+  since the physics copies it in at once. Over 76 craters (umea, 30 s), `cratered` took 214–226 ms
+  before and 48–54 ms after: 0.7 ms a crater, from 2.9.
 
 What the crowd costs now, of the 30 s: the scene's `updateWorld` 2.0 s (a soldier is still some 50
 nodes, its bones and the guns it does not hold among them, and all are worked out again as it moves),
@@ -205,6 +227,19 @@ Looked at and left:
   `Bodies.drippedAt`) are a number each and cost nothing a frame.
 
 ## Not done, and why
+
+- **Fewer calls into the WebAssembly, or memory shared between its copies.** The client runs one
+  module three times: on the main thread (`ClientSim`), in the tile worker and in the look worker. Each
+  copy has memory of its own. Wrapping every `ClientSim` method (`frame-bench --probe`) counted what
+  the main thread asks of it. Driving 40 s across umea on foot makes about 5 calls a frame
+  (`stepCharacter`, `castRay`, `setTick` and so on), 0.06 ms in all. The 30 s fight with cars, ragdolls
+  and a crater every 0.4 s makes about 0.16 ms a frame. Nearly all of that is the physics' own work
+  (`stepCharacter` and `stepRagdolls`), not the calls. A call with plain numbers costs tens of
+  nanoseconds, and the workers make a few large calls whose results are transferred without copying.
+  Sharing memory between the threads would need cross-origin isolation, a threaded build and locks
+  round Rapier, for nothing measured. A tile is decoded twice on the main thread, once by
+  `decodeTile` (about 0.9 ms) and again by `ClientSim.addTile` (1.6 ms with its colliders). At one
+  tile every few seconds, that was not worth folding together.
 
 - **Spreading a tile's attach over frames.** What is left of it is a few milliseconds, and staging it
   would let messages arrive for a tile half attached.
@@ -224,5 +259,7 @@ Looked at and left:
 - **The prediction's collider is the biggest cost of a cut left** (2 ms here, in WebAssembly). Most of
   it is now the trimesh's BVH and the broad phase taking the new collider. One collider per section of a
   building would rebuild less, at the price of a building being several objects to the physics.
-- **The grass** is the most a frame spends when moving fast through meadows, about 4 ms at worst: it is
-  built on the main thread from the ground's heights.
+- **The grass** is still the most a frame spends when moving fast through meadows, about 3 ms at worst.
+  What is left is mostly the turf: its field filled 2,600 samples a frame, each asking `growsAt` and the
+  ground, and its cells listed again every 2 m. Moving the chunks and the field to the Rust (and the
+  Quest) needs the tiles' masks, stones and grounds and the craters held in the WebAssembly module.

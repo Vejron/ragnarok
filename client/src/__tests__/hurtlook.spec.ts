@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { Shell, type Tri } from '@/sim/carve'
-import { hurtBuilding, lookFracture, lookSlice, openingStands, patterned } from '@/render/hurtlook'
+import { fractured, fracturedPacked, hurtBuilding, lookFracture, lookSlice, openingStands, patterned } from '@/render/hurtlook'
+import { pack, type Packable } from '@/render/packing'
+import { Geometry } from '@ragnarok/engine'
 import { openingsOf } from '@/render/windows'
 import { rubbleSoup } from '@/render/shards'
 import { buildingSurfaces, cornered, Surface, surfaceOf } from '@/render/buildingmesh'
@@ -388,6 +390,25 @@ describe('lookFracture', () => {
     // Both answers came up.
     expect(standing).toBeGreaterThan(0)
     expect(standing).toBeLessThan(200 * openings.length)
+  })
+
+  it('packs a redraw in the Rust to the byte as the engine packs it in the worker', () => {
+    const removed = Uint32Array.from([hole, shell.cellAt(2.5, 0.8, 0.01), shell.cellAt(1.8, 1.5, 0.01)])
+    const dents = new Map([[shell.cellAt(4, 1.5, 0.01), 30]])
+    const brick = patterned(Surface.Brick, Surface.Tiles)
+    const building = hurtBuilding(lookSlice(look, range), shell.flags)
+    try {
+      const rust = fracturedPacked(building, removed, dents, white, white, brick)
+      const soup = fractured(building, removed, dents, white, white, brick)
+      const geometry = new Geometry({ positions: soup.positions })
+      geometry.computeNormals()
+      const engine: Packable = pack({ positions: soup.positions, colors: soup.colors, normals: geometry.normals!, custom: soup.custom, uvs: soup.uvs })
+      expect(rust.packed.byteLength).toBeGreaterThan(0)
+      expect(new Uint8Array(rust.packed)).toEqual(new Uint8Array(engine.packed!))
+      expect(rust.bounds).toEqual(geometry.bounds)
+    } finally {
+      building.free()
+    }
   })
 
   it('is the same on every client', () => {
