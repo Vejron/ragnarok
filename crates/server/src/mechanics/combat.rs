@@ -1065,10 +1065,13 @@ pub fn land(world: &mut World, flight: &Flight, met: &Strike, round: &Round) {
             struck => {
                 let scale = if let Some(Outcome::Pierced { scale, .. }) = struck { scale } else { 1.0 };
                 let base = if canvas { round.plane } else { round.vehicle };
+                // A wing, a leg or a tail rotor it lands on takes what the hull does.
+                let outside = super::armor::struck_outside(world, car, point, f32::from(base) * scale, attacker);
                 // Through a slit or a thin plate, it goes on to whoever and whatever is behind.
                 if let (Some(outcome @ Outcome::Pierced { residual, slit, at, .. }), Some(pose)) = (struck, world.physics.car_pose(car)) {
                     let entry = super::armor::Entry { at, dir: pose.local_dir(dir), residual, calibre: round.pen.calibre, kind: round.pen.kind, slit, crew: dealt, weapon: round.weapon, attacker };
-                    let done = super::armor::inside(world, car, entry);
+                    let mut done = super::armor::inside(world, car, entry);
+                    done.add(outside);
                     super::armor::report(world, car, &outcome, point, dir, round.pen.calibre, done, attacker);
                     // Through a gap, it never touched the vehicle itself.
                     if slit {

@@ -266,8 +266,13 @@ fn simulate(@builtin(global_invocation_id) id: vec3u) {
 }
 `
 
-/** Billboards built from the particle buffer: no vertex attributes, six vertices per particle. */
-export function particleRenderWgsl(multisampled: boolean, half = false) {
+/**
+ * Billboards built from the particle buffer: no vertex attributes, six vertices per particle. `stable`
+ * draws every slot of the pool in slot order rather than the live list, whose order the GPU's appends
+ * shuffle each frame (see `ParticleSystem.stableOrder`); a dead slot, or one of the other blend class
+ * (`BLEND`, set per pipeline), is drawn as nothing.
+ */
+export function particleRenderWgsl(multisampled: boolean, half = false, stable = false) {
   // At half resolution one pixel stands for four of the scene's: the nearest depth of the four, so smoke is
   // hidden a little too much at an edge rather than drawn over the thing in front of it.
   const sceneDepth = half
@@ -284,6 +289,8 @@ ${PARTICLE_STRUCT}
 // This blend class's live particles (the binding starts at the class's part of the list).
 @group(1) @binding(1) var<storage, read> alive: array<u32>;
 @group(1) @binding(2) var sceneDepth: ${multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'};
+// The blend class this pipeline draws: 0 alpha, 1 additive.
+override BLEND: u32 = 0u;
 
 struct Out {
   @builtin(position) clip: vec4f,
@@ -301,7 +308,13 @@ struct Out {
 
 @vertex
 fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> Out {
-  let p = particles[alive[instance]];
+  let index = ${stable ? 'instance' : 'alive[instance]'};
+  let p = particles[index];
+  ${stable ? `if (p.state.x == 0u || select(0u, 1u, (p.state.y & PF_ADDITIVE) != 0u) != BLEND) {
+    var gone: Out;
+    gone.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+    return gone;
+  }` : ''}
   var corners = array<vec2f, 6>(vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5), vec2f(-0.5, -0.5), vec2f(0.5, 0.5), vec2f(-0.5, 0.5));
   let corner = corners[v];
   let t = p.posAge.w / p.velLife.w;
@@ -350,7 +363,12 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
     fade = 1.0 - smoothstep(0.92, 1.0, t);
   }
   out.color = vec4f(rgb, p.color.a * fade * near);
-  out.seed = f32(alive[instance] % 97u);
+  // One faded out altogether is not drawn at all: all its corners on one point outside the view, so no
+  // pixel is spent on it. Standing in a smoke screen, most of the puffs round the eye are these.
+  if (near <= 0.0) {
+    out.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+  }
+  out.seed = f32(index % 97u);
   out.rot = rot;
   out.viewDepth = -(frame.view * vec4f(p.posAge.xyz, 1.0)).z;
   out.flags = p.state.y;
@@ -403,7 +421,10 @@ fn fs(in: Out) -> @location(0) vec4f {
       discard;
     }
     let n = noise(r * 7.0 + in.seed);
-    edge = smoothstep(0.5, 0.12, d + (n - 0.5) * 0.34);
+    // The noise pushes the edge out past the quad's sides (0.5 from the middle), where it would be cut
+    // off straight: a big puff showed its billboard. It is thinned to nothing just inside them.
+    let square = max(abs(q.x), abs(q.y));
+    edge = smoothstep(0.5, 0.12, d + (n - 0.5) * 0.34) * smoothstep(0.5, 0.4, square);
     if ((in.flags & (PF_ADDITIVE | PF_EMISSIVE)) == 0u) {
       // Smoke has a body: a ball's normal over the puff, lumpy with its noise, lit on the side toward the
       // sun and dark away from it, with its thin rim bright when the sun is behind it.

@@ -10,7 +10,7 @@ import type { MortarArc } from '@/render/mortar-arc'
 import { PlaneModel } from '@/render/plane'
 import type { TrajectoryView } from '@/render/trajectory'
 import type { VehicleFx } from '@/render/tyres'
-import { PLANE_BOMB_MIN_HEIGHT } from '@/sim/consts'
+import { BOMB_RADIUS, PLANE_BOMB_MIN_HEIGHT } from '@/sim/consts'
 import { discArc } from '@/sim/disc'
 import { dropTrajectory, throwTrajectory, type Trajectory } from '@/sim/grenade'
 import type { SimMotor } from '@/sim/motor'
@@ -21,6 +21,8 @@ export interface Aim {
   motor: SimMotor | null
   /** The seat's arc, when seated. */
   arc: SeatView['arc'] | null
+  /** A plane's pilot looks down the bomb sight: its bomb's landing shows as a ring rather than an arc. */
+  bombsight: boolean
   /** The vehicle sat in: its model, its motion, and the bombs on its rack. */
   vehicle: { model: VehicleModel | undefined; motion: VehicleFx | undefined; bombs: number } | null
   /** A grenade in hand, free to throw: where from, and the look. */
@@ -44,13 +46,16 @@ export class Arcs {
 
   constructor(private readonly trajectory: TrajectoryView, private readonly mortarArc: MortarArc) {}
 
-  update({ motor, arc, vehicle, grenade, disc, groundAt, eye }: Aim) {
+  update({ motor, arc, bombsight, vehicle, grenade, disc, groundAt, eye }: Aim) {
     const castRay = (origin: [number, number, number], dir: [number, number, number], max: number) => motor!.castRay(origin, dir, max)
     const model = vehicle?.model
     const lob = motor && arc === 'mortar' && isLobGun(model) ? model : null
-    this.mortarArc.set(lob ? this.mortarPath(lob, castRay) : null, lob?.lob.radius ?? 0)
+    const bombs = motor && arc === 'bombs' && vehicle ? this.bombPath(vehicle, castRay, groundAt) : null
+    // Seen from above, through the bomb sight, the arc would be a line; the ring marks where it ends.
+    if (bombsight && arc === 'bombs') this.mortarArc.set(bombs, BOMB_RADIUS)
+    else this.mortarArc.set(lob ? this.mortarPath(lob, castRay) : null, lob?.lob.radius ?? 0)
     if (motor && arc === 'mortar') this.trajectory.set(null)
-    else if (motor && arc === 'bombs' && vehicle) this.trajectory.set(this.bombPath(vehicle, castRay, groundAt), eye)
+    else if (motor && arc === 'bombs' && vehicle) this.trajectory.set(bombsight ? null : bombs, eye)
     else if (motor && grenade) this.trajectory.set(throwTrajectory(castRay, grenade.eye, grenade.yaw, grenade.pitch), eye)
     else if (motor && disc) this.trajectory.set(this.discArc(motor, disc), eye)
     else this.trajectory.set(null)

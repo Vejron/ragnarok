@@ -166,9 +166,9 @@ export class Turrets implements Presenter<Frame> {
 }
 
 /**
- * A plane's forward guns (`arms`): every new round on their counter is drawn as a bullet from its
- * muzzle, out to the first wall or the end of the guns' range, with a flash, a kick and the rattle.
- * Only rounds that hit something come back from the server, and spark where they land.
+ * A plane's forward guns (`arms`), the PBV's 20 mm cannon: every new round on their counter is drawn as
+ * a round from its muzzle, out to the first wall or the end of the cannon's range, with an autocannon's
+ * flash, a kick and its bark. Only rounds that hit something come back from the server, and spark where they land.
  */
 export class PlaneGuns implements Presenter<Frame> {
   /** The forward guns' counter as last drawn, per plane. */
@@ -192,11 +192,11 @@ export class PlaneGuns implements Presenter<Frame> {
       const side = (before + k) % 2
       const { origin, direction } = plane.forwardGun(side)
       plane.recoil(side)
-      machineGunFire(this.world, origin, direction, 1)
-      fireRound(this.world, origin, direction, PLANE_GUN_RANGE)
+      this.world.effects.gunfire(origin, direction, AUTOCANNON, 1, this.world.fx())
+      this.world.lights.flash(origin.x, origin.y, origin.z, AUTOCANNON.light)
+      fireRound(this.world, origin, direction, PBV_CANNON_RANGE)
+      this.world.sounds.cannon([origin.x, origin.y, origin.z], false)
     }
-    const { origin } = plane.forwardGun(0)
-    this.world.sounds.machineGun([origin.x, origin.y, origin.z], rounds)
   }
 
   remove(id: number) {

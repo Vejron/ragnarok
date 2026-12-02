@@ -16,12 +16,17 @@ Conventions
     SEAPLANE_KEEL (1.55 m) below the origin. On a road its wheels touch the ground SEAPLANE_RIDE_HEIGHT
     (1.71 m) below the origin; afloat the water is SEAPLANE_DRAFT (0.25 m) up the pontoons.
   * Nodes the game looks up by name are the triplane's (`client/src/render/plane.ts` draws both):
-      `hull`        everything fixed to the airframe: fuselage, wings, struts, pontoons, tail
+      `hull`        everything fixed to the airframe: fuselage, the wings' centre sections, cabane struts,
+                    pontoons and their struts, tail
+      `wing_L`, `wing_R`  the wings' outer panels on that side, outboard of the fuselage collider (|x| > 0.5),
+                    with their interplane struts and white tips; origin in the middle of them. The game hides a
+                    wing that has been shot off and throws a copy of it
       `prop`        origin on the propeller hub: the game spins it about Z (the nose axis)
       `gun_L`, `gun_R`  the forward guns, origin on each muzzle (SEAPLANE_GUN_PIVOTS): the game slides them back in recoil
       `turret`      the gunner's ring, origin on its pivot (SEAPLANE_REAR_PIVOT): the game yaws it
       `gun`         child of `turret`, origin on the pivot too; the game pitches it and slides it back in recoil
-      `elevator`, `aileron_L`, `aileron_R`  origin on their hinge lines: the game turns them about X
+      `elevator`, `aileron_L`, `aileron_R`  origin on their hinge lines: the game turns them about X. Each
+                    aileron is a child of its side's wing
       `rudder`      origin on its hinge: the game turns it about Y
       `bomb_1`..`bomb_4`  on the rack under the fuselage, between the pontoons: the game hides them as they drop
   * Materials: `paint` is tinted per plane at runtime; `glass` is drawn translucent; `dark` (tyres, guns,
@@ -41,7 +46,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import common
-from common import MATERIALS, about_x, about_y, arg, export
+from common import MATERIALS, about_x, about_y, arg, clip_x, export, rebase
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/seaplane.glb")))
@@ -67,6 +72,12 @@ PROP_RADIUS = 1.2
 LOWER = (-0.33, 1.5, 1.1, 3.85)
 UPPER = (1.22, 1.6, 1.2, 4.35)
 WING_THICK = 0.08
+# The wing box (SEAPLANE_WING_CENTRE, SEAPLANE_WING_HALF_EXTENTS): its centre, and half its span, metres.
+WING_CENTRE = Vector((0.0, 1.0, 0.45))
+WING_HALF_SPAN = 4.4
+# The fuselage collider's half-width (SEAPLANE_HALF_EXTENTS), metres. The wings outboard of it are the panels
+# a hit can shoot off, one side at a time (`wing_L`, `wing_R`); inboard of it they are the centre sections.
+WING_ROOT = 0.5
 # Each pontoon's box: y -1.9..2.7, z -1.55..-0.95, 0.6 m wide about x = ±TRACK.
 FLOAT_TOP = -0.95
 
@@ -130,7 +141,7 @@ class Part(common.Part):
 
 # --------------------------------------------------------------------------------------------------
 # Hull: the fuselage behind the radial engine, the two wings and their struts, the pontoons on their
-# struts, the fin and the tailplane.
+# struts, the fin and the tailplane. The wings' outer panels go in `wing_L` and `wing_R`.
 # --------------------------------------------------------------------------------------------------
 hull = Part("hull")
 
@@ -171,6 +182,19 @@ for k in range(9):
 hull.cylinder((0.0, 2.92, PROP_HUB.z), 0.2, 0.18, STEEL, axis="Y", segments=10)
 hull.strut((0.5, 2.6, -0.1), (0.52, 1.3, -0.3), 0.07, DARK)
 
+# The outer panels on each side, built here in the hull's frame and given their own origins once built.
+panels = {-1: Part("wing_L"), 1: Part("wing_R")}
+
+
+def wing_slab(outline, z0, z1, mat):
+    """A plate of wing (see `Part.slab`), cut at the roots: what is inboard goes in the hull, what is
+    outboard in that side's panel."""
+    for part, lo, hi in ((hull, -WING_ROOT, WING_ROOT), (panels[-1], -math.inf, -WING_ROOT), (panels[1], WING_ROOT, math.inf)):
+        piece = clip_x(outline, lo, hi)
+        if piece:
+            part.slab(piece, z0, z1, mat)
+
+
 # The wings: thin plates with rounded tips. The upper one's ailerons are separate (below).
 for z, lead, chord, half in (LOWER, UPPER):
     trail = lead - chord
@@ -179,11 +203,11 @@ for z, lead, chord, half in (LOWER, UPPER):
     # Rounded tips on the lower wing; the upper one's centre section ends square, where its outer panels join it.
     round_ = 0.0 if upper else 0.15
     outline = [(-span, lead - round_ * 0.8), (-span + round_, lead), (span - round_, lead), (span, lead - round_ * 0.8), (span, trail), (-span, trail)]
-    hull.slab(outline, z - WING_THICK / 2, z + WING_THICK / 2, PAINT)
+    wing_slab(outline, z - WING_THICK / 2, z + WING_THICK / 2, PAINT)
     if upper:
         # Outboard, the wing ahead of the ailerons, out to the rounded tip.
         for side in (-1, 1):
-            hull.slab(
+            panels[side].slab(
                 [(side * span, lead), (side * (half - 0.15), lead), (side * half, lead - 0.15), (side * half, lead - 0.8), (side * span, lead - 0.8)][:: side],
                 z - WING_THICK / 2,
                 z + WING_THICK / 2,
@@ -191,14 +215,14 @@ for z, lead, chord, half in (LOWER, UPPER):
             )
         # White tips on the upper wing, seen from above.
         for side in (-1, 1):
-            hull.box((side * (half - 0.5), lead - 0.42, z + WING_THICK / 2 + 0.006), (0.5, 0.7, 0.01), WHITE)
+            panels[side].box((side * (half - 0.5), lead - 0.42, z + WING_THICK / 2 + 0.006), (0.5, 0.7, 0.01), WHITE)
 
-# Struts. Two bays of interplane struts on each side, each a pair leaning with the stagger, the cabane
-# struts from the fuselage up to the upper wing, and a pair of bracing wires' worth of steel across each bay.
+# Struts. Two bays of interplane struts on each side, each a pair leaning with the stagger (part of that
+# side's panels), and the cabane struts from the fuselage up to the upper wing.
 for side in (-1, 1):
     for x in (1.9, 3.3):
         for dy in (0.3, -0.5):
-            hull.strut((side * x, LOWER[1] - 0.55 + dy, LOWER[0]), (side * x, UPPER[1] - 0.6 + dy, UPPER[0]), 0.045, WOOD, chord=0.12)
+            panels[side].strut((side * x, LOWER[1] - 0.55 + dy, LOWER[0]), (side * x, UPPER[1] - 0.6 + dy, UPPER[0]), 0.045, WOOD, chord=0.12)
     for dy in (0.3, -0.4):
         hull.strut((side * 0.36, 1.0 + dy, 0.6), (side * 0.5, 1.05 + dy, UPPER[0]), 0.04, STEEL, chord=0.09)
 
@@ -237,6 +261,14 @@ for side in (-1, 1):
 # Rack for the bombs under the fuselage, between the pontoons.
 hull.box((0.0, BOMB_PIVOT.y, -0.55), (0.5, 0.75, 0.05), METAL)
 hull_obj = hull.build()
+
+# Each side's panels turn about, and fly off from, their own middle: halfway out from the root to the wing
+# box's tip, in the middle of the box.
+wing_objs = {}
+for side, part in panels.items():
+    part.parent = hull_obj
+    wing_objs[side] = part.build()
+    rebase(wing_objs[side], (side * (WING_ROOT + WING_HALF_SPAN) / 2, WING_CENTRE.y, WING_CENTRE.z))
 
 # --------------------------------------------------------------------------------------------------
 # Wheels: a small one on a stub axle outboard of each pontoon ahead of the step and another near its tail,
@@ -308,13 +340,12 @@ ailerons = []
 for name, side in (("aileron_L", -1), ("aileron_R", 1)):
     root = side * (half_top - 1.3)
     hinge = Vector((root + side * 0.65, hinge_y, z_top))
-    a = Part(name, location=hinge)
+    a = Part(name, location=hinge - wing_objs[side].location, parent=wing_objs[side])
     # Outline relative to the hinge, from the root out to the tip.
     xs = [root - hinge.x, side * half_top - hinge.x]
     depth = chord_top - 0.8
     a.slab([(xs[0], 0.0), (xs[1], 0.0), (xs[1] - side * 0.12, -depth), (xs[0], -depth)][:: side], -WING_THICK / 2.5, WING_THICK / 2.5, PAINT)
     ailerons.append(a.build())
-    ailerons[-1].parent = hull_obj
 
 elevator = Part("elevator", location=(0.0, TAIL_HINGE, 0.385))
 elevator.slab([(-1.3, 0.0), (-0.12, 0.0), (-0.12, -0.3), (-1.15, -0.4)], -0.02, 0.02, PAINT)
@@ -348,7 +379,7 @@ for k, (dx, dy) in enumerate(((-0.14, 0.22), (0.14, 0.22), (-0.14, -0.22), (0.14
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, gear_obj, prop_obj, turret_obj, ring_gun_obj, elevator_obj, rudder_obj, *fixed_guns, *ailerons, *bombs]
+everything = [hull_obj, *wing_objs.values(), gear_obj, prop_obj, turret_obj, ring_gun_obj, elevator_obj, rudder_obj, *fixed_guns, *ailerons, *bombs]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 

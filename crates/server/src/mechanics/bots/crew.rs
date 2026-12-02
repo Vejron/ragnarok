@@ -327,6 +327,10 @@ fn spot_from_turret(world: &World, id: u32, vid: u32, eye: [f32; 3]) -> Option<(
         if distance > CLOSE_IN && senses::crop_cover(world, player, eye) <= 0.0 {
             continue;
         }
+        // Nor through smoke.
+        if distance > CLOSE_IN && senses::smoke_hides(world, eye, mark) {
+            continue;
+        }
         if clear_shot(world, eye, mark, vid, riding) {
             best = Some((other, mark, distance));
         }

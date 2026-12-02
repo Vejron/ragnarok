@@ -20,7 +20,7 @@ use crate::game::{Player, Strike, World};
 use shared::armor::Pen;
 use shared::consts::*;
 use shared::items::{Disc, disc, disc_of_projectile, FLARE_DRAG, FLARE_RADIUS, FLARE_SINK, Falloff, GRENADE_BLAST_RADIUS, GRENADE_BOUNCE, GRENADE_DAMAGE, GRENADE_KNOCK, GRENADE_RADIUS, def};
-use shared::protocol::{PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_GOLF_BALL, PROJECTILE_BOMB, PROJECTILE_BULLET, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_EGG, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, ShotEvent, WEAPON_AP, WEAPON_BALL, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_BULLET, WEAPON_EGG, WEAPON_GRENADE, WEAPON_MORTAR, WEAPON_RIFLE, WEAPON_ROCKET, WEAPON_ROTARY, WEAPON_SHELL, WEAPON_SPLASH};
+use shared::protocol::{PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_GOLF_BALL, PROJECTILE_BOMB, PROJECTILE_BULLET, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_EGG, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, ShotEvent, WEAPON_AP, WEAPON_BALL, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_BULLET, WEAPON_EGG, WEAPON_GRENADE, WEAPON_MORTAR, WEAPON_RIFLE, WEAPON_ROCKET, WEAPON_ROTARY, WEAPON_SHELL, WEAPON_SPLASH};
 use shared::quant::to_cm;
 use std::collections::BTreeMap;
 
@@ -320,6 +320,9 @@ fn prefab(kind: u8, round: Round, entity: &mut bevy_ecs::world::EntityWorldMut) 
         PROJECTILE_FLARE => {
             entity.insert((Gravity(1.0), Sinks { drag: FLARE_DRAG, max_sink: FLARE_SINK }, Sticks { radius: FLARE_RADIUS }));
         }
+        PROJECTILE_SMOKE => {
+            entity.insert((Gravity(1.0), Sticks { radius: SMOKE_CANISTER_RADIUS }));
+        }
         PROJECTILE_BULLET => {
             entity.insert((Gravity(BULLET_GRAVITY_SCALE), round));
         }
@@ -376,10 +379,10 @@ impl World {
 }
 
 /// How many projectiles are in flight; `kind` counts only those of one kind, and `None` all but the
-/// golf balls, the discs (one to a player) and the bullets, which are bounded on their own (by the guns' rates of fire and ranges). On the entities alone, so it can be asked while a
+/// golf balls, the discs (one to a player), the bullets and the smoke canisters, which are bounded on their own (by the guns' rates of fire and ranges, and the dischargers' salvos). On the entities alone, so it can be asked while a
 /// player is borrowed.
 pub fn count(entities: &crate::entities::Entities, kind: Option<u8>) -> usize {
-    entities.scan::<&Projectile, (), _>(|flying| flying.filter(|p| kind.map_or(!matches!(p.kind, PROJECTILE_GOLF_BALL | PROJECTILE_BULLET | PROJECTILE_DISC_DRIVER | PROJECTILE_DISC_PUTTER), |kind| p.kind == kind)).count()).unwrap_or(0)
+    entities.scan::<&Projectile, (), _>(|flying| flying.filter(|p| kind.map_or(!matches!(p.kind, PROJECTILE_GOLF_BALL | PROJECTILE_BULLET | PROJECTILE_DISC_DRIVER | PROJECTILE_DISC_PUTTER | PROJECTILE_SMOKE), |kind| p.kind == kind)).count()).unwrap_or(0)
 }
 
 /// Moves every projectile of `stage` one tick, in id order, and carries out what each meets.
@@ -796,7 +799,8 @@ fn step_gliding(world: &mut World, id: u32, dt: f32, glides: Glides) {
     write(world, id, &s);
 }
 
-/// A flare: rises, then sinks under its chute, and burns where it comes to rest until it goes out.
+/// A flare or a smoke canister: rises, then (a flare) sinks under its chute, and burns or smokes where
+/// it comes to rest until it goes out. It passes through the vehicle it was thrown from.
 fn step_sticking(world: &mut World, id: u32, dt: f32, sticks: Sticks) {
     let Some(mut s) = read(world, id) else { return };
     s.ttl = s.ttl.saturating_sub(1);
@@ -806,7 +810,7 @@ fn step_sticking(world: &mut World, id: u32, dt: f32, sticks: Sticks) {
         let speed = length(s.velocity);
         let dir = s.velocity.map(|v| v / speed);
         let step = speed * dt;
-        match world.physics.cast_ray(s.position, dir, step + sticks.radius, 0) {
+        match world.physics.cast_ray(s.position, dir, step + sticks.radius, s.source) {
             Some(t) => {
                 s.position = vec3::along(s.position, dir, (t - sticks.radius).clamp(0.0, step));
                 s.velocity = [0.0; 3];

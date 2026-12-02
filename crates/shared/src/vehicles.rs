@@ -14,7 +14,7 @@ use crate::mounts::{Aim, Ammo, Dial, Eye, Fire, MountDef, Muzzle, Need, Refill, 
 use crate::items::*;
 use crate::protocol::{
     KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SEAPLANE, KIND_SHIP, KIND_SHIP_GUN, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
-    PROJECTILE_EGG, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROTARY, PROJECTILE_SHELL, WEAPON_AUTOCANNON, WEAPON_DRONE, WEAPON_LASER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_ROCKET, WEAPON_SHELL,
+    PROJECTILE_EGG, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_AUTOCANNON, WEAPON_DRONE, WEAPON_LASER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_ROCKET, WEAPON_SHELL,
 };
 
 pub mod air_ambulance;
@@ -67,6 +67,29 @@ pub mod police_van;
 
 pub use spec::{Airframe, Arms, Boat, Boost, BOOST_DRAIN, BOOST_FULL, BOOST_REFILL, Buttons, Drive, Feet, Floats, Gait, Jets, Lift, Role, Rotorcraft, Runners, Shape, Skim, Solid, Spec, Springs, Step, Swim, STEER_FADE};
 pub use crate::armor::{ALLOY, Armor, Box3, GLAZED, Module, On, Part, Pen, Plate, SHEET, SOFT, Zone};
+
+/// A tank's smoke dischargers, worked from `seat` (`BUTTON_SMOKE`): a salvo of `SMOKE_CANISTERS` thrown
+/// from `muzzle` along its heading, `SMOKE_SALVOS` of them before the crew reloads. A turret's go round
+/// with it (`Muzzle::Pintle`); a hull's throw along the hull.
+const fn smoke_dischargers(seat: usize, muzzle: Muzzle, needs: &'static [Need], stand_in: Option<usize>) -> MountDef {
+    MountDef {
+        seat,
+        aim: Aim::Fixed,
+        muzzle,
+        fire: Fire::Salvo { kind: PROJECTILE_SMOKE, count: SMOKE_CANISTERS, speed: SMOKE_SPEED, lift: SMOKE_LIFT, fan: SMOKE_FAN, ttl: SMOKE_TICKS },
+        trigger: BUTTON_SMOKE,
+        cooldown: SMOKE_COOLDOWN_TICKS,
+        spread: 0.0,
+        recoil: 0.0,
+        heat: 0.0,
+        ammo: Some(Ammo { full: SMOKE_SALVOS, refill: Refill::Reload(SMOKE_RELOAD_TICKS) }),
+        needs,
+        show: Show::Hidden,
+        eye: None,
+        sight: false,
+        stand_in,
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct VehicleDef {
@@ -328,9 +351,30 @@ const CAR: Body = Body { drop_y: 1.0, legs: 0.0, heavy: false, ram: 1.0, crash: 
 const TRACKS: Body = Body { heavy: true, ram: 3.0, crash: 0.2, fall: Fall::Settles, ..CAR };
 /// A helicopter's skids take nothing: setting it down hard hurts it.
 const ROTOR: Body = Body { belly: 0.0, flies: true, ..CAR };
-/// A plane is wood and canvas: it takes twice the crash damage, so flying it into anything at speed
-/// is the end of it, and so is dropping it onto its wheels.
-const WINGS: Body = Body { drop_y: 1.5, crash: 2.0, belly: 0.0, flies: true, ..CAR };
+/// A plane is wood and canvas: its health is there to take a few 20 mm rounds, but it takes 3.4 times a
+/// car's crash damage, so flying it into anything at speed is the end of it, and so is dropping it onto
+/// its wheels.
+const WINGS: Body = Body { drop_y: 1.5, crash: 3.4, belly: 0.0, flies: true, ..CAR };
+
+/// A plane's wings as solids, from the wing box at `centre` with half extents `half`: the middle, which
+/// the fuselage carries and which stays whatever happens, and either side's panels from `root` metres
+/// out to the tip, which come off with `Part::WingLeft` and `Part::WingRight`.
+const fn wing_solids(centre: [f32; 3], half: [f32; 3], root: f32) -> [Solid; 3] {
+    let middle = Solid { shape: Shape::Cuboid([root, half[1], half[2]]), at: centre, role: Role::Wings };
+    let [left, right] = [wing_panel(centre, half, root, -1.0), wing_panel(centre, half, root, 1.0)];
+    [
+        middle,
+        Solid { shape: Shape::Cuboid(left.half), at: left.centre, role: Role::Wings },
+        Solid { shape: Shape::Cuboid(right.half), at: right.centre, role: Role::Wings },
+    ]
+}
+
+/// One side's wing panels (`side` -1 left, 1 right) of the wing box at `centre` with half extents
+/// `half`, from `root` metres out from the middle to the tip.
+const fn wing_panel(centre: [f32; 3], half: [f32; 3], root: f32, side: f32) -> Box3 {
+    let reach = (half[0] - root) / 2.0;
+    Box3::new([centre[0] + side * (root + reach), centre[1], centre[2]], [reach, half[1], half[2]])
+}
 /// A walker's, a hen's or a tupp's hull starts as high as its legs hold it up.
 const LEGS: Body = Body { drop_y: WALKER_LEG_LENGTH + WALKER_HALF_EXTENTS[1], legs: WALKER_LEG_LENGTH, fall: Fall::Topples, ..CAR };
 const TOWED: Body = Body { towed: true, ..CAR };

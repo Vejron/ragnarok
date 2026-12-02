@@ -98,6 +98,7 @@ export class AimMarks {
   under(p: Painter, s: HudStats, now: number) {
     const { width: W, height: H } = p
     if (s.drone) this.feed(p, s.drone, now)
+    if (s.bombsight) p.image(this.lens, 0, 0, p.width, p.height)
     if (s.feedLost > 0.01) {
       p.rect(0, 0, W, H, 0x333333, s.feedLost)
       this.static(p, s.feedLost, now)
@@ -149,6 +150,7 @@ export class AimMarks {
       }
       if (s.stall && blink(now, 500)) p.label('STALL', cx, p.height * 0.3, { size: 28, weight: 900, color: '#ff5a5f', shadow: true, tracking: 0.2 }, 'center')
     }
+    if (s.bombsight) this.bombsight(p, s.bombsight)
     if (s.drone) {
       p.rect(cx - 10, cy - 2, 20, 4, 0x000000, 0.4)
       p.rect(cx - 2, cy - 10, 4, 20, 0x000000, 0.4)
@@ -194,6 +196,29 @@ export class AimMarks {
       p.label(text, cx, y + size * 0.65, { size, weight: 800, color, shadow: true, tracking: 0.02 }, 'center', line.alpha)
       y += size * 1.3 + 2
     })
+  }
+
+  /**
+   * A plane's bomb sight: a fine cross open in the middle, a drift line up the screen along the heading
+   * for the target to slide down, and the rack's count and the height under it. The ring where a bomb
+   * would land is drawn in the world.
+   */
+  private bombsight(p: Painter, sight: NonNullable<HudStats['bombsight']>) {
+    const cx = p.width / 2
+    const cy = p.height / 2
+    const ink = 0xffeca0
+    const hair = (x: number, y: number, w: number, h: number) => {
+      p.rect(x - 1, y - 1, w + 2, h + 2, 0x000000, 0.35)
+      p.rect(x, y, w, h, ink, 0.9)
+    }
+    hair(cx - 60, cy - 0.5, 50, 1)
+    hair(cx + 10, cy - 0.5, 50, 1)
+    hair(cx - 0.5, cy + 10, 1, 40)
+    // The drift line, ticked every 40 px.
+    hair(cx - 0.5, cy - p.height * 0.4, 1, p.height * 0.4 - 10)
+    for (let y = cy - 50; y > cy - p.height * 0.4; y -= 40) hair(cx - 5, y, 10, 1)
+    const text = `BOMBSIGHT · ${sight.bombs} ${sight.bombs === 1 ? 'BOMB' : 'BOMBS'} · ${Math.round(sight.height)} M`
+    p.label(text, cx, p.height * 0.78, { size: 14, weight: 800, color: '#ffeca0', shadow: true, tracking: 0.15 }, 'center')
   }
 
   private scoped(p: Painter) {

@@ -247,7 +247,7 @@ pub(super) fn wanted(world: &World, vid: u32, def: &MountDef, occupant: u32, inp
     let camera = eye_at(world, pivot, look_dir, back, up);
     let far = match def.fire {
         Fire::Bullet { range, .. } | Fire::Beam { range, .. } => range,
-        Fire::Shell { .. } | Fire::Rocket { .. } | Fire::Drop { .. } | Fire::Guided { .. } => MOUNT_AIM_RANGE,
+        Fire::Shell { .. } | Fire::Rocket { .. } | Fire::Drop { .. } | Fire::Salvo { .. } | Fire::Guided { .. } => MOUNT_AIM_RANGE,
     };
     let start = vec3::along(camera, look_dir, back);
     let rewind = rewind_ticks(world.tick, input.view());
@@ -412,6 +412,20 @@ fn shoot(world: &mut World, vid: u32, def: &MountDef, mount: &Mount, occupant: u
             let toss = pose.world_dir(toss);
             let velocity = std::array::from_fn(|i| pose.velocity[i] + toss[i]);
             world.launch(Flying::new(kind, occupant, origin, velocity, ttl).aboard(vid));
+        }
+        Fire::Salvo { kind, count, speed, lift, fan, ttl } => {
+            // Fanned evenly about the mount's heading, level, each then lifted.
+            let level = dir[0].hypot(dir[2]).max(1e-6);
+            let (x, z) = (dir[0] / level, dir[2] / level);
+            let (up, out) = lift.sin_cos();
+            for i in 0..count {
+                let turn = if count > 1 { fan * (f32::from(i) / f32::from(count - 1) - 0.5) } else { 0.0 };
+                let (sin, cos) = turn.sin_cos();
+                let toss = [(x * cos + z * sin) * out, up, (z * cos - x * sin) * out];
+                let velocity = std::array::from_fn(|k| pose.velocity[k] + toss[k] * speed);
+                world.launch(Flying::new(kind, occupant, origin, velocity, ttl).aboard(vid));
+            }
+            make_noise(world, origin, Some(occupant), HEAR_SHOT);
         }
         Fire::Guided { kind, speed, pitch } => {
             // Nose up out of the tube's mouth, clear of it, towards where its flier looks.

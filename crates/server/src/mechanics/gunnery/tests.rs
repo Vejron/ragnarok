@@ -7,7 +7,7 @@ use sim::STANDING_Y;
 use shared::items::Falloff;
 use shared::mounts::{Dial, Show};
 use shared::vehicles::vehicle_def;
-use shared::protocol::{PROJECTILE_BULLET, KIND_HELI, KIND_HEN, KIND_MORTAR, KIND_TUPP, KIND_PAK, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, WEAPON_BOMB, WEAPON_LASER, WEAPON_MG};
+use shared::protocol::{PROJECTILE_BULLET, KIND_HELI, KIND_HEN, KIND_MORTAR, KIND_TUPP, KIND_PAK, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER, WEAPON_MG};
 use shared::quant::to_mrad;
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
@@ -724,9 +724,9 @@ fn the_forward_guns_take_turns_and_hit_what_is_ahead_of_the_nose() {
     game.world.entities.get_mut::<Player>(victim).unwrap().character.position = vec3::sub(vec3::along(muzzle, dir, 25.0), [0.0, 0.3, 0.0]);
     let hp = game.world.entities.of::<Health>(vid).hp;
 
-    let hits = hold_watching(&mut game, pilot, &mut seq, pose.yaw(), BUTTON_FIRE, 30, WEAPON_MG);
+    let hits = hold_watching(&mut game, pilot, &mut seq, pose.yaw(), BUTTON_FIRE, 30, WEAPON_AUTOCANNON);
     let arms = shown(&game, vid, Show::Guns);
-    let expected = (30 / PLANE_GUN_COOLDOWN_TICKS) as u8;
+    let expected = (30 / PBV_CANNON_COOLDOWN_TICKS) as u8;
     assert!(arms.shots.abs_diff(expected) <= 1, "{} rounds in half a second, expected about {expected}", arms.shots);
     assert!(game.world.entities.of::<crate::entities::Health>(victim).hp < PLAYER_MAX_HP || game.world.entities.has::<crate::mechanics::Wounds>(victim), "the soldier ahead is hit");
     assert!(!hits.is_empty() && hits.iter().all(|shot| shot.shooter == vid), "{hits:?}");
@@ -1436,7 +1436,7 @@ fn a_seaplane_placed_on_a_lake_starts_afloat_and_one_ashore_stands_on_its_wheels
 fn a_seaplanes_guns_fire_from_both_seats() {
     let (mut game, pilot, vid, mut seq) = seaplane_crewed(0);
     aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, BUTTON_FIRE, 30);
-    let expected = (30 / PLANE_GUN_COOLDOWN_TICKS) as u8;
+    let expected = (30 / PBV_CANNON_COOLDOWN_TICKS) as u8;
     assert!(shown(&game, vid, Show::Guns).shots.abs_diff(expected) <= 1, "{} rounds in half a second", shown(&game, vid, Show::Guns).shots);
 
     let (mut game, gunner, vid, mut seq) = seaplane_crewed(1);
@@ -1818,4 +1818,151 @@ fn a_strv122_commander_fires_the_roof_gun_which_jams_when_hot_and_clears() {
     assert!((60 * 3..60 * 10).contains(&jammed_at), "after some seconds: {jammed_at} ticks");
     aim_and_hold(&mut game, commander, &mut seq, hull + 1.0, 0.3, 0, 60 * 5);
     assert!(!shown(&game, vid, Show::Pintle).jammed, "cool again");
+}
+
+/// The smoke dischargers of vehicle `vid`, as they stand.
+fn dischargers(game: &Game, vid: u32) -> Mount {
+    let mounts = game.world.entities.of::<Mounts>(vid);
+    let index = mounts.defs.iter().position(|def| matches!(def.fire, Fire::Salvo { .. })).expect("it has smoke dischargers");
+    mounts.state[index]
+}
+
+/// The smoke canisters about, by id.
+fn canisters(game: &Game) -> Vec<Flying> {
+    game.world.in_flight().into_values().filter(|flying| flying.kind == PROJECTILE_SMOKE).collect()
+}
+
+#[test]
+fn a_tank_gunner_pops_a_fan_of_smoke_canisters_ahead_of_the_turret() {
+    let (mut game, gunner, vid, mut seq) = crewed();
+    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
+    // The turret swung a radian off the nose: the salvo goes where it points, not where the hull does.
+    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.0, 0.0, 0, 180);
+    let facing = shared::quant::wrap_angle(hull + turret(&game, vid).yaw);
+    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.0, 0.0, BUTTON_SMOKE, 3);
+    let thrown = canisters(&game);
+    assert_eq!(thrown.len(), usize::from(SMOKE_CANISTERS), "one salvo");
+    assert_eq!(dischargers(&game, vid).ammo, SMOKE_SALVOS - 1, "and it is spent");
+    for canister in &thrown {
+        let [x, y, z] = canister.velocity;
+        let heading = (-x).atan2(-z);
+        assert!(shared::quant::wrap_angle(heading - facing).abs() <= SMOKE_FAN / 2.0 + 0.05, "thrown ahead of the turret: {heading} against {facing}");
+        assert!(y > 0.0, "and up: {:?}", canister.velocity);
+    }
+    let tank_at = game.world.physics.car_pose(vid).unwrap().position;
+    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.0, 0.0, 0, 150);
+    for canister in canisters(&game) {
+        assert_eq!(canister.velocity, [0.0; 3], "come to rest");
+        let out = canister.position[0].hypot(canister.position[2]) - tank_at[0].hypot(tank_at[2]);
+        let off = (canister.position[0] - tank_at[0]).hypot(canister.position[2] - tank_at[2]);
+        assert!((10.0..45.0).contains(&off), "landed out ahead: {off} m ({out})");
+    }
+}
+
+#[test]
+fn the_dischargers_hold_two_salvos_then_the_crew_reloads_them() {
+    let (mut game, gunner, vid, mut seq) = crewed();
+    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
+    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_SMOKE, SMOKE_COOLDOWN_TICKS + 5);
+    assert_eq!(canisters(&game).len(), 2 * usize::from(SMOKE_CANISTERS), "two salvos, the second once the first is clear");
+    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_SMOKE, SMOKE_COOLDOWN_TICKS + 5);
+    assert_eq!(dischargers(&game, vid).ammo, 0);
+    assert_eq!(canisters(&game).len(), 2 * usize::from(SMOKE_CANISTERS), "and no more");
+    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, 0, SMOKE_RELOAD_TICKS + 5);
+    assert_eq!(dischargers(&game, vid).ammo, SMOKE_SALVOS, "loaded again");
+}
+
+#[test]
+fn smoke_canisters_go_out_after_their_time_and_hurt_nobody() {
+    let (mut game, gunner, vid, mut seq) = crewed();
+    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
+    let hp = game.world.entities.of::<Health>(vid).hp;
+    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_SMOKE, 3);
+    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, 0, SMOKE_TICKS - 60);
+    assert_eq!(canisters(&game).len(), usize::from(SMOKE_CANISTERS), "still smoking");
+    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, 0, 70);
+    assert!(canisters(&game).is_empty(), "gone out");
+    assert_eq!(game.world.entities.of::<Health>(vid).hp, hp);
+}
+
+#[test]
+fn a_strv_driver_throws_smoke_along_the_hull() {
+    let mut game = game();
+    let (driver, _inbox) = join(&mut game);
+    let vid = game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == KIND_STRV).unwrap().0;
+    seat(&mut game, driver, vid, 0);
+    let mut seq = 0;
+    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
+    aim_and_hold(&mut game, driver, &mut seq, hull, 0.0, 0, 60);
+    aim_and_hold(&mut game, driver, &mut seq, hull + 1.5, 0.0, BUTTON_SMOKE, 3);
+    let thrown = canisters(&game);
+    assert_eq!(thrown.len(), usize::from(SMOKE_CANISTERS));
+    for canister in &thrown {
+        let [x, _, z] = canister.velocity;
+        assert!(shared::quant::wrap_angle((-x).atan2(-z) - hull).abs() <= SMOKE_FAN / 2.0 + 0.05, "along the nose, whatever the look");
+    }
+}
+
+#[test]
+fn four_20_mm_rounds_shoot_a_planes_wing_off_and_the_next_goes_through_where_it_was() {
+    use shared::armor::Part;
+    let mut game = game();
+    let (shooter, _inbox) = join(&mut game);
+    let target = plane(&game);
+    game.step();
+    let round = Round {
+        damage: PBV_CANNON_DAMAGE,
+        vehicle: PBV_CANNON_VEHICLE_DAMAGE,
+        plane: PBV_CANNON_PLANE_DAMAGE,
+        weapon: WEAPON_AUTOCANNON,
+        range: 50.0,
+        falloff: Falloff::NONE,
+        pen: shared::armor::Pen::ball(28.0, 16.0, 400.0, 20.0),
+    };
+    let [_, wy, wz] = PLANE_WING_CENTRE;
+    let left = |game: &Game| {
+        let at = game.world.physics.car_pose(target).unwrap().world_point([-2.5, wy, wz]);
+        [at[0], at[1] + 10.0, at[2]]
+    };
+    let slot = Part::WingLeft.slot().unwrap();
+    for shot in 1..=4 {
+        let from = left(&game);
+        let (_, struck) = hitscan(&mut game.world, shooter, from, [0.0, -1.0, 0.0], &round, 0, 0);
+        assert!(struck, "round {shot} strikes the wing");
+        game.step();
+    }
+    assert_eq!(game.world.entities.of::<Vehicle>(target).parts[slot], 0, "the left wing is gone");
+    assert_eq!(game.world.entities.of::<Health>(target).hp, shared::protocol::vehicle_hp(KIND_PLANE) - 4 * PBV_CANNON_PLANE_DAMAGE);
+    assert!(!game.world.entities.dead(target), "the plane itself is still whole enough to fall");
+    let hp = game.world.entities.of::<Health>(target).hp;
+    let from = left(&game);
+    hitscan(&mut game.world, shooter, from, [0.0, -1.0, 0.0], &round, 0, 0);
+    assert_eq!(game.world.entities.of::<Health>(target).hp, hp, "nothing is left there to hit");
+    assert_eq!(game.world.entities.of::<Vehicle>(target).parts[Part::WingRight.slot().unwrap()], shared::consts::PLANE_WING_HP, "the right wing is untouched");
+}
+
+#[test]
+fn rounds_into_an_air_ambulances_tail_fan_shoot_it_away() {
+    use shared::armor::Part;
+    let mut game = game();
+    let (shooter, _inbox) = join(&mut game);
+    let target = crate::mechanics::for_tests::add_vehicle(&mut game.world, shared::protocol::KIND_AIR_AMBULANCE, [0.0, 1.3, 60.0], 0.0);
+    game.step();
+    let round = Round {
+        damage: PBV_CANNON_DAMAGE,
+        vehicle: PBV_CANNON_VEHICLE_DAMAGE,
+        plane: PBV_CANNON_PLANE_DAMAGE,
+        weapon: WEAPON_AUTOCANNON,
+        range: 50.0,
+        falloff: Falloff::NONE,
+        pen: shared::armor::Pen::ball(28.0, 16.0, 400.0, 20.0),
+    };
+    let slot = Part::TailRotor.slot().unwrap();
+    for shot in 1..=4 {
+        let fan = game.world.physics.car_pose(target).unwrap().world_point(shared::consts::AIR_AMBULANCE_FAN_HUB);
+        let (_, struck) = hitscan(&mut game.world, shooter, [fan[0] + 10.0, fan[1], fan[2]], [-1.0, 0.0, 0.0], &round, 0, 0);
+        assert!(struck, "round {shot} strikes the fin");
+        game.step();
+    }
+    assert_eq!(game.world.entities.of::<Vehicle>(target).parts[slot], 0, "the fan is gone");
 }

@@ -147,7 +147,34 @@ const WAYS = [
     for (let k = 0; k < 6; k++) { g.smoke.update(0.1); g.glow.update(0.1); g.scene.render() }
     return () => { g.smoke.update(100); g.glow.update(100); g.scene.render(); g.scene.render() }
   })()`],
+  // Added too: a tank's salvo of smoke standing full across the view 25 m ahead, and the camera in
+  // the middle of one canister's cloud, each twelve seconds on, when the clouds are as thick as they get.
+  ['smokescreen', smokeScreen([[25, -9], [25, -3], [25, 3], [25, 9]])],
+  ['insmoke', smokeScreen([[0, 0]])],
 ]
+
+/** Smoke canisters lying `[ahead, side]` metres from the camera, their clouds grown for twelve seconds. */
+function smokeScreen(spots) {
+  return `(() => {
+    const c = g.scene.camera, p = c.position, f = c.getWorldDirection({ x: 0, y: 0, z: 0 })
+    const fl = Math.hypot(f.x, f.z) || 1, fx = f.x / fl, fz = f.z / fl, rx = -fz, rz = fx
+    const random = Math.random
+    let seed = 11
+    Math.random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296
+    const spots = ${JSON.stringify(spots)}.map(([ahead, side], i) => {
+      const x = p.x + fx * ahead + rx * side, z = p.z + fz * ahead + rz * side
+      return { id: 900000 + i, at: [x, g.scene.groundAt(x, z), z] }
+    })
+    const eye = { x: p.x, z: p.z }
+    for (let k = 0; k < 120; k++) {
+      for (const s of spots) g.screens.smoke(s.id, s.at, [0, 0, 0], 1000 + k * 0.1, 0.1)
+      g.screens.update(eye, 0.1)
+    }
+    Math.random = random
+    g.scene.render()
+    return () => { for (const s of spots) g.screens.end(s.id); g.screens.update(eye, 100); g.scene.render(); g.scene.render() }
+  })()`
+}
 
 // ---- Vite and Chrome ----
 

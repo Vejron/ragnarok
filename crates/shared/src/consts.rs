@@ -48,7 +48,7 @@ pub use crate::vehicles::ambulance::*;
 pub use crate::vehicles::police_van::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 109;
+pub const PROTOCOL_VERSION: u8 = 110;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -256,6 +256,8 @@ pub const BUTTON_SKIS: u32 = 1 << 15;
 /// straight along the look from the eye (the head, in a seat) rather than along the line from behind the
 /// shoulder, and a gunner looks from the gun's sight (`SIGHT_EYE_UP` over its pivot).
 pub const BUTTON_FIRST_PERSON: u32 = 1 << 16;
+/// A tank's smoke dischargers: a salvo of smoke canisters thrown ahead of the turret (`Fire::Salvo`).
+pub const BUTTON_SMOKE: u32 = 1 << 17;
 
 /// Soldier movement, in metres and seconds.
 pub const WALK_SPEED: f32 = 4.0;
@@ -615,6 +617,31 @@ pub const SHELL_SPEED: f32 = 140.0;
 /// at 200 m (0.7 s) it has dropped about 1 m.
 pub const BULLET_SPEED: f32 = 2.0 * SHELL_SPEED;
 pub const BULLET_GRAVITY_SCALE: f32 = 0.25;
+
+/// A tank's smoke dischargers (`Fire::Salvo`): how many canisters a salvo throws, fanned across this
+/// many radians ahead of the turret, at this speed, m/s, and this far above level, radians, so they
+/// land in an arc about 20-30 m out.
+pub const SMOKE_CANISTERS: u8 = 4;
+pub const SMOKE_FAN: f32 = 1.2;
+pub const SMOKE_SPEED: f32 = 16.0;
+pub const SMOKE_LIFT: f32 = 0.45;
+/// Salvos a tank carries, ticks between two, and ticks after the last before the crew has them all
+/// loaded again.
+pub const SMOKE_SALVOS: u8 = 2;
+pub const SMOKE_COOLDOWN_TICKS: u32 = 3 * TICK_RATE;
+pub const SMOKE_RELOAD_TICKS: u32 = 60 * TICK_RATE;
+/// How long a canister smokes, ticks from when it is thrown.
+pub const SMOKE_TICKS: u32 = 30 * TICK_RATE;
+/// How long its cloud takes to grow to full size, ticks, and how long it takes to thin away at the end
+/// of `SMOKE_TICKS`.
+pub const SMOKE_BLOOM_TICKS: u32 = 3 * TICK_RATE;
+pub const SMOKE_THIN_TICKS: u32 = 5 * TICK_RATE;
+/// A canister's cloud at full size: a ball this wide, metres, its middle this high over the canister.
+/// Bots cannot see through it (`smoke_cover`), and the client draws its puffs within it.
+pub const SMOKE_RADIUS: f32 = 7.0;
+pub const SMOKE_RISE: f32 = 4.0;
+/// A canister as a ball, metres, for where it comes to rest.
+pub const SMOKE_CANISTER_RADIUS: f32 = 0.08;
 /// Where the camera behind a mounted gun sits: this far back from the gun's pivot along the look, and
 /// this far above that, looking along the look. The middle of the screen is that ray, and the server
 /// points the gun at what the ray meets (`MountDef::eye`), so a round goes where the reticle is.

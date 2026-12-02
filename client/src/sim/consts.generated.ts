@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 109
+export const PROTOCOL_VERSION = 110
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -342,6 +342,9 @@ export const BUTTON_SKIS = 1 << 15
  * shoulder, and a gunner looks from the gun's sight (`SIGHT_EYE_UP` over its pivot).
  */
 export const BUTTON_FIRST_PERSON = 1 << 16
+
+/** A tank's smoke dischargers: a salvo of smoke canisters thrown ahead of the turret (`Fire::Salvo`). */
+export const BUTTON_SMOKE = 1 << 17
 
 /** Soldier movement, in metres and seconds. */
 export const WALK_SPEED = 4.0
@@ -887,6 +890,44 @@ export const SHELL_SPEED = 140.0
  */
 export const BULLET_SPEED = 2.0 * SHELL_SPEED
 export const BULLET_GRAVITY_SCALE = 0.25
+
+/**
+ * A tank's smoke dischargers (`Fire::Salvo`): how many canisters a salvo throws, fanned across this
+ * many radians ahead of the turret, at this speed, m/s, and this far above level, radians, so they
+ * land in an arc about 20-30 m out.
+ */
+export const SMOKE_CANISTERS = 4
+export const SMOKE_FAN = 1.2
+export const SMOKE_SPEED = 16.0
+export const SMOKE_LIFT = 0.45
+
+/**
+ * Salvos a tank carries, ticks between two, and ticks after the last before the crew has them all
+ * loaded again.
+ */
+export const SMOKE_SALVOS = 2
+export const SMOKE_COOLDOWN_TICKS = 3 * TICK_RATE
+export const SMOKE_RELOAD_TICKS = 60 * TICK_RATE
+
+/** How long a canister smokes, ticks from when it is thrown. */
+export const SMOKE_TICKS = 30 * TICK_RATE
+
+/**
+ * How long its cloud takes to grow to full size, ticks, and how long it takes to thin away at the end
+ * of `SMOKE_TICKS`.
+ */
+export const SMOKE_BLOOM_TICKS = 3 * TICK_RATE
+export const SMOKE_THIN_TICKS = 5 * TICK_RATE
+
+/**
+ * A canister's cloud at full size: a ball this wide, metres, its middle this high over the canister.
+ * Bots cannot see through it (`smoke_cover`), and the client draws its puffs within it.
+ */
+export const SMOKE_RADIUS = 7.0
+export const SMOKE_RISE = 4.0
+
+/** A canister as a ball, metres, for where it comes to rest. */
+export const SMOKE_CANISTER_RADIUS = 0.08
 
 /**
  * Where the camera behind a mounted gun sits: this far back from the gun's pivot along the look, and
@@ -1968,6 +2009,12 @@ export const AIR_AMBULANCE_ROTOR_HUB = [0.0, 2.1, 0.7] as const
 export const AIR_AMBULANCE_ROTOR_RADIUS = 5.1
 export const AIR_AMBULANCE_FAN_HUB = [0.0, 0.65, 6.55] as const
 
+/**
+ * Half the tail fan where a round meets it, through the fin round it, metres, and what it takes before
+ * it is shot away: as the helicopter's tail rotor (`HELI_TAIL_ROTOR_HP`).
+ */
+export const AIR_AMBULANCE_FAN_HALF = [0.25, 0.5, 0.5] as const
+
 /** The lamp under the nose that is its searchlight, in the hull frame, metres. */
 export const AIR_AMBULANCE_LAMP = [0.0, -0.5, -2.1] as const
 
@@ -2532,6 +2579,23 @@ export const HELI_POD_PIVOTS = [[-1.0, -0.39, -0.3], [1.0, -0.39, -0.3], [-1.75,
 export const HELI_ROCKET_COOLDOWN_TICKS = Math.trunc(TICK_RATE / 5)
 export const HELI_ROCKET_LAUNCH_SPEED = 20.0
 
+/**
+ * The tail rotor and the fin it turns beside, at the end of the boom behind the hull box, which rounds
+ * can strike (`Role::Shot`): its middle and half its size in the hull frame, metres, and what it takes
+ * before it is shot away, four 20 mm rounds (9 each through the alloy skin).
+ */
+export const HELI_TAIL_CENTRE = [0.1, 0.95, 4.45] as const
+export const HELI_TAIL_HALF_EXTENTS = [0.35, 0.65, 0.55] as const
+export const HELI_TAIL_ROTOR_HP = 36
+
+/**
+ * With the tail rotor shot away the main rotor's torque winds the hull round this many times harder
+ * again, as nothing holds it and nothing out on the boom drags against the turn: at a hover it spins
+ * up to about four radians a second within a few seconds. In proportion with the tail rotor only hurt,
+ * which then still holds it back.
+ */
+export const HELI_TAILLESS_TORQUE = 3.0
+
 /** The pilot raised behind and above the gunner in the nose. */
 export const HELI_SEAT_HEADS = [[0.0, 0.45, -0.45], [0.0, 0.1, -1.55]] as const
 
@@ -2991,16 +3055,28 @@ export const PBV_DOOR_EXIT = [0.0, -0.1, 3.6] as const
 
 /**
  * The triplane: a Fokker Dr.I stretched into a two-seater, flown by a pilot (seat 0) who also fires the
- * two forward guns and drops the bombs, with a gunner (seat 1) on a ring-mounted gun behind. It rolls on
+ * two forward 20 mm cannon (the PBV's) and drops the bombs, with a gunner (seat 1) on a ring-mounted
+ * machine gun behind. It rolls on
  * ray-cast wheels like a car, and in the air its wings hold it up once it is fast enough (see `wing` in
  * `physics/vehicle.rs`). Same body axes as the car.
  */
 export const PLANE_SEATS = 2
 
-/** The fuselage box. The wings are a second, weightless box (`PLANE_WING_*`), centred in the hull frame. */
+/**
+ * The fuselage box. The wings are a second, weightless box (`PLANE_WING_*`), centred in the hull frame,
+ * in three: the middle out to `PLANE_WING_ROOT` either side of the centre line, and each side's panels
+ * beyond it, which can be shot off (`PLANE_WING_HP`).
+ */
 export const PLANE_HALF_EXTENTS = [0.5, 0.6, 2.8] as const
 export const PLANE_WING_CENTRE = [0.0, 0.45, -1.1] as const
 export const PLANE_WING_HALF_EXTENTS = [3.6, 0.85, 0.55] as const
+export const PLANE_WING_ROOT = 0.5
+
+/**
+ * What either side's wing panels take before they come off: four 20 mm rounds, or a dozen from a
+ * machine gun. Hurt (half of it gone), they lift less.
+ */
+export const PLANE_WING_HP = 80
 export const PLANE_WHEEL_RADIUS = 0.35
 export const PLANE_TRACK_HALF = 0.8
 
@@ -3049,6 +3125,15 @@ export const PLANE_RESPONSE = 6.0
 /** How hard a stalled plane drops its nose towards where it is going, rad/s. */
 export const PLANE_STALL_DROP = 1.5
 
+/**
+ * What lopsided wings do by themselves, rad/s with one side gone at the stall speed (more faster, up to
+ * half as much again, and in proportion with one side only hurt): the roll over towards the weaker side,
+ * the turn after it and the nose dropping. A wing shot away spins the plane down out of control.
+ */
+export const PLANE_LOPSIDED_ROLL = 3.5
+export const PLANE_LOPSIDED_YAW = 0.9
+export const PLANE_LOPSIDED_PITCH = 0.7
+
 /** Where a plane with nobody at the stick points its nose, radians below the horizon: it glides down. */
 export const PLANE_GLIDE_PITCH = -0.2
 
@@ -3067,6 +3152,12 @@ export const PLANE_AIM_MAX_PITCH = 1.3
 /** With the stick centred the nose settles back to the horizon at this share of full pitch per radian off it. */
 export const PLANE_LEVEL_GAIN = 1.5
 
+/**
+ * Looking down the bomb sight, the share of the full yaw rate that A or D asks of the rudder: the
+ * plane, its wings held level, swings its heading about 9° a second at cruise.
+ */
+export const PLANE_SIGHT_RUDDER = 0.3
+
 /** The engine fades out over the last 20 m below this height; the boundary walls stop at 200 m. */
 export const PLANE_CEILING = 160.0
 
@@ -3074,24 +3165,25 @@ export const PLANE_CEILING = 160.0
 export const PLANE_EDGE_MARGIN = 120.0
 
 /**
- * The two forward guns on the cowling, which fire in turn along the nose. `PLANE_GUN_COOLDOWN_TICKS`
- * between rounds makes twelve a second between them. A round is a hitscan out to `PLANE_GUN_RANGE`.
+ * The two forward guns on the cowling, which fire in turn along the nose: the PBV's 20 mm automatic
+ * cannon (`PBV_CANNON_*`), ten rounds a second between them.
  */
 export const PLANE_GUN_PIVOTS = [[-0.16, 0.72, -2.0], [0.16, 0.72, -2.0]] as const
-export const PLANE_GUN_COOLDOWN_TICKS = 5
+
+/**
+ * The rear ring gun's machine gun round: a hitscan out to `PLANE_GUN_RANGE`, metres, straying by up
+ * to `PLANE_GUN_SPREAD` radians.
+ */
 export const PLANE_GUN_RANGE = 300.0
 export const PLANE_GUN_SPREAD = 0.012
 
-/** What a round does to a soldier, and to a vehicle: a plane is all canvas, anything else shrugs it off. */
+/**
+ * What a machine gun round does to a soldier, and to a vehicle: a plane is all canvas, anything else
+ * shrugs it off.
+ */
 export const PLANE_GUN_DAMAGE = 14
 export const PLANE_GUN_PLANE_DAMAGE = 7
 export const PLANE_GUN_VEHICLE_DAMAGE = 3
-
-/**
- * Guns heat by this much a round and cool by `GUN_COOL` a tick, out of 255. At 255 they jam until
- * they have cooled to `GUN_UNJAM`: about four seconds of fire, then three of waiting.
- */
-export const PLANE_GUN_HEAT = 10.5
 
 /**
  * The gunner's ring mount behind the pilot: a pivot in the hull frame, the barrel's length, how far
@@ -3105,6 +3197,11 @@ export const PLANE_REAR_PITCH_MAX = 1.0
 export const PLANE_REAR_SLEW = 4.0
 export const PLANE_REAR_DEAD_ZONE = 0.6
 export const PLANE_REAR_COOLDOWN_TICKS = 8
+
+/**
+ * The ring gun heats by this much a round and cools by `GUN_COOL` a tick, out of 255. At 255 it jams
+ * until it has cooled to `GUN_UNJAM`.
+ */
 export const PLANE_REAR_HEAT = 16.5
 
 /**
@@ -3391,7 +3488,8 @@ export const SAAB_9000_SEAT_HEADS = [[-0.38, 0.7, 0.0], [0.38, 0.7, 0.0], [-0.4,
 
 /**
  * The seaplane: a two-seat biplane of the 1920s on twin pontoons, flown by a pilot (seat 0) who also
- * fires the two forward guns and drops the bombs, with a gunner (seat 1) on a ring-mounted gun behind.
+ * fires the two forward 20 mm cannon (the PBV's) and drops the bombs, with a gunner (seat 1) on a
+ * ring-mounted machine gun behind.
  * It is an amphibian: each pontoon carries a pair of small wheels, so it rolls on a road as the
  * triplane does, and on open water the pontoons carry it (`floats` in `crates/sim`). Heavier and slower
  * than the triplane, and tougher. Same body axes as the car.
@@ -3402,6 +3500,13 @@ export const SEAPLANE_SEATS = 2
 export const SEAPLANE_HALF_EXTENTS = [0.5, 0.6, 3.0] as const
 export const SEAPLANE_WING_CENTRE = [0.0, 0.45, -1.0] as const
 export const SEAPLANE_WING_HALF_EXTENTS = [4.4, 0.85, 0.6] as const
+
+/**
+ * As the triplane's (`PLANE_WING_ROOT`, `PLANE_WING_HP`): the middle of the wings, and what either
+ * side's panels take before they come off, five 20 mm rounds.
+ */
+export const SEAPLANE_WING_ROOT = 0.5
+export const SEAPLANE_WING_HP = 100
 
 /**
  * The two pontoons: how far either side of the centre line they are, the middle of each (y and z) and
@@ -3447,7 +3552,7 @@ export const SEAPLANE_MAX_LIFT = 34.0
 /**
  * The two forward guns on the cowling, the gunner's ring behind the pilot and the bomb rack between the
  * pontoons: pivots in the hull frame. The guns, the ring and the rack work as the triplane's do
- * (`PLANE_GUN_*`, `PLANE_REAR_*`, `PLANE_BOMB*`).
+ * (`PBV_CANNON_*`, `PLANE_REAR_*`, `PLANE_BOMB*`).
  */
 export const SEAPLANE_GUN_PIVOTS = [[-0.16, 0.72, -2.2], [0.16, 0.72, -2.2]] as const
 export const SEAPLANE_REAR_PIVOT = [0.0, 0.85, 0.9] as const
@@ -4549,6 +4654,12 @@ export const WALKER_LEG_LENGTH = 4.2
 export const WALKER_LEG_HALF_WIDTH = 0.25
 export const WALKER_LEG_HALF_DEPTH = 0.3
 export const WALKER_LEG_CLEARANCE = 0.5
+
+/**
+ * What a leg takes before it is shot away and the walker topples: seven 20 mm rounds (9 each through the
+ * alloy), or one tank shell.
+ */
+export const WALKER_LEG_HP = 63
 
 /** Top speed forwards, backwards (a share of it), m/s, and the acceleration towards it, m/s². */
 export const WALKER_MAX_SPEED = 9.0

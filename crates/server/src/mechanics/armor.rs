@@ -513,6 +513,29 @@ pub fn on_outside(world: &mut World, vid: u32, at: [f32; 3], calibre: f32, damag
     done
 }
 
+/// A round of any calibre that struck vehicle `vid` at world point `point` for `damage` to its hull: a
+/// frail part outside it there (`Part::frail`: a wing, a leg, a tail rotor) takes the same.
+pub fn struck_outside(world: &mut World, vid: u32, point: [f32; 3], damage: f32, attacker: Option<u32>) -> Inside {
+    let Some(kind) = world.entities.get::<Vehicle>(vid).map(|vehicle| vehicle.kind) else { return Inside::default() };
+    let modules = vehicle_def(kind).armor.modules;
+    if !modules.iter().any(|module| module.part.frail()) {
+        return Inside::default();
+    }
+    let Some(pose) = world.physics.car_pose(vid) else { return Inside::default() };
+    let at = pose.local_dir([point[0] - pose.position[0], point[1] - pose.position[1], point[2] - pose.position[2]]);
+    let mut done = Inside::default();
+    for module in modules.iter().filter(|module| module.part.frail() && module.at.holds(at, OUTSIDE_MARGIN)) {
+        if let Some(slot) = module.part.slot() {
+            done.add(hit_part(world, vid, slot, damage, attacker, false));
+        }
+    }
+    done
+}
+
+/// How far, metres, a strike may land outside a frail part's box and still be on it: the solids it is
+/// struck on and its box are the same, give or take a ray's rounding.
+const OUTSIDE_MARGIN: f32 = 0.05;
+
 /// A blast of `damage` at `at` (the hull frame of vehicle `vid`) hurts the tracks within reach.
 fn track_splash(world: &mut World, vid: u32, at: [f32; 3], damage: f32, attacker: Option<u32>) -> Inside {
     let Some(kind) = world.entities.get::<Vehicle>(vid).map(|vehicle| vehicle.kind) else { return Inside::default() };

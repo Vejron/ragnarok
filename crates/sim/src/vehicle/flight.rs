@@ -310,10 +310,12 @@ pub(crate) fn jet(body: &mut RigidBody, gait: &Gait, jets: &shared::vehicles::Je
 /// towards where the pilot looks, the tail rotor also holding the main rotor's torque, and above a walking
 /// pace a turn asked for is banked into. The rotor turns the hull by itself as well: the tail rotor's push
 /// drifts it sideways, flapback lifts the nose with speed, transverse flow rolls it through translational
-/// lift and a stalling retreating blade rolls and pitches it up. Everything is a function of the body's
-/// state, the rotor's speed, the wind and the controls alone, so the client can replay it.
+/// lift and a stalling retreating blade rolls and pitches it up. `tail` is the share of its push the tail
+/// rotor has left (`CarCondition::tail`): with it shot away nothing holds the main rotor's torque, and
+/// the hull spins under it. Everything is a function of the body's state, the rotor's speed, the wind and
+/// the controls alone, so the client can replay it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn fly(body: &mut RigidBody, rotor: &Rotorcraft, half_extents: [f32; 3], controls: CarControls, power: f32, rpm: &mut f32, wind: Vector, floor: f32, dt: f32) -> u8 {
+pub(crate) fn fly(body: &mut RigidBody, rotor: &Rotorcraft, half_extents: [f32; 3], controls: CarControls, power: f32, tail: f32, rpm: &mut f32, wind: Vector, floor: f32, dt: f32) -> u8 {
     let rotation = *body.rotation();
     let up = rotation * Vector::Y;
     let nose = rotation * Vector::new(0.0, 0.0, -1.0);
@@ -406,8 +408,8 @@ pub(crate) fn fly(body: &mut RigidBody, rotor: &Rotorcraft, half_extents: [f32; 
     let rolling = ((roll_wanted - spin_local.z) * gain(if cruising > 0.0 { 1.0 } else { steer })).clamp(-authority, authority);
     // The main rotor's drag turns the hull against it (clockwise seen from above), and the tail rotor
     // cancels that out of what it can give.
-    let reaction = -rotor.torque_yaw * given;
-    let tail_most = rotor.yaw_accel * spin * spin;
+    let reaction = -rotor.torque_yaw * given * (1.0 + (1.0 - tail) * HELI_TAILLESS_TORQUE);
+    let tail_most = rotor.yaw_accel * spin * spin * tail;
     let tail = ((turn - spin_local.y) * rotor.rate_gain - reaction).clamp(-tail_most, tail_most);
     let yawing = tail + reaction;
     // What the rotor does to the hull by itself, scaled by how hard it works: flapback lifts the nose with
@@ -881,8 +883,14 @@ pub(crate) fn autopilot(rotation: Rotation, target: Vector, airspeed: f32, max_b
 /// rudder from the stick. Authority is lost at low speed. Near the edge of the world the plane turns itself
 /// back, and with nobody aboard it glides. Everything is a function of the body's state and the controls
 /// alone, so the client can replay it. What differs between one aeroplane and the next is its `airframe`.
+///
+/// `lift` is the share of their lift the wings on either side (left, right) give (`CarCondition::lift`).
+/// Less of it on one side holds the plane up less, takes the stick's authority down to what the weaker
+/// side leaves, and rolls the plane over towards that side by itself, nose dropping and turning after it:
+/// with a side shot away it spins down out of control. With both gone nothing holds it up and nothing
+/// steers it, and it noses over along its path as it falls.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarControls, power: f32, grounded: bool, bound: f32, floor: f32, dt: f32) {
+pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarControls, power: f32, lift: [f32; 2], grounded: bool, bound: f32, floor: f32, dt: f32) {
     let rotation = *body.rotation();
     let nose = rotation * Vector::new(0.0, 0.0, -1.0);
     let up = rotation * Vector::Y;
@@ -898,7 +906,11 @@ pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarContr
     // the plane sinks unless the nose comes up.
     // Close to the ground they carry it all (ground effect), so it lifts off at the stall speed.
     let carried = if grounded { 1.0 } else { (airspeed / airframe.level_speed).powi(2).min(1.0) };
-    let lift = (flying * (CAR_GRAVITY * carried - PLANE_AOA_GAIN * velocity.dot(up))).clamp(-airframe.max_lift, airframe.max_lift);
+    let [left, right_side] = lift;
+    let share = (left + right_side) / 2.0;
+    let grip = left.min(right_side);
+    let lopsided = right_side - left;
+    let lift = (flying * (CAR_GRAVITY * carried - PLANE_AOA_GAIN * velocity.dot(up))).clamp(-airframe.max_lift, airframe.max_lift) * share;
     let side = -PLANE_SIDE_GAIN * velocity.dot(right) * (airspeed / airframe.stall_speed).min(1.0);
     let headroom = ((PLANE_CEILING - (position.y - floor)) / 20.0).clamp(0.0, 1.0);
     let thrust = if controls.powered { throttle_setting(controls.lift, grounded) * airframe.thrust * power * headroom } else { 0.0 };
@@ -907,7 +919,7 @@ pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarContr
     body.add_force(accel * body.mass(), true);
 
     // A stalled plane noses over towards where it is going.
-    let stalled = if grounded || speed < 2.0 { Vector::ZERO } else { nose.cross(velocity / speed) * (PLANE_STALL_DROP * (1.0 - flying)) };
+    let stalled = if grounded || speed < 2.0 { Vector::ZERO } else { nose.cross(velocity / speed) * (PLANE_STALL_DROP * (1.0 - flying * share)) };
     let current = body.angvel();
     let wanted = if controls.powered || !grounded {
         let heading = (-nose.x).atan2(-nose.z);
@@ -927,14 +939,21 @@ pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarContr
                 autopilot(rotation, aim, airspeed, PLANE_MAX_BANK)
             });
             let level_pitch = (-nose.y.clamp(-1.0, 1.0).asin() * PLANE_LEVEL_GAIN).clamp(-1.0, 1.0);
-            let pitch = if pull.abs() > 0.05 { pull } else { mouse.map_or(level_pitch, |m| m[0]) };
-            let roll = if steer.abs() > 0.05 { steer } else { mouse.map_or((-bank * 2.0).clamp(-1.0, 1.0), |m| m[2]) };
-            let roll = roll.clamp((-PLANE_MAX_BANK - bank) * 3.0, (PLANE_MAX_BANK - bank) * 3.0).clamp(-1.0, 1.0);
-            let yaw = match mouse {
-                Some(m) if steer.abs() <= 0.05 => m[1],
-                _ => (steer * 0.3 + bank.sin() * 0.8).clamp(-1.0, 1.0),
+            let level_roll = (-bank * 2.0).clamp(-1.0, 1.0);
+            let own = if controls.bombsight {
+                // Looking down the bomb sight the plane holds its nose on the horizon and its wings level,
+                // and A and D work the rudder alone, nudging the heading without a bank.
+                [level_pitch, steer * PLANE_SIGHT_RUDDER, level_roll]
+            } else {
+                let pitch = if pull.abs() > 0.05 { pull } else { mouse.map_or(level_pitch, |m| m[0]) };
+                let roll = if steer.abs() > 0.05 { steer } else { mouse.map_or(level_roll, |m| m[2]) };
+                let roll = roll.clamp((-PLANE_MAX_BANK - bank) * 3.0, (PLANE_MAX_BANK - bank) * 3.0).clamp(-1.0, 1.0);
+                let yaw = match mouse {
+                    Some(m) if steer.abs() <= 0.05 => m[1],
+                    _ => (steer * 0.3 + bank.sin() * 0.8).clamp(-1.0, 1.0),
+                };
+                [pitch, yaw, roll]
             };
-            let own = [pitch, yaw, roll];
             // The autopilot takes over completely by a third of the way in.
             let taken = (near * 3.0).min(1.0);
             std::array::from_fn(|i| own[i] * (1.0 - taken) + auto[i] * taken)
@@ -943,8 +962,12 @@ pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarContr
         };
         let authority = (airspeed / airframe.cruise_speed).powi(2).min(1.3);
         // + about X lifts the nose, + about Y turns left and + about Z lifts the right wing.
-        let turn = Vector::new(pitch * airframe.pitch_rate, -yaw * airframe.yaw_rate, -roll * airframe.roll_rate) * authority;
-        rotation * turn + stalled
+        let turn = Vector::new(pitch * airframe.pitch_rate, -yaw * airframe.yaw_rate, -roll * airframe.roll_rate) * authority * grip;
+        // Lopsided wings: the stronger side rises (+ about Z lifts the right wing), the nose drops and the
+        // plane turns towards the weaker side (+ about Y turns left), the more the faster it goes.
+        let pull = if grounded { 0.0 } else { (airspeed / airframe.stall_speed).min(1.5) };
+        let lopsided = Vector::new(-PLANE_LOPSIDED_PITCH * lopsided.abs(), PLANE_LOPSIDED_YAW * lopsided, PLANE_LOPSIDED_ROLL * lopsided) * pull;
+        rotation * (turn + lopsided) + stalled
     } else {
         current
     };

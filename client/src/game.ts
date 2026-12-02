@@ -46,6 +46,7 @@ import { Rainfall } from './render/rainfall'
 import { SnowRoost } from './render/snowroost'
 import { JetSpray } from './render/jetspray'
 import { MarshMist, mistAt } from './render/marshmist'
+import { SmokeScreens } from './render/smokescreen'
 import { Bloodstains } from './render/bloodstains'
 import { Scorchmarks } from './render/scorchmarks'
 import { type FxWorld } from './render/tyres'
@@ -358,6 +359,8 @@ export class Game {
   private readonly jetSpray = new JetSpray(this.glow, this.waves)
   /** Blood has a pool of its own, so a firefight's spray never leaves smoke and dust without room. */
   private readonly blood = new Particles(1536)
+  /** The tanks' smoke screens, in a pool of their own so a screen never starves the explosions' smoke. */
+  private readonly screens = new SmokeScreens()
   private readonly effects = new Effects({ smoke: this.smoke, glow: this.glow, blood: this.blood, halo: this.halo })
   private readonly skids = new Skidmarks()
   /** The snow in the air, in a winter world. */
@@ -613,7 +616,7 @@ export class Game {
     this.scene.scene.add(this.rocketModels.root, this.trails.root)
     this.scene.scene.add(this.pickupModels.root, this.backpackModels.root, this.parcelModels.root)
     this.scene.scene.add(this.trajectory.root, this.mortarArc.root)
-    this.scene.scene.add(this.waves.root, ...this.jetSpray.roots, this.smoke.root, this.glow.root, this.halo.root, this.blood.root, this.stains.root, this.scorches.root, this.skids.root)
+    this.scene.scene.add(this.waves.root, ...this.jetSpray.roots, this.smoke.root, this.screens.root, this.glow.root, this.halo.root, this.blood.root, this.stains.root, this.scorches.root, this.skids.root)
     this.smoke.groundAt = (x, z) => this.scene.groundAt(x, z)
     this.glow.groundAt = (x, z) => this.scene.groundAt(x, z)
     this.scene.scene.add(this.debris.root)
@@ -682,7 +685,7 @@ export class Game {
     this.machines.add(new PlaneGuns(world, this.vehicles))
     this.machines.add(new RoofGuns(world, this.vehicles))
     this.flying.add(new Projectiles({
-      models: this.rocketModels, trails: this.trails, glow: this.glow, lights: this.scene.scene.lights, fx: () => this.fxWorld, blips: this.blips, sounds: this.sounds,
+      models: this.rocketModels, trails: this.trails, glow: this.glow, screens: this.screens, lights: this.scene.scene.lights, fx: () => this.fxWorld, blips: this.blips, sounds: this.sounds,
     }))
     this.flying.add(this.lying)
     this.flying.add(new Backpacks(this.backpackModels))
@@ -1047,7 +1050,7 @@ export class Game {
         break
       }
       case 'armor':
-        this.callouts.receive(message, now)
+        this.callouts.receive(message, now, this.vehicles.placed.get(message.vehicle)?.kind)
         break
       case 'marks':
         this.events.receiveMarks(message.tick, message.marks)
@@ -1195,6 +1198,7 @@ export class Game {
   private tick() {
     // Dead or seated, nobody is crouched or lying down: respawning or stepping out starts on their feet.
     this.input.seated = this.seat !== null
+    this.input.bombsight = this.seat !== null && this.seat.index >= 0 && seatView(this.seat.kind, this.seat.index).rig.name === 'aviator'
     if (this.seat || !this.player.alive) this.input.standUp()
     const sample = this.input.sample()
     this.crouching = (sample.buttons & BUTTON_CROUCH) !== 0
@@ -1598,6 +1602,7 @@ export class Game {
     this.scene.setClock(renderTick / TICK_RATE)
     this.scene.setTimeOfDay(dayPhase(renderTick, TICK_RATE))
     this.smoke.light.copy(this.scene.groundLight)
+    this.screens.light.copy(this.scene.groundLight)
     this.blood.light.copy(this.scene.groundLight)
     this.snowRoost?.light.copy(this.scene.groundLight)
     this.jetSpray.setLight(this.scene.groundLight)
@@ -1853,7 +1858,7 @@ export class Game {
     this.arcs.update({
       eye: this.scene.camera.position,
       // Open water is as good as the ground to a bomb rack: a seaplane afloat is down.
-      motor: this.motor, arc: view?.arc ?? null, groundAt: (x, z) => Math.max(this.scene.groundAt(x, z), this.waters?.surfaceAt(x, z, this.waveClock) ?? NO_WATER),
+      motor: this.motor, arc: view?.arc ?? null, bombsight: this.cameras.bombsighting, groundAt: (x, z) => Math.max(this.scene.groundAt(x, z), this.waters?.surfaceAt(x, z, this.waveClock) ?? NO_WATER),
       vehicle: seat && ride ? { model: this.vehicles.model(seat.vehicle), motion: this.vehicles.fx(seat.vehicle), bombs: ride.arms?.bombs ?? 0 } : null,
       grenade: !seated && able && item?.kind === 'grenade' ? { eye: this.eyeAt(position), yaw: this.input.yaw, pitch: this.input.pitch } : null,
       // A disc in hand shows where a full, pure throw would go, but not while the view is away following one.
@@ -1871,6 +1876,7 @@ export class Game {
     this.rounds.update(dt)
     this.hullMarks.update(dt, this.vehicles.placed)
     this.trails.update(dt)
+    this.rocketModels.view(this.scene.camera.position, this.scene.camera.fov, window.innerHeight)
     this.scene.scene.lights.update(dt)
     this.damageNumbers.update(dt, this.scene.camera)
     const eye = this.scene.camera.position
@@ -1885,6 +1891,7 @@ export class Game {
     this.smoke.follow(eye.x, eye.z)
     this.glow.follow(eye.x, eye.z)
     this.smoke.update(dt)
+    this.screens.update(eye, dt)
     this.jetSpray.update(dt)
     this.glow.update(dt)
     this.halo.update(dt)
@@ -1936,7 +1943,9 @@ export class Game {
     const aviator = view?.rig.name === 'aviator'
     const plane = aviator && seat ? this.vehicles.model(seat.vehicle) : undefined
     const titan = view?.role === 'titan' && seat ? this.vehicles.model(seat.vehicle) : undefined
-    const sights = plane instanceof PlaneModel
+    const bombsight = this.cameras.bombsighting && ride ? { bombs: ride.arms?.bombs ?? 0, height: ride.y - this.scene.groundAt(ride.x, ride.z) } : null
+    // Through the bomb sight the guns and the mouse fly nothing: their marks would point at nothing in view.
+    const sights = plane instanceof PlaneModel && !bombsight
       ? pilotSights(this.scene.camera, plane, this.input.yaw, this.input.pitch)
       : titan instanceof TitanModel ? { nose: titanSight(this.scene.camera, titan, (origin, direction, max) => this.motor?.castRay(origin, direction, max)?.t ?? null), aim: null } : { nose: null, aim: null }
     const hitView = this.hits.view(now, this.input.yaw)
@@ -1975,6 +1984,8 @@ export class Game {
       callouts: this.callouts.view(now),
       limbs: player.body(),
       ammo: gauges?.includes('ammo') ? ((ride?.turret?.flags ?? 0) & TURRET_ALT ? 'HE' : 'AP') : null,
+      // The dischargers are the turret's: its gunner throws them, or its driver alone in it (`stand_in`).
+      smoke: (def?.smoke ?? false) && (view?.role === 'gunner' || view?.role === 'tankDriver' || view?.role === 'strv'),
       // A gun loaded all at once that has fired its last round takes its whole reload, counted from that round.
       reload: this.reloaded(now, ride ? ((ride.turret?.flags ?? 0) & TURRET_EMPTY ? (rideView(ride.kind).refill ?? null) : rideView(ride.kind).reload) : SHELL_COOLDOWN_TICKS),
       ...(gauges?.includes('pintle') ? roofGun(ride?.pintle ?? null) : gauges?.includes('heat') ? mountGun(ride?.turret ?? null) : cockpit(gauges?.includes('cockpit') ? (ride?.arms ?? null) : null, aviator, seat ? this.vehicles.fx(seat.vehicle) : undefined, ride ? rideView(ride.kind).stall : undefined)),
@@ -1995,6 +2006,7 @@ export class Game {
       nose: sights.nose,
       aim: sights.aim,
       mark: this.layMark(),
+      bombsight,
       eggs: gauges?.includes('eggs') ? (ride?.arms?.bombs ?? null) : null,
       drone: link && ride
         ? {
@@ -2474,6 +2486,7 @@ export class Game {
     this.crowd.dispose()
     this.effects.dispose()
     this.smoke.dispose()
+    this.screens.dispose()
     this.jetSpray.dispose()
     this.waterRefine.dispose()
     this.snowfall?.dispose()

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { Callouts, CALLOUT_MS } from '@/callouts'
 import { HIT_DEALT, HIT_TAKEN } from '@/feedback'
-import { ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_SLIT, DAMAGE_PARTS } from '@/net/codec'
-import { GONE, HURT, PART_AMMO, PART_ENGINE, PART_FUEL, SOUND, calloutLines, partState } from '@/sim/armor'
+import { ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_SLIT, DAMAGE_PARTS, KIND_HELI, KIND_PLANE, KIND_TANK, KIND_WALKER } from '@/net/codec'
+import { GONE, HURT, PART_AMMO, PART_ENGINE, PART_FUEL, PART_LEG_RIGHT, PART_TAIL_ROTOR, PART_TRACK_LEFT, PART_WING_LEFT, SOUND, calloutLines, partState } from '@/sim/armor'
 
 describe('an armoured vehicle as the snapshot carries it', () => {
   it('unpacks each part from two bits of slots 8 and 9, as armor::pack packs them', () => {
@@ -23,6 +23,16 @@ describe('armour callouts', () => {
   it('tell the shooter it went in and what it broke, and the crew what they lost', () => {
     expect(calloutLines({ role: HIT_DEALT, result: ARMOR_PIERCED, hurt: engine, gone: engine, killed: 1 }, true).map((l) => l.text)).toEqual(['Penetration', 'Driver killed', 'Engine destroyed'])
     expect(calloutLines({ role: HIT_TAKEN, result: ARMOR_SLIT, hurt: 0, gone: 0, killed: 0 }, false)).toEqual([{ text: 'Shot through the slit!', tone: 'bad' }])
+  })
+
+  it("name a plane's wing, a walker's leg and a helicopter's tail rotor where a tank has its tracks", () => {
+    const texts = (slot: number, gone: boolean, kind: number) =>
+      calloutLines({ role: HIT_DEALT, result: ARMOR_PIERCED, hurt: 1 << slot, gone: gone ? 1 << slot : 0, killed: 0 }, true, kind).map((l) => l.text).slice(1)
+    expect(texts(PART_WING_LEFT, true, KIND_PLANE)).toEqual(['Left wing shot off!'])
+    expect(texts(PART_WING_LEFT, false, KIND_PLANE)).toEqual(['Left wing hit'])
+    expect(texts(PART_LEG_RIGHT, true, KIND_WALKER)).toEqual(['Right leg shot off!'])
+    expect(texts(PART_TAIL_ROTOR, true, KIND_HELI)).toEqual(['Tail rotor shot off!'])
+    expect(texts(PART_TRACK_LEFT, true, KIND_TANK)).toEqual(['Left track broken'])
   })
 
   it('count a burst of the same instead of stacking it, newest first, and fade', () => {

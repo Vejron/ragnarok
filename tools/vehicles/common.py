@@ -80,6 +80,31 @@ def track_loops(circles, thickness=0.08, steps=16):
     return [(p[0], p[1]) for p in around], [(p[2], p[3]) for p in around]
 
 
+def clip_x(outline, lo, hi):
+    """The part of a closed (x, y) outline between x = `lo` and x = `hi`, metres, as an outline again; empty
+    when none of it is. Used to cut a wing into its centre section and the panels either side."""
+    for bound, keep in ((lo, lambda x: x >= lo), (hi, lambda x: x <= hi)):
+        clipped = []
+        for i, p in enumerate(outline):
+            q = outline[(i + 1) % len(outline)]
+            if keep(p[0]):
+                clipped.append(p)
+            if keep(p[0]) != keep(q[0]):
+                t = (bound - p[0]) / (q[0] - p[0])
+                clipped.append((bound, p[1] + t * (q[1] - p[1])))
+        # A corner that lies on the cut comes out twice; once is enough.
+        outline = [p for i, p in enumerate(clipped) if p != clipped[i - 1]]
+    return outline if len(outline) >= 3 else []
+
+
+def rebase(obj, at):
+    """Moves an object's origin to `at` without moving its geometry: the mesh shifts by -at and the object
+    by +at."""
+    at = Vector(at)
+    obj.data.transform(Matrix.Translation(-at))
+    obj.location = obj.location + at
+
+
 def tracked_preview(directory, length, ride):
     """Renders a tracked vehicle `length` m long, whose ground is `ride` m below its origin, from the
     side, the top, the front, the front left and the rear right into `directory`."""

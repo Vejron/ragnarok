@@ -132,6 +132,10 @@ export class EntityStore {
         this.tracks.delete(id)
         continue
       }
+      // A projectile is not drawn before the picture reaches the moment it was first seen: held there, it
+      // would hang at the muzzle before the gun is seen to fire, and leave late.
+      const first = track.samples[0]
+      if (first && tick < first.tick && first.entity.projectile !== undefined) continue
       const sampled = sampleTrack(track, tick)
       if (sampled) out.set(id, sampled)
     }

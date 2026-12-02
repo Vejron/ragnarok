@@ -342,6 +342,14 @@ after the solid scene, with the scene's depth bound read-only so they can be sof
   each half metre or so; `update`/`extend` are CPU only and `prepare` writes this frame's segments as
   one storage buffer drawn instanced. A trail whose owner is gone (or stops being extended for half a
   second) is kept and fades; its segments' ages are written fresh each frame, so nothing is rebased.
+- **Shells are sized by the view** (`Rockets.view`, `rockets.ts`): a tank shell, mortar bomb or
+  cannon round is drawn as small as the real round, but never shorter on screen than its
+  `SlugSize.pixels`, and no bigger than the fat slug that can be followed a kilometre off. So it
+  leaves the barrel at the barrel's size and grows only as it draws away from the eye. The sizing
+  uses the camera's field of view, so a scope's zoom draws a distant shell smaller. Its hot streak
+  follows the same rule in the ribbon's vertex shader: a `RibbonStyle` with a `trueWidth` is
+  narrowed to that width near the eye, but never below `minPixels` on screen (the picture's pixels),
+  and the sheath round it scales both with its width.
 - **Blast lights and shockwaves:** `scene.lights` (the engine's `PointLights`) takes short-lived point
   lights; `Game.blast` flashes one per explosion. They light lit surfaces without shadows, through the
   light grid (see Light below). The shockwave is a `Flash`

@@ -1,4 +1,4 @@
-import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SKIS, BUTTON_USE } from './sim/consts'
+import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SKIS, BUTTON_SMOKE, BUTTON_USE } from './sim/consts'
 import type { HudStats } from './hud'
 
 type Seat = HudStats['seat']
@@ -27,6 +27,8 @@ export interface TouchContext {
   ammo: boolean
   /** The seat drives something that boosts on run. */
   boost?: boolean
+  /** The seat throws smoke (a tank's gunner, or its driver alone in it). */
+  smoke?: boolean
 }
 
 /** Seats that aim down the middle of the screen with a sight or over the shoulder, as right mouse does. */
@@ -42,7 +44,7 @@ const jumpLabel = (seat: Seat) =>
 const fireLabel = (seat: Seat) => (seat === 'drone' || seat === 'loiter' || seat === 'missile' ? 'BOOM' : seat === 'periscope' ? 'LAUNCH' : seat === 'hen' ? 'EGG' : seat === 'tupp' ? 'LASER' : 'FIRE')
 
 /** The buttons for `seat` (null on foot), each in a cell of its own. */
-export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = false }: TouchContext): TouchButton[] {
+export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = false, smoke = false }: TouchContext): TouchButton[] {
   const buttons: TouchButton[] = []
   if (!UNARMED.has(seat)) buttons.push({ id: 'fire', label: fireLabel(seat), mode: 'hold', mask: BUTTON_FIRE, col: 0, row: 0, tone: 'fire', big: true })
   // A rider has nothing for jump to work.
@@ -66,6 +68,8 @@ export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = fals
   if (AIMS.has(seat)) buttons.push({ id: 'aim', label: 'AIM', mode: 'hold', mask: BUTTON_ALT, col: 1, row: 0 })
   // A loitering drone's camera swap is aim, as right-click is.
   if (seat === 'loiter') buttons.push({ id: 'cam', label: 'CAM', mode: 'hold', mask: BUTTON_ALT, col: 1, row: 0 })
+  // A plane's pilot holds it to look down the bomb sight.
+  if (seat === 'aviator') buttons.push({ id: 'sight', label: 'SIGHT', mode: 'hold', mask: BUTTON_ALT, col: 1, row: 0 })
   if (seat === 'passenger') buttons.push({ id: 'reload', label: canSwitch ? 'RELOAD / SEAT' : 'RELOAD', mode: 'tap', mask: BUTTON_RELOAD, col: 2, row: 0, tone: 'reload' })
   else if (canSwitch) buttons.push({ id: 'seat', label: 'SEAT', mode: 'tap', mask: BUTTON_RELOAD, col: 2, row: 0, tone: 'reload' })
   if (PILOTS.has(seat) || seat === 'drone' || seat === 'captain' || seat === 'aviator' || seat === 'roadster' || boost) {
@@ -73,5 +77,6 @@ export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = fals
   }
   if (seat === 'aviator' || seat === 'roadster') buttons.push({ id: 'crouch', label: seat === 'roadster' ? 'BRAKE' : 'BOMB', mode: 'hold', mask: BUTTON_CROUCH, col: 2, row: 1 })
   if (ammo) buttons.push({ id: 'ammo', label: 'AMMO', mode: 'tap', mask: BUTTON_AMMO, col: 1, row: 2 })
+  if (smoke) buttons.push({ id: 'smoke', label: 'SMOKE', mode: 'tap', mask: BUTTON_SMOKE, col: 2, row: 2 })
   return buttons
 }

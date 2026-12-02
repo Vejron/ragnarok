@@ -363,7 +363,7 @@ pub(crate) fn sighting(world: &World, eye: [f32; 3], id: u32) -> Option<Seen> {
 
 /// The nearest living player not on `id`'s team that it can see from `eye` looking along `yaw`, on
 /// foot or in a vehicle, and how. A calm bot only sees what is in front of it, and none sees someone
-/// hidden in a crop (`senses::crop_cover`).
+/// hidden in a crop (`senses::crop_cover`) or by smoke (`senses::smoke_hides`).
 fn spot(world: &World, id: u32, eye: [f32; 3], yaw: f32, alert: bool) -> Option<(u32, Seen)> {
     let facing = [-yaw.sin(), -yaw.cos()];
     let mut best: Option<(u32, Seen, f32)> = None;
@@ -392,6 +392,10 @@ fn spot(world: &World, id: u32, eye: [f32; 3], yaw: f32, alert: bool) -> Option<
         // Someone a crop hides is not there to be seen, even by a bot that was watching them: they are
         // gone as if behind a wall, and it goes to look where they were. Close in it finds them.
         if distance > CLOSE_IN && senses::crop_cover(world, player, eye) <= 0.0 {
+            continue;
+        }
+        // So is someone behind smoke, or in it.
+        if distance > CLOSE_IN && senses::smoke_hides(world, eye, at) {
             continue;
         }
         if let Some(seen) = sighting(world, eye, other) {

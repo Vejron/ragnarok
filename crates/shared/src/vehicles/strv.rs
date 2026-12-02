@@ -131,21 +131,24 @@ pub(super) const STRV: VehicleDef = VehicleDef {
     doors: NO_DOORS,
 };
 
-/// The driver's main gun, fixed in the hull.
-const MOUNTS: &[MountDef] = &[MountDef {
-    seat: 0,
-    aim: Aim::Bore { pitch: (STRV_BARREL_MIN, STRV_BARREL_MAX), slew: STRV_BARREL_SLEW },
-    muzzle: Muzzle::One(STRV_GUN_PIVOT),
-    fire: Fire::Shell { kind: PROJECTILE_SHELL, alt: PROJECTILE_HE, speed: SHELL_SPEED, length: STRV_BARREL_LENGTH, ttl: SHELL_TTL_TICKS },
-    trigger: BUTTON_FIRE,
-    cooldown: SHELL_COOLDOWN_TICKS,
-    spread: 0.0,
-    recoil: SHELL_RECOIL,
-    heat: 0.0,
-    ammo: None,
-    needs: &[Need::Breech],
-    show: Show::Turret,
-    eye: Some(Eye { back: STRV_AIM_BACK, up: STRV_AIM_UP }),
-    sight: false,
-    stand_in: None,
-}];
+/// The driver's main gun, fixed in the hull, and the smoke dischargers beside it.
+const MOUNTS: &[MountDef] = &[
+    MountDef {
+        seat: 0,
+        aim: Aim::Bore { pitch: (STRV_BARREL_MIN, STRV_BARREL_MAX), slew: STRV_BARREL_SLEW },
+        muzzle: Muzzle::One(STRV_GUN_PIVOT),
+        fire: Fire::Shell { kind: PROJECTILE_SHELL, alt: PROJECTILE_HE, speed: SHELL_SPEED, length: STRV_BARREL_LENGTH, ttl: SHELL_TTL_TICKS },
+        trigger: BUTTON_FIRE,
+        cooldown: SHELL_COOLDOWN_TICKS,
+        spread: 0.0,
+        recoil: SHELL_RECOIL,
+        heat: 0.0,
+        ammo: None,
+        needs: &[Need::Breech],
+        show: Show::Turret,
+        eye: Some(Eye { back: STRV_AIM_BACK, up: STRV_AIM_UP }),
+        sight: false,
+        stand_in: None,
+    },
+    smoke_dischargers(0, Muzzle::One(STRV_GUN_PIVOT), &[], None),
+];

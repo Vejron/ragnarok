@@ -5,6 +5,7 @@ import { Soldiers } from '@/entities/presenters/people'
 import { Ghosts } from '@/entities/presenters/ghosts'
 import { GHOST_BLOCK_ENEMY, GHOST_FORM_TICKS, STANCE_FORM, STANCE_GHOST, STANCE_SWIM, TICK_MS } from '@/sim/consts'
 import { Projectiles, type ProjectileWorld } from '@/entities/presenters/projectiles'
+import { PROJECTILE_SMOKE } from '@/net/codec'
 import { EntityStore } from '@/entities/store'
 import type { Components } from '@/net/components.generated'
 import { FLAG_GROUNDED, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER } from '@/net/codec'
@@ -29,6 +30,7 @@ function projectileWorld() {
     models: { place: (id: number, _kind: number, [x]: readonly number[]) => log.push(`place ${id} ${x}`), remove: (id: number) => log.push(`remove ${id}`) },
     trails: { follow: (_: string, id: number) => log.push(`trail ${id}`), end: (_: string, id: number) => log.push(`end trail ${id}`) },
     glow: { spawn: () => {} },
+    screens: { smoke: (id: number) => log.push(`smoke ${id}`), end: (id: number) => log.push(`end smoke ${id}`) },
     lights: { hold: () => {} },
     fx: () => ({ halo: { spawn: () => {} } }),
     blips: { fired: (shooter: number, x: number) => log.push(`fired ${shooter} ${x}`) },
@@ -52,6 +54,19 @@ describe('the projectile presenter', () => {
     expect(heard[heard.length - 1]).toBe('drop 9')
   })
 
+  it('keeps a smoke canister\'s cloud stocked each frame it is listed, and leaves it to thin once it is gone', () => {
+    const store = new EntityStore()
+    const presenters = new Presenters<Frame>()
+    const { log, world } = projectileWorld()
+    presenters.add(new Projectiles(world))
+    const canister: Components = { projectile: { kind: PROJECTILE_SMOKE }, place: { x: 100, y: 0, z: 0 }, velocity: { vx: 0, vy: 0, vz: 0 } }
+    store.push(10, new Map([[9, canister]]), true)
+    store.push(12, new Map([[9, canister]]), true)
+    store.push(14, new Map(), true)
+    for (const tick of [11, 12, 14]) presenters.run(store.sampleAll(tick), frame(tick))
+    expect(log.filter((line) => line.includes('smoke'))).toEqual(['smoke 9', 'smoke 9', 'end smoke 9'])
+  })
+
   it('draws a shell in flight, marks it on the map once, and ends it where the picture reaches its end', () => {
     const store = new EntityStore()
     const presenters = new Presenters<Frame>()
@@ -65,7 +80,7 @@ describe('the projectile presenter', () => {
       'fired 0 1', 'place 9 1', 'trail 9',
       'place 9 2', 'trail 9',
       'place 9 2', 'trail 9',
-      'remove 9', 'end trail 9',
+      'remove 9', 'end trail 9', 'end smoke 9',
     ])
   })
 })

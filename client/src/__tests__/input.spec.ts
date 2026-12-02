@@ -114,6 +114,22 @@ describe('InputController hotbar', () => {
     expect(i.sample().buttons & (BUTTON_CROUCH | BUTTON_PRONE)).toBe(0)
   })
 
+  it('in a plane, the trigger lets go a bomb while the bomb sight is held, and fires the guns otherwise', () => {
+    const i = make()
+    i.seated = true
+    i.bombsight = true
+    press('KeyF')
+    expect(i.sample().buttons & (BUTTON_FIRE | BUTTON_CROUCH)).toBe(BUTTON_FIRE)
+    i.hold(BUTTON_ALT, true)
+    expect(i.sample().buttons & (BUTTON_FIRE | BUTTON_CROUCH | BUTTON_ALT)).toBe(BUTTON_CROUCH | BUTTON_ALT)
+    i.hold(BUTTON_ALT, false)
+    // Anywhere but a plane's pilot seat, aim and trigger are themselves.
+    i.bombsight = false
+    i.hold(BUTTON_ALT, true)
+    expect(i.sample().buttons & (BUTTON_FIRE | BUTTON_CROUCH | BUTTON_ALT)).toBe(BUTTON_FIRE | BUTTON_ALT)
+    release('KeyF')
+  })
+
   it('toggles prone with Z, and gets up on jump or Ctrl', () => {
     const i = make()
     press('KeyZ')

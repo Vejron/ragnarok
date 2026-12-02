@@ -174,7 +174,8 @@ pub(super) const TANK: VehicleDef = VehicleDef {
     doors: NO_DOORS,
 };
 
-/// The cannon, then the roof gun, which reads the turret's yaw as of this tick.
+/// The cannon, then the roof gun, which reads the turret's yaw as of this tick, then the smoke
+/// dischargers on the turret's cheeks.
 const MOUNTS: &[MountDef] = &[
     MountDef {
         seat: 1,
@@ -210,4 +211,5 @@ const MOUNTS: &[MountDef] = &[
         sight: false,
         stand_in: None,
     },
+    smoke_dischargers(1, Muzzle::Pintle { ring: TANK_TURRET_PIVOT, at: [0.0, 0.6, 0.2] }, &[Need::Turret], Some(0)),
 ];

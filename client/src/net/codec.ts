@@ -203,6 +203,8 @@ export const PROJECTILE_AMV_BOMB = 14
 export const PROJECTILE_DISC_DRIVER = 15
 /** A disc golf putter. */
 export const PROJECTILE_DISC_PUTTER = 16
+/** A smoke canister from a tank's dischargers: thrown, then smoking where it lies (`SmokeScreens`). */
+export const PROJECTILE_SMOKE = 17
 
 /** `Turret`'s flags: a field mortar is hitched to a car, so it is drawn folded up for travel. Mirrors `TURRET_STOWED`. */
 export const TURRET_STOWED = 1 << 0

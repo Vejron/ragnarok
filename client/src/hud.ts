@@ -93,6 +93,8 @@ export interface HudStats {
   callouts: CalloutView[]
   /** A gun with two kinds of round: which is loaded (Q loads the other); null elsewhere. */
   ammo: 'AP' | 'HE' | null
+  /** The seat throws the vehicle's smoke (X): a tank's gunner, or its driver alone in it. */
+  smoke: boolean
   /** In a plane: the heat of the guns in hand, 0..1 (they jam at 1), and whether they have; null elsewhere. */
   heat: number | null
   jammed: boolean
@@ -102,6 +104,8 @@ export interface HudStats {
   eggs: number | null
   /** A plane's pilot: flying too slowly for the wings. */
   stall: boolean
+  /** A plane's pilot looking down the bomb sight: bombs left on the rack, and the height over the ground, metres; null otherwise. */
+  bombsight: { bombs: number; height: number } | null
   hp: number
   maxHp: number
   /** Dead and waiting to respawn. */

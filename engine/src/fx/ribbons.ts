@@ -18,6 +18,13 @@ export interface RibbonStyle {
   width: number
   /** Width at the tail as a share of `width`, 0 to 1 (default 0: tapering to a point). */
   taper?: number
+  /**
+   * Width in metres seen up close, at the head; unset, the trail is always `width` wide. A trail drawn wider than
+   * life to be followed far off is then narrowed where it is near the eye, but never below `minPixels` on screen.
+   */
+  trueWidth?: number
+  /** The least width on screen, in the picture's pixels, a trail with a `trueWidth` is narrowed to. */
+  minPixels?: number
   blend?: 'alpha' | 'additive'
   /** Light with no edge, brightest along its middle and gone by its sides: the glow round a hot streak. */
   soft?: boolean
@@ -60,7 +67,7 @@ struct Segment {
   d: vec4f,
   // life, width, taper, flags.
   e: vec4f,
-  // wander (metres strayed by the end of its life), unused.
+  // wander (metres strayed by the end of its life), width up close (0: always the full width), least width in pixels, unused.
   f: vec4f,
 }
 
@@ -91,7 +98,15 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   let age = mix(s.a.w, s.b.w, end);
   let t = clamp(age / max(s.e.x, 1e-3), 0.0, 1.0);
   let pos = laid + stray(laid) * (s.f.x * t);
-  let width = s.e.y * mix(1.0, s.e.z, t) * select(1.0, 0.0, age >= s.e.x);
+  let taper = mix(1.0, s.e.z, t) * select(1.0, 0.0, age >= s.e.x);
+  var width = s.e.y * taper;
+  if (s.f.y > 0.0) {
+    // Pixels a metre across the view spans here: the camera's up, projected, over the depth.
+    let up = vec3f(frame.view[0].y, frame.view[1].y, frame.view[2].y);
+    let depth = max((frame.viewProj * vec4f(pos, 1.0)).w, 1e-3);
+    let perMetre = abs((frame.viewProj * vec4f(up, 0.0)).y) / depth * frame.viewport.y * 0.5;
+    width = min(width, max(s.f.y * taper, s.f.z / max(perMetre, 1e-3)));
+  }
   var dir = s.b.xyz - s.a.xyz;
   let toCamera = frame.cameraPos.xyz - pos;
   var across = cross(dir, toCamera);
@@ -247,7 +262,7 @@ export class Ribbons extends Effect {
           data[o + 8] = c.r; data[o + 9] = c.g; data[o + 10] = c.b; data[o + 11] = glow
           data[o + 12] = e.r; data[o + 13] = e.g; data[o + 14] = e.b; data[o + 15] = style.alpha ?? 1
           data[o + 16] = style.life; data[o + 17] = style.width; data[o + 18] = style.taper ?? 0; data[o + 19] = flags
-          data[o + 20] = style.wander ?? 0
+          data[o + 20] = style.wander ?? 0; data[o + 21] = style.trueWidth ?? 0; data[o + 22] = style.minPixels ?? 0
           n++
         }
       }

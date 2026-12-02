@@ -99,6 +99,13 @@ const COUNT_EVERY = 10
 export class ParticleSystem extends Effect {
   /** Live particles, read back from the GPU every few frames (so a little behind). */
   alive = 0
+  /**
+   * Draws the particles in the order of their slots in the pool, which a particle keeps all its life,
+   * rather than in the order the GPU listed them this frame, which changes from frame to frame. Big,
+   * thick, overlapping smoke blended in a new order each frame shimmers; drawn in a fixed order it
+   * holds still. It costs a vertex shader run for every slot, live or not, so it is for small pools.
+   */
+  stableOrder = false
   private dt = 0
   /** Frames prepared, the frame of the last spawn, and the frame `alive` was read on: an empty pool is skipped. */
   private frames = 0
@@ -278,12 +285,13 @@ export class ParticleSystem extends Effect {
   draw(ctx: EffectContext, pass: GPURenderPassEncoder): number {
     const gpu = this.gpu
     if (!gpu || this.empty) return 0
-    gpu.ensureRender(ctx)
+    gpu.ensureRender(ctx, this.stableOrder)
     for (let blend = 0; blend < 2; blend++) {
       pass.setPipeline(gpu.renderPipelines[blend]!)
       pass.setBindGroup(0, ctx.sceneGroup)
       pass.setBindGroup(1, gpu.renderGroups[blend]!)
-      pass.drawIndirect(gpu.argsBuffer, blend * 16)
+      if (this.stableOrder) pass.draw(6, this.capacity)
+      else pass.drawIndirect(gpu.argsBuffer, blend * 16)
     }
     return 2
   }
@@ -382,13 +390,13 @@ class ParticleGpu {
     this.groundVersion = ground.version
   }
 
-  ensureRender(ctx: EffectContext) {
-    const key = `${ctx.targetsVersion}|${ctx.sampleCount}|${ctx.depthSamples}|${ctx.half}`
+  ensureRender(ctx: EffectContext, stable: boolean) {
+    const key = `${ctx.targetsVersion}|${ctx.sampleCount}|${ctx.depthSamples}|${ctx.half}|${stable}`
     if (key === this.renderKey) return
     this.renderKey = key
     const device = this.device
     const multisampled = ctx.depthSamples > 1
-    const modeKey = `${multisampled}|${ctx.half}|${ctx.sampleCount}`
+    const modeKey = `${multisampled}|${ctx.half}|${ctx.sampleCount}|${stable}`
     if (this.renderMode !== modeKey) {
       const layout = device.createBindGroupLayout({
         label: 'particles render',
@@ -398,7 +406,7 @@ class ParticleGpu {
           { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', multisampled } },
         ],
       })
-      const module = device.createShaderModule({ label: 'particles render', code: particleRenderWgsl(multisampled, ctx.half) })
+      const module = device.createShaderModule({ label: 'particles render', code: particleRenderWgsl(multisampled, ctx.half, stable) })
       const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [ctx.sceneLayout, layout] })
       // The half-resolution target collects premultiplied colour and coverage (it starts clear), so additive
       // light must leave coverage alone: the composite then adds it without dimming what is under it.
@@ -412,7 +420,7 @@ class ParticleGpu {
       this.renderPipelines = blends.map((blend, i) => device.createRenderPipeline({
         label: i ? 'particles additive' : 'particles alpha',
         layout: pipelineLayout,
-        vertex: { module, entryPoint: 'vs' },
+        vertex: { module, entryPoint: 'vs', constants: { BLEND: i } },
         fragment: { module, entryPoint: 'fs', targets: [{ format: ctx.colorFormat, blend }] },
         primitive: { topology: 'triangle-list' },
         // Tested against the scene's depth (reversed: nearer is larger), never written.

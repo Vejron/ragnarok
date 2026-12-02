@@ -1425,3 +1425,65 @@ fn a_bot_standing_to_fire_steps_aside_slowly_with_pauses_and_one_dodging_turns_t
     let turned = turned.expect("it dodged");
     assert!(turned < 0.2, "facing the way it ran by the end of it: {turned} rad off");
 }
+
+#[test]
+fn a_smoke_cloud_blooms_stands_full_and_thins_away() {
+    let (thrown, _) = senses::smoke_cloud(SMOKE_TICKS);
+    assert_eq!(thrown, 0.0, "nothing yet as it leaves");
+    let (full, rise) = senses::smoke_cloud(SMOKE_TICKS / 2);
+    assert_eq!((full, rise), (SMOKE_RADIUS, SMOKE_RISE));
+    let (thinning, _) = senses::smoke_cloud(SMOKE_THIN_TICKS / 2);
+    assert!(thinning > 0.0 && thinning < SMOKE_RADIUS);
+    assert_eq!(senses::smoke_cloud(0).0, 0.0);
+}
+
+/// A guard watching someone 45 m in front of it, held there and kept alive, and a feed of their input.
+fn watched() -> (Game, u32, u32) {
+    let mut game = game(false);
+    let bot = guard(&mut game, 0.5);
+    let human = join(&mut game);
+    put(&mut game, human, [0.0, -45.0]);
+    game.world.entities.get_mut::<Player>(human).unwrap().character.chute = false;
+    game.world.entities.get_mut::<Player>(human).unwrap().hands.hotbar = Default::default();
+    (game, bot, human)
+}
+
+fn stand(game: &mut Game, human: u32, seq: &mut u32, seconds: f32) {
+    for _ in 0..(seconds * TICK_RATE as f32) as u32 {
+        *seq += 1;
+        game.handle(Command::Input(human, 0, vec![InputFrame { seq: *seq, ..Default::default() }]));
+        game.world.entities.get_mut::<crate::entities::Health>(human).unwrap().hp = PLAYER_MAX_HP;
+        game.step();
+        put(game, human, [0.0, -45.0]);
+    }
+}
+
+/// A smoke canister at rest on the ground at `[x, z]`, `ttl` ticks from going out.
+fn smoke(game: &mut Game, [x, z]: [f32; 2], ttl: u32) -> u32 {
+    let y = game.world.map.ground.height_at(x, z);
+    let canister = game.world.launch(crate::mechanics::projectiles::Flying::new(shared::protocol::PROJECTILE_SMOKE, 0, [x, y, z], [0.0; 3], SMOKE_TICKS));
+    game.world.entities.get_mut::<crate::mechanics::projectiles::Projectile>(canister).unwrap().ttl = ttl;
+    canister
+}
+
+#[test]
+fn a_bot_loses_someone_behind_smoke() {
+    let (mut game, bot, human) = watched();
+    let mut seq = 0;
+    stand(&mut game, human, &mut seq, 4.0);
+    assert!(game.world.entities.of::<Bot>(bot).sight.sees, "it saw them in the open");
+    smoke(&mut game, [0.0, -25.0], SMOKE_TICKS - SMOKE_BLOOM_TICKS);
+    stand(&mut game, human, &mut seq, 1.0);
+    assert!(!game.world.entities.of::<Bot>(bot).sight.sees, "the smoke hides them");
+}
+
+#[test]
+fn a_bot_sees_them_again_once_the_smoke_clears() {
+    let (mut game, bot, human) = watched();
+    let mut seq = 0;
+    smoke(&mut game, [0.0, -25.0], SMOKE_THIN_TICKS + TICK_RATE * 2);
+    stand(&mut game, human, &mut seq, 1.5);
+    assert!(!game.world.entities.of::<Bot>(bot).sight.sees, "nobody to see through the smoke");
+    stand(&mut game, human, &mut seq, 8.0);
+    assert!(game.world.entities.of::<Bot>(bot).sight.sees, "the smoke thinned away and there they are");
+}

@@ -163,6 +163,7 @@ the server.
 | breech | | the gun cannot fire (`Need::Breech`) |
 | ammunition | | cooks off: the turret is thrown and the vehicle is wrecked |
 | fuel | | burns (`Burning`): 6 health a second until it is a wreck |
+| wing, tail rotor, leg | see [SHOT-OFF.md](SHOT-OFF.md) | comes off |
 
 The tank's parts are, from front to back: the transmission in the nose, the driver at front left,
 the ammunition along the right of the fighting compartment, the fuel ahead of the engine, and the

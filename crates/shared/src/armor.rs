@@ -207,6 +207,18 @@ pub enum Part {
     Ammo,
     /// Gone, it burns: the vehicle loses health until it is a wreck.
     Fuel,
+    /// A plane's wings on one side, outside the fuselage: whatever strikes them hurts them. Hurt, they
+    /// lift less and pull the plane over to that side; gone, they come off and the plane spins down.
+    /// They have the tracks' slots, which a plane has no use for.
+    WingLeft,
+    WingRight,
+    /// A walker's leg, outside its hull: whatever strikes it hurts it. Gone, it comes off and the walker
+    /// topples. The tracks' slots too.
+    LegLeft,
+    LegRight,
+    /// A helicopter's tail rotor, out on the boom: whatever strikes it hurts it. Hurt, it holds the hull
+    /// against the main rotor with less to spare; gone, nothing does and the hull spins. The left track's slot.
+    TailRotor,
     /// The occupant of seat `n`, who is hurt themselves.
     Crew(u8),
 }
@@ -220,8 +232,8 @@ impl Part {
         Some(match self {
             Part::Engine => 0,
             Part::Transmission => 1,
-            Part::TrackLeft => 2,
-            Part::TrackRight => 3,
+            Part::TrackLeft | Part::WingLeft | Part::LegLeft | Part::TailRotor => 2,
+            Part::TrackRight | Part::WingRight | Part::LegRight => 3,
             Part::Breech => 4,
             Part::Ammo => 5,
             Part::Fuel => 6,
@@ -231,7 +243,23 @@ impl Part {
 
     /// Outside the armour: hit where the shot lands, whether or not it gets through.
     pub const fn outside(self) -> bool {
-        matches!(self, Part::TrackLeft | Part::TrackRight)
+        matches!(self, Part::TrackLeft | Part::TrackRight) || self.frail()
+    }
+
+    /// Outside, and hurt by any round that strikes it for what it does to the hull there, where a track
+    /// only gives to a shell of 20 mm or more.
+    pub const fn frail(self) -> bool {
+        matches!(self, Part::WingLeft | Part::WingRight | Part::LegLeft | Part::LegRight | Part::TailRotor)
+    }
+
+    /// The side it is on, 0 left and 1 right, for a part that comes off with the vehicle's solids on that
+    /// side (`Armor::sheds`).
+    pub const fn side(self) -> Option<usize> {
+        match self {
+            Part::WingLeft | Part::LegLeft => Some(0),
+            Part::WingRight | Part::LegRight => Some(1),
+            _ => None,
+        }
     }
 }
 
@@ -368,6 +396,17 @@ impl Armor {
     /// The part in `slot`, if it has one.
     pub fn module(&self, slot: usize) -> Option<&'static Module> {
         self.modules.iter().find(|module| module.part.slot() == Some(slot))
+    }
+
+    /// The role of the solids that come off with a part on one side (`Part::side`): a plane's wings, a
+    /// walker's legs. A solid of that role on the left of the middle goes with the left part, one on the
+    /// right with the right.
+    pub fn sheds(&self) -> Option<crate::vehicles::Role> {
+        self.modules.iter().find_map(|module| match module.part {
+            Part::WingLeft | Part::WingRight => Some(crate::vehicles::Role::Wings),
+            Part::LegLeft | Part::LegRight => Some(crate::vehicles::Role::Part),
+            _ => None,
+        })
     }
 
     /// Whether it is proof against small arms and splash: its thinnest plate (slits aside) is at least

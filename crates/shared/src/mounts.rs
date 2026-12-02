@@ -155,6 +155,10 @@ pub enum Fire {
     Beam { charge: u32, burn: u32, recover: u32, length: f32, radius: f32, damage: u8, vehicle: u8, plane: u8, weapon: u8, range: f32, pen: Pen },
     /// Something let go (`PROJECTILE_*`): it leaves with the vehicle's velocity plus `toss` (hull frame).
     Drop { kind: u8, toss: [f32; 3], ttl: u32 },
+    /// A salvo of `count` things (`PROJECTILE_*`) thrown at once, fanned evenly across `fan` radians
+    /// around the mount's heading, each at `speed` m/s on top of the vehicle's velocity and `lift`
+    /// radians above level: smoke dischargers.
+    Salvo { kind: u8, count: u8, speed: f32, lift: f32, fan: f32, ttl: u32 },
     /// A guided missile (a drone `kind`, `KIND_MISSILE`) sent up out of a launch tube, its nose `pitch`
     /// radians up from level towards where the occupant looks, at `speed` m/s. The occupant then flies it
     /// from its nose as a submarine's officer does, their body staying in their seat, and is back in it
@@ -267,7 +271,8 @@ mod tests {
             for (index, mount) in def.mounts.iter().enumerate() {
                 if matches!(mount.aim, Aim::Pintle { .. }) || matches!(mount.muzzle, Muzzle::Pintle { .. }) {
                     assert!(def.mounts[..index].iter().any(|m| m.show == Show::Turret), "{}", def.name);
-                    assert_eq!(mount.show, Show::Pintle, "{}", def.name);
+                    // Shown as the roof gun, or not at all: smoke dischargers on the turret's cheeks.
+                    assert!(matches!(mount.show, Show::Pintle | Show::Hidden), "{}", def.name);
                 }
             }
         }

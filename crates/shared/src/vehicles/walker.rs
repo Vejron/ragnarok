@@ -16,6 +16,9 @@ pub const WALKER_LEG_LENGTH: f32 = 4.2;
 pub const WALKER_LEG_HALF_WIDTH: f32 = 0.25;
 pub const WALKER_LEG_HALF_DEPTH: f32 = 0.3;
 pub const WALKER_LEG_CLEARANCE: f32 = 0.5;
+/// What a leg takes before it is shot away and the walker topples: seven 20 mm rounds (9 each through the
+/// alloy), or one tank shell.
+pub const WALKER_LEG_HP: u8 = 63;
 /// Top speed forwards, backwards (a share of it), m/s, and the acceleration towards it, m/s².
 pub const WALKER_MAX_SPEED: f32 = 9.0;
 pub const WALKER_REVERSE_SHARE: f32 = 0.5;
@@ -81,12 +84,14 @@ pub const WALKER_GUN_SPREAD: f32 = 0.01;
 
 /// A walker's two legs under a hull `hy` high. They hang from the bottom of the hull and stop short of
 /// the ground, so a car or a shell hits them but the springs, not the boxes, carry the walker.
-/// Its pilot sealed in the cab up front, and the fuel at the back.
+/// Its pilot sealed in the cab up front, the fuel at the back, and the legs.
 const ARMOR: Armor = Armor {
     plates: ALLOY.plates,
     modules: &[
         Module::crew(0, [0.0, 0.4, -0.9], [0.4, 0.45, 0.45]),
         Module::new(Part::Fuel, [0.0, -0.3, 1.0], [0.5, 0.3, 0.4], 100),
+        leg(Part::LegLeft, LEG_SOLIDS[0]),
+        leg(Part::LegRight, LEG_SOLIDS[1]),
     ],
     canvas: false,
 };
@@ -101,6 +106,12 @@ pub(super) const fn legs(hy: f32) -> [Solid; 2] {
 }
 
 const LEG_SOLIDS: [Solid; 2] = legs(WALKER_HALF_EXTENTS[1]);
+
+/// A leg as a part, where its solid is.
+const fn leg(part: Part, solid: Solid) -> Module {
+    let Shape::Cuboid(half) = solid.shape else { panic!("a walker's leg is a box") };
+    Module::new(part, solid.at, half, WALKER_LEG_HP)
+}
 
 pub(super) const WALKER: VehicleDef = VehicleDef {
     kind: KIND_WALKER,

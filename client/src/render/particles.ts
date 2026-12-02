@@ -101,7 +101,8 @@ export class Particles {
   private fieldAt = { x: Infinity, z: Infinity, time: -Infinity }
   private focus = { x: 0, z: 0 }
 
-  constructor(capacity = 3000, additive = false, halfResolution = false) {
+  /** `stable` draws them in a fixed order, so big thick smoke does not shimmer (`ParticleSystem.stableOrder`). */
+  constructor(capacity = 3000, additive = false, halfResolution = false, stable = false) {
     this.capacity = capacity
     this.blend = additive ? 'additive' : 'alpha'
     // The GPU pool is sized in blocks of 64.
@@ -110,6 +111,7 @@ export class Particles {
     this.root.renderOrder = additive ? 3 : 2
     // Smoke is big soft overdraw; drawn at half the screen's size it costs a quarter and looks the same.
     this.root.halfResolution = halfResolution
+    this.root.stableOrder = stable
   }
 
   /** How many particles are alive. */

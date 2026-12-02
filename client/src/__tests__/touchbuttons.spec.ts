@@ -8,7 +8,7 @@ const SEATS: HudStats['seat'][] = [null, 'driver', 'roadster', 'sled', 'helm', '
 describe('touch buttons', () => {
   it('gives every button a cell of its own, in every seat', () => {
     for (const seat of SEATS) {
-      for (const context of [{ canSwitch: true, winter: true, ammo: true, boost: true }, { canSwitch: false, winter: false, ammo: false }]) {
+      for (const context of [{ canSwitch: true, winter: true, ammo: true, boost: true, smoke: true }, { canSwitch: false, winter: false, ammo: false }]) {
         const cells = touchButtons(seat, context).map((b) => `${b.col},${b.row}`)
         expect(new Set(cells).size, `${seat}`).toBe(cells.length)
       }

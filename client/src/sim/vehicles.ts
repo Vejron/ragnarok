@@ -46,6 +46,8 @@ export interface VehicleDef {
   drone: boolean
   /** A giant with two arms, whose pilot moves its fists (a Titan). */
   fists: boolean
+  /** It carries smoke dischargers (`Fire::Salvo`), thrown with `BUTTON_SMOKE`. */
+  smoke: boolean
   /** Where it is boarded from in the hull frame, when not its middle: a ship's helm, a ship's gun's breech (`VehicleDef::board`). */
   board: Triple | null
   /** For a helicopter: where its lever hovers it, how fast the lever moves and where translational lift is (`Rotorcraft`). Null for anything else. */

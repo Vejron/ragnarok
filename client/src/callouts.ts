@@ -24,8 +24,9 @@ export interface CalloutView {
 export class Callouts {
   private lines: { line: CalloutLine; at: number; count: number }[] = []
 
-  receive(message: ArmorMessage, now: number) {
-    for (const line of calloutLines(message, message.role === HIT_DEALT).reverse()) this.add(line, now)
+  /** `kind` is the struck vehicle's, which names its parts. */
+  receive(message: ArmorMessage, now: number, kind?: number) {
+    for (const line of calloutLines(message, message.role === HIT_DEALT, kind).reverse()) this.add(line, now)
     this.trim()
   }
 

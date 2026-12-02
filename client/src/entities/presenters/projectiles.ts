@@ -2,10 +2,11 @@ import type { PointLights } from '@ragnarok/engine'
 import type { Blips } from '@/blips'
 import { halo, type Particles } from '@/render/particles'
 import type { Rockets } from '@/render/rockets'
+import type { SmokeScreens } from '@/render/smokescreen'
 import type { ProjectileTrails } from '@/render/trails'
 import type { FxWorld } from '@/render/tyres'
 import { rocketTrail } from '@/render/vehiclesmoke'
-import { PROJECTILE_BOMB, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_FLARE, PROJECTILE_GOLF_BALL, PROJECTILE_GRENADE, PROJECTILE_ROCKET } from '@/net/codec'
+import { PROJECTILE_BOMB, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_FLARE, PROJECTILE_GOLF_BALL, PROJECTILE_GRENADE, PROJECTILE_ROCKET, PROJECTILE_SMOKE } from '@/net/codec'
 import type { VehicleSounds } from '@/vehicleaudio'
 import type { Presenter, Frame } from '../presenter'
 import type { Sampled } from '../store'
@@ -21,6 +22,8 @@ export interface ProjectileWorld {
   trails: ProjectileTrails
   /** Sparks and halos. */
   glow: Particles
+  /** The clouds of smoke canisters. */
+  screens: SmokeScreens
   lights: PointLights
   fx: () => FxWorld
   blips: Blips
@@ -33,11 +36,12 @@ const LAUNCHED: Partial<Record<number, 'rocket' | 'bomb' | 'grenade'>> = {
   [PROJECTILE_ROCKET]: 'rocket',
   [PROJECTILE_BOMB]: 'bomb',
   [PROJECTILE_GRENADE]: 'grenade',
+  [PROJECTILE_SMOKE]: 'grenade',
 }
 
 /**
  * Rockets, shells, bombs and flares in flight: the model, its ribbon trail, a motor's flame and smoke,
- * a flare's light. When one is no longer listed it ends where it was last drawn; its burst is a shot
+ * a flare's light, a smoke canister's cloud. When one is no longer listed it ends where it was last drawn; its burst is a shot
  * event of its own.
  */
 export class Projectiles implements Presenter<Frame> {
@@ -78,6 +82,7 @@ export class Projectiles implements Presenter<Frame> {
     this.world.models.place(id, kind, [x, y, z], [vx, vy, vz])
     this.world.trails.follow('r', id, kind, x, y, z)
     if (kind === PROJECTILE_FLARE) this.burnFlare(id, x, y, z, frame)
+    if (kind === PROJECTILE_SMOKE) this.world.screens.smoke(id, [x, y, z], [vx, vy, vz], frame.now / 1000, frame.dt)
     // Only a motor-driven rocket (kind 0) leaves a flame and a smoke trail.
     if (kind === 0) this.owed.set(id, rocketTrail(this.world.fx(), [x, y, z], [vx, vy, vz], frame.dt, this.owed.get(id) ?? 0))
   }
@@ -86,6 +91,7 @@ export class Projectiles implements Presenter<Frame> {
     this.world.sounds.dropFlight(id)
     this.world.models.remove(id)
     this.world.trails.end('r', id)
+    this.world.screens.end(id)
     this.owed.delete(id)
     this.seen.delete(id)
   }

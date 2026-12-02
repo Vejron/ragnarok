@@ -2,9 +2,13 @@
 //! quickly if they are near, on their feet, moving or carrying a lit lamp, slowly if they are far,
 //! low, still or in the dark. Half way there it stops and stares, which is the sign you have to get
 //! out of its way. Noises give only a rough idea of where they came from. Standing crops hide whoever
-//! is low enough in them (`crop_cover`).
+//! is low enough in them (`crop_cover`), and a smoke screen whatever is in it or behind it
+//! (`smoke_hides`).
 
 use super::*;
+use crate::entities::Transform;
+use crate::mechanics::projectiles::Projectile;
+use shared::protocol::PROJECTILE_SMOKE;
 use shared::world::{CROP_NONE, THEME_WINTER};
 
 /// Seconds to take in someone in plain view: near, on their feet, walking, in daylight.
@@ -76,6 +80,46 @@ pub(in crate::mechanics) fn crop_cover(world: &World, player: &Player, eye: [f32
         (_, true, true) => IN_CROP_MOVING,
         _ => IN_CROP_STANDING,
     }
+}
+
+/// How far into a smoke cloud a line must pass to be hidden, as a share of its radius: its thin edge
+/// is seen through.
+const SMOKE_THICK: f32 = 0.85;
+
+/// The cloud of a smoke canister with `ttl` ticks left of `SMOKE_TICKS`: its radius, metres, and how
+/// high its middle stands over the canister. It grows over `SMOKE_BLOOM_TICKS` and thins away over the
+/// last `SMOKE_THIN_TICKS`. The client draws its puffs to the same numbers (`smokescreen.ts`).
+pub(in crate::mechanics) fn smoke_cloud(ttl: u32) -> (f32, f32) {
+    let age = SMOKE_TICKS.saturating_sub(ttl);
+    let grown = (age as f32 / SMOKE_BLOOM_TICKS as f32).min(1.0);
+    let left = (ttl as f32 / SMOKE_THIN_TICKS as f32).min(1.0);
+    (SMOKE_RADIUS * grown.sqrt() * left, SMOKE_RISE * grown)
+}
+
+/// Whether smoke stands between `eye` and `at`: the line between them passes through the thick of a
+/// smoke canister's cloud, or either end is in one.
+pub(in crate::mechanics) fn smoke_hides(world: &World, eye: [f32; 3], at: [f32; 3]) -> bool {
+    world
+        .entities
+        .scan::<(&Projectile, &Transform), (), _>(|all| {
+            all.filter(|(projectile, _)| projectile.kind == PROJECTILE_SMOKE).any(|(projectile, transform)| {
+                let (radius, rise) = smoke_cloud(projectile.ttl);
+                let [x, y, z] = transform.position;
+                vec3::distance(nearest_on_line(eye, at, [x, y + rise, z]), [x, y + rise, z]) < radius * SMOKE_THICK
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// The point of the line from `from` to `to` nearest `point`.
+fn nearest_on_line(from: [f32; 3], to: [f32; 3], point: [f32; 3]) -> [f32; 3] {
+    let along = vec3::sub(to, from);
+    let length2 = vec3::dot(along, along);
+    if length2 < 1e-6 {
+        return from;
+    }
+    let t = (vec3::dot(vec3::sub(point, from), along) / length2).clamp(0.0, 1.0);
+    vec3::along(from, along, t)
 }
 
 /// How readily `player`, `distance` metres off, is taken in, 1 in plain view. `crop` is their `crop_cover`.

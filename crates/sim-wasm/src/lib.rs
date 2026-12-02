@@ -76,13 +76,13 @@ fn write(character: &Character, state: &mut [f64]) {
 }
 
 /// How car controls travel in a `Float32Array`: `[throttle, steer, handbrake, lift, powered, aimed,
-/// aim yaw, aim pitch, boost, hop]`, flags as 0 or 1.
-pub const CONTROLS_LEN: usize = 10;
+/// aim yaw, aim pitch, boost, hop, bombsight]`, flags as 0 or 1.
+pub const CONTROLS_LEN: usize = 11;
 
 fn controls_to(controls: &CarControls) -> Vec<f32> {
     let flag = |b: bool| if b { 1.0 } else { 0.0 };
     let [yaw, pitch] = controls.aim.unwrap_or_default();
-    vec![controls.throttle, controls.steer, flag(controls.handbrake), controls.lift, flag(controls.powered), flag(controls.aim.is_some()), yaw, pitch, flag(controls.boost), flag(controls.hop)]
+    vec![controls.throttle, controls.steer, flag(controls.handbrake), controls.lift, flag(controls.powered), flag(controls.aim.is_some()), yaw, pitch, flag(controls.boost), flag(controls.hop), flag(controls.bombsight)]
 }
 
 fn controls_from(c: &[f32]) -> CarControls {
@@ -96,6 +96,7 @@ fn controls_from(c: &[f32]) -> CarControls {
         aim: (at(5) != 0.0).then(|| [at(6), at(7)]),
         boost: at(8) != 0.0,
         hop: at(9) != 0.0,
+        bombsight: at(10) != 0.0,
     }
 }
 
@@ -831,7 +832,7 @@ mod tests {
 
     #[test]
     fn controls_survive_the_trip_through_numbers() {
-        let controls = CarControls { throttle: -0.5, steer: 1.0, handbrake: true, lift: -1.0, powered: true, aim: Some([0.25, -1.5]), boost: false, hop: true };
+        let controls = CarControls { throttle: -0.5, steer: 1.0, handbrake: true, lift: -1.0, powered: true, aim: Some([0.25, -1.5]), bombsight: true, boost: false, hop: true };
         let numbers = controls_to(&controls);
         assert_eq!(numbers.len(), CONTROLS_LEN);
         assert_eq!(controls_from(&numbers), controls);

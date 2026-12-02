@@ -499,13 +499,14 @@ export class Scene {
   }
 
   /**
-   * A loitering drone's belly camera at `eye`: straight down, with the drone's heading `yaw` up the
-   * screen, and no bank, so the ground below reads like a map.
+   * A belly camera at `eye` (a loitering drone's, a plane's bomb sight): looking down along the heading
+   * `yaw`, `pitch` radians below the horizon (straight down by default), with the heading up the screen
+   * and no bank, so the ground below reads like a map.
    */
-  downFrom(eye: readonly number[], yaw: number) {
+  downFrom(eye: readonly number[], yaw: number, pitch = -Math.PI / 2) {
     this.camera.position.set(eye[0]!, eye[1]!, eye[2]!)
     // Turned to the heading, then tipped from looking along it to looking down, which puts the heading at the top.
-    this.camera.quaternion.setFromEuler(-Math.PI / 2, yaw, 0, 'YXZ')
+    this.camera.quaternion.setFromEuler(pitch, yaw, 0, 'YXZ')
     this.sunOver(eye[0]!, eye[1]!, eye[2]!)
   }
 

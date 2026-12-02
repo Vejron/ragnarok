@@ -3,7 +3,7 @@
 import type { HudStats } from '@/hud'
 
 type Seat = NonNullable<HudStats['seat']>
-type Stats = Pick<HudStats, 'ammo' | 'reload' | 'range' | 'canSwitchSeat'> & Partial<Pick<HudStats, 'depth' | 'tubes'>> & { jammed: boolean; heat: number | null }
+type Stats = Pick<HudStats, 'ammo' | 'reload' | 'range' | 'canSwitchSeat'> & Partial<Pick<HudStats, 'depth' | 'tubes' | 'smoke'>> & { jammed: boolean; heat: number | null }
 
 const SWITCH = ' · R switch seat'
 /** The driver's lamps (headlights, or a searchlight), on and off. */
@@ -13,6 +13,8 @@ const HITCH = 'H hitch a mortar or a Pak'
 const FLY = 'Mouse turn (it banks into the turn at speed) · W/S pitch · A/D roll (it holds the lean you leave it at: fly it back level) · Space raise collective · Shift lower it'
 const swapRound = (ammo: Stats['ammo']) => (ammo === 'HE' ? 'load AP' : 'load HE')
 const loaded = (reload: number) => (reload < 1 ? 'reloading…' : 'loaded')
+/** A tank's smoke dischargers, where the seat throws them. */
+const smokeKey = (smoke: boolean | undefined) => (smoke ? ' · X smoke' : '')
 
 const HINTS: Record<Seat, (stats: Stats) => string> = {
   driver: ({ canSwitchSeat }) => `W/S gas and brake · A/D steer or turn · Space handbrake · ${HITCH}${LIGHTS}${canSwitchSeat ? SWITCH : ''}`,
@@ -27,7 +29,7 @@ const HINTS: Record<Seat, (stats: Stats) => string> = {
     const missiles = !tubes ? '' : tubes.loaded > 0 ? `${tubes.loaded} ${tubes.loaded === 1 ? 'missile' : 'missiles'} ready` : 'tubes reloading…'
     return `W/S walk · A/D turn · Mouse aim the fists · Left click punch · Hold right click fire the rotary cannon in the right fist (${gun}) · G launch a missile from the shoulder and fly it (${missiles}) · Hold Shift to reach out open-handed, then left click to close on what is there, right click to punch · Let go to throw · C crouch to reach the ground · Space leap, hold it to fly on the thrusters while the fuel lasts, and hold it again to break a fall or come down hard without · B look out from its head, or from behind${LIGHTS}`
   },
-  strv: ({ ammo, reload }) => `W/S gas and brake · A/D turn the tank to aim · Mouse look · Hold right mouse for the gun sight · Click or F fire · Q ${swapRound(ammo)} · L lights · ${ammo} ${loaded(reload)}`,
+  strv: ({ ammo, reload, smoke }) => `W/S gas and brake · A/D turn the tank to aim · Mouse look · Hold right mouse for the gun sight · Click or F fire · Q ${swapRound(ammo)}${smokeKey(smoke)} · L lights · ${ammo} ${loaded(reload)}`,
   mortar: ({ range, reload }) => `Mouse aim sets the bearing · W/S range ${Math.round(range)} m · Hold right-click to lay from above · Click or F fire · ${loaded(reload)}`,
   drone: () => 'Mouse look and steer · W fly where you look · S back off · A/D strafe · Space climb · Shift sink · Click or F detonate · E recall · L lights',
   loiter: () => 'Mouse steer (it banks and turns to where you look) · W/S pitch · A/D roll · Right-click swap camera · Click or F detonate · E recall',
@@ -39,16 +41,16 @@ const HINTS: Record<Seat, (stats: Stats) => string> = {
   missile: () => 'Mouse steer (it banks and turns to where you look) · W/S pitch · A/D roll · Click or F detonate · E let it go',
   pilot: ({ canSwitchSeat }) => `${FLY} · Click or F rockets${LIGHTS}${canSwitchSeat ? SWITCH : ''}`,
   airPilot: ({ canSwitchSeat }) => `${FLY}${LIGHTS}${canSwitchSeat ? SWITCH : ''}`,
-  aviator: ({ canSwitchSeat }) => `Mouse steer (the plane turns to where you look) · Space throttle up · Shift throttle down · W/S/A/D by hand · Click or F fire · C bomb${LIGHTS}${canSwitchSeat ? SWITCH : ''}`,
+  aviator: ({ canSwitchSeat }) => `Mouse steer (the plane turns to where you look) · Space throttle up · Shift throttle down · W/S/A/D by hand · Click or F fire · C bomb · Hold right mouse bomb sight: it flies level, A/D rudder, click bomb${LIGHTS}${canSwitchSeat ? SWITCH : ''}`,
   passenger: ({ canSwitchSeat }) => `Mouse look · Click or F fire your gun · Right mouse aim · 1-5 or wheel switch · R reload${canSwitchSeat ? ', or switch seat when it is full' : ''}`,
   rider: ({ canSwitchSeat }) => `Mouse look · E get out${canSwitchSeat ? SWITCH : ''}`,
-  gunner: ({ ammo, jammed, heat, reload, canSwitchSeat }) => {
+  gunner: ({ ammo, jammed, heat, reload, canSwitchSeat, smoke }) => {
     const state = jammed ? 'jammed!' : heat !== null ? (heat > 0.6 ? 'overheating' : 'firing') : loaded(reload)
-    return `Mouse aim · Hold right mouse for the gun sight · Click or F fire${ammo ? ` · Q ${swapRound(ammo)}` : ''} · ${ammo ? `${ammo} ` : ''}${state}${canSwitchSeat ? SWITCH : ''}`
+    return `Mouse aim · Hold right mouse for the gun sight · Click or F fire${ammo ? ` · Q ${swapRound(ammo)}` : ''}${smokeKey(smoke)} · ${ammo ? `${ammo} ` : ''}${state}${canSwitchSeat ? SWITCH : ''}`
   },
-  tankDriver: ({ ammo, jammed, heat, reload, canSwitchSeat }) => {
+  tankDriver: ({ ammo, jammed, heat, reload, canSwitchSeat, smoke }) => {
     const state = jammed ? 'jammed!' : heat !== null ? (heat > 0.6 ? 'overheating' : 'firing') : loaded(reload)
-    return `W/S gas and brake · A/D turn · Mouse aim the turret (nobody is in the gunner's seat) · Hold right mouse for the gun sight · Click or F fire${ammo ? ` · Q ${swapRound(ammo)}` : ''} · ${ammo ? `${ammo} ` : ''}${state}${LIGHTS}${canSwitchSeat ? SWITCH : ''}`
+    return `W/S gas and brake · A/D turn · Mouse aim the turret (nobody is in the gunner's seat) · Hold right mouse for the gun sight · Click or F fire${ammo ? ` · Q ${swapRound(ammo)}` : ''}${smokeKey(smoke)} · ${ammo ? `${ammo} ` : ''}${state}${LIGHTS}${canSwitchSeat ? SWITCH : ''}`
   },
   coxswain: ({ jammed, heat, canSwitchSeat }) =>
     `W ahead · S buckets down: a crash stop, then astern · A/D steer, even standing still · Mouse look · The machine guns fire ahead: turn the boat to aim, the mouse tilts them · Click or F fire · ${jammed ? 'jammed!' : (heat ?? 0) > 0.6 ? 'overheating' : 'ready'}${LIGHTS}${canSwitchSeat ? SWITCH : ''}`,

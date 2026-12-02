@@ -308,6 +308,19 @@ per particle in the compute pass (the churning air, the wind, the point lights t
 it costs by the pool's size and not by the pixels covered. The sun's shading of a puff is the one
 thing added per pixel, and took the 200 puffs from 0.11 to 0.13 ms.
 
+A tank's smoke screen ([SMOKE.md](SMOKE.md)) is the biggest smoke there is: four clouds 14 m across,
+about 35 puffs each. Standing full across the view 25 m ahead it costs about 0.5-0.6 ms of a 3.5 ms
+frame (`--parts smokescreen`). Fewer, more opaque puffs give the same wall for fewer layers: six puffs
+a second at half opacity cost 0.65 ms, four at 0.65 opacity 0.5-0.6 ms. With the camera inside a
+cloud, almost every puff round the eye swallows the screen, and those are faded out to nothing
+(`near` in `particles.wgsl.ts`) but were still drawn in full: 1.0 ms of pixels that showed nothing.
+A puff faded out altogether is now put on one point outside the view, so it costs no pixel, and
+standing in the smoke costs 0.1-0.2 ms (`--parts insmoke`).
+
+The screens' pool is drawn slot by slot (`ParticleSystem.stableOrder`) rather than from the live
+list, so its puffs blend in the same order every frame and do not shimmer. That runs the vertex shader
+for all 1536 slots, live or not, and measured no slower (`smokescreen` 0.46-0.48 ms with it).
+
 ## Houses with a style of their own
 
 Each building's colours, trim, plinth, weathering, curtains and lit windows

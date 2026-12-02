@@ -23,7 +23,7 @@ import { TankModel } from '@/render/tank'
 import type { VehicleFx } from '@/render/tyres'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
-import { PASSENGER_DISTANCE, ROOF_AIM_BACK, ROOF_AIM_UP, STRV_AIM_BACK, STRV_AIM_UP, WALKER_AIM_BACK, WALKER_AIM_UP, PASSENGER_HEIGHT, PASSENGER_SHOULDER, PLANE_AIM_MAX_PITCH, PLANE_CRUISE_SPEED, SIGHT_EYE_UP, STRV_BARREL_MAX, STRV_BARREL_MIN, SUB_MAST_HEIGHT, SUB_SAIL_Z, TITAN_HEAD_TURN, TITAN_HEAD_UP, TUPP_HEAD_LIMIT, TUPP_HEAD_PITCH_MAX, TUPP_HEAD_PITCH_MIN, WALKER_GUN_PITCH_MAX, WALKER_GUN_PITCH_MIN, WALKER_TORSO_LIMIT } from '@/sim/consts'
+import { PASSENGER_DISTANCE, ROOF_AIM_BACK, ROOF_AIM_UP, STRV_AIM_BACK, STRV_AIM_UP, WALKER_AIM_BACK, WALKER_AIM_UP, PASSENGER_HEIGHT, PASSENGER_SHOULDER, GRAVITY, PLANE_AIM_MAX_PITCH, PLANE_CRUISE_SPEED, SIGHT_EYE_UP, STRV_BARREL_MAX, STRV_BARREL_MIN, SUB_MAST_HEIGHT, SUB_SAIL_Z, TITAN_HEAD_TURN, TITAN_HEAD_UP, TUPP_HEAD_LIMIT, TUPP_HEAD_PITCH_MAX, TUPP_HEAD_PITCH_MIN, WALKER_GUN_PITCH_MAX, WALKER_GUN_PITCH_MIN, WALKER_TORSO_LIMIT } from '@/sim/consts'
 import type { InputController } from '@/sim/input'
 import { vehicleDef } from '@/sim/vehicles'
 import { layTube } from '@/sim/lob'
@@ -33,6 +33,12 @@ import type { Rig, SeatView } from '@/seats'
 const PLANE_VIEW_EASE = 5
 const PLANE_PULLBACK = 3
 const PLANE_VIEW_ROLL = 0.3
+/**
+ * A plane's bomb sight: how far under the plane's centre its lens is, metres, and the shallowest it
+ * tilts, radians below the horizon (about 20°). It tilts down to straight below.
+ */
+const BOMBSIGHT_EYE_DOWN = 1.2
+const BOMBSIGHT_MIN_TILT = 0.35
 /** How quickly a helicopter pilot's view follows the mouse, per second, and how far up or down it may look, radians. */
 const PILOT_VIEW_EASE = 8
 const PILOT_PITCH = 1.2
@@ -127,6 +133,8 @@ export class Cameras {
   loiterCam: 'forward' | 'down' = 'forward'
   /** `performance.now()` when the local player's drone feed last cut out, for a burst of static. */
   feedLostAt = -Infinity
+  /** The local player, flying a plane, looks down its bomb sight (aim held). */
+  bombsighting = false
   /** Where a field mortar's gunner laying it from above has put the mark, or null when nobody is. */
   layMark: Vector3 | null = null
   /** Where a headset's wearer looks, `[yaw, pitch]` in radians from straight ahead in its space (+ left, + up), or null with none worn. */
@@ -158,6 +166,7 @@ export class Cameras {
     if (fpv?.belly && aimHeld && !this.wasAimHeld) this.loiterCam = this.loiterCam === 'forward' ? 'down' : 'forward'
     this.wasAimHeld = aimHeld
     if (fpv) return fpv.belly && this.loiterCam === 'down' ? 'down' : 'fpv'
+    if (seat?.rig.name === 'aviator' && aimHeld) return 'down'
     return sighted ? 'sight' : scoped ? 'scope' : aiming ? 'aim' : 'none'
   }
 
@@ -300,6 +309,14 @@ export class Cameras {
    */
   private aviator(): RigImpl {
     const view: [number, number] = [0, 0]
+    // The bomb sight's tilt, radians below the horizon (negative), and the plane hidden while looking through it.
+    let tilt = 0
+    let hidden: VehicleModel | null = null
+    const unsight = () => {
+      if (hidden) hidden.root.visible = true
+      hidden = null
+      this.bombsighting = false
+    }
     return {
       enter: ({ ride }) => {
         this.input.yaw = ride.yaw
@@ -309,6 +326,30 @@ export class Cameras {
       },
       frame: (c) => {
         const { ride, model, motion, dt } = c
+        if (c.aimHeld) {
+          if (!this.bombsighting) {
+            // It opens tilted onto where a bomb let go now lands: it falls for √(2h/g) and carries the plane's speed.
+            const height = Math.max(1, ride.y - this.scene.groundAt(ride.x, ride.z))
+            const ahead = Math.max(0, motion?.forwardSpeed ?? 0) * Math.sqrt((2 * height) / GRAVITY)
+            tilt = -Math.atan2(height, ahead)
+            this.input.pitch = 0
+            this.bombsighting = true
+          }
+          // The mouse tilts the sight up and down; the plane flies itself level meanwhile, so the look is
+          // held dead ahead, ready to fly on straight when the sight is let go.
+          tilt = clamp(tilt + this.input.pitch, -Math.PI / 2, -BOMBSIGHT_MIN_TILT)
+          this.input.pitch = 0
+          this.input.yaw = ride.yaw
+          view[0] = ride.yaw
+          view[1] = 0
+          if (model) {
+            model.root.visible = false
+            hidden = model
+          }
+          this.scene.downFrom([ride.x, ride.y - BOMBSIGHT_EYE_DOWN, ride.z], ride.yaw, tilt)
+          return
+        }
+        if (this.bombsighting) unsight()
         this.input.clampPitch(-PLANE_AIM_MAX_PITCH, PLANE_AIM_MAX_PITCH)
         const ease = 1 - Math.exp(-PLANE_VIEW_EASE * dt)
         view[0] += wrapAngle(this.input.yaw - view[0]) * ease
@@ -327,6 +368,7 @@ export class Cameras {
           this.scene.camera.rotateZ(-Math.atan2(-right.y, top.y) * PLANE_VIEW_ROLL)
         }
       },
+      leave: unsight,
     }
   }
 

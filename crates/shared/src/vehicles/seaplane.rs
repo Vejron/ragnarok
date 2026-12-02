@@ -3,7 +3,8 @@
 use super::*;
 
 /// The seaplane: a two-seat biplane of the 1920s on twin pontoons, flown by a pilot (seat 0) who also
-/// fires the two forward guns and drops the bombs, with a gunner (seat 1) on a ring-mounted gun behind.
+/// fires the two forward 20 mm cannon (the PBV's) and drops the bombs, with a gunner (seat 1) on a
+/// ring-mounted machine gun behind.
 /// It is an amphibian: each pontoon carries a pair of small wheels, so it rolls on a road as the
 /// triplane does, and on open water the pontoons carry it (`floats` in `crates/sim`). Heavier and slower
 /// than the triplane, and tougher. Same body axes as the car.
@@ -12,6 +13,10 @@ pub const SEAPLANE_SEATS: usize = 2;
 pub const SEAPLANE_HALF_EXTENTS: [f32; 3] = [0.5, 0.6, 3.0];
 pub const SEAPLANE_WING_CENTRE: [f32; 3] = [0.0, 0.45, -1.0];
 pub const SEAPLANE_WING_HALF_EXTENTS: [f32; 3] = [4.4, 0.85, 0.6];
+/// As the triplane's (`PLANE_WING_ROOT`, `PLANE_WING_HP`): the middle of the wings, and what either
+/// side's panels take before they come off, five 20 mm rounds.
+pub const SEAPLANE_WING_ROOT: f32 = 0.5;
+pub const SEAPLANE_WING_HP: u8 = 100;
 /// The two pontoons: how far either side of the centre line they are, the middle of each (y and z) and
 /// half their size, metres.
 pub const SEAPLANE_FLOAT_HALF_TRACK: f32 = 1.1;
@@ -44,7 +49,7 @@ pub const SEAPLANE_YAW_RATE: f32 = 0.45;
 pub const SEAPLANE_MAX_LIFT: f32 = 34.0;
 /// The two forward guns on the cowling, the gunner's ring behind the pilot and the bomb rack between the
 /// pontoons: pivots in the hull frame. The guns, the ring and the rack work as the triplane's do
-/// (`PLANE_GUN_*`, `PLANE_REAR_*`, `PLANE_BOMB*`).
+/// (`PBV_CANNON_*`, `PLANE_REAR_*`, `PLANE_BOMB*`).
 pub const SEAPLANE_GUN_PIVOTS: [[f32; 3]; 2] = [[-0.16, 0.72, -2.2], [0.16, 0.72, -2.2]];
 pub const SEAPLANE_REAR_PIVOT: [f32; 3] = [0.0, 0.85, 0.9];
 pub const SEAPLANE_BOMB_PIVOT: [f32; 3] = [0.0, -0.85, -0.3];
@@ -66,16 +71,23 @@ const SEAPLANE_AIRFRAME: Airframe = Airframe {
 };
 
 /// One pontoon, on the side `side` (-1 left, 1 right).
+const WING_SOLIDS: [Solid; 3] = wing_solids(SEAPLANE_WING_CENTRE, SEAPLANE_WING_HALF_EXTENTS, SEAPLANE_WING_ROOT);
+const SEAPLANE_WING_LEFT: Box3 = wing_panel(SEAPLANE_WING_CENTRE, SEAPLANE_WING_HALF_EXTENTS, SEAPLANE_WING_ROOT, -1.0);
+const SEAPLANE_WING_RIGHT: Box3 = wing_panel(SEAPLANE_WING_CENTRE, SEAPLANE_WING_HALF_EXTENTS, SEAPLANE_WING_ROOT, 1.0);
+
 const fn pontoon(side: f32) -> Solid {
     Solid { shape: Shape::Cuboid(SEAPLANE_FLOAT_HALF_EXTENTS), at: [side * SEAPLANE_FLOAT_HALF_TRACK, SEAPLANE_FLOAT_CENTRE[0], SEAPLANE_FLOAT_CENTRE[1]], role: Role::Part }
 }
 
-/// The engine in the nose and the fuel tank ahead of the cockpit; the crew are in the open.
+/// The engine in the nose and the fuel tank ahead of the cockpit, and the wings on either side; the crew
+/// are in the open.
 const ARMOR: Armor = Armor {
     plates: SOFT.plates,
     modules: &[
         Module::new(Part::Engine, [0.0, 0.1, -2.55], [0.4, 0.4, 0.45], 100),
         Module::new(Part::Fuel, [0.0, 0.15, -1.6], [0.3, 0.25, 0.3], 70),
+        Module::new(Part::WingLeft, SEAPLANE_WING_LEFT.centre, SEAPLANE_WING_LEFT.half, SEAPLANE_WING_HP),
+        Module::new(Part::WingRight, SEAPLANE_WING_RIGHT.centre, SEAPLANE_WING_RIGHT.half, SEAPLANE_WING_HP),
     ],
     canvas: true,
 };
@@ -83,7 +95,7 @@ const ARMOR: Armor = Armor {
 pub(super) const SEAPLANE: VehicleDef = VehicleDef {
     kind: KIND_SEAPLANE,
     name: "Seaplane",
-    hp: 90,
+    hp: 150,
     seats: SEAPLANE_SEATS,
     mounts: MOUNTS,
     car_wheels: false,
@@ -119,7 +131,9 @@ pub(super) const SEAPLANE: VehicleDef = VehicleDef {
         boost: Spec::NO_BOOST,
         aims: true,
         solids: &[
-            Solid { shape: Shape::Cuboid(SEAPLANE_WING_HALF_EXTENTS), at: SEAPLANE_WING_CENTRE, role: Role::Wings },
+            WING_SOLIDS[0],
+            WING_SOLIDS[1],
+            WING_SOLIDS[2],
             pontoon(-1.0),
             pontoon(1.0),
         ],
@@ -150,8 +164,8 @@ pub(super) const SEAPLANE: VehicleDef = VehicleDef {
     doors: NO_DOORS,
 };
 
-/// The triplane's weapons on the seaplane's pivots: the gunner's ring mount behind the cockpit, the
-/// pilot's two forward guns, which take turns, and the bomb rack, which drops on crouch.
+/// The triplane's weapons on the seaplane's pivots: the gunner's ring-mounted machine gun behind the
+/// cockpit, the pilot's two forward 20 mm cannon, which take turns, and the bomb rack, which drops on crouch.
 const MOUNTS: &[MountDef] = &[
     MountDef {
         seat: 1,
@@ -174,12 +188,12 @@ const MOUNTS: &[MountDef] = &[
         seat: 0,
         aim: Aim::Fixed,
         muzzle: Muzzle::Turns(&SEAPLANE_GUN_PIVOTS),
-        fire: plane::PLANE_GUN,
+        fire: pbv::CANNON.with_length(0.0),
         trigger: BUTTON_FIRE,
-        cooldown: PLANE_GUN_COOLDOWN_TICKS,
-        spread: PLANE_GUN_SPREAD,
+        cooldown: PBV_CANNON_COOLDOWN_TICKS,
+        spread: PBV_CANNON_SPREAD,
         recoil: 0.0,
-        heat: PLANE_GUN_HEAT,
+        heat: PBV_CANNON_HEAT,
         ammo: None,
         needs: &[],
         show: Show::Guns,

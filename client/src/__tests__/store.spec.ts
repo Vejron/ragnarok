@@ -36,6 +36,15 @@ describe('EntityStore', () => {
     expect(x(store.sample(7, 13))).toBeCloseTo(2.5)
   })
 
+  it('draws a shell only once the picture reaches the moment it was first seen, so it never hangs at the muzzle', () => {
+    const store = new EntityStore()
+    const shell = (x: number): Components => ({ projectile: { kind: 2 }, place: { x: x * 100, y: 200, z: 0 }, velocity: { vx: 14000, vy: 0, vz: 0 } })
+    store.push(10, scene([[7, person(0)], [9, shell(0)]]), true)
+    // The soldier is held at its first state; the shell is not drawn yet.
+    expect([...store.sampleAll(8).keys()]).toEqual([7])
+    expect(x(store.sampleAll(10).get(9)!)).toBe(0)
+  })
+
   it('holds the newest state past the end', () => {
     const store = new EntityStore()
     store.push(10, scene([[7, person(0)]]), true)

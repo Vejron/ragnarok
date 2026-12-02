@@ -1718,6 +1718,49 @@ fn rolling_banks_and_turns_it_and_letting_go_levels_the_wings() {
     }
 }
 
+/// A pilot looking down the bomb sight, the stick pulled `pull` (W -1, ignored there) and A/D at `rudder`.
+fn sighting(pull: f32, rudder: f32) -> CarControls {
+    CarControls { bombsight: true, ..pilot(0.0, pull, rudder) }
+}
+
+#[test]
+fn in_the_bomb_sight_it_levels_its_wings_and_nose_by_itself() {
+    let mut physics = with_plane();
+    airborne(&mut physics, 60.0);
+    // Banked hard and nosed down, then the sight is taken with W still held.
+    run(&mut physics, pilot(0.0, -0.5, 1.0), 45);
+    let tipped = run(&mut physics, pilot(0.0, -0.5, 0.0), 1);
+    assert!(tipped.up_y < 0.9 && nose_pitch(&tipped) < -0.1, "{tipped:?}");
+    let level = run(&mut physics, sighting(-1.0, 0.0), 60 * 5);
+    assert!(level.up_y > 0.98, "wings level: {level:?}");
+    assert!(nose_pitch(&level).abs() < 0.08, "nose on the horizon: {}", nose_pitch(&level));
+}
+
+#[test]
+fn in_the_bomb_sight_a_and_d_work_the_rudder_turning_it_gently_without_a_bank() {
+    for (rudder, side) in [(1.0, -1.0), (-1.0, 1.0)] {
+        let mut physics = with_plane();
+        let start = airborne(&mut physics, 60.0);
+        let mut turned = start;
+        for _ in 0..6 {
+            turned = run(&mut physics, sighting(0.0, rudder), 30);
+            assert!(turned.up_y > 0.97, "it does not bank: {turned:?}");
+        }
+        let swing = shared::quant::wrap_angle(turned.yaw() - start.yaw()) * side;
+        assert!(swing > 0.1 && swing < 0.8, "it swings gently to the {side} side in 3 s: {swing}");
+    }
+}
+
+#[test]
+fn holding_aim_in_a_plane_takes_the_bomb_sight_and_the_mouse_no_longer_flies_it() {
+    let plane = CarControls::driven(KIND_PLANE, &frame(BUTTON_ALT));
+    assert!(plane.bombsight && plane.aim.is_none(), "{plane:?}");
+    let flying = CarControls::driven(KIND_PLANE, &frame(0));
+    assert!(!flying.bombsight && flying.aim.is_some(), "{flying:?}");
+    assert!(CarControls::driven(KIND_SEAPLANE, &frame(BUTTON_ALT)).bombsight);
+    assert!(!CarControls::driven(KIND_JEEP, &frame(BUTTON_ALT)).bombsight);
+}
+
 #[test]
 fn the_mouse_turns_it_towards_where_the_pilot_points_banking_into_the_turn() {
     for turn in [1.2_f32, -1.2] {
@@ -3589,4 +3632,117 @@ fn a_car_park_step_cost() {
     let each = start.elapsed().as_secs_f64() * 1e6 / f64::from(ticks);
     let asleep = (0..PARKED).filter(|id| physics.bodies[physics.cars[&(id + 1)].body].is_sleeping()).count();
     eprintln!("car park: {each:.1} us a tick, {asleep} of {PARKED} parked asleep");
+}
+
+/// What a vehicle of `kind` at full health can do with each of `parts` in its `State`.
+fn worn(kind: u8, parts: &[(shared::armor::Part, shared::armor::State)]) -> CarCondition {
+    use shared::armor::{PARTS, State, pack};
+    let mut states = [State::Sound; PARTS];
+    for &(part, state) in parts {
+        states[part.slot().unwrap()] = state;
+    }
+    let [low, high] = pack(states);
+    let mut damage = [0; DAMAGE_SLOTS];
+    damage[DAMAGE_PARTS] = low;
+    damage[DAMAGE_PARTS + 1] = high;
+    CarCondition::of(kind, vehicle_hp(kind), damage)
+}
+
+/// How far, radians, vehicle 1 turns about the vertical over `ticks` under `controls`, adding up each
+/// tick's turn so that whole turns count.
+fn turned(physics: &mut Physics, controls: CarControls, ticks: u32) -> f32 {
+    let mut last = yaw(&physics.car_pose(1).unwrap());
+    let mut total = 0.0;
+    for _ in 0..ticks {
+        let now = yaw(&run(physics, controls, 1));
+        total += shared::quant::wrap_angle(now - last);
+        last = now;
+    }
+    total
+}
+
+#[test]
+fn a_planes_wings_are_its_tracks_slots_and_lift_less_hurt_and_none_gone() {
+    use shared::armor::{Part, State};
+    let hurt = worn(KIND_PLANE, &[(Part::WingLeft, State::Hurt)]);
+    assert!(hurt.lift[0] > 0.0 && hurt.lift[0] < 1.0 && hurt.lift[1] == 1.0 && hurt.shed == [false; 2], "{hurt:?}");
+    let gone = worn(KIND_PLANE, &[(Part::WingRight, State::Gone)]);
+    assert_eq!((gone.lift, gone.shed, gone.sheds), ([1.0, 0.0], [false, true], Some(Role::Wings)));
+    // Its engine and its speed are untouched: a wing is not a track.
+    assert_eq!((gone.power, gone.speed, gone.turn, gone.sides), (1.0, 1.0, 1.0, [1.0; 2]));
+    let tail = worn(KIND_HELI, &[(Part::TailRotor, State::Gone)]);
+    assert_eq!((tail.tail, tail.power, tail.shed), (0.0, 1.0, [false; 2]));
+    let leg = worn(KIND_WALKER, &[(Part::LegLeft, State::Gone)]);
+    assert_eq!((leg.shed, leg.sheds), ([true, false], Some(Role::Part)));
+}
+
+#[test]
+fn a_plane_with_a_wing_shot_away_spins_down_and_with_both_falls_like_a_stone() {
+    use shared::armor::{Part, State};
+    let mut whole = with_plane();
+    let start = airborne(&mut whole, 90.0);
+    let held = run(&mut whole, pilot(0.0, 0.0, 0.0), 180);
+    assert!(held.position[1] > start.position[1] - 15.0 && held.up_y > 0.9, "a whole plane flies on: {start:?} {held:?}");
+
+    let mut one = with_plane();
+    let start = airborne(&mut one, 90.0);
+    one.set_car_condition(1, worn(KIND_PLANE, &[(Part::WingLeft, State::Gone)]));
+    let mut lowest_up = 1.0f32;
+    // The pilot holds the stick over against it with all he has.
+    for _ in 0..180 {
+        lowest_up = lowest_up.min(run(&mut one, pilot(0.0, 1.0, -1.0), 1).up_y);
+    }
+    let spun = one.car_pose(1).unwrap();
+    assert!(lowest_up < 0.0, "it rolls over: {lowest_up}");
+    assert!(spun.position[1] < start.position[1] - 25.0, "and goes down: {start:?} {spun:?}");
+
+    let mut none = with_plane();
+    let start = airborne(&mut none, 90.0);
+    none.set_car_condition(1, worn(KIND_PLANE, &[(Part::WingLeft, State::Gone), (Part::WingRight, State::Gone)]));
+    let fallen = run(&mut none, pilot(0.0, 1.0, 0.0), 120);
+    assert!(fallen.velocity[1] < -12.0 && fallen.position[1] < start.position[1] - 12.0, "nothing holds it up: {fallen:?}");
+}
+
+#[test]
+fn a_wing_shot_away_takes_its_solid_with_it_and_a_repair_puts_it_back() {
+    use shared::armor::{Part, State};
+    let mut physics = with_plane();
+    let rest = run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 120);
+    let [_, wy, wz] = PLANE_WING_CENTRE;
+    let down = |physics: &Physics, x: f32| physics.cast_ray_hit([rest.position[0] + x, rest.position[1] + wy + 5.0, rest.position[2] + wz], [0.0, -1.0, 0.0], 10.0, 99).and_then(|hit| hit.1);
+    assert_eq!((down(&physics, -2.5), down(&physics, 2.5)), (Some(1), Some(1)));
+    physics.set_car_condition(1, worn(KIND_PLANE, &[(Part::WingLeft, State::Gone)]));
+    run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 1);
+    assert_eq!((down(&physics, -2.5), down(&physics, 2.5), down(&physics, 0.0)), (None, Some(1), Some(1)), "the left panels are gone, the right and the middle stay");
+    physics.set_car_condition(1, worn(KIND_PLANE, &[]));
+    run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 1);
+    assert_eq!(down(&physics, -2.5), Some(1));
+}
+
+#[test]
+fn a_helicopter_with_its_tail_rotor_shot_away_spins_under_its_rotor() {
+    use shared::armor::{Part, State};
+    let mut whole = flying_heli(40.0, 0.0);
+    let steady = turned(&mut whole, lever(HELI_HOVER_LEVER), 120);
+    assert!(steady.abs() < 0.3, "a whole helicopter holds its heading: {steady}");
+    let mut tailless = flying_heli(40.0, 0.0);
+    tailless.set_car_condition(1, worn(KIND_HELI, &[(Part::TailRotor, State::Gone)]));
+    let first = turned(&mut tailless, lever(HELI_HOVER_LEVER), 120);
+    let next = turned(&mut tailless, lever(HELI_HOVER_LEVER), 60);
+    assert!(first.abs() > std::f32::consts::PI, "it spins half a turn and more in two seconds: {first}");
+    assert!(next.abs() > 3.5 && next * first > 0.0, "and keeps winding up the same way: {next}");
+    let mut ambulance = flying_ambulance(40.0, 0.0);
+    ambulance.set_car_condition(1, worn(KIND_AIR_AMBULANCE, &[(Part::TailRotor, State::Gone)]));
+    let spun = turned(&mut ambulance, lever(AIR_AMBULANCE_HOVER_LEVER), 120);
+    assert!(spun.abs() > std::f32::consts::PI, "an air ambulance without its tail fan spins too: {spun}");
+}
+
+#[test]
+fn a_walker_with_a_leg_shot_away_topples() {
+    use shared::armor::{Part, State};
+    let mut physics = walker();
+    run(&mut physics, COAST, 120);
+    physics.set_car_condition(1, worn(KIND_WALKER, &[(Part::LegLeft, State::Gone)]));
+    let fallen = run(&mut physics, CarControls { throttle: 1.0, ..DRIVEN }, 300);
+    assert!(fallen.up_y < 0.7 && fallen.position[1] < WALKER_LEG_LENGTH, "it goes over: {fallen:?}");
 }

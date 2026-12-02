@@ -148,6 +148,9 @@ pub struct CarControls {
     /// Where a plane's pilot points the mouse, `[yaw, pitch]` in radians (yaw 0 faces -Z, + turns left):
     /// the plane turns towards it, banking into the turn. `None` flies on in a straight line.
     pub aim: Option<[f32; 2]>,
+    /// A plane's pilot holds the bomb sight (right mouse): the plane flies itself level, and the steer
+    /// works the rudder alone, a gentle turn without a bank. The aim is `None` meanwhile.
+    pub bombsight: bool,
     /// Run is held: a Roadster's rear nozzles open, and anything with a `Spec::boost` boosts its engine.
     pub boost: bool,
     /// A Roadster hops off the ground, then holds itself up in the air. Only a Roadster has it.
@@ -166,6 +169,14 @@ pub struct CarCondition {
     pub wheels: [u8; 4],
     /// It has no health left: a ship's hull fills, and it sinks.
     pub wrecked: bool,
+    /// The share of its lift a plane's wings on either side (left, right) give: 1 sound, none gone.
+    pub lift: [f32; 2],
+    /// The share of its push a helicopter's tail rotor has left.
+    pub tail: f32,
+    /// Whether the part on either side (left, right) that takes solids with it has come off (a plane's
+    /// wing, a walker's leg), and the role of those solids (`Armor::sheds`).
+    pub shed: [bool; 2],
+    pub sheds: Option<Role>,
 }
 
 /// A hurt engine's share of its power and of the top speed.
@@ -176,9 +187,13 @@ const GEARBOX_HURT: f32 = 0.7;
 const TRACK_HURT: f32 = 0.8;
 const TRACK_BROKEN_SPEED: f32 = 0.3;
 const TRACK_BROKEN_TURN: f32 = 0.35;
+/// A hurt wing's share of its lift.
+const WING_HURT: f32 = 0.7;
+/// A hurt tail rotor's share of its push.
+const TAIL_HURT: f32 = 0.6;
 
 impl CarCondition {
-    pub const NEW: CarCondition = CarCondition { power: 1.0, speed: 1.0, turn: 1.0, sides: [1.0; 2], wheels: [0; 4], wrecked: false };
+    pub const NEW: CarCondition = CarCondition { power: 1.0, speed: 1.0, turn: 1.0, sides: [1.0; 2], wheels: [0; 4], wrecked: false, lift: [1.0; 2], tail: 1.0, shed: [false; 2], sheds: None };
 
     /// From a vehicle's health and damage as the snapshot carries them. The engine keeps full power
     /// down to half health and loses up to half of it below. A vehicle's parts (its damage slots
@@ -195,29 +210,34 @@ impl CarCondition {
             return condition;
         }
         let states = unpack([damage[DAMAGE_PARTS], damage[DAMAGE_PARTS + 1]]);
-        let state = |part: Part| part.slot().map_or(State::Sound, |slot| states[slot]);
-        match state(Part::Engine) {
-            State::Hurt => {
-                condition.power *= ENGINE_HURT;
-                condition.speed *= ENGINE_HURT;
+        condition.sheds = def.armor.sheds();
+        // The modules say what each slot holds: a plane's wings share the tracks' slots, for one.
+        for module in def.armor.modules {
+            let Some(slot) = module.part.slot() else { continue };
+            let state = states[slot];
+            if state == State::Sound {
+                continue;
             }
-            State::Gone => condition.power = 0.0,
-            State::Sound => {}
-        }
-        match state(Part::Transmission) {
-            State::Hurt => condition.speed *= GEARBOX_HURT,
-            State::Gone => condition.power = 0.0,
-            State::Sound => {}
-        }
-        for (side, part) in [Part::TrackLeft, Part::TrackRight].into_iter().enumerate() {
-            match state(part) {
-                State::Hurt => condition.speed *= TRACK_HURT,
-                State::Gone => {
-                    condition.sides[side] = 0.0;
+            let hurt = state == State::Hurt;
+            match module.part {
+                Part::Engine if hurt => {
+                    condition.power *= ENGINE_HURT;
+                    condition.speed *= ENGINE_HURT;
+                }
+                Part::Transmission if hurt => condition.speed *= GEARBOX_HURT,
+                Part::Engine | Part::Transmission => condition.power = 0.0,
+                Part::TrackLeft | Part::TrackRight if hurt => condition.speed *= TRACK_HURT,
+                Part::TrackLeft | Part::TrackRight => {
+                    condition.sides[usize::from(module.part == Part::TrackRight)] = 0.0;
                     condition.speed *= TRACK_BROKEN_SPEED;
                     condition.turn *= TRACK_BROKEN_TURN;
                 }
-                State::Sound => {}
+                Part::WingLeft | Part::WingRight => condition.lift[usize::from(module.part == Part::WingRight)] = if hurt { WING_HURT } else { 0.0 },
+                Part::TailRotor => condition.tail = if hurt { TAIL_HURT } else { 0.0 },
+                _ => {}
+            }
+            if let Some(side) = module.part.side().filter(|_| !hurt) {
+                condition.shed[side] = true;
             }
         }
         // Nothing turns the tracks, or neither of them goes round: it does not move under its own power.
@@ -237,7 +257,7 @@ impl CarCondition {
 
 impl CarControls {
     /// Nobody asks for anything.
-    pub const IDLE: CarControls = CarControls { throttle: 0.0, steer: 0.0, handbrake: false, lift: 0.0, powered: false, aim: None, boost: false, hop: false };
+    pub const IDLE: CarControls = CarControls { throttle: 0.0, steer: 0.0, handbrake: false, lift: 0.0, powered: false, aim: None, bombsight: false, boost: false, hop: false };
 
     /// What the driver's `input` asks of a vehicle of `kind`. The server drives with it, and the
     /// client predicts its own vehicle with the same.
@@ -253,7 +273,12 @@ impl CarControls {
             ..CarControls::IDLE
         };
         match spec.buttons {
-            Buttons::Drive => CarControls { handbrake: held(BUTTON_JUMP), lift: f32::from(held(BUTTON_JUMP)) - f32::from(held(BUTTON_RUN)), ..stick },
+            Buttons::Drive => {
+                // An aeroplane's pilot holding aim looks down the bomb sight, and the mouse no longer flies it.
+                let bombsight = spec.airframe.is_some() && held(BUTTON_ALT);
+                let aim = if bombsight { None } else { stick.aim };
+                CarControls { handbrake: held(BUTTON_JUMP), lift: f32::from(held(BUTTON_JUMP)) - f32::from(held(BUTTON_RUN)), bombsight, aim, ..stick }
+            }
             Buttons::Collective => CarControls { lift: input.collective(), ..stick },
             Buttons::Stunt => CarControls { handbrake: held(BUTTON_CROUCH), boost: held(BUTTON_RUN), hop: held(BUTTON_JUMP), ..pedal(stick, held(BUTTON_RUN)) },
             Buttons::Leap => CarControls { hop: held(BUTTON_JUMP), ..stick },
@@ -678,6 +703,23 @@ pub(crate) fn with_role<'a>(spec: &'a Spec, extra: &'a [ColliderHandle], role: R
     extra.iter().zip(physical(spec)).filter(move |(_, solid)| solid.role == role).map(|(&handle, _)| handle)
 }
 
+/// Switches the solids of `role` on either side of the middle off where that side's part has come off
+/// (`shed`), and back on where it has not.
+pub(crate) fn set_shed(colliders: &mut ColliderSet, spec: &Spec, extra: &[ColliderHandle], role: Role, shed: [bool; 2]) {
+    for (&handle, solid) in extra.iter().zip(physical(spec)).filter(|(_, solid)| solid.role == role) {
+        let side = if solid.at[0] < -0.01 {
+            0
+        } else if solid.at[0] > 0.01 {
+            1
+        } else {
+            continue;
+        };
+        if let Some(collider) = colliders.get_mut(handle).filter(|collider| collider.is_enabled() == shed[side]) {
+            collider.set_enabled(!shed[side]);
+        }
+    }
+}
+
 /// The index in `spec.solids` of the solid `extra[index]` was made from.
 fn solid_index(spec: &Spec, index: usize) -> Option<u8> {
     spec.solids.iter().enumerate().filter(|(_, solid)| solid.role.in_physics()).nth(index).map(|(at, _)| at as u8)
@@ -1003,9 +1045,13 @@ impl Physics {
         }
     }
 
+    /// What vehicle `id` can do as its wear has it. A part that has come off takes its solids with it (a
+    /// plane's wing, a walker's leg), and they come back when it is put right.
     pub fn set_car_condition(&mut self, id: u32, condition: CarCondition) {
-        if let Some(car) = self.cars.get_mut(&id) {
-            car.condition = condition;
+        let Some(car) = self.cars.get_mut(&id) else { return };
+        car.condition = condition;
+        if let Some(role) = condition.sheds {
+            set_shed(&mut self.colliders, car.spec, &car.extra, role, condition.shed);
         }
     }
 
@@ -1255,7 +1301,7 @@ impl Physics {
                 if let Some(rotor) = &car.spec.rotor {
                     body.reset_torques(false);
                     let rpm = car.tank.get_or_insert(0.0);
-                    car.firing = fly(body, rotor, car.spec.half_extents, car.flight, car.condition.power, rpm, breeze, floor(id), dt);
+                    car.firing = fly(body, rotor, car.spec.half_extents, car.flight, car.condition.power, car.condition.tail, rpm, breeze, floor(id), dt);
                     continue;
                 }
                 // Unpowered, or with its engine shot dead, it falls.
@@ -1290,8 +1336,8 @@ impl Physics {
         for (id, feet, gait, planted) in stances {
             let Some(car) = self.cars.get_mut(&id) else { continue };
             let Some(body) = self.bodies.get_mut(car.body) else { continue };
-            // A wreck (no health, which is exactly half power) has let go.
-            let standing = car.condition.power > 0.5;
+            // A wreck (no health, which is exactly half power) has let go, and so has one with a leg shot away.
+            let standing = car.condition.power > 0.5 && car.condition.shed == [false; 2];
             walk(body, car.spec, gait, car.flight, standing, feet, planted);
             // A hen's wings, after the legs, which reset the forces.
             if let Some(stamina) = &mut car.tank {
@@ -1357,7 +1403,7 @@ impl Physics {
                 {
                     grounded |= float(body, airframe, floats, car.flight, car.condition, &water, dt);
                 }
-                wing(body, airframe, car.flight, car.condition.power, grounded, self.bound, floor(id), dt);
+                wing(body, airframe, car.flight, car.condition.power, car.condition.lift, grounded, self.bound, floor(id), dt);
                 continue;
             }
             // Open water holds it up while it skims, which is as good as being on the ground. A hull that

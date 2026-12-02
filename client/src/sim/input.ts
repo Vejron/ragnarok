@@ -1,5 +1,5 @@
 import { wrapAngle } from '@/net/codec'
-import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_HITCH, BUTTON_JUMP, BUTTON_LAMP, BUTTON_PRONE, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SKIS, BUTTON_SLIDE, BUTTON_USE } from './consts'
+import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_HITCH, BUTTON_JUMP, BUTTON_LAMP, BUTTON_PRONE, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SKIS, BUTTON_SLIDE, BUTTON_SMOKE, BUTTON_USE } from './consts'
 import { followGravity, GYRO_GAIN, gyroTurn, type DeviceVector, type GyroMode } from './gyro'
 import { HOTBAR_SLOTS, SLOT_NONE } from './items'
 
@@ -75,6 +75,11 @@ export class InputController {
    * Roadster's handbrake, a walker's or a Titan's crouch), not a step through the stances.
    */
   seated = false
+  /**
+   * The player flies a plane: holding aim looks down its bomb sight, and the trigger there lets go a
+   * bomb (`BUTTON_CROUCH`, the rack's trigger) rather than firing the guns.
+   */
+  bombsight = false
   /**
    * The phone held up in both hands (PHONE.md), and the app it shows: M brings it up on the map, T on
    * the deliveries, the same key again puts it away and the other switches app. It frees the mouse to
@@ -358,7 +363,11 @@ export class InputController {
       if (event.code === 'KeyG') this.latched |= BUTTON_CHUTE
       if (event.code === 'KeyL') this.latched |= BUTTON_LAMP
       if (event.code === 'KeyK') this.latched |= BUTTON_SKIS
-      if (event.code === 'KeyX') this.holster()
+      // X puts the hands away on foot, and in a tank throws its smoke.
+      if (event.code === 'KeyX') {
+        if (this.seated) this.latched |= BUTTON_SMOKE
+        else this.holster()
+      }
       if (event.code === 'KeyM') this.togglePhone('map')
       if (event.code === 'KeyT') this.togglePhone('jobs')
       // Esc frees the mouse itself; with the phone up, it puts the phone away too and pauses.
@@ -451,6 +460,7 @@ export class InputController {
     if (this.held.has('KeyS') || this.stick[1] < -0.5) buttons |= BUTTON_RANGE_DOWN
     if (this.held.has('ShiftLeft') || this.held.has('ShiftRight')) buttons |= BUTTON_RUN
     if (this.firstPerson) buttons |= BUTTON_FIRST_PERSON
+    if (this.bombsight && (buttons & BUTTON_ALT) !== 0 && (buttons & BUTTON_FIRE) !== 0) buttons = (buttons & ~BUTTON_FIRE) | BUTTON_CROUCH
     return {
       strafe: Math.max(-1, Math.min(1, this.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']) + this.stick[0])),
       forward: Math.max(-1, Math.min(1, this.axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']) + this.stick[1])),

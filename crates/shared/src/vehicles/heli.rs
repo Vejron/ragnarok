@@ -87,15 +87,28 @@ pub const HELI_GUN_SPREAD: f32 = 0.01;
 pub const HELI_POD_PIVOTS: [[f32; 3]; 4] = [[-1.0, -0.39, -0.3], [1.0, -0.39, -0.3], [-1.75, -0.525, -0.3], [1.75, -0.525, -0.3]];
 pub const HELI_ROCKET_COOLDOWN_TICKS: u32 = TICK_RATE / 5;
 pub const HELI_ROCKET_LAUNCH_SPEED: f32 = 20.0;
+/// The tail rotor and the fin it turns beside, at the end of the boom behind the hull box, which rounds
+/// can strike (`Role::Shot`): its middle and half its size in the hull frame, metres, and what it takes
+/// before it is shot away, four 20 mm rounds (9 each through the alloy skin).
+pub const HELI_TAIL_CENTRE: [f32; 3] = [0.1, 0.95, 4.45];
+pub const HELI_TAIL_HALF_EXTENTS: [f32; 3] = [0.35, 0.65, 0.55];
+pub const HELI_TAIL_ROTOR_HP: u8 = 36;
+/// With the tail rotor shot away the main rotor's torque winds the hull round this many times harder
+/// again, as nothing holds it and nothing out on the boom drags against the turn: at a hover it spins
+/// up to about four radians a second within a few seconds. In proportion with the tail rotor only hurt,
+/// which then still holds it back.
+pub const HELI_TAILLESS_TORQUE: f32 = 3.0;
 /// The pilot raised behind and above the gunner in the nose.
 pub const HELI_SEAT_HEADS: [[f32; 3]; 2] = [[0.0, 0.45, -0.45], [0.0, 0.1, -1.55]];
 
-/// The turbine over the cabin, which turns the rotor, and the fuel under its floor; the crew behind the glass are hit as anyone is.
+/// The turbine over the cabin, which turns the rotor, the fuel under its floor and the tail rotor out on
+/// the boom; the crew behind the glass are hit as anyone is.
 const ARMOR: Armor = Armor {
     plates: ALLOY.plates,
     modules: &[
         Module::new(Part::Engine, [0.0, 0.55, 0.5], [0.4, 0.22, 0.6], 110),
         Module::new(Part::Fuel, [0.0, -0.45, 0.5], [0.5, 0.2, 0.5], 90),
+        Module::new(Part::TailRotor, HELI_TAIL_CENTRE, HELI_TAIL_HALF_EXTENTS, HELI_TAIL_ROTOR_HP),
     ],
     canvas: false,
 };
@@ -138,7 +151,7 @@ pub(super) const HELI: VehicleDef = VehicleDef {
         boost: Spec::NO_BOOST,
         // The pedals turn it towards where its pilot looks.
         aims: true,
-        solids: &[],
+        solids: &[Solid { shape: Shape::Cuboid(HELI_TAIL_HALF_EXTENTS), at: HELI_TAIL_CENTRE, role: Role::Shot }],
         tongue: 0.0,
         slide: 0.0,
         roll: 0.0,

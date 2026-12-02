@@ -106,8 +106,8 @@ const ARMOR: Armor = Armor {
 };
 
 /// A 20 mm automatic cannon's solid round: through a car, another troop carrier's sides or a Strf 90's
-/// side up close, and a tank only from behind or above.
-const CANNON: Fire = Fire::Bullet { length: PBV_BARREL_LENGTH, damage: PBV_CANNON_DAMAGE, vehicle: PBV_CANNON_VEHICLE_DAMAGE, plane: PBV_CANNON_PLANE_DAMAGE, weapon: WEAPON_AUTOCANNON, range: PBV_CANNON_RANGE, pen: Pen::ball(28.0, 16.0, PBV_CANNON_RANGE, 20.0) };
+/// side up close, and a tank only from behind or above. The planes' forward guns fire it too.
+pub(super) const CANNON: Fire = Fire::Bullet { length: PBV_BARREL_LENGTH, damage: PBV_CANNON_DAMAGE, vehicle: PBV_CANNON_VEHICLE_DAMAGE, plane: PBV_CANNON_PLANE_DAMAGE, weapon: WEAPON_AUTOCANNON, range: PBV_CANNON_RANGE, pen: Pen::ball(28.0, 16.0, PBV_CANNON_RANGE, 20.0) };
 
 pub(super) const PBV: VehicleDef = VehicleDef {
     kind: KIND_PBV,

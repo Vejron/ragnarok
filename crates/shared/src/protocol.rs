@@ -292,6 +292,9 @@ pub const PROJECTILE_AMV_BOMB: u8 = 14;
 pub const PROJECTILE_DISC_DRIVER: u8 = 15;
 /// A disc golf putter: as the driver, but it flies short and straight.
 pub const PROJECTILE_DISC_PUTTER: u8 = 16;
+/// A smoke canister from a tank's dischargers: it is thrown, comes to rest where it lands and smokes
+/// there for `SMOKE_TICKS`, hiding what is behind its cloud from bots. It hurts nobody.
+pub const PROJECTILE_SMOKE: u8 = 17;
 
 /// A message's field: its name, its Rust type and its unit (`UNITS`), or `""` for a count, a set of
 /// bits, an id or text, which have none.

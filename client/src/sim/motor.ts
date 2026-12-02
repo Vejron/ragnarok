@@ -58,6 +58,8 @@ export interface CarControls {
   boost?: boolean
   /** A Roadster hops, then hovers; a hen leaps, then flaps or glides. */
   hop?: boolean
+  /** A plane's pilot holds the bomb sight: it flies itself level, and the steer works the rudder alone. */
+  bombsight?: boolean
 }
 
 /** A simulated vehicle's state, as `ClientSim::car_state` gives it. */
@@ -98,7 +100,7 @@ const flag = (b: boolean | undefined) => (b ? 1 : 0)
 /** What a driver's `input` asks of a vehicle of `kind`, read as the server reads it (`CarControls::driven`). */
 export function controlsOf(input: InputFrame, kind: number): CarControls {
   const c = ClientSim.controlsFor(kind, input.strafe, input.forward, input.yaw, input.pitch, input.buttons, input.collective)
-  return { throttle: c[0]!, steer: c[1]!, handbrake: c[2] === 1, lift: c[3]!, powered: c[4] === 1, aim: c[5] === 1 ? [c[6]!, c[7]!] : null, boost: c[8] === 1, hop: c[9] === 1 }
+  return { throttle: c[0]!, steer: c[1]!, handbrake: c[2] === 1, lift: c[3]!, powered: c[4] === 1, aim: c[5] === 1 ? [c[6]!, c[7]!] : null, boost: c[8] === 1, hop: c[9] === 1, bombsight: c[10] === 1 }
 }
 
 /** A vehicle as the newest snapshot has it, which its driver's prediction starts from. Metres. */
@@ -468,7 +470,7 @@ export class SimMotor {
    */
   driveCar(id: number, controls: CarControls, dt: number): boolean {
     const aim = controls.aim ?? null
-    const c = [controls.throttle, controls.steer, flag(controls.handbrake), controls.lift, flag(controls.powered), flag(aim !== null), aim?.[0] ?? 0, aim?.[1] ?? 0, flag(controls.boost), flag(controls.hop)]
+    const c = [controls.throttle, controls.steer, flag(controls.handbrake), controls.lift, flag(controls.powered), flag(aim !== null), aim?.[0] ?? 0, aim?.[1] ?? 0, flag(controls.boost), flag(controls.hop), flag(controls.bombsight)]
     return timed(() => this.sim.driveCar(id, Float32Array.from(c), dt))
   }
 

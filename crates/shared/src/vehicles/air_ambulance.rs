@@ -22,6 +22,9 @@ pub const AIR_AMBULANCE_FIN_CENTRE: [f32; 3] = [0.0, 1.05, 6.7];
 pub const AIR_AMBULANCE_ROTOR_HUB: [f32; 3] = [0.0, 2.1, 0.7];
 pub const AIR_AMBULANCE_ROTOR_RADIUS: f32 = 5.1;
 pub const AIR_AMBULANCE_FAN_HUB: [f32; 3] = [0.0, 0.65, 6.55];
+/// Half the tail fan where a round meets it, through the fin round it, metres, and what it takes before
+/// it is shot away: as the helicopter's tail rotor (`HELI_TAIL_ROTOR_HP`).
+pub const AIR_AMBULANCE_FAN_HALF: [f32; 3] = [0.25, 0.5, 0.5];
 /// The lamp under the nose that is its searchlight, in the hull frame, metres.
 pub const AIR_AMBULANCE_LAMP: [f32; 3] = [0.0, -0.5, -2.1];
 /// The lever that hovers it out of ground effect, measured by
@@ -73,13 +76,14 @@ const FLIGHT: Rotorcraft = Rotorcraft {
     ceiling: HELI_CEILING,
 };
 
-/// The engines in the housing on the roof and the tanks under the floor; those aboard are behind glass,
-/// hit as anyone is.
+/// The engines in the housing on the roof, the tanks under the floor and the fan in the tail fin; those
+/// aboard are behind glass, hit as anyone is.
 const ARMOR: Armor = Armor {
     plates: ALLOY.plates,
     modules: &[
         Module::new(Part::Engine, [0.0, 1.3, 1.1], [0.45, 0.3, 0.7], 110),
         Module::new(Part::Fuel, [0.0, -0.5, 0.3], [0.5, 0.15, 0.6], 90),
+        Module::new(Part::TailRotor, AIR_AMBULANCE_FAN_HUB, AIR_AMBULANCE_FAN_HALF, HELI_TAIL_ROTOR_HP),
     ],
     canvas: false,
 };

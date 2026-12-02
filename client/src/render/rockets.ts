@@ -30,7 +30,44 @@ const AMV_BOMB = 14
 /** `PROJECTILE_DISC_DRIVER` and `PROJECTILE_DISC_PUTTER`: disc golf discs. */
 const DISC_DRIVER = 15
 const DISC_PUTTER = 16
+/** `PROJECTILE_SMOKE`: a tank's smoke canister, tumbling as it flies and lying where it lands. */
+const SMOKE = 17
 const isDisc = (kind: number) => kind === DISC_DRIVER || kind === DISC_PUTTER
+
+/**
+ * How a slug (a tank shell, a mortar bomb or a cannon round) is sized: at `true` scale it is about the size
+ * of the real round, at scale 1 it is the fat slug that can be followed a kilometre off. It is drawn as small
+ * as it can be while still `pixels` long on screen, so it leaves the barrel at the barrel's size and grows
+ * only as it draws away from the eye.
+ */
+interface SlugSize {
+  /** The scale at which the slug is about the real round's size. */
+  true: number
+  /** The least length on screen, pixels. */
+  pixels: number
+  /** The slug's length at scale 1, metres. */
+  length: number
+}
+/** A tank shell or a mortar bomb: 0.6 m across at scale 1, so a fifth of that is a 120 mm round. */
+const SHELL_SIZE: SlugSize = { true: 0.2, pixels: 14, length: 2.4 }
+/** An autocannon round: 0.3 m across at scale 1, drawn no smaller than a 45 mm round so it stays a slug. */
+const CANNON_SIZE: SlugSize = { true: 0.15, pixels: 10, length: 1 }
+/** How each slug kind is sized, by `PROJECTILE_*`. */
+const SLUG_SIZES: Partial<Record<number, SlugSize>> = {
+  [SHELL]: SHELL_SIZE,
+  [HE]: SHELL_SIZE,
+  [MORTAR]: SHELL_SIZE,
+  [AMV_BOMB]: SHELL_SIZE,
+  [ROTARY]: SHELL_SIZE,
+  [CANNON]: CANNON_SIZE,
+  [CANNON_AP]: CANNON_SIZE,
+}
+
+/** The scale a slug sized by `size` is drawn at, `distance` metres from the eye, with `pixelsPerRadian` on screen. */
+export function slugScale(size: SlugSize, distance: number, pixelsPerRadian: number): number {
+  const wanted = (size.pixels * distance) / (pixelsPerRadian * size.length)
+  return Math.min(1, Math.max(size.true, wanted))
+}
 
 /** A disc is drawn a little over its real size, so it can be followed in the air and found in the grass. */
 const DISC_SHOWN = 1.25
@@ -79,6 +116,8 @@ export class Rockets {
   private readonly flareMaterial = new Material({ color: 0xfff6e0, lit: false, fog: false })
   private readonly canopy = cylinderGeometry(0.08, 0.7, 0.4, 10)
   private readonly canopyMaterial = toonMaterial({ color: 0xe8e4d8 })
+  /** A smoke canister: a short olive tin, drawn a little over its size so it can be followed. */
+  private readonly canister = cylinderGeometry(0.09, 0.09, 0.3, 8)
   private readonly meshes = new Map<number, Node>()
   private readonly discs = new Map<number, DiscPose>()
   private readonly kinds = new Map<number, number>()
@@ -89,6 +128,7 @@ export class Rockets {
     let mesh = this.meshes.get(id)
     if (!mesh) {
       if (kind === GRENADE) mesh = new Mesh(this.ball, this.ballMaterial)
+      else if (kind === SMOKE) mesh = new Mesh(this.canister, this.ballMaterial)
       else if (kind === ROUND_SHOT) mesh = new Mesh(this.roundShot, this.ironMaterial)
       else if (kind === GOLF_BALL) mesh = new Mesh(this.golfBall, this.golfMaterial)
       else if (isDisc(kind)) {
@@ -121,6 +161,9 @@ export class Rockets {
       } else if (kind === SHELL || kind === HE || kind === MORTAR || kind === AMV_BOMB || kind === ROTARY) {
         mesh = new Mesh(this.slug, this.slugMaterial)
       } else mesh = new Mesh(this.body, this.material)
+      // A slug's first frame is at the muzzle: it starts at the round's own size, and `view` grows it.
+      const slug = SLUG_SIZES[kind]
+      if (slug) mesh.scale.setScalar(slug.true)
       this.meshes.set(id, mesh)
       this.kinds.set(id, kind)
       this.root.add(mesh)
@@ -133,6 +176,12 @@ export class Rockets {
     }
     if (kind === GRENADE) {
       mesh.rotation.x += 0.25
+      return
+    }
+    if (kind === SMOKE) {
+      // It tumbles in the air and lies on its side where it lands.
+      if (Math.hypot(...velocity) > 0.1) mesh.rotation.x += 0.3
+      else mesh.rotation.set(Math.PI / 2, 0, 0)
       return
     }
     if (kind === FLARE) {
@@ -151,6 +200,21 @@ export class Rockets {
     }
     const heading = new Vector3(...velocity)
     if (heading.lengthSq() > 1e-6) mesh.quaternion.setFromUnitVectors(this.up, heading.normalize())
+  }
+
+  /**
+   * Sizes the slugs in flight for this frame's view: each as small as the real round, but never shorter on screen
+   * than its `SlugSize.pixels`. `eye` is the camera's position, `fov` its vertical field of view in degrees and
+   * `height` the view's height in pixels, so a scope's narrow view draws a distant shell smaller.
+   */
+  view(eye: { readonly x: number; readonly y: number; readonly z: number }, fov: number, height: number) {
+    const pixelsPerRadian = height / (2 * Math.tan((fov * Math.PI) / 360))
+    for (const [id, mesh] of this.meshes) {
+      const size = SLUG_SIZES[this.kinds.get(id) ?? -1]
+      if (!size) continue
+      const distance = Math.hypot(mesh.position.x - eye.x, mesh.position.y - eye.y, mesh.position.z - eye.z)
+      mesh.scale.setScalar(slugScale(size, distance, pixelsPerRadian))
+    }
   }
 
   /**
