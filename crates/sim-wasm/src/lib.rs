@@ -756,27 +756,13 @@ pub fn windows_of(walls: &[i32], kind: u8, front_x: i8, front_z: i8, yards: &[i3
     let count = look.triangles.len() as u32;
     look.buildings.push([0, count, 0]);
     let mut out = Vec::new();
-    for window in shared::windows::openings_round(&look, [0, count, 0], kind, [front_x, front_z], &yards_of(yards)) {
+    for window in shared::windows::openings_round(&look, [0, count, 0], kind, [front_x, front_z], &shared::interior::yards_of(yards)) {
         out.extend(window.corners.iter().flatten());
         out.extend(window.normal);
         out.push(if window.door { 1.0 } else { 0.0 });
         out.push(f32::from(window.head));
     }
     out
-}
-
-/// A building's yards (`Building::holes`) from the flat numbers they cross in: for each yard how
-/// many corners it has, then its corners as `x, z` pairs, centimetres.
-fn yards_of(flat: &[i32]) -> Vec<Vec<[i32; 2]>> {
-    let mut yards = Vec::new();
-    let mut at = 0;
-    while at < flat.len() {
-        let corners = flat[at].max(0) as usize;
-        let Some(ring) = flat.get(at + 1..at + 1 + 2 * corners) else { break };
-        yards.push(ring.chunks_exact(2).map(|p| [p[0], p[1]]).collect());
-        at += 1 + 2 * corners;
-    }
-    yards
 }
 
 /// What stands inside the house on `footprint` (`x, z` pairs, centimetres) round the yards `yards`
@@ -789,18 +775,8 @@ fn yards_of(flat: &[i32]) -> Vec<Vec<[i32; 2]>> {
 #[wasm_bindgen]
 pub fn interior_of(footprint: &[i32], yards: &[i32], walls: &[i32], roof: &[i32], kind: u8, front_x: i8, front_z: i8) -> Vec<i32> {
     let tris = |flat: &[i32]| flat.chunks_exact(9).map(|t| std::array::from_fn(|k| t[k])).collect::<Vec<shared::carve::Tri>>();
-    let (walls, roof) = (tris(walls), tris(roof));
-    let mut look = shared::world::Look::default();
-    for t in &walls {
-        let base = look.vertices.len() as u32;
-        look.vertices.extend([[t[0], t[1], t[2]], [t[3], t[4], t[5]], [t[6], t[7], t[8]]]);
-        look.triangles.push([base, base + 1, base + 2]);
-    }
-    let yards = yards_of(yards);
-    let windows = shared::windows::openings_round(&look, [0, walls.len() as u32, 0], kind, [front_x, front_z], &yards);
-    let ring: Vec<[i32; 2]> = footprint.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
     let mut out = Vec::new();
-    for part in shared::interior::rooms(&ring, &yards, &walls, &roof, &windows, kind) {
+    for part in shared::interior::rooms_of(footprint, &shared::interior::yards_of(yards), &tris(walls), &tris(roof), kind, [front_x, front_z]) {
         out.extend(part.tri);
         out.push(part.kind as i32);
     }
@@ -869,4 +845,844 @@ mod tests {
         write(&character, &mut state);
         assert_eq!(read(&state), character);
     }
+}
+
+/// A tile's terrain mesh (`worldmesh::terrain`), its arrays each taken once, without a copy kept here.
+#[wasm_bindgen]
+pub struct TerrainMesh(worldmesh::terrain::TerrainMesh);
+
+#[wasm_bindgen]
+impl TerrainMesh {
+    /// Three numbers a vertex, metres in the world.
+    #[wasm_bindgen(js_name = takePositions)]
+    pub fn take_positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.0.positions)
+    }
+
+    #[wasm_bindgen(js_name = takeNormals)]
+    pub fn take_normals(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.0.normals)
+    }
+
+    #[wasm_bindgen(js_name = takeUvs)]
+    pub fn take_uvs(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.0.uvs)
+    }
+
+    #[wasm_bindgen(js_name = takeIndices)]
+    pub fn take_indices(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.0.indices)
+    }
+}
+
+/// A tile's ground (`side` × `side` heights, metres, `cell` metres apart from `(x0, z0)`) as a mesh
+/// simplified to within `max_error` metres, with skirts (`worldmesh::terrain::terrain_mesh`).
+#[wasm_bindgen]
+pub fn terrain_mesh(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, max_error: f64) -> TerrainMesh {
+    let ground = worldmesh::terrain::Ground { x0, z0, cell, side: side as usize, heights };
+    let errors = worldmesh::terrain::terrain_errors(&ground);
+    TerrainMesh(worldmesh::terrain::terrain_mesh(&ground, max_error, &errors))
+}
+
+/// A tile's relief map, RGBA8 (`worldmesh::relief::relief_pixels`), from its ground (`side` × `side`
+/// heights, `cell` metres apart from `(x0, z0)`) and its `detail` slope map (empty for none). The
+/// grounds round it are those the client holds there, by `(col, row)` in `around_keys`, their corners in
+/// `around_origins` and their heights one after another in `around_heights`, on a grid of tiles
+/// `tile_size` metres across `half_extent` from the middle; `with_around` false for none at all.
+/// `previous` (empty for none) is the map before a neighbour arrived: only the texels near the edge
+/// are worked out again.
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+pub fn relief_pixels(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, detail: &[i8], previous: &[u8], with_around: bool, half_extent: f64, tile_size: f64, around_keys: &[i32], around_origins: &[f64], around_heights: &[f32]) -> Vec<u8> {
+    let side = side as usize;
+    let ground = worldmesh::relief::Ground { x0, z0, cell, side, heights };
+    let around = with_around.then(|| around_of(cell, side, half_extent, tile_size, around_keys, around_origins, around_heights));
+    worldmesh::relief::relief_pixels(&ground, around.as_ref(), detail, (!previous.is_empty()).then_some(previous))
+}
+
+/// The grounds the client holds round a tile, as the meshing bindings take them: by `(col, row)` in `keys`,
+/// their corners in `origins` and their heights one after another, `side` × `side` each.
+fn around_of<'a>(cell: f64, side: usize, half_extent: f64, tile_size: f64, keys: &[i32], origins: &[f64], heights: &'a [f32]) -> worldmesh::relief::Around<'a> {
+    let grounds = keys
+        .chunks_exact(2)
+        .zip(origins.chunks_exact(2))
+        .zip(heights.chunks_exact(side * side))
+        .map(|((key, origin), heights)| ((i64::from(key[0]), i64::from(key[1])), worldmesh::relief::Ground { x0: origin[0], z0: origin[1], cell, side, heights }))
+        .collect();
+    worldmesh::relief::Around { half_extent, tile_size, grounds }
+}
+
+/// A tile's draped ribbons (`worldmesh::ribbons`), each array taken once.
+#[wasm_bindgen]
+pub struct Ribbons(Vec<worldmesh::ribbons::Ribbon>);
+
+#[wasm_bindgen]
+impl Ribbons {
+    pub fn count(&self) -> u32 {
+        self.0.len() as u32
+    }
+
+    #[wasm_bindgen(js_name = takePositions)]
+    pub fn take_positions(&mut self, i: u32) -> Vec<f32> {
+        std::mem::take(&mut self.0[i as usize].positions)
+    }
+
+    #[wasm_bindgen(js_name = takeNormals)]
+    pub fn take_normals(&mut self, i: u32) -> Vec<f32> {
+        std::mem::take(&mut self.0[i as usize].normals)
+    }
+
+    #[wasm_bindgen(js_name = takeColors)]
+    pub fn take_colors(&mut self, i: u32) -> Vec<f32> {
+        std::mem::take(&mut self.0[i as usize].colors)
+    }
+
+    /// Four numbers a vertex for a worn or asphalt ribbon, `undefined` for a plain one.
+    #[wasm_bindgen(js_name = takeCustom)]
+    pub fn take_custom(&mut self, i: u32) -> Option<Vec<f32>> {
+        self.0[i as usize].custom.take()
+    }
+
+    #[wasm_bindgen(js_name = takeUvs)]
+    pub fn take_uvs(&mut self, i: u32) -> Option<Vec<f32>> {
+        self.0[i as usize].uvs.take()
+    }
+
+    #[wasm_bindgen(js_name = takeIndices)]
+    pub fn take_indices(&mut self, i: u32) -> Vec<u32> {
+        std::mem::take(&mut self.0[i as usize].indices)
+    }
+
+    pub fn color(&self, i: u32) -> u32 {
+        self.0[i as usize].color
+    }
+
+    /// 0 plain, 1 worn, 2 asphalt.
+    pub fn look(&self, i: u32) -> u8 {
+        self.0[i as usize].look
+    }
+
+    pub fn offset(&self, i: u32) -> f64 {
+        self.0[i as usize].offset
+    }
+}
+
+/// Reads `n` points `[x, z]` from `data` at `at`, moving past them.
+fn points_at(data: &[f64], at: &mut usize, n: usize) -> Vec<[f64; 2]> {
+    let points = data[*at..*at + n * 2].chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+    *at += n * 2;
+    points
+}
+
+/// A tile's roads, car parks, rails and ski tracks as ribbons on its ground (`worldmesh::ribbons::ribbons_of`).
+/// The ground and the grounds round it are passed as to `relief_pixels`. The rest is flat lists of numbers:
+/// `roads` `[width, kind, lanes, forward, marks, along, n, x, z…]` a road (those on the ground only); `rails`
+/// `[gauge, kind, n, x, z…]` a track (those on the ground only); `ski` `[width, n, x, z…]` a trail; `lots`
+/// `[rings, n, x, z…, n, x, z…]` a car park.
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+pub fn draped_ribbons(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, with_around: bool, half_extent: f64, tile_size: f64, around_keys: &[i32], around_origins: &[f64], around_heights: &[f32], roads: &[f64], rails: &[f64], ski: &[f64], lots: &[f64], winter: bool) -> Ribbons {
+    use worldmesh::ribbons::{Draped, rails::Rail, roads::Road, ski::SkiTrail};
+    let side = side as usize;
+    let ground = worldmesh::relief::Ground { x0, z0, cell, side, heights };
+    let around = with_around.then(|| around_of(cell, side, half_extent, tile_size, around_keys, around_origins, around_heights));
+    let (mut at, mut road_list) = (0, Vec::new());
+    while at < roads.len() {
+        let [width, kind, lanes, forward, marks, along, n] = std::array::from_fn(|k| roads[at + k]);
+        at += 7;
+        road_list.push(Road { width, kind: kind as u8, lanes: lanes as u32, forward: forward as u32, marks: marks as u32, along, points: points_at(roads, &mut at, n as usize) });
+    }
+    let (mut at, mut rail_list) = (0, Vec::new());
+    while at < rails.len() {
+        let [gauge, kind, n] = std::array::from_fn(|k| rails[at + k]);
+        at += 3;
+        rail_list.push(Rail { gauge, kind: kind as u8, points: points_at(rails, &mut at, n as usize) });
+    }
+    let (mut at, mut ski_list) = (0, Vec::new());
+    while at < ski.len() {
+        let [width, n] = std::array::from_fn(|k| ski[at + k]);
+        at += 2;
+        ski_list.push(SkiTrail { width, points: points_at(ski, &mut at, n as usize) });
+    }
+    let (mut at, mut lot_list) = (0, Vec::new());
+    while at < lots.len() {
+        let rings = lots[at] as usize;
+        at += 1;
+        let lot = (0..rings)
+            .map(|_| {
+                let n = lots[at] as usize;
+                at += 1;
+                points_at(lots, &mut at, n)
+            })
+            .collect();
+        lot_list.push(lot);
+    }
+    let draped = Draped { roads: &road_list, rails: &rail_list, ski: &ski_list, lots: &lot_list };
+    Ribbons(worldmesh::ribbons::ribbons_of(&draped, &ground, around.as_ref(), winter))
+}
+
+/// A tile's water meshes (`worldmesh::water`): its lake and river surface, then its streams, each array taken once.
+#[wasm_bindgen]
+pub struct Waters(Vec<worldmesh::water::WaterMesh>);
+
+#[wasm_bindgen]
+impl Waters {
+    pub fn count(&self) -> u32 {
+        self.0.len() as u32
+    }
+
+    #[wasm_bindgen(js_name = takePositions)]
+    pub fn take_positions(&mut self, i: u32) -> Vec<f32> {
+        std::mem::take(&mut self.0[i as usize].positions)
+    }
+
+    #[wasm_bindgen(js_name = takeCustom)]
+    pub fn take_custom(&mut self, i: u32) -> Vec<f32> {
+        std::mem::take(&mut self.0[i as usize].custom)
+    }
+
+    /// The foam, on a surface with foam on it; `undefined` otherwise.
+    #[wasm_bindgen(js_name = takeUvs)]
+    pub fn take_uvs(&mut self, i: u32) -> Option<Vec<f32>> {
+        self.0[i as usize].uvs.take()
+    }
+
+    /// Which way a lake's or river's surface faces; `undefined` on a stream.
+    #[wasm_bindgen(js_name = takeNormals)]
+    pub fn take_normals(&mut self, i: u32) -> Option<Vec<f32>> {
+        self.0[i as usize].normals.take()
+    }
+
+    /// A river's stir and streaks; `undefined` elsewhere.
+    #[wasm_bindgen(js_name = takeColors)]
+    pub fn take_colors(&mut self, i: u32) -> Option<Vec<f32>> {
+        self.0[i as usize].colors.take()
+    }
+
+    #[wasm_bindgen(js_name = takeIndices)]
+    pub fn take_indices(&mut self, i: u32) -> Vec<u32> {
+        std::mem::take(&mut self.0[i as usize].indices)
+    }
+
+    /// Whether mesh `i` is a lake's or river's surface rather than a stream.
+    pub fn surface(&self, i: u32) -> bool {
+        self.0[i as usize].surface
+    }
+}
+
+/// A tile's water (`worldmesh::water`). The ground and the grounds round it are passed as to `relief_pixels`;
+/// `water`, `reach`, `flow`, `foam`, `stir` and `lane` are the tile's own arrays, empty where it has none, and
+/// `streams` is `[width, n, x, z…]` a stream.
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+pub fn water_meshes(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, with_around: bool, half_extent: f64, tile_size: f64, around_keys: &[i32], around_origins: &[f64], around_heights: &[f32], water: &[f32], reach: &[u8], flow: &[i8], foam: &[u8], stir: &[i8], lane: &[i16], streams: &[f64]) -> Waters {
+    use worldmesh::water::{Stream, Surface, stream_mesh, surface_mesh};
+    let side = side as usize;
+    let ground = worldmesh::relief::Ground { x0, z0, cell, side, heights };
+    let mut out = Vec::new();
+    if !water.is_empty() {
+        out.extend(surface_mesh(&Surface { water, reach, flow, foam, stir, lane }, &ground));
+    }
+    let (mut at, mut list) = (0, Vec::new());
+    while at < streams.len() {
+        let [width, n] = [streams[at], streams[at + 1]];
+        at += 2;
+        list.push(Stream { width, points: points_at(streams, &mut at, n as usize) });
+    }
+    if !list.is_empty() {
+        let around = with_around.then(|| around_of(cell, side, half_extent, tile_size, around_keys, around_origins, around_heights));
+        out.extend(stream_mesh(&list, &ground, around.as_ref()));
+    }
+    Waters(out)
+}
+
+/// A tile's fences, walls and power lines (`worldmesh::lines`): mesh 0 its posts, poles and walls, 1 its
+/// wires and 2 its netting, each array taken once.
+#[wasm_bindgen]
+pub struct Lines(worldmesh::lines::LineMeshes);
+
+impl Lines {
+    fn mesh(&mut self, i: u32) -> Option<&mut worldmesh::lines::LineMesh> {
+        match i {
+            0 => self.0.solid.as_mut(),
+            1 => self.0.wire.as_mut(),
+            _ => self.0.net.as_mut(),
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl Lines {
+    /// Whether mesh `i` has anything in it.
+    pub fn has(&mut self, i: u32) -> bool {
+        self.mesh(i).is_some()
+    }
+
+    #[wasm_bindgen(js_name = takePositions)]
+    pub fn take_positions(&mut self, i: u32) -> Vec<f32> {
+        self.mesh(i).map(|m| std::mem::take(&mut m.positions)).unwrap_or_default()
+    }
+
+    #[wasm_bindgen(js_name = takeNormals)]
+    pub fn take_normals(&mut self, i: u32) -> Vec<f32> {
+        self.mesh(i).map(|m| std::mem::take(&mut m.normals)).unwrap_or_default()
+    }
+
+    /// The colours, three a vertex on the solid parts and four (colour and radius) on the wires; `undefined` on the netting.
+    #[wasm_bindgen(js_name = takeColors)]
+    pub fn take_colors(&mut self, i: u32) -> Option<Vec<f32>> {
+        self.mesh(i).and_then(|m| m.colors.take())
+    }
+
+    /// Each wire's slope and side; `undefined` but on the wires.
+    #[wasm_bindgen(js_name = takeCustom)]
+    pub fn take_custom(&mut self, i: u32) -> Option<Vec<f32>> {
+        self.mesh(i).and_then(|m| m.custom.take())
+    }
+
+    /// The netting's metres along and up; `undefined` but on the netting.
+    #[wasm_bindgen(js_name = takeUvs)]
+    pub fn take_uvs(&mut self, i: u32) -> Option<Vec<f32>> {
+        self.mesh(i).and_then(|m| m.uvs.take())
+    }
+
+    #[wasm_bindgen(js_name = takeIndices)]
+    pub fn take_indices(&mut self, i: u32) -> Vec<u32> {
+        self.mesh(i).map(|m| std::mem::take(&mut m.indices)).unwrap_or_default()
+    }
+
+    /// Mesh `i`'s bounding sphere, `[x, y, z, radius]`.
+    pub fn bounds(&mut self, i: u32) -> Vec<f64> {
+        self.mesh(i).map(|m| m.bounds.to_vec()).unwrap_or_default()
+    }
+}
+
+/// A tile's fences, walls and power lines (`worldmesh::lines::line_meshes`), standing on its ground
+/// (`side` × `side` heights, `cell` metres apart from `(x0, z0)`), or on their own feet where `heights`
+/// is empty (a flat world). `lines` is `[kind, end, n, x, z…, base…]` a line, metres, and `gone` the
+/// pieces broken. `undefined` with no lines.
+#[wasm_bindgen]
+pub fn line_meshes(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, lines: &[f64], gone: &[u32]) -> Option<Lines> {
+    use worldmesh::lines::Line;
+    let ground = (!heights.is_empty()).then_some(worldmesh::relief::Ground { x0, z0, cell, side: side as usize, heights });
+    let (mut at, mut list) = (0, Vec::new());
+    while at < lines.len() {
+        let [kind, end, n] = std::array::from_fn(|k| lines[at + k]);
+        at += 3;
+        let n = n as usize;
+        let points = points_at(lines, &mut at, n);
+        let base = lines[at..at + n].to_vec();
+        at += n;
+        list.push(Line { kind: kind as u8, points, base, end: end != 0.0 });
+    }
+    worldmesh::lines::line_meshes(&list, ground.as_ref(), &gone.iter().copied().collect()).map(Lines)
+}
+
+/// A tile's buildings drawn (`worldmesh::buildings`), each array taken once. Empty when there was nothing to draw.
+#[wasm_bindgen]
+pub struct Buildings(Option<worldmesh::buildings::BuildingMesh>);
+
+#[wasm_bindgen]
+impl Buildings {
+    /// Whether there is anything to draw.
+    pub fn some(&self) -> bool {
+        self.0.is_some()
+    }
+
+    fn mesh(&mut self) -> &mut worldmesh::buildings::BuildingMesh {
+        self.0.as_mut().expect("a tile with buildings")
+    }
+
+    #[wasm_bindgen(js_name = takePositions)]
+    pub fn take_positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.mesh().positions)
+    }
+
+    #[wasm_bindgen(js_name = takeNormals)]
+    pub fn take_normals(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.mesh().normals)
+    }
+
+    #[wasm_bindgen(js_name = takeColors)]
+    pub fn take_colors(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.mesh().colors)
+    }
+
+    #[wasm_bindgen(js_name = takeCustom)]
+    pub fn take_custom(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.mesh().custom)
+    }
+
+    #[wasm_bindgen(js_name = takeUvs)]
+    pub fn take_uvs(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.mesh().uvs)
+    }
+
+    #[wasm_bindgen(js_name = takeIndices)]
+    pub fn take_indices(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.mesh().indices)
+    }
+
+    #[wasm_bindgen(js_name = takeRanges)]
+    pub fn take_ranges(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.mesh().ranges)
+    }
+
+    /// The sphere round it: middle and radius.
+    pub fn bounds(&mut self) -> Vec<f64> {
+        self.mesh().bounds.to_vec()
+    }
+
+    /// Whether its windows have glass.
+    #[wasm_bindgen(js_name = hasGlass)]
+    pub fn has_glass(&mut self) -> bool {
+        self.mesh().glass.is_some()
+    }
+
+    fn glass(&mut self) -> &mut worldmesh::buildings::glass::GlassMesh {
+        self.mesh().glass.as_mut().expect("glass")
+    }
+
+    #[wasm_bindgen(js_name = takeGlassPositions)]
+    pub fn take_glass_positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.glass().positions)
+    }
+
+    #[wasm_bindgen(js_name = takeGlassNormals)]
+    pub fn take_glass_normals(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.glass().normals)
+    }
+
+    #[wasm_bindgen(js_name = takeGlassColors)]
+    pub fn take_glass_colors(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.glass().colors)
+    }
+
+    #[wasm_bindgen(js_name = takeGlassCustom)]
+    pub fn take_glass_custom(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.glass().custom)
+    }
+
+    #[wasm_bindgen(js_name = takeGlassPanes)]
+    pub fn take_glass_panes(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.glass().panes)
+    }
+
+    #[wasm_bindgen(js_name = glassBounds)]
+    pub fn glass_bounds(&mut self) -> Vec<f64> {
+        self.glass().bounds.to_vec()
+    }
+}
+
+/// A tile's buildings and bridges drawn, with the glass of their windows (`worldmesh::buildings`).
+/// `collision_*` and `look_*` are the tile's meshes (the look empty where it has none). `buildings` is
+/// flat numbers a building: `[first, walls, roof, roof_kind, kind, wall_paint, roof_paint, wall_clad,
+/// roof_clad, n, x, z…]` (a paint -1 where the importer knows none, the footprint in metres), then 0, or
+/// 1 and its look: `[first, walls, roof, kind, front_x, front_z, n, x, z…, m, yards…]` (the footprint in
+/// centimetres, the yards as `yardsOf` packs them, `m` numbers). `bridges` is `[first, steel]` a bridge,
+/// and `destroyed` a flag a building for those to leave out.
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+pub fn building_meshes(collision_vertices: &[f32], collision_triangles: &[u32], look_vertices: &[f32], look_triangles: &[u32], with_look: bool, buildings: &[f64], bridges: &[u32], destroyed: &[u8], salt: i32, winter: bool) -> Buildings {
+    use worldmesh::buildings::{Bridge, BuildingTile, Mesh, building_mesh};
+    let list = buildings_of(buildings);
+    let bridges: Vec<Bridge> = bridges.chunks_exact(2).map(|b| Bridge { first: b[0], steel: b[1] }).collect();
+    let flags: Vec<bool> = destroyed.iter().map(|&d| d != 0).collect();
+    let tile = BuildingTile {
+        buildings: &list,
+        bridges: &bridges,
+        collision: Mesh { vertices: collision_vertices, triangles: collision_triangles },
+        look: with_look.then_some(Mesh { vertices: look_vertices, triangles: look_triangles }),
+    };
+    Buildings(building_mesh(&tile, salt, &flags, winter))
+}
+
+/// A tile's buildings from the flat numbers `building_meshes` takes them in.
+fn buildings_of(buildings: &[f64]) -> Vec<worldmesh::buildings::Building> {
+    use worldmesh::buildings::{Building, LookRange};
+    let mut list = Vec::new();
+    let mut at = 0;
+    while at < buildings.len() {
+        let mut next = || {
+            at += 1;
+            buildings.get(at - 1).copied().unwrap_or(0.0)
+        };
+        let [first, walls, roof, roof_kind, kind, wall_paint, roof_paint, wall_clad, roof_clad] = std::array::from_fn(|_| next());
+        let n = next() as usize;
+        let footprint = (0..n).map(|_| [next(), next()]).collect();
+        let paint = |p: f64| (p >= 0.0).then_some(p as u32);
+        let look = (next() != 0.0).then(|| {
+            let [first, walls, roof, kind, front_x, front_z] = std::array::from_fn(|_| next());
+            let n = next() as usize;
+            let footprint = (0..2 * n).map(|_| next() as i32).collect();
+            let m = next() as usize;
+            let yards: Vec<i32> = (0..m).map(|_| next() as i32).collect();
+            LookRange { first: first as u32, walls: walls as u32, roof: roof as u32, kind: kind as u8, front: [front_x as i8, front_z as i8], footprint, yards: shared::interior::yards_of(&yards) }
+        });
+        list.push(Building { first: first as u32, walls: walls as u32, roof: roof as u32, roof_kind: roof_kind as u8, kind: kind as u8, paint: [paint(wall_paint), paint(roof_paint)], clad: [wall_clad as u8, roof_clad as u8], footprint, look });
+    }
+    list
+}
+
+/// Every building's colours and style, as `building_meshes` paints them (`worldmesh::buildings::building_styles`):
+/// fourteen numbers a building, its wall and roof as `0xRRGGBB`, the patterns on its walls and roof, its
+/// seed (a share of `SEED_MOST`), the foot of its walls and its plinth, its corner boards, and its frames'
+/// and door's linear colours. The tile is passed as to `building_meshes`.
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+pub fn building_styles(look_vertices: &[f32], look_triangles: &[u32], with_look: bool, buildings: &[f64], salt: i32, winter: bool) -> Vec<f64> {
+    use worldmesh::buildings::{BuildingTile, Mesh};
+    let list = buildings_of(buildings);
+    let tile = BuildingTile { buildings: &list, bridges: &[], collision: Mesh { vertices: &[], triangles: &[] }, look: with_look.then_some(Mesh { vertices: look_vertices, triangles: look_triangles }) };
+    let mut out = Vec::with_capacity(list.len() * 14);
+    for (wall, roof, style) in worldmesh::buildings::building_styles(&tile, salt, winter) {
+        out.extend([f64::from(wall), f64::from(roof), f64::from(style.wall), f64::from(style.roof), style.seed, style.foot, style.plinth, f64::from(style.corners)]);
+        out.extend(style.frame);
+        out.extend(style.door);
+    }
+    out
+}
+
+/// The windows and doors of one building, as the client draws them (`shared::windows::openings_exact`):
+/// seventeen numbers each, its four corners, its wall's outward normal, 1 for a door, and its head
+/// (`HEAD_*`). `vertices` and `triangles` are the tile's look, `[first, walls, roof]` the building's
+/// range in it, `yards` as `yardsOf` packs them.
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+pub fn look_openings(vertices: &[f32], triangles: &[u32], first: u32, walls: u32, roof: u32, kind: u8, front_x: i8, front_z: i8, yards: &[i32]) -> Vec<f64> {
+    let look = shared::world::Look {
+        vertices: vertices.chunks_exact(3).map(|v| [0, 1, 2].map(|k| worldmesh::js_round(f64::from(v[k]) * 100.0) as i32)).collect(),
+        triangles: triangles.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect(),
+        buildings: Vec::new(),
+    };
+    let mut out = Vec::new();
+    for o in shared::windows::openings_exact(&look, [first, walls, roof], kind, [front_x, front_z], &shared::interior::yards_of(yards)) {
+        out.extend(o.corners.iter().flatten());
+        out.extend(o.normal);
+        out.push(if o.door { 1.0 } else { 0.0 });
+        out.push(f64::from(o.head));
+    }
+    out
+}
+
+/// A soup of a hurt building (`worldmesh::buildings::fracture`), each array taken once.
+#[wasm_bindgen]
+pub struct LookSoup(worldmesh::buildings::fracture::LookSoup);
+
+#[wasm_bindgen]
+impl LookSoup {
+    #[wasm_bindgen(js_name = takePositions)]
+    pub fn take_positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.0.positions)
+    }
+
+    #[wasm_bindgen(js_name = takeColors)]
+    pub fn take_colors(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.0.colors)
+    }
+
+    #[wasm_bindgen(js_name = takeCustom)]
+    pub fn take_custom(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.0.custom)
+    }
+
+    #[wasm_bindgen(js_name = takeUvs)]
+    pub fn take_uvs(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.0.uvs)
+    }
+}
+
+/// A building's style from the twelve numbers after its colours in `building_styles`.
+fn style_of(style: &[f64]) -> worldmesh::buildings::Style {
+    let at = |k: usize| style.get(k).copied().unwrap_or(0.0);
+    worldmesh::buildings::Style { wall: at(0) as u8, roof: at(1) as u8, seed: at(2), foot: at(3), plinth: at(4), corners: at(5) as u8, frame: [at(6), at(7), at(8)], door: [at(9), at(10), at(11)] }
+}
+
+fn rgb(c: &[f64]) -> [f64; 3] {
+    [c[0], c[1], c[2]]
+}
+
+/// A hurt building with a look, kept while it is redrawn (`worldmesh::buildings::fracture::Hurt`): its
+/// facade, windows, overhang and details are worked out once, from its own triangles of the look.
+#[wasm_bindgen]
+pub struct HurtBuilding(worldmesh::buildings::fracture::Hurt);
+
+#[wasm_bindgen]
+impl HurtBuilding {
+    /// The building whose own look is `vertices` and `triangles` (its walls, then its roof), a `kind`
+    /// whose road lies `front` of it, on `footprint` (`x, z` pairs, centimetres) round `yards` (as
+    /// `yardsOf` packs them), with `inside` (ten numbers a triangle, `interior_of`) standing in it, cut
+    /// into the cells `origin` (centimetres) and `dims` with their `solid` and `roofed` flags.
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(constructor)]
+    pub fn new(vertices: &[f32], triangles: &[u32], walls: u32, roof: u32, kind: u8, front_x: i8, front_z: i8, footprint: &[i32], yards: &[i32], inside: &[i32], origin: &[i32], dims: &[u32], solid: &[u8], roofed: &[u8]) -> HurtBuilding {
+        use worldmesh::buildings::{LookRange, Mesh, facade::InsidePiece, fracture::Cells};
+        let range = LookRange { first: 0, walls, roof, kind, front: [front_x, front_z], footprint: footprint.to_vec(), yards: shared::interior::yards_of(yards) };
+        let pieces = inside
+            .chunks_exact(10)
+            .map(|t| InsidePiece { poly: [0, 1, 2].map(|k| [0, 1, 2].map(|a| f64::from(t[k * 3 + a]) / 100.0)), kind: t[9] as u8 })
+            .collect();
+        let cells = Cells { origin: [origin[0], origin[1], origin[2]], dims: [dims[0] as usize, dims[1] as usize, dims[2] as usize], solid: solid.to_vec(), roof: roofed.to_vec() };
+        HurtBuilding(worldmesh::buildings::fracture::hurt(&Mesh { vertices, triangles }, &range, pieces, cells))
+    }
+
+    /// The building with the cells `removed` gone and `dents` worn (cell and damage, in pairs), in
+    /// `wall` and `roof` (linear colours) and `style` (as `building_styles` gives it, from its patterns on).
+    pub fn fracture(&self, removed: &[u32], dents: &[f64], wall: &[f64], roof: &[f64], style: &[f64]) -> LookSoup {
+        let removed: Vec<usize> = removed.iter().map(|&id| id as usize).collect();
+        let dents: Vec<(usize, f64)> = dents.chunks_exact(2).map(|d| (d[0] as usize, d[1])).collect();
+        LookSoup(self.0.fracture(&removed, &dents, rgb(wall), rgb(roof), &style_of(style)))
+    }
+
+    /// Whether opening `index` still stands with the cells `removed` gone (`openingStands` mirrors it).
+    #[wasm_bindgen(js_name = openingStands)]
+    pub fn opening_stands(&self, removed: &[u32], index: u32) -> bool {
+        let removed: Vec<usize> = removed.iter().map(|&id| id as usize).collect();
+        self.0.opening_stands(&removed, index as usize)
+    }
+
+    /// The part of the building in `cells`, cut out to fall whole about `pivot`, metres.
+    pub fn chunk(&self, cells: &[u32], pivot: &[f64], wall: &[f64], roof: &[f64], style: &[f64]) -> LookSoup {
+        let cells: Vec<usize> = cells.iter().map(|&id| id as usize).collect();
+        LookSoup(self.0.chunk(&cells, rgb(pivot), rgb(wall), rgb(roof), &style_of(style)))
+    }
+}
+
+/// The rasters of a tile's ground (`worldmesh::ground`), as `ground_maps` made them; each taken once.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct GroundMaps {
+    surface: Option<worldmesh::ground::surface::TileSurface>,
+    gardens: Option<worldmesh::ground::gardens::GardenPlan>,
+    grass: Option<worldmesh::ground::grass::GrassMask>,
+    wet: Option<Vec<u8>>,
+    shore: Option<worldmesh::ground::surface::Shore>,
+    stones: Option<(Vec<u8>, usize)>,
+}
+
+#[wasm_bindgen]
+impl GroundMaps {
+    /// The surface grid's cells, `surfaceSide` a side; `undefined` when not asked for.
+    #[wasm_bindgen(js_name = takeSurface)]
+    pub fn take_surface(&mut self) -> Option<Vec<u8>> {
+        self.surface.as_mut().map(|s| std::mem::take(&mut s.cells))
+    }
+
+    #[wasm_bindgen(js_name = surfaceSide)]
+    pub fn surface_side(&self) -> u32 {
+        self.surface.as_ref().map_or(0, |s| s.side as u32)
+    }
+
+    /// The gardens' items, six numbers each (`GardenPlan.items`).
+    #[wasm_bindgen(js_name = takeGardenItems)]
+    pub fn take_garden_items(&mut self) -> Option<Vec<f32>> {
+        self.gardens.as_mut().map(|g| std::mem::take(&mut g.items))
+    }
+
+    /// The gardens' flower beds, eight numbers each (`GardenPlan.beds`).
+    #[wasm_bindgen(js_name = takeGardenBeds)]
+    pub fn take_garden_beds(&mut self) -> Option<Vec<f32>> {
+        self.gardens.as_mut().map(|g| std::mem::take(&mut g.beds))
+    }
+
+    #[wasm_bindgen(js_name = grassSide)]
+    pub fn grass_side(&self) -> u32 {
+        self.grass.as_ref().map_or(0, |g| g.side as u32)
+    }
+
+    /// The grass mask's rows (`PackedGrassMask.rows`); `undefined` when not asked for.
+    #[wasm_bindgen(js_name = takeGrassRows)]
+    pub fn take_grass_rows(&mut self) -> Option<Vec<u32>> {
+        self.grass.as_mut().map(|g| std::mem::take(&mut g.rows))
+    }
+
+    #[wasm_bindgen(js_name = takeGrassStarts)]
+    pub fn take_grass_starts(&mut self) -> Option<Vec<u16>> {
+        self.grass.as_mut().map(|g| std::mem::take(&mut g.starts))
+    }
+
+    #[wasm_bindgen(js_name = takeGrassShades)]
+    pub fn take_grass_shades(&mut self) -> Option<Vec<u8>> {
+        self.grass.as_mut().map(|g| std::mem::take(&mut g.shades))
+    }
+
+    /// How wet each texel is; `undefined` with no marsh or when not asked for.
+    #[wasm_bindgen(js_name = takeWet)]
+    pub fn take_wet(&mut self) -> Option<Vec<u8>> {
+        self.wet.take()
+    }
+
+    /// The water's level near each cell of the shore, `shoreSide` a side; `undefined` with no water.
+    #[wasm_bindgen(js_name = takeShore)]
+    pub fn take_shore(&mut self) -> Option<Vec<f32>> {
+        self.shore.as_mut().map(|s| std::mem::take(&mut s.levels))
+    }
+
+    #[wasm_bindgen(js_name = shoreSide)]
+    pub fn shore_side(&self) -> u32 {
+        self.shore.as_ref().map_or(0, |s| s.n as u32)
+    }
+
+    /// The stones texture's RGBA8 texels, `stonesSide` a side; `undefined` where it has none.
+    #[wasm_bindgen(js_name = takeStones)]
+    pub fn take_stones(&mut self) -> Option<Vec<u8>> {
+        self.stones.as_mut().map(|s| std::mem::take(&mut s.0))
+    }
+
+    #[wasm_bindgen(js_name = stonesSide)]
+    pub fn stones_side(&self) -> u32 {
+        self.stones.as_ref().map_or(0, |s| s.1 as u32)
+    }
+}
+
+/// Which rasters `ground_maps` makes: bits of its `want`.
+const WANT_SURFACE: u32 = 1;
+const WANT_GARDENS: u32 = 2;
+const WANT_GRASS: u32 = 4;
+const WANT_WET: u32 = 8;
+const WANT_SHORE: u32 = 16;
+const WANT_STONES: u32 = 32;
+/// The grass without the forest's stands, as a tile with no trees is grown: the beds are those given.
+const WANT_PLAIN_GRASS: u32 = 64;
+
+/// Rings as flattened: `[count, (n, x, z…)…]`.
+fn rings_at(data: &[f64], at: &mut usize) -> Vec<Vec<[f64; 2]>> {
+    let count = data[*at] as usize;
+    *at += 1;
+    (0..count)
+        .map(|_| {
+            let n = data[*at] as usize;
+            *at += 1;
+            points_at(data, at, n)
+        })
+        .collect()
+}
+
+/// A tile's covers as flattened: `[kind, count, (n, x, z…)…]` each.
+fn covers_of(data: &[f64]) -> Vec<worldmesh::ground::Cover> {
+    let (mut at, mut out) = (0, Vec::new());
+    while at < data.len() {
+        let kind = data[at] as u8;
+        at += 1;
+        out.push(worldmesh::ground::Cover { kind, rings: rings_at(data, &mut at) });
+    }
+    out
+}
+
+/// A tile's ground rasters (`worldmesh::ground`), the ones `want` asks for. `covers` is `[kind, count,
+/// (n, x, z…)…]` each; `roads` `[width, kind, n, x, z…]`; `rails` `[gauge, kind, decked, n, x, z…,
+/// tops…]` (the deck's tops only where `decked`); `streams` `[width, n, x, z…]`; `buildings` `[kind,
+/// front x, front z, n, x, z…, holes…]` with the holes as rings; `woods` four numbers a tree
+/// (`woodsOf`), `graves` x and z each. The ground is as `relief_pixels` takes it, `heights` empty on a
+/// flat world, and `water` the level over each sample, empty for none; `stones` empty for none.
+/// `(x0, z0, size)` is the tile's square for the surface, gardens and grass, `wet_texels` the side of
+/// the wetness map, `surface_cell` the side of a surface cell, metres, and `beds` the flower beds the
+/// grass keeps out of when the gardens are not asked for (`gardenPlan`'s, eight numbers each).
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+pub fn ground_maps(
+    want: u32,
+    covers: &[f64],
+    roads: &[f64],
+    rails: &[f64],
+    streams: &[f64],
+    buildings: &[f64],
+    woods: &[f32],
+    graves: &[f32],
+    heights: &[f32],
+    side: u32,
+    gx0: f64,
+    gz0: f64,
+    cell: f64,
+    water: &[f32],
+    stones: &[u8],
+    x0: f64,
+    z0: f64,
+    size: f64,
+    wet_texels: u32,
+    surface_cell: f64,
+    beds: &[f32],
+) -> GroundMaps {
+    use worldmesh::ground::{forest, gardens, grass, surface};
+    let ground = (!heights.is_empty()).then_some(worldmesh::relief::Ground { x0: gx0, z0: gz0, cell, side: side as usize, heights });
+    let cover = covers_of(covers);
+    let (mut at, mut road_list) = (0, Vec::new());
+    while at < roads.len() {
+        let (width, kind, n) = (roads[at], roads[at + 1] as u8, roads[at + 2] as usize);
+        at += 3;
+        road_list.push(surface::Road { width, kind, points: points_at(roads, &mut at, n) });
+    }
+    let (mut at, mut rail_list) = (0, Vec::new());
+    while at < rails.len() {
+        let (gauge, kind, decked, n) = (rails[at], rails[at + 1] as u8, rails[at + 2] != 0.0, rails[at + 3] as usize);
+        at += 4;
+        let points = points_at(rails, &mut at, n);
+        let tops = decked.then(|| {
+            let tops = rails[at..at + n].to_vec();
+            at += n;
+            tops
+        });
+        rail_list.push(surface::Rail { gauge, kind, points, tops });
+    }
+    let (mut at, mut stream_list) = (0, Vec::new());
+    while at < streams.len() {
+        let (width, n) = (streams[at], streams[at + 1] as usize);
+        at += 2;
+        stream_list.push(grass::Stream { width, points: points_at(streams, &mut at, n) });
+    }
+    let (mut at, mut plots) = (0, Vec::new());
+    while at < buildings.len() {
+        let (kind, front, n) = (buildings[at] as u8, [buildings[at + 1], buildings[at + 2]], buildings[at + 3] as usize);
+        at += 4;
+        let footprint = points_at(buildings, &mut at, n);
+        plots.push(gardens::Plot { footprint, holes: rings_at(buildings, &mut at), kind, front });
+    }
+    let tile = surface::SurfaceTile { cover: &cover, roads: &road_list, rails: &rail_list, water };
+    let mut out = GroundMaps::default();
+    let tile_surface = (want & (WANT_SURFACE | WANT_GARDENS) != 0).then(|| surface::raster_surface(&tile, x0, z0, size, ground.as_ref(), surface_cell));
+    if want & WANT_GARDENS != 0 {
+        // The gardens stand on the physics' surface grid, whatever `surface_cell` the surface was asked at.
+        let grid = if surface_cell == surface::SURFACE_CELL { None } else { Some(surface::raster_surface(&tile, x0, z0, size, ground.as_ref(), surface::SURFACE_CELL)) };
+        out.gardens = Some(gardens::garden_plan(&cover, &plots, grid.as_ref().or(tile_surface.as_ref()).unwrap(), woods, graves));
+    }
+    if want & WANT_GRASS != 0 {
+        let stands = forest::forest_of(woods, x0, z0, size);
+        let beds = out.gardens.as_ref().map_or(beds, |g| &g.beds[..]);
+        out.grass = Some(grass::grass_mask(&tile, &plots, &stream_list, x0, z0, size, ground.as_ref(), Some(&stands), beds, grass::GRASS_CELL));
+    } else if want & WANT_PLAIN_GRASS != 0 {
+        out.grass = Some(grass::grass_mask(&tile, &plots, &stream_list, x0, z0, size, ground.as_ref(), None, beds, grass::GRASS_CELL));
+    }
+    if want & WANT_SURFACE != 0 {
+        out.surface = tile_surface;
+    }
+    if want & WANT_WET != 0 {
+        // Over the ground's square, or `(x0, z0, size)` where there is none.
+        let (wx, wz, ws) = ground.as_ref().map_or((x0, z0, size), |g| (g.x0, g.z0, g.cell * (g.side as f64 - 1.0)));
+        out.wet = worldmesh::ground::wetness_pixels(&cover, wx, wz, ws, wet_texels as usize);
+    }
+    if let Some(ground) = &ground
+        && want & (WANT_SHORE | WANT_STONES) != 0
+    {
+        let shore = surface::shore_of(ground, water, surface::SHORE_CELLS);
+        if want & WANT_STONES != 0 {
+            out.stones = surface::stones_pixels((!stones.is_empty()).then_some(stones), &cover, shore.as_ref(), ground);
+        }
+        if want & WANT_SHORE != 0 {
+            out.shore = shore;
+        }
+    }
+    out
+}
+
+/// The texels of an `n`-texel square over a tile that take another's cover (`worldmesh::ground::fray_moves`):
+/// `[to, from]` pairs. `covers` as `ground_maps` takes them.
+#[wasm_bindgen]
+pub fn fray_moves(covers: &[f64], x0: f64, z0: f64, size: f64, n: u32) -> Vec<i32> {
+    worldmesh::ground::fray_moves(&covers_of(covers), x0, z0, size, n as usize)
+}
+
+/// The stands of a tile (`worldmesh::ground::forest::forest_of`): three shares a cell of its forest grid.
+#[wasm_bindgen]
+pub fn forest_of(woods: &[f32], x0: f64, z0: f64, size: f64) -> Vec<f32> {
+    worldmesh::ground::forest::forest_of(woods, x0, z0, size).shares
 }

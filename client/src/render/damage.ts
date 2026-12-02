@@ -5,10 +5,10 @@ import type { TileData } from '@/world'
 import { shellOf, type Shell } from '@/sim/carve'
 import type { Effects } from './effects'
 import { dustCloud, type Particles } from './particles'
-import { lookChunk, lookFracture } from './lookfracture'
+import { lookChunk, lookFracture, lookSlice } from './hurtlook'
 import { rubbleSoup, shardSoup, type RubbleMemo } from './shards'
 import { buildingColors, buildingSurfaces } from './buildingmesh'
-import { lookSlice, type GroundGrid, type LookSource, type LookWorker } from './lookworker'
+import type { GroundGrid, LookSource, LookWorker } from './lookworker'
 import { span as timed } from '@/spans'
 import { reachOf, type Reach } from './reach'
 
@@ -576,7 +576,7 @@ export class BuildingDamage {
     const seen = drawn.seen
     const look = seen.loaded.tile.look!
     const range = seen.loaded.tile.buildings[seen.index]!.look!
-    return { ...lookSlice(look, range), shell: drawn.shell.flags }
+    return { slice: lookSlice(look, range), shell: drawn.shell.flags }
   }
 
   /**

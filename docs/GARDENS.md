@@ -10,7 +10,7 @@ Nothing in a world's files changed, the server knows none of it, and nothing her
 
 ## Where things grow
 
-`gardenPlan` (`client/src/render/gardenplan.ts`) plans a tile's gardens in the tile worker, with the
+`garden_plan` (`crates/worldmesh/src/ground/gardens.rs`, through `groundRasters`) plans a tile's gardens in the tile worker, with the
 rest of the tile (`prepareTile`). Each house is the tile's whose middle is on it, and everything is
 hashed from where it stands, so the same world grows the same gardens.
 

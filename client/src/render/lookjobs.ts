@@ -1,14 +1,15 @@
 import { Geometry } from '@ragnarok/engine'
 import type { Shell } from '@/sim/carve'
-import { lookChunk, lookFracture, type Surfaces } from './lookfracture'
+import type { HurtBuilding } from '@/sim/wasm/sim'
+import { chunked, fractured, type Surfaces } from './hurtlook'
 import { rubbleSoup, type RubbleMemo } from './shards'
 import { reachOf } from './reach'
-import type { GroundGrid, HeapAsk, LookAsk, LookBuffers, LookSource, PieceBuffers, SectionAsk, SectionBuffers } from './lookworker'
+import type { GroundGrid, HeapAsk, LookAsk, LookBuffers, PieceBuffers, SectionAsk, SectionBuffers } from './lookworker'
 import type { RGB } from './geom'
 
 /*
- * What the look worker does for a hurt building with a look, as pure functions: redraw it with its
- * holes (`lookFracture`), cut out the sections that fell (`lookChunk`), and heap its rubble
+ * What the look worker does for a hurt building with a look: redraw it with its holes (`fractured`),
+ * cut out the sections that fell (`chunked`), both in Rust on the building it keeps, and heap its rubble
  * (`rubbleSoup`). The main thread runs the same when there is no worker, or it failed.
  */
 
@@ -20,17 +21,17 @@ function piece(positions: Float32Array, colors: Float32Array): PieceBuffers {
 }
 
 /** Section `section` of the building cut out to fall whole, about its pivot, with what its fall is measured by. */
-export function cutSection(source: LookSource, shell: Shell, section: SectionAsk, wall: RGB, roof: RGB, trim: Surfaces): SectionBuffers {
-  const soup = lookChunk(source.look, source.range, shell, new Set(section.cells), section.pivot, wall, roof, trim)
+export function cutSection(building: HurtBuilding, section: SectionAsk, wall: RGB, roof: RGB, trim: Surfaces): SectionBuffers {
+  const soup = chunked(building, section.cells, section.pivot, wall, roof, trim)
   return { ...piece(soup.positions, soup.colors), ...reachOf(soup.positions) }
 }
 
 /** The building redrawn as `ask` has it, and the sections it asks for cut out, in order. */
-export function drawLook(source: LookSource, shell: Shell, ask: LookAsk): LookBuffers {
+export function drawLook(building: HurtBuilding, ask: LookAsk): LookBuffers {
   const dents = new Map<number, number>()
   for (let i = 0; i < ask.dents.length; i += 2) dents.set(ask.dents[i]!, ask.dents[i + 1]!)
-  const soup = lookFracture(source.look, source.range, shell, new Set(ask.removed), dents, ask.wall, ask.roof, ask.surfaces)
-  return { ...piece(soup.positions, soup.colors), custom: soup.custom, uvs: soup.uvs, sections: ask.sections.map((section) => cutSection(source, shell, section, ask.wall, ask.roof, ask.surfaces)) }
+  const soup = fractured(building, ask.removed, dents, ask.wall, ask.roof, ask.surfaces)
+  return { ...piece(soup.positions, soup.colors), custom: soup.custom, uvs: soup.uvs, sections: ask.sections.map((section) => cutSection(building, section, ask.wall, ask.roof, ask.surfaces)) }
 }
 
 /** Height of `grid` at `(x, z)`, metres: between its four nearest samples, its edge beyond them. */

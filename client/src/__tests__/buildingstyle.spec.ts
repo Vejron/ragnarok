@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { WALL_TRIMS } from '@ragnarok/engine'
-import { SEED_MOST, Surface, buildingBuffers, buildingColors, buildingSeed, buildingSurfaces, cornered, dressingOf, surfaceOf } from '@/render/buildingmesh'
-import { CURTAIN_RGBA, GLASS_RGBA, PANE_VERTICES, glassBuffers, paneDressing } from '@/render/glass'
-import { FRAME_RGB, openingsOf } from '@/render/windows'
+import { Surface, buildingBuffers, buildingColors, buildingSurfaces, cornered, surfaceOf, type Surface as Pattern } from '@/render/buildingmesh'
 import { BUILDING_BARN, BUILDING_PLAIN, CLAD_BRICK, CLAD_WOOD, ROOF_GABLE } from '@/world'
 
 /** A closed box 10 × 10 m, 6 m tall, from `x0` with its foot at `y0`, wound inwards as the importer winds it. */
@@ -30,18 +28,6 @@ function row(count: number, kind = BUILDING_PLAIN) {
 }
 
 describe('a building\'s own style', () => {
-  it('gives each building of each tile a seed of its own, the same every time', () => {
-    const seeds = new Set<number>()
-    for (let salt = 0; salt < 20; salt++) for (let index = 0; index < 50; index++) {
-      const seed = buildingSeed(salt, index)
-      expect(seed).toBe(buildingSeed(salt, index))
-      expect(Number.isInteger(seed) && seed >= 1 && seed <= SEED_MOST).toBe(true)
-      seeds.add(seed)
-    }
-    // A thousand buildings, and hardly two alike.
-    expect(seeds.size).toBeGreaterThan(980)
-  })
-
   it('does not paint neighbouring houses in the order of the palette', () => {
     const tile = row(60)
     const walls = tile.buildings.map((_, index) => buildingColors(tile, index, 5).wall)
@@ -111,7 +97,7 @@ describe('a building\'s own style', () => {
     expect(wooden!.corners).toBeGreaterThan(0)
     expect(brick!.corners).toBe(0)
     // The shader paints the board from the engine's list: the colour there is the frames'.
-    expect([...WALL_TRIMS[0]!]).toEqual([...FRAME_RGB])
+    expect([...WALL_TRIMS[0]!]).toEqual([0.86, 0.84, 0.78])
     expect([...WALL_TRIMS[wooden!.corners - 1]!]).toEqual([...wooden!.frame])
     const buffers = buildingBuffers(tile, 3, new Set())!
     const { custom, uvs, positions, ranges } = buffers
@@ -125,7 +111,7 @@ describe('a building\'s own style', () => {
         expect(ends).toEqual([0, 0])
         continue
       }
-      expect(custom[v * 4]).toBe(cornered(wooden!.wall, wooden!.corners))
+      expect(custom[v * 4]).toBe(cornered(wooden!.wall as Pattern, wooden!.corners))
       // Each wall of the box is 10 m long: a vertex is as far from one end as it is short of the other.
       expect(ends[0]! + ends[1]!).toBeCloseTo(10, 4)
       boarded++
@@ -142,50 +128,5 @@ describe('a building\'s own style', () => {
     const plain = buildingBuffers(tile, 3, new Set())!
     expect(plain.positions.length).toBe(positions.length)
     expect(plain.uvs.every((u) => u === 0)).toBe(true)
-  })
-})
-
-describe('the panes of a building', () => {
-  const tile = street()
-  const openings = openingsOf(tile.look, tile.buildings[0]!.look)
-  const windows = openings.filter((o) => !o.door)
-
-  it('have curtains and lamps by the building\'s seed, the same every time, and more lamps in a home than in a barn', () => {
-    const count = (kind: number, what: 'curtain' | 'lamp') => {
-      let n = 0
-      for (let seed = 1; seed <= 200; seed++) for (let opening = 0; opening < 10; opening++) {
-        const pane = paneDressing(dressingOf(kind, seed), opening)
-        expect(pane).toEqual(paneDressing(dressingOf(kind, seed), opening))
-        if (what === 'curtain' ? pane.curtain !== null : pane.lamp > 0) n++
-      }
-      return n / 2000
-    }
-    expect(count(BUILDING_PLAIN, 'lamp')).toBeGreaterThan(0.35)
-    expect(count(BUILDING_PLAIN, 'lamp')).toBeLessThan(0.55)
-    expect(count(BUILDING_BARN, 'lamp')).toBeLessThan(0.12)
-    expect(count(BUILDING_PLAIN, 'curtain')).toBeGreaterThan(0.2)
-    expect(count(BUILDING_BARN, 'curtain')).toBe(0)
-  })
-
-  it('carry their curtain and their lamp on the sheet only, so a broken pane\'s teeth are clear and dark', () => {
-    expect(windows.length).toBeGreaterThan(0)
-    const dressing = { seed: 7, curtained: 1, lit: 1 }
-    const glass = glassBuffers([openings], [dressing])!
-    for (let pane = 0; pane < windows.length; pane++) {
-      const { curtain, lamp } = paneDressing(dressing, glass.panes[pane * 2 + 1]!)
-      expect(curtain).not.toBeNull()
-      expect(lamp).toBeGreaterThan(0)
-      for (let v = 0; v < PANE_VERTICES; v++) {
-        const at = (pane * PANE_VERTICES + v) * 4
-        const rgba = [...glass.colors.subarray(at, at + 4)]
-        const want = v < 6 ? CURTAIN_RGBA[curtain!]! : GLASS_RGBA
-        want.forEach((c, k) => expect(rgba[k]).toBeCloseTo(c, 5))
-        expect(glass.custom[at]).toBeCloseTo(v < 6 ? lamp : 0, 5)
-      }
-    }
-    // A building with no dressing has clear, dark panes.
-    const bare = glassBuffers([openings], [null])!
-    expect([...bare.custom].every((x) => x === 0)).toBe(true)
-    expect(bare.colors[3]).toBeCloseTo(GLASS_RGBA[3], 5)
   })
 })

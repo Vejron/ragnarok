@@ -14,7 +14,6 @@ import { buildingBuffers } from '@/render/buildingmesh'
 import { buildTile, rebuildBuildings } from '@/render/world'
 import { prepareTile } from '@/render/tileprep'
 import { grassMask } from '@/render/grass'
-import { packMask } from '@/render/grassmask'
 import { ribbonsOf, waterBuffers } from '@/render/groundmesh'
 import { terrainBuffers, TERRAIN_LOD_ERRORS } from '@/render/terrainmesh'
 import { buildTrees } from '@/render/trees'
@@ -76,8 +75,7 @@ it.skipIf(!process.env.BENCH || !existsSync(resolve(root, 'world.msgpack')))('wh
     // All of the above but the colliders, as the tile worker does it.
     time('prepareTile (worker)', () => prepareTile({ tile, ground, salt: 0, level: 0, undrawn: [], place: { x0, z0, size: world.tileSize } }, terrain))
     time('surface raster', () => rasterSurface(tile, x0, z0, world.tileSize, ground))
-    const mask = time('grass mask', () => grassMask(tile, x0, z0, world.tileSize, ground))
-    const packed = time('grass mask packed', () => packMask(mask))
+    const packed = time('grass mask', () => grassMask(tile, x0, z0, world.tileSize, ground))
     packedBytes.push(packed.rows.byteLength + packed.starts.byteLength + packed.shades.byteLength)
     time('trees', () => buildTrees(tile.trees))
     if (!ground) continue

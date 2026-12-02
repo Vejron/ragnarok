@@ -173,10 +173,14 @@ impl Drop for PlayerGuard {
 }
 
 impl Transport {
+    /// Whether a session from a page of `origin` is let in. Only a browser sends an `Origin`, and the
+    /// check is there to keep out other sites' pages, so a native client (the Quest's, QUEST.md),
+    /// which sends none, is let in.
     fn origin_allowed(&self, origin: Option<&str>) -> bool {
+        let Some(origin) = origin else { return true };
         match &self.domain {
-            Some(domain) => origin == Some(format!("https://{domain}").as_str()),
-            None => matches!(origin, Some("http://localhost:5173" | "http://127.0.0.1:5173")),
+            Some(domain) => origin == format!("https://{domain}"),
+            None => matches!(origin, "http://localhost:5173" | "http://127.0.0.1:5173"),
         }
     }
 }
@@ -452,6 +456,19 @@ mod tests {
             queue.try_send(Bytes::from(vec![0u8; 64])).expect("queued without waiting");
         }
         assert_eq!(writer.await.unwrap(), "reliable stream stalled");
+    }
+
+    #[test]
+    fn other_sites_pages_are_refused_and_native_clients_let_in() {
+        let (commands, _) = mpsc::channel(1);
+        let production = Transport { commands: commands.clone(), domain: Some("game.example".into()), netem: NetemConfig::default() };
+        assert!(production.origin_allowed(Some("https://game.example")));
+        assert!(!production.origin_allowed(Some("https://elsewhere.example")));
+        assert!(production.origin_allowed(None));
+        let development = Transport { commands, domain: None, netem: NetemConfig::default() };
+        assert!(development.origin_allowed(Some("http://localhost:5173")));
+        assert!(!development.origin_allowed(Some("http://localhost:5199")));
+        assert!(development.origin_allowed(None));
     }
 
     #[test]

@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { encode } from '@msgpack/msgpack'
 import { serverOpenings, type Tri } from '@/sim/carve'
 import { openingsOf } from '@/render/windows'
-import { facadeOf } from '@/render/facade'
-import { joinHoles, triangulate } from '@/render/geom'
-import { grassMask, maskShadeAt } from '@/render/grassmask'
+import { grassMask, packedShadeAt } from '@/render/grassmask'
 import { buildingAt } from '@/screenshot'
 import { BUILDING_FLATS, BUILDING_HALL, decodeTile, yardsOf, type Building, type CollisionMesh, type TileRef } from '@/world'
 
@@ -45,9 +43,6 @@ function lookOf(tris: Tri[]): CollisionMesh {
 /** Whether every corner of an opening is on a wall of the yard, metres. */
 const inYard = (corners: readonly (readonly number[])[]) => corners.every((p) => p[0]! > 7.9 && p[0]! < 32.1 && p[2]! > 16.9 && p[2]! < 23.1)
 
-/** The area of triangles lying flat, seen from above, square metres. */
-const areaOf = (tris: readonly (readonly (readonly number[])[])[]) => tris.reduce((sum, [a, b, c]) => sum + Math.abs((b![0]! - a![0]!) * (c![2]! - a![2]!) - (b![2]! - a![2]!) * (c![0]! - a![0]!)) / 2, 0)
-
 describe('a building round a yard', () => {
   it('has no door on the walls of its yard, on the client as on the server, and windows on them', () => {
     const walls = wallsOf([OUTER, YARD])
@@ -70,31 +65,6 @@ describe('a building round a yard', () => {
     expect(openingsOf(lookOf(walls), { first: 0, walls: walls.length, roof: 0 }).some((o) => o.door && inYard(o.corners))).toBe(true)
   })
 
-  it('has a floor under its roof and none in its yard', () => {
-    const walls = wallsOf([OUTER, YARD])
-    const facade = facadeOf(lookOf(walls), { first: 0, walls: walls.length, roof: 0 })
-    // 40 × 40 m less four corners of 10 × 10 / 2, less the yard.
-    expect(areaOf(facade.floor)).toBeCloseTo(1600 - 200 - 144, 3)
-    for (const tri of facade.floor) {
-      const [x, z] = [(tri[0]![0] + tri[1]![0] + tri[2]![0]) / 3, (tri[0]![2] + tri[1]![2] + tri[2]![2]) / 3]
-      expect(x > 8.01 && x < 31.99 && z > 17.01 && z < 22.99, `a floor triangle at ${x}, ${z}`).toBe(false)
-    }
-  })
-
-  it('lets two yards into an L, whichever way each is drawn', () => {
-    const l: Q[] = [[0, 0], [30, 0], [30, 12], [12, 12], [12, 30], [0, 30]]
-    const yards: Q[][] = [[[3, 3], [9, 3], [9, 9], [3, 9]], [[20, 4], [20, 8], [26, 8], [26, 4]]]
-    const joined = joinHoles(l, yards)
-    expect(joined.length).toBe(l.length + 8 + 4)
-    const ids = triangulate(joined)
-    let area = 0
-    for (let i = 0; i < ids.length; i += 3) {
-      const [a, b, c] = [joined[ids[i]!]!, joined[ids[i + 1]!]!, joined[ids[i + 2]!]!]
-      area += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2
-    }
-    expect(area).toBeCloseTo(30 * 12 + 12 * 18 - 36 - 24, 6)
-  })
-
   it('is read from a tile with its yards, in metres, and packed for the WebAssembly build', () => {
     const building = [600, OUTER, [YARD], 0, 0, 0, 0, 0, BUILDING_FLATS, [0, 127], [[0, 0, 0], [0, 0, 0], new Uint8Array(), new Uint8Array()], [null, null], [0, 0]]
     const tile = decodeTile(
@@ -110,7 +80,7 @@ describe('a building round a yard', () => {
     const metres = (ring: Q[]) => ring.map(([x, z]) => [x / 100, z / 100] as Q)
     const building = { footprint: metres(OUTER), holes: [metres(YARD)], kind: BUILDING_FLATS }
     const mask = grassMask({ cover: [], roads: [], water: null as never, streams: [], buildings: [building] }, 0, 0, 64)
-    const at = (x: number, z: number) => maskShadeAt(mask, x, z)
+    const at = (x: number, z: number) => packedShadeAt(mask, x, z)
     expect(at(20, 20)).toBeGreaterThan(0)
     expect(at(20, 10)).toBe(0)
     expect(at(50, 50)).toBeGreaterThan(0)

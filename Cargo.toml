@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/shared", "crates/sim", "crates/sim-wasm", "crates/server", "crates/osm-import", "crates/editor"]
+members = ["crates/shared", "crates/sim", "crates/sim-wasm", "crates/server", "crates/osm-import", "crates/editor", "crates/client-core", "crates/worldmesh"]
 
 # File and line numbers for backtraces, without the full debug info: it made up most of `target/`,
 # which is what slows every rebuild once it has grown.
@@ -32,3 +32,4 @@ rmp-serde = "1"
 serde = { version = "1", features = ["derive"] }
 shared = { path = "crates/shared" }
 sim = { path = "crates/sim" }
+worldmesh = { path = "crates/worldmesh" }

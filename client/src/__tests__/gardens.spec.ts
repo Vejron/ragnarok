@@ -2,17 +2,14 @@ import { describe, expect, it } from 'vitest'
 import type { Mesh } from '@ragnarok/engine'
 import { BED_STRIDE, GARDEN_FLOWERS, GARDEN_RHUBARB, ITEM_STRIDE, gardenPlan } from '@/render/gardenplan'
 import { Gardens } from '@/render/gardens'
-import { grassMask, maskShadeAt, type GrassMask } from '@/render/grassmask'
-import { SURFACE_ASPHALT, SURFACE_CELL, SURFACE_GRASS, type TileSurface } from '@/sim/surface'
-import { BUILDING_FARMHOUSE, BUILDING_HALL, COVER_URBAN, COVER_WOOD, type Point2 } from '@/world'
+import { grassMask, packedShadeAt, type PackedGrassMask } from '@/render/grassmask'
+import { BUILDING_FARMHOUSE, BUILDING_HALL, COVER_URBAN, COVER_WOOD, ROAD_MAJOR, type Point2 } from '@/world'
 
 const square = (x0: number, z0: number, x1: number, z1: number): Point2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
 
-/** A 256 m tile of grass. */
-function grass(): TileSurface {
-  const side = 256 / SURFACE_CELL
-  return { x0: 0, z0: 0, side, cells: new Uint8Array(side * side).fill(SURFACE_GRASS) }
-}
+/** A 256 m tile. */
+const place = { x0: 0, z0: 0, size: 256 }
+const NO_TREES = new Float32Array(0)
 
 /** Old farmhouses 10 × 7 m on a grid 40 m apart, each with its road to the north (−z). */
 function village(kind = BUILDING_FARMHOUSE) {
@@ -25,13 +22,13 @@ const items = (plan: { items: Float32Array }) => Array.from({ length: plan.items
 
 describe('gardens', () => {
   const buildings = village()
-  const plan = gardenPlan({ cover: [], buildings }, grass(), new Float32Array(0))
+  const plan = gardenPlan({ cover: [], buildings }, place, null, NO_TREES)
   const all = items(plan)
 
   it('grow rhubarb and flower beds round old farmhouses, the same every time', () => {
     for (const kind of [GARDEN_RHUBARB, GARDEN_FLOWERS]) expect(all.some((item) => item[0] === kind)).toBe(true)
     expect(plan.beds.length).toBeGreaterThan(0)
-    expect(gardenPlan({ cover: [], buildings }, grass(), new Float32Array(0))).toEqual(plan)
+    expect(gardenPlan({ cover: [], buildings }, place, null, NO_TREES)).toEqual(plan)
   })
 
   it('lay a bed along the sunny (south) wall, not the door’s, and nothing inside a house', () => {
@@ -56,22 +53,22 @@ describe('gardens', () => {
   })
 
   it('grow nothing round a factory, in a churchyard, on a road or in a wood', () => {
-    expect(gardenPlan({ cover: [], buildings: village(BUILDING_HALL) }, grass(), new Float32Array(0)).items).toHaveLength(0)
+    expect(gardenPlan({ cover: [], buildings: village(BUILDING_HALL) }, place, null, NO_TREES).items).toHaveLength(0)
     const graves = Float32Array.from(buildings.flatMap(({ footprint }) => [footprint[0]![0] + 12, footprint[0]![1] + 3]))
-    expect(gardenPlan({ cover: [], buildings }, grass(), new Float32Array(0), graves).items).toHaveLength(0)
-    const road = grass()
-    road.cells.fill(SURFACE_ASPHALT)
-    expect(gardenPlan({ cover: [], buildings }, road, new Float32Array(0)).items).toHaveLength(0)
+    expect(gardenPlan({ cover: [], buildings }, place, null, NO_TREES, graves).items).toHaveLength(0)
+    // A road wide enough to pave the whole tile.
+    const roads = [{ kind: ROAD_MAJOR, width: 300, carried: false, lanes: 2, forward: 1, marks: 0, along: 0, oneWay: false, points: [[0, 128], [256, 128]] as Point2[] }]
+    expect(gardenPlan({ cover: [], roads, buildings }, place, null, NO_TREES).items).toHaveLength(0)
     for (const kind of [COVER_WOOD, COVER_URBAN]) {
-      expect(gardenPlan({ cover: [{ kind, rings: [square(0, 0, 256, 256)] }], buildings }, grass(), new Float32Array(0)).items).toHaveLength(0)
+      expect(gardenPlan({ cover: [{ kind, rings: [square(0, 0, 256, 256)] }], buildings }, place, null, NO_TREES).items).toHaveLength(0)
     }
   })
 
   it('keep the grass out of the beds', () => {
     const tile = { cover: [], roads: [], water: new Float32Array(), buildings, streams: [] }
-    const mask = grassMask(tile, 0, 0, 256, null, null, plan.beds)
+    const mask = grassMask(tile, 0, 0, 256, null, undefined, plan.beds)
     const plain = grassMask(tile, 0, 0, 256)
-    const at = (m: GrassMask, x: number, z: number) => maskShadeAt(m, x, z)
+    const at = (m: PackedGrassMask, x: number, z: number) => packedShadeAt(m, x, z)
     const [x, z] = [(plan.beds[0]! + plan.beds[4]!) / 2, (plan.beds[1]! + plan.beds[5]!) / 2]
     expect(at(plain, x, z)).toBe(1)
     expect(at(mask, x, z)).toBe(0)

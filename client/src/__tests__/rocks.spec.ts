@@ -70,7 +70,7 @@ describe('rocks', () => {
       water[j * side] = 0.2
     }
     const ground = { x0: 100, z0: 200, cell: 1, side, heights }
-    const shore = shoreOf(ground, water, 20)!
+    const shore = shoreOf(ground, water)!
     expect(shoreLevelAt(shore, 100.5, 210)).toBeCloseTo(0.2)
     expect(shoreLevelAt(shore, 110, 210)).toBeCloseTo(0.2)
     expect(shoreLevelAt(shore, 135, 210)).toBeNaN()

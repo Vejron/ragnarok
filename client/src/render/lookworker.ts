@@ -1,20 +1,17 @@
-import type { CollisionMesh } from '@/world'
 import type { ShellFlags } from '@/sim/carve'
-import type { LookRange, Surfaces } from './lookfracture'
+import type { LookSlice, Surfaces } from './hurtlook'
 import type { RGB } from './geom'
-import { insideFor } from '@/sim/interior'
 
 /*
  * The main thread's side of the look worker (`look.worker.ts`), which redraws hurt buildings with a
- * look (`lookFracture`) off the main thread: on a slow machine a big house took a tenth of a second
+ * look (`fractured` in `hurtlook.ts`) off the main thread: on a slow machine a big house took a tenth of a second
  * to redraw, and it is redrawn every time a round or a blast takes something out of it. The worker
  * is told each building once (its own walls and roof, and its cells), then only what is gone from it.
  */
 
-/** One building, as the worker keeps it: its own triangles of the look (`range` counts from 0), and its cells. */
+/** One building, as the worker is told it: its own triangles of the look and what it is drawn from (`lookSlice`), and its cells. */
 export interface LookSource {
-  look: CollisionMesh
-  range: LookRange
+  slice: LookSlice
   shell: ShellFlags
 }
 
@@ -99,30 +96,6 @@ export function transferablesOf(buffers: PieceBuffers & { custom?: Float32Array;
   if (buffers.packed) out.push(buffers.packed)
   for (const section of buffers.sections ?? []) out.push(...(transferablesOf(section) as ArrayBuffer[]), section.corners.buffer as ArrayBuffer)
   return out
-}
-
-/**
- * Building `range`'s own triangles of `look`, numbered from 0: all the worker needs of the tile's look
- * to draw it (`facadeFor`, `openingsFor` and `eavesFor` read only a building's own range).
- */
-export function lookSlice(look: CollisionMesh, range: LookRange): { look: CollisionMesh; range: LookRange } {
-  // What stands in its rooms goes along worked out: the worker has no WebAssembly to work it out with.
-  insideFor(look, range)
-  const count = range.walls + range.roof
-  const triangles = new Uint32Array(count * 3)
-  const renumbered = new Map<number, number>()
-  const vertices: number[] = []
-  for (let k = 0; k < count * 3; k++) {
-    const v = look.triangles[range.first * 3 + k]!
-    let at = renumbered.get(v)
-    if (at === undefined) {
-      at = renumbered.size
-      renumbered.set(v, at)
-      vertices.push(look.vertices[v * 3]!, look.vertices[v * 3 + 1]!, look.vertices[v * 3 + 2]!)
-    }
-    triangles[k] = at
-  }
-  return { look: { vertices: Float32Array.from(vertices), triangles }, range: { first: 0, walls: range.walls, roof: range.roof, kind: range.kind ?? 0, front: range.front ?? [0, 0], inside: range.inside ?? new Int32Array(0) } }
 }
 
 export class LookWorker {

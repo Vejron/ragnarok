@@ -91,8 +91,10 @@ export class Terrain {
   private readonly tiles = new Map<number, TileGround>()
 
   constructor(
-    private readonly halfExtent: number,
-    private readonly tileSize: number,
+    /** Metres from the middle of the world to an edge. */
+    readonly halfExtent: number,
+    /** Metres across a tile. */
+    readonly tileSize: number,
   ) {}
 
   private key(col: number, row: number) {

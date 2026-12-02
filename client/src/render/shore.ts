@@ -1,5 +1,5 @@
 import type { TileGround } from '@/sim/terrain'
-import { NO_WATER } from '@/world'
+import { groundRasters, WANT_SHORE } from './groundrasters'
 
 /*
  * Where a tile's ground meets its water, for what gets wet there: the ground and the painted stones in
@@ -7,7 +7,7 @@ import { NO_WATER } from '@/world'
  * cell of a grid over the tile, spread out from the water itself.
  */
 
-/** Metres from the water that still know its level. */
+/** Metres from the water that still know its level (`SHORE_REACH` in `surface.rs`). */
 export const SHORE_REACH = 12
 
 /** The level of the water within `SHORE_REACH` of each of `n × n` cells over the tile, NaN where there is none. */
@@ -19,46 +19,12 @@ export interface Shore {
   levels: Float32Array
 }
 
-/** `ground`'s shore, from `water` (the tile's, on the ground's samples), or null when the tile has no water. */
-export function shoreOf(ground: TileGround, water: Float32Array, n = 128): Shore | null {
-  const { x0, z0, cell, side, heights } = ground
-  if (water.length !== side * side) return null
-  const size = cell * (side - 1)
-  let levels = new Float32Array(n * n).fill(NaN)
-  let any = false
-  for (let j = 0; j < side; j++) {
-    for (let i = 0; i < side; i++) {
-      const k = j * side + i
-      const level = water[k]!
-      // Water stands here only over ground lower than it.
-      if (level === NO_WATER || !(level > heights[k]!)) continue
-      const c = Math.min(n - 1, Math.floor(((j * cell) / size) * n)) * n + Math.min(n - 1, Math.floor(((i * cell) / size) * n))
-      levels[c] = Number.isNaN(levels[c]!) ? level : Math.max(levels[c]!, level)
-      any = true
-    }
-  }
-  if (!any) return null
-  // Spread a cell at a time, each empty cell taking the highest level beside it.
-  for (let pass = Math.ceil(SHORE_REACH / (size / n)); pass > 0; pass--) {
-    const next = levels.slice()
-    for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        if (!Number.isNaN(levels[j * n + i]!)) continue
-        let best = NaN
-        for (let dj = -1; dj <= 1; dj++) {
-          for (let di = -1; di <= 1; di++) {
-            const jj = j + dj, ii = i + di
-            if (jj < 0 || ii < 0 || jj >= n || ii >= n) continue
-            const level = levels[jj * n + ii]!
-            if (!Number.isNaN(level) && !(level <= best)) best = level
-          }
-        }
-        next[j * n + i] = best
-      }
-    }
-    levels = next
-  }
-  return { x0, z0, size, n, levels }
+/**
+ * `ground`'s shore, from `water` (the tile's, on the ground's samples), or null when the tile has no
+ * water: made in Rust (`shore_of` in `crates/worldmesh/src/ground/surface.rs`).
+ */
+export function shoreOf(ground: TileGround, water: Float32Array): Shore | null {
+  return groundRasters(WANT_SHORE, { cover: [], water }, ground).shore ?? null
 }
 
 /** The water's level near `(x, z)`, or NaN where there is none within reach. */

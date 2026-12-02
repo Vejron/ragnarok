@@ -82,7 +82,7 @@ fells them, as with rocks.
 
 `client/src/render/lifts.ts` (`LiftView`) draws the same parts, one mesh for each pylon and station,
 so what is seen is what is hit. The parts come through the WASM's `liftParts`, so the view is built
-once the sim is up. The cable is `lines.ts`'s wire ribbons, with no sag, so it matches the chairs. The
+once the sim is up. The cable is `lines.ts`'s wire ribbons (`Wires`, the same as the fences' and power lines', which are made in Rust), with no sag, so it matches the chairs. The
 chairs, which have no safety bar, are one instanced mesh for all lifts, placed every frame within
 `CHAIR_REACH` of the eye.
 

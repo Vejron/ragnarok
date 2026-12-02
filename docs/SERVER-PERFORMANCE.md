@@ -215,7 +215,7 @@ What it was, and what was done:
   within a cell of it (a summed-volume table answers that in a few lookups), so the work and the
   triangles grow with the holes' edges. The covered area is exactly what it was (a test holds the
   two against each other). The server and the client's physics share this (`shared::facade::standing`);
-  the client's drawing does the same in `lookfracture.ts` (`slice`, with each face's box kept once a facade).
+  the client's drawing does the same in `fracture.rs` in `crates/worldmesh` (`slice`, with each face's box kept once a facade).
 - **Windows cut through every wall piece.** Each window cut every piece of its wall along four
   infinite planes, so the pieces multiplied with every window along it: 6 ms for one house, every
   cut. A piece clear of the window is now left whole (`cut_windows`).

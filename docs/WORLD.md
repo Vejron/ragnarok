@@ -181,7 +181,7 @@ and how many objects it has of each symbol.
   out of a tile file that has none. A fence or wall is cut at tile borders like a road and has a point
   at every post, 3 m apart at most (4 m for a game fence); a power line is its poles, set at its bends and no more than 55 m apart (260 m for steel
   pylons), each span in the tile of its first pole, with the ground height under every point. They are
-  drawn by `render/lines.ts`. A pole is a collider like a rock's, stopping soldiers, vehicles and
+  drawn by `crates/worldmesh/src/lines.rs`, through `render/lines.ts`. A pole is a collider like a rock's, stopping soldiers, vehicles and
   bullets. Each piece of a fence or wall between two points is a collider that can be broken
   (`sim/src/fences.rs`): a fence stops soldiers only and breaks under any vehicle, a wall stops
   everything but a tank ([BARRIERS.md](BARRIERS.md)). They come from the orienteering map and from
@@ -196,7 +196,7 @@ and how many objects it has of each symbol.
   `voxels::bake` cut them into 72 cm cells. Cells stay what is blasted and what holds a building up;
   what is drawn and collided with is the look, with the windows cut out of the walls
   (`shared::windows`, `render/windows.ts`) and the pieces in blasted cells left out
-  (`shared::facade`, `render/lookfracture.ts`), the same on the server and every client, so a roof is
+  (`shared::facade`, `crates/worldmesh/src/buildings/fracture.rs`), the same on the server and every client, so a roof is
   the slope it is and a round goes through a window. A house big
   enough also gets floors and stairs, worked out from its footprint and look as the world is
   read and stored nowhere: [INTERIORS.md](INTERIORS.md).

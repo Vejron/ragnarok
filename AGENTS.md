@@ -10,6 +10,8 @@ A browser multiplayer game. A server-authoritative Rust server (Rapier physics, 
 | `crates/sim` | The physics (Rapier). Built natively for the server and to WASM (`crates/sim-wasm`) for the client's prediction |
 | `crates/server` | The game. `game/` is the room, the loop and replication (`replicate.rs` builds what clients see); `mechanics/` is one module per feature (gunnery, combat, vehicles, drones, bots and so on), each a `Mechanic` |
 | `crates/osm-import`, `crates/editor` | The world importer and the map editor's backend |
+| `crates/worldmesh` | What a tile is drawn as, made in Rust for both clients: the terrain mesh, relief map, roads and rails, water, buildings, fences and power lines, and the ground's rasters. The browser calls it through `crates/sim-wasm` ([docs/QUEST.md](docs/QUEST.md#worldmesh)) |
+| `crates/client-core` | The native client without drawing, for the Quest 3 ([docs/QUEST.md](docs/QUEST.md)): the WebTransport session, replica, clock, health and prediction on `shared` and `sim`. `crates/server/tests/native_client.rs` joins a real server with it |
 | `client/src` | `kinds/` is how each vehicle kind is presented; `render/` holds the models and effects; `entities/presenters/` draws what the server replicates; `sim/` mirrors the shared tables; `net/` is the codec |
 | `engine/` | The WebGPU renderer, a package of its own |
 | `tools/vehicles`, `tools/character` | Blender scripts that build the `.glb` models in `client/public/models/` |
@@ -27,6 +29,7 @@ The client's copies of shared data are generated from the Rust. Never edit a `*.
 
 - **The struct field order is the wire format.** After adding, removing or reordering a field of a message or component, bump `PROTOCOL_VERSION` in `consts.rs`.
 - **A new field also needs three hand edits** that `UPDATE_PARITY=1` does not make: the struct literals in `crates/shared/src/protocol/tests.rs` and `replicated/tests.rs` (which has two literals listing every component), and the expected snapshot in `client/src/__tests__/codec.spec.ts`. A new field on a component the client builds in its specs (`seated`, or the presenters' `Placed`) also breaks literals in several specs: `npm run type-check` names each one.
+- **A new server message also needs a line in `crates/client-core/src/messages.rs`** (`decode_server` and `handles`), the native client's decoder, which uses the Rust structs as they are. Its test names any `S_*` tag it misses.
 - **A quantised field arrives decoded.** The client reads a `u8 as byte` field as 0..1 and an `i16 as mrad` field as radians, not as the raw integer.
 - **Flag and kind constants are mirrored by hand** in `client/src/net/codec.ts` (`TURRET_*`, `KIND_*` exports and so on). `consts-parity.spec.ts` checks them.
 - **`gen-consts` parses the Rust as text.** Write constant arrays as literals (`[0.0, 1.79, 1.65]`), not expressions built from other constants.

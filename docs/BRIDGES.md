@@ -41,7 +41,7 @@ Each section is a building of kind `BUILDING_BRIDGE` in the tile of its middle:
   sleeper's length of it is drawn while the deck's top cell stands under its middle and under both
   rails (`render/decktrack.ts`, `deckStands`), so a hole takes its track along and none hangs across it.
 - Its thin parts (rails, posts, the tops of the edge beams: any face with the face opposite it less
-  than `THIN`, 35 cm, behind it, `lookfracture.ts`) are drawn plain when the section is hurt. They
+  than `THIN`, 35 cm, behind it, `fracture.rs` in `crates/worldmesh`) are drawn plain when the section is hurt. They
   get none of a hole's soot, ragged corners, edge depth or dim inside, which are sized for a wall
   and would stand out of an 8 cm rail as black slabs. A whole section draws no inside at all.
 - What stands on its roadway (the edge beams, posts and rails: the cells above a roof cell, or above

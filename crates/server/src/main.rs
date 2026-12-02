@@ -111,6 +111,12 @@ fn add_test_tanks(game: &mut game::Game) {
     }
 }
 
+/// The development server's WebTransport port, its certificate hash served on the next one up:
+/// `RAGNAROK_PORT`, else 8698, which Vite's proxy expects. A test runs its own server on another.
+fn dev_port() -> Result<u16> {
+    env("RAGNAROK_PORT").map_or(Ok(8698), |port| port.parse().with_context(|| format!("RAGNAROK_PORT={port}")))
+}
+
 /// Where the client's built files are, which the server hands out in production.
 fn dist_path() -> String {
     env("RAGNAROK_DIST").unwrap_or_else(|| "client/dist".into())
@@ -263,10 +269,11 @@ async fn main() -> Result<()> {
     } else {
         let (config, hash) = tls::local_certificate()?;
         router = router.push(Router::with_path("certificate-hash").get(hash));
-        tracing::info!("dev server: WebTransport on https://127.0.0.1:8698/transport, cert hash on :8699");
-        let listener = QuinnListener::new(config.clone(), ("127.0.0.1", 8698))
-            .join(TcpListener::new(("127.0.0.1", 8698)).rustls(config))
-            .join(TcpListener::new(("127.0.0.1", 8699)))
+        let port = dev_port()?;
+        tracing::info!("dev server: WebTransport on https://127.0.0.1:{port}/transport, cert hash on :{}", port + 1);
+        let listener = QuinnListener::new(config.clone(), ("127.0.0.1", port))
+            .join(TcpListener::new(("127.0.0.1", port)).rustls(config))
+            .join(TcpListener::new(("127.0.0.1", port + 1)))
             .bind()
             .await;
         Server::new(listener).serve(router).await;

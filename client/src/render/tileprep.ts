@@ -1,18 +1,17 @@
-import { rasterSurface, type TileSurface } from '@/sim/surface'
+import type { TileSurface } from '@/sim/surface'
 import type { TileGround } from '@/sim/terrain'
 import type { Building, TileData } from '@/world'
 import { buildingBuffers, buildingTransferables, type BuildingBuffers } from './buildingmesh'
 import { drapedMeshes, drapedTransferables, type Draped } from './groundmesh'
-import { forestOf, woodsOf } from './forest'
-import { gardenPlan, type GardenPlan } from './gardenplan'
-import { grassMask, packMask, type PackedGrassMask } from './grassmask'
-import { wetnessPixels } from './marshnoise'
-import type { HeightSource } from './shade'
+import { woodsOf } from './forest'
+import type { GardenPlan } from './gardenplan'
+import type { PackedGrassMask } from './grassmask'
+import { groundRasters, WANT_GARDENS, WANT_GRASS, WANT_SHORE, WANT_STONES, WANT_SURFACE, WANT_WET } from './groundrasters'
+import type { Terrain } from '@/sim/terrain'
 import { reliefPixels, terrainBuffers, TERRAIN_LOD_ERRORS, type CoverSource, type Pixels, type TerrainBuffers } from './terrainmesh'
 import { pack, packAlongside, packableTransferables } from './packing'
 import { gatesOfTile, type GateSpot } from './gatespots'
-import { stonesPixels } from './groundmaps'
-import { shoreOf, type Shore } from './shore'
+import type { Shore } from './shore'
 import { lineBuffers, lineTransferables, type LineBuffers } from './lines'
 
 /*
@@ -93,38 +92,34 @@ export interface PreparedTile {
 export type CoverPainter = (tile: CoverSource, ground: TileGround) => ImageBitmap | null
 
 /**
- * Turns a tile into arrays. `around` is the ground past its edge, so its relief and its roads near
+ * Turns a tile into arrays. `around` is the ground past its edge, the neighbours the client holds, so its relief and its roads near
  * an edge carry on into its neighbours. `paint` paints its cover where a canvas is to hand.
  */
-export function prepareTile(input: TileInput, around?: HeightSource, paint?: CoverPainter): PreparedTile {
+export function prepareTile(input: TileInput, around?: Terrain, paint?: CoverPainter): PreparedTile {
   const { tile, ground, place } = input
   const error = TERRAIN_LOD_ERRORS[Math.min(Math.max(input.level, 0), TERRAIN_LOD_ERRORS.length - 1)]!
-  const surface = place ? rasterSurface(tile, place.x0, place.z0, place.size, ground) : null
   const woods = tile.woods ?? woodsOf(tile.trees ?? [])
-  const forest = place ? forestOf(woods, place.x0, place.z0, place.size) : null
   const graves = tile.graves instanceof Float32Array ? tile.graves : gravesOf(tile.graves)
-  const gardens = surface ? gardenPlan(tile, surface, woods, graves) : null
-  const shore = ground ? shoreOf(ground, tile.water) : null
+  const relief = ground ? reliefPixels(ground, around, tile.detail) : null
+  // The ground's rasters, all in one call to the Rust (`groundRasters`).
+  const want = (place ? WANT_SURFACE | WANT_GARDENS | WANT_GRASS : 0) | (ground ? WANT_WET | WANT_SHORE | WANT_STONES : 0)
+  const rasters = groundRasters(want, tile, ground, { ...(place ? { place } : {}), wetTexels: relief?.width ?? 0, woods, graves })
+  const gardens = rasters.gardens ?? null
+  const shore = rasters.shore ?? null
   return {
     level: input.level,
     undrawn: [...input.undrawn],
-    terrain: ground ? { ...terrainOf(tile, ground, error, around), stones: stonesPixels(tile, shore, ground) } : null,
+    terrain: ground && relief ? { buffers: terrainBuffers(ground, error), relief, wet: rasters.wet ?? null, stones: rasters.stones ?? null } : null,
     shore,
     ...(paint && ground ? { cover: paint({ ...tile, woods, ...(gardens ? { beds: gardens.beds } : {}) }, ground) } : {}),
     draped: ground ? drapedMeshes(tile, ground, around) : null,
     buildings: buildingBuffers(tile, input.salt, new Set(input.undrawn)),
-    surface,
-    grass: place ? packMask(grassMask(tile, place.x0, place.z0, place.size, ground, forest, gardens?.beds)) : null,
+    surface: rasters.surface ?? null,
+    grass: rasters.grass ?? null,
     gardens,
     gates: gatesOfTile(tile),
     lines: lineBuffers(tile.lines, ground),
   }
-}
-
-function terrainOf(tile: TileInput['tile'], ground: TileGround, error: number, around?: HeightSource): NonNullable<PreparedTile['terrain']> {
-  const relief = reliefPixels(ground, around, tile.detail)
-  const wet = wetnessPixels(tile, ground.x0, ground.z0, ground.cell * (ground.side - 1), relief.width)
-  return { buffers: terrainBuffers(ground, error), relief, wet }
 }
 
 /** The arrays of a terrain mesh, so they move to the other thread instead of being copied. */

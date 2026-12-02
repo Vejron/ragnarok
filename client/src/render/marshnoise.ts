@@ -1,6 +1,6 @@
 import { coverSurface, surfaceWetness } from '@/sim/surface'
-import type { Point2, TileData } from '@/world'
-import { applyMoves, frayMoves, scanRings } from './fray'
+import type { TileData } from '@/world'
+import { groundRasters, WANT_WET } from './groundrasters'
 import type { Pixels } from './terrainmesh'
 
 /*
@@ -48,46 +48,11 @@ export function inMarshPool(x: number, z: number, wet: number): boolean {
 
 /**
  * How wet each texel of an `n`-texel square map over a tile is, 0 to 255, or null on a tile with no
- * marsh. Covers are painted in their order, as the terrain is, so a later dry cover dries what is
- * under it; then one texel of blur, so the shader's edges fade.
+ * marsh: covers painted in their order, frayed, then one texel of blur, so the shader's edges fade.
+ * Made in Rust (`wetness_pixels` in `crates/worldmesh/src/ground`).
  */
 export function wetnessPixels(tile: Pick<TileData, 'cover'>, x0: number, z0: number, size: number, n: number): Uint8Array | null {
-  return coverMask(tile, x0, z0, size, n, marshWetness)
-}
-
-/**
- * How much of `amount(kind)` (0 to 1) each texel of an `n`-texel square map over a tile has, 0 to 255,
- * or null on a tile with none. Covers are painted in their order, as the terrain is, so a later cover
- * replaces what is under it, and frayed (`frayMoves`); then one texel of blur, so the shader's edges fade.
- */
-export function coverMask(tile: Pick<TileData, 'cover'>, x0: number, z0: number, size: number, n: number, amount: (kind: number) => number): Uint8Array | null {
-  if (!tile.cover.some((cover) => amount(cover.kind) > 0)) return null
-  const texel = size / n
-  const raw = new Uint8Array(n * n)
-  for (const { kind, rings } of tile.cover) {
-    const wet = Math.round(amount(kind) * 255)
-    scanRings(rings, x0, z0, n, texel, (row, from, to) => raw.fill(wet, row * n + from, row * n + to + 1))
-  }
-  // Frayed where natural ground meets natural ground, as the painted ground is.
-  applyMoves(raw, 1, frayMoves(tile, x0, z0, size, n))
-  const out = new Uint8Array(n * n)
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      let sum = 0, count = 0
-      for (let dj = -1; dj <= 1; dj++) {
-        const jj = j + dj
-        if (jj < 0 || jj >= n) continue
-        for (let di = -1; di <= 1; di++) {
-          const ii = i + di
-          if (ii < 0 || ii >= n) continue
-          sum += raw[jj * n + ii]!
-          count++
-        }
-      }
-      out[j * n + i] = Math.round(sum / count)
-    }
-  }
-  return out
+  return groundRasters(WANT_WET, tile, null, { place: { x0, z0, size }, wetTexels: n }).wet ?? null
 }
 
 /**

@@ -1,14 +1,13 @@
 import { winter } from './season'
 import { Geometry, Group, Material, Mesh, planeGeometry, type Node, type Texture } from '@ragnarok/engine'
 import { toonMaterial } from './toon'
-import type { TileGround } from '@/sim/terrain'
+import type { Terrain, TileGround } from '@/sim/terrain'
 import type { TileData } from '@/world'
 import { buildingBuffers, type BuildingBuffers } from './buildingmesh'
 import type { GlassBuffers } from './glass'
 import { GRASS_COLOR, bakeTerrainTexture, coverTexture, reliefTexture } from './cover'
 import { woodsOf } from './forest'
 import type { Ribbon } from './groundmesh'
-import type { HeightSource } from './shade'
 import { packMarsh, wetnessPixels } from './marshnoise'
 import { reliefPixels, type Pixels, type TerrainBuffers } from './terrainmesh'
 import { prepareTile, type PreparedTile } from './tileprep'
@@ -21,8 +20,6 @@ import { shoreOf, type Shore } from './shore'
 import { vertexCountOf } from './packing'
 import { clock, lap } from '@/spans'
 import { TERRAIN_RAMP } from './groundlight'
-
-export type { HeightSource }
 
 /** Ribbon materials drawn whole are shared by every tile too, by colour and depth bias. */
 const ribbonMaterials = new Map<string, Material>()
@@ -135,13 +132,13 @@ export function buildGround(halfExtent: number, y = 0): Mesh {
  * its shading the relief map, both the tile's own, so the mesh can be simplified without losing
  * either. A cover nothing painted yet is baked here.
  */
-function buildTerrain(tile: Pick<TileData, 'cover' | 'detail' | 'stones'> & Partial<Pick<TileData, 'trees'>>, ground: TileGround, terrain: NonNullable<PreparedTile['terrain']>, cover: PreparedTile['cover'], shore: Shore | null): Mesh {
+function buildTerrain(tile: Pick<TileData, 'cover' | 'detail' | 'stones' | 'water'> & Partial<Pick<TileData, 'trees'>>, ground: TileGround, terrain: NonNullable<PreparedTile['terrain']>, cover: PreparedTile['cover']): Mesh {
   const { x0, z0, cell, side } = ground
   const map = cover === undefined ? bakeTerrainTexture({ ...tile, ...(tile.trees ? { woods: woodsOf(tile.trees) } : {}) }, x0, z0, cell * (side - 1)) : cover ? coverTexture(cover) : null
   const size = cell * (side - 1)
   const wet = terrain.wet === undefined ? wetnessPixels(tile, x0, z0, size, terrain.relief.width) : terrain.wet
   const normalMap = reliefTexture(wet ? packMarsh(terrain.relief, wet) : terrain.relief)
-  const stones = stonesTexture(tile, shore, ground, terrain.stones)
+  const stones = stonesTexture(tile, ground, terrain.stones)
   const mesh = new Mesh(new Geometry({ ...terrain.buffers, uploadOnce: true }), toonMaterial({ ...(map ? { map } : { color: GRASS_COLOR }), normalMap, normalMapTone: true, ramp: TERRAIN_RAMP, craters: true, snow: winter, marsh: wet !== null, stones, rock: hasRock(tile) }))
   mesh.userData.ownsMaterial = true
   mesh.userData.ground = ground
@@ -160,7 +157,7 @@ function terrainMesh(group: Group): Mesh | null {
 }
 
 /** Works out a terrain mesh's relief along its edges again once a neighbouring tile has arrived, so the seam closes. */
-export function restitchTerrain(group: Group, around: HeightSource) {
+export function restitchTerrain(group: Group, around: Terrain) {
   const mesh = terrainMesh(group)
   if (!mesh?.material.normalMap) return
   shadeTerrain(group, reliefPixels(mesh.userData.ground as TileGround, around, mesh.userData.detail as Int8Array | undefined, mesh.userData.relief as Pixels))
@@ -197,7 +194,7 @@ export function tileGroup(tile: Pick<TileData, 'cover' | 'detail' | 'trees' | 'l
   // Where the ground meets the water, for what is wet there: as the tile worker found it, or found here.
   const shore = prepared.shore !== undefined ? prepared.shore : ground ? shoreOf(ground, tile.water) : null
   t = lap('group.shore', t)
-  if (ground && prepared.terrain) group.add(buildTerrain(tile, ground, prepared.terrain, prepared.cover, shore))
+  if (ground && prepared.terrain) group.add(buildTerrain(tile, ground, prepared.terrain, prepared.cover))
   t = lap('group.terrain', t)
   if (prepared.draped) group.add(...ribbonMeshes(prepared.draped.ribbons, groundMap(group)))
   group.add(...mergedMesh(prepared.buildings, new Set(prepared.undrawn)))
@@ -217,7 +214,7 @@ export function tileGroup(tile: Pick<TileData, 'cover' | 'detail' | 'trees' | 'l
  * leaving out the buildings in `destroyed`. `salt` keeps colours stable between reloads and varied
  * across tiles.
  */
-export function buildTile(tile: TileData, salt: number, ground: TileGround | null = null, around?: HeightSource, destroyed: ReadonlySet<number> = NONE): Group {
+export function buildTile(tile: TileData, salt: number, ground: TileGround | null = null, around?: Terrain, destroyed: ReadonlySet<number> = NONE): Group {
   return tileGroup(tile, ground, prepareTile({ tile, ground, salt, level: 0, undrawn: [...destroyed] }, around))
 }
 

@@ -27,7 +27,7 @@ No blade is built on the CPU. Walking through miles of meadow builds nothing.
   - It is addressed by wrapping, so moving on rewrites only the strip that came into it, some 600
     samples for every 2 m walked. A tile arriving or a crater dug refills that much of it
     (`Grass.onChange`), at most 2600 samples a frame. Ground not yet filled grows nothing.
-- **What grows where** is the grass's mask (`grassmask.ts`, read through `Grass.growsAt`): not on
+- **What grows where** is the grass's mask (`crates/worldmesh/src/ground/grass.rs`, read through `Grass.growsAt`): not on
   roads, paths, rock, craters or under a boulder. The height is by the cover (`turfHeight`): a mown
   lawn 9 cm, a park 16 cm, a meadow 20 to 46 cm by its patches, a forest's floor 12 to 26 cm by how
   much light the stand lets down. A marsh's sedge, reeds and cottongrass are still the old blades

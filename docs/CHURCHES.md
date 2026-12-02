@@ -75,12 +75,12 @@ that holds for houses too.)
 
 The hole cut in the wall, in the collider and in the glass, is the opening's rectangle whatever its
 head, so `facade`, `crossed` and `glass.ts` know nothing of arches. The client draws the round head
-(`openingQuads`): the wall is filled in from the curve out to the rectangle, a hair in front of the
+(`opening_quads` in `crates/worldmesh/src/buildings/openings.rs`): the wall is filled in from the curve out to the rectangle, a hair in front of the
 glass and in the wall's colour and pattern, with edges back to the wall, and the frame follows the
 curve. A round that passes
 through a filled-in corner is not stopped.
 
-`windows-parity.spec.ts` holds the two sides to the same windows, a church among its houses.
+The server and the client place the windows with the same code (`shared::windows`), a church among its houses.
 
 ## Inside, and colours
 

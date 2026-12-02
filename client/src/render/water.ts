@@ -1,8 +1,7 @@
 import { Color, Geometry, Group, Mesh, PANORAMA_SIZE, ShaderMaterial, Texture } from '@ragnarok/engine'
-import type { TileGround } from '@/sim/terrain'
 import type { TileData } from '@/world'
 import type { WaterPlane } from '@/sim/waters'
-import type { HeightSource } from './shade'
+import type { Terrain, TileGround } from '@/sim/terrain'
 import { waterBuffers, type WaterBuffers } from './groundmesh'
 import { FLOW_BIAS, LANE_WRAP, STIR_RANGE, STREAM_FILL } from './watermesh'
 import { GROUND_LIGHT_WGSL } from './groundlight'
@@ -924,7 +923,7 @@ export function setWaterLight(sky: number, sun: number, cloud: Readonly<Color>) 
  * One tile's water, or null if it has none: from `prepared` when `prepareTile` built it already. It
  * is translucent and added apart from the tile's group so the game can place it in the world apart from the tile.
  */
-export function buildWater(tile: Pick<TileData, 'water' | 'reach' | 'flow' | 'foam' | 'stir' | 'lane' | 'streams'>, ground: TileGround, around?: HeightSource, prepared?: WaterBuffers[]): Group | null {
+export function buildWater(tile: Pick<TileData, 'water' | 'reach' | 'flow' | 'foam' | 'stir' | 'lane' | 'streams'>, ground: TileGround, around?: Terrain, prepared?: WaterBuffers[]): Group | null {
   const meshes = (prepared ?? waterBuffers(tile, ground, around)).map((buffers) => {
     const mesh = new Mesh(new Geometry(buffers), material())
     mesh.renderOrder = 1

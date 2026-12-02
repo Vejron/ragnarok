@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { Mesh } from '@ragnarok/engine'
-import { FLOOR_HEATH, FLOOR_LEAF, FLOOR_MIXED, FLOOR_MOSS, floorAt, forestOf, standAt, woodsOf } from '@/render/forest'
+import { FLOOR_HEATH, FLOOR_LEAF, FLOOR_MIXED, FLOOR_MOSS, woodsOf } from '@/render/forest'
 import { FLOOR_FULL, FLOOR_LITE, FloorBuilder, ForestFloor, addFern, addStone, addStump, driftsAt } from '@/render/forestfloor'
 import { random } from '@/render/grass'
 import { TurfField } from '@/render/turf'
-import { FLOOR_SHADES, grassMask, maskShadeAt } from '@/render/grassmask'
-import { COVER_WOOD, TREE_BIRCH, TREE_BUSH, TREE_PINE, TREE_ROCK_BOULDER, TREE_SPRUCE, type Point2, type Tree } from '@/world'
+import { FLOOR_SHADES, grassMask, packedShadeAt } from '@/render/grassmask'
+import { COVER_WOOD, TREE_BIRCH, TREE_PINE, TREE_ROCK_BOULDER, TREE_SPRUCE, type Point2, type Tree } from '@/world'
 
 const square = (x0: number, z0: number, x1: number, z1: number): Point2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
 
@@ -29,45 +29,19 @@ function vertices(root: { children: readonly unknown[] }): number[][] {
 describe('the forest floor', () => {
   // Pine over the west half of a 128 m tile, spruce over the north-east quarter, birch over the south-east.
   const trees = [...stand(TREE_PINE, 0, 0, 64, 128), ...stand(TREE_SPRUCE, 64, 0, 128, 64), ...stand(TREE_BIRCH, 64, 64, 128, 128)]
-  const forest = forestOf(woodsOf(trees), 0, 0, 128)
-
-  it('is a pine heath under pine, moss under spruce and a birch wood under birch', () => {
-    for (const pick of [0, 0.5, 0.99]) {
-      expect(floorAt(forest, 24, 60, pick)).toBe(FLOOR_HEATH)
-      expect(floorAt(forest, 100, 24, pick)).toBe(FLOOR_MOSS)
-      expect(floorAt(forest, 100, 100, pick)).toBe(FLOOR_LEAF)
-    }
-  })
-
-  it('is a patchwork of both floors where two stands meet', () => {
-    const [pine, spruce] = standAt(forest, 64, 30, [0, 0, 0])
-    expect(pine).toBeGreaterThan(0.3)
-    expect(spruce).toBeGreaterThan(0.3)
-    expect(floorAt(forest, 64, 30, 0.1)).toBe(FLOOR_HEATH)
-    expect(floorAt(forest, 64, 30, 0.9)).toBe(FLOOR_MOSS)
-  })
-
-  it('has no stand to follow where no trees are, and counts neither rocks nor bushes as trees', () => {
-    const lone = [{ x: 10, z: 10, crown: 1.5, kind: TREE_ROCK_BOULDER }, { x: 12, z: 10, crown: 1, kind: TREE_BUSH }]
-    expect(woodsOf(lone)).toHaveLength(0)
-    const bare = forestOf(woodsOf(lone), 0, 0, 128)
-    expect(floorAt(bare, 10, 10, 0)).toBe(FLOOR_MIXED)
-    // One young pine alone says little: most of the ground about it is still any wood's.
-    const sapling = forestOf(woodsOf([{ x: 10, z: 10, crown: 1, kind: TREE_PINE }]), 0, 0, 128)
-    expect(floorAt(sapling, 10, 10, 0.5)).toBe(FLOOR_MIXED)
-  })
+  const woods = woodsOf(trees)
 
   it('gives a wood the grass of its stands, and other ground its own', () => {
     const tile = { cover: [{ kind: COVER_WOOD, rings: [square(0, 0, 128, 100)] }], roads: [], water: new Float32Array(), buildings: [], streams: [] }
-    const mask = grassMask(tile, 0, 0, 128, null, forest)
-    const at = (x: number, z: number) => maskShadeAt(mask, x, z)
+    const mask = grassMask(tile, 0, 0, 128, null, woods)
+    const at = (x: number, z: number) => packedShadeAt(mask, x, z)
     expect(at(24, 60)).toBe(FLOOR_SHADES[FLOOR_HEATH])
     expect(at(100, 24)).toBe(FLOOR_SHADES[FLOOR_MOSS])
     expect(at(100, 90)).toBe(FLOOR_SHADES[FLOOR_LEAF])
     // South of the wood the birches stand in a meadow.
     expect(at(100, 120)).toBe(1)
     // Without the stands a wood is a wood.
-    expect(grassMask(tile, 0, 0, 128).cells[0]).toBe(FLOOR_SHADES[FLOOR_MIXED])
+    expect(packedShadeAt(grassMask(tile, 0, 0, 128), 0.1, 0.1)).toBe(FLOOR_SHADES[FLOOR_MIXED])
   })
 
   it('grows the lowest grass in the moss under spruce and the tallest under birch', () => {

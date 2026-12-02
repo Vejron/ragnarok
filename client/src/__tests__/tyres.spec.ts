@@ -5,7 +5,7 @@ import { tyreSlip } from '@/sim/slip'
 import { rasterSurface, Surfaces, SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_GRASS, SURFACE_WATER } from '@/sim/surface'
 import { Skidmarks, SKID_LIFE } from '@/render/skidmarks'
 import { grassMask } from '@/render/grass'
-import { maskShadeAt } from '@/render/grassmask'
+import { packedShadeAt } from '@/render/grassmask'
 import { Particles } from '@/render/particles'
 import { VehicleFx, type FxWorld } from '@/render/tyres'
 import { JetSpray } from '@/render/jetspray'
@@ -81,8 +81,8 @@ describe('surfaces', () => {
     expect(at(40, 40)).toBe(SURFACE_ASPHALT)
     expect(at(80, 80)).toBe(SURFACE_GRASS)
     const mask = grassMask(lot, 0, 0, 100)
-    expect(maskShadeAt(mask, 40, 40)).toBe(0)
-    expect(maskShadeAt(mask, 80, 80)).toBe(1)
+    expect(packedShadeAt(mask, 40, 40)).toBe(0)
+    expect(packedShadeAt(mask, 80, 80)).toBe(1)
   })
 
   it('paints ballast as gravel under the roads, and not under a tram', () => {

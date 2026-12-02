@@ -1,0 +1,22 @@
+[package]
+name = "client-core"
+version.workspace = true
+edition.workspace = true
+
+# The game client without drawing: the WebTransport session to the server, the replica that rebuilds
+# snapshots, the server clock, the session's health and the local soldier's prediction, running
+# `shared` and `sim` natively. The Quest client (QUEST.md) is built on it; it also runs on a desktop,
+# so a test can join a real server with it.
+
+[dependencies]
+anyhow.workspace = true
+rmp-serde.workspace = true
+serde.workspace = true
+shared.workspace = true
+sim.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util"] }
+tracing = "0.1"
+wtransport = "0.7"
+
+[dev-dependencies]
+serde_json = "1"

@@ -13,8 +13,9 @@ import { BuildingDamage } from '@/render/damage'
 import { Glazing } from '@/render/glazing'
 import { Debris } from '@/render/debris'
 import { buildTile } from '@/render/world'
-import { lookFracture } from '@/render/lookfracture'
-import { Shell, shellOf } from '@/sim/carve'
+import { hurtBuilding, lookFracture } from '@/render/hurtlook'
+import type { HurtBuilding } from '@/sim/wasm/sim'
+import { shellOf } from '@/sim/carve'
 import { buildingColors, buildingSurfaces } from '@/render/buildingmesh'
 import { Color } from '@ragnarok/engine'
 import type { LookAsk, LookSource, LookWorker } from '@/render/lookworker'
@@ -56,13 +57,13 @@ it.skipIf(!process.env.BENCH || !existsSync(cutsFile) || !existsSync(resolve(roo
   // The look worker is off the main thread: a stand-in that does its work at once, timed apart from the main
   // thread's share (a redraw, and the sections cut out with it), and answers when the main thread next yields.
   let source: LookSource | null = null
-  let built: Shell | null = null
+  let built: HurtBuilding | null = null
   damage.looks = {
     draw: (_: string, from: () => LookSource, ask: LookAsk) => {
       source ??= from()
-      built ??= Shell.ofFlags(source.shell)
+      built ??= hurtBuilding(source.slice, source.shell)
       const label = ask.sections.length ? 'look worker: redraw and sections' : 'look worker: redraw alone'
-      return Promise.resolve(time(label, () => drawLook(source!, built!, ask)))
+      return Promise.resolve(time(label, () => drawLook(built!, ask)))
     },
     heap: () => new Promise(() => {}),
     dispose: () => {},

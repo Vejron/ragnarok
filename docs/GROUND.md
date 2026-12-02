@@ -101,11 +101,11 @@ things make them so, each at its own scale.
   steps of 0.5 m up to 4 m, while the ground there is steeper than 25° or a knoll 20 cm above the
   ground 2.5 m round it. The steps are averaged along the outline. Rock only grows: it is painted over
   the wood or heath beside it, so no gap opens.
-- **Frayed lines, under a metre** (`client/src/render/fray.ts`). As a tile's ground is baked, each texel
+- **Frayed lines, under a metre** (`fray_moves` in `crates/worldmesh/src/ground/mod.rs`). As a tile's ground is baked, each texel
   within 1.45 m of a line where one natural cover meets another (or the plain grass) may take the
   cover of a texel that far off, by a noise of where it is, of wavelengths 4, 1.5 and 0.5 m. A garden,
   a field, paving or golf never frays or spreads. The painted colours (`paintCover`), the rock and
-  marsh masks the shader reads (`coverMask`) and where grass grows (`grassMask`) take the same moves,
+  marsh masks the shader reads (`cover_mask`) and where grass grows (`grassMask`) take the same moves,
   each at its own resolution, so the rock's joints and the blades stop where the painted edge does.
   The fraying fades out within 1.5 m of a tile's edge, since a tile has only its own covers.
 - **Growth at a wood's edge** (`props::edge_scatter`). Every 3 m along a wood's outline, 7 times in 10,

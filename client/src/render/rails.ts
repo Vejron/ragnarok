@@ -1,7 +1,10 @@
-import { BALLAST_EXTRA, RAIL_TRAIN, type Point2, type Rail, type RailDeck } from '@/world'
+import { RAIL_TRAIN, type Point2, type Rail, type RailDeck } from '@/world'
 import { Layer, type Ribbon } from './roads'
-import { winter } from './season'
-import type { GroundShade } from './shade'
+
+/*
+ * The track on bridges' decks (`deckRibbons`, `decktrack.ts`). Track on the ground is ribboned in Rust
+ * with the roads (`crates/worldmesh/src/ribbons/rails.rs`), which these mirror.
+ */
 
 /** Sleeper spacing along the track, its width along it, and how far it reaches past each rail, metres. */
 const SLEEPER_PITCH = 0.65
@@ -10,8 +13,6 @@ const SLEEPER_OVERHANG = 0.45
 /** Along-track spacing of a rail's cross-sections, so it follows the ground's bumps, metres. */
 const SPACING = 1
 
-const BALLAST_COLOR = 0x8a8478
-const WINTER_BALLAST_COLOR = 0xdfe3e8
 const SLEEPER_COLOR = 0x5a4632
 const STEEL_COLOR = 0x9aa0a6
 
@@ -176,36 +177,6 @@ function standing(points: readonly Point2[], tops: readonly number[], gauge: num
     from = to
   }
   return { lines, at }
-}
-
-/**
- * Railway tracks laid on the terrain like roads: a ballast bed under the roads (so a level
- * crossing is paved), and sleepers and rails over them. Trams are rails alone, flush with the
- * street. `border` is the tile's `[x0, z0, x1, z1]`; a track ending on it gets no round cap, since
- * its neighbour tile carries on from there.
- */
-export function railRibbons(rails: readonly Rail[], shade: GroundShade, border: readonly [number, number, number, number]): Ribbon[] {
-  const ballast = new Layer(0.04, shade)
-  const ties = new Layer(0.14, shade)
-  const steel = new Layer(0, shade)
-  for (const { gauge, kind, points, deck } of rails) {
-    // A bridge's track is drawn on its deck (`deckRibbons`), not on what is under it.
-    if (deck) continue
-    const train = kind === RAIL_TRAIN
-    if (train) {
-      const half = (gauge + BALLAST_EXTRA) / 2
-      for (let i = 0; i + 1 < points.length; i++) ballast.segment(points[i]![0], points[i]![1], points[i + 1]![0], points[i + 1]![1], half)
-      for (const [x, z] of points) {
-        const onBorder = Math.abs(x - border[0]) < 0.01 || Math.abs(x - border[2]) < 0.01 || Math.abs(z - border[1]) < 0.01 || Math.abs(z - border[3]) < 0.01
-        if (!onBorder) ballast.disc(x, z, half)
-      }
-      sleepers(ties, points, gauge / 2 + SLEEPER_OVERHANG)
-    }
-    const normals = mitres(points)
-    for (const centre of [-gauge / 2, gauge / 2]) sweep(steel, points, normals, centre, train ? TRAIN_RAIL : TRAM_RAIL)
-  }
-  // The ballast sits under the roads' casings; sleepers and rails pull in front of their fills.
-  return [ballast.ribbon(winter ? WINTER_BALLAST_COLOR : BALLAST_COLOR, 6), ties.ribbon(SLEEPER_COLOR, 26), steel.ribbon(STEEL_COLOR, 28)].filter((ribbon): ribbon is Ribbon => ribbon !== null)
 }
 
 /**

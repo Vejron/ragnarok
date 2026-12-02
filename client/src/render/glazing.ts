@@ -6,7 +6,7 @@ import { GLASS_REACH, PANE_VERTICES, glassShards, paneBlasted, paneCentre, paneK
 import { hash, type P } from './geom'
 import { random } from './shards'
 import { openingsFor, type Opening } from './windows'
-import { openingStands } from './lookfracture'
+import { openingStands } from './hurtlook'
 import { glassMaterial, glassOf } from './world'
 
 /*

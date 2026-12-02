@@ -10,8 +10,8 @@ server knows none of it, and nothing here is solid: a foot goes through a stump.
 ## Which forest stands where
 
 The importer has already given every tree its species from Naturvårdsverket's layers
-(`crates/osm-import/src/species.rs`), so the stand about a spot is the crowns about it. `forestOf`
-(`client/src/render/forest.ts`) counts a tile's trees on a grid of 8 m cells, each by the area of its
+(`crates/osm-import/src/species.rs`), so the stand about a spot is the crowns about it. `forest_of`
+(`crates/worldmesh/src/ground/forest.rs`, through `forestOf` in `client/src/render/forest.ts`) counts a tile's trees on a grid of 8 m cells, each by the area of its
 crown, in its own cell and the eight about it, and keeps each cell's shares of three stands:
 
 | Stand | Trees | Floor |

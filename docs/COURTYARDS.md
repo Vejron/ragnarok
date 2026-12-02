@@ -67,7 +67,7 @@ client, so both needed to be told of the yards:
   Clipping its ears leaves the yard open. The cut is the shortest line from a corner of the yard to
   a corner of the ring that crosses no wall, found in whole centimetres, so the server and the
   WebAssembly build get the same floor. The stairwell is only put where no yard is.
-- **The client's own floor** for a building without rooms (`facade.ts floorOf`) is made from the
+- **The client's own floor** for a building without rooms (`floor_of` in `crates/worldmesh/src/buildings/facade.rs`) is made from the
   walls' bottom edges, chained into rings: a ring that runs the other way from the outline is a
   yard, and is let into the outline the same way (`geom.ts joinHoles`).
 - The yards cross into the WebAssembly build as flat numbers, for each yard its corner count and

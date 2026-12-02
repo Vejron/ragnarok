@@ -122,9 +122,8 @@ house. The height of the walls from the laser would be the next thing to try.
 building, a fire station, an old house and a villa (a block of flats and a cabin are opened as houses): the doors to try, how
 many of the walls get one (the front first, then the longest), how many stand side by side, and the
 one row of windows with the walls that carry it.
-`client/src/render/windows.ts` mirrors it (`STYLES`), and `windows-parity.spec.ts` checks the two
-place the same openings to the millimetre, since the server cuts them out of the walls it collides
-with.
+The client draws the same openings from the same code (`openings_exact`, through `look_openings` and
+`crates/worldmesh`), so what the server cuts out of the walls it collides with is what is drawn.
 
 `shared::interior::rooms` gives a church, a barn, an outbuilding, a hall, a shop and a fire station the ground floor
 only, open to the roof; the others have a house's floors and stairs. A
@@ -183,19 +182,19 @@ roof, so it is built and not fitted:
   `windows.ts`. A shelter is too small for an inside.
 - **Colours** come from `building:colour` and `roof:colour` (named, or `#rrggbb`; red is falu red)
   as its `paint`. Without them it takes its kind's palette.
-- **Drawn open** (`render/facade.ts`, `eaves.ts`):
+- **Drawn open** (`facade.rs`, `eaves.rs` in `crates/worldmesh/src/buildings`):
   - the boards show their thickness where they end along the open side (`Facade.rims`);
   - the inside is lit nearly as the outside is (`SHELTER_SHADE` 0.6, where a closed house's is 0.18);
   - the roof's high edge over the open side overhangs, with a fascia, as an eave does over a wall;
   - the floor is drawn under the three walls, closed along the open side (`floorOf`).
-- **Details** (`render/details.ts`): a plank bed 0.4 m high from the back wall over two thirds of the
+- **Details** (`details.rs` in `crates/worldmesh/src/buildings`): a plank bed 0.4 m high from the back wall over two thirds of the
   floor, cut from the footprint's own outline and kept 0.2 m in from the walls' outside, and a ring
   of stones with two charred logs 1.7 m out in front of the open side. Both are only drawn, and go
   when the back wall's lowest cell does. A hurt shelter is drawn without the rims.
 
 ## Chimneys and porches
 
-`client/src/render/details.ts` adds what the look leaves out, drawn into the tile's mesh with the
+`crates/worldmesh/src/buildings/details.rs` adds what the look leaves out, drawn into the tile's mesh with the
 building: a brick chimney on the ridge of every house, old house, villa and cabin with a pitched
 roof, a third of the way along it; a small roof on two posts over the front door of an old house
 and a cabin; a flat canopy over a villa's. They are only drawn (nothing collides with them). A hurt
@@ -251,7 +250,7 @@ tiled, shingled or felt roof (thicker on the slopes turned north) and rust in st
 roof. The noise of each is worked out only near enough to show.
 
 **The corner boards are the shader's too**, and add no vertex. A wall is cut into many faces by its
-windows, and a face knows nothing of the wall it is part of, so `WallRuns` (`corners.ts`) gathers a
+windows, and a face knows nothing of the wall it is part of, so `WallRuns` (`corners.rs` in `crates/worldmesh/src/buildings`) gathers a
 building's upright faces by the plane they lie in and joins those that touch along it into runs: a
 wall with windows is one run, a wall that goes on in the same plane past a wing is two, and so has
 corners where the wing stands out. Each vertex of a boarded wall then carries how far along the wall

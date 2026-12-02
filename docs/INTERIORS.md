@@ -50,11 +50,12 @@ is decided by a number seeded from the footprint.
   (`cut_windows` with `doorway`: from under the door's foot to `DOOR_RISE` over its top, the height
   a soldier stepping onto the plinth needs clear).
 - **Client.** `client/src/sim/interior.ts` asks the WebAssembly build (`interior_of`) once per
-  building and keeps the answer on the building's look range, so it goes along to the look worker,
-  which has no WebAssembly. `shellOf` furnishes the cells (`carve_furnish`); the prediction's
-  physics is the server's code and needs nothing more. `facadeFor` carries the parts
-  (`Facade.inside`); `buildingmesh.ts` draws them from both sides, `lookFracture` leaves out the
-  pieces in gone cells and `lookChunk` puts them in the section that falls. `Game.roomArm` is the
+  building and keeps the answer on the building's look range, so it goes along to the look worker
+  with the building (`lookSlice`). `shellOf` furnishes the cells (`carve_furnish`); the prediction's
+  physics is the server's code and needs nothing more. The drawing is Rust (`crates/worldmesh/src/buildings`):
+  `facade_of` carries the parts (`Facade.inside`), the tile's mesh draws them from both sides, a hurt
+  building (`Hurt::fracture`) leaves out the pieces in gone cells and `Hurt::chunk` puts them in the
+  section that falls. `Game.roomArm` is the
   camera.
 - **Slabs keep off the lattice.** A floor's top and its underside are each moved at least 5 cm off the boundary between two
   layers of cells (`OFF_LATTICE`), so the cell it is cut into is the cell it is judged by when that

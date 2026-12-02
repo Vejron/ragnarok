@@ -28,7 +28,7 @@ The importer puts a point at every post: at most 3 m apart, 4 m for a game fence
 over a cutting (an underpass, `Pylons::Flush`), the height is the deck's roadway instead
 (`bridge::flush_top`), so a guard rail down a divided road runs on across the deck, not down into the
 cutting under it. The client stands such a post on its `base` too, where that is more than half a metre
-over the ground (`ON_DECK` in `lines.ts`); elsewhere it stands on the drawn ground, dented by craters
+over the ground (`ON_DECK` in `crates/worldmesh/src/lines.rs`); elsewhere it stands on the drawn ground, dented by craters
 as it is. A guard rail whose foot would drop more steeply than 1 in 4 from one post to the next runs
 out over a cutting with no deck: it is cut there, and a piece shorter than 10 m left between two such
 drops, down in the cutting, is left out (`over_level`). The stretch between two points is a

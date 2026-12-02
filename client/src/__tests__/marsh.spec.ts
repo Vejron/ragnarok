@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { chunkBlades, grassMask } from '@/render/grass'
-import { maskShadeAt } from '@/render/grassmask'
+import { packedShadeAt } from '@/render/grassmask'
 import { mistAt } from '@/render/marshmist'
 import { inMarshPool, marshField, marshPoolLevel, marshWetness, packMarsh, wetnessPixels } from '@/render/marshnoise'
 import { rasterSurface, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, surfaceWetness } from '@/sim/surface'
@@ -63,7 +63,7 @@ describe('marsh', () => {
       streams: [],
     }
     const mask = grassMask(tile, 0, 0, 100)
-    const at = (x: number, z: number) => maskShadeAt(mask, x, z)
+    const at = (x: number, z: number) => packedShadeAt(mask, x, z)
     expect(at(10, 10)).toBe(5)
     expect(at(80, 80)).toBe(2)
     expect(at(10, 30)).toBe(0)

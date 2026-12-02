@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { Group, Mesh, Vector3 } from '@ragnarok/engine'
-import { GLASS_OUT, GLASS_REACH, PANE_VERTICES, glassBuffers, paneBlasted, paneCentre, paneSheet, paneStruck, teethOf, writePane } from '@/render/glass'
+import { GLASS_OUT, GLASS_REACH, PANE_VERTICES, paneBlasted, paneCentre, paneSheet, paneStruck, teethOf, writePane } from '@/render/glass'
 import { Glazing } from '@/render/glazing'
-import { openingStands } from '@/render/lookfracture'
+import { openingStands } from '@/render/hurtlook'
 import { openingsFor, openingsOf } from '@/render/windows'
 import { buildTile, glassOf } from '@/render/world'
+import { buildingBuffers } from '@/render/buildingmesh'
 import { shellOf } from '@/sim/carve'
 import type { Debris } from '@/render/debris'
 import { ROOF_FLAT, type Building, type TileData } from '@/world'
@@ -46,7 +47,7 @@ describe('the glass of a window', () => {
   const windows = openings.filter((o) => !o.door)
 
   it('is a sheet a hair in front of the pane, inside the frame, for each window and no door', () => {
-    const glass = glassBuffers([openings], [null])!
+    const glass = buildingBuffers(tile, 0, new Set())!.glass!
     expect(glass.panes.length / 2).toBe(windows.length)
     expect(glass.positions.length).toBe(windows.length * PANE_VERTICES * 3)
     for (const o of windows) {
@@ -59,6 +60,8 @@ describe('the glass of a window', () => {
         expect(p[1]).toBeLessThan(o.corners[3][1])
       }
     }
+    // The mesh's sheets are those corners.
+    paneSheet(windows[0]!).forEach((p, k) => p.forEach((v, axis) => expect(glass.positions[[0, 1, 2, 5][k]! * 3 + axis]).toBeCloseTo(v, 5)))
   })
 
   it('collapses the sheet and leaves two to four teeth in the frame when it breaks', () => {

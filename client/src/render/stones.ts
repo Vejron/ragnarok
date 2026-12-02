@@ -22,8 +22,8 @@ export { SHORE_ABOVE, hasRock } from './groundmaps'
  * The tile's stony ground, shore and bare rock as a texture for the terrain's shader (`stonesPixels`),
  * from `pixels` when the tile worker made them, else made here. Null when the tile has none of them.
  */
-export function stonesTexture(tile: Pick<TileData, 'stones' | 'cover'>, shore: Shore | null, ground: TileGround, pixels?: Pixels | null): Texture | null {
-  const made = pixels === undefined ? stonesPixels(tile, shore, ground) : pixels
+export function stonesTexture(tile: Pick<TileData, 'stones' | 'cover' | 'water'>, ground: TileGround, pixels?: Pixels | null): Texture | null {
+  const made = pixels === undefined ? stonesPixels(tile, ground) : pixels
   return made ? new Texture({ data: made.data, width: made.width, height: made.height }, { srgb: false, wrap: 'clamp' }) : null
 }
 

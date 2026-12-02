@@ -166,7 +166,7 @@ export interface Growth {
   headLevels: readonly (readonly [number, number])[]
   simpleHeadLevels: readonly (readonly [number, number])[]
   /** Where it grows on a tile. */
-  mask(tile: TileData, x0: number, z0: number, size: number, ground: TileGround | null): GrassMask
+  mask(tile: TileData, x0: number, z0: number, size: number, ground: TileGround | null): PackedGrassMask
   /** The blade at `(x, z)` on ground of this `shade`, or null for none. `height` (0.3 to 0.7, mostly low), `tone` (0.85 to 1.15) and `chance` (0 to 1) are the blade's own draws. */
   plant(x: number, z: number, shade: number, height: number, tone: number, chance: number): Planted | null
 }
@@ -272,7 +272,7 @@ export const WHEAT: Growth = {
   simpleLevels: [[0, 0.9]],
   headLevels: [[0, 0.75], [0.72, 1]],
   simpleHeadLevels: [[0, 0.9]],
-  mask: (tile, x0, z0, size) => cropMask(tile.crops, x0, z0, size),
+  mask: (tile, x0, z0, size) => packMask(cropMask(tile.crops, x0, z0, size)),
   plant: (_x, _z, _shade, _height, tone) => ({ height: CROP_HEIGHT * (0.9 + ((tone - 0.85) / 0.3) * 0.2), head: true, tuft: false }),
 }
 
@@ -667,7 +667,7 @@ export class Grass {
     const x0 = -this.halfExtent + ref.col * this.tileSize
     const z0 = -this.halfExtent + ref.row * this.tileSize
     this.rescan = true
-    this.masks.set(this.tileKey(ref.col, ref.row), mask ?? packMask(this.growth.mask(tile, x0, z0, this.tileSize, ground)))
+    this.masks.set(this.tileKey(ref.col, ref.row), mask ?? this.growth.mask(tile, x0, z0, this.tileSize, ground))
     const tileKey = this.tileKey(ref.col, ref.row)
     if (tile.stones) this.stones.set(tileKey, tile.stones)
     else this.stones.delete(tileKey)

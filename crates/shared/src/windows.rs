@@ -1,8 +1,8 @@
-//! Windows and a door on a building's walls, worked out from its look (`Tile::look`). Mirrors
-//! `client/src/render/windows.ts`, step for step: the client cuts these windows out of the walls it
-//! draws, and here the same holes are cut out of the walls that are collided with (`facade`), so a
-//! round goes through a window and nowhere else, and the pane it went through (`crossed`) is told to
-//! every client to break.
+//! Windows and a door on a building's walls, worked out from its look (`Tile::look`). The client
+//! draws them with this same code (`openings_exact`, in `crates/worldmesh`), cutting them out of the
+//! walls it draws, and here the same holes are cut out of the walls that are collided with (`facade`),
+//! so a round goes through a window and nowhere else, and the pane it went through (`crossed`) is told
+//! to every client to break.
 
 use crate::world::{BUILDING_BARN, BUILDING_CHURCH, BUILDING_FARMHOUSE, BUILDING_FIRE_STATION, BUILDING_HALL, BUILDING_OUTBUILDING, BUILDING_PUBLIC, BUILDING_SHOP, BUILDING_TERRACE, BUILDING_VILLA, Look};
 use serde::{Deserialize, Serialize};
@@ -204,7 +204,26 @@ const YARD_WALL: f64 = 0.05;
 /// `openings_of` for a building round the yards `yards` (`Building::holes`, centimetres): the walls
 /// round a yard have windows as any wall has, but come after the outer walls and never have a door,
 /// which would open into a yard with no way out of it.
-pub fn openings_round(look: &Look, [first, walls, _]: [u32; 3], kind: u8, front: [i8; 2], yards: &[Vec<[i32; 2]>]) -> Vec<Window> {
+pub fn openings_round(look: &Look, range: [u32; 3], kind: u8, front: [i8; 2], yards: &[Vec<[i32; 2]>]) -> Vec<Window> {
+    openings_exact(look, range, kind, front, yards)
+        .into_iter()
+        .map(|o| Window { corners: o.corners.map(|c| c.map(|v| v as f32)), normal: o.normal.map(|v| v as f32), door: o.door, head: o.head })
+        .collect()
+}
+
+/// A `Window` before its numbers are held in 32-bit floats: as the client works it out and draws it
+/// (`crates/worldmesh`'s buildings), corners and normal in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Opening {
+    pub corners: [[f64; 3]; 4],
+    pub normal: [f64; 3],
+    pub door: bool,
+    /// `HEAD_*`.
+    pub head: u8,
+}
+
+/// `openings_round` in full precision.
+pub fn openings_exact(look: &Look, [first, walls, _]: [u32; 3], kind: u8, front: [i8; 2], yards: &[Vec<[i32; 2]>]) -> Vec<Opening> {
     // A bridge has no windows, no doors and so no inside; a shelter is open along one side instead.
     if kind == crate::world::BUILDING_BRIDGE || kind == crate::world::BUILDING_SHELTER {
         return Vec::new();
@@ -317,9 +336,9 @@ pub fn openings_round(look: &Look, [first, walls, _]: [u32; 3], kind: u8, front:
         for (rank, &at) in order.iter().filter(|&&at| !is_raised(&planes[at])).enumerate() {
             let plane = &planes[at];
             let length = plane.u1 - plane.u0;
-            let to_world = |u: f64, v: f64| -> [f32; 3] { [(plane.u[0] * u + plane.normal[0] * plane.d) as f32, v as f32, (plane.u[2] * u + plane.normal[2] * plane.d) as f32] };
-            let normal = plane.normal.map(|v| v as f32);
-            let mut push = |u0: f64, u1: f64, v0: f64, v1: f64, door: bool| out.push(Window { corners: [to_world(u0, v0), to_world(u1, v0), to_world(u1, v1), to_world(u0, v1)], normal, door, head: HEAD_SQUARE });
+            let to_world = |u: f64, v: f64| -> [f64; 3] { [plane.u[0] * u + plane.normal[0] * plane.d, v, plane.u[2] * u + plane.normal[2] * plane.d] };
+            let normal = plane.normal;
+            let mut push = |u0: f64, u1: f64, v0: f64, v1: f64, door: bool| out.push(Opening { corners: [to_world(u0, v0), to_world(u1, v0), to_world(u1, v1), to_world(u0, v1)], normal, door, head: HEAD_SQUARE });
             // The doors, a row about the middle of the wall, as many as it has room for: the row
             // is `[from, to, top]` once it is hung.
             let mid = (plane.u0 + plane.u1) / 2.0;
@@ -416,9 +435,9 @@ pub fn openings_round(look: &Look, [first, walls, _]: [u32; 3], kind: u8, front:
         let plane = &planes[at];
         let raised = is_raised(plane);
         let length = plane.u1 - plane.u0;
-        let to_world = |u: f64, v: f64| -> [f32; 3] { [(plane.u[0] * u + plane.normal[0] * plane.d) as f32, v as f32, (plane.u[2] * u + plane.normal[2] * plane.d) as f32] };
-        let normal = plane.normal.map(|v| v as f32);
-        let mut push = |u0: f64, u1: f64, v0: f64, v1: f64, door: bool, head: u8| out.push(Window { corners: [to_world(u0, v0), to_world(u1, v0), to_world(u1, v1), to_world(u0, v1)], normal, door, head });
+        let to_world = |u: f64, v: f64| -> [f64; 3] { [plane.u[0] * u + plane.normal[0] * plane.d, v, plane.u[2] * u + plane.normal[2] * plane.d] };
+        let normal = plane.normal;
+        let mut push = |u0: f64, u1: f64, v0: f64, v1: f64, door: bool, head: u8| out.push(Opening { corners: [to_world(u0, v0), to_world(u1, v0), to_world(u1, v1), to_world(u0, v1)], normal, door, head });
         // The wall of a church's nave standing over its annexe's roof is left blank.
         if church && raised {
             continue;

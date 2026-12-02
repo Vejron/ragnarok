@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { deckRibbons, railRibbons } from '@/render/rails'
+import { deckRibbons } from '@/render/rails'
 import { deckStands } from '@/render/decktrack'
-import { GroundShade } from '@/render/shade'
+import { ribbonsOf } from '@/render/groundmesh'
+import type { TileGround } from '@/sim/terrain'
 import { RAIL_TRAIN, RAIL_TRAM, type Rail } from '@/world'
 
-const flat = () => 2
-const border = [0, 0, 100, 100] as const
-const buildRails = (rails: Rail[]) => railRibbons(rails, new GroundShade(flat, 1, border), border)
+/** Level ground 2 m up, a sample a metre, over a 100 m tile. */
+const side = 101
+const flat: TileGround = { x0: 0, z0: 0, cell: 1, side, heights: new Float32Array(side * side).fill(2) }
+const buildRails = (rails: Rail[]) => ribbonsOf({ roads: [], rails, ski: [], cover: [] } as unknown as Parameters<typeof ribbonsOf>[0], flat)
 
 /** Highest vertex of a mesh above the 2 m ground. */
 const top = (positions: Float32Array) => Math.max(...positions.filter((_, i) => i % 3 === 1)) - 2

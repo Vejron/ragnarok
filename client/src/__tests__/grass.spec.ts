@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { VERTEX_STRIDE, type Geometry } from '@ragnarok/engine'
-import { maskShadeAt } from '@/render/grassmask'
+import { packedShadeAt } from '@/render/grassmask'
 import { bladeGeometry, chunkBlades, cropMask, GRASS_CHUNK, GRASS_FULL, grassMask, keptAt, patchAt, STUBBLE, tierFor, WHEAT, WHEAT_DENSITY } from '@/render/grass'
 import { CROP_HEIGHT } from '@/sim/consts.generated'
 import { COVER_PARK, COVER_URBAN, COVER_WATER, CROP_NONE, CROP_WHEAT, ROAD_MINOR, type Building, type Point2 } from '@/world'
@@ -27,7 +27,7 @@ describe('grass', () => {
     streams: [{ width: 2, points: [[90, 0], [90, 40]] as Point2[] }],
   }
   const mask = grassMask(tile, 0, 0, 100)
-  const at = (x: number, z: number) => maskShadeAt(mask, x, z)
+  const at = (x: number, z: number) => packedShadeAt(mask, x, z)
 
   it('grows on green ground, and not on roads, water, streams, built-up land or under buildings', () => {
     expect(at(95, 95)).toBe(1)

@@ -19,7 +19,7 @@ import type { TileReply, TileRequest } from './tileworker'
 
 declare const self: DedicatedWorkerGlobalScope
 
-/** The WebAssembly module, for the rooms inside the buildings (`interior_of`): awaited before the first tile with buildings. */
+/** The WebAssembly module, which meshes the terrain and works out the rooms inside the buildings (`interior_of`): awaited before the first tile. */
 const ready = init()
 
 let terrain: Terrain | null = null
@@ -103,7 +103,7 @@ self.onmessage = async (event: MessageEvent<TileRequest>) => {
   } else if (terrain) {
     const { id, col, row, input } = request
     try {
-      if (input.tile.buildings.length > 0) await ready
+      await ready
       if (input.ground) terrain.set({ col, row, hash: 0 }, input.ground)
       parts.set(key(col, row), { roads: input.tile.roads, rails: input.tile.rails, ski: input.tile.ski, cover: input.tile.cover.filter((cover) => cover.kind === COVER_ASPHALT) })
       const prepared = prepareTile(input, terrain, paint)

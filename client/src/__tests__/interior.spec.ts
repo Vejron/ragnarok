@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { interior_of } from '@/sim/wasm/sim'
 import { Part, insideFor } from '@/sim/interior'
 import { Shell } from '@/sim/carve'
-import { doorway, facadeOf } from '@/render/facade'
-import { openingsOf } from '@/render/windows'
-import { lookChunk, lookFracture } from '@/render/lookfracture'
+import { lookChunk, lookFracture } from '@/render/hurtlook'
 
 /** A house 12 × 8 m with 6 m walls under a flat roof, as `interior.rs`'s tests build one: wound inwards, centimetres. */
 function house() {
@@ -97,29 +95,6 @@ describe('the inside of a house', () => {
     // The piece that went is what a falling section is made of.
     const fallen = lookChunk(look, range, shell, new Set([gone]), [0, 0, 0], rgb, rgb)
     expect(inCell(fallen.positions)).toBeGreaterThan(0)
-  })
-
-  it('opens the door of a house with rooms and leaves a shed shut', () => {
-    const { look, range } = looked()
-    const door = openingsOf(look, range).find((o) => o.door)!
-    const [a, b, , d] = doorway(door).corners
-    const mid = [(a[0] + b[0]) / 2, (a[1] + d[1]) / 2, (a[2] + b[2]) / 2]
-    const covers = (walls: readonly (readonly number[])[][]) =>
-      walls.some((poly) => {
-        // In the door's wall and round its middle: by the box of the piece, which the cuts leave square.
-        const lo = [0, 1, 2].map((k) => Math.min(...poly.map((p) => p[k]!)))
-        const hi = [0, 1, 2].map((k) => Math.max(...poly.map((p) => p[k]!)))
-        return [0, 1, 2].every((k) => mid[k]! >= lo[k]! - 1e-3 && mid[k]! <= hi[k]! + 1e-3) && poly.length > 3
-      })
-    const open = facadeOf(look, range)
-    expect(open.inside.length).toBeGreaterThan(0)
-    expect(open.floor).toEqual([])
-    const shut = facadeOf(look, { first: 0, walls: range.walls, roof: range.roof })
-    expect(shut.inside).toEqual([])
-    expect(shut.floor.length).toBeGreaterThan(0)
-    // The shut house's walls are its own triangles, the door's wall whole; the open one's is cut round the doorway.
-    expect(open.walls.length).toBeGreaterThan(shut.walls.length)
-    expect(covers(open.walls)).toBe(false)
   })
 })
 

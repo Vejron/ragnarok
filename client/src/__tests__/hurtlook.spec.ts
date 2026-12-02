@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { Shell, type Tri } from '@/sim/carve'
-import { lookFracture, openingStands, patterned } from '@/render/lookfracture'
-import { lookSlice } from '@/render/lookworker'
+import { hurtBuilding, lookFracture, lookSlice, openingStands, patterned } from '@/render/hurtlook'
 import { openingsOf } from '@/render/windows'
 import { rubbleSoup } from '@/render/shards'
 import { buildingSurfaces, cornered, Surface, surfaceOf } from '@/render/buildingmesh'
 import { BRIDGE_CONCRETE, BUILDING_BRIDGE, BUILDING_FLATS, BUILDING_PLAIN, CLAD_BRICK, CLAD_SHEET, CLAD_WOOD, ROOFING_FELT, ROOFING_SHINGLES, DECK_ASPHALT, DECK_BALLAST, DECK_PLANKS, ROOF_FLAT, ROOF_GABLE } from '@/world'
-import { lookChunk } from '@/render/lookfracture'
+import { lookChunk } from '@/render/hurtlook'
 import type { CollisionMesh } from '@/world'
 
 /** A box house 5 × 4 × 3 m: walls, then a flat roof, centimetre triangles. */
@@ -364,6 +363,31 @@ describe('lookFracture', () => {
     expect(Array.from(alone.positions)).toEqual(Array.from(whole.positions))
     expect(Array.from(alone.colors)).toEqual(Array.from(whole.colors))
     expect(Array.from(alone.custom)).toEqual(Array.from(whole.custom))
+  })
+
+  it('judges whether a window stands as the Rust does, which draws its frame by it', () => {
+    const openings = openingsOf(look, range)
+    const hurt = hurtBuilding(lookSlice(look, range), shell.flags)
+    let seed = 7
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    const cells = shell.cells
+    let standing = 0
+    try {
+      for (let trial = 0; trial < 200; trial++) {
+        const removed = new Set<number>()
+        for (let k = 0; k < 1 + Math.floor(rand() * 6); k++) removed.add(cells[Math.floor(rand() * cells.length)]!)
+        openings.forEach((o, i) => {
+          const stands = openingStands(shell, removed, o)
+          expect(hurt.openingStands(Uint32Array.from(removed), i), `trial ${trial} opening ${i}`).toBe(stands)
+          if (stands) standing++
+        })
+      }
+    } finally {
+      hurt.free()
+    }
+    // Both answers came up.
+    expect(standing).toBeGreaterThan(0)
+    expect(standing).toBeLessThan(200 * openings.length)
   })
 
   it('is the same on every client', () => {

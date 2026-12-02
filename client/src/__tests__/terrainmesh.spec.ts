@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Terrain, type TileGround } from '@/sim/terrain'
-import { surfaceBuffers } from '@/render/watermesh'
+import { waterBuffers } from '@/render/groundmesh'
 import { NO_WATER } from '@/world'
 import { reliefPixels, splitsAlongMainDiagonal, terrainBuffers, terrainLevel, TERRAIN_LOD_ERRORS, TERRAIN_LOD_RANGES, type TerrainBuffers } from '@/render/terrainmesh'
 
@@ -205,7 +205,7 @@ describe('the water on the terrain', () => {
     // A pond over the middle of the tile, a metre over the ground.
     const water = new Float32Array(g.side * g.side).fill(NO_WATER)
     for (let row = 20; row < 45; row++) for (let column = 18; column < 47; column++) water[row * g.side + column] = g.heights[row * g.side + column]! + 1
-    const surface = surfaceBuffers(water, g)!
+    const surface = waterBuffers({ water, streams: [] }, g)[0]!
     const wet = diagonals(surface.positions, surface.indices, g.x0, g.z0)
     expect(wet.size).toBeGreaterThan(500)
     for (const [cell, main] of wet) expect(main, cell).toBe(terrain.get(cell))

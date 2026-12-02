@@ -35,7 +35,7 @@ flowchart LR
 | Thread | Owns | Keeps between tiles | WASM |
 |---|---|---|---|
 | Main | Streaming, the scene graph and GPU upload, prediction and colliders (`ClientSim`), carve and damage state, surface and grass lookups | Everything that is attached | #1, the whole simulation module, initialised by `SimMotor.create` |
-| Tile worker (`render/tile.worker.ts`) | `prepareTile` for every streamed-in tile, and remeshing a tile's terrain at another level of detail | The ground and relief of every tile it prepared, until `drop` | #2, the same module, initialised in the worker and awaited before the first tile with buildings. Only `interior_of` (the rooms inside the buildings, `facadeFor`) is used |
+| Tile worker (`render/tile.worker.ts`) | `prepareTile` for every streamed-in tile, and remeshing a tile's terrain at another level of detail | The ground and relief of every tile it prepared, until `drop` | #2, the same module, initialised in the worker and awaited before the first tile. It meshes the terrain, the roads and rails, the water, the buildings, the fences and power lines and the ground's rasters (`crates/worldmesh`) |
 
 Without a worker (no `Worker` or `OffscreenCanvas`: tests, Node), or when a request fails, `attachTile` runs the same `prepareTile` on the main thread. There is one fallback, and it is the same code.
 
@@ -116,18 +116,18 @@ flowchart LR
   DR --> RIB["roadRibbons · railRibbons<br/>one GroundShade"]
   DR --> WAT["surfaceBuffers · streamBuffers"]
   IN --> BLD["buildingBuffers<br/>interior_of (WASM) · ranges"]
-  IN --> SUR["rasterSurface"]
-  SUR --> GR["grassMask<br/>(reuses the surface raster)"]
-  TER & REL & COV & RIB & WAT & BLD & SUR & GR --> OUT["PreparedTile"]
+  IN --> GRD["groundRasters (one WASM call)<br/>surface · gardens · grass · wetness · shore · stones"]
+  TER & REL & COV & RIB & WAT & BLD & GRD --> OUT["PreparedTile"]
 ```
 
 - **Terrain** (`render/terrainmesh.ts`): `terrainBuffers` at the requested error, and `reliefPixels`, which reads the neighbours' ground through `around`.
 - **Cover:** painted by the `paint` the caller passes. The worker paints on an `OffscreenCanvas` and sends an `ImageBitmap`. Without one, the cover is left out and `tileGroup` bakes it on a DOM canvas.
 - **Roads and rails** (`render/roads.ts`, `rails.ts`, through `render/groundmesh.ts`): ribbons that share one `GroundShade` (`render/shade.ts`). It caches node heights and normals and a 3 m lattice of ring means for the tile and 16 m past its edge, so a ribbon vertex costs about one height sample instead of fourteen.
-- **Water** (`render/watermesh.ts`): the lake and river surface, and stream ribbons.
-- **Buildings** (`render/buildingmesh.ts`): each building's faces in one WASM call straight from its packed cells, written into arrays of their final size with the bounds as they go, and each building's vertex range.
-- **Rasters:** `rasterSurface` (`sim/surface.ts`) and `grassMask` (`render/grassmask.ts`), which reuses the same raster instead of working it out again.
-- **For the main thread's layers:** the shore (`shoreOf`), the stony ground and bare rock (`stonesPixels`, `render/groundmaps.ts`), the fences, walls and power lines (`lineBuffers`), and where the gates are (`gatesOfTile`), so `tileGroup`, `Stones` and `GateView` do not work them out again.
+- **Water** (`crates/worldmesh/src/water.rs`, through `waterBuffers` in `render/groundmesh.ts`): the lake and river surface, and stream ribbons. `render/watermesh.ts` keeps their type and the numbers the shader shares.
+- **Buildings** (`crates/worldmesh/src/buildings`, through `buildingBuffers` in `render/buildingmesh.ts`): the looked buildings' walls with their windows cut, roofs, eaves, trim and rooms, the others' collision triangles, welded, with each building's vertex range and the glass of the windows apart.
+- **Fences, walls and power lines** (`crates/worldmesh/src/lines.rs`, through `lineBuffers` in `render/lines.ts`): posts, poles and walls as one mesh, the wires and a game fence's netting as two more. A broken piece draws the tile's lines again on the main thread, through the same call.
+- **The ground's rasters** (`crates/worldmesh/src/ground`, through `groundRasters` in `render/groundrasters.ts`, one call a tile): what lies under each cell (`Surfaces`), the forest's stands, the gardens, where grass grows (packed as runs), how wet a marsh is, the shore and the stony ground and bare rock. The tile's lists are flattened for it once. Where the main thread was not handed one it asks for that one alone, through the same call (`rasterSurface`, `shoreOf`, `stonesPixels`, `wetnessPixels`, `grassMask`), and the cover painter asks for the fray (`frayMoves`) and the stands (`forestOf`).
+- **For the main thread's layers:** the fences, walls and power lines (`lineBuffers`, made in Rust: `crates/worldmesh/src/lines.rs`), and where the gates are (`gatesOfTile`), so `tileGroup`, `Stones` and `GateView` do not work them out again.
 - **Packing** (tile worker only): the terrain, ribbons and buildings in the renderer's vertex layout with their bounds (`packPrepared`, `render/packing.ts`).
 
 None of these modules import the engine or touch the DOM. `render/world.ts` turns the result into meshes (`tileGroup`, `ribbonMeshes`, `mergedMesh`), and `render/water.ts` does the water (`buildWater`).
@@ -175,9 +175,11 @@ The 1 m dev world (`client/public/dev`, 121 tiles of 256 m). Times are in ms per
 | `ClientSim.addTile` | main, WASM (Node) | 1.41 / 3.14 / 5.21 | same; its buildings are now made a few a frame after it |
 | A building falling | main (Node) | 0.03 / 0.09 / 0.16 | 0.29 / 7.43 / 11.87 |
 | `prepareTile`, the whole tile | worker (Node) | 26.2 / 35.0 / 61.0 | — |
-| of which roads + rails | worker (Node) | 5.7 / 13.2 / 20.4 | 24.7 / 55.2 / 101.4, on the main thread |
-| of which the terrain mesh, finest level | worker (Node) | 9.0 / 12.1 / 18.6 | same |
-| of which buildings | worker (Node) | 1.8 / 10.2 / 15.4 | up to 21 ms on the main thread |
+| of which roads + rails | worker (Node) | 2.8 / 7.7 / 14.5 in Rust through WASM, on Umeå's tiles with any | 6.1 / 18.7 / 39 in TypeScript on Umeå; 5.7 / 13.2 / 20.4 on the dev world; 24.7 / 55.2 / 101.4 on the main thread before that |
+| of which the terrain mesh, finest level | worker (Node) | 6.1 / 6.8 / 10 in Rust through WASM, on Umeå | 8.3 / 11.4 / 31–38 in TypeScript, on Umeå; 9.0 / 12.1 / 18.6 on the dev world |
+| of which the water | worker (Node) | 0.6–1.6 median in Rust through WASM, by world, over tiles with water | 4.5–9.8 median in TypeScript |
+| of which buildings | worker (Node) | Umeå 29 median, 129 p95 in Rust through WASM, the rooms included | 61 / 306 in TypeScript on Umeå; 1.8 / 10.2 / 15.4 on the dev world, before houses had rooms; up to 21 ms on the main thread |
+| of which the relief map | worker (Node) | 1.3 / 1.5 / 2.1 in Rust through WASM, on Umeå | 6.4 / 6.9 / 8–10 in TypeScript, on Umeå |
 | of which surface raster + grass mask | worker (Node) | about 0.7 / 1.8 / 2.6 | 0.9 / 3.1 / 11.5, on the main thread |
 
 `prepareTile` takes about 26 ms of the worker's time per tile, so one worker keeps up with about 35 tiles a second. Tiles are fetched from 450 m away and arrive a few a second at driving speed, so that is plenty.
@@ -201,12 +203,16 @@ BENCH=1 npx vitest run tiles.bench --silent=false
 | `client/src/worldview.ts` | `prepareTile`, `tileInput`, `attachTile`, `discardTile`, `focus` (level of detail), damage entry points |
 | `client/src/render/tileprep.ts` | `prepareTile`, `TileInput`, `PreparedTile`, `tileParts` |
 | `client/src/render/tileworker.ts`, `tile.worker.ts` | The tile worker: its messages, its kept grounds, seams and remeshing |
-| `client/src/render/terrainmesh.ts` | Terrain mesh, levels of detail, relief, cover painting |
+| `client/src/render/terrainmesh.ts` | Levels of detail and cover painting; the terrain mesh and its relief map are `terrain_mesh` and `relief_pixels` in `crates/worldmesh` (through WASM, [QUEST.md](QUEST.md#worldmesh)) |
 | `client/src/render/groundmesh.ts` | `drapedMeshes`: a tile's roads, rails and water |
-| `client/src/render/roads.ts`, `rails.ts`, `watermesh.ts` | Ribbon and water mesh data |
-| `client/src/render/shade.ts` | Height sampling, `GroundShade`, tone |
-| `client/src/render/buildingmesh.ts` | `buildingBuffers`, building colours |
-| `client/src/render/grassmask.ts`, `client/src/sim/surface.ts` | The grass and surface rasters |
+| `client/src/render/groundmesh.ts` → `crates/worldmesh/src/ribbons` | Roads, car parks, rails and ski tracks, made in Rust through WASM (`ribbonsOf`, [QUEST.md](QUEST.md#worldmesh)) |
+| `client/src/render/roads.ts`, `rails.ts`, `watermesh.ts` | The ribbons' types, the track on bridges' decks, and the water meshes' type and shader numbers |
+| `crates/worldmesh/src/water.rs` | The water meshes, for both clients |
+| `client/src/render/shade.ts` | Height sampling and tone |
+| `client/src/render/buildingmesh.ts` | `buildingBuffers` (the Rust's, flattened in and read back), and each building's colours and style for the main thread (`building_styles`) |
+| `crates/worldmesh/src/buildings` | The buildings' meshes and glass, for both clients |
+| `crates/worldmesh/src/lines.rs` | The fences', walls', guard rails' and power lines' meshes, for both clients; `client/src/render/lines.ts` keeps their materials |
+| `crates/worldmesh/src/ground`, `client/src/render/groundrasters.ts` | The ground's rasters (surface, forest stands, gardens, grass, wetness, shore, stones, fray), for both clients; `sim/surface.ts`, `grassmask.ts`, `shore.ts` and `forest.ts` keep the lookups the main thread makes |
 | `client/src/render/world.ts` | `tileGroup`, `buildTile` (prepare and wrap at once, for tests), `rebuildBuildings` |
 | `client/src/sim/carve.ts` | `Shell`: a building's cells, through WASM |
 | `client/src/sim/motor.ts` | `SimMotor` / `ClientSim`: WASM #1 |

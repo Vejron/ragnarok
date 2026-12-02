@@ -368,6 +368,35 @@ fn without(polys: Vec<Poly>, frame: &Frame, [a0, a1, b0, b1]: Rect) -> Vec<Poly>
     out
 }
 
+/// A building's yards (`Building::holes`) from the flat numbers they cross in: for each yard how
+/// many corners it has, then its corners as `x, z` pairs, centimetres.
+pub fn yards_of(flat: &[i32]) -> Vec<Vec<[i32; 2]>> {
+    let mut yards = Vec::new();
+    let mut at = 0;
+    while at < flat.len() {
+        let corners = flat[at].max(0) as usize;
+        let Some(ring) = flat.get(at + 1..at + 1 + 2 * corners) else { break };
+        yards.push(ring.chunks_exact(2).map(|p| [p[0], p[1]]).collect());
+        at += 1 + 2 * corners;
+    }
+    yards
+}
+
+/// `rooms` for the house on `footprint` (`x, z` pairs, centimetres) round `yards`, whose look is `walls`
+/// and `roof`, which is a `kind` (`BUILDING_*`) and whose road lies `front` of it (`Building::front`): its
+/// openings worked out from its walls as the client works them out.
+pub fn rooms_of(footprint: &[i32], yards: &[Vec<[i32; 2]>], walls: &[Tri], roof: &[Tri], kind: u8, front: [i8; 2]) -> Vec<Part> {
+    let mut look = crate::world::Look::default();
+    for t in walls {
+        let base = look.vertices.len() as u32;
+        look.vertices.extend([[t[0], t[1], t[2]], [t[3], t[4], t[5]], [t[6], t[7], t[8]]]);
+        look.triangles.push([base, base + 1, base + 2]);
+    }
+    let windows = crate::windows::openings_round(&look, [0, walls.len() as u32, 0], kind, front, yards);
+    let ring: Vec<[i32; 2]> = footprint.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+    rooms(&ring, yards, walls, roof, &windows, kind)
+}
+
 /// The inside of the house on `footprint` (`[x, z]`, centimetres) round the yards `holes`
 /// (`Building::holes`), whose look is `walls` and `roof`
 /// and whose openings are `windows` (`windows::openings_round`): a ground floor on a plinth, and a

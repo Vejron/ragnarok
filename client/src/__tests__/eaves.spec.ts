@@ -1,11 +1,7 @@
-import { detailTriangles, detailsOf } from '@/render/details'
 import { describe, expect, it } from 'vitest'
 import { Shell, type Tri } from '@/sim/carve'
-import { lookChunk, lookFracture } from '@/render/lookfracture'
-import { EAVE, FASCIA, VERGE, eaveTriangles, eavesOf } from '@/render/eaves'
+import { lookChunk, lookFracture } from '@/render/hurtlook'
 import { buildingBuffers, Surface } from '@/render/buildingmesh'
-import { openingTriangles, openingsOf } from '@/render/windows'
-import { facadeOf } from '@/render/facade'
 import { ROOF_GABLE } from '@/world'
 import type { CollisionMesh } from '@/world'
 
@@ -38,44 +34,6 @@ function gable(): { walls: Tri[]; roof: Tri[] } {
   }
 }
 
-/**
- * Two parts side by side with shed roofs rising towards z = 4 m: the low part (x 0..4) from 3 to 4 m,
- * the high part (x 4..8) from 5 to 6 m, with a step wall between them at x = 4 m.
- */
-function stepped(): { walls: Tri[]; roof: Tri[] } {
-  const D = 400
-  const low = (z: number) => 300 + z / 4
-  const high = (z: number) => 500 + z / 4
-  return {
-    walls: [
-      ...face([[0, 0, 0], [400, 0, 0], [400, low(0), 0], [0, low(0), 0]], [0, 0, -1]),
-      ...face([[0, 0, D], [400, 0, D], [400, low(D), D], [0, low(D), D]], [0, 0, 1]),
-      ...face([[0, 0, 0], [0, 0, D], [0, low(D), D], [0, low(0), 0]], [-1, 0, 0]),
-      ...face([[400, 0, 0], [800, 0, 0], [800, high(0), 0], [400, high(0), 0]], [0, 0, -1]),
-      ...face([[400, 0, D], [800, 0, D], [800, high(D), D], [400, high(D), D]], [0, 0, 1]),
-      ...face([[800, 0, 0], [800, 0, D], [800, high(D), D], [800, high(0), 0]], [1, 0, 0]),
-      // The step, seen from either side.
-      ...face([[400, low(0), 0], [400, low(D), D], [400, high(D), D], [400, high(0), 0]], [-1, 0, 0]),
-      ...face([[400, low(0), 0], [400, low(D), D], [400, high(D), D], [400, high(0), 0]], [1, 0, 0]),
-    ],
-    roof: [...face([[0, low(0), 0], [400, low(0), 0], [400, low(D), D], [0, low(D), D]], [0, 1, 0]), ...face([[400, high(0), 0], [800, high(0), 0], [800, high(D), D], [400, high(D), D]], [0, 1, 0])],
-  }
-}
-
-/** A flat-roofed box 5 × 4 × 3 m. */
-function box(): { walls: Tri[]; roof: Tri[] } {
-  const [W, D, H] = [500, 400, 300]
-  return {
-    walls: [
-      ...face([[0, 0, 0], [W, 0, 0], [W, H, 0], [0, H, 0]], [0, 0, -1]),
-      ...face([[W, 0, 0], [W, 0, D], [W, H, D], [W, H, 0]], [1, 0, 0]),
-      ...face([[W, 0, D], [0, 0, D], [0, H, D], [W, H, D]], [0, 0, 1]),
-      ...face([[0, 0, D], [0, 0, 0], [0, H, 0], [0, H, D]], [-1, 0, 0]),
-    ],
-    roof: face([[0, H, 0], [W, H, 0], [W, H, D], [0, H, D]], [0, 1, 0]),
-  }
-}
-
 function lookOf(tris: Tri[]): CollisionMesh {
   const vertices = new Float32Array(tris.length * 9)
   tris.forEach((t, i) => t.forEach((v, k) => (vertices[i * 9 + k] = v / 100)))
@@ -83,96 +41,6 @@ function lookOf(tris: Tri[]): CollisionMesh {
 }
 
 const rangeOf = ({ walls, roof }: { walls: Tri[]; roof: Tri[] }) => ({ first: 0, walls: walls.length, roof: roof.length })
-
-describe('eavesOf', () => {
-  const house = gable()
-  const strips = eavesOf(lookOf([...house.walls, ...house.roof]), rangeOf(house))
-
-  it('hangs an overhang off every wall of a gabled house: level eaves along the long walls, sloping verges on the gables', () => {
-    expect(strips.length).toBeGreaterThan(0)
-    const outs = new Set(strips.map((s) => `${Math.round(s.out[0])},${Math.round(s.out[2])}`))
-    expect([...outs].sort()).toEqual(['-1,0', '0,-1', '0,1', '1,0'])
-    for (const s of strips) {
-      const eave = Math.abs(s.out[2]) > 0.5
-      if (eave) expect(Math.abs(s.a[1] - s.b[1])).toBeLessThan(1e-6)
-      else expect(Math.abs(s.a[1] - s.b[1])).toBeGreaterThan(0.01)
-    }
-  })
-
-  it('reaches the eave and verge distances past the walls, continuing the roof\'s slope', () => {
-    // The front eave: its outer edge is EAVE out and, with the roof rising 1.5 m over 2 m, 0.3 m lower.
-    const front = strips.filter((s) => s.out[2] < -0.5)
-    for (const s of front) for (const { corners, part } of s.quads) {
-      if (part !== 'top') continue
-      const outer = corners.filter((p) => p[2] < -1e-6)
-      expect(outer).toHaveLength(2)
-      for (const p of outer) {
-        expect(p[2]).toBeCloseTo(-EAVE, 6)
-        expect(p[1]).toBeCloseTo(3 - EAVE * 0.75, 6)
-      }
-    }
-    // A verge: VERGE out past the gable, at the roof's own height there.
-    const verge = strips.filter((s) => s.out[0] < -0.5)
-    expect(verge.length).toBeGreaterThan(0)
-    for (const s of verge) for (const { corners, part } of s.quads) {
-      if (part !== 'top') continue
-      for (const p of corners.filter((p) => p[0] < -1e-6)) {
-        expect(p[0]).toBeCloseTo(-VERGE, 6)
-        // On the roof's own plane: 3 m at the eaves, rising 0.75 a metre to the ridge at z = 2.
-        expect(p[1]).toBeCloseTo(3 + 0.75 * Math.min(p[2], 4 - p[2]), 6)
-      }
-    }
-  })
-
-  it('shares one corner where two edges meet: the ridge\'s end, and the eave and verge at a corner of the house', () => {
-    const corners = new Set<string>()
-    for (const s of strips) for (const { corners: c, part } of s.quads) if (part === 'top') for (const p of c) corners.add(`${p[0].toFixed(4)},${p[1].toFixed(4)},${p[2].toFixed(4)}`)
-    // The ridge end on the left gable goes straight out along the ridge.
-    expect(corners.has(`${(-VERGE).toFixed(4)},${(4.5).toFixed(4)},${(2).toFixed(4)}`)).toBe(true)
-    // The front left corner: out by the verge along x and the eave along z, down the slope accordingly, and no other point out there.
-    expect(corners.has(`${(-VERGE).toFixed(4)},${(3 - EAVE * 0.75).toFixed(4)},${(-EAVE).toFixed(4)}`)).toBe(true)
-    expect([...corners].filter((k) => k.startsWith(`${(-VERGE).toFixed(4)},`) && k.endsWith(`,${(-EAVE).toFixed(4)}`))).toHaveLength(1)
-  })
-
-  it('gives the overhang a fascia down its outer edge and a soffit under it', () => {
-    for (const s of strips) {
-      const parts = s.quads.map((q) => q.part)
-      expect(parts).toContain('fascia')
-      expect(parts).toContain('soffit')
-      const fascia = s.quads.find((q) => q.part === 'fascia')!
-      const ys = fascia.corners.map((p) => p[1])
-      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThanOrEqual(FASCIA - 1e-6)
-      const soffit = s.quads.find((q) => q.part === 'soffit')!
-      // The soffit's inner edge is in the wall's plane.
-      expect(soffit.corners.filter((p) => Math.abs(p[0] * s.out[0] + p[2] * s.out[2] - (s.a[0] * s.out[0] + s.a[2] * s.out[2])) < 1e-6)).toHaveLength(2)
-    }
-    // No cap on a closed outline.
-    expect(strips.some((s) => s.quads.some((q) => q.part === 'cap'))).toBe(false)
-  })
-
-  it('leaves a flat roof flush with its walls', () => {
-    const flat = box()
-    expect(eavesOf(lookOf([...flat.walls, ...flat.roof]), rangeOf(flat))).toEqual([])
-  })
-
-  it('does not hang a lower roof over the step up to a higher one, but hangs the higher one over it', () => {
-    const parts = stepped()
-    const out = eavesOf(lookOf([...parts.walls, ...parts.roof]), rangeOf(parts))
-    const atStep = out.filter((s) => Math.abs(s.a[0] - 4) < 1e-6 && Math.abs(s.b[0] - 4) < 1e-6)
-    expect(atStep.length).toBeGreaterThan(0)
-    for (const s of atStep) {
-      expect(s.a[1]).toBeGreaterThan(4.9)
-      expect(s.out[0]).toBeLessThan(-0.5)
-    }
-    // The strips that end against the step are capped.
-    expect(out.some((s) => s.quads.some((q) => q.part === 'cap'))).toBe(true)
-  })
-
-  it('is the same every time', () => {
-    const again = eavesOf(lookOf([...house.walls, ...house.roof]), rangeOf(house))
-    expect(JSON.stringify(again)).toBe(JSON.stringify(strips))
-  })
-})
 
 describe('a tile\'s buildings with eaves', () => {
   it('draws the overhang with the roof\'s pattern on top and plain boards under and along it', () => {
@@ -186,10 +54,6 @@ describe('a tile\'s buildings with eaves', () => {
       look,
     }
     const buffers = buildingBuffers(tile, 0, new Set())!
-    const strips = eavesOf(look, range)
-    const facade = facadeOf(look, range)
-    const fan = (polys: readonly (readonly unknown[])[]) => polys.reduce((n, poly) => n + poly.length - 2, 0)
-    expect(buffers.indices.length / 3).toBe(2 * (fan(facade.walls) + fan(facade.roof)) + fan(facade.floor) + openingTriangles(openingsOf(look, range)) + eaveTriangles(strips) + detailTriangles(detailsOf(look, range, openingsOf(look, range))))
     // Every vertex outside the walls' box (above the frames) is the overhang: tiles on top, plain elsewhere.
     let top = 0
     let plain = 0
@@ -237,15 +101,16 @@ describe('a hurt house', () => {
       for (let v = 0; v < positions.length / 3; v++) if (custom[v * 4] === Surface.Brick) n++
       return n
     }
-    const chimney = detailsOf(look, range, openingsOf(look, range)).find((q) => q.paint === 'chimney')!
     const whole = lookFracture(look, range, shell, new Set(), new Map(), white, white)
     expect(bricks(whole.positions, whole.custom)).toBe(5 * 6)
+    // The chimney stands on the ridge: the roof cell under its middle, a hair inside the roof.
+    let [cx, cz, n] = [0, 0, 0]
+    for (let v = 0; v < whole.positions.length / 3; v++) if (whole.custom[v * 4] === Surface.Brick) [cx, cz, n] = [cx + whole.positions[v * 3]!, cz + whole.positions[v * 3 + 2]!, n + 1]
     const wall = shell.cellAt(3.0, 1.5, 0.05)
     expect(shell.isRoof(wall)).toBe(false)
     const shot = lookFracture(look, range, shell, new Set([wall]), new Map([[shell.cellAt(1.0, 1.5, 0.05), 10]]), white, white)
     expect(bricks(shot.positions, shot.custom)).toBe(5 * 6)
-    const [ax, ay, az] = chimney.anchor
-    const under = shell.cellAt(ax, ay, az)
+    const under = shell.cellAt(cx / n, 4.35, cz / n)
     const roofless = lookFracture(look, range, shell, new Set([under]), new Map(), white, white)
     expect(bricks(roofless.positions, roofless.custom)).toBe(0)
   })

@@ -130,7 +130,8 @@ import { flatMotor, tileBytes } from './worlds'
 import { Shell, shellOf } from '@/sim/carve'
 import { drawLook, heapRubble } from '@/render/lookjobs'
 import type { LookSource, LookWorker } from '@/render/lookworker'
-import { lookChunk } from '@/render/lookfracture'
+import { hurtBuilding, lookChunk } from '@/render/hurtlook'
+import type { HurtBuilding } from '@/sim/wasm/sim'
 import type { RubbleMemo } from '@/render/shards'
 import { toonMaterial } from '@/render/toon'
 import { buildingTriangleRanges, ROOF_FLAT, type Building } from '@/world'
@@ -456,16 +457,16 @@ describe('a hurt building', () => {
    */
   const heldWorker = () => {
     const waiting: (() => void)[] = []
-    const known = new Map<string, { source: LookSource; shell: Shell; mounds: RubbleMemo }>()
+    const known = new Map<string, { hurt: HurtBuilding; shell: Shell; mounds: RubbleMemo }>()
     const told = (name: string, source: () => LookSource) => {
       if (!known.has(name)) {
         const s = source()
-        known.set(name, { source: s, shell: Shell.ofFlags(s.shell), mounds: new Map() })
+        known.set(name, { hurt: hurtBuilding(s.slice, s.shell), shell: Shell.ofFlags(s.shell), mounds: new Map() })
       }
       return known.get(name)!
     }
     const worker = {
-      draw: (name: string, source: () => LookSource, ask: Parameters<LookWorker['draw']>[2]) => new Promise((resolve) => waiting.push(() => resolve(drawLook(told(name, source).source, told(name, source).shell, ask)))),
+      draw: (name: string, source: () => LookSource, ask: Parameters<LookWorker['draw']>[2]) => new Promise((resolve) => waiting.push(() => resolve(drawLook(told(name, source).hurt, ask)))),
       heap: (name: string, source: () => LookSource, ask: Parameters<LookWorker['heap']>[2]) => new Promise((resolve) => waiting.push(() => resolve(heapRubble(told(name, source).shell, ask, told(name, source).mounds)))),
       dispose: () => {},
     }

@@ -1,0 +1,17 @@
+[package]
+name = "worldmesh"
+version.workspace = true
+edition.workspace = true
+
+# What a streamed-in tile is drawn as, worked out from its file (QUEST.md, phase 2): the terrain's mesh
+# first. The browser runs it as WASM in its tile worker (`crates/sim-wasm`), the Quest client natively,
+# so both draw the same meshes. Plain arrays only: nothing here knows a GPU.
+
+[dependencies]
+# The buildings' windows and rooms, as the server works them out.
+shared.workspace = true
+# The trigonometry, the same on every target and as V8's fdlibm: `f64::cos` is the platform's own.
+libm = "0.2"
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }

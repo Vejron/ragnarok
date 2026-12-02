@@ -1,3 +1,4 @@
+import { forestShares } from './groundrasters'
 import { TREE_BIRCH, TREE_BROADLEAF, TREE_COLUMNAR, TREE_LOWWIDE, TREE_ORNAMENTAL, TREE_PINE, TREE_SPRUCE, type Tree } from '@/world'
 
 /*
@@ -21,8 +22,6 @@ export const STAND_FLOORS = [FLOOR_HEATH, FLOOR_MOSS, FLOOR_LEAF] as const
 
 /** Side of a cell of the forest's grid, metres: a stand is a few crowns across. */
 export const FOREST_CELL = 8
-/** Crown cover in a cell and its neighbours, square metres of crown radius squared, at which the stand is surely what its trees say. */
-const FULL_COVER = 24
 
 /** Which stand (index into `STAND_FLOORS`) each archetype counts toward; a rock, a bush or a flag toward none. */
 const STAND_OF: Record<number, number> = {
@@ -68,71 +67,14 @@ export interface Forest {
 const forests = new WeakMap<Float32Array, Forest>()
 
 /**
- * The stands of the tile at `(x0, z0)`, `size` metres a side, from its `woods` (`woodsOf`). Each
- * tree counts by the area of its crown, in its own cell and the eight about it. Worked out once a
- * tile and kept.
+ * The stands of the tile at `(x0, z0)`, `size` metres a side, from its `woods` (`woodsOf`): each tree
+ * counts by the area of its crown, in its own cell and the eight about it. Made in Rust (`forest_of`
+ * in `crates/worldmesh/src/ground/forest.rs`) once a tile, and kept.
  */
 export function forestOf(woods: Float32Array, x0: number, z0: number, size: number): Forest {
   const made = forests.get(woods)
   if (made) return made
-  const n = Math.max(1, Math.ceil(size / FOREST_CELL))
-  const cover = new Float32Array(n * n * 3)
-  for (let i = 0; i < woods.length; i += WOOD_STRIDE) {
-    const stand = STAND_OF[woods[i + 3]!]
-    if (stand === undefined) continue
-    const column = Math.floor((woods[i]! - x0) / FOREST_CELL), row = Math.floor((woods[i + 1]! - z0) / FOREST_CELL)
-    if (column < 0 || row < 0 || column >= n || row >= n) continue
-    cover[(row * n + column) * 3 + stand]! += woods[i + 2]! ** 2
-  }
-  const shares = new Float32Array(n * n * 3)
-  const sum = [0, 0, 0]
-  for (let row = 0; row < n; row++) {
-    for (let column = 0; column < n; column++) {
-      sum.fill(0)
-      for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
-          const r = row + dr, c = column + dc
-          if (r < 0 || c < 0 || r >= n || c >= n) continue
-          // The cell's own trees count double: the stand is theirs first.
-          const weight = dr === 0 && dc === 0 ? 2 : 1
-          for (let k = 0; k < 3; k++) sum[k]! += cover[(r * n + c) * 3 + k]! * weight
-        }
-      }
-      const total = sum[0]! + sum[1]! + sum[2]!
-      if (total <= 0) continue
-      const sure = Math.min(1, total / FULL_COVER)
-      for (let k = 0; k < 3; k++) shares[(row * n + column) * 3 + k] = (sum[k]! / total) * sure
-    }
-  }
-  const forest = { x0, z0, n, shares }
+  const forest = { x0, z0, n: Math.max(1, Math.ceil(size / FOREST_CELL)), shares: forestShares(woods, x0, z0, size) }
   forests.set(woods, forest)
   return forest
-}
-
-/** The shares of `STAND_FLOORS` at `(x, z)`, between the cells' middles, into `out`. */
-export function standAt(forest: Forest, x: number, z: number, out: [number, number, number]): [number, number, number] {
-  const { n, shares } = forest
-  const u = Math.min(n - 1, Math.max(0, (x - forest.x0) / FOREST_CELL - 0.5)), v = Math.min(n - 1, Math.max(0, (z - forest.z0) / FOREST_CELL - 0.5))
-  const c = Math.min(n - 2, Math.floor(u)), r = Math.min(n - 2, Math.floor(v))
-  if (n < 2) return (out[0] = shares[0]!), (out[1] = shares[1]!), (out[2] = shares[2]!), out
-  const fu = u - c, fv = v - r
-  for (let k = 0; k < 3; k++) {
-    const at = (dc: number, dr: number) => shares[((r + dr) * n + c + dc) * 3 + k]!
-    out[k] = (at(0, 0) * (1 - fu) + at(1, 0) * fu) * (1 - fv) + (at(0, 1) * (1 - fu) + at(1, 1) * fu) * fv
-  }
-  return out
-}
-
-const scratch: [number, number, number] = [0, 0, 0]
-
-/**
- * The floor (`FLOOR_*`) at `(x, z)`: one of the stands there, drawn by `pick` (0 to 1) against their
- * shares, so a mixed stand's floor is a patchwork of its trees' and the line between two stands is not
- * a line.
- */
-export function floorAt(forest: Forest, x: number, z: number, pick: number): number {
-  const shares = standAt(forest, x, z, scratch)
-  let left = pick
-  for (let k = 0; k < 3; k++) if ((left -= shares[k]!) < 0) return STAND_FLOORS[k]!
-  return FLOOR_MIXED
 }

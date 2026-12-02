@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { PROFILE_SCALE, paintProfile, roadRibbons, type Lot } from '@/render/roads'
-import { GroundShade } from '@/render/shade'
-import { MARK_CENTRE, MARK_EDGE, ROAD_MAJOR, ROAD_MINOR, ROAD_PATH, type Road } from '@/world'
+import { PROFILE_SCALE, paintProfile } from '@/render/roads'
+import { ribbonsOf } from '@/render/groundmesh'
+import type { TileGround } from '@/sim/terrain'
+import { COVER_ASPHALT, MARK_CENTRE, MARK_EDGE, ROAD_MAJOR, ROAD_MINOR, ROAD_PATH, type Road } from '@/world'
 
-const flat = () => 2
-const buildRoads = (roads: Road[], border: readonly [number, number, number, number], lots: Lot[] = []) => roadRibbons(roads, new GroundShade(flat, 1, border), border, lots)
+/** A car park's outline: its rings in metres, filled even-odd. */
+type Lot = [number, number][][]
+
+/** Level ground 2 m up, a sample a metre, over the square tile `border`. */
+const flat = (border: readonly [number, number, number, number]): TileGround => {
+  const side = border[2] - border[0] + 1
+  return { x0: border[0], z0: border[1], cell: 1, side, heights: new Float32Array(side * side).fill(2) }
+}
+const buildRoads = (roads: Road[], border: readonly [number, number, number, number], lots: Lot[] = []) =>
+  ribbonsOf({ roads, rails: [], ski: [], cover: lots.map((rings) => ({ kind: COVER_ASPHALT, rings })) } as unknown as Parameters<typeof ribbonsOf>[0], flat(border))
 
 /** The ribbon's vertices' x at its farthest either side, in the cross-section nearest `z`. */
 const sidesAt = (positions: Float32Array, z: number) => {

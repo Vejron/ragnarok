@@ -1,11 +1,12 @@
 import type { TileGround } from '@/sim/terrain'
 import { COVER_ASPHALT, type TileData } from '@/world'
-import { railRibbons } from './rails'
-import { skiRibbons } from './skitrails'
-import { roadRibbons, type Ribbon } from './roads'
-import { GroundShade, heightSampler, type HeightSource } from './shade'
-import { streamBuffers, surfaceBuffers, type WaterBuffers } from './watermesh'
+import type { Ribbon } from './roads'
+import type { WaterBuffers } from './watermesh'
 import { packableTransferables } from './packing'
+import { draped_ribbons, water_meshes } from '@/sim/wasm/sim'
+import { groundsAround } from './terrainmesh'
+import { winter } from './season'
+import type { Terrain } from '@/sim/terrain'
 
 export type { Ribbon, WaterBuffers }
 
@@ -25,33 +26,103 @@ export interface Draped {
 }
 
 /** The roads, rails and water of `tile`, on `ground` and, past its edge, `around`. */
-export function drapedMeshes(tile: DrapedTile, ground: TileGround, around?: HeightSource): Draped {
-  const height = heightSampler(ground, around)
-  return { ribbons: ribbonsOf(tile, ground, around), water: waterBuffers(tile, ground, around, height) }
+export function drapedMeshes(tile: DrapedTile, ground: TileGround, around?: Terrain): Draped {
+  return { ribbons: ribbonsOf(tile, ground, around), water: waterBuffers(tile, ground, around) }
 }
 
-/** The roads', car parks' and rails' ribbons of `tile`, sharing one `GroundShade`. */
-export function ribbonsOf(tile: Pick<DrapedTile, 'roads' | 'rails' | 'ski' | 'cover'>, ground: TileGround, around?: HeightSource): Ribbon[] {
-  // A car park is laid in the roads' asphalt, over its cover's flat colour (`roadRibbons`).
-  const lots = tile.cover.filter((cover) => cover.kind === COVER_ASPHALT).map((cover) => cover.rings)
-  if (tile.roads.length === 0 && tile.rails.length === 0 && tile.ski.length === 0 && lots.length === 0) return []
-  const size = (ground.side - 1) * ground.cell
-  const border = [ground.x0, ground.z0, ground.x0 + size, ground.z0 + size] as const
-  const shade = new GroundShade(heightSampler(ground, around), ground.cell, border)
-  // A road a bridge's deck carries is not on the ground under it.
-  return [...roadRibbons(tile.roads.filter((road) => !road.carried), shade, border, lots), ...railRibbons(tile.rails, shade, border), ...skiRibbons(tile.ski, shade)]
+/**
+ * The lake and river surface and the streams of `tile`, made in Rust (`crates/worldmesh/src/water.rs`,
+ * through the WebAssembly module). Its streams stand on `ground` and, past its edge, the grounds `around`
+ * holds; they are flattened to `[width, n, x, z…]` each.
+ */
+export function waterBuffers(tile: Pick<DrapedTile, 'water' | 'reach' | 'flow' | 'foam' | 'stir' | 'lane' | 'streams'>, ground: TileGround, around?: Terrain): WaterBuffers[] {
+  const streams: number[] = []
+  for (const stream of tile.streams) {
+    streams.push(stream.width, stream.points.length)
+    for (const [x, z] of stream.points) streams.push(x, z)
+  }
+  if (tile.water.length === 0 && streams.length === 0) return []
+  const grounds = streams.length > 0 ? groundsAround(ground, around) : groundsAround(ground)
+  const made = water_meshes(ground.heights, ground.side, ground.x0, ground.z0, ground.cell, around !== undefined, around?.halfExtent ?? 0, around?.tileSize ?? 1, grounds.keys, grounds.origins, grounds.heights, tile.water, tile.reach ?? EMPTY_U8, tile.flow ?? EMPTY_I8, tile.foam ?? EMPTY_U8, tile.stir ?? EMPTY_I8, tile.lane ?? EMPTY_I16, Float64Array.from(streams))
+  try {
+    const out: WaterBuffers[] = []
+    for (let i = 0; i < made.count(); i++) {
+      const buffers: WaterBuffers = { positions: made.takePositions(i), custom: made.takeCustom(i), indices: made.takeIndices(i) }
+      const uvs = made.takeUvs(i)
+      const normals = made.takeNormals(i)
+      const colors = made.takeColors(i)
+      if (uvs) buffers.uvs = uvs
+      if (normals) buffers.normals = normals
+      if (colors) buffers.colors = colors
+      if (made.surface(i)) buffers.surface = true
+      out.push(buffers)
+    }
+    return out
+  } finally {
+    made.free()
+  }
 }
 
-/** The lake and river surface and the streams of `tile`. */
-export function waterBuffers(tile: Pick<DrapedTile, 'water' | 'reach' | 'flow' | 'foam' | 'stir' | 'lane' | 'streams'>, ground: TileGround, around?: HeightSource, height = heightSampler(ground, around)): WaterBuffers[] {
-  const surface = tile.water.length > 0 ? surfaceBuffers(tile.water, ground, tile.reach, tile.flow, tile.foam, tile.stir, tile.lane) : null
-  const streams = tile.streams.length > 0 ? streamBuffers(tile.streams, height) : null
-  return [surface, streams].filter((buffers): buffers is WaterBuffers => buffers !== null)
-}
+const EMPTY_U8 = new Uint8Array()
+const EMPTY_I8 = new Int8Array()
+const EMPTY_I16 = new Int16Array()
 
 /** The arrays of `draped`, so they move to the other thread instead of being copied. */
 export function drapedTransferables(draped: Draped): ArrayBuffer[] {
   const ribbons = draped.ribbons.flatMap(({ buffers }) => packableTransferables(buffers))
   const water = draped.water.flatMap((buffers) => packableTransferables(buffers))
   return [...ribbons, ...water]
+}
+
+const LOOKS = ['plain', 'worn', 'asphalt'] as const
+
+/**
+ * The roads', car parks', rails' and ski tracks' ribbons of `tile`, on `ground` and past its edge on
+ * the grounds `around` holds, made in Rust (`crates/worldmesh/src/ribbons`, through the WebAssembly
+ * module, QUEST.md). A road a bridge's deck carries is not on the ground under it, and the track on a
+ * deck is laid with the deck (`deckRibbons`). The tiles are flattened to lists of numbers for it.
+ */
+export function ribbonsOf(tile: Pick<DrapedTile, 'roads' | 'rails' | 'ski' | 'cover'>, ground: TileGround, around?: Terrain): Ribbon[] {
+  const roads: number[] = []
+  for (const road of tile.roads) {
+    if (road.carried) continue
+    roads.push(road.width, road.kind, road.lanes, road.forward, road.marks, road.along, road.points.length)
+    for (const [x, z] of road.points) roads.push(x, z)
+  }
+  const rails: number[] = []
+  for (const rail of tile.rails) {
+    if (rail.deck) continue
+    rails.push(rail.gauge, rail.kind, rail.points.length)
+    for (const [x, z] of rail.points) rails.push(x, z)
+  }
+  const ski: number[] = []
+  for (const trail of tile.ski) {
+    ski.push(trail.width, trail.points.length)
+    for (const [x, z] of trail.points) ski.push(x, z)
+  }
+  const lots: number[] = []
+  for (const cover of tile.cover) {
+    if (cover.kind !== COVER_ASPHALT) continue
+    lots.push(cover.rings.length)
+    for (const ring of cover.rings) {
+      lots.push(ring.length)
+      for (const [x, z] of ring) lots.push(x, z)
+    }
+  }
+  const grounds = groundsAround(ground, around)
+  const made = draped_ribbons(ground.heights, ground.side, ground.x0, ground.z0, ground.cell, around !== undefined, around?.halfExtent ?? 0, around?.tileSize ?? 1, grounds.keys, grounds.origins, grounds.heights, Float64Array.from(roads), Float64Array.from(rails), Float64Array.from(ski), Float64Array.from(lots), winter)
+  try {
+    const out: Ribbon[] = []
+    for (let i = 0; i < made.count(); i++) {
+      const custom = made.takeCustom(i)
+      const uvs = made.takeUvs(i)
+      const buffers: Ribbon['buffers'] = { positions: made.takePositions(i), normals: made.takeNormals(i), colors: made.takeColors(i), indices: made.takeIndices(i) }
+      if (custom) buffers.custom = custom
+      if (uvs) buffers.uvs = uvs
+      out.push({ buffers, color: made.color(i), look: LOOKS[made.look(i)]!, offset: made.offset(i) })
+    }
+    return out
+  } finally {
+    made.free()
+  }
 }

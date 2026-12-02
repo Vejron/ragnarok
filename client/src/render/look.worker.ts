@@ -1,6 +1,8 @@
 /// <reference lib="webworker" />
 import { Shell } from '@/sim/carve'
+import init, { type HurtBuilding } from '@/sim/wasm/sim'
 import type { RubbleMemo } from './shards'
+import { hurtBuilding } from './hurtlook'
 import { drawLook, heapRubble } from './lookjobs'
 import { transferablesOf, type LookReply, type LookRequest, type LookSource } from './lookworker'
 import { pack } from './packing'
@@ -14,12 +16,21 @@ import { pack } from './packing'
 
 declare const self: DedicatedWorkerGlobalScope
 
-const buildings = new Map<string, { source: LookSource; shell: Shell; mounds: RubbleMemo }>()
+const buildings = new Map<string, { hurt: HurtBuilding; shell: Shell; mounds: RubbleMemo }>()
+/** The WebAssembly module the buildings are redrawn with, loaded once; every request waits for it. */
+const ready = init()
 
-self.onmessage = (event: MessageEvent<LookRequest>) => {
+/** Building `name` as the worker keeps it, told it once: the Rust's hurt building, kept until the worker goes, and its cells. */
+function tell(name: string, source: LookSource) {
+  buildings.get(name)?.hurt.free()
+  buildings.set(name, { hurt: hurtBuilding(source.slice, source.shell), shell: Shell.ofFlags(source.shell), mounds: new Map() })
+}
+
+self.onmessage = async (event: MessageEvent<LookRequest>) => {
   const request = event.data
   try {
-    if (request.source) buildings.set(request.building, { source: request.source, shell: Shell.ofFlags(request.source.shell), mounds: new Map() })
+    await ready
+    if (request.source) tell(request.building, request.source)
     const building = buildings.get(request.building)
     if (!building) throw new Error(`look worker: building ${request.building} was never told`)
     if (request.kind === 'heap') {
@@ -29,7 +40,7 @@ self.onmessage = (event: MessageEvent<LookRequest>) => {
       self.postMessage(reply, transferablesOf(heap))
       return
     }
-    const drawn = drawLook(building.source, building.shell, request.ask)
+    const drawn = drawLook(building.hurt, request.ask)
     pack(drawn)
     for (const section of drawn.sections) pack(section)
     const reply: LookReply = { kind: 'drawn', id: request.id, ...drawn }
