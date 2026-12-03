@@ -656,6 +656,17 @@ pub(crate) fn hull(kind: u8) -> ColliderBuilder {
     ColliderBuilder::convex_hull(&corners).expect("a hull with a nose is not flat")
 }
 
+/// The mass a fresh vehicle of `kind` is given, kilograms: its hull's, as `Physics::add_car` sets it
+/// (its other solids weigh nothing). For the vehicle overview (`docs/VEHICLE-OVERVIEW.md`).
+pub fn hull_mass(kind: u8) -> f32 {
+    let spec = spec(kind);
+    let [hx, hy, hz] = spec.half_extents;
+    if spec.com_drop > 0.0 || heavy(kind) || spec.sweep > 0.0 {
+        return spec.density * 8.0 * hx * hy * hz;
+    }
+    hull(kind).density(spec.density).build().mass()
+}
+
 /// A solid's collision shape.
 pub(crate) trait Collide {
     /// Its shape, grown by `margin` on every side.

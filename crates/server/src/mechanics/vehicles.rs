@@ -13,6 +13,8 @@ use shared::quant::{to_cm, wrap_angle};
 use std::collections::BTreeMap;
 
 pub mod doors;
+#[cfg(test)]
+mod sheet;
 pub use doors::{Stepping, step_byte, stepped_out, stepping};
 
 /// Vehicles the map editor placed, seats, and driving them.

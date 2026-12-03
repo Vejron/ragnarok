@@ -92,7 +92,7 @@ const pwa = VitePWA({
     cleanupOutdatedCaches: true,
     clientsClaim: true,
     navigateFallback: '/index.html',
-    navigateFallbackDenylist: [/^\/(transport|api|worlds|local-certificate-hash|certificate-hash|\.well-known)/, /^\/(settings|editor)/],
+    navigateFallbackDenylist: [/^\/(transport|api|worlds|local-certificate-hash|certificate-hash|\.well-known)/, /^\/(settings|editor|vehicles)/],
     runtimeCaching: [
       // `fetchTile` asks with the manifest's hash in the query, so a cached tile is never stale.
       {

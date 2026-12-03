@@ -93,6 +93,7 @@ The docs are in [docs/](docs/).
 - [VEHICLES-XXVII.md](docs/VEHICLES-XXVII.md): the police van, a Transporter in police white and blue with a light bar, which brings four armed officers for a player with four stars or more
 - [VEHICLES-XXVIII.md](docs/VEHICLES-XXVIII.md): the Strv 122, a Leopard 2 with the Swedish wedge turret at its real size, a driver, a gunner on the 120 mm gun and a commander on a roof machine gun
 - [VEHICLES-XXIX.md](docs/VEHICLES-XXIX.md): the Roadster rebuilt as the Gullwing, a steel eighties wedge with two seats behind glass under gull-wing doors, standing higher off the ground
+- [VEHICLE-OVERVIEW.md](docs/VEHICLE-OVERVIEW.md): `/vehicles/index.html`, linked from the settings page, one page with every vehicle by archetype, its picture and its numbers (weapons, armour, health, speed, mass), generated from the Rust tables
 - [VR.md](docs/VR.md): the game in a VR headset through WebXR on WebGPU, to pilot a Titan with your own hands; built but not yet run on a headset
 - [QUEST.md](docs/QUEST.md): a native client for the Quest 3 next to the browser's, on Vulkan and OpenXR: the plan, and its network and prediction (`client-core`), which already joins a real server
 - [CHURCHES.md](docs/CHURCHES.md): churches get a roof fit, windows, a door and colours of their own: one steep gable down the nave with the sacristy roofed lower, tall round-headed windows, and one open hall inside

@@ -1,0 +1,936 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ragnarok Vehicles</title>
+<style>
+:root {
+  --bg: #f4f2ec; --panel: #fffdf8; --ink: #1d1f1c; --dim: #6b6d66; --line: #dedad0; --accent: #5b6440; --accent-ink: #fff;
+  --pic: linear-gradient(160deg, #e9e6dc, #d9d5c8); --hull: #b9b4a5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161714; --panel: #1f201c; --ink: #e9e7e0; --dim: #9a9b92; --line: #33352f; --accent: #a3ad7e; --accent-ink: #161714;
+    --pic: linear-gradient(160deg, #2a2c26, #1d1e1a); --hull: #4a4c43;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161714; --panel: #1f201c; --ink: #e9e7e0; --dim: #9a9b92; --line: #33352f; --accent: #a3ad7e; --accent-ink: #161714;
+  --pic: linear-gradient(160deg, #2a2c26, #1d1e1a); --hull: #4a4c43;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.top { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.top .inner { max-width: 1400px; margin: 0 auto; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+h1 { margin: 0; font-size: 20px; letter-spacing: .02em; }
+.back { color: var(--dim); font-size: 13px; text-decoration: none; }
+.back:hover { color: var(--ink); }
+nav { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+nav a { color: var(--ink); text-decoration: none; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; background: var(--panel); }
+nav a:hover { border-color: var(--accent); }
+input[type=search] { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; width: 220px; max-width: 100%; }
+main { max-width: 1400px; margin: 0 auto; padding: 8px 16px 48px; }
+section { scroll-margin-top: 110px; }
+h2 { font-size: 22px; margin: 32px 0 12px; display: flex; align-items: baseline; gap: 8px; }
+.count { font-size: 13px; color: var(--dim); font-weight: 500; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; scroll-margin-top: 110px; }
+.pic { background: var(--pic); aspect-ratio: 16 / 9; }
+.pic img, .pic svg { width: 100%; height: 100%; display: block; object-fit: contain; }
+.pic .hull { fill: var(--hull); }
+.pic text { fill: var(--dim); font-size: 20px; }
+.body { padding: 14px 16px 10px; }
+.body header { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+h3 { margin: 0; font-size: 19px; }
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); white-space: nowrap; }
+.arms { margin: 2px 0 10px; color: var(--dim); font-size: 13px; }
+.keys { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.keys li { border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; text-align: center; }
+.keys b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+.keys span { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
+details { border-top: 1px solid var(--line); }
+summary { cursor: pointer; padding: 8px 0; font-weight: 600; font-size: 14px; }
+details[open] summary { padding-bottom: 4px; }
+details > :last-child { margin-bottom: 12px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; vertical-align: top; padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); }
+thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); font-weight: 600; }
+tbody th { font-weight: 600; min-width: 110px; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dim { color: var(--dim); font-weight: 400; font-size: 12px; }
+h4 { margin: 10px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+.chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.chips li { border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 4px 0 12px; font-size: 13px; }
+dt { color: var(--dim); }
+dd { margin: 0; overflow-wrap: anywhere; }
+.weapon h4 { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--ink); margin: 8px 0 2px; }
+.weapon + .weapon { border-top: 1px dashed var(--line); }
+.note { font-size: 13px; color: var(--dim); margin: 4px 0 12px; }
+footer { overflow-wrap: anywhere; max-width: 1400px; margin: 0 auto; padding: 0 16px 32px; color: var(--dim); font-size: 12px; }
+.hidden { display: none; }
+@media (max-width: 720px) {
+  nav { flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  nav a { white-space: nowrap; }
+  input[type=search] { width: 100%; }
+}
+@media (max-width: 520px) {
+  .keys b { font-size: 14px; }
+  .keys span { font-size: 10px; }
+}
+</style>
+</head>
+<body>
+<div class="top"><div class="inner">
+  <h1>Ragnarok vehicles</h1>
+  <a class="back" href="../settings.html">Settings</a>
+  <nav><a href="#civilian-cars">Civilian cars</a><a href="#service-utility">Service &amp; utility</a><a href="#snow">Snow</a><a href="#light-armed">Light armed</a><a href="#armour">Armour</a><a href="#guns">Guns</a><a href="#aircraft">Aircraft</a><a href="#boats">Boats</a><a href="#walkers">Walkers</a><a href="#drones-missiles">Drones &amp; missiles</a></nav>
+  <input type="search" id="filter" placeholder="Filter by name or weapon…" aria-label="Filter vehicles">
+</div></div>
+<main>
+<section id="civilian-cars"><h2>Civilian cars <span class="count">12</span></h2><div class="grid"><article class="card" id="saab_900" data-name="saab 900 turbo saab_900 civilian cars no mounted weapons">
+  <div class="pic"><img src="img/saab_900.webp" alt="Saab 900 Turbo" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Saab 900 Turbo</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>173</b><span>km/h</span></li>
+      <li><b>1.2 t</b><span>mass</span></li>
+      <li><b>4</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>173 km/h <span class="dim">48 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>10 kN, front-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.7 m × 1.7 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.2 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>4</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="saab_9000" data-name="saab 9000 saab_9000 civilian cars no mounted weapons">
+  <div class="pic"><img src="img/saab_9000.webp" alt="Saab 9000" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Saab 9000</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>162</b><span>km/h</span></li>
+      <li><b>1.4 t</b><span>mass</span></li>
+      <li><b>5</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>162 km/h <span class="dim">45 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>11.5 kN, front-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.6 m × 1.8 m × 0.7 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.4 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>5</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="volvo_240" data-name="volvo 240 volvo_240 civilian cars no mounted weapons">
+  <div class="pic"><img src="img/volvo_240.webp" alt="Volvo 240" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Volvo 240</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>130</b><span>km/h</span></li>
+      <li><b>1.5 t</b><span>mass</span></li>
+      <li><b>5</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>130 km/h <span class="dim">36 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>7.3 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.8 m × 1.7 m × 0.7 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.5 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>5</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="volvo_740" data-name="volvo 740 volvo_740 civilian cars no mounted weapons">
+  <div class="pic"><img src="img/volvo_740.webp" alt="Volvo 740" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Volvo 740</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>144</b><span>km/h</span></li>
+      <li><b>1.4 t</b><span>mass</span></li>
+      <li><b>5</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>144 km/h <span class="dim">40 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>9.1 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.8 m × 1.8 m × 0.7 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.4 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>5</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="gti" data-name="golf gti gti civilian cars no mounted weapons">
+  <div class="pic"><img src="img/gti.webp" alt="Golf GTI" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Golf GTI</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>158</b><span>km/h</span></li>
+      <li><b>952 kg</b><span>mass</span></li>
+      <li><b>4</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>158 km/h <span class="dim">44 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>10 kN, front-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4 m × 1.7 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>952 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>4</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="kadett" data-name="opel kadett kadett civilian cars no mounted weapons">
+  <div class="pic"><img src="img/kadett.webp" alt="Opel Kadett" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Opel Kadett</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>137</b><span>km/h</span></li>
+      <li><b>948 kg</b><span>mass</span></li>
+      <li><b>5</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>137 km/h <span class="dim">38 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>6.7 kN, front-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4 m × 1.7 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>948 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>5</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="sports" data-name="opel manta sports civilian cars no mounted weapons">
+  <div class="pic"><img src="img/sports.webp" alt="Opel Manta" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Opel Manta</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>166</b><span>km/h</span></li>
+      <li><b>1.1 t</b><span>mass</span></li>
+      <li><b>4</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>166 km/h <span class="dim">46 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>12.6 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>480 s of running</dd><dt>Size</dt><dd>4.4 m × 1.7 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.1 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>4</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="omega" data-name="opel omega omega civilian cars no mounted weapons">
+  <div class="pic"><img src="img/omega.webp" alt="Opel Omega" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Opel Omega</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>151</b><span>km/h</span></li>
+      <li><b>1.3 t</b><span>mass</span></li>
+      <li><b>5</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>151 km/h <span class="dim">42 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>9.5 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.7 m × 1.8 m × 0.7 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.3 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>5</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="sierra" data-name="ford sierra sierra civilian cars no mounted weapons">
+  <div class="pic"><img src="img/sierra.webp" alt="Ford Sierra" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Ford Sierra</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>144</b><span>km/h</span></li>
+      <li><b>1.1 t</b><span>mass</span></li>
+      <li><b>5</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>144 km/h <span class="dim">40 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>7.5 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.4 m × 1.7 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.1 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>5</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="escort" data-name="ford escort escort civilian cars no mounted weapons">
+  <div class="pic"><img src="img/escort.webp" alt="Ford Escort" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Ford Escort</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>126</b><span>km/h</span></li>
+      <li><b>901 kg</b><span>mass</span></li>
+      <li><b>5</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>126 km/h <span class="dim">35 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>5 kN, front-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4 m × 1.6 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>901 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>5</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="roadster" data-name="gullwing roadster civilian cars no mounted weapons">
+  <div class="pic"><img src="img/roadster.webp" alt="Gullwing" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Gullwing</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>223</b><span>km/h</span></li>
+      <li><b>1 t</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>223 km/h <span class="dim">62 m/s</span></dd><dt>Engine</dt><dd>18 kN, all-wheel drive</dd><dt>Fuel</dt><dd>480 s of running</dd><dt>Size</dt><dd>4.4 m × 1.9 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="epa" data-name="epa traktor epa civilian cars no mounted weapons">
+  <div class="pic"><img src="img/epa.webp" alt="EPA traktor" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>EPA traktor</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>30</b><span>km/h</span></li>
+      <li><b>1.3 t</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>30 km/h <span class="dim">8.3 m/s</span></dd><dt>Engine</dt><dd>8 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.8 m × 1.7 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.3 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article></div></section>
+<section id="service-utility"><h2>Service &amp; utility <span class="count">6</span></h2><div class="grid"><article class="card" id="transporter" data-name="vw transporter transporter service &amp; utility no mounted weapons">
+  <div class="pic"><img src="img/transporter.webp" alt="VW Transporter" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>VW Transporter</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>108</b><span>km/h</span></li>
+      <li><b>1.6 t</b><span>mass</span></li>
+      <li><b>7</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>108 km/h <span class="dim">30 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>6.4 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.5 m × 1.8 m × 1 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.6 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>7</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="bus" data-name="bus bus service &amp; utility no mounted weapons">
+  <div class="pic"><img src="img/bus.webp" alt="Bus" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Bus</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>200</b><span>HP</span></li>
+      <li><b>58</b><span>km/h</span></li>
+      <li><b>12 t</b><span>mass</span></li>
+      <li><b>13</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>160 hp</b></li><li>Fuel <b>120 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>58 km/h <span class="dim">16 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>42 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>840 s of running</dd><dt>Size</dt><dd>12 m × 2.5 m × 1 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>12 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>13</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>200 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="police_car" data-name="police car police_car service &amp; utility no mounted weapons">
+  <div class="pic"><img src="img/police_car.webp" alt="Police car" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Police car</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>149</b><span>km/h</span></li>
+      <li><b>1.5 t</b><span>mass</span></li>
+      <li><b>5</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>149 km/h <span class="dim">41.5 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>7.3 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.8 m × 1.7 m × 0.7 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.5 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>5</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="police_van" data-name="police van police_van service &amp; utility no mounted weapons">
+  <div class="pic"><img src="img/police_van.webp" alt="Police van" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Police van</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>122</b><span>km/h</span></li>
+      <li><b>1.6 t</b><span>mass</span></li>
+      <li><b>7</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>122 km/h <span class="dim">34 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>6.4 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.5 m × 1.8 m × 1 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.6 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>7</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="ambulance" data-name="ambulance ambulance service &amp; utility no mounted weapons">
+  <div class="pic"><img src="img/ambulance.webp" alt="Ambulance" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Ambulance</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>122</b><span>km/h</span></li>
+      <li><b>1.6 t</b><span>mass</span></li>
+      <li><b>7</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>122 km/h <span class="dim">34 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>6.4 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.5 m × 1.8 m × 1 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.6 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>7</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="golf_cart" data-name="golf cart golf_cart service &amp; utility no mounted weapons">
+  <div class="pic"><img src="img/golf_cart.webp" alt="Golf cart" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Golf cart</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>70</b><span>HP</span></li>
+      <li><b>43</b><span>km/h</span></li>
+      <li><b>452 kg</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>60 hp</b></li><li>Fuel <b>60 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>43 km/h <span class="dim">12 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>3 kN, rear-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>2.4 m × 1.2 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>452 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>70 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article></div></section>
+<section id="snow"><h2>Snow <span class="count">2</span></h2><div class="grid"><article class="card" id="snowmobile" data-name="snowmobile snowmobile snow no mounted weapons">
+  <div class="pic"><img src="img/snowmobile.webp" alt="Snowmobile" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Snowmobile</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>80</b><span>HP</span></li>
+      <li><b>72</b><span>km/h</span></li>
+      <li><b>422 kg</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>90 hp</b></li><li>Fuel <b>70 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>72 km/h <span class="dim">20 m/s</span></dd><dt>Boost</dt><dd>×1.35 speed</dd><dt>Engine</dt><dd>16 kN, all-wheel drive</dd><dt>Fuel</dt><dd>420 s of running</dd><dt>Size</dt><dd>3.2 m × 1.1 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>422 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>80 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="snowracer" data-name="snowracer snowracer snow no mounted weapons">
+  <div class="pic"><img src="img/snowracer.webp" alt="Snowracer" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Snowracer</h3><span class="tag">Runners</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>255</b><span>HP</span></li>
+      <li><b>22</b><span>km/h</span></li>
+      <li><b>149 kg</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Runners</dd><dt>Top speed</dt><dd>22 km/h <span class="dim">6 m/s</span></dd><dt>Size</dt><dd>1.5 m × 0.6 m × 0.3 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>149 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>255 hp</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article></div></section>
+<section id="light-armed"><h2>Light armed <span class="count">2</span></h2><div class="grid"><article class="card" id="jeep" data-name="ford bronco jeep light armed no mounted weapons">
+  <div class="pic"><img src="img/jeep.webp" alt="Ford Bronco" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Ford Bronco</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>115</b><span>km/h</span></li>
+      <li><b>1.3 t</b><span>mass</span></li>
+      <li><b>4</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>120 hp</b></li><li>Fuel <b>100 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>115 km/h <span class="dim">32 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>10 kN, all-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>3.9 m × 2 m × 0.8 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1.3 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>4</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>100 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="technical" data-name="technical technical light armed machine gun">
+  <div class="pic"><img src="img/technical.webp" alt="Technical" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Technical</h3><span class="tag">Wheels</span></header>
+    <p class="arms">Machine gun</p>
+    <ul class="keys">
+      <li><b>130</b><span>HP</span></li>
+      <li><b>108</b><span>km/h</span></li>
+      <li><b>2 t</b><span>mass</span></li>
+      <li><b>3</b><span>seats</span></li>
+      <li><b>6</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Machine gun <span class="dim">Roof gunner (seat 2)</span></h4><dl><dt>Rate</dt><dd>240 rpm</dd><dt>Damage</dt><dd>40 <span class="dim">soldier</span> · 10 <span class="dim">vehicle</span> · 20 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>30→18 mm @ 300 m <span class="dim">ball, 14.5 mm</span></dd><dt>Range</dt><dd>300 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>360°; elev -17° to 52°</dd><dt>Notes</dt><dd>jams after 9 rounds · needs breech intact</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">receiver</th><td>solid 0</td><td>all</td><td class="num">6 mm</td><td class="dim">ricochet &gt; 75°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>130 hp</b></li><li>Fuel <b>100 hp</b></li><li>Breech <b>60 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>108 km/h <span class="dim">30 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>13 kN, all-wheel drive</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>4.9 m × 1.9 m × 0.8 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>2 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>3</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>130 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article></div></section>
+<section id="armour"><h2>Armour <span class="count">6</span></h2><div class="grid"><article class="card" id="tank" data-name="tank tank armour main gun, machine gun, smoke dischargers">
+  <div class="pic"><img src="img/tank.webp" alt="Tank" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Tank</h3><span class="tag">Tracks</span></header>
+    <p class="arms">Main gun, Machine gun, Smoke dischargers</p>
+    <ul class="keys">
+      <li><b>250</b><span>HP</span></li>
+      <li><b>43</b><span>km/h</span></li>
+      <li><b>13.5 t</b><span>mass</span></li>
+      <li><b>3</b><span>seats</span></li>
+      <li><b>60</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Main gun <span class="dim">Gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>40 rpm</dd><dt>Damage</dt><dd>AP shell: 70 <span class="dim">within 3 m</span><br>HE shell: 125 <span class="dim">within 7 m</span></dd><dt>Penetration</dt><dd>90 mm <span class="dim">AP, 75 mm</span><br>15 mm <span class="dim">HE, 75 mm</span></dd><dt>Range</dt><dd>~840 m <span class="dim">(140 m/s)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Turret, 360° at 80°/s; elev -7° to 29°</dd><dt>Notes</dt><dd>ammo: AP shell / HE shell · needs turret on, breech intact · gun sight</dd></dl></div><div class="weapon"><h4>Machine gun <span class="dim">Roof gunner (seat 2)</span></h4><dl><dt>Rate</dt><dd>600 rpm</dd><dt>Damage</dt><dd>16 <span class="dim">soldier</span> · 4 <span class="dim">vehicle</span> · 8 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>20→12 mm @ 300 m <span class="dim">ball, 12.7 mm</span></dd><dt>Range</dt><dd>300 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>±90° of turret; elev -14° to 52°</dd><dt>Notes</dt><dd>jams after 25 rounds · needs turret on</dd></dl></div><div class="weapon"><h4>Smoke dischargers <span class="dim">Gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>20 rpm</dd><dt>Ammo</dt><dd>2 <span class="dim">reloads 60 s</span></dd><dt>Aim</dt><dd>Fixed forward</dd><dt>Notes</dt><dd>4 per salvo · needs turret on</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">driver's visor</th><td>hull</td><td>Top</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">gunner's sight</th><td>turret</td><td>Front</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">mantlet</th><td>turret</td><td>Front</td><td class="num">60 mm</td><td class="dim">ricochet &gt; 72°</td></tr><tr><th scope="row">turret front</th><td>turret</td><td>Front</td><td class="num">50 mm</td><td class="dim">ricochet &gt; 68°</td></tr><tr><th scope="row">turret roof</th><td>turret</td><td>Top</td><td class="num">12 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">turret side</th><td>turret</td><td>all</td><td class="num">30 mm</td><td class="dim">ricochet &gt; 68°</td></tr><tr><th scope="row">engine grille</th><td>hull</td><td>Top</td><td class="num">10 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">glacis</th><td>hull</td><td>Top</td><td class="num">32 mm</td><td class="dim">ricochet &gt; 70°</td></tr><tr><th scope="row">lower front</th><td>hull</td><td>Front</td><td class="num">45 mm</td><td class="dim">ricochet &gt; 70°</td></tr><tr><th scope="row">hull side</th><td>hull</td><td>Side</td><td class="num">30 mm</td><td class="dim">ricochet &gt; 74°</td></tr><tr><th scope="row">hull rear</th><td>hull</td><td>Back</td><td class="num">20 mm</td><td class="dim">ricochet &gt; 78°</td></tr><tr><th scope="row">hull roof</th><td>hull</td><td>Top</td><td class="num">12 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">belly</th><td>hull</td><td>Belly</td><td class="num">10 mm</td><td class="dim">ricochet &gt; 80°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Left track <b>60 hp</b></li><li>Right track <b>60 hp</b></li><li>Engine <b>90 hp</b></li><li>Fuel <b>60 hp</b></li><li>Transmission <b>90 hp</b></li><li>Ammo <b>80 hp</b></li><li>Crew (seat 0) <b></b></li><li>Breech <span class="dim">(turret)</span> <b>70 hp</b></li><li>Crew (seat 1) <span class="dim">(turret)</span> <b></b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Tracks</dd><dt>Top speed</dt><dd>43 km/h <span class="dim">12 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Pivot turn</dt><dd>63°/s</dd><dt>Fuel</dt><dd>540 s of running</dd><dt>Size</dt><dd>7.6 m × 3.4 m × 1.3 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>13.5 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>3</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>250 hp</dd><dt>Turret</dt><dd>90 hp <span class="dim">before it is blown off</span></dd></dl></details>
+  </div>
+</article>
+<article class="card" id="strv122" data-name="strv 122 strv122 armour main gun, machine gun, smoke dischargers">
+  <div class="pic"><img src="img/strv122.webp" alt="Strv 122" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Strv 122</h3><span class="tag">Tracks</span></header>
+    <p class="arms">Main gun, Machine gun, Smoke dischargers</p>
+    <ul class="keys">
+      <li><b>255</b><span>HP</span></li>
+      <li><b>61</b><span>km/h</span></li>
+      <li><b>20.7 t</b><span>mass</span></li>
+      <li><b>3</b><span>seats</span></li>
+      <li><b>120</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Main gun <span class="dim">Gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>40 rpm</dd><dt>Damage</dt><dd>AP shell: 70 <span class="dim">within 3 m</span><br>HE shell: 125 <span class="dim">within 7 m</span></dd><dt>Penetration</dt><dd>90 mm <span class="dim">AP, 75 mm</span><br>15 mm <span class="dim">HE, 75 mm</span></dd><dt>Range</dt><dd>~840 m <span class="dim">(140 m/s)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Turret, 360° at 86°/s; elev -9° to 19°</dd><dt>Notes</dt><dd>ammo: AP shell / HE shell · needs turret on, breech intact · gun sight</dd></dl></div><div class="weapon"><h4>Machine gun <span class="dim">Roof gunner (seat 2)</span></h4><dl><dt>Rate</dt><dd>720 rpm</dd><dt>Damage</dt><dd>12 <span class="dim">soldier</span> · 3 <span class="dim">vehicle</span> · 6 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>14→8 mm @ 300 m <span class="dim">ball, 7.6 mm</span></dd><dt>Range</dt><dd>300 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>±90° of turret; elev -11° to 52°</dd><dt>Notes</dt><dd>jams after 26 rounds · needs turret on</dd></dl></div><div class="weapon"><h4>Smoke dischargers <span class="dim">Gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>20 rpm</dd><dt>Ammo</dt><dd>2 <span class="dim">reloads 60 s</span></dd><dt>Aim</dt><dd>Fixed forward</dd><dt>Notes</dt><dd>4 per salvo · needs turret on</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">driver's periscope</th><td>hull</td><td>Top</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">gunner's sight</th><td>turret</td><td>Front</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">mantlet</th><td>turret</td><td>Front</td><td class="num">100 mm</td><td class="dim">ricochet &gt; 72°</td></tr><tr><th scope="row">turret front</th><td>turret</td><td>Front</td><td class="num">120 mm</td><td class="dim">ricochet &gt; 68°, 20° slope</td></tr><tr><th scope="row">turret roof</th><td>turret</td><td>Top</td><td class="num">15 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">turret side</th><td>turret</td><td>all</td><td class="num">45 mm</td><td class="dim">ricochet &gt; 70°</td></tr><tr><th scope="row">engine deck</th><td>hull</td><td>Top</td><td class="num">12 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">glacis</th><td>hull</td><td>Top</td><td class="num">80 mm</td><td class="dim">ricochet &gt; 76°</td></tr><tr><th scope="row">lower front</th><td>hull</td><td>Front</td><td class="num">60 mm</td><td class="dim">ricochet &gt; 70°</td></tr><tr><th scope="row">hull side</th><td>hull</td><td>Side</td><td class="num">40 mm</td><td class="dim">ricochet &gt; 74°</td></tr><tr><th scope="row">hull rear</th><td>hull</td><td>Back</td><td class="num">25 mm</td><td class="dim">ricochet &gt; 78°</td></tr><tr><th scope="row">hull roof</th><td>hull</td><td>Top</td><td class="num">15 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">belly</th><td>hull</td><td>Belly</td><td class="num">15 mm</td><td class="dim">ricochet &gt; 80°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Left track <b>70 hp</b></li><li>Right track <b>70 hp</b></li><li>Engine <b>100 hp</b></li><li>Transmission <b>100 hp</b></li><li>Fuel <b>70 hp</b></li><li>Ammo <b>90 hp</b></li><li>Crew (seat 0) <b></b></li><li>Breech <span class="dim">(turret)</span> <b>80 hp</b></li><li>Crew (seat 1) <span class="dim">(turret)</span> <b></b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Tracks</dd><dt>Top speed</dt><dd>61 km/h <span class="dim">17 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Pivot turn</dt><dd>57°/s</dd><dt>Fuel</dt><dd>540 s of running</dd><dt>Size</dt><dd>7.7 m × 3.5 m × 1.4 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>20.7 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>3</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>255 hp</dd><dt>Turret</dt><dd>90 hp <span class="dim">before it is blown off</span></dd></dl></details>
+  </div>
+</article>
+<article class="card" id="strv" data-name="strv s strv armour main gun, smoke dischargers">
+  <div class="pic"><img src="img/strv.webp" alt="Strv S" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Strv S</h3><span class="tag">Tracks</span></header>
+    <p class="arms">Main gun, Smoke dischargers</p>
+    <ul class="keys">
+      <li><b>220</b><span>HP</span></li>
+      <li><b>58</b><span>km/h</span></li>
+      <li><b>12.6 t</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>40</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Main gun <span class="dim">Crew</span></h4><dl><dt>Rate</dt><dd>40 rpm</dd><dt>Damage</dt><dd>AP shell: 70 <span class="dim">within 3 m</span><br>HE shell: 125 <span class="dim">within 7 m</span></dd><dt>Penetration</dt><dd>90 mm <span class="dim">AP, 75 mm</span><br>15 mm <span class="dim">HE, 75 mm</span></dd><dt>Range</dt><dd>~840 m <span class="dim">(140 m/s)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Hull-laid; elev -9° to 17°</dd><dt>Notes</dt><dd>ammo: AP shell / HE shell · needs breech intact</dd></dl></div><div class="weapon"><h4>Smoke dischargers <span class="dim">Crew</span></h4><dl><dt>Rate</dt><dd>20 rpm</dd><dt>Ammo</dt><dd>2 <span class="dim">reloads 60 s</span></dd><dt>Aim</dt><dd>Fixed forward</dd><dt>Notes</dt><dd>4 per salvo</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">periscope</th><td>hull</td><td>Top</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">glacis</th><td>hull</td><td>Top</td><td class="num">40 mm</td><td class="dim">ricochet &gt; 68°</td></tr><tr><th scope="row">engine deck</th><td>hull</td><td>Top</td><td class="num">8 mm</td><td class="dim">ricochet &gt; 78°</td></tr><tr><th scope="row">lower front</th><td>hull</td><td>Belly</td><td class="num">40 mm</td><td class="dim">ricochet &gt; 54°</td></tr><tr><th scope="row">hull side</th><td>hull</td><td>Side</td><td class="num">25 mm</td><td class="dim">ricochet &gt; 72°</td></tr><tr><th scope="row">hull rear</th><td>hull</td><td>Back</td><td class="num">20 mm</td><td class="dim">ricochet &gt; 75°</td></tr><tr><th scope="row">hull roof</th><td>hull</td><td>Top</td><td class="num">12 mm</td><td class="dim">ricochet &gt; 78°</td></tr><tr><th scope="row">belly</th><td>hull</td><td>Belly</td><td class="num">10 mm</td><td class="dim">ricochet &gt; 78°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Left track <b>60 hp</b></li><li>Right track <b>60 hp</b></li><li>Engine <b>90 hp</b></li><li>Transmission <b>90 hp</b></li><li>Fuel <b>60 hp</b></li><li>Ammo <b>80 hp</b></li><li>Breech <b>70 hp</b></li><li>Crew (seat 0) <b></b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Tracks</dd><dt>Top speed</dt><dd>58 km/h <span class="dim">16 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Pivot turn</dt><dd>86°/s</dd><dt>Fuel</dt><dd>540 s of running</dd><dt>Size</dt><dd>7 m × 3.4 m × 1.4 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>12.6 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>220 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="strf" data-name="strf 90 strf armour autocannon">
+  <div class="pic"><img src="img/strf.webp" alt="Strf 90" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Strf 90</h3><span class="tag">Tracks</span></header>
+    <p class="arms">Autocannon</p>
+    <ul class="keys">
+      <li><b>180</b><span>HP</span></li>
+      <li><b>68</b><span>km/h</span></li>
+      <li><b>13.8 t</b><span>mass</span></li>
+      <li><b>4</b><span>seats</span></li>
+      <li><b>30</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Autocannon <span class="dim">Gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>300 rpm</dd><dt>Damage</dt><dd>Autocannon AP: 35 <span class="dim">within 1.5 m</span><br>Autocannon HE: 42 <span class="dim">within 2.3 m</span></dd><dt>Penetration</dt><dd>45→35 mm @ 1 m <span class="dim">AP, 40 mm</span><br>20 mm <span class="dim">HE, 20 mm</span></dd><dt>Range</dt><dd>~840 m <span class="dim">(140 m/s)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Turret, 360° at 115°/s; elev -8° to 49°</dd><dt>Notes</dt><dd>ammo: Autocannon AP / Autocannon HE · jams after 12 rounds · needs turret on, breech intact · gun sight</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">driver's periscope</th><td>hull</td><td>Top</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">gunner's sight</th><td>turret</td><td>Front</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">turret front</th><td>turret</td><td>Front</td><td class="num">30 mm</td><td class="dim">ricochet &gt; 68°, 15° slope</td></tr><tr><th scope="row">turret roof</th><td>turret</td><td>Top</td><td class="num">10 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">turret side</th><td>turret</td><td>all</td><td class="num">20 mm</td><td class="dim">ricochet &gt; 70°</td></tr><tr><th scope="row">engine cover</th><td>hull</td><td>Top</td><td class="num">8 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">lower front</th><td>hull</td><td>Front</td><td class="num">30 mm</td><td class="dim">ricochet &gt; 64°</td></tr><tr><th scope="row">hull side</th><td>hull</td><td>Side</td><td class="num">18 mm</td><td class="dim">ricochet &gt; 74°</td></tr><tr><th scope="row">rear ramp</th><td>hull</td><td>Back</td><td class="num">10 mm</td><td class="dim">ricochet &gt; 78°</td></tr><tr><th scope="row">hull roof</th><td>hull</td><td>Top</td><td class="num">10 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">belly</th><td>hull</td><td>Belly</td><td class="num">8 mm</td><td class="dim">ricochet &gt; 80°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Left track <b>50 hp</b></li><li>Right track <b>50 hp</b></li><li>Engine <b>80 hp</b></li><li>Transmission <b>80 hp</b></li><li>Fuel <b>50 hp</b></li><li>Ammo <b>70 hp</b></li><li>Crew (seat 0) <b></b></li><li>Breech <span class="dim">(turret)</span> <b>60 hp</b></li><li>Crew (seat 1) <span class="dim">(turret)</span> <b></b></li><li>Crew (seat 2) <b></b></li><li>Crew (seat 3) <b></b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Tracks</dd><dt>Top speed</dt><dd>68 km/h <span class="dim">19 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Pivot turn</dt><dd>80°/s</dd><dt>Fuel</dt><dd>540 s of running</dd><dt>Size</dt><dd>6.6 m × 3.2 m × 1.3 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>13.8 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>4</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>180 hp</dd><dt>Turret</dt><dd>90 hp <span class="dim">before it is blown off</span></dd></dl></details>
+  </div>
+</article>
+<article class="card" id="pbv" data-name="pbv 302 pbv armour autocannon">
+  <div class="pic"><img src="img/pbv.webp" alt="Pbv 302" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Pbv 302</h3><span class="tag">Tracks</span></header>
+    <p class="arms">Autocannon</p>
+    <ul class="keys">
+      <li><b>150</b><span>HP</span></li>
+      <li><b>66</b><span>km/h</span></li>
+      <li><b>14 t</b><span>mass</span></li>
+      <li><b>4</b><span>seats</span></li>
+      <li><b>23</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Autocannon <span class="dim">Gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>600 rpm</dd><dt>Damage</dt><dd>45 <span class="dim">soldier</span> · 10 <span class="dim">vehicle</span> · 20 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>28→16 mm @ 400 m <span class="dim">ball, 20 mm</span></dd><dt>Range</dt><dd>400 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Turret, 360° at 103°/s; elev -10° to 37°</dd><dt>Notes</dt><dd>jams after 22 rounds · needs turret on, breech intact · gun sight</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">driver's periscope</th><td>hull</td><td>Top</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">gunner's sight</th><td>turret</td><td>Front</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">turret roof</th><td>turret</td><td>Top</td><td class="num">8 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">turret</th><td>turret</td><td>all</td><td class="num">12 mm</td><td class="dim">ricochet &gt; 70°</td></tr><tr><th scope="row">glacis</th><td>hull</td><td>Top</td><td class="num">23 mm</td><td class="dim">ricochet &gt; 74°</td></tr><tr><th scope="row">lower front</th><td>hull</td><td>Front</td><td class="num">23 mm</td><td class="dim">ricochet &gt; 66°</td></tr><tr><th scope="row">hull side</th><td>hull</td><td>Side</td><td class="num">14 mm</td><td class="dim">ricochet &gt; 74°</td></tr><tr><th scope="row">rear doors</th><td>hull</td><td>Back</td><td class="num">10 mm</td><td class="dim">ricochet &gt; 78°</td></tr><tr><th scope="row">hull roof</th><td>hull</td><td>Top</td><td class="num">8 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">belly</th><td>hull</td><td>Belly</td><td class="num">8 mm</td><td class="dim">ricochet &gt; 80°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Left track <b>45 hp</b></li><li>Right track <b>45 hp</b></li><li>Engine <b>70 hp</b></li><li>Transmission <b>70 hp</b></li><li>Fuel <b>45 hp</b></li><li>Ammo <b>50 hp</b></li><li>Crew (seat 0) <b></b></li><li>Breech <span class="dim">(turret)</span> <b>40 hp</b></li><li>Crew (seat 1) <span class="dim">(turret)</span> <b></b></li><li>Crew (seat 2) <b></b></li><li>Crew (seat 3) <b></b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Tracks</dd><dt>Top speed</dt><dd>66 km/h <span class="dim">18.3 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Afloat</dt><dd>9 km/h</dd><dt>Pivot turn</dt><dd>74°/s</dd><dt>Fuel</dt><dd>540 s of running</dd><dt>Size</dt><dd>5.3 m × 2.9 m × 1.4 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>14 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>4</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>150 hp</dd><dt>Turret</dt><dd>90 hp <span class="dim">before it is blown off</span></dd></dl></details>
+  </div>
+</article>
+<article class="card" id="amv" data-name="amv xa-361 amv armour mortar">
+  <div class="pic"><img src="img/amv.webp" alt="AMV XA-361" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>AMV XA-361</h3><span class="tag">Wheels</span></header>
+    <p class="arms">Mortar</p>
+    <ul class="keys">
+      <li><b>180</b><span>HP</span></li>
+      <li><b>90</b><span>km/h</span></li>
+      <li><b>23.9 t</b><span>mass</span></li>
+      <li><b>3</b><span>seats</span></li>
+      <li><b>30</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Mortar <span class="dim">Gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>180 rpm</dd><dt>Damage</dt><dd>120 mm mortar bomb: 210 <span class="dim">within 9.5 m</span></dd><dt>Penetration</dt><dd>15 mm <span class="dim">HE, 120 mm</span></dd><dt>Range</dt><dd>~633 m <span class="dim">(63 m/s)</span></dd><dt>Ammo</dt><dd>2 <span class="dim">reloads 3 s</span></dd><dt>Aim</dt><dd>Indirect, 40–200 m</dd><dt>Notes</dt><dd>needs breech intact</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">driver's periscope</th><td>hull</td><td>Front</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">turret roof</th><td>solid 0</td><td>Top</td><td class="num">8 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">turret</th><td>solid 0</td><td>all</td><td class="num">14 mm</td><td class="dim">ricochet &gt; 72°</td></tr><tr><th scope="row">glacis</th><td>hull</td><td>Front</td><td class="num">30 mm</td><td class="dim">ricochet &gt; 70°</td></tr><tr><th scope="row">hull side</th><td>hull</td><td>Side</td><td class="num">18 mm</td><td class="dim">ricochet &gt; 75°</td></tr><tr><th scope="row">rear door</th><td>hull</td><td>Back</td><td class="num">14 mm</td><td class="dim">ricochet &gt; 78°</td></tr><tr><th scope="row">hull roof</th><td>hull</td><td>Top</td><td class="num">10 mm</td><td class="dim">ricochet &gt; 80°</td></tr><tr><th scope="row">belly</th><td>hull</td><td>Belly</td><td class="num">16 mm</td><td class="dim">ricochet &gt; 80°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>80 hp</b></li><li>Transmission <b>70 hp</b></li><li>Fuel <b>50 hp</b></li><li>Ammo <b>50 hp</b></li><li>Breech <b>50 hp</b></li><li>Crew (seat 0) <b></b></li><li>Crew (seat 1) <b></b></li><li>Crew (seat 2) <b></b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>90 km/h <span class="dim">25 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Afloat</dt><dd>10 km/h</dd><dt>Engine</dt><dd>120 kN, all-wheel drive</dd><dt>Fuel</dt><dd>540 s of running</dd><dt>Size</dt><dd>7.7 m × 2.8 m × 1.9 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>23.9 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>3</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>180 hp</dd></dl></details>
+  </div>
+</article></div></section>
+<section id="guns"><h2>Guns <span class="count">2</span></h2><div class="grid"><article class="card" id="mortar" data-name="field mortar mortar guns mortar">
+  <div class="pic"><svg viewBox="0 0 720 405" role="img" aria-label="Field mortar outline"><rect x="100" y="115.83333333333333" width="520" height="173.33333333333334" rx="6" class="hull"/><text x="360" y="325.1666666666667" text-anchor="middle">3 m long · drawn in code</text></svg></div>
+  <div class="body">
+    <header><h3>Field mortar</h3><span class="tag">Towed</span></header>
+    <p class="arms">Mortar</p>
+    <ul class="keys">
+      <li><b>150</b><span>HP</span></li>
+      <li><b>4</b><span>km/h</span></li>
+      <li><b>900 kg</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>3</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Mortar <span class="dim">Crew</span></h4><dl><dt>Rate</dt><dd>9 rpm</dd><dt>Damage</dt><dd>Mortar bomb: 260 <span class="dim">within 11 m</span></dd><dt>Penetration</dt><dd>15 mm <span class="dim">HE, 81 mm</span></dd><dt>Range</dt><dd>~775 m <span class="dim">(77 m/s)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Indirect, 55–300 m</dd><dt>Notes</dt><dd>needs not towed</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">skin</th><td>any</td><td>all</td><td class="num">3 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Towed</dd><dt>Top speed</dt><dd>4 km/h <span class="dim">1 m/s</span></dd><dt>Size</dt><dd>3 m × 2 m × 1 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>900 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>150 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="pak" data-name="pak 38 pak guns main gun">
+  <div class="pic"><svg viewBox="0 0 720 405" role="img" aria-label="Pak 38 outline"><rect x="100" y="137.5" width="520" height="130" rx="6" class="hull"/><text x="360" y="303.5" text-anchor="middle">2.8 m long · drawn in code</text></svg></div>
+  <div class="body">
+    <header><h3>Pak 38</h3><span class="tag">Towed</span></header>
+    <p class="arms">Main gun</p>
+    <ul class="keys">
+      <li><b>140</b><span>HP</span></li>
+      <li><b>4</b><span>km/h</span></li>
+      <li><b>1 t</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>8</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Main gun <span class="dim">Crew</span></h4><dl><dt>Rate</dt><dd>40 rpm</dd><dt>Damage</dt><dd>AP shell: 70 <span class="dim">within 3 m</span><br>HE shell: 125 <span class="dim">within 7 m</span></dd><dt>Penetration</dt><dd>90 mm <span class="dim">AP, 75 mm</span><br>15 mm <span class="dim">HE, 75 mm</span></dd><dt>Range</dt><dd>~840 m <span class="dim">(140 m/s)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>±33°; elev -8° to 27°</dd><dt>Notes</dt><dd>ammo: AP shell / HE shell · needs not towed, breech intact · gun sight</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">sight gap</th><td>solid 0</td><td>all</td><td class="num">slit</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">shield</th><td>solid 0</td><td>all</td><td class="num">8 mm</td><td class="dim">ricochet &gt; 70°, 11° slope</td></tr><tr><th scope="row">carriage</th><td>hull</td><td>all</td><td class="num">3 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Breech <b>60 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Towed</dd><dt>Top speed</dt><dd>4 km/h <span class="dim">1 m/s</span></dd><dt>Size</dt><dd>2.8 m × 1.6 m × 0.7 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>140 hp</dd></dl></details>
+  </div>
+</article></div></section>
+<section id="aircraft"><h2>Aircraft <span class="count">4</span></h2><div class="grid"><article class="card" id="heli" data-name="helicopter heli aircraft autocannon, rockets">
+  <div class="pic"><img src="img/heli.webp" alt="Helicopter" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Helicopter</h3><span class="tag">Rotor</span></header>
+    <p class="arms">Autocannon, Rockets</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>180</b><span>km/h</span></li>
+      <li><b>4.6 t</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>3</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Autocannon <span class="dim">Gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>180 rpm</dd><dt>Damage</dt><dd>Autocannon HE: 42 <span class="dim">within 2.3 m</span></dd><dt>Penetration</dt><dd>20 mm <span class="dim">HE, 20 mm</span></dd><dt>Range</dt><dd>~840 m <span class="dim">(140 m/s)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>±57°; elev -43° to 11°</dd></dl></div><div class="weapon"><h4>Rockets <span class="dim">Pilot</span></h4><dl><dt>Rate</dt><dd>300 rpm</dd><dt>Damage</dt><dd>Rocket: 110 <span class="dim">within 5 m</span></dd><dt>Range</dt><dd>4 s of flight <span class="dim">(leaves at 20 m/s, then accelerates)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Fixed forward</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">skin</th><td>any</td><td>all</td><td class="num">3 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li><li>Tail rotor <b>36 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Rotor</dd><dt>Top speed</dt><dd>180 km/h <span class="dim">50 m/s</span></dd><dt>Rotor</dt><dd>6 m radius, ceiling 120 m</dd><dt>Fuel</dt><dd>480 s of running</dd><dt>Size</dt><dd>4.8 m × 2 m × 1.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>4.6 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="air_ambulance" data-name="air ambulance air_ambulance aircraft no mounted weapons">
+  <div class="pic"><img src="img/air_ambulance.webp" alt="Air ambulance" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Air ambulance</h3><span class="tag">Rotor</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>223</b><span>km/h</span></li>
+      <li><b>2.6 t</b><span>mass</span></li>
+      <li><b>4</b><span>seats</span></li>
+      <li><b>3</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">Unarmed.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">skin</th><td>any</td><td>all</td><td class="num">3 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li><li>Tail rotor <b>36 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Rotor</dd><dt>Top speed</dt><dd>223 km/h <span class="dim">62 m/s</span></dd><dt>Rotor</dt><dd>5.1 m radius, ceiling 120 m</dd><dt>Fuel</dt><dd>480 s of running</dd><dt>Size</dt><dd>5.1 m × 1.7 m × 2.2 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>2.6 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>4</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="plane" data-name="triplane plane aircraft machine gun, autocannon, bombs">
+  <div class="pic"><img src="img/plane.webp" alt="Triplane" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Triplane</h3><span class="tag">Wing</span></header>
+    <p class="arms">Machine gun, Autocannon, Bombs</p>
+    <ul class="keys">
+      <li><b>120</b><span>HP</span></li>
+      <li><b>162</b><span>km/h</span></li>
+      <li><b>605 kg</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>0</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Machine gun <span class="dim">Gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>450 rpm</dd><dt>Damage</dt><dd>14 <span class="dim">soldier</span> · 3 <span class="dim">vehicle</span> · 7 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>10→7 mm @ 300 m <span class="dim">ball, 7.9 mm</span></dd><dt>Range</dt><dd>300 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>360°; elev -20° to 57°</dd><dt>Notes</dt><dd>jams after 16 rounds · needs 34° off the nose</dd></dl></div><div class="weapon"><h4>Autocannon <span class="dim">Pilot</span></h4><dl><dt>Rate</dt><dd>600 rpm</dd><dt>Damage</dt><dd>45 <span class="dim">soldier</span> · 10 <span class="dim">vehicle</span> · 20 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>28→16 mm @ 400 m <span class="dim">ball, 20 mm</span></dd><dt>Range</dt><dd>400 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Fixed forward</dd><dt>Notes</dt><dd>jams after 22 rounds</dd></dl></div><div class="weapon"><h4>Bombs <span class="dim">Pilot</span></h4><dl><dt>Rate</dt><dd>120 rpm</dd><dt>Damage</dt><dd>Bomb: 110 <span class="dim">within 6 m</span></dd><dt>Penetration</dt><dd>60 mm <span class="dim">HE, 250 mm</span></dd><dt>Ammo</dt><dd>4 <span class="dim">refills parked 3 s</span></dd><dt>Aim</dt><dd>Fixed forward</dd><dt>Notes</dt><dd>needs 4 m up</dd></dl></div></details>
+    <details><summary>Armour</summary><p class="note">Canvas and wood: machine-gun rounds tear through it.</p><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">canvas</th><td>any</td><td>all</td><td class="num">0 mm</td><td class="dim">ricochet &gt; 91°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>90 hp</b></li><li>Fuel <b>70 hp</b></li><li>Left wing <b>80 hp</b></li><li>Right wing <b>80 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wing</dd><dt>Top speed</dt><dd>162 km/h <span class="dim">45 m/s</span></dd><dt>Flight</dt><dd>stalls under 61 km/h, cruises 126 km/h</dd><dt>Fuel</dt><dd>540 s of running</dd><dt>Size</dt><dd>5.6 m × 1 m × 1.2 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>605 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>120 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="seaplane" data-name="seaplane seaplane aircraft machine gun, autocannon, bombs">
+  <div class="pic"><img src="img/seaplane.webp" alt="Seaplane" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Seaplane</h3><span class="tag">Wing</span></header>
+    <p class="arms">Machine gun, Autocannon, Bombs</p>
+    <ul class="keys">
+      <li><b>150</b><span>HP</span></li>
+      <li><b>137</b><span>km/h</span></li>
+      <li><b>792 kg</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>0</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Machine gun <span class="dim">Gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>450 rpm</dd><dt>Damage</dt><dd>14 <span class="dim">soldier</span> · 3 <span class="dim">vehicle</span> · 7 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>10→7 mm @ 300 m <span class="dim">ball, 7.9 mm</span></dd><dt>Range</dt><dd>300 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>360°; elev -20° to 57°</dd><dt>Notes</dt><dd>jams after 16 rounds · needs 34° off the nose</dd></dl></div><div class="weapon"><h4>Autocannon <span class="dim">Pilot</span></h4><dl><dt>Rate</dt><dd>600 rpm</dd><dt>Damage</dt><dd>45 <span class="dim">soldier</span> · 10 <span class="dim">vehicle</span> · 20 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>28→16 mm @ 400 m <span class="dim">ball, 20 mm</span></dd><dt>Range</dt><dd>400 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Fixed forward</dd><dt>Notes</dt><dd>jams after 22 rounds</dd></dl></div><div class="weapon"><h4>Bombs <span class="dim">Pilot</span></h4><dl><dt>Rate</dt><dd>120 rpm</dd><dt>Damage</dt><dd>Bomb: 110 <span class="dim">within 6 m</span></dd><dt>Penetration</dt><dd>60 mm <span class="dim">HE, 250 mm</span></dd><dt>Ammo</dt><dd>4 <span class="dim">refills parked 3 s</span></dd><dt>Aim</dt><dd>Fixed forward</dd><dt>Notes</dt><dd>needs 4 m up</dd></dl></div></details>
+    <details><summary>Armour</summary><p class="note">Canvas and wood: machine-gun rounds tear through it.</p><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">canvas</th><td>any</td><td>all</td><td class="num">0 mm</td><td class="dim">ricochet &gt; 91°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>100 hp</b></li><li>Fuel <b>70 hp</b></li><li>Left wing <b>100 hp</b></li><li>Right wing <b>100 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wing</dd><dt>Top speed</dt><dd>137 km/h <span class="dim">38 m/s</span></dd><dt>Flight</dt><dd>stalls under 65 km/h, cruises 104 km/h, lands on water</dd><dt>Fuel</dt><dd>540 s of running</dd><dt>Size</dt><dd>6 m × 1 m × 1.2 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>792 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>150 hp</dd></dl></details>
+  </div>
+</article></div></section>
+<section id="boats"><h2>Boats <span class="count">5</span></h2><div class="grid"><article class="card" id="cb90" data-name="stridsbåt 90 cb90 boats autocannon, machine gun">
+  <div class="pic"><img src="img/cb90.webp" alt="Stridsbåt 90" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Stridsbåt 90</h3><span class="tag">Hull (boat)</span></header>
+    <p class="arms">Autocannon, Machine gun</p>
+    <ul class="keys">
+      <li><b>200</b><span>HP</span></li>
+      <li><b>83</b><span>km/h</span></li>
+      <li><b>15.7 t</b><span>mass</span></li>
+      <li><b>4</b><span>seats</span></li>
+      <li><b>8</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Autocannon <span class="dim">Roof gunner (seat 1)</span></h4><dl><dt>Rate</dt><dd>450 rpm</dd><dt>Damage</dt><dd>50 <span class="dim">soldier</span> · 12 <span class="dim">vehicle</span> · 24 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>35→20 mm @ 500 m <span class="dim">ball, 25 mm</span></dd><dt>Range</dt><dd>500 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>360°; elev -5° to 52°</dd><dt>Notes</dt><dd>jams after 17 rounds · needs breech intact</dd></dl></div><div class="weapon"><h4>Machine gun <span class="dim">Driver</span></h4><dl><dt>Rate</dt><dd>1,200 rpm</dd><dt>Damage</dt><dd>14 <span class="dim">soldier</span> · 3 <span class="dim">vehicle</span> · 6 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>10→6 mm @ 350 m <span class="dim">ball, 7.6 mm</span></dd><dt>Range</dt><dd>350 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Hull-laid; elev -9° to 11°</dd><dt>Notes</dt><dd>jams after 47 rounds</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">gun ring</th><td>solid 0</td><td>all</td><td class="num">8 mm</td><td class="dim">ricochet &gt; 70°</td></tr><tr><th scope="row">cockpit</th><td>solid 1</td><td>all</td><td class="num">8 mm</td><td class="dim">ricochet &gt; 75°</td></tr><tr><th scope="row">troop compartment</th><td>solid 2</td><td>all</td><td class="num">6 mm</td><td class="dim">ricochet &gt; 78°</td></tr><tr><th scope="row">aluminium hull</th><td>hull</td><td>all</td><td class="num">5 mm</td><td class="dim">ricochet &gt; 80°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>90 hp</b></li><li>Fuel <b>60 hp</b></li><li>Ammo <b>50 hp</b></li><li>Breech <b>50 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Hull (boat)</dd><dt>Top speed</dt><dd>83 km/h <span class="dim">23 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Pivot turn</dt><dd>26°/s</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>15.9 m × 3.8 m × 2 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>15.7 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>4</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>200 hp</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="raft" data-name="raft raft boats no mounted weapons">
+  <div class="pic"><svg viewBox="0 0 720 405" role="img" aria-label="Raft outline"><rect x="100" y="166.3888879322711" width="520" height="72.22222413545778" rx="6" class="hull"/><text x="360" y="274.61111206772887" text-anchor="middle">3.6 m long · drawn in code</text></svg></div>
+  <div class="body">
+    <header><h3>Raft</h3><span class="tag">Hull (boat)</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>60</b><span>HP</span></li>
+      <li><b>50</b><span>km/h</span></li>
+      <li><b>202 kg</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>50 hp</b></li><li>Fuel <b>40 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Hull (boat)</dd><dt>Top speed</dt><dd>50 km/h <span class="dim">14 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Pivot turn</dt><dd>109°/s</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>3.6 m × 1.6 m × 0.5 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>202 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>60 hp</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="ship" data-name="pirate ship ship boats no mounted weapons">
+  <div class="pic"><svg viewBox="0 0 720 405" role="img" aria-label="Pirate ship outline"><rect x="100" y="166.1000006198883" width="520" height="72.79999876022339" rx="6" class="hull"/><text x="360" y="274.8999993801117" text-anchor="middle">10 m long · drawn in code</text></svg></div>
+  <div class="body">
+    <header><h3>Pirate ship</h3><span class="tag">Sail</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>250</b><span>HP</span></li>
+      <li><b>36</b><span>km/h</span></li>
+      <li><b>3 t</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>5</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">Unarmed.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">planks</th><td>hull</td><td>all</td><td class="num">5 mm</td><td class="dim">ricochet &gt; 85°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Ammo <b>50 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Sail</dd><dt>Top speed</dt><dd>36 km/h <span class="dim">10 m/s</span></dd><dt>Pivot turn</dt><dd>34°/s</dd><dt>Size</dt><dd>10 m × 3.6 m × 1.4 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>3 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>250 hp</dd><dt>Fittings</dt><dd>Ship's gun, Ship's gun, Ship's gun, Ship's gun, Ship's gun, Ship's gun</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="ship_gun" data-name="ship's gun ship_gun boats cannon">
+  <div class="pic"><svg viewBox="0 0 720 405" role="img" aria-label="Ship's gun outline"><rect x="193.33333995607137" y="102.5" width="333.33332008785726" height="200" rx="6" class="hull"/><text x="360" y="338.5" text-anchor="middle">1 m long · drawn in code</text></svg></div>
+  <div class="body">
+    <header><h3>Ship's gun</h3><span class="tag">Fixed to a ship</span></header>
+    <p class="arms">Cannon</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>—</b><span>km/h</span></li>
+      <li><b>612 kg</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>6</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Cannon <span class="dim">Crew</span></h4><dl><dt>Rate</dt><dd>15 rpm</dd><dt>Damage</dt><dd>Round shot: 55 <span class="dim">within 2.5 m</span></dd><dt>Penetration</dt><dd>40→25 mm @ 200 m <span class="dim">AP, 120 mm</span></dd><dt>Range</dt><dd>~540 m <span class="dim">(90 m/s)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>±29°; elev -7° to 20°</dd><dt>Notes</dt><dd>needs breech intact · gun sight</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">carriage</th><td>hull</td><td>all</td><td class="num">6 mm</td><td class="dim">ricochet &gt; 80°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Breech <b>60 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Fixed to a ship</dd><dt>Top speed</dt><dd>— <span class="dim">0 m/s</span></dd><dt>Size</dt><dd>1 m × 0.6 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>612 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>100 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="submarine" data-name="submarine submarine boats no mounted weapons">
+  <div class="pic"><svg viewBox="0 0 720 405" role="img" aria-label="Submarine outline"><rect x="100" y="171.7727283997969" width="520" height="61.454543200406164" rx="6" class="hull"/><text x="360" y="269.2272716002031" text-anchor="middle">22 m long · drawn in code</text></svg></div>
+  <div class="body">
+    <header><h3>Submarine</h3><span class="tag">Submarine</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>250</b><span>HP</span></li>
+      <li><b>29</b><span>km/h</span></li>
+      <li><b>6.4 t</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>25</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">Unarmed.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">pressure hull</th><td>hull</td><td>all</td><td class="num">25 mm</td><td class="dim">ricochet &gt; 80°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>60 hp</b></li><li>Fuel <b>40 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Submarine</dd><dt>Top speed</dt><dd>29 km/h <span class="dim">8 m/s</span></dd><dt>Pivot turn</dt><dd>20°/s</dd><dt>Fuel</dt><dd>720 s of running</dd><dt>Size</dt><dd>22 m × 2.8 m × 2.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>6.4 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>250 hp</dd></dl></details>
+  </div>
+</article></div></section>
+<section id="walkers"><h2>Walkers <span class="count">4</span></h2><div class="grid"><article class="card" id="walker" data-name="walker walker walkers autocannon">
+  <div class="pic"><img src="img/walker.webp" alt="Walker" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Walker</h3><span class="tag">Legs</span></header>
+    <p class="arms">Autocannon</p>
+    <ul class="keys">
+      <li><b>200</b><span>HP</span></li>
+      <li><b>32</b><span>km/h</span></li>
+      <li><b>4.3 t</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>3</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Autocannon <span class="dim">Pilot</span></h4><dl><dt>Rate</dt><dd>240 rpm</dd><dt>Damage</dt><dd>Autocannon HE: 42 <span class="dim">within 2.3 m</span></dd><dt>Penetration</dt><dd>20 mm <span class="dim">HE, 20 mm</span></dd><dt>Range</dt><dd>~840 m <span class="dim">(140 m/s)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>±30°; elev -29° to 23°</dd><dt>Notes</dt><dd>needs upright</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">skin</th><td>any</td><td>all</td><td class="num">3 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Crew (seat 0) <b></b></li><li>Fuel <b>100 hp</b></li><li>Left leg <b>63 hp</b></li><li>Right leg <b>63 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Legs</dd><dt>Top speed</dt><dd>32 km/h <span class="dim">9 m/s</span></dd><dt>Legs</dt><dd>turns 97°/s</dd><dt>Pivot turn</dt><dd>97°/s</dd><dt>Fuel</dt><dd>600 s of running</dd><dt>Size</dt><dd>3.6 m × 2 m × 2.4 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>4.3 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>200 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="hen" data-name="hen hen walkers eggs">
+  <div class="pic"><img src="img/hen.webp" alt="Hen" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Hen</h3><span class="tag">Legs</span></header>
+    <p class="arms">Eggs</p>
+    <ul class="keys">
+      <li><b>180</b><span>HP</span></li>
+      <li><b>32</b><span>km/h</span></li>
+      <li><b>3.5 t</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>3</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Eggs <span class="dim">Pilot</span></h4><dl><dt>Rate</dt><dd>120 rpm</dd><dt>Damage</dt><dd>Egg: 110 <span class="dim">within 6 m</span></dd><dt>Ammo</dt><dd>6 <span class="dim">regrows 4 s</span></dd><dt>Aim</dt><dd>Fixed forward</dd><dt>Notes</dt><dd>needs upright</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">skin</th><td>any</td><td>all</td><td class="num">3 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Crew (seat 0) <b></b></li><li>Fuel <b>100 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Legs</dd><dt>Top speed</dt><dd>32 km/h <span class="dim">9 m/s</span></dd><dt>Legs</dt><dd>turns 97°/s</dd><dt>Pivot turn</dt><dd>97°/s</dd><dt>Size</dt><dd>3.6 m × 2 m × 2.4 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>3.5 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>180 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="tupp" data-name="tupp tupp walkers laser">
+  <div class="pic"><img src="img/tupp.webp" alt="Tupp" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Tupp</h3><span class="tag">Legs</span></header>
+    <p class="arms">Laser</p>
+    <ul class="keys">
+      <li><b>180</b><span>HP</span></li>
+      <li><b>32</b><span>km/h</span></li>
+      <li><b>3.5 t</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>3</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Laser <span class="dim">Pilot</span></h4><dl><dt>Rate</dt><dd>600 rpm</dd><dt>Damage</dt><dd>30 <span class="dim">soldier</span> · 14 <span class="dim">vehicle</span> · 30 <span class="dim">aircraft</span></dd><dt>Penetration</dt><dd>60 mm <span class="dim">AP, 20 mm</span></dd><dt>Range</dt><dd>250 m</dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>±52°; elev -34° to 29°</dd><dt>Notes</dt><dd>charge 1.3 s, burns 1.5 s, recovers 3 s · needs upright</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">skin</th><td>any</td><td>all</td><td class="num">3 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Crew (seat 0) <b></b></li><li>Fuel <b>100 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Legs</dd><dt>Top speed</dt><dd>32 km/h <span class="dim">9 m/s</span></dd><dt>Legs</dt><dd>turns 97°/s</dd><dt>Pivot turn</dt><dd>97°/s</dd><dt>Size</dt><dd>3.6 m × 2 m × 2.4 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>3.5 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>180 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="titan" data-name="titan titan walkers rotary cannon, guided missile">
+  <div class="pic"><img src="img/titan.webp" alt="Titan" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Titan</h3><span class="tag">Legs</span></header>
+    <p class="arms">Rotary cannon, Guided missile</p>
+    <ul class="keys">
+      <li><b>255</b><span>HP</span></li>
+      <li><b>40</b><span>km/h</span></li>
+      <li><b>2,304 t</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>90</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Rotary cannon <span class="dim">Pilot</span></h4><dl><dt>Rate</dt><dd>150 rpm</dd><dt>Damage</dt><dd>Rotary cannon round: 110 <span class="dim">within 4 m</span></dd><dt>Penetration</dt><dd>25 mm <span class="dim">HE, 81 mm</span></dd><dt>Range</dt><dd>~660 m <span class="dim">(110 m/s)</span></dd><dt>Ammo</dt><dd>∞</dd><dt>Aim</dt><dd>Fixed forward</dd><dt>Notes</dt><dd>jams after 7 rounds · needs upright, not punching</dd></dl></div><div class="weapon"><h4>Guided missile <span class="dim">Pilot</span></h4><dl><dt>Rate</dt><dd>60 rpm</dd><dt>Damage</dt><dd>Guided missile: 250 <span class="dim">within 8 m</span></dd><dt>Range</dt><dd>1,500 m</dd><dt>Ammo</dt><dd>4 <span class="dim">regrows 20 s</span></dd><dt>Aim</dt><dd>Fixed forward</dd><dt>Notes</dt><dd>needs upright</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">chest</th><td>hull</td><td>Front</td><td class="num">90 mm</td><td class="dim">ricochet &gt; 70°</td></tr><tr><th scope="row">flank</th><td>hull</td><td>Side</td><td class="num">70 mm</td><td class="dim">ricochet &gt; 72°</td></tr><tr><th scope="row">back</th><td>hull</td><td>Back</td><td class="num">50 mm</td><td class="dim">ricochet &gt; 74°</td></tr><tr><th scope="row">shoulders</th><td>hull</td><td>Top</td><td class="num">60 mm</td><td class="dim">ricochet &gt; 76°</td></tr><tr><th scope="row">hips</th><td>hull</td><td>Belly</td><td class="num">60 mm</td><td class="dim">ricochet &gt; 76°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>200 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Legs</dd><dt>Top speed</dt><dd>40 km/h <span class="dim">11 m/s</span></dd><dt>Legs</dt><dd>turns 34°/s, jump jets</dd><dt>Pivot turn</dt><dd>34°/s</dd><dt>Fuel</dt><dd>480 s of running</dd><dt>Size</dt><dd>8 m × 12 m × 16 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>2,304 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>255 hp</dd></dl></details>
+  </div>
+</article></div></section>
+<section id="drones-missiles"><h2>Drones &amp; missiles <span class="count">3</span></h2><div class="grid"><article class="card" id="drone" data-name="fpv drone drone drones &amp; missiles warhead">
+  <div class="pic"><svg viewBox="0 0 720 405" role="img" aria-label="FPV drone outline"><rect x="213.33333412806192" y="162.50000089406967" width="293.33333174387616" height="79.99999821186067" rx="6" class="hull"/><text x="360" y="278.4999991059303" text-anchor="middle">0.4 m long · drawn in code</text></svg></div>
+  <div class="body">
+    <header><h3>FPV drone</h3><span class="tag">Quadcopter</span></header>
+    <p class="arms">Warhead</p>
+    <ul class="keys">
+      <li><b>1</b><span>HP</span></li>
+      <li><b>108</b><span>km/h</span></li>
+      <li><b>1 kg</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Warhead <span class="dim">it is the weapon</span></h4><dl><dt>Damage</dt><dd>120 <span class="dim">within 4 m</span></dd><dt>Control range</dt><dd>250 m</dd><dt>Flight time</dt><dd>25 s</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Quadcopter</dd><dt>Top speed</dt><dd>108 km/h <span class="dim">30 m/s</span></dd><dt>Size</dt><dd>0.4 m × 0.4 m × 0.1 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>1 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="loiter" data-name="loitering drone loiter drones &amp; missiles warhead">
+  <div class="pic"><svg viewBox="0 0 720 405" role="img" aria-label="Loitering drone outline"><rect x="100" y="165.35714285714286" width="520" height="74.28571428571429" rx="6" class="hull"/><text x="360" y="275.6428571428571" text-anchor="middle">3.5 m long · drawn in code</text></svg></div>
+  <div class="body">
+    <header><h3>Loitering drone</h3><span class="tag">Delta wing</span></header>
+    <p class="arms">Warhead</p>
+    <ul class="keys">
+      <li><b>40</b><span>HP</span></li>
+      <li><b>126</b><span>km/h</span></li>
+      <li><b>197 kg</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Warhead <span class="dim">it is the weapon</span></h4><dl><dt>Damage</dt><dd>300 <span class="dim">within 12 m</span></dd><dt>Control range</dt><dd>600 m</dd><dt>Flight time</dt><dd>60 s</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Delta wing</dd><dt>Top speed</dt><dd>126 km/h <span class="dim">35 m/s</span></dd><dt>Size</dt><dd>3.5 m × 2.5 m × 0.5 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>197 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>40 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="missile" data-name="guided missile missile drones &amp; missiles warhead">
+  <div class="pic"><svg viewBox="0 0 720 405" role="img" aria-label="Guided missile outline"><rect x="100" y="150.49999922513962" width="520" height="104.00000154972076" rx="6" class="hull"/><text x="360" y="290.5000007748604" text-anchor="middle">2 m long · drawn in code</text></svg></div>
+  <div class="body">
+    <header><h3>Guided missile</h3><span class="tag">Missile</span></header>
+    <p class="arms">Warhead</p>
+    <ul class="keys">
+      <li><b>20</b><span>HP</span></li>
+      <li><b>252</b><span>km/h</span></li>
+      <li><b>51 kg</b><span>mass</span></li>
+      <li><b>1</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><div class="weapon"><h4>Warhead <span class="dim">it is the weapon</span></h4><dl><dt>Damage</dt><dd>250 <span class="dim">within 8 m</span></dd><dt>Control range</dt><dd>1,500 m</dd><dt>Flight time</dt><dd>20 s</dd></dl></div></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Missile</dd><dt>Top speed</dt><dd>252 km/h <span class="dim">70 m/s</span></dd><dt>Size</dt><dd>2 m × 0.4 m × 0.4 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>51 kg</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>Sealed in armour</dd><dt>Hull</dt><dd>20 hp</dd></dl></details>
+  </div>
+</article></div></section>
+</main>
+<footer>46 vehicles. Generated from <code>crates/shared</code> by <code>tools/vehicles/build_overview.mjs</code> at de4ae8c4. Damage is in hit points.</footer>
+<script>
+const filter = document.getElementById('filter')
+function apply() {
+  const q = filter.value.trim().toLowerCase()
+  for (const card of document.querySelectorAll('.card')) card.classList.toggle('hidden', q !== '' && !card.dataset.name.includes(q))
+  for (const section of document.querySelectorAll('section')) section.classList.toggle('hidden', !section.querySelector('.card:not(.hidden)'))
+}
+filter.addEventListener('input', apply)
+// ?q=tank opens the page filtered.
+filter.value = new URLSearchParams(location.search).get('q') ?? ''
+apply()
+</script>
+</body>
+</html>

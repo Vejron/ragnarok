@@ -1,0 +1,5298 @@
+{
+  "archetypes": [
+    "Civilian cars",
+    "Service & utility",
+    "Snow",
+    "Light armed",
+    "Armour",
+    "Guns",
+    "Aircraft",
+    "Boats",
+    "Walkers",
+    "Drones & missiles"
+  ],
+  "tickRate": 60,
+  "vehicles": [
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 246.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Front",
+      "drone": null,
+      "engineForce": 10000.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.6399999856948853,
+      "hp": 100,
+      "kind": 40,
+      "length": 4.659999847412109,
+      "lift": "Wheels",
+      "mass": 1247.23974609375,
+      "maxSpeed": 48.0,
+      "model": "saab_900",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Saab 900 Turbo",
+      "rotor": null,
+      "seats": 4,
+      "slug": "saab_900",
+      "swim": null,
+      "topSpeed": 48.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.7000000476837158
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 253.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Front",
+      "drone": null,
+      "engineForce": 11500.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.6600000262260437,
+      "hp": 100,
+      "kind": 41,
+      "length": 4.599999904632568,
+      "lift": "Wheels",
+      "mass": 1351.8699951171875,
+      "maxSpeed": 45.0,
+      "model": "saab_9000",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Saab 9000",
+      "rotor": null,
+      "seats": 5,
+      "slug": "saab_9000",
+      "swim": null,
+      "topSpeed": 45.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.7599999904632568
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 244.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 7250.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.7200000286102295,
+      "hp": 100,
+      "kind": 42,
+      "length": 4.800000190734863,
+      "lift": "Wheels",
+      "mass": 1450.4141845703125,
+      "maxSpeed": 36.0,
+      "model": "volvo_240",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Volvo 240",
+      "rotor": null,
+      "seats": 5,
+      "slug": "volvo_240",
+      "swim": null,
+      "topSpeed": 36.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.7200000286102295
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 244.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 9100.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.6800000071525574,
+      "hp": 100,
+      "kind": 43,
+      "length": 4.800000190734863,
+      "lift": "Wheels",
+      "mass": 1401.692138671875,
+      "maxSpeed": 40.0,
+      "model": "volvo_740",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Volvo 740",
+      "rotor": null,
+      "seats": 5,
+      "slug": "volvo_740",
+      "swim": null,
+      "topSpeed": 40.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.7599999904632568
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 236.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Front",
+      "drone": null,
+      "engineForce": 10000.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.6000000238418579,
+      "hp": 100,
+      "kind": 44,
+      "length": 4.0,
+      "lift": "Wheels",
+      "mass": 951.552001953125,
+      "maxSpeed": 44.0,
+      "model": "gti",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Golf GTI",
+      "rotor": null,
+      "seats": 4,
+      "slug": "gti",
+      "swim": null,
+      "topSpeed": 44.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.6799999475479126
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 238.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Front",
+      "drone": null,
+      "engineForce": 6650.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.6000000238418579,
+      "hp": 100,
+      "kind": 46,
+      "length": 4.0,
+      "lift": "Wheels",
+      "mass": 948.1920166015625,
+      "maxSpeed": 38.0,
+      "model": "kadett",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Opel Kadett",
+      "rotor": null,
+      "seats": 5,
+      "slug": "kadett",
+      "swim": null,
+      "topSpeed": 38.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.659999966621399
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 237.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 12600.0,
+      "fittings": [],
+      "fuel": 480.0,
+      "gait": null,
+      "height": 0.6000000238418579,
+      "hp": 100,
+      "kind": 4,
+      "length": 4.400000095367432,
+      "lift": "Wheels",
+      "mass": 1051.1424560546875,
+      "maxSpeed": 46.0,
+      "model": "sports",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Opel Manta",
+      "rotor": null,
+      "seats": 4,
+      "slug": "sports",
+      "swim": null,
+      "topSpeed": 46.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.6799999475479126
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 249.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 9450.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.6600000262260437,
+      "hp": 100,
+      "kind": 47,
+      "length": 4.659999847412109,
+      "lift": "Wheels",
+      "mass": 1347.8509521484375,
+      "maxSpeed": 42.0,
+      "model": "omega",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Opel Omega",
+      "rotor": null,
+      "seats": 5,
+      "slug": "omega",
+      "swim": null,
+      "topSpeed": 42.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.7599999904632568
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 240.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 7500.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.6399999856948853,
+      "hp": 100,
+      "kind": 48,
+      "length": 4.400000095367432,
+      "lift": "Wheels",
+      "mass": 1148.927978515625,
+      "maxSpeed": 40.0,
+      "model": "sierra",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Ford Sierra",
+      "rotor": null,
+      "seats": 5,
+      "slug": "sierra",
+      "swim": null,
+      "topSpeed": 40.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.7000000476837158
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 229.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Front",
+      "drone": null,
+      "engineForce": 4950.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.6000000238418579,
+      "hp": 100,
+      "kind": 49,
+      "length": 4.0,
+      "lift": "Wheels",
+      "mass": 901.3440551757812,
+      "maxSpeed": 35.0,
+      "model": "escort",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Ford Escort",
+      "rotor": null,
+      "seats": 5,
+      "slug": "escort",
+      "swim": null,
+      "topSpeed": 35.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.6399999856948853
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 200.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 18000.0,
+      "fittings": [],
+      "fuel": 480.0,
+      "gait": null,
+      "height": 0.6000000238418579,
+      "hp": 100,
+      "kind": 10,
+      "length": 4.400000095367432,
+      "lift": "Wheels",
+      "mass": 1003.2000732421875,
+      "maxSpeed": 62.0,
+      "model": "roadster",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Gullwing",
+      "rotor": null,
+      "seats": 2,
+      "slug": "roadster",
+      "swim": null,
+      "topSpeed": 62.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.899999976158142
+    },
+    {
+      "airframe": null,
+      "archetype": "Civilian cars",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 260.0,
+      "doors": [],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 8000.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.6000000238418579,
+      "hp": 100,
+      "kind": 38,
+      "length": 4.760000228881836,
+      "lift": "Wheels",
+      "mass": 1292.054443359375,
+      "maxSpeed": 8.329999923706055,
+      "model": "epa",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "EPA traktor",
+      "rotor": null,
+      "seats": 2,
+      "slug": "epa",
+      "swim": null,
+      "topSpeed": 8.329999923706055,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.7400000095367432
+    },
+    {
+      "airframe": null,
+      "archetype": "Service & utility",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 193.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 6400.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 1.0,
+      "hp": 100,
+      "kind": 45,
+      "length": 4.5,
+      "lift": "Wheels",
+      "mass": 1598.0400390625,
+      "maxSpeed": 30.0,
+      "model": "transporter",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "VW Transporter",
+      "rotor": null,
+      "seats": 7,
+      "slug": "transporter",
+      "swim": null,
+      "topSpeed": 30.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.840000033378601
+    },
+    {
+      "airframe": null,
+      "archetype": "Service & utility",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 160,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 120,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 400.0,
+      "doors": [],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 42000.0,
+      "fittings": [],
+      "fuel": 840.0,
+      "gait": null,
+      "height": 1.0,
+      "hp": 200,
+      "kind": 31,
+      "length": 12.0,
+      "lift": "Wheels",
+      "mass": 12000.0,
+      "maxSpeed": 16.0,
+      "model": "bus",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Bus",
+      "rotor": null,
+      "seats": 13,
+      "slug": "bus",
+      "swim": null,
+      "topSpeed": 16.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 2.5
+    },
+    {
+      "airframe": null,
+      "archetype": "Service & utility",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 244.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 7250.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.7200000286102295,
+      "hp": 100,
+      "kind": 50,
+      "length": 4.800000190734863,
+      "lift": "Wheels",
+      "mass": 1450.4141845703125,
+      "maxSpeed": 41.5,
+      "model": "police_car",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Police car",
+      "rotor": null,
+      "seats": 5,
+      "slug": "police_car",
+      "swim": null,
+      "topSpeed": 41.5,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.7200000286102295
+    },
+    {
+      "airframe": null,
+      "archetype": "Service & utility",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 193.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 6400.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 1.0,
+      "hp": 100,
+      "kind": 54,
+      "length": 4.5,
+      "lift": "Wheels",
+      "mass": 1598.0400390625,
+      "maxSpeed": 34.0,
+      "model": "police_van",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Police van",
+      "rotor": null,
+      "seats": 7,
+      "slug": "police_van",
+      "swim": null,
+      "topSpeed": 34.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.840000033378601
+    },
+    {
+      "airframe": null,
+      "archetype": "Service & utility",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 193.0,
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        }
+      ],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 6400.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 1.0,
+      "hp": 100,
+      "kind": 51,
+      "length": 4.5,
+      "lift": "Wheels",
+      "mass": 1598.0400390625,
+      "maxSpeed": 34.0,
+      "model": "ambulance",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Ambulance",
+      "rotor": null,
+      "seats": 7,
+      "slug": "ambulance",
+      "swim": null,
+      "topSpeed": 34.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.840000033378601
+    },
+    {
+      "airframe": null,
+      "archetype": "Service & utility",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 60,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "In the open",
+      "crewGuns": true,
+      "density": 280.0,
+      "doors": [],
+      "drive": "Rear",
+      "drone": null,
+      "engineForce": 3000.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.5600000023841858,
+      "hp": 70,
+      "kind": 22,
+      "length": 2.4000000953674316,
+      "lift": "Wheels",
+      "mass": 451.5840148925781,
+      "maxSpeed": 12.0,
+      "model": "golf_cart",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Golf cart",
+      "rotor": null,
+      "seats": 2,
+      "slug": "golf_cart",
+      "swim": null,
+      "topSpeed": 12.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.2000000476837158
+    },
+    {
+      "airframe": null,
+      "archetype": "Snow",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 90,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.350000023841858,
+      "carWheels": true,
+      "crew": "In the open",
+      "crewGuns": true,
+      "density": 200.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 16000.0,
+      "fittings": [],
+      "fuel": 420.0,
+      "gait": null,
+      "height": 0.6000000238418579,
+      "hp": 80,
+      "kind": 17,
+      "length": 3.200000047683716,
+      "lift": "Wheels",
+      "mass": 422.3999938964844,
+      "maxSpeed": 20.0,
+      "model": "snowmobile",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Snowmobile",
+      "rotor": null,
+      "seats": 2,
+      "slug": "snowmobile",
+      "swim": null,
+      "topSpeed": 20.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.100000023841858
+    },
+    {
+      "airframe": null,
+      "archetype": "Snow",
+      "armor": {
+        "canvas": false,
+        "modules": [],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "In the open",
+      "crewGuns": true,
+      "density": 550.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 700.0,
+      "fittings": [],
+      "fuel": null,
+      "gait": null,
+      "height": 0.30000001192092896,
+      "hp": 255,
+      "kind": 29,
+      "length": 1.5,
+      "lift": "Runners",
+      "mass": 148.50001525878906,
+      "maxSpeed": 6.0,
+      "model": "snowracer",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Snowracer",
+      "rotor": null,
+      "seats": 2,
+      "slug": "snowracer",
+      "swim": null,
+      "topSpeed": 6.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 0.6000000238418579
+    },
+    {
+      "airframe": null,
+      "archetype": "Light armed",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 120,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 100,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "In the open",
+      "crewGuns": true,
+      "density": 200.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 10000.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.8399999737739563,
+      "hp": 100,
+      "kind": 1,
+      "length": 3.9000000953674316,
+      "lift": "Wheels",
+      "mass": 1310.4000244140625,
+      "maxSpeed": 32.0,
+      "model": "jeep",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Ford Bronco",
+      "rotor": null,
+      "seats": 4,
+      "slug": "jeep",
+      "swim": null,
+      "topSpeed": 32.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 2.0
+    },
+    {
+      "airframe": null,
+      "archetype": "Light armed",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 130,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 100,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Breech",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 6.0,
+            "name": "receiver",
+            "on": "solid 0",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "In the open",
+      "crewGuns": true,
+      "density": 270.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 13000.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.800000011920929,
+      "hp": 130,
+      "kind": 23,
+      "length": 4.900000095367432,
+      "lift": "Wheels",
+      "mass": 2010.9599609375,
+      "maxSpeed": 30.0,
+      "model": "technical",
+      "mountSeat": 2,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -17.18873405456543,
+              51.566200256347656
+            ],
+            "slew": 143.2394561767578,
+            "type": "mount",
+            "yawLimit": null
+          },
+          "ammo": null,
+          "cooldownS": 0.25,
+          "fire": {
+            "damage": 40,
+            "name": "Machine gun",
+            "pen": {
+              "calibre": 14.5,
+              "far": 18.0,
+              "farM": 300.0,
+              "kind": "Ball",
+              "near": 30.0
+            },
+            "planeDamage": 20,
+            "range": 300.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 10
+          },
+          "jamRounds": 9.0,
+          "needs": [
+            "breech intact"
+          ],
+          "rpm": 240.0,
+          "seat": 2,
+          "sight": false,
+          "spreadDeg": 0.8021409511566162,
+          "standIn": null
+        }
+      ],
+      "name": "Technical",
+      "rotor": null,
+      "seats": 3,
+      "slug": "technical",
+      "swim": null,
+      "topSpeed": 30.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.899999976158142
+    },
+    {
+      "airframe": null,
+      "archetype": "Armour",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 60,
+            "part": "Left track",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Right track",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Transmission",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Ammo",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Breech",
+            "turret": true
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 1)",
+            "turret": true
+          }
+        ],
+        "plates": [
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 0.0,
+            "name": "driver's visor",
+            "on": "hull",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 0.0,
+            "name": "gunner's sight",
+            "on": "turret",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 60.0,
+            "name": "mantlet",
+            "on": "turret",
+            "ricochet": 72.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 50.0,
+            "name": "turret front",
+            "on": "turret",
+            "ricochet": 68.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 12.0,
+            "name": "turret roof",
+            "on": "turret",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 30.0,
+            "name": "turret side",
+            "on": "turret",
+            "ricochet": 68.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 10.0,
+            "name": "engine grille",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 32.0,
+            "name": "glacis",
+            "on": "hull",
+            "ricochet": 70.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 45.0,
+            "name": "lower front",
+            "on": "hull",
+            "ricochet": 70.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Side",
+            "glass": false,
+            "mm": 30.0,
+            "name": "hull side",
+            "on": "hull",
+            "ricochet": 74.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Back",
+            "glass": false,
+            "mm": 20.0,
+            "name": "hull rear",
+            "on": "hull",
+            "ricochet": 78.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 12.0,
+            "name": "hull roof",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Belly",
+            "glass": false,
+            "mm": 10.0,
+            "name": "belly",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 418.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 100000.0,
+      "fittings": [],
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.25,
+      "hp": 250,
+      "kind": 2,
+      "length": 7.599999904632568,
+      "lift": "Tracks",
+      "mass": 13501.400390625,
+      "maxSpeed": 12.0,
+      "model": "tank",
+      "mountSeat": 2,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -6.87549352645874,
+              28.647890090942383
+            ],
+            "pitchSlew": 51.566200256347656,
+            "slew": 80.2140884399414,
+            "type": "turret"
+          },
+          "ammo": null,
+          "cooldownS": 1.5,
+          "fire": {
+            "name": "Main gun",
+            "rangeS": 6.0,
+            "rounds": [
+              {
+                "blastDamage": 70.0,
+                "blastRadius": 3.0,
+                "name": "AP shell",
+                "pen": {
+                  "calibre": 75.0,
+                  "far": 90.0,
+                  "farM": 1.0,
+                  "kind": "Ap",
+                  "near": 90.0
+                }
+              },
+              {
+                "blastDamage": 125.0,
+                "blastRadius": 7.0,
+                "name": "HE shell",
+                "pen": {
+                  "calibre": 75.0,
+                  "far": 15.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 15.0
+                }
+              }
+            ],
+            "speed": 140.0,
+            "type": "shell"
+          },
+          "jamRounds": null,
+          "needs": [
+            "turret on",
+            "breech intact"
+          ],
+          "rpm": 40.0,
+          "seat": 1,
+          "sight": true,
+          "spreadDeg": 0.0,
+          "standIn": 0
+        },
+        {
+          "aim": {
+            "pitch": [
+              -14.323945045471191,
+              51.566200256347656
+            ],
+            "slew": 143.2394561767578,
+            "type": "pintle",
+            "yawLimit": 89.95437622070312
+          },
+          "ammo": null,
+          "cooldownS": 0.10000000149011612,
+          "fire": {
+            "damage": 16,
+            "name": "Machine gun",
+            "pen": {
+              "calibre": 12.699999809265137,
+              "far": 12.0,
+              "farM": 300.0,
+              "kind": "Ball",
+              "near": 20.0
+            },
+            "planeDamage": 8,
+            "range": 300.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 4
+          },
+          "jamRounds": 25.0,
+          "needs": [
+            "turret on"
+          ],
+          "rpm": 600.0,
+          "seat": 2,
+          "sight": false,
+          "spreadDeg": 0.687549352645874,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 2,
+            "refill": "reload",
+            "refillS": 60.0
+          },
+          "cooldownS": 3.0,
+          "fire": {
+            "count": 4,
+            "name": "Smoke dischargers",
+            "rounds": [
+              {
+                "name": "Smoke canister"
+              }
+            ],
+            "speed": 16.0,
+            "type": "salvo"
+          },
+          "jamRounds": null,
+          "needs": [
+            "turret on"
+          ],
+          "rpm": 20.0,
+          "seat": 1,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": 0
+        }
+      ],
+      "name": "Tank",
+      "rotor": null,
+      "seats": 3,
+      "slug": "tank",
+      "swim": null,
+      "topSpeed": 12.0,
+      "turnRateDeg": 63.025360107421875,
+      "turretHp": 90,
+      "width": 3.4000000953674316
+    },
+    {
+      "airframe": null,
+      "archetype": "Armour",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 70,
+            "part": "Left track",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Right track",
+            "turret": false
+          },
+          {
+            "hp": 100,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 100,
+            "part": "Transmission",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Ammo",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Breech",
+            "turret": true
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 1)",
+            "turret": true
+          }
+        ],
+        "plates": [
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 0.0,
+            "name": "driver's periscope",
+            "on": "hull",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 0.0,
+            "name": "gunner's sight",
+            "on": "turret",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 100.0,
+            "name": "mantlet",
+            "on": "turret",
+            "ricochet": 72.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 120.0,
+            "name": "turret front",
+            "on": "turret",
+            "ricochet": 68.0,
+            "slit": false,
+            "slope": 20.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 15.0,
+            "name": "turret roof",
+            "on": "turret",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 45.0,
+            "name": "turret side",
+            "on": "turret",
+            "ricochet": 70.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 12.0,
+            "name": "engine deck",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 80.0,
+            "name": "glacis",
+            "on": "hull",
+            "ricochet": 76.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 60.0,
+            "name": "lower front",
+            "on": "hull",
+            "ricochet": 70.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Side",
+            "glass": false,
+            "mm": 40.0,
+            "name": "hull side",
+            "on": "hull",
+            "ricochet": 74.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Back",
+            "glass": false,
+            "mm": 25.0,
+            "name": "hull rear",
+            "on": "hull",
+            "ricochet": 78.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 15.0,
+            "name": "hull roof",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Belly",
+            "glass": false,
+            "mm": 15.0,
+            "name": "belly",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 560.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 170000.0,
+      "fittings": [],
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.350000023841858,
+      "hp": 255,
+      "kind": 56,
+      "length": 7.71999979019165,
+      "lift": "Tracks",
+      "mass": 20660.572265625,
+      "maxSpeed": 17.0,
+      "model": "strv122",
+      "mountSeat": 2,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -9.167325019836426,
+              19.480566024780273
+            ],
+            "pitchSlew": 57.295780181884766,
+            "slew": 85.94367218017578,
+            "type": "turret"
+          },
+          "ammo": null,
+          "cooldownS": 1.5,
+          "fire": {
+            "name": "Main gun",
+            "rangeS": 6.0,
+            "rounds": [
+              {
+                "blastDamage": 70.0,
+                "blastRadius": 3.0,
+                "name": "AP shell",
+                "pen": {
+                  "calibre": 75.0,
+                  "far": 90.0,
+                  "farM": 1.0,
+                  "kind": "Ap",
+                  "near": 90.0
+                }
+              },
+              {
+                "blastDamage": 125.0,
+                "blastRadius": 7.0,
+                "name": "HE shell",
+                "pen": {
+                  "calibre": 75.0,
+                  "far": 15.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 15.0
+                }
+              }
+            ],
+            "speed": 140.0,
+            "type": "shell"
+          },
+          "jamRounds": null,
+          "needs": [
+            "turret on",
+            "breech intact"
+          ],
+          "rpm": 40.0,
+          "seat": 1,
+          "sight": true,
+          "spreadDeg": 0.0,
+          "standIn": 0
+        },
+        {
+          "aim": {
+            "pitch": [
+              -11.459156036376953,
+              51.566200256347656
+            ],
+            "slew": 143.2394561767578,
+            "type": "pintle",
+            "yawLimit": 89.95437622070312
+          },
+          "ammo": null,
+          "cooldownS": 0.0833333358168602,
+          "fire": {
+            "damage": 12,
+            "name": "Machine gun",
+            "pen": {
+              "calibre": 7.619999885559082,
+              "far": 8.0,
+              "farM": 300.0,
+              "kind": "Ball",
+              "near": 14.0
+            },
+            "planeDamage": 6,
+            "range": 300.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 3
+          },
+          "jamRounds": 26.0,
+          "needs": [
+            "turret on"
+          ],
+          "rpm": 720.0,
+          "seat": 2,
+          "sight": false,
+          "spreadDeg": 0.5729578137397766,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 2,
+            "refill": "reload",
+            "refillS": 60.0
+          },
+          "cooldownS": 3.0,
+          "fire": {
+            "count": 4,
+            "name": "Smoke dischargers",
+            "rounds": [
+              {
+                "name": "Smoke canister"
+              }
+            ],
+            "speed": 16.0,
+            "type": "salvo"
+          },
+          "jamRounds": null,
+          "needs": [
+            "turret on"
+          ],
+          "rpm": 20.0,
+          "seat": 1,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": 0
+        }
+      ],
+      "name": "Strv 122",
+      "rotor": null,
+      "seats": 3,
+      "slug": "strv122",
+      "swim": null,
+      "topSpeed": 17.0,
+      "turnRateDeg": 57.295780181884766,
+      "turretHp": 90,
+      "width": 3.5399999618530273
+    },
+    {
+      "airframe": null,
+      "archetype": "Armour",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 60,
+            "part": "Left track",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Right track",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Transmission",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Ammo",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Breech",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 0.0,
+            "name": "periscope",
+            "on": "hull",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 40.0,
+            "name": "glacis",
+            "on": "hull",
+            "ricochet": 68.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 8.0,
+            "name": "engine deck",
+            "on": "hull",
+            "ricochet": 78.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Belly",
+            "glass": false,
+            "mm": 40.0,
+            "name": "lower front",
+            "on": "hull",
+            "ricochet": 54.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Side",
+            "glass": false,
+            "mm": 25.0,
+            "name": "hull side",
+            "on": "hull",
+            "ricochet": 72.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Back",
+            "glass": false,
+            "mm": 20.0,
+            "name": "hull rear",
+            "on": "hull",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 12.0,
+            "name": "hull roof",
+            "on": "hull",
+            "ricochet": 78.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Belly",
+            "glass": false,
+            "mm": 10.0,
+            "name": "belly",
+            "on": "hull",
+            "ricochet": 78.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 376.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 112000.0,
+      "fittings": [],
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.399999976158142,
+      "hp": 220,
+      "kind": 8,
+      "length": 7.039999961853027,
+      "lift": "Tracks",
+      "mass": 12599.91015625,
+      "maxSpeed": 16.0,
+      "model": "strvs",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -8.594367027282715,
+              17.18873405456543
+            ],
+            "pitchSlew": 68.75493621826172,
+            "type": "bore"
+          },
+          "ammo": null,
+          "cooldownS": 1.5,
+          "fire": {
+            "name": "Main gun",
+            "rangeS": 6.0,
+            "rounds": [
+              {
+                "blastDamage": 70.0,
+                "blastRadius": 3.0,
+                "name": "AP shell",
+                "pen": {
+                  "calibre": 75.0,
+                  "far": 90.0,
+                  "farM": 1.0,
+                  "kind": "Ap",
+                  "near": 90.0
+                }
+              },
+              {
+                "blastDamage": 125.0,
+                "blastRadius": 7.0,
+                "name": "HE shell",
+                "pen": {
+                  "calibre": 75.0,
+                  "far": 15.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 15.0
+                }
+              }
+            ],
+            "speed": 140.0,
+            "type": "shell"
+          },
+          "jamRounds": null,
+          "needs": [
+            "breech intact"
+          ],
+          "rpm": 40.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 2,
+            "refill": "reload",
+            "refillS": 60.0
+          },
+          "cooldownS": 3.0,
+          "fire": {
+            "count": 4,
+            "name": "Smoke dischargers",
+            "rounds": [
+              {
+                "name": "Smoke canister"
+              }
+            ],
+            "speed": 16.0,
+            "type": "salvo"
+          },
+          "jamRounds": null,
+          "needs": [],
+          "rpm": 20.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Strv S",
+      "rotor": null,
+      "seats": 1,
+      "slug": "strv",
+      "swim": null,
+      "topSpeed": 16.0,
+      "turnRateDeg": 85.94367218017578,
+      "turretHp": null,
+      "width": 3.4000000953674316
+    },
+    {
+      "airframe": null,
+      "archetype": "Armour",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 50,
+            "part": "Left track",
+            "turret": false
+          },
+          {
+            "hp": 50,
+            "part": "Right track",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Transmission",
+            "turret": false
+          },
+          {
+            "hp": 50,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Ammo",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Breech",
+            "turret": true
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 1)",
+            "turret": true
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 2)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 3)",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 0.0,
+            "name": "driver's periscope",
+            "on": "hull",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 0.0,
+            "name": "gunner's sight",
+            "on": "turret",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 30.0,
+            "name": "turret front",
+            "on": "turret",
+            "ricochet": 68.0,
+            "slit": false,
+            "slope": 15.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 10.0,
+            "name": "turret roof",
+            "on": "turret",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 20.0,
+            "name": "turret side",
+            "on": "turret",
+            "ricochet": 70.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 8.0,
+            "name": "engine cover",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 30.0,
+            "name": "lower front",
+            "on": "hull",
+            "ricochet": 64.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Side",
+            "glass": false,
+            "mm": 18.0,
+            "name": "hull side",
+            "on": "hull",
+            "ricochet": 74.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Back",
+            "glass": false,
+            "mm": 10.0,
+            "name": "rear ramp",
+            "on": "hull",
+            "ricochet": 78.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 10.0,
+            "name": "hull roof",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Belly",
+            "glass": false,
+            "mm": 8.0,
+            "name": "belly",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 507.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 115000.0,
+      "fittings": [],
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.2999999523162842,
+      "hp": 180,
+      "kind": 28,
+      "length": 6.550000190734863,
+      "lift": "Tracks",
+      "mass": 13814.7353515625,
+      "maxSpeed": 19.0,
+      "model": "strf",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -8.021409034729004,
+              48.701416015625
+            ],
+            "pitchSlew": 80.2140884399414,
+            "slew": 114.59156036376953,
+            "type": "turret"
+          },
+          "ammo": null,
+          "cooldownS": 0.20000000298023224,
+          "fire": {
+            "name": "Autocannon",
+            "rangeS": 6.0,
+            "rounds": [
+              {
+                "blastDamage": 35.0,
+                "blastRadius": 1.5,
+                "name": "Autocannon AP",
+                "pen": {
+                  "calibre": 40.0,
+                  "far": 35.0,
+                  "farM": 1.0,
+                  "kind": "Ap",
+                  "near": 45.0
+                }
+              },
+              {
+                "blastDamage": 41.66666793823242,
+                "blastRadius": 2.3333332538604736,
+                "name": "Autocannon HE",
+                "pen": {
+                  "calibre": 20.0,
+                  "far": 20.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 20.0
+                }
+              }
+            ],
+            "speed": 140.0,
+            "type": "shell"
+          },
+          "jamRounds": 12.0,
+          "needs": [
+            "turret on",
+            "breech intact"
+          ],
+          "rpm": 300.0,
+          "seat": 1,
+          "sight": true,
+          "spreadDeg": 0.2291831374168396,
+          "standIn": 0
+        }
+      ],
+      "name": "Strf 90",
+      "rotor": null,
+      "seats": 4,
+      "slug": "strf",
+      "swim": null,
+      "topSpeed": 19.0,
+      "turnRateDeg": 80.2140884399414,
+      "turretHp": 90,
+      "width": 3.200000047683716
+    },
+    {
+      "airframe": null,
+      "archetype": "Armour",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 45,
+            "part": "Left track",
+            "turret": false
+          },
+          {
+            "hp": 45,
+            "part": "Right track",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Transmission",
+            "turret": false
+          },
+          {
+            "hp": 45,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 50,
+            "part": "Ammo",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 40,
+            "part": "Breech",
+            "turret": true
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 1)",
+            "turret": true
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 2)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 3)",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 0.0,
+            "name": "driver's periscope",
+            "on": "hull",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 0.0,
+            "name": "gunner's sight",
+            "on": "turret",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 8.0,
+            "name": "turret roof",
+            "on": "turret",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 12.0,
+            "name": "turret",
+            "on": "turret",
+            "ricochet": 70.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 23.0,
+            "name": "glacis",
+            "on": "hull",
+            "ricochet": 74.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 23.0,
+            "name": "lower front",
+            "on": "hull",
+            "ricochet": 66.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Side",
+            "glass": false,
+            "mm": 14.0,
+            "name": "hull side",
+            "on": "hull",
+            "ricochet": 74.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Back",
+            "glass": false,
+            "mm": 10.0,
+            "name": "rear doors",
+            "on": "hull",
+            "ricochet": 78.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 8.0,
+            "name": "hull roof",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Belly",
+            "glass": false,
+            "mm": 8.0,
+            "name": "belly",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 654.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 110000.0,
+      "fittings": [],
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.399999976158142,
+      "hp": 150,
+      "kind": 32,
+      "length": 5.349999904632568,
+      "lift": "Tracks",
+      "mass": 14009.5947265625,
+      "maxSpeed": 18.299999237060547,
+      "model": "pbv",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -9.740283012390137,
+              37.24225616455078
+            ],
+            "pitchSlew": 80.2140884399414,
+            "slew": 103.13240051269531,
+            "type": "turret"
+          },
+          "ammo": null,
+          "cooldownS": 0.10000000149011612,
+          "fire": {
+            "damage": 45,
+            "name": "Autocannon",
+            "pen": {
+              "calibre": 20.0,
+              "far": 16.0,
+              "farM": 400.0,
+              "kind": "Ball",
+              "near": 28.0
+            },
+            "planeDamage": 20,
+            "range": 400.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 10
+          },
+          "jamRounds": 22.0,
+          "needs": [
+            "turret on",
+            "breech intact"
+          ],
+          "rpm": 600.0,
+          "seat": 1,
+          "sight": true,
+          "spreadDeg": 0.343774676322937,
+          "standIn": 0
+        }
+      ],
+      "name": "Pbv 302",
+      "rotor": null,
+      "seats": 4,
+      "slug": "pbv",
+      "swim": 2.5,
+      "topSpeed": 18.299999237060547,
+      "turnRateDeg": 74.48451232910156,
+      "turretHp": 90,
+      "width": 2.859999895095825
+    },
+    {
+      "airframe": null,
+      "archetype": "Armour",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 80,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Transmission",
+            "turret": false
+          },
+          {
+            "hp": 50,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 50,
+            "part": "Ammo",
+            "turret": false
+          },
+          {
+            "hp": 50,
+            "part": "Breech",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 1)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 2)",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 0.0,
+            "name": "driver's periscope",
+            "on": "hull",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 8.0,
+            "name": "turret roof",
+            "on": "solid 0",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 14.0,
+            "name": "turret",
+            "on": "solid 0",
+            "ricochet": 72.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 30.0,
+            "name": "glacis",
+            "on": "hull",
+            "ricochet": 70.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Side",
+            "glass": false,
+            "mm": 18.0,
+            "name": "hull side",
+            "on": "hull",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Back",
+            "glass": false,
+            "mm": 14.0,
+            "name": "rear door",
+            "on": "hull",
+            "ricochet": 78.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 10.0,
+            "name": "hull roof",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Belly",
+            "glass": false,
+            "mm": 16.0,
+            "name": "belly",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 600.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 120000.0,
+      "fittings": [],
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.850000023841858,
+      "hp": 180,
+      "kind": 33,
+      "length": 7.699999809265137,
+      "lift": "Wheels",
+      "mass": 23931.599609375,
+      "maxSpeed": 25.0,
+      "model": "amv",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "maxRange": 200.0,
+            "minRange": 40.0,
+            "slew": 57.295780181884766,
+            "type": "lob"
+          },
+          "ammo": {
+            "full": 2,
+            "refill": "reload",
+            "refillS": 3.0
+          },
+          "cooldownS": 0.3333333432674408,
+          "fire": {
+            "name": "Mortar",
+            "rangeS": 10.0,
+            "rounds": [
+              {
+                "blastDamage": 210.0,
+                "blastRadius": 9.5,
+                "name": "120 mm mortar bomb",
+                "pen": {
+                  "calibre": 120.0,
+                  "far": 15.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 15.0
+                }
+              }
+            ],
+            "speed": 63.25,
+            "type": "shell"
+          },
+          "jamRounds": null,
+          "needs": [
+            "breech intact"
+          ],
+          "rpm": 180.0,
+          "seat": 1,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "AMV XA-361",
+      "rotor": null,
+      "seats": 3,
+      "slug": "amv",
+      "swim": 2.799999952316284,
+      "topSpeed": 25.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 2.799999952316284
+    },
+    {
+      "airframe": null,
+      "archetype": "Guns",
+      "armor": {
+        "canvas": false,
+        "modules": [],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "skin",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "In the open",
+      "crewGuns": false,
+      "density": 150.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": null,
+      "gait": null,
+      "height": 1.0,
+      "hp": 150,
+      "kind": 9,
+      "length": 3.0,
+      "lift": "Towed",
+      "mass": 900.0,
+      "maxSpeed": 1.0,
+      "model": null,
+      "mountSeat": 0,
+      "mounts": [
+        {
+          "aim": {
+            "maxRange": 300.0,
+            "minRange": 55.0,
+            "slew": 28.647890090942383,
+            "type": "lob"
+          },
+          "ammo": null,
+          "cooldownS": 7.0,
+          "fire": {
+            "name": "Mortar",
+            "rangeS": 10.0,
+            "rounds": [
+              {
+                "blastDamage": 260.0,
+                "blastRadius": 11.0,
+                "name": "Mortar bomb",
+                "pen": {
+                  "calibre": 81.0,
+                  "far": 15.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 15.0
+                }
+              }
+            ],
+            "speed": 77.45999908447266,
+            "type": "shell"
+          },
+          "jamRounds": null,
+          "needs": [
+            "not towed"
+          ],
+          "rpm": 8.571428298950195,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Field mortar",
+      "rotor": null,
+      "seats": 1,
+      "slug": "mortar",
+      "swim": null,
+      "topSpeed": 1.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 2.0
+    },
+    {
+      "airframe": null,
+      "archetype": "Guns",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 60,
+            "part": "Breech",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 0.0,
+            "name": "sight gap",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 8.0,
+            "name": "shield",
+            "on": "solid 0",
+            "ricochet": 70.0,
+            "slit": false,
+            "slope": 11.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "carriage",
+            "on": "hull",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "In the open",
+      "crewGuns": false,
+      "density": 320.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": null,
+      "gait": null,
+      "height": 0.699999988079071,
+      "hp": 140,
+      "kind": 14,
+      "length": 2.799999952316284,
+      "lift": "Towed",
+      "mass": 1003.52001953125,
+      "maxSpeed": 1.0,
+      "model": null,
+      "mountSeat": 0,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -8.021409034729004,
+              26.92901611328125
+            ],
+            "slew": 68.75493621826172,
+            "type": "mount",
+            "yawLimit": 32.65859603881836
+          },
+          "ammo": null,
+          "cooldownS": 1.5,
+          "fire": {
+            "name": "Main gun",
+            "rangeS": 6.0,
+            "rounds": [
+              {
+                "blastDamage": 70.0,
+                "blastRadius": 3.0,
+                "name": "AP shell",
+                "pen": {
+                  "calibre": 75.0,
+                  "far": 90.0,
+                  "farM": 1.0,
+                  "kind": "Ap",
+                  "near": 90.0
+                }
+              },
+              {
+                "blastDamage": 125.0,
+                "blastRadius": 7.0,
+                "name": "HE shell",
+                "pen": {
+                  "calibre": 75.0,
+                  "far": 15.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 15.0
+                }
+              }
+            ],
+            "speed": 140.0,
+            "type": "shell"
+          },
+          "jamRounds": null,
+          "needs": [
+            "not towed",
+            "breech intact"
+          ],
+          "rpm": 40.0,
+          "seat": 0,
+          "sight": true,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Pak 38",
+      "rotor": null,
+      "seats": 1,
+      "slug": "pak",
+      "swim": null,
+      "topSpeed": 1.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.600000023841858
+    },
+    {
+      "airframe": null,
+      "archetype": "Aircraft",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 36,
+            "part": "Tail rotor",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "skin",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Behind glass",
+      "crewGuns": false,
+      "density": 300.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 480.0,
+      "gait": null,
+      "height": 1.600000023841858,
+      "hp": 100,
+      "kind": 3,
+      "length": 4.800000190734863,
+      "lift": "Rotor",
+      "mass": 4608.0,
+      "maxSpeed": 0.0,
+      "model": "heli",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -42.97183609008789,
+              11.459156036376953
+            ],
+            "slew": 171.88734436035156,
+            "type": "mount",
+            "yawLimit": 57.295780181884766
+          },
+          "ammo": null,
+          "cooldownS": 0.3333333432674408,
+          "fire": {
+            "name": "Autocannon",
+            "rangeS": 6.0,
+            "rounds": [
+              {
+                "blastDamage": 41.66666793823242,
+                "blastRadius": 2.3333332538604736,
+                "name": "Autocannon HE",
+                "pen": {
+                  "calibre": 20.0,
+                  "far": 20.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 20.0
+                }
+              }
+            ],
+            "speed": 140.0,
+            "type": "shell"
+          },
+          "jamRounds": null,
+          "needs": [],
+          "rpm": 180.0,
+          "seat": 1,
+          "sight": false,
+          "spreadDeg": 0.5729578137397766,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": null,
+          "cooldownS": 0.20000000298023224,
+          "fire": {
+            "name": "Rockets",
+            "rangeS": 4.0,
+            "rounds": [
+              {
+                "blastDamage": 110.0,
+                "blastRadius": 5.0,
+                "name": "Rocket",
+                "pen": {
+                  "calibre": 0.0,
+                  "far": 0.0,
+                  "farM": 1.0,
+                  "kind": "Ball",
+                  "near": 0.0
+                }
+              }
+            ],
+            "speed": 20.0,
+            "type": "rocket"
+          },
+          "jamRounds": null,
+          "needs": [],
+          "rpm": 300.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Helicopter",
+      "rotor": {
+        "ceiling": 120.0,
+        "radius": 6.0
+      },
+      "seats": 2,
+      "slug": "heli",
+      "swim": null,
+      "topSpeed": 50.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 2.0
+    },
+    {
+      "airframe": null,
+      "archetype": "Aircraft",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 36,
+            "part": "Tail rotor",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "skin",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Behind glass",
+      "crewGuns": false,
+      "density": 136.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 480.0,
+      "gait": null,
+      "height": 2.200000047683716,
+      "hp": 100,
+      "kind": 37,
+      "length": 5.099999904632568,
+      "lift": "Rotor",
+      "mass": 2594.064208984375,
+      "maxSpeed": 0.0,
+      "model": "air_ambulance",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Air ambulance",
+      "rotor": {
+        "ceiling": 120.0,
+        "radius": 5.099999904632568
+      },
+      "seats": 4,
+      "slug": "air_ambulance",
+      "swim": null,
+      "topSpeed": 62.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.7000000476837158
+    },
+    {
+      "airframe": {
+        "cruise": 35.0,
+        "floats": false,
+        "stall": 17.0,
+        "top": 45.0
+      },
+      "archetype": "Aircraft",
+      "armor": {
+        "canvas": true,
+        "modules": [
+          {
+            "hp": 90,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Left wing",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Right wing",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 0.0,
+            "name": "canvas",
+            "on": "any",
+            "ricochet": 91.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "In the open",
+      "crewGuns": false,
+      "density": 90.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.2000000476837158,
+      "hp": 120,
+      "kind": 6,
+      "length": 5.599999904632568,
+      "lift": "Wing",
+      "mass": 604.800048828125,
+      "maxSpeed": 0.0,
+      "model": "plane",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -20.05352210998535,
+              57.295780181884766
+            ],
+            "slew": 229.18312072753906,
+            "type": "mount",
+            "yawLimit": null
+          },
+          "ammo": null,
+          "cooldownS": 0.13333334028720856,
+          "fire": {
+            "damage": 14,
+            "name": "Machine gun",
+            "pen": {
+              "calibre": 7.920000076293945,
+              "far": 7.0,
+              "farM": 300.0,
+              "kind": "Ball",
+              "near": 10.0
+            },
+            "planeDamage": 7,
+            "range": 300.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 3
+          },
+          "jamRounds": 16.0,
+          "needs": [
+            "34° off the nose"
+          ],
+          "rpm": 449.9999694824219,
+          "seat": 1,
+          "sight": false,
+          "spreadDeg": 0.687549352645874,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": null,
+          "cooldownS": 0.10000000149011612,
+          "fire": {
+            "damage": 45,
+            "name": "Autocannon",
+            "pen": {
+              "calibre": 20.0,
+              "far": 16.0,
+              "farM": 400.0,
+              "kind": "Ball",
+              "near": 28.0
+            },
+            "planeDamage": 20,
+            "range": 400.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 10
+          },
+          "jamRounds": 22.0,
+          "needs": [],
+          "rpm": 600.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.343774676322937,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 4,
+            "refill": "parked",
+            "refillS": 3.0
+          },
+          "cooldownS": 0.5,
+          "fire": {
+            "name": "Bombs",
+            "rounds": [
+              {
+                "blastDamage": 110.0,
+                "blastRadius": 6.0,
+                "name": "Bomb",
+                "pen": {
+                  "calibre": 250.0,
+                  "far": 60.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 60.0
+                }
+              }
+            ],
+            "type": "drop"
+          },
+          "jamRounds": null,
+          "needs": [
+            "4 m up"
+          ],
+          "rpm": 120.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Triplane",
+      "rotor": null,
+      "seats": 2,
+      "slug": "plane",
+      "swim": null,
+      "topSpeed": 45.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.0
+    },
+    {
+      "airframe": {
+        "cruise": 29.0,
+        "floats": true,
+        "stall": 18.0,
+        "top": 38.0
+      },
+      "archetype": "Aircraft",
+      "armor": {
+        "canvas": true,
+        "modules": [
+          {
+            "hp": 100,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 100,
+            "part": "Left wing",
+            "turret": false
+          },
+          {
+            "hp": 100,
+            "part": "Right wing",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 0.0,
+            "name": "canvas",
+            "on": "any",
+            "ricochet": 91.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "In the open",
+      "crewGuns": false,
+      "density": 110.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.2000000476837158,
+      "hp": 150,
+      "kind": 27,
+      "length": 6.0,
+      "lift": "Wing",
+      "mass": 792.0000610351562,
+      "maxSpeed": 0.0,
+      "model": "seaplane",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -20.05352210998535,
+              57.295780181884766
+            ],
+            "slew": 229.18312072753906,
+            "type": "mount",
+            "yawLimit": null
+          },
+          "ammo": null,
+          "cooldownS": 0.13333334028720856,
+          "fire": {
+            "damage": 14,
+            "name": "Machine gun",
+            "pen": {
+              "calibre": 7.920000076293945,
+              "far": 7.0,
+              "farM": 300.0,
+              "kind": "Ball",
+              "near": 10.0
+            },
+            "planeDamage": 7,
+            "range": 300.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 3
+          },
+          "jamRounds": 16.0,
+          "needs": [
+            "34° off the nose"
+          ],
+          "rpm": 449.9999694824219,
+          "seat": 1,
+          "sight": false,
+          "spreadDeg": 0.687549352645874,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": null,
+          "cooldownS": 0.10000000149011612,
+          "fire": {
+            "damage": 45,
+            "name": "Autocannon",
+            "pen": {
+              "calibre": 20.0,
+              "far": 16.0,
+              "farM": 400.0,
+              "kind": "Ball",
+              "near": 28.0
+            },
+            "planeDamage": 20,
+            "range": 400.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 10
+          },
+          "jamRounds": 22.0,
+          "needs": [],
+          "rpm": 600.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.343774676322937,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 4,
+            "refill": "parked",
+            "refillS": 3.0
+          },
+          "cooldownS": 0.5,
+          "fire": {
+            "name": "Bombs",
+            "rounds": [
+              {
+                "blastDamage": 110.0,
+                "blastRadius": 6.0,
+                "name": "Bomb",
+                "pen": {
+                  "calibre": 250.0,
+                  "far": 60.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 60.0
+                }
+              }
+            ],
+            "type": "drop"
+          },
+          "jamRounds": null,
+          "needs": [
+            "4 m up"
+          ],
+          "rpm": 120.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Seaplane",
+      "rotor": null,
+      "seats": 2,
+      "slug": "seaplane",
+      "swim": null,
+      "topSpeed": 38.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.0
+    },
+    {
+      "airframe": null,
+      "archetype": "Boats",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 90,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 50,
+            "part": "Ammo",
+            "turret": false
+          },
+          {
+            "hp": 50,
+            "part": "Breech",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 8.0,
+            "name": "gun ring",
+            "on": "solid 0",
+            "ricochet": 70.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 8.0,
+            "name": "cockpit",
+            "on": "solid 1",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 6.0,
+            "name": "troop compartment",
+            "on": "solid 2",
+            "ricochet": 78.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 5.0,
+            "name": "aluminium hull",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": false,
+      "crew": "Behind glass",
+      "crewGuns": true,
+      "density": 130.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 2.0,
+      "hp": 200,
+      "kind": 34,
+      "length": 15.899999618530273,
+      "lift": "Hull (boat)",
+      "mass": 15709.19921875,
+      "maxSpeed": 23.0,
+      "model": "cb90",
+      "mountSeat": 1,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -4.583662509918213,
+              51.566200256347656
+            ],
+            "slew": 103.13240051269531,
+            "type": "mount",
+            "yawLimit": null
+          },
+          "ammo": null,
+          "cooldownS": 0.13333334028720856,
+          "fire": {
+            "damage": 50,
+            "name": "Autocannon",
+            "pen": {
+              "calibre": 25.0,
+              "far": 20.0,
+              "farM": 500.0,
+              "kind": "Ball",
+              "near": 35.0
+            },
+            "planeDamage": 24,
+            "range": 500.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 12
+          },
+          "jamRounds": 17.0,
+          "needs": [
+            "breech intact"
+          ],
+          "rpm": 449.9999694824219,
+          "seat": 1,
+          "sight": false,
+          "spreadDeg": 0.2864789068698883,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "pitch": [
+              -8.594367027282715,
+              11.459156036376953
+            ],
+            "pitchSlew": 45.83662414550781,
+            "type": "bore"
+          },
+          "ammo": null,
+          "cooldownS": 0.05000000074505806,
+          "fire": {
+            "damage": 14,
+            "name": "Machine gun",
+            "pen": {
+              "calibre": 7.619999885559082,
+              "far": 6.0,
+              "farM": 350.0,
+              "kind": "Ball",
+              "near": 10.0
+            },
+            "planeDamage": 6,
+            "range": 350.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 3
+          },
+          "jamRounds": 47.0,
+          "needs": [],
+          "rpm": 1200.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.5729578137397766,
+          "standIn": null
+        }
+      ],
+      "name": "Stridsbåt 90",
+      "rotor": null,
+      "seats": 4,
+      "slug": "cb90",
+      "swim": null,
+      "topSpeed": 23.0,
+      "turnRateDeg": 25.783100128173828,
+      "turretHp": null,
+      "width": 3.799999952316284
+    },
+    {
+      "airframe": null,
+      "archetype": "Boats",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 50,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 40,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": false,
+      "crew": "In the open",
+      "crewGuns": true,
+      "density": 70.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.5,
+      "hp": 60,
+      "kind": 35,
+      "length": 3.5999999046325684,
+      "lift": "Hull (boat)",
+      "mass": 201.59999084472656,
+      "maxSpeed": 14.0,
+      "model": null,
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Raft",
+      "rotor": null,
+      "seats": 2,
+      "slug": "raft",
+      "swim": null,
+      "topSpeed": 14.0,
+      "turnRateDeg": 108.86198425292969,
+      "turretHp": null,
+      "width": 1.600000023841858
+    },
+    {
+      "airframe": null,
+      "archetype": "Boats",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 50,
+            "part": "Ammo",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 5.0,
+            "name": "planks",
+            "on": "hull",
+            "ricochet": 85.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "In the open",
+      "crewGuns": false,
+      "density": 60.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [
+        "Ship's gun",
+        "Ship's gun",
+        "Ship's gun",
+        "Ship's gun",
+        "Ship's gun",
+        "Ship's gun"
+      ],
+      "fuel": null,
+      "gait": null,
+      "height": 1.399999976158142,
+      "hp": 250,
+      "kind": 18,
+      "length": 10.0,
+      "lift": "Sail",
+      "mass": 3024.0,
+      "maxSpeed": 10.0,
+      "model": null,
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Pirate ship",
+      "rotor": null,
+      "seats": 1,
+      "slug": "ship",
+      "swim": null,
+      "topSpeed": 10.0,
+      "turnRateDeg": 34.37746810913086,
+      "turretHp": null,
+      "width": 3.5999999046325684
+    },
+    {
+      "airframe": null,
+      "archetype": "Boats",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 60,
+            "part": "Breech",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 6.0,
+            "name": "carriage",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "In the open",
+      "crewGuns": false,
+      "density": 1700.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": null,
+      "gait": null,
+      "height": 0.6000000238418579,
+      "hp": 100,
+      "kind": 19,
+      "length": 1.0,
+      "lift": "Fixed to a ship",
+      "mass": 612.0,
+      "maxSpeed": 0.0,
+      "model": null,
+      "mountSeat": 0,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -6.87549352645874,
+              20.05352210998535
+            ],
+            "slew": 45.83662414550781,
+            "type": "mount",
+            "yawLimit": 28.647890090942383
+          },
+          "ammo": null,
+          "cooldownS": 4.0,
+          "fire": {
+            "name": "Cannon",
+            "rangeS": 6.0,
+            "rounds": [
+              {
+                "blastDamage": 55.0,
+                "blastRadius": 2.5,
+                "name": "Round shot",
+                "pen": {
+                  "calibre": 120.0,
+                  "far": 25.0,
+                  "farM": 200.0,
+                  "kind": "Ap",
+                  "near": 40.0
+                }
+              }
+            ],
+            "speed": 90.0,
+            "type": "shell"
+          },
+          "jamRounds": null,
+          "needs": [
+            "breech intact"
+          ],
+          "rpm": 15.0,
+          "seat": 0,
+          "sight": true,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Ship's gun",
+      "rotor": null,
+      "seats": 1,
+      "slug": "ship_gun",
+      "swim": null,
+      "topSpeed": 0.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 0.6000000238418579
+    },
+    {
+      "airframe": null,
+      "archetype": "Boats",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 60,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 40,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 25.0,
+            "name": "pressure hull",
+            "on": "hull",
+            "ricochet": 80.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 40.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 720.0,
+      "gait": null,
+      "height": 2.5999999046325684,
+      "hp": 250,
+      "kind": 25,
+      "length": 22.0,
+      "lift": "Submarine",
+      "mass": 6406.3994140625,
+      "maxSpeed": 8.0,
+      "model": null,
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Submarine",
+      "rotor": null,
+      "seats": 2,
+      "slug": "submarine",
+      "swim": null,
+      "topSpeed": 8.0,
+      "turnRateDeg": 20.05352210998535,
+      "turretHp": null,
+      "width": 2.799999952316284
+    },
+    {
+      "airframe": null,
+      "archetype": "Walkers",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 100,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 63,
+            "part": "Left leg",
+            "turret": false
+          },
+          {
+            "hp": 63,
+            "part": "Right leg",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "skin",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 250.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": {
+        "jets": false,
+        "maxSpeed": 9.0,
+        "turnRateDeg": 97.40283203125
+      },
+      "height": 2.4000000953674316,
+      "hp": 200,
+      "kind": 7,
+      "length": 3.5999999046325684,
+      "lift": "Legs",
+      "mass": 4320.0,
+      "maxSpeed": 9.0,
+      "model": "walker",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -28.647890090942383,
+              22.918312072753906
+            ],
+            "slew": 143.2394561767578,
+            "type": "mount",
+            "yawLimit": 29.793804168701172
+          },
+          "ammo": null,
+          "cooldownS": 0.25,
+          "fire": {
+            "name": "Autocannon",
+            "rangeS": 6.0,
+            "rounds": [
+              {
+                "blastDamage": 41.66666793823242,
+                "blastRadius": 2.3333332538604736,
+                "name": "Autocannon HE",
+                "pen": {
+                  "calibre": 20.0,
+                  "far": 20.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 20.0
+                }
+              }
+            ],
+            "speed": 140.0,
+            "type": "shell"
+          },
+          "jamRounds": null,
+          "needs": [
+            "upright"
+          ],
+          "rpm": 240.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.5729578137397766,
+          "standIn": null
+        }
+      ],
+      "name": "Walker",
+      "rotor": null,
+      "seats": 1,
+      "slug": "walker",
+      "swim": null,
+      "topSpeed": 9.0,
+      "turnRateDeg": 97.40283203125,
+      "turretHp": null,
+      "width": 2.0
+    },
+    {
+      "airframe": null,
+      "archetype": "Walkers",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 100,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "skin",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 200.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": null,
+      "gait": {
+        "jets": false,
+        "maxSpeed": 9.0,
+        "turnRateDeg": 97.40283203125
+      },
+      "height": 2.4000000953674316,
+      "hp": 180,
+      "kind": 12,
+      "length": 3.5999999046325684,
+      "lift": "Legs",
+      "mass": 3456.000244140625,
+      "maxSpeed": 9.0,
+      "model": "hen",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 6,
+            "refill": "regrow",
+            "refillS": 4.0
+          },
+          "cooldownS": 0.5,
+          "fire": {
+            "name": "Eggs",
+            "rounds": [
+              {
+                "blastDamage": 110.0,
+                "blastRadius": 6.0,
+                "name": "Egg",
+                "pen": {
+                  "calibre": 0.0,
+                  "far": 0.0,
+                  "farM": 1.0,
+                  "kind": "Ball",
+                  "near": 0.0
+                }
+              }
+            ],
+            "type": "drop"
+          },
+          "jamRounds": null,
+          "needs": [
+            "upright"
+          ],
+          "rpm": 120.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Hen",
+      "rotor": null,
+      "seats": 1,
+      "slug": "hen",
+      "swim": null,
+      "topSpeed": 9.0,
+      "turnRateDeg": 97.40283203125,
+      "turretHp": null,
+      "width": 2.0
+    },
+    {
+      "airframe": null,
+      "archetype": "Walkers",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 100,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "skin",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 200.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": null,
+      "gait": {
+        "jets": false,
+        "maxSpeed": 9.0,
+        "turnRateDeg": 97.40283203125
+      },
+      "height": 2.4000000953674316,
+      "hp": 180,
+      "kind": 16,
+      "length": 3.5999999046325684,
+      "lift": "Legs",
+      "mass": 3456.000244140625,
+      "maxSpeed": 9.0,
+      "model": "tupp",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "pitch": [
+              -34.37746810913086,
+              28.647890090942383
+            ],
+            "slew": 200.5352325439453,
+            "type": "mount",
+            "yawLimit": 51.566200256347656
+          },
+          "ammo": null,
+          "cooldownS": 0.10000000149011612,
+          "fire": {
+            "burn": 1.5,
+            "charge": 1.25,
+            "damage": 30,
+            "name": "Laser",
+            "pen": {
+              "calibre": 20.0,
+              "far": 60.0,
+              "farM": 1.0,
+              "kind": "Ap",
+              "near": 60.0
+            },
+            "planeDamage": 30,
+            "radius": 1.5,
+            "range": 250.0,
+            "recover": 3.0,
+            "type": "beam",
+            "vehicleDamage": 14
+          },
+          "jamRounds": null,
+          "needs": [
+            "upright"
+          ],
+          "rpm": 600.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Tupp",
+      "rotor": null,
+      "seats": 1,
+      "slug": "tupp",
+      "swim": null,
+      "topSpeed": 9.0,
+      "turnRateDeg": 97.40283203125,
+      "turretHp": null,
+      "width": 2.0
+    },
+    {
+      "airframe": null,
+      "archetype": "Walkers",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 200,
+            "part": "Engine",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 90.0,
+            "name": "chest",
+            "on": "hull",
+            "ricochet": 70.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Side",
+            "glass": false,
+            "mm": 70.0,
+            "name": "flank",
+            "on": "hull",
+            "ricochet": 72.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Back",
+            "glass": false,
+            "mm": 50.0,
+            "name": "back",
+            "on": "hull",
+            "ricochet": 74.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Top",
+            "glass": false,
+            "mm": 60.0,
+            "name": "shoulders",
+            "on": "hull",
+            "ricochet": 76.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": "Belly",
+            "glass": false,
+            "mm": 60.0,
+            "name": "hips",
+            "on": "hull",
+            "ricochet": 76.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 1500.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 480.0,
+      "gait": {
+        "jets": true,
+        "maxSpeed": 11.0,
+        "turnRateDeg": 34.37746810913086
+      },
+      "height": 16.0,
+      "hp": 255,
+      "kind": 30,
+      "length": 8.0,
+      "lift": "Legs",
+      "mass": 2304000.0,
+      "maxSpeed": 11.0,
+      "model": "titan",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": null,
+          "cooldownS": 0.4000000059604645,
+          "fire": {
+            "name": "Rotary cannon",
+            "rangeS": 6.0,
+            "rounds": [
+              {
+                "blastDamage": 110.0,
+                "blastRadius": 4.0,
+                "name": "Rotary cannon round",
+                "pen": {
+                  "calibre": 81.0,
+                  "far": 25.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 25.0
+                }
+              }
+            ],
+            "speed": 110.0,
+            "type": "shell"
+          },
+          "jamRounds": 7.0,
+          "needs": [
+            "upright",
+            "not punching"
+          ],
+          "rpm": 150.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.343774676322937,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 4,
+            "refill": "regrow",
+            "refillS": 20.0
+          },
+          "cooldownS": 1.0,
+          "fire": {
+            "name": "Guided missile",
+            "rounds": [
+              {
+                "blastDamage": 250.0,
+                "blastRadius": 8.0,
+                "flightS": 20.0,
+                "name": "Guided missile",
+                "range": 1500.0
+              }
+            ],
+            "speed": 12.0,
+            "type": "guided"
+          },
+          "jamRounds": null,
+          "needs": [
+            "upright"
+          ],
+          "rpm": 60.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Titan",
+      "rotor": null,
+      "seats": 1,
+      "slug": "titan",
+      "swim": null,
+      "topSpeed": 11.0,
+      "turnRateDeg": 34.37746810913086,
+      "turretHp": null,
+      "width": 12.0
+    },
+    {
+      "airframe": null,
+      "archetype": "Drones & missiles",
+      "armor": {
+        "canvas": false,
+        "modules": [],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 60.0,
+      "doors": [],
+      "drive": "All",
+      "drone": {
+        "blastRadius": 4.0,
+        "damage": 120.0,
+        "flightS": 25.0,
+        "range": 250.0
+      },
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": null,
+      "gait": null,
+      "height": 0.11999999731779099,
+      "hp": 1,
+      "kind": 11,
+      "length": 0.4399999976158142,
+      "lift": "Quadcopter",
+      "mass": 1.3939199447631836,
+      "maxSpeed": 0.0,
+      "model": null,
+      "mountSeat": null,
+      "mounts": [],
+      "name": "FPV drone",
+      "rotor": null,
+      "seats": 1,
+      "slug": "drone",
+      "swim": null,
+      "topSpeed": 30.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 0.4399999976158142
+    },
+    {
+      "airframe": null,
+      "archetype": "Drones & missiles",
+      "armor": {
+        "canvas": false,
+        "modules": [],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 45.0,
+      "doors": [],
+      "drive": "All",
+      "drone": {
+        "blastRadius": 12.0,
+        "damage": 300.0,
+        "flightS": 60.0,
+        "range": 600.0
+      },
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": null,
+      "gait": null,
+      "height": 0.5,
+      "hp": 40,
+      "kind": 13,
+      "length": 3.5,
+      "lift": "Delta wing",
+      "mass": 196.87501525878906,
+      "maxSpeed": 0.0,
+      "model": null,
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Loitering drone",
+      "rotor": null,
+      "seats": 1,
+      "slug": "loiter",
+      "swim": null,
+      "topSpeed": 35.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 2.5
+    },
+    {
+      "airframe": null,
+      "archetype": "Drones & missiles",
+      "armor": {
+        "canvas": false,
+        "modules": [],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 160.0,
+      "doors": [],
+      "drive": "All",
+      "drone": {
+        "blastRadius": 8.0,
+        "damage": 250.0,
+        "flightS": 20.0,
+        "range": 1500.0
+      },
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": null,
+      "gait": null,
+      "height": 0.4000000059604645,
+      "hp": 20,
+      "kind": 26,
+      "length": 2.0,
+      "lift": "Missile",
+      "mass": 51.20000457763672,
+      "maxSpeed": 0.0,
+      "model": null,
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Guided missile",
+      "rotor": null,
+      "seats": 1,
+      "slug": "missile",
+      "swim": null,
+      "topSpeed": 70.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 0.4000000059604645
+    }
+  ]
+}

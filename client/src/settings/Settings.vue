@@ -86,6 +86,8 @@ function mapFailed() {
   mapMissing.value = true
 }
 const playUrl = import.meta.env.BASE_URL
+/** The overview of every vehicle and its numbers (VEHICLE-OVERVIEW.md). */
+const vehiclesUrl = `${import.meta.env.BASE_URL}vehicles/index.html`
 const displayName = computed(() => sanitizeName(profile.value.name) || 'Player')
 const outfit = computed(() => cssColor(PLAYER_COLORS[profile.value.color ?? 0]!.hex))
 const colorName = computed(() => (profile.value.color === null ? 'Automatic: picked by your player number' : PLAYER_COLORS[profile.value.color]!.name))
@@ -211,6 +213,7 @@ const metres = ([x, z]: SpawnPoint) => `${Math.round(x / 100)} m E, ${Math.round
         <p class="hint">Changes save as you make them, and apply the next time you join a match.</p>
       </div>
       <span class="saved" :class="{ shown: saved }" aria-live="polite">{{ saved ? 'Saved ✓' : '' }}</span>
+      <a class="vehicles" :href="vehiclesUrl">Vehicles</a>
       <a class="play" :href="playUrl">Back to the game</a>
     </header>
 
@@ -438,6 +441,11 @@ h2 { margin: 0 0 4px; font-size: 20px; }
   text-decoration: none;
 }
 .play:hover { background: #2f4556; }
+.vehicles {
+  padding: 8px 20px; border-radius: 999px; border: 2px solid var(--ink); color: var(--ink); font-weight: 800; font-size: 16px;
+  text-decoration: none;
+}
+.vehicles:hover { background: var(--ink); color: white; }
 .card { background: var(--card); border-radius: 18px; padding: 18px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08); }
 .who { display: flex; gap: 8px 24px; align-items: center; flex-wrap: wrap; }
 .preview { display: grid; justify-items: center; gap: 6px; min-width: 120px; }

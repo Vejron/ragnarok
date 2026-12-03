@@ -112,6 +112,12 @@ Read the `_three`, `_side` and `_rear` PNGs and fix anything that looks off.
 ## 6. Docs and placement
 
 - Write `docs/VEHICLES-<next roman numeral>.md`, following the latest one: what it is in play, its tuning and why, the model and the build command, and any protocol change. Add a line for it to the README's list.
+- Put it on the vehicle overview (docs/VEHICLE-OVERVIEW.md): a row in `KINDS` in `crates/server/src/mechanics/vehicles/sheet.rs` with its archetype and its model's file name (`None` for a kind drawn in code). `every_vehicle_kind_is_on_the_overview_once_under_a_listed_archetype` fails until it has one. Then rebuild the page:
+  ```sh
+  VEHICLE_SHEET=1 cargo test -p server -- writes_the_vehicle_sheet
+  /Applications/Blender.app/Contents/MacOS/Blender -b -P tools/vehicles/render_overview.py -- --only <slug>
+  node tools/vehicles/build_overview.mjs
+  ```
 - This is the only way to put it in a world: add `{"kind": <id>, "lat": ..., "lon": ..., "yaw": ...}` to `worlds/<world>/area.json` `vehicles`. Place it beside existing vehicles, about 5 m apart, matching their yaw. The server skips a vehicle that does not fit its spot and logs "placed vehicle does not fit; skipped".
 
 ## 7. Verify
