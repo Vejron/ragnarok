@@ -1,7 +1,7 @@
 use shared::vec3;
 use super::*;
 use shared::consts::TICK_DT;
-use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
+use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 
 fn flat() -> WorldFile {
@@ -82,11 +82,11 @@ const SCRIPTED_CHECKPOINTS: [(u8, u32, [f32; 3]); 16] = [
     (KIND_JEEP, 90, [0.0, 0.8572, -0.9723]),
     (KIND_JEEP, 210, [2.5239, 0.8564, -22.4112]),
     (KIND_JEEP, 300, [30.2642, 0.8562, -23.7819]),
-    (KIND_JEEP, 480, [59.2548, 0.8568, -59.0352]),
+    (KIND_JEEP, 480, [57.8398, 0.8568, -59.4767]),
     (KIND_SPORTS, 90, [-0.0004, 0.4175, -1.4404]),
     (KIND_SPORTS, 210, [4.3031, 0.4166, -33.5761]),
     (KIND_SPORTS, 300, [42.5857, 0.4161, -25.1887]),
-    (KIND_SPORTS, 480, [91.5085, 0.4166, -72.6119]),
+    (KIND_SPORTS, 480, [90.4080, 0.4166, -73.0642]),
     (KIND_TANK, 90, [0.0, 1.1300, -0.9490]),
     (KIND_TANK, 210, [0.5394, 1.1300, -17.9451]),
     (KIND_TANK, 300, [10.8795, 1.1300, -28.9229]),
@@ -160,7 +160,7 @@ fn a_car_climbs_a_slope_like_wasm() {
 #[test]
 fn ride_heights_differ_between_cars() {
     let mut heights = vec![];
-    for (kind, ride) in [(KIND_JEEP, JEEP_RIDE_HEIGHT), (KIND_SPORTS, SPORTS_RIDE_HEIGHT), (KIND_GOLF_CART, GOLF_CART_RIDE_HEIGHT), (KIND_TECHNICAL, TECHNICAL_RIDE_HEIGHT), (KIND_SNOWRACER, SNOWRACER_RIDE_HEIGHT), (KIND_BUS, BUS_RIDE_HEIGHT), (KIND_AMV, AMV_RIDE_HEIGHT), (KIND_EPA, EPA_RIDE_HEIGHT), (KIND_SAAB_900, SAAB_900_RIDE_HEIGHT), (KIND_SAAB_9000, SAAB_9000_RIDE_HEIGHT), (KIND_VOLVO_240, VOLVO_240_RIDE_HEIGHT), (KIND_VOLVO_740, VOLVO_740_RIDE_HEIGHT), (KIND_GTI, GTI_RIDE_HEIGHT), (KIND_TRANSPORTER, TRANSPORTER_RIDE_HEIGHT), (KIND_KADETT, KADETT_RIDE_HEIGHT), (KIND_OMEGA, OMEGA_RIDE_HEIGHT), (KIND_SIERRA, SIERRA_RIDE_HEIGHT), (KIND_ESCORT, ESCORT_RIDE_HEIGHT), (KIND_POLICE_CAR, POLICE_CAR_RIDE_HEIGHT), (KIND_AMBULANCE, AMBULANCE_RIDE_HEIGHT), (KIND_POLICE_VAN, POLICE_VAN_RIDE_HEIGHT), (KIND_ROADSTER, ROADSTER_RIDE_HEIGHT)] {
+    for (kind, ride) in [(KIND_JEEP, JEEP_RIDE_HEIGHT), (KIND_SPORTS, SPORTS_RIDE_HEIGHT), (KIND_GOLF_CART, GOLF_CART_RIDE_HEIGHT), (KIND_TECHNICAL, TECHNICAL_RIDE_HEIGHT), (KIND_SNOWRACER, SNOWRACER_RIDE_HEIGHT), (KIND_BUS, BUS_RIDE_HEIGHT), (KIND_AMV, AMV_RIDE_HEIGHT), (KIND_EPA, EPA_RIDE_HEIGHT), (KIND_SAAB_900, SAAB_900_RIDE_HEIGHT), (KIND_SAAB_9000, SAAB_9000_RIDE_HEIGHT), (KIND_VOLVO_240, VOLVO_240_RIDE_HEIGHT), (KIND_VOLVO_740, VOLVO_740_RIDE_HEIGHT), (KIND_GTI, GTI_RIDE_HEIGHT), (KIND_TRANSPORTER, TRANSPORTER_RIDE_HEIGHT), (KIND_KADETT, KADETT_RIDE_HEIGHT), (KIND_OMEGA, OMEGA_RIDE_HEIGHT), (KIND_SIERRA, SIERRA_RIDE_HEIGHT), (KIND_ESCORT, ESCORT_RIDE_HEIGHT), (KIND_POLICE_CAR, POLICE_CAR_RIDE_HEIGHT), (KIND_AMBULANCE, AMBULANCE_RIDE_HEIGHT), (KIND_POLICE_VAN, POLICE_VAN_RIDE_HEIGHT), (KIND_ROADSTER, ROADSTER_RIDE_HEIGHT), (KIND_SCANNER, SCANNER_RIDE_HEIGHT)] {
         let mut physics = Physics::new(&flat()).unwrap();
         physics.add_car(1, kind, [0.0, 1.5, 0.0], 0.0);
         let pose = run(&mut physics, COAST, 240);
@@ -546,7 +546,7 @@ fn a_battered_engine_is_slower() {
 
 /// `(tick, position)` of a jeep with a bent front left wheel and no rear right one, driven by
 /// `scripted_controls`, mirrored in `vehicle.spec.ts`.
-const DAMAGED_CHECKPOINTS: [(u32, [f32; 3]); 3] = [(90, [0.1301, 0.7640, -0.3042]), (300, [8.7144, 0.7641, -14.3911]), (480, [12.9401, 0.7384, -28.2222])];
+const DAMAGED_CHECKPOINTS: [(u32, [f32; 3]); 3] = [(90, [0.1301, 0.7640, -0.3042]), (300, [8.7144, 0.7641, -14.3911]), (480, [11.7103, 0.7652, -29.1921])];
 const DAMAGED_CONDITION: CarCondition = CarCondition { power: 0.8, wheels: [180, 0, 0, WHEEL_GONE], ..CarCondition::NEW };
 
 #[test]
@@ -810,7 +810,7 @@ fn onto_a_kerb(kind: u8, height: f32, reversing: bool, speed: f32) -> (Option<Ca
 #[test]
 fn a_low_car_rides_up_a_kerb_forwards_and_in_reverse() {
     // The kerbs are well over what a sports car or a golf cart clears (0.1 m), and under its bumper.
-    for kind in [KIND_SPORTS, KIND_ROADSTER, KIND_GOLF_CART] {
+    for kind in [KIND_SPORTS, KIND_ROADSTER, KIND_SCANNER, KIND_GOLF_CART] {
         for height in [0.2, 0.3] {
             for reversing in [false, true] {
                 let (hardest, pose) = onto_a_kerb(kind, height, reversing, 8.0);
@@ -2094,9 +2094,9 @@ fn a_pak_is_hitched_by_its_trails_and_travels_muzzle_last() {
 }
 
 
-fn roadster() -> Physics {
+fn sentinel() -> Physics {
     let mut physics = Physics::new(&flat()).unwrap();
-    physics.add_car(1, KIND_ROADSTER, [0.0, 1.5, 0.0], 0.0);
+    physics.add_car(1, KIND_SCANNER, [0.0, 1.5, 0.0], 0.0);
     run(&mut physics, COAST, 60);
     physics
 }
@@ -2106,36 +2106,26 @@ fn tank(physics: &Physics) -> f32 {
 }
 
 #[test]
-fn only_a_roadster_has_thrusters_and_a_car_its_boost() {
+fn only_a_sentinel_has_thrusters_and_a_car_its_boost() {
     let mut physics = Physics::new(&flat()).unwrap();
     physics.add_car(1, KIND_SPORTS, [0.0, 1.5, 0.0], 0.0);
     assert_eq!(physics.car_thrust(1), Some((shared::vehicles::BOOST_FULL, 0)));
     physics.add_car(2, KIND_SNOWRACER, [10.0, 1.5, 0.0], 0.0);
     assert_eq!(physics.car_thrust(2), None);
-    assert_eq!(roadster().car_thrust(1), Some((ROADSTER_AIR, 0)));
-}
-
-#[test]
-fn the_roadster_boosts_past_a_sports_car() {
-    let mut sports = Physics::new(&flat()).unwrap();
-    sports.add_car(1, KIND_SPORTS, [0.0, 1.5, 0.0], 0.0);
-    run(&mut sports, COAST, 60);
-    let plain = run(&mut sports, FORWARD, 90).forward_speed;
-    let mut physics = roadster();
-    let boosted = run(&mut physics, CarControls { boost: true, ..FORWARD }, 90).forward_speed;
-    assert!(boosted > plain + 15.0, "boost {boosted} vs {plain}");
-    assert_eq!(physics.car_thrust(1).unwrap().1, THRUST_BOOST);
-    assert!(tank(&physics) < 0.6, "boosting drains the tank: {}", tank(&physics));
+    assert_eq!(sentinel().car_thrust(1), Some((SCANNER_AIR, 0)));
+    // The Gullwing has a car's boost now, not the thrusters.
+    physics.add_car(3, KIND_ROADSTER, [20.0, 1.5, 0.0], 0.0);
+    assert_eq!(physics.car_thrust(3), Some((shared::vehicles::BOOST_FULL, 0)));
 }
 
 #[test]
 fn a_hop_clears_a_row_of_cars_and_costs_air() {
-    let mut physics = roadster();
+    let mut physics = sentinel();
     let start = physics.car_pose(1).unwrap().position[1];
     let mut top = start;
     // One tick of jump, then let go: a single hop, no hover.
     run(&mut physics, CarControls { hop: true, ..COAST }, 1);
-    assert!((tank(&physics) - (ROADSTER_AIR - ROADSTER_HOP_COST)).abs() < 1e-4);
+    assert!((tank(&physics) - (SCANNER_AIR - SCANNER_HOP_COST)).abs() < 1e-4);
     for _ in 0..120 {
         top = top.max(run(&mut physics, COAST, 1).position[1]);
     }
@@ -2146,7 +2136,7 @@ fn a_hop_clears_a_row_of_cars_and_costs_air() {
 
 #[test]
 fn holding_jump_hovers_until_the_tank_runs_dry() {
-    let mut physics = roadster();
+    let mut physics = sentinel();
     let start = physics.car_pose(1).unwrap().position[1];
     let hold = CarControls { hop: true, ..COAST };
     // Up, then holding a slow climb on the lift nozzles.
@@ -2163,21 +2153,23 @@ fn holding_jump_hovers_until_the_tank_runs_dry() {
 
 #[test]
 fn the_tank_refills_on_the_ground() {
-    let mut physics = roadster();
-    run(&mut physics, CarControls { boost: true, ..CarControls::IDLE }, 60);
+    let mut physics = sentinel();
+    // Up and hovering for three seconds, then down again.
+    run(&mut physics, CarControls { hop: true, ..CarControls::IDLE }, 180);
+    run(&mut physics, CarControls::IDLE, 120);
     let drained = tank(&physics);
+    assert!(drained < 0.6, "hovering drains the tank: {drained}");
     run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 60 * 2);
     assert!(tank(&physics) > drained + 0.3, "refilled from {drained} to {}", tank(&physics));
     physics.reset_car(1, [0.0, 1.5, 0.0], 0.0);
-    assert_eq!(tank(&physics), ROADSTER_AIR);
+    assert_eq!(tank(&physics), SCANNER_AIR);
 }
 
-/// A scripted Roadster run with every nozzle, for the fixture in `vehicle.spec.ts`.
+/// A scripted Sentinel run with every nozzle, for the fixture in `vehicle.spec.ts`.
 fn scripted_thrust(tick: u32) -> CarControls {
     match tick / 60 {
         0 => COAST,
-        1 => FORWARD,
-        2 => CarControls { boost: true, ..FORWARD },
+        1 | 2 => FORWARD,
         3 => CarControls { hop: true, steer: 0.5, ..FORWARD },
         _ => CarControls { handbrake: true, ..CarControls::IDLE },
     }
@@ -2185,16 +2177,16 @@ fn scripted_thrust(tick: u32) -> CarControls {
 
 /// `(tick, position, tank)` after `scripted_thrust`, mirrored in `vehicle.spec.ts`.
 const THRUST_CHECKPOINTS: [(u32, [f32; 3], f32); 4] = [
-    (120, [-0.0018, 0.4766, -8.9730], 1.0000),
-    (180, [-0.0018, 0.4803, -46.4491], 0.6700),
-    (240, [0.8101, 4.6659, -100.0659], 0.2742),
-    (420, [22.1807, 0.4771, -187.343], 0.6808),
+    (120, [0.0000, 0.4369, -9.3302], 1.0000),
+    (180, [-0.0007, 0.4361, -36.4227], 1.0000),
+    (240, [0.7814, 4.6329, -71.3537], 0.6042),
+    (420, [8.7212, 0.4373, -116.4407], 1.0000),
 ];
 
 #[test]
 fn scripted_thrust_matches_fixture() {
     let mut physics = Physics::new(&flat()).unwrap();
-    physics.add_car(1, KIND_ROADSTER, [0.0, 1.5, 0.0], 0.0);
+    physics.add_car(1, KIND_SCANNER, [0.0, 1.5, 0.0], 0.0);
     for tick in 0..420 {
         physics.drive_car(1, scripted_thrust(tick), TICK_DT);
         physics.step_cars(TICK_DT);
@@ -2334,13 +2326,19 @@ fn frame(buttons: u32) -> shared::protocol::InputFrame {
 }
 
 #[test]
-fn a_roadster_boosts_on_run_hops_on_jump_and_brakes_on_crouch() {
-    let roadster = |buttons| CarControls::driven(KIND_ROADSTER, &frame(buttons));
-    assert!(roadster(BUTTON_RUN).boost && !roadster(BUTTON_RUN).hop && !roadster(BUTTON_RUN).handbrake);
-    assert!(roadster(BUTTON_JUMP).hop && !roadster(BUTTON_JUMP).boost && roadster(BUTTON_JUMP).lift == 0.0);
-    assert!(roadster(BUTTON_CROUCH).handbrake);
-    let sports = CarControls::driven(KIND_SPORTS, &frame(BUTTON_JUMP));
-    assert!(sports.handbrake && !sports.hop && !sports.boost);
+fn a_sentinel_hops_on_run_and_brakes_on_jump() {
+    let sentinel = |buttons| CarControls::driven(KIND_SCANNER, &frame(buttons));
+    assert!(sentinel(BUTTON_RUN).hop && !sentinel(BUTTON_RUN).boost && !sentinel(BUTTON_RUN).handbrake && sentinel(BUTTON_RUN).lift == 0.0);
+    // Holding run does not floor the throttle: in the air the stick leans it.
+    assert_eq!(sentinel(BUTTON_RUN).throttle, 0.0);
+    assert!(sentinel(BUTTON_JUMP).handbrake && !sentinel(BUTTON_JUMP).hop && !sentinel(BUTTON_JUMP).boost);
+    assert!(!sentinel(BUTTON_CROUCH).handbrake);
+    for kind in [KIND_SPORTS, KIND_ROADSTER] {
+        let jump = CarControls::driven(kind, &frame(BUTTON_JUMP));
+        assert!(jump.handbrake && !jump.hop && !jump.boost, "kind {kind} brakes on jump");
+        let run = CarControls::driven(kind, &frame(BUTTON_RUN));
+        assert!(run.boost && !run.hop && !run.handbrake, "kind {kind} boosts on run");
+    }
 }
 
 #[test]
@@ -3523,6 +3521,100 @@ fn letting_off_the_boost_mid_spin_the_740_catches_it_and_stays_on_its_wheels() {
     let pose = physics.car_pose(1).unwrap();
     assert!(worst > 0.9, "it stays on its wheels: {worst}");
     assert!(physics.car_wheelspin(1) == Some(0.0) && slip_angle(&pose) < 0.2, "its tyres bite again: {pose:?}");
+}
+
+/// A car `kind` driven up to the wall in `world_with_wall` and held floored against it for 2 s.
+fn floored_against_the_wall(kind: u8) -> Physics {
+    let mut physics = Physics::new(&world_with_wall()).unwrap();
+    physics.add_car(1, kind, [0.0, 1.0, -50.0], 0.0);
+    run(&mut physics, COAST, 60);
+    run(&mut physics, CarControls { throttle: 0.4, ..CarControls::IDLE }, 60 * 4);
+    run(&mut physics, FORWARD, 60 * 2);
+    physics
+}
+
+#[test]
+fn a_car_floored_against_a_wall_spins_its_driven_wheels_where_it_stands() {
+    // A rear-driven car and a front-driven one alike.
+    for kind in [KIND_VOLVO_740, KIND_GTI, KIND_JEEP] {
+        let mut physics = floored_against_the_wall(kind);
+        let before = physics.car_pose(1).unwrap();
+        let pose = run(&mut physics, FORWARD, 30);
+        assert!(pose.position[2] > -58.0 - 0.1 && (pose.position[2] - before.position[2]).abs() < 0.2, "kind {kind} stays at the wall: {pose:?}");
+        let slip = physics.car_slip(1).unwrap();
+        assert!(slip > 0.9, "kind {kind} spins its tyres: {slip}");
+        // Let off, they stop spinning within a second.
+        run(&mut physics, COAST, 60);
+        assert_eq!(physics.car_slip(1), Some(0.0), "kind {kind}");
+    }
+}
+
+#[test]
+fn a_car_getting_away_from_a_standstill_does_not_spin_its_tyres_on_the_throttle() {
+    for kind in [KIND_VOLVO_740, KIND_GTI, KIND_JEEP, KIND_BUS] {
+        let mut physics = Physics::new(&flat()).unwrap();
+        physics.add_car(1, kind, [0.0, 1.5, 0.0], 0.0);
+        run(&mut physics, COAST, 60);
+        let mut worst = 0.0_f32;
+        for _ in 0..60 * 2 {
+            run(&mut physics, FORWARD, 1);
+            worst = worst.max(physics.car_slip(1).unwrap());
+        }
+        assert!(worst < 0.3, "kind {kind} gets away: {worst}");
+    }
+}
+
+#[test]
+fn stood_on_at_speed_the_brakes_lock_the_wheels_until_it_stops() {
+    let mut physics = Physics::new(&WorldFile { version: WORLD_VERSION, half_extent: 100_000, ..Default::default() }).unwrap();
+    physics.add_car(1, KIND_VOLVO_740, [0.0, 1.5, 0.0], 0.0);
+    run(&mut physics, COAST, 60);
+    run(&mut physics, FORWARD, 60 * 3);
+    let brake = CarControls { throttle: -1.0, ..CarControls::IDLE };
+    run(&mut physics, brake, 20);
+    assert_eq!(physics.car_slip(1), Some(-1.0), "the wheels lock");
+    let mut ticks = 0;
+    while physics.car_pose(1).unwrap().forward_speed > 1.5 && ticks < 600 {
+        run(&mut physics, brake, 1);
+        ticks += 1;
+        assert!(physics.car_slip(1) == Some(-1.0), "and stay locked: {:?}", physics.car_pose(1));
+    }
+    // Let off, they roll again.
+    run(&mut physics, COAST, 1);
+    assert_eq!(physics.car_slip(1), Some(0.0));
+}
+
+#[test]
+fn a_dab_on_the_brake_slows_the_car_without_locking_its_wheels() {
+    let mut physics = Physics::new(&WorldFile { version: WORLD_VERSION, half_extent: 100_000, ..Default::default() }).unwrap();
+    physics.add_car(1, KIND_VOLVO_740, [0.0, 1.5, 0.0], 0.0);
+    run(&mut physics, COAST, 60);
+    run(&mut physics, FORWARD, 60 * 3);
+    run(&mut physics, CarControls { throttle: -1.0, ..CarControls::IDLE }, 4);
+    let slip = physics.car_slip(1).unwrap();
+    assert!(slip > -0.5, "{slip}");
+}
+
+/// How far (radians) a 740 at speed turns in 1 s with the wheels full over, on locked brakes or not.
+fn turned_braking(locked: bool) -> f32 {
+    let mut physics = Physics::new(&WorldFile { version: WORLD_VERSION, half_extent: 100_000, ..Default::default() }).unwrap();
+    physics.add_car(1, KIND_VOLVO_740, [0.0, 1.5, 0.0], 0.0);
+    run(&mut physics, COAST, 60);
+    let start = yaw(&run(&mut physics, FORWARD, 60 * 3));
+    // Braking just short of a lock: dabs too short to lock the wheels, as a driver pumping the pedal.
+    let mut end = start;
+    for tick in 0..60 {
+        let throttle = if locked || tick % 8 < 4 { -1.0 } else { 0.0 };
+        end = yaw(&run(&mut physics, CarControls { throttle, steer: -1.0, ..CarControls::IDLE }, 1));
+    }
+    (end - start).abs()
+}
+
+#[test]
+fn a_car_on_locked_brakes_ploughs_on_where_one_braking_short_of_a_lock_turns() {
+    let (locked, pumped) = (turned_braking(true), turned_braking(false));
+    assert!(locked < pumped * 0.4, "locked {locked} rad against pumped {pumped} rad");
+    assert!(pumped > 0.3, "{pumped}");
 }
 
 #[test]

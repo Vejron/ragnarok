@@ -56,6 +56,8 @@ export interface VehicleDef {
   slits: readonly Slit[]
   /** The side doors its crew get in and out by, which the model has as `door_FL` and `door_FR` (`VehicleDef::doors`, DOORS.md). */
   doors: readonly Door[]
+  /** Which of its wheels the engine turns (`Spec::drive`): `all`, the `front` pair or the `rear`. */
+  drive: 'all' | 'front' | 'rear'
 }
 
 /** A side door that whoever sits in `seat` gets in and out by: hung on its front edge, or a gull wing hung from the roof. */
@@ -105,6 +107,7 @@ export const VEHICLES: readonly VehicleDef[] = tables.vehicles.map((row) => ({
   ...row,
   halfExtents: triple(row.halfExtents),
   crew: row.crew as VehicleDef['crew'],
+  drive: row.drive as VehicleDef['drive'],
   seatHeads: row.seatHeads.map(triple),
   mountSeat: row.mountSeat && { seat: row.mountSeat.seat, pivot: triple(row.mountSeat.pivot), head: triple(row.mountSeat.head) },
   board: row.board ? triple(row.board) : null,

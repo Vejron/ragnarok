@@ -84,7 +84,7 @@ export interface SoundInput {
   wheels: readonly number[] | null
   /** A plane's blip switch is cutting the engine. */
   cut?: boolean
-  /** A Roadster's `THRUST_*` nozzles firing: a roar of escaping air. */
+  /** A Sentinel's `THRUST_*` nozzles firing: a roar of escaping air. */
   jets?: number
   /**
    * A helicopter's rotor speed, a share of its governed speed (`Thrust.air`): its blades beat with it,

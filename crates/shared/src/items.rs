@@ -807,8 +807,13 @@ mod tests {
                     format!("{{\"seat\": {}, \"hinge\": [{x}, {y}, {z}], \"length\": {}, \"height\": {}, \"swing\": {}, \"spot\": [{sx}, {sy}, {sz}], \"pivot\": [{px}, {py}, {pz}], \"gull\": {gull}}}", door.seat, door.length, door.height, door.swing)
                 }).collect();
                 let doors = doors.join(", ");
+                let drive = match d.spec.drive {
+                    crate::vehicles::Drive::All => "all",
+                    crate::vehicles::Drive::Front => "front",
+                    crate::vehicles::Drive::Rear => "rear",
+                };
                 format!(
-                    "    {{\"kind\": {}, \"name\": \"{}\", \"hp\": {}, \"seats\": {}, \"halfExtents\": [{hx}, {hy}, {hz}], \"gun\": {}, \"arms\": {}, \"carWheels\": {}, \"trackHalf\": {}, \"axleZ\": {}, \"crew\": \"{}\", \"crewGuns\": {}, \"gunners\": [{gunners}], \"seatHeads\": [{}], \"mountSeat\": {mount_seat}, \"legged\": {}, \"heavy\": {}, \"towed\": {}, \"shedsTurret\": {}, \"drone\": {}, \"fists\": {}, \"smoke\": {}, \"board\": {board}, \"rotor\": {rotor}, \"slits\": [{slits}], \"doors\": [{doors}]}}",
+                    "    {{\"kind\": {}, \"name\": \"{}\", \"hp\": {}, \"seats\": {}, \"halfExtents\": [{hx}, {hy}, {hz}], \"gun\": {}, \"arms\": {}, \"carWheels\": {}, \"trackHalf\": {}, \"axleZ\": {}, \"crew\": \"{}\", \"crewGuns\": {}, \"gunners\": [{gunners}], \"seatHeads\": [{}], \"mountSeat\": {mount_seat}, \"legged\": {}, \"heavy\": {}, \"towed\": {}, \"shedsTurret\": {}, \"drone\": {}, \"fists\": {}, \"smoke\": {}, \"board\": {board}, \"rotor\": {rotor}, \"slits\": [{slits}], \"doors\": [{doors}], \"drive\": \"{drive}\"}}",
                     d.kind, d.name, d.hp, d.seats, d.gun(), d.arms(), d.car_wheels, d.track_half(), d.axle_z(), d.crew.name(), d.crew_guns, heads, d.body.legs > 0.0, d.body.heavy, d.body.towed, d.sheds_turret(), d.drone.is_some(), d.spec.arms.is_some(), d.mounts.iter().any(|mount| matches!(mount.fire, crate::mounts::Fire::Salvo { .. }))
                 )
             })

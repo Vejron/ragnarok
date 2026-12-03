@@ -146,6 +146,7 @@ import { Slits } from './entities/presenters/slits'
 import { Jets } from './entities/presenters/jets'
 import { Headlights } from './entities/presenters/headlights'
 import { Beacons } from './entities/presenters/beacons'
+import { Scanners } from './entities/presenters/scanner'
 import { Roosters } from './entities/presenters/roosters'
 import { Animals } from './entities/presenters/animals'
 import { PRIME_RADIUS, TileStreamer } from './stream'
@@ -249,7 +250,7 @@ const ROOM_ARM_EASE = 4
 const VR_DUCK = 0.25
 
 /** Seats that steer something along, which get a speedometer. */
-const MOVERS: ReadonlySet<SeatView['role']> = new Set(['driver', 'tankDriver', 'roadster', 'sled', 'helm', 'pilot', 'airPilot', 'aviator', 'walker', 'titan', 'hen', 'tupp', 'strv', 'drone', 'loiter', 'captain', 'missile', 'coxswain'] as const)
+const MOVERS: ReadonlySet<SeatView['role']> = new Set(['driver', 'tankDriver', 'stunt', 'sled', 'helm', 'pilot', 'airPilot', 'aviator', 'walker', 'titan', 'hen', 'tupp', 'strv', 'drone', 'loiter', 'captain', 'missile', 'coxswain'] as const)
 
 /** What the local player is up to this frame: worked out once, read by the stages of the frame. */
 interface Moment {
@@ -681,6 +682,7 @@ export class Game {
     this.machines.add(new Jets(world, this.vehicles))
     this.machines.add(new Headlights(world, this.vehicles))
     this.machines.add(new Beacons(world, this.vehicles))
+    this.machines.add(new Scanners(world, this.vehicles))
     this.machines.add(new Turrets(world, this.vehicles))
     this.machines.add(new PlaneGuns(world, this.vehicles))
     this.machines.add(new RoofGuns(world, this.vehicles))

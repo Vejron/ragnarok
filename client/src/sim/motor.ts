@@ -2,7 +2,7 @@ import init, { ClientSim } from './wasm/sim'
 import { DAMAGE_TURRET, TURRET_GONE, type CarvedBuilding, type InputFrame } from '@/net/codec'
 import type { DriveState } from '@/entities/units'
 import type { TileRef } from '@/world'
-import { ROADSTER_AIR } from './consts'
+import { SCANNER_AIR } from './consts'
 
 export type Vec3 = [number, number, number]
 
@@ -54,9 +54,9 @@ export interface CarControls {
   powered: boolean
   /** Where a plane's or a drone's pilot looks, `[yaw, pitch]`: it turns towards it. Null flies straight on. */
   aim?: [number, number] | null
-  /** A Roadster's rear nozzles are held open. */
+  /** A Sentinel's rear nozzles are held open. */
   boost?: boolean
-  /** A Roadster hops, then hovers; a hen leaps, then flaps or glides. */
+  /** A Sentinel hops, then hovers; a hen leaps, then flaps or glides. */
   hop?: boolean
   /** A plane's pilot holds the bomb sight: it flies itself level, and the steer works the rudder alone. */
   bombsight?: boolean
@@ -72,7 +72,7 @@ export interface CarBodyState {
   /** Front wheel angle, radians, and the yaw rate a tank has ramped to. */
   steer: number
   spin: number
-  /** A Roadster's air or a hen's stamina (`ROADSTER_AIR` and `HEN_STAMINA` full); null for a kind without either. */
+  /** A Sentinel's air or a hen's stamina (`SCANNER_AIR` and `HEN_STAMINA` full); null for a kind without either. */
   tank: number | null
   /** The `THRUST_*` nozzles that fired in the last step. */
   firing: number
@@ -439,7 +439,7 @@ export class SimMotor {
    */
   setCarState(id: number, vehicle: VehiclePose, drive: DriveState) {
     // The wire carries a share of full (`air_byte` on the server).
-    const tank = vehicle.air !== null ? vehicle.air * ROADSTER_AIR : Number.NaN
+    const tank = vehicle.air !== null ? vehicle.air * SCANNER_AIR : Number.NaN
     const turret = vehicle.damage[DAMAGE_TURRET] !== TURRET_GONE
     this.sim.setCarState(id, vehicle.x, vehicle.y, vehicle.z, vehicle.qx, vehicle.qy, vehicle.qz, vehicle.qw, drive.vx, drive.vy, drive.vz, drive.wx, drive.wy, drive.wz, drive.steer, drive.spin, tank, vehicle.hp, Uint8Array.from(vehicle.damage), vehicle.fuel === 0, turret)
   }

@@ -60,6 +60,8 @@ SPECS = {
     "sports": dict(half=(0.84, 0.3, 2.2), wheel_radius=0.3, wheel_width=0.2, track=0.7, axle=1.26, ride=0.417),
     # ROADSTER_*: a flat chassis, standing a little higher than the sports car on bigger wheels.
     "roadster": dict(half=(0.95, 0.3, 2.2), wheel_radius=0.34, wheel_width=0.26, track=0.8, axle=1.42, ride=0.477),
+    # SCANNER_*: the Sentinel, long and low on wide wheels.
+    "scanner": dict(half=(0.9, 0.3, 2.35), wheel_radius=0.33, wheel_width=0.25, track=0.76, axle=1.45, ride=0.437),
     # SNOWMOBILE_*: `track` is half the ski stance, `axle` where the skis and the rear idlers are.
     "snowmobile": dict(half=(0.55, 0.3, 1.6), wheel_radius=0.22, wheel_width=0.16, track=0.55, axle=1.2, ride=0.559),
     # GOLF_CART_*: small wheels close in under a short body.
@@ -1069,6 +1071,7 @@ HEADS = {
     "sierra": [(-0.38, 0.71, 0.0), (0.38, 0.71, 0.0), (-0.4, 0.69, 0.88), (0.4, 0.69, 0.88), (0.0, 0.69, 0.88)],
     "escort": [(-0.38, 0.73, -0.05), (0.38, 0.73, -0.05), (-0.4, 0.71, 0.75), (0.4, 0.71, 0.75), (0.0, 0.71, 0.75)],
     "sports": [(-0.37, 0.72, 0.1), (0.37, 0.72, 0.1), (-0.38, 0.66, 0.85), (0.38, 0.66, 0.85)],
+    "scanner": [(-0.37, 0.6, 0.2), (0.37, 0.6, 0.2)],
     "police_car": [(-0.38, 0.67, 0.0), (0.38, 0.67, 0.0), (-0.4, 0.65, 0.88), (0.4, 0.65, 0.88), (0.0, 0.65, 0.88)],
     "ambulance": [(-0.45, 0.87, -1.25), (0.45, 0.87, -1.25), (-0.4, 0.87, 0.05), (0.4, 0.87, 0.05), (-0.5, 0.87, 1.15), (0.0, 0.87, 1.15), (0.5, 0.87, 1.15)],
     "police_van": [(-0.45, 0.87, -1.25), (0.45, 0.87, -1.25), (-0.4, 0.87, 0.05), (0.4, 0.87, 0.05), (-0.5, 0.87, 1.15), (0.0, 0.87, 1.15), (0.5, 0.87, 1.15)],
@@ -2041,7 +2044,51 @@ def build_police_van():
     return [*objects, *beacons]
 
 
-BUILDERS = {"amv": build_amv, "bus": build_bus, "jeep": build_jeep, "sports": build_sports, "roadster": build_roadster, "snowmobile": build_snowmobile, "golf_cart": build_golf_cart, "technical": build_technical, "snowracer": build_snowracer, "epa": build_epa, "saab_900": build_saab_900, "saab_9000": build_saab_9000, "volvo_240": build_volvo_240, "volvo_740": build_volvo_740, "gti": build_gti, "transporter": build_transporter, "kadett": build_kadett, "omega": build_omega, "sierra": build_sierra, "escort": build_escort, "police_car": build_police_car, "ambulance": build_ambulance, "police_van": build_police_van}
+def build_scanner():
+    """The Sentinel: a long, low, gloss-black coupé of the eighties with two seats under a short
+    fastback roof, a sharp nose sloping a long way up to a raked windscreen, black bumpers flush with
+    the body and a black tail panel. Across its nose, in a black slot over the lamps, is the scanner:
+    `SCANNER_LAMPS` red lenses, each its own node `scanner_0` (the driver's side) to `scanner_7` in
+    material `scanner`, which the game lights one after another from side to side. Under it are the
+    six cold-gas nozzles that hop it and hold it in the air (`nozzle_lift_N`)."""
+    lens = livery("scanner", (0.22, 0.015, 0.015))
+    lamps = []
+    ground = -SPECS["scanner"]["ride"]
+    lift = [(-0.55, 1.95), (0.55, 1.95), (-0.75, -0.2), (0.75, -0.2), (-0.55, -1.95), (0.55, -1.95)]
+
+    def details(body, c):
+        hx, hz, z, y_of = c["hx"], c["hz"], c["z"], c["y_of"]
+        face = c["face"]
+        # The scanner's slot across the nose, and its lenses in it, standing a little proud of the slot.
+        count, pitch, slot_z = 8, 0.115, z(0.445)
+        body.decal((0.0, face + 0.002, slot_z), (count * pitch + 0.06, 0.07), (0, 1, 0), DARK)
+        for k in range(count):
+            x = (k - (count - 1) / 2) * pitch
+            lamp = Part(f"scanner_{k}", location=(x, face + 0.012, slot_z))
+            lamp.box((0.0, 0.0, 0.0), (pitch - 0.02, 0.012, 0.045), lens)
+            lamps.append(lamp.build())
+        # A black chin spoiler under the bumper.
+        body.box((0.0, y_of(0.06), z(0.17)), (2 * hx - 0.24, 0.16, 0.04), DARK)
+        # The lift nozzles: steel mouths facing down.
+        for x, y in lift:
+            body.cylinder((x, y, ground + 0.15), 0.06, 0.05, STEEL, axis="Z", segments=8)
+
+    c = dict(
+        sill=0.16, chin=(0.2, 0.35), tail_lift=(0.26, 0.3), nose_round=0.2, tail_round=0.16, tumble=0.2, shoulder=(0.06, 0.05),
+        top=[(0, 0.52), (0.07, 0.6), (0.5, 0.75), (1.8, 0.79), (4.0, 0.84), (4.6, 0.84), (4.7, 0.78)],
+        glass=[(1.8, 0.79), (2.1, 0.98), (2.4, 1.14), (2.65, 1.18), (3.0, 1.18), (3.4, 1.08), (4.0, 0.85)],
+        doors=[1.88, 3.18], posts=[], c_post=0.35, a_post=0.06,
+        lamps=dict(kind="rect", x=(0.4, 0.66), z=(0.32, 0.38)), grille=dict(x=0.32, z=(0.3, 0.36), slats=0),
+        bumpers=dict(mat=DARK, lo=0.22, hi=0.34, out=0.03), tail=dict(x=(0.32, 0.7), z=(0.58, 0.72), plate=0.45, panel=DARK),
+        strip=None, wheels="dial", rim=0.7, indicators="under",
+    )
+    objects = build_saloon("scanner", c, HEADS["scanner"], details)
+    for index, (x, y) in enumerate(lift):
+        empty(f"nozzle_lift_{index}", (x, y, ground + 0.11))
+    return [*objects, *lamps]
+
+
+BUILDERS = {"amv": build_amv, "bus": build_bus, "jeep": build_jeep, "sports": build_sports, "roadster": build_roadster, "snowmobile": build_snowmobile, "golf_cart": build_golf_cart, "technical": build_technical, "snowracer": build_snowracer, "epa": build_epa, "saab_900": build_saab_900, "saab_9000": build_saab_9000, "volvo_240": build_volvo_240, "volvo_740": build_volvo_740, "gti": build_gti, "transporter": build_transporter, "kadett": build_kadett, "omega": build_omega, "sierra": build_sierra, "escort": build_escort, "police_car": build_police_car, "ambulance": build_ambulance, "police_van": build_police_van, "scanner": build_scanner}
 
 
 # --------------------------------------------------------------------------------------------------

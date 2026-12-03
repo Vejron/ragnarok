@@ -228,17 +228,24 @@ fn door(world: &World, vid: u32, seat: usize) -> Option<([f32; 3], f32)> {
 /// How near the door of a seat someone of a crew must stand to get back in by it, metres.
 const BY_DOOR: f32 = 1.8;
 
-/// The seat of `id`'s own vehicle (`unit`, parked where it was sent) whose door they stand by and
-/// could get back in by: the nearest that nobody sits in.
+/// The seat `id` gets back into when they stand by a door of their own vehicle (`unit`, parked where it
+/// was sent): their own, the one they got out by, and otherwise the one whose door is nearest. Not one
+/// somebody sits in, nor one already given this tick to another of the crew who reached a door at the
+/// same moment. Two of a van's crew who reach the same door both get in, and sit where there is room.
 fn boarding(world: &World, id: u32, unit: usize) -> Option<(u32, usize)> {
     let vid = world.fleet.units.get(unit).filter(|unit| unit.duty == Duty::OnScene)?.vid?;
     let at = world.entities.get::<Player>(id).filter(|_| world.entities.alive(id))?.character.position;
+    let own = world.entities.get::<Officer>(id).map(|officer| officer.seat).or_else(|| world.entities.get::<Medic>(id).map(|medic| medic.seat));
     let crew = super::traffic::crew_of(world, vid);
-    (0..crew_size(world.fleet.units[unit].kind))
-        .filter(|seat| !crew.iter().any(|&(_, taken)| taken == *seat))
-        .filter_map(|seat| door(world, vid, seat).map(|(feet, _)| (seat, distance_2d(at, feet))))
-        .filter(|&(_, off)| off < BY_DOOR)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
+    let claimed = |seat: usize| world.emergency_calls.iter().any(|call| matches!(*call, EmergencyCall::Aboard { vehicle, seat: taken, .. } if vehicle == vid && taken == seat));
+    let doors: Vec<(usize, f32)> = (0..crew_size(world.fleet.units[unit].kind)).filter_map(|seat| door(world, vid, seat).map(|(feet, _)| (seat, distance_2d(at, feet)))).collect();
+    if !doors.iter().any(|&(_, off)| off < BY_DOOR) {
+        return None;
+    }
+    doors
+        .into_iter()
+        .filter(|&(seat, _)| !crew.iter().any(|&(_, taken)| taken == seat) && !claimed(seat))
+        .min_by(|a, b| (Some(a.0) != own).cmp(&(Some(b.0) != own)).then(a.1.total_cmp(&b.1)))
         .map(|(seat, _)| (vid, seat))
 }
 

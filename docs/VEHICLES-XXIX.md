@@ -8,7 +8,7 @@ The Roadster (`KIND_ROADSTER`) has a new body. The open 2026 wedge is gone. In i
 |---|---|---|---|---|---|
 | 10 | `KIND_ROADSTER` | Gullwing | 2 | 62 m/s | A steel wedge coupé on gull wings, with an electric motor and cold-gas thrusters |
 
-- **The same tricks as before** ([VEHICLES-VI.md](VEHICLES-VI.md)): Shift boosts it on the rear nozzles, Space hops it, holding Space hovers it, and the air tank refills on its wheels.
+- **Ordinary controls** (since [VEHICLES-XXX.md](VEHICLES-XXX.md)): Shift boosts its motor as on the other cars, and Space is the handbrake. The hop and hover it had went to the Sentinel, on Shift there.
 - **Ground clearance.** The wheels grow from 0.32 m to 0.34 m and the springs rest 6 cm longer (`ROADSTER_SUSPENSION_REST`, 0.28 m). It now settles at `ROADSTER_RIDE_HEIGHT` 0.477 m, measured by `ride_heights_differ_between_cars`. That puts its belly 18 cm off the ground, up from 10 cm and higher than the Manta's 12 cm.
 - **Behind glass.** Its crew is `Glazed`, as a saloon's is. The two seats are seen through the windscreen, the side glass and the rear glass (`glass: 0.4` in `render/car.ts`). A round goes through the glass to whoever sits behind it, and the cabin is a `Solid::cabin` measured off the model.
 - **Gull-wing doors** ([DOORS.md](DOORS.md)). The driver and the passenger get in and out by their doors, as a saloon's front seats do. Each door lifts up and out on a hinge along the roof, 1.4 rad (`GULL_SWING`), so its foot ends up well over head height.

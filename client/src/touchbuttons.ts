@@ -40,7 +40,7 @@ const UNARMED = new Set<Seat>(['airPilot', 'rider'])
 const PILOTS = new Set<Seat>(['pilot', 'airPilot'])
 
 const jumpLabel = (seat: Seat) =>
-  seat === 'driver' || seat === 'tankDriver' || seat === 'sled' ? 'BRAKE' : seat === 'helm' ? 'ANCHOR' : seat === 'roadster' ? 'HOP' : seat === 'hen' || seat === 'tupp' ? 'FLAP' : seat === 'titan' ? 'THRUST' : seat === 'aviator' ? 'FASTER' : PILOTS.has(seat) || seat === 'drone' || seat === 'captain' ? 'UP' : 'JUMP'
+  seat === 'driver' || seat === 'tankDriver' || seat === 'sled' || seat === 'stunt' ? 'BRAKE' : seat === 'helm' ? 'ANCHOR' : seat === 'hen' || seat === 'tupp' ? 'FLAP' : seat === 'titan' ? 'THRUST' : seat === 'aviator' ? 'FASTER' : PILOTS.has(seat) || seat === 'drone' || seat === 'captain' ? 'UP' : 'JUMP'
 const fireLabel = (seat: Seat) => (seat === 'drone' || seat === 'loiter' || seat === 'missile' ? 'BOOM' : seat === 'periscope' ? 'LAUNCH' : seat === 'hen' ? 'EGG' : seat === 'tupp' ? 'LASER' : 'FIRE')
 
 /** The buttons for `seat` (null on foot), each in a cell of its own. */
@@ -72,10 +72,10 @@ export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = fals
   if (seat === 'aviator') buttons.push({ id: 'sight', label: 'SIGHT', mode: 'hold', mask: BUTTON_ALT, col: 1, row: 0 })
   if (seat === 'passenger') buttons.push({ id: 'reload', label: canSwitch ? 'RELOAD / SEAT' : 'RELOAD', mode: 'tap', mask: BUTTON_RELOAD, col: 2, row: 0, tone: 'reload' })
   else if (canSwitch) buttons.push({ id: 'seat', label: 'SEAT', mode: 'tap', mask: BUTTON_RELOAD, col: 2, row: 0, tone: 'reload' })
-  if (PILOTS.has(seat) || seat === 'drone' || seat === 'captain' || seat === 'aviator' || seat === 'roadster' || boost) {
-    buttons.push({ id: 'sink', label: seat === 'aviator' ? 'SLOWER' : seat === 'roadster' || boost ? 'BOOST' : 'DOWN', mode: 'hold', mask: BUTTON_RUN, col: 1, row: 1 })
+  if (PILOTS.has(seat) || seat === 'drone' || seat === 'captain' || seat === 'aviator' || seat === 'stunt' || boost) {
+    buttons.push({ id: 'sink', label: seat === 'aviator' ? 'SLOWER' : seat === 'stunt' ? 'HOP' : boost ? 'BOOST' : 'DOWN', mode: 'hold', mask: BUTTON_RUN, col: 1, row: 1 })
   }
-  if (seat === 'aviator' || seat === 'roadster') buttons.push({ id: 'crouch', label: seat === 'roadster' ? 'BRAKE' : 'BOMB', mode: 'hold', mask: BUTTON_CROUCH, col: 2, row: 1 })
+  if (seat === 'aviator') buttons.push({ id: 'crouch', label: 'BOMB', mode: 'hold', mask: BUTTON_CROUCH, col: 2, row: 1 })
   if (ammo) buttons.push({ id: 'ammo', label: 'AMMO', mode: 'tap', mask: BUTTON_AMMO, col: 1, row: 2 })
   if (smoke) buttons.push({ id: 'smoke', label: 'SMOKE', mode: 'tap', mask: BUTTON_SMOKE, col: 2, row: 2 })
   return buttons

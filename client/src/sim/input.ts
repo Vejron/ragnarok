@@ -72,7 +72,7 @@ export class InputController {
   private stance: Stance = 'stand'
   /**
    * The player is in a seat: C is then a key held down, as a vehicle reads it (a plane's bombs, a
-   * Roadster's handbrake, a walker's or a Titan's crouch), not a step through the stances.
+   * Sentinel's handbrake, a walker's or a Titan's crouch), not a step through the stances.
    */
   seated = false
   /**

@@ -7,13 +7,13 @@ import { CarModel, parseCarModel } from '@/render/car'
 import { Debris } from '@/render/debris'
 import {
   BUS_AXLE_Z, BUS_RIDE_HEIGHT, BUS_SEATS, BUS_TRACK_HALF, BUS_WHEEL_RADIUS, EPA_AXLE_Z, EPA_RIDE_HEIGHT, EPA_SEATS, EPA_TRACK_HALF, EPA_WHEEL_RADIUS,
-  JEEP_AXLE_Z, JEEP_RIDE_HEIGHT, JEEP_TRACK_HALF, JEEP_WHEEL_RADIUS, ROADSTER_AXLE_Z, ROADSTER_HALF_EXTENTS, ROADSTER_RIDE_HEIGHT, ROADSTER_SEATS, ROADSTER_TRACK_HALF,
+  JEEP_AXLE_Z, JEEP_RIDE_HEIGHT, JEEP_TRACK_HALF, JEEP_WHEEL_RADIUS, ROADSTER_AXLE_Z, ROADSTER_HALF_EXTENTS, ROADSTER_RIDE_HEIGHT, ROADSTER_SEATS, ROADSTER_TRACK_HALF, SCANNER_AXLE_Z, SCANNER_HALF_EXTENTS, SCANNER_LAMPS, SCANNER_RIDE_HEIGHT, SCANNER_SEATS, SCANNER_TRACK_HALF, SCANNER_WHEEL_RADIUS,
   ROADSTER_WHEEL_RADIUS, SPORTS_AXLE_Z, SPORTS_RIDE_HEIGHT, SPORTS_SEATS, SPORTS_TRACK_HALF,
   SPORTS_WHEEL_RADIUS, TECHNICAL_AXLE_Z, TECHNICAL_RIDE_HEIGHT, TECHNICAL_SEATS, TECHNICAL_TRACK_HALF, TECHNICAL_WHEEL_RADIUS,
   SAAB_900_AXLE_Z, SAAB_900_RIDE_HEIGHT, SAAB_900_SEATS, SAAB_900_TRACK_HALF, SAAB_900_WHEEL_RADIUS, SAAB_9000_AXLE_Z, SAAB_9000_RIDE_HEIGHT, SAAB_9000_SEATS, SAAB_9000_TRACK_HALF, SAAB_9000_WHEEL_RADIUS, VOLVO_240_AXLE_Z, VOLVO_240_RIDE_HEIGHT, VOLVO_240_SEATS, VOLVO_240_TRACK_HALF, VOLVO_240_WHEEL_RADIUS, VOLVO_740_AXLE_Z, VOLVO_740_RIDE_HEIGHT, VOLVO_740_SEATS, VOLVO_740_TRACK_HALF, VOLVO_740_WHEEL_RADIUS, GTI_AXLE_Z, GTI_RIDE_HEIGHT, GTI_SEATS, GTI_TRACK_HALF, GTI_WHEEL_RADIUS, TRANSPORTER_AXLE_Z, TRANSPORTER_RIDE_HEIGHT, TRANSPORTER_SEATS, TRANSPORTER_TRACK_HALF, TRANSPORTER_WHEEL_RADIUS, KADETT_AXLE_Z, KADETT_RIDE_HEIGHT, KADETT_SEATS, KADETT_TRACK_HALF, KADETT_WHEEL_RADIUS, OMEGA_AXLE_Z, OMEGA_RIDE_HEIGHT, OMEGA_SEATS, OMEGA_TRACK_HALF, OMEGA_WHEEL_RADIUS, SIERRA_AXLE_Z, SIERRA_RIDE_HEIGHT, SIERRA_SEATS, SIERRA_TRACK_HALF, SIERRA_WHEEL_RADIUS, ESCORT_AXLE_Z, ESCORT_RIDE_HEIGHT, ESCORT_SEATS, ESCORT_TRACK_HALF, ESCORT_WHEEL_RADIUS,
   DOOR_SWING, POLICE_CAR_AXLE_Z, POLICE_CAR_RIDE_HEIGHT, POLICE_CAR_SEATS, POLICE_CAR_TRACK_HALF, POLICE_CAR_WHEEL_RADIUS, AMBULANCE_AXLE_Z, AMBULANCE_RIDE_HEIGHT, AMBULANCE_SEATS, AMBULANCE_TRACK_HALF, AMBULANCE_WHEEL_RADIUS, POLICE_VAN_AXLE_Z, POLICE_VAN_RIDE_HEIGHT, POLICE_VAN_SEATS, POLICE_VAN_TRACK_HALF, POLICE_VAN_WHEEL_RADIUS,
 } from '@/sim/consts'
-import { KIND_BUS, KIND_EPA, KIND_JEEP, KIND_ROADSTER, KIND_SPORTS, KIND_TECHNICAL, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN, THRUST_BOOST, THRUST_LIFT } from '@/net/codec'
+import { KIND_BUS, KIND_EPA, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_TECHNICAL, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN, THRUST_BOOST, THRUST_LIFT } from '@/net/codec'
 import { triangleCount } from './helpers'
 import { vehicleDef } from '@/sim/vehicles'
 
@@ -22,7 +22,7 @@ const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
 /** The period cars of the traffic (VEHICLES-XXIII.md) besides the jeep and the sports car. */
 const PERIOD = ['saab_900', 'saab_9000', 'volvo_240', 'volvo_740', 'gti', 'transporter', 'kadett', 'omega', 'sierra', 'escort', 'police_car', 'ambulance', 'police_van'] as const
 
-async function load(kind: 'jeep' | 'sports' | 'roadster' | 'technical' | 'bus' | 'epa' | (typeof PERIOD)[number]) {
+async function load(kind: 'jeep' | 'sports' | 'roadster' | 'scanner' | 'technical' | 'bus' | 'epa' | (typeof PERIOD)[number]) {
   const bytes = readFileSync(resolve(process.cwd(), `public/models/${kind}.glb`))
   // A copy made here, so it is an ArrayBuffer of the realm the loader checks against.
   const copy = new Uint8Array(bytes.length)
@@ -34,6 +34,7 @@ beforeAll(async () => {
   await load('jeep')
   await load('sports')
   await load('roadster')
+  await load('scanner')
   await load('technical')
   await load('bus')
   await load('epa')
@@ -46,6 +47,7 @@ describe.each([
   ['jeep', KIND_JEEP, JEEP_TRACK_HALF, JEEP_AXLE_Z, JEEP_WHEEL_RADIUS, JEEP_RIDE_HEIGHT, 4],
   ['sports car', KIND_SPORTS, SPORTS_TRACK_HALF, SPORTS_AXLE_Z, SPORTS_WHEEL_RADIUS, SPORTS_RIDE_HEIGHT, SPORTS_SEATS],
   ['Roadster', KIND_ROADSTER, ROADSTER_TRACK_HALF, ROADSTER_AXLE_Z, ROADSTER_WHEEL_RADIUS, ROADSTER_RIDE_HEIGHT, ROADSTER_SEATS],
+  ['Sentinel', KIND_SCANNER, SCANNER_TRACK_HALF, SCANNER_AXLE_Z, SCANNER_WHEEL_RADIUS, SCANNER_RIDE_HEIGHT, SCANNER_SEATS],
   ['technical', KIND_TECHNICAL, TECHNICAL_TRACK_HALF, TECHNICAL_AXLE_Z, TECHNICAL_WHEEL_RADIUS, TECHNICAL_RIDE_HEIGHT, TECHNICAL_SEATS],
   ['bus', KIND_BUS, BUS_TRACK_HALF, BUS_AXLE_Z, BUS_WHEEL_RADIUS, BUS_RIDE_HEIGHT, BUS_SEATS],
   ['EPA traktor', KIND_EPA, EPA_TRACK_HALF, EPA_AXLE_Z, EPA_WHEEL_RADIUS, EPA_RIDE_HEIGHT, EPA_SEATS],
@@ -278,6 +280,46 @@ describe('the inside of a car', () => {
   })
 })
 
+describe('a car\u2019s wheels as its tyres slip', () => {
+  const roll = (car: CarModel, tag: string) => car.root.getObjectByName(`wheel_${tag}`)!.rotation.x
+  /** Drives `car` along its nose at `speed` m/s for a second, its tyres slipping by `slip` on `throttle`. */
+  const drive = (car: CarModel, speed: number, slip: number, throttle: number) => {
+    for (let frame = 0; frame <= 60; frame++) {
+      car.setSlip(slip, throttle, 1 / 60)
+      car.update([0, 0, (-speed * frame) / 60], IDENTITY, 0)
+    }
+  }
+
+  it('spins a rear-driven car\u2019s rear wheels where it stands, and not its front ones', () => {
+    const car = kindView(KIND_VOLVO_740).model(1) as CarModel
+    drive(car, 0, 1, 1)
+    expect(Math.abs(roll(car, 'RL'))).toBeGreaterThan(10)
+    expect(roll(car, 'FL')).toBe(0)
+    car.dispose()
+  })
+
+  it('spins a front-driven car\u2019s front wheels', () => {
+    const car = kindView(KIND_GTI).model(1) as CarModel
+    drive(car, 0, 1, 1)
+    expect(Math.abs(roll(car, 'FL'))).toBeGreaterThan(10)
+    expect(roll(car, 'RL')).toBe(0)
+    car.dispose()
+  })
+
+  it('stops every wheel dead under the locked brake, and only the rear ones on the handbrake', () => {
+    const braked = kindView(KIND_VOLVO_740).model(1) as CarModel
+    drive(braked, 15, -1, -1)
+    expect(roll(braked, 'FL')).toBe(0)
+    expect(roll(braked, 'RR')).toBe(0)
+    const held = kindView(KIND_VOLVO_740).model(1) as CarModel
+    drive(held, 15, -1, 0)
+    expect(roll(held, 'RL')).toBe(0)
+    expect(Math.abs(roll(held, 'FL'))).toBeCloseTo(15 / VOLVO_740_WHEEL_RADIUS, 1)
+    braked.dispose()
+    held.dispose()
+  })
+})
+
 describe('the two cars', () => {
   it('differ in clearance: the jeep sits much higher', () => {
     expect(JEEP_RIDE_HEIGHT).toBeGreaterThan(SPORTS_RIDE_HEIGHT * 2)
@@ -309,30 +351,59 @@ describe('the EPA traktor model', () => {
   })
 })
 
-describe('the Roadster model', () => {
-  it('has four rear nozzles blowing back and six lift nozzles blowing down, at the body', () => {
-    const car = (kindView(KIND_ROADSTER).model(1) as CarModel)
+describe('the cold-gas nozzles', () => {
+  it('blow back out of the Gullwing\'s tail on its boost', () => {
+    const car = kindView(KIND_ROADSTER).model(1) as CarModel
     car.update([10, 2, -5], IDENTITY, 0)
     expect(car.jets(0)).toHaveLength(0)
     const rear = car.jets(THRUST_BOOST)
-    const lift = car.jets(THRUST_LIFT)
     expect(rear).toHaveLength(4)
-    expect(lift).toHaveLength(6)
-    expect(car.jets(THRUST_BOOST | THRUST_LIFT)).toHaveLength(10)
-    const [hx, hy, hz] = ROADSTER_HALF_EXTENTS
+    const [, , hz] = ROADSTER_HALF_EXTENTS
     for (const { at, direction } of rear) {
       // Out of the tail (+Z is behind), blowing backwards.
       expect(at.z - -5).toBeGreaterThan(hz)
       expect(direction.z).toBeCloseTo(1)
     }
+    // Turned half round, the rear jets blow the other way.
+    car.update([0, 0, 0], [0, 1, 0, 0], 0)
+    expect(car.jets(THRUST_BOOST)[0]!.direction.z).toBeCloseTo(-1)
+    car.dispose()
+  })
+
+  it('blow down from six nozzles under the Sentinel as it hops and hovers, and it has none at the back', () => {
+    const car = kindView(KIND_SCANNER).model(1) as CarModel
+    car.update([10, 2, -5], IDENTITY, 0)
+    const lift = car.jets(THRUST_LIFT)
+    expect(lift).toHaveLength(6)
+    expect(car.jets(THRUST_BOOST)).toHaveLength(0)
+    const [hx, hy] = SCANNER_HALF_EXTENTS
     for (const { at, direction } of lift) {
       expect(Math.abs(at.x - 10)).toBeLessThan(hx)
       expect(at.y - 2).toBeLessThan(-hy * 0.5)
       expect(direction.y).toBeCloseTo(-1)
     }
-    // Turned half round, the rear jets blow the other way.
-    car.update([0, 0, 0], [0, 1, 0, 0], 0)
-    expect(car.jets(THRUST_BOOST)[0]!.direction.z).toBeCloseTo(-1)
     car.dispose()
+  })
+})
+
+describe('the Sentinel model', () => {
+  it('has its scanner lamps in a row across the nose, the driver\'s side first, and no other car has them', () => {
+    const car = kindView(KIND_SCANNER).model(1) as CarModel
+    expect(car.scannerLamps).toBe(SCANNER_LAMPS)
+    const [hx, , hz] = SCANNER_HALF_EXTENTS
+    const at = Array.from({ length: SCANNER_LAMPS }, (_, index) => car.root.getObjectByName(`scanner_${index}`)!.position)
+    for (const [index, lamp] of at.entries()) {
+      // On the nose (-Z is ahead), within its width, each to the right of the one before.
+      expect(lamp.z).toBeLessThan(-hz + 0.1)
+      expect(Math.abs(lamp.x)).toBeLessThan(hx)
+      if (index > 0) expect(lamp.x).toBeGreaterThan(at[index - 1]!.x)
+    }
+    car.dispose()
+    for (const kind of [KIND_ROADSTER, KIND_SPORTS]) {
+      const other = kindView(kind).model(1) as CarModel
+      expect(other.scannerLamps).toBe(0)
+      expect(other.scan(3)).toBeNull()
+      other.dispose()
+    }
   })
 })

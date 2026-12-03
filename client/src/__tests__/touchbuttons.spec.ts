@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { touchButtons } from '@/touchbuttons'
 import type { HudStats } from '@/hud'
-import { BUTTON_ALT, BUTTON_AMMO, BUTTON_RUN } from '@/sim/consts'
+import { BUTTON_ALT, BUTTON_AMMO, BUTTON_JUMP, BUTTON_RUN } from '@/sim/consts'
 
-const SEATS: HudStats['seat'][] = [null, 'driver', 'roadster', 'sled', 'helm', 'pilot', 'airPilot', 'rider', 'aviator', 'walker', 'hen', 'tupp', 'strv', 'mortar', 'drone', 'loiter', 'passenger', 'gunner', 'roofgunner']
+const SEATS: HudStats['seat'][] = [null, 'driver', 'stunt', 'sled', 'helm', 'pilot', 'airPilot', 'rider', 'aviator', 'walker', 'hen', 'tupp', 'strv', 'mortar', 'drone', 'loiter', 'passenger', 'gunner', 'roofgunner']
 
 describe('touch buttons', () => {
   it('gives every button a cell of its own, in every seat', () => {
@@ -36,6 +36,8 @@ describe('touch buttons', () => {
       expect(touchButtons(seat, { ...off, boost: true }).find((b) => b.mask === BUTTON_RUN)?.label, seat).toBe('BOOST')
     }
     expect(touchButtons('driver', off).some((b) => b.mask === BUTTON_RUN)).toBe(false)
-    expect(touchButtons('roadster', off).find((b) => b.mask === BUTTON_RUN)?.label).toBe('BOOST')
+    // The Sentinel's run is its hop, and its jump the brake as on any car.
+    expect(touchButtons('stunt', off).find((b) => b.mask === BUTTON_RUN)?.label).toBe('HOP')
+    expect(touchButtons('stunt', off).find((b) => b.mask === BUTTON_JUMP)?.label).toBe('BRAKE')
   })
 })

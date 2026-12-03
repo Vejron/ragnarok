@@ -108,6 +108,27 @@ const SPIN_STRAIGHT: f32 = 0.2;
 /// How quickly spinning tyres bite again once they are asked for less, per second: the tail comes
 /// back over half a second rather than snapping straight and throwing the car over.
 const SPIN_FADE: f32 = 2.0;
+/// A car floored past this share of its throttle that stays under `BLOCKED_SPEED` (m/s) and gathers
+/// less than `BLOCKED_ACCEL` of the pace its engine would give it is pushing on something (a wall,
+/// another car, a slope too steep): its driven tyres spin where it stands.
+const BLOCKED_THROTTLE: f32 = 0.5;
+const BLOCKED_SPEED: f32 = 1.0;
+const BLOCKED_ACCEL: f32 = 0.25;
+/// Seconds a blocked car's tyres take to spin up wholly: a launch that gets away in that time barely chirps.
+const BLOCKED_TIME: f32 = 0.4;
+/// Brakes stood on above this speed (m/s) lock the wheels: none of the cars has ABS. Once locked they
+/// stay so until the car stops or the brake is let off.
+const LOCK_SPEED: f32 = 4.0;
+/// Under this speed (m/s) a car braked to a stop no longer slides on locked wheels.
+const LOCK_STOPPED: f32 = 0.3;
+/// Seconds the brakes take to lock the wheels: a dab on the pedal slows the car without locking them.
+const LOCK_TIME: f32 = 0.15;
+/// Side grip of locked front wheels, against 1 rolling: they slide whichever way they point, so a
+/// car on locked brakes ploughs straight on until the brake is eased.
+const LOCKED_GRIP: f32 = 0.03;
+/// The grip a locked tyre keeps along its line, as a share of a rolling one's: a skid stops the car a
+/// little later than braking just short of it would.
+const LOCKED_FRICTION: f32 = 0.8;
 /// Side grip of the rear wheels and the tyres' friction, as `WheelTuning` sets them.
 const SIDE_GRIP: f32 = 1.0;
 const FRICTION_SLIP: f32 = 12.0;
@@ -151,9 +172,9 @@ pub struct CarControls {
     /// A plane's pilot holds the bomb sight (right mouse): the plane flies itself level, and the steer
     /// works the rudder alone, a gentle turn without a bank. The aim is `None` meanwhile.
     pub bombsight: bool,
-    /// Run is held: a Roadster's rear nozzles open, and anything with a `Spec::boost` boosts its engine.
+    /// Run is held: a Sentinel's rear nozzles open, and anything with a `Spec::boost` boosts its engine.
     pub boost: bool,
-    /// A Roadster hops off the ground, then holds itself up in the air. Only a Roadster has it.
+    /// A Sentinel hops off the ground, then holds itself up in the air. Only a Sentinel has it.
     pub hop: bool,
 }
 
@@ -280,7 +301,7 @@ impl CarControls {
                 CarControls { handbrake: held(BUTTON_JUMP), lift: f32::from(held(BUTTON_JUMP)) - f32::from(held(BUTTON_RUN)), bombsight, aim, ..stick }
             }
             Buttons::Collective => CarControls { lift: input.collective(), ..stick },
-            Buttons::Stunt => CarControls { handbrake: held(BUTTON_CROUCH), boost: held(BUTTON_RUN), hop: held(BUTTON_JUMP), ..pedal(stick, held(BUTTON_RUN)) },
+            Buttons::Stunt => CarControls { handbrake: held(BUTTON_JUMP), hop: held(BUTTON_RUN), ..stick },
             Buttons::Leap => CarControls { hop: held(BUTTON_JUMP), ..stick },
             Buttons::Boost => CarControls { handbrake: held(BUTTON_JUMP), boost: held(BUTTON_RUN), ..pedal(stick, held(BUTTON_RUN)) },
             Buttons::Stride => CarControls { lift: -f32::from(held(BUTTON_CROUCH)), hop: held(BUTTON_JUMP), ..stick },
@@ -390,7 +411,7 @@ pub(super) struct Car {
     condition: CarCondition,
     /// A mortar's tow: the car it is hitched to, and the joint that holds it there.
     towed_by: Option<(u32, ImpulseJointHandle)>,
-    /// A Roadster's air tank, 0..=`ROADSTER_AIR`, a hen's or a tupp's stamina, 0..=`HEN_STAMINA`, or a
+    /// A Sentinel's air tank, 0..=`SCANNER_AIR`, a hen's or a tupp's stamina, 0..=`HEN_STAMINA`, or a
     /// helicopter's rotor speed, 0..=1 of governed; `None` for anything else.
     tank: Option<f32>,
     /// The `THRUST_*` nozzles that fired in the last step.
@@ -398,6 +419,14 @@ pub(super) struct Car {
     /// How hard a rear-driven car's rear tyres are spinning, 0..1: past their grip under full power, and
     /// for a moment after while they bite again. Its tail swings out while they do.
     wheelspin: f32,
+    /// How its tyres turn against the ground, -1..=1, for what is seen and heard of them: 0 rolling,
+    /// up to 1 its driven tyres spinning wholly (pushing past their grip, or against something it
+    /// cannot move), down to -1 its wheels locked under the brake (the rear ones alone on the handbrake).
+    slip: f32,
+    /// How far a car pushing on something has spun its tyres up, 0..1 (`BLOCKED_TIME`).
+    blocked: f32,
+    /// Its speed along its nose when it was last driven, m/s: how fast it gathers pace.
+    last_speed: f32,
     /// Where a ship's gun is fixed (`mount_car`): it is carried there after every step.
     mounted: Option<Mounted>,
     /// On rails (`set_car_rails`): put where it is told every step, with no wheels or engine of its own.
@@ -843,7 +872,7 @@ impl Physics {
                 }
             }
         }
-        self.cars.insert(id, Car { spec, body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, mounted: None, rails: false, limbs: None, hits, shots });
+        self.cars.insert(id, Car { spec, body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, mounted: None, rails: false, limbs: None, hits, shots });
         self.add_limbs(id);
     }
 
@@ -937,6 +966,10 @@ impl Physics {
         car.spin = 0.0;
         car.firing = 0;
         car.tank = car.spec.tank;
+        car.wheelspin = 0.0;
+        car.slip = 0.0;
+        car.blocked = 0.0;
+        car.last_speed = 0.0;
         // A turret shot off comes back with the tank.
         for &handle in &car.extra {
             if let Some(collider) = self.colliders.get_mut(handle) {
@@ -1183,6 +1216,29 @@ impl Physics {
             0.0
         };
         car.wheelspin = spin.max(car.wheelspin - SPIN_FADE * dt);
+
+        // Only a car on wheels that steer spins or locks them so: a tank's tracks and a sled's runners do not.
+        let rolls = car.spec.lift == Lift::Wheels && front_wheels > 0 && car.spec.runners.is_none();
+        let grounded = car.controller.wheels().iter().any(|wheel| wheel.raycast_info().is_in_contact);
+        // Floored and getting nowhere, it is pushing on something, and its driven tyres spin where it stands.
+        let gathered = (speed - car.last_speed) * controls.throttle.signum() / dt;
+        let could = engine.abs() * wheels as f32 / mass;
+        let blocked = rolls && grounded && !against && controls.throttle.abs() > BLOCKED_THROTTLE && speed.abs() < BLOCKED_SPEED && gathered < BLOCKED_ACCEL * could;
+        car.blocked = if blocked { (car.blocked + dt / BLOCKED_TIME).min(1.0) } else { (car.blocked - SPIN_FADE * dt).max(0.0) };
+        car.last_speed = speed;
+        // Stood on at speed, the brakes lock the wheels, and they stay locked down to a stop.
+        let braking = rolls && (against || controls.handbrake);
+        let locking = braking && (speed.abs() > LOCK_SPEED || (car.slip < 0.0 && speed.abs() > LOCK_STOPPED));
+        car.slip = if locking {
+            (car.slip.min(0.0) - dt / LOCK_TIME).max(-1.0)
+        } else if rolls {
+            car.wheelspin.max(car.blocked).max(car.slip - SPIN_FADE * dt).max(0.0)
+        } else {
+            0.0
+        };
+        // The full brake locks every wheel and the handbrake only those it holds.
+        let locked = (-car.slip).max(0.0);
+        let front_locked = if against { locked } else { 0.0 };
         // Spinning tyres let the tail go as far as the wheels are turned: a burnout in a straight line
         // smokes but holds its line, and one at full lock swings round the front wheels.
         let turn_share = SPIN_STRAIGHT + (1.0 - SPIN_STRAIGHT) * turned.min(1.0);
@@ -1205,8 +1261,12 @@ impl Physics {
             wheel.engine_force = if gone { 0.0 } else { engine * push * side };
             let drag = (1.0 - side) * BROKEN_TRACK_DRAG * BRAKE_PER_KG * mass;
             wheel.brake = if gone { 0.0 } else if front { brake } else { brake.max(handbrake).max(drag) };
-            wheel.side_friction_stiffness = if front { SIDE_GRIP } else if drift { DRIFT_GRIP } else { rear_grip } * (1.0 - WHEEL_GRIP_LOSS * wear);
-            wheel.friction_slip = FRICTION_SLIP * (1.0 - WHEEL_SLIP_LOSS * wear);
+            // Locked front wheels slide whichever way they point; locked rear ones keep the grip they
+            // had, so the car ploughs straight on rather than swapping ends.
+            let grip = if front { SIDE_GRIP * (LOCKED_GRIP / SIDE_GRIP).powf(front_locked) } else if drift { DRIFT_GRIP } else { rear_grip };
+            wheel.side_friction_stiffness = grip * (1.0 - WHEEL_GRIP_LOSS * wear);
+            let skid = 1.0 - (1.0 - LOCKED_FRICTION) * if front { front_locked } else { locked };
+            wheel.friction_slip = FRICTION_SLIP * (1.0 - WHEEL_SLIP_LOSS * wear) * skid;
             // A track's end wheels keep the reach they were hung with.
             if index < road_wheels(spec) {
                 wheel.radius = if gone { LOST_WHEEL_RADIUS } else { spec.wheel_radius };
@@ -1901,7 +1961,7 @@ impl Physics {
         Some(CarMotion { linvel: body.linvel().into(), angvel: body.angvel().into(), steer: car.steer, spin: car.spin })
     }
 
-    /// A Roadster's air tank or a hen's stamina (share of full) and the `THRUST_*` flags of the last step.
+    /// A Sentinel's air tank or a hen's stamina (share of full) and the `THRUST_*` flags of the last step.
     pub fn car_thrust(&self, id: u32) -> Option<(f32, u8)> {
         let car = self.cars.get(&id)?;
         Some((car.tank?, car.firing))
@@ -1912,6 +1972,12 @@ impl Physics {
     /// How hard vehicle `id`'s driven tyres are spinning, 0..1: a rear-driven car's, floored.
     pub fn car_wheelspin(&self, id: u32) -> Option<f32> {
         Some(self.cars.get(&id)?.wheelspin)
+    }
+
+    /// How vehicle `id`'s tyres turn against the ground, -1..=1: up to 1 its driven tyres spinning
+    /// wholly, down to -1 its wheels locked under the brake, 0 rolling (and for anything not on wheels).
+    pub fn car_slip(&self, id: u32) -> Option<f32> {
+        Some(self.cars.get(&id)?.slip)
     }
 
     pub fn car_throttle(&self, id: u32) -> Option<f32> {

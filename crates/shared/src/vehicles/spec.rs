@@ -182,7 +182,7 @@ pub struct Spec {
     /// How far below the box's centre the centre of mass sits, metres. A low one keeps a car on its
     /// wheels through hard corners; zero leaves the box's own.
     pub com_drop: f32,
-    /// A full tank of what its tricks run on: a Roadster's air, a car's boost (`BOOST_FULL`), or a hen's wings' stamina. `None` for
+    /// A full tank of what its tricks run on: a Sentinel's air, a car's boost (`BOOST_FULL`), or a hen's wings' stamina. `None` for
     /// everything else. A walker with one has wings (see `flap`). A helicopter keeps its rotor's speed
     /// here, as a share of the speed its governor holds, and this is the speed it starts at: stopped.
     pub tank: Option<f32>,
@@ -759,7 +759,7 @@ pub enum Buttons {
     /// A helicopter's: the input's `collective` is the lever, which the client moves while jump or run
     /// is held and leaves where it was let go. There is no handbrake.
     Collective,
-    /// A Roadster's: run boosts, jump hops (then hovers), and crouch is the handbrake.
+    /// A Sentinel's: run hops (then hovers while held), and jump is the handbrake.
     Stunt,
     /// A hen's: jump leaps, then flaps or glides. There is no handbrake.
     Leap,

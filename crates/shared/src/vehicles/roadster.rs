@@ -3,11 +3,9 @@
 use super::*;
 
 /// The Roadster (`KIND_ROADSTER`), shown as the Gullwing: a flat, sharp-edged eighties wedge in bare
-/// brushed steel, two seats behind glass under gull-wing doors, rebuilt with an electric motor and
-/// cold-gas thrusters fed from a tank of compressed air. It stands a little higher than a sports car
-/// on bigger wheels, and has three tricks: rear nozzles that push it far past what the tyres could (Shift), a hop straight up off the
-/// ground (Space), and lift nozzles that hold it in the air while Space stays held. Thrust drains
-/// the tank, which refills while it sits on its wheels.
+/// brushed steel, two seats behind glass under gull-wing doors, rebuilt with an electric motor. It
+/// stands a little higher than a sports car on bigger wheels, and drives as any other car does: run
+/// boosts its motor, and jump is the handbrake. Its hop and hover went to the Sentinel (`KIND_SCANNER`).
 pub const ROADSTER_SEATS: usize = 2;
 pub const ROADSTER_HALF_EXTENTS: [f32; 3] = [0.95, 0.3, 2.2];
 pub const ROADSTER_WHEEL_RADIUS: f32 = 0.34;
@@ -19,32 +17,6 @@ pub const ROADSTER_SUSPENSION_REST: f32 = 0.28;
 pub const ROADSTER_RIDE_HEIGHT: f32 = 0.477;
 pub const ROADSTER_MAX_STEER: f32 = 0.4;
 pub const ROADSTER_MAX_SPEED: f32 = 62.0;
-/// The air tank, as a share of full.
-pub const ROADSTER_AIR: f32 = 1.0;
-/// The rear nozzles' push along the nose, m/s²: well past the tyres' grip.
-pub const ROADSTER_BOOST_ACCEL: f32 = 24.0;
-/// Air the rear nozzles use, share of the tank per second: about three seconds of boost.
-pub const ROADSTER_BOOST_DRAIN: f32 = 0.33;
-/// Upward speed a hop adds, m/s: enough to clear a row of cars.
-pub const ROADSTER_HOP_SPEED: f32 = 9.0;
-/// Air a hop uses, share of the tank.
-pub const ROADSTER_HOP_COST: f32 = 0.15;
-/// While hovering, the lift nozzles hold this upward speed, m/s, and use this share of the tank per second.
-pub const ROADSTER_HOVER_CLIMB: f32 = 1.0;
-pub const ROADSTER_HOVER_DRAIN: f32 = 0.25;
-/// How hard the lift nozzles chase that speed, per second, and the most they add to gravity's worth, m/s².
-pub const ROADSTER_HOVER_GAIN: f32 = 3.0;
-pub const ROADSTER_HOVER_ACCEL: f32 = 6.0;
-/// While hovering, the lift nozzles lean the car this far (radians, roughly) with the stick, level
-/// it this hard and this fast (per second), and turn it at this yaw rate, rad/s.
-pub const ROADSTER_HOVER_TILT: f32 = 0.2;
-pub const ROADSTER_HOVER_LEVEL: f32 = 4.0;
-pub const ROADSTER_HOVER_RESPONSE: f32 = 6.0;
-pub const ROADSTER_HOVER_YAW: f32 = 1.2;
-/// The lift nozzles fade out over 20 m below this height.
-pub const ROADSTER_CEILING: f32 = 40.0;
-/// Refill rate on the ground with no nozzle firing, share of the tank per second.
-pub const ROADSTER_AIR_REFILL: f32 = 0.2;
 /// The driver on the left and a passenger beside them, under the roof.
 pub const ROADSTER_SEAT_HEADS: [[f32; 3]; 2] = [[-0.38, 0.48, 0.32], [0.38, 0.48, 0.32]];
 
@@ -56,7 +28,7 @@ const CABIN: Solid = Solid::cabin(ROADSTER_HALF_EXTENTS[1], 0.7, [-0.5, 1.75], [
 /// how long and tall it is, and the roof hinge it lifts on. The passenger's is its mirror.
 pub const ROADSTER_DOOR: DoorDef = DoorDef::gull([-0.9, -0.12, -0.5], 1.28, 0.8, [-0.2, 0.68]);
 
-/// The motor up front and the air and fuel tanks behind the seats; the crew sit behind glass.
+/// The motor up front and the fuel tank behind the seats; the crew sit behind glass.
 const ARMOR: Armor = Armor {
     plates: GLAZED.plates,
     modules: &[
@@ -79,7 +51,7 @@ pub(super) const ROADSTER: VehicleDef = VehicleDef {
     body: CAR,
     spec: Spec {
         half_extents: ROADSTER_HALF_EXTENTS,
-        // The sports car's body with a bigger motor; its thrusters are forces of their own (see `thrust`).
+        // The sports car's body with a bigger motor.
         density: 200.0,
         wheel_radius: ROADSTER_WHEEL_RADIUS,
         track_half: ROADSTER_TRACK_HALF,
@@ -96,10 +68,10 @@ pub(super) const ROADSTER: VehicleDef = VehicleDef {
         lift: Lift::Wheels,
         linear_damping: 0.05,
         com_drop: 0.02,
-        tank: Some(ROADSTER_AIR),
+        tank: Some(BOOST_FULL),
         fuel: Some(480.0),
-        buttons: Buttons::Stunt,
-        boost: Spec::NO_BOOST,
+        buttons: Buttons::Boost,
+        boost: Some(Boost::CAR),
         aims: false,
         solids: &[CABIN],
         tongue: 0.0,

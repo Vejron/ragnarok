@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 110
+export const PROTOCOL_VERSION = 111
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -37,7 +37,7 @@ export const KIND_STRV = 8
 /** The towed field mortar, one seat for its gunner. */
 export const KIND_MORTAR = 9
 
-/** The Tesla Roadster, a sports car with cold-gas thrusters: boost, hop and hover. Two seats. */
+/** The Roadster, shown as the Gullwing: a steel wedge coupé on gull-wing doors. Two seats. */
 export const KIND_ROADSTER = 10
 
 /** An FPV drone, flown from afar by the player who launched it. Gone once it blows up or its pilot lets go. */
@@ -239,6 +239,12 @@ export const KIND_POLICE_VAN = 54
  * gun and a commander on a roof machine gun.
  */
 export const KIND_STRV122 = 56
+
+/**
+ * The Sentinel: a long, low black coupé with a red scanner sweeping across its nose and the cold-gas
+ * thrusters: boost, hop and hover. Two seats.
+ */
+export const KIND_SCANNER = 57
 
 /** Fixed simulation rate, in ticks per second. */
 export const TICK_RATE = 60
@@ -1600,7 +1606,7 @@ export const DEALER_HELI_OUT = 12.0
  * What a dealer sells, in the order its phone app lists them, and what each costs from a player's
  * delivery cash (`DEALER_PRICES`, the same order). No planes, walkers, boats or the Titan.
  */
-export const DEALER_KINDS = [KIND_SNOWRACER, KIND_GOLF_CART, KIND_EPA, KIND_SNOWMOBILE, KIND_KADETT, KIND_ESCORT, KIND_SIERRA, KIND_VOLVO_240, KIND_GTI, KIND_VOLVO_740, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_TRANSPORTER, KIND_JEEP, KIND_ROADSTER, KIND_SPORTS, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_BUS, KIND_TECHNICAL, KIND_PAK, KIND_MORTAR, KIND_PBV, KIND_AMV, KIND_AIR_AMBULANCE, KIND_HELI, KIND_STRF, KIND_TANK, KIND_STRV] as const
+export const DEALER_KINDS = [KIND_SNOWRACER, KIND_GOLF_CART, KIND_EPA, KIND_SNOWMOBILE, KIND_KADETT, KIND_ESCORT, KIND_SIERRA, KIND_VOLVO_240, KIND_GTI, KIND_VOLVO_740, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_TRANSPORTER, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_BUS, KIND_TECHNICAL, KIND_PAK, KIND_MORTAR, KIND_PBV, KIND_AMV, KIND_AIR_AMBULANCE, KIND_HELI, KIND_STRF, KIND_TANK, KIND_STRV] as const
 
 /**
  * A dealer buys back a vehicle driven in through its door for its price (`DEALER_PRICES`) over this,
@@ -1618,7 +1624,7 @@ export const DEALER_SELL_REACH = 1.0
 export const STARTING_CASH = 1000
 
 /** What each of `DEALER_KINDS` costs: a delivery pays about 20 to 110. */
-export const DEALER_PRICES = [20, 40, 60, 80, 120, 120, 140, 150, 160, 170, 170, 180, 200, 180, 250, 300, 400, 350, 350, 450, 500, 400, 600, 700, 900, 900, 1000, 1200, 1400, 1500] as const
+export const DEALER_PRICES = [20, 40, 60, 80, 120, 120, 140, 150, 160, 170, 170, 180, 200, 180, 250, 300, 350, 400, 350, 350, 450, 500, 400, 600, 700, 900, 900, 1000, 1200, 1400, 1500] as const
 
 /**
  * How far back the server will rewind other players to meet a shooter's view, in ticks (250 ms).
@@ -3387,11 +3393,9 @@ export const RAFT_SEAT_HEADS = [[-0.5, 1.05, 1.15], [0.0, 1.0, -0.85]] as const
 
 /**
  * The Roadster (`KIND_ROADSTER`), shown as the Gullwing: a flat, sharp-edged eighties wedge in bare
- * brushed steel, two seats behind glass under gull-wing doors, rebuilt with an electric motor and
- * cold-gas thrusters fed from a tank of compressed air. It stands a little higher than a sports car
- * on bigger wheels, and has three tricks: rear nozzles that push it far past what the tyres could (Shift), a hop straight up off the
- * ground (Space), and lift nozzles that hold it in the air while Space stays held. Thrust drains
- * the tank, which refills while it sits on its wheels.
+ * brushed steel, two seats behind glass under gull-wing doors, rebuilt with an electric motor. It
+ * stands a little higher than a sports car on bigger wheels, and drives as any other car does: run
+ * boosts its motor, and jump is the handbrake. Its hop and hover went to the Sentinel (`KIND_SCANNER`).
  */
 export const ROADSTER_SEATS = 2
 export const ROADSTER_HALF_EXTENTS = [0.95, 0.3, 2.2] as const
@@ -3405,44 +3409,6 @@ export const ROADSTER_SUSPENSION_REST = 0.28
 export const ROADSTER_RIDE_HEIGHT = 0.477
 export const ROADSTER_MAX_STEER = 0.4
 export const ROADSTER_MAX_SPEED = 62.0
-
-/** The air tank, as a share of full. */
-export const ROADSTER_AIR = 1.0
-
-/** The rear nozzles' push along the nose, m/s²: well past the tyres' grip. */
-export const ROADSTER_BOOST_ACCEL = 24.0
-
-/** Air the rear nozzles use, share of the tank per second: about three seconds of boost. */
-export const ROADSTER_BOOST_DRAIN = 0.33
-
-/** Upward speed a hop adds, m/s: enough to clear a row of cars. */
-export const ROADSTER_HOP_SPEED = 9.0
-
-/** Air a hop uses, share of the tank. */
-export const ROADSTER_HOP_COST = 0.15
-
-/** While hovering, the lift nozzles hold this upward speed, m/s, and use this share of the tank per second. */
-export const ROADSTER_HOVER_CLIMB = 1.0
-export const ROADSTER_HOVER_DRAIN = 0.25
-
-/** How hard the lift nozzles chase that speed, per second, and the most they add to gravity's worth, m/s². */
-export const ROADSTER_HOVER_GAIN = 3.0
-export const ROADSTER_HOVER_ACCEL = 6.0
-
-/**
- * While hovering, the lift nozzles lean the car this far (radians, roughly) with the stick, level
- * it this hard and this fast (per second), and turn it at this yaw rate, rad/s.
- */
-export const ROADSTER_HOVER_TILT = 0.2
-export const ROADSTER_HOVER_LEVEL = 4.0
-export const ROADSTER_HOVER_RESPONSE = 6.0
-export const ROADSTER_HOVER_YAW = 1.2
-
-/** The lift nozzles fade out over 20 m below this height. */
-export const ROADSTER_CEILING = 40.0
-
-/** Refill rate on the ground with no nozzle firing, share of the tank per second. */
-export const ROADSTER_AIR_REFILL = 0.2
 
 /** The driver on the left and a passenger beside them, under the roof. */
 export const ROADSTER_SEAT_HEADS = [[-0.38, 0.48, 0.32], [0.38, 0.48, 0.32]] as const
@@ -3491,6 +3457,67 @@ export const SAAB_9000_MAX_SPEED = 45.0
 
 /** The driver on the left, then the passengers, front to back. */
 export const SAAB_9000_SEAT_HEADS = [[-0.38, 0.7, 0.0], [0.38, 0.7, 0.0], [-0.4, 0.68, 0.88], [0.4, 0.68, 0.88], [0.0, 0.68, 0.88]] as const
+
+/**
+ * The Sentinel (`KIND_SCANNER`): a long, low, gloss-black eighties coupé with two seats behind glass
+ * and a red scanner that sweeps from side to side across its nose while its lamps are on. Under the
+ * black it carries cold-gas lift nozzles, fed from a tank of compressed air: run (Shift) hops it
+ * straight up off the ground, and holding it on keeps it in the air. Thrust drains the tank, which
+ * refills while it sits on its wheels. Jump (Space) is its handbrake, as on any car.
+ */
+export const SCANNER_SEATS = 2
+export const SCANNER_HALF_EXTENTS = [0.9, 0.3, 2.35] as const
+export const SCANNER_WHEEL_RADIUS = 0.33
+export const SCANNER_TRACK_HALF = 0.76
+export const SCANNER_AXLE_Z = 1.45
+export const SCANNER_HARD_POINT_Y = 0.05
+export const SCANNER_SUSPENSION_REST = 0.25
+
+/** Measured by `ride_heights_differ_between_cars` in vehicle.rs. */
+export const SCANNER_RIDE_HEIGHT = 0.437
+export const SCANNER_MAX_STEER = 0.42
+export const SCANNER_MAX_SPEED = 62.0
+
+/** The air tank, as a share of full. */
+export const SCANNER_AIR = 1.0
+
+/** Upward speed a hop adds, m/s: enough to clear a row of cars. */
+export const SCANNER_HOP_SPEED = 9.0
+
+/** Air a hop uses, share of the tank. */
+export const SCANNER_HOP_COST = 0.15
+
+/** While hovering, the lift nozzles hold this upward speed, m/s, and use this share of the tank per second. */
+export const SCANNER_HOVER_CLIMB = 1.0
+export const SCANNER_HOVER_DRAIN = 0.25
+
+/** How hard the lift nozzles chase that speed, per second, and the most they add to gravity's worth, m/s². */
+export const SCANNER_HOVER_GAIN = 3.0
+export const SCANNER_HOVER_ACCEL = 6.0
+
+/**
+ * While hovering, the lift nozzles lean the car this far (radians, roughly) with the stick, level
+ * it this hard and this fast (per second), and turn it at this yaw rate, rad/s.
+ */
+export const SCANNER_HOVER_TILT = 0.2
+export const SCANNER_HOVER_LEVEL = 4.0
+export const SCANNER_HOVER_RESPONSE = 6.0
+export const SCANNER_HOVER_YAW = 1.2
+
+/** The lift nozzles fade out over 20 m below this height. */
+export const SCANNER_CEILING = 40.0
+
+/** Refill rate on the ground with no nozzle firing, share of the tank per second. */
+export const SCANNER_AIR_REFILL = 0.2
+
+/** How many lamps the scanner across the nose has (`scanner_0` on the driver's side to `scanner_7`). */
+export const SCANNER_LAMPS = 8
+
+/** How long the scanner's light takes to cross the nose one way, milliseconds. */
+export const SCANNER_SWEEP_MS = 900.0
+
+/** The driver on the left and a passenger beside them, low under the roof. */
+export const SCANNER_SEAT_HEADS = [[-0.37, 0.6, 0.2], [0.37, 0.6, 0.2]] as const
 
 /**
  * The seaplane: a two-seat biplane of the 1920s on twin pontoons, flown by a pilot (seat 0) who also

@@ -210,13 +210,28 @@ describe('VehicleFx', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.01)
     const w = world(SURFACE_ASPHALT)
     const fx = new VehicleFx(1, KIND_VOLVO_740)
-    fx.spin = 1
+    fx.wheelSlip = 1
     slide(fx, w, [0, -1], 120, true, VOLVO_740_RIDE_HEIGHT)
     expect(w.skids.laid).toBeGreaterThan(5)
     expect(w.smoke.alive).toBeGreaterThan(10)
     const still = world(SURFACE_ASPHALT)
     slide(new VehicleFx(1, KIND_VOLVO_740), still, [0, -1], 120, true, VOLVO_740_RIDE_HEIGHT)
     expect(still.skids.laid).toBe(0)
+  })
+
+  it('marks the tarmac under all four wheels locked by the brake, and under the rear pair alone on the handbrake', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.01)
+    const braked = world(SURFACE_ASPHALT)
+    const fx = new VehicleFx(1, KIND_VOLVO_740)
+    fx.wheelSlip = -1
+    fx.throttle = -1
+    slide(fx, braked, [0, -15], 120, true, VOLVO_740_RIDE_HEIGHT)
+    const handbrake = world(SURFACE_ASPHALT)
+    const held = new VehicleFx(1, KIND_VOLVO_740)
+    held.wheelSlip = -1
+    slide(held, handbrake, [0, -15], 120, true, VOLVO_740_RIDE_HEIGHT)
+    expect(handbrake.skids.laid).toBeGreaterThan(20)
+    expect(braked.skids.laid).toBeGreaterThan(handbrake.skids.laid * 1.5)
   })
 
   it('ruts soft ground but raises no dust rolling straight along it', () => {

@@ -90,7 +90,7 @@ footer { overflow-wrap: anywhere; max-width: 1400px; margin: 0 auto; padding: 0 
   <input type="search" id="filter" placeholder="Filter by name or weapon…" aria-label="Filter vehicles">
 </div></div>
 <main>
-<section id="civilian-cars"><h2>Civilian cars <span class="count">12</span></h2><div class="grid"><article class="card" id="saab_900" data-name="saab 900 turbo saab_900 civilian cars no mounted weapons">
+<section id="civilian-cars"><h2>Civilian cars <span class="count">13</span></h2><div class="grid"><article class="card" id="saab_900" data-name="saab 900 turbo saab_900 civilian cars no mounted weapons">
   <div class="pic"><img src="img/saab_900.webp" alt="Saab 900 Turbo" loading="lazy" width="720" height="405"></div>
   <div class="body">
     <header><h3>Saab 900 Turbo</h3><span class="tag">Wheels</span></header>
@@ -284,7 +284,25 @@ footer { overflow-wrap: anywhere; max-width: 1400px; margin: 0 auto; padding: 0 
     </ul>
     <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
     <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
-    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>223 km/h <span class="dim">62 m/s</span></dd><dt>Engine</dt><dd>18 kN, all-wheel drive</dd><dt>Fuel</dt><dd>480 s of running</dd><dt>Size</dt><dd>4.4 m × 1.9 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1 t</dd></dl></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>223 km/h <span class="dim">62 m/s</span></dd><dt>Boost</dt><dd>×1.05 speed</dd><dt>Engine</dt><dd>18 kN, all-wheel drive</dd><dt>Fuel</dt><dd>480 s of running</dd><dt>Size</dt><dd>4.4 m × 1.9 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>1 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="scanner" data-name="sentinel scanner civilian cars no mounted weapons">
+  <div class="pic"><img src="img/scanner.webp" alt="Sentinel" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Sentinel</h3><span class="tag">Wheels</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>100</b><span>HP</span></li>
+      <li><b>223</b><span>km/h</span></li>
+      <li><b>964 kg</b><span>mass</span></li>
+      <li><b>2</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">No mounted weapons. Passengers can fire their own guns.</p></details>
+    <details><summary>Armour</summary><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>110 hp</b></li><li>Fuel <b>90 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wheels</dd><dt>Top speed</dt><dd>223 km/h <span class="dim">62 m/s</span></dd><dt>Engine</dt><dd>18 kN, all-wheel drive</dd><dt>Fuel</dt><dd>480 s of running</dd><dt>Size</dt><dd>4.7 m × 1.8 m × 0.6 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>964 kg</dd></dl></details>
     <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>100 hp</dd><dt>Doors</dt><dd>seat 0: 120 hp, seat 1: 120 hp</dd><dt>Wheels</dt><dd>can be bent and shot off</dd><dt>Passengers</dt><dd>fire their own guns</dd></dl></details>
   </div>
 </article>
@@ -919,7 +937,7 @@ footer { overflow-wrap: anywhere; max-width: 1400px; margin: 0 auto; padding: 0 
   </div>
 </article></div></section>
 </main>
-<footer>46 vehicles. Generated from <code>crates/shared</code> by <code>tools/vehicles/build_overview.mjs</code> at de4ae8c4. Damage is in hit points.</footer>
+<footer>47 vehicles. Generated from <code>crates/shared</code> by <code>tools/vehicles/build_overview.mjs</code> at 1c11c8f6. Damage is in hit points.</footer>
 <script>
 const filter = document.getElementById('filter')
 function apply() {

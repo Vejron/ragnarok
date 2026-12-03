@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
-import { TICK_DT, ROADSTER_AIR } from './consts'
+import { TICK_DT, SCANNER_AIR } from './consts'
 import { controlsOf, type CarBodyState, type Neighbour, type SimMotor, type VehiclePose } from './motor'
 import type { CarvedBuilding, InputFrame } from '@/net/codec'
 import type { DriveState } from '@/entities/units'
@@ -77,7 +77,7 @@ export class VehicleDriver {
   /** The predicted vehicle's air tank or stamina (0..1) and its `THRUST_*` flags; null for a kind without either. */
   get thrust(): { air: number; flags: number } | null {
     const state = this.current
-    return this.id !== 0 && state && state.tank !== null ? { air: state.tank / ROADSTER_AIR, flags: state.firing } : null
+    return this.id !== 0 && state && state.tank !== null ? { air: state.tank / SCANNER_AIR, flags: state.firing } : null
   }
 
   /** How hard the driver works the predicted vehicle's engine, -1..1: the throttle, or a helicopter's collective. */

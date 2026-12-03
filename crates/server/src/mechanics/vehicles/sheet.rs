@@ -25,6 +25,7 @@ const KINDS: &[(u8, &str, &str, Option<&str>)] = &[
     (KIND_SIERRA, "sierra", "Civilian cars", Some("sierra")),
     (KIND_ESCORT, "escort", "Civilian cars", Some("escort")),
     (KIND_ROADSTER, "roadster", "Civilian cars", Some("roadster")),
+    (KIND_SCANNER, "scanner", "Civilian cars", Some("scanner")),
     (KIND_EPA, "epa", "Civilian cars", Some("epa")),
     (KIND_TRANSPORTER, "transporter", "Service & utility", Some("transporter")),
     (KIND_BUS, "bus", "Service & utility", Some("bus")),

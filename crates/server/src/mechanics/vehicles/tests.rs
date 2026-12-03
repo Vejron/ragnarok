@@ -715,40 +715,79 @@ fn flying_a_plane_into_the_ground_wrecks_it() {
     assert!(game.world.entities.dead(vid), "hp {}", game.world.entities.of::<Health>(vid).hp);
 }
 
+/// The player `id` climbed into the driver's seat of `vid` by its door and settled there.
+fn drive(game: &mut Game, id: u32, seq: &mut u32, vid: u32) {
+    let kind = game.world.entities.of::<Vehicle>(vid).kind;
+    let (_, door) = shared::vehicles::door_of(kind, 0).unwrap();
+    let spot = game.world.physics.car_pose(vid).unwrap().world_point(door.spot());
+    game.world.entities.get_mut::<Player>(id).unwrap().character.position = [spot[0], STANDING_Y, spot[2]];
+    press(game, id, seq, (0, 0), BUTTON_USE, 1);
+    idle(game, id, seq, 3);
+    assert_eq!(game.world.entities.of::<Seats>(vid)[0], Some(id));
+    // It drives only once in, after the climb.
+    idle(game, id, seq, (STEP_OUT_S * TICK_RATE as f32) as u32 + 10);
+}
+
 #[test]
-fn a_roadster_driver_boosts_on_run_hops_on_jump_and_brakes_on_crouch() {
+fn a_sentinel_driver_hops_on_run_and_brakes_on_jump() {
     let mut game = game();
     let (id, _inbox) = join(&mut game);
     let mut seq = 0;
     idle(&mut game, id, &mut seq, 30);
-    let (vid, _) = game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == KIND_ROADSTER).expect("a roadster is placed");
-    // At the driver's gull wing, which it climbs in by.
-    let (_, door) = shared::vehicles::door_of(KIND_ROADSTER, 0).unwrap();
-    let spot = game.world.physics.car_pose(vid).unwrap().world_point(door.spot());
-    game.world.entities.get_mut::<Player>(id).unwrap().character.position = [spot[0], STANDING_Y, spot[2]];
-    press(&mut game, id, &mut seq, (0, 0), BUTTON_USE, 1);
-    idle(&mut game, id, &mut seq, 3);
-    assert_eq!(game.world.entities.of::<Seats>(vid)[0], Some(id));
-    // It drives only once in, after the climb.
-    idle(&mut game, id, &mut seq, (STEP_OUT_S * TICK_RATE as f32) as u32 + 10);
+    let at = game.world.entities.get::<Player>(id).unwrap().character.position;
+    let position = start_position(&game.world, KIND_SCANNER, at[0] + 12.0, at[2]).unwrap();
+    let vid = add_vehicle(&mut game.world, KIND_SCANNER, position, 0.0);
+    idle(&mut game, id, &mut seq, 30);
+    drive(&mut game, id, &mut seq, vid);
+
+    // Rolling forward, then braking on jump: it stays on its wheels.
+    press(&mut game, id, &mut seq, (0, 127), 0, 60);
+    let ground = game.world.physics.car_pose(vid).unwrap().position[1];
+    let moving = vec3::length(game.world.physics.car_pose(vid).unwrap().velocity);
+    assert!(moving > 5.0, "{moving}");
+    press(&mut game, id, &mut seq, (0, 0), BUTTON_JUMP, 40);
+    let controls = game.world.entities.of::<Vehicle>(vid).controls;
+    assert!(controls.handbrake && !controls.hop && !controls.boost, "{controls:?}");
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    assert!(pose.position[1] < ground + 0.3, "it stays on its wheels: {} from {ground}", pose.position[1]);
+    assert!(vec3::length(pose.velocity) < moving - 3.0, "it brakes: {} from {moving}", vec3::length(pose.velocity));
+
+    // Run hops it off the ground, and the lift nozzles drain the tank.
+    press(&mut game, id, &mut seq, (0, 0), BUTTON_RUN, 30);
+    let controls = game.world.entities.of::<Vehicle>(vid).controls;
+    assert!(controls.hop && !controls.boost && !controls.handbrake && controls.lift == 0.0, "{controls:?}");
+    assert!(game.world.physics.car_pose(vid).unwrap().position[1] > ground + 2.0, "it hopped");
+    let thrust = game.seen(vid).unwrap().thrust.expect("a Sentinel sends its tank");
+    assert_eq!(thrust.flags, THRUST_LIFT);
+    assert!(thrust.air < 255, "hovering drains the tank: {}", thrust.air);
+    // Only a kind with a tank carries one (a car's boost, a hen's stamina, a helicopter's rotor speed), and a drone its battery.
+    assert!(game.seen_vehicles().iter().filter(|(_, v)| { let kind = v.kind.as_ref().unwrap().kind; kind != KIND_DRONE && shared::vehicles::vehicle_def(kind).spec.tank.is_none() }).all(|(_, v)| v.thrust.is_none()));
+}
+
+#[test]
+fn a_gullwing_driver_brakes_on_jump_and_boosts_on_run() {
+    let mut game = game();
+    let (id, _inbox) = join(&mut game);
+    let mut seq = 0;
+    idle(&mut game, id, &mut seq, 30);
+    let (vid, _) = game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == KIND_ROADSTER).expect("a Gullwing is placed");
+    // In by the driver's gull wing.
+    drive(&mut game, id, &mut seq, vid);
 
     press(&mut game, id, &mut seq, (0, 0), BUTTON_RUN, 30);
     let controls = game.world.entities.of::<Vehicle>(vid).controls;
-    assert!(controls.boost && !controls.hop && !controls.handbrake && controls.lift == 0.0, "{controls:?}");
-    let thrust = game.seen(vid).unwrap().thrust.expect("a roadster sends its tank");
-    assert_eq!(thrust.flags, THRUST_BOOST);
-    assert!(thrust.air < 255, "boosting drains the tank: {}", thrust.air);
-    assert!(vec3::length(game.world.physics.car_pose(vid).unwrap().velocity) > 5.0);
-
+    assert!(controls.boost && !controls.hop && !controls.handbrake, "{controls:?}");
+    assert_eq!(game.seen(vid).unwrap().thrust.expect("a Gullwing sends its boost").flags, THRUST_BOOST);
     let ground = game.world.physics.car_pose(vid).unwrap().position[1];
-    press(&mut game, id, &mut seq, (0, 0), BUTTON_JUMP, 30);
-    assert!(game.world.entities.of::<Vehicle>(vid).controls.hop && !game.world.entities.of::<Vehicle>(vid).controls.handbrake);
-    assert!(game.world.physics.car_pose(vid).unwrap().position[1] > ground + 2.0, "it hopped");
+    let moving = vec3::length(game.world.physics.car_pose(vid).unwrap().velocity);
+    assert!(moving > 5.0, "{moving}");
 
-    press(&mut game, id, &mut seq, (0, 0), BUTTON_CROUCH, 3);
-    assert!(game.world.entities.of::<Vehicle>(vid).controls.handbrake);
-    // Only a kind with a tank carries one (a car's boost, a hen's stamina, a helicopter's rotor speed), and a drone its battery.
-    assert!(game.seen_vehicles().iter().filter(|(_, v)| { let kind = v.kind.as_ref().unwrap().kind; kind != KIND_DRONE && shared::vehicles::vehicle_def(kind).spec.tank.is_none() }).all(|(_, v)| v.thrust.is_none()));
+    press(&mut game, id, &mut seq, (0, 0), BUTTON_JUMP, 60);
+    let controls = game.world.entities.of::<Vehicle>(vid).controls;
+    assert!(controls.handbrake && !controls.hop, "{controls:?}");
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    assert!(pose.position[1] < ground + 0.3, "it stays on its wheels: {} from {ground}", pose.position[1]);
+    assert!(vec3::length(pose.velocity) < moving - 3.0, "it brakes: {} from {moving}", vec3::length(pose.velocity));
 }
 
 /// A game with one pine just in front of where a vehicle of `kind` is set down facing it, and the
@@ -972,7 +1011,7 @@ fn dropped(kind: u8, height: f32) -> (u8, [u8; 4], bool) {
 #[test]
 fn a_car_that_lands_hard_on_its_wheels_is_unhurt_and_a_long_fall_still_hurts_it() {
     // Five metres down onto its belly: a jump off a bank, which its springs and underbody take.
-    for kind in [KIND_SPORTS, KIND_ROADSTER, KIND_GOLF_CART, KIND_JEEP, KIND_TECHNICAL, KIND_BUS] {
+    for kind in [KIND_SPORTS, KIND_ROADSTER, KIND_SCANNER, KIND_GOLF_CART, KIND_JEEP, KIND_TECHNICAL, KIND_BUS] {
         assert_eq!(dropped(kind, 5.0), (vehicle_hp(kind), [0; 4], false), "kind {kind}");
     }
     // Off a cliff, it does not.
@@ -1177,7 +1216,7 @@ fn a_wrecked_tank_burns_where_it_stands_and_is_not_thrown() {
 }
 
 #[test]
-fn run_alone_spins_a_740_round_and_everyone_is_told_its_tyres_spin() {
+fn run_alone_spins_a_740_round_and_everyone_is_told_its_tyres_spin_and_its_brakes_lock() {
     let spawns: Vec<[i32; 2]> = vec![[0, 0], [2500, 0]];
     let map = WorldFile {
         version: WORLD_VERSION,
@@ -1202,5 +1241,10 @@ fn run_alone_spins_a_740_round_and_everyone_is_told_its_tyres_spin() {
     press(&mut game, driver, &mut seq, (127, 0), BUTTON_RUN, 60);
     let steer = game.told(watcher, vid).and_then(|car| car.steer).expect("the watcher sees the car's steering");
     assert!(steer.throttle > 100, "Run alone floors it: {steer:?}");
-    assert!(steer.spin > 128, "its tyres spin: {steer:?}");
+    assert!(steer.slip > 64, "its tyres spin: {steer:?}");
+    // Driven off and stood on the brake, its wheels lock, and the watcher sees them stop.
+    press(&mut game, driver, &mut seq, (0, 127), 0, 180);
+    press(&mut game, driver, &mut seq, (0, -127), 0, 30);
+    let steer = game.told(watcher, vid).and_then(|car| car.steer).expect("the watcher sees the car's steering");
+    assert!(steer.slip < -100, "its wheels lock: {steer:?}");
 }

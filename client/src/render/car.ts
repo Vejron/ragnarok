@@ -2,12 +2,12 @@ import { Color, Group, Material, Mesh, type Node, Matrix4, Vector3 } from '@ragn
 import { parseToonModel, unlitMaterial } from './models'
 import { GLASSY, PAINTED, toonMaterial } from './toon'
 import {
-  AMV_MAX_STEER, AMV_SEATS, AMV_WHEEL_RADIUS, BUS_MAX_STEER, BUS_SEATS, BUS_WHEEL_RADIUS, EPA_MAX_STEER, EPA_SEATS, EPA_WHEEL_RADIUS, GOLF_CART_MAX_STEER, GOLF_CART_SEATS, GOLF_CART_WHEEL_RADIUS, TECHNICAL_MAX_STEER, TECHNICAL_SEATS, TECHNICAL_WHEEL_RADIUS, JEEP_MAX_STEER, JEEP_WHEEL_RADIUS, ROADSTER_MAX_STEER, ROADSTER_SEATS, ROADSTER_WHEEL_RADIUS, SNOWMOBILE_MAX_STEER, SNOWMOBILE_SEATS, SNOWMOBILE_WHEEL_RADIUS, SNOWRACER_MAX_STEER, SNOWRACER_SEATS, SNOWRACER_WHEEL_RADIUS, SPORTS_MAX_STEER, SPORTS_SEATS,
+  AMV_MAX_STEER, AMV_SEATS, AMV_WHEEL_RADIUS, BUS_MAX_STEER, BUS_SEATS, BUS_WHEEL_RADIUS, EPA_MAX_STEER, EPA_SEATS, EPA_WHEEL_RADIUS, GOLF_CART_MAX_STEER, GOLF_CART_SEATS, GOLF_CART_WHEEL_RADIUS, TECHNICAL_MAX_STEER, TECHNICAL_SEATS, TECHNICAL_WHEEL_RADIUS, JEEP_MAX_STEER, JEEP_WHEEL_RADIUS, ROADSTER_MAX_STEER, ROADSTER_SEATS, ROADSTER_WHEEL_RADIUS, SCANNER_MAX_STEER, SCANNER_SEATS, SCANNER_WHEEL_RADIUS, SNOWMOBILE_MAX_STEER, SNOWMOBILE_SEATS, SNOWMOBILE_WHEEL_RADIUS, SNOWRACER_MAX_STEER, SNOWRACER_SEATS, SNOWRACER_WHEEL_RADIUS, SPORTS_MAX_STEER, SPORTS_SEATS,
   SPORTS_WHEEL_RADIUS, CAR_SEATS,
   SAAB_900_MAX_STEER, SAAB_900_SEATS, SAAB_900_WHEEL_RADIUS, SAAB_9000_MAX_STEER, SAAB_9000_SEATS, SAAB_9000_WHEEL_RADIUS, VOLVO_240_MAX_STEER, VOLVO_240_SEATS, VOLVO_240_WHEEL_RADIUS, VOLVO_740_MAX_STEER, VOLVO_740_SEATS, VOLVO_740_WHEEL_RADIUS, GTI_MAX_STEER, GTI_SEATS, GTI_WHEEL_RADIUS, TRANSPORTER_MAX_STEER, TRANSPORTER_SEATS, TRANSPORTER_WHEEL_RADIUS, KADETT_MAX_STEER, KADETT_SEATS, KADETT_WHEEL_RADIUS, OMEGA_MAX_STEER, OMEGA_SEATS, OMEGA_WHEEL_RADIUS, SIERRA_MAX_STEER, SIERRA_SEATS, SIERRA_WHEEL_RADIUS, ESCORT_MAX_STEER, ESCORT_SEATS, ESCORT_WHEEL_RADIUS,
   POLICE_CAR_MAX_STEER, POLICE_CAR_SEATS, POLICE_CAR_WHEEL_RADIUS, AMBULANCE_MAX_STEER, AMBULANCE_SEATS, AMBULANCE_WHEEL_RADIUS, POLICE_VAN_MAX_STEER, POLICE_VAN_SEATS, POLICE_VAN_WHEEL_RADIUS,
 } from '@/sim/consts'
-import { KIND_AMV, KIND_BUS, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMBULANCE, KIND_GOLF_CART, KIND_JEEP, KIND_TECHNICAL, KIND_ROADSTER, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, THRUST_BOOST, THRUST_LIFT } from '@/net/codec'
+import { KIND_AMV, KIND_BUS, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMBULANCE, KIND_GOLF_CART, KIND_JEEP, KIND_TECHNICAL, KIND_ROADSTER, KIND_SCANNER, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, THRUST_BOOST, THRUST_LIFT } from '@/net/codec'
 import type { Arms, Turret } from '@/entities/units'
 import { CarWear } from './carwear'
 import type { Debris } from './debris'
@@ -31,7 +31,7 @@ export interface VehicleModel {
   dispose(): void
 }
 
-export type CarKind = 'jeep' | 'sports' | 'roadster' | 'snowmobile' | 'golf_cart' | 'technical' | 'snowracer' | 'bus' | 'amv' | 'epa' | 'saab_900' | 'saab_9000' | 'volvo_240' | 'volvo_740' | 'gti' | 'transporter' | 'kadett' | 'omega' | 'sierra' | 'escort' | 'police_car' | 'ambulance' | 'police_van'
+export type CarKind = 'jeep' | 'sports' | 'roadster' | 'snowmobile' | 'golf_cart' | 'technical' | 'snowracer' | 'bus' | 'amv' | 'epa' | 'saab_900' | 'saab_9000' | 'volvo_240' | 'volvo_740' | 'gti' | 'transporter' | 'kadett' | 'omega' | 'sierra' | 'escort' | 'police_car' | 'ambulance' | 'police_van' | 'scanner'
 
 /**
  * Per-body facts the model needs: its vehicle kind, where its mesh is, how big its wheels are and how far
@@ -46,6 +46,8 @@ const KINDS: Record<CarKind, { kind: number; url: string; wheelRadius: number; m
   sports: { kind: KIND_SPORTS, url: assetUrl('models/sports.glb'), wheelRadius: SPORTS_WHEEL_RADIUS, maxSteer: SPORTS_MAX_STEER, seats: SPORTS_SEATS, palette: [0xf0c419, 0xb3161c, 0xf0eee8, 0x151517, 0xa4a8ab], glass: 0.4 },
   // Bare brushed steel, whoever drives it, and clear glass, so the two under its gull wings are seen.
   roadster: { kind: KIND_ROADSTER, url: assetUrl('models/roadster.glb'), wheelRadius: ROADSTER_WHEEL_RADIUS, maxSteer: ROADSTER_MAX_STEER, seats: ROADSTER_SEATS, paint: 0xb9bdc1, glass: 0.4 },
+  // Gloss black, whoever drives it, and clear glass, so the two inside are seen.
+  scanner: { kind: KIND_SCANNER, url: assetUrl('models/scanner.glb'), wheelRadius: SCANNER_WHEEL_RADIUS, maxSteer: SCANNER_MAX_STEER, seats: SCANNER_SEATS, paint: 0x0e0f12, glass: 0.4 },
   // Its skis steer on the front pivots and do not roll; the idlers in its track do.
   snowmobile: { kind: KIND_SNOWMOBILE, url: assetUrl('models/snowmobile.glb'), wheelRadius: SNOWMOBILE_WHEEL_RADIUS, maxSteer: SNOWMOBILE_MAX_STEER, seats: SNOWMOBILE_SEATS },
   golf_cart: { kind: KIND_GOLF_CART, url: assetUrl('models/golf_cart.glb'), wheelRadius: GOLF_CART_WHEEL_RADIUS, maxSteer: GOLF_CART_MAX_STEER, seats: GOLF_CART_SEATS },
@@ -90,6 +92,8 @@ const BODY_COLORS = [0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5,
 
 /** A lens of a light bar while it flashes: bright blue and unlit, so it shows lit by night and by day. */
 const BEACON_LIT = new Material({ color: Color.hex(0x5a9cff), name: 'beacon_lit', lit: false })
+/** A Sentinel's scanner lamp at full glow, and the two dimmer glows of the trail behind it. */
+const SCANNER_LIT = [0xff2a1a, 0x8a1208, 0x4a0904].map((hex, step) => new Material({ color: Color.hex(hex), name: `scanner_lit_${step}`, lit: false }))
 
 /**
  * The inside of a car's body, drawn only for a car the camera is in or right beside (`showInside`): the
@@ -103,6 +107,8 @@ notSurface(LINING)
 const INSIDE_RANGE = 1.5
 /** How many times further the steering wheel turns than the front wheels it steers. */
 const STEERING_RATIO = 4
+/** How fast a car's driven tyres' tread runs over the ground when they spin wholly where it stands, m/s. */
+const SPIN_SURFACE = 12
 
 const assets = new Map<CarKind, Node>()
 
@@ -177,14 +183,14 @@ function frontLamps(model: Node): Vector3 | null {
   return sum.setZ(front - BEAM_AHEAD)
 }
 
-/** A cold-gas jet leaving one of a Roadster's nozzles: where, and which way it blows, in world space. */
+/** A cold-gas jet leaving one of a Sentinel's nozzles: where, and which way it blows, in world space. */
 export interface Jet {
   at: Vector3
   direction: Vector3
 }
 
 /**
- * An open jeep, a low sports car or a Roadster, from the glTF the Blender script builds. Wheels roll with the
+ * An open jeep, a low sports car a Sentinel or a Gullwing, from the glTF the Blender script builds. Wheels roll with the
  * speed the interpolator reports and the front pair steers (an eight-wheeler's first two pairs). Its riders are drawn sitting by `Game`,
  * their heads on the `seat_N` markers of the model (`VehicleDef.seatHeads`).
  */
@@ -192,18 +198,22 @@ export class CarModel implements VehicleModel {
   readonly root = new Group()
   /** The steered wheels' pivots, and each one's share of the lock. */
   private readonly frontPivots: { pivot: Node; share: number }[] = []
-  private readonly spinners: Node[] = []
+  /** Its wheels, each with how far it has rolled (radians), whether the engine drives it and whether it is on the front axle. */
+  private readonly spinners: { node: Node; roll: number; driven: boolean; front: boolean }[] = []
+  /** How its tyres turn against the ground, -1..1 (`Steer.slip`), the throttle, and the frame's seconds, from `setSlip`. */
+  private slip = 0
+  private throttle = 0
+  private dt = 0
   /** Each seat's head point in the car's frame, from the model's `seat_N` markers. */
   readonly seatMarkers: Vector3[] = []
   private readonly paint: Material
   private readonly wheelRadius: number
   private readonly maxSteer: number
-  private roll = 0
   private placed = false
   private readonly last = new Vector3()
   private readonly forward = new Vector3()
   private readonly damage: CarWear
-  /** A Roadster's nozzles in the car's frame (`nozzle_rear_N` push it forward, `nozzle_lift_N` up). */
+  /** A Sentinel's nozzles in the car's frame (`nozzle_rear_N` push it forward, `nozzle_lift_N` up). */
   private readonly nozzles: { at: Vector3; lift: boolean }[] = []
   /** Where the headlights shine from in the car's frame: just ahead of the middle of the front lamps. */
   private readonly lamps: Vector3 | null
@@ -214,6 +224,11 @@ export class CarModel implements VehicleModel {
    */
   private readonly beacons: { meshes: { mesh: Mesh; dark: Material }[]; at: Vector3 }[] = []
   private readonly beaconAt = new Vector3()
+  /**
+   * A Sentinel's scanner lamps across its nose, the driver's side (`scanner_0`) first: each one's
+   * meshes with what they are drawn with dark, and its middle in the car's frame. Empty for any other car.
+   */
+  private readonly scanners: { meshes: { mesh: Mesh; dark: Material }[]; at: Vector3 }[] = []
   /** The steering wheel (`steering`), which turns about its column, the node's own Z; null for a car without one. */
   private readonly steering: Node | null
   /** The body's opaque meshes, whose backs are its lining. */
@@ -228,6 +243,7 @@ export class CarModel implements VehicleModel {
     const asset = assets.get(name)
     if (!asset) throw new Error('loadCarModels() must finish before cars are created')
     const { kind, wheelRadius, maxSteer, seats, paint: color, palette, secondSteer } = KINDS[name]
+    const { drive } = vehicleDef(kind)
     this.wheelRadius = wheelRadius
     this.maxSteer = maxSteer
     const model = asset.clone()
@@ -236,7 +252,10 @@ export class CarModel implements VehicleModel {
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = paint
       // An eight-wheeler's middle axles are `wheel_FL2` and so on.
-      if (/^wheel_[FR][LR]2?$/.test(node.name)) this.spinners.push(node)
+      if (/^wheel_[FR][LR]2?$/.test(node.name)) {
+        const front = node.name[6] === 'F'
+        this.spinners.push({ node, roll: 0, driven: drive === 'all' || (drive === 'front') === front, front })
+      }
       if (/^pivot_F[LR]$/.test(node.name)) this.frontPivots.push({ pivot: node, share: 1 })
       if (secondSteer !== undefined && /^pivot_F[LR]2$/.test(node.name)) this.frontPivots.push({ pivot: node, share: secondSteer })
       const nozzle = /^nozzle_(rear|lift)_\d+$/.exec(node.name)
@@ -251,14 +270,21 @@ export class CarModel implements VehicleModel {
 
     this.damage = new CarWear(this.root, model, halfExtentsOf(kind), wheelRadius, paint, vehicleDef(kind).doors)
     this.lamps = frontLamps(model)
-    for (const name of ['beacon_L', 'beacon_R']) {
-      const lens = model.getObjectByName(name)
-      if (!lens) continue
+    const lensOf = (lens: Node) => {
       const meshes: { mesh: Mesh; dark: Material }[] = []
       lens.traverse((node) => {
         if (node instanceof Mesh) meshes.push({ mesh: node, dark: node.material })
       })
-      this.beacons.push({ meshes, at: new Vector3(lens.position.x, lens.position.y, lens.position.z) })
+      return { meshes, at: new Vector3(lens.position.x, lens.position.y, lens.position.z) }
+    }
+    for (const name of ['beacon_L', 'beacon_R']) {
+      const lens = model.getObjectByName(name)
+      if (lens) this.beacons.push(lensOf(lens))
+    }
+    for (let index = 0; ; index++) {
+      const lamp = model.getObjectByName(`scanner_${index}`)
+      if (!lamp) break
+      this.scanners.push(lensOf(lamp))
     }
 
     for (let seat = 0; seat < seats; seat++) {
@@ -268,9 +294,21 @@ export class CarModel implements VehicleModel {
   }
 
   /**
+   * How its tyres turn against the ground for the next `update`, -1..1 (`Steer.slip`): its driven
+   * wheels spin past what the car moves, up to 1, and locked ones roll less, stopping dead at -1 (all
+   * of them against the car's travel, `throttle` braking, and only the rear on the handbrake). `dt`
+   * is the frame's seconds.
+   */
+  setSlip(slip: number, throttle: number, dt: number) {
+    this.slip = slip
+    this.throttle = throttle
+    this.dt = dt
+  }
+
+  /**
    * Places the car and animates it. The wheels roll by however far the car moved along its nose
-   * since the last call (so reversing spins them backwards), `steer` is the front wheel fraction
-   * of full lock.
+   * since the last call (so reversing spins them backwards), and spin or stop as its tyres slip
+   * (`setSlip`); `steer` is the front wheel fraction of full lock.
    */
   update(
     position: readonly [number, number, number],
@@ -280,10 +318,19 @@ export class CarModel implements VehicleModel {
     this.root.position.set(...position)
     this.root.quaternion.set(...rotation)
     this.forward.set(0, 0, -1).applyQuaternion(this.root.quaternion)
-    if (this.placed) this.roll -= (this.forward.x * (position[0] - this.last.x) + this.forward.y * (position[1] - this.last.y) + this.forward.z * (position[2] - this.last.z)) / this.wheelRadius
+    const moved = this.placed ? this.forward.x * (position[0] - this.last.x) + this.forward.y * (position[1] - this.last.y) + this.forward.z * (position[2] - this.last.z) : 0
     this.last.set(position[0], position[1], position[2])
     this.placed = true
-    for (const spinner of this.spinners) spinner.rotation.x = this.roll
+    const braking = this.throttle * moved < 0
+    const spun = Math.max(0, this.slip) * SPIN_SURFACE * this.dt * (this.throttle < 0 ? -1 : 1)
+    const locked = Math.max(0, -this.slip)
+    for (const spinner of this.spinners) {
+      let rolled = moved
+      if (locked > 0 && (braking || !spinner.front)) rolled *= 1 - locked
+      if (spinner.driven) rolled += spun
+      spinner.roll -= rolled / this.wheelRadius
+      spinner.node.rotation.x = spinner.roll
+    }
     // Turning right (positive) is a clockwise yaw, which is a negative rotation about +Y.
     for (const { pivot, share } of this.frontPivots) pivot.rotation.y = -steer * this.maxSteer * share
     // Seen from the driver's seat, looking along the column at the wheel's face.
@@ -364,6 +411,29 @@ export class CarModel implements VehicleModel {
     const lens = lit === null ? undefined : this.beacons[lit]
     if (!lens) return null
     return this.beaconAt.copy(lens.at).applyQuaternion(this.root.quaternion).add(this.root.position)
+  }
+
+  /** How many lamps its scanner has: `SCANNER_LAMPS` on a Sentinel, 0 on any other car. */
+  get scannerLamps(): number {
+    return this.scanners.length
+  }
+
+  /**
+   * Shows the scanner with lamp `lit` at full glow and the `trail` lamps it has just left (nearest
+   * first) dimmer, the rest dark; all dark for null. Returns where the lit lamp is in the world, where
+   * the car was last placed, for the light it throws: null with none lit, or for a car without a
+   * scanner. The vector is reused by the next call.
+   */
+  scan(lit: number | null, trail: readonly number[] = []): Vector3 | null {
+    this.scanners.forEach((lamp, index) => {
+      // 0 for the lit lamp, 1 and on along its trail, -1 for a dark one.
+      const step = lit === null ? -1 : index === lit ? 0 : trail.indexOf(index) < 0 ? -1 : trail.indexOf(index) + 1
+      const glow = step < 0 ? undefined : SCANNER_LIT[Math.min(step, SCANNER_LIT.length - 1)]
+      for (const { mesh, dark } of lamp.meshes) mesh.material = glow ?? dark
+    })
+    const lamp = lit === null ? undefined : this.scanners[lit]
+    if (!lamp) return null
+    return this.beaconAt.copy(lamp.at).applyQuaternion(this.root.quaternion).add(this.root.position)
   }
 
   /** The colour it was painted, for flying chips of it. */

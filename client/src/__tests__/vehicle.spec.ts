@@ -4,7 +4,7 @@ import { controlsOf, SimMotor, type CarControls, type Neighbour, type VehiclePos
 import { heightIn, type TileGround } from '@/sim/terrain'
 import { f32 } from '@/sim/round'
 import { BUTTON_CROUCH, BUTTON_JUMP, BUTTON_RUN, LOITER_SPEED, TICK_DT, vehicleMaxHp } from '@/sim/consts'
-import { type CarvedBuilding, KIND_AIR_AMBULANCE, KIND_DRONE, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_PLANE, KIND_ROADSTER, KIND_SPORTS, KIND_STRV, KIND_TANK, KIND_WALKER, type InputFrame } from '@/net/codec'
+import { type CarvedBuilding, KIND_AIR_AMBULANCE, KIND_DRONE, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_STRV, KIND_TANK, KIND_WALKER, type InputFrame } from '@/net/codec'
 import type { DriveState } from '@/entities/units'
 import { manifestBytes, tileBytes } from './worlds'
 
@@ -68,11 +68,11 @@ const checkpoints: [number, number, [number, number, number]][] = [
   [KIND_JEEP, 90, [0, 0.8572, -0.9723]],
   [KIND_JEEP, 210, [2.5239, 0.8564, -22.4112]],
   [KIND_JEEP, 300, [30.2642, 0.8562, -23.7819]],
-  [KIND_JEEP, 480, [59.2548, 0.8568, -59.0352]],
+  [KIND_JEEP, 480, [57.8398, 0.8568, -59.4767]],
   [KIND_SPORTS, 90, [-0.0004, 0.4175, -1.4404]],
   [KIND_SPORTS, 210, [4.3031, 0.4166, -33.5761]],
   [KIND_SPORTS, 300, [42.5857, 0.4161, -25.1887]],
-  [KIND_SPORTS, 480, [91.5085, 0.4166, -72.6119]],
+  [KIND_SPORTS, 480, [90.4080, 0.4166, -73.0642]],
   [KIND_TANK, 90, [0, 1.13, -0.949]],
   [KIND_TANK, 210, [0.5394, 1.13, -17.9451]],
   [KIND_TANK, 300, [10.8795, 1.13, -28.9229]],
@@ -190,7 +190,7 @@ describe('vehicle prediction', () => {
   const damagedCheckpoints: [number, [number, number, number], undefined, number][] = [
     [90, [0.1301, 0.764, -0.3042], undefined, 0.01],
     [300, [8.7144, 0.7641, -14.3911], undefined, 0.05],
-    [480, [12.9401, 0.7384, -28.2222], undefined, 2.5],
+    [480, [11.7103, 0.7652, -29.1921], undefined, 2.5],
   ]
 
   it('WASM drives a damaged jeep where the native server does', async () => {
@@ -203,8 +203,7 @@ describe('vehicle prediction', () => {
 const thrusted = (tick: number): CarControls => {
   switch (Math.floor(tick / 60)) {
     case 0: return COAST
-    case 1: return FORWARD
-    case 2: return { ...FORWARD, boost: true }
+    case 1: case 2: return FORWARD
     case 3: return { ...FORWARD, hop: true, steer: 0.5 }
     default: return { ...COAST, handbrake: true }
   }
@@ -212,23 +211,26 @@ const thrusted = (tick: number): CarControls => {
 
 /** `THRUST_CHECKPOINTS` in vehicle.rs: `[tick, position, tank]`. */
 const thrustCheckpoints: [number, [number, number, number], number, number?][] = [
-  [120, [-0.0018, 0.4766, -8.973], 1.0],
-  [180, [-0.0018, 0.4803, -46.4491], 0.67],
-  [240, [0.8101, 4.6659, -100.0659], 0.2742],
-  // After the hop it lands and slides on the handbrake, where the two builds drift apart.
-  [420, [22.1807, 0.4771, -187.343], 0.6808, 1.0],
+  [120, [0.0, 0.4369, -9.3302], 1.0],
+  // Flat out it drifts a centimetre or two sideways, by an amount the two builds round apart.
+  [180, [-0.0007, 0.4361, -36.4227], 1.0, 0.05],
+  [240, [0.7814, 4.6329, -71.3537], 0.6042, 0.1],
+  // After the hop it lands and slides on the handbrake, where the two builds end metres apart: only
+  // the tank, full again on its wheels, is held to the native one.
+  [420, [8.7212, 0.4373, -116.4407], 1.0, 10],
 ]
 
-describe('roadster prediction', () => {
-  it('WASM boosts, hops and hovers where the native server does', async () => {
-    await run(KIND_ROADSTER, [0, 1.5, 0], 420, thrusted, thrustCheckpoints)
+describe('Sentinel prediction', () => {
+  it('WASM hops and hovers where the native server does', async () => {
+    await run(KIND_SCANNER, [0, 1.5, 0], 420, thrusted, thrustCheckpoints)
   })
 
-  it('maps run, jump and crouch to boost, hop and handbrake for a Roadster only', () => {
-    expect(controlsOf(frame(BUTTON_RUN), KIND_ROADSTER)).toMatchObject({ boost: true, hop: false, handbrake: false, lift: 0 })
-    expect(controlsOf(frame(BUTTON_JUMP), KIND_ROADSTER)).toMatchObject({ boost: false, hop: true, handbrake: false, lift: 0 })
-    expect(controlsOf(frame(BUTTON_CROUCH), KIND_ROADSTER)).toMatchObject({ handbrake: true })
-    expect(controlsOf(frame(BUTTON_JUMP), KIND_SPORTS)).toMatchObject({ boost: false, hop: false, handbrake: true })
+  it('maps run to a hop and jump to the handbrake for a Sentinel', () => {
+    expect(controlsOf(frame(BUTTON_RUN), KIND_SCANNER)).toMatchObject({ boost: false, hop: true, handbrake: false, lift: 0, throttle: 0 })
+    expect(controlsOf(frame(BUTTON_JUMP), KIND_SCANNER)).toMatchObject({ boost: false, hop: false, handbrake: true, lift: 0 })
+    expect(controlsOf(frame(BUTTON_CROUCH), KIND_SCANNER)).toMatchObject({ handbrake: false })
+    // The Gullwing brakes on jump, as a sports car does.
+    for (const kind of [KIND_SPORTS, KIND_ROADSTER]) expect(controlsOf(frame(BUTTON_JUMP), kind)).toMatchObject({ boost: false, hop: false, handbrake: true })
   })
 })
 

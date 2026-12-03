@@ -344,9 +344,11 @@ replicated! {
     diff 5 steer
     /// Front wheels as a fraction of full lock, -127..=127, + is right; and how hard the driver works the
     /// engine, -127..=127 (+ ahead, - astern or braking; a helicopter's collective), 0 with nobody driving,
-    /// so every client hears it rev, lift off and launch as the driver does; and how hard its driven tyres
-    /// spin, 0..=255 of wholly (a rear-driven car floored), so every client sees the smoke of a burnout.
-    Steer { steer: i8 as axis, throttle: i8 as axis, spin: u8 as byte }
+    /// so every client hears it rev, lift off and launch as the driver does; and how its tyres turn
+    /// against the ground, -127..=127: up to 127 its driven tyres spinning wholly (a burnout, or floored
+    /// against a wall), down to -127 its wheels locked under the brake, so every client sees them spin or
+    /// stop, the smoke and the marks, and hears the revs.
+    Steer { steer: i8 as axis, throttle: i8 as axis, slip: i8 as axis }
 
     set 6 flags
     /// `FLAG_*` bits, the `STANCE_*`, and the item in a soldier's hands (`ITEM_*`, 0 for none), so others
@@ -381,7 +383,7 @@ replicated! {
     Turret { yaw: i16 as mrad, pitch: i16 as mrad, shots: u8, range: u16 as dm, heat: u8 as byte, flags: u8 }
 
     set 11 thrust
-    /// What is left of a Roadster's air, a hen's wings' stamina or a drone's battery, 0..=255 of full,
+    /// What is left of a Sentinel's air, a hen's wings' stamina or a drone's battery, 0..=255 of full,
     /// and the `THRUST_*` flags: the nozzles firing, a hen's glide or lift, a drone still linked.
     Thrust { air: u8 as byte, flags: u8 }
 

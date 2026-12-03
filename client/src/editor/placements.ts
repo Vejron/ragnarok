@@ -47,6 +47,7 @@ export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   { kind: 1, name: 'Jeep', icon: 'J' },
   { kind: 4, name: 'Sports car', icon: 'S' },
   { kind: 10, name: 'Gullwing', icon: 'G' },
+  { kind: 57, name: 'Sentinel', icon: 'R' },
   { kind: 2, name: 'Tank', icon: 'T' },
   { kind: 8, name: 'Strv', icon: 'V' },
   { kind: 28, name: 'Strf 90', icon: 'I' },

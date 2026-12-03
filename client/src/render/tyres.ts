@@ -104,10 +104,13 @@ export class VehicleFx {
   private readonly fx: KindFx
   private readonly slips: number[] = []
   /**
-   * How hard its driven tyres spin, 0..1 (`Steer.spin`): a rear-driven car floored on its boost, which
-   * smokes and marks even standing still, where its motion alone shows no slip. Set before `update`.
+   * How its tyres turn against the ground, -1..1 (`Steer.slip`): up to 1 its driven tyres spinning (a
+   * burnout, or floored against a wall), which smoke and mark even standing still, where its motion
+   * alone shows no slip; down to -1 its wheels locked under the brake. Set before `update`.
    */
-  spin = 0
+  wheelSlip = 0
+  /** How hard its driver works the engine, -1..1 (`Steer.throttle`): against its travel, the brake locks every wheel, and otherwise only the handbrake's rear ones. Set before `update`. */
+  throttle = 0
   private lastPosition: Vector3 | null = null
   private measured = false
   private speed = 0
@@ -327,7 +330,8 @@ export class VehicleFx {
       const sideways = (this.smoothed.x + this.turning * offset.z) * this.side.x + (this.smoothed.z - this.turning * offset.x) * this.side.z
       // Every wheel of a jeep and a tank is driven; a sports car pushes with its rear pair, and a plane with its propeller.
       const driven = this.fx.drivenFrom !== null && wheel >= this.fx.drivenFrom
-      const wanted = Math.max(tyreSlip(sideways, this.speed, this.surge, driven), driven ? this.spin : 0)
+      const locked = this.throttle * this.speed < 0 || !steered ? Math.max(0, -this.wheelSlip) : 0
+      const wanted = Math.max(tyreSlip(sideways, this.speed, this.surge, driven), driven ? Math.max(0, this.wheelSlip) : 0, locked)
       const slip = (this.slips[wheel] ?? 0) + (wanted - (this.slips[wheel] ?? 0)) * Math.min(1, dt * SMOOTHING)
       this.slips[wheel] = slip
 
@@ -797,11 +801,11 @@ export function slamDust(world: FxWorld, at: readonly [number, number, number], 
   }
 }
 
-/** Jets per nozzle per second while a Roadster's thrusters fire. */
+/** Jets per nozzle per second while a Sentinel's thrusters fire. */
 const JET_RATE = 90
 
 /**
- * A Roadster's cold-gas jets for one frame: white mist blasting out of each nozzle and spreading,
+ * A Sentinel's cold-gas jets for one frame: white mist blasting out of each nozzle and spreading,
  * carried on with the car's `velocity`. Compressed air does not burn, so there is no flame, only
  * a cold, fast plume that a lift jet also kicks up off the ground below.
  */

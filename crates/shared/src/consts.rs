@@ -20,6 +20,7 @@ pub use crate::vehicles::pak::*;
 pub use crate::vehicles::pbv::*;
 pub use crate::vehicles::plane::*;
 pub use crate::vehicles::roadster::*;
+pub use crate::vehicles::scanner::*;
 pub use crate::vehicles::seaplane::*;
 pub use crate::vehicles::ship::*;
 pub use crate::vehicles::ship_gun::*;
@@ -48,7 +49,7 @@ pub use crate::vehicles::ambulance::*;
 pub use crate::vehicles::police_van::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 110;
+pub const PROTOCOL_VERSION: u8 = 111;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -73,7 +74,7 @@ pub const KIND_WALKER: u8 = 7;
 pub const KIND_STRV: u8 = 8;
 /// The towed field mortar, one seat for its gunner.
 pub const KIND_MORTAR: u8 = 9;
-/// The Tesla Roadster, a sports car with cold-gas thrusters: boost, hop and hover. Two seats.
+/// The Roadster, shown as the Gullwing: a steel wedge coupé on gull-wing doors. Two seats.
 pub const KIND_ROADSTER: u8 = 10;
 /// An FPV drone, flown from afar by the player who launched it. Gone once it blows up or its pilot lets go.
 pub const KIND_DRONE: u8 = 11;
@@ -187,6 +188,9 @@ pub const KIND_POLICE_VAN: u8 = 54;
 /// The Strv 122: the heaviest tank, a Leopard 2 with a wedge turret, a driver, a gunner on the 120 mm
 /// gun and a commander on a roof machine gun.
 pub const KIND_STRV122: u8 = 56;
+/// The Sentinel: a long, low black coupé with a red scanner sweeping across its nose and the cold-gas
+/// thrusters: boost, hop and hover. Two seats.
+pub const KIND_SCANNER: u8 = 57;
 
 /// Fixed simulation rate, in ticks per second.
 pub const TICK_RATE: u32 = 60;
@@ -1105,7 +1109,7 @@ pub const DEALER_MIN_PARKING: f32 = 800.0;
 pub const DEALER_HELI_OUT: f32 = 12.0;
 /// What a dealer sells, in the order its phone app lists them, and what each costs from a player's
 /// delivery cash (`DEALER_PRICES`, the same order). No planes, walkers, boats or the Titan.
-pub const DEALER_KINDS: [u8; 30] = [KIND_SNOWRACER, KIND_GOLF_CART, KIND_EPA, KIND_SNOWMOBILE, KIND_KADETT, KIND_ESCORT, KIND_SIERRA, KIND_VOLVO_240, KIND_GTI, KIND_VOLVO_740, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_TRANSPORTER, KIND_JEEP, KIND_ROADSTER, KIND_SPORTS, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_BUS, KIND_TECHNICAL, KIND_PAK, KIND_MORTAR, KIND_PBV, KIND_AMV, KIND_AIR_AMBULANCE, KIND_HELI, KIND_STRF, KIND_TANK, KIND_STRV];
+pub const DEALER_KINDS: [u8; 31] = [KIND_SNOWRACER, KIND_GOLF_CART, KIND_EPA, KIND_SNOWMOBILE, KIND_KADETT, KIND_ESCORT, KIND_SIERRA, KIND_VOLVO_240, KIND_GTI, KIND_VOLVO_740, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_TRANSPORTER, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_BUS, KIND_TECHNICAL, KIND_PAK, KIND_MORTAR, KIND_PBV, KIND_AMV, KIND_AIR_AMBULANCE, KIND_HELI, KIND_STRF, KIND_TANK, KIND_STRV];
 /// A dealer buys back a vehicle driven in through its door for its price (`DEALER_PRICES`) over this,
 /// when whole; less as its health is less.
 pub const DEALER_RESALE_DIVISOR: u32 = 6;
@@ -1115,7 +1119,7 @@ pub const DEALER_SELL_REACH: f32 = 1.0;
 /// The cash a player joins with, to spend at a dealer before their first delivery (DEALERS.md).
 pub const STARTING_CASH: u32 = 1000;
 /// What each of `DEALER_KINDS` costs: a delivery pays about 20 to 110.
-pub const DEALER_PRICES: [u32; 30] = [20, 40, 60, 80, 120, 120, 140, 150, 160, 170, 170, 180, 200, 180, 250, 300, 400, 350, 350, 450, 500, 400, 600, 700, 900, 900, 1000, 1200, 1400, 1500];
+pub const DEALER_PRICES: [u32; 31] = [20, 40, 60, 80, 120, 120, 140, 150, 160, 170, 170, 180, 200, 180, 250, 300, 350, 400, 350, 350, 450, 500, 400, 600, 700, 900, 900, 1000, 1200, 1400, 1500];
 
 /// How far back the server will rewind other players to meet a shooter's view, in ticks (250 ms).
 /// A shot never reaches further into the past than this, so a laggy shooter has a cap on how far
