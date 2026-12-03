@@ -267,11 +267,11 @@ const MOUNTS: &[MountDef] = &[
 /// its chest behind the glowing slot between its chest plates, and the pilot in the head is above the box, out of any round's way.
 const ARMOR: Armor = Armor {
     plates: &[
-        Plate::hull("chest", Zone::Front, 90.0).glances(70.0),
-        Plate::hull("flank", Zone::Side, 70.0).glances(72.0),
-        Plate::hull("back", Zone::Back, 50.0).glances(74.0),
-        Plate::hull("shoulders", Zone::Top, 60.0).glances(76.0),
-        Plate::hull("hips", Zone::Belly, 60.0).glances(76.0),
+        Plate::hull("chest", Zone::Front, 90.0).anywhere().glances(70.0),
+        Plate::hull("flank", Zone::Side, 70.0).anywhere().glances(72.0),
+        Plate::hull("back", Zone::Back, 50.0).anywhere().glances(74.0),
+        Plate::hull("shoulders", Zone::Top, 60.0).anywhere().glances(76.0),
+        Plate::hull("hips", Zone::Belly, 60.0).anywhere().glances(76.0),
     ],
     modules: &[Module::new(Part::Engine, [0.0, 1.0, -1.5], [2.0, 2.0, 1.5], 200)],
     canvas: false,

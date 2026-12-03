@@ -96,7 +96,7 @@ fn reticle_miss(game: &Game, vid: u32, index: usize, occupant: u32, eye: Eye) ->
     let input = game.world.entities.get::<Player>(occupant).unwrap().input;
     let look_dir = look(from_mrad(input.yaw), from_mrad(input.pitch()));
     let pivot = pose.world_point(super::pivot(def.muzzle, &mount, turret_yaw));
-    let camera = super::eye_at(&game.world, pivot, look_dir, eye.back, eye.up);
+    let camera = eye.inside.map_or_else(|| super::eye_at(&game.world, pivot, look_dir, eye.back, eye.up), |at| pose.world_point(at));
     let t = game.world.physics.cast_ray(camera, look_dir, MOUNT_AIM_RANGE, vid).expect("the reticle is on something");
     let target = vec3::along(camera, look_dir, t);
     let yaw = if matches!(def.aim, Aim::Pintle { .. }) { turret_yaw + mount.yaw } else { mount.yaw };
@@ -129,7 +129,7 @@ fn on_reticle(game: &Game, vid: u32, index: usize, look_dir: [f32; 3], t: f32) -
     let mounts = game.world.entities.of::<Mounts>(vid);
     let (def, mount) = (&mounts.defs[index], mounts.state[index]);
     let turret_yaw = mounts.turret().map_or(0.0, |turret| turret.yaw);
-    let Eye { back, up } = def.eye.unwrap();
+    let Eye { back, up, .. } = def.eye.unwrap();
     let pivot = pose.world_point(super::pivot(def.muzzle, &mount, turret_yaw));
     vec3::along(super::eye_at(&game.world, pivot, look_dir, back, up), look_dir, back + t)
 }
@@ -481,7 +481,7 @@ fn a_shell_takes_time_falls_and_lands_where_the_reticle_is() {
     // Down at the ground some way ahead, inside the zero; the barrel comes up to throw the shell onto it.
     let pitch = -0.05;
     aim_and_hold(&mut game, gunner, &mut seq, pose.yaw(), pitch, 0, 120);
-    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP });
+    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None });
     assert!(range > 50.0 && range < MOUNT_ZERO_RANGE && miss < 0.1, "laid on it: {miss} m off at {range} m");
     assert!(turret(&game, vid).pitch > pitch + 0.02, "raised above the look for the fall: {:?}", turret(&game, vid));
     let ahead = look(pose.yaw(), pitch);
@@ -548,47 +548,15 @@ fn the_nose_gun_follows_the_gunner_within_its_travel() {
 }
 
 #[test]
-fn the_nose_gun_throws_small_shells_that_burst_a_third_as_wide() {
-    let (mut game, gunner, vid, mut seq) = heli_crewed();
-    let (victim, _inbox) = join(&mut game);
-    let (bystander, _inbox2) = join(&mut game);
-    let pose = game.world.physics.car_pose(vid).unwrap();
-    let at = on_reticle(&game, vid, 0, look(pose.yaw(), 0.0), 15.0);
-    game.world.entities.get_mut::<Player>(victim).unwrap().character.position = at;
-    // Three metres to the side: inside a tank shell's blast, outside this one's.
-    let mut beside = at;
-    beside[0] += 4.0;
-    game.world.entities.get_mut::<Player>(bystander).unwrap().character.position = beside;
-    let before = game.world.entities.of::<crate::entities::Health>(victim).hp;
-
-    let held = [(victim, at), (bystander, beside)];
-    aim_holding(&mut game, gunner, &mut seq, pose.yaw(), 0.0, 0, 60, &held);
-    aim_holding(&mut game, gunner, &mut seq, pose.yaw(), 0.0, BUTTON_FIRE, 2, &held);
-    assert_eq!(turret(&game, vid).shots, 1);
-    let listed = game.seen_projectiles();
-    assert_eq!(listed.len(), 1, "the round is in flight");
-    assert_eq!(listed[0].1.projectile.as_ref().unwrap().kind, PROJECTILE_CANNON);
-    assert_eq!(game.world.entities.of::<crate::entities::Health>(victim).hp, before, "and has not arrived");
-
-    aim_holding(&mut game, gunner, &mut seq, pose.yaw(), 0.0, 0, 30, &held);
-    assert!(game.world.in_flight().is_empty(), "it has burst");
-    // What the torso lost, and any part a round in a limb or the head hurt.
-    let hp = game.world.entities.of::<crate::entities::Health>(victim).hp;
-    let parts = game.world.entities.get::<crate::mechanics::Wounds>(victim).map_or(0, |wounds| wounds.taken.iter().map(|&taken| u32::from(taken)).sum());
-    let lost = u32::from(before - hp) + parts;
-    // Struck square on, still well short of a tank shell, which kills.
-    assert!(lost > 0 && lost < 100, "hurt, but less than a tank shell: {before} to {hp}, and {parts} to its parts");
-    assert_eq!(game.world.entities.of::<crate::entities::Health>(bystander).hp, PLAYER_MAX_HP, "outside the small blast");
-}
-
-#[test]
 fn the_nose_gun_fires_a_burst_at_its_rate_and_only_for_the_gunner() {
     let (mut game, gunner, vid, mut seq) = heli_crewed();
     let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_FIRE, 60);
     let fired = turret(&game, vid).shots;
-    let expected = (60 / HELI_GUN_COOLDOWN_TICKS) as u8;
-    assert!(fired.abs_diff(expected) <= 2, "{fired} rounds in a second, expected about {expected}");
+    let expected = (60 / PBV_CANNON_COOLDOWN_TICKS) as u8;
+    assert!(fired.abs_diff(expected) <= 1, "{fired} rounds in a second, the Pbv's ten: expected about {expected}");
+    // The Pbv's 20 mm rounds fly as bullets, which the client draws from the gun's counter: no shell.
+    assert!(game.seen_projectiles().is_empty());
 
     // The pilot holding fire works nothing: only seat 1 has the gun.
     let mut alone = self::game();
@@ -1083,7 +1051,7 @@ fn a_mount_made_of_parts_no_vehicle_has_works() {
     // A rocket launcher on a ring behind a jeep's passenger: two rockets, one more a second.
     const LAUNCHER: &[MountDef] = &[MountDef {
         seat: 1,
-        aim: Aim::Mount { yaw_limit: None, pitch: (-0.2, 0.6), slew: 2.0 },
+        aim: Aim::Mount { centre: 0.0, yaw_limit: None, pitch: (-0.2, 0.6), slew: 2.0 },
         muzzle: Muzzle::One([0.0, 1.2, 0.5]),
         fire: Fire::Rocket { speed: 20.0, ttl: ROCKET_TTL_TICKS },
         trigger: BUTTON_FIRE,
@@ -1260,6 +1228,73 @@ fn a_technicals_gun_jams_when_hot_shows_it_and_clears() {
 }
 
 
+/// A police helicopter on its skids with a gunner at its door gun (seat 1), settled, looking out of the door.
+fn door_gun_crewed() -> (Game, u32, u32, u32) {
+    let mut game = game();
+    let (gunner, inbox) = join(&mut game);
+    std::mem::forget(inbox);
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::protocol::KIND_POLICE_HELI, [0.0, 1.35, 20.0], 0.0);
+    assert!((turret(&game, vid).yaw - POLICE_HELI_GUN_YAW_CENTRE).abs() < 1e-6, "a fresh door gun points out of its door");
+    seat(&mut game, gunner, vid, POLICE_HELI_GUN_SEAT);
+    let mut seq = 0;
+    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
+    aim_and_hold(&mut game, gunner, &mut seq, yaw + POLICE_HELI_GUN_YAW_CENTRE, 0.2, 0, 90);
+    (game, gunner, vid, seq)
+}
+
+#[test]
+fn the_door_gun_swings_round_the_right_side_and_stops_short_of_the_nose_and_the_tail() {
+    let (mut game, gunner, vid, mut seq) = door_gun_crewed();
+    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
+    let gun = turret(&game, vid);
+    assert!(wrap_angle(gun.yaw - POLICE_HELI_GUN_YAW_CENTRE).abs() < 0.02 && (gun.pitch - 0.2).abs() < 0.02, "out of the door: {gun:?}");
+    let front = POLICE_HELI_GUN_YAW_CENTRE + POLICE_HELI_GUN_YAW_LIMIT;
+    let back = POLICE_HELI_GUN_YAW_CENTRE - POLICE_HELI_GUN_YAW_LIMIT;
+    // The nose, then the tail: it stops at the ends of its arc rather than fire through the airframe.
+    aim_and_hold(&mut game, gunner, &mut seq, hull, 0.2, 0, 120);
+    assert!((turret(&game, vid).yaw - front).abs() < 0.02, "{:?}", turret(&game, vid));
+    aim_and_hold(&mut game, gunner, &mut seq, hull + std::f32::consts::PI, 0.2, 0, 180);
+    assert!((turret(&game, vid).yaw - back).abs() < 0.02, "the long way round, not through the cabin: {:?}", turret(&game, vid));
+    // The left side is out of its reach: it rests at whichever end it reached.
+    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.5, 0.2, 0, 120);
+    let gun = turret(&game, vid);
+    assert!((gun.yaw - front).abs() < 0.02 || (gun.yaw - back).abs() < 0.02, "{gun:?}");
+    // Steeply down, to shoot from a hover.
+    aim_and_hold(&mut game, gunner, &mut seq, hull + POLICE_HELI_GUN_YAW_CENTRE, -1.4, 0, 120);
+    assert!((turret(&game, vid).pitch - POLICE_HELI_GUN_PITCH_MIN).abs() < 0.02, "{:?}", turret(&game, vid));
+}
+
+#[test]
+fn the_door_gun_fires_jams_when_hot_shows_it_and_clears() {
+    let (mut game, gunner, vid, mut seq) = door_gun_crewed();
+    let yaw = game.world.physics.car_pose(vid).unwrap().yaw() + POLICE_HELI_GUN_YAW_CENTRE;
+    assert!(!shared::vehicles::crew_gun(shared::protocol::KIND_POLICE_HELI, POLICE_HELI_GUN_SEAT), "its gunner has their hands on the gun");
+    let mut jammed_at = None;
+    for tick in 0..60 * 12 {
+        aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.2, BUTTON_FIRE, 1);
+        if turret(&game, vid).jammed {
+            jammed_at = Some(tick);
+            break;
+        }
+    }
+    let jammed_at = jammed_at.expect("the gun jams");
+    assert!((60 * 4..60 * 8).contains(&jammed_at), "after about six seconds: {jammed_at} ticks");
+    assert!(turret(&game, vid).shots > 40, "it fired ten a second until then");
+    let seen = game.seen(vid).unwrap().turret.unwrap();
+    assert!(seen.flags & shared::protocol::TURRET_JAMMED != 0 && seen.heat > 240, "the gunner sees it: {seen:?}");
+    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.2, 0, 60 * 5);
+    assert!(!turret(&game, vid).jammed, "cool again");
+}
+
+#[test]
+fn the_door_gunner_sits_inboard_of_the_gun_and_swings_with_it() {
+    let pivot = POLICE_HELI_GUN_PIVOT;
+    let out = shared::vehicles::seat_head(shared::protocol::KIND_POLICE_HELI, POLICE_HELI_GUN_SEAT, POLICE_HELI_GUN_YAW_CENTRE).unwrap();
+    assert!(out[0] < pivot[0] - 0.5 && (out[2] - pivot[2]).abs() < 0.01, "behind the gun, facing out of the door: {out:?}");
+    let forward = shared::vehicles::seat_head(shared::protocol::KIND_POLICE_HELI, POLICE_HELI_GUN_SEAT, POLICE_HELI_GUN_YAW_CENTRE + POLICE_HELI_GUN_YAW_LIMIT).unwrap();
+    assert!(forward[2] > out[2] + 0.4 && forward[0] < POLICE_HELI_HALF_EXTENTS[0], "behind it again with it swung forward, and still aboard: {forward:?}");
+}
+
 #[test]
 fn the_cannon_points_at_what_the_reticle_is_on_not_along_the_look() {
     let (mut game, gunner, vid, mut seq) = crewed();
@@ -1267,7 +1302,7 @@ fn the_cannon_points_at_what_the_reticle_is_on_not_along_the_look() {
     // Down at the ground ahead: the camera is above and behind the gun, so a gun parallel to the look
     // would put the shell well short of the reticle.
     aim_and_hold(&mut game, gunner, &mut seq, hull, -0.06, 0, 240);
-    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP });
+    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None });
     assert!(range < 200.0, "the reticle is on the ground ahead: {range} m");
     assert!(miss < 0.1, "the barrel's line meets it: {miss} m off at {range} m");
 }
@@ -1277,9 +1312,9 @@ fn looking_down_the_sight_the_shell_lands_on_the_crosshair() {
     let (mut game, gunner, vid, mut seq) = crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull, -0.03, BUTTON_ALT, 240);
-    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: 0.0, up: SIGHT_EYE_UP });
+    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: 0.0, up: SIGHT_EYE_UP, inside: None });
     assert!(range < 200.0, "the crosshair is on the ground ahead: {range} m");
-    assert!(miss < 0.1, "the shell meets it: {miss} m off at {range} m");
+    assert!(miss < 0.1, "the round meets it: {miss} m off at {range} m");
 }
 
 #[test]
@@ -1288,8 +1323,19 @@ fn in_first_person_a_gunner_lays_the_gun_from_its_sights_eye() {
     let (mut game, gunner, vid, mut seq) = mg_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull + 0.4, -0.12, BUTTON_FIRST_PERSON, 240);
-    let (miss, range) = reticle_miss(&game, vid, 1, gunner, Eye { back: 0.0, up: SIGHT_EYE_UP });
+    let (miss, range) = reticle_miss(&game, vid, 1, gunner, Eye { back: 0.0, up: SIGHT_EYE_UP, inside: None });
     assert!(range < 200.0, "the crosshair is on the ground ahead: {range} m");
+    assert!(miss < 0.1, "the round meets it: {miss} m off at {range} m");
+}
+
+#[test]
+fn the_nose_gunners_first_person_reticle_is_where_the_round_lands() {
+    let (mut game, gunner, vid, mut seq) = heli_crewed();
+    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
+    aim_and_hold(&mut game, gunner, &mut seq, hull + 0.3, -0.15, BUTTON_FIRST_PERSON, 240);
+    let eye = Eye { back: 0.0, up: 0.0, inside: Some(HELI_GUNNER_EYE) };
+    let (miss, range) = reticle_miss(&game, vid, 0, gunner, eye);
+    assert!(range < 100.0, "the crosshair is on the ground ahead: {range} m");
     assert!(miss < 0.1, "the round meets it: {miss} m off at {range} m");
 }
 
@@ -1308,13 +1354,13 @@ fn the_roof_gun_and_a_technicals_gun_point_at_what_the_reticle_is_on() {
     let (mut game, gunner, vid, mut seq) = mg_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull + 0.4, -0.12, 0, 240);
-    let (miss, range) = reticle_miss(&game, vid, 1, gunner, Eye { back: ROOF_AIM_BACK, up: ROOF_AIM_UP });
+    let (miss, range) = reticle_miss(&game, vid, 1, gunner, Eye { back: ROOF_AIM_BACK, up: ROOF_AIM_UP, inside: None });
     assert!(range < 100.0 && miss < 0.1, "the roof gun: {miss} m off at {range} m");
 
     let (mut game, gunner, vid, mut seq) = technical_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull - 0.3, -0.15, 0, 240);
-    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP });
+    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None });
     assert!(range < 100.0 && miss < 0.1, "the technical's gun: {miss} m off at {range} m");
 }
 
@@ -1323,7 +1369,7 @@ fn past_the_zero_a_shell_falls_short_of_the_reticle_and_the_gunner_aims_high() {
     let (mut game, gunner, vid, mut seq) = crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull, -0.02, 0, 120);
-    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP });
+    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None });
     assert!(range > 150.0, "far off: {range} m");
     // Only the first `MOUNT_ZERO_RANGE` of the fall is made up for: at 200 m about 10 m of it is not.
     assert!(miss > 4.0 && miss < 20.0, "it falls short: {miss} m at {range} m");
@@ -1355,7 +1401,7 @@ fn a_technicals_bullets_fly_fall_and_land_on_the_reticle() {
     let (mut game, gunner, vid, mut seq) = technical_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull, -0.06, 0, 240);
-    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP });
+    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None });
     assert!(range > 30.0 && range < MOUNT_ZERO_RANGE && miss < 0.1, "laid on it, fall and all: {miss} m off at {range} m");
     let mut round = None;
     for _ in 0..30 {
@@ -1765,7 +1811,7 @@ fn a_cb90s_machine_guns_point_at_what_the_drivers_reticle_is_on_ahead() {
     let (mut game, driver, _, vid, mut seq) = cb90_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, driver, &mut seq, hull, -0.12, 0, 240);
-    let (miss, range) = reticle_miss(&game, vid, 1, driver, Eye { back: CB90_AIM_BACK, up: CB90_AIM_UP });
+    let (miss, range) = reticle_miss(&game, vid, 1, driver, Eye { back: CB90_AIM_BACK, up: CB90_AIM_UP, inside: None });
     assert!(range < 150.0, "the reticle is on the ground ahead: {range} m");
     assert!(miss < 0.3, "the bullets meet it: {miss} m off at {range} m");
 }

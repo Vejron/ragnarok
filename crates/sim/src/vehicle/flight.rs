@@ -429,6 +429,82 @@ pub(crate) fn fly(body: &mut RigidBody, rotor: &Rotorcraft, half_extents: [f32; 
     if piloted && airborne && *rpm < rotor.low_rotor { THRUST_LOW_ROTOR } else { 0 }
 }
 
+/// The furthest a helicopter flying itself leans to shed its speed or stop a drift, radians, and how far
+/// it leans for each m/s it moves other than it wants to: flat out it glides on for a few hundred metres
+/// as it slows.
+const HOLD_LEAN: f32 = 0.25;
+const HOLD_LEAN_PER_SPEED: f32 = 0.06;
+/// How fast it turns towards the lean it wants, rad/s for each radian off it: slowly, as a person
+/// would, so a knock rocks it for a moment before it is put right.
+const HOLD_LEAN_GAIN: f32 = 0.8;
+/// Slower than this on the level, m/s, it has stopped, and from then on keeps to that spot: it heads
+/// back towards it at this many m/s for each metre it has drifted off, and at most `HOLD_RETURN`.
+const HOLD_SETTLED: f32 = 2.0;
+const HOLD_RETURN_GAIN: f32 = 0.3;
+const HOLD_RETURN: f32 = 3.0;
+/// How fast it climbs or sinks back to the height it holds, m/s for each metre off it, and at most.
+const HOLD_CLIMB_GAIN: f32 = 0.4;
+const HOLD_CLIMB: f32 = 2.0;
+/// How far it moves its lever for each m/s its climb is off what it wants.
+const HOLD_LEVER_GAIN: f32 = 0.08;
+/// How fast it asks to come down with its tail rotor gone, m/s: nothing can hold it, so it lets go of
+/// the stick and lowers the lever, and comes down spinning (at about 3 m/s, its spin costing it lift).
+const HOLD_SINK: f32 = 5.0;
+
+/// What a helicopter flying itself holds to (`CarControls::hover`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Hold {
+    /// The height it holds, metres: where it was when it was let go of, or `None` when that was on the
+    /// ground, where its rotor idles.
+    pub height: Option<f32>,
+    /// Where on the level it stopped (`HOLD_SETTLED`), and keeps to since; `None` while it slows.
+    pub spot: Option<[f32; 2]>,
+}
+
+/// The controls a helicopter flies itself with while nobody is at them and someone is still aboard
+/// (`CarControls::hover`): the stick leans it back against its speed until it stops, gently, so it
+/// glides on a way if it was going fast, then keeps it over that spot, and the lever holds it at the
+/// height in `hold`. It does not turn. With its tail rotor gone (`tail` 0, as `CarCondition::tail`) it
+/// spins, and nothing holds it any more: it comes down at `HOLD_SINK`, as it goes.
+pub(crate) fn hover_hold(body: &RigidBody, rotor: &Rotorcraft, tail: f32, hold: &mut Hold) -> CarControls {
+    let idle = CarControls { powered: true, ..CarControls::IDLE };
+    let Some(height) = hold.height else { return idle };
+    if tail == 0.0 {
+        let lever = rotor.hover_lever + (-HOLD_SINK - body.linvel().y) * HOLD_LEVER_GAIN;
+        return CarControls { lift: lever.clamp(0.0, 1.0), ..idle };
+    }
+    let rotation = *body.rotation();
+    let up = rotation * Vector::Y;
+    let nose = rotation * Vector::new(0.0, 0.0, -1.0);
+    let right = rotation * Vector::X;
+    let velocity = body.linvel();
+    let at = body.translation();
+    // Once it has stopped, it keeps to where it did.
+    if hold.spot.is_none() && velocity.x.hypot(velocity.z) < HOLD_SETTLED {
+        hold.spot = Some([at.x, at.z]);
+    }
+    let back = hold.spot.map_or(Vector::ZERO, |[x, z]| {
+        let off = Vector::new(x - at.x, 0.0, z - at.z) * HOLD_RETURN_GAIN;
+        if off.length() > HOLD_RETURN { off.normalize() * HOLD_RETURN } else { off }
+    });
+    // How it moves other than it wants to, along its heading and across it, on the level.
+    let flat = Vector::new(nose.x, 0.0, nose.z);
+    let heading = if flat.length() > 1e-3 { flat.normalize() } else { Vector::new(0.0, 0.0, -1.0) };
+    let excess = velocity - back;
+    let ahead = excess.dot(heading);
+    let aside = excess.dot(Vector::new(-heading.z, 0.0, heading.x));
+    // Nose up against its speed ahead, and the side it drifts to lifted against the drift.
+    let lean = |speed: f32| (speed * HOLD_LEAN_PER_SPEED).clamp(-HOLD_LEAN, HOLD_LEAN);
+    let nose_up = nose.y.clamp(-1.0, 1.0).asin();
+    let right_up = right.y.clamp(-1.0, 1.0).asin();
+    let pitching = ((lean(ahead) - nose_up) * HOLD_LEAN_GAIN).clamp(-rotor.pitch_rate, rotor.pitch_rate);
+    let rolling = ((lean(aside) - right_up) * HOLD_LEAN_GAIN).clamp(-rotor.roll_rate, rotor.roll_rate);
+    // The lever that hovers it, more for its lean, and more or less for the climb it wants.
+    let climb = ((height - at.y) * HOLD_CLIMB_GAIN).clamp(-HOLD_CLIMB, HOLD_CLIMB);
+    let lever = rotor.hover_lever / up.y.max(0.7) + (climb - velocity.y) * HOLD_LEVER_GAIN;
+    CarControls { throttle: -pitching / rotor.pitch_rate, steer: -rolling / rotor.roll_rate, lift: lever.clamp(0.0, 1.0), ..idle }
+}
+
 /// How far through the band of translational lift around `etl_speed` an `airspeed` is: 0 outside it,
 /// 1 in the middle, where the transverse flow rolls hardest and the airframe shudders.
 pub(crate) fn clean_band(airspeed: f32, etl_speed: f32) -> f32 {

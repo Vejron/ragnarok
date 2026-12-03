@@ -113,7 +113,7 @@ pub(super) const SHIP_GUN: VehicleDef = VehicleDef {
 /// The gun, laid by the look within its port.
 const MOUNTS: &[MountDef] = &[MountDef {
     seat: 0,
-    aim: Aim::Mount { yaw_limit: Some(SHIP_GUN_TRAVERSE), pitch: (SHIP_GUN_PITCH_MIN, SHIP_GUN_PITCH_MAX), slew: SHIP_GUN_SLEW },
+    aim: Aim::Mount { centre: 0.0, yaw_limit: Some(SHIP_GUN_TRAVERSE), pitch: (SHIP_GUN_PITCH_MIN, SHIP_GUN_PITCH_MAX), slew: SHIP_GUN_SLEW },
     muzzle: Muzzle::One(SHIP_GUN_PIVOT),
     fire: Fire::Shell { kind: PROJECTILE_BALL, alt: PROJECTILE_BALL, speed: BALL_SPEED, length: SHIP_GUN_BARREL_LENGTH, ttl: SHELL_TTL_TICKS },
     trigger: BUTTON_FIRE,
@@ -124,7 +124,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     ammo: None,
     needs: &[Need::Breech],
     show: Show::Turret,
-    eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP }),
+    eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None }),
     sight: true,
     stand_in: None,
 }];

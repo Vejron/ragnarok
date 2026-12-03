@@ -1,7 +1,7 @@
 use shared::vec3;
 use super::*;
 use shared::consts::TICK_DT;
-use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
+use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 
 fn flat() -> WorldFile {
@@ -889,10 +889,10 @@ fn scripted_flight(tick: u32) -> CarControls {
 
 /// `(tick, position)` of a helicopter started at `[0, 3, 0]` in the wind, mirrored in `vehicle.spec.ts`.
 const FLIGHT_CHECKPOINTS: [(u32, [f32; 3]); 4] = [
-    (90, [0.0717, 0.7999, 0.0029]),
-    (210, [0.9357, 3.1621, 0.0317]),
-    (330, [6.8222, 15.8349, -0.7983]),
-    (480, [18.4246, 24.7133, -10.4861]),
+    (90, [0.0373, 1.4999, 0.0019]),
+    (210, [0.8683, 3.7941, 0.0244]),
+    (330, [6.7326, 16.5446, -0.7398]),
+    (480, [18.5172, 25.6481, -9.5362]),
 ];
 
 #[test]
@@ -1101,7 +1101,7 @@ fn a_missile_at_speed_comes_about_to_a_look_behind_it_flat() {
     }
     let pose = run(&mut physics, back, 0);
     assert!(yaw(&pose).abs() > 2.9, "came about: {}", yaw(&pose));
-    assert!((pose.position[1] - 60.0).abs() < 10.0, "about level: {pose:?}");
+    assert!((pose.position[1] - 60.0).abs() < 2.0, "about level: {pose:?}");
 }
 
 #[test]
@@ -1219,9 +1219,9 @@ fn a_stopped_rotor_spins_up_before_it_lifts_off() {
     let mut physics = with_heli(1.0);
     assert_eq!(rotor(&physics).0, 0.0, "it starts with its rotor stopped");
     let early = run(&mut physics, lever(1.0), 60);
-    assert!(early.position[1] < 1.0 && rotor(&physics).0 < 0.5, "{early:?} {:?}", rotor(&physics));
+    assert!(early.position[1] < HELI_HALF_EXTENTS[1] + 0.2 && rotor(&physics).0 < 0.5, "{early:?} {:?}", rotor(&physics));
     let late = fly_by(&mut physics, 60 * 4, |physics| holding(physics, lever(1.0), 0.0, 0.0));
-    assert!(late.position[1] > 3.0 && rotor(&physics).0 > 0.95, "{late:?} {:?}", rotor(&physics));
+    assert!(late.position[1] > HELI_HALF_EXTENTS[1] + 2.0 && rotor(&physics).0 > 0.95, "{late:?} {:?}", rotor(&physics));
 }
 
 #[test]
@@ -1257,7 +1257,7 @@ fn the_ground_holds_up_a_rotor_close_over_it_on_less_lever() {
 fn an_unpowered_helicopter_falls_and_rests() {
     let mut physics = with_heli(10.0);
     let pose = run(&mut physics, CarControls::IDLE, 60 * 4);
-    assert!(pose.position[1] < 1.2 && pose.velocity[1].abs() < 0.5, "{pose:?}");
+    assert!(pose.position[1] < HELI_HALF_EXTENTS[1] + 0.4 && pose.velocity[1].abs() < 0.5, "{pose:?}");
 }
 
 #[test]
@@ -1399,7 +1399,7 @@ fn with_the_engine_dead_it_autorotates_and_a_flare_sets_it_down() {
     let mut touchdown = None;
     for _ in 0..60 * 30 {
         let pose = physics.car_pose(1).unwrap();
-        let height = pose.position[1] - 0.8;
+        let height = pose.position[1] - HELI_HALF_EXTENTS[1];
         // Lever down and the nose a little down to keep its speed; near the ground the nose up to flare
         // off the speed, then level and the lever up to cushion the landing.
         let controls = if height > 25.0 {
@@ -1414,7 +1414,7 @@ fn with_the_engine_dead_it_autorotates_and_a_flare_sets_it_down() {
             fastest_descent = fastest_descent.max(-pose.velocity[1]);
         }
         let after = run(&mut physics, controls, 1);
-        if after.position[1] < 0.85 {
+        if after.position[1] < HELI_HALF_EXTENTS[1] + 0.05 {
             touchdown = Some(pose);
             break;
         }
@@ -1469,7 +1469,8 @@ fn the_ceiling_is_measured_from_the_ground_under_it() {
     let still = CarMotion { linvel: [0.0; 3], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
     physics.set_car_state(1, [0.0, 610.0, 0.0], [0.0, 0.0, 0.0, 1.0], still, Some(1.0));
     // A little bank against the tail rotor's drift keeps it over the plateau.
-    let pose = fly_by(&mut physics, 60 * 20, |physics| holding(physics, lever(1.0), 0.0, 0.03));
+    // Long enough for the full-collective climb's overshoot to settle back.
+    let pose = fly_by(&mut physics, 60 * 30, |physics| holding(physics, lever(1.0), 0.0, 0.03));
     let above = pose.position[1] - 600.0;
     assert!(above > HELI_CEILING - 10.0 && above < HELI_CEILING + 15.0, "{pose:?}");
 }
@@ -1588,6 +1589,190 @@ fn a_pilot_taking_an_air_ambulance_moves_its_lever_as_the_gunships() {
     let input = shared::protocol::InputFrame { collective: 255, ..Default::default() };
     let controls = CarControls::driven(KIND_AIR_AMBULANCE, &input);
     assert!(controls.lift == 1.0 && controls.powered && !controls.handbrake, "{controls:?}");
+}
+
+/// A police helicopter `height` metres up over the airfield in still air, its rotor governed, flying
+/// ahead at `speed` m/s.
+fn flying_police(height: f32, speed: f32) -> Physics {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.calm_wind();
+    physics.add_car(1, KIND_POLICE_HELI, [0.0, height, 0.0], 0.0);
+    let motion = CarMotion { linvel: [0.0, 0.0, -speed], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
+    physics.set_car_state(1, [0.0, height, 0.0], [0.0, 0.0, 0.0, 1.0], motion, Some(1.0));
+    physics
+}
+
+#[test]
+fn a_police_helicopter_stands_level_on_its_skids_with_its_tail_off_the_ground() {
+    let mut physics = Physics::new(&flat()).unwrap();
+    physics.add_car(1, KIND_POLICE_HELI, [0.0, 1.35, 0.0], 0.0);
+    let pose = run(&mut physics, CarControls::IDLE, 60 * 3);
+    assert!((pose.position[1] - POLICE_HELI_HALF_EXTENTS[1]).abs() < 0.05 && pose.up_y > 0.999, "{pose:?}");
+}
+
+#[test]
+fn a_police_helicopter_spins_up_before_it_lifts_off() {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.calm_wind();
+    physics.add_car(1, KIND_POLICE_HELI, [0.0, 1.25, 0.0], 0.0);
+    let early = run(&mut physics, lever(1.0), 60);
+    assert!(early.position[1] < 1.35 && rotor(&physics).0 < 0.5, "{early:?}");
+    let late = fly_by(&mut physics, 60 * 7, |physics| holding(physics, lever(1.0), 0.0, 0.0));
+    assert!(late.position[1] > 5.0 && late.up_y > 0.99 && rotor(&physics).0 > 0.95, "{late:?}");
+}
+
+#[test]
+fn the_police_helicopters_hover_lever_holds_it_out_of_ground_effect() {
+    let mut physics = flying_police(40.0, 0.0);
+    let pose = hover(&mut physics, POLICE_HELI_HOVER_LEVER, 60 * 10);
+    assert!((pose.position[1] - 40.0).abs() < 1.5 && pose.velocity[1].abs() < 0.2, "{pose:?}");
+    assert!(rotor(&physics).0 > 0.99, "{:?}", rotor(&physics));
+}
+
+#[test]
+fn a_police_helicopter_climbs_at_about_eight_metres_a_second() {
+    let mut physics = flying_police(20.0, 0.0);
+    let pose = hover(&mut physics, 1.0, 60 * 6);
+    assert!(pose.velocity[1] > 6.5 && pose.velocity[1] < 9.5, "{pose:?}");
+}
+
+#[test]
+fn a_police_helicopter_flies_at_about_fifty_five_metres_a_second_slower_than_the_air_ambulance() {
+    let mut physics = flying_police(50.0, 0.0);
+    let pose = fly_by(&mut physics, 60 * 40, |physics| {
+        // The pilot works the lever to hold fifty metres.
+        let pose = physics.car_pose(1).unwrap();
+        let at = 0.78 + (50.0 - pose.position[1]) * 0.02 - pose.velocity[1] * 0.04;
+        holding(physics, lever(at.clamp(0.0, 1.0)), -0.39, 0.0)
+    });
+    let speed = pose.velocity[0].hypot(pose.velocity[2]);
+    assert!(speed > 50.0 && speed < 60.0, "{pose:?}");
+    assert!((pose.position[1] - 50.0).abs() < 12.0 && rotor(&physics).0 > 0.95, "level, with power to spare: {pose:?} {:?}", rotor(&physics));
+}
+
+#[test]
+fn a_police_helicopters_tail_is_solid_behind_its_cabin() {
+    let mut physics = Physics::new(&flat()).unwrap();
+    physics.add_car(1, KIND_POLICE_HELI, [0.0, 1.2, 0.0], 0.0);
+    physics.step_cars(TICK_DT);
+    for (what, at) in [("boom", POLICE_HELI_BOOM_CENTRE), ("fin", POLICE_HELI_FIN_CENTRE)] {
+        let pose = physics.car_pose(1).unwrap();
+        let [x, y, z] = pose.world_point(at);
+        let strike = physics.armor_strike([x + 4.0, y, z], [-1.0, 0.0, 0.0], 8.0, 1);
+        assert!(strike.is_some_and(|strike| strike.solid.is_some()), "a round meets the {what}");
+    }
+}
+
+#[test]
+fn a_police_helicopter_with_its_tail_rotor_shot_away_spins() {
+    use shared::armor::{Part, State};
+    let mut whole = flying_police(40.0, 0.0);
+    let steady = turned(&mut whole, lever(POLICE_HELI_HOVER_LEVER), 120);
+    assert!(steady.abs() < 0.3, "a whole one holds its heading: {steady}");
+    let mut tailless = flying_police(40.0, 0.0);
+    tailless.set_car_condition(1, worn(KIND_POLICE_HELI, &[(Part::TailRotor, State::Gone)]));
+    let spun = turned(&mut tailless, lever(POLICE_HELI_HOVER_LEVER), 120);
+    assert!(spun.abs() > std::f32::consts::PI, "without its tail rotor it spins: {spun}");
+}
+
+/// A helicopter of `kind` as `flying_police` has the police helicopter.
+fn flying_kind(kind: u8, height: f32, speed: f32) -> Physics {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.calm_wind();
+    physics.add_car(1, kind, [0.0, height, 0.0], 0.0);
+    let motion = CarMotion { linvel: [0.0, 0.0, -speed], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
+    physics.set_car_state(1, [0.0, height, 0.0], [0.0, 0.0, 0.0, 1.0], motion, Some(1.0));
+    physics
+}
+
+/// Nobody at the controls, someone still aboard: the helicopter flies itself.
+const LET_GO: CarControls = CarControls { powered: true, hover: true, ..CarControls::IDLE };
+
+#[test]
+fn every_helicopter_let_go_of_in_a_hover_holds_it_where_it_was() {
+    for kind in [KIND_HELI, KIND_AIR_AMBULANCE, KIND_POLICE_HELI] {
+        let mut physics = flying_kind(kind, 40.0, 0.0);
+        let pose = run(&mut physics, LET_GO, 60 * 20);
+        let drift = pose.position[0].hypot(pose.position[2]);
+        let speed = pose.velocity[0].hypot(pose.velocity[2]);
+        assert!((pose.position[1] - 40.0).abs() < 2.0 && drift < 3.0 && speed < 0.5 && pose.up_y > 0.99, "kind {kind}: {pose:?}");
+        assert!(rotor(&physics).0 > 0.95, "kind {kind}: its engine runs on: {:?}", rotor(&physics));
+    }
+}
+
+#[test]
+fn every_helicopter_let_go_of_flat_out_glides_on_as_it_slows_into_a_hover() {
+    for kind in [KIND_HELI, KIND_AIR_AMBULANCE, KIND_POLICE_HELI] {
+        let mut physics = flying_kind(kind, 60.0, 45.0);
+        // No sudden stop: a second on it still flies at most of its speed, without rearing up.
+        let early = run(&mut physics, LET_GO, 60);
+        let (pitch, roll) = attitude(&early);
+        assert!(-early.velocity[2] > 35.0 && pitch.abs() < 0.4 && roll.abs() < 0.2, "kind {kind}: {early:?}");
+        let mut steepest = 0.0_f32;
+        let mut pose = early;
+        for _ in 0..40 * 4 {
+            pose = run(&mut physics, LET_GO, 15);
+            let (pitch, roll) = attitude(&pose);
+            steepest = steepest.max(pitch.abs()).max(roll.abs());
+        }
+        let speed = pose.velocity[0].hypot(pose.velocity[2]);
+        assert!(speed < 1.0 && pose.velocity[1].abs() < 0.5 && pose.up_y > 0.99, "kind {kind}: hovering at last: {pose:?}");
+        assert!((pose.position[1] - 60.0).abs() < 2.0, "kind {kind}: at about the height it was let go at: {pose:?}");
+        assert!(-pose.position[2] > 150.0 && -pose.position[2] < 400.0, "kind {kind}: it glided on a way: {pose:?}");
+        assert!(steepest < 0.45, "kind {kind}: it never leans hard: {steepest}");
+    }
+}
+
+#[test]
+fn a_40_mm_round_rocks_a_hovering_helicopter_before_it_steadies_itself() {
+    let mut physics = flying_police(40.0, 0.0);
+    run(&mut physics, LET_GO, 60 * 3);
+    let before = physics.car_pose(1).unwrap();
+    let fin = before.world_point(POLICE_HELI_FIN_CENTRE);
+    physics.strike_car(1, [-1.0, 0.0, 0.0], fin, shared::consts::CANNON_HIT_KNOCK);
+    let mut rocked = 0.0_f32;
+    let mut swung = 0.0_f32;
+    for _ in 0..30 {
+        let pose = run(&mut physics, LET_GO, 2);
+        let (pitch, roll) = attitude(&pose);
+        rocked = rocked.max(pitch.abs()).max(roll.abs());
+        swung = swung.max(shared::quant::wrap_angle(pose.yaw() - before.yaw()).abs());
+    }
+    assert!(rocked > 0.12 || swung > 0.12, "it flinches: rocked {rocked}, swung {swung}");
+    let after = run(&mut physics, LET_GO, 60 * 8);
+    let (pitch, roll) = attitude(&after);
+    assert!(pitch.abs() < 0.08 && roll.abs() < 0.08 && (after.position[1] - 40.0).abs() < 2.0, "and steadies: {after:?}");
+}
+
+#[test]
+fn a_hovering_helicopter_that_loses_its_tail_rotor_comes_down_spinning() {
+    use shared::armor::{Part, State};
+    let mut physics = flying_police(40.0, 0.0);
+    run(&mut physics, LET_GO, 60 * 3);
+    physics.set_car_condition(1, worn(KIND_POLICE_HELI, &[(Part::TailRotor, State::Gone)]));
+    let spun = turned(&mut physics, LET_GO, 60 * 3);
+    let pose = run(&mut physics, LET_GO, 60 * 2);
+    assert!(spun.abs() > std::f32::consts::PI, "it spins: {spun}");
+    assert!(pose.position[1] < 30.0 && pose.velocity[1] < -2.0, "and nothing holds it up: {pose:?}");
+}
+
+#[test]
+fn a_helicopter_let_go_of_on_the_ground_idles_there() {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.calm_wind();
+    physics.add_car(1, KIND_POLICE_HELI, [0.0, 1.35, 0.0], 0.0);
+    fly_by(&mut physics, 60 * 7, |physics| holding(physics, lever(0.0), 0.0, 0.0));
+    let pose = run(&mut physics, LET_GO, 60 * 10);
+    assert!(pose.position[1] < POLICE_HELI_HALF_EXTENTS[1] + 0.1 && pose.up_y > 0.999, "{pose:?}");
+    assert!(rotor(&physics).0 > 0.9, "its rotor turns: {:?}", rotor(&physics));
+}
+
+#[test]
+fn a_helicopter_left_empty_stops_its_engine_and_comes_down() {
+    let mut physics = flying_police(40.0, 0.0);
+    run(&mut physics, LET_GO, 60);
+    let pose = run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 60 * 4);
+    assert!(pose.position[1] < 30.0 && rotor(&physics).0 < 0.9, "{pose:?} {:?}", rotor(&physics));
 }
 
 /// Flat ground six kilometres across, so a plane has room.
@@ -3840,3 +4025,6 @@ fn a_walker_with_a_leg_shot_away_topples() {
     let fallen = run(&mut physics, CarControls { throttle: 1.0, ..DRIVEN }, 300);
     assert!(fallen.up_y < 0.7 && fallen.position[1] < WALKER_LEG_LENGTH, "it goes over: {fallen:?}");
 }
+
+
+

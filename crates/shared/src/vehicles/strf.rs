@@ -171,7 +171,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     ammo: None,
     needs: &[Need::Turret, Need::Breech],
     show: Show::Turret,
-    eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP }),
+    eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None }),
     sight: true,
     stand_in: Some(0),
 }];

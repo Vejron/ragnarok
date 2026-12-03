@@ -82,6 +82,7 @@ pub(super) fn add_vehicle(world: &mut World, kind: u8, position: [f32; 3], yaw: 
             lamp: false,
             lamp_held: false,
             siren: false,
+            siren_held: false,
             doors: Default::default(),
             fuel: 1.0,
             dry_ticks: 0,
@@ -787,6 +788,8 @@ impl Mechanic for Vehicles {
 
         // The driver's input becomes the car's controls; an empty car holds its handbrake, as does one whose
         // driver is away flying a missile they sent up from it (a Titan's pilot).
+        // The emergency services' own vehicles, whose sirens their calls switch.
+        let fleet: Vec<u32> = world.fleet.units.iter().filter_map(|unit| unit.vid).collect();
         for vid in world.entities.ids::<With<Vehicle>>() {
             let hp = world.entities.of::<Health>(vid).hp;
             // A driver still climbing in or out has nothing in hand yet.
@@ -798,6 +801,10 @@ impl Mechanic for Vehicles {
             let human = at_wheel.is_some_and(|id| super::human(world, id));
             let spared = autopilot.is_some() || (at_wheel.is_some() && !human);
             let crewed = world.entities.of::<Seats>(vid).riders().next().is_some();
+            // Someone aboard a helicopter with nobody at its controls: it holds a hover for them.
+            let kind = world.entities.of::<Vehicle>(vid).kind;
+            let hovering = driver.is_none() && autopilot.is_none() && crewed && vehicle_def(kind).spec.rotor.is_some();
+            let player_aboard = world.entities.of::<Seats>(vid).riders().any(|id| super::human(world, id));
             let boosting = world.physics.car_thrust(vid).is_some_and(|(_, flags)| flags & shared::protocol::THRUST_BOOST != 0);
             let at_station = world.physics.car_pose(vid).is_some_and(|pose| super::fuel::at_station(&world.map.fuel_stations, pose.position));
             let mut vehicle = world.entities.of_mut::<Vehicle>(vid);
@@ -805,6 +812,19 @@ impl Mechanic for Vehicles {
             let pressed = driver.is_some_and(|input| input.buttons() & BUTTON_LAMP != 0);
             vehicle.lamp = occupied && hp > 0 && (vehicle.lamp ^ (pressed && !vehicle.lamp_held));
             vehicle.lamp_held = pressed;
+            // A player at the wheel of a vehicle with a siren switches it; it stays on while a player is
+            // aboard (a police helicopter hovering while its pilot works the door gun), and goes off once
+            // none is, unless it is the emergency services' own, whose calls switch it (`Fleet`).
+            if shared::vehicles::has_siren(vehicle.kind) {
+                let pressed = human && driver.is_some_and(|input| input.buttons() & BUTTON_SIREN != 0);
+                if pressed && !vehicle.siren_held {
+                    vehicle.siren = !vehicle.siren;
+                }
+                vehicle.siren_held = pressed;
+                if (!player_aboard || hp == 0) && !fleet.contains(&vid) {
+                    vehicle.siren = false;
+                }
+            }
             let towed = world.physics.towed_by(vid).is_some();
             vehicle.controls = if vehicle_def(vehicle.kind).body.towed {
                 // Nothing drives a mortar: it rolls when towed, and holds its brake when it is not.
@@ -814,11 +834,15 @@ impl Mechanic for Vehicles {
                     // A vehicle whose health is gone answers to nobody: it rolls on until it goes up.
                     _ if hp == 0 => CarControls::default(),
                     Some(input) => CarControls::driven(vehicle.kind, &input),
+                    // A helicopter whose pilot has moved to another seat, or is gone with others still
+                    // aboard, flies itself into a hover; left empty, its engine stops.
+                    None if hovering => CarControls { powered: true, hover: true, ..Default::default() },
                     // Nobody at the wheel: what drives it by itself, or its handbrake.
                     None => autopilot.unwrap_or(CarControls { handbrake: true, ..Default::default() }),
                 }
             };
-            let burning = (human && hp > 0).then_some(super::fuel::Burn { controls: vehicle.controls, boosting });
+            // A player at the wheel burns its fuel, and so does one aboard a helicopter flying itself.
+            let burning = ((human || hovering && player_aboard) && hp > 0).then_some(super::fuel::Burn { controls: vehicle.controls, boosting });
             let dry = super::fuel::step(&mut vehicle, burning, at_station, crewed, dt) && !spared;
             let condition = CarCondition::of(vehicle.kind, hp, vehicle.damage);
             world.physics.set_car_condition(vid, if dry { condition.dry() } else { condition });
@@ -994,7 +1018,7 @@ fn engines(world: &mut World) {
         let Some(driver) = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(0)) else { continue };
         let Some(pose) = world.physics.car_pose(vid).filter(|pose| pose.forward_speed.abs() > ENGINE_HEARD) else { continue };
         let kind = world.entities.of::<Vehicle>(vid).kind;
-        let reach = if vehicle_def(kind).crew == shared::vehicles::Exposure::Sealed { ENGINE_TANK } else { ENGINE };
+        let reach = if vehicle_def(kind).crew.shut() { ENGINE_TANK } else { ENGINE };
         heard.push((pose.position, driver, reach));
     }
     for (at, driver, reach) in heard {

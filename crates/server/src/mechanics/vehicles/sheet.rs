@@ -47,6 +47,7 @@ const KINDS: &[(u8, &str, &str, Option<&str>)] = &[
     (KIND_PAK, "pak", "Guns", None),
     (KIND_HELI, "heli", "Aircraft", Some("heli")),
     (KIND_AIR_AMBULANCE, "air_ambulance", "Aircraft", Some("air_ambulance")),
+    (KIND_POLICE_HELI, "police_heli", "Aircraft", Some("police_heli")),
     (KIND_PLANE, "plane", "Aircraft", Some("plane")),
     (KIND_SEAPLANE, "seaplane", "Aircraft", Some("seaplane")),
     (KIND_CB90, "cb90", "Boats", Some("cb90")),
@@ -153,7 +154,7 @@ fn aim(aim: Aim) -> Value {
         Aim::Fixed => json!({ "type": "fixed" }),
         Aim::Turret { slew, pitch: p, pitch_slew } => json!({ "type": "turret", "slew": degrees(slew), "pitch": pitch(p), "pitchSlew": degrees(pitch_slew) }),
         Aim::Bore { pitch: p, slew } => json!({ "type": "bore", "pitch": pitch(p), "pitchSlew": degrees(slew) }),
-        Aim::Mount { yaw_limit, pitch: p, slew } => json!({ "type": "mount", "yawLimit": yaw_limit.map(degrees), "pitch": pitch(p), "slew": degrees(slew) }),
+        Aim::Mount { centre, yaw_limit, pitch: p, slew } => json!({ "type": "mount", "centre": degrees(centre), "yawLimit": yaw_limit.map(degrees), "pitch": pitch(p), "slew": degrees(slew) }),
         Aim::Lob { slew, dial, .. } => json!({ "type": "lob", "slew": degrees(slew), "minRange": dial.min, "maxRange": dial.max }),
         Aim::Pintle { yaw_limit, pitch: p, slew } => json!({ "type": "pintle", "yawLimit": degrees(yaw_limit), "pitch": pitch(p), "slew": degrees(slew) }),
     }
@@ -260,9 +261,10 @@ fn top_speed(def: &VehicleDef) -> f32 {
     }
     match def.kind {
         // A helicopter's top speed comes out of its rotor and drag rather than one number: these are
-        // what `heli.rs` and `air_ambulance.rs` say they make flat out.
+        // what `heli.rs`, `air_ambulance.rs` and `police_heli.rs` say they make flat out.
         KIND_HELI => 50.0,
         KIND_AIR_AMBULANCE => 62.0,
+        KIND_POLICE_HELI => 55.0,
         KIND_DRONE => shared::vehicles::drone::DRONE_SPEED,
         KIND_LOITER => shared::vehicles::loiter::LOITER_SPEED,
         KIND_MISSILE => shared::vehicles::missile::MISSILE_SPEED,
@@ -278,6 +280,7 @@ fn vehicle(def: &VehicleDef, slug: &str, archetype: &str, model: Option<&str>) -
         Exposure::Sealed => "Sealed in armour",
         Exposure::Open => "In the open",
         Exposure::Glazed => "Behind glass",
+        Exposure::Armoured => "Behind armoured glass",
     };
     json!({
         "kind": def.kind,

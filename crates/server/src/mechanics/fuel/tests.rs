@@ -85,7 +85,7 @@ fn lasts(game: &Game, vid: u32, controls: CarControls, boosting: bool) -> f32 {
 }
 
 fn clone(vehicle: &Vehicle) -> Vehicle {
-    Vehicle { kind: vehicle.kind, controls: vehicle.controls, home: vehicle.home, stuck_ticks: 0, turret_hp: vehicle.turret_hp, damage: vehicle.damage, parts: vehicle.parts, scrape_in: 0, lamp: false, lamp_held: false, siren: false, doors: Default::default(), fuel: vehicle.fuel, dry_ticks: vehicle.dry_ticks }
+    Vehicle { kind: vehicle.kind, controls: vehicle.controls, home: vehicle.home, stuck_ticks: 0, turret_hp: vehicle.turret_hp, damage: vehicle.damage, parts: vehicle.parts, scrape_in: 0, lamp: false, lamp_held: false, siren: false, siren_held: false, doors: Default::default(), fuel: vehicle.fuel, dry_ticks: vehicle.dry_ticks }
 }
 
 const FLAT_OUT: CarControls = CarControls { throttle: 1.0, powered: true, ..CarControls::IDLE };

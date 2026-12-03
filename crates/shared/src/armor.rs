@@ -98,6 +98,12 @@ impl Plate {
         Plate { on: On::Solid(index), ..self }
     }
 
+    /// The same plate on whichever solid is struck: for a kind shot at its `Role::Hit` solids, which
+    /// are matched by their own index, not as the hull.
+    pub const fn anywhere(self) -> Plate {
+        Plate { on: On::Any, ..self }
+    }
+
     /// The same plate on every face.
     pub const fn all_round(self) -> Plate {
         Plate { face: None, ..self }

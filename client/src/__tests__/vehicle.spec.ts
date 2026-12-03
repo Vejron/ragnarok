@@ -100,10 +100,10 @@ const flight = (tick: number): CarControls => {
 
 /** `FLIGHT_CHECKPOINTS` in vehicle.rs: a helicopter started at [0, 3, 0] in the wind, its rotor stopped. */
 const flightCheckpoints: [number, [number, number, number]][] = [
-  [90, [0.0717, 0.7999, 0.0029]],
-  [210, [0.9357, 3.1621, 0.0317]],
-  [330, [6.8222, 15.8349, -0.7983]],
-  [480, [18.4246, 24.7133, -10.4861]],
+  [90, [0.0373, 1.4999, 0.0019]],
+  [210, [0.8683, 3.7941, 0.0244]],
+  [330, [6.7326, 16.5446, -0.7398]],
+  [480, [18.5172, 25.6481, -9.5362]],
 ]
 
 /** `AMBULANCE_CHECKPOINTS` in vehicle.rs: an air ambulance flown the same, whose solids the gunship has none of. */

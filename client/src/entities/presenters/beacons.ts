@@ -1,5 +1,5 @@
-import { FLAG_SIREN, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN } from '@/net/codec'
-import { CarModel } from '@/render/car'
+import { FLAG_SIREN, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN } from '@/net/codec'
+import type { Flasher } from '@/render/lightbar'
 import { dayPhase, nightAt } from '@/render/daynight'
 import { TICK_RATE } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
@@ -20,8 +20,10 @@ const LIFT = 0.15
 /** How long each lens is alight before the other takes over, milliseconds: the pair goes round twice a second. */
 export const BEACON_SIDE_MS = 250
 
-/** The kinds with a light bar and a siren. */
-const KINDS = new Set([KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN])
+/** The kinds with a light bar and a siren: `has_siren` in `shared/src/vehicles.rs`. */
+const KINDS = new Set([KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN, KIND_POLICE_HELI])
+
+const flashes = (model: unknown): model is Flasher => typeof model === 'object' && model !== null && 'flash' in model && 'hasBeacons' in model
 
 /**
  * A police car's or an ambulance's light bar and siren, on while the server says so (`FLAG_SIREN`) and
@@ -52,7 +54,7 @@ export class Beacons implements Presenter<Frame> {
   update(id: number, { entity, velocity }: Sampled, frame: Frame) {
     const model = this.vehicles.model(id)
     const placed = this.vehicles.placed.get(id)
-    if (!(model instanceof CarModel) || !model.hasBeacons || !placed) return
+    if (!flashes(model) || !model.hasBeacons || !placed) return
     const on = ((entity.flags?.flags ?? 0) & FLAG_SIREN) !== 0 && placed.hp > 0
     if (!on) {
       if (this.flashing.delete(id)) model.flash(null)

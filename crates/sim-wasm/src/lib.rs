@@ -97,6 +97,8 @@ fn controls_from(c: &[f32]) -> CarControls {
         boost: at(8) != 0.0,
         hop: at(9) != 0.0,
         bombsight: at(10) != 0.0,
+        // Only the server flies a helicopter let go of: the client predicts one only from its pilot's seat.
+        hover: false,
     }
 }
 
@@ -832,7 +834,7 @@ mod tests {
 
     #[test]
     fn controls_survive_the_trip_through_numbers() {
-        let controls = CarControls { throttle: -0.5, steer: 1.0, handbrake: true, lift: -1.0, powered: true, aim: Some([0.25, -1.5]), bombsight: true, boost: false, hop: true };
+        let controls = CarControls { throttle: -0.5, steer: 1.0, handbrake: true, lift: -1.0, powered: true, aim: Some([0.25, -1.5]), bombsight: true, boost: false, hop: true, hover: false };
         let numbers = controls_to(&controls);
         assert_eq!(numbers.len(), CONTROLS_LEN);
         assert_eq!(controls_from(&numbers), controls);

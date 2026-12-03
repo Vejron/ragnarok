@@ -112,7 +112,7 @@ pub(super) const TUPP: VehicleDef = VehicleDef {
 /// The laser eyes: the head turns to the driver's look.
 const MOUNTS: &[MountDef] = &[MountDef {
     seat: 0,
-    aim: Aim::Mount { yaw_limit: Some(TUPP_HEAD_LIMIT), pitch: (TUPP_HEAD_PITCH_MIN, TUPP_HEAD_PITCH_MAX), slew: TUPP_HEAD_SLEW },
+    aim: Aim::Mount { centre: 0.0, yaw_limit: Some(TUPP_HEAD_LIMIT), pitch: (TUPP_HEAD_PITCH_MIN, TUPP_HEAD_PITCH_MAX), slew: TUPP_HEAD_SLEW },
     muzzle: Muzzle::One(TUPP_HEAD_PIVOT),
     fire: Fire::Beam {
         charge: TUPP_LASER_CHARGE_TICKS,
@@ -135,7 +135,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     ammo: None,
     needs: &[Need::Upright],
     show: Show::Turret,
-    eye: Some(Eye { back: WALKER_AIM_BACK, up: WALKER_AIM_UP }),
+    eye: Some(Eye { back: WALKER_AIM_BACK, up: WALKER_AIM_UP, inside: None }),
     sight: false,
     stand_in: None,
 }];

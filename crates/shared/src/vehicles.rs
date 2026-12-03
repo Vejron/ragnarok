@@ -13,7 +13,7 @@ use crate::consts::*;
 use crate::mounts::{Aim, Ammo, Dial, Eye, Fire, MountDef, Muzzle, Need, Refill, Show};
 use crate::items::*;
 use crate::protocol::{
-    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SHIP, KIND_SHIP_GUN, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
+    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SHIP, KIND_SHIP_GUN, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
     PROJECTILE_EGG, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_AUTOCANNON, WEAPON_DRONE, WEAPON_LASER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_ROCKET, WEAPON_SHELL,
 };
 
@@ -33,6 +33,7 @@ pub mod mortar;
 pub mod pak;
 pub mod pbv;
 pub mod plane;
+pub mod police_heli;
 pub mod raft;
 pub mod roadster;
 pub mod scanner;
@@ -323,6 +324,9 @@ pub enum Exposure {
     Open,
     /// Behind glass: rounds that meet the hull box can go on to hit the crew inside it.
     Glazed,
+    /// Behind armoured glass: they show through it, but rounds reach them only as they reach a sealed
+    /// crew, through the armour to the crew's own boxes (`Module::crew`).
+    Armoured,
 }
 
 impl Exposure {
@@ -332,7 +336,14 @@ impl Exposure {
             Exposure::Sealed => "sealed",
             Exposure::Open => "open",
             Exposure::Glazed => "glazed",
+            Exposure::Armoured => "armoured",
         }
+    }
+
+    /// Whether the crew sit inside armour, sealed in or behind armoured glass: an armoured vehicle as
+    /// bots, the police and the ear take it.
+    pub fn shut(self) -> bool {
+        matches!(self, Exposure::Sealed | Exposure::Armoured)
     }
 }
 
@@ -466,6 +477,7 @@ pub static VEHICLES: &[VehicleDef] = &[
     police_van::POLICE_VAN,
     strv122::STRV122,
     scanner::SCANNER,
+    police_heli::POLICE_HELI,
 ];
 
 /// Where each kind id's definition is in `VEHICLES`: 0, the jeep's, for ids that are not a vehicle.
@@ -513,6 +525,13 @@ pub fn crew_shows(kind: u8, index: usize) -> bool {
 pub fn crew_gun(kind: u8, index: usize) -> bool {
     let def = vehicle_def(kind);
     def.crew_guns && index != 0 && def.mounts.iter().all(|mount| mount.seat != index)
+}
+
+/// Whether a `kind` has a siren and beacons (`FLAG_SIREN`) that whoever is at its wheel switches with
+/// `BUTTON_SIREN`: the police car, the police van, the ambulance and the police helicopter. Mirrored by
+/// `KINDS` in the client's `entities/presenters/beacons.ts`.
+pub fn has_siren(kind: u8) -> bool {
+    matches!(kind, KIND_POLICE_CAR | KIND_POLICE_VAN | KIND_AMBULANCE | KIND_POLICE_HELI)
 }
 
 /// What drone `kind` does: an FPV drone's for a kind that is not a drone.
@@ -574,7 +593,8 @@ mod tests {
     #[test]
     fn only_armed_kinds_have_a_gun_and_only_the_planes_and_the_hen_have_pilot_arms() {
         assert!(vehicle_def(KIND_PLANE).arms() && vehicle_def(KIND_SEAPLANE).arms() && vehicle_def(KIND_HEN).arms() && !vehicle_def(KIND_TANK).arms());
-        assert!(vehicle_def(KIND_TANK).gun() && vehicle_def(KIND_HELI).gun() && vehicle_def(KIND_PLANE).gun() && vehicle_def(KIND_SEAPLANE).gun() && vehicle_def(KIND_WALKER).gun() && vehicle_def(KIND_STRV).gun() && vehicle_def(KIND_STRV122).gun() && vehicle_def(KIND_STRF).gun() && vehicle_def(KIND_PBV).gun() && vehicle_def(KIND_AMV).gun() && vehicle_def(KIND_CB90).gun());
+        assert!(vehicle_def(KIND_TANK).gun() && vehicle_def(KIND_HELI).gun() && vehicle_def(KIND_PLANE).gun() && vehicle_def(KIND_SEAPLANE).gun() && vehicle_def(KIND_WALKER).gun() && vehicle_def(KIND_STRV).gun() && vehicle_def(KIND_STRV122).gun() && vehicle_def(KIND_STRF).gun() && vehicle_def(KIND_PBV).gun() && vehicle_def(KIND_AMV).gun() && vehicle_def(KIND_CB90).gun() && vehicle_def(KIND_POLICE_HELI).gun());
+        assert!(!vehicle_def(KIND_POLICE_HELI).arms());
         assert!(!vehicle_def(KIND_JEEP).gun() && !vehicle_def(KIND_SPORTS).gun() && !vehicle_def(KIND_ROADSTER).gun() && !vehicle_def(KIND_SCANNER).gun() && !vehicle_def(KIND_HEN).gun());
         assert!(vehicle_def(KIND_TUPP).gun() && !vehicle_def(KIND_TUPP).arms());
         assert!(vehicle_def(KIND_MORTAR).gun() && vehicle_def(KIND_PAK).gun());

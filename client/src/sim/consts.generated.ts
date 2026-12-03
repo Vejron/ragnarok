@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 111
+export const PROTOCOL_VERSION = 112
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -246,6 +246,12 @@ export const KIND_STRV122 = 56
  */
 export const KIND_SCANNER = 57
 
+/**
+ * The police helicopter: a Huey in police white and blue, with a pilot and a door gunner on a heavy
+ * machine gun in the right-hand door, a searchlight, and beacons and a siren the pilot switches.
+ */
+export const KIND_POLICE_HELI = 58
+
 /** Fixed simulation rate, in ticks per second. */
 export const TICK_RATE = 60
 
@@ -351,6 +357,12 @@ export const BUTTON_FIRST_PERSON = 1 << 16
 
 /** A tank's smoke dischargers: a salvo of smoke canisters thrown ahead of the turret (`Fire::Salvo`). */
 export const BUTTON_SMOKE = 1 << 17
+
+/**
+ * One press: the siren and the beacons on or off, for whoever is at the wheel of a vehicle that has
+ * them (`vehicles::has_siren`), N. Like a jump it is not repeated.
+ */
+export const BUTTON_SIREN = 1 << 18
 
 /** Soldier movement, in metres and seconds. */
 export const WALK_SPEED = 4.0
@@ -1600,7 +1612,7 @@ export const DEALER_MIN_PARKING = 800.0
  * How far out from the carport's mouth an ordered helicopter is set down on the lot, metres, clear
  * of the carport's roof under its rotor.
  */
-export const DEALER_HELI_OUT = 12.0
+export const DEALER_HELI_OUT = 14.0
 
 /**
  * What a dealer sells, in the order its phone app lists them, and what each costs from a player's
@@ -2534,7 +2546,17 @@ export const GTI_SEAT_HEADS = [[-0.38, 0.73, -0.05], [0.38, 0.73, -0.05], [-0.4,
  * axes as the car.
  */
 export const HELI_SEATS = 2
-export const HELI_HALF_EXTENTS = [1.0, 0.8, 2.4] as const
+
+/** It is the real one's size: a 17.5 m fuselage under a 17.2 m rotor. */
+export const HELI_HALF_EXTENTS = [1.1, 1.5, 5.6] as const
+
+/** The main rotor's radius, metres, and how high its hub is over the middle of the hull. */
+export const HELI_ROTOR_RADIUS = 8.6
+export const HELI_ROTOR_HUB = 2.6
+
+/** The tail boom behind the hull box: half its size and its middle in the hull frame, metres. */
+export const HELI_BOOM_HALF = [0.35, 0.45, 1.7] as const
+export const HELI_BOOM_CENTRE = [0.0, 0.55, 7.3] as const
 
 /** How fast jump and run move the pilot's collective lever, share of its travel per second. */
 export const HELI_LEVER_RATE = 0.6
@@ -2562,21 +2584,18 @@ export const HELI_LOW_ROTOR = 0.9
 export const HELI_ETL_SPEED = 10.0
 
 /**
- * The nose gun: a four-barrel autocannon on a chin mount. `HELI_GUN_PIVOT` is the mount in the hull
- * frame and `HELI_GUN_LENGTH` how far the muzzle is from it. The gunner's look direction aims it, within
- * `HELI_GUN_YAW_LIMIT` either side of the nose and `HELI_GUN_PITCH_MIN..=HELI_GUN_PITCH_MAX` (radians, the
- * hull's frame), at `HELI_GUN_SLEW` rad/s. It fires a shell (`SHELL_SPEED`, same fall and lifetime) every
- * `HELI_GUN_COOLDOWN_TICKS`, three a second, scattered by up to `HELI_GUN_SPREAD` radians. It bursts
- * like a tank shell on a smaller scale: a third of the radius and a third of the damage.
+ * The nose gun on its chin mount, which fires the Pbv 302's 20 mm rounds as fast as the Pbv does and
+ * heats as it does (`pbv::CANNON`). `HELI_GUN_PIVOT` is the mount in the hull frame and `HELI_GUN_LENGTH`
+ * how far the muzzle is from it. The gunner's look direction aims it, within `HELI_GUN_YAW_LIMIT` either
+ * side of the nose and `HELI_GUN_PITCH_MIN..=HELI_GUN_PITCH_MAX` (radians, the hull's frame), at
+ * `HELI_GUN_SLEW` rad/s.
  */
-export const HELI_GUN_PIVOT = [0.0, -0.6, -2.0] as const
+export const HELI_GUN_PIVOT = [0.0, -0.75, -5.3] as const
 export const HELI_GUN_LENGTH = 1.3
 export const HELI_GUN_YAW_LIMIT = 1.0
 export const HELI_GUN_PITCH_MIN = -0.75
 export const HELI_GUN_PITCH_MAX = 0.2
 export const HELI_GUN_SLEW = 3.0
-export const HELI_GUN_COOLDOWN_TICKS = Math.trunc(TICK_RATE / 3)
-export const HELI_GUN_SPREAD = 0.01
 
 /**
  * The rocket pods under the stub wings, fired by the pilot (seat 0) on the fire button. `HELI_POD_PIVOTS`
@@ -2584,17 +2603,17 @@ export const HELI_GUN_SPREAD = 0.01
  * A rocket leaves at `HELI_ROCKET_LAUNCH_SPEED` over the helicopter's own velocity, along the nose, and
  * is driven at `ROCKET_ACCEL` m/s² up to `ROCKET_MAX_SPEED`: it flies straight, no gravity.
  */
-export const HELI_POD_PIVOTS = [[-1.0, -0.39, -0.3], [1.0, -0.39, -0.3], [-1.75, -0.525, -0.3], [1.75, -0.525, -0.3]] as const
+export const HELI_POD_PIVOTS = [[-1.8, -0.31, 0.0], [1.8, -0.31, 0.0], [-2.5, -0.45, 0.0], [2.5, -0.45, 0.0]] as const
 export const HELI_ROCKET_COOLDOWN_TICKS = Math.trunc(TICK_RATE / 5)
 export const HELI_ROCKET_LAUNCH_SPEED = 20.0
 
 /**
- * The tail rotor and the fin it turns beside, at the end of the boom behind the hull box, which rounds
- * can strike (`Role::Shot`): its middle and half its size in the hull frame, metres, and what it takes
- * before it is shot away, four 20 mm rounds (9 each through the alloy skin).
+ * The tail rotor and the fin it turns beside, at the end of the boom behind the hull box: its middle and
+ * half its size in the hull frame, metres, and what it takes before it is shot away. Unarmoured, unlike
+ * the rest: four 20 mm rounds (10 each), or a dozen rifle rounds.
  */
-export const HELI_TAIL_CENTRE = [0.1, 0.95, 4.45] as const
-export const HELI_TAIL_HALF_EXTENTS = [0.35, 0.65, 0.55] as const
+export const HELI_TAIL_CENTRE = [-0.2, 2.0, 10.2] as const
+export const HELI_TAIL_HALF_EXTENTS = [0.4, 2.0, 1.6] as const
 export const HELI_TAIL_ROTOR_HP = 36
 
 /**
@@ -2606,7 +2625,10 @@ export const HELI_TAIL_ROTOR_HP = 36
 export const HELI_TAILLESS_TORQUE = 3.0
 
 /** The pilot raised behind and above the gunner in the nose. */
-export const HELI_SEAT_HEADS = [[0.0, 0.45, -0.45], [0.0, 0.1, -1.55]] as const
+export const HELI_SEAT_HEADS = [[0.0, 0.7, -3.5], [0.0, 0.3, -4.65]] as const
+
+/** Where the nose gunner looks from in first person, in the hull frame: their own head in the bubble. */
+export const HELI_GUNNER_EYE = HELI_SEAT_HEADS[1]
 
 /**
  * The hen (`KIND_HEN`): a giant robot hen on the walker's legs, one driver in a cockpit on its back. It
@@ -3252,6 +3274,93 @@ export const POLICE_CAR_MAX_SPEED = 41.5
 
 /** The driver on the left, then the passengers, front to back. */
 export const POLICE_CAR_SEAT_HEADS = [[-0.38, 0.67, 0.0], [0.38, 0.67, 0.0], [-0.4, 0.65, 0.88], [0.4, 0.65, 0.88], [0.0, 0.65, 0.88]] as const
+
+/**
+ * The police helicopter (`KIND_POLICE_HELI`): a utility helicopter after the UH-1 "Huey", in police
+ * white and blue, with skids, a long tail boom and a big two-blade rotor. The pilot (seat 0) sits front
+ * right; the door gunner (seat 1) sits in the open right-hand door behind a heavy machine gun on a post,
+ * which swings round that side of the helicopter (`POLICE_HELI_GUN_*`). It flies as the gunship does
+ * (`Lift::Rotor`), heavier and slower. A searchlight under the nose, and blue beacons with a siren the
+ * pilot switches (`BUTTON_SIREN`). Same body axes as the car.
+ */
+export const POLICE_HELI_SEATS = 2
+
+/** Half the box round the cabin and cockpit, from the skids' soles to the cabin roof, metres. */
+export const POLICE_HELI_HALF_EXTENTS = [1.25, 1.15, 2.7] as const
+
+/**
+ * Half the engine and gearbox housing on the cabin roof (the doghouse), and its middle in the hull
+ * frame, metres.
+ */
+export const POLICE_HELI_HOUSING_HALF = [0.6, 0.35, 1.5] as const
+export const POLICE_HELI_HOUSING_CENTRE = [0.0, 1.5, 0.9] as const
+
+/**
+ * Half the tail boom and its middle, then half the fin at its end and its middle, metres: the tail
+ * reaches over six metres past the cabin's box.
+ */
+export const POLICE_HELI_BOOM_HALF = [0.3, 0.35, 2.9] as const
+export const POLICE_HELI_BOOM_CENTRE = [0.0, 0.8, 5.6] as const
+export const POLICE_HELI_FIN_HALF = [0.15, 0.9, 0.6] as const
+export const POLICE_HELI_FIN_CENTRE = [0.0, 1.7, 8.9] as const
+
+/**
+ * The main rotor's hub in the hull frame and its radius, metres: a long two-blade rotor, wider than
+ * any other helicopter's.
+ */
+export const POLICE_HELI_ROTOR_HUB = [0.0, 2.6, -0.1] as const
+export const POLICE_HELI_ROTOR_RADIUS = 7.3
+
+/** The tail rotor's hub, on the left of the fin, and its radius, metres. */
+export const POLICE_HELI_TAIL_HUB = [-0.3, 2.0, 9.0] as const
+export const POLICE_HELI_TAIL_RADIUS = 1.3
+
+/**
+ * Half the tail rotor where a round meets it, metres, and what it takes before it is shot away: as
+ * the gunship's (`HELI_TAIL_ROTOR_HP`).
+ */
+export const POLICE_HELI_TAIL_HALF = [0.25, 1.0, 1.0] as const
+
+/** The searchlight under the nose, in the hull frame, metres. */
+export const POLICE_HELI_LAMP = [0.0, -0.75, -2.4] as const
+
+/**
+ * The lever that hovers it out of ground effect, measured by
+ * `the_police_helicopters_hover_lever_holds_it_out_of_ground_effect`.
+ */
+export const POLICE_HELI_HOVER_LEVER = 0.588
+
+/**
+ * The door gun: the tank roof gun's 12.7 mm machine gun on a post in the right-hand door. The seat that
+ * works it, where it turns in the hull frame and how far the muzzle is from there, metres.
+ */
+export const POLICE_HELI_GUN_SEAT = 1
+export const POLICE_HELI_GUN_PIVOT = [1.2, 0.3, 0.1] as const
+export const POLICE_HELI_GUN_LENGTH = 1.1
+
+/**
+ * The gunner's head from the post with the gun pointing at the nose: sitting behind it, so that with
+ * the gun out of the door they are inboard of it, facing out.
+ */
+export const POLICE_HELI_GUN_HEAD = [0.0, 0.4, 0.65] as const
+
+/**
+ * The middle of the gun's arc, radians from the nose (+ left): straight out of the right-hand door.
+ * It swings `POLICE_HELI_GUN_YAW_LIMIT` either side of that, nearly to the nose and nearly to the tail,
+ * and from `POLICE_HELI_GUN_PITCH_MIN` (steeply down, to shoot from a hover) to
+ * `POLICE_HELI_GUN_PITCH_MAX`, at `POLICE_HELI_GUN_SLEW` rad/s.
+ */
+export const POLICE_HELI_GUN_YAW_CENTRE = -1.57
+export const POLICE_HELI_GUN_YAW_LIMIT = 1.3
+export const POLICE_HELI_GUN_PITCH_MIN = -1.0
+export const POLICE_HELI_GUN_PITCH_MAX = 0.35
+export const POLICE_HELI_GUN_SLEW = 2.5
+
+/**
+ * The pilot front right, then the door gunner with the gun at the nose (`POLICE_HELI_GUN_PIVOT` plus
+ * `POLICE_HELI_GUN_HEAD`); in play the gunner swings round with the gun.
+ */
+export const POLICE_HELI_SEAT_HEADS = [[0.45, 0.65, -1.5], [1.2, 0.7, 0.75]] as const
 
 /**
  * The police van (`KIND_POLICE_VAN`): a Volkswagen Transporter T3 in police white with a blue

@@ -16,6 +16,7 @@ import { vehicleDef } from '@/sim/vehicles'
 import { AMV_STEER_SHARES } from '@/sim/slip'
 import { assetUrl } from '@/assets'
 import { notSurface } from './hullmarks'
+import { LightBar, lensOf } from './lightbar'
 
 /** What `Game` needs from a vehicle's model, whatever the kind. */
 export interface VehicleModel {
@@ -90,8 +91,6 @@ const KINDS: Record<CarKind, { kind: number; url: string; wheelRadius: number; m
 
 const BODY_COLORS = [0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5, 0xffd23f, 0x9d4edd]
 
-/** A lens of a light bar while it flashes: bright blue and unlit, so it shows lit by night and by day. */
-const BEACON_LIT = new Material({ color: Color.hex(0x5a9cff), name: 'beacon_lit', lit: false })
 /** A Sentinel's scanner lamp at full glow, and the two dimmer glows of the trail behind it. */
 const SCANNER_LIT = [0xff2a1a, 0x8a1208, 0x4a0904].map((hex, step) => new Material({ color: Color.hex(hex), name: `scanner_lit_${step}`, lit: false }))
 
@@ -218,11 +217,8 @@ export class CarModel implements VehicleModel {
   /** Where the headlights shine from in the car's frame: just ahead of the middle of the front lamps. */
   private readonly lamps: Vector3 | null
   private readonly beam = { at: new Vector3(), direction: new Vector3() }
-  /**
-   * The lenses of its light bar, the left one (`beacon_L`) then the right (`beacon_R`): each one's
-   * meshes with what they are drawn with unlit, and its middle in the car's frame. Empty for a car without a bar.
-   */
-  private readonly beacons: { meshes: { mesh: Mesh; dark: Material }[]; at: Vector3 }[] = []
+  /** The lenses of its light bar: none for a car without a bar. */
+  private readonly beacons: LightBar
   private readonly beaconAt = new Vector3()
   /**
    * A Sentinel's scanner lamps across its nose, the driver's side (`scanner_0`) first: each one's
@@ -270,17 +266,7 @@ export class CarModel implements VehicleModel {
 
     this.damage = new CarWear(this.root, model, halfExtentsOf(kind), wheelRadius, paint, vehicleDef(kind).doors)
     this.lamps = frontLamps(model)
-    const lensOf = (lens: Node) => {
-      const meshes: { mesh: Mesh; dark: Material }[] = []
-      lens.traverse((node) => {
-        if (node instanceof Mesh) meshes.push({ mesh: node, dark: node.material })
-      })
-      return { meshes, at: new Vector3(lens.position.x, lens.position.y, lens.position.z) }
-    }
-    for (const name of ['beacon_L', 'beacon_R']) {
-      const lens = model.getObjectByName(name)
-      if (lens) this.beacons.push(lensOf(lens))
-    }
+    this.beacons = new LightBar(model)
     for (let index = 0; ; index++) {
       const lamp = model.getObjectByName(`scanner_${index}`)
       if (!lamp) break
@@ -396,7 +382,7 @@ export class CarModel implements VehicleModel {
 
   /** Whether it has a light bar to flash: a police car, a police van or an ambulance. */
   get hasBeacons(): boolean {
-    return this.beacons.length === 2
+    return this.beacons.complete
   }
 
   /**
@@ -405,12 +391,7 @@ export class CarModel implements VehicleModel {
    * throws: null with none lit, or for a car without a bar. The vector is reused by the next call.
    */
   flash(lit: 0 | 1 | null): Vector3 | null {
-    this.beacons.forEach((lens, side) => {
-      for (const { mesh, dark } of lens.meshes) mesh.material = side === lit ? BEACON_LIT : dark
-    })
-    const lens = lit === null ? undefined : this.beacons[lit]
-    if (!lens) return null
-    return this.beaconAt.copy(lens.at).applyQuaternion(this.root.quaternion).add(this.root.position)
+    return this.beacons.flash(lit, this.root)
   }
 
   /** How many lamps its scanner has: `SCANNER_LAMPS` on a Sentinel, 0 on any other car. */

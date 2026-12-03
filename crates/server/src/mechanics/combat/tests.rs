@@ -1498,13 +1498,18 @@ fn a_tanks_machine_gunner_can_be_shot_from_any_side_as_the_turret_turns() {
 }
 
 #[test]
-fn a_helicopters_gunner_is_shot_through_the_glass() {
-    let (mut game, vid, rider) = rider_in(shared::protocol::KIND_HELI, 1);
+fn an_air_ambulances_crew_are_shot_through_the_glass_but_not_the_hinds() {
+    let (mut game, vid, rider) = rider_in(shared::protocol::KIND_AIR_AMBULANCE, 1);
     let (_, head) = game.world.seated_head(rider).unwrap();
-    // The gunner sits inside the hull box, so the round meets the airframe first.
     let (lost, chipped) = shoot_from_the_side(&mut game, vid, rider, head[1] - 0.3, head[2]);
     assert_eq!(lost, 20, "the round goes on through to the body");
     assert_eq!(chipped, 0, "and the airframe is unhurt");
+
+    // The Hind's gunner shows behind armoured glass, which a rifle round does not get through.
+    let (mut game, vid, rider) = rider_in(shared::protocol::KIND_HELI, 1);
+    let (_, head) = game.world.seated_head(rider).expect("the Hind's crew show");
+    let (lost, chipped) = shoot_from_the_side(&mut game, vid, rider, head[1] - 0.3, head[2]);
+    assert_eq!((lost, chipped), (0, 0), "stopped on the glass");
 }
 
 #[test]

@@ -261,7 +261,7 @@ pub(super) const CB90: VehicleDef = VehicleDef {
 const MOUNTS: &[MountDef] = &[
     MountDef {
         seat: 1,
-        aim: Aim::Mount { yaw_limit: None, pitch: (CB90_CANNON_PITCH_MIN, CB90_CANNON_PITCH_MAX), slew: CB90_CANNON_SLEW },
+        aim: Aim::Mount { centre: 0.0, yaw_limit: None, pitch: (CB90_CANNON_PITCH_MIN, CB90_CANNON_PITCH_MAX), slew: CB90_CANNON_SLEW },
         muzzle: Muzzle::One(CB90_CANNON_PIVOT),
         fire: CANNON,
         trigger: BUTTON_FIRE,
@@ -272,7 +272,7 @@ const MOUNTS: &[MountDef] = &[
         ammo: None,
         needs: &[Need::Breech],
         show: Show::Turret,
-        eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP }),
+        eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None }),
         sight: false,
         stand_in: None,
     },
@@ -289,7 +289,7 @@ const MOUNTS: &[MountDef] = &[
         ammo: None,
         needs: &[],
         show: Show::Pintle,
-        eye: Some(Eye { back: CB90_AIM_BACK, up: CB90_AIM_UP }),
+        eye: Some(Eye { back: CB90_AIM_BACK, up: CB90_AIM_UP, inside: None }),
         sight: false,
         stand_in: None,
     },

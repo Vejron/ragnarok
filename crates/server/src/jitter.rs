@@ -5,7 +5,7 @@
 //! repeats the last input on underrun (minus one-shot buttons), and drops back to `TARGET` if the
 //! queue grows past `MAX` (the client's clock is running ahead, or a burst arrived).
 
-use shared::consts::{BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_JUMP, BUTTON_LAMP, BUTTON_RELOAD, BUTTON_SKIS, BUTTON_SLIDE, BUTTON_USE};
+use shared::consts::{BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_JUMP, BUTTON_LAMP, BUTTON_RELOAD, BUTTON_SIREN, BUTTON_SKIS, BUTTON_SLIDE, BUTTON_USE};
 use shared::protocol::InputFrame;
 use std::collections::VecDeque;
 
@@ -75,7 +75,7 @@ impl JitterBuffer {
             self.underruns += 1;
         }
         let mut repeat = self.last;
-        repeat.buttons &= !(BUTTON_JUMP | BUTTON_USE | BUTTON_FIRE | BUTTON_SLIDE | BUTTON_RELOAD | BUTTON_CHUTE | BUTTON_AMMO | BUTTON_LAMP | BUTTON_SKIS);
+        repeat.buttons &= !(BUTTON_JUMP | BUTTON_USE | BUTTON_FIRE | BUTTON_SLIDE | BUTTON_RELOAD | BUTTON_CHUTE | BUTTON_AMMO | BUTTON_LAMP | BUTTON_SIREN | BUTTON_SKIS);
         if self.starved > STARVE_LIMIT {
             repeat = InputFrame { seq: repeat.seq, strafe: 0, forward: 0, yaw: repeat.yaw, buttons: 0, pitch: repeat.pitch, view: repeat.view, slot: repeat.slot, collective: repeat.collective };
         }

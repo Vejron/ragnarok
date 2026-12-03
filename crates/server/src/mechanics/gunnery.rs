@@ -241,10 +241,17 @@ pub(super) fn wanted(world: &World, vid: u32, def: &MountDef, occupant: u32, inp
     // Past straight up the look would turn round behind.
     let look_dir = look(from_mrad(input.yaw), from_mrad(input.pitch()).clamp(-MAX_PITCH, MAX_PITCH));
     // A bot has no camera: its look is the way it wants the gun, laid for the fall already.
-    let Some(Eye { back, up }) = def.eye.filter(|_| !world.entities.has::<Bot>(occupant)) else { return look_dir };
+    let Some(Eye { back, up, inside }) = def.eye.filter(|_| !world.entities.has::<Bot>(occupant)) else { return look_dir };
     let sighted = def.sight && input.buttons() & BUTTON_ALT != 0;
-    let (back, up) = if sighted || input.buttons() & BUTTON_FIRST_PERSON != 0 { (0.0, SIGHT_EYE_UP) } else { (back, up) };
-    let camera = eye_at(world, pivot, look_dir, back, up);
+    let first = input.buttons() & BUTTON_FIRST_PERSON != 0;
+    // From a seat in a glass nose the eye rides with the hull; otherwise it is placed round the gun.
+    let seat = inside.filter(|_| first && !sighted).and_then(|eye| world.physics.car_pose(vid).map(|pose| pose.world_point(eye)));
+    let (back, up) = match seat {
+        Some(_) => (0.0, 0.0),
+        None if sighted || first => (0.0, SIGHT_EYE_UP),
+        None => (back, up),
+    };
+    let camera = seat.unwrap_or_else(|| eye_at(world, pivot, look_dir, back, up));
     let far = match def.fire {
         Fire::Bullet { range, .. } | Fire::Beam { range, .. } => range,
         Fire::Shell { .. } | Fire::Rocket { .. } | Fire::Drop { .. } | Fire::Salvo { .. } | Fire::Guided { .. } => MOUNT_AIM_RANGE,
@@ -312,9 +319,10 @@ fn turn(mount: &mut Mount, aim: Aim, input: &InputFrame, want: [f32; 3], pose: &
         Aim::Bore { pitch: (min, max), slew } => {
             mount.pitch = step_toward(mount.pitch, pitch.clamp(min, max), slew * dt);
         }
-        Aim::Mount { yaw_limit, pitch: (min, max), slew } => {
+        Aim::Mount { centre, yaw_limit, pitch: (min, max), slew } => {
             mount.yaw = match yaw_limit {
-                Some(limit) => step_toward(mount.yaw, yaw.clamp(-limit, limit), slew * dt),
+                // The look seen from the middle of the arc, so an arc about the side does not wrap at the tail.
+                Some(limit) => step_toward(mount.yaw, centre + wrap_angle(yaw - centre).clamp(-limit, limit), slew * dt),
                 None => follow(mount.yaw, yaw, slew * dt),
             };
             mount.pitch = step_toward(mount.pitch, pitch.clamp(min, max), slew * dt);

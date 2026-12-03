@@ -142,7 +142,8 @@ fn a_round_at_the_titans_head_hits_it() {
     assert_eq!(car, Some(1));
     assert!((distance - (60.0 - 3.25)).abs() < 0.05, "on the face of it: {distance} m");
     let strike = strike.expect("its armour sees it");
-    assert!(strike.normal[2] < -0.99 && strike.solid.is_none(), "it faces the round, on the hull: {strike:?}");
+    // Met on a hit shape, which is named by its index so a plate could be on it alone.
+    assert!(strike.normal[2] < -0.99 && strike.solid.is_some(), "it faces the round, on its head's shape: {strike:?}");
     // The crest is the very top.
     let (hit, _) = from_ahead(&physics, 0.0, 14.0);
     assert_eq!(hit.and_then(|(_, car)| car), Some(1), "the crest is hit");

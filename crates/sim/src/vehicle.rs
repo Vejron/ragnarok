@@ -34,7 +34,7 @@ mod sail;
 mod spec;
 mod water;
 
-use flight::{LOITER_GLIDE, MISSILE_GLIDE, assist, boost, flap, fly, fly_drone, glide, jet, pull, on_runners, roll_plane, thrust, walk, wing};
+use flight::{LOITER_GLIDE, MISSILE_GLIDE, assist, boost, flap, fly, fly_drone, glide, hover_hold, Hold, jet, pull, on_runners, roll_plane, thrust, walk, wing};
 use boat::boat;
 use dive::dive;
 use floats::float;
@@ -152,6 +152,12 @@ const LOST_WHEEL_RADIUS: f32 = 0.05;
 const HITCH_YAW_DAMPING: f32 = 200.0;
 /// How wide a bow's stem is, as a share of the hull's width.
 const STEM: f32 = 0.08;
+/// How many times harder a round that strikes a helicopter turns it than the same push on a car would
+/// (`Physics::strike_car`): a 40 mm round in the tail swings its nose about 15° and rolls it about 8°.
+const HELI_HIT_ROCK: f32 = 3.0;
+/// How far above resting on its box a helicopter must be, metres, to hold a hover when its pilot lets go
+/// rather than idle where it stands.
+const HOVER_AIRBORNE: f32 = 0.5;
 
 /// What the driver asks of the car this tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -176,6 +182,10 @@ pub struct CarControls {
     pub boost: bool,
     /// A Sentinel hops off the ground, then holds itself up in the air. Only a Sentinel has it.
     pub hop: bool,
+    /// Nobody is at a helicopter's controls but someone is still aboard (its pilot has moved to another
+    /// seat): it flies itself (`hover_hold`), easing off its speed into a hover at the height it was at
+    /// when this came on, or idling on the ground if it was there. The stick, lever and aim are unused.
+    pub hover: bool,
 }
 
 /// How worn a vehicle is, which both ends' physics apply: the engine's power, the share of its top
@@ -278,7 +288,7 @@ impl CarCondition {
 
 impl CarControls {
     /// Nobody asks for anything.
-    pub const IDLE: CarControls = CarControls { throttle: 0.0, steer: 0.0, handbrake: false, lift: 0.0, powered: false, aim: None, bombsight: false, boost: false, hop: false };
+    pub const IDLE: CarControls = CarControls { throttle: 0.0, steer: 0.0, handbrake: false, lift: 0.0, powered: false, aim: None, bombsight: false, boost: false, hop: false, hover: false };
 
     /// What the driver's `input` asks of a vehicle of `kind`. The server drives with it, and the
     /// client predicts its own vehicle with the same.
@@ -406,6 +416,8 @@ pub(super) struct Car {
     spin: f32,
     /// What a helicopter or a plane was last asked to do, applied in the next [`Physics::step_cars`].
     flight: CarControls,
+    /// What a helicopter flying itself (`CarControls::hover`) holds to; `None` while it is flown.
+    hold: Option<Hold>,
     /// Throttle and steering of a car, which tilt it while it is in the air.
     air: (f32, f32),
     condition: CarCondition,
@@ -433,9 +445,10 @@ pub(super) struct Car {
     rails: bool,
     /// A giant's fists and feet: kinematic bodies of their own (`limbs`).
     limbs: Option<limbs::Limbs>,
-    /// What only rounds meet (its kind's `Role::Hit` solids), each placed in the hull frame. Not in the
-    /// physics: see [`Physics::armor_strike`]. Empty for a kind shot at its hull and solids.
-    hits: Vec<(SharedShape, Vector)>,
+    /// What only rounds meet (its kind's `Role::Hit` solids), each placed in the hull frame, with its
+    /// index in `spec.solids`. Not in the physics: see [`Physics::armor_strike`]. Empty for a kind shot at
+    /// its hull and solids.
+    hits: Vec<(SharedShape, Vector, u8)>,
     /// What only rounds meet as well as its hull and its other solids (its kind's `Role::Shot` solids:
     /// a car's cabin), placed in the hull frame. Not in the physics: see [`Physics::cast_round`].
     shots: Vec<ShotSolid>,
@@ -829,7 +842,7 @@ impl Physics {
         let collider = self.colliders.insert_with_parent(chassis.build(), body, &mut self.bodies);
         let extra: Vec<ColliderHandle> =
             extra_solids(kind).into_iter().map(|collider| self.colliders.insert_with_parent(collider.density(0.0).friction(0.4).build(), body, &mut self.bodies)).collect();
-        let hits = spec.solids.iter().filter(|solid| solid.role == Role::Hit).map(|solid| (solid.shape(0.0), Vector::from(solid.at))).collect();
+        let hits = spec.solids.iter().enumerate().filter(|(_, solid)| solid.role == Role::Hit).map(|(index, solid)| (solid.shape(0.0), Vector::from(solid.at), index as u8)).collect();
         let shots = shot_solids(spec);
         // A helicopter has no wheels, so its controller is never updated.
         let mut controller = DynamicRayCastVehicleController::new(body);
@@ -872,7 +885,7 @@ impl Physics {
                 }
             }
         }
-        self.cars.insert(id, Car { spec, body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, mounted: None, rails: false, limbs: None, hits, shots });
+        self.cars.insert(id, Car { spec, body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, hold: None, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, mounted: None, rails: false, limbs: None, hits, shots });
         self.add_limbs(id);
     }
 
@@ -1130,10 +1143,30 @@ impl Physics {
         controls
     }
 
+    /// Starts or ends helicopter `id` flying itself (`CarControls::hover`): it holds the height it is at
+    /// as it starts, or idles when it is on the ground then.
+    fn hold_hover(&mut self, id: u32, hover: bool) {
+        let Some(car) = self.cars.get(&id) else { return };
+        let hold = match car.hold {
+            _ if !hover || car.spec.rotor.is_none() => None,
+            Some(hold) => Some(hold),
+            None => {
+                let Some(body) = self.bodies.get(car.body) else { return };
+                let at = body.translation();
+                let airborne = at.y - self.terrain_below(at) > car.spec.half_extents[1] + HOVER_AIRBORNE;
+                Some(Hold { height: airborne.then_some(at.y), spot: None })
+            }
+        };
+        if let Some(car) = self.cars.get_mut(&id) {
+            car.hold = hold;
+        }
+    }
+
     /// Applies the driver's controls to the wheels for the next [`Physics::step_cars`]. In a fuel
     /// station's wash lane the wash drives instead (`washed`).
     pub fn drive_car(&mut self, id: u32, controls: CarControls, dt: f32) {
         let controls = self.washed(id, controls);
+        self.hold_hover(id, controls.hover);
         let Some(car) = self.cars.get_mut(&id) else { return };
         if car.rails {
             return;
@@ -1372,7 +1405,12 @@ impl Physics {
                 if let Some(rotor) = &car.spec.rotor {
                     body.reset_torques(false);
                     let rpm = car.tank.get_or_insert(0.0);
-                    car.firing = fly(body, rotor, car.spec.half_extents, car.flight, car.condition.power, car.condition.tail, rpm, breeze, floor(id), dt);
+                    // Let go of with someone still aboard, it flies itself into a hover.
+                    let controls = match car.hold.as_mut() {
+                        Some(hold) if car.flight.hover => hover_hold(body, rotor, car.condition.tail, hold),
+                        _ => car.flight,
+                    };
+                    car.firing = fly(body, rotor, car.spec.half_extents, controls, car.condition.power, car.condition.tail, rpm, breeze, floor(id), dt);
                     continue;
                 }
                 // Unpowered, or with its engine shot dead, it falls.
@@ -1719,7 +1757,7 @@ impl Physics {
         let mut nearest = queries.cast_ray(&ray, max, true).map(|(collider, distance)| (distance, self.cars.iter().find(|(_, car)| car.owns(collider)).map(|(&id, _)| id)));
         for (&id, car) in self.cars.iter().filter(|&(&id, car)| id != ignore && car.shot_at_hits()) {
             let reach = nearest.map_or(max, |(distance, _)| distance);
-            if let Some(hit) = self.cast_hits(car, &ray, reach, false) {
+            if let Some((hit, _)) = self.cast_hits(car, &ray, reach, false) {
                 nearest = Some((hit.time_of_impact, Some(id)));
             }
         }
@@ -1766,8 +1804,9 @@ impl Physics {
 
     /// Where `ray` first meets, within `max`, the hit shapes of `car` (one shot at them): its torso's
     /// `Role::Hit` solids and its limbs' bones, and with `fists_and_feet` its fists and feet too, which
-    /// are colliders of their own that a query of the world meets anyway. The normal is in the world.
-    fn cast_hits(&self, car: &Car, ray: &Ray, max: f32, fists_and_feet: bool) -> Option<RayIntersection> {
+    /// are colliders of their own that a query of the world meets anyway. The normal is in the world, and
+    /// with it the index in `spec.solids` of the `Role::Hit` solid met, `None` for a bone, fist or foot.
+    fn cast_hits(&self, car: &Car, ray: &Ray, max: f32, fists_and_feet: bool) -> Option<(RayIntersection, Option<u8>)> {
         let pose = *self.bodies.get(car.body)?.position();
         // Nowhere near it.
         let to = pose.translation - ray.origin;
@@ -1775,21 +1814,21 @@ impl Physics {
         if (ray.origin + ray.dir * closest - pose.translation).length() > HIT_REACH {
             return None;
         }
-        let mut nearest: Option<RayIntersection> = None;
-        let mut take = |hit: Option<RayIntersection>| {
-            if let Some(hit) = hit.filter(|hit| nearest.is_none_or(|nearest| hit.time_of_impact < nearest.time_of_impact)) {
-                nearest = Some(hit);
+        let mut nearest: Option<(RayIntersection, Option<u8>)> = None;
+        let mut take = |hit: Option<RayIntersection>, solid: Option<u8>| {
+            if let Some(hit) = hit.filter(|hit| nearest.is_none_or(|(nearest, _)| hit.time_of_impact < nearest.time_of_impact)) {
+                nearest = Some((hit, solid));
             }
         };
-        for (shape, at) in &car.hits {
-            take(shape.cast_ray_and_get_normal(&(pose * Pose::from_translation(*at)), ray, max, true));
+        for (shape, at, index) in &car.hits {
+            take(shape.cast_ray_and_get_normal(&(pose * Pose::from_translation(*at)), ray, max, true), Some(*index));
         }
         for (from, to, radius) in self.bones(car) {
-            take(Capsule::new(from, to, radius).cast_local_ray_and_get_normal(ray, max, true));
+            take(Capsule::new(from, to, radius).cast_local_ray_and_get_normal(ray, max, true), None);
         }
         if fists_and_feet && let Some(limbs) = &car.limbs {
             for collider in limbs.colliders().filter_map(|handle| self.colliders.get(handle)) {
-                take(collider.shape().cast_ray_and_get_normal(collider.position(), ray, max, true));
+                take(collider.shape().cast_ray_and_get_normal(collider.position(), ray, max, true), None);
             }
         }
         nearest
@@ -1800,18 +1839,19 @@ impl Physics {
     /// the vehicle's frame. A ray that starts inside a solid has a zero normal. The solids only rounds
     /// meet as well as the hull (a car's cabin) count, unless the ray starts inside one.
     ///
-    /// A vehicle with hit shapes (the Titan) is met only at them, at its limbs' bones and at its fists
-    /// and feet, never at its hull or its other solids, and the solid is always `None`: its plates are all
-    /// on the hull. A point on a limb is given in the hull frame too, where the limb is now.
+    /// A vehicle with hit shapes (the Titan, the helicopter) is met only at them, at its limbs' bones and
+    /// at its fists and feet, never at its hull or its other solids. The solid is the hit shape's own
+    /// index in `spec.solids`, so a plate can be on one (the helicopter's canopies), and `None` for a bone,
+    /// a fist or a foot. A point on a limb is given in the hull frame too, where the limb is now.
     pub fn armor_strike(&self, origin: [f32; 3], dir: [f32; 3], max: f32, id: u32) -> Option<Strike> {
         let car = self.cars.get(&id)?;
         let body = self.bodies.get(car.body)?;
         if car.shot_at_hits() {
             let ray = Ray::new(Vector::from(origin), Vector::from(dir));
-            let hit = self.cast_hits(car, &ray, max, true)?;
+            let (hit, solid) = self.cast_hits(car, &ray, max, true)?;
             let to_local = body.rotation().inverse();
             let point = ray.point_at(hit.time_of_impact);
-            return Some(Strike { distance: hit.time_of_impact, solid: None, normal: (to_local * hit.normal).into(), point: (to_local * (point - body.translation())).into() });
+            return Some(Strike { distance: hit.time_of_impact, solid, normal: (to_local * hit.normal).into(), point: (to_local * (point - body.translation())).into() });
         }
         let mine = |handle: ColliderHandle, _: &Collider| car.owns(handle);
         let filter = QueryFilter::default().predicate(&mine);
@@ -1926,6 +1966,7 @@ impl Physics {
     pub fn strike_car(&mut self, id: u32, dir: [f32; 3], point: [f32; 3], dv: f32) {
         let Some(car) = self.cars.get(&id) else { return };
         let (gait, planted) = (car.spec.gait, car.limbs.as_ref().is_some_and(limbs::Limbs::standing));
+        let car_rotor = car.spec.rotor.is_some();
         let half = Vector::from(car.spec.half_extents);
         let Some(body) = self.bodies.get_mut(car.body) else { return };
         let impulse = Vector::from(dir).normalize_or_zero() * (dv * body.mass());
@@ -1933,6 +1974,12 @@ impl Physics {
             Some(gait) => {
                 body.apply_impulse(impulse * gait.blast_share, true);
                 body.apply_torque_impulse(rocking(body, half, planted, point, impulse) * gait.hit_share, true);
+            }
+            // A helicopter hangs from its rotor, and a hit swings it about much more than its mass alone would.
+            None if car_rotor => {
+                body.apply_impulse(impulse, true);
+                let arm = Vector::from(point) - body.center_of_mass();
+                body.apply_torque_impulse(arm.cross(impulse) * HELI_HIT_ROCK, true);
             }
             None => body.apply_impulse_at_point(impulse, Vector::from(point), true),
         }

@@ -557,8 +557,11 @@ pub struct Vehicle {
     /// The driver's `BUTTON_LAMP` was down last tick: holding it switches the lamps once.
     pub lamp_held: bool,
     /// Its siren sounds and the beacons of its light bar flash (`FLAG_SIREN`): a police car's or an
-    /// ambulance's on a call. Off until whoever sends it on a call switches it on.
+    /// ambulance's on a call, or one a player drives and switched on with `BUTTON_SIREN`. Off until
+    /// whoever sends it on a call, or drives it, switches it on.
     pub siren: bool,
+    /// The driver's `BUTTON_SIREN` was down last tick: holding it switches the siren once.
+    pub siren_held: bool,
     /// Its doors (`VehicleDef::doors`): what each has taken, which stand open, and which have come off.
     pub doors: DoorState,
     /// The fuel left in its tank, a share of full, for a kind that burns any (`Spec::fuel`): see
@@ -767,7 +770,9 @@ pub struct Mount {
 impl Mount {
     /// A mount of `def` as a fresh vehicle has it.
     pub fn fresh(def: &MountDef) -> Self {
-        Mount { ammo: def.ammo.map_or(0, |ammo| ammo.full), ..Mount::default() }
+        // A gun laid about the side starts pointing out of its door, in the middle of its arc.
+        let yaw = if let shared::mounts::Aim::Mount { centre, .. } = def.aim { centre } else { 0.0 };
+        Mount { yaw, ammo: def.ammo.map_or(0, |ammo| ammo.full), ..Mount::default() }
     }
 }
 

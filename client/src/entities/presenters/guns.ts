@@ -9,6 +9,7 @@ import { PakModel } from '@/render/pak'
 import { PbvModel } from '@/render/pbv'
 import { ShipGunModel } from '@/render/shipgun'
 import { PlaneModel } from '@/render/plane'
+import { PoliceHeliModel } from '@/render/policeheli'
 import { StrfModel } from '@/render/strf'
 import { Strv122Model } from '@/render/strv122'
 import { StrvModel } from '@/render/strvs'
@@ -18,7 +19,7 @@ import { TitanModel } from '@/render/titan'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
 import { arcTime } from '@/render/rounds'
-import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, HELI_GUN_LENGTH, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, SHIP_GUN_BARREL_LENGTH, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
+import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, HELI_GUN_LENGTH, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, SHIP_GUN_BARREL_LENGTH, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
 import type { VehicleWorld, Vehicles } from './vehicles'
@@ -44,7 +45,8 @@ type CannonModel = AmvModel | TankModel | HeliModel | WalkerModel | MortarModel 
 /** Who fires it: the driver of a walker, a Titan, a Strv S or a gun on a carriage, the gunner of the rest. */
 function cannonOf(model: unknown): Cannon | null {
   if (model instanceof TitanModel) return { length: TITAN_GUN_LENGTH, profile: ROTARY, gunner: 0, heavy: true }
-  if (model instanceof HeliModel) return { length: HELI_GUN_LENGTH, profile: AUTOCANNON, gunner: 1, heavy: false }
+  // The Hind's nose gun fires the Pbv's 20 mm rounds.
+  if (model instanceof HeliModel) return { length: HELI_GUN_LENGTH, profile: AUTOCANNON, gunner: 1, heavy: false, range: PBV_CANNON_RANGE }
   if (model instanceof WalkerModel) return { length: WALKER_GUN_LENGTH, profile: BEAM, gunner: 0, heavy: false }
   if (model instanceof StrvModel) return { length: STRV_BARREL_LENGTH, profile: CANNON, gunner: 0, heavy: true }
   if (model instanceof Strv122Model) return { length: STRV122_BARREL_LENGTH, profile: CANNON, gunner: 1, heavy: true }
@@ -92,7 +94,8 @@ export class Turrets implements Presenter<Frame> {
     if (cannon) return this.cannon(id, model as CannonModel, cannon, shots, fired, placed.seats, frame)
     if (!fired) return
     if (model instanceof PlaneModel) this.ring(model, fired)
-    else if (model instanceof TechnicalModel) this.machineGun(model, fired, placed.seats, frame)
+    else if (model instanceof TechnicalModel) this.machineGun(model, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, fired, placed.seats, frame)
+    else if (model instanceof PoliceHeliModel) this.machineGun(model, POLICE_HELI_GUN_LENGTH, TANK_MG_RANGE, POLICE_HELI_GUN_SEAT, fired, placed.seats, frame)
   }
 
   remove(id: number) {
@@ -152,16 +155,20 @@ export class Turrets implements Presenter<Frame> {
     this.world.sounds.machineGun([muzzle.x, muzzle.y, muzzle.z], rounds, true)
   }
 
-  /** A technical's machine gun: each new round a bullet out to what it meets, with a flash and the rattle. */
-  private machineGun(truck: TechnicalModel, fired: number, seats: readonly number[], frame: Frame) {
+  /**
+   * A technical's machine gun or the police helicopter's door gun, `length` from its pivot to its muzzle,
+   * worked from seat `gunner`: each new round a bullet out to what it meets, as far as `range`, with a
+   * flash and the rattle.
+   */
+  private machineGun(gun: TechnicalModel | PoliceHeliModel, length: number, range: number, gunner: number, fired: number, seats: readonly number[], frame: Frame) {
     const rounds = Math.min(MAX_ROUNDS, fired)
-    const { origin, direction } = truck.barrel()
-    const muzzle = origin.addScaledVector(direction, TECHNICAL_MG_LENGTH)
+    const { origin, direction } = gun.barrel()
+    const muzzle = origin.addScaledVector(direction, length)
     machineGunFire(this.world, muzzle, direction, rounds)
-    for (let k = 0; k < rounds; k++) fireRound(this.world, muzzle, direction, TECHNICAL_MG_RANGE)
-    truck.recoil()
+    for (let k = 0; k < rounds; k++) fireRound(this.world, muzzle, direction, range)
+    gun.recoil()
     this.world.sounds.machineGun([muzzle.x, muzzle.y, muzzle.z], rounds)
-    if (frame.localId !== null && seats[TECHNICAL_MG_SEAT] === frame.localId) this.world.ownShot()
+    if (frame.localId !== null && seats[gunner] === frame.localId) this.world.ownShot()
   }
 }
 

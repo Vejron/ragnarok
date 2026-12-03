@@ -47,9 +47,10 @@ pub use crate::vehicles::escort::*;
 pub use crate::vehicles::police_car::*;
 pub use crate::vehicles::ambulance::*;
 pub use crate::vehicles::police_van::*;
+pub use crate::vehicles::police_heli::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 111;
+pub const PROTOCOL_VERSION: u8 = 112;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -191,6 +192,9 @@ pub const KIND_STRV122: u8 = 56;
 /// The Sentinel: a long, low black coupé with a red scanner sweeping across its nose and the cold-gas
 /// thrusters: boost, hop and hover. Two seats.
 pub const KIND_SCANNER: u8 = 57;
+/// The police helicopter: a Huey in police white and blue, with a pilot and a door gunner on a heavy
+/// machine gun in the right-hand door, a searchlight, and beacons and a siren the pilot switches.
+pub const KIND_POLICE_HELI: u8 = 58;
 
 /// Fixed simulation rate, in ticks per second.
 pub const TICK_RATE: u32 = 60;
@@ -262,6 +266,9 @@ pub const BUTTON_SKIS: u32 = 1 << 15;
 pub const BUTTON_FIRST_PERSON: u32 = 1 << 16;
 /// A tank's smoke dischargers: a salvo of smoke canisters thrown ahead of the turret (`Fire::Salvo`).
 pub const BUTTON_SMOKE: u32 = 1 << 17;
+/// One press: the siren and the beacons on or off, for whoever is at the wheel of a vehicle that has
+/// them (`vehicles::has_siren`), N. Like a jump it is not repeated.
+pub const BUTTON_SIREN: u32 = 1 << 18;
 
 /// Soldier movement, in metres and seconds.
 pub const WALK_SPEED: f32 = 4.0;
@@ -1106,7 +1113,7 @@ pub const DEALER_APART: f32 = 700.0;
 pub const DEALER_MIN_PARKING: f32 = 800.0;
 /// How far out from the carport's mouth an ordered helicopter is set down on the lot, metres, clear
 /// of the carport's roof under its rotor.
-pub const DEALER_HELI_OUT: f32 = 12.0;
+pub const DEALER_HELI_OUT: f32 = 14.0;
 /// What a dealer sells, in the order its phone app lists them, and what each costs from a player's
 /// delivery cash (`DEALER_PRICES`, the same order). No planes, walkers, boats or the Titan.
 pub const DEALER_KINDS: [u8; 31] = [KIND_SNOWRACER, KIND_GOLF_CART, KIND_EPA, KIND_SNOWMOBILE, KIND_KADETT, KIND_ESCORT, KIND_SIERRA, KIND_VOLVO_240, KIND_GTI, KIND_VOLVO_740, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_TRANSPORTER, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_BUS, KIND_TECHNICAL, KIND_PAK, KIND_MORTAR, KIND_PBV, KIND_AMV, KIND_AIR_AMBULANCE, KIND_HELI, KIND_STRF, KIND_TANK, KIND_STRV];

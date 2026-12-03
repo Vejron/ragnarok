@@ -3,7 +3,7 @@ use super::*;
 use crate::entities::{Health, HurtBy};
 use crate::game::{Command, Game, Outgoing};
 use sim::STANDING_Y;
-use shared::protocol::{FLAG_LAMP, InputFrame, KIND_AIR_AMBULANCE, KIND_DRONE, THRUST_AIR, THRUST_BOOST, THRUST_LIFT};
+use shared::protocol::{FLAG_LAMP, FLAG_SIREN, InputFrame, KIND_AIR_AMBULANCE, KIND_POLICE_HELI, KIND_DRONE, THRUST_AIR, THRUST_BOOST, THRUST_LIFT};
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
@@ -178,6 +178,57 @@ fn the_drivers_lamp_button_switches_the_lamps_for_everyone_and_leaving_puts_them
 }
 
 #[test]
+fn the_police_helicopters_pilot_switches_its_siren_for_everyone_and_it_stays_on_until_everyone_has_left() {
+    let mut game = game();
+    let vid = super::add_vehicle(&mut game.world, KIND_POLICE_HELI, [0.0, 1.35, 60.0], 0.0);
+    let (pilot, _a) = join(&mut game);
+    let (watcher, _b) = join(&mut game);
+    let (mut seq, mut other) = (0, 0);
+    idle(&mut game, pilot, &mut seq, 30);
+    idle(&mut game, watcher, &mut other, 3);
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    game.world.entities.get_mut::<Player>(pilot).unwrap().character.position = [pose.position[0] + 2.2, STANDING_Y, pose.position[2]];
+    game.world.entities.get_mut::<Player>(watcher).unwrap().character.position = [pose.position[0] + 12.0, STANDING_Y, pose.position[2]];
+    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_USE, 1);
+    idle(&mut game, pilot, &mut seq, 3);
+    assert_eq!(game.world.entities.of::<Seats>(vid).rider(0), Some(pilot), "the pilot is at the controls");
+    let sounding = |game: &Game| game.told(watcher, vid).and_then(|heli| heli.flags).is_some_and(|flags| flags.flags & FLAG_SIREN != 0);
+    assert!(!sounding(&game), "the siren starts off");
+
+    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_SIREN, 10);
+    idle(&mut game, pilot, &mut seq, 2);
+    assert!(sounding(&game), "held for ten ticks, the press switched it on once, and those outside see it");
+    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_SIREN, 2);
+    idle(&mut game, pilot, &mut seq, 2);
+    assert!(!sounding(&game), "and off again");
+    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_SIREN, 2);
+    idle(&mut game, pilot, &mut seq, 2);
+    assert!(sounding(&game));
+    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_RELOAD, 1);
+    idle(&mut game, pilot, &mut seq, 3);
+    assert_eq!(game.world.entities.of::<Seats>(vid)[..], [None, Some(pilot)]);
+    assert!(sounding(&game), "over at the door gun, the pilot leaves it on");
+    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_USE, 1);
+    idle(&mut game, pilot, &mut seq, 3);
+    assert!(!sounding(&game), "the pilot got out and it stopped");
+}
+
+#[test]
+fn a_car_without_a_siren_has_none_to_switch() {
+    let mut game = game();
+    let (driver, _a) = join(&mut game);
+    let mut seq = 0;
+    idle(&mut game, driver, &mut seq, 3);
+    let vid = move_player_next_to_a_car(&mut game, driver);
+    press(&mut game, driver, &mut seq, (0, 0), BUTTON_USE, 1);
+    idle(&mut game, driver, &mut seq, 3);
+    assert!(!shared::vehicles::has_siren(game.world.entities.of::<Vehicle>(vid).kind));
+    press(&mut game, driver, &mut seq, (0, 0), BUTTON_SIREN, 2);
+    idle(&mut game, driver, &mut seq, 2);
+    assert!(!game.world.entities.of::<Vehicle>(vid).siren);
+}
+
+#[test]
 fn a_pilot_lifts_off_with_one_passenger() {
     let mut game = game();
     let (pilot, _a) = join(&mut game);
@@ -218,6 +269,48 @@ fn a_pilot_lifts_off_with_one_passenger() {
     collective(&mut game, pilot, &mut seq_a, HELI_HOVER_LEVER, 60);
     let later = game.world.physics.car_pose(vid).unwrap();
     assert!((later.position[1] - hover.position[1]).abs() < 0.5, "hovering: {} -> {}", hover.position[1], later.position[1]);
+}
+
+#[test]
+fn a_pilot_who_moves_to_another_seat_leaves_the_helicopter_hovering_and_one_who_gets_out_stops_it() {
+    let mut game = game();
+    let (pilot, _a) = join(&mut game);
+    let mut seq = 0;
+    idle(&mut game, pilot, &mut seq, 3);
+    let (vid, _) = game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == KIND_HELI).expect("a helicopter is placed");
+    let start = game.world.physics.car_pose(vid).unwrap();
+    game.world.entities.get_mut::<Player>(pilot).unwrap().character.position = [start.position[0] + 2.5, STANDING_Y, start.position[2]];
+    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_USE, 1);
+    idle(&mut game, pilot, &mut seq, 3);
+    collective(&mut game, pilot, &mut seq, 1.0, 60 * 5);
+    collective(&mut game, pilot, &mut seq, HELI_HOVER_LEVER, 60 * 2);
+    let up = game.world.physics.car_pose(vid).unwrap();
+    assert!(up.position[1] > start.position[1] + 10.0, "airborne: {up:?}");
+
+    // Over to the gunner's seat: nobody flies it, and it holds itself where it was.
+    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_RELOAD, 1);
+    idle(&mut game, pilot, &mut seq, 3);
+    assert_eq!(game.world.entities.of::<Seats>(vid)[..], [None, Some(pilot)]);
+    idle(&mut game, pilot, &mut seq, 60 * 8);
+    let held = game.world.physics.car_pose(vid).unwrap();
+    let moved = (held.position[0] - up.position[0]).hypot(held.position[2] - up.position[2]);
+    let speed = vec3::length(held.velocity);
+    assert!((held.position[1] - up.position[1]).abs() < 3.0 && moved < 30.0 && speed < 1.0 && held.up_y > 0.99, "hovering: {up:?} -> {held:?}");
+    assert!(game.world.physics.car_thrust(vid).unwrap().0 > 0.95, "its engine runs on");
+
+    // Back to the controls, and it answers its pilot again.
+    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_RELOAD, 1);
+    idle(&mut game, pilot, &mut seq, 3);
+    assert_eq!(game.world.entities.of::<Seats>(vid)[..], [Some(pilot), None]);
+    collective(&mut game, pilot, &mut seq, 1.0, 60 * 2);
+    assert!(game.world.physics.car_pose(vid).unwrap().position[1] > held.position[1] + 5.0, "the lever up climbs it");
+
+    // Out of it altogether: the engine stops and it comes down.
+    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_USE, 1);
+    idle(&mut game, pilot, &mut seq, 3);
+    assert!(game.world.entities.of::<Seats>(vid).vacant(), "the pilot got out");
+    idle(&mut game, pilot, &mut seq, 60 * 3);
+    assert!(game.world.physics.car_thrust(vid).unwrap().0 < 0.9, "its rotor runs down: {:?}", game.world.physics.car_thrust(vid));
 }
 
 /// An air ambulance settled on its skids clear of everything, and `people` players standing at its door.

@@ -1,0 +1,27 @@
+
+> ragnarok-client@0.1.0 pretype-check
+> npm run build:wasm
+
+
+> ragnarok-client@0.1.0 build:wasm
+> node scripts/build-wasm.ts
+
+    Finished `wasm-dev` profile [optimized] target(s) in 0.13s
+
+> ragnarok-client@0.1.0 type-check
+> vue-tsc --build
+
+
+> ragnarok-client@0.1.0 lint
+> oxlint src
+
+src/world.ts:694:14: warning unicorn(no-new-array): Do not use `new Array(singleArgument)`. help: It's not clear whether the argument is meant to be the length of the array or the only element. If the argument is the array's length, consider using `Array.from({ length: n })`. If the argument is the only element, use `[element]`.
+src/__tests__/destruction.spec.ts:97:15: warning unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily. help: `mesh.matrices.slice` returns a new array. Spreading it into an array expression to create a new array is redundant.
+src/__tests__/destruction.spec.ts:97:57: warning unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily. help: `whole.slice` returns a new array. Spreading it into an array expression to create a new array is redundant.
+src/__tests__/destruction.spec.ts:99:13: warning unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily. help: `mesh.matrices.slice` returns a new array. Spreading it into an array expression to create a new array is redundant.
+src/sim/ragdoll.ts:95:24: warning unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily. help: `for…of` can iterate over iterable, it's unnecessary to convert to an array.
+src/render/world.ts:19:24: warning eslint(no-unused-vars): Type 'Shore' is imported but never used. help: Consider removing this import.
+src/voice.ts:101:25: warning unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily. help: `for…of` can iterate over iterable, it's unnecessary to convert to an array.
+src/voice.ts:261:23: warning unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily. help: `for…of` can iterate over iterable, it's unnecessary to convert to an array.
+src/__tests__/groundcover.spec.ts:6:36: warning eslint(no-unused-vars): Identifier 'COVER_WOOD' is imported but never used. help: Consider removing this import.
+src/__tests__/titan.spec.ts:392:13: warning unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily. help: `lens.slice` returns a new array. Spreading it into an array expression to create a new array is redundant.

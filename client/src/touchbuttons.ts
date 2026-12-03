@@ -1,4 +1,4 @@
-import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SKIS, BUTTON_SMOKE, BUTTON_USE } from './sim/consts'
+import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SIREN, BUTTON_SKIS, BUTTON_SMOKE, BUTTON_USE } from './sim/consts'
 import type { HudStats } from './hud'
 
 type Seat = HudStats['seat']
@@ -35,9 +35,9 @@ export interface TouchContext {
 const AIMS = new Set<Seat>(['gunner', 'tankDriver', 'roofgunner', 'coxswain', 'strv', 'walker', 'titan', 'tupp', 'passenger', 'periscope'])
 
 /** Seats with nothing to fire, which get no fire button. */
-const UNARMED = new Set<Seat>(['airPilot', 'rider'])
+const UNARMED = new Set<Seat>(['airPilot', 'policePilot', 'rider'])
 /** Seats that fly a helicopter. */
-const PILOTS = new Set<Seat>(['pilot', 'airPilot'])
+const PILOTS = new Set<Seat>(['pilot', 'airPilot', 'policePilot'])
 
 const jumpLabel = (seat: Seat) =>
   seat === 'driver' || seat === 'tankDriver' || seat === 'sled' || seat === 'stunt' ? 'BRAKE' : seat === 'helm' ? 'ANCHOR' : seat === 'hen' || seat === 'tupp' ? 'FLAP' : seat === 'titan' ? 'THRUST' : seat === 'aviator' ? 'FASTER' : PILOTS.has(seat) || seat === 'drone' || seat === 'captain' ? 'UP' : 'JUMP'
@@ -78,5 +78,6 @@ export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = fals
   if (seat === 'aviator') buttons.push({ id: 'crouch', label: 'BOMB', mode: 'hold', mask: BUTTON_CROUCH, col: 2, row: 1 })
   if (ammo) buttons.push({ id: 'ammo', label: 'AMMO', mode: 'tap', mask: BUTTON_AMMO, col: 1, row: 2 })
   if (smoke) buttons.push({ id: 'smoke', label: 'SMOKE', mode: 'tap', mask: BUTTON_SMOKE, col: 2, row: 2 })
+  if (seat === 'policePilot') buttons.push({ id: 'siren', label: 'SIREN', mode: 'tap', mask: BUTTON_SIREN, col: 1, row: 2 })
   return buttons
 }

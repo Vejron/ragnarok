@@ -4,7 +4,7 @@
  * when a round meets the armour (`Armor` messages).
  */
 
-import { ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_RICOCHET, ARMOR_SLIT, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, KIND_AIR_AMBULANCE, KIND_HELI, KIND_PLANE, KIND_SEAPLANE, KIND_WALKER } from '@/net/codec'
+import { ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_RICOCHET, ARMOR_SLIT, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, KIND_AIR_AMBULANCE, KIND_HELI, KIND_POLICE_HELI, KIND_PLANE, KIND_SEAPLANE, KIND_WALKER } from '@/net/codec'
 
 /** `Part::slot`. */
 export const PART_ENGINE = 0
@@ -47,6 +47,7 @@ const SIDE_PARTS = new Map<number, readonly [string, string?]>([
   [KIND_WALKER, ['Left leg', 'Right leg']],
   [KIND_HELI, ['Tail rotor']],
   [KIND_AIR_AMBULANCE, ['Tail rotor']],
+  [KIND_POLICE_HELI, ['Tail rotor']],
 ])
 
 /** What part `slot` of a vehicle of `kind` is called, and the words for it gone. */

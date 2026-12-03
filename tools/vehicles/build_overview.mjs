@@ -42,7 +42,7 @@ function aimText(a) {
     case 'fixed': return 'Fixed forward'
     case 'turret': return `Turret, 360° at ${num(a.slew)}°/s; ${pitch}`
     case 'bore': return `Hull-laid; ${pitch}`
-    case 'mount': return `${a.yawLimit == null ? '360°' : `±${num(a.yawLimit)}°`}; ${pitch}`
+    case 'mount': return `${a.yawLimit == null ? '360°' : `±${num(a.yawLimit)}°${a.centre ? ` about ${num(a.centre)}°` : ''}`}; ${pitch}`
     case 'pintle': return `±${num(a.yawLimit)}° of turret; ${pitch}`
     case 'lob': return `Indirect, ${num(a.minRange)}–${num(a.maxRange)} m`
     default: return a.type

@@ -24,7 +24,8 @@ each with what losing it does to how the vehicle moves:
     about it. The panels' solid goes with them, so later rounds pass through where they were.
   - Both gone, nothing holds it up or steers it: it noses over along its path and falls.
 - **Tail rotor**, the helicopter's and the air ambulance's tail fan alike. It takes `HELI_TAIL_ROTOR_HP`
-  (36): four 20 mm rounds, which do 9 each through the alloy skin. Hurt, it has 60 % of its push
+  (36): four 20 mm rounds, which do 10 each, or about a dozen rifle rounds. On the Hind it is the one part
+  without armour ([HELICOPTER.md](HELICOPTER.md#armour-and-the-nose-gun)). Hurt, it has 60 % of its push
   left and still holds the hull. Gone, the main rotor's torque turns the hull `HELI_TAILLESS_TORQUE`
   (3) times harder again and nothing stops it: at a hover it spins half a turn in two seconds and up to
   about four radians a second after that. The pilot keeps the collective and the stick.
@@ -70,7 +71,7 @@ The callout names the part: "Left wing hit", "Tail rotor shot off!", "Right leg 
   `vehicles.rs`): the middle, which stays, and each side's panels, `Role::Wings`. A walker's legs are its
   `Role::Part` solids. `Armor::sheds` names the role, and `Physics::set_car_condition` switches the
   solids of that role on a gone side off, and back on once the part is put right (`Vehicle::renew`).
-  The helicopter's tail is a `Role::Shot` solid at the end of the boom, which only rounds meet; the air
+  The helicopter's tail is one of its `Role::Hit` solids, at the end of the boom; the air
   ambulance's fan is in its fin, which is already a solid. The boom and the fin stay when the rotor goes.
 - **The physics** is in `crates/sim`, so the client's prediction does the same as the server:
   `CarCondition` carries `lift` (each side's share), `tail` and `shed`. `wing` scales the lift by the

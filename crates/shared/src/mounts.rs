@@ -49,6 +49,9 @@ pub struct MountDef {
 pub struct Eye {
     pub back: f32,
     pub up: f32,
+    /// Where its gunner looks from in first person instead, in the hull frame, metres: a seat in a glass
+    /// nose. `None` for the sight's eye over the pivot (`SIGHT_EYE_UP`).
+    pub inside: Option<[f32; 3]>,
 }
 
 /// How the occupant's look turns a mount. Yaw is relative to the hull, + turns left; pitch + is up.
@@ -63,9 +66,11 @@ pub enum Aim {
     /// turning the vehicle.
     Bore { pitch: (f32, f32), slew: f32 },
     /// A gun mounted on the hull that follows the occupant's look as seen from the hull, so it holds
-    /// its aim while the hull leans and turns, within `yaw_limit` either side (all the way round for
-    /// none) and `pitch`, at `slew`.
-    Mount { yaw_limit: Option<f32>, pitch: (f32, f32), slew: f32 },
+    /// its aim while the hull leans and turns, within `yaw_limit` either side of `centre` (all the way
+    /// round for none) and `pitch`, at `slew`. `centre` is the yaw its arc is laid about, radians from
+    /// the nose (+ left): 0 for a gun that looks ahead, −π/2 for one in a right-hand door. A fresh
+    /// mount starts there.
+    Mount { centre: f32, yaw_limit: Option<f32>, pitch: (f32, f32), slew: f32 },
     /// A mortar: the mount turns to the occupant's heading at `slew`, the range dial (`BUTTON_RANGE_UP`
     /// and `BUTTON_RANGE_DOWN`) sets how far the bomb flies, within `dial`, and the tube rises or falls at
     /// `pitch_slew` to the high lob that lands it there.

@@ -235,9 +235,10 @@ export class Cameras {
           this.lookAlong(model, ride.turret)
           aimed = true
         }
-        this.limitGun(model, rig.hull[0], rig.hull[1], rig.hull[2])
+        this.limitGun(model, rig.hull[0], rig.hull[1], rig.hull[2], rig.hull[3] ?? 0)
         const { origin } = model.barrel()
         if (sighted) this.sightFrom(origin, this.input.yaw, this.input.pitch)
+        else if (c.firstPerson && rig.inside) this.fromGlass(model, rig.inside)
         else if (c.firstPerson) this.overSight(origin)
         else this.scene.aimFrom([origin.x, origin.y, origin.z], this.input.yaw, this.input.pitch)
       },
@@ -671,11 +672,12 @@ export class Cameras {
    * Keeps the look within a mounted gun's travel, which is in the hull's frame: the same limits the
    * server applies, so the view never points somewhere the gun cannot follow.
    */
-  private limitGun(mount: Pick<Barrel, 'root'>, yawLimit: number, pitchMin: number, pitchMax: number) {
+  private limitGun(mount: Pick<Barrel, 'root'>, yawLimit: number, pitchMin: number, pitchMax: number, centre = 0) {
     const flat = Math.cos(this.input.pitch)
     const world = new Vector3(-Math.sin(this.input.yaw) * flat, Math.sin(this.input.pitch), -Math.cos(this.input.yaw) * flat)
     const local = world.applyQuaternion(new Quaternion().copy(mount.root.quaternion).invert())
-    const yaw = clamp(Math.atan2(-local.x, -local.z), -yawLimit, yawLimit)
+    // Seen from the middle of the arc, so an arc about the side does not wrap at the tail.
+    const yaw = centre + clamp(wrapAngle(Math.atan2(-local.x, -local.z) - centre), -yawLimit, yawLimit)
     const pitch = clamp(Math.asin(clamp(local.y, -1, 1)), pitchMin, pitchMax)
     const limited = new Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).applyQuaternion(mount.root.quaternion)
     this.input.yaw = Math.atan2(-limited.x, -limited.z)
@@ -689,6 +691,16 @@ export class Cameras {
    */
   private overSight(origin: Vector3) {
     this.scene.scopeFrom([origin.x, origin.y + SIGHT_EYE_UP, origin.z], this.input.yaw, this.input.pitch)
+  }
+
+  /**
+   * In first person from a seat in a glass nose: the eye is fixed in the hull at `inside`, and the view
+   * keeps to the look, level with the world. The server lays the gun from the same eye
+   * (`gunnery::wanted`).
+   */
+  private fromGlass(model: Pick<Barrel, 'root'>, inside: readonly [number, number, number]) {
+    const eye = new Vector3(...inside).applyQuaternion(model.root.quaternion).add(model.root.position)
+    this.scene.scopeFrom([eye.x, eye.y, eye.z], this.input.yaw, this.input.pitch)
   }
 
   /**

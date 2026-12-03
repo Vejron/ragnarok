@@ -418,6 +418,22 @@ fn gun_at(game: &mut Game, item: u8, vid: u32, target: [f32; 3], local_from: [f3
     game.world.shots.clone()
 }
 
+/// One of the Pbv's 20 mm rounds at vehicle `vid`, as [`gun_at`] aims.
+fn cannon_at(game: &mut Game, vid: u32, target: [f32; 3], local_from: [f32; 3]) -> Vec<ShotEvent> {
+    use super::super::combat::{Round, hitscan};
+    let shared::mounts::Fire::Bullet { damage, vehicle, plane, weapon, pen, .. } = vehicle_def(shared::protocol::KIND_PBV).mounts[0].fire else { panic!("the Pbv's cannon fires bullets") };
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    let at = pose.world_point(target);
+    let from: [f32; 3] = std::array::from_fn(|i| at[i] + pose.world_dir(local_from)[i] * 12.0);
+    let flat = [at[0] - from[0], at[1] - from[1], at[2] - from[2]];
+    let len = vec3::length(flat);
+    let round = Round { damage, vehicle, plane, weapon, range: 50.0, falloff: shared::items::Falloff::NONE, pen };
+    game.world.shots.clear();
+    game.world.marks.clear();
+    hitscan(&mut game.world, 0, from, flat.map(|v| v / len), &round, 0, 0);
+    game.world.shots.clone()
+}
+
 #[test]
 fn a_rifle_round_strikes_sparks_off_a_tank_and_does_it_no_harm() {
     let mut game = game();
@@ -448,9 +464,14 @@ fn rifle_rounds_into_a_jeeps_bonnet_kill_its_engine_and_it_cannot_drive() {
     let (mark, _) = game.world.marks[0];
     assert_eq!(mark.style, shared::protocol::MARK_HOLE | shared::protocol::MARK_VITAL, "the hole its smoke comes out of");
     assert!(game.world.armor_hits.iter().any(|hit| hit.inside.hurt == 1 << Part::Engine.slot().unwrap()), "called out");
-    while part(&game, vid, Part::Engine) > 0 {
+    // Capped, so a round that misses the engine fails here rather than spinning for ever.
+    for _ in 0..50 {
+        if part(&game, vid, Part::Engine) == 0 {
+            break;
+        }
         rifle_at(&mut game, vid, engine, [-1.0, 0.0, 0.0]);
     }
+    assert_eq!(part(&game, vid, Part::Engine), 0, "the engine is shot out");
     assert_eq!(condition(&game, vid).power, 0.0);
 }
 
@@ -478,10 +499,83 @@ fn rifle_rounds_into_a_jeeps_fuel_tank_set_it_alight() {
 fn a_helicopter_with_its_engine_shot_dead_has_no_power_to_fly() {
     let mut game = game();
     let vid = of_kind(&game, KIND_HELI);
-    while part(&game, vid, Part::Engine) > 0 {
-        gun_at(&mut game, shared::items::ITEM_SNIPER, vid, [0.0, 0.55, 0.5], [-1.0, 0.0, 0.0]);
+    // Capped, so a round that misses the engine fails here rather than spinning for ever.
+    for _ in 0..50 {
+        if part(&game, vid, Part::Engine) == 0 {
+            break;
+        }
+        cannon_at(&mut game, vid, [0.0, 1.55, -1.2], [-1.0, 0.0, 0.0]);
     }
+    assert_eq!(part(&game, vid, Part::Engine), 0, "the engine is shot out");
     assert_eq!(condition(&game, vid).power, 0.0);
+}
+
+#[test]
+fn an_ak_does_the_hind_no_harm() {
+    let mut game = game();
+    let vid = of_kind(&game, KIND_HELI);
+    let (pilot, gunner) = (seat(&mut game, vid, 0), seat(&mut game, vid, 1));
+    let full = game.world.entities.of::<Health>(vid).hp;
+    let crew = [pilot, gunner].map(|id| game.world.entities.of::<Health>(id).hp);
+    // The cabin, the engines, the fuel, and both canopies with the crew behind them, from either side.
+    let aims = [[0.0, 0.2, -1.5], [0.0, 1.55, -1.2], [0.0, -0.6, 0.4], [0.0, 0.72, -3.3], [0.0, 0.35, -4.4]];
+    for at in aims {
+        for side in [-1.0, 1.0] {
+            for _ in 0..5 {
+                rifle_at(&mut game, vid, at, [side, 0.0, 0.0]);
+            }
+        }
+    }
+    assert_eq!(game.world.entities.of::<Health>(vid).hp, full, "the hull is unhurt");
+    assert_eq!(part(&game, vid, Part::Engine), vehicle_def(KIND_HELI).armor.module(Part::Engine.slot().unwrap()).unwrap().hp);
+    assert_eq!(part(&game, vid, Part::Fuel), vehicle_def(KIND_HELI).armor.module(Part::Fuel.slot().unwrap()).unwrap().hp);
+    assert!(!game.world.entities.has::<Burning>(vid), "nothing burns");
+    assert_eq!([pilot, gunner].map(|id| game.world.entities.of::<Health>(id).hp), crew, "the crew behind the armoured glass are unhurt");
+}
+
+#[test]
+fn an_ak_still_shoots_the_hinds_tail_rotor_off() {
+    let mut game = game();
+    let vid = of_kind(&game, KIND_HELI);
+    let full = game.world.entities.of::<Health>(vid).hp;
+    // Capped, so a round that misses the tail rotor fails here rather than spinning for ever.
+    let mut shots = 0;
+    while part(&game, vid, Part::TailRotor) > 0 && shots < 30 {
+        rifle_at(&mut game, vid, shared::consts::HELI_TAIL_CENTRE, [-1.0, 0.0, 0.0]);
+        shots += 1;
+    }
+    assert_eq!(part(&game, vid, Part::TailRotor), 0, "shot away after {shots} rounds");
+    assert!(shots <= 15, "easily: {shots} rounds");
+    assert_eq!(game.world.entities.of::<Health>(vid).hp, full, "the hull takes none of it");
+}
+
+#[test]
+fn a_20mm_round_goes_through_the_hinds_armour() {
+    let mut game = game();
+    let vid = of_kind(&game, KIND_HELI);
+    let gunner = seat(&mut game, vid, 1);
+    let full = game.world.entities.of::<Health>(vid).hp;
+    cannon_at(&mut game, vid, [0.0, 0.2, -1.5], [-1.0, 0.0, 0.0]);
+    assert!(game.world.entities.of::<Health>(vid).hp < full, "through the cabin's side");
+    let before = game.world.entities.of::<Health>(gunner).hp;
+    cannon_at(&mut game, vid, [0.0, 0.35, -4.4], [-1.0, 0.0, 0.0]);
+    assert!(game.world.entities.get::<Health>(gunner).is_none_or(|health| health.hp < before), "through the armoured glass to the gunner");
+}
+
+#[test]
+fn rounds_meet_the_helicopters_own_outline_not_its_physics_box() {
+    let game = game();
+    let vid = of_kind(&game, KIND_HELI);
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    // A level round from `local` in the hull frame along `dir`: whether it meets the helicopter.
+    let meets = |local: [f32; 3], dir: [f32; 3]| {
+        let from = pose.world_point(local);
+        game.world.physics.cast_ray_hit(from, pose.world_dir(dir), 30.0, 0).is_some_and(|(_, hit)| hit == Some(vid))
+    };
+    assert!(!meets([-15.0, 1.3, -4.3], [1.0, 0.0, 0.0]), "over the gunner's canopy, inside the box, it passes");
+    assert!(meets([-15.0, 0.3, -4.3], [1.0, 0.0, 0.0]), "through the gunner's canopy it hits");
+    assert!(meets([2.8, -0.3, -20.0], [0.0, 0.0, 1.0]), "from ahead, the stub wing and its pods");
+    assert!(meets([-15.0, 2.0, 9.6], [1.0, 0.0, 0.0]), "the fin");
 }
 
 #[test]

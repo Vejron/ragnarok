@@ -59,6 +59,7 @@ cd client && npm run build:wasm && npm run type-check && npm run lint && npx vit
 
 To iterate faster:
 - The first workspace build takes minutes, so test one crate with a filter, e.g. `cargo test -p sim -- technical` or `cargo test -p server -- gunnery`. The server crate has no lib target, so `--lib` fails on it.
+- **Run the crates you changed, filtered, before the whole workspace**, and run the workspace in the background. A test printing "has been running for over 60 seconds" is stuck, not slow: stop it and read it. A test that loops until something is hit (`while part(..) > 0`) spins for ever once what it shoots at moves out of reach, so cap such loops and assert after them.
 - In the client, run one spec, e.g. `npx vitest run src/__tests__/car.spec.ts`.
 - The client's real type check is `vue-tsc --build`. Running `tsc` on the root `tsconfig.json` checks nothing.
 - Vehicle physics tests (`crates/sim/src/vehicle/tests.rs`) run on a small flat world that ends about 200 m out, so a long full-throttle run drives off it.

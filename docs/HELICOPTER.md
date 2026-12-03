@@ -1,6 +1,24 @@
 # The helicopter's flight model
 
-The helicopter (`KIND_HELI`) flies on a semi-realistic model, in the spirit of a home flight simulator's helicopters. It has a collective, a cyclic, pedals and a rotor with a speed of its own. It also has the effects a pilot feels: ground effect, translational lift and its shudder, transverse flow, flapback, the tail rotor's drift, vortex ring state, retreating blade stall and autorotation. It flies in the wind. The help it gives is what a real one's stability augmentation gives: it damps the rates and holds no attitude. Only the pedals' turn coordination at speed is more than that, so a mouse can fly it. The unarmed air ambulance flies on the same model with a tuning of its own ([VEHICLES-XXI.md](VEHICLES-XXI.md)): the numbers here are the gunship's. The first model, an arcade one that set the angular velocity and held whatever vertical speed Space and Shift asked for, is in [VEHICLES-II.md](VEHICLES-II.md#the-helicopter).
+The helicopter (`KIND_HELI`) flies on a semi-realistic model, in the spirit of a home flight simulator's helicopters. It has a collective, a cyclic, pedals and a rotor with a speed of its own. It also has the effects a pilot feels: ground effect, translational lift and its shudder, transverse flow, flapback, the tail rotor's drift, vortex ring state, retreating blade stall and autorotation. It flies in the wind. The help it gives is what a real one's stability augmentation gives: it damps the rates and holds no attitude. Only the pedals' turn coordination at speed is more than that, so a mouse can fly it. The unarmed air ambulance and the police helicopter fly on the same model with tunings of their own ([VEHICLES-XXI.md](VEHICLES-XXI.md), [VEHICLES-XXXII.md](VEHICLES-XXXII.md)): the numbers here are the gunship's. The first model, an arcade one that set the angular velocity and held whatever vertical speed Space and Shift asked for, is in [VEHICLES-II.md](VEHICLES-II.md#the-helicopter).
+
+## Size and the gunner's seat
+
+The helicopter is the size of the Mi-24 it is shaped after: a 17.5 m fuselage, a 17.2 m rotor and 6.66 m across the stub wings. Its hit box is 2.2 x 3 x 11.2 m, with the tail boom and fin as solids behind it, and it weighs about 8 t. That box is only for the physics: rounds meet `Role::Hit` solids that follow its outline instead (nose, both canopies, cabin, engines, tail, fin and the stub wings with their pods), so a round over the cockpits passes and one from ahead can strike a wing. `tail_arm` (34 m) is longer than the boom: it sets the tail rotor's sideways drift against the long box's inertia.
+
+In first person (B) the nose gunner looks from their own head in the front cockpit (`HELI_GUNNER_EYE`, `Eye::inside` in `shared::mounts`), not from over the chin gun. The server lays the gun from the same point, so rounds land at the middle of the screen (protocol 112).
+
+## Armour and the nose gun
+
+The Hind is built like a tank. Each of its `Role::Hit` solids carries a plate of its own: the canopies are armoured glass (16 mm), and the nose, cabin, engines, rear fuselage, boom, fin and stub wings are titanium (10 mm). A rifle round, and a sniper's beyond close range, stops on them and does nothing, while a heavy machine gun close in, a 14.5 mm and a 20 mm cannon get through. Every plate is at least `ARMOURED_MM`, so the Hind takes only `SPLASH_ARMOURED` of a blast's splash. Its hull has 150 hp, the Pbv 302's.
+
+The crew are `Exposure::Armoured`: they show behind the glass, but a round that touches the airframe does not go on to them, as it does through a car's or the air ambulance's glass. A round that gets through a canopy hits them through their `Module::crew` boxes, as in a tank. Bots, the police and the ear take the Hind for armour (`Exposure::shut`).
+
+The tail rotor has no plate. Whatever strikes it gets through and hurts it, so it still goes after about a dozen rifle rounds or four 20 mm rounds ([SHOT-OFF.md](SHOT-OFF.md)).
+
+A hit on a `Role::Hit` solid tells the armour which solid it was (`Strike::solid`), so plates can be put on them one by one. The Titan's plates, which cover all of its hit shapes, are `Plate::anywhere`.
+
+The nose gun fires the Pbv 302's 20 mm rounds (`pbv::CANNON`): ten a second, bullets rather than shells, with the Pbv's spread and heat, and the gunner's gauge shows the heat.
 
 ## Flying it
 
@@ -19,6 +37,7 @@ The HUD shows the lever (as COLLECTIVE, with the vertical speed beside it) and t
 - **Hovering in place.** In a level hover the tail rotor's push drifts it to the right (translating tendency), and the wind (about 6 m/s, gusting) carries it downwind. Hold a little bank against both.
 - **Climbing and descending.** Full lever climbs at about 11 m/s, and a low lever sinks at a steady rate. Taking the seat of a helicopter already in the air starts the lever at the hover.
 - **Flying fast.** Nose down about 25°, with the lever raised to about 70% to keep the height, it tops out at about 50 m/s. Turns at speed are banked. Let go of the stick at speed and the nose creeps up (flapback). Accelerating through about 6–10 m/s it shudders and rolls right (transverse flow). Diving past about 58 m/s, the retreating blade stalls: it pitches up and rolls left.
+- **Leaving the controls.** A pilot who moves to another seat (Reload: the gunner's, a passenger's) leaves the helicopter flying itself, as it does while anyone is still aboard with nobody at the controls. It holds the height it was at, leans back against its speed and slows into a hover: from a hover it stays within a couple of metres, from about 15 m/s it stops in about 50 m, and from flat out it flares about 15° nose up and glides on 250–300 m over about 12 s, ballooning a few metres before it settles back. Once stopped, it keeps to that spot against the tail rotor's drift and the wind. It does not turn. Let go of on the ground, its rotor idles there. Taking the controls again hands it straight back. Once everyone has got out, its engine stops.
 - **When it goes wrong.** With the engine shot dead, lower the lever: the air coming up through the disc keeps the rotor turning (autorotation), and it comes down at about 10 m/s. Near the ground, pull the nose up to flare off the forward speed, then raise the lever to cushion the landing.
 
 ## The model
@@ -82,6 +101,20 @@ The rotor's own moments grow with its speed and its lift:
 - **The rotor on the wire.** `Thrust.air` is the rotor's speed. Everyone's client spins the drawn rotor (`RotorModel.setRotor`) and beats the blades (`SoundInput.rotor`) with it.
 - **The camera.** The pilot's seat has its own camera rig, `pilot`. The view follows the mouse and does not ease back behind the hull, since the hull turns to meet it.
 
+### Flying itself
+
+With nobody at the controls and someone aboard (the `Vehicles` mechanic sets `CarControls::hover`; the client never does, since it predicts a helicopter only from the pilot's seat), `hover_hold` in `crates/sim/src/vehicle/flight.rs` flies it through the same controls a pilot has, so the flight model is unchanged:
+
+- **The lever** is the hover lever, raised for its lean, and moved by the climb it wants back to the height it was let go at (0.4 m/s per metre off, at most 2 m/s).
+- **The stick** leans it against the speed it does not want, 0.06 rad per m/s and at most 0.25 rad, turning towards that lean at 1.5 rad/s per radian. Below 2 m/s it has stopped, and from then on the speed it wants is back towards that spot (0.3 m/s per metre off, at most 3 m/s), which takes out the steady drift a lean alone would leave.
+- **The stick works slowly** (0.8 rad/s per radian off the lean it wants), as a person's hand would, so a knock rocks it for a moment before it is put right.
+- **The pedals** have no look to follow, so they hold its heading.
+- **With its tail rotor gone** it spins, and nothing can hold it: the stick is let go and the lever lowered to sink at 5 m/s. Spinning costs it lift, so it comes down at about 3 m/s.
+
+A round that strikes any helicopter turns it `HELI_HIT_ROCK` (3) times harder than the same push on a car (`Physics::strike_car`): it hangs from its rotor, and its mass alone would barely notice a hit. A 40 mm round in the tail swings the nose about 15° and rolls it about 8°, flown or flying itself.
+
+Where it holds lives on the sim's car (`Hold`), set the tick the hover starts and cleared when someone flies it again. The fuel burns at idle while a player is aboard.
+
 ## Tests
 
 - **`crates/sim/src/vehicle/tests.rs`:**
@@ -98,6 +131,8 @@ The rotor's own moments grow with its speed and its lift:
   - Let go, the stick leaves it at its bank. A knock is damped out, and the pilot levels it.
   - A hurt engine droops the rotor and sets the low-rotor flag.
   - With the engine dead it autorotates, and a flare sets it down under 4 m/s.
+  - Let go of with someone aboard (`CarControls::hover`), every helicopter holds a hover where it was, and one going flat out glides on and slows into one without rearing up. On the ground it idles, and left empty its engine stops. A 40 mm round rocks it before it steadies, and with its tail rotor gone it comes down spinning.
+- **`crates/server/src/mechanics/vehicles/tests.rs`:** a pilot who moves to the other seat leaves it hovering, takes it back, and getting out stops its engine.
   - Vortex ring state loses lift, and flying ahead escapes it.
   - It drifts downwind in the wind.
   - The ceiling holds by drooping the rotor, over a plateau too.

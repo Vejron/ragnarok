@@ -114,7 +114,7 @@ pub(super) const PAK: VehicleDef = VehicleDef {
 /// The gun, laid by the look within its traverse, which a towed Pak cannot fire.
 const MOUNTS: &[MountDef] = &[MountDef {
     seat: 0,
-    aim: Aim::Mount { yaw_limit: Some(PAK_TRAVERSE), pitch: (PAK_PITCH_MIN, PAK_PITCH_MAX), slew: PAK_SLEW },
+    aim: Aim::Mount { centre: 0.0, yaw_limit: Some(PAK_TRAVERSE), pitch: (PAK_PITCH_MIN, PAK_PITCH_MAX), slew: PAK_SLEW },
     muzzle: Muzzle::One(PAK_GUN_PIVOT),
     fire: Fire::Shell { kind: PROJECTILE_SHELL, alt: PROJECTILE_HE, speed: SHELL_SPEED, length: PAK_BARREL_LENGTH, ttl: SHELL_TTL_TICKS },
     trigger: BUTTON_FIRE,
@@ -125,7 +125,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     ammo: None,
     needs: &[Need::Untowed, Need::Breech],
     show: Show::Turret,
-    eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP }),
+    eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None }),
     sight: true,
     stand_in: None,
 }];

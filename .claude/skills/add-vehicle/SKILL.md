@@ -21,6 +21,8 @@ Settle these first, and ask the user about anything the request leaves open:
 - **Seats.** At most `MAX_SEATS` (13, the bus's). Seat 0 drives. For each other seat, decide whether it is a passenger who fires their own gun (`crew_guns`) or works a mount.
 - **Exposure.** `Exposure::Open` (the crew can be shot), `Glazed` (behind glass, still hittable) or `Sealed` (inside armour).
 - **Weapons.** One `MountDef` per weapon. See the table in step 2 for what the client can see of each.
+- **A reference drawing.** Ask for, or find, a dimensioned three-view (side, front, top) and trace the model from it, rather than guessing proportions. Real vehicles are built at their real size, like the tanks and the police helicopter. The helicopter's builder (`tools/vehicles/build_heli.py`) reads points off the side view in pixels with a `side(px, py)` helper (pixels per metre, the pixel column of a datum and the pixel row of the ground), and lofts the body through those stations.
+- **Style.** Plain flat paint in one colour, no camouflage. Leave out thin rods (probes, aerials, skid struts), which read as noise at a distance. Glass frames are thin (about 2 cm).
 - **Placement.** Every kind appears only where the map editor places it (`placed_vehicles`, read by `Vehicles::on_start` in `crates/server/src/mechanics/vehicles.rs`); the server places none on its own. A test that needs one places it in its test world's `placed_vehicles` (`for_tests::parked` in `mechanics/mod.rs`) or calls `for_tests::add_vehicle`.
 
 ## 1. Shared definition (Rust)
@@ -31,6 +33,8 @@ Create `crates/shared/src/vehicles/<kind>.rs` with `use super::*;`. In it:
 - **Frame.** Hull frame: +Y is up, the nose is −Z, and the box centre is the origin. `SEAT_HEADS` holds one head point per seat. A seat on a turning mount also gets its yaw-0 head here, so that both `seat_heads.len() == seats` and the model's seat markers hold.
 - **`ARMOR`.** Plates are usually `SHEET.plates` for a soft-skinned vehicle. Modules are `Part::Engine`, `Part::Fuel`, and `Part::Breech` for a gun that can be shot out.
 - **A cabin.** A `Glazed` car's hull box stops at the beltline, so give it a `Solid::cabin` (a `Role::Shot` solid only rounds meet) from the hull's top to the roof, measured off the model's glass, and `plates: GLAZED.plates`, or rounds fly through its windows. A gun above the hull that should be shot out needs a `Role::Shot` solid round it too, as the technical's receiver has. See [ARMOR.md](../../../docs/ARMOR.md), "What a round can strike".
+- **What rounds meet.** The hull box is the physics: its size sets the mass, the inertia (a rotor's turning and its tail rotor's drift too) and the ride, so keep it simple and close to the body. A vehicle whose outline is not a box (an aircraft, a walker) gets `Role::Hit` solids that follow the model, nose to tail and the wings with what hangs under them; once a kind has any, rounds meet only those, and the box and its other solids are left for the physics (see `heli.rs` and `titan.rs`). Do this from the start rather than by resizing the box later. Every armour module must lie inside a hit shape, or no round can reach it. Check with a test that casts rays at it (`rounds_meet_the_helicopters_own_outline_not_its_physics_box` in `armor/tests.rs`): a miss over the top, a hit on each part that sticks out.
+- **Armour on hit shapes.** A strike on a `Role::Hit` solid names it by its index in `spec.solids`, so a plate goes on one with `Plate::hull(..).on(i).all_round()` (the Hind's canopies and titanium skin), or on all of them with `.anywhere()` (the Titan). `On::Hull` plates never match such a kind. A part meant to stay easy to shoot (a tail rotor) gets no plate: a round meets it bare. Glass crew who must be safe from rifles are `Exposure::Armoured` (seen, but reached only through the armour via `Module::crew`), not `Glazed`. Prove what a rifle round does with a test (`an_ak_does_the_hind_no_harm`).
 - **`pub(super) const <KIND>: VehicleDef`.** Copy the template's and fill in every field; there are no defaults.
 
 Then wire it in:
@@ -63,6 +67,7 @@ A `MountDef` lists the seat that works it, `aim`, `muzzle`, `fire`, `cooldown` (
 
 - **Full-circle traverse:** `Aim::Mount { yaw_limit: None, .. }`.
 - **A machine gun** fires `Fire::Hitscan { weapon: WEAPON_MG, pen: Pen::ball(near, far, range, calibre), .. }`. Size `heat` so that holding the trigger jams it after a few seconds: net heat per second = rounds/s × heat − 60, and it jams at 255.
+- **A gunner in a glass nose** (the helicopter's) looks out from their own head in first person, not from over the gun: give the mount's `Eye` an `inside: Some(<head in the hull frame>)` and the client's `gun` rig the same point as `inside`. The server lays the gun from it, so rounds land at the middle of the screen. Every other `Eye` has `inside: None`.
 - **A crewed mount the gunner turns with:** `mount_seat: Some(MountSeat { seat, pivot, head })`. `crew_gun` already leaves out a `mount_seat`, so that gunner does not also fire their own rifle.
 
 ## 3. Client
@@ -120,6 +125,19 @@ Read the `_three`, `_side` and `_rear` PNGs and fix anything that looks off.
   ```
 - This is the only way to put it in a world: add `{"kind": <id>, "lat": ..., "lon": ..., "yaw": ...}` to `worlds/<world>/area.json` `vehicles`. Place it beside existing vehicles, about 5 m apart, matching their yaw. The server skips a vehicle that does not fit its spot and logs "placed vehicle does not fit; skipped".
 
+## Reworking an existing kind
+
+Resizing or remodelling a kind that is already in play touches more than its model. Go through:
+
+- **Its numbers in `vehicles/<kind>.rs`:** `HALF_EXTENTS`, the gun's pivot and length, `SEAT_HEADS`, each seat's eye, the armour modules, and the solids. Keep the physics box and change the hit shapes where you can (see "What rounds meet"), since a new box changes the handling.
+- **A flier's flight numbers,** if the box does change: re-measure the hover lever with its test, re-record the scripted flight's checkpoints in both `crates/sim/src/vehicle/tests.rs` and `client/src/__tests__/vehicle.spec.ts`, and check its drift, ceiling and autorotation tests. `tail_arm` sets the tail rotor's sideways drift against the box's inertia, so a longer box needs a longer arm to drift as before.
+- **Tests that name points on the hull:** the armour tests shoot at a module by its position (`gun_at(.., [x, y, z], ..)`); move those with the module.
+- **Size-dependent client numbers:** the chase camera's distance (`<KIND>_DISTANCE` in `render/scene.ts`), `downwash`, and `fx.bay`.
+- **Where it stands:** a helicopter's spot by a dealer (`DEALER_HELI_OUT`), and its neighbours in every `worlds/*/area.json`. Measure the gap to each and report any that now overlap; leave the user's placements to them.
+- **The model's own spec** (`client/src/__tests__/<kind>.spec.ts`): node positions against the constants, and its triangle budget.
+
+Then regenerate (`npm run gen:consts`, `UPDATE_PARITY=1`), bump `PROTOCOL_VERSION` if a wire field changed, and rebuild the overview as in step 6.
+
 ## 7. Verify
 
-Run the full CI set from `AGENTS.md`: `cargo test --workspace`, `cargo clippy ... -D warnings`, and in the client `npm run build:wasm`, `npm run type-check`, `npm run lint` and `npx vitest run`. Then list what still needs trying in the running game: how it drives, boarding each seat, the gun, and the pose.
+First run the crates you changed with a filter (`cargo test -p sim -- <kind>`, `cargo test -p server -- <kind>`); they show most failures in a minute. Then run the full CI set from `AGENTS.md` in the background, and stop any test that runs past 60 seconds to find out why: `cargo test --workspace`, `cargo clippy ... -D warnings`, and in the client `npm run build:wasm`, `npm run type-check`, `npm run lint` and `npx vitest run`. Then list what still needs trying in the running game: how it drives, boarding each seat, the gun, and the pose.

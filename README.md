@@ -64,7 +64,7 @@ The docs are in [docs/](docs/).
 - [PHONE.md](docs/PHONE.md): the phone in the soldier's hands, its map, delivery and dealer apps
 - [VEHICLES-I.md](docs/VEHICLES-I.md): cars, seats, driving
 - [VEHICLES-II.md](docs/VEHICLES-II.md): the tank, its gunner seat and the shell, driver prediction and the helicopter; how tracks ride over humps, steps and side slopes
-- [HELICOPTER.md](docs/HELICOPTER.md): the helicopter's semi-realistic flight model: collective lever, torque cyclic, pedals to the look, rotor speed, ground effect, translational lift, vortex ring and autorotation
+- [HELICOPTER.md](docs/HELICOPTER.md): the helicopter's semi-realistic flight model: collective lever, torque cyclic, pedals to the look, rotor speed, ground effect, translational lift, vortex ring and autorotation, and the hover it holds itself in when its pilot moves to another seat
 - [VEHICLES-III.md](docs/VEHICLES-III.md): handling, tyre effects, crash damage, breaking through a house wall at speed, and vehicle sound
 - [VEHICLES-IV.md](docs/VEHICLES-IV.md): the Fokker triplane
 - [VEHICLES-V.md](docs/VEHICLES-V.md): the field mortar
@@ -95,6 +95,7 @@ The docs are in [docs/](docs/).
 - [VEHICLES-XXIX.md](docs/VEHICLES-XXIX.md): the Roadster rebuilt as the Gullwing, a steel eighties wedge with two seats behind glass under gull-wing doors, standing higher off the ground
 - [VEHICLES-XXX.md](docs/VEHICLES-XXX.md): the Sentinel, a long, low black coupé with a red scanner sweeping across its nose, which hops and hovers on Shift; the Gullwing boosts on Shift, and both brake on Space
 - [VEHICLES-XXXI.md](docs/VEHICLES-XXXI.md): wheelspin and locked brakes: a car floored against a wall spins its driven wheels where it stands and revs, and one braked hard at speed locks its wheels, skids and barely steers until the brake is eased
+- [VEHICLES-XXXII.md](docs/VEHICLES-XXXII.md): the police helicopter, a Huey with a door gunner on a heavy machine gun that swings round its right side, a searchlight, and a siren and beacons its pilot switches with N (as the police car's, van's and ambulance's drivers now can)
 - [VEHICLE-OVERVIEW.md](docs/VEHICLE-OVERVIEW.md): `/vehicles/index.html`, linked from the settings page, one page with every vehicle by archetype, its picture and its numbers (weapons, armour, health, speed, mass), generated from the Rust tables
 - [VR.md](docs/VR.md): the game in a VR headset through WebXR on WebGPU, to pilot a Titan with your own hands; built but not yet run on a headset
 - [QUEST.md](docs/QUEST.md): a native client for the Quest 3 next to the browser's, on Vulkan and OpenXR: the plan, and its network and prediction (`client-core`), which already joins a real server

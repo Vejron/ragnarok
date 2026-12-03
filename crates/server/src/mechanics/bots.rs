@@ -35,7 +35,7 @@ use super::npcs::turn_towards;
 use crate::game::{Bot, BotMode, Damaged, Noise, Player, Role, Threat, Walk, World};
 use shared::consts::*;
 use shared::items::{HOTBAR_SLOTS, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemDef, ItemKind, def};
-use shared::vehicles::{Exposure, vehicle_def};
+use shared::vehicles::vehicle_def;
 use shared::protocol::{InputFrame, ItemSlot};
 use shared::quant::to_mrad;
 use std::f32::consts::{PI, TAU};
@@ -350,7 +350,7 @@ pub(crate) fn sighting(world: &World, eye: [f32; 3], id: u32) -> Option<Seen> {
     let vid = player.seat.filter(|seat| !seat.remote)?.vehicle;
     let kind = world.entities.get::<crate::game::Vehicle>(vid)?.kind;
     let at = world.physics.car_pose(vid)?.position;
-    let threat = if vehicle_def(kind).crew == Exposure::Sealed { Threat::Armour } else { Threat::Soft };
+    let threat = if vehicle_def(kind).crew.shut() { Threat::Armour } else { Threat::Soft };
     let mark = match threat {
         Threat::Soft => world.seated_head(id).map_or(at, |(_, head)| head),
         _ => at,

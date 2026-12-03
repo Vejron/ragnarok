@@ -25,7 +25,7 @@ export interface VehicleDef {
   trackHalf: number
   axleZ: number
   /** Whether its crew can be shot: `sealed` inside armour, `open` above the hull, `glazed` behind glass the rounds go through. */
-  crew: 'sealed' | 'open' | 'glazed'
+  crew: 'sealed' | 'open' | 'glazed' | 'armoured'
   /** Each seat's head point in the hull frame, where its occupant is drawn sitting (not for a `mountSeat`: `seatHead`). */
   seatHeads: readonly (readonly [number, number, number])[]
   /** A seat on its turning mount, shown whatever `crew` says (the mortar's one, a tank's machine gunner): the head is `head` from the mount's `pivot`, turned with the gun. */

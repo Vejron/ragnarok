@@ -13,8 +13,12 @@ import { kindView } from '@/kinds'
 export type Rig =
   /** Behind the vehicle, easing round behind it when the mouse rests. */
   | { name: 'drive' }
-  /** Behind a mounted gun along its line, its travel kept in the hull's frame. */
-  | { name: 'gun'; hull: readonly [yawLimit: number, pitchMin: number, pitchMax: number] }
+  /**
+   * Behind a mounted gun along its line, its travel kept in the hull's frame: `yawLimit` either side of
+   * `centre` (radians from the nose, + left; the nose when left out), as `Aim::Mount` has it.
+   * `inside` is where its gunner looks from in first person, in the hull frame (`Eye::inside`).
+   */
+  | { name: 'gun'; hull: readonly [yawLimit: number, pitchMin: number, pitchMax: number, centre?: number]; inside?: readonly [number, number, number] }
   /** Behind a gun on a turret's roof, its travel kept within `limit` either side of the turret. */
   | { name: 'pintle'; limit: number; pitch: readonly [number, number] }
   /** Through a drone's camera, flown from afar within `link` metres; a loitering drone also has one under its belly. */
