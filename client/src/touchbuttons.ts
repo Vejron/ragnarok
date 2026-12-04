@@ -36,8 +36,8 @@ const AIMS = new Set<Seat>(['gunner', 'tankDriver', 'roofgunner', 'coxswain', 's
 
 /** Seats with nothing to fire, which get no fire button. */
 const UNARMED = new Set<Seat>(['airPilot', 'policePilot', 'rider'])
-/** Seats that fly a helicopter. */
-const PILOTS = new Set<Seat>(['pilot', 'airPilot', 'policePilot'])
+/** Seats that fly a helicopter, or the Ion, whose jump and run climb and sink. */
+const PILOTS = new Set<Seat>(['pilot', 'airPilot', 'policePilot', 'fighter'])
 
 const jumpLabel = (seat: Seat) =>
   seat === 'driver' || seat === 'tankDriver' || seat === 'sled' || seat === 'stunt' ? 'BRAKE' : seat === 'helm' ? 'ANCHOR' : seat === 'hen' || seat === 'tupp' ? 'FLAP' : seat === 'titan' ? 'THRUST' : seat === 'aviator' ? 'FASTER' : PILOTS.has(seat) || seat === 'drone' || seat === 'captain' ? 'UP' : 'JUMP'

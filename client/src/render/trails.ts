@@ -1,6 +1,8 @@
 import { Ribbons, type RibbonStyle } from '@ragnarok/engine'
 import { WIND_SPEED } from './particles'
 import { DISC_DRIVER_COLOR, DISC_PUTTER_COLOR } from './disc'
+import { BOLT_GREEN } from './effects'
+import { BOLT } from './rounds'
 import { PROJECTILE_AMV_BOMB, PROJECTILE_ROTARY, PROJECTILE_BALL, PROJECTILE_GOLF_BALL, PROJECTILE_BOMB, PROJECTILE_BULLET, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_EGG, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_SHELL, PROJECTILE_SMOKE } from '@/net/codec'
 
 /** A hot streak's sheath is this many times as wide as the streak, and this share as bright along its middle. */
@@ -41,6 +43,10 @@ const CANNON = glowing([
   { color: 0x7a7a78, colorEnd: 0xa4a4a0, alpha: 0.22, life: 0.9, width: 0.22, taper: 3, step: 2.5, wander: 0.4, drift: 1 },
   { color: 0xffe0a0, colorEnd: 0xff5a10, glow: 5, alpha: 1, life: 0.16, width: 0.24, trueWidth: 0.05, minPixels: 4, taper: 0.1, blend: 'additive', fog: false, step: 0.4 },
 ])
+/** An Ion's blaster bolt: a short, thick streak, white-green at its heart and green round it, and no smoke. */
+const BOLT_STREAK = glowing([
+  { color: 0xd8ffd0, colorEnd: BOLT_GREEN, glow: 9, alpha: 1, life: 0.06, width: 0.22, trueWidth: 0.12, minPixels: 5, taper: 0.1, blend: 'additive', fog: false, step: 0.4 },
+])
 const BULLET = glowing([
   { color: 0xfff6d0, colorEnd: 0xff8a20, glow: 7, alpha: 1, life: 0.1, width: 0.07, taper: 0.2, blend: 'additive', fog: false, step: 0.6 },
 ])
@@ -69,6 +75,7 @@ function stylesFor(kind: number): RibbonStyle[] {
   if (kind === PROJECTILE_SHELL || kind === PROJECTILE_HE || kind === PROJECTILE_MORTAR || kind === PROJECTILE_AMV_BOMB) return SHELL
   if (kind === PROJECTILE_CANNON || kind === PROJECTILE_CANNON_AP || kind === PROJECTILE_ROTARY) return CANNON
   if (kind === PROJECTILE_BULLET) return BULLET
+  if (kind === BOLT) return BOLT_STREAK
   if (kind === PROJECTILE_BOMB) return BOMB
   if (kind === PROJECTILE_BALL) return BALL
   if (kind === PROJECTILE_GOLF_BALL) return GOLF

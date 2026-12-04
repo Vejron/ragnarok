@@ -3,7 +3,7 @@
 
 use super::limbs::Planted;
 use super::water::smoothstep;
-use shared::vehicles::{BOOST_DRAIN, BOOST_FULL, BOOST_REFILL};
+use shared::vehicles::{BOOST_DRAIN, BOOST_FULL, BOOST_REFILL, Fighter};
 use super::*;
 
 /// Share of full engine force at `speed` for a top speed of `max`: all of it up to [`FULL_POWER`]
@@ -554,6 +554,81 @@ pub(crate) fn fly_drone(body: &mut RigidBody, controls: CarControls, floor: f32,
     turn.y = (shared::quant::wrap_angle(aim_yaw - facing) * DRONE_YAW_GAIN).clamp(-DRONE_YAW_RATE, DRONE_YAW_RATE);
     let current = body.angvel();
     body.set_angvel(current + (turn - current) * (DRONE_RESPONSE * dt).min(1.0), true);
+}
+
+/// How hard a space fighter coming down near the ground plans to slow, m/s², and the speed it touches
+/// down on its panels at, m/s: its sink is held to what it can still brake from before it lands.
+const FIGHTER_SETTLE: f32 = 5.0;
+const FIGHTER_TOUCHDOWN: f32 = 1.2;
+/// How many times firmer than along its nose a space fighter's engines hold its velocity across and up
+/// and down: it strafes, climbs and stops a sink crisply, and runs up to speed along its nose.
+const FIGHTER_SIDE_GRIP: f32 = 3.0;
+
+/// One tick of a space fighter (`Lift::Fighter`) with its engines running. W and S move the throttle
+/// (`throttle`, a share of full that stays where it is let go), and the engines push its velocity
+/// towards that share of `fighter.top_speed` along its nose, with A/D strafing across and jump and run
+/// climbing and sinking, as hard as `fighter.max_accel` lets them, on top of holding it up: it hovers
+/// with the throttle shut and never stalls. Its nose turns to where its pilot looks, and it banks into
+/// the turn. Coming down near the ground, its sink is held to what it can brake from in the room left,
+/// so it settles onto its panels. `stand` is how
+/// high its middle is over the ground when it stands there, metres. Everything is a function of the
+/// body's state, the throttle and the controls alone, so the client can replay it.
+pub(crate) fn fly_fighter(body: &mut RigidBody, fighter: &Fighter, controls: CarControls, throttle: &mut f32, stand: f32, floor: f32, dt: f32) {
+    *throttle = (*throttle + controls.throttle.clamp(-1.0, 1.0) * fighter.throttle_rate * dt).clamp(0.0, 1.0);
+    let rotation = *body.rotation();
+    let nose = rotation * Vector::new(0.0, 0.0, -1.0);
+    let up = rotation * Vector::Y;
+    let right = rotation * Vector::X;
+    let flat = Vector::new(nose.x, 0.0, nose.z);
+    // Straight up or down, strafing goes along its wings.
+    let across = if flat.length() > 1e-3 { flat.normalize().cross(Vector::Y) } else { Vector::new(right.x, 0.0, right.z).normalize_or_zero() };
+
+    let height = body.translation().y - floor;
+    let lift = controls.lift.clamp(-1.0, 1.0);
+    let room = (height - stand).max(0.0);
+    let sink = (2.0 * FIGHTER_SETTLE * room).sqrt().max(FIGHTER_TOUCHDOWN);
+    let climb = if lift > 0.0 { lift * fighter.climb_speed } else { (lift * fighter.climb_speed).max(-sink) };
+    let mut wanted = nose * (*throttle * fighter.top_speed) + across * (controls.steer.clamp(-1.0, 1.0) * fighter.strafe_speed) + Vector::Y * climb;
+    // Climbing fades out under the ceiling, and above it it sinks back.
+    let headroom = ((fighter.ceiling - height) / 20.0).clamp(-1.0, 1.0);
+    if wanted.y > 0.0 {
+        wanted.y *= headroom.max(0.0);
+    }
+    if headroom < 0.0 {
+        wanted.y = wanted.y.min(headroom * fighter.climb_speed);
+    }
+    let gap = wanted - body.linvel();
+    let ahead = nose * gap.dot(nose);
+    let mut push = ahead * fighter.grip + (gap - ahead) * (fighter.grip * FIGHTER_SIDE_GRIP);
+    let size = push.length();
+    if size > fighter.max_accel {
+        push *= fighter.max_accel / size;
+    }
+    // A force rather than an impulse: it is integrated together with gravity, so a hover is exact.
+    body.add_force((push + Vector::Y * CAR_GRAVITY) * body.mass(), true);
+
+    // The nose goes to the look: `skid`'s split of how far off it is into pitch and yaw (+ right).
+    let facing = (-nose.x).atan2(-nose.z);
+    let [aim_yaw, aim_pitch] = controls.aim.unwrap_or([facing, 0.0]);
+    let aim_pitch = aim_pitch.clamp(-fighter.max_pitch, fighter.max_pitch);
+    let target = Vector::new(-aim_yaw.sin() * aim_pitch.cos(), aim_pitch.sin(), -aim_yaw.cos() * aim_pitch.cos());
+    let local = rotation.inverse() * target;
+    let off = (-local.z).clamp(-1.0, 1.0).acos();
+    let lateral = local.x.hypot(local.y);
+    // Dead astern, it turns right rather than not at all.
+    let (side, above) = if lateral > 1e-3 { (local.x / lateral, local.y / lateral) } else { (1.0, 0.0) };
+    let pitch = (above * off * fighter.aim_gain).clamp(-1.0, 1.0);
+    let yaw = (side * off * fighter.aim_gain).clamp(-1.0, 1.0);
+    // It banks into the turn (+ right wing down), and levels its wings as it comes round; pointing
+    // straight up or down there are no wings to level.
+    let bank = (-right.y).atan2(up.y);
+    let wanted_bank = (yaw * fighter.yaw_rate * fighter.bank).clamp(-fighter.max_bank, fighter.max_bank);
+    let steep = ((nose.y.abs() - 0.92) / 0.07).clamp(0.0, 1.0);
+    let roll = ((wanted_bank - bank) * 3.0).clamp(-1.0, 1.0) * (1.0 - steep);
+    // + about X lifts the nose, + about Y turns left and + about Z lifts the right wing.
+    let turn = rotation * Vector::new(pitch * fighter.pitch_rate, -yaw * fighter.yaw_rate, -roll * fighter.roll_rate);
+    let current = body.angvel();
+    body.set_angvel(current + (turn - current) * (fighter.response * dt).min(1.0), true);
 }
 
 /// How a kind that always flies forward along its nose is flown: a loitering drone, or a guided missile.

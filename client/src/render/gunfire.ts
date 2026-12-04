@@ -83,6 +83,12 @@ export const BEAM: MuzzleProfile = {
   linger: 0, wisps: 0, heat: 0, light: { color: 0xffc060, intensity: 4, radius: 14, life: 0.09 },
 }
 
+/** An Ion's blasters, which fire light and not powder: no flame or smoke, only a green light thrown about (`Effects.blasterFlash` draws the flash). */
+export const BLASTER: MuzzleProfile = {
+  flash: 1.3, flame: 0, smoke: 0, puff: 0, tone: PALE, alpha: 0, hang: 0, brake: 0, sparks: 0, dust: 0,
+  linger: 0, wisps: 0, heat: 0, light: { color: 0x3cff50, intensity: 4, radius: 12, life: 0.08 },
+}
+
 /** Thin, pale smoke off smokeless powder. */
 const HAZE = [0xc4c2be, 0xb2b0ac, 0xa09e9a] as const
 

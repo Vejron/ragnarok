@@ -7,7 +7,7 @@ use sim::STANDING_Y;
 use shared::items::Falloff;
 use shared::mounts::{Dial, Show};
 use shared::vehicles::vehicle_def;
-use shared::protocol::{PROJECTILE_BULLET, KIND_HELI, KIND_HEN, KIND_MORTAR, KIND_TUPP, KIND_PAK, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER, WEAPON_MG};
+use shared::protocol::{PROJECTILE_BULLET, KIND_HELI, KIND_HEN, KIND_ION, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PAK, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER, WEAPON_MG};
 use shared::quant::to_mrad;
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
@@ -2015,4 +2015,57 @@ fn rounds_into_an_air_ambulances_tail_fan_shoot_it_away() {
     }
     assert_eq!(game.world.entities.of::<Vehicle>(target).parts[slot], 0, "the fan is gone");
     assert_eq!(game.world.entities.of::<Health>(target).hp, shared::protocol::vehicle_hp(shared::protocol::KIND_AIR_AMBULANCE), "and the airframe took none of it");
+}
+
+/// An Ion standing on its wings on the road, facing -Z, with a pilot in it looking along its nose.
+fn ion_crewed() -> (Game, u32, u32, u32) {
+    let mut game = game();
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_ION, [0.0, ION_PANEL_HALF[1] + 0.2, 40.0], 0.0);
+    let (pilot, _inbox) = join(&mut game);
+    seat(&mut game, pilot, vid, 0);
+    let mut seq = 0;
+    aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, 0, 90);
+    (game, pilot, vid, seq)
+}
+
+#[test]
+fn an_ions_blasters_take_turns_and_strike_what_is_where_they_cross_as_bolts() {
+    let (mut game, pilot, vid, mut seq) = ion_crewed();
+    let (victim, _inbox) = join(&mut game);
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    // Every gun is toed in to the same point on the centre line ahead.
+    let crossing = [0.0, 0.0, ION_GUN_PIVOTS[0][2] - ION_GUN_CONVERGE];
+    for pivot in ION_GUN_PIVOTS {
+        let way = super::toed_in(pivot, ION_GUN_CONVERGE);
+        let reaches = vec3::along(pivot, way, vec3::distance(pivot, crossing));
+        assert!(vec3::distance(reaches, crossing) < 1e-3, "the gun at {pivot:?} crosses at {reaches:?}");
+    }
+    game.world.entities.get_mut::<Player>(victim).unwrap().character.position = vec3::sub(pose.world_point(crossing), [0.0, 0.3, 0.0]);
+    let hp = game.world.entities.of::<Health>(vid).hp;
+
+    let hits = hold_watching(&mut game, pilot, &mut seq, pose.yaw(), BUTTON_FIRE, 30, WEAPON_BLASTER);
+    let expected = (30 / ION_GUN_COOLDOWN_TICKS) as u8;
+    let arms = shown(&game, vid, Show::Guns);
+    assert!(arms.shots.abs_diff(expected) <= 1, "{} bolts in half a second, expected about {expected}", arms.shots);
+    assert!(game.world.entities.of::<Health>(victim).hp < PLAYER_MAX_HP || game.world.entities.has::<crate::mechanics::Wounds>(victim), "the soldier ahead is hit");
+    assert!(!hits.is_empty() && hits.iter().all(|shot| shot.shooter == vid), "struck as the Ion's blaster: {hits:?}");
+    assert_eq!(game.world.entities.of::<Health>(vid).hp, hp, "its own bolts never hurt it");
+    assert!(game.seen(vid).unwrap().arms.is_some() && game.seen(vid).unwrap().turret.is_none(), "the snapshot shows its guns as a pilot's");
+}
+
+#[test]
+fn an_ions_blasters_jam_after_a_few_seconds_held_and_clear() {
+    let (mut game, pilot, vid, mut seq) = ion_crewed();
+    let mut jammed_at = None;
+    for tick in 0..60 * 8 {
+        aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, BUTTON_FIRE, 1);
+        if shown(&game, vid, Show::Guns).jammed {
+            jammed_at = Some(tick);
+            break;
+        }
+    }
+    let jammed_at = jammed_at.expect("the blasters jam");
+    assert!((60 * 3..60 * 5).contains(&jammed_at), "after about three and a half seconds: {jammed_at} ticks");
+    aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, 0, 60 * 4);
+    assert!(!shown(&game, vid, Show::Guns).jammed, "cool again");
 }

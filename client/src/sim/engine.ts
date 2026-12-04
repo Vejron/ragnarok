@@ -22,9 +22,10 @@ export type Engine = { name: 'none' } | Motor
  * - `rotor`: a helicopter's governed turbine, at nearly the same speed whatever the collective asks.
  * - `props`: a drone's four motors, working harder to climb and go.
  * - `flat`: flat out all the time (a loitering drone's two-stroke, a missile's motor).
+ * - `ion`: an Ion's ion engines, idling while it hovers and rising with the throttle its pilot sets and its speed.
  */
 export interface Motor {
-  name: 'gears' | 'cvt' | 'electric' | 'marine' | 'rotary' | 'rotor' | 'props' | 'flat'
+  name: 'gears' | 'cvt' | 'electric' | 'marine' | 'rotary' | 'rotor' | 'props' | 'flat' | 'ion'
   synth: SynthSpec
   /** Revs at idle and at the redline, rpm. */
   idle: number
@@ -207,6 +208,13 @@ export class Revs {
         load = 1
         break
       }
+      case 'ion': {
+        // Its throttle (`Steer.throttle`, 0..1) stays where it was set; a climb or a hard push works it harder.
+        const set = clamp(input.throttle)
+        target = idle + range * (0.25 * set + 0.75 * clamp(Math.abs(input.speed) / motor.top)) + range * 0.15 * clamp(Math.abs(input.climb) / 10)
+        load = clamp(0.35 + 0.65 * set + Math.abs(input.climb) / 15 + Math.abs(input.accel) / 30)
+        break
+      }
     }
     target = Math.min(target, redline)
     if (this.shifting > 0) {
@@ -217,7 +225,7 @@ export class Revs {
     const step = follow * dt
     this.rpm += clamp(target - this.rpm, -step * 1.3, step * (0.35 + 0.65 * Math.max(gas, 0.3)))
     // Held against the redline, the limiter cuts the sparks in a stutter.
-    if (gas > 0.6 && this.rpm >= redline * 0.985 && motor.name !== 'electric' && motor.name !== 'marine' && motor.name !== 'rotor' && motor.name !== 'flat') {
+    if (gas > 0.6 && this.rpm >= redline * 0.985 && motor.name !== 'electric' && motor.name !== 'marine' && motor.name !== 'rotor' && motor.name !== 'flat' && motor.name !== 'ion') {
       this.limiter += dt
       if (this.limiter % LIMITER_EVERY < LIMITER_CUT) {
         load = 0
@@ -329,8 +337,8 @@ export function mixOf(input: SoundInput, engine: Engine, revs: RevState): SoundM
       mix.squealHz = 1900
     }
   }
-  if (engine.name === 'rotary' && !input.grounded) {
-    // In the air the wind in the wires takes the place of the ground under the wheels.
+  if ((engine.name === 'rotary' || engine.name === 'ion') && !input.grounded) {
+    // In the air the wind in the wires (or past a fighter's panels) takes the place of the ground under the wheels.
     mix.ground = 0.6 * clamp(moving / engine.top) ** 1.5
     mix.groundHz = 250 + 30 * moving
     mix.grit = QUIET_GRIT

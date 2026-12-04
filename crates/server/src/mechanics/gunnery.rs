@@ -44,6 +44,14 @@ fn aim_from(pose: &CarPose, pivot: [f32; 3], yaw: f32, pitch: f32) -> ([f32; 3],
     (pose.world_point(pivot), pose.world_dir(local))
 }
 
+/// The way, in the hull frame, a gun at `pivot` points to cross the hull's centre line `range` metres
+/// ahead of it (`Aim::Converge`).
+pub(super) fn toed_in(pivot: [f32; 3], range: f32) -> [f32; 3] {
+    let way = [-pivot[0], -pivot[1], -range];
+    let length = vec3::length(way);
+    way.map(|v| v / length)
+}
+
 /// Where point `at` of a turret at `yaw` on a ring at `ring` is, in the hull frame.
 fn on_turret(ring: [f32; 3], [x, y, z]: [f32; 3], yaw: f32) -> [f32; 3] {
     let (sin, cos) = yaw.sin_cos();
@@ -311,7 +319,7 @@ pub(super) fn angles([x, y, z]: [f32; 3]) -> (f32, f32) {
 fn turn(mount: &mut Mount, aim: Aim, input: &InputFrame, want: [f32; 3], pose: &CarPose, turret_yaw: f32, dt: f32) {
     let (yaw, pitch) = angles(pose.local_dir(want));
     match aim {
-        Aim::Fixed => {}
+        Aim::Fixed | Aim::Converge { .. } => {}
         Aim::Turret { slew, pitch: (min, max), pitch_slew } => {
             mount.yaw = follow(mount.yaw, yaw, slew * dt);
             mount.pitch = step_toward(mount.pitch, pitch.clamp(min, max), pitch_slew * dt);
@@ -363,7 +371,13 @@ fn turn(mount: &mut Mount, aim: Aim, input: &InputFrame, want: [f32; 3], pose: &
 /// when nothing could go.
 fn shoot(world: &mut World, vid: u32, def: &MountDef, mount: &Mount, occupant: u32, pose: &CarPose, turret_yaw: f32) -> Option<[f32; 3]> {
     let (origin, dir) = match def.muzzle {
-        Muzzle::One(_) | Muzzle::Turns(_) => aim_from(pose, pivot(def.muzzle, mount, turret_yaw), mount.yaw, mount.pitch),
+        Muzzle::One(_) | Muzzle::Turns(_) => {
+            let at = pivot(def.muzzle, mount, turret_yaw);
+            match def.aim {
+                Aim::Converge { at: range } => (pose.world_point(at), pose.world_dir(toed_in(at, range))),
+                _ => aim_from(pose, at, mount.yaw, mount.pitch),
+            }
+        }
         Muzzle::Twin { pivot, x, drop } => {
             let (_, dir) = aim_from(pose, pivot, mount.yaw, mount.pitch);
             // One barrel either side, taking turns: the offset turns with the mount (yaw) and the

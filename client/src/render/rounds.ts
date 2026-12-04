@@ -24,7 +24,15 @@ interface Round {
   flown: number
   /** It stops on something solid, and sparks there. */
   hit: boolean
+  /** How it is drawn: `PROJECTILE_BULLET`, or `BOLT`. */
+  kind: number
 }
+
+/**
+ * Not a `PROJECTILE_*` the server sends: how the client draws an Ion's blaster bolt, which the server
+ * flies as a mounted gun's round. `Rockets` and `ProjectileTrails` draw it green.
+ */
+export const BOLT = 200
 
 /** Where a round from `from` heading along the unit `direction` is `t` seconds on. */
 function arcAt(from: readonly number[], direction: readonly number[], t: number): [number, number, number] {
@@ -63,23 +71,26 @@ export class Rounds {
   private readonly live = new Map<number, Round>()
   private next = FIRST_ID
 
-  constructor(private readonly models: Rockets, private readonly trails: ProjectileTrails, private readonly spark: (at: V) => void) {}
+  constructor(private readonly models: Rockets, private readonly trails: ProjectileTrails, private readonly spark: (at: V, kind: number) => void) {}
 
-  /** A round from `from` along the unit `direction`, for `time` seconds, sparking at the end if it `hit` something. */
-  fire(from: V, direction: V, time: number, hit: boolean) {
+  /**
+   * A round from `from` along the unit `direction`, for `time` seconds, sparking at the end if it `hit`
+   * something. `kind` is how it is drawn: a bullet, or an Ion's green bolt (`BOLT`).
+   */
+  fire(from: V, direction: V, time: number, hit: boolean, kind = PROJECTILE_BULLET) {
     if (time <= 0) return
     const id = this.next
     this.next = this.next <= -0x7fffffff ? FIRST_ID : this.next - 1
-    this.live.set(id, { from: [from.x, from.y, from.z], direction: [direction.x, direction.y, direction.z], time, flown: 0, hit })
+    this.live.set(id, { from: [from.x, from.y, from.z], direction: [direction.x, direction.y, direction.z], time, flown: 0, hit, kind })
     // The ribbon starts at the muzzle, so it grows out of the barrel.
-    this.trails.follow('m', id, PROJECTILE_BULLET, from.x, from.y, from.z)
+    this.trails.follow('m', id, kind, from.x, from.y, from.z)
   }
 
   /**
    * The server says a round hit at `at`: the live round whose arc passes closest to it, within a metre,
-   * stops there and sparks on arrival. With none, it sparks now.
+   * stops there and sparks on arrival. With none, it sparks now, as a round of `kind` does.
    */
-  struck(at: V) {
+  struck(at: V, kind = PROJECTILE_BULLET) {
     let best: Round | null = null
     let bestMiss = 1
     let bestTime = 0
@@ -101,7 +112,7 @@ export class Rounds {
     if (best) {
       best.time = Math.max(bestTime, best.flown)
       best.hit = true
-    } else this.spark(at)
+    } else this.spark(at, kind)
   }
 
   update(dt: number) {
@@ -109,17 +120,17 @@ export class Rounds {
       round.flown = Math.min(round.time, round.flown + dt)
       const at = arcAt(round.from, round.direction, round.flown)
       if (round.flown >= round.time) {
-        this.trails.follow('m', id, PROJECTILE_BULLET, ...at)
+        this.trails.follow('m', id, round.kind, ...at)
         this.trails.end('m', id)
         this.models.remove(id)
         this.live.delete(id)
-        if (round.hit) this.spark({ x: at[0], y: at[1], z: at[2] })
+        if (round.hit) this.spark({ x: at[0], y: at[1], z: at[2] }, round.kind)
         continue
       }
       const [dx, dy, dz] = round.direction
       const heading: [number, number, number] = [dx * BULLET_SPEED, dy * BULLET_SPEED - FALL * round.flown, dz * BULLET_SPEED]
-      this.models.place(id, PROJECTILE_BULLET, at, heading)
-      this.trails.follow('m', id, PROJECTILE_BULLET, ...at)
+      this.models.place(id, round.kind, at, heading)
+      this.trails.follow('m', id, round.kind, ...at)
     }
   }
 

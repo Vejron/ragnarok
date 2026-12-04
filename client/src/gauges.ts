@@ -44,11 +44,10 @@ export function pilotSights(camera: { project(point: Vector3): unknown }, plane:
     if (!camera.project(point)) return null
     return [clamp01((point.x + 1) / 2), clamp01((1 - point.y) / 2)]
   }
-  const { origin, direction } = plane.forwardGun(0)
   const flat = Math.cos(pitch)
   const wanted = new Vector3(-Math.sin(yaw) * flat, Math.sin(pitch), -Math.cos(yaw) * flat)
   return {
-    nose: toScreen(origin.clone().addScaledVector(direction, 150)),
+    nose: toScreen(plane.gunsPoint()),
     aim: toScreen(new Vector3().copy(plane.root.position).addScaledVector(wanted, 150)),
   }
 }

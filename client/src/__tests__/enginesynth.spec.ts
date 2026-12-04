@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EngineSynth, type SynthSpec } from '@/sound/enginesynth'
 import { GritSynth } from '@/sound/gritsynth'
-import { DIESEL_FOUR, METEOR_V12, PETROL_V8, ROCKET, TURBOSHAFT, TWO_STROKE_TWIN } from '@/kinds/engines'
+import { DIESEL_FOUR, ION_ENGINES, METEOR_V12, PETROL_V8, ROCKET, TURBOSHAFT, TWO_STROKE_TWIN } from '@/kinds/engines'
 
 const RATE = 48000
 
@@ -86,7 +86,7 @@ describe('EngineSynth', () => {
   })
 
   it('never clips or breaks, from standstill to past the redline, on and off the throttle', () => {
-    for (const [spec, redline] of [[METEOR_V12, 2550], [PETROL_V8, 7200], [TWO_STROKE_TWIN, 8200], [TURBOSHAFT, 30000], [ROCKET, 6000]] as const) {
+    for (const [spec, redline] of [[METEOR_V12, 2550], [PETROL_V8, 7200], [TWO_STROKE_TWIN, 8200], [TURBOSHAFT, 30000], [ROCKET, 6000], [ION_ENGINES, 2600]] as const) {
       for (const rpm of [0, redline * 0.3, redline * 1.2])
         for (const load of [0, 1]) {
           const x = render(spec, redline, rpm, load, 0.1)
@@ -95,6 +95,17 @@ describe('EngineSynth', () => {
     }
     // Stopped, it is silent.
     expect(rms(render(METEOR_V12, 2550, 0, 0, 0.1))).toBeLessThan(1e-3)
+  })
+
+  it('howls for an Ion: higher and louder as it is pushed, and gone without its howl', () => {
+    const idle = render(ION_ENGINES, 2600, 900, 0.35)
+    const flat = render(ION_ENGINES, 2600, 2600, 1)
+    expect(rms(flat)).toBeGreaterThan(rms(idle) * 1.5)
+    // The howl sings at eight times the crank's turns, wavering a little about it.
+    const expected = RATE / ((2600 / 60) * 8)
+    expect(Math.abs(period(flat, Math.round(expected * 0.8), Math.round(expected * 1.2)) - expected) / expected).toBeLessThan(0.06)
+    // The howl is most of what is heard: far louder than the turbine's whine and rush under it.
+    expect(rms(flat)).toBeGreaterThan(rms(render({ ...ION_ENGINES, howl: undefined }, 2600, 2600, 1)) * 1.5)
   })
 
   it('pops on the overrun when its pipe crackles', () => {

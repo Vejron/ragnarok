@@ -1,7 +1,7 @@
 use shared::vec3;
 use super::*;
 use shared::consts::TICK_DT;
-use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
+use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 
 fn flat() -> WorldFile {
@@ -4027,4 +4027,119 @@ fn a_walker_with_a_leg_shot_away_topples() {
 }
 
 
+
+
+/// Where a pose's nose points, a unit vector.
+fn nose(pose: &CarPose) -> [f32; 3] {
+    let [x, y, z, w] = pose.rotation;
+    [-2.0 * (x * z + w * y), -2.0 * (y * z - w * x), -(1.0 - 2.0 * (x * x + y * y))]
+}
+
+/// An Ion over the airfield at 60 m, still, its throttle shut.
+fn with_ion() -> Physics {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.add_car(1, KIND_ION, [0.0, 60.0, 0.0], 0.0);
+    physics
+}
+
+/// An Ion's pilot looking `look` (yaw, pitch) with W (`throttle` 1) or S (-1) held.
+fn ion_pilot(throttle: f32, look: [f32; 2]) -> CarControls {
+    CarControls { throttle, aim: Some(look), ..PILOTED }
+}
+
+#[test]
+fn an_ion_hovers_in_place_with_its_throttle_shut() {
+    let mut physics = with_ion();
+    let pose = run(&mut physics, ion_pilot(0.0, [0.0, 0.0]), 60 * 5);
+    assert!(vec3::length(pose.velocity) < 0.1, "it hangs still: {pose:?}");
+    assert!((pose.position[1] - 60.0).abs() < 0.5 && pose.position[0].abs() < 0.1 && pose.position[2].abs() < 0.1, "where it was: {pose:?}");
+}
+
+#[test]
+fn an_ions_throttle_stays_where_it_is_let_go() {
+    let mut physics = with_ion();
+    // Held for a second, from shut, it opens to half.
+    run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60);
+    let half = physics.car_throttle(1).unwrap();
+    assert!((half - ION_THROTTLE_RATE).abs() < 0.02, "half open: {half}");
+    let pose = run(&mut physics, ion_pilot(0.0, [0.0, 0.0]), 60 * 4);
+    assert!((physics.car_throttle(1).unwrap() - half).abs() < 1e-6, "let go, it stays");
+    assert!((-pose.velocity[2] - half * ION_TOP_SPEED).abs() < 1.5, "and flies at that share of its top speed: {pose:?}");
+}
+
+#[test]
+fn an_ion_reaches_its_top_speed_and_no_faster() {
+    let mut physics = with_ion();
+    let pose = run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60 * 8);
+    assert!((speed(&pose) - ION_TOP_SPEED).abs() < 1.0, "flat out: {}", speed(&pose));
+    assert!((pose.position[1] - 60.0).abs() < 2.0, "level: {pose:?}");
+}
+
+#[test]
+fn an_ion_points_its_nose_at_the_look_and_flies_there() {
+    let mut physics = with_ion();
+    // Half a turn round to the left and up 30 degrees: it comes round and climbs away along its nose.
+    let look = [2.5, 0.4];
+    let pose = run(&mut physics, ion_pilot(1.0, look), 60 * 4);
+    assert!(shared::quant::wrap_angle(yaw(&pose) - look[0]).abs() < 0.08, "faces the look: {}", yaw(&pose));
+    let pitch = nose(&pose)[1].asin();
+    assert!((pitch - look[1]).abs() < 0.08, "nose up as far as the look: {pitch}");
+    let along = vec3::dot(pose.velocity, nose(&pose)) / speed(&pose);
+    assert!(along > 0.98, "flying along its nose: {pose:?}");
+    assert!(pose.position[1] > 75.0, "and climbing: {pose:?}");
+}
+
+#[test]
+fn an_ion_banks_into_a_turn_and_levels_its_wings_after() {
+    let mut physics = with_ion();
+    run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60 * 3);
+    // A quarter turn to the right: the right wing goes down.
+    let early = run(&mut physics, ion_pilot(0.0, [-std::f32::consts::FRAC_PI_2, 0.0]), 20);
+    let [x, y, z, w] = early.rotation;
+    let right_y = 2.0 * (x * y + w * z);
+    assert!(right_y < -0.3, "banked into the turn: {right_y}");
+    let pose = run(&mut physics, ion_pilot(0.0, [-std::f32::consts::FRAC_PI_2, 0.0]), 60 * 3);
+    assert!(pose.up_y > 0.99, "and level again: {pose:?}");
+}
+
+#[test]
+fn an_ion_strafes_and_climbs_straight_up() {
+    let mut physics = with_ion();
+    let pose = run(&mut physics, CarControls { steer: 1.0, aim: Some([0.0, 0.0]), ..PILOTED }, 60 * 3);
+    assert!(pose.position[0] > 30.0 && pose.position[2].abs() < 1.0, "slid right: {pose:?}");
+    assert!(yaw(&pose).abs() < 0.02, "still facing ahead: {}", yaw(&pose));
+    let pose = run(&mut physics, CarControls { lift: 1.0, aim: Some([0.0, 0.0]), ..PILOTED }, 60 * 3);
+    assert!((pose.velocity[1] - ION_CLIMB_SPEED).abs() < 0.5, "climbs: {pose:?}");
+}
+
+#[test]
+fn an_ion_settles_gently_and_level_onto_its_wings() {
+    let mut physics = with_ion();
+    let sinking = CarControls { lift: -1.0, aim: Some([0.0, 0.0]), ..PILOTED };
+    // How fast it was coming down as its wings met the ground.
+    let mut touchdown = None;
+    for _ in 0..60 * 20 {
+        let before = physics.car_pose(1).unwrap();
+        physics.drive_car(1, sinking, TICK_DT);
+        physics.step_cars(TICK_DT);
+        if touchdown.is_none() && physics.car_pose(1).unwrap().position[1] < ION_PANEL_HALF[1] + 0.05 {
+            touchdown = Some(-before.velocity[1]);
+        }
+    }
+    let pose = physics.car_pose(1).unwrap();
+    assert!((pose.position[1] - ION_PANEL_HALF[1]).abs() < 0.15, "stands on its wings: {pose:?}");
+    assert!(pose.up_y > 0.99, "level, not tipped onto its blades: {pose:?}");
+    let touchdown = touchdown.expect("it came down");
+    assert!(touchdown < shared::vehicles::vehicle_def(KIND_ION).body.belly, "touching down slower than it takes harm: {touchdown}");
+}
+
+#[test]
+fn an_empty_ion_falls_and_its_throttle_shuts() {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.add_car(1, KIND_ION, [0.0, 8.0, 0.0], 0.0);
+    run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 30);
+    let pose = run(&mut physics, CarControls::IDLE, 60 * 6);
+    assert!(pose.position[1] < ION_PANEL_HALF[1] + 0.2, "it fell: {pose:?}");
+    assert_eq!(physics.car_throttle(1), Some(0.0));
+}
 

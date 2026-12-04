@@ -81,3 +81,17 @@ export const OUTBOARD: SynthSpec = { ...NONE, cylinders: 3, stroke: 2, imbalance
 
 /** The Stridsbåt 90's two V8 diesels, sixteen cylinders between them, and the roar of their waterjets. */
 export const TWIN_DIESEL_JETS: SynthSpec = { ...DIESEL_V8, cylinders: 16, imbalance: 0.3, knock: 0.4, pipe: 2, body: 220, whine: 0.2, whineRatio: 25, roar: 0.35, roarHz: 1200 }
+
+/**
+ * An Ion's twin ion engines: a turbine's whine and rush under a howl that screams as it goes by, two
+ * voices a semitone apart grinding through a hoarse, open formant, wavering as it goes.
+ */
+export const ION_ENGINES: SynthSpec = {
+  ...NONE,
+  whine: 0.25,
+  whineRatio: 60,
+  roar: 0.25,
+  roarHz: 1800,
+  gain: 2.6,
+  howl: { level: 1, ratio: 8, detune: 1.06, formants: [900, 2300], q: 5, breath: 0.35, waver: 5.5, depth: 0.012 },
+}

@@ -63,7 +63,7 @@ import { TrajectoryView } from './render/trajectory'
 import { MortarArc } from './render/mortar-arc'
 import { ProjectileTrails } from './render/trails'
 import { Rockets } from './render/rockets'
-import { Rounds } from './render/rounds'
+import { BOLT, Rounds } from './render/rounds'
 import { Flinch } from './render/flinch'
 import { HullMarks } from './render/hullmarks'
 import { Callouts } from './callouts'
@@ -250,7 +250,7 @@ const ROOM_ARM_EASE = 4
 const VR_DUCK = 0.25
 
 /** Seats that steer something along, which get a speedometer. */
-const MOVERS: ReadonlySet<SeatView['role']> = new Set(['driver', 'tankDriver', 'stunt', 'sled', 'helm', 'pilot', 'airPilot', 'policePilot', 'aviator', 'walker', 'titan', 'hen', 'tupp', 'strv', 'drone', 'loiter', 'captain', 'missile', 'coxswain'] as const)
+const MOVERS: ReadonlySet<SeatView['role']> = new Set(['driver', 'tankDriver', 'stunt', 'sled', 'helm', 'pilot', 'airPilot', 'policePilot', 'aviator', 'fighter', 'walker', 'titan', 'hen', 'tupp', 'strv', 'drone', 'loiter', 'captain', 'missile', 'coxswain'] as const)
 
 /** What the local player is up to this frame: worked out once, read by the stages of the frame. */
 interface Moment {
@@ -401,7 +401,7 @@ export class Game {
   /** Ribbons behind rockets, shells and bullets in flight. */
   private readonly trails = new ProjectileTrails()
   /** A plane's machine gun rounds in flight, drawn as bullets. */
-  private readonly rounds = new Rounds(this.rocketModels, this.trails, (at) => this.effects.pelletStrike(at))
+  private readonly rounds = new Rounds(this.rocketModels, this.trails, (at, kind) => (kind === BOLT ? this.effects.blasterStrike(at) : this.effects.pelletStrike(at)))
   /** Dents, scorches, holes and gouges where rounds struck armoured vehicles, drawn as the scene's scars. */
   private readonly hullMarks: HullMarks
   /** Vehicles rocking from the rounds that strike them, as drawn. */
@@ -1200,7 +1200,7 @@ export class Game {
   private tick() {
     // Dead or seated, nobody is crouched or lying down: respawning or stepping out starts on their feet.
     this.input.seated = this.seat !== null
-    this.input.bombsight = this.seat !== null && this.seat.index >= 0 && seatView(this.seat.kind, this.seat.index).rig.name === 'aviator'
+    this.input.bombsight = this.seat !== null && this.seat.index >= 0 && seatView(this.seat.kind, this.seat.index).arc === 'bombs'
     if (this.seat || !this.player.alive) this.input.standUp()
     const sample = this.input.sample()
     this.crouching = (sample.buttons & BUTTON_CROUCH) !== 0
@@ -1490,6 +1490,7 @@ export class Game {
     const moment = this.momentOf(now, dt, renderTick, seat, view)
     this.poseLocal(moment)
     this.aimCamera(moment)
+    if (import.meta.env.DEV) this.checkCamera(moment)
     t = lap('frame.entities', t)
     // Streaming follows what the camera is on: the car when seated, else the soldier.
     const { ride, position } = moment
@@ -1774,6 +1775,22 @@ export class Game {
     return { arm: Math.min(distance, this.roomArmNow), shoulder }
   }
 
+  private cameraReported = false
+
+  /** In development, says once what the camera was placed from when it lands somewhere not finite. */
+  private checkCamera({ seat, view, ride, position, local, lookYaw, lookPitch, distance, sitting, reading, firstPerson, scoped }: Moment) {
+    const at = this.scene.camera.position
+    if (this.cameraReported || [at.x, at.y, at.z].every(Number.isFinite)) return
+    this.cameraReported = true
+    console.warn('the camera was placed somewhere not finite', JSON.stringify({
+      camera: [at.x, at.y, at.z], position, previous: this.predictor?.previous.position, state: local.position, accumulator: this.accumulator,
+      lookYaw, lookPitch, inputYaw: this.input.yaw, inputPitch: this.input.pitch, seat, rig: view?.rig.name, ride: ride && [ride.x, ride.y, ride.z, ride.yaw],
+      distance, sitting, reading, firstPerson, scoped, alive: this.player.alive, localId: this.localId, roomArm: this.roomArmNow, sway: this.sway,
+      muzzle: this.avatars.local().muzzle()?.toArray(),
+    // NaN would print as null: spell it out.
+    }, (_, v: unknown) => (typeof v === 'number' && !Number.isFinite(v) ? String(v) : v)))
+  }
+
   /** Puts the camera where this frame wants it. */
   private aimCamera({ now, dt, seat, view, ride, position, distance, sighted, scoped, aiming, lookYaw, lookPitch, sitting, reading, firstPerson }: Moment) {
     // The climb of the last shots reaches the aim: it shows from the next frame, and the next input sent carries it.
@@ -1825,7 +1842,8 @@ export class Game {
     const forward = SIGHT_FORWARD.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch))
     const up = SIGHT_UP.set(Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), Math.cos(yaw) * Math.sin(pitch))
     const sights = this.avatars.local().sightEye(forward, up, SIGHT_EYE)
-    if (!sights) return { eye, yaw, pitch }
+    // Until the soldier has been posed (the first frames online), the sights have no place: the eye is the view.
+    if (!sights || !Number.isFinite(sights.at.x + sights.at.y + sights.at.z)) return { eye, yaw, pitch }
     const t = sights.share * sights.share * (3 - 2 * sights.share)
     const at: Vec3 = [eye[0] + (sights.at.x - eye[0]) * t, eye[1] + (sights.at.y - eye[1]) * t, eye[2] + (sights.at.z - eye[2]) * t]
     const reach = this.motor?.castRay(eye, [forward.x, forward.y, forward.z], SIGHT_CONVERGE)?.t ?? SIGHT_CONVERGE

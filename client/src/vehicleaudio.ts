@@ -546,6 +546,8 @@ export class VehicleSounds {
   private readonly scrapes = new Map<number, number>()
   private readonly shots: number[] = []
   private listener: Vec3 = [0, 0, 0]
+  /** Whether a listener put somewhere not finite has been reported. */
+  private warnedListener = false
   private listenerVelocity: Vec3 = [0, 0, 0]
 
   /** `context` replaces the shared one, for tests. */
@@ -590,6 +592,13 @@ export class VehicleSounds {
 
   /** Where the camera is and which way it looks, and how fast the listener moves (for Doppler). */
   setListener(position: Vec3, forward: Vec3, velocity: Vec3 = [0, 0, 0]) {
+    // An AudioParam throws on a value that is not finite, which would stop the frame: a camera that lost
+    // its place for a frame keeps the ears where they were, and says so once.
+    if (![...position, ...forward].every(Number.isFinite)) {
+      if (!this.warnedListener) console.warn('the listener was put somewhere not finite; kept where it was', { position, forward }, new Error().stack)
+      this.warnedListener = true
+      return
+    }
     this.listener = position
     this.listenerVelocity = velocity
     // The listener is shared with voice chat, so it must move even before any vehicle has sounded.
@@ -1408,7 +1417,26 @@ export class VehicleSounds {
     })
   }
 
-  /** A blaster bolt: a bright zap that falls steeply in pitch, with a crack at the front and a low thrum. */
+  /**
+   * A blaster bolt leaving one of an Ion's wing points: a bright zap that falls steeply in pitch, a second voice an
+   * octave down chasing it, with a crack at the front and a low thrum under it.
+   */
+  blaster(at: Vec3) {
+    this.emit(
+      at,
+      0.35,
+      (ctx, out, t) => {
+        VehicleSounds.ping(ctx, out, t, 'sawtooth', 1900, 170, 0.2, 0.32)
+        VehicleSounds.ping(ctx, out, t, 'square', 950, 95, 0.22, 0.16, 0.008)
+        VehicleSounds.ping(ctx, out, t, 'sine', 3800, 600, 0.08, 0.2)
+        VehicleSounds.burst(ctx, out, t, 'highpass', 5000, 3000, 0.03, 0.3)
+        VehicleSounds.ping(ctx, out, t, 'sine', 110, 55, 0.18, 0.35)
+      },
+      0,
+      GUN_REACH,
+    )
+  }
+
   /** A sound that can be cut off: `stop` fades it out in a moment. */
   private voice(at: Vec3 | null, life: number, build: (ctx: BaseAudioContext, out: AudioNode, t: number) => void) {
     let stop = () => {}

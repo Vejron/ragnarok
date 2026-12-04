@@ -48,9 +48,10 @@ pub use crate::vehicles::police_car::*;
 pub use crate::vehicles::ambulance::*;
 pub use crate::vehicles::police_van::*;
 pub use crate::vehicles::police_heli::*;
+pub use crate::vehicles::ion::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 112;
+pub const PROTOCOL_VERSION: u8 = 113;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -195,6 +196,9 @@ pub const KIND_SCANNER: u8 = 57;
 /// The police helicopter: a Huey in police white and blue, with a pilot and a door gunner on a heavy
 /// machine gun in the right-hand door, a searchlight, and beacons and a siren the pilot switches.
 pub const KIND_POLICE_HELI: u8 = 58;
+/// The Ion: a one-seat space fighter, a ball cockpit hung between two big flat wing panels, that
+/// hovers, strafes and flies its nose to where its pilot looks, firing green blaster bolts.
+pub const KIND_ION: u8 = 59;
 
 /// Fixed simulation rate, in ticks per second.
 pub const TICK_RATE: u32 = 60;

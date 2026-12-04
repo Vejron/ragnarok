@@ -2,6 +2,7 @@ import { Group, Material, Mesh, boxGeometry, cylinderGeometry, sphereGeometry, V
 import { toonMaterial } from './toon'
 import { buildDisc, discBank, turned } from './disc'
 import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER } from '@/sim/items'
+import { BOLT } from './rounds'
 
 /** `PROJECTILE_GRENADE`, `PROJECTILE_SHELL` and `PROJECTILE_CANNON` in codec.ts. */
 const GRENADE = 1
@@ -96,6 +97,9 @@ export class Rockets {
   /** A gun's round: a thin white-hot core; its streak is a ribbon (`trails.ts`). */
   private readonly bullet = cylinderGeometry(0.014, 0.014, 1.2, 5)
   private readonly bulletMaterial = new Material({ color: 0xfff6dc, lit: false, fog: false })
+  /** An Ion's blaster bolt: a rod of green light a couple of metres long; its glow is a ribbon (`trails.ts`). */
+  private readonly bolt = cylinderGeometry(0.07, 0.07, 2.2, 6)
+  private readonly boltMaterial = new Material({ color: 0x9cff9c, lit: false, fog: false })
   private readonly ball = sphereGeometry(0.1, 10, 8)
   /** A plane's bomb: a dark finned body that noses over as it falls. */
   private readonly bomb = cylinderGeometry(0.075, 0.05, 0.6, 8)
@@ -156,6 +160,8 @@ export class Rockets {
         }
       } else if (kind === BULLET) {
         mesh = new Mesh(this.bullet, this.bulletMaterial)
+      } else if (kind === BOLT) {
+        mesh = new Mesh(this.bolt, this.boltMaterial)
       } else if (kind === CANNON || kind === CANNON_AP) {
         mesh = new Mesh(this.smallSlug, this.slugMaterial)
       } else if (kind === SHELL || kind === HE || kind === MORTAR || kind === AMV_BOMB || kind === ROTARY) {

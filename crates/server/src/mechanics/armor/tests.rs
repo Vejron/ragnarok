@@ -4,7 +4,7 @@ use crate::entities::Health;
 use super::super::projectiles::Flying;
 use shared::armor::{Part, PenKind};
 use crate::game::{Command, Game, Seat};
-use shared::protocol::{KIND_HELI, KIND_JEEP, KIND_PAK, KIND_WALKER, KIND_PLANE, KIND_STRF, KIND_STRV, PROJECTILE_SHELL, WEAPON_SHELL};
+use shared::protocol::{KIND_HELI, KIND_ION, KIND_JEEP, KIND_PAK, KIND_WALKER, KIND_PLANE, KIND_STRF, KIND_STRV, PROJECTILE_SHELL, WEAPON_SHELL};
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
@@ -926,4 +926,34 @@ fn rifle_rounds_into_a_technicals_gun_break_it_but_a_revolvers_do_not() {
         rifle_at(&mut game, vid, receiver, [-1.0, 0.0, 0.0]);
     }
     assert!(part_gone(&game.world, vid, Part::Breech), "two rifle rounds break it: {}", part(&game, vid, Part::Breech));
+}
+
+#[test]
+fn rounds_meet_an_ions_ball_and_wings_and_pass_between_them() {
+    let mut game = game();
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_ION, [0.0, ION_PANEL_HALF[1] + 0.2, 60.0], 0.0);
+    for _ in 0..90 {
+        game.step();
+    }
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    // A level round from `local` in the hull frame along `dir`: whether it meets the Ion.
+    let meets = |local: [f32; 3], dir: [f32; 3]| {
+        let from = pose.world_point(local);
+        game.world.physics.cast_ray_hit(from, pose.world_dir(dir), 40.0, 0).is_some_and(|(_, hit)| hit == Some(vid))
+    };
+    assert!(meets([0.0, 0.0, -20.0], [0.0, 0.0, 1.0]), "head on, the ball");
+    assert!(meets([ION_PANEL_X, 1.8, -20.0], [0.0, 0.0, 1.0]), "head on, high on a wing's brace");
+    assert!(meets([ION_BLADE_X, -0.8, -20.0], [0.0, 0.0, 1.0]), "head on, a lower blade");
+    assert!(!meets([1.5, 0.9, -20.0], [0.0, 0.0, 1.0]), "between the ball and a wing, over the pylon, it passes");
+    assert!(meets([-20.0, 0.0, 0.0], [1.0, 0.0, 0.0]), "from the side, the wing");
+}
+
+#[test]
+fn a_few_rifle_rounds_through_an_ions_window_hurt_its_pilot() {
+    let mut game = game();
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_ION, [0.0, ION_PANEL_HALF[1] + 0.2, 60.0], 0.0);
+    let pilot = seat(&mut game, vid, 0);
+    let full = game.world.entities.of::<Health>(pilot).hp;
+    gun_at(&mut game, shared::items::ITEM_SNIPER, vid, [0.0, 0.1, -0.2], [0.0, 0.0, -1.0]);
+    assert!(game.world.entities.get::<Health>(pilot).is_none_or(|health| health.hp < full), "its thin skin stops nothing");
 }

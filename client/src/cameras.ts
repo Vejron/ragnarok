@@ -166,7 +166,8 @@ export class Cameras {
     if (fpv?.belly && aimHeld && !this.wasAimHeld) this.loiterCam = this.loiterCam === 'forward' ? 'down' : 'forward'
     this.wasAimHeld = aimHeld
     if (fpv) return fpv.belly && this.loiterCam === 'down' ? 'down' : 'fpv'
-    if (seat?.rig.name === 'aviator' && aimHeld) return 'down'
+    // A plane with a bomb rack looks down its bomb sight; an Ion has none.
+    if (seat?.rig.name === 'aviator' && seat.arc === 'bombs' && aimHeld) return 'down'
     return sighted ? 'sight' : scoped ? 'scope' : aiming ? 'aim' : 'none'
   }
 
@@ -327,7 +328,7 @@ export class Cameras {
       },
       frame: (c) => {
         const { ride, model, motion, dt } = c
-        if (c.aimHeld) {
+        if (c.aimHeld && c.seat.arc === 'bombs') {
           if (!this.bombsighting) {
             // It opens tilted onto where a bomb let go now lands: it falls for √(2h/g) and carries the plane's speed.
             const height = Math.max(1, ride.y - this.scene.groundAt(ride.x, ride.z))

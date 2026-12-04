@@ -50,6 +50,7 @@ const KINDS: &[(u8, &str, &str, Option<&str>)] = &[
     (KIND_POLICE_HELI, "police_heli", "Aircraft", Some("police_heli")),
     (KIND_PLANE, "plane", "Aircraft", Some("plane")),
     (KIND_SEAPLANE, "seaplane", "Aircraft", Some("seaplane")),
+    (KIND_ION, "ion", "Aircraft", Some("ion")),
     (KIND_CB90, "cb90", "Boats", Some("cb90")),
     (KIND_RAFT, "raft", "Boats", None),
     (KIND_SHIP, "ship", "Boats", None),
@@ -98,6 +99,7 @@ fn weapon_name(weapon: u8) -> &'static str {
         WEAPON_MG => "Machine gun",
         WEAPON_AUTOCANNON => "Autocannon",
         WEAPON_LASER => "Laser",
+        WEAPON_BLASTER => "Blaster",
         WEAPON_ROTARY => "Rotary cannon",
         WEAPON_SHELL => "Gun",
         WEAPON_ROCKET => "Rockets",
@@ -152,6 +154,7 @@ fn aim(aim: Aim) -> Value {
     let pitch = |(low, high): (f32, f32)| json!([degrees(low), degrees(high)]);
     match aim {
         Aim::Fixed => json!({ "type": "fixed" }),
+        Aim::Converge { at } => json!({ "type": "converge", "at": at }),
         Aim::Turret { slew, pitch: p, pitch_slew } => json!({ "type": "turret", "slew": degrees(slew), "pitch": pitch(p), "pitchSlew": degrees(pitch_slew) }),
         Aim::Bore { pitch: p, slew } => json!({ "type": "bore", "pitch": pitch(p), "pitchSlew": degrees(slew) }),
         Aim::Mount { centre, yaw_limit, pitch: p, slew } => json!({ "type": "mount", "centre": degrees(centre), "yawLimit": yaw_limit.map(degrees), "pitch": pitch(p), "slew": degrees(slew) }),
@@ -246,6 +249,7 @@ fn lift(def: &VehicleDef) -> &'static str {
         Lift::Dive => "Submarine",
         Lift::Boat(_) => "Hull (boat)",
         Lift::Missile => "Missile",
+        Lift::Fighter(_) => "Ion engines",
         Lift::Mounted => "Fixed to a ship",
     }
 }
@@ -258,6 +262,9 @@ fn top_speed(def: &VehicleDef) -> f32 {
     }
     if let Some(gait) = spec.gait {
         return gait.max_speed;
+    }
+    if let Lift::Fighter(fighter) = spec.lift {
+        return fighter.top_speed;
     }
     match def.kind {
         // A helicopter's top speed comes out of its rotor and drag rather than one number: these are

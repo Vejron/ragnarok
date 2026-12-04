@@ -59,6 +59,9 @@ pub struct Eye {
 pub enum Aim {
     /// It points along the hull: rocket pods, fixed guns, a bomb rack.
     Fixed,
+    /// Guns fixed in the hull either side of its middle, each toed in so that its rounds cross the hull's
+    /// centre line `at` metres ahead of its muzzle: a fighter's wing guns, harmonised.
+    Converge { at: f32 },
     /// A stabilised turret: it follows the occupant's heading in the world at `slew`, whatever the
     /// hull does, and the barrel their look pitch within `pitch` at `pitch_slew`.
     Turret { slew: f32, pitch: (f32, f32), pitch_slew: f32 },

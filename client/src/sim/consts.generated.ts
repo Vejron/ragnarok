@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 112
+export const PROTOCOL_VERSION = 113
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -251,6 +251,12 @@ export const KIND_SCANNER = 57
  * machine gun in the right-hand door, a searchlight, and beacons and a siren the pilot switches.
  */
 export const KIND_POLICE_HELI = 58
+
+/**
+ * The Ion: a one-seat space fighter, a ball cockpit hung between two big flat wing panels, that
+ * hovers, strafes and flies its nose to where its pilot looks, firing green blaster bolts.
+ */
+export const KIND_ION = 59
 
 /** Fixed simulation rate, in ticks per second. */
 export const TICK_RATE = 60
@@ -2707,6 +2713,122 @@ export const HEN_EGG_SMASH_SPEED = 16.0
 export const HEN_EGG_BLAST_RADIUS = 6.0
 export const HEN_EGG_DAMAGE = 110.0
 export const HEN_EGG_KNOCK = 16.0
+
+/**
+ * The Ion (`KIND_ION`): a one-seat space fighter. Its pilot sits in a ball cockpit, looking out through
+ * a round, spoked window in its nose. On short pylons either side of the ball stand two dagger-shaped
+ * wings: a tall brace at the back, and from it an upper and a lower blade that lean in over and under the
+ * ball and run far forward to points, with a notch between them. A blaster sits at each of the four
+ * points. Twin ion engines in the back of the ball hold it up at any speed and drive it along its nose
+ * (`Lift::Fighter`): it hovers, strafes, climbs straight up and flies its nose to where its pilot
+ * looks, and it never stalls. Landed, it stands on the feet of its wings. It is quick and fragile: a
+ * few rounds of anything heavy bring it down.
+ */
+export const ION_SEATS = 1
+
+/** The ball cockpit as a box, metres: the physics' hull, which sets its mass and what it bumps. */
+export const ION_HALF_EXTENTS = [0.95, 0.95, 0.95] as const
+
+/** The ball's radius as rounds meet it, metres. */
+export const ION_BALL_RADIUS = 1.0
+
+/**
+ * Where each wing meets its pylon, out to the side (X, metres), and how far its blades lean in towards
+ * the ball for each metre up or down from there.
+ */
+export const ION_WING_X = 3.1
+export const ION_WING_SPLAY = 0.35
+
+/**
+ * The back of each wing as a box: its middle (X out to the side, Z aft, metres) and its half extents.
+ * It covers the brace and the flat feet the wing stands on: landed, the ball's middle stands
+ * `ION_PANEL_HALF[1]` over the ground, with the feet either side of it fore and aft.
+ */
+export const ION_PANEL_X = 2.75
+export const ION_PANEL_Z = 0.3
+export const ION_PANEL_HALF = [0.42, 2.1, 0.7] as const
+
+/**
+ * The front of each wing, its two blades out to their points, as a box rounds meet: its middle (X out
+ * to the side, Z aft, metres) and its half extents.
+ */
+export const ION_BLADE_X = 2.88
+export const ION_BLADE_Z = -1.6
+export const ION_BLADE_HALF = [0.28, 1.2, 1.2] as const
+
+/** Each pylon from the ball to its wing: its middle out to the side, and its half extents. */
+export const ION_PYLON_X = 2.05
+export const ION_PYLON_HALF = [1.05, 0.22, 0.22] as const
+
+/**
+ * Its top speed with the throttle wide open, m/s (about 250 km/h), and what strafing and climbing
+ * ask for, m/s.
+ */
+export const ION_TOP_SPEED = 70.0
+export const ION_STRAFE_SPEED = 16.0
+export const ION_CLIMB_SPEED = 14.0
+
+/**
+ * How quickly its velocity closes on what is asked of it, per second, and the hardest its engines
+ * push, m/s² (about 3 g).
+ */
+export const ION_GRIP = 1.6
+export const ION_MAX_ACCEL = 30.0
+
+/** How fast W and S move the throttle, a share of full a second: from shut to wide open in two seconds. */
+export const ION_THROTTLE_RATE = 0.5
+
+/** Its turn rates, rad/s, and how quickly its spin follows them, per second. */
+export const ION_PITCH_RATE = 2.0
+export const ION_YAW_RATE = 2.0
+export const ION_ROLL_RATE = 3.5
+export const ION_RESPONSE = 8.0
+
+/** Rate asked for per radian its nose is off the look, as a share of the full rate. */
+export const ION_AIM_GAIN = 2.5
+
+/** How steeply its pilot can ask it to climb or dive, radians (75 degrees). */
+export const ION_MAX_PITCH = 1.3
+
+/** How far it banks into a turn, radians for each rad/s of turn, and at most (about 50 degrees). */
+export const ION_BANK = 0.45
+export const ION_MAX_BANK = 0.9
+
+/** Climbing fades out over the last 20 m below this height over the ground, metres. */
+export const ION_CEILING = 160.0
+
+/**
+ * The four blasters at the wing points, which fire in turn along the nose (the upper left, the upper
+ * right, the lower left, the lower right): a green bolt flown as a mounted gun's round, out to
+ * `ION_GUN_RANGE` metres, twelve a second between them. Their muzzles, in the hull frame.
+ */
+export const ION_GUN_PIVOTS = [[-2.925, 0.5, -3.0], [2.925, 0.5, -3.0], [-2.925, -0.5, -3.0], [2.925, -0.5, -3.0]] as const
+export const ION_GUN_RANGE = 400.0
+
+/**
+ * How far ahead of their muzzles the blasters' bolts cross the Ion's centre line, metres: they are
+ * toed in, so the four meet on what is at that range ahead of the nose.
+ */
+export const ION_GUN_CONVERGE = 75.0
+export const ION_GUN_COOLDOWN_TICKS = 5
+export const ION_GUN_SPREAD = 0.005
+
+/** What a bolt does to a soldier, a vehicle and a plane. */
+export const ION_GUN_DAMAGE = 34
+export const ION_GUN_VEHICLE_DAMAGE = 9
+export const ION_GUN_PLANE_DAMAGE = 18
+
+/**
+ * The blasters heat by this much a bolt and cool by `GUN_COOL` a tick, out of 255: held down, they
+ * jam after about three and a half seconds.
+ */
+export const ION_GUN_HEAT = 11.0
+
+/**
+ * The pilot in the middle of the ball, eye level with the window's middle, so in first person it frames
+ * the view.
+ */
+export const ION_SEAT_HEADS = [[0.0, 0.0, -0.2]] as const
 
 /**
  * The jeep (`KIND_JEEP`) is a Ford Bronco of the early eighties with its top off: a short, wide

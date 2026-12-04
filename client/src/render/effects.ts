@@ -42,6 +42,8 @@ export interface GunScene {
 const SOOT = [0x161514, 0x0f0e0e, 0x1f1c1a] as const
 const GRIT = [0xb8ad98, 0x9a948a, 0xa89f8c] as const
 const SPARK = [0xffffff, 0xffe08a, 0xffa23a, 0xff6a1a] as const
+/** An Ion's blaster bolt's green (`trails.ts` draws the bolt itself in it). */
+export const BOLT_GREEN = 0x3cff50
 /** A laser's beam, HDR so that it burns: the core white-hot, and the sheath round it a hard saturated red. */
 const BEAM_CORE = new Color().set(7, 3.5, 2.6)
 const BEAM_HOT = new Color().set(4, 0.16, 0.05)
@@ -265,6 +267,25 @@ export class Effects {
   }
 
   /** Where a laser burns, every few hundredths of a second: a white-hot glare, a spray of molten metal, fire, and rising black smoke. */
+  /** An Ion's blaster bolt leaving its muzzle: a green flash round a white-hot heart, and no smoke, for it fires light. */
+  blasterFlash(muzzle: V, direction: V) {
+    const d = norm(direction)
+    this.flash(add(muzzle, d, 0.15), 0.5, 0.04, 0xffffff, 10, true)
+    this.flash(add(muzzle, d, 0.3), 1.3, 0.07, BOLT_GREEN, 7)
+  }
+
+  /** An Ion's blaster bolt striking something: a green flash, a spray of green sparks and a wisp of smoke. */
+  blasterStrike(at: V) {
+    this.flash(at, 1.8, 0.1, BOLT_GREEN, 6)
+    this.flash(at, 0.6, 0.06, 0xffffff, 8, true)
+    for (let i = 0; i < 8; i++) {
+      const v = spread()
+      const speed = rand(4, 12)
+      this.glow.spawn({ position: at, velocity: [v.x * speed, v.y * speed + 3, v.z * speed], life: rand(0.25, 0.6), size: [rand(0.05, 0.09), 0.02], color: 0xd8ffc8, colorEnd: BOLT_GREEN, glow: 6, stretch: 0.03, alpha: 1, gravity: 9.8, drag: 1.4, bounce: true })
+    }
+    this.drift(add(at, { x: 0, y: 1, z: 0 }, 0.2), [rand(-0.3, 0.3), rand(0.6, 1.2), rand(-0.3, 0.3)], rand(1.2, 2), [0.3, 1.1], pick(SOOT), 0.35)
+  }
+
   laserBurn(at: V) {
     const above = add(at, { x: 0, y: 1, z: 0 }, 0.25)
     this.flash(above, 3.4, 0.16, 0xff4a18, 3)

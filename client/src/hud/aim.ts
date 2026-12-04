@@ -135,7 +135,7 @@ export class AimMarks {
       p.rect(x - 0.5, y - 8, 1, 6, s.jammed ? 0xffbe78 : 0xffeca0, 0.95)
       p.rect(x - 0.5, y + 2, 1, 6, s.jammed ? 0xffbe78 : 0xffeca0, 0.95)
     }
-    if (s.seat === 'aviator') {
+    if (s.seat === 'aviator' || s.seat === 'fighter') {
       if (s.nose) {
         const [x, y] = [s.nose[0] * p.width, s.nose[1] * p.height]
         p.rect(x - 12, y - 2, 24, 4, 0x000000, 0.4)

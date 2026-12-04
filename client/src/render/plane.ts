@@ -30,6 +30,10 @@ const PAINTS = [0x8f1a14, 0xc99a1e, 0x2f4d7a, 0x3c5a2e] as const
 const GLASS_OPACITY = 0.45
 let asset: Node | null = null
 
+const fail = (name: string): never => {
+  throw new Error(`an aeroplane's model has no ${name}`)
+}
+
 /**
  * Parses `plane.glb` (built by `tools/vehicles/build_plane.py`) for every `PlaneModel` to share. Its
  * materials become flat toon ones to match the rest of the scene; `paint` is replaced per plane.
@@ -51,6 +55,8 @@ export interface PlaneLook {
   asset: Node | null
   paints: readonly number[]
   bombPivot: readonly [number, number, number]
+  /** How far ahead of their muzzles its forward guns cross its centre line, metres (`Aim::Converge`); left out for guns that point along the nose. */
+  converge?: number
 }
 
 export async function loadPlaneModel(url = PLANE_MODEL_URL) {
@@ -68,21 +74,22 @@ export async function loadPlaneModel(url = PLANE_MODEL_URL) {
  */
 export class PlaneModel implements VehicleModel {
   readonly root = new Group()
-  private readonly prop: Node
+  /** The parts an aeroplane without one leaves out: an Ion has no propeller, control surfaces, ring gun or bombs. */
+  private readonly prop: Node | undefined
   private readonly guns: Node[]
   private readonly gunRests: number[]
-  private readonly ring: Node
-  private readonly ringGun: Node
+  private readonly ring: Node | undefined
+  private readonly ringGun: Node | undefined
   private readonly ringGunRest: number
-  private readonly elevator: Node
-  private readonly rudder: Node
-  private readonly ailerons: [Node, Node]
+  private readonly elevator: Node | undefined
+  private readonly rudder: Node | undefined
+  private readonly ailerons: [Node, Node] | undefined
   private readonly bombs: Node[]
   private readonly paint: Material
   private propSpeed = 0
   private lastUpdate = performance.now()
   /** `performance.now()` of each forward gun's last round, and the ring gun's. */
-  private readonly firedAt = [-Infinity, -Infinity]
+  private readonly firedAt: number[]
   private ringFiredAt = -Infinity
   /** The orientation at the last update, to measure how fast it turns. */
   private readonly lastRotation = new Quaternion()
@@ -93,6 +100,8 @@ export class PlaneModel implements VehicleModel {
   gunner = 0
   /** Where its bombs leave the rack, in the hull frame. */
   readonly bombPivot: readonly [number, number, number]
+  /** How far ahead of their muzzles its forward guns cross its centre line, metres, or null for guns along the nose. */
+  readonly converge: number | null
   private readonly pivot = new Vector3()
   private readonly aim = new Vector3()
   private readonly matrix = new Matrix4()
@@ -102,21 +111,26 @@ export class PlaneModel implements VehicleModel {
     const model = look.asset.clone()
     this.root.add(model)
     this.bombPivot = look.bombPivot
+    this.converge = look.converge ?? null
     this.paint = toonMaterial({ color: look.paints[id % look.paints.length]!, ...PAINTED })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })
-    const part = (name: string) => model.getObjectByName(name)!
+    const part = (name: string) => model.getObjectByName(name) ?? undefined
+    const needed = (name: string) => part(name) ?? fail(name)
     this.prop = part('prop')
-    this.guns = [part('gun_L'), part('gun_R')]
+    // Two forward guns at least; an Ion has two more (`gun_L2`, `gun_R2`), and they fire in that order.
+    this.guns = [needed('gun_L'), needed('gun_R'), ...[part('gun_L2'), part('gun_R2')].filter((gun) => gun !== undefined)]
+    this.firedAt = this.guns.map(() => -Infinity)
     this.gunRests = this.guns.map((gun) => gun.position.z)
     this.ring = part('turret')
     this.ringGun = part('gun')
-    this.ringGunRest = this.ringGun.position.z
+    this.ringGunRest = this.ringGun?.position.z ?? 0
     this.elevator = part('elevator')
     this.rudder = part('rudder')
-    this.ailerons = [part('aileron_L'), part('aileron_R')]
-    this.bombs = Array.from({ length: PLANE_BOMBS }, (_, k) => part(`bomb_${k + 1}`))
+    const [left, right] = [part('aileron_L'), part('aileron_R')]
+    this.ailerons = left && right ? [left, right] : undefined
+    this.bombs = Array.from({ length: PLANE_BOMBS }, (_, k) => part(`bomb_${k + 1}`)).filter((bomb) => bomb !== undefined)
 
   }
 
@@ -144,26 +158,30 @@ export class PlaneModel implements VehicleModel {
     const target = !running ? 0 : cut ? PROP_CUT_SPEED : PROP_SPEED
     const step = PROP_ACCEL * dt
     this.propSpeed += Math.max(-step, Math.min(step, target - this.propSpeed))
-    this.prop.rotation.z += this.propSpeed * dt
+    if (this.prop) this.prop.rotation.z += this.propSpeed * dt
 
     // The surfaces hang behind their hinges (+Z), so a + turn about X drops a trailing edge and one about Y
     // swings it right. Elevator up to pitch up, rudder to the side of the turn, and to roll the right wing
     // up its aileron goes down and the left one up.
     const ease = Math.min(1, SURFACE_EASE * dt)
     const throw_ = (rate: number, full: number) => Math.max(-1, Math.min(1, rate / full)) * SURFACE_THROW
-    this.elevator.rotation.x += (-throw_(this.rates.x, PITCH_FULL) - this.elevator.rotation.x) * ease
-    this.rudder.rotation.y += (-throw_(this.rates.y, YAW_FULL) - this.rudder.rotation.y) * ease
+    if (this.elevator) this.elevator.rotation.x += (-throw_(this.rates.x, PITCH_FULL) - this.elevator.rotation.x) * ease
+    if (this.rudder) this.rudder.rotation.y += (-throw_(this.rates.y, YAW_FULL) - this.rudder.rotation.y) * ease
     const roll = throw_(this.rates.z, ROLL_FULL)
-    this.ailerons[0].rotation.x += (-roll - this.ailerons[0].rotation.x) * ease
-    this.ailerons[1].rotation.x += (roll - this.ailerons[1].rotation.x) * ease
+    if (this.ailerons) {
+      this.ailerons[0].rotation.x += (-roll - this.ailerons[0].rotation.x) * ease
+      this.ailerons[1].rotation.x += (roll - this.ailerons[1].rotation.x) * ease
+    }
 
     const bombs = arms?.bombs ?? PLANE_BOMBS
     this.bombs.forEach((bomb, k) => (bomb.visible = k < bombs))
 
-    this.ring.rotation.y = turret?.yaw ?? 0
-    this.ringGun.rotation.x = turret?.pitch ?? 0
+    if (this.ring) this.ring.rotation.y = turret?.yaw ?? 0
     const kick = (since: number) => (since < RECOIL_SECONDS ? RECOIL_STROKE * (1 - since / RECOIL_SECONDS) : 0)
-    this.ringGun.position.z = this.ringGunRest + kick((now - this.ringFiredAt) / 1000)
+    if (this.ringGun) {
+      this.ringGun.rotation.x = turret?.pitch ?? 0
+      this.ringGun.position.z = this.ringGunRest + kick((now - this.ringFiredAt) / 1000)
+    }
     this.guns.forEach((gun, side) => (gun.position.z = this.gunRests[side]! + kick((now - this.firedAt[side]!) / 1000)))
     this.gunner = seats[1] ?? 0
   }
@@ -184,9 +202,9 @@ export class PlaneModel implements VehicleModel {
     this.hasRotation = true
   }
 
-  /** A forward gun fired a round: the left one (0) fires the even rounds, the right one (1) the odd. */
-  recoil(side: number) {
-    this.firedAt[side % 2] = performance.now()
+  /** A forward gun fired round number `round`: the guns take turns, the left one (0) first. */
+  recoil(round: number) {
+    this.firedAt[round % this.guns.length] = performance.now()
   }
 
   /** The ring gun fired a round. */
@@ -194,20 +212,46 @@ export class PlaneModel implements VehicleModel {
     this.ringFiredAt = performance.now()
   }
 
-  /** A forward gun in world space as of the last `update`: its muzzle and the unit direction it fires along. */
-  forwardGun(side: number) {
+  /**
+   * The forward gun that fires round number `round`, in world space as of the last `update`: its muzzle and the
+   * unit direction it fires along.
+   */
+  forwardGun(round: number) {
     this.root.updateMatrixWorld(true)
-    const gun = this.guns[side % 2]!
+    const gun = this.guns[round % this.guns.length]!
     gun.getWorldPosition(this.pivot)
-    this.aim.set(0, 0, -1).transformDirection(this.matrix.fromArray(this.root.matrixWorld))
+    if (this.converge === null) {
+      this.aim.set(0, 0, -1).transformDirection(this.matrix.fromArray(this.root.matrixWorld))
+    } else {
+      // Toed in, as the server lays it, to where it crosses the centre line ahead.
+      this.aim.copy(this.root.localToWorld(this.crossing(gun))).sub(this.pivot).normalize()
+    }
     return { origin: this.pivot.clone(), direction: this.aim.clone() }
+  }
+
+  /** The point in the hull frame where forward gun `gun` crosses the centre line, `converge` metres ahead of its muzzle. */
+  private crossing(gun: Node) {
+    const at = this.root.worldToLocal(gun.getWorldPosition(new Vector3()))
+    return at.set(0, 0, at.z - (this.converge ?? 0))
+  }
+
+  /**
+   * Where in the world its forward guns point, as of the last `update`: where they cross, for guns that are
+   * toed in, or else 150 m out along the nose from midway between the first two.
+   */
+  gunsPoint() {
+    // Also brings the world matrices up to date.
+    const { origin, direction } = this.forwardGun(0)
+    if (this.converge !== null) return this.root.localToWorld(this.crossing(this.guns[0]!))
+    return origin.lerp(this.forwardGun(1).origin, 0.5).addScaledVector(direction, 150)
   }
 
   /** The ring gun in world space as of the last `update`: its pivot and the unit aim direction. */
   barrel() {
     this.root.updateMatrixWorld(true)
-    this.ringGun.getWorldPosition(this.pivot)
-    this.aim.set(0, 0, -1).transformDirection(this.matrix.fromArray(this.ringGun.matrixWorld))
+    const gun = this.ringGun ?? this.root
+    gun.getWorldPosition(this.pivot)
+    this.aim.set(0, 0, -1).transformDirection(this.matrix.fromArray(gun.matrixWorld))
     return { origin: this.pivot.clone(), direction: this.aim.clone() }
   }
 

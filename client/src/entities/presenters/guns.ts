@@ -2,7 +2,7 @@ import { Vector3 } from '@ragnarok/engine'
 import { AmvModel } from '@/render/amv'
 import { Cb90Model } from '@/render/cb90'
 import { HeliModel } from '@/render/heli'
-import { AUTOCANNON, BEAM, BLACK_POWDER, CANNON, MACHINE_GUN, MORTAR, ROTARY, type MuzzleProfile } from '@/render/gunfire'
+import { AUTOCANNON, BEAM, BLACK_POWDER, BLASTER, CANNON, MACHINE_GUN, MORTAR, ROTARY, type MuzzleProfile } from '@/render/gunfire'
 import { LaserEyes } from '@/render/lasereyes'
 import { MortarModel } from '@/render/mortar'
 import { PakModel } from '@/render/pak'
@@ -18,8 +18,9 @@ import { TechnicalModel } from '@/render/technical'
 import { TitanModel } from '@/render/titan'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
-import { arcTime } from '@/render/rounds'
-import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, HELI_GUN_LENGTH, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, SHIP_GUN_BARREL_LENGTH, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
+import { arcTime, BOLT } from '@/render/rounds'
+import { IonModel } from '@/render/ion'
+import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, HELI_GUN_LENGTH, ION_GUN_RANGE, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, SHIP_GUN_BARREL_LENGTH, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
 import type { VehicleWorld, Vehicles } from './vehicles'
@@ -175,7 +176,8 @@ export class Turrets implements Presenter<Frame> {
 /**
  * A plane's forward guns (`arms`), the PBV's 20 mm cannon: every new round on their counter is drawn as
  * a round from its muzzle, out to the first wall or the end of the cannon's range, with an autocannon's
- * flash, a kick and its bark. Only rounds that hit something come back from the server, and spark where they land.
+ * flash, a kick and its bark. An Ion's blasters are drawn the same way, as green bolts with a green flash
+ * and a zap. Only rounds that hit something come back from the server, and spark where they land.
  */
 export class PlaneGuns implements Presenter<Frame> {
   /** The forward guns' counter as last drawn, per plane. */
@@ -196,9 +198,18 @@ export class PlaneGuns implements Presenter<Frame> {
     if (before === undefined || before === shots) return
     const rounds = Math.min(MAX_ROUNDS, (shots - before + 256) % 256)
     for (let k = 1; k <= rounds; k++) {
-      const side = (before + k) % 2
-      const { origin, direction } = plane.forwardGun(side)
-      plane.recoil(side)
+      // The server fires round n from gun n, then counts it: the first new round is number `before`.
+      const round = before + k - 1
+      const { origin, direction } = plane.forwardGun(round)
+      plane.recoil(round)
+      if (plane instanceof IonModel) {
+        // Its blasters fire green bolts of light: a flash, its light, the bolt and the zap.
+        this.world.effects.blasterFlash(origin, direction)
+        this.world.lights.flash(origin.x, origin.y, origin.z, BLASTER.light)
+        fireRound(this.world, origin, direction, ION_GUN_RANGE, BOLT)
+        this.world.sounds.blaster([origin.x, origin.y, origin.z])
+        continue
+      }
       this.world.effects.gunfire(origin, direction, AUTOCANNON, 1, this.world.fx())
       this.world.lights.flash(origin.x, origin.y, origin.z, AUTOCANNON.light)
       fireRound(this.world, origin, direction, PBV_CANNON_RANGE)
@@ -259,8 +270,11 @@ function machineGunFire(world: VehicleWorld, muzzle: Vector3, direction: Vector3
   world.lights.flash(muzzle.x, muzzle.y, muzzle.z, MACHINE_GUN.light)
 }
 
-/** Sends a round from `origin` along `direction`, falling as it goes, to the first thing it meets or the end of its `range`. */
-function fireRound(world: VehicleWorld, origin: Vector3, direction: Vector3, range: number) {
+/**
+ * Sends a round from `origin` along `direction`, falling as it goes, to the first thing it meets or the
+ * end of its `range`, drawn as `kind` (a bullet, or an Ion's `BOLT`).
+ */
+function fireRound(world: VehicleWorld, origin: Vector3, direction: Vector3, range: number, kind?: number) {
   const { time, hit } = arcTime(world.castRay, origin, direction, range)
-  world.rounds.fire(origin, direction, time, hit)
+  world.rounds.fire(origin, direction, time, hit, kind)
 }

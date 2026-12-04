@@ -4456,6 +4456,105 @@
     },
     {
       "airframe": null,
+      "archetype": "Aircraft",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 70,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "skin",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Behind armoured glass",
+      "crewGuns": false,
+      "density": 290.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 480.0,
+      "gait": null,
+      "height": 1.899999976158142,
+      "hp": 80,
+      "kind": 59,
+      "length": 1.899999976158142,
+      "lift": "Ion engines",
+      "mass": 1989.1099853515625,
+      "maxSpeed": 0.0,
+      "model": "ion",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "at": 75.0,
+            "type": "converge"
+          },
+          "ammo": null,
+          "cooldownS": 0.0833333358168602,
+          "fire": {
+            "damage": 34,
+            "name": "Blaster",
+            "pen": {
+              "calibre": 14.0,
+              "far": 12.0,
+              "farM": 400.0,
+              "kind": "Ball",
+              "near": 20.0
+            },
+            "planeDamage": 18,
+            "range": 400.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 9
+          },
+          "jamRounds": 24.0,
+          "needs": [],
+          "rpm": 720.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.2864789068698883,
+          "standIn": null
+        }
+      ],
+      "name": "Ion",
+      "rotor": null,
+      "seats": 1,
+      "slug": "ion",
+      "swim": null,
+      "topSpeed": 70.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.899999976158142
+    },
+    {
+      "airframe": null,
       "archetype": "Boats",
       "armor": {
         "canvas": false,

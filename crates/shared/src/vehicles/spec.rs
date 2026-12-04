@@ -30,6 +30,10 @@ pub enum Lift {
     Boat(&'static Boat),
     /// A guided missile's motor and fins: always driving forward fast, turning towards the look.
     Missile,
+    /// A space fighter's twin ion engines (`Fighter` is how hard and how fast): they hold it up at any
+    /// speed, hovering included, and drive it along its nose at the throttle its pilot has set, while
+    /// its nose turns to where the pilot looks. It never stalls.
+    Fighter(&'static Fighter),
     /// Nothing of its own: it is fixed to another vehicle (`Fitting`) and carried with it.
     Mounted,
 }
@@ -45,6 +49,40 @@ impl Lift {
     pub fn afloat(self) -> bool {
         matches!(self, Lift::Sail | Lift::Dive | Lift::Boat(_))
     }
+}
+
+/// How a space fighter (`Lift::Fighter`) flies: `crates/sim/src/vehicle/flight.rs`'s `fly_fighter` moves
+/// it by these. Its pilot sets a throttle that stays where it is let go (W opens it, S closes it), and
+/// the engines push its velocity towards the throttle's share of `top_speed` along its nose, plus what
+/// strafe and lift ask for across and up, as hard as `max_accel` lets them. The engines hold it up
+/// whatever it does, so it hovers with the throttle shut.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fighter {
+    /// Its speed along its nose with the throttle wide open, m/s.
+    pub top_speed: f32,
+    /// What A and D ask for sideways, and jump and run straight up and down, m/s.
+    pub strafe_speed: f32,
+    pub climb_speed: f32,
+    /// How quickly the gap to the velocity asked for closes, per second, and the hardest the engines
+    /// push to close it, m/s², on top of holding it up.
+    pub grip: f32,
+    pub max_accel: f32,
+    /// How fast W and S move the throttle, a share of full a second.
+    pub throttle_rate: f32,
+    /// The most it turns about its own axes, rad/s, and how quickly its spin follows, per second.
+    pub pitch_rate: f32,
+    pub yaw_rate: f32,
+    pub roll_rate: f32,
+    pub response: f32,
+    /// Rate asked for per radian its nose is off the look, as a share of the full rate.
+    pub aim_gain: f32,
+    /// How steeply its pilot can ask it to climb or dive, radians.
+    pub max_pitch: f32,
+    /// How far it banks into a turn, radians for each rad/s of turn, and at most.
+    pub bank: f32,
+    pub max_bank: f32,
+    /// Climbing fades out over the last 20 m below this height over the ground, metres.
+    pub ceiling: f32,
 }
 
 /// How a boat (`Lift::Boat`) floats and is driven: `crates/sim/src/vehicle/boat.rs` moves it by these.

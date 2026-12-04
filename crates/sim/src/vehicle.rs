@@ -34,7 +34,7 @@ mod sail;
 mod spec;
 mod water;
 
-use flight::{LOITER_GLIDE, MISSILE_GLIDE, assist, boost, flap, fly, fly_drone, glide, hover_hold, Hold, jet, pull, on_runners, roll_plane, thrust, walk, wing};
+use flight::{LOITER_GLIDE, MISSILE_GLIDE, assist, boost, flap, fly, fly_drone, fly_fighter, glide, hover_hold, Hold, jet, pull, on_runners, roll_plane, thrust, walk, wing};
 use boat::boat;
 use dive::dive;
 use floats::float;
@@ -1171,7 +1171,7 @@ impl Physics {
         if car.rails {
             return;
         }
-        if matches!(car.spec.lift, Lift::Rotor | Lift::Walker | Lift::Drone | Lift::Loiter | Lift::Missile | Lift::Sail | Lift::Dive | Lift::Boat(_) | Lift::Mounted) {
+        if matches!(car.spec.lift, Lift::Rotor | Lift::Walker | Lift::Drone | Lift::Loiter | Lift::Missile | Lift::Fighter(_) | Lift::Sail | Lift::Dive | Lift::Boat(_) | Lift::Mounted) {
             car.flight = controls;
             return;
         }
@@ -1393,11 +1393,11 @@ impl Physics {
         let floors: std::collections::HashMap<u32, f32> = self
             .cars
             .iter()
-            .filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter | Lift::Missile | Lift::Wing) || car.tank.is_some())
+            .filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter | Lift::Missile | Lift::Fighter(_) | Lift::Wing) || car.tank.is_some())
             .filter_map(|(&id, car)| Some((id, self.terrain_below(self.bodies.get(car.body)?.translation()))))
             .collect();
         let floor = |id: &u32| floors.get(id).copied().unwrap_or(0.0);
-        for (id, car) in self.cars.iter_mut().filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter | Lift::Missile)) {
+        for (id, car) in self.cars.iter_mut().filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter | Lift::Missile | Lift::Fighter(_))) {
             if let Some(body) = self.bodies.get_mut(car.body) {
                 // Forces persist from step to step until reset.
                 body.reset_forces(false);
@@ -1413,11 +1413,22 @@ impl Physics {
                     car.firing = fly(body, rotor, car.spec.half_extents, controls, car.condition.power, car.condition.tail, rpm, breeze, floor(id), dt);
                     continue;
                 }
-                // Unpowered, or with its engine shot dead, it falls.
+                // Unpowered, or with its engine shot dead, it falls. A fighter's throttle shuts with nobody
+                // at it, so it does not fly off when someone climbs back in.
                 if !car.flight.powered || car.condition.power == 0.0 {
+                    if let (Lift::Fighter(_), false, Some(throttle)) = (car.spec.lift, car.flight.powered, car.tank.as_mut()) {
+                        *throttle = 0.0;
+                    }
                     continue;
                 }
-                if car.spec.lift == Lift::Drone {
+                if let (Lift::Fighter(fighter), Some(throttle)) = (car.spec.lift, car.tank.as_mut()) {
+                    // It stands on the lowest of its hull and its panels.
+                    let stand = car.spec.solids.iter().filter_map(|solid| match (solid.role, solid.shape) {
+                        (Role::Wings, Shape::Cuboid(half)) => Some(half[1] - solid.at[1]),
+                        _ => None,
+                    }).fold(car.spec.half_extents[1], f32::max);
+                    fly_fighter(body, fighter, car.flight, throttle, stand, floor(id), dt);
+                } else if car.spec.lift == Lift::Drone {
                     fly_drone(body, car.flight, floor(id), dt);
                 } else if car.spec.lift == Lift::Loiter {
                     glide(body, LOITER_GLIDE, car.flight, floor(id), dt);
@@ -2030,6 +2041,10 @@ impl Physics {
     pub fn car_throttle(&self, id: u32) -> Option<f32> {
         let car = self.cars.get(&id)?;
         let controls = car.flight;
+        // A fighter's engines run at the throttle its pilot has set.
+        if let (Lift::Fighter(_), Some(throttle)) = (car.spec.lift, car.tank) {
+            return Some(throttle);
+        }
         Some(if car.spec.lift == Lift::Rotor { controls.lift } else { controls.throttle }.clamp(-1.0, 1.0))
     }
 

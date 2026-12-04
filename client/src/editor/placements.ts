@@ -60,6 +60,8 @@ export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   { kind: 6, name: 'Plane', icon: 'P' },
   // Afloat where it is placed on open water, on its wheels anywhere else.
   { kind: 27, name: 'Seaplane', icon: 'F' },
+  // It stands on its panels' lower edges: give it room either side.
+  { kind: 59, name: 'Ion', icon: '◎' },
   { kind: 7, name: 'Walker', icon: 'W' },
   { kind: 12, name: 'Hen', icon: 'E' },
   { kind: 16, name: 'Tupp', icon: 'U' },

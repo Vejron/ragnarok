@@ -9,6 +9,8 @@ export function dialMax(seat: HudStats['seat']): number {
   switch (seat) {
     case 'aviator':
       return 400
+    case 'fighter':
+      return 300
     case 'pilot':
     case 'policePilot':
       return 240

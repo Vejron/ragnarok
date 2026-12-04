@@ -45,6 +45,30 @@ export interface SynthSpec {
   roarHz: number
   /** Overall loudness before the voice's own level. */
   gain: number
+  /** A howl over everything else (`Howl`): an Ion's twin ion engines' scream. Left out for an engine without one. */
+  howl?: Howl
+}
+
+/**
+ * A howl: two sawtooth voices a little apart in pitch, so they grind against each other, with a breath of
+ * noise, sung through two resonant formants, its pitch wavering. Its pitch follows the revs, so it rises
+ * with the throttle and swings down as the engine goes by (the voice's Doppler shift).
+ */
+export interface Howl {
+  /** How loud, 0..1. */
+  level: number
+  /** Its pitch, as times the crank's turns a second. */
+  ratio: number
+  /** How far above the first the second voice sings, as a ratio of their pitches (1.06 is a semitone). */
+  detune: number
+  /** The two formants' middles at the redline, Hz, and how sharply they ring (their Q). */
+  formants: readonly [number, number]
+  q: number
+  /** How much noise is breathed into the voices, 0..1. */
+  breath: number
+  /** How fast its pitch wavers, Hz, and how far, as a share of its pitch. */
+  waver: number
+  depth: number
 }
 
 /** The speed of sound in an exhaust pipe's hot gas, m/s. */
@@ -114,6 +138,11 @@ export class EngineSynth {
   private roarLow = 0
   private lastNoise = 0
   private readonly intakeFilter = new BandPass()
+  private howlA = 0
+  private howlB = 0
+  private howlWaver = 0
+  private readonly howlLow = new BandPass()
+  private readonly howlHigh = new BandPass()
   private rpm = 0
   private load = 0
   private readonly pulseDecay: number
@@ -218,6 +247,8 @@ export class EngineSynth {
         sample += this.roarLow * spec.roar * share * (0.3 + 0.7 * l) * 1.6
       }
 
+      if (spec.howl && crankHz > 0) sample += this.howl(spec.howl, crankHz, redlineHz, l, white)
+
       this.lastNoise = white
       // Never past full scale: soft clip.
       const x = sample * spec.gain
@@ -225,6 +256,24 @@ export class EngineSynth {
     }
     this.rpm = rpm
     this.load = load
+  }
+
+  /** One sample of the howl (`Howl`) at `crankHz` and `load`, with this sample's `white` noise. */
+  private howl(howl: Howl, crankHz: number, redlineHz: number, load: number, white: number) {
+    const { sampleRate } = this
+    const share = Math.min(1, crankHz / redlineHz)
+    // It wavers on two slow beats that never quite line up, so it never settles into a plain tone.
+    this.howlWaver = (this.howlWaver + howl.waver / sampleRate) % 1
+    const angle = 2 * Math.PI * this.howlWaver
+    const pitch = crankHz * howl.ratio * (1 + howl.depth * (Math.sin(angle) + 0.5 * Math.sin(angle * 2.7 + 1)))
+    this.howlA = (this.howlA + pitch / sampleRate) % 1
+    this.howlB = (this.howlB + (pitch * howl.detune) / sampleRate) % 1
+    const voice = (this.howlA * 2 - 1) + 0.8 * (this.howlB * 2 - 1) + howl.breath * 2 * white
+    // The formants rise with the revs, as a voice brightens the louder it shouts.
+    const tune = (hz: number) => 2 * Math.sin((Math.PI * Math.min(hz * (0.6 + 0.4 * share), sampleRate / 6)) / sampleRate)
+    const damping = 1 / Math.max(0.5, howl.q)
+    const sung = this.howlLow.run(voice, tune(howl.formants[0]), damping) * 0.8 + this.howlHigh.run(voice, tune(howl.formants[1]), damping) * 0.6
+    return sung * howl.level * share * (0.45 + 0.55 * load) * 0.35
   }
 
   /** Cylinder `index` fires: a pulse as strong as the throttle, or on the overrun, maybe a miss or a pop. */

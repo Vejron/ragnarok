@@ -11,7 +11,7 @@ import type { Wear } from '@/entities/presenters/wear'
 import type { Blips } from '@/blips'
 import { HIT_DEER, HIT_KILL, HIT_ROOSTER, HIT_VEHICLE } from '@/feedback'
 import {
-  PROJECTILE_BULLET, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_BULLET, WEAPON_CRASH, WEAPON_DRONE, WEAPON_EGG, WEAPON_FLARE, WEAPON_GRENADE, WEAPON_LASER, WEAPON_LAUNCHER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_MORTAR,
+  PROJECTILE_BULLET, WEAPON_AUTOCANNON, WEAPON_BLASTER, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_BULLET, WEAPON_CRASH, WEAPON_DRONE, WEAPON_EGG, WEAPON_FLARE, WEAPON_GRENADE, WEAPON_LASER, WEAPON_LAUNCHER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_MORTAR,
   KIND_TITAN, MARK_GLANCE, MARK_HEAVY, MARK_PIERCED, MARK_SCUFF, MARK_VITAL, WEAPON_AP, WEAPON_BALL, WEAPON_BASKET, WEAPON_CUP, WEAPON_DISC, WEAPON_GLASS, WEAPON_GOLF, WEAPON_SPLASH, WEAPON_PELLET, WEAPON_RICOCHET, WEAPON_ROCKET, WEAPON_SCRAPE, WEAPON_SHELL, WEAPON_SHOTGUN, WEAPON_SNIPER, WEAPON_TURRET, WEAPON_WRECK,
   type BulletSpawn, type HullMark, type ShotEvent,
 } from '@/net/codec'
@@ -27,7 +27,7 @@ import { locate, onGlass, type HullMarks, type MarkKind } from '@/render/hullmar
 import { BLASTS, explosion, type ExplosionProfile } from '@/render/explosion'
 import { LAUNCHER, PISTOL, RIFLE, SHOTGUN, smallArmsOf, type MuzzleProfile } from '@/render/gunfire'
 import type { Rockets } from '@/render/rockets'
-import type { Rounds } from '@/render/rounds'
+import { BOLT, type Rounds } from '@/render/rounds'
 import type { Scene } from '@/render/scene'
 import { TitanModel } from '@/render/titan'
 import { TuppModel } from '@/render/tupp'
@@ -427,6 +427,12 @@ export class Events {
       scene.scene.lights.flash(to.x, to.y, to.z, { color: 0xff4020, intensity: 3, radius: 10, life: 0.09 })
       sounds.laserSizzle([to.x, to.y, to.z])
       if (this.world.driving() === shot.shooter && !throughGlass) view.chipped(to.x, to.y, to.z, TUPP_LASER_DAMAGE)
+    } else if (shot.weapon === WEAPON_BLASTER) {
+      // An Ion's bolt was sent flying when it fired; this is where it strikes something, green.
+      if (!surroundings.watery(to, 0.25)) {
+        this.world.rounds.struck(to, BOLT)
+        sounds.laserSizzle([to.x, to.y, to.z])
+      }
     } else if (shot.weapon === WEAPON_MG) {
       // The round was sent flying when the gun fired; this is where it strikes something.
       if (!surroundings.watery(to, 0.25)) {
