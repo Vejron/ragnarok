@@ -34,19 +34,19 @@ pub const SEAPLANE_MAX_STEER: f32 = 0.5;
 /// How high its chassis centre rides over a road on its wheels, metres (measured by the sim's tests).
 pub const SEAPLANE_RIDE_HEIGHT: f32 = 1.71;
 /// Acceleration the engine gives at full throttle, m/s²: less than the triplane's, for the weight of the pontoons.
-pub const SEAPLANE_THRUST: f32 = 5.5;
-/// Air drag per (m/s)², which tops a level flight out at about 38 m/s on full throttle and 29 at cruise.
-pub const SEAPLANE_DRAG: f32 = SEAPLANE_THRUST / (38.0 * 38.0);
+pub const SEAPLANE_THRUST: f32 = 6.6;
+/// Air drag per (m/s)², which tops a level flight out at about 46 m/s on full throttle and 35 at cruise.
+pub const SEAPLANE_DRAG: f32 = SEAPLANE_THRUST / (46.0 * 46.0);
 /// Its wings stall below this airspeed, carry it level above the next, and its controls are tuned for the last, m/s.
 pub const SEAPLANE_STALL_SPEED: f32 = 18.0;
 pub const SEAPLANE_LEVEL_SPEED: f32 = 25.0;
-pub const SEAPLANE_CRUISE_SPEED: f32 = 29.0;
+pub const SEAPLANE_CRUISE_SPEED: f32 = 35.0;
 /// Turn rates at full deflection, rad/s: it rolls and pitches more slowly than the triplane.
-pub const SEAPLANE_PITCH_RATE: f32 = 1.2;
-pub const SEAPLANE_ROLL_RATE: f32 = 2.2;
-pub const SEAPLANE_YAW_RATE: f32 = 0.45;
-/// The most the wings can pull, m/s² (about 3.5 g).
-pub const SEAPLANE_MAX_LIFT: f32 = 34.0;
+pub const SEAPLANE_PITCH_RATE: f32 = 1.45;
+pub const SEAPLANE_ROLL_RATE: f32 = 2.65;
+pub const SEAPLANE_YAW_RATE: f32 = 0.55;
+/// The most the wings can pull, m/s² (about 4.5 g).
+pub const SEAPLANE_MAX_LIFT: f32 = 44.0;
 /// The two forward guns on the cowling, the gunner's ring behind the pilot and the bomb rack between the
 /// pontoons: pivots in the hull frame. The guns, the ring and the rack work as the triplane's do
 /// (`PBV_CANNON_*`, `PLANE_REAR_*`, `PLANE_BOMB*`).

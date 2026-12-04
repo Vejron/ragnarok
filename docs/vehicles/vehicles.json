@@ -4086,10 +4086,10 @@
     },
     {
       "airframe": {
-        "cruise": 35.0,
+        "cruise": 42.0,
         "floats": false,
         "stall": 17.0,
-        "top": 45.0
+        "top": 54.0
       },
       "archetype": "Aircraft",
       "armor": {
@@ -4264,17 +4264,17 @@
       "seats": 2,
       "slug": "plane",
       "swim": null,
-      "topSpeed": 45.0,
+      "topSpeed": 54.0,
       "turnRateDeg": 0.0,
       "turretHp": null,
       "width": 1.0
     },
     {
       "airframe": {
-        "cruise": 29.0,
+        "cruise": 35.0,
         "floats": true,
         "stall": 18.0,
-        "top": 38.0
+        "top": 46.0
       },
       "archetype": "Aircraft",
       "armor": {
@@ -4449,7 +4449,7 @@
       "seats": 2,
       "slug": "seaplane",
       "swim": null,
-      "topSpeed": 38.0,
+      "topSpeed": 46.0,
       "turnRateDeg": 0.0,
       "turretHp": null,
       "width": 1.0

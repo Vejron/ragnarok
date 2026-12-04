@@ -74,6 +74,12 @@ To iterate faster:
 ## Looking at a bug in the game
 
 - **The user's screenshots are in `shots/`.** F2 in the game saves `shots/<world>-<x>_<z>-<time>.png` at the repo root (git-ignored), so when the user says they saved a screenshot, it is the newest file there. `node client/scripts/shot-info.mjs <png>` prints what it carries: the world, the time of day (`phase`), the camera, the player's position, and what the crosshair hit, with the building's tile and index.
+- **Players dropping, rejoining or reloading** ("Out of step with the server", "Connection lost") are read off the live server's log first. Headless Chrome cannot connect to a server. Each session ends in a `session ended`, `player left` and, for a rejoin, a `client rejoining why=…` line, and NETWORKING.md's [Debugging](docs/NETWORKING.md#debugging-with-a-bad-network) says what their fields mean. The log is lost with the container at each deploy, so read it before deploying again:
+  ```sh
+  set -a; . ./.env.local; set +a
+  ssh "$SSH_USER@$SSH_HOST" 'docker logs ragnarok 2>&1' | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'client rejoining|player left|session ended' | tail -40
+  ```
+  Then reproduce it locally on a bad network (`RAGNAROK_SIM_LATENCY_MS`, `_JITTER_MS`, `_LOSS`).
 - **Reproduce it in headless Chrome** before guessing at the cause:
   ```sh
   cd client && VITE_WORLD_BASE=/worlds/<world>/ npx vite --port 5287 --strictPort   # in the background

@@ -11,7 +11,7 @@ import { CLASSIC, SOFT, loadLook, wintry, type Look, type Palette } from './look
 import { winter } from './season'
 import { loadQuality, PRESETS, resolveQuality, type Preset } from './quality'
 import { cloudDrift, createSky, drawnSky, gradeAt, moonPhaseAt, nightAt, skyAt } from './daynight'
-import { smoothstep } from '@/math'
+import { lookAlong, smoothstep } from '@/math'
 import { createWeather, weatherAt } from './weather'
 import { mistAt } from './marshmist'
 import { clearArm, lookDir } from '../aimline'
@@ -498,6 +498,36 @@ export class Scene {
   fpvFrom(eye: readonly number[], yaw: number, pitch: number, roll: number) {
     this.scopeFrom(eye, yaw, pitch)
     this.camera.rotateZ(roll)
+  }
+
+  /**
+   * Turns the camera to look along `dir` with `up` at the top of the screen, both unit vectors at right
+   * angles: a view that need not keep the world's up, so it can roll and go over the top with an aircraft.
+   */
+  orient(dir: Vector3, up: Vector3) {
+    lookAlong(this.camera.quaternion, dir, up)
+  }
+
+  /**
+   * Behind `target`, `distance` back along `dir` from a pivot `height` above it along `up`, looking along
+   * `dir` with `up` at the top of the screen (`orient`), and lifted clear of the ground.
+   */
+  chaseAlong(target: readonly number[], dir: Vector3, up: Vector3, distance: number, height: number) {
+    const x = target[0]! + up.x * height
+    const y = target[1]! + up.y * height
+    const z = target[2]! + up.z * height
+    const camera = this.camera
+    camera.position.set(x - dir.x * distance, y - dir.y * distance, z - dir.z * distance)
+    camera.position.y = Math.max(this.groundAt(camera.position.x, camera.position.z) + 0.3, camera.position.y)
+    this.orient(dir, up)
+    this.sunOver(target[0]!, target[1]!, target[2]!)
+  }
+
+  /** A first-person view from `eye` along `dir`, with `up` at the top of the screen (`orient`). */
+  fpvAlong(eye: readonly number[], dir: Vector3, up: Vector3) {
+    this.camera.position.set(eye[0]!, eye[1]!, eye[2]!)
+    this.orient(dir, up)
+    this.sunOver(eye[0]!, eye[1]!, eye[2]!)
   }
 
   /**

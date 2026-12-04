@@ -2802,9 +2802,6 @@ export const ION_RESPONSE = 8.0
 /** Rate asked for per radian its nose is off the look, as a share of the full rate. */
 export const ION_AIM_GAIN = 2.5
 
-/** How steeply its pilot can ask it to climb or dive, radians (75 degrees). */
-export const ION_MAX_PITCH = 1.3
-
 /** How far it banks into a turn, radians for each rad/s of turn, and at most (about 50 degrees). */
 export const ION_BANK = 0.45
 export const ION_MAX_BANK = 0.9
@@ -2945,6 +2942,9 @@ export const LOITER_RESPONSE = 8.0
  * hard reversal stays a turn rather than a roll on to its back.
  */
 export const LOITER_MAX_BANK = 1.0
+
+/** How steeply its pilot can ask it to climb or dive, radians (75 degrees). */
+export const LOITER_MAX_PITCH = 1.3
 
 /** Climbing fades out over the last 20 m below this height, and above it it is pushed down. */
 export const LOITER_CEILING = 500.0
@@ -3274,12 +3274,12 @@ export const PLANE_MAX_STEER = 0.5
  * Acceleration the engine gives at full throttle, m/s². With the stick released it runs at
  * `PLANE_CRUISE_THROTTLE` of that, and with the stick pulled back the blip switch cuts it to `PLANE_IDLE_THROTTLE`.
  */
-export const PLANE_THRUST = 6.5
+export const PLANE_THRUST = 7.8
 export const PLANE_CRUISE_THROTTLE = 0.6
 export const PLANE_IDLE_THROTTLE = 0.03
 
-/** Air drag per (m/s)², which tops a level flight out at about 45 m/s on full throttle and 35 at cruise. */
-export const PLANE_DRAG = PLANE_THRUST / (45.0 * 45.0)
+/** Air drag per (m/s)², which tops a level flight out at about 54 m/s on full throttle and 42 at cruise. */
+export const PLANE_DRAG = PLANE_THRUST / (54.0 * 54.0)
 
 /** Below this airspeed (m/s) the wings stall: their lift fades out over the last 30% of it and the nose drops. */
 export const PLANE_STALL_SPEED = 17.0
@@ -3288,7 +3288,7 @@ export const PLANE_STALL_SPEED = 17.0
 export const PLANE_LEVEL_SPEED = 28.0
 
 /** The speed the controls are tuned for: they lose authority below it, by its square. */
-export const PLANE_CRUISE_SPEED = 35.0
+export const PLANE_CRUISE_SPEED = 42.0
 
 /**
  * How fast the wings turn the flight path towards where the nose points, per second, and how
@@ -3297,13 +3297,13 @@ export const PLANE_CRUISE_SPEED = 35.0
 export const PLANE_AOA_GAIN = 4.0
 export const PLANE_SIDE_GAIN = 3.0
 
-/** The most the wings can pull, m/s² (about 4 g). */
-export const PLANE_MAX_LIFT = 40.0
+/** The most the wings can pull, m/s² (about 5 g). */
+export const PLANE_MAX_LIFT = 52.0
 
 /** Turn rates at full deflection, rad/s, and how fast the body's spin follows them, per second. */
-export const PLANE_PITCH_RATE = 1.4
-export const PLANE_ROLL_RATE = 3.0
-export const PLANE_YAW_RATE = 0.5
+export const PLANE_PITCH_RATE = 1.7
+export const PLANE_ROLL_RATE = 3.6
+export const PLANE_YAW_RATE = 0.6
 export const PLANE_RESPONSE = 6.0
 
 /** How hard a stalled plane drops its nose towards where it is going, rad/s. */
@@ -3330,9 +3330,6 @@ export const PLANE_MAX_BANK = 1.3
 /** Rate asked for per radian the target is off the nose, as a share of the full rate. */
 export const PLANE_AIM_GAIN = 2.0
 
-/** How steeply a pilot's mouse can ask the plane to climb or dive, radians (75 degrees). */
-export const PLANE_AIM_MAX_PITCH = 1.3
-
 /** With the stick centred the nose settles back to the horizon at this share of full pitch per radian off it. */
 export const PLANE_LEVEL_GAIN = 1.5
 
@@ -3346,7 +3343,7 @@ export const PLANE_SIGHT_RUDDER = 0.3
 export const PLANE_CEILING = 160.0
 
 /** Within this many metres of the edge of the world the plane is steered back towards the middle. */
-export const PLANE_EDGE_MARGIN = 120.0
+export const PLANE_EDGE_MARGIN = 150.0
 
 /**
  * The two forward guns on the cowling, which fire in turn along the nose: the PBV's 20 mm automatic
@@ -3826,23 +3823,23 @@ export const SEAPLANE_MAX_STEER = 0.5
 export const SEAPLANE_RIDE_HEIGHT = 1.71
 
 /** Acceleration the engine gives at full throttle, m/s²: less than the triplane's, for the weight of the pontoons. */
-export const SEAPLANE_THRUST = 5.5
+export const SEAPLANE_THRUST = 6.6
 
-/** Air drag per (m/s)², which tops a level flight out at about 38 m/s on full throttle and 29 at cruise. */
-export const SEAPLANE_DRAG = SEAPLANE_THRUST / (38.0 * 38.0)
+/** Air drag per (m/s)², which tops a level flight out at about 46 m/s on full throttle and 35 at cruise. */
+export const SEAPLANE_DRAG = SEAPLANE_THRUST / (46.0 * 46.0)
 
 /** Its wings stall below this airspeed, carry it level above the next, and its controls are tuned for the last, m/s. */
 export const SEAPLANE_STALL_SPEED = 18.0
 export const SEAPLANE_LEVEL_SPEED = 25.0
-export const SEAPLANE_CRUISE_SPEED = 29.0
+export const SEAPLANE_CRUISE_SPEED = 35.0
 
 /** Turn rates at full deflection, rad/s: it rolls and pitches more slowly than the triplane. */
-export const SEAPLANE_PITCH_RATE = 1.2
-export const SEAPLANE_ROLL_RATE = 2.2
-export const SEAPLANE_YAW_RATE = 0.45
+export const SEAPLANE_PITCH_RATE = 1.45
+export const SEAPLANE_ROLL_RATE = 2.65
+export const SEAPLANE_YAW_RATE = 0.55
 
-/** The most the wings can pull, m/s² (about 3.5 g). */
-export const SEAPLANE_MAX_LIFT = 34.0
+/** The most the wings can pull, m/s² (about 4.5 g). */
+export const SEAPLANE_MAX_LIFT = 44.0
 
 /**
  * The two forward guns on the cowling, the gunner's ring behind the pilot and the bomb rack between the

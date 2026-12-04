@@ -630,7 +630,6 @@ pub(crate) fn fly_fighter(body: &mut RigidBody, fighter: &Fighter, controls: Car
     // The nose goes to the look: `skid`'s split of how far off it is into pitch and yaw (+ right).
     let facing = (-nose.x).atan2(-nose.z);
     let [aim_yaw, aim_pitch] = controls.aim.unwrap_or([facing, 0.0]);
-    let aim_pitch = aim_pitch.clamp(-fighter.max_pitch, fighter.max_pitch);
     let target = Vector::new(-aim_yaw.sin() * aim_pitch.cos(), aim_pitch.sin(), -aim_yaw.cos() * aim_pitch.cos());
     let local = rotation.inverse() * target;
     let off = (-local.z).clamp(-1.0, 1.0).acos();
@@ -640,11 +639,12 @@ pub(crate) fn fly_fighter(body: &mut RigidBody, fighter: &Fighter, controls: Car
     let pitch = (above * off * fighter.aim_gain).clamp(-1.0, 1.0);
     let yaw = (side * off * fighter.aim_gain).clamp(-1.0, 1.0);
     // It banks into the turn (+ right wing down), and levels its wings as it comes round; pointing
-    // straight up or down there are no wings to level.
+    // straight up or down there are no wings to level. Pulled through a loop, over its back or with the
+    // look far up the sky, it leaves its wings where they are (`level_weight`).
     let bank = (-right.y).atan2(up.y);
     let wanted_bank = (yaw * fighter.yaw_rate * fighter.bank).clamp(-fighter.max_bank, fighter.max_bank);
     let steep = ((nose.y.abs() - 0.92) / 0.07).clamp(0.0, 1.0);
-    let roll = ((wanted_bank - bank) * 3.0).clamp(-1.0, 1.0) * (1.0 - steep);
+    let roll = ((wanted_bank - bank) * 3.0).clamp(-1.0, 1.0) * (1.0 - steep) * level_weight(up, target, off);
     // + about X lifts the nose, + about Y turns left and + about Z lifts the right wing.
     let turn = rotation * Vector::new(pitch * fighter.pitch_rate, -yaw * fighter.yaw_rate, -roll * fighter.roll_rate) * weaker;
     let current = body.angvel();
@@ -692,7 +692,7 @@ pub(crate) const LOITER_GLIDE: Glide = Glide {
     roll_rate: LOITER_ROLL_RATE,
     response: LOITER_RESPONSE,
     max_bank: LOITER_MAX_BANK,
-    max_pitch: PLANE_AIM_MAX_PITCH,
+    max_pitch: LOITER_MAX_PITCH,
     ceiling: LOITER_CEILING,
 };
 
@@ -750,7 +750,7 @@ pub(crate) fn glide(body: &mut RigidBody, glide: Glide, controls: CarControls, f
     let mouse = controls.aim.map(|[yaw, pitch]| {
         let pitch = pitch.clamp(-glide.max_pitch, glide.max_pitch);
         let target = Vector::new(-yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos());
-        if glide.skid { skid(rotation, target) } else { autopilot(rotation, target, glide.speed, glide.max_bank) }
+        if glide.skid { skid(rotation, target) } else { autopilot(rotation, target, glide.speed, glide.max_bank, false) }
     });
     let level_pitch = (-nose.y.clamp(-1.0, 1.0).asin() * PLANE_LEVEL_GAIN).clamp(-1.0, 1.0);
     let pitch = if pull.abs() > 0.05 { pull } else { mouse.map_or(level_pitch, |m| m[0]) };
@@ -996,11 +996,31 @@ fn skid(rotation: Rotation, target: Vector) -> [f32; 3] {
     [(above * off * PLANE_AIM_GAIN).clamp(-1.0, 1.0), (across * off * PLANE_AIM_GAIN).clamp(-1.0, 1.0), (-bank * 2.0).clamp(-1.0, 1.0) * (1.0 - steep)]
 }
 
+/// How much a plane or fighter should still keep its wings to the horizon, 0 to 1: fully in a turn,
+/// climb or dive taken upright, fading out as it rolls past its side or the target climbs far up the
+/// sky, where it is flying a loop and levelling would roll it out halfway. Upside down with
+/// the target close off its nose (the top of a half loop), it rolls upright again.
+fn level_weight(up: Vector, target: Vector, off: f32) -> f32 {
+    let upright = (up.y / 0.5).clamp(0.0, 1.0);
+    let low = ((0.8 - target.y) / 0.3).clamp(0.0, 1.0);
+    let settle = ((0.3 - off) / 0.15).clamp(0.0, 1.0);
+    (upright * low).max(settle)
+}
+
+/// `roll`, kept from banking past `max_bank` either way (`bank` the bank now, radians) as far as
+/// `weight` (0 to 1) asks.
+fn bank_limit(roll: f32, bank: f32, max_bank: f32, weight: f32) -> f32 {
+    let limited = roll.clamp((-max_bank - bank) * 3.0, (max_bank - bank) * 3.0);
+    roll + (limited - roll) * weight
+}
+
 /// What a plane flies itself to do to head for `target`, a world direction, banking no more than `max_bank`: `[pitch, yaw, roll]`, each
-/// -1..=1 as a share of the full rate. It banks into the turn and pulls once banked, takes the turn
-/// level when the target is behind, and levels its wings when the target is nearly ahead. The pilot
-/// uses it near the edge of the world and an empty plane to glide.
-pub(crate) fn autopilot(rotation: Rotation, target: Vector, airspeed: f32, max_bank: f32) -> [f32; 3] {
+/// -1..=1 as a share of the full rate. It banks into the turn and pulls once banked, and levels its
+/// wings when the target is nearly ahead. A target behind is taken with a level turn, unless
+/// `may_loop` and it lies over the top, behind the pilot's head: then it pulls through a loop, its
+/// wings left where they are. The pilot's mouse may loop; the edge turn-back and an empty plane's
+/// glide may not.
+pub(crate) fn autopilot(rotation: Rotation, target: Vector, airspeed: f32, max_bank: f32, may_loop: bool) -> [f32; 3] {
     let up = rotation * Vector::Y;
     let right = rotation * Vector::X;
     let local = rotation.inverse() * target;
@@ -1010,26 +1030,56 @@ pub(crate) fn autopilot(rotation: Rotation, target: Vector, airspeed: f32, max_b
     let lateral = local.x.hypot(local.y);
     let (mut across, mut above) = if lateral > 1e-3 { (local.x / lateral, local.y / lateral) } else { (1.0, 0.0) };
     let bank = (-right.y).atan2(up.y);
+    let looping = may_loop && above > across.abs();
     // Anywhere behind, a level turn to whichever side it is on, rather than a loop over the top or a
     // dive: the target is taken to be level off that wing, which the bank brings overhead.
-    if off > std::f32::consts::FRAC_PI_2 {
+    if off > std::f32::consts::FRAC_PI_2 && !looping {
         // Nearly dead astern, keep turning the way it already leans, so it does not dither.
         let lean = if across.abs() < 0.5 && bank.abs() > 0.2 { bank } else { across };
         let side = if lean < 0.0 { -1.0 } else { 1.0 };
         (across, above) = (side * bank.cos(), bank.sin().abs());
     }
+    let weight = if looping { 0.0 } else { level_weight(up, target, off) };
     let mut pitch = (above * off * PLANE_AIM_GAIN).clamp(-1.0, 1.0);
     if pitch > 0.0 {
-        // A wide turn waits for the bank before it pulls, and nobody pulls hard near the stall.
+        // A wide turn waits for the bank before it pulls (a loop needs none), and nobody pulls hard
+        // near the stall in a turn; in a loop, easing off would only hang it on its tail.
         let banked = if off > 1.2 { (bank.abs() / max_bank).clamp(0.25, 1.0) } else { 1.0 };
+        let banked = 1.0 + (banked - 1.0) * across.abs();
         let margin = ((airspeed - PLANE_STALL_SPEED) / (0.4 * PLANE_STALL_SPEED)).clamp(0.2, 1.0);
+        let margin = 1.0 + (margin - 1.0) * weight;
         pitch *= banked * margin;
     }
     let yaw = (across * off * PLANE_AIM_GAIN).clamp(-1.0, 1.0);
-    let level = (-bank * 2.0).clamp(-1.0, 1.0);
+    let level = (-bank * 2.0).clamp(-1.0, 1.0) * weight;
     let into = (across * off * 3.0).clamp(-1.0, 1.0);
     let blend = (off / PLANE_BANK_ANGLE).min(1.0);
-    let roll = (level + (into - level) * blend).clamp((-max_bank - bank) * 3.0, (max_bank - bank) * 3.0);
+    let roll = bank_limit(level + (into - level) * blend, bank, max_bank, weight);
+    [pitch, yaw, roll.clamp(-1.0, 1.0)]
+}
+
+/// What a plane's stick asks of it, `[pitch, yaw, roll]` as shares of the full rates: `pull` (S +1, W
+/// -1) and `steer` (A/D) where they are held, and otherwise what the mouse's autopilot asks (`mouse`),
+/// or with no mouse a nose settling to the horizon (`level_pitch`) and wings rolling level. A or D roll
+/// no further than `PLANE_MAX_BANK`, and a banked plane turns of its own accord with a little rudder.
+/// Held back alone, the stick is a clean pull: the wings level while the plane is upright (`up_y`, its
+/// top's height, over a half) and are left where they are past that, so the plane flies a loop rather
+/// than rolling out of it on its back.
+fn stick(pull: f32, steer: f32, mouse: Option<[f32; 3]>, level_pitch: f32, bank: f32, up_y: f32) -> [f32; 3] {
+    let pulling = pull.abs() > 0.05;
+    let rolling = steer.abs() > 0.05;
+    let pitch = if pulling { pull } else { mouse.map_or(level_pitch, |m| m[0]) };
+    let roll = if rolling {
+        bank_limit(steer, bank, PLANE_MAX_BANK, 1.0)
+    } else if pulling {
+        (-bank * 2.0).clamp(-1.0, 1.0) * (up_y / 0.5).clamp(0.0, 1.0)
+    } else {
+        mouse.map_or((-bank * 2.0).clamp(-1.0, 1.0), |m| m[2])
+    };
+    let yaw = match mouse {
+        Some(m) if !rolling && !pulling => m[1],
+        _ => (steer * 0.3 + bank.sin() * 0.8).clamp(-1.0, 1.0),
+    };
     [pitch, yaw, roll.clamp(-1.0, 1.0)]
 }
 
@@ -1093,17 +1143,14 @@ pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarContr
         // What the plane flies itself to do: glide on level (a little nose down with nobody aboard) and,
         // near the edge, turn back to the middle.
         let hold = aim_direction([heading, if controls.powered { 0.0 } else { PLANE_GLIDE_PITCH }], position, bound);
-        let auto = autopilot(rotation, hold, airspeed, PLANE_MAX_BANK);
+        let auto = autopilot(rotation, hold, airspeed, PLANE_MAX_BANK, false);
         let [pitch, yaw, roll] = if controls.powered {
             let bank = (-right.y).atan2(up.y);
             let steer = controls.steer.clamp(-1.0, 1.0);
             let pull = (-controls.throttle).clamp(-1.0, 1.0);
             // With the mouse the plane flies itself towards where it points, as the autopilot does; the
             // keys then take an axis over while they are held, and with neither it flies level.
-            let mouse = controls.aim.map(|[yaw, pitch]| {
-                let aim = aim_direction([yaw, pitch.clamp(-PLANE_AIM_MAX_PITCH, PLANE_AIM_MAX_PITCH)], position, bound);
-                autopilot(rotation, aim, airspeed, PLANE_MAX_BANK)
-            });
+            let mouse = controls.aim.map(|aim| autopilot(rotation, aim_direction(aim, position, bound), airspeed, PLANE_MAX_BANK, true));
             let level_pitch = (-nose.y.clamp(-1.0, 1.0).asin() * PLANE_LEVEL_GAIN).clamp(-1.0, 1.0);
             let level_roll = (-bank * 2.0).clamp(-1.0, 1.0);
             let own = if controls.bombsight {
@@ -1111,14 +1158,7 @@ pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarContr
                 // and A and D work the rudder alone, nudging the heading without a bank.
                 [level_pitch, steer * PLANE_SIGHT_RUDDER, level_roll]
             } else {
-                let pitch = if pull.abs() > 0.05 { pull } else { mouse.map_or(level_pitch, |m| m[0]) };
-                let roll = if steer.abs() > 0.05 { steer } else { mouse.map_or(level_roll, |m| m[2]) };
-                let roll = roll.clamp((-PLANE_MAX_BANK - bank) * 3.0, (PLANE_MAX_BANK - bank) * 3.0).clamp(-1.0, 1.0);
-                let yaw = match mouse {
-                    Some(m) if steer.abs() <= 0.05 => m[1],
-                    _ => (steer * 0.3 + bank.sin() * 0.8).clamp(-1.0, 1.0),
-                };
-                [pitch, yaw, roll]
+                stick(pull, steer, mouse, level_pitch, bank, up.y)
             };
             // The autopilot takes over completely by a third of the way in.
             let taken = (near * 3.0).min(1.0);

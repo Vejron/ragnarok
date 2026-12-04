@@ -42,6 +42,8 @@ export class InputController {
   selectedSlot = 0
   /** The gun is slung (X): the hands are free, and `selectedSlot` waits to come back. */
   holstered = false
+  /** The pitch is not held within a view's tilt (`setFreePitch`). */
+  private freePitch = false
   /** `performance.now()` of the last mouse movement, so the camera does not fight the player. */
   private lastLook = -Infinity
   private held = new Set<string>()
@@ -153,7 +155,7 @@ export class InputController {
       this.lastLook = performance.now()
       const speed = LOOK_SPEED * this.lookScale
       this.yaw -= event.movementX * speed
-      this.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, this.pitch - event.movementY * speed))
+      this.pitch = this.tilted(this.pitch - event.movementY * speed)
     }, options)
   }
 
@@ -227,20 +229,20 @@ export class InputController {
     this.lastLook = performance.now()
     const speed = LOOK_SPEED * this.lookScale
     this.yaw -= dx * speed
-    this.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, this.pitch - dy * speed))
+    this.pitch = this.tilted(this.pitch - dy * speed)
   }
 
   /** A turn of the view in radians, + yaw to the left and + pitch up, scaled as the mouse is while aiming. */
   turnBy(yaw: number, pitch: number) {
     this.lastLook = performance.now()
     this.yaw += yaw * this.lookScale
-    this.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, this.pitch + pitch * this.lookScale))
+    this.pitch = this.tilted(this.pitch + pitch * this.lookScale)
   }
 
   /** The gun's own climb after a shot, radians (+ yaw to the left, + pitch up): it moves the aim as it is, not scaled as the mouse is. */
   climb(yaw: number, pitch: number) {
     this.yaw += yaw
-    this.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, this.pitch + pitch))
+    this.pitch = this.tilted(this.pitch + pitch)
   }
 
   /** Whether the gyroscope steers the view right now, by the mode and what the player is doing. */
@@ -334,6 +336,21 @@ export class InputController {
   followYaw(target: number, dtSeconds: number) {
     if (performance.now() - this.lastLook < LOOK_HOLD_MS) return
     this.yaw += wrapAngle(target - this.yaw) * Math.min(1, dtSeconds * FOLLOW_RATE)
+  }
+
+  /**
+   * Lets the look's pitch run past what a view can tilt, for a rig that turns the look in its own frame
+   * (an aircraft's, which goes over the top with it) and reads only how far the mouse moved it. Turned
+   * off again, the pitch comes back within the usual range.
+   */
+  setFreePitch(free: boolean) {
+    this.freePitch = free
+    this.pitch = this.tilted(this.pitch)
+  }
+
+  /** `pitch`, held within what a view can tilt unless `freePitch`. */
+  private tilted(pitch: number): number {
+    return this.freePitch ? pitch : Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch))
   }
 
   /** Keeps the look elevation within `[min, max]`, e.g. a gun's travel. */

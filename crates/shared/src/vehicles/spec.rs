@@ -76,8 +76,6 @@ pub struct Fighter {
     pub response: f32,
     /// Rate asked for per radian its nose is off the look, as a share of the full rate.
     pub aim_gain: f32,
-    /// How steeply its pilot can ask it to climb or dive, radians.
-    pub max_pitch: f32,
     /// How far it banks into a turn, radians for each rad/s of turn, and at most.
     pub bank: f32,
     pub max_bank: f32,

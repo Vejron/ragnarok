@@ -22,6 +22,8 @@ pub const LOITER_RESPONSE: f32 = 8.0;
 /// The most the autopilot banks it into a turn, radians (about 57 degrees): less than the plane, so a
 /// hard reversal stays a turn rather than a roll on to its back.
 pub const LOITER_MAX_BANK: f32 = 1.0;
+/// How steeply its pilot can ask it to climb or dive, radians (75 degrees).
+pub const LOITER_MAX_PITCH: f32 = 1.3;
 /// Climbing fades out over the last 20 m below this height, and above it it is pushed down.
 pub const LOITER_CEILING: f32 = 500.0;
 /// Air drag on the body, which is all that slows one whose motor is off.

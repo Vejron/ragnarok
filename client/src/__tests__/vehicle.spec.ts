@@ -289,10 +289,10 @@ const planeFlight = (tick: number): CarControls => {
 
 /** `PLANE_CHECKPOINTS` in vehicle.rs: a plane started at [0, 1.5, 600] on a field 3 km from the middle to each edge. */
 const planeCheckpoints: [number, [number, number, number]][] = [
-  [120, [0.0000, 1.0504, 595.1553]],
-  [420, [0.0000, 12.9997, 500.8397]],
-  [660, [17.7795, 11.9774, 408.6677]],
-  [900, [78.6062, 2.9332, 305.7454]],
+  [120, [0.0000, 1.0502, 594.0800]],
+  [420, [0.0000, 23.3155, 484.1424]],
+  [660, [17.9473, 27.1403, 379.9241]],
+  [900, [100.4622, 3.3146, 263.0328]],
 ]
 
 describe('plane prediction', () => {

@@ -14,7 +14,6 @@ import type { Turret } from '@/entities/units'
 import type { VehicleModel } from '@/render/car'
 import type { ChaseView } from '@/render/chase'
 import { isLobGun } from '@/render/mortar'
-import { PlaneModel } from '@/render/plane'
 import { CAMERA_HEIGHT, PLANE_CAMERA_HEIGHT, PLANE_DISTANCE, AIM_DISTANCE_SCALE, TITAN_AIM_UP, TITAN_PIVOT_UP, type Scene } from '@/render/scene'
 import { StrvModel } from '@/render/strvs'
 import { Cb90Model } from '@/render/cb90'
@@ -23,7 +22,7 @@ import { TankModel } from '@/render/tank'
 import type { VehicleFx } from '@/render/tyres'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
-import { PASSENGER_DISTANCE, ROOF_AIM_BACK, ROOF_AIM_UP, STRV_AIM_BACK, STRV_AIM_UP, WALKER_AIM_BACK, WALKER_AIM_UP, PASSENGER_HEIGHT, PASSENGER_SHOULDER, GRAVITY, PLANE_AIM_MAX_PITCH, PLANE_CRUISE_SPEED, SIGHT_EYE_UP, STRV_BARREL_MAX, STRV_BARREL_MIN, SUB_MAST_HEIGHT, SUB_SAIL_Z, TITAN_HEAD_TURN, TITAN_HEAD_UP, TUPP_HEAD_LIMIT, TUPP_HEAD_PITCH_MAX, TUPP_HEAD_PITCH_MIN, WALKER_GUN_PITCH_MAX, WALKER_GUN_PITCH_MIN, WALKER_TORSO_LIMIT } from '@/sim/consts'
+import { PASSENGER_DISTANCE, ROOF_AIM_BACK, ROOF_AIM_UP, STRV_AIM_BACK, STRV_AIM_UP, WALKER_AIM_BACK, WALKER_AIM_UP, PASSENGER_HEIGHT, PASSENGER_SHOULDER, GRAVITY, PLANE_CRUISE_SPEED, SIGHT_EYE_UP, STRV_BARREL_MAX, STRV_BARREL_MIN, SUB_MAST_HEIGHT, SUB_SAIL_Z, TITAN_HEAD_TURN, TITAN_HEAD_UP, TUPP_HEAD_LIMIT, TUPP_HEAD_PITCH_MAX, TUPP_HEAD_PITCH_MIN, WALKER_GUN_PITCH_MAX, WALKER_GUN_PITCH_MIN, WALKER_TORSO_LIMIT } from '@/sim/consts'
 import type { InputController } from '@/sim/input'
 import { vehicleDef } from '@/sim/vehicles'
 import { layTube } from '@/sim/lob'
@@ -33,6 +32,9 @@ import type { Rig, SeatView } from '@/seats'
 const PLANE_VIEW_EASE = 5
 const PLANE_PULLBACK = 3
 const PLANE_VIEW_ROLL = 0.3
+/** How quickly the view behind an aircraft rolls after the roll it wants, per second, and the height of the aircraft's top (its up's y) above which the view keeps mostly to the horizon: past it, rolling on to its side or back, the view rolls with it. */
+const PLANE_VIEW_ROLL_EASE = 4
+const PLANE_VIEW_UPRIGHT = 0.3
 /**
  * A plane's bomb sight: how far under the plane's centre its lens is, metres, and the shallowest it
  * tilts, radians below the horizon (about 20°). It tilts down to straight below.
@@ -306,11 +308,27 @@ export class Cameras {
   }
 
   /**
-   * Behind a plane. The mouse is the aim and moves at once; the plane turns to follow it, and the camera
-   * follows the aim at an easy pace, so the circle drifts across the screen as it catches up.
+   * Behind a plane or a space fighter. The mouse is the aim and moves at once; the aircraft turns to
+   * follow it, and the camera follows the aim at an easy pace, so the circle drifts across the screen as
+   * it catches up. The aim is a frame of its own, turned by the mouse about the screen's axes rather
+   * than the world's, and its top leans after the aircraft's: pulled back far enough it goes over the
+   * top, and the aircraft follows it round a loop. What is sent is still the aim's world yaw and pitch.
    */
   private aviator(): RigImpl {
-    const view: [number, number] = [0, 0]
+    // The aim and the top of the screen as it sees it, unit vectors at right angles.
+    const look = new Vector3(0, 0, -1)
+    const lookUp = new Vector3(0, 1, 0)
+    // Where the camera points, easing after the aim, and its top.
+    const view = new Vector3(0, 0, -1)
+    const viewUp = new Vector3(0, 1, 0)
+    // The yaw and pitch last written to the input, so the mouse's move since is what it added to them.
+    const sent = [0, 0]
+    // The aim must be set again from the input's yaw and pitch, as after the bomb sight.
+    let fresh = true
+    const turn = new Quaternion()
+    const axis = new Vector3()
+    const top = new Vector3()
+    const wanted = new Vector3()
     // The bomb sight's tilt, radians below the horizon (negative), and the plane hidden while looking through it.
     let tilt = 0
     let hidden: VehicleModel | null = null
@@ -319,12 +337,23 @@ export class Cameras {
       hidden = null
       this.bombsighting = false
     }
+    const send = () => {
+      sent[0] = this.input.yaw = Math.atan2(-look.x, -look.z)
+      sent[1] = this.input.pitch = Math.asin(clamp(look.y, -1, 1))
+    }
+    const aimFrom = (yaw: number, pitch: number) => {
+      const [x, y, z] = lookDir(yaw, pitch)
+      look.set(x, y, z)
+      lookUp.copy(UP).addScaledVector(look, -look.y).normalize()
+      view.copy(look)
+      viewUp.copy(lookUp)
+      send()
+    }
     return {
       enter: ({ ride }) => {
-        this.input.yaw = ride.yaw
-        this.input.pitch = 0
-        view[0] = ride.yaw
-        view[1] = 0
+        this.input.setFreePitch(true)
+        aimFrom(ride.yaw, 0)
+        fresh = false
       },
       frame: (c) => {
         const { ride, model, motion, dt } = c
@@ -342,8 +371,7 @@ export class Cameras {
           tilt = clamp(tilt + this.input.pitch, -Math.PI / 2, -BOMBSIGHT_MIN_TILT)
           this.input.pitch = 0
           this.input.yaw = ride.yaw
-          view[0] = ride.yaw
-          view[1] = 0
+          fresh = true
           if (model) {
             model.root.visible = false
             hidden = model
@@ -352,25 +380,52 @@ export class Cameras {
           return
         }
         if (this.bombsighting) unsight()
-        this.input.clampPitch(-PLANE_AIM_MAX_PITCH, PLANE_AIM_MAX_PITCH)
+        if (fresh) {
+          aimFrom(this.input.yaw, this.input.pitch)
+          fresh = false
+        }
+        // The mouse turns the aim about the screen's own axes: across about its top, and up about its right.
+        const yawBy = wrapAngle(this.input.yaw - sent[0]!)
+        const pitchBy = this.input.pitch - sent[1]!
+        if (yawBy !== 0) look.applyQuaternion(turn.setFromAxisAngle(lookUp, yawBy))
+        if (pitchBy !== 0) {
+          turn.setFromAxisAngle(axis.crossVectors(look, lookUp).normalize(), pitchBy)
+          look.applyQuaternion(turn)
+          lookUp.applyQuaternion(turn)
+        }
+        // Its top rolls after the one wanted, about the aim: in first person the aircraft's own. Behind it,
+        // only part of the aircraft's roll while it flies the right way up, and all of it as it goes past
+        // its side and over its back, so the view follows it round a loop.
+        top.copy(UP).applyQuaternion(model?.root.quaternion ?? new Quaternion(...ride.rotation))
+        if (!c.firstPerson) {
+          const upright = clamp(top.y / PLANE_VIEW_UPRIGHT, 0, 1)
+          top.multiplyScalar(PLANE_VIEW_ROLL).addScaledVector(UP, (1 - PLANE_VIEW_ROLL) * upright)
+        }
+        wanted.copy(top).addScaledVector(look, -top.dot(look))
+        if (wanted.length() > 0.1) {
+          const off = Math.atan2(look.dot(axis.crossVectors(lookUp, wanted)), lookUp.dot(wanted))
+          lookUp.applyQuaternion(turn.setFromAxisAngle(look, off * (1 - Math.exp(-PLANE_VIEW_ROLL_EASE * dt))))
+        }
+        look.normalize()
+        lookUp.addScaledVector(look, -lookUp.dot(look)).normalize()
+        send()
         const ease = 1 - Math.exp(-PLANE_VIEW_EASE * dt)
-        view[0] += wrapAngle(this.input.yaw - view[0]) * ease
-        view[1] += (this.input.pitch - view[1]) * ease
-        // In first person, from the pilot's seat, along the same easy view, rolled all the way with the plane.
+        view.lerp(look, ease).normalize()
+        viewUp.copy(lookUp).addScaledVector(view, -lookUp.dot(view)).normalize()
+        // In first person, from the pilot's seat, along the same easy view.
         if (c.firstPerson) {
-          this.scene.fpvFrom(this.seatEye(c), view[0], view[1], this.bank(c))
+          this.scene.fpvAlong(this.seatEye(c), view, viewUp)
           return
         }
-        // A little further back the faster it goes, and only part of the plane's roll reaches the view.
+        // A little further back the faster it goes.
         const fast = Math.min(1, Math.max(0, (motion?.forwardSpeed ?? 0) / PLANE_CRUISE_SPEED))
-        this.scene.follow([ride.x, ride.y, ride.z], view[0], view[1], PLANE_DISTANCE + PLANE_PULLBACK * fast, 0, PLANE_CAMERA_HEIGHT)
-        if (model instanceof PlaneModel) {
-          const right = new Vector3(1, 0, 0).applyQuaternion(model.root.quaternion)
-          const top = new Vector3(0, 1, 0).applyQuaternion(model.root.quaternion)
-          this.scene.camera.rotateZ(-Math.atan2(-right.y, top.y) * PLANE_VIEW_ROLL)
-        }
+        this.scene.chaseAlong([ride.x, ride.y, ride.z], view, viewUp, PLANE_DISTANCE + PLANE_PULLBACK * fast, PLANE_CAMERA_HEIGHT)
       },
-      leave: unsight,
+      leave: () => {
+        unsight()
+        this.input.setFreePitch(false)
+        fresh = true
+      },
     }
   }
 

@@ -1798,7 +1798,7 @@ fn airborne(physics: &mut Physics, height: f32) -> CarPose {
     while pose.position[1] < height {
         pose = run(physics, pilot(1.0, 0.3, 0.0), 30);
     }
-    run(physics, pilot(0.0, 0.0, 0.0), 60 * 6)
+    run(physics, pilot(0.0, 0.0, 0.0), 60 * 12)
 }
 
 /// Pitch of the nose, radians: + is up.
@@ -1846,7 +1846,7 @@ fn it_cruises_level_and_tops_out_on_full_throttle() {
     assert!((cruise.position[1] - before.position[1]).abs() < 1.0 && cruise.up_y > 0.99, "level: {before:?} -> {cruise:?}");
     assert!(cruise.position[0].abs() < 1.0, "straight: {cruise:?}");
     let flat_out = run(&mut physics, pilot(1.0, 0.0, 0.0), 60 * 20);
-    assert!(flat_out.forward_speed > 42.0 && flat_out.forward_speed < 46.0, "{flat_out:?}");
+    assert!(flat_out.forward_speed > 51.0 && flat_out.forward_speed < 56.0, "{flat_out:?}");
 }
 
 #[test]
@@ -1898,7 +1898,7 @@ fn rolling_banks_and_turns_it_and_letting_go_levels_the_wings() {
         // Holding D rolls right, until the bank stops at its limit, and a banked plane turns.
         let banked = run(&mut physics, pilot(1.0, 0.0, roll), 90);
         assert!(banked.up_y < 0.7 && banked.up_y > 0.1, "banked: {banked:?}");
-        let turning = run(&mut physics, pilot(1.0, 0.0, roll), 60 * 3);
+        let turning = run(&mut physics, pilot(1.0, 0.0, roll), 60);
         assert!(turning.yaw() * side > 0.5 || (turning.yaw() - start.yaw()) * side > 0.5, "turns to the {side} side: {}", turning.yaw());
         let released = run(&mut physics, pilot(1.0, 0.0, 0.0), 60 * 4);
         assert!(released.up_y > 0.97, "wings level again: {released:?}");
@@ -1982,11 +1982,85 @@ fn without_a_pilot_it_comes_down() {
     assert!(falling.position[1] < flying.position[1] - 10.0, "{flying:?} -> {falling:?}");
 }
 
+/// What a loop flown by `pilot` from level flight did over `ticks`: how far round the nose swept in
+/// the plane it started heading along, radians (+ nose up and over the top, 2π a whole loop), the
+/// lowest its top came (`up_y`, -1 upside down), the lowest it flew, metres, and where it ended.
+struct Looped {
+    swept: f32,
+    lowest_up: f32,
+    lowest: f32,
+    end: CarPose,
+}
+
+fn fly_loop(physics: &mut Physics, ticks: u32, pilot: impl Fn(&Physics) -> CarControls) -> Looped {
+    let start = physics.car_pose(1).unwrap();
+    let ahead = nose(&start);
+    let level = ahead[0].hypot(ahead[2]);
+    let flat = [ahead[0] / level, 0.0, ahead[2] / level];
+    let angle = |pose: &CarPose| {
+        let n = nose(pose);
+        n[1].atan2(vec3::dot(n, flat))
+    };
+    let mut last = angle(&start);
+    let mut looped = Looped { swept: 0.0, lowest_up: 1.0, lowest: f32::MAX, end: start };
+    for _ in 0..ticks {
+        let controls = pilot(physics);
+        physics.drive_car(1, controls, TICK_DT);
+        physics.step_cars(TICK_DT);
+        let pose = physics.car_pose(1).unwrap();
+        let now = angle(&pose);
+        looped.swept += shared::quant::wrap_angle(now - last);
+        last = now;
+        looped.lowest_up = looped.lowest_up.min(pose.up_y);
+        looped.lowest = looped.lowest.min(pose.position[1]);
+        looped.end = pose;
+    }
+    looped
+}
+
+/// A mouse held `over` radians above the nose, as the pilot's view turned with the aircraft is while
+/// they pull it through: the look as the wire carries it, a world `[yaw, pitch]`.
+fn look_over_the_nose(physics: &Physics, over: f32) -> [f32; 2] {
+    let pose = physics.car_pose(1).unwrap();
+    let [x, y, z, w] = pose.rotation;
+    let look = Rotation::from_xyzw(x, y, z, w) * Vector::new(0.0, over.sin(), -over.cos());
+    [(-look.x).atan2(-look.z), look.y.clamp(-1.0, 1.0).asin()]
+}
+
+#[test]
+fn a_plane_holding_the_stick_back_loops_and_comes_out_level() {
+    let mut physics = with_plane();
+    airborne(&mut physics, 100.0);
+    let heading = yaw(&physics.car_pose(1).unwrap());
+    // S held through the top, let go once the nose is back on the horizon the right way up.
+    let over = std::cell::Cell::new(false);
+    let looped = fly_loop(&mut physics, 60 * 15, |physics| {
+        let pose = physics.car_pose(1).unwrap();
+        over.set(over.get() || pose.up_y < -0.5);
+        let done = over.get() && pose.up_y > 0.0 && nose_pitch(&pose) > -0.1;
+        pilot(1.0, if done { 0.0 } else { 1.0 }, 0.0)
+    });
+    assert!(looped.swept > std::f32::consts::TAU - 0.3, "the nose goes right round: {}", looped.swept);
+    assert!(looped.lowest_up < -0.95, "over its back at the top, wings never rolled out: {}", looped.lowest_up);
+    assert!(looped.end.up_y > 0.95 && nose_pitch(&looped.end).abs() < 0.15, "level again after: {:?}", looped.end);
+    assert!(shared::quant::wrap_angle(yaw(&looped.end) - heading).abs() < 0.1, "on the heading it started on: {}", yaw(&looped.end));
+    assert!(looped.lowest > 40.0, "without falling out of the sky: {}", looped.lowest);
+}
+
+#[test]
+fn a_plane_flown_at_a_look_over_its_top_loops() {
+    let mut physics = with_plane();
+    airborne(&mut physics, 100.0);
+    let looped = fly_loop(&mut physics, 60 * 12, |physics| CarControls { aim: Some(look_over_the_nose(physics, 0.8)), ..pilot(1.0, 0.0, 0.0) });
+    assert!(looped.swept > std::f32::consts::TAU, "the nose goes right round: {}", looped.swept);
+    assert!(looped.lowest_up < -0.9, "over its back at the top: {}", looped.lowest_up);
+}
+
 #[test]
 fn the_ceiling_stops_a_climbing_plane() {
     let mut physics = with_plane();
-    run(&mut physics, pilot(1.0, 0.4, 0.0), 60 * 60);
-    let pose = run(&mut physics, pilot(1.0, 0.4, 0.0), 60 * 20);
+    run(&mut physics, pilot(1.0, 0.3, 0.0), 60 * 60);
+    let pose = run(&mut physics, pilot(1.0, 0.3, 0.0), 60 * 20);
     assert!(pose.position[1] < PLANE_CEILING + 10.0 && pose.position[1] > PLANE_CEILING - 40.0, "{pose:?}");
 }
 
@@ -2029,10 +2103,10 @@ fn scripted_plane(tick: u32) -> CarControls {
 
 /// `(tick, position)` of a plane started at `[0, 1.5, 600]` on the airfield, mirrored in `vehicle.spec.ts`.
 const PLANE_CHECKPOINTS: [(u32, [f32; 3]); 4] = [
-    (120, [0.0000, 1.0504, 595.1553]),
-    (420, [0.0000, 12.9997, 500.8397]),
-    (660, [17.7795, 11.9774, 408.6677]),
-    (900, [78.6062, 2.9332, 305.7454]),
+    (120, [0.0000, 1.0502, 594.08]),
+    (420, [0.0000, 23.3155, 484.1424]),
+    (660, [17.9473, 27.1403, 379.9241]),
+    (900, [100.4622, 3.3146, 263.0328]),
 ];
 
 #[test]
@@ -2644,7 +2718,7 @@ fn a_seaplane_flies_from_a_road_slower_than_the_triplane_and_rolls_slower() {
     };
     let (cruise, top, bank) = measure(&mut with_seaplane());
     let (plane_cruise, plane_top, plane_bank) = measure(&mut with_plane());
-    assert!((cruise - SEAPLANE_CRUISE_SPEED).abs() < 3.0 && (top - 38.0).abs() < 3.0, "it cruises at {cruise} and tops out at {top} m/s");
+    assert!((cruise - SEAPLANE_CRUISE_SPEED).abs() < 3.0 && (top - 46.0).abs() < 3.0, "it cruises at {cruise} and tops out at {top} m/s");
     assert!(cruise < plane_cruise - 3.0 && top < plane_top - 4.0, "slower than the triplane: {cruise} against {plane_cruise}, {top} against {plane_top}");
     assert!(bank > 0.3 && bank < plane_bank * 0.85, "it rolls slower: {bank} rad against {plane_bank}");
 }
@@ -4132,6 +4206,15 @@ fn an_ion_banks_into_a_turn_and_levels_its_wings_after() {
     assert!(right_y < -0.3, "banked into the turn: {right_y}");
     let pose = run(&mut physics, ion_pilot(0.0, [-std::f32::consts::FRAC_PI_2, 0.0]), 60 * 3);
     assert!(pose.up_y > 0.99, "and level again: {pose:?}");
+}
+
+#[test]
+fn an_ion_pulled_through_loops() {
+    let mut physics = with_ion();
+    run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60 * 3);
+    let looped = fly_loop(&mut physics, 60 * 6, |physics| ion_pilot(0.0, look_over_the_nose(physics, 0.8)));
+    assert!(looped.swept > std::f32::consts::TAU, "the nose goes right round: {}", looped.swept);
+    assert!(looped.lowest_up < -0.9, "over its back at the top: {}", looped.lowest_up);
 }
 
 #[test]

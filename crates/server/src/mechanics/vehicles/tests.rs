@@ -773,7 +773,7 @@ fn a_pilot_and_a_gunner_take_a_plane_off_and_a_third_stays_behind() {
     let yaw = shared::quant::to_mrad(start.yaw());
     for _ in 0..60 * 7 {
         seq += 1;
-        game.handle(Command::Input(pilot, 0, vec![InputFrame { seq, strafe: 0, forward: -60, yaw, buttons: BUTTON_JUMP, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+        game.handle(Command::Input(pilot, 0, vec![InputFrame { seq, strafe: 0, forward: -90, yaw, buttons: BUTTON_JUMP, pitch: 0, view: 0, slot: 0, collective: 0 }]));
         game.step();
     }
     let flying = game.world.physics.car_pose(vid).unwrap();

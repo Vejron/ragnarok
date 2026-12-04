@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Group, Quaternion, Vector3 } from '@ragnarok/engine'
 import { Cameras, type Seated } from '@/cameras'
-import { KIND_DRONE, KIND_JEEP, KIND_LOITER, KIND_MORTAR, KIND_PBV, KIND_STRF, KIND_TANK } from '@/net/codec'
+import { KIND_DRONE, KIND_JEEP, KIND_LOITER, KIND_MORTAR, KIND_PBV, KIND_PLANE, KIND_STRF, KIND_TANK } from '@/net/codec'
 import type { Placed } from '@/entities/presenters/vehicles'
 import { MortarModel } from '@/render/mortar'
 import { TankModel } from '@/render/tank'
@@ -34,6 +34,8 @@ function rigged() {
   const views: string[] = []
   /** Where each first-person view (`scopeFrom`, `fpvFrom`) put the eye. */
   const eyes: number[][] = []
+  /** Which way each chase view (`chaseAlong`) looked, and the top of its screen. */
+  const chased: { dir: Vector3; up: Vector3 }[] = []
   const input = {
     yaw: 0,
     pitch: 0,
@@ -41,6 +43,7 @@ function rigged() {
     clampPitch(min: number, max: number) {
       this.pitch = Math.max(min, Math.min(max, this.pitch))
     },
+    setFreePitch() {},
     followYaw() {},
   }
   const scene = {
@@ -52,6 +55,10 @@ function rigged() {
       eyes.push([...eye])
     },
     downFrom: () => views.push('down'),
+    chaseAlong: (_target: number[], dir: Vector3, up: Vector3) => {
+      views.push('chase')
+      chased.push({ dir: dir.clone(), up: up.clone() })
+    },
     scopeFrom: (eye: number[]) => {
       views.push('scope')
       eyes.push([...eye])
@@ -60,7 +67,7 @@ function rigged() {
     groundAt: () => 0,
   }
   const cameras = new Cameras(scene as never, input as never, () => null)
-  return { views, eyes, input, cameras, scene }
+  return { views, eyes, chased, input, cameras, scene }
 }
 
 /** The nodes of a tank a roof gun needs. */
@@ -216,5 +223,32 @@ describe('camera rigs', () => {
     const [, hy, hz] = vehicleDef(KIND_TANK).halfExtents
     expect(eyes[0]![1]).toBeGreaterThan(ride.y + hy)
     expect(eyes[0]![2]).toBeLessThan(ride.z - hz * 0.2)
+  })
+
+  it('follow a plane round a loop the mouse pulls it through, over the top and the right way up again', () => {
+    const { input, cameras, chased } = rigged()
+    // Flying north (-z), level; each frame the mouse pulls up as far as the nose comes round.
+    const step = 0.05
+    const frames = Math.round((2 * Math.PI) / step)
+    const sent: Vector3[] = []
+    for (let frame = 0; frame <= frames; frame++) {
+      const half = (frame * step) / 2
+      const ride: Placed = { ...placed(KIND_PLANE), yaw: 0, rotation: [Math.sin(half), 0, 0, Math.cos(half)] }
+      if (frame > 0) input.pitch += step
+      cameras.seated(seated(KIND_PLANE, 0, { ride }), 0)
+      const flat = Math.cos(input.pitch)
+      sent.push(new Vector3(-Math.sin(input.yaw) * flat, Math.sin(input.pitch), -Math.cos(input.yaw) * flat))
+    }
+    // The aim sent goes smoothly round with the nose, never jumping, though the yaw flips at the top.
+    for (let i = 1; i < sent.length; i++) expect(Math.acos(Math.min(1, sent[i]!.dot(sent[i - 1]!)))).toBeLessThan(step * 1.5)
+    const top = chased[Math.round(frames / 2)]!
+    expect(top.dir.z).toBeGreaterThan(0.6)
+    expect(top.up.y).toBeLessThan(-0.6)
+    // A second's level flight after, and the easy view has caught up.
+    for (let frame = 0; frame < 60; frame++) cameras.seated(seated(KIND_PLANE, 0, { ride: { ...placed(KIND_PLANE), yaw: 0 } }), 0)
+    const end = chased[chased.length - 1]!
+    expect(end.dir.z).toBeLessThan(-0.95)
+    expect(end.up.y).toBeGreaterThan(0.95)
+    expect(sent[sent.length - 1]!.z).toBeLessThan(-0.99)
   })
 })

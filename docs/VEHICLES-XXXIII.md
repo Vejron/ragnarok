@@ -8,7 +8,7 @@ The Ion has a `Lift` of its own: `Lift::Fighter`, with the `Fighter` tuning in `
 
 | Control | What it does |
 |---|---|
-| Mouse | The nose turns to the look, up to 75° up or down. It banks into a turn and levels its wings as it comes round |
+| Mouse | The nose turns to the look, and the look turns with the Ion, so pulled on back it loops ([VEHICLES-IV.md](VEHICLES-IV.md#loops)). It banks into a turn and levels its wings as it comes round |
 | W / S | Open and close the throttle, which stays where it is let go (shut to wide open in two seconds) |
 | A / D | Strafe sideways, at up to 16 m/s |
 | Space / Shift | Climb and sink, at up to 14 m/s |

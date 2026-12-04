@@ -51,8 +51,6 @@ pub const ION_ROLL_RATE: f32 = 3.5;
 pub const ION_RESPONSE: f32 = 8.0;
 /// Rate asked for per radian its nose is off the look, as a share of the full rate.
 pub const ION_AIM_GAIN: f32 = 2.5;
-/// How steeply its pilot can ask it to climb or dive, radians (75 degrees).
-pub const ION_MAX_PITCH: f32 = 1.3;
 /// How far it banks into a turn, radians for each rad/s of turn, and at most (about 50 degrees).
 pub const ION_BANK: f32 = 0.45;
 pub const ION_MAX_BANK: f32 = 0.9;
@@ -105,7 +103,6 @@ const ION_FIGHTER: Fighter = Fighter {
     roll_rate: ION_ROLL_RATE,
     response: ION_RESPONSE,
     aim_gain: ION_AIM_GAIN,
-    max_pitch: ION_MAX_PITCH,
     bank: ION_BANK,
     max_bank: ION_MAX_BANK,
     ceiling: ION_CEILING,

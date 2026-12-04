@@ -27,27 +27,27 @@ pub const PLANE_SUSPENSION_REST: f32 = 0.3;
 pub const PLANE_MAX_STEER: f32 = 0.5;
 /// Acceleration the engine gives at full throttle, m/s². With the stick released it runs at
 /// `PLANE_CRUISE_THROTTLE` of that, and with the stick pulled back the blip switch cuts it to `PLANE_IDLE_THROTTLE`.
-pub const PLANE_THRUST: f32 = 6.5;
+pub const PLANE_THRUST: f32 = 7.8;
 pub const PLANE_CRUISE_THROTTLE: f32 = 0.6;
 pub const PLANE_IDLE_THROTTLE: f32 = 0.03;
-/// Air drag per (m/s)², which tops a level flight out at about 45 m/s on full throttle and 35 at cruise.
-pub const PLANE_DRAG: f32 = PLANE_THRUST / (45.0 * 45.0);
+/// Air drag per (m/s)², which tops a level flight out at about 54 m/s on full throttle and 42 at cruise.
+pub const PLANE_DRAG: f32 = PLANE_THRUST / (54.0 * 54.0);
 /// Below this airspeed (m/s) the wings stall: their lift fades out over the last 30% of it and the nose drops.
 pub const PLANE_STALL_SPEED: f32 = 17.0;
 /// Above this airspeed the wings carry the plane level by themselves; below it they carry less, by the square.
 pub const PLANE_LEVEL_SPEED: f32 = 28.0;
 /// The speed the controls are tuned for: they lose authority below it, by its square.
-pub const PLANE_CRUISE_SPEED: f32 = 35.0;
+pub const PLANE_CRUISE_SPEED: f32 = 42.0;
 /// How fast the wings turn the flight path towards where the nose points, per second, and how
 /// fast the fin kills a sideslip.
 pub const PLANE_AOA_GAIN: f32 = 4.0;
 pub const PLANE_SIDE_GAIN: f32 = 3.0;
-/// The most the wings can pull, m/s² (about 4 g).
-pub const PLANE_MAX_LIFT: f32 = 40.0;
+/// The most the wings can pull, m/s² (about 5 g).
+pub const PLANE_MAX_LIFT: f32 = 52.0;
 /// Turn rates at full deflection, rad/s, and how fast the body's spin follows them, per second.
-pub const PLANE_PITCH_RATE: f32 = 1.4;
-pub const PLANE_ROLL_RATE: f32 = 3.0;
-pub const PLANE_YAW_RATE: f32 = 0.5;
+pub const PLANE_PITCH_RATE: f32 = 1.7;
+pub const PLANE_ROLL_RATE: f32 = 3.6;
+pub const PLANE_YAW_RATE: f32 = 0.6;
 pub const PLANE_RESPONSE: f32 = 6.0;
 /// How hard a stalled plane drops its nose towards where it is going, rad/s.
 pub const PLANE_STALL_DROP: f32 = 1.5;
@@ -65,8 +65,6 @@ pub const PLANE_BANK_ANGLE: f32 = 0.2;
 pub const PLANE_MAX_BANK: f32 = 1.3;
 /// Rate asked for per radian the target is off the nose, as a share of the full rate.
 pub const PLANE_AIM_GAIN: f32 = 2.0;
-/// How steeply a pilot's mouse can ask the plane to climb or dive, radians (75 degrees).
-pub const PLANE_AIM_MAX_PITCH: f32 = 1.3;
 /// With the stick centred the nose settles back to the horizon at this share of full pitch per radian off it.
 pub const PLANE_LEVEL_GAIN: f32 = 1.5;
 /// Looking down the bomb sight, the share of the full yaw rate that A or D asks of the rudder: the
@@ -75,7 +73,7 @@ pub const PLANE_SIGHT_RUDDER: f32 = 0.3;
 /// The engine fades out over the last 20 m below this height; the boundary walls stop at 200 m.
 pub const PLANE_CEILING: f32 = 160.0;
 /// Within this many metres of the edge of the world the plane is steered back towards the middle.
-pub const PLANE_EDGE_MARGIN: f32 = 120.0;
+pub const PLANE_EDGE_MARGIN: f32 = 150.0;
 /// The two forward guns on the cowling, which fire in turn along the nose: the PBV's 20 mm automatic
 /// cannon (`PBV_CANNON_*`), ten rounds a second between them.
 pub const PLANE_GUN_PIVOTS: [[f32; 3]; 2] = [[-0.16, 0.72, -2.0], [0.16, 0.72, -2.0]];

@@ -18,7 +18,7 @@ The seaplane is a two-seat biplane of the 1920s on twin pontoons. It lands on op
   - Coming down hard costs speed at once and tips the nose down.
   - One that goes in so deep that its fuselage is under the water, or ends up on its side, has filled. It sinks to the bed and stays there, as a wreck does.
 - **Bombs** stay on the rack while it is afloat, as they do on the ground, and the rack is loaded again after it has lain still for three seconds, on water or on land.
-- **Against the triplane** it cruises at 29 m/s (the triplane 34) and tops out at 38 m/s (45). It rolls about three quarters as fast and stalls at 18 m/s (17).
+- **Against the triplane** it cruises at 35 m/s (the triplane 42) and tops out at 46 m/s (54). It rolls about three quarters as fast and stalls at 18 m/s (17).
 
 ## The definition
 
