@@ -86,7 +86,7 @@ fn rifle_and_machine_gun_rounds_leave_a_bridge_untouched() {
     let (distance, object) = game.world.physics.cast_ray_object(from, down, 10.0).expect("the deck is under the gun");
     assert_eq!(object, Some(Obj::Building(bridge)));
     for _ in 0..200 {
-        hit_object(&mut game.world, from, down, distance, 255);
+        hit_object(&mut game.world, from, down, distance, 255, None);
     }
     assert_eq!(lost(&game, bridge), 0);
     assert!(game.world.fresh.carved.is_empty() && game.world.object_hp.is_empty());

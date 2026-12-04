@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Build locally, ship the image over SSH and swap the container on the VPS.
 # Usage: DOMAIN=game.example.com scripts/deploy.sh user@host
-# Optional: WORLD_DIR (a world directory to ship instead of client/public, e.g. client/public/dev), REMOTE_ACME_DIR, PLATFORM, HEALTH_TIMEOUT, CARGO_JOBS, SSH_OPTS, ACME_STAGING=1
+# Optional: WORLD_DIR (a world directory to ship instead of client/public, e.g. client/public/dev), REMOTE_ACME_DIR,
+#   REMOTE_DATA_DIR (accounts and their statistics), GOOGLE_CLIENT_ID (turns on Google sign-in, ACCOUNTS.md), PLATFORM, HEALTH_TIMEOUT, CARGO_JOBS, SSH_OPTS, ACME_STAGING=1
 set -euo pipefail
 
 HOST="${1:-${DEPLOY_HOST:-}}"
 DOMAIN="${DOMAIN:-}"
 REMOTE_ACME_DIR="${REMOTE_ACME_DIR:-/var/lib/ragnarok/acme}"
+REMOTE_DATA_DIR="${REMOTE_DATA_DIR:-/var/lib/ragnarok/data}"
+GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}"
 PLATFORM="${PLATFORM:-linux/amd64}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
 CARGO_JOBS="${CARGO_JOBS:-4}"
@@ -18,6 +21,7 @@ WORLD_DIR="${WORLD_DIR:-client/public}"
 
 [[ -n "$HOST" ]] || { echo "usage: DOMAIN=... $0 user@host" >&2; exit 1; }
 [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "set DOMAIN to a valid hostname" >&2; exit 1; }
+[[ -z "$GOOGLE_CLIENT_ID" || "$GOOGLE_CLIENT_ID" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "GOOGLE_CLIENT_ID does not look like an OAuth client id" >&2; exit 1; }
 [[ "$HEALTH_TIMEOUT" =~ ^[0-9]+$ && "$CARGO_JOBS" =~ ^[0-9]+$ ]] || { echo "bad numeric option" >&2; exit 1; }
 for tool in npm cargo wasm-bindgen docker ssh gzip; do command -v "$tool" >/dev/null || { echo "missing $tool" >&2; exit 1; }; done
 
@@ -29,11 +33,11 @@ echo "==> world ($WORLD_DIR): $(ls "$WORLD_DIR/tiles" | wc -l | tr -d ' ') tiles
 remote() { ssh $SSH_OPTS "$HOST" "$@"; }
 
 echo "==> remote preflight"
-remote bash -s -- "$REMOTE_ACME_DIR" <<'PREFLIGHT'
+remote bash -s -- "$REMOTE_ACME_DIR" "$REMOTE_DATA_DIR" <<'PREFLIGHT'
 set -euo pipefail
 docker info >/dev/null
 sudo=""; [ "$(id -u)" = 0 ] || sudo="sudo"
-$sudo mkdir -p "$1" && $sudo chown 10001:10001 "$1"
+$sudo mkdir -p "$1" "$2" && $sudo chown 10001:10001 "$1" "$2"
 PREFLIGHT
 
 echo "==> building client"
@@ -92,9 +96,9 @@ echo "==> uploading image"
 docker save "$IMAGE" | gzip | remote "gunzip | docker load"
 
 echo "==> swapping container"
-remote bash -s -- "$NAME" "$IMAGE" "$DOMAIN" "$REMOTE_ACME_DIR" "$STAMP" "$HEALTH_TIMEOUT" "${ACME_STAGING:-0}" <<'REMOTE'
+remote bash -s -- "$NAME" "$IMAGE" "$DOMAIN" "$REMOTE_ACME_DIR" "$STAMP" "$HEALTH_TIMEOUT" "${ACME_STAGING:-0}" "$REMOTE_DATA_DIR" "$GOOGLE_CLIENT_ID" <<'REMOTE'
 set -euo pipefail
-name=$1 image=$2 domain=$3 acme=$4 stamp=$5 timeout=$6 staging=$7
+name=$1 image=$2 domain=$3 acme=$4 stamp=$5 timeout=$6 staging=$7 data=$8 google=${9:-}
 old="$name-prev-$stamp"
 had_old=0
 
@@ -117,10 +121,11 @@ trap rollback ERR
 
 env_args=(-e "RAGNAROK_DOMAIN=$domain")
 [ "$staging" != 0 ] && env_args+=(-e RAGNAROK_ACME_STAGING=1)
+[ -n "$google" ] && env_args+=(-e "RAGNAROK_GOOGLE_CLIENT_ID=$google")
 docker run -d --name "$name" --restart unless-stopped \
   --sysctl net.ipv4.ip_unprivileged_port_start=0 \
   -p 80:80/tcp -p 443:443/tcp -p 443:443/udp \
-  -v "$acme:/acme" "${env_args[@]}" \
+  -v "$acme:/acme" -v "$data:/data" "${env_args[@]}" \
   --label "ragnarok.release=$stamp" "$image" >/dev/null
 
 # First start issues the certificate and exits; --restart brings it back with the cert loaded.

@@ -385,7 +385,8 @@ fn run_down_trees(world: &mut World, before: &BTreeMap<u32, CarPose>) {
             continue;
         }
         let amount = (speed * TREE_RAM_DAMAGE_PER_SPEED) as u16;
-        if super::combat::damage_object(world, object, amount, pose.position) && !vehicle_def(kind).body.flies {
+        let driver = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(0));
+        if super::combat::damage_object(world, object, amount, pose.position, driver) && !vehicle_def(kind).body.flies {
             // Only what the trunk took off the ground speed; falling and climbing are left to the physics.
             let now = world.physics.car_pose(vid).map_or(pose.velocity, |now| now.velocity);
             let kept = [pose.velocity[0] * CAR_PLOW_KEEP, now[1], pose.velocity[2] * CAR_PLOW_KEEP];
@@ -425,19 +426,20 @@ fn plow_trees(world: &mut World, before: &BTreeMap<u32, CarPose>) {
         });
         found.dedup();
         let amount = (speed * TREE_RAM_DAMAGE_PER_SPEED * TANK_TREE_FACTOR) as u16;
+        let driver = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(0));
         let mut fences = 0;
         for object in found {
             match object {
                 Obj::Building(_) => {}
                 Obj::Tree(_) if heavy => {
-                    super::combat::damage_object(world, object, amount, now.position);
+                    super::combat::damage_object(world, object, amount, now.position, driver);
                 }
                 Obj::Tree(_) => {}
                 Obj::Line(id) => {
                     let Some(def) = world.line_piece(id).map(|piece| piece.def) else { continue };
                     if def.wall && heavy {
-                        super::combat::damage_object(world, object, amount, now.position);
-                    } else if !def.wall && super::combat::damage_object(world, object, def.hp, now.position) {
+                        super::combat::damage_object(world, object, amount, now.position, None);
+                    } else if !def.wall && super::combat::damage_object(world, object, def.hp, now.position, None) {
                         fences += 1;
                     }
                 }

@@ -92,7 +92,7 @@ const pwa = VitePWA({
     cleanupOutdatedCaches: true,
     clientsClaim: true,
     navigateFallback: '/index.html',
-    navigateFallbackDenylist: [/^\/(transport|api|worlds|local-certificate-hash|certificate-hash|\.well-known)/, /^\/(settings|editor|vehicles)/],
+    navigateFallbackDenylist: [/^\/(transport|api|auth|stats|worlds|local-certificate-hash|certificate-hash|\.well-known)/, /^\/(settings|editor|vehicles)/],
     runtimeCaching: [
       // `fetchTile` asks with the manifest's hash in the query, so a cached tile is never stale.
       {
@@ -173,6 +173,9 @@ export default defineConfig({
     proxy: {
       // The map editor's API (`cargo run -p editor`).
       '/api': 'http://127.0.0.1:8700',
+      // Signing in and statistics (ACCOUNTS.md), served by the game server beside the certificate hash.
+      '/auth': 'http://127.0.0.1:8699',
+      '/stats': 'http://127.0.0.1:8699',
       // The dev server's self-signed certificate hash, so the browser can pin it for WebTransport.
       '/local-certificate-hash': {
         target: 'http://127.0.0.1:8699',

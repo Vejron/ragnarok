@@ -31,7 +31,7 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin ragnarok \
-    && mkdir -p /app /acme && chown 10001:10001 /acme
+    && mkdir -p /app /acme /data && chown 10001:10001 /acme /data
 COPY --from=build /server /app/server
 COPY client/dist /app/dist
 # The built client holds the world (copied from client/public, or WORLD_DIR via scripts/deploy.sh).
@@ -43,7 +43,8 @@ COPY client/dist/tiles /app/tiles
 COPY .deploy/ /app/
 ENV RAGNAROK_DIST=/app/dist \
     RAGNAROK_WORLD=/app/world.msgpack \
-    RAGNAROK_ACME_CACHE=/acme
+    RAGNAROK_ACME_CACHE=/acme \
+    RAGNAROK_DATA=/data
 USER 10001
 EXPOSE 80/tcp 443/tcp 443/udp
 ENTRYPOINT ["/app/server"]

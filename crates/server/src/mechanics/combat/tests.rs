@@ -891,7 +891,7 @@ fn a_rock_blocks_bullets_but_cannot_be_felled() {
     // ...but it is no object, so a shot, a blast or a car cannot fell it.
     assert_eq!(object, None);
     assert!(game.world.physics.objects_near([10.0, 0.5, 0.0], 5.0).is_empty());
-    hit_object(&mut game.world, [0.0, 0.5, 0.0], [1.0, 0.0, 0.0], 30.0, 255);
+    hit_object(&mut game.world, [0.0, 0.5, 0.0], [1.0, 0.0, 0.0], 30.0, 255, None);
     assert!(game.world.destroyed.is_empty());
 }
 
@@ -901,16 +901,16 @@ fn rifle_rounds_wear_a_tree_down_until_it_falls_away_from_the_shooter() {
     let hp = game.world.tree(match tree { Obj::Tree(id) => id, _ => unreachable!() }).unwrap().hp();
     let rounds = hp.div_ceil(12);
     for _ in 0..rounds - 1 {
-        damage_object(&mut game.world, tree, 12, [0.0, 1.5, 0.0]);
+        damage_object(&mut game.world, tree, 12, [0.0, 1.5, 0.0], None);
     }
     assert!(game.world.destroyed.is_empty(), "fell after {} rounds, wanted {rounds}", rounds - 1);
-    damage_object(&mut game.world, tree, 12, [0.0, 1.5, 0.0]);
+    damage_object(&mut game.world, tree, 12, [0.0, 1.5, 0.0], None);
     assert_eq!(game.world.destroyed.len(), 1);
     // The shooter is at x = 0 and the tree at x = +10, so it falls towards +X: yaw -90°.
     let yaw = from_mrad(game.world.destroyed[0].yaw);
     assert!((yaw + std::f32::consts::FRAC_PI_2).abs() < 0.01, "{yaw}");
     // Nothing happens twice.
-    damage_object(&mut game.world, tree, 255, [0.0, 1.5, 0.0]);
+    damage_object(&mut game.world, tree, 255, [0.0, 1.5, 0.0], None);
     assert_eq!(game.world.destroyed.len(), 1);
 }
 
@@ -1014,13 +1014,13 @@ fn rifle_rounds_chip_a_wall_down_and_go_through_a_fence() {
     for round in 0..6 {
         assert!(game.world.destroyed.is_empty(), "the wall broke after {round} rounds");
         let (distance, _) = game.world.physics.cast_ray_object([0.0, 0.5, 1.5], [1.0, 0.0, 0.0], 30.0).expect("the wall is in the way");
-        hit_object(&mut game.world, [0.0, 0.5, 1.5], [1.0, 0.0, 0.0], distance, 30);
+        hit_object(&mut game.world, [0.0, 0.5, 1.5], [1.0, 0.0, 0.0], distance, 30, None);
     }
     assert_eq!(game.world.destroyed.len(), 1);
     game.step();
     // Through the gap the round carries on through the fence behind it, which stands.
     assert!(game.world.physics.cast_ray_object([0.0, 0.5, 1.5], [1.0, 0.0, 0.0], 30.0).is_none());
-    hit_object(&mut game.world, [0.0, 0.5, 1.5], [1.0, 0.0, 0.0], 30.0, 255);
+    hit_object(&mut game.world, [0.0, 0.5, 1.5], [1.0, 0.0, 0.0], 30.0, 255, None);
     assert_eq!(game.world.destroyed.len(), 1);
 }
 
@@ -1079,7 +1079,7 @@ fn a_house_takes_any_beating_and_is_still_standing() {
     for _ in 0..5 {
         rocket_at(&mut game, [14.0, 1.0, 0.0]);
     }
-    damage_object(&mut game.world, house, u16::MAX, [0.0, 1.5, 0.0]);
+    damage_object(&mut game.world, house, u16::MAX, [0.0, 1.5, 0.0], None);
     game.step();
     assert!(game.world.destroyed.is_empty(), "the house came down");
     assert_eq!(game.world.object_hp.get(&house), Some(&1), "it is left at its last stage");
@@ -1117,16 +1117,16 @@ fn a_shell_leaves_a_mark_and_each_stage_is_announced_once() {
     let (_, mut inbox) = join(&mut game);
     while inbox.try_recv().is_ok() {}
     // 150 HP: stages begin at 99, 49.5 and 22.5 left. A 30-damage blast leaves a mark but no stage.
-    damage_object(&mut game.world, house, 30, [14.0, 1.0, 0.0]);
+    damage_object(&mut game.world, house, 30, [14.0, 1.0, 0.0], None);
     game.step();
     assert_eq!(damaged_told(&mut inbox), vec![(0, 1, 1400, 100, 0)]);
     // 30 more: 90 left, stage 1; a mark too.
-    damage_object(&mut game.world, house, 30, [14.0, 1.0, 0.0]);
+    damage_object(&mut game.world, house, 30, [14.0, 1.0, 0.0], None);
     game.step();
     assert_eq!(damaged_told(&mut inbox), vec![(1, 1, 1400, 100, 0)]);
     // Rifle chips of 4 leave no mark, and say nothing until they cross into stage 2 (46 left).
     for _ in 0..11 {
-        damage_object(&mut game.world, house, 4, [0.0, 1.5, 0.0]);
+        damage_object(&mut game.world, house, 4, [0.0, 1.5, 0.0], None);
     }
     game.step();
     assert_eq!(damaged_told(&mut inbox), vec![(2, 0, 0, 0, 0)]);
@@ -1135,7 +1135,7 @@ fn a_shell_leaves_a_mark_and_each_stage_is_announced_once() {
 #[test]
 fn a_joiner_is_told_how_hurt_a_standing_house_is() {
     let (mut game, house) = game_with_house();
-    damage_object(&mut game.world, house, 140, [14.0, 1.0, 0.0]);
+    damage_object(&mut game.world, house, 140, [14.0, 1.0, 0.0], None);
     let (_, mut late) = join(&mut game);
     assert_eq!(damaged_told(&mut late), vec![(3, 0, 0, 0, 0)]);
 }
@@ -1144,7 +1144,7 @@ fn a_joiner_is_told_how_hurt_a_standing_house_is() {
 fn a_killing_blow_on_a_house_is_its_last_stage() {
     let (mut game, house) = game_with_house();
     game.world.fresh.damaged.clear();
-    damage_object(&mut game.world, house, 150, [14.0, 1.0, 0.0]);
+    damage_object(&mut game.world, house, 150, [14.0, 1.0, 0.0], None);
     assert_eq!(game.world.fresh.damaged.len(), 1);
     assert_eq!(game.world.fresh.damaged[0].1, DAMAGE_STAGES);
 }
@@ -1407,11 +1407,11 @@ fn a_piece_of_wall_takes_a_few_rounds_and_then_breaks_out() {
     let ray = |game: &Game, z: f32| game.world.physics.cast_ray_object([12.0, 1.3, z], [1.0, 0.0, 0.0], 40.0).unwrap().0;
     // Rounds from the west at the wall, 3 m away.
     for round in 1..=3 {
-        hit_object(&mut game.world, [12.0, 1.3, 0.2], [1.0, 0.0, 0.0], 3.0, 12);
+        hit_object(&mut game.world, [12.0, 1.3, 0.2], [1.0, 0.0, 0.0], 3.0, 12, None);
         game.step();
         assert!((ray(&game, 0.2) - 2.4).abs() < 0.1, "round {round} already broke it");
     }
-    hit_object(&mut game.world, [12.0, 1.3, 0.2], [1.0, 0.0, 0.0], 3.0, 12);
+    hit_object(&mut game.world, [12.0, 1.3, 0.2], [1.0, 0.0, 0.0], 3.0, 12, None);
     game.step();
     // The new collider is made at the end of the tick and taken by the physics in the next.
     game.step();

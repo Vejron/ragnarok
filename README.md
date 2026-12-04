@@ -8,6 +8,7 @@ The docs are in [docs/](docs/).
 
 - [design.md](docs/design.md): architecture, netcode, world pipeline and roadmap
 - [NETWORKING.md](docs/NETWORKING.md): wire protocol
+- [ACCOUNTS.md](docs/ACCOUNTS.md): signing in with Google on the settings page, which is never needed to play, and the statistics kept for those who do: kills by what was killed, the vehicles destroyed by kind and deaths, counted from what the server already knows and written down away from the game loop
 - [RENDERING.md](docs/RENDERING.md): the client renderer: toon shading, light, effects, contact shadows, ink, far shadows
 - [GPU-PERFORMANCE.md](docs/GPU-PERFORMANCE.md): the GPU's cost on Retina screens: a benchmark, the multisampled image kept in the tile, a depth pre-pass for tree impostors, a lower pixel ratio with sharpening, a sky panorama for the water to mirror, and solid trees further out with impostors that look like them
 - [ATMOSPHERE.md](docs/ATMOSPHERE.md): the sky: a physical atmosphere with sunsets, the sun, a moon with phases, stars, drifting clouds and their shadows, sky-coloured fog and dawn mist, god rays, lens flare, eye adaptation and grading by the hour, lamp beams in the night air, and weather from the server's clock: rain, wet ground and puddles, lightning and rainbows
@@ -215,6 +216,8 @@ The first run issues the certificate and exits; start it again to load it.
 set -a; . ./.env.local; set +a
 DOMAIN="$TARGET_DOMAIN" scripts/deploy.sh "$SSH_USER@$SSH_HOST"
 ```
+
+Accounts and their statistics are kept in `/var/lib/ragnarok/data` on the VPS (`REMOTE_DATA_DIR`), mounted as the container's `/data`. Google sign-in is on when `.env.local` also defines `GOOGLE_CLIENT_ID`. To make one, create an OAuth client of type *Web application* in the Google Cloud console (APIs & Services → Credentials). Its authorised JavaScript origins are `https://<your domain>` and, for local play, `http://localhost:5173`. Loading `.env.local` as above hands the ID to the deploy. Without it, nobody can sign in, and everyone plays as before ([ACCOUNTS.md](docs/ACCOUNTS.md)).
 
 To ship a world other than `client/public`, set `WORLD_DIR`, e.g. `WORLD_DIR=worlds/ersboda-alidhem`; its `area.json` and `scenario.json` go in with it.
 

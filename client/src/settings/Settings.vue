@@ -11,6 +11,7 @@ import { defaultLook, loadLook, LOOK_OPTIONS, saveLook, type Look } from '@/rend
 import { loadQuality, PRESETS, QUALITIES, resolveQuality, saveQuality, type Quality } from '@/render/quality'
 import { defaultControls, GYRO_SENSITIVITY_MAX, GYRO_SENSITIVITY_MIN, loadControls, saveControls, type Controls } from '@/controls'
 import { GYRO_MODES } from '@/sim/gyro'
+import AccountCard from './AccountCard.vue'
 
 /** Shift-click removes the spawn point nearest the click if it is this close, CSS pixels. */
 const REMOVE_REACH = 24
@@ -216,6 +217,8 @@ const metres = ([x, z]: SpawnPoint) => `${Math.round(x / 100)} m E, ${Math.round
       <a class="vehicles" :href="vehiclesUrl">Vehicles</a>
       <a class="play" :href="playUrl">Back to the game</a>
     </header>
+
+    <AccountCard v-model="profile.account" />
 
     <section class="card who">
       <h2 class="wide">Player</h2>

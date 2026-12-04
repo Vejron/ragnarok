@@ -3970,12 +3970,15 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
+ "base64 0.22.1",
  "bevy_ecs",
  "bytes",
  "certon",
  "client-core",
  "h3-datagram",
  "rcgen",
+ "reqwest",
  "rmp-serde",
  "salvo",
  "serde",

@@ -6,7 +6,7 @@ This is the wire protocol between the browser client and the game server. Rust i
 
 ## Session
 
-1. **Connect:** the client opens WebTransport to `/transport`, with the player's settings from `/settings.html` as query parameters: `?name=Åsa&color=3&spawn=x,z&spawn=x,z&loadout=2,5,0,8,11`. All are optional. `name` is cut to 16 characters with control and direction-changing characters removed, and an empty one becomes `Player <id>`. `color` indexes the 12 outfit colours (`PLAYER_COLORS` in `client/src/profile.ts`). Each `spawn` is a point in centimetres in the world's local frame; the server keeps up to 5, drops any outside the world, in water or within 1 m of a building, and uses the rest in turn, one per spawn. `loadout` is the item id in each of the 5 hotbar slots, 0 for an empty one; anything but all five, a golden egg or an item twice is dropped whole, which leaves the standard loadout. Unknown parameters are ignored, so later settings (a class) can be added the same way.
+1. **Connect:** the client opens WebTransport to `/transport`, with the player's settings from `/settings.html` as query parameters: `?name=Åsa&color=3&spawn=x,z&spawn=x,z&loadout=2,5,0,8,11`. All are optional. `name` is cut to 16 characters with control and direction-changing characters removed, and an empty one becomes `Player <id>`. `color` indexes the 12 outfit colours (`PLAYER_COLORS` in `client/src/profile.ts`). Each `spawn` is a point in centimetres in the world's local frame; the server keeps up to 5, drops any outside the world, in water or within 1 m of a building, and uses the rest in turn, one per spawn. `loadout` is the item id in each of the 5 hotbar slots, 0 for an empty one; anything but all five, a golden egg or an item twice is dropped whole, which leaves the standard loadout. Unknown parameters are ignored, so later settings (a class) can be added the same way. `account` is the session token of a player signed in with Google ([ACCOUNTS.md](ACCOUNTS.md)); one the server did not sign, or that has expired, is ignored and the player plays unsigned.
    - Development: `https://127.0.0.1:8698/transport`. The browser pins the self-signed certificate through `serverCertificateHashes`. The client fetches the hash from `/local-certificate-hash`, which Vite proxies to the server's `:8699/certificate-hash`.
    - Production: `https://<host>/transport` with an ACME certificate. UDP 443 carries HTTP/3.
 2. **Origin check:** the server rejects any other origin. In production only `https://$RAGNAROK_DOMAIN` is allowed, and in development only `http://localhost:5173` and `http://127.0.0.1:5173`. A session with no `Origin` at all is let in: only a browser sends one, and the check is there to keep other sites' pages out, so a native client ([QUEST.md](QUEST.md)) joins without one. The development server's ports can be moved with `RAGNAROK_PORT` (WebTransport; the certificate hash is on the next port up), as the native client's test does.
@@ -335,9 +335,12 @@ Each value applies one way, so RTT grows by about twice the latency. Jitter is u
 When a session ends, the server logs what it saw, which tells a bad connection from a bad client:
 
 ```
+client rejoining id=105 why="corrected all the time"
 session ended id=105 reason="client rejoining" seconds=48 datagrams_in=2991 datagrams_out=1469 too_large=0 inputs_shed=0 reliable=4
-player left id=105 frames_dropped=0 underruns=1 snapshots_skipped=0 players=0
+player left id=105 frames_dropped=0 underruns=1 snapshots_skipped=0 vehicle_kind=Some(59) vehicle_speed=Some(68.0) players=0
 ```
+
+`client rejoining` is logged when a page heals its session, with `why` it did (`Bye::why`, [Healing](#healing)).
 
 `reason` is `client left` or `client rejoining` (a `bye`), `idle`, `closed`, `reliable stream stalled`,
 `reliable backlog full` and so on. `too_large` are datagrams QUIC refused as bigger than the path
@@ -345,5 +348,22 @@ carries as it knows it then; they are dropped like lost ones and the session goe
 happen while snapshots keep under `MAX_PACKET`). `inputs_shed` are input datagrams over the token bucket,
 `frames_dropped` input frames thrown away because the jitter buffer overflowed, `underruns` ticks with
 no fresh input to apply (the server repeated the last one, which the client then has corrected), and
-`snapshots_skipped` snapshots not sent because the session was not draining its outbox. In the browser
-the console says `connection: …` whenever the client heals a session.
+`snapshots_skipped` snapshots not sent because the session was not draining its outbox.
+`vehicle_kind` and `vehicle_speed` (m/s) are what the player was driving when they left, if anything.
+In the browser the console says `connection: …` whenever the client heals a session, with the window's
+corrections, what was driven and how fast, and the RTT.
+
+Reading them together:
+
+- **Many `underruns` with a fast `vehicle_speed`, and `why="corrected all the time"`:** a jittery
+  connection. Each underrun puts a fast vehicle a tick of its travel off, more than a metre at 70 m/s.
+  The watchdog allows for that by speed. If rejoins like this still happen, the allowance (`BIG_TICKS`,
+  `SNAP_TICKS` in `health.ts`) is too tight, or the jitter buffer's `TARGET` is too shallow for that
+  connection.
+- **Corrections or snaps with few `underruns`:** the page predicts something other than what the
+  server simulates (a sim difference, a tile or building the page lacks). Reproduce it with the replay
+  parity tests in `crates/sim/src/vehicle/tests.rs` (`*_replayed_from_what_the_wire_carries_*`).
+- **`why="inputs not acknowledged"`, or many `inputs_shed` / `frames_dropped`:** inputs are not getting
+  through, or come in bursts.
+- **`why="snapshots not rebuilt"` or many `snapshots_skipped`:** the replica cannot keep up with what
+  is sent.

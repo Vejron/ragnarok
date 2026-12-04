@@ -4,6 +4,8 @@ dist/
 *.tsbuildinfo
 .DS_Store
 crates/server/acme/
+# accounts, their statistics and the session secret, when the server runs locally (ACCOUNTS.md)
+/data/
 temp-maps/
 
 # local secrets (Lantmäteriet credentials for osm-import)

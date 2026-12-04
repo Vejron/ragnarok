@@ -22,7 +22,7 @@ describe('profile', () => {
   it('keeps only what is well formed from storage', () => {
     expect(parseProfile(null)).toEqual(emptyProfile())
     expect(parseProfile({ name: ' Åsa ', color: 99, spawns: { a: [[1, 2], [1.5, 2], 'x', [3, 4], [5, 6], [7, 8], [9, 10], [11, 12]], b: 'no' } })).toEqual({
-      version: 1, name: 'Åsa', color: null, spawns: { a: [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]] }, loadout: null, voice: null,
+      version: 1, name: 'Åsa', color: null, spawns: { a: [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]] }, loadout: null, voice: null, account: null,
     })
   })
 
@@ -45,6 +45,13 @@ describe('profile', () => {
     expect(parseProfile({ voice: 'nope!' }).voice).toBeNull()
     expect(parseProfile({ voice: 1234 }).voice).toBeNull()
     expect(profileQuery({ ...emptyProfile(), voice: 'AB12' }, 7)).toBe('voice=AB12')
+  })
+
+  it('keeps a session token only if it looks like one, and sends it', () => {
+    const token = `${'ab'.repeat(32)}.1767225600.c2lnbmF0dXJl_-`
+    expect(parseProfile({ account: token }).account).toBe(token)
+    for (const junk of ['', 'nope', `${'AB'.repeat(32)}.1.x`, `${token}&name=x`, 42]) expect(parseProfile({ account: junk }).account).toBeNull()
+    expect(profileQuery({ ...emptyProfile(), account: token }, 7)).toBe(`account=${encodeURIComponent(token)}`)
   })
 
   it('saves and loads, and survives junk in storage', () => {

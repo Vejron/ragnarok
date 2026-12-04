@@ -294,7 +294,7 @@ fn burst(world: &mut World, blast: Blast, direct: Option<Direct>, spare: Option<
             blast_bridge(world, id, &blast, falloff);
             continue;
         }
-        damage_object(world, object, (blast.damage * falloff * scale).round().min(u16::MAX as f32) as u16, blast.point);
+        damage_object(world, object, (blast.damage * falloff * scale).round().min(u16::MAX as f32) as u16, blast.point, blast.attacker);
         if let Obj::Building(id) = object {
             bite_building(world, id, &blast, falloff);
         }
@@ -382,7 +382,7 @@ pub fn ram_building(world: &mut World, id: shared::world::ObjId, point: [f32; 3]
     chip_building(world, id, point, (weighed * RAM_CHIP_PER_DV).min(255.0) as u8);
     let breach = sim::breach(kind, dv);
     let broke = breach.is_some_and(|breach| world.carve(id, point, breach.radius).is_some());
-    damage_object(world, Obj::Building(id), (weighed * RAM_HP_PER_DV) as u16, point);
+    damage_object(world, Obj::Building(id), (weighed * RAM_HP_PER_DV) as u16, point, None);
     breach.filter(|_| broke).and_then(|breach| breach.keep)
 }
 
@@ -418,7 +418,7 @@ const FORCE_PER_HEALTH: f32 = 64.0;
 /// `from`, where the damage came from). A
 /// building never comes down: its health stops at 1, the worst damage stage, which it shows by colour.
 /// Returns whether this destroyed it.
-pub fn damage_object(world: &mut World, object: Obj, amount: u16, from: [f32; 3]) -> bool {
+pub fn damage_object(world: &mut World, object: Obj, amount: u16, from: [f32; 3], by: Option<u32>) -> bool {
     // A young tree growing back (REGROWTH.md) stands, and can be felled again.
     let young = world.felled.contains(&object) && world.destroyed.iter().any(|felled| felled.object == object && felled.stage == GROWN_YOUNG);
     if amount == 0 || (world.felled.contains(&object) && !young) {
@@ -475,6 +475,9 @@ pub fn damage_object(world: &mut World, object: Obj, amount: u16, from: [f32; 3]
         None => world.destroyed.push(felled),
     }
     world.felled.insert(object);
+    if let (Obj::Tree(_), Some(by)) = (object, by) {
+        super::stats::felled_tree(world, by);
+    }
     // How hard it was hit, for the way it falls: a killing blow of its own health is 64, and
     // four times that or more is the most violent a client shows.
     let force = (amount as f32 / full.max(1) as f32 * FORCE_PER_HEALTH).min(255.0) as u8;
@@ -761,7 +764,7 @@ fn one_armed(world: &World, id: u32) -> bool {
 }
 
 /// A round that ended in the world: damages the building, tree, wall or placed cube it struck, if it was one.
-pub(super) fn hit_object(world: &mut World, origin: [f32; 3], dir: [f32; 3], reach: f32, damage: u8) {
+pub(super) fn hit_object(world: &mut World, origin: [f32; 3], dir: [f32; 3], reach: f32, damage: u8, by: Option<u32>) {
     // The ray stops at the surface; look a hair past it to be inside the collider.
     if let Some((_, Some(object))) = world.physics.cast_ray_object(origin, dir, reach + 0.05) {
         // A round does nothing to a bridge's concrete.
@@ -776,7 +779,7 @@ pub(super) fn hit_object(world: &mut World, origin: [f32; 3], dir: [f32; 3], rea
             // A wall is chipped as a house's is. (A round never meets a fence: it goes through.)
             Obj::Building(_) | Obj::Line(_) => (damage as u16 / BULLET_BUILDING_DIVISOR).max(1),
         };
-        damage_object(world, object, amount, origin);
+        damage_object(world, object, amount, origin, by);
         if let Obj::Building(id) = object {
             // The piece of wall it struck takes the round's full damage and breaks out at zero.
             let point = [0, 1, 2].map(|i| origin[i] + dir[i] * (reach + 0.1));
@@ -1133,7 +1136,7 @@ pub fn land(world: &mut World, flight: &Flight, met: &Strike, round: &Round) {
             }
         }
     } else if wall.is_some() {
-        hit_object(world, origin, dir, reach, round.damage);
+        hit_object(world, origin, dir, reach, round.damage, attacker);
     }
 }
 

@@ -79,6 +79,8 @@ export interface Profile {
   loadout: number[] | null
   /** The voice channel: `VOICE_CODE_CHARS` letters and digits, upper case. Everyone on the same code hears each other; null is no voice. */
   voice: string | null
+  /** The session token of the signed-in account (ACCOUNTS.md), from the settings page; null when not signed in. */
+  account: string | null
 }
 
 /** Characters in a voice channel code. Mirrors `VOICE_CODE_CHARS` in `crates/server/src/profile.rs`. */
@@ -92,7 +94,7 @@ export function parseVoiceCode(value: string): string | null {
 
 const STORAGE_KEY = 'ragnarok.profile'
 
-export const emptyProfile = (): Profile => ({ version: 1, name: '', color: null, spawns: {}, loadout: null, voice: null })
+export const emptyProfile = (): Profile => ({ version: 1, name: '', color: null, spawns: {}, loadout: null, voice: null, account: null })
 
 /** Characters that are invisible or reorder text. Mirrors `hidden` in `crates/server/src/profile.rs`. */
 const HIDDEN = /[\p{Cc}​-‏‪-‮⁠-⁩﻿]/gu
@@ -118,7 +120,7 @@ const isLoadout = (value: unknown): value is number[] => {
 export function parseProfile(raw: unknown): Profile {
   const profile = emptyProfile()
   if (!raw || typeof raw !== 'object') return profile
-  const { name, color, spawns, loadout, voice } = raw as Record<string, unknown>
+  const { name, color, spawns, loadout, voice, account } = raw as Record<string, unknown>
   if (typeof name === 'string') profile.name = sanitizeName(name)
   if (Number.isInteger(color) && (color as number) >= 0 && (color as number) < PLAYER_COLOR_COUNT) profile.color = color as number
   if (spawns && typeof spawns === 'object') {
@@ -128,6 +130,7 @@ export function parseProfile(raw: unknown): Profile {
   }
   if (isLoadout(loadout)) profile.loadout = loadout
   if (typeof voice === 'string') profile.voice = parseVoiceCode(voice)
+  if (typeof account === 'string' && /^[0-9a-f]{64}\.\d+\.[\w-]+$/.test(account)) profile.account = account
   return profile
 }
 
@@ -158,5 +161,6 @@ export function profileQuery(profile: Profile, worldHash: number): string {
   for (const [x, z] of (profile.spawns[worldKey(worldHash)] ?? []).slice(0, MAX_SPAWNS)) params.append('spawn', `${x},${z}`)
   if (profile.loadout) params.set('loadout', profile.loadout.join(','))
   if (profile.voice) params.set('voice', profile.voice)
+  if (profile.account) params.set('account', profile.account)
   return params.toString()
 }

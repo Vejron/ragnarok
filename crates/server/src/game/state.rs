@@ -21,6 +21,8 @@ pub enum Command {
     Hands(u32, ClientHands),
     /// A tap on a player's delivery phone (DELIVERY.md), sent on their signaling stream.
     Phone(u32, shared::protocol::Phone),
+    /// The statistics of signed-in account `account` as they stand, if they are playing now.
+    Stats { account: String, reply: oneshot::Sender<Option<crate::accounts::Stats>> },
 }
 
 #[derive(Clone, Debug)]
@@ -907,6 +909,9 @@ pub struct World {
     /// What the emergency services ask of the room: their people to put on their feet and to take
     /// away. Drained every tick.
     pub emergency_calls: Vec<crate::mechanics::EmergencyCall>,
+    /// Signed-in players' statistics to write down (`mechanics::Statistics`). `Game` sends them to the
+    /// writer every tick.
+    pub saves: Vec<crate::accounts::Save>,
 }
 
 impl World {

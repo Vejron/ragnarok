@@ -1,3 +1,4 @@
+mod accounts;
 mod entities;
 mod events;
 mod game;
@@ -117,6 +118,24 @@ fn dev_port() -> Result<u16> {
     env("RAGNAROK_PORT").map_or(Ok(8698), |port| port.parse().with_context(|| format!("RAGNAROK_PORT={port}")))
 }
 
+/// Accounts and their statistics, kept in `RAGNAROK_DATA` (else `data/`), with Google sign-in when
+/// `RAGNAROK_GOOGLE_CLIENT_ID` names the OAuth client. `None`, and everyone plays unsigned, when the
+/// directory cannot be used.
+fn open_accounts() -> Option<Arc<accounts::Accounts>> {
+    let dir = env("RAGNAROK_DATA").unwrap_or_else(|| "data".into());
+    let client_id = env("RAGNAROK_GOOGLE_CLIENT_ID");
+    match accounts::Accounts::open(Path::new(&dir), client_id) {
+        Ok(accounts) => {
+            tracing::info!(%dir, sign_in = accounts.client_id.is_some(), "accounts");
+            Some(Arc::new(accounts))
+        }
+        Err(error) => {
+            tracing::warn!(%error, %dir, "no accounts: everyone plays unsigned");
+            None
+        }
+    }
+}
+
 /// Where the client's built files are, which the server hands out in production.
 fn dist_path() -> String {
     env("RAGNAROK_DIST").unwrap_or_else(|| "client/dist".into())
@@ -209,6 +228,8 @@ async fn main() -> Result<()> {
     }
     add_test_bots(&mut game);
     add_test_tanks(&mut game);
+    let accounts = open_accounts();
+    game.stats_writer = accounts.as_ref().map(|accounts| accounts.writer());
     let game_task = tokio::spawn(game::run(game, receiver));
     // The sessions would keep accepting players into a dead simulation, so end the process and let
     // the supervisor restart it.
@@ -224,10 +245,14 @@ async fn main() -> Result<()> {
     }
     let domain = env("RAGNAROK_DOMAIN");
     let mut router = Router::new().push(Router::with_path("transport").goal(session::Transport {
-        commands,
+        commands: commands.clone(),
         domain: domain.clone(),
         netem,
+        accounts: accounts.clone(),
     }));
+    if let Some(accounts) = accounts {
+        router = router.push(accounts::routes(accounts, commands));
+    }
 
     if let Some(domain) = domain {
         let dist = dist_path();

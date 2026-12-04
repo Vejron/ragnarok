@@ -317,7 +317,7 @@ fn shooting_out_a_towers_foot_brings_it_down() {
     let hp = shared::construct::material(MATERIAL_BRICK).hp;
     // Rounds level into the foot from the side, a wall chip each.
     for _ in 0..hp.div_ceil(12) {
-        super::super::combat::hit_object(&mut game.world, [foot[0] - 5.0, foot[1], foot[2]], [1.0, 0.0, 0.0], 5.0 - HALF_CUBE, 12);
+        super::super::combat::hit_object(&mut game.world, [foot[0] - 5.0, foot[1], foot[2]], [1.0, 0.0, 0.0], 5.0 - HALF_CUBE, 12, None);
     }
     assert!(game.world.construct.is_empty(), "{:?}", game.world.construct.cubes().collect::<Vec<_>>());
     assert_eq!(game.world.fresh.built.removed, vec![[100, 0, 0]]);

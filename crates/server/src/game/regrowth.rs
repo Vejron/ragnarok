@@ -116,7 +116,7 @@ mod tests {
 
     /// Fells tree `id` outright.
     fn fell(game: &mut Game, id: ObjId) {
-        assert!(crate::mechanics::damage_object(&mut game.world, Obj::Tree(id), u16::MAX, [0.0, 1.0, 0.0]));
+        assert!(crate::mechanics::damage_object(&mut game.world, Obj::Tree(id), u16::MAX, [0.0, 1.0, 0.0], None));
         game.world.physics.step_cars(TICK_DT);
     }
 
@@ -202,7 +202,7 @@ mod tests {
         let piece = Obj::Line(ObjId { col: 2, row: 3, index: 1 });
         let there = |game: &Game| game.world.physics.objects_near([10.0, 0.5, -1.5], 1.0).contains(&piece);
         assert!(there(&game));
-        assert!(crate::mechanics::damage_object(&mut game.world, piece, u16::MAX, [0.0, 0.5, -1.5]));
+        assert!(crate::mechanics::damage_object(&mut game.world, piece, u16::MAX, [0.0, 0.5, -1.5], None));
         game.world.physics.step_cars(TICK_DT);
         assert!(!there(&game));
         game.world.tick += LINE_MEND_SECONDS * TICK_RATE;

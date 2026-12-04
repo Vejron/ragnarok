@@ -99,6 +99,9 @@ pub struct Game {
     pub build: u32,
     /// The world's scenario, if it has one (see `scenario`).
     pub scenario: Option<Scenario>,
+    /// Where signed-in players' statistics go to be written down (`accounts::Accounts::writer`), when
+    /// accounts are kept.
+    pub stats_writer: Option<mpsc::UnboundedSender<crate::accounts::Save>>,
 }
 
 /// Queues a reliable message, noting the player as stalled when the outbox is full. A closed one
@@ -138,6 +141,7 @@ impl Game {
                 traffic: 0.0,
                 fleet: Default::default(),
                 emergency_calls: Vec::new(),
+                saves: Vec::new(),
                 map,
                 entities: Default::default(),
                 nav: Default::default(),
@@ -158,6 +162,7 @@ impl Game {
             world_hash,
             build: 0,
             scenario: None,
+            stats_writer: None,
         };
         let names: Vec<&str> = game.mechanics.iter().map(|mechanic| mechanic.name()).collect();
         tracing::debug!(mechanics = ?names, "room created");
@@ -183,6 +188,11 @@ impl Game {
                 let _ = reply.send(self.join(outbox, profile));
             }
             Command::Leave(id) => self.leave(id),
+            Command::Stats { account, reply } => {
+                let tick = self.world.tick;
+                let live = self.world.entities.all::<crate::mechanics::Account>().find(|(_, held)| held.id == account).map(|(_, held)| held.clone().save(tick).1);
+                let _ = reply.send(live);
+            }
             Command::Rtc { from, to, kind, json } => {
                 // Signaling is retried by WebRTC itself, so a full outbox just sheds it: unlike
                 // game state it must not cost the receiver their session. It only goes between two
@@ -223,6 +233,7 @@ impl Game {
             return None;
         }
         let voice = profile.voice;
+        let account = profile.account;
         let loadout = profile.loadout.map_or_else(starting_hotbar, hotbar_of);
         let name = if profile.name.is_empty() { format!("Player {id}") } else { profile.name };
         let color = profile.color.unwrap_or((id % PLAYER_COLOR_COUNT as u32) as u8);
@@ -232,6 +243,9 @@ impl Game {
         player.score.cash = STARTING_CASH;
         self.world.entities.spawn(id, player);
         self.world.entities.insert(id, soldier_life());
+        if let Some((account, stats)) = account {
+            self.world.entities.insert(id, crate::mechanics::Account::new(account, stats, self.world.tick));
+        }
         for message in self.catch_up() {
             send_reliable(&outbox, id, &Bytes::from(message), &mut self.stalled);
         }
@@ -269,6 +283,7 @@ impl Game {
         let (frames_dropped, underruns) = self.world.entities.get::<Player>(id).map_or((0, 0), |player| (player.inputs.dropped, player.inputs.underruns));
         let snapshots_skipped = self.replicas.get(&id).map_or(0, |replica| replica.skipped);
         self.world.entities.despawn(id);
+        self.send_saves();
         self.outboxes.remove(&id);
         self.replicas.remove(&id);
         // The others on their channel close the connection on `leave`.
@@ -648,6 +663,7 @@ impl Game {
             }
         }
         self.drop_stalled();
+        self.send_saves();
         crate::events::update(&mut self.world.entities.ecs);
         self.world.tick = self.world.tick.wrapping_add(1);
         crate::mechanics::record_trails(&mut self.world);
@@ -659,6 +675,15 @@ impl Game {
             self.send_snapshots();
             if let (Some(timed), Some(started)) = (timed, started) {
                 timed[count + 1] += started.elapsed();
+            }
+        }
+    }
+
+    /// Hands the statistics the tick asked to have written down to the writer, if there is one.
+    fn send_saves(&mut self) {
+        for save in self.world.saves.drain(..) {
+            if let Some(writer) = &self.stats_writer {
+                let _ = writer.send(save);
             }
         }
     }

@@ -152,6 +152,9 @@ pub struct Transport {
     /// Production domain; `None` in development, where the Vite dev server origin is allowed.
     pub domain: Option<String>,
     pub netem: NetemConfig,
+    /// Accounts, when they are kept: a player who comes with a good session token (`account=`) plays
+    /// signed in.
+    pub accounts: Option<std::sync::Arc<crate::accounts::Accounts>>,
 }
 
 /// Removes the player from the game however the session ends.
@@ -192,7 +195,14 @@ impl Transport {
         if !self.origin_allowed(origin) {
             return Err(salvo::Error::other("Invalid origin"));
         }
-        let profile = Profile::from_query(req.queries().iter_all().flat_map(|(key, values)| values.iter().map(move |value| (key.as_str(), value.as_str()))));
+        let mut profile = Profile::from_query(req.queries().iter_all().flat_map(|(key, values)| values.iter().map(move |value| (key.as_str(), value.as_str()))));
+        // A token that does not check out is no reason to keep anyone out: they play unsigned.
+        if let (Some(accounts), Some(token)) = (&self.accounts, req.query::<String>("account"))
+            && let Some(account) = accounts.check(&token, crate::accounts::now())
+        {
+            let stats = accounts.load(&account).await;
+            profile.account = Some((account, stats));
+        }
         let session = req.web_transport_mut().await?;
 
         let (outbox, mut inbox) = mpsc::channel(OUTBOX_CAPACITY);
@@ -486,11 +496,11 @@ mod tests {
     #[test]
     fn other_sites_pages_are_refused_and_native_clients_let_in() {
         let (commands, _) = mpsc::channel(1);
-        let production = Transport { commands: commands.clone(), domain: Some("game.example".into()), netem: NetemConfig::default() };
+        let production = Transport { commands: commands.clone(), domain: Some("game.example".into()), netem: NetemConfig::default(), accounts: None };
         assert!(production.origin_allowed(Some("https://game.example")));
         assert!(!production.origin_allowed(Some("https://elsewhere.example")));
         assert!(production.origin_allowed(None));
-        let development = Transport { commands, domain: None, netem: NetemConfig::default() };
+        let development = Transport { commands, domain: None, netem: NetemConfig::default(), accounts: None };
         assert!(development.origin_allowed(Some("http://localhost:5173")));
         assert!(!development.origin_allowed(Some("http://localhost:5199")));
         assert!(development.origin_allowed(None));
