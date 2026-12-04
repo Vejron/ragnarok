@@ -2,13 +2,28 @@
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 113
+export const PROTOCOL_VERSION = 114
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
 
 /** Why a page closes its session (`Bye`): it rejoins, because the session went dead or out of step. */
 export const BYE_REJOINING = 1
+
+/**
+ * What a page that rejoins found wrong with its session (`Bye::why`), for the server's log: nothing
+ * (it is leaving), the server fell silent, ...
+ */
+export const WHY_NONE = 0
+export const WHY_SILENT = 1
+
+/** ... the soldier or the vehicle they drive was put right by a lot again and again, or snapped back, */
+export const WHY_CORRECTED = 2
+export const WHY_SNAPPED = 3
+
+/** ... its inputs went unacknowledged, or its snapshots could not be rebuilt. */
+export const WHY_UNACKED = 4
+export const WHY_UNREBUILT = 5
 
 /**
  * Entity kinds, the `kind` component: which model a client draws. A vehicle kind's definition is

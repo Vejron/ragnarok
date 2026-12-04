@@ -4175,3 +4175,85 @@ fn an_empty_ion_falls_and_its_throttle_shuts() {
     assert_eq!(physics.car_throttle(1), Some(0.0));
 }
 
+
+/// Vehicle `id`'s state as a snapshot carries it to its driver: the place in centimetres, the rotation
+/// packed (`quant::pack_quat`), the motion of the `drive` component (cm/s, mrad/s, mrad) and the tank
+/// as `Thrust.air`, a byte of `SCANNER_AIR`.
+fn as_the_wire_carries(physics: &Physics, id: u32) -> ([f32; 3], [f32; 4], CarMotion, Option<f32>) {
+    use shared::quant::{from_cm, from_cm_i16, from_milli_i16, pack_quat, to_cm, to_cm_i16, to_milli_i16, unpack_quat};
+    let pose = physics.car_pose(id).unwrap();
+    let motion = physics.car_motion(id).unwrap();
+    let milli = |value: f32| from_milli_i16(to_milli_i16(value));
+    let carried = CarMotion { linvel: motion.linvel.map(|v| from_cm_i16(to_cm_i16(v))), angvel: motion.angvel.map(milli), steer: milli(motion.steer), spin: milli(motion.spin) };
+    let tank = physics.car_thrust(id).map(|(tank, _)| (tank / SCANNER_AIR * 255.0).round().clamp(0.0, 255.0) / 255.0 * SCANNER_AIR);
+    (pose.position.map(|v| from_cm(to_cm(v))), unpack_quat(pack_quat(pose.rotation)), carried, tank)
+}
+
+/// How far the driver's prediction of vehicle `kind` ends up from where the server has it, metres, at
+/// worst over a scripted flight or drive: `server` runs `script` tick by tick, and every second tick (a
+/// snapshot) `client` is put in the state the wire carries and replays the six inputs since (a round
+/// trip of 100 ms), as `VehicleDriver.reconcile` does. Also the worst gap between their tanks.
+fn worst_replay(world: &WorldFile, kind: u8, start: [f32; 3], script: impl Fn(u32) -> CarControls, ticks: u32) -> (f32, f32) {
+    const REPLAYED: u32 = 6;
+    let mut server = Physics::new(world).unwrap();
+    let mut client = Physics::new(world).unwrap();
+    server.calm_wind();
+    client.calm_wind();
+    server.add_car(1, kind, start, 0.0);
+    client.add_car(1, kind, start, 0.0);
+    let mut poses = Vec::new();
+    let mut tanks = Vec::new();
+    let mut snapshots = Vec::new();
+    for tick in 0..ticks {
+        if tick % 2 == 0 {
+            snapshots.push((tick, as_the_wire_carries(&server, 1)));
+        }
+        server.set_tick(tick);
+        server.drive_car(1, script(tick), TICK_DT);
+        server.step_cars(TICK_DT);
+        poses.push(server.car_pose(1).unwrap());
+        tanks.push(server.car_thrust(1).map_or(0.0, |(tank, _)| tank));
+    }
+    let (mut worst, mut worst_tank) = (0.0f32, 0.0f32);
+    for (tick, (position, rotation, motion, tank)) in snapshots {
+        if tick + REPLAYED > ticks {
+            break;
+        }
+        client.set_car_state(1, position, rotation, motion, tank);
+        for replayed in tick..tick + REPLAYED {
+            client.set_tick(replayed);
+            client.drive_car(1, script(replayed), TICK_DT);
+            client.step_cars(TICK_DT);
+        }
+        let at = (tick + REPLAYED - 1) as usize;
+        let predicted = client.car_pose(1).unwrap();
+        worst = worst.max(vec3::length(vec3::sub(predicted.position, poses[at].position)));
+        worst_tank = worst_tank.max((client.car_thrust(1).map_or(0.0, |(tank, _)| tank) - tanks[at]).abs());
+    }
+    (worst, worst_tank)
+}
+
+/// An Ion's pilot through ten seconds: opening the throttle, coming round to the left and climbing,
+/// strafing right, closing the throttle, and diving at the ground until it settles onto its panels.
+fn ion_sortie(tick: u32) -> CarControls {
+    let t = tick as f32 / 60.0;
+    let look = [0.6 * (t * 0.7).sin(), if t < 6.0 { 0.3 * (t * 0.9).sin() } else { -1.2 }];
+    let throttle = if t < 2.5 { 1.0 } else if t < 5.0 { 0.0 } else if t < 6.0 { -1.0 } else { 0.0 };
+    let steer = if (3.0..4.0).contains(&t) { 1.0 } else { 0.0 };
+    let lift = if (1.0..2.0).contains(&t) { 1.0 } else if t > 6.0 { -1.0 } else { 0.0 };
+    CarControls { throttle, steer, lift, aim: Some(look), ..PILOTED }
+}
+
+#[test]
+fn an_ion_replayed_from_what_the_wire_carries_lands_where_the_server_has_it() {
+    let (worst, tank) = worst_replay(&airfield(), KIND_ION, [0.0, 30.0, 0.0], ion_sortie, 60 * 10);
+    assert!(worst < 0.05, "the prediction strays {worst} m");
+    assert!(tank < 0.005, "its throttle strays {tank}");
+}
+
+#[test]
+fn a_helicopter_replayed_from_what_the_wire_carries_lands_where_the_server_has_it() {
+    let script = |tick: u32| CarControls { lift: if tick < 240 { 1.0 } else { 0.0 }, throttle: if tick > 300 { -0.4 } else { 0.0 }, aim: Some([0.3, 0.0]), ..PILOTED };
+    let (worst, _) = worst_replay(&airfield(), KIND_HELI, [0.0, 1.5, 0.0], script, 60 * 10);
+    assert!(worst < 0.05, "the prediction strays {worst} m");
+}

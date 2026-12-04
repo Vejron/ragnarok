@@ -1,5 +1,5 @@
 import { decode, encode } from '@msgpack/msgpack'
-import { PROTOCOL_VERSION } from '@/sim/consts'
+import { PROTOCOL_VERSION, WHY_NONE } from '@/sim/consts'
 import { decodeMessage, writeBye, writeClientHands, writeClientInput, writePhone, writePing, writeRtc, type ClientHands, type InputFrame, type ServerMessage } from './messages.generated'
 
 /**
@@ -295,8 +295,8 @@ export function encodePing(nonce: number): Uint8Array {
 }
 
 /** The page is closing its session, for `reason` (`BYE_*`). */
-export function encodeBye(reason: number): Uint8Array {
-  return encode(writeBye({ reason }))
+export function encodeBye(reason: number, why: number = WHY_NONE): Uint8Array {
+  return encode(writeBye({ reason, why }))
 }
 
 /** Decodes any server message, or returns null for anything malformed or unknown. */

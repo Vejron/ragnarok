@@ -51,12 +51,22 @@ pub use crate::vehicles::police_heli::*;
 pub use crate::vehicles::ion::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 113;
+pub const PROTOCOL_VERSION: u8 = 114;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
 /// Why a page closes its session (`Bye`): it rejoins, because the session went dead or out of step.
 pub const BYE_REJOINING: u8 = 1;
+/// What a page that rejoins found wrong with its session (`Bye::why`), for the server's log: nothing
+/// (it is leaving), the server fell silent, ...
+pub const WHY_NONE: u8 = 0;
+pub const WHY_SILENT: u8 = 1;
+/// ... the soldier or the vehicle they drive was put right by a lot again and again, or snapped back,
+pub const WHY_CORRECTED: u8 = 2;
+pub const WHY_SNAPPED: u8 = 3;
+/// ... its inputs went unacknowledged, or its snapshots could not be rebuilt.
+pub const WHY_UNACKED: u8 = 4;
+pub const WHY_UNREBUILT: u8 = 5;
 
 /// Entity kinds, the `kind` component: which model a client draws. A vehicle kind's definition is
 /// `crate::vehicles`.

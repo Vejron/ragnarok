@@ -399,8 +399,9 @@ messages! {
     /// The page is closing its session: `reason` is `BYE_LEAVING` (the tab is closing or reloading) or
     /// `BYE_REJOINING` (it rejoins to heal the session). Sent a few times over, as a datagram can be lost.
     /// The server cannot see a WebTransport session close on a connection that stays open, so without
-    /// it the player would stand on in the world until the idle timeout.
-    [C_BYE] Bye { reason: u8 }
+    /// it the player would stand on in the world until the idle timeout. `why` says what a rejoining
+    /// page found wrong (`WHY_*`), for the server's log.
+    [C_BYE] Bye { reason: u8, why: u8 }
 
     /// Where a Titan's pilot wants its two fists, in centimetres in its hull frame (+X right, +Y up, -Z ahead), and
     /// `HANDS_*` flags: which hands are closed and which are being moved at all. Sent every tick while

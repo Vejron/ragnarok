@@ -113,7 +113,7 @@ async fn a_native_client_drops_in_lands_walks_and_its_prediction_agrees_with_the
     assert!(glide < 0.05, "median correction {glide} m gliding");
     assert!(walk < 0.05, "median correction {walk} m walking");
     assert!(client.predictor.pending() < 30, "{} inputs unacknowledged", client.predictor.pending());
-    client.session().bye(shared::consts::BYE_LEAVING);
+    client.session().bye(shared::consts::BYE_LEAVING, shared::consts::WHY_NONE);
 }
 
 /// Seconds the soldier walks after landing.

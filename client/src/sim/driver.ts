@@ -5,8 +5,13 @@ import type { CarvedBuilding, InputFrame } from '@/net/codec'
 import type { DriveState } from '@/entities/units'
 import { isRotorcraft } from './vehicles'
 
-/** A correction larger than this is a teleport (respawn, unflip), not a misprediction: snap. */
+/**
+ * A correction larger than this, metres, or than `SNAP_TICKS` of the vehicle's travel when that is
+ * more, is a teleport (respawn, unflip), not a misprediction: snap. A fast vehicle is put right by a
+ * metre or more whenever the server repeats a late input (`jitter.rs`), which eases away instead.
+ */
 const SNAP_DISTANCE = 3
+const SNAP_TICKS = 6
 /** How fast the visual error left by a correction decays, per second. */
 const ERROR_DECAY = 10
 const MAX_PENDING = 120
@@ -78,6 +83,12 @@ export class VehicleDriver {
   get thrust(): { air: number; flags: number } | null {
     const state = this.current
     return this.id !== 0 && state && state.tank !== null ? { air: state.tank / SCANNER_AIR, flags: state.firing } : null
+  }
+
+  /** How fast the predicted vehicle goes, m/s; 0 when none is. */
+  get speed(): number {
+    const state = this.current
+    return this.id !== 0 && state ? Math.hypot(...state.linvel) : 0
   }
 
   /** How hard the driver works the predicted vehicle's engine, -1..1: the throttle, or a helicopter's collective. */
@@ -175,7 +186,7 @@ export class VehicleDriver {
     }
     const delta = new Vector3(...before.position).sub(new Vector3(...state.position))
     this.lastCorrection = delta.length()
-    if (this.lastCorrection > SNAP_DISTANCE) {
+    if (this.lastCorrection > Math.max(SNAP_DISTANCE, Math.hypot(...state.linvel) * SNAP_TICKS * TICK_DT)) {
       this.errorPosition.set(0, 0, 0)
       this.errorRotation.identity()
       return

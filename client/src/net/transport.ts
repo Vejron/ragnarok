@@ -1,4 +1,4 @@
-import { MAX_PACKET } from '@/sim/consts'
+import { MAX_PACKET, WHY_NONE } from '@/sim/consts'
 import { decodeServer, encodeBye, type ServerMessage } from './codec'
 import { frame, FrameReader } from './frames'
 
@@ -79,17 +79,18 @@ export class Transport {
   /**
    * Tells the server this page is closing its session, for `reason` (`BYE_*`), so the player leaves the
    * game at once: the server cannot see the session close itself while the connection stays open.
+   * `why` (`WHY_*`) is what a rejoining page found wrong, for the server's log.
    */
-  bye(reason: number) {
-    const bytes = encodeBye(reason)
+  bye(reason: number, why = WHY_NONE) {
+    const bytes = encodeBye(reason, why)
     for (let i = 0; i < BYES; i++) this.send(bytes)
   }
 
   /** Says `bye` for `reason`, then closes the session once the byes have had a moment to go out. */
-  async leave(reason: number) {
+  async leave(reason: number, why = WHY_NONE) {
     const session = this.session
     if (!session) return
-    this.bye(reason)
+    this.bye(reason, why)
     await new Promise((resolve) => setTimeout(resolve, BYE_GRACE_MS))
     if (this.session === session) this.close()
   }

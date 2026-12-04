@@ -83,7 +83,7 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         case("input", C_INPUT, &sample_input()),
         case("ping", C_PING, &Ping { tag: C_PING, nonce: 5 }),
-        case("bye", C_BYE, &Bye { tag: C_BYE, reason: BYE_REJOINING }),
+        case("bye", C_BYE, &Bye { tag: C_BYE, reason: BYE_REJOINING, why: WHY_SNAPPED }),
         case("hands", C_HANDS, &ClientHands { tag: C_HANDS, lx: -1000, ly: -1500, lz: -300, rx: 850, ry: 600, rz: -2400, flags: HANDS_GRIP_RIGHT | HANDS_REACH_RIGHT }),
         case("phone", C_PHONE, &Phone { tag: C_PHONE, action: crate::consts::PHONE_CANCEL, job: 70_000 }),
         case("rtcOut", C_RTC, &Rtc { tag: C_RTC, peer: 5, kind: RTC_ICE, json: "x".into() }),

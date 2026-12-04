@@ -9,7 +9,7 @@ import { Transport } from './net/transport'
 import {
   BUTTON_ALT, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_LAMP, BUTTON_RELOAD, BUTTON_RUN, BYE_LEAVING, BYE_REJOINING, CROUCH_EYE_DROP, PRONE_EYE_AHEAD, PRONE_EYE_HEIGHT, SLIDE_MIN_SPEED, EYE_HEIGHT, INPUT_REDUNDANCY, PLAYER_MAX_HP, PROTOCOL_VERSION,
   SHELL_COOLDOWN_TICKS, STANDING_Y, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_SWIM, STANCE_GHOST,
-  DOOM_TICKS, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, BLOOM_RECOVER, STAMINA_FULL, ONE_ARM_SWAY, BACKPACK_SPEED, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH } from './sim/consts'
+  DOOM_TICKS, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, BLOOM_RECOVER, STAMINA_FULL, ONE_ARM_SWAY, BACKPACK_SPEED, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH } from './sim/consts'
 import { easeSway, sway, swayAmplitude } from './sway'
 import { mayPlace } from './sim/bricks'
 import { crewGun, vehicleDef } from './sim/vehicles'
@@ -886,9 +886,17 @@ export class Game {
    */
   private checkHealth() {
     if (this.disposed || this.halted) return
-    const trouble = this.health.check(performance.now())
+    const now = performance.now()
+    const trouble = this.health.check(now)
     if (!trouble) return
-    console.warn(`connection: ${trouble.kind} (${trouble.reason})`)
+    // What it was doing, so that a report of it says whether it was flying fast or standing still.
+    const driving = this.driver?.driving ? { kind: this.seat?.kind, speed: Math.round(this.driver.speed) } : null
+    console.warn(`connection: ${trouble.kind} (${trouble.reason})`, JSON.stringify({ driving, rtt: this.rtt.rtt === null ? null : Math.round(this.rtt.rtt), ...this.health.summary(now) }))
+    if (trouble.kind === 'reseed') {
+      // The prediction starts afresh from the next snapshot, with nothing kept of what it had made.
+      this.driver?.leave()
+      return
+    }
     if (trouble.kind === 'give-up') {
       void updateNow('resync').then((reloading) => {
         if (!reloading) this.warning = 'The connection keeps falling out of step with the server. Reload the page.'
@@ -896,7 +904,7 @@ export class Game {
       return
     }
     this.rejoining = trouble.kind === 'resync' ? 'Out of step with the server: rejoining…' : 'Connection lost: reconnecting…'
-    void this.transport.leave(BYE_REJOINING)
+    void this.transport.leave(BYE_REJOINING, trouble.why)
   }
 
   /**
@@ -1194,7 +1202,9 @@ export class Game {
       skis: ((own.carry?.what ?? 0) & CARRY_SKIS) !== 0, skiStrain: own.vitals?.strain ?? 0, swimming: stance === STANCE_SWIM || stance === STANCE_DIVE,
       ghost: stance === STANCE_GHOST,
     }, tick)
-    this.health.corrected(this.predictor.lastCorrection, performance.now())
+    const { state, previous } = this.predictor
+    const walked = Math.hypot(state.position[0] - previous.position[0], state.position[1] - previous.position[1], state.position[2] - previous.position[2]) / TICK_DT
+    this.health.corrected(this.predictor.lastCorrection, performance.now(), walked)
   }
 
   private tick() {
@@ -1439,7 +1449,7 @@ export class Game {
         // where the server's vehicle is, which may be in the hole it has just made.
         this.view.reshapeNear(this.cameraAt.set(this.scene.camera.position.x, this.scene.camera.position.y, this.scene.camera.position.z))
         this.driver.reconcile(ack, vehicle, drive, tick, feet, neighbours)
-        this.health.corrected(this.driver.lastCorrection, now)
+        this.health.corrected(this.driver.lastCorrection, now, this.driver.speed)
       }
     }
     // The waves run on the server's clock, as the sim the vehicles ride them in does.

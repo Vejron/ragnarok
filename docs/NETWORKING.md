@@ -27,7 +27,7 @@ All messages are MessagePack arrays whose first element is a tag. The client→s
 | 1 | `ping` | `[1, nonce u32]` | Echoed as `pong`. Throttled to one per 100 ms. |
 | 2 | `rtc` | `[2, peer u32, kind u8, json string]` | Voice signaling for player `peer`. **Not a datagram**: sent on one unidirectional stream the client opens, each message behind a 4-byte big-endian length (as below). `kind` 0 offer, 1 answer, 2 ICE candidate (3, `RTC_JOIN`, only ever comes from the server); `json` is the session description or candidate. Server drops more than 64 a second, payloads over 8 KiB and frames over 8 KiB + 64 |
 | 3 | `hands` | `[3, lx, ly, lz, rx, ry, rz i16, flags u8]` | Where a Titan's pilot wants its left and right fists, centimetres in its hull frame (+X right, +Y up, −Z ahead), sent every tick while piloting one; the newest wins, and a pilot who sends none for half a second lets the arms hang. `flags`: 1 and 2 close the left and the right hand, 4 and 8 say that hand is being moved at all. Throttled to one per 8 ms, and ignored from anyone who is not a Titan's pilot (protocol 77, [VEHICLES-XIV.md](VEHICLES-XIV.md)) |
-| 4 | `bye` | `[4, reason u8]` | The page is closing its session: `BYE_LEAVING` (0, the tab is closing or reloading) or `BYE_REJOINING` (1, it rejoins to heal the session, [Healing](#healing)). Sent 3 times, as a datagram can be lost. The server cannot see a WebTransport session close while the QUIC connection under it stays open, so without it the player would stand on in the world until the idle timeout (protocol 91) |
+| 4 | `bye` | `[4, reason u8, why u8]` | The page is closing its session: `BYE_LEAVING` (0, the tab is closing or reloading) or `BYE_REJOINING` (1, it rejoins to heal the session, [Healing](#healing)). `why` is what a rejoining page found wrong (`WHY_*`: silent, corrected, snapped, unacked, unrebuilt; protocol 114), which the server logs. Sent 3 times, as a datagram can be lost. The server cannot see a WebTransport session close while the QUIC connection under it stays open, so without it the player would stand on in the world until the idle timeout (protocol 91) |
 | 5 | `phone` | `[5, action u8, job u32]` | A tap on the delivery phone ([DELIVERY.md](DELIVERY.md)): `PHONE_ACCEPT` (0) takes job `job` off the board, `PHONE_CANCEL` (1) gives back one not yet fetched; `PHONE_ORDER` (2) buys a vehicle of kind `job` at the dealer the player stands by ([DEALERS.md](DEALERS.md), protocol 103). Sent down the signaling stream, framed like `rtc`, so it is never lost (protocol 92) |
 
 `frame` is `[seq u32, strafe i8, forward i8, yaw i16, buttons u32, pitch i16, view u16, slot u8, collective u8]`:
@@ -135,7 +135,7 @@ page did. It says `bye` first, so the server removes the old player at once. It 
 | Trouble | Means | Done |
 |---|---|---|
 | No `welcome` 10 s after connecting, or nothing from the server for 5 s | the session is dead | reconnect |
-| Of the last 4 s of reconciles (at least 40), 60 per cent put the soldier or the vehicle they drive right by more than 0.5 m, or 4 snap them back more than 3 m | the page and the server no longer agree about where the player is | resync |
+| Of the last 4 s of reconciles (at least 40), 60 per cent put the soldier or the vehicle they drive right by more than 0.5 m (or 2 ticks of its travel, when that is more), or 4 snap them back more than 3 m (or 6 ticks of travel) | the page and the server no longer agree about where the player is | reseed the prediction; resync if it goes on |
 | An input sent 3 s ago is still not acknowledged while snapshots arrive | the server is not getting the inputs | resync |
 | Snapshots arrive but none can be rebuilt for 3 s (their baselines are not held) | the replica cannot catch up | resync |
 
@@ -143,8 +143,21 @@ page did. It says `bye` first, so the server removes the old player at once. It 
   soldier, and a check that comes over 2 s late (a blocked main thread, a tab put away) is skipped once,
   so what was queued meanwhile is read before anything is judged. A tab that sends nothing has nothing
   unacknowledged.
-- A resync waits 30 s after the last one. After 3 within 3 minutes rejoining is not helping: the page
-  reloads once (`updateNow('resync')`), and after that only warns.
+- Corrections are judged by speed. When an input reaches the server late, it repeats the last one
+  (`jitter.rs`), which puts the server a tick ahead of the page, and the next reconcile puts the player
+  right by a tick of their travel. On foot that is centimetres, but at an Ion's 70 m/s it is 1.2 m, and
+  a fixed 0.5 m took a fighter on Wi-Fi for out of step. The driver's own snap (`driver.ts`) scales the
+  same way, so a fast vehicle's correction eases away rather than jumping.
+- Corrections first **reseed** the prediction: the driven vehicle is dropped from the client's sim
+  and started afresh from the next snapshot, keeping the session. They are judged again only on a full
+  4 s window after that, and a resync follows if they go on.
+- A resync waits 30 s after the last one. After 3 within 3 minutes rejoining is not helping. For
+  unacknowledged inputs or unrebuilt snapshots the page reloads once (`updateNow('resync')`), and
+  after that only warns. Corrections never reload the page, since a reload predicts no better: the
+  page plays on, and rejoins again once the old rejoins are out of the 3 minutes.
+- The `bye` says why (`WHY_*`): the server logs `client rejoining` with it, and the `player left`
+  line has the vehicle the player drove and its speed, next to their input `underruns` and
+  `frames_dropped`. The page's console prints the window's corrections, the speed and the RTT.
 - The HUD says "Connection lost: reconnecting…" or "Out of step with the server: rejoining…" until the
   next welcome, and the network pill (`netStats`) shows what the monitor makes of the session as
   `link`.

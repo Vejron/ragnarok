@@ -351,8 +351,13 @@ impl Transport {
                         }
                     }
                     Some(C_BYE) => {
-                        let Some(Bye { reason, .. }) = decode(&payload) else { continue };
-                        break 'session if reason == BYE_REJOINING { "client rejoining" } else { "client left" };
+                        let Some(Bye { reason, why, .. }) = decode(&payload) else { continue };
+                        if reason == BYE_REJOINING {
+                            // What the page found wrong with its session (`WHY_*`).
+                            tracing::info!(id, why = why_name(why), "client rejoining");
+                            break 'session "client rejoining";
+                        }
+                        break 'session "client left";
                     }
                     Some(C_PING) => {
                         if last_ping.elapsed() < MIN_PING_GAP { continue; }
@@ -378,9 +383,29 @@ impl Transport {
     }
 }
 
+/// What a rejoining page found wrong (`Bye::why`, `WHY_*`), for the log.
+fn why_name(why: u8) -> &'static str {
+    match why {
+        WHY_SILENT => "the server fell silent",
+        WHY_CORRECTED => "corrected all the time",
+        WHY_SNAPPED => "snapped back again and again",
+        WHY_UNACKED => "inputs not acknowledged",
+        WHY_UNREBUILT => "snapshots not rebuilt",
+        _ => "not said",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_trouble_a_rejoining_page_names_is_logged_by_name() {
+        for why in [WHY_SILENT, WHY_CORRECTED, WHY_SNAPPED, WHY_UNACKED, WHY_UNREBUILT] {
+            assert_ne!(why_name(why), "not said", "WHY {why}");
+        }
+        assert_eq!(why_name(WHY_NONE), "not said");
+    }
 
     fn framed(payload: &[u8]) -> Vec<u8> {
         let mut bytes = (payload.len() as u32).to_be_bytes().to_vec();

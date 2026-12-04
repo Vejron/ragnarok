@@ -137,17 +137,18 @@ impl Session {
         let _ = self.reliable.send(bytes);
     }
 
-    /// Tells the server this client is closing its session, for `reason` (`BYE_*`).
-    pub fn bye(&self, reason: u8) {
-        let bytes = encode_bye(reason);
+    /// Tells the server this client is closing its session, for `reason` (`BYE_*`), having found `why`
+    /// (`WHY_*`) wrong with it.
+    pub fn bye(&self, reason: u8, why: u8) {
+        let bytes = encode_bye(reason, why);
         for _ in 0..BYES {
             self.send(&bytes);
         }
     }
 
     /// Says `bye`, gives it a moment to go out, and closes the session.
-    pub async fn leave(mut self, reason: u8) {
-        self.bye(reason);
+    pub async fn leave(mut self, reason: u8, why: u8) {
+        self.bye(reason, why);
         tokio::time::sleep(BYE_GRACE).await;
         self.close();
     }

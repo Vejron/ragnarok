@@ -257,6 +257,11 @@ impl Game {
         if !self.world.entities.has::<Player>(id) {
             return;
         }
+        // What they were driving and how fast, m/s, before leaving takes them out of it: a fast vehicle's
+        // driver is put right by more for every late input.
+        let driving = self.world.entities.get::<Player>(id).and_then(|player| player.seat).filter(|seat| seat.index == 0).map(|seat| seat.vehicle);
+        let vehicle_kind = driving.and_then(|vid| self.world.entities.get::<Vehicle>(vid)).map(|vehicle| vehicle.kind);
+        let vehicle_speed = driving.and_then(|vid| self.world.physics.car_pose(vid)).map(|pose| shared::vec3::length(pose.velocity).round());
         for mechanic in &mut self.mechanics {
             mechanic.on_leave(&mut self.world, id);
         }
@@ -269,7 +274,7 @@ impl Game {
         // The others on their channel close the connection on `leave`.
         self.voices.remove(&id);
         self.broadcast(encode(&Leave { tag: S_LEAVE, id }));
-        tracing::info!(id, frames_dropped, underruns, snapshots_skipped, players = self.world.entities.count::<Player>(), "player left");
+        tracing::info!(id, frames_dropped, underruns, snapshots_skipped, ?vehicle_kind, ?vehicle_speed, players = self.world.entities.count::<Player>(), "player left");
     }
 
     /// Puts `id` on voice channel `code` and introduces them and everyone already on it to each other

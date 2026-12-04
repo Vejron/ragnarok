@@ -3,7 +3,7 @@ import { encode } from '@msgpack/msgpack'
 import { decodeServer, NOTICE_OBJECTIVE, encodeBye, encodeInput, encodeHands, encodePhone, encodePing, HANDS_GRIP_RIGHT, HANDS_REACH_RIGHT, encodeRtc, RTC_ICE, FLAG_DEAD, FLAG_GROUNDED, toMrad, TURRET_STOWED, DEATH_ROADKILL, WEAPON_ROADKILL, WEAPON_SNIPER } from '@/net/codec'
 import { Replica } from '@/net/replica'
 import type { Update } from '@/net/replicated'
-import { BUTTON_FIRE, BUTTON_JUMP, BUTTON_RUN, BYE_REJOINING, JOB_CARRY, PHONE_CANCEL, PROTOCOL_VERSION } from '@/sim/consts'
+import { BUTTON_FIRE, BUTTON_JUMP, BUTTON_RUN, BYE_REJOINING, JOB_CARRY, PHONE_CANCEL, PROTOCOL_VERSION, WHY_SNAPPED } from '@/sim/consts'
 import fixture from './messages.fixture.json'
 
 // `messages.fixture.json` holds every message as the Rust tests encode it (`crates/shared/src/protocol/tests.rs`).
@@ -134,7 +134,7 @@ describe('codec', () => {
 
   it('round-trips pings and wraps angles', () => {
     expect([...encodePing(5)]).toEqual(fixture.ping)
-    expect([...encodeBye(BYE_REJOINING)]).toEqual(fixture.bye)
+    expect([...encodeBye(BYE_REJOINING, WHY_SNAPPED)]).toEqual(fixture.bye)
     // A Titan's pilot's hands, already in centimetres.
     expect([...encodeHands({ lx: -1000, ly: -1500, lz: -300, rx: 850, ry: 600, rz: -2400, flags: HANDS_GRIP_RIGHT | HANDS_REACH_RIGHT })]).toEqual(fixture.hands)
     expect([...encodePhone(PHONE_CANCEL, 70_000)]).toEqual(fixture.phone)

@@ -75,6 +75,7 @@ export interface Ping {
 
 export interface Bye {
   reason: number
+  why: number
 }
 
 export interface ClientHands {
@@ -948,7 +949,7 @@ export const writeClientInput = (m: ClientInput): unknown[] => [C_INPUT, m.versi
 
 export const writePing = (m: Ping): unknown[] => [C_PING, m.nonce]
 
-export const writeBye = (m: Bye): unknown[] => [C_BYE, m.reason]
+export const writeBye = (m: Bye): unknown[] => [C_BYE, m.reason, m.why]
 
 export const writeClientHands = (m: ClientHands): unknown[] => [C_HANDS, m.lx, m.ly, m.lz, m.rx, m.ry, m.rz, m.flags]
 

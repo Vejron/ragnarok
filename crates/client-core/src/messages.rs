@@ -89,9 +89,9 @@ pub fn encode_ping(nonce: u32) -> Vec<u8> {
     encode(&Ping { tag: C_PING, nonce })
 }
 
-/// The client is closing its session, for `reason` (`BYE_*`).
-pub fn encode_bye(reason: u8) -> Vec<u8> {
-    encode(&Bye { tag: C_BYE, reason })
+/// The client is closing its session, for `reason` (`BYE_*`), having found `why` (`WHY_*`) wrong.
+pub fn encode_bye(reason: u8, why: u8) -> Vec<u8> {
+    encode(&Bye { tag: C_BYE, reason, why })
 }
 
 /// Where a Titan's pilot wants its fists, centimetres in its hull frame.
@@ -148,6 +148,6 @@ mod tests {
         let bytes: Vec<u8> = serde_json::from_value(fixture()["ping"].clone()).unwrap();
         assert_eq!(encode_ping(5), bytes);
         let bytes: Vec<u8> = serde_json::from_value(fixture()["bye"].clone()).unwrap();
-        assert_eq!(encode_bye(1), bytes);
+        assert_eq!(encode_bye(1, 3), bytes);
     }
 }
