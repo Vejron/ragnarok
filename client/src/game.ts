@@ -1490,7 +1490,6 @@ export class Game {
     const moment = this.momentOf(now, dt, renderTick, seat, view)
     this.poseLocal(moment)
     this.aimCamera(moment)
-    if (import.meta.env.DEV) this.checkCamera(moment)
     t = lap('frame.entities', t)
     // Streaming follows what the camera is on: the car when seated, else the soldier.
     const { ride, position } = moment
@@ -1773,22 +1772,6 @@ export class Game {
     }
     this.roomArmNow = clear < this.roomArmNow ? clear : Math.min(clear, this.roomArmNow + ROOM_ARM_EASE * dt)
     return { arm: Math.min(distance, this.roomArmNow), shoulder }
-  }
-
-  private cameraReported = false
-
-  /** In development, says once what the camera was placed from when it lands somewhere not finite. */
-  private checkCamera({ seat, view, ride, position, local, lookYaw, lookPitch, distance, sitting, reading, firstPerson, scoped }: Moment) {
-    const at = this.scene.camera.position
-    if (this.cameraReported || [at.x, at.y, at.z].every(Number.isFinite)) return
-    this.cameraReported = true
-    console.warn('the camera was placed somewhere not finite', JSON.stringify({
-      camera: [at.x, at.y, at.z], position, previous: this.predictor?.previous.position, state: local.position, accumulator: this.accumulator,
-      lookYaw, lookPitch, inputYaw: this.input.yaw, inputPitch: this.input.pitch, seat, rig: view?.rig.name, ride: ride && [ride.x, ride.y, ride.z, ride.yaw],
-      distance, sitting, reading, firstPerson, scoped, alive: this.player.alive, localId: this.localId, roomArm: this.roomArmNow, sway: this.sway,
-      muzzle: this.avatars.local().muzzle()?.toArray(),
-    // NaN would print as null: spell it out.
-    }, (_, v: unknown) => (typeof v === 'number' && !Number.isFinite(v) ? String(v) : v)))
   }
 
   /** Puts the camera where this frame wants it. */

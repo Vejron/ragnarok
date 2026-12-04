@@ -83,6 +83,10 @@ pub struct Fighter {
     pub max_bank: f32,
     /// Climbing fades out over the last 20 m below this height over the ground, metres.
     pub ceiling: f32,
+    /// With a wing shot off nothing holds it up or answers its stick: it rolls over towards the missing
+    /// side at this, and pitches over end on end at this, rad/s, as it falls.
+    pub tumble_roll: f32,
+    pub tumble_pitch: f32,
 }
 
 /// How a boat (`Lift::Boat`) floats and is driven: `crates/sim/src/vehicle/boat.rs` moves it by these.

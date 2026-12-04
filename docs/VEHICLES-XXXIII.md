@@ -25,6 +25,7 @@ Its seat is a `fighter` (`kinds/ion.ts`): the line of keys at the foot of the sc
 - **Landing.** Coming down near the ground, its sink is held to what it can still brake from at 5 m/s² (`FIGHTER_SETTLE`), to about 1.2 m/s at the last. So holding Shift settles it onto the feet of its wings slower than its belly takes harm.
 - **The ceiling.** Climbing fades out over the last 20 m below 160 m above the ground (`ION_CEILING`), as it does for the drone and the plane.
 - **Empty or shot out.** With nobody in it, or its engine shot out, it falls.
+- **A wing shot off.** It tumbles to the ground out of control; a hurt wing leaves it sluggish ([SHOT-OFF.md](SHOT-OFF.md)).
 
 The client flies the same function through the WASM, so the pilot's own Ion is predicted as every other flier is.
 
@@ -42,8 +43,8 @@ The four blasters fire in turn (`Muzzle::Turns`, `Show::Guns`): the upper left, 
 ## The howl
 
 The engines are an `ion` rev model (`client/src/sim/engine.ts`): they idle low in a hover, and rise with the throttle and the speed. Their sound is `ION_ENGINES` (`client/src/kinds/engines.ts`): a turbine's whine and rush, under a new layer of the engine synth, the howl (`Howl` in `client/src/sound/enginesynth.ts`).
-- **What makes it.** The howl is two sawtooth voices a semitone apart, so they grind against each other, with a breath of noise. They are sung through two resonant formants (900 and 2300 Hz at the redline, brightening with the revs), and their pitch wavers on two slow beats that never line up.
-- **Its pitch** is eight times the crank's turns, so it rises as the Ion is pushed.
+- **What makes it.** The howl is two sawtooth voices a semitone apart, so they grind against each other, with a breath of noise. They are sung through two resonant formants (1700 and 3900 Hz at the redline, brightening with the revs), and their pitch wavers on two slow beats that never line up.
+- **Its pitch** is thirty-two times the crank's turns: about 480 Hz in a hover, rising to a scream near 1.4 kHz as the Ion is pushed.
 - **As it goes by.** The voice's rpm is shifted by the Doppler effect, as every engine's is, so the howl swings down past you.
 - **In the air** the wind past its wings rises with its speed, as a plane's wind in the wires does.
 
@@ -67,13 +68,14 @@ Every other engine has no `howl` and sounds as before.
 - **The hull box** is a 1.9 m box: the physics, which sets its mass of about 2 t.
 - **The wings** stand on weightless `Role::Wings` boxes round their backs (`ION_PANEL_*`): the brace and the flat feet, which reach fore and aft of the ball's middle so that it stands level rather than tipping onto its blades.
 - **The pylons** are `Role::Part`.
+- **The wings can be shot off.** Each is a `Part::WingLeft` / `WingRight` module of `ION_WING_HP` (60) round its back and blades. A round that strikes it hurts the wing alone. Once it is gone, its physics box and its hit shapes go with it, and the model throws it off with its two blasters (they are children of their wing in the model).
 - **Rounds** meet only its own outline (`Role::Hit`): the ball, the pylons, and for each wing a box round its back and one round its blades (`ION_BLADE_*`). A round passes through the gap between the ball and a wing, over the pylon.
 - **Armour.** It is covered in 3 mm of alloy (`ALLOY`). Inside the ball are the engines at its back, the reactor under the seat, and the pilot (`Module::crew`).
 
 ## Tests
 
-- `crates/sim/src/vehicle/tests.rs`: it hovers in place with the throttle shut; the throttle stays where it is let go; it reaches its top speed and no more; it points its nose at the look and flies there; it banks into a turn and levels after; it strafes and climbs straight up; it settles gently and level onto its wings; and an empty one falls and its throttle shuts.
-- `crates/server/src/mechanics/gunnery/tests.rs`: `an_ions_blasters_take_turns_and_strike_what_is_where_they_cross_as_bolts` and `an_ions_blasters_jam_after_a_few_seconds_held_and_clear`.
+- `crates/sim/src/vehicle/tests.rs`: it hovers in place with the throttle shut; the throttle stays where it is let go; it reaches its top speed and no more; it points its nose at the look and flies there; it banks into a turn and levels after; it strafes and climbs straight up; it settles gently and level onto its wings; an empty one falls and its throttle shuts; one that loses a wing tumbles out of control and falls; and a hurt wing leaves it flying but slower to turn.
+- `crates/server/src/mechanics/gunnery/tests.rs`: `an_ions_blasters_take_turns_and_strike_what_is_where_they_cross_as_bolts` and `an_ions_blasters_jam_after_a_few_seconds_held_and_clear` and `an_ions_wing_comes_off_under_its_own_kinds_bolts_and_rounds_then_pass_where_it_was`.
 - `crates/server/src/mechanics/armor/tests.rs`: `rounds_meet_an_ions_ball_and_wings_and_pass_between_them` and `a_few_rifle_rounds_through_an_ions_window_hurt_its_pilot`.
 - `client/src/__tests__/ion.spec.ts`: the model's muzzles, the parts it leaves out, its budget, its wings and its glow, and the seat; `rounds.spec.ts` the bolt drawn and sparked as one; `enginesynth.spec.ts` the howl's pitch, its rise and its weight over the turbine.
 

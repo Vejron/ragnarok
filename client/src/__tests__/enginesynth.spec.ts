@@ -101,8 +101,8 @@ describe('EngineSynth', () => {
     const idle = render(ION_ENGINES, 2600, 900, 0.35)
     const flat = render(ION_ENGINES, 2600, 2600, 1)
     expect(rms(flat)).toBeGreaterThan(rms(idle) * 1.5)
-    // The howl sings at eight times the crank's turns, wavering a little about it.
-    const expected = RATE / ((2600 / 60) * 8)
+    // The howl screams at thirty-two times the crank's turns, wavering a little about it.
+    const expected = RATE / ((2600 / 60) * 32)
     expect(Math.abs(period(flat, Math.round(expected * 0.8), Math.round(expected * 1.2)) - expected) / expected).toBeLessThan(0.06)
     // The howl is most of what is heard: far louder than the turbine's whine and rush under it.
     expect(rms(flat)).toBeGreaterThan(rms(render({ ...ION_ENGINES, howl: undefined }, 2600, 2600, 1)) * 1.5)

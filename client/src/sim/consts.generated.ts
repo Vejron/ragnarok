@@ -2798,6 +2798,22 @@ export const ION_MAX_BANK = 0.9
 export const ION_CEILING = 160.0
 
 /**
+ * With a wing shot off it tumbles as it falls: it rolls towards the missing side at this and pitches
+ * over at this, rad/s.
+ */
+export const ION_TUMBLE_ROLL = 4.5
+export const ION_TUMBLE_PITCH = 2.0
+
+/**
+ * The right wing as a part that can be shot off, in the hull frame (the left is its mirror): a box
+ * round its back and its blades, from the brace's foot to the point, outboard of the pylon's middle.
+ * Any round that strikes it hurts it alone, and it is gone after `ION_WING_HP`.
+ */
+export const ION_WING_CENTRE = [2.75, 0.0, -0.95] as const
+export const ION_WING_HALF = [0.45, 2.15, 2.0] as const
+export const ION_WING_HP = 60
+
+/**
  * The four blasters at the wing points, which fire in turn along the nose (the upper left, the upper
  * right, the lower left, the lower right): a green bolt flown as a mounted gun's round, out to
  * `ION_GUN_RANGE` metres, twelve a second between them. Their muzzles, in the hull frame.

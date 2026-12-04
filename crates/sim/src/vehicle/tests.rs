@@ -3927,6 +3927,38 @@ fn worn(kind: u8, parts: &[(shared::armor::Part, shared::armor::State)]) -> CarC
     CarCondition::of(kind, vehicle_hp(kind), damage)
 }
 
+#[test]
+fn an_ion_that_loses_a_wing_tumbles_out_of_control_and_falls() {
+    use shared::armor::{Part, State};
+    let mut physics = with_ion();
+    run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60);
+    let before = physics.car_pose(1).unwrap();
+    physics.set_car_condition(1, worn(KIND_ION, &[(Part::WingLeft, State::Gone)]));
+    // The pilot holds it level and climbs: nothing answers.
+    let climbing = CarControls { lift: 1.0, ..ion_pilot(1.0, [0.0, 0.0]) };
+    let early = run(&mut physics, climbing, 20);
+    let [x, y, z, w] = early.rotation;
+    let right_y = 2.0 * (x * y + w * z);
+    assert!(right_y > 0.3, "rolled over towards the missing left wing: {right_y}");
+    let pose = run(&mut physics, climbing, 60 * 2);
+    assert!(pose.position[1] < before.position[1] - 15.0 && pose.velocity[1] < -15.0, "falling: {pose:?}");
+    assert!(pose.up_y < 0.9 || nose(&pose)[1].abs() > 0.4, "tumbling, not flying level: {pose:?}");
+}
+
+#[test]
+fn a_hurt_wing_leaves_an_ion_flying_but_slower_to_turn() {
+    use shared::armor::{Part, State};
+    let quarter = ion_pilot(0.0, [std::f32::consts::FRAC_PI_2, 0.0]);
+    let mut sound = with_ion();
+    let whole = turned(&mut sound, quarter, 15);
+    let mut hurt = with_ion();
+    hurt.set_car_condition(1, worn(KIND_ION, &[(Part::WingRight, State::Hurt)]));
+    let slower = turned(&mut hurt, quarter, 15);
+    assert!(slower < whole * 0.85, "turns less in a quarter second: {slower} against {whole}");
+    let pose = run(&mut hurt, ion_pilot(0.0, [0.0, 0.0]), 60 * 4);
+    assert!((pose.position[1] - 60.0).abs() < 1.0, "and still hovers: {pose:?}");
+}
+
 /// How far, radians, vehicle 1 turns about the vertical over `ticks` under `controls`, adding up each
 /// tick's turn so that whole turns count.
 fn turned(physics: &mut Physics, controls: CarControls, ticks: u32) -> f32 {

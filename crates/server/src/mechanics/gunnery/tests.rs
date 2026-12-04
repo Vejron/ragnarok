@@ -1991,6 +1991,37 @@ fn four_20_mm_rounds_shoot_a_planes_wing_off_and_the_next_goes_through_where_it_
 }
 
 #[test]
+fn an_ions_wing_comes_off_under_its_own_kinds_bolts_and_rounds_then_pass_where_it_was() {
+    use shared::armor::Part;
+    let mut game = game();
+    let (shooter, _inbox) = join(&mut game);
+    let target = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_ION, [0.0, ION_PANEL_HALF[1] + 0.2, 60.0], 0.0);
+    game.step();
+    let round = Round { damage: ION_GUN_DAMAGE, vehicle: ION_GUN_VEHICLE_DAMAGE, plane: ION_GUN_PLANE_DAMAGE, weapon: WEAPON_BLASTER, range: 50.0, falloff: Falloff::NONE, pen: shared::armor::Pen::ball(20.0, 12.0, 400.0, 14.0) };
+    // Head on into the right wing's lower blade, from 20 m ahead of it.
+    let line = |game: &Game| {
+        let pose = game.world.physics.car_pose(target).unwrap();
+        (pose.world_point([ION_BLADE_X, -0.8, -20.0]), pose.world_dir([0.0, 0.0, 1.0]))
+    };
+    let slot = Part::WingRight.slot().unwrap();
+    let mut rounds = 0;
+    while game.world.entities.of::<Vehicle>(target).parts[slot] > 0 && rounds < 20 {
+        let (from, dir) = line(&game);
+        let (_, struck) = hitscan(&mut game.world, shooter, from, dir, &round, 0, 0);
+        assert!(struck, "round {rounds} strikes the wing");
+        rounds += 1;
+        game.step();
+    }
+    assert_eq!(game.world.entities.of::<Vehicle>(target).parts[slot], 0, "the right wing is gone after {rounds} bolts");
+    assert!((3..=8).contains(&rounds), "a handful of bolts: {rounds}");
+    let full = shared::protocol::vehicle_hp(KIND_ION);
+    assert_eq!(game.world.entities.of::<Health>(target).hp, full, "the wing took it all, and the ball none");
+    let (from, dir) = line(&game);
+    assert!(game.world.physics.cast_ray_hit(from, dir, 40.0, 0).is_none_or(|(_, hit)| hit != Some(target)), "nothing is left there to meet");
+    assert_eq!(game.world.entities.of::<Vehicle>(target).parts[Part::WingLeft.slot().unwrap()], ION_WING_HP, "the left wing is untouched");
+}
+
+#[test]
 fn rounds_into_an_air_ambulances_tail_fan_shoot_it_away() {
     use shared::armor::Part;
     let mut game = game();

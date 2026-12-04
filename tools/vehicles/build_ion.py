@@ -19,7 +19,8 @@ Conventions
   * Nodes the game looks up by name (`client/src/render/ion.ts`, through `plane.ts`):
       `hull`        everything fixed: the ball, its window and the pylons
       `wing_L`, `wing_R`  the wings, origin where each meets its pylon
-      `gun_L`, `gun_R`, `gun_L2`, `gun_R2`  the blasters at the upper and lower points, origin on each muzzle
+      `gun_L`, `gun_R`, `gun_L2`, `gun_R2`  the blasters at the upper and lower points, origin on each muzzle,
+                                            children of their wing
                     (ION_GUN_PIVOTS, in that order): the game slides them back in recoil and fires from there
     It has no propeller, control surfaces, ring gun or bombs: `PlaneModel` leaves them out.
   * Every face is seen from outside only (the materials are one-sided): from the pilot's seat inside the ball,
@@ -226,16 +227,18 @@ for name, side in (("wing_L", -1), ("wing_R", 1)):
     wing_objs[side].parent = hull_obj
 
 # --------------------------------------------------------------------------------------------------
-# The blasters at the wing points, each a housing on the blade and a barrel out to its muzzle.
+# The blasters at the wing points, each a housing on the blade and a barrel out to its muzzle. Each is a
+# child of its wing, placed in the wing's frame, so it comes off with it.
 # --------------------------------------------------------------------------------------------------
 fixed_guns = []
 for name, pivot in zip(("gun_L", "gun_R", "gun_L2", "gun_R2"), GUN_PIVOTS):
-    gun = Part(name, location=pivot)
+    wing_obj = wing_objs[-1 if pivot[0] < 0 else 1]
+    gun = Part(name, location=Vector(pivot) - wing_obj.location)
     gun.cylinder((0, -0.55, 0), 0.06, 1.1, METAL, axis="Y", segments=8)
     gun.box((0, -0.95, 0), (0.2, 0.5, 0.2), METAL)
     gun.cylinder((0, -0.02, 0), 0.04, 0.06, DARK, axis="Y", segments=8)
     fixed_guns.append(gun.build())
-    fixed_guns[-1].parent = hull_obj
+    fixed_guns[-1].parent = wing_obj
 
 
 # --------------------------------------------------------------------------------------------------

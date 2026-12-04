@@ -58,6 +58,16 @@ pub const ION_BANK: f32 = 0.45;
 pub const ION_MAX_BANK: f32 = 0.9;
 /// Climbing fades out over the last 20 m below this height over the ground, metres.
 pub const ION_CEILING: f32 = 160.0;
+/// With a wing shot off it tumbles as it falls: it rolls towards the missing side at this and pitches
+/// over at this, rad/s.
+pub const ION_TUMBLE_ROLL: f32 = 4.5;
+pub const ION_TUMBLE_PITCH: f32 = 2.0;
+/// The right wing as a part that can be shot off, in the hull frame (the left is its mirror): a box
+/// round its back and its blades, from the brace's foot to the point, outboard of the pylon's middle.
+/// Any round that strikes it hurts it alone, and it is gone after `ION_WING_HP`.
+pub const ION_WING_CENTRE: [f32; 3] = [2.75, 0.0, -0.95];
+pub const ION_WING_HALF: [f32; 3] = [0.45, 2.15, 2.0];
+pub const ION_WING_HP: u8 = 60;
 /// The four blasters at the wing points, which fire in turn along the nose (the upper left, the upper
 /// right, the lower left, the lower right): a green bolt flown as a mounted gun's round, out to
 /// `ION_GUN_RANGE` metres, twelve a second between them. Their muzzles, in the hull frame.
@@ -99,16 +109,20 @@ const ION_FIGHTER: Fighter = Fighter {
     bank: ION_BANK,
     max_bank: ION_MAX_BANK,
     ceiling: ION_CEILING,
+    tumble_roll: ION_TUMBLE_ROLL,
+    tumble_pitch: ION_TUMBLE_PITCH,
 };
 
 /// Thin alloy everywhere, which any rifle round goes through. Inside the ball are the twin engines at
-/// its back, the reactor under the seat and the pilot; the wings and pylons are bare.
+/// its back, the reactor under the seat and the pilot. The wings are bare, and can be shot off.
 const ARMOR: Armor = Armor {
     plates: ALLOY.plates,
     modules: &[
         Module::new(Part::Engine, [0.0, 0.0, 0.6], [0.55, 0.4, 0.3], 70),
         Module::new(Part::Fuel, [0.0, -0.6, 0.0], [0.45, 0.25, 0.45], 60),
         Module::crew(0, [0.0, -0.05, -0.2], [0.35, 0.45, 0.35]),
+        Module::new(Part::WingLeft, [-ION_WING_CENTRE[0], ION_WING_CENTRE[1], ION_WING_CENTRE[2]], ION_WING_HALF, ION_WING_HP),
+        Module::new(Part::WingRight, ION_WING_CENTRE, ION_WING_HALF, ION_WING_HP),
     ],
     canvas: false,
 };

@@ -4474,6 +4474,16 @@
             "hp": 0,
             "part": "Crew (seat 0)",
             "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Left wing",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Right wing",
+            "turret": false
           }
         ],
         "plates": [

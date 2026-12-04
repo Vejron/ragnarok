@@ -560,6 +560,9 @@ pub(crate) fn fly_drone(body: &mut RigidBody, controls: CarControls, floor: f32,
 /// down on its panels at, m/s: its sink is held to what it can still brake from before it lands.
 const FIGHTER_SETTLE: f32 = 5.0;
 const FIGHTER_TOUCHDOWN: f32 = 1.2;
+/// A space fighter with a wing shot off tumbles only while it is this far clear of standing on the
+/// ground, metres, so the wreck that lands does not spin where it lies.
+const FIGHTER_TUMBLE_CLEAR: f32 = 0.5;
 /// How many times firmer than along its nose a space fighter's engines hold its velocity across and up
 /// and down: it strafes, climbs and stops a sink crisply, and runs up to speed along its nose.
 const FIGHTER_SIDE_GRIP: f32 = 3.0;
@@ -570,12 +573,29 @@ const FIGHTER_SIDE_GRIP: f32 = 3.0;
 /// climbing and sinking, as hard as `fighter.max_accel` lets them, on top of holding it up: it hovers
 /// with the throttle shut and never stalls. Its nose turns to where its pilot looks, and it banks into
 /// the turn. Coming down near the ground, its sink is held to what it can brake from in the room left,
-/// so it settles onto its panels. `stand` is how
-/// high its middle is over the ground when it stands there, metres. Everything is a function of the
-/// body's state, the throttle and the controls alone, so the client can replay it.
-pub(crate) fn fly_fighter(body: &mut RigidBody, fighter: &Fighter, controls: CarControls, throttle: &mut f32, stand: f32, floor: f32, dt: f32) {
-    *throttle = (*throttle + controls.throttle.clamp(-1.0, 1.0) * fighter.throttle_rate * dt).clamp(0.0, 1.0);
+/// so it settles onto its panels. `stand` is how high its middle is over the ground when it stands
+/// there, metres. `lift` is each wing's share left (`CarCondition::lift`): a hurt wing leaves it only
+/// the weaker side's push and turn, and with one shot off it tumbles out of control as it falls.
+/// Everything is a function of the body's state, the throttle, the wings and the controls alone, so the
+/// client can replay it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fly_fighter(body: &mut RigidBody, fighter: &Fighter, controls: CarControls, lift: [f32; 2], throttle: &mut f32, stand: f32, floor: f32, dt: f32) {
     let rotation = *body.rotation();
+    let height = body.translation().y - floor;
+    if lift.contains(&0.0) {
+        // A wing shot off: the engines hold nothing up and the stick answers nothing. It falls, rolling
+        // towards the missing side (+ about Z lifts the right wing) and pitching over, until it is down.
+        if height - stand > FIGHTER_TUMBLE_CLEAR {
+            let roll = if lift == [0.0; 2] { 0.0 } else if lift[0] == 0.0 { fighter.tumble_roll } else { -fighter.tumble_roll };
+            let tumble = rotation * Vector::new(-fighter.tumble_pitch, 0.0, roll);
+            let current = body.angvel();
+            body.set_angvel(current + (tumble - current) * (fighter.response * dt).min(1.0), true);
+        }
+        return;
+    }
+    // A hurt wing: it pushes and turns only as well as its weaker side lets it.
+    let weaker = lift[0].min(lift[1]);
+    *throttle = (*throttle + controls.throttle.clamp(-1.0, 1.0) * fighter.throttle_rate * dt).clamp(0.0, 1.0);
     let nose = rotation * Vector::new(0.0, 0.0, -1.0);
     let up = rotation * Vector::Y;
     let right = rotation * Vector::X;
@@ -583,7 +603,6 @@ pub(crate) fn fly_fighter(body: &mut RigidBody, fighter: &Fighter, controls: Car
     // Straight up or down, strafing goes along its wings.
     let across = if flat.length() > 1e-3 { flat.normalize().cross(Vector::Y) } else { Vector::new(right.x, 0.0, right.z).normalize_or_zero() };
 
-    let height = body.translation().y - floor;
     let lift = controls.lift.clamp(-1.0, 1.0);
     let room = (height - stand).max(0.0);
     let sink = (2.0 * FIGHTER_SETTLE * room).sqrt().max(FIGHTER_TOUCHDOWN);
@@ -601,8 +620,9 @@ pub(crate) fn fly_fighter(body: &mut RigidBody, fighter: &Fighter, controls: Car
     let ahead = nose * gap.dot(nose);
     let mut push = ahead * fighter.grip + (gap - ahead) * (fighter.grip * FIGHTER_SIDE_GRIP);
     let size = push.length();
-    if size > fighter.max_accel {
-        push *= fighter.max_accel / size;
+    let max_accel = fighter.max_accel * weaker;
+    if size > max_accel {
+        push *= max_accel / size;
     }
     // A force rather than an impulse: it is integrated together with gravity, so a hover is exact.
     body.add_force((push + Vector::Y * CAR_GRAVITY) * body.mass(), true);
@@ -626,7 +646,7 @@ pub(crate) fn fly_fighter(body: &mut RigidBody, fighter: &Fighter, controls: Car
     let steep = ((nose.y.abs() - 0.92) / 0.07).clamp(0.0, 1.0);
     let roll = ((wanted_bank - bank) * 3.0).clamp(-1.0, 1.0) * (1.0 - steep);
     // + about X lifts the nose, + about Y turns left and + about Z lifts the right wing.
-    let turn = rotation * Vector::new(pitch * fighter.pitch_rate, -yaw * fighter.yaw_rate, -roll * fighter.roll_rate);
+    let turn = rotation * Vector::new(pitch * fighter.pitch_rate, -yaw * fighter.yaw_rate, -roll * fighter.roll_rate) * weaker;
     let current = body.angvel();
     body.set_angvel(current + (turn - current) * (fighter.response * dt).min(1.0), true);
 }

@@ -445,13 +445,31 @@ pub(super) struct Car {
     rails: bool,
     /// A giant's fists and feet: kinematic bodies of their own (`limbs`).
     limbs: Option<limbs::Limbs>,
-    /// What only rounds meet (its kind's `Role::Hit` solids), each placed in the hull frame, with its
-    /// index in `spec.solids`. Not in the physics: see [`Physics::armor_strike`]. Empty for a kind shot at
-    /// its hull and solids.
-    hits: Vec<(SharedShape, Vector, u8)>,
+    /// What only rounds meet (its kind's `Role::Hit` solids). Not in the physics: see
+    /// [`Physics::armor_strike`]. Empty for a kind shot at its hull and solids.
+    hits: Vec<HitSolid>,
     /// What only rounds meet as well as its hull and its other solids (its kind's `Role::Shot` solids:
     /// a car's cabin), placed in the hull frame. Not in the physics: see [`Physics::cast_round`].
     shots: Vec<ShotSolid>,
+}
+
+/// One of a vehicle's `Role::Hit` solids, as the sim keeps it.
+struct HitSolid {
+    shape: SharedShape,
+    /// Where its middle is, in the hull frame.
+    at: Vector,
+    /// Its index in the kind's `spec.solids`.
+    index: u8,
+    /// The side (0 left, 1 right) of the part it comes off with (`Part::side`), when its middle is in the
+    /// box of a part that can be shot off: an Ion's wing. Once that part is gone (`CarCondition::shed`)
+    /// rounds pass where it was.
+    side: Option<usize>,
+}
+
+/// The side of the part that comes off (`Part::side`) of kind `kind` whose box holds `at` (the hull
+/// frame), if any.
+fn shed_with(kind: u8, at: [f32; 3]) -> Option<usize> {
+    shared::vehicles::vehicle_def(kind).armor.modules.iter().filter(|module| module.part.frail() && module.at.holds(at, 0.0)).find_map(|module| module.part.side())
 }
 
 /// One of a vehicle's `Role::Shot` solids, as the sim keeps it.
@@ -842,7 +860,13 @@ impl Physics {
         let collider = self.colliders.insert_with_parent(chassis.build(), body, &mut self.bodies);
         let extra: Vec<ColliderHandle> =
             extra_solids(kind).into_iter().map(|collider| self.colliders.insert_with_parent(collider.density(0.0).friction(0.4).build(), body, &mut self.bodies)).collect();
-        let hits = spec.solids.iter().enumerate().filter(|(_, solid)| solid.role == Role::Hit).map(|(index, solid)| (solid.shape(0.0), Vector::from(solid.at), index as u8)).collect();
+        let hits = spec
+            .solids
+            .iter()
+            .enumerate()
+            .filter(|(_, solid)| solid.role == Role::Hit)
+            .map(|(index, solid)| HitSolid { shape: solid.shape(0.0), at: Vector::from(solid.at), index: index as u8, side: shed_with(kind, solid.at) })
+            .collect();
         let shots = shot_solids(spec);
         // A helicopter has no wheels, so its controller is never updated.
         let mut controller = DynamicRayCastVehicleController::new(body);
@@ -1427,7 +1451,7 @@ impl Physics {
                         (Role::Wings, Shape::Cuboid(half)) => Some(half[1] - solid.at[1]),
                         _ => None,
                     }).fold(car.spec.half_extents[1], f32::max);
-                    fly_fighter(body, fighter, car.flight, throttle, stand, floor(id), dt);
+                    fly_fighter(body, fighter, car.flight, car.condition.lift, throttle, stand, floor(id), dt);
                 } else if car.spec.lift == Lift::Drone {
                     fly_drone(body, car.flight, floor(id), dt);
                 } else if car.spec.lift == Lift::Loiter {
@@ -1831,8 +1855,9 @@ impl Physics {
                 nearest = Some((hit, solid));
             }
         };
-        for (shape, at, index) in &car.hits {
-            take(shape.cast_ray_and_get_normal(&(pose * Pose::from_translation(*at)), ray, max, true), Some(*index));
+        // What has come off with a part is not there to meet.
+        for hit in car.hits.iter().filter(|hit| hit.side.is_none_or(|side| !car.condition.shed[side])) {
+            take(hit.shape.cast_ray_and_get_normal(&(pose * Pose::from_translation(hit.at)), ray, max, true), Some(hit.index));
         }
         for (from, to, radius) in self.bones(car) {
             take(Capsule::new(from, to, radius).cast_local_ray_and_get_normal(ray, max, true), None);

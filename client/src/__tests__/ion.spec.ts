@@ -53,6 +53,18 @@ describe('IonModel', () => {
     ion.dispose()
   })
 
+  it('carries each blaster on its wing, so the guns come off with a wing that is shot away', () => {
+    const ion = new IonModel(1)
+    const within = (gun: string, wing: string) => {
+      let node = ion.root.getObjectByName(gun)?.parent
+      while (node && node.name !== wing) node = node.parent
+      return node !== undefined && node !== null
+    }
+    for (const gun of ['gun_L', 'gun_L2']) expect(within(gun, 'wing_L'), gun).toBe(true)
+    for (const gun of ['gun_R', 'gun_R2']) expect(within(gun, 'wing_R'), gun).toBe(true)
+    ion.dispose()
+  })
+
   it('stays low-poly', () => {
     const ion = new IonModel(1)
     expect(triangleCount(ion.root)).toBeLessThan(2500)

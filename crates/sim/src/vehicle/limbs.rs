@@ -352,8 +352,8 @@ impl Physics {
             if (pose.translation - near).length() > reach {
                 continue;
             }
-            for (shape, at, _) in &car.hits {
-                found.push(Obstacle { giant, guard: None, shape: shape.clone(), pose: pose * Pose::from_translation(*at) });
+            for hit in &car.hits {
+                found.push(Obstacle { giant, guard: None, shape: hit.shape.clone(), pose: pose * Pose::from_translation(hit.at) });
             }
             // Its bones are its arms' first, two to an arm, and then its legs'.
             let arms = car.spec.arms.map_or(0, |_| 4);

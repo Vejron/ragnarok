@@ -93,5 +93,5 @@ export const ION_ENGINES: SynthSpec = {
   roar: 0.25,
   roarHz: 1800,
   gain: 2.6,
-  howl: { level: 1, ratio: 8, detune: 1.06, formants: [900, 2300], q: 5, breath: 0.35, waver: 5.5, depth: 0.012 },
+  howl: { level: 1, ratio: 32, detune: 1.06, formants: [1700, 3900], q: 6, breath: 0.5, waver: 5.5, depth: 0.015 },
 }
