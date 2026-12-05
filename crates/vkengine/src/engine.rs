@@ -4,7 +4,7 @@
 
 use crate::arena::{Arena, Slot, Vertex};
 use crate::gpu::{Buffer, Gpu, Image, VIEWS};
-use crate::light::Light;
+use crate::light::{self, Light};
 use crate::maths::{self, Mat4};
 use crate::passes::{self, COLOUR_FORMAT, DEPTH_FORMAT, Pipeline, SAMPLES, SHADOW_FORMAT};
 use anyhow::{Context, Result, bail, ensure};
@@ -137,12 +137,15 @@ struct FrameUniform {
     sky_z: [[f32; 4]; 2],
     eye: [[f32; 4]; 2],
     shadow: Mat4,
+    towards: [f32; 4],
+    light: [f32; 4],
+    sky_fill: [f32; 4],
+    ground_fill: [f32; 4],
+    tint: [f32; 4],
+    night: [f32; 4],
+    disc: [f32; 4],
     sun: [f32; 4],
-    sun_colour: [f32; 4],
-    sky_colour: [f32; 4],
-    ground_colour: [f32; 4],
-    horizon: [f32; 4],
-    zenith: [f32; 4],
+    moon: [f32; 4],
     params: [f32; 4],
 }
 
@@ -216,6 +219,10 @@ pub struct Engine {
     shadow: Image,
     shadow_frame: vk::Framebuffer,
     shadow_sampler: vk::Sampler,
+    /// The sky at each step of the day (`light::SKY`), and what it is copied from in the first frame.
+    day: Image,
+    day_sampler: vk::Sampler,
+    day_staging: Option<Buffer>,
     commands: vk::CommandPool,
     queries: vk::QueryPool,
     frames: Vec<FrameSlot>,
@@ -250,6 +257,8 @@ impl Engine {
                     binding(3, vk::DescriptorType::SAMPLER),
                     binding(4, vk::DescriptorType::SAMPLED_IMAGE),
                     binding(5, vk::DescriptorType::SAMPLER),
+                    binding(6, vk::DescriptorType::SAMPLED_IMAGE),
+                    binding(7, vk::DescriptorType::SAMPLER),
                 ]),
                 None,
             )?;
@@ -329,13 +338,40 @@ impl Engine {
                 None,
             )?;
 
+            // The baked day's skies, one behind the other in a volume, so a read between two steps of the
+            // day blends them. Along the day it wraps: midnight follows the last step.
+            let day = gpu.image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_3D)
+                    .format(vk::Format::R16G16B16A16_SFLOAT)
+                    .extent(vk::Extent3D { width: light::SKY_COLUMNS, height: light::SKY_ROWS, depth: light::STEPS as u32 })
+                    .mip_levels(1)
+                    .array_layers(1)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST),
+                false,
+                vk::ImageViewType::TYPE_3D,
+                vk::ImageAspectFlags::COLOR,
+            )?;
+            let day_staging = gpu.buffer(light::SKY.len() as u64, vk::BufferUsageFlags::TRANSFER_SRC)?;
+            std::ptr::copy_nonoverlapping(light::SKY.as_ptr(), day_staging.mapped, light::SKY.len());
+            let day_sampler = d.create_sampler(
+                &vk::SamplerCreateInfo::default()
+                    .mag_filter(vk::Filter::LINEAR)
+                    .min_filter(vk::Filter::LINEAR)
+                    .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                    .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                    .address_mode_w(vk::SamplerAddressMode::REPEAT),
+                None,
+            )?;
+
             let n = IN_FLIGHT as u32;
             let pool = d.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default().max_sets(n).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 2 * n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 2 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 3 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 3 * n },
                 ]),
                 None,
             )?;
@@ -364,6 +400,8 @@ impl Engine {
                         write(3, vk::DescriptorType::SAMPLER).image_info(&sampler(ground_sampler)),
                         write(4, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(shadow.view, vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL)),
                         write(5, vk::DescriptorType::SAMPLER).image_info(&sampler(shadow_sampler)),
+                        write(6, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(day.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
+                        write(7, vk::DescriptorType::SAMPLER).image_info(&sampler(day_sampler)),
                     ],
                     &[],
                 );
@@ -392,6 +430,9 @@ impl Engine {
                 shadow,
                 shadow_frame,
                 shadow_sampler,
+                day,
+                day_sampler,
+                day_staging: Some(day_staging),
                 commands,
                 queries,
                 frames,
@@ -592,6 +633,27 @@ impl Engine {
                 d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, reads, vk::DependencyFlags::empty(), &[], &[], &[moved(layers(0, GROUND_LAYERS), vk::ImageLayout::UNDEFINED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]);
                 self.ground_ready = true;
             }
+            if let Some(staging) = self.day_staging.take() {
+                let whole = vk::ImageSubresourceRange { aspect_mask: vk::ImageAspectFlags::COLOR, base_mip_level: 0, level_count: 1, base_array_layer: 0, layer_count: 1 };
+                let turned = |from: vk::ImageLayout, to: vk::ImageLayout, before: vk::AccessFlags, after: vk::AccessFlags| {
+                    vk::ImageMemoryBarrier::default()
+                        .image(self.day.image)
+                        .subresource_range(whole)
+                        .old_layout(from)
+                        .new_layout(to)
+                        .src_access_mask(before)
+                        .dst_access_mask(after)
+                        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                };
+                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, vk::PipelineStageFlags::TRANSFER, vk::DependencyFlags::empty(), &[], &[], &[turned(vk::ImageLayout::UNDEFINED, vk::ImageLayout::TRANSFER_DST_OPTIMAL, vk::AccessFlags::empty(), vk::AccessFlags::TRANSFER_WRITE)]);
+                let region = vk::BufferImageCopy::default()
+                    .image_subresource(vk::ImageSubresourceLayers { aspect_mask: vk::ImageAspectFlags::COLOR, mip_level: 0, base_array_layer: 0, layer_count: 1 })
+                    .image_extent(vk::Extent3D { width: light::SKY_COLUMNS, height: light::SKY_ROWS, depth: light::STEPS as u32 });
+                d.cmd_copy_buffer_to_image(command, staging.buffer, self.day.image, vk::ImageLayout::TRANSFER_DST_OPTIMAL, &[region]);
+                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TRANSFER, vk::PipelineStageFlags::VERTEX_SHADER | reads, vk::DependencyFlags::empty(), &[], &[], &[turned(vk::ImageLayout::TRANSFER_DST_OPTIMAL, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::AccessFlags::TRANSFER_WRITE, vk::AccessFlags::SHADER_READ)]);
+                slot.spent.push(staging);
+            }
             for (layer, staging) in self.uploads.drain(..) {
                 d.cmd_pipeline_barrier(command, reads, vk::PipelineStageFlags::TRANSFER, vk::DependencyFlags::empty(), &[], &[], &[moved(layers(layer, 1), vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::ImageLayout::TRANSFER_DST_OPTIMAL)]);
                 let mut offset = 0;
@@ -693,13 +755,20 @@ impl Engine {
         }
         let wide = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
         uniform.shadow = shadow_matrix(scene);
-        uniform.sun = wide(light.sun, 0.0);
-        uniform.sun_colour = wide(light.sun_colour, 0.0);
-        uniform.sky_colour = wide(light.sky, 0.0);
-        uniform.ground_colour = wide(light.ground, 0.0);
-        uniform.horizon = wide(light.horizon, light.haze);
-        uniform.zenith = wide(light.zenith, light.exposure);
-        uniform.params = [1.0 / self.config.tile_size, 1.5 * 2.0 * SHADOW_RADIUS / SHADOW_SIZE as f32, 0.0, 0.0];
+        uniform.towards = wide(light.towards, 0.0);
+        uniform.light = wide(light.colour, 0.0);
+        uniform.sky_fill = wide(light.sky, 0.0);
+        uniform.ground_fill = wide(light.ground, 0.0);
+        uniform.tint = wide(light.tint, light.haze);
+        uniform.night = wide(light.night, light.exposure);
+        uniform.disc = wide(light.disc, 0.0);
+        // The sun's bearing, which the baked sky's columns are counted from, goes with its direction.
+        let level = light.sun[0].hypot(light.sun[2]).max(1e-6);
+        uniform.sun = wide(light.sun, light.sun[0] / level);
+        uniform.moon = wide(light.moon, light.moon_shown);
+        // The middle of the sky's picture for this time of day, along the volume's depth.
+        let step = (light.phase * light::STEPS as f32 + 0.5) / light::STEPS as f32;
+        uniform.params = [1.0 / self.config.tile_size, 1.5 * 2.0 * SHADOW_RADIUS / SHADOW_SIZE as f32, step, light.sun[2] / level];
         (uniform, uniform.shadow)
     }
 
@@ -770,7 +839,7 @@ impl Engine {
                     self.gpu.free_buffer(buffer);
                 }
             }
-            for (_, staging) in self.uploads.drain(..) {
+            for staging in self.uploads.drain(..).map(|(_, staging)| staging).chain(self.day_staging.take()) {
                 self.gpu.free_buffer(staging);
             }
             d.destroy_query_pool(self.queries, None);
@@ -784,10 +853,12 @@ impl Engine {
             d.destroy_framebuffer(self.shadow_frame, None);
             d.destroy_sampler(self.shadow_sampler, None);
             d.destroy_sampler(self.ground_sampler, None);
+            d.destroy_sampler(self.day_sampler, None);
             d.destroy_render_pass(self.eyes_pass, None);
             d.destroy_render_pass(self.shadow_pass, None);
             self.gpu.free_image(self.ground);
             self.gpu.free_image(self.shadow);
+            self.gpu.free_image(self.day);
             self.arena.destroy(&self.gpu);
             self.gpu.destroy();
         }
@@ -807,7 +878,7 @@ pub fn mip_sizes(side: u32) -> Vec<u32> {
 /// side of a point ahead of the head, seen from the sun. Its middle moves a whole texel at a time in the
 /// world, so the shadows' edges do not crawl as the head moves.
 fn shadow_matrix(scene: &Scene) -> Mat4 {
-    let sun = scene.light.sun;
+    let sun = scene.light.towards;
     let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     let unit = |v: [f32; 3]| {
         let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
@@ -877,7 +948,7 @@ mod tests {
         let ahead = apply(&m, [0.0, 0.0, -SHADOW_RADIUS * 0.5]);
         assert!(ahead[0].abs() < 0.05 && ahead[1].abs() < 0.05, "{ahead:?}");
         assert!(ahead[2] > 0.0 && ahead[2] < 1.0);
-        let sun = scene.light.sun;
+        let sun = scene.light.towards;
         let higher = apply(&m, [sun[0] * 10.0, sun[1] * 10.0, -SHADOW_RADIUS * 0.5 + sun[2] * 10.0]);
         assert!(higher[2] < ahead[2], "towards the sun is nearer in the map");
         assert!((higher[0] - ahead[0]).abs() < 1e-4 && (higher[1] - ahead[1]).abs() < 1e-4, "and straight over it");

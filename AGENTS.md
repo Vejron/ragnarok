@@ -28,6 +28,7 @@ The client's copies of shared data are generated from the Rust. Never edit a `*.
 | A `pub const` in `crates/shared/src/consts.rs` or `vehicles/*.rs` | `cd client && npm run gen:consts` | `client/src/sim/consts.generated.ts` |
 | A `VehicleDef`, item or other table | `UPDATE_PARITY=1 cargo test -p shared` | `client/src/sim/tables.generated.json` |
 | A message in `protocol.rs` or a component in `replicated.rs` | `UPDATE_PARITY=1 cargo test -p shared` | `client/src/net/*.generated.ts`, `client/src/entities/units.generated.ts` and the `__tests__/*.fixture.json` files |
+| The day and night (`client/src/render/daynight.ts`, a palette in `look.ts`, the engine's atmosphere) | `cd client && UPDATE_QUEST_SKY=1 npx vitest run src/__tests__/quest-sky.spec.ts` | `crates/vkengine/src/light/table.generated.rs` and `sky.generated.bin`, the Quest engine's baked day ([QUEST.md](docs/QUEST.md#the-engine)) |
 | A vehicle's numbers, weapons or armour (or its model) | `VEHICLE_SHEET=1 cargo test -p server -- writes_the_vehicle_sheet`, then `node tools/vehicles/build_overview.mjs` (after a model change, `Blender -b -P tools/vehicles/render_overview.py -- --only <slug>` between them) | `docs/vehicles/vehicles.json` and the overview page, `client/public/vehicles/` ([VEHICLE-OVERVIEW.md](docs/VEHICLE-OVERVIEW.md)) |
 
 - **The struct field order is the wire format.** After adding, removing or reordering a field of a message or component, bump `PROTOCOL_VERSION` in `consts.rs`.

@@ -15,17 +15,25 @@ struct Frame {
     eye: array<vec4<f32>, 2>,
     // From metres about the frame's origin into the shadow map: x and y -1..1, depth 0 nearest the sun.
     shadow: mat4x4<f32>,
-    // The unit vector towards the sun.
+    // The unit vector towards what lights the world: the sun by day, the moon by night.
+    towards: vec4<f32>,
+    // Its light, the sky's from above and the ground's from below, linear.
+    light: vec4<f32>,
+    sky_fill: vec4<f32>,
+    ground_fill: vec4<f32>,
+    // What the baked sky is multiplied by; w: how fast the haze thickens, 1/metres.
+    tint: vec4<f32>,
+    // The night's own glow, added to the sky; w: the exposure.
+    night: vec4<f32>,
+    // How bright the sun's disc is.
+    disc: vec4<f32>,
+    // The unit vector towards the sun, wherever it is; w: the x of its bearing over the ground, a unit
+    // vector whose z is `params.w`.
     sun: vec4<f32>,
-    // The sun's light, the sky's from above and the ground's from below, linear.
-    sun_colour: vec4<f32>,
-    sky_colour: vec4<f32>,
-    ground_colour: vec4<f32>,
-    // The sky at the horizon, which the haze fades to; w: how fast the haze thickens, 1/metres.
-    horizon: vec4<f32>,
-    // The sky overhead; w: the exposure.
-    zenith: vec4<f32>,
-    // x: 1 / a tile's side, metres; y: how far along its normal a surface looks up its shadow, metres.
+    // The unit vector towards the moon; w: how much of it shows.
+    moon: vec4<f32>,
+    // x: 1 / a tile's side, metres; y: how far along its normal a surface looks up its shadow, metres;
+    // z: where along `day` this time of day is; w: the z of the sun's bearing.
     params: vec4<f32>,
 }
 
@@ -38,6 +46,25 @@ struct Frame {
 @group(0) @binding(3) var ground_sampler: sampler;
 @group(0) @binding(4) var shadow_map: texture_depth_2d;
 @group(0) @binding(5) var shadow_sampler: sampler_comparison;
+// The sky at each step of the day, baked from the browser's atmosphere: across, the bearing from the
+// sun's to opposite it; up, the square root of the height from the horizon to straight up; deep, the
+// time of day.
+@group(0) @binding(6) var day: texture_3d<f32>;
+@group(0) @binding(7) var day_sampler: sampler;
+
+// The baked sky's size, texels (`SKY_COLUMNS` and `SKY_ROWS` in `light/table.generated.rs`).
+const SKY_SIZE = vec2<f32>(16.0, 16.0);
+const PI = 3.14159265;
+
+// The sky's colour along the unit vector `ray`, without the sun's and the moon's discs.
+fn sky(ray: vec3<f32>) -> vec3<f32> {
+    let level = max(length(ray.xz), 1e-5);
+    let round = acos(clamp((ray.x * frame.sun.w + ray.z * frame.params.w) / level, -1.0, 1.0)) / PI;
+    let up = sqrt(max(ray.y, 0.0));
+    // From 0..1 to the middles of the first and the last texel.
+    let at = (vec2(round, up) * (SKY_SIZE - 1.0) + 0.5) / SKY_SIZE;
+    return textureSampleLevel(day, day_sampler, vec3(at, frame.params.z), 0.0).rgb * frame.tint.rgb + frame.night.rgb;
+}
 
 struct Vertex {
     // Metres from its mesh's origin.
@@ -56,6 +83,8 @@ struct Lit {
     @location(2) shadow: vec3<f32>,
     // The terrain: xy across its tile, z its layer of `ground`. A building: its colour, linear.
     @location(3) paint: vec3<f32>,
+    // The sky at the horizon behind the surface, which the haze fades to.
+    @location(4) horizon: vec3<f32>,
 }
 
 fn lit(v: Vertex, draw: u32, view: u32) -> Lit {
@@ -65,25 +94,43 @@ fn lit(v: Vertex, draw: u32, view: u32) -> Lit {
     out.normal = v.normal.xyz;
     out.reach = world - frame.eye[view].xyz;
     out.shadow = (frame.shadow * vec4(world + v.normal.xyz * frame.params.y, 1.0)).xyz;
+    out.horizon = sky(vec3(normalize(out.reach.xz + vec2(1e-5, 0.0)), 0.0).xzy);
     return out;
 }
 
-// Filmic tone mapping (Narkowicz's fit of ACES).
+// Tone mapping as the browser's soft look has it (Khronos PBR Neutral): colours as painted up to
+// 0.76, and the brightest rolled off toward white.
 fn tone(c: vec3<f32>) -> vec3<f32> {
-    let x = c * frame.zenith.w;
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3(0.0), vec3(1.0));
+    let exposed = c * frame.night.w;
+    let least = min(exposed.r, min(exposed.g, exposed.b));
+    let offset = select(0.04, least - 6.25 * least * least, least < 0.08);
+    var colour = exposed - offset;
+    let peak = max(colour.r, max(colour.g, colour.b));
+    if peak < 0.76 {
+        return colour;
+    }
+    let rolled = 1.0 - 0.0576 / (peak - 0.52);
+    colour *= rolled / peak;
+    return mix(colour, vec3(rolled), 1.0 - 1.0 / (0.15 * (peak - rolled) + 1.0));
+}
+
+// The browser's toon ramp (`TERRAIN_STEPS` in `groundlight.ts`): eight steps of light over how far a
+// surface faces it, -1 to 1, dark and coarse in shade and fine near the light. Written as steps
+// added up, not a table: some mobile drivers get a table indexed by a variable wrong.
+fn ramp(facing: f32) -> f32 {
+    let at = facing * 0.5 + 0.5;
+    return (90.0 + 10.0 * step(0.125, at) + 15.0 * step(0.25, at) + 25.0 * step(0.375, at) + 40.0 * step(0.5, at) + 28.0 * step(0.625, at) + 27.0 * step(0.75, at) + 20.0 * step(0.875, at)) / 255.0;
 }
 
 fn shade(albedo: vec3<f32>, n: vec3<f32>, in: Lit) -> vec4<f32> {
-    let facing = max(dot(n, frame.sun.xyz), 0.0);
-    // Past the edge of the shadow map the sun shines.
+    // Past the edge of the shadow map the light shines.
     let edge = max(abs(in.shadow.x), abs(in.shadow.y));
     let shadowed = textureSampleCompareLevel(shadow_map, shadow_sampler, vec2(in.shadow.x, -in.shadow.y) * 0.5 + 0.5, in.shadow.z);
-    let sun = facing * mix(shadowed, 1.0, smoothstep(0.85, 1.0, edge));
-    let fill = mix(frame.ground_colour.rgb, frame.sky_colour.rgb, n.y * 0.5 + 0.5);
-    let surface = albedo * (frame.sun_colour.rgb * sun + fill);
-    let haze = 1.0 - exp(-length(in.reach) * frame.horizon.w);
-    return vec4(tone(mix(surface, frame.horizon.rgb, haze)), 1.0);
+    let lit = ramp(dot(n, frame.towards.xyz)) * mix(shadowed, 1.0, smoothstep(0.85, 1.0, edge));
+    let fill = mix(frame.ground_fill.rgb, frame.sky_fill.rgb, n.y * 0.5 + 0.5);
+    let surface = albedo * (frame.light.rgb * lit + fill);
+    let haze = 1.0 - exp(-length(in.reach) * frame.tint.w);
+    return vec4(tone(mix(surface, in.horizon, haze)), 1.0);
 }
 
 @vertex
@@ -132,14 +179,27 @@ fn sky_vs(@builtin(vertex_index) vertex: u32, @builtin(view_index) view: u32) ->
     return out;
 }
 
+// The sun's and the moon's angular radii, radians, as the browser draws them: about twice and five
+// times the real ones, so they read on screen.
+const SUN_RADIUS = 0.0095;
+const MOON_RADIUS = 0.022;
+
 @fragment
 fn sky_fs(in: Sky) -> @location(0) vec4<f32> {
     let ray = normalize(in.ray);
-    let low = 1.0 - max(ray.y, 0.0);
-    var colour = mix(frame.zenith.rgb, frame.horizon.rgb, low * low * low * low);
-    let towards = max(dot(ray, frame.sun.xyz), 0.0);
-    let glow = towards * towards;
-    let glow8 = glow * glow * glow * glow;
-    colour += frame.sun_colour.rgb * (0.03 * glow8 + 8.0 * smoothstep(0.99985, 0.99995, towards));
+    var colour = sky(ray);
+    // The sun's disc, darker at its limb, and the glare close round it.
+    let to_sun = dot(ray, frame.sun.xyz);
+    if to_sun > 0.0 {
+        let off = length(cross(ray, frame.sun.xyz)) / SUN_RADIUS;
+        let limb = 1.0 - 0.45 * (1.0 - sqrt(max(1.0 - off * off, 0.0)));
+        let glare = pow(to_sun, 3000.0) * 0.8 + pow(to_sun, 220.0) * 0.06;
+        colour += frame.disc.rgb * ((1.0 - smoothstep(0.85, 1.0, off)) * limb + glare / 24.0);
+    }
+    // The moon, a plain disc.
+    if dot(ray, frame.moon.xyz) > 0.0 {
+        let off = length(cross(ray, frame.moon.xyz)) / MOON_RADIUS;
+        colour += vec3(0.92, 0.94, 1.0) * (frame.moon.w * (1.0 - smoothstep(0.9, 1.0, off)));
+    }
     return vec4(tone(colour), 1.0);
 }

@@ -8,7 +8,7 @@ export { Texture, type TextureParams, type TextureSource, type PixelData } from 
 export { PerspectiveCamera } from './scene/camera'
 export { Scene, Sun, SunShadow, Hemisphere, Fog, Ink, Shafts, Beams, LensFlare, Adaptation, Grade, type ToneMapping } from './scene/scene'
 export { Sky } from './scene/sky'
-export { ATMOSPHERE, transmittance, skyRadiance, hueOf } from './scene/atmosphere'
+export { ATMOSPHERE, transmittance, skyRadiance, cornetteShanks, hueOf } from './scene/atmosphere'
 export { CLOUD_HEIGHT } from './materials/sky.wgsl'
 export { WALL_TRIMS, WALL_KINDS } from './materials/walls.wgsl'
 export { PANORAMA_SIZE } from './passes/sky'

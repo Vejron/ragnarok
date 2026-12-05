@@ -8,10 +8,11 @@
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still]
+#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5]
 #                                   build, install, copy the world to the headset and fly through it,
 #                                   drawn by the engine; --at is where to start, metres, and --still
-#                                   draws from that place whatever the head does, to measure on the desk
+#                                   draws from that place whatever the head does, to measure on the desk;
+#                                   --time is the time of day, 0 to 1 from midnight (noon without it)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -38,6 +39,7 @@ BUILD_ONLY=0
 WORLD=""
 AT=""
 STILL=0
+TIME=0.5
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) PROFILE=debug ;;
@@ -47,6 +49,7 @@ while [[ $# -gt 0 ]]; do
         --world) WORLD="$2"; shift ;;
         --at) AT="$2"; shift ;;
         --still) STILL=1 ;;
+        --time) TIME="$2"; shift ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
     esac
     shift
@@ -96,6 +99,7 @@ adb shell setprop debug.ragnarok.sweep "$SWEEP"
 adb shell setprop debug.ragnarok.world "$([[ -n "$WORLD" ]] && echo 1 || echo 0)"
 adb shell setprop debug.ragnarok.at "${AT:--}"
 adb shell setprop debug.ragnarok.still "$STILL"
+adb shell setprop debug.ragnarok.time "$TIME"
 if [[ -n "$WORLD" ]]; then
     # The world's files, into the app's own directory; only those that changed are copied.
     DEVICE_WORLD=/sdcard/Android/data/com.ragnarok.quest/files/world

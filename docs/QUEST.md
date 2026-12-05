@@ -10,7 +10,7 @@ real server over WebTransport, rebuilds its snapshots, predicts the soldier and 
 server, as the browser does. A test drops a native client into the fixture world, lands it and walks it
 (below). The tile meshing is Rust, shared with the browser (`crates/worldmesh`). On the headset, phase 0's
 spike (`crates/quest`) runs on a Quest 3 at 90 Hz, foveated, with Space Warp (below). The engine
-(`crates/vkengine`) draws a world's ground, buildings, sky and sun shadow, on a Mac into a PNG and on the
+(`crates/vkengine`) draws a world's ground, buildings, sun shadow and the browser's sky and light at any time of day, on a Mac into a PNG and on the
 headset in both eyes: Umeå's centre at 90 Hz in about 5 to 6 ms of GPU ([below](#the-engine)).
 
 ## The plan
@@ -58,7 +58,7 @@ Titan, against a real server, at 90 Hz.
 | 0 | A spike on the headset: `ash` + OpenXR, multiview, MSAA resolved in the tile, foveation, Space Warp, measured with OVR Metrics | **Runs** on a Quest 3, foveated, at 90 Hz, with Space Warp measured (below) |
 | 1 | `client-core`: the session, replica, clock, health and prediction on foot, natively | **Built**; the reconnect loop and a rules hash for `welcome` are still to do |
 | 2 | `worldmesh`: the tile meshing in Rust, shared with the browser through WASM | **Done for the tile worker but the painted cover**: everything `prepareTile` makes is Rust in both clients (below): the terrain mesh and relief map, the ribbons, the water, the buildings whole and hurt, the fences and power lines, and the ground's rasters. The painted cover stays a canvas in the browser. What the main thread places from those (trees, rocks, the grass's and the forest floor's chunks, the gardens' plants) comes with the engine, in phase 3 |
-| 3 | The Vulkan engine, on a desktop (MoltenVK) and then on the headset | **Begun**: the arena, culled indirect draws, the ground, buildings, an analytic sky and one shadow cascade run on both ([below](#the-engine)). Still to do: the material table, roads, water, trees and glass, the sky baked per hour, culling in compute, dynamic resolution |
+| 3 | The Vulkan engine, on a desktop (MoltenVK) and then on the headset | **Begun**: the arena, culled indirect draws, the ground, buildings, one shadow cascade and the browser's day baked per quarter hour run on both ([below](#the-engine)). Still to do: the material table, roads, water, trees and glass, culling in compute, dynamic resolution |
 | 4 | VR play for the slice: on foot, the AK5, a car, a tank's sight, the Titan | |
 | 5 | Sound and menus | |
 | 6 | Holding 90 Hz in the busiest place, 30 minutes without throttling | |
@@ -363,13 +363,13 @@ picked up.
 | `passes.rs` | The eyes' pass (multiview, 4× MSAA resolved in the tile, the foveation map) and the shadow map's, and the pipelines |
 | `engine.rs` | The frame: the meshes, culling, the ground's texture, recording and timing |
 | `world.rs` | Streaming a world: a worker thread makes the tiles around the eyes with `worldmesh` and the engine takes them as they come |
-| `light.rs` | The sun, the sky's fill and the haze. For now noon only |
+| `light/` | The light at a time of day: the sun or the moon, the sky's fill, the sky itself and the exposure, read from the browser's day baked into `table.generated.rs` and `sky.generated.bin` |
 | `shaders/world.wgsl` | Every shader: the ground, buildings, the shadow map's casters and the sky |
 
 **A frame** is two passes in one command buffer. The shadow map first: one 2048² 16-bit cascade
 96 m around the eyes, snapped to its texels so it does not crawl. Then both eyes: buildings, the
 ground, and the sky as one triangle at the far end of depth. Depth is reversed and endless, as in the
-browser. The fragment shaders light, haze and tone map (the ACES fit) and write sRGB.
+browser. The fragment shaders light, haze and tone map (the browser's neutral curve) and write sRGB.
 
 **Culling is on the CPU, drawing is indirect.** Each frame every mesh's ball is tested against both
 eyes' planes and the shadow's box, and what passes goes into three lists (ground, buildings, casters)
@@ -378,8 +378,11 @@ frame's origin, the layer of its ground texture) is a row of a storage buffer, r
 `instance_index`. The frame's origin is the eyes' place in the world as `f64`, so the shaders only see
 small numbers. With some 50 meshes this is 0.7 ms with everything else on the thread. Compute culling waits until there is something to cull by the thousand.
 
-**The ground** is `worldmesh`'s terrain mesh, at the browser's levels of detail (finer within 150 m,
-coarser past 320 m), drawn to 1200 m. Its colour comes from one texture array, a layer a tile and a
+**The ground** is `worldmesh`'s terrain mesh at its three levels of detail, drawn to 1200 m. The
+levels change much nearer than the browser's 150 m and 320 m: within 30 m of a tile the ground is
+true to 4 cm, within 120 m to 15 cm, and past that to half a metre. At the browser's distances the
+ground was over half the frame's triangles; from the same place it went from 280,000 to 165,000, and
+what the shadow map draws from 240,000 to 134,000. Its colour comes from one texture array, a layer a tile and a
 texel a cell: the cover's colour, and in alpha the relief tone `worldmesh::relief` gives. Water and
 snow are flat colours for now.
 
@@ -387,6 +390,30 @@ snow are flat colours for now.
 whole: windows, frames and the rooms behind them. Further off, and in the shadow map at any distance,
 they are shells: the walls and roof in the look's two colours. Before the shells, the windows of
 Umeå's centre were 800,000 triangles that nobody could see, and most of the frame.
+
+**The day is the browser's, baked.** The engine has no atmosphere. A spec in the client
+(`quest-sky.spec.ts`) runs the browser's own day and night (`daynight.ts`, the soft look's palette and
+its winter one) at every quarter of an hour and writes two files into `light/`: a table of the light
+(where the sun and moon are, the light's colour, the fills, the sky's tint, the night's glow, the sun's
+disc), and the sky itself as 96 pictures of 16 × 16 texels, 196 KB. A picture's columns run from the
+sun's bearing round to opposite it, since the sky is the same on both sides of the sun, and its rows
+from the horizon to straight up, crowded toward the horizon. The pictures lie one behind the other in a
+volume texture, so one read gives the sky between two steps of the day, and counting the columns from
+the sun keeps its glow in one place while the hours blend. The spec fails when the files no longer say
+what the browser's day does; `UPDATE_QUEST_SKY=1 npx vitest run src/__tests__/quest-sky.spec.ts`
+writes them again.
+
+- **The sky has the light scattered many times.** The browser works that out on the GPU; the spec
+  does the same sums in TypeScript. With single scattering alone the sky overhead at noon came out navy.
+- **Surfaces are lit as in the browser**: the light through the terrain's eight-step toon ramp, the
+  fill from the sky above and the ground below, the neutral tone curve. The ramp is written as steps
+  added up, not as a table (see the spike's trap above).
+- **The haze fades to the sky behind it**, read at the horizon in the vertex shader, so a far roof at
+  sunset fades to the glow on that side and not to an average.
+- **The exposure is baked too.** The browser's eye adaptation meters the picture; here its curve is run
+  on the light that falls on open ground at each step, so the night is lifted as an eye would lift it,
+  by at most the browser's 1.6. It does not open up in a dark forest.
+- The sun's disc and glare are the browser's. The moon is a plain disc, and there are no stars or clouds.
 
 **There is no material table yet.** Everything drawn so far carries its colour in its vertices or in
 the ground's array, so nothing would read one. It comes with the first textured model.
@@ -401,7 +428,7 @@ cargo run --release -p vkengine --example shot -- --world worlds/umea --at 300,-
 `shot` streams the world in around `--at`, draws frames until the tiles are in, and writes the left
 eye as a PNG, with the GPU's times, the triangle counts and the arena's use. `--up` is the eyes'
 height over the ground in metres, `--yaw` and `--pitch` are degrees, and `--size` is the eye's
-`WxH`. The validation layers are on, and a complaint from them fails the run (`VK_VALIDATE=0` turns
+`WxH`, and `--time` is the time of day, 0 to 1 from midnight (0.5, noon, without it). The validation layers are on, and a complaint from them fails the run (`VK_VALIDATE=0` turns
 them off). Its times are MoltenVK's on an Apple GPU and say nothing of the headset.
 
 - **Homebrew's libraries are not on the loader's path.** `shot` starts itself again with
@@ -423,7 +450,7 @@ scripts/quest-run.sh --world worlds/umea --at 300,-520 --still   # measure it, h
 changed, after the first time) and starts the app in the world at `--at`, at 1.2× the recommended eyes
 with high foveation. The left stick flies the way the head faces, the right turns in 30° steps and
 rises or sinks. `--still` fixes the view, level and 1.6 m up, and ignores the sticks, so two runs
-draw the same thing. The log says once a second what a frame cost.
+draw the same thing. `--time` is the time of day, as for `shot`. The log says once a second what a frame cost.
 
 Umeå's centre from 300, -520, fixed view, 2016×2112 an eye, high foveation, 90 Hz with no frame
 repeated (2026-12-05):
@@ -436,7 +463,13 @@ repeated (2026-12-05):
 That is about 2 ms for the two passes with little in them and 5 to 6 µs for each thousand triangles,
 through both eyes. The same view measured 5.1 ms and, later the same evening with the headset warm,
 5.9 ms, so differences under a millisecond between runs mean nothing. Over half the triangles left are the ground,
-at levels of detail chosen for a browser's screen: that is the next thing to cut.
+at levels of detail chosen for a browser's screen.
+
+**With the nearer levels of detail and the baked day**, which came after this table, the same view
+measures 4.9 ms on the GPU (shadow map 0.45, eyes 4.5) at 90 frames a second, with 355,000 triangles
+through both eyes (166,000 ground) and 133,000 in the shadow map, and 0.85 ms on the CPU. Dusk
+(`--time 0.74`) measures the same, with 156,000 triangles in the shadow map as the low sun's map
+reaches more buildings. The frame time held within 0.05 ms from second to second in both runs.
 
 - **A pass with multiview starts with nothing bound.** The descriptor set, the vertex and index
   buffers, the pipeline and the viewport set before `vkCmdBeginRenderPass` are gone inside it. Bind

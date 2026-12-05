@@ -48,6 +48,8 @@ pub struct Options {
     pub at: Option<[f64; 2]>,
     /// Draw from a fixed place whatever the head does, so the cost can be read with the headset on a desk.
     pub still: bool,
+    /// The time of day, 0 to 1 from midnight.
+    pub time: f32,
 }
 
 /// A second's frames, summed for the log.
@@ -254,7 +256,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                 let fov = located[i].fov;
                 Eye { position, orientation, left: fov.angle_left.tan(), right: fov.angle_right.tan(), up: fov.angle_up.tan(), down: fov.angle_down.tan() }
             }),
-            light: Light::noon(),
+            light: Light::at(options.time, grid.season()),
         };
         let index = eyes.swapchain.acquire_image()? as usize;
         unsafe {

@@ -3,6 +3,7 @@
 //! buildings. The frame only copies what the worker finished.
 
 use crate::arena::Vertex;
+use crate::light::Season;
 use crate::engine::{Engine, Kind, MeshData, MeshId, Role, mip_sizes};
 use anyhow::{Context, Result};
 use shared::world::{COVER_ASPHALT, COVER_FARM, COVER_GARDEN, COVER_GOLF_BUNKER, COVER_GOLF_FAIRWAY, COVER_GOLF_GREEN, COVER_GOLF_TEE, COVER_INDUSTRIAL, COVER_MARSH, COVER_MARSH_DEEP, COVER_MARSH_FAINT, COVER_PARK, COVER_ROCK, COVER_SAND, COVER_THICKET_FIGHT, COVER_THICKET_SLOW, COVER_THICKET_WALK, COVER_URBAN, COVER_WATER, COVER_WOOD, DECK_ASPHALT, Manifest, NO_WATER, THEME_WINTER, Tile, TileRef};
@@ -25,8 +26,10 @@ const STEEL: u32 = 0x6d7a86;
 /// How much further a tile is kept than it is brought in at, metres, so one on the edge does not come and go.
 const KEEP: f64 = 60.0;
 /// Within these distances a tile's terrain is at level 0 and 1 of `TERRAIN_LOD_ERRORS`, metres; past
-/// them at level 2. A tile goes back to a coarser level `KEEP` further out.
-const LEVELS: [f64; 2] = [150.0, 320.0];
+/// them at level 2. A tile goes back to a coarser level `KEEP` further out. Much nearer than the
+/// browser's 150 m and 320 m: the ground was over half the frame's triangles, and from standing height
+/// 15 cm of error 30 m off is under a pixel of the headset's.
+const LEVELS: [f64; 2] = [30.0, 120.0];
 /// The most tiles the worker is asked for at once: few, so that the nearest are always next.
 const ASKED: usize = 3;
 /// The most tiles' worth of finished work a frame copies to the GPU.
@@ -90,6 +93,11 @@ pub struct Grid {
 }
 
 impl Grid {
+    /// Which of the baked days lights this world.
+    pub fn season(&self) -> Season {
+        if self.winter { Season::Winter } else { Season::Summer }
+    }
+
     pub fn of(manifest: &Manifest) -> Self {
         let size = f64::from(manifest.tile_size) / 100.0;
         // A world with no terrain is flat: two samples a side are all the ground it has.

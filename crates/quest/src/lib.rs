@@ -39,8 +39,8 @@ fn sweep_asked() -> Option<spike::Sweeping> {
 }
 
 /// The world `--world` pushed into the app's own directory, if `debug.ragnarok.world` asks for it,
-/// with where `debug.ragnarok.at` (`x,z`, metres) starts the player and whether `debug.ragnarok.still`
-/// fixes the view.
+/// with where `debug.ragnarok.at` (`x,z`, metres) starts the player whether `debug.ragnarok.still`
+/// fixes the view, and the time of day `debug.ragnarok.time` (0 to 1 from midnight; noon without it).
 #[cfg(target_os = "android")]
 fn world_asked(app: &android_activity::AndroidApp) -> Option<world::Options> {
     if property(c"debug.ragnarok.world")? != "1" {
@@ -50,7 +50,7 @@ fn world_asked(app: &android_activity::AndroidApp) -> Option<world::Options> {
         let (x, z) = at.split_once(',')?;
         Some([x.parse().ok()?, z.parse().ok()?])
     });
-    Some(world::Options { dir: app.external_data_path()?.join("world"), at, still: property(c"debug.ragnarok.still").is_some_and(|still| still == "1") })
+    Some(world::Options { dir: app.external_data_path()?.join("world"), at, still: property(c"debug.ragnarok.still").is_some_and(|still| still == "1"), time: property(c"debug.ragnarok.time").and_then(|time| time.parse().ok()).unwrap_or(0.5) })
 }
 
 /// Where the Android runtime starts the app: logs go to logcat under the tag `quest`, and the world or

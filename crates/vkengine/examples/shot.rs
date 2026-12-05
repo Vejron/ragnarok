@@ -7,7 +7,7 @@
 //!
 //! `--at x,z` is where the eyes are, metres (the world's first spawn without it), `--up` how far over
 //! the ground (1.7), `--yaw` degrees clockwise from north (-z) and `--pitch` degrees up. `--size
-//! 1680x1760` is an eye's image. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
+//! 1680x1760` is an eye's image, and `--time` the time of day, 0 to 1 from midnight (0.5, noon). `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
 
 use anyhow::{Context, Result, bail};
@@ -29,10 +29,11 @@ struct Args {
     pitch: f32,
     out: PathBuf,
     size: [u32; 2],
+    time: f32,
 }
 
 fn args() -> Result<Args> {
-    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760] };
+    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5 };
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given.next().with_context(|| format!("{flag} wants a value"))?;
@@ -47,6 +48,7 @@ fn args() -> Result<Args> {
             "--yaw" => args.yaw = value.parse()?,
             "--pitch" => args.pitch = value.parse()?,
             "--out" => args.out = value.into(),
+            "--time" => args.time = value.parse()?,
             "--size" => {
                 let (w, h) = pair('x')?;
                 args.size = [w.parse()?, h.parse()?];
@@ -116,7 +118,7 @@ fn main() -> Result<()> {
     let right = vkengine::maths::rotate(orientation, [0.032, 0.0, 0.0]);
     let aspect = extent.height as f32 / extent.width as f32;
     let eye = |side: f32| Eye { position: right.map(|c| c * side), orientation, left: -1.0, right: 1.0, up: aspect, down: -aspect };
-    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::noon() };
+    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()) };
 
     // Frames until every tile wanted here is in, then a few more for the timings.
     let began = Instant::now();
