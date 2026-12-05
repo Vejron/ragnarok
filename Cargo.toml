@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/shared", "crates/sim", "crates/sim-wasm", "crates/server", "crates/osm-import", "crates/editor", "crates/client-core", "crates/worldmesh"]
+members = ["crates/shared", "crates/sim", "crates/sim-wasm", "crates/server", "crates/osm-import", "crates/editor", "crates/client-core", "crates/worldmesh", "crates/vkengine", "crates/quest"]
 
 # File and line numbers for backtraces, without the full debug info: it made up most of `target/`,
 # which is what slows every rebuild once it has grown.

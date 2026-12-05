@@ -1,0 +1,22 @@
+//! The Vulkan renderer of the native client ([docs/QUEST.md](../../../docs/QUEST.md), phase 3), built to
+//! what phase 0's spike measured a Quest 3 can afford: one pass for both eyes at 4× MSAA resolved in
+//! the tile, the colour tone mapped as it is shaded, and one shadow cascade.
+//!
+//! - [`gpu`]: the device, and the buffers and images made on it.
+//! - [`arena`]: every mesh's vertices and indices in two buffers.
+//! - [`engine`]: the scene and the frame that draws it.
+//! - [`world`]: a world's tiles meshed by `worldmesh` on a worker thread and kept round the player.
+//! - [`light`]: the sun, the sky's fill and the haze.
+//!
+//! It knows nothing of OpenXR: the headset app hands it a device and its swapchain's images, and on a
+//! desktop it makes a device of its own and draws into an image (`examples/shot.rs`).
+
+pub mod arena;
+pub mod engine;
+pub mod gpu;
+pub mod light;
+pub mod maths;
+pub mod passes;
+pub mod world;
+
+pub use ash;

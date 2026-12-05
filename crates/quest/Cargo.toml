@@ -1,0 +1,26 @@
+[package]
+name = "quest"
+version.workspace = true
+edition.workspace = true
+
+# The headset app is a shared library the Android runtime loads (NativeActivity). The library also
+# builds on the Mac, so the workspace's clippy checks it without an NDK.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow.workspace = true
+ash = "0.38"
+log = "0.4"
+vkengine = { path = "../vkengine" }
+shared.workspace = true
+# The OpenXR loader is opened at run time on every target: the APK carries `libopenxr_loader.so`.
+openxr = { version = "0.22", default-features = false, features = ["loaded"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+android_logger = "0.15"
+
+
+[build-dependencies]
+naga = { version = "30", features = ["wgsl-in", "spv-out"] }

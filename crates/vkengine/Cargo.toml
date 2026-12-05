@@ -1,0 +1,21 @@
+[package]
+name = "vkengine"
+version.workspace = true
+edition.workspace = true
+
+# The Vulkan renderer of the native client (QUEST.md, phase 3), through `ash`: it knows nothing of
+# OpenXR. The headset app (`crates/quest`) hands it a device and its swapchain's images; on a desktop
+# it makes a device of its own (MoltenVK on the Mac) and draws into an image (`examples/shot.rs`).
+
+[dependencies]
+anyhow.workspace = true
+ash = "0.38"
+log = "0.4"
+shared.workspace = true
+worldmesh.workspace = true
+
+[dev-dependencies]
+png = "0.18"
+
+[build-dependencies]
+naga = { version = "30", features = ["wgsl-in", "spv-out"] }

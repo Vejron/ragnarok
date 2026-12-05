@@ -1,0 +1,83 @@
+//! The Quest 3's native client ([docs/QUEST.md](../../../docs/QUEST.md)). For now it is two things: a
+//! world drawn by the engine and flown through ([`world`], phase 3), and phase 0's spike ([`spike`]),
+//! which measures what a frame can afford.
+//!
+//! The Android runtime loads this library as a NativeActivity and calls `android_main`. The library
+//! also builds on the Mac, so the workspace's tests and clippy cover it without an NDK, but it only
+//! runs on the headset.
+
+pub mod gpu;
+pub mod spike;
+pub mod warp;
+pub mod world;
+pub mod xr;
+
+pub use vkengine::maths;
+
+/// The system property `name`, which `scripts/quest-run.sh` sets before it starts the app; `None`
+/// when it is not set or empty.
+#[cfg(target_os = "android")]
+fn property(name: &std::ffi::CStr) -> Option<String> {
+    unsafe extern "C" {
+        fn __system_property_get(name: *const std::ffi::c_char, value: *mut std::ffi::c_char) -> std::ffi::c_int;
+    }
+    // A property's value is at most 92 bytes with its terminator.
+    let mut value = [0u8; 92];
+    let length = unsafe { __system_property_get(name.as_ptr(), value.as_mut_ptr().cast()) };
+    (length > 0).then(|| String::from_utf8_lossy(&value[..length as usize]).into_owned())
+}
+
+/// Which sweep `debug.ragnarok.sweep` asks for: `--sweep` sets it to 1 and `--sweep-warp` to 2, and
+/// the spike then measures by itself ([`spike::Sweeping`]).
+#[cfg(target_os = "android")]
+fn sweep_asked() -> Option<spike::Sweeping> {
+    match property(c"debug.ragnarok.sweep")?.as_str() {
+        "1" => Some(spike::Sweeping::Sizes),
+        "2" => Some(spike::Sweeping::SpaceWarp),
+        _ => None,
+    }
+}
+
+/// The world `--world` pushed into the app's own directory, if `debug.ragnarok.world` asks for it,
+/// with where `debug.ragnarok.at` (`x,z`, metres) starts the player and whether `debug.ragnarok.still`
+/// fixes the view.
+#[cfg(target_os = "android")]
+fn world_asked(app: &android_activity::AndroidApp) -> Option<world::Options> {
+    if property(c"debug.ragnarok.world")? != "1" {
+        return None;
+    }
+    let at = property(c"debug.ragnarok.at").and_then(|at| {
+        let (x, z) = at.split_once(',')?;
+        Some([x.parse().ok()?, z.parse().ok()?])
+    });
+    Some(world::Options { dir: app.external_data_path()?.join("world"), at, still: property(c"debug.ragnarok.still").is_some_and(|still| still == "1") })
+}
+
+/// Where the Android runtime starts the app: logs go to logcat under the tag `quest`, and the world or
+/// the spike runs until the activity is destroyed or the session ends.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(app: android_activity::AndroidApp) {
+    use android_activity::{MainEvent, PollEvent};
+    use std::time::Duration;
+
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("quest"));
+    std::panic::set_hook(Box::new(|info| log::error!("{info}")));
+    let platform = unsafe { openxr::AndroidPlatformInfo::new(app.vm_as_ptr(), app.activity_as_ptr()) };
+    let alive = || {
+        let mut alive = true;
+        app.poll_events(Some(Duration::ZERO), |event| {
+            if let PollEvent::Main(MainEvent::Destroy) = event {
+                alive = false;
+            }
+        });
+        alive
+    };
+    let ran = match world_asked(&app) {
+        Some(options) => world::run(&platform, options, alive),
+        None => spike::run(&platform, sweep_asked(), alive),
+    };
+    if let Err(e) = ran {
+        log::error!("{e:#}");
+    }
+}

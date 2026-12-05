@@ -1,0 +1,320 @@
+//! A world on the headset, drawn by the engine (`vkengine`, QUEST.md's phase 3): its tiles are read
+//! from the app's own directory, where `scripts/quest-run.sh --world` puts them, and the player flies
+//! through it. Nothing is simulated and no server is joined yet.
+//!
+//! | Control | Does |
+//! |---|---|
+//! | Left stick | Flies the way the head faces, and sideways |
+//! | Right stick, sideways | Turns in steps of 30° |
+//! | Right stick, up and down | Rises and sinks |
+//!
+//! Once a second a line goes to logcat (tag `quest`) with what a frame costs and what it drew.
+
+use crate::xr::{self, FOVEATIONS, NoMap, REFRESH, VIEW_TYPE, foveate, settle};
+use anyhow::{Context, Result, bail};
+use ash::vk::{self, Handle};
+use openxr as oxr;
+use shared::world::Manifest;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use vkengine::engine::{Config, Engine, Eye, Scene};
+use vkengine::gpu::Gpu;
+use vkengine::light::Light;
+use vkengine::maths;
+use vkengine::passes::COLOUR_FORMAT;
+use vkengine::world::{Grid, Streamer, ground_height};
+
+/// The eye buffers' size against the size the runtime recommends, and the foveation (an index into
+/// `FOVEATIONS`, high): the design target the spike's sweep settled on.
+const EYE_SCALE: f32 = 1.2;
+const FOVEATION: usize = 3;
+/// The vertices and indices the arena holds: 80 MB and 48 MB.
+const VERTICES: u32 = 4 << 20;
+const INDICES: u32 = 12 << 20;
+/// How fast the sticks fly the player along the ground and up and down, m/s.
+const FLY: f32 = 12.0;
+const RISE: f32 = 6.0;
+/// How far a push of the right stick turns the player, radians, and how far it must be pushed.
+const TURN: f32 = std::f32::consts::PI / 6.0;
+const PUSHED: f32 = 0.7;
+/// How high over the ground the floor of the play area starts, metres.
+const START_HEIGHT: f64 = 0.0;
+
+/// What to show.
+pub struct Options {
+    /// The directory holding the world's `world.msgpack` and `tiles/`.
+    pub dir: PathBuf,
+    /// Where the player starts, metres; the world's first spawn without it.
+    pub at: Option<[f64; 2]>,
+    /// Draw from a fixed place whatever the head does, so the cost can be read with the headset on a desk.
+    pub still: bool,
+}
+
+/// A second's frames, summed for the log.
+#[derive(Default)]
+struct Tally {
+    frames: u32,
+    cpu: f32,
+    shadow: f32,
+    eyes: f32,
+    worst: f32,
+    timed: u32,
+    repeated: u32,
+}
+
+/// The quaternion of a turn by `angle` radians about +y.
+fn about_y(angle: f32) -> [f32; 4] {
+    [0.0, (angle * 0.5).sin(), 0.0, (angle * 0.5).cos()]
+}
+
+/// `a` times `b` as quaternions (x, y, z, w): `b`'s turn first.
+fn turned(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ]
+}
+
+/// Runs until the runtime ends the session or `alive` says the app is going away.
+///
+/// # Errors
+///
+/// Fails if the world cannot be read, or OpenXR or Vulkan cannot be set up.
+pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl FnMut() -> bool) -> Result<()> {
+    let dir = options.dir.clone();
+    let read = move |path: &str| -> Result<Vec<u8>> {
+        let file = dir.join(path);
+        std::fs::read(&file).with_context(|| format!("reading {}", file.display()))
+    };
+    let manifest = Manifest::decode(&read("world.msgpack")?).context("decoding world.msgpack")?;
+    let grid = Grid::of(&manifest);
+    let [x, z] = options.at.unwrap_or_else(|| manifest.spawns.first().map_or([0.0, 0.0], |s| [f64::from(s[0]) / 100.0, f64::from(s[1]) / 100.0]));
+    // Where the middle of the play area's floor is in the world, and how far the player has turned.
+    let mut floor = [x, ground_height(&manifest, &read, x, z)? + START_HEIGHT, z];
+    let mut yaw = 0.0f32;
+    log::info!("world {} tiles, starting at {x:.0}, {z:.0}, {:.1} m up", manifest.tiles.len(), floor[1]);
+
+    let (instance, foveation, _) = xr::instance(platform)?;
+    let system = instance.system(oxr::FormFactor::HEAD_MOUNTED_DISPLAY)?;
+    let blend = instance.enumerate_environment_blend_modes(system, VIEW_TYPE)?[0];
+    let requirements = instance.graphics_requirements::<oxr::Vulkan>(system)?;
+    if requirements.min_api_version_supported > oxr::Version::new(1, 1, 0) {
+        bail!("the runtime wants Vulkan {}", requirements.min_api_version_supported);
+    }
+    let made = unsafe { xr::device(&instance, system, foveation)? };
+    // The engine leaves a device it did not make standing: these are destroyed last.
+    let (vk_instance, device) = (made.instance.clone(), made.device.clone());
+    let (session, mut frame_wait, mut frame_stream) = unsafe {
+        instance.create_session::<oxr::Vulkan>(
+            system,
+            &oxr::vulkan::SessionCreateInfo { instance: made.instance.handle().as_raw() as _, physical_device: made.physical.as_raw() as _, device: made.device.handle().as_raw() as _, queue_family_index: made.queue_family, queue_index: 0 },
+        )?
+    };
+    let stage = match session.create_reference_space(oxr::ReferenceSpaceType::STAGE, oxr::Posef::IDENTITY) {
+        Ok(space) => space,
+        Err(_) => {
+            let down = oxr::Posef { orientation: oxr::Quaternionf::IDENTITY, position: oxr::Vector3f { x: 0.0, y: -1.6, z: 0.0 } };
+            session.create_reference_space(oxr::ReferenceSpaceType::LOCAL, down)?
+        }
+    };
+
+    let actions = instance.create_action_set("world", "World", 0)?;
+    let fly = actions.create_action::<oxr::Vector2f>("fly", "Fly", &[])?;
+    let turn = actions.create_action::<oxr::Vector2f>("turn", "Turn and rise", &[])?;
+    instance.suggest_interaction_profile_bindings(
+        instance.string_to_path("/interaction_profiles/oculus/touch_controller")?,
+        &[oxr::Binding::new(&fly, instance.string_to_path("/user/hand/left/input/thumbstick")?), oxr::Binding::new(&turn, instance.string_to_path("/user/hand/right/input/thumbstick")?)],
+    )?;
+    session.attach_action_sets(&[&actions])?;
+
+    // The eyes' swapchain at the design's size, foveated if the runtime hands out the maps.
+    let views = instance.enumerate_view_configuration_views(system, VIEW_TYPE)?;
+    let extent = vk::Extent2D {
+        width: ((views[0].recommended_image_rect_width as f32 * EYE_SCALE) as u32).min(views[0].max_image_rect_width),
+        height: ((views[0].recommended_image_rect_height as f32 * EYE_SCALE) as u32).min(views[0].max_image_rect_height),
+    };
+    let mut eyes = match unsafe { xr::eye_swapchain(&session, extent, COLOUR_FORMAT, made.foveated) } {
+        Err(e) if e.is::<NoMap>() => {
+            log::warn!("{e}: drawing without foveation");
+            unsafe { xr::eye_swapchain(&session, extent, COLOUR_FORMAT, false)? }
+        }
+        made => made?,
+    };
+    let foveated = !eyes.maps.is_empty();
+    if foveated {
+        foveate(&session, &eyes.swapchain, FOVEATIONS[FOVEATION])?;
+    }
+    log::info!("eyes {}×{}, foveation {}", extent.width, extent.height, if foveated { FOVEATIONS[FOVEATION].2 } else { "off" });
+
+    let gpu = unsafe { Gpu::adopt(made.instance, made.physical, made.device, made.queue_family) };
+    let mut engine = unsafe { Engine::new(gpu, Config { tile_size: grid.size as f32, ground_side: grid.ground_side(), vertices: VERTICES, indices: INDICES, foveated })? };
+    let (target, image_views) = unsafe {
+        let view = |image: &vk::Image, format: vk::Format| engine.gpu.eyes_view(*image, format, vk::ImageAspectFlags::COLOR);
+        let colours = eyes.images.iter().map(|image| view(image, COLOUR_FORMAT)).collect::<Result<Vec<_>>>()?;
+        let maps = eyes.maps.iter().map(|image| view(image, vk::Format::R8G8_UNORM)).collect::<Result<Vec<_>>>()?;
+        let target = engine.target(extent, &colours, foveated.then_some(&maps[..]))?;
+        (target, [colours, maps].concat())
+    };
+    let mut streamer = Streamer::new(&manifest, Box::new(read));
+
+    let mut events = oxr::EventDataBuffer::new();
+    let mut running = false;
+    let mut tally = Tally::default();
+    let mut since = Instant::now();
+    let mut last_display: Option<i64> = None;
+    let mut turning = false;
+    'main: loop {
+        if !alive() {
+            let _ = session.request_exit();
+            break;
+        }
+        while let Some(event) = instance.poll_event(&mut events)? {
+            match event {
+                oxr::Event::SessionStateChanged(e) => {
+                    log::info!("session {:?}", e.state());
+                    match e.state() {
+                        oxr::SessionState::READY => {
+                            session.begin(VIEW_TYPE)?;
+                            running = true;
+                            settle(&instance, &session, REFRESH);
+                        }
+                        oxr::SessionState::STOPPING => {
+                            session.end()?;
+                            running = false;
+                        }
+                        oxr::SessionState::EXITING | oxr::SessionState::LOSS_PENDING => break 'main,
+                        _ => {}
+                    }
+                }
+                oxr::Event::InstanceLossPending(_) => break 'main,
+                _ => {}
+            }
+        }
+        if !running {
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        }
+
+        let state = frame_wait.wait()?;
+        let began = Instant::now();
+        frame_stream.begin()?;
+        let period = state.predicted_display_period.as_nanos().max(1);
+        if let Some(last) = last_display.replace(state.predicted_display_time.as_nanos()) {
+            tally.repeated += ((state.predicted_display_time.as_nanos() - last) as f32 / period as f32 - 1.0).round().max(0.0) as u32;
+        }
+        if !state.should_render {
+            frame_stream.end(state.predicted_display_time, blend, &[])?;
+            continue;
+        }
+
+        let (_, mut located) = session.locate_views(VIEW_TYPE, state.predicted_display_time, &stage)?;
+        // The compositor is told where the head really is, so the fixed view stays in front of it
+        // rather than being reprojected off to one side (a headset on a desk then shows black).
+        let shown = [located[0].pose, located[1].pose];
+        if options.still {
+            // Level, 1.6 m up, the eyes as far apart as the headset's: the cost does not depend on the head.
+            let (a, b) = (located[0].pose.position, located[1].pose.position);
+            let half = ((b.x - a.x).powi(2) + (b.y - a.y).powi(2) + (b.z - a.z).powi(2)).sqrt() * 0.5;
+            for (i, eye) in located.iter_mut().enumerate().take(2) {
+                eye.pose = oxr::Posef { orientation: oxr::Quaternionf::IDENTITY, position: oxr::Vector3f { x: if i == 0 { -half } else { half }, y: 1.6, z: 0.0 } };
+            }
+        }
+
+        // The sticks: the left flies the way the head faces, the right turns in steps and rises.
+        session.sync_actions(&[(&actions).into()])?;
+        let stick = |action: &oxr::Action<oxr::Vector2f>| action.state(&session, oxr::Path::NULL).map_or([0.0, 0.0], |s| [s.current_state.x, s.current_state.y]);
+        // From a fixed place nothing moves, whatever a stick lying on the desk says.
+        let (flown, turn_stick) = if options.still { ([0.0; 2], [0.0; 2]) } else { (stick(&fly), stick(&turn)) };
+        if turn_stick[0].abs() > PUSHED && !turning {
+            yaw -= TURN * turn_stick[0].signum();
+        }
+        turning = turn_stick[0].abs() > PUSHED * 0.5;
+        let facing = about_y(yaw);
+        let pose = |i: usize| {
+            let (o, p) = (located[i].pose.orientation, located[i].pose.position);
+            (turned(facing, [o.x, o.y, o.z, o.w]), maths::rotate(facing, [p.x, p.y, p.z]))
+        };
+        let seconds = period as f32 * 1e-9;
+        let ahead = maths::rotate(pose(0).0, [0.0, 0.0, -1.0]);
+        let length = ahead[0].hypot(ahead[2]).max(1e-3);
+        let (ax, az) = (ahead[0] / length, ahead[2] / length);
+        floor[0] += f64::from((ax * flown[1] - az * flown[0]) * FLY * seconds);
+        floor[2] += f64::from((az * flown[1] + ax * flown[0]) * FLY * seconds);
+        if turn_stick[1].abs() > 0.3 {
+            floor[1] += f64::from(turn_stick[1] * RISE * seconds);
+        }
+
+        streamer.update(&mut engine, floor[0], floor[2])?;
+        let scene = Scene {
+            origin: floor,
+            eyes: std::array::from_fn(|i| {
+                let (orientation, position) = pose(i);
+                let fov = located[i].fov;
+                Eye { position, orientation, left: fov.angle_left.tan(), right: fov.angle_right.tan(), up: fov.angle_up.tan(), down: fov.angle_down.tan() }
+            }),
+            light: Light::noon(),
+        };
+        let index = eyes.swapchain.acquire_image()? as usize;
+        unsafe {
+            if let Some(times) = engine.begin()? {
+                tally.shadow += times.shadow;
+                tally.eyes += times.eyes;
+                tally.worst = tally.worst.max(times.shadow + times.eyes);
+                tally.timed += 1;
+            }
+            engine.record(&target, index, &scene)?;
+            eyes.swapchain.wait_image(oxr::Duration::INFINITE)?;
+            engine.submit()?;
+        }
+        eyes.swapchain.release_image()?;
+        let rect = oxr::Rect2Di { offset: oxr::Offset2Di { x: 0, y: 0 }, extent: oxr::Extent2Di { width: extent.width as i32, height: extent.height as i32 } };
+        let projected: Vec<_> = (0..2).map(|i| oxr::CompositionLayerProjectionView::new().pose(shown[i]).fov(located[i].fov).sub_image(oxr::SwapchainSubImage::new().swapchain(&eyes.swapchain).image_array_index(i as u32).image_rect(rect))).collect();
+        frame_stream.end(state.predicted_display_time, blend, &[&oxr::CompositionLayerProjection::new().space(&stage).views(&projected)])?;
+
+        tally.frames += 1;
+        tally.cpu += began.elapsed().as_secs_f32() * 1000.0;
+        if since.elapsed() >= Duration::from_secs(1) {
+            let (n, timed) = (tally.frames.max(1) as f32, tally.timed.max(1) as f32);
+            let (stats, (vertices, indices)) = (engine.stats, engine.arena_used());
+            log::info!(
+                "{:.0} fps, {} repeated | cpu {:.2} ms | gpu {:.2} ms: shadow map {:.2}, eyes {:.2} (worst frame {:.2}) | {} meshes, {} triangles ({} ground); {} in the shadow map, {} triangles | {} tiles, {} being made | arena {:.0} MB",
+                n / since.elapsed().as_secs_f32(),
+                tally.repeated,
+                tally.cpu / n,
+                (tally.shadow + tally.eyes) / timed,
+                tally.shadow / timed,
+                tally.eyes / timed,
+                tally.worst,
+                stats.draws,
+                stats.triangles,
+                stats.terrain_triangles,
+                stats.casters,
+                stats.shadow_triangles,
+                streamer.drawn(),
+                streamer.pending(),
+                (vertices as f32 * 20.0 + indices as f32 * 4.0) / 1e6,
+            );
+            tally = Tally::default();
+            since = Instant::now();
+        }
+    }
+
+    // OpenXR lets go of the swapchain before Vulkan is torn down.
+    unsafe {
+        device.device_wait_idle()?;
+        engine.free_target(target);
+        for view in image_views {
+            device.destroy_image_view(view, None);
+        }
+    }
+    drop((streamer, eyes, stage, actions, fly, turn, frame_stream, frame_wait, session));
+    unsafe {
+        engine.destroy();
+        device.destroy_device(None);
+        vk_instance.destroy_instance(None);
+    }
+    log::info!("world ended");
+    Ok(())
+}
