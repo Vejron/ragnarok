@@ -13,8 +13,8 @@ use shared::consts::*;
 use shared::armor::Pen;
 use shared::items::*;
 use shared::vehicles::{Exposure, Fall, crew_gun, vehicle_def};
-use shared::protocol::{BulletSpawn, ItemSlot, LIMB_ARMS, PROJECTILE_BULLET, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_ROCKET, ShotEvent, WEAPON_FLARE, WEAPON_GLASS, WEAPON_PELLET, WEAPON_RIFLE, WEAPON_WRECK};
-use shared::quant::{from_mrad, to_cm, to_cm_i16, to_mrad};
+use shared::protocol::{BulletSpawn, ClientAim, ItemSlot, LIMB_ARMS, PROJECTILE_BULLET, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_ROCKET, ShotEvent, WEAPON_FLARE, WEAPON_GLASS, WEAPON_PELLET, WEAPON_RIFLE, WEAPON_WRECK};
+use shared::quant::{from_cm_i16, from_mrad, to_cm, to_cm_i16, to_mrad};
 
 /// Health, death, the items in the hotbar and what blasts do to people and vehicles.
 ///
@@ -811,10 +811,35 @@ struct Aim {
     back: u32,
 }
 
+/// A gun held in the player's own hands is believed no further from their eye than this, metres: an
+/// arm and the longest barrel. A muzzle said to be further out is taken as this far along the same line.
+pub(super) const BARREL_REACH: f32 = 2.0;
+/// Where a player holds their gun is forgotten when nothing has said so for this many ticks: they
+/// aim by their look again.
+pub(super) const BARREL_STALE_TICKS: u32 = TICK_RATE / 2;
+
+/// Where a gun held in the player's own hands (`ClientAim`) fires from and which way, for a soldier
+/// whose capsule's middle is `centre` and whose eye is `eye`: its muzzle, no further from the eye than
+/// `BARREL_REACH`, or the eye when something solid stands between the two, so nobody shoots from the
+/// far side of a wall they have put their arm through.
+fn held_barrel(world: &World, centre: [f32; 3], eye: [f32; 3], barrel: &ClientAim) -> ([f32; 3], [f32; 3]) {
+    let said = [barrel.x, barrel.y, barrel.z].map(from_cm_i16);
+    let out = vec3::sub(vec3::along(centre, said, 1.0), eye);
+    let far = vec3::length(out);
+    let dir = look(from_mrad(barrel.yaw), from_mrad(barrel.pitch).clamp(-MAX_PITCH, MAX_PITCH));
+    if far < 1e-3 {
+        return (eye, dir);
+    }
+    let (way, reach) = (out.map(|v| v / far), far.min(BARREL_REACH));
+    let origin = if world.physics.cast_ray(eye, way, reach, 0).is_some() { eye } else { vec3::along(eye, way, reach) };
+    (origin, dir)
+}
+
 /// How player `id` aims `item`: along the crosshair's own line, or from their eye (their head, in a seat)
 /// towards what it is on if a wall is in the way of that, scattered over the item's cone; or, looking
 /// down its scope, straight along the look. In first person the camera is the eye, so the crosshair's
-/// line is the eye's: the shot goes along the look from there, scattered.
+/// line is the eye's: the shot goes along the look from there, scattered. On foot with the gun in their
+/// own hands (`Player::barrel`) the shot leaves its muzzle along its barrel, scattered.
 fn aim(world: &mut World, id: u32, item: &ItemDef) -> Option<Aim> {
     let player = world.entities.get::<Player>(id)?;
     let input = player.input;
@@ -840,10 +865,13 @@ fn aim(world: &mut World, id: u32, item: &ItemDef) -> Option<Aim> {
     let one_arm = one_armed(world, id);
     // A bot has no camera: it aims its look from the eye itself. In first person the camera is the eye.
     let eye_line = scoped || player.first_person() || world.entities.has::<Bot>(id);
-    let (origin, aim) = match crosshair_muzzle(world, pivot, origin, look_dir, vehicle).filter(|_| !eye_line) {
-        Some(muzzle) => (muzzle, look_dir),
-        None if eye_line => (origin, look_dir),
-        None => (origin, crosshair_dir(world, id, back, pivot, origin, look_dir, item.range, vehicle)),
+    let barrel = player.barrel.filter(|_| vehicle == 0);
+    let centre = player.character.position;
+    let (origin, aim) = match (barrel, crosshair_muzzle(world, pivot, origin, look_dir, vehicle).filter(|_| !eye_line)) {
+        (Some(barrel), _) => held_barrel(world, centre, origin, &barrel),
+        (None, Some(muzzle)) => (muzzle, look_dir),
+        (None, None) if eye_line => (origin, look_dir),
+        (None, None) => (origin, crosshair_dir(world, id, back, pivot, origin, look_dir, item.range, vehicle)),
     };
     let dir = if scoped && !one_arm { aim } else { scatter(world, aim, effective_spread(item, input.buttons(), one_arm, bloom)) };
     Some(Aim { origin, dir, vehicle, back })
@@ -1334,6 +1362,11 @@ impl Mechanic for Combat {
             }
             let Some(mut player) = world.entities.get_mut::<Player>(id) else { continue };
             player.hands.fire_cooldown = player.hands.fire_cooldown.saturating_sub(1);
+            // A gun held in the hands is where it was last said to be, for a while.
+            player.barrel_age += 1;
+            if player.barrel_age > BARREL_STALE_TICKS {
+                player.barrel = None;
+            }
             // Held fire keeps a gun's bloom; let go, the cone closes again.
             if !player.hands.trigger_held {
                 player.hands.bloom = (player.hands.bloom - BLOOM_RECOVER * dt).max(0.0);

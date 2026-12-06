@@ -39,6 +39,11 @@ struct Frame {
     // the waves are in their loop, seconds.
     origin: vec4<f32>,
     origin_rest: vec4<f32>,
+    // Where the particles' places are measured from, metres about the frame's origin; w: their
+    // clock, seconds.
+    puffs: vec4<f32>,
+    // The wind, m/s.
+    wind: vec4<f32>,
 }
 
 // A tree (`Tree` in `engine.rs`).
@@ -68,6 +73,43 @@ struct Tree {
 // `order`, each the place of a tree in `trees`.
 @group(0) @binding(8) var<storage, read> trees: array<Tree>;
 @group(0) @binding(9) var<storage, read> order: array<u32>;
+
+// Something that moves and turns, a soldier or a vehicle: where its shape's origin is, metres about
+// the frame's origin, and how it is turned, a unit quaternion. A body's `place.w` is how much of its
+// colour it gives off as light of its own; a figure's part's is its pose's first joint.
+struct Body {
+    place: vec4<f32>,
+    turn: vec4<f32>,
+}
+// The bodies this frame draws: a draw's instances are a stretch of them.
+@group(0) @binding(10) var<storage, read> bodies: array<Body>;
+
+// A joint of a figure's pose: the three rows of the matrix that takes a vertex bound to it from where
+// it was bound to where the pose has it, metres about the figure's origin.
+struct Joint {
+    x: vec4<f32>,
+    y: vec4<f32>,
+    z: vec4<f32>,
+}
+// The poses of the figures this frame draws, one after the other. A figure's row of `bodies` has in
+// its place's w where its own starts.
+@group(0) @binding(11) var<storage, read> joints: array<Joint>;
+
+// A particle (`Record` in `particles.rs`, which says what each row holds), written once when it is
+// born: where it is now is worked out from its age.
+struct Particle {
+    place: vec4<f32>,
+    motion: vec4<f32>,
+    size: vec4<f32>,
+    born: vec4<f32>,
+    dies: vec4<f32>,
+    turn: vec4<f32>,
+    kind: vec4<f32>,
+    rest: vec4<f32>,
+}
+// Every particle, and which of them this frame draws, the furthest first.
+@group(0) @binding(12) var<storage, read> particles: array<Particle>;
+@group(0) @binding(13) var<storage, read> drawn: array<u32>;
 
 // The baked sky's size, texels (`SKY_COLUMNS` and `SKY_ROWS` in `light/table.generated.rs`).
 const SKY_SIZE = vec2<f32>(16.0, 16.0);
@@ -103,7 +145,8 @@ struct Lit {
     // The sky at the horizon behind the surface, which the haze fades to.
     @location(4) horizon: vec3<f32>,
     // A ribbon: xy where it is in the world, metres; z how far from its middle to its edge; w how
-    // ragged its edge is worn. Glass: x how clear it is, y how bright its lamp. Nothing otherwise.
+    // ragged its edge is worn. Glass: x how clear it is, y how bright its lamp. A body: x how
+    // much of its colour it gives off as light. Nothing otherwise.
     @location(5) wear: vec4<f32>,
 }
 
@@ -196,7 +239,8 @@ fn building_vs(v: Vertex, @builtin(instance_index) draw: u32, @builtin(view_inde
 
 @fragment
 fn building_fs(in: Lit) -> @location(0) vec4<f32> {
-    return shade(in.paint, normalize(in.normal), in);
+    // A body's own light (`Body::glow`): a building and a figure have none.
+    return shade_glowing(in.paint, normalize(in.normal), in, in.paint * in.wear.x);
 }
 
 // How much nearer a ribbon is drawn for each step of its layer's place in the order (half its
@@ -362,6 +406,65 @@ fn water_fs(in: Wet) -> @location(0) vec4<f32> {
     return vec4(tone(surface), alpha);
 }
 
+// `v` turned by the quaternion `q`, and made as many times longer as the square of `q`'s length:
+// a body's size is in its turn's length, and a unit quaternion only turns.
+fn spun(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
+    return dot(q, q) * v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+@vertex
+fn body_vs(v: Vertex, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Lit {
+    let body = bodies[index];
+    var out = lit_at(spun(body.turn, v.position) + body.place.xyz, normalize(spun(body.turn, v.normal.xyz)), view);
+    out.paint = pow(v.colour.rgb, vec3(2.2));
+    out.wear.x = body.place.w;
+    return out;
+}
+
+// A figure's vertex: a mesh's, and the four joints it follows with how much of it each moves.
+struct Skinned {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec4<f32>,
+    @location(2) colour: vec4<f32>,
+    @location(3) joints: vec4<u32>,
+    @location(4) weights: vec4<f32>,
+}
+
+// `v`, a point (w 1) or a direction (w 0) of a figure as it was bound, where the pose that starts at
+// `first` has it.
+fn posed(first: u32, follows: vec4<u32>, weights: vec4<f32>, v: vec4<f32>) -> vec3<f32> {
+    var out = vec3(0.0);
+    for (var k = 0; k < 4; k++) {
+        let joint = joints[first + follows[k]];
+        out += vec3(dot(joint.x, v), dot(joint.y, v), dot(joint.z, v)) * weights[k];
+    }
+    return out;
+}
+
+@vertex
+fn figure_vs(v: Skinned, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Lit {
+    let body = bodies[index];
+    let first = u32(body.place.w);
+    let position = posed(first, v.joints, v.weights, vec4(v.position, 1.0));
+    let normal = posed(first, v.joints, v.weights, vec4(v.normal.xyz, 0.0));
+    var out = lit_at(spun(body.turn, position) + body.place.xyz, spun(body.turn, normal), view);
+    out.paint = pow(v.colour.rgb, vec3(2.2));
+    return out;
+}
+
+@vertex
+fn figure_shadow_vs(v: Skinned, @builtin(instance_index) index: u32) -> @builtin(position) vec4<f32> {
+    let body = bodies[index];
+    let position = posed(u32(body.place.w), v.joints, v.weights, vec4(v.position, 1.0));
+    return frame.shadow * vec4(spun(body.turn, position) + body.place.xyz, 1.0);
+}
+
+@vertex
+fn body_shadow_vs(v: Vertex, @builtin(instance_index) index: u32) -> @builtin(position) vec4<f32> {
+    let body = bodies[index];
+    return frame.shadow * vec4(spun(body.turn, v.position) + body.place.xyz, 1.0);
+}
+
 // The shadow map: every caster seen from the sun, depth only.
 @vertex
 fn shadow_vs(v: Vertex, @builtin(instance_index) draw: u32) -> @builtin(position) vec4<f32> {
@@ -406,4 +509,164 @@ fn sky_fs(in: Sky) -> @location(0) vec4<f32> {
         colour += vec3(0.92, 0.94, 1.0) * (frame.moon.w * (1.0 - smoothstep(0.9, 1.0, off)));
     }
     return vec4(tone(colour), 1.0);
+}
+
+// How far the air's churning has carried a particle of `seed` at `age` seconds, for each m/s of its
+// turbulence (`churn` in `particles.rs`).
+fn wander(s: f32, t: f32) -> vec3<f32> {
+    return vec3(sin(s + 1.7 * t) + sin(2.3 * s + 0.9 * t), 0.6 * sin(1.3 * s + 1.3 * t), cos(1.9 * s + 1.1 * t) + sin(0.7 * s + 0.7 * t));
+}
+
+// Where particle `p` is `age` seconds after its birth, metres about the particles' anchor (`place`
+// in `particles.rs`, line for line).
+fn particle_at(p: Particle, age: f32) -> vec3<f32> {
+    let start = p.place.xyz;
+    let v = p.motion.xyz;
+    let gravity = p.size.z;
+    let drag = p.size.w;
+    let floor = p.rest.x;
+    var at = start + v * age - vec3(0.0, 0.5 * gravity * age * age, 0.0);
+    if floor > -5e29 && gravity > 0.0 {
+        // A stone: it flies to where it lands, then hops, each hop lower and shorter than the last.
+        var up = sqrt(v.y * v.y + 2.0 * gravity * max(start.y - floor, 0.0));
+        let landed = (v.y + up) / gravity;
+        if age >= landed {
+            var run = landed;
+            var left = age - landed;
+            var pace = 1.0;
+            var y = floor;
+            var hopping = true;
+            for (var hop = 0; hop < 3; hop++) {
+                up *= 0.35;
+                pace *= 0.6;
+                let lasts = 2.0 * up / gravity;
+                if hopping && left < lasts {
+                    y = floor + up * left - 0.5 * gravity * left * left;
+                    run += pace * left;
+                    hopping = false;
+                }
+                if hopping {
+                    run += pace * lasts;
+                    left -= lasts;
+                }
+            }
+            at = vec3(start.x + v.x * run, y, start.z + v.z * run);
+        }
+    } else if drag > 0.0 {
+        // What the air slows ends at the speed the wind and its own weight give it.
+        let ends = frame.wind.xyz * p.kind.w - vec3(0.0, gravity / drag, 0.0);
+        let gone = (1.0 - exp(-drag * age)) / drag;
+        at = start + (v - ends) * gone + ends * age;
+    }
+    let s = p.rest.y * 50.0;
+    return at + 0.5 * (wander(s, age) - wander(s, 0.0)) * p.turn.w;
+}
+
+struct Puff {
+    @builtin(position) clip: vec4<f32>,
+    // Across the particle, -1 to 1 from edge to edge, turned as it is.
+    @location(0) uv: vec2<f32>,
+    // Its colour now, linear, and its opacity.
+    @location(1) @interpolate(flat) colour: vec4<f32>,
+    // The sun's light on it, and what lights it from all round: the sky and the ground, or its own glow.
+    @location(2) @interpolate(flat) sunlight: vec3<f32>,
+    @location(3) @interpolate(flat) fill: vec3<f32>,
+    // The unit vector towards the light, by the particle's own right, up and towards the eye.
+    @location(4) @interpolate(flat) towards: vec3<f32>,
+    // The sky at the horizon behind it, and how much of it the haze has faded to.
+    @location(5) @interpolate(flat) horizon: vec4<f32>,
+    // x: its shape; y: 1 if it adds its light and hides nothing; z: a number of its own.
+    @location(6) @interpolate(flat) look: vec4<f32>,
+}
+
+// A particle: an octagon that faces the eye, a fan of six triangles from its first corner, about
+// where the particle is at its age. All that lights it is looked up here, once.
+@vertex
+fn particle_vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Puff {
+    let p = particles[drawn[index]];
+    let age = max(frame.puffs.w - p.place.w, 0.0);
+    let spent = clamp(age / p.motion.w, 0.0, 1.0);
+    let centre = particle_at(p, age) + frame.puffs.xyz;
+    // It grows fast at first and then slower.
+    let width = mix(p.size.x, p.size.y, 1.0 - (1.0 - spent) * (1.0 - spent));
+
+    let reach = centre - frame.eye[view].xyz;
+    let away = max(length(reach), 1e-4);
+    let facing = -reach / away;
+    var right = cross(vec3(0.0, 1.0, 0.0), facing);
+    right = select(vec3(1.0, 0.0, 0.0), normalize(right), dot(right, right) > 1e-6);
+    var up = cross(facing, right);
+    var long = width;
+    if p.turn.z > 0.0 {
+        // A spark is drawn out along the way it is going, as the eye sees it.
+        let going = (particle_at(p, age + 0.01) - particle_at(p, age)) * 100.0;
+        let across = going - facing * dot(going, facing);
+        let speed = length(across);
+        if speed > 1e-3 {
+            right = across / speed;
+            up = cross(facing, right);
+            long += p.turn.z * speed;
+        }
+    } else {
+        let angle = p.turn.x + p.turn.y * age;
+        let turned = right * cos(angle) + up * sin(angle);
+        up = up * cos(angle) - right * sin(angle);
+        right = turned;
+    }
+
+    let fan = vertex / 3u;
+    let corner = select(fan + vertex % 3u, 0u, vertex % 3u == 0u);
+    let round = (f32(corner) + 0.5) * PI * 0.25;
+    // The octagon's corners are far enough out for its sides to clear the unit circle.
+    let uv = vec2(cos(round), sin(round)) * 1.0824;
+    let world = centre + right * (uv.x * long * 0.5) + up * (uv.y * width * 0.5);
+
+    var out: Puff;
+    out.clip = frame.view_proj[view] * vec4(world, 1.0);
+    out.uv = uv;
+    // It fades over its life, or holds through the first half of it; and one the eye is inside of
+    // fades away, so that walking through smoke is not a wall across the whole view.
+    let fade = select(1.0 - spent, min(1.0, 2.0 * (1.0 - spent)), p.kind.y > 0.5);
+    let near = smoothstep(0.1 + 0.25 * width, 0.3 + 0.75 * width, away);
+    out.colour = vec4(mix(p.born.rgb, p.dies.rgb, spent), p.born.a * fade * near);
+    out.towards = vec3(dot(frame.towards.xyz, right), dot(frame.towards.xyz, up), dot(frame.towards.xyz, facing));
+    let glow = p.dies.a;
+    if glow > 0.0 {
+        out.sunlight = vec3(0.0);
+        out.fill = vec3(glow);
+    } else {
+        // Past the edge of the shadow map the light shines.
+        let lit = (frame.shadow * vec4(centre, 1.0)).xyz;
+        let edge = max(abs(lit.x), abs(lit.y));
+        let shadowed = textureSampleCompareLevel(shadow_map, shadow_sampler, vec2(lit.x, -lit.y) * 0.5 + 0.5, lit.z);
+        out.sunlight = frame.light.rgb * mix(shadowed, 1.0, smoothstep(0.85, 1.0, edge));
+        out.fill = mix(frame.ground_fill.rgb, frame.sky_fill.rgb, 0.7);
+    }
+    let haze = 1.0 - exp(-away * frame.tint.w);
+    // Light that is added fades into the haze, to nothing; smoke fades to the sky behind it.
+    let behind = sky(vec3(normalize(reach.xz + vec2(1e-5, 0.0)), 0.0).xzy);
+    out.horizon = vec4(select(behind, vec3(0.0), p.kind.z > 0.5), haze);
+    out.look = vec4(p.kind.x, p.kind.z, p.rest.y, 0.0);
+    return out;
+}
+
+// A pixel of a particle: how much of it is there by its shape, and its colour as a ball's would be
+// against the light. The colour comes out multiplied by its opacity (`Blend::Multiplied`).
+@fragment
+fn particle_fs(in: Puff) -> @location(0) vec4<f32> {
+    let out2 = dot(in.uv, in.uv);
+    let out = sqrt(out2);
+    var cover = smoothstep(1.0, 0.6, out);
+    if in.look.x > 1.5 {
+        let within = max(1.0 - out, 0.0);
+        cover = within * within;
+    } else if in.look.x > 0.5 {
+        // A billow: lumps eat into its edge, each particle's its own.
+        let lump = value(in.uv * 2.2 + in.look.z * 61.0);
+        cover = smoothstep(1.0, 0.3, out + (lump - 0.5) * 0.7);
+    }
+    let n = vec3(in.uv, sqrt(max(1.0 - out2, 0.0)));
+    let surface = in.colour.rgb * (in.sunlight * (dot(n, in.towards) * 0.5 + 0.5) + in.fill);
+    let alpha = in.colour.a * cover;
+    return vec4(tone(mix(surface, in.horizon.rgb, in.horizon.a)) * alpha, alpha * (1.0 - in.look.y));
 }

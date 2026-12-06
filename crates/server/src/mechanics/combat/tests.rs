@@ -3,7 +3,7 @@ use super::*;
 use crate::entities::Health;
 use crate::game::{Command, Game, Outgoing, Profile, starting_hotbar};
 use sim::STANDING_Y;
-use shared::protocol::{HIT_BODY, HIT_DEALT, HIT_KILL, HIT_TAKEN, InputFrame, LIMB_ALL, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, LIMB_LEGS, Snapshot, WEAPON_SNIPER, WEAPON_GRENADE, WEAPON_LAUNCHER, WEAPON_ROCKET, WEAPON_BULLET, WEAPON_FLARE, WEAPON_REVOLVER, WEAPON_PELLET, WEAPON_SHOTGUN, decode};
+use shared::protocol::{C_AIM, HIT_BODY, HIT_DEALT, HIT_KILL, HIT_TAKEN, InputFrame, LIMB_ALL, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, LIMB_LEGS, Snapshot, WEAPON_SNIPER, WEAPON_GRENADE, WEAPON_LAUNCHER, WEAPON_ROCKET, WEAPON_BULLET, WEAPON_FLARE, WEAPON_REVOLVER, WEAPON_PELLET, WEAPON_SHOTGUN, decode};
 use shared::quant::to_mrad;
 use shared::world::{WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
@@ -209,6 +209,57 @@ fn in_first_person_a_shot_leaves_the_eye_along_the_look() {
     let (game, target) = fire_first_person(ON_FOOT_SHOULDER);
     assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "on the shoulder's line");
     assert!(wounds_of(&game, target).taken.iter().all(|&taken| taken == 0), "on the shoulder's line");
+}
+
+/// Puts `target` 4 m off, `beside` metres to the right of the line straight ahead of the shooter, and
+/// fires four rounds with the gun held where `barrel` says, the look straight ahead all the while.
+fn fire_from_the_hands(beside: f32, barrel: ClientAim) -> (Game, u32) {
+    let (mut game, shooter, target, mut seq, _) = duel();
+    game.world.entities.get_mut::<Player>(target).unwrap().character.position = [100.0 + beside, STANDING_Y, -4.0];
+    for _ in 0..=MAX_REWIND_TICKS {
+        game.step();
+    }
+    for _ in 0..4 {
+        for buttons in [BUTTON_FIRE | BUTTON_ALT, 0, 0, 0, 0, 0, 0, 0, 0] {
+            game.handle(Command::Aim(shooter, barrel));
+            press(&mut game, shooter, &mut seq, buttons, 0, 0.0);
+        }
+    }
+    (game, target)
+}
+
+#[test]
+fn a_gun_held_in_the_hands_fires_from_its_muzzle_along_its_barrel() {
+    // Half a metre to the left of the shooter and level with the chest of someone standing there,
+    // where neither the eye's line nor the shoulder camera's goes.
+    let left = ClientAim { tag: C_AIM, x: -50, y: 30, z: -50, yaw: 0, pitch: 0 };
+    let (game, target) = fire_from_the_hands(-0.5, left);
+    assert!(hp_of(&game, target) < PLAYER_MAX_HP, "ahead of the muzzle");
+    // The same muzzle with the barrel turned a quarter of a turn away hits nobody.
+    let (game, target) = fire_from_the_hands(-0.5, ClientAim { yaw: to_mrad(-std::f32::consts::FRAC_PI_2), ..left });
+    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "beside the barrel");
+    // And nobody who stands straight ahead of the eye, where the gun is not.
+    let (game, target) = fire_from_the_hands(0.6, left);
+    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "ahead of the eye");
+}
+
+#[test]
+fn a_muzzle_said_to_be_far_from_the_shooter_is_taken_as_within_their_reach() {
+    // Ten metres out and under the ground, past someone standing four metres off: a muzzle there
+    // would shoot away from them. Taken as two metres from the eye on the same line, which is chest
+    // high in front of the shooter, it hits them.
+    let (game, target) = fire_from_the_hands(0.0, ClientAim { tag: C_AIM, x: 0, y: -150, z: -1000, yaw: 0, pitch: 0 });
+    assert!(hp_of(&game, target) < PLAYER_MAX_HP);
+}
+
+#[test]
+fn a_player_who_stops_saying_where_their_gun_is_aims_by_their_look_again() {
+    let (mut game, shooter, _, mut seq, _) = duel();
+    game.handle(Command::Aim(shooter, ClientAim { tag: C_AIM, x: -50, y: 30, z: -50, yaw: 0, pitch: 0 }));
+    hold(&mut game, shooter, &mut seq, 0.0, 0, BARREL_STALE_TICKS - 1);
+    assert!(game.world.entities.of::<Player>(shooter).barrel.is_some(), "still held");
+    hold(&mut game, shooter, &mut seq, 0.0, 0, 2);
+    assert!(game.world.entities.of::<Player>(shooter).barrel.is_none(), "let go");
 }
 
 #[test]

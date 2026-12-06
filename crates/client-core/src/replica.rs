@@ -48,6 +48,21 @@ impl Replica {
         self.held.get(&self.newest)
     }
 
+    /// The two held scenes server tick `tick` falls between, how far from the first to the second it
+    /// is, 0 to 1, and how many ticks apart they are: what others are drawn from, a little behind the
+    /// newest. Before the oldest held or past the newest it is that one, twice, no ticks apart:
+    /// nothing is guessed ahead.
+    pub fn around(&self, tick: f64) -> Option<(&Scene, &Scene, f32, u32)> {
+        let tick = tick.max(0.0);
+        let before = self.held.range(..=tick.floor() as u32).next_back();
+        let after = self.held.range(tick.ceil() as u32..).next();
+        match (before, after) {
+            (Some((&a, from)), Some((&b, to))) if b > a => Some((from, to, ((tick - f64::from(a)) / f64::from(b - a)) as f32, b - a)),
+            (Some((_, scene)), _) | (None, Some((_, scene))) => Some((scene, scene, 0.0, 0)),
+            (None, None) => None,
+        }
+    }
+
     /// Forgets everything, for a new connection: the server's ticks and baselines start over.
     pub fn reset(&mut self) {
         self.held.clear();
@@ -85,6 +100,26 @@ mod tests {
         replica.receive(30, 0, &[], &[]).unwrap();
         assert!(!replica.receive(28, 0, &[], &[]).unwrap().latest);
         assert_eq!(replica.baseline(), 30);
+    }
+
+    #[test]
+    fn a_tick_between_two_snapshots_is_given_both_and_one_outside_them_the_nearest_twice() {
+        let mut replica = Replica::default();
+        assert!(replica.around(5.0).is_none());
+        for (tick, x) in [(10, 0), (12, 100)] {
+            let (updates, removed) = diff::<Replicated, Replicated>(&[], &[(7, soldier(x))]);
+            replica.receive(tick, 0, &updates, &removed).unwrap();
+        }
+        let x = |scene: &Scene| scene[0].1.place.unwrap().x;
+        let (from, to, share, _) = replica.around(10.5).unwrap();
+        assert_eq!((x(from), x(to)), (0, 100));
+        assert!((share - 0.25).abs() < 1e-6);
+        let (from, to, share, _) = replica.around(12.0).unwrap();
+        assert_eq!((x(from), x(to), share), (100, 100, 0.0));
+        let (from, to, share, _) = replica.around(30.0).unwrap();
+        assert_eq!((x(from), x(to), share), (100, 100, 0.0));
+        let (from, to, share, _) = replica.around(3.0).unwrap();
+        assert_eq!((x(from), x(to), share), (0, 0, 0.0));
     }
 
     #[test]

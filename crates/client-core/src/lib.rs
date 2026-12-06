@@ -9,22 +9,30 @@
 //! - `health`: whether the session is dead or out of step, and what to do about it.
 //! - `backoff`: delays between reconnects.
 //! - `link`: a client kept in a game, connecting again when its session dies or falls out of step.
+//! - `others`: everyone else as they are drawn, blended between two snapshots.
+//! - `rounds`: gun rounds in flight, flown from where the server says each left.
 //! - `predict`: the local soldier, stepped ahead of the server and put right by each snapshot.
+//! - `drive`: the vehicle the local player drives, predicted the same way.
+//! - `titan`: a Titan's limbs as they are drawn, and its fists as a pilot's own hands ask for them.
 //! - `world`: the world's manifest and tiles, read from a directory, into the predicting physics.
 //! - `client`: all of it together, as one game session a frame loop drives.
 
 pub mod backoff;
 pub mod client;
 pub mod clock;
+pub mod drive;
 pub mod frames;
 pub mod health;
 pub mod link;
 pub mod messages;
+pub mod others;
 pub mod predict;
 pub mod replica;
+pub mod rounds;
 pub mod session;
+pub mod titan;
 pub mod world;
 
-pub use client::{Client, Intent};
+pub use client::{Barrel, Client, Intent};
 pub use link::{Link, Standing};
 pub use session::{Endpoint, Server, Session};

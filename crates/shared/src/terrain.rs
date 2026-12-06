@@ -116,9 +116,184 @@ impl Ground {
     }
 }
 
+/// A crater as it is dug: its middle on the ground plane, how wide it is and how deep at the middle,
+/// whole centimetres (`Ground::dig`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bowl {
+    pub x: i32,
+    pub z: i32,
+    pub radius: i32,
+    pub depth: i32,
+}
+
+/// One tile's own grid of the ground: where its sample `(0, 0)` is and how far apart and how many a
+/// side its samples are, centimetres. A tile's last row and column are its neighbours' first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Patch {
+    pub x0: i32,
+    pub z0: i32,
+    pub cell: i32,
+    pub side: usize,
+}
+
+impl Patch {
+    /// Whether `bowl` reaches any of the patch's ground.
+    pub fn reached_by(&self, bowl: &Bowl) -> bool {
+        let far = self.cell * (self.side as i32 - 1);
+        bowl.x + bowl.radius > self.x0 && bowl.x - bowl.radius < self.x0 + far && bowl.z + bowl.radius > self.z0 && bowl.z - bowl.radius < self.z0 + far
+    }
+
+    /// Digs `bowl` into the patch's `heights` (row-major, centimetres), no sample going more than
+    /// `cap` centimetres under what `pristine` has for it, nor under 0. It is `Ground::dig` sample
+    /// for sample, on one tile's samples alone: a crater over a seam is dug in each tile it reaches,
+    /// as a client that holds the world a tile at a time must. Returns whether any sample moved.
+    pub fn dig(&self, heights: &mut [i32], pristine: &[i32], bowl: &Bowl, cap: i32) -> bool {
+        if bowl.radius <= 0 || bowl.depth <= 0 || self.cell <= 0 || heights.len() != self.side * self.side || pristine.len() != heights.len() {
+            return false;
+        }
+        let last = self.side as i64 - 1;
+        let index = |v: i32, from: i32, round_up: bool| {
+            let q = f64::from(v - from) / f64::from(self.cell);
+            (if round_up { q.ceil() } else { q.floor() } as i64).clamp(0, last)
+        };
+        let (i0, i1) = (index(bowl.x - bowl.radius, self.x0, true), index(bowl.x + bowl.radius, self.x0, false));
+        let (j0, j1) = (index(bowl.z - bowl.radius, self.z0, true), index(bowl.z + bowl.radius, self.z0, false));
+        let r2 = i64::from(bowl.radius) * i64::from(bowl.radius);
+        let mut changed = false;
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                let dx = i64::from(self.x0) + i * i64::from(self.cell) - i64::from(bowl.x);
+                let dz = i64::from(self.z0) + j * i64::from(self.cell) - i64::from(bowl.z);
+                let d2 = dx * dx + dz * dz;
+                if d2 >= r2 {
+                    continue;
+                }
+                let t = (r2 - d2) as f64 / r2 as f64;
+                let delta = (f64::from(bowl.depth) * t * t).round() as i32;
+                let at = (j * self.side as i64 + i) as usize;
+                let old = heights[at];
+                let lowered = (old - delta).max((pristine[at] - cap).max(0).min(old));
+                changed |= lowered != old;
+                heights[at] = lowered;
+            }
+        }
+        changed
+    }
+}
+
+/// What craters have done to the ground since the world's files were written, as a client hears of
+/// it (CRATERS.md): the tiles dug before it joined, the craters dug since, and the tiles that have
+/// healed. From it and a tile's file comes the tile's ground as the server has it now, for a client
+/// that holds the world a tile at a time.
+#[derive(Clone, Debug, Default)]
+pub struct Dents {
+    /// Tiles dug before this client joined: each one's difference from its file as runs (`DugTile`).
+    dug: std::collections::BTreeMap<(u16, u16), Vec<i32>>,
+    /// The craters dug since, oldest first.
+    bowls: Vec<Bowl>,
+    /// For a tile that has healed, how many of `bowls` had been dug by then: they are not in its ground.
+    healed: std::collections::BTreeMap<(u16, u16), usize>,
+}
+
+impl Dents {
+    pub fn is_empty(&self) -> bool {
+        self.dug.is_empty() && self.bowls.is_empty()
+    }
+
+    /// Tile `(col, row)` was dug before this client joined: `runs` is its difference from its file
+    /// (`[skip, count, value…]` repeated over its samples, centimetres).
+    pub fn dug(&mut self, col: u16, row: u16, runs: Vec<i32>) {
+        self.dug.insert((col, row), runs);
+    }
+
+    /// A crater has just been dug.
+    pub fn crater(&mut self, bowl: Bowl) {
+        self.bowls.push(bowl);
+    }
+
+    /// Tile `(col, row)`'s ground is as its file has it again.
+    pub fn healed(&mut self, col: u16, row: u16) {
+        self.dug.remove(&(col, row));
+        self.healed.insert((col, row), self.bowls.len());
+    }
+
+    /// The craters dug since tile `(col, row)`, whose own grid is `patch`, last healed, that reach it:
+    /// where its ground is bare earth.
+    pub fn scars(&self, col: u16, row: u16, patch: &Patch) -> Vec<Bowl> {
+        let since = self.healed.get(&(col, row)).copied().unwrap_or(0);
+        self.bowls[since.min(self.bowls.len())..].iter().filter(|bowl| patch.reached_by(bowl)).copied().collect()
+    }
+
+    /// The ground of tile `(col, row)`, whose own grid is `patch` and whose file has the heights
+    /// `pristine` (centimetres), as craters have left it; `None` while it is as its file has it. No
+    /// sample is more than `cap` centimetres under its file's.
+    pub fn ground(&self, col: u16, row: u16, patch: &Patch, pristine: &[i32], cap: i32) -> Option<Vec<i32>> {
+        let runs = self.dug.get(&(col, row));
+        let bowls = self.scars(col, row, patch);
+        if (runs.is_none() && bowls.is_empty()) || pristine.len() != patch.side * patch.side {
+            return None;
+        }
+        let mut heights = pristine.to_vec();
+        let mut at = 0;
+        let mut runs = runs.map_or(&[][..], Vec::as_slice);
+        while let [skip, count, rest @ ..] = runs {
+            at += *skip as usize;
+            let count = (*count as usize).min(rest.len());
+            for (height, change) in heights.iter_mut().skip(at).zip(&rest[..count]) {
+                *height += change;
+            }
+            at += count;
+            runs = &rest[count..];
+        }
+        let mut moved = !self.dug.get(&(col, row)).is_none_or(Vec::is_empty);
+        for bowl in &bowls {
+            moved |= patch.dig(&mut heights, pristine, bowl, cap);
+        }
+        moved.then_some(heights)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crater_over_a_seam_dug_a_tile_at_a_time_leaves_the_ground_the_whole_worlds_dig_does() {
+        // A world of two tiles of 5 samples a side, 100 cm apart, sharing the column at x = 400.
+        let whole = Ground { origin: 0, cell: 100, side: 9, heights: (0..81).map(|at| 1000 + (at % 7) * 13).collect() };
+        let bowl = Bowl { x: 410, z: 190, radius: 260, depth: 900 };
+        let cap = 500;
+        let mut dug = whole.clone();
+        let pristine = whole.heights.clone();
+        assert!(dug.dig(bowl.x, bowl.z, bowl.radius, bowl.depth, &|at| (pristine[at] - cap).max(0)).is_some());
+        let mut dents = Dents::default();
+        dents.crater(bowl);
+        for col in 0..2u16 {
+            let patch = Patch { x0: i32::from(col) * 400, z0: 0, cell: 100, side: 5 };
+            let of = |ground: &Ground| -> Vec<i32> { (0..5).flat_map(|j| (0..5).map(move |i| (j, i))).map(|(j, i)| ground.heights[j * 9 + usize::from(col) * 4 + i]).collect() };
+            let ground = dents.ground(col, 0, &patch, &of(&whole), cap).expect("the crater reaches both tiles");
+            assert_eq!(ground, of(&dug));
+            assert!(ground.iter().zip(of(&whole)).any(|(now, before)| before - now == cap), "the cap holds somewhere under so deep a bowl");
+        }
+    }
+
+    #[test]
+    fn a_tiles_ground_is_its_file_with_what_was_dug_before_and_since_until_it_heals() {
+        let patch = Patch { x0: 0, z0: 0, cell: 100, side: 3 };
+        let pristine = vec![500; 9];
+        let mut dents = Dents::default();
+        assert_eq!(dents.ground(0, 0, &patch, &pristine, 400), None);
+        // Two samples changed before joining: the second and third.
+        dents.dug(0, 0, vec![1, 2, -30, -40]);
+        assert_eq!(dents.ground(0, 0, &patch, &pristine, 400), Some(vec![500, 470, 460, 500, 500, 500, 500, 500, 500]));
+        assert_eq!(dents.ground(1, 0, &Patch { x0: 200, ..patch }, &pristine, 400), None, "another tile is as its file has it");
+        dents.crater(Bowl { x: 100, z: 100, radius: 50, depth: 100 });
+        assert_eq!(dents.ground(0, 0, &patch, &pristine, 400), Some(vec![500, 470, 460, 500, 400, 500, 500, 500, 500]));
+        dents.healed(0, 0);
+        assert_eq!(dents.ground(0, 0, &patch, &pristine, 400), None);
+        dents.crater(Bowl { x: 0, z: 0, radius: 50, depth: 20 });
+        assert_eq!(dents.ground(0, 0, &patch, &pristine, 400), Some(vec![480, 500, 500, 500, 500, 500, 500, 500, 500]));
+    }
 
     fn ramp() -> Ground {
         // 3×3 samples 100 cm apart, height = 10 cm per cm of x: a plane sloping up towards +X.

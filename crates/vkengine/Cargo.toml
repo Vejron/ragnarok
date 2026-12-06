@@ -11,6 +11,7 @@ edition.workspace = true
 anyhow.workspace = true
 ash = "0.38"
 log = "0.4"
+serde_json = "1"
 shared.workspace = true
 worldmesh.workspace = true
 

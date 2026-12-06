@@ -6,12 +6,16 @@ use crate::arena::Vertex;
 use crate::light::Season;
 use crate::engine::{self, Engine, GroveId, Kind, MeshData, MeshId, Role, WATER_DEPTH, mip_sizes};
 use anyhow::{Context, Result};
+use shared::consts::{CRATER_MAX_DEPTH, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE};
 use shared::world::{COVER_ASPHALT, COVER_FARM, COVER_GARDEN, COVER_GOLF_BUNKER, COVER_GOLF_FAIRWAY, COVER_GOLF_GREEN, COVER_GOLF_TEE, COVER_INDUSTRIAL, COVER_MARSH, COVER_MARSH_DEEP, COVER_MARSH_FAINT, COVER_PARK, COVER_ROCK, COVER_SAND, COVER_THICKET_FIGHT, COVER_THICKET_SLOW, COVER_THICKET_WALK, COVER_URBAN, COVER_WATER, COVER_WOOD, DECK_ASPHALT, Manifest, NO_WATER, THEME_WINTER, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, Tile, TileRef};
-use std::collections::{HashMap, HashSet};
+use shared::terrain::{Bowl, Dents, Patch};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use worldmesh::buildings::glass::PANE_VERTICES;
-use worldmesh::buildings::{Bridge, Building, BuildingTile, LookRange, Mesh, building_mesh, building_styles};
+use worldmesh::buildings::facade::inside_of;
+use worldmesh::buildings::fracture::{Cells, Hurt, hurt};
+use worldmesh::buildings::{Bridge, Building, BuildingTile, LookRange, Mesh, building_mesh, building_styles, linear};
 use worldmesh::ground::{Cover, NONE, cover_ids};
 use worldmesh::relief::{self, Around};
 use worldmesh::ribbons::{Draped, rails::Rail, ribbons_of, roads::Road, ski::SkiTrail};
@@ -58,6 +62,10 @@ pub type Source = Box<dyn Fn(&str) -> Result<Vec<u8>> + Send>;
 
 /// Grass where nothing covers the ground (`GRASS_COLOR` in `terrainmesh.ts`), sRGB.
 const GRASS: u32 = 0x799f55;
+/// The earth a crater lays bare, sRGB, and the share of a crater's radius, in from its rim, over which
+/// what grew there thins to it.
+const EARTH: u32 = 0x5d4c38;
+const SCAR_EDGE: f64 = 0.35;
 /// Water where its surface is not drawn over the ground, and snow and ice in a winter world, sRGB.
 const WATER: u32 = 0x3f6f8f;
 const SNOW: u32 = 0xe9edf2;
@@ -92,7 +100,7 @@ fn cover_colour(kind: u8) -> u32 {
 
 /// A tile read and decoded, with its ground as the meshing takes it.
 struct Loaded {
-    tile: Tile,
+    tile: Arc<Tile>,
     /// Heights, metres, `side` a side.
     heights: Vec<f32>,
 }
@@ -129,6 +137,12 @@ impl Grid {
     }
 
     /// How far `(x, z)` is from the nearest point of tile `(col, row)`, metres.
+    /// The grid of tile `(col, row)`'s own ground, centimetres.
+    pub fn patch(&self, col: u16, row: u16) -> Patch {
+        let [x0, z0] = self.corner(col, row);
+        Patch { x0: (x0 * 100.0).round() as i32, z0: (z0 * 100.0).round() as i32, cell: (self.cell * 100.0).round() as i32, side: self.side }
+    }
+
     pub fn distance(&self, col: u16, row: u16, x: f64, z: f64) -> f64 {
         let [x0, z0] = self.corner(col, row);
         let dx = (x0 - x).max(0.0).max(x - (x0 + self.size));
@@ -158,7 +172,7 @@ pub fn ground_height(manifest: &Manifest, read: &dyn Fn(&str) -> Result<Vec<u8>>
 }
 
 /// What the worker is asked to make of a tile.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Job {
     tile: TileRef,
     /// The terrain at this level of detail, if it is wanted.
@@ -171,6 +185,23 @@ struct Job {
     ribbons: bool,
     water: bool,
     trees: bool,
+    /// The buildings to draw with their holes, each by its index in the tile.
+    hurt: Vec<u32>,
+    /// What is gone from the tile as the job was asked.
+    damage: Arc<Damage>,
+    /// What craters had done to the world's ground by then.
+    dents: Arc<Dents>,
+}
+
+/// What the server has said is gone from a tile: what its trees and buildings are drawn without.
+#[derive(Clone, Debug, Default)]
+struct Damage {
+    /// The trees felled, by their index in the tile, and how far each has grown back (`GROWN_*`).
+    felled: BTreeMap<u32, u8>,
+    /// The buildings that have come down, by their index in the tile.
+    razed: BTreeSet<u32>,
+    /// The cells blasted out of buildings that still stand (`shared::carve::Shell::index`).
+    carved: BTreeMap<u32, BTreeSet<u32>>,
 }
 
 /// What the worker made.
@@ -188,6 +219,8 @@ struct Prepared {
     water: Option<Option<MeshData>>,
     /// Its trees in groves, each of one kind (`TREE_*`).
     trees: Option<Vec<(u8, Vec<engine::Tree>)>>,
+    /// Each building asked for with its holes: `None` for one that came to nothing.
+    hurt: Vec<(u32, Option<MeshData>)>,
 }
 
 /// A float normal as the arena stores it.
@@ -294,13 +327,15 @@ impl Houses {
 
     /// The buildings and bridges whole, as `worldmesh` draws them: walls with the windows cut, trim,
     /// doors and the rooms inside. `None` for a tile with nothing to draw.
-    fn whole(&self, corner: [f64; 2], salt: i32, winter: bool) -> Option<(MeshData, Option<MeshData>)> {
-        let mesh = building_mesh(&self.tile(), salt, &[], winter)?;
+    /// Those in `gone` are left out, and their windows' glass with them.
+    fn whole(&self, corner: [f64; 2], salt: i32, gone: &[bool], winter: bool) -> Option<(MeshData, Option<MeshData>)> {
+        let mesh = building_mesh(&self.tile(), salt, gone, winter)?;
         // The windows' glass: of each pane's vertices the first six are its sheet, two triangles; the
         // rest are for the shards of a broken one. A vertex's alpha is how solid the sheet is, and its
         // normal's fourth byte the lamp behind it, in hundredths.
         let glass = mesh.glass.as_ref().map(|glass| {
-            let sheet = |values: &[f32], each: usize| -> Vec<Vec<f32>> { values.chunks_exact(each * PANE_VERTICES).flat_map(|pane| pane.chunks_exact(each).take(6).map(<[f32]>::to_vec).collect::<Vec<_>>()).collect() };
+            let stands = |pane: usize| !glass.panes.get(pane * 2).is_some_and(|&building| gone.get(building as usize).copied().unwrap_or(false));
+            let sheet = |values: &[f32], each: usize| -> Vec<Vec<f32>> { values.chunks_exact(each * PANE_VERTICES).enumerate().filter(|&(pane, _)| stands(pane)).flat_map(|(_, pane)| pane.chunks_exact(each).take(6).map(<[f32]>::to_vec).collect::<Vec<_>>()).collect() };
             let vertices: Vec<Vertex> = local(&sheet(&glass.positions, 3).concat(), corner)
                 .zip(sheet(&glass.normals, 3))
                 .zip(sheet(&glass.colors, 4))
@@ -323,10 +358,55 @@ impl Houses {
         Some((MeshData { vertices, indices: mesh.indices, centre, radius }, glass))
     }
 
+    /// Building `index` as what a blast's holes are cut into: its own walls and roof, what stands in
+    /// its rooms, and its cells, furnished as the server furnishes them. `None` for a building with
+    /// no look of its own or too big to be cut into cells, which is drawn whole whatever hits it.
+    fn hurt(&self, tile: &Tile, index: usize) -> Option<Hurt> {
+        let range = self.buildings.get(index)?.look.as_ref()?;
+        let look = Mesh { vertices: &self.look_vertices, triangles: &self.look_triangles };
+        let inside = inside_of(&look, range);
+        let mut shell = shared::carve::Shell::from_cells(&tile.buildings.get(index)?.cells)?;
+        let collided: Vec<shared::carve::Tri> = inside
+            .iter()
+            .filter(|piece| piece.kind != shared::interior::PART_STEP)
+            .map(|piece| std::array::from_fn(|k| (piece.poly[k / 3][k % 3] * 100.0).round() as i32))
+            .collect();
+        shell.furnish(&collided);
+        let flags = |flags: &[bool]| flags.iter().map(|&flag| u8::from(flag)).collect();
+        let cells = Cells { origin: shell.origin, dims: shell.dims, solid: flags(shell.solid_flags()), roof: flags(shell.roof_flags()) };
+        Some(hurt(&look, range, inside, cells))
+    }
+
+    /// Building `index` as it stands with the cells `removed` gone: the holes cut into its own walls
+    /// and roof, ragged and sooted, with the rooms behind them. `None` when nothing of it is left.
+    fn fractured(&self, hurt: &Hurt, index: usize, removed: &BTreeSet<u32>, corner: [f64; 2], salt: i32, winter: bool) -> Option<MeshData> {
+        let &(wall, roof, style) = building_styles(&self.tile(), salt, winter).get(index)?;
+        let removed: Vec<usize> = removed.iter().map(|&cell| cell as usize).collect();
+        let soup = hurt.fracture(&removed, &[], linear(wall), linear(roof), &style);
+        let places: Vec<[f32; 3]> = local(&soup.positions, corner).collect();
+        let mut vertices = Vec::with_capacity(places.len());
+        for (corners, colours) in places.chunks_exact(3).zip(soup.colors.chunks_exact(9)) {
+            let (u, v): ([f32; 3], [f32; 3]) = (std::array::from_fn(|k| corners[1][k] - corners[0][k]), std::array::from_fn(|k| corners[2][k] - corners[0][k]));
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            if length == 0.0 {
+                continue;
+            }
+            let normal = packed_normal(&n.map(|c| c / length));
+            vertices.extend(corners.iter().zip(colours.chunks_exact(3)).map(|(&position, c)| Vertex { position, normal, colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), 255] }));
+        }
+        if vertices.is_empty() {
+            return None;
+        }
+        let (centre, radius) = ball(&vertices);
+        Some(MeshData { indices: (0..vertices.len() as u32).collect(), vertices, centre, radius })
+    }
+
     /// The buildings and bridges as shells: each one's own walls and roof in its two colours and
     /// nothing else, a tenth of the triangles. What they are seen as from afar, and what casts their
     /// shadows. `None` for a tile with nothing to draw.
-    fn shells(&self, corner: [f64; 2], salt: i32, winter: bool) -> Option<MeshData> {
+    /// Those in `razed` have come down, and are left out.
+    fn shells(&self, corner: [f64; 2], salt: i32, razed: &BTreeSet<u32>, winter: bool) -> Option<MeshData> {
         let styles = building_styles(&self.tile(), salt, winter);
         let mut vertices = Vec::new();
         let mut faces = |mesh: (&[f32], &[u32]), first: u32, count: u32, colour: u32| {
@@ -348,7 +428,10 @@ impl Houses {
         };
         let collision = (&self.collision_vertices[..], &self.collision_triangles[..]);
         let look = (&self.look_vertices[..], &self.look_triangles[..]);
-        for (building, &(wall, roof, _)) in self.buildings.iter().zip(&styles) {
+        for (index, (building, &(wall, roof, _))) in self.buildings.iter().zip(&styles).enumerate() {
+            if razed.contains(&(index as u32)) {
+                continue;
+            }
             let (mesh, first, walls, roofs) = match &building.look {
                 Some(range) => (look, range.first, range.walls, range.roof),
                 None => (collision, building.first, building.walls, building.roof),
@@ -369,7 +452,8 @@ impl Houses {
 
 /// A tile's ground from above, every mip level in turn, RGBA: each cell's colour from what covers it,
 /// and in alpha half the tone `worldmesh::relief` bakes from the ground's shape there and round it.
-fn ground_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around) -> Vec<u8> {
+/// Inside each of `scars`, the craters that reach it, the ground is bare earth.
+fn ground_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around, scars: &[Bowl]) -> Vec<u8> {
     let n = grid.side - 1;
     let covers: Vec<Cover> = loaded.tile.cover.iter().map(|c| Cover { kind: c.kind, rings: c.rings.iter().map(|ring| ring.iter().map(|p| [f64::from(p[0]) / 100.0, f64::from(p[1]) / 100.0]).collect()).collect() }).collect();
     let ids = cover_ids(&covers, corner[0], corner[1], grid.size, n);
@@ -391,7 +475,14 @@ fn ground_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around) ->
                 (false, _) if id == NONE => GRASS,
                 (false, _) => cover_colour(id),
             };
-            texels.extend([(colour >> 16) as u8, (colour >> 8) as u8, colour as u8, tones[(row * n + column) * 4 + 3]]);
+            // How bare a crater has left the texel: all earth in its bowl, none at its rim.
+            let (x, z) = ((corner[0] + (column as f64 + 0.5) * grid.cell) * 100.0, (corner[1] + (row as f64 + 0.5) * grid.cell) * 100.0);
+            let bare = scars.iter().map(|bowl| ((1.0 - (x - f64::from(bowl.x)).hypot(z - f64::from(bowl.z)) / f64::from(bowl.radius.max(1))) / SCAR_EDGE).clamp(0.0, 1.0)).fold(0.0, f64::max);
+            let channel = |shift: u32| {
+                let (grown, earth) = (f64::from((colour >> shift) & 0xff), f64::from((EARTH >> shift) & 0xff));
+                (grown + (earth - grown) * bare).round() as u8
+            };
+            texels.extend([channel(16), channel(8), channel(0), tones[(row * n + column) * 4 + 3]]);
         }
     }
     // Each further level is the mean of four texels of the one before.
@@ -686,9 +777,16 @@ fn tree_chance(x: i32, z: i32) -> [f32; 2] {
 
 /// A tile's trees and rocks in groves: those of one shape in one `GROVE` square of the tile, each
 /// turned about its trunk and tinted by its place.
-fn groves_of(corner: [f64; 2], tile: &Tile) -> Vec<(u8, Vec<engine::Tree>)> {
+/// A tree in `felled` is left out while it lies as a log, and stands small while it grows back.
+fn groves_of(corner: [f64; 2], tile: &Tile, felled: &BTreeMap<u32, u8>) -> Vec<(u8, Vec<engine::Tree>)> {
     let mut groves: HashMap<(u8, i32, i32), Vec<engine::Tree>> = HashMap::new();
-    for tree in &tile.trees {
+    for (index, tree) in tile.trees.iter().enumerate() {
+        let grown = match felled.get(&(index as u32)) {
+            None | Some(&GROWN_WHOLE) => 1.0,
+            Some(&GROWN_YOUNG) => TREE_YOUNG_SCALE,
+            Some(&GROWN_SAPLING) => TREE_SAPLING_SCALE,
+            Some(_) => continue,
+        };
         let [x, z] = metres(&[tree.x, tree.z]);
         let square = |v: f64, from: f64| ((v - from) / GROVE).floor() as i32;
         let [turn, tint] = tree_chance(tree.x, tree.z);
@@ -700,8 +798,8 @@ fn groves_of(corner: [f64; 2], tile: &Tile) -> Vec<(u8, Vec<engine::Tree>)> {
         groves.entry((crate::trees::shape_of(tree.kind, carving), square(x, corner[0]), square(z, corner[1]))).or_default().push(engine::Tree {
             position: [x as f32, tree.base as f32 / 100.0 - sunk, z as f32],
             turn_cos: cos,
-            crown: tree.crown as f32 / 100.0,
-            height: tree.height as f32 / 100.0,
+            crown: tree.crown as f32 / 100.0 * grown,
+            height: tree.height as f32 / 100.0 * grown,
             tint: tint * 2.0 - 1.0,
             turn_sin: sin,
         });
@@ -717,6 +815,9 @@ struct Worker {
     refs: HashMap<(u16, u16), TileRef>,
     source: Source,
     held: HashMap<(u16, u16), Arc<Loaded>>,
+    /// The buildings blasts have cut into, by tile and index, each as its holes are cut into it;
+    /// `None` for one that cannot be cut.
+    hurts: HashMap<(u16, u16, u32), Option<Hurt>>,
 }
 
 impl Worker {
@@ -730,7 +831,7 @@ impl Worker {
         let tile: Tile = rmp_decode(&bytes).with_context(|| format!("decoding {}", tile_ref.path()))?;
         let count = self.grid.side * self.grid.side;
         let heights = if tile.ground.len() == count { tile.ground.iter().map(|&h| h as f32 / 100.0).collect() } else { vec![0.0; count] };
-        let loaded = Arc::new(Loaded { tile, heights });
+        let loaded = Arc::new(Loaded { tile: Arc::new(tile), heights });
         self.held.insert(key, loaded.clone());
         Ok(Some(loaded))
     }
@@ -740,8 +841,14 @@ impl Worker {
         let grid = self.grid;
         // Tiles far from this one are dropped: the player has moved on.
         self.held.retain(|&(col, row), _| col.abs_diff(key.0) <= 6 && row.abs_diff(key.1) <= 6);
+        self.hurts.retain(|&(col, row, _), _| col.abs_diff(key.0) <= 6 && row.abs_diff(key.1) <= 6);
         let loaded = self.load(key)?.context("a tile the manifest does not list")?;
         let corner = grid.corner(key.0, key.1);
+        // Where craters have been, the tile is made from its ground as they left it.
+        let loaded = match job.dents.ground(key.0, key.1, &grid.patch(key.0, key.1), &loaded.tile.ground, (CRATER_MAX_DEPTH * 100.0) as i32) {
+            Some(dug) => Arc::new(Loaded { tile: loaded.tile.clone(), heights: dug.iter().map(|&h| h as f32 / 100.0).collect() }),
+            None => loaded,
+        };
         let terrain = job.level.map(|level| (level, terrain_of(&grid, corner, &loaded.heights, level)));
         // The ground's tone and what lies on it look past the tile's edge, into the tiles round it.
         let mut round = Vec::new();
@@ -761,16 +868,35 @@ impl Worker {
             })
             .collect();
         let around = Around { half_extent: grid.half, tile_size: grid.size, grounds };
-        let ground = job.ground.then(|| ground_of(&grid, corner, &loaded, &around));
+        let ground = job.ground.then(|| ground_of(&grid, corner, &loaded, &around, &job.dents.scars(key.0, key.1, &grid.patch(key.0, key.1))));
         let ribbons = job.ribbons.then(|| draped_of(&grid, corner, &loaded, &around));
         let water = job.water.then(|| water_of(&grid, corner, &loaded, &around));
         // The salt the browser picks a tile's colours with (`tileSalt`), so both clients paint a house alike.
         let salt = i32::from(key.0) * 31 + i32::from(key.1) * 17;
-        let houses = (job.shells || job.whole).then(|| Houses::of(&loaded.tile));
-        let shells = houses.as_ref().filter(|_| job.shells).map(|houses| houses.shells(corner, salt, grid.winter));
-        let whole = houses.as_ref().filter(|_| job.whole).map(|houses| houses.whole(corner, salt, grid.winter));
-        let trees = job.trees.then(|| groves_of(corner, &loaded.tile));
-        Ok(Prepared { key, terrain, ground, shells, whole, ribbons, water, trees })
+        let damage = &job.damage;
+        let houses = (job.shells || job.whole || !job.hurt.is_empty()).then(|| Houses::of(&loaded.tile));
+        let shells = houses.as_ref().filter(|_| job.shells).map(|houses| houses.shells(corner, salt, &damage.razed, grid.winter));
+        // A building with holes in it is drawn by itself, so the tile's mesh is made without it.
+        if let Some(houses) = &houses {
+            for &index in damage.carved.keys() {
+                self.hurts.entry((key.0, key.1, index)).or_insert_with(|| houses.hurt(&loaded.tile, index as usize));
+            }
+        }
+        let apart = |index: u32| damage.razed.contains(&index) || (damage.carved.contains_key(&index) && self.hurts.get(&(key.0, key.1, index)).is_some_and(Option::is_some));
+        let whole = houses.as_ref().filter(|_| job.whole).map(|houses| {
+            let gone: Vec<bool> = (0..houses.buildings.len() as u32).map(apart).collect();
+            houses.whole(corner, salt, &gone, grid.winter)
+        });
+        let hurt = houses.as_ref().map_or_else(Vec::new, |houses| {
+            let drawn = |index: u32| {
+                let removed = damage.carved.get(&index).filter(|_| !damage.razed.contains(&index))?;
+                let hurt = self.hurts.get(&(key.0, key.1, index))?.as_ref()?;
+                houses.fractured(hurt, index as usize, removed, corner, salt, grid.winter)
+            };
+            job.hurt.iter().map(|&index| (index, drawn(index))).collect()
+        });
+        let trees = job.trees.then(|| groves_of(corner, &loaded.tile, &damage.felled));
+        Ok(Prepared { key, terrain, ground, shells, whole, ribbons, water, trees, hurt })
     }
 }
 
@@ -794,6 +920,22 @@ struct Drawn {
     ribbons: Option<Option<MeshId>>,
     water: Option<Option<MeshId>>,
     trees: Option<Vec<GroveId>>,
+    /// The buildings with holes in them, each drawn by itself beside the whole ones.
+    hurt: HashMap<u32, MeshId>,
+    /// What has been hit since it was drawn, and is to be made again.
+    stale: Stale,
+}
+
+/// What of a drawn tile no longer shows what is gone from it.
+#[derive(Default)]
+struct Stale {
+    /// Its ground has moved: its terrain and what is draped on it.
+    ground: bool,
+    trees: bool,
+    shells: bool,
+    whole: bool,
+    /// The buildings whose holes have grown.
+    hurt: BTreeSet<u32>,
 }
 
 /// Keeps the tiles round the player in the engine.
@@ -804,6 +946,10 @@ pub struct Streamer {
     done: Receiver<Result<Prepared>>,
     asked: HashSet<(u16, u16)>,
     drawn: HashMap<(u16, u16), Drawn>,
+    /// What the server has said is gone, by tile.
+    damage: HashMap<(u16, u16), Arc<Damage>>,
+    /// What craters have done to the ground.
+    dents: Arc<Dents>,
 }
 
 impl Streamer {
@@ -812,7 +958,7 @@ impl Streamer {
         let grid = Grid::of(manifest);
         let (jobs, asked) = channel::<Job>();
         let (finished, done) = channel();
-        let mut worker = Worker { grid, refs: manifest.tiles.iter().map(|t| ((t.col, t.row), *t)).collect(), source, held: HashMap::new() };
+        let mut worker = Worker { grid, refs: manifest.tiles.iter().map(|t| ((t.col, t.row), *t)).collect(), source, held: HashMap::new(), hurts: HashMap::new() };
         std::thread::Builder::new()
             .name("tiles".into())
             .spawn(move || {
@@ -823,7 +969,90 @@ impl Streamer {
                 }
             })
             .expect("a thread for the tiles");
-        Self { grid, tiles: manifest.tiles.clone(), jobs, done, asked: HashSet::new(), drawn: HashMap::new() }
+        Self { grid, tiles: manifest.tiles.clone(), jobs, done, asked: HashSet::new(), drawn: HashMap::new(), damage: HashMap::new(), dents: Arc::default() }
+    }
+
+    /// What is gone from tile `(col, row)`, to be changed, and what is drawn of the tile, to be marked.
+    fn hit(&mut self, col: u16, row: u16) -> (&mut Damage, Option<&mut Stale>) {
+        (Arc::make_mut(self.damage.entry((col, row)).or_default()), self.drawn.get_mut(&(col, row)).map(|drawn| &mut drawn.stale))
+    }
+
+    /// Tree `index` of tile `(col, row)` has been felled, or has grown back to `stage` (`GROWN_*`):
+    /// it is drawn so from the next time the worker has made the tile's trees.
+    pub fn fell(&mut self, col: u16, row: u16, index: u32, stage: u8) {
+        let (damage, stale) = self.hit(col, row);
+        if stage == GROWN_WHOLE {
+            damage.felled.remove(&index);
+        } else {
+            damage.felled.insert(index, stage);
+        }
+        if let Some(stale) = stale {
+            stale.trees = true;
+        }
+    }
+
+    /// Building `index` of tile `(col, row)` has come down: it is no longer drawn.
+    pub fn raze(&mut self, col: u16, row: u16, index: u32) {
+        let (damage, stale) = self.hit(col, row);
+        damage.razed.insert(index);
+        if let Some(stale) = stale {
+            stale.shells = true;
+            stale.whole = true;
+        }
+    }
+
+    /// A blast took `cells` out of building `index` of tile `(col, row)`, on top of those already
+    /// gone: it is drawn with the holes they leave.
+    pub fn carve(&mut self, col: u16, row: u16, index: u32, cells: impl IntoIterator<Item = u32>) {
+        let (damage, stale) = self.hit(col, row);
+        let first = !damage.carved.contains_key(&index);
+        damage.carved.entry(index).or_default().extend(cells);
+        if let Some(stale) = stale {
+            // The first hole takes the building out of the tile's own mesh.
+            stale.whole |= first;
+            stale.hurt.insert(index);
+        }
+    }
+
+    /// A blast has just dug `bowl` into the ground: the tiles it reaches are drawn with it.
+    pub fn crater(&mut self, bowl: Bowl) {
+        Arc::make_mut(&mut self.dents).crater(bowl);
+        let grid = self.grid;
+        for (&(col, row), drawn) in &mut self.drawn {
+            drawn.stale.ground |= grid.patch(col, row).reached_by(&bowl);
+        }
+    }
+
+    /// Tile `(col, row)`'s ground as craters left it before this session: `runs` is its difference
+    /// from its file (`DugTile`).
+    pub fn dug(&mut self, col: u16, row: u16, runs: Vec<i32>) {
+        Arc::make_mut(&mut self.dents).dug(col, row, runs);
+        if let Some(drawn) = self.drawn.get_mut(&(col, row)) {
+            drawn.stale.ground = true;
+        }
+    }
+
+    /// Tile `(col, row)`'s craters have healed: its ground is its file's again.
+    pub fn healed(&mut self, col: u16, row: u16) {
+        Arc::make_mut(&mut self.dents).healed(col, row);
+        if let Some(drawn) = self.drawn.get_mut(&(col, row)) {
+            drawn.stale.ground = true;
+        }
+    }
+
+    /// Forgets everything said to be gone, for a new session whose server will say it all again.
+    pub fn forget(&mut self) {
+        if !self.dents.is_empty() {
+            self.dents = Arc::default();
+            for drawn in self.drawn.values_mut() {
+                drawn.stale.ground = true;
+            }
+        }
+        for (key, damage) in self.damage.drain() {
+            if let Some(drawn) = self.drawn.get_mut(&key) {
+                drawn.stale = Stale { ground: drawn.stale.ground, trees: !damage.felled.is_empty(), shells: !damage.razed.is_empty(), whole: !damage.razed.is_empty() || !damage.carved.is_empty(), hurt: BTreeSet::new() };
+            }
+        }
     }
 
     /// The tiles the worker is making now.
@@ -862,6 +1091,9 @@ impl Streamer {
                 if let Some(glass) = tile.glass.take() {
                     engine.remove(glass);
                 }
+                for (_, hurt) in tile.hurt.drain() {
+                    engine.remove(hurt);
+                }
                 if let Some(Some(shells)) = tile.shells {
                     engine.set_role(shells, Role::BOTH);
                 }
@@ -889,7 +1121,7 @@ impl Streamer {
             if distance <= TERRAIN_RADIUS + KEEP {
                 return true;
             }
-            for mesh in tile.terrain.take().map(|(_, mesh)| mesh).into_iter().chain(tile.shells.take().flatten()).chain(tile.whole.take().flatten()).chain(tile.glass.take()).chain(tile.ribbons.take().flatten()).chain(tile.water.take().flatten()) {
+            for mesh in tile.terrain.take().map(|(_, mesh)| mesh).into_iter().chain(tile.shells.take().flatten()).chain(tile.whole.take().flatten()).chain(tile.glass.take()).chain(tile.ribbons.take().flatten()).chain(tile.water.take().flatten()).chain(tile.hurt.drain().map(|(_, hurt)| hurt)) {
                 engine.remove(mesh);
             }
             if let Some(layer) = tile.layer.take() {
@@ -913,16 +1145,25 @@ impl Streamer {
                 // Finer at once; coarser only once it is well past the line.
                 Some((now, _)) if level < now => Some(level),
                 Some((now, _)) if level > now && distance > LEVELS[now] + KEEP => Some(level),
+                // As fine as it is, from the ground a crater has moved.
+                Some((now, _)) if drawn.is_some_and(|d| d.stale.ground) => Some(now),
                 Some(_) => None,
             };
-            let ground = drawn.is_none_or(|d| d.layer.is_none());
-            let shells = distance < BUILDINGS_RADIUS && drawn.is_none_or(|d| d.shells.is_none());
-            let whole = distance < WHOLE_RADIUS && drawn.is_none_or(|d| d.whole.is_none());
-            let ribbons = distance < RIBBONS_RADIUS && drawn.is_none_or(|d| d.ribbons.is_none());
+            let ground = drawn.is_none_or(|d| d.layer.is_none() || d.stale.ground);
+            let shells = distance < BUILDINGS_RADIUS && drawn.is_none_or(|d| d.shells.is_none() || d.stale.shells);
+            let whole = distance < WHOLE_RADIUS && drawn.is_none_or(|d| d.whole.is_none() || d.stale.whole);
+            let ribbons = distance < RIBBONS_RADIUS && drawn.is_none_or(|d| d.ribbons.is_none() || d.stale.ground);
             let water = distance < WATER_RADIUS && drawn.is_none_or(|d| d.water.is_none());
-            let trees = distance < TREES_RADIUS && drawn.is_none_or(|d| d.trees.is_none());
-            if level.is_some() || ground || shells || whole || ribbons || water || trees {
-                missing.push((distance, Job { tile: *tile, level, ground, shells, whole, ribbons, water, trees }));
+            let trees = distance < TREES_RADIUS && drawn.is_none_or(|d| d.trees.is_none() || d.stale.trees);
+            // Made with the whole buildings, every building with holes; after that, those hit again.
+            let damage = self.damage.get(&key).cloned().unwrap_or_default();
+            let hurt: Vec<u32> = match drawn {
+                _ if whole => damage.carved.keys().copied().collect(),
+                Some(d) if d.whole.is_some() => d.stale.hurt.iter().copied().collect(),
+                _ => Vec::new(),
+            };
+            if level.is_some() || ground || shells || whole || ribbons || water || trees || !hurt.is_empty() {
+                missing.push((distance, Job { tile: *tile, level, ground, shells, whole, ribbons, water, trees, hurt, damage, dents: self.dents.clone() }));
             }
         }
         missing.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -932,6 +1173,14 @@ impl Streamer {
                 break;
             }
             self.asked.insert((job.tile.col, job.tile.row));
+            // What the job makes is made with everything gone so far.
+            if let Some(drawn) = self.drawn.get_mut(&(job.tile.col, job.tile.row)) {
+                drawn.stale.ground &= job.level.is_none();
+                drawn.stale.trees &= !job.trees;
+                drawn.stale.shells &= !job.shells;
+                drawn.stale.whole &= !job.whole;
+                drawn.stale.hurt.retain(|index| !job.hurt.contains(index));
+            }
             self.jobs.send(job).ok().context("the tile worker has gone")?;
         }
         Ok(settled)
@@ -942,9 +1191,13 @@ impl Streamer {
         let [x0, z0] = self.grid.corner(prepared.key.0, prepared.key.1);
         let origin = [x0, 0.0, z0];
         let tile = self.drawn.entry(prepared.key).or_default();
+        // A layer is laid anew only with the terrain that is drawn with it.
         if let Some(texels) = prepared.ground
-            && tile.layer.is_none()
+            && (tile.layer.is_none() || prepared.terrain.is_some())
         {
+            if let Some(old) = tile.layer.take() {
+                engine.remove_ground(old);
+            }
             tile.layer = Some(engine.add_ground(&texels)?);
         }
         if let (Some((level, mesh)), Some(layer)) = (prepared.terrain, tile.layer) {
@@ -953,18 +1206,20 @@ impl Streamer {
             }
             tile.terrain = Some((level, engine.add(Kind::Terrain { layer }, Role::BOTH, &mesh, origin)?));
         }
-        if let Some(shells) = prepared.shells
-            && tile.shells.is_none()
-        {
+        if let Some(shells) = prepared.shells {
+            if let Some(Some(old)) = tile.shells.take() {
+                engine.remove(old);
+            }
             let role = if matches!(tile.whole, Some(Some(_))) { Role::SHADOW } else { Role::BOTH };
             tile.shells = Some(match shells {
                 Some(mesh) => Some(engine.add(Kind::Buildings, role, &mesh, origin)?),
                 None => None,
             });
         }
-        if let Some(whole) = prepared.whole
-            && tile.whole.is_none()
-        {
+        if let Some(whole) = prepared.whole {
+            for old in tile.whole.take().flatten().into_iter().chain(tile.glass.take()).chain(tile.hurt.drain().map(|(_, hurt)| hurt)) {
+                engine.remove(old);
+            }
             tile.whole = Some(match whole {
                 Some((mesh, glass)) => {
                     if let Some(glass) = glass {
@@ -978,9 +1233,19 @@ impl Streamer {
                 engine.set_role(shells, Role::SHADOW);
             }
         }
-        if let Some(groves) = prepared.trees
-            && tile.trees.is_none()
-        {
+        // A building's holes are drawn only beside the whole buildings it was taken out of.
+        for (index, mesh) in prepared.hurt {
+            if let Some(old) = tile.hurt.remove(&index) {
+                engine.remove(old);
+            }
+            if let (Some(mesh), Some(_)) = (mesh, tile.whole) {
+                tile.hurt.insert(index, engine.add(Kind::Buildings, Role::EYES, &mesh, origin)?);
+            }
+        }
+        if let Some(groves) = prepared.trees {
+            for grove in tile.trees.take().into_iter().flatten() {
+                engine.remove_grove(grove);
+            }
             let mut held = Vec::new();
             for (kind, trees) in groves {
                 held.extend(engine.add_grove(kind, &trees)?);
@@ -988,9 +1253,10 @@ impl Streamer {
             tile.trees = Some(held);
         }
         for (made, held, kind) in [(prepared.ribbons, &mut tile.ribbons, Kind::Ribbons), (prepared.water, &mut tile.water, Kind::Water)] {
-            if let Some(made) = made
-                && held.is_none()
-            {
+            if let Some(made) = made {
+                if let Some(Some(old)) = held.take() {
+                    engine.remove(old);
+                }
                 *held = Some(match made {
                     Some(mesh) => Some(engine.add(kind, Role::EYES, &mesh, origin)?),
                     None => None,
@@ -1004,6 +1270,63 @@ impl Streamer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tile of the fixture world, its buildings, and the first of them a blast can cut holes in.
+    fn cut_house() -> (Tile, Houses, usize) {
+        for name in ["0_0", "0_1"] {
+            let bytes = std::fs::read(format!("{}/../../fixtures/world/tiles/{name}.msgpack", env!("CARGO_MANIFEST_DIR"))).expect("the fixture world's tile");
+            let tile = Tile::decode(&bytes).expect("a tile");
+            let houses = Houses::of(&tile);
+            if let Some(index) = (0..tile.buildings.len()).find(|&index| houses.hurt(&tile, index).is_some()) {
+                return (tile, houses, index);
+            }
+        }
+        panic!("the fixture world has no building that can be cut");
+    }
+
+    #[test]
+    fn a_blasted_building_is_drawn_with_a_hole_where_its_cells_went_and_left_out_of_the_tiles_own_mesh() {
+        let (tile, houses, index) = cut_house();
+        let hurt = houses.hurt(&tile, index).unwrap();
+        let shell = shared::carve::Shell::from_cells(&tile.buildings[index].cells).unwrap();
+        // A blast in the middle of one of its cells.
+        let struck = shell.solid_cells()[shell.solid_count() / 2];
+        let at = shell.centre(struck);
+        let mut removed = shell.untouched();
+        let cut = shell.blast(&mut removed, at, 150);
+        assert!(!cut.is_empty());
+        let gone: BTreeSet<u32> = (0..removed.len() as u32).filter(|&cell| removed[cell as usize]).collect();
+        let whole = houses.fractured(&hurt, index, &BTreeSet::new(), [0.0, 0.0], 0, false).unwrap();
+        let holed = houses.fractured(&hurt, index, &gone, [0.0, 0.0], 0, false).unwrap();
+        // Nothing is drawn in the middle of the cell the blast landed in, where the whole building has its wall.
+        let near = |mesh: &MeshData| {
+            mesh.vertices.chunks_exact(3).filter(|corners| {
+                let middle: [f32; 3] = std::array::from_fn(|k| (corners[0].position[k] + corners[1].position[k] + corners[2].position[k]) / 3.0);
+                (0..3).all(|k| (middle[k] - at[k] as f32 / 100.0).abs() < 0.3)
+            }).count()
+        };
+        assert_eq!(near(&holed), 0);
+        assert_ne!(holed.vertices.len(), whole.vertices.len());
+        // The tile's own mesh loses the building.
+        let mut apart = vec![false; tile.buildings.len()];
+        let (all, _) = houses.whole([0.0, 0.0], 0, &apart, false).unwrap();
+        apart[index] = true;
+        let rest = houses.whole([0.0, 0.0], 0, &apart, false).map_or(0, |(mesh, _)| mesh.vertices.len());
+        assert!(rest < all.vertices.len());
+        let shells = |razed: &BTreeSet<u32>| houses.shells([0.0, 0.0], 0, razed, false).map_or(0, |mesh| mesh.vertices.len());
+        assert!(shells(&BTreeSet::from([index as u32])) < shells(&BTreeSet::new()));
+    }
+
+    #[test]
+    fn a_felled_tree_is_not_drawn_and_one_growing_back_stands_small() {
+        let (tile, _, _) = cut_house();
+        let count = |felled: &BTreeMap<u32, u8>| groves_of([0.0, 0.0], &tile, felled).iter().map(|(_, trees)| trees.len()).sum::<usize>();
+        let heights = |felled: &BTreeMap<u32, u8>| groves_of([0.0, 0.0], &tile, felled).iter().flat_map(|(_, trees)| trees.iter().map(|tree| tree.height)).sum::<f32>();
+        assert!(count(&BTreeMap::new()) > 0, "the fixture tile has trees");
+        assert_eq!(count(&BTreeMap::from([(0, shared::consts::GROWN_LOG)])), count(&BTreeMap::new()) - 1);
+        assert_eq!(count(&BTreeMap::from([(0, GROWN_YOUNG)])), count(&BTreeMap::new()));
+        assert!(heights(&BTreeMap::from([(0, GROWN_YOUNG)])) < heights(&BTreeMap::new()));
+    }
 
     /// A grid of 9 samples a side, 4 m apart.
     fn grid() -> Grid {

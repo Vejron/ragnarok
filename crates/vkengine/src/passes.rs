@@ -1,6 +1,7 @@
 //! The engine's render passes and how its pipelines are made.
 
 use crate::arena::Vertex;
+use crate::engine::FigureVertex;
 use crate::gpu::{VIEWS, made};
 use anyhow::Result;
 use ash::vk;
@@ -132,13 +133,26 @@ pub struct Pipeline<'a> {
     pub samples: vk::SampleCountFlags,
     /// Whether it reads the arena's vertices; the sky makes its own triangle.
     pub meshes: bool,
+    /// Whether those vertices are a figure's, each with the joints it follows.
+    pub skinned: bool,
     pub cull: vk::CullModeFlags,
     pub depth_write: bool,
     pub depth_compare: vk::CompareOp,
     /// The depth bias a shadow caster is drawn with: constant, and by its slope.
     pub bias: Option<(f32, f32)>,
-    /// Whether what it draws is laid over what is there by its alpha, as water is.
-    pub blend: bool,
+    pub blend: Blend,
+}
+
+/// How what a pipeline draws meets what is there already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blend {
+    /// It replaces it.
+    Solid,
+    /// It is laid over it by its alpha, as water is.
+    Over,
+    /// Its colour comes multiplied by its alpha already and is added to what its alpha leaves of
+    /// what is there: the particles, where smoke (some alpha) and light (none) are one draw.
+    Multiplied,
 }
 
 impl Pipeline<'_> {
@@ -154,20 +168,24 @@ impl Pipeline<'_> {
         if let (Some(module), Some((_, name))) = (fragment_module, self.fragment) {
             stages.push(vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(module).name(name));
         }
-        let bindings = [vk::VertexInputBindingDescription { binding: 0, stride: size_of::<Vertex>() as u32, input_rate: vk::VertexInputRate::VERTEX }];
+        let stride = if self.skinned { size_of::<FigureVertex>() } else { size_of::<Vertex>() } as u32;
+        let bindings = [vk::VertexInputBindingDescription { binding: 0, stride, input_rate: vk::VertexInputRate::VERTEX }];
         let attributes = [
             vk::VertexInputAttributeDescription { location: 0, binding: 0, format: vk::Format::R32G32B32_SFLOAT, offset: 0 },
             vk::VertexInputAttributeDescription { location: 1, binding: 0, format: vk::Format::R8G8B8A8_SNORM, offset: 12 },
             vk::VertexInputAttributeDescription { location: 2, binding: 0, format: vk::Format::R8G8B8A8_UNORM, offset: 16 },
+            vk::VertexInputAttributeDescription { location: 3, binding: 0, format: vk::Format::R8G8B8A8_UINT, offset: 20 },
+            vk::VertexInputAttributeDescription { location: 4, binding: 0, format: vk::Format::R8G8B8A8_UNORM, offset: 24 },
         ];
+        let attributes = &attributes[..if self.skinned { 5 } else { 3 }];
         let mut vertices = vk::PipelineVertexInputStateCreateInfo::default();
         if self.meshes {
-            vertices = vertices.vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(&attributes);
+            vertices = vertices.vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(attributes);
         }
         let blend = [vk::PipelineColorBlendAttachmentState::default()
             .color_write_mask(vk::ColorComponentFlags::RGBA)
-            .blend_enable(self.blend)
-            .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
+            .blend_enable(self.blend != Blend::Solid)
+            .src_color_blend_factor(if self.blend == Blend::Multiplied { vk::BlendFactor::ONE } else { vk::BlendFactor::SRC_ALPHA })
             .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
             .color_blend_op(vk::BlendOp::ADD)
             .src_alpha_blend_factor(vk::BlendFactor::ONE)

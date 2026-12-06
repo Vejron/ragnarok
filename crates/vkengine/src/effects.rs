@@ -1,0 +1,405 @@
+//! What a blast, a gun's muzzle, a round that lands and a rocket's motor throw out, as particles:
+//! the browser's `explosion.ts`, `gunfire.ts` and `trails.ts`, with fewer and cheaper layers. The
+//! headset pays for every pixel of smoke laid over another, so a layer has about two thirds of the
+//! browser's particles, and a crowded pool thins what is added to it.
+
+use crate::particles::{Particle, Pool, Shape};
+use std::f32::consts::TAU;
+
+/// How much of each layer a kind of blast has; 1 is a grenade's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blast {
+    /// Fireball and flame.
+    pub fire: f32,
+    /// Sparks and embers thrown out.
+    pub sparks: f32,
+    /// The smoke that rises and stands after the fire.
+    pub smoke: f32,
+    /// Dirt thrown up, and the ring of dust along the ground.
+    pub dirt: f32,
+}
+
+impl Blast {
+    pub const GRENADE: Self = Self { fire: 1.0, sparks: 1.0, smoke: 1.0, dirt: 0.8 };
+    pub const ROCKET: Self = Self { fire: 1.0, sparks: 1.2, smoke: 1.2, dirt: 1.0 };
+    pub const SHELL: Self = Self { fire: 1.3, sparks: 1.3, smoke: 1.5, dirt: 1.6 };
+    /// An autocannon's small rounds, several a second: sparks and a puff of earth.
+    pub const CANNON: Self = Self { fire: 0.5, sparks: 1.4, smoke: 0.5, dirt: 0.45 };
+    pub const BOMB: Self = Self { fire: 1.5, sparks: 1.4, smoke: 1.8, dirt: 1.8 };
+}
+
+/// The colour of bare earth thrown up, where nothing says what the ground is.
+pub const EARTH: u32 = 0x5a4a30;
+
+/// A glow is this many times as wide as the light it is round, but reaches no more than
+/// `HALO_REACH` metres past it; it is this bright against its light, and lasts this many times as
+/// long, so that a flash dies away and does not blink (`halo` in the browser's `particles.ts`).
+const HALO_SPREAD: f32 = 4.0;
+const HALO_REACH: f32 = 3.5;
+const HALO_STRENGTH: f32 = 0.16;
+const HALO_LINGER: f32 = 1.6;
+
+/// The share of what is asked for that is added to a pool holding `alive` particles.
+fn room(alive: usize) -> f32 {
+    match alive {
+        0..1500 => 1.0,
+        1500..2500 => 0.65,
+        _ => 0.4,
+    }
+}
+
+/// `position` moved by `by`, metres.
+fn moved(position: [f64; 3], by: [f32; 3]) -> [f64; 3] {
+    std::array::from_fn(|k| position[k] + f64::from(by[k]))
+}
+
+/// The glow round a light `size` metres across at `at`, of that `colour` and `glow`, gone in
+/// `life` seconds.
+pub fn halo(pool: &mut Pool, at: [f64; 3], size: f32, life: f32, colour: u32, glow: f32) {
+    let across = (size * HALO_SPREAD).min(size + HALO_REACH * 2.0);
+    let born = Particle { position: at, life: life * HALO_LINGER, size: [across * 0.8, across], colour, colour_end: colour, glow: glow * HALO_STRENGTH, added: true, shape: Shape::Glare, ..Particle::PLAIN };
+    pool.spawn(&born);
+}
+
+/// A blast of `radius` metres at `at`, on ground of the colour `earth`: a fireball, sparks and
+/// embers on arcs, a ring of dust along the ground, dirt thrown up, and smoke that stands after
+/// the fire is gone.
+pub fn blast(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, earth: u32) {
+    let budget = room(pool.alive());
+    let count = |n: f32, weight: f32| ((n * weight * budget).round() as usize).max(1);
+    let scale = radius / 5.0;
+    let root = scale.sqrt();
+
+    // The fireball: fat billows that swell fast and float up, cooling from yellow-white to a dark
+    // ember red, with a white-hot heart and a glow round it for as long as it burns.
+    halo(pool, moved(at, [0.0, radius * 0.3, 0.0]), radius * 1.2, 0.6, 0xff8a2a, 5.0 * profile.fire.min(1.5));
+    for i in 0..count(9.0, profile.fire) {
+        let (heading, out) = (pool.roll(0.0, TAU), pool.roll(0.0, radius * 0.5));
+        let (x, z) = (heading.cos() * out, heading.sin() * out);
+        let born = Particle {
+            position: moved(at, [x * 0.4, pool.roll(0.0, 0.5), z * 0.4]),
+            velocity: [x * 1.2, pool.roll(1.5, 5.0) * scale, z * 1.2],
+            life: pool.roll(0.5, 0.95),
+            size: [radius * 0.3, radius * pool.roll(0.9, 1.5)],
+            colour: [0xffeaa0, 0xffb347, 0xff8a2a][i % 3],
+            colour_end: 0x5a1a05,
+            glow: 1.7,
+            shape: Shape::Puff,
+            spin: pool.roll(-2.0, 2.0),
+            alpha: 0.95,
+            gravity: -3.0,
+            drag: 2.5,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    for i in 0..count(5.0, profile.fire) {
+        let born = Particle {
+            position: at,
+            velocity: [pool.roll(-1.0, 1.0) * radius * 0.6, pool.roll(0.5, 3.0) * scale, pool.roll(-1.0, 1.0) * radius * 0.6],
+            life: pool.roll(0.18, 0.4),
+            size: [radius * 0.45, radius * 0.9],
+            colour: [0xfff6d8, 0xffd27a][i % 2],
+            colour_end: 0xff9a30,
+            glow: 8.0,
+            added: true,
+            alpha: 0.9,
+            drag: 3.0,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+
+    // Sparks: fast, hot, falling in arcs; a third of them bounce off the ground and skitter.
+    for i in 0..count(22.0, profile.sparks) {
+        let (heading, speed, lift) = (pool.roll(0.0, TAU), pool.roll(6.0, 22.0) * root, pool.roll(0.2, 1.0));
+        let level = speed * (1.0 - lift * 0.5);
+        let born = Particle {
+            position: at,
+            velocity: [heading.cos() * level, speed * lift, heading.sin() * level],
+            life: pool.roll(0.4, 1.3),
+            size: [pool.roll(0.07, 0.13), 0.02],
+            colour: [0xffffff, 0xffe08a, 0xffa23a, 0xff6a1a][i % 4],
+            colour_end: 0xff3a05,
+            glow: 6.0,
+            added: true,
+            stretch: 0.045,
+            gravity: 9.8,
+            drag: 0.5,
+            floor: (i % 3 == 0).then_some(at[1]),
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    // A few embers that drift on the hot air instead of falling.
+    for _ in 0..count(4.0, profile.fire) {
+        let born = Particle {
+            position: moved(at, [pool.roll(-1.0, 1.0), pool.roll(0.0, 1.0), pool.roll(-1.0, 1.0)]),
+            velocity: [pool.roll(-2.0, 2.0), pool.roll(2.0, 6.0) * scale, pool.roll(-2.0, 2.0)],
+            life: pool.roll(1.2, 2.4),
+            size: [0.12, 0.03],
+            colour: 0xffb04a,
+            colour_end: 0xff2a00,
+            glow: 4.0,
+            added: true,
+            alpha: 0.9,
+            gravity: -0.6,
+            drag: 1.0,
+            turbulence: 0.6,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+
+    // The dust ring: low billows thrown out along the ground, of the ground's own colour.
+    let ring = count(9.0, profile.dirt);
+    for i in 0..ring {
+        let heading = i as f32 / ring as f32 * TAU + pool.roll(-0.2, 0.2);
+        let speed = pool.roll(4.0, 9.0) * root;
+        let born = Particle {
+            position: moved(at, [0.0, 0.3, 0.0]),
+            velocity: [heading.cos() * speed, pool.roll(0.2, 1.2), heading.sin() * speed],
+            life: pool.roll(1.2, 2.2),
+            size: [radius * 0.2, radius * pool.roll(0.5, 0.8)],
+            colour: earth,
+            colour_end: earth,
+            shape: Shape::Puff,
+            spin: pool.roll(-0.8, 0.8),
+            alpha: 0.5,
+            drag: 1.8,
+            gravity: -0.15,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    // Dirt thrown up and landing: small, hard, bouncing.
+    for i in 0..count(10.0, profile.dirt) {
+        let (heading, out) = (pool.roll(0.0, TAU), pool.roll(1.0, 7.0) * root);
+        let colour = if i % 3 == 0 { 0x4a3b28 } else { earth };
+        let born = Particle {
+            position: at,
+            velocity: [heading.cos() * out, pool.roll(5.0, 14.0) * root, heading.sin() * out],
+            life: pool.roll(1.5, 3.0),
+            size: [pool.roll(0.12, 0.28), 0.1],
+            colour,
+            colour_end: colour,
+            hold: true,
+            gravity: 9.8,
+            floor: Some(at[1]),
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+
+    // The smoke: dark, slow, standing well after the flash has gone; sooty while hot, greying as
+    // it spreads and cools.
+    for i in 0..count(7.0, profile.smoke) {
+        let born = Particle {
+            position: moved(at, [pool.roll(-1.0, 1.0) * scale, pool.roll(0.0, 1.5), pool.roll(-1.0, 1.0) * scale]),
+            velocity: [pool.roll(-0.8, 0.8), pool.roll(2.0, 4.5) * root, pool.roll(-0.8, 0.8)],
+            life: pool.roll(2.5, 4.5),
+            size: [radius * 0.4, radius * pool.roll(1.0, 1.5)],
+            colour: [0x3a3a3a, 0x2a2a2a][i % 2],
+            colour_end: 0x7a7a7a,
+            shape: Shape::Puff,
+            spin: pool.roll(-0.6, 0.6),
+            turbulence: 1.0,
+            wind: 1.0,
+            alpha: 0.6,
+            hold: true,
+            gravity: -0.8,
+            drag: 0.8,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+}
+
+/// A gun fires: a flash at its muzzle `at`, pointing `along` (a unit vector), a few sparks out of
+/// it, and a wisp of smoke.
+pub fn muzzle(pool: &mut Pool, at: [f64; 3], along: [f32; 3]) {
+    let ahead = |by: f32| moved(at, along.map(|c| c * by));
+    let born = Particle { position: ahead(0.1), velocity: along.map(|c| c * 4.0), life: 0.06, size: [0.16, 0.34], colour: 0xfff0c0, colour_end: 0xffa040, glow: 7.0, added: true, spin: 0.0, ..Particle::PLAIN };
+    pool.spawn(&born);
+    let born = Particle { position: ahead(0.3), velocity: along.map(|c| c * 9.0), life: 0.05, size: [0.1, 0.2], colour: 0xffd27a, colour_end: 0xff8a2a, glow: 5.0, added: true, stretch: 0.03, ..Particle::PLAIN };
+    pool.spawn(&born);
+    halo(pool, ahead(0.15), 0.3, 0.06, 0xffb060, 5.0);
+    for _ in 0..3 {
+        let speed = pool.roll(8.0, 20.0);
+        let spray: [f32; 3] = std::array::from_fn(|k| along[k] * speed + pool.roll(-3.0, 3.0));
+        let born = Particle { position: ahead(0.1), velocity: spray, life: pool.roll(0.08, 0.2), size: [0.03, 0.01], colour: 0xffe08a, colour_end: 0xff6a1a, glow: 5.0, added: true, stretch: 0.02, gravity: 9.8, drag: 3.0, ..Particle::PLAIN };
+        pool.spawn(&born);
+    }
+    let born = Particle {
+        position: ahead(0.2),
+        velocity: along.map(|c| c * 1.5),
+        life: pool.roll(0.5, 0.9),
+        size: [0.06, 0.3],
+        colour: 0xb8b8b8,
+        colour_end: 0x9a9a9a,
+        alpha: 0.25,
+        shape: Shape::Puff,
+        spin: pool.roll(-1.0, 1.0),
+        gravity: -0.5,
+        drag: 3.0,
+        turbulence: 0.2,
+        wind: 1.0,
+        ..Particle::PLAIN
+    };
+    pool.spawn(&born);
+}
+
+/// A round lands at `at`: a spark or two where it struck, chips thrown off, and a puff of dust.
+pub fn strike(pool: &mut Pool, at: [f64; 3]) {
+    let budget = room(pool.alive());
+    let born = Particle { position: at, life: 0.08, size: [0.1, 0.22], colour: 0xfff0c0, colour_end: 0xffa040, glow: 6.0, added: true, ..Particle::PLAIN };
+    pool.spawn(&born);
+    for _ in 0..(4.0 * budget).round() as usize {
+        let (heading, speed) = (pool.roll(0.0, TAU), pool.roll(2.0, 7.0));
+        let born = Particle {
+            position: at,
+            velocity: [heading.cos() * speed * 0.6, speed, heading.sin() * speed * 0.6],
+            life: pool.roll(0.15, 0.45),
+            size: [0.04, 0.012],
+            colour: 0xffe08a,
+            colour_end: 0xff5a10,
+            glow: 5.0,
+            added: true,
+            stretch: 0.03,
+            gravity: 9.8,
+            drag: 1.0,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    for _ in 0..(3.0 * budget).round() as usize {
+        let heading = pool.roll(0.0, TAU);
+        let born = Particle {
+            position: at,
+            velocity: [heading.cos() * pool.roll(0.2, 1.0), pool.roll(0.4, 1.4), heading.sin() * pool.roll(0.2, 1.0)],
+            life: pool.roll(0.6, 1.3),
+            size: [0.08, pool.roll(0.35, 0.6)],
+            colour: 0xb5a88c,
+            colour_end: 0x9a9080,
+            alpha: 0.4,
+            shape: Shape::Puff,
+            spin: pool.roll(-0.5, 0.5),
+            gravity: -0.15,
+            drag: 1.4,
+            turbulence: 0.3,
+            wind: 1.0,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+}
+
+/// A wall breaks at `at`, a hole about `radius` metres across: dust that billows out of it and hangs,
+/// and chips of it thrown out to fall.
+pub fn crumble(pool: &mut Pool, at: [f64; 3], radius: f32) {
+    let budget = room(pool.alive());
+    for _ in 0..((6.0 + radius * 4.0) * budget).round() as usize {
+        let (heading, out) = (pool.roll(0.0, TAU), pool.roll(0.0, radius));
+        let born = Particle {
+            position: moved(at, [heading.cos() * out * 0.5, pool.roll(-0.3, 0.6) * radius, heading.sin() * out * 0.5]),
+            velocity: [heading.cos() * pool.roll(0.5, 2.5), pool.roll(0.2, 1.6), heading.sin() * pool.roll(0.5, 2.5)],
+            life: pool.roll(2.0, 4.5),
+            size: [radius * 0.5, radius * pool.roll(1.4, 2.4)],
+            colour: 0xb9ae9a,
+            colour_end: 0x8f887c,
+            alpha: 0.5,
+            shape: Shape::Puff,
+            spin: pool.roll(-0.4, 0.4),
+            gravity: 0.1,
+            drag: 1.6,
+            turbulence: 0.4,
+            wind: 1.0,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    for _ in 0..((10.0 + radius * 6.0) * budget).round() as usize {
+        let (heading, speed) = (pool.roll(0.0, TAU), pool.roll(1.0, 6.0));
+        let born = Particle {
+            position: moved(at, [0.0, pool.roll(-0.3, 0.3) * radius, 0.0]),
+            velocity: [heading.cos() * speed, pool.roll(0.0, 5.0), heading.sin() * speed],
+            life: pool.roll(0.8, 1.8),
+            size: [pool.roll(0.06, 0.2), 0.05],
+            colour: 0x6f675c,
+            colour_end: 0x4c463f,
+            spin: pool.roll(-6.0, 6.0),
+            gravity: 9.8,
+            drag: 0.3,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+}
+
+/// A rocket's motor burns at `at` for a frame: its flame's light, and the smoke it leaves behind.
+/// `owed` is the rocket's own count of smoke not yet left, which `seconds` of flight add to.
+pub fn trail(pool: &mut Pool, at: [f64; 3], seconds: f32, owed: &mut f32) {
+    /// Puffs of smoke a second of flight leaves.
+    const RATE: f32 = 40.0;
+    let born = Particle { position: at, life: seconds.max(1.0 / 240.0) * 2.0, size: [0.5, 0.6], colour: 0xffd27a, colour_end: 0xff8a2a, glow: 6.0, added: true, shape: Shape::Glare, ..Particle::PLAIN };
+    pool.spawn(&born);
+    *owed += seconds * RATE * room(pool.alive());
+    while *owed >= 1.0 {
+        *owed -= 1.0;
+        let born = Particle {
+            position: moved(at, [pool.roll(-0.1, 0.1), pool.roll(-0.1, 0.1), pool.roll(-0.1, 0.1)]),
+            velocity: [pool.roll(-0.4, 0.4), pool.roll(-0.1, 0.5), pool.roll(-0.4, 0.4)],
+            life: pool.roll(1.2, 2.4),
+            size: [0.25, pool.roll(0.9, 1.5)],
+            colour: 0xd8d8d8,
+            colour_end: 0x9a9a9a,
+            alpha: 0.45,
+            hold: true,
+            shape: Shape::Puff,
+            spin: pool.roll(-0.6, 0.6),
+            gravity: -0.3,
+            drag: 1.0,
+            turbulence: 0.5,
+            wind: 1.0,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crowded_pool_takes_fewer_of_a_blasts_particles() {
+        let mut pool = Pool::default();
+        blast(&mut pool, [0.0; 3], 5.0, &Blast::GRENADE, EARTH);
+        let alone = pool.written().count();
+        assert!((40..90).contains(&alone), "a grenade's blast is some sixty particles: {alone}");
+        for _ in 0..2600 {
+            let born = Particle { life: 9.0, ..Particle::PLAIN };
+            pool.spawn(&born);
+        }
+        let mut drawn = Vec::new();
+        pool.order([0.0; 3], &mut drawn);
+        pool.written().count();
+        blast(&mut pool, [0.0; 3], 5.0, &Blast::GRENADE, EARTH);
+        let crowded = pool.written().count();
+        assert!(crowded * 2 < alone, "{crowded} against {alone}");
+    }
+
+    #[test]
+    fn a_rocket_leaves_as_much_smoke_a_second_whatever_the_frame_rate() {
+        let left = |frames: usize| {
+            let (mut pool, mut owed) = (Pool::default(), 0.0);
+            for _ in 0..frames {
+                trail(&mut pool, [0.0; 3], 1.0 / frames as f32, &mut owed);
+            }
+            // Each frame's flame is a particle too.
+            pool.written().count() - frames
+        };
+        assert_eq!(left(30), 40);
+        assert!((39..=40).contains(&left(90)), "{}", left(90));
+    }
+}

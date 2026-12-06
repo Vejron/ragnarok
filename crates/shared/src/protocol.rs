@@ -23,6 +23,8 @@ pub const C_HANDS: u8 = 3;
 pub const C_BYE: u8 = 4;
 /// A tap on the delivery phone (`Phone`).
 pub const C_PHONE: u8 = 5;
+/// Where a player in a headset holds their gun (`ClientAim`).
+pub const C_AIM: u8 = 6;
 
 /// Server → client tags.
 pub const S_WELCOME: u8 = 0;
@@ -408,6 +410,14 @@ messages! {
     /// piloting one, newest wins; a pilot who stops sending lets the arms hang.
     #[derive(Copy, Default, Eq)]
     [C_HANDS] ClientHands { lx: i16, ly: i16, lz: i16, rx: i16, ry: i16, rz: i16, flags: u8 }
+
+    /// Where a player on foot holds their gun in their own hands, as one in a headset does: the muzzle
+    /// from the middle of their capsule, centimetres along the world's axes, and the way the barrel
+    /// points, milliradians (`yaw` 0 faces -Z and grows to the left, + `pitch` is up). Sent every tick
+    /// while a gun is in hand, newest wins. A shot then leaves that muzzle along that barrel rather than
+    /// along the camera's line. A player who stops sending it aims by their look again.
+    #[derive(Copy, Default, Eq)]
+    [C_AIM] ClientAim { x: i16, y: i16, z: i16, yaw: i16, pitch: i16 }
 
     /// A tap on the delivery phone (DELIVERY.md): `action` is `PHONE_ACCEPT` to take job `job` off the
     /// board, `PHONE_CANCEL` to give it back before its parcel is fetched, or `PHONE_ORDER` to buy a

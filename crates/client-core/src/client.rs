@@ -5,8 +5,9 @@
 //! Times are seconds on the client's own monotonic clock, passed in, so a test can run it on its own.
 
 use crate::clock::{RttEstimator, ServerClock};
+use crate::drive::{Driven, Driver, Feet};
 use crate::health::{ConnectionHealth, Trouble};
-use crate::messages::{ServerMessage, encode_input, encode_ping};
+use crate::messages::{ServerMessage, encode_aim, encode_hands, encode_input, encode_ping};
 use crate::predict::Predictor;
 use crate::replica::Replica;
 use crate::session::{Incoming, Session};
@@ -14,10 +15,12 @@ use crate::world::World;
 use shared::consts::*;
 use shared::items::{aim_speed_scale, fills_hands, hotbar_index};
 use shared::protocol::*;
-use shared::quant::{from_cm, from_cm_i16, from_mrad, from_unit, to_axis, to_mrad};
+use shared::quant::{from_cm, from_cm_i16, from_mrad, to_axis, to_cm_i16, to_mrad, unpack_quat};
 use shared::replicated::Replicated;
+use shared::terrain::Bowl;
+use shared::vehicles::{Step, vehicle_def};
 use shared::world::ObjId;
-use sim::{Character, Obj};
+use sim::{CarMotion, Character, Hand, Obj};
 use std::collections::{BTreeMap, VecDeque};
 
 /// Seconds between pings.
@@ -25,11 +28,26 @@ const PING_EVERY: f64 = 1.0;
 /// Seconds between health checks.
 const CHECK_EVERY: f64 = 1.0;
 
+/// How many of the newest gun rounds are remembered, so one a later snapshot repeats is not told twice.
+const ROUNDS_KNOWN: usize = 256;
+
+/// A gun held in the player's own hands, as one in a headset holds it: where its muzzle is from the
+/// middle of their capsule, metres along the world's axes, and the way its barrel points (radians,
+/// yaw 0 faces -Z, + pitch is up).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Barrel {
+    pub muzzle: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
 /// What the player asks for this tick, in the game's own units: the stick axes (-1..=1), where they
-/// look (radians, yaw 0 faces -Z, + pitch is up), the `BUTTON_*` bits, the hotbar slot and a
-/// helicopter's collective (0..=255).
+/// look (radians, yaw 0 faces -Z, + pitch is up), the `BUTTON_*` bits, the hotbar slot, a
+/// helicopter's collective (0..=255), and the gun in their own hands if they hold one so (`Barrel`):
+/// with none they aim by their look.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Intent {
+    pub barrel: Option<Barrel>,
     pub strafe: f32,
     pub forward: f32,
     pub yaw: f32,
@@ -37,6 +55,8 @@ pub struct Intent {
     pub buttons: u32,
     pub slot: u8,
     pub collective: u8,
+    /// Where the pilot of a Titan wants its fists (`titan::fists_from_hands`).
+    pub hands: Option<ClientHands>,
 }
 
 /// Where the session stands.
@@ -63,6 +83,12 @@ pub struct Client {
     pub rtt: RttEstimator,
     pub health: ConnectionHealth,
     pub predictor: Predictor,
+    /// The vehicle the player drives, predicted while they are in its driver's seat.
+    pub driver: Driver,
+    /// The newest snapshot's word on the driven vehicle, not yet taken up: the input it
+    /// acknowledges, its tick and the vehicle. Driving the unacknowledged inputs again steps the
+    /// whole physics once each, so a backlog of snapshots is one such replay, not one each.
+    waiting: Option<(u32, u32, Driven)>,
     /// Our own entity, once welcomed.
     pub local_id: Option<u32>,
     /// Our own entity as the newest snapshot has it.
@@ -70,6 +96,18 @@ pub struct Client {
     pub status: Status,
     /// Messages for drawing and sound (kills, hits, craters…), oldest first, for the frame loop to take.
     pub events: Vec<ServerMessage>,
+    /// Sessions forgotten so far. When it has changed, everything earlier sessions said was gone
+    /// from the world is to be forgotten before `events` is read: the next catch-up says it again.
+    pub forgotten: u32,
+    /// The gun rounds fired since the frame loop last took them, each told once: where one left, how
+    /// fast and on which tick, to fly it from (`BulletSpawn`).
+    pub rounds: Vec<BulletSpawn>,
+    /// What went off since the frame loop last took them, oldest first (`ShotEvent`): where a round
+    /// ended, a blast, a crash. Each with the tick of the snapshot that told of it, which is when
+    /// it is to be seen.
+    pub shots: Vec<(u32, ShotEvent)>,
+    /// The ids of the newest rounds told.
+    known: VecDeque<u32>,
     seq: u32,
     recent: VecDeque<InputFrame>,
     last_ping: f64,
@@ -80,10 +118,9 @@ pub struct Client {
     tile: Option<(u16, u16)>,
 }
 
-/// A unit quaternion's `w` from its other three, `w >= 0`, as the wire leaves it out.
-fn quaternion(qx: i16, qy: i16, qz: i16) -> [f32; 4] {
-    let [x, y, z] = [qx, qy, qz].map(from_unit);
-    [x, y, z, (1.0 - x * x - y * y - z * z).max(0.0).sqrt()]
+/// A share of the whole as the wire carries it in a byte, 0..=255, as 0..=1.
+fn share(byte: u8) -> f32 {
+    f32::from(byte) / 255.0
 }
 
 impl Client {
@@ -97,10 +134,16 @@ impl Client {
             rtt: RttEstimator::default(),
             health: ConnectionHealth::default(),
             predictor: Predictor::new(Character::default()),
+            driver: Driver::default(),
+            waiting: None,
             local_id: None,
             own: None,
             status: Status::Joining,
             events: Vec::new(),
+            forgotten: 0,
+            rounds: Vec::new(),
+            shots: Vec::new(),
+            known: VecDeque::new(),
             seq: 0,
             recent: VecDeque::new(),
             last_ping: f64::NEG_INFINITY,
@@ -135,12 +178,17 @@ impl Client {
         self.rtt = RttEstimator::default();
         self.recent.clear();
         self.predictor.clear_pending();
+        self.waiting = None;
+        self.driver.leave(&mut self.world.physics);
+        self.driver.clear_pending();
         self.poses.clear();
         for id in self.world.physics.obstacle_ids() {
             self.world.physics.remove_obstacle(id);
         }
         // The next session's catch-up is everything there is to know.
         self.world.forget();
+        self.events.clear();
+        self.forgotten += 1;
         self.world.physics.refresh();
         self.tile = None;
         self.status = Status::Joining;
@@ -161,8 +209,9 @@ impl Client {
         hotbar.zip(hotbar_index(slot)).map_or(0, |(hotbar, i)| hotbar.slots[i].item)
     }
 
-    /// One tick of the player's intent: stepped here at once when on foot, and sent.
+    /// One tick of the player's intent: stepped here at once when on foot or at the wheel, and sent.
     pub fn tick(&mut self, intent: Intent, now: f64) {
+        self.settle(now);
         self.seq += 1;
         let view = if self.clock.synced() { (self.clock.tick_at(now) - self.clock.interp_delay()).floor().max(0.0) as u32 & 0xffff } else { 0 };
         let frame = InputFrame {
@@ -186,6 +235,8 @@ impl Client {
         } else {
             self.predictor.record(frame, tick, speed_scale, armed);
         }
+        self.driver.hands(&mut self.world.physics, intent.hands.map_or([Hand::default(); 2], |hands| Hand::asked(&hands)));
+        self.driver.apply(&mut self.world.physics, frame);
         if self.local_id.is_none() {
             return;
         }
@@ -196,6 +247,13 @@ impl Client {
         let frames: Vec<InputFrame> = self.recent.iter().copied().collect();
         let Some(session) = &self.session else { return };
         session.send(&encode_input(&frames, self.replica.baseline()));
+        if let Some(Barrel { muzzle, yaw, pitch }) = intent.barrel {
+            let [x, y, z] = muzzle.map(to_cm_i16);
+            session.send(&encode_aim(ClientAim { x, y, z, yaw: to_mrad(yaw), pitch: to_mrad(pitch), ..ClientAim::default() }));
+        }
+        if let Some(hands) = intent.hands {
+            session.send(&encode_hands(hands));
+        }
         self.health.sent(frame.seq, now);
         if now - self.last_ping >= PING_EVERY {
             self.last_ping = now;
@@ -221,6 +279,7 @@ impl Client {
                 }
             }
         }
+        self.settle(now);
         if matches!(self.status, Status::Joining | Status::Playing) && now - self.last_check >= CHECK_EVERY {
             self.last_check = now;
             if let Some(trouble) = self.health.check(now) {
@@ -243,6 +302,7 @@ impl Client {
                 } else {
                     // Inputs made before joining were never sent: they must not be stepped again.
                     self.predictor.clear_pending();
+                    self.driver.clear_pending();
                     self.recent.clear();
                     self.local_id = Some(welcome.id);
                     self.replica.reset();
@@ -271,12 +331,42 @@ impl Client {
                 }
                 self.events.push(ServerMessage::Carved(carved));
             }
+            ServerMessage::Cratered(cratered) => {
+                // A joiner's craters are marked only: their ground comes in `Dug`.
+                for crater in cratered.craters.iter().filter(|_| cratered.live) {
+                    self.world.crater(Bowl { x: crater.x, z: crater.z, radius: crater.radius, depth: crater.depth });
+                }
+                self.events.push(ServerMessage::Cratered(cratered));
+            }
+            ServerMessage::Dug(dug) => {
+                for tile in &dug.tiles {
+                    self.world.dug(tile.col, tile.row, tile.runs.clone());
+                }
+                self.events.push(ServerMessage::Dug(dug));
+            }
+            ServerMessage::Healed(healed) => {
+                for tile in &healed.tiles {
+                    self.world.healed(tile.col, tile.row);
+                }
+                self.events.push(ServerMessage::Healed(healed));
+            }
             other => self.events.push(other),
         }
     }
 
     fn on_snapshot(&mut self, snapshot: &Snapshot, now: f64) {
         let Some(local) = self.local_id else { return };
+        // A round is listed in a few snapshots running, in case one is lost.
+        for round in &snapshot.bullets {
+            if !self.known.contains(&round.id) {
+                self.known.push_back(round.id);
+                if self.known.len() > ROUNDS_KNOWN {
+                    self.known.pop_front();
+                }
+                self.rounds.push(*round);
+            }
+        }
+        self.shots.extend(snapshot.shots.iter().map(|shot| (snapshot.tick, *shot)));
         let rebuilt = self.replica.receive(snapshot.tick, snapshot.baseline, &snapshot.updates, &snapshot.removed);
         self.health.snapshot(now, rebuilt.is_some(), snapshot.ack);
         let Some(rebuilt) = rebuilt else { return };
@@ -300,7 +390,7 @@ impl Client {
             self.poses.insert(*id, (snapshot.tick, at));
             let turret = entity.damage.as_ref().is_none_or(|damage| damage.parts[DAMAGE_TURRET] != TURRET_GONE);
             let kind = entity.kind.as_ref().map_or(0, |kind| kind.kind);
-            physics.set_obstacle(*id, kind, at, quaternion(orientation.qx, orientation.qy, orientation.qz), velocity, turret);
+            physics.set_obstacle(*id, kind, at, unpack_quat([orientation.qx, orientation.qy, orientation.qz]), velocity, turret);
             seen.push(*id);
         }
         for id in physics.obstacle_ids() {
@@ -311,10 +401,80 @@ impl Client {
         }
         physics.refresh();
 
+        match self.driven(&scene) {
+            Some(vehicle) => {
+                self.driver.acknowledge(snapshot.ack);
+                self.waiting = Some((snapshot.ack, snapshot.tick, vehicle));
+            }
+            None => {
+                self.waiting = None;
+                self.driver.leave(&mut self.world.physics);
+                self.driver.acknowledge(snapshot.ack);
+            }
+        }
         if self.walks() {
             self.reconcile(snapshot.ack, snapshot.ride, snapshot.tick, now);
         } else {
             self.predictor.acknowledge(snapshot.ack);
+        }
+    }
+
+    /// The vehicle our soldier drives as `scene` has it: the one whose driver's seat they are in,
+    /// once it is in view with its exact motion (`drive`, which only its driver is sent). Nothing
+    /// for a towed kind, which goes where what tows it does.
+    fn driven(&self, scene: &[(u32, Replicated)]) -> Option<Driven> {
+        let seated = self.own.as_ref()?.seated.as_ref().filter(|seated| seated.seat == 0)?;
+        let entity = scene.binary_search_by_key(&seated.vehicle, |(id, _)| *id).ok().map(|at| &scene[at].1)?;
+        let (place, orientation, kind, drive) = (entity.place?, entity.orientation?, entity.kind.as_ref()?.kind, entity.drive.as_ref()?);
+        if vehicle_def(kind).body.towed {
+            return None;
+        }
+        let position = [place.x, place.y, place.z].map(from_cm);
+        let damage = entity.damage.as_ref().map_or([0; DAMAGE_SLOTS], |damage| damage.parts);
+        Some(Driven {
+            id: seated.vehicle,
+            kind,
+            position,
+            rotation: unpack_quat([orientation.qx, orientation.qy, orientation.qz]),
+            motion: CarMotion {
+                linvel: [drive.vx, drive.vy, drive.vz].map(from_cm_i16),
+                angvel: [drive.wx, drive.wy, drive.wz].map(from_mrad),
+                steer: from_mrad(drive.steer),
+                spin: from_mrad(drive.spin),
+            },
+            // The wire carries a share of a full tank.
+            tank: entity.thrust.as_ref().map(|thrust| share(thrust.air) * SCANNER_AIR),
+            hp: entity.health.as_ref().map_or(0, |health| health.hp),
+            damage,
+            dry: entity.fuel.as_ref().is_some_and(|fuel| fuel.level == 0),
+            turret: damage[DAMAGE_TURRET] != TURRET_GONE,
+            // A Titan stands on its feet, so its replay starts from where the server has those too.
+            feet: entity.titan.as_ref().map(|titan| Feet {
+                at: [[titan.flx, titan.fly, titan.flz], [titan.frx, titan.fry, titan.frz]].map(|foot| std::array::from_fn(|k| position[k] + from_cm_i16(foot[k]))),
+                step: Step::from_byte(titan.step),
+                weight: share(titan.weight),
+            }),
+        })
+    }
+
+    /// Takes up the newest snapshot's word on the driven vehicle, if one waits: the vehicle is put
+    /// where the server has it and driven on by the inputs not yet acknowledged.
+    fn settle(&mut self, now: f64) {
+        let Some((ack, tick, vehicle)) = self.waiting.take() else { return };
+        let [x, _, z] = vehicle.position;
+        self.stream(x, z);
+        self.driver.reconcile(&mut self.world.physics, ack, &vehicle, tick);
+        self.health.corrected(self.driver.last_correction, now, self.driver.speed());
+    }
+
+    /// Brings in the tiles round `(x, z)` when that is in another tile than the last time.
+    fn stream(&mut self, x: f32, z: f32) {
+        let tile = self.world.tile_at(x, z);
+        if tile != self.tile {
+            self.tile = tile;
+            if let Err(error) = self.world.stream_around(x, z) {
+                tracing::warn!(%error, "streaming the world");
+            }
         }
     }
 
@@ -344,15 +504,9 @@ impl Client {
             ghost: flags.stance == STANCE_GHOST,
         };
         let [x, _, z] = authoritative.position;
-        let tile = self.world.tile_at(x, z);
-        if tile != self.tile {
-            self.tile = tile;
-            if let Err(error) = self.world.stream_around(x, z) {
-                tracing::warn!(%error, "streaming the world");
-            }
-        }
+        self.stream(x, z);
         self.predictor.reconcile(&mut self.world.physics, ack, authoritative, tick);
-        self.health.corrected(self.predictor.last_correction, now);
+        self.health.corrected(self.predictor.last_correction, now, 0.0);
     }
 }
 

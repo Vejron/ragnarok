@@ -8,7 +8,7 @@
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--server host:port] [--one-stick]
+#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--server host:port] [--one-stick] [--ride]
 #                                   build, install, copy the world to the headset and fly through it,
 #                                   drawn by the engine; --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
@@ -17,12 +17,15 @@
 #                                   commas) leaves those out every other second, and the log says
 #                                   which a line is ("full" or "bare"), to measure what they cost;
 #                                   --budget is what a frame may cost on the GPU, ms, before the eyes
-#                                   are drawn smaller (9 without it); --server is a development
-#                                   server to join as a soldier on foot (started with
-#                                   RAGNAROK_BIND=0.0.0.0 on the same network and the same world),
-#                                   and without it the player flies through the world alone;
+#                                   are drawn smaller (9 without it); --server is a server to
+#                                   join as a soldier on foot: host:port a development server
+#                                   (started with RAGNAROK_BIND=0.0.0.0 on the same network and the
+#                                   same world), a host name alone the live server, which must run
+#                                   the same build and the world pushed; without it the player flies through the world alone;
 #                                   --one-stick walks with the right stick, leaves the left unread
-#                                   and has the player turn with their body, for a broken left stick
+#                                   and has the player turn with their body, for a broken left stick;
+#                                   --ride is for a headset on a desk: the app gets into the
+#                                   vehicle it lands beside and drives it itself
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -54,6 +57,7 @@ COMPARE=-
 BUDGET=9
 SERVER=-
 ONE_STICK=0
+RIDE=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) PROFILE=debug ;;
@@ -68,6 +72,7 @@ while [[ $# -gt 0 ]]; do
         --budget) BUDGET="$2"; shift ;;
         --server) SERVER="$2"; shift ;;
         --one-stick) ONE_STICK=1 ;;
+        --ride) RIDE=1 ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
     esac
     shift
@@ -122,12 +127,18 @@ adb shell setprop debug.ragnarok.compare "$COMPARE"
 adb shell setprop debug.ragnarok.budget "$BUDGET"
 adb shell setprop debug.ragnarok.server "$SERVER"
 adb shell setprop debug.ragnarok.onestick "$ONE_STICK"
+adb shell setprop debug.ragnarok.ride "$RIDE"
 if [[ -n "$WORLD" ]]; then
     # The world's files, into the app's own directory; only those that changed are copied.
     DEVICE_WORLD=/sdcard/Android/data/com.ragnarok.quest/files/world
     # The shell makes the directories: adb's own copy may not make one under the app's data.
     adb shell mkdir -p "$DEVICE_WORLD/tiles"
     adb push --sync "$WORLD/world.msgpack" "$WORLD/tiles" "$DEVICE_WORLD/"
+    if [[ "$SERVER" != - ]]; then
+        # The models of what moves in the game, beside the world.
+        adb shell mkdir -p "$(dirname "$DEVICE_WORLD")/models"
+        adb push --sync client/public/models/*.glb "$(dirname "$DEVICE_WORLD")/models/"
+    fi
 fi
 if [[ "$SWEEP" != 0 || "$STILL" == 1 ]]; then
     # Keeps the display on with the headset off a head, so the sweep runs on the desk. A reboot, or

@@ -770,6 +770,7 @@ dependencies = [
  "sim",
  "tokio",
  "tracing",
+ "webpki-roots",
  "wtransport",
 ]
 
@@ -5018,6 +5019,7 @@ dependencies = [
  "log",
  "naga",
  "png",
+ "serde_json",
  "shared",
  "worldmesh",
 ]

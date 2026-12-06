@@ -132,8 +132,24 @@ pub(super) fn exit_position(world: &World, kind: u8, pose: &CarPose, seat: usize
     // A ship's helmsman or a gunner steps back onto the deck.
     if let Some(exit) = vehicle_def(kind).exit {
         let spot = pose.world_point(exit);
-        if world.physics.character_fits(spot) {
-            return spot;
+        // A Titan's is a leg's length under its hull, which is under the ground when it crouches or
+        // leans: nobody is set down lower than standing on the ground, there or, where its
+        // lowered body is in the way, as far behind it or out to a side of it.
+        let ground = |[x, _, z]: [f32; 3]| world.map.ground.height_at(x, z) + STAND_CENTRE + 0.1;
+        if spot[1] >= ground(spot) {
+            if world.physics.character_fits(spot) {
+                return spot;
+            }
+        } else {
+            let [ex, ey, ez] = exit;
+            let reach = ex.hypot(ez);
+            for around in [[ex, ey, ez], [-ex, ey, -ez], [-reach, ey, 0.0], [reach, ey, 0.0], [-2.0 * reach, ey, 0.0], [2.0 * reach, ey, 0.0]] {
+                let [x, _, z] = pose.world_point(around);
+                let spot = [x, ground([x, 0.0, z]), z];
+                if world.physics.character_fits(spot) {
+                    return spot;
+                }
+            }
         }
     }
     let side = if seat.is_multiple_of(2) { -1.0 } else { 1.0 };
@@ -278,6 +294,17 @@ pub fn add_tank(world: &mut World, [x, z]: [f32; 2], yaw: f32) -> Option<u32> {
         return None;
     }
     Some(add_vehicle(world, KIND_TANK, position, yaw))
+}
+
+/// Parks a fresh vehicle of `kind` at `[x, z]` facing `yaw`, as one placed in the map editor is,
+/// unless there are `MAX_VEHICLES` already, it does not fit there, or it floats and there is no
+/// open water.
+pub fn park(world: &mut World, kind: u8, [x, z]: [f32; 2], yaw: f32) -> Option<u32> {
+    let position = start_position(world, kind, x, z)?;
+    if world.entities.count::<Vehicle>() + 1 + vehicle_def(kind).fittings.len() > MAX_VEHICLES || !world.physics.car_fits(kind, position, yaw) {
+        return None;
+    }
+    Some(add_vehicle(world, kind, position, yaw))
 }
 
 /// Takes vehicle `vid` out of the world, with whatever is fixed to it. Anyone aboard is set down beside

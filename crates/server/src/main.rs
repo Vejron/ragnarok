@@ -112,6 +112,22 @@ fn add_test_tanks(game: &mut game::Game) {
     }
 }
 
+/// `RAGNAROK_PARK=kind:x,z` parks a vehicle of that `KIND_*` at `x`, `z` (metres), facing -z, for
+/// trying one out where a client is to start; several are parted by `;`.
+fn park_test_vehicles(game: &mut game::Game) {
+    let Some(asked) = env("RAGNAROK_PARK") else { return };
+    for spot in asked.split(';') {
+        let parsed = spot.split_once(':').and_then(|(kind, at)| Some((kind.trim().parse::<u8>().ok()?, at.split_once(',')?))).and_then(|(kind, (x, z))| Some((kind, [x.trim().parse::<f32>().ok()?, z.trim().parse::<f32>().ok()?])));
+        match parsed {
+            Some((kind, at)) if shared::vehicles::vehicle_def(kind).kind == kind => match mechanics::park(&mut game.world, kind, at, 0.0) {
+                Some(id) => tracing::info!(id, kind, ?at, "parked a test vehicle"),
+                None => tracing::warn!(kind, ?at, "no room to park a test vehicle there"),
+            },
+            _ => tracing::warn!(spot, "RAGNAROK_PARK wants kind:x,z with a vehicle's kind"),
+        }
+    }
+}
+
 /// The address the development server listens on: this machine alone, or `RAGNAROK_BIND` (`0.0.0.0`
 /// for every interface), which lets a headset on the same network join it ([QUEST.md](../../../docs/QUEST.md)).
 fn dev_address() -> Result<std::net::IpAddr> {
@@ -217,8 +233,9 @@ async fn main() -> Result<()> {
     if game.world.traffic > 0.0 {
         tracing::info!(per_km = game.world.traffic, "traffic");
     }
-    // `RAGNAROK_EMERGENCY=n` gives the world police and ambulances with `n` police cars on patrol, whatever the scenario says.
-    let (patrols, police, ambulance) = env("RAGNAROK_EMERGENCY").and_then(|n| n.parse().ok()).map(|n| (n, true, true)).unwrap_or_else(|| game.scenario.as_ref().map_or((0, false, false), scenario::Scenario::emergency));
+    // `RAGNAROK_EMERGENCY=n` gives the world police and ambulances with `n` police cars on patrol, whatever the scenario says,
+    // and `RAGNAROK_EMERGENCY=0` neither, for a world with nobody in it but the players.
+    let (patrols, police, ambulance) = env("RAGNAROK_EMERGENCY").and_then(|n| n.parse::<usize>().ok()).map(|n| (n, n > 0, n > 0)).unwrap_or_else(|| game.scenario.as_ref().map_or((0, false, false), scenario::Scenario::emergency));
     (game.world.fleet.patrols, game.world.fleet.police, game.world.fleet.ambulance) = (patrols, police, ambulance);
     if game.world.fleet.on() {
         tracing::info!(patrols, police, ambulance, "emergency services");
@@ -234,6 +251,7 @@ async fn main() -> Result<()> {
     }
     add_test_bots(&mut game);
     add_test_tanks(&mut game);
+    park_test_vehicles(&mut game);
     let accounts = open_accounts();
     game.stats_writer = accounts.as_ref().map(|accounts| accounts.writer());
     let game_task = tokio::spawn(game::run(game, receiver));

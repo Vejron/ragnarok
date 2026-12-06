@@ -7,7 +7,9 @@ use crate::trees;
 use crate::gpu::{Buffer, Gpu, Image, VIEWS};
 use crate::light::{self, Light};
 use crate::maths::{self, Mat4};
-use crate::passes::{self, COLOUR_FORMAT, DEPTH_FORMAT, Pipeline, SAMPLES, SHADOW_FORMAT};
+use crate::rig::Affine;
+use crate::particles::{CAPACITY, Pool, Record};
+use crate::passes::{self, Blend, COLOUR_FORMAT, DEPTH_FORMAT, Pipeline, SAMPLES, SHADOW_FORMAT};
 use anyhow::{Context, Result, bail, ensure};
 use ash::vk;
 
@@ -17,7 +19,7 @@ pub const IN_FLIGHT: usize = 2;
 const MAX_DRAWS: usize = 2048;
 /// The lists of draws a frame has: the terrain, the buildings, what is draped on the ground and the
 /// water an eye sees, what casts a shadow, and the groves of trees an eye sees and that cast one.
-const LISTS: usize = 8;
+const LISTS: usize = 12;
 const TERRAIN: usize = 0;
 const BUILDINGS: usize = 1;
 const RIBBONS: usize = 2;
@@ -26,6 +28,22 @@ const CASTERS: usize = 4;
 const TREES: usize = 5;
 const TREE_CASTERS: usize = 6;
 const GLASS: usize = 7;
+const BODIES: usize = 8;
+const BODY_CASTERS: usize = 9;
+const FIGURES: usize = 10;
+const FIGURE_CASTERS: usize = 11;
+/// The bodies a frame draws at most.
+pub const MAX_BODIES: usize = 1024;
+/// The parts of figures (an outfit, a weapon in hand) a frame draws at most.
+pub const MAX_PARTS: usize = 512;
+/// The joints of every figure a frame draws, at most: some two hundred soldiers' worth.
+pub const MAX_JOINTS: usize = 8192;
+/// The room for figures' vertices and indices, which stay for as long as the engine does: the
+/// soldier's outfits and weapons take two fifths of it.
+const FIGURE_VERTICES: usize = 1 << 16;
+const FIGURE_INDICES: usize = 1 << 18;
+/// How much further than its shape as it was bound a figure's pose may reach, metres.
+const FIGURE_REACH: f32 = 1.0;
 /// The most trees the scene holds.
 const MAX_TREES: u32 = 1 << 17;
 /// Within these distances of the eyes trees are drawn at levels 0 and 1 of `trees::LEVELS`, metres;
@@ -164,6 +182,84 @@ struct Grove {
     places: Vec<[f32; 3]>,
 }
 
+/// A shape a body is drawn as: a model, or a part of one, about its own origin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ShapeId(u32);
+
+struct Shape {
+    slot: Slot,
+    /// The ball round it, metres about its origin.
+    centre: [f32; 3],
+    radius: f32,
+}
+
+/// Something that moves and turns, drawn this frame: a soldier, a vehicle. Its colours are its
+/// shape's, a colour a vertex.
+#[derive(Clone, Copy, Debug)]
+pub struct Body {
+    pub shape: ShapeId,
+    /// Where its shape's origin is in the world, metres.
+    pub position: [f64; 3],
+    /// How it is turned, a unit quaternion x, y, z, w.
+    pub orientation: [f32; 4],
+    /// How many times its shape's size it is drawn at: 1 for a thing as it was modelled.
+    pub scale: f32,
+    /// How much of its colour it gives off as light of its own, whatever shines on it: 0 for a
+    /// thing lit by the day, and 1 or more for a tracer or a spark, which also casts no shadow.
+    pub glow: f32,
+}
+
+/// The joints a vertex of a figure follows, 8 bytes: four of the rig's, and how much of the vertex
+/// each moves, bytes that add up to 255.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Skin {
+    pub joints: [u8; 4],
+    pub weights: [u8; 4],
+}
+
+/// A skinned mesh as it is handed over: its vertices as they were bound, and a `Skin` for each.
+#[derive(Clone, Debug, Default)]
+pub struct FigureData {
+    pub mesh: MeshData,
+    pub skin: Vec<Skin>,
+}
+
+/// A vertex of a figure as the GPU reads it, 28 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FigureVertex {
+    pub vertex: Vertex,
+    pub skin: Skin,
+}
+
+/// A skinned shape a figure is drawn as: an outfit of the soldier's, a weapon in their hands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FigureId(u32);
+
+/// Someone posed by a skeleton, drawn this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Figure {
+    /// What of them is drawn, all by the one pose: their outfit, and what they hold.
+    pub parts: [Option<FigureId>; 2],
+    /// Where their model's origin is in the world, metres.
+    pub position: [f64; 3],
+    /// How they are turned, a unit quaternion x, y, z, w.
+    pub orientation: [f32; 4],
+    /// Where their pose starts in the frame's joints (`Moving::joints`): a matrix a joint of the rig
+    /// from there on (`Rig::skin`).
+    pub pose: u32,
+}
+
+/// What moves in a frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Moving<'a> {
+    pub bodies: &'a [Body],
+    pub figures: &'a [Figure],
+    /// The poses of the figures, one after the other.
+    pub joints: &'a [Affine],
+}
+
 struct Mesh {
     slot: Slot,
     kind: Kind,
@@ -220,6 +316,8 @@ struct FrameUniform {
     params: [f32; 4],
     origin: [f32; 4],
     origin_rest: [f32; 4],
+    puffs: [f32; 4],
+    wind: [f32; 4],
 }
 
 /// What one frame in flight owns.
@@ -235,6 +333,16 @@ struct FrameSlot {
     /// The trees this frame draws, as their places in the trees' buffer (`order` in `world.wgsl`): a
     /// draw's instances are a stretch of it. Those the eyes see, then those that cast shadows.
     order: Buffer,
+    /// The bodies this frame draws (`bodies` in `world.wgsl`), two rows of four floats each: where its
+    /// shape's origin is about the frame's, and how it is turned. Those the eyes see, a stretch a
+    /// shape, then those that cast shadows, then the parts of figures likewise, each with where its
+    /// pose starts in `joints`.
+    bodies: Buffer,
+    /// The poses of the figures this frame draws (`joints` in `world.wgsl`), a 3 × 4 matrix a joint.
+    joints: Buffer,
+    /// The particles this frame draws (`drawn` in `world.wgsl`), as their places in the particles'
+    /// buffer, the furthest first.
+    puffs: Buffer,
     /// Whether its timestamps have been written and can be read back.
     timed: bool,
     /// Staging buffers its uploads read, freed when the GPU is done with it.
@@ -269,6 +377,12 @@ pub struct Stats {
     /// The eyes' triangles by what they are: the ground, the buildings, what is draped on the ground,
     /// the water and the trees.
     pub of: [u32; 5],
+    /// The bodies the eyes see. Their triangles are in `triangles` and in none of `of`.
+    pub bodies: u32,
+    /// The parts of figures the eyes see, counted as bodies are.
+    pub figures: u32,
+    /// The particles drawn.
+    pub particles: u32,
 }
 
 /// The engine.
@@ -289,6 +403,25 @@ pub struct Engine {
     caster: vk::Pipeline,
     trees: vk::Pipeline,
     tree_caster: vk::Pipeline,
+    bodies: vk::Pipeline,
+    body_caster: vk::Pipeline,
+    figures: vk::Pipeline,
+    figure_caster: vk::Pipeline,
+    particle_pipeline: vk::Pipeline,
+    /// Every particle's record (`particles` in `world.wgsl`), written once when it is born.
+    particle_buffer: Buffer,
+    /// The particles: spawn them here, and tell it how time passes. The frame draws them.
+    pub particles: Pool,
+    /// The slots of the particles the frame being made draws, kept between frames.
+    particle_order: Vec<u32>,
+    /// The skinned shapes figures are drawn as, their vertices and indices in two buffers of their
+    /// own (a figure's vertex is longer than the arena's), and how much of each is taken.
+    figure_shapes: Vec<Shape>,
+    figure_vertices: Buffer,
+    figure_indices: Buffer,
+    figure_used: (u32, u32),
+    /// The shapes bodies are drawn as, which stay for as long as the engine does.
+    shapes: Vec<Shape>,
     /// Each kind's shape in the arena at each level; `None` for a kind that is not a tree.
     tree_shapes: Vec<Option<[Slot; trees::LEVELS]>>,
     /// Every tree in the scene (`trees` in `world.wgsl`), a grove a stretch of it.
@@ -355,20 +488,27 @@ impl Engine {
                     binding(7, vk::DescriptorType::SAMPLER),
                     binding(8, vk::DescriptorType::STORAGE_BUFFER),
                     binding(9, vk::DescriptorType::STORAGE_BUFFER),
+                    binding(10, vk::DescriptorType::STORAGE_BUFFER),
+                    binding(11, vk::DescriptorType::STORAGE_BUFFER),
+                    binding(12, vk::DescriptorType::STORAGE_BUFFER),
+                    binding(13, vk::DescriptorType::STORAGE_BUFFER),
                 ]),
                 None,
             )?;
             let layout = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]), None)?;
-            let lit = |vertex, fragment| Pipeline { pass: eyes_pass, layout, vertex, fragment: Some(fragment), samples: SAMPLES, meshes: true, cull: vk::CullModeFlags::BACK, depth_write: true, depth_compare: vk::CompareOp::GREATER, bias: None, blend: false };
+            let lit = |vertex, fragment| Pipeline { pass: eyes_pass, layout, vertex, fragment: Some(fragment), samples: SAMPLES, meshes: true, skinned: false, cull: vk::CullModeFlags::BACK, depth_write: true, depth_compare: vk::CompareOp::GREATER, bias: None, blend: Blend::Solid };
             let terrain = lit(shader!("terrain_vs"), shader!("terrain_fs")).make(d)?;
             let buildings = lit(shader!("building_vs"), shader!("building_fs")).make(d)?;
             let ribbons = lit(shader!("ribbon_vs"), shader!("ribbon_fs")).make(d)?;
-            let glass = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: true, ..lit(shader!("glass_vs"), shader!("glass_fs")) }.make(d)?;
+            let glass = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("glass_vs"), shader!("glass_fs")) }.make(d)?;
             // Water is seen from either side, and hides nothing: it is laid over what was drawn.
-            let water = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: true, ..lit(shader!("water_vs"), shader!("water_fs")) }.make(d)?;
+            let water = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("water_vs"), shader!("water_fs")) }.make(d)?;
             // The sky is drawn at the far end of depth, where nothing was drawn before it.
             let sky = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, depth_compare: vk::CompareOp::GREATER_OR_EQUAL, ..lit(shader!("sky_vs"), shader!("sky_fs")) }.make(d)?;
             let trees = lit(shader!("tree_vs"), shader!("building_fs")).make(d)?;
+            // The particles make their own corners, face the eye whichever side that is, and hide nothing.
+            let particles = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("particle_vs"), shader!("particle_fs")) }.make(d)?;
+            let particle_buffer = gpu.buffer((CAPACITY * size_of::<Record>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
             let casting = Pipeline {
                 pass: shadow_pass,
                 layout,
@@ -376,13 +516,20 @@ impl Engine {
                 fragment: None,
                 samples: vk::SampleCountFlags::TYPE_1,
                 meshes: true,
+                skinned: false,
                 cull: vk::CullModeFlags::NONE,
                 depth_write: true,
                 depth_compare: vk::CompareOp::LESS,
                 bias: Some((2.0, 2.5)),
-                blend: false,
+                blend: Blend::Solid,
             };
             let caster = casting.make(d)?;
+            let bodies = lit(shader!("body_vs"), shader!("building_fs")).make(d)?;
+            let body_caster = Pipeline { vertex: shader!("body_shadow_vs"), ..casting }.make(d)?;
+            let figures = Pipeline { skinned: true, ..lit(shader!("figure_vs"), shader!("building_fs")) }.make(d)?;
+            let figure_caster = Pipeline { vertex: shader!("figure_shadow_vs"), skinned: true, ..casting }.make(d)?;
+            let figure_vertices = gpu.buffer((FIGURE_VERTICES * size_of::<FigureVertex>()) as u64, vk::BufferUsageFlags::VERTEX_BUFFER)?;
+            let figure_indices = gpu.buffer((FIGURE_INDICES * 4) as u64, vk::BufferUsageFlags::INDEX_BUFFER)?;
             // A tree casts by the side of it away from the sun, so the side towards it, which is not
             // the same shape at every level, never shades itself.
             let tree_caster = Pipeline { vertex: shader!("tree_shadow_vs"), cull: vk::CullModeFlags::FRONT, ..casting }.make(d)?;
@@ -481,7 +628,7 @@ impl Engine {
             let pool = d.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default().max_sets(n).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 3 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 7 * n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 3 * n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 3 * n },
                 ]),
@@ -501,6 +648,9 @@ impl Engine {
                 let draws = gpu.buffer((MAX_DRAWS * 16) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let indirect = gpu.buffer((LISTS * MAX_DRAWS * COMMAND) as u64, vk::BufferUsageFlags::INDIRECT_BUFFER)?;
                 let order = gpu.buffer(u64::from(MAX_TREES) * 2 * 4, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let placed = gpu.buffer(((MAX_BODIES + MAX_PARTS) * 2 * 32) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let joints = gpu.buffer((MAX_JOINTS * size_of::<Affine>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let puffs = gpu.buffer((CAPACITY * 4) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let whole = |buffer: &Buffer| [vk::DescriptorBufferInfo { buffer: buffer.buffer, offset: 0, range: vk::WHOLE_SIZE }];
                 let image = |view: vk::ImageView, layout: vk::ImageLayout| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: layout }];
                 let sampler = |sampler: vk::Sampler| [vk::DescriptorImageInfo { sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
@@ -517,11 +667,15 @@ impl Engine {
                         write(7, vk::DescriptorType::SAMPLER).image_info(&sampler(day_sampler)),
                         write(8, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&tree_buffer)),
                         write(9, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&order)),
+                        write(10, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&placed)),
+                        write(11, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&joints)),
+                        write(12, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&particle_buffer)),
+                        write(13, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&puffs)),
                     ],
                     &[],
                 );
                 let fence = d.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)?;
-                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, order, timed: false, spent: Vec::new() });
+                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, order, bodies: placed, joints, puffs, timed: false, spent: Vec::new() });
             }
 
             Ok(Self {
@@ -541,6 +695,19 @@ impl Engine {
                 caster,
                 trees,
                 tree_caster,
+                bodies,
+                body_caster,
+                particle_pipeline: particles,
+                particle_buffer,
+                particles: Pool::default(),
+                particle_order: Vec::new(),
+                figures,
+                figure_caster,
+                figure_shapes: Vec::new(),
+                figure_vertices,
+                figure_indices,
+                figure_used: (0, 0),
+                shapes: Vec::new(),
                 tree_shapes,
                 tree_buffer,
                 tree_ranges: Ranges::new(MAX_TREES),
@@ -591,6 +758,43 @@ impl Engine {
                 self.meshes.len() as u32 - 1
             }
         }))
+    }
+
+    /// Keeps a shape for bodies to be drawn as. It stays for as long as the engine does.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the arena is full.
+    pub fn add_shape(&mut self, data: &MeshData) -> Result<ShapeId> {
+        check(data)?;
+        let slot = self.arena.put(&data.vertices, &data.indices)?;
+        self.shapes.push(Shape { slot, centre: data.centre, radius: data.radius });
+        Ok(ShapeId(self.shapes.len() as u32 - 1))
+    }
+
+    /// Keeps a skinned shape for figures to be drawn as. It stays for as long as the engine does.
+    ///
+    /// # Errors
+    ///
+    /// Fails when there is no room left for figures, or the data does not hold together.
+    pub fn add_figure(&mut self, data: &FigureData) -> Result<FigureId> {
+        check(&data.mesh)?;
+        anyhow::ensure!(data.skin.len() == data.mesh.vertices.len(), "{} skins for {} vertices", data.skin.len(), data.mesh.vertices.len());
+        let (vertices, indices) = (self.figure_used.0 as usize, self.figure_used.1 as usize);
+        anyhow::ensure!(vertices + data.mesh.vertices.len() <= FIGURE_VERTICES && indices + data.mesh.indices.len() <= FIGURE_INDICES, "no room left for figures");
+        // SAFETY: both stretches are within buffers of `FIGURE_VERTICES` and `FIGURE_INDICES`
+        // elements, mapped for good, and nothing drawn reads them yet.
+        unsafe {
+            let to = self.figure_vertices.mapped.cast::<FigureVertex>().add(vertices);
+            for (at, (vertex, skin)) in data.mesh.vertices.iter().zip(&data.skin).enumerate() {
+                to.add(at).write_unaligned(FigureVertex { vertex: *vertex, skin: *skin });
+            }
+            std::ptr::copy_nonoverlapping(data.mesh.indices.as_ptr(), self.figure_indices.mapped.cast::<u32>().add(indices), data.mesh.indices.len());
+        }
+        let slot = Slot { base_vertex: vertices as u32, vertex_count: data.mesh.vertices.len() as u32, first_index: indices as u32, index_count: data.mesh.indices.len() as u32 };
+        self.figure_used = ((vertices + data.mesh.vertices.len()) as u32, (indices + data.mesh.indices.len()) as u32);
+        self.figure_shapes.push(Shape { slot, centre: data.mesh.centre, radius: data.mesh.radius });
+        Ok(FigureId(self.figure_shapes.len() as u32 - 1))
     }
 
     /// Changes which passes a mesh is drawn in.
@@ -772,15 +976,29 @@ impl Engine {
         }
     }
 
-    /// Records the frame begun: `scene` drawn into image `image` of `target`.
+    /// Records the frame begun: `scene` and what is `moving` in it drawn into image `image` of `target`.
     ///
     /// # Safety
     ///
     /// `begin` must have been called for this frame, and `target` made by this engine.
-    pub unsafe fn record(&mut self, target: &Target, image: usize, scene: &Scene) -> Result<()> {
+    pub unsafe fn record(&mut self, target: &Target, image: usize, scene: &Scene, moving: &Moving) -> Result<()> {
         let framebuffer = *target.framebuffers.get(image).context("no such image in the target")?;
         let (uniform, shadow) = self.uniform(scene);
-        let counts = self.cull(scene, &uniform, &shadow);
+        let counts = self.cull(scene, moving, &uniform, &shadow);
+        // The particles: the records born since the last frame, and this frame's own list of whom to draw.
+        let head: [f64; 3] = std::array::from_fn(|k| scene.origin[k] + f64::from(scene.eyes[0].position[k] + scene.eyes[1].position[k]) * 0.5);
+        self.particles.order(head, &mut self.particle_order);
+        // SAFETY: the buffer holds `CAPACITY` records, and no frame in flight draws a slot written
+        // now (`particles::RETIRE`); the slot's list holds as many places, and the GPU is done with it.
+        unsafe {
+            let records = self.particle_buffer.mapped.cast::<Record>();
+            for (at, record) in self.particles.written() {
+                records.add(at as usize).write(*record);
+            }
+            std::ptr::copy_nonoverlapping(self.particle_order.as_ptr(), self.frames[self.slot].puffs.mapped.cast::<u32>(), self.particle_order.len());
+        }
+        let puffs = self.particle_order.len() as u32;
+        self.stats.particles = puffs;
         let slot = &mut self.frames[self.slot];
         let d = &self.gpu.device;
         let first = STAMPS * self.slot as u32;
@@ -865,6 +1083,17 @@ impl Engine {
                 d.cmd_bind_index_buffer(command, self.arena.indices.buffer, 0, vk::IndexType::UINT32);
             };
 
+            // The figures of list `which`, from their own buffers.
+            let figures = |which: usize, pipeline: vk::Pipeline| {
+                if counts[which] > 0 {
+                    d.cmd_bind_descriptor_sets(command, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[slot.set], &[]);
+                    d.cmd_bind_vertex_buffers(command, 0, &[self.figure_vertices.buffer], &[0]);
+                    d.cmd_bind_index_buffer(command, self.figure_indices.buffer, 0, vk::IndexType::UINT32);
+                    d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
+                    d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
+                }
+            };
+
             // The shadow map.
             let area = vk::Rect2D { offset: vk::Offset2D::default(), extent: vk::Extent2D { width: SHADOW_SIZE, height: SHADOW_SIZE } };
             let clear = [vk::ClearValue { depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 } }];
@@ -872,12 +1101,13 @@ impl Engine {
             d.cmd_set_viewport(command, 0, &viewport(SHADOW_SIZE, SHADOW_SIZE));
             d.cmd_set_scissor(command, 0, &[area]);
             bind();
-            for (which, pipeline) in [(CASTERS, self.caster), (TREE_CASTERS, self.tree_caster)] {
+            for (which, pipeline) in [(CASTERS, self.caster), (TREE_CASTERS, self.tree_caster), (BODY_CASTERS, self.body_caster)] {
                 if counts[which] > 0 {
                     d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
                     d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
                 }
             }
+            figures(FIGURE_CASTERS, self.figure_caster);
             d.cmd_end_render_pass(command);
             d.cmd_write_timestamp(command, vk::PipelineStageFlags::BOTTOM_OF_PIPE, self.queries, first + 1);
 
@@ -887,10 +1117,12 @@ impl Engine {
             d.cmd_begin_render_pass(command, &vk::RenderPassBeginInfo::default().render_pass(self.eyes_pass).framebuffer(framebuffer).render_area(area).clear_values(&clear), vk::SubpassContents::INLINE);
             d.cmd_set_viewport(command, 0, &viewport(target.extent.width, target.extent.height));
             d.cmd_set_scissor(command, 0, &[area]);
+            // The figures first of all, from their own buffers: they are near, and small.
+            figures(FIGURES, self.figures);
             bind();
             // The buildings first: they hide the ground behind them. The water last, over the sky too:
             // it is seen through.
-            let lists = [(BUILDINGS, self.buildings), (TREES, self.trees), (TERRAIN, self.terrain), (RIBBONS, self.ribbons)];
+            let lists = [(BODIES, self.bodies), (BUILDINGS, self.buildings), (TREES, self.trees), (TERRAIN, self.terrain), (RIBBONS, self.ribbons)];
             for (which, pipeline) in lists {
                 if counts[which] > 0 {
                     d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
@@ -904,6 +1136,11 @@ impl Engine {
                     d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
                     d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
                 }
+            }
+            // The particles over everything, each a fan of six triangles it makes itself.
+            if puffs > 0 {
+                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.particle_pipeline);
+                d.cmd_draw(command, 18, puffs, 0, 0);
             }
             d.cmd_end_render_pass(command);
             d.cmd_write_timestamp(command, vk::PipelineStageFlags::BOTTOM_OF_PIPE, self.queries, first + 2);
@@ -964,12 +1201,14 @@ impl Engine {
         let origin = scene.origin.map(|c| c as f32);
         uniform.origin = wide(origin, scene.waves);
         uniform.origin_rest = wide(std::array::from_fn(|k| (scene.origin[k] - f64::from(origin[k])) as f32), 0.0);
+        uniform.puffs = self.particles.base(scene.origin);
+        uniform.wind = wide(self.particles.wind, 0.0);
         (uniform, uniform.shadow)
     }
 
     /// Writes this frame's draws and its lists of indirect commands: what either eye sees, a list a
     /// kind, and what reaches into the shadow map. Returns how many each list holds.
-    fn cull(&mut self, scene: &Scene, uniform: &FrameUniform, shadow: &Mat4) -> [u32; LISTS] {
+    fn cull(&mut self, scene: &Scene, moving: &Moving, uniform: &FrameUniform, shadow: &Mat4) -> [u32; LISTS] {
         let slot = &self.frames[self.slot];
         let planes = [maths::planes(&uniform.view_proj[0]), maths::planes(&uniform.view_proj[1])];
         let mut counts = [0u32; LISTS];
@@ -1083,6 +1322,104 @@ impl Engine {
                 stats.shadow_triangles += shape.index_count / 3 * trees;
             }
         }
+        // The bodies: those of a shape are one draw, its instances a stretch of the frame's rows.
+        let mut rows: [Vec<(ShapeId, [f32; 8])>; 2] = Default::default();
+        for body in moving.bodies {
+            let Some(shape) = self.shapes.get(body.shape.0 as usize) else { continue };
+            // Nothing of no size is drawn: its faces would have no way to look.
+            if body.scale <= 0.0 {
+                continue;
+            }
+            let offset: [f32; 3] = std::array::from_fn(|k| (body.position[k] - scene.origin[k]) as f32);
+            let turned = maths::rotate(body.orientation, shape.centre);
+            let centre: [f32; 3] = std::array::from_fn(|k| offset[k] + turned[k] * body.scale);
+            let radius = shape.radius * body.scale;
+            // The shader takes the size from the quaternion's length, squared (`spun`).
+            let [x, y, z, w] = body.orientation.map(|c| c * body.scale.sqrt());
+            let row = (body.shape, [offset[0], offset[1], offset[2], body.glow, x, y, z, w]);
+            if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && rows[0].len() < MAX_BODIES {
+                rows[0].push(row);
+            }
+            let lit = |row: usize| shadow[row] * centre[0] + shadow[4 + row] * centre[1] + shadow[8 + row] * centre[2] + shadow[12 + row];
+            let reach = radius / SHADOW_RADIUS;
+            if body.glow <= 0.0 && lit(0).abs() <= 1.0 + reach && lit(1).abs() <= 1.0 + reach && rows[1].len() < MAX_BODIES {
+                rows[1].push(row);
+            }
+        }
+        // The figures likewise, a row for each part: all of one skinned shape are one draw. A pose
+        // reaches further than the shape as it was bound does (an arm out, a body lying down).
+        let posed = moving.joints.len().min(MAX_JOINTS);
+        // SAFETY: the slot's buffer holds `MAX_JOINTS` matrices, and the GPU is done with it.
+        unsafe { std::ptr::copy_nonoverlapping(moving.joints.as_ptr(), slot.joints.mapped.cast::<Affine>(), posed) };
+        let mut parts: [Vec<(u32, [f32; 8])>; 2] = Default::default();
+        for figure in moving.figures {
+            if figure.pose as usize >= posed {
+                continue;
+            }
+            let offset: [f32; 3] = std::array::from_fn(|k| (figure.position[k] - scene.origin[k]) as f32);
+            let [x, y, z, w] = figure.orientation;
+            for part in figure.parts.iter().flatten() {
+                let Some(shape) = self.figure_shapes.get(part.0 as usize) else { continue };
+                let turned = maths::rotate(figure.orientation, shape.centre);
+                let centre: [f32; 3] = std::array::from_fn(|k| offset[k] + turned[k]);
+                let radius = shape.radius + FIGURE_REACH;
+                let row = (part.0, [offset[0], offset[1], offset[2], figure.pose as f32, x, y, z, w]);
+                if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && parts[0].len() < MAX_PARTS {
+                    parts[0].push(row);
+                }
+                let lit = |row: usize| shadow[row] * centre[0] + shadow[4 + row] * centre[1] + shadow[8 + row] * centre[2] + shadow[12 + row];
+                let reach = radius / SHADOW_RADIUS;
+                if lit(0).abs() <= 1.0 + reach && lit(1).abs() <= 1.0 + reach && parts[1].len() < MAX_PARTS {
+                    parts[1].push(row);
+                }
+            }
+        }
+        // SAFETY: the slot's buffer holds two rows a body and two a part a frame draws at most: each
+        // is seen once at most and casts once at most.
+        let written = unsafe { std::slice::from_raw_parts_mut(slot.bodies.mapped.cast::<[f32; 8]>(), (MAX_BODIES + MAX_PARTS) * 2) };
+        let mut row = 0usize;
+        for (list, rows) in [FIGURES, FIGURE_CASTERS].into_iter().zip(&mut parts) {
+            rows.sort_by_key(|(shape, _)| *shape);
+            for stretch in rows.chunk_by(|a, b| a.0 == b.0) {
+                let shape = &self.figure_shapes[stretch[0].0 as usize];
+                for (to, (_, part)) in written[row..].iter_mut().zip(stretch) {
+                    *to = *part;
+                }
+                let (count, triangles) = (stretch.len() as u32, shape.slot.index_count / 3 * stretch.len() as u32);
+                commands[list * MAX_DRAWS + counts[list] as usize] = [shape.slot.index_count, count, shape.slot.first_index, shape.slot.base_vertex, row as u32];
+                counts[list] += 1;
+                row += stretch.len();
+                if list == FIGURES {
+                    stats.draws += 1;
+                    stats.triangles += triangles;
+                    stats.figures += count;
+                } else {
+                    stats.casters += 1;
+                    stats.shadow_triangles += triangles;
+                }
+            }
+        }
+        for (list, rows) in [BODIES, BODY_CASTERS].into_iter().zip(&mut rows) {
+            rows.sort_by_key(|(shape, _)| *shape);
+            for stretch in rows.chunk_by(|a, b| a.0 == b.0) {
+                let shape = &self.shapes[stretch[0].0.0 as usize];
+                for (to, (_, body)) in written[row..].iter_mut().zip(stretch) {
+                    *to = *body;
+                }
+                let (count, triangles) = (stretch.len() as u32, shape.slot.index_count / 3 * stretch.len() as u32);
+                commands[list * MAX_DRAWS + counts[list] as usize] = [shape.slot.index_count, count, shape.slot.first_index, shape.slot.base_vertex, row as u32];
+                counts[list] += 1;
+                row += stretch.len();
+                if list == BODIES {
+                    stats.draws += 1;
+                    stats.triangles += triangles;
+                    stats.bodies += count;
+                } else {
+                    stats.casters += 1;
+                    stats.shadow_triangles += triangles;
+                }
+            }
+        }
         // Nearest first: the GPU drops a pixel hidden by what is drawn already, but shades one hidden
         // by what comes after it. Unsorted, a wood was shaded many trees deep. The water and the glass
         // are laid over what is behind them, so the furthest first.
@@ -1109,7 +1446,7 @@ impl Engine {
             for slot in self.frames.drain(..) {
                 self.gpu.free_buffer(slot.order);
                 d.destroy_fence(slot.fence, None);
-                for buffer in [slot.uniform, slot.draws, slot.indirect].into_iter().chain(slot.spent) {
+                for buffer in [slot.uniform, slot.draws, slot.indirect, slot.bodies, slot.joints, slot.puffs].into_iter().chain(slot.spent) {
                     self.gpu.free_buffer(buffer);
                 }
             }
@@ -1119,10 +1456,12 @@ impl Engine {
             d.destroy_query_pool(self.queries, None);
             d.destroy_command_pool(self.commands, None);
             d.destroy_descriptor_pool(self.pool, None);
-            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.sky, self.caster, self.trees, self.tree_caster] {
+            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.sky, self.caster, self.trees, self.tree_caster, self.bodies, self.body_caster, self.figures, self.figure_caster, self.particle_pipeline] {
                 d.destroy_pipeline(pipeline, None);
             }
             d.destroy_pipeline_layout(self.layout, None);
+            self.gpu.free_buffer(self.figure_vertices);
+            self.gpu.free_buffer(self.figure_indices);
             d.destroy_descriptor_set_layout(self.set_layout, None);
             d.destroy_framebuffer(self.shadow_frame, None);
             d.destroy_sampler(self.shadow_sampler, None);
@@ -1134,6 +1473,7 @@ impl Engine {
             self.gpu.free_image(self.shadow);
             self.gpu.free_image(self.day);
             self.gpu.free_buffer(self.tree_buffer);
+            self.gpu.free_buffer(self.particle_buffer);
             self.arena.destroy(&self.gpu);
             self.gpu.destroy();
         }

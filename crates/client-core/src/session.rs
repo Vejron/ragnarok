@@ -9,11 +9,14 @@ use crate::frames::{FrameReader, frame};
 use crate::messages::{ServerMessage, decode_server, encode_bye};
 use anyhow::{Context, Result, anyhow};
 use shared::consts::MAX_PACKET;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use wtransport::tls::Sha256Digest;
+use wtransport::tls::client::build_default_tls_config;
+use wtransport::tls::rustls::RootCertStore;
 use wtransport::{ClientConfig, Connection};
 
 /// Times a `bye` is sent, as any one datagram can be lost.
@@ -29,12 +32,12 @@ pub struct Endpoint {
     /// `https://<host>:<port>/transport`.
     pub url: String,
     /// The SHA-256 of a development server's self-signed certificate, which is pinned in place of
-    /// checking it against the system's roots. `None` for a server with a real certificate.
+    /// checking it against the roots built in. `None` for a server with a real certificate.
     pub certificate_hash: Option<[u8; 32]>,
 }
 
 impl Endpoint {
-    /// A production server: its ACME certificate is checked against the system's roots.
+    /// A production server: its ACME certificate is checked against the roots built in.
     pub fn production(host: &str) -> Self {
         Self { url: format!("https://{host}/transport"), certificate_hash: None }
     }
@@ -113,7 +116,11 @@ impl Session {
         let builder = ClientConfig::builder().with_bind_default();
         let config = match endpoint.certificate_hash {
             Some(hash) => builder.with_server_certificate_hashes([Sha256Digest::new(hash)]),
-            None => builder.with_native_certs(),
+            // The roots are Mozilla's, carried in the build: a headset's own are not where rustls looks.
+            None => {
+                let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+                builder.with_custom_tls(build_default_tls_config(Arc::new(roots), None))
+            }
         }
         .keep_alive_interval(Some(Duration::from_secs(3)))
         .build();

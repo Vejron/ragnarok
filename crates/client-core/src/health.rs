@@ -1,7 +1,7 @@
 //! Whether a session is dead or out of step with the server (NETWORKING.md, "Healing"). Mirrors
 //! `client/src/net/health.ts`. Times are seconds on the client's own monotonic clock.
 
-use shared::consts::{WHY_CORRECTED, WHY_SNAPPED, WHY_UNACKED, WHY_UNREBUILT};
+use shared::consts::{TICK_DT, WHY_CORRECTED, WHY_SNAPPED, WHY_UNACKED, WHY_UNREBUILT};
 use std::collections::VecDeque;
 
 /// No `welcome` this long after the session opened means the server never took us in, seconds.
@@ -18,6 +18,11 @@ const SETTLE: f64 = 3.0;
 const BIG_CORRECTION: f32 = 0.5;
 /// A correction bigger than this, metres, is a snap (`predict::SNAP_DISTANCE`).
 const SNAP: f32 = 3.0;
+/// For something moving, a correction is big past this many ticks of its travel, and a snap past
+/// this many, when that is more than the fixed sizes: a fast vehicle is put right by a metre or
+/// more whenever the server repeats a late input.
+const BIG_TICKS: f32 = 2.0;
+const SNAP_TICKS: f32 = 6.0;
 /// Corrections in the window before they are judged.
 const MIN_CORRECTIONS: usize = 40;
 /// The share of the window's corrections that must be big for the soldier to be out of step.
@@ -56,7 +61,8 @@ pub struct ConnectionHealth {
     last_check: Option<f64>,
     last_snapshot: f64,
     last_rebuilt: f64,
-    corrections: VecDeque<(f64, f32)>,
+    /// Each correction in the window: when, and whether it was big and whether it was a snap.
+    corrections: VecDeque<(f64, bool, bool)>,
     unacked: VecDeque<(u32, f64)>,
     /// When the client last rejoined to resync, kept across sessions.
     resyncs: Vec<f64>,
@@ -104,10 +110,12 @@ impl ConnectionHealth {
         }
     }
 
-    /// The predicted soldier was put right by `metres`.
-    pub fn corrected(&mut self, metres: f32, now: f64) {
-        self.corrections.push_back((now, metres));
-        while self.corrections.front().is_some_and(|(at, _)| *at < now - WINDOW) {
+    /// The predicted soldier, or the vehicle they drive, was put right by `metres` while going at
+    /// `speed`, m/s.
+    pub fn corrected(&mut self, metres: f32, now: f64, speed: f32) {
+        let (big, snap) = (BIG_CORRECTION.max(speed * BIG_TICKS * TICK_DT), SNAP.max(speed * SNAP_TICKS * TICK_DT));
+        self.corrections.push_back((now, metres > big, metres > snap));
+        while self.corrections.front().is_some_and(|(at, ..)| *at < now - WINDOW) {
             self.corrections.pop_front();
         }
     }
@@ -147,12 +155,12 @@ impl ConnectionHealth {
     }
 
     fn out_of_step(&self, now: f64) -> Option<(&'static str, u8)> {
-        let recent: Vec<f32> = self.corrections.iter().filter(|(at, _)| *at >= now - WINDOW).map(|(_, metres)| *metres).collect();
-        let big = recent.iter().filter(|metres| **metres > BIG_CORRECTION).count();
+        let recent: Vec<(bool, bool)> = self.corrections.iter().filter(|(at, ..)| *at >= now - WINDOW).map(|&(_, big, snap)| (big, snap)).collect();
+        let big = recent.iter().filter(|(big, _)| *big).count();
         if recent.len() >= MIN_CORRECTIONS && big as f64 >= recent.len() as f64 * BIG_SHARE {
             return Some(("corrected all the time", WHY_CORRECTED));
         }
-        if recent.iter().filter(|metres| **metres > SNAP).count() >= MOST_SNAPS {
+        if recent.iter().filter(|(_, snap)| *snap).count() >= MOST_SNAPS {
             return Some(("snapped back again and again", WHY_SNAPPED));
         }
         if self.unacked.front().is_some_and(|(_, at)| *at < now - ACK_STALL) && now - self.last_rebuilt < 1.0 {
@@ -215,7 +223,7 @@ mod tests {
             health.sent(n + 1, now);
             health.heard(now);
             health.snapshot(now, true, n.saturating_sub(6));
-            health.corrected(0.01, now);
+            health.corrected(0.01, now, 0.0);
             if n % 60 == 0 {
                 assert_eq!(health.check(now), None, "at {now}");
             }

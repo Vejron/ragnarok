@@ -26,8 +26,8 @@ use crate::entities::{Component, With};
 use crate::game::{Fist, Player, Seats, Vehicle, World};
 use shared::consts::*;
 use shared::mounts::Muzzle;
-use shared::protocol::{ClientHands, HANDS_GRIP_LEFT, HANDS_GRIP_RIGHT, HANDS_REACH_LEFT, HANDS_REACH_RIGHT, WEAPON_TITAN};
-use shared::quant::{from_cm, from_mrad};
+use shared::protocol::WEAPON_TITAN;
+use shared::quant::from_mrad;
 use shared::vec3;
 use shared::vehicles::vehicle_def;
 use sim::{Contact, Hand, LimbsPose, Obj};
@@ -105,15 +105,6 @@ fn turn_head(world: &mut World, vid: u32, pilot: Option<u32>, dt: f32) {
 #[derive(Default)]
 pub struct Titans {
     hands: BTreeMap<u32, Hands>,
-}
-
-/// What `hands` asks of the physics.
-fn asked(hands: &ClientHands) -> [Hand; 2] {
-    let at = |[x, y, z]: [i16; 3]| Some([i32::from(x), i32::from(y), i32::from(z)].map(from_cm));
-    [
-        Hand { target: (hands.flags & HANDS_REACH_LEFT != 0).then(|| at([hands.lx, hands.ly, hands.lz])).flatten(), closed: hands.flags & HANDS_GRIP_LEFT != 0 },
-        Hand { target: (hands.flags & HANDS_REACH_RIGHT != 0).then(|| at([hands.rx, hands.ry, hands.rz])).flatten(), closed: hands.flags & HANDS_GRIP_RIGHT != 0 },
-    ]
 }
 
 /// The soldier held in hand `hand` of Titan `vid`, if any.
@@ -325,7 +316,7 @@ impl Titans {
         let wrecked = world.entities.dead(vid);
         let pilot = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(0)).filter(|_| !wrecked);
         turn_head(world, vid, pilot, dt);
-        let asked = pilot.and_then(|pilot| world.entities.get::<Player>(pilot)).and_then(|player| player.fists).map_or([Hand::default(); 2], |hands| asked(&hands));
+        let asked = pilot.and_then(|pilot| world.entities.get::<Player>(pilot)).and_then(|player| player.fists).map_or([Hand::default(); 2], |hands| Hand::asked(&hands));
         world.physics.set_hands(vid, asked);
         let state = self.hands.entry(vid).or_default();
         let was = state.closed;

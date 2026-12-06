@@ -16,6 +16,8 @@ shared.workspace = true
 sim.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util"] }
 tracing = "0.1"
+# Mozilla's root certificates, built in: Android keeps the system's where rustls does not find them.
+webpki-roots = "1"
 wtransport = "0.7"
 
 [dev-dependencies]

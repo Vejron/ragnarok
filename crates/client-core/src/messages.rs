@@ -99,6 +99,12 @@ pub fn encode_hands(hands: ClientHands) -> Vec<u8> {
     encode(&ClientHands { tag: C_HANDS, ..hands })
 }
 
+/// Where a gun held in the player's own hands is: its muzzle from the middle of their capsule,
+/// centimetres, and the way its barrel points, milliradians.
+pub fn encode_aim(aim: ClientAim) -> Vec<u8> {
+    encode(&ClientAim { tag: C_AIM, ..aim })
+}
+
 /// A tap on the delivery phone (`PHONE_*`). Goes down the signaling stream, not as a datagram.
 pub fn encode_phone(action: u8, job: u32) -> Vec<u8> {
     encode(&Phone { tag: C_PHONE, action, job })
@@ -132,7 +138,7 @@ mod tests {
         for (name, bytes) in fixture() {
             let bytes: Vec<u8> = serde_json::from_value(bytes).expect("a list of bytes");
             let Some(tag) = peek_tag(&bytes) else { continue };
-            let from_client = ["input", "ping", "bye", "hands", "phone", "rtcOut"].contains(&name.as_str());
+            let from_client = ["input", "ping", "bye", "hands", "aim", "phone", "rtcOut"].contains(&name.as_str());
             if from_client {
                 continue;
             }
@@ -149,5 +155,7 @@ mod tests {
         assert_eq!(encode_ping(5), bytes);
         let bytes: Vec<u8> = serde_json::from_value(fixture()["bye"].clone()).unwrap();
         assert_eq!(encode_bye(1, 3), bytes);
+        let bytes: Vec<u8> = serde_json::from_value(fixture()["aim"].clone()).unwrap();
+        assert_eq!(encode_aim(ClientAim { x: -32, y: 41, z: -67, yaw: -1571, pitch: 120, ..ClientAim::default() }), bytes);
     }
 }

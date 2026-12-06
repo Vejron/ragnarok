@@ -1,7 +1,7 @@
 use super::*;
 use crate::entities::Health;
 use crate::game::{Command, Game};
-use shared::protocol::{HANDS_FULL_LEFT, HANDS_FULL_RIGHT, InputFrame, KIND_JEEP, KIND_MISSILE, KIND_TITAN, PROJECTILE_CANNON_AP, PROJECTILE_MORTAR, PROJECTILE_ROTARY};
+use shared::protocol::{ClientHands, HANDS_FULL_LEFT, HANDS_FULL_RIGHT, HANDS_GRIP_LEFT, HANDS_GRIP_RIGHT, HANDS_REACH_LEFT, HANDS_REACH_RIGHT, InputFrame, KIND_JEEP, KIND_MISSILE, KIND_TITAN, PROJECTILE_CANNON_AP, PROJECTILE_MORTAR, PROJECTILE_ROTARY};
 use shared::quant::to_cm_i16;
 use shared::world::{WORLD_VERSION, WorldFile};
 use sim::Character;
@@ -290,6 +290,20 @@ fn a_fist_bites_a_bridge_that_a_foot_set_down_on_it_does_not() {
     strike(&mut game.world, vid, [54.0, 3.0, 0.0], TITAN_FIST_RADIUS, [30.0, 0.0, 0.0], 80.0, None);
     let holed = game.world.carves.get(&house).map_or(0, |carving| carving.removed.iter().filter(|&&gone| gone).count());
     assert!(punched < holed, "a bridge {punched} cells, a house {holed}");
+}
+
+#[test]
+fn a_pilot_who_leaves_a_crouched_titan_is_set_down_on_the_ground_and_not_under_it() {
+    let (mut game, vid, pilot, mut seq) = crouched();
+    tick(&mut game, vid, pilot, &mut seq, BUTTON_CROUCH | BUTTON_USE, None, false);
+    for _ in 0..60 {
+        tick(&mut game, vid, pilot, &mut seq, 0, None, false);
+    }
+    let player = game.world.entities.of::<Player>(pilot);
+    assert!(player.seat.is_none(), "they are out");
+    let [x, y, z] = player.character.position;
+    let ground = game.world.map.ground.height_at(x, z);
+    assert!(player.character.grounded && (y - ground - STAND_CENTRE).abs() < 0.3, "standing on the ground at {ground}: {:?}", player.character.position);
 }
 
 #[test]

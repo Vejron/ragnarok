@@ -78,7 +78,7 @@ pub use submarines::{Sub, Submarines};
 pub use titans::{Head as TitanHead, Titans, held_in as held_in_fist};
 pub use emergency::{Emergency, EmergencyCall, MEDIC_KIND, Medic, OFFICER_KIND, Officer, TEAM_SERVICES, officer_loadout, wanted_byte};
 pub use traffic::{Driver, Fleet, Traffic, TrafficCall, seat_crew};
-pub use vehicles::{Vehicles, add_tank, remove_vehicle, seat, step_byte};
+pub use vehicles::{Vehicles, add_tank, park, remove_vehicle, seat, step_byte};
 pub(crate) use vehicles::reclaim_stranded;
 pub(crate) use fuel::byte as fuel_byte;
 pub use wildlife::{Wildlife, fell, grazing};

@@ -59,7 +59,7 @@ Titan, against a real server, at 90 Hz.
 | 1 | `client-core`: the session, replica, clock, health and prediction on foot, natively | **Built**, with the reconnect loop and the rules hash `welcome` names |
 | 2 | `worldmesh`: the tile meshing in Rust, shared with the browser through WASM | **Done for the tile worker but the painted cover**: everything `prepareTile` makes is Rust in both clients (below): the terrain mesh and relief map, the ribbons, the water, the buildings whole and hurt, the fences and power lines, and the ground's rasters. The painted cover stays a canvas in the browser. What the main thread places from those (trees, rocks, the grass's and the forest floor's chunks, the gardens' plants) comes with the engine, in phase 3 |
 | 3 | The Vulkan engine, on a desktop (MoltenVK) and then on the headset | **Built** and measured on the headset: the arena, culled indirect draws, the ground, buildings and their glass, one shadow cascade, the browser's day baked per quarter hour, roads with their paint and worn paths, water with waves, trees with leafy crowns, rocks, and dynamic resolution ([below](#the-engine)). Left out on purpose, with the reasons below: a material table and culling in compute |
-| 4 | VR play for the slice: on foot, the AK5, a car, a tank's sight, the Titan | **Started**: the headset joins a server and the player is a soldier on foot ([below](#phase-4-on-foot)). Nobody else is drawn yet |
+| 4 | VR play for the slice: on foot, the AK5, a car, a tank's sight, the Titan | **Started**: the headset joins a server and the player is a soldier on foot, the controllers are their hands, with a gun that fires from its own muzzle, gunfire and blasts are seen, the others on foot are drawn posed by the soldier's skeleton and clips with what they hold, creatures and vehicles as rigid models, and the player gets into a vehicle, looks out from its seat and drives it, predicted, and trains and fires a tank's gun by its sight, and pilots a Titan with their own hands as its fists ([below](#phase-4-on-foot)) |
 | 5 | Sound and menus | |
 | 6 | Holding 90 Hz in the busiest place, 30 minutes without throttling | |
 | 7 | Everything else | |
@@ -71,20 +71,31 @@ player is a soldier in its game (`crates/quest/src/world.rs`). Without it they f
 alone, as before.
 
 ```sh
-RAGNAROK_WORLD=worlds/umea/world.msgpack RAGNAROK_PORT=8798 RAGNAROK_BIND=0.0.0.0 cargo run --release -p server
+RAGNAROK_WORLD=worlds/umea/world.msgpack RAGNAROK_PORT=8798 RAGNAROK_BIND=0.0.0.0 RAGNAROK_TRAFFIC=0 RAGNAROK_EMERGENCY=0 cargo run --release -p server
 scripts/quest-run.sh --world worlds/umea --at 300,-520 --server <the Mac's address>:8798
 ```
 
+- **`RAGNAROK_TRAFFIC=0 RAGNAROK_EMERGENCY=0` keep the world still while the app is worked on**: no
+  traffic to drive off in the car one meant to get into, and no police to shoot whoever fires.
 - **The server must be reachable and the same.** A development server listens on its own machine
   alone; `RAGNAROK_BIND=0.0.0.0` lets the headset reach it over the network. It must run the world the
   script pushed and the rules the app was built with (`welcome` is checked for both), so build both
   from one checkout. Its certificate is trusted by the hash it serves on the next port up, read anew at
   each connect, since a development server makes a new one every time it starts.
+- **`--server <host name>`, with no port, joins the live server** at `https://<host>/transport`. Its
+  certificate is checked against Mozilla's roots, built into the client (`webpki-roots`): on the
+  headset rustls does not find Android's own, and every certificate was an `UnknownIssuer`. The live
+  server must have been deployed from the checkout the app was built from, and the world pushed must
+  be the one it runs (AGENTS.md's "Deploying" finds which). The world's files still come over USB.
+- **Why there is no session yet is logged** (`link: no session, …`, from `Link::failure`): a
+  certificate refused, a server not reached, or one that closed the session as an older build does.
 - **The floor of the play area is at the soldier's feet.** The predicted soldier's place, blended
   between ticks, is where the middle of the floor is in the world; the head is wherever it really is
   over that. Leaning and stepping about move the view and not the soldier.
 - **The left stick walks the way the head faces**, pressed it runs, and X (on the left controller) jumps. The right stick turns
-  the play area in steps of 30°. Inputs are stepped at the server's 60 ticks a second whatever the
+  the play area in steps of 30°. The right trigger fires, A reloads and B takes the next thing of the
+  hotbar in hand ([below](#the-hands-and-the-gun)). Y (on the left controller) gets into the nearest
+  vehicle within reach, and out of it ([below](#in-a-seat)). Inputs are stepped at the server's 60 ticks a second whatever the
   display's rate, four in a frame at most.
 - **`--one-stick` is for a controller whose left stick is broken**: the right stick walks and runs,
   the left is not read, and the player turns with their body alone.
@@ -98,9 +109,368 @@ corrections under the parachute were under 9 cm and on the ground none, and 5 to
 their acknowledgement. The frame held 90 fps with none repeated, and the CPU's share went from 1.0 to
 1.3 ms with the prediction in it. Walking with the sticks has not been tried by a person yet.
 
-Still to come in this phase: other players and vehicles drawn (models, and the material table with
-them), the hands and the AK5, seats, the ghost and dying, and joining the live server over HTTPS for
-the world's files.
+### The hands and the gun
+
+On foot the controllers are the soldier's hands (`crates/quest/src/hands.rs`).
+
+- **The arms are the soldier's own outfit**, posed by the same rig as everyone else and drawn as one
+  more figure. Every joint but the forearms' and the hands' is drawn down to a point at an elbow, as
+  the browser's first person shows the arms alone (`ARMS_ONLY`), so a sleeve ends at the elbow and
+  there is no body to look down at. Each arm rides its controller whole: the palm's joint is at
+  OpenXR's grip pose, and an empty hand points its fingers the way the aim pose points, thumb on top.
+  Nothing bends an elbow towards a shoulder. A controller that is not tracked has no arm.
+- **A gun lies along the right controller's aim.** `build_character.py` models each gun along the
+  model's own axes in its hold, so the hold's `idle` clip, turned half round, puts the hand round the
+  grip and the barrel along the aim pose, with the palm at the grip pose. `BARREL_TIP` tips it down
+  from there; it is 0 until someone who has held it says what feels right. The left hand is empty and
+  free: it does not hold the handguard yet.
+- **The shot leaves the muzzle.** Every tick with a gun in hand the app sends `aim`
+  ([NETWORKING.md](NETWORKING.md)): where the `muzzle_<gun>` joint is from the middle of the
+  soldier's capsule, and the barrel's heading and climb. The server fires from there along it
+  (`held_barrel` in `mechanics/combat.rs`), no further than 2 m from the eye, and from the eye if a
+  wall is between the two. The look in the input frames is still the head's, so the body others see
+  faces the way the head does. The message is applied when it arrives and an input two ticks later
+  (the jitter buffer), so a barrel swung fast is a couple of ticks ahead of the trigger.
+- **A gun brought up to the eye is aimed.** While either eye is behind the sights (0.25 to 1.5 m
+  back from the muzzle, within 9 cm of a line 8 cm over the barrel) the app holds `BUTTON_ALT`, which
+  tightens the cone and slows the walk as holding aim does in the browser. It always holds
+  `BUTTON_FIRST_PERSON`.
+- **A round fired is felt.** `client-core` hands the frame loop the rounds each snapshot lists, once
+  each (`Client::rounds`); one of our own is a 40 ms pulse in the right controller.
+- `cargo run -p quest --example arms -- client/public/models/player.glb 2 /tmp/arms.joints` writes the
+  arms' joints with the hands held out in front of the chest, and `cargo run --release -p vkengine
+  --example shot -- --up 1.6 --pitch -30 --model
+  client/public/models/player.glb#body_soldier_m+weapon_ak5@=/tmp/arms.joints` draws them on the Mac,
+  to look at a hold without a headset.
+
+Not there yet: no sound, so one's own shot is felt, and seen as a flash and a round on its way
+([below](#gunfire)); the hotbar is not shown; a grenade is thrown and a rocket launched along
+the head's look, not from the hand; crouching and lying down are not asked for; the left hand cannot
+steady the gun; others see the body's usual clips, not where the arms really are.
+
+### Gunfire
+
+Every gun's rounds are seen in the air, with a flash where one leaves and a spark and dust where it
+strikes; rockets, shells and grenades are seen on their way, and what bursts is fire and smoke.
+
+- **`client-core` flies the rounds** (`rounds.rs`, the browser's `sim/ballistics.ts`). The server
+  says once where a round left, how fast and on which tick, and later where it struck, if it struck
+  anything. Between the two `Rounds::fly` puts it where the server's own stepping has it: `v * dt` a
+  tick, falling under a quarter of gravity. A round whose end has been told is flown as far as
+  there and no further; one that strikes nothing is gone when its gun's range runs out. It also
+  says, once, when a round leaves. `Client::shots` hands the frame loop each snapshot's
+  `ShotEvent`s with the snapshot's tick.
+- **The shots the server flies itself** (a rocket, a shell, a grenade, a bomb: entities with a
+  `projectile`) come from `others::in_flight`, blended between two snapshots as everything else is,
+  each with the way it is going.
+- **All of it is seen when those who fired are**, at the tick everyone else is drawn at, a little
+  behind the newest snapshot. So a round leaves a soldier's gun as they are seen to fire, the word
+  of where it struck has nearly always come before the round is drawn there, and a blast waits for
+  the picture to reach its snapshot, which is when its shell is seen to arrive. Our own rounds are
+  seen that much late too, which on a local network is a frame or two.
+- **What is drawn** (`crates/quest/src/fire.rs`): what is solid is a body, the rest is particles
+  (`vkengine::effects`, the browser's `explosion.ts` with about two thirds of each layer):
+
+  | What | Drawn as |
+  |---|---|
+  | A round in flight | A body: a streak of light 2 m long and 3 cm thick behind it, not drawn for its first 2 m, so it never reaches back through the gun |
+  | A round leaving | A flash and its glow for 0.06 s, three sparks and a wisp of smoke |
+  | A round striking | A spark where it struck, four more thrown off, and three puffs of dust |
+  | A rocket, a shell, a cannon's round | A streak one and a half times a round's; a rocket leaves 40 puffs of smoke a second behind its motor's light |
+  | A grenade, a bomb, a mortar bomb | A body: a ball of iron, 5 or 15 cm in radius |
+  | A flare | A light, and a glare 3 m across |
+  | A blast | A glow, a fireball of billows that cool from yellow to ember red in under a second with a white-hot heart, sparks on arcs (a third bounce), embers, a ring of dust along the ground, dirt that is thrown up and bounces, and smoke that stands four seconds and drifts with the wind. A grenade's is some sixty particles; a shell's and a bomb's have more of each layer (`Blast`) |
+
+- **The engine's bodies glow and are scaled** for the streaks. `Body::glow` is how many times over a
+  body gives off its colour as light, whatever the day shines on it, and one that glows casts no
+  shadow. `Body::scale` is its size: it rides in the length of the body's quaternion, which the
+  shader's turn multiplies by, so a row is still eight floats.
+- **The particles** (`vkengine::particles`) are made for the headset's GPU, not ported from the
+  browser's compute pass:
+  - *Nothing is simulated.* A particle is written to the GPU once, when it is born: where and how
+    fast it started and how it looks over its life, 128 bytes. The vertex shader works out where
+    it is from its age. Drag, gravity and the wind are one exponential; a stone's bounces are a
+    loop of three hops; the air's churning is a few sines. `particles::place` is the same sums in
+    Rust, and a test steps a particle a tenth of a millisecond at a time to check them.
+  - *A frame's work is four bytes a particle*: the list of those alive and wide enough to see, the
+    furthest first, so each is laid over what is behind it. A dead particle's slot waits three
+    frames before it is used again, so the GPU never reads a record being written.
+  - *One draw in the eyes' pass*, after the water and the glass: no pass of its own, nothing
+    resolved or read back, the depth tested and not written. The colour comes out multiplied by
+    its opacity (`Blend::Multiplied`), so smoke, which hides, and light, which only adds, are the
+    same pipeline and sort together.
+  - *Few pixels, cheaply shaded.* A particle is an octagon, a sixth fewer pixels than a square. Its
+    shape is worked out, not read from a texture. The sun through the shadow map, the sky's fill
+    and the haze are looked up once a particle, in the vertex shader; a pixel of smoke is rounded
+    like a ball against the sun by one dot product, so smoke in a building's shade is dark and
+    smoke in the sun has a lit side. One the eye is inside of fades out, so walking through smoke
+    is not a wall across the view.
+  - The pool holds 4096; a crowded one takes fewer of what an effect asks for (`effects::room`).
+  - Measured on the headset: three grenades going off 40 m away, 160 particles at most, added
+    0.3 to 0.8 ms to a 7 ms frame, at 90 fps with the eyes' size unchanged.
+- `cargo run --release -p vkengine --example shot -- --blast 5:0.3` draws a shell's blast of 5 m
+  radius 14 m ahead, 0.3 s after it went off, with a muzzle's flash and a round landing: the way to
+  look at an effect on the Mac.
+- `cargo run --release -p client-core --example walker -- <world> <host:port> <x,z> fire` is a
+  stand-in that holds its rifle's trigger on its way east, and with `grenades` one that throws a
+  grenade every second of it, and with `rockets` one that launches a Carl Gustaf's, to have gunfire
+  and blasts to look at. Every ten seconds it says where it is and how much shooting it was told
+  of: the server puts a soldier whose asked-for place it cannot use (`spawn_usable`) at one of the
+  world's own, which may be kilometres away, and the headset's log line counts the rounds it was
+  `told of`, so the two together show whether there is anything to see.
+
+Not there yet: a strike looks the same on earth, steel and a soldier, with no blood or mark left;
+a blast's dust is one colour whatever the ground is, it throws no solid debris and lights nothing
+round it; the wind is a fixed light air, not the game's; particles have no soft edge where they
+meet the ground (the depth is not read back); a round passing close makes no crack; no sound.
+
+### In a seat
+
+Y gets into the nearest vehicle within 4 m and out again; the server picks the seat, the one whose
+door the soldier stands by or the first that is free.
+
+- **The play area rides with the hull.** `client_core::others::seat` gives the seat our soldier is in
+  and where it puts their head in the world, from the hull as `shown` draws it, a little behind the
+  newest snapshot. The point of the play area the head was at on sitting down is held at that
+  place, and the play area turns as the hull turns about +y, so sitting or standing in the room one
+  sits in the seat, leaning moves the view in the cabin, and the cabin does not move round the head.
+  The play area also leans and pitches as the hull does (`Seat::orientation` with its heading taken
+  out), so the horizon tilts on a slope and over a kerb, and it is level again on getting out.
+- **The stick drives.** The stick that walks is the wheel and the pedals (`CarControls::driven` reads
+  the same two axes on the server), and X is the handbrake.
+- **The driven vehicle is predicted** (`client_core::drive`, the browser's `sim/driver.ts`). In the
+  driver's seat the server's own vehicle physics runs on the headset, in the world the soldier is
+  predicted in, where the vehicle takes the place of its snapshot solid. Each tick's input drives
+  it at once and is kept until acknowledged; each snapshot puts it where the server has it, with
+  the exact motion only its driver is sent (`drive`), its damage, fuel and a Titan's feet, and
+  drives the unacknowledged inputs again. Several snapshots read in one frame are one such replay.
+  What a correction leaves is drawn away at 10 a second, and past 3 m (or six ticks of travel)
+  it snaps. The hull is drawn, and the seat taken, from that pose (`others::seat`'s `driven`), and
+  the tiles of the world are streamed round the vehicle. The session's health judges a vehicle's
+  corrections by its speed, as the browser's does.
+- **The car one sits in has no window panes.** The models' panes are a material, `glass`, drawn as
+  solid as the rest. `Model::shape_of` reads a model's panes and the rest of it as two shapes, and
+  the panes of the vehicle the player rides in are left out, so they see out.
+- **Y is one press, however long it is held.** The server takes `BUTTON_USE` as a press for every
+  tick's input that carries it, so the app sends it with one tick's input alone; held for every
+  tick it got in and out again twelve times in a fifth of a second. The button that reloads moves
+  to the next free seat while seated, and goes out the same way.
+- **A turret and its gun are trained.** A model's `turret` node and the `gun` node under it are
+  shapes of their own (`Model::part` takes nodes by what they hang under, `Model::origin` gives
+  the point one turns about), and `quest::turret::Lay` places them for the `turret` component's
+  yaw and pitch, as the browser's `render/tank.ts` turns the one about +y and nods the other about
+  +x. That is every model with those nodes: the tanks, the Strf 90, the Pbv, the AMV, the
+  technical, the gunship's chin gun. A tank whose turret is shot off has neither.
+- **A tank's sight.** A sealed crew looks out from 1 m over the turret's pivot (`others::trained`,
+  `SEALED_HEAD`), head out of the roof, with the turret turning under them; the play area rides
+  with the hull, not the turret, or looking round would turn the view. The gunner, or the driver
+  alone in the hull, trains the gun by looking, as the server has it: the input's yaw and pitch
+  are the head's, and the server lays the gun on what the look meets from the sight's eye,
+  `SIGHT_EYE_UP` over the pivot. Two marks of light are the sight: a yellow one where the look
+  from that eye meets the world, and a red one where a round from the gun as it bears now would
+  fall, its arc followed through the predicting physics (`fallen`). When the red one has come
+  round to the yellow one the gun is laid, and the trigger fires it.
+- **`--ride` is for a headset on a desk**: once landed the app presses Y itself, and in a seat it
+  holds the stick ahead and a little to the left for six seconds in every twelve and pulls the
+  trigger every four. With `RAGNAROK_PARK=<kind>:<x>,<z>` on the server, which parks a vehicle of
+  that kind there, and `--at` beside it, a run gets in, drives off and fires unattended.
+
+Measured on a Quest 3 (2026-12-06), in a Volvo 240 parked at the spawn: the soldier was in the
+driver's seat 2 s after landing, the car drove off, and the frame held 90 fps with the GPU at 6.4 ms,
+as on foot. Predicted, with six or seven inputs unacknowledged on a 12 ms round trip, each second's
+largest correction was 4 to 23 mm, from standing to 10.6 m/s and into a wall, and the frame's CPU
+time was 1.2 ms.
+
+In a tank parked there (kind 2 at 300,-512, which fits; a metre to the side does not), driven
+and fired by `--ride`: the turret and barrel followed the head, the round's fall was 0.0 to 0.4 m
+from what the look met once the gun had come round, at ranges within the gun's 100 m zero, and
+about 100 m short of a look into the sky, as the server leaves it for the gunner to make up. The
+frame held 90 fps with the GPU at 7 ms. The tank's corrections reached 0.8 m in the seconds it
+fired or ran into a tree: its recoil and what it breaks are not predicted.
+
+Not there yet: the vehicles round the driven one are not simulated beside it, so one it rams stands
+like a wall until the server moves it, and a wall it rams does not break until the server says so
+(the browser predicts both); the player's own body
+and hands are not drawn in a seat, and nor is anyone else who rides; wheels, doors and the steering
+wheel do not turn; nothing is grabbed, the wheel least of all; the sight has no magnification, no
+range and no count of rounds or reload, and the barrel does not recoil; a turret is drawn as the
+newest snapshot has it, not blended between two; a roof gun (a pintle) and a gun aimed some other
+way than a turret's (a technical's, a helicopter's) are not aimed from the headset yet.
+
+### The Titan
+
+A Titan ([VEHICLES-XIV.md](VEHICLES-XIV.md)) is boarded from between its feet with Y, and its pilot's
+own hands are then its fists, as in the browser's headset path ([VR.md](VR.md)).
+
+| You | The Titan |
+|---|---|
+| Move a controller | That fist moves the same way from its shoulder, fifty times as far |
+| Squeeze a grip | That hand closes: on a soldier or a vehicle it is on, or into a fist that punches |
+| Let go of the grip | It opens: what it held is put down, or thrown if the arm was swinging |
+| Right trigger | The cannon in its right fist fires, along its forearm |
+| Stick | Forward and back walk, left and right turn (with two sticks, either turns) |
+| X or A | It leaps; held in the air its thrusters fire |
+| Duck the head 25 cm | It crouches, which brings its fists to the ground |
+| Y | Out again |
+
+- **Every Titan is drawn with its limbs bent** (`client_core::titan`, the browser's
+  `render/titan.ts`). The model's torso, head and each bone of its arms and legs are shapes of
+  their own (`models::Giant`), and `titan::posed` places them: the arms by the shared two-bone
+  `bend` from the shoulder to where the `titan` component has each fist, the legs from the hip to
+  the ankle over each foot, the stepping foot lifted, the feet flat and pointing as they were put
+  down (`Footing`), the head turned as its pilot looks, and the fingers open or closed. Another's
+  limbs are blended between the two snapshots round the moment drawn (`Shown::was`).
+- **The cockpit** is `TITAN_EYE`, 0.7 m out of the visor (`others::seat`), and the head one looks
+  out of is not drawn. On taking the seat the play area is turned so that the pilot faces the way
+  the Titan does, and from then on it turns with the hull. It stays level while the Titan leans
+  into its walk and its crouch.
+- **The hands** (`titan::fists_from_hands`, the browser's `xr/hands.ts`): each controller is
+  measured from where the pilot's shoulder is taken to be, 19 cm out from the eyes and 22 cm down,
+  along the way their body faced when they took the seat, and that reach times `TITAN_REACH` over
+  a 0.6 m arm is asked of the fist from the Titan's shoulder, in its hull's frame. It goes out
+  every tick as the `hands` message the browser sends, so the server knows nothing of the headset.
+- **The pilot's own fists are predicted.** The fists are part of the vehicle physics the driver's
+  prediction already runs (`sim`'s `step_limbs`), so each tick's hands are given to it too
+  (`Driver::hands`, `Hand::asked`, which the server now shares) and the fists are drawn from it,
+  blended between ticks, with no round trip in what the pilot sees their arms do. A snapshot says
+  where the server has the fists but not how fast they go, so a replay of unacknowledged inputs
+  must not move them: `Physics::fists` and `set_fists` keep them across it.
+- **The cannon** fires along the right forearm, from the fist (`Muzzle::Fist`), on the mount's own
+  trigger (`BUTTON_ALT`), so it is aimed by pointing the arm. A red mark of light is where a round
+  from it would fall, as a tank's is.
+- **Ducking** is the head 25 cm under where it was on taking the seat (up again at 15 cm), sent
+  as `BUTTON_CROUCH`.
+- **Getting out of a crouched Titan.** Its exit is a point a leg's length under its hull, which
+  is under the ground once it crouches or leans, and a pilot set down there fell out of the
+  world. The server (`vehicles::exit_position`) now sets nobody down lower than standing on the
+  ground, ahead of the Titan or, with its lowered body in the way, behind it or out to a side.
+  A headset taken off and put down is a ducked head, so the Titan crouches then.
+- **`--ride`** walks to the nearest vehicle before it presses Y (a Titan is boarded from under
+  its hull, and a soldier dropped beside one lands on its shoulder), and in a Titan it jabs the
+  right fist out once every two seconds and holds the trigger for two seconds in six.
+
+Measured on a Quest 3 (2026-12-06), a Titan parked by the spawn (`RAGNAROK_PARK=30:300,-512`, the
+app started 20 m in front of it at `--at 300,-532`) and piloted by `--ride`: it walked under the
+hull, boarded, and walked the Titan off at up to 5.8 m/s, jabbing and firing. The frame held 90 fps
+with the GPU at 8.1 ms and the CPU at 1.1 ms. Each second's largest correction of the hull was 10
+to 14 mm, and the predicted right fist was up to 3 to 4 m ahead of where the newest snapshot had
+it in mid jab, which is the round trip the pilot no longer sees.
+
+Not there yet: what a fist holds is drawn where the server has that fist, a round trip behind the
+predicted fist that carries it; a fist stopped by another Titan, or knocked by a round, is not put
+right from the server (it comes back when the pilot next moves it clear); the missiles in the left
+shoulder are not fired (the left trigger does nothing), nor the searchlight lit; the barrels do
+not turn and the fist does not kick; no footfall, slam or thruster is seen or felt; the shoulders
+are guessed from the head with no calibration.
+
+### Destruction
+
+What the server breaks is broken on the headset: a felled tree is gone, a blasted building has the
+hole in it, one that comes down is gone, and a shell leaves its crater in the ground. The physics
+the soldier is predicted in already took the trees and the buildings (`client-core`'s `World`); it
+now takes the craters too, and the engine draws all of it.
+
+- **The messages.** `Client` keeps handing every reliable message to the frame loop in `events`,
+  which the app now reads each frame (it never did, so they piled up): `Destroyed` and `Regrown`
+  for trees and whole buildings, `Carved` for cells blasted out of a standing building, `Cratered`,
+  `Dug` and `Healed` for the ground. `Client::forgotten` counts the sessions forgotten, and when it
+  has changed the app has the engine forget everything too, before the next session's catch-up.
+- **The engine** (`vkengine::world::Streamer`: `fell`, `raze`, `carve`, `crater`, `dug`, `healed`,
+  `forget`) keeps what is gone by tile, marks what it has drawn of the tile as stale, and has the
+  worker make that part again with everything gone so far. What the worker hands back replaces
+  what was drawn, in one frame, so nothing is seen half changed.
+  - *Trees.* A felled tree is left out of its grove; a sapling and a young tree stand at
+    `TREE_SAPLING_SCALE` and `TREE_YOUNG_SCALE` of the tree, as the server has them (REGROWTH.md).
+  - *Buildings.* One that came down is left out of the tile's shells and of its whole buildings,
+    its windows' glass with it. One with holes in it is taken out of the tile's mesh and drawn by
+    itself with `worldmesh`'s `fracture`, the code the browser draws it with: its own walls and
+    roof sliced along the cells, the hole's edge ragged, sooted and with a depth, the rooms behind
+    it seen. Its cells are the importer's, furnished with its rooms as the server furnishes them,
+    so a cell's number means the same wall. Only the first hole makes the tile's mesh again; each
+    later one redraws that building alone. It loses all its glass at the first hole.
+  - *Craters.* `shared::terrain::Dents` holds what a client hears of the ground (the tiles dug
+    before it joined, the craters since, the tiles healed) and gives a tile's ground as the server
+    has it, dug a tile at a time: `Patch::dig` is `Ground::dig` sample for sample, and a test holds
+    a crater over a seam to the whole world's dig. `client-core` gives that ground to the physics
+    (`set_tile_ground`), so the soldier walks down into a crater; the engine makes the tile's
+    terrain from it, lays what is draped on it again, and paints the bowl bare earth in the
+    ground's texture.
+- **Dust.** A wall that breaks while the player is there throws dust and chips from where it was hit
+  (`effects::crumble`), more for more cells.
+
+`cargo run --release -p vkengine --example shot -- … --strike x,y,z:radius --crater x,z:radius:depth`
+draws a place with a blast's hole in a building and a crater in the ground, on the Mac.
+
+Measured on the headset, a Titan firing its cannon into the town for a minute: the server told of
+up to 59 cells, trees and craters a second, and the frame stayed at 90 a second (GPU 7.9 ms, CPU
+1.1 ms), the remeshing being the worker's.
+
+Not there yet: a tree does not fall, it is gone, and no log lies where it stood; a section of a
+building that loses its hold is gone at once and does not fall, and no rubble is left; a building's
+bullet dents, scorch marks and damage stages are not drawn (`Damaged`); the fences, walls and power
+lines are not drawn at all, so not broken either; placed cubes (`Built`) are not drawn; a crater has
+no scorch round it, and the trees and buildings by it stand at the old ground; the tiles round a
+dug one keep their old tone at the seam.
+
+### Everyone else
+
+Other soldiers, creatures and vehicles are drawn from the game's own `.glb` models, which the script
+pushes beside the world.
+
+- **The models need no material table.** They carry no textures: a surface's colour is its material's,
+  times its vertices' own where they have one. `vkengine::models` reads a file into one mesh with a
+  colour a vertex, every node where the file leaves it at rest. So the table phase 3 put off is not
+  needed until something is textured.
+- **A body is a shape with a place and a turn.** The engine keeps each model once (`add_shape`), and a
+  frame hands it the bodies to draw (`record`'s `bodies`): a shape, where its origin is in the world
+  and a quaternion. Each is culled against the eyes and the shadow map on the CPU, and all the bodies
+  of one shape are one instanced draw, their rows a stretch of a buffer the frame owns (`body_vs`,
+  `body_shadow_vs`). They are shaded as buildings are and cast shadows.
+- **Where they are comes from `client_core::others`**: every entity with a place and a kind but our
+  own, riders, shots in flight and things to pick up, at the clock's tick less its interpolation
+  delay, blended between the two snapshots round that tick (`Replica::around`). A vehicle is turned by
+  its chassis' quaternion.
+- **Which model a kind is** is a table in `crates/quest/src/models.rs`, as the browser's `kinds/` is
+  for it. A soldier's file holds every outfit and weapon, so a kind names the one node it wears.
+- `cargo run --release -p vkengine --example shot -- --model client/public/models/volvo_240.glb
+  --model client/public/models/player.glb#body_soldier_m` stands models in front of the eyes on the
+  Mac.
+
+- **Someone on foot is a figure posed by the soldier's skeleton.** `vkengine::rig` holds the 39 joints
+  and the 184 clips `build_character.py` bakes, samples clips at a time and mixes them by weight into
+  one pose, as the browser's mixer does, and turns the pose into a 3 × 4 matrix a joint. A figure's
+  vertex carries four joints and four weights after the 20 bytes every vertex has, so figures have
+  vertex and index buffers of their own (`add_figure`), and a frame hands the engine each figure's
+  parts, place, turn and where its pose starts in the frame's joints (`Moving`). `figure_vs` moves
+  each vertex by its joints' matrices and then as a body's. An outfit and the weapon in hand are two
+  parts by the one pose: the weapons are skinned to the grip's joints in the same file.
+- **Which clips play is `crates/quest/src/figures.rs`**, the middle of the browser's `character.ts`
+  with the same numbers: the stride in four directions kept in pace with the ground, standing,
+  crouched and lying; the jump, the freefall and the parachute; the strokes in the water; a zombie's
+  shamble; each hold's own set of clips (rifle, pistol, one hand, shoulder, free hands); and the legs
+  that stay put while the look turns less than a radian. Weights chase what is wanted at the browser's
+  rates, so a change crossfades. `others::shown` gives each entity's speed over the ground between
+  the two snapshots for it.
+- `cargo run --release -p vkengine --example shot -- --model
+  client/public/models/player.glb#body_soldier_m+weapon_ak5@run_fwd:0.2` poses a figure by a clip on
+  the Mac, and `cargo run --release -p client-core --example walker -- worlds/umea 127.0.0.1:8798
+  300,-528` joins a dev server as a soldier who walks and runs up and down a line, to have someone to
+  look at.
+
+What is missing of someone on foot: the item raised to the eye and a reload, the lean, sway and
+breathing, feet fitted to the ground, the ragdoll (the dead lie in the crawl's pose), getting up,
+skis, golf, the looks' own colours (a zombie and every civilian wear their file's), packs and the
+canopy of a parachute. What is rigid: wheels do not turn or steer, roof guns do not train and doors
+stay shut; every car has its file's paint, not the colour the server gave it; glass is opaque.
+Creatures may stand a little off the ground, since where their place is over their feet has not been
+checked. The kinds the browser builds in code (drones, the mortar, the ship, a parcel) are not drawn.
+
+On the headset the 48 models are read at the start. Six soldiers running about 10 m off, each an
+outfit and a rifle, cost about 0.2 ms of GPU (6.3 to 6.5 ms at 1763 × 1847) and nothing the CPU's
+1.6 ms shows, at 90 fps. They have been seen in the headset's screenshots, not yet through the lenses.
+
+Still to come in this phase: the marks a strike and a blast leave, the parts of vehicles that move, seats,
+the ghost and dying, and fetching the world's files from the live server over HTTPS, not over USB.
 
 ## Phase 0: the spike
 
@@ -278,6 +648,8 @@ The browser's `client/src/net` and the soldier's prediction, in Rust on `shared`
 | `backoff` | Delays between reconnects | `net/backoff.ts` |
 | `link` | A client kept in a game: it connects, and connects again when the session dies or falls out of step | `game.ts` (`checkHealth`, `onDisconnect`) |
 | `predict` | The soldier stepped ahead and put right, the correction drawn away | `sim/predict.ts` |
+| `drive` | The vehicle the player drives, stepped ahead and put right the same way, a Titan's fists with it | `sim/driver.ts` |
+| `titan` | A Titan's limbs as they are drawn, and its fists as a pilot's own hands ask for them | `render/titan.ts`, `xr/hands.ts` |
 | `world` | The manifest and the tiles round the player in the predicting physics, what the server says is gone kept for tiles streamed in later | `sim/motor.ts`, `stream.ts` |
 | `client` | All of it as one session a frame loop drives: `tick` each tick, `pump` each frame | `game.ts` |
 
@@ -301,7 +673,7 @@ The browser's `client/src/net` and the soldier's prediction, in Rust on `shared`
 - **A `Link` keeps the client in a game.** The frame loop calls its `pump` and `tick` and never waits:
   connecting runs on the tokio runtime. A session that closes, goes silent or falls out of step
   (`health`) is left with a `bye` that says why, everything it said is forgotten (the replica, the
-  clock, the vehicles in the physics, what was destroyed and carved, with the tiles that lost it), and
+  clock, the vehicles in the physics, what was destroyed, carved and dug, with the tiles that lost it), and
   it connects again after the backoff's wait: about 1 s the first time, doubling to 30 s, starting
   over once it is welcomed. The soldier stays where they were until the new session's first snapshot.
   It stops for good when the server runs other rules, another protocol or another world, or when

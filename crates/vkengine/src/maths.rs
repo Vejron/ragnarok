@@ -57,15 +57,7 @@ pub fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     m
 }
 
-/// The vector `v` turned by the unit quaternion `q` (x, y, z, w).
-pub fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
-    let [x, y, z, w] = q;
-    let u = [x, y, z];
-    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    let t = cross(u, v).map(|c| 2.0 * c);
-    let s = cross(u, t);
-    [v[0] + w * t[0] + s[0], v[1] + w * t[1] + s[1], v[2] + w * t[2] + s[2]]
-}
+pub use shared::quat::rotate;
 
 /// The four sides of the view a projection times view `m` sees and its near plane, each `(nx, ny, nz, d)`
 /// with a unit normal pointing in: a point is inside where `n · p + d` is not negative.

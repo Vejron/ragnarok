@@ -10,6 +10,7 @@ export const C_RTC = 2
 export const C_HANDS = 3
 export const C_BYE = 4
 export const C_PHONE = 5
+export const C_AIM = 6
 export const S_WELCOME = 0
 export const S_SNAPSHOT = 1
 export const S_PONG = 2
@@ -86,6 +87,14 @@ export interface ClientHands {
   ry: number
   rz: number
   flags: number
+}
+
+export interface ClientAim {
+  x: number
+  y: number
+  z: number
+  yaw: number
+  pitch: number
 }
 
 export interface Phone {
@@ -954,6 +963,8 @@ export const writePing = (m: Ping): unknown[] => [C_PING, m.nonce]
 export const writeBye = (m: Bye): unknown[] => [C_BYE, m.reason, m.why]
 
 export const writeClientHands = (m: ClientHands): unknown[] => [C_HANDS, m.lx, m.ly, m.lz, m.rx, m.ry, m.rz, m.flags]
+
+export const writeClientAim = (m: ClientAim): unknown[] => [C_AIM, m.x, m.y, m.z, m.yaw, m.pitch]
 
 export const writePhone = (m: Phone): unknown[] => [C_PHONE, m.action, m.job]
 

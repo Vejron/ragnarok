@@ -97,6 +97,18 @@ pub struct Hand {
     pub closed: bool,
 }
 
+impl Hand {
+    /// What a pilot's `hands` message asks of the two hands, left then right.
+    pub fn asked(hands: &shared::protocol::ClientHands) -> [Hand; 2] {
+        use shared::protocol::{HANDS_GRIP_LEFT, HANDS_GRIP_RIGHT, HANDS_REACH_LEFT, HANDS_REACH_RIGHT};
+        let at = |[x, y, z]: [i16; 3]| [i32::from(x), i32::from(y), i32::from(z)].map(shared::quant::from_cm);
+        [
+            Hand { target: (hands.flags & HANDS_REACH_LEFT != 0).then(|| at([hands.lx, hands.ly, hands.lz])), closed: hands.flags & HANDS_GRIP_LEFT != 0 },
+            Hand { target: (hands.flags & HANDS_REACH_RIGHT != 0).then(|| at([hands.rx, hands.ry, hands.rz])), closed: hands.flags & HANDS_GRIP_RIGHT != 0 },
+        ]
+    }
+}
+
 /// Where a giant's limbs are after the last step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LimbsPose {
@@ -375,6 +387,24 @@ impl Physics {
         let Some(limbs) = self.cars.get_mut(&id).and_then(|car| car.limbs.as_mut()) else { return };
         for (fist, hand) in limbs.fists.iter_mut().zip(hands) {
             fist.hand = hand;
+        }
+    }
+
+    /// How vehicle `id`'s fists (left, right) move: each one's middle, metres, and its velocity, m/s,
+    /// in the hull frame. For its pilot's client to keep across a replay of its inputs (`set_fists`).
+    pub fn fists(&self, id: u32) -> Option<[([f32; 3], [f32; 3]); 2]> {
+        let limbs = self.cars.get(&id)?.limbs.as_ref()?;
+        Some([0, 1].map(|index| (limbs.fists[index].at.into(), limbs.fists[index].velocity.into())))
+    }
+
+    /// Puts vehicle `id`'s fists back as `fists` had them. A snapshot says where the server has its
+    /// fists but not how fast they go, so its pilot's client moves them on by each new input alone and
+    /// takes back what a replay of old inputs moved them by.
+    pub fn set_fists(&mut self, id: u32, fists: [([f32; 3], [f32; 3]); 2]) {
+        let Some(limbs) = self.cars.get_mut(&id).and_then(|car| car.limbs.as_mut()) else { return };
+        for (fist, (at, velocity)) in limbs.fists.iter_mut().zip(fists) {
+            fist.at = Vector::from(at);
+            fist.velocity = Vector::from(velocity);
         }
     }
 

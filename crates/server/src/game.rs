@@ -210,6 +210,12 @@ impl Game {
                     player.fists_age = 0;
                 }
             }
+            Command::Aim(id, aim) => {
+                if let Some(mut player) = self.world.entities.get_mut::<Player>(id) {
+                    player.barrel = Some(aim);
+                    player.barrel_age = 0;
+                }
+            }
             Command::Phone(id, phone) => crate::mechanics::phone(&mut self.world, id, phone),
             Command::Input(id, baseline, frames) => {
                 if let Some(mut player) = self.world.entities.get_mut::<Player>(id) {

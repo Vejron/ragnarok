@@ -3,7 +3,9 @@
 //! `WorldSource`: a directory for now, the server's files over HTTPS on the headset later.
 
 use anyhow::{Context, Result, ensure};
-use shared::quant::from_cm;
+use shared::consts::CRATER_MAX_DEPTH;
+use shared::quant::{from_cm, to_cm};
+use shared::terrain::{Bowl, Dents, Patch};
 use shared::world::{Manifest, Tile, TileRef, WORLD_VERSION, world_hash};
 use sim::{Obj, Physics};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -44,6 +46,10 @@ pub struct World {
     destroyed: HashSet<Obj>,
     /// The cells blasts took out of each standing building, by `(col, row, index)`, all of them.
     carved: BTreeMap<(u16, u16, u32), BTreeSet<u32>>,
+    /// What craters have done to the ground, and the ground each tile here has in its file,
+    /// centimetres: a tile's ground in the physics is the one with the other dug into it.
+    dents: Dents,
+    pristine: BTreeMap<(u16, u16), Vec<i32>>,
 }
 
 impl World {
@@ -52,7 +58,7 @@ impl World {
         let manifest = Manifest::decode(&bytes).context("decoding world.msgpack")?;
         ensure!(manifest.version == WORLD_VERSION, "world version {}, expected {WORLD_VERSION}", manifest.version);
         let physics = Physics::streamed(&manifest);
-        Ok(Self { hash: world_hash(&bytes), manifest, physics, source, loaded: BTreeSet::new(), destroyed: HashSet::new(), carved: BTreeMap::new() })
+        Ok(Self { hash: world_hash(&bytes), manifest, physics, source, loaded: BTreeSet::new(), destroyed: HashSet::new(), carved: BTreeMap::new(), dents: Dents::default(), pristine: BTreeMap::new() })
     }
 
     /// A building, tree or piece of fence the server says is gone. It stops colliding at the next
@@ -70,15 +76,53 @@ impl World {
         self.physics.carve_building(col, row, index, &removed);
     }
 
+    /// The grid of tile `(col, row)`'s own ground.
+    fn patch(&self, col: u16, row: u16) -> Patch {
+        let manifest = &self.manifest;
+        Patch { x0: -manifest.half_extent + i32::from(col) * manifest.tile_size, z0: -manifest.half_extent + i32::from(row) * manifest.tile_size, cell: manifest.ground_cell, side: manifest.tile_samples() as usize }
+    }
+
+    /// Gives the physics the ground tile `(col, row)` has now, if the tile is here: its file's with
+    /// the craters dug into it.
+    fn reground(&mut self, col: u16, row: u16) {
+        let Some(pristine) = self.pristine.get(&(col, row)) else { return };
+        let dug = self.dents.ground(col, row, &self.patch(col, row), pristine, to_cm(CRATER_MAX_DEPTH));
+        self.physics.set_tile_ground(&self.manifest, col, row, dug.as_ref().unwrap_or(pristine));
+    }
+
+    /// A blast has just dug a crater: the ground under it is lowered in every tile here it reaches.
+    pub fn crater(&mut self, bowl: Bowl) {
+        self.dents.crater(bowl);
+        let reached: Vec<(u16, u16)> = self.pristine.keys().copied().filter(|&(col, row)| self.patch(col, row).reached_by(&bowl)).collect();
+        for (col, row) in reached {
+            self.reground(col, row);
+        }
+    }
+
+    /// Tile `(col, row)`'s ground as craters left it before this session: `runs` is its difference
+    /// from its file (`DugTile`).
+    pub fn dug(&mut self, col: u16, row: u16, runs: Vec<i32>) {
+        self.dents.dug(col, row, runs);
+        self.reground(col, row);
+    }
+
+    /// Tile `(col, row)`'s craters have healed: its ground is its file's again.
+    pub fn healed(&mut self, col: u16, row: u16) {
+        self.dents.healed(col, row);
+        self.reground(col, row);
+    }
+
     /// Forgets everything a session said was gone, and the tiles that lost it: the next session's
     /// catch-up says it all again, and that server may have started over. The tiles come back whole
     /// with the next `stream_around`.
     pub fn forget(&mut self) {
-        if self.destroyed.is_empty() && self.carved.is_empty() {
+        if self.destroyed.is_empty() && self.carved.is_empty() && self.dents.is_empty() {
             return;
         }
         self.destroyed.clear();
         self.carved.clear();
+        self.dents = Dents::default();
+        self.pristine.clear();
         for (col, row) in std::mem::take(&mut self.loaded) {
             self.physics.remove_tile(col, row);
         }
@@ -129,6 +173,7 @@ impl World {
         for (col, row) in gone {
             self.physics.remove_tile(col, row);
             self.loaded.remove(&(col, row));
+            self.pristine.remove(&(col, row));
         }
         let mut added = 0;
         for tile in self.manifest.tiles.clone() {
@@ -139,8 +184,15 @@ impl World {
             let bytes = self.source.read(&tile.path())?;
             ensure!(world_hash(&bytes) == tile.hash, "{} does not match the manifest", tile.path());
             let decoded = Tile::decode(&bytes).with_context(|| format!("decoding {}", tile.path()))?;
+            let ground = decoded.ground.clone();
             self.physics.add_tile(&self.manifest, tile.col, tile.row, decoded)?;
             self.reapply(tile.col, tile.row);
+            // The file's ground is whole: the physics is given the dug one where craters have been.
+            let dented = self.dents.ground(tile.col, tile.row, &self.patch(tile.col, tile.row), &ground, to_cm(CRATER_MAX_DEPTH)).is_some();
+            self.pristine.insert(key, ground);
+            if dented {
+                self.reground(tile.col, tile.row);
+            }
             self.loaded.insert(key);
             added += 1;
         }
@@ -162,6 +214,31 @@ mod tests {
     fn fixture() -> World {
         let dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/world"));
         World::open(Box::new(DirSource(dir))).expect("the fixture world")
+    }
+
+    #[test]
+    fn a_crater_lowers_the_ground_the_soldier_is_predicted_on_and_a_healed_tile_is_whole_again() {
+        let mut world = fixture();
+        let [x, z] = world.manifest.spawns[0].map(from_cm);
+        world.stream_around(x, z).unwrap();
+        let ground = |world: &World| world.physics.ground_under([x, 0.0, z]).expect("ground at the spawn");
+        let whole = ground(&world);
+        world.crater(Bowl { x: to_cm(x), z: to_cm(z), radius: 600, depth: 150 });
+        world.physics.refresh();
+        let dug = ground(&world);
+        assert!((0.5..=1.5).contains(&(whole - dug)), "{whole} m before and {dug} m after");
+        // The crater is still there when the tiles have been away and come back.
+        let half = from_cm(world.manifest.half_extent);
+        world.stream_around(half * 3.0, half * 3.0).unwrap();
+        assert_eq!(world.loaded(), 0);
+        world.stream_around(x, z).unwrap();
+        assert_eq!(ground(&world), dug);
+        let (col, row) = world.tile_at(x, z).unwrap();
+        for (col, row) in [(col, row), (col.saturating_sub(1), row), (col, row.saturating_sub(1)), (col.saturating_sub(1), row.saturating_sub(1))] {
+            world.healed(col, row);
+        }
+        world.physics.refresh();
+        assert_eq!(ground(&world), whole);
     }
 
     #[test]

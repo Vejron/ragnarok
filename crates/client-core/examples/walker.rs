@@ -1,0 +1,102 @@
+//! A stand-in for a second player: joins a development server as a soldier and walks up and down a
+//! line, so that someone on a headset or in a browser has a moving soldier to look at.
+//!
+//! ```sh
+//! cargo run --release -p client-core --example walker -- worlds/umea 127.0.0.1:8798 300,-528
+//! ```
+//!
+//! The arguments are the world's directory, the server's host and WebTransport port, and where to
+//! start, metres x and z. It goes 3 s east and 3 s back, at a run every other lap, until it is stopped.
+//! With a fourth argument, `fire`, it holds the trigger of its rifle on its way east; with `grenades`,
+//! it carries grenades and throws one every second of that way; with `rockets`, it carries a Carl
+//! Gustaf and launches a rocket every second of that way. Each waits until it has landed.
+
+use anyhow::{Context, Result};
+use client_core::world::{DirSource, World};
+use client_core::{Intent, Link, Server};
+use shared::consts::{BUTTON_FIRE, BUTTON_RUN, TICK_DT};
+use std::f32::consts::FRAC_PI_2;
+use std::time::{Duration, Instant};
+
+/// How long it goes each way, seconds.
+const LEG: f64 = 3.0;
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (fires, throws, launches, args) = match args.as_slice() {
+        [rest @ .., last] if last == "fire" => (true, false, false, rest),
+        [rest @ .., last] if last == "grenades" => (false, true, false, rest),
+        [rest @ .., last] if last == "rockets" => (false, false, true, rest),
+        all => (false, false, false, all),
+    };
+    let [dir, server, at] = args else { anyhow::bail!("usage: walker <world dir> <host:port> <x,z> [fire|grenades|rockets]") };
+    let (host, port) = server.split_once(':').context("the server as host:port")?;
+    let (x, z) = at.split_once(',').context("the start as x,z")?;
+    let (x, z): (f64, f64) = (x.parse()?, z.parse()?);
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    let world = World::open(Box::new(DirSource(dir.into())))?;
+    // A thrower's first hotbar slot holds grenades (`ITEM_GRENADE`), a launcher's a Carl Gustaf
+    // (`ITEM_CARL_GUSTAF`).
+    let loadout = if throws {
+        "&loadout=3,2,0,0,0"
+    } else if launches {
+        "&loadout=12,2,0,0,0"
+    } else {
+        ""
+    };
+    let query = format!("name=Walker&spawn={:.0},{:.0}{loadout}", x * 100.0, z * 100.0);
+    let mut link = Link::new(world, Server::Development(host.to_owned(), port.parse()?), &query, runtime.handle().clone(), 0.0);
+    let began = Instant::now();
+    let mut ticks = 0u64;
+    let mut said = String::new();
+    // The rounds and the blasts and strikes it has been told of since it last said so, and when
+    // that was, seconds.
+    let (mut rounds, mut shots, mut told) = (0, 0, 0.0);
+    loop {
+        let now = began.elapsed().as_secs_f64();
+        let standing = format!("{:?}", link.pump(now));
+        // A soldier comes into the game under a parachute, and uses nothing until they have landed.
+        let landed = link.client.predictor.state.grounded;
+        let standing = if landed { format!("{standing}, on the ground") } else { standing };
+        if standing != said {
+            println!("{standing}");
+            said = standing;
+        }
+        // What is fired round it is taken as a frame loop would take it, and counted, so that a
+        // run shows whether the server tells of the shooting.
+        rounds += link.client.rounds.drain(..).count();
+        shots += link.client.shots.drain(..).count();
+        if now - told >= 10.0 {
+            let [x, y, z] = link.client.predictor.state.position;
+            println!("at {x:.0}, {y:.0}, {z:.0}: {rounds} rounds and {shots} strikes and blasts heard of in 10 s");
+            // What has a chassis within sight, nearest first: somewhere to send a player who is to ride.
+            if link.client.clock.synced() {
+                let tick = link.client.clock.tick_at(now) - link.client.clock.interp_delay();
+                let mut hulls: Vec<(f64, u8, [f64; 3])> = client_core::others::shown(&link.client.replica, tick, link.client.local_id)
+                    .iter()
+                    .filter(|shown| shown.entity.orientation.is_some())
+                    .map(|shown| ((shown.position[0] - f64::from(x)).hypot(shown.position[2] - f64::from(z)), shown.kind, shown.position))
+                    .collect();
+                hulls.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for (far, kind, [x, _, z]) in hulls.iter().take(14) {
+                    println!("  a vehicle of kind {kind} at {x:.1}, {z:.1}, {far:.0} m off");
+                }
+            }
+            (rounds, shots, told) = (0, 0, now);
+        }
+        // As many ticks as the time gone asks for, each walking the way this part of the lap goes.
+        while (ticks as f64) * f64::from(TICK_DT) < now {
+            let lap = (now / LEG) as u64;
+            // A yaw of 0 faces -z and grows to the left: east is a quarter turn to the right.
+            let yaw = if lap.is_multiple_of(2) { -FRAC_PI_2 } else { FRAC_PI_2 };
+            // A rifle's trigger is held; a grenade is thrown and a rocket launched by a press, in the
+            // first half of each second.
+            let pressed = fires || ((throws || launches) && now.fract() < 0.5);
+            let buttons = if lap % 4 >= 2 { BUTTON_RUN } else { 0 } | if pressed && landed && lap.is_multiple_of(2) { BUTTON_FIRE } else { 0 };
+            // A grenade is thrown upwards of level, to land well ahead.
+            link.tick(Intent { forward: 1.0, yaw, pitch: if throws { 0.4 } else { 0.0 }, buttons, ..Intent::default() }, now);
+            ticks += 1;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+}

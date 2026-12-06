@@ -48,6 +48,9 @@ pub struct Link {
     standing: Standing,
     /// Sessions welcomed so far.
     pub sessions: u32,
+    /// Why the last session, or the last attempt at one, came to nothing, if any has: what a player
+    /// still connecting is told, since `Standing::Connecting` carries no reason.
+    pub failure: Option<String>,
 }
 
 impl Link {
@@ -62,6 +65,7 @@ impl Link {
             attempt: Attempt::Waiting(now),
             standing: Standing::Connecting,
             sessions: 0,
+            failure: None,
         }
     }
 
@@ -145,8 +149,9 @@ impl Link {
             session.close();
         }
         if self.standing != Standing::Connecting {
-            self.standing = Standing::Reconnecting(reason);
+            self.standing = Standing::Reconnecting(reason.clone());
         }
+        self.failure = Some(reason);
         self.attempt = Attempt::Waiting(now + self.backoff.next_delay().as_secs_f64());
     }
 

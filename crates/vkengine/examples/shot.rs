@@ -7,15 +7,25 @@
 //!
 //! `--at x,z` is where the eyes are, metres (the world's first spawn without it), `--up` how far over
 //! the ground (1.7), `--yaw` degrees clockwise from north (-z) and `--pitch` degrees up. `--size
-//! 1680x1760` is an eye's image, and `--time` the time of day, 0 to 1 from midnight (0.5, noon). `VK_VALIDATE=0` leaves the validation layers out; with them, anything
+//! 1680x1760` is an eye's image, and `--time` the time of day, 0 to 1 from midnight (0.5, noon). `--model <file.glb>` (or `<file.glb>#<node>` for one of its nodes), as often as wanted, stands a model on the ground 8 m ahead, the
+//! next 4 m to its right, each turned a little to show its side;
+//! `<file.glb>#<node>+<node>@<clip>:<seconds>` poses one or two skinned nodes of it by a clip of its, that far into it
+//! (`player.glb#body_soldier_m+weapon_ak5@run_fwd:0.2`). `@=<file>` in a clip's place poses them by joint
+//! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
+//! (`cargo run -p quest --example arms`). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres. `--blast <radius>:<seconds>` is a shell's blast of that many
+//! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
+//! and a round landing 5 m ahead when it is under 0.05 s old. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
 
 use anyhow::{Context, Result, bail};
 use ash::vk;
-use shared::world::Manifest;
+use shared::carve::Shell;
+use shared::terrain::Bowl;
+use shared::world::{Manifest, Tile};
 use std::path::PathBuf;
 use std::time::Instant;
-use vkengine::engine::{Config, Engine, Eye, Scene};
+use vkengine::engine::{Body, Config, Engine, Eye, Figure, Moving, Scene};
+use vkengine::rig::Mix;
 use vkengine::gpu::{Gpu, VIEWS, complaints};
 use vkengine::light::Light;
 use vkengine::passes::COLOUR_FORMAT;
@@ -30,10 +40,18 @@ struct Args {
     out: PathBuf,
     size: [u32; 2],
     time: f32,
+    /// Models to stand ahead of the eyes, side by side.
+    models: Vec<String>,
+    /// A blast ahead of the eyes: its radius, metres, and how long ago it went off, seconds.
+    blast: Option<[f32; 2]>,
+    /// Shells that have struck buildings: where each burst, metres, and how far it broke the wall.
+    strikes: Vec<[f64; 4]>,
+    /// Craters dug into the ground: each one's middle, how wide it is and how deep, metres.
+    craters: Vec<[f64; 4]>,
 }
 
 fn args() -> Result<Args> {
-    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5 };
+    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), craters: Vec::new() };
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given.next().with_context(|| format!("{flag} wants a value"))?;
@@ -49,6 +67,22 @@ fn args() -> Result<Args> {
             "--pitch" => args.pitch = value.parse()?,
             "--out" => args.out = value.into(),
             "--time" => args.time = value.parse()?,
+            "--model" => args.models.push(value),
+            "--blast" => {
+                let (radius, seconds) = pair(':')?;
+                args.blast = Some([radius.parse()?, seconds.parse()?]);
+            }
+            "--strike" => {
+                let (at, radius) = value.split_once(':').context("--strike takes x,y,z:radius")?;
+                let at: Vec<f64> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
+                let [x, y, z] = at[..] else { bail!("--strike takes x,y,z:radius") };
+                args.strikes.push([x, y, z, radius.parse()?]);
+            }
+            "--crater" => {
+                let numbers: Vec<f64> = value.split([',', ':']).map(str::parse).collect::<Result<_, _>>()?;
+                let [x, z, radius, depth] = numbers[..] else { bail!("--crater takes x,z:radius:depth") };
+                args.craters.push([x, z, radius, depth]);
+            }
             "--size" => {
                 let (w, h) = pair('x')?;
                 args.size = [w.parse()?, h.parse()?];
@@ -91,6 +125,35 @@ fn main() -> Result<()> {
     let world = args.world.clone();
     let mut streamer = Streamer::new(&manifest, Box::new(move |path| Ok(std::fs::read(world.join(path))?)));
 
+    for crater in &args.craters {
+        let [x, z, radius, depth] = crater.map(|metres| (metres * 100.0).round() as i32);
+        streamer.crater(Bowl { x, z, radius, depth });
+    }
+    // Each strike takes out of the buildings of its tile the cells a blast there breaks, as the server would.
+    for &[sx, sy, sz, radius] in &args.strikes {
+        let (col, row) = (((sx + grid.half) / grid.size).floor() as u16, ((sz + grid.half) / grid.size).floor() as u16);
+        let tile = manifest.tiles.iter().find(|tile| (tile.col, tile.row) == (col, row)).context("no tile where the strike is")?;
+        let tile = Tile::decode(&std::fs::read(args.world.join(tile.path()))?)?;
+        let mut struck = false;
+        for (index, building) in tile.buildings.iter().enumerate() {
+            let Some(shell) = Shell::from_cells(&building.cells) else { continue };
+            let mut removed = shell.untouched();
+            let cut = shell.blast(&mut removed, [sx, sy, sz].map(|metres| (metres * 100.0).round() as i32), (radius * 100.0) as i32);
+            if !cut.is_empty() {
+                let cells: Vec<u32> = (0..removed.len() as u32).filter(|&cell| removed[cell as usize]).collect();
+                println!("the strike took {} cells out of building {index}", cells.len());
+                streamer.carve(col, row, index as u32, cells);
+                struck = true;
+            }
+        }
+        // A strike that broke nothing says where the nearest building is, to aim the next at.
+        let far = |building: &&shared::world::Building| building.footprint.iter().map(|p| (f64::from(p[0]) / 100.0 - sx).hypot(f64::from(p[1]) / 100.0 - sz)).fold(f64::MAX, f64::min);
+        if let Some(nearest) = tile.buildings.iter().filter(|_| !struck).min_by(|a, b| far(a).total_cmp(&far(b))) {
+            let corner = nearest.footprint.iter().min_by_key(|p| (f64::from(p[0]) / 100.0 - sx).hypot(f64::from(p[1]) / 100.0 - sz) as i64);
+            println!("the strike broke nothing: the nearest building has a corner {:.1} m off at {corner:?}, its floor at {} cm and {} cm tall", far(&nearest), nearest.base, nearest.height);
+        }
+    }
+
     let extent = vk::Extent2D { width: args.size[0], height: args.size[1] };
     let (shown, target) = unsafe {
         let shown = engine.gpu.image(
@@ -120,6 +183,59 @@ fn main() -> Result<()> {
     let eye = |side: f32| Eye { position: right.map(|c| c * side), orientation, left: -1.0, right: 1.0, up: aspect, down: -aspect };
     let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()), waves: 0.0 };
 
+    // The models, in a row across the view 8 m ahead, each on the ground where it stands.
+    let ahead = vkengine::maths::rotate(qy, [0.0, 0.0, -1.0]);
+    let across = vkengine::maths::rotate(qy, [1.0, 0.0, 0.0]);
+    let (mut bodies, mut figures, mut joints) = (Vec::new(), Vec::new(), Vec::new());
+    for (at, named) in args.models.iter().enumerate() {
+        let (named, clip) = named.split_once('@').map_or((named.as_str(), None), |(named, clip)| (named, Some(clip)));
+        let (path, node) = named.split_once('#').map_or((named, None), |(path, node)| (path, Some(node)));
+        let bytes = std::fs::read(path).with_context(|| format!("no model at {path}"))?;
+        let model = vkengine::models::Model::read(&bytes)?;
+        let side = (at as f32 - (args.models.len() as f32 - 1.0) * 0.5) * 4.0;
+        let (bx, bz) = (x + f64::from(ahead[0] * 8.0 + across[0] * side), z + f64::from(ahead[2] * 8.0 + across[2] * side));
+        let files = args.world.clone();
+        let ground = ground_height(&manifest, &move |path| Ok(std::fs::read(files.join(path))?), bx, bz)?;
+        let turn = yaw + 0.9;
+        let orientation = [0.0, (turn * 0.5).sin(), 0.0, (turn * 0.5).cos()];
+        let Some(clip) = clip else {
+            let shape = engine.add_shape(&model.shape(|name| node.is_none_or(|node| node == name))?)?;
+            bodies.push(Body { shape, position: [bx, ground, bz], orientation, scale: 1.0, glow: 0.0 });
+            continue;
+        };
+        let mut parts = [None; 2];
+        for (part, node) in parts.iter_mut().zip(node.context("a posed model names its nodes")?.split('+')) {
+            *part = Some(engine.add_figure(&model.figure(|name| name == node)?)?);
+        }
+        if let Some(file) = clip.strip_prefix('=') {
+            // Joints worked out elsewhere, for a figure whose origin is on the ground under the eyes.
+            let bytes = std::fs::read(file).with_context(|| format!("no joints at {file}"))?;
+            figures.push(Figure { parts, position: [x, y - args.up, z], orientation: [0.0, 0.0, 0.0, 1.0], pose: joints.len() as u32 });
+            joints.extend(bytes.chunks_exact(48).map(|joint| std::array::from_fn(|k| f32::from_le_bytes([joint[k * 4], joint[k * 4 + 1], joint[k * 4 + 2], joint[k * 4 + 3]]))));
+            continue;
+        }
+        let (clip, seconds) = clip.split_once(':').map_or((clip, "0"), |(clip, seconds)| (clip, seconds));
+        let rig = model.rig()?;
+        let mut mix = Mix::default();
+        mix.add(&rig, rig.clip(clip).with_context(|| format!("no clip {clip} in {path}"))?, seconds.parse()?, 1.0);
+        figures.push(Figure { parts, position: [bx, ground, bz], orientation, pose: joints.len() as u32 });
+        rig.skin(&mix.pose(&rig), &mut joints);
+    }
+    let moving = Moving { bodies: &bodies, figures: &figures, joints: &joints };
+    if let Some([radius, seconds]) = args.blast {
+        use vkengine::effects;
+        let on = |far: f32, side: f32| -> Result<[f64; 3]> {
+            let (bx, bz) = (x + f64::from(ahead[0] * far + across[0] * side), z + f64::from(ahead[2] * far + across[2] * side));
+            let files = args.world.clone();
+            Ok([bx, ground_height(&manifest, &move |path| Ok(std::fs::read(files.join(path))?), bx, bz)?, bz])
+        };
+        engine.particles.wind = [1.2, 0.0, 0.0];
+        effects::blast(&mut engine.particles, on(14.0, 0.0)?, radius, &effects::Blast::SHELL, effects::EARTH);
+        effects::muzzle(&mut engine.particles, [x + f64::from(ahead[0] * 2.0 - across[0] * 0.6), y - 0.3, z + f64::from(ahead[2] * 2.0 - across[2] * 0.6)], ahead);
+        effects::strike(&mut engine.particles, on(5.0, 1.0)?);
+        engine.particles.advance(seconds);
+    }
+
     // Frames until every tile wanted here is in, then a few more for the timings.
     let began = Instant::now();
     let (mut frames, mut settled_at, mut times) = (0u32, None, Vec::new());
@@ -134,7 +250,7 @@ fn main() -> Result<()> {
             {
                 times.push(time);
             }
-            engine.record(&target, 0, &scene)?;
+            engine.record(&target, 0, &scene, &moving)?;
             engine.submit()?;
         }
         frames += 1;
@@ -147,7 +263,7 @@ fn main() -> Result<()> {
         println!("this GPU: shadow map {:.2} ms, eyes {:.2} ms", median.shadow, median.eyes);
     }
     println!(
-        "{} meshes drawn ({} triangles: ground {}, buildings {}, draped {}, water {}, trees {}), {} in the shadow map ({} triangles); the arena holds {:.1} MB of vertices and {:.1} MB of indices",
+        "{} meshes drawn ({} triangles: ground {}, buildings {}, draped {}, water {}, trees {}), {} particles, {} in the shadow map ({} triangles); the arena holds {:.1} MB of vertices and {:.1} MB of indices",
         stats.draws,
         stats.triangles,
         stats.of[0],
@@ -155,6 +271,7 @@ fn main() -> Result<()> {
         stats.of[2],
         stats.of[3],
         stats.of[4],
+        stats.particles,
         stats.casters,
         stats.shadow_triangles,
         vertices as f32 * 20.0 / 1e6,

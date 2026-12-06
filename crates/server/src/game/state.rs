@@ -19,6 +19,8 @@ pub enum Command {
     Rtc { from: u32, to: u32, kind: u8, json: String },
     /// Where a Titan's pilot wants its fists.
     Hands(u32, ClientHands),
+    /// Where a player holds their gun in their own hands.
+    Aim(u32, ClientAim),
     /// A tap on a player's delivery phone (DELIVERY.md), sent on their signaling stream.
     Phone(u32, shared::protocol::Phone),
     /// The statistics of signed-in account `account` as they stand, if they are playing now.
@@ -100,6 +102,10 @@ pub struct Player {
     /// Where they want the fists of the Titan they pilot, as last sent, and how many ticks ago.
     pub fists: Option<ClientHands>,
     pub fists_age: u32,
+    /// Where they hold their gun in their own hands, as last sent, and how many ticks ago
+    /// (`mechanics::combat`): a player in a headset. `None` for one who aims by their look.
+    pub barrel: Option<ClientAim>,
+    pub barrel_age: u32,
     /// Ticks until a car can hit this player again.
     pub hit_cooldown: u32,
     /// The input applied this tick.
@@ -455,6 +461,8 @@ impl Player {
             held: None,
             fists: None,
             fists_age: 0,
+            barrel: None,
+            barrel_age: 0,
             hit_cooldown: 0,
             input: InputFrame::default(),
             inputs: JitterBuffer::default(),

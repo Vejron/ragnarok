@@ -20,7 +20,8 @@ const INPUT_RATE: f64 = TICK_RATE as f64 * 1.25;
 /// several datagrams back to back, and a hiccup on the way delivers a queue of them together: the
 /// newest of those carry frames the server has not seen, so they must not be shed as a flood.
 const INPUT_BURST: f64 = 30.0;
-/// A Titan pilot's hands are sent every tick, and the newest wins: anything much faster is dropped.
+/// A Titan pilot's hands, and where a player in a headset holds their gun, are each sent every tick,
+/// and the newest wins: anything much faster is dropped.
 const MIN_HANDS_GAP: Duration = Duration::from_millis(8);
 const MIN_PING_GAP: Duration = Duration::from_millis(100);
 const OUTBOX_CAPACITY: usize = 64;
@@ -223,6 +224,7 @@ impl Transport {
         let started = Instant::now();
         let mut inputs = Bucket::new(INPUT_RATE, INPUT_BURST, started);
         let mut last_hands = started - Duration::from_secs(1);
+        let mut last_aim = last_hands;
         let mut last_ping = started - Duration::from_secs(1);
         let mut last_heard = started;
         let mut tally = Tally::default();
@@ -357,6 +359,15 @@ impl Transport {
                         last_hands = Instant::now();
                         // A full queue sheds it: the next one says the same.
                         if let Err(mpsc::error::TrySendError::Closed(_)) = self.commands.try_send(Command::Hands(id, hands)) {
+                            break 'session "server stopping";
+                        }
+                    }
+                    Some(C_AIM) => {
+                        if last_aim.elapsed() < MIN_HANDS_GAP { continue; }
+                        let Some(aim) = decode::<ClientAim>(&payload) else { continue };
+                        last_aim = Instant::now();
+                        // A full queue sheds it: the next one says the same.
+                        if let Err(mpsc::error::TrySendError::Closed(_)) = self.commands.try_send(Command::Aim(id, aim)) {
                             break 'session "server stopping";
                         }
                     }
