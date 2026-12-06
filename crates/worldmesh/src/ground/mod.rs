@@ -8,6 +8,7 @@
 pub mod forest;
 pub mod gardens;
 pub mod grass;
+pub mod paint;
 pub mod surface;
 
 #[cfg(test)]

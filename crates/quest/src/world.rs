@@ -36,12 +36,14 @@ use openxr as oxr;
 use client_core::world::{DirSource, World};
 use client_core::{Barrel, Intent, Link, Server, Standing};
 use crate::figures::Seen;
-use crate::fire::Fire;
+use crate::fire::{Fire, Heard};
+use crate::sound::{Ear, Sound};
 use crate::hands::Held;
+use crate::harm::Harm;
 use shared::consts::{GRAVITY, KIND_TITAN, TITAN_GUN_HAND, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_JUMP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_SOLDIER, KIND_ZOMBIE, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
 use shared::items::HOTBAR_SLOTS;
 use client_core::messages::ServerMessage;
-use shared::protocol::{DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_TREE, TURRET_GONE};
+use shared::protocol::{DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
 use shared::terrain::Bowl;
 use vkengine::effects;
 use shared::quant::from_mrad;
@@ -58,7 +60,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use crate::models::{self, Models};
 use client_core::others;
-use vkengine::engine::{Body, Config, Engine, Eye, Figure, MAX_JOINTS, Moving, Scene};
+use vkengine::engine::{Body, Config, Engine, Eye, Figure, MAX_JOINTS, Moving, Overlay, Scene};
 use vkengine::gpu::Gpu;
 use vkengine::light::Light;
 use vkengine::maths;
@@ -82,6 +84,8 @@ const FOVEATION: usize = 3;
 /// The vertices and indices the arena holds: 80 MB and 48 MB.
 const VERTICES: u32 = 4 << 20;
 const INDICES: u32 = 12 << 20;
+/// A round that lands no higher than this over the ground, metres, struck earth and not something hard.
+const SOFT_OVER: f32 = 0.4;
 /// How fast the sticks fly the player along the ground and up and down, m/s.
 const FLY: f32 = 12.0;
 const RISE: f32 = 6.0;
@@ -111,7 +115,8 @@ pub struct Options {
     pub time: f32,
     /// The kinds, in the order of the engine's `Stats::of`, to leave out every other second, saying so
     /// in the log: what they cost, measured in one run. The GPU's clock wanders too much between runs.
-    pub compare: [bool; 5],
+    /// The last is the patterns on walls and roofs.
+    pub compare: [bool; 6],
     /// What a frame's passes may cost on the GPU before the eyes are drawn smaller, milliseconds.
     pub budget: f32,
     /// A server to join: the player is then a soldier in its game. With none they fly through the
@@ -159,6 +164,8 @@ struct Tally {
     told: u32,
     /// Trees and buildings the server said were gone, cells blasted out of buildings, and craters dug.
     gone: usize,
+    /// Hits the server told the player of, dealt and taken.
+    hits: u32,
     /// The kind of vehicle the player rides in and which of its seats, if they ride.
     seat: Option<(u8, u8)>,
     /// The most rounds anyone fired that were in the air in one frame.
@@ -316,6 +323,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     let aim = actions.create_action::<oxr::Posef>("aim", "Where the hands point", &sides)?;
     let squeeze = actions.create_action::<f32>("squeeze", "Close a hand", &sides)?;
     let kick = actions.create_action::<oxr::Haptic>("kick", "A gun's kick", &[])?;
+    let thump = actions.create_action::<oxr::Haptic>("thump", "A hit taken", &[])?;
     instance.suggest_interaction_profile_bindings(
         instance.string_to_path("/interaction_profiles/oculus/touch_controller")?,
         &[
@@ -334,6 +342,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             oxr::Binding::new(&aim, instance.string_to_path("/user/hand/left/input/aim/pose")?),
             oxr::Binding::new(&aim, instance.string_to_path("/user/hand/right/input/aim/pose")?),
             oxr::Binding::new(&kick, instance.string_to_path("/user/hand/right/output/haptic")?),
+            oxr::Binding::new(&thump, instance.string_to_path("/user/hand/left/output/haptic")?),
+            oxr::Binding::new(&thump, instance.string_to_path("/user/hand/right/output/haptic")?),
         ],
     )?;
     session.attach_action_sets(&[&actions])?;
@@ -388,6 +398,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     // The models of what moves, from beside the world's files, if there is a game to see them in.
     let mut models = if options.server.is_some() { Models::load(&mut engine, &options.dir.with_file_name("models")) } else { Models::default() };
     let mut gunfire = Fire::new(&mut engine)?;
+    let mut harm = Harm::new(&mut engine)?;
+    // What is heard, from the recordings beside the world's files, in a game.
+    let mut sound = options.server.is_some().then(|| Sound::speaking(&options.dir.with_file_name("sfx")));
     engine.particles.wind = WIND;
     let mut bodies: Vec<Body> = Vec::new();
     let (mut figures, mut joints): (Vec<Figure>, Vec<Affine>) = (Vec::new(), Vec::new());
@@ -678,19 +691,37 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             }
             for event in link.client.events.drain(..) {
                 match event {
+                    // A hit taken shakes both hands, and a shot of one's own that landed ticks
+                    // in the hand that fired it.
+                    ServerMessage::Hit(hit) => {
+                        let shake = harm.hit(&hit, now);
+                        if let Some(sound) = &mut sound {
+                            if hit.role == shared::protocol::HIT_DEALT { sound.hit(hit.kind == shared::protocol::HIT_KILL) } else { sound.hurt(f32::from(hit.amount)) }
+                        }
+                        let felt = oxr::HapticVibration::new().duration(oxr::Duration::from_nanos((f64::from(shake.seconds) * 1e9) as i64)).amplitude(shake.amplitude.clamp(0.0, 1.0)).frequency(oxr::FREQUENCY_UNSPECIFIED);
+                        let _ = if shake.both { thump.apply_feedback(&session, oxr::Path::NULL, &felt) } else { kick.apply_feedback(&session, oxr::Path::NULL, &felt) };
+                        tally.hits += 1;
+                    }
+                    ServerMessage::Kill(kill) => harm.killed(&kill),
                     ServerMessage::Destroyed(destroyed) => {
                         for object in &destroyed.objects {
                             match object.kind {
                                 OBJ_TREE => streamer.fell(object.col, object.row, object.index, object.stage),
                                 OBJ_BUILDING => streamer.raze(object.col, object.row, object.index),
+                                OBJ_LINE => streamer.broke(object.col, object.row, object.index, true),
                                 _ => {}
                             }
                         }
                         tally.gone += destroyed.objects.len();
                     }
                     ServerMessage::Regrown(regrown) => {
-                        for object in regrown.objects.iter().filter(|object| object.kind == OBJ_TREE) {
-                            streamer.fell(object.col, object.row, object.index, object.stage);
+                        for object in &regrown.objects {
+                            match object.kind {
+                                OBJ_TREE => streamer.fell(object.col, object.row, object.index, object.stage),
+                                // A fence or a wall is mended in one go.
+                                OBJ_LINE if object.stage == shared::consts::GROWN_WHOLE => streamer.broke(object.col, object.row, object.index, false),
+                                _ => {}
+                            }
                         }
                     }
                     ServerMessage::Carved(carved) => {
@@ -771,7 +802,24 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                         lean = NO_TURN;
                     }
                 }
-                tally.flying = tally.flying.max(gunfire.draw(tick, seconds, &others::in_flight(&link.client.replica, tick), &mut bodies, &mut engine.particles));
+                tally.flying = tally.flying.max(gunfire.draw(tick, seconds, &others::in_flight(&link.client.replica, tick), &mut bodies, &mut engine.particles, |at| {
+                    // A round that ends within `SOFT_OVER` of the ground went into it; higher up
+                    // it met a wall, a hull or a rock (the browser's rule, without its asphalt).
+                    link.client.world.physics.cast_ray_static([at[0] as f32, at[1] as f32 + 0.5, at[2] as f32], [0.0, -1.0, 0.0], 0.5 + SOFT_OVER).is_some_and(|reach| reach > 0.3)
+                }));
+                // Each shot, strike and blast is heard from where it was, by the head where it is now.
+                if let Some(sound) = &mut sound {
+                    let right = maths::rotate(pose(0).0, [1.0, 0.0, 0.0]);
+                    sound.listen(Ear { position: std::array::from_fn(|k| floor[k] + f64::from(head[k])), right, ahead });
+                    for event in gunfire.heard.drain(..) {
+                        match event {
+                            Heard::Shot { at, item } => sound.gunshot(at, item),
+                            Heard::Strike { at, soft } => sound.impact(at, soft),
+                            Heard::Blast { at, weapon } => sound.blast(at, weapon),
+                        }
+                    }
+                }
+                gunfire.heard.clear();
                 // The gun of the vehicle the player rides in: the point it nods about and the way it
                 // points, in the world, and the hull's place and turn.
                 let mut bore = None;
@@ -787,10 +835,17 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                     let flags = shown.entity.flags.clone().unwrap_or_default();
                     let parts = models.people.as_ref().and_then(|people| people.parts(shown.kind, flags.held));
                     if let (Some(parts), Some(people)) = (parts, models.people.as_mut()) {
-                        // A ghost is not a body to see, and a frame has room for so many joints.
-                        if matches!(flags.stance, STANCE_GHOST | STANCE_FORM) || joints.len() + people.figures.rig.joints.len() > MAX_JOINTS {
+                        // A ghost is not a body to see but smoke, and a frame has room for so many joints.
+                        if matches!(flags.stance, STANCE_GHOST | STANCE_FORM) {
+                            harm.ghost(shown.position, flags.stance == STANCE_FORM, seconds, &mut engine.particles);
                             continue;
                         }
+                        if joints.len() + people.figures.rig.joints.len() > MAX_JOINTS {
+                            continue;
+                        }
+                        // Their blood when they are struck, on the ground under them.
+                        let ground = link.client.world.physics.cast_ray_static([x as f32, y as f32, z as f32], [0.0, -1.0, 0.0], 4.0).map_or(y - f64::from(STAND_CENTRE), |reach| y - f64::from(reach));
+                        harm.soldier(shown.id, shown.entity, shown.position, ground, now, &mut engine.particles);
                         let zombie = shown.kind == KIND_ZOMBIE;
                         let pose = joints.len() as u32;
                         let stood = people.figures.pose(shown.id, &Seen::of(shown.entity, shown.velocity, zombie), seconds, &mut joints);
@@ -798,14 +853,15 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                         figures.push(Figure { parts, position: [x + f64::from(stood.offset[0]), y + f64::from(stood.offset[1]), z + f64::from(stood.offset[2])], orientation: stood.orientation, pose });
                     } else if let Some(parts) = models.of(shown.kind) {
                         let position = [x, y - f64::from(parts.centre), z];
+                        let finish = parts.finish(shown.id);
                         let further = |[nx, nz]: [f64; 2]| (nx - floor[0]).hypot(nz - floor[2]) > (x - floor[0]).hypot(z - floor[2]);
                         if shown.entity.orientation.is_some() && nearest.is_none_or(further) {
                             nearest = Some([x, z]);
                         }
-                        bodies.push(Body { shape: parts.solid, position, orientation: shown.orientation, scale: 1.0, glow: 0.0 });
+                        bodies.push(Body { shape: parts.solid, position, orientation: shown.orientation, scale: 1.0, glow: 0.0, finish });
                         // Its window panes are solid, so the vehicle the player sits in has none.
                         if let Some(panes) = parts.panes.filter(|_| ridden != Some(shown.id)) {
-                            bodies.push(Body { shape: panes, position, orientation: shown.orientation, scale: 1.0, glow: 0.0 });
+                            bodies.push(Body { shape: panes, position, orientation: shown.orientation, scale: 1.0, glow: 0.0, finish });
                         }
                         // A Titan's head and limbs, bent to where its fists and feet are: as the
                         // player's own prediction has those of the one they pilot, and for another
@@ -831,7 +887,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                                     let pivot = maths::rotate(placed.turn, part.pivot);
                                     let moved = turret::Moved { turn: placed.turn, offset: std::array::from_fn(|k| placed.at[k] - pivot[k]) };
                                     let (position, orientation) = moved.on(position, shown.orientation);
-                                    bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow: 0.0 });
+                                    bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow: 0.0, finish });
                                 };
                                 match placed.part {
                                     Part::Head if inside => {}
@@ -864,7 +920,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                             for (part, moved) in [(parts.turret, lay.turret), (parts.gun, lay.gun)] {
                                 if let Some(part) = part {
                                     let (position, orientation) = moved.on(position, shown.orientation);
-                                    bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow: 0.0 });
+                                    bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow: 0.0, finish });
                                 }
                             }
                             if ridden == Some(shown.id) {
@@ -917,6 +973,14 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
         }
 
         streamer.update(&mut engine, floor[0], floor[2])?;
+        // What harm has left to see: the stains on the ground, and what is laid over the view.
+        let mut overlay = Overlay::default();
+        if let Some(link) = &link {
+            let now = started.elapsed().as_secs_f64();
+            harm.keep();
+            harm.draw(now, &mut bodies);
+            overlay = harm.overlay(&link.client, now, seconds, (-ahead[0]).atan2(-ahead[2]));
+        }
         let scene = Scene {
             origin: floor,
             eyes: std::array::from_fn(|i| {
@@ -926,6 +990,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             }),
             light: Light::at(options.time, grid.season()),
             waves,
+            overlay,
         };
         let mut drawn_at = resolution.rung();
         unsafe {
@@ -991,12 +1056,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                 stats.shadow_triangles,
                 streamer.drawn(),
                 streamer.pending(),
-                (vertices as f32 * 20.0 + indices as f32 * 4.0) / 1e6,
+                (vertices as f32 * 28.0 + indices as f32 * 4.0) / 1e6,
             );
             if let Some(link) = &link {
                 let [x, y, z] = link.client.predictor.state.position;
                 log::info!(
-                    "{standing:?} | soldier at {x:.1}, {y:.1}, {z:.1} | round trip {} | largest correction {:.3} m | {} inputs unacknowledged | {} figures and bodies drawn of {} in the scene | hands {}, item {} in hand{}{}, {} rounds fired, {} told of, {} in the air and {} particles at most, {} things said to be gone",
+                    "{standing:?} | soldier at {x:.1}, {y:.1}, {z:.1} | round trip {} | largest correction {:.3} m | {} inputs unacknowledged | {} figures and bodies drawn of {} in the scene | hands {}, item {} in hand{}{}, {} rounds fired, {} told of, {} in the air and {} particles at most, {} things said to be gone, {} hits told of, health {}{}{}",
                     link.client.rtt.rtt.map_or("unknown".into(), |rtt| format!("{:.0} ms", rtt * 1000.0)),
                     tally.correction,
                     link.client.predictor.pending(),
@@ -1026,10 +1091,17 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                     tally.flying,
                     tally.puffs,
                     tally.gone,
+                    tally.hits,
+                    link.client.vitals().map_or(0, |vitals| vitals.hp),
+                    if link.client.dead() { ", dead" } else if link.client.ghost() { ", a ghost" } else { "" },
+                    sound.as_mut().map_or(String::new(), |sound| {
+                        let started = std::mem::take(&mut sound.started);
+                        format!(", {started} sounds started, loudest {:.2}", sound.peak())
+                    }),
                 );
             }
             if comparing {
-                engine.hidden = if engine.hidden == options.compare { [false; 5] } else { options.compare };
+                engine.hidden = if engine.hidden == options.compare { [false; 6] } else { options.compare };
             }
             tally = Tally::default();
             since = Instant::now();

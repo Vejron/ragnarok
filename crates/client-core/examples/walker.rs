@@ -9,7 +9,9 @@
 //! start, metres x and z. It goes 3 s east and 3 s back, at a run every other lap, until it is stopped.
 //! With a fourth argument, `fire`, it holds the trigger of its rifle on its way east; with `grenades`,
 //! it carries grenades and throws one every second of that way; with `rockets`, it carries a Carl
-//! Gustaf and launches a rocket every second of that way. Each waits until it has landed.
+//! Gustaf and launches a rocket every second of that way. Each waits until it has landed. With
+//! `shoot=<x>,<z>` it stands where it landed, faces that place and holds its rifle's trigger: someone
+//! to be shot by.
 
 use anyhow::{Context, Result};
 use client_core::world::{DirSource, World};
@@ -29,7 +31,15 @@ fn main() -> Result<()> {
         [rest @ .., last] if last == "rockets" => (false, false, true, rest),
         all => (false, false, false, all),
     };
-    let [dir, server, at] = args else { anyhow::bail!("usage: walker <world dir> <host:port> <x,z> [fire|grenades|rockets]") };
+    // Where a `shoot=` has it stand and fire at, metres x and z.
+    let (target, args) = match args {
+        [rest @ .., last] if last.starts_with("shoot=") => {
+            let (tx, tz) = last["shoot=".len()..].split_once(',').context("the target as x,z")?;
+            (Some((tx.parse::<f32>()?, tz.parse::<f32>()?)), rest)
+        }
+        all => (None, all),
+    };
+    let [dir, server, at] = args else { anyhow::bail!("usage: walker <world dir> <host:port> <x,z> [fire|grenades|rockets|shoot=<x>,<z>]") };
     let (host, port) = server.split_once(':').context("the server as host:port")?;
     let (x, z) = at.split_once(',').context("the start as x,z")?;
     let (x, z): (f64, f64) = (x.parse()?, z.parse()?);
@@ -94,7 +104,15 @@ fn main() -> Result<()> {
             let pressed = fires || ((throws || launches) && now.fract() < 0.5);
             let buttons = if lap % 4 >= 2 { BUTTON_RUN } else { 0 } | if pressed && landed && lap.is_multiple_of(2) { BUTTON_FIRE } else { 0 };
             // A grenade is thrown upwards of level, to land well ahead.
-            link.tick(Intent { forward: 1.0, yaw, pitch: if throws { 0.4 } else { 0.0 }, buttons, ..Intent::default() }, now);
+            let walking = Intent { forward: 1.0, yaw, pitch: if throws { 0.4 } else { 0.0 }, buttons, ..Intent::default() };
+            let intent = match target {
+                Some((tx, tz)) => {
+                    let [x, _, z] = link.client.predictor.state.position;
+                    Intent { forward: 0.0, yaw: (x - tx).atan2(z - tz), pitch: 0.0, buttons: if landed { BUTTON_FIRE } else { 0 }, ..Intent::default() }
+                }
+                None => walking,
+            };
+            link.tick(intent, now);
             ticks += 1;
         }
         std::thread::sleep(Duration::from_millis(4));

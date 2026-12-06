@@ -7,7 +7,7 @@ use crate::light::Season;
 use crate::engine::{self, Engine, GroveId, Kind, MeshData, MeshId, Role, WATER_DEPTH, mip_sizes};
 use anyhow::{Context, Result};
 use shared::consts::{CRATER_MAX_DEPTH, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE};
-use shared::world::{COVER_ASPHALT, COVER_FARM, COVER_GARDEN, COVER_GOLF_BUNKER, COVER_GOLF_FAIRWAY, COVER_GOLF_GREEN, COVER_GOLF_TEE, COVER_INDUSTRIAL, COVER_MARSH, COVER_MARSH_DEEP, COVER_MARSH_FAINT, COVER_PARK, COVER_ROCK, COVER_SAND, COVER_THICKET_FIGHT, COVER_THICKET_SLOW, COVER_THICKET_WALK, COVER_URBAN, COVER_WATER, COVER_WOOD, DECK_ASPHALT, Manifest, NO_WATER, THEME_WINTER, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, Tile, TileRef};
+use shared::world::{COVER_ASPHALT, Manifest, NO_WATER, THEME_WINTER, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, Tile, TileRef};
 use shared::terrain::{Bowl, Dents, Patch};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -16,7 +16,9 @@ use worldmesh::buildings::glass::PANE_VERTICES;
 use worldmesh::buildings::facade::inside_of;
 use worldmesh::buildings::fracture::{Cells, Hurt, hurt};
 use worldmesh::buildings::{Bridge, Building, BuildingTile, LookRange, Mesh, building_mesh, building_styles, linear};
-use worldmesh::ground::{Cover, NONE, cover_ids};
+use worldmesh::ground::Cover;
+use worldmesh::lines;
+use worldmesh::ground::paint::{Painted, paint_cover};
 use worldmesh::relief::{self, Around};
 use worldmesh::ribbons::{Draped, rails::Rail, ribbons_of, roads::Road, ski::SkiTrail};
 use worldmesh::water::{Stream, stream_mesh};
@@ -35,6 +37,8 @@ pub const RIBBONS_RADIUS: f64 = 300.0;
 const RIBBON_STEP: f64 = 4.0;
 /// How near for its water's surface; further off the ground is painted as water.
 pub const WATER_RADIUS: f64 = 500.0;
+/// How near for its fences, walls and power lines.
+pub const LINES_RADIUS: f64 = 300.0;
 /// How near for its trees; further off a wood is its colour on the ground.
 pub const TREES_RADIUS: f64 = 500.0;
 /// The side of the squares a tile's trees are gathered into groves by, metres: the engine gives a
@@ -60,43 +64,13 @@ const TAKEN: usize = 1;
 /// Reads one of a world's files by its path from `world.msgpack`.
 pub type Source = Box<dyn Fn(&str) -> Result<Vec<u8>> + Send>;
 
-/// Grass where nothing covers the ground (`GRASS_COLOR` in `terrainmesh.ts`), sRGB.
-const GRASS: u32 = 0x799f55;
 /// The earth a crater lays bare, sRGB, and the share of a crater's radius, in from its rim, over which
 /// what grew there thins to it.
 const EARTH: u32 = 0x5d4c38;
 const SCAR_EDGE: f64 = 0.35;
-/// Water where its surface is not drawn over the ground, and snow and ice in a winter world, sRGB.
+/// Water where its surface is not drawn over the ground, and its ice in a winter world, sRGB.
 const WATER: u32 = 0x3f6f8f;
-const SNOW: u32 = 0xe9edf2;
 const ICE: u32 = 0xd3dee9;
-
-/// A cover's colour from above (`COVER_COLORS` in `terrainmesh.ts`), sRGB.
-fn cover_colour(kind: u8) -> u32 {
-    match kind {
-        COVER_WATER => 0x5cc0f0,
-        COVER_WOOD => 0x56733c,
-        COVER_PARK => 0x85a95c,
-        COVER_FARM => 0xc9c98a,
-        COVER_SAND => 0xd8cfae,
-        COVER_URBAN => 0xb9b5ab,
-        COVER_ASPHALT => DECK_ASPHALT,
-        COVER_GARDEN => 0x80a856,
-        COVER_INDUSTRIAL => 0xa39d92,
-        COVER_THICKET_SLOW => 0x4f7040,
-        COVER_THICKET_WALK => 0x466639,
-        COVER_THICKET_FIGHT => 0x3b5a32,
-        COVER_MARSH => 0x6f8f6a,
-        COVER_MARSH_DEEP => 0x5f7f5e,
-        COVER_MARSH_FAINT => 0x83a36c,
-        COVER_ROCK => 0xb6b5b2,
-        COVER_GOLF_FAIRWAY => 0x86d063,
-        COVER_GOLF_TEE => 0x7ccb5c,
-        COVER_GOLF_GREEN => 0x62c457,
-        COVER_GOLF_BUNKER => 0xf2e2b2,
-        _ => GRASS,
-    }
-}
 
 /// A tile read and decoded, with its ground as the meshing takes it.
 struct Loaded {
@@ -150,9 +124,9 @@ impl Grid {
         dx.hypot(dz)
     }
 
-    /// The texels along a side of a tile's ground texture: one a cell.
+    /// The texels along a side of a tile's ground texture: `GROUND_TEXELS` a metre.
     pub fn ground_side(&self) -> u32 {
-        (self.side - 1) as u32
+        (self.size * GROUND_TEXELS).round() as u32
     }
 }
 
@@ -185,6 +159,8 @@ struct Job {
     ribbons: bool,
     water: bool,
     trees: bool,
+    /// Its fences, walls and power lines.
+    lines: bool,
     /// The buildings to draw with their holes, each by its index in the tile.
     hurt: Vec<u32>,
     /// What is gone from the tile as the job was asked.
@@ -202,6 +178,8 @@ struct Damage {
     razed: BTreeSet<u32>,
     /// The cells blasted out of buildings that still stand (`shared::carve::Shell::index`).
     carved: BTreeMap<u32, BTreeSet<u32>>,
+    /// The pieces of fences and walls that are broken (`shared::world::line_piece_index`).
+    broken: BTreeSet<u32>,
 }
 
 /// What the worker made.
@@ -221,11 +199,34 @@ struct Prepared {
     trees: Option<Vec<(u8, Vec<engine::Tree>)>>,
     /// Each building asked for with its holes: `None` for one that came to nothing.
     hurt: Vec<(u32, Option<MeshData>)>,
+    /// Its fences, walls and power lines: what is solid of them, and their wires and netting.
+    lines: Option<[Option<MeshData>; 2]>,
 }
 
 /// A float normal as the arena stores it.
 fn packed_normal(n: &[f32]) -> [i8; 4] {
     [(n[0] * 127.0).round() as i8, (n[1] * 127.0).round() as i8, (n[2] * 127.0).round() as i8, 0]
+}
+
+/// How far under the foot of its walls a building's vertex may be and still say how far, metres.
+pub const UNDER_FOOT: f32 = 10.0;
+/// The height a step of a plinth's byte is, metres.
+pub const PLINTH_STEP: f32 = 0.02;
+
+/// A vertex of a building's wall or roof with what its pattern is drawn from (`wall_fs`): `custom`
+/// is the pattern (with its corner boards' colour over it), the building's seed as a share of
+/// 65535, the height of the foot of its walls and of its plinth over that, metres, and `ends` how
+/// far along the wall its two ends are, metres (`BuildingMesh::custom` and `uvs`). The pattern goes
+/// in the normal's spare byte, the plinth in the colour's (steps of `PLINTH_STEP`), and in the
+/// four numbers more the seed, how far over the foot the vertex is and the two ends, centimetres.
+fn walled(position: [f32; 3], normal: [i8; 4], c: &[f32], custom: &[f32], ends: &[f32]) -> Vertex {
+    let centimetres = |metres: f32| (metres * 100.0).round().clamp(0.0, 65535.0) as u16;
+    Vertex {
+        position,
+        normal: [normal[0], normal[1], normal[2], custom[0].round().clamp(0.0, 127.0) as i8],
+        colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), (custom[3] / PLINTH_STEP).round().clamp(0.0, 255.0) as u8],
+        extra: [(custom[1] * 65535.0).round().clamp(0.0, 65535.0) as u16, centimetres(position[1] - custom[2] + UNDER_FOOT), centimetres(ends[0]), centimetres(ends[1])],
+    }
 }
 
 /// A linear channel as the sRGB byte the arena stores, which the shader takes back with a power of 2.2.
@@ -260,7 +261,7 @@ fn terrain_of(grid: &Grid, corner: [f64; 2], heights: &[f32], level: usize) -> M
     let ground = terrain::Ground { x0: corner[0], z0: corner[1], cell: grid.cell, side: grid.side, heights };
     let errors = terrain::terrain_errors(&ground);
     let mesh = terrain::terrain_mesh(&ground, TERRAIN_LOD_ERRORS[level], &errors);
-    let vertices: Vec<Vertex> = local(&mesh.positions, corner).zip(mesh.normals.chunks_exact(3)).map(|(position, n)| Vertex { position, normal: packed_normal(n), colour: [255; 4] }).collect();
+    let vertices: Vec<Vertex> = local(&mesh.positions, corner).zip(mesh.normals.chunks_exact(3)).map(|(position, n)| Vertex { position, normal: packed_normal(n), colour: [255; 4], extra: [0; 4] }).collect();
     let (centre, radius) = ball(&vertices);
     MeshData { vertices, indices: mesh.indices, centre, radius }
 }
@@ -342,7 +343,7 @@ impl Houses {
                 .zip(sheet(&glass.custom, 4))
                 .map(|(((position, n), c), custom)| {
                     let [x, y, z, _] = packed_normal(&n);
-                    Vertex { position, normal: [x, y, z, (custom[0] * 100.0).round().clamp(0.0, 127.0) as i8], colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), (c[3].clamp(0.0, 1.0) * 255.0).round() as u8] }
+                    Vertex { position, normal: [x, y, z, (custom[0] * 100.0).round().clamp(0.0, 127.0) as i8], colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), (c[3].clamp(0.0, 1.0) * 255.0).round() as u8], extra: [0; 4] }
                 })
                 .collect();
             let (centre, radius) = ball(&vertices);
@@ -352,7 +353,8 @@ impl Houses {
         let vertices: Vec<Vertex> = local(&mesh.positions, corner)
             .zip(mesh.normals.chunks_exact(3))
             .zip(mesh.colors.chunks_exact(3))
-            .map(|((position, n), c)| Vertex { position, normal: packed_normal(n), colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), 255] })
+            .zip(mesh.custom.chunks_exact(4).zip(mesh.uvs.chunks_exact(2)))
+            .map(|(((position, n), c), (custom, ends))| walled(position, packed_normal(n), c, custom, ends))
             .collect();
         let (centre, radius) = ball(&vertices);
         Some((MeshData { vertices, indices: mesh.indices, centre, radius }, glass))
@@ -385,7 +387,7 @@ impl Houses {
         let soup = hurt.fracture(&removed, &[], linear(wall), linear(roof), &style);
         let places: Vec<[f32; 3]> = local(&soup.positions, corner).collect();
         let mut vertices = Vec::with_capacity(places.len());
-        for (corners, colours) in places.chunks_exact(3).zip(soup.colors.chunks_exact(9)) {
+        for (triangle, (corners, colours)) in places.chunks_exact(3).zip(soup.colors.chunks_exact(9)).enumerate() {
             let (u, v): ([f32; 3], [f32; 3]) = (std::array::from_fn(|k| corners[1][k] - corners[0][k]), std::array::from_fn(|k| corners[2][k] - corners[0][k]));
             let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
             let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
@@ -393,7 +395,10 @@ impl Houses {
                 continue;
             }
             let normal = packed_normal(&n.map(|c| c / length));
-            vertices.extend(corners.iter().zip(colours.chunks_exact(3)).map(|(&position, c)| Vertex { position, normal, colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), 255] }));
+            vertices.extend(corners.iter().zip(colours.chunks_exact(3)).enumerate().map(|(k, (&position, c))| {
+                let v = triangle * 3 + k;
+                walled(position, normal, c, &soup.custom[v * 4..v * 4 + 4], &soup.uvs[v * 2..v * 2 + 2])
+            }));
         }
         if vertices.is_empty() {
             return None;
@@ -423,7 +428,7 @@ impl Houses {
                     continue;
                 }
                 let normal = packed_normal(&n.map(|c| c / length));
-                vertices.extend(corners.map(|position| Vertex { position, normal, colour }));
+                vertices.extend(corners.map(|position| Vertex { position, normal, colour, extra: [0; 4] }));
             }
         };
         let collision = (&self.collision_vertices[..], &self.collision_triangles[..]);
@@ -450,43 +455,58 @@ impl Houses {
     }
 }
 
-/// A tile's ground from above, every mip level in turn, RGBA: each cell's colour from what covers it,
-/// and in alpha half the tone `worldmesh::relief` bakes from the ground's shape there and round it.
-/// Inside each of `scars`, the craters that reach it, the ground is bare earth.
+/// The texels of a tile's ground texture to a metre: half the browser's four, for a quarter of the
+/// memory. Past the grass that is drawn, the ground's strokes are the shader's.
+pub const GROUND_TEXELS: f64 = 2.0;
+
+/// A tile's ground from above, every mip level in turn, RGBA: its cover as `worldmesh` paints it
+/// (`paint_cover`), water where the tile's water stands over its bed, and in alpha half the tone
+/// `worldmesh::relief` bakes from the ground's shape there and round it. Inside each of `scars`, the
+/// craters that reach it, the ground is bare earth.
 fn ground_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around, scars: &[Bowl]) -> Vec<u8> {
     let n = grid.side - 1;
-    let covers: Vec<Cover> = loaded.tile.cover.iter().map(|c| Cover { kind: c.kind, rings: c.rings.iter().map(|ring| ring.iter().map(|p| [f64::from(p[0]) / 100.0, f64::from(p[1]) / 100.0]).collect()).collect() }).collect();
-    let ids = cover_ids(&covers, corner[0], corner[1], grid.size, n);
+    let pixels = grid.ground_side() as usize;
+    let tile = &loaded.tile;
+    let covers: Vec<Cover> = tile.cover.iter().map(|c| Cover { kind: c.kind, rings: c.rings.iter().map(|ring| ring.iter().map(metres).collect()).collect() }).collect();
+    let buildings: Vec<Vec<Vec<[f64; 2]>>> = tile.buildings.iter().map(|building| std::iter::once(&building.footprint).chain(&building.holes).map(|ring| ring.iter().map(metres).collect()).collect()).collect();
+    let woods: Vec<f32> = tile.trees.iter().flat_map(|tree| [tree.x as f32 / 100.0, tree.z as f32 / 100.0, tree.crown as f32 / 100.0, f32::from(tree.kind)]).collect();
+    let painted = paint_cover(&Painted { covers: &covers, buildings: &buildings, woods: &woods, crops: &tile.crops, winter: grid.winter }, corner[0], corner[1], grid.size, pixels);
     let ground = relief::Ground { x0: corner[0], z0: corner[1], cell: grid.cell, side: grid.side, heights: &loaded.heights };
     let tones = relief::relief_pixels(&ground, Some(around), &[], None);
-    let tile = &loaded.tile;
     let wet = |row: usize, column: usize| {
         let at = row * grid.side + column;
         tile.water.get(at).is_some_and(|&water| water != NO_WATER && tile.ground.get(at).is_some_and(|&bed| water > bed))
     };
-    let mut texels = Vec::with_capacity(n * n * 4 * 4 / 3 + 16);
-    for row in 0..n {
-        for column in 0..n {
-            let id = ids[row * n + column];
-            let colour = match (wet(row, column) || id == COVER_WATER, grid.winter) {
-                (true, true) if !grid.open_water => ICE,
-                (true, _) => WATER,
-                (false, true) if id != COVER_ASPHALT => SNOW,
-                (false, _) if id == NONE => GRASS,
-                (false, _) => cover_colour(id),
+    let water = if grid.winter && !grid.open_water { ICE } else { WATER };
+    let texel = grid.size / pixels as f64;
+    let mut texels = Vec::with_capacity(pixels * pixels * 4 * 4 / 3 + 16);
+    for row in 0..pixels {
+        for column in 0..pixels {
+            // The cell of the ground's grid the texel is in, and where it is between the middles
+            // of the four cells round it: the tone is a number a cell.
+            let (u, v) = ((column as f64 + 0.5) * texel / grid.cell, (row as f64 + 0.5) * texel / grid.cell);
+            let (cell_row, cell_column) = ((v as usize).min(n - 1), (u as usize).min(n - 1));
+            let tone = {
+                let (i, j) = ((u - 0.5).floor(), (v - 0.5).floor());
+                let (fu, fv) = (u - 0.5 - i, v - 0.5 - j);
+                let at = |i: f64, j: f64| f64::from(tones[((j.clamp(0.0, n as f64 - 1.0) as usize) * n + i.clamp(0.0, n as f64 - 1.0) as usize) * 4 + 3]);
+                let (top, bottom) = (at(i, j) + (at(i + 1.0, j) - at(i, j)) * fu, at(i, j + 1.0) + (at(i + 1.0, j + 1.0) - at(i, j + 1.0)) * fu);
+                (top + (bottom - top) * fv).round() as u8
             };
+            let at = (row * pixels + column) * 3;
+            let colour = if wet(cell_row, cell_column) { [16, 8, 0].map(|shift| ((water >> shift) & 0xff) as u8) } else { [painted[at], painted[at + 1], painted[at + 2]] };
             // How bare a crater has left the texel: all earth in its bowl, none at its rim.
-            let (x, z) = ((corner[0] + (column as f64 + 0.5) * grid.cell) * 100.0, (corner[1] + (row as f64 + 0.5) * grid.cell) * 100.0);
+            let (x, z) = ((corner[0] + (column as f64 + 0.5) * texel) * 100.0, (corner[1] + (row as f64 + 0.5) * texel) * 100.0);
             let bare = scars.iter().map(|bowl| ((1.0 - (x - f64::from(bowl.x)).hypot(z - f64::from(bowl.z)) / f64::from(bowl.radius.max(1))) / SCAR_EDGE).clamp(0.0, 1.0)).fold(0.0, f64::max);
-            let channel = |shift: u32| {
-                let (grown, earth) = (f64::from((colour >> shift) & 0xff), f64::from((EARTH >> shift) & 0xff));
+            let channel = |k: usize| {
+                let (grown, earth) = (f64::from(colour[k]), f64::from((EARTH >> (16 - 8 * k)) & 0xff));
                 (grown + (earth - grown) * bare).round() as u8
             };
-            texels.extend([channel(16), channel(8), channel(0), tones[(row * n + column) * 4 + 3]]);
+            texels.extend([channel(0), channel(1), channel(2), tone]);
         }
     }
     // Each further level is the mean of four texels of the one before.
-    let sizes = mip_sizes(n as u32);
+    let sizes = mip_sizes(pixels as u32);
     let mut from = 0;
     for pair in sizes.windows(2) {
         let (wide, narrow) = (pair[0] as usize, pair[1] as usize);
@@ -605,7 +625,7 @@ fn paint_of(ribbon: &worldmesh::ribbons::Ribbon, custom: &[f32], corner: [f64; 2
                 return;
             }
             let first = vertices.len() as u32;
-            vertices.extend(polygon.iter().map(|c| Vertex { position: c.position, normal: [x, y, z, order], colour }));
+            vertices.extend(polygon.iter().map(|c| Vertex { position: c.position, normal: [x, y, z, order], colour, extra: [0; 4] }));
             indices.extend((1..polygon.len() as u32 - 1).flat_map(|k| [first, first + k, first + k + 1]));
         };
         for (lateral, width, broken) in painted_lines(profile as u32, half) {
@@ -626,11 +646,33 @@ fn paint_of(ribbon: &worldmesh::ribbons::Ribbon, custom: &[f32], corner: [f64; 2
     }
 }
 
+/// How far along its road an asphalt vertex is, in steps of this, metres (`ROAD_ALONG` in `world.wgsl`).
+pub const ROAD_ALONG: f32 = 0.1;
+/// The length a road's distance along starts again after, metres: a whole number of the stretches the
+/// shader lays its mended patches by (`ASPHALT_PATCH_STRETCH`, 11 m), so they lie the same after it.
+/// The one triangle that spans the start is drawn wrong.
+pub const ROAD_AGAIN: f32 = 6490.0;
+/// What is added to how far right of its road's middle an asphalt vertex is, metres, so that it is
+/// never under nought (`ROAD_ASIDE` in `world.wgsl`).
+pub const ROAD_ASIDE: f32 = 300.0;
+
+/// What an asphalt vertex carries beside its colour, from `worldmesh`'s four numbers for it (how far
+/// from the middle to the edge, how far along its road and right of its middle, metres, and its half
+/// width with its paint over it): the distance along in steps of `ROAD_ALONG`, the distance aside and
+/// the half width in centimetres, and 1, with 2 more on a road that has lines.
+fn road_extra(custom: &[f32]) -> [u16; 4] {
+    let profile = (custom[3] / 32.0 + 0.001).floor();
+    let half = custom[3] - profile * 32.0;
+    let cm = |metres: f32| (metres * 100.0).round().clamp(0.0, 65535.0) as u16;
+    [(custom[1].rem_euclid(ROAD_AGAIN) / ROAD_ALONG).round() as u16, cm(custom[2] + ROAD_ASIDE), cm(half), if profile > 0.0 { 3 } else { 1 }]
+}
+
 /// A tile's roads, car parks, rails and ski tracks as one mesh about its corner: every layer
 /// `worldmesh` drapes, each vertex in its layer's colour toned as the ground under it is. The normal's
 /// fourth byte holds the layer's place in the order (half its offset, in the low five bits) and how
-/// ragged a worn layer's edge is (the two above, an index into `engine::RAGGED`), and the colour's
-/// alpha how far from a worn layer's middle to its edge the vertex is. The lines on asphalt are
+/// ragged a worn layer's edge is (the two above, an index into `engine::RAGGED`), the colour's
+/// alpha how far from a worn or paved layer's middle to its edge the vertex is, and an asphalt
+/// vertex has where it is on its road beside them (`road_extra`). The lines on asphalt are
 /// triangles over it (`paint_of`). `None` for a tile with none.
 fn draped_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around) -> Option<MeshData> {
     let tile = &loaded.tile;
@@ -661,10 +703,13 @@ fn draped_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around) ->
         // A worn layer says how ragged it is in each vertex; the nearest of the steps the engine has.
         let worn = ribbon.custom.as_deref().filter(|_| ribbon.look == LOOK_WORN);
         let ragged = worn.and_then(|custom| custom.get(1)).map_or(0, |&ragged| (0..engine::RAGGED.len()).min_by(|&a, &b| (engine::RAGGED[a] - ragged).abs().total_cmp(&(engine::RAGGED[b] - ragged).abs())).unwrap_or(0) as i8);
+        let asphalt = ribbon.custom.as_deref().filter(|_| ribbon.look == LOOK_ASPHALT);
         vertices.extend(local(&ribbon.positions, corner).zip(ribbon.normals.chunks_exact(3)).zip(ribbon.colors.chunks_exact(3)).enumerate().map(|(i, ((position, n), tone))| {
             let [x, y, z, _] = packed_normal(n);
-            let across = worn.map_or(0, |custom| (custom[i * 4].clamp(0.0, 1.0) * 255.0).round() as u8);
-            Vertex { position, normal: [x, y, z, order | ragged << 5], colour: [packed_channel(linear[0] * tone[0]), packed_channel(linear[1] * tone[1]), packed_channel(linear[2] * tone[2]), across] }
+            // Both say first how far from the middle of the surface to its edge the vertex is.
+            let inside = worn.or(asphalt).map_or(0, |custom| (custom[i * 4].clamp(0.0, 1.0) * 255.0).round() as u8);
+            let extra = asphalt.map_or([0; 4], |custom| road_extra(&custom[i * 4..i * 4 + 4]));
+            Vertex { position, normal: [x, y, z, order | ragged << 5], colour: [packed_channel(linear[0] * tone[0]), packed_channel(linear[1] * tone[1]), packed_channel(linear[2] * tone[2]), inside], extra }
         }));
         indices.extend(ribbon.indices.iter().map(|index| first + index));
         if let Some(custom) = ribbon.custom.as_deref().filter(|_| ribbon.look == LOOK_ASPHALT) {
@@ -693,6 +738,7 @@ fn surface_of(grid: &Grid, tile: &Tile, vertices: &mut Vec<Vertex>, indices: &mu
             position: [(column as f64 * grid.cell) as f32, level, (row as f64 * grid.cell) as f32],
             normal: [0, 127, 0, 0],
             colour: [255, 255, 255, ((depth / WATER_DEPTH).clamp(0.0, 1.0) * 255.0).round() as u8],
+            extra: [0; 4],
         }));
         indices.extend([0, 2, 1, 1, 2, 3].map(|k| first + k));
     };
@@ -743,6 +789,67 @@ fn surface_of(grid: &Grid, tile: &Tile, vertices: &mut Vec<Vertex>, indices: &mu
     }
 }
 
+/// The length of netting its distance along starts again after, metres: a whole number of the
+/// 15 cm between its uprights, so they stand the same after it.
+pub const NET_AGAIN: f64 = 600.0;
+/// What is added to a net vertex's height over its foot, metres, so that it is never under nought.
+pub const NET_UNDER: f64 = 1.0;
+/// A game fence's netting, sRGB (`STEEL` in `lines.ts`).
+const NETTING: u32 = 0x8c9294;
+
+/// A tile's fences, walls and power lines about its corner, without the pieces in `broken`: first
+/// what is solid of them (posts, poles, rails and walls), a colour a vertex as a building's is, and
+/// then what is strung between them, for the engine's `Kind::Strung`. A wire's vertex has the way
+/// the wire runs as its normal, with the side of the wire it is on and how far it swings in the
+/// wind in the fourth (`custom.w` of `worldmesh`'s, in 63rds), and its radius in its colour's alpha
+/// as `worldmesh` has it. A net's has in `extra` how far along the fence and how high over its foot
+/// it is, centimetres, and 1. Each `None` where there is none.
+fn lines_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, broken: &BTreeSet<u32>) -> [Option<MeshData>; 2] {
+    let tile = &loaded.tile;
+    let lines: Vec<lines::Line> = tile.lines.iter().map(|line| lines::Line { kind: line.kind, points: line.points.iter().map(metres).collect(), base: line.base.iter().map(|&base| f64::from(base) / 100.0).collect(), end: line.end }).collect();
+    let ground = relief::Ground { x0: corner[0], z0: corner[1], cell: grid.cell, side: grid.side, heights: &loaded.heights };
+    let Some(made) = lines::line_meshes(&lines, Some(&ground), &broken.iter().copied().collect()) else { return [None, None] };
+    let finished = |vertices: Vec<Vertex>, indices: Vec<u32>| {
+        let (centre, radius) = ball(&vertices);
+        (!indices.is_empty()).then_some(MeshData { vertices, indices, centre, radius })
+    };
+    let solid = made.solid.and_then(|mesh| {
+        let colours = mesh.colors.unwrap_or_default();
+        let vertices = local(&mesh.positions, corner)
+            .zip(mesh.normals.chunks_exact(3))
+            .enumerate()
+            .map(|(i, (position, n))| {
+                let c = colours.get(i * 3..i * 3 + 3).unwrap_or(&[0.5; 3]);
+                Vertex { position, normal: packed_normal(n), colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), 0], extra: [0; 4] }
+            })
+            .collect();
+        finished(vertices, mesh.indices)
+    });
+    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    if let Some(mesh) = made.wire {
+        let (colours, custom) = (mesh.colors.unwrap_or_default(), mesh.custom.unwrap_or_default());
+        vertices.extend(local(&mesh.positions, corner).enumerate().map(|(i, position)| {
+            let (c, along) = (colours.get(i * 4..i * 4 + 4).unwrap_or(&[0.1, 0.1, 0.1, 0.5]), custom.get(i * 4..i * 4 + 4).unwrap_or(&[1.0, 0.0, 0.0, 1.0]));
+            let length = (along[0] * along[0] + along[1] * along[1] + along[2] * along[2]).sqrt().max(1e-6);
+            let [x, y, z, _] = packed_normal(&[along[0] / length, along[1] / length, along[2] / length]);
+            Vertex { position, normal: [x, y, z, (along[3] * 63.0).round().clamp(-127.0, 127.0) as i8], colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), (c[3].clamp(0.0, 1.0) * 255.0).round() as u8], extra: [0; 4] }
+        }));
+        indices.extend(mesh.indices);
+    }
+    if let Some(mesh) = made.net {
+        let first = vertices.len() as u32;
+        let uvs = mesh.uvs.unwrap_or_default();
+        let steel: [u8; 3] = std::array::from_fn(|k| ((NETTING >> (16 - 8 * k)) & 0xff) as u8);
+        vertices.extend(local(&mesh.positions, corner).zip(mesh.normals.chunks_exact(3)).enumerate().map(|(i, (position, n))| {
+            let uv = uvs.get(i * 2..i * 2 + 2).unwrap_or(&[0.0; 2]);
+            let cm = |metres: f64| (metres * 100.0).round().clamp(0.0, 65535.0) as u16;
+            Vertex { position, normal: packed_normal(n), colour: [steel[0], steel[1], steel[2], 255], extra: [cm(f64::from(uv[0]).rem_euclid(NET_AGAIN)), cm(f64::from(uv[1]) + NET_UNDER), 0, 1] }
+        }));
+        indices.extend(mesh.indices.iter().map(|index| first + index));
+    }
+    [solid, finished(vertices, indices)]
+}
+
 /// A tile's water as one mesh about its corner: the lakes' and rivers' surface and the streams, each
 /// vertex facing up with how deep the water is under it in its alpha, as a share of `WATER_DEPTH`.
 /// `None` for a tile with none, and where a winter world's water is frozen over.
@@ -757,7 +864,7 @@ fn water_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around) -> 
     let ground = relief::Ground { x0: corner[0], z0: corner[1], cell: grid.cell, side: grid.side, heights: &loaded.heights };
     if let Some(mesh) = (!streams.is_empty()).then(|| stream_mesh(&streams, &ground, Some(around))).flatten() {
         let first = vertices.len() as u32;
-        vertices.extend(local(&mesh.positions, corner).zip(mesh.custom.chunks_exact(4)).map(|(position, custom)| Vertex { position, normal: [0, 127, 0, 0], colour: [255, 255, 255, ((custom[0] / WATER_DEPTH).clamp(0.0, 1.0) * 255.0).round() as u8] }));
+        vertices.extend(local(&mesh.positions, corner).zip(mesh.custom.chunks_exact(4)).map(|(position, custom)| Vertex { position, normal: [0, 127, 0, 0], colour: [255, 255, 255, ((custom[0] / WATER_DEPTH).clamp(0.0, 1.0) * 255.0).round() as u8], extra: [0; 4] }));
         indices.extend(mesh.indices.iter().map(|index| first + index));
     }
     if indices.is_empty() {
@@ -896,7 +1003,8 @@ impl Worker {
             job.hurt.iter().map(|&index| (index, drawn(index))).collect()
         });
         let trees = job.trees.then(|| groves_of(corner, &loaded.tile, &damage.felled));
-        Ok(Prepared { key, terrain, ground, shells, whole, ribbons, water, trees, hurt })
+        let lines = job.lines.then(|| lines_of(&grid, corner, &loaded, &damage.broken));
+        Ok(Prepared { key, terrain, ground, shells, whole, ribbons, water, trees, hurt, lines })
     }
 }
 
@@ -922,6 +1030,8 @@ struct Drawn {
     trees: Option<Vec<GroveId>>,
     /// The buildings with holes in them, each drawn by itself beside the whole ones.
     hurt: HashMap<u32, MeshId>,
+    /// Its fences, walls and power lines: the solid of them, and their wires and netting.
+    lines: Option<[Option<MeshId>; 2]>,
     /// What has been hit since it was drawn, and is to be made again.
     stale: Stale,
 }
@@ -934,6 +1044,8 @@ struct Stale {
     trees: bool,
     shells: bool,
     whole: bool,
+    /// A piece of a fence or a wall has broken.
+    lines: bool,
     /// The buildings whose holes have grown.
     hurt: BTreeSet<u32>,
 }
@@ -988,6 +1100,16 @@ impl Streamer {
         }
         if let Some(stale) = stale {
             stale.trees = true;
+        }
+    }
+
+    /// Piece `index` (`shared::world::line_piece_index`) of the fences and walls of tile
+    /// `(col, row)` is broken, or stands again: the tile's lines are made again without it or with it.
+    pub fn broke(&mut self, col: u16, row: u16, index: u32, broken: bool) {
+        let (damage, stale) = self.hit(col, row);
+        let changed = if broken { damage.broken.insert(index) } else { damage.broken.remove(&index) };
+        if let Some(stale) = stale.filter(|_| changed) {
+            stale.lines = true;
         }
     }
 
@@ -1050,7 +1172,7 @@ impl Streamer {
         }
         for (key, damage) in self.damage.drain() {
             if let Some(drawn) = self.drawn.get_mut(&key) {
-                drawn.stale = Stale { ground: drawn.stale.ground, trees: !damage.felled.is_empty(), shells: !damage.razed.is_empty(), whole: !damage.razed.is_empty() || !damage.carved.is_empty(), hurt: BTreeSet::new() };
+                drawn.stale = Stale { ground: drawn.stale.ground, trees: !damage.felled.is_empty(), shells: !damage.razed.is_empty(), whole: !damage.razed.is_empty() || !damage.carved.is_empty(), lines: !damage.broken.is_empty(), hurt: BTreeSet::new() };
             }
         }
     }
@@ -1118,6 +1240,11 @@ impl Streamer {
                     engine.remove_grove(grove);
                 }
             }
+            if distance > LINES_RADIUS + KEEP {
+                for mesh in tile.lines.take().into_iter().flatten().flatten() {
+                    engine.remove(mesh);
+                }
+            }
             if distance <= TERRAIN_RADIUS + KEEP {
                 return true;
             }
@@ -1155,6 +1282,7 @@ impl Streamer {
             let ribbons = distance < RIBBONS_RADIUS && drawn.is_none_or(|d| d.ribbons.is_none() || d.stale.ground);
             let water = distance < WATER_RADIUS && drawn.is_none_or(|d| d.water.is_none());
             let trees = distance < TREES_RADIUS && drawn.is_none_or(|d| d.trees.is_none() || d.stale.trees);
+            let lines = distance < LINES_RADIUS && drawn.is_none_or(|d| d.lines.is_none() || d.stale.lines);
             // Made with the whole buildings, every building with holes; after that, those hit again.
             let damage = self.damage.get(&key).cloned().unwrap_or_default();
             let hurt: Vec<u32> = match drawn {
@@ -1162,8 +1290,8 @@ impl Streamer {
                 Some(d) if d.whole.is_some() => d.stale.hurt.iter().copied().collect(),
                 _ => Vec::new(),
             };
-            if level.is_some() || ground || shells || whole || ribbons || water || trees || !hurt.is_empty() {
-                missing.push((distance, Job { tile: *tile, level, ground, shells, whole, ribbons, water, trees, hurt, damage, dents: self.dents.clone() }));
+            if level.is_some() || ground || shells || whole || ribbons || water || trees || lines || !hurt.is_empty() {
+                missing.push((distance, Job { tile: *tile, level, ground, shells, whole, ribbons, water, trees, lines, hurt, damage, dents: self.dents.clone() }));
             }
         }
         missing.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1252,6 +1380,16 @@ impl Streamer {
             }
             tile.trees = Some(held);
         }
+        if let Some(made) = prepared.lines {
+            for mesh in tile.lines.take().into_iter().flatten().flatten() {
+                engine.remove(mesh);
+            }
+            let [solid, strung] = made;
+            // What is solid of them is drawn as a building with no pattern on it.
+            let solid = solid.map(|mesh| engine.add(Kind::Buildings, Role::EYES, &mesh, origin)).transpose()?;
+            let strung = strung.map(|mesh| engine.add(Kind::Strung, Role::EYES, &mesh, origin)).transpose()?;
+            tile.lines = Some([solid, strung]);
+        }
         for (made, held, kind) in [(prepared.ribbons, &mut tile.ribbons, Kind::Ribbons), (prepared.water, &mut tile.water, Kind::Water)] {
             if let Some(made) = made {
                 if let Some(Some(old)) = held.take() {
@@ -1270,6 +1408,29 @@ impl Streamer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_asphalt_vertex_carries_where_it_is_on_its_road_its_half_width_and_whether_it_has_lines() {
+        // 40 m along, 1.5 m left of the middle, of a road 3.5 m to each side with a paint profile.
+        assert_eq!(road_extra(&[0.4, 40.0, -1.5, 3.5 + 32.0 * 9.0]), [400, 29850, 350, 3]);
+        // A car park has no lines, and a long road's distance starts again after `ROAD_AGAIN`.
+        assert_eq!(road_extra(&[0.0, ROAD_AGAIN + 11.0, 0.0, 6.0]), [110, 30000, 600, 1]);
+    }
+
+    #[test]
+    fn a_buildings_vertex_carries_its_pattern_seed_plinth_and_how_far_it_is_over_the_foot_and_from_the_walls_ends() {
+        // Upright boards (1) with white corner boards (16 times 1), seed 4660 of 65535, the foot
+        // of the walls at 41.4 m and a plinth of 0.5 m; the vertex 2.5 m over the foot.
+        let v = walled([3.0, 43.9, -2.0], [0, 0, 127, 0], &[1.0, 0.5, 0.0], &[17.0, 4660.0 / 65535.0, 41.4, 0.5], &[0.0, 7.25]);
+        assert_eq!((v.position, &v.normal[..3]), ([3.0, 43.9, -2.0], &[0i8, 0, 127][..]));
+        assert_eq!(v.normal[3], 17, "the pattern and its corner boards");
+        assert_eq!(v.colour[3], 25, "the plinth in steps of 2 cm");
+        assert_eq!(v.extra, [4660, 1250, 0, 725], "the seed, then centimetres: over the foot with 10 m more, and to each end");
+        // One under the foot still says how far, and a plain face says nothing.
+        assert_eq!(walled([0.0, 40.4, 0.0], [0; 4], &[0.0; 3], &[17.0, 0.0, 41.4, 0.5], &[0.0, 0.0]).extra[1], 900);
+        let plain = walled([0.0, 5.0, 0.0], [0; 4], &[0.0; 3], &[0.0; 4], &[0.0; 2]);
+        assert_eq!((plain.normal[3], plain.colour[3], plain.extra[0]), (0, 0, 0));
+    }
 
     /// A tile of the fixture world, its buildings, and the first of them a blast can cut holes in.
     fn cut_house() -> (Tile, Houses, usize) {
@@ -1361,6 +1522,23 @@ mod tests {
         let alpha_at = |x: f32| vertices.iter().find(|v| v.position[0] == x).map(|v| v.colour[3]);
         assert_eq!((alpha_at(0.0), alpha_at(4.0), alpha_at(8.0), alpha_at(12.0)), (None, Some(0), Some(128), Some(255)));
         assert!(vertices.iter().all(|v| v.position[1] == 0.0));
+    }
+
+    #[test]
+    fn a_fence_is_posts_with_strands_between_them_and_a_broken_piece_takes_its_strands_with_it() {
+        let grid = Grid { half: 512.0, size: 64.0, cell: 2.0, side: 33, winter: false, open_water: false };
+        let fence = shared::world::Line { kind: shared::world::LINE_FENCE, points: vec![[1000, 1000], [1300, 1000], [1600, 1000]], base: vec![0; 3], end: true };
+        let loaded = Loaded { tile: Arc::new(Tile { lines: vec![fence], ..Tile::default() }), heights: vec![0.0; 33 * 33] };
+        let [solid, strung] = lines_of(&grid, [0.0, 0.0], &loaded, &BTreeSet::new());
+        let (solid, strung) = (solid.expect("its posts"), strung.expect("its strands"));
+        // The posts are drawn as a building with no pattern is; a strand's vertex says which side
+        // of the wire it is on, and none of it is netting.
+        assert!(solid.vertices.iter().all(|v| v.normal[3] == 0 && v.extra == [0; 4]));
+        assert!(strung.vertices.iter().all(|v| v.normal[3].abs() >= 63 && v.extra[3] == 0));
+        assert!(strung.vertices.iter().any(|v| v.normal[3] > 0) && strung.vertices.iter().any(|v| v.normal[3] < 0));
+        let broken = BTreeSet::from([shared::world::line_piece_index(0, 0)]);
+        let [_, left] = lines_of(&grid, [0.0, 0.0], &loaded, &broken);
+        assert_eq!(left.expect("the other piece's strands").indices.len() * 2, strung.indices.len());
     }
 
     /// A stretch of road 8 m wide and 30 m long as one polygon, its `at` the same as its place.

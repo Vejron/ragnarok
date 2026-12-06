@@ -111,6 +111,8 @@ fn byte(linear: f32) -> u8 {
 }
 
 /// A model's file read, to take shapes, figures and a rig from.
+/// The name of the material a model's paint is: the surfaces a vehicle's own colour goes on.
+pub const PAINT: &str = "paint";
 /// The name of the material the models' window panes are made of.
 pub const GLASS: &str = "glass";
 
@@ -242,15 +244,17 @@ impl<'a> Model<'a> {
                 let colours = if attributes["COLOR_0"].is_null() { Vec::new() } else { file.rows(&attributes["COLOR_0"])? };
                 let factor = &material["pbrMetallicRoughness"]["baseColorFactor"];
                 let base: [f32; 3] = std::array::from_fn(|k| factor[k].as_f64().unwrap_or(1.0) as f32);
+                let painted = material["name"].as_str() == Some(PAINT);
                 let first = data.vertices.len() as u32;
                 for (at, p) in positions.iter().enumerate() {
                     let position = std::array::from_fn(|k| matrix[k] * p[0] + matrix[4 + k] * p[1] + matrix[8 + k] * p[2] + matrix[12 + k]);
                     let n = normals.get(at).map_or([0.0, 1.0, 0.0], |n| [n[0], n[1], n[2]]);
                     let turned: [f32; 3] = std::array::from_fn(|k| matrix[k] * n[0] + matrix[4 + k] * n[1] + matrix[8 + k] * n[2]);
                     let length = turned.iter().map(|c| c * c).sum::<f32>().sqrt().max(1e-6);
-                    let normal = [0, 1, 2, 3].map(|k| if k < 3 { (turned[k] / length * 127.0).round() as i8 } else { 0 });
+                    // The fourth says whether the surface is the model's paint, which a body may be given its own colour of.
+                    let normal = [0, 1, 2, 3].map(|k| if k < 3 { (turned[k] / length * 127.0).round() as i8 } else if painted { 127 } else { 0 });
                     let own = colours.get(at).map_or([1.0; 3], |c| [c[0], c[1], c[2]]);
-                    data.vertices.push(Vertex { position, normal, colour: [byte(base[0] * own[0]), byte(base[1] * own[1]), byte(base[2] * own[2]), 255] });
+                    data.vertices.push(Vertex { position, normal, colour: [byte(base[0] * own[0]), byte(base[1] * own[1]), byte(base[2] * own[2]), 255], extra: [0; 4] });
                 }
                 if skinned {
                     let (joints, weighed) = (file.rows(&attributes["JOINTS_0"])?, file.rows(&attributes["WEIGHTS_0"])?);
@@ -389,6 +393,16 @@ mod tests {
         let low_down = car.vertices.iter().filter(|v| v.position[1] < low[1] + 0.2).map(|v| v.position[0].abs()).fold(0.0, f32::max);
         assert!(low_down > size[0] * 0.4, "{low_down}");
         assert!(car.radius > size[2] * 0.5 && car.radius < size[2]);
+    }
+
+    #[test]
+    fn a_cars_paint_is_marked_in_its_vertices_and_nothing_else_of_it_is() {
+        let car = model("volvo_240");
+        let painted = car.vertices.iter().filter(|v| v.normal[3] == 127).count();
+        assert!(painted > car.vertices.len() / 10 && painted < car.vertices.len(), "{painted} of {}", car.vertices.len());
+        assert!(car.vertices.iter().all(|v| v.normal[3] == 127 || v.normal[3] == 0));
+        // The soldier has no paint.
+        assert!(model("player").vertices.iter().all(|v| v.normal[3] == 0));
     }
 
     #[test]

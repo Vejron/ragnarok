@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use crate::figures::{Figures, WEAPONS, weapon_of};
 use crate::hands::Hands;
-use vkengine::engine::{Engine, FigureId, ShapeId};
+use vkengine::engine::{Engine, FigureId, Finish, ShapeId};
 use vkengine::models::{GLASS, Model};
 use client_core::titan::Part;
 
@@ -21,15 +21,33 @@ struct Named {
     /// How far over its shape's origin the entity's replicated place is, metres: a soldier's place
     /// is their capsule's centre and their model's origin is at their feet.
     centre: f32,
+    /// The colours its paint comes in, sRGB: which one a vehicle wears goes by its id, as in the
+    /// browser (`client/src/render/car.ts` and the others). None for a thing drawn as modelled.
+    paints: &'static [u32],
+    /// How glossy its paint is (`Finish::GLOSS`), 0 for a thing with none.
+    gloss: f32,
 }
 
 const fn person(kind: u8, node: &'static str) -> Named {
-    Named { kind, file: "player", node: Some(node), centre: STAND_CENTRE }
+    Named { kind, file: "player", node: Some(node), centre: STAND_CENTRE, paints: &[], gloss: 0.0 }
 }
 
 const fn thing(kind: u8, file: &'static str) -> Named {
-    Named { kind, file, node: None, centre: 0.0 }
+    Named { kind, file, node: None, centre: 0.0, paints: &[], gloss: 0.0 }
 }
+
+/// A vehicle with glossy paint in one of `paints`, or as modelled where there are none.
+const fn painted(kind: u8, file: &'static str, paints: &'static [u32]) -> Named {
+    Named { kind, file, node: None, centre: 0.0, paints, gloss: Finish::GLOSS }
+}
+
+/// An armoured vehicle, its paint matt.
+const fn armoured(kind: u8, file: &'static str, paints: &'static [u32]) -> Named {
+    Named { kind, file, node: None, centre: 0.0, paints, gloss: Finish::MATT }
+}
+
+/// The paints of a car whose kind names none (`BODY_COLORS`).
+const BODY_COLOURS: &[u32] = &[0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5, 0xffd23f, 0x9d4edd];
 
 /// Every kind that has a model file. The rest (drones, the mortar, the ship, a parcel) are built in
 /// code in the browser and are not drawn here yet.
@@ -44,44 +62,44 @@ const MODELS: &[Named] = &[
     thing(KIND_TUPP, "tupp"),
     thing(KIND_DEER, "deer"),
     thing(KIND_STAG, "stag"),
-    thing(KIND_JEEP, "jeep"),
-    thing(KIND_TANK, "tank"),
-    thing(KIND_HELI, "heli"),
-    thing(KIND_SPORTS, "sports"),
-    thing(KIND_PLANE, "plane"),
-    thing(KIND_WALKER, "walker"),
-    thing(KIND_STRV, "strvs"),
-    thing(KIND_ROADSTER, "roadster"),
-    thing(KIND_SNOWMOBILE, "snowmobile"),
-    thing(KIND_GOLF_CART, "golf_cart"),
-    thing(KIND_TECHNICAL, "technical"),
-    thing(KIND_SEAPLANE, "seaplane"),
-    thing(KIND_STRF, "strf"),
-    thing(KIND_SNOWRACER, "snowracer"),
-    thing(KIND_TITAN, "titan"),
-    thing(KIND_BUS, "bus"),
-    thing(KIND_PBV, "pbv"),
-    thing(KIND_AMV, "amv"),
-    thing(KIND_CB90, "cb90"),
-    thing(KIND_AIR_AMBULANCE, "air_ambulance"),
-    thing(KIND_EPA, "epa"),
-    thing(KIND_SAAB_900, "saab_900"),
-    thing(KIND_SAAB_9000, "saab_9000"),
-    thing(KIND_VOLVO_240, "volvo_240"),
-    thing(KIND_VOLVO_740, "volvo_740"),
-    thing(KIND_GTI, "gti"),
-    thing(KIND_TRANSPORTER, "transporter"),
-    thing(KIND_KADETT, "kadett"),
-    thing(KIND_OMEGA, "omega"),
-    thing(KIND_SIERRA, "sierra"),
-    thing(KIND_ESCORT, "escort"),
-    thing(KIND_POLICE_CAR, "police_car"),
-    thing(KIND_AMBULANCE, "ambulance"),
-    thing(KIND_POLICE_VAN, "police_van"),
-    thing(KIND_STRV122, "strv122"),
-    thing(KIND_SCANNER, "scanner"),
-    thing(KIND_POLICE_HELI, "police_heli"),
-    thing(KIND_ION, "ion"),
+    painted(KIND_JEEP, "jeep", &[0xc79a5b, 0x9b2a22, 0x2d4a78, 0x5a3b26, 0xe8e2d2]),
+    armoured(KIND_TANK, "tank", &[]),
+    painted(KIND_HELI, "heli", &[0x6b7a4f, 0x8a8456, 0x5d6b52, 0x7a7048]),
+    painted(KIND_SPORTS, "sports", &[0xf0c419, 0xb3161c, 0xf0eee8, 0x151517, 0xa4a8ab]),
+    painted(KIND_PLANE, "plane", &[0x8f1a14, 0xc99a1e, 0x2f4d7a, 0x3c5a2e]),
+    armoured(KIND_WALKER, "walker", &[]),
+    armoured(KIND_STRV, "strvs", &[]),
+    painted(KIND_ROADSTER, "roadster", &[0xb9bdc1]),
+    painted(KIND_SNOWMOBILE, "snowmobile", BODY_COLOURS),
+    painted(KIND_GOLF_CART, "golf_cart", BODY_COLOURS),
+    painted(KIND_TECHNICAL, "technical", BODY_COLOURS),
+    painted(KIND_SEAPLANE, "seaplane", &[]),
+    armoured(KIND_STRF, "strf", &[]),
+    painted(KIND_SNOWRACER, "snowracer", BODY_COLOURS),
+    armoured(KIND_TITAN, "titan", &[0xd99a1c, 0xb8402a, 0xd8d4c8, 0x8a9aa8]),
+    painted(KIND_BUS, "bus", BODY_COLOURS),
+    armoured(KIND_PBV, "pbv", &[]),
+    armoured(KIND_AMV, "amv", &[0x5b6440]),
+    armoured(KIND_CB90, "cb90", &[]),
+    painted(KIND_AIR_AMBULANCE, "air_ambulance", &[]),
+    painted(KIND_EPA, "epa", &[0xe9e6dc]),
+    painted(KIND_SAAB_900, "saab_900", &[0x8c1c22, 0xb9bcbf, 0x1f2a36, 0x2f4a3a, 0xd9cfae]),
+    painted(KIND_SAAB_9000, "saab_9000", &[0x1b2433, 0x9a9ea3, 0x5e1a1f, 0x3c4a3e, 0x111214]),
+    painted(KIND_VOLVO_240, "volvo_240", &[0x1e3252, 0xd8ccab, 0x7a1d1d, 0xe8e4d8, 0x4d5a3a, 0x8b8f92]),
+    painted(KIND_VOLVO_740, "volvo_740", &[0x2b2d30, 0x2a3b5c, 0xa8abad, 0x6b1e23, 0xe2ddd0]),
+    painted(KIND_GTI, "gti", &[0xb2141b, 0x0f0f10, 0xe9e7e1, 0x24365e, 0x7d8285]),
+    painted(KIND_TRANSPORTER, "transporter", &[0xd9cfae, 0x8a2a1d, 0x2f4f7a, 0xe8e4d8, 0x5d6b3a]),
+    painted(KIND_KADETT, "kadett", &[0xf2f0ea, 0xf0c419, 0x2c4f8c, 0xaa1f24, 0x8d9295]),
+    painted(KIND_OMEGA, "omega", &[0x3a3f45, 0x1d2c4a, 0xa6a9ab, 0x4e1a22, 0xece9e1]),
+    painted(KIND_SIERRA, "sierra", &[0x2b4f86, 0x9fa3a6, 0x7c1c20, 0xe6e2d6, 0x1a1b1d]),
+    painted(KIND_ESCORT, "escort", &[0xc9b98d, 0x6f8e9e, 0xa7201f, 0xeeebe3, 0x3f5b3a]),
+    painted(KIND_POLICE_CAR, "police_car", &[0xf1f0ea]),
+    painted(KIND_AMBULANCE, "ambulance", &[0xf2c81e]),
+    painted(KIND_POLICE_VAN, "police_van", &[0xf1f0ea]),
+    armoured(KIND_STRV122, "strv122", &[]),
+    painted(KIND_SCANNER, "scanner", &[0x0e0f12]),
+    painted(KIND_POLICE_HELI, "police_heli", &[]),
+    painted(KIND_ION, "ion", &[]),
 ];
 
 /// Everyone on foot: the rig that poses them, each kind's outfit and each weapon, in the engine.
@@ -129,6 +147,17 @@ pub struct Parts {
     pub gun: Option<Moved>,
     /// The limbs of a Titan, which `solid` is then the torso of alone.
     pub giant: Option<Giant>,
+    /// The colours its paint comes in, sRGB, and how glossy it is.
+    paints: &'static [u32],
+    gloss: f32,
+}
+
+impl Parts {
+    /// How the one of this kind with id `id` takes the light: which of the kind's paints it wears
+    /// goes by its id, so everyone sees the same car in the same colour.
+    pub fn finish(&self, id: u32) -> Finish {
+        Finish::painted((!self.paints.is_empty()).then(|| self.paints[id as usize % self.paints.len()]), self.gloss)
+    }
 }
 
 /// The parts of a Titan's model that are placed by themselves (`client_core::titan::posed`), each
@@ -197,7 +226,7 @@ impl Models {
                 let turret = moved(TURRET, &|path| path.contains(&TURRET) && !path.contains(&GUN))?;
                 let gun = moved(GUN, &|path| path.contains(&GUN))?;
                 if named.kind != KIND_TITAN {
-                    return Ok(Parts { solid, panes, centre: named.centre, turret, gun, giant: None });
+                    return Ok(Parts { solid, panes, centre: named.centre, turret, gun, giant: None, paints: named.paints, gloss: named.gloss });
                 }
                 // A Titan's nodes are named in `tools/vehicles/build_titan.py`: its torso, its head
                 // and each bone of its limbs, with the fingers and the gun under the fists.
@@ -219,7 +248,7 @@ impl Models {
                     closed: [node("fist_L", &["closed_L"])?, node("fist_R", &["closed_R"])?],
                 };
                 let torso = engine.add_shape(&model.part(|path| path == ["torso"], |_| true)?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, turret: None, gun: None, giant: Some(giant) })
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, turret: None, gun: None, giant: Some(giant), paints: named.paints, gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -287,6 +316,22 @@ mod tests {
         let model = Model::read(&bytes).unwrap();
         for node in WEAPONS {
             model.figure(|name| name == node).unwrap_or_else(|error| panic!("{node}: {error:#}"));
+        }
+    }
+
+    #[test]
+    fn two_cars_of_a_kind_wear_the_paints_their_ids_pick_and_a_tank_stays_as_modelled() {
+        let named = |kind: u8| MODELS.iter().find(|named| named.kind == kind).unwrap();
+        let finish = |kind: u8, id: u32| Finish::painted((!named(kind).paints.is_empty()).then(|| named(kind).paints[id as usize % named(kind).paints.len()]), named(kind).gloss);
+        assert_ne!(finish(KIND_VOLVO_240, 7).paint, finish(KIND_VOLVO_240, 8).paint);
+        assert_eq!(finish(KIND_VOLVO_240, 1).paint, finish(KIND_VOLVO_240, 7).paint);
+        assert_eq!((finish(KIND_TANK, 3).paint, finish(KIND_TANK, 3).gloss), (None, Finish::MATT));
+        // Every kind with paints has a model whose paint they go on.
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        for named in MODELS.iter().filter(|named| !named.paints.is_empty()) {
+            let bytes = std::fs::read(dir.join(format!("{}.glb", named.file))).unwrap();
+            let model = Model::read(&bytes).unwrap();
+            assert!(model.shape(|_| true).unwrap().vertices.iter().any(|v| v.normal[3] == 127), "{}", named.file);
         }
     }
 

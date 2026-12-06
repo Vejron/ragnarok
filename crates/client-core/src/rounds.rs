@@ -28,6 +28,8 @@ struct Round {
     life: f32,
     /// How many ticks after firing it struck something, and where, once the server has said.
     end: Option<(f32, [f64; 3])>,
+    /// The `ITEM_*` it was fired from.
+    item: u8,
     /// Whether the caller has been told it left.
     left: bool,
 }
@@ -68,7 +70,7 @@ impl Rounds {
             return;
         }
         let from = [spawn.x, spawn.y, spawn.z].map(|c| f64::from(c) / 100.0);
-        self.live.push(Round { id: spawn.id, from, velocity, tick: spawn.tick, life: (range / speed * TICK_RATE as f32).ceil(), end: None, left: false });
+        self.live.push(Round { id: spawn.id, from, velocity, tick: spawn.tick, life: (range / speed * TICK_RATE as f32).ceil(), end: None, item: spawn.item, left: false });
     }
 
     /// Something went off. A round's end names the round, which is then flown only as far as there.
@@ -85,17 +87,17 @@ impl Rounds {
     }
 
     /// The rounds in the air at server tick `tick`, which may be between two ticks. `left` is told
-    /// where each left its gun and the way it went, once, when `tick` first reaches its firing.
+    /// where each left its gun, the way it went and the `ITEM_*` that fired it, once, when `tick` first reaches its firing.
     /// Those that have got to where they struck are dropped and `struck` is told where; those out of
     /// range are dropped silently. One not yet fired at `tick` waits.
-    pub fn fly(&mut self, tick: f64, mut left: impl FnMut([f64; 3], [f32; 3]), mut struck: impl FnMut([f64; 3])) -> Vec<Flying> {
+    pub fn fly(&mut self, tick: f64, mut left: impl FnMut([f64; 3], [f32; 3], u8), mut struck: impl FnMut([f64; 3])) -> Vec<Flying> {
         let mut flying = Vec::new();
         self.live.retain_mut(|round| {
             let n = (tick - f64::from(round.tick)) as f32;
             if n >= 0.0 && !round.left {
                 round.left = true;
                 let speed = round.velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
-                left(round.from, round.velocity.map(|v| v / speed));
+                left(round.from, round.velocity.map(|v| v / speed), round.item);
             }
             if let Some((end, at)) = round.end
                 && n >= end
@@ -132,8 +134,8 @@ mod tests {
     fn a_round_flies_from_where_it_left_along_its_velocity_and_falls() {
         let mut rounds = Rounds::default();
         rounds.fired(&spawn(1));
-        assert!(rounds.fly(99.0, |_, _| panic!("it has not left"), |_| panic!("nothing was struck")).is_empty(), "it has not been fired yet");
-        let at = rounds.fly(106.0, |_, _| {}, |_| panic!("nothing was struck"));
+        assert!(rounds.fly(99.0, |_, _, _| panic!("it has not left"), |_| panic!("nothing was struck")).is_empty(), "it has not been fired yet");
+        let at = rounds.fly(106.0, |_, _, _| {}, |_| panic!("nothing was struck"));
         let [x, y, z] = at[0].position;
         let gone = 300.0 * 6.0 * f64::from(TICK_DT);
         assert!(x.abs() < 1e-6 && (z + gone).abs() < 1e-3, "it has gone {gone} m along -z: {x}, {z}");
@@ -152,11 +154,11 @@ mod tests {
         rounds.shot(&ShotEvent { shooter: 1, weapon: WEAPON_BULLET, x: 0, y: 150, z: -3000, yaw: 0, dip: 0 });
         let ticks = f64::from(30.0 / (300.0 * TICK_DT));
         let mut struck = Vec::new();
-        assert_eq!(rounds.fly(100.0 + ticks - 1.0, |_, _| {}, |at| struck.push(at)).len(), 1, "it is still on its way");
+        assert_eq!(rounds.fly(100.0 + ticks - 1.0, |_, _, _| {}, |at| struck.push(at)).len(), 1, "it is still on its way");
         assert!(struck.is_empty());
-        assert!(rounds.fly(100.0 + ticks + 0.01, |_, _| {}, |at| struck.push(at)).is_empty(), "it has arrived");
+        assert!(rounds.fly(100.0 + ticks + 0.01, |_, _, _| {}, |at| struck.push(at)).is_empty(), "it has arrived");
         assert_eq!(struck, vec![[0.0, 1.5, -30.0]]);
-        assert!(rounds.fly(100.0 + ticks + 1.0, |_, _| {}, |at| struck.push(at)).is_empty());
+        assert!(rounds.fly(100.0 + ticks + 1.0, |_, _, _| {}, |at| struck.push(at)).is_empty());
         assert_eq!(struck.len(), 1, "it strikes once");
     }
 
@@ -166,8 +168,8 @@ mod tests {
         rounds.fired(&spawn(1));
         let range = items::def(ITEM_AK5).unwrap().range;
         let life = f64::from(range / 300.0 * TICK_RATE as f32);
-        assert_eq!(rounds.fly(100.0 + life - 2.0, |_, _| {}, |_| panic!("nothing was struck")).len(), 1);
-        assert!(rounds.fly(100.0 + life + 1.0, |_, _| {}, |_| panic!("nothing was struck")).is_empty());
+        assert_eq!(rounds.fly(100.0 + life - 2.0, |_, _, _| {}, |_| panic!("nothing was struck")).len(), 1);
+        assert!(rounds.fly(100.0 + life + 1.0, |_, _, _| {}, |_| panic!("nothing was struck")).is_empty());
     }
 
     #[test]
@@ -176,7 +178,7 @@ mod tests {
         rounds.fired(&spawn(1));
         let mut left = Vec::new();
         for tick in [99.0, 100.5, 101.5, 102.5] {
-            rounds.fly(tick, |from, heading| left.push((from, heading)), |_| {});
+            rounds.fly(tick, |from, heading, _| left.push((from, heading)), |_| {});
         }
         assert_eq!(left, vec![([0.0, 1.5, 0.0], [0.0, 0.0, -1.0])]);
     }
@@ -186,6 +188,6 @@ mod tests {
         let mut rounds = Rounds::default();
         rounds.fired(&spawn(1));
         rounds.shot(&ShotEvent { shooter: 1, weapon: shared::protocol::WEAPON_GRENADE, x: 0, y: 150, z: -300, yaw: 0, dip: 0 });
-        assert_eq!(rounds.fly(110.0, |_, _| {}, |_| panic!("nothing was struck")).len(), 1);
+        assert_eq!(rounds.fly(110.0, |_, _, _| {}, |_| panic!("nothing was struck")).len(), 1);
     }
 }

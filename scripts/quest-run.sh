@@ -13,8 +13,8 @@
 #                                   drawn by the engine; --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
 #                                   --time is the time of day, 0 to 1 from midnight (noon without it);
-#                                   --compare trees (or ground, buildings, draped, water, several with
-#                                   commas) leaves those out every other second, and the log says
+#                                   --compare trees (or ground, buildings, draped, water, or patterns for
+#                                   those on walls and roofs, several with commas) leaves those out every other second, and the log says
 #                                   which a line is ("full" or "bare"), to measure what they cost;
 #                                   --budget is what a frame may cost on the GPU, ms, before the eyes
 #                                   are drawn smaller (9 without it); --server is a server to
@@ -138,6 +138,9 @@ if [[ -n "$WORLD" ]]; then
         # The models of what moves in the game, beside the world.
         adb shell mkdir -p "$(dirname "$DEVICE_WORLD")/models"
         adb push --sync client/public/models/*.glb "$(dirname "$DEVICE_WORLD")/models/"
+        # The recorded sounds, beside them.
+        adb shell mkdir -p "$(dirname "$DEVICE_WORLD")/sfx"
+        adb push --sync client/public/sfx/*.m4a "$(dirname "$DEVICE_WORLD")/sfx/"
     fi
 fi
 if [[ "$SWEEP" != 0 || "$STILL" == 1 ]]; then

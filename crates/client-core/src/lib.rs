@@ -21,6 +21,7 @@ pub mod backoff;
 pub mod client;
 pub mod clock;
 pub mod drive;
+pub mod feedback;
 pub mod frames;
 pub mod health;
 pub mod link;

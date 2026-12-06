@@ -249,7 +249,102 @@ pub fn muzzle(pool: &mut Pool, at: [f64; 3], along: [f32; 3]) {
     pool.spawn(&born);
 }
 
-/// A round lands at `at`: a spark or two where it struck, chips thrown off, and a puff of dust.
+/// The colour of blood as it leaves the body, and as it thins in the air.
+const BLOOD: u32 = 0x8a0606;
+const BLOOD_THIN: u32 = 0x4a0303;
+
+/// Someone is struck at `at`, the harm going `along` (a unit vector) and costing them `amount` of
+/// their health, 0 to 1 and more: drops of blood thrown on past them that fall and lie on `floor`,
+/// the height of the ground under them, and a thin red mist where they were struck.
+pub fn blood(pool: &mut Pool, at: [f64; 3], along: [f32; 3], amount: f32, floor: f64) {
+    let budget = room(pool.alive());
+    let amount = amount.clamp(0.15, 1.5);
+    for _ in 0..((6.0 + 14.0 * amount) * budget).round() as usize {
+        // Most of it goes on the way the round was going, some of it anywhere.
+        let (heading, lift, speed) = (pool.roll(0.0, TAU), pool.roll(-0.3, 1.0), pool.roll(1.0, 3.5 + 2.5 * amount));
+        let spread = pool.roll(0.2, 0.9);
+        let born = Particle {
+            position: at,
+            velocity: [(along[0] + heading.cos() * spread) * speed, (along[1] + lift) * speed * 0.7 + 0.8, (along[2] + heading.sin() * spread) * speed],
+            life: pool.roll(0.7, 1.6),
+            size: [pool.roll(0.025, 0.06), 0.03],
+            colour: BLOOD,
+            colour_end: BLOOD_THIN,
+            alpha: 1.0,
+            hold: true,
+            gravity: 9.8,
+            floor: Some(floor),
+            stretch: 0.012,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    for _ in 0..(3.0 * budget).round() as usize {
+        let heading = pool.roll(0.0, TAU);
+        let born = Particle {
+            position: at,
+            velocity: [along[0] * 1.2 + heading.cos() * 0.4, pool.roll(0.1, 0.6), along[2] * 1.2 + heading.sin() * 0.4],
+            life: pool.roll(0.35, 0.7),
+            size: [0.1, pool.roll(0.3, 0.5) * amount.max(0.5)],
+            colour: BLOOD,
+            colour_end: BLOOD_THIN,
+            alpha: 0.45,
+            shape: Shape::Puff,
+            spin: pool.roll(-1.0, 1.0),
+            drag: 2.5,
+            turbulence: 0.2,
+            wind: 1.0,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+}
+
+/// A round lands in soft ground at `at`, earth of the colour `earth`: clods thrown up to fall back
+/// on it, and a low puff of its dust. No spark: nothing there is hard enough.
+pub fn strike_dirt(pool: &mut Pool, at: [f64; 3], earth: u32) {
+    let budget = room(pool.alive());
+    for _ in 0..(5.0 * budget).round() as usize {
+        let (heading, speed) = (pool.roll(0.0, TAU), pool.roll(1.5, 4.5));
+        let born = Particle {
+            position: at,
+            velocity: [heading.cos() * speed * 0.45, speed, heading.sin() * speed * 0.45],
+            life: pool.roll(0.5, 1.0),
+            size: [pool.roll(0.03, 0.07), 0.04],
+            colour: earth,
+            colour_end: earth,
+            alpha: 1.0,
+            hold: true,
+            gravity: 9.8,
+            floor: Some(at[1]),
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    for _ in 0..(3.0 * budget).round() as usize {
+        let heading = pool.roll(0.0, TAU);
+        let born = Particle {
+            position: at,
+            velocity: [heading.cos() * pool.roll(0.2, 0.8), pool.roll(0.5, 1.6), heading.sin() * pool.roll(0.2, 0.8)],
+            life: pool.roll(0.7, 1.4),
+            size: [0.1, pool.roll(0.4, 0.7)],
+            colour: earth,
+            colour_end: 0x9a8a70,
+            alpha: 0.45,
+            shape: Shape::Puff,
+            spin: pool.roll(-0.5, 0.5),
+            gravity: -0.1,
+            drag: 1.6,
+            turbulence: 0.3,
+            wind: 1.0,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+}
+
+/// A round lands on something hard at `at` (a wall, a road, a hull): a spark or two where it
+/// struck, chips thrown off, and a puff of dust.
 pub fn strike(pool: &mut Pool, at: [f64; 3]) {
     let budget = room(pool.alive());
     let born = Particle { position: at, life: 0.08, size: [0.1, 0.22], colour: 0xfff0c0, colour_end: 0xffa040, glow: 6.0, added: true, ..Particle::PLAIN };

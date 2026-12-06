@@ -143,8 +143,7 @@ On foot the controllers are the soldier's hands (`crates/quest/src/hands.rs`).
   client/public/models/player.glb#body_soldier_m+weapon_ak5@=/tmp/arms.joints` draws them on the Mac,
   to look at a hold without a headset.
 
-Not there yet: no sound, so one's own shot is felt, and seen as a flash and a round on its way
-([below](#gunfire)); the hotbar is not shown; a grenade is thrown and a rocket launched along
+Not there yet: the hotbar is not shown; a grenade is thrown and a rocket launched along
 the head's look, not from the hand; crouching and lying down are not asked for; the left hand cannot
 steady the gun; others see the body's usual clips, not where the arms really are.
 
@@ -219,10 +218,10 @@ strikes; rockets, shells and grenades are seen on their way, and what bursts is 
   world's own, which may be kilometres away, and the headset's log line counts the rounds it was
   `told of`, so the two together show whether there is anything to see.
 
-Not there yet: a strike looks the same on earth, steel and a soldier, with no blood or mark left;
+Not there yet: a strike leaves no mark, and looks the same on steel as on stone;
 a blast's dust is one colour whatever the ground is, it throws no solid debris and lights nothing
 round it; the wind is a fixed light air, not the game's; particles have no soft edge where they
-meet the ground (the depth is not read back); a round passing close makes no crack; no sound.
+meet the ground (the depth is not read back); a round passing close makes no crack.
 
 ### In a seat
 
@@ -363,6 +362,107 @@ shoulder are not fired (the left trigger does nothing), nor the searchlight lit;
 not turn and the fist does not kick; no footfall, slam or thruster is seen or felt; the shoulders
 are guessed from the head with no calibration.
 
+### Being hit, blood and dying
+
+The server already told the headset all of it, and the app threw it away: `Hit` (to the player it
+concerns: dealt or taken, how much, the bearing to where it came from), `Kill`, and the replicated
+`Vitals`, `Struck` and the dead and ghost flags. Now the player is told, without a word on the screen:
+
+- **`client_core::feedback`** is the browser's `feedback.ts`: a hit taken is a flash of
+  `min(1, 0.3 + amount/60)` gone in 0.65 s and an arc towards its bearing for 1.3 s (six at most), a
+  hit dealt a marker for 0.17 s (0.48 s for a kill, hits within 0.45 s adding up), a heartbeat under
+  a quarter of the health, and the count of `RESPAWN_TICKS` from when the soldier is seen dead.
+  `Client::dead`, `ghost` and `vitals` read the soldier's own state.
+- **The overlay** (`Overlay` in `engine.rs`, `overlay_fs` in `world.wgsl`) is one more triangle over
+  the whole view, drawn last with no depth test, and only when something of it shows: red in from
+  the rim (a hit, the heartbeat), one's own blood in blots low in the view for 4 s after each hit
+  that drew it, arcs on a ring 22 degrees from the middle (up is ahead, down is behind), four ticks
+  at the middle for a shot that landed (larger and red for a kill), the dark that closes on the
+  dead with the seconds to rising as a digit of seven strokes, and a ghost's pale veil, red while
+  `Vitals::block` forbids taking shape. It is placed by angle from where the *head* faces, between
+  the two eyes' own forwards: a headset's eyes are turned outwards, and placed by each eye's own
+  the arcs and the digit stood in two places at once. So it sits at infinity, the same in both eyes.
+  Nothing shakes the view.
+- **The hands feel it** (`harm.rs`): both controllers for a hit taken, by how hard (a second haptic
+  action, `thump`, bound to both hands), a tick in the firing hand for a shot that landed and a
+  longer one for a kill.
+- **Blood** (`effects::blood`): drops thrown on along the way the harm was going (`Struck::yaw` is
+  where it came from) that fall and lie on the ground, and a red mist, from where on the body
+  `Struck` says, for every soldier in sight whose `Struck::count` changes. A stain is left on the
+  ground past them and a pool where they die, three more thrown round for `DEATH_BLAST` and
+  `DEATH_OVERKILL` (`Kill::style`, kept until the body is seen dead). Stains are flat ragged blots,
+  bodies of two shapes, wet for 25 s and then dried, gone after 120 s, 64 at most.
+- **A round's strike** is earth thrown up (`effects::strike_dirt`) where it ends within 0.4 m of the
+  ground, and sparks and chips (`effects::strike`) higher up, the browser's rule without its asphalt.
+- **Ghosts** are no longer left out: each is a column of smoke, darker and thicker as it takes shape.
+  One's own ghost flies as before, and Y (`BUTTON_USE`) takes shape.
+
+`cargo run --release -p vkengine --example shot -- … --hurt 0.8:-60 --dead 3 --ghost 0` pictures the
+overlay on the Mac. To be shot at, `walker`'s `shoot=<x>,<z>` stands where it lands and fires at that
+place:
+
+```sh
+cargo run --release -p client-core --example walker -- worlds/umea 127.0.0.1:8798 288,-532 shoot=300,-532
+```
+
+On the headset, shot by it from 12 m: the hits are told as they land (two to five a second), the
+health falls from 150 to nothing in about ten seconds, the view darkens and counts 3, 2, 1, and the
+ghost's veil comes, red while the one who shot stands near. 90 fps throughout. In one run at the
+smallest eye size (1512 × 1584) the GPU spent 6.6 ms standing unharmed, 7.0 ms as a ghost (the veil
+covers the whole view: 0.4 ms), and 8.7 to 9.0 ms while being shot, most of which is the rifle's own
+flashes and the dust of its rounds landing at the player's feet, which was there before: under the
+veil alone with the shooting going on it was 8.4 ms. The overlay's shader skips what is not shown
+(the blood's noise and the arcs' angles cost 1.4 ms more over the whole view before it did).
+
+Not there yet: the body of the dead is not thrown, it lies down where it
+stood (`Kill::yaw` and `power` wait for the ragdoll); no head or limbs come off; a round that ends
+in a soldier still throws its sparks beside the blood; no blood on a vehicle's glass from one hit in
+a seat; no numbers over what one hits, no kill feed and no words (the engine draws no text: the
+count is strokes in the shader); the marker is at the middle of the view, not where the gun points;
+nothing shows which part of one's body is hurt or bleeding; the view does not sink when one dies.
+
+### Sound
+
+`crates/quest/src/sound.rs` plays the browser's recordings (`client/public/sfx`, which
+`quest-run.sh` puts in `files/sfx` beside the models) and makes its synthesised sounds the same way
+the browser does (`VehicleSounds.burst` and `ping`), once, when the app starts. The recordings are
+AAC, decoded by `symphonia` on a thread of their own (all 41 in 60 ms on the headset), so the
+world is silent for no longer than that.
+
+| Heard | When | What |
+|---|---|---|
+| A gunshot | A round leaves a gun, one's own included (`Fire::heard`) | `rifle`, `revolver` or `sniper` by the `ITEM_*`; a shotgun is synthesised |
+| A strike | A round ends | `hit_dirt` within 0.4 m of the ground, else `hit_stone`; within 60 m |
+| A blast | The picture reaches a `ShotEvent` that bursts | `blast` or `boom` by the weapon, as the browser's `BLAST_OF` |
+| A hit landed | `Hit` dealt | A bright tick in one's own head, with a low thump under it for a kill |
+| Harm taken | `Hit` taken | A dull thump in one's own head, harder the more it hurt |
+
+A sound in the world is placed once, when it starts (`sound::placed`), by where the head is then:
+
+- **How loud**: the browser's two panners. A gun or a blast halves each time its distance doubles
+  past 12 m and is heard to 800, 1100 or 1600 m; the rest fall away faster and are gone at 160 m.
+- **Which side**: equal power between the ears by how far to the right it lies, and it reaches the
+  far ear up to 0.65 ms later, which is what the ear places a sound by. Within a metre it draws in
+  to the middle, so the gun in one's own hand is not all in one ear.
+- **How far**: it starts late by the distance at 343 m/s, and the air takes its highs (the
+  browser's `airCut`); one from behind keeps 0.6 of them, since the two ears alone cannot tell
+  ahead from behind.
+
+The mixer (`Mixer::fill`) runs in AAudio's callback at 48 kHz, two floats a frame, in bursts of 192
+frames (4 ms). It only adds up at most 24 voices it is sent over a channel, reading each ear's
+place in the samples and a one-pole low-pass, and bends the sum over above 0.7 so it never clips;
+nothing in it waits or allocates. The log's game line ends with how many sounds were started in the
+second and the loudest sample the mixer made.
+
+Measured on the headset being shot at from 12 m: 13 to 21 sounds started a second, the mix's
+loudest sample 0.6 to 0.9, and the frame as before (90 fps, 0 repeated).
+
+Not there yet: the guns of vehicles (cannon, machine gun) and their engines; steps, reloads and
+the gun's handling; glass, falling walls and trees, splashes; a round's crack as it passes; the echo
+of a loud shot off the land; the dulling in a closed cabin and under water; the heartbeat; wind,
+weather and music. A sound stays where it was placed if the head turns while it plays. Nothing
+stops the sound while the headset is off the head.
+
 ### Destruction
 
 What the server breaks is broken on the headset: a felled tree is gone, a blasted building has the
@@ -439,7 +539,7 @@ pushes beside the world.
 - **Someone on foot is a figure posed by the soldier's skeleton.** `vkengine::rig` holds the 39 joints
   and the 184 clips `build_character.py` bakes, samples clips at a time and mixes them by weight into
   one pose, as the browser's mixer does, and turns the pose into a 3 × 4 matrix a joint. A figure's
-  vertex carries four joints and four weights after the 20 bytes every vertex has, so figures have
+  vertex carries four joints and four weights after the place, normal and colour every vertex has, so figures have
   vertex and index buffers of their own (`add_figure`), and a frame hands the engine each figure's
   parts, place, turn and where its pose starts in the frame's joints (`Moving`). `figure_vs` moves
   each vertex by its joints' matrices and then as a body's. An outfit and the weapon in hand are two
@@ -790,7 +890,7 @@ picked up.
 | Part | What it is |
 |---|---|
 | `gpu.rs` | The device and its memory: buffers that stay mapped, images, and the desktop's device with validation |
-| `arena.rs` | One vertex buffer and one index buffer for every mesh. A mesh takes a range of each and gives it back two frames after it is removed. A vertex is 20 bytes: the place in metres from its tile's corner, the normal, and an sRGB colour |
+| `arena.rs` | One vertex buffer and one index buffer for every mesh. A mesh takes a range of each and gives it back two frames after it is removed. A vertex is 28 bytes: the place in metres from its tile's corner, the normal, an sRGB colour, and four 16-bit numbers that only a building's walls and roof use ([below](#walls-and-roofs)) |
 | `passes.rs` | The eyes' pass (multiview, 4× MSAA resolved in the tile, the foveation map) and the shadow map's, and the pipelines |
 | `engine.rs` | The frame: the meshes, culling, the ground's texture, recording and timing |
 | `world.rs` | Streaming a world: a worker thread makes the tiles around the eyes with `worldmesh` and the engine takes them as they come |
@@ -821,9 +921,10 @@ built if trees were culled one by one, and nothing asks for that yet.
 levels change much nearer than the browser's 150 m and 320 m: within 30 m of a tile the ground is
 true to 4 cm, within 120 m to 15 cm, and past that to half a metre. At the browser's distances the
 ground was over half the frame's triangles; from the same place it went from 280,000 to 165,000, and
-what the shadow map draws from 240,000 to 134,000. Its colour comes from one texture array, a layer a tile and a
-texel a cell: the cover's colour, and in alpha the relief tone `worldmesh::relief` gives. Snow is a flat
-colour, and so is water further off than its surface is drawn.
+what the shadow map draws from 240,000 to 134,000. Its colour comes from one texture array, a layer a tile and two
+texels a metre: the cover as `worldmesh` paints it ([the ground's paint](#the-grounds-paint)), and in
+alpha the relief tone `worldmesh::relief` gives. Snow is a flat colour, and so is water further off
+than its surface is drawn.
 
 **Buildings** are drawn to 700 m, each tile's as one mesh, and in two makes. Within 100 m they are
 whole: windows, frames and the rooms behind them. Further off, and in the shadow map at any distance,
@@ -847,7 +948,7 @@ material. Each vertex has its layer's colour and the ground's tone.
 - **A worn path's edge is ragged.** The fragment shader eats into the edge with two reads of the
   browser's own noise and fades the earth to green before it ends (`wornLook`, without its stones
   and damp patches). How far a vertex is from the middle is in its colour's alpha, and how ragged
-  the layer is in two bits beside its order, so the vertex stays 20 bytes. The shader discards, for
+  the layer is in two bits beside its order, so the vertex grows by nothing. The shader discards, for
   every ribbon, so ribbons are drawn after the ground.
 
 **Water is flat, and its waves are in its light.** Its surface is drawn within 500 m of a tile, after the sky, blended over what
@@ -928,9 +1029,152 @@ frames. `--budget <ms>` sets the budget, so a low one shows the steps.
 
 **There is no material table.** Everything drawn carries its colour in its vertices or in the
 ground's array, and the few things a material would say (how ragged, which lamp, how deep) fit the
-spare bytes of the 20-byte vertex, so a table would have nothing to hold and every vertex would pay
+spare bytes of the vertex, so a table would have nothing to hold and every vertex would pay
 for an index into it. It comes with the first textured model, the soldier or a vehicle in phase 4,
 together with the bindless textures it would point at.
+
+### Walls and roofs
+
+A building's walls and roof carry the browser's patterns (`walls.wgsl.ts`, ported as `walls_look`
+in `world.wgsl`): upright and lap boards with a board over each corner, brick in its bonds, cut
+stone, mottled render, roofs of tiles, shingles, seamed sheet metal and felt, a footbridge's planks
+and a railway bridge's ballast; each building's own tint, board width and age (paint worn grey in
+patches, moss on old roofs, rust down old sheet), its concrete plinth, the damp over it, and the
+darkening of a wall's foot. Every line is antialiased by the metres a pixel spans there
+(`fwidth` of the place in the world) and evens out into its mean tone as it nears a pixel, so
+nothing shimmers far off.
+
+`worldmesh` already gave every vertex what the patterns need (`BuildingMesh::custom` and `uvs`),
+and the engine used to drop it. `world::walled` now packs it:
+
+| Where | What |
+|---|---|
+| The normal's spare byte | The pattern, 0 to 12, and sixteen times its corner boards' colour, 0 to 6 |
+| The colour's alpha | The plinth's height in steps of 2 cm |
+| `Vertex::extra[0]` | The building's seed, 1 to 65535, as the browser has it, so a house has the same tint and boards in both |
+| `extra[1]` | How far over the foot of its walls the vertex is, centimetres, with 10 m added |
+| `extra[2..4]` | How far along the wall its two ends are, centimetres: where the corner boards go |
+
+That is what grew the vertex from 20 to 28 bytes, for every mesh (Umeå's centre: 20 MB of vertices
+where it was 14). Only the buildings' pipeline reads the four numbers (`Pipeline::extra`,
+`wall_vs`); a hurt building's pieces carry them too, so its pattern does not change when it is
+holed. The patterns are laid out along the place in the world, not the tile, so they are where the
+browser has them.
+
+Measured on the headset at Umeå's centre with a wall across much of the view, at the full
+1763 × 1847 an eye, with the patterns and without in turn (`--compare patterns`): 7.06 ms against
+6.74 ms, so 0.3 ms, at 90 fps.
+
+Not there yet: the far shells have neither pattern nor their building's own tint, so a house's
+colour shifts a little as its shell gives way to it; bullet dents, scorch and the stages of damage.
+
+### Roads and paths
+
+A paved road is the browser's asphalt (`asphalt.wgsl.ts`, ported as `asphalt_look`): the tarmac's
+broad mottling, mended patches laid along the road with a sealed seam round them, cracks, some of
+them sealed with tar, the tarred joint down the middle of a road with lines, grit close up, and an
+edge that is dusty and crumbles unevenly into the shoulder. A bridge's asphalt deck has the same,
+without the edge. A worn path (`worn_look`) is damp in its low patches and pale on the high ones,
+with the odd stone, beside the ragged edge it had. The lines on a road stay triangles (`paint_of`),
+and the dust the browser blows onto a road from the ground beside it is left out: the ground's
+colour is not at hand in the road's shader.
+
+An asphalt vertex carries what the patches and the edge go by (`world::road_extra`, read by
+`ribbon_vs`):
+
+| Where | What |
+|---|---|
+| The colour's alpha | How far from the middle of the paved or worn surface to its edge, 0 to 1 |
+| `Vertex::extra[0]` | How far along its road, in steps of 10 cm, starting again every 6490 m (590 of the 11 m stretches the patches are laid by, so they lie the same after it) |
+| `extra[1]` | How far right of the road's middle, centimetres, with 300 m added |
+| `extra[2]` | The road's half width, centimetres |
+| `extra[3]` | 1 on asphalt, and 2 more on a road with lines |
+
+Measured on the headset standing on Umeå's four-lane road at 350,-532, the road across the lower
+half of the view, at 1512 × 1584 an eye, with every pattern (walls, roofs, roads) and without in
+turn (`--compare patterns`): 7.5 ms against 6.7 ms, at 90 fps. The walls were 0.3 ms of that at
+the centre, so the road is about 0.4 ms where it fills the view, which is twice what this stage
+was meant to cost and is what the later stages have less of.
+
+### Paint, rim light and glass
+
+What moves through the world stands out from the ground behind it as in the browser (`toon.ts`,
+`standard.wgsl.ts`): `body_fs` draws a hard band of the sky's and the sun's light round the outline
+of every vehicle, animal and soldier, as wide on a far figure as on a near one, and one hard spot
+where a vehicle's paint mirrors the sun toward the eye (a car's 0.7, an armoured vehicle's 0.15).
+A `Body` says which with its `Finish`; a tracer or a bloodstain has `Finish::PLAIN`.
+
+A vehicle wears its own paint. `models::load` marks the vertices of a model's `paint` material in
+the normal's spare byte, and a body's row has the colour they are drawn in. Which of its kind's
+paints a car wears goes by its id, from the same lists as the browser's (`crates/quest/src/models.rs`
+repeats `KINDS` of `client/src/render/car.ts`, and the helicopter's, the aeroplane's and the
+Titan's), so both clients see the same red Volvo. A tank's camouflage is a texture in the browser
+and is left as modelled here, as are the seaplane's and the boats' paints.
+
+A window's glass mirrors the baked sky (`glass_fs`): a little seen square on, and most along the
+wall. The browser's glass does not.
+
+Not there yet: a car's glass and lamps are as solid as its doors; a soldier's outfit is one colour
+whoever wears it; a pane breaks only with its whole building (the browser breaks each by itself).
+
+### The ground's paint
+
+The ground was one flat colour a cell of the terrain's grid, 2 m or more across. It is now painted
+as the browser paints it (`paintCover` and `paintOcclusion` in `client/src/render/terrainmesh.ts`),
+by `worldmesh::ground::paint::paint_cover`, with the same colours, layers and hashes:
+
+- each cover's colour inside its own outline, and over it the drifts and patches that vary it
+  (richer and drier grass in a meadow, lichen and pink granite on rock, worn patches on a lawn),
+  anchored to the world so that they run on across the edge of a tile;
+- a wood's floor by the stand over it (pine heath, spruce moss, grass under birch), fading between
+  the cells of the forest's grid, and what each tree drops round its foot;
+- gravel round the houses of a garden, straw under standing crops;
+- the frayed line where natural ground meets natural ground (`fray_moves`, which the browser
+  already took from `worldmesh`);
+- the ground darkened at the foot of every wall, more between two houses, and under each tree
+  that stands outside a wood.
+
+The browser fills and strokes paths on a canvas; here every texel is worked out by itself from the
+cover painted last over it, so an edge is a texel's step and not a blended one. A layer's noise is
+a 256-texel tile made once and kept, as in the browser. A garden's flower beds are left out (they
+need the garden's plan, which the engine does not make yet), and in winter everything but asphalt
+is snow, with the shade at the walls.
+
+A tile's texture is 2 texels a metre (`world::GROUND_TEXELS`), half the browser's 4: Umeå's 256 m
+tiles are 512 texels a side, 1.4 MB with their smaller levels, and the array's 128 layers 180 MB of
+the headset's memory. Painting one takes 6 to 15 ms on the Mac, its rows shared out between four
+threads; the worker that makes tiles does it, so the frame never waits.
+
+Near the eye, where the paint is green, the ground's shader draws the browser's sward
+(`sward.wgsl.ts`, as `sward_layer` in `terrain_fs`): four layers of small strokes of grass, each in
+its own grid turned to the others, rooted dark and yellower at the tip, each fading out once its
+cells are a few pixels across and averaging to the colour it fades to. The browser draws it where
+its grass mask says grass grows; here it goes by how much greener than red or blue the paint is,
+which also puts it on a wood's moss.
+
+### Fences, walls and power lines
+
+`worldmesh::lines` already made a tile's fences, walls, guard rails and power lines for the
+browser, and the engine drew none of them. `world::lines_of` now takes its three meshes, within
+300 m (`LINES_RADIUS`), as two draws a tile:
+
+- What is solid (posts, poles with their crossarms, rails, walls) is a mesh of the buildings'
+  kind with no pattern, seen but casting no shadow.
+- What is strung (`Kind::Strung`, drawn after the glass, blended, writing no depth): a wire is a
+  ribbon the vertex shader turns to face the eye, pushes out to 0.7 of a pixel where it would be
+  thinner and then draws as see-through as it is thin, and swings in the wind between its poles
+  (`strung_vs`, after `lines.ts`); a game fence's netting is panels the fragment shader draws the
+  mesh on, its rows closer at the foot, a faint veil far off. A wire's vertex has the way the wire
+  runs in place of a normal, its side and swing in the fourth, and its radius in the colour's
+  alpha; a net's has where it is along the fence and how high in `Vertex::extra`.
+
+The frame's uniform has the height of the eye's picture in pixels (`eye.w`) for the wire's width.
+A piece of fence or wall the server says is broken (`OBJ_LINE` in `Destroyed`) is left out, and
+put back when it is mended (`Regrown`): `Streamer::broke` marks the tile and the worker makes its
+lines again. A joiner is told of what is broken as of what is felled.
+
+Not there yet: the wires and the netting cast no shadow, and a broken piece only vanishes.
+Not measured on the headset yet.
 
 ### On the desktop
 
@@ -964,7 +1208,7 @@ scripts/quest-run.sh --world worlds/umea --at 300,-520 --still   # measure it, h
 changed, after the first time) and starts the app in the world at `--at`, at 1.2× the recommended eyes
 with high foveation. The left stick flies the way the head faces, the right turns in 30° steps and
 rises or sinks. `--still` fixes the view, level and 1.6 m up, and ignores the sticks, so two runs
-draw the same thing. `--time` is the time of day, as for `shot`. `--compare trees` (or `ground`, `buildings`, `draped`, `water`, several with commas) leaves those out every other second, to measure them. `--budget 6` lets a frame cost 6 ms on the GPU before the eyes are drawn smaller (9 without it). The log says once a second what a frame cost.
+draw the same thing. `--time` is the time of day, as for `shot`. `--compare trees` (or `ground`, `buildings`, `draped`, `water`, or `patterns` for those on walls and roofs, several with commas) leaves those out every other second, to measure them. `--budget 6` lets a frame cost 6 ms on the GPU before the eyes are drawn smaller (9 without it). The log says once a second what a frame cost.
 
 Umeå's centre from 300, -520, fixed view, 2016×2112 an eye, high foveation, 90 Hz with no frame
 repeated (2026-12-05):

@@ -16,7 +16,7 @@ use shared::consts::*;
 use shared::items::{aim_speed_scale, fills_hands, hotbar_index};
 use shared::protocol::*;
 use shared::quant::{from_cm, from_cm_i16, from_mrad, to_axis, to_cm_i16, to_mrad, unpack_quat};
-use shared::replicated::Replicated;
+use shared::replicated::{Replicated, Vitals};
 use shared::terrain::Bowl;
 use shared::vehicles::{Step, vehicle_def};
 use shared::world::ObjId;
@@ -193,6 +193,21 @@ impl Client {
         self.tile = None;
         self.status = Status::Joining;
         self.session.take()
+    }
+
+    /// Whether the soldier is dead and not yet a ghost: lying where they fell.
+    pub fn dead(&self) -> bool {
+        self.own.as_ref().and_then(|own| own.flags.as_ref()).is_some_and(|f| f.flags & FLAG_DEAD != 0 && f.stance != STANCE_GHOST && f.stance != STANCE_FORM)
+    }
+
+    /// Whether the soldier is a ghost, flying about until it takes shape.
+    pub fn ghost(&self) -> bool {
+        self.own.as_ref().and_then(|own| own.flags.as_ref()).is_some_and(|f| f.stance == STANCE_GHOST)
+    }
+
+    /// The soldier's own health and what else only they are told (`Vitals`), once the server has said.
+    pub fn vitals(&self) -> Option<&Vitals> {
+        self.own.as_ref()?.vitals.as_ref()
     }
 
     /// Whether the soldier is alive (or a ghost, which flies) and on foot, so their inputs move them here.

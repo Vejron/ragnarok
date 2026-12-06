@@ -183,7 +183,7 @@ fn add(mesh: &mut MeshData, (points, triangles): Shape, middle: [f32; 3], colour
     let colour = [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8, 255];
     mesh.vertices.extend(points.iter().zip(&normals).map(|(&position, n)| {
         let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-9);
-        Vertex { position, normal: [(n[0] / length * 127.0).round() as i8, (n[1] / length * 127.0).round() as i8, (n[2] / length * 127.0).round() as i8, 0], colour }
+        Vertex { position, normal: [(n[0] / length * 127.0).round() as i8, (n[1] / length * 127.0).round() as i8, (n[2] / length * 127.0).round() as i8, 0], colour, extra: [0; 4] }
     }));
 }
 
@@ -362,7 +362,7 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
 /// Adds a vertex with its unit normal and its colour, sRGB 0 to 1.
 fn push(mesh: &mut MeshData, position: [f32; 3], normal: [f32; 3], colour: [f32; 3]) {
     let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
-    mesh.vertices.push(Vertex { position, normal: [(normal[0] * 127.0).round() as i8, (normal[1] * 127.0).round() as i8, (normal[2] * 127.0).round() as i8, 0], colour: [byte(colour[0]), byte(colour[1]), byte(colour[2]), 255] });
+    mesh.vertices.push(Vertex { position, normal: [(normal[0] * 127.0).round() as i8, (normal[1] * 127.0).round() as i8, (normal[2] * 127.0).round() as i8, 0], colour: [byte(colour[0]), byte(colour[1]), byte(colour[2]), 255], extra: [0; 4] });
 }
 
 fn rgb(colour: u32) -> [f32; 3] {

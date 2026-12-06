@@ -6,15 +6,17 @@ use crate::gpu::{Buffer, Gpu};
 use anyhow::{Context, Result};
 use ash::vk;
 
-/// A vertex as every mesh stores it, 20 bytes: where it is in metres from its mesh's origin (a tile's
-/// corner, so a float holds it to a fraction of a millimetre), its normal as signed bytes, and its
-/// colour as sRGB bytes.
+/// A vertex as every mesh stores it, 28 bytes: where it is in metres from its mesh's origin (a tile's
+/// corner, so a float holds it to a fraction of a millimetre), its normal as signed bytes, its
+/// colour as sRGB bytes, and four numbers more that only a building's walls and roof use
+/// (`world::walled`): nothing for the rest.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [i8; 4],
     pub colour: [u8; 4],
+    pub extra: [u16; 4],
 }
 
 /// Which stretches of a buffer are free, in its elements.
@@ -164,8 +166,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_vertex_is_twenty_bytes() {
-        assert_eq!(size_of::<Vertex>(), 20);
+    fn a_vertex_is_twenty_eight_bytes() {
+        assert_eq!(size_of::<Vertex>(), 28);
+        // A figure's joints and weights follow it, where its pipeline looks for them.
+        assert_eq!((size_of::<crate::engine::FigureVertex>(), std::mem::offset_of!(crate::engine::FigureVertex, skin)), (36, 28));
     }
 
     #[test]

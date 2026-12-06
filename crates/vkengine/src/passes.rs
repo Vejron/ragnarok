@@ -135,6 +135,8 @@ pub struct Pipeline<'a> {
     pub meshes: bool,
     /// Whether those vertices are a figure's, each with the joints it follows.
     pub skinned: bool,
+    /// Whether its vertices' four numbers more are read (`Vertex::extra`), as a building's are.
+    pub extra: bool,
     pub cull: vk::CullModeFlags,
     pub depth_write: bool,
     pub depth_compare: vk::CompareOp,
@@ -174,10 +176,14 @@ impl Pipeline<'_> {
             vk::VertexInputAttributeDescription { location: 0, binding: 0, format: vk::Format::R32G32B32_SFLOAT, offset: 0 },
             vk::VertexInputAttributeDescription { location: 1, binding: 0, format: vk::Format::R8G8B8A8_SNORM, offset: 12 },
             vk::VertexInputAttributeDescription { location: 2, binding: 0, format: vk::Format::R8G8B8A8_UNORM, offset: 16 },
-            vk::VertexInputAttributeDescription { location: 3, binding: 0, format: vk::Format::R8G8B8A8_UINT, offset: 20 },
-            vk::VertexInputAttributeDescription { location: 4, binding: 0, format: vk::Format::R8G8B8A8_UNORM, offset: 24 },
+            // A figure's joints and weights come after the whole of a mesh's vertex.
+            vk::VertexInputAttributeDescription { location: 3, binding: 0, format: vk::Format::R8G8B8A8_UINT, offset: size_of::<Vertex>() as u32 },
+            vk::VertexInputAttributeDescription { location: 4, binding: 0, format: vk::Format::R8G8B8A8_UNORM, offset: size_of::<Vertex>() as u32 + 4 },
         ];
-        let attributes = &attributes[..if self.skinned { 5 } else { 3 }];
+        // A mesh's vertex ends in four numbers of 16 bits (`Vertex::extra`), where a figure's has
+        // the joints it follows and their weights.
+        let extra = [attributes[0], attributes[1], attributes[2], vk::VertexInputAttributeDescription { location: 3, binding: 0, format: vk::Format::R16G16B16A16_UINT, offset: 20 }];
+        let attributes = if self.skinned { &attributes[..] } else { &extra[..if self.extra { 4 } else { 3 }] };
         let mut vertices = vk::PipelineVertexInputStateCreateInfo::default();
         if self.meshes {
             vertices = vertices.vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(attributes);

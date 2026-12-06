@@ -14,7 +14,7 @@ use shared::vehicles::{missile::MISSILE_BLAST_RADIUS, mortar::MORTAR_RADIUS, shi
 use std::collections::HashMap;
 use vkengine::arena::Vertex;
 use vkengine::effects::{self, Blast};
-use vkengine::engine::{Body, Engine, MeshData, ShapeId};
+use vkengine::engine::{Body, Finish, Engine, MeshData, ShapeId};
 use vkengine::particles::{Particle, Pool, Shape};
 
 /// How long a round's streak is, metres. A round is not drawn until it has flown this far, so the
@@ -58,6 +58,17 @@ fn blast(weapon: u8) -> Option<(f32, Blast)> {
     })
 }
 
+/// Something of the gunfire that makes a sound, and where, metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Heard {
+    /// A round left a gun holding this `ITEM_*`.
+    Shot { at: [f64; 3], item: u8 },
+    /// A round struck, the ground if `soft`.
+    Strike { at: [f64; 3], soft: bool },
+    /// What this `WEAPON_*` fired went off.
+    Blast { at: [f64; 3], weapon: u8 },
+}
+
 /// What a shot in flight is drawn as.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Seen {
@@ -97,7 +108,7 @@ fn solid(points: &[[f32; 3]], faces: &[[usize; 3]], colour: [u8; 4]) -> MeshData
         normal = normal.map(|n| if outwards { n / length } else { -n / length });
         let first = data.vertices.len() as u32;
         for position in if outwards { [a, b, c] } else { [a, c, b] } {
-            data.vertices.push(Vertex { position, normal: [(normal[0] * 127.0) as i8, (normal[1] * 127.0) as i8, (normal[2] * 127.0) as i8, 0], colour });
+            data.vertices.push(Vertex { position, normal: [(normal[0] * 127.0) as i8, (normal[1] * 127.0) as i8, (normal[2] * 127.0) as i8, 0], colour, extra: [0; 4] });
         }
         data.indices.extend([first, first + 1, first + 2]);
     }
@@ -148,20 +159,22 @@ pub struct Fire {
     red: ShapeId,
     rounds: Rounds,
     /// The blasts the picture has not reached yet: the tick each is seen on, where it is, metres,
-    /// how far it harms, metres, and how much of each layer it has.
-    waiting: Vec<(u32, [f64; 3], f32, Blast)>,
+    /// how far it harms, metres, how much of each layer it has, and the `WEAPON_*` it was.
+    waiting: Vec<(u32, [f64; 3], f32, Blast, u8)>,
     /// The smoke each rocket in flight has yet to leave behind it (`effects::trail`), by its entity.
     owed: HashMap<u32, f32>,
+    /// What of the gunfire made a sound since the caller last took them.
+    pub heard: Vec<Heard>,
 }
 
 impl Fire {
     pub fn new(engine: &mut Engine) -> Result<Self> {
-        Ok(Self { streak: engine.add_shape(&streak())?, light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, rounds: Rounds::default(), waiting: Vec::new(), owed: HashMap::new() })
+        Ok(Self { streak: engine.add_shape(&streak())?, light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, rounds: Rounds::default(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new() })
     }
 
     /// A mark of light at `position`, reaching `size` metres from its middle: yellow, or red.
     pub fn mark(&self, position: [f64; 3], size: f32, red: bool) -> Body {
-        Body { shape: if red { self.red } else { self.light }, position, orientation: UPRIGHT, scale: size, glow: if red { 1.0 } else { GLOW } }
+        Body { shape: if red { self.red } else { self.light }, position, orientation: UPRIGHT, scale: size, glow: if red { 1.0 } else { GLOW }, finish: Finish::PLAIN }
     }
 
     /// A round has left a gun.
@@ -175,42 +188,51 @@ impl Fire {
         if let Some((radius, profile)) = blast(shot.weapon)
             && self.waiting.len() < MOST_WAITING
         {
-            self.waiting.push((tick, [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0), radius, profile));
+            self.waiting.push((tick, [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0), radius, profile, shot.weapon));
         }
     }
 
     /// What is seen at server tick `tick`, `seconds` after the frame before: adds to `bodies` the
     /// rounds in the air and the shots `flying`, and to `particles` the flash of each round that
     /// has left, what each that struck threw up, the blasts the picture has reached and the smoke
-    /// behind each rocket. Returns how many rounds are in the air.
-    pub fn draw(&mut self, tick: f64, seconds: f32, flying: &[InFlight], bodies: &mut Vec<Body>, particles: &mut Pool) -> usize {
-        self.waiting.retain(|&(seen_on, at, radius, profile)| {
+    /// behind each rocket. `soft` says whether a round that ended at a place went into the ground
+    /// there. What of it makes a sound is added to `self.heard`. Returns how many rounds are in the air.
+    pub fn draw(&mut self, tick: f64, seconds: f32, flying: &[InFlight], bodies: &mut Vec<Body>, particles: &mut Pool, soft: impl Fn([f64; 3]) -> bool) -> usize {
+        self.waiting.retain(|&(seen_on, at, radius, profile, weapon)| {
             if f64::from(seen_on) > tick {
                 return true;
             }
+            self.heard.push(Heard::Blast { at, weapon });
             effects::blast(particles, at, radius, &profile, effects::EARTH);
             false
         });
         let (mut left, mut struck) = (Vec::new(), Vec::new());
-        let in_air = self.rounds.fly(tick, |from, heading| left.push((from, heading)), |at| struck.push(at));
-        for (from, heading) in left {
+        let in_air = self.rounds.fly(tick, |from, heading, item| left.push((from, heading, item)), |at| struck.push(at));
+        for (from, heading, item) in left {
+            self.heard.push(Heard::Shot { at: from, item });
             effects::muzzle(particles, from, heading);
         }
         for at in struck {
-            effects::strike(particles, at);
+            let soft = soft(at);
+            self.heard.push(Heard::Strike { at, soft });
+            if soft {
+                effects::strike_dirt(particles, at, effects::EARTH);
+            } else {
+                effects::strike(particles, at);
+            }
         }
         for round in in_air.iter().filter(|round| round.flown >= STREAK) {
-            bodies.push(Body { shape: self.streak, position: round.position, orientation: heading_along(round.heading), scale: 1.0, glow: GLOW });
+            bodies.push(Body { shape: self.streak, position: round.position, orientation: heading_along(round.heading), scale: 1.0, glow: GLOW, finish: Finish::PLAIN });
         }
         self.owed.retain(|id, _| flying.iter().any(|shot| shot.id == *id));
         for shot in flying {
             match (seen(shot.kind), shot.heading) {
-                (Some(Seen::Streak(scale)), Some(heading)) => bodies.push(Body { shape: self.streak, position: shot.position, orientation: heading_along(heading), scale, glow: GLOW }),
+                (Some(Seen::Streak(scale)), Some(heading)) => bodies.push(Body { shape: self.streak, position: shot.position, orientation: heading_along(heading), scale, glow: GLOW, finish: Finish::PLAIN }),
                 // One just fired has no heading yet: a point of light where it is.
-                (Some(Seen::Streak(scale)), None) => bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale: STREAK_WIDTH * scale, glow: GLOW }),
-                (Some(Seen::Ball(scale)), _) => bodies.push(Body { shape: self.iron, position: shot.position, orientation: UPRIGHT, scale, glow: 0.0 }),
+                (Some(Seen::Streak(scale)), None) => bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale: STREAK_WIDTH * scale, glow: GLOW, finish: Finish::PLAIN }),
+                (Some(Seen::Ball(scale)), _) => bodies.push(Body { shape: self.iron, position: shot.position, orientation: UPRIGHT, scale, glow: 0.0, finish: Finish::PLAIN }),
                 (Some(Seen::Light(scale)), _) => {
-                    bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale, glow: GLOW });
+                    bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale, glow: GLOW, finish: Finish::PLAIN });
                     // A flare's glare, born again each frame and gone two frames on, so it is as
                     // bright at any frame rate.
                     particles.spawn(&Particle { position: shot.position, life: seconds.max(1.0 / 240.0) * 2.0, size: [3.0, 3.0], colour: 0xffe2b0, colour_end: 0xffe2b0, glow: 1.5, added: true, shape: Shape::Glare, ..Particle::PLAIN });

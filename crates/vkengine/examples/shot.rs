@@ -12,7 +12,7 @@
 //! `<file.glb>#<node>+<node>@<clip>:<seconds>` poses one or two skinned nodes of it by a clip of its, that far into it
 //! (`player.glb#body_soldier_m+weapon_ak5@run_fwd:0.2`). `@=<file>` in a clip's place poses them by joint
 //! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
-//! (`cargo run -p quest --example arms`). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres. `--blast <radius>:<seconds>` is a shell's blast of that many
+//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres. `--blast <radius>:<seconds>` is a shell's blast of that many
 //! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
 //! and a round landing 5 m ahead when it is under 0.05 s old. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
@@ -24,7 +24,7 @@ use shared::terrain::Bowl;
 use shared::world::{Manifest, Tile};
 use std::path::PathBuf;
 use std::time::Instant;
-use vkengine::engine::{Body, Config, Engine, Eye, Figure, Moving, Scene};
+use vkengine::engine::{Body, Finish, Config, Engine, Eye, Figure, Moving, Scene};
 use vkengine::rig::Mix;
 use vkengine::gpu::{Gpu, VIEWS, complaints};
 use vkengine::light::Light;
@@ -48,10 +48,12 @@ struct Args {
     strikes: Vec<[f64; 4]>,
     /// Craters dug into the ground: each one's middle, how wide it is and how deep, metres.
     craters: Vec<[f64; 4]>,
+    /// What `--hurt`, `--dead` and `--ghost` lay over the view.
+    overlay: vkengine::engine::Overlay,
 }
 
 fn args() -> Result<Args> {
-    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), craters: Vec::new() };
+    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), craters: Vec::new(), overlay: vkengine::engine::Overlay::default() };
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given.next().with_context(|| format!("{flag} wants a value"))?;
@@ -77,6 +79,26 @@ fn args() -> Result<Args> {
                 let at: Vec<f64> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
                 let [x, y, z] = at[..] else { bail!("--strike takes x,y,z:radius") };
                 args.strikes.push([x, y, z, radius.parse()?]);
+            }
+            "--hurt" => {
+                // A hit of this strength from this bearing (degrees clockwise from ahead), with one's
+                // own blood, a heartbeat's worth of red and the mark of a shot that landed.
+                let (strength, bearing) = pair(':')?;
+                let strength: f32 = strength.parse()?;
+                args.overlay.hurt = strength;
+                args.overlay.blood = strength;
+                args.overlay.marker = 1.0;
+                args.overlay.arcs[0] = [bearing.parse::<f32>()?.to_radians(), 1.0];
+            }
+            "--dead" => {
+                // Dead, with this many seconds until the ghost rises.
+                args.overlay.wash = 1.0;
+                args.overlay.count = Some(value.parse()?);
+            }
+            "--ghost" => {
+                // A ghost, and how far it is forbidden to take shape, 0 to 1.
+                args.overlay.ghost = 1.0;
+                args.overlay.blocked = value.parse()?;
             }
             "--crater" => {
                 let numbers: Vec<f64> = value.split([',', ':']).map(str::parse).collect::<Result<_, _>>()?;
@@ -181,7 +203,7 @@ fn main() -> Result<()> {
     let right = vkengine::maths::rotate(orientation, [0.032, 0.0, 0.0]);
     let aspect = extent.height as f32 / extent.width as f32;
     let eye = |side: f32| Eye { position: right.map(|c| c * side), orientation, left: -1.0, right: 1.0, up: aspect, down: -aspect };
-    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()), waves: 0.0 };
+    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()), waves: 0.0, overlay: args.overlay };
 
     // The models, in a row across the view 8 m ahead, each on the ground where it stands.
     let ahead = vkengine::maths::rotate(qy, [0.0, 0.0, -1.0]);
@@ -200,7 +222,7 @@ fn main() -> Result<()> {
         let orientation = [0.0, (turn * 0.5).sin(), 0.0, (turn * 0.5).cos()];
         let Some(clip) = clip else {
             let shape = engine.add_shape(&model.shape(|name| node.is_none_or(|node| node == name))?)?;
-            bodies.push(Body { shape, position: [bx, ground, bz], orientation, scale: 1.0, glow: 0.0 });
+            bodies.push(Body { shape, position: [bx, ground, bz], orientation, scale: 1.0, glow: 0.0, finish: Finish::painted(Some([0xb3161c, 0x2d4a78, 0xf0c419][at % 3]), Finish::GLOSS) });
             continue;
         };
         let mut parts = [None; 2];
@@ -274,7 +296,7 @@ fn main() -> Result<()> {
         stats.particles,
         stats.casters,
         stats.shadow_triangles,
-        vertices as f32 * 20.0 / 1e6,
+        vertices as f32 * 28.0 / 1e6,
         indices as f32 * 4.0 / 1e6
     );
 

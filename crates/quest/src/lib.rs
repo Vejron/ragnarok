@@ -9,8 +9,10 @@
 pub mod figures;
 pub mod fire;
 pub mod hands;
+pub mod harm;
 pub mod gpu;
 pub mod models;
+pub mod sound;
 pub mod turret;
 pub mod spike;
 pub mod warp;
@@ -46,7 +48,7 @@ fn sweep_asked() -> Option<spike::Sweeping> {
 /// The world `--world` pushed into the app's own directory, if `debug.ragnarok.world` asks for it,
 /// with where `debug.ragnarok.at` (`x,z`, metres) starts the player, whether `debug.ragnarok.still`
 /// fixes the view, the time of day `debug.ragnarok.time` (0 to 1 from midnight; noon without it), and
-/// the kinds `debug.ragnarok.compare` names (`ground`, `buildings`, `draped`, `water`, `trees`, with
+/// the kinds `debug.ragnarok.compare` names (`ground`, `buildings`, `draped`, `water`, `trees`, and `patterns` for those on walls and roofs, with
 /// commas between) to leave out every other second, and what `debug.ragnarok.budget` lets a frame cost
 /// on the GPU, milliseconds, before the eyes are drawn smaller. `debug.ragnarok.server` names a server
 /// to join as a soldier on foot (`host:port` a development server, a host name alone a server with
@@ -62,7 +64,7 @@ fn world_asked(app: &android_activity::AndroidApp) -> Option<world::Options> {
         let (x, z) = at.split_once(',')?;
         Some([x.parse().ok()?, z.parse().ok()?])
     });
-    Some(world::Options { dir: app.external_data_path()?.join("world"), at, still: property(c"debug.ragnarok.still").is_some_and(|still| still == "1"), time: property(c"debug.ragnarok.time").and_then(|time| time.parse().ok()).unwrap_or(0.5), compare: property(c"debug.ragnarok.compare").map_or([false; 5], |kinds| ["ground", "buildings", "draped", "water", "trees"].map(|kind| kinds.split(',').any(|named| named == kind))), budget: property(c"debug.ragnarok.budget").and_then(|budget| budget.parse().ok()).unwrap_or(world::BUDGET), server: property(c"debug.ragnarok.server").filter(|server| server != "-").and_then(|server| match server.rsplit_once(':') {
+    Some(world::Options { dir: app.external_data_path()?.join("world"), at, still: property(c"debug.ragnarok.still").is_some_and(|still| still == "1"), time: property(c"debug.ragnarok.time").and_then(|time| time.parse().ok()).unwrap_or(0.5), compare: property(c"debug.ragnarok.compare").map_or([false; 6], |kinds| ["ground", "buildings", "draped", "water", "trees", "patterns"].map(|kind| kinds.split(',').any(|named| named == kind))), budget: property(c"debug.ragnarok.budget").and_then(|budget| budget.parse().ok()).unwrap_or(world::BUDGET), server: property(c"debug.ragnarok.server").filter(|server| server != "-").and_then(|server| match server.rsplit_once(':') {
         Some((host, port)) => Some(client_core::Server::Development(host.to_owned(), port.parse().ok()?)),
         None => Some(client_core::Server::Production(server)),
     }), one_stick: property(c"debug.ragnarok.onestick").is_some_and(|one| one == "1"), ride: property(c"debug.ragnarok.ride").is_some_and(|ride| ride == "1") })
@@ -86,6 +88,12 @@ fn android_main(app: android_activity::AndroidApp) {
                 alive = false;
             }
         });
+        // Keys and touches Android sends (a volume button, a controller's system button) are taken
+        // and left to the system: one left waiting five seconds has the system end the app as
+        // not responding.
+        if let Ok(mut waiting) = app.input_events_iter() {
+            while waiting.next(|_| android_activity::InputStatus::Unhandled) {}
+        }
         alive
     };
     let ran = match world_asked(&app) {

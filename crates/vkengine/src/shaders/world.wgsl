@@ -42,8 +42,19 @@ struct Frame {
     // Where the particles' places are measured from, metres about the frame's origin; w: their
     // clock, seconds.
     puffs: vec4<f32>,
-    // The wind, m/s.
+    // The wind, m/s; w: 1 to leave walls and roofs plain (to measure what their patterns cost).
     wind: vec4<f32>,
+    // The head's right, up and forward in the world, unit vectors: between the two eyes' own.
+    head: array<vec4<f32>, 3>,
+    // What is laid over the view (`Overlay` in `engine.rs`), each 0 to 1: the red at the rim, one's
+    // own blood, the dark of the dead, a ghost's veil.
+    overlay: vec4<f32>,
+    // x: the mark of a shot that landed, 0 to 1; y: 1 if it killed; z: how far the ghost's veil is
+    // turned red; w: the digit shown low in the view, or less than 0 for none.
+    overlay_marks: vec4<f32>,
+    // Six arcs towards where harm came from, two a row: the angle clockwise from straight ahead,
+    // radians, and how strongly it shows.
+    arcs: array<vec4<f32>, 3>,
 }
 
 // A tree (`Tree` in `engine.rs`).
@@ -80,6 +91,10 @@ struct Tree {
 struct Body {
     place: vec4<f32>,
     turn: vec4<f32>,
+    // A body's finish (`Finish::row`): the colour its paint is drawn in, linear, its red under
+    // nought to leave it as modelled; and how glossy its paint is, under nought for a body with no
+    // rim light.
+    finish: vec4<f32>,
 }
 // The bodies this frame draws: a draw's instances are a stretch of them.
 @group(0) @binding(10) var<storage, read> bodies: array<Body>;
@@ -144,9 +159,9 @@ struct Lit {
     @location(3) paint: vec3<f32>,
     // The sky at the horizon behind the surface, which the haze fades to.
     @location(4) horizon: vec3<f32>,
-    // A ribbon: xy where it is in the world, metres; z how far from its middle to its edge; w how
-    // ragged its edge is worn. Glass: x how clear it is, y how bright its lamp. A body: x how
-    // much of its colour it gives off as light. Nothing otherwise.
+    // The ground: xy where it is in the world, metres. Glass: x how clear it is, y how bright
+    // its lamp. A body: x how much of its colour it gives
+    // off as light, y how strong its rim light is, z how glossy. Nothing otherwise.
     @location(5) wear: vec4<f32>,
 }
 
@@ -221,26 +236,411 @@ fn shade_glowing(albedo: vec3<f32>, n: vec3<f32>, in: Lit, glow: vec3<f32>) -> v
 fn terrain_vs(v: Vertex, @builtin(instance_index) draw: u32, @builtin(view_index) view: u32) -> Lit {
     var out = lit(v, draw, view);
     out.paint = vec3(v.position.xz * frame.params.x, draws[draw].w);
+    out.wear = vec4(v.position.xz + draws[draw].xz + frame.origin.xz + frame.origin_rest.xz, 0.0, 0.0);
     return out;
 }
 
+// The sward (`sward.wgsl.ts` in the browser's engine): grassy ground drawn as a mat of small
+// blades. A stroke's shade at its root and its tip, and the gaps' between strokes, as shares of the
+// ground's colour; what a tip is multiplied by besides, young growth being yellower; and where
+// along a stroke its area lies on average, and the square of that.
+const SWARD_ROOT: f32 = 0.72;
+const SWARD_TIP: f32 = 1.3;
+const SWARD_GAP: f32 = 0.74;
+const SWARD_YOUNG = vec3<f32>(1.06, 1.04, 0.74);
+const SWARD_MEAN_ALONG: f32 = 0.41;
+const SWARD_MEAN_ALONG2: f32 = 0.244;
+
+fn sward_hash(c: vec2<f32>, seed: f32) -> vec4<f32> {
+    var q = fract(vec4(c.xy, c.yx + seed) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+    q += dot(q, q.wzxy + 33.33);
+    return fract((q.xxyz + q.yzzw) * q.zywx);
+}
+
+// One layer: cells `cell` metres across, turned so that its axes are `turn` (a cosine and a sine),
+// each holding a stroke `reach` long and `width` wide at its root, metres. `fw` is how far the
+// pixel spans along x and z. What the ground's colour is multiplied by: a layer averages to 1, and
+// fades to it once its cells are a few pixels across, so no band shows where it goes.
+fn sward_layer(p: vec2<f32>, fw: vec2<f32>, cell: f32, turn: vec2<f32>, reach: f32, width: f32, seed: f32) -> vec3<f32> {
+    let fade = 1.0 - smoothstep(cell * 0.12, cell * 0.35, max(fw.x, fw.y));
+    if fade <= 0.0 {
+        return vec3(1.0);
+    }
+    let q = vec2(turn.x * p.x - turn.y * p.y, turn.y * p.x + turn.x * p.y) / cell;
+    let id = floor(q);
+    let f = q - id - 0.5;
+    let h = sward_hash(id, seed);
+    let along = reach / cell;
+    let angle = h.z * 6.2832;
+    let dir = vec2(cos(angle), sin(angle));
+    // Its middle a little off the cell's, and the whole stroke inside the cell.
+    let mid = (h.xy - 0.5) * max(0.0, 0.9 - along) * 0.7;
+    let root = mid - dir * along * 0.5;
+    let s = clamp(dot(f - root, dir) / along, 0.0, 1.0);
+    let off = f - (root + dir * s * along);
+    let d = length(off) * cell;
+    // The pixel's span across the stroke, metres: the cell's frame turned back to the world's.
+    let n = off / max(length(off), 1e-5);
+    let nw = vec2(turn.x * n.x + turn.y * n.y, -turn.y * n.x + turn.x * n.y);
+    let aa = max(dot(abs(nw), fw), 1e-4);
+    let edge = width * 0.5 * (1.0 - 0.67 * s);
+    let cover = clamp((edge - d) / aa + 0.5, 0.0, 1.0);
+    let stroke = mix(SWARD_ROOT, SWARD_TIP, s) * (0.85 + 0.3 * h.w) * mix(vec3(1.0), SWARD_YOUNG, s * s);
+    let look = mix(vec3(SWARD_GAP), stroke, cover);
+    let share = reach * width * (1.0 - 0.67 * 0.5) / (cell * cell);
+    let mean = mix(vec3(SWARD_GAP), mix(SWARD_ROOT, SWARD_TIP, SWARD_MEAN_ALONG) * mix(vec3(1.0), SWARD_YOUNG, SWARD_MEAN_ALONG2), share);
+    return mix(vec3(1.0), look / mean, fade);
+}
+
+// The ground: its painted cover, shaded by the tone baked from its shape, and near the eye, where
+// it is green, the sward's strokes (four layers of them, each turned to the others).
 @fragment
 fn terrain_fs(in: Lit) -> @location(0) vec4<f32> {
     let texel = textureSample(ground, ground_sampler, in.paint.xy, i32(in.paint.z + 0.5));
-    return shade(texel.rgb * (texel.a * 2.0), normalize(in.normal), in);
+    var colour = texel.rgb;
+    let fw = fwidth(in.wear.xy);
+    if max(fw.x, fw.y) < 0.077 && frame.wind.w < 0.5 {
+        // How grassy the ground is, by how much greener than red or blue its paint is.
+        let grassy = smoothstep(0.02, 0.1, colour.g - max(colour.r, colour.b));
+        if grassy > 0.0 {
+            let p = in.wear.xy;
+            let strokes = sward_layer(p, fw, 0.07, vec2(1.0, 0.0), 0.06, 0.016, 1.0)
+                * sward_layer(p, fw, 0.09, vec2(0.9171, 0.3986), 0.075, 0.019, 3.0)
+                * sward_layer(p, fw, 0.13, vec2(0.5653, 0.8249), 0.11, 0.024, 7.0)
+                * sward_layer(p, fw, 0.22, vec2(0.0608, 0.9982), 0.18, 0.034, 13.0);
+            colour *= mix(vec3(1.0), strokes, grassy);
+        }
+    }
+    return shade(colour * (texel.a * 2.0), normalize(in.normal), in);
 }
 
+// A vertex of a building (`walled` in `world.rs`).
+struct WallVertex {
+    @location(0) position: vec3<f32>,
+    // w: the pattern, with sixteen times its corner boards' colour over it, of 127.
+    @location(1) normal: vec4<f32>,
+    // a: how high the plinth is, steps of `PLINTH_STEP` of 255.
+    @location(2) colour: vec4<f32>,
+    // The building's seed; how far over the foot of its walls this is, centimetres and
+    // `UNDER_FOOT` more; how far along the wall its two ends are, centimetres.
+    @location(3) extra: vec4<u32>,
+}
+
+// A building's surface.
+struct Wall {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) reach: vec3<f32>,
+    @location(2) shadow: vec3<f32>,
+    // Its paint, linear.
+    @location(3) paint: vec3<f32>,
+    @location(4) horizon: vec3<f32>,
+    // Where it is in the world, metres: the patterns are laid out along it.
+    @location(5) world: vec3<f32>,
+    // x: how far over the foot of its building's walls it is, metres; yz: how far along the wall
+    // its two ends are, metres.
+    @location(6) span: vec3<f32>,
+    // The pattern with its corner boards' colour, the building's seed, and its plinth's height in
+    // steps of `PLINTH_STEP`.
+    @location(7) @interpolate(flat) own: vec3<u32>,
+}
+
+const UNDER_FOOT = 10.0;
+const PLINTH_STEP = 0.02;
+
 @vertex
-fn building_vs(v: Vertex, @builtin(instance_index) draw: u32, @builtin(view_index) view: u32) -> Lit {
-    var out = lit(v, draw, view);
+fn wall_vs(v: WallVertex, @builtin(instance_index) draw: u32, @builtin(view_index) view: u32) -> Wall {
+    let about = v.position + draws[draw].xyz;
+    let base = lit_at(about, v.normal.xyz, view);
+    var out: Wall;
+    out.clip = base.clip;
+    out.normal = base.normal;
+    out.reach = base.reach;
+    out.shadow = base.shadow;
+    out.horizon = base.horizon;
     out.paint = pow(v.colour.rgb, vec3(2.2));
+    out.world = about + frame.origin.xyz + frame.origin_rest.xyz;
+    out.span = vec3(f32(v.extra.y) * 0.01 - UNDER_FOOT, vec2<f32>(v.extra.zw) * 0.01);
+    out.own = vec3(u32(v.normal.w * 127.0 + 0.5), v.extra.x, u32(v.colour.a * 255.0 + 0.5));
     return out;
+}
+
+// The patterns of walls and roofs (`walls.wgsl.ts` in the browser's engine, which says what each
+// is): upright boards, lap boards, brick, render, roof tiles, sheet metal, felt, cut stone, wooden
+// shingles, and a bridge's deck of asphalt, planks or ballast.
+const WALL_UPRIGHT = 1u;
+const WALL_LAP = 2u;
+const WALL_BRICK = 3u;
+const ROOF_TILES = 5u;
+const ROOF_FELT = 7u;
+const WALL_ASHLAR = 8u;
+const ROOF_SHINGLES = 9u;
+const ROOF_ASPHALT = 10u;
+const ROOF_PLANKS = 11u;
+const ROOF_BALLAST = 12u;
+const WALL_MORTAR = vec3<f32>(0.5, 0.48, 0.44);
+const WALL_PLINTH = vec3<f32>(0.33, 0.32, 0.3);
+const WALL_MOSS = vec3<f32>(0.1, 0.15, 0.045);
+const WALL_WEATHERED = vec3<f32>(0.42, 0.4, 0.37);
+const WALL_RUST = vec3<f32>(0.23, 0.09, 0.035);
+// How wide a corner board is on each of the two walls it covers, metres.
+const WALL_CORNER = 0.13;
+// How much darker a wall is at its foot, and how far up it that fades out, metres.
+const WALL_FOOT_SHADE = 0.3;
+const WALL_FOOT_REACH = 1.6;
+
+// The colour of corner boards `trim` (`WALL_TRIMS`), 1 to 6.
+fn wall_trim(trim: u32) -> vec3<f32> {
+    if trim <= 1u { return vec3(0.86, 0.84, 0.78); }
+    if trim == 2u { return vec3(0.8, 0.72, 0.52); }
+    if trim == 3u { return vec3(0.5, 0.51, 0.5); }
+    if trim == 4u { return vec3(0.05, 0.15, 0.085); }
+    if trim == 5u { return vec3(0.2, 0.035, 0.03); }
+    return vec3(0.17, 0.25, 0.33);
+}
+
+// How much of a pixel at `x` (metres along) is covered by lines `width` wide every `period`:
+// antialiased, and evening out into width / period as the lines close up under a pixel.
+fn wall_seam(x: f32, period: f32, width: f32, pixel: f32) -> f32 {
+    let d = abs(fract(x / period + 0.5) - 0.5) * period;
+    let sharp = 1.0 - smoothstep(width * 0.5 - pixel * 0.5, width * 0.5 + pixel * 0.5, d);
+    return mix(sharp, width / period, smoothstep(period * 0.07, period * 0.25, pixel));
+}
+
+// A tone a little either side of 1 for each whole cell `(i, j)`, fading to 1 where cells are under a pixel.
+fn wall_tone(i: f32, j: f32, spread: f32, size: f32, pixel: f32) -> f32 {
+    let t = hash(vec2(i32(i), i32(j) + 7919)) - 0.5;
+    return 1.0 + t * spread * (1.0 - smoothstep(size * 0.1, size * 0.35, pixel));
+}
+
+// Four numbers from 0 to 1 of building `seed`'s own for `channel`.
+fn wall_own(seed: i32, channel: i32) -> vec4<f32> {
+    return fract(hash(vec2(seed, channel * 7919 + 13)) * vec4(1.0, 23.0, 517.0, 9001.0));
+}
+
+// The pattern of wall `kind` on `rgb`, `along` the wall and `up` it, metres, for a building whose
+// own numbers are `build`.
+fn wall_pattern(rgb: vec3<f32>, along0: f32, up: f32, kind: u32, pixel: f32, build: vec4<f32>) -> vec3<f32> {
+    let along = along0 + build.x * 7.0;
+    if kind == WALL_UPRIGHT {
+        let width = 0.16 + 0.06 * build.y;
+        let board = floor(along / width);
+        let gap = wall_seam(along, width, 0.014, pixel);
+        var grain = 1.0;
+        if pixel < 0.02 {
+            grain = mix(1.0, 0.92 + 0.12 * value(vec2(along * 30.0, up * 0.8)), 1.0 - smoothstep(0.004, 0.02, pixel));
+        }
+        return rgb * wall_tone(board, 0.0, 0.06 + 0.1 * build.z, width, pixel) * grain * (1.0 - 0.5 * gap);
+    }
+    if kind == WALL_LAP {
+        let lap = 0.14 + 0.05 * build.y;
+        let row = floor(up / lap);
+        let within = fract(up / lap);
+        let shade = mix(1.0, 0.94 + 0.08 * within, 1.0 - smoothstep(0.03, 0.08, pixel));
+        let edge = wall_seam(up, lap, 0.016, pixel);
+        return rgb * shade * wall_tone(row, 1.0, 0.03 + 0.07 * build.z, lap, pixel) * (1.0 - 0.45 * edge);
+    }
+    if kind == WALL_ASHLAR {
+        let course = floor(up / 0.32);
+        let shifted = along + 0.2 * (course - 3.0 * floor(course / 3.0));
+        let block = floor(shifted / 0.6);
+        let joint = max(wall_seam(up, 0.32, 0.008, pixel), wall_seam(shifted, 0.6, 0.008, pixel));
+        let weather = 0.95 + 0.08 * value(vec2(along, up) * 2.3);
+        return rgb * wall_tone(block, course, 0.05 + 0.08 * build.z, 0.32, pixel) * weather * (1.0 - 0.3 * joint);
+    }
+    if kind == WALL_BRICK {
+        let course = floor(up / 0.075);
+        var bond = 0.125;
+        if build.y > 0.7 {
+            bond = 0.083;
+        }
+        let shifted = along + bond * (course - 2.0 * floor(course / 2.0));
+        let brick = floor(shifted / 0.25);
+        let mortar = max(wall_seam(up, 0.075, 0.011, pixel), wall_seam(shifted, 0.25, 0.011, pixel));
+        let tone = wall_tone(brick, course, 0.12 + 0.18 * build.z, 0.075, pixel);
+        return mix(rgb * tone, mix(rgb, WALL_MORTAR * (0.7 + 0.6 * build.w), 0.6), mortar * 0.8);
+    }
+    // Render: mottled, a little streaked downwards.
+    let mottle = 0.6 * value(vec2(along, up) * 1.3) + 0.4 * value(vec2(along * 4.0, up * 1.5) + vec2(17.0, 3.0));
+    return rgb * (0.93 + 0.11 * mottle);
+}
+
+// Moss on an old roof of tiles, shingles or felt, thicker on the slopes turned from the sun.
+fn roof_moss(rgb: vec3<f32>, world: vec3<f32>, n: vec3<f32>, age: f32, own: i32, pixel: f32) -> vec3<f32> {
+    if age < 0.55 || pixel > 0.3 {
+        return rgb;
+    }
+    let patches = value(world.xz * 0.8 + vec2(f32(own & 255), 9.0));
+    let shaded = 0.45 + 0.55 * smoothstep(-0.2, 0.5, -n.z);
+    let moss = (age - 0.55) * 2.2 * shaded * smoothstep(0.4, 0.8, patches) * (1.0 - smoothstep(0.12, 0.3, pixel));
+    return mix(rgb, WALL_MOSS, moss * 0.6);
+}
+
+// `rgb0` on the face at `world` with unit normal `n`, of pattern `kind` (`wallsLook` in the
+// browser's engine); `pixel` the metres a pixel spans there, `own` the building's seed (0 for
+// none), `over_foot` how far over the foot of its walls this is and `plinth` how far over that its
+// plinth stands, metres, `trim` 0 or one more than its corner boards' colour, and `ends` then how
+// far along the wall its two ends are, metres.
+fn walls_look(rgb0: vec3<f32>, world: vec3<f32>, n: vec3<f32>, kind: u32, pixel: f32, own: i32, over_foot: f32, plinth: f32, trim: u32, ends: vec2<f32>) -> vec3<f32> {
+    let level = sqrt(n.x * n.x + n.z * n.z);
+    var rgb = rgb0;
+    var age = 0.0;
+    var build = vec4(0.0, 0.5, 0.5, 0.5);
+    var base = 0.5;
+    if own != 0 && kind < ROOF_ASPHALT {
+        let paint = wall_own(own, 1);
+        build = wall_own(own, 2);
+        age = paint.z;
+        base = paint.w;
+        let warm = (paint.y - 0.5) * 0.08;
+        rgb *= (0.92 + 0.16 * paint.x) * vec3(1.0 + warm, 1.0, 1.0 - warm);
+    }
+    if kind < ROOF_TILES || kind == WALL_ASHLAR {
+        // A wall: along it horizontally, and up. Faces that are not upright stay plain.
+        if level < 0.7 {
+            return rgb;
+        }
+        let along = dot(world.xz, vec2(-n.z, n.x) / level);
+        let up = world.y;
+        let over = over_foot - plinth;
+        let grounded = 1.0 - WALL_FOOT_SHADE * (1.0 - smoothstep(0.0, WALL_FOOT_REACH, over_foot));
+        if plinth > 0.0 && over < -pixel {
+            var poured = 1.0;
+            if pixel < 0.1 {
+                poured = mix(1.0, 0.9 + 0.2 * value(vec2(along, up) * 2.1), 1.0 - smoothstep(0.03, 0.1, pixel));
+            }
+            return WALL_PLINTH * (0.85 + 0.3 * base) * poured * grounded;
+        }
+        var wall = wall_pattern(rgb, along, up, kind, pixel, build);
+        if trim > 0u {
+            let end = min(ends.x, ends.y);
+            if end < WALL_CORNER + pixel {
+                let board = wall_trim(trim) * (0.94 + 0.08 * build.z);
+                let covered = 1.0 - smoothstep(WALL_CORNER - pixel * 0.5, WALL_CORNER + pixel * 0.5, end);
+                wall *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.012 + pixel, abs(end - WALL_CORNER - 0.006))) * (1.0 - smoothstep(0.02, 0.06, pixel));
+                wall = mix(wall, board, covered * min(1.0, WALL_CORNER / max(pixel, 0.001)));
+            }
+        }
+        if age > 0.5 && pixel < 0.12 {
+            let patches = value(vec2(along * 0.45, up * 0.3) + vec2(f32(own & 255), 0.0));
+            let thin = (age - 0.5) * smoothstep(0.45, 0.8, patches) * (1.0 - smoothstep(0.04, 0.12, pixel));
+            wall = mix(wall, WALL_WEATHERED * dot(wall, vec3(0.5)) * 2.0, thin * 0.8);
+        }
+        if plinth > 0.0 {
+            wall *= 1.0 - (0.08 + 0.2 * age) * (1.0 - smoothstep(0.0, 0.9, over));
+            wall *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.03 + pixel, over));
+            let concrete = WALL_PLINTH * (0.85 + 0.3 * base);
+            wall = mix(concrete, wall, smoothstep(-pixel, pixel, over));
+        }
+        return wall * grounded;
+    }
+    // A bridge's roadway, as the road on the ground is drawn but with no crumbling edge: it runs
+    // between kerbs. No line along the deck is known here, so its patches lie square to the world.
+    if kind == ROOF_ASPHALT {
+        return asphalt_look(rgb, world.xz, 0.0, world.x, world.z, 30.0, false, pixel).rgb;
+    }
+    if kind >= ROOF_BALLAST {
+        let stone = floor(world.xz / 0.07);
+        return rgb * wall_tone(stone.x, stone.y, 0.06, 0.07, pixel);
+    }
+    if kind == ROOF_PLANKS {
+        let board = floor(world.x / 0.2);
+        let plank = floor((world.z + 0.83 * board) / 2.4);
+        let gap = wall_seam(world.x, 0.2, 0.014, pixel);
+        let grain = mix(1.0, 0.9 + 0.14 * value(vec2(world.x * 30.0, world.z * 0.8)), 1.0 - smoothstep(0.004, 0.02, pixel));
+        return rgb * wall_tone(board, plank, 0.18, 0.2, pixel) * grain * (1.0 - 0.55 * gap);
+    }
+    // A roof: across the slope, and down it as far along the surface as it goes.
+    if kind == ROOF_FELT || level < 0.08 {
+        let felt = 0.6 * value(world.xz * 0.9) + 0.4 * value(world.xz * 3.1 + vec2(5.0, 11.0));
+        let seam = wall_seam(world.x, 1.0, 0.03, pixel);
+        return roof_moss(rgb * (0.9 + 0.14 * felt) * (1.0 - 0.25 * seam), world, n, age, own, pixel);
+    }
+    let down2 = vec2(n.x, n.z) / level;
+    let across = dot(world.xz, vec2(-down2.y, down2.x));
+    let down = dot(world.xz, down2) / max(abs(n.y), 0.25);
+    if kind == ROOF_TILES || kind == ROOF_SHINGLES {
+        let shingles = kind == ROOF_SHINGLES;
+        let course = select(0.33, 0.18, shingles);
+        let width = select(0.22, 0.12, shingles);
+        let row0 = floor(down / course);
+        let shifted = across + 0.5 * width * (row0 - 2.0 * floor(row0 / 2.0));
+        let tile = floor(shifted / width);
+        let wobble = (hash(vec2(i32(tile), i32(row0) + 131)) - 0.5) * select(0.04, 0.03, shingles) * (1.0 - smoothstep(0.02, 0.08, pixel));
+        let d = down + wobble;
+        let row = floor(d / course);
+        let within = fract(d / course);
+        let lip = wall_seam(d, course, 0.05, pixel);
+        let lit = wall_seam(d - course * 0.17, course, 0.02, pixel);
+        let side = wall_seam(shifted, width, 0.012, pixel);
+        let shade = mix(1.0, 1.06 - 0.16 * within, 1.0 - smoothstep(0.05, 0.15, pixel));
+        let spread = select(0.14, 0.2, shingles) * (0.6 + 0.8 * build.z);
+        let laid = rgb * shade * wall_tone(tile, row, spread, width, pixel) * (1.0 - 0.6 * lip) * (1.0 + 0.15 * lit) * (1.0 - 0.3 * side);
+        return roof_moss(laid, world, n, age, own, pixel);
+    }
+    // Sheet metal: a standing seam every 50 cm, lit on one side and shadowed on the other.
+    let lit = wall_seam(across - 0.012, 0.5, 0.016, pixel);
+    let dark = wall_seam(across + 0.012, 0.5, 0.016, pixel);
+    var sheet = rgb * (1.0 + 0.22 * lit) * (1.0 - 0.35 * dark);
+    if age > 0.6 && pixel < 0.3 {
+        let streak = value(vec2(across * 2.6, down * 0.22) + vec2(f32(own & 255), 5.0));
+        sheet = mix(sheet, WALL_RUST, (age - 0.6) * 1.8 * smoothstep(0.55, 0.9, streak) * (1.0 - smoothstep(0.12, 0.3, pixel)));
+    }
+    return sheet;
+}
+
+@fragment
+fn wall_fs(in: Wall) -> @location(0) vec4<f32> {
+    // The metres a pixel spans on the face, upright ones too.
+    let pixel = length(fwidth(in.world)) * 0.6;
+    let n = normalize(in.normal);
+    var paint = in.paint;
+    let kind = in.own.x & 15u;
+    if kind > 0u && frame.wind.w < 0.5 {
+        paint = walls_look(paint, in.world, n, kind, pixel, i32(in.own.y), in.span.x, f32(in.own.z) * PLINTH_STEP, in.own.x >> 4u, in.span.yz);
+    }
+    var lit: Lit;
+    lit.reach = in.reach;
+    lit.shadow = in.shadow;
+    lit.horizon = in.horizon;
+    return shade(paint, n, lit);
 }
 
 @fragment
 fn building_fs(in: Lit) -> @location(0) vec4<f32> {
-    // A body's own light (`Body::glow`): a building and a figure have none.
-    return shade_glowing(in.paint, normalize(in.normal), in, in.paint * in.wear.x);
+    return shade(in.paint, normalize(in.normal), in);
+}
+
+// The rim light of what moves through the world (`FIGURE` in the browser's `toon.ts`), and, as
+// shares of the sun's light here: how far the surface must be turned from the eye before the band
+// starts (1 is edge-on), how soft its edge is, and how much of the sky's and the sun's light it takes.
+const RIM = 0.8;
+const RIM_FROM = 0.62;
+const RIM_SOFT = 0.04;
+const RIM_SKY = 0.69;
+const RIM_SUN = 0.94;
+// The highlight on paint: how tight the spot is, and how bright at full gloss.
+const GLOSS_POWER = 48.0;
+const GLOSS_STRENGTH = 1.41;
+
+// A body or a figure: lit as any surface, with its own light (`Body::glow`), a hard band of light
+// round its outline, more on the side toward the sun, and one hard-edged spot where its paint
+// mirrors the sun toward the eye. The band goes by the normal, not by pixels, so it is as wide on a
+// far figure as on a near one. Neither is dimmed by the shadow map: the ramp has them dark where
+// they are turned from the sun.
+@fragment
+fn body_fs(in: Lit) -> @location(0) vec4<f32> {
+    let n = normalize(in.normal);
+    var glow = in.paint * in.wear.x;
+    if in.wear.y + in.wear.z > 0.0 {
+        let to_eye = -normalize(in.reach);
+        let facing = dot(n, frame.towards.xyz);
+        let band = smoothstep(RIM_FROM - RIM_SOFT, RIM_FROM + RIM_SOFT, 1.0 - max(dot(n, to_eye), 0.0));
+        glow += in.paint * band * in.wear.y * (frame.sky_fill.rgb * RIM_SKY + frame.light.rgb * smoothstep(-0.3, 0.5, facing) * RIM_SUN);
+        let mirror = pow(max(dot(n, normalize(frame.towards.xyz + to_eye)), 0.0), GLOSS_POWER);
+        glow += frame.light.rgb * smoothstep(0.45, 0.6, mirror) * in.wear.z * GLOSS_STRENGTH * step(0.0, facing);
+    }
+    return shade_glowing(in.paint, n, in, glow);
 }
 
 // How much nearer a ribbon is drawn for each step of its layer's place in the order (half its
@@ -248,19 +648,62 @@ fn building_fs(in: Lit) -> @location(0) vec4<f32> {
 // distance: the ground under it is simplified with distance, and would cut through it.
 const RIBBON_BIAS = 0.0004;
 
+// A vertex of a road, a path or a track draped on the ground (`draped_of` in `world.rs`).
+struct RoadVertex {
+    @location(0) position: vec3<f32>,
+    // w: the layer's place in the order in its low five bits, and above them how ragged its edge
+    // is worn.
+    @location(1) normal: vec4<f32>,
+    // a: how far from the middle of the paved or worn surface to its edge this is.
+    @location(2) colour: vec4<f32>,
+    // Asphalt: how far along its road this is, steps of `ROAD_ALONG`; how far right of the road's
+    // middle, centimetres and `ROAD_ASIDE` more; the road's half width, centimetres; and
+    // `ROAD_ASPHALT`, with `ROAD_PAINTED` where it has lines.
+    @location(3) extra: vec4<u32>,
+}
+
+// A draped ribbon's surface.
+struct Road {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) reach: vec3<f32>,
+    @location(2) shadow: vec3<f32>,
+    // Its colour, linear.
+    @location(3) paint: vec3<f32>,
+    @location(4) horizon: vec3<f32>,
+    // Where it is in the world, metres.
+    @location(5) world: vec2<f32>,
+    // x: how far from the middle to the edge, 0 to 1; y: how ragged its edge is worn; z: how far
+    // along its road, metres; w: how far right of the road's middle, metres.
+    @location(6) lie: vec4<f32>,
+    // x: the road's half width, metres; y: 1 on asphalt; z: 1 on a road with lines.
+    @location(7) road: vec3<f32>,
+}
+
+const ROAD_ALONG = 0.1;
+const ROAD_ASIDE = 300.0;
+const ROAD_ASPHALT = 1u;
+const ROAD_PAINTED = 2u;
+
 @vertex
-fn ribbon_vs(v: Vertex, @builtin(instance_index) draw: u32, @builtin(view_index) view: u32) -> Lit {
-    var out = lit(v, draw, view);
+fn ribbon_vs(v: RoadVertex, @builtin(instance_index) draw: u32, @builtin(view_index) view: u32) -> Road {
+    let about = v.position + draws[draw].xyz;
+    let base = lit_at(about, v.normal.xyz, view);
+    var out: Road;
+    out.clip = base.clip;
+    out.normal = base.normal;
+    out.reach = base.reach;
+    out.shadow = base.shadow;
+    out.horizon = base.horizon;
     out.paint = pow(v.colour.rgb, vec3(2.2));
-    // The normal's fourth byte: the layer's place in the order in its low five bits, and above them
-    // how ragged its edge is worn.
     let packed = u32(v.normal.w * 127.0 + 0.5);
     let ragged = f32(packed >> 5u);
     // Depth is reversed, the near plane over the distance: more is nearer.
     out.clip.z *= 1.0 + f32(packed & 31u) * RIBBON_BIAS;
-    let world = v.position.xz + draws[draw].xz + frame.origin.xz;
+    out.world = about.xz + frame.origin.xz + frame.origin_rest.xz;
     // `RAGGED` in `engine.rs`, as steps added up.
-    out.wear = vec4(world, v.colour.a, 0.1 * step(0.5, ragged) + 0.4 * step(1.5, ragged) + 0.5 * step(2.5, ragged));
+    out.lie = vec4(v.colour.a, 0.1 * step(0.5, ragged) + 0.4 * step(1.5, ragged) + 0.5 * step(2.5, ragged), f32(v.extra.x) * ROAD_ALONG, f32(v.extra.y) * 0.01 - ROAD_ASIDE);
+    out.road = vec3(f32(v.extra.z) * 0.01, f32(v.extra.w & ROAD_ASPHALT), f32((v.extra.w & ROAD_PAINTED) >> 1u));
     return out;
 }
 
@@ -281,25 +724,186 @@ fn value(p: vec2<f32>) -> f32 {
     return mix(mix(hash(at), hash(at + vec2(1, 0)), s.x), mix(hash(at + vec2(0, 1)), hash(at + vec2(1, 1)), s.x), s.y);
 }
 
-// What a worn path's bare earth fades to at its edge, a share of its own colour (`WORN_VERGE`).
+// What a worn path's bare earth fades to at its edge, a share of its own colour (`WORN_VERGE`),
+// and a stone or root showing through the dirt.
 const WORN_VERGE = vec3<f32>(0.62, 0.8, 0.5);
+const WORN_STONE = 0.55;
 
-// A ribbon: paved ones as they are; a worn path's edge is ragged, eaten into by clumps of what grows
-// beside it, and fades to green before it ends (`wornLook` in the browser's engine, without its
-// stones and damp patches).
+// A worn path (`wornLook` in the browser's engine, without the ground's own colour at its edge):
+// its edge ragged, eaten into by clumps of what grows beside it and fading to green before it ends,
+// damp in its low patches and pale on the high ones, with the odd stone. w is 0 where the ground
+// has grown over it.
+fn worn_look(rgb: vec3<f32>, world: vec2<f32>, across: f32, ragged: f32, pixel: f32) -> vec4<f32> {
+    let near = 1.0 - smoothstep(0.05, 0.3, pixel);
+    let clumps = 0.65 * value(world * 1.1 + vec2(41.0, 7.0)) + 0.35 * mix(0.5, value(world * 3.7 + vec2(3.0, 59.0)), near);
+    let lie = across + (clumps - 0.5) * ragged;
+    let keep = step(lie, 1.0 - 0.3 * ragged);
+    let damp = value(world * 0.4 + vec2(13.0, 77.0));
+    var c = rgb * mix(0.78, 1.1, smoothstep(0.25, 0.75, damp));
+    let fade = smoothstep(0.3, 0.75, lie) * ragged;
+    c = mix(c, rgb * WORN_VERGE, fade);
+    // A stone or root in about one cell in eight of a third-metre grid, gone where it is under a pixel.
+    if near > 0.0 {
+        let p = world * 3.0;
+        let cell = floor(p);
+        let at = vec2<i32>(cell);
+        if hash(at) >= 0.88 {
+            let spot = vec2(hash(at + vec2(101, 57)), hash(at + vec2(7, 211))) * 0.6 + 0.2;
+            let stone = (1.0 - smoothstep(0.1, 0.1 + pixel * 3.0, length(p - cell - spot))) * near * (1.0 - fade);
+            c = mix(c, c * WORN_STONE, stone);
+        }
+    }
+    return vec4(c, keep);
+}
+
+// Asphalt (`asphalt.wgsl.ts` in the browser's engine): a mended patch's fresher tar and the sealed
+// seam round it, a crack and the tar a sealed one is filled with, and the tar along a joint down
+// the middle, as shares of the colour.
+const ASPHALT_PATCH = 0.78;
+const ASPHALT_SEAM = 0.5;
+const ASPHALT_CRACK = 0.55;
+const ASPHALT_TAR = 0.42;
+const ASPHALT_JOINT = 0.72;
+// How long a stretch of road may hold one mended patch, metres, and the share of stretches that do.
+const ASPHALT_PATCH_STRETCH = 11.0;
+const ASPHALT_PATCH_SHARE = 0.35;
+// How wide a crack is, metres, and a sealed crack's tar.
+const ASPHALT_CRACK_WIDTH = 0.012;
+const ASPHALT_TAR_WIDTH = 0.05;
+
+// A line of `width` metres centred `d` metres away, its edges softened over `aa` metres.
+fn asphalt_stripe(d: f32, width: f32, aa: f32) -> f32 {
+    return 1.0 - smoothstep(width * 0.5 - aa, width * 0.5 + aa, abs(d));
+}
+
+// `value` at `p` with its slope, from the same four corners: (value, d/dx, d/dz).
+fn value_slope(p: vec2<f32>) -> vec3<f32> {
+    let cell = floor(p);
+    let f = p - cell;
+    let u = f * f * (3.0 - 2.0 * f);
+    let du = 6.0 * f * (1.0 - f);
+    let at = vec2<i32>(cell);
+    let a = hash(at);
+    let b = hash(at + vec2(1, 0));
+    let c = hash(at + vec2(0, 1));
+    let d = hash(at + vec2(1, 1));
+    let k = a - b - c + d;
+    return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du.x * (b - a + k * u.y), du.y * (c - a + k * u.x));
+}
+
+// How far `p` is from the line a crack follows, metres: where a broad wander with a finer one on it
+// crosses a half, its value there over how steeply it changes.
+fn asphalt_crack(p: vec2<f32>, scale: f32, offset: vec2<f32>) -> f32 {
+    let broad = value_slope(p * scale + offset);
+    let fine = value_slope(p * scale * 4.3 + offset.yx);
+    let v = 0.7 * broad.x + 0.3 * fine.x;
+    let slope = (0.7 * broad.yz + 0.3 * 4.3 * fine.yz) * scale;
+    return abs(v - 0.5) / max(length(slope), 0.05);
+}
+
+// A paved road (`asphaltLook`, without its paint, which is triangles here, and the dust off the
+// ground): the tarmac's broad mottling, mended patches laid along the road, cracks and a sealed
+// joint, grit close up, and an edge that is dusty and crumbles. `inside` runs 0 in the middle to 1
+// at the edge; `along` and `lateral` place the point on the road's own line, metres; `half` is its
+// half width; `joined` is whether it has a joint down its middle. w is 0 where the edge has
+// crumbled away.
+fn asphalt_look(rgb: vec3<f32>, world: vec2<f32>, inside: f32, along: f32, lateral: f32, half: f32, joined: bool, pixel: f32) -> vec4<f32> {
+    let grit = 1.0 - smoothstep(0.006, 0.03, pixel);
+    let close = 1.0 - smoothstep(0.03, 0.12, pixel);
+    let aa = max(pixel * 0.75, 0.004);
+    let broad = 0.6 * value(world * 0.11 + vec2(17.0, 5.0)) + 0.4 * value(world * 0.37 + vec2(3.0, 91.0));
+    var c = rgb * mix(0.86, 1.12, broad);
+
+    // A mended patch: a rectangle along the road, in some stretches of it.
+    let stretch = floor(along / ASPHALT_PATCH_STRETCH);
+    let ix = i32(stretch);
+    var mended = 0.0;
+    if hash(vec2(ix + 313, 71)) >= 1.0 - ASPHALT_PATCH_SHARE {
+        let shape = hash(vec2(ix + 5, 17));
+        let span = mix(1.2, 6.0, hash(vec2(ix + 29, 3)));
+        let start = stretch * ASPHALT_PATCH_STRETCH + (ASPHALT_PATCH_STRETCH - span) * hash(vec2(ix + 11, 43));
+        // Across: a wheel track, a lane, or a small square anywhere.
+        let side = select(-1.0, 1.0, hash(vec2(ix + 61, 13)) > 0.5);
+        var across = vec2(side * half * 0.5, 0.45);
+        var long = vec2(start + span * 0.5, span * 0.5);
+        if shape > 0.7 {
+            across = vec2(side * half * 0.45, half * 0.45);
+        } else if shape < 0.25 {
+            let size = mix(0.4, 0.9, hash(vec2(ix + 7, 91)));
+            across = vec2((hash(vec2(ix + 47, 23)) * 2.0 - 1.0) * (half - 1.0), size);
+            long = vec2(start + size, size);
+        }
+        let d = abs(vec2(along - long.x, lateral - across.x)) - vec2(long.y, across.y);
+        // Distance outside the patch, metres (negative inside), its corners a little rounded.
+        let box = length(max(d + 0.08, vec2(0.0))) + min(max(d.x, d.y) + 0.08, 0.0) - 0.08;
+        mended = 1.0 - smoothstep(-aa, aa, box);
+        c = mix(c, c * ASPHALT_PATCH, mended);
+        c = mix(c, c * ASPHALT_SEAM, asphalt_stripe(box, 0.04, aa) * close * 0.6);
+    }
+
+    // The finer details are worked out only where they can show: most of a road's pixels are far
+    // off, and the noise is what a pixel costs.
+    if grit > 0.0 {
+        let pale = smoothstep(0.7, 0.78, value(world * 29.0 + vec2(7.0, 31.0)));
+        let dark = smoothstep(0.68, 0.76, value(world * 53.0 + vec2(61.0, 2.0)));
+        c *= 1.0 + grit * (0.18 * pale - 0.14 * dark);
+    }
+    // Cracks in about a fifth of the road, some sealed with a strip of tar, which shows farther off.
+    let seen = 1.0 - smoothstep(0.03, 0.25, pixel);
+    if seen > 0.0 && mended < 1.0 {
+        let cracked = smoothstep(0.62, 0.7, value(world * 0.07 + vec2(41.0, 113.0)));
+        if cracked > 0.0 {
+            let sealed = step(0.55, value(world * 0.05 + vec2(7.0, 3.0)));
+            let fade = mix(close, seen, sealed);
+            if fade > 0.0 {
+                let at = asphalt_crack(world, 0.45, vec2(101.0, 37.0));
+                let width = mix(ASPHALT_CRACK_WIDTH, ASPHALT_TAR_WIDTH, sealed);
+                let crack = asphalt_stripe(at, max(width, pixel * 0.6), aa) * cracked * (1.0 - mended) * fade;
+                c = mix(c, c * mix(ASPHALT_CRACK, ASPHALT_TAR, sealed), crack);
+            }
+        }
+    }
+    // The joint down the middle of a painted road, sealed with tar along some stretches of it.
+    let joint_seen = 1.0 - smoothstep(0.03, 0.2, pixel);
+    if joined && joint_seen > 0.0 && abs(lateral) < 0.2 {
+        let joint = lateral + 0.06 * (value(vec2(along * 0.35, 5.0)) - 0.5);
+        let jointed = smoothstep(0.62, 0.7, value(vec2(along * 0.015, 61.0)));
+        c = mix(c, c * ASPHALT_JOINT, asphalt_stripe(joint, ASPHALT_TAR_WIDTH, aa) * jointed * (1.0 - mended) * joint_seen);
+    }
+    // The edge: dusty and crumbling over its last half metre, and broken unevenly into the shoulder.
+    let inward = (1.0 - inside) * half;
+    var keep = 1.0;
+    if inward < 0.5 {
+        let crumble = value(world * 2.6 + vec2(23.0, 53.0)) - 0.5;
+        keep = step(crumble * 0.25, inward);
+        c = mix(c, c * vec3(1.12, 1.08, 1.0), (1.0 - smoothstep(0.0, 0.5, inward)) * 0.6);
+    }
+    return vec4(c, keep);
+}
+
+// A ribbon: asphalt and worn paths as the browser paints them, the others (rails' beds, ski
+// tracks, the lines on a road) in their own colour.
 @fragment
-fn ribbon_fs(in: Lit) -> @location(0) vec4<f32> {
+fn ribbon_fs(in: Road) -> @location(0) vec4<f32> {
     var colour = in.paint;
-    let ragged = in.wear.w;
-    if ragged > 0.0 {
-        let clumps = 0.65 * value(in.wear.xy * 1.1 + vec2(41.0, 7.0)) + 0.35 * value(in.wear.xy * 3.7 + vec2(3.0, 59.0));
-        let lie = in.wear.z + (clumps - 0.5) * ragged;
-        if lie >= 1.0 - 0.3 * ragged {
+    if frame.wind.w < 0.5 {
+        let pixel = length(fwidth(in.world)) * 0.7;
+        var look = vec4(colour, 1.0);
+        if in.road.y > 0.5 {
+            look = asphalt_look(colour, in.world, in.lie.x, in.lie.z, in.lie.w, in.road.x, in.road.z > 0.5, pixel);
+        } else if in.lie.y > 0.0 {
+            look = worn_look(colour, in.world, in.lie.x, in.lie.y, pixel);
+        }
+        if look.w < 0.5 {
             discard;
         }
-        colour = mix(colour, colour * WORN_VERGE, smoothstep(0.3, 0.75, lie) * ragged);
+        colour = look.rgb;
     }
-    return shade(colour, normalize(in.normal), in);
+    var lit: Lit;
+    lit.reach = in.reach;
+    lit.shadow = in.shadow;
+    lit.horizon = in.horizon;
+    return shade(colour, normalize(in.normal), lit);
 }
 
 // The lamps behind the windows after dark, linear (`LAMP_RGB`).
@@ -313,13 +917,133 @@ fn glass_vs(v: Vertex, @builtin(instance_index) draw: u32, @builtin(view_index) 
     return out;
 }
 
-// A window's glass: a tinted sheet, lit as any surface is, seen through by as much as it is clear.
-// After dark the lamp behind it glows, and a lit pane is as solid as it is bright.
+// A window's glass: a tinted sheet, lit as any surface is, seen through by as much as it is clear,
+// and mirroring the sky, most where it is seen along the wall. After dark the lamp behind it glows,
+// and a lit pane is as solid as it is bright.
 @fragment
 fn glass_fs(in: Lit) -> @location(0) vec4<f32> {
     let lamp = in.wear.y * frame.disc.w;
-    let lit = shade_glowing(in.paint, normalize(in.normal), in, LAMP * lamp);
-    return vec4(lit.rgb, max(in.wear.x, min(lamp * 0.95, 1.0)));
+    let n = normalize(in.normal);
+    var lit = shade_glowing(in.paint, n, in, LAMP * lamp);
+    var solid = max(in.wear.x, min(lamp * 0.95, 1.0));
+    if frame.wind.w < 0.5 {
+        let seen = normalize(in.reach);
+        // The pane is seen from either side, and mirrors what is on the eye's.
+        let facing = abs(dot(n, seen));
+        let ray = seen - 2.0 * dot(n, seen) * n;
+        let mirror = 0.08 + 0.6 * pow(1.0 - facing, 4.0);
+        let haze = 1.0 - exp(-length(in.reach) * frame.tint.w);
+        let above = sky(vec3(ray.x, abs(ray.y), ray.z));
+        lit = vec4(mix(lit.rgb, tone(mix(above, in.horizon, haze)), mirror), 1.0);
+        solid = max(solid, mirror);
+    }
+    return vec4(lit.rgb, solid);
+}
+
+// A vertex of what is strung between posts and poles (`lines_of` in `world.rs`).
+struct StrungVertex {
+    @location(0) position: vec3<f32>,
+    // A wire: the way it runs, and in w which side of it this is and how far it swings in the wind,
+    // 63rds. Netting: its normal.
+    @location(1) normal: vec4<f32>,
+    // a: a wire's radius, as a share of `WIRE_RADIUS`.
+    @location(2) colour: vec4<f32>,
+    // Netting: how far along the fence and how high over its foot, centimetres, the height with
+    // `NET_UNDER` added; w: 1 on netting, 0 on a wire.
+    @location(3) extra: vec4<u32>,
+}
+
+struct Strung {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) reach: vec3<f32>,
+    @location(1) shadow: vec3<f32>,
+    @location(2) paint: vec3<f32>,
+    @location(3) horizon: vec3<f32>,
+    // A wire: the way it runs. Netting: xy how far along the fence and how high, metres.
+    @location(4) lie: vec3<f32>,
+    // x: 1 on netting; y: how much of the width it is drawn at a wire fills.
+    @location(5) kind: vec2<f32>,
+}
+
+// A wire's radius is its colour's alpha times this, metres; how far the wind swings the middle of a
+// span, metres; and half the width a wire is never drawn under, pixels (`lines.ts`).
+const WIRE_RADIUS = 0.02;
+const WIRE_SWAY = 0.12;
+const WIRE_HALF_PIXELS = 0.7;
+const NET_UNDER = 1.0;
+
+@vertex
+fn strung_vs(v: StrungVertex, @builtin(instance_index) draw: u32, @builtin(view_index) view: u32) -> Strung {
+    var world = v.position + draws[draw].xyz;
+    var out: Strung;
+    out.paint = pow(v.colour.rgb, vec3(2.2));
+    if v.extra.w == 1u {
+        out.lie = vec3(vec2<f32>(v.extra.xy) * 0.01 - vec2(0.0, NET_UNDER), 0.0);
+        out.kind = vec2(1.0, 1.0);
+    } else {
+        // A wire is a ribbon turned to face the eye, pushed out to a pixel's width where it would be
+        // thinner, and swung by the wind between its poles.
+        let packed = v.normal.w * 127.0 / 63.0;
+        let along = normalize(v.normal.xyz);
+        let aside = normalize(vec3(-along.z, 0.0, along.x) + vec3(1e-6, 0.0, 0.0));
+        let t = frame.puffs.w;
+        let place = world.xz + frame.origin.xz;
+        let gust = sin(t * 0.8 + dot(place, vec2(0.031, 0.047))) * 0.7 + sin(t * 1.9 + place.x * 0.11) * 0.3;
+        world += aside * (abs(packed) - 1.0) * WIRE_SWAY * gust;
+        let to_eye = frame.eye[view].xyz - world;
+        let across = normalize(cross(along, to_eye) + vec3(0.0, 1e-6, 0.0));
+        let radius = v.colour.a * WIRE_RADIUS;
+        // The metres a pixel spans at the wire: the picture is as many pixels high as `eye.w`, and
+        // the projection's second row says how much of its height a metre at one metre is.
+        let scale = length(vec3(frame.view_proj[view][0][1], frame.view_proj[view][1][1], frame.view_proj[view][2][1]));
+        let pixel = 2.0 * length(to_eye) / max(scale * frame.eye[view].w, 1.0);
+        let half = max(radius, WIRE_HALF_PIXELS * pixel);
+        world += across * sign(packed) * half;
+        out.lie = along;
+        out.kind = vec2(0.0, clamp(radius / half, 0.0, 1.0));
+    }
+    out.clip = frame.view_proj[view] * vec4(world, 1.0);
+    out.reach = world - frame.eye[view].xyz;
+    out.shadow = (frame.shadow * vec4(world, 1.0)).xyz;
+    out.horizon = sky(vec3(normalize(out.reach.xz + vec2(1e-5, 0.0)), 0.0).xzy);
+    return out;
+}
+
+// How much of a pixel the lines of a grid cover: `coord` counts the lines, each `width` of the
+// gap between two. Past where they blur together it is their share of the ground.
+fn net_lines(coord: f32, width: f32) -> f32 {
+    let w = max(fwidth(coord), 1e-4);
+    let f = abs(fract(coord + 0.5) - 0.5);
+    let sharp = clamp((width * 0.5 - f) / w + 0.5, 0.0, 1.0);
+    return mix(sharp, width, smoothstep(0.35, 1.0, w));
+}
+
+// A wire, round, lit whichever way it faces unless the sun shines along it, and as see-through as
+// it is thinner than it is drawn; or a game fence's netting, graduated as one is: the rows close
+// together at the foot, where small animals would get through, and wider toward the top, with
+// uprights every 15 cm, and far off a faint grey veil.
+@fragment
+fn strung_fs(in: Strung) -> @location(0) vec4<f32> {
+    let edge = max(abs(in.shadow.x), abs(in.shadow.y));
+    let shadowed = textureSampleCompareLevel(shadow_map, shadow_sampler, vec2(in.shadow.x, -in.shadow.y) * 0.5 + 0.5, in.shadow.z);
+    let sunlit = mix(shadowed, 1.0, smoothstep(0.85, 1.0, edge));
+    let far = length(in.reach);
+    var lit = vec3(0.0);
+    var cover = 0.0;
+    if in.kind.x > 0.5 {
+        let h = max(in.lie.y, 0.0);
+        let spacing = 0.08 * (0.4 + h);
+        let rows = net_lines(log(1.0 + h / 0.4) / 0.08, 0.004 / spacing);
+        let uprights = net_lines(in.lie.x / 0.15, 0.004 / 0.15);
+        cover = max(max(rows, uprights), 0.1 * smoothstep(4.0, 40.0, far));
+        lit = frame.light.rgb * 0.6 * sunlit + mix(frame.ground_fill.rgb, frame.sky_fill.rgb, 0.6);
+    } else {
+        let sun = 1.0 - abs(dot(normalize(in.lie), frame.towards.xyz));
+        cover = pow(in.kind.y, 0.75);
+        lit = frame.light.rgb * (0.3 + 0.55 * sun) * sunlit + mix(frame.ground_fill.rgb, frame.sky_fill.rgb, 0.7);
+    }
+    let haze = 1.0 - exp(-far * frame.tint.w);
+    return vec4(tone(mix(in.paint * lit, in.horizon, haze)), cover);
 }
 
 // A tree: its kind's shape stood at its place, a little lighter or darker than the next.
@@ -417,7 +1141,12 @@ fn body_vs(v: Vertex, @builtin(instance_index) index: u32, @builtin(view_index) 
     let body = bodies[index];
     var out = lit_at(spun(body.turn, v.position) + body.place.xyz, normalize(spun(body.turn, v.normal.xyz)), view);
     out.paint = pow(v.colour.rgb, vec3(2.2));
-    out.wear.x = body.place.w;
+    // The normal's fourth is 1 on the model's paint.
+    let painted = step(0.5, v.normal.w);
+    if painted * step(0.0, body.finish.x) > 0.5 {
+        out.paint = body.finish.rgb;
+    }
+    out.wear = vec4(body.place.w, RIM * step(0.0, body.finish.w), max(body.finish.w, 0.0) * painted, 0.0);
     return out;
 }
 
@@ -449,6 +1178,7 @@ fn figure_vs(v: Skinned, @builtin(instance_index) index: u32, @builtin(view_inde
     let normal = posed(first, v.joints, v.weights, vec4(v.normal.xyz, 0.0));
     var out = lit_at(spun(body.turn, position) + body.place.xyz, spun(body.turn, normal), view);
     out.paint = pow(v.colour.rgb, vec3(2.2));
+    out.wear.y = RIM;
     return out;
 }
 
@@ -669,4 +1399,109 @@ fn particle_fs(in: Puff) -> @location(0) vec4<f32> {
     let surface = in.colour.rgb * (in.sunlight * (dot(n, in.towards) * 0.5 + 0.5) + in.fill);
     let alpha = in.colour.a * cover;
     return vec4(tone(mix(surface, in.horizon.rgb, in.horizon.a)) * alpha, alpha * (1.0 - in.look.y));
+}
+
+struct Over {
+    @builtin(position) clip: vec4<f32>,
+    // The ray through this point of the screen, along the head's right, up and forward.
+    @location(0) ray: vec3<f32>,
+}
+
+// One triangle over the whole screen, drawn last over everything.
+@vertex
+fn overlay_vs(@builtin(vertex_index) vertex: u32, @builtin(view_index) view: u32) -> Over {
+    let at = vec2(f32((vertex << 1u) & 2u), f32(vertex & 2u)) * 2.0 - 1.0;
+    var out: Over;
+    out.clip = vec4(at, 0.5, 1.0);
+    let ray = frame.sky_z[view].xyz + at.x * frame.sky_x[view].xyz + at.y * frame.sky_y[view].xyz;
+    out.ray = vec3(dot(ray, frame.head[0].xyz), dot(ray, frame.head[1].xyz), dot(ray, frame.head[2].xyz));
+    return out;
+}
+
+// `colour` at `alpha` laid over `under`, whose own alpha is how much of the view it hides so far.
+fn laid(under: vec4<f32>, colour: vec3<f32>, alpha: f32) -> vec4<f32> {
+    let a = clamp(alpha, 0.0, 1.0);
+    let hidden = a + under.a * (1.0 - a);
+    return vec4((colour * a + under.rgb * under.a * (1.0 - a)) / max(hidden, 1e-5), hidden);
+}
+
+// How far `p` is from the stroke from `a` to `b`.
+fn stroke(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let along = clamp(dot(p - a, b - a) / dot(b - a, b - a), 0.0, 1.0);
+    return length(p - a - (b - a) * along);
+}
+
+// Where the hit arcs ring the middle of the view, the tangent of the angle from straight ahead, and
+// half of how wide each is round the ring, radians.
+const ARC_RING = 0.4;
+const ARC_HALF = 0.4;
+// Where the count stands under the middle of the view, and half its height, tangents.
+const COUNT_AT = vec2<f32>(0.0, -0.3);
+const COUNT_HALF = 0.07;
+
+@fragment
+fn overlay_fs(in: Over) -> @location(0) vec4<f32> {
+    // Where in the view this is: the tangents of the angles right of and above where the head
+    // faces, the same place in both eyes.
+    let at = in.ray.xy / max(in.ray.z, 1e-3);
+    let r = length(at);
+    var over = vec4(0.0);
+    // The dark of the dead closes in from the rim and dims the middle.
+    over = laid(over, vec3(0.05, 0.01, 0.01), frame.overlay.z * mix(0.5, 0.95, smoothstep(0.15, 0.85, r)));
+    // A ghost's veil: pale and thin, thicker at the rim, red where it may not take shape.
+    let veil = mix(vec3(0.72, 0.84, 1.0), vec3(0.85, 0.16, 0.1), frame.overlay_marks.z);
+    over = laid(over, veil, frame.overlay.w * (0.07 + mix(0.35, 0.25, frame.overlay_marks.z) * smoothstep(0.3, 1.0, r)));
+    // A hit taken, or the heart beating: red in from the rim.
+    over = laid(over, vec3(0.7, 0.02, 0.02), frame.overlay.x * 0.8 * smoothstep(0.55, 1.2, r));
+    // One's own blood: blots low in the view and out at its sides.
+    let low = smoothstep(0.45, 0.9, r) * smoothstep(0.25, -0.35, at.y);
+    if frame.overlay.y * low > 0.0 {
+        let blots = smoothstep(0.58, 0.66, value(at * 13.0 + vec2(3.1, 7.7)));
+        over = laid(over, vec3(0.32, 0.0, 0.0), frame.overlay.y * low * blots * 0.9);
+    }
+    // The arcs towards where harm came from: straight ahead is up, behind is down.
+    let band = smoothstep(ARC_RING - 0.05, ARC_RING - 0.025, r) * smoothstep(ARC_RING + 0.05, ARC_RING + 0.025, r);
+    if band > 0.0 && frame.arcs[0].y + frame.arcs[0].w + frame.arcs[1].y + frame.arcs[1].w + frame.arcs[2].y + frame.arcs[2].w > 0.0 {
+        let bearing = atan2(at.x, at.y);
+        for (var pair = 0; pair < 3; pair++) {
+            let two = frame.arcs[pair];
+            for (var which = 0; which < 2; which++) {
+                let arc = select(two.xy, two.zw, which == 1);
+                let off = abs(atan2(sin(bearing - arc.x), cos(bearing - arc.x)));
+                over = laid(over, vec3(1.0, 0.12, 0.08), arc.y * band * smoothstep(ARC_HALF, ARC_HALF * 0.7, off));
+            }
+        }
+    }
+    // The mark of a shot that landed: four ticks round the middle, larger and red for a kill.
+    if frame.overlay_marks.x > 0.0 && r < 0.08 {
+        let size = mix(1.0, 1.6, frame.overlay_marks.y);
+        let p = abs(at) / size;
+        let along = (p.x + p.y) * 0.70710678;
+        let across = abs(p.x - p.y) * 0.70710678;
+        let tick = smoothstep(0.0035, 0.002, across) * smoothstep(0.012, 0.014, along) * smoothstep(0.036, 0.034, along);
+        over = laid(over, mix(vec3(1.0), vec3(1.0, 0.15, 0.1), frame.overlay_marks.y), frame.overlay_marks.x * tick);
+    }
+    // The count: a digit of seven strokes.
+    if frame.overlay_marks.w >= 0.0 {
+        let p = (at - COUNT_AT) / COUNT_HALF;
+        if abs(p.x) < 0.8 && abs(p.y) < 1.3 {
+            // Which strokes each digit lights: the top, the two on the right from the top, the
+            // bottom, the two on the left from the bottom, and the middle one, a bit each.
+            var lit = array<u32, 10>(0x3fu, 0x06u, 0x5bu, 0x4fu, 0x66u, 0x6du, 0x7du, 0x07u, 0x7fu, 0x6fu);
+            let strokes = lit[u32(clamp(frame.overlay_marks.w, 0.0, 9.0))];
+            let w = 0.5;
+            var ends = array<vec4<f32>, 7>(vec4(-w, 1.0, w, 1.0), vec4(w, 1.0, w, 0.0), vec4(w, 0.0, w, -1.0), vec4(-w, -1.0, w, -1.0), vec4(-w, -1.0, -w, 0.0), vec4(-w, 0.0, -w, 1.0), vec4(-w, 0.0, w, 0.0));
+            var nearest = 1e9;
+            for (var k = 0u; k < 7u; k++) {
+                if (strokes & (1u << k)) != 0u {
+                    nearest = min(nearest, stroke(p, ends[k].xy, ends[k].zw));
+                }
+            }
+            over = laid(over, vec3(1.0, 0.95, 0.9), smoothstep(0.13, 0.09, nearest) * 0.9);
+        }
+    }
+    if over.a < 0.004 {
+        discard;
+    }
+    return over;
 }

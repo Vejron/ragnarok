@@ -19,7 +19,7 @@ pub const IN_FLIGHT: usize = 2;
 const MAX_DRAWS: usize = 2048;
 /// The lists of draws a frame has: the terrain, the buildings, what is draped on the ground and the
 /// water an eye sees, what casts a shadow, and the groves of trees an eye sees and that cast one.
-const LISTS: usize = 12;
+const LISTS: usize = 13;
 const TERRAIN: usize = 0;
 const BUILDINGS: usize = 1;
 const RIBBONS: usize = 2;
@@ -32,6 +32,7 @@ const BODIES: usize = 8;
 const BODY_CASTERS: usize = 9;
 const FIGURES: usize = 10;
 const FIGURE_CASTERS: usize = 11;
+const STRUNG: usize = 12;
 /// The bodies a frame draws at most.
 pub const MAX_BODIES: usize = 1024;
 /// The parts of figures (an outfit, a weapon in hand) a frame draws at most.
@@ -109,6 +110,9 @@ pub enum Kind {
     /// Window glass: a colour and how clear it is a vertex, and in the normal's fourth byte how bright
     /// the lamp behind it is after dark. Drawn after the water, over what is behind it.
     Glass,
+    /// What is strung between posts and poles (`world::lines_of`): wires, turned to face the eye
+    /// and never thinner than a pixel, and a game fence's netting. Drawn over what is behind it.
+    Strung,
     /// Water: in the colour's alpha how deep it is, as a share of `WATER_DEPTH`. Drawn last, over what
     /// is under it.
     Water,
@@ -193,6 +197,41 @@ struct Shape {
     radius: f32,
 }
 
+/// How a body's surfaces take the light (`toon.ts` in the browser's client).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Finish {
+    /// The colour its painted surfaces (`models::PAINT`) are drawn in, linear; `None` as modelled.
+    pub paint: Option<[f32; 3]>,
+    /// Whether a band of the sky's and the sun's light runs round its outline, so that it stands
+    /// out from the ground behind it.
+    pub rim: bool,
+    /// How bright the spot is where its paint mirrors the sun toward the eye, 0 to 1.
+    pub gloss: f32,
+}
+
+impl Finish {
+    /// A thing that is no figure of the world: a tracer, a stain.
+    pub const PLAIN: Finish = Finish { paint: None, rim: false, gloss: 0.0 };
+    /// What walks or flies with no paint to shine: an animal.
+    pub const FIGURE: Finish = Finish { paint: None, rim: true, gloss: 0.0 };
+    /// A vehicle's paint: a hard spot of sunlight on its curves.
+    pub const GLOSS: f32 = 0.7;
+    /// An armoured vehicle's matt paint.
+    pub const MATT: f32 = 0.15;
+
+    /// A vehicle painted `colour` (sRGB, 0xrrggbb), or as modelled, its paint as glossy as `gloss`.
+    pub fn painted(colour: Option<u32>, gloss: f32) -> Finish {
+        Finish { paint: colour.map(|colour| std::array::from_fn(|k| (((colour >> (16 - 8 * k)) & 0xff) as f32 / 255.0).powf(2.2))), rim: true, gloss }
+    }
+
+    /// The row of four the shader reads: the paint, with a red under nought for none, and the
+    /// gloss, under nought for a body with no rim.
+    fn row(self) -> [f32; 4] {
+        let [r, g, b] = self.paint.unwrap_or([-1.0, 0.0, 0.0]);
+        [r, g, b, if self.rim { self.gloss.max(0.0) } else { -1.0 }]
+    }
+}
+
 /// Something that moves and turns, drawn this frame: a soldier, a vehicle. Its colours are its
 /// shape's, a colour a vertex.
 #[derive(Clone, Copy, Debug)]
@@ -207,6 +246,7 @@ pub struct Body {
     /// How much of its colour it gives off as light of its own, whatever shines on it: 0 for a
     /// thing lit by the day, and 1 or more for a tracer or a spark, which also casts no shadow.
     pub glow: f32,
+    pub finish: Finish,
 }
 
 /// The joints a vertex of a figure follows, 8 bytes: four of the rig's, and how much of the vertex
@@ -225,7 +265,8 @@ pub struct FigureData {
     pub skin: Vec<Skin>,
 }
 
-/// A vertex of a figure as the GPU reads it, 28 bytes.
+/// A vertex of a figure as the GPU reads it, 36 bytes: a mesh's vertex, then the four joints it
+/// follows and their four weights, a byte each.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FigureVertex {
@@ -292,6 +333,41 @@ pub struct Scene {
     pub light: Light,
     /// Where the waves are in their loop, seconds (`shared::waves::LOOP_SECONDS` round).
     pub waves: f32,
+    /// What is laid over the view.
+    pub overlay: Overlay,
+}
+
+/// What is laid over both eyes' views, after everything else: what the player is told of their own
+/// body with no words. It is drawn by angle from straight ahead, the same in both eyes, so it sits
+/// far off and is easy on them. All of it at nothing draws nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Overlay {
+    /// The red at the rim of the view, 0 to 1: a hit taken, or the heart beating.
+    pub hurt: f32,
+    /// One's own blood spattered low in the view, 0 to 1.
+    pub blood: f32,
+    /// The dark that closes in on the dead, 0 to 1.
+    pub wash: f32,
+    /// A ghost's pale veil, 0 to 1, and how far it is turned red, 0 to 1, where the ghost may not
+    /// take shape.
+    pub ghost: f32,
+    pub blocked: f32,
+    /// The mark at the middle of the view of a shot of one's own that landed, 0 to 1, larger and
+    /// red for one that killed.
+    pub marker: f32,
+    pub kill: bool,
+    /// A digit shown low in the view: the seconds until the dead rise.
+    pub count: Option<u8>,
+    /// Arcs towards where harm came from: each the angle clockwise from straight ahead as seen
+    /// from above, radians, and how strongly it shows, 0 to 1.
+    pub arcs: [[f32; 2]; 6],
+}
+
+impl Overlay {
+    /// Whether any of it would be seen.
+    pub fn shown(&self) -> bool {
+        self.hurt > 0.0 || self.blood > 0.0 || self.wash > 0.0 || self.ghost > 0.0 || self.marker > 0.0 || self.count.is_some() || self.arcs.iter().any(|arc| arc[1] > 0.0)
+    }
 }
 
 /// What a frame's shaders read: `Frame` in `world.wgsl`.
@@ -318,6 +394,10 @@ struct FrameUniform {
     origin_rest: [f32; 4],
     puffs: [f32; 4],
     wind: [f32; 4],
+    head: [[f32; 4]; 3],
+    overlay: [f32; 4],
+    overlay_marks: [f32; 4],
+    arcs: [[f32; 4]; 3],
 }
 
 /// What one frame in flight owns.
@@ -397,9 +477,11 @@ pub struct Engine {
     terrain: vk::Pipeline,
     buildings: vk::Pipeline,
     ribbons: vk::Pipeline,
+    strung: vk::Pipeline,
     water: vk::Pipeline,
     glass: vk::Pipeline,
     sky: vk::Pipeline,
+    overlay: vk::Pipeline,
     caster: vk::Pipeline,
     trees: vk::Pipeline,
     tree_caster: vk::Pipeline,
@@ -457,8 +539,9 @@ pub struct Engine {
     vacant: Vec<u32>,
     pub stats: Stats,
     /// Kinds left out of the eyes' pass, in the order of `Stats::of`, and trees out of the shadow map
-    /// too: to measure what a kind costs, with it and without in turn.
-    pub hidden: [bool; 5],
+    /// too: to measure what a kind costs, with it and without in turn. The last is not a kind: the
+    /// patterns on walls and roofs, which are then left plain.
+    pub hidden: [bool; 6],
 }
 
 impl Engine {
@@ -496,15 +579,18 @@ impl Engine {
                 None,
             )?;
             let layout = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]), None)?;
-            let lit = |vertex, fragment| Pipeline { pass: eyes_pass, layout, vertex, fragment: Some(fragment), samples: SAMPLES, meshes: true, skinned: false, cull: vk::CullModeFlags::BACK, depth_write: true, depth_compare: vk::CompareOp::GREATER, bias: None, blend: Blend::Solid };
+            let lit = |vertex, fragment| Pipeline { pass: eyes_pass, layout, vertex, fragment: Some(fragment), samples: SAMPLES, meshes: true, skinned: false, extra: false, cull: vk::CullModeFlags::BACK, depth_write: true, depth_compare: vk::CompareOp::GREATER, bias: None, blend: Blend::Solid };
             let terrain = lit(shader!("terrain_vs"), shader!("terrain_fs")).make(d)?;
-            let buildings = lit(shader!("building_vs"), shader!("building_fs")).make(d)?;
-            let ribbons = lit(shader!("ribbon_vs"), shader!("ribbon_fs")).make(d)?;
+            let buildings = Pipeline { extra: true, ..lit(shader!("wall_vs"), shader!("wall_fs")) }.make(d)?;
+            let ribbons = Pipeline { extra: true, ..lit(shader!("ribbon_vs"), shader!("ribbon_fs")) }.make(d)?;
             let glass = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("glass_vs"), shader!("glass_fs")) }.make(d)?;
+            let strung = Pipeline { extra: true, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("strung_vs"), shader!("strung_fs")) }.make(d)?;
             // Water is seen from either side, and hides nothing: it is laid over what was drawn.
             let water = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("water_vs"), shader!("water_fs")) }.make(d)?;
             // The sky is drawn at the far end of depth, where nothing was drawn before it.
             let sky = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, depth_compare: vk::CompareOp::GREATER_OR_EQUAL, ..lit(shader!("sky_vs"), shader!("sky_fs")) }.make(d)?;
+            // The overlay is laid over everything, whatever is in the depth.
+            let overlay = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, depth_compare: vk::CompareOp::ALWAYS, blend: Blend::Over, ..lit(shader!("overlay_vs"), shader!("overlay_fs")) }.make(d)?;
             let trees = lit(shader!("tree_vs"), shader!("building_fs")).make(d)?;
             // The particles make their own corners, face the eye whichever side that is, and hide nothing.
             let particles = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("particle_vs"), shader!("particle_fs")) }.make(d)?;
@@ -517,6 +603,7 @@ impl Engine {
                 samples: vk::SampleCountFlags::TYPE_1,
                 meshes: true,
                 skinned: false,
+                extra: false,
                 cull: vk::CullModeFlags::NONE,
                 depth_write: true,
                 depth_compare: vk::CompareOp::LESS,
@@ -524,9 +611,9 @@ impl Engine {
                 blend: Blend::Solid,
             };
             let caster = casting.make(d)?;
-            let bodies = lit(shader!("body_vs"), shader!("building_fs")).make(d)?;
+            let bodies = lit(shader!("body_vs"), shader!("body_fs")).make(d)?;
             let body_caster = Pipeline { vertex: shader!("body_shadow_vs"), ..casting }.make(d)?;
-            let figures = Pipeline { skinned: true, ..lit(shader!("figure_vs"), shader!("building_fs")) }.make(d)?;
+            let figures = Pipeline { skinned: true, ..lit(shader!("figure_vs"), shader!("body_fs")) }.make(d)?;
             let figure_caster = Pipeline { vertex: shader!("figure_shadow_vs"), skinned: true, ..casting }.make(d)?;
             let figure_vertices = gpu.buffer((FIGURE_VERTICES * size_of::<FigureVertex>()) as u64, vk::BufferUsageFlags::VERTEX_BUFFER)?;
             let figure_indices = gpu.buffer((FIGURE_INDICES * 4) as u64, vk::BufferUsageFlags::INDEX_BUFFER)?;
@@ -648,7 +735,7 @@ impl Engine {
                 let draws = gpu.buffer((MAX_DRAWS * 16) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let indirect = gpu.buffer((LISTS * MAX_DRAWS * COMMAND) as u64, vk::BufferUsageFlags::INDIRECT_BUFFER)?;
                 let order = gpu.buffer(u64::from(MAX_TREES) * 2 * 4, vk::BufferUsageFlags::STORAGE_BUFFER)?;
-                let placed = gpu.buffer(((MAX_BODIES + MAX_PARTS) * 2 * 32) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let placed = gpu.buffer(((MAX_BODIES + MAX_PARTS) * 2 * 48) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let joints = gpu.buffer((MAX_JOINTS * size_of::<Affine>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let puffs = gpu.buffer((CAPACITY * 4) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let whole = |buffer: &Buffer| [vk::DescriptorBufferInfo { buffer: buffer.buffer, offset: 0, range: vk::WHOLE_SIZE }];
@@ -691,7 +778,9 @@ impl Engine {
                 ribbons,
                 water,
                 glass,
+                strung,
                 sky,
+                overlay,
                 caster,
                 trees,
                 tree_caster,
@@ -734,7 +823,7 @@ impl Engine {
                 meshes: Vec::new(),
                 vacant: Vec::new(),
                 stats: Stats::default(),
-                hidden: [false; 5],
+                hidden: [false; 6],
             })
         }
     }
@@ -983,7 +1072,7 @@ impl Engine {
     /// `begin` must have been called for this frame, and `target` made by this engine.
     pub unsafe fn record(&mut self, target: &Target, image: usize, scene: &Scene, moving: &Moving) -> Result<()> {
         let framebuffer = *target.framebuffers.get(image).context("no such image in the target")?;
-        let (uniform, shadow) = self.uniform(scene);
+        let (uniform, shadow) = self.uniform(scene, target.extent.height);
         let counts = self.cull(scene, moving, &uniform, &shadow);
         // The particles: the records born since the last frame, and this frame's own list of whom to draw.
         let head: [f64; 3] = std::array::from_fn(|k| scene.origin[k] + f64::from(scene.eyes[0].position[k] + scene.eyes[1].position[k]) * 0.5);
@@ -1131,7 +1220,7 @@ impl Engine {
             }
             d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.sky);
             d.cmd_draw(command, 3, 1, 0, 0);
-            for (which, pipeline) in [(WATER, self.water), (GLASS, self.glass)] {
+            for (which, pipeline) in [(WATER, self.water), (GLASS, self.glass), (STRUNG, self.strung)] {
                 if counts[which] > 0 {
                     d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
                     d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
@@ -1141,6 +1230,10 @@ impl Engine {
             if puffs > 0 {
                 d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.particle_pipeline);
                 d.cmd_draw(command, 18, puffs, 0, 0);
+            }
+            if scene.overlay.shown() {
+                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.overlay);
+                d.cmd_draw(command, 3, 1, 0, 0);
             }
             d.cmd_end_render_pass(command);
             d.cmd_write_timestamp(command, vk::PipelineStageFlags::BOTTOM_OF_PIPE, self.queries, first + 2);
@@ -1164,7 +1257,8 @@ impl Engine {
     }
 
     /// What the shaders read this frame, and the shadow map's matrix again for culling.
-    fn uniform(&self, scene: &Scene) -> (FrameUniform, Mat4) {
+    /// `height` is how many pixels high an eye's picture is.
+    fn uniform(&self, scene: &Scene, height: u32) -> (FrameUniform, Mat4) {
         let light = &scene.light;
         let mut uniform = FrameUniform::default();
         for (i, eye) in scene.eyes.iter().enumerate() {
@@ -1177,7 +1271,8 @@ impl Engine {
             uniform.sky_x[i] = turned([(eye.right - eye.left) * 0.5, 0.0, 0.0]);
             uniform.sky_y[i] = turned([0.0, (eye.up - eye.down) * 0.5, 0.0]);
             uniform.sky_z[i] = turned([(eye.right + eye.left) * 0.5, (eye.up + eye.down) * 0.5, -1.0]);
-            uniform.eye[i] = [eye.position[0], eye.position[1], eye.position[2], 1.0];
+            // The fourth is how many pixels high the eye's picture is: a wire is kept a pixel wide.
+            uniform.eye[i] = [eye.position[0], eye.position[1], eye.position[2], height as f32];
         }
         let wide = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
         uniform.shadow = shadow_matrix(scene);
@@ -1202,7 +1297,19 @@ impl Engine {
         uniform.origin = wide(origin, scene.waves);
         uniform.origin_rest = wide(std::array::from_fn(|k| (scene.origin[k] - f64::from(origin[k])) as f32), 0.0);
         uniform.puffs = self.particles.base(scene.origin);
-        uniform.wind = wide(self.particles.wind, 0.0);
+        uniform.wind = wide(self.particles.wind, if self.hidden[5] { 1.0 } else { 0.0 });
+        // The head's right, up and forward, between the two eyes' own (a headset's are turned
+        // outwards): what is laid over the view is placed by these, so both eyes agree on where it is.
+        let [a, b] = [scene.eyes[0].orientation, scene.eyes[1].orientation];
+        let same = if (0..4).map(|k| a[k] * b[k]).sum::<f32>() < 0.0 { -1.0 } else { 1.0 };
+        let between: [f32; 4] = std::array::from_fn(|k| a[k] + same * b[k]);
+        let length = between.iter().map(|c| c * c).sum::<f32>().sqrt().max(1e-6);
+        let head = between.map(|c| c / length);
+        uniform.head = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]].map(|axis| wide(maths::rotate(head, axis), 0.0));
+        let over = &scene.overlay;
+        uniform.overlay = [over.hurt, over.blood, over.wash, over.ghost];
+        uniform.overlay_marks = [over.marker, f32::from(u8::from(over.kill)), over.blocked, over.count.map_or(-1.0, f32::from)];
+        uniform.arcs = std::array::from_fn(|pair| [over.arcs[pair * 2][0], over.arcs[pair * 2][1], over.arcs[pair * 2 + 1][0], over.arcs[pair * 2 + 1][1]]);
         (uniform, uniform.shadow)
     }
 
@@ -1234,9 +1341,10 @@ impl Engine {
                 Kind::Ribbons => (0.0, RIBBONS),
                 Kind::Water => (0.0, WATER),
                 Kind::Glass => (0.0, GLASS),
+                Kind::Strung => (0.0, STRUNG),
             };
-            // Glass is counted, and left out, with the buildings it is in.
-            let counted = if list == GLASS { BUILDINGS } else { list };
+            // Glass is counted, and left out, with the buildings it is in, and so is what is strung.
+            let counted = if list == GLASS || list == STRUNG { BUILDINGS } else { list };
             let seen = mesh.role.eyes && !self.hidden[counted] && planes.iter().any(|eye| maths::ball_inside(eye, centre, mesh.radius));
             // Where the ball is in the shadow map, and how far it reaches there.
             let lit = |row: usize| shadow[row] * centre[0] + shadow[4 + row] * centre[1] + shadow[8 + row] * centre[2] + shadow[12 + row];
@@ -1323,7 +1431,7 @@ impl Engine {
             }
         }
         // The bodies: those of a shape are one draw, its instances a stretch of the frame's rows.
-        let mut rows: [Vec<(ShapeId, [f32; 8])>; 2] = Default::default();
+        let mut rows: [Vec<(ShapeId, [f32; 12])>; 2] = Default::default();
         for body in moving.bodies {
             let Some(shape) = self.shapes.get(body.shape.0 as usize) else { continue };
             // Nothing of no size is drawn: its faces would have no way to look.
@@ -1336,7 +1444,8 @@ impl Engine {
             let radius = shape.radius * body.scale;
             // The shader takes the size from the quaternion's length, squared (`spun`).
             let [x, y, z, w] = body.orientation.map(|c| c * body.scale.sqrt());
-            let row = (body.shape, [offset[0], offset[1], offset[2], body.glow, x, y, z, w]);
+            let [r, g, b, gloss] = body.finish.row();
+            let row = (body.shape, [offset[0], offset[1], offset[2], body.glow, x, y, z, w, r, g, b, gloss]);
             if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && rows[0].len() < MAX_BODIES {
                 rows[0].push(row);
             }
@@ -1351,7 +1460,7 @@ impl Engine {
         let posed = moving.joints.len().min(MAX_JOINTS);
         // SAFETY: the slot's buffer holds `MAX_JOINTS` matrices, and the GPU is done with it.
         unsafe { std::ptr::copy_nonoverlapping(moving.joints.as_ptr(), slot.joints.mapped.cast::<Affine>(), posed) };
-        let mut parts: [Vec<(u32, [f32; 8])>; 2] = Default::default();
+        let mut parts: [Vec<(u32, [f32; 12])>; 2] = Default::default();
         for figure in moving.figures {
             if figure.pose as usize >= posed {
                 continue;
@@ -1363,7 +1472,7 @@ impl Engine {
                 let turned = maths::rotate(figure.orientation, shape.centre);
                 let centre: [f32; 3] = std::array::from_fn(|k| offset[k] + turned[k]);
                 let radius = shape.radius + FIGURE_REACH;
-                let row = (part.0, [offset[0], offset[1], offset[2], figure.pose as f32, x, y, z, w]);
+                let row = (part.0, [offset[0], offset[1], offset[2], figure.pose as f32, x, y, z, w, 0.0, 0.0, 0.0, 0.0]);
                 if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && parts[0].len() < MAX_PARTS {
                     parts[0].push(row);
                 }
@@ -1376,7 +1485,7 @@ impl Engine {
         }
         // SAFETY: the slot's buffer holds two rows a body and two a part a frame draws at most: each
         // is seen once at most and casts once at most.
-        let written = unsafe { std::slice::from_raw_parts_mut(slot.bodies.mapped.cast::<[f32; 8]>(), (MAX_BODIES + MAX_PARTS) * 2) };
+        let written = unsafe { std::slice::from_raw_parts_mut(slot.bodies.mapped.cast::<[f32; 12]>(), (MAX_BODIES + MAX_PARTS) * 2) };
         let mut row = 0usize;
         for (list, rows) in [FIGURES, FIGURE_CASTERS].into_iter().zip(&mut parts) {
             rows.sort_by_key(|(shape, _)| *shape);
@@ -1426,7 +1535,7 @@ impl Engine {
         for (list, nearness) in nearness.iter().enumerate() {
             let listed = &mut commands[list * MAX_DRAWS..][..nearness.len()];
             let mut sorted: Vec<(f32, [u32; 5])> = nearness.iter().copied().zip(listed.iter().copied()).collect();
-            sorted.sort_by(|a, b| if list == WATER || list == GLASS { b.0.total_cmp(&a.0) } else { a.0.total_cmp(&b.0) });
+            sorted.sort_by(|a, b| if list == WATER || list == GLASS || list == STRUNG { b.0.total_cmp(&a.0) } else { a.0.total_cmp(&b.0) });
             for (to, (_, command)) in listed.iter_mut().zip(sorted) {
                 *to = command;
             }
@@ -1456,7 +1565,7 @@ impl Engine {
             d.destroy_query_pool(self.queries, None);
             d.destroy_command_pool(self.commands, None);
             d.destroy_descriptor_pool(self.pool, None);
-            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.sky, self.caster, self.trees, self.tree_caster, self.bodies, self.body_caster, self.figures, self.figure_caster, self.particle_pipeline] {
+            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.strung, self.sky, self.overlay, self.caster, self.trees, self.tree_caster, self.bodies, self.body_caster, self.figures, self.figure_caster, self.particle_pipeline] {
                 d.destroy_pipeline(pipeline, None);
             }
             d.destroy_pipeline_layout(self.layout, None);
@@ -1541,13 +1650,22 @@ fn check(data: &MeshData) -> Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_finish_tells_the_shader_its_paint_and_gloss_and_marks_none_and_no_rim_under_nought() {
+        assert_eq!(Finish::PLAIN.row(), [-1.0, 0.0, 0.0, -1.0]);
+        assert_eq!(Finish::FIGURE.row(), [-1.0, 0.0, 0.0, 0.0]);
+        let red = Finish::painted(Some(0xff0000), Finish::GLOSS).row();
+        assert_eq!(red, [1.0, 0.0, 0.0, Finish::GLOSS]);
+        assert_eq!(Finish::painted(None, Finish::MATT).row(), [-1.0, 0.0, 0.0, Finish::MATT]);
+    }
+
     fn apply(m: &Mat4, p: [f32; 3]) -> [f32; 3] {
         std::array::from_fn(|row| m[row] * p[0] + m[4 + row] * p[1] + m[8 + row] * p[2] + m[12 + row])
     }
 
     fn scene(origin: [f64; 3]) -> Scene {
         let eye = Eye { position: [0.0, 1.6, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], left: -1.0, right: 1.0, up: 1.0, down: -1.0 };
-        Scene { origin, eyes: [eye; 2], light: Light::noon(), waves: 0.0 }
+        Scene { origin, eyes: [eye; 2], light: Light::noon(), waves: 0.0, overlay: Overlay::default() }
     }
 
     #[test]
