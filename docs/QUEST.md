@@ -59,10 +59,48 @@ Titan, against a real server, at 90 Hz.
 | 1 | `client-core`: the session, replica, clock, health and prediction on foot, natively | **Built**, with the reconnect loop and the rules hash `welcome` names |
 | 2 | `worldmesh`: the tile meshing in Rust, shared with the browser through WASM | **Done for the tile worker but the painted cover**: everything `prepareTile` makes is Rust in both clients (below): the terrain mesh and relief map, the ribbons, the water, the buildings whole and hurt, the fences and power lines, and the ground's rasters. The painted cover stays a canvas in the browser. What the main thread places from those (trees, rocks, the grass's and the forest floor's chunks, the gardens' plants) comes with the engine, in phase 3 |
 | 3 | The Vulkan engine, on a desktop (MoltenVK) and then on the headset | **Built** and measured on the headset: the arena, culled indirect draws, the ground, buildings and their glass, one shadow cascade, the browser's day baked per quarter hour, roads with their paint and worn paths, water with waves, trees with leafy crowns, rocks, and dynamic resolution ([below](#the-engine)). Left out on purpose, with the reasons below: a material table and culling in compute |
-| 4 | VR play for the slice: on foot, the AK5, a car, a tank's sight, the Titan | |
+| 4 | VR play for the slice: on foot, the AK5, a car, a tank's sight, the Titan | **Started**: the headset joins a server and the player is a soldier on foot ([below](#phase-4-on-foot)). Nobody else is drawn yet |
 | 5 | Sound and menus | |
 | 6 | Holding 90 Hz in the busiest place, 30 minutes without throttling | |
 | 7 | Everything else | |
+
+## Phase 4: on foot
+
+With `--server host:port` the app joins a development server through `client-core`'s `Link` and the
+player is a soldier in its game (`crates/quest/src/world.rs`). Without it they fly through the world
+alone, as before.
+
+```sh
+RAGNAROK_WORLD=worlds/umea/world.msgpack RAGNAROK_PORT=8798 RAGNAROK_BIND=0.0.0.0 cargo run --release -p server
+scripts/quest-run.sh --world worlds/umea --at 300,-520 --server <the Mac's address>:8798
+```
+
+- **The server must be reachable and the same.** A development server listens on its own machine
+  alone; `RAGNAROK_BIND=0.0.0.0` lets the headset reach it over the network. It must run the world the
+  script pushed and the rules the app was built with (`welcome` is checked for both), so build both
+  from one checkout. Its certificate is trusted by the hash it serves on the next port up, read anew at
+  each connect, since a development server makes a new one every time it starts.
+- **The floor of the play area is at the soldier's feet.** The predicted soldier's place, blended
+  between ticks, is where the middle of the floor is in the world; the head is wherever it really is
+  over that. Leaning and stepping about move the view and not the soldier.
+- **The left stick walks the way the head faces**, pressed it runs, and X (on the left controller) jumps. The right stick turns
+  the play area in steps of 30°. Inputs are stepped at the server's 60 ticks a second whatever the
+  display's rate, four in a frame at most.
+- **`--one-stick` is for a controller whose left stick is broken**: the right stick walks and runs,
+  the left is not read, and the player turns with their body alone.
+- **`--at` is asked for as the spawn.** The server uses it if it will do (not in water or a building).
+- **The log says how the game stands** once a second: the link, where the soldier is, the round trip,
+  the largest correction and the inputs not yet acknowledged.
+
+Measured on a Quest 3 on Wi-Fi against a server on the Mac (2026-12-06): it was welcomed 0.3 s after
+starting, dropped under the parachute and landed where it asked to. The round trip was 11 to 15 ms,
+corrections under the parachute were under 9 cm and on the ground none, and 5 to 7 inputs waited for
+their acknowledgement. The frame held 90 fps with none repeated, and the CPU's share went from 1.0 to
+1.3 ms with the prediction in it. Walking with the sticks has not been tried by a person yet.
+
+Still to come in this phase: other players and vehicles drawn (models, and the material table with
+them), the hands and the AK5, seats, the ghost and dying, and joining the live server over HTTPS for
+the world's files.
 
 ## Phase 0: the spike
 

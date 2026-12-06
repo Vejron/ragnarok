@@ -43,7 +43,9 @@ fn sweep_asked() -> Option<spike::Sweeping> {
 /// fixes the view, the time of day `debug.ragnarok.time` (0 to 1 from midnight; noon without it), and
 /// the kinds `debug.ragnarok.compare` names (`ground`, `buildings`, `draped`, `water`, `trees`, with
 /// commas between) to leave out every other second, and what `debug.ragnarok.budget` lets a frame cost
-/// on the GPU, milliseconds, before the eyes are drawn smaller.
+/// on the GPU, milliseconds, before the eyes are drawn smaller. `debug.ragnarok.server` (`host:port`)
+/// names a development server to join as a soldier on foot, and `debug.ragnarok.onestick` moves
+/// walking to the right stick and leaves the left unread.
 #[cfg(target_os = "android")]
 fn world_asked(app: &android_activity::AndroidApp) -> Option<world::Options> {
     if property(c"debug.ragnarok.world")? != "1" {
@@ -53,7 +55,10 @@ fn world_asked(app: &android_activity::AndroidApp) -> Option<world::Options> {
         let (x, z) = at.split_once(',')?;
         Some([x.parse().ok()?, z.parse().ok()?])
     });
-    Some(world::Options { dir: app.external_data_path()?.join("world"), at, still: property(c"debug.ragnarok.still").is_some_and(|still| still == "1"), time: property(c"debug.ragnarok.time").and_then(|time| time.parse().ok()).unwrap_or(0.5), compare: property(c"debug.ragnarok.compare").map_or([false; 5], |kinds| ["ground", "buildings", "draped", "water", "trees"].map(|kind| kinds.split(',').any(|named| named == kind))), budget: property(c"debug.ragnarok.budget").and_then(|budget| budget.parse().ok()).unwrap_or(world::BUDGET) })
+    Some(world::Options { dir: app.external_data_path()?.join("world"), at, still: property(c"debug.ragnarok.still").is_some_and(|still| still == "1"), time: property(c"debug.ragnarok.time").and_then(|time| time.parse().ok()).unwrap_or(0.5), compare: property(c"debug.ragnarok.compare").map_or([false; 5], |kinds| ["ground", "buildings", "draped", "water", "trees"].map(|kind| kinds.split(',').any(|named| named == kind))), budget: property(c"debug.ragnarok.budget").and_then(|budget| budget.parse().ok()).unwrap_or(world::BUDGET), server: property(c"debug.ragnarok.server").and_then(|server| {
+        let (host, port) = server.rsplit_once(':')?;
+        Some((host.to_owned(), port.parse().ok()?))
+    }), one_stick: property(c"debug.ragnarok.onestick").is_some_and(|one| one == "1") })
 }
 
 /// Where the Android runtime starts the app: logs go to logcat under the tag `quest`, and the world or

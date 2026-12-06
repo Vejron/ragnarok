@@ -8,7 +8,7 @@
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9]
+#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--server host:port] [--one-stick]
 #                                   build, install, copy the world to the headset and fly through it,
 #                                   drawn by the engine; --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
@@ -17,7 +17,12 @@
 #                                   commas) leaves those out every other second, and the log says
 #                                   which a line is ("full" or "bare"), to measure what they cost;
 #                                   --budget is what a frame may cost on the GPU, ms, before the eyes
-#                                   are drawn smaller (9 without it)
+#                                   are drawn smaller (9 without it); --server is a development
+#                                   server to join as a soldier on foot (started with
+#                                   RAGNAROK_BIND=0.0.0.0 on the same network and the same world),
+#                                   and without it the player flies through the world alone;
+#                                   --one-stick walks with the right stick, leaves the left unread
+#                                   and has the player turn with their body, for a broken left stick
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -47,6 +52,8 @@ STILL=0
 TIME=0.5
 COMPARE=-
 BUDGET=9
+SERVER=-
+ONE_STICK=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) PROFILE=debug ;;
@@ -59,6 +66,8 @@ while [[ $# -gt 0 ]]; do
         --time) TIME="$2"; shift ;;
         --compare) COMPARE="$2"; shift ;;
         --budget) BUDGET="$2"; shift ;;
+        --server) SERVER="$2"; shift ;;
+        --one-stick) ONE_STICK=1 ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
     esac
     shift
@@ -111,6 +120,8 @@ adb shell setprop debug.ragnarok.still "$STILL"
 adb shell setprop debug.ragnarok.time "$TIME"
 adb shell setprop debug.ragnarok.compare "$COMPARE"
 adb shell setprop debug.ragnarok.budget "$BUDGET"
+adb shell setprop debug.ragnarok.server "$SERVER"
+adb shell setprop debug.ragnarok.onestick "$ONE_STICK"
 if [[ -n "$WORLD" ]]; then
     # The world's files, into the app's own directory; only those that changed are copied.
     DEVICE_WORLD=/sdcard/Android/data/com.ragnarok.quest/files/world

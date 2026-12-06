@@ -3290,10 +3290,12 @@ dependencies = [
  "android_logger",
  "anyhow",
  "ash",
+ "client-core",
  "log",
  "naga",
  "openxr",
  "shared",
+ "tokio",
  "vkengine",
 ]
 

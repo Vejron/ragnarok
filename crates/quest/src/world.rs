@@ -1,12 +1,19 @@
 //! A world on the headset, drawn by the engine (`vkengine`, QUEST.md's phase 3): its tiles are read
-//! from the app's own directory, where `scripts/quest-run.sh --world` puts them, and the player flies
-//! through it. Nothing is simulated and no server is joined yet.
+//! from the app's own directory, where `scripts/quest-run.sh --world` puts them. With a server to join
+//! (`--server`) the player is a soldier in its game, on foot (QUEST.md's phase 4): `client-core`
+//! predicts them, and the floor of the play area is at their feet. With none the player flies through
+//! the world alone.
 //!
-//! | Control | Does |
-//! |---|---|
-//! | Left stick | Flies the way the head faces, and sideways |
-//! | Right stick, sideways | Turns in steps of 30° |
-//! | Right stick, up and down | Rises and sinks |
+//! | Control | On foot | Flying |
+//! |---|---|---|
+//! | Left stick | Walks the way the head faces, and sideways | Flies that way |
+//! | Left stick, pressed | Runs | |
+//! | Right stick, sideways | Turns in steps of 30° | The same |
+//! | Right stick, up and down | | Rises and sinks |
+//! | X | Jumps | |
+//!
+//! With `--one-stick` the right stick does what the left does, the left is not read at all, and the
+//! player turns with their body alone: for a controller whose left stick is broken.
 //!
 //! Once a second a line goes to logcat (tag `quest`) with what a frame costs and what it drew.
 
@@ -14,6 +21,9 @@ use crate::xr::{self, FOVEATIONS, NoMap, REFRESH, VIEW_TYPE, foveate, settle};
 use anyhow::{Context, Result, bail};
 use ash::vk::{self, Handle};
 use openxr as oxr;
+use client_core::world::{DirSource, World};
+use client_core::{Intent, Link, Server, Standing};
+use shared::consts::{BUTTON_JUMP, BUTTON_RUN, STAND_CENTRE, TICK_DT, TICK_RATE};
 use shared::world::Manifest;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -50,6 +60,9 @@ const PUSHED: f32 = 0.7;
 /// How high over the ground the floor of the play area starts, metres.
 const START_HEIGHT: f64 = 0.0;
 
+/// Ticks stepped in one frame at most: after a stall the soldier does not run to catch up.
+const MOST_TICKS: u32 = 4;
+
 /// What to show.
 pub struct Options {
     /// The directory holding the world's `world.msgpack` and `tiles/`.
@@ -65,6 +78,12 @@ pub struct Options {
     pub compare: [bool; 5],
     /// What a frame's passes may cost on the GPU before the eyes are drawn smaller, milliseconds.
     pub budget: f32,
+    /// A development server to join, its host and WebTransport port: the player is then a soldier
+    /// in its game. With none they fly through the world alone.
+    pub server: Option<(String, u16)>,
+    /// The right stick walks (pressed, it runs), the left stick is not read, and nothing turns the
+    /// play area: the player turns with their body.
+    pub one_stick: bool,
 }
 
 /// One size the eyes can be drawn at: its swapchain and what the engine draws into it.
@@ -86,6 +105,8 @@ struct Tally {
     repeated: u32,
     /// Times the eyes' size changed.
     resized: u32,
+    /// The largest correction a snapshot made to the predicted soldier, metres.
+    correction: f32,
 }
 
 /// The quaternion of a turn by `angle` radians about +y.
@@ -147,11 +168,18 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     };
 
     let actions = instance.create_action_set("world", "World", 0)?;
-    let fly = actions.create_action::<oxr::Vector2f>("fly", "Fly", &[])?;
+    let fly = actions.create_action::<oxr::Vector2f>("fly", "Walk or fly", &[])?;
     let turn = actions.create_action::<oxr::Vector2f>("turn", "Turn and rise", &[])?;
+    let run = actions.create_action::<bool>("run", "Run", &[])?;
+    let jump = actions.create_action::<bool>("jump", "Jump", &[])?;
     instance.suggest_interaction_profile_bindings(
         instance.string_to_path("/interaction_profiles/oculus/touch_controller")?,
-        &[oxr::Binding::new(&fly, instance.string_to_path("/user/hand/left/input/thumbstick")?), oxr::Binding::new(&turn, instance.string_to_path("/user/hand/right/input/thumbstick")?)],
+        &[
+            oxr::Binding::new(&fly, instance.string_to_path("/user/hand/left/input/thumbstick")?),
+            oxr::Binding::new(&turn, instance.string_to_path("/user/hand/right/input/thumbstick")?),
+            oxr::Binding::new(&run, instance.string_to_path(if options.one_stick { "/user/hand/right/input/thumbstick/click" } else { "/user/hand/left/input/thumbstick/click" })?),
+            oxr::Binding::new(&jump, instance.string_to_path("/user/hand/left/input/x/click")?),
+        ],
     )?;
     session.attach_action_sets(&[&actions])?;
 
@@ -198,7 +226,25 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     let mut stale = 0u32;
     let mut streamer = Streamer::new(&manifest, Box::new(read));
 
+    // The game, if a server is to be joined: its sessions run on a runtime of their own, and the
+    // soldier is predicted in the same world's files.
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     let started = Instant::now();
+    let mut link = match &options.server {
+        Some((host, port)) => {
+            let world = World::open(Box::new(DirSource(options.dir.clone())))?;
+            log::info!("joining {host}:{port}");
+            // Where `--at` starts the player is asked for as their spawn, centimetres; the server
+            // picks one of the world's when that place will not do, or none is asked for.
+            let spawn = options.at.map_or(String::new(), |[x, z]| format!("&spawn={:.0},{:.0}", x * 100.0, z * 100.0));
+            Some(Link::new(world, Server::Development(host.clone(), *port), &format!("name=Quest{spawn}"), runtime.handle().clone(), 0.0))
+        }
+        None => None,
+    };
+    let mut standing = Standing::Connecting;
+    // The time not yet stepped as ticks, seconds, and when the last frame was.
+    let mut unstepped = 0.0f32;
+    let mut last_frame = Instant::now();
     let mut events = oxr::EventDataBuffer::new();
     let mut running = false;
     let mut tally = Tally::default();
@@ -266,7 +312,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
         session.sync_actions(&[(&actions).into()])?;
         let stick = |action: &oxr::Action<oxr::Vector2f>| action.state(&session, oxr::Path::NULL).map_or([0.0, 0.0], |s| [s.current_state.x, s.current_state.y]);
         // From a fixed place nothing moves, whatever a stick lying on the desk says.
-        let (flown, turn_stick) = if options.still { ([0.0; 2], [0.0; 2]) } else { (stick(&fly), stick(&turn)) };
+        let (flown, turn_stick) = match (options.still, options.one_stick) {
+            (true, _) => ([0.0; 2], [0.0; 2]),
+            (false, true) => (stick(&turn), [0.0; 2]),
+            (false, false) => (stick(&fly), stick(&turn)),
+        };
         if turn_stick[0].abs() > PUSHED && !turning {
             yaw -= TURN * turn_stick[0].signum();
         }
@@ -280,10 +330,41 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
         let ahead = maths::rotate(pose(0).0, [0.0, 0.0, -1.0]);
         let length = ahead[0].hypot(ahead[2]).max(1e-3);
         let (ax, az) = (ahead[0] / length, ahead[2] / length);
-        floor[0] += f64::from((ax * flown[1] - az * flown[0]) * FLY * seconds);
-        floor[2] += f64::from((az * flown[1] + ax * flown[0]) * FLY * seconds);
-        if turn_stick[1].abs() > 0.3 {
-            floor[1] += f64::from(turn_stick[1] * RISE * seconds);
+        let mut waves = started.elapsed().as_secs_f32() % WAVES_LOOP;
+        if let Some(link) = &mut link {
+            // On foot: the soldier walks the way the head faces, a tick at a time, and the floor of the
+            // play area goes with their feet.
+            let now = started.elapsed().as_secs_f64();
+            let elapsed = last_frame.elapsed().as_secs_f32();
+            last_frame = Instant::now();
+            let now_standing = link.pump(now).clone();
+            if now_standing != standing {
+                log::info!("link: {now_standing:?}");
+                standing = now_standing;
+            }
+            let pressed = |action: &oxr::Action<bool>| !options.still && action.state(&session, oxr::Path::NULL).is_ok_and(|s| s.current_state);
+            let buttons = if pressed(&run) { BUTTON_RUN } else { 0 } | if pressed(&jump) { BUTTON_JUMP } else { 0 };
+            // Yaw 0 faces -z, and turns to the left as it grows.
+            let intent = Intent { strafe: flown[0], forward: flown[1], yaw: (-ax).atan2(-az), pitch: ahead[1].clamp(-1.0, 1.0).asin(), buttons, ..Intent::default() };
+            unstepped = (unstepped + elapsed).min(MOST_TICKS as f32 * TICK_DT);
+            while unstepped >= TICK_DT {
+                unstepped -= TICK_DT;
+                link.tick(intent, now);
+            }
+            if link.client.own.is_some() {
+                let [x, y, z] = link.client.predictor.render_position(unstepped / TICK_DT, elapsed);
+                floor = [f64::from(x), f64::from(y - STAND_CENTRE), f64::from(z)];
+            }
+            if link.client.clock.synced() {
+                waves = (link.client.clock.tick_at(now) / f64::from(TICK_RATE) % f64::from(WAVES_LOOP)) as f32;
+            }
+            tally.correction = tally.correction.max(link.client.predictor.last_correction);
+        } else {
+            floor[0] += f64::from((ax * flown[1] - az * flown[0]) * FLY * seconds);
+            floor[2] += f64::from((az * flown[1] + ax * flown[0]) * FLY * seconds);
+            if turn_stick[1].abs() > 0.3 {
+                floor[1] += f64::from(turn_stick[1] * RISE * seconds);
+            }
         }
 
         streamer.update(&mut engine, floor[0], floor[2])?;
@@ -295,7 +376,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                 Eye { position, orientation, left: fov.angle_left.tan(), right: fov.angle_right.tan(), up: fov.angle_up.tan(), down: fov.angle_down.tan() }
             }),
             light: Light::at(options.time, grid.season()),
-            waves: started.elapsed().as_secs_f32() % WAVES_LOOP,
+            waves,
         };
         let mut drawn_at = resolution.rung();
         unsafe {
@@ -362,6 +443,15 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                 streamer.pending(),
                 (vertices as f32 * 20.0 + indices as f32 * 4.0) / 1e6,
             );
+            if let Some(link) = &link {
+                let [x, y, z] = link.client.predictor.state.position;
+                log::info!(
+                    "{standing:?} | soldier at {x:.1}, {y:.1}, {z:.1} | round trip {} | largest correction {:.3} m | {} inputs unacknowledged",
+                    link.client.rtt.rtt.map_or("unknown".into(), |rtt| format!("{:.0} ms", rtt * 1000.0)),
+                    tally.correction,
+                    link.client.predictor.pending(),
+                );
+            }
             if comparing {
                 engine.hidden = if engine.hidden == options.compare { [false; 5] } else { options.compare };
             }
@@ -383,7 +473,13 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             device.destroy_image_view(view, None);
         }
     }
-    drop((streamer, stage, actions, fly, turn, frame_stream, frame_wait, session));
+    if let Some(link) = &mut link {
+        link.quit();
+        // The byes go out before the runtime is dropped.
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    drop((link, runtime));
+    drop((streamer, stage, actions, fly, turn, run, jump, frame_stream, frame_wait, session));
     unsafe {
         engine.destroy();
         device.destroy_device(None);

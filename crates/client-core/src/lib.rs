@@ -27,4 +27,4 @@ pub mod world;
 
 pub use client::{Client, Intent};
 pub use link::{Link, Standing};
-pub use session::{Endpoint, Session};
+pub use session::{Endpoint, Server, Session};

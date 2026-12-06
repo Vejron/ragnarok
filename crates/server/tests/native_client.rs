@@ -4,7 +4,7 @@
 
 use client_core::client::Status;
 use client_core::world::{DirSource, World};
-use client_core::{Endpoint, Intent, Link, Standing};
+use client_core::{Endpoint, Intent, Link, Server as Joined, Standing};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -37,18 +37,12 @@ fn start_server(port: u16) -> Server {
     Server(child)
 }
 
-/// A dev server's endpoint, once it answers: it loads the world first.
-async fn endpoint(port: u16) -> Endpoint {
+/// Waits for a dev server to answer: it loads the world first.
+async fn listening(port: u16) {
     let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        match Endpoint::local(port).await {
-            Ok(endpoint) => return endpoint,
-            Err(error) if Instant::now() < deadline => {
-                let _ = error;
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
-            Err(error) => panic!("the server never answered: {error:#}"),
-        }
+    while let Err(error) = Endpoint::local(port).await {
+        assert!(Instant::now() < deadline, "the server never answered: {error:#}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
 }
 
@@ -56,7 +50,7 @@ async fn endpoint(port: u16) -> Endpoint {
 async fn a_native_client_drops_in_lands_walks_and_its_prediction_agrees_with_the_server() {
     let port = port(0);
     let _server = start_server(port);
-    let endpoint = endpoint(port).await;
+    listening(port).await;
     // It asks for a spawn on the street along x = 0, which runs the way it then walks. Left to the
     // server, the spawn is any of the world's, and from one on a street along z = 0 the walk ahead
     // ends at the block's wall, 7 m on.
@@ -64,7 +58,7 @@ async fn a_native_client_drops_in_lands_walks_and_its_prediction_agrees_with_the
 
     let started = Instant::now();
     let seconds = || started.elapsed().as_secs_f64();
-    let mut link = Link::new(world, endpoint, "name=Native&spawn=0,2000", Handle::current(), seconds());
+    let mut link = Link::new(world, Joined::Development("127.0.0.1".into(), port), "name=Native&spawn=0,2000", Handle::current(), seconds());
     let tick = Duration::from_secs_f64(1.0 / f64::from(shared::consts::TICK_RATE));
     // A new player drops in under a parachute from `SPAWN_ALTITUDE`, then lands and walks ahead for
     // a few seconds.
@@ -125,12 +119,12 @@ async fn a_native_client_drops_in_lands_walks_and_its_prediction_agrees_with_the
 async fn a_native_client_whose_session_drops_connects_again_and_is_welcomed_afresh() {
     let port = port(4);
     let _server = start_server(port);
-    let endpoint = endpoint(port).await;
+    listening(port).await;
     let world = World::open(Box::new(DirSource(root().join("fixtures/world")))).expect("the fixture world");
 
     let started = Instant::now();
     let seconds = || started.elapsed().as_secs_f64();
-    let mut link = Link::new(world, endpoint, "name=Dropped", Handle::current(), seconds());
+    let mut link = Link::new(world, Joined::Development("127.0.0.1".into(), port), "name=Dropped", Handle::current(), seconds());
     let tick = Duration::from_secs_f64(1.0 / f64::from(shared::consts::TICK_RATE));
     // The session is closed under the client a second into the game, as a network that went away
     // would close it.

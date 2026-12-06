@@ -112,6 +112,12 @@ fn add_test_tanks(game: &mut game::Game) {
     }
 }
 
+/// The address the development server listens on: this machine alone, or `RAGNAROK_BIND` (`0.0.0.0`
+/// for every interface), which lets a headset on the same network join it ([QUEST.md](../../../docs/QUEST.md)).
+fn dev_address() -> Result<std::net::IpAddr> {
+    env("RAGNAROK_BIND").map_or(Ok(std::net::Ipv4Addr::LOCALHOST.into()), |address| address.parse().with_context(|| format!("RAGNAROK_BIND={address}")))
+}
+
 /// The development server's WebTransport port, its certificate hash served on the next one up:
 /// `RAGNAROK_PORT`, else 8698, which Vite's proxy expects. A test runs its own server on another.
 fn dev_port() -> Result<u16> {
@@ -295,10 +301,11 @@ async fn main() -> Result<()> {
         let (config, hash) = tls::local_certificate()?;
         router = router.push(Router::with_path("certificate-hash").get(hash));
         let port = dev_port()?;
-        tracing::info!("dev server: WebTransport on https://127.0.0.1:{port}/transport, cert hash on :{}", port + 1);
-        let listener = QuinnListener::new(config.clone(), ("127.0.0.1", port))
-            .join(TcpListener::new(("127.0.0.1", port)).rustls(config))
-            .join(TcpListener::new(("127.0.0.1", port + 1)))
+        let address = dev_address()?;
+        tracing::info!("dev server: WebTransport on https://{address}:{port}/transport, cert hash on :{}", port + 1);
+        let listener = QuinnListener::new(config.clone(), (address, port))
+            .join(TcpListener::new((address, port)).rustls(config))
+            .join(TcpListener::new((address, port + 1)))
             .bind()
             .await;
         Server::new(listener).serve(router).await;

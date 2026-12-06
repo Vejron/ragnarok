@@ -39,18 +39,47 @@ impl Endpoint {
         Self { url: format!("https://{host}/transport"), certificate_hash: None }
     }
 
-    /// A development server on this machine, WebTransport on `port`: its certificate's hash is read
-    /// from `port + 1`'s `/certificate-hash`, as Vite's proxy does for the browser.
+    /// A development server on this machine, WebTransport on `port`.
     pub async fn local(port: u16) -> Result<Self> {
-        let hash = local_certificate_hash(port + 1).await?;
-        Ok(Self { url: format!("https://127.0.0.1:{port}/transport"), certificate_hash: Some(hash) })
+        Self::development("127.0.0.1", port).await
+    }
+
+    /// A development server at `host`, WebTransport on `port`: its certificate's hash is read from
+    /// `port + 1`'s `/certificate-hash`, as Vite's proxy does for the browser, and trusted as it is,
+    /// so this is for a server on one's own network.
+    pub async fn development(host: &str, port: u16) -> Result<Self> {
+        let hash = certificate_hash(host, port + 1).await?;
+        Ok(Self { url: format!("https://{host}:{port}/transport"), certificate_hash: Some(hash) })
+    }
+}
+
+/// Which server to join. A `Link` works out the endpoint from it each time it connects, since a
+/// development server makes a new certificate every time it starts.
+#[derive(Clone, Debug)]
+pub enum Server {
+    /// A server with a real certificate, by its host name.
+    Production(String),
+    /// A development server on one's own machine or network: its host and WebTransport port.
+    Development(String, u16),
+}
+
+impl Server {
+    /// # Errors
+    ///
+    /// Fails if a development server's certificate hash cannot be read.
+    pub async fn endpoint(&self) -> Result<Endpoint> {
+        match self {
+            Server::Production(host) => Ok(Endpoint::production(host)),
+            Server::Development(host, port) => Endpoint::development(host, *port).await,
+        }
     }
 }
 
 /// Reads a development server's certificate hash, a JSON array of 32 numbers, over plain HTTP.
-async fn local_certificate_hash(port: u16) -> Result<[u8; 32]> {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.with_context(|| format!("connecting to the certificate hash on :{port}"))?;
-    stream.write_all(b"GET /certificate-hash HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").await?;
+async fn certificate_hash(host: &str, port: u16) -> Result<[u8; 32]> {
+    let connecting = TcpStream::connect((host, port));
+    let mut stream = tokio::time::timeout(CONNECT_TIMEOUT, connecting).await.context("the certificate hash timed out")?.with_context(|| format!("connecting to the certificate hash on {host}:{port}"))?;
+    stream.write_all(format!("GET /certificate-hash HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes()).await?;
     let mut response = String::new();
     stream.read_to_string(&mut response).await?;
     let body = response.split_once("\r\n\r\n").map(|(_, body)| body).ok_or_else(|| anyhow!("no body in the certificate hash's response"))?;

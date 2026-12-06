@@ -6,7 +6,7 @@
 use crate::backoff::Backoff;
 use crate::client::{Client, Intent, Status};
 use crate::health::Trouble;
-use crate::session::{Endpoint, Session};
+use crate::session::{Server, Session};
 use crate::world::World;
 use anyhow::Result;
 use shared::consts::{BYE_LEAVING, BYE_REJOINING, WHY_NONE, WHY_SILENT};
@@ -39,7 +39,7 @@ enum Attempt {
 
 pub struct Link {
     pub client: Client,
-    endpoint: Endpoint,
+    server: Server,
     /// The player's profile, as the URL's query (`name=…&color=…`).
     query: String,
     runtime: Handle,
@@ -52,10 +52,10 @@ pub struct Link {
 
 impl Link {
     /// A link that connects at its first `pump`. `runtime` carries the sessions.
-    pub fn new(world: World, endpoint: Endpoint, query: &str, runtime: Handle, now: f64) -> Self {
+    pub fn new(world: World, server: Server, query: &str, runtime: Handle, now: f64) -> Self {
         Self {
             client: Client::new(world, now),
-            endpoint,
+            server,
             query: query.to_owned(),
             runtime,
             backoff: Backoff::default(),
@@ -80,9 +80,13 @@ impl Link {
             Attempt::Waiting(until) => {
                 if now >= *until {
                     let (sender, receiver) = oneshot::channel();
-                    let (endpoint, query) = (self.endpoint.clone(), self.query.clone());
+                    let (server, query) = (self.server.clone(), self.query.clone());
                     self.runtime.spawn(async move {
-                        let _ = sender.send(Session::connect(&endpoint, &query).await);
+                        let session = match server.endpoint().await {
+                            Ok(endpoint) => Session::connect(&endpoint, &query).await,
+                            Err(error) => Err(error),
+                        };
+                        let _ = sender.send(session);
                     });
                     self.attempt = Attempt::Dialling(receiver);
                 }

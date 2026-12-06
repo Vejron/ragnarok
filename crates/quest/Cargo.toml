@@ -14,6 +14,8 @@ ash = "0.38"
 log = "0.4"
 vkengine = { path = "../vkengine" }
 shared.workspace = true
+client-core = { path = "../client-core" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
 # The OpenXR loader is opened at run time on every target: the APK carries `libopenxr_loader.so`.
 openxr = { version = "0.22", default-features = false, features = ["loaded"] }
 
