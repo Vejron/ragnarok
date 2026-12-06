@@ -8,6 +8,7 @@
 //! - `clock`: the server's tick as it arrives, the interpolation delay, and the round trip.
 //! - `health`: whether the session is dead or out of step, and what to do about it.
 //! - `backoff`: delays between reconnects.
+//! - `link`: a client kept in a game, connecting again when its session dies or falls out of step.
 //! - `predict`: the local soldier, stepped ahead of the server and put right by each snapshot.
 //! - `world`: the world's manifest and tiles, read from a directory, into the predicting physics.
 //! - `client`: all of it together, as one game session a frame loop drives.
@@ -17,6 +18,7 @@ pub mod client;
 pub mod clock;
 pub mod frames;
 pub mod health;
+pub mod link;
 pub mod messages;
 pub mod predict;
 pub mod replica;
@@ -24,4 +26,5 @@ pub mod session;
 pub mod world;
 
 pub use client::{Client, Intent};
+pub use link::{Link, Standing};
 pub use session::{Endpoint, Session};

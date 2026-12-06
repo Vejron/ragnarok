@@ -56,9 +56,9 @@ Titan, against a real server, at 90 Hz.
 | Phase | What | State |
 |---|---|---|
 | 0 | A spike on the headset: `ash` + OpenXR, multiview, MSAA resolved in the tile, foveation, Space Warp, measured with OVR Metrics | **Runs** on a Quest 3, foveated, at 90 Hz, with Space Warp measured (below) |
-| 1 | `client-core`: the session, replica, clock, health and prediction on foot, natively | **Built**; the reconnect loop and a rules hash for `welcome` are still to do |
+| 1 | `client-core`: the session, replica, clock, health and prediction on foot, natively | **Built**, with the reconnect loop and the rules hash `welcome` names |
 | 2 | `worldmesh`: the tile meshing in Rust, shared with the browser through WASM | **Done for the tile worker but the painted cover**: everything `prepareTile` makes is Rust in both clients (below): the terrain mesh and relief map, the ribbons, the water, the buildings whole and hurt, the fences and power lines, and the ground's rasters. The painted cover stays a canvas in the browser. What the main thread places from those (trees, rocks, the grass's and the forest floor's chunks, the gardens' plants) comes with the engine, in phase 3 |
-| 3 | The Vulkan engine, on a desktop (MoltenVK) and then on the headset | **Begun**: the arena, culled indirect draws, the ground, buildings, one shadow cascade and the browser's day baked per quarter hour run on both ([below](#the-engine)). Still to do: the material table, roads, water, trees and glass, culling in compute, dynamic resolution |
+| 3 | The Vulkan engine, on a desktop (MoltenVK) and then on the headset | **Built** and measured on the headset: the arena, culled indirect draws, the ground, buildings and their glass, one shadow cascade, the browser's day baked per quarter hour, roads with their paint and worn paths, water with waves, trees with leafy crowns, rocks, and dynamic resolution ([below](#the-engine)). Left out on purpose, with the reasons below: a material table and culling in compute |
 | 4 | VR play for the slice: on foot, the AK5, a car, a tank's sight, the Titan | |
 | 5 | Sound and menus | |
 | 6 | Holding 90 Hz in the busiest place, 30 minutes without throttling | |
@@ -238,6 +238,7 @@ The browser's `client/src/net` and the soldier's prediction, in Rust on `shared`
 | `clock` | The server's tick as it arrives, the interpolation delay, the round trip | `net/clock.ts` |
 | `health` | Whether the session is dead or out of step | `net/health.ts` |
 | `backoff` | Delays between reconnects | `net/backoff.ts` |
+| `link` | A client kept in a game: it connects, and connects again when the session dies or falls out of step | `game.ts` (`checkHealth`, `onDisconnect`) |
 | `predict` | The soldier stepped ahead and put right, the correction drawn away | `sim/predict.ts` |
 | `world` | The manifest and the tiles round the player in the predicting physics, what the server says is gone kept for tiles streamed in later | `sim/motor.ts`, `stream.ts` |
 | `client` | All of it as one session a frame loop drives: `tick` each tick, `pump` each frame | `game.ts` |
@@ -251,15 +252,32 @@ The browser's `client/src/net` and the soldier's prediction, in Rust on `shared`
   will be the server's files over HTTPS.
 - **The server lets in a session with no `Origin`.** Only a browser sends one, and the check is there to
   keep other sites' pages out (`Transport::origin_allowed`).
-- **`welcome.build` is not checked.** It is the hash of the browser build the server hands out. A
-  native client needs a hash of the rules instead (the tables, the protocol version and `sim`), which
-  both clients would check. That is still to do.
+- **`welcome.rules` is checked, not `welcome.build`.** `build` is the hash of the browser build the
+  server hands out, which says nothing to a native client. `rules` is `sim::RULES`: a hash, made when
+  `sim` is built (`crates/sim/build.rs`), of the source of `shared` and `sim` without their test files,
+  and of the versions of `rapier3d`, `parry3d` and `nalgebra` in `Cargo.lock`. A client built from
+  other rules than the server's would predict against them and be corrected all the time, so it stops
+  (`Status::Outdated`), as it does for another protocol or world. It is strict: a comment changed in
+  `shared` is other rules, so the headset's app is built from the commit the server runs. The browser
+  does not check it: its `build` covers the same and more.
+- **A `Link` keeps the client in a game.** The frame loop calls its `pump` and `tick` and never waits:
+  connecting runs on the tokio runtime. A session that closes, goes silent or falls out of step
+  (`health`) is left with a `bye` that says why, everything it said is forgotten (the replica, the
+  clock, the vehicles in the physics, what was destroyed and carved, with the tiles that lost it), and
+  it connects again after the backoff's wait: about 1 s the first time, doubling to 30 s, starting
+  over once it is welcomed. The soldier stays where they were until the new session's first snapshot.
+  It stops for good when the server runs other rules, another protocol or another world, or when
+  rejoining three times in three minutes has not put it right. `Link::standing` says which, for the
+  player to be told.
+- **The browser's `reseed` is not here.** Its health first starts a driver's prediction afresh before
+  it rejoins. The native client predicts no vehicle yet, so that comes with driving, in phase 4.
 
 ### The test
 
 `crates/server/tests/native_client.rs` starts the server binary on the fixture world, on a port of
 its own (`RAGNAROK_PORT`; the certificate hash is on the next port up). A `client-core` client joins it
-with the dev certificate pinned by hash. It drifts down under the parachute every new player gets, lands
+through a `Link`, with the dev certificate pinned by hash, asking for a spawn on a street that runs the
+way it then walks. It drifts down under the parachute every new player gets, lands
 and walks ahead for 4 s, and the test checks:
 
 - it is welcomed and its pings come back;
@@ -267,7 +285,10 @@ and walks ahead for 4 s, and the test checks:
 - the median correction each snapshot makes is under 5 cm, both gliding and walking. It measures
   3 to 5 mm.
 
-It takes about 25 s, most of it the parachute.
+A second test closes the session under the client a second into the game, and checks that it says it
+is reconnecting, is welcomed again as a new player and has its snapshots rebuilt.
+
+They take about 25 s, most of it the parachute.
 
 ```sh
 cargo test -p server --test native_client -- --nocapture
@@ -364,32 +385,99 @@ picked up.
 | `engine.rs` | The frame: the meshes, culling, the ground's texture, recording and timing |
 | `world.rs` | Streaming a world: a worker thread makes the tiles around the eyes with `worldmesh` and the engine takes them as they come |
 | `light/` | The light at a time of day: the sun or the moon, the sky's fill, the sky itself and the exposure, read from the browser's day baked into `table.generated.rs` and `sky.generated.bin` |
-| `shaders/world.wgsl` | Every shader: the ground, buildings, the shadow map's casters and the sky |
+| `trees.rs` | Each kind of tree's shape and each rock's at three levels of detail: leafy crowns and tiered spruces near, the browser's plain shapes further off |
+| `resolution.rs` | Dynamic resolution: which of a ladder of eye sizes a frame is drawn at, from what the GPU spent on the frames before |
+| `shaders/world.wgsl` | Every shader: the ground, what is draped on it, buildings, trees, water, the shadow map's casters and the sky |
 
 **A frame** is two passes in one command buffer. The shadow map first: one 2048² 16-bit cascade
-96 m around the eyes, snapped to its texels so it does not crawl. Then both eyes: buildings, the
-ground, and the sky as one triangle at the far end of depth. Depth is reversed and endless, as in the
+96 m around the eyes, snapped to its texels so it does not crawl. Then both eyes: buildings, trees, the
+ground, what is draped on it, the sky as one triangle at the far end of depth, and then the water and the windows' glass, blended over it all. Depth is reversed and endless, as in the
 browser. The fragment shaders light, haze and tone map (the browser's neutral curve) and write sRGB.
 
 **Culling is on the CPU, drawing is indirect.** Each frame every mesh's ball is tested against both
-eyes' planes and the shadow's box, and what passes goes into three lists (ground, buildings, casters)
-of `VkDrawIndexedIndirectCommand`, each drawn with one call. A draw's place (its tile's corner from the
+eyes' planes and the shadow's box, and what passes goes into eight lists (ground, buildings, draped, water, glass, casters, trees and the
+trees that cast) of `VkDrawIndexedIndirectCommand`, each drawn with one call and, but for the water and the glass, nearest first. A draw's place (its tile's corner from the
 frame's origin, the layer of its ground texture) is a row of a storage buffer, read by
 `instance_index`. The frame's origin is the eyes' place in the world as `f64`, so the shaders only see
-small numbers. With some 50 meshes this is 0.7 ms with everything else on the thread. Compute culling waits until there is something to cull by the thousand.
+small numbers. With some 70 meshes and 400 groves this is 1 ms with everything else on the thread.
+
+**Culling is not moved to compute.** There are tens of meshes and hundreds of groves to cull, not
+thousands, and the whole thread's frame is 1 ms. A compute pass would also have to write the draws'
+counts on the GPU, which means `vkCmdDrawIndexedIndirectCount` and a list with every possible draw
+in it, and long indirect lists are the one thing measured dear on this GPU (below). It would be
+built if trees were culled one by one, and nothing asks for that yet.
 
 **The ground** is `worldmesh`'s terrain mesh at its three levels of detail, drawn to 1200 m. The
 levels change much nearer than the browser's 150 m and 320 m: within 30 m of a tile the ground is
 true to 4 cm, within 120 m to 15 cm, and past that to half a metre. At the browser's distances the
 ground was over half the frame's triangles; from the same place it went from 280,000 to 165,000, and
 what the shadow map draws from 240,000 to 134,000. Its colour comes from one texture array, a layer a tile and a
-texel a cell: the cover's colour, and in alpha the relief tone `worldmesh::relief` gives. Water and
-snow are flat colours for now.
+texel a cell: the cover's colour, and in alpha the relief tone `worldmesh::relief` gives. Snow is a flat
+colour, and so is water further off than its surface is drawn.
 
 **Buildings** are drawn to 700 m, each tile's as one mesh, and in two makes. Within 100 m they are
 whole: windows, frames and the rooms behind them. Further off, and in the shadow map at any distance,
 they are shells: the walls and roof in the look's two colours. Before the shells, the windows of
 Umeå's centre were 800,000 triangles that nobody could see, and most of the frame.
+
+**Roads, car parks, rails and ski tracks** are `worldmesh`'s ribbons, drawn within 300 m of a tile,
+all of a tile's layers as one mesh. The browser lays a cross-section every metre so a road follows
+the ground's bumps; that was 169,000 triangles from the test view. `Draped::step` now sets the
+spacing, the browser passes 1 m and the engine 4 m, which is 23,000. Each layer's place in the order
+they lie in (`Ribbon::offset`) goes in the fourth byte of the vertex's normal, and the vertex shader
+draws the layer nearer by that share of its distance, in place of the browser's depth bias for each
+material. Each vertex has its layer's colour and the ground's tone.
+
+- **The lines on asphalt are triangles.** The browser works the paint out in every pixel of a road
+  from four numbers a vertex. Here `paint_of` cuts each of an asphalt ribbon's triangles down to
+  what of it lies in a line (`painted_lines`: the edge lines, the centre line and the lane lines,
+  whole or broken, from the same packed profile) and lays the pieces over the road, one step nearer
+  in the order. It costs no pixel anything and a few thousand triangles. Nothing is painted across
+  a junction. The asphalt's patches, cracks and crumbling edge are not drawn.
+- **A worn path's edge is ragged.** The fragment shader eats into the edge with two reads of the
+  browser's own noise and fades the earth to green before it ends (`wornLook`, without its stones
+  and damp patches). How far a vertex is from the middle is in its colour's alpha, and how ragged
+  the layer is in two bits beside its order, so the vertex stays 20 bytes. The shader discards, for
+  every ribbon, so ribbons are drawn after the ground.
+
+**Water is flat, and its waves are in its light.** Its surface is drawn within 500 m of a tile, after the sky, blended over what
+is under it: a mirror of the baked sky by the angle it is seen at (Schlick), over the water's own
+colour, clear in the shallows and thinning to nothing at the shore. The fragment shader tilts the
+mirror by the slopes of the five swells the boats ride (`shared::waves::SWELLS`, the two long ones at
+a third, as a lake's short reach leaves them) and of three ripples of chop that fade out by 110 m,
+and the sun glints off it. The surface itself does not rise and fall: a boat will sit on waves the
+water round it only shades. `worldmesh::water` cuts the
+surface every 1.5 m for the waves to bend, 153,000 triangles from the test view. The engine has no
+waves that move it, so it makes its own surface (`surface_of`): a quad for each cell of the ground at the shore,
+and one quad for a whole stretch of deep, level water, 17,000 triangles. The sky is read in the
+fragment shader: read at the vertices, a quad a lake wide showed as streaks. Streams are
+`worldmesh`'s ribbons as they are. Water takes no shadow and has no foam or current, and nothing is drawn differently from under it. A winter world's frozen water stays the ground's ice.
+
+**Trees** are instanced, within 500 m of a tile. The tile lists every tree (116,000 in Umeå, at most
+1,300 a tile): its place, height, crown and kind. Each kind's shape is in the arena once at three
+levels (`trees.rs`). Within 30 m a broadleaf's crown is lumpy clumps of leaves round a dark core
+(the browser's leafy crown without its tufts, hanging strands and limbs, 500 to 2,100 triangles a
+tree) and a spruce is six tiers of drooping boughs (522). To 120 m they are the browser's plain
+shapes, 20-triangle crowns and 5-sided cones, and past that one 12-triangle crown or one cone, which
+is also what casts the shadow. **Rocks** are among the tile's trees and are drawn the same way: a
+ball cut by a few planes as `rocks.ts` cuts it, five carvings, 320, 80 and 20 triangles, a quarter
+of it under the ground. They have no moss, lichen or wet line. A tree is 32 bytes in a storage buffer: its place in the world as floats (the
+frame's origin goes to the shader as floats and what they leave out, so nothing is lost), its turn
+about the trunk, its size and a tint. A tile's trees of one kind in one 64 m square are a grove, which
+is culled and given its level as one.
+
+- **Hundreds of draws are dear, triangles are cheap.** With a draw for each grove, 56,000 triangles
+  of trees in 370 draws cost 5 ms and took the frame to 70 a second. With one grove a tile, 213,000
+  triangles in 60 draws cost 1.1 ms. Sorting the draws nearest first changed nothing. Now each frame writes the trees to draw into an `order` buffer, kind
+  by kind and level by level, and all the trees of a kind at a level are one draw: at most 27 for
+  the eyes and 9 for the shadow map. The same 56,000 triangles then cost 0.4 ms.
+- **A tree casts by its far side** (the shadow pipeline culls front faces), so the side towards the
+  sun, which is not the same shape at every level, never shades itself.
+- Not built: bark, wind, and the fade between levels (a grove changes level at once, and at 30 m
+  that is from clumps to a ball). Disc golf baskets, which the tile lists among its trees, are not
+  drawn. A winter world's trees are as summer's.
+- A grove takes its level as one, but a grove that reaches within 30 m gives each of its trees the
+  near or the next level by the tree's own distance (measured below).
 
 **The day is the browser's, baked.** The engine has no atmosphere. A spec in the client
 (`quest-sky.spec.ts`) runs the browser's own day and night (`daynight.ts`, the soft look's palette and
@@ -415,8 +503,24 @@ writes them again.
   by at most the browser's 1.6. It does not open up in a dark forest.
 - The sun's disc and glare are the browser's. The moon is a plain disc, and there are no stars or clouds.
 
-**There is no material table yet.** Everything drawn so far carries its colour in its vertices or in
-the ground's array, so nothing would read one. It comes with the first textured model.
+**Glass** is `worldmesh`'s own mesh of the windows' panes, drawn with the whole buildings within
+100 m, after the water: a tinted sheet lit as any surface, seen through by as much as it is clear,
+with the curtains some windows have. After dark the lamps behind some of them come on (as the sun
+goes under, `frame.disc.w`) and a lit pane is as solid as it is bright. As in the browser it mirrors
+nothing. Broken panes come with the game, in phase 4.
+
+**Dynamic resolution** is a ladder of three swapchains, 0.9, 1.05 and 1.2 of the recommended eyes,
+each with its own foveation. A foveation map lies over a whole image, so drawing into a part of one
+would put the sharp middle off centre; hence a swapchain a size. `resolution.rs` keeps a running
+mean of the GPU's time for a frame and steps down a rung when it is over the budget (9 ms of the
+11.1), and up when the frame would fit a larger rung with a fifth to spare, never twice within 45
+frames. `--budget <ms>` sets the budget, so a low one shows the steps.
+
+**There is no material table.** Everything drawn carries its colour in its vertices or in the
+ground's array, and the few things a material would say (how ragged, which lamp, how deep) fit the
+spare bytes of the 20-byte vertex, so a table would have nothing to hold and every vertex would pay
+for an index into it. It comes with the first textured model, the soldier or a vehicle in phase 4,
+together with the bindless textures it would point at.
 
 ### On the desktop
 
@@ -450,7 +554,7 @@ scripts/quest-run.sh --world worlds/umea --at 300,-520 --still   # measure it, h
 changed, after the first time) and starts the app in the world at `--at`, at 1.2× the recommended eyes
 with high foveation. The left stick flies the way the head faces, the right turns in 30° steps and
 rises or sinks. `--still` fixes the view, level and 1.6 m up, and ignores the sticks, so two runs
-draw the same thing. `--time` is the time of day, as for `shot`. The log says once a second what a frame cost.
+draw the same thing. `--time` is the time of day, as for `shot`. `--compare trees` (or `ground`, `buildings`, `draped`, `water`, several with commas) leaves those out every other second, to measure them. `--budget 6` lets a frame cost 6 ms on the GPU before the eyes are drawn smaller (9 without it). The log says once a second what a frame cost.
 
 Umeå's centre from 300, -520, fixed view, 2016×2112 an eye, high foveation, 90 Hz with no frame
 repeated (2026-12-05):
@@ -470,6 +574,55 @@ measures 4.9 ms on the GPU (shadow map 0.45, eyes 4.5) at 90 frames a second, wi
 through both eyes (166,000 ground) and 133,000 in the shadow map, and 0.85 ms on the CPU. Dusk
 (`--time 0.74`) measures the same, with 156,000 triangles in the shadow map as the low sun's map
 reaches more buildings. The frame time held within 0.05 ms from second to second in both runs.
+
+**With roads and water** the same view holds 90 frames a second with none repeated, at 398,000
+triangles (draped 24,000, water 19,000), and they cost 0.3 ms. That is from `--compare draped,water`, which leaves
+them out every other second and says in the log which a line is: over a minute, 6.23 ms without and
+6.56 ms with. The split between the two passes is not to be trusted at this size (the shadow map read
+0.4 ms less with them, though it draws the same): on a tiled GPU the passes' timestamps are not where
+the work is. Add the two.
+
+- **Compare in one run, never between runs.** That run's 6.2 ms is the view that measured 4.9 ms an
+  hour before, unchanged, and a run in between wandered from 5.0 to 8.0 ms in twenty seconds: the GPU's
+  clock moves under the sustained level, as the spike found.
+- From under the river's surface at 600, -940, with blended water over the whole of both eyes, a
+  frame is a steady 4.4 ms (139,000 triangles), so the water's blending and its read of the sky are
+  affordable over a full view.
+
+**With roads, water and trees**, everything so far, the same view is 6.8 ms at 90 frames a second with
+none repeated: 454,000 triangles (56,000 of them trees) in 70 draws, against 5.0 ms for the ground and
+buildings alone in the same run (`--compare trees,draped,water`). That leaves 4.3 ms of the frame.
+
+**With everything in phase 3** (leafy crowns and tiered spruces, rocks, the roads' paint and worn
+edges, glass, waves) the same view is 7.6 ms at 90 frames a second with none repeated: 500,000
+triangles in 77 draws, against 5.8 ms for the ground and buildings alone in the same run. One at a
+time (`--compare`, each its own run): trees 1.2 ms, the buildings with their glass 1.35 ms, what is
+draped 0.25 ms, water 0.1 ms. That leaves 3.5 ms of the frame.
+
+- **A near level of detail is chosen tree by tree.** With a whole grove taking the leafy level at
+  once, a 64 m square of thousand-triangle crowns round the player, the trees cost 2.1 ms. With each
+  tree of a near grove choosing by its own distance they cost 1.2 ms, which is what all-plain trees
+  measured in the next run (1.0 to 1.45 ms): the leafy crowns within 30 m cost nothing that can be told
+  from one run's drift to the next.
+- **Dynamic resolution steps, and smaller eyes save less than their pixels.** With `--budget 5` the
+  eyes went from 2016×2112 down to 1512×1584 with no frame repeated, and the frame from 7.6 to
+  6.2 ms: 44 % fewer pixels for 18 % less time. Most of this frame is triangles and fixed cost, so
+  the ladder is a safety net here, as Space Warp is, and not the way to buy time.
+- **The system holds a launch back while one of its dialogs is open** ("Launch is blocked because: a
+  Reprojected OS dialog is currently showing" in `adb logcat`), with nothing in the app's own log,
+  and ends a session that has started when one opens.
+
+- **Measure inside the boundary.** With the headset outside its boundary the system fades the room
+  in under the picture and draws alongside the app. The bare view then read 8.5 ms, not 5.0, and the
+  last commit's build read 9.1 ms. The system's own log line says so: `adb logcat -s VrApi:I` shows
+  `LCnt=3` (three layers composited) and a second process's line, against `LCnt=1` when the app is
+  alone. Check it before believing a number.
+- **Many draws in an indirect list are dear.** Each mesh cut into eight draws (560 in all, the same
+  triangles) took the frame from 8.7 to 13.4 ms through `vkCmdDrawIndexedIndirect`, and to 9.4 ms as
+  560 direct draws, at 2 ms more on the CPU. At the 70 draws a frame has now the two are the same
+  within 0.1 ms and the direct ones cost the CPU 0.3 ms, so the lists stay, and merging the tiles'
+  meshes would gain nothing measurable. It is what made a draw for each grove of trees 5 ms. Keep
+  the count of draws in the tens.
 
 - **A pass with multiview starts with nothing bound.** The descriptor set, the vertex and index
   buffers, the pipeline and the viewport set before `vkCmdBeginRenderPass` are gone inside it. Bind

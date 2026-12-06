@@ -22,11 +22,21 @@ use vkengine::gpu::Gpu;
 use vkengine::light::Light;
 use vkengine::maths;
 use vkengine::passes::COLOUR_FORMAT;
+use vkengine::resolution::Resolution;
 use vkengine::world::{Grid, Streamer, ground_height};
 
-/// The eye buffers' size against the size the runtime recommends, and the foveation (an index into
-/// `FOVEATIONS`, high): the design target the spike's sweep settled on.
-const EYE_SCALE: f32 = 1.2;
+/// The eye buffers' sizes against the size the runtime recommends, the largest last, which is the
+/// design target the spike's sweep settled on: a frame is drawn at the largest the GPU has time for
+/// (`vkengine::resolution`). Each is a swapchain of its own, since a foveation map is laid over a whole
+/// image and would be off its middle in a part of one.
+const EYE_SCALES: [f32; 3] = [0.9, 1.05, 1.2];
+/// What a frame's two passes may cost on the GPU before the eyes are drawn smaller, milliseconds: of
+/// the 11.1 ms of a frame at 90 Hz, the compositor wants its own share after them.
+pub const BUDGET: f32 = 9.0;
+/// How long the waves take to come round again, seconds (`shared::waves::LOOP_SECONDS`). With a
+/// server joined the waves' clock is its tick; flying about alone it is the time since the start.
+const WAVES_LOOP: f32 = 64.0;
+/// The foveation (an index into `FOVEATIONS`, high).
 const FOVEATION: usize = 3;
 /// The vertices and indices the arena holds: 80 MB and 48 MB.
 const VERTICES: u32 = 4 << 20;
@@ -50,6 +60,18 @@ pub struct Options {
     pub still: bool,
     /// The time of day, 0 to 1 from midnight.
     pub time: f32,
+    /// The kinds, in the order of the engine's `Stats::of`, to leave out every other second, saying so
+    /// in the log: what they cost, measured in one run. The GPU's clock wanders too much between runs.
+    pub compare: [bool; 5],
+    /// What a frame's passes may cost on the GPU before the eyes are drawn smaller, milliseconds.
+    pub budget: f32,
+}
+
+/// One size the eyes can be drawn at: its swapchain and what the engine draws into it.
+struct Rung {
+    eyes: xr::EyeSwapchain,
+    extent: vk::Extent2D,
+    target: vkengine::engine::Target,
 }
 
 /// A second's frames, summed for the log.
@@ -62,6 +84,8 @@ struct Tally {
     worst: f32,
     timed: u32,
     repeated: u32,
+    /// Times the eyes' size changed.
+    resized: u32,
 }
 
 /// The quaternion of a turn by `angle` radians about +y.
@@ -131,36 +155,50 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     )?;
     session.attach_action_sets(&[&actions])?;
 
-    // The eyes' swapchain at the design's size, foveated if the runtime hands out the maps.
+    // The eyes' swapchains, one a size, foveated if the runtime hands out the maps.
     let views = instance.enumerate_view_configuration_views(system, VIEW_TYPE)?;
-    let extent = vk::Extent2D {
-        width: ((views[0].recommended_image_rect_width as f32 * EYE_SCALE) as u32).min(views[0].max_image_rect_width),
-        height: ((views[0].recommended_image_rect_height as f32 * EYE_SCALE) as u32).min(views[0].max_image_rect_height),
-    };
-    let mut eyes = match unsafe { xr::eye_swapchain(&session, extent, COLOUR_FORMAT, made.foveated) } {
-        Err(e) if e.is::<NoMap>() => {
-            log::warn!("{e}: drawing without foveation");
-            unsafe { xr::eye_swapchain(&session, extent, COLOUR_FORMAT, false)? }
-        }
-        made => made?,
-    };
-    let foveated = !eyes.maps.is_empty();
-    if foveated {
-        foveate(&session, &eyes.swapchain, FOVEATIONS[FOVEATION])?;
+    let extents = EYE_SCALES.map(|scale| vk::Extent2D {
+        width: ((views[0].recommended_image_rect_width as f32 * scale) as u32).min(views[0].max_image_rect_width),
+        height: ((views[0].recommended_image_rect_height as f32 * scale) as u32).min(views[0].max_image_rect_height),
+    });
+    let mut foveated = made.foveated;
+    let mut swapchains = Vec::new();
+    for extent in extents {
+        swapchains.push(match unsafe { xr::eye_swapchain(&session, extent, COLOUR_FORMAT, foveated) } {
+            Err(e) if e.is::<NoMap>() && swapchains.is_empty() => {
+                log::warn!("{e}: drawing without foveation");
+                foveated = false;
+                unsafe { xr::eye_swapchain(&session, extent, COLOUR_FORMAT, false)? }
+            }
+            made => made?,
+        });
     }
-    log::info!("eyes {}×{}, foveation {}", extent.width, extent.height, if foveated { FOVEATIONS[FOVEATION].2 } else { "off" });
+    if foveated {
+        for eyes in &swapchains {
+            foveate(&session, &eyes.swapchain, FOVEATIONS[FOVEATION])?;
+        }
+    }
+    log::info!("eyes {} to {}×{}, foveation {}", extents[0].width, extents[EYE_SCALES.len() - 1].width, extents[EYE_SCALES.len() - 1].height, if foveated { FOVEATIONS[FOVEATION].2 } else { "off" });
 
     let gpu = unsafe { Gpu::adopt(made.instance, made.physical, made.device, made.queue_family) };
     let mut engine = unsafe { Engine::new(gpu, Config { tile_size: grid.size as f32, ground_side: grid.ground_side(), vertices: VERTICES, indices: INDICES, foveated })? };
-    let (target, image_views) = unsafe {
-        let view = |image: &vk::Image, format: vk::Format| engine.gpu.eyes_view(*image, format, vk::ImageAspectFlags::COLOR);
-        let colours = eyes.images.iter().map(|image| view(image, COLOUR_FORMAT)).collect::<Result<Vec<_>>>()?;
-        let maps = eyes.maps.iter().map(|image| view(image, vk::Format::R8G8_UNORM)).collect::<Result<Vec<_>>>()?;
-        let target = engine.target(extent, &colours, foveated.then_some(&maps[..]))?;
-        (target, [colours, maps].concat())
-    };
+    let (mut rungs, mut image_views) = (Vec::new(), Vec::new());
+    for (eyes, extent) in swapchains.into_iter().zip(extents) {
+        unsafe {
+            let view = |image: &vk::Image, format: vk::Format| engine.gpu.eyes_view(*image, format, vk::ImageAspectFlags::COLOR);
+            let colours = eyes.images.iter().map(|image| view(image, COLOUR_FORMAT)).collect::<Result<Vec<_>>>()?;
+            let maps = eyes.maps.iter().map(|image| view(image, vk::Format::R8G8_UNORM)).collect::<Result<Vec<_>>>()?;
+            let target = engine.target(extent, &colours, foveated.then_some(&maps[..]))?;
+            image_views.extend([colours, maps].concat());
+            rungs.push(Rung { eyes, extent, target });
+        }
+    }
+    let mut resolution = Resolution::new(&extents.map(|e| (e.width * e.height) as f32), options.budget);
+    // Frames whose times are still those of the size before a change.
+    let mut stale = 0u32;
     let mut streamer = Streamer::new(&manifest, Box::new(read));
 
+    let started = Instant::now();
     let mut events = oxr::EventDataBuffer::new();
     let mut running = false;
     let mut tally = Tally::default();
@@ -257,16 +295,29 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                 Eye { position, orientation, left: fov.angle_left.tan(), right: fov.angle_right.tan(), up: fov.angle_up.tan(), down: fov.angle_down.tan() }
             }),
             light: Light::at(options.time, grid.season()),
+            waves: started.elapsed().as_secs_f32() % WAVES_LOOP,
         };
-        let index = eyes.swapchain.acquire_image()? as usize;
+        let mut drawn_at = resolution.rung();
         unsafe {
             if let Some(times) = engine.begin()? {
+                if stale > 0 {
+                    stale -= 1;
+                } else if resolution.timed(times.shadow + times.eyes) != drawn_at {
+                    drawn_at = resolution.rung();
+                    stale = vkengine::engine::IN_FLIGHT as u32;
+                    tally.resized += 1;
+                }
                 tally.shadow += times.shadow;
                 tally.eyes += times.eyes;
                 tally.worst = tally.worst.max(times.shadow + times.eyes);
                 tally.timed += 1;
             }
-            engine.record(&target, index, &scene)?;
+        }
+        let Rung { eyes, extent, target } = &mut rungs[drawn_at];
+        let extent = *extent;
+        let index = eyes.swapchain.acquire_image()? as usize;
+        unsafe {
+            engine.record(target, index, &scene)?;
             eyes.swapchain.wait_image(oxr::Duration::INFINITE)?;
             engine.submit()?;
         }
@@ -280,10 +331,19 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
         if since.elapsed() >= Duration::from_secs(1) {
             let (n, timed) = (tally.frames.max(1) as f32, tally.timed.max(1) as f32);
             let (stats, (vertices, indices)) = (engine.stats, engine.arena_used());
+            let comparing = options.compare.contains(&true);
+            let which = match (comparing, engine.hidden == options.compare) {
+                (false, _) => "",
+                (true, false) => "full | ",
+                (true, true) => "bare | ",
+            };
             log::info!(
-                "{:.0} fps, {} repeated | cpu {:.2} ms | gpu {:.2} ms: shadow map {:.2}, eyes {:.2} (worst frame {:.2}) | {} meshes, {} triangles ({} ground); {} in the shadow map, {} triangles | {} tiles, {} being made | arena {:.0} MB",
+                "{which}{:.0} fps, {} repeated | eyes {}×{}, {} changes | cpu {:.2} ms | gpu {:.2} ms: shadow map {:.2}, eyes {:.2} (worst frame {:.2}) | {} meshes, {} triangles (ground {}, buildings {}, draped {}, water {}, trees {}); {} in the shadow map, {} triangles | {} tiles, {} being made | arena {:.0} MB",
                 n / since.elapsed().as_secs_f32(),
                 tally.repeated,
+                extent.width,
+                extent.height,
+                tally.resized,
                 tally.cpu / n,
                 (tally.shadow + tally.eyes) / timed,
                 tally.shadow / timed,
@@ -291,13 +351,20 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                 tally.worst,
                 stats.draws,
                 stats.triangles,
-                stats.terrain_triangles,
+                stats.of[0],
+                stats.of[1],
+                stats.of[2],
+                stats.of[3],
+                stats.of[4],
                 stats.casters,
                 stats.shadow_triangles,
                 streamer.drawn(),
                 streamer.pending(),
                 (vertices as f32 * 20.0 + indices as f32 * 4.0) / 1e6,
             );
+            if comparing {
+                engine.hidden = if engine.hidden == options.compare { [false; 5] } else { options.compare };
+            }
             tally = Tally::default();
             since = Instant::now();
         }
@@ -306,12 +373,17 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     // OpenXR lets go of the swapchain before Vulkan is torn down.
     unsafe {
         device.device_wait_idle()?;
-        engine.free_target(target);
+        let mut swapchains = Vec::new();
+        for rung in rungs {
+            engine.free_target(rung.target);
+            swapchains.push(rung.eyes);
+        }
+        drop(swapchains);
         for view in image_views {
             device.destroy_image_view(view, None);
         }
     }
-    drop((streamer, eyes, stage, actions, fly, turn, frame_stream, frame_wait, session));
+    drop((streamer, stage, actions, fly, turn, frame_stream, frame_wait, session));
     unsafe {
         engine.destroy();
         device.destroy_device(None);

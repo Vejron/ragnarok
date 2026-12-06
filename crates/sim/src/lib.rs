@@ -30,6 +30,10 @@ mod ragdoll;
 mod stream;
 mod vehicle;
 pub use stream::Ram;
+
+/// The hash of the rules of the game as this build has them (`build.rs`): the source of `shared` and
+/// of this crate, and the physics libraries' versions. The server names it in `welcome`.
+pub const RULES: u32 = include!(concat!(env!("OUT_DIR"), "/rules.rs"));
 /// A collider of the static world, as `tree_collider` and `fences::piece_collider` build them.
 pub use rapier3d::prelude::Collider;
 pub use ragdoll::{PARTS as RAGDOLL_PARTS, POSE_FLOATS as RAGDOLL_POSE_FLOATS, Ragdolls, SEGMENT_FLOATS as RAGDOLL_SEGMENT_FLOATS};

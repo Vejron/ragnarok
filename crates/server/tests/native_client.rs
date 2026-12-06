@@ -4,10 +4,11 @@
 
 use client_core::client::Status;
 use client_core::world::{DirSource, World};
-use client_core::{Client, Endpoint, Intent, Session};
+use client_core::{Endpoint, Intent, Link, Standing};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+use tokio::runtime::Handle;
 
 /// The workspace root, where the server looks for its files.
 fn root() -> PathBuf {
@@ -53,16 +54,17 @@ async fn endpoint(port: u16) -> Endpoint {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_native_client_drops_in_lands_walks_and_its_prediction_agrees_with_the_server() {
-    // A port of its own, away from a dev server's 8698.
-    let port = 20_000 + (std::process::id() % 20_000) as u16 * 2;
+    let port = port(0);
     let _server = start_server(port);
     let endpoint = endpoint(port).await;
-    let session = Session::connect(&endpoint, "name=Native").await.expect("a session");
+    // It asks for a spawn on the street along x = 0, which runs the way it then walks. Left to the
+    // server, the spawn is any of the world's, and from one on a street along z = 0 the walk ahead
+    // ends at the block's wall, 7 m on.
     let world = World::open(Box::new(DirSource(root().join("fixtures/world")))).expect("the fixture world");
 
     let started = Instant::now();
     let seconds = || started.elapsed().as_secs_f64();
-    let mut client = Client::new(world, session, seconds());
+    let mut link = Link::new(world, endpoint, "name=Native&spawn=0,2000", Handle::current(), seconds());
     let tick = Duration::from_secs_f64(1.0 / f64::from(shared::consts::TICK_RATE));
     // A new player drops in under a parachute from `SPAWN_ALTITUDE`, then lands and walks ahead for
     // a few seconds.
@@ -72,15 +74,16 @@ async fn a_native_client_drops_in_lands_walks_and_its_prediction_agrees_with_the
     let mut baseline = 0;
     loop {
         let now = seconds();
-        assert!(now < 60.0, "never landed: {:?}", client.predictor.state);
+        assert!(now < 60.0, "never landed: {:?}", link.client.predictor.state);
         if landed.is_some_and(|(at, _)| now > at + WALK) {
             break;
         }
-        match client.pump(now).clone() {
-            Status::Ended(reason) => panic!("the session ended: {reason}"),
-            Status::Trouble(trouble) => panic!("the session is in trouble: {trouble:?}"),
-            Status::Joining | Status::Playing => {}
+        match link.pump(now).clone() {
+            Standing::Stopped(reason) => panic!("the link stopped: {reason}"),
+            Standing::Reconnecting(reason) => panic!("the session was lost: {reason}"),
+            Standing::Connecting | Standing::Playing => {}
         }
+        let client = &mut link.client;
         let state = client.predictor.state;
         let on_foot = client.own.as_ref().and_then(|own| own.flags.as_ref()).is_some_and(|flags| flags.stance != shared::consts::STANCE_CHUTE);
         if landed.is_none() && on_foot && state.grounded && !state.chute {
@@ -97,9 +100,11 @@ async fn a_native_client_drops_in_lands_walks_and_its_prediction_agrees_with_the
         tokio::time::sleep(tick).await;
     }
 
+    let client = &mut link.client;
     assert_eq!(client.status, Status::Playing, "welcomed");
     assert!(client.rtt.rtt.is_some(), "pongs came back");
     let (_, start) = landed.expect("landed");
+    assert!(start[0].abs() < 2.0 && (start[2] - 20.0).abs() < 2.0, "landed at {start:?}, not at the spawn it asked for");
     let end = client.predictor.state.position;
     let walked = (end[0] - start[0]).hypot(end[2] - start[2]);
     let median = |corrections: &mut Vec<f32>| {
@@ -113,7 +118,58 @@ async fn a_native_client_drops_in_lands_walks_and_its_prediction_agrees_with_the
     assert!(glide < 0.05, "median correction {glide} m gliding");
     assert!(walk < 0.05, "median correction {walk} m walking");
     assert!(client.predictor.pending() < 30, "{} inputs unacknowledged", client.predictor.pending());
-    client.session().bye(shared::consts::BYE_LEAVING, shared::consts::WHY_NONE);
+    link.quit();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_native_client_whose_session_drops_connects_again_and_is_welcomed_afresh() {
+    let port = port(4);
+    let _server = start_server(port);
+    let endpoint = endpoint(port).await;
+    let world = World::open(Box::new(DirSource(root().join("fixtures/world")))).expect("the fixture world");
+
+    let started = Instant::now();
+    let seconds = || started.elapsed().as_secs_f64();
+    let mut link = Link::new(world, endpoint, "name=Dropped", Handle::current(), seconds());
+    let tick = Duration::from_secs_f64(1.0 / f64::from(shared::consts::TICK_RATE));
+    // The session is closed under the client a second into the game, as a network that went away
+    // would close it.
+    let mut playing_since = None;
+    let mut dropped = false;
+    let mut reconnecting = false;
+    let mut first = None;
+    loop {
+        let now = seconds();
+        assert!(now < 30.0, "never back in the game: {:?}, {} sessions", link.standing(), link.sessions);
+        match link.pump(now).clone() {
+            Standing::Stopped(reason) => panic!("the link stopped: {reason}"),
+            Standing::Reconnecting(_) => reconnecting = true,
+            Standing::Connecting => {}
+            Standing::Playing => {
+                let since = *playing_since.get_or_insert(now);
+                if !dropped && now > since + 1.0 && link.client.own.is_some() {
+                    first = link.client.local_id;
+                    link.client.session().expect("a session").close();
+                    dropped = true;
+                }
+            }
+        }
+        // Back in, and the new session's snapshots are rebuilt.
+        if link.sessions == 2 && link.client.own.is_some() {
+            break;
+        }
+        link.tick(Intent::default(), now);
+        tokio::time::sleep(tick).await;
+    }
+    assert!(reconnecting, "it said it was reconnecting meanwhile");
+    assert!(link.client.local_id.is_some() && link.client.local_id != first, "the new session is a new player: {:?} after {first:?}", link.client.local_id);
+    link.quit();
+}
+
+/// A port for a test's server, `offset` apart for each test (a server takes the next port up too),
+/// away from a dev server's 8698.
+fn port(offset: u16) -> u16 {
+    20_000 + (std::process::id() % 9_000) as u16 * 2 + offset
 }
 
 /// Seconds the soldier walks after landing.

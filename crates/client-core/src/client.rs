@@ -42,18 +42,22 @@ pub struct Intent {
 /// Where the session stands.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
-    /// Connected, waiting for `welcome`.
+    /// No session yet, or one waiting for `welcome`.
     Joining,
     Playing,
-    /// It has ended: closed, refused, or unable to play (another world, another protocol), and why.
-    Ended(String),
-    /// It is out of step (`health::Trouble`): the caller rejoins, or gives up.
+    /// The session has closed, and why: the caller connects again (`Link` does).
+    Lost(String),
+    /// The server runs another protocol, world or rules than this client, and which: connecting again
+    /// cannot help.
+    Outdated(String),
+    /// It is out of step (`health::Trouble`): the caller rejoins, or gives up (`Link` does).
     Trouble(Trouble),
 }
 
 pub struct Client {
     pub world: World,
-    session: Session,
+    /// The session, while there is one.
+    session: Option<Session>,
     pub replica: Replica,
     pub clock: ServerClock,
     pub rtt: RttEstimator,
@@ -83,16 +87,15 @@ fn quaternion(qx: i16, qy: i16, qz: i16) -> [f32; 4] {
 }
 
 impl Client {
-    pub fn new(world: World, session: Session, now: f64) -> Self {
-        let mut health = ConnectionHealth::default();
-        health.connected(now);
+    /// A client with no session yet: `joined` gives it one.
+    pub fn new(world: World, now: f64) -> Self {
         Self {
             world,
-            session,
+            session: None,
             replica: Replica::default(),
             clock: ServerClock::default(),
             rtt: RttEstimator::default(),
-            health,
+            health: ConnectionHealth::default(),
             predictor: Predictor::new(Character::default()),
             local_id: None,
             own: None,
@@ -107,8 +110,41 @@ impl Client {
         }
     }
 
-    pub fn session(&mut self) -> &mut Session {
-        &mut self.session
+    /// A session has opened: the client waits for its `welcome`.
+    pub fn joined(&mut self, session: Session, now: f64) {
+        self.disconnected();
+        self.session = Some(session);
+        self.health.connected(now);
+        self.last_check = now;
+    }
+
+    /// The session, while there is one.
+    pub fn session(&mut self) -> Option<&mut Session> {
+        self.session.as_mut()
+    }
+
+    /// Forgets the session and everything it said, as the browser's `onDisconnect` does, and gives the
+    /// session back for the caller to say `bye` on and close. The predicted soldier stays where they
+    /// were until the next session's first snapshot.
+    pub fn disconnected(&mut self) -> Option<Session> {
+        self.health.disconnected();
+        self.local_id = None;
+        self.own = None;
+        self.replica.reset();
+        self.clock.reset();
+        self.rtt = RttEstimator::default();
+        self.recent.clear();
+        self.predictor.clear_pending();
+        self.poses.clear();
+        for id in self.world.physics.obstacle_ids() {
+            self.world.physics.remove_obstacle(id);
+        }
+        // The next session's catch-up is everything there is to know.
+        self.world.forget();
+        self.world.physics.refresh();
+        self.tile = None;
+        self.status = Status::Joining;
+        self.session.take()
     }
 
     /// Whether the soldier is alive (or a ghost, which flies) and on foot, so their inputs move them here.
@@ -158,17 +194,19 @@ impl Client {
             self.recent.pop_front();
         }
         let frames: Vec<InputFrame> = self.recent.iter().copied().collect();
-        self.session.send(&encode_input(&frames, self.replica.baseline()));
+        let Some(session) = &self.session else { return };
+        session.send(&encode_input(&frames, self.replica.baseline()));
         self.health.sent(frame.seq, now);
         if now - self.last_ping >= PING_EVERY {
             self.last_ping = now;
-            self.session.send(&encode_ping(self.rtt.next(now)));
+            session.send(&encode_ping(self.rtt.next(now)));
         }
     }
 
     /// Takes in everything that has arrived and checks the session's health. Returns where it stands.
     pub fn pump(&mut self, now: f64) -> &Status {
-        for incoming in self.session.poll() {
+        let arrived = self.session.as_mut().map(Session::poll).unwrap_or_default();
+        for incoming in arrived {
             match incoming {
                 Incoming::Message(message) => {
                     self.health.heard(now);
@@ -176,7 +214,10 @@ impl Client {
                 }
                 Incoming::Closed(reason) => {
                     self.health.disconnected();
-                    self.status = Status::Ended(reason);
+                    // What stopped it for good is not hidden by the close that follows it.
+                    if !matches!(self.status, Status::Outdated(_)) {
+                        self.status = Status::Lost(reason);
+                    }
                 }
             }
         }
@@ -194,10 +235,15 @@ impl Client {
         match message {
             ServerMessage::Welcome(welcome) => {
                 if welcome.version != PROTOCOL_VERSION {
-                    self.status = Status::Ended(format!("the server speaks protocol {}, this client {PROTOCOL_VERSION}", welcome.version));
+                    self.status = Status::Outdated(format!("the server speaks protocol {}, this client {PROTOCOL_VERSION}", welcome.version));
+                } else if welcome.rules != sim::RULES {
+                    self.status = Status::Outdated("the server runs other rules than this client was built with".into());
                 } else if welcome.world_hash != self.world.hash {
-                    self.status = Status::Ended("the server runs another world".into());
+                    self.status = Status::Outdated("the server runs another world".into());
                 } else {
+                    // Inputs made before joining were never sent: they must not be stepped again.
+                    self.predictor.clear_pending();
+                    self.recent.clear();
                     self.local_id = Some(welcome.id);
                     self.replica.reset();
                     self.clock.reset();
@@ -307,5 +353,42 @@ impl Client {
         }
         self.predictor.reconcile(&mut self.world.physics, ack, authoritative, tick);
         self.health.corrected(self.predictor.last_correction, now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::DirSource;
+    use std::path::PathBuf;
+
+    fn client() -> Client {
+        let dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/world"));
+        Client::new(World::open(Box::new(DirSource(dir))).expect("the fixture world"), 0.0)
+    }
+
+    fn welcome(client: &Client) -> Welcome {
+        Welcome { tag: S_WELCOME, version: PROTOCOL_VERSION, id: 7, tick_rate: TICK_RATE as u8, snapshot_every: SNAPSHOT_EVERY as u8, world_hash: client.world.hash, build: 0, rules: sim::RULES }
+    }
+
+    #[test]
+    fn a_welcome_from_a_server_with_this_clients_rules_and_world_starts_the_game() {
+        let mut client = client();
+        let welcome = welcome(&client);
+        client.receive(ServerMessage::Welcome(welcome), 0.0);
+        assert_eq!(client.status, Status::Playing);
+        assert_eq!(client.local_id, Some(7));
+    }
+
+    #[test]
+    fn a_welcome_naming_other_rules_another_world_or_another_protocol_stops_the_client() {
+        for change in [|w: &mut Welcome| w.rules ^= 1, |w: &mut Welcome| w.world_hash ^= 1, |w: &mut Welcome| w.version += 1] {
+            let mut client = client();
+            let mut welcome = welcome(&client);
+            change(&mut welcome);
+            client.receive(ServerMessage::Welcome(welcome), 0.0);
+            assert!(matches!(client.status, Status::Outdated(_)), "{:?}", client.status);
+            assert_eq!(client.local_id, None);
+        }
     }
 }

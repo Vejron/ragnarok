@@ -101,6 +101,7 @@ export interface Welcome {
   snapshotEvery: number
   worldHash: number
   build: number
+  rules: number
 }
 
 export interface HullMark {
@@ -630,15 +631,16 @@ function decodeJobState(r: unknown): JobState | undefined {
 }
 
 function decodeWelcome(r: readonly unknown[]): Welcome | undefined {
-  if (r.length !== 7) return undefined
+  if (r.length !== 8) return undefined
   const version = w.int(r[1])
   const id = w.int(r[2])
   const tickRate = w.int(r[3])
   const snapshotEvery = w.int(r[4])
   const worldHash = w.int(r[5])
   const build = w.int(r[6])
-  if (version === undefined || id === undefined || tickRate === undefined || snapshotEvery === undefined || worldHash === undefined || build === undefined) return undefined
-  return { type: 'welcome', version, id, tickRate, snapshotEvery, worldHash, build }
+  const rules = w.int(r[7])
+  if (version === undefined || id === undefined || tickRate === undefined || snapshotEvery === undefined || worldHash === undefined || build === undefined || rules === undefined) return undefined
+  return { type: 'welcome', version, id, tickRate, snapshotEvery, worldHash, build, rules }
 }
 
 function decodeSnapshot(r: readonly unknown[]): Snapshot | undefined {

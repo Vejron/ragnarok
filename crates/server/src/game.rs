@@ -228,7 +228,7 @@ impl Game {
             return None;
         }
         let id = self.world.alloc_id();
-        let welcome = encode(&Welcome { tag: S_WELCOME, version: PROTOCOL_VERSION, id, tick_rate: TICK_RATE as u8, snapshot_every: SNAPSHOT_EVERY as u8, world_hash: self.world_hash, build: self.build });
+        let welcome = encode(&Welcome { tag: S_WELCOME, version: PROTOCOL_VERSION, id, tick_rate: TICK_RATE as u8, snapshot_every: SNAPSHOT_EVERY as u8, world_hash: self.world_hash, build: self.build, rules: sim::RULES });
         if outbox.try_send(Outgoing::Reliable(welcome.into())).is_err() {
             return None;
         }

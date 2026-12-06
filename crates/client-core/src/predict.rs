@@ -96,6 +96,12 @@ impl Predictor {
         self.pending.retain(|pending| pending.input.seq > ack);
     }
 
+    /// Forgets the inputs not yet acknowledged: a new session never had them, and they must not be
+    /// stepped again over what it reports.
+    pub fn clear_pending(&mut self) {
+        self.pending.clear();
+    }
+
     pub fn pending(&self) -> usize {
         self.pending.len()
     }

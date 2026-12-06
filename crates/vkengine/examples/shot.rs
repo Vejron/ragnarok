@@ -118,7 +118,7 @@ fn main() -> Result<()> {
     let right = vkengine::maths::rotate(orientation, [0.032, 0.0, 0.0]);
     let aspect = extent.height as f32 / extent.width as f32;
     let eye = |side: f32| Eye { position: right.map(|c| c * side), orientation, left: -1.0, right: 1.0, up: aspect, down: -aspect };
-    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()) };
+    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()), waves: 0.0 };
 
     // Frames until every tile wanted here is in, then a few more for the timings.
     let began = Instant::now();
@@ -147,10 +147,14 @@ fn main() -> Result<()> {
         println!("this GPU: shadow map {:.2} ms, eyes {:.2} ms", median.shadow, median.eyes);
     }
     println!(
-        "{} meshes drawn ({} triangles, {} of them ground), {} in the shadow map ({} triangles); the arena holds {:.1} MB of vertices and {:.1} MB of indices",
+        "{} meshes drawn ({} triangles: ground {}, buildings {}, draped {}, water {}, trees {}), {} in the shadow map ({} triangles); the arena holds {:.1} MB of vertices and {:.1} MB of indices",
         stats.draws,
         stats.triangles,
-        stats.terrain_triangles,
+        stats.of[0],
+        stats.of[1],
+        stats.of[2],
+        stats.of[3],
+        stats.of[4],
         stats.casters,
         stats.shadow_triangles,
         vertices as f32 * 20.0 / 1e6,

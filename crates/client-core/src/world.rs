@@ -70,6 +70,21 @@ impl World {
         self.physics.carve_building(col, row, index, &removed);
     }
 
+    /// Forgets everything a session said was gone, and the tiles that lost it: the next session's
+    /// catch-up says it all again, and that server may have started over. The tiles come back whole
+    /// with the next `stream_around`.
+    pub fn forget(&mut self) {
+        if self.destroyed.is_empty() && self.carved.is_empty() {
+            return;
+        }
+        self.destroyed.clear();
+        self.carved.clear();
+        for (col, row) in std::mem::take(&mut self.loaded) {
+            self.physics.remove_tile(col, row);
+        }
+        self.physics.refresh();
+    }
+
     /// Takes out of a tile just streamed in what the server has said is gone from it.
     fn reapply(&mut self, col: u16, row: u16) {
         let tile = |object: &Obj| match object {

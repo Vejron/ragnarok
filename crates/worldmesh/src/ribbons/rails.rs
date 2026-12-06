@@ -22,8 +22,6 @@ pub struct Rail {
 const SLEEPER_PITCH: f64 = 0.65;
 const SLEEPER_WIDTH: f64 = 0.24;
 const SLEEPER_OVERHANG: f64 = 0.45;
-/// Along-track spacing of a rail's cross-sections, metres.
-const SPACING: f64 = 1.0;
 
 const BALLAST_COLOR: u32 = 0x8a8478;
 const WINTER_BALLAST_COLOR: u32 = 0xdfe3e8;
@@ -69,7 +67,7 @@ pub fn sweep(layer: &mut Layer, shade: &mut dyn Surface, points: &[Point2], norm
     for i in 0..points.len().saturating_sub(1) {
         let ([ax, az], [bx, bz]) = (points[i], points[i + 1]);
         let ([anx, anz], [bnx, bnz]) = (normals[i], normals[i + 1]);
-        let parts = (js_hypot2(bx - ax, bz - az) / SPACING).ceil().max(1.0) as usize;
+        let parts = (js_hypot2(bx - ax, bz - az) / layer.step()).ceil().max(1.0) as usize;
         // A joint's section is shared by the segments either side of it.
         for k in if i == 0 { 0 } else { 1 }..=parts {
             let t = k as f64 / parts as f64;
@@ -109,10 +107,10 @@ fn sleepers(layer: &mut Layer, shade: &mut dyn Surface, points: &[Point2], lengt
 
 /// Tracks on the ground as ribbons: ballast, sleepers and rails. A track ending on the tile's
 /// `border` gets no round end, since its neighbour carries on from there.
-pub fn rail_ribbons(rails: &[Rail], shade: &mut dyn Surface, border: &Border, winter: bool) -> Vec<Ribbon> {
-    let mut ballast = Layer::plain(0.04);
-    let mut ties = Layer::plain(0.14);
-    let mut steel = Layer::plain(0.0);
+pub fn rail_ribbons(rails: &[Rail], shade: &mut dyn Surface, border: &Border, winter: bool, step: f64) -> Vec<Ribbon> {
+    let mut ballast = Layer::plain(0.04, step);
+    let mut ties = Layer::plain(0.14, step);
+    let mut steel = Layer::plain(0.0, step);
     for rail in rails {
         let train = rail.kind == RAIL_TRAIN;
         let points = &rail.points;

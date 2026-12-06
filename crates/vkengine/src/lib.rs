@@ -17,6 +17,8 @@ pub mod gpu;
 pub mod light;
 pub mod maths;
 pub mod passes;
+pub mod resolution;
+pub mod trees;
 pub mod world;
 
 pub use ash;

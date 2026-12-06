@@ -51,7 +51,7 @@ pub use crate::vehicles::police_heli::*;
 pub use crate::vehicles::ion::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 114;
+pub const PROTOCOL_VERSION: u8 = 115;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;

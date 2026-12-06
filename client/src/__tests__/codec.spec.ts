@@ -108,7 +108,7 @@ describe('codec', () => {
   })
 
   it('decodes the welcome, pongs and leaving', () => {
-    expect(decodeServer(bytes('welcome'))).toEqual({ type: 'welcome', version: PROTOCOL_VERSION, id: 70000, tickRate: 60, snapshotEvery: 2, worldHash: 0xdeadbeef, build: 0x12345678 })
+    expect(decodeServer(bytes('welcome'))).toEqual({ type: 'welcome', version: PROTOCOL_VERSION, id: 70000, tickRate: 60, snapshotEvery: 2, worldHash: 0xdeadbeef, build: 0x12345678, rules: 0x0badcafe })
     expect(decodeServer(bytes('pong'))).toEqual({ type: 'pong', nonce: 5 })
     expect(decodeServer(bytes('leave'))).toEqual({ type: 'leave', id: 9 })
     expect(decodeServer(encode([0, 1, 2, 3, 4]))).toBeNull()

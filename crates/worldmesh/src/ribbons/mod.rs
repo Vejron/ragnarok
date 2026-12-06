@@ -58,10 +58,9 @@ pub struct Ribbon {
     pub offset: f64,
 }
 
-/// Along-road spacing of cross-sections, so a ribbon follows the ground's bumps, metres.
-const SPACING: f64 = 1.0;
-/// Largest gap between vertices across a road, and between a disc's rings, metres.
-const ACROSS: f64 = 1.0;
+/// The browser's `Draped::step`: cross-sections a metre apart along a road, so a ribbon follows the
+/// ground's bumps, and no further between vertices across it or between a disc's rings, metres.
+pub const FINE: f64 = 1.0;
 /// Sides of the disc that rounds a joint or an end.
 const DISC: usize = 12;
 /// The cosine and sine of each of a disc's directions, `i / DISC` of a turn, as V8 works them out: its
@@ -254,16 +253,23 @@ pub struct Layer<'r> {
     indices: Vec<u32>,
     /// The paint of the road being laid, packed, for an asphalt layer's vertices.
     pub profile: f64,
+    /// The largest gap between its vertices along and across a ribbon, metres (`Draped::step`).
+    step: f64,
 }
 
 impl<'r> Layer<'r> {
-    pub fn new(lift: f64, look: Look, border: Border, reach: Option<&'r Reach>, under: Option<&'r Reach>) -> Self {
-        Layer { lift, look, border, reach, under, positions: Vec::new(), normals: Vec::new(), colors: Vec::new(), custom: Vec::new(), uvs: Vec::new(), indices: Vec::new(), profile: 0.0 }
+    pub fn new(lift: f64, look: Look, border: Border, reach: Option<&'r Reach>, under: Option<&'r Reach>, step: f64) -> Self {
+        Layer { lift, look, border, reach, under, positions: Vec::new(), normals: Vec::new(), colors: Vec::new(), custom: Vec::new(), uvs: Vec::new(), indices: Vec::new(), profile: 0.0, step }
     }
 
     /// A layer drawn whole, at `lift` over the ground.
-    pub fn plain(lift: f64) -> Self {
-        Self::new(lift, Look::Plain, [0.0, 0.0, 1.0, 1.0], None, None)
+    pub fn plain(lift: f64, step: f64) -> Self {
+        Self::new(lift, Look::Plain, [0.0, 0.0, 1.0, 1.0], None, None, step)
+    }
+
+    /// The largest gap between its vertices, metres.
+    pub fn step(&self) -> f64 {
+        self.step
     }
 
     fn wanders(&self) -> bool {
@@ -324,9 +330,9 @@ impl<'r> Layer<'r> {
         }
     }
 
-    /// A round patch of rings no more than `ACROSS` apart, so it keeps to the ground out to its rim.
+    /// A round patch of rings no more than the layer's step apart, so it keeps to the ground out to its rim.
     pub fn disc(&mut self, shade: &mut dyn Surface, x: f64, z: f64, radius: f64, frame: Frame, hole: f64) {
-        let rings = ((radius - hole) / ACROSS).ceil().max(1.0) as usize;
+        let rings = ((radius - hole) / self.step).ceil().max(1.0) as usize;
         let lift = self.lift;
         let mut at = |layer: &mut Self, px: f64, pz: f64, across: f64| {
             let (dx, dz) = (px - x, pz - z);
@@ -363,11 +369,11 @@ impl<'r> Layer<'r> {
         let px = -(bz - az) / length;
         let pz = (bx - ax) / length;
         let (tx, tz) = ((bx - ax) / length, (bz - az) / length);
-        let parts = (length / SPACING).ceil().max(1.0) as usize;
+        let parts = (length / self.step).ceil().max(1.0) as usize;
         let sides: &[(f64, f64)] = if hole > 0.0 { &[(-1.0, -hole / half), (hole / half, 1.0)] } else { &[(-1.0, 1.0)] };
         let wanders = self.wanders();
         for &(from, to) in sides {
-            let across = (((to - from) * half * if wanders { 1.0 + WIDTH_JITTER } else { 1.0 }) / ACROSS).ceil().max(if hole > 0.0 { 1.0 } else { 2.0 }) as usize;
+            let across = (((to - from) * half * if wanders { 1.0 + WIDTH_JITTER } else { 1.0 }) / self.step).ceil().max(if hole > 0.0 { 1.0 } else { 2.0 }) as usize;
             let mut previous: Option<Vec<u32>> = None;
             for k in 0..=parts {
                 let kf = k as f64;
@@ -403,7 +409,7 @@ impl<'r> Layer<'r> {
     }
 
     /// A car park: `rings` filled even-odd, cut into bands across z and each band along x so that no
-    /// vertex is more than `ACROSS` from the next.
+    /// vertex is more than the layer's step from the next.
     pub fn area(&mut self, shade: &mut dyn Surface, rings: &Lot) {
         let mut sides: Vec<[f64; 4]> = Vec::new();
         let mut levels: Vec<f64> = Vec::new();
@@ -423,10 +429,11 @@ impl<'r> Layer<'r> {
         }
         let top = levels.iter().copied().fold(f64::INFINITY, f64::min);
         let bottom = levels.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let mut z = (top / ACROSS).ceil() * ACROSS;
+        let step = self.step;
+        let mut z = (top / step).ceil() * step;
         while z < bottom {
             levels.push(z);
-            z += ACROSS;
+            z += step;
         }
         levels.sort_by(|a, b| sign_order(a - b));
         let lift = self.lift;
@@ -445,7 +452,7 @@ impl<'r> Layer<'r> {
             let mut i = 0;
             while i + 1 < crossing.len() {
                 let (left, right) = (crossing[i], crossing[i + 1]);
-                let parts = ((right.0 - left.0).max(right.1 - left.1) / ACROSS).ceil().max(1.0) as usize;
+                let parts = ((right.0 - left.0).max(right.1 - left.1) / step).ceil().max(1.0) as usize;
                 let mut previous: Option<(u32, u32)> = None;
                 for j in 0..=parts {
                     let t = j as f64;
@@ -505,6 +512,9 @@ pub struct Draped<'a> {
     pub rails: &'a [rails::Rail],
     pub ski: &'a [ski::SkiTrail],
     pub lots: &'a [Lot],
+    /// The largest gap between a ribbon's vertices along and across it, metres: `FINE` in the browser,
+    /// coarser where triangles are dearer.
+    pub step: f64,
 }
 
 /// The roads', car parks', rails' and ski tracks' ribbons of a tile on `ground`, and past its edge on
@@ -517,8 +527,8 @@ pub fn ribbons_of(draped: &Draped, ground: &crate::relief::Ground, around: Optio
     let border = [ground.x0, ground.z0, ground.x0 + size, ground.z0 + size];
     let sample = crate::relief::sampler(ground, around);
     let mut shade = shade::GroundShade::new(&sample, ground.cell, border);
-    let mut out = roads::road_ribbons(draped.roads, &mut shade, &border, draped.lots, winter);
-    out.extend(rails::rail_ribbons(draped.rails, &mut shade, &border, winter));
-    out.extend(ski::ski_ribbons(draped.ski, &mut shade));
+    let mut out = roads::road_ribbons(draped.roads, &mut shade, &border, draped.lots, winter, draped.step);
+    out.extend(rails::rail_ribbons(draped.rails, &mut shade, &border, winter, draped.step));
+    out.extend(ski::ski_ribbons(draped.ski, &mut shade, draped.step));
     out
 }

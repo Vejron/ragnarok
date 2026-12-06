@@ -1,8 +1,9 @@
 //! The engine: what is in the scene, and the frame that draws it. A frame is two passes: the sun's
 //! shadow map, then both eyes at once (multiview) at 4× MSAA resolved in the tile, with the ground, the
-//! buildings and the sky. Each pass's meshes are one indirect call; the CPU culls them and writes the list.
+//! buildings, the trees, the water and the sky. Each pass's meshes are one indirect call; the CPU culls them and writes the list.
 
-use crate::arena::{Arena, Slot, Vertex};
+use crate::arena::{Arena, Ranges, Slot, Vertex};
+use crate::trees;
 use crate::gpu::{Buffer, Gpu, Image, VIEWS};
 use crate::light::{self, Light};
 use crate::maths::{self, Mat4};
@@ -14,8 +15,25 @@ use ash::vk;
 pub const IN_FLIGHT: usize = 2;
 /// The most meshes a frame draws.
 const MAX_DRAWS: usize = 2048;
-/// The lists of draws a frame has: the terrain, the buildings, and what casts a shadow.
-const LISTS: usize = 3;
+/// The lists of draws a frame has: the terrain, the buildings, what is draped on the ground and the
+/// water an eye sees, what casts a shadow, and the groves of trees an eye sees and that cast one.
+const LISTS: usize = 8;
+const TERRAIN: usize = 0;
+const BUILDINGS: usize = 1;
+const RIBBONS: usize = 2;
+const WATER: usize = 3;
+const CASTERS: usize = 4;
+const TREES: usize = 5;
+const TREE_CASTERS: usize = 6;
+const GLASS: usize = 7;
+/// The most trees the scene holds.
+const MAX_TREES: u32 = 1 << 17;
+/// Within these distances of the eyes trees are drawn at levels 0 and 1 of `trees::LEVELS`, metres;
+/// past them at the last, which is also what casts their shadows. A grove takes a level as one, but
+/// for the nearest: of a grove that reaches within the first distance, each tree takes level 0 or 1
+/// by its own. A near tree is a thousand triangles and many layers of leaves, and a whole grove of
+/// them cost 1.6 ms.
+const TREE_LEVELS: [f32; 2] = [30.0, 120.0];
 /// Bytes of a `VkDrawIndexedIndirectCommand`.
 const COMMAND: usize = 20;
 /// The shadow map's side, texels.
@@ -65,7 +83,25 @@ pub enum Kind {
     Terrain { layer: u32 },
     /// Buildings: a colour a vertex.
     Buildings,
+    /// Roads, rails and ski tracks draped on the ground: a colour a vertex. The normal's fourth byte
+    /// holds the layer's place in the order they lie in (its low five bits), which the eyes' pass draws
+    /// it nearer by, and how ragged its edges are worn (the two above, `RAGGED`); the colour's alpha is
+    /// how far from the layer's middle to its edge the vertex is.
+    Ribbons,
+    /// Window glass: a colour and how clear it is a vertex, and in the normal's fourth byte how bright
+    /// the lamp behind it is after dark. Drawn after the water, over what is behind it.
+    Glass,
+    /// Water: in the colour's alpha how deep it is, as a share of `WATER_DEPTH`. Drawn last, over what
+    /// is under it.
+    Water,
 }
+
+/// How ragged a ribbon's edges are worn at each step of the two bits that say so, 0 to 1
+/// (`ribbon_fs` in `world.wgsl` has the same).
+pub const RAGGED: [f32; 4] = [0.0, 0.1, 0.5, 1.0];
+
+/// The depth of water a vertex's alpha counts to, metres.
+pub const WATER_DEPTH: f32 = 2.0;
 
 /// Which of a frame's passes a mesh is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +130,39 @@ pub struct MeshData {
 /// A mesh in the scene.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MeshId(u32);
+
+/// A tree as the shaders read it (`Tree` in `world.wgsl`), 32 bytes: its kind's shape is turned about
+/// its trunk, scaled by its crown and height, and stood at its place.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tree {
+    /// Where its foot is in the world, metres. A float holds that to a millimetre 8 km from the middle.
+    pub position: [f32; 3],
+    /// The cosine of how far it is turned about its trunk, and below the sine.
+    pub turn_cos: f32,
+    /// Its crown's radius and its height, metres.
+    pub crown: f32,
+    pub height: f32,
+    /// How much lighter or darker than its kind it is, -1 to 1.
+    pub tint: f32,
+    pub turn_sin: f32,
+}
+
+/// Trees of one kind standing together, culled and given their level of detail as one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GroveId(u32);
+
+struct Grove {
+    kind: usize,
+    /// Where its trees are in the trees' buffer.
+    first: u32,
+    count: u32,
+    /// The ball round its trees, metres in the world.
+    centre: [f64; 3],
+    radius: f32,
+    /// Where each tree's foot is, metres from the grove's `centre`.
+    places: Vec<[f32; 3]>,
+}
 
 struct Mesh {
     slot: Slot,
@@ -125,6 +194,8 @@ pub struct Scene {
     pub origin: [f64; 3],
     pub eyes: [Eye; 2],
     pub light: Light,
+    /// Where the waves are in their loop, seconds (`shared::waves::LOOP_SECONDS` round).
+    pub waves: f32,
 }
 
 /// What a frame's shaders read: `Frame` in `world.wgsl`.
@@ -147,6 +218,8 @@ struct FrameUniform {
     sun: [f32; 4],
     moon: [f32; 4],
     params: [f32; 4],
+    origin: [f32; 4],
+    origin_rest: [f32; 4],
 }
 
 /// What one frame in flight owns.
@@ -159,6 +232,9 @@ struct FrameSlot {
     draws: Buffer,
     /// The lists of indirect commands, `MAX_DRAWS` each.
     indirect: Buffer,
+    /// The trees this frame draws, as their places in the trees' buffer (`order` in `world.wgsl`): a
+    /// draw's instances are a stretch of it. Those the eyes see, then those that cast shadows.
+    order: Buffer,
     /// Whether its timestamps have been written and can be read back.
     timed: bool,
     /// Staging buffers its uploads read, freed when the GPU is done with it.
@@ -190,8 +266,9 @@ pub struct Stats {
     /// Triangles sent to the eyes' pass (once, for both eyes) and to the shadow map.
     pub triangles: u32,
     pub shadow_triangles: u32,
-    /// How many of `triangles` are the ground's.
-    pub terrain_triangles: u32,
+    /// The eyes' triangles by what they are: the ground, the buildings, what is draped on the ground,
+    /// the water and the trees.
+    pub of: [u32; 5],
 }
 
 /// The engine.
@@ -205,8 +282,22 @@ pub struct Engine {
     pool: vk::DescriptorPool,
     terrain: vk::Pipeline,
     buildings: vk::Pipeline,
+    ribbons: vk::Pipeline,
+    water: vk::Pipeline,
+    glass: vk::Pipeline,
     sky: vk::Pipeline,
     caster: vk::Pipeline,
+    trees: vk::Pipeline,
+    tree_caster: vk::Pipeline,
+    /// Each kind's shape in the arena at each level; `None` for a kind that is not a tree.
+    tree_shapes: Vec<Option<[Slot; trees::LEVELS]>>,
+    /// Every tree in the scene (`trees` in `world.wgsl`), a grove a stretch of it.
+    tree_buffer: Buffer,
+    tree_ranges: Ranges,
+    /// Stretches of removed groves and the frame that last drew them.
+    tree_retired: Vec<(u64, u32, u32)>,
+    groves: Vec<Option<Grove>>,
+    grove_vacant: Vec<u32>,
     arena: Arena,
     ground: Image,
     ground_sampler: vk::Sampler,
@@ -232,6 +323,9 @@ pub struct Engine {
     meshes: Vec<Option<Mesh>>,
     vacant: Vec<u32>,
     pub stats: Stats,
+    /// Kinds left out of the eyes' pass, in the order of `Stats::of`, and trees out of the shadow map
+    /// too: to measure what a kind costs, with it and without in turn.
+    pub hidden: [bool; 5],
 }
 
 impl Engine {
@@ -259,16 +353,23 @@ impl Engine {
                     binding(5, vk::DescriptorType::SAMPLER),
                     binding(6, vk::DescriptorType::SAMPLED_IMAGE),
                     binding(7, vk::DescriptorType::SAMPLER),
+                    binding(8, vk::DescriptorType::STORAGE_BUFFER),
+                    binding(9, vk::DescriptorType::STORAGE_BUFFER),
                 ]),
                 None,
             )?;
             let layout = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]), None)?;
-            let lit = |vertex, fragment| Pipeline { pass: eyes_pass, layout, vertex, fragment: Some(fragment), samples: SAMPLES, meshes: true, cull: vk::CullModeFlags::BACK, depth_write: true, depth_compare: vk::CompareOp::GREATER, bias: None };
+            let lit = |vertex, fragment| Pipeline { pass: eyes_pass, layout, vertex, fragment: Some(fragment), samples: SAMPLES, meshes: true, cull: vk::CullModeFlags::BACK, depth_write: true, depth_compare: vk::CompareOp::GREATER, bias: None, blend: false };
             let terrain = lit(shader!("terrain_vs"), shader!("terrain_fs")).make(d)?;
             let buildings = lit(shader!("building_vs"), shader!("building_fs")).make(d)?;
+            let ribbons = lit(shader!("ribbon_vs"), shader!("ribbon_fs")).make(d)?;
+            let glass = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: true, ..lit(shader!("glass_vs"), shader!("glass_fs")) }.make(d)?;
+            // Water is seen from either side, and hides nothing: it is laid over what was drawn.
+            let water = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: true, ..lit(shader!("water_vs"), shader!("water_fs")) }.make(d)?;
             // The sky is drawn at the far end of depth, where nothing was drawn before it.
             let sky = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, depth_compare: vk::CompareOp::GREATER_OR_EQUAL, ..lit(shader!("sky_vs"), shader!("sky_fs")) }.make(d)?;
-            let caster = Pipeline {
+            let trees = lit(shader!("tree_vs"), shader!("building_fs")).make(d)?;
+            let casting = Pipeline {
                 pass: shadow_pass,
                 layout,
                 vertex: shader!("shadow_vs"),
@@ -279,10 +380,21 @@ impl Engine {
                 depth_write: true,
                 depth_compare: vk::CompareOp::LESS,
                 bias: Some((2.0, 2.5)),
-            }
-            .make(d)?;
+                blend: false,
+            };
+            let caster = casting.make(d)?;
+            // A tree casts by the side of it away from the sun, so the side towards it, which is not
+            // the same shape at every level, never shades itself.
+            let tree_caster = Pipeline { vertex: shader!("tree_shadow_vs"), cull: vk::CullModeFlags::FRONT, ..casting }.make(d)?;
 
-            let arena = Arena::new(&gpu, config.vertices, config.indices)?;
+            let mut arena = Arena::new(&gpu, config.vertices, config.indices)?;
+            // Every kind of tree at every level, once: a tree drawn is one of them.
+            let mut tree_shapes = Vec::new();
+            for kind in 0..trees::SHAPES {
+                let levels: Vec<Slot> = (0..trees::LEVELS).filter_map(|level| trees::shape(kind as u8, level)).map(|shape| arena.put(&shape.vertices, &shape.indices)).collect::<Result<_>>()?;
+                tree_shapes.push(<[Slot; trees::LEVELS]>::try_from(levels).ok());
+            }
+            let tree_buffer = gpu.buffer(u64::from(MAX_TREES) * size_of::<Tree>() as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
 
             let levels = mip_sizes(config.ground_side).len() as u32;
             let ground = gpu.image(
@@ -369,7 +481,7 @@ impl Engine {
             let pool = d.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default().max_sets(n).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 3 * n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 3 * n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 3 * n },
                 ]),
@@ -388,6 +500,7 @@ impl Engine {
                 let uniform = gpu.buffer(size_of::<FrameUniform>() as u64, vk::BufferUsageFlags::UNIFORM_BUFFER)?;
                 let draws = gpu.buffer((MAX_DRAWS * 16) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let indirect = gpu.buffer((LISTS * MAX_DRAWS * COMMAND) as u64, vk::BufferUsageFlags::INDIRECT_BUFFER)?;
+                let order = gpu.buffer(u64::from(MAX_TREES) * 2 * 4, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let whole = |buffer: &Buffer| [vk::DescriptorBufferInfo { buffer: buffer.buffer, offset: 0, range: vk::WHOLE_SIZE }];
                 let image = |view: vk::ImageView, layout: vk::ImageLayout| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: layout }];
                 let sampler = |sampler: vk::Sampler| [vk::DescriptorImageInfo { sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
@@ -402,11 +515,13 @@ impl Engine {
                         write(5, vk::DescriptorType::SAMPLER).image_info(&sampler(shadow_sampler)),
                         write(6, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(day.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
                         write(7, vk::DescriptorType::SAMPLER).image_info(&sampler(day_sampler)),
+                        write(8, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&tree_buffer)),
+                        write(9, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&order)),
                     ],
                     &[],
                 );
                 let fence = d.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)?;
-                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, timed: false, spent: Vec::new() });
+                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, order, timed: false, spent: Vec::new() });
             }
 
             Ok(Self {
@@ -419,8 +534,19 @@ impl Engine {
                 pool,
                 terrain,
                 buildings,
+                ribbons,
+                water,
+                glass,
                 sky,
                 caster,
+                trees,
+                tree_caster,
+                tree_shapes,
+                tree_buffer,
+                tree_ranges: Ranges::new(MAX_TREES),
+                tree_retired: Vec::new(),
+                groves: Vec::new(),
+                grove_vacant: Vec::new(),
                 arena,
                 ground,
                 ground_sampler,
@@ -441,6 +567,7 @@ impl Engine {
                 meshes: Vec::new(),
                 vacant: Vec::new(),
                 stats: Stats::default(),
+                hidden: [false; 5],
             })
         }
     }
@@ -478,6 +605,52 @@ impl Engine {
         if let Some(mesh) = self.meshes.get_mut(id.0 as usize).and_then(Option::take) {
             self.arena.retire(mesh.slot, self.frame.saturating_sub(1));
             self.vacant.push(id.0);
+        }
+    }
+
+    /// Puts `trees` of one shape (`trees::shape_of`) in the scene as a grove. `None` for a kind with
+    /// no shape, or for no trees.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the scene holds `MAX_TREES` already.
+    pub fn add_grove(&mut self, kind: u8, trees: &[Tree]) -> Result<Option<GroveId>> {
+        if trees.is_empty() || self.tree_shapes.get(usize::from(kind)).is_none_or(Option::is_none) {
+            return Ok(None);
+        }
+        let first = self.tree_ranges.take(trees.len() as u32).context("the scene is out of trees")?;
+        // SAFETY: the stretch taken is inside the buffer, and no frame in flight reads it.
+        unsafe { std::ptr::copy_nonoverlapping(trees.as_ptr(), self.tree_buffer.mapped.cast::<Tree>().add(first as usize), trees.len()) };
+        // The ball round the trees' own balls: each as tall as it is, and as wide as its crown.
+        let (mut low, mut high) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for tree in trees {
+            let reach = [tree.crown, 0.0, tree.crown];
+            for k in 0..3 {
+                low[k] = low[k].min(f64::from(tree.position[k] - reach[k]));
+                high[k] = high[k].max(f64::from(tree.position[k] + reach[k] + if k == 1 { tree.height } else { 0.0 }));
+            }
+        }
+        let centre: [f64; 3] = std::array::from_fn(|k| (low[k] + high[k]) * 0.5);
+        let radius = (0..3).map(|k| (high[k] - centre[k]).powi(2)).sum::<f64>().sqrt() as f32;
+        let places = trees.iter().map(|tree| std::array::from_fn(|k| (f64::from(tree.position[k]) - centre[k]) as f32)).collect();
+        let grove = Some(Grove { kind: usize::from(kind), first, count: trees.len() as u32, centre, radius, places });
+        Ok(Some(GroveId(match self.grove_vacant.pop() {
+            Some(id) => {
+                self.groves[id as usize] = grove;
+                id
+            }
+            None => {
+                self.groves.push(grove);
+                self.groves.len() as u32 - 1
+            }
+        })))
+    }
+
+    /// Takes a grove out of the scene.
+    pub fn remove_grove(&mut self, id: GroveId) {
+        if let Some(grove) = self.groves.get_mut(id.0 as usize).and_then(Option::take) {
+            self.tree_retired.push((self.frame.saturating_sub(1), grove.first, grove.count));
+            self.grove_vacant.push(id.0);
         }
     }
 
@@ -577,7 +750,15 @@ impl Engine {
                 self.gpu.free_buffer(buffer);
             }
             if self.frame >= IN_FLIGHT as u64 {
-                self.arena.collect(self.frame - IN_FLIGHT as u64);
+                let done = self.frame - IN_FLIGHT as u64;
+                self.arena.collect(done);
+                let ranges = &mut self.tree_ranges;
+                self.tree_retired.retain(|&(frame, first, count)| {
+                    if frame <= done {
+                        ranges.give(first, count);
+                    }
+                    frame > done
+                });
             }
             if !slot.timed {
                 return Ok(None);
@@ -691,9 +872,11 @@ impl Engine {
             d.cmd_set_viewport(command, 0, &viewport(SHADOW_SIZE, SHADOW_SIZE));
             d.cmd_set_scissor(command, 0, &[area]);
             bind();
-            if counts[2] > 0 {
-                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.caster);
-                d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(2), counts[2], stride);
+            for (which, pipeline) in [(CASTERS, self.caster), (TREE_CASTERS, self.tree_caster)] {
+                if counts[which] > 0 {
+                    d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
+                    d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
+                }
             }
             d.cmd_end_render_pass(command);
             d.cmd_write_timestamp(command, vk::PipelineStageFlags::BOTTOM_OF_PIPE, self.queries, first + 1);
@@ -705,17 +888,23 @@ impl Engine {
             d.cmd_set_viewport(command, 0, &viewport(target.extent.width, target.extent.height));
             d.cmd_set_scissor(command, 0, &[area]);
             bind();
-            // The buildings first: they hide the ground behind them.
-            if counts[1] > 0 {
-                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.buildings);
-                d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(1), counts[1], stride);
-            }
-            if counts[0] > 0 {
-                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.terrain);
-                d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(0), counts[0], stride);
+            // The buildings first: they hide the ground behind them. The water last, over the sky too:
+            // it is seen through.
+            let lists = [(BUILDINGS, self.buildings), (TREES, self.trees), (TERRAIN, self.terrain), (RIBBONS, self.ribbons)];
+            for (which, pipeline) in lists {
+                if counts[which] > 0 {
+                    d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
+                    d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
+                }
             }
             d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.sky);
             d.cmd_draw(command, 3, 1, 0, 0);
+            for (which, pipeline) in [(WATER, self.water), (GLASS, self.glass)] {
+                if counts[which] > 0 {
+                    d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
+                    d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
+                }
+            }
             d.cmd_end_render_pass(command);
             d.cmd_write_timestamp(command, vk::PipelineStageFlags::BOTTOM_OF_PIPE, self.queries, first + 2);
             d.end_command_buffer(command)?;
@@ -761,7 +950,8 @@ impl Engine {
         uniform.ground_fill = wide(light.ground, 0.0);
         uniform.tint = wide(light.tint, light.haze);
         uniform.night = wide(light.night, light.exposure);
-        uniform.disc = wide(light.disc, 0.0);
+        // The lamps behind the windows come on as the sun goes under.
+        uniform.disc = wide(light.disc, ((0.02 - light.sun[1]) / 0.12).clamp(0.0, 1.0));
         // The sun's bearing, which the baked sky's columns are counted from, goes with its direction.
         let level = light.sun[0].hypot(light.sun[2]).max(1e-6);
         uniform.sun = wide(light.sun, light.sun[0] / level);
@@ -769,15 +959,24 @@ impl Engine {
         // The middle of the sky's picture for this time of day, along the volume's depth.
         let step = (light.phase * light::STEPS as f32 + 0.5) / light::STEPS as f32;
         uniform.params = [1.0 / self.config.tile_size, 1.5 * 2.0 * SHADOW_RADIUS / SHADOW_SIZE as f32, step, light.sun[2] / level];
+        // The frame's origin as the nearest floats and what they leave out: a tree's place is a float in
+        // the world, and taking these from it in turn loses nothing.
+        let origin = scene.origin.map(|c| c as f32);
+        uniform.origin = wide(origin, scene.waves);
+        uniform.origin_rest = wide(std::array::from_fn(|k| (scene.origin[k] - f64::from(origin[k])) as f32), 0.0);
         (uniform, uniform.shadow)
     }
 
-    /// Writes this frame's draws and its lists of indirect commands: the terrain and the buildings
-    /// either eye sees, and what reaches into the shadow map. Returns how many each list holds.
+    /// Writes this frame's draws and its lists of indirect commands: what either eye sees, a list a
+    /// kind, and what reaches into the shadow map. Returns how many each list holds.
     fn cull(&mut self, scene: &Scene, uniform: &FrameUniform, shadow: &Mat4) -> [u32; LISTS] {
         let slot = &self.frames[self.slot];
         let planes = [maths::planes(&uniform.view_proj[0]), maths::planes(&uniform.view_proj[1])];
         let mut counts = [0u32; LISTS];
+        // How near each of a list's draws comes to the eyes, metres, to draw the nearest first.
+        let mut nearness: [Vec<f32>; LISTS] = Default::default();
+        let eye: [f32; 3] = std::array::from_fn(|k| (scene.eyes[0].position[k] + scene.eyes[1].position[k]) * 0.5);
+        let near = |centre: [f32; 3], radius: f32| (0..3).map(|k| (centre[k] - eye[k]).powi(2)).sum::<f32>().sqrt() - radius;
         let mut placed = 0usize;
         let mut stats = Stats::default();
         // SAFETY: the slot's buffers hold `MAX_DRAWS` places and `LISTS` lists of as many commands, and
@@ -790,7 +989,16 @@ impl Engine {
             }
             let offset: [f32; 3] = std::array::from_fn(|k| (mesh.origin[k] - scene.origin[k]) as f32);
             let centre: [f32; 3] = std::array::from_fn(|k| offset[k] + mesh.centre[k]);
-            let seen = mesh.role.eyes && planes.iter().any(|eye| maths::ball_inside(eye, centre, mesh.radius));
+            let (layer, list) = match mesh.kind {
+                Kind::Terrain { layer } => (layer as f32, TERRAIN),
+                Kind::Buildings => (0.0, BUILDINGS),
+                Kind::Ribbons => (0.0, RIBBONS),
+                Kind::Water => (0.0, WATER),
+                Kind::Glass => (0.0, GLASS),
+            };
+            // Glass is counted, and left out, with the buildings it is in.
+            let counted = if list == GLASS { BUILDINGS } else { list };
+            let seen = mesh.role.eyes && !self.hidden[counted] && planes.iter().any(|eye| maths::ball_inside(eye, centre, mesh.radius));
             // Where the ball is in the shadow map, and how far it reaches there.
             let lit = |row: usize| shadow[row] * centre[0] + shadow[4 + row] * centre[1] + shadow[8 + row] * centre[2] + shadow[12 + row];
             let reach = mesh.radius / SHADOW_RADIUS;
@@ -798,28 +1006,93 @@ impl Engine {
             if !seen && !casts {
                 continue;
             }
-            let (layer, list) = match mesh.kind {
-                Kind::Terrain { layer } => (layer as f32, 0),
-                Kind::Buildings => (0.0, 1),
-            };
             places[placed] = [offset[0], offset[1], offset[2], layer];
             let command = [mesh.slot.index_count, 1, mesh.slot.first_index, mesh.slot.base_vertex, placed as u32];
             if seen {
                 commands[list * MAX_DRAWS + counts[list] as usize] = command;
                 counts[list] += 1;
+                nearness[list].push(near(centre, mesh.radius));
                 stats.draws += 1;
                 stats.triangles += mesh.slot.index_count / 3;
-                if list == 0 {
-                    stats.terrain_triangles += mesh.slot.index_count / 3;
-                }
+                stats.of[counted] += mesh.slot.index_count / 3;
             }
             if casts {
-                commands[2 * MAX_DRAWS + counts[2] as usize] = command;
-                counts[2] += 1;
+                commands[CASTERS * MAX_DRAWS + counts[CASTERS] as usize] = command;
+                counts[CASTERS] += 1;
                 stats.casters += 1;
                 stats.shadow_triangles += mesh.slot.index_count / 3;
             }
             placed += 1;
+        }
+        // The trees: each grove seen takes the level its distance asks, and all the trees of a kind at
+        // a level are one draw, the nearest grove's first. Hundreds of draws in an indirect list are
+        // dear on the headset's GPU: a draw a grove was 5 ms for trees that are 0.4 ms of triangles.
+        let mut seen: Vec<(f32, &Grove)> = Vec::new();
+        let mut casting: Vec<Vec<&Grove>> = vec![Vec::new(); trees::SHAPES];
+        for grove in self.groves.iter().flatten().filter(|_| !self.hidden[4]) {
+            let centre: [f32; 3] = std::array::from_fn(|k| (grove.centre[k] - scene.origin[k]) as f32);
+            if planes.iter().any(|eye| maths::ball_inside(eye, centre, grove.radius)) {
+                seen.push((near(centre, grove.radius), grove));
+            }
+            let lit = |row: usize| shadow[row] * centre[0] + shadow[4 + row] * centre[1] + shadow[8 + row] * centre[2] + shadow[12 + row];
+            let reach = grove.radius / SHADOW_RADIUS;
+            if lit(0).abs() <= 1.0 + reach && lit(1).abs() <= 1.0 + reach {
+                casting[grove.kind].push(grove);
+            }
+        }
+        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Stretches of the trees' buffer, first and count, by level and shape.
+        let mut eyed: Vec<Vec<(u32, u32)>> = vec![Vec::new(); trees::SHAPES * trees::LEVELS];
+        for (distance, grove) in seen {
+            let level = TREE_LEVELS.iter().position(|&within| distance < within).unwrap_or(TREE_LEVELS.len());
+            if level > 0 {
+                eyed[level * trees::SHAPES + grove.kind].push((grove.first, grove.count));
+                continue;
+            }
+            // A grove that reaches near: each tree by how far its own foot is.
+            let from: [f32; 3] = std::array::from_fn(|k| (scene.origin[k] - grove.centre[k]) as f32 + eye[k]);
+            for (tree, place) in (grove.first..).zip(&grove.places) {
+                let near = (0..3).map(|k| (place[k] - from[k]).powi(2)).sum::<f32>() < TREE_LEVELS[0] * TREE_LEVELS[0];
+                eyed[usize::from(!near) * trees::SHAPES + grove.kind].push((tree, 1));
+            }
+        }
+        let casting: Vec<Vec<(u32, u32)>> = casting.iter().map(|groves| groves.iter().map(|grove| (grove.first, grove.count)).collect()).collect();
+        // SAFETY: the slot's order holds two places a tree the scene can hold: each is seen once at
+        // most and casts once at most.
+        let order = unsafe { std::slice::from_raw_parts_mut(slot.order.mapped.cast::<u32>(), MAX_TREES as usize * 2) };
+        let mut ordered = 0usize;
+        let draws = eyed.iter().enumerate().map(|(at, groves)| (TREES, at / trees::SHAPES, at % trees::SHAPES, groves)).chain(casting.iter().enumerate().map(|(kind, groves)| (TREE_CASTERS, trees::LEVELS - 1, kind, groves)));
+        for (list, level, kind, groves) in draws {
+            let Some(shapes) = self.tree_shapes[kind].filter(|_| !groves.is_empty()) else { continue };
+            let first = ordered;
+            for &(from, count) in groves {
+                for (to, tree) in order[ordered..].iter_mut().zip(from..from + count) {
+                    *to = tree;
+                }
+                ordered += count as usize;
+            }
+            let (shape, trees) = (shapes[level], (ordered - first) as u32);
+            commands[list * MAX_DRAWS + counts[list] as usize] = [shape.index_count, trees, shape.first_index, shape.base_vertex, first as u32];
+            counts[list] += 1;
+            if list == TREES {
+                stats.draws += 1;
+                stats.triangles += shape.index_count / 3 * trees;
+                stats.of[4] += shape.index_count / 3 * trees;
+            } else {
+                stats.casters += 1;
+                stats.shadow_triangles += shape.index_count / 3 * trees;
+            }
+        }
+        // Nearest first: the GPU drops a pixel hidden by what is drawn already, but shades one hidden
+        // by what comes after it. Unsorted, a wood was shaded many trees deep. The water and the glass
+        // are laid over what is behind them, so the furthest first.
+        for (list, nearness) in nearness.iter().enumerate() {
+            let listed = &mut commands[list * MAX_DRAWS..][..nearness.len()];
+            let mut sorted: Vec<(f32, [u32; 5])> = nearness.iter().copied().zip(listed.iter().copied()).collect();
+            sorted.sort_by(|a, b| if list == WATER || list == GLASS { b.0.total_cmp(&a.0) } else { a.0.total_cmp(&b.0) });
+            for (to, (_, command)) in listed.iter_mut().zip(sorted) {
+                *to = command;
+            }
         }
         self.stats = stats;
         counts
@@ -834,6 +1107,7 @@ impl Engine {
         unsafe {
             let d = &self.gpu.device;
             for slot in self.frames.drain(..) {
+                self.gpu.free_buffer(slot.order);
                 d.destroy_fence(slot.fence, None);
                 for buffer in [slot.uniform, slot.draws, slot.indirect].into_iter().chain(slot.spent) {
                     self.gpu.free_buffer(buffer);
@@ -845,7 +1119,7 @@ impl Engine {
             d.destroy_query_pool(self.queries, None);
             d.destroy_command_pool(self.commands, None);
             d.destroy_descriptor_pool(self.pool, None);
-            for pipeline in [self.terrain, self.buildings, self.sky, self.caster] {
+            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.sky, self.caster, self.trees, self.tree_caster] {
                 d.destroy_pipeline(pipeline, None);
             }
             d.destroy_pipeline_layout(self.layout, None);
@@ -859,6 +1133,7 @@ impl Engine {
             self.gpu.free_image(self.ground);
             self.gpu.free_image(self.shadow);
             self.gpu.free_image(self.day);
+            self.gpu.free_buffer(self.tree_buffer);
             self.arena.destroy(&self.gpu);
             self.gpu.destroy();
         }
@@ -932,7 +1207,7 @@ mod tests {
 
     fn scene(origin: [f64; 3]) -> Scene {
         let eye = Eye { position: [0.0, 1.6, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], left: -1.0, right: 1.0, up: 1.0, down: -1.0 };
-        Scene { origin, eyes: [eye; 2], light: Light::noon() }
+        Scene { origin, eyes: [eye; 2], light: Light::noon(), waves: 0.0 }
     }
 
     #[test]

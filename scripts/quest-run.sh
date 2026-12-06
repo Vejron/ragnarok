@@ -8,11 +8,16 @@
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5]
+#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9]
 #                                   build, install, copy the world to the headset and fly through it,
 #                                   drawn by the engine; --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
-#                                   --time is the time of day, 0 to 1 from midnight (noon without it)
+#                                   --time is the time of day, 0 to 1 from midnight (noon without it);
+#                                   --compare trees (or ground, buildings, draped, water, several with
+#                                   commas) leaves those out every other second, and the log says
+#                                   which a line is ("full" or "bare"), to measure what they cost;
+#                                   --budget is what a frame may cost on the GPU, ms, before the eyes
+#                                   are drawn smaller (9 without it)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,6 +45,8 @@ WORLD=""
 AT=""
 STILL=0
 TIME=0.5
+COMPARE=-
+BUDGET=9
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) PROFILE=debug ;;
@@ -50,6 +57,8 @@ while [[ $# -gt 0 ]]; do
         --at) AT="$2"; shift ;;
         --still) STILL=1 ;;
         --time) TIME="$2"; shift ;;
+        --compare) COMPARE="$2"; shift ;;
+        --budget) BUDGET="$2"; shift ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
     esac
     shift
@@ -100,6 +109,8 @@ adb shell setprop debug.ragnarok.world "$([[ -n "$WORLD" ]] && echo 1 || echo 0)
 adb shell setprop debug.ragnarok.at "${AT:--}"
 adb shell setprop debug.ragnarok.still "$STILL"
 adb shell setprop debug.ragnarok.time "$TIME"
+adb shell setprop debug.ragnarok.compare "$COMPARE"
+adb shell setprop debug.ragnarok.budget "$BUDGET"
 if [[ -n "$WORLD" ]]; then
     # The world's files, into the app's own directory; only those that changed are copied.
     DEVICE_WORLD=/sdcard/Android/data/com.ragnarok.quest/files/world

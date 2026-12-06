@@ -137,6 +137,8 @@ pub struct Pipeline<'a> {
     pub depth_compare: vk::CompareOp,
     /// The depth bias a shadow caster is drawn with: constant, and by its slope.
     pub bias: Option<(f32, f32)>,
+    /// Whether what it draws is laid over what is there by its alpha, as water is.
+    pub blend: bool,
 }
 
 impl Pipeline<'_> {
@@ -162,7 +164,15 @@ impl Pipeline<'_> {
         if self.meshes {
             vertices = vertices.vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(&attributes);
         }
-        let blend = [vk::PipelineColorBlendAttachmentState::default().color_write_mask(vk::ColorComponentFlags::RGBA)];
+        let blend = [vk::PipelineColorBlendAttachmentState::default()
+            .color_write_mask(vk::ColorComponentFlags::RGBA)
+            .blend_enable(self.blend)
+            .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
+            .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+            .color_blend_op(vk::BlendOp::ADD)
+            .src_alpha_blend_factor(vk::BlendFactor::ONE)
+            .dst_alpha_blend_factor(vk::BlendFactor::ONE)
+            .alpha_blend_op(vk::BlendOp::MAX)];
         let dynamic = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
         let assembly = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
         let viewport = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);

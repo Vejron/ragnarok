@@ -21,9 +21,9 @@ const GROOVE_GAP: f64 = 0.22;
 /// Lines on the snow, not ridges: under a ski's height, over the nearest terrain's 4 cm of simplification.
 const GROOVE: [[f64; 2]; 2] = [[-0.06, 0.045], [0.06, 0.045]];
 
-pub fn ski_ribbons(trails: &[SkiTrail], shade: &mut dyn Surface) -> Vec<Ribbon> {
-    let mut lane = Layer::plain(0.04);
-    let mut grooves = Layer::plain(0.0);
+pub fn ski_ribbons(trails: &[SkiTrail], shade: &mut dyn Surface, step: f64) -> Vec<Ribbon> {
+    let mut lane = Layer::plain(0.04, step);
+    let mut grooves = Layer::plain(0.0, step);
     for trail in trails {
         let half = trail.width / 2.0;
         for pair in trail.points.windows(2) {

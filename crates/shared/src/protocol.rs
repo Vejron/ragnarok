@@ -418,7 +418,7 @@ messages! {
     /// Sent once on a reliable stream. `world_hash` is the FNV hash of the `world.msgpack` the server
     /// runs, and `build` that of the client build it hands out (0 when it hands out none, in
     /// development): a page whose world or build differs must reload rather than play.
-    [S_WELCOME] Welcome { version: u8, id: u32, tick_rate: u8, snapshot_every: u8, world_hash: u32, build: u32 }
+    [S_WELCOME] Welcome { version: u8, id: u32, tick_rate: u8, snapshot_every: u8, world_hash: u32, build: u32, rules: u32 }
 
     /// Where a round met vehicle `vehicle`'s armour and what it left there (`MARK_*`): the point in the
     /// vehicle's own frame (+X right, +Y up, -Z forward) and the way the round was going in that frame,

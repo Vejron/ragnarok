@@ -1020,7 +1020,7 @@ pub fn draped_ribbons(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, w
             .collect();
         lot_list.push(lot);
     }
-    let draped = Draped { roads: &road_list, rails: &rail_list, ski: &ski_list, lots: &lot_list };
+    let draped = Draped { roads: &road_list, rails: &rail_list, ski: &ski_list, lots: &lot_list, step: worldmesh::ribbons::FINE };
     Ribbons(worldmesh::ribbons::ribbons_of(&draped, &ground, around.as_ref(), winter))
 }
 

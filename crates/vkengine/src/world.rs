@@ -1,18 +1,21 @@
 //! A world's tiles in the engine: each tile near the player is read, meshed with `worldmesh` on a worker
-//! thread, and handed to the engine as its terrain at a level of detail, its ground's texture and its
-//! buildings. The frame only copies what the worker finished.
+//! thread, and handed to the engine as its terrain at a level of detail, its ground's texture, its
+//! buildings, what is draped on its ground and its water. The frame only copies what the worker finished.
 
 use crate::arena::Vertex;
 use crate::light::Season;
-use crate::engine::{Engine, Kind, MeshData, MeshId, Role, mip_sizes};
+use crate::engine::{self, Engine, GroveId, Kind, MeshData, MeshId, Role, WATER_DEPTH, mip_sizes};
 use anyhow::{Context, Result};
-use shared::world::{COVER_ASPHALT, COVER_FARM, COVER_GARDEN, COVER_GOLF_BUNKER, COVER_GOLF_FAIRWAY, COVER_GOLF_GREEN, COVER_GOLF_TEE, COVER_INDUSTRIAL, COVER_MARSH, COVER_MARSH_DEEP, COVER_MARSH_FAINT, COVER_PARK, COVER_ROCK, COVER_SAND, COVER_THICKET_FIGHT, COVER_THICKET_SLOW, COVER_THICKET_WALK, COVER_URBAN, COVER_WATER, COVER_WOOD, DECK_ASPHALT, Manifest, NO_WATER, THEME_WINTER, Tile, TileRef};
+use shared::world::{COVER_ASPHALT, COVER_FARM, COVER_GARDEN, COVER_GOLF_BUNKER, COVER_GOLF_FAIRWAY, COVER_GOLF_GREEN, COVER_GOLF_TEE, COVER_INDUSTRIAL, COVER_MARSH, COVER_MARSH_DEEP, COVER_MARSH_FAINT, COVER_PARK, COVER_ROCK, COVER_SAND, COVER_THICKET_FIGHT, COVER_THICKET_SLOW, COVER_THICKET_WALK, COVER_URBAN, COVER_WATER, COVER_WOOD, DECK_ASPHALT, Manifest, NO_WATER, THEME_WINTER, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, Tile, TileRef};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use worldmesh::buildings::glass::PANE_VERTICES;
 use worldmesh::buildings::{Bridge, Building, BuildingTile, LookRange, Mesh, building_mesh, building_styles};
 use worldmesh::ground::{Cover, NONE, cover_ids};
 use worldmesh::relief::{self, Around};
+use worldmesh::ribbons::{Draped, rails::Rail, ribbons_of, roads::Road, ski::SkiTrail};
+use worldmesh::water::{Stream, stream_mesh};
 use worldmesh::terrain::{self, TERRAIN_LOD_ERRORS};
 
 /// How near a tile's nearest edge must be for its ground to be drawn, metres.
@@ -21,6 +24,21 @@ pub const TERRAIN_RADIUS: f64 = 1200.0;
 pub const BUILDINGS_RADIUS: f64 = 700.0;
 /// How near for its buildings whole, with their windows, trim and rooms; further off they are shells.
 pub const WHOLE_RADIUS: f64 = 100.0;
+/// How near for its roads, car parks, rails and ski tracks; further off the ground is bare.
+pub const RIBBONS_RADIUS: f64 = 300.0;
+/// The largest gap between a ribbon's vertices, metres: four times the browser's, for a twelfth of the
+/// triangles.
+const RIBBON_STEP: f64 = 4.0;
+/// How near for its water's surface; further off the ground is painted as water.
+pub const WATER_RADIUS: f64 = 500.0;
+/// How near for its trees; further off a wood is its colour on the ground.
+pub const TREES_RADIUS: f64 = 500.0;
+/// The side of the squares a tile's trees are gathered into groves by, metres: the engine gives a
+/// whole grove one level of detail, so a grove is small beside the distances the levels change at.
+const GROVE: f64 = 64.0;
+/// A ribbon's `look` when its edges are worn and when it is asphalt with paint on it.
+const LOOK_WORN: u8 = 1;
+const LOOK_ASPHALT: u8 = 2;
 /// A bridge's steel, as `worldmesh` paints it, sRGB.
 const STEEL: u32 = 0x6d7a86;
 /// How much further a tile is kept than it is brought in at, metres, so one on the edge does not come and go.
@@ -40,7 +58,7 @@ pub type Source = Box<dyn Fn(&str) -> Result<Vec<u8>> + Send>;
 
 /// Grass where nothing covers the ground (`GRASS_COLOR` in `terrainmesh.ts`), sRGB.
 const GRASS: u32 = 0x799f55;
-/// Open water until its surface is drawn, and snow and ice in a winter world, sRGB.
+/// Water where its surface is not drawn over the ground, and snow and ice in a winter world, sRGB.
 const WATER: u32 = 0x3f6f8f;
 const SNOW: u32 = 0xe9edf2;
 const ICE: u32 = 0xd3dee9;
@@ -149,6 +167,10 @@ struct Job {
     /// The buildings as shells, and whole.
     shells: bool,
     whole: bool,
+    /// What is draped on its ground, and its water.
+    ribbons: bool,
+    water: bool,
+    trees: bool,
 }
 
 /// What the worker made.
@@ -160,7 +182,12 @@ struct Prepared {
     /// The buildings as shells and whole, each if it was asked for: `None` inside for a tile with
     /// nothing to draw.
     shells: Option<Option<MeshData>>,
-    whole: Option<Option<MeshData>>,
+    whole: Option<Option<(MeshData, Option<MeshData>)>>,
+    /// The same for what is draped on the ground and for the water.
+    ribbons: Option<Option<MeshData>>,
+    water: Option<Option<MeshData>>,
+    /// Its trees in groves, each of one kind (`TREE_*`).
+    trees: Option<Vec<(u8, Vec<engine::Tree>)>>,
 }
 
 /// A float normal as the arena stores it.
@@ -267,15 +294,33 @@ impl Houses {
 
     /// The buildings and bridges whole, as `worldmesh` draws them: walls with the windows cut, trim,
     /// doors and the rooms inside. `None` for a tile with nothing to draw.
-    fn whole(&self, corner: [f64; 2], salt: i32, winter: bool) -> Option<MeshData> {
+    fn whole(&self, corner: [f64; 2], salt: i32, winter: bool) -> Option<(MeshData, Option<MeshData>)> {
         let mesh = building_mesh(&self.tile(), salt, &[], winter)?;
+        // The windows' glass: of each pane's vertices the first six are its sheet, two triangles; the
+        // rest are for the shards of a broken one. A vertex's alpha is how solid the sheet is, and its
+        // normal's fourth byte the lamp behind it, in hundredths.
+        let glass = mesh.glass.as_ref().map(|glass| {
+            let sheet = |values: &[f32], each: usize| -> Vec<Vec<f32>> { values.chunks_exact(each * PANE_VERTICES).flat_map(|pane| pane.chunks_exact(each).take(6).map(<[f32]>::to_vec).collect::<Vec<_>>()).collect() };
+            let vertices: Vec<Vertex> = local(&sheet(&glass.positions, 3).concat(), corner)
+                .zip(sheet(&glass.normals, 3))
+                .zip(sheet(&glass.colors, 4))
+                .zip(sheet(&glass.custom, 4))
+                .map(|(((position, n), c), custom)| {
+                    let [x, y, z, _] = packed_normal(&n);
+                    Vertex { position, normal: [x, y, z, (custom[0] * 100.0).round().clamp(0.0, 127.0) as i8], colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), (c[3].clamp(0.0, 1.0) * 255.0).round() as u8] }
+                })
+                .collect();
+            let (centre, radius) = ball(&vertices);
+            MeshData { indices: (0..vertices.len() as u32).collect(), vertices, centre, radius }
+        });
+        let glass = glass.filter(|glass| !glass.indices.is_empty());
         let vertices: Vec<Vertex> = local(&mesh.positions, corner)
             .zip(mesh.normals.chunks_exact(3))
             .zip(mesh.colors.chunks_exact(3))
             .map(|((position, n), c)| Vertex { position, normal: packed_normal(n), colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), 255] })
             .collect();
         let (centre, radius) = ball(&vertices);
-        Some(MeshData { vertices, indices: mesh.indices, centre, radius })
+        Some((MeshData { vertices, indices: mesh.indices, centre, radius }, glass))
     }
 
     /// The buildings and bridges as shells: each one's own walls and roof in its two colours and
@@ -368,6 +413,304 @@ fn ground_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around) ->
     texels
 }
 
+/// A point of a tile, centimetres, as metres.
+fn metres(p: &[i32; 2]) -> [f64; 2] {
+    [f64::from(p[0]) / 100.0, f64::from(p[1]) / 100.0]
+}
+
+/// A corner of a piece of road being cut into painted lines: where it is, metres, and how far right of
+/// the road's middle and how far along the road.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cut {
+    position: [f32; 3],
+    at: [f32; 2],
+}
+
+/// What is left of `polygon` on one side of `bound` along `axis` of its corners' `at`: over it when
+/// `over`, under it otherwise.
+fn cut(polygon: &[Cut], axis: usize, bound: f32, over: bool) -> Vec<Cut> {
+    let inside = |c: &Cut| if over { c.at[axis] >= bound } else { c.at[axis] <= bound };
+    let mut kept = Vec::with_capacity(polygon.len() + 1);
+    for (i, a) in polygon.iter().enumerate() {
+        let b = &polygon[(i + 1) % polygon.len()];
+        if inside(a) {
+            kept.push(*a);
+        }
+        if inside(a) != inside(b) {
+            let t = (bound - a.at[axis]) / (b.at[axis] - a.at[axis]);
+            kept.push(Cut { position: std::array::from_fn(|k| a.position[k] + (b.position[k] - a.position[k]) * t), at: std::array::from_fn(|k| a.at[k] + (b.at[k] - a.at[k]) * t) });
+        }
+    }
+    kept
+}
+
+/// A line painted along a road: how far right of the middle it runs and how wide it is, metres, and
+/// for a broken one how long a stroke with its gap is and the stroke alone.
+type Line = (f32, f32, Option<(f32, f32)>);
+
+/// The lines painted on a road `half` wide to each side with the paint `profile` `worldmesh` packs
+/// (`paint_profile`): its markings' flags, its lanes and how many of them run forward. As the
+/// browser's `asphaltLook` paints them.
+fn painted_lines(profile: u32, half: f32) -> Vec<Line> {
+    const EDGE: u32 = 1;
+    const EDGE_SOLID: u32 = 2;
+    const LANES: u32 = 4;
+    const CENTRE: u32 = 8;
+    const CENTRE_SOLID: u32 = 16;
+    const NO_LEFT_EDGE: u32 = 32;
+    const LEFT_SOLID: u32 = 64;
+    let (lanes, forward) = ((profile >> 7) & 7, (profile >> 10) & 7);
+    let has = |flag: u32| profile & flag != 0;
+    // The edge lines run this far in from the asphalt's edge.
+    let edge = half - 0.35;
+    let mut lines = Vec::new();
+    if has(EDGE) {
+        lines.push((edge, 0.1, (!has(EDGE_SOLID)).then_some((3.0, 1.0))));
+        if !has(NO_LEFT_EDGE) {
+            lines.push((-edge, 0.1, (!has(EDGE_SOLID) && !has(LEFT_SOLID)).then_some((3.0, 1.0))));
+        }
+    }
+    let between = 2.0 * edge / lanes.max(1) as f32;
+    let backward = lanes - forward.min(lanes);
+    for k in 1..lanes {
+        let at = -edge + between * k as f32;
+        if k == backward && has(CENTRE_SOLID) {
+            lines.push((at, 0.12, None));
+        } else if k == backward && has(CENTRE) || k != backward && has(LANES) {
+            lines.push((at, 0.12, Some((12.0, 3.0))));
+        }
+    }
+    lines
+}
+
+/// The paint on an asphalt ribbon, as triangles of its own a little over it: each of the ribbon's
+/// triangles cut down to what of it lies in a painted line. In the browser the paint is worked out in
+/// every pixel of the road; here it costs a few triangles and no pixel anything.
+fn paint_of(ribbon: &worldmesh::ribbons::Ribbon, custom: &[f32], corner: [f64; 2], order: i8, vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>) {
+    /// The paint's white, linear (`PAINT_WHITE`).
+    const WHITE: [f32; 3] = [0.78, 0.78, 0.75];
+    let places: Vec<[f32; 3]> = local(&ribbon.positions, corner).collect();
+    for triangle in ribbon.indices.chunks_exact(3) {
+        let corners = [0, 1, 2].map(|k| triangle[k] as usize);
+        let of = |i: usize| &custom[i * 4..i * 4 + 4];
+        // A road's width and paint are the same all along it; where two roads meet they are not, and
+        // nothing is painted across a junction.
+        let packed = of(corners[0])[3];
+        if corners.iter().any(|&i| of(i)[3] != packed) {
+            continue;
+        }
+        let profile = (packed / 32.0 + 0.001).floor();
+        let half = packed - profile * 32.0;
+        // Further out than the road's own half width, inside a junction's wide mouth.
+        if corners.iter().any(|&i| of(i)[2].abs() - of(i)[0] * half > 0.3) {
+            continue;
+        }
+        let whole: Vec<Cut> = corners.iter().map(|&i| Cut { position: [places[i][0], places[i][1] + 0.01, places[i][2]], at: [of(i)[2], of(i)[1]] }).collect();
+        let tone = &ribbon.colors[corners[0] * 3..corners[0] * 3 + 3];
+        let colour = [packed_channel(WHITE[0] * tone[0]), packed_channel(WHITE[1] * tone[1]), packed_channel(WHITE[2] * tone[2]), 0];
+        let [x, y, z, _] = packed_normal(&ribbon.normals[corners[0] * 3..corners[0] * 3 + 3]);
+        let mut fan = |polygon: &[Cut]| {
+            if polygon.len() < 3 {
+                return;
+            }
+            let first = vertices.len() as u32;
+            vertices.extend(polygon.iter().map(|c| Vertex { position: c.position, normal: [x, y, z, order], colour }));
+            indices.extend((1..polygon.len() as u32 - 1).flat_map(|k| [first, first + k, first + k + 1]));
+        };
+        for (lateral, width, broken) in painted_lines(profile as u32, half) {
+            let stripe = cut(&cut(&whole, 0, lateral - width * 0.5, true), 0, lateral + width * 0.5, false);
+            if stripe.len() < 3 {
+                continue;
+            }
+            let Some((period, stroke)) = broken else {
+                fan(&stripe);
+                continue;
+            };
+            let (from, to) = stripe.iter().fold((f32::MAX, f32::MIN), |(from, to), c| (from.min(c.at[1]), to.max(c.at[1])));
+            for n in (from / period).floor() as i32..=(to / period).floor() as i32 {
+                let start = n as f32 * period;
+                fan(&cut(&cut(&stripe, 1, start, true), 1, start + stroke, false));
+            }
+        }
+    }
+}
+
+/// A tile's roads, car parks, rails and ski tracks as one mesh about its corner: every layer
+/// `worldmesh` drapes, each vertex in its layer's colour toned as the ground under it is. The normal's
+/// fourth byte holds the layer's place in the order (half its offset, in the low five bits) and how
+/// ragged a worn layer's edge is (the two above, an index into `engine::RAGGED`), and the colour's
+/// alpha how far from a worn layer's middle to its edge the vertex is. The lines on asphalt are
+/// triangles over it (`paint_of`). `None` for a tile with none.
+fn draped_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around) -> Option<MeshData> {
+    let tile = &loaded.tile;
+    // What a bridge's deck carries is not on the ground under it.
+    let roads: Vec<Road> = tile
+        .roads
+        .iter()
+        .filter(|road| !road.carried)
+        .map(|road| Road {
+            width: f64::from(road.width) / 100.0,
+            kind: road.kind,
+            points: road.points.iter().map(metres).collect(),
+            lanes: u32::from(road.lanes),
+            forward: u32::from(road.forward),
+            marks: u32::from(road.marks),
+            along: f64::from(road.along) / 100.0,
+        })
+        .collect();
+    let rails: Vec<Rail> = tile.rails.iter().filter(|rail| rail.deck.is_none()).map(|rail| Rail { gauge: f64::from(rail.gauge) / 100.0, kind: rail.kind, points: rail.points.iter().map(metres).collect() }).collect();
+    let ski: Vec<SkiTrail> = tile.ski.iter().map(|trail| SkiTrail { width: f64::from(trail.width) / 100.0, points: trail.points.iter().map(metres).collect() }).collect();
+    let lots: Vec<Vec<Vec<[f64; 2]>>> = tile.cover.iter().filter(|cover| cover.kind == COVER_ASPHALT).map(|cover| cover.rings.iter().map(|ring| ring.iter().map(metres).collect()).collect()).collect();
+    let ground = relief::Ground { x0: corner[0], z0: corner[1], cell: grid.cell, side: grid.side, heights: &loaded.heights };
+    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    for ribbon in ribbons_of(&Draped { roads: &roads, rails: &rails, ski: &ski, lots: &lots, step: RIBBON_STEP }, &ground, Some(around), grid.winter) {
+        let first = vertices.len() as u32;
+        let linear: [f32; 3] = std::array::from_fn(|k| (((ribbon.color >> (16 - 8 * k)) & 0xff) as f32 / 255.0).powf(2.2));
+        let order = (ribbon.offset / 2.0).round().clamp(0.0, 30.0) as i8;
+        // A worn layer says how ragged it is in each vertex; the nearest of the steps the engine has.
+        let worn = ribbon.custom.as_deref().filter(|_| ribbon.look == LOOK_WORN);
+        let ragged = worn.and_then(|custom| custom.get(1)).map_or(0, |&ragged| (0..engine::RAGGED.len()).min_by(|&a, &b| (engine::RAGGED[a] - ragged).abs().total_cmp(&(engine::RAGGED[b] - ragged).abs())).unwrap_or(0) as i8);
+        vertices.extend(local(&ribbon.positions, corner).zip(ribbon.normals.chunks_exact(3)).zip(ribbon.colors.chunks_exact(3)).enumerate().map(|(i, ((position, n), tone))| {
+            let [x, y, z, _] = packed_normal(n);
+            let across = worn.map_or(0, |custom| (custom[i * 4].clamp(0.0, 1.0) * 255.0).round() as u8);
+            Vertex { position, normal: [x, y, z, order | ragged << 5], colour: [packed_channel(linear[0] * tone[0]), packed_channel(linear[1] * tone[1]), packed_channel(linear[2] * tone[2]), across] }
+        }));
+        indices.extend(ribbon.indices.iter().map(|index| first + index));
+        if let Some(custom) = ribbon.custom.as_deref().filter(|_| ribbon.look == LOOK_ASPHALT) {
+            paint_of(&ribbon, custom, corner, order + 1, &mut vertices, &mut indices);
+        }
+    }
+    if indices.is_empty() {
+        return None;
+    }
+    let (centre, radius) = ball(&vertices);
+    Some(MeshData { vertices, indices, centre, radius })
+}
+
+/// The surface of a tile's lakes and rivers, about its corner: a quad for each cell of the ground with
+/// water over a corner, and one quad for a whole stretch of cells of deep, level water. It is drawn flat (the waves are in its light),
+/// so it needs none of the vertices `worldmesh::water` cuts it into for the waves to bend. Each
+/// vertex's alpha is how deep the water is under it, as a share of `WATER_DEPTH`.
+fn surface_of(grid: &Grid, tile: &Tile, vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>) {
+    let side = grid.side;
+    if tile.water.len() != side * side || tile.ground.len() != side * side {
+        return;
+    }
+    let mut quad = |corners: [(usize, usize, f32, f32); 4]| {
+        let first = vertices.len() as u32;
+        vertices.extend(corners.map(|(column, row, level, depth)| Vertex {
+            position: [(column as f64 * grid.cell) as f32, level, (row as f64 * grid.cell) as f32],
+            normal: [0, 127, 0, 0],
+            colour: [255, 255, 255, ((depth / WATER_DEPTH).clamp(0.0, 1.0) * 255.0).round() as u8],
+        }));
+        indices.extend([0, 2, 1, 1, 2, 3].map(|k| first + k));
+    };
+    // Stretches of deep, level cells still growing down the rows: the columns they span and their
+    // level, centimetres, to the row they began at.
+    let mut growing: HashMap<(usize, usize, i32), usize> = HashMap::new();
+    let deep = (WATER_DEPTH * 100.0) as i32;
+    for row in 0..side {
+        let mut runs: Vec<(usize, usize, i32)> = Vec::new();
+        if row + 1 < side {
+            for column in 0..side - 1 {
+                let at = [row * side + column, row * side + column + 1, (row + 1) * side + column, (row + 1) * side + column + 1];
+                let held: Vec<i32> = at.iter().map(|&i| tile.water[i]).filter(|&level| level != NO_WATER).collect();
+                if held.is_empty() {
+                    continue;
+                }
+                if held.len() == 4 && held.iter().all(|&level| level == held[0]) && at.iter().all(|&i| held[0] - tile.ground[i] >= deep) {
+                    match runs.last_mut() {
+                        Some(run) if run.1 == column && run.2 == held[0] => run.1 = column + 1,
+                        _ => runs.push((column, column + 1, held[0])),
+                    }
+                    continue;
+                }
+                // A corner the water does not reach is at the level of those it does, under the ground.
+                let mean = held.iter().sum::<i32>() / held.len() as i32;
+                let corner = |k: usize| {
+                    let level = if tile.water[at[k]] == NO_WATER { mean } else { tile.water[at[k]] };
+                    (column + k % 2, row + k / 2, level as f32 / 100.0, (level - tile.ground[at[k]]) as f32 / 100.0)
+                };
+                let corners = [corner(0), corner(1), corner(2), corner(3)];
+                if corners.iter().any(|c| c.3 > 0.0) {
+                    quad(corners);
+                }
+            }
+        }
+        // A stretch that does not carry on into this row ends at it.
+        growing.retain(|&(from, to, level), &mut began| {
+            let carries = runs.contains(&(from, to, level));
+            if !carries {
+                let y = level as f32 / 100.0;
+                quad([(from, began, y, WATER_DEPTH), (to, began, y, WATER_DEPTH), (from, row, y, WATER_DEPTH), (to, row, y, WATER_DEPTH)]);
+            }
+            carries
+        });
+        for run in runs {
+            growing.entry(run).or_insert(row);
+        }
+    }
+}
+
+/// A tile's water as one mesh about its corner: the lakes' and rivers' surface and the streams, each
+/// vertex facing up with how deep the water is under it in its alpha, as a share of `WATER_DEPTH`.
+/// `None` for a tile with none, and where a winter world's water is frozen over.
+fn water_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around) -> Option<MeshData> {
+    if grid.winter && !grid.open_water {
+        return None;
+    }
+    let tile = &loaded.tile;
+    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    surface_of(grid, tile, &mut vertices, &mut indices);
+    let streams: Vec<Stream> = tile.streams.iter().map(|stream| Stream { width: f64::from(stream.width) / 100.0, points: stream.points.iter().map(metres).collect() }).collect();
+    let ground = relief::Ground { x0: corner[0], z0: corner[1], cell: grid.cell, side: grid.side, heights: &loaded.heights };
+    if let Some(mesh) = (!streams.is_empty()).then(|| stream_mesh(&streams, &ground, Some(around))).flatten() {
+        let first = vertices.len() as u32;
+        vertices.extend(local(&mesh.positions, corner).zip(mesh.custom.chunks_exact(4)).map(|(position, custom)| Vertex { position, normal: [0, 127, 0, 0], colour: [255, 255, 255, ((custom[0] / WATER_DEPTH).clamp(0.0, 1.0) * 255.0).round() as u8] }));
+        indices.extend(mesh.indices.iter().map(|index| first + index));
+    }
+    if indices.is_empty() {
+        return None;
+    }
+    let (centre, radius) = ball(&vertices);
+    Some(MeshData { vertices, indices, centre, radius })
+}
+
+/// A hash of a tree's place to 0..1, two of them: every run stands the same tree the same way.
+fn tree_chance(x: i32, z: i32) -> [f32; 2] {
+    let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (z as u32).wrapping_mul(0xd816_3841);
+    h = (h ^ (h >> 13)).wrapping_mul(0x5bd1_e995);
+    h ^= h >> 15;
+    [(h & 0xffff) as f32 / 65536.0, (h >> 16) as f32 / 65536.0]
+}
+
+/// A tile's trees and rocks in groves: those of one shape in one `GROVE` square of the tile, each
+/// turned about its trunk and tinted by its place.
+fn groves_of(corner: [f64; 2], tile: &Tile) -> Vec<(u8, Vec<engine::Tree>)> {
+    let mut groves: HashMap<(u8, i32, i32), Vec<engine::Tree>> = HashMap::new();
+    for tree in &tile.trees {
+        let [x, z] = metres(&[tree.x, tree.z]);
+        let square = |v: f64, from: f64| ((v - from) / GROVE).floor() as i32;
+        let [turn, tint] = tree_chance(tree.x, tree.z);
+        let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+        // A rock is one of its kind's carvings, and sits a little into the ground or proud of it.
+        let [carving, sink] = tree_chance(tree.z, tree.x);
+        let rock = matches!(tree.kind, TREE_ROCK_BOULDER | TREE_ROCK_SLAB);
+        let sunk = if rock { (sink - 0.3) * 0.15 * tree.height as f32 / 100.0 } else { 0.0 };
+        groves.entry((crate::trees::shape_of(tree.kind, carving), square(x, corner[0]), square(z, corner[1]))).or_default().push(engine::Tree {
+            position: [x as f32, tree.base as f32 / 100.0 - sunk, z as f32],
+            turn_cos: cos,
+            crown: tree.crown as f32 / 100.0,
+            height: tree.height as f32 / 100.0,
+            tint: tint * 2.0 - 1.0,
+            turn_sin: sin,
+        });
+    }
+    let mut groves: Vec<_> = groves.into_iter().collect();
+    groves.sort_by_key(|&(key, _)| key);
+    groves.into_iter().map(|((kind, _, _), trees)| (kind, trees)).collect()
+}
+
 /// The worker: reads tiles, keeps those round the one it is working on, and makes what is asked.
 struct Worker {
     grid: Grid,
@@ -400,33 +743,34 @@ impl Worker {
         let loaded = self.load(key)?.context("a tile the manifest does not list")?;
         let corner = grid.corner(key.0, key.1);
         let terrain = job.level.map(|level| (level, terrain_of(&grid, corner, &loaded.heights, level)));
-        let ground = if job.ground {
-            // The tone looks past the tile's edge, into the tiles round it.
-            let mut round = Vec::new();
+        // The ground's tone and what lies on it look past the tile's edge, into the tiles round it.
+        let mut round = Vec::new();
+        if job.ground || job.ribbons || job.water {
             for (dc, dr) in (-1i32..=1).flat_map(|dc| (-1i32..=1).map(move |dr| (dc, dr))) {
                 let (Ok(col), Ok(row)) = (u16::try_from(i32::from(key.0) + dc), u16::try_from(i32::from(key.1) + dr)) else { continue };
                 if let Some(neighbour) = self.load((col, row))? {
                     round.push(((col, row), neighbour));
                 }
             }
-            let grounds = round
-                .iter()
-                .map(|((col, row), neighbour)| {
-                    let [x0, z0] = grid.corner(*col, *row);
-                    ((i64::from(*col), i64::from(*row)), relief::Ground { x0, z0, cell: grid.cell, side: grid.side, heights: &neighbour.heights })
-                })
-                .collect();
-            let around = Around { half_extent: grid.half, tile_size: grid.size, grounds };
-            Some(ground_of(&grid, corner, &loaded, &around))
-        } else {
-            None
-        };
+        }
+        let grounds = round
+            .iter()
+            .map(|((col, row), neighbour)| {
+                let [x0, z0] = grid.corner(*col, *row);
+                ((i64::from(*col), i64::from(*row)), relief::Ground { x0, z0, cell: grid.cell, side: grid.side, heights: &neighbour.heights })
+            })
+            .collect();
+        let around = Around { half_extent: grid.half, tile_size: grid.size, grounds };
+        let ground = job.ground.then(|| ground_of(&grid, corner, &loaded, &around));
+        let ribbons = job.ribbons.then(|| draped_of(&grid, corner, &loaded, &around));
+        let water = job.water.then(|| water_of(&grid, corner, &loaded, &around));
         // The salt the browser picks a tile's colours with (`tileSalt`), so both clients paint a house alike.
         let salt = i32::from(key.0) * 31 + i32::from(key.1) * 17;
         let houses = (job.shells || job.whole).then(|| Houses::of(&loaded.tile));
         let shells = houses.as_ref().filter(|_| job.shells).map(|houses| houses.shells(corner, salt, grid.winter));
         let whole = houses.as_ref().filter(|_| job.whole).map(|houses| houses.whole(corner, salt, grid.winter));
-        Ok(Prepared { key, terrain, ground, shells, whole })
+        let trees = job.trees.then(|| groves_of(corner, &loaded.tile));
+        Ok(Prepared { key, terrain, ground, shells, whole, ribbons, water, trees })
     }
 }
 
@@ -444,6 +788,12 @@ struct Drawn {
     /// to nothing. The shells always cast the shadows, and are seen while the whole ones are not there.
     shells: Option<Option<MeshId>>,
     whole: Option<Option<MeshId>>,
+    /// The glass of the whole buildings' windows.
+    glass: Option<MeshId>,
+    /// What is draped on its ground, and its water, likewise.
+    ribbons: Option<Option<MeshId>>,
+    water: Option<Option<MeshId>>,
+    trees: Option<Vec<GroveId>>,
 }
 
 /// Keeps the tiles round the player in the engine.
@@ -509,6 +859,9 @@ impl Streamer {
                 && let Some(whole) = tile.whole.take().flatten()
             {
                 engine.remove(whole);
+                if let Some(glass) = tile.glass.take() {
+                    engine.remove(glass);
+                }
                 if let Some(Some(shells)) = tile.shells {
                     engine.set_role(shells, Role::BOTH);
                 }
@@ -518,10 +871,25 @@ impl Streamer {
             {
                 engine.remove(shells);
             }
+            if distance > RIBBONS_RADIUS + KEEP
+                && let Some(Some(ribbons)) = tile.ribbons.take()
+            {
+                engine.remove(ribbons);
+            }
+            if distance > WATER_RADIUS + KEEP
+                && let Some(Some(water)) = tile.water.take()
+            {
+                engine.remove(water);
+            }
+            if distance > TREES_RADIUS + KEEP {
+                for grove in tile.trees.take().into_iter().flatten() {
+                    engine.remove_grove(grove);
+                }
+            }
             if distance <= TERRAIN_RADIUS + KEEP {
                 return true;
             }
-            for mesh in tile.terrain.take().map(|(_, mesh)| mesh).into_iter().chain(tile.shells.take().flatten()).chain(tile.whole.take().flatten()) {
+            for mesh in tile.terrain.take().map(|(_, mesh)| mesh).into_iter().chain(tile.shells.take().flatten()).chain(tile.whole.take().flatten()).chain(tile.glass.take()).chain(tile.ribbons.take().flatten()).chain(tile.water.take().flatten()) {
                 engine.remove(mesh);
             }
             if let Some(layer) = tile.layer.take() {
@@ -550,8 +918,11 @@ impl Streamer {
             let ground = drawn.is_none_or(|d| d.layer.is_none());
             let shells = distance < BUILDINGS_RADIUS && drawn.is_none_or(|d| d.shells.is_none());
             let whole = distance < WHOLE_RADIUS && drawn.is_none_or(|d| d.whole.is_none());
-            if level.is_some() || ground || shells || whole {
-                missing.push((distance, Job { tile: *tile, level, ground, shells, whole }));
+            let ribbons = distance < RIBBONS_RADIUS && drawn.is_none_or(|d| d.ribbons.is_none());
+            let water = distance < WATER_RADIUS && drawn.is_none_or(|d| d.water.is_none());
+            let trees = distance < TREES_RADIUS && drawn.is_none_or(|d| d.trees.is_none());
+            if level.is_some() || ground || shells || whole || ribbons || water || trees {
+                missing.push((distance, Job { tile: *tile, level, ground, shells, whole, ribbons, water, trees }));
             }
         }
         missing.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -595,13 +966,108 @@ impl Streamer {
             && tile.whole.is_none()
         {
             tile.whole = Some(match whole {
-                Some(mesh) => Some(engine.add(Kind::Buildings, Role::EYES, &mesh, origin)?),
+                Some((mesh, glass)) => {
+                    if let Some(glass) = glass {
+                        tile.glass = Some(engine.add(Kind::Glass, Role::EYES, &glass, origin)?);
+                    }
+                    Some(engine.add(Kind::Buildings, Role::EYES, &mesh, origin)?)
+                }
                 None => None,
             });
             if let (Some(Some(_)), Some(Some(shells))) = (tile.whole, tile.shells) {
                 engine.set_role(shells, Role::SHADOW);
             }
         }
+        if let Some(groves) = prepared.trees
+            && tile.trees.is_none()
+        {
+            let mut held = Vec::new();
+            for (kind, trees) in groves {
+                held.extend(engine.add_grove(kind, &trees)?);
+            }
+            tile.trees = Some(held);
+        }
+        for (made, held, kind) in [(prepared.ribbons, &mut tile.ribbons, Kind::Ribbons), (prepared.water, &mut tile.water, Kind::Water)] {
+            if let Some(made) = made
+                && held.is_none()
+            {
+                *held = Some(match made {
+                    Some(mesh) => Some(engine.add(kind, Role::EYES, &mesh, origin)?),
+                    None => None,
+                });
+            }
+        }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A grid of 9 samples a side, 4 m apart.
+    fn grid() -> Grid {
+        Grid { half: 16.0, size: 32.0, cell: 4.0, side: 9, winter: false, open_water: false }
+    }
+
+    /// The surface of a tile whose ground is `bed(column, row)` and water `level(column, row)`, centimetres.
+    fn surface(bed: impl Fn(usize, usize) -> i32, level: impl Fn(usize, usize) -> i32) -> (Vec<Vertex>, Vec<u32>) {
+        let each = |f: &dyn Fn(usize, usize) -> i32| (0..81).map(|i| f(i % 9, i / 9)).collect::<Vec<i32>>();
+        let tile = Tile { ground: each(&bed), water: each(&level), ..Tile::default() };
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        surface_of(&grid(), &tile, &mut vertices, &mut indices);
+        (vertices, indices)
+    }
+
+    #[test]
+    fn a_tile_of_deep_level_water_is_one_quad_over_all_of_it() {
+        let (vertices, indices) = surface(|_, _| -500, |_, _| 100);
+        assert_eq!((vertices.len(), indices.len()), (4, 6));
+        let spans = |k: usize| (vertices.iter().map(|v| v.position[k]).fold(f32::MAX, f32::min), vertices.iter().map(|v| v.position[k]).fold(f32::MIN, f32::max));
+        assert_eq!((spans(0), spans(1), spans(2)), ((0.0, 32.0), (1.0, 1.0), (0.0, 32.0)));
+        assert!(vertices.iter().all(|v| v.colour[3] == 255));
+    }
+
+    #[test]
+    fn a_shore_is_a_quad_a_cell_and_thins_to_nothing_where_the_ground_is_over_the_water() {
+        // The bed falls from 1 m over the water at the first column to 7 m under it at the last.
+        let (vertices, indices) = surface(|column, _| 100 - column as i32 * 100, |column, _| if column == 0 { NO_WATER } else { 0 });
+        // The first column of cells is dry and the next two shallow, a quad each a row; the 5 beyond
+        // are one deep stretch.
+        assert_eq!(indices.len() / 6, 2 * 8 + 1);
+        let alpha_at = |x: f32| vertices.iter().find(|v| v.position[0] == x).map(|v| v.colour[3]);
+        assert_eq!((alpha_at(0.0), alpha_at(4.0), alpha_at(8.0), alpha_at(12.0)), (None, Some(0), Some(128), Some(255)));
+        assert!(vertices.iter().all(|v| v.position[1] == 0.0));
+    }
+
+    /// A stretch of road 8 m wide and 30 m long as one polygon, its `at` the same as its place.
+    fn stretch() -> Vec<Cut> {
+        [[-4.0, 0.0], [4.0, 0.0], [4.0, 30.0], [-4.0, 30.0]].map(|[x, z]| Cut { position: [x, 0.0, z], at: [x, z] }).to_vec()
+    }
+
+    #[test]
+    fn cutting_a_road_keeps_the_side_asked_for_with_new_corners_on_the_line() {
+        let right = cut(&stretch(), 0, 1.0, true);
+        let xs: Vec<f32> = right.iter().map(|c| c.position[0]).collect();
+        assert_eq!(right.len(), 4);
+        assert!(xs.iter().all(|&x| (1.0..=4.0).contains(&x)), "{xs:?}");
+        assert!(cut(&stretch(), 1, 40.0, true).is_empty());
+        assert_eq!(cut(&stretch(), 1, 40.0, false), stretch());
+    }
+
+    #[test]
+    fn a_two_way_road_has_its_edge_lines_and_a_broken_line_down_its_middle() {
+        // Edge lines and a centre line, two lanes, one of them forward.
+        let lines = painted_lines(1 | 8 | 2 << 7 | 1 << 10, 4.0);
+        assert_eq!(lines, [(3.65, 0.1, Some((3.0, 1.0))), (-3.65, 0.1, Some((3.0, 1.0))), (0.0, 0.12, Some((12.0, 3.0)))]);
+        // Solid edges, none on the left, and no line between lanes that was not asked for.
+        assert_eq!(painted_lines(1 | 2 | 32 | 3 << 7 | 3 << 10, 5.35), [(5.0, 0.1, None)]);
+        assert!(painted_lines(0, 4.0).is_empty());
+    }
+
+    #[test]
+    fn a_dry_tile_has_no_surface() {
+        assert!(surface(|_, _| 0, |_, _| NO_WATER).1.is_empty());
+        assert!(surface(|_, _| 100, |_, _| 0).1.is_empty());
     }
 }

@@ -136,15 +136,16 @@ fn meeting(roads: &[Road], index: usize, x: f64, z: f64, pass: usize) -> Option<
 }
 
 /// Roads as ribbons laid on the ground: one a kind and layer, the casings first. `border` is the
-/// tile's; a road ending on it gets no round cap. `lots` are its car parks, laid in the roads' asphalt.
-pub fn road_ribbons(roads: &[Road], shade: &mut dyn Surface, border: &Border, lots: &[Lot], winter: bool) -> Vec<Ribbon> {
+/// tile's; a road ending on it gets no round cap. `lots` are its car parks, laid in the roads' asphalt,
+/// and `step` the largest gap between vertices, metres.
+pub fn road_ribbons(roads: &[Road], shade: &mut dyn Surface, border: &Border, lots: &[Lot], winter: bool, step: f64) -> Vec<Ribbon> {
     let mut out = Vec::new();
     let lots: &[Lot] = if winter { &[] } else { lots };
     let paved_roads: Vec<(&[Point2], f64)> = roads.iter().filter(|road| paved(road.kind)).map(|road| (road.points.as_slice(), half_width(road, 1))).collect();
     for pass in 0..2 {
         if pass == 1 && !lots.is_empty() {
             let reach = Reach::new(&paved_roads, false, lots, Some(border));
-            let mut layer = Layer::new(0.07 + LOT_RANK * 0.005, Look::Asphalt, *border, Some(&reach), None);
+            let mut layer = Layer::new(0.07 + LOT_RANK * 0.005, Look::Asphalt, *border, Some(&reach), None, step);
             for lot in lots {
                 layer.area(shade, lot);
             }
@@ -164,7 +165,7 @@ pub fn road_ribbons(roads: &[Road], shade: &mut dyn Surface, border: &Border, lo
             // A paved road's shoulder is a band along each edge, none of it under any road's asphalt.
             let shoulder = pass == 0 && paved(kind);
             let asphalt = shoulder.then(|| Reach::new(&paved_roads, false, lots, Some(border)));
-            let mut layer = Layer::new(if pass == 0 { 0.05 } else { 0.07 } + rank * 0.005, look, *border, reach.as_ref(), asphalt.as_ref());
+            let mut layer = Layer::new(if pass == 0 { 0.05 } else { 0.07 } + rank * 0.005, look, *border, reach.as_ref(), asphalt.as_ref(), step);
             for (index, road) in roads.iter().enumerate() {
                 if road.kind != kind {
                     continue;

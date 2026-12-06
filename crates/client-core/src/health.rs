@@ -1,6 +1,7 @@
 //! Whether a session is dead or out of step with the server (NETWORKING.md, "Healing"). Mirrors
 //! `client/src/net/health.ts`. Times are seconds on the client's own monotonic clock.
 
+use shared::consts::{WHY_CORRECTED, WHY_SNAPPED, WHY_UNACKED, WHY_UNREBUILT};
 use std::collections::VecDeque;
 
 /// No `welcome` this long after the session opened means the server never took us in, seconds.
@@ -40,8 +41,9 @@ const MOST_UNACKED: usize = 600;
 pub enum Trouble {
     /// The server has stopped talking: close the session and connect again.
     Silent(String),
-    /// It talks, but the client and the server no longer agree: rejoin afresh.
-    Resync(String),
+    /// It talks, but the client and the server no longer agree: rejoin afresh. With what was found
+    /// wrong, `WHY_*`, for the server's log.
+    Resync(String, u8),
     /// Rejoining has not helped: stop.
     GiveUp(String),
 }
@@ -128,7 +130,7 @@ impl ConnectionHealth {
         if now - welcomed_at < SETTLE {
             return None;
         }
-        let reason = self.out_of_step(now)?;
+        let (reason, why) = self.out_of_step(now)?;
         if self.gave_up {
             return None;
         }
@@ -141,23 +143,23 @@ impl ConnectionHealth {
             return Some(Trouble::GiveUp(reason.into()));
         }
         self.resyncs.push(now);
-        Some(Trouble::Resync(reason.into()))
+        Some(Trouble::Resync(reason.into(), why))
     }
 
-    fn out_of_step(&self, now: f64) -> Option<&'static str> {
+    fn out_of_step(&self, now: f64) -> Option<(&'static str, u8)> {
         let recent: Vec<f32> = self.corrections.iter().filter(|(at, _)| *at >= now - WINDOW).map(|(_, metres)| *metres).collect();
         let big = recent.iter().filter(|metres| **metres > BIG_CORRECTION).count();
         if recent.len() >= MIN_CORRECTIONS && big as f64 >= recent.len() as f64 * BIG_SHARE {
-            return Some("corrected all the time");
+            return Some(("corrected all the time", WHY_CORRECTED));
         }
         if recent.iter().filter(|metres| **metres > SNAP).count() >= MOST_SNAPS {
-            return Some("snapped back again and again");
+            return Some(("snapped back again and again", WHY_SNAPPED));
         }
         if self.unacked.front().is_some_and(|(_, at)| *at < now - ACK_STALL) && now - self.last_rebuilt < 1.0 {
-            return Some("inputs not acknowledged");
+            return Some(("inputs not acknowledged", WHY_UNACKED));
         }
         if now - self.last_snapshot < 1.0 && now - self.last_rebuilt > UNREBUILT {
-            return Some("snapshots not rebuilt");
+            return Some(("snapshots not rebuilt", WHY_UNREBUILT));
         }
         None
     }
@@ -200,7 +202,7 @@ mod tests {
                 assert_eq!(health.check(now), None, "at {now}");
             }
         }
-        assert_eq!(health.check(4.0), Some(Trouble::Resync("inputs not acknowledged".into())));
+        assert_eq!(health.check(4.0), Some(Trouble::Resync("inputs not acknowledged".into(), WHY_UNACKED)));
     }
 
     #[test]
