@@ -29,6 +29,8 @@ export interface TouchContext {
   boost?: boolean
   /** The seat throws smoke (a tank's gunner, or its driver alone in it). */
   smoke?: boolean
+  /** The seat fires torpedoes on aim (an Anvil's pilot). */
+  torpedoes?: boolean
 }
 
 /** Seats that aim down the middle of the screen with a sight or over the shoulder, as right mouse does. */
@@ -36,7 +38,7 @@ const AIMS = new Set<Seat>(['gunner', 'tankDriver', 'roofgunner', 'coxswain', 's
 
 /** Seats with nothing to fire, which get no fire button. */
 const UNARMED = new Set<Seat>(['airPilot', 'policePilot', 'rider'])
-/** Seats that fly a helicopter, or the Ion, whose jump and run climb and sink. */
+/** Seats that fly a helicopter, or the Ion or the Anvil, whose jump and run climb and sink. */
 const PILOTS = new Set<Seat>(['pilot', 'airPilot', 'policePilot', 'fighter'])
 
 const jumpLabel = (seat: Seat) =>
@@ -44,7 +46,7 @@ const jumpLabel = (seat: Seat) =>
 const fireLabel = (seat: Seat) => (seat === 'drone' || seat === 'loiter' || seat === 'missile' ? 'BOOM' : seat === 'periscope' ? 'LAUNCH' : seat === 'hen' ? 'EGG' : seat === 'tupp' ? 'LASER' : 'FIRE')
 
 /** The buttons for `seat` (null on foot), each in a cell of its own. */
-export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = false, smoke = false }: TouchContext): TouchButton[] {
+export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = false, smoke = false, torpedoes = false }: TouchContext): TouchButton[] {
   const buttons: TouchButton[] = []
   if (!UNARMED.has(seat)) buttons.push({ id: 'fire', label: fireLabel(seat), mode: 'hold', mask: BUTTON_FIRE, col: 0, row: 0, tone: 'fire', big: true })
   // A rider has nothing for jump to work.
@@ -76,6 +78,7 @@ export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = fals
     buttons.push({ id: 'sink', label: seat === 'aviator' ? 'SLOWER' : seat === 'stunt' ? 'HOP' : boost ? 'BOOST' : 'DOWN', mode: 'hold', mask: BUTTON_RUN, col: 1, row: 1 })
   }
   if (seat === 'aviator') buttons.push({ id: 'crouch', label: 'BOMB', mode: 'hold', mask: BUTTON_CROUCH, col: 2, row: 1 })
+  if (torpedoes) buttons.push({ id: 'torpedo', label: 'TORP', mode: 'hold', mask: BUTTON_ALT, col: 1, row: 0 })
   if (ammo) buttons.push({ id: 'ammo', label: 'AMMO', mode: 'tap', mask: BUTTON_AMMO, col: 1, row: 2 })
   if (smoke) buttons.push({ id: 'smoke', label: 'SMOKE', mode: 'tap', mask: BUTTON_SMOKE, col: 2, row: 2 })
   if (seat === 'policePilot') buttons.push({ id: 'siren', label: 'SIREN', mode: 'tap', mask: BUTTON_SIREN, col: 1, row: 2 })

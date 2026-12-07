@@ -6,7 +6,7 @@ import type { SmokeScreens } from '@/render/smokescreen'
 import type { ProjectileTrails } from '@/render/trails'
 import type { FxWorld } from '@/render/tyres'
 import { rocketTrail } from '@/render/vehiclesmoke'
-import { PROJECTILE_BOMB, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_FLARE, PROJECTILE_GOLF_BALL, PROJECTILE_GRENADE, PROJECTILE_ROCKET, PROJECTILE_SMOKE } from '@/net/codec'
+import { PROJECTILE_BOMB, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_FLARE, PROJECTILE_GOLF_BALL, PROJECTILE_GRENADE, PROJECTILE_ROCKET, PROJECTILE_SMOKE, PROJECTILE_TORPEDO } from '@/net/codec'
 import type { VehicleSounds } from '@/vehicleaudio'
 import type { Presenter, Frame } from '../presenter'
 import type { Sampled } from '../store'
@@ -31,9 +31,10 @@ export interface ProjectileWorld {
   sounds: Pick<VehicleSounds, 'launch' | 'beginFlights' | 'flight' | 'endFlights' | 'dropFlight'>
 }
 
-/** How a projectile first seen is heard leaving: a rocket lighting, a bomb off its rack, a grenade thrown. */
+/** How a projectile first seen is heard leaving: a rocket or a torpedo lighting, a bomb off its rack, a grenade thrown. */
 const LAUNCHED: Partial<Record<number, 'rocket' | 'bomb' | 'grenade'>> = {
   [PROJECTILE_ROCKET]: 'rocket',
+  [PROJECTILE_TORPEDO]: 'rocket',
   [PROJECTILE_BOMB]: 'bomb',
   [PROJECTILE_GRENADE]: 'grenade',
   [PROJECTILE_SMOKE]: 'grenade',

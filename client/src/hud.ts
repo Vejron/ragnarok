@@ -100,6 +100,8 @@ export interface HudStats {
   jammed: boolean
   /** A plane's pilot: bombs left on the rack, or null elsewhere. */
   bombs: number | null
+  /** How many the rack holds; four when left out. */
+  rack?: number
   /** A hen's driver: eggs left in the clutch, or null elsewhere. */
   eggs: number | null
   /** A plane's pilot: flying too slowly for the wings. */

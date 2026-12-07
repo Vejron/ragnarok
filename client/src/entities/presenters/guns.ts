@@ -19,7 +19,6 @@ import { TitanModel } from '@/render/titan'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
 import { arcTime, BOLT } from '@/render/rounds'
-import { IonModel } from '@/render/ion'
 import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, HELI_GUN_LENGTH, ION_GUN_RANGE, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, SHIP_GUN_BARREL_LENGTH, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
@@ -145,14 +144,21 @@ export class Turrets implements Presenter<Frame> {
     else this.heat.delete(id)
   }
 
-  /** A plane's rear ring gun: each new round a bullet out to what it meets. */
+  /** A plane's rear ring gun: each new round a bullet out to what it meets; an Anvil's turret's, a green bolt. */
   private ring(plane: PlaneModel, fired: number) {
     const rounds = Math.min(MAX_ROUNDS, fired)
     const { direction } = plane.barrel()
     const muzzle = plane.muzzle()
+    plane.recoilRing()
+    if (plane.blasters) {
+      this.world.effects.blasterFlash(muzzle, direction)
+      this.world.lights.flash(muzzle.x, muzzle.y, muzzle.z, BLASTER.light)
+      for (let k = 0; k < rounds; k++) fireRound(this.world, muzzle, direction, ION_GUN_RANGE, BOLT)
+      this.world.sounds.blaster([muzzle.x, muzzle.y, muzzle.z])
+      return
+    }
     machineGunFire(this.world, muzzle, direction, rounds)
     for (let k = 0; k < rounds; k++) fireRound(this.world, muzzle, direction, PLANE_GUN_RANGE)
-    plane.recoilRing()
     this.world.sounds.machineGun([muzzle.x, muzzle.y, muzzle.z], rounds, true)
   }
 
@@ -176,7 +182,7 @@ export class Turrets implements Presenter<Frame> {
 /**
  * A plane's forward guns (`arms`), the PBV's 20 mm cannon: every new round on their counter is drawn as
  * a round from its muzzle, out to the first wall or the end of the cannon's range, with an autocannon's
- * flash, a kick and its bark. An Ion's blasters are drawn the same way, as green bolts with a green flash
+ * flash, a kick and its bark. An Ion's or an Anvil's blasters are drawn the same way, as green bolts with a green flash
  * and a zap. Only rounds that hit something come back from the server, and spark where they land.
  */
 export class PlaneGuns implements Presenter<Frame> {
@@ -202,7 +208,7 @@ export class PlaneGuns implements Presenter<Frame> {
       const round = before + k - 1
       const { origin, direction } = plane.forwardGun(round)
       plane.recoil(round)
-      if (plane instanceof IonModel) {
+      if (plane.blasters) {
         // Its blasters fire green bolts of light: a flash, its light, the bolt and the zap.
         this.world.effects.blasterFlash(origin, direction)
         this.world.lights.flash(origin.x, origin.y, origin.z, BLASTER.light)

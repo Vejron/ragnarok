@@ -4,7 +4,7 @@ import { kindView } from '@/kinds'
 import type { KindSound } from '@/kinds/kind'
 import { crashSize, landingThud, mixOf, Revs, type SoundInput, type SoundMix } from '@/sim/engine'
 import type { Footing } from '@/sim/groundsound'
-import { PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL } from '@/net/codec'
+import { PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_TORPEDO } from '@/net/codec'
 import type { EngineOptions } from '@/sound/engine.worklet'
 import { workletReady } from '@/sound/worklet'
 
@@ -387,7 +387,8 @@ type FlightSound = 'motor' | 'whistle' | 'bomb'
 /** How a `PROJECTILE_*` is heard in flight, or null for one that is silent (a grenade, a golf ball). */
 function flightOf(kind: number): FlightSound | null {
   switch (kind) {
-    case PROJECTILE_ROCKET: return 'motor'
+    case PROJECTILE_ROCKET:
+    case PROJECTILE_TORPEDO: return 'motor'
     case PROJECTILE_BOMB: return 'bomb'
     case PROJECTILE_SHELL:
     case PROJECTILE_CANNON:

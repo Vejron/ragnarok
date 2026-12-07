@@ -1139,7 +1139,7 @@ pub fn land(world: &mut World, flight: &Flight, met: &Strike, round: &Round) {
                 let outside = super::armor::struck_outside(world, car, point, amount, attacker);
                 // Through a slit or a thin plate, it goes on to whoever and whatever is behind.
                 if let (Some(outcome @ Outcome::Pierced { residual, slit, at, .. }), Some(pose)) = (struck, world.physics.car_pose(car)) {
-                    let entry = super::armor::Entry { at, dir: pose.local_dir(dir), residual, calibre: round.pen.calibre, kind: round.pen.kind, slit, crew: dealt, weapon: round.weapon, attacker };
+                    let entry = super::armor::Entry { at, dir: pose.local_dir(dir), residual, calibre: round.pen.calibre, kind: round.pen.kind, slit, spall: true, crew: dealt, weapon: round.weapon, attacker };
                     let mut done = super::armor::inside(world, car, entry);
                     done.add(outside.unwrap_or_default());
                     super::armor::report(world, car, &outcome, point, dir, round.pen.calibre, done, attacker);

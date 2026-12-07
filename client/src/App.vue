@@ -134,6 +134,7 @@ const KEYS: [string, string][] = [
     :can-switch="stats.canSwitchSeat"
     :ammo="stats.ammo !== null"
     :smoke="stats.smoke"
+    :torpedoes="stats.seat === 'fighter' && stats.rack !== undefined"
     :boost="stats.boost !== null"
     :voice="stats.status === 'CONNECTED' && stats.voice.channel !== null && stats.voice.mic !== 'unavailable'"
   />

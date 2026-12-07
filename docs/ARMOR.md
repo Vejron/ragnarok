@@ -130,6 +130,13 @@ its direct hit (0.8 × 160), and never less than a plain rocket's blast does to 
 The Titan's toughness (`Body::tough`, 0.1) cuts this as it cuts everything. A tank's driver lives
 through the first hit from ahead. `armor/tests.rs` fires the rockets (`carl_gustaf_hits`).
 
+An Anvil's torpedo (`PROJECTILE_TORPEDO`) is a shaped charge too, through 300 mm and bursting for 350, so
+it gets through any plate with most of itself to spare: about 20 a hit on a Titan's chest, which takes
+ten to leave it badly hurt and thirteen to wreck, and one or two to wreck a tank from ahead. Its jet is
+narrow and throws no fragments off the plate (`Entry::spall`), so the Titan's engine behind its chest
+lasts four ([VEHICLES-XXXIV.md](VEHICLES-XXXIV.md#torpedoes)). `armor/tests.rs` fires them
+(`torpedo_hits`).
+
 A gun with two kinds of round (`Fire::Shell::alt`) swaps them with Q (`BUTTON_AMMO`, one swap per
 press). The swap takes a reload, and `TURRET_ALT` tells the client which round is loaded: the HUD
 shows "AP" or "HE".

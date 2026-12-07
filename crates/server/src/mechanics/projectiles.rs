@@ -20,7 +20,7 @@ use crate::game::{Player, Strike, World};
 use shared::armor::Pen;
 use shared::consts::*;
 use shared::items::{Disc, disc, disc_of_projectile, FLARE_DRAG, FLARE_RADIUS, FLARE_SINK, Falloff, GRENADE_BLAST_RADIUS, GRENADE_BOUNCE, GRENADE_DAMAGE, GRENADE_KNOCK, GRENADE_RADIUS, def};
-use shared::protocol::{PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_GOLF_BALL, PROJECTILE_BOMB, PROJECTILE_BULLET, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_EGG, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, ShotEvent, WEAPON_AP, WEAPON_BALL, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_BULLET, WEAPON_EGG, WEAPON_GRENADE, WEAPON_MORTAR, WEAPON_RIFLE, WEAPON_ROCKET, WEAPON_ROTARY, WEAPON_SHELL, WEAPON_SPLASH};
+use shared::protocol::{PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_GOLF_BALL, PROJECTILE_BOMB, PROJECTILE_BULLET, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_EGG, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, PROJECTILE_TORPEDO, ShotEvent, WEAPON_AP, WEAPON_BALL, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_BULLET, WEAPON_EGG, WEAPON_GRENADE, WEAPON_MORTAR, WEAPON_RIFLE, WEAPON_ROCKET, WEAPON_ROTARY, WEAPON_SHELL, WEAPON_SPLASH, WEAPON_TORPEDO};
 use shared::quant::to_cm;
 use std::collections::BTreeMap;
 
@@ -248,6 +248,7 @@ pub fn burst_of(kind: u8) -> Option<Burst> {
         PROJECTILE_AMV_BOMB => Burst { crater: AMV_BOMB_CRATER, hit_knock: MORTAR_HIT_KNOCK, ..blast(WEAPON_MORTAR, AMV_BOMB_RADIUS, AMV_BOMB_DAMAGE, AMV_BOMB_KNOCK) },
         PROJECTILE_GRENADE => Burst { upward: true, crater: [CRATER_GRENADE_RADIUS, CRATER_GRENADE_DEPTH], ..blast(WEAPON_GRENADE, GRENADE_BLAST_RADIUS, GRENADE_DAMAGE, GRENADE_KNOCK) },
         PROJECTILE_EGG => Burst { upward: true, crater: [CRATER_EGG_RADIUS, CRATER_EGG_DEPTH], ..blast(WEAPON_EGG, HEN_EGG_BLAST_RADIUS, HEN_EGG_DAMAGE, HEN_EGG_KNOCK) },
+        PROJECTILE_TORPEDO => Burst { crater: [CRATER_TORPEDO_RADIUS, CRATER_TORPEDO_DEPTH], hit_knock: TORPEDO_HIT_KNOCK, ..blast(WEAPON_TORPEDO, TORPEDO_BLAST_RADIUS, TORPEDO_DAMAGE, TORPEDO_KNOCK) },
         PROJECTILE_BALL => Burst { crater: [CRATER_BALL_RADIUS, CRATER_BALL_DEPTH], hit_knock: BALL_HIT_KNOCK, solid: true, ..blast(WEAPON_BALL, BALL_BLAST_RADIUS, BALL_BLAST_DAMAGE, BALL_BLAST_KNOCK) },
         _ => return None,
     })
@@ -281,8 +282,17 @@ pub fn pen_of(kind: u8) -> Pen {
         PROJECTILE_ROTARY => Pen::he(25.0, 81.0),
         // Solid iron: through a ship's planks and a car, not a tank.
         PROJECTILE_BALL => Pen::ap(40.0, 25.0, 200.0, 120.0),
+        // A shaped charge that goes through any tank's front (`Shaped`).
+        PROJECTILE_TORPEDO => Pen::he(TORPEDO_PEN_MM, TORPEDO_CALIBRE),
         _ => Pen::NONE,
     }
+}
+
+/// Whether a projectile of `kind` that gets through a plate throws a fan of fragments off its inside. A
+/// torpedo's jet is narrow: it burns through what is in its path and no more, so a Titan's engine, behind
+/// its chest, outlasts a few of them.
+fn spalls(kind: u8) -> bool {
+    kind != PROJECTILE_TORPEDO
 }
 
 /// A vehicle gun's shell, bomb or mortar round: falls, and bursts on what it meets, through its armor.
@@ -299,6 +309,10 @@ fn prefab(kind: u8, round: Round, entity: &mut bevy_ecs::world::EntityWorldMut) 
             if let Some(pen) = shaped {
                 entity.insert(Shaped(pen));
             }
+        }
+        // A torpedo flies on its own drive as a rocket does, and goes off as a shaped charge on the plate it meets.
+        PROJECTILE_TORPEDO => {
+            entity.insert((Motor { accel: TORPEDO_ACCEL, top: TORPEDO_MAX_SPEED }, Strikes { bodies: true, armor: true, lost_below: false }, Shaped(pen_of(kind))));
         }
         PROJECTILE_SHELL | PROJECTILE_HE | PROJECTILE_CANNON | PROJECTILE_CANNON_AP | PROJECTILE_BOMB | PROJECTILE_MORTAR | PROJECTILE_AMV_BOMB | PROJECTILE_ROTARY | PROJECTILE_BALL => {
             entity.insert((Gravity(1.0), SHELL, GunStage));
@@ -602,7 +616,8 @@ fn step_striking(world: &mut World, id: u32, dt: f32, strikes: Strikes) {
                     if let (Outcome::Pierced { residual, slit, at, .. }, Some(pose)) = (outcome, world.physics.car_pose(vid)) {
                         // A shaped charge's jet does less inside than a shell that comes in whole.
                         let (residual, crew) = if shaped.is_some() { (residual * armor::SHAPED_INSIDE, armor::SHAPED_CREW) } else { (residual, PLAYER_MAX_HP) };
-                        let entry = armor::Entry { at, dir: pose.local_dir(dir), residual, calibre: pen.calibre, kind: pen.kind, slit, crew, weapon, attacker };
+                        let spall = spalls(world.entities.get::<Projectile>(id).map_or(0, |p| p.kind));
+                        let entry = armor::Entry { at, dir: pose.local_dir(dir), residual, calibre: pen.calibre, kind: pen.kind, slit, spall, crew, weapon, attacker };
                         done.add(armor::inside(world, vid, entry));
                     }
                     armor::report(world, vid, &outcome, point, dir, pen.calibre, done, attacker);

@@ -270,7 +270,7 @@ export class Gauges {
       }, 22)
 
     if (s.heat !== null) {
-      if (s.bombs !== null) pips(4, s.bombs, false)
+      if (s.bombs !== null) pips(s.rack ?? 4, s.bombs, false)
       gauge(s.heat, 'heat', s.jammed, s.jammed ? 'JAMMED' : 'GUNS')
     }
     if (s.air !== null) {

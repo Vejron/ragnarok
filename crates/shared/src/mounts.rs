@@ -150,8 +150,9 @@ pub enum Fire {
     /// `ttl` ticks. A barrel poking into a wall bursts it there. `alt` is the other kind of round it can
     /// be loaded with instead (`BUTTON_AMMO`), the same as `kind` for a gun with only the one.
     Shell { kind: u8, alt: u8, speed: f32, length: f32, ttl: u32 },
-    /// A rocket that starts at `speed` plus the vehicle's own speed along the barrel.
-    Rocket { speed: f32, ttl: u32 },
+    /// A rocket (`PROJECTILE_*`: a rocket or a torpedo) that starts at `speed` plus the vehicle's own
+    /// speed along the barrel, and bursts on its own after `ttl` ticks.
+    Rocket { kind: u8, speed: f32, ttl: u32 },
     /// A machine gun round, a bullet out of a barrel `length` long that flies at `BULLET_SPEED` and falls
     /// under `BULLET_GRAVITY_SCALE` of gravity, as a hand gun's does, out to `range`; it goes through `pen`
     /// of armour.

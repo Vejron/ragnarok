@@ -49,9 +49,10 @@ pub use crate::vehicles::ambulance::*;
 pub use crate::vehicles::police_van::*;
 pub use crate::vehicles::police_heli::*;
 pub use crate::vehicles::ion::*;
+pub use crate::vehicles::anvil::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 116;
+pub const PROTOCOL_VERSION: u8 = 117;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -209,6 +210,10 @@ pub const KIND_POLICE_HELI: u8 = 58;
 /// The Ion: a one-seat space fighter, a ball cockpit hung between two big flat wing panels, that
 /// hovers, strafes and flies its nose to where its pilot looks, firing green blaster bolts.
 pub const KIND_ION: u8 = 59;
+/// The Anvil: a two-seat space bomber, a flat armoured arrowhead between two engine pods, that flies as
+/// the Ion does but heavier, with a blaster on each pod, a blaster turret on its back and slow torpedoes
+/// that go through any armour.
+pub const KIND_ANVIL: u8 = 60;
 
 /// Fixed simulation rate, in ticks per second.
 pub const TICK_RATE: u32 = 60;
@@ -1030,6 +1035,29 @@ pub const ROCKET_DAMAGE: f32 = 110.0;
 pub const ROCKET_KNOCK: f32 = 16.0;
 /// Rockets in flight at once, which bounds the projectile list in a snapshot.
 pub const MAX_ROCKETS: usize = 8;
+
+/// An Anvil's torpedo (`PROJECTILE_TORPEDO`): a glowing charge that leaves its tube slowly and builds up
+/// speed under its own drive, m/s² up to m/s, about a third of a rocket's top speed, so a quick target
+/// can get out of its way. It does not fall, and bursts on its own after `TORPEDO_TTL_TICKS` (about
+/// 600 m out).
+pub const TORPEDO_ACCEL: f32 = 25.0;
+pub const TORPEDO_MAX_SPEED: f32 = 55.0;
+pub const TORPEDO_TTL_TICKS: u32 = 12 * TICK_RATE;
+/// Its burst: what it does to a soldier at its middle and to a vehicle it strikes, its radius, metres,
+/// and the knock at its middle, m/s.
+pub const TORPEDO_DAMAGE: f32 = 350.0;
+pub const TORPEDO_BLAST_RADIUS: f32 = 4.0;
+pub const TORPEDO_KNOCK: f32 = 18.0;
+/// How hard it knocks a vehicle it strikes, as a rocket's `ROCKET_HIT_KNOCK`.
+pub const TORPEDO_HIT_KNOCK: f32 = 0.6;
+/// The crater it leaves, metres across and deep.
+pub const CRATER_TORPEDO_RADIUS: f32 = 4.5;
+pub const CRATER_TORPEDO_DEPTH: f32 = 0.9;
+/// It goes off as a shaped charge on the plate it meets, through this many millimetres, and is this
+/// many millimetres across: through any tank's front, and a Titan's chest takes about ten of them
+/// before it is badly hurt.
+pub const TORPEDO_PEN_MM: f32 = 300.0;
+pub const TORPEDO_CALIBRE: f32 = 100.0;
 
 /// How long a destroyed vehicle burns before it is put back at its home, and the blast it goes up in.
 pub const WRECK_TICKS: u32 = 10 * TICK_RATE;

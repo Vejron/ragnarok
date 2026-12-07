@@ -246,7 +246,7 @@ const MOUNTS: &[MountDef] = &[
         seat: 0,
         aim: Aim::Fixed,
         muzzle: Muzzle::Turns(&HELI_POD_PIVOTS),
-        fire: Fire::Rocket { speed: HELI_ROCKET_LAUNCH_SPEED, ttl: ROCKET_TTL_TICKS },
+        fire: Fire::Rocket { kind: PROJECTILE_ROCKET, speed: HELI_ROCKET_LAUNCH_SPEED, ttl: ROCKET_TTL_TICKS },
         trigger: BUTTON_FIRE,
         cooldown: HELI_ROCKET_COOLDOWN_TICKS,
         spread: 0.0,

@@ -320,8 +320,8 @@ impl Inside {
 }
 
 /// A round that got into a vehicle: where it went in, which way it goes (both in the hull frame), the
-/// penetration it had left, its calibre and kind, what it does to a person it meets (`crew`), and
-/// what that is credited as.
+/// penetration it had left, its calibre and kind, whether it throws fragments off the plate (`spall`:
+/// not a torpedo's narrow jet), what it does to a person it meets (`crew`), and what that is credited as.
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
     pub at: [f32; 3],
@@ -330,6 +330,7 @@ pub struct Entry {
     pub calibre: f32,
     pub kind: PenKind,
     pub slit: bool,
+    pub spall: bool,
     pub crew: u8,
     pub weapon: u8,
     pub attacker: Option<u32>,
@@ -478,7 +479,7 @@ pub fn inside(world: &mut World, vid: u32, entry: Entry) -> Inside {
         damage *= PART_KEEP;
         crew = (f32::from(crew) * PART_KEEP) as u8;
     }
-    if entry.slit || entry.calibre < SPALL_CALIBRE {
+    if entry.slit || !entry.spall || entry.calibre < SPALL_CALIBRE {
         return done;
     }
     let fragments = (SPALL_MIN + (entry.residual / 12.0) as usize + (entry.calibre / 30.0) as usize).min(SPALL_MAX);

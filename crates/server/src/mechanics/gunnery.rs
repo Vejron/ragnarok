@@ -11,7 +11,7 @@ use sim::CarPose;
 use shared::consts::*;
 use shared::items::Falloff;
 use shared::mounts::{Aim, Ammo, Dial, Eye, Fire, MountDef, Muzzle, Need, Refill};
-use shared::protocol::{DAMAGE_TURRET, InputFrame, PROJECTILE_BULLET, PROJECTILE_ROCKET, ShotEvent, TURRET_GONE};
+use shared::protocol::{DAMAGE_TURRET, InputFrame, PROJECTILE_BULLET, ShotEvent, TURRET_GONE};
 use shared::quant::{from_mrad, to_cm, wrap_angle};
 
 /// Vehicle weapons: every mount in a vehicle's `VehicleDef::mounts` (`shared::mounts`), worked the same
@@ -408,11 +408,11 @@ fn shoot(world: &mut World, vid: u32, def: &MountDef, mount: &Mount, occupant: u
             let aimed = scatter(world, dir, def.spread);
             fire(world, kind, vid, origin, aimed, length, speed, ttl, occupant);
         }
-        Fire::Rocket { speed, ttl } => {
+        Fire::Rocket { kind, speed, ttl } => {
             // It flies where the barrel points, not where the vehicle is drifting: only the vehicle's
             // speed along it is carried over, so a sideways slide does not bend the rocket's heading.
             let along: f32 = vec3::dot(pose.velocity, dir).max(0.0);
-            world.launch(Flying::new(PROJECTILE_ROCKET, occupant, origin, dir.map(|d| d * (speed + along)), ttl).aboard(vid));
+            world.launch(Flying::new(kind, occupant, origin, dir.map(|d| d * (speed + along)), ttl).aboard(vid));
         }
         Fire::Bullet { length, damage, vehicle, plane, weapon, range, pen } => {
             let muzzle = vec3::along(origin, dir, length);

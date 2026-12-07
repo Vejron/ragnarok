@@ -75,7 +75,7 @@ pub const OBJ_BUILDING: u8 = 1;
 /// A piece of a fence or wall (`shared::world::line_pieces`).
 pub const OBJ_LINE: u8 = 2;
 
-pub use crate::consts::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_MEDIC, KIND_OFFICER, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DEER, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_ROOSTER, KIND_SEAPLANE, KIND_SHIP, KIND_SHIP_GUN, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SOLDIER, KIND_SPORTS, KIND_STAG, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, KIND_ZOMBIE};
+pub use crate::consts::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_MEDIC, KIND_OFFICER, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DEER, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_ROOSTER, KIND_SEAPLANE, KIND_SHIP, KIND_SHIP_GUN, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SOLDIER, KIND_SPORTS, KIND_STAG, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, KIND_ZOMBIE};
 
 /// Whether `kind` is a drone: flown from a remote seat by whoever launched it (see the `Drones` mechanic).
 pub fn is_drone(kind: u8) -> bool {
@@ -202,6 +202,8 @@ pub const WEAPON_BASKET: u8 = 39;
 /// An Ion's green blaster bolt (`KIND_ION`): flown as a mounted gun's round, and announced from
 /// `shooter`, the fighter, where it strikes something.
 pub const WEAPON_BLASTER: u8 = 40;
+/// An Anvil's torpedo (`PROJECTILE_TORPEDO`) bursting.
+pub const WEAPON_TORPEDO: u8 = 41;
 
 /// `ClientHands::flags` and `replicated::Titan::flags` bits: a hand is closed (it holds what it closes
 /// on), and a hand is being moved by its pilot (otherwise it hangs).
@@ -300,6 +302,9 @@ pub const PROJECTILE_DISC_PUTTER: u8 = 16;
 /// A smoke canister from a tank's dischargers: it is thrown, comes to rest where it lands and smokes
 /// there for `SMOKE_TICKS`, hiding what is behind its cloud from bots. It hurts nobody.
 pub const PROJECTILE_SMOKE: u8 = 17;
+/// An Anvil's torpedo: a glowing charge that leaves its tube slowly and speeds up under its own drive,
+/// flies straight without falling, and goes off as a shaped charge on what it meets, through any armour.
+pub const PROJECTILE_TORPEDO: u8 = 18;
 
 /// A message's field: its name, its Rust type and its unit (`UNITS`), or `""` for a count, a set of
 /// bits, an id or text, which have none.

@@ -2004,6 +2004,7 @@ export class Game {
       ...(gauges?.includes('pintle') ? roofGun(ride?.pintle ?? null) : gauges?.includes('heat') ? mountGun(ride?.turret ?? null) : cockpit(gauges?.includes('cockpit') ? (ride?.arms ?? null) : null, aviator, seat ? this.vehicles.fx(seat.vehicle) : undefined, ride ? rideView(ride.kind).stall : undefined)),
       // A Titan's missile tubes, as pips over its gun's heat.
       ...(gauges?.includes('tubes') ? { bombs: ride?.arms?.bombs ?? null } : {}),
+      ...(ride && rideView(ride.kind).rack !== undefined ? { rack: rideView(ride.kind).rack } : {}),
       air: gauges?.includes('air') ? (this.driver?.thrust?.air ?? null) : gauges?.includes('wind') && seat ? this.sailing(seat.vehicle, now) : null,
       boost: gauges?.includes('boost') ? (this.driver?.thrust?.air ?? null) : null,
       fuel: ride?.fuel != null ? fuelGauge(ride.fuel, this.fuelStations?.points ?? [], ride.x, ride.z) : null,

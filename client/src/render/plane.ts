@@ -57,6 +57,10 @@ export interface PlaneLook {
   bombPivot: readonly [number, number, number]
   /** How far ahead of their muzzles its forward guns cross its centre line, metres (`Aim::Converge`); left out for guns that point along the nose. */
   converge?: number
+  /** How long its ring gun is from its pivot to its muzzle, metres; left out for the triplane's. */
+  ringLength?: number
+  /** Its guns fire green blaster bolts (`WEAPON_BLASTER`), not rounds: an Ion's or an Anvil's. */
+  blasters?: boolean
 }
 
 export async function loadPlaneModel(url = PLANE_MODEL_URL) {
@@ -102,6 +106,10 @@ export class PlaneModel implements VehicleModel {
   readonly bombPivot: readonly [number, number, number]
   /** How far ahead of their muzzles its forward guns cross its centre line, metres, or null for guns along the nose. */
   readonly converge: number | null
+  /** How long its ring gun is from its pivot to its muzzle, metres. */
+  readonly ringLength: number
+  /** Its guns, forward and ring, fire blaster bolts. */
+  readonly blasters: boolean
   private readonly pivot = new Vector3()
   private readonly aim = new Vector3()
   private readonly matrix = new Matrix4()
@@ -112,6 +120,8 @@ export class PlaneModel implements VehicleModel {
     this.root.add(model)
     this.bombPivot = look.bombPivot
     this.converge = look.converge ?? null
+    this.ringLength = look.ringLength ?? PLANE_REAR_LENGTH
+    this.blasters = look.blasters ?? false
     this.paint = toonMaterial({ color: look.paints[id % look.paints.length]!, ...PAINTED })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
@@ -258,7 +268,7 @@ export class PlaneModel implements VehicleModel {
   /** Where the ring gun's rounds leave it in world space. */
   muzzle() {
     const { origin, direction } = this.barrel()
-    return origin.addScaledVector(direction, PLANE_REAR_LENGTH)
+    return origin.addScaledVector(direction, this.ringLength)
   }
 
   /** Frees what this plane owns; the model's geometry and other materials are shared by every one. */

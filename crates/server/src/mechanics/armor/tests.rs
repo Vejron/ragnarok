@@ -4,7 +4,7 @@ use crate::entities::Health;
 use super::super::projectiles::Flying;
 use shared::armor::{Part, PenKind};
 use crate::game::{Command, Game, Seat};
-use shared::protocol::{KIND_HELI, KIND_ION, KIND_JEEP, KIND_PAK, KIND_WALKER, KIND_PLANE, KIND_STRF, KIND_STRV, PROJECTILE_SHELL, WEAPON_SHELL};
+use shared::protocol::{KIND_ANVIL, KIND_HELI, KIND_ION, KIND_JEEP, KIND_PAK, KIND_WALKER, KIND_PLANE, KIND_STRF, KIND_STRV, KIND_TANK, KIND_TITAN, PROJECTILE_SHELL, PROJECTILE_TORPEDO, WEAPON_SHELL};
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
@@ -674,7 +674,7 @@ fn a_shell_through_the_mantlet_smashes_the_breech_and_kills_the_gunner() {
 fn burning_fuel_eats_the_tank_until_it_is_a_wreck_and_a_fresh_one_is_whole() {
     let mut game = game();
     let vid = of_kind(&game, KIND_TANK);
-    let entry = Entry { at: [-1.2, -0.3, 1.5], dir: [1.0, 0.0, 0.0], residual: 50.0, calibre: 75.0, kind: PenKind::Ap, slit: true, crew: 100, weapon: WEAPON_SHELL, attacker: None };
+    let entry = Entry { at: [-1.2, -0.3, 1.5], dir: [1.0, 0.0, 0.0], residual: 50.0, calibre: 75.0, kind: PenKind::Ap, slit: true, spall: true, crew: 100, weapon: WEAPON_SHELL, attacker: None };
     let done = inside(&mut game.world, vid, entry);
     let fuel = 1 << Part::Fuel.slot().unwrap();
     assert_eq!(done.gone & fuel, fuel, "{done:?}");
@@ -699,7 +699,7 @@ fn a_spray_of_fragments_is_the_same_every_time() {
     let run = || {
         let mut game = game();
         let vid = of_kind(&game, KIND_TANK);
-        let entry = Entry { at: [1.7, 0.1, -1.0], dir: [-1.0, 0.0, 0.0], residual: 60.0, calibre: 75.0, kind: PenKind::Ap, slit: false, crew: 100, weapon: WEAPON_SHELL, attacker: None };
+        let entry = Entry { at: [1.7, 0.1, -1.0], dir: [-1.0, 0.0, 0.0], residual: 60.0, calibre: 75.0, kind: PenKind::Ap, slit: false, spall: true, crew: 100, weapon: WEAPON_SHELL, attacker: None };
         inside(&mut game.world, vid, entry);
         game.world.entities.of::<Vehicle>(vid).parts
     };
@@ -867,6 +867,58 @@ fn a_carl_gustaf_takes_many_hits_on_the_heaviest_plate_and_two_on_light_armour()
     }
 }
 
+/// Fires Anvil torpedoes from 30 m at the point `local_at` of a fresh `kind`, coming in along the hull-frame
+/// direction `local_from` from it, until it is wrecked or `most` have struck; the vehicle's health after
+/// each one, and its engine's.
+fn torpedo_hits(kind: u8, local_at: [f32; 3], local_from: [f32; 3], most: u32) -> Vec<(u8, u8)> {
+    let mut game = game();
+    let y = game.world.map.ground.height_at(0.0, 150.0) + 2.0;
+    let vid = crate::mechanics::for_tests::add_vehicle(&mut game.world, kind, [0.0, y, 150.0], 0.0);
+    for _ in 0..120 {
+        game.step();
+    }
+    let mut after = Vec::new();
+    while (after.len() as u32) < most && !game.world.entities.dead(vid) {
+        let pose = game.world.physics.car_pose(vid).unwrap();
+        let at = pose.world_point(local_at);
+        let back = pose.world_dir(local_from);
+        let from: [f32; 3] = std::array::from_fn(|i| at[i] + back[i] * 30.0);
+        let dir = vec3::sub(at, from).map(|v| v / vec3::distance(at, from));
+        let id = game.world.alloc_id();
+        game.world.launch_as(id, Flying { kind: PROJECTILE_TORPEDO, owner: 0, source: 0, position: from, velocity: dir.map(|v| v * ANVIL_TORPEDO_SPEED), ttl: TORPEDO_TTL_TICKS, item: 0, back: 0, flown: 0.0, hits: None });
+        for _ in 0..240 {
+            game.step();
+            if !game.world.in_flight().contains_key(&id) {
+                break;
+            }
+        }
+        let engine = if game.world.entities.dead(vid) { 0 } else { part(&game, vid, Part::Engine) };
+        after.push((if game.world.entities.dead(vid) { 0 } else { game.world.entities.of::<Health>(vid).hp }, engine));
+        // Let it settle from the blow before the next.
+        for _ in 0..90 {
+            game.step();
+        }
+    }
+    after
+}
+
+#[test]
+fn ten_torpedoes_on_a_titans_chest_leave_it_badly_hurt_its_engine_lasting_four_and_a_few_more_wreck_it() {
+    let after = torpedo_hits(KIND_TITAN, [0.0, 1.0, 0.0], [0.0, 0.0, -1.0], 20);
+    // Each takes about 20 of its 255, a tenth of what a shaped charge through 300 mm leaves of 350.
+    assert!(after.len() > 10, "it outlives ten: {after:?}");
+    assert!(after[9].0 <= 64, "ten leave it at a quarter of its health or less: {after:?}");
+    assert!(after.len() <= 14, "a few more wreck it: {after:?}");
+    // The jet throws no fragments, so its engine, behind its chest, lasts four and is shot out by the fifth.
+    assert!(after[3].1 > 0 && after[4].1 == 0, "{after:?}");
+}
+
+#[test]
+fn a_torpedo_wrecks_a_tank_in_a_hit_or_two_even_through_its_front() {
+    let after = torpedo_hits(KIND_TANK, [0.0, 0.3, 0.0], [0.0, 0.0, -1.0], 5);
+    assert!(after.len() <= 2, "{after:?}");
+}
+
 /// A Volvo 240 and a technical, parked along the road.
 fn cars() -> Game {
     let spawns: Vec<[i32; 2]> = [[-25_000, 0], [25_000, 0]].into_iter().chain((0..8).map(|i| [i * 2700 - 12_000, 0])).collect();
@@ -946,6 +998,28 @@ fn rounds_meet_an_ions_ball_and_wings_and_pass_between_them() {
     assert!(meets([ION_BLADE_X, -0.8, -20.0], [0.0, 0.0, 1.0]), "head on, a lower blade");
     assert!(!meets([1.5, 0.9, -20.0], [0.0, 0.0, 1.0]), "between the ball and a wing, over the pylon, it passes");
     assert!(meets([-20.0, 0.0, 0.0], [1.0, 0.0, 0.0]), "from the side, the wing");
+}
+
+#[test]
+fn rounds_meet_an_anvils_hull_nacelles_and_turret_and_pass_between_its_nacelles_and_hull() {
+    let mut game = game();
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_ANVIL, [0.0, ANVIL_POD_HALF[1] + 0.2, 60.0], 0.0);
+    for _ in 0..90 {
+        game.step();
+    }
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    // A level round from `local` in the hull frame along `dir`: whether it meets the Anvil.
+    let meets = |local: [f32; 3], dir: [f32; 3]| {
+        let from = pose.world_point(local);
+        game.world.physics.cast_ray_hit(from, pose.world_dir(dir), 40.0, 0).is_some_and(|(_, hit)| hit == Some(vid))
+    };
+    assert!(meets([0.0, 0.0, -20.0], [0.0, 0.0, 1.0]), "head on, the nose");
+    assert!(meets([0.0, ANVIL_CANOPY_AT[1] + 0.1, -20.0], [0.0, 0.0, 1.0]), "head on, the canopy");
+    assert!(meets([ANVIL_POD_AT[0], 0.0, -20.0], [0.0, 0.0, 1.0]), "head on, a nacelle");
+    assert!(meets([0.0, 20.0, ANVIL_TURRET_PIVOT[2]], [0.0, -1.0, 0.0]), "from above, the turret's dome");
+    assert!(!meets([ANVIL_STUB_AT[0], 0.5, -20.0], [0.0, 0.0, 1.0]), "between the hull and a nacelle, over the crossbar, it passes");
+    assert!(!meets([0.0, 1.5, -20.0], [0.0, 0.0, 1.0]), "over the top it passes");
+    assert!(meets([-20.0, 0.0, ANVIL_POD_AT[2]], [1.0, 0.0, 0.0]), "from the side, a nacelle");
 }
 
 #[test]

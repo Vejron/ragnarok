@@ -95,3 +95,14 @@ export const ION_ENGINES: SynthSpec = {
   gain: 2.6,
   howl: { level: 1, ratio: 32, detune: 1.06, formants: [1700, 3900], q: 6, breath: 0.5, waver: 5.5, depth: 0.015 },
 }
+
+/** An Anvil's engines: the Ion's howl an octave and more down and darker, with more of the turbine's rush under it. */
+export const ANVIL_ENGINES: SynthSpec = {
+  ...NONE,
+  whine: 0.2,
+  whineRatio: 40,
+  roar: 0.4,
+  roarHz: 900,
+  gain: 2.8,
+  howl: { level: 0.8, ratio: 20, detune: 1.04, formants: [900, 2400], q: 5, breath: 0.6, waver: 3.5, depth: 0.012 },
+}

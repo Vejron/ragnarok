@@ -51,6 +51,7 @@ const KINDS: &[(u8, &str, &str, Option<&str>)] = &[
     (KIND_PLANE, "plane", "Aircraft", Some("plane")),
     (KIND_SEAPLANE, "seaplane", "Aircraft", Some("seaplane")),
     (KIND_ION, "ion", "Aircraft", Some("ion")),
+    (KIND_ANVIL, "anvil", "Aircraft", Some("anvil")),
     (KIND_CB90, "cb90", "Boats", Some("cb90")),
     (KIND_RAFT, "raft", "Boats", None),
     (KIND_SHIP, "ship", "Boats", None),
@@ -90,6 +91,7 @@ fn projectile_name(kind: u8) -> &'static str {
         PROJECTILE_BALL => "Round shot",
         PROJECTILE_ROTARY => "Rotary cannon round",
         PROJECTILE_SMOKE => "Smoke canister",
+        PROJECTILE_TORPEDO => "Torpedo",
         _ => "Projectile",
     }
 }
@@ -129,7 +131,7 @@ fn fire(fire: Fire) -> Value {
             "speed": speed, "rangeS": seconds(ttl),
             "rounds": if alt == kind { vec![round(kind)] } else { vec![round(kind), round(alt)] },
         }),
-        Fire::Rocket { speed, ttl } => json!({ "type": "rocket", "name": "Rockets", "speed": speed, "rangeS": seconds(ttl), "rounds": [round(PROJECTILE_ROCKET)] }),
+        Fire::Rocket { kind, speed, ttl } => json!({ "type": "rocket", "name": if kind == PROJECTILE_TORPEDO { "Torpedoes" } else { "Rockets" }, "speed": speed, "rangeS": seconds(ttl), "rounds": [round(kind)] }),
         Fire::Bullet { damage, vehicle, plane, weapon, range, pen: p, .. } => json!({
             "type": "bullet", "name": weapon_name(weapon), "speed": BULLET_SPEED, "range": range,
             "damage": damage, "vehicleDamage": vehicle, "planeDamage": plane, "pen": pen(p),

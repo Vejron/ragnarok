@@ -4259,6 +4259,67 @@ fn an_empty_ion_falls_and_its_throttle_shuts() {
 }
 
 
+/// An Anvil over the airfield at 60 m, still, its throttle shut.
+fn with_anvil() -> Physics {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.add_car(1, KIND_ANVIL, [0.0, 60.0, 0.0], 0.0);
+    physics
+}
+
+#[test]
+fn an_anvil_hovers_and_reaches_its_top_speed_slower_than_an_ion() {
+    let mut physics = with_anvil();
+    let pose = run(&mut physics, ion_pilot(0.0, [0.0, 0.0]), 60 * 4);
+    assert!(vec3::length(pose.velocity) < 0.1 && (pose.position[1] - 60.0).abs() < 0.5, "it hangs still: {pose:?}");
+    let pose = run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60 * 10);
+    assert!((speed(&pose) - ANVIL_TOP_SPEED).abs() < 1.0 && ANVIL_TOP_SPEED < ION_TOP_SPEED, "flat out: {}", speed(&pose));
+    assert!((pose.position[1] - 60.0).abs() < 2.0, "level: {pose:?}");
+}
+
+#[test]
+fn an_anvil_turns_more_slowly_than_an_ion() {
+    let quarter = ion_pilot(0.0, [std::f32::consts::FRAC_PI_2, 0.0]);
+    let ion = turned(&mut with_ion(), quarter, 30);
+    let anvil = turned(&mut with_anvil(), quarter, 30);
+    assert!(anvil < ion * 0.75, "turns less in half a second: {anvil} against the Ion's {ion}");
+    let mut physics = with_anvil();
+    let pose = run(&mut physics, ion_pilot(0.0, [std::f32::consts::FRAC_PI_2, 0.0]), 60 * 4);
+    assert!(shared::quant::wrap_angle(yaw(&pose) - std::f32::consts::FRAC_PI_2).abs() < 0.08, "but comes round to the look: {}", yaw(&pose));
+}
+
+#[test]
+fn an_anvil_settles_gently_and_level_onto_its_nacelles() {
+    let mut physics = with_anvil();
+    let sinking = CarControls { lift: -1.0, aim: Some([0.0, 0.0]), ..PILOTED };
+    let mut touchdown = None;
+    for _ in 0..60 * 25 {
+        let before = physics.car_pose(1).unwrap();
+        physics.drive_car(1, sinking, TICK_DT);
+        physics.step_cars(TICK_DT);
+        if touchdown.is_none() && physics.car_pose(1).unwrap().position[1] < ANVIL_POD_HALF[1] + 0.05 {
+            touchdown = Some(-before.velocity[1]);
+        }
+    }
+    let pose = physics.car_pose(1).unwrap();
+    assert!((pose.position[1] - ANVIL_POD_HALF[1]).abs() < 0.15, "stands on its nacelles: {pose:?}");
+    assert!(pose.up_y > 0.99 && nose(&pose)[1].abs() < 0.03, "level, not tipped onto its nose: {pose:?}");
+    let touchdown = touchdown.expect("it came down");
+    assert!(touchdown < shared::vehicles::vehicle_def(KIND_ANVIL).body.belly, "touching down slower than it takes harm: {touchdown}");
+}
+
+#[test]
+fn an_anvil_that_loses_a_nacelle_tumbles_out_of_control_and_falls() {
+    use shared::armor::{Part, State};
+    let mut physics = with_anvil();
+    run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60);
+    let before = physics.car_pose(1).unwrap();
+    physics.set_car_condition(1, worn(KIND_ANVIL, &[(Part::WingRight, State::Gone)]));
+    let climbing = CarControls { lift: 1.0, ..ion_pilot(1.0, [0.0, 0.0]) };
+    let pose = run(&mut physics, climbing, 60 * 3);
+    assert!(pose.position[1] < before.position[1] - 15.0 && pose.velocity[1] < -10.0, "falling: {pose:?}");
+    assert!(pose.up_y < 0.9 || nose(&pose)[1].abs() > 0.4, "tumbling, not flying level: {pose:?}");
+}
+
 /// Vehicle `id`'s state as a snapshot carries it to its driver: the place in centimetres, the rotation
 /// packed (`quant::pack_quat`), the motion of the `drive` component (cm/s, mrad/s, mrad) and the tank
 /// as `Thrust.air`, a byte of `SCANNER_AIR`.

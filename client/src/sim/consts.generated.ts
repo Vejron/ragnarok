@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 116
+export const PROTOCOL_VERSION = 117
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -272,6 +272,13 @@ export const KIND_POLICE_HELI = 58
  * hovers, strafes and flies its nose to where its pilot looks, firing green blaster bolts.
  */
 export const KIND_ION = 59
+
+/**
+ * The Anvil: a two-seat space bomber, a flat armoured arrowhead between two engine pods, that flies as
+ * the Ion does but heavier, with a blaster on each pod, a blaster turret on its back and slow torpedoes
+ * that go through any armour.
+ */
+export const KIND_ANVIL = 60
 
 /** Fixed simulation rate, in ticks per second. */
 export const TICK_RATE = 60
@@ -1479,6 +1486,39 @@ export const ROCKET_KNOCK = 16.0
 /** Rockets in flight at once, which bounds the projectile list in a snapshot. */
 export const MAX_ROCKETS = 8
 
+/**
+ * An Anvil's torpedo (`PROJECTILE_TORPEDO`): a glowing charge that leaves its tube slowly and builds up
+ * speed under its own drive, m/s² up to m/s, about a third of a rocket's top speed, so a quick target
+ * can get out of its way. It does not fall, and bursts on its own after `TORPEDO_TTL_TICKS` (about
+ * 600 m out).
+ */
+export const TORPEDO_ACCEL = 25.0
+export const TORPEDO_MAX_SPEED = 55.0
+export const TORPEDO_TTL_TICKS = 12 * TICK_RATE
+
+/**
+ * Its burst: what it does to a soldier at its middle and to a vehicle it strikes, its radius, metres,
+ * and the knock at its middle, m/s.
+ */
+export const TORPEDO_DAMAGE = 350.0
+export const TORPEDO_BLAST_RADIUS = 4.0
+export const TORPEDO_KNOCK = 18.0
+
+/** How hard it knocks a vehicle it strikes, as a rocket's `ROCKET_HIT_KNOCK`. */
+export const TORPEDO_HIT_KNOCK = 0.6
+
+/** The crater it leaves, metres across and deep. */
+export const CRATER_TORPEDO_RADIUS = 4.5
+export const CRATER_TORPEDO_DEPTH = 0.9
+
+/**
+ * It goes off as a shaped charge on the plate it meets, through this many millimetres, and is this
+ * many millimetres across: through any tank's front, and a Titan's chest takes about ten of them
+ * before it is badly hurt.
+ */
+export const TORPEDO_PEN_MM = 300.0
+export const TORPEDO_CALIBRE = 100.0
+
 /** How long a destroyed vehicle burns before it is put back at its home, and the blast it goes up in. */
 export const WRECK_TICKS = 10 * TICK_RATE
 
@@ -2213,6 +2253,146 @@ export const AMV_BOMB_CRATER = [7.5, 1.3] as const
  * rear door.
  */
 export const AMV_DOOR_EXIT = [0.0, -0.4, 4.6] as const
+
+/**
+ * The Anvil (`KIND_ANVIL`): a two-seat space bomber, the Ion's heavy partner, long and narrow. Its
+ * armoured head carries the pilot under a glazed canopy, two torpedo tubes under its nose, and behind
+ * the canopy a gunner in a low dome working twin blasters that turn all the way round; the pilot's own
+ * two blasters stick out of the nose side by side. An enclosed armoured spine runs aft from the head to
+ * the reactor. A crossbar swept back over the spine's middle carries two long engine nacelles with rounded noses
+ * alongside it, and it stands on the nacelles when landed. It flies as the Ion does (`Lift::Fighter`), only slower and heavier, and each
+ * half of the crossbar can be shot off with its nacelle. Its torpedoes are slow and go through any armour.
+ */
+export const ANVIL_SEATS = 2
+
+/**
+ * The head and spine as one box, metres: the physics, which sets its mass and what it bumps. The head
+ * is a little wider than it (`ANVIL_HEAD_HALF`).
+ */
+export const ANVIL_HALF_EXTENTS = [0.8, 0.55, 6.0] as const
+
+/**
+ * The head as rounds meet it (its middle Z, metres, and its half extents), and the narrower spine that
+ * runs aft from it to the reactor.
+ */
+export const ANVIL_HEAD_Z = -3.8
+export const ANVIL_HEAD_HALF = [1.0, 0.55, 2.5] as const
+export const ANVIL_SPINE_Z = 2.25
+export const ANVIL_SPINE_HALF = [0.5, 0.42, 3.55] as const
+
+/** The canopy over the pilot as rounds meet it: its middle in the hull frame and its half extents. */
+export const ANVIL_CANOPY_AT = [0.0, 0.75, -4.0] as const
+export const ANVIL_CANOPY_HALF = [0.65, 0.3, 0.9] as const
+
+/**
+ * Each engine nacelle as a box (the right one; the left is its mirror): its middle and its half extents.
+ * It stands on their undersides, and they are kept clear of the world as it is placed.
+ */
+export const ANVIL_POD_AT = [3.0, 0.0, 3.0] as const
+export const ANVIL_POD_HALF = [0.65, 0.65, 3.5] as const
+
+/**
+ * Each half of the crossbar, from the hull's side to its nacelle: its middle and its half extents. The
+ * crossbar sweeps back 15 degrees from the spine, and this box covers it, deep enough to take in the sweep.
+ */
+export const ANVIL_STUB_AT = [1.6, 0.0, 1.8] as const
+export const ANVIL_STUB_HALF = [0.8, 0.15, 0.8] as const
+
+/**
+ * Its top speed with the throttle wide open, m/s (180 km/h), and what strafing and climbing ask for,
+ * m/s: all slower than the Ion.
+ */
+export const ANVIL_TOP_SPEED = 50.0
+export const ANVIL_STRAFE_SPEED = 10.0
+export const ANVIL_CLIMB_SPEED = 9.0
+
+/**
+ * How quickly its velocity closes on what is asked of it, per second, and the hardest its engines
+ * push, m/s² (under 2 g).
+ */
+export const ANVIL_GRIP = 1.5
+export const ANVIL_MAX_ACCEL = 18.0
+
+/** How fast W and S move the throttle, a share of full a second: from shut to wide open in three seconds. */
+export const ANVIL_THROTTLE_RATE = 0.35
+
+/** Its turn rates, rad/s, and how quickly its spin follows them, per second: about half the Ion's. */
+export const ANVIL_PITCH_RATE = 1.1
+export const ANVIL_YAW_RATE = 1.1
+export const ANVIL_ROLL_RATE = 1.8
+export const ANVIL_RESPONSE = 5.0
+
+/** Rate asked for per radian its nose is off the look, as a share of the full rate. */
+export const ANVIL_AIM_GAIN = 2.5
+
+/** How far it banks into a turn, radians for each rad/s of turn, and at most (about 40 degrees). */
+export const ANVIL_BANK = 0.4
+export const ANVIL_MAX_BANK = 0.7
+
+/** Climbing fades out over the last 20 m below this height over the ground, metres. */
+export const ANVIL_CEILING = 160.0
+
+/**
+ * With a nacelle shot off it tumbles as it falls: it rolls towards the missing side at this and pitches
+ * over at this, rad/s.
+ */
+export const ANVIL_TUMBLE_ROLL = 3.0
+export const ANVIL_TUMBLE_PITCH = 1.5
+
+/**
+ * The right half of the crossbar and its nacelle as a part that can be shot off, in the hull frame (the
+ * left is its mirror): a box round the crossbar and the nacelle, outboard of the hull's side. Any round
+ * that strikes it hurts it alone, and it is gone after `ANVIL_WING_HP`.
+ */
+export const ANVIL_WING_CENTRE = [2.25, 0.0, 3.0] as const
+export const ANVIL_WING_HALF = [1.4, 0.8, 3.6] as const
+export const ANVIL_WING_HP = 120
+
+/**
+ * The pilot's two blasters side by side in the nose, which fire in turn along it (the left, then the
+ * right): green bolts, as the Ion's, toed in to cross the centre line `ANVIL_GUN_CONVERGE`
+ * metres ahead, ten a second between them. Their muzzles, in the hull frame.
+ */
+export const ANVIL_GUN_PIVOTS = [[-0.5, 0.05, -7.4], [0.5, 0.05, -7.4]] as const
+export const ANVIL_GUN_CONVERGE = 90.0
+export const ANVIL_GUN_COOLDOWN_TICKS = 6
+export const ANVIL_GUN_SPREAD = 0.005
+
+/**
+ * The blasters heat by this much a bolt and cool by `GUN_COOL` a tick, out of 255: held down, they
+ * jam after about six seconds.
+ */
+export const ANVIL_GUN_HEAT = 10.0
+
+/**
+ * The gunner's twin blasters in the dome on its head, behind the canopy: the pivot they turn and lift about, in the hull
+ * frame, how long their barrels are, metres, how far they lift, radians (never below level, so they
+ * clear the nacelles), and how fast they turn, rad/s. They fire ten bolts a second and keep
+ * `ANVIL_TURRET_DEAD_ZONE` radians either side of the nose clear of the canopy.
+ */
+export const ANVIL_TURRET_PIVOT = [0.0, 1.0, -2.4] as const
+export const ANVIL_TURRET_LENGTH = 1.3
+export const ANVIL_TURRET_PITCH_MIN = 0.0
+export const ANVIL_TURRET_PITCH_MAX = 1.3
+export const ANVIL_TURRET_SLEW = 3.0
+export const ANVIL_TURRET_DEAD_ZONE = 0.4
+export const ANVIL_TURRET_COOLDOWN_TICKS = 6
+export const ANVIL_TURRET_HEAT = 12.0
+
+/**
+ * Its torpedoes (`PROJECTILE_TORPEDO`), fired from the two tubes under its nose in turn along the nose (right mouse):
+ * their mouths in the hull frame, how fast one leaves its tube, m/s, and one at most every
+ * `ANVIL_TORPEDO_COOLDOWN_TICKS`. It carries `ANVIL_TORPEDOES`, and one more comes back every
+ * `ANVIL_TORPEDO_REGROW_TICKS` while it has room for it.
+ */
+export const ANVIL_TORPEDO_PIVOTS = [[-0.4, -0.35, -6.3], [0.4, -0.35, -6.3]] as const
+export const ANVIL_TORPEDO_SPEED = 15.0
+export const ANVIL_TORPEDO_COOLDOWN_TICKS = TICK_RATE
+export const ANVIL_TORPEDOES = 8
+export const ANVIL_TORPEDO_REGROW_TICKS = 15 * TICK_RATE
+
+/** The pilot under the canopy, and the gunner in the dome over the turret's pivot. */
+export const ANVIL_SEAT_HEADS = [[0.0, 0.75, -4.1], [0.0, 0.8, -2.4]] as const
 
 /**
  * The bus (`KIND_BUS`): a twelve-metre city bus on two axles, with a driver at the front and twelve

@@ -7,7 +7,7 @@ use sim::STANDING_Y;
 use shared::items::Falloff;
 use shared::mounts::{Dial, Show};
 use shared::vehicles::vehicle_def;
-use shared::protocol::{PROJECTILE_BULLET, KIND_HELI, KIND_HEN, KIND_ION, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PAK, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER, WEAPON_MG};
+use shared::protocol::{PROJECTILE_BULLET, PROJECTILE_ROCKET, PROJECTILE_TORPEDO, KIND_ANVIL, KIND_HELI, KIND_HEN, KIND_ION, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PAK, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER, WEAPON_MG};
 use shared::quant::to_mrad;
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
@@ -1053,7 +1053,7 @@ fn a_mount_made_of_parts_no_vehicle_has_works() {
         seat: 1,
         aim: Aim::Mount { centre: 0.0, yaw_limit: None, pitch: (-0.2, 0.6), slew: 2.0 },
         muzzle: Muzzle::One([0.0, 1.2, 0.5]),
-        fire: Fire::Rocket { speed: 20.0, ttl: ROCKET_TTL_TICKS },
+        fire: Fire::Rocket { kind: PROJECTILE_ROCKET, speed: 20.0, ttl: ROCKET_TTL_TICKS },
         trigger: BUTTON_FIRE,
         cooldown: 10,
         spread: 0.0,
@@ -2099,4 +2099,85 @@ fn an_ions_blasters_jam_after_a_few_seconds_held_and_clear() {
     assert!((60 * 3..60 * 5).contains(&jammed_at), "after about three and a half seconds: {jammed_at} ticks");
     aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, 0, 60 * 4);
     assert!(!shown(&game, vid, Show::Guns).jammed, "cool again");
+}
+
+/// An Anvil standing 40 m out with its nose away from the middle of the test world, with `crewman` in
+/// `seat_index`.
+fn anvil_crewed(seat_index: usize) -> (Game, u32, u32, u32) {
+    let mut game = game();
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_ANVIL, [0.0, ANVIL_POD_HALF[1] + 0.2, 40.0], std::f32::consts::PI);
+    let (crewman, _inbox) = join(&mut game);
+    seat(&mut game, crewman, vid, seat_index);
+    let mut seq = 0;
+    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
+    aim_and_hold(&mut game, crewman, &mut seq, yaw, 0.0, 0, 90);
+    (game, crewman, vid, seq)
+}
+
+/// The fastest torpedo in flight, m/s.
+fn torpedo_speed(game: &Game) -> f32 {
+    game.world.in_flight().values().filter(|r| r.kind == PROJECTILE_TORPEDO).map(|r| vec3::length(r.velocity)).fold(0.0, f32::max)
+}
+
+#[test]
+fn an_anvils_torpedo_leaves_slowly_and_speeds_up_to_a_third_of_a_rockets_speed_then_bursts_on_what_it_meets() {
+    let (mut game, pilot, vid, mut seq) = anvil_crewed(0);
+    // A jeep parked side on 200 m down its line, for the torpedo to meet once it is flying flat out: its
+    // body comes down low enough for a torpedo skimming the ground, which passes under a tank's belly.
+    let target = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_JEEP, [0.0, 1.0, 240.0], std::f32::consts::FRAC_PI_2);
+    let target_hp = game.world.entities.of::<Health>(target).hp;
+    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
+    aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, BUTTON_ALT, 1);
+    aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, 0, 3);
+    let torpedoes: Vec<_> = game.world.in_flight().values().filter(|r| r.kind == PROJECTILE_TORPEDO).copied().collect();
+    assert_eq!(torpedoes.len(), 1, "one leaves its tube");
+    assert!(torpedoes.iter().all(|t| t.owner == pilot && t.source == vid), "fired by the pilot from the Anvil");
+    assert!(torpedo_speed(&game) < ANVIL_TORPEDO_SPEED + 5.0, "it leaves slowly: {}", torpedo_speed(&game));
+    assert_eq!(shown(&game, vid, Show::Rack).ammo, ANVIL_TORPEDOES - 1);
+    // It speeds up to its top speed, and bursts on the jeep well before its time is up.
+    let (mut top, mut flew) = (0.0f32, None);
+    for tick in 0..TORPEDO_TTL_TICKS {
+        aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, 0, 1);
+        let speed = torpedo_speed(&game);
+        top = top.max(speed);
+        if speed == 0.0 {
+            flew = Some(tick);
+            break;
+        }
+    }
+    assert!((TORPEDO_MAX_SPEED - 1.0..=TORPEDO_MAX_SPEED + 1.0).contains(&top) && top < ROCKET_MAX_SPEED / 2.0, "then flies at its top speed: {top}");
+    assert!(flew.is_some_and(|ticks| ticks < TORPEDO_TTL_TICKS * 3 / 4), "it is gone before its time is up: {flew:?}");
+    assert!(game.world.entities.get::<Health>(target).is_none_or(|health| health.hp < target_hp), "it burst on the jeep");
+}
+
+#[test]
+fn an_anvil_carries_eight_torpedoes_fires_them_a_second_apart_and_one_comes_back_at_a_time() {
+    let (mut game, pilot, vid, mut seq) = anvil_crewed(0);
+    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
+    assert_eq!(shown(&game, vid, Show::Rack).ammo, ANVIL_TORPEDOES);
+    aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, BUTTON_ALT, 3 * TICK_RATE + 30);
+    assert_eq!(shown(&game, vid, Show::Rack).ammo, ANVIL_TORPEDOES - 4, "one a second while it is held");
+    aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, BUTTON_ALT, 6 * TICK_RATE);
+    assert_eq!(shown(&game, vid, Show::Rack).ammo, 0, "all gone");
+    aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, 0, ANVIL_TORPEDO_REGROW_TICKS + 10);
+    assert_eq!(shown(&game, vid, Show::Rack).ammo, 1, "one more comes back");
+    assert!(game.seen(vid).unwrap().arms.is_some_and(|arms| arms.bombs == 1), "and the snapshot shows it");
+}
+
+#[test]
+fn an_anvils_gunner_turns_the_blasters_all_the_way_round_and_fires_bolts_but_not_over_the_canopy() {
+    let (mut game, gunner, vid, mut seq) = anvil_crewed(1);
+    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
+    // Over its tail.
+    aim_and_hold(&mut game, gunner, &mut seq, yaw + std::f32::consts::PI, 0.3, 0, 2 * TICK_RATE);
+    let shots = turret(&game, vid).shots;
+    hold_watching(&mut game, gunner, &mut seq, yaw + std::f32::consts::PI, BUTTON_FIRE, 30, WEAPON_BLASTER);
+    let seen = f32::from(game.seen(vid).unwrap().turret.expect("its turret is shown").yaw) / 1000.0;
+    assert!((seen.abs() - std::f32::consts::PI).abs() < 0.1, "turned to the tail: {seen}");
+    assert!(turret(&game, vid).shots >= shots + 3, "it fires bolts");
+    // Straight ahead it is over the pilot's canopy, and holds fire.
+    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.3, 0, 2 * TICK_RATE);
+    let shots = turret(&game, vid).shots;
+    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.3, BUTTON_FIRE, 30);
+    assert_eq!(turret(&game, vid).shots, shots, "not over the canopy");
 }

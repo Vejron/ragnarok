@@ -42,7 +42,7 @@ export class IonModel extends PlaneModel {
 
   constructor(id: number) {
     // It has no bombs: the rack's place is at the first blaster, never used. Its blasters are toed in.
-    super(id, { asset, paints: PAINTS, bombPivot: ION_GUN_PIVOTS[0], converge: ION_GUN_CONVERGE })
+    super(id, { asset, paints: PAINTS, bombPivot: ION_GUN_PIVOTS[0], converge: ION_GUN_CONVERGE, blasters: true })
     const disc = cylinderGeometry(PORT_RADIUS, PORT_RADIUS, 0.02, 12)
     this.ports = PORTS.map((at) => {
       const port = new Mesh(disc, this.glowMaterial)

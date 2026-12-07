@@ -91,6 +91,8 @@ export interface RideView {
   seats: readonly SeatView[]
   /** An aeroplane's stall speed, m/s, for its pilot's stall warning; the triplane's when left out. */
   stall?: number
+  /** How many its pilot's rack holds, for the HUD's pips: an Anvil's torpedoes; four when left out. */
+  rack?: number
   /** Rotors that flatten the grass under them: gone past `reach` metres up, over `radius` metres at the ground and wider higher up. */
   downwash?: { reach: number; radius: number }
 }

@@ -33,6 +33,8 @@ const DISC_DRIVER = 15
 const DISC_PUTTER = 16
 /** `PROJECTILE_SMOKE`: a tank's smoke canister, tumbling as it flies and lying where it lands. */
 const SMOKE = 17
+/** `PROJECTILE_TORPEDO`: an Anvil's torpedo, a glowing charge. */
+const TORPEDO = 18
 const isDisc = (kind: number) => kind === DISC_DRIVER || kind === DISC_PUTTER
 
 /**
@@ -120,6 +122,11 @@ export class Rockets {
   private readonly flareMaterial = new Material({ color: 0xfff6e0, lit: false, fog: false })
   private readonly canopy = cylinderGeometry(0.08, 0.7, 0.4, 10)
   private readonly canopyMaterial = toonMaterial({ color: 0xe8e4d8 })
+  /** An Anvil's torpedo: a white-hot heart in a red-orange glow, drawn big enough to see coming. Its tail is a ribbon (`trails.ts`). */
+  private readonly torpedo = sphereGeometry(0.22, 12, 9)
+  private readonly torpedoMaterial = new Material({ color: 0xfff0e0, lit: false, fog: false })
+  private readonly torpedoGlow = sphereGeometry(0.5, 12, 9)
+  private readonly torpedoGlowMaterial = new Material({ color: 0xff5a28, lit: false, fog: false, opacity: 0.45 })
   /** A smoke canister: a short olive tin, drawn a little over its size so it can be followed. */
   private readonly canister = cylinderGeometry(0.09, 0.09, 0.3, 8)
   private readonly meshes = new Map<number, Node>()
@@ -162,6 +169,9 @@ export class Rockets {
         mesh = new Mesh(this.bullet, this.bulletMaterial)
       } else if (kind === BOLT) {
         mesh = new Mesh(this.bolt, this.boltMaterial)
+      } else if (kind === TORPEDO) {
+        mesh = new Mesh(this.torpedo, this.torpedoMaterial)
+        mesh.add(new Mesh(this.torpedoGlow, this.torpedoGlowMaterial))
       } else if (kind === CANNON || kind === CANNON_AP) {
         mesh = new Mesh(this.smallSlug, this.slugMaterial)
       } else if (kind === SHELL || kind === HE || kind === MORTAR || kind === AMV_BOMB || kind === ROTARY) {

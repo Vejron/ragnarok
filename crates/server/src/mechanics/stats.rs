@@ -98,6 +98,7 @@ fn weapon_name(weapon: u8) -> &'static str {
         WEAPON_TITAN => "titan",
         WEAPON_ROTARY => "rotary cannon",
         WEAPON_BLASTER => "blaster",
+        WEAPON_TORPEDO => "torpedo",
         _ => "other",
     }
 }

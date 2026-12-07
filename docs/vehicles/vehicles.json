@@ -4565,6 +4565,197 @@
     },
     {
       "airframe": null,
+      "archetype": "Aircraft",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 100,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 1)",
+            "turret": false
+          },
+          {
+            "hp": 120,
+            "part": "Left wing",
+            "turret": false
+          },
+          {
+            "hp": 120,
+            "part": "Right wing",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "skin",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Behind armoured glass",
+      "crewGuns": false,
+      "density": 285.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fittings": [],
+      "fuel": 600.0,
+      "gait": null,
+      "height": 1.100000023841858,
+      "hp": 160,
+      "kind": 60,
+      "length": 12.0,
+      "lift": "Ion engines",
+      "mass": 6019.2001953125,
+      "maxSpeed": 0.0,
+      "model": "anvil",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "centre": 0.0,
+            "pitch": [
+              0.0,
+              74.48451232910156
+            ],
+            "slew": 171.88734436035156,
+            "type": "mount",
+            "yawLimit": null
+          },
+          "ammo": null,
+          "cooldownS": 0.10000000149011612,
+          "fire": {
+            "damage": 34,
+            "name": "Blaster",
+            "pen": {
+              "calibre": 14.0,
+              "far": 12.0,
+              "farM": 400.0,
+              "kind": "Ball",
+              "near": 20.0
+            },
+            "planeDamage": 18,
+            "range": 400.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 9
+          },
+          "jamRounds": 22.0,
+          "needs": [
+            "23° off the nose"
+          ],
+          "rpm": 600.0,
+          "seat": 1,
+          "sight": false,
+          "spreadDeg": 0.2864789068698883,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "at": 90.0,
+            "type": "converge"
+          },
+          "ammo": null,
+          "cooldownS": 0.10000000149011612,
+          "fire": {
+            "damage": 34,
+            "name": "Blaster",
+            "pen": {
+              "calibre": 14.0,
+              "far": 12.0,
+              "farM": 400.0,
+              "kind": "Ball",
+              "near": 20.0
+            },
+            "planeDamage": 18,
+            "range": 400.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 9
+          },
+          "jamRounds": 26.0,
+          "needs": [],
+          "rpm": 600.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.2864789068698883,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 8,
+            "refill": "regrow",
+            "refillS": 15.0
+          },
+          "cooldownS": 1.0,
+          "fire": {
+            "name": "Torpedoes",
+            "rangeS": 12.0,
+            "rounds": [
+              {
+                "blastDamage": 350.0,
+                "blastRadius": 4.0,
+                "name": "Torpedo",
+                "pen": {
+                  "calibre": 100.0,
+                  "far": 300.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 300.0
+                }
+              }
+            ],
+            "speed": 15.0,
+            "type": "rocket"
+          },
+          "jamRounds": null,
+          "needs": [],
+          "rpm": 60.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Anvil",
+      "rotor": null,
+      "seats": 2,
+      "slug": "anvil",
+      "swim": null,
+      "topSpeed": 50.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.600000023841858
+    },
+    {
+      "airframe": null,
       "archetype": "Boats",
       "armor": {
         "canvas": false,
