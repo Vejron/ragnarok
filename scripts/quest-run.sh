@@ -8,7 +8,7 @@
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--server host:port] [--one-stick] [--ride]
+#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--server host:port] [--one-stick] [--ride] [--samples 4] [--no-subsampled]
 #                                   build, install, copy the world to the headset and fly through it,
 #                                   drawn by the engine; --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
@@ -25,7 +25,10 @@
 #                                   --one-stick walks with the right stick, leaves the left unread
 #                                   and has the player turn with their body, for a broken left stick;
 #                                   --ride is for a headset on a desk: the app gets into the
-#                                   vehicle it lands beside and drives it itself
+#                                   vehicle it lands beside and drives it itself;
+#                                   --samples is the samples a pixel of the eyes is drawn with (2 or 4,
+#                                   4 without it); --no-subsampled keeps the eyes' images whole where
+#                                   the runtime could keep them at the foveation's density
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -58,6 +61,8 @@ BUDGET=9
 SERVER=-
 ONE_STICK=0
 RIDE=0
+SAMPLES=4
+SUBSAMPLED=1
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) PROFILE=debug ;;
@@ -73,6 +78,8 @@ while [[ $# -gt 0 ]]; do
         --server) SERVER="$2"; shift ;;
         --one-stick) ONE_STICK=1 ;;
         --ride) RIDE=1 ;;
+        --samples) SAMPLES="$2"; shift ;;
+        --no-subsampled) SUBSAMPLED=0 ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
     esac
     shift
@@ -128,6 +135,8 @@ adb shell setprop debug.ragnarok.budget "$BUDGET"
 adb shell setprop debug.ragnarok.server "$SERVER"
 adb shell setprop debug.ragnarok.onestick "$ONE_STICK"
 adb shell setprop debug.ragnarok.ride "$RIDE"
+adb shell setprop debug.ragnarok.samples "$SAMPLES"
+adb shell setprop debug.ragnarok.subsampled "$SUBSAMPLED"
 if [[ -n "$WORLD" ]]; then
     # The world's files, into the app's own directory; only those that changed are copied.
     DEVICE_WORLD=/sdcard/Android/data/com.ragnarok.quest/files/world

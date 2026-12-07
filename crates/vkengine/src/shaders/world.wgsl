@@ -885,7 +885,10 @@ fn asphalt_look(rgb: vec3<f32>, world: vec2<f32>, inside: f32, along: f32, later
 // tracks, the lines on a road) in their own colour.
 @fragment
 fn ribbon_fs(in: Road) -> @location(0) vec4<f32> {
+    // What is worn or crumbled away of the edge is given back as no alpha, never discarded: a draw that
+    // discards is depth-tested late on the headset's GPU, so the road behind a house would be shaded.
     var colour = in.paint;
+    var keep = 1.0;
     if frame.wind.w < 0.5 {
         let pixel = length(fwidth(in.world)) * 0.7;
         var look = vec4(colour, 1.0);
@@ -894,16 +897,14 @@ fn ribbon_fs(in: Road) -> @location(0) vec4<f32> {
         } else if in.lie.y > 0.0 {
             look = worn_look(colour, in.world, in.lie.x, in.lie.y, pixel);
         }
-        if look.w < 0.5 {
-            discard;
-        }
         colour = look.rgb;
+        keep = look.w;
     }
     var lit: Lit;
     lit.reach = in.reach;
     lit.shadow = in.shadow;
     lit.horizon = in.horizon;
-    return shade(colour, normalize(in.normal), lit);
+    return vec4(shade(colour, normalize(in.normal), lit).rgb, keep);
 }
 
 // The lamps behind the windows after dark, linear (`LAMP_RGB`).

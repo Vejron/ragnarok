@@ -1096,6 +1096,12 @@ turn (`--compare patterns`): 7.5 ms against 6.7 ms, at 90 fps. The walls were 0.
 the centre, so the road is about 0.4 ms where it fills the view, which is twice what this stage
 was meant to cost and is what the later stages have less of.
 
+The worn and crumbled edge is given back as no alpha and blended (the ribbons' pipeline is
+`Blend::Over`, still writing depth), not discarded: a draw that discards is tested against the depth
+late on the headset's GPU, after its shading, so the stretch of road behind a house was shaded and
+then thrown away ([below](#getting-more-out-of-the-tiled-gpu)). On the Mac the picture is the same
+but for a few dozen pixels along the ragged edges; on the headset it is not measured yet.
+
 ### Paint, rim light and glass
 
 What moves through the world stands out from the ground behind it as in the browser (`toon.ts`,
@@ -1175,6 +1181,64 @@ lines again. A joiner is told of what is broken as of what is felled.
 
 Not there yet: the wires and the netting cast no shadow, and a broken piece only vanishes.
 Not measured on the headset yet.
+
+### Getting more out of the tiled GPU
+
+What Meta's native guides, Qualcomm's Adreno best practices, the Vulkan guide's page on tiled GPUs
+and Igalia's write-up of the Adreno's low-resolution depth (LRZ) say, read for the Quest 3's
+Adreno 740 (about 2 MB of tile memory). The GPU draws the frame in tiles (bins). It first runs a
+position-only copy of each vertex shader to sort the triangles into bins, and rejects hidden pixels
+by a coarse depth before shading them. Where binning does not pay, it can draw straight to memory
+instead ("direct" rendering, the driver's choice).
+
+**Already as they advise**:
+- One pass for both eyes (multiview). Each attachment is cleared on load, and depth and the
+  multisampled colour are never stored, lazily allocated, and resolved in the tile by a resolve
+  attachment. Meta profiles a pass that stores and loads instead at 1.5 ms for the colour's store
+  alone, and says `vkCmdResolveImage` "could easily add 3 ms".
+- Forward shading, and no full-screen pass after the eyes': one with no depth and no MSAA is drawn
+  direct, without foveation.
+- Opaque draws nearest first, blended ones after them, one depth direction throughout, and no depth
+  written by a fragment shader.
+- The second density map extension, and `SUSTAINED_HIGH` CPU and GPU levels (`xr::settle`).
+- The frame's uniform is about 600 bytes, well under the 7372 Qualcomm says stay on chip (a test
+  keeps it so).
+
+**Done without the headset, not yet measured on it**:
+- **Roads blend their edge in place of discarding it** ([above](#roads-and-paths)). A discarding draw
+  cannot feed the coarse depth and is tested late. The remaining discard is the overlay's, drawn last.
+- **Two or four samples a pixel**: `Config::samples`; `scripts/quest-run.sh --samples 2` and
+  `shot --samples 2`. Qualcomm calls 2× MSAA "practically free", and fewer samples make bigger tiles
+  and fewer bins. On the Mac the power lines and tree edges at 690,-700 look nearly the same at 2×,
+  since the wires keep their 0.7 px width in the shader.
+- **Subsampled eye images**: with `XR_META_vulkan_swapchain_create_info` the foveated swapchains are
+  made with `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT`, kept at the foveation map's density and spread out
+  by the compositor. The pass's own colour and depth are made so too (`Config::subsampled`). This
+  needs the GPU to subsample both eyes' layers (`maxSubsampledArrayLayers`). It is on where the
+  runtime and the GPU allow it, and `--no-subsampled` turns it off to compare. MoltenVK has no density
+  map, so only the headset runs this.
+- **The tiles' size** is read for each rung with `VK_QCOM_tile_properties`, logged ("tiles of the
+  …×… eyes"), and given to the runtime with `XR_META_tile_properties_hint`, so its density maps and
+  recommended sizes fall on whole tiles. The rungs themselves are to be made whole tiles once the
+  log has the sizes.
+
+**Waiting for the headset**:
+- `ovrgpuprofiler` (`adb shell`), which says per surface how many bins there are and what binning,
+  drawing, loads and stores cost. Run it before anything larger, to learn whether the 7 to 8 ms goes
+  on triangles or on pixels.
+- Symmetric projection: one shared field of view for both eyes, each eye's unseen strip skipped with
+  `VK_QCOM_multiview_per_view_render_areas`. Meta states 5 to 15 % where the GPU is the limit.
+- If the profiler points at them: 16-bit indices, a position-only vertex stream for binning, half
+  precision in the fragment shaders (naga writes no `RelaxedPrecision`), and ASTC for the ground's
+  180 MB of RGBA8.
+
+**For what comes next**:
+- No texture reads in a vertex shader. They run twice, in binning and in drawing, and many of them
+  tip the driver into direct rendering. `particle_vs` reads the shadow map once a corner, which is
+  left as it is until the profiler shows the pass's mode.
+- Triangles of at least 4 pixels.
+- No `discard` in the opaque lists. Anything cut out (leaves, blades) goes after them or is made
+  of geometry.
 
 ### On the desktop
 

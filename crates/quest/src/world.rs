@@ -130,6 +130,11 @@ pub struct Options {
     /// twelve and pulls the trigger now and then, so that riding and a turret's gun are seen and
     /// measured with nobody wearing it.
     pub ride: bool,
+    /// The samples a pixel of the eyes is drawn with: 4, or 2 to measure what the other two cost.
+    pub samples: u32,
+    /// Whether the eyes' images are subsampled where the runtime and the GPU allow it: kept at the
+    /// foveation map's density, so less of each is written out of the tile.
+    pub subsampled: bool,
 }
 
 /// One size the eyes can be drawn at: its swapchain and what the engine draws into it.
@@ -359,13 +364,16 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
         height: ((views[0].recommended_image_rect_height as f32 * scale) as u32).min(views[0].max_image_rect_height),
     });
     let mut foveated = made.foveated;
+    // Subsampled images need the runtime to pass the flag on and the GPU to take both eyes' layers.
+    let mut subsampled = foveated && options.subsampled && made.subsamples && instance.exts().meta_vulkan_swapchain_create_info.is_some();
     let mut swapchains = Vec::new();
     for extent in extents {
-        swapchains.push(match unsafe { xr::eye_swapchain(&session, extent, COLOUR_FORMAT, foveated) } {
+        swapchains.push(match unsafe { xr::eye_swapchain(&session, extent, COLOUR_FORMAT, foveated, subsampled) } {
             Err(e) if e.is::<NoMap>() && swapchains.is_empty() => {
                 log::warn!("{e}: drawing without foveation");
                 foveated = false;
-                unsafe { xr::eye_swapchain(&session, extent, COLOUR_FORMAT, false)? }
+                subsampled = false;
+                unsafe { xr::eye_swapchain(&session, extent, COLOUR_FORMAT, false, false)? }
             }
             made => made?,
         });
@@ -377,8 +385,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     }
     log::info!("eyes {} to {}×{}, foveation {}", extents[0].width, extents[EYE_SCALES.len() - 1].width, extents[EYE_SCALES.len() - 1].height, if foveated { FOVEATIONS[FOVEATION].2 } else { "off" });
 
+    let samples = if options.samples == 2 { vk::SampleCountFlags::TYPE_2 } else { vk::SampleCountFlags::TYPE_4 };
+    log::info!("{} samples a pixel, images {}", samples.as_raw(), if subsampled { "subsampled" } else { "whole" });
+    let tiles = made.tiles;
     let gpu = unsafe { Gpu::adopt(made.instance, made.physical, made.device, made.queue_family) };
-    let mut engine = unsafe { Engine::new(gpu, Config { tile_size: grid.size as f32, ground_side: grid.ground_side(), vertices: VERTICES, indices: INDICES, foveated })? };
+    let mut engine = unsafe { Engine::new(gpu, Config { tile_size: grid.size as f32, ground_side: grid.ground_side(), vertices: VERTICES, indices: INDICES, foveated, samples, subsampled })? };
     let (mut rungs, mut image_views) = (Vec::new(), Vec::new());
     for (eyes, extent) in swapchains.into_iter().zip(extents) {
         unsafe {
@@ -389,6 +400,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             image_views.extend([colours, maps].concat());
             rungs.push(Rung { eyes, extent, target });
         }
+    }
+    if tiles {
+        let framebuffers: Vec<_> = rungs.iter().filter_map(|rung| Some((rung.extent, *rung.target.framebuffers().first()?))).collect();
+        unsafe { xr::hint_tiles(&session, &engine.gpu.instance, &engine.gpu.device, &framebuffers) };
     }
     let mut resolution = Resolution::new(&extents.map(|e| (e.width * e.height) as f32), options.budget);
     // Frames whose times are still those of the size before a change.

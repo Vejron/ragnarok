@@ -69,6 +69,9 @@ pub fn instance<P: xr::PlatformInfo>(platform: &P) -> Result<(xr::Instance, bool
     wanted.fb_foveation_vulkan = foveation;
     wanted.fb_swapchain_update_state = foveation;
     wanted.fb_space_warp = available.fb_space_warp;
+    // The eyes' images kept at the foveation map's density, and the GPU's tiles told to the runtime.
+    wanted.meta_vulkan_swapchain_create_info = foveation && available.meta_vulkan_swapchain_create_info;
+    wanted.meta_tile_properties_hint = available.meta_tile_properties_hint;
     // Under OpenXR 1.0 the Quest's runtime (v210) makes the foveated swapchain but never fills in its
     // density maps; under 1.1 it does.
     let app = xr::ApplicationInfo { application_name: "Ragnarok", application_version: 0, engine_name: "Ragnarok", engine_version: 0, api_version: xr::Version::new(1, 1, 0) };
@@ -88,15 +91,27 @@ pub struct EyeSwapchain {
 }
 
 /// A swapchain of both eyes at `extent` in `format`, with a fragment density map for each image when
-/// `foveated`. Fails with `NoMap` if the runtime then hands out none.
+/// `foveated`, its images subsampled (`VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT`) when `subsampled` as
+/// well. Fails with `NoMap` if the runtime then hands out no maps.
 ///
 /// # Safety
 ///
-/// The session's device must have the fragment density map turned on when `foveated`.
-pub unsafe fn eye_swapchain(session: &xr::Session<xr::Vulkan>, extent: vk::Extent2D, format: vk::Format, foveated: bool) -> Result<EyeSwapchain> {
+/// The session's device must have the fragment density map turned on when `foveated`, and the
+/// instance `XR_META_vulkan_swapchain_create_info` when `subsampled`.
+pub unsafe fn eye_swapchain(session: &xr::Session<xr::Vulkan>, extent: vk::Extent2D, format: vk::Format, foveated: bool, subsampled: bool) -> Result<EyeSwapchain> {
     let instance = session.instance();
     unsafe {
-        let mut foveation = xr::sys::SwapchainCreateInfoFoveationFB { ty: xr::sys::SwapchainCreateInfoFoveationFB::TYPE, next: std::ptr::null_mut(), flags: xr::sys::SwapchainCreateFoveationFlagsFB::FRAGMENT_DENSITY_MAP };
+        let mut flags = xr::sys::VulkanSwapchainCreateInfoMETA {
+            ty: xr::sys::VulkanSwapchainCreateInfoMETA::TYPE,
+            next: std::ptr::null(),
+            additional_create_flags: u64::from(vk::ImageCreateFlags::SUBSAMPLED_EXT.as_raw()),
+            additional_usage_flags: 0,
+        };
+        let mut foveation = xr::sys::SwapchainCreateInfoFoveationFB {
+            ty: xr::sys::SwapchainCreateInfoFoveationFB::TYPE,
+            next: if subsampled { (&raw mut flags).cast() } else { std::ptr::null_mut() },
+            flags: xr::sys::SwapchainCreateFoveationFlagsFB::FRAGMENT_DENSITY_MAP,
+        };
         let info = xr::sys::SwapchainCreateInfo {
             ty: xr::sys::SwapchainCreateInfo::TYPE,
             next: if foveated { (&raw mut foveation).cast() } else { std::ptr::null() },
@@ -198,6 +213,11 @@ pub struct Device {
     pub queue_family: u32,
     /// Whether the fragment density map is turned on, for foveation.
     pub foveated: bool,
+    /// Whether images of both eyes' two layers can be subsampled (the second density map extension
+    /// is on and takes that many layers).
+    pub subsamples: bool,
+    /// Whether `VK_QCOM_tile_properties` is on, which says how big the GPU's tiles are.
+    pub tiles: bool,
 }
 
 /// The Vulkan instance and device, made through the runtime so they carry what it needs, with multiview
@@ -231,21 +251,89 @@ pub unsafe fn device(instance: &xr::Instance, system: xr::SystemId, foveation: b
         let mut extensions = if foveated { vec![density.as_ptr()] } else { vec![] };
         // The second density map extension lets the GPU read the map later in the frame (Meta's recipe).
         let density2 = vk::EXT_FRAGMENT_DENSITY_MAP2_NAME;
+        let mut subsamples = false;
         if foveated && vkengine::gpu::has_extension(&vk_instance, physical, density2) {
             extensions.push(density2.as_ptr());
+            let mut density2_properties = vk::PhysicalDeviceFragmentDensityMap2PropertiesEXT::default();
+            let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut density2_properties);
+            vk_instance.get_physical_device_properties2(physical, &mut properties);
+            subsamples = density2_properties.max_subsampled_array_layers >= VIEWS;
+        }
+        let tile_properties = ash::qcom::tile_properties::NAME;
+        let tiles = vkengine::gpu::has_extension(&vk_instance, physical, tile_properties);
+        if tiles {
+            extensions.push(tile_properties.as_ptr());
         }
         let priorities = [1.0];
         let queues = [vk::DeviceQueueCreateInfo::default().queue_family_index(queue_family).queue_priorities(&priorities)];
         let mut multiview = vk::PhysicalDeviceMultiviewFeatures::default().multiview(true);
         let mut density_features = vk::PhysicalDeviceFragmentDensityMapFeaturesEXT::default().fragment_density_map(true);
+        let mut tile_features = vk::PhysicalDeviceTilePropertiesFeaturesQCOM::default().tile_properties(true);
         let wanted = vkengine::gpu::features();
         let mut info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_extension_names(&extensions).enabled_features(&wanted).push_next(&mut multiview);
         if foveated {
             info = info.push_next(&mut density_features);
         }
+        if tiles {
+            info = info.push_next(&mut tile_features);
+        }
         let raw = instance.create_vulkan_device(system, get_proc, physical.as_raw() as _, (&raw const info).cast())?.map_err(vk::Result::from_raw)?;
         let device = ash::Device::load(vk_instance.fp_v1_0(), vk::Device::from_raw(raw as _));
         log::info!("foveation {}", if foveated { "by fragment density map" } else { "unavailable" });
-        Ok(Device { instance: vk_instance, physical, device, queue_family, foveated })
+        Ok(Device { instance: vk_instance, physical, device, queue_family, foveated, subsamples, tiles })
+    }
+}
+
+/// Reads the size of the GPU's tiles in each of `framebuffers` of the eyes' pass, logs it, and tells
+/// the runtime, which then makes its foveation maps and recommended sizes whole tiles. The tile and
+/// the apron round it are pixels. Does nothing the device or the runtime cannot.
+///
+/// # Safety
+///
+/// The framebuffers must be live framebuffers of `device`, made with `VK_QCOM_tile_properties` on.
+pub unsafe fn hint_tiles(session: &xr::Session<xr::Vulkan>, instance: &ash::Instance, device: &ash::Device, framebuffers: &[(vk::Extent2D, vk::Framebuffer)]) {
+    let tiles = ash::qcom::tile_properties::Device::new(instance, device);
+    let mut hinted = Vec::new();
+    for &(extent, framebuffer) in framebuffers {
+        let mut count = 0;
+        let fp = tiles.fp();
+        unsafe {
+            if (fp.get_framebuffer_tile_properties_qcom)(device.handle(), framebuffer, &mut count, std::ptr::null_mut()) != vk::Result::SUCCESS {
+                continue;
+            }
+            let mut properties = vec![vk::TilePropertiesQCOM::default(); count as usize];
+            let _ = (fp.get_framebuffer_tile_properties_qcom)(device.handle(), framebuffer, &mut count, properties.as_mut_ptr());
+            for p in &properties[..count as usize] {
+                log::info!(
+                    "tiles of the {}×{} eyes: {}×{}, apron {}×{}, from {},{}",
+                    extent.width,
+                    extent.height,
+                    p.tile_size.width,
+                    p.tile_size.height,
+                    p.apron_size.width,
+                    p.apron_size.height,
+                    p.origin.x,
+                    p.origin.y
+                );
+                hinted.push(xr::sys::TilePropertiesMETA {
+                    ty: xr::sys::TilePropertiesMETA::TYPE,
+                    next: std::ptr::null_mut(),
+                    tile_dimensions: xr::sys::Extent3DiMETA { width: p.tile_size.width as i32, height: p.tile_size.height as i32, depth: p.tile_size.depth as i32 },
+                    apron_dimensions: xr::sys::Extent2Di { width: p.apron_size.width as i32, height: p.apron_size.height as i32 },
+                    origin: xr::sys::Offset2Di { x: p.origin.x, y: p.origin.y },
+                });
+            }
+        }
+    }
+    let Some(hint) = session.instance().exts().meta_tile_properties_hint.as_ref() else { return };
+    if hinted.is_empty() {
+        return;
+    }
+    let properties = xr::sys::TilePropertiesHintMETA { ty: xr::sys::TilePropertiesHintMETA::TYPE, next: std::ptr::null_mut(), properties_count: hinted.len() as u32, properties: hinted.as_ptr() };
+    let result = unsafe { (hint.set_tile_properties_hint)(session.as_raw(), &properties) };
+    if result.into_raw() < 0 {
+        log::warn!("tile hint: {result:?}");
+    } else {
+        log::info!("the runtime has the tiles' sizes");
     }
 }

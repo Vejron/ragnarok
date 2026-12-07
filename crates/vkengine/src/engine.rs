@@ -9,7 +9,7 @@ use crate::light::{self, Light};
 use crate::maths::{self, Mat4};
 use crate::rig::Affine;
 use crate::particles::{CAPACITY, Pool, Record};
-use crate::passes::{self, Blend, COLOUR_FORMAT, DEPTH_FORMAT, Pipeline, SAMPLES, SHADOW_FORMAT};
+use crate::passes::{self, Blend, COLOUR_FORMAT, DEPTH_FORMAT, Pipeline, SHADOW_FORMAT};
 use anyhow::{Context, Result, bail, ensure};
 use ash::vk;
 
@@ -93,6 +93,12 @@ pub struct Config {
     pub indices: u32,
     /// Whether the eyes' pass is drawn at the density of a foveation map given with each target.
     pub foveated: bool,
+    /// The samples each pixel of the eyes is drawn with (`passes::SAMPLES` unless measured otherwise).
+    pub samples: vk::SampleCountFlags,
+    /// Whether the eyes' images are subsampled (`VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT`): kept at the
+    /// foveation map's density and spread out by the compositor. The pass's own attachments are then
+    /// made so too. Only with `foveated`.
+    pub subsampled: bool,
 }
 
 /// What a mesh is drawn as.
@@ -438,6 +444,13 @@ pub struct Target {
     framebuffers: Vec<vk::Framebuffer>,
 }
 
+impl Target {
+    /// The eyes' pass's framebuffers, one for each of the swapchain's images.
+    pub fn framebuffers(&self) -> &[vk::Framebuffer] {
+        &self.framebuffers
+    }
+}
+
 /// How long the GPU spent on a frame's two passes, milliseconds.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Times {
@@ -554,7 +567,7 @@ impl Engine {
     pub unsafe fn new(gpu: Gpu, config: Config) -> Result<Self> {
         unsafe {
             let d = &gpu.device;
-            let eyes_pass = passes::eyes_pass(d, config.foveated)?;
+            let eyes_pass = passes::eyes_pass(d, config.samples, config.foveated)?;
             let shadow_pass = passes::shadow_pass(d)?;
 
             let stages = vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT;
@@ -579,10 +592,12 @@ impl Engine {
                 None,
             )?;
             let layout = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]), None)?;
-            let lit = |vertex, fragment| Pipeline { pass: eyes_pass, layout, vertex, fragment: Some(fragment), samples: SAMPLES, meshes: true, skinned: false, extra: false, cull: vk::CullModeFlags::BACK, depth_write: true, depth_compare: vk::CompareOp::GREATER, bias: None, blend: Blend::Solid };
+            let lit = |vertex, fragment| Pipeline { pass: eyes_pass, layout, vertex, fragment: Some(fragment), samples: config.samples, meshes: true, skinned: false, extra: false, cull: vk::CullModeFlags::BACK, depth_write: true, depth_compare: vk::CompareOp::GREATER, bias: None, blend: Blend::Solid };
             let terrain = lit(shader!("terrain_vs"), shader!("terrain_fs")).make(d)?;
             let buildings = Pipeline { extra: true, ..lit(shader!("wall_vs"), shader!("wall_fs")) }.make(d)?;
-            let ribbons = Pipeline { extra: true, ..lit(shader!("ribbon_vs"), shader!("ribbon_fs")) }.make(d)?;
+            // A ribbon's worn edge is laid over by its alpha, not discarded, so the GPU tests its depth
+            // before shading it. It still writes its depth, which keeps the layers in their order by height.
+            let ribbons = Pipeline { extra: true, blend: Blend::Over, ..lit(shader!("ribbon_vs"), shader!("ribbon_fs")) }.make(d)?;
             let glass = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("glass_vs"), shader!("glass_fs")) }.make(d)?;
             let strung = Pipeline { extra: true, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("strung_vs"), shader!("strung_fs")) }.make(d)?;
             // Water is seen from either side, and hides nothing: it is laid over what was drawn.
@@ -993,7 +1008,8 @@ impl Engine {
                         .extent(vk::Extent3D { width: extent.width, height: extent.height, depth: 1 })
                         .mip_levels(1)
                         .array_layers(VIEWS)
-                        .samples(SAMPLES)
+                        .samples(self.config.samples)
+                        .flags(if self.config.subsampled { vk::ImageCreateFlags::SUBSAMPLED_EXT } else { vk::ImageCreateFlags::empty() })
                         .usage(usage | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT),
                     true,
                     vk::ImageViewType::TYPE_2D_ARRAY,
@@ -1649,6 +1665,13 @@ fn check(data: &MeshData) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_frames_uniform_fits_what_the_headsets_gpu_keeps_on_chip() {
+        // Qualcomm's Adreno guidance: the uniform blocks a shader reads should add up to under 90 %
+        // of 8 KiB, or the GPU reads them from memory.
+        assert!(size_of::<FrameUniform>() <= 7372, "{} bytes", size_of::<FrameUniform>());
+    }
 
     #[test]
     fn a_finish_tells_the_shader_its_paint_and_gloss_and_marks_none_and_no_rim_under_nought() {

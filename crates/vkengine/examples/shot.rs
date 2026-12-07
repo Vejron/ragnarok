@@ -14,7 +14,7 @@
 //! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
 //! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres. `--blast <radius>:<seconds>` is a shell's blast of that many
 //! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
-//! and a round landing 5 m ahead when it is under 0.05 s old. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
+//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 2` draws at two samples a pixel in place of four. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
 
 use anyhow::{Context, Result, bail};
@@ -50,10 +50,12 @@ struct Args {
     craters: Vec<[f64; 4]>,
     /// What `--hurt`, `--dead` and `--ghost` lay over the view.
     overlay: vkengine::engine::Overlay,
+    /// The samples a pixel is drawn with: 4, or 2 to see what the other two give.
+    samples: u32,
 }
 
 fn args() -> Result<Args> {
-    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), craters: Vec::new(), overlay: vkengine::engine::Overlay::default() };
+    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), craters: Vec::new(), overlay: vkengine::engine::Overlay::default(), samples: 4 };
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given.next().with_context(|| format!("{flag} wants a value"))?;
@@ -68,6 +70,7 @@ fn args() -> Result<Args> {
             "--yaw" => args.yaw = value.parse()?,
             "--pitch" => args.pitch = value.parse()?,
             "--out" => args.out = value.into(),
+            "--samples" => args.samples = value.parse()?,
             "--time" => args.time = value.parse()?,
             "--model" => args.models.push(value),
             "--blast" => {
@@ -142,7 +145,7 @@ fn main() -> Result<()> {
 
     let validate = std::env::var("VK_VALIDATE").map_or(true, |v| v != "0");
     let gpu = Gpu::desktop(validate)?;
-    let config = Config { tile_size: grid.size as f32, ground_side: grid.ground_side(), vertices: 8 << 20, indices: 24 << 20, foveated: false };
+    let config = Config { tile_size: grid.size as f32, ground_side: grid.ground_side(), vertices: 8 << 20, indices: 24 << 20, foveated: false, samples: vk::SampleCountFlags::from_raw(args.samples), subsampled: false };
     let mut engine = unsafe { Engine::new(gpu, config)? };
     let world = args.world.clone();
     let mut streamer = Streamer::new(&manifest, Box::new(move |path| Ok(std::fs::read(world.join(path))?)));

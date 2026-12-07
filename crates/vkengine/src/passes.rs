@@ -12,26 +12,28 @@ use std::ffi::CStr;
 pub const COLOUR_FORMAT: vk::Format = vk::Format::R8G8B8A8_SRGB;
 /// Depth, as a float for the reversed depth's precision. It is never stored.
 pub const DEPTH_FORMAT: vk::Format = vk::Format::D32_SFLOAT;
-/// The samples a pixel is drawn with. They are resolved in the tile at the end of the pass.
+/// The samples a pixel is drawn with unless the engine is told otherwise (`Config::samples`). They are
+/// resolved in the tile at the end of the pass.
 pub const SAMPLES: vk::SampleCountFlags = vk::SampleCountFlags::TYPE_4;
 /// The shadow map's depth: sixteen bits are enough across the cascade and half the bytes to store.
 pub const SHADOW_FORMAT: vk::Format = vk::Format::D16_UNORM;
 
-/// The eyes' pass: 4× colour and depth that stay in the tile, resolved into the swapchain's image at
-/// the end, for both eyes at once, and drawn at the density of the compositor's foveation map when
-/// `foveated`. Attachments, in order: the multisampled colour, depth, the swapchain's image, the map.
-pub fn eyes_pass(device: &ash::Device, foveated: bool) -> Result<vk::RenderPass> {
+/// The eyes' pass: colour and depth of `samples` a pixel that stay in the tile, resolved into the
+/// swapchain's image at the end, for both eyes at once, and drawn at the density of the compositor's
+/// foveation map when `foveated`. Attachments, in order: the multisampled colour, depth, the
+/// swapchain's image, the map.
+pub fn eyes_pass(device: &ash::Device, samples: vk::SampleCountFlags, foveated: bool) -> Result<vk::RenderPass> {
     let mut attachments = vec![
         vk::AttachmentDescription::default()
             .format(COLOUR_FORMAT)
-            .samples(SAMPLES)
+            .samples(samples)
             .load_op(vk::AttachmentLoadOp::CLEAR)
             .store_op(vk::AttachmentStoreOp::DONT_CARE)
             .initial_layout(vk::ImageLayout::UNDEFINED)
             .final_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL),
         vk::AttachmentDescription::default()
             .format(DEPTH_FORMAT)
-            .samples(SAMPLES)
+            .samples(samples)
             .load_op(vk::AttachmentLoadOp::CLEAR)
             .store_op(vk::AttachmentStoreOp::DONT_CARE)
             .stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)

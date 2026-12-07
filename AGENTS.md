@@ -128,6 +128,9 @@ has the numbers.
   each stage of `Game.start` and the time to the first frame, on a fresh build with an empty cache,
   optionally on a throttled line. Anything new the first frame waits for shows up there.
 - [RENDERING.md](docs/RENDERING.md)'s "Measuring, and traps" lists the headless and WGSL traps.
+- **The Quest engine (`crates/vkengine`) is on a different tiled GPU (Adreno 740).** Keep `discard`
+  out of its opaque draws, texture reads out of its vertex shaders, and everything in its one pass.
+  [QUEST.md](docs/QUEST.md#getting-more-out-of-the-tiled-gpu) says why and what is still to try.
 
 ## Deploying
 

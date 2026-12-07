@@ -181,7 +181,7 @@ impl Target {
     /// device draws foveated.
     unsafe fn new(gpu: &Gpu, session: &oxr::Session<oxr::Vulkan>, extent: vk::Extent2D, level: (oxr::FoveationLevelFB, bool, &str)) -> Result<Self> {
         unsafe {
-            let EyeSwapchain { swapchain, images, maps, map_size } = xr::eye_swapchain(session, extent, COLOUR_FORMAT, gpu.foveated)?;
+            let EyeSwapchain { swapchain, images, maps, map_size } = xr::eye_swapchain(session, extent, COLOUR_FORMAT, gpu.foveated, false)?;
 
             let colour = gpu.transient(COLOUR_FORMAT, vk::ImageAspectFlags::COLOR, vk::ImageUsageFlags::COLOR_ATTACHMENT, extent)?;
             let depth = gpu.transient(DEPTH_FORMAT, vk::ImageAspectFlags::DEPTH, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT, extent)?;
