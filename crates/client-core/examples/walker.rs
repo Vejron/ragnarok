@@ -10,13 +10,15 @@
 //! With a fourth argument, `fire`, it holds the trigger of its rifle on its way east; with `grenades`,
 //! it carries grenades and throws one every second of that way; with `rockets`, it carries a Carl
 //! Gustaf and launches a rocket every second of that way. Each waits until it has landed. With
-//! `shoot=<x>,<z>` it stands where it landed, faces that place and holds its rifle's trigger: someone
-//! to be shot by.
+//! `shoot=<x>,<z>` it stands where it started, walking back there when thrown off it, faces that
+//! place and holds its rifle's trigger: someone to be shot by. With `shoot=<x>,<z> rockets` it launches its three rockets at that place, one a
+//! second as it can, aimed a metre under its eye: something to shell a parked vehicle and knock
+//! down whoever stands by it. Every ten seconds it says where it is and what its first slot holds.
 
 use anyhow::{Context, Result};
 use client_core::world::{DirSource, World};
 use client_core::{Intent, Link, Server};
-use shared::consts::{BUTTON_FIRE, BUTTON_RUN, TICK_DT};
+use shared::consts::{BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, TICK_DT};
 use std::f32::consts::FRAC_PI_2;
 use std::time::{Duration, Instant};
 
@@ -39,10 +41,11 @@ fn main() -> Result<()> {
         }
         all => (None, all),
     };
-    let [dir, server, at] = args else { anyhow::bail!("usage: walker <world dir> <host:port> <x,z> [fire|grenades|rockets|shoot=<x>,<z>]") };
+    let [dir, server, at] = args else { anyhow::bail!("usage: walker <world dir> <host:port> <x,z> [shoot=<x>,<z>] [fire|grenades|rockets]") };
     let (host, port) = server.split_once(':').context("the server as host:port")?;
     let (x, z) = at.split_once(',').context("the start as x,z")?;
     let (x, z): (f64, f64) = (x.parse()?, z.parse()?);
+    let start = (x, z);
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     let world = World::open(Box::new(DirSource(dir.into())))?;
     // A thrower's first hotbar slot holds grenades (`ITEM_GRENADE`), a launcher's a Carl Gustaf
@@ -79,6 +82,10 @@ fn main() -> Result<()> {
         if now - told >= 10.0 {
             let [x, y, z] = link.client.predictor.state.position;
             println!("at {x:.0}, {y:.0}, {z:.0}: {rounds} rounds and {shots} strikes and blasts heard of in 10 s");
+            if let Some(hotbar) = link.client.own.as_ref().and_then(|own| own.hotbar.as_ref()) {
+                let slot = hotbar.slots[0];
+                println!("  first slot: item {}, {} of it, {} rounds in it", slot.item, slot.count, slot.ammo);
+            }
             // What has a chassis within sight, nearest first: somewhere to send a player who is to ride.
             if link.client.clock.synced() {
                 let tick = link.client.clock.tick_at(now) - link.client.clock.interp_delay();
@@ -108,7 +115,21 @@ fn main() -> Result<()> {
             let intent = match target {
                 Some((tx, tz)) => {
                     let [x, _, z] = link.client.predictor.state.position;
-                    Intent { forward: 0.0, yaw: (x - tx).atan2(z - tz), pitch: 0.0, buttons: if landed { BUTTON_FIRE } else { 0 }, ..Intent::default() }
+                    // Thrown off its place, it walks back to it.
+                    let (back_x, back_z) = (start.0 as f32 - x, start.1 as f32 - z);
+                    if back_x.hypot(back_z) > 1.5 {
+                        link.tick(Intent { forward: 1.0, yaw: (-back_x).atan2(-back_z), ..Intent::default() }, now);
+                        ticks += 1;
+                        continue;
+                    }
+                    let pitch = if launches { -(1.0 / (x - tx).hypot(z - tz).max(1.0)).atan() } else { 0.0 };
+                    // A launcher fires in the first half of each second and reloads in the second.
+                    let buttons = match (landed, launches, now.fract() < 0.5) {
+                        (false, ..) => 0,
+                        (true, false, _) | (true, true, true) => BUTTON_FIRE,
+                        (true, true, false) => BUTTON_RELOAD,
+                    };
+                    Intent { forward: 0.0, yaw: (x - tx).atan2(z - tz), pitch, buttons, ..Intent::default() }
                 }
                 None => walking,
             };

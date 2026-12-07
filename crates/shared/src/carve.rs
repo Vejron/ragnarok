@@ -404,6 +404,43 @@ impl Shell {
         self.solid.iter().enumerate().filter(|&(_, &s)| s).map(|(i, _)| i as u32).collect()
     }
 
+    /// `cells` split into pieces that hang together (touching by a face, an edge or a corner), none
+    /// of more than `most` cells, in a fixed order: what a blast throws out or lets fall, piece by
+    /// piece (the browser's `clusters`).
+    pub fn clusters(&self, cells: &[u32], most: usize) -> Vec<Vec<u32>> {
+        let mut left: std::collections::BTreeSet<u32> = cells.iter().copied().collect();
+        let mut sorted = cells.to_vec();
+        sorted.sort_unstable();
+        let [w, h, d] = self.dims;
+        let mut out = Vec::new();
+        for start in sorted {
+            if !left.remove(&start) {
+                continue;
+            }
+            let mut piece = vec![start];
+            let mut at = 0;
+            while at < piece.len() && piece.len() < most {
+                let [x, y, z] = self.coords(piece[at]);
+                'round: for ny in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+                    for nz in z.saturating_sub(1)..=(z + 1).min(d - 1) {
+                        for nx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                            if piece.len() >= most {
+                                break 'round;
+                            }
+                            let next = self.index(nx, ny, nz);
+                            if left.remove(&next) {
+                                piece.push(next);
+                            }
+                        }
+                    }
+                }
+                at += 1;
+            }
+            out.push(piece);
+        }
+        out
+    }
+
     /// The cells sharing a face with cell `id`: what can hold it up. Cells that only touch at an edge
     /// or a corner do not hold each other: drawn, a piece hanging by a corner floats. The importer's
     /// walls are joined face to face, diagonal ones included (one cell in 1.7 million in the worlds
@@ -1317,6 +1354,27 @@ mod tests {
         let mut removed = bridge.untouched();
         let cut = bridge.blast(&mut removed, [1050, 250, 100], 150);
         assert!(!cut.blasted.is_empty() && cut.fell.is_empty(), "the bank holds it: {} fell", cut.fell.len());
+    }
+
+    #[test]
+    fn cells_split_into_pieces_that_hang_together_and_none_too_big() {
+        let bridge = little_bridge();
+        let deck: Vec<u32> = bridge.solid_cells().into_iter().filter(|&id| bridge.centre(id)[1] > 500).collect();
+        let pier: Vec<u32> = bridge.solid_cells().into_iter().filter(|&id| bridge.centre(id)[1] < 300 && bridge.centre(id)[0] > 900).collect();
+        // The deck and the pier's foot do not touch: two pieces.
+        let both: Vec<u32> = deck.iter().chain(&pier).copied().collect();
+        let pieces = bridge.clusters(&both, usize::MAX);
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(pieces.iter().map(Vec::len).sum::<usize>(), both.len(), "each cell in one piece");
+        // Cut small, every piece is at most that, and still every cell is in one.
+        let small = bridge.clusters(&deck, 7);
+        assert!(small.iter().all(|piece| piece.len() <= 7) && small.len() >= deck.len() / 7);
+        let mut all: Vec<u32> = small.concat();
+        all.sort_unstable();
+        let mut want = deck.clone();
+        want.sort_unstable();
+        assert_eq!(all, want);
+        assert_eq!(bridge.clusters(&deck, 7), small, "the same every time");
     }
 
     #[test]

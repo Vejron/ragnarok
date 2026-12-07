@@ -40,7 +40,7 @@ const HALO_STRENGTH: f32 = 0.16;
 const HALO_LINGER: f32 = 1.6;
 
 /// The share of what is asked for that is added to a pool holding `alive` particles.
-fn room(alive: usize) -> f32 {
+pub(crate) fn room(alive: usize) -> f32 {
     match alive {
         0..1500 => 1.0,
         1500..2500 => 0.65,
@@ -300,6 +300,30 @@ pub fn blood(pool: &mut Pool, at: [f64; 3], along: [f32; 3], amount: f32, floor:
     }
 }
 
+/// A wound at `at` bleeds a moment more: `drops` drops, flung out at up to `force` m/s, that fall
+/// and lie on `floor`, the height of the ground under it. No mist: that is for the moment of the hit.
+pub fn drip(pool: &mut Pool, at: [f64; 3], drops: usize, force: f32, floor: f64) {
+    let budget = room(pool.alive());
+    for _ in 0..(drops as f32 * budget).round() as usize {
+        let (heading, speed) = (pool.roll(0.0, TAU), pool.roll(0.1, force.max(0.1)));
+        let born = Particle {
+            position: at,
+            velocity: [heading.cos() * speed, pool.roll(-0.2, 0.4) * speed, heading.sin() * speed],
+            life: pool.roll(0.6, 1.2),
+            size: [pool.roll(0.02, 0.045), 0.025],
+            colour: BLOOD,
+            colour_end: BLOOD_THIN,
+            alpha: 1.0,
+            hold: true,
+            gravity: 9.8,
+            floor: Some(floor),
+            stretch: 0.012,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+}
+
 /// A round lands in soft ground at `at`, earth of the colour `earth`: clods thrown up to fall back
 /// on it, and a low puff of its dust. No spark: nothing there is hard enough.
 pub fn strike_dirt(pool: &mut Pool, at: [f64; 3], earth: u32) {
@@ -462,9 +486,126 @@ pub fn trail(pool: &mut Pool, at: [f64; 3], seconds: f32, owed: &mut f32) {
     }
 }
 
+/// How far from the eye a hurt vehicle's plume is drawn, metres; past `PLUME_HALF` it is thinned.
+const PLUME_RANGE: f64 = 140.0;
+const PLUME_HALF: f64 = 70.0;
+
+/// The plume of a hurt vehicle for the `seconds` just passed, out of `at` (its engine, metres in the
+/// world), the browser's `damageSmoke`: `severity` runs 0..1 from the first wisp of steam to a thick
+/// black column, and `burning` adds licks of flame and embers thrown out on arcs, hard for a few
+/// seconds after it caught (`fresh`, 1 just caught to 0). Puffs leave a moving vehicle behind
+/// (`velocity`, m/s), rise, swell and grey out. `owed` is the vehicle's own count of puffs not yet
+/// made, and `eye` where they are seen from.
+#[allow(clippy::too_many_arguments)]
+pub fn plume(pool: &mut Pool, at: [f64; 3], velocity: [f32; 3], severity: f32, burning: bool, fresh: f32, seconds: f32, owed: &mut f32, eye: [f64; 3]) {
+    const WHITE: [u32; 3] = [0xd8d8d4, 0xc4c4c0, 0xb0b0ac];
+    const GREY: [u32; 3] = [0x8a8885, 0x777572, 0x686663];
+    const DARK: [u32; 3] = [0x3a3836, 0x2a2928, 0x1c1b1a];
+    const SOOT: [u32; 3] = [0x161514, 0x0f0e0e, 0x1f1c1a];
+    let far = (0..3).map(|k| (at[k] - eye[k]).powi(2)).sum::<f64>().sqrt();
+    if far > PLUME_RANGE {
+        *owed = 0.0;
+        return;
+    }
+    let level = if burning { 1.0 } else { severity.clamp(0.0, 1.0) };
+    let thin = if far > PLUME_HALF { 0.5 } else { 1.0 } * room(pool.alive());
+    // A trickle when scuffed, a rolling column when ablaze.
+    *owed += seconds * (6.0 + level * 26.0) * thin;
+    let palette = if burning { SOOT } else if level > 0.65 { DARK } else if level > 0.3 { GREY } else { WHITE };
+    let speed = velocity[0].hypot(velocity[2]);
+    while *owed >= 1.0 {
+        *owed -= 1.0;
+        // Spread along this frame's travel, so a fast car lays a line, not a clump.
+        let lag = pool.roll(0.0, seconds);
+        let colour = palette[(pool.roll(0.0, 2.99)) as usize];
+        let born = Particle {
+            position: moved(at, [pool.roll(-0.12, 0.12) - velocity[0] * lag, 0.15 + pool.roll(-0.05, 0.12), pool.roll(-0.12, 0.12) - velocity[2] * lag]),
+            velocity: [velocity[0] * 0.35 + pool.roll(-0.5, 0.5), 0.8 + pool.roll(1.4, 2.6) + level * 1.8, velocity[2] * 0.35 + pool.roll(-0.5, 0.5)],
+            life: pool.roll(2.2, 3.2) + level * 1.6,
+            size: [pool.roll(0.25, 0.4), pool.roll(1.6, 2.4) + level * 1.8 + (speed / 15.0).min(1.0) * 0.4],
+            colour,
+            colour_end: colour,
+            alpha: 0.32 + level * 0.3,
+            gravity: -0.9,
+            drag: 0.55,
+            turbulence: 0.8,
+            wind: 1.0,
+            shape: Shape::Puff,
+            spin: pool.roll(-0.6, 0.6),
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    if !burning {
+        return;
+    }
+    let fresh = fresh.clamp(0.0, 1.0).powi(2);
+    let due = |pool: &mut Pool, rate: f32| (rate * seconds + pool.roll(0.0, 1.0)) as u32;
+    // Licks of flame that cool from yellow to a dark ember red as they rise.
+    for i in 0..due(pool, (9.0 + 18.0 * fresh) * 1.4 * thin) {
+        let born = Particle {
+            position: moved(at, [pool.roll(-0.1, 0.1), 0.08 + pool.roll(-0.05, 0.1), pool.roll(-0.1, 0.1)]),
+            velocity: [velocity[0] * 0.2 + pool.roll(-0.3, 0.3), 1.0 + pool.roll(1.2, 2.8), velocity[2] * 0.2 + pool.roll(-0.3, 0.3)],
+            life: pool.roll(0.3, 0.6),
+            size: [pool.roll(0.12, 0.2), pool.roll(0.45, 0.8) * 1.4],
+            colour: [0xffeaa0, 0xffb347, 0xff8a2a][i as usize % 3],
+            colour_end: 0x4a1405,
+            glow: 3.0,
+            added: true,
+            shape: Shape::Puff,
+            spin: pool.roll(-2.0, 2.0),
+            alpha: 0.9,
+            gravity: -2.5,
+            drag: 2.0,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    // Embers tossed out, white-hot to orange, on arcs.
+    for i in 0..due(pool, (10.0 + 110.0 * fresh) * thin) {
+        let throw = pool.roll(2.0, 7.0) + fresh * pool.roll(0.0, 6.0);
+        let turn = pool.roll(0.0, TAU);
+        let born = Particle {
+            position: at,
+            velocity: [velocity[0] * 0.3 + turn.cos() * throw * 0.4 + pool.roll(-2.0, 2.0), throw * 0.6 + pool.roll(1.0, 4.0), velocity[2] * 0.3 + turn.sin() * throw * 0.4 + pool.roll(-2.0, 2.0)],
+            life: pool.roll(0.5, 1.3),
+            size: [pool.roll(0.035, 0.07), 0.012],
+            colour: [0xffffff, 0xffe08a, 0xffa23a, 0xff6a1a][i as usize % 4],
+            colour_end: 0xff3a05,
+            glow: 6.0,
+            added: true,
+            stretch: 0.03,
+            alpha: 1.0,
+            gravity: 9.8,
+            drag: 0.5,
+            shape: Shape::Round,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    // The fire's glow on what is round it, which lives two frames.
+    let flicker = 0.7 + 0.3 * pool.roll(-1.0, 1.0);
+    halo(pool, moved(at, [0.0, 0.5, 0.0]), 1.1 * flicker, seconds.max(1.0 / 240.0) * 2.0, 0xff7a24, 5.0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hurt_vehicle_smokes_more_the_worse_it_is_and_a_burning_one_throws_flames_and_embers_but_not_far_away() {
+        let made = |severity: f32, burning: bool, eye: [f64; 3]| {
+            let (mut pool, mut owed) = (Pool::default(), 0.0);
+            for _ in 0..90 {
+                plume(&mut pool, [0.0; 3], [0.0; 3], severity, burning, 1.0, 1.0 / 90.0, &mut owed, eye);
+            }
+            pool.written().count()
+        };
+        let near = [5.0, 0.0, 0.0];
+        assert!(made(0.1, false, near) >= 6 && made(0.1, false, near) < made(0.9, false, near));
+        assert!(made(1.0, true, near) > made(1.0, false, near) * 3, "flames and embers: {}", made(1.0, true, near));
+        assert_eq!(made(1.0, true, [500.0, 0.0, 0.0]), 0);
+    }
 
     #[test]
     fn a_crowded_pool_takes_fewer_of_a_blasts_particles() {

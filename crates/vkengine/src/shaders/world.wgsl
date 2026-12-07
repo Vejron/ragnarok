@@ -42,7 +42,9 @@ struct Frame {
     // Where the particles' places are measured from, metres about the frame's origin; w: their
     // clock, seconds.
     puffs: vec4<f32>,
-    // The wind, m/s; w: 1 to leave walls and roofs plain (to measure what their patterns cost).
+    // The wind, m/s; w: what is left plain, to measure what it costs, as the sum of 1 for the patterns
+    // on walls and roofs and the glass's mirror, 2 for the roads' asphalt and worn paths, and 4 for the
+    // strokes of grass.
     wind: vec4<f32>,
     // The head's right, up and forward in the world, unit vectors: between the two eyes' own.
     head: array<vec4<f32>, 3>,
@@ -64,6 +66,9 @@ struct Tree {
     // Its crown's radius and its height, metres; how much lighter or darker than its kind it is, -1 to
     // 1; the sine of its turn.
     size: vec4<f32>,
+    // How it is leant over about its foot: xyz of a unit quaternion whose w is positive, nought for
+    // one that stands (`Tree::leant`).
+    lean: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -95,6 +100,8 @@ struct Body {
     // nought to leave it as modelled; and how glossy its paint is, under nought for a body with no
     // rim light.
     finish: vec4<f32>,
+    // Its scars: the first of them in `scars`, how many, and how grimy it is all over, 0 to 1.
+    scarred: vec4<f32>,
 }
 // The bodies this frame draws: a draw's instances are a stretch of them.
 @group(0) @binding(10) var<storage, read> bodies: array<Body>;
@@ -125,6 +132,16 @@ struct Particle {
 // Every particle, and which of them this frame draws, the furthest first.
 @group(0) @binding(12) var<storage, read> particles: array<Particle>;
 @group(0) @binding(13) var<storage, read> drawn: array<u32>;
+
+// A mark on a body (`Scar` in `engine.rs`), in its shape's frame: where it is and how far it reaches;
+// the way the round went and a number of its own; its `SCAR_*` style, its age, seconds, and how deep
+// its dent is.
+struct Scar {
+    at: vec4<f32>,
+    way: vec4<f32>,
+    look: vec4<f32>,
+}
+@group(0) @binding(14) var<storage, read> scars: array<Scar>;
 
 // The baked sky's size, texels (`SKY_COLUMNS` and `SKY_ROWS` in `light/table.generated.rs`).
 const SKY_SIZE = vec2<f32>(16.0, 16.0);
@@ -184,7 +201,13 @@ fn lit(v: Vertex, draw: u32, view: u32) -> Lit {
 // `v`, a vector of a tree's unit space scaled by `scale`, turned about the trunk as `tree` is.
 fn turned(v: vec3<f32>, scale: vec3<f32>, tree: Tree) -> vec3<f32> {
     let p = v * scale;
-    return vec3(p.x * tree.place.w + p.z * tree.size.w, p.y, p.z * tree.place.w - p.x * tree.size.w);
+    let stood = vec3(p.x * tree.place.w + p.z * tree.size.w, p.y, p.z * tree.place.w - p.x * tree.size.w);
+    // Only a felled tree leans, so nearly every tree skips the turn.
+    let along = dot(tree.lean.xyz, tree.lean.xyz);
+    if along == 0.0 {
+        return stood;
+    }
+    return spun(vec4(tree.lean.xyz, sqrt(max(0.0, 1.0 - along))), stood);
 }
 
 // Where a vertex of `tree`'s shape is, metres about the frame's origin.
@@ -292,6 +315,16 @@ fn sward_layer(p: vec2<f32>, fw: vec2<f32>, cell: f32, turn: vec2<f32>, reach: f
     return mix(vec3(1.0), look / mean, fade);
 }
 
+// What `frame.wind.w` leaves plain, as bits: the patterns on walls and roofs and the glass's mirror,
+// the roads' looks, and the strokes of grass.
+const PLAIN_WALLS = 1u;
+const PLAIN_ROADS = 2u;
+const PLAIN_GRASS = 4u;
+
+fn plain() -> u32 {
+    return u32(frame.wind.w + 0.5);
+}
+
 // The ground: its painted cover, shaded by the tone baked from its shape, and near the eye, where
 // it is green, the sward's strokes (four layers of them, each turned to the others).
 @fragment
@@ -299,7 +332,7 @@ fn terrain_fs(in: Lit) -> @location(0) vec4<f32> {
     let texel = textureSample(ground, ground_sampler, in.paint.xy, i32(in.paint.z + 0.5));
     var colour = texel.rgb;
     let fw = fwidth(in.wear.xy);
-    if max(fw.x, fw.y) < 0.077 && frame.wind.w < 0.5 {
+    if max(fw.x, fw.y) < 0.077 && (plain() & PLAIN_GRASS) == 0u {
         // How grassy the ground is, by how much greener than red or blue its paint is.
         let grassy = smoothstep(0.02, 0.1, colour.g - max(colour.r, colour.b));
         if grassy > 0.0 {
@@ -596,7 +629,7 @@ fn wall_fs(in: Wall) -> @location(0) vec4<f32> {
     let n = normalize(in.normal);
     var paint = in.paint;
     let kind = in.own.x & 15u;
-    if kind > 0u && frame.wind.w < 0.5 {
+    if kind > 0u && (plain() & PLAIN_WALLS) == 0u {
         paint = walls_look(paint, in.world, n, kind, pixel, i32(in.own.y), in.span.x, f32(in.own.z) * PLINTH_STEP, in.own.x >> 4u, in.span.yz);
     }
     var lit: Lit;
@@ -630,17 +663,80 @@ const GLOSS_STRENGTH = 1.41;
 // they are turned from the sun.
 @fragment
 fn body_fs(in: Lit) -> @location(0) vec4<f32> {
-    let n = normalize(in.normal);
-    var glow = in.paint * in.wear.x;
+    return body_shade(in.paint, normalize(in.normal), in, vec3(0.0), 1.0);
+}
+
+// A body's surface of colour `paint` facing `n`, with `heat` of its own light added and its gloss
+// dimmed by `shine`.
+fn body_shade(paint: vec3<f32>, n: vec3<f32>, in: Lit, heat: vec3<f32>, shine: f32) -> vec4<f32> {
+    var glow = paint * in.wear.x + heat;
     if in.wear.y + in.wear.z > 0.0 {
         let to_eye = -normalize(in.reach);
         let facing = dot(n, frame.towards.xyz);
         let band = smoothstep(RIM_FROM - RIM_SOFT, RIM_FROM + RIM_SOFT, 1.0 - max(dot(n, to_eye), 0.0));
-        glow += in.paint * band * in.wear.y * (frame.sky_fill.rgb * RIM_SKY + frame.light.rgb * smoothstep(-0.3, 0.5, facing) * RIM_SUN);
+        glow += paint * band * in.wear.y * (frame.sky_fill.rgb * RIM_SKY + frame.light.rgb * smoothstep(-0.3, 0.5, facing) * RIM_SUN);
         let mirror = pow(max(dot(n, normalize(frame.towards.xyz + to_eye)), 0.0), GLOSS_POWER);
-        glow += frame.light.rgb * smoothstep(0.45, 0.6, mirror) * in.wear.z * GLOSS_STRENGTH * step(0.0, facing);
+        glow += frame.light.rgb * smoothstep(0.45, 0.6, mirror) * in.wear.z * shine * GLOSS_STRENGTH * step(0.0, facing);
     }
-    return shade_glowing(in.paint, n, in, glow);
+    return shade_glowing(paint, n, in, glow);
+}
+
+// A body that may be scarred: as `Lit`, and where the surface is in its shape's own frame, which way
+// it faces there, the world's up there, how the shape is turned, and its stretch of `scars` with its
+// grime (`Body::scarred`).
+struct Hull {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) reach: vec3<f32>,
+    @location(2) shadow: vec3<f32>,
+    @location(3) paint: vec3<f32>,
+    @location(4) horizon: vec3<f32>,
+    @location(5) wear: vec4<f32>,
+    @location(6) local: vec3<f32>,
+    @location(7) local_normal: vec3<f32>,
+    @location(8) @interpolate(flat) up: vec3<f32>,
+    @location(9) @interpolate(flat) turn: vec4<f32>,
+    @location(10) @interpolate(flat) scarred: vec3<f32>,
+}
+
+// A scarred body's bare metal (where the paint is torn off), its char and its holes, linear; dried
+// blood; and how strongly a dent's slope turns its shading.
+const SCAR_BARE = vec3(0.46, 0.46, 0.48);
+const SCAR_CHAR = vec3(0.018, 0.016, 0.014);
+const SCAR_HOLE_RGB = vec3(0.004, 0.003, 0.003);
+const SCAR_BLOOD_RGB = vec3(0.22, 0.012, 0.01);
+const SCAR_RELIEF = 2.4;
+
+@fragment
+fn hull_fs(in: Hull) -> @location(0) vec4<f32> {
+    var lit: Lit;
+    lit.clip = in.clip;
+    lit.normal = in.normal;
+    lit.reach = in.reach;
+    lit.shadow = in.shadow;
+    lit.paint = in.paint;
+    lit.horizon = in.horizon;
+    lit.wear = in.wear;
+    var n = normalize(in.normal);
+    var paint = in.paint;
+    if in.scarred.y + in.scarred.z <= 0.0 {
+        return body_shade(paint, n, lit, vec3(0.0), 1.0);
+    }
+    let look = scar_look(u32(in.scarred.x), u32(in.scarred.y), in.scarred.z, in.local, normalize(in.local_normal), in.up);
+    // The dent's slope, from the shape's frame into the world's, along the face.
+    let g = spun(normalize(in.turn), look.slope);
+    let slope = g - n * dot(g, n);
+    paint = mix(paint, SCAR_BARE, look.bare);
+    paint *= 1.0 - look.soot * 0.8;
+    paint = mix(paint, SCAR_CHAR, look.char);
+    paint = mix(paint, look.temper, look.temper_amount);
+    paint = mix(paint, SCAR_BLOOD_RGB, look.blood);
+    paint = mix(paint, SCAR_HOLE_RGB, look.hole);
+    paint *= look.shade * clamp(1.0 - SCAR_RELIEF * dot(slope, frame.towards.xyz), 0.35, 1.8);
+    n = normalize(n - slope);
+    // Soot, char and holes take the shine off the paint.
+    let shine = 1.0 - max(max(look.soot, look.char), max(look.hole, look.blood));
+    return body_shade(paint, n, lit, look.heat, shine);
 }
 
 // How much nearer a ribbon is drawn for each step of its layer's place in the order (half its
@@ -889,7 +985,7 @@ fn ribbon_fs(in: Road) -> @location(0) vec4<f32> {
     // discards is depth-tested late on the headset's GPU, so the road behind a house would be shaded.
     var colour = in.paint;
     var keep = 1.0;
-    if frame.wind.w < 0.5 {
+    if (plain() & PLAIN_ROADS) == 0u {
         let pixel = length(fwidth(in.world)) * 0.7;
         var look = vec4(colour, 1.0);
         if in.road.y > 0.5 {
@@ -927,7 +1023,7 @@ fn glass_fs(in: Lit) -> @location(0) vec4<f32> {
     let n = normalize(in.normal);
     var lit = shade_glowing(in.paint, n, in, LAMP * lamp);
     var solid = max(in.wear.x, min(lamp * 0.95, 1.0));
-    if frame.wind.w < 0.5 {
+    if (plain() & PLAIN_WALLS) == 0u {
         let seen = normalize(in.reach);
         // The pane is seen from either side, and mirrors what is on the eye's.
         let facing = abs(dot(n, seen));
@@ -1138,9 +1234,15 @@ fn spun(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
 }
 
 @vertex
-fn body_vs(v: Vertex, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Lit {
+fn body_vs(v: Vertex, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Hull {
     let body = bodies[index];
-    var out = lit_at(spun(body.turn, v.position) + body.place.xyz, normalize(spun(body.turn, v.normal.xyz)), view);
+    let base = lit_at(spun(body.turn, v.position) + body.place.xyz, normalize(spun(body.turn, v.normal.xyz)), view);
+    var out: Hull;
+    out.clip = base.clip;
+    out.normal = base.normal;
+    out.reach = base.reach;
+    out.shadow = base.shadow;
+    out.horizon = base.horizon;
     out.paint = pow(v.colour.rgb, vec3(2.2));
     // The normal's fourth is 1 on the model's paint.
     let painted = step(0.5, v.normal.w);
@@ -1148,6 +1250,12 @@ fn body_vs(v: Vertex, @builtin(instance_index) index: u32, @builtin(view_index) 
         out.paint = body.finish.rgb;
     }
     out.wear = vec4(body.place.w, RIM * step(0.0, body.finish.w), max(body.finish.w, 0.0) * painted, 0.0);
+    out.local = v.position;
+    out.local_normal = v.normal.xyz;
+    let unturn = vec4(-body.turn.xyz, body.turn.w) / max(dot(body.turn, body.turn), 1e-8);
+    out.up = normalize(spun(normalize(unturn), vec3(0.0, 1.0, 0.0)));
+    out.turn = body.turn;
+    out.scarred = body.scarred.xyz;
     return out;
 }
 
@@ -1505,4 +1613,242 @@ fn overlay_fs(in: Over) -> @location(0) vec4<f32> {
         discard;
     }
     return over;
+}
+
+// Damage drawn on a body's own surface (the browser's `scars.wgsl.ts`, HULL-DAMAGE.md): each of its
+// scars is a point in its shape's frame with a reach, the way the round came and a style, and what a
+// pixel shows is worked out from them here, so the marks move with the part and bend its light. The
+// dents are in the shading alone: the vertices are not pressed in.
+
+// A hole's black middle and its tempered ring's outer edge, in the scar's reach.
+const SCAR_HOLE_R = 0.3;
+const SCAR_TEMPER_R = 0.72;
+// How far soot reaches, in the scar's reach, and how much further upward.
+const SCAR_SOOT_R = 2.1;
+const SCAR_SOOT_RISE = 1.6;
+// A gouge's length and width, in the scar's reach.
+const SCAR_GOUGE_LONG = 3.2;
+const SCAR_GOUGE_WIDE = 0.28;
+// The raised lip round a dent: its height as a share of the depth, where it peaks and how wide it
+// is, in the reach.
+const SCAR_LIP = 0.22;
+const SCAR_LIP_AT = 1.08;
+const SCAR_LIP_WIDE = 0.2;
+// Blood, in the scar's reach: the splat's middle, how many spikes it throws, how wide one is at its
+// root, how far apart the runs down the face may start, and the longest of them.
+const SCAR_BLOOD_CORE = 0.42;
+const SCAR_BLOOD_RAYS = 13.0;
+const SCAR_BLOOD_WIDE = 0.07;
+const SCAR_BLOOD_RUN_EVERY = 0.13;
+const SCAR_BLOOD_RUN_LONG = 2.3;
+// Seconds a hot scar takes to cool from white-orange to dark.
+const SCAR_COOL = 7.0;
+const STYLE_DENT = 1u;
+const STYLE_HOLE = 2u;
+const STYLE_GOUGE = 4u;
+const STYLE_SOOT = 8u;
+const STYLE_HOT = 16u;
+const STYLE_BLOOD = 64u;
+
+// A point's own number from 0 to 1, steady on the surface so soot and chips never shimmer: an
+// integer hash (PCG).
+fn scar_hash(p: vec3<f32>) -> f32 {
+    var v = vec3<u32>(vec3<i32>(p) + vec3(32768));
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> vec3(16u);
+    v.x += v.y * v.z;
+    return f32(v.x >> 8u) / 16777216.0;
+}
+
+fn scar_noise(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let t = fract(p);
+    let u = t * t * (3.0 - 2.0 * t);
+    let a = mix(mix(scar_hash(i), scar_hash(i + vec3(1.0, 0.0, 0.0)), u.x), mix(scar_hash(i + vec3(0.0, 1.0, 0.0)), scar_hash(i + vec3(1.0, 1.0, 0.0)), u.x), u.y);
+    let b = mix(mix(scar_hash(i + vec3(0.0, 0.0, 1.0)), scar_hash(i + vec3(1.0, 0.0, 1.0)), u.x), mix(scar_hash(i + vec3(0.0, 1.0, 1.0)), scar_hash(i + vec3(1.0, 1.0, 1.0)), u.x), u.y);
+    return mix(a, b, u.z);
+}
+
+struct ScarLook {
+    // The height's gradient in the shape's frame: the normal is tipped against it.
+    slope: vec3<f32>,
+    // How much of the light reaches into the dents (1 all of it).
+    shade: f32,
+    // Soot (darkens), char (near black), bare metal and the hole itself, each 0 to 1.
+    soot: f32,
+    char: f32,
+    bare: f32,
+    hole: f32,
+    // Blood thrown onto it, 0 to 1.
+    blood: f32,
+    // The tempered ring's colour round a hole and how much of it shows.
+    temper: vec3<f32>,
+    temper_amount: f32,
+    // A fresh hit's glow, linear, bright enough to burn towards white.
+    heat: vec3<f32>,
+}
+
+// The colours steel takes as it is heated, from the coolest (straw) out from a hole to the hottest
+// (blue) by it.
+fn scar_temper(t: f32) -> vec3<f32> {
+    let straw = vec3(0.7, 0.55, 0.25);
+    let bronze = vec3(0.5, 0.26, 0.11);
+    let purple = vec3(0.3, 0.12, 0.36);
+    let blue = vec3(0.1, 0.2, 0.48);
+    if t < 0.33 {
+        return mix(blue, purple, t / 0.33);
+    }
+    if t < 0.66 {
+        return mix(purple, bronze, (t - 0.33) / 0.33);
+    }
+    return mix(bronze, straw, (t - 0.66) / 0.34);
+}
+
+// What `count` scars from `first` and a grime of `grime` do at `p` in the shape's frame, on a face
+// with the unit normal `n` there, where `up` is the world's up there.
+fn scar_look(first: u32, count: u32, grime: f32, p: vec3<f32>, n: vec3<f32>, up: vec3<f32>) -> ScarLook {
+    var look = ScarLook(vec3(0.0), 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, vec3(0.0), 0.0, vec3(0.0));
+    // Up along the face, for soot that rises; and the face's own noise at two sizes, worked out
+    // only where a scar or the grime reaches.
+    let rise = up - n * dot(up, n);
+    var noisy = false;
+    var lo = 0.5;
+    var hi = 0.5;
+    for (var i = first; i < first + count; i++) {
+        let scar = scars[i];
+        let r = scar.at.w;
+        let q = p - scar.at.xyz;
+        let d2 = dot(q, q);
+        let reach = r * max(SCAR_SOOT_R + SCAR_SOOT_RISE, SCAR_GOUGE_LONG);
+        if r <= 0.0 || d2 >= reach * reach {
+            continue;
+        }
+        if !noisy {
+            noisy = true;
+            lo = scar_noise(p * 1.7);
+            hi = scar_noise(p * 4.0);
+        }
+        let dir = scar.way.xyz;
+        let style = u32(scar.look.x);
+        let d = sqrt(d2);
+        let s = d / r;
+        // The dent: a bowl pressed in to its depth with a lip pushed up round it.
+        if (style & STYLE_DENT) != 0u && s < SCAR_LIP_AT + 3.0 * SCAR_LIP_WIDE {
+            let k = max(0.0, 1.0 - s * s);
+            let bowl = scar.look.z * 4.0 * k * s;
+            let x = (s - SCAR_LIP_AT) / SCAR_LIP_WIDE;
+            let lip = -scar.look.z * SCAR_LIP * exp(-x * x) * 2.0 * x / SCAR_LIP_WIDE;
+            look.slope += q / max(d * r, 1e-5) * (bowl + lip);
+            look.shade *= 1.0 - 0.45 * k * k;
+            // Paint flakes off round its rim, down to the metal.
+            look.bare = max(look.bare, step(0.68, hi) * smoothstep(1.5, 0.9, s) * smoothstep(0.5, 0.85, s));
+        }
+        if (style & STYLE_SOOT) != 0u {
+            // Soot reaches further up the face than down it, ragged at its edge.
+            let above = max(0.0, dot(q, rise));
+            let spread = length(q - rise * above * (SCAR_SOOT_RISE / (SCAR_SOOT_R + SCAR_SOOT_RISE))) / (r * SCAR_SOOT_R);
+            let soot = (1.0 - smoothstep(0.2, 1.0, spread + (lo - 0.5) * 0.45)) * mix(0.7, 1.0, hi);
+            look.soot = max(look.soot, soot * 0.85);
+            look.char = max(look.char, 0.75 * (1.0 - smoothstep(0.06, 0.3, spread + (hi - 0.5) * 0.12)));
+        }
+        if (style & STYLE_HOLE) != 0u {
+            let edge = (lo - 0.5) * 0.06;
+            let hole = 1.0 - smoothstep(SCAR_HOLE_R - 0.03, SCAR_HOLE_R + 0.01, s + edge);
+            look.hole = max(look.hole, hole);
+            // The tempered ring: hottest (blue) by the hole, straw at its edge.
+            let t = clamp((s - SCAR_HOLE_R) / (SCAR_TEMPER_R - SCAR_HOLE_R) + (lo - 0.5) * 0.3, 0.0, 1.0);
+            let ring = (1.0 - hole) * (1.0 - smoothstep(0.75, 1.0, t)) * step(SCAR_HOLE_R, s + edge);
+            if ring > look.temper_amount {
+                look.temper = scar_temper(t);
+                look.temper_amount = ring * 0.9;
+            }
+        }
+        if (style & STYLE_GOUGE) != 0u {
+            // Along the way the round went over the face, and across it.
+            let way = dir - n * dot(dir, n);
+            let wl = length(way);
+            if wl > 1e-3 {
+                let t = way / wl;
+                let along = dot(q, t) / r;
+                let across = dot(q, cross(n, t)) / r;
+                // Widest just past where it struck, narrowing to its end.
+                let shape = smoothstep(-0.3, 0.1, along) * (1.0 - smoothstep(SCAR_GOUGE_LONG * 0.6, SCAR_GOUGE_LONG, along));
+                let wide = SCAR_GOUGE_WIDE * mix(1.0, 0.35, clamp(along / SCAR_GOUGE_LONG, 0.0, 1.0)) * mix(0.8, 1.2, lo);
+                let groove = shape * (1.0 - smoothstep(wide * 0.6, wide, abs(across)));
+                // Fine lines torn along it.
+                let lines = 0.6 + 0.4 * sin(across * 90.0 + hi * 3.0);
+                look.bare = max(look.bare, groove * lines);
+                look.soot = max(look.soot, shape * (1.0 - smoothstep(wide, wide * 2.4, abs(across))) * 0.35);
+                look.shade *= 1.0 - 0.3 * groove;
+            }
+        }
+        if (style & STYLE_BLOOD) != 0u {
+            // In the face's own plane, against the way the spray went over it.
+            let qp = q - n * dot(q, n);
+            let dp = length(qp) / r;
+            let side = normalize(cross(n, select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(n.y) < 0.9)));
+            let seed = scar.way.w;
+            let thrown = dir - n * dot(dir, n);
+            let lean = clamp(length(thrown) * 1.5, 0.0, 1.0);
+            let t = select(side, thrown / max(length(thrown), 1e-4), lean > 0.15);
+            let b = cross(n, t);
+            let along = dot(qp, t) / r;
+            let athwart = dot(qp, b) / r;
+            // The middle: a ragged blob, drawn out a little the way it was thrown.
+            let blob = length(vec2((along - 0.2 * lean) / (1.0 + 0.7 * lean), athwart));
+            var blood = 1.0 - smoothstep(SCAR_BLOOD_CORE * 0.8, SCAR_BLOOD_CORE, blob + (lo - 0.5) * 0.3 + (hi - 0.5) * 0.12);
+            // Spikes out of it at their own bearings, longest the way it was thrown, each with a
+            // drop at its end.
+            let bearing = atan2(athwart, along);
+            let turn = (bearing / 6.2831853 + 0.5) * SCAR_BLOOD_RAYS + seed * SCAR_BLOOD_RAYS;
+            let cell = floor(turn);
+            let pick = scar_hash(vec3(cell, seed * 41.0, 5.0));
+            let runs = mix(0.55, 1.25, pick) * (1.0 + lean * max(0.0, cos(bearing)) * 1.1);
+            let across = dp * abs(fract(turn) - 0.5) * 6.2831853 / SCAR_BLOOD_RAYS;
+            let wide = SCAR_BLOOD_WIDE * max(0.15, 1.0 - dp / runs);
+            let spike = (1.0 - smoothstep(wide * 0.5, wide, across)) * (1.0 - smoothstep(runs * 0.85, runs, dp)) * step(0.35, pick);
+            let drop = (1.0 - smoothstep(0.045, 0.07, length(vec2(dp - runs * 1.12, across)))) * step(0.5, pick);
+            blood = max(blood, max(spike, drop));
+            // Runs down the face from the splat's lower edge, where the face is not lying flat.
+            let fall = length(rise);
+            if fall > 0.3 {
+                let down = -rise / fall;
+                let sideways = cross(n, down);
+                let x = dot(qp, sideways) / r;
+                let y = dot(qp, down) / r;
+                let column = floor(x / SCAR_BLOOD_RUN_EVERY);
+                let k = scar_hash(vec3(column, seed * 67.0, 17.0));
+                let middle = (column + 0.5 + (scar_hash(vec3(column, seed * 31.0, 19.0)) - 0.5) * 0.5) * SCAR_BLOOD_RUN_EVERY;
+                let long = mix(0.5, SCAR_BLOOD_RUN_LONG, k * k) * fall;
+                let width = 0.022 * (1.0 + 0.8 * smoothstep(long * 0.8, long, y));
+                let run = (1.0 - smoothstep(width * 0.6, width, abs(x - middle))) * step(0.0, y) * (1.0 - smoothstep(long * 0.97, long, y)) * step(0.45, k) * step(abs(middle), SCAR_BLOOD_CORE * 0.8);
+                blood = max(blood, run);
+            }
+            look.blood = max(look.blood, blood);
+        }
+        if (style & STYLE_HOT) != 0u {
+            let age = scar.look.y;
+            if age >= 0.0 && age < SCAR_COOL {
+                let cool = age / SCAR_COOL;
+                let glow = exp(-s * s * 9.0) * (1.0 - cool) * (1.0 - cool);
+                // White-orange to deep red as it cools.
+                let tint = mix(vec3(4.0, 1.4, 0.35), vec3(1.2, 0.12, 0.02), sqrt(cool));
+                look.heat += tint * glow * mix(0.8, 1.2, hi);
+            }
+        }
+    }
+    // A battered vehicle's grime, all over its parts.
+    if grime <= 0.0 {
+        return look;
+    }
+    if !noisy {
+        lo = scar_noise(p * 1.7);
+        hi = scar_noise(p * 4.0);
+    }
+    look.soot = max(look.soot, grime * smoothstep(0.35, 0.8, lo) * 0.6);
+    look.bare = max(look.bare, grime * step(0.86, hi) * 0.6);
+    return look;
 }

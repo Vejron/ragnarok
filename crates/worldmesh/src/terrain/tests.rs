@@ -159,3 +159,12 @@ fn where_the_time_goes() {
     let mesh_ms = start.elapsed().as_secs_f64() * 1000.0 / 20.0;
     eprintln!("errors {errors_ms:.2} ms, mesh {mesh_ms:.2} ms");
 }
+
+#[test]
+fn a_level_coarser_than_the_browsers_hangs_its_skirt_twice_its_error_down() {
+    let flat = heights(65, true);
+    let ground = ground(&flat, 65);
+    let lowest = |error: f64| mesh(&ground, error).positions.chunks(3).map(|p| p[1]).fold(f32::MAX, f32::min);
+    assert!((flat[0] - lowest(TERRAIN_LOD_ERRORS[1]) - 1.0).abs() < 1e-4, "the browser's levels keep their 1 m");
+    assert!((flat[0] - lowest(2.0) - 4.0).abs() < 1e-4, "2 m of error hangs 4 m");
+}

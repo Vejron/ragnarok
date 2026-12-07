@@ -12,9 +12,9 @@
 //! `<file.glb>#<node>+<node>@<clip>:<seconds>` poses one or two skinned nodes of it by a clip of its, that far into it
 //! (`player.glb#body_soldier_m+weapon_ak5@run_fwd:0.2`). `@=<file>` in a clip's place poses them by joint
 //! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
-//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres. `--blast <radius>:<seconds>` is a shell's blast of that many
+//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--blast <radius>:<seconds>` is a shell's blast of that many
 //! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
-//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 2` draws at two samples a pixel in place of four. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
+//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
 
 use anyhow::{Context, Result, bail};
@@ -24,7 +24,7 @@ use shared::terrain::Bowl;
 use shared::world::{Manifest, Tile};
 use std::path::PathBuf;
 use std::time::Instant;
-use vkengine::engine::{Body, Finish, Config, Engine, Eye, Figure, Moving, Scene};
+use vkengine::engine::{Body, Finish, Config, Engine, Eye, Figure, Moving, Scar, Scars, Scene};
 use vkengine::rig::Mix;
 use vkengine::gpu::{Gpu, VIEWS, complaints};
 use vkengine::light::Light;
@@ -46,16 +46,32 @@ struct Args {
     blast: Option<[f32; 2]>,
     /// Shells that have struck buildings: where each burst, metres, and how far it broke the wall.
     strikes: Vec<[f64; 4]>,
+    /// How long ago the strikes happened, seconds, to see what they threw; `None` for long ago.
+    struck: Option<f32>,
     /// Craters dug into the ground: each one's middle, how wide it is and how deep, metres.
     craters: Vec<[f64; 4]>,
+    /// A tree felled: the place it stands nearest, metres, the way it falls, degrees as the server's
+    /// yaw, and how long ago it was felled, seconds, or `None` for one that already lies.
+    fell: Option<([f64; 2], f32, Option<f32>)>,
     /// What `--hurt`, `--dead` and `--ghost` lay over the view.
     overlay: vkengine::engine::Overlay,
-    /// The samples a pixel is drawn with: 4, or 2 to see what the other two give.
+    /// The samples a pixel is drawn with: 2, or 4 to see what the other two give.
     samples: u32,
+    /// How grimy the models are, 0 to 1, if they are to be scarred by rounds: a shell's hole, a
+    /// scuff, a glance, a bullet's hole and chips, and blood, on the side that faces the eyes.
+    scarred: Option<f32>,
+    /// Window panes broken by rounds from the eyes: the window nearest each place, metres, or with
+    /// none the first straight ahead; and how long ago they broke, seconds, to see their glass fly,
+    /// or `None` for long ago.
+    panes: Vec<Option<[f64; 3]>>,
+    /// Rounds of one's own that ended on a wall once the tiles are in: where, metres, and the hit
+    /// points each did.
+    chips: Vec<[f64; 4]>,
+    shattered: Option<f32>,
 }
 
 fn args() -> Result<Args> {
-    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), craters: Vec::new(), overlay: vkengine::engine::Overlay::default(), samples: 4 };
+    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new() };
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given.next().with_context(|| format!("{flag} wants a value"))?;
@@ -81,7 +97,26 @@ fn args() -> Result<Args> {
                 let (at, radius) = value.split_once(':').context("--strike takes x,y,z:radius")?;
                 let at: Vec<f64> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
                 let [x, y, z] = at[..] else { bail!("--strike takes x,y,z:radius") };
+                let (radius, seconds) = radius.split_once(':').map_or((radius, None), |(radius, seconds)| (radius, Some(seconds)));
                 args.strikes.push([x, y, z, radius.parse()?]);
+                args.struck = seconds.map(str::parse).transpose()?;
+            }
+            "--pane" => {
+                let (at, seconds) = value.split_once(':').map_or((value.as_str(), None), |(at, seconds)| (at, Some(seconds)));
+                if at == "ahead" {
+                    args.panes.push(None);
+                } else {
+                    let at: Vec<f64> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
+                    let [x, y, z] = at[..] else { bail!("--pane takes x,y,z or ahead, then :seconds if wanted") };
+                    args.panes.push(Some([x, y, z]));
+                }
+                args.shattered = seconds.map(str::parse).transpose()?;
+            }
+            "--chip" => {
+                let (at, damage) = pair(':')?;
+                let at: Vec<f64> = at.split(',').map(str::parse).collect::<Result<_, _>>()?;
+                let [x, y, z] = at[..] else { bail!("--chip takes x,y,z:damage") };
+                args.chips.push([x, y, z, damage.parse()?]);
             }
             "--hurt" => {
                 // A hit of this strength from this bearing (degrees clockwise from ahead), with one's
@@ -103,11 +138,20 @@ fn args() -> Result<Args> {
                 args.overlay.ghost = 1.0;
                 args.overlay.blocked = value.parse()?;
             }
+            "--fell" => {
+                let numbers: Vec<f64> = value.split([',', ':']).map(str::parse).collect::<Result<_, _>>()?;
+                args.fell = match numbers[..] {
+                    [x, z, yaw] => Some(([x, z], yaw as f32, None)),
+                    [x, z, yaw, seconds] => Some(([x, z], yaw as f32, Some(seconds as f32))),
+                    _ => bail!("--fell takes x,z:yaw or x,z:yaw:seconds"),
+                };
+            }
             "--crater" => {
                 let numbers: Vec<f64> = value.split([',', ':']).map(str::parse).collect::<Result<_, _>>()?;
                 let [x, z, radius, depth] = numbers[..] else { bail!("--crater takes x,z:radius:depth") };
                 args.craters.push([x, z, radius, depth]);
             }
+            "--scarred" => args.scarred = Some(value.parse()?),
             "--size" => {
                 let (w, h) = pair('x')?;
                 args.size = [w.parse()?, h.parse()?];
@@ -154,7 +198,11 @@ fn main() -> Result<()> {
         let [x, z, radius, depth] = crater.map(|metres| (metres * 100.0).round() as i32);
         streamer.crater(Bowl { x, z, radius, depth });
     }
-    // Each strike takes out of the buildings of its tile the cells a blast there breaks, as the server would.
+    // Each strike takes out of the buildings of its tile the cells a blast there breaks, as the server
+    // would: long ago now, or once the tiles are in, so what it breaks is seen thrown.
+    // Each building to break once the tiles are in: its tile and index, the cells blasted and fallen, and where it burst.
+    type Strike = (u16, u16, u32, Vec<u32>, Vec<u32>, [f64; 3]);
+    let mut pending: Vec<Strike> = Vec::new();
     for &[sx, sy, sz, radius] in &args.strikes {
         let (col, row) = (((sx + grid.half) / grid.size).floor() as u16, ((sz + grid.half) / grid.size).floor() as u16);
         let tile = manifest.tiles.iter().find(|tile| (tile.col, tile.row) == (col, row)).context("no tile where the strike is")?;
@@ -166,8 +214,13 @@ fn main() -> Result<()> {
             let cut = shell.blast(&mut removed, [sx, sy, sz].map(|metres| (metres * 100.0).round() as i32), (radius * 100.0) as i32);
             if !cut.is_empty() {
                 let cells: Vec<u32> = (0..removed.len() as u32).filter(|&cell| removed[cell as usize]).collect();
-                println!("the strike took {} cells out of building {index}", cells.len());
-                streamer.carve(col, row, index as u32, cells);
+                let fell: Vec<u32> = cut.fell.clone();
+                let blasted: Vec<u32> = cut.blasted.clone();
+                println!("the strike took {} cells out of building {index}, {} of them falling", cells.len(), fell.len());
+                match args.struck {
+                    None => streamer.carve(col, row, index as u32, &blasted, &fell, None),
+                    Some(_) => pending.push((col, row, index as u32, blasted, fell, [sx, sy, sz])),
+                }
                 struck = true;
             }
         }
@@ -212,6 +265,7 @@ fn main() -> Result<()> {
     let ahead = vkengine::maths::rotate(qy, [0.0, 0.0, -1.0]);
     let across = vkengine::maths::rotate(qy, [1.0, 0.0, 0.0]);
     let (mut bodies, mut figures, mut joints) = (Vec::new(), Vec::new(), Vec::new());
+    let mut scars = Vec::new();
     for (at, named) in args.models.iter().enumerate() {
         let (named, clip) = named.split_once('@').map_or((named.as_str(), None), |(named, clip)| (named, Some(clip)));
         let (path, node) = named.split_once('#').map_or((named, None), |(path, node)| (path, Some(node)));
@@ -224,8 +278,17 @@ fn main() -> Result<()> {
         let turn = yaw + 0.9;
         let orientation = [0.0, (turn * 0.5).sin(), 0.0, (turn * 0.5).cos()];
         let Some(clip) = clip else {
-            let shape = engine.add_shape(&model.shape(|name| node.is_none_or(|node| node == name))?)?;
-            bodies.push(Body { shape, position: [bx, ground, bz], orientation, scale: 1.0, glow: 0.0, finish: Finish::painted(Some([0xb3161c, 0x2d4a78, 0xf0c419][at % 3]), Finish::GLOSS) });
+            let mesh = model.shape(|name| node.is_none_or(|node| node == name))?;
+            let shape = engine.add_shape(&mesh)?;
+            let mut finish = Finish::painted(Some([0xb3161c, 0x2d4a78, 0xf0c419][at % 3]), Finish::GLOSS);
+            if let Some(grime) = args.scarred {
+                let first = scars.len() as u32;
+                // From the eyes' side, in the model's frame: the way back towards the eyes.
+                let toward = vkengine::maths::rotate([0.0, -orientation[1], 0.0, orientation[3]], [-ahead[0], 0.0, -ahead[2]]);
+                scars.extend(scarred(&mesh, toward));
+                finish.scars = Scars { first, count: scars.len() as u32 - first, grime };
+            }
+            bodies.push(Body { shape, position: [bx, ground, bz], orientation, scale: 1.0, glow: 0.0, finish });
             continue;
         };
         let mut parts = [None; 2];
@@ -246,7 +309,7 @@ fn main() -> Result<()> {
         figures.push(Figure { parts, position: [bx, ground, bz], orientation, pose: joints.len() as u32 });
         rig.skin(&mix.pose(&rig), &mut joints);
     }
-    let moving = Moving { bodies: &bodies, figures: &figures, joints: &joints };
+    let moving = Moving { bodies: &bodies, figures: &figures, joints: &joints, scars: &scars };
     if let Some([radius, seconds]) = args.blast {
         use vkengine::effects;
         let on = |far: f32, side: f32| -> Result<[f64; 3]> {
@@ -261,13 +324,93 @@ fn main() -> Result<()> {
         engine.particles.advance(seconds);
     }
 
+    // The tree felled: the nearest to where it was asked for. One that already lies is felled now;
+    // one that falls once its tile is drawn, so it is seen to.
+    let mut felling = None;
+    if let Some(([fx, fz], yaw, seconds)) = args.fell {
+        let (col, row) = (((fx + grid.half) / grid.size).floor() as u16, ((fz + grid.half) / grid.size).floor() as u16);
+        let tile = manifest.tiles.iter().find(|tile| (tile.col, tile.row) == (col, row)).context("no tile where the tree is")?;
+        let tile = Tile::decode(&std::fs::read(args.world.join(tile.path()))?)?;
+        let far = |tree: &shared::world::Tree| (f64::from(tree.x) / 100.0 - fx).hypot(f64::from(tree.z) / 100.0 - fz);
+        let (index, tree) = tile.trees.iter().enumerate().filter(|(_, tree)| !matches!(tree.kind, shared::world::TREE_ROCK_BOULDER | shared::world::TREE_ROCK_SLAB)).min_by(|a, b| far(a.1).total_cmp(&far(b.1))).context("no tree in that tile")?;
+        println!("felling tree {index} of tile {col},{row}, {:.1} m off and {:.1} m tall", far(tree), f64::from(tree.height) / 100.0);
+        let fell = (col, row, index as u32, yaw.to_radians());
+        match seconds {
+            None => streamer.fell(fell.0, fell.1, fell.2, shared::consts::GROWN_LOG, fell.3, 0.0, false),
+            Some(seconds) => felling = Some((fell, seconds, false)),
+        }
+    }
+
     // Frames until every tile wanted here is in, then a few more for the timings.
     let began = Instant::now();
     let (mut frames, mut settled_at, mut times) = (0u32, None, Vec::new());
+    let mut broke = false;
+    let mut panes = args.panes.clone();
+    let mut chips = args.chips.clone();
     while settled_at.is_none_or(|at| frames < at + 30) {
         if streamer.update(&mut engine, x, z)? && settled_at.is_none() {
             settled_at = Some(frames);
             println!("{} tiles in after {:.1} s", streamer.drawn(), began.elapsed().as_secs_f32());
+        }
+        // Strikes happening now break the walls once their tiles are in, and are pictured that long after.
+        if !pending.is_empty() && settled_at.is_some() {
+            for (col, row, index, blasted, fell, point) in pending.drain(..) {
+                streamer.carve(col, row, index, &blasted, &fell, Some(point));
+            }
+            settled_at = None;
+        } else if let Some(seconds) = args.struck.filter(|_| pending.is_empty() && settled_at.is_some() && !broke) {
+            broke = true;
+            let mut landed = 0;
+            for _ in 0..(seconds * 90.0).round() as u32 {
+                landed += streamer.advance(&mut engine, 1.0 / 90.0, [x, y, z])?.landed.len();
+            }
+            println!("{landed} pieces landed in {seconds} s");
+            engine.particles.advance(seconds);
+        }
+        // Panes break once their tiles are in, struck from the eyes, and are pictured that long after.
+        if !panes.is_empty() && settled_at.is_some() {
+            let ahead = vkengine::maths::rotate(orientation, [0.0, 0.0, -1.0]);
+            for at in panes.drain(..) {
+                // Straight ahead: the first window a round from the eyes would meet within 80 m.
+                let found = match at {
+                    Some(at) => streamer.pane_near(at, 30.0),
+                    None => (0..320).find_map(|step| streamer.pane_near(std::array::from_fn(|k| [x, y, z][k] + f64::from(ahead[k]) * f64::from(step) * 0.25), 0.4)),
+                };
+                let Some(pane) = found else {
+                    println!("no window there: {at:?}");
+                    continue;
+                };
+                let struck = streamer.glass_struck(&mut engine, pane, Some([x, y, z]), |at| at[1] - 3.0)?;
+                println!("the round at {pane:.2?} went through a window: {struck}");
+            }
+            if let Some(seconds) = args.shattered {
+                let heard = streamer.advance(&mut engine, seconds, [x, y, z])?;
+                println!("heard glass: {:?}", heard.glass);
+            }
+            settled_at = None;
+        }
+        // One's own rounds chip the walls they end on once the tiles are in.
+        if !chips.is_empty() && settled_at.is_some() {
+            for [cx, cy, cz, damage] in chips.drain(..) {
+                streamer.chipped([cx, cy, cz], damage);
+            }
+            settled_at = None;
+        }
+        // A tree to fall starts down once its tile is in, and is pictured that long after.
+        if let Some(((col, row, index, heading), seconds, felled)) = &mut felling
+            && settled_at.is_some()
+        {
+            if !*felled {
+                streamer.fell(*col, *row, *index, shared::consts::GROWN_LOG, *heading, 0.3, true);
+                *felled = true;
+                settled_at = None;
+            } else if streamer.falling() > 0 {
+                for noise in streamer.advance(&mut engine, *seconds, [x, y, z])?.trees {
+                    println!("heard: {:?} of a {:.0} m tree", noise.phase, noise.size);
+                }
+                engine.particles.advance(0.3);
+                felling = None;
+            }
         }
         unsafe {
             if let Some(time) = engine.begin()?
@@ -275,7 +418,10 @@ fn main() -> Result<()> {
             {
                 times.push(time);
             }
-            engine.record(&target, 0, &scene, &moving)?;
+            // The pieces of buildings broken are bodies too, where they are now.
+            let mut all = moving.bodies.to_vec();
+            streamer.bodies(&mut all);
+            engine.record(&target, 0, &scene, &Moving { bodies: &all, ..moving })?;
             engine.submit()?;
         }
         frames += 1;
@@ -350,4 +496,71 @@ fn main() -> Result<()> {
         bail!("the validation layers complained {} times", complaints());
     }
     Ok(())
+}
+
+/// Marks of each kind on the side of `mesh` that faces along `toward` (the model's frame, level): rays
+/// from out there back across it at heights and places spread over it, each mark where one meets it.
+fn scarred(mesh: &vkengine::engine::MeshData, toward: [f32; 3]) -> Vec<Scar> {
+    use vkengine::engine::{SCAR_BLOOD, SCAR_DENT, SCAR_GOUGE, SCAR_HOLE, SCAR_HOT, SCAR_SOOT};
+    let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for v in &mesh.vertices {
+        for k in 0..3 {
+            low[k] = low[k].min(v.position[k]);
+            high[k] = high[k].max(v.position[k]);
+        }
+    }
+    let middle: [f32; 3] = std::array::from_fn(|k| (low[k] + high[k]) * 0.5);
+    let side = [-toward[2], 0.0, toward[0]];
+    let (wide, tall) = ((high[0] - low[0]).max(high[2] - low[2]) * 0.5, high[1] - low[1]);
+    // Across the side and up it as shares, the look, its reach and depth, metres, and its age, seconds.
+    let marks: [(f32, f32, u32, f32, f32, f32); 7] = [
+        (-0.5, 0.45, SCAR_DENT | SCAR_HOLE | SCAR_SOOT | SCAR_HOT, 0.36, 0.14, 1.0),
+        (0.0, 0.5, SCAR_DENT | SCAR_SOOT | SCAR_HOT, 0.34, 0.16, 30.0),
+        (0.45, 0.3, SCAR_GOUGE | SCAR_SOOT | SCAR_HOT, 0.22, 0.02, 30.0),
+        (0.3, 0.6, SCAR_DENT | SCAR_HOLE | SCAR_SOOT | SCAR_HOT, 0.12, 0.05, 30.0),
+        (0.15, 0.35, SCAR_GOUGE | SCAR_DENT, 0.05, 0.004, 30.0),
+        (0.2, 0.42, SCAR_GOUGE | SCAR_DENT, 0.05, 0.004, 30.0),
+        (-0.15, 0.7, SCAR_BLOOD, 0.2, 0.0, 30.0),
+    ];
+    let mut out = Vec::new();
+    for (k, (across, up, style, reach, depth, age)) in marks.into_iter().enumerate() {
+        let target = [middle[0] + side[0] * across * wide, low[1] + up * tall, middle[2] + side[2] * across * wide];
+        let from: [f32; 3] = std::array::from_fn(|i| target[i] + toward[i] * 10.0);
+        let way = toward.map(|c| -c);
+        let mut nearest = f32::MAX;
+        for t in mesh.indices.chunks_exact(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.vertices[i as usize].position);
+            let (e1, e2) = (sub(b, a), sub(c, a));
+            let p = cross(way, e2);
+            let det = dot(e1, p);
+            if det.abs() < 1e-9 {
+                continue;
+            }
+            let s = sub(from, a);
+            let (u, q) = (dot(s, p) / det, cross(s, e1));
+            let v = dot(way, q) / det;
+            let hit = dot(e2, q) / det;
+            if (0.0..=1.0).contains(&u) && v >= 0.0 && u + v <= 1.0 && hit > 0.0 {
+                nearest = nearest.min(hit);
+            }
+        }
+        if nearest < f32::MAX {
+            // A glance goes along the side; the rest went in.
+            let along = if style & SCAR_GOUGE != 0 { std::array::from_fn(|i| way[i] * 0.4 + side[i] * 0.9) } else { way };
+            out.push(Scar { at: std::array::from_fn(|i| from[i] + way[i] * nearest), reach, way: along, seed: k as f32 * 0.137, style: style as f32, age, depth, unused: 0.0 });
+        }
+    }
+    out
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|k| a[k] - b[k])
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }

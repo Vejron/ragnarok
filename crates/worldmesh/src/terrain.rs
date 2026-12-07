@@ -10,8 +10,9 @@ use std::collections::HashMap;
 /// nearest). Physics keeps every sample; the mesh drops those it can do without.
 pub const TERRAIN_LOD_ERRORS: [f64; 3] = [0.04, 0.15, 0.5];
 
-/// Depth of the skirt hung under every tile edge, metres. Neighbours simplified to different levels
-/// can part along their seam by up to both their errors; the skirt fills that gap.
+/// Depth of the skirt hung under every tile edge, metres, or twice the tile's own error where that is
+/// coarser than the levels here (the Quest engine's far ground). Neighbours simplified to different
+/// levels can part along their seam by up to both their errors; the skirt fills that gap.
 const SKIRT_DEPTH: f64 = 2.0 * TERRAIN_LOD_ERRORS[TERRAIN_LOD_ERRORS.len() - 1];
 
 /// One tile's ground: `side` samples a side, `cell` metres apart, row-major with rows along +Z, the
@@ -365,8 +366,9 @@ pub fn terrain_mesh(ground: &Ground, max_error: f64, errors: &TerrainErrors) -> 
         uvs[i * 2] = (x / edge) as f32;
         uvs[i * 2 + 1] = (y / edge) as f32;
     }
+    let skirt = SKIRT_DEPTH.max(2.0 * max_error);
     for vertex in hung {
-        positions[vertex * 3 + 1] = (f64::from(positions[vertex * 3 + 1]) - SKIRT_DEPTH) as f32;
+        positions[vertex * 3 + 1] = (f64::from(positions[vertex * 3 + 1]) - skirt) as f32;
     }
     TerrainMesh { positions, normals, uvs, indices: triangles.into_iter().map(|v| v as u32).collect() }
 }

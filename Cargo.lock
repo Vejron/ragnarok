@@ -3304,6 +3304,7 @@ dependencies = [
  "ndk",
  "openxr",
  "shared",
+ "sim",
  "symphonia",
  "tokio",
  "vkengine",

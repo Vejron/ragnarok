@@ -8,8 +8,9 @@ use shared::consts::*;
 use std::collections::HashMap;
 use std::path::Path;
 use crate::figures::{Figures, WEAPONS, weapon_of};
+use crate::gibs::{self, Piece};
 use crate::hands::Hands;
-use vkengine::engine::{Engine, FigureId, Finish, ShapeId};
+use vkengine::engine::{Engine, FigureId, Finish, MeshData, ShapeId};
 use vkengine::models::{GLASS, Model};
 use client_core::titan::Part;
 
@@ -109,6 +110,19 @@ pub struct People {
     pub hands: Option<Hands>,
     outfits: HashMap<u8, FigureId>,
     weapons: HashMap<&'static str, FigureId>,
+    /// Each kind's outfit cut into the pieces it comes apart into (`gibs::PIECES`).
+    pieces: HashMap<u8, Vec<Option<Piece>>>,
+    /// Which of those pieces each joint of the rig carries.
+    pub joint_pieces: Vec<usize>,
+    /// Where each limb's stump is, for its blood once the limb is gone.
+    pub stumps: Vec<gibs::Stump>,
+    /// The bones a round can strike, for where a hit bleeds from.
+    pub bones: Vec<gibs::Bone>,
+    /// The muzzle of the gun drawn in the hands of someone holding each `ITEM_*` that has one: the
+    /// joint that carries it and where it was as the model was bound, metres.
+    pub muzzles: HashMap<u8, (usize, [f32; 3])>,
+    /// How a ragdoll carries the rig, if it has every joint one needs.
+    pub carriage: Option<crate::ragdoll::Carriage>,
 }
 
 impl People {
@@ -117,6 +131,11 @@ impl People {
     pub fn parts(&self, kind: u8, held: u8) -> Option<[Option<FigureId>; 2]> {
         let outfit = *self.outfits.get(&kind)?;
         Some([Some(outfit), weapon_of(held).and_then(|node| self.weapons.get(node)).copied()])
+    }
+
+    /// The pieces someone of kind `kind` comes apart into, by `gibs::PIECES`.
+    pub fn pieces(&self, kind: u8) -> &[Option<Piece>] {
+        self.pieces.get(&kind).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -133,8 +152,59 @@ pub struct Moved {
     pub pivot: [f32; 3],
 }
 
+/// How a part spins on its vehicle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Spin {
+    /// A wheel, rolling about the vehicle's x as the ground goes under it: on the left (-1) or the
+    /// right (1), how far out from the middle it is, metres, and the share of the steering lock it
+    /// turns by about +y (none for one that does not steer).
+    Wheel { side: f32, out: f32, steer: f32 },
+    /// A rotor or a propeller, turning about `axis` (0 x, 1 y, 2 z) at `share` of the rotor's speed.
+    Rotor { axis: usize, share: f32 },
+}
+
+/// A part that spins on its vehicle: its shape, about the point it turns about, and where that point
+/// is on the model, metres. Wheels alike share a shape.
+#[derive(Clone, Debug)]
+pub struct Spinner {
+    pub shape: ShapeId,
+    pub at: [f32; 3],
+    pub spin: Spin,
+    /// Which of a car's four wheels it is, front left, front right, rear left, rear right: the
+    /// slot after `DAMAGE_WHEELS` that says it has come off.
+    pub slot: Option<usize>,
+    /// How far it reaches about its point, for a wheel that comes off and rolls away.
+    pub reach: std::sync::Arc<vkengine::debris::Reach>,
+}
+
+/// Which of a car's four wheels the node named `name` is (`Spinner::slot`).
+fn wheel_slot(name: &str) -> Option<usize> {
+    ["wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"].iter().position(|wheel| *wheel == name)
+}
+
+/// Names of the parts that spin: a car's wheels (`wheel_FL`, an eight-wheeler's `wheel_FL2`), a
+/// tracked vehicle's road wheels (`wheel_L_3`), a helicopter's rotors and a plane's propeller.
+fn spins(name: &str) -> Option<Spin> {
+    match name {
+        "rotor" => return Some(Spin::Rotor { axis: 1, share: 1.0 }),
+        "tail_rotor" => return Some(Spin::Rotor { axis: 0, share: TAIL_ROTOR }),
+        "prop" => return Some(Spin::Rotor { axis: 2, share: 1.0 }),
+        _ => {}
+    }
+    let wheel = name.strip_prefix("wheel_")?;
+    let side = match wheel.as_bytes() {
+        [b'L', b'_', ..] | [_, b'L'] | [_, b'L', b'2'] => -1.0,
+        [b'R', b'_', ..] | [_, b'R'] | [_, b'R', b'2'] => 1.0,
+        _ => return None,
+    };
+    Some(Spin::Wheel { side, out: 0.0, steer: 0.0 })
+}
+
+/// How fast a tail rotor turns against the main rotor (`ROTORS.tail` in the browser's `heli.ts`).
+const TAIL_ROTOR: f32 = 1.6;
+
 /// What a kind is drawn as.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Parts {
     /// All of it that does not move on it, without its window panes.
     pub solid: ShapeId,
@@ -142,11 +212,19 @@ pub struct Parts {
     pub panes: Option<ShapeId>,
     /// How far over its origin the entity's place is, metres.
     pub centre: f32,
+    /// Where a hurt one smokes from, in the model, metres: over the middle of its body, near the top.
+    pub vent: [f32; 3],
     /// Its turret without the gun, which turns about +y, and its gun, which nods about +x.
     pub turret: Option<Moved>,
     pub gun: Option<Moved>,
     /// The limbs of a Titan, which `solid` is then the torso of alone.
     pub giant: Option<Giant>,
+    /// Its wheels, rotors and propeller.
+    pub spinners: Vec<Spinner>,
+    /// What of it a round leaves a mark on: its hull, turret and gun.
+    pub surfaces: crate::hull::Surfaces,
+    /// For a car, what of it is drawn apart to show its wear: its lamps, panes, bumpers and doors.
+    pub wear: Option<crate::wear::Kit>,
     /// The colours its paint comes in, sRGB, and how glossy it is.
     paints: &'static [u32],
     gloss: f32,
@@ -158,6 +236,110 @@ impl Parts {
     pub fn finish(&self, id: u32) -> Finish {
         Finish::painted((!self.paints.is_empty()).then(|| self.paints[id as usize % self.paints.len()]), self.gloss)
     }
+
+    /// As `finish`, worn by `damage` (a vehicle's `DAMAGE_*` slots): its paint dulls as its sides
+    /// and wheels are hurt, and a wreck's is charred (the browser's `carwear.ts`).
+    pub fn worn(&self, id: u32, damage: Option<&[u8]>, wrecked: bool) -> Finish {
+        let mut finish = self.finish(id);
+        let worn = damage.map_or(0.0, |damage| damage.iter().take(8).map(|&slot| f32::from(slot)).sum::<f32>() / (8.0 * 255.0));
+        if worn <= 0.0 && !wrecked {
+            return finish;
+        }
+        let towards = |from: [f32; 3], to: [f32; 3], share: f32| -> [f32; 3] { std::array::from_fn(|k| from[k] + (to[k] - from[k]) * share) };
+        let mut paint = finish.paint.map(|paint| towards(paint, linear(DULL), (worn * 0.9).min(0.5)));
+        if wrecked {
+            // A wreck modelled in its own colours is charred all the same.
+            paint = Some(paint.map_or(linear(CHARRED), |paint| towards(paint, linear(CHARRED), 0.85)));
+            finish.gloss = 0.0;
+        }
+        finish.paint = paint;
+        finish
+    }
+}
+
+/// The grey a worn car's paint fades towards, and the black a wreck's is charred to, sRGB.
+const DULL: u32 = 0x4a4744;
+const CHARRED: u32 = 0x1a1817;
+
+/// An sRGB colour (0xrrggbb) as the linear one the shader paints with.
+fn linear(colour: u32) -> [f32; 3] {
+    std::array::from_fn(|k| (((colour >> (16 - 8 * k)) & 0xff) as f32 / 255.0).powf(2.2))
+}
+
+/// Where a hurt vehicle's smoke comes out, from its body's shape: over the middle, a fifth of its
+/// height down from the top.
+fn vent(body: &MeshData) -> [f32; 3] {
+    let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for vertex in &body.vertices {
+        for k in 0..3 {
+            low[k] = low[k].min(vertex.position[k]);
+            high[k] = high[k].max(vertex.position[k]);
+        }
+    }
+    if body.vertices.is_empty() {
+        return [0.0; 3];
+    }
+    [(low[0] + high[0]) * 0.5, high[1] - (high[1] - low[1]) * 0.2, (low[2] + high[2]) * 0.5]
+}
+
+/// The nodes of `model` that spin, each with the point it turns about, metres, and how: wheels that
+/// steer told the share of the lock they turn by (`Spec::steer_axles`: the front axle the whole lock,
+/// one behind it less, as far as it is from the middle of the axles that do not steer).
+fn spinning<'a>(model: &'a Model, kind: u8) -> Vec<(&'a str, [f32; 3], Spin)> {
+    let spec = &shared::vehicles::vehicle_def(kind).spec;
+    let axles = spec.axles;
+    let steered = spec.steer_axles.min(axles.len());
+    let rest = &axles[steered..];
+    let middle = if rest.is_empty() { 0.0 } else { rest.iter().sum::<f32>() / rest.len() as f32 };
+    let share = |z: f32| -> f32 {
+        let first = axles.first().copied().unwrap_or(0.0) - middle;
+        if spec.steer_lock <= 0.0 || first.abs() < 1e-3 || steered == 0 {
+            return 0.0;
+        }
+        // Only those as far forward as the last axle that steers.
+        let last = axles[steered - 1];
+        let steers = if first < 0.0 { z <= last + 0.3 } else { z >= last - 0.3 };
+        if steers { ((z - middle) / first).clamp(0.0, 1.0) } else { 0.0 }
+    };
+    model
+        .names()
+        .into_iter()
+        .filter_map(|name| {
+            let spin = spins(name)?;
+            let at = model.origin(name)?;
+            let spin = match spin {
+                Spin::Wheel { side, .. } => Spin::Wheel { side, out: at[0].abs(), steer: share(at[2]) },
+                rotor => rotor,
+            };
+            Some((name, at, spin))
+        })
+        .collect()
+}
+
+/// The parts of `model` that spin, each a shape about its own point, wheels and rotors alike sharing
+/// one.
+fn spinners(engine: &mut Engine, model: &Model, kind: u8) -> Result<Vec<Spinner>> {
+    let mut made: Vec<(MeshData, ShapeId, std::sync::Arc<vkengine::debris::Reach>)> = Vec::new();
+    let mut out = Vec::new();
+    for (name, at, spin) in spinning(model, kind) {
+        let mut mesh = model.part(|path| path.contains(&name), |material| material != GLASS)?;
+        for vertex in &mut mesh.vertices {
+            vertex.position = std::array::from_fn(|k| vertex.position[k] - at[k]);
+        }
+        mesh.centre = std::array::from_fn(|k| mesh.centre[k] - at[k]);
+        let alike = |other: &MeshData| other.vertices.len() == mesh.vertices.len() && other.vertices.iter().zip(&mesh.vertices).all(|(a, b)| (0..3).all(|k| (a.position[k] - b.position[k]).abs() < 0.01));
+        let (shape, reach) = match made.iter().find(|(other, ..)| alike(other)) {
+            Some((_, shape, reach)) => (*shape, reach.clone()),
+            None => {
+                let shape = engine.add_shape(&mesh)?;
+                let reach = std::sync::Arc::new(vkengine::debris::Reach::of(&mesh.vertices.iter().map(|vertex| vertex.position).collect::<Vec<_>>()));
+                made.push((mesh, shape, reach.clone()));
+                (shape, reach)
+            }
+        };
+        out.push(Spinner { shape, at, spin, slot: wheel_slot(name), reach });
+    }
+    Ok(out)
 }
 
 /// The parts of a Titan's model that are placed by themselves (`client_core::titan::posed`), each
@@ -211,22 +393,41 @@ impl Models {
                 let path = dir.join(format!("{}.glb", named.file));
                 let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
                 let model = Model::read(&bytes)?;
-                let moves = |path: &[&str]| path.contains(&TURRET) || path.contains(&GUN);
-                let solid = engine.add_shape(&model.part(|path| !moves(path), |material| material != GLASS)?)?;
+                let moves = |path: &[&str]| path.contains(&TURRET) || path.contains(&GUN) || path.iter().any(|name| spins(name).is_some());
+                // A car's lamps, bumpers and doors are drawn apart from its body, to show its wear.
+                let (body, panes, wear) = if shared::vehicles::vehicle_def(named.kind).car_wheels {
+                    let apart = crate::wear::apart(engine, &model, named.kind, named.centre, &|path| !moves(path))?;
+                    (apart.body, apart.panes, Some(apart.kit))
+                } else {
+                    (model.part(|path| !moves(path), |material| material != GLASS)?, model.shape_of(|_| true, |material| material == GLASS).ok(), None)
+                };
+                let solid = engine.add_shape(&body)?;
+                let vent = vent(&body);
                 // The panes are a shape of their own, so that whoever sits inside can be left to
                 // see out: they are drawn as solid as the rest.
-                let panes = match model.shape_of(|_| true, |material| material == GLASS) {
-                    Ok(panes) => Some(engine.add_shape(&panes)?),
-                    Err(_) => None,
-                };
-                let mut moved = |node: &str, keep: &dyn Fn(&[&str]) -> bool| -> Result<Option<Moved>> {
+                let panes = panes.map(|panes| engine.add_shape(&panes)).transpose()?;
+                let mut surfaces = crate::hull::Surfaces::default();
+                // A round meets the whole body, its doors and bumpers too.
+                let whole = if wear.is_some() { model.part(|path| !moves(path), |material| material != GLASS)? } else { body.clone() };
+                surfaces.parts[crate::hull::HULL] = Some(crate::hull::Surface::of(&whole));
+                let mut moved = |node: &str, keep: &dyn Fn(&[&str]) -> bool| -> Result<Option<(Moved, crate::hull::Surface)>> {
                     let Some(pivot) = model.origin(node) else { return Ok(None) };
-                    Ok(Some(Moved { shape: engine.add_shape(&model.part(keep, |material| material != GLASS)?)?, pivot }))
+                    let mesh = model.part(keep, |material| material != GLASS)?;
+                    Ok(Some((Moved { shape: engine.add_shape(&mesh)?, pivot }, crate::hull::Surface::of(&mesh))))
                 };
-                let turret = moved(TURRET, &|path| path.contains(&TURRET) && !path.contains(&GUN))?;
+                let turret = moved(TURRET, &|path| path.contains(&TURRET) && !path.contains(&GUN) && !path.iter().any(|name| spins(name).is_some()))?;
                 let gun = moved(GUN, &|path| path.contains(&GUN))?;
+                let turret = turret.map(|(part, surface)| {
+                    surfaces.parts[crate::hull::TURRET] = Some(surface);
+                    part
+                });
+                let gun = gun.map(|(part, surface)| {
+                    surfaces.parts[crate::hull::GUN] = Some(surface);
+                    part
+                });
+                let spinners = spinners(engine, &model, named.kind)?;
                 if named.kind != KIND_TITAN {
-                    return Ok(Parts { solid, panes, centre: named.centre, turret, gun, giant: None, paints: named.paints, gloss: named.gloss });
+                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, giant: None, spinners, surfaces, wear, paints: named.paints, gloss: named.gloss });
                 }
                 // A Titan's nodes are named in `tools/vehicles/build_titan.py`: its torso, its head
                 // and each bone of its limbs, with the fingers and the gun under the fists.
@@ -248,7 +449,7 @@ impl Models {
                     closed: [node("fist_L", &["closed_L"])?, node("fist_R", &["closed_R"])?],
                 };
                 let torso = engine.add_shape(&model.part(|path| path == ["torso"], |_| true)?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, turret: None, gun: None, giant: Some(giant), paints: named.paints, gloss: named.gloss })
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, giant: Some(giant), spinners: Vec::new(), surfaces: crate::hull::Surfaces::default(), wear: None, paints: named.paints, gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -276,9 +477,19 @@ impl Models {
         let model = Model::read(&bytes)?;
         let figures = Figures::new(model.rig()?);
         let mut outfits = HashMap::new();
+        let mut pieces = HashMap::new();
         for named in MODELS {
             if let Some(node) = named.node {
-                outfits.insert(named.kind, engine.add_figure(&model.figure(|name| name == node).with_context(|| format!("outfit {node}"))?)?);
+                let figure = model.figure(|name| name == node).with_context(|| format!("outfit {node}"))?;
+                outfits.insert(named.kind, engine.add_figure(&figure)?);
+                let mut cut = Vec::new();
+                for piece in gibs::cut(&figure, &figures.rig) {
+                    cut.push(match piece {
+                        Some((mesh, joint, centre)) => Some(Piece { shape: engine.add_shape(&mesh)?, joint, centre }),
+                        None => None,
+                    });
+                }
+                pieces.insert(named.kind, cut);
             }
         }
         let mut weapons = HashMap::new();
@@ -289,12 +500,26 @@ impl Models {
         if hands.is_none() {
             log::warn!("the soldier's rig has no arms to draw the player's own by");
         }
-        Ok(People { figures, hands, outfits, weapons })
+        let joint_pieces = gibs::joint_pieces(&figures.rig);
+        let stumps = gibs::stumps(&figures.rig);
+        let bones = gibs::bones(&figures.rig);
+        let muzzles = (0..=u8::MAX)
+            .filter_map(|item| {
+                let node = crate::figures::weapon_of(item)?;
+                let joint = figures.rig.joint(&format!("muzzle_{}", &node["weapon_".len()..]))?;
+                Some((item, (joint, gibs::bound_at(&figures.rig.joints[joint].inverse_bind))))
+            })
+            .collect();
+        let carriage = crate::ragdoll::Carriage::of(&figures.rig);
+        if carriage.is_none() {
+            log::warn!("the soldier's rig lacks a joint a ragdoll needs: the dead lie in the crawl pose");
+        }
+        Ok(People { figures, hands, outfits, weapons, pieces, joint_pieces, stumps, bones, muzzles, carriage })
     }
 
     /// What kind `kind` is drawn as, if it has a model.
-    pub fn of(&self, kind: u8) -> Option<Parts> {
-        self.shapes.get(&kind).copied()
+    pub fn of(&self, kind: u8) -> Option<&Parts> {
+        self.shapes.get(&kind)
     }
 }
 
@@ -333,6 +558,62 @@ mod tests {
             let model = Model::read(&bytes).unwrap();
             assert!(model.shape(|_| true).unwrap().vertices.iter().any(|v| v.normal[3] == 127), "{}", named.file);
         }
+    }
+
+    #[test]
+    fn wheels_roll_on_their_sides_the_front_ones_steer_and_rotors_and_propellers_spin() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        let read = |file: &str| std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
+        let wheels = |spun: &[(&str, [f32; 3], Spin)]| -> Vec<(String, f32, f32)> {
+            spun.iter().filter_map(|&(name, _, spin)| match spin {
+                Spin::Wheel { side, steer, .. } => Some((name.to_owned(), side, steer)),
+                Spin::Rotor { .. } => None,
+            }).collect()
+        };
+        // A car: four wheels, the front pair steering the whole lock, on the side its name says.
+        let bytes = read("volvo_240");
+        let model = Model::read(&bytes).unwrap();
+        let car = wheels(&spinning(&model, KIND_VOLVO_240));
+        assert_eq!(car.len(), 4, "{car:?}");
+        for (name, side, steer) in &car {
+            assert_eq!(*side, if name.ends_with('L') { -1.0 } else { 1.0 }, "{name}");
+            assert!((*steer - if name.contains('F') { 1.0 } else { 0.0 }).abs() < 0.05, "{name} steers {steer}");
+        }
+        // An eight-wheeler's second axle steers less than its first, and its last two none.
+        let bytes = read("amv");
+        let model = Model::read(&bytes).unwrap();
+        let amv = wheels(&spinning(&model, KIND_AMV));
+        let steer = |wanted: &str| amv.iter().find(|(name, ..)| name == wanted).unwrap().2;
+        assert!(steer("wheel_FL") > 0.95 && steer("wheel_FL2") > 0.2 && steer("wheel_FL2") < 0.8, "{amv:?}");
+        assert!(amv.iter().filter(|(.., steer)| *steer == 0.0).count() >= 4, "{amv:?}");
+        // A tank's road wheels roll but none steer.
+        let bytes = read("tank");
+        let model = Model::read(&bytes).unwrap();
+        let tank = wheels(&spinning(&model, KIND_TANK));
+        assert!(tank.len() >= 8 && tank.iter().all(|(.., steer)| *steer == 0.0), "{tank:?}");
+        assert!(tank.iter().any(|(_, side, _)| *side < 0.0) && tank.iter().any(|(_, side, _)| *side > 0.0));
+        // A helicopter's rotor about y and its tail rotor about x, faster; a plane's propeller about z.
+        let bytes = read("heli");
+        let model = Model::read(&bytes).unwrap();
+        let rotors: Vec<Spin> = spinning(&model, KIND_HELI).into_iter().map(|(.., spin)| spin).collect();
+        assert!(rotors.contains(&Spin::Rotor { axis: 1, share: 1.0 }) && rotors.contains(&Spin::Rotor { axis: 0, share: TAIL_ROTOR }), "{rotors:?}");
+        let bytes = read("plane");
+        let model = Model::read(&bytes).unwrap();
+        assert_eq!(spinning(&model, KIND_PLANE).into_iter().map(|(.., spin)| spin).collect::<Vec<_>>(), [Spin::Rotor { axis: 2, share: 1.0 }]);
+    }
+
+    #[test]
+    fn a_hurt_cars_paint_dulls_and_a_wrecks_chars_even_one_modelled_in_its_own_colours() {
+        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, giant: None, spinners: Vec::new(), paints, gloss: Finish::GLOSS };
+        let car = parts(&[0xb3161c]);
+        assert_eq!(car.worn(1, None, false).paint, car.finish(1).paint);
+        let red = |finish: Finish| finish.paint.unwrap()[0];
+        let battered = car.worn(1, Some(&[255, 255, 200, 200, 0, 0, 0, 0, 0, 0, 0]), false);
+        assert!(red(battered) < red(car.finish(1)) && red(battered) > red(car.worn(1, None, true)), "dulled, not charred");
+        assert!(red(car.worn(1, None, true)) < 0.1 && car.worn(1, None, true).gloss == 0.0);
+        assert!(parts(&[]).worn(1, None, true).paint.is_some(), "a tank's wreck is charred too");
+        assert_eq!(parts(&[]).worn(1, None, false).paint, None);
+        assert_eq!((wheel_slot("wheel_RL"), wheel_slot("wheel_FL2"), wheel_slot("wheel_L_3")), (Some(2), None, None));
     }
 
     #[test]

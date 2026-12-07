@@ -1231,6 +1231,25 @@ impl Hurt {
         self.drawn.store(out.sink.corners(), std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Its windows and doors, in the order `shared::windows::openings_exact` places them.
+    pub fn openings(&self) -> &[Opening] {
+        &self.openings
+    }
+
+    /// Whether each of its openings still stands with the cells `removed` gone (`opening_stands`
+    /// for all of them at once).
+    pub fn openings_standing(&self, removed: &[usize]) -> Vec<bool> {
+        let count = self.shell.dims[0] * self.shell.dims[1] * self.shell.dims[2];
+        let mut gone = vec![false; count];
+        for &id in removed {
+            if id < count {
+                gone[id] = true;
+            }
+        }
+        let grid = Grid::new(&self.shell);
+        self.openings.iter().map(|o| stands(&grid, &gone, o)).collect()
+    }
+
     /// Whether opening `index` (in the order `shared::windows` places them) still stands with the cells
     /// `removed` gone, as `fracture` judges whether to draw its frame.
     pub fn opening_stands(&self, removed: &[usize], index: usize) -> bool {

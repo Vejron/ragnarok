@@ -7,7 +7,7 @@ use client_core::Client;
 use client_core::feedback::{Feedback, heartbeat};
 use shared::consts::{GHOST_BLOCK_NONE, PLAYER_MAX_HP};
 use shared::protocol::{DEATH_BLAST, DEATH_BODY, DEATH_OVERKILL, FLAG_DEAD, HIT_DEALT, HIT_KILL, Hit, Kill};
-use shared::quant::{from_cm_i16, from_mrad};
+use shared::quant::from_mrad;
 use shared::replicated::Replicated;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::f32::consts::TAU;
@@ -21,7 +21,7 @@ const OWN_BLOOD: f64 = 4.0;
 /// How long the dark takes to close in on the dead, and a ghost's veil to come and go, seconds.
 const WASH_IN: f32 = 0.8;
 /// The most stains kept: the oldest gives way.
-const STAINS: usize = 64;
+const STAINS: usize = 160;
 /// How long a stain is wet, and how long it lies before it is gone, seconds.
 const STAIN_WET: f64 = 25.0;
 const STAIN_LIFE: f64 = 120.0;
@@ -33,6 +33,9 @@ const DRIED: [u8; 4] = [0x3a, 0x12, 0x0c, 0xff];
 /// How high over a soldier's place their chest is, metres: where blood leaves one struck by
 /// something that did not say where.
 const CHEST: f64 = 0.3;
+
+/// The longest a dead body's pool waits for it to come to rest, seconds.
+const POOL_AFTER: f32 = 4.0;
 /// How many puffs of smoke a ghost gives off a second.
 const GHOST_PUFFS: f32 = 14.0;
 /// How strongly and for how long, seconds, the hands are shaken by the hardest hit taken, by a shot
@@ -66,6 +69,8 @@ pub struct Harm {
     sighted: HashSet<u32>,
     /// How those the server said were killed died (`DEATH_*`), until their bodies are seen dead.
     styles: HashMap<u32, u8>,
+    /// The dead whose pool is still to spread, once their body comes to rest, and seconds since they died.
+    pooling: HashMap<u32, f32>,
     stains: VecDeque<Stain>,
     wet: ShapeId,
     dried: ShapeId,
@@ -108,6 +113,7 @@ impl Harm {
             seen: HashMap::new(),
             sighted: HashSet::new(),
             styles: HashMap::new(),
+            pooling: HashMap::new(),
             stains: VecDeque::new(),
             wet: engine.add_shape(&blot(WET))?,
             dried: engine.add_shape(&blot(DRIED))?,
@@ -135,34 +141,46 @@ impl Harm {
         self.styles.insert(kill.victim, kill.style);
     }
 
-    fn stain(&mut self, position: [f64; 3], size: f32, turn: f32, now: f64) {
+    /// A stain of blood `size` metres across on the ground at `position`, turned `turn` radians,
+    /// laid at `now`, seconds.
+    pub fn stain(&mut self, position: [f64; 3], size: f32, turn: f32, now: f64) {
         if self.stains.len() == STAINS {
             self.stains.pop_front();
         }
         self.stains.push_back(Stain { position: [position[0], position[1] + STAIN_LIFT, position[2]], size, turn, born: now });
     }
 
-    /// A soldier in sight, each frame: `at` is where they are drawn from and `ground` the height
-    /// of the ground under them, metres. A hit they took since the last frame throws their blood
-    /// on the way it was going and stains the ground past them; dying leaves a pool, and more for
-    /// the deaths that tear a body apart.
-    pub fn soldier(&mut self, id: u32, entity: &Replicated, at: [f64; 3], ground: f64, now: f64, pool: &mut Pool) {
+    /// A soldier in sight, each frame of `seconds`: `at` is where they are drawn from, `wound` where
+    /// on their posed body their last hit was (`gibs::wound`), if the pose says, `still` whether
+    /// their body is at rest (a ragdoll still falling is not), and `ground` the height of the ground
+    /// under them, metres. A hit they took since the last frame throws their blood from the wound on
+    /// the way it was going and stains the ground past them; dying throws more for the deaths that
+    /// tear a body apart, and leaves a pool where the body comes to rest.
+    pub fn soldier(&mut self, id: u32, entity: &Replicated, (at, wound, still): ([f64; 3], Option<[f64; 3]>, bool), (ground, seconds): (f64, f32), now: f64, pool: &mut Pool) {
         let count = entity.struck.as_ref().map(|struck| struck.count);
         let dead = entity.flags.as_ref().is_some_and(|flags| flags.flags & FLAG_DEAD != 0);
         self.sighted.insert(id);
         let Some((had, was_dead)) = self.seen.insert(id, (count, dead)) else { return };
         if let Some(struck) = entity.struck.as_ref().filter(|_| count != had) {
             let along = onward(from_mrad(struck.yaw));
-            let offset = [struck.x, struck.y, struck.z].map(from_cm_i16);
-            let from = if offset == [0.0; 3] { [at[0], at[1] + CHEST, at[2]] } else { std::array::from_fn(|k| at[k] + f64::from(offset[k])) };
+            let from = wound.unwrap_or([at[0], at[1] + CHEST, at[2]]);
             let amount = f32::from(struck.amount) / 40.0;
             effects::blood(pool, from, along, amount, ground);
             let reach = f64::from(pool.roll(0.5, 1.4));
             self.stain([at[0] + f64::from(along[0]) * reach, ground, at[2] + f64::from(along[2]) * reach], pool.roll(0.12, 0.2) + 0.15 * amount.min(1.5), pool.roll(0.0, TAU), now);
         }
+        if !dead {
+            self.pooling.remove(&id);
+        } else if let Some(since) = self.pooling.get_mut(&id) {
+            *since += seconds;
+            if still || *since >= POOL_AFTER {
+                self.pooling.remove(&id);
+                self.stain([at[0], ground, at[2]], 0.55, pool.roll(0.0, TAU), now);
+            }
+        }
         if dead && !was_dead {
             let style = self.styles.remove(&id).unwrap_or(DEATH_BODY);
-            self.stain([at[0], ground, at[2]], 0.55, pool.roll(0.0, TAU), now);
+            self.pooling.insert(id, 0.0);
             if matches!(style, DEATH_BLAST | DEATH_OVERKILL) {
                 for _ in 0..3 {
                     let heading = pool.roll(0.0, TAU);
@@ -204,6 +222,7 @@ impl Harm {
     pub fn keep(&mut self) {
         let sighted = std::mem::take(&mut self.sighted);
         self.seen.retain(|id, _| sighted.contains(id));
+        self.pooling.retain(|id, _| sighted.contains(id));
     }
 
     /// The stains still lying at `now`, added to the frame's `bodies`.

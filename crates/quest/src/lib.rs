@@ -8,6 +8,10 @@
 
 pub mod figures;
 pub mod fire;
+pub mod flinch;
+pub mod gibs;
+pub mod ragdoll;
+pub mod hull;
 pub mod hands;
 pub mod harm;
 pub mod gpu;
@@ -15,7 +19,9 @@ pub mod models;
 pub mod sound;
 pub mod turret;
 pub mod spike;
+pub mod spin;
 pub mod warp;
+pub mod wear;
 pub mod world;
 pub mod xr;
 
@@ -48,14 +54,15 @@ fn sweep_asked() -> Option<spike::Sweeping> {
 /// The world `--world` pushed into the app's own directory, if `debug.ragnarok.world` asks for it,
 /// with where `debug.ragnarok.at` (`x,z`, metres) starts the player, whether `debug.ragnarok.still`
 /// fixes the view, the time of day `debug.ragnarok.time` (0 to 1 from midnight; noon without it), and
-/// the kinds `debug.ragnarok.compare` names (`ground`, `buildings`, `draped`, `water`, `trees`, and `patterns` for those on walls and roofs, with
+/// the kinds `debug.ragnarok.compare` names (`ground`, `buildings`, `draped`, `water`, `trees`, `patterns` for those on walls and roofs and the glass's mirror, `roads` for the asphalt and worn paths, `grass` for the strokes of grass, with
 /// commas between) to leave out every other second, and what `debug.ragnarok.budget` lets a frame cost
 /// on the GPU, milliseconds, before the eyes are drawn smaller. `debug.ragnarok.server` names a server
 /// to join as a soldier on foot (`host:port` a development server, a host name alone a server with
 /// a real certificate), and `debug.ragnarok.onestick` moves
 /// walking to the right stick and leaves the left unread. `debug.ragnarok.ride` has the app get
 /// into a vehicle and drive it by itself. `debug.ragnarok.samples` is the samples a pixel of the
-/// eyes is drawn with (4 without it), and `debug.ragnarok.subsampled` at 0 keeps the eyes' images whole.
+/// eyes is drawn with (the engine's two without it), and `debug.ragnarok.subsampled` at 1 asks for the eyes'
+/// images subsampled, which measured no faster.
 #[cfg(target_os = "android")]
 fn world_asked(app: &android_activity::AndroidApp) -> Option<world::Options> {
     if property(c"debug.ragnarok.world")? != "1" {
@@ -65,10 +72,10 @@ fn world_asked(app: &android_activity::AndroidApp) -> Option<world::Options> {
         let (x, z) = at.split_once(',')?;
         Some([x.parse().ok()?, z.parse().ok()?])
     });
-    Some(world::Options { dir: app.external_data_path()?.join("world"), at, still: property(c"debug.ragnarok.still").is_some_and(|still| still == "1"), time: property(c"debug.ragnarok.time").and_then(|time| time.parse().ok()).unwrap_or(0.5), compare: property(c"debug.ragnarok.compare").map_or([false; 6], |kinds| ["ground", "buildings", "draped", "water", "trees", "patterns"].map(|kind| kinds.split(',').any(|named| named == kind))), budget: property(c"debug.ragnarok.budget").and_then(|budget| budget.parse().ok()).unwrap_or(world::BUDGET), server: property(c"debug.ragnarok.server").filter(|server| server != "-").and_then(|server| match server.rsplit_once(':') {
+    Some(world::Options { dir: app.external_data_path()?.join("world"), at, still: property(c"debug.ragnarok.still").is_some_and(|still| still == "1"), time: property(c"debug.ragnarok.time").and_then(|time| time.parse().ok()).unwrap_or(0.5), compare: property(c"debug.ragnarok.compare").map_or([false; vkengine::engine::HIDDEN], |kinds| ["ground", "buildings", "draped", "water", "trees", "patterns", "roads", "grass"].map(|kind| kinds.split(',').any(|named| named == kind))), budget: property(c"debug.ragnarok.budget").and_then(|budget| budget.parse().ok()).unwrap_or(world::BUDGET), server: property(c"debug.ragnarok.server").filter(|server| server != "-").and_then(|server| match server.rsplit_once(':') {
         Some((host, port)) => Some(client_core::Server::Development(host.to_owned(), port.parse().ok()?)),
         None => Some(client_core::Server::Production(server)),
-    }), one_stick: property(c"debug.ragnarok.onestick").is_some_and(|one| one == "1"), ride: property(c"debug.ragnarok.ride").is_some_and(|ride| ride == "1"), samples: property(c"debug.ragnarok.samples").and_then(|samples| samples.parse().ok()).unwrap_or(4), subsampled: property(c"debug.ragnarok.subsampled").is_none_or(|subsampled| subsampled != "0") })
+    }), one_stick: property(c"debug.ragnarok.onestick").is_some_and(|one| one == "1"), ride: property(c"debug.ragnarok.ride").is_some_and(|ride| ride == "1"), samples: property(c"debug.ragnarok.samples").and_then(|samples| samples.parse().ok()).unwrap_or(vkengine::passes::SAMPLES.as_raw()), subsampled: property(c"debug.ragnarok.subsampled").is_some_and(|subsampled| subsampled == "1") })
 }
 
 /// Where the Android runtime starts the app: logs go to logcat under the tag `quest`, and the world or

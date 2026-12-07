@@ -8,12 +8,12 @@
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--server host:port] [--one-stick] [--ride] [--samples 4] [--no-subsampled]
+#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--server host:port] [--one-stick] [--ride] [--samples 4] [--subsampled]
 #                                   build, install, copy the world to the headset and fly through it,
 #                                   drawn by the engine; --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
 #                                   --time is the time of day, 0 to 1 from midnight (noon without it);
-#                                   --compare trees (or ground, buildings, draped, water, or patterns for
+#                                   --compare trees (or ground, buildings, draped, water, roads for the asphalt's look, grass for the strokes of grass, or patterns for
 #                                   those on walls and roofs, several with commas) leaves those out every other second, and the log says
 #                                   which a line is ("full" or "bare"), to measure what they cost;
 #                                   --budget is what a frame may cost on the GPU, ms, before the eyes
@@ -27,8 +27,8 @@
 #                                   --ride is for a headset on a desk: the app gets into the
 #                                   vehicle it lands beside and drives it itself;
 #                                   --samples is the samples a pixel of the eyes is drawn with (2 or 4,
-#                                   4 without it); --no-subsampled keeps the eyes' images whole where
-#                                   the runtime could keep them at the foveation's density
+#                                   2 without it); --subsampled asks the runtime to keep the eyes' images
+#                                   at the foveation's density (measured no faster, so off without it)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -61,8 +61,8 @@ BUDGET=9
 SERVER=-
 ONE_STICK=0
 RIDE=0
-SAMPLES=4
-SUBSAMPLED=1
+SAMPLES=2
+SUBSAMPLED=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) PROFILE=debug ;;
@@ -79,7 +79,7 @@ while [[ $# -gt 0 ]]; do
         --one-stick) ONE_STICK=1 ;;
         --ride) RIDE=1 ;;
         --samples) SAMPLES="$2"; shift ;;
-        --no-subsampled) SUBSAMPLED=0 ;;
+        --subsampled) SUBSAMPLED=1 ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
     esac
     shift

@@ -4,6 +4,7 @@
 
 use crate::arena::Vertex;
 use crate::light::Season;
+use crate::falling;
 use crate::engine::{self, Engine, GroveId, Kind, MeshData, MeshId, Role, WATER_DEPTH, mip_sizes};
 use anyhow::{Context, Result};
 use shared::consts::{CRATER_MAX_DEPTH, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE};
@@ -12,7 +13,8 @@ use shared::terrain::{Bowl, Dents, Patch};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use worldmesh::buildings::glass::PANE_VERTICES;
+use worldmesh::buildings::glass::{self as glazing, GLASS_RGBA, PANE_VERTICES};
+use worldmesh::buildings::openings::Opening;
 use worldmesh::buildings::facade::inside_of;
 use worldmesh::buildings::fracture::{Cells, Hurt, hurt};
 use worldmesh::buildings::{Bridge, Building, BuildingTile, LookRange, Mesh, building_mesh, building_styles, linear};
@@ -29,7 +31,18 @@ pub const TERRAIN_RADIUS: f64 = 1200.0;
 /// How near for its buildings.
 pub const BUILDINGS_RADIUS: f64 = 700.0;
 /// How near for its buildings whole, with their windows, trim and rooms; further off they are shells.
+/// The whole ones are made for a tile this near, and each `BLOCK` of them is seen in place of its
+/// shells while it is within `NEAR`.
 pub const WHOLE_RADIUS: f64 = 100.0;
+/// The side of the squares a tile's buildings are gathered into blocks by, metres, each building by the
+/// middle of its footprint. A block is seen whole or as shells as one.
+const BLOCK: f64 = 64.0;
+/// How near the nearest point of a block's square the eye must come for it to be seen whole, metres,
+/// and how much further it must go before it is seen as shells again, so a block on the line does not
+/// flicker. Whole tiles of buildings used to be seen whole out to some 350 m, and were seven tenths
+/// of a frame's triangles at Umeå's centre.
+const NEAR: f64 = 100.0;
+const NEAR_KEEP: f64 = 10.0;
 /// How near for its roads, car parks, rails and ski tracks; further off the ground is bare.
 pub const RIBBONS_RADIUS: f64 = 300.0;
 /// The largest gap between a ribbon's vertices, metres: four times the browser's, for a twelfth of the
@@ -51,11 +64,15 @@ const LOOK_ASPHALT: u8 = 2;
 const STEEL: u32 = 0x6d7a86;
 /// How much further a tile is kept than it is brought in at, metres, so one on the edge does not come and go.
 const KEEP: f64 = 60.0;
-/// Within these distances a tile's terrain is at level 0 and 1 of `TERRAIN_LOD_ERRORS`, metres; past
-/// them at level 2. A tile goes back to a coarser level `KEEP` further out. Much nearer than the
+/// Within these distances a tile's terrain is at level 0, 1 and 2 of `GROUND_ERRORS`, metres; past
+/// them at level 3. A tile goes back to a coarser level `KEEP` further out. Much nearer than the
 /// browser's 150 m and 320 m: the ground was over half the frame's triangles, and from standing height
 /// 15 cm of error 30 m off is under a pixel of the headset's.
-const LEVELS: [f64; 2] = [30.0, 120.0];
+const LEVELS: [f64; 3] = [30.0, 120.0, 480.0];
+/// The vertical error each level's terrain may have, metres: the browser's three, and a fourth past
+/// 480 m with the same error for its distance as the third has at 120 m, since binning every
+/// triangle costs the headset whatever its size on the screen.
+const GROUND_ERRORS: [f64; 4] = [TERRAIN_LOD_ERRORS[0], TERRAIN_LOD_ERRORS[1], TERRAIN_LOD_ERRORS[2], 2.0];
 /// The most tiles the worker is asked for at once: few, so that the nearest are always next.
 const ASKED: usize = 3;
 /// The most tiles' worth of finished work a frame copies to the GPU.
@@ -163,6 +180,8 @@ struct Job {
     lines: bool,
     /// The buildings to draw with their holes, each by its index in the tile.
     hurt: Vec<u32>,
+    /// What live blasts have just broken off its buildings, to be thrown.
+    throws: Vec<Throw>,
     /// What is gone from the tile as the job was asked.
     damage: Arc<Damage>,
     /// What craters had done to the world's ground by then.
@@ -172,14 +191,90 @@ struct Job {
 /// What the server has said is gone from a tile: what its trees and buildings are drawn without.
 #[derive(Clone, Debug, Default)]
 struct Damage {
-    /// The trees felled, by their index in the tile, and how far each has grown back (`GROWN_*`).
-    felled: BTreeMap<u32, u8>,
+    /// The trees felled, by their index in the tile.
+    felled: BTreeMap<u32, Felled>,
     /// The buildings that have come down, by their index in the tile.
     razed: BTreeSet<u32>,
     /// The cells blasted out of buildings that still stand (`shared::carve::Shell::index`).
     carved: BTreeMap<u32, BTreeSet<u32>>,
     /// The pieces of fences and walls that are broken (`shared::world::line_piece_index`).
     broken: BTreeSet<u32>,
+    /// The window panes broken by rounds and blasts: by building, the openings whose panes are
+    /// (`shared::windows::openings_exact`).
+    panes: BTreeMap<u32, BTreeSet<u32>>,
+    /// Of those, the panes whose wall was blasted from round them: drawn as nothing at all, teeth
+    /// and frame gone with the wall.
+    fallen: BTreeMap<u32, BTreeSet<u32>>,
+    /// What this player's own rounds have done to the cells of buildings that still stand, by
+    /// building, then cell (`shared::carve::Shell::index`), hit points: they are drawn chipped. The
+    /// server says nothing of it, and breaks a cell out once its health is gone (`carved`).
+    dents: BTreeMap<u32, BTreeMap<u32, f64>>,
+}
+
+/// The windows of a hurt building that its holes (`removed`, cells of `shell`) reach, each by its
+/// number among the building's openings, with whether its wall still stands round it: those within
+/// a cell of a hole break, and those whose wall is gone go with it (`Glazing.holed`). Doors have no
+/// glass.
+fn reached_panes(hurt: &Hurt, shell: &shared::carve::Shell, removed: &BTreeSet<u32>) -> Vec<(u32, bool)> {
+    if removed.is_empty() {
+        return Vec::new();
+    }
+    let standing = hurt.openings_standing(&removed.iter().map(|&cell| cell as usize).collect::<Vec<_>>());
+    let cell = f64::from(shell.cell);
+    let mut reached = Vec::new();
+    for (opening, (o, &stands)) in hurt.openings().iter().zip(&standing).enumerate() {
+        if o.door {
+            continue;
+        }
+        // The cells round the pane, one more each way, metres to cells.
+        let range = |a: usize| {
+            let (low, high) = o.corners.iter().fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p[a]), high.max(p[a])));
+            let of = |v: f64| ((v * 100.0 - f64::from(shell.origin[a])) / cell).floor() as i64;
+            (of(low) - 1).max(0)..=(of(high) + 1).min(shell.dims[a] as i64 - 1)
+        };
+        let near = !stands || range(1).flat_map(|y| range(2).flat_map(move |z| range(0).map(move |x| [x, y, z]))).any(|[x, y, z]| removed.contains(&shell.index(x as usize, y as usize, z as usize)));
+        if near {
+            reached.push((opening as u32, stands));
+        }
+    }
+    reached
+}
+
+impl Damage {
+    /// Whether building `index` is drawn by itself, out of the tile's own mesh: it has holes, or
+    /// chips where this player's rounds struck it.
+    fn apart(&self, index: u32) -> bool {
+        self.carved.contains_key(&index) || self.dents.contains_key(&index)
+    }
+
+    /// The buildings drawn by themselves.
+    fn hurt(&self) -> BTreeSet<u32> {
+        self.carved.keys().chain(self.dents.keys()).copied().collect()
+    }
+}
+
+/// A tree the server has felled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Felled {
+    /// How far it has grown back (`GROWN_*`).
+    stage: u8,
+    /// The way it fell, radians (the server's `yaw`).
+    heading: f32,
+    /// How big it was when it fell, a share of the whole tree: less for a young one felled again.
+    size: f32,
+    /// How far along its fall its foot was thrown, metres.
+    thrown: f32,
+    /// Whether its log is drawn lying in its tile's grove. Not while it falls by itself
+    /// (`falling::Falls`).
+    lying: bool,
+}
+
+/// What the worker made of a tile's trees: its groves, each of one shape, the trees that are to fall
+/// by themselves (each with its shape, standing as it was), and the logs that lie in the groves.
+struct Trees {
+    groves: Vec<(u8, Vec<engine::Tree>)>,
+    falling: Vec<(u32, u8, engine::Tree)>,
+    lying: BTreeSet<u32>,
 }
 
 /// What the worker made.
@@ -188,19 +283,154 @@ struct Prepared {
     terrain: Option<(usize, MeshData)>,
     /// The ground texture's levels, one after another.
     ground: Option<Vec<u8>>,
-    /// The buildings as shells and whole, each if it was asked for: `None` inside for a tile with
-    /// nothing to draw.
-    shells: Option<Option<MeshData>>,
-    whole: Option<Option<(MeshData, Option<MeshData>)>>,
+    /// The buildings as shells and whole, each if it was asked for, by block; the whole ones with each
+    /// building's block, and the tile's file they were made from.
+    shells: Option<Vec<(Block, MeshData)>>,
+    whole: Option<(Vec<WholeBlock>, Vec<Block>, Arc<Tile>)>,
     /// The same for what is draped on the ground and for the water.
     ribbons: Option<Option<MeshData>>,
     water: Option<Option<MeshData>>,
     /// Its trees in groves, each of one kind (`TREE_*`).
-    trees: Option<Vec<(u8, Vec<engine::Tree>)>>,
-    /// Each building asked for with its holes: `None` for one that came to nothing.
-    hurt: Vec<(u32, Option<MeshData>)>,
+    trees: Option<Trees>,
+    /// Each building asked for with its holes, and the heap of what it lost at its foot: `None` for
+    /// one that came to nothing. With them the panes its holes reach (`reached_panes`).
+    hurt: Vec<Redrawn>,
+    /// What live blasts broke off its buildings, to be thrown, by building.
+    blasted: Vec<(u32, crate::debris::Blasted)>,
     /// Its fences, walls and power lines: what is solid of them, and their wires and netting.
     lines: Option<[Option<MeshData>; 2]>,
+    /// What was gone from the tile, and what craters had done to the ground, as it was made.
+    damage: Arc<Damage>,
+    dents: Arc<Dents>,
+}
+
+/// A hurt building as the worker made it again: its index in the tile, its mesh, the heap at its
+/// foot, and the panes its holes reach, each with whether its wall stands.
+type Redrawn = (u32, Option<MeshData>, Option<MeshData>, Vec<(u32, bool)>);
+
+/// The most cells in one piece a blast throws out, and in one section that falls whole.
+const THROWN_CELLS: usize = 14;
+const FALLEN_CELLS: usize = 108;
+/// Seconds from a live blast to its rubble being heaped: about as long as what fell takes to land.
+const RUBBLE_DELAY: f32 = 1.1;
+
+/// What a blast just broke off a building, to be thrown: its cells `blasted` and those that `fell`,
+/// and where it burst, metres in the world.
+#[derive(Clone, Debug)]
+struct Throw {
+    index: u32,
+    blasted: Vec<u32>,
+    fell: Vec<u32>,
+    point: [f64; 3],
+}
+
+/// The way a piece of cells `group` that lost its hold leans: toward the cells gone from round it
+/// (within three cells), which held it, as a unit step on the ground. `None` when they are gone
+/// from all round it or from nowhere (`leanOf`).
+fn lean_of(shell: &shared::carve::Shell, group: &[u32], removed: &BTreeSet<u32>) -> Option<[f32; 2]> {
+    const REACH: f64 = 3.0;
+    let own: BTreeSet<u32> = group.iter().copied().collect();
+    let coords: Vec<[f64; 3]> = group.iter().map(|&cell| shell.coords(cell).map(|k| k as f64)).collect();
+    let (mut low, mut high) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for c in &coords {
+        for a in 0..3 {
+            low[a] = low[a].min(c[a]);
+            high[a] = high[a].max(c[a]);
+        }
+    }
+    let (cx, cz) = (coords.iter().map(|c| c[0]).sum::<f64>() / coords.len() as f64, coords.iter().map(|c| c[2]).sum::<f64>() / coords.len() as f64);
+    let (mut sx, mut sz) = (0.0, 0.0);
+    for &cell in removed.iter().filter(|cell| !own.contains(cell)) {
+        let c = shell.coords(cell).map(|k| k as f64);
+        if (0..3).any(|a| c[a] < low[a] - REACH || c[a] > high[a] + REACH) {
+            continue;
+        }
+        sx += c[0] - cx;
+        sz += c[2] - cz;
+    }
+    let length = f64::hypot(sx, sz);
+    (length >= 1e-3).then(|| [(sx / length) as f32, (sz / length) as f32])
+}
+
+/// A block of a tile's buildings: which `BLOCK` square of the tile, counted from its corner.
+type Block = (i32, i32);
+
+/// The square of a tile a place in it falls in, the place about the tile's corner, metres.
+fn block_at(x: f64, z: f64) -> Block {
+    ((x / BLOCK).floor() as i32, (z / BLOCK).floor() as i32)
+}
+
+/// One block of a tile's buildings whole, and their windows' panes.
+struct WholeBlock {
+    block: Block,
+    mesh: MeshData,
+    panes: Vec<Pane>,
+}
+
+/// A window's pane of glass, which breaks by itself.
+#[derive(Clone, Debug)]
+struct Pane {
+    /// Its building's index in the tile, and its window's among the building's openings.
+    building: u32,
+    opening: u32,
+    /// Its window, metres in the world.
+    frame: Opening,
+    /// Its sheet whole: two triangles, about the tile's corner, as the mesh has them.
+    sheet: [Vertex; 6],
+}
+
+/// The panes of one block as a mesh about the tile's `corner` (metres in the world): each whole one
+/// its sheet, each broken (`Damage::panes`) the teeth left in its frame, clear and unlit, and none of
+/// one gone with its wall (`Damage::fallen`). `None` when there is nothing to draw.
+fn glazed(panes: &[Pane], damage: Option<&Damage>, corner: [f64; 2]) -> Option<MeshData> {
+    let mut vertices = Vec::with_capacity(panes.len() * 6);
+    let clear = [packed_channel(GLASS_RGBA[0] as f32), packed_channel(GLASS_RGBA[1] as f32), packed_channel(GLASS_RGBA[2] as f32), (GLASS_RGBA[3] * 255.0).round() as u8];
+    let has = |of: fn(&Damage) -> &BTreeMap<u32, BTreeSet<u32>>, pane: &Pane| damage.and_then(|damage| of(damage).get(&pane.building)).is_some_and(|openings| openings.contains(&pane.opening));
+    for pane in panes {
+        if has(|damage| &damage.fallen, pane) {
+            continue;
+        }
+        if !has(|damage| &damage.panes, pane) {
+            vertices.extend_from_slice(&pane.sheet);
+            continue;
+        }
+        let normal = packed_normal(&pane.frame.normal.map(|k| k as f32));
+        for tooth in glazing::teeth_of(&pane.frame) {
+            for p in tooth {
+                vertices.push(Vertex { position: [(p[0] - corner[0]) as f32, p[1] as f32, (p[2] - corner[1]) as f32], normal: [normal[0], normal[1], normal[2], 0], colour: clear, extra: [0; 4] });
+            }
+        }
+    }
+    if vertices.is_empty() {
+        return None;
+    }
+    let (centre, radius) = ball(&vertices);
+    Some(MeshData { indices: (0..vertices.len() as u32).collect(), vertices, centre, radius })
+}
+
+/// Splits a mesh into one for each block its triangles fall in, by `block_of` a triangle's corners.
+fn by_block(vertices: &[Vertex], indices: &[u32], block_of: impl Fn([u32; 3]) -> Block) -> Vec<(Block, MeshData)> {
+    // Each block's vertices, indices, and what each of the whole mesh's vertices is numbered there.
+    type Part = (Vec<Vertex>, Vec<u32>, HashMap<u32, u32>);
+    let mut blocks: BTreeMap<Block, Part> = BTreeMap::new();
+    for triangle in indices.chunks_exact(3) {
+        let corners = [triangle[0], triangle[1], triangle[2]];
+        let (vertices_of, indices_of, renumbered) = blocks.entry(block_of(corners)).or_default();
+        for corner in corners {
+            let at = *renumbered.entry(corner).or_insert_with(|| {
+                vertices_of.push(vertices[corner as usize]);
+                vertices_of.len() as u32 - 1
+            });
+            indices_of.push(at);
+        }
+    }
+    blocks
+        .into_iter()
+        .map(|(block, (vertices, indices, _))| {
+            let (centre, radius) = ball(&vertices);
+            (block, MeshData { vertices, indices, centre, radius })
+        })
+        .collect()
 }
 
 /// A float normal as the arena stores it.
@@ -260,7 +490,7 @@ fn local(positions: &[f32], corner: [f64; 2]) -> impl Iterator<Item = [f32; 3]> 
 fn terrain_of(grid: &Grid, corner: [f64; 2], heights: &[f32], level: usize) -> MeshData {
     let ground = terrain::Ground { x0: corner[0], z0: corner[1], cell: grid.cell, side: grid.side, heights };
     let errors = terrain::terrain_errors(&ground);
-    let mesh = terrain::terrain_mesh(&ground, TERRAIN_LOD_ERRORS[level], &errors);
+    let mesh = terrain::terrain_mesh(&ground, GROUND_ERRORS[level], &errors);
     let vertices: Vec<Vertex> = local(&mesh.positions, corner).zip(mesh.normals.chunks_exact(3)).map(|(position, n)| Vertex { position, normal: packed_normal(n), colour: [255; 4], extra: [0; 4] }).collect();
     let (centre, radius) = ball(&vertices);
     MeshData { vertices, indices: mesh.indices, centre, radius }
@@ -326,44 +556,79 @@ impl Houses {
         }
     }
 
+    /// The block each building is in, by the middle of its footprint.
+    fn blocks(&self, corner: [f64; 2]) -> Vec<Block> {
+        self.buildings
+            .iter()
+            .map(|building| {
+                let corners = building.footprint.len().max(1) as f64;
+                let [x, z] = building.footprint.iter().fold([0.0, 0.0], |sum, p| [sum[0] + p[0], sum[1] + p[1]]);
+                block_at(x / corners - corner[0], z / corners - corner[1])
+            })
+            .collect()
+    }
+
     /// The buildings and bridges whole, as `worldmesh` draws them: walls with the windows cut, trim,
-    /// doors and the rooms inside. `None` for a tile with nothing to draw.
-    /// Those in `gone` are left out, and their windows' glass with them.
-    fn whole(&self, corner: [f64; 2], salt: i32, gone: &[bool], winter: bool) -> Option<(MeshData, Option<MeshData>)> {
-        let mesh = building_mesh(&self.tile(), salt, gone, winter)?;
-        // The windows' glass: of each pane's vertices the first six are its sheet, two triangles; the
-        // rest are for the shards of a broken one. A vertex's alpha is how solid the sheet is, and its
-        // normal's fourth byte the lamp behind it, in hundredths.
-        let glass = mesh.glass.as_ref().map(|glass| {
-            let stands = |pane: usize| !glass.panes.get(pane * 2).is_some_and(|&building| gone.get(building as usize).copied().unwrap_or(false));
-            let sheet = |values: &[f32], each: usize| -> Vec<Vec<f32>> { values.chunks_exact(each * PANE_VERTICES).enumerate().filter(|&(pane, _)| stands(pane)).flat_map(|(_, pane)| pane.chunks_exact(each).take(6).map(<[f32]>::to_vec).collect::<Vec<_>>()).collect() };
-            let vertices: Vec<Vertex> = local(&sheet(&glass.positions, 3).concat(), corner)
-                .zip(sheet(&glass.normals, 3))
-                .zip(sheet(&glass.colors, 4))
-                .zip(sheet(&glass.custom, 4))
-                .map(|(((position, n), c), custom)| {
-                    let [x, y, z, _] = packed_normal(&n);
-                    Vertex { position, normal: [x, y, z, (custom[0] * 100.0).round().clamp(0.0, 127.0) as i8], colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), (c[3].clamp(0.0, 1.0) * 255.0).round() as u8], extra: [0; 4] }
-                })
-                .collect();
-            let (centre, radius) = ball(&vertices);
-            MeshData { indices: (0..vertices.len() as u32).collect(), vertices, centre, radius }
-        });
-        let glass = glass.filter(|glass| !glass.indices.is_empty());
+    /// doors and the rooms inside, a mesh and its glass for each block. A triangle that is no
+    /// building's (a bridge's) goes by where its first corner is.
+    /// Those in `gone` are left out; the glass of those `razed` goes with them, and the glass of those
+    /// drawn by themselves, hurt, stays with the tile.
+    #[allow(clippy::too_many_arguments)]
+    fn whole(&self, corner: [f64; 2], salt: i32, gone: &[bool], razed: &BTreeSet<u32>, winter: bool, blocks: &[Block]) -> Vec<WholeBlock> {
+        let Some(mesh) = building_mesh(&self.tile(), salt, gone, winter) else { return Vec::new() };
         let vertices: Vec<Vertex> = local(&mesh.positions, corner)
             .zip(mesh.normals.chunks_exact(3))
             .zip(mesh.colors.chunks_exact(3))
             .zip(mesh.custom.chunks_exact(4).zip(mesh.uvs.chunks_exact(2)))
             .map(|(((position, n), c), (custom, ends))| walled(position, packed_normal(n), c, custom, ends))
             .collect();
-        let (centre, radius) = ball(&vertices);
-        Some((MeshData { vertices, indices: mesh.indices, centre, radius }, glass))
+        let mut owner: Vec<Option<Block>> = vec![None; vertices.len()];
+        for (building, range) in mesh.ranges.chunks_exact(2).enumerate() {
+            for vertex in owner.iter_mut().skip(range[0] as usize).take(range[1] as usize) {
+                *vertex = blocks.get(building).copied();
+            }
+        }
+        let place = |vertex: u32| {
+            let at = vertices[vertex as usize].position;
+            owner[vertex as usize].unwrap_or_else(|| block_at(f64::from(at[0]), f64::from(at[2])))
+        };
+        let mut made: Vec<WholeBlock> = by_block(&vertices, &mesh.indices, |corners| place(corners[0])).into_iter().map(|(block, mesh)| WholeBlock { block, mesh, panes: Vec::new() }).collect();
+        // The windows' panes: of each pane's vertices the first six are its sheet, two triangles; the
+        // rest are for the teeth of a broken one, which are made from its window when it breaks. A
+        // vertex's alpha is how solid the sheet is, and its normal's fourth byte the lamp behind it,
+        // in hundredths. `panes` pairs each with its building.
+        if let Some(glass) = &mesh.glass {
+            for (pane, frame) in glass.frames.iter().enumerate() {
+                let (Some(&building), Some(&opening)) = (glass.panes.get(pane * 2), glass.panes.get(pane * 2 + 1)) else { continue };
+                if razed.contains(&building) {
+                    continue;
+                }
+                let sheet = std::array::from_fn(|k| {
+                    let v = pane * PANE_VERTICES + k;
+                    let [x, y, z, _] = packed_normal(&glass.normals[v * 3..v * 3 + 3]);
+                    let (c, lamp) = (&glass.colors[v * 4..v * 4 + 4], glass.custom[v * 4]);
+                    Vertex {
+                        position: [(f64::from(glass.positions[v * 3]) - corner[0]) as f32, glass.positions[v * 3 + 1], (f64::from(glass.positions[v * 3 + 2]) - corner[1]) as f32],
+                        normal: [x, y, z, (lamp * 100.0).round().clamp(0.0, 127.0) as i8],
+                        colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), (c[3].clamp(0.0, 1.0) * 255.0).round() as u8],
+                        extra: [0; 4],
+                    }
+                });
+                let block = blocks.get(building as usize).copied().unwrap_or_default();
+                let pane = Pane { building, opening, frame: *frame, sheet };
+                match made.iter_mut().find(|made| made.block == block) {
+                    Some(made) => made.panes.push(pane),
+                    None => made.push(WholeBlock { block, mesh: MeshData::default(), panes: vec![pane] }),
+                }
+            }
+        }
+        made
     }
 
     /// Building `index` as what a blast's holes are cut into: its own walls and roof, what stands in
     /// its rooms, and its cells, furnished as the server furnishes them. `None` for a building with
     /// no look of its own or too big to be cut into cells, which is drawn whole whatever hits it.
-    fn hurt(&self, tile: &Tile, index: usize) -> Option<Hurt> {
+    fn hurt(&self, tile: &Tile, index: usize) -> Option<(Hurt, shared::carve::Shell)> {
         let range = self.buildings.get(index)?.look.as_ref()?;
         let look = Mesh { vertices: &self.look_vertices, triangles: &self.look_triangles };
         let inside = inside_of(&look, range);
@@ -376,15 +641,70 @@ impl Houses {
         shell.furnish(&collided);
         let flags = |flags: &[bool]| flags.iter().map(|&flag| u8::from(flag)).collect();
         let cells = Cells { origin: shell.origin, dims: shell.dims, solid: flags(shell.solid_flags()), roof: flags(shell.roof_flags()) };
-        Some(hurt(&look, range, inside, cells))
+        Some((hurt(&look, range, inside, cells), shell))
+    }
+
+    /// The rubble of building `index`'s cells in `removed` heaped round its foot on `ground`, about
+    /// the tile's `corner`: `None` when none of them held anything.
+    #[allow(clippy::too_many_arguments)]
+    fn heap(&self, shell: &shared::carve::Shell, index: usize, removed: &BTreeSet<u32>, ground: &relief::Ground, corner: [f64; 2], salt: i32, winter: bool) -> Option<MeshData> {
+        let &(wall, roof, _) = building_styles(&self.tile(), salt, winter).get(index)?;
+        let cells: Vec<u32> = removed.iter().copied().filter(|&cell| shell.is_solid(cell)).collect();
+        if cells.is_empty() {
+            return None;
+        }
+        let centres: Vec<[f64; 3]> = cells.iter().map(|&cell| shell.centre(cell).map(|cm| f64::from(cm) / 100.0)).collect();
+        let roofs: Vec<bool> = cells.iter().map(|&cell| shell.is_roof(cell)).collect();
+        let soup = worldmesh::buildings::rubble::heap(&centres, &roofs, |x, z| relief::height_in(ground, x, z), linear(wall).map(|k| k as f32), linear(roof).map(|k| k as f32));
+        let points: Vec<[f32; 3]> = local(&soup.positions, corner).collect();
+        Some(crate::debris::faceted(&points, &soup.colours))
+    }
+
+    /// What a live blast broke off building `index`: its cells `blasted` and those that `fell`, cut
+    /// into pieces, each with the ground under it, and the sections that fell cut out of its look to
+    /// fall whole. `removed` is every cell gone from it, these with them.
+    #[allow(clippy::too_many_arguments)]
+    fn broken(&self, hurt: &Hurt, shell: &shared::carve::Shell, index: usize, throw: &Throw, removed: &BTreeSet<u32>, ground: &relief::Ground, salt: i32, winter: bool) -> Option<crate::debris::Blasted> {
+        let &(wall, roof, style) = building_styles(&self.tile(), salt, winter).get(index)?;
+        let (wall, roof) = (linear(wall), linear(roof));
+        let pieces = |cells: &[u32], most: usize, falls: bool| -> Vec<crate::debris::Broken> {
+            let solid: Vec<u32> = cells.iter().copied().filter(|&cell| shell.is_solid(cell)).collect();
+            shell
+                .clusters(&solid, most)
+                .into_iter()
+                .map(|group| {
+                    let centres: Vec<[f64; 3]> = group.iter().map(|&cell| shell.centre(cell).map(|cm| f64::from(cm) / 100.0)).collect();
+                    let pivot: [f64; 3] = std::array::from_fn(|k| centres.iter().map(|c| c[k]).sum::<f64>() / centres.len() as f64);
+                    let roof_cells: Vec<[f64; 3]> = group.iter().zip(&centres).filter(|&(&cell, _)| shell.is_roof(cell)).map(|(_, &centre)| centre).collect();
+                    let section = falls.then(|| {
+                        let cells: Vec<usize> = group.iter().map(|&cell| cell as usize).collect();
+                        let soup = hurt.chunk(&cells, pivot, wall, roof, &style);
+                        let points: Vec<[f32; 3]> = soup.positions.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect();
+                        (crate::debris::faceted(&points, &soup.colors), Arc::new(crate::debris::Reach::of(&points)))
+                    });
+                    crate::debris::Broken {
+                        pivot,
+                        ground: relief::height_in(ground, pivot[0], pivot[2]),
+                        cells: group.len(),
+                        roofs: roof_cells.len(),
+                        lean: if falls { lean_of(shell, &group, removed) } else { None },
+                        section: section.filter(|(mesh, _)| !mesh.indices.is_empty()),
+                        roof_cells,
+                    }
+                })
+                .collect()
+        };
+        let plated = matches!(style.roof, worldmesh::buildings::surface::TILES | worldmesh::buildings::surface::SHINGLES);
+        Some(crate::debris::Blasted { point: throw.point, wall: wall.map(|k| k as f32), roof: roof.map(|k| k as f32), plated, blasted: pieces(&throw.blasted, THROWN_CELLS, false), fell: pieces(&throw.fell, FALLEN_CELLS, true) })
     }
 
     /// Building `index` as it stands with the cells `removed` gone: the holes cut into its own walls
     /// and roof, ragged and sooted, with the rooms behind them. `None` when nothing of it is left.
-    fn fractured(&self, hurt: &Hurt, index: usize, removed: &BTreeSet<u32>, corner: [f64; 2], salt: i32, winter: bool) -> Option<MeshData> {
+    #[allow(clippy::too_many_arguments)]
+    fn fractured(&self, hurt: &Hurt, index: usize, removed: &BTreeSet<u32>, dents: &[(usize, f64)], corner: [f64; 2], salt: i32, winter: bool) -> Option<MeshData> {
         let &(wall, roof, style) = building_styles(&self.tile(), salt, winter).get(index)?;
         let removed: Vec<usize> = removed.iter().map(|&cell| cell as usize).collect();
-        let soup = hurt.fracture(&removed, &[], linear(wall), linear(roof), &style);
+        let soup = hurt.fracture(&removed, dents, linear(wall), linear(roof), &style);
         let places: Vec<[f32; 3]> = local(&soup.positions, corner).collect();
         let mut vertices = Vec::with_capacity(places.len());
         for (triangle, (corners, colours)) in places.chunks_exact(3).zip(soup.colors.chunks_exact(9)).enumerate() {
@@ -409,18 +729,21 @@ impl Houses {
 
     /// The buildings and bridges as shells: each one's own walls and roof in its two colours and
     /// nothing else, a tenth of the triangles. What they are seen as from afar, and what casts their
-    /// shadows. `None` for a tile with nothing to draw.
+    /// shadows. A mesh for each block, a building's by `blocks` and a bridge's triangle by where it is.
     /// Those in `razed` have come down, and are left out.
-    fn shells(&self, corner: [f64; 2], salt: i32, razed: &BTreeSet<u32>, winter: bool) -> Option<MeshData> {
+    fn shells(&self, corner: [f64; 2], salt: i32, razed: &BTreeSet<u32>, winter: bool, blocks: &[Block]) -> Vec<(Block, MeshData)> {
         let styles = building_styles(&self.tile(), salt, winter);
-        let mut vertices = Vec::new();
-        let mut faces = |mesh: (&[f32], &[u32]), first: u32, count: u32, colour: u32| {
+        let mut by: BTreeMap<Block, Vec<Vertex>> = BTreeMap::new();
+        let mut faces = |mesh: (&[f32], &[u32]), first: u32, count: u32, colour: u32, (block, turned): (Option<Block>, bool)| {
             let colour = [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8, 255];
             for triangle in mesh.1.chunks_exact(3).skip(first as usize).take(count as usize) {
-                let corners: [[f32; 3]; 3] = std::array::from_fn(|k| {
+                let mut corners: [[f32; 3]; 3] = std::array::from_fn(|k| {
                     let at = triangle[k] as usize * 3;
                     [(f64::from(mesh.0[at]) - corner[0]) as f32, mesh.0[at + 1], (f64::from(mesh.0[at + 2]) - corner[1]) as f32]
                 });
+                if turned {
+                    corners.swap(1, 2);
+                }
                 let (u, v): ([f32; 3], [f32; 3]) = (std::array::from_fn(|k| corners[1][k] - corners[0][k]), std::array::from_fn(|k| corners[2][k] - corners[0][k]));
                 let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
                 let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
@@ -428,7 +751,8 @@ impl Houses {
                     continue;
                 }
                 let normal = packed_normal(&n.map(|c| c / length));
-                vertices.extend(corners.map(|position| Vertex { position, normal, colour, extra: [0; 4] }));
+                let block = block.unwrap_or_else(|| block_at(f64::from(corners[0][0]), f64::from(corners[0][2])));
+                by.entry(block).or_default().extend(corners.map(|position| Vertex { position, normal, colour, extra: [0; 4] }));
             }
         };
         let collision = (&self.collision_vertices[..], &self.collision_triangles[..]);
@@ -441,18 +765,55 @@ impl Houses {
                 Some(range) => (look, range.first, range.walls, range.roof),
                 None => (collision, building.first, building.walls, building.roof),
             };
-            faces(mesh, first, walls, wall);
-            faces(mesh, first + walls, roofs, roof);
+            let block = blocks.get(index).copied();
+            // The world file's triangles need not face out (its collision mesh cares not which way a
+            // face looks), but drawn with their backs culled a building wound inside out is an open
+            // box seen from above: one is turned out whole.
+            let turned = inside_out(mesh, first, walls + roofs);
+            faces(mesh, first, walls, wall, (block, turned));
+            faces(mesh, first + walls, roofs, roof, (block, turned));
         }
         for bridge in &self.bridges {
-            faces(collision, bridge.first, bridge.steel, STEEL);
+            faces(collision, bridge.first, bridge.steel, STEEL, (None, false));
         }
-        if vertices.is_empty() {
-            return None;
-        }
-        let (centre, radius) = ball(&vertices);
-        Some(MeshData { indices: (0..vertices.len() as u32).collect(), vertices, centre, radius })
+        by.into_iter()
+            .map(|(block, vertices)| {
+                let (centre, radius) = ball(&vertices);
+                (block, MeshData { indices: (0..vertices.len() as u32).collect(), vertices, centre, radius })
+            })
+            .collect()
     }
+}
+
+/// Whether the `count` triangles of `mesh` from `first`, a building's walls and roof, are wound to
+/// face into it: the volume they enclose over the lowest point of them is less than none. A shell has
+/// no floor, but a floor flat at that height would enclose none, so leaving it out changes nothing.
+fn inside_out(mesh: (&[f32], &[u32]), first: u32, count: u32) -> bool {
+    let triangles = || mesh.1.chunks_exact(3).skip(first as usize).take(count as usize);
+    let point = |index: u32| -> [f64; 3] {
+        let at = index as usize * 3;
+        [f64::from(mesh.0[at]), f64::from(mesh.0[at + 1]), f64::from(mesh.0[at + 2])]
+    };
+    let (mut sum, mut low, mut corners) = ([0.0; 3], f64::MAX, 0.0);
+    for &index in triangles().flatten() {
+        let p = point(index);
+        for k in 0..3 {
+            sum[k] += p[k];
+        }
+        low = low.min(p[1]);
+        corners += 1.0;
+    }
+    if corners == 0.0 {
+        return false;
+    }
+    let base = [sum[0] / corners, low, sum[2] / corners];
+    let volume: f64 = triangles()
+        .map(|triangle| {
+            let [a, b, c] = [0, 1, 2].map(|k| point(triangle[k]).iter().zip(&base).map(|(p, o)| p - o).collect::<Vec<f64>>());
+            a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+        })
+        .sum();
+    volume < 0.0
 }
 
 /// The texels of a tile's ground texture to a metre: half the browser's four, for a quarter of the
@@ -884,15 +1245,19 @@ fn tree_chance(x: i32, z: i32) -> [f32; 2] {
 
 /// A tile's trees and rocks in groves: those of one shape in one `GROVE` square of the tile, each
 /// turned about its trunk and tinted by its place.
-/// A tree in `felled` is left out while it lies as a log, and stands small while it grows back.
-fn groves_of(corner: [f64; 2], tile: &Tile, felled: &BTreeMap<u32, u8>) -> Vec<(u8, Vec<engine::Tree>)> {
+/// A tree in `felled` lies as a log (or is handed back standing to fall by itself), and stands
+/// small while it grows back.
+fn groves_of(corner: [f64; 2], tile: &Tile, felled: &BTreeMap<u32, Felled>) -> Trees {
     let mut groves: HashMap<(u8, i32, i32), Vec<engine::Tree>> = HashMap::new();
+    let (mut falling, mut lying) = (Vec::new(), BTreeSet::new());
     for (index, tree) in tile.trees.iter().enumerate() {
-        let grown = match felled.get(&(index as u32)) {
-            None | Some(&GROWN_WHOLE) => 1.0,
-            Some(&GROWN_YOUNG) => TREE_YOUNG_SCALE,
-            Some(&GROWN_SAPLING) => TREE_SAPLING_SCALE,
-            Some(_) => continue,
+        let index = index as u32;
+        let fell = felled.get(&index);
+        let grown = match fell.map(|fell| fell.stage) {
+            None | Some(GROWN_WHOLE) => 1.0,
+            Some(GROWN_YOUNG) => TREE_YOUNG_SCALE,
+            Some(GROWN_SAPLING) => TREE_SAPLING_SCALE,
+            Some(_) => fell.map_or(1.0, |fell| fell.size),
         };
         let [x, z] = metres(&[tree.x, tree.z]);
         let square = |v: f64, from: f64| ((v - from) / GROVE).floor() as i32;
@@ -902,18 +1267,32 @@ fn groves_of(corner: [f64; 2], tile: &Tile, felled: &BTreeMap<u32, u8>) -> Vec<(
         let [carving, sink] = tree_chance(tree.z, tree.x);
         let rock = matches!(tree.kind, TREE_ROCK_BOULDER | TREE_ROCK_SLAB);
         let sunk = if rock { (sink - 0.3) * 0.15 * tree.height as f32 / 100.0 } else { 0.0 };
-        groves.entry((crate::trees::shape_of(tree.kind, carving), square(x, corner[0]), square(z, corner[1]))).or_default().push(engine::Tree {
+        let shape = crate::trees::shape_of(tree.kind, carving);
+        let mut drawn = engine::Tree {
             position: [x as f32, tree.base as f32 / 100.0 - sunk, z as f32],
             turn_cos: cos,
             crown: tree.crown as f32 / 100.0 * grown,
             height: tree.height as f32 / 100.0 * grown,
             tint: tint * 2.0 - 1.0,
             turn_sin: sin,
-        });
+            ..engine::Tree::default()
+        };
+        if let Some(fell) = fell.filter(|fell| !matches!(fell.stage, GROWN_WHOLE | GROWN_YOUNG | GROWN_SAPLING)) {
+            if !fell.lying {
+                falling.push((index, shape, drawn));
+                continue;
+            }
+            // A log lies where it landed, thrown or not, over on its crown.
+            let (dx, dz) = (-fell.heading.sin(), -fell.heading.cos());
+            drawn.position = [drawn.position[0] + dx * fell.thrown, drawn.position[1], drawn.position[2] + dz * fell.thrown];
+            drawn.lean = engine::Tree::leant(fell.heading, crate::falling::LANDED);
+            lying.insert(index);
+        }
+        groves.entry((shape, square(x, corner[0]), square(z, corner[1]))).or_default().push(drawn);
     }
     let mut groves: Vec<_> = groves.into_iter().collect();
     groves.sort_by_key(|&(key, _)| key);
-    groves.into_iter().map(|((kind, _, _), trees)| (kind, trees)).collect()
+    Trees { groves: groves.into_iter().map(|((kind, _, _), trees)| (kind, trees)).collect(), falling, lying }
 }
 
 /// The worker: reads tiles, keeps those round the one it is working on, and makes what is asked.
@@ -924,7 +1303,7 @@ struct Worker {
     held: HashMap<(u16, u16), Arc<Loaded>>,
     /// The buildings blasts have cut into, by tile and index, each as its holes are cut into it;
     /// `None` for one that cannot be cut.
-    hurts: HashMap<(u16, u16, u32), Option<Hurt>>,
+    hurts: HashMap<(u16, u16, u32), Option<(Hurt, shared::carve::Shell)>>,
 }
 
 impl Worker {
@@ -950,6 +1329,7 @@ impl Worker {
         self.held.retain(|&(col, row), _| col.abs_diff(key.0) <= 6 && row.abs_diff(key.1) <= 6);
         self.hurts.retain(|&(col, row, _), _| col.abs_diff(key.0) <= 6 && row.abs_diff(key.1) <= 6);
         let loaded = self.load(key)?.context("a tile the manifest does not list")?;
+        let damage = job.damage.clone();
         let corner = grid.corner(key.0, key.1);
         // Where craters have been, the tile is made from its ground as they left it.
         let loaded = match job.dents.ground(key.0, key.1, &grid.patch(key.0, key.1), &loaded.tile.ground, (CRATER_MAX_DEPTH * 100.0) as i32) {
@@ -980,31 +1360,48 @@ impl Worker {
         let water = job.water.then(|| water_of(&grid, corner, &loaded, &around));
         // The salt the browser picks a tile's colours with (`tileSalt`), so both clients paint a house alike.
         let salt = i32::from(key.0) * 31 + i32::from(key.1) * 17;
-        let damage = &job.damage;
+        let damage = &damage;
         let houses = (job.shells || job.whole || !job.hurt.is_empty()).then(|| Houses::of(&loaded.tile));
-        let shells = houses.as_ref().filter(|_| job.shells).map(|houses| houses.shells(corner, salt, &damage.razed, grid.winter));
+        let blocks = houses.as_ref().map(|houses| houses.blocks(corner)).unwrap_or_default();
+        let shells = houses.as_ref().filter(|_| job.shells).map(|houses| houses.shells(corner, salt, &damage.razed, grid.winter, &blocks));
         // A building with holes in it is drawn by itself, so the tile's mesh is made without it.
         if let Some(houses) = &houses {
-            for &index in damage.carved.keys() {
+            for &index in damage.carved.keys().chain(damage.dents.keys()) {
                 self.hurts.entry((key.0, key.1, index)).or_insert_with(|| houses.hurt(&loaded.tile, index as usize));
             }
         }
-        let apart = |index: u32| damage.razed.contains(&index) || (damage.carved.contains_key(&index) && self.hurts.get(&(key.0, key.1, index)).is_some_and(Option::is_some));
+        let apart = |index: u32| damage.razed.contains(&index) || (damage.apart(index) && self.hurts.get(&(key.0, key.1, index)).is_some_and(Option::is_some));
+        let own = relief::Ground { x0: corner[0], z0: corner[1], cell: grid.cell, side: grid.side, heights: &loaded.heights };
         let whole = houses.as_ref().filter(|_| job.whole).map(|houses| {
             let gone: Vec<bool> = (0..houses.buildings.len() as u32).map(apart).collect();
-            houses.whole(corner, salt, &gone, grid.winter)
+            (houses.whole(corner, salt, &gone, &damage.razed, grid.winter, &blocks), blocks.clone(), loaded.tile.clone())
         });
         let hurt = houses.as_ref().map_or_else(Vec::new, |houses| {
+            let none = BTreeSet::new();
             let drawn = |index: u32| {
-                let removed = damage.carved.get(&index).filter(|_| !damage.razed.contains(&index))?;
-                let hurt = self.hurts.get(&(key.0, key.1, index))?.as_ref()?;
-                houses.fractured(hurt, index as usize, removed, corner, salt, grid.winter)
+                if damage.razed.contains(&index) || !damage.apart(index) {
+                    return None;
+                }
+                let removed = damage.carved.get(&index).unwrap_or(&none);
+                let dents: Vec<(usize, f64)> = damage.dents.get(&index).into_iter().flatten().map(|(&cell, &hp)| (cell as usize, hp)).collect();
+                let (hurt, shell) = self.hurts.get(&(key.0, key.1, index))?.as_ref()?;
+                Some((houses.fractured(hurt, index as usize, removed, &dents, corner, salt, grid.winter), houses.heap(shell, index as usize, removed, &own, corner, salt, grid.winter), reached_panes(hurt, shell, removed)))
             };
-            job.hurt.iter().map(|&index| (index, drawn(index))).collect()
+            job.hurt.iter().map(|&index| drawn(index).map_or((index, None, None, Vec::new()), |(mesh, heap, panes)| (index, mesh, heap, panes))).collect()
+        });
+        let blasted = houses.as_ref().map_or_else(Vec::new, |houses| {
+            job.throws
+                .iter()
+                .filter_map(|throw| {
+                    let removed = damage.carved.get(&throw.index)?;
+                    let (hurt, shell) = self.hurts.get(&(key.0, key.1, throw.index))?.as_ref()?;
+                    Some((throw.index, houses.broken(hurt, shell, throw.index as usize, throw, removed, &own, salt, grid.winter)?))
+                })
+                .collect()
         });
         let trees = job.trees.then(|| groves_of(corner, &loaded.tile, &damage.felled));
         let lines = job.lines.then(|| lines_of(&grid, corner, &loaded, &damage.broken));
-        Ok(Prepared { key, terrain, ground, shells, whole, ribbons, water, trees, hurt, lines })
+        Ok(Prepared { key, terrain, ground, shells, whole, ribbons, water, trees, hurt, blasted, lines, damage: job.damage, dents: job.dents })
     }
 }
 
@@ -1018,22 +1415,45 @@ fn rmp_decode(bytes: &[u8]) -> Result<Tile> {
 struct Drawn {
     terrain: Option<(usize, MeshId)>,
     layer: Option<u32>,
-    /// The buildings as shells and whole; `Some(None)` for a tile whose buildings were made and came
-    /// to nothing. The shells always cast the shadows, and are seen while the whole ones are not there.
-    shells: Option<Option<MeshId>>,
-    whole: Option<Option<MeshId>>,
-    /// The glass of the whole buildings' windows.
-    glass: Option<MeshId>,
+    /// The buildings as shells and whole, by block; empty for a tile whose buildings were made and came
+    /// to nothing. The shells always cast the shadows, and are seen where their block is not seen
+    /// whole (`Streamer::blocks`).
+    shells: Option<Vec<(Block, MeshId)>>,
+    whole: Option<Vec<HeldBlock>>,
+    /// The block each building is in, with the whole ones, and the tile's file they were made from:
+    /// where a round struck a wall is found in it.
+    block_of: Vec<Block>,
+    file: Option<Arc<Tile>>,
     /// What is draped on its ground, and its water, likewise.
     ribbons: Option<Option<MeshId>>,
     water: Option<Option<MeshId>>,
     trees: Option<Vec<GroveId>>,
     /// The buildings with holes in them, each drawn by itself beside the whole ones.
     hurt: HashMap<u32, MeshId>,
+    /// The heap of what each of them lost, and the seconds until it is shown: what fell is still
+    /// falling until then.
+    heaps: HashMap<u32, (MeshId, f32)>,
     /// Its fences, walls and power lines: the solid of them, and their wires and netting.
     lines: Option<[Option<MeshId>; 2]>,
     /// What has been hit since it was drawn, and is to be made again.
     stale: Stale,
+}
+
+/// One block of a tile's buildings whole in the engine.
+struct HeldBlock {
+    block: Block,
+    mesh: Option<MeshId>,
+    glass: Option<MeshId>,
+    /// Its windows' panes, of which `glass` is drawn, made again when one breaks.
+    panes: Vec<Pane>,
+    /// Whether it is seen whole now, in place of its shells.
+    near: bool,
+}
+
+impl HeldBlock {
+    fn meshes(&self) -> impl Iterator<Item = MeshId> {
+        self.mesh.into_iter().chain(self.glass)
+    }
 }
 
 /// What of a drawn tile no longer shows what is gone from it.
@@ -1062,7 +1482,40 @@ pub struct Streamer {
     damage: HashMap<(u16, u16), Arc<Damage>>,
     /// What craters have done to the ground.
     dents: Arc<Dents>,
+    /// The trees falling now, and those felled to fall, by tile and number, with how hard each was
+    /// hit, whose trees the worker has still to hand back.
+    falls: falling::Falls,
+    felling: HashMap<(u16, u16, u32), f32>,
+    /// What has been heard of the trees since `advance` was last called.
+    heard: Vec<falling::Noise>,
+    /// The pieces of buildings thrown and falling, and those smouldering.
+    debris: crate::debris::Debris,
+    /// What live blasts broke off buildings, by tile, for the worker to cut into pieces.
+    throws: HashMap<(u16, u16), Vec<Throw>>,
+    /// Everything was forgotten: the pieces are let go at the next `advance`.
+    forgotten: bool,
+    /// Glass heard breaking since `advance` was last called: where, and how many panes at once.
+    shattered: Vec<([f64; 3], usize)>,
 }
+
+/// What is heard of the world breaking in a frame.
+#[derive(Debug, Default)]
+pub struct Heard {
+    /// Trees struck, splitting and landing.
+    pub trees: Vec<falling::Noise>,
+    /// Pieces of buildings landing.
+    pub landed: Vec<crate::debris::Landed>,
+    /// Window panes breaking: where, metres in the world, and how many at once.
+    pub glass: Vec<([f64; 3], usize)>,
+}
+
+/// A blast throws glass from this many of the panes it breaks at most, the nearest; the rest
+/// break quietly. And at most this many shards from one blast (`glazing.ts`).
+const LOUD_PANES: usize = 6;
+const SHARDS_PER_BLAST: usize = 40;
+
+/// A pane of a drawn tile: the tile, its block among the tile's whole ones, and the pane in it.
+type PaneAt = ((u16, u16), usize, usize);
 
 impl Streamer {
     /// Starts the worker for the world `manifest` describes, its files read through `source`.
@@ -1081,7 +1534,7 @@ impl Streamer {
                 }
             })
             .expect("a thread for the tiles");
-        Self { grid, tiles: manifest.tiles.clone(), jobs, done, asked: HashSet::new(), drawn: HashMap::new(), damage: HashMap::new(), dents: Arc::default() }
+        Self { grid, tiles: manifest.tiles.clone(), jobs, done, asked: HashSet::new(), drawn: HashMap::new(), damage: HashMap::new(), dents: Arc::default(), falls: falling::Falls::default(), felling: HashMap::new(), heard: Vec::new(), debris: crate::debris::Debris::default(), throws: HashMap::new(), forgotten: false, shattered: Vec::new() }
     }
 
     /// What is gone from tile `(col, row)`, to be changed, and what is drawn of the tile, to be marked.
@@ -1089,18 +1542,79 @@ impl Streamer {
         (Arc::make_mut(self.damage.entry((col, row)).or_default()), self.drawn.get_mut(&(col, row)).map(|drawn| &mut drawn.stale))
     }
 
-    /// Tree `index` of tile `(col, row)` has been felled, or has grown back to `stage` (`GROWN_*`):
-    /// it is drawn so from the next time the worker has made the tile's trees.
-    pub fn fell(&mut self, col: u16, row: u16, index: u32, stage: u8) {
+    /// Tree `index` of tile `(col, row)` has been felled toward `heading` (radians, the server's
+    /// `yaw`) as hard as `force` (0 to 1), or has grown back to `stage` (`GROWN_*`): it is drawn so
+    /// from the next time the worker has made the tile's trees. One felled where it is seen falls
+    /// first if `fall`; otherwise it lies at once, as for a joiner's catch-up.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fell(&mut self, col: u16, row: u16, index: u32, stage: u8, heading: f32, force: f32, fall: bool) {
+        let fall = fall && self.drawn.get(&(col, row)).is_some_and(|drawn| drawn.trees.is_some());
+        for falling in self.falls.falls.iter_mut().filter(|falling| falling.tile == (col, row) && falling.index == index) {
+            falling.gone = true;
+        }
         let (damage, stale) = self.hit(col, row);
-        if stage == GROWN_WHOLE {
-            damage.felled.remove(&index);
-        } else {
-            damage.felled.insert(index, stage);
+        let was = damage.felled.get(&index).copied();
+        match stage {
+            GROWN_WHOLE => {
+                damage.felled.remove(&index);
+            }
+            GROWN_SAPLING | GROWN_YOUNG => {
+                damage.felled.insert(index, Felled { stage, ..was.unwrap_or(Felled { stage, heading, size: 1.0, thrown: 0.0, lying: true }) });
+            }
+            // Already down; but a young tree growing back can be felled again, and lies young.
+            _ if was.is_some_and(|was| was.stage != GROWN_YOUNG) => return,
+            _ => {
+                let size = if was.is_some() { TREE_YOUNG_SCALE } else { 1.0 };
+                damage.felled.insert(index, Felled { stage, heading, size, thrown: 0.0, lying: !fall });
+            }
         }
         if let Some(stale) = stale {
             stale.trees = true;
         }
+        if fall && stage != GROWN_WHOLE && stage != GROWN_YOUNG && stage != GROWN_SAPLING {
+            self.felling.insert((col, row, index), force);
+        }
+    }
+
+    /// What is breaking goes on, `seconds` later, seen from `eye` (metres in the world): falling trees
+    /// come further down, and one that has landed is drawn lying in its tile's grove from then on;
+    /// pieces of buildings fly, land and sink, and the heaps of what fell show once it has landed.
+    /// Returns what is heard of it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the engine has no room for a tree.
+    pub fn advance(&mut self, engine: &mut Engine, seconds: f32, eye: [f64; 3]) -> Result<Heard> {
+        if std::mem::take(&mut self.forgotten) {
+            self.debris.forget(engine);
+        }
+        let pieces = self.debris.advance(engine, seconds, eye);
+        for tile in self.drawn.values_mut() {
+            for (heap, wait) in tile.heaps.values_mut().filter(|(_, wait)| *wait > 0.0) {
+                *wait -= seconds;
+                if *wait <= 0.0 {
+                    engine.set_role(*heap, Role::BOTH);
+                }
+            }
+        }
+        // A tree whose tile is no longer drawn is let go.
+        for fall in &mut self.falls.falls {
+            fall.gone |= self.drawn.get(&fall.tile).is_none_or(|drawn| drawn.trees.is_none());
+        }
+        let mut heard = std::mem::take(&mut self.heard);
+        heard.extend(self.falls.advance(engine, seconds)?);
+        let landed: Vec<((u16, u16), u32, f32)> = self.falls.falls.iter().filter(|fall| fall.landed()).map(|fall| (fall.tile, fall.index, fall.thrown())).collect();
+        for ((col, row), index, thrown) in landed {
+            let (damage, stale) = self.hit(col, row);
+            if let Some(felled) = damage.felled.get_mut(&index).filter(|felled| !felled.lying) {
+                felled.lying = true;
+                felled.thrown = thrown;
+                if let Some(stale) = stale {
+                    stale.trees = true;
+                }
+            }
+        }
+        Ok(Heard { trees: heard, landed: pieces, glass: std::mem::take(&mut self.shattered) })
     }
 
     /// Piece `index` (`shared::world::line_piece_index`) of the fences and walls of tile
@@ -1123,17 +1637,211 @@ impl Streamer {
         }
     }
 
-    /// A blast took `cells` out of building `index` of tile `(col, row)`, on top of those already
-    /// gone: it is drawn with the holes they leave.
-    pub fn carve(&mut self, col: u16, row: u16, index: u32, cells: impl IntoIterator<Item = u32>) {
+    /// A blast took the cells `blasted` out of building `index` of tile `(col, row)` and left those
+    /// that `fell` with nothing to hold them, on top of those already gone: it is drawn with the
+    /// holes they leave. With the `point` it burst at (metres in the world), it is happening now and
+    /// in sight: what it broke is thrown and falls, and the building smoulders.
+    pub fn carve(&mut self, col: u16, row: u16, index: u32, blasted: &[u32], fell: &[u32], point: Option<[f64; 3]>) {
+        let near = self.drawn.get(&(col, row)).is_some_and(|drawn| drawn.whole.is_some());
         let (damage, stale) = self.hit(col, row);
-        let first = !damage.carved.contains_key(&index);
-        damage.carved.entry(index).or_default().extend(cells);
+        let first = !damage.apart(index);
+        let gone = damage.carved.entry(index).or_default();
+        // Only what was not gone already is thrown.
+        let fresh = |cells: &[u32]| cells.iter().copied().filter(|cell| !gone.contains(cell)).collect::<Vec<u32>>();
+        let throw = point.filter(|_| near).map(|point| Throw { index, blasted: fresh(blasted), fell: fresh(fell), point });
+        gone.extend(blasted.iter().chain(fell).copied());
+        // A chipped cell that is gone is no longer chipped.
+        if let Some(dents) = damage.dents.get_mut(&index) {
+            dents.retain(|cell, _| !blasted.contains(cell) && !fell.contains(cell));
+        }
         if let Some(stale) = stale {
-            // The first hole takes the building out of the tile's own mesh.
+            // The first hole or chip takes the building out of the tile's own mesh.
             stale.whole |= first;
             stale.hurt.insert(index);
         }
+        if let Some(throw) = throw.filter(|throw| !throw.blasted.is_empty() || !throw.fell.is_empty()) {
+            self.throws.entry((col, row)).or_default().push(throw);
+        }
+    }
+
+    /// A round of `damage` (hit points) from this player ended at `at` (metres in the world). If it
+    /// struck a building drawn whole, the piece of wall or roof it struck is drawn chipped by all it
+    /// has taken, until the server breaks it out (`carve`). Only the player's own rounds do this,
+    /// and only here, as the browser's `WorldView.chipped` has it.
+    pub fn chipped(&mut self, at: [f64; 3], damage: f64) {
+        /// How far round a building's box a round may end and still have struck it, metres.
+        const MARGIN: f64 = 1.6;
+        let grid = self.grid;
+        let [col, row] = [at[0], at[2]].map(|v| ((v + grid.half) / grid.size).floor());
+        if col < 0.0 || row < 0.0 {
+            return;
+        }
+        let key = (col as u16, row as u16);
+        let Some(file) = self.drawn.get(&key).and_then(|drawn| drawn.file.clone()) else { return };
+        let none = Damage::default();
+        let gone = self.damage.get(&key).map_or(&none, |damage| &**damage);
+        let centimetres = at.map(|metres| (metres * 100.0).round() as i32);
+        let mut best: Option<(f64, u32, u32)> = None;
+        for (index, building) in file.buildings.iter().enumerate() {
+            let index = index as u32;
+            let (low, high) = building.footprint.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(low, high), p| ([0, 1].map(|k| low[k].min(f64::from(p[k]) / 100.0)), [0, 1].map(|k| high[k].max(f64::from(p[k]) / 100.0))));
+            let (base, top) = (f64::from(building.base) / 100.0, f64::from(building.base + building.height) / 100.0);
+            if gone.razed.contains(&index) || at[0] < low[0] - MARGIN || at[0] > high[0] + MARGIN || at[2] < low[1] - MARGIN || at[2] > high[1] + MARGIN || at[1] < base - MARGIN || at[1] > top + MARGIN {
+                continue;
+            }
+            let Some(shell) = shared::carve::Shell::from_cells(&building.cells) else { continue };
+            let removed = gone.carved.get(&index);
+            let Some(cell) = shared::carve::nearest_standing(shell.origin, shell.dims, centimetres, |id| shell.is_solid(id) && !removed.is_some_and(|removed| removed.contains(&id))) else { continue };
+            let centre = shell.centre(cell);
+            let distance = (0..3).map(|k| (f64::from(centre[k]) / 100.0 - at[k]).powi(2)).sum::<f64>();
+            if best.is_none_or(|(nearest, _, _)| distance < nearest) {
+                best = Some((distance, index, cell));
+            }
+        }
+        let Some((_, index, cell)) = best else { return };
+        let (damage_done, stale) = self.hit(key.0, key.1);
+        let first = !damage_done.apart(index);
+        *damage_done.dents.entry(index).or_default().entry(cell).or_default() += damage;
+        if let Some(stale) = stale {
+            stale.whole |= first;
+            stale.hurt.insert(index);
+        }
+    }
+
+    /// Building `index` of tile `(col, row)` is hurt to `stage` (0 to `DAMAGE_STAGES`), with the mark
+    /// of a blast at `mark` (metres in the world) if one left one: one about to come down smoulders
+    /// from there.
+    pub fn damaged(&mut self, stage: u8, mark: Option<[f64; 3]>) {
+        if let Some(mark) = mark.filter(|_| stage >= shared::consts::DAMAGE_STAGES) {
+            self.debris.smoulder(mark);
+        }
+    }
+
+    /// A round ended at `at` (metres in the world), fired from `from`: if that is on a window of a
+    /// building drawn whole, true, and if its pane was whole it breaks and its glass flies on the
+    /// way the round went, to land on `ground` under it (the height of the ground or the floor under a
+    /// place, metres). A round into a window is not a round into the wall: nothing else marks it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the engine has no room for the glass.
+    pub fn glass_struck(&mut self, engine: &mut Engine, at: [f64; 3], from: Option<[f64; 3]>, ground: impl Fn([f64; 3]) -> f64) -> Result<bool> {
+        let mut found: Option<(PaneAt, f64)> = None;
+        for (&key, tile) in &self.drawn {
+            for (block, held) in tile.whole.iter().flatten().enumerate() {
+                for (index, pane) in held.panes.iter().enumerate() {
+                    if !glazing::pane_struck(&pane.frame, at) {
+                        continue;
+                    }
+                    let c = glazing::pane_centre(&pane.frame);
+                    let d = (0..3).map(|k| (c[k] - at[k]).powi(2)).sum::<f64>();
+                    if found.is_none_or(|(_, best)| d < best) {
+                        found = Some(((key, block, index), d));
+                    }
+                }
+            }
+        }
+        let Some((pane, _)) = found else { return Ok(false) };
+        if self.shatter(pane) {
+            self.glazed(engine, &[pane])?;
+            self.thrown(engine, pane, from, &ground)?;
+            self.shattered.push((at, 1));
+        }
+        Ok(true)
+    }
+
+    /// A blast of `radius` (metres) at `at` (metres in the world) breaks the panes near it
+    /// (`pane_blasted`), throwing glass from the nearest few to land on `ground` under them.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the engine has no room for the glass.
+    pub fn glass_blast(&mut self, engine: &mut Engine, at: [f64; 3], radius: f64, ground: impl Fn([f64; 3]) -> f64) -> Result<()> {
+        let mut hit: Vec<(PaneAt, f64)> = Vec::new();
+        for (&key, tile) in &self.drawn {
+            let broken = self.damage.get(&key).map(|damage| &damage.panes);
+            for (block, held) in tile.whole.iter().flatten().enumerate() {
+                for (index, pane) in held.panes.iter().enumerate() {
+                    if broken.and_then(|broken| broken.get(&pane.building)).is_some_and(|openings| openings.contains(&pane.opening)) || !glazing::pane_blasted(&pane.frame, at, radius) {
+                        continue;
+                    }
+                    let c = glazing::pane_centre(&pane.frame);
+                    hit.push(((key, block, index), (0..3).map(|k| (c[k] - at[k]).powi(2)).sum::<f64>()));
+                }
+            }
+        }
+        hit.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let mut thrown = 0;
+        let mut broke = Vec::with_capacity(hit.len());
+        for (rank, &(pane, _)) in hit.iter().enumerate() {
+            if !self.shatter(pane) {
+                continue;
+            }
+            broke.push(pane);
+            if rank < LOUD_PANES && thrown < SHARDS_PER_BLAST {
+                thrown += crate::debris::SHARDS_PER_PANE;
+                self.thrown(engine, pane, Some(at), &ground)?;
+            }
+        }
+        if let Some(&first) = broke.first() {
+            let centre = self.pane(first).map_or(at, |pane| glazing::pane_centre(&pane.frame));
+            self.shattered.push((centre, broke.len()));
+        }
+        broke.sort_unstable();
+        broke.dedup_by_key(|&mut (key, block, _)| (key, block));
+        self.glazed(engine, &broke)
+    }
+
+    /// The middle of the pane nearest `at` (metres in the world) of the buildings drawn whole, if
+    /// one is within `reach` metres: something to aim at.
+    pub fn pane_near(&self, at: [f64; 3], reach: f64) -> Option<[f64; 3]> {
+        let panes = self.drawn.values().flat_map(|tile| tile.whole.iter().flatten()).flat_map(|held| &held.panes);
+        let distance = |c: [f64; 3]| (0..3).map(|k| (c[k] - at[k]).powi(2)).sum::<f64>().sqrt();
+        panes.map(|pane| glazing::pane_centre(&pane.frame)).filter(|&c| distance(c) <= reach).min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
+    }
+
+    /// The pane at `at`, if its tile is still drawn as it was.
+    fn pane(&self, (key, block, index): PaneAt) -> Option<&Pane> {
+        self.drawn.get(&key)?.whole.as_ref()?.get(block)?.panes.get(index)
+    }
+
+    /// Breaks the pane at `at` for good: true if it was whole.
+    fn shatter(&mut self, at: PaneAt) -> bool {
+        let Some(pane) = self.pane(at) else { return false };
+        let (building, opening) = (pane.building, pane.opening);
+        Arc::make_mut(self.damage.entry(at.0).or_default()).panes.entry(building).or_default().insert(opening)
+    }
+
+    /// Draws again the glass of the blocks the panes `at` are in, with their broken panes broken.
+    fn glazed(&mut self, engine: &mut Engine, at: &[PaneAt]) -> Result<()> {
+        let hidden = Role { eyes: false, shadow: false };
+        for &(key, block, _) in at {
+            let corner = self.grid.corner(key.0, key.1);
+            let damage = self.damage.get(&key).map(|damage| &**damage);
+            let Some(held) = self.drawn.get_mut(&key).and_then(|tile| tile.whole.as_mut()).and_then(|whole| whole.get_mut(block)) else { continue };
+            if let Some(old) = held.glass.take() {
+                engine.remove(old);
+            }
+            held.glass = glazed(&held.panes, damage, corner).map(|glass| engine.add(Kind::Glass, if held.near { Role::EYES } else { hidden }, &glass, [corner[0], 0.0, corner[1]])).transpose()?;
+        }
+        Ok(())
+    }
+
+    /// Throws the glass of the pane `at` out of its frame: in through the window when `from` (metres
+    /// in the world) is outside, out when it is inside or not known.
+    fn thrown(&mut self, engine: &mut Engine, at: PaneAt, from: Option<[f64; 3]>, ground: &impl Fn([f64; 3]) -> f64) -> Result<()> {
+        let Some(pane) = self.pane(at) else { return Ok(()) };
+        let (frame, c) = (pane.frame, glazing::pane_centre(&pane.frame));
+        let n = frame.normal;
+        let towards = if from.is_some_and(|from| (0..3).map(|k| (from[k] - c[k]) * n[k]).sum::<f64>() > 0.0) { -1.0 } else { 1.0 };
+        let shards: Vec<([f64; 3], f32)> = glazing::glass_shards(&frame, crate::debris::SHARDS_PER_PANE).into_iter().map(|(at, size)| (at, size as f32)).collect();
+        let under = ground([c[0] + n[0] * towards * 0.6, c[1], c[2] + n[2] * towards * 0.6]);
+        self.debris.shatter(engine, &shards, n.map(|k| k as f32), towards as f32, under)
+    }
+
+    /// The pieces of buildings to draw this frame, as bodies.
+    pub fn bodies(&self, out: &mut Vec<engine::Body>) {
+        self.debris.bodies(out);
     }
 
     /// A blast has just dug `bowl` into the ground: the tiles it reaches are drawn with it.
@@ -1164,6 +1872,13 @@ impl Streamer {
 
     /// Forgets everything said to be gone, for a new session whose server will say it all again.
     pub fn forget(&mut self) {
+        for fall in &mut self.falls.falls {
+            fall.gone = true;
+        }
+        self.felling.clear();
+        self.throws.clear();
+        self.shattered.clear();
+        self.forgotten = true;
         if !self.dents.is_empty() {
             self.dents = Arc::default();
             for drawn in self.drawn.values_mut() {
@@ -1172,9 +1887,14 @@ impl Streamer {
         }
         for (key, damage) in self.damage.drain() {
             if let Some(drawn) = self.drawn.get_mut(&key) {
-                drawn.stale = Stale { ground: drawn.stale.ground, trees: !damage.felled.is_empty(), shells: !damage.razed.is_empty(), whole: !damage.razed.is_empty() || !damage.carved.is_empty(), lines: !damage.broken.is_empty(), hurt: BTreeSet::new() };
+                drawn.stale = Stale { ground: drawn.stale.ground, trees: !damage.felled.is_empty(), shells: !damage.razed.is_empty(), whole: !damage.razed.is_empty() || !damage.carved.is_empty() || !damage.dents.is_empty() || !damage.panes.is_empty(), lines: !damage.broken.is_empty(), hurt: BTreeSet::new() };
             }
         }
+    }
+
+    /// How many trees are falling now.
+    pub fn falling(&self) -> usize {
+        self.falls.falls.len()
     }
 
     /// The tiles the worker is making now.
@@ -1207,23 +1927,17 @@ impl Streamer {
         self.drawn.retain(|&(col, row), tile| {
             let distance = grid.distance(col, row, x, z);
             if distance > WHOLE_RADIUS + KEEP
-                && let Some(whole) = tile.whole.take().flatten()
+                && let Some(whole) = tile.whole.take()
             {
-                engine.remove(whole);
-                if let Some(glass) = tile.glass.take() {
-                    engine.remove(glass);
-                }
-                for (_, hurt) in tile.hurt.drain() {
-                    engine.remove(hurt);
-                }
-                if let Some(Some(shells)) = tile.shells {
-                    engine.set_role(shells, Role::BOTH);
+                tile.file = None;
+                for mesh in whole.iter().flat_map(HeldBlock::meshes).chain(tile.hurt.drain().map(|(_, hurt)| hurt)).chain(tile.heaps.drain().map(|(_, (heap, _))| heap)) {
+                    engine.remove(mesh);
                 }
             }
-            if distance > BUILDINGS_RADIUS + KEEP
-                && let Some(Some(shells)) = tile.shells.take()
-            {
-                engine.remove(shells);
+            if distance > BUILDINGS_RADIUS + KEEP {
+                for (_, shells) in tile.shells.take().into_iter().flatten() {
+                    engine.remove(shells);
+                }
             }
             if distance > RIBBONS_RADIUS + KEEP
                 && let Some(Some(ribbons)) = tile.ribbons.take()
@@ -1248,7 +1962,8 @@ impl Streamer {
             if distance <= TERRAIN_RADIUS + KEEP {
                 return true;
             }
-            for mesh in tile.terrain.take().map(|(_, mesh)| mesh).into_iter().chain(tile.shells.take().flatten()).chain(tile.whole.take().flatten()).chain(tile.glass.take()).chain(tile.ribbons.take().flatten()).chain(tile.water.take().flatten()).chain(tile.hurt.drain().map(|(_, hurt)| hurt)) {
+            let blocks: Vec<MeshId> = tile.shells.take().into_iter().flatten().map(|(_, mesh)| mesh).chain(tile.whole.take().into_iter().flatten().flat_map(|held| held.meshes().collect::<Vec<_>>())).collect();
+            for mesh in tile.terrain.take().map(|(_, mesh)| mesh).into_iter().chain(blocks).chain(tile.ribbons.take().flatten()).chain(tile.water.take().flatten()).chain(tile.hurt.drain().map(|(_, hurt)| hurt)).chain(tile.heaps.drain().map(|(_, (heap, _))| heap)) {
                 engine.remove(mesh);
             }
             if let Some(layer) = tile.layer.take() {
@@ -1256,6 +1971,9 @@ impl Streamer {
             }
             false
         });
+
+        self.near(x, z);
+        self.blocks(engine);
 
         // What is missing, nearest first.
         let mut missing: Vec<(f64, Job)> = Vec::new();
@@ -1286,12 +2004,13 @@ impl Streamer {
             // Made with the whole buildings, every building with holes; after that, those hit again.
             let damage = self.damage.get(&key).cloned().unwrap_or_default();
             let hurt: Vec<u32> = match drawn {
-                _ if whole => damage.carved.keys().copied().collect(),
+                _ if whole => damage.hurt().into_iter().collect(),
                 Some(d) if d.whole.is_some() => d.stale.hurt.iter().copied().collect(),
                 _ => Vec::new(),
             };
             if level.is_some() || ground || shells || whole || ribbons || water || trees || lines || !hurt.is_empty() {
-                missing.push((distance, Job { tile: *tile, level, ground, shells, whole, ribbons, water, trees, lines, hurt, damage, dents: self.dents.clone() }));
+                let throws = self.throws.remove(&key).unwrap_or_default().into_iter().filter(|throw| hurt.contains(&throw.index)).collect();
+                missing.push((distance, Job { tile: *tile, level, ground, shells, whole, ribbons, water, trees, lines, hurt, throws, damage, dents: self.dents.clone() }));
             }
         }
         missing.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1314,11 +2033,67 @@ impl Streamer {
         Ok(settled)
     }
 
+    /// Shows each block of buildings whole while `near` has it so, and as its shells otherwise; the
+    /// shells cast the shadows either way.
+    fn blocks(&self, engine: &mut Engine) {
+        let hidden = Role { eyes: false, shadow: false };
+        for tile in self.drawn.values() {
+            let near_blocks: Vec<Block> = tile.whole.iter().flatten().filter(|held| held.near).map(|held| held.block).collect();
+            for (block, shells) in tile.shells.iter().flatten() {
+                engine.set_role(*shells, if near_blocks.contains(block) { Role::SHADOW } else { Role::BOTH });
+            }
+            for held in tile.whole.iter().flatten() {
+                for mesh in held.meshes() {
+                    engine.set_role(mesh, if held.near { Role::EYES } else { hidden });
+                }
+            }
+        }
+    }
+
+    /// Decides which blocks are seen whole for the eye at `(x, z)`: those within `NEAR`, and any with a
+    /// building that has holes in it, since its shell would stand over the holes.
+    fn near(&mut self, x: f64, z: f64) {
+        for (&(col, row), tile) in &mut self.drawn {
+            let [x0, z0] = self.grid.corner(col, row);
+            let hurt: Vec<Block> = tile.hurt.keys().filter_map(|&index| tile.block_of.get(index as usize).copied()).collect();
+            for held in tile.whole.iter_mut().flatten() {
+                let (low_x, low_z) = (x0 + f64::from(held.block.0) * BLOCK, z0 + f64::from(held.block.1) * BLOCK);
+                let distance = (low_x - x).max(0.0).max(x - (low_x + BLOCK)).hypot((low_z - z).max(0.0).max(z - (low_z + BLOCK)));
+                held.near = hurt.contains(&held.block) || distance < NEAR + if held.near { NEAR_KEEP } else { 0.0 };
+            }
+        }
+    }
+
+    /// What of a tile the worker has made was said to be gone, or dug, after it was asked for, and is
+    /// to be made again. A tile drawn already was marked so as it was said; one drawn for the first
+    /// time had nothing to mark, so a building holed then would stay whole, and be drawn whole under
+    /// its holes once it was holed again.
+    fn behind(&self, prepared: &Prepared) -> Stale {
+        let none = Damage::default();
+        let (made, now) = (&*prepared.damage, self.damage.get(&prepared.key).map_or(&none, |damage| &**damage));
+        let whole = prepared.whole.is_some();
+        Stale {
+            ground: (prepared.ground.is_some() || prepared.terrain.is_some()) && !Arc::ptr_eq(&prepared.dents, &self.dents),
+            trees: prepared.trees.is_some() && made.felled != now.felled,
+            shells: prepared.shells.is_some() && made.razed != now.razed,
+            whole: whole && (made.razed != now.razed || made.hurt() != now.hurt()),
+            lines: prepared.lines.is_some() && made.broken != now.broken,
+            hurt: now.hurt().into_iter().filter(|index| made.carved.get(index) != now.carved.get(index) || made.dents.get(index) != now.dents.get(index)).collect(),
+        }
+    }
+
     /// Puts what the worker made of a tile into the engine, in place of what was drawn of it.
     fn take(&mut self, engine: &mut Engine, prepared: Prepared) -> Result<()> {
         let [x0, z0] = self.grid.corner(prepared.key.0, prepared.key.1);
         let origin = [x0, 0.0, z0];
+        let behind = self.behind(&prepared);
         let tile = self.drawn.entry(prepared.key).or_default();
+        tile.stale.ground |= behind.ground;
+        tile.stale.trees |= behind.trees;
+        tile.stale.shells |= behind.shells;
+        tile.stale.whole |= behind.whole;
+        tile.stale.lines |= behind.lines;
+        tile.stale.hurt.extend(behind.hurt);
         // A layer is laid anew only with the terrain that is drawn with it.
         if let Some(texels) = prepared.ground
             && (tile.layer.is_none() || prepared.terrain.is_some())
@@ -1334,51 +2109,107 @@ impl Streamer {
             }
             tile.terrain = Some((level, engine.add(Kind::Terrain { layer }, Role::BOTH, &mesh, origin)?));
         }
+        // Roles are given each frame by `blocks`: until then, shells as from afar and nothing whole.
         if let Some(shells) = prepared.shells {
-            if let Some(Some(old)) = tile.shells.take() {
+            for (_, old) in tile.shells.take().into_iter().flatten() {
                 engine.remove(old);
             }
-            let role = if matches!(tile.whole, Some(Some(_))) { Role::SHADOW } else { Role::BOTH };
-            tile.shells = Some(match shells {
-                Some(mesh) => Some(engine.add(Kind::Buildings, role, &mesh, origin)?),
-                None => None,
-            });
+            let mut held = Vec::new();
+            for (block, mesh) in shells {
+                held.push((block, engine.add(Kind::Buildings, Role::BOTH, &mesh, origin)?));
+            }
+            tile.shells = Some(held);
         }
-        if let Some(whole) = prepared.whole {
-            for old in tile.whole.take().flatten().into_iter().chain(tile.glass.take()).chain(tile.hurt.drain().map(|(_, hurt)| hurt)) {
+        if let Some((whole, block_of, file)) = prepared.whole {
+            let old: Vec<MeshId> = tile.whole.take().into_iter().flatten().flat_map(|held| held.meshes().collect::<Vec<_>>()).chain(tile.hurt.drain().map(|(_, hurt)| hurt)).chain(tile.heaps.drain().map(|(_, (heap, _))| heap)).collect();
+            for old in old {
                 engine.remove(old);
             }
-            tile.whole = Some(match whole {
-                Some((mesh, glass)) => {
-                    if let Some(glass) = glass {
-                        tile.glass = Some(engine.add(Kind::Glass, Role::EYES, &glass, origin)?);
-                    }
-                    Some(engine.add(Kind::Buildings, Role::EYES, &mesh, origin)?)
-                }
-                None => None,
-            });
-            if let (Some(Some(_)), Some(Some(shells))) = (tile.whole, tile.shells) {
-                engine.set_role(shells, Role::SHADOW);
+            let hidden = Role { eyes: false, shadow: false };
+            // The glass is made here, not by the worker, with every pane broken by now: one broken
+            // while the worker was at it is drawn broken.
+            let damage = self.damage.get(&prepared.key).map(|damage| &**damage);
+            let mut held = Vec::new();
+            for made in whole {
+                let mesh = (!made.mesh.indices.is_empty()).then(|| engine.add(Kind::Buildings, hidden, &made.mesh, origin)).transpose()?;
+                let glass = glazed(&made.panes, damage, [x0, z0]).map(|glass| engine.add(Kind::Glass, hidden, &glass, origin)).transpose()?;
+                held.push(HeldBlock { block: made.block, mesh, glass, panes: made.panes, near: false });
             }
+            tile.whole = Some(held);
+            tile.block_of = block_of;
+            tile.file = Some(file);
         }
         // A building's holes are drawn only beside the whole buildings it was taken out of.
-        for (index, mesh) in prepared.hurt {
+        // A building that was just blasted has its heap shown once what fell of it has landed; the
+        // pieces fly now.
+        let thrown: BTreeSet<u32> = prepared.blasted.iter().map(|&(index, _)| index).collect();
+        for (_, blasted) in prepared.blasted {
+            self.debris.blasted(engine, blasted)?;
+        }
+        // The panes its holes reach break, and those whose wall is gone go; their blocks' glass is
+        // drawn again once the tile is in.
+        let mut reglazed: Vec<PaneAt> = Vec::new();
+        for (index, mesh, heap, panes) in prepared.hurt {
+            let mut changed = false;
+            for (opening, stands) in panes {
+                let damage = Arc::make_mut(self.damage.entry(prepared.key).or_default());
+                changed |= damage.panes.entry(index).or_default().insert(opening);
+                if !stands {
+                    changed |= damage.fallen.entry(index).or_default().insert(opening);
+                }
+            }
+            if let Some(block) = tile.block_of.get(index as usize).and_then(|&block| tile.whole.iter().flatten().position(|held| held.block == block)).filter(|_| changed) {
+                reglazed.push((prepared.key, block, 0));
+            }
             if let Some(old) = tile.hurt.remove(&index) {
                 engine.remove(old);
             }
-            if let (Some(mesh), Some(_)) = (mesh, tile.whole) {
+            let wait = tile.heaps.remove(&index).map_or(0.0, |(old, wait)| {
+                engine.remove(old);
+                wait
+            });
+            if let (Some(heap), Some(_)) = (heap, &tile.whole) {
+                let wait = if thrown.contains(&index) { RUBBLE_DELAY } else { wait };
+                tile.heaps.insert(index, (engine.add(Kind::Buildings, if wait > 0.0 { Role { eyes: false, shadow: false } } else { Role::BOTH }, &heap, origin)?, wait));
+            }
+            if let (Some(mesh), Some(_)) = (mesh, &tile.whole) {
                 tile.hurt.insert(index, engine.add(Kind::Buildings, Role::EYES, &mesh, origin)?);
             }
         }
-        if let Some(groves) = prepared.trees {
+        if let Some(trees) = prepared.trees {
             for grove in tile.trees.take().into_iter().flatten() {
                 engine.remove_grove(grove);
             }
             let mut held = Vec::new();
-            for (kind, trees) in groves {
+            for (kind, trees) in trees.groves {
                 held.extend(engine.add_grove(kind, &trees)?);
             }
             tile.trees = Some(held);
+            // A tree that lies in the groves now no longer falls by itself, and one felled to fall
+            // starts down.
+            let key = prepared.key;
+            for fall in self.falls.falls.iter_mut().filter(|fall| fall.tile == key && trees.lying.contains(&fall.index)) {
+                fall.gone = true;
+            }
+            for (index, kind, tree) in trees.falling {
+                let felled = Arc::make_mut(self.damage.entry(key).or_default()).felled.get_mut(&index);
+                let force = self.felling.remove(&(key.0, key.1, index));
+                let in_flight = self.falls.falls.iter().any(|fall| fall.tile == key && fall.index == index && !fall.gone);
+                match (felled, force) {
+                    (Some(felled), Some(force)) if !in_flight && self.falls.room() => {
+                        let (fall, noise) = falling::Fall::new(key, index, kind, tree, felled.heading, force);
+                        self.falls.falls.push(fall);
+                        self.heard.push(noise);
+                    }
+                    (_, _) if in_flight => {}
+                    // No room to fall, or felled out of sight: it lies at once.
+                    (Some(felled), _) => {
+                        felled.lying = true;
+                        tile.stale.trees = true;
+                    }
+                    (None, _) => {}
+                }
+            }
         }
         if let Some(made) = prepared.lines {
             for mesh in tile.lines.take().into_iter().flatten().flatten() {
@@ -1401,13 +2232,103 @@ impl Streamer {
                 });
             }
         }
-        Ok(())
+        self.glazed(engine, &reglazed)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broken_pane_is_drawn_as_the_teeth_left_in_its_frame_clear_and_unlit_and_the_others_stay_whole() {
+        // Two windows 1 m wide and 1.3 m tall side by side in a wall facing -z, 2 m into the tile.
+        let corner = [100.0, -200.0];
+        let window = |x: f64| Opening { corners: [[x, 41.0, -198.0], [x - 1.0, 41.0, -198.0], [x - 1.0, 42.3, -198.0], [x, 41.0 + 1.3, -198.0]], normal: [0.0, 0.0, -1.0], door: false, head: 0, open: false };
+        let sheet = |x: f64| std::array::from_fn(|k| Vertex { position: [(x - corner[0]) as f32 - 0.5, 41.5 + k as f32 * 0.1, 2.0], normal: [0, 0, -127, 80], colour: [200, 180, 150, 220], extra: [0; 4] });
+        let panes = vec![Pane { building: 3, opening: 0, frame: window(103.0), sheet: sheet(103.0) }, Pane { building: 3, opening: 2, frame: window(105.0), sheet: sheet(105.0) }];
+        let whole = glazed(&panes, None, corner).unwrap();
+        let broken = |panes: BTreeMap<u32, BTreeSet<u32>>| Damage { panes, ..Damage::default() };
+        assert_eq!(whole.vertices.len(), 12, "two sheets of two triangles");
+        let glass = glazed(&panes, Some(&broken(BTreeMap::from([(3, BTreeSet::from([2]))]))), corner).unwrap();
+        let teeth = glazing::teeth_of(&window(105.0));
+        assert!((2..=4).contains(&teeth.len()));
+        assert_eq!(glass.vertices.len(), 6 + 3 * teeth.len());
+        assert_eq!(glass.vertices[..6], panes[0].sheet, "the whole pane keeps its sheet, curtain and lamp");
+        for (vertex, p) in glass.vertices[6..].iter().zip(teeth.iter().flatten()) {
+            assert_eq!(vertex.position, [(p[0] - corner[0]) as f32, p[1] as f32, (p[2] - corner[1]) as f32], "about the tile's corner");
+            assert_eq!(vertex.normal[3], 0, "no lamp lights a tooth");
+            assert_eq!(vertex.colour[3], (GLASS_RGBA[3] * 255.0).round() as u8, "clear glass");
+            // Each tooth stands in the frame of the window that broke, not the other.
+            assert!((104.0..=105.0).contains(&p[0]) && (41.0..=42.3).contains(&p[1]));
+        }
+        // A pane of another building with the same number is not broken by it.
+        assert_eq!(glazed(&panes, Some(&broken(BTreeMap::from([(4, BTreeSet::from([0, 2]))]))), corner).unwrap().vertices.len(), 12);
+        // One whose wall was blasted from round it is not drawn at all, and the other is whole.
+        let fallen = Damage { panes: BTreeMap::from([(3, BTreeSet::from([2]))]), fallen: BTreeMap::from([(3, BTreeSet::from([2]))]), ..Damage::default() };
+        assert_eq!(glazed(&panes, Some(&fallen), corner).unwrap().vertices[..], panes[0].sheet);
+    }
+
+    #[test]
+    fn a_tile_made_before_a_building_in_it_was_holed_or_its_ground_dug_is_made_again_once_drawn() {
+        let manifest = Manifest { half_extent: 51_200, tile_size: 25_600, ground_cell: 200, ..Manifest::default() };
+        let mut streamer = Streamer::new(&manifest, Box::new(|_| anyhow::bail!("no files in this test")));
+        let made = |damage: Arc<Damage>, dents: Arc<Dents>| Prepared { key: (1, 1), terrain: None, ground: Some(Vec::new()), shells: Some(Vec::new()), whole: Some((Vec::new(), Vec::new(), Arc::default())), ribbons: None, water: None, trees: None, hurt: Vec::new(), blasted: Vec::new(), lines: None, damage, dents };
+        let (asked, dug) = (Arc::new(Damage::default()), streamer.dents.clone());
+        let behind = streamer.behind(&made(asked.clone(), dug.clone()));
+        assert!(!behind.ground && !behind.shells && !behind.whole && behind.hurt.is_empty(), "nothing happened while it was made");
+        // While the worker makes it for the first time, the server says a building in it is holed and its ground dug.
+        streamer.carve(1, 1, 7, &[3, 4], &[], None);
+        streamer.dug(1, 1, vec![0, 40]);
+        let behind = streamer.behind(&made(asked, dug));
+        assert!(behind.whole, "the building is taken out of the tile's own mesh");
+        assert_eq!(behind.hurt, BTreeSet::from([7]), "and drawn with its holes");
+        assert!(behind.ground, "the ground is made as it was dug");
+        assert!(!behind.shells, "nothing came down");
+        // Made with all of it, it is made once.
+        let behind = streamer.behind(&made(streamer.damage[&(1, 1)].clone(), streamer.dents.clone()));
+        assert!(!behind.ground && !behind.whole && behind.hurt.is_empty());
+        // Holed again before the tile was made with the first hole, it is made with the hole it has now.
+        let first = streamer.damage[&(1, 1)].clone();
+        streamer.carve(1, 1, 7, &[5], &[], None);
+        let behind = streamer.behind(&made(first, streamer.dents.clone()));
+        assert!(!behind.whole && behind.hurt == BTreeSet::from([7]), "only its holes are made again");
+    }
+
+    #[test]
+    fn a_building_shell_wound_inside_out_is_turned_out_whole_and_one_wound_right_is_not() {
+        // A 4 m cube's four walls and flat roof, with no floor, each face wound to look out.
+        let vertices: Vec<f32> = [[0, 0, 0], [4, 0, 0], [4, 0, 4], [0, 0, 4], [0, 4, 0], [4, 4, 0], [4, 4, 4], [0, 4, 4]].iter().flat_map(|p: &[i32; 3]| p.map(|c| c as f32 + 100.0)).collect();
+        let out: Vec<u32> = vec![0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0, 4, 7, 6, 4, 6, 5];
+        // Every face really looks out: the roof's up.
+        let roof = |triangles: &[u32]| {
+            let p = |i: u32| [0, 1, 2].map(|k| vertices[i as usize * 3 + k]);
+            let [a, b, c] = [p(triangles[24]), p(triangles[25]), p(triangles[26])];
+            (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
+        };
+        assert!(roof(&out) > 0.0, "the roof as wound looks up");
+        assert!(!inside_out((&vertices, &out), 0, 10));
+        let inward: Vec<u32> = out.chunks_exact(3).flat_map(|t| [t[0], t[2], t[1]]).collect();
+        assert!(inside_out((&vertices, &inward), 0, 10));
+        // Only its own triangles count.
+        let both: Vec<u32> = out.iter().chain(&inward).copied().collect();
+        assert!(!inside_out((&vertices, &both), 0, 10) && inside_out((&vertices, &both), 10, 10));
+    }
+
+    #[test]
+    fn a_mesh_split_by_block_keeps_each_triangle_once_with_its_own_corners() {
+        let at = |x: f32, z: f32| Vertex { position: [x, 0.0, z], normal: [0, 127, 0, 0], colour: [255; 4], extra: [0; 4] };
+        // Two triangles in the first block and one in the block east of it, sharing a vertex.
+        let vertices = [at(1.0, 1.0), at(10.0, 1.0), at(1.0, 10.0), at(10.0, 10.0), at(70.0, 1.0), at(80.0, 1.0)];
+        let indices = [0, 2, 1, 1, 2, 3, 1, 5, 4];
+        let blocks = by_block(&vertices, &indices, |corners| block_at(f64::from(vertices[corners[2] as usize].position[0]), f64::from(vertices[corners[2] as usize].position[2])));
+        assert_eq!(blocks.iter().map(|(block, _)| *block).collect::<Vec<_>>(), [(0, 0), (1, 0)]);
+        let (_, first) = &blocks[0];
+        assert_eq!((first.vertices.len(), first.indices.len()), (4, 6), "the shared corners are kept once");
+        let (_, east) = &blocks[1];
+        let corners: Vec<[f32; 3]> = east.indices.iter().map(|&i| east.vertices[i as usize].position).collect();
+        assert_eq!(corners, [[10.0, 0.0, 1.0], [80.0, 0.0, 1.0], [70.0, 0.0, 1.0]], "in its own order");
+    }
 
     #[test]
     fn an_asphalt_vertex_carries_where_it_is_on_its_road_its_half_width_and_whether_it_has_lines() {
@@ -1446,9 +2367,71 @@ mod tests {
     }
 
     #[test]
+    fn what_a_live_blast_leaves_unheld_falls_as_a_section_cut_from_the_walls_and_heaps_at_the_foot() {
+        let (tile, houses, index) = cut_house();
+        let (hurt, shell) = houses.hurt(&tile, index).unwrap();
+        // The first blast low in the building that leaves some of it with nothing to hold it.
+        let (cut, removed) = shell
+            .solid_cells()
+            .into_iter()
+            .filter(|&cell| shell.coords(cell)[1] <= 1)
+            .find_map(|cell| {
+                let mut removed = shell.untouched();
+                let cut = shell.blast(&mut removed, shell.centre(cell), 250);
+                (!cut.fell.is_empty()).then_some((cut, removed))
+            })
+            .expect("a blast that drops part of the fixture house");
+        let gone: BTreeSet<u32> = (0..removed.len() as u32).filter(|&cell| removed[cell as usize]).collect();
+        let heights = vec![0.0f32; 9 * 9];
+        let ground = relief::Ground { x0: -100.0, z0: -100.0, cell: 25.0, side: 9, heights: &heights };
+        let throw = Throw { index: index as u32, blasted: cut.blasted.clone(), fell: cut.fell.clone(), point: shell.centre(cut.blasted[0]).map(|cm| f64::from(cm) / 100.0) };
+        let broken = houses.broken(&hurt, &shell, index, &throw, &gone, &ground, 0, false).expect("pieces");
+        assert!(!broken.blasted.is_empty(), "the blasted cells fly as pieces");
+        assert!(broken.blasted.iter().all(|piece| piece.section.is_none() && piece.cells <= THROWN_CELLS));
+        let (mesh, reach) = broken.fell.iter().find_map(|piece| piece.section.as_ref()).expect("a section that falls whole");
+        assert!(mesh.indices.len() >= 3 && !reach.corners.is_empty());
+        assert_eq!(broken.fell.iter().map(|piece| piece.cells).sum::<usize>(), cut.fell.iter().filter(|&&cell| shell.is_solid(cell)).count());
+        // Each piece is about its own middle: its section's corners are within its cells' reach.
+        let piece = broken.fell.iter().find(|piece| piece.section.is_some()).unwrap();
+        let far = piece.section.as_ref().unwrap().1.corners.iter().map(|c| c.iter().map(|k| k * k).sum::<f32>().sqrt()).fold(0.0, f32::max);
+        assert!(far < 0.72 * (piece.cells as f32).sqrt() * 4.0 + 2.0, "{far} m from its pivot");
+        let heap = houses.heap(&shell, index, &gone, &ground, [0.0, 0.0], 0, false).expect("a heap");
+        assert!(heap.vertices.iter().all(|v| v.position[1] > -0.5 && v.position[1] < 3.0), "the heap lies on the ground at 0");
+    }
+
+    #[test]
+    fn a_hole_breaks_the_panes_beside_it_takes_those_whose_wall_went_and_leaves_the_rest_and_chips_break_none() {
+        let (tile, houses, index) = cut_house();
+        let (hurt, shell) = houses.hurt(&tile, index).unwrap();
+        // A blast at the middle of one of its windows.
+        let (window, o) = hurt.openings().iter().enumerate().find(|(_, o)| !o.door).expect("a window");
+        let middle: [f64; 3] = std::array::from_fn(|k| o.corners.iter().map(|p| p[k]).sum::<f64>() / 4.0);
+        let mut removed = shell.untouched();
+        assert!(!shell.blast(&mut removed, middle.map(|m| (m * 100.0).round() as i32), 150).is_empty());
+        let gone: BTreeSet<u32> = (0..removed.len() as u32).filter(|&cell| removed[cell as usize]).collect();
+        let reached = reached_panes(&hurt, &shell, &gone);
+        assert!(reached.contains(&(window as u32, false)), "its own pane goes with its wall: {reached:?}");
+        let windows = hurt.openings().iter().filter(|o| !o.door).count();
+        assert!(reached.len() < windows, "the windows far from the hole keep their glass: {} of {windows} reached", reached.len());
+        assert!(reached_panes(&hurt, &shell, &BTreeSet::new()).is_empty(), "chips alone break no glass");
+        // The building drawn by itself keeps its panes in the tile's glass; razed, it loses them.
+        let blocks = houses.blocks([0.0, 0.0]);
+        let mut apart = vec![false; tile.buildings.len()];
+        apart[index] = true;
+        let panes = |razed: &BTreeSet<u32>| houses.whole([0.0, 0.0], 0, &apart, razed, false, &blocks).iter().flat_map(|made| &made.panes).filter(|pane| pane.building == index as u32).count();
+        assert_eq!(panes(&BTreeSet::new()), windows);
+        assert_eq!(panes(&BTreeSet::from([index as u32])), 0);
+        // Chips where rounds struck add to its walls.
+        let cell = shell.solid_cells()[shell.solid_count() / 2] as usize;
+        let plain = houses.fractured(&hurt, index, &BTreeSet::new(), &[], [0.0, 0.0], 0, false).unwrap();
+        let chipped = houses.fractured(&hurt, index, &BTreeSet::new(), &[(cell, 80.0)], [0.0, 0.0], 0, false).unwrap();
+        assert!(chipped.vertices.len() > plain.vertices.len(), "the chips are drawn");
+    }
+
+    #[test]
     fn a_blasted_building_is_drawn_with_a_hole_where_its_cells_went_and_left_out_of_the_tiles_own_mesh() {
         let (tile, houses, index) = cut_house();
-        let hurt = houses.hurt(&tile, index).unwrap();
+        let (hurt, _) = houses.hurt(&tile, index).unwrap();
         let shell = shared::carve::Shell::from_cells(&tile.buildings[index].cells).unwrap();
         // A blast in the middle of one of its cells.
         let struck = shell.solid_cells()[shell.solid_count() / 2];
@@ -1457,8 +2440,8 @@ mod tests {
         let cut = shell.blast(&mut removed, at, 150);
         assert!(!cut.is_empty());
         let gone: BTreeSet<u32> = (0..removed.len() as u32).filter(|&cell| removed[cell as usize]).collect();
-        let whole = houses.fractured(&hurt, index, &BTreeSet::new(), [0.0, 0.0], 0, false).unwrap();
-        let holed = houses.fractured(&hurt, index, &gone, [0.0, 0.0], 0, false).unwrap();
+        let whole = houses.fractured(&hurt, index, &BTreeSet::new(), &[], [0.0, 0.0], 0, false).unwrap();
+        let holed = houses.fractured(&hurt, index, &gone, &[], [0.0, 0.0], 0, false).unwrap();
         // Nothing is drawn in the middle of the cell the blast landed in, where the whole building has its wall.
         let near = |mesh: &MeshData| {
             mesh.vertices.chunks_exact(3).filter(|corners| {
@@ -1469,24 +2452,36 @@ mod tests {
         assert_eq!(near(&holed), 0);
         assert_ne!(holed.vertices.len(), whole.vertices.len());
         // The tile's own mesh loses the building.
+        let blocks = houses.blocks([0.0, 0.0]);
         let mut apart = vec![false; tile.buildings.len()];
-        let (all, _) = houses.whole([0.0, 0.0], 0, &apart, false).unwrap();
+        let vertices = |apart: &[bool]| houses.whole([0.0, 0.0], 0, apart, &BTreeSet::new(), false, &blocks).iter().map(|made| made.mesh.vertices.len()).sum::<usize>();
+        let all = vertices(&apart);
         apart[index] = true;
-        let rest = houses.whole([0.0, 0.0], 0, &apart, false).map_or(0, |(mesh, _)| mesh.vertices.len());
-        assert!(rest < all.vertices.len());
-        let shells = |razed: &BTreeSet<u32>| houses.shells([0.0, 0.0], 0, razed, false).map_or(0, |mesh| mesh.vertices.len());
+        assert!(vertices(&apart) < all);
+        let shells = |razed: &BTreeSet<u32>| houses.shells([0.0, 0.0], 0, razed, false, &blocks).iter().map(|(_, mesh)| mesh.vertices.len()).sum::<usize>();
         assert!(shells(&BTreeSet::from([index as u32])) < shells(&BTreeSet::new()));
     }
 
     #[test]
-    fn a_felled_tree_is_not_drawn_and_one_growing_back_stands_small() {
+    fn a_felled_tree_falls_by_itself_then_lies_where_it_landed_and_one_growing_back_stands_small() {
         let (tile, _, _) = cut_house();
-        let count = |felled: &BTreeMap<u32, u8>| groves_of([0.0, 0.0], &tile, felled).iter().map(|(_, trees)| trees.len()).sum::<usize>();
-        let heights = |felled: &BTreeMap<u32, u8>| groves_of([0.0, 0.0], &tile, felled).iter().flat_map(|(_, trees)| trees.iter().map(|tree| tree.height)).sum::<f32>();
-        assert!(count(&BTreeMap::new()) > 0, "the fixture tile has trees");
-        assert_eq!(count(&BTreeMap::from([(0, shared::consts::GROWN_LOG)])), count(&BTreeMap::new()) - 1);
-        assert_eq!(count(&BTreeMap::from([(0, GROWN_YOUNG)])), count(&BTreeMap::new()));
-        assert!(heights(&BTreeMap::from([(0, GROWN_YOUNG)])) < heights(&BTreeMap::new()));
+        let felled = |stage: u8, lying: bool| BTreeMap::from([(0, Felled { stage, heading: 0.0, size: 1.0, thrown: 2.0, lying })]);
+        let standing = |trees: &Trees| trees.groves.iter().flat_map(|(_, trees)| trees.iter()).filter(|tree| tree.lean == [0.0; 3]).count();
+        let heights = |trees: &Trees| trees.groves.iter().flat_map(|(_, trees)| trees.iter().map(|tree| tree.height)).sum::<f32>();
+        let whole = groves_of([0.0, 0.0], &tile, &BTreeMap::new());
+        assert!(standing(&whole) > 0, "the fixture tile has trees");
+        let falling = groves_of([0.0, 0.0], &tile, &felled(shared::consts::GROWN_LOG, false));
+        assert_eq!(standing(&falling), standing(&whole) - 1, "a falling tree is out of its grove");
+        assert_eq!(falling.falling.len(), 1, "and handed back to fall");
+        let lying = groves_of([0.0, 0.0], &tile, &felled(shared::consts::GROWN_LOG, true));
+        assert_eq!(standing(&lying), standing(&whole) - 1);
+        assert_eq!(lying.lying, BTreeSet::from([0]), "it lies in its grove");
+        let log = lying.groves.iter().flat_map(|(_, trees)| trees.iter()).find(|tree| tree.lean != [0.0; 3]).expect("a log");
+        let stood = falling.falling[0].2;
+        assert!((log.position[2] - (stood.position[2] - 2.0)).abs() < 1e-4, "thrown 2 m toward -z");
+        let young = groves_of([0.0, 0.0], &tile, &felled(GROWN_YOUNG, true));
+        assert_eq!(standing(&young), standing(&whole));
+        assert!(heights(&young) < heights(&whole));
     }
 
     /// A grid of 9 samples a side, 4 m apart.

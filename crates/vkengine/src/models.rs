@@ -3,9 +3,9 @@
 //! surface's colour is its material's, times its vertices' own where they have one, so it becomes a
 //! colour a vertex and needs no material at draw time.
 //!
-//! A vehicle is for now one shape, every part of it where the file leaves it at rest: wheels do not
-//! turn and a turret does not train. A skinned model (the soldier) is read as figures, an outfit or
-//! a weapon each, and the rig that poses them (`rig`).
+//! A vehicle is read as shapes by its nodes (`part`): its body, and the parts the app moves on it, a
+//! turret, a gun, wheels and rotors, each about where its node turns (`origin`). A skinned model (the
+//! soldier) is read as figures, an outfit or a weapon each, and the rig that poses them (`rig`).
 
 use crate::arena::Vertex;
 use crate::engine::{FigureData, MeshData, Skin};
@@ -183,6 +183,11 @@ impl<'a> Model<'a> {
     /// As `shape`.
     pub fn part(&self, keep: impl Fn(&[&str]) -> bool, made_of: impl Fn(&str) -> bool) -> Result<MeshData> {
         Ok(self.gather(&keep, &made_of, false)?.mesh)
+    }
+
+    /// The names of all its nodes, in the file's order.
+    pub fn names(&self) -> Vec<&str> {
+        self.file.json["nodes"].as_array().into_iter().flatten().filter_map(|node| node["name"].as_str()).collect()
     }
 
     /// Where the node named `name` is at rest, in the model, metres: the point that what hangs

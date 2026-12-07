@@ -14,6 +14,7 @@ mod fracture_bench;
 pub mod geom;
 pub mod glass;
 pub mod openings;
+pub mod rubble;
 #[cfg(test)]
 mod testing;
 

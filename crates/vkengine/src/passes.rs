@@ -13,8 +13,9 @@ pub const COLOUR_FORMAT: vk::Format = vk::Format::R8G8B8A8_SRGB;
 /// Depth, as a float for the reversed depth's precision. It is never stored.
 pub const DEPTH_FORMAT: vk::Format = vk::Format::D32_SFLOAT;
 /// The samples a pixel is drawn with unless the engine is told otherwise (`Config::samples`). They are
-/// resolved in the tile at the end of the pass.
-pub const SAMPLES: vk::SampleCountFlags = vk::SampleCountFlags::TYPE_4;
+/// resolved in the tile at the end of the pass. Two, not four: on the headset four cost 2 ms more of a
+/// 9 ms frame at the same eye size (QUEST.md, "Getting more out of the tiled GPU").
+pub const SAMPLES: vk::SampleCountFlags = vk::SampleCountFlags::TYPE_2;
 /// The shadow map's depth: sixteen bits are enough across the cascade and half the bytes to store.
 pub const SHADOW_FORMAT: vk::Format = vk::Format::D16_UNORM;
 

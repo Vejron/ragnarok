@@ -8,6 +8,8 @@
 //! - [`models`]: the game's `.glb` models read into shapes for bodies, the things that move.
 //! - [`particles`]: smoke, dust, fire and sparks, worked out from each one's age on the GPU.
 //! - [`effects`]: what a blast, a muzzle and a strike throw out, as particles.
+//! - [`falling`]: felled trees coming down.
+//! - [`debris`]: what a blast throws out of a building and what falls off it, and the smoke after.
 //! - [`rig`]: a skinned model's skeleton and clips, mixed into a pose.
 //! - [`world`]: a world's tiles meshed by `worldmesh` on a worker thread and kept round the player.
 //! - [`light`]: the sun, the sky's fill and the haze.
@@ -16,8 +18,10 @@
 //! desktop it makes a device of its own and draws into an image (`examples/shot.rs`).
 
 pub mod arena;
+pub mod debris;
 pub mod effects;
 pub mod engine;
+pub mod falling;
 pub mod gpu;
 pub mod light;
 pub mod maths;

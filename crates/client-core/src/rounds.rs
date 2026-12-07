@@ -10,6 +10,11 @@ use shared::protocol::{BulletSpawn, ShotEvent, WEAPON_BULLET};
 /// How fast a round's fall grows, m/s².
 const FALL: f32 = GRAVITY * BULLET_GRAVITY_SCALE;
 
+/// How far a round flies before it is drawn on the line it really takes, metres: it leaves the gun
+/// as the shooter is drawn, which is not where the server fired it (a soldier is drawn a little in
+/// the past, and one's own a little ahead), and the difference closes over this distance.
+const CLOSES: f32 = 25.0;
+
 /// The rounds flown at once at most. A round past its gun's range is dropped, so this is only
 /// reached in a fight far bigger than a frame has bodies to draw.
 const MOST: usize = 512;
@@ -18,6 +23,8 @@ const MOST: usize = 512;
 #[derive(Clone, Copy, Debug)]
 struct Round {
     id: u32,
+    /// Who fired it.
+    shooter: u32,
     /// Where it left, metres.
     from: [f64; 3],
     /// How fast it left, m/s.
@@ -32,6 +39,8 @@ struct Round {
     item: u8,
     /// Whether the caller has been told it left.
     left: bool,
+    /// From where it left to the muzzle it is drawn leaving, metres; closed over `CLOSES`.
+    offset: [f64; 3],
 }
 
 /// A round as a frame draws it.
@@ -70,7 +79,7 @@ impl Rounds {
             return;
         }
         let from = [spawn.x, spawn.y, spawn.z].map(|c| f64::from(c) / 100.0);
-        self.live.push(Round { id: spawn.id, from, velocity, tick: spawn.tick, life: (range / speed * TICK_RATE as f32).ceil(), end: None, item: spawn.item, left: false });
+        self.live.push(Round { id: spawn.id, shooter: spawn.shooter, from, velocity, tick: spawn.tick, life: (range / speed * TICK_RATE as f32).ceil(), end: None, item: spawn.item, left: false, offset: [0.0; 3] });
     }
 
     /// Something went off. A round's end names the round, which is then flown only as far as there.
@@ -87,22 +96,26 @@ impl Rounds {
     }
 
     /// The rounds in the air at server tick `tick`, which may be between two ticks. `left` is told
-    /// where each left its gun, the way it went and the `ITEM_*` that fired it, once, when `tick` first reaches its firing.
-    /// Those that have got to where they struck are dropped and `struck` is told where; those out of
-    /// range are dropped silently. One not yet fired at `tick` waits.
-    pub fn fly(&mut self, tick: f64, mut left: impl FnMut([f64; 3], [f32; 3], u8), mut struck: impl FnMut([f64; 3])) -> Vec<Flying> {
+    /// who fired each, where it left their gun, the way it went and the `ITEM_*` that fired it, once,
+    /// when `tick` first reaches its firing, and answers where that gun's muzzle is drawn, if it is:
+    /// the round is then drawn leaving from there, closing on its true line over its first `CLOSES` metres.
+    /// Those that have got to where they struck are dropped and `struck` is told where, who fired
+    /// them and the `ITEM_*` that did; those out of range are dropped silently. One not yet fired at `tick` waits.
+    pub fn fly(&mut self, tick: f64, mut left: impl FnMut(u32, [f64; 3], [f32; 3], u8) -> Option<[f64; 3]>, mut struck: impl FnMut([f64; 3], u32, u8)) -> Vec<Flying> {
         let mut flying = Vec::new();
         self.live.retain_mut(|round| {
             let n = (tick - f64::from(round.tick)) as f32;
             if n >= 0.0 && !round.left {
                 round.left = true;
                 let speed = round.velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
-                left(round.from, round.velocity.map(|v| v / speed), round.item);
+                if let Some(muzzle) = left(round.shooter, round.from, round.velocity.map(|v| v / speed), round.item) {
+                    round.offset = std::array::from_fn(|k| muzzle[k] - round.from[k]);
+                }
             }
             if let Some((end, at)) = round.end
                 && n >= end
             {
-                struck(at);
+                struck(at, round.shooter, round.item);
                 return false;
             }
             if n >= round.life {
@@ -112,7 +125,9 @@ impl Rounds {
                 let [vx, vy, vz] = [round.velocity[0], round.velocity[1] - FALL * TICK_DT * n, round.velocity[2]];
                 let speed = (vx * vx + vy * vy + vz * vz).sqrt();
                 let flown = n * TICK_DT * round.velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
-                flying.push(Flying { position: position(round, n), heading: [vx / speed, vy / speed, vz / speed], flown });
+                let keep = f64::from((1.0 - flown / CLOSES).max(0.0));
+                let on = position(round, n);
+                flying.push(Flying { position: std::array::from_fn(|k| on[k] + round.offset[k] * keep), heading: [vx / speed, vy / speed, vz / speed], flown });
             }
             true
         });
@@ -134,8 +149,8 @@ mod tests {
     fn a_round_flies_from_where_it_left_along_its_velocity_and_falls() {
         let mut rounds = Rounds::default();
         rounds.fired(&spawn(1));
-        assert!(rounds.fly(99.0, |_, _, _| panic!("it has not left"), |_| panic!("nothing was struck")).is_empty(), "it has not been fired yet");
-        let at = rounds.fly(106.0, |_, _, _| {}, |_| panic!("nothing was struck"));
+        assert!(rounds.fly(99.0, |_, _, _, _| panic!("it has not left"), |_, _, _| panic!("nothing was struck")).is_empty(), "it has not been fired yet");
+        let at = rounds.fly(106.0, |_, _, _, _| None, |_, _, _| panic!("nothing was struck"));
         let [x, y, z] = at[0].position;
         let gone = 300.0 * 6.0 * f64::from(TICK_DT);
         assert!(x.abs() < 1e-6 && (z + gone).abs() < 1e-3, "it has gone {gone} m along -z: {x}, {z}");
@@ -154,11 +169,11 @@ mod tests {
         rounds.shot(&ShotEvent { shooter: 1, weapon: WEAPON_BULLET, x: 0, y: 150, z: -3000, yaw: 0, dip: 0 });
         let ticks = f64::from(30.0 / (300.0 * TICK_DT));
         let mut struck = Vec::new();
-        assert_eq!(rounds.fly(100.0 + ticks - 1.0, |_, _, _| {}, |at| struck.push(at)).len(), 1, "it is still on its way");
+        assert_eq!(rounds.fly(100.0 + ticks - 1.0, |_, _, _, _| None, |at, _, _| struck.push(at)).len(), 1, "it is still on its way");
         assert!(struck.is_empty());
-        assert!(rounds.fly(100.0 + ticks + 0.01, |_, _, _| {}, |at| struck.push(at)).is_empty(), "it has arrived");
+        assert!(rounds.fly(100.0 + ticks + 0.01, |_, _, _, _| None, |at, _, _| struck.push(at)).is_empty(), "it has arrived");
         assert_eq!(struck, vec![[0.0, 1.5, -30.0]]);
-        assert!(rounds.fly(100.0 + ticks + 1.0, |_, _, _| {}, |at| struck.push(at)).is_empty());
+        assert!(rounds.fly(100.0 + ticks + 1.0, |_, _, _, _| None, |at, _, _| struck.push(at)).is_empty());
         assert_eq!(struck.len(), 1, "it strikes once");
     }
 
@@ -168,8 +183,8 @@ mod tests {
         rounds.fired(&spawn(1));
         let range = items::def(ITEM_AK5).unwrap().range;
         let life = f64::from(range / 300.0 * TICK_RATE as f32);
-        assert_eq!(rounds.fly(100.0 + life - 2.0, |_, _, _| {}, |_| panic!("nothing was struck")).len(), 1);
-        assert!(rounds.fly(100.0 + life + 1.0, |_, _, _| {}, |_| panic!("nothing was struck")).is_empty());
+        assert_eq!(rounds.fly(100.0 + life - 2.0, |_, _, _, _| None, |_, _, _| panic!("nothing was struck")).len(), 1);
+        assert!(rounds.fly(100.0 + life + 1.0, |_, _, _, _| None, |_, _, _| panic!("nothing was struck")).is_empty());
     }
 
     #[test]
@@ -178,9 +193,27 @@ mod tests {
         rounds.fired(&spawn(1));
         let mut left = Vec::new();
         for tick in [99.0, 100.5, 101.5, 102.5] {
-            rounds.fly(tick, |from, heading, _| left.push((from, heading)), |_| {});
+            rounds.fly(tick, |_, from, heading, _| {
+                left.push((from, heading));
+                None
+            }, |_, _, _| {});
         }
         assert_eq!(left, vec![([0.0, 1.5, 0.0], [0.0, 0.0, -1.0])]);
+    }
+
+    #[test]
+    fn a_round_leaves_the_muzzle_its_shooter_is_drawn_with_and_closes_on_its_true_line_over_its_first_metres() {
+        let mut rounds = Rounds::default();
+        rounds.fired(&spawn(1));
+        // The shooter is drawn half a metre to the right of where the server fired from.
+        let muzzle = |shooter: u32, _: [f64; 3], _: [f32; 3], _: u8| (shooter == 7).then_some([0.5, 1.5, 0.0]);
+        let first = rounds.fly(100.0, muzzle, |_, _, _| {});
+        assert!((first[0].position[0] - 0.5).abs() < 1e-6, "it leaves the drawn muzzle: {:?}", first[0].position);
+        // 2.5 ticks at 300 m/s is 12.5 m, half of the way to closing.
+        let halfway = rounds.fly(102.5, muzzle, |_, _, _| {});
+        assert!((halfway[0].position[0] - 0.25).abs() < 1e-3, "half the difference is left halfway: {:?}", halfway[0].position);
+        let past = rounds.fly(106.0, muzzle, |_, _, _| {});
+        assert!(past[0].position[0].abs() < 1e-9, "past 25 m it is on its true line: {:?}", past[0].position);
     }
 
     #[test]
@@ -188,6 +221,6 @@ mod tests {
         let mut rounds = Rounds::default();
         rounds.fired(&spawn(1));
         rounds.shot(&ShotEvent { shooter: 1, weapon: shared::protocol::WEAPON_GRENADE, x: 0, y: 150, z: -300, yaw: 0, dip: 0 });
-        assert_eq!(rounds.fly(110.0, |_, _, _| {}, |_| panic!("nothing was struck")).len(), 1);
+        assert_eq!(rounds.fly(110.0, |_, _, _, _| None, |_, _, _| panic!("nothing was struck")).len(), 1);
     }
 }

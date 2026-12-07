@@ -37,6 +37,8 @@ const STRUNG: usize = 12;
 pub const MAX_BODIES: usize = 1024;
 /// The parts of figures (an outfit, a weapon in hand) a frame draws at most.
 pub const MAX_PARTS: usize = 512;
+/// The scars on every body a frame draws, at most.
+pub const MAX_SCARS: usize = 1024;
 /// The joints of every figure a frame draws, at most: some two hundred soldiers' worth.
 pub const MAX_JOINTS: usize = 8192;
 /// The room for figures' vertices and indices, which stay for as long as the engine does: the
@@ -159,8 +161,8 @@ pub struct MeshData {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MeshId(u32);
 
-/// A tree as the shaders read it (`Tree` in `world.wgsl`), 32 bytes: its kind's shape is turned about
-/// its trunk, scaled by its crown and height, and stood at its place.
+/// A tree as the shaders read it (`Tree` in `world.wgsl`), 48 bytes: its kind's shape is turned about
+/// its trunk, scaled by its crown and height, leant over about its foot, and stood at its place.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tree {
@@ -174,6 +176,27 @@ pub struct Tree {
     /// How much lighter or darker than its kind it is, -1 to 1.
     pub tint: f32,
     pub turn_sin: f32,
+    /// How it is leant over about its foot: the x, y and z of a unit quaternion whose w is
+    /// positive, so nought for a tree that stands (`Tree::leant`). A felled tree falls and lies so.
+    pub lean: [f32; 3],
+    /// Nothing: it keeps the tree a whole number of the shader's rows of four.
+    pub spare: f32,
+}
+
+impl Tree {
+    /// The lean of a tree tipped over by `angle` radians toward `heading` (radians, 0 toward -z and a
+    /// quarter turn toward -x, as the server's `yaw`).
+    pub fn leant(heading: f32, angle: f32) -> [f32; 3] {
+        // It tips about the line across its fall, up × the way it falls, which takes its top that way.
+        let (dx, dz) = (-heading.sin(), -heading.cos());
+        let half = (angle * 0.5).sin();
+        [dz * half, 0.0, -dx * half]
+    }
+
+    /// Whether it is leant over at all.
+    fn leaning(&self) -> bool {
+        self.lean != [0.0; 3]
+    }
 }
 
 /// Trees of one kind standing together, culled and given their level of detail as one.
@@ -193,7 +216,7 @@ struct Grove {
 }
 
 /// A shape a body is drawn as: a model, or a part of one, about its own origin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct ShapeId(u32);
 
 struct Shape {
@@ -213,13 +236,61 @@ pub struct Finish {
     pub rim: bool,
     /// How bright the spot is where its paint mirrors the sun toward the eye, 0 to 1.
     pub gloss: f32,
+    /// The marks rounds have left on it (`Moving::scars`), in its shape's frame.
+    pub scars: Scars,
+}
+
+/// A stretch of the frame's scars (`Moving::scars`) that one body wears, and how grimy it is all
+/// over, 0 to 1: sooted and dulled, as a battered vehicle is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Scars {
+    pub first: u32,
+    pub count: u32,
+    pub grime: f32,
+}
+
+impl Scars {
+    /// No marks and no grime.
+    pub const NONE: Scars = Scars { first: 0, count: 0, grime: 0.0 };
+}
+
+/// The plate is pressed in round a scar's middle, as deep as its `depth` (`SCAR_*` in the browser's
+/// `scene/scars.ts`).
+pub const SCAR_DENT: u32 = 1;
+/// A hole through it: black, with a ring of tempered steel round it.
+pub const SCAR_HOLE: u32 = 2;
+/// A gouge torn along the surface the way the round went, down to bare metal.
+pub const SCAR_GOUGE: u32 = 4;
+/// Soot and char spread round it, more upward, as smoke rises.
+pub const SCAR_SOOT: u32 = 8;
+/// Glowing hot at first, cooling over seven seconds.
+pub const SCAR_HOT: u32 = 16;
+/// Blood thrown onto it: a ragged splat with spikes and drops, and runs down the face.
+pub const SCAR_BLOOD: u32 = 64;
+
+/// A mark on a body's surface, 48 bytes, in the frame of the shape it is on (its own units).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Scar {
+    /// Where it is, and how far its dent and soot reach from there.
+    pub at: [f32; 3],
+    pub reach: f32,
+    /// The way the round was going, a unit vector, and a number from 0 to 1 of its own.
+    pub way: [f32; 3],
+    pub seed: f32,
+    /// `SCAR_*` flags, as a float; how many seconds old it is; how deep the plate is pressed in at
+    /// its middle.
+    pub style: f32,
+    pub age: f32,
+    pub depth: f32,
+    pub unused: f32,
 }
 
 impl Finish {
     /// A thing that is no figure of the world: a tracer, a stain.
-    pub const PLAIN: Finish = Finish { paint: None, rim: false, gloss: 0.0 };
+    pub const PLAIN: Finish = Finish { paint: None, rim: false, gloss: 0.0, scars: Scars::NONE };
     /// What walks or flies with no paint to shine: an animal.
-    pub const FIGURE: Finish = Finish { paint: None, rim: true, gloss: 0.0 };
+    pub const FIGURE: Finish = Finish { paint: None, rim: true, gloss: 0.0, scars: Scars::NONE };
     /// A vehicle's paint: a hard spot of sunlight on its curves.
     pub const GLOSS: f32 = 0.7;
     /// An armoured vehicle's matt paint.
@@ -227,7 +298,7 @@ impl Finish {
 
     /// A vehicle painted `colour` (sRGB, 0xrrggbb), or as modelled, its paint as glossy as `gloss`.
     pub fn painted(colour: Option<u32>, gloss: f32) -> Finish {
-        Finish { paint: colour.map(|colour| std::array::from_fn(|k| (((colour >> (16 - 8 * k)) & 0xff) as f32 / 255.0).powf(2.2))), rim: true, gloss }
+        Finish { paint: colour.map(|colour| std::array::from_fn(|k| (((colour >> (16 - 8 * k)) & 0xff) as f32 / 255.0).powf(2.2))), rim: true, gloss, scars: Scars::NONE }
     }
 
     /// The row of four the shader reads: the paint, with a red under nought for none, and the
@@ -305,6 +376,8 @@ pub struct Moving<'a> {
     pub figures: &'a [Figure],
     /// The poses of the figures, one after the other.
     pub joints: &'a [Affine],
+    /// The marks on bodies, each body's a stretch of them (`Finish::scars`).
+    pub scars: &'a [Scar],
 }
 
 struct Mesh {
@@ -406,6 +479,9 @@ struct FrameUniform {
     arcs: [[f32; 4]; 3],
 }
 
+/// How many things `Engine::hidden` can leave out or plain: five kinds and three looks.
+pub const HIDDEN: usize = 8;
+
 /// What one frame in flight owns.
 struct FrameSlot {
     command: vk::CommandBuffer,
@@ -419,8 +495,8 @@ struct FrameSlot {
     /// The trees this frame draws, as their places in the trees' buffer (`order` in `world.wgsl`): a
     /// draw's instances are a stretch of it. Those the eyes see, then those that cast shadows.
     order: Buffer,
-    /// The bodies this frame draws (`bodies` in `world.wgsl`), two rows of four floats each: where its
-    /// shape's origin is about the frame's, and how it is turned. Those the eyes see, a stretch a
+    /// The bodies this frame draws (`bodies` in `world.wgsl`), four rows of four floats each: where its
+    /// shape's origin is about the frame's, how it is turned, its finish and its scars. Those the eyes see, a stretch a
     /// shape, then those that cast shadows, then the parts of figures likewise, each with where its
     /// pose starts in `joints`.
     bodies: Buffer,
@@ -429,6 +505,8 @@ struct FrameSlot {
     /// The particles this frame draws (`drawn` in `world.wgsl`), as their places in the particles'
     /// buffer, the furthest first.
     puffs: Buffer,
+    /// The marks on the bodies this frame draws (`scars` in `world.wgsl`).
+    scars: Buffer,
     /// Whether its timestamps have been written and can be read back.
     timed: bool,
     /// Staging buffers its uploads read, freed when the GPU is done with it.
@@ -516,7 +594,9 @@ pub struct Engine {
     figure_indices: Buffer,
     figure_used: (u32, u32),
     /// The shapes bodies are drawn as, which stay for as long as the engine does.
-    shapes: Vec<Shape>,
+    shapes: Vec<Option<Shape>>,
+    /// Places in `shapes` let go, to be given to the next shape kept.
+    shape_vacant: Vec<u32>,
     /// Each kind's shape in the arena at each level; `None` for a kind that is not a tree.
     tree_shapes: Vec<Option<[Slot; trees::LEVELS]>>,
     /// Every tree in the scene (`trees` in `world.wgsl`), a grove a stretch of it.
@@ -552,9 +632,10 @@ pub struct Engine {
     vacant: Vec<u32>,
     pub stats: Stats,
     /// Kinds left out of the eyes' pass, in the order of `Stats::of`, and trees out of the shadow map
-    /// too: to measure what a kind costs, with it and without in turn. The last is not a kind: the
-    /// patterns on walls and roofs, which are then left plain.
-    pub hidden: [bool; 6],
+    /// too: to measure what a kind costs, with it and without in turn. The last three are not kinds
+    /// but looks left plain: the patterns on walls and roofs with the glass's mirror, the roads'
+    /// asphalt and worn paths, and the strokes of grass.
+    pub hidden: [bool; HIDDEN],
 }
 
 impl Engine {
@@ -588,6 +669,7 @@ impl Engine {
                     binding(11, vk::DescriptorType::STORAGE_BUFFER),
                     binding(12, vk::DescriptorType::STORAGE_BUFFER),
                     binding(13, vk::DescriptorType::STORAGE_BUFFER),
+                    binding(14, vk::DescriptorType::STORAGE_BUFFER),
                 ]),
                 None,
             )?;
@@ -626,7 +708,7 @@ impl Engine {
                 blend: Blend::Solid,
             };
             let caster = casting.make(d)?;
-            let bodies = lit(shader!("body_vs"), shader!("body_fs")).make(d)?;
+            let bodies = lit(shader!("body_vs"), shader!("hull_fs")).make(d)?;
             let body_caster = Pipeline { vertex: shader!("body_shadow_vs"), ..casting }.make(d)?;
             let figures = Pipeline { skinned: true, ..lit(shader!("figure_vs"), shader!("body_fs")) }.make(d)?;
             let figure_caster = Pipeline { vertex: shader!("figure_shadow_vs"), skinned: true, ..casting }.make(d)?;
@@ -730,7 +812,7 @@ impl Engine {
             let pool = d.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default().max_sets(n).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 7 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 8 * n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 3 * n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 3 * n },
                 ]),
@@ -750,9 +832,10 @@ impl Engine {
                 let draws = gpu.buffer((MAX_DRAWS * 16) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let indirect = gpu.buffer((LISTS * MAX_DRAWS * COMMAND) as u64, vk::BufferUsageFlags::INDIRECT_BUFFER)?;
                 let order = gpu.buffer(u64::from(MAX_TREES) * 2 * 4, vk::BufferUsageFlags::STORAGE_BUFFER)?;
-                let placed = gpu.buffer(((MAX_BODIES + MAX_PARTS) * 2 * 48) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let placed = gpu.buffer(((MAX_BODIES + MAX_PARTS) * 2 * 64) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let joints = gpu.buffer((MAX_JOINTS * size_of::<Affine>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let puffs = gpu.buffer((CAPACITY * 4) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let scars = gpu.buffer((MAX_SCARS * size_of::<Scar>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let whole = |buffer: &Buffer| [vk::DescriptorBufferInfo { buffer: buffer.buffer, offset: 0, range: vk::WHOLE_SIZE }];
                 let image = |view: vk::ImageView, layout: vk::ImageLayout| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: layout }];
                 let sampler = |sampler: vk::Sampler| [vk::DescriptorImageInfo { sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
@@ -773,11 +856,12 @@ impl Engine {
                         write(11, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&joints)),
                         write(12, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&particle_buffer)),
                         write(13, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&puffs)),
+                        write(14, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&scars)),
                     ],
                     &[],
                 );
                 let fence = d.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)?;
-                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, order, bodies: placed, joints, puffs, timed: false, spent: Vec::new() });
+                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, order, bodies: placed, joints, puffs, scars, timed: false, spent: Vec::new() });
             }
 
             Ok(Self {
@@ -812,6 +896,7 @@ impl Engine {
                 figure_indices,
                 figure_used: (0, 0),
                 shapes: Vec::new(),
+                shape_vacant: Vec::new(),
                 tree_shapes,
                 tree_buffer,
                 tree_ranges: Ranges::new(MAX_TREES),
@@ -838,7 +923,7 @@ impl Engine {
                 meshes: Vec::new(),
                 vacant: Vec::new(),
                 stats: Stats::default(),
-                hidden: [false; 6],
+                hidden: [false; HIDDEN],
             })
         }
     }
@@ -864,7 +949,7 @@ impl Engine {
         }))
     }
 
-    /// Keeps a shape for bodies to be drawn as. It stays for as long as the engine does.
+    /// Keeps a shape for bodies to be drawn as, until `remove_shape`.
     ///
     /// # Errors
     ///
@@ -872,8 +957,25 @@ impl Engine {
     pub fn add_shape(&mut self, data: &MeshData) -> Result<ShapeId> {
         check(data)?;
         let slot = self.arena.put(&data.vertices, &data.indices)?;
-        self.shapes.push(Shape { slot, centre: data.centre, radius: data.radius });
-        Ok(ShapeId(self.shapes.len() as u32 - 1))
+        let shape = Some(Shape { slot, centre: data.centre, radius: data.radius });
+        Ok(ShapeId(match self.shape_vacant.pop() {
+            Some(id) => {
+                self.shapes[id as usize] = shape;
+                id
+            }
+            None => {
+                self.shapes.push(shape);
+                self.shapes.len() as u32 - 1
+            }
+        }))
+    }
+
+    /// Lets a shape go: a piece of a building that has sunk out of sight. A body of it is no longer drawn.
+    pub fn remove_shape(&mut self, id: ShapeId) {
+        if let Some(shape) = self.shapes.get_mut(id.0 as usize).and_then(Option::take) {
+            self.arena.retire(shape.slot, self.frame.saturating_sub(1));
+            self.shape_vacant.push(id.0);
+        }
     }
 
     /// Keeps a skinned shape for figures to be drawn as. It stays for as long as the engine does.
@@ -931,11 +1033,12 @@ impl Engine {
         unsafe { std::ptr::copy_nonoverlapping(trees.as_ptr(), self.tree_buffer.mapped.cast::<Tree>().add(first as usize), trees.len()) };
         // The ball round the trees' own balls: each as tall as it is, and as wide as its crown.
         let (mut low, mut high) = ([f64::MAX; 3], [f64::MIN; 3]);
+        // One leant over may reach as far as it is tall and as wide as its crown every way.
         for tree in trees {
-            let reach = [tree.crown, 0.0, tree.crown];
+            let (below, above) = if tree.leaning() { ([tree.height + tree.crown, tree.crown, tree.height + tree.crown], [tree.height + tree.crown; 3]) } else { ([tree.crown, 0.0, tree.crown], [tree.crown, tree.height, tree.crown]) };
             for k in 0..3 {
-                low[k] = low[k].min(f64::from(tree.position[k] - reach[k]));
-                high[k] = high[k].max(f64::from(tree.position[k] + reach[k] + if k == 1 { tree.height } else { 0.0 }));
+                low[k] = low[k].min(f64::from(tree.position[k] - below[k]));
+                high[k] = high[k].max(f64::from(tree.position[k] + above[k]));
             }
         }
         let centre: [f64; 3] = std::array::from_fn(|k| (low[k] + high[k]) * 0.5);
@@ -1313,7 +1416,8 @@ impl Engine {
         uniform.origin = wide(origin, scene.waves);
         uniform.origin_rest = wide(std::array::from_fn(|k| (scene.origin[k] - f64::from(origin[k])) as f32), 0.0);
         uniform.puffs = self.particles.base(scene.origin);
-        uniform.wind = wide(self.particles.wind, if self.hidden[5] { 1.0 } else { 0.0 });
+        let plain = [(5, 1.0), (6, 2.0), (7, 4.0)].iter().filter(|(at, _)| self.hidden[*at]).map(|(_, bit)| bit).sum();
+        uniform.wind = wide(self.particles.wind, plain);
         // The head's right, up and forward, between the two eyes' own (a headset's are turned
         // outwards): what is laid over the view is placed by these, so both eyes agree on where it is.
         let [a, b] = [scene.eyes[0].orientation, scene.eyes[1].orientation];
@@ -1447,9 +1551,12 @@ impl Engine {
             }
         }
         // The bodies: those of a shape are one draw, its instances a stretch of the frame's rows.
-        let mut rows: [Vec<(ShapeId, [f32; 12])>; 2] = Default::default();
+        let mut rows: [Vec<(ShapeId, [f32; 16])>; 2] = Default::default();
+        let scarred = moving.scars.len().min(MAX_SCARS);
+        // SAFETY: the slot's buffer holds `MAX_SCARS` scars, and the GPU is done with it.
+        unsafe { std::ptr::copy_nonoverlapping(moving.scars.as_ptr(), slot.scars.mapped.cast::<Scar>(), scarred) };
         for body in moving.bodies {
-            let Some(shape) = self.shapes.get(body.shape.0 as usize) else { continue };
+            let Some(Some(shape)) = self.shapes.get(body.shape.0 as usize) else { continue };
             // Nothing of no size is drawn: its faces would have no way to look.
             if body.scale <= 0.0 {
                 continue;
@@ -1461,7 +1568,10 @@ impl Engine {
             // The shader takes the size from the quaternion's length, squared (`spun`).
             let [x, y, z, w] = body.orientation.map(|c| c * body.scale.sqrt());
             let [r, g, b, gloss] = body.finish.row();
-            let row = (body.shape, [offset[0], offset[1], offset[2], body.glow, x, y, z, w, r, g, b, gloss]);
+            // Only the scars this frame has, and none at all on a body of no colour of its own.
+            let Scars { first, count, grime } = body.finish.scars;
+            let count = count.min((scarred as u32).saturating_sub(first));
+            let row = (body.shape, [offset[0], offset[1], offset[2], body.glow, x, y, z, w, r, g, b, gloss, first as f32, count as f32, grime, 0.0]);
             if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && rows[0].len() < MAX_BODIES {
                 rows[0].push(row);
             }
@@ -1476,7 +1586,7 @@ impl Engine {
         let posed = moving.joints.len().min(MAX_JOINTS);
         // SAFETY: the slot's buffer holds `MAX_JOINTS` matrices, and the GPU is done with it.
         unsafe { std::ptr::copy_nonoverlapping(moving.joints.as_ptr(), slot.joints.mapped.cast::<Affine>(), posed) };
-        let mut parts: [Vec<(u32, [f32; 12])>; 2] = Default::default();
+        let mut parts: [Vec<(u32, [f32; 16])>; 2] = Default::default();
         for figure in moving.figures {
             if figure.pose as usize >= posed {
                 continue;
@@ -1488,7 +1598,7 @@ impl Engine {
                 let turned = maths::rotate(figure.orientation, shape.centre);
                 let centre: [f32; 3] = std::array::from_fn(|k| offset[k] + turned[k]);
                 let radius = shape.radius + FIGURE_REACH;
-                let row = (part.0, [offset[0], offset[1], offset[2], figure.pose as f32, x, y, z, w, 0.0, 0.0, 0.0, 0.0]);
+                let row = (part.0, [offset[0], offset[1], offset[2], figure.pose as f32, x, y, z, w, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
                 if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && parts[0].len() < MAX_PARTS {
                     parts[0].push(row);
                 }
@@ -1501,7 +1611,7 @@ impl Engine {
         }
         // SAFETY: the slot's buffer holds two rows a body and two a part a frame draws at most: each
         // is seen once at most and casts once at most.
-        let written = unsafe { std::slice::from_raw_parts_mut(slot.bodies.mapped.cast::<[f32; 12]>(), (MAX_BODIES + MAX_PARTS) * 2) };
+        let written = unsafe { std::slice::from_raw_parts_mut(slot.bodies.mapped.cast::<[f32; 16]>(), (MAX_BODIES + MAX_PARTS) * 2) };
         let mut row = 0usize;
         for (list, rows) in [FIGURES, FIGURE_CASTERS].into_iter().zip(&mut parts) {
             rows.sort_by_key(|(shape, _)| *shape);
@@ -1527,7 +1637,7 @@ impl Engine {
         for (list, rows) in [BODIES, BODY_CASTERS].into_iter().zip(&mut rows) {
             rows.sort_by_key(|(shape, _)| *shape);
             for stretch in rows.chunk_by(|a, b| a.0 == b.0) {
-                let shape = &self.shapes[stretch[0].0.0 as usize];
+                let Some(shape) = &self.shapes[stretch[0].0.0 as usize] else { continue };
                 for (to, (_, body)) in written[row..].iter_mut().zip(stretch) {
                     *to = *body;
                 }
@@ -1571,7 +1681,7 @@ impl Engine {
             for slot in self.frames.drain(..) {
                 self.gpu.free_buffer(slot.order);
                 d.destroy_fence(slot.fence, None);
-                for buffer in [slot.uniform, slot.draws, slot.indirect, slot.bodies, slot.joints, slot.puffs].into_iter().chain(slot.spent) {
+                for buffer in [slot.uniform, slot.draws, slot.indirect, slot.bodies, slot.joints, slot.puffs, slot.scars].into_iter().chain(slot.spent) {
                     self.gpu.free_buffer(buffer);
                 }
             }

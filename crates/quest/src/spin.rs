@@ -1,0 +1,185 @@
+//! What turns on a vehicle as it goes: its wheels, which roll as fast as the ground goes under them
+//! and steer with the wheel, a tracked vehicle's road wheels, which roll each with its own track and
+//! so turn against each other when it turns on the spot, a helicopter's rotors, which run up to the
+//! speed the physics has them at, and a plane's propeller (the browser's `car.ts`, `tank.ts` and
+//! `rotor.ts`).
+
+use crate::models::{Spin, Spinner};
+use crate::turret::Moved;
+use shared::quat::{NO_TURN, rotate, times};
+use std::f32::consts::{PI, TAU};
+
+/// A helicopter's main rotor at its governed speed, rad/s (`ROTORS.speed` in the browser).
+pub const ROTOR_SPEED: f32 = 28.0;
+/// A propeller at full throttle, rad/s.
+pub const PROP_SPEED: f32 = 45.0;
+/// A propeller at the least throttle, as a share of full.
+const PROP_IDLE: f32 = 0.3;
+/// How fast a rotor's drawn speed follows the one it is told, rad/s² (`ROTOR_ACCEL`).
+const ROTOR_ACCEL: f32 = 14.0;
+/// How fast a propeller's drawn speed follows, rad/s².
+const PROP_ACCEL: f32 = 30.0;
+/// The most a hull may turn between two frames and still be counted a turn, radians: more is a jump
+/// (a respawn, a snapshot after a gap), which turns no wheel.
+const MOST_TURN: f32 = 0.5;
+
+/// What one vehicle's turning parts have turned through since it was first seen.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Turning {
+    /// How far the wheels on the left and the right have rolled, radians.
+    roll: [f32; 2],
+    /// The hull's heading at the last frame, radians, if there was one.
+    heading: Option<f32>,
+    /// How far its rotor or propeller has turned, radians, and how fast it turns now, rad/s.
+    rotor: f32,
+    speed: f32,
+}
+
+/// What a vehicle is doing this frame, as far as its turning parts care.
+#[derive(Clone, Copy, Debug)]
+pub struct Going {
+    /// How it is turned, a unit quaternion.
+    pub orientation: [f32; 4],
+    /// How fast it moves over the ground, x and z, m/s.
+    pub velocity: [f32; 2],
+    /// Its wheels' radius, metres.
+    pub radius: f32,
+    /// Where the wheel is, -1 full left to 1 full right, and the lock at full, radians.
+    pub steer: f32,
+    pub lock: f32,
+    /// How fast its rotor or propeller should turn, rad/s.
+    pub rotor: f32,
+    /// How fast the drawn speed of it follows, rad/s².
+    pub accel: f32,
+}
+
+impl Going {
+    /// The rotor's speed and how fast it follows, for a helicopter told `air` (the share of its
+    /// governed speed, `Thrust.air`), or a propeller at `throttle` (-1..1).
+    pub fn rotor(air: Option<f32>, throttle: Option<f32>) -> (f32, f32) {
+        match (air, throttle) {
+            (Some(air), _) => (air * ROTOR_SPEED, ROTOR_ACCEL),
+            // The server sends no throttle for one nobody flies, so a propeller at none stands still.
+            (None, Some(throttle)) if throttle > 0.0 => ((PROP_IDLE + (1.0 - PROP_IDLE) * throttle) * PROP_SPEED, PROP_ACCEL),
+            (None, _) => (0.0, PROP_ACCEL),
+        }
+    }
+}
+
+impl Turning {
+    /// Moves on by `seconds`: each side's wheels roll by how far that side went forward, which on a
+    /// turn is the hull's speed less or more its turn times how far out the wheels are (`half`,
+    /// metres), and the rotor runs towards the speed it is told.
+    pub fn advance(&mut self, going: &Going, half: f32, seconds: f32) {
+        let ahead = rotate(going.orientation, [0.0, 0.0, -1.0]);
+        let heading = (-ahead[0]).atan2(-ahead[2]);
+        let forward = going.velocity[0] * ahead[0] + going.velocity[1] * ahead[2];
+        // The heading's change since the last frame, + to the left (towards -x from -z).
+        let turned = self.heading.map_or(0.0, |was| (heading - was + PI).rem_euclid(TAU) - PI);
+        let turned = if turned.abs() > MOST_TURN { 0.0 } else { turned };
+        self.heading = Some(heading);
+        if going.radius > 0.0 {
+            for (side, sign) in [(0, -1.0), (1, 1.0)] {
+                // On a turn to the left the left side goes less far than the middle.
+                let went = forward * seconds + sign * turned * half;
+                self.roll[side] = (self.roll[side] - went / going.radius).rem_euclid(TAU);
+            }
+        }
+        let step = going.accel * seconds;
+        self.speed += (going.rotor - self.speed).clamp(-step, step);
+        self.rotor = (self.rotor + self.speed * seconds).rem_euclid(TAU);
+    }
+
+    /// How `spinner` is moved on its model: a wheel steered and rolled, a rotor turned.
+    pub fn moved(&self, spinner: &Spinner, going: &Going) -> Moved {
+        let turn = match spinner.spin {
+            Spin::Wheel { side, steer, .. } => {
+                let rolled = about(0, self.roll[usize::from(side > 0.0)]);
+                if steer > 0.0 { times(about(1, -going.steer * going.lock * steer), rolled) } else { rolled }
+            }
+            Spin::Rotor { axis, share } => about(axis, self.rotor * share),
+        };
+        Moved { turn, offset: spinner.at }
+    }
+}
+
+/// A turn of `angle` radians about the axis `axis` (0 x, 1 y, 2 z).
+fn about(axis: usize, angle: f32) -> [f32; 4] {
+    let (sin, cos) = (angle * 0.5).sin_cos();
+    let mut turn = NO_TURN;
+    turn[axis] = sin;
+    turn[3] = cos;
+    turn
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vkengine::engine::ShapeId;
+
+    fn going(velocity: [f32; 2], orientation: [f32; 4]) -> Going {
+        Going { orientation, velocity, radius: 0.4, steer: 0.0, lock: 0.5, rotor: 0.0, accel: ROTOR_ACCEL }
+    }
+
+    fn wheel(side: f32, steer: f32) -> Spinner {
+        Spinner { shape: ShapeId::default(), at: [side, 0.4, -1.2], spin: Spin::Wheel { side, out: 0.8, steer }, slot: None, reach: std::sync::Arc::new(vkengine::debris::Reach::of(&[])) }
+    }
+
+    #[test]
+    fn wheels_roll_forward_as_far_as_the_ground_goes_and_back_when_it_reverses() {
+        let mut turning = Turning::default();
+        // A second at 1 m/s along -z, the model's forward: 2.5 radians on a 0.4 m wheel.
+        for _ in 0..90 {
+            turning.advance(&going([0.0, -1.0], NO_TURN), 0.8, 1.0 / 90.0);
+        }
+        let rolled = TAU - turning.roll[0];
+        assert!((rolled - 2.5).abs() < 0.01, "{rolled}");
+        assert_eq!(turning.roll[0], turning.roll[1], "both sides alike going straight");
+        // Forward rolls the top of the wheel ahead, which is a turn about -x.
+        let top = rotate(turning.moved(&wheel(-0.8, 0.0), &going([0.0, -1.0], NO_TURN)).turn, [0.0, 0.4, 0.0]);
+        assert!(top[2] < -0.2, "the top went forward: {top:?}");
+        for _ in 0..90 {
+            turning.advance(&going([0.0, 1.0], NO_TURN), 0.8, 1.0 / 90.0);
+        }
+        assert!(turning.roll[0] < 0.01 || turning.roll[0] > TAU - 0.01, "back where it was: {}", turning.roll[0]);
+    }
+
+    #[test]
+    fn a_tank_turning_on_the_spot_rolls_its_tracks_against_each_other() {
+        let mut turning = Turning::default();
+        for step in 0..30 {
+            turning.advance(&going([0.0, 0.0], shared::quat::about_y(step as f32 * 0.01)), 1.5, 1.0 / 90.0);
+        }
+        let side = |angle: f32| (angle + PI).rem_euclid(TAU) - PI;
+        let (left, right) = (side(turning.roll[0]), side(turning.roll[1]));
+        // Turned 0.29 rad to the left: the left track back and the right forward, 1.5 × 0.29 m.
+        assert!((left - 1.5 * 0.29 / 0.4).abs() < 0.01 && (right + 1.5 * 0.29 / 0.4).abs() < 0.01, "{left} {right}");
+    }
+
+    #[test]
+    fn a_front_wheel_steers_with_the_wheel_and_a_rear_one_does_not() {
+        let turning = Turning::default();
+        let mut left = going([0.0, 0.0], NO_TURN);
+        left.steer = -1.0;
+        let ahead = |spinner: &Spinner| rotate(turning.moved(spinner, &left).turn, [0.0, 0.0, -1.0]);
+        let front = ahead(&wheel(-0.8, 1.0));
+        assert!(front[0] < -0.4, "steered to the left by the lock: {front:?}");
+        assert_eq!(ahead(&wheel(-0.8, 0.0)), [0.0, 0.0, -1.0]);
+    }
+
+    #[test]
+    fn a_rotor_runs_up_to_the_speed_it_is_told_and_no_faster() {
+        let mut turning = Turning::default();
+        let mut flying = going([0.0, 0.0], NO_TURN);
+        (flying.rotor, flying.accel) = Going::rotor(Some(1.0), None);
+        turning.advance(&flying, 0.0, 1.0);
+        assert_eq!(turning.speed, ROTOR_ACCEL);
+        for _ in 0..10 {
+            turning.advance(&flying, 0.0, 1.0);
+        }
+        assert_eq!(turning.speed, ROTOR_SPEED);
+        assert_eq!(Going::rotor(None, Some(1.0)).0, PROP_SPEED);
+        assert_eq!(Going::rotor(None, None).0, 0.0);
+        assert_eq!(Going::rotor(None, Some(0.0)).0, 0.0, "an empty plane's propeller stands");
+    }
+}

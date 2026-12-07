@@ -137,6 +137,13 @@ On foot the controllers are the soldier's hands (`crates/quest/src/hands.rs`).
   `BUTTON_FIRST_PERSON`.
 - **A round fired is felt.** `client-core` hands the frame loop the rounds each snapshot lists, once
   each (`Client::rounds`); one of our own is a 40 ms pulse in the right controller.
+- **A round is seen leaving the gun as it is drawn.** The server fires from where its soldier was,
+  which is not where the picture has them: someone else is drawn a little in the past, and our own
+  soldier a little ahead, so a round drawn from where the server fired it starts beside the gun
+  when anyone moves. Each frame notes where every drawn gun's `muzzle_<gun>` joint is
+  (`Fire::muzzles`; our own from the hands), and a round leaves from its shooter's muzzle, with its
+  flash, and closes on its true line over its first 25 m (`CLOSES` in `client-core/src/rounds.rs`,
+  the browser's `bulletLeft`).
 - `cargo run -p quest --example arms -- client/public/models/player.glb 2 /tmp/arms.joints` writes the
   arms' joints with the hands held out in front of the chest, and `cargo run --release -p vkengine
   --example shot -- --up 1.6 --pitch -30 --model
@@ -213,12 +220,16 @@ strikes; rockets, shells and grenades are seen on their way, and what bursts is 
 - `cargo run --release -p client-core --example walker -- <world> <host:port> <x,z> fire` is a
   stand-in that holds its rifle's trigger on its way east, and with `grenades` one that throws a
   grenade every second of it, and with `rockets` one that launches a Carl Gustaf's, to have gunfire
-  and blasts to look at. Every ten seconds it says where it is and how much shooting it was told
+  and blasts to look at. With `shoot=<x>,<z>` it stands and fires its rifle at that place, and with
+  `shoot=<x>,<z> rockets` it launches at it instead, its three rockets within seconds of landing: a
+  parked vehicle to rock, and a second walker standing 6 m from it (which walks back to its place
+  when thrown off it) to be knocked down by each blast without being hurt. Run the launcher in a loop
+  under `timeout 75` for a fresh soldier with three more each time. Every ten seconds it says where it is and how much shooting it was told
   of: the server puts a soldier whose asked-for place it cannot use (`spawn_usable`) at one of the
   world's own, which may be kilometres away, and the headset's log line counts the rounds it was
   `told of`, so the two together show whether there is anything to see.
 
-Not there yet: a strike leaves no mark, and looks the same on steel as on stone;
+Not there yet: a strike leaves no mark but the chips of one's own rounds in a wall ([Destruction](#destruction)), and looks the same on steel as on stone;
 a blast's dust is one colour whatever the ground is, it throws no solid debris and lights nothing
 round it; the wind is a fixed light air, not the game's; particles have no soft edge where they
 meet the ground (the depth is not read back); a round passing close makes no crack.
@@ -290,7 +301,7 @@ fired or ran into a tree: its recoil and what it breaks are not predicted.
 Not there yet: the vehicles round the driven one are not simulated beside it, so one it rams stands
 like a wall until the server moves it, and a wall it rams does not break until the server says so
 (the browser predicts both); the player's own body
-and hands are not drawn in a seat, and nor is anyone else who rides; wheels, doors and the steering
+and hands are not drawn in a seat, and nor is anyone else who rides; doors and the steering
 wheel do not turn; nothing is grabbed, the wheel least of all; the sight has no magnification, no
 range and no count of rounds or reload, and the barrel does not recoil; a turret is drawn as the
 newest snapshot has it, not blended between two; a roof gun (a pintle) and a gun aimed some other
@@ -387,11 +398,33 @@ concerns: dealt or taken, how much, the bearing to where it came from), `Kill`, 
   action, `thump`, bound to both hands), a tick in the firing hand for a shot that landed and a
   longer one for a kill.
 - **Blood** (`effects::blood`): drops thrown on along the way the harm was going (`Struck::yaw` is
-  where it came from) that fall and lie on the ground, and a red mist, from where on the body
-  `Struck` says, for every soldier in sight whose `Struck::count` changes. A stain is left on the
-  ground past them and a pool where they die, three more thrown round for `DEATH_BLAST` and
+  where it came from) that fall and lie on the ground, and a red mist, from the part struck as the
+  figure is posed, for every soldier in sight whose `Struck::count` changes. `Struck` says where
+  on the body from its middle, but the body is drawn where the picture has it and posed by its
+  clips, so the wound is put on the struck part's bones (`gibs::wound`: the head, the torso, or the
+  limb `Struck::part` names) at the point nearest where the server says, and out from them towards
+  it by at most 12 cm. A stain is left on the
+  ground past them and a pool where the body comes to rest (a ragdoll once it lies still, 4 s at most), three more thrown round for `DEATH_BLAST` and
   `DEATH_OVERKILL` (`Kill::style`, kept until the body is seen dead). Stains are flat ragged blots,
-  bodies of two shapes, wet for 25 s and then dried, gone after 120 s, 64 at most.
+  bodies of two shapes, wet for 25 s and then dried, gone after 120 s, 160 at most.
+- **Bodies come apart** (`gibs.rs`, the browser's `gibs.ts` and `gore.ts`). Each outfit is cut
+  at load into ten rigid pieces, the head, the torso and each arm and leg split at the elbow and
+  knee, every triangle going to the piece of the joint that moves it most and each piece about its
+  own middle. A piece that is lost is folded out of the pose (its joints' matrices made nought) and
+  thrown from where the pose had it, tumbling, shedding drops, landing on the ground under it with
+  a stain, lying 9 s and shrinking away (60 at most). A headshot (`DEATH_HEAD`) takes the head and
+  leaves the neck spraying for 1.6 s; overkill throws every piece; a limb the server says is lost
+  (`Limbs`, which a blast or a car takes) is thrown off, and the gun goes with the right hand.
+  The dead are thrown the way the blow went (`Kill::yaw`, as a look faces, and `power`), up to
+  2.4 m over 0.45 s. One first seen already dead or maimed is drawn so, with nothing thrown.
+- **Stumps bleed** (`gibs::Bleeds`, the browser's `bodies.ts` and `gore.drip`). Each limb's stump
+  is the top of its upper arm or thigh as the rig was bound, carried by the joint above it, which
+  stays with the torso, so it moves with the body. A limb that comes off leaves its stump spraying
+  for 2.5 s, hard at first, with a pool under it at the end. While the server says the stump still
+  bleeds (`Limbs::lost` above `LIMB_BLEED_SHIFT`), it drips three drops every 0.25 s
+  (`effects::drip`, drops with no mist) and the ground under the soldier is spotted every 0.6 s.
+  One with no legs left smears the ground as they crawl, a stain every 0.35 m. A bandage stops it.
+  The stains' ring holds 160.
 - **A round's strike** is earth thrown up (`effects::strike_dirt`) where it ends within 0.4 m of the
   ground, and sparks and chips (`effects::strike`) higher up, the browser's rule without its asphalt.
 - **Ghosts** are no longer left out: each is a column of smoke, darker and thicker as it takes shape.
@@ -414,8 +447,32 @@ flashes and the dust of its rounds landing at the player's feet, which was there
 veil alone with the shooting going on it was 8.4 ms. The overlay's shader skips what is not shown
 (the blood's noise and the arcs' angles cost 1.4 ms more over the whole view before it did).
 
-Not there yet: the body of the dead is not thrown, it lies down where it
-stood (`Kill::yaw` and `power` wait for the ragdoll); no head or limbs come off; a round that ends
+- **The dead fall as ragdolls** (`ragdoll.rs`, the browser's `sim/ragdoll.ts` and the ragdoll
+  half of `render/character.ts`). Someone seen to drop is handed to a ragdoll in the sim's own
+  world of eleven jointed capsules (`sim::Ragdolls`, the same Rust the browser runs as WASM), made
+  from the pose they died in, with the limbs they have lost left out. The killing blow throws it
+  (`Kill::yaw` and `power`): a round knocks the body back, chest first, a headshot snaps the head
+  back harder, and a blast or a car adds nothing to how it was moving. It falls on the ground,
+  buildings and trees the client's physics has, and once it has lain still for half a second it is
+  frozen as it lies and costs nothing until they are up again. Every joint of the rig rides one
+  part rigidly, as it did when the ragdoll was made, so what the hand holds goes with the forearm.
+  Eight move at once at most; another death freezes the one dead longest. What bleeds from the
+  body (its wounds, its stumps, the pool) goes with it, onto the ground under where it lies. Someone first seen
+  already dead lies in the crawl's pose, on the ground under them.
+- **The knocked down fall as ragdolls too** ([KNOCKDOWN.md](KNOCKDOWN.md)). Someone the server knocks
+  down (`STANCE_DOWN`) is handed to a ragdoll made from the pose they were in, set off at the throw the
+  server gives them (`Motion`'s knock and rise) and turning head over heels with it, and pulled along
+  to where the server has them (`Ragdolls::set_target`), so that getting up does not jump. A knockdown
+  gets one only while fewer than eight move; past that they lie in the crawl's pose. Dying while down,
+  the ragdoll lets go of them and the killing blow lands on what was already moving. Once they are no
+  longer down the ragdoll lets go: they are drawn as it left them for that frame, then get up with
+  `getup_back` or `getup_front`, whichever side the chest faces (`ragdoll::lying`), facing the way
+  the body lies (on the back away from the head, on the belly towards it), the clip played alone over
+  `GETUP_TICKS` (1.1 s) while the look turns nothing (`Figures::rise`), and the first 0.3 s eased from
+  where the ragdoll left each joint into the clip's pose (`Dolls::ease`). The player's own knockdown
+  does not jolt the view, as the browser's camera does.
+
+Not there yet: a round that ends
 in a soldier still throws its sparks beside the blood; no blood on a vehicle's glass from one hit in
 a seat; no numbers over what one hits, no kill feed and no words (the engine draws no text: the
 count is strokes in the shader); the marker is at the middle of the view, not where the gun points;
@@ -478,7 +535,11 @@ now takes the craters too, and the engine draws all of it.
 - **The engine** (`vkengine::world::Streamer`: `fell`, `raze`, `carve`, `crater`, `dug`, `healed`,
   `forget`) keeps what is gone by tile, marks what it has drawn of the tile as stale, and has the
   worker make that part again with everything gone so far. What the worker hands back replaces
-  what was drawn, in one frame, so nothing is seen half changed.
+  what was drawn, in one frame, so nothing is seen half changed. A tile the worker was making
+  for the first time had nothing drawn to mark, so what the worker hands back carries what was gone
+  and dug when it was asked for. Anything said since then marks the new tile stale at once
+  (`Streamer::behind`). Without that, a building listed as holed in the catch-up while its tile
+  was being made stood whole, and its next hole drew it holed inside its whole walls.
   - *Trees.* A felled tree is left out of its grove; a sapling and a young tree stand at
     `TREE_SAPLING_SCALE` and `TREE_YOUNG_SCALE` of the tree, as the server has them (REGROWTH.md).
   - *Buildings.* One that came down is left out of the tile's shells and of its whole buildings,
@@ -487,7 +548,21 @@ now takes the craters too, and the engine draws all of it.
     roof sliced along the cells, the hole's edge ragged, sooted and with a depth, the rooms behind
     it seen. Its cells are the importer's, furnished with its rooms as the server furnishes them,
     so a cell's number means the same wall. Only the first hole makes the tile's mesh again; each
-    later one redraws that building alone. It loses all its glass at the first hole.
+    later one redraws that building alone. Its glass stays with the tile's: each time it is
+    redrawn, the worker says which of its panes its holes reach (`reached_panes`, the browser's
+    `Glazing.holed`). Those within a cell of a hole break, quietly; those whose wall is gone from
+    round them go altogether, teeth and all, as the fracture leaves out their frames. Only their
+    block's glass is made again.
+  - *Chips.* A round of the player's own that ends on a wall chips it
+    (`Streamer::chipped`, the browser's `WorldView.chipped`): the standing cell nearest where it
+    ended (`shared::carve::nearest_standing`), of the nearest building within 1.6 m of the
+    round's end, adds the round's damage. The building is then drawn by itself, like a holed one,
+    with up to six ragged marks in that piece of wall, one for each sixth of the cell's 40 hit points
+    it has taken (`fracture`'s chips). Nothing is said to the server or the other players: it
+    breaks the cell out when its health is gone (`carve`), and the chips in it go with it. The
+    engine keeps the tile's file while its buildings are drawn whole, to find the cell in it. Only
+    a soldier's gun rounds chip on the headset, since vehicles' guns, pellets and the laser leave
+    no strike there yet.
   - *Craters.* `shared::terrain::Dents` holds what a client hears of the ground (the tiles dug
     before it joined, the craters since, the tiles healed) and gives a tile's ground as the server
     has it, dug a tile at a time: `Patch::dig` is `Ground::dig` sample for sample, and a test holds
@@ -497,6 +572,70 @@ now takes the craters too, and the engine draws all of it.
     ground's texture.
 - **Dust.** A wall that breaks while the player is there throws dust and chips from where it was hit
   (`effects::crumble`), more for more cells.
+- **Trees fall** (`vkengine::falling`, the browser's `falling.ts`). A tree has a lean, a quaternion
+  about its foot that the tree shader turns it by (`Tree::lean`, nought for one that stands). One
+  felled where it is seen is handed back by the worker standing, out of its grove, and falls by
+  itself as a grove of one made again each frame: it gives a moment under a soft blow, tips over
+  slowly at first and then fast, a hard blow (`force` over a half) snaps it and throws it along its
+  fall, and it bounces on its crown and lies. Chips and dust fly from its foot as it splits, leaves
+  shake off its crown, and dust rolls out where it lands. Once down it lies in its tile's grove, where
+  it landed, as a tree leant over by `falling::LANDED`, and the grove of one is let go when that grove
+  is drawn, so it is never seen twice or not at all. The first `Destroyed` of a session is the
+  catch-up, and its trees lie at once. It is heard struck, splitting and landing (`tree_hit`,
+  `tree_crack`, `tree_thud`, made as the browser makes them). At most 24 fall at once; more lie down.
+- **What a blast breaks off a building** (`vkengine::debris`, the browser's pieces in `damage.ts`).
+  `Carved` says which cells were blasted and which `fell`, held by nothing. The worker splits them
+  into pieces (`Shell::clusters`, at most 14 cells a piece blasted and 108 a section falling), each
+  with the ground under it. A section that fell is cut out of the building's own walls and roof
+  (`Hurt::chunk`) and falls whole, leaning toward the gap that held it. What was blasted flies apart
+  from where it burst as shards: a few flat lumps a building colour (`rubble::shard`), kept as
+  shapes, and thin shingles off a tiled roof. They are bodies: they fly and tumble until their lowest
+  corner meets the ground, a section on its edge topples flat onto its broad side, and each lies 10 s
+  and then sinks out of sight over 20 s. Dust rises where they broke away and where a section lands,
+  heavy and rolling for a big one, and pieces landing are heard (`debris`, or `collapse` for one 2 m
+  across, once a second or so from one place).
+- **Rubble.** Under each building with holes lies a heap of what it lost (`rubble::heap`, the
+  browser's `rubbleSoup`): a squashed lump half sunk into the ground for each 1.5 m square that
+  fallen cells stood over, sized by how many, with plates of wall and roof on it. It is made by the
+  worker with the building's holes, and after a live blast shown 1.1 s later, when what fell has landed.
+- **Window panes break one by one** (the browser's `glazing.ts`). The server's collider has a
+  window open, so a round flies on through it, and the server tells every client where it crossed
+  the glass (a `WEAPON_GLASS` shot event; a round it flies itself tells it as the round gets there).
+  That pane breaks when the picture reaches the event's tick, as a blast waits for it. So does a
+  pane a round stopped on (the browser's rule: a round into a window marks nothing on the wall round
+  it), and a blast breaks every pane within its radius and some out to 1.6 radii, fewer the
+  further, none on the far side of the house. Which pane, the teeth it leaves and where its shards
+  start are `worldmesh::buildings::glass` (`pane_struck`, `pane_blasted`, `teeth_of`,
+  `glass_shards`), the browser's `glass.ts` to the bit, so both clients break the same glass the
+  same way.
+  - *Drawn.* The worker hands each block of whole buildings back with its panes (each a sheet and
+    its window), and the main thread makes the block's glass from them: each whole pane its sheet,
+    each broken one two to four clear, unlit teeth of glass along its frame. A pane breaking makes
+    its block's glass again and nothing else, a few thousand vertices at most; the tile's walls are
+    not touched. The broken panes are kept by tile with what else is gone, so a tile drawn again
+    later, or one the worker was making as the pane broke, shows them broken.
+  - *Shards.* Seven flat jagged triangles of glass fly from a pane a round broke, out of the frame
+    the way the round went (in through the window when it came from outside), tumbling with a glint
+    of the sun on them, and lie where they land: on the ground, or the floor of the room, under the
+    window (a ray down through the physics). A blast throws them from its nearest six panes, 40 at
+    most; the rest break quietly. They are `debris` pieces that are not heard landing.
+  - *Holes.* A hole breaks the panes beside it and takes those whose wall went
+    ([Buildings](#destruction)); the rest of the building keeps its glass.
+  - *Heard.* The browser's glass recording, louder for more panes at once.
+  - Only the panes of the buildings made whole (in the tiles within 100 m) break: a pane in a
+    building drawn as a far shell stays whole, in this session, as it does in the browser.
+- **Smoke.** A building just blasted smoulders from the top of what broke for a minute, thick and
+  dark at first and thinning (within 160 m), and so does one the server says is about to come down
+  (`Damaged` at its last stage), from the mark of the blast that hurt it.
+
+`cargo run --release -p vkengine --example shot -- … --pane ahead[:seconds]` breaks the window straight
+ahead of the eyes as a round from them would (`--pane x,y,z` the one nearest there), and pictures its
+shards that long after. `--chip x,y,z:damage` is a round of one's own of that many hit points that
+ended on a wall there, which chips it.
+
+`cargo run --release -p vkengine --example shot -- … --fell x,z:yaw[:seconds]` fells the tree nearest
+there (lying, or that long into its fall), and `--strike x,y,z:radius:seconds` breaks a wall once the
+tiles are in and pictures what it threw that long after.
 
 `cargo run --release -p vkengine --example shot -- … --strike x,y,z:radius --crater x,z:radius:depth`
 draws a place with a blast's hole in a building and a crater in the ground, on the Mac.
@@ -505,12 +644,11 @@ Measured on the headset, a Titan firing its cannon into the town for a minute: t
 up to 59 cells, trees and craters a second, and the frame stayed at 90 a second (GPU 7.9 ms, CPU
 1.1 ms), the remeshing being the worker's.
 
-Not there yet: a tree does not fall, it is gone, and no log lies where it stood; a section of a
-building that loses its hold is gone at once and does not fall, and no rubble is left; a building's
-bullet dents, scorch marks and damage stages are not drawn (`Damaged`); the fences, walls and power
-lines are not drawn at all, so not broken either; placed cubes (`Built`) are not drawn; a crater has
-no scorch round it, and the trees and buildings by it stand at the old ground; the tiles round a
-dug one keep their old tone at the seam.
+Not measured on the headset yet: a barrage's pieces and falling trees. Not there yet: a building that comes down all at once (`Destroyed`) goes without a
+fall or a heap; pieces land on the ground under where they broke away, not where they come down,
+and none splash into water; placed cubes (`Built`) are not drawn; a crater has no scorch round it,
+and the trees and buildings by it stand at the old ground; the tiles round a dug one keep their old
+tone at the seam.
 
 ### Everyone else
 
@@ -557,11 +695,80 @@ pushes beside the world.
   300,-528` joins a dev server as a soldier who walks and runs up and down a line, to have someone to
   look at.
 
+**Wheels and rotors turn** (`crates/quest/src/spin.rs`). The app cuts each `wheel_*`, `rotor`,
+`tail_rotor` and `prop` node out of its model as a shape about its own point (wheels alike share one)
+and places it each frame. A wheel rolls by how far its side went forward: the speed along the hull
+between the two snapshots, less or more the hull's turn times `track_half`, so a tank turning on the
+spot rolls its tracks against each other. Front wheels steer by `Steer.steer` times the lock, and an
+eight-wheeler's second axle by its share of it (`Spec::steer_axles`: as far as it is from the middle
+of the axles that do not steer). A helicopter's rotor runs towards `Thrust.air` of 28 rad/s at
+14 rad/s², its tail rotor 1.6 times as fast about x, as the browser's `rotor.ts` has them; a plane's
+propeller follows its throttle, and stands while nobody flies it.
+
+**A hurt vehicle shows it.** Its paint dulls towards grey with the damage to its sides and wheels,
+and a wreck's is charred black and loses its gloss, even one drawn in its file's own colours
+(`Parts::worn`, the browser's `carwear.ts`). A car's wheel that has come off (`WHEEL_GONE`) is not
+drawn. Under 40 % of its health it smokes from over the middle of its body, white steam turning
+grey and then black as it dies (`effects::plume`, the browser's `vehiclesmoke.ts`), and so does one
+whose engine is hurt or gone; a wreck, or one whose fuel is alight, burns with licks of flame,
+embers thrown hard for six seconds after it caught and a flickering glow.
+
+**Rounds mark where they struck it** (`hull.rs`, the browser's `hullmarks.ts` and `scars.wgsl.ts`,
+[HULL-DAMAGE.md](HULL-DAMAGE.md)). The server's `S_MARKS` say where in the vehicle's frame a round met
+its boxes and which way it went; the next time the vehicle is drawn the round's path is followed from
+0.8 m before that point to 0.8 m past it into the triangles of the hull, the turret and the gun (the
+turret's and gun's as they are trained), and the mark goes on the first it meets, in that part's own
+frame, so it turns with the turret. A shell's hole is pressed in, black at the middle, ringed with
+blued steel and glowing as it cools over 7 s; a stopped shell leaves a scorched dent, a glancing one a
+gouge to bare metal, and a bullet a hole or a chip in the paint, sized by the round and by the
+vehicle (`hull::size`). Eighteen marks of shells and six of bullets are kept on a vehicle, apart so
+that a machine gun's hail never wipes out a shell's dent; a wreck put back as new loses them. The
+smoke comes out of its newest hole whose round hurt something inside, or else its newest hole. All
+of it is grimed with its hurt, a wreck most of all. A blast that goes off by a vehicle, which the
+server marks only if it struck, soots the face of it nearest the blast, along the line to its middle,
+when that face is within nine tenths of the blast's radius: wider the nearer it was, scaled by the
+blast's radius over 7 m and by the vehicle's size (`HullMarks::scorch`, the browser's `scorchNear`).
+In the engine each body's `Finish::scars` names
+a stretch of the frame's `Moving::scars` (up to 1024), which `hull_fs` in `world.wgsl` works out per
+pixel in the shape's own frame: the dents are in the shading alone, as the browser does where it
+cannot press the vertices in, and a body with no scars and no grime costs one branch.
+`shot --scarred <grime>` marks the models it stands up with one of each.
+
+**And it rocks** (`flinch.rs`, the browser's `render/flinch.ts`). Each round that marks a vehicle and
+each blast that soots it kicks a damped spring about the point on the ground under its middle
+(`TITAN_RIDE_HEIGHT` under a Titan's), about the line square to where it was struck and the way the
+blow went, so a shell high on its side tips it away, with a shove along the blow and a jolt of the
+metal (2.5 cm at 24 Hz, gone in a tenth of a second) on top. A shell through it is the full blow, a
+shell stopped by the plate 0.85 of it, one glancing off 0.35, a bullet's hole 0.15 and a bullet's
+chip 0.03; a blast half of it at its nearest, less further off. A tank rocks at 3 Hz and is still again
+within about half a second; a bigger vehicle rocks more slowly and steadies more, and none is tipped more
+than 0.05 rad however many blows land. The spring is in the vehicle's own frame, so it rocks with it
+as it drives and turns. The vehicle the player rides does not rock, since the view is never shaken.
+
+**A car wears its crashes** (`wear.rs`, the browser's `carwear.ts`). At load a car's model is cut up
+(`wear::cut`): its front and rear lamps (`lamp` and `red`), its panes, its bumpers (triangles whose
+middles lie in a box at each end, under a fifth of its height), and its front doors, hung on the hinges
+their nodes are at (`door_FL`, `door_FR`) or, on a car whose doors are not hung, cut out of its sides
+as panels. Each is a shape of its own beside the body, with a broken lamp and cracked glass made by
+recolouring. Following the server's `damage`: the lamps at an end break at 90, the panes crack at a
+front's 120, a bumper comes off at 160 and an unhung door at 200; a hung door swings as `Doors` says
+(easing towards it at 25 a second, about the hinge's upright or, for a gull wing, about the car's
+length) and comes off when its bit of `gone` is set, left behind if it stood open, thrown with the car
+if shut. A wheel leans out with its damage, up to 0.32 rad, and one lost rolls away. What comes off is
+thrown into a `Debris` of the app's own (`Debris::toss`, in the car's paint), flies, lands, lies and
+sinks, and is heard landing. Where a side's damage grows, a dent goes in (`HullMarks::dent`: a dent
+scar, 0.9 m round and up to 0.3 m deep), about that side's middle and scattered along it, since the
+Quest does not hear where the crash was. A car first seen battered is drawn so, with nothing thrown; one
+put back as new is whole. Rounds are still followed into the whole body, doors and bumpers too, and
+the bumpers wear the body's marks, the doors theirs about the hinge.
+
+Still missing: a bullet through a pane marks what is behind it, and blood on a car.
+
 What is missing of someone on foot: the item raised to the eye and a reload, the lean, sway and
-breathing, feet fitted to the ground, the ragdoll (the dead lie in the crawl's pose), getting up,
+breathing, feet fitted to the ground,
 skis, golf, the looks' own colours (a zombie and every civilian wear their file's), packs and the
-canopy of a parachute. What is rigid: wheels do not turn or steer, roof guns do not train and doors
-stay shut; every car has its file's paint, not the colour the server gave it; glass is opaque.
+canopy of a parachute. What is rigid: roof guns do not train, doors stay shut and a snowmobile's
+skis do not steer; every car has its file's paint, not the colour the server gave it; glass is opaque.
 Creatures may stand a little off the ground, since where their place is over their feet has not been
 checked. The kinds the browser builds in code (drones, the mortar, the ship, a parcel) are not drawn.
 
@@ -917,19 +1124,33 @@ counts on the GPU, which means `vkCmdDrawIndexedIndirectCount` and a list with e
 in it, and long indirect lists are the one thing measured dear on this GPU (below). It would be
 built if trees were culled one by one, and nothing asks for that yet.
 
-**The ground** is `worldmesh`'s terrain mesh at its three levels of detail, drawn to 1200 m. The
-levels change much nearer than the browser's 150 m and 320 m: within 30 m of a tile the ground is
-true to 4 cm, within 120 m to 15 cm, and past that to half a metre. At the browser's distances the
-ground was over half the frame's triangles; from the same place it went from 280,000 to 165,000, and
-what the shadow map draws from 240,000 to 134,000. Its colour comes from one texture array, a layer a tile and two
+**The ground** is `worldmesh`'s terrain mesh at the browser's three levels of detail and a fourth of
+its own, drawn to 1200 m. The levels change much nearer than the browser's 150 m and 320 m: within
+30 m of a tile the ground is true to 4 cm, within 120 m to 15 cm, within 480 m to half a metre, and
+past that to 2 m, the same error for its distance as half a metre at 120 m (`GROUND_ERRORS`). A
+tile that coarse hangs its skirt twice its error down, so a seam with a finer neighbour stays shut.
+At the browser's distances the ground was over half the frame's triangles; from the same place it
+went from 280,000 to 165,000, and what the shadow map draws from 240,000 to 134,000. The fourth
+level took Umeå's road view from 157,000 to 122,000, with no change to be seen. Its colour comes from one texture array, a layer a tile and two
 texels a metre: the cover as `worldmesh` paints it ([the ground's paint](#the-grounds-paint)), and in
 alpha the relief tone `worldmesh::relief` gives. Snow is a flat colour, and so is water further off
 than its surface is drawn.
 
-**Buildings** are drawn to 700 m, each tile's as one mesh, and in two makes. Within 100 m they are
-whole: windows, frames and the rooms behind them. Further off, and in the shadow map at any distance,
-they are shells: the walls and roof in the look's two colours. Before the shells, the windows of
-Umeå's centre were 800,000 triangles that nobody could see, and most of the frame.
+**Buildings** are drawn to 700 m in two makes, each tile's in 64 m blocks (`BLOCK`), a building in
+the block the middle of its footprint is in. Within 100 m of a block they are whole: windows,
+frames and the rooms behind them (`NEAR`, and seen as shells again only 10 m further out, so a block
+on the line does not flicker). Further off, and in the shadow map at any distance, they are shells:
+the walls and roof in the look's two colours. Those triangles come from the world file, whose
+collision mesh does not care which way a face looks, and many buildings are wound inside out: with
+their backs culled they were open boxes from above, the far walls seen from inside, which showed
+while coming down by parachute. A shell enclosing less than no volume over its lowest point
+(`inside_out` in `world.rs`) is turned out whole. The streamer sets each block's meshes seen or not
+every frame; a block with a holed building in it stays whole, since its shell would stand over the
+holes. Before the shells, the windows of Umeå's centre were 800,000 triangles that nobody could
+see, and most of the frame. With whole tiles in place of blocks, a tile any of whose edge came
+within 100 m was whole, and its buildings were whole out to some 350 m: 168,000 of the 191,000
+building triangles from Umeå's road, behind the trees. In blocks it is 31,000, and 60,000 in
+place of 285,000 at the centre, and the pictures are the same.
 
 **Roads, car parks, rails and ski tracks** are `worldmesh`'s ribbons, drawn within 300 m of a tile,
 all of a tile's layers as one mesh. The browser lays a cross-section every metre so a road follows
@@ -1018,7 +1239,7 @@ writes them again.
 100 m, after the water: a tinted sheet lit as any surface, seen through by as much as it is clear,
 with the curtains some windows have. After dark the lamps behind some of them come on (as the sun
 goes under, `frame.disc.w`) and a lit pane is as solid as it is bright. As in the browser it mirrors
-nothing. Broken panes come with the game, in phase 4.
+nothing. Panes break one by one ([Destruction](#destruction)).
 
 **Dynamic resolution** is a ladder of three swapchains, 0.9, 1.05 and 1.2 of the recommended eyes,
 each with its own foveation. A foveation map lies over a whole image, so drawing into a part of one
@@ -1091,10 +1312,10 @@ An asphalt vertex carries what the patches and the edge go by (`world::road_extr
 | `extra[3]` | 1 on asphalt, and 2 more on a road with lines |
 
 Measured on the headset standing on Umeå's four-lane road at 350,-532, the road across the lower
-half of the view, at 1512 × 1584 an eye, with every pattern (walls, roofs, roads) and without in
-turn (`--compare patterns`): 7.5 ms against 6.7 ms, at 90 fps. The walls were 0.3 ms of that at
-the centre, so the road is about 0.4 ms where it fills the view, which is twice what this stage
-was meant to cost and is what the later stages have less of.
+half of the view, at 1512 × 1584 an eye, with the roads' look and without in turn (`--compare
+roads`): 9.2 ms against 8.7 ms at four samples a pixel, so 0.5 ms where the road fills the view,
+twice what this stage was meant to cost. The walls' patterns and the glass cost nothing that one run
+can tell there (`--compare patterns`).
 
 The worn and crumbled edge is given back as no alpha and blended (the ribbons' pipeline is
 `Blend::Over`, still writing depth), not discarded: a draw that discards is tested against the depth
@@ -1121,7 +1342,7 @@ A window's glass mirrors the baked sky (`glass_fs`): a little seen square on, an
 wall. The browser's glass does not.
 
 Not there yet: a car's glass and lamps are as solid as its doors; a soldier's outfit is one colour
-whoever wears it; a pane breaks only with its whole building (the browser breaks each by itself).
+whoever wears it.
 
 ### The ground's paint
 
@@ -1157,6 +1378,12 @@ its own grid turned to the others, rooted dark and yellower at the tip, each fad
 cells are a few pixels across and averaging to the colour it fades to. The browser draws it where
 its grass mask says grass grows; here it goes by how much greener than red or blue the paint is,
 which also puts it on a wood's moss.
+
+Measured on the headset (`--compare grass`, two samples a pixel): 0.4 ms on Umeå's road at 350,-532
+with the smallest eyes, and 1.65 ms at the forest's edge at 690,-700, 6.38 ms against 4.72 ms, with
+the largest eyes (2016 × 2112) and the ground over most of the view. It is the dearest single look
+measured so far, and the first to cut back if stage 4 needs the time: fewer layers, or a shorter
+reach.
 
 ### Fences, walls and power lines
 
@@ -1204,38 +1431,74 @@ instead ("direct" rendering, the driver's choice).
 - The frame's uniform is about 600 bytes, well under the 7372 Qualcomm says stay on chip (a test
   keeps it so).
 
-**Done without the headset, not yet measured on it**:
-- **Roads blend their edge in place of discarding it** ([above](#roads-and-paths)). A discarding draw
-  cannot feed the coarse depth and is tested late. The remaining discard is the overlay's, drawn last.
-- **Two or four samples a pixel**: `Config::samples`; `scripts/quest-run.sh --samples 2` and
-  `shot --samples 2`. Qualcomm calls 2× MSAA "practically free", and fewer samples make bigger tiles
-  and fewer bins. On the Mac the power lines and tree edges at 690,-700 look nearly the same at 2×,
-  since the wires keep their 0.7 px width in the shader.
-- **Subsampled eye images**: with `XR_META_vulkan_swapchain_create_info` the foveated swapchains are
-  made with `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT`, kept at the foveation map's density and spread out
-  by the compositor. The pass's own colour and depth are made so too (`Config::subsampled`). This
-  needs the GPU to subsample both eyes' layers (`maxSubsampledArrayLayers`). It is on where the
-  runtime and the GPU allow it, and `--no-subsampled` turns it off to compare. MoltenVK has no density
-  map, so only the headset runs this.
-- **The tiles' size** is read for each rung with `VK_QCOM_tile_properties`, logged ("tiles of the
-  …×… eyes"), and given to the runtime with `XR_META_tile_properties_hint`, so its density maps and
-  recommended sizes fall on whole tiles. The rungs themselves are to be made whole tiles once the
-  log has the sizes.
+**Tried and measured**, on the headset standing on Umeå's four-lane road at 350,-532 (`--still`),
+each pair in runs taken in turn, two of each, which agreed within 0.05 ms:
 
-**Waiting for the headset**:
-- `ovrgpuprofiler` (`adb shell`), which says per surface how many bins there are and what binning,
-  drawing, loads and stores cost. Run it before anything larger, to learn whether the 7 to 8 ms goes
-  on triangles or on pixels.
+| What | Frame on the GPU at 1512 × 1584 an eye | |
+|---|---|---|
+| Four samples a pixel | 9.2 ms | |
+| **Two samples a pixel** | **7.15 ms** | the default now |
+| Four samples, subsampled images | 9.2 ms | |
+| Four samples, whole images | 9.12 ms | the default now |
+
+- **Two samples a pixel** (`passes::SAMPLES`, `Config::samples`; `--samples 4` on the headset and in
+  `shot` for four) save 2 ms of a 9 ms frame. At four the frame sat on the budget and dynamic
+  resolution never left the smallest eyes; at two it climbs to the larger ones. Qualcomm calls 2× MSAA
+  "practically free", and fewer samples make bigger tiles (288 × 320 at two, 288 × 160 at four). On
+  the Mac the power lines and tree edges at 690,-700 look nearly the same at two, since the wires keep
+  their 0.7 px width in the shader.
+- **Subsampled eye images gain nothing.** With `XR_META_vulkan_swapchain_create_info` the foveated
+  swapchains are made with `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT`, kept at the foveation map's density
+  and spread out by the compositor, and the pass's own colour and depth are made so too
+  (`Config::subsampled`, which needs `maxSubsampledArrayLayers` of 2). It measured 0.08 ms slower, so
+  it is off, and `--subsampled` asks for it to try again on a later runtime. MoltenVK has no density
+  map, so only the headset runs this.
+- **Roads blend their edge in place of discarding it** ([above](#roads-and-paths)), so a road's
+  fragments are tested early against the coarse depth. The road still costs 0.5 ms where it fills
+  the view (`--compare roads`), as with the discard: its cost is the asphalt's shading, not the test.
+  The remaining discard is the overlay's, drawn last.
+- **The tiles' size** is read for each rung with `VK_QCOM_tile_properties`, logged ("tiles of the
+  …×… eyes"), and given to the runtime with `XR_META_tile_properties_hint`, which takes it. The
+  tiles are the same at every rung, and the rungs are not yet whole tiles.
+
+**What the profiler says.** `ovrgpuprofiler` is on the headset (`adb shell
+/system_ext/bin/ovrgpuprofiler`): `-e com.ragnarok.quest` before the app starts turns on the
+detailed mode its trace needs (`-d` after), `-t 0.5` traces half a second of surfaces with the
+stages of each, and `-r="2,4,8,…"` prints chosen counters once a second (`-m` lists them). At the
+road at two samples, smallest eyes, 466,000 triangles:
+
+| Surface | Mode | Bins | Binning | Drawing | Colour stored | All |
+|---|---|---|---|---|---|---|
+| Shadow map, 2048² | direct | 1 | | 0.56 ms | | 0.57 ms |
+| Eyes, 1512 × 1584 × 2 | binned | 30 of 288 × 320, 20 drawn | 2.2 ms | 3.7 ms | 0.28 ms | 6.2 ms and the compositor's preemption |
+
+- **Binning is a third of the eyes' pass**, and the same 2.2 ms at the larger eyes (1763 × 1847, 42
+  bins, 24 drawn): it goes by triangles, not pixels. Every vertex of the frame is fetched twice, 28
+  bytes interleaved, through both eyes. So the far ground got a coarser level and the buildings
+  are whole by block, not by tile ([above](#the-engine)): 264,000 triangles in place of 466,000,
+  and binning 1.5 ms at the largest eyes (2016 × 2112). With the time it gave, dynamic resolution
+  climbed from the smallest eyes to the largest, at 8.65 ms a frame and 90 fps. A stream of positions
+  alone for the binning pass is what could shrink it further.
+- **The fragments are not waiting on textures**: 2 % of the time stalled on a fetch, the texture
+  pipes 26 % busy, 1.1 fetches a fragment. They run 118 ALU instructions a fragment, the shaders
+  are 58 % busy and the ALUs used to 55 % of what they could do, 17 % of the instructions half
+  precision. Fragments are 88 % of the shaders' time, vertices 12 %.
+- The coarse depth (LRZ) is busy 80 % of the time and kills 550 million pixels a second; it kills
+  no whole triangles. The average triangle covers 56 pixels. The GPU ran at 545 MHz.
+- The shadow map is drawn direct (one bin), which is what a depth-only pass with no MSAA is.
+
+**Not tried yet**:
 - Symmetric projection: one shared field of view for both eyes, each eye's unseen strip skipped with
   `VK_QCOM_multiview_per_view_render_areas`. Meta states 5 to 15 % where the GPU is the limit.
-- If the profiler points at them: 16-bit indices, a position-only vertex stream for binning, half
+- Fewer triangles where they are too small to see, and a position-only vertex stream for binning,
+  both against the 2.2 ms of binning; 16-bit indices; half
   precision in the fragment shaders (naga writes no `RelaxedPrecision`), and ASTC for the ground's
   180 MB of RGBA8.
 
 **For what comes next**:
 - No texture reads in a vertex shader. They run twice, in binning and in drawing, and many of them
-  tip the driver into direct rendering. `particle_vs` reads the shadow map once a corner, which is
-  left as it is until the profiler shows the pass's mode.
+  tip the driver into direct rendering. `particle_vs` reads the shadow map once a corner; the eyes'
+  pass is still binned with it (the profiler's "HwBinning"), so it stays.
 - Triangles of at least 4 pixels.
 - No `discard` in the opaque lists. Anything cut out (leaves, blades) goes after them or is made
   of geometry.
@@ -1272,7 +1535,7 @@ scripts/quest-run.sh --world worlds/umea --at 300,-520 --still   # measure it, h
 changed, after the first time) and starts the app in the world at `--at`, at 1.2× the recommended eyes
 with high foveation. The left stick flies the way the head faces, the right turns in 30° steps and
 rises or sinks. `--still` fixes the view, level and 1.6 m up, and ignores the sticks, so two runs
-draw the same thing. `--time` is the time of day, as for `shot`. `--compare trees` (or `ground`, `buildings`, `draped`, `water`, or `patterns` for those on walls and roofs, several with commas) leaves those out every other second, to measure them. `--budget 6` lets a frame cost 6 ms on the GPU before the eyes are drawn smaller (9 without it). The log says once a second what a frame cost.
+draw the same thing. `--time` is the time of day, as for `shot`. `--compare trees` (or `ground`, `buildings`, `draped`, `water`, `patterns` for those on walls and roofs and the glass's mirror, `roads` for the asphalt's and worn paths' look, `grass` for the strokes of grass on the ground, several with commas) leaves those out every other second, to measure them. `--budget 6` lets a frame cost 6 ms on the GPU before the eyes are drawn smaller (9 without it). The log says once a second what a frame cost.
 
 Umeå's centre from 300, -520, fixed view, 2016×2112 an eye, high foveation, 90 Hz with no frame
 repeated (2026-12-05):

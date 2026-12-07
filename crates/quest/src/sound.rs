@@ -39,6 +39,11 @@ const IMPACT_HEARING: f32 = 60.0;
 const GUN_REACH: f32 = 800.0;
 const BLAST_REACH: f32 = 1100.0;
 const BOOM_REACH: f32 = 1600.0;
+/// A piece of a building this wide across or more is heard as a collapse, metres; from any one
+/// square this many metres a side, once in this long.
+const DEBRIS_BIG: f32 = 2.0;
+const COLLAPSE_CELL: f64 = 12.0;
+const COLLAPSE_EVERY: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// Each recording's name and how many variations it has, files `<name>_<n>.m4a`, n from 1: the
 /// browser's `SAMPLES`.
@@ -172,6 +177,7 @@ fn pole(hz: f32) -> f32 {
 enum Pass {
     Low,
     High,
+    Band,
 }
 
 /// The shape of a tone.
@@ -225,6 +231,7 @@ impl Synth {
                 b = match pass {
                     Pass::Low => [(1.0 - cos) / 2.0, 1.0 - cos, (1.0 - cos) / 2.0],
                     Pass::High => [(1.0 + cos) / 2.0, -(1.0 + cos), (1.0 + cos) / 2.0],
+                    Pass::Band => [alpha, 0.0, -alpha],
                 }
                 .map(|c| c / a0);
                 a = [-2.0 * cos / a0, (1.0 - alpha) / a0];
@@ -262,7 +269,8 @@ impl Synth {
 }
 
 /// The sounds the browser makes without a recording, by name: a hit landed (`hit`), one that
-/// killed (`kill`), harm taken at its hardest (`hurt`), and a shotgun.
+/// killed (`kill`), harm taken at its hardest (`hurt`), a shotgun, and a tree struck, splitting and
+/// landing at their loudest (`tree_hit`, `tree_crack` and `tree_thud`).
 fn synthesised() -> Vec<(&'static str, Clip)> {
     let mut hit = Synth::new(0.1);
     hit.ping(Wave::Square, 1900.0, 1500.0, 0.05, 0.16, 0.0);
@@ -279,7 +287,22 @@ fn synthesised() -> Vec<(&'static str, Clip)> {
     shotgun.burst(Pass::Low, 2200.0, 200.0, 0.28, 0.9, 0.0);
     shotgun.burst(Pass::Low, 3200.0, 300.0, 0.14, 0.7, 0.0);
     shotgun.ping(Wave::Sine, 140.0, 50.0, 0.08, 0.5, 0.0);
-    vec![("hit", hit.clip()), ("kill", kill.clip()), ("hurt", hurt.clip()), ("shotgun", shotgun.clip())]
+    let mut tree_hit = Synth::new(0.55);
+    tree_hit.ping(Wave::Sine, 140.0, 50.0, 0.25, 0.9, 0.0);
+    tree_hit.burst(Pass::Low, 900.0, 200.0, 0.22, 0.8, 0.0);
+    tree_hit.burst(Pass::High, 3000.0, 2000.0, 0.5, 0.2, 0.03);
+    let mut tree_crack = Synth::new(0.5);
+    tree_crack.burst(Pass::Band, 1800.0, 500.0, 0.35, 0.8, 0.0);
+    tree_crack.ping(Wave::Square, 320.0, 90.0, 0.15, 0.3, 0.0);
+    // The browser's four splinters fall at chance; here at fixed moments, the same each time.
+    for (i, (hz, late)) in [(900.0, 0.02), (1250.0, 0.04), (700.0, 0.03), (1450.0, 0.01)].into_iter().enumerate() {
+        tree_crack.ping(Wave::Square, hz, 200.0, 0.05, 0.15, i as f32 * 0.07 + late);
+    }
+    let mut tree_thud = Synth::new(0.7);
+    tree_thud.ping(Wave::Sine, 90.0, 35.0, 0.35, 0.9, 0.0);
+    tree_thud.burst(Pass::Low, 700.0, 150.0, 0.3, 0.6, 0.0);
+    tree_thud.burst(Pass::High, 3500.0, 2500.0, 0.6, 0.15, 0.05);
+    vec![("hit", hit.clip()), ("kill", kill.clip()), ("hurt", hurt.clip()), ("shotgun", shotgun.clip()), ("tree_hit", tree_hit.clip()), ("tree_crack", tree_crack.clip()), ("tree_thud", tree_thud.clip())]
 }
 
 /// The sound in the file at `path` (AAC in an MP4), its channels added into one.
@@ -325,6 +348,8 @@ pub struct Sound {
     peak: Arc<AtomicU32>,
     /// How many sounds have been started.
     pub started: u32,
+    /// Where a collapse was last heard, by `COLLAPSE_CELL` square, and until when none is heard there again.
+    collapses: Vec<([i64; 2], std::time::Instant)>,
     #[cfg(target_os = "android")]
     _speakers: Option<ndk::audio::AudioStream>,
 }
@@ -361,6 +386,7 @@ impl Sound {
                 seed: 0x2545_f491,
                 peak: peak.clone(),
                 started: 0,
+                collapses: Vec::new(),
                 #[cfg(target_os = "android")]
                 _speakers: None,
             },
@@ -470,6 +496,40 @@ impl Sound {
         } else {
             self.play("boom", Some(at), 1.0, 1.0, BOOM_REACH);
         }
+    }
+
+    /// A felled tree is struck, splits or lands: louder for a bigger tree (`size`, metres), as the
+    /// browser's `treeHit`, `treeCrack` and `treeThud`.
+    pub fn tree(&mut self, noise: vkengine::falling::Noise) {
+        use vkengine::falling::Phase;
+        let (name, least) = match noise.phase {
+            Phase::Hit => ("tree_hit", 0.3),
+            Phase::Crack => ("tree_crack", 0.4),
+            Phase::Thud => ("tree_thud", 0.4),
+        };
+        self.play(name, Some(noise.at), (least + noise.size / 25.0).min(1.0), 1.0, HEARING);
+    }
+
+    /// Window glass broke at `at`, `panes` of them at once: louder for more (the browser's `glass`).
+    pub fn glass(&mut self, at: [f64; 3], panes: usize) {
+        self.play("glass", Some(at), (0.45 + 0.12 * panes as f32).min(1.0), 1.0, HEARING);
+    }
+
+    /// A piece of a building `size` metres across landed at `at`: rubble, or for a big one (2 m
+    /// and more) a collapse, heard once a second or so from any one place (the browser's `debris`).
+    pub fn debris(&mut self, at: [f64; 3], size: f32) {
+        let big = size >= DEBRIS_BIG;
+        if big {
+            let now = std::time::Instant::now();
+            let cell = [(at[0] / COLLAPSE_CELL).round() as i64, (at[2] / COLLAPSE_CELL).round() as i64];
+            self.collapses.retain(|(_, until)| *until > now);
+            if self.collapses.iter().any(|(at, _)| *at == cell) {
+                return;
+            }
+            self.collapses.push((cell, now + COLLAPSE_EVERY));
+        }
+        let level = (0.3 + size * 0.12).min(1.0);
+        self.play(if big { "collapse" } else { "debris" }, Some(at), level, if big { 0.9 } else { 1.0 }, HEARING);
     }
 
     /// A hit the listener landed, heard in their own head: a bright tick, with a low thump under

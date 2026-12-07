@@ -33,8 +33,9 @@ const LIGHT: [u8; 4] = [255, 214, 120, 255];
 const IRON: [u8; 4] = [40, 44, 40, 255];
 const RED: [u8; 4] = [255, 70, 40, 255];
 const GLOW: f32 = 4.0;
-/// The blasts waiting for the picture to reach them at most.
+/// The blasts waiting for the picture to reach them at most, and the panes rounds have gone through.
 const MOST_WAITING: usize = 64;
+const MOST_PANES: usize = 128;
 
 /// How far the blast of what went off harms, metres, as the browser's `BLAST_OF` has it, and how
 /// much of each layer it has; nothing
@@ -56,6 +57,19 @@ fn blast(weapon: u8) -> Option<(f32, Blast)> {
         WEAPON_BOMB | WEAPON_EGG => (BOMB_RADIUS, Blast::BOMB),
         _ => return None,
     })
+}
+
+/// The panes rounds went through (each the tick it is seen on, where, metres, and who fired) that
+/// the picture has reached at server tick `tick`, moved to `ended`, each from where its shooter's gun
+/// is drawn (`muzzles`), if it is.
+fn through_glass(panes: &mut Vec<(u32, [f64; 3], u32)>, tick: f64, muzzles: &HashMap<u32, [f64; 3]>, ended: &mut Vec<Ended>) {
+    panes.retain(|&(seen_on, at, shooter)| {
+        if f64::from(seen_on) > tick {
+            return true;
+        }
+        ended.push(Ended { at, from: muzzles.get(&shooter).copied(), through: true, fired: None });
+        false
+    });
 }
 
 /// Something of the gunfire that makes a sound, and where, metres.
@@ -165,11 +179,37 @@ pub struct Fire {
     owed: HashMap<u32, f32>,
     /// What of the gunfire made a sound since the caller last took them.
     pub heard: Vec<Heard>,
+    /// The blasts that went off since the caller last took them: where, metres, and how far each harms.
+    pub blasted: Vec<([f64; 3], f32)>,
+    /// Where each soldier's gun muzzle is drawn, metres, by their entity, as the caller last drew
+    /// them: a round leaves from there. Emptied by each `draw`.
+    pub muzzles: HashMap<u32, [f64; 3]>,
+    /// The panes rounds have flown through that the picture has not reached yet: the tick each is
+    /// seen on, where, metres, and who fired.
+    panes: Vec<(u32, [f64; 3], u32)>,
+    /// Where gun rounds have ended or gone through a window since the caller last took them,
+    /// metres, each with where its shooter is drawn, if they are, and whether it flew on through
+    /// glass. The caller breaks the pane there, if there is one, and otherwise has it `strike`.
+    pub ended: Vec<Ended>,
+}
+
+/// A gun round that ended, or flew on through a window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ended {
+    /// Where, metres.
+    pub at: [f64; 3],
+    /// The side of the window the round came from, metres: where the gun that fired it is drawn,
+    /// or where a round that stopped did, if known.
+    pub from: Option<[f64; 3]>,
+    /// Whether the server said it went through a window's glass and flew on, not that it stopped.
+    pub through: bool,
+    /// Who fired a round that stopped, and the `ITEM_*` they fired it from.
+    pub fired: Option<(u32, u8)>,
 }
 
 impl Fire {
     pub fn new(engine: &mut Engine) -> Result<Self> {
-        Ok(Self { streak: engine.add_shape(&streak())?, light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, rounds: Rounds::default(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new() })
+        Ok(Self { streak: engine.add_shape(&streak())?, light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, rounds: Rounds::default(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), ended: Vec::new() })
     }
 
     /// A mark of light at `position`, reaching `size` metres from its middle: yellow, or red.
@@ -190,36 +230,56 @@ impl Fire {
         {
             self.waiting.push((tick, [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0), radius, profile, shot.weapon));
         }
+        if shot.weapon == WEAPON_GLASS && self.panes.len() < MOST_PANES {
+            self.panes.push((tick, [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0), shot.shooter));
+        }
+    }
+
+    /// A round struck at `at` (metres) and broke no glass: sparks and dust there, earth if `soft`
+    /// (it went into the ground), heard.
+    pub fn strike(&mut self, at: [f64; 3], soft: bool, particles: &mut Pool) {
+        self.heard.push(Heard::Strike { at, soft });
+        if soft {
+            effects::strike_dirt(particles, at, effects::EARTH);
+        } else {
+            effects::strike(particles, at);
+        }
     }
 
     /// What is seen at server tick `tick`, `seconds` after the frame before: adds to `bodies` the
     /// rounds in the air and the shots `flying`, and to `particles` the flash of each round that
-    /// has left, what each that struck threw up, the blasts the picture has reached and the smoke
-    /// behind each rocket. `soft` says whether a round that ended at a place went into the ground
-    /// there. What of it makes a sound is added to `self.heard`. Returns how many rounds are in the air.
-    pub fn draw(&mut self, tick: f64, seconds: f32, flying: &[InFlight], bodies: &mut Vec<Body>, particles: &mut Pool, soft: impl Fn([f64; 3]) -> bool) -> usize {
+    /// has left (at its shooter's muzzle in `self.muzzles`, if they were drawn), the blasts the
+    /// picture has reached and the smoke behind each rocket. Where rounds ended, and the windows
+    /// they went through, are left in `self.ended`. What of it makes a sound is added to
+    /// `self.heard`. Returns how many rounds are in the air.
+    pub fn draw(&mut self, tick: f64, seconds: f32, flying: &[InFlight], bodies: &mut Vec<Body>, particles: &mut Pool) -> usize {
         self.waiting.retain(|&(seen_on, at, radius, profile, weapon)| {
             if f64::from(seen_on) > tick {
                 return true;
             }
             self.heard.push(Heard::Blast { at, weapon });
+            self.blasted.push((at, radius));
             effects::blast(particles, at, radius, &profile, effects::EARTH);
             false
         });
         let (mut left, mut struck) = (Vec::new(), Vec::new());
-        let in_air = self.rounds.fly(tick, |from, heading, item| left.push((from, heading, item)), |at| struck.push(at));
+        let muzzles = std::mem::take(&mut self.muzzles);
+        through_glass(&mut self.panes, tick, &muzzles, &mut self.ended);
+        let in_air = self.rounds.fly(
+            tick,
+            |shooter, from, heading, item| {
+                let muzzle = muzzles.get(&shooter).copied();
+                left.push((muzzle.unwrap_or(from), heading, item));
+                muzzle
+            },
+            |at, shooter, item| struck.push((at, shooter, item)),
+        );
+        // A round that stopped on a pane stopped just in front of it, so its glass flies in, away
+        // from there, as the browser has it.
+        self.ended.extend(struck.into_iter().map(|(at, shooter, item)| Ended { at, from: Some(at), through: false, fired: Some((shooter, item)) }));
         for (from, heading, item) in left {
             self.heard.push(Heard::Shot { at: from, item });
             effects::muzzle(particles, from, heading);
-        }
-        for at in struck {
-            let soft = soft(at);
-            self.heard.push(Heard::Strike { at, soft });
-            if soft {
-                effects::strike_dirt(particles, at, effects::EARTH);
-            } else {
-                effects::strike(particles, at);
-            }
         }
         for round in in_air.iter().filter(|round| round.flown >= STREAK) {
             bodies.push(Body { shape: self.streak, position: round.position, orientation: heading_along(round.heading), scale: 1.0, glow: GLOW, finish: Finish::PLAIN });
@@ -292,5 +352,19 @@ mod tests {
         }
         assert_eq!(seen(PROJECTILE_BULLET), None, "a gun round is flown from where it left, not as a shot the server flies");
         assert!(matches!(seen(PROJECTILE_ROCKET), Some(Seen::Streak(_))) && matches!(seen(PROJECTILE_GRENADE), Some(Seen::Ball(_))));
+    }
+
+    #[test]
+    fn a_window_a_round_went_through_breaks_when_the_picture_reaches_it_from_the_side_its_gun_is_drawn_on() {
+        let mut panes = vec![(100, [1.0, 2.0, 3.0], 7), (102, [4.0, 5.0, 6.0], 8)];
+        let muzzles = HashMap::from([(7, [0.0, 1.5, 0.0])]);
+        let mut ended = Vec::new();
+        through_glass(&mut panes, 99.5, &muzzles, &mut ended);
+        assert!(ended.is_empty(), "the picture is still behind both");
+        through_glass(&mut panes, 101.0, &muzzles, &mut ended);
+        assert_eq!(ended, [Ended { at: [1.0, 2.0, 3.0], from: Some([0.0, 1.5, 0.0]), through: true, fired: None }]);
+        through_glass(&mut panes, 102.0, &muzzles, &mut ended);
+        assert_eq!(ended[1], Ended { at: [4.0, 5.0, 6.0], from: None, through: true, fired: None }, "a shooter not drawn leaves the side unknown");
+        assert!(panes.is_empty());
     }
 }

@@ -2,8 +2,9 @@
 //! much of each, from what the server says of them. It is the middle of the browser's
 //! `client/src/render/character.ts`: the stride that keeps pace with the ground in four directions,
 //! standing, crouched and lying, the jump, the fall, the parachute, the strokes in the water, and the
-//! legs that stay put while the look turns. What the browser lays over that (the item raised to the
-//! eye, a reload, the lean and sway, feet fitted to the ground, a ragdoll) is not here yet.
+//! legs that stay put while the look turns, and getting up after a knockdown. What the browser lays
+//! over that (the item raised to the eye, a reload, the lean and sway, feet fitted to the ground) is
+//! not here yet; the ragdoll that knocks them down is `ragdoll.rs`.
 
 use shared::consts::*;
 use shared::items::*;
@@ -146,6 +147,9 @@ const ZOMBIE_WALK_SPEED: f32 = 0.86;
 /// How far back the model is drawn lying down, metres: the crawl clips lie face down from the feet at
 /// the model's origin, with the hips this far ahead of them.
 const LIE_BACK: f32 = 0.8;
+/// The clips of getting up off the back and off the belly, and how long it takes, seconds.
+const GETUP: [&str; 2] = ["getup_back", "getup_front"];
+const GETUP_TIME: f32 = GETUP_TICKS as f32 / TICK_RATE as f32;
 /// A clip weighing less than this that is no longer wanted is dropped.
 const FADED: f32 = 1e-4;
 
@@ -179,6 +183,8 @@ enum Timing {
     Stroke,
     /// A zombie's shamble.
     Shamble,
+    /// Once through over `GETUP_TIME`, as far as getting up has gone.
+    Getup,
 }
 
 /// A clip that plays in someone's pose.
@@ -227,7 +233,7 @@ impl Seen {
             grounded,
             crouching,
             sliding: crouching && grounded && knock > SLIDE_MIN_SPEED,
-            // The dead lie where they fell: there is no ragdoll here yet.
+            // The dead and the knocked down lie as their ragdoll has them, or else in the crawl's pose.
             prone: dead || flags.stance == STANCE_PRONE || flags.stance == STANCE_DOWN,
             chute: flags.stance == STANCE_CHUTE,
             swim: match flags.stance {
@@ -266,6 +272,8 @@ struct Gait {
     /// Where the legs face, radians, and whether they are turning to the look.
     body: Option<f32>,
     turning: bool,
+    /// Getting up after a knockdown: the clip, and seconds since it started.
+    rising: Option<(usize, f32)>,
     /// The frame they were last drawn in.
     frame: u64,
 }
@@ -275,6 +283,8 @@ struct Clips {
     /// `HELD` for each hold.
     held: [[Option<usize>; 21]; 5],
     bare: [Option<usize>; 8],
+    /// `GETUP`.
+    getup: [Option<usize>; 2],
     /// How long the armed idle is, seconds: the idle's time wraps by it.
     idle: f32,
 }
@@ -301,8 +311,24 @@ impl Figures {
     pub fn new(rig: Rig) -> Self {
         let held = std::array::from_fn(|hold| std::array::from_fn(|base| rig.clip(&format!("{}{}", PREFIXES[hold], HELD[base]))));
         let bare = std::array::from_fn(|base| rig.clip(BARE[base]));
+        let getup = GETUP.map(|name| rig.clip(name));
         let idle = rig.clip("idle").map_or(1.0, |clip| rig.clips[clip].duration.max(0.1));
-        Self { rig, clips: Clips { held, bare, idle }, gaits: HashMap::new(), mix: Mix::default(), frame: 0 }
+        Self { rig, clips: Clips { held, bare, getup, idle }, gaits: HashMap::new(), mix: Mix::default(), frame: 0 }
+    }
+
+    /// `id` gets up from lying where their ragdoll let them go: off their back or their belly,
+    /// facing `yaw` (radians about +y, 0 faces -z), from their next pose on (`endRagdoll` in the browser).
+    pub fn rise(&mut self, id: u32, back: bool, yaw: f32) {
+        let Some(clip) = self.clips.getup[usize::from(!back)] else { return };
+        let gait = self.gaits.entry(id).or_default();
+        gait.rising = Some((clip, 0.0));
+        gait.body = Some(yaw);
+        gait.turning = false;
+        // The clip lies on the ground itself, all of it at once.
+        gait.lie = 0.0;
+        gait.crouch = 0.0;
+        gait.slide = 0.0;
+        gait.playing = vec![Playing { clip, weight: 1.0, timing: Timing::Getup, pace: 0.0 }];
     }
 
     /// Starts a frame: those not posed in the one before are forgotten.
@@ -328,6 +354,7 @@ impl Figures {
                 Timing::Clock => gait.clock % length.max(1e-3),
                 Timing::Stroke => gait.stroke * length,
                 Timing::Shamble => gait.shamble * length,
+                Timing::Getup => gait.rising.map_or(1.0, |(_, time)| (time / GETUP_TIME).min(1.0)) * length,
             };
             self.mix.add(&self.rig, playing.clip, time, playing.weight);
         }
@@ -358,6 +385,19 @@ impl Gait {
         let falling = !grounded && !seen.chute && (seen.rising < -FREEFALL_VY || self.aloft > FREEFALL_AFTER);
         self.fall = chase(self.fall, if falling { 1.0 } else { 0.0 }, FALL_RATE, dt);
         self.hang = chase(self.hang, if seen.chute && !grounded { 1.0 } else { 0.0 }, FALL_RATE, dt);
+        // Getting up plays alone, facing as it started, until it is done or they are down again.
+        if let Some((clip, time)) = &mut self.rising {
+            *time += dt;
+            if *time < GETUP_TIME && !seen.prone {
+                let clip = *clip;
+                for playing in &mut self.playing {
+                    playing.weight = if playing.clip == clip { 1.0 } else { 0.0 };
+                }
+                self.playing.retain(|playing| playing.weight > 0.0);
+                return self.body.unwrap_or(seen.yaw);
+            }
+            self.rising = None;
+        }
 
         // Where the legs face: standing still they stay put while the look turns, until it has turned
         // too far; otherwise they face where it looks.
@@ -555,6 +595,23 @@ mod tests {
         assert!(figures.gaits[&1].body.unwrap().abs() < 1e-3);
         settled(&mut figures, &Seen { yaw: 1.5, ..STOOD }, 2.0);
         assert!((figures.gaits[&1].body.unwrap() - 1.5).abs() < 0.1);
+    }
+
+    #[test]
+    fn getting_up_plays_the_clip_off_the_side_they_lay_on_alone_facing_as_it_started_then_hands_back_to_standing() {
+        let mut figures = figures();
+        settled(&mut figures, &Seen { prone: true, ..STOOD }, 1.0);
+        figures.rise(1, true, 1.0);
+        let playing = settled(&mut figures, &STOOD, 0.5);
+        assert_eq!(playing.len(), 1);
+        assert_eq!(playing[0].0, "getup_back");
+        assert!((figures.gaits[&1].body.unwrap() - 1.0).abs() < 1e-4, "it faces as it started, whatever the look");
+        let playing = settled(&mut figures, &STOOD, 2.0);
+        assert!(playing[0].0 == "idle" && playing[0].1 > 0.99, "{playing:?}");
+        figures.rise(1, false, 0.0);
+        assert_eq!(settled(&mut figures, &STOOD, 0.2)[0].0, "getup_front");
+        let playing = settled(&mut figures, &Seen { prone: true, ..STOOD }, 0.2);
+        assert_ne!(playing[0].0, "getup_front", "knocked down again, it stops");
     }
 
     #[test]
