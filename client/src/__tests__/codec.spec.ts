@@ -14,8 +14,8 @@ describe('codec', () => {
   it('encodes inputs exactly like the server expects', () => {
     const encoded = encodeInput(
       [
-        { seq: 41, strafe: 127, forward: 0, yaw: 1571, buttons: 0, pitch: 300, view: 61000, slot: 0, collective: 0 },
-        { seq: 42, strafe: -127, forward: 127, yaw: -1950, buttons: BUTTON_JUMP | BUTTON_RUN | BUTTON_FIRE, pitch: -150, view: 7, slot: 3, collective: 145 },
+        { seq: 41, strafe: 127, forward: 0, yaw: 1571, buttons: 0, pitch: 300, view: 61000, slot: 0, collective: 0, hands: null },
+        { seq: 42, strafe: -127, forward: 127, yaw: -1950, buttons: BUTTON_JUMP | BUTTON_RUN | BUTTON_FIRE, pitch: -150, view: 7, slot: 3, collective: 145, hands: [-350, -610, -400, 300, 750, -120] },
       ],
       1230,
     )

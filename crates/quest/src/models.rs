@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use shared::consts::*;
 use std::collections::HashMap;
 use std::path::Path;
+use crate::ape::Apes;
 use crate::figures::{Figures, WEAPONS, weapon_of};
 use crate::gibs::{self, Piece};
 use crate::hands::Hands;
@@ -381,6 +382,8 @@ pub struct Models {
     shapes: HashMap<u8, Parts>,
     /// `None` if the soldier's file could not be read.
     pub people: Option<People>,
+    /// `None` if the ape's file could not be read.
+    pub apes: Option<Apes>,
 }
 
 impl Models {
@@ -465,9 +468,16 @@ impl Models {
                 None
             }
         };
+        let apes = match Self::apes(engine, dir) {
+            Ok(apes) => Some(apes),
+            Err(error) => {
+                log::warn!("no ape is drawn: {error:#}");
+                None
+            }
+        };
         let read = shapes.len() + people.as_ref().map_or(0, |people| people.outfits.len());
         log::info!("{read} of {} models read", MODELS.len());
-        Self { shapes, people }
+        Self { shapes, people, apes }
     }
 
     /// The soldier's file: its rig, the outfit of each kind that is a person, and every weapon.
@@ -515,6 +525,15 @@ impl Models {
             log::warn!("the soldier's rig lacks a joint a ragdoll needs: the dead lie in the crawl pose");
         }
         Ok(People { figures, hands, outfits, weapons, pieces, joint_pieces, stumps, bones, muzzles, carriage })
+    }
+
+    /// The ape's file (`tools/character/build_ape.py`): its rig and its one body.
+    fn apes(engine: &mut Engine, dir: &Path) -> Result<Apes> {
+        let path = dir.join("ape.glb");
+        let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+        let model = Model::read(&bytes)?;
+        let figure = engine.add_figure(&model.figure(|name| name == "body_ape").context("the ape's body")?)?;
+        Apes::new(model.rig()?, figure).context("the ape's rig lacks an arm or a clip")
     }
 
     /// What kind `kind` is drawn as, if it has a model.

@@ -8,7 +8,7 @@
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--server host:port] [--one-stick] [--ride] [--samples 4] [--subsampled]
+#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--server host:port] [--one-stick] [--ride] [--ape] [--samples 4] [--subsampled]
 #                                   build, install, copy the world to the headset and fly through it,
 #                                   drawn by the engine; --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
@@ -26,6 +26,9 @@
 #                                   and has the player turn with their body, for a broken left stick;
 #                                   --ride is for a headset on a desk: the app gets into the
 #                                   vehicle it lands beside and drives it itself;
+#                                   --ape is for a headset on a desk too: the app becomes an
+#                                   ape once it has landed and paddles along on its hands itself
+#                                   (worn, holding the left trigger half a second does it);
 #                                   --samples is the samples a pixel of the eyes is drawn with (2 or 4,
 #                                   2 without it); --subsampled asks the runtime to keep the eyes' images
 #                                   at the foveation's density (measured no faster, so off without it)
@@ -61,6 +64,7 @@ BUDGET=9
 SERVER=-
 ONE_STICK=0
 RIDE=0
+APE=0
 SAMPLES=2
 SUBSAMPLED=0
 while [[ $# -gt 0 ]]; do
@@ -78,6 +82,7 @@ while [[ $# -gt 0 ]]; do
         --server) SERVER="$2"; shift ;;
         --one-stick) ONE_STICK=1 ;;
         --ride) RIDE=1 ;;
+        --ape) APE=1 ;;
         --samples) SAMPLES="$2"; shift ;;
         --subsampled) SUBSAMPLED=1 ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
@@ -135,6 +140,7 @@ adb shell setprop debug.ragnarok.budget "$BUDGET"
 adb shell setprop debug.ragnarok.server "$SERVER"
 adb shell setprop debug.ragnarok.onestick "$ONE_STICK"
 adb shell setprop debug.ragnarok.ride "$RIDE"
+adb shell setprop debug.ragnarok.ape "$APE"
 adb shell setprop debug.ragnarok.samples "$SAMPLES"
 adb shell setprop debug.ragnarok.subsampled "$SUBSAMPLED"
 if [[ -n "$WORLD" ]]; then
@@ -144,6 +150,10 @@ if [[ -n "$WORLD" ]]; then
     adb shell mkdir -p "$DEVICE_WORLD/tiles" "$DEVICE_WORLD/maptiles"
     adb push --sync "$WORLD/world.msgpack" "$WORLD/tiles" "$DEVICE_WORLD/"
     # The map's tiles, for the map on the wrist.
+    # Each level of them is a directory, which the shell makes as it does the others.
+    for level in "$WORLD"/maptiles/*/; do
+        adb shell mkdir -p "$DEVICE_WORLD/maptiles/$(basename "$level")"
+    done
     adb push --sync "$WORLD/maptiles" "$DEVICE_WORLD/"
     if [[ "$SERVER" != - ]]; then
         # The models of what moves in the game, beside the world.

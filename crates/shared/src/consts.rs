@@ -52,7 +52,7 @@ pub use crate::vehicles::ion::*;
 pub use crate::vehicles::anvil::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 117;
+pub const PROTOCOL_VERSION: u8 = 118;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -214,6 +214,8 @@ pub const KIND_ION: u8 = 59;
 /// the Ion does but heavier, with a blaster on each pod, a blaster turret on its back and slow torpedoes
 /// that go through any armour.
 pub const KIND_ANVIL: u8 = 60;
+/// An ape (APE.md): a player in a headset who has become one, and swings along on their hands.
+pub const KIND_APE: u8 = 61;
 
 /// Fixed simulation rate, in ticks per second.
 pub const TICK_RATE: u32 = 60;
@@ -288,6 +290,9 @@ pub const BUTTON_SMOKE: u32 = 1 << 17;
 /// One press: the siren and the beacons on or off, for whoever is at the wheel of a vehicle that has
 /// them (`vehicles::has_siren`), N. Like a jump it is not repeated.
 pub const BUTTON_SIREN: u32 = 1 << 18;
+/// One press: a soldier becomes an ape, or an ape a soldier again (APE.md). Only a headset has it,
+/// since an ape moves by the hands a headset tracks (`InputFrame::hands`).
+pub const BUTTON_APE: u32 = 1 << 19;
 
 /// Soldier movement, in metres and seconds.
 pub const WALK_SPEED: f32 = 4.0;
@@ -888,6 +893,49 @@ pub const GHOST_FORM_TICKS: u32 = 120;
 /// A ghost may not take shape within this far of a living enemy, metres along the ground: nobody
 /// comes back right beside someone to shoot them in the back.
 pub const GHOST_KEEPOUT: f32 = 40.0;
+/// Apes (APE.md). An ape's body is a capsule shorter than a soldier's, 1.3 m in all, with the body
+/// origin at its centre.
+pub const APE_HALF_HEIGHT: f32 = 0.35;
+pub const APE_RADIUS: f32 = 0.3;
+/// An ape's capsule-centre height above its feet, metres.
+pub const APE_CENTRE: f32 = APE_HALF_HEIGHT + APE_RADIUS;
+/// An ape's eyes above its capsule's centre, metres: 1.1 m over its feet, as the model stands on its knuckles.
+pub const APE_EYE_HEIGHT: f32 = 0.45;
+/// The ball an ape's hand meets the world as, metres across its radius.
+pub const APE_HAND_RADIUS: f32 = 0.06;
+/// The furthest an ape's hand can be from the middle of its capsule, metres: a hand asked for further
+/// out is brought in to here.
+pub const APE_REACH: f32 = 1.4;
+/// The fastest an ape's hand moves from its body, metres per second: one asked to go faster, as a
+/// hand that jumps from one place to another would be, follows at this speed. A hard slap is under it.
+pub const APE_HAND_SPEED: f32 = 12.0;
+/// How far a hand that meets something stops short of it, metres.
+pub const APE_SKIN: f32 = 0.005;
+/// A hand this near a surface or nearer is still on it, metres.
+pub const APE_HOLD: f32 = 0.03;
+/// A hand on a surface comes off it when it is asked to move more than this far away from it in a
+/// tick, metres. Under that it stays where it is and the body moves instead.
+pub const APE_LET_GO: f32 = 0.001;
+/// A hand held further than this from where it is asked to be, metres, because the body could not
+/// follow it, lets go.
+pub const APE_UNSTICK: f32 = 0.3;
+/// Gravity on an ape, m/s²: the real one, not the game's heavy `GRAVITY`, since its leaps are thrown
+/// by a player's real arms.
+pub const APE_GRAVITY: f32 = 9.81;
+/// The share of the gap between an ape's velocity and the one its hands are moving it at that is
+/// closed each tick a hand is on something: the velocity it leaves with is that of the last few ticks.
+pub const APE_VELOCITY_BLEND: f32 = 0.3;
+/// What an ape's velocity is multiplied by as its last hand lets go: a push throws it half as fast
+/// again as the arm moved it, so a hard swing is a long leap.
+pub const APE_FLING: f32 = 1.5;
+/// The fastest an ape goes, metres per second.
+pub const APE_MAX_SPEED: f32 = 12.0;
+/// The share of its speed along the ground an ape sitting on it, with no hand down, keeps each tick.
+pub const APE_GROUND_KEEP: f32 = 0.95;
+/// `Character::touching` and `replicated::Reach::flags` bits: an ape's hand is on something.
+pub const REACH_LEFT: u8 = 1 << 0;
+pub const REACH_RIGHT: u8 = 1 << 1;
+
 /// How fast a ghost flies where it looks, metres per second.
 pub const GHOST_SPEED: f32 = 20.0;
 /// How fast a ghost rises with jump held, or sinks with run held, metres per second.

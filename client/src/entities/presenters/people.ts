@@ -1,7 +1,7 @@
 import type { GunHandling } from '@/vehicleaudio'
 import { lookOf, type Character } from '@/render/character'
-import { FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE } from '@/net/codec'
-import { CARRY_BACKPACK, CARRY_PARCEL, CARRY_LAMP, CARRY_POLING, CARRY_SKIS, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM } from '@/sim/consts'
+import { FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, KIND_APE, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE } from '@/net/codec'
+import { APE_CENTRE, STAND_CENTRE, CARRY_BACKPACK, CARRY_PARCEL, CARRY_LAMP, CARRY_POLING, CARRY_SKIS, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM } from '@/sim/consts'
 import type { Avatars } from '../avatars'
 import { ghostly } from './ghosts'
 import type { Frame, Presenter } from '../presenter'
@@ -65,7 +65,7 @@ export class Soldiers implements Presenter<Frame> {
   constructor(private readonly world: PeopleWorld) {}
 
   wants(entity: Entity, id: number, frame: Frame) {
-    return id !== frame.localId && (entity.kind?.kind === KIND_SOLDIER || entity.kind?.kind === KIND_ZOMBIE || (entity.kind !== undefined && BYSTANDERS.has(entity.kind.kind))) && entity.orientation === undefined && entity.place !== undefined && entity.flags !== undefined && entity.lifted === undefined && !ghostly(entity.flags.stance)
+    return id !== frame.localId && (entity.kind?.kind === KIND_SOLDIER || entity.kind?.kind === KIND_APE || entity.kind?.kind === KIND_ZOMBIE || (entity.kind !== undefined && BYSTANDERS.has(entity.kind.kind))) && entity.orientation === undefined && entity.place !== undefined && entity.flags !== undefined && entity.lifted === undefined && !ghostly(entity.flags.stance)
   }
 
   begin() {
@@ -79,7 +79,10 @@ export class Soldiers implements Presenter<Frame> {
     const dead = (flags & FLAG_DEAD) !== 0
     // A swimmer floats on the waves of the render tick; carried on to the water's now, they bob with it as drawn.
     const swimming = !dead && (stance === STANCE_SWIM || stance === STANCE_DIVE)
-    const y = entity.place!.y + (swimming ? this.world.rewave(x, z, frame.tick) : 0)
+    // An ape (APE.md) is drawn as a soldier until the browser has its model: its capsule is the
+    // shorter one, so the soldier is stood on the ape's feet.
+    const ape = entity.kind!.kind === KIND_APE ? STAND_CENTRE - APE_CENTRE : 0
+    const y = entity.place!.y + ape + (swimming ? this.world.rewave(x, z, frame.tick) : 0)
     const grounded = (flags & FLAG_GROUNDED) !== 0
     const crouching = (flags & FLAG_CROUCHING) !== 0
     const knock = entity.motion ? Math.hypot(entity.motion.knock_x, entity.motion.knock_z) : 0

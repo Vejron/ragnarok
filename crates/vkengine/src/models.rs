@@ -504,6 +504,32 @@ mod tests {
         }
     }
 
+    /// Where each of a figure's vertices is with its rig posed by `clip` at its start, or at rest.
+    fn posed_by(rig: &rig::Rig, figure: &FigureData, clip: Option<&str>) -> Vec<[f32; 3]> {
+        let mut mix = rig::Mix::default();
+        if let Some(clip) = clip {
+            mix.add(rig, rig.clip(clip).unwrap(), 0.0, 1.0);
+        }
+        let mut palette = Vec::new();
+        rig.skin(&mix.pose(rig), &mut palette);
+        figure
+            .mesh
+            .vertices
+            .iter()
+            .zip(&figure.skin)
+            .map(|(vertex, skin)| {
+                let mut at = [0.0f32; 3];
+                for (joint, weight) in skin.joints.iter().zip(skin.weights) {
+                    let moved = rig::apply(&palette[usize::from(*joint)], vertex.position);
+                    for k in 0..3 {
+                        at[k] += moved[k] * f32::from(weight) / 255.0;
+                    }
+                }
+                at
+            })
+            .collect()
+    }
+
     #[test]
     fn the_soldier_posed_by_a_clip_stands_on_the_ground_with_their_head_up_and_arms_down() {
         let path = format!("{}/../../client/public/models/player.glb", env!("CARGO_MANIFEST_DIR"));
@@ -512,30 +538,7 @@ mod tests {
         let (rig, figure) = (model.rig().unwrap(), model.figure(|name| name == "body_soldier_m").unwrap());
         assert_eq!(figure.skin.len(), figure.mesh.vertices.len());
         assert!(figure.skin.iter().all(|skin| skin.weights.iter().map(|&w| u32::from(w)).sum::<u32>() == 255 && skin.joints.iter().all(|&joint| usize::from(joint) < rig.joints.len())));
-        let posed = |clip: Option<&str>| -> Vec<[f32; 3]> {
-            let mut mix = rig::Mix::default();
-            if let Some(clip) = clip {
-                mix.add(&rig, rig.clip(clip).unwrap(), 0.0, 1.0);
-            }
-            let mut palette = Vec::new();
-            rig.skin(&mix.pose(&rig), &mut palette);
-            figure
-                .mesh
-                .vertices
-                .iter()
-                .zip(&figure.skin)
-                .map(|(vertex, skin)| {
-                    let mut at = [0.0f32; 3];
-                    for (joint, weight) in skin.joints.iter().zip(skin.weights) {
-                        let moved = rig::apply(&palette[usize::from(*joint)], vertex.position);
-                        for k in 0..3 {
-                            at[k] += moved[k] * f32::from(weight) / 255.0;
-                        }
-                    }
-                    at
-                })
-                .collect()
-        };
+        let posed = |clip: Option<&str>| posed_by(&rig, &figure, clip);
         // At rest every vertex is where it was bound.
         for (at, vertex) in posed(None).iter().zip(&figure.mesh.vertices) {
             assert!((0..3).all(|k| (at[k] - vertex.position[k]).abs() < 2e-3), "{at:?} for {:?}", vertex.position);
@@ -546,5 +549,36 @@ mod tests {
         assert!((1.6..2.0).contains(&span(&idle, 1)), "{} m tall", span(&idle, 1));
         assert!(idle.iter().map(|p| p[1]).fold(f32::MAX, f32::min).abs() < 0.08);
         assert!(span(&idle, 0) < span(&bound, 0) * 0.75, "{} m wide of {}", span(&idle, 0), span(&bound, 0));
+    }
+
+    #[test]
+    fn the_ape_has_the_bones_its_arms_are_bent_by_and_stands_on_its_knuckles() {
+        let path = format!("{}/../../client/public/models/ape.glb", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(&path).expect("the ape");
+        let model = Model::read(&bytes).unwrap();
+        let (rig, figure) = (model.rig().unwrap(), model.figure(|name| name == "body_ape").unwrap());
+        for name in ["hips", "chest", "head", "clavicle_L", "upper_arm_L", "forearm_L", "hand_L", "palm_L", "fingers_L", "hand_R", "thigh_R", "shin_R", "foot_R"] {
+            assert!(rig.joint(name).is_some(), "no joint {name}");
+        }
+        for name in ["idle", "air", "hang", "land"] {
+            let clip = &rig.clips[rig.clip(name).unwrap_or_else(|| panic!("no clip {name}"))];
+            assert!(clip.duration > 0.1 && clip.tracks.iter().any(|track| track.rotation.is_some()), "{name}");
+        }
+        assert_eq!(figure.skin.len(), figure.mesh.vertices.len());
+        assert!(figure.skin.iter().all(|skin| skin.weights.iter().map(|&w| u32::from(w)).sum::<u32>() == 255 && skin.joints.iter().all(|&joint| usize::from(joint) < rig.joints.len())));
+        let (bound, idle) = (posed_by(&rig, &figure, None), posed_by(&rig, &figure, Some("idle")));
+        for (at, vertex) in bound.iter().zip(&figure.mesh.vertices) {
+            assert!((0..3).all(|k| (at[k] - vertex.position[k]).abs() < 2e-3), "{at:?} for {:?}", vertex.position);
+        }
+        // Bound, its arms are out to the sides, a span far wider than it is tall. Idle, it is
+        // lower than a man, on the ground, and its hands are down in front of it (the model faces +z).
+        let reach = |points: &[[f32; 3]], k: usize| (points.iter().map(|p| p[k]).fold(f32::MAX, f32::min), points.iter().map(|p| p[k]).fold(f32::MIN, f32::max));
+        let (low, high) = reach(&idle, 1);
+        assert!(low.abs() < 0.03 && (1.1..1.5).contains(&high), "from {low} to {high} m");
+        assert!(reach(&bound, 0).1 > 1.2 && reach(&idle, 0).1 < 0.6, "{:?} wide", reach(&idle, 0));
+        // A hand's vertices are the ones skinned to its fingers.
+        let fingers = rig.joint("fingers_L").unwrap();
+        let hand: Vec<[f32; 3]> = idle.iter().zip(&figure.skin).filter(|(_, skin)| usize::from(skin.joints[0]) == fingers && skin.weights[0] > 200).map(|(at, _)| *at).collect();
+        assert!(!hand.is_empty() && hand.iter().all(|at| at[1] < 0.12 && at[2] > 0.1 && at[0] > 0.15), "{hand:?}");
     }
 }

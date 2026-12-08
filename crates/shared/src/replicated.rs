@@ -492,6 +492,12 @@ replicated! {
     /// open, as shares of their swing, and bit `n` of `gone` once door `n` has come off. Left out while
     /// every door is shut and on.
     Doors { left: u8 as byte, right: u8 as byte, gone: u8 }
+
+    set 31 reach
+    /// An ape's hands (APE.md), as its last tick left them: the left and the right from the middle of
+    /// its capsule along the world's axes, and `REACH_*` flags for the ones that are on something.
+    /// Others draw its arms to them, and its own client's prediction resumes from them. Only on an ape.
+    Reach { lx: i16 as cm, ly: i16 as cm, lz: i16 as cm, rx: i16 as cm, ry: i16 as cm, rz: i16 as cm, flags: u8 }
 }
 
 /// The structs a component field can hold a list of, with their fields in wire order and each one's

@@ -22,6 +22,7 @@ use shared::terrain::Ground;
 use shared::world::{ObjId, SkiTrail, WorldFile};
 use std::collections::HashMap;
 
+mod ape;
 pub mod cells;
 pub mod chains;
 pub mod fences;
@@ -81,6 +82,19 @@ pub struct Character {
     /// A ghost (GHOSTS.md): it flies where it looks through everything, `knock` and `vy` its velocity,
     /// kept between `GHOST_FLOOR` and `GHOST_CEILING` over the ground. The server sets it.
     pub ghost: bool,
+    /// An ape (APE.md), with what its hands were doing as its last tick ended: it moves by its hands
+    /// alone, `knock` and `vy` its velocity, and its capsule is the ape's (`APE_CENTRE` over its
+    /// feet). The server makes one of a soldier (`Physics::become_ape`).
+    pub ape: Option<Ape>,
+}
+
+/// What an ape's hands were doing as its last tick ended.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ape {
+    /// Where its left and right hands are, metres from the middle of its capsule along the world's axes.
+    pub reach: [[f32; 3]; 2],
+    /// `REACH_*`: the hands that are on something.
+    pub touching: u8,
 }
 
 pub struct Physics {
@@ -114,6 +128,8 @@ pub struct Physics {
     character_shape: Collider,
     /// The shape of a character lying down. Same controller; only the collider differs.
     prone_shape: Collider,
+    /// The shape of an ape's body (`Character::ape`).
+    ape_shape: Collider,
     /// Which building or tree each destructible static collider is.
     objects: HashMap<ColliderHandle, Obj>,
     handles: HashMap<Obj, ColliderHandle>,
@@ -731,6 +747,7 @@ impl Physics {
             controller: controller(),
             character_shape: ColliderBuilder::capsule_y(CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS).build(),
             prone_shape: ColliderBuilder::ball(PRONE_RADIUS).build(),
+            ape_shape: ColliderBuilder::capsule_y(APE_HALF_HEIGHT, APE_RADIUS).build(),
             objects: HashMap::new(),
             handles: HashMap::new(),
             removals: Vec::new(),
@@ -994,6 +1011,15 @@ impl Physics {
         if character.ghost {
             self.fly_ghost(character, input, dt);
             return;
+        }
+        if character.ape.is_some() {
+            // An ape cannot swim: in deep water it is a soldier again, whether or not there is room to stand.
+            if swims(false, self.water_over_ape(character)) {
+                character.end_ape();
+            } else {
+                self.swing(character, input, dt);
+                return;
+            }
         }
         // Knocked down, the player's input is nothing at all, facing as they were.
         let still = InputFrame { strafe: 0, forward: 0, buttons: 0, yaw: shared::quant::to_mrad(character.yaw), ..*input };

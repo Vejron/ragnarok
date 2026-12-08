@@ -13,12 +13,13 @@
 //! `shoot=<x>,<z>` it stands where it started, walking back there when thrown off it, faces that
 //! place and holds its rifle's trigger: someone to be shot by. With `shoot=<x>,<z> rockets` it launches its three rockets at that place, one a
 //! second as it can, aimed a metre under its eye: something to shell a parked vehicle and knock
-//! down whoever stands by it. Every ten seconds it says where it is and what its first slot holds.
+//! down whoever stands by it. With `ape` it becomes an ape once it has landed (docs/APE.md) and
+//! paddles up and down the line on its hands: an ape to look at. Every ten seconds it says where it is and what its first slot holds.
 
 use anyhow::{Context, Result};
 use client_core::world::{DirSource, World};
 use client_core::{Intent, Link, Server};
-use shared::consts::{BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, TICK_DT};
+use shared::consts::{BUTTON_APE, BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, TICK_DT};
 use std::f32::consts::FRAC_PI_2;
 use std::time::{Duration, Instant};
 
@@ -27,7 +28,11 @@ const LEG: f64 = 3.0;
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (fires, throws, launches, args) = match args.as_slice() {
+    let (ape, args) = match args.as_slice() {
+        [rest @ .., last] if last == "ape" => (true, rest),
+        all => (false, all),
+    };
+    let (fires, throws, launches, args) = match args {
         [rest @ .., last] if last == "fire" => (true, false, false, rest),
         [rest @ .., last] if last == "grenades" => (false, true, false, rest),
         [rest @ .., last] if last == "rockets" => (false, false, true, rest),
@@ -41,7 +46,7 @@ fn main() -> Result<()> {
         }
         all => (None, all),
     };
-    let [dir, server, at] = args else { anyhow::bail!("usage: walker <world dir> <host:port> <x,z> [shoot=<x>,<z>] [fire|grenades|rockets]") };
+    let [dir, server, at] = args else { anyhow::bail!("usage: walker <world dir> <host:port> <x,z> [shoot=<x>,<z>] [fire|grenades|rockets|ape]") };
     let (host, port) = server.split_once(':').context("the server as host:port")?;
     let (x, z) = at.split_once(',').context("the start as x,z")?;
     let (x, z): (f64, f64) = (x.parse()?, z.parse()?);
@@ -112,6 +117,19 @@ fn main() -> Result<()> {
             let buttons = if lap % 4 >= 2 { BUTTON_RUN } else { 0 } | if pressed && landed && lap.is_multiple_of(2) { BUTTON_FIRE } else { 0 };
             // A grenade is thrown upwards of level, to land well ahead.
             let walking = Intent { forward: 1.0, yaw, pitch: if throws { 0.4 } else { 0.0 }, buttons, ..Intent::default() };
+            // An ape goes the same way by a steady paddling of both hands, a stroke every 36 ticks:
+            // down to the ground ahead, back along it, and up and forward again through the air.
+            // The button is held until the server says it took.
+            let walking = if ape {
+                let angle = (ticks % 36) as f32 / 36.0 * std::f32::consts::TAU;
+                let (y, z) = (-0.53 - 0.12 * angle.sin(), -0.25 - 0.27 * angle.cos());
+                let (sin, cos) = yaw.sin_cos();
+                let hand = |x: f32| [x * cos + z * sin, y, -x * sin + z * cos];
+                let is_ape = link.client.predictor.state.ape.is_some();
+                Intent { yaw, buttons: if landed && !is_ape { BUTTON_APE } else { 0 }, reach: Some([hand(-0.3), hand(0.3)]), ..Intent::default() }
+            } else {
+                walking
+            };
             let intent = match target {
                 Some((tx, tz)) => {
                     let [x, _, z] = link.client.predictor.state.position;

@@ -57,6 +57,9 @@ pub struct Intent {
     pub collective: u8,
     /// Where the pilot of a Titan wants its fists (`titan::fists_from_hands`).
     pub hands: Option<ClientHands>,
+    /// Where an ape's left and right hands are (APE.md), metres from the middle of its capsule along
+    /// the world's axes: what moves it. `None` from a soldier.
+    pub reach: Option<[[f32; 3]; 2]>,
 }
 
 /// Where the session stands.
@@ -239,6 +242,7 @@ impl Client {
             view: view as u16,
             slot: intent.slot,
             collective: intent.collective,
+            hands: intent.reach.map(shared::ape::to_wire),
         };
         let tick = self.clock.synced().then(|| self.clock.tick_at(now).floor()).filter(|tick| *tick > 0.0).map(|tick| tick as u32);
         let item = self.item_in(frame.slot);
@@ -517,6 +521,7 @@ impl Client {
             ski_strain: vitals.map_or(0, |vitals| vitals.strain),
             swimming: flags.stance == STANCE_SWIM || flags.stance == STANCE_DIVE,
             ghost: flags.stance == STANCE_GHOST,
+            ape: own.reach.as_ref().map(|reach| sim::Ape { reach: [[reach.lx, reach.ly, reach.lz].map(from_cm_i16), [reach.rx, reach.ry, reach.rz].map(from_cm_i16)], touching: reach.flags }),
         };
         let [x, _, z] = authoritative.position;
         self.stream(x, z);

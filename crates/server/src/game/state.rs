@@ -87,6 +87,8 @@ pub struct Player {
     pub lamp_held: bool,
     /// `BUTTON_SKIS` was down last tick: holding it switches the skis once.
     pub ski_held: bool,
+    /// `BUTTON_APE` was down last tick: holding it switches once.
+    pub ape_held: bool,
     /// Hands up: a bot that has given in.
     pub surrendered: bool,
     /// Air left, ticks out of `BREATH_FULL` (`mechanics::breath`).
@@ -470,6 +472,7 @@ impl Player {
             lamp: false,
             lamp_held: false,
             ski_held: false,
+            ape_held: false,
             surrendered: false,
             breath: BREATH_FULL,
             drowning: 0,
@@ -489,8 +492,11 @@ impl Player {
         self.seat.is_none_or(|seat| seat.remote && seat.from.is_none())
     }
 
-    /// The slot in hand.
+    /// The slot in hand. An ape's hands are what it moves by, and hold nothing (APE.md).
     pub fn held(&self) -> ItemSlot {
+        if self.character.ape.is_some() {
+            return ItemSlot::default();
+        }
         self.hands.selected.map_or(ItemSlot::default(), |slot| self.hands.hotbar[slot])
     }
 

@@ -394,6 +394,10 @@ messages! {
         /// Where a helicopter pilot has left the collective lever, 0 (down) ..= 255 (full up). The client
         /// moves it while jump or run is held, so it stays where it is let go.
         collective: u8,
+        /// Where an ape's two hands are (APE.md), left then right: each from the middle of its capsule
+        /// along the world's axes (+Y up), millimetres. `None` from everyone who is not one. They are
+        /// what moves an ape, so they are part of the tick's input and not a message of their own.
+        hands: Option<[i16; 6]>,
     }
 
     /// The newest `INPUT_REDUNDANCY` frames, oldest first. `baseline` is the tick of the newest snapshot

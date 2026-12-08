@@ -326,8 +326,13 @@ fn soldier(player: &Player, alive: bool, under: bool) -> Replicated {
         STANCE_SWIM
     } else if c.down > 0 { STANCE_DOWN } else if player.surrendered { STANCE_SURRENDER } else if c.chute { STANCE_CHUTE } else if c.prone { STANCE_PRONE } else { STANCE_STANDING };
     let [x, y, z] = c.position.map(to_cm);
+    let reach = c.ape.map(|ape| {
+        let [[lx, ly, lz], [rx, ry, rz]] = ape.reach.map(|hand| hand.map(to_cm_i16));
+        wire::Reach { lx, ly, lz, rx, ry, rz, flags: ape.touching }
+    });
     Replicated {
-        kind: Some(wire::Kind { kind: KIND_SOLDIER }),
+        kind: Some(wire::Kind { kind: if c.ape.is_some() { KIND_APE } else { KIND_SOLDIER } }),
+        reach,
         place: Some(wire::Place { x, y, z }),
         heading: Some(wire::Heading { yaw: to_mrad(c.yaw) }),
         // Where they look up or down, so others see the gun pointed there.

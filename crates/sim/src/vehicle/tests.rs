@@ -601,7 +601,7 @@ fn cars_are_solid_to_characters() {
     run(&mut physics, COAST, 60);
     let mut character = Character { position: [-4.0, STANDING_Y, 0.0], grounded: true, ..Default::default() };
     // Yaw -π/2 faces +X, into the car's flank.
-    let toward_car = InputFrame { seq: 1, strafe: 0, forward: 127, yaw: -1571, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 };
+    let toward_car = InputFrame { seq: 1, strafe: 0, forward: 127, yaw: -1571, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None };
     for _ in 0..180 {
         physics.move_character(&mut character, &toward_car, TICK_DT);
     }
@@ -3879,7 +3879,7 @@ fn a_car_on_locked_brakes_ploughs_on_where_one_braking_short_of_a_lock_turns() {
 #[test]
 fn run_alone_floors_the_throttle_on_the_boost_and_pulling_back_still_brakes() {
     use shared::protocol::InputFrame;
-    let mut input = InputFrame { seq: 1, strafe: 0, forward: 0, yaw: 0, buttons: BUTTON_RUN, pitch: 0, view: 0, slot: 0, collective: 0 };
+    let mut input = InputFrame { seq: 1, strafe: 0, forward: 0, yaw: 0, buttons: BUTTON_RUN, pitch: 0, view: 0, slot: 0, collective: 0, hands: None };
     let controls = CarControls::driven(KIND_VOLVO_740, &input);
     assert!(controls.boost && controls.throttle == 1.0, "{controls:?}");
     input.forward = -127;

@@ -39,13 +39,14 @@ use ash::vk::{self, Handle};
 use openxr as oxr;
 use client_core::world::{DirSource, World};
 use client_core::{Barrel, Intent, Link, Server, Standing};
+use crate::ape;
 use crate::figures::Seen;
 use crate::fire::{Fire, Heard};
 use crate::{flinch, gibs, hull, ragdoll, wear, wrist};
 use crate::sound::{Ear, Sound};
 use crate::hands::Held;
 use crate::harm::Harm;
-use shared::consts::{GRAVITY, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_JUMP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_SOLDIER, KIND_ZOMBIE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
+use shared::consts::{APE_CENTRE, APE_EYE_HEIGHT, BUTTON_APE, GRAVITY, KIND_APE, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_JUMP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_SOLDIER, KIND_ZOMBIE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
 use shared::items::HOTBAR_SLOTS;
 use client_core::messages::ServerMessage;
 use shared::protocol::{BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
@@ -142,6 +143,10 @@ pub struct Options {
     /// twelve and pulls the trigger now and then, so that riding and a turret's gun are seen and
     /// measured with nobody wearing it.
     pub ride: bool,
+    /// For a headset lying on a desk: once landed the app presses the button that makes its
+    /// soldier an ape, and paddles its hands along the ground by itself (`rehearsed_stroke`), so that
+    /// an ape's movement and its arms are seen with nobody wearing it.
+    pub ape: bool,
     /// The samples a pixel of the eyes is drawn with: 4, or 2 to measure what the other two cost.
     pub samples: u32,
     /// Whether the eyes' images are subsampled where the runtime and the GPU allow it: kept at the
@@ -185,6 +190,9 @@ struct Tally {
     hits: u32,
     /// The kind of vehicle the player rides in and which of its seats, if they ride.
     seat: Option<(u8, u8)>,
+    /// As an ape in the newest frame: which hands are on something (`REACH_*`), and how fast it
+    /// goes, m/s.
+    ape: Option<(u8, f32)>,
     /// The most rounds anyone fired that were in the air in one frame.
     flying: usize,
     /// The most particles drawn in one frame.
@@ -288,6 +296,30 @@ struct Riding {
 /// # Errors
 ///
 /// Fails if the world cannot be read, or OpenXR or Vulkan cannot be set up.
+/// How long the left trigger is held before it makes a soldier an ape or an ape a soldier, seconds:
+/// a finger that brushes it while the hands are swung does nothing.
+const APE_HELD: f64 = 0.5;
+/// How many times longer an ape's arm is than its player's: the ape's hand is this many times as far
+/// from the player's neck as their own hand is. Stood upright with their arms hanging, a player's
+/// hands are then on the ground, and a swing of the arm moves the ape that much further and faster.
+const APE_ARM: f32 = 1.3;
+/// How far under the eyes the neck that an ape's arms are lengthened from is, metres.
+const APE_NECK: f32 = 0.2;
+
+/// A point of the play area in the world: the area's `floor` and the point as the area is turned.
+fn pose_eyes(floor: [f64; 3], at: [f32; 3]) -> [f64; 3] {
+    [floor[0] + f64::from(at[0]), floor[1] + f64::from(at[1]), floor[2] + f64::from(at[2])]
+}
+
+/// Both of an ape's hands `tick` ticks into a steady paddling that nobody's hands make
+/// (`Options::ape`), a stroke every 36 ticks: down to the ground ahead, back along it, and up and
+/// forward again through the air. Metres from the middle of its capsule, ahead being -z.
+fn rehearsed_stroke(tick: u32) -> [[f32; 3]; 2] {
+    let angle = (tick % 36) as f32 / 36.0 * std::f32::consts::TAU;
+    let (y, z) = (-0.53 - 0.12 * angle.sin(), -0.25 - 0.27 * angle.cos());
+    [[-0.3, y, z], [0.3, y, z]]
+}
+
 pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl FnMut() -> bool) -> Result<()> {
     let dir = options.dir.clone();
     let read = move |path: &str| -> Result<Vec<u8>> {
@@ -335,6 +367,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     let reload = actions.create_action::<bool>("reload", "Reload", &[])?;
     let board = xr::Button(actions.create_action::<bool>("board", "Get in or out", &[])?);
     let next = xr::Button(actions.create_action::<bool>("next", "Next in the hotbar", &[])?);
+    let change = actions.create_action::<bool>("ape", "Become an ape, or a soldier again", &[])?;
     let sides = [instance.string_to_path("/user/hand/left")?, instance.string_to_path("/user/hand/right")?];
     let grip = actions.create_action::<oxr::Posef>("grip", "Palms", &sides)?;
     let aim = actions.create_action::<oxr::Posef>("aim", "Where the hands point", &sides)?;
@@ -352,6 +385,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             oxr::Binding::new(&reload, instance.string_to_path("/user/hand/right/input/a/click")?),
             oxr::Binding::new(&board.0, instance.string_to_path("/user/hand/left/input/y/click")?),
             oxr::Binding::new(&next.0, instance.string_to_path("/user/hand/right/input/b/click")?),
+            oxr::Binding::new(&change, instance.string_to_path("/user/hand/left/input/trigger/value")?),
             oxr::Binding::new(&squeeze, instance.string_to_path("/user/hand/left/input/squeeze/value")?),
             oxr::Binding::new(&squeeze, instance.string_to_path("/user/hand/right/input/squeeze/value")?),
             oxr::Binding::new(&grip, instance.string_to_path("/user/hand/left/input/grip/pose")?),
@@ -483,6 +517,19 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     let mut lean = NO_TURN;
     // The hotbar's slot in hand.
     let mut slot = 0u8;
+    // An ape (docs/APE.md). The point of the play area that is at the middle of its capsule, metres
+    // before any turn: under the head as the soldier became an ape, as far under the eyes as an
+    // ape's middle is, so that an ape's low eyes are where the player's are however tall they stand
+    // or sit. It stays there while they are an ape, so a hand held still in the room is still in
+    // the world.
+    let mut anchor = [0.0f32; 3];
+    // Where each hand was last tracked from the middle of the capsule, along the world's axes, metres.
+    let mut reach = [[-0.35, -0.2, 0.0], [0.35, -0.2, 0.0]];
+    // Since when the trigger that makes an ape has been held, seconds, and whether that press has
+    // been sent.
+    let mut becoming: Option<(f64, bool)> = None;
+    // The ticks `Options::ape` has paddled.
+    let mut strokes = 0u32;
     // Whether a Titan's pilot has their head ducked, and the way each Titan's feet point.
     let mut ducked = false;
     // The sessions the link had forgotten when the streamer last forgot what was gone.
@@ -608,11 +655,51 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             // they are part of is never far from them.
             let head = pose(0).1;
             let under = [head[0], 0.0, head[2]];
+            // An ape's hands are the controllers, from the middle of its capsule; a soldier's are
+            // sent too, for where an ape's start.
+            let is_ape = link.client.predictor.state.ape.is_some();
+            let between = {
+                let (a, b) = (located[0].pose.position, located[1].pose.position);
+                [(a.x + b.x) * 0.5, (a.y + b.y) * 0.5, (a.z + b.z) * 0.5]
+            };
+            if !is_ape {
+                anchor = [between[0], between[1] - APE_EYE_HEIGHT, between[2]];
+            }
+            let mut palms = [false; 2];
+            for side in 0..2 {
+                let palm = controllers[side].0.locate(&stage, state.predicted_display_time).ok().filter(|palm| !options.still && palm.location_flags.contains(oxr::SpaceLocationFlags::POSITION_VALID));
+                if let Some(palm) = palm {
+                    let p = palm.pose.position;
+                    // The ape's arm is longer than the player's: its hand is further out from the neck, the same way.
+                    let neck = [between[0], between[1] - APE_NECK, between[2]];
+                    let hand: [f32; 3] = std::array::from_fn(|k| neck[k] + ([p.x, p.y, p.z][k] - neck[k]) * APE_ARM);
+                    reach[side] = maths::rotate(facing, [hand[0] - anchor[0], hand[1] - anchor[1], hand[2] - anchor[2]]);
+                    palms[side] = true;
+                }
+            }
+            if options.ape {
+                reach = rehearsed_stroke(strokes).map(|hand| maths::rotate(facing, hand));
+                palms = [true; 2];
+            }
+            // The trigger held a while makes the soldier an ape, or the ape a soldier, once a press.
+            if pressed(&change) {
+                let (since, sent) = becoming.get_or_insert((now, false));
+                if !*sent && now - *since >= APE_HELD {
+                    taps |= BUTTON_APE;
+                    *sent = true;
+                }
+            } else {
+                becoming = None;
+            }
+            if options.ape && !is_ape && link.client.predictor.state.grounded && now - asked >= 2.0 {
+                taps |= BUTTON_APE;
+                asked = now;
+            }
             let own = link.client.own.as_ref().filter(|own| own.seated.is_none() && own.flags.as_ref().is_some_and(|flags| flags.flags & FLAG_DEAD == 0 && !matches!(flags.stance, STANCE_GHOST | STANCE_FORM)));
             let in_hand = own.and_then(|own| own.flags.as_ref()).map_or(0, |flags| flags.held);
             let mut arms = None;
             let mut gun = None;
-            if let (Some(_), Some(people), false) = (own, &models.people, options.still) {
+            if let (Some(_), Some(people), false) = (own, &models.people, options.still || is_ape) {
                 let held = |(palm, aim): &(oxr::Space, oxr::Space)| -> Option<Held> {
                     let (palm, aim) = (palm.locate(&stage, state.predicted_display_time).ok()?, aim.locate(&stage, state.predicted_display_time).ok()?);
                     let tracked = oxr::SpaceLocationFlags::POSITION_VALID | oxr::SpaceLocationFlags::ORIENTATION_VALID;
@@ -639,7 +726,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             // The server takes the button that gets in and out as a press for every tick's input
             // that carries it, so a press of it goes out with one tick's input alone, however long
             // the button is held.
-            if !options.still && board.pressed(&session) {
+            // An ape gets into nothing.
+            if !options.still && board.pressed(&session) && !is_ape {
                 taps |= BUTTON_USE;
             }
             // In a seat the button that reloads moves to the next free seat, a seat a press.
@@ -681,6 +769,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                     | if pressed(&jump) || pressed(&reload) { BUTTON_JUMP } else { 0 }
                     | if pressed(&fire) || (options.ride && now % 6.0 < 2.0) { BUTTON_ALT } else { 0 }
                     | if ducked { BUTTON_CROUCH } else { 0 }
+            } else if is_ape {
+                // An ape goes by its hands alone.
+                BUTTON_FIRST_PERSON
             } else {
                 BUTTON_FIRST_PERSON
                     | if pressed(&run) { BUTTON_RUN } else { 0 }
@@ -697,7 +788,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                 Barrel { muzzle: [gun.muzzle[0] + under[0], gun.muzzle[1] - STAND_CENTRE, gun.muzzle[2] + under[2]], yaw, pitch }
             });
             // Yaw 0 faces -z, and turns to the left as it grows.
-            let mut intent = Intent { barrel, strafe: flown[0], forward: flown[1], yaw: (-ax).atan2(-az), pitch: ahead[1].clamp(-1.0, 1.0).asin(), buttons, slot, hands, ..Intent::default() };
+            let mut intent = Intent { barrel, strafe: flown[0], forward: flown[1], yaw: (-ax).atan2(-az), pitch: ahead[1].clamp(-1.0, 1.0).asin(), buttons, slot, hands, reach: Some(reach), ..Intent::default() };
             // A ride nobody steers walks to the nearest vehicle first, to under a Titan's hull.
             if let (true, false, Some([x, z])) = (options.ride && link.client.predictor.state.grounded, seated, nearest) {
                 let (dx, dz) = ((x - floor[0]) as f32, (z - floor[2]) as f32);
@@ -710,10 +801,37 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             while unstepped >= TICK_DT {
                 unstepped -= TICK_DT;
                 link.tick(Intent { buttons: intent.buttons | std::mem::take(&mut taps), ..intent }, now);
+                if options.ape && link.client.predictor.state.ape.is_some() {
+                    strokes += 1;
+                    intent.reach = Some(rehearsed_stroke(strokes).map(|hand| maths::rotate(facing, hand)));
+                }
             }
+            let own_ape = link.client.predictor.state.ape;
             if link.client.own.is_some() {
                 let [x, y, z] = link.client.predictor.render_position(unstepped / TICK_DT, elapsed);
-                floor = [f64::from(x), f64::from(y - STAND_CENTRE), f64::from(z)];
+                floor = match own_ape {
+                    // The play area's `anchor` is at the middle of an ape's capsule.
+                    Some(_) => {
+                        let at = maths::rotate(facing, anchor);
+                        [f64::from(x) - f64::from(at[0]), f64::from(y) - f64::from(at[1]), f64::from(z) - f64::from(at[2])]
+                    }
+                    None => [f64::from(x), f64::from(y - STAND_CENTRE), f64::from(z)],
+                };
+            }
+            // The player's own arms as an ape: each hand where its controller is, or where what it
+            // is pressed on stopped it.
+            if let (Some(own_ape), Some(apes), false, true) = (own_ape, models.apes.as_mut(), options.still, link.client.own.is_some()) {
+                let eyes = maths::rotate(facing, [between[0] - anchor[0], between[1] - anchor[1], between[2] - anchor[2]]);
+                let hands = [0, 1].map(|side| {
+                    let at = if own_ape.touching & (1 << side) != 0 { own_ape.reach[side] } else { reach[side] };
+                    palms[side].then(|| [at[0] - eyes[0], at[1] - eyes[1], at[2] - eyes[2]])
+                });
+                let pose = joints.len() as u32;
+                let (offset, orientation) = apes.own(intent.yaw, hands, &mut joints);
+                let eyes = pose_eyes(floor, maths::rotate(facing, between));
+                figures.push(Figure { parts: [Some(apes.figure), None], position: [eyes[0] + f64::from(offset[0]), eyes[1] + f64::from(offset[1]), eyes[2] + f64::from(offset[2])], orientation, pose });
+                let going = link.client.predictor.state;
+                tally.ape = Some((own_ape.touching, going.knock[0].hypot(going.knock[1]).hypot(going.vy)));
             }
             if link.client.clock.synced() {
                 waves = (link.client.clock.tick_at(now) / f64::from(TICK_RATE) % f64::from(WAVES_LOOP)) as f32;
@@ -838,6 +956,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             if let Some(people) = &mut models.people {
                 people.figures.begin();
             }
+            if let Some(apes) = &mut models.apes {
+                apes.begin();
+            }
             if link.client.clock.synced() {
                 let tick = link.client.clock.tick_at(now) - link.client.clock.interp_delay();
                 // The rounds in the air are seen at the same moment as those who fired them.
@@ -937,6 +1058,24 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                     }
                     let [x, y, z] = shown.position;
                     let flags = shown.entity.flags.clone().unwrap_or_default();
+                    // An ape, its arms bent to where the server says its hands are.
+                    if shown.kind == KIND_APE {
+                        if let (Some(apes), Some(told)) = (models.apes.as_mut(), shown.entity.reach.as_ref())
+                            && joints.len() + apes.rig.joints.len() <= MAX_JOINTS
+                        {
+                            let height = link.client.world.physics.cast_ray_static([x as f32, y as f32, z as f32], [0.0, -1.0, 0.0], 4.0).map_or(4.0, |far| far - APE_CENTRE);
+                            let seen = ape::Seen {
+                                yaw: shown.entity.heading.as_ref().map_or(0.0, |heading| from_mrad(heading.yaw)),
+                                reach: [[told.lx, told.ly, told.lz].map(from_cm_i16), [told.rx, told.ry, told.rz].map(from_cm_i16)],
+                                touching: told.flags,
+                                height,
+                            };
+                            let pose = joints.len() as u32;
+                            let (offset, orientation) = apes.pose(shown.id, &seen, seconds, &mut joints);
+                            figures.push(Figure { parts: [Some(apes.figure), None], position: [x + f64::from(offset[0]), y + f64::from(offset[1]), z + f64::from(offset[2])], orientation, pose });
+                        }
+                        continue;
+                    }
                     let parts = models.people.as_ref().and_then(|people| people.parts(shown.kind, flags.held));
                     if let (Some(parts), Some(people)) = (parts, models.people.as_mut()) {
                         // A ghost is not a body to see but smoke, and a frame has room for so many joints.
@@ -1452,6 +1591,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                 streamer.pending(),
                 (vertices as f32 * 28.0 + indices as f32 * 4.0) / 1e6,
             );
+            if let Some((touching, speed)) = tally.ape {
+                log::info!("an ape going {speed:.1} m/s, {} on something", match touching { 0 => "no hand", 1 => "the left hand", 2 => "the right hand", _ => "both hands" });
+            }
             if let Some(link) = &link {
                 let [x, y, z] = link.client.predictor.state.position;
                 log::info!(

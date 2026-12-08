@@ -280,6 +280,9 @@ door the soldier stands by or the first that is free.
   from that eye meets the world, and a red one where a round from the gun as it bears now would
   fall, its arc followed through the predicting physics (`fallen`). When the red one has come
   round to the yellow one the gun is laid, and the trigger fires it.
+- **`--ape` is for a headset on a desk too**: once landed the app becomes an ape and paddles along
+  on its hands by itself ([APE.md](APE.md#on-the-quest)). Worn, the left trigger held half a second
+  does it.
 - **`--ride` is for a headset on a desk**: once landed the app presses Y itself, and in a seat it
   holds the stick ahead and a little to the left for six seconds in every twelve and pulls the
   trigger every four. With `RAGNAROK_PARK=<kind>:<x>,<z>` on the server, which parks a vehicle of

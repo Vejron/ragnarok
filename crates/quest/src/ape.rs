@@ -1,0 +1,309 @@
+//! Apes on the headset (docs/APE.md): the ape's own model and rig, its body posed by its clips
+//! (`idle` on the ground, `hang` held up by a hand, `air` off everything) and each arm bent from its
+//! shoulder to where the hand is, which the server tells of everyone (`reach`) and the controllers
+//! say of the player. The player's own ape is its two arms alone, hung from under the eyes.
+
+use shared::consts::{APE_CENTRE, REACH_LEFT, REACH_RIGHT};
+use shared::vehicles::titan::bend;
+use std::collections::HashMap;
+use std::f32::consts::PI;
+use vkengine::engine::FigureId;
+use vkengine::maths::rotate;
+use vkengine::rig::{Affine, Mix, Rig, apply, mul};
+
+/// How fast a body goes from one clip to the next, a share of the way a second.
+const EASE: f32 = 8.0;
+/// How far over the ground an ape with no hand on anything is still stood on it, metres.
+const STOOD: f32 = 0.2;
+/// Where the middle of the player's own shoulders is from their eyes, metres down and back.
+const NECK: [f32; 2] = [0.2, 0.1];
+/// Which way an elbow bends, in the model: out to its side (x, by the side's sign), down and back.
+const ELBOW: [f32; 3] = [0.6, -0.6, -0.5];
+
+/// One arm's joints in the rig.
+struct Arm {
+    upper: usize,
+    fore: usize,
+    palm: usize,
+    /// The upper arm and everything that hangs off it, and the forearm and everything off that.
+    whole: Vec<usize>,
+    lower: Vec<usize>,
+    /// The side of the model it is on: +1 its left, which is +x.
+    side: f32,
+}
+
+/// What is seen of an ape: the way it faces (radians about +y, 0 faces -z), where its hands are
+/// from the middle of its capsule along the world's axes, metres, which of them are on something
+/// (`REACH_*`), and how far its feet are over the ground, metres.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    pub yaw: f32,
+    pub reach: [[f32; 3]; 2],
+    pub touching: u8,
+    pub height: f32,
+}
+
+/// An ape's body from the frame before: how much of each clip it is in, and the clips' time, seconds.
+#[derive(Default)]
+struct Body {
+    weights: [f32; 3],
+    clock: f32,
+    frame: u64,
+}
+
+/// Every ape: the rig, the model in the engine, and each one's body from the frame before.
+pub struct Apes {
+    pub rig: Rig,
+    pub figure: FigureId,
+    /// `idle`, `air` and `hang`.
+    clips: [usize; 3],
+    arms: [Arm; 2],
+    bodies: HashMap<u32, Body>,
+    mix: Mix,
+    frame: u64,
+}
+
+/// The matrix that turns by the unit quaternion `q` about the point `about`.
+fn turned(q: [f32; 4], about: [f32; 3]) -> Affine {
+    let columns = [rotate(q, [1.0, 0.0, 0.0]), rotate(q, [0.0, 1.0, 0.0]), rotate(q, [0.0, 0.0, 1.0])];
+    let mut m = [0.0; 12];
+    for row in 0..3 {
+        for (column, axis) in columns.iter().enumerate() {
+            m[row * 4 + column] = axis[row];
+        }
+        m[row * 4 + 3] = about[row] - (columns[0][row] * about[0] + columns[1][row] * about[1] + columns[2][row] * about[2]);
+    }
+    m
+}
+
+/// The least turn that takes the direction of `from` to that of `to`, a unit quaternion x, y, z, w.
+fn arc(from: [f32; 3], to: [f32; 3]) -> [f32; 4] {
+    let unit = |v: [f32; 3]| {
+        let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
+        v.map(|c| c / length)
+    };
+    let (a, b) = (unit(from), unit(to));
+    let w = 1.0 + a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    // Opposite ways: half a turn about anything across them.
+    let q = if w < 1e-5 {
+        let across = if a[0].abs() < 0.9 { [0.0, -a[2], a[1]] } else { [-a[2], 0.0, a[0]] };
+        let across = unit(across);
+        [across[0], across[1], across[2], 0.0]
+    } else {
+        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0], w]
+    };
+    let length = q.iter().map(|c| c * c).sum::<f32>().sqrt();
+    q.map(|c| c / length)
+}
+
+fn origin(m: &Affine) -> [f32; 3] {
+    apply(m, [0.0; 3])
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn length(v: [f32; 3]) -> f32 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+/// The turn of a model that faces +z to face `yaw`, where a yaw of 0 looks along -z.
+pub fn facing(yaw: f32) -> [f32; 4] {
+    let half = (yaw + PI) * 0.5;
+    [0.0, half.sin(), 0.0, half.cos()]
+}
+
+/// The point `v` of the world's axes in the axes of a model turned by `q`.
+fn into_model(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    rotate([-q[0], -q[1], -q[2], q[3]], v)
+}
+
+impl Apes {
+    /// The apes drawn by `rig` as `figure`. `None` if the rig is not the ape's: a joint or a clip
+    /// is not there.
+    pub fn new(rig: Rig, figure: FigureId) -> Option<Self> {
+        let arm = |side: &str, sign: f32| -> Option<Arm> {
+            let named = |name: &str| rig.joint(&format!("{name}_{side}"));
+            let (upper, fore, palm) = (named("upper_arm")?, named("forearm")?, named("palm")?);
+            // Parents come before their children, so one pass gathers all that hangs off a joint.
+            let under = |top: usize| {
+                let mut joints = vec![top];
+                for (index, joint) in rig.joints.iter().enumerate() {
+                    if joint.parent.is_some_and(|parent| joints.contains(&parent)) {
+                        joints.push(index);
+                    }
+                }
+                joints
+            };
+            Some(Arm { upper, fore, palm, whole: under(upper), lower: under(fore), side: sign })
+        };
+        let clips = [rig.clip("idle")?, rig.clip("air")?, rig.clip("hang")?];
+        let arms = [arm("L", 1.0)?, arm("R", -1.0)?];
+        Some(Self { rig, figure, clips, arms, bodies: HashMap::new(), mix: Mix::default(), frame: 0 })
+    }
+
+    /// Starts a frame: those not posed in the one before are forgotten.
+    pub fn begin(&mut self) {
+        let frame = self.frame;
+        self.bodies.retain(|_, body| body.frame == frame);
+        self.frame += 1;
+    }
+
+    /// Bends arm `side` of a body whose joints are at `placed` in the model so that its palm is at
+    /// `target`, as near as the arm reaches.
+    fn bent(&self, side: usize, placed: &mut [Affine], target: [f32; 3]) {
+        let arm = &self.arms[side];
+        let shoulder = origin(&placed[arm.upper]);
+        let elbow = origin(&placed[arm.fore]);
+        let (upper, lower) = (length(sub(elbow, shoulder)), length(sub(origin(&placed[arm.palm]), elbow)));
+        let (joint, end) = bend(shoulder, target, upper, lower, [ELBOW[0] * arm.side, ELBOW[1], ELBOW[2]]);
+        let turn = turned(arc(sub(elbow, shoulder), sub(joint, shoulder)), shoulder);
+        for &index in &arm.whole {
+            placed[index] = mul(&turn, &placed[index]);
+        }
+        let elbow = origin(&placed[arm.fore]);
+        let turn = turned(arc(sub(origin(&placed[arm.palm]), elbow), sub(end, elbow)), elbow);
+        for &index in &arm.lower {
+            placed[index] = mul(&turn, &placed[index]);
+        }
+    }
+
+    /// Moves ape `id`'s pose on by `dt` seconds to what is `seen` of it and adds its matrices to
+    /// `joints`. Says where the model's origin, at its feet, is from the middle of its capsule, and
+    /// how it is turned.
+    pub fn pose(&mut self, id: u32, seen: &Seen, dt: f32, joints: &mut Vec<Affine>) -> ([f32; 3], [f32; 4]) {
+        let body = self.bodies.entry(id).or_default();
+        let fresh = body.frame == 0;
+        body.frame = self.frame;
+        body.clock += dt;
+        // Held up by a hand it hangs, near the ground it stands, and else it is in a leap.
+        let clip = if seen.height < STOOD { 0 } else if seen.touching & (REACH_LEFT | REACH_RIGHT) != 0 { 2 } else { 1 };
+        let share = if fresh { 1.0 } else { (EASE * dt).min(1.0) };
+        for (index, weight) in body.weights.iter_mut().enumerate() {
+            *weight += (f32::from(u8::from(index == clip)) - *weight) * share;
+        }
+        self.mix.clear();
+        for (&clip, &weight) in self.clips.iter().zip(&body.weights) {
+            self.mix.add(&self.rig, clip, body.clock % self.rig.clips[clip].duration.max(1e-3), weight);
+        }
+        let mut placed = self.rig.placed(&self.mix.pose(&self.rig));
+        let turn = facing(seen.yaw);
+        for side in 0..2 {
+            let hand = into_model(turn, seen.reach[side]);
+            self.bent(side, &mut placed, [hand[0], hand[1] + APE_CENTRE, hand[2]]);
+        }
+        joints.extend(placed.iter().zip(&self.rig.joints).map(|(placed, joint)| mul(placed, &joint.inverse_bind)));
+        ([0.0, -APE_CENTRE, 0.0], turn)
+    }
+
+    /// Adds to `joints` the matrices that draw the player's own arms, with their eyes facing `yaw`
+    /// and each hand at `hands` from between the eyes along the world's axes, metres: a hand that
+    /// is not tracked has no arm. Everything but the arms is drawn down to a point. Says where the
+    /// model's origin is from between the eyes, and how it is turned.
+    pub fn own(&mut self, yaw: f32, hands: [Option<[f32; 3]>; 2], joints: &mut Vec<Affine>) -> ([f32; 3], [f32; 4]) {
+        self.mix.clear();
+        self.mix.add(&self.rig, self.clips[1], 0.0, 1.0);
+        let mut placed = self.rig.placed(&self.mix.pose(&self.rig));
+        let shoulders = [0, 1].map(|side| origin(&placed[self.arms[side].upper]));
+        let middle: [f32; 3] = std::array::from_fn(|k| (shoulders[0][k] + shoulders[1][k]) * 0.5);
+        // Where the model's origin is from the eyes, in the model, which faces +z.
+        let from_eyes = [-middle[0], -NECK[0] - middle[1], -NECK[1] - middle[2]];
+        let turn = facing(yaw);
+        for (side, hand) in hands.iter().enumerate() {
+            if let Some(hand) = hand {
+                self.bent(side, &mut placed, sub(into_model(turn, *hand), from_eyes));
+            }
+        }
+        let start = joints.len();
+        // Whatever is not an arm is drawn down to a point between the shoulders.
+        let point = [0.0, 0.0, 0.0, middle[0], 0.0, 0.0, 0.0, middle[1], 0.0, 0.0, 0.0, middle[2]];
+        joints.resize(start + self.rig.joints.len(), point);
+        for (arm, hand) in self.arms.iter().zip(&hands) {
+            if hand.is_some() {
+                for &index in &arm.whole {
+                    joints[start + index] = mul(&placed[index], &self.rig.joints[index].inverse_bind);
+                }
+            }
+        }
+        (rotate(turn, from_eyes), turn)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vkengine::models::Model;
+
+    fn apes() -> Apes {
+        let path = format!("{}/../../client/public/models/ape.glb", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(path).expect("the ape");
+        let model = Model::read(&bytes).unwrap();
+        Apes::new(model.rig().unwrap(), FigureId::default()).expect("the ape's rig")
+    }
+
+    /// Where the joint `index` is, from a pose's matrices: each takes the model as it was bound.
+    fn at(apes: &Apes, palette: &[Affine], index: usize) -> [f32; 3] {
+        let bind = &apes.rig.joints[index].inverse_bind;
+        // The joint's own place as it was bound is what its inverse takes to the origin.
+        let turn: [[f32; 3]; 3] = std::array::from_fn(|column| std::array::from_fn(|row| bind[row * 4 + column]));
+        let bound: [f32; 3] = std::array::from_fn(|k| -(turn[k][0] * bind[3] + turn[k][1] * bind[7] + turn[k][2] * bind[11]));
+        apply(&palette[index], bound)
+    }
+
+    #[test]
+    fn an_apes_palms_are_where_its_hands_are_said_to_be_whichever_way_it_faces() {
+        let mut apes = apes();
+        for yaw in [0.0, 1.2, -2.5] {
+            // The left hand on the ground ahead and the right up over its shoulder, from the middle
+            // of a capsule that faces `yaw`.
+            let model = [[0.3, -0.55, 0.45], [-0.4, 0.75, 0.1]];
+            let turn = facing(yaw);
+            let seen = Seen { yaw, reach: model.map(|hand| rotate(turn, hand)), touching: REACH_LEFT, height: 0.0 };
+            let mut joints = Vec::new();
+            let (offset, orientation) = apes.pose(7, &seen, 1.0 / 72.0, &mut joints);
+            assert_eq!(joints.len(), apes.rig.joints.len());
+            for side in 0..2 {
+                let palm = rotate(orientation, at(&apes, &joints, apes.arms[side].palm));
+                let from_middle: [f32; 3] = std::array::from_fn(|k| palm[k] + offset[k]);
+                assert!(length(sub(from_middle, seen.reach[side])) < 0.01, "yaw {yaw}, hand {side}: {from_middle:?} for {:?}", seen.reach[side]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_hand_further_off_than_the_arm_is_long_is_reached_towards_with_a_straight_arm() {
+        let mut apes = apes();
+        let seen = Seen { yaw: PI, reach: [[0.3, 0.2, 3.0], [-0.3, -0.5, 0.3]], touching: 0, height: 2.0 };
+        let mut joints = Vec::new();
+        apes.pose(1, &seen, 0.0, &mut joints);
+        let arm = &apes.arms[0];
+        let (shoulder, elbow, palm) = (at(&apes, &joints, arm.upper), at(&apes, &joints, arm.fore), at(&apes, &joints, arm.palm));
+        let along = |a: [f32; 3], b: [f32; 3]| sub(b, a).map(|c| c / length(sub(b, a)));
+        let (upper, lower) = (along(shoulder, elbow), along(elbow, palm));
+        assert!(upper[0] * lower[0] + upper[1] * lower[1] + upper[2] * lower[2] > 0.9, "{upper:?} then {lower:?}");
+        assert!(lower[2] > 0.9, "ahead, where the hand is: {lower:?}");
+    }
+
+    #[test]
+    fn the_players_own_arms_hang_from_under_their_eyes_and_nothing_else_of_the_ape_is_drawn() {
+        let mut apes = apes();
+        let hand = [0.25, -0.4, -0.45];
+        let mut joints = Vec::new();
+        let (offset, orientation) = apes.own(0.0, [None, Some(hand)], &mut joints);
+        let seen = |index: usize| -> [f32; 3] {
+            let model = rotate(orientation, at(&apes, &joints, index));
+            std::array::from_fn(|k| model[k] + offset[k])
+        };
+        let right = &apes.arms[1];
+        assert!(length(sub(seen(right.palm), hand)) < 0.01, "{:?}", seen(right.palm));
+        let shoulder = seen(right.upper);
+        // A yaw of 0 looks along -z, so the right shoulder is at +x, under the eyes and behind them.
+        assert!(shoulder[0] > 0.2 && shoulder[1] < -0.1 && shoulder[2] > 0.0, "{shoulder:?}");
+        // The head and the untracked arm are drawn down to nothing.
+        let head = apes.rig.joint("head").unwrap();
+        for index in [head, apes.arms[0].upper, apes.arms[0].fore] {
+            assert!(joints[index].iter().enumerate().all(|(k, c)| k % 4 == 3 || *c == 0.0), "joint {index}");
+        }
+    }
+}

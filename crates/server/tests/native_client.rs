@@ -160,6 +160,79 @@ async fn a_native_client_whose_session_drops_connects_again_and_is_welcomed_afre
     link.quit();
 }
 
+/// Both of an ape's hands at `tick` of a steady paddling, a stroke every 36 ticks: down to the ground
+/// ahead, back along it, and up and forward again through the air. Metres from the middle of its capsule.
+fn stroke(tick: u32) -> [[f32; 3]; 2] {
+    let angle = (tick % 36) as f32 / 36.0 * std::f32::consts::TAU;
+    let (y, z) = (-0.53 - 0.12 * angle.sin(), -0.25 - 0.27 * angle.cos());
+    [[-0.3, y, z], [0.3, y, z]]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_native_client_becomes_an_ape_paddles_on_its_hands_and_its_prediction_agrees_with_the_server() {
+    let port = port(8);
+    let _server = start_server(port);
+    listening(port).await;
+    let world = World::open(Box::new(DirSource(root().join("fixtures/world")))).expect("the fixture world");
+    let started = Instant::now();
+    let seconds = || started.elapsed().as_secs_f64();
+    let mut link = Link::new(world, Joined::Development("127.0.0.1".into(), port), "name=Ape&spawn=0,2000", Handle::current(), seconds());
+    let tick = Duration::from_secs_f64(1.0 / f64::from(shared::consts::TICK_RATE));
+    // It drops in as a soldier, lands, presses the button and is told it is an ape, then paddles
+    // ahead (-z, along the street) for a few seconds.
+    let mut ape: Option<(f64, [f32; 3])> = None;
+    let mut paddling = Vec::new();
+    let mut baseline = 0;
+    let mut strokes = 0;
+    loop {
+        let now = seconds();
+        assert!(now < 60.0, "never an ape: {:?}", link.client.predictor.state);
+        if ape.is_some_and(|(at, _)| now > at + WALK) {
+            break;
+        }
+        match link.pump(now).clone() {
+            Standing::Stopped(reason) => panic!("the link stopped: {reason}"),
+            Standing::Reconnecting(reason) => panic!("the session was lost: {reason}"),
+            Standing::Connecting | Standing::Playing => {}
+        }
+        let client = &mut link.client;
+        let state = client.predictor.state;
+        let on_foot = client.own.as_ref().and_then(|own| own.flags.as_ref()).is_some_and(|flags| flags.stance != shared::consts::STANCE_CHUTE);
+        let landed = on_foot && state.grounded && !state.chute;
+        if ape.is_none() && state.ape.is_some() {
+            assert_eq!(client.own.as_ref().and_then(|own| own.kind.as_ref()).map(|kind| kind.kind), Some(shared::consts::KIND_APE));
+            ape = Some((now, state.position));
+        }
+        // The button is held until the server says it took.
+        let buttons = if landed && ape.is_none() { shared::consts::BUTTON_APE } else { 0 };
+        if ape.is_some() {
+            strokes += 1;
+        }
+        client.tick(Intent { buttons, reach: Some(stroke(strokes)), ..Intent::default() }, now);
+        if client.replica.baseline() != baseline && client.own.is_some() {
+            baseline = client.replica.baseline();
+            if ape.is_some() {
+                paddling.push(client.predictor.last_correction);
+            }
+        }
+        tokio::time::sleep(tick).await;
+    }
+
+    let client = &mut link.client;
+    let (_, start) = ape.expect("an ape");
+    let end = client.predictor.state.position;
+    let ahead = start[2] - end[2];
+    paddling.sort_by(f32::total_cmp);
+    let (median, worst) = (paddling[paddling.len() / 2], paddling[paddling.len() - 1]);
+    eprintln!("paddled {ahead} m in {WALK} s; correction median {median} m, worst {worst} m, over {} snapshots", paddling.len());
+    assert!(ahead > 1.5, "paddled {ahead} m ahead in {WALK} s");
+    assert!((end[0] - start[0]).abs() < 0.5, "straight: {start:?} to {end:?}");
+    // The server agrees with where the ape was predicted: corrections are the odd centimetre.
+    assert!(median < 0.05, "median correction {median} m");
+    assert!(client.predictor.pending() < 30, "{} inputs unacknowledged", client.predictor.pending());
+    link.quit();
+}
+
 /// A port for a test's server, `offset` apart for each test (a server takes the next port up too),
 /// away from a dev server's 8698.
 fn port(offset: u16) -> u16 {

@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 117
+export const PROTOCOL_VERSION = 118
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -280,6 +280,9 @@ export const KIND_ION = 59
  */
 export const KIND_ANVIL = 60
 
+/** An ape (APE.md): a player in a headset who has become one, and swings along on their hands. */
+export const KIND_APE = 61
+
 /** Fixed simulation rate, in ticks per second. */
 export const TICK_RATE = 60
 
@@ -391,6 +394,12 @@ export const BUTTON_SMOKE = 1 << 17
  * them (`vehicles::has_siren`), N. Like a jump it is not repeated.
  */
 export const BUTTON_SIREN = 1 << 18
+
+/**
+ * One press: a soldier becomes an ape, or an ape a soldier again (APE.md). Only a headset has it,
+ * since an ape moves by the hands a headset tracks (`InputFrame::hands`).
+ */
+export const BUTTON_APE = 1 << 19
 
 /** Soldier movement, in metres and seconds. */
 export const WALK_SPEED = 4.0
@@ -1292,6 +1301,80 @@ export const GHOST_FORM_TICKS = 120
  * comes back right beside someone to shoot them in the back.
  */
 export const GHOST_KEEPOUT = 40.0
+
+/**
+ * Apes (APE.md). An ape's body is a capsule shorter than a soldier's, 1.3 m in all, with the body
+ * origin at its centre.
+ */
+export const APE_HALF_HEIGHT = 0.35
+export const APE_RADIUS = 0.3
+
+/** An ape's capsule-centre height above its feet, metres. */
+export const APE_CENTRE = APE_HALF_HEIGHT + APE_RADIUS
+
+/** An ape's eyes above its capsule's centre, metres: 1.1 m over its feet, as the model stands on its knuckles. */
+export const APE_EYE_HEIGHT = 0.45
+
+/** The ball an ape's hand meets the world as, metres across its radius. */
+export const APE_HAND_RADIUS = 0.06
+
+/**
+ * The furthest an ape's hand can be from the middle of its capsule, metres: a hand asked for further
+ * out is brought in to here.
+ */
+export const APE_REACH = 1.4
+
+/**
+ * The fastest an ape's hand moves from its body, metres per second: one asked to go faster, as a
+ * hand that jumps from one place to another would be, follows at this speed. A hard slap is under it.
+ */
+export const APE_HAND_SPEED = 12.0
+
+/** How far a hand that meets something stops short of it, metres. */
+export const APE_SKIN = 0.005
+
+/** A hand this near a surface or nearer is still on it, metres. */
+export const APE_HOLD = 0.03
+
+/**
+ * A hand on a surface comes off it when it is asked to move more than this far away from it in a
+ * tick, metres. Under that it stays where it is and the body moves instead.
+ */
+export const APE_LET_GO = 0.001
+
+/**
+ * A hand held further than this from where it is asked to be, metres, because the body could not
+ * follow it, lets go.
+ */
+export const APE_UNSTICK = 0.3
+
+/**
+ * Gravity on an ape, m/s²: the real one, not the game's heavy `GRAVITY`, since its leaps are thrown
+ * by a player's real arms.
+ */
+export const APE_GRAVITY = 9.81
+
+/**
+ * The share of the gap between an ape's velocity and the one its hands are moving it at that is
+ * closed each tick a hand is on something: the velocity it leaves with is that of the last few ticks.
+ */
+export const APE_VELOCITY_BLEND = 0.3
+
+/**
+ * What an ape's velocity is multiplied by as its last hand lets go: a push throws it half as fast
+ * again as the arm moved it, so a hard swing is a long leap.
+ */
+export const APE_FLING = 1.5
+
+/** The fastest an ape goes, metres per second. */
+export const APE_MAX_SPEED = 12.0
+
+/** The share of its speed along the ground an ape sitting on it, with no hand down, keeps each tick. */
+export const APE_GROUND_KEEP = 0.95
+
+/** `Character::touching` and `replicated::Reach::flags` bits: an ape's hand is on something. */
+export const REACH_LEFT = 1 << 0
+export const REACH_RIGHT = 1 << 1
 
 /** How fast a ghost flies where it looks, metres per second. */
 export const GHOST_SPEED = 20.0

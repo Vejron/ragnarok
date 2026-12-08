@@ -539,7 +539,7 @@ fn look_at(game: &mut Game, id: u32, at: [f32; 3], buttons: u32) {
     let eye = game.world.entities.get::<Player>(id).unwrap().eye();
     let d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
     let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(0.01);
-    let frame = shared::protocol::InputFrame { seq, strafe: 0, forward: 0, yaw: shared::quant::to_mrad((-d[0]).atan2(-d[2])), buttons, pitch: shared::quant::to_mrad((d[1] / length).asin()), view: seq as u16, slot: 0, collective: 0 };
+    let frame = shared::protocol::InputFrame { seq, strafe: 0, forward: 0, yaw: shared::quant::to_mrad((-d[0]).atan2(-d[2])), buttons, pitch: shared::quant::to_mrad((d[1] / length).asin()), view: seq as u16, slot: 0, collective: 0, hands: None };
     game.handle(Command::Input(id, seq.saturating_sub(2), vec![frame]));
 }
 

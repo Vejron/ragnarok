@@ -35,7 +35,7 @@ fn join(game: &mut Game) -> (u32, mpsc::Receiver<Outgoing>) {
 fn press(game: &mut Game, id: u32, seq: &mut u32, axes: (i8, i8), buttons: u32, ticks: u32) {
     for _ in 0..ticks {
         *seq += 1;
-        game.handle(Command::Input(id, 0, vec![InputFrame { seq: *seq, strafe: axes.0, forward: axes.1, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+        game.handle(Command::Input(id, 0, vec![InputFrame { seq: *seq, strafe: axes.0, forward: axes.1, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
         game.step();
     }
 }
@@ -124,9 +124,9 @@ fn the_driver_steers_and_passengers_ride_along() {
     for _ in 0..180 {
         seq_a += 1;
         seq_b += 1;
-        game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+        game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
         // A passenger's stick does nothing.
-        game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 127, forward: -127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+        game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 127, forward: -127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
         game.step();
     }
     let end = game.world.physics.car_pose(vid).unwrap();
@@ -462,8 +462,8 @@ fn a_driven_car_knocks_back_a_player_in_its_way() {
     for _ in 0..240 {
         seq_a += 1;
         seq_b += 1;
-        game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
-        game.handle(Command::Input(victim, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+        game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
+        game.handle(Command::Input(victim, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
         game.step();
         let character = game.world.entities.of::<Player>(victim).character;
         peak_knock = peak_knock.max(character.knock[0].hypot(character.knock[1]));
@@ -511,8 +511,8 @@ fn driver_and_roof_rider(game: &mut Game) -> RoofScene {
     for _ in 0..30 {
         seq_a += 1;
         seq_b += 1;
-        game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
-        game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+        game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
+        game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
         game.step();
     }
     RoofScene { vid, driver, rider, start: [pose.position[0], pose.position[2]], seqs: (seq_a, seq_b), _inboxes: (a, b) }
@@ -526,8 +526,8 @@ fn a_player_on_the_roof_rides_along() {
     for _ in 0..240 {
         seq_a += 1;
         seq_b += 1;
-        game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
-        game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+        game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
+        game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
         game.step();
     }
     let car = game.world.physics.car_pose(vid).unwrap();
@@ -548,8 +548,8 @@ fn jumping_off_a_moving_car_keeps_its_speed() {
     for _ in 0..180 {
         seq_a += 1;
         seq_b += 1;
-        game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
-        game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+        game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
+        game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
         game.step();
     }
     let speed = game.world.physics.car_pose(vid).unwrap().velocity;
@@ -557,14 +557,14 @@ fn jumping_off_a_moving_car_keeps_its_speed() {
     assert!(speed > 6.0, "the car is moving at {speed}");
     seq_a += 1;
     seq_b += 1;
-    game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
-    game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: BUTTON_JUMP, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+    game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
+    game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: BUTTON_JUMP, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
     game.step();
     // The jitter buffer holds one frame back, so the jump is applied on the next tick.
     seq_a += 1;
     seq_b += 1;
-    game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
-    game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+    game.handle(Command::Input(driver, 0, vec![InputFrame { seq: seq_a, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
+    game.handle(Command::Input(rider, 0, vec![InputFrame { seq: seq_b, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
     game.step();
     let left = game.world.entities.of::<Player>(rider).character;
     assert_eq!(left.ride, 0);
@@ -773,7 +773,7 @@ fn a_pilot_and_a_gunner_take_a_plane_off_and_a_third_stays_behind() {
     let yaw = shared::quant::to_mrad(start.yaw());
     for _ in 0..60 * 7 {
         seq += 1;
-        game.handle(Command::Input(pilot, 0, vec![InputFrame { seq, strafe: 0, forward: -90, yaw, buttons: BUTTON_JUMP, pitch: 0, view: 0, slot: 0, collective: 0 }]));
+        game.handle(Command::Input(pilot, 0, vec![InputFrame { seq, strafe: 0, forward: -90, yaw, buttons: BUTTON_JUMP, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
         game.step();
     }
     let flying = game.world.physics.car_pose(vid).unwrap();

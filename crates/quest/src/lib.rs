@@ -6,6 +6,7 @@
 //! also builds on the Mac, so the workspace's tests and clippy cover it without an NDK, but it only
 //! runs on the headset.
 
+pub mod ape;
 pub mod figures;
 pub mod fire;
 pub mod flinch;
@@ -61,7 +62,8 @@ fn sweep_asked() -> Option<spike::Sweeping> {
 /// to join as a soldier on foot (`host:port` a development server, a host name alone a server with
 /// a real certificate), and `debug.ragnarok.onestick` moves
 /// walking to the right stick and leaves the left unread. `debug.ragnarok.ride` has the app get
-/// into a vehicle and drive it by itself. `debug.ragnarok.samples` is the samples a pixel of the
+/// into a vehicle and drive it by itself. `debug.ragnarok.ape` has it become an ape and
+/// paddle along by itself. `debug.ragnarok.samples` is the samples a pixel of the
 /// eyes is drawn with (the engine's two without it), and `debug.ragnarok.subsampled` at 1 asks for the eyes'
 /// images subsampled, which measured no faster.
 #[cfg(target_os = "android")]
@@ -76,7 +78,7 @@ fn world_asked(app: &android_activity::AndroidApp) -> Option<world::Options> {
     Some(world::Options { dir: app.external_data_path()?.join("world"), at, still: property(c"debug.ragnarok.still").is_some_and(|still| still == "1"), time: property(c"debug.ragnarok.time").and_then(|time| time.parse().ok()).unwrap_or(0.5), compare: property(c"debug.ragnarok.compare").map_or([false; vkengine::engine::HIDDEN], |kinds| ["ground", "buildings", "draped", "water", "trees", "patterns", "roads", "grass"].map(|kind| kinds.split(',').any(|named| named == kind))), budget: property(c"debug.ragnarok.budget").and_then(|budget| budget.parse().ok()).unwrap_or(world::BUDGET), server: property(c"debug.ragnarok.server").filter(|server| server != "-").and_then(|server| match server.rsplit_once(':') {
         Some((host, port)) => Some(client_core::Server::Development(host.to_owned(), port.parse().ok()?)),
         None => Some(client_core::Server::Production(server)),
-    }), one_stick: property(c"debug.ragnarok.onestick").is_some_and(|one| one == "1"), ride: property(c"debug.ragnarok.ride").is_some_and(|ride| ride == "1"), samples: property(c"debug.ragnarok.samples").and_then(|samples| samples.parse().ok()).unwrap_or(vkengine::passes::SAMPLES.as_raw()), subsampled: property(c"debug.ragnarok.subsampled").is_some_and(|subsampled| subsampled == "1") })
+    }), one_stick: property(c"debug.ragnarok.onestick").is_some_and(|one| one == "1"), ride: property(c"debug.ragnarok.ride").is_some_and(|ride| ride == "1"), ape: property(c"debug.ragnarok.ape").is_some_and(|ape| ape == "1"), samples: property(c"debug.ragnarok.samples").and_then(|samples| samples.parse().ok()).unwrap_or(vkengine::passes::SAMPLES.as_raw()), subsampled: property(c"debug.ragnarok.subsampled").is_some_and(|subsampled| subsampled == "1") })
 }
 
 /// Where the Android runtime starts the app: logs go to logcat under the tag `quest`, and the world or

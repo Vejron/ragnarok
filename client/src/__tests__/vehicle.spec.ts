@@ -46,7 +46,7 @@ async function run(
   motor.dispose()
 }
 
-const frame = (buttons: number, rest: Partial<InputFrame> = {}): InputFrame => ({ seq: 1, strafe: 0, forward: 0, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0, ...rest })
+const frame = (buttons: number, rest: Partial<InputFrame> = {}): InputFrame => ({ seq: 1, strafe: 0, forward: 0, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0, hands: null, ...rest })
 
 const COAST: CarControls = { throttle: 0, steer: 0, handbrake: false, lift: 0, powered: false }
 const FORWARD: CarControls = { ...COAST, throttle: 1 }
@@ -347,7 +347,7 @@ describe('vehicles on a slope', () => {
 describe('driving a predicted vehicle', () => {
   /** A driver's input that goes forward, swings left and right and brakes. */
   const input = (seq: number): InputFrame => ({
-    seq, strafe: Math.round(Math.sin(seq / 25) * 100), forward: seq < 200 ? 127 : -127, yaw: 0, pitch: 0, view: 0, slot: 0, collective: 0, buttons: seq % 150 === 0 ? 1 : 0,
+    seq, strafe: Math.round(Math.sin(seq / 25) * 100), forward: seq < 200 ? 127 : -127, yaw: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null, buttons: seq % 150 === 0 ? 1 : 0,
   })
 
   /** What the server would send after `ticks` of the inputs: quantized as on the wire. */
@@ -437,7 +437,7 @@ describe('driving a predicted vehicle', () => {
   /** A vehicle of `kind` standing empty `ahead` metres in front of the one `serverState` gives, as a snapshot shows it. */
   const parked = (from: VehiclePose, id: number, kind: number, ahead: number): Neighbour => ({ ...from, id, kind, z: from.z - ahead, hp: vehicleMaxHp(kind), vx: 0, vz: 0, steer: 0, throttle: 0, driven: false })
   /** Full throttle, straight ahead. */
-  const ahead = (seq: number): InputFrame => ({ seq, strafe: 0, forward: 127, yaw: 0, pitch: 0, view: 0, slot: 0, collective: 0, buttons: 0 })
+  const ahead = (seq: number): InputFrame => ({ seq, strafe: 0, forward: 127, yaw: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null, buttons: 0 })
 
   it('shoves a parked car simulated beside it, where a stand-in stops it dead', async () => {
     const state = await serverState(KIND_JEEP, 0)
@@ -515,7 +515,7 @@ describe('a predicted ram through a wall', () => {
   }
   const vehicle: VehiclePose = { id: 3, kind: KIND_JEEP, x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, hp: 255, damage: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], air: null, fuel: 1 }
   const drive: DriveState = { vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, steer: 0, spin: 0 }
-  const input = (seq: number): InputFrame => ({ seq, strafe: 0, forward: 127, yaw: 0, pitch: 0, view: 0, slot: 0, collective: 0, buttons: 0 })
+  const input = (seq: number): InputFrame => ({ seq, strafe: 0, forward: 127, yaw: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null, buttons: 0 })
 
   it('is slowed again at the same input by a replay that finds the hole already made', () => {
     // The wall breaks on the fourth tick only: the replay's fourth input drives through the hole.

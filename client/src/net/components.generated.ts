@@ -211,6 +211,16 @@ export interface Doors {
   gone: number
 }
 
+export interface Reach {
+  lx: number
+  ly: number
+  lz: number
+  rx: number
+  ry: number
+  rz: number
+  flags: number
+}
+
 /** An entity as it is replicated: the components it has. */
 export interface Components {
   place?: Place
@@ -244,6 +254,7 @@ export interface Components {
   lifted?: Lifted
   held?: Held
   doors?: Doors
+  reach?: Reach
 }
 
 export type ComponentName = keyof Components
@@ -288,4 +299,5 @@ export const SCHEMA: readonly { id: number; name: ComponentName; diff: boolean; 
   { id: 28, name: 'lifted', diff: false, owner: false, fields: [{ name: 'lift' }, { name: 'chair' }, { name: 'seat' }] },
   { id: 29, name: 'held', diff: false, owner: false, fields: [{ name: 'vehicle' }, { name: 'hand' }] },
   { id: 30, name: 'doors', diff: false, owner: false, fields: [{ name: 'left', unit: 'byte' }, { name: 'right', unit: 'byte' }, { name: 'gone' }] },
+  { id: 31, name: 'reach', diff: false, owner: false, fields: [{ name: 'lx', unit: 'cm' }, { name: 'ly', unit: 'cm' }, { name: 'lz', unit: 'cm' }, { name: 'rx', unit: 'cm' }, { name: 'ry', unit: 'cm' }, { name: 'rz', unit: 'cm' }, { name: 'flags' }] },
 ]

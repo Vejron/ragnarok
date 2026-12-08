@@ -354,7 +354,7 @@ pub struct FigureVertex {
 }
 
 /// A skinned shape a figure is drawn as: an outfit of the soldier's, a weapon in their hands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FigureId(u32);
 
 /// Someone posed by a skeleton, drawn this frame.

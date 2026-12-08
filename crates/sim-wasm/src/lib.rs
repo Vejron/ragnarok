@@ -49,6 +49,8 @@ fn read(state: &[f64]) -> Character {
         ski_strain: state[SKI_STRAIN] as u8,
         swimming: state[SWIMMING] != 0.0,
         ghost: state[GHOST] != 0.0,
+        // Only a player in a headset is ever an ape (APE.md), and the browser predicts none.
+        ape: None,
     }
 }
 
@@ -264,7 +266,7 @@ impl ClientSim {
     #[wasm_bindgen(js_name = stepCharacter)]
     pub fn step_character(&self, state: &mut [f64], seq: u32, strafe: i8, forward: i8, yaw: i16, buttons: u32, pitch: i16, view: u16, slot: u8, dt: f32, speed_scale: f32, armed: bool) {
         let mut character = read(state);
-        let input = InputFrame { seq, strafe, forward, yaw, buttons, pitch, view, slot, collective: 0 };
+        let input = InputFrame { seq, strafe, forward, yaw, buttons, pitch, view, slot, collective: 0, hands: None };
         let velocity = if character.ride == 0 { None } else { self.physics.obstacle_velocity(character.ride) };
         self.physics.step_character(&mut character, &input, dt, speed_scale, armed, velocity);
         if !character.grounded {
@@ -843,7 +845,7 @@ mod tests {
 
     #[test]
     fn a_character_survives_the_trip_through_numbers() {
-        let character = Character { position: [1.5, -2.25, 1e-3], yaw: -3.0, vy: 6.5, grounded: true, knock: [0.1, -7.0], ride: 4_000_001, prone: false, chute: true, spent: 4321, winded: true, lost: 0b1010, down: 77, skis: true, ski_strain: 9, swimming: true, ghost: true };
+        let character = Character { position: [1.5, -2.25, 1e-3], yaw: -3.0, vy: 6.5, grounded: true, knock: [0.1, -7.0], ride: 4_000_001, prone: false, chute: true, spent: 4321, winded: true, lost: 0b1010, down: 77, skis: true, ski_strain: 9, swimming: true, ghost: true, ape: None };
         let mut state = [0.0; CHARACTER_LEN];
         write(&character, &mut state);
         assert_eq!(read(&state), character);

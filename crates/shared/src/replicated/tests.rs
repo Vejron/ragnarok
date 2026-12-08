@@ -88,6 +88,7 @@ fn a_new_entity_brings_everything_it_has_and_decodes_back() {
         drive: Some(Drive { vx: 120, vy: -5, vz: -2500, wx: 30, wy: -400, wz: 15, steer: 250, spin: -600 }),
         seated: Some(Seated { vehicle: 70_000, seat: 2, step: 140 }),
         doors: Some(Doors { left: 200, right: 0, gone: 0b10 }),
+        reach: Some(Reach { lx: -35, ly: -61, lz: -40, rx: 30, ry: 75, rz: -12, flags: crate::consts::REACH_LEFT }),
         look: Some(Look { pitch: -1570 }),
         carry: Some(Carry { what: 1 }),
     };
@@ -384,6 +385,7 @@ fn fixture_json() -> String {
         drive: Some(Drive { vx: 120, vy: -5, vz: -2500, wx: 30, wy: -400, wz: 15, steer: 250, spin: -600 }),
         seated: Some(Seated { vehicle: 70_000, seat: 2, step: 0 }),
         doors: Some(Doors { left: 255, right: 128, gone: 0 }),
+        reach: Some(Reach { lx: -300, ly: 1200, lz: -32768, rx: 32767, ry: 0, rz: 1, flags: crate::consts::REACH_LEFT | crate::consts::REACH_RIGHT }),
         look: Some(Look { pitch: -1570 }),
         carry: Some(Carry { what: 1 }),
     };

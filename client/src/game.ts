@@ -1228,6 +1228,8 @@ export class Game {
       view: this.viewTick(),
       slot: sample.slot,
       collective: this.workLever(sample.buttons),
+      // An ape's hands (APE.md): only a player in a headset is one.
+      hands: null,
     }
     // In a car the soldier does not walk, and nor does a dead one; the frame is kept for replay
     // in case it steps out or respawns.
