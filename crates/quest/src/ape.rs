@@ -20,11 +20,31 @@ const NECK: [f32; 2] = [0.2, 0.1];
 /// Which way an elbow bends, in the model: out to its side (x, by the side's sign), down and back.
 const ELBOW: [f32; 3] = [0.6, -0.6, -0.5];
 
+/// How far a closed hand's fingers and its thumb fold in to the palm, radians.
+const CURL: [f32; 2] = [1.6, 0.5];
+
+/// One of the player's own hands: the middle of its palm from between the eyes along the world's
+/// axes, metres, the controller's grip axes x, y and z along the world's, and how far it is closed,
+/// 0 open to 1 a fist.
+#[derive(Clone, Copy, Debug)]
+pub struct Hand {
+    pub at: [f32; 3],
+    pub grip: [[f32; 3]; 3],
+    pub closed: f32,
+}
+
 /// One arm's joints in the rig.
 struct Arm {
     upper: usize,
     fore: usize,
+    /// The wrist, the palm's middle, where a controller's grip is, the knuckles and the thumb's root.
+    hand: usize,
     palm: usize,
+    fingers: usize,
+    thumb: usize,
+    /// The hand and all that hangs off it, the fingers and the thumb.
+    held: Vec<usize>,
+    curled: [Vec<usize>; 2],
     /// The upper arm and everything that hangs off it, and the forearm and everything off that.
     whole: Vec<usize>,
     lower: Vec<usize>,
@@ -126,6 +146,7 @@ impl Apes {
         let arm = |side: &str, sign: f32| -> Option<Arm> {
             let named = |name: &str| rig.joint(&format!("{name}_{side}"));
             let (upper, fore, palm) = (named("upper_arm")?, named("forearm")?, named("palm")?);
+            let (hand, fingers, thumb) = (named("hand")?, named("fingers")?, named("thumb")?);
             // Parents come before their children, so one pass gathers all that hangs off a joint.
             let under = |top: usize| {
                 let mut joints = vec![top];
@@ -136,7 +157,7 @@ impl Apes {
                 }
                 joints
             };
-            Some(Arm { upper, fore, palm, whole: under(upper), lower: under(fore), side: sign })
+            Some(Arm { upper, fore, hand, palm, fingers, thumb, held: under(hand), curled: [under(fingers), under(thumb)], whole: under(upper), lower: under(fore), side: sign })
         };
         let clips = [rig.clip("idle")?, rig.clip("air")?, rig.clip("hang")?];
         let arms = [arm("L", 1.0)?, arm("R", -1.0)?];
@@ -150,20 +171,20 @@ impl Apes {
         self.frame += 1;
     }
 
-    /// Bends arm `side` of a body whose joints are at `placed` in the model so that its palm is at
-    /// `target`, as near as the arm reaches.
-    fn bent(&self, side: usize, placed: &mut [Affine], target: [f32; 3]) {
+    /// Bends arm `side` of a body whose joints are at `placed` in the model so that its joint `tip`,
+    /// the palm or the wrist, is at `target`, as near as the arm reaches.
+    fn bent(&self, side: usize, placed: &mut [Affine], target: [f32; 3], tip: usize) {
         let arm = &self.arms[side];
         let shoulder = origin(&placed[arm.upper]);
         let elbow = origin(&placed[arm.fore]);
-        let (upper, lower) = (length(sub(elbow, shoulder)), length(sub(origin(&placed[arm.palm]), elbow)));
+        let (upper, lower) = (length(sub(elbow, shoulder)), length(sub(origin(&placed[tip]), elbow)));
         let (joint, end) = bend(shoulder, target, upper, lower, [ELBOW[0] * arm.side, ELBOW[1], ELBOW[2]]);
         let turn = turned(arc(sub(elbow, shoulder), sub(joint, shoulder)), shoulder);
         for &index in &arm.whole {
             placed[index] = mul(&turn, &placed[index]);
         }
         let elbow = origin(&placed[arm.fore]);
-        let turn = turned(arc(sub(origin(&placed[arm.palm]), elbow), sub(end, elbow)), elbow);
+        let turn = turned(arc(sub(origin(&placed[tip]), elbow), sub(end, elbow)), elbow);
         for &index in &arm.lower {
             placed[index] = mul(&turn, &placed[index]);
         }
@@ -191,17 +212,24 @@ impl Apes {
         let turn = facing(seen.yaw);
         for side in 0..2 {
             let hand = into_model(turn, seen.reach[side]);
-            self.bent(side, &mut placed, [hand[0], hand[1] + APE_CENTRE, hand[2]]);
+            self.bent(side, &mut placed, [hand[0], hand[1] + APE_CENTRE, hand[2]], self.arms[side].palm);
         }
         joints.extend(placed.iter().zip(&self.rig.joints).map(|(placed, joint)| mul(placed, &joint.inverse_bind)));
         ([0.0, -APE_CENTRE, 0.0], turn)
     }
 
+    /// Where joint `index` was when the model was bound, in the model.
+    fn bound(&self, index: usize) -> [f32; 3] {
+        let bind = &self.rig.joints[index].inverse_bind;
+        std::array::from_fn(|k| -(bind[k] * bind[3] + bind[4 + k] * bind[7] + bind[8 + k] * bind[11]))
+    }
+
     /// Adds to `joints` the matrices that draw the player's own arms, with their eyes facing `yaw`
-    /// and each hand at `hands` from between the eyes along the world's axes, metres: a hand that
-    /// is not tracked has no arm. Everything but the arms is drawn down to a point. Says where the
-    /// model's origin is from between the eyes, and how it is turned.
-    pub fn own(&mut self, yaw: f32, hands: [Option<[f32; 3]>; 2], joints: &mut Vec<Affine>) -> ([f32; 3], [f32; 4]) {
+    /// and each hand as `hands` has it: one that is not tracked has no arm. An arm too short to
+    /// reach its hand is moved out from the shoulder until it does. Everything but the arms is
+    /// drawn down to a point. Says where the model's origin is from between the eyes, and how it
+    /// is turned.
+    pub fn own(&mut self, yaw: f32, hands: [Option<Hand>; 2], joints: &mut Vec<Affine>) -> ([f32; 3], [f32; 4]) {
         self.mix.clear();
         self.mix.add(&self.rig, self.clips[1], 0.0, 1.0);
         let mut placed = self.rig.placed(&self.mix.pose(&self.rig));
@@ -210,9 +238,57 @@ impl Apes {
         // Where the model's origin is from the eyes, in the model, which faces +z.
         let from_eyes = [-middle[0], -NECK[0] - middle[1], -NECK[1] - middle[2]];
         let turn = facing(yaw);
+        // What draws each joint of the fingers and thumbs, which the clip's pose is not asked.
+        let mut skins: Vec<(usize, Affine)> = Vec::new();
         for (side, hand) in hands.iter().enumerate() {
-            if let Some(hand) = hand {
-                self.bent(side, &mut placed, sub(into_model(turn, *hand), from_eyes));
+            let Some(hand) = hand else { continue };
+            let arm = &self.arms[side];
+            // The hand as the controller holds it, in the model: its fingers along the grip's -y,
+            // its thumb along -z, and the way out of its palm +x for a left hand and -x for a right.
+            let [x, y, z] = hand.grip.map(|axis| into_model(turn, axis));
+            let (fingers, out, thumb) = (y.map(|c| -c), x.map(|c| c * arm.side), z.map(|c| -c));
+            // Bound, the fingers lie along the model's x away from the body, the palm faces down
+            // and the thumb is ahead, +z.
+            let held = [fingers.map(|c| c * arm.side), out.map(|c| -c), thumb];
+            let palm = sub(into_model(turn, hand.at), from_eyes);
+            let offset = sub(self.bound(arm.palm), self.bound(arm.hand));
+            let wrist: [f32; 3] = std::array::from_fn(|k| palm[k] - (held[0][k] * offset[0] + held[1][k] * offset[1] + held[2][k] * offset[2]));
+            // An arm that cannot reach is moved out along the way to the wrist by what it lacks.
+            let shoulder = origin(&placed[arm.upper]);
+            let most = length(sub(origin(&placed[arm.fore]), shoulder)) + length(sub(origin(&placed[arm.hand]), origin(&placed[arm.fore]))) - 0.02;
+            let far = length(sub(wrist, shoulder));
+            if far > most {
+                let lack = sub(wrist, shoulder).map(|c| c * (1.0 - most / far));
+                for &index in &arm.whole {
+                    for k in 0..3 {
+                        placed[index][k * 4 + 3] += lack[k];
+                    }
+                }
+            }
+            self.bent(side, &mut placed, wrist, arm.hand);
+            // The hand is turned about the wrist from how the arm left it to how it is held.
+            let now = mul(&placed[arm.hand], &self.rig.joints[arm.hand].inverse_bind);
+            let at = origin(&placed[arm.hand]);
+            let mut to = [0.0; 12];
+            for row in 0..3 {
+                for column in 0..3 {
+                    // `held` times the transpose of the turn the hand has now.
+                    to[row * 4 + column] = (0..3).map(|k| held[k][row] * now[column * 4 + k]).sum();
+                }
+            }
+            for row in 0..3 {
+                to[row * 4 + 3] = at[row] - (to[row * 4] * at[0] + to[row * 4 + 1] * at[1] + to[row * 4 + 2] * at[2]);
+            }
+            for &index in &arm.held {
+                placed[index] = mul(&to, &placed[index]);
+            }
+            // The fingers and the thumb lie as they were bound, whatever the clip has them do, and
+            // a closed hand's fold in to the palm from there, about the way the thumb points.
+            let flat = mul(&placed[arm.hand], &self.rig.joints[arm.hand].inverse_bind);
+            for (curled, (root, most)) in arm.curled.iter().zip([(arm.fingers, CURL[0]), (arm.thumb, CURL[1])]) {
+                let half = -arm.side * hand.closed.clamp(0.0, 1.0) * most * 0.5;
+                let fold = turned([thumb[0] * half.sin(), thumb[1] * half.sin(), thumb[2] * half.sin(), half.cos()], apply(&flat, self.bound(root)));
+                skins.extend(curled.iter().map(|&index| (index, mul(&fold, &flat))));
             }
         }
         let start = joints.len();
@@ -225,6 +301,9 @@ impl Apes {
                     joints[start + index] = mul(&placed[index], &self.rig.joints[index].inverse_bind);
                 }
             }
+        }
+        for (index, skin) in skins {
+            joints[start + index] = skin;
         }
         (rotate(turn, from_eyes), turn)
     }
@@ -290,13 +369,18 @@ mod tests {
         let mut apes = apes();
         let hand = [0.25, -0.4, -0.45];
         let mut joints = Vec::new();
-        let (offset, orientation) = apes.own(0.0, [None, Some(hand)], &mut joints);
+        // The right hand held thumb up with its fingers ahead, -z, and its palm to the left, open.
+        let held = Hand { at: hand, grip: [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]], closed: 0.0 };
+        let (offset, orientation) = apes.own(0.0, [None, Some(held)], &mut joints);
         let seen = |index: usize| -> [f32; 3] {
             let model = rotate(orientation, at(&apes, &joints, index));
             std::array::from_fn(|k| model[k] + offset[k])
         };
         let right = &apes.arms[1];
         assert!(length(sub(seen(right.palm), hand)) < 0.01, "{:?}", seen(right.palm));
+        let (wrist, knuckles, thumb) = (seen(right.hand), seen(right.fingers), seen(right.thumb));
+        assert!(knuckles[2] < wrist[2] - 0.05 && (knuckles[1] - wrist[1]).abs() < 0.03, "the fingers point ahead: {wrist:?} {knuckles:?}");
+        assert!(thumb[1] > wrist[1], "the thumb is on top: {wrist:?} {thumb:?}");
         let shoulder = seen(right.upper);
         // A yaw of 0 looks along -z, so the right shoulder is at +x, under the eyes and behind them.
         assert!(shoulder[0] > 0.2 && shoulder[1] < -0.1 && shoulder[2] > 0.0, "{shoulder:?}");
@@ -305,5 +389,14 @@ mod tests {
         for index in [head, apes.arms[0].upper, apes.arms[0].fore] {
             assert!(joints[index].iter().enumerate().all(|(k, c)| k % 4 == 3 || *c == 0.0), "joint {index}");
         }
+        // Closed, the fingers' tips, 8 cm out from the knuckles, come round to the palm's side,
+        // which is the left of a right hand.
+        let knuckles = apes.arms[1].fingers;
+        let bound = apes.bound(knuckles);
+        let tip = |joints: &[Affine]| rotate(orientation, apply(&joints[knuckles], [bound[0] - 0.08, bound[1], bound[2]]));
+        let mut fist = Vec::new();
+        apes.own(0.0, [None, Some(Hand { closed: 1.0, ..held })], &mut fist);
+        let (open, closed) = (tip(&joints), tip(&fist));
+        assert!(closed[0] < open[0] - 0.04 && closed[2] > open[2] + 0.04, "the fingers fold in: {open:?} to {closed:?}");
     }
 }

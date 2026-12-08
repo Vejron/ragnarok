@@ -293,6 +293,10 @@ pub const BUTTON_SIREN: u32 = 1 << 18;
 /// One press: a soldier becomes an ape, or an ape a soldier again (APE.md). Only a headset has it,
 /// since an ape moves by the hands a headset tracks (`InputFrame::hands`).
 pub const BUTTON_APE: u32 = 1 << 19;
+/// Held, an ape's left hand grips what it is on or within `APE_GRAB` of and does not come off it
+/// however it is pulled: how a wall or a trunk is climbed. `BUTTON_GRAB_RIGHT` is its right hand's.
+pub const BUTTON_GRAB_LEFT: u32 = 1 << 20;
+pub const BUTTON_GRAB_RIGHT: u32 = 1 << 21;
 
 /// Soldier movement, in metres and seconds.
 pub const WALK_SPEED: f32 = 4.0;
@@ -899,8 +903,9 @@ pub const APE_HALF_HEIGHT: f32 = 0.35;
 pub const APE_RADIUS: f32 = 0.3;
 /// An ape's capsule-centre height above its feet, metres.
 pub const APE_CENTRE: f32 = APE_HALF_HEIGHT + APE_RADIUS;
-/// An ape's eyes above its capsule's centre, metres: 1.1 m over its feet, as the model stands on its knuckles.
-pub const APE_EYE_HEIGHT: f32 = 0.45;
+/// An ape's eyes above its capsule's centre, metres: 0.95 m over its feet, low enough that a player
+/// stood upright has the ground where their hands, on an ape's longer arms, meet it ahead of them.
+pub const APE_EYE_HEIGHT: f32 = 0.3;
 /// The ball an ape's hand meets the world as, metres across its radius.
 pub const APE_HAND_RADIUS: f32 = 0.06;
 /// The furthest an ape's hand can be from the middle of its capsule, metres: a hand asked for further
@@ -916,6 +921,8 @@ pub const APE_HOLD: f32 = 0.03;
 /// A hand on a surface comes off it when it is asked to move more than this far away from it in a
 /// tick, metres. Under that it stays where it is and the body moves instead.
 pub const APE_LET_GO: f32 = 0.001;
+/// A hand that grips (`BUTTON_GRAB_LEFT`) takes hold of a surface this near it or nearer, metres.
+pub const APE_GRAB: f32 = 0.12;
 /// A hand held further than this from where it is asked to be, metres, because the body could not
 /// follow it, lets go.
 pub const APE_UNSTICK: f32 = 0.3;

@@ -137,6 +137,10 @@ world in `shared::ape`:
    slap at the ground a hop. In the air it flies; sat on the ground with no hand down it slides to
    a stop (`APE_GROUND_KEEP`).
 5. A hand left behind because the body could not follow it (`APE_UNSTICK`) lets go.
+6. **A hand that grips** (`BUTTON_GRAB_LEFT`, `BUTTON_GRAB_RIGHT`, held) takes hold of whatever it
+   is on or within `APE_GRAB` of, and stays there whichever way it is pulled and wherever the body
+   gets to, until the button is let go. Hand over hand, that climbs a wall or a tree's trunk; let
+   go in a pull, it throws the ape as any hand does.
 
 Nothing grips: a hand holds by being pressed on something, so an ape hangs from the top of a thing
 and climbs a wall only by pressing into it.
@@ -172,23 +176,29 @@ the ape's capsule, `APE_CENTRE` (0.65 m) over its feet, where a soldier's is 0.8
 
 - **The left trigger, held half a second** (`APE_HELD`), makes the soldier an ape and an ape a
   soldier. A shorter press does nothing, so a finger that brushes it in a swing changes nothing.
+- **A grip squeezed** (the button under the middle finger, past `SQUEEZED`) has that hand take hold
+  (`BUTTON_GRAB_LEFT`, `BUTTON_GRAB_RIGHT`).
 - **The hands are the controllers' palms, on longer arms**, sent with every tick's input
-  (`Intent::reach`) from the middle of the capsule, along the world's axes. An ape's hand is 1.3
+  (`Intent::reach`) from the middle of the capsule, along the world's axes. An ape's hand is 1.35
   times as far from the player's neck (0.2 m under the eyes) as their own palm is (`APE_ARM`), so
-  a player stood upright with their arms hanging has their hands on the ground and need not
-  crouch, and a swing moves the ape 1.3 times as far and as fast as the arm went.
+  a player stood upright reaches the ground with hands held out ahead of them and need not
+  crouch, and a swing moves the ape 1.35 times as far and as fast as the arm went. Arms left to
+  hang straight down press some 0.25 m into the ground and prop the ape up by as much.
 - **The play area is hung on the ape by one point of it, the `anchor`**: where the head was as the
   soldier became an ape, `APE_EYE_HEIGHT` lower. That point is the middle of the capsule for as
-  long as they are an ape. So the player's eyes are an ape's 1.1 m off the ground however tall
-  they stand or whether they sit, their real floor is some 0.6 m under the ape's ground (a
-  standing player's own hanging hands are some 0.2 m over it, and the ape's longer arms reach it), and a hand held still in the room is still
+  long as they are an ape. So the player's eyes are an ape's 0.95 m off the ground however tall
+  they stand or whether they sit, their real floor is some 0.75 m under the ape's ground, about
+  where a standing player's own hands hang, and a hand held still in the room is still
   in the world. The head moves freely round the anchor: a player who walks off from where they
   stood leaves their capsule behind, and their hands reach it from further and further off, up to
   `APE_REACH`. A snap turn turns the play area about the anchor.
 - **The player's own ape is its two arms** (`Apes::own`): the ape's model with everything but the
   arms drawn down to a point, its shoulders 0.2 m under the eyes and 0.1 m behind them (`NECK`),
   turned as the head faces. A hand is drawn where its controller is, or, while it is on
-  something, where the prediction stopped it.
+  something, where the prediction stopped it, turned as the controller is held (`Hand::grip`: the
+  fingers along the grip's -y, the thumb along -z, the palm facing +x for a left hand), and its
+  fingers and thumb fold in as the grip is squeezed (`CURL`). An arm too short to reach its hand
+  is moved out from the shoulder, which nobody sees, until it does.
 - **Everyone else's ape is the whole model** (`Apes::pose`): the body in `idle` near the ground,
   `hang` off it with a hand on something, `air` with none, eased from one to the next, and each
   arm bent from where the clip has its shoulder to the hand the server tells of (`reach`). The
@@ -206,14 +216,15 @@ the ape's capsule, `APE_CENTRE` (0.65 m) over its feet, where a soldier's is 0.8
 - **Wearing it**: the user wore it on 2026-12-08: it worked, but they had to crouch to reach the
   ground and a hard swing did not carry far. Since then the arms are longer (`APE_ARM`), the throw
   is 1.5 (`APE_FLING`, from 1.15), the top speed 12 m/s (from 8) and the slide on the ground
-  longer (`APE_GROUND_KEEP` 0.95, from 0.9); none of that has been worn yet. The arms drawn may
-  now fall short of a hand at full stretch. Before that, on a desk (2026-12-08) the app became an ape, paddled at about 1.1 m/s in a
+  longer (`APE_GROUND_KEEP` 0.95, from 0.9). Worn again, the ground was still a little far, so
+  the eyes came down to 0.95 m (`APE_EYE_HEIGHT` 0.3, from 0.45) and the arms went to 1.35; that
+  and the hands that turn and close have not been worn. Before that, on a desk (2026-12-08) the app became an ape, paddled at about 1.1 m/s in a
   straight line with the server putting it right by 2 to 7 cm a second at most, and drew a
   walker's ape on its knuckles with its arms down to its hands. The player's own arms were out
   of the desk's view and are unseen, and no hands have moved it. The first things to look at are
   whether the left trigger takes, whether the ground is where the hands expect it, whether the
   arms sit right under the eyes, and how a stroke feels.
-- **On the Quest**: an ape's hands are not turned with the controllers; its own body is not
+- **On the Quest**: another player's ape's hands are not turned or closed (the wire does not carry it); its own body is not
   drawn, so looking down shows no chest; `land` is not played; nothing is heard or felt in the
   hands as they strike; a player who strays from where they became an ape is not brought back
   under their head; an ape that presses the button to get in a vehicle is not stopped by the

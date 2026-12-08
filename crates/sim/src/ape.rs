@@ -76,6 +76,7 @@ impl Physics {
         let start = Vector::from(character.position);
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::default());
         let ball = Ball::new(APE_HAND_RADIUS);
+        let grips = [BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT].map(|button| input.buttons & button != 0);
 
         // Where each hand ends up if the body only falls, and how far the body must be moved for a
         // hand that met something, or held on, to be where the player has it.
@@ -86,7 +87,7 @@ impl Physics {
             let last = start + Vector::from(ape.reach[hand]);
             let target = start + fall + asked[hand];
             let was = ape.touching & (1 << hand) != 0;
-            (at[hand], held[hand]) = hold(&queries, &ball, last, target, was);
+            (at[hand], held[hand]) = hold(&queries, &ball, last, target, was, grips[hand]);
             pushes[hand] = at[hand] - target;
         }
         // Two hands holding share the body between them.
@@ -108,7 +109,9 @@ impl Physics {
         let mut touching = 0;
         for hand in 0..2 {
             let wanted = end + asked[hand];
-            if held[hand] {
+            if held[hand] && grips[hand] {
+                // A hand that grips stays where it took hold, wherever the body got to.
+            } else if held[hand] {
                 let gap = wanted - at[hand];
                 if gap.length() > APE_UNSTICK {
                     held[hand] = false;
@@ -142,8 +145,14 @@ impl Physics {
 /// Where a hand that was at `last` and is asked to be at `target` ends up, and whether it is on
 /// something there. One that `was` on something stays where it is unless it is asked away from the
 /// surface; a free one goes to `target`, or as far as the first thing in its way.
-fn hold(queries: &QueryPipeline, ball: &Ball, last: Vector, target: Vector, was: bool) -> (Vector, bool) {
+///
+/// A hand that `grips` stays on what it was on whichever way it is asked, and a free one takes
+/// hold where it is of anything within `APE_GRAB`.
+fn hold(queries: &QueryPipeline, ball: &Ball, last: Vector, target: Vector, was: bool, grips: bool) -> (Vector, bool) {
     let motion = target - last;
+    if grips && (was || queries.project_point(last, APE_HAND_RADIUS + APE_GRAB, true).is_some()) {
+        return (last, true);
+    }
     if was
         && let Some(normal) = surface_normal(queries, last)
         && motion.dot(normal) <= APE_LET_GO

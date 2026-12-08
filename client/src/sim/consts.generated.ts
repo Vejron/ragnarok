@@ -401,6 +401,13 @@ export const BUTTON_SIREN = 1 << 18
  */
 export const BUTTON_APE = 1 << 19
 
+/**
+ * Held, an ape's left hand grips what it is on or within `APE_GRAB` of and does not come off it
+ * however it is pulled: how a wall or a trunk is climbed. `BUTTON_GRAB_RIGHT` is its right hand's.
+ */
+export const BUTTON_GRAB_LEFT = 1 << 20
+export const BUTTON_GRAB_RIGHT = 1 << 21
+
 /** Soldier movement, in metres and seconds. */
 export const WALK_SPEED = 4.0
 export const RUN_SPEED = 7.5
@@ -1312,8 +1319,11 @@ export const APE_RADIUS = 0.3
 /** An ape's capsule-centre height above its feet, metres. */
 export const APE_CENTRE = APE_HALF_HEIGHT + APE_RADIUS
 
-/** An ape's eyes above its capsule's centre, metres: 1.1 m over its feet, as the model stands on its knuckles. */
-export const APE_EYE_HEIGHT = 0.45
+/**
+ * An ape's eyes above its capsule's centre, metres: 0.95 m over its feet, low enough that a player
+ * stood upright has the ground where their hands, on an ape's longer arms, meet it ahead of them.
+ */
+export const APE_EYE_HEIGHT = 0.3
 
 /** The ball an ape's hand meets the world as, metres across its radius. */
 export const APE_HAND_RADIUS = 0.06
@@ -1341,6 +1351,9 @@ export const APE_HOLD = 0.03
  * tick, metres. Under that it stays where it is and the body moves instead.
  */
 export const APE_LET_GO = 0.001
+
+/** A hand that grips (`BUTTON_GRAB_LEFT`) takes hold of a surface this near it or nearer, metres. */
+export const APE_GRAB = 0.12
 
 /**
  * A hand held further than this from where it is asked to be, metres, because the body could not

@@ -170,3 +170,35 @@ fn a_hand_asked_to_jump_from_one_place_to_another_follows_no_faster_than_a_hand_
     let [_, right] = character.ape.unwrap().reach;
     assert!((right[1] - (SIDES[1][1] + APE_HAND_SPEED * TICK_DT)).abs() < 1e-4, "{right:?}");
 }
+
+#[test]
+fn a_hand_that_grips_a_wall_holds_an_ape_to_it_and_pulling_down_climbs_until_it_lets_go() {
+    let physics = Physics::new(&world_with_wall()).unwrap();
+    let grip = |character: &mut Character, hands: [[f32; 3]; 2], buttons: u32| {
+        physics.move_character(character, &InputFrame { hands: Some(to_wire(hands)), buttons, ..Default::default() }, TICK_DT);
+    };
+    // Sat beside the wall, whose face is at x = 5, the right hand out by the face, 1.25 m up it.
+    let hands = |y: f32| [SIDES[0], [0.6, y, 0.0]];
+    let mut character = reaching([4.3, APE_CENTRE + CONTROLLER_OFFSET, 0.0], hands(0.6));
+    for _ in 0..10 {
+        grip(&mut character, hands(0.6), BUTTON_GRAB_RIGHT);
+    }
+    assert_eq!(touching(&character), REACH_RIGHT, "it took hold of the face without being pushed into it");
+    // The hand drawn down 0.8 m in a second, and a little away from the wall, lifts the body as far.
+    let sat = character.position[1];
+    for tick in 1..=60 {
+        let down = tick as f32 / 60.0;
+        grip(&mut character, [SIDES[0], [0.6 - 0.1 * down, 0.6 - 0.8 * down, 0.0]], BUTTON_GRAB_RIGHT);
+    }
+    assert_eq!(touching(&character), REACH_RIGHT, "still holding, though pulled away from the face");
+    assert!((character.position[1] - sat - 0.8).abs() < 0.03, "climbed {}", character.position[1] - sat);
+    for _ in 0..30 {
+        grip(&mut character, [SIDES[0], [0.5, -0.2, 0.0]], BUTTON_GRAB_RIGHT);
+    }
+    assert!(!character.grounded && character.vy.abs() < 0.05, "it hangs there: {:?}", character.position);
+    // Opening the hand drops it.
+    for _ in 0..90 {
+        grip(&mut character, [SIDES[0], [0.5, -0.2, 0.0]], 0);
+    }
+    assert!(character.grounded && touching(&character) == 0, "{:?}", character.position);
+}
