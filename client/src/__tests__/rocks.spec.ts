@@ -26,6 +26,21 @@ describe('rocks', () => {
     expect(carveRock({ cuts: 5, depth: [0.5, 0.8], top: 0.5, squash: 0.7, bump: 0.05 }, 3).positions).toEqual(p)
   })
 
+  it('are drawn coarser further off, inside the near shape\'s bounds, from fewer triangles each level', () => {
+    const [mesh] = buildRocks([tree(0, 0, TREE_ROCK_BOULDER)], [{ tree: tree(0, 0, TREE_ROCK_BOULDER), index: 0 }])
+    const levels = mesh!.levels!
+    expect(levels.map((level) => level.geometry.vertexCount)).toEqual([80 * 3, 20 * 3])
+    expect(mesh!.geometry.vertexCount).toBe(320 * 3)
+    expect(levels[0]!.from).toBeLessThan(levels[1]!.from)
+    const near = mesh!.geometry.bounds
+    for (const { geometry } of levels) {
+      const p = geometry.positions
+      let out = 0
+      for (let i = 0; i < p.length; i += 3) out = Math.max(out, Math.hypot(p[i]! - near.x, p[i + 1]! - near.y, p[i + 2]! - near.z))
+      expect(out).toBeLessThanOrEqual(near.radius + 1e-5)
+    }
+  })
+
   it('moss rocks in the forest and leaves those in the open bare', () => {
     const forest = Array.from({ length: 30 }, (_, i) => tree((i % 6) * 3 - 8, Math.floor(i / 6) * 3 - 8, TREE_SPRUCE, 2, 15))
     const rocks = [tree(0, 0, TREE_ROCK_BOULDER), tree(200, 200, TREE_ROCK_BOULDER), tree(0, 1, TREE_ROCK_SLAB), tree(201, 200, TREE_ROCK_SLAB)]

@@ -73,7 +73,7 @@ it.skipIf(!process.env.BENCH || !existsSync(resolve(root, 'world.msgpack')))('wh
     const x0 = -world.halfExtent + col * world.tileSize
     const z0 = -world.halfExtent + row * world.tileSize
     // All of the above but the colliders, as the tile worker does it.
-    const prepared = time('prepareTile (worker)', () => prepareTile({ tile, ground, salt: 0, level: 0, undrawn: [], place: { x0, z0, size: world.tileSize } }, terrain))
+    const prepared = time('prepareTile (worker)', () => prepareTile({ tile, ground, salt: 0, level: 0, shell: false, undrawn: [], place: { x0, z0, size: world.tileSize } }, terrain))
     // What the worker does next: packs the big meshes in the renderer's layout.
     time('packPrepared (worker)', () => packPrepared(prepared))
     time('surface raster', () => rasterSurface(tile, x0, z0, world.tileSize, ground))

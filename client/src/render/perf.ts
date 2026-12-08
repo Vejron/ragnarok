@@ -140,7 +140,7 @@ export class PerfReadout {
       `fps ${interval > 0 ? (1000 / interval).toFixed(0) : '-'}   frame ${interval.toFixed(1)} ms  (worst ${worst.toFixed(1)})`,
       `game ${avg((s) => s.update).toFixed(2)} ms   render ${avg((s) => s.render).toFixed(2)} ms`,
       `physics ${avg((s) => s.physics).toFixed(2)} ms   ${avg((s) => s.calls).toFixed(0)} calls   ticks/frame ${avg((s) => s.ticks).toFixed(2)}`,
-      `draw calls ${stats?.drawCalls ?? 0}   triangles ${((stats?.triangles ?? 0) / 1000).toFixed(1)}k   shadow draws ${stats?.shadowDraws ?? 0}`,
+      `draw calls ${stats?.drawCalls ?? 0}   triangles ${((stats?.triangles ?? 0) / 1000).toFixed(1)}k (shadow ${((stats?.shadowTriangles ?? 0) / 1000).toFixed(1)}k)   shadow draws ${stats?.shadowDraws ?? 0}`,
       `objects ${stats?.records ?? 0}  rewritten ${stats?.recordsWritten ?? 0}   materials ${stats?.materials ?? 0}   pipelines ${stats?.pipelines ?? 0}`,
       `gpu ms  ${gpu || 'n/a'}`,
       `${this.quality()}   buffer ${this.renderer()?.canvas.width ?? 0}×${this.renderer()?.canvas.height ?? 0}`,

@@ -152,7 +152,7 @@ The style is flat and bright, not physically based.
   ripples that ride the current, glassy where it runs deep and broken where it runs thin, stained
   and lit by its shaped surface (RIVER-SURFACE.md). The waves' clock is the server's tick;
   `setWaterLight` points the reflection and glint at the palette's sky and sun.
-- **Roads** are draped ribbons that follow the ground every metre, with a casing and fill layer, and
+- **Roads** are draped ribbons that follow the ground every metre (every 4 m on a tile past 150 m, `RIBBON_STEPS`), with a casing and fill layer, and
   mitred bends, with a round patch only at a sharp bend or an end (ROADS.md). They share the terrain's light and sit over it by a depth bias per layer.
   Paved roads (`ROAD_MAJOR`, `ROAD_MINOR`) are asphalt in summer (`MAT_ASPHALT`, `asphalt.wgsl.ts`):
   dark grey with broad mottling, mended patches with a sealed seam on a 6 m grid, grit and the odd
@@ -270,8 +270,8 @@ The style is flat and bright, not physically based.
   crown, a 12-triangle hexagonal bipyramid, and one 6-sided cone) past it, where only the shadow
   changes. The crude crown was an octahedron, whose shadow was a plain diamond. The far shadow map
   takes every tree at the crude shape. A felled tree is a mesh of its
-  own with a material that never fades. It is the engine's `InstancedMesh.levels`; rocks have it with
-  no coarser shapes, for the culling alone.
+  own with a material that never fades. It is the engine's `InstancedMesh.levels`; rocks have it too
+  (below).
 - **Rocks** (`rocks.ts`) are a few shapes a kind, carved from an icosphere by flat cuts and drawn
   flat-faced, one `InstancedMesh` a shape per tile. Each rock is turned, tipped, sunk and stretched by its
   position, and its instance colour carries its stone's tint in rgb and its moss in alpha (how much forest
@@ -584,6 +584,25 @@ frame, materials, pipelines, and GPU milliseconds per pass when the browser expo
   whole instanced cars as the far soldiers are (FAR-CROWD.md), is what would cut that. Not done: render bundles per tile, a
   cached shadow map for static casters, and GPU culling (instances with `levels` are culled one by one
   on the CPU).
+- **Fewer triangles far off.** Pixels, not triangles, set the frame on Apple's tiled GPUs, but not on
+  every GPU the game is played on, so what the fog half hides past 150 m is drawn from less:
+  - A tile's buildings past 200 m (`SHELL_RANGE`, 20 m of hysteresis) are shells
+    (`shell_mesh` in `crates/worldmesh/src/buildings`): each one's own walls and roof from the look, in
+    its colours and patterns, without the window cuts, reveals, frames, eaves, chimneys and rooms. That
+    is about 30 triangles a house against about 1,600 whole: an Umeå tile's buildings average 32k
+    triangles whole and 430 as shells, and the busiest 165k and 620. The glass is the same either way
+    (its panes stand 5 cm out from the wall, so they still show on a shell, and are lit after dark).
+    The worker makes the other mesh when a tile crosses the line (`WorldView.reshell`), and a tile
+    that arrives has its levels looked at again from where the viewer is then.
+  - The terrain gets a fourth level, 1 m of error past 380 m (above), and a tile's roads and rails are
+    draped every 4 m instead of every metre from the second level on, past 150 m (`RIBBON_STEPS`):
+    23k ribbon triangles a tile on average down to 3k, the busiest 79k down to 10k.
+  - Rocks are carved from coarser spheres past 60 and 150 m (80 and 20 triangles, against 320 near),
+    with the same cuts and bumps, so a rock keeps its shape; its shadow is drawn from the 80.
+  - The readout shows the shadow maps' share of the triangles. In headless Chrome on the Umeå world, a
+    view across lawns to houses 100 to 400 m off went from 2,426k triangles to 1,774k with no change
+    to be seen, and one in the busiest tile, where most of what is drawn is near, from 1,808k to
+    1,458k. The near shadow maps hold only near things, and are unchanged.
 - A hurt building with a look is redrawn whole when it changes, in Rust (`Hurt::fracture` in
   `crates/worldmesh/src/buildings/fracture.rs`, through `hurtlook.ts`), in a worker of its own
   (`look.worker.ts`, driven by `LookWorker` in `lookworker.ts`), not on the main thread. The worker is

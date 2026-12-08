@@ -106,3 +106,58 @@ fn each_building_of_each_tile_has_a_seed_of_its_own_the_same_every_time() {
     // A thousand buildings, and hardly two alike.
     assert!(seeds.len() > 980);
 }
+
+#[test]
+fn a_building_shell_wound_inside_out_is_turned_out_whole_and_one_wound_right_is_not() {
+    // A 4 m cube's four walls and flat roof, with no floor, each face wound to look out.
+    let vertices: Vec<f32> = [[0, 0, 0], [4, 0, 0], [4, 0, 4], [0, 0, 4], [0, 4, 0], [4, 4, 0], [4, 4, 4], [0, 4, 4]].iter().flat_map(|p: &[i32; 3]| p.map(|c| c as f32 + 100.0)).collect();
+    let out: Vec<u32> = vec![0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0, 4, 7, 6, 4, 6, 5];
+    // Every face really looks out: the roof's up.
+    let roof = |triangles: &[u32]| {
+        let p = |i: u32| [0, 1, 2].map(|k| vertices[i as usize * 3 + k]);
+        let [a, b, c] = [p(triangles[24]), p(triangles[25]), p(triangles[26])];
+        (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
+    };
+    assert!(roof(&out) > 0.0, "the roof as wound looks up");
+    assert!(!inside_out(&Mesh { vertices: &vertices, triangles: &out }, 0, 10));
+    let inward: Vec<u32> = out.chunks_exact(3).flat_map(|t| [t[0], t[2], t[1]]).collect();
+    assert!(inside_out(&Mesh { vertices: &vertices, triangles: &inward }, 0, 10));
+    // Only its own triangles count.
+    let both: Vec<u32> = out.iter().chain(&inward).copied().collect();
+    assert!(!inside_out(&Mesh { vertices: &vertices, triangles: &both }, 0, 10) && inside_out(&Mesh { vertices: &vertices, triangles: &both }, 10, 10));
+}
+
+fn shells(destroyed: &[bool]) -> BuildingMesh {
+    let (vertices, triangles, buildings) = street();
+    let tile = BuildingTile { buildings: &buildings, bridges: &[], collision: Mesh { vertices: &[], triangles: &[] }, look: Some(Mesh { vertices: &vertices, triangles: &triangles }) };
+    shell_mesh(&tile, 7, destroyed, false).unwrap()
+}
+
+#[test]
+fn a_shell_is_a_houses_own_walls_and_roof_facing_out_with_its_patterns_and_the_same_glass() {
+    let whole = mesh(&[false, false]);
+    let shell = shells(&[false, false]);
+    assert_eq!(shell.glass.as_ref().map(|g| &g.positions), whole.glass.as_ref().map(|g| &g.positions));
+    // Two houses of ten triangles each, and nothing else.
+    assert_eq!(shell.indices.len(), 2 * 10 * 3);
+    assert!(shell.indices.len() * 10 < whole.indices.len(), "a tenth of the whole: {} of {}", shell.indices.len(), whole.indices.len());
+    // Wound inwards in the world file, every face is turned to look out of its house.
+    for triangle in shell.indices.chunks_exact(3) {
+        let v = triangle[0] as usize;
+        let [x, y, z] = [0, 1, 2].map(|k| shell.positions[v * 3 + k]);
+        let [nx, ny, nz] = [0, 1, 2].map(|k| shell.normals[v * 3 + k]);
+        let middle = if x < 20.0 { 5.0 } else { 35.0 };
+        assert!((x - middle) * nx + (y - 3.0) * ny + z * nz > 0.0, "the face at ({x}, {y}, {z}) looks out");
+    }
+    // Walls and roof keep the patterns the whole house is drawn with, though not its corner boards.
+    let patterns = |m: &BuildingMesh| m.custom.chunks_exact(4).map(|c| c[0] as u32 % u32::from(WALL_KINDS)).filter(|&p| p != 0).collect::<std::collections::BTreeSet<_>>();
+    assert!(!patterns(&shell).is_empty() && patterns(&shell).is_subset(&patterns(&whole)));
+}
+
+#[test]
+fn a_razed_house_has_no_shell_and_each_shell_knows_its_vertices() {
+    let shell = shells(&[true, false]);
+    assert_eq!(shell.indices.len(), 10 * 3);
+    assert_eq!(shell.ranges[..2], [0, 0]);
+    assert_eq!(shell.ranges[3] as usize, shell.positions.len() / 3);
+}

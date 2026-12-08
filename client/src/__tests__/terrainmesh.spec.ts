@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Terrain, type TileGround } from '@/sim/terrain'
 import { waterBuffers } from '@/render/groundmesh'
 import { NO_WATER } from '@/world'
-import { reliefPixels, splitsAlongMainDiagonal, terrainBuffers, terrainLevel, TERRAIN_LOD_ERRORS, TERRAIN_LOD_RANGES, type TerrainBuffers } from '@/render/terrainmesh'
+import { reliefPixels, shelled, SHELL_RANGE, splitsAlongMainDiagonal, terrainBuffers, terrainLevel, TERRAIN_LOD_ERRORS, TERRAIN_LOD_RANGES, type TerrainBuffers } from '@/render/terrainmesh'
 
 /** A 65 × 65 grid 1 m apart: rolling ground with a ditch, a bank and a little noise, or flat. */
 function ground(side = 65, shape: 'rolling' | 'flat' = 'rolling', x0 = 0): TileGround {
@@ -176,7 +176,19 @@ describe('terrain level of detail', () => {
     expect(terrainLevel(TERRAIN_LOD_RANGES[0] + 30, 0)).toBe(1)
     expect(terrainLevel(TERRAIN_LOD_RANGES[0] - 5, 1)).toBe(1)
     expect(terrainLevel(TERRAIN_LOD_RANGES[0] - 30, 1)).toBe(0)
-    expect(terrainLevel(1000, 0)).toBe(2)
+    expect(terrainLevel(TERRAIN_LOD_RANGES[2] + 1)).toBe(3)
+    expect(terrainLevel(1000, 0)).toBe(3)
+  })
+})
+
+describe('building shells', () => {
+  it('are drawn past their range, and switched only once well past it', () => {
+    expect(shelled(0)).toBe(false)
+    expect(shelled(SHELL_RANGE + 1)).toBe(true)
+    expect(shelled(SHELL_RANGE + 5, false)).toBe(false)
+    expect(shelled(SHELL_RANGE + 30, false)).toBe(true)
+    expect(shelled(SHELL_RANGE - 5, true)).toBe(true)
+    expect(shelled(SHELL_RANGE - 30, true)).toBe(false)
   })
 })
 

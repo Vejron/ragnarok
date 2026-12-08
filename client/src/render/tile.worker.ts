@@ -2,9 +2,10 @@
 import init from '@/sim/wasm/sim'
 import { Terrain } from '@/sim/terrain'
 import { coverPixels, paintCover, reliefPixels, terrainBuffers, TERRAIN_LOD_ERRORS, type Pixels } from './terrainmesh'
-import { ribbonsOf } from './groundmesh'
+import { ribbonsOf, ribbonStep } from './groundmesh'
 import { packPrepared, prepareTile, preparedTransferables, terrainTransferables, type CoverPainter, type TileParts } from './tileprep'
-import { pack, packableTransferables } from './packing'
+import { pack, packableTransferables, vertexCountOf } from './packing'
+import { buildingBuffers, buildingTransferables } from './buildingmesh'
 import { setWinter } from './season'
 import { COVER_ASPHALT } from '@/world'
 import type { TileReply, TileRequest } from './tileworker'
@@ -79,7 +80,7 @@ self.onmessage = async (event: MessageEvent<TileRequest>) => {
     const buffers = pack(terrainBuffers(ground, errorOf(level)))
     kept.relief = reliefPixels(ground, terrain, kept.detail)
     const relief = copy(kept.relief)
-    const ribbons = ribbonsOf(tile, ground, terrain)
+    const ribbons = ribbonsOf(tile, ground, terrain, ribbonStep(level))
     for (const ribbon of ribbons) pack(ribbon.buffers)
     const transfer = [...terrainTransferables(buffers), relief.data.buffer as ArrayBuffer, ...ribbons.flatMap(({ buffers }) => packableTransferables(buffers))]
     reply({ kind: 'regrounded', id, buffers, relief, ribbons }, transfer)
@@ -92,6 +93,18 @@ self.onmessage = async (event: MessageEvent<TileRequest>) => {
       const shaded = copy(beside.relief)
       reply({ kind: 'shaded', col: col + dc, row: row + dr, relief: shaded }, [shaded.data.buffer])
     }
+  } else if (request.kind === 'buildings') {
+    const { id, tile, salt, undrawn, shell } = request
+    try {
+      await ready
+      const buffers = buildingBuffers(tile, salt, new Set(undrawn), shell)
+      // The tile keeps its own glass.
+      if (buffers) delete buffers.glass
+      if (buffers && vertexCountOf(buffers) > 0) pack(buffers)
+      reply({ kind: 'built', id, buffers }, buffers ? buildingTransferables(buffers) : [])
+    } catch (error) {
+      reply({ kind: 'failed', id, message: error instanceof Error ? error.message : String(error) })
+    }
   } else if (request.kind === 'remesh') {
     const ground = terrain?.get(request.col, request.row)
     if (!ground) {
@@ -99,7 +112,14 @@ self.onmessage = async (event: MessageEvent<TileRequest>) => {
       return
     }
     const buffers = pack(terrainBuffers(ground, errorOf(request.level)))
-    reply({ kind: 'meshed', id: request.id, buffers }, terrainTransferables(buffers))
+    const tile = parts.get(key(request.col, request.row))
+    if (!request.ribbons || !terrain || !tile) {
+      reply({ kind: 'meshed', id: request.id, buffers }, terrainTransferables(buffers))
+      return
+    }
+    const ribbons = ribbonsOf(tile, ground, terrain, ribbonStep(request.level))
+    for (const ribbon of ribbons) pack(ribbon.buffers)
+    reply({ kind: 'meshed', id: request.id, buffers, ribbons }, [...terrainTransferables(buffers), ...ribbons.flatMap(({ buffers }) => packableTransferables(buffers))])
   } else if (terrain) {
     const { id, col, row, input } = request
     try {

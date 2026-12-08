@@ -7,13 +7,15 @@ use crate::{js_hypot3, js_round};
 use std::collections::HashMap;
 
 /// The vertical error the drawn terrain may have against the heights, metres, by level of detail (0
-/// nearest). Physics keeps every sample; the mesh drops those it can do without.
-pub const TERRAIN_LOD_ERRORS: [f64; 3] = [0.04, 0.15, 0.5];
+/// nearest). Physics keeps every sample; the mesh drops those it can do without. The last is the far
+/// ground, deep in the fog, where roads, houses and trees standing on the true heights are still drawn,
+/// so no coarser than a metre.
+pub const TERRAIN_LOD_ERRORS: [f64; 4] = [0.04, 0.15, 0.5, 1.0];
 
 /// Depth of the skirt hung under every tile edge, metres, or twice the tile's own error where that is
-/// coarser than the levels here (the Quest engine's far ground). Neighbours simplified to different
-/// levels can part along their seam by up to both their errors; the skirt fills that gap.
-const SKIRT_DEPTH: f64 = 2.0 * TERRAIN_LOD_ERRORS[TERRAIN_LOD_ERRORS.len() - 1];
+/// coarser (the far ground, and the Quest engine's beyond it). Neighbours simplified to different levels can part along their seam by up
+/// to both their errors; the skirt fills that gap.
+const SKIRT_DEPTH: f64 = 2.0 * TERRAIN_LOD_ERRORS[2];
 
 /// One tile's ground: `side` samples a side, `cell` metres apart, row-major with rows along +Z, the
 /// first at `(x0, z0)`, metres.

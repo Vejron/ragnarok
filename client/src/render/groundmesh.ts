@@ -26,8 +26,8 @@ export interface Draped {
 }
 
 /** The roads, rails and water of `tile`, on `ground` and, past its edge, `around`. */
-export function drapedMeshes(tile: DrapedTile, ground: TileGround, around?: Terrain): Draped {
-  return { ribbons: ribbonsOf(tile, ground, around), water: waterBuffers(tile, ground, around) }
+export function drapedMeshes(tile: DrapedTile, ground: TileGround, around?: Terrain, step: number = RIBBON_STEPS[0]): Draped {
+  return { ribbons: ribbonsOf(tile, ground, around, step), water: waterBuffers(tile, ground, around) }
 }
 
 /**
@@ -77,12 +77,25 @@ export function drapedTransferables(draped: Draped): ArrayBuffer[] {
 const LOOKS = ['plain', 'worn', 'asphalt'] as const
 
 /**
+ * The largest gap between a ribbon's vertices along and across it, metres, by the tile's terrain level
+ * of detail (`terrainLevel`): a metre near, as `FINE` in `crates/worldmesh/src/ribbons`, and four (the
+ * Quest's) from the second level on, past `TERRAIN_LOD_RANGES[0]`, where the fog has begun.
+ */
+export const RIBBON_STEPS = [1, 4, 4, 4] as const
+
+/** The step of a tile's ribbons at terrain level `level`. */
+export function ribbonStep(level: number): number {
+  return RIBBON_STEPS[Math.min(Math.max(level, 0), RIBBON_STEPS.length - 1)]!
+}
+
+/**
  * The roads', car parks', rails' and ski tracks' ribbons of `tile`, on `ground` and past its edge on
  * the grounds `around` holds, made in Rust (`crates/worldmesh/src/ribbons`, through the WebAssembly
  * module, QUEST.md). A road a bridge's deck carries is not on the ground under it, and the track on a
  * deck is laid with the deck (`deckRibbons`). The tiles are flattened to lists of numbers for it.
+ * `step` is the largest gap between a ribbon's vertices, metres: `RIBBON_STEPS` by the tile's level of detail.
  */
-export function ribbonsOf(tile: Pick<DrapedTile, 'roads' | 'rails' | 'ski' | 'cover'>, ground: TileGround, around?: Terrain): Ribbon[] {
+export function ribbonsOf(tile: Pick<DrapedTile, 'roads' | 'rails' | 'ski' | 'cover'>, ground: TileGround, around?: Terrain, step: number = RIBBON_STEPS[0]): Ribbon[] {
   const roads: number[] = []
   for (const road of tile.roads) {
     if (road.carried) continue
@@ -110,7 +123,7 @@ export function ribbonsOf(tile: Pick<DrapedTile, 'roads' | 'rails' | 'ski' | 'co
     }
   }
   const grounds = groundsAround(ground, around)
-  const made = draped_ribbons(ground.heights, ground.side, ground.x0, ground.z0, ground.cell, around !== undefined, around?.halfExtent ?? 0, around?.tileSize ?? 1, grounds.keys, grounds.origins, grounds.heights, Float64Array.from(roads), Float64Array.from(rails), Float64Array.from(ski), Float64Array.from(lots), winter)
+  const made = draped_ribbons(ground.heights, ground.side, ground.x0, ground.z0, ground.cell, around !== undefined, around?.halfExtent ?? 0, around?.tileSize ?? 1, grounds.keys, grounds.origins, grounds.heights, Float64Array.from(roads), Float64Array.from(rails), Float64Array.from(ski), Float64Array.from(lots), winter, step)
   try {
     const out: Ribbon[] = []
     for (let i = 0; i < made.count(); i++) {

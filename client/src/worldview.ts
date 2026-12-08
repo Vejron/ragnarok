@@ -4,12 +4,12 @@ import type { Effects } from './render/effects'
 import { FallingTrees, type TreeFx, type TreeNoise } from './render/falling'
 import { BuildingDamage } from './render/damage'
 import { ConstructView } from './render/construct'
-import { disposeTile, rebuildBuildings, rebuildLines, remeshTerrain, replaceRibbons, restitchTerrain, shadeTerrain, tileGroup } from './render/world'
-import { ribbonsOf } from './render/groundmesh'
+import { disposeTile, rebuildBuildings, rebuildLines, remeshTerrain, replaceRibbons, reshellBuildings, restitchTerrain, shadeTerrain, shellsOf, tileGroup } from './render/world'
+import { ribbonsOf, ribbonStep } from './render/groundmesh'
 import { TileWorker } from './render/tileworker'
 import { prepareTile, tileParts, type PreparedTile, type TileInput } from './render/tileprep'
 import { buildingBuffers } from './render/buildingmesh'
-import { reliefPixels, terrainBuffers, terrainLevel, TERRAIN_LOD_ERRORS, type Pixels } from './render/terrainmesh'
+import { reliefPixels, shelled, terrainBuffers, terrainLevel, TERRAIN_LOD_ERRORS, type Pixels } from './render/terrainmesh'
 import { winter } from './render/season'
 import { buildWater, disposeWater } from './render/water'
 import { Glazing } from './render/glazing'
@@ -188,6 +188,8 @@ export class WorldView {
   private readonly levels = new Map<number, number>()
   /** Tiles whose terrain the worker is meshing at another level now. */
   private readonly remeshing = new Set<number>()
+  /** Tiles whose buildings the worker is making again, as shells or whole, now. */
+  private readonly reshelling = new Set<number>()
   /** The ground of the tiles dug before this player joined, as the server sent it (`Dug`), by tile: laid on tiles as they stream in. */
   private readonly dugTiles = new Map<number, Int32Array>()
   /** The craters dug since this player joined, in order: replayed onto tiles that stream in later, after their `Dug`. */
@@ -300,6 +302,7 @@ export class WorldView {
     if (!builder || (this.detailAt && Math.hypot(x - this.detailAt[0], z - this.detailAt[1]) < 8)) return
     this.detailAt = [x, z]
     for (const [key, group] of this.groups) {
+      this.reshell(key, group, builder)
       const current = this.levels.get(key)
       if (current === undefined || this.remeshing.has(key)) continue
       const level = terrainLevel(this.tileDistance(key), current)
@@ -307,11 +310,12 @@ export class WorldView {
       this.remeshing.add(key)
       const { col, row } = tileOf(key)
       builder
-        .remesh(col, row, level)
+        .remesh(col, row, level, ribbonStep(level) !== ribbonStep(current))
         .then(
-          (buffers) => {
+          (meshed) => {
             if (this.groups.get(key) !== group) return
-            remeshTerrain(group, buffers)
+            remeshTerrain(group, meshed.buffers)
+            if (meshed.ribbons) replaceRibbons(group, meshed.ribbons)
             this.levels.set(key, level)
           },
           () => {},
@@ -322,6 +326,39 @@ export class WorldView {
           this.detailAt = null
         })
     }
+  }
+
+  /**
+   * Tile `key`'s buildings are drawn as shells past `SHELL_RANGE` and whole nearer: when it has crossed
+   * the line, the worker makes them again the other way. Their glass stays as it is.
+   */
+  private reshell(key: number, group: Group, builder: TileWorker) {
+    const loaded = this.loaded.get(key)
+    if (!loaded || this.reshelling.has(key)) return
+    const now = shellsOf(group)
+    const shell = shelled(this.tileDistance(key), now)
+    if (shell === now) return
+    this.reshelling.add(key)
+    const undrawn = [...this.undrawnBuildings(key)]
+    const { tile, salt } = loaded
+    // Only what the buildings are drawn from: the tile's cells and the rest stay here.
+    const buildings = tile.buildings.map(({ first, walls, roof, roofKind, kind, footprint, paint, clad, look }) => ({ first, walls, roof, roofKind, kind, footprint, paint, clad, look, cells: null }))
+    builder
+      .buildings({ buildings, bridges: tile.bridges, collision: tile.collision, ...(tile.look ? { look: tile.look } : {}) }, salt, undrawn, shell)
+      .then(
+        (buffers) => {
+          if (this.groups.get(key) !== group) return
+          reshellBuildings(group, buffers, new Set(undrawn), shell)
+          // More of them may have fallen or been hit meanwhile.
+          const left = this.undrawnBuildings(key)
+          if (!sameSet(new Set(undrawn), left)) rebuildBuildings(group, tile, salt, left)
+        },
+        () => {},
+      )
+      .finally(() => {
+        this.reshelling.delete(key)
+        this.detailAt = null
+      })
   }
 
   /** Horizontal distance from the viewer to tile `key`'s nearest edge, metres. */
@@ -501,7 +538,8 @@ export class WorldView {
     const world = this.world
     const ground = this.groundFor(ref, tile)
     const place = world ? { x0: -world.halfExtent + ref.col * world.tileSize, z0: -world.halfExtent + ref.row * world.tileSize, size: world.tileSize } : undefined
-    return { tile: parts, ground, salt: tileSalt(ref), level, undrawn: [...this.undrawnBuildings(tileKey(ref.col, ref.row))], ...(place ? { place } : {}) }
+    const key = tileKey(ref.col, ref.row)
+    return { tile: parts, ground, salt: tileSalt(ref), level, shell: shelled(this.tileDistance(key)), undrawn: [...this.undrawnBuildings(key)], ...(place ? { place } : {}) }
   }
 
   /**
@@ -678,7 +716,7 @@ export class WorldView {
     // No worker, or the main thread prepared this tile: the same, here.
     remeshTerrain(group, terrainBuffers(ground, TERRAIN_LOD_ERRORS[Math.min(Math.max(level ?? 0, 0), TERRAIN_LOD_ERRORS.length - 1)]!))
     shadeTerrain(group, reliefPixels(ground, this.terrain ?? undefined, loaded.tile.detail))
-    replaceRibbons(group, ribbonsOf(loaded.tile, ground, this.terrain ?? undefined))
+    replaceRibbons(group, ribbonsOf(loaded.tile, ground, this.terrain ?? undefined, ribbonStep(level ?? 0)))
     if (!this.terrain) return
     for (const [dc, dr] of AROUND) {
       const next = this.groups.get(tileKey(col + dc, row + dr))
@@ -707,7 +745,7 @@ export class WorldView {
     // have been hit while the worker prepared it.
     const undrawn = this.undrawnBuildings(key)
     if (!sameSet(new Set(prepared.undrawn), undrawn)) {
-      prepared.buildings = buildingBuffers(tile, salt, undrawn)
+      prepared.buildings = buildingBuffers(tile, salt, undrawn, prepared.shell)
       prepared.undrawn = [...undrawn]
     }
     t = lap('attach.prepare', t)
@@ -744,6 +782,9 @@ export class WorldView {
     this.waters?.set(ref, ground, tile.water, tile.reach, tile.flow)
     this.groups.set(key, group)
     if (fromWorker?.terrain) this.levels.set(key, prepared.level)
+    // Its levels of detail were picked from where the viewer was when it was asked for, which may be
+    // far from here after a jump (a respawn, a drop): look at them again from here.
+    this.detailAt = null
     // Tiles already in place were shaded without this one beside them: close the seams. The worker
     // does that itself for the tiles it prepared (`onShaded`).
     if (this.terrain && ground && !fromWorker) {

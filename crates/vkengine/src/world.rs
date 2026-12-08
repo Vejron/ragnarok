@@ -17,7 +17,7 @@ use worldmesh::buildings::glass::{self as glazing, GLASS_RGBA, PANE_VERTICES};
 use worldmesh::buildings::openings::Opening;
 use worldmesh::buildings::facade::inside_of;
 use worldmesh::buildings::fracture::{Cells, Hurt, hurt};
-use worldmesh::buildings::{Bridge, Building, BuildingTile, LookRange, Mesh, building_mesh, building_styles, linear};
+use worldmesh::buildings::{Bridge, Building, BuildingTile, LookRange, Mesh, building_mesh, building_styles, inside_out, linear};
 use worldmesh::ground::Cover;
 use worldmesh::lines;
 use worldmesh::ground::paint::{Painted, paint_cover};
@@ -69,7 +69,7 @@ const KEEP: f64 = 60.0;
 /// browser's 150 m and 320 m: the ground was over half the frame's triangles, and from standing height
 /// 15 cm of error 30 m off is under a pixel of the headset's.
 const LEVELS: [f64; 3] = [30.0, 120.0, 480.0];
-/// The vertical error each level's terrain may have, metres: the browser's three, and a fourth past
+/// The vertical error each level's terrain may have, metres: the browser's first three, and a fourth past
 /// 480 m with the same error for its distance as the third has at 120 m, since binning every
 /// triangle costs the headset whatever its size on the screen.
 const GROUND_ERRORS: [f64; 4] = [TERRAIN_LOD_ERRORS[0], TERRAIN_LOD_ERRORS[1], TERRAIN_LOD_ERRORS[2], 2.0];
@@ -769,7 +769,7 @@ impl Houses {
             // The world file's triangles need not face out (its collision mesh cares not which way a
             // face looks), but drawn with their backs culled a building wound inside out is an open
             // box seen from above: one is turned out whole.
-            let turned = inside_out(mesh, first, walls + roofs);
+            let turned = inside_out(&Mesh { vertices: mesh.0, triangles: mesh.1 }, first, walls + roofs);
             faces(mesh, first, walls, wall, (block, turned));
             faces(mesh, first + walls, roofs, roof, (block, turned));
         }
@@ -783,37 +783,6 @@ impl Houses {
             })
             .collect()
     }
-}
-
-/// Whether the `count` triangles of `mesh` from `first`, a building's walls and roof, are wound to
-/// face into it: the volume they enclose over the lowest point of them is less than none. A shell has
-/// no floor, but a floor flat at that height would enclose none, so leaving it out changes nothing.
-fn inside_out(mesh: (&[f32], &[u32]), first: u32, count: u32) -> bool {
-    let triangles = || mesh.1.chunks_exact(3).skip(first as usize).take(count as usize);
-    let point = |index: u32| -> [f64; 3] {
-        let at = index as usize * 3;
-        [f64::from(mesh.0[at]), f64::from(mesh.0[at + 1]), f64::from(mesh.0[at + 2])]
-    };
-    let (mut sum, mut low, mut corners) = ([0.0; 3], f64::MAX, 0.0);
-    for &index in triangles().flatten() {
-        let p = point(index);
-        for k in 0..3 {
-            sum[k] += p[k];
-        }
-        low = low.min(p[1]);
-        corners += 1.0;
-    }
-    if corners == 0.0 {
-        return false;
-    }
-    let base = [sum[0] / corners, low, sum[2] / corners];
-    let volume: f64 = triangles()
-        .map(|triangle| {
-            let [a, b, c] = [0, 1, 2].map(|k| point(triangle[k]).iter().zip(&base).map(|(p, o)| p - o).collect::<Vec<f64>>());
-            a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
-        })
-        .sum();
-    volume < 0.0
 }
 
 /// The texels of a tile's ground texture to a metre: half the browser's four, for a quarter of the
@@ -2293,26 +2262,6 @@ mod tests {
         streamer.carve(1, 1, 7, &[5], &[], None);
         let behind = streamer.behind(&made(first, streamer.dents.clone()));
         assert!(!behind.whole && behind.hurt == BTreeSet::from([7]), "only its holes are made again");
-    }
-
-    #[test]
-    fn a_building_shell_wound_inside_out_is_turned_out_whole_and_one_wound_right_is_not() {
-        // A 4 m cube's four walls and flat roof, with no floor, each face wound to look out.
-        let vertices: Vec<f32> = [[0, 0, 0], [4, 0, 0], [4, 0, 4], [0, 0, 4], [0, 4, 0], [4, 4, 0], [4, 4, 4], [0, 4, 4]].iter().flat_map(|p: &[i32; 3]| p.map(|c| c as f32 + 100.0)).collect();
-        let out: Vec<u32> = vec![0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0, 4, 7, 6, 4, 6, 5];
-        // Every face really looks out: the roof's up.
-        let roof = |triangles: &[u32]| {
-            let p = |i: u32| [0, 1, 2].map(|k| vertices[i as usize * 3 + k]);
-            let [a, b, c] = [p(triangles[24]), p(triangles[25]), p(triangles[26])];
-            (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
-        };
-        assert!(roof(&out) > 0.0, "the roof as wound looks up");
-        assert!(!inside_out((&vertices, &out), 0, 10));
-        let inward: Vec<u32> = out.chunks_exact(3).flat_map(|t| [t[0], t[2], t[1]]).collect();
-        assert!(inside_out((&vertices, &inward), 0, 10));
-        // Only its own triangles count.
-        let both: Vec<u32> = out.iter().chain(&inward).copied().collect();
-        assert!(!inside_out((&vertices, &both), 0, 10) && inside_out((&vertices, &both), 10, 10));
     }
 
     #[test]

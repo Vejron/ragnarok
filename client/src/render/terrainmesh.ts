@@ -376,12 +376,26 @@ const TEXELS_PER_METRE = 4
  * (0 nearest). Physics keeps every sample; the mesh drops those it can do without (`terrainBuffers`).
  * Mirrors `TERRAIN_LOD_ERRORS` in `crates/worldmesh/src/terrain.rs`.
  */
-export const TERRAIN_LOD_ERRORS = [0.04, 0.15, 0.5] as const
+export const TERRAIN_LOD_ERRORS = [0.04, 0.15, 0.5, 1.0] as const
 
 /** Distances from the viewer to a tile's nearest edge past which it drops to the next level, metres. */
-export const TERRAIN_LOD_RANGES = [150, 320] as const
+export const TERRAIN_LOD_RANGES = [150, 300, 380] as const
 /** A tile changes level only once this far past the range, so one at the border does not flicker between two. */
 const LOD_HYSTERESIS = 20
+
+/**
+ * Distance from the viewer to a tile's nearest edge past which its buildings are drawn as shells, metres:
+ * each one's own walls and roof with no windows cut, frames, eaves or rooms (`shell_mesh` in
+ * `crates/worldmesh/src/buildings`). Well inside the fog, where a window's reveal is a pixel or two.
+ */
+export const SHELL_RANGE = 200
+
+/** Whether a tile `distance` metres away draws its buildings as shells, `current` being whether it does now. */
+export function shelled(distance: number, current?: boolean): boolean {
+  const far = distance > SHELL_RANGE
+  if (current === undefined || far === current) return far
+  return Math.abs(distance - SHELL_RANGE) > LOD_HYSTERESIS ? far : current
+}
 
 /** The level of detail (into `TERRAIN_LOD_ERRORS`) for a tile `distance` metres away, at `current` now. */
 export function terrainLevel(distance: number, current?: number): number {

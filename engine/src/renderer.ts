@@ -128,6 +128,8 @@ export class RenderStats {
   drawCalls = 0
   /** Triangles in all passes. */
   triangles = 0
+  /** Of `triangles`, those drawn into the shadow maps. */
+  shadowTriangles = 0
   /** Instances drawn in all passes (an instanced mesh counts each instance). */
   instances = 0
   /** Object records alive, and how many were rewritten this frame (moved, retinted, new). */
@@ -695,6 +697,7 @@ export class Renderer {
     this.timer.begin()
     stats.drawCalls = 0
     stats.triangles = 0
+    stats.shadowTriangles = 0
     stats.shadowDraws = 0
     const effects = this.effectContext()
     for (const effect of this.effects) effect.prepare(effects, encoder)
@@ -1444,6 +1447,7 @@ export class Renderer {
       this.stats.drawCalls++
       this.stats.shadowDraws++
       this.stats.triangles += (batch.slot.indexCount / 3) * batch.count
+      this.stats.shadowTriangles += (batch.slot.indexCount / 3) * batch.count
     }
     pass.end()
   }

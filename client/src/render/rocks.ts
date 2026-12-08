@@ -1,4 +1,4 @@
-import { Color, Geometry, InstancedMesh, ShaderMaterial, type Material, icosphereGeometry, mat4 } from '@ragnarok/engine'
+import { Color, Geometry, InstancedMesh, ShaderMaterial, type DetailLevel, type Material, icosphereGeometry, mat4 } from '@ragnarok/engine'
 import { TREE_BASKET, TREE_BUSH, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, type Tree } from '@/world'
 import { winter } from './season'
 import { shoreLevelAt, WET_HEIGHT, type Shore } from './shore'
@@ -58,7 +58,39 @@ function random(seed: number) {
  * the lowest quarter below the ground so it sits in the earth rather than on it. Flat-faced, and darker
  * toward its foot (the vertex colour, which the instance's tint multiplies).
  */
-export function carveRock(carving: Carving, seed: number, detail = 2): Geometry {
+export function carveRock(carving: Carving, seed: number, detail = 2, fitDetail = detail): Geometry {
+  const sphere = carved(carving, seed, detail)
+  const p = sphere.positions
+  // Fitted by the corners of the sphere `fitDetail` carved the same, which holds these and more: a
+  // coarser level of a rock then lies inside the finer one's bounds.
+  const fit = fitDetail === detail ? p : carved(carving, seed, fitDetail).positions
+  // Fitted to the unit space: widest radius 1, top at 1, a quarter of its height under the ground.
+  let low = Infinity, high = -Infinity, wide = 0
+  for (let i = 0; i < fit.length; i += 3) {
+    low = Math.min(low, fit[i + 1]!)
+    high = Math.max(high, fit[i + 1]!)
+    wide = Math.max(wide, Math.hypot(fit[i]!, fit[i + 2]!))
+  }
+  for (let i = 0; i < p.length; i += 3) {
+    p[i] = p[i]! / wide
+    p[i + 1] = ((p[i + 1]! - low) / (high - low)) * 1.25 - 0.25
+    p[i + 2] = p[i + 2]! / wide
+  }
+  const geometry = sphere.toNonIndexed()
+  geometry.computeNormals()
+  const q = geometry.positions
+  const colors = new Float32Array(geometry.vertexCount * 3)
+  for (let i = 0; i < geometry.vertexCount; i++) {
+    // Shaded toward the foot, where the ground and the grass keep the light off it.
+    const t = Math.min(1, Math.max(0, (q[i * 3 + 1]! + 0.1) / 0.6))
+    colors.fill(0.6 + 0.4 * t * t * (3 - 2 * t), i * 3, i * 3 + 3)
+  }
+  geometry.colors = colors
+  return geometry
+}
+
+/** A sphere of `detail` cut and bumped as `carving` and `seed` say, before it is fitted to the unit space. */
+function carved(carving: Carving, seed: number, detail: number): Geometry {
   const next = random(seed)
   const sphere = icosphereGeometry(1, detail)
   const p = sphere.positions
@@ -93,29 +125,7 @@ export function carveRock(carving: Carving, seed: number, detail = 2): Geometry 
     p[i + 1] = y * carving.squash
     p[i + 2] = z
   }
-  // Fitted to the unit space: widest radius 1, top at 1, a quarter of its height under the ground.
-  let low = Infinity, high = -Infinity, wide = 0
-  for (let i = 0; i < p.length; i += 3) {
-    low = Math.min(low, p[i + 1]!)
-    high = Math.max(high, p[i + 1]!)
-    wide = Math.max(wide, Math.hypot(p[i]!, p[i + 2]!))
-  }
-  for (let i = 0; i < p.length; i += 3) {
-    p[i] = p[i]! / wide
-    p[i + 1] = ((p[i + 1]! - low) / (high - low)) * 1.25 - 0.25
-    p[i + 2] = p[i + 2]! / wide
-  }
-  const geometry = sphere.toNonIndexed()
-  geometry.computeNormals()
-  const q = geometry.positions
-  const colors = new Float32Array(geometry.vertexCount * 3)
-  for (let i = 0; i < geometry.vertexCount; i++) {
-    // Shaded toward the foot, where the ground and the grass keep the light off it.
-    const t = Math.min(1, Math.max(0, (q[i * 3 + 1]! + 0.1) / 0.6))
-    colors.fill(0.6 + 0.4 * t * t * (3 - 2 * t), i * 3, i * 3 + 3)
-  }
-  geometry.colors = colors
-  return geometry
+  return sphere
 }
 
 /** The stones a rock is of: grey granite most, then pink granite, dark gneiss, a pale one. */
@@ -223,13 +233,34 @@ fn surface(s: Surface) -> vec4f {
 }
 `
 
-let shared: { shapes: Map<number, Geometry[]>; material: Material } | undefined
+/**
+ * Distances from the camera, metres, past which a rock is drawn from a coarser sphere: carved the same
+ * from 80 triangles, then from 20 (320 near), as the Quest's rocks are. The cuts and bumps are the
+ * same at each, so the rock keeps its shape and loses only its smaller facets.
+ */
+const ROCK_LEVELS_FROM = [60, 150] as const
+
+let shared: { shapes: Map<number, Geometry[]>; levels: Map<Geometry, DetailLevel[]>; material: Material } | undefined
 
 function prototypes() {
   if (!shared) {
     const shapes = new Map<number, Geometry[]>()
-    for (const [kind, carvings] of Object.entries(CARVINGS)) shapes.set(Number(kind), carvings.map((carving, i) => carveRock(carving, Number(kind) * 977 + i * 131 + 7)))
-    shared = { shapes, material: new ShaderMaterial({ wgsl: rockWgsl(), vertexColors: true, shadows: true }) }
+    const levels = new Map<Geometry, DetailLevel[]>()
+    for (const [kind, carvings] of Object.entries(CARVINGS)) {
+      shapes.set(
+        Number(kind),
+        carvings.map((carving, i) => {
+          const seed = Number(kind) * 977 + i * 131 + 7
+          const shape = carveRock(carving, seed)
+          levels.set(
+            shape,
+            ROCK_LEVELS_FROM.map((from, k) => ({ geometry: carveRock(carving, seed, 1 - k, 2), from })),
+          )
+          return shape
+        }),
+      )
+    }
+    shared = { shapes, levels, material: new ShaderMaterial({ wgsl: rockWgsl(), vertexColors: true, shadows: true }) }
   }
   return shared
 }
@@ -273,7 +304,7 @@ function mossOf(trees: readonly Tree[], rocks: readonly Tree[]): number[] {
  */
 export function buildRocks(trees: readonly Tree[], rocks: readonly { tree: Tree; index: number }[], shore: Shore | null = null): InstancedMesh[] {
   if (rocks.length === 0) return []
-  const { shapes, material } = prototypes()
+  const { shapes, levels, material } = prototypes()
   const moss = mossOf(
     trees,
     rocks.map(({ tree }) => tree),
@@ -316,8 +347,9 @@ export function buildRocks(trees: readonly Tree[], rocks: readonly { tree: Tree;
       mesh.setColorAt(i, stone.color.r * shade, stone.color.g * shade, stone.color.b * shade, packRockAlpha(moss[r]!, water))
     })
     mesh.needsUpdate()
-    // No coarser shapes, but each rock is culled on its own.
-    mesh.levels = []
+    // Each rock is culled on its own, and drawn coarser further off; its shadow, coarser still.
+    mesh.levels = levels.get(shape) ?? []
+    mesh.shadowLevel = 1
     mesh.castShadow = true
     mesh.receiveShadow = true
     mesh.userData.sharedGeometry = true

@@ -123,15 +123,16 @@ export function buildingSurfaces(tile: Pick<BuildingTile, 'buildings' | 'look'>,
 /**
  * The tile's buildings and bridges, leaving out those in `destroyed`, made in Rust
  * (`crates/worldmesh/src/buildings`, through the WebAssembly module), with the glass of their windows.
+ * With `shell`, each is only its own walls and roof, as it is drawn from afar (`SHELL_RANGE`); its glass is the same.
  * Its buildings are flattened to numbers for it (`building_meshes`). Null when there is nothing to draw.
  */
-export function buildingBuffers(tile: BuildingTile, salt: number, destroyed: ReadonlySet<number>): BuildingBuffers | null {
+export function buildingBuffers(tile: BuildingTile, salt: number, destroyed: ReadonlySet<number>, shell = false): BuildingBuffers | null {
   const bridges = new Uint32Array(tile.bridges.length * 2)
   tile.bridges.forEach((bridge, k) => bridges.set([bridge.first, bridge.steel], k * 2))
   const destroyedFlags = new Uint8Array(tile.buildings.length)
   for (const index of destroyed) if (index < destroyedFlags.length) destroyedFlags[index] = 1
   const none = new Float32Array()
-  const made = building_meshes(tile.collision.vertices, tile.collision.triangles, tile.look?.vertices ?? none, tile.look?.triangles ?? new Uint32Array(), tile.look !== undefined, flatBuildings(tile), bridges, destroyedFlags, salt | 0, winter)
+  const made = building_meshes(tile.collision.vertices, tile.collision.triangles, tile.look?.vertices ?? none, tile.look?.triangles ?? new Uint32Array(), tile.look !== undefined, flatBuildings(tile), bridges, destroyedFlags, salt | 0, winter, shell)
   try {
     if (!made.some()) return null
     const sphere = (b: Float64Array): Sphere => ({ x: b[0]!, y: b[1]!, z: b[2]!, radius: b[3]! })

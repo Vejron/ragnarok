@@ -607,6 +607,23 @@ impl Soup {
         }
     }
 
+    /// `count` triangles of `mesh` from `first`, in `rgb`, as a shell draws them: as wound, or each one
+    /// reversed where the building is `turned` inside out (`inside_out`).
+    fn shell(&mut self, mesh: &Mesh, from: u32, count: u32, rgb: Rgb, turned: bool) {
+        let corner = |v: u32| -> P {
+            let v = v as usize * 3;
+            [f64::from(mesh.vertices[v]), f64::from(mesh.vertices[v + 1]), f64::from(mesh.vertices[v + 2])]
+        };
+        for t in from as usize..(from + count) as usize {
+            let [a, b, c] = [0, 1, 2].map(|k| corner(mesh.triangles[t * 3 + k]));
+            if turned {
+                self.triangle(a, c, b, rgb, None);
+            } else {
+                self.triangle(a, b, c, rgb, None);
+            }
+        }
+    }
+
     /// The quad `corners` (in order round it) as two triangles in `rgb`.
     fn quad(&mut self, [a, c, d, e]: [P; 4], rgb: Rgb) {
         self.triangle(a, c, d, rgb, None);
@@ -681,22 +698,33 @@ impl Soup {
     }
 }
 
+/// Every looked building's openings in the tile, hurt or not (its glass breaks on its own); `None` for one without a look.
+fn openings_of(tile: &BuildingTile) -> Vec<Option<Vec<Opening>>> {
+    let look_cm = tile.look.map(|look| shared::world::Look { vertices: look.vertices.chunks_exact(3).map(|v| [0, 1, 2].map(|k| js_round(f64::from(v[k]) * 100.0) as i32)).collect(), triangles: look.triangles.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect(), buildings: Vec::new() });
+    tile.buildings
+        .iter()
+        .map(|building| {
+            let range = tile.look.and(building.look.as_ref())?;
+            let look = look_cm.as_ref()?;
+            Some(shared::windows::openings_exact(look, [range.first, range.walls, range.roof], range.kind, range.front, &range.yards).into_iter().map(Opening::from).collect())
+        })
+        .collect()
+}
+
+/// The glass of the tile's windows, `openings` being its buildings' (`openings_of`).
+fn tile_glass(tile: &BuildingTile, salt: i32, openings: &[Option<Vec<Opening>>]) -> Option<GlassMesh> {
+    let dressings: Vec<Option<Dressing>> = (0..tile.buildings.len()).map(|index| openings[index].as_ref().map(|_| dressing_of(tile.buildings[index].kind, building_seed(salt, index)))).collect();
+    glass_mesh(openings, &dressings)
+}
+
 /// The tile's buildings and bridges as one soup, leaving out the buildings in `destroyed`, and the
 /// glass of its windows (`buildingBuffers`). `None` when there is nothing to draw.
 pub fn building_mesh(tile: &BuildingTile, salt: i32, destroyed: &[bool], winter: bool) -> Option<BuildingMesh> {
     let mut painter = Painter { tile, salt, winter, houses: HashMap::new(), feet: HashMap::new() };
     let n = tile.buildings.len();
     let gone = |index: usize| destroyed.get(index).copied().unwrap_or(false);
-    let look_cm = tile.look.map(|look| shared::world::Look { vertices: look.vertices.chunks_exact(3).map(|v| [0, 1, 2].map(|k| js_round(f64::from(v[k]) * 100.0) as i32)).collect(), triangles: look.triangles.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect(), buildings: Vec::new() });
     let looked = |index: usize| -> Option<&LookRange> { tile.look.and(tile.buildings[index].look.as_ref()) };
-    // Every looked building's openings, hurt or not: its glass breaks on its own.
-    let all_openings: Vec<Option<Vec<Opening>>> = (0..n)
-        .map(|index| {
-            let range = looked(index)?;
-            let look = look_cm.as_ref()?;
-            Some(shared::windows::openings_exact(look, [range.first, range.walls, range.roof], range.kind, range.front, &range.yards).into_iter().map(Opening::from).collect())
-        })
-        .collect();
+    let all_openings = openings_of(tile);
     let mut facades: Vec<Option<Facade>> = Vec::with_capacity(n);
     let mut openings: Vec<Vec<Opening>> = Vec::with_capacity(n);
     let mut eaves = Vec::with_capacity(n);
@@ -718,8 +746,7 @@ pub fn building_mesh(tile: &BuildingTile, salt: i32, destroyed: &[bool], winter:
         openings.push(drawn);
         facades.push(Some(facade));
     }
-    let dressings: Vec<Option<Dressing>> = (0..n).map(|index| looked(index).map(|_| dressing_of(tile.buildings[index].kind, building_seed(salt, index)))).collect();
-    let glass = glass_mesh(&all_openings, &dressings);
+    let glass = tile_glass(tile, salt, &all_openings);
     let fan = |polys: &[Vec<P>]| polys.iter().map(|p| p.len().saturating_sub(2)).sum::<usize>();
     let mut count = 0;
     for (index, building) in tile.buildings.iter().enumerate() {
@@ -836,6 +863,89 @@ pub fn building_mesh(tile: &BuildingTile, salt: i32, destroyed: &[bool], winter:
     mesh.ranges = ranges;
     mesh.glass = glass;
     Some(mesh)
+}
+
+/// The tile's buildings and bridges as shells, leaving out the buildings in `destroyed`: each one's
+/// own walls and roof in its colours and patterns, and nothing else. No windows are cut, and there are no
+/// frames, eaves, chimneys or rooms, so a town has a fraction of the triangles. This is what a building is
+/// drawn as from afar, where fog hides the rest. Its glass is the same as near, and still shows on the
+/// flat wall, since the panes stand out from it. `ranges` are as `building_mesh` makes them. `None` when
+/// there is nothing to draw.
+pub fn shell_mesh(tile: &BuildingTile, salt: i32, destroyed: &[bool], winter: bool) -> Option<BuildingMesh> {
+    let mut painter = Painter { tile, salt, winter, houses: HashMap::new(), feet: HashMap::new() };
+    let gone = |index: usize| destroyed.get(index).copied().unwrap_or(false);
+    let mut soup = Soup::new();
+    let mut ranges = vec![0u32; tile.buildings.len() * 2];
+    for (index, building) in tile.buildings.iter().enumerate() {
+        if gone(index) {
+            continue;
+        }
+        let (mesh, first, walls, roof) = match (tile.look.as_ref(), building.look.as_ref()) {
+            (Some(look), Some(range)) => (look, range.first, range.walls, range.roof),
+            _ => (&tile.collision, building.first, building.walls, building.roof),
+        };
+        let start = soup.vertices();
+        let (wall_hex, roof_hex) = painter.colors(index);
+        let style = painter.style(index);
+        soup.style = style;
+        let turned = inside_out(mesh, first, walls + roof);
+        soup.surface = style.wall;
+        soup.shell(mesh, first, walls, linear(wall_hex), turned);
+        soup.surface = style.roof;
+        soup.shell(mesh, first + walls, roof, linear(roof_hex), turned);
+        ranges[index * 2] = start as u32;
+        ranges[index * 2 + 1] = (soup.vertices() - start) as u32;
+    }
+    soup.surface = PLAIN;
+    let steel = linear(BRIDGE_STEEL_COLOR);
+    for bridge in tile.bridges {
+        soup.collision(&tile.collision, bridge.first, bridge.steel, steel);
+    }
+    let glass = tile_glass(tile, salt, &openings_of(tile));
+    if soup.vertices() == 0 {
+        return glass.map(|glass| BuildingMesh { ranges, glass: Some(glass), ..Default::default() });
+    }
+    let mut mesh = soup.into_mesh(&mut ranges);
+    mesh.ranges = ranges;
+    mesh.glass = glass;
+    Some(mesh)
+}
+
+/// Whether the `count` triangles of `mesh` from `first`, a building's walls and roof, are wound to
+/// face into it: the volume they enclose over the lowest point of them is less than none. The world
+/// file's triangles need not face out (its collision mesh cares not which way a face looks), but drawn
+/// with their backs culled a building wound inside out is an open box seen from above, so a shell is
+/// turned out whole. A shell has no floor, but a floor flat at that height would enclose none, so
+/// leaving it out changes nothing.
+pub fn inside_out(mesh: &Mesh, first: u32, count: u32) -> bool {
+    let triangles = || mesh.triangles.chunks_exact(3).skip(first as usize).take(count as usize);
+    let point = |index: u32| -> [f64; 3] {
+        let at = index as usize * 3;
+        [f64::from(mesh.vertices[at]), f64::from(mesh.vertices[at + 1]), f64::from(mesh.vertices[at + 2])]
+    };
+    let (mut sum, mut low, mut corners) = ([0.0; 3], f64::MAX, 0.0);
+    for &index in triangles().flatten() {
+        let p = point(index);
+        for k in 0..3 {
+            sum[k] += p[k];
+        }
+        low = low.min(p[1]);
+        corners += 1.0;
+    }
+    if corners == 0.0 {
+        return false;
+    }
+    let base = [sum[0] / corners, low, sum[2] / corners];
+    let volume: f64 = triangles()
+        .map(|triangle| {
+            let [a, b, c] = [0, 1, 2].map(|k| {
+                let p = point(triangle[k]);
+                [p[0] - base[0], p[1] - base[1], p[2] - base[2]]
+            });
+            a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+        })
+        .sum();
+    volume < 0.0
 }
 
 

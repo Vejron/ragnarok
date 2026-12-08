@@ -197,6 +197,7 @@ export function tileGroup(tile: Pick<TileData, 'cover' | 'detail' | 'trees' | 'l
   t = lap('group.terrain', t)
   if (prepared.draped) group.add(...ribbonMeshes(prepared.draped.ribbons, groundMap(group)))
   group.add(...mergedMesh(prepared.buildings, new Set(prepared.undrawn)))
+  group.userData.shell = prepared.shell
   t = lap('group.ribbonsBuildings', t)
   group.add(...buildTrees(tile.trees, shore))
   t = lap('group.trees', t)
@@ -214,7 +215,7 @@ export function tileGroup(tile: Pick<TileData, 'cover' | 'detail' | 'trees' | 'l
  * across tiles.
  */
 export function buildTile(tile: TileData, salt: number, ground: TileGround | null = null, around?: Terrain, destroyed: ReadonlySet<number> = NONE): Group {
-  return tileGroup(tile, ground, prepareTile({ tile, ground, salt, level: 0, undrawn: [...destroyed] }, around))
+  return tileGroup(tile, ground, prepareTile({ tile, ground, salt, level: 0, shell: false, undrawn: [...destroyed] }, around))
 }
 
 const NONE: ReadonlySet<number> = new Set()
@@ -265,10 +266,33 @@ interface Merged {
   left: Set<number>
 }
 
+/** Whether a tile's buildings are drawn as shells now (`SHELL_RANGE`). */
+export function shellsOf(group: Group): boolean {
+  return group.userData.shell === true
+}
+
 /**
- * Redraws a tile's buildings without those in `destroyed` (indices into `tile.buildings`). When
- * that only leaves out more of them, as when one falls or starts to be drawn as shards, their
- * vertices are collapsed to a point in the GPU's copy; otherwise the mesh is built anew.
+ * Gives a tile's buildings a new mesh made without those in `destroyed`: as shells, or whole, as
+ * `shell` says. The glass stays as it is: it is the same either way, and some of its panes are broken.
+ */
+export function reshellBuildings(group: Group, buffers: BuildingBuffers | null, destroyed: ReadonlySet<number>, shell: boolean) {
+  for (const mesh of group.children.filter((child): child is Mesh => child.userData.merged === true && child instanceof Mesh)) {
+    mesh.geometry.dispose()
+    group.remove(mesh)
+  }
+  group.userData.shell = shell
+  const glass = glassOf(group)
+  for (const mesh of mergedMesh(buffers, destroyed)) {
+    if (mesh.userData.glass && glass) mesh.geometry.dispose()
+    else group.add(mesh)
+  }
+}
+
+/**
+ * Redraws a tile's buildings without those in `destroyed` (indices into `tile.buildings`), as shells
+ * or whole as they are drawn now (`shellsOf`). When that only leaves out more of them, as when one
+ * falls or starts to be drawn as shards, their vertices are collapsed to a point in the GPU's copy;
+ * otherwise the mesh is built anew.
  */
 export function rebuildBuildings(group: Group, tile: TileData, salt: number, destroyed: ReadonlySet<number>) {
   const drawn = group.children.find((child): child is Mesh => child.userData.merged === true && child instanceof Mesh)
@@ -283,17 +307,8 @@ export function rebuildBuildings(group: Group, tile: TileData, salt: number, des
     }
     return
   }
-  const stale = group.children.filter((child): child is Mesh => child.userData.merged === true && child instanceof Mesh)
-  for (const mesh of stale) {
-    mesh.geometry.dispose()
-    group.remove(mesh)
-  }
   // The glass stays as it is: its panes do not depend on which buildings are drawn here, and some are broken.
-  const glass = glassOf(group)
-  for (const mesh of mergedMesh(buildingBuffers(tile, salt, destroyed), destroyed)) {
-    if (mesh.userData.glass && glass) mesh.geometry.dispose()
-    else group.add(mesh)
-  }
+  reshellBuildings(group, buildingBuffers(tile, salt, destroyed, shellsOf(group)), destroyed, shellsOf(group))
 }
 
 /**

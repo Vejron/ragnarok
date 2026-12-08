@@ -1,6 +1,7 @@
 import type { TerrainBuffers, Pixels } from './terrainmesh'
 import type { Ribbon } from './groundmesh'
 import type { PreparedTile, TileInput } from './tileprep'
+import type { BuildingBuffers, BuildingTile } from './buildingmesh'
 
 /*
  * The main thread's side of the tile worker (`tile.worker.ts`), which prepares each streamed-in tile
@@ -13,23 +14,25 @@ import type { PreparedTile, TileInput } from './tileprep'
 export type TileRequest =
   | { kind: 'init'; halfExtent: number; tileSize: number; winter: boolean }
   | { kind: 'prepare'; id: number; col: number; row: number; input: TileInput }
-  | { kind: 'remesh'; id: number; col: number; row: number; level: number }
+  | { kind: 'remesh'; id: number; col: number; row: number; level: number; ribbons: boolean }
   | { kind: 'reground'; id: number; col: number; row: number; heights: Float32Array; level: number }
+  | { kind: 'buildings'; id: number; tile: BuildingTile; salt: number; undrawn: number[]; shell: boolean }
   | { kind: 'drop'; col: number; row: number }
 
 /**
  * What the worker answers. A `prepare` gets a `prepared` (or a `failed`), then a `shaded` for each
  * neighbour whose relief it changed; a `remesh` gets a `meshed` (or a `failed`); a `reground` gets a
- * `regrounded`.
+ * `regrounded`; a `buildings` gets a `built`.
  */
 export type TileReply =
   | { kind: 'prepared'; id: number; prepared: PreparedTile }
-  | { kind: 'meshed'; id: number; buffers: TerrainBuffers }
+  | { kind: 'meshed'; id: number; buffers: TerrainBuffers; ribbons?: Ribbon[] }
   | { kind: 'regrounded'; id: number; buffers: TerrainBuffers; relief: Pixels; ribbons: Ribbon[] }
+  | { kind: 'built'; id: number; buffers: BuildingBuffers | null }
   | { kind: 'failed'; id: number; message: string }
   | { kind: 'shaded'; col: number; row: number; relief: Pixels }
 
-type Answer = Extract<TileReply, { kind: 'prepared' | 'meshed' | 'regrounded' }>
+type Answer = Extract<TileReply, { kind: 'prepared' | 'meshed' | 'regrounded' | 'built' }>
 
 interface Waiting {
   resolve: (reply: Answer) => void
@@ -64,11 +67,14 @@ export class TileWorker {
     return reply.prepared
   }
 
-  /** Tile `(col, row)`'s terrain mesh simplified to `level` instead. */
-  async remesh(col: number, row: number, level: number): Promise<TerrainBuffers> {
-    const reply = await this.ask((id) => ({ kind: 'remesh', id, col, row, level }))
+  /**
+   * Tile `(col, row)`'s terrain mesh simplified to `level` instead, and with `ribbons` its roads and
+   * rails draped again at that level's step (`ribbonStep`).
+   */
+  async remesh(col: number, row: number, level: number, ribbons: boolean): Promise<Extract<TileReply, { kind: 'meshed' }>> {
+    const reply = await this.ask((id) => ({ kind: 'remesh', id, col, row, level, ribbons }))
     if (reply.kind !== 'meshed') throw new Error(`tile worker answered ${reply.kind}`)
-    return reply.buffers
+    return reply
   }
 
   /**
@@ -80,6 +86,16 @@ export class TileWorker {
     const reply = await this.ask((id) => ({ kind: 'reground', id, col, row, heights, level }))
     if (reply.kind !== 'regrounded') throw new Error(`tile worker answered ${reply.kind}`)
     return reply
+  }
+
+  /**
+   * A tile's buildings without those in `undrawn`, as shells or whole as `shell` says, without their
+   * glass (which the tile keeps). The worker does not keep a tile's buildings, so they are sent.
+   */
+  async buildings(tile: BuildingTile, salt: number, undrawn: number[], shell: boolean): Promise<BuildingBuffers | null> {
+    const reply = await this.ask((id) => ({ kind: 'buildings', id, tile, salt, undrawn, shell }))
+    if (reply.kind !== 'built') throw new Error(`tile worker answered ${reply.kind}`)
+    return reply.buffers
   }
 
   /** Tile `(col, row)` is gone: the worker forgets its ground. */

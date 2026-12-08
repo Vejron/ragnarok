@@ -981,10 +981,10 @@ fn points_at(data: &[f64], at: &mut usize, n: usize) -> Vec<[f64; 2]> {
 /// The ground and the grounds round it are passed as to `relief_pixels`. The rest is flat lists of numbers:
 /// `roads` `[width, kind, lanes, forward, marks, along, n, x, z…]` a road (those on the ground only); `rails`
 /// `[gauge, kind, n, x, z…]` a track (those on the ground only); `ski` `[width, n, x, z…]` a trail; `lots`
-/// `[rings, n, x, z…, n, x, z…]` a car park.
+/// `[rings, n, x, z…, n, x, z…]` a car park. `step` is the largest gap between a ribbon's vertices, metres (`Draped::step`).
 #[allow(clippy::too_many_arguments)]
 #[wasm_bindgen]
-pub fn draped_ribbons(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, with_around: bool, half_extent: f64, tile_size: f64, around_keys: &[i32], around_origins: &[f64], around_heights: &[f32], roads: &[f64], rails: &[f64], ski: &[f64], lots: &[f64], winter: bool) -> Ribbons {
+pub fn draped_ribbons(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, with_around: bool, half_extent: f64, tile_size: f64, around_keys: &[i32], around_origins: &[f64], around_heights: &[f32], roads: &[f64], rails: &[f64], ski: &[f64], lots: &[f64], winter: bool, step: f64) -> Ribbons {
     use worldmesh::ribbons::{Draped, rails::Rail, roads::Road, ski::SkiTrail};
     let side = side as usize;
     let ground = worldmesh::relief::Ground { x0, z0, cell, side, heights };
@@ -1020,7 +1020,7 @@ pub fn draped_ribbons(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, w
             .collect();
         lot_list.push(lot);
     }
-    let draped = Draped { roads: &road_list, rails: &rail_list, ski: &ski_list, lots: &lot_list, step: worldmesh::ribbons::FINE };
+    let draped = Draped { roads: &road_list, rails: &rail_list, ski: &ski_list, lots: &lot_list, step };
     Ribbons(worldmesh::ribbons::ribbons_of(&draped, &ground, around.as_ref(), winter))
 }
 
@@ -1283,11 +1283,12 @@ impl Buildings {
 /// roof_clad, n, x, z…]` (a paint -1 where the importer knows none, the footprint in metres), then 0, or
 /// 1 and its look: `[first, walls, roof, kind, front_x, front_z, n, x, z…, m, yards…]` (the footprint in
 /// centimetres, the yards as `yardsOf` packs them, `m` numbers). `bridges` is `[first, steel]` a bridge,
-/// and `destroyed` a flag a building for those to leave out.
+/// and `destroyed` a flag a building for those to leave out. With `shell`, each building is only its
+/// own walls and roof, as it is drawn from afar, with no glass (`worldmesh::buildings::shell_mesh`).
 #[allow(clippy::too_many_arguments)]
 #[wasm_bindgen]
-pub fn building_meshes(collision_vertices: &[f32], collision_triangles: &[u32], look_vertices: &[f32], look_triangles: &[u32], with_look: bool, buildings: &[f64], bridges: &[u32], destroyed: &[u8], salt: i32, winter: bool) -> Buildings {
-    use worldmesh::buildings::{Bridge, BuildingTile, Mesh, building_mesh};
+pub fn building_meshes(collision_vertices: &[f32], collision_triangles: &[u32], look_vertices: &[f32], look_triangles: &[u32], with_look: bool, buildings: &[f64], bridges: &[u32], destroyed: &[u8], salt: i32, winter: bool, shell: bool) -> Buildings {
+    use worldmesh::buildings::{Bridge, BuildingTile, Mesh, building_mesh, shell_mesh};
     let list = buildings_of(buildings);
     let bridges: Vec<Bridge> = bridges.chunks_exact(2).map(|b| Bridge { first: b[0], steel: b[1] }).collect();
     let flags: Vec<bool> = destroyed.iter().map(|&d| d != 0).collect();
@@ -1297,7 +1298,7 @@ pub fn building_meshes(collision_vertices: &[f32], collision_triangles: &[u32], 
         collision: Mesh { vertices: collision_vertices, triangles: collision_triangles },
         look: with_look.then_some(Mesh { vertices: look_vertices, triangles: look_triangles }),
     };
-    Buildings(building_mesh(&tile, salt, &flags, winter))
+    Buildings(if shell { shell_mesh(&tile, salt, &flags, winter) } else { building_mesh(&tile, salt, &flags, winter) })
 }
 
 /// A tile's buildings from the flat numbers `building_meshes` takes them in.
