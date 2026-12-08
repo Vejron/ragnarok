@@ -141,8 +141,10 @@ if [[ -n "$WORLD" ]]; then
     # The world's files, into the app's own directory; only those that changed are copied.
     DEVICE_WORLD=/sdcard/Android/data/com.ragnarok.quest/files/world
     # The shell makes the directories: adb's own copy may not make one under the app's data.
-    adb shell mkdir -p "$DEVICE_WORLD/tiles"
+    adb shell mkdir -p "$DEVICE_WORLD/tiles" "$DEVICE_WORLD/maptiles"
     adb push --sync "$WORLD/world.msgpack" "$WORLD/tiles" "$DEVICE_WORLD/"
+    # The map's tiles, for the map on the wrist.
+    adb push --sync "$WORLD/maptiles" "$DEVICE_WORLD/"
     if [[ "$SERVER" != - ]]; then
         # The models of what moves in the game, beside the world.
         adb shell mkdir -p "$(dirname "$DEVICE_WORLD")/models"

@@ -57,6 +57,11 @@ struct Frame {
     // Six arcs towards where harm came from, two a row: the angle clockwise from straight ahead,
     // radians, and how strongly it shows.
     arcs: array<vec4<f32>, 3>,
+    // The map's tiles (`MapWindow` in `engine.rs`): where they are measured from in the world,
+    // metres x and z, a tile's side, metres, and a bit for each layer of `map_tiles` that holds its
+    // tile; and the column and row of the middle one of the nine.
+    map: vec4<f32>,
+    map_tiles: vec4<f32>,
 }
 
 // A tree (`Tree` in `engine.rs`).
@@ -142,6 +147,27 @@ struct Scar {
     look: vec4<f32>,
 }
 @group(0) @binding(14) var<storage, read> scars: array<Scar>;
+
+// A line of a panel the player reads (`Mark` in `hud.rs`): its middle about the frame's origin and
+// half its length; the unit vector along it and its radius; the unit vector across it in the panel's
+// plane and its breadth; its colour, linear, and how much it hides; how wide a band of its edge
+// alone is drawn, 0 for all of it, and in w what it shows: 0 its colour, 1 a letter, 2 an icon, 3 the
+// map; and what that carries: a letter's or an icon's cell of the atlas (left, top, right, bottom), or
+// the map's point at its middle, metres x and z, and the way one metre to its right goes in the world.
+struct Mark {
+    centre: vec4<f32>,
+    along: vec4<f32>,
+    across: vec4<f32>,
+    colour: vec4<f32>,
+    shape: vec4<f32>,
+    fill: vec4<f32>,
+}
+@group(0) @binding(15) var<storage, read> marks: array<Mark>;
+// The HUD's atlas (`hud.rs`): a letter's distance from its edge in alpha, 0.5 on it; an icon's
+// colour times its alpha. And the nine tiles of the world's map round the player, read with
+// `ground_sampler`.
+@group(0) @binding(16) var atlas: texture_2d<f32>;
+@group(0) @binding(17) var map_tiles: texture_2d_array<f32>;
 
 // The baked sky's size, texels (`SKY_COLUMNS` and `SKY_ROWS` in `light/table.generated.rs`).
 const SKY_SIZE = vec2<f32>(16.0, 16.0);
@@ -1613,6 +1639,87 @@ fn overlay_fs(in: Over) -> @location(0) vec4<f32> {
         discard;
     }
     return over;
+}
+
+struct Penned {
+    @builtin(position) clip: vec4<f32>,
+    // Where this point is from the line's middle, along it and across it, metres.
+    @location(0) local: vec2<f32>,
+    // Half its length, its breadth, its radius and its hollow band.
+    @location(1) @interpolate(flat) shape: vec4<f32>,
+    @location(2) @interpolate(flat) colour: vec4<f32>,
+    // What it shows (`Mark`'s `shape.w`) and what that carries.
+    @location(3) @interpolate(flat) fill: vec4<f32>,
+    @location(4) @interpolate(flat) kind: f32,
+}
+
+// A line of a panel: a box round it, two triangles, reaching a little past its edge for the edge to
+// be smoothed in. A letter's or an icon's box is its cell, whose edge is already clear.
+@vertex
+fn hud_vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Penned {
+    let mark = marks[index];
+    let corner = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0))[vertex];
+    let cell = mark.shape.w > 0.5 && mark.shape.w < 2.5;
+    // Some two pixels at that distance, or more.
+    let pad = select(max(length(mark.centre.xyz - frame.eye[view].xyz) * 0.003, 0.0002), 0.0, cell);
+    let reach = vec2(mark.centre.w + mark.along.w + pad, mark.across.w + mark.along.w + pad);
+    let local = corner * reach;
+    let world = mark.centre.xyz + mark.along.xyz * local.x + mark.across.xyz * local.y;
+    var out: Penned;
+    out.clip = frame.view_proj[view] * vec4(world, 1.0);
+    out.local = local;
+    out.shape = vec4(mark.centre.w, mark.across.w, mark.along.w, mark.shape.x);
+    out.colour = mark.colour;
+    out.fill = mark.fill;
+    out.kind = mark.shape.w;
+    return out;
+}
+
+// The paper the map is drawn on where it has no tile (the importer's `LAND`, #e9e5d9), linear.
+const PAPER = vec3<f32>(0.820, 0.789, 0.701);
+
+// How much of a pixel the line covers, from how far it is from the line's edge (negative inside),
+// and what it shows there. Everything is read whatever the line shows, as a pixel's neighbours' rates
+// of change are only known so.
+@fragment
+fn hud_fs(in: Penned) -> @location(0) vec4<f32> {
+    let q = abs(in.local) - in.shape.xy;
+    var edge = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - in.shape.z;
+    if in.shape.w > 0.0 {
+        edge = abs(edge + in.shape.w * 0.5) - in.shape.w * 0.5;
+    }
+    let pixel = max(length(fwidth(in.local)) * 0.7, 1e-6);
+    let cover = clamp(0.5 - edge / pixel, 0.0, 1.0);
+
+    // A letter or an icon: its cell, across the box.
+    let across = clamp(in.local / max(in.shape.xy, vec2(1e-6)) * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+    let at = mix(in.fill.xy, in.fill.zw, vec2(across.x, 1.0 - across.y));
+    let texel = textureSampleGrad(atlas, ground_sampler, at, dpdx(at), dpdy(at));
+    // A letter's edge is where its distance is a half, smoothed over a pixel's change of it.
+    let letter = clamp((texel.a - 0.5) / max(fwidth(texel.a), 1e-4) + 0.5, 0.0, 1.0);
+    let picture = vec4(pow(texel.rgb / max(texel.a, 1e-4), vec3(2.2)), texel.a);
+
+    // The map: the world's point under this one, the tile it is in, and its layer of `map_tiles`.
+    let world = in.fill.xy + in.local.x * in.fill.zw + in.local.y * vec2(in.fill.w, -in.fill.z);
+    let tiles = (world - frame.map.xy) / max(frame.map.z, 1.0);
+    let tile = floor(tiles);
+    let off = tile - frame.map_tiles.xy;
+    let wrapped = vec2<i32>(tile - 3.0 * floor(tile / 3.0));
+    let layer = wrapped.x + 3 * wrapped.y;
+    let held = all(abs(off) <= vec2(1.0)) && ((u32(frame.map.w) >> u32(layer)) & 1u) == 1u;
+    let ground = textureSampleGrad(map_tiles, ground_sampler, tiles - tile, layer, dpdx(tiles), dpdy(tiles)).rgb;
+    let map = select(PAPER, ground, held);
+
+    if in.kind > 2.5 {
+        return vec4(map * in.colour.rgb, in.colour.a * cover);
+    }
+    if in.kind > 1.5 {
+        return vec4(picture.rgb * in.colour.rgb, picture.a * in.colour.a);
+    }
+    if in.kind > 0.5 {
+        return vec4(in.colour.rgb, in.colour.a * letter);
+    }
+    return vec4(in.colour.rgb, in.colour.a * cover);
 }
 
 // Damage drawn on a body's own surface (the browser's `scars.wgsl.ts`, HULL-DAMAGE.md): each of its

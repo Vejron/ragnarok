@@ -10,6 +10,8 @@
 //! - [`effects`]: what a blast, a muzzle and a strike throw out, as particles.
 //! - [`falling`]: felled trees coming down.
 //! - [`debris`]: what a blast throws out of a building and what falls off it, and the smoke after.
+//! - [`hud`]: panels of lines, words, icons and a map the player reads, hung in the world.
+//! - [`map`]: the world's map tiles round the player, read for the HUD's map.
 //! - [`rig`]: a skinned model's skeleton and clips, mixed into a pose.
 //! - [`world`]: a world's tiles meshed by `worldmesh` on a worker thread and kept round the player.
 //! - [`light`]: the sun, the sky's fill and the haze.
@@ -23,7 +25,9 @@ pub mod effects;
 pub mod engine;
 pub mod falling;
 pub mod gpu;
+pub mod hud;
 pub mod light;
+pub mod map;
 pub mod maths;
 pub mod models;
 pub mod particles;

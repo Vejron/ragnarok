@@ -150,7 +150,7 @@ On foot the controllers are the soldier's hands (`crates/quest/src/hands.rs`).
   client/public/models/player.glb#body_soldier_m+weapon_ak5@=/tmp/arms.joints` draws them on the Mac,
   to look at a hold without a headset.
 
-Not there yet: the hotbar is not shown; a grenade is thrown and a rocket launched along
+Not there yet: a grenade is thrown and a rocket launched along
 the head's look, not from the hand; crouching and lying down are not asked for; the left hand cannot
 steady the gun; others see the body's usual clips, not where the arms really are.
 
@@ -474,9 +474,81 @@ veil alone with the shooting going on it was 8.4 ms. The overlay's shader skips 
 
 Not there yet: a round that ends
 in a soldier still throws its sparks beside the blood; no blood on a vehicle's glass from one hit in
-a seat; no numbers over what one hits, no kill feed and no words (the engine draws no text: the
-count is strokes in the shader); the marker is at the middle of the view, not where the gun points;
-nothing shows which part of one's body is hurt or bleeding; the view does not sink when one dies.
+a seat; no numbers over what one hits; the marker is at the middle of the view, not where the gun
+points; the view does not sink when one dies. What is hurt or bleeding, the kills and the count to
+rising are on [the wrist](#the-wrist).
+
+### The wrist
+
+What the browser's HUD tells (`client/src/hud/`) is on the back of the left forearm
+(`crates/quest/src/wrist.rs`), as a watch is: a panel 14 × 9 cm and the map beside it, which show
+when the wrist is turned to the eyes and are gone when it is not, so nothing is fixed in the view.
+They fade in between 63° and 41° from square on (`FACING`). The panel's middle is 5 cm out past the
+back of the hand and 6 cm back towards the elbow from the controller's grip (`ON_ARM`), reading
+along the forearm towards the fingers; the map is beside it, towards the elbow.
+
+- **The body**: a figure of strokes, each part in the colour of what is left of it, white when whole
+  and through yellow and orange to red (`partColor` in the browser's `gauges.ts`); a limb lost is
+  faint, and a stump still bleeding pulses red.
+- **The health**: the torso's points large, with a bar, and the kills and deaths under it, the
+  server's totals (`Scores` on joining, then each `Kill`).
+- **What is in hand**: a gun's rounds over its magazine, amber at a quarter and red when empty, or how
+  many of a thing, and its name; while a reload or a bandage goes on, "Reloading" or "Bandaging" and
+  how far it has got. In a seat, the vehicle's name and what is left of its health in its place.
+- **The hotbar**: the five slots, each its item's icon (the browser's, `hotbarIcons.ts`) and its
+  rounds or count, the one in hand framed and the others dimmed.
+- **Over the panel**: anything wrong with the link to the server (connecting, reconnecting and why,
+  stopped), then the last three kills for eight seconds each, "killer > victim" with names from
+  `Profiles`, those the player was in amber.
+- **Dead**, the panel is its top half, with "Dead" and the count to rising; **a ghost**, "Ghost", the
+  seconds it has left, and what taking shape waits on: Y, or an enemy near, no ground, or not yet.
+- **The map**: a disc 7.2 cm across showing 480 m of the world round the player, from the importer's
+  map tiles, the browser's minimap. It is held to the world, as a map is set to the ground: its north
+  points to the world's north whichever way the arm is turned (`wrist::north`, from the panel's right
+  and up laid over the ground), so what is to the left on the map is to the left in the world. On it
+  are the player's arrow, the way the head faces; allies (`allies` in `profile.ts`: the same side,
+  not side 0); where anyone else has fired from in the last four seconds, in their outfit's colour,
+  one mark for shots close together; and the police and ambulances about that are not wrecks. N
+  stands at its rim.
+
+The panel is drawn by the engine's `hud` ([below](#the-engine)) in one instanced draw, after the
+particles and before the overlay; it is hidden by what stands in front of it and hides nothing. Its
+plates, bars, rings and the figure are shapes at a distance from a segment, their edges smoothed in
+the pixel. Its words and icons come from an atlas (`crates/vkengine/src/hud/atlas.generated.png`, 1024
+× 384, with its table `glyphs.generated.bin`) that `cargo run -p vkengine --example atlas` makes from
+a rounded font (Nunito at weight 750, in `tools/hud/` with its licence, the nearest free face to the
+browser's SF Pro Rounded) and the browser's icons:
+
+- A letter is kept as how far each texel is from its edge, 0.5 on it, so the shader draws its edge
+  sharp at any size, smoothed over one pixel. It holds printable ASCII, the Nordic and a few other
+  letters and signs; anything else is drawn as `?`.
+- An icon is kept as its picture, drawn 64 texels across.
+- Every cell starts and ends on a whole eight texels, so the atlas's four levels (each half the last,
+  made when the engine starts) never blend two cells, and words seen from further off do not shimmer.
+
+A letter or an icon is one mark, where a letter of the earlier font of strokes was about eight: the
+`hurt` panel, map and all, is 131 marks.
+
+The map is a mark too. The engine keeps the nine map tiles round the player in a texture of nine
+layers (`vkengine::map`, 512 texels square with their smaller levels, 12.6 MB): those of the level
+nearest a metre a texel, 512 m across for Umeå, so the 240 m to the map's edge always lies within
+them. A tile's layer is its column and row each modulo three, so a step into the next tile replaces
+only the three left behind; they are read and decoded (WebP) on a thread of their own. The pixel
+finds its tile from where it lies in the world, and is plain paper where the world has no ground or
+a tile is not in yet. No pass of its own draws the map: it is read where it is shown.
+
+`quest-run.sh` pushes the world's `maptiles/` with its tiles; without them the wrist has no map.
+
+`cargo run -p quest --example wrist -- hurt /tmp/wrist.lines` writes the panel for a made-up player
+(`whole`, `hurt`, `driving`, `dead` or `ghost`) at Umeå's 300, -528 with an ally, a police car and an
+enemy's shot about, and `cargo run --release -p vkengine --example shot -- --at 300,-528 --panel
+/tmp/wrist.lines` hangs it 40 cm before the eyes on the Mac, its map read from the world's tiles.
+
+Not seen through the lenses yet: whether the smallest words (the 3.4 mm counts under the icons, and
+the 4.2 mm feed, where Å's ring is two texels and reads as Ä's dots) can be read at a forearm's
+length; where on the arm the panel and the map sit best; from which angle they should show; and
+whether the map, held to the world, reads better than one turned the way the player faces. What it
+all costs is not measured.
 
 ### Sound
 
@@ -1103,6 +1175,8 @@ picked up.
 | `world.rs` | Streaming a world: a worker thread makes the tiles around the eyes with `worldmesh` and the engine takes them as they come |
 | `light/` | The light at a time of day: the sun or the moon, the sky's fill, the sky itself and the exposure, read from the browser's day baked into `table.generated.rs` and `sky.generated.bin` |
 | `trees.rs` | Each kind of tree's shape and each rock's at three levels of detail: leafy crowns and tiered spruces near, the browser's plain shapes further off |
+| `hud.rs` | Panels the player reads, hung in the world: plates, bars and rings, each edge worked out in the pixel, letters and icons from an atlas, and the map ([the wrist](#the-wrist)) |
+| `map.rs` | The world's map tiles round the player, nine kept in a texture, read and decoded on a thread of their own ([the wrist](#the-wrist)) |
 | `resolution.rs` | Dynamic resolution: which of a ladder of eye sizes a frame is drawn at, from what the GPU spent on the frames before |
 | `shaders/world.wgsl` | Every shader: the ground, what is draped on it, buildings, trees, water, the shadow map's casters and the sky |
 

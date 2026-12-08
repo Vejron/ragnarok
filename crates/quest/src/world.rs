@@ -19,6 +19,10 @@
 //! they are, and a gun lies along the right one and fires from its own muzzle. Brought up so an eye is
 //! behind its sights it is aimed, as holding aim is in the browser.
 //!
+//! Turned to the eyes, the back of the left forearm shows what the browser's HUD does (`wrist`): the
+//! body and its health, what is in hand and its rounds, the hotbar, the kills, the link's troubles,
+//! and beside them the map round the player (`vkengine::map`).
+//!
 //! In a Titan's head (`client_core::titan`) the controllers are its fists: each moves its fist the
 //! same way from the Titan's shoulder, fifty times as far. A grip closes that hand, the right
 //! trigger fires the cannon in the right fist along its forearm, the stick walks and turns it, X or
@@ -37,7 +41,7 @@ use client_core::world::{DirSource, World};
 use client_core::{Barrel, Intent, Link, Server, Standing};
 use crate::figures::Seen;
 use crate::fire::{Fire, Heard};
-use crate::{flinch, gibs, hull, ragdoll, wear};
+use crate::{flinch, gibs, hull, ragdoll, wear, wrist};
 use crate::sound::{Ear, Sound};
 use crate::hands::Held;
 use crate::harm::Harm;
@@ -422,6 +426,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     let mut models = if options.server.is_some() { Models::load(&mut engine, &options.dir.with_file_name("models")) } else { Models::default() };
     let mut gunfire = Fire::new(&mut engine)?;
     let mut harm = Harm::new(&mut engine)?;
+    // What the left wrist tells the player of themselves, and the world's map it shows, if the
+    // world's map tiles were pushed beside its files.
+    let mut wrist = wrist::Wrist::default();
+    let mut map = vkengine::map::Map::open(&options.dir).map_err(|error| log::warn!("no map on the wrist: {error:#}")).ok();
     // What has become of each soldier in sight, and the pieces of them thrown about.
     let mut fates = gibs::Fates::default();
     let mut gibs = gibs::Gibs::default();
@@ -723,6 +731,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             let local = link.client.local_id;
             for round in link.client.rounds.drain(..) {
                 gunfire.fired(&round);
+                wrist.fired(round.shooter, [f64::from(round.x) / 100.0, f64::from(round.z) / 100.0], local, started.elapsed().as_secs_f64());
                 tally.told += 1;
                 if Some(round.shooter) == local {
                     let _ = kick.apply_feedback(&session, oxr::Path::NULL, &oxr::HapticVibration::new().duration(oxr::Duration::from_nanos((KICK.0 * 1e9) as i64)).amplitude(KICK.1).frequency(oxr::FREQUENCY_UNSPECIFIED));
@@ -747,6 +756,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                 flinch = flinch::Flinch::default();
             }
             for event in link.client.events.drain(..) {
+                wrist.heard(&event, link.client.local_id, now);
                 match event {
                     // A hit taken shakes both hands, and a shot of one's own that landed ticks
                     // in the hand that fired it.
@@ -1267,6 +1277,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
         }
 
         streamer.update(&mut engine, floor[0], floor[2])?;
+        if let Some(map) = &mut map {
+            map.follow(&mut engine, floor[0], floor[2])?;
+        }
         let heard = streamer.advance(&mut engine, seconds, floor)?;
         streamer.bodies(&mut bodies);
         // What came off cars flies, lands and lies, and is heard landing as a blast's pieces are.
@@ -1289,11 +1302,73 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
         }
         // What harm has left to see: the stains on the ground, and what is laid over the view.
         let mut overlay = Overlay::default();
+        let mut wrist_lines: &[vkengine::hud::Line] = &[];
+        let mut wrist_at = None;
         if let Some(link) = &link {
             let now = started.elapsed().as_secs_f64();
             harm.keep();
             harm.draw(now, &mut bodies);
             overlay = harm.overlay(&link.client, now, seconds, (-ahead[0]).atan2(-ahead[2]));
+            // The left wrist, where the left controller is, while it is tracked.
+            let (palm, aim) = &controllers[0];
+            let tracked = oxr::SpaceLocationFlags::POSITION_VALID | oxr::SpaceLocationFlags::ORIENTATION_VALID;
+            let located = |space: &oxr::Space| space.locate(&stage, state.predicted_display_time).ok().filter(|at| at.location_flags.contains(tracked));
+            if let (Some(palm), Some(aim), false) = (located(palm), located(aim), options.still) {
+                let (p, o) = (palm.pose.position, aim.pose.orientation);
+                let eyes: [f32; 3] = std::array::from_fn(|k| (pose(0).1[k] + pose(1).1[k]) * 0.5);
+                wrist_at = Some(wrist::hung(maths::rotate(facing, [p.x, p.y, p.z]), times(facing, [o.x, o.y, o.z, o.w]), eyes));
+            }
+            if wrist_at.is_some_and(|(_, _, shown)| shown > 0.0) {
+                let client = &link.client;
+                let own = client.own.as_ref();
+                let vitals = client.vitals();
+                let life = if client.ghost() {
+                    wrist::Life::Ghost { left: vitals.map_or(0, |vitals| vitals.ghost), block: vitals.map_or(0, |vitals| vitals.block) }
+                } else if client.dead() {
+                    wrist::Life::Dead { rising: harm.feedback.rising_in(now) }
+                } else {
+                    wrist::Life::Alive
+                };
+                let trouble = match &standing {
+                    Standing::Playing => None,
+                    Standing::Connecting => Some("Connecting".to_owned()),
+                    Standing::Reconnecting(why) => Some(format!("Reconnecting: {why}")),
+                    Standing::Stopped(why) => Some(format!("Stopped: {why}")),
+                };
+                // The vehicle sat in, by the newest snapshot: its name and what is left of it.
+                let vehicle = own.and_then(|own| own.seated.as_ref()).and_then(|seated| {
+                    let (_, it) = client.replica.newest()?.iter().find(|(id, _)| *id == seated.vehicle)?;
+                    let def = shared::vehicles::vehicle_def(it.kind.as_ref()?.kind);
+                    Some((def.name, it.health.as_ref().map_or(1.0, |health| f32::from(health.hp) / f32::from(def.hp.max(1)))))
+                });
+                // The map round the player's head, held to the world on the wrist, and what it may
+                // mark: everything in the newest snapshot with a place that is not in something,
+                // in flight or lying to be picked up, but for wrecks.
+                let others: Vec<(u32, u8, [f64; 2])> = client
+                    .replica
+                    .newest()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(id, it)| Some(*id) != client.local_id && it.seated.is_none() && it.projectile.is_none() && it.pickup.is_none())
+                    .filter(|(_, it)| !it.flags.as_ref().is_some_and(|flags| flags.flags & FLAG_WRECKED != 0))
+                    .filter_map(|(id, it)| Some((*id, it.kind.as_ref()?.kind, it.place.map(|place| [place.x, place.z].map(|c| f64::from(shared::quant::from_cm(c))))?)))
+                    .collect();
+                let head: [f32; 3] = std::array::from_fn(|k| (pose(0).1[k] + pose(1).1[k]) * 0.5);
+                let map = wrist_at.map(|(_, orientation, _)| wrist::Around { at: [floor[0] + f64::from(head[0]), floor[2] + f64::from(head[2])], facing: [ax, az], north: wrist::north(orientation), others: &others });
+                let seen = wrist::Seen {
+                    hp: vitals.map_or(0, |vitals| vitals.hp),
+                    parts: vitals.map_or([0; 5], |vitals| vitals.parts),
+                    limbs: own.and_then(|own| own.limbs.as_ref()).map_or(0, |limbs| limbs.lost),
+                    progress: vitals.map_or(0.0, |vitals| f32::from(vitals.progress) / 255.0),
+                    slots: own.and_then(|own| own.hotbar.as_ref()).map(|hotbar| &hotbar.slots[..]),
+                    selected: usize::from(slot),
+                    life,
+                    link: trouble.as_deref(),
+                    vehicle,
+                    map,
+                };
+                wrist_lines = wrist.sheet(&seen, client.local_id, now);
+            }
         }
         let scene = Scene {
             origin: floor,
@@ -1326,7 +1401,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
         let extent = *extent;
         let index = eyes.swapchain.acquire_image()? as usize;
         unsafe {
-            engine.record(target, index, &scene, &Moving { bodies: &bodies, figures: &figures, joints: &joints, scars: &scars })?;
+            let panels: Vec<vkengine::hud::Panel> = wrist_at
+                .filter(|_| !wrist_lines.is_empty())
+                .map(|(middle, orientation, fade)| vkengine::hud::Panel { position: std::array::from_fn(|k| floor[k] + f64::from(middle[k])), orientation, fade, lines: wrist_lines })
+                .into_iter()
+                .collect();
+            engine.record(target, index, &scene, &Moving { bodies: &bodies, figures: &figures, joints: &joints, scars: &scars, panels: &panels })?;
             tally.puffs = tally.puffs.max(engine.stats.particles as usize);
             eyes.swapchain.wait_image(oxr::Duration::INFINITE)?;
             engine.submit()?;

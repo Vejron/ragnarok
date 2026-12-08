@@ -14,7 +14,7 @@
 //! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
 //! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--blast <radius>:<seconds>` is a shell's blast of that many
 //! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
-//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
+//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
 
 use anyhow::{Context, Result, bail};
@@ -68,10 +68,12 @@ struct Args {
     /// points each did.
     chips: Vec<[f64; 4]>,
     shattered: Option<f32>,
+    /// A panel of lines hung before the eyes, as a wrist's is (`hud::Line`s worked out elsewhere).
+    panel: Vec<vkengine::hud::Line>,
 }
 
 fn args() -> Result<Args> {
-    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new() };
+    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new(), panel: Vec::new() };
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given.next().with_context(|| format!("{flag} wants a value"))?;
@@ -152,6 +154,7 @@ fn args() -> Result<Args> {
                 args.craters.push([x, z, radius, depth]);
             }
             "--scarred" => args.scarred = Some(value.parse()?),
+            "--panel" => args.panel = vkengine::hud::read_lines(&std::fs::read(&value).with_context(|| format!("no panel at {value}"))?),
             "--size" => {
                 let (w, h) = pair('x')?;
                 args.size = [w.parse()?, h.parse()?];
@@ -309,7 +312,15 @@ fn main() -> Result<()> {
         figures.push(Figure { parts, position: [bx, ground, bz], orientation, pose: joints.len() as u32 });
         rig.skin(&mix.pose(&rig), &mut joints);
     }
-    let moving = Moving { bodies: &bodies, figures: &figures, joints: &joints, scars: &scars };
+    // The panel 0.4 m ahead of the eyes and 0.1 m under them, its face to them and leant back as a
+    // wrist held up to be read is.
+    let lean = 0.35_f32;
+    let held = shared::quat::times(orientation, [(-lean * 0.5).sin(), 0.0, 0.0, (-lean * 0.5).cos()]);
+    let hung = vkengine::maths::rotate(orientation, [0.0, -0.1, -0.4]);
+    let panels = [vkengine::hud::Panel { position: [x + f64::from(hung[0]), y + f64::from(hung[1]), z + f64::from(hung[2])], orientation: held, fade: 1.0, lines: &args.panel }];
+    let moving = Moving { bodies: &bodies, figures: &figures, joints: &joints, scars: &scars, panels: if args.panel.is_empty() { &[] } else { &panels } };
+    // A panel with the map on it reads the world's map tiles round the point the map shows.
+    let mut map = args.panel.iter().find_map(|line| if let vkengine::hud::Fill::Map { centre, .. } = line.fill { Some(centre) } else { None }).map(|centre| Ok::<_, anyhow::Error>((vkengine::map::Map::open(&args.world)?, centre))).transpose()?;
     if let Some([radius, seconds]) = args.blast {
         use vkengine::effects;
         let on = |far: f32, side: f32| -> Result<[f64; 3]> {
@@ -348,6 +359,9 @@ fn main() -> Result<()> {
     let mut panes = args.panes.clone();
     let mut chips = args.chips.clone();
     while settled_at.is_none_or(|at| frames < at + 30) {
+        if let Some((map, [mx, mz])) = &mut map {
+            map.follow(&mut engine, f64::from(*mx), f64::from(*mz))?;
+        }
         if streamer.update(&mut engine, x, z)? && settled_at.is_none() {
             settled_at = Some(frames);
             println!("{} tiles in after {:.1} s", streamer.drawn(), began.elapsed().as_secs_f32());

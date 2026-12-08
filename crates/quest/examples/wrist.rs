@@ -1,0 +1,61 @@
+//! The left wrist's panel as the headset lays it out (`quest::wrist`), written out as lines for
+//! `vkengine`'s `shot` example to draw on the Mac, where there is no game:
+//!
+//! ```sh
+//! cargo run -p quest --example wrist -- hurt /tmp/wrist.lines
+//! cargo run --release -p vkengine --example shot -- --at 300,-528 --panel /tmp/wrist.lines --out wrist.png
+//! ```
+//!
+//! The first argument is what the player is: `whole` (unhurt, a rifle in hand), `hurt` (an arm lost
+//! and a leg's stump bleeding, reloading, in a link that is reconnecting, after two kills),
+//! `driving` (in a car), `dead` or `ghost`. The second is the file to write (`hud::write_lines`).
+//! The map is of Umeå round 300, -528, the player facing north-east, with an ally to the south, a
+//! police car to the west and a bot that has just fired to the north.
+
+use anyhow::{Result, bail};
+use client_core::messages::ServerMessage;
+use quest::wrist::{Life, Seen, Wrist};
+use quest::wrist::Around;
+use shared::consts::{GHOST_BLOCK_ENEMY, HEAD_HP, KIND_POLICE_CAR, KIND_SOLDIER, LIMB_HP};
+use shared::items::{ITEM_AK5, ITEM_BANDAGE, ITEM_CARL_GUSTAF, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER};
+use shared::protocol::{ItemSlot, Kill, LIMB_ARM_L, LIMB_BLEED_SHIFT, LIMB_LEG_R, ProfileEntry, Profiles, S_KILL, S_PROFILES};
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [state, out] = args.as_slice() else { bail!("usage: wrist <whole|hurt|driving|dead|ghost> <out.lines>") };
+    let slots = [
+        ItemSlot { item: ITEM_AK5, count: 1, ammo: 24 },
+        ItemSlot { item: ITEM_REVOLVER, count: 1, ammo: 6 },
+        ItemSlot { item: ITEM_GRENADE, count: 3, ammo: 0 },
+        ItemSlot { item: ITEM_BANDAGE, count: 2, ammo: 0 },
+        ItemSlot { item: ITEM_CARL_GUSTAF, count: 1, ammo: 0 },
+    ];
+    let at = [300.0, -528.0];
+    let others = [(2, KIND_SOLDIER, [at[0] + 20.0, at[1] + 120.0]), (9, KIND_POLICE_CAR, [at[0] - 150.0, at[1] + 30.0])];
+    let facing = [std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2];
+    let map = Some(Around { at, facing, north: [0.0, 1.0], others: &others });
+    let whole = Seen { hp: 150, parts: [HEAD_HP, LIMB_HP, LIMB_HP, LIMB_HP, LIMB_HP], limbs: 0, progress: 0.0, slots: Some(&slots), selected: 0, life: Life::Alive, link: None, vehicle: None, map };
+    let mut wrist = Wrist::default();
+    let me = Some(1);
+    let profile = |id: u32, name: &str, team: u8, bot: bool| ProfileEntry { id, name: name.into(), color: 0, team, bot };
+    wrist.heard(&ServerMessage::Profiles(Profiles { tag: S_PROFILES, players: vec![profile(1, "Quest", 1, false), profile(2, "Åsa", 1, false), profile(3, "Ragnar", 2, true)] }), me, 0.0);
+    wrist.fired(3, [at[0] - 30.0, at[1] - 140.0], me, 2.5);
+    let kill = |killer: u32, victim: u32, kills: u16| ServerMessage::Kill(Kill { tag: S_KILL, killer, victim, weapon: 0, killer_kills: kills, victim_deaths: 1, style: 0, yaw: 0, power: 0 });
+    let seen = match state.as_str() {
+        "whole" => whole,
+        "hurt" => {
+            wrist.heard(&kill(1, 2, 1), me, 1.0);
+            wrist.heard(&kill(3, 1, 4), me, 2.0);
+            let limbs = LIMB_ARM_L | LIMB_LEG_R | (LIMB_LEG_R << LIMB_BLEED_SHIFT);
+            Seen { hp: 41, parts: [30, 0, 52, 18, 0], limbs, progress: 0.6, link: Some("Reconnecting: the server went quiet"), ..whole }
+        }
+        "driving" => Seen { vehicle: Some(("Volvo 240", 0.55)), selected: 4, ..whole },
+        "dead" => Seen { hp: 0, life: Life::Dead { rising: Some(2) }, ..whole },
+        "ghost" => Seen { life: Life::Ghost { left: 37, block: GHOST_BLOCK_ENEMY }, slots: Some(&[ItemSlot { item: ITEM_NONE, count: 0, ammo: 0 }; 5]), ..whole },
+        _ => bail!("no such state {state}"),
+    };
+    let lines = wrist.sheet(&seen, me, 3.0);
+    std::fs::write(out, vkengine::hud::write_lines(lines))?;
+    println!("{} lines", lines.len());
+    Ok(())
+}

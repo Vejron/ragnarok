@@ -23,6 +23,7 @@ pub mod spin;
 pub mod warp;
 pub mod wear;
 pub mod world;
+pub mod wrist;
 pub mod xr;
 
 pub use vkengine::maths;

@@ -10,13 +10,19 @@ edition.workspace = true
 [dependencies]
 anyhow.workspace = true
 ash = "0.38"
+# The map's tiles, as the importer writes them (`maptiles/`).
+image-webp = "0.2"
 log = "0.4"
+# The HUD's atlas, kept in the source as a picture.
+png = "0.18"
 serde_json = "1"
 shared.workspace = true
 worldmesh.workspace = true
 
 [dev-dependencies]
-png = "0.18"
+# What `examples/atlas.rs` makes the HUD's atlas from: the font's outlines and the item icons' SVGs.
+resvg = { version = "0.51", default-features = false }
+ttf-parser = "0.25"
 
 [build-dependencies]
 naga = { version = "30", features = ["wgsl-in", "spv-out"] }

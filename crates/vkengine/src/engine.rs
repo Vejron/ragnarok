@@ -3,6 +3,8 @@
 //! buildings, the trees, the water and the sky. Each pass's meshes are one indirect call; the CPU culls them and writes the list.
 
 use crate::arena::{Arena, Ranges, Slot, Vertex};
+use crate::hud::{ATLAS_LEVELS, MAX_MARKS, Mark, Panel};
+use crate::map;
 use crate::trees;
 use crate::gpu::{Buffer, Gpu, Image, VIEWS};
 use crate::light::{self, Light};
@@ -378,6 +380,8 @@ pub struct Moving<'a> {
     pub joints: &'a [Affine],
     /// The marks on bodies, each body's a stretch of them (`Finish::scars`).
     pub scars: &'a [Scar],
+    /// What the player reads, hung in the world: drawn over everything but what is laid over the view.
+    pub panels: &'a [Panel<'a>],
 }
 
 struct Mesh {
@@ -477,6 +481,28 @@ struct FrameUniform {
     overlay: [f32; 4],
     overlay_marks: [f32; 4],
     arcs: [[f32; 4]; 3],
+    map: [f32; 4],
+    map_tiles: [f32; 4],
+}
+
+/// Which of the world's map tiles the engine holds (`map::Map`): where the map's tiles are measured
+/// from in the world, metres `[x, z]`, how wide a tile is, metres, the column and row of the tile in
+/// the middle of the nine kept, and a bit for each layer of the map texture that holds its tile.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MapWindow {
+    pub origin: [f64; 2],
+    pub tile_metres: f64,
+    pub centre: [i32; 2],
+    pub ready: u32,
+}
+
+/// What a staging buffer is copied into: a layer of the ground's texture or of the map's, or the
+/// HUD's atlas.
+#[derive(Clone, Copy, Debug)]
+enum Upload {
+    Ground(u32),
+    Map(u32),
+    Atlas,
 }
 
 /// How many things `Engine::hidden` can leave out or plain: five kinds and three looks.
@@ -507,6 +533,8 @@ struct FrameSlot {
     puffs: Buffer,
     /// The marks on the bodies this frame draws (`scars` in `world.wgsl`).
     scars: Buffer,
+    /// The lines of the panels this frame draws (`marks` in `world.wgsl`).
+    marks: Buffer,
     /// Whether its timestamps have been written and can be read back.
     timed: bool,
     /// Staging buffers its uploads read, freed when the GPU is done with it.
@@ -554,6 +582,8 @@ pub struct Stats {
     pub figures: u32,
     /// The particles drawn.
     pub particles: u32,
+    /// The lines of panels drawn.
+    pub marks: u32,
 }
 
 /// The engine.
@@ -573,6 +603,9 @@ pub struct Engine {
     glass: vk::Pipeline,
     sky: vk::Pipeline,
     overlay: vk::Pipeline,
+    hud: vk::Pipeline,
+    /// The marks the frame being made draws, kept between frames.
+    hud_marks: Vec<Mark>,
     caster: vk::Pipeline,
     trees: vk::Pipeline,
     tree_caster: vk::Pipeline,
@@ -609,12 +642,18 @@ pub struct Engine {
     arena: Arena,
     ground: Image,
     ground_sampler: vk::Sampler,
-    /// Whether the ground texture has been put in the layout it is read in.
-    ground_ready: bool,
+    /// The HUD's atlas of letters and icons (`hud::atlas`), and the map's nine tiles round the player.
+    atlas: Image,
+    map_tiles: Image,
+    /// Which map tiles it holds, once a map follows the player (`map::Map::follow`).
+    pub map: Option<MapWindow>,
+    /// Whether the ground's, the map's and the atlas's textures have been put in the layout they are
+    /// read in.
+    images_ready: bool,
     /// The layers of the ground texture no tile holds.
     ground_free: Vec<u32>,
-    /// Ground layers handed over and not yet copied in: the layer and its staged texels.
-    uploads: Vec<(u32, Buffer)>,
+    /// Texels handed over and not yet copied in: where they go, and the staging buffer that holds them.
+    uploads: Vec<(Upload, Buffer)>,
     shadow: Image,
     shadow_frame: vk::Framebuffer,
     shadow_sampler: vk::Sampler,
@@ -670,6 +709,9 @@ impl Engine {
                     binding(12, vk::DescriptorType::STORAGE_BUFFER),
                     binding(13, vk::DescriptorType::STORAGE_BUFFER),
                     binding(14, vk::DescriptorType::STORAGE_BUFFER),
+                    binding(15, vk::DescriptorType::STORAGE_BUFFER),
+                    binding(16, vk::DescriptorType::SAMPLED_IMAGE),
+                    binding(17, vk::DescriptorType::SAMPLED_IMAGE),
                 ]),
                 None,
             )?;
@@ -688,6 +730,9 @@ impl Engine {
             let sky = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, depth_compare: vk::CompareOp::GREATER_OR_EQUAL, ..lit(shader!("sky_vs"), shader!("sky_fs")) }.make(d)?;
             // The overlay is laid over everything, whatever is in the depth.
             let overlay = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, depth_compare: vk::CompareOp::ALWAYS, blend: Blend::Over, ..lit(shader!("overlay_vs"), shader!("overlay_fs")) }.make(d)?;
+            // The panels' lines make their own corners and are hidden by what is in front of them,
+            // but hide nothing: they are drawn last but for the overlay, in the order they are given.
+            let hud = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("hud_vs"), shader!("hud_fs")) }.make(d)?;
             let trees = lit(shader!("tree_vs"), shader!("building_fs")).make(d)?;
             // The particles make their own corners, face the eye whichever side that is, and hide nothing.
             let particles = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("particle_vs"), shader!("particle_fs")) }.make(d)?;
@@ -753,6 +798,38 @@ impl Engine {
                 None,
             )?;
 
+            // The HUD's atlas: its distances are not colours, so it is read as it is stored.
+            let atlas_table = crate::hud::atlas();
+            let atlas = gpu.image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_2D)
+                    .format(vk::Format::R8G8B8A8_UNORM)
+                    .extent(vk::Extent3D { width: atlas_table.width, height: atlas_table.height, depth: 1 })
+                    .mip_levels(ATLAS_LEVELS)
+                    .array_layers(1)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST),
+                false,
+                vk::ImageViewType::TYPE_2D,
+                vk::ImageAspectFlags::COLOR,
+            )?;
+            let atlas_texels = crate::hud::atlas_texels();
+            let atlas_staging = gpu.buffer(atlas_texels.len() as u64, vk::BufferUsageFlags::TRANSFER_SRC)?;
+            std::ptr::copy_nonoverlapping(atlas_texels.as_ptr(), atlas_staging.mapped, atlas_texels.len());
+            let map_tiles = gpu.image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_2D)
+                    .format(vk::Format::R8G8B8A8_SRGB)
+                    .extent(vk::Extent3D { width: map::TILE_PX, height: map::TILE_PX, depth: 1 })
+                    .mip_levels(mip_sizes(map::TILE_PX).len() as u32)
+                    .array_layers(map::LAYERS)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST),
+                false,
+                vk::ImageViewType::TYPE_2D_ARRAY,
+                vk::ImageAspectFlags::COLOR,
+            )?;
+
             let shadow = gpu.image(
                 &vk::ImageCreateInfo::default()
                     .image_type(vk::ImageType::TYPE_2D)
@@ -812,8 +889,8 @@ impl Engine {
             let pool = d.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default().max_sets(n).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 8 * n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 3 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 9 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 5 * n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 3 * n },
                 ]),
                 None,
@@ -836,6 +913,7 @@ impl Engine {
                 let joints = gpu.buffer((MAX_JOINTS * size_of::<Affine>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let puffs = gpu.buffer((CAPACITY * 4) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let scars = gpu.buffer((MAX_SCARS * size_of::<Scar>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let marks = gpu.buffer((MAX_MARKS * size_of::<Mark>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let whole = |buffer: &Buffer| [vk::DescriptorBufferInfo { buffer: buffer.buffer, offset: 0, range: vk::WHOLE_SIZE }];
                 let image = |view: vk::ImageView, layout: vk::ImageLayout| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: layout }];
                 let sampler = |sampler: vk::Sampler| [vk::DescriptorImageInfo { sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
@@ -857,11 +935,14 @@ impl Engine {
                         write(12, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&particle_buffer)),
                         write(13, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&puffs)),
                         write(14, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&scars)),
+                        write(15, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&marks)),
+                        write(16, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(atlas.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
+                        write(17, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(map_tiles.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
                     ],
                     &[],
                 );
                 let fence = d.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)?;
-                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, order, bodies: placed, joints, puffs, scars, timed: false, spent: Vec::new() });
+                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, order, bodies: placed, joints, puffs, scars, marks, timed: false, spent: Vec::new() });
             }
 
             Ok(Self {
@@ -880,6 +961,8 @@ impl Engine {
                 strung,
                 sky,
                 overlay,
+                hud,
+                hud_marks: Vec::new(),
                 caster,
                 trees,
                 tree_caster,
@@ -906,9 +989,12 @@ impl Engine {
                 arena,
                 ground,
                 ground_sampler,
-                ground_ready: false,
+                atlas,
+                map_tiles,
+                map: None,
+                images_ready: false,
                 ground_free: (0..GROUND_LAYERS).rev().collect(),
-                uploads: Vec::new(),
+                uploads: vec![(Upload::Atlas, atlas_staging)],
                 shadow,
                 shadow_frame,
                 shadow_sampler,
@@ -1078,9 +1164,27 @@ impl Engine {
         unsafe {
             let staging = self.gpu.buffer(texels.len() as u64, vk::BufferUsageFlags::TRANSFER_SRC)?;
             std::ptr::copy_nonoverlapping(texels.as_ptr(), staging.mapped, texels.len());
-            self.uploads.push((layer, staging));
+            self.uploads.push((Upload::Ground(layer), staging));
         }
         Ok(layer)
+    }
+
+    /// Fills layer `layer` of the map's texture with a tile's `texels`, RGBA, `map::TILE_PX` square;
+    /// its smaller levels are made from them.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `texels` is not a tile's size or there is no such layer.
+    pub fn put_map(&mut self, layer: u32, texels: &[u8]) -> Result<()> {
+        ensure!(texels.len() == (map::TILE_PX * map::TILE_PX * 4) as usize && layer < map::LAYERS, "a map tile is {} bytes, in one of {} layers", map::TILE_PX * map::TILE_PX * 4, map::LAYERS);
+        let texels = crate::hud::levels(texels.to_vec(), map::TILE_PX, map::TILE_PX, mip_sizes(map::TILE_PX).len() as u32);
+        // SAFETY: the staging buffer is as long as the texels copied into it.
+        unsafe {
+            let staging = self.gpu.buffer(texels.len() as u64, vk::BufferUsageFlags::TRANSFER_SRC)?;
+            std::ptr::copy_nonoverlapping(texels.as_ptr(), staging.mapped, texels.len());
+            self.uploads.push((Upload::Map(layer), staging));
+        }
+        Ok(())
     }
 
     /// Gives a ground layer back, once no mesh in the scene reads it.
@@ -1207,6 +1311,12 @@ impl Engine {
         }
         let puffs = self.particle_order.len() as u32;
         self.stats.particles = puffs;
+        crate::hud::marks(scene.origin, moving.panels, &mut self.hud_marks);
+        // SAFETY: the slot's buffer holds `MAX_MARKS`, which `marks` writes no more than, and the GPU
+        // is done with it.
+        unsafe { std::ptr::copy_nonoverlapping(self.hud_marks.as_ptr(), self.frames[self.slot].marks.mapped.cast::<Mark>(), self.hud_marks.len()) };
+        let marks = self.hud_marks.len() as u32;
+        self.stats.marks = marks;
         let slot = &mut self.frames[self.slot];
         let d = &self.gpu.device;
         let first = STAMPS * self.slot as u32;
@@ -1217,16 +1327,16 @@ impl Engine {
             d.cmd_reset_query_pool(command, self.queries, first, STAMPS);
             d.cmd_write_timestamp(command, vk::PipelineStageFlags::TOP_OF_PIPE, self.queries, first);
 
-            // The ground layers handed over since the last frame.
+            // The textures' layers handed over since the last frame: the ground's, the map's and the atlas.
             let layers = |base: u32, count: u32| vk::ImageSubresourceRange { aspect_mask: vk::ImageAspectFlags::COLOR, base_mip_level: 0, level_count: vk::REMAINING_MIP_LEVELS, base_array_layer: base, layer_count: count };
-            let moved = |range: vk::ImageSubresourceRange, from: vk::ImageLayout, to: vk::ImageLayout| {
+            let moved = |image: vk::Image, range: vk::ImageSubresourceRange, from: vk::ImageLayout, to: vk::ImageLayout| {
                 let access = |layout: vk::ImageLayout| match layout {
                     vk::ImageLayout::TRANSFER_DST_OPTIMAL => vk::AccessFlags::TRANSFER_WRITE,
                     vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL => vk::AccessFlags::SHADER_READ,
                     _ => vk::AccessFlags::empty(),
                 };
                 vk::ImageMemoryBarrier::default()
-                    .image(self.ground.image)
+                    .image(image)
                     .subresource_range(range)
                     .old_layout(from)
                     .new_layout(to)
@@ -1236,9 +1346,10 @@ impl Engine {
                     .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             };
             let reads = vk::PipelineStageFlags::FRAGMENT_SHADER;
-            if !self.ground_ready {
-                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, reads, vk::DependencyFlags::empty(), &[], &[], &[moved(layers(0, GROUND_LAYERS), vk::ImageLayout::UNDEFINED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]);
-                self.ground_ready = true;
+            if !self.images_ready {
+                let fresh = |image: vk::Image, count: u32| moved(image, layers(0, count), vk::ImageLayout::UNDEFINED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, reads, vk::DependencyFlags::empty(), &[], &[], &[fresh(self.ground.image, GROUND_LAYERS), fresh(self.map_tiles.image, map::LAYERS), fresh(self.atlas.image, 1)]);
+                self.images_ready = true;
             }
             if let Some(staging) = self.day_staging.take() {
                 let whole = vk::ImageSubresourceRange { aspect_mask: vk::ImageAspectFlags::COLOR, base_mip_level: 0, level_count: 1, base_array_layer: 0, layer_count: 1 };
@@ -1261,23 +1372,30 @@ impl Engine {
                 d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TRANSFER, vk::PipelineStageFlags::VERTEX_SHADER | reads, vk::DependencyFlags::empty(), &[], &[], &[turned(vk::ImageLayout::TRANSFER_DST_OPTIMAL, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::AccessFlags::TRANSFER_WRITE, vk::AccessFlags::SHADER_READ)]);
                 slot.spent.push(staging);
             }
-            for (layer, staging) in self.uploads.drain(..) {
-                d.cmd_pipeline_barrier(command, reads, vk::PipelineStageFlags::TRANSFER, vk::DependencyFlags::empty(), &[], &[], &[moved(layers(layer, 1), vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::ImageLayout::TRANSFER_DST_OPTIMAL)]);
+            for (upload, staging) in self.uploads.drain(..) {
+                // Where the texels go, and each level's width and height, largest first.
+                let atlas = crate::hud::atlas();
+                let (image, layer, sizes): (vk::Image, u32, Vec<(u32, u32)>) = match upload {
+                    Upload::Ground(layer) => (self.ground.image, layer, mip_sizes(self.config.ground_side).into_iter().map(|side| (side, side)).collect()),
+                    Upload::Map(layer) => (self.map_tiles.image, layer, mip_sizes(map::TILE_PX).into_iter().map(|side| (side, side)).collect()),
+                    Upload::Atlas => (self.atlas.image, 0, (0..ATLAS_LEVELS).map(|level| (atlas.width >> level, atlas.height >> level)).collect()),
+                };
+                d.cmd_pipeline_barrier(command, reads, vk::PipelineStageFlags::TRANSFER, vk::DependencyFlags::empty(), &[], &[], &[moved(image, layers(layer, 1), vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::ImageLayout::TRANSFER_DST_OPTIMAL)]);
                 let mut offset = 0;
-                let regions: Vec<_> = mip_sizes(self.config.ground_side)
+                let regions: Vec<_> = sizes
                     .into_iter()
                     .enumerate()
-                    .map(|(level, side)| {
+                    .map(|(level, (width, height))| {
                         let region = vk::BufferImageCopy::default()
                             .buffer_offset(offset)
                             .image_subresource(vk::ImageSubresourceLayers { aspect_mask: vk::ImageAspectFlags::COLOR, mip_level: level as u32, base_array_layer: layer, layer_count: 1 })
-                            .image_extent(vk::Extent3D { width: side, height: side, depth: 1 });
-                        offset += u64::from(side * side * 4);
+                            .image_extent(vk::Extent3D { width, height, depth: 1 });
+                        offset += u64::from(width * height * 4);
                         region
                     })
                     .collect();
-                d.cmd_copy_buffer_to_image(command, staging.buffer, self.ground.image, vk::ImageLayout::TRANSFER_DST_OPTIMAL, &regions);
-                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TRANSFER, reads, vk::DependencyFlags::empty(), &[], &[], &[moved(layers(layer, 1), vk::ImageLayout::TRANSFER_DST_OPTIMAL, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]);
+                d.cmd_copy_buffer_to_image(command, staging.buffer, image, vk::ImageLayout::TRANSFER_DST_OPTIMAL, &regions);
+                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TRANSFER, reads, vk::DependencyFlags::empty(), &[], &[], &[moved(image, layers(layer, 1), vk::ImageLayout::TRANSFER_DST_OPTIMAL, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]);
                 slot.spent.push(staging);
             }
 
@@ -1349,6 +1467,11 @@ impl Engine {
             if puffs > 0 {
                 d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.particle_pipeline);
                 d.cmd_draw(command, 18, puffs, 0, 0);
+            }
+            // The panels, each line a box of two triangles it makes itself.
+            if marks > 0 {
+                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.hud);
+                d.cmd_draw(command, 6, marks, 0, 0);
             }
             if scene.overlay.shown() {
                 d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.overlay);
@@ -1430,6 +1553,10 @@ impl Engine {
         uniform.overlay = [over.hurt, over.blood, over.wash, over.ghost];
         uniform.overlay_marks = [over.marker, f32::from(u8::from(over.kill)), over.blocked, over.count.map_or(-1.0, f32::from)];
         uniform.arcs = std::array::from_fn(|pair| [over.arcs[pair * 2][0], over.arcs[pair * 2][1], over.arcs[pair * 2 + 1][0], over.arcs[pair * 2 + 1][1]]);
+        if let Some(map) = self.map {
+            uniform.map = [map.origin[0] as f32, map.origin[1] as f32, map.tile_metres as f32, map.ready as f32];
+            uniform.map_tiles = [map.centre[0] as f32, map.centre[1] as f32, 0.0, 0.0];
+        }
         (uniform, uniform.shadow)
     }
 
@@ -1681,7 +1808,7 @@ impl Engine {
             for slot in self.frames.drain(..) {
                 self.gpu.free_buffer(slot.order);
                 d.destroy_fence(slot.fence, None);
-                for buffer in [slot.uniform, slot.draws, slot.indirect, slot.bodies, slot.joints, slot.puffs, slot.scars].into_iter().chain(slot.spent) {
+                for buffer in [slot.uniform, slot.draws, slot.indirect, slot.bodies, slot.joints, slot.puffs, slot.scars, slot.marks].into_iter().chain(slot.spent) {
                     self.gpu.free_buffer(buffer);
                 }
             }
@@ -1691,7 +1818,7 @@ impl Engine {
             d.destroy_query_pool(self.queries, None);
             d.destroy_command_pool(self.commands, None);
             d.destroy_descriptor_pool(self.pool, None);
-            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.strung, self.sky, self.overlay, self.caster, self.trees, self.tree_caster, self.bodies, self.body_caster, self.figures, self.figure_caster, self.particle_pipeline] {
+            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.strung, self.sky, self.overlay, self.hud, self.caster, self.trees, self.tree_caster, self.bodies, self.body_caster, self.figures, self.figure_caster, self.particle_pipeline] {
                 d.destroy_pipeline(pipeline, None);
             }
             d.destroy_pipeline_layout(self.layout, None);
@@ -1705,6 +1832,8 @@ impl Engine {
             d.destroy_render_pass(self.eyes_pass, None);
             d.destroy_render_pass(self.shadow_pass, None);
             self.gpu.free_image(self.ground);
+            self.gpu.free_image(self.atlas);
+            self.gpu.free_image(self.map_tiles);
             self.gpu.free_image(self.shadow);
             self.gpu.free_image(self.day);
             self.gpu.free_buffer(self.tree_buffer);
