@@ -403,8 +403,8 @@ the view, and nothing in the forest view, at quality high on `umea`:
   ground's stones, marsh, craters, worn and asphalt code): not built. Those branches are on uniform
   material flags and stay coherent, and the ground, which takes most of the screen, needs all of them.
 - **A cached static shadow map:** not built. The whole shadow pass is 0.13 ms at this size. The far
-  shadow map (RENDERING.md, "Far shadows") is the cheap half of the idea: it is redrawn only every
-  fourth frame.
+  shadows (SUN-HORIZON.md) are the cheap half of the idea: a height map of what holds still, redrawn
+  once a second, and the sun's horizon over it, worked out only when the sun has turned.
 
 - **The multisampled depth, not stored.** The main pass stores its 4× depth so a pass can copy one
   sample out for the effects, the ink and the shafts. Discarding it and skipping the copy (the picture
@@ -429,6 +429,12 @@ the view, and nothing in the forest view, at quality high on `umea`:
 The far map's cost is its casters, not its texels: halving its size saved 0.03 ms and narrowing it to
 400 m saved 0.1 ms. The new filter (Castaño's, 9 taps) costs what the old 3×3 did; one tap instead
 saves 0.05 ms.
+
+The far map was later replaced by the sun's horizon over a height map ([SUN-HORIZON.md](SUN-HORIZON.md)),
+whose casters are drawn once a second rather than every fourth frame: far shadows went from 0.07 ms
+(forest) and 0.03 ms (vista) of a frame to 0.01 ms in both, with 0.3 to 0.4 ms on the frame the
+maps are made. Looking it up in every pixel, the near square's too, cost 0.09 and 0.11 ms, and was
+dropped.
 - **GPU culling into indirect draws, and Hi-Z occlusion:** not built. The renderer's CPU time is about
   0.3 ms, WebGPU has no multi-draw-indirect (each indirect draw is still a call), and the pre-pass
   already makes hidden tree pixels cheap.

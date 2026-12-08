@@ -70,10 +70,11 @@ const NOON = 0.5
  */
 const SHADOW_NEAR = { span: 100, depth: 200 }
 /**
- * With far shadows on, a coarser square this wide, centred ahead of the camera, carries the shadows on
- * past the near one, casters taken from this far either side of its centre along the sun.
+ * With far shadows on, the sun's horizon over the heights in a square this many metres to a side round
+ * the camera carries the shadows on past the near one (`docs/SUN-HORIZON.md`): past the tiles a preset
+ * loads (`loadRadius`). Its resolution is the quality preset's.
  */
-const SHADOW_FAR = { span: 600, depth: 400 }
+const SHADOW_FAR = { span: 1024 }
 
 /** Radians a scoped view swings per metre of camera shake: the zoomed view magnifies it, so a little goes a long way. */
 const SCOPE_SHAKE = 0.25
@@ -408,7 +409,6 @@ export class Scene {
     shadow.mapSize = this.currentPreset.shadowNear
     shadow.far = far
     shadow.farSpan = SHADOW_FAR.span
-    shadow.farDepth = SHADOW_FAR.depth
     shadow.farMapSize = this.currentPreset.shadowFar
   }
 

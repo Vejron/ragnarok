@@ -16,8 +16,8 @@ export class Sun {
 
 /**
  * The sun's shadow: a square of `span` metres around the sun's target, rendered from the sun, and, when
- * `far` is on, a second, coarser square ahead of the camera that carries the shadows on past the first.
- * Each fades out towards its edge, so neither ends in a line.
+ * `far` is on, the sun's horizon over the heights round the camera, which carries the shadows on past
+ * it. The square fades into the horizon's shadow towards its edge, and that fades to light at its own.
  */
 export class SunShadow {
   enabled = false
@@ -33,24 +33,25 @@ export class SunShadow {
   /**
    * How far the sun must turn before its shadows follow, radians. Between steps the map is drawn from
    * the same direction, so the edges hold still instead of re-rasterising every frame as the sun moves.
+   * 0 follows the sun every frame, so the shadows move with it smoothly; a step of 0.001 showed as a
+   * tick every half second.
    */
-  step = 0.001
-  /** Whether the far square is drawn. */
-  far = false
-  /** Texels along each side of the far map. */
-  farMapSize = 2048
-  /** The far square's side, metres. */
-  farSpan = 600
-  /** How far its casters may be from its centre along the sun's direction, metres. */
-  farDepth = 400
-  /** How far ahead of the camera the far square is centred, as a share of `farSpan`. */
-  farAhead = 0.35
+  step = 0
   /**
-   * Frames between redrawing the far map, which is kept in between, where it is, as it was. Its casters
-   * are far off and its texels wide, so a few frames' lag does not show, and drawing it every frame cost
-   * more than the near map.
+   * Whether shadows carry on past the near square, from the sun's horizon over the world's heights
+   * (`docs/SUN-HORIZON.md`): a top-down map of how high the casters that hold still stand, and from it,
+   * for each of its texels, how high a point must be there to see the sun.
    */
-  farEvery = 4
+  far = false
+  /** Texels along each side of the height map and the horizon map. */
+  farMapSize = 1024
+  /** The height map's side, metres, centred on the camera. */
+  farSpan = 1024
+  /**
+   * Frames between redrawing the height map, which is kept in between. It is drawn sooner when the camera
+   * has gone an eighth of `farSpan` from its centre. Casters that moved since it was last drawn are left out.
+   */
+  farEvery = 60
 }
 
 /** Sky light from above blending to bounce light from below, by how much a surface faces up. */

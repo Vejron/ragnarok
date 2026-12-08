@@ -268,8 +268,8 @@ The style is flat and bright, not physically based.
   shadow pass does not run the vertex shader, so an impostor casts its shadow from a solid
   (`DetailLevel.shadow`): the few-sided one (a 20-triangle crown) out to 160 m and a crude one (one
   crown, a 12-triangle hexagonal bipyramid, and one 6-sided cone) past it, where only the shadow
-  changes. The crude crown was an octahedron, whose shadow was a plain diamond. The far shadow map
-  takes every tree at the crude shape. A felled tree is a mesh of its
+  changes. The crude crown was an octahedron, whose shadow was a plain diamond. The far shadows' height
+  map takes every tree at the crude shape. A felled tree is a mesh of its
   own with a material that never fades. It is the engine's `InstancedMesh.levels`; rocks have it too
   (below).
 - **Rocks** (`rocks.ts`) are a few shapes a kind, carved from an icosphere by flat cuts and drawn
@@ -424,26 +424,26 @@ once the clock has synced; the editor never does, so it stays at noon.
   noon's per channel, white at noon and dark blue at midnight.
 
 The sun's shadow map is a square orthographic frustum centred on the camera's target. With far
-shadows on, a second, coarser map covers a wider square centred ahead of the camera (see "Far
-shadows" below). Both are kept still in two ways:
+shadows on, the sun's horizon over a wider square round the camera carries the shadows on past it
+(see "Far shadows" below). The map is kept still:
 
-- **Against moving.** Each map's centre is snapped to whole texels in the light's view, so the edges
+- **Against moving.** Its centre is snapped to whole texels in the light's view, so the edges
   do not crawl as the target moves.
-- **Against the sun turning.** The maps are drawn from a direction that follows the sun in steps of
-  `SunShadow.step` (0.001 rad, about a texel at the tip of a 20 m tree's shadow, a step every half
-  second or so). Drawn from the live direction, every edge re-rasterised every frame and shimmered as
-  the day went on. Lighting keeps the live direction; the two never differ by more than the step.
+- **Against the sun turning, if asked.** It can be drawn from a direction that follows the sun in
+  steps of `SunShadow.step` radians, so edges hold still between steps instead of re-rasterising every
+  frame. The game uses 0, following the sun every frame: at 0.001 rad the shadows moved in visible
+  ticks of two texels every half second, and the 3×3 filter softens what shimmer the edges show as
+  they move. Lighting keeps the live direction; the two never differ by more than the step.
 
 The lookup is moved along the surface normal to avoid acne, and filtered with Castaño's PCF: bilinear
 compare taps weighted so the kernel is a smooth tent with no holes, 4 taps over 3×3 texels for a
 blur radius up to 2 (classic light) and 9 over 5×5 past it (soft light). The old 3×3 filter spread its
 taps two texels apart for soft light, which left gaps, stepped the edges and made them crawl. One-tap
-materials (`sunShadowTap`) take one bilinear tap in each map. Transparent meshes cast no shadow; meshes
-outside a map's frustum are skipped by it, and the far map also skips lone meshes under 1.5 m of
-bounding radius and instances under the same (`FAR_CASTER_MIN_RADIUS`).
+materials (`sunShadowTap`) take one bilinear tap. Transparent meshes cast no shadow; meshes
+outside the map's frustum are skipped by it.
 
-Each map's shadow fades out over the outer 15% of its square and of its depth range. The near map
-fades into the far one, and the far one fades to light, so no shadow ends in a line.
+The map's shadow fades out over the outer 15% of its square and of its depth range, into the far
+shadows, which fade to light at their own edge, so no shadow ends in a line.
 
 ## Soft-lighting options
 
@@ -516,29 +516,25 @@ Things to know:
 
 ### Far shadows (`far`)
 
-Adds a second, coarser shadow map past the near one (`SHADOW_NEAR` / `SHADOW_FAR` in `scene.ts`,
-`SunShadow.far*` in the engine). The near map is always drawn:
+Carries the sun's shadow on past the near map, from the sun's horizon over the heights round the
+camera: a top-down map of how high the casters that hold still stand, and from it, for each of its
+texels, how high a point must stand there to see the sun and how far off what hides it is, which
+softens the shadow's edge with distance as a penumbra does. A height-field distance-field shadow:
+[SUN-HORIZON.md](SUN-HORIZON.md) has how it is made, read and what it costs.
 
-| | Near | Far |
-|---|---|---|
-| Square side | 100 m | 600 m |
-| Centred on | the camera's target | 35% of its side ahead of the camera, along the view |
-| Map size (high / medium / low) | 2048² / 2048² / 1024² | 2048² / 2048² / 1024² |
-| Texel size | ≈ 0.05 m | ≈ 0.3 m |
-| Caster range either side of its centre | 200 m | 400 m |
-| Casters | everything that casts | trees at their crudest shadow, nothing under 1.5 m |
-| Drawn | every frame | every 4th frame (`farEvery`), kept in between |
+| | |
+|---|---|
+| Square side | 1024 m (`SHADOW_FAR` in `scene.ts`), round the camera |
+| Maps (high / medium / low) | 1024² / 1024² / 512² (`shadowFar`) |
+| Casters | what has held still since the map was last drawn, trees at their crudest shadow, nothing under 1.5 m |
+| Height map drawn | every 60 frames (`farEvery`), or when the camera has gone 128 m |
+| Horizon worked out | when the height map is drawn, or the sun has turned 0.002 rad |
+| Looked up | past the near map's square only, four texels |
 
-The far map is centred on what the camera sees, not on what it follows. From a helicopter that is the
-ground ahead, which a map round the target missed (the ground under a craft 150 m up is about 120 m
-from it across the sun's view). Drawn every frame it cost more than the near map, most of that in
-vertices, not texels (a 1024² map saved 0.03 ms). Far casters lagging four frames does not show at
-that distance.
-
-Turning it on makes the far map on the next frame, so there can be a one-frame hitch. With it off the
-near map still fades out at its edge instead of ending in a line. The far option used to be one
-300 m map at 4096²; the two maps now cost about what that did, with twice the reach and a quarter of
-the memory (2 × 16 MB against 64 MB).
+It costs about 0.01 ms a frame on `vindeln` against 0.03 to 0.07 ms for the old far map (a 600 m
+square drawn from the sun at 2048², every fourth frame), and 0.3 to 0.4 ms on the frame its maps are
+made, once a second at most. It sees only the tops of things: what is under a bridge or an eave is not
+shaded by it, and thin things cast nothing, all of it 45 m or more off.
 
 ## The gunsight
 
@@ -661,8 +657,8 @@ frame, materials, pipelines, and GPU milliseconds per pass when the browser expo
   stretches. On high-resolution screens the cost is pixels, not draws: see
   [GPU-PERFORMANCE.md](GPU-PERFORMANCE.md) for the benchmark (`client/scripts/gpu-bench.mjs`), the
   multisampled image that no longer leaves the tile, and the trees' depth pre-pass.
-- The expensive options are far shadows (4096 map), pen hatching and ink (one full-screen depth read,
-  most of the output pass). Far shadows are off by default on touch devices.
+- The expensive options are pen hatching and ink (one full-screen depth read, most of the output
+  pass). Far shadows used to be one of them (a 4096 map); they are off by default on touch devices.
 - Everything here is a rendering concern only: none of it touches the simulation, so options can be
   changed at any time without affecting prediction or the server.
 

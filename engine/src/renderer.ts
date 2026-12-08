@@ -18,6 +18,7 @@ import { LightShafts, type ShaftLight } from './passes/shafts'
 import { EyeAdaptation } from './passes/exposure'
 import { LensFlarePass, type FlareLight } from './passes/flare'
 import { LampBeams } from './passes/beams'
+import { HorizonPass } from './passes/horizon'
 import { CLOUD_HEIGHT } from './materials/sky.wgsl'
 import { transmittance } from './scene/atmosphere'
 import { HudLayer, HudPass } from './hud/layer'
@@ -55,10 +56,18 @@ export interface MirrorPlane {
   slopeZ: number
 }
 /**
- * Casters smaller than this, metres of bounding radius, are left out of the far shadow map: its texels are
- * wide, and there they would cost draws and show as nothing.
+ * Casters smaller than this, metres of bounding radius, are left out of the far shadows' height map: what
+ * they shade is far off, and there they would cost draws and show as nothing.
  */
 const FAR_CASTER_MIN_RADIUS = 1.5
+/** How far over and under the camera the height map reaches, metres: anything a world holds. */
+const HEIGHT_REACH = 1500
+/**
+ * How far the sun must turn before the horizon is worked out again, radians: coarser than the shadow
+ * map's step (`SunShadow.step`), since the pass costs about 0.3 ms and the far shadows it moves are soft
+ * and far off. Every two seconds or so of the game's day.
+ */
+const HORIZON_STEP = 0.002
 /** The sunlight on a white cloud against the atmosphere's tinted radiance for a sun of illuminance 1. */
 const CLOUD_SUNLIGHT = 0.12
 /** The sun's angular radius as drawn (`SUN_RADIUS` in sky.wgsl), radians: how wide the flare's visibility taps spread. */
@@ -69,7 +78,7 @@ const PEN_NOISE = 64
 const MOON_SHAFTS = 0.3
 const HDR_FORMAT: GPUTextureFormat = 'rgba16float'
 const DEPTH_FORMAT: GPUTextureFormat = 'depth32float'
-/** The sun's shadow maps: 16 bits over a map's depth range (400 m near, 800 m far) are steps of 6 and 12 mm. */
+/** The sun's shadow map: 16 bits over its depth range (400 m) are steps of 6 mm. */
 const SHADOW_FORMAT: GPUTextureFormat = 'depth16unorm'
 
 /**
@@ -294,7 +303,8 @@ export class Renderer {
    */
   private readonly materialPipelines = new WeakMap<Material, (PickedPipeline | undefined)[]>()
   private readonly shadowPipelines: GPURenderPipeline[]
-  private readonly farShadowPipelines: GPURenderPipeline[]
+  /** Draws the far shadows' casters into the height map, looking straight down: by the material's side, as the shadow's. */
+  private readonly heightPipelines: GPURenderPipeline[]
   private readonly outputPipeline: GPURenderPipeline
   private readonly outputUniform: GPUBuffer
   private readonly linearSampler: GPUSampler
@@ -319,22 +329,26 @@ export class Renderer {
   private depthCopyGroup: GPUBindGroup | null = null
   private hdrTarget: GPUTexture | null = null
   private shadowMap: GPUTexture
-  /** The far shadow map; 1 texel while far shadows are off. */
-  private farShadowMap: GPUTexture
+  /** The far shadows' height map and the sun's horizon over it, 1 texel a side while far shadows are off. */
+  private readonly horizon: HorizonPass
   private readonly frustum = new Frustum()
   private readonly shadowFrustum = new Frustum()
   private readonly shadowMatrix = mat4.create()
-  private readonly farShadowFrustum = new Frustum()
-  private readonly farShadowMatrix = mat4.create()
+  private readonly heightFrustum = new Frustum()
+  private readonly heightMatrix = mat4.create()
   private readonly lightView = mat4.create()
   private readonly lightProjection = mat4.create()
   /** The unit vector toward the sun that the shadow maps are drawn from: the sun's, moved on in steps. */
   private readonly shadowDir = new Float64Array([0, 1, 0])
-  /** Whether shaded pixels look in the far shadow map, and whether it is redrawn this frame. */
+  /** Whether shaded pixels look in the horizon map, whether the height map is redrawn this frame, and whether the horizon is worked out again. */
   private farShadowsOn = false
-  private farShadowsDrawn = false
-  /** The frame the far map was last drawn in. */
-  private farDrawnAt = -Infinity
+  private heightsDrawn = false
+  private horizonStale = false
+  /** The frame the height map was last drawn in, and where its centre stood then (world x, z), the height of its depth 0 and its side (m). */
+  private heightsDrawnAt = -Infinity
+  private readonly heightsAt = new Float64Array(4)
+  /** The unit vector toward the sun the horizon was last worked out for. */
+  private readonly horizonDir = new Float64Array(3)
   private readonly stack: Node[] = []
   private readonly pool: DrawItem[] = []
   private poolUsed = 0
@@ -393,14 +407,14 @@ export class Renderer {
   private readonly reflected: DrawItem[] = []
   private readonly reflectionBatches: Batch[] = []
   private readonly casters: DrawItem[] = []
-  private readonly farCasters: DrawItem[] = []
+  private readonly heightCasters: DrawItem[] = []
   private readonly effects: Effect[] = []
   /** Bumped when the render targets are recreated, for effects holding views of them. */
   private targetsVersion = 0
   private readonly halfResolution: HalfResolution
   private readonly mainBatches: Batch[] = []
   private readonly shadowBatches: Batch[] = []
-  private readonly farShadowBatches: Batch[] = []
+  private readonly heightBatches: Batch[] = []
   private camX = 0
   private camY = 0
   private camZ = 0
@@ -463,7 +477,7 @@ export class Renderer {
     this.drawListBuffer = this.makeDrawListBuffer(this.drawList.length)
     this.comparisonSampler = device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' })
     this.shadowMap = this.makeShadowMap(1)
-    this.farShadowMap = this.makeShadowMap(1)
+    this.horizon = new HorizonPass(device)
 
     // Compute sees the scene group too: the sky panorama is worked out from the frame's sky.
     const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE
@@ -497,7 +511,7 @@ export class Renderer {
       entries: [
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
         { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
-        { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+        { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
       ],
     })
     this.mainLayout = device.createPipelineLayout({ bindGroupLayouts: [this.sceneLayout, this.lightingLayout, this.resources.texturesLayout] })
@@ -514,7 +528,16 @@ export class Renderer {
       }),
     )
     this.shadowPipelines = shadowPipelines('vs')
-    this.farShadowPipelines = shadowPipelines('vsFar')
+    // Seen from straight above, the highest surface is the nearest: depth \`less\` keeps it.
+    this.heightPipelines = (['back', 'none'] as GPUCullMode[]).map(() =>
+      device.createRenderPipeline({
+        label: 'heights',
+        layout: this.shadowLayout,
+        vertex: { module: this.shadowModule, entryPoint: 'vsHeight', buffers: [VERTEX_LAYOUT] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' },
+      }),
+    )
 
     if (this.sampleCount > 1) {
       const copy = device.createShaderModule({ label: 'depth copy', code: DEPTH_COPY_WGSL })
@@ -640,7 +663,7 @@ export class Renderer {
     this.camX = camera.matrixWorld[12]!
     this.camY = camera.matrixWorld[13]!
     this.camZ = camera.matrixWorld[14]!
-    if (!this.eye?.again) this.setupShadow(scene, camera)
+    if (!this.eye?.again) this.setupShadow(scene)
     this.setupReflection(camera)
 
     this.poolUsed = 0
@@ -653,7 +676,7 @@ export class Renderer {
     this.overlay.length = 0
     this.held.length = 0
     this.casters.length = 0
-    this.farCasters.length = 0
+    this.heightCasters.length = 0
     this.effects.length = 0
     this.resources.watchSeen = false
     this.collect(scene)
@@ -664,14 +687,14 @@ export class Renderer {
     this.overlay.sort(byOrderThenFarToNear)
     this.held.sort(byOrderThenFarToNear)
     this.casters.sort(byStateThenGeometry)
-    this.farCasters.sort(byStateThenGeometry)
+    this.heightCasters.sort(byStateThenGeometry)
     this.reflected.sort(byStateThenGeometry)
 
     this.drawCount = 0
     this.mainBatches.length = 0
     this.reflectionBatches.length = 0
     this.shadowBatches.length = 0
-    this.farShadowBatches.length = 0
+    this.heightBatches.length = 0
     this.writeBatches(this.prepass, this.mainBatches, true)
     this.writeBatches(this.opaque, this.mainBatches, true)
     this.translucentFrom = this.mainBatches.length
@@ -680,7 +703,7 @@ export class Renderer {
     this.overlayFrom = this.mainBatches.length
     this.writeBatches(this.overlay, this.mainBatches, false)
     this.writeBatches(this.casters, this.shadowBatches, true)
-    this.writeBatches(this.farCasters, this.farShadowBatches, true)
+    this.writeBatches(this.heightCasters, this.heightBatches, true)
     this.writeBatches(this.reflected, this.reflectionBatches, true)
 
     this.writeFrame(scene, camera)
@@ -762,7 +785,7 @@ export class Renderer {
     stats.instances = this.drawCount
     stats.records = this.objects.count
     stats.recordsWritten = this.objects.written
-    stats.pipelines = this.pipelines.length + this.shadowPipelines.length + this.farShadowPipelines.length + 1
+    stats.pipelines = this.pipelines.length + this.shadowPipelines.length + this.heightPipelines.length + 2
     stats.materials = this.materials.count
     stats.geometryBytes = this.arena.usedBytes
     stats.lights = this.lightGrid.count
@@ -816,7 +839,7 @@ export class Renderer {
     const layer: Layer = mesh.overlay ? 'overlay' : mesh.held ? 'held' : 'world'
     const casts = this.shadowsOn && mesh.castShadow && !material.transparent && layer === 'world'
     const inShadow = casts && (!mesh.frustumCulled || this.shadowFrustum.intersectsSphere(cx, cy, cz, radius))
-    const inFarShadow = casts && this.farShadowsDrawn && (!mesh.frustumCulled || this.farShadowFrustum.intersectsSphere(cx, cy, cz, radius))
+    const inHeights = casts && this.heightsDrawn && (!mesh.frustumCulled || this.heightFrustum.intersectsSphere(cx, cy, cz, radius)) && holdsStill(mesh)
     const dx = cx - this.camX, dy = cy - this.camY, dz = cz - this.camZ
     const distance2 = dx * dx + dy * dy + dz * dz
     // Only what rises above the mirror, is near and big enough to show, and falls in the mirrored view.
@@ -825,14 +848,14 @@ export class Renderer {
       mn[0]! * cx + mn[1]! * cy + mn[2]! * cz - this.mirrorOffset + radius > 0 && distance2 < this.reflectionRange * this.reflectionRange &&
       radius * radius > distance2 * (REFLECT_MIN_SIZE * REFLECT_MIN_SIZE) &&
       (!mesh.frustumCulled || this.reflectionFrustum.intersectsSphere(cx, cy, cz, radius))
-    if (!inView && !inShadow && !inFarShadow && !inReflection) return
+    if (!inView && !inShadow && !inHeights && !inReflection) return
     const bones =
       mesh instanceof SkinnedMesh ? this.bones.sync(mesh, this.frameNumber) + 1
       : mesh instanceof InstancedMesh && mesh.skin ? this.bones.syncSkin(mesh.skin, mesh.skin.count, this.frameNumber) + 1
       : 0
     const record = this.objects.sync(mesh, this.materials.sync(material), this.frameNumber, bones)
     if (mesh instanceof InstancedMesh && mesh.levels) {
-      return this.considerLevels(mesh, mesh.levels, slot, record, layer, inView, inShadow, inFarShadow, inReflection, Math.max(0, Math.sqrt(distance2) - radius), distance2)
+      return this.considerLevels(mesh, mesh.levels, slot, record, layer, inView, inShadow, inHeights, inReflection, Math.max(0, Math.sqrt(distance2) - radius), distance2)
     }
     const count = mesh instanceof InstancedMesh ? mesh.count : 1
     if (inView || inReflection) {
@@ -847,20 +870,20 @@ export class Renderer {
     }
     if (inShadow) this.casters.push(this.item(mesh, slot, record, count, material.side === 'front' ? 0 : 1, 0))
     // An instanced mesh's bounds are all of its instances, so only a lone mesh is judged by its size.
-    if (inFarShadow && (mesh instanceof InstancedMesh || radius >= FAR_CASTER_MIN_RADIUS)) {
-      this.farCasters.push(this.item(mesh, slot, record, count, material.side === 'front' ? 0 : 1, 0))
+    if (inHeights && (mesh instanceof InstancedMesh || radius >= FAR_CASTER_MIN_RADIUS)) {
+      this.heightCasters.push(this.item(mesh, slot, record, count, material.side === 'front' ? 0 : 1, 0))
     }
   }
 
   /**
    * An instanced mesh with levels of detail, already found to be in the view, the sun's or the
    * reflection's: each instance is tested on its own and listed under the level its distance picks.
-   * The far shadow map takes every instance in it at the coarsest level's shadow.
+   * The height map takes every instance in it at the coarsest level's shadow.
    * `nearest` is how close to the camera the mesh's bounds come, metres.
    */
   private considerLevels(
     mesh: InstancedMesh, levels: NonNullable<InstancedMesh['levels']>, slot: GeometrySlot, record: number, layer: Layer,
-    inView: boolean, inShadow: boolean, inFarShadow: boolean, inReflection: boolean, nearest: number, distance2: number,
+    inView: boolean, inShadow: boolean, inHeights: boolean, inReflection: boolean, nearest: number, distance2: number,
   ) {
     const material = mesh.material
     const last = levels.length
@@ -887,7 +910,7 @@ export class Renderer {
       // The mirror image is small and blurred by the water: all of the mesh at its coarsest.
       if (inReflection) this.reflected.push(this.item(mesh, slots[last]!, record, mesh.count, this.pipelineFor(material, layer, 3), group))
     }
-    if (!inView && !inShadow && !inFarShadow) return
+    if (!inView && !inShadow && !inHeights) return
     // All of it past the last change of level (and the fade into it): one draw of the whole mesh, with no instance looked at.
     const lastFade = last > 0 && levels[last - 1]!.fade ? FADE_MARGIN : 0
     if (last > 0 && levelAt(nearest * nearest, levels, this.detail) === last && nearest >= levels[last - 1]!.from * this.detail + lastFade) {
@@ -897,12 +920,12 @@ export class Renderer {
         this.place(item, material, layer)
       }
       if (inShadow) this.casters.push(this.item(mesh, shadowSlots[last]!, record, mesh.count, shadowPipeline, 0))
-      if (inFarShadow) this.farCasters.push(this.item(mesh, shadowSlots[last]!, record, mesh.count, shadowPipeline, 0))
+      if (inHeights) this.heightCasters.push(this.item(mesh, shadowSlots[last]!, record, mesh.count, shadowPipeline, 0))
       return
     }
     const count = mesh.count
     const spheres = instanceSpheres(mesh)
-    // Room for every instance in every level's list, for the view and then for the sun, and in the far map's one list.
+    // Room for every instance in every level's list, for the view and then for the sun, and in the height map's one list.
     const lists = last + 1
     const farList = lists * 2
     const first = this.reserve((farList + 1) * count)
@@ -927,7 +950,7 @@ export class Renderer {
       fadeTo2[i] = level.fade ? (level.from * this.detail + FADE_MARGIN) ** 2 : -1
       if (level.fade) fades = true
     }
-    const frustum = this.frustum, shadowFrustum = this.shadowFrustum, farShadowFrustum = this.farShadowFrustum
+    const frustum = this.frustum, shadowFrustum = this.shadowFrustum, heightFrustum = this.heightFrustum
     const culled = mesh.frustumCulled
     for (let i = 0; i < count; i++) {
       const o = i * 4
@@ -950,7 +973,7 @@ export class Renderer {
         const cast = lists + Math.max(level, shadowLevel)
         scratch[first + cast * count + counts[cast]!++] = i
       }
-      if (inFarShadow && r >= FAR_CASTER_MIN_RADIUS && (!culled || farShadowFrustum.intersectsSphere(x, y, z, r))) {
+      if (inHeights && r >= FAR_CASTER_MIN_RADIUS && (!culled || heightFrustum.intersectsSphere(x, y, z, r))) {
         scratch[first + farList * count + counts[farList]!++] = i
       }
     }
@@ -976,7 +999,7 @@ export class Renderer {
       const item = this.item(mesh, shadowSlots[last]!, record, far, shadowPipeline, 0)
       item.list = scratch
       item.listFirst = first + farList * count
-      this.farCasters.push(item)
+      this.heightCasters.push(item)
     }
   }
 
@@ -1164,11 +1187,12 @@ export class Renderer {
 
   // ---- uniforms and bind groups ----
 
-  private setupShadow(scene: Scene, camera: PerspectiveCamera) {
+  private setupShadow(scene: Scene) {
     const sun = scene.sun
     const shadow = sun.shadow
     this.shadowsOn = shadow.enabled
-    this.farShadowsDrawn = false
+    this.heightsDrawn = false
+    this.horizonStale = false
     if (!shadow.enabled) {
       this.farShadowsOn = false
       return
@@ -1178,15 +1202,12 @@ export class Renderer {
       this.shadowMap = this.makeShadowMap(shadow.mapSize)
       this.lightingGroup = null
     }
-    const farSize = shadow.far ? shadow.farMapSize : 1
-    if (this.farShadowMap.width !== farSize) {
-      this.farShadowMap.destroy()
-      this.farShadowMap = this.makeShadowMap(farSize)
+    if (this.horizon.resize(shadow.far ? shadow.farMapSize : 1)) {
       this.lightingGroup = null
-      this.farDrawnAt = -Infinity
+      this.heightsDrawnAt = -Infinity
     }
-    // A far map just turned on is drawn at once; otherwise every `farEvery` frames.
-    if (!this.farShadowsOn) this.farDrawnAt = -Infinity
+    // Far shadows just turned on draw their height map at once.
+    if (!this.farShadowsOn) this.heightsDrawnAt = -Infinity
     this.farShadowsOn = shadow.far
     let dx = sun.position.x - sun.target.x, dy = sun.position.y - sun.target.y, dz = sun.position.z - sun.target.z
     const len = Math.hypot(dx, dy, dz) || 1
@@ -1203,14 +1224,45 @@ export class Renderer {
     mat4.lookAt(this.lightView, sx, sy, sz, 0, 0, 0, Math.abs(sy) > 0.99 ? 1 : 0, Math.abs(sy) > 0.99 ? 0 : 1, 0)
     const t = sun.target
     this.fitShadow(this.shadowMatrix, this.shadowFrustum, t.x, t.y, t.z, shadow.span, shadow.mapSize, shadow.depth)
-    if (!shadow.far || this.frameNumber - this.farDrawnAt < shadow.farEvery) return
-    this.farShadowsDrawn = true
-    this.farDrawnAt = this.frameNumber
-    // The far map is centred ahead of the camera, on what it sees rather than on what it follows: from a
-    // helicopter that is the ground ahead, well away from the target.
-    const v = camera.view
-    const ahead = shadow.farSpan * shadow.farAhead
-    this.fitShadow(this.farShadowMatrix, this.farShadowFrustum, this.camX - v[2]! * ahead, this.camY - v[6]! * ahead, this.camZ - v[10]! * ahead, shadow.farSpan, shadow.farMapSize, shadow.farDepth)
+    if (!shadow.far) return
+    const h = this.horizonDir
+    if (h[0]! * sx + h[1]! * sy + h[2]! * sz < Math.cos(HORIZON_STEP)) {
+      h[0] = sx; h[1] = sy; h[2] = sz
+      this.horizonStale = true
+    }
+    const at = this.heightsAt
+    const strayed = Math.max(Math.abs(this.camX - at[0]!), Math.abs(this.camZ - at[1]!)) > shadow.farSpan / 8
+    if (!strayed && this.frameNumber - this.heightsDrawnAt < shadow.farEvery) return
+    this.heightsDrawn = true
+    this.horizonStale = true
+    h[0] = sx; h[1] = sy; h[2] = sz
+    this.heightsDrawnAt = this.frameNumber
+    // Centred on the camera, snapped to whole texels so the shadows' edges do not crawl as it moves.
+    const texel = shadow.farSpan / shadow.farMapSize
+    at[0] = Math.round(this.camX / texel) * texel
+    at[1] = Math.round(this.camZ / texel) * texel
+    at[2] = Math.round(this.camY) + HEIGHT_REACH
+    at[3] = shadow.farSpan
+    this.fitHeights(at[0]!, at[1]!, at[2]!, shadow.farSpan / 2)
+  }
+
+  /**
+   * The height map's projection: looking straight down on the square `half` metres either side of
+   * `(x, z)`, +x to the right and +z down the map, with depth 0 at the height `top` and 1 at
+   * `2 × HEIGHT_REACH` metres below it.
+   */
+  private fitHeights(x: number, z: number, top: number, half: number) {
+    const m = this.heightMatrix
+    const range = 2 * HEIGHT_REACH
+    m.fill(0)
+    m[0] = 1 / half
+    m[9] = -1 / half
+    m[6] = -1 / range
+    m[12] = -x / half
+    m[13] = z / half
+    m[14] = top / range
+    m[15] = 1
+    this.heightFrustum.setFromMatrix(m)
   }
 
   /** Fits a shadow map of `size` texels over `span` metres around `(x, y, z)`, `depth` metres either side of it along the sun, in the light's view. */
@@ -1272,9 +1324,11 @@ export class Renderer {
     f[84] = camera.near
     f[85] = camera.far
     f[87] = scene.ink?.hatch ?? 0
-    f.set(this.farShadowMatrix, 128)
-    f[144] = shadow.farSpan / shadow.farMapSize
-    f[145] = this.farShadowsOn ? 1 : 0
+    f.set(this.heightMatrix, 128)
+    f[144] = this.heightsAt[0]!
+    f[145] = this.heightsAt[1]!
+    f[146] = this.heightsAt[3]!
+    f[147] = this.farShadowsOn ? 1 : 0
     this.writeLights(scene, f)
     this.writeSky(scene, f)
     // Beside the point-light count: whether this is the mirror image's pass, which cuts away what lies
@@ -1414,7 +1468,7 @@ export class Renderer {
         entries: [
           { binding: 1, resource: this.shadowMap.createView() },
           { binding: 2, resource: this.comparisonSampler },
-          { binding: 3, resource: this.farShadowMap.createView() },
+          { binding: 3, resource: this.horizon.horizon.createView() },
         ],
       })
     }
@@ -1424,7 +1478,8 @@ export class Renderer {
 
   private shadowPass(encoder: GPUCommandEncoder) {
     this.drawShadowMap(encoder, 'shadow', this.shadowMap, this.shadowBatches, this.shadowPipelines)
-    if (this.farShadowsDrawn) this.drawShadowMap(encoder, 'far shadow', this.farShadowMap, this.farShadowBatches, this.farShadowPipelines)
+    if (this.heightsDrawn) this.drawShadowMap(encoder, 'heights', this.horizon.heights, this.heightBatches, this.heightPipelines)
+    if (this.horizonStale) this.horizon.encode(encoder, this.horizonDir, this.heightsAt[3]!, this.heightsAt[2]!, 2 * HEIGHT_REACH, this.timer.pass('horizon'))
   }
 
   private drawShadowMap(encoder: GPUCommandEncoder, label: string, map: GPUTexture, batches: Batch[], pipelines: GPURenderPipeline[]) {
@@ -1819,8 +1874,22 @@ export class Renderer {
     this.adaptation.destroy()
     this.flare.destroy()
     this.beams.destroy()
+    this.horizon.destroy()
     this.device.destroy()
   }
+}
+
+/**
+ * Whether `mesh` has held still since the height map was last drawn with it in reach: neither it nor (if
+ * instanced) its instances changed. A mesh met for the first time counts as still, so a tile that has just
+ * come in casts at once. Notes what it is now, for the next time.
+ */
+function holdsStill(mesh: Mesh): boolean {
+  const version = mesh instanceof InstancedMesh ? mesh.version : 0
+  const still = mesh.heightsWorld === -1 || (mesh.heightsWorld === mesh.worldVersion && mesh.heightsVersion === version)
+  mesh.heightsWorld = mesh.worldVersion
+  mesh.heightsVersion = version
+  return still
 }
 
 function smoothstep(edge0: number, edge1: number, x: number) {

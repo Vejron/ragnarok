@@ -29,6 +29,12 @@ export class Mesh extends Node {
    * dents, scorches and holes it where the slot's scars are. Not for instanced or skinned meshes.
    */
   scars = 0
+  /**
+   * @internal its `worldVersion`, and an instanced mesh's `version`, when the far shadows' height map was
+   * last drawn with it in reach: a mesh that changed since moves, and is left out of the map.
+   */
+  heightsWorld = -1
+  heightsVersion = -1
 
   constructor(public geometry: Geometry, public material: Material) {
     super()

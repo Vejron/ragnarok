@@ -49,10 +49,11 @@ struct Frame {
   heightFog: vec4f,
   // How wet the world is from rain (0 to 1), how much of a rainbow shows (0 to 1), a lightning flash's brightness, unused.
   weather: vec4f,
-  // The far shadow map's light view and projection: the coarse square past the near one.
-  farShadowMatrix: mat4x4f,
-  // The far map's texel size (m), whether it is drawn (0 or 1), unused, unused.
-  farShadow: vec4f,
+  // The height map's projection, looking straight down: x and y across the square round the camera, depth
+  // (top − height) / range, top and range the horizon pass's (passes/horizon.ts).
+  heightMatrix: mat4x4f,
+  // The horizon map's centre (world x, z) and side (m), and whether shadows carry on past the near map in it (0 or 1).
+  horizon: vec4f,
   // The mirror image's pass cuts away what lies under the water's plane: the plane's unit normal, and
   // how far along it from the origin the cut lies (m). All zero in other passes.
   mirror: vec4f,

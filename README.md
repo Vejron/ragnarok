@@ -10,6 +10,7 @@ The docs are in [docs/](docs/).
 - [NETWORKING.md](docs/NETWORKING.md): wire protocol
 - [ACCOUNTS.md](docs/ACCOUNTS.md): signing in with Google on the settings page, which is never needed to play, and the statistics kept for those who do: kills by what was killed, the vehicles destroyed by kind and deaths, counted from what the server already knows and written down away from the game loop
 - [RENDERING.md](docs/RENDERING.md): the client renderer: materials, light, effects, contact shadows, ink, far shadows
+- [SUN-HORIZON.md](docs/SUN-HORIZON.md): far shadows from the sun's horizon over a height map of what holds still, a height-field distance-field shadow with edges that soften with distance, in place of a second shadow map
 - [GPU-PERFORMANCE.md](docs/GPU-PERFORMANCE.md): the GPU's cost on Retina screens: a benchmark, the multisampled image kept in the tile, a depth pre-pass for tree impostors, a lower pixel ratio with sharpening, a sky panorama for the water to mirror, and solid trees further out with impostors that look like them
 - [ATMOSPHERE.md](docs/ATMOSPHERE.md): the sky: a physical atmosphere with sunsets, the sun, a moon with phases, stars, drifting clouds and their shadows, sky-coloured fog and dawn mist, god rays, lens flare, eye adaptation and grading by the hour, lamp beams in the night air, and weather from the server's clock: rain, wet ground and puddles, lightning and rainbows
 - [engine/README.md](engine/README.md): the WebGPU render engine the client draws with, a package of its own
