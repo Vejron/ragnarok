@@ -1,6 +1,6 @@
-import { Fog, Geometry, Material, Mesh, ParticleSystem, Ramp, Ribbons, Scene } from '../../src'
+import { Fog, Geometry, Material, Mesh, ParticleSystem, Ribbons, Scene } from '../../src'
 import { orbit, setup, statsOverlay } from '../common'
-import { CEL_BANDS, SKY } from '../shared/layout'
+import { SKY } from '../shared/layout'
 import { Shots } from '../shared/shots'
 
 // GPU particles: explosions modelled on the game's (fireball, white core, sparks that bounce on the
@@ -44,7 +44,7 @@ for (let j = 0; j < side - 1; j++) {
 }
 const terrain = new Geometry({ positions, indices })
 terrain.computeNormals()
-const ground = new Mesh(terrain, new Material({ color: 0x7fa65a, ramp: new Ramp(new Uint8Array(CEL_BANDS)) }))
+const ground = new Mesh(terrain, new Material({ color: 0x7fa65a }))
 ground.receiveShadow = true
 scene.add(ground)
 

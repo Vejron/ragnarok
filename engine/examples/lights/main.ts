@@ -1,6 +1,6 @@
-import { boxGeometry, Color, cylinderGeometry, Fog, Material, Mesh, planeGeometry, Ramp, Scene, sphereGeometry } from '../../src'
+import { boxGeometry, Color, cylinderGeometry, Fog, Material, Mesh, planeGeometry, Scene, sphereGeometry } from '../../src'
 import { orbit, setup, statsOverlay } from '../common'
-import { CEL_BANDS, GROUND, layout } from '../shared/layout'
+import { GROUND, layout } from '../shared/layout'
 
 // Night over a stand-in for the game's world, lit by many point lights drifting about and cars driving
 // in circles with headlights (spot lights), all binned into the renderer's light grid. `?n=` sets the
@@ -22,11 +22,10 @@ scene.sun.intensity = 0.25
 scene.sun.position.set(-60, 80, 40)
 scene.toneMapping = 'neutral'
 
-const cel = new Ramp(new Uint8Array(CEL_BANDS))
-scene.add(new Mesh(planeGeometry(600, 600), new Material({ color: GROUND, ramp: cel })))
+scene.add(new Mesh(planeGeometry(600, 600), new Material({ color: GROUND })))
 const shapes = [boxGeometry(1, 1, 1), sphereGeometry(0.6, 16, 12), cylinderGeometry(0.4, 0.5, 1.4, 16)]
 for (const prop of layout(Number(params.get('props') ?? 800)).props) {
-  const mesh = new Mesh(shapes[prop.shape]!, new Material({ color: new Color(...prop.color), ramp: cel }))
+  const mesh = new Mesh(shapes[prop.shape]!, new Material({ color: new Color(...prop.color) }))
   mesh.position.set(...prop.position)
   mesh.scale.set(...prop.scale)
   mesh.quaternion.setFromAxisAngle(0, 1, 0, prop.yaw)
@@ -44,7 +43,7 @@ const cars = Array.from({ length: Number(params.get('cars') ?? 16) }, () => ({
   x: (random() - 0.5) * 240, z: (random() - 0.5) * 240, turn: 15 + random() * 30, speed: (0.3 + random() * 0.4) * (random() < 0.5 ? -1 : 1), phase: random() * 6.28,
 }))
 const body = boxGeometry(1.8, 1, 4)
-const paint = new Material({ color: 0xc03030, ramp: cel })
+const paint = new Material({ color: 0xc03030 })
 const carMeshes = cars.map(() => new Mesh(body, paint))
 scene.add(...carMeshes)
 const lamp = sphereGeometry(0.3, 8, 6)

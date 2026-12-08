@@ -1,5 +1,5 @@
 import { Group, Mesh, boxGeometry, cylinderGeometry } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { ITEM_PUTTER } from '@/sim/items'
 
 /**
@@ -18,8 +18,8 @@ function make() {
     grip: cylinderGeometry(0.016, 0.014, 0.25, 6),
     driver: boxGeometry(0.11, 0.06, 0.09),
     putter: boxGeometry(0.11, 0.03, 0.03),
-    steel: toonMaterial({ color: 0xc8ccd0 }),
-    black: toonMaterial({ color: 0x1c1c1e }),
+    steel: litMaterial({ color: 0xc8ccd0 }),
+    black: litMaterial({ color: 0x1c1c1e }),
   }
 }
 

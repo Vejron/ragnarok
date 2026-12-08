@@ -3,7 +3,7 @@ import { CELL, keyedFaces } from '@/sim/carve'
 import { CHUNK, MATERIALS, MATERIAL_BRICK, cubeCentre, type Construct, type Cube, type Pos } from '@/sim/construct'
 import { PLAYER_COLORS } from '@/profile'
 import type { Effects } from './effects'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { flatGeometry } from './world'
 
 /**
@@ -14,7 +14,7 @@ import { flatGeometry } from './world'
  */
 
 /** Every chunk shares this; each vertex carries its builder's colour. */
-const material = toonMaterial({ vertexColors: true })
+const material = litMaterial({ vertexColors: true })
 /** The ghost: see-through, so what is behind it still shows. */
 const ghostMaterial: Material = new Material({ color: 0xffffff, lit: false, blend: 'alpha', opacity: 0.35, depthWrite: false })
 /** The ghost where a cube would be refused: nothing to rest on, or something in the way. */

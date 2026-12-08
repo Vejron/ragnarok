@@ -41,7 +41,7 @@ const VERTEX_SCAR_BUFFERS = 9
 type Layer = 'world' | 'held' | 'overlay'
 
 /** Floats in the frame uniform block. Matches `Frame` in common.wgsl. */
-const FRAME_FLOATS = 152
+const FRAME_FLOATS = 156
 
 /**
  * The plane the water mirrors the scene in: `y` metres high at `(x, z)`, rising `slopeX` metres a metre
@@ -484,6 +484,8 @@ export class Renderer {
         { binding: 12, visibility: fragment, sampler: { type: 'filtering' } },
         // The vertex stage reads it only where the device allows it a ninth storage buffer (particles bind two of their own).
         { binding: 13, visibility: this.vertexScars ? GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT : GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+        // The cloud field the sky pass works out from the cloud map: the clouds as they are this moment.
+        { binding: 14, visibility: fragment, texture: { sampleType: 'float' } },
       ],
     })
     this.sky = new SkyPass(device, this.sceneLayout, this.sampleCount, HDR_FORMAT, DEPTH_FORMAT)
@@ -491,7 +493,6 @@ export class Renderer {
     this.lightingLayout = device.createBindGroupLayout({
       label: 'lighting',
       entries: [
-        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
         { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
         { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
@@ -1301,6 +1302,7 @@ export class Renderer {
     const sky = scene.sky
     if (!sky) {
       f.fill(0, 96, 128)
+      f.fill(0, 152, 156)
       return
     }
     const s = sky.sunDir
@@ -1346,6 +1348,10 @@ export class Renderer {
     f[124] = sky.wetness
     f[125] = sky.rainbow
     f[126] = sky.flash
+    f[152] = sky.cirrusDrift[0]
+    f[153] = sky.cirrusDrift[1]
+    f[154] = sky.windDir[0]
+    f[155] = sky.windDir[1]
   }
 
   /** Bins the scene's lights into the light grid around the camera, for every view drawn this frame. */
@@ -1386,6 +1392,7 @@ export class Renderer {
         { binding: 11, resource: this.sky.skySampler },
         { binding: 12, resource: this.sky.cloudSampler },
         { binding: 13, resource: { buffer: this.scars.list } },
+        { binding: 14, resource: this.sky.cloudFieldView },
       ],
     })
   }
@@ -1402,7 +1409,6 @@ export class Renderer {
         label: 'lighting',
         layout: this.lightingLayout,
         entries: [
-          { binding: 0, resource: this.materials.ramps.createView() },
           { binding: 1, resource: this.shadowMap.createView() },
           { binding: 2, resource: this.comparisonSampler },
           { binding: 3, resource: this.farShadowMap.createView() },

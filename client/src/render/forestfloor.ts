@@ -348,7 +348,7 @@ export function addStone(out: FloorBuilder, moss: number, x: number, y: number, 
  * `fade.z` metres only those ranked under (fade.z / d)² show, and from `fade.x` to `fade.y` the last of
  * them go. What is left sways in the wind by its colour's alpha, more the higher over its root.
  *
- * Lit as the terrain is (its ramp, its shadows, one tap), by the normal each vertex carries: the
+ * Lit as the terrain is (its share of the sun, its shadows, one tap), by the normal each vertex carries: the
  * ground's own under a plant, so it sits in the floor's light, and the wood's or the stone's own.
  */
 const FLOOR_VERTEX_WGSL = /* wgsl */ `

@@ -4,14 +4,14 @@ import { PART_HEAD, PART_TORSO } from '@/net/codec'
 import { spatterCar } from '@/render/carblood'
 import { Gore } from '@/render/gore'
 import { HullMarks } from '@/render/hullmarks'
-import { toonMaterial } from '@/render/toon'
+import { litMaterial } from '@/render/lit'
 
 afterEach(() => vi.restoreAllMocks())
 
 /** A pane `z` metres along +z from the origin, square to it, 4 m across. */
 function pane(z: number, name: string) {
   const positions = new Float32Array([-2, -2, z, 2, -2, z, 2, 2, z, -2, -2, z, 2, 2, z, -2, 2, z])
-  return new Mesh(new Geometry({ positions }), toonMaterial({ name }))
+  return new Mesh(new Geometry({ positions }), litMaterial({ name }))
 }
 
 describe('a soldier shot in a car', () => {

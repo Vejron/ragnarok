@@ -3,9 +3,9 @@ import type { Turret } from '@/entities/units'
 import { POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_YAW_CENTRE, POLICE_HELI_LAMP } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 import { LightBar, type Flasher } from './lightbar'
-import { parseToonModel } from './models'
+import { parseModel } from './models'
 import { RotorModel, type RotorLook } from './rotor'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 export const POLICE_HELI_MODEL_URL = assetUrl('models/police_heli.glb')
 
@@ -26,9 +26,9 @@ let asset: Node | null = null
  * share. They all wear the one livery, so there is no paint to replace.
  */
 export async function parsePoliceHeliModel(data: ArrayBuffer) {
-  asset = parseToonModel(data, (source) => {
+  asset = parseModel(data, (source) => {
     if (source.name !== 'glass') return null
-    return toonMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
+    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
   }, { merge: true })
 }
 

@@ -798,10 +798,9 @@ const LEAF_SHIVER = 0.03
 const NEAR_FADE = 2.5
 
 /**
- * The foliage's own shader: the cel look of the standard one (four bands, sun and hemisphere, the band
- * edges softened), and on leaves more between light and shade, a cool shadow side and a warm lit one, and
- * the sun showing through a crown's edges from behind it. Then a 4×4
- * ordered dither that removes pixels within `NEAR_FADE` of the camera and fades a tree from its solid to
+ * The foliage's own shader: lit as the standard one is (`sunShare` of the sun, and the hemisphere),
+ * and on leaves more between light and shade, a cool shadow side and a warm lit one, and the sun
+ * showing through a crown's edges from behind it. Then a 4×4 ordered dither that removes pixels within `NEAR_FADE` of the camera and fades a tree from its solid to
  * its impostor. It is a material of its own so the shared mesh shader, and every other material, stays
  * as it was. Trees take no shadow.
  *
@@ -820,12 +819,9 @@ const NEAR_FADE = 2.5
  * millisecond in a forest, as it stops the GPU skipping hidden pixels.
  */
 const FOLIAGE_WGSL = /* wgsl */ `
-const BANDS_AT = array<f32, 4>(0.376, 0.588, 0.804, 1.0);
-// The share of each light band over which it blends into the next.
-const BAND_SOFT = 0.3;
 // How strongly sunlight from behind shows through a crown's edges, as a share of the sun's light.
 const THROUGH = 0.45;
-// The power the light bands are raised to on leaves, for more between a crown's lit and shaded sides.
+// The power the sun's share is raised to on leaves, for more between a crown's lit and shaded sides.
 const LEAF_CONTRAST = 1.8;
 // Ridges round a trunk of furrowed bark, and the plates they break into a metre up it.
 const BARK_RIDGES = 9.0;
@@ -848,7 +844,7 @@ fn cellHash(p: vec2f) -> f32 {
 /**
  * Bark drawn over \`color\` at \`around\` (0 to 1 round its tube, \`barkTube\`) and \`up\` (metres up the tree
  * from its foot), for bark \`kind\` (\`BARK_FURROWED\` or \`BARK_BIRCH\`), fading out \`far\` metres from the eye.
- * Hard-edged, as the cel bands are. The colour is linear, so a mark meant to read as dark is mixed nearly
+ * Hard-edged. The colour is linear, so a mark meant to read as dark is mixed nearly
  * all the way to black.
  *
  * Furrowed bark is ridges up the trunk, wandering side to side and broken across into plates of their
@@ -1119,13 +1115,8 @@ fn surface(given: Surface) -> vec4f {
   if (PREPASS == 1u) {
     return vec4f(0.0);
   }
-  // The four cel bands, each edge softened over the last \`BAND_SOFT\` of its band, so a crown's clumps
-  // read as soft painted balls rather than hard facets.
-  let wrap = clamp(dot(s.normal, frame.sunDir.xyz) * 0.5 + 0.5, 0.0, 0.999);
-  let at = wrap * 4.0;
-  let band = u32(at);
-  var bands = BANDS_AT;
-  let sun = mix(bands[band], bands[min(band + 1u, 3u)], smoothstep(1.0 - BAND_SOFT, 1.0, fract(at)));
+  let wrap = clamp(dot(s.normal, frame.sunDir.xyz) * 0.5 + 0.5, 0.0, 1.0);
+  let sun = sunShare(wrap);
   let hemi = mix(frame.hemiGround.rgb, frame.hemiSky.rgb, 0.5 * s.normal.y + 0.5);
   if (!impostor && s.custom.w < -0.5) {
     s.color = vec4f(bark(s.color.rgb, given.uv.x, s.extra[0].y, s.custom.w, distance(s.world, frame.cameraPos.xyz)), s.color.a);
@@ -1140,9 +1131,9 @@ fn surface(given: Surface) -> vec4f {
   let behind = pow(max(dot(-view, frame.sunDir.xyz), 0.0), 3.0);
   let edge = 1.0 - max(dot(s.normal, view), 0.0);
   let through = behind * (0.35 + 0.65 * edge) * THROUGH;
-  // Leaves take the bands with more between light and shade: a crown's lit side bright, its far side deep.
-  let banded = mix(sun, pow(sun, LEAF_CONTRAST), leaf);
-  let lit = frame.sunColor.rgb * (banded + through * leaf) + hemi + pointLight(s.world, s.normal);
+  // Leaves take the light with more between light and shade: a crown's lit side bright, its far side deep.
+  let shaded = mix(sun, pow(sun, LEAF_CONTRAST), leaf);
+  let lit = frame.sunColor.rgb * (shaded + through * leaf) + hemi + pointLight(s.world, s.normal);
   return vec4f(albedo * mix(vec3f(1.0), tint, leaf) / PI * lit, s.color.a);
 }
 `

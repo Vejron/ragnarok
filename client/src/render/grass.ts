@@ -528,8 +528,8 @@ fn displace(world: vec3f, custom: vec4f, color: vec4f) -> vec3f {
 `
 
 /**
- * Lit as the terrain under it is (by the ground's normal at the root, with the terrain's own
- * eight-band ramp, and in its shadows), so the root melts into the ground and only the colour
+ * Lit as the terrain under it is (by the ground's normal at the root, with the ground's
+ * share of the sun, and in its shadows), so the root melts into the ground and only the colour
  * toward the tip tells a blade from the earth.
  */
 const GRASS_WGSL = /* wgsl */ `

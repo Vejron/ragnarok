@@ -6,19 +6,9 @@ let nextId = 1
 export type Blend = 'opaque' | 'alpha' | 'additive'
 export type Side = 'front' | 'back' | 'double'
 
-/**
- * A lighting ramp for toon shading: the brightness of each band, 0..255, from the side facing away from
- * the sun to the side facing it. Share one instance between materials; each distinct ramp takes a row
- * of the renderer's ramp texture.
- */
-export class Ramp {
-  readonly id = nextId++
-  constructor(readonly bands: Uint8Array) {}
-}
-
 export interface MaterialParams {
   name?: string
-  /** Toon-lit by the sun and hemisphere, or plain colour. */
+  /** Lit by the sun and hemisphere, or plain colour. */
   lit?: boolean
   color?: Color | number
   opacity?: number
@@ -78,16 +68,20 @@ export interface MaterialParams {
    */
   glow?: boolean
   /**
-   * A toon rim light, 0 for none to 1: a hard band of the sky's and sun's light round the outline,
+   * A rim light, 0 for none to 1: a hard band of the sky's and sun's light round the outline,
    * where the surface turns away from the eye, so a figure stands out from what is behind it.
    */
   rim?: number
   /**
-   * A toon highlight, 0 for none to 1: one hard-edged spot of sunlight where the surface mirrors the
+   * A highlight, 0 for none to 1: one hard-edged spot of sunlight where the surface mirrors the
    * sun toward the eye, as on paint, glass or a helmet. Only where the sun is not shadowed.
    */
   gloss?: number
-  ramp?: Ramp | null
+  /**
+   * Lit as the ground is: deeper in shade where it turns from the sun, so slopes read as hills. For the
+   * terrain and what lies on it (`groundLight` in the client lights grass and water the same way).
+   */
+  terrain?: boolean
   blend?: Blend
   side?: Side
   depthTest?: boolean
@@ -127,7 +121,7 @@ export class Material {
   glow: boolean
   rim: number
   gloss: number
-  ramp: Ramp | null
+  terrain: boolean
   blend: Blend
   side: Side
   depthTest: boolean
@@ -163,7 +157,7 @@ export class Material {
     this.glow = params.glow ?? false
     this.rim = params.rim ?? 0
     this.gloss = params.gloss ?? 0
-    this.ramp = params.ramp ?? null
+    this.terrain = params.terrain ?? false
     this.blend = params.blend ?? 'opaque'
     this.side = params.side ?? 'front'
     this.depthTest = params.depthTest ?? true
@@ -203,7 +197,7 @@ export class Material {
       glow: this.glow,
       rim: this.rim,
       gloss: this.gloss,
-      ramp: this.ramp,
+      terrain: this.terrain,
       blend: this.blend,
       side: this.side,
       depthTest: this.depthTest,
@@ -235,7 +229,7 @@ function toColor(c: Color | number): Color {
 /** A uniform value of a ShaderMaterial: a number is an f32, a Color a vec3f, an array of 2 to 4 numbers a vecNf. */
 export type UniformValue = number | Color | [number, number] | [number, number, number] | [number, number, number, number]
 
-export interface ShaderMaterialParams extends Omit<MaterialParams, 'lit' | 'map' | 'normalMap' | 'ramp'> {
+export interface ShaderMaterialParams extends Omit<MaterialParams, 'lit' | 'map' | 'normalMap' | 'terrain'> {
   /**
    * WGSL defining `fn surface(s: Surface) -> vec4f`, the fragment's linear colour and alpha before fog.
    * `Surface` has `world`, `normal` (unit, facing the viewer), `color` (material colour × tint × vertex

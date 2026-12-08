@@ -1,6 +1,6 @@
 import { Geometry, Group, Material, Mesh, Quaternion, Vector3, boxGeometry, cylinderGeometry, sphereGeometry } from '@ragnarok/engine'
 import type { VehicleModel } from './car'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { SHIP_BOW, SHIP_BULWARK_HEIGHT, SHIP_BULWARK_THICK, SHIP_DECK_Y, SHIP_GUN_HALF_EXTENTS, SHIP_GUN_PIVOT, SHIP_GUN_Z, SHIP_HALF_EXTENTS, SHIP_HELM, SHIP_MAST_HEIGHT, SHIP_MAST_RADIUS, SHIP_MAST_Z } from '@/sim/consts'
 import { boom, pointOfSail } from '@/sim/wind'
 
@@ -170,12 +170,12 @@ const ease = (from: number, to: number, rate: number) => from + (to - from) * Ma
  */
 export class ShipModel implements VehicleModel {
   readonly root = new Group()
-  private readonly hull = toonMaterial({ vertexColors: true })
-  private readonly wood = toonMaterial({ color: SPAR })
-  private readonly canvas = toonMaterial({ color: CANVAS, side: 'double' })
-  private readonly black = toonMaterial({ color: 0x141414, side: 'double' })
-  private readonly bone = toonMaterial({ color: 0xf2efe6 })
-  private readonly rope = toonMaterial({ color: ROPE })
+  private readonly hull = litMaterial({ vertexColors: true })
+  private readonly wood = litMaterial({ color: SPAR })
+  private readonly canvas = litMaterial({ color: CANVAS, side: 'double' })
+  private readonly black = litMaterial({ color: 0x141414, side: 'double' })
+  private readonly bone = litMaterial({ color: 0xf2efe6 })
+  private readonly rope = litMaterial({ color: ROPE })
   private readonly lamp = new Material({ color: 0xffcf6a, emissive: 0xffb340, lit: false })
   private readonly yard = new Group()
   private readonly sail = cloth(SAIL_COLUMNS, SAIL_ROWS)

@@ -1,8 +1,8 @@
 import { Vector3, type Node } from '@ragnarok/engine'
 import { AIR_AMBULANCE_LAMP } from '@/sim/consts'
-import { parseToonModel } from './models'
+import { parseModel } from './models'
 import { RotorModel, type RotorLook } from './rotor'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { assetUrl } from '@/assets'
 
 export const AIR_AMBULANCE_MODEL_URL = assetUrl('models/air_ambulance.glb')
@@ -25,9 +25,9 @@ let asset: Node | null = null
  * `AirAmbulanceModel` to share. They all wear the one livery, so there is no paint to replace.
  */
 export async function parseAirAmbulanceModel(data: ArrayBuffer) {
-  asset = parseToonModel(data, (source) => {
+  asset = parseModel(data, (source) => {
     if (source.name !== 'glass') return null
-    return toonMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
+    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
   }, { merge: true })
 }
 

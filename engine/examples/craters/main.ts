@@ -1,4 +1,4 @@
-import { CRATER_FADE, type CraterStrike, Material, Mesh, planeGeometry, Ramp, Scene, Texture } from '../../src'
+import { CRATER_FADE, type CraterStrike, Material, Mesh, planeGeometry, Scene, Texture } from '../../src'
 import { orbit, setup, statsOverlay } from '../common'
 import { SKY } from '../shared/layout'
 
@@ -16,8 +16,6 @@ scene.sun.position.set(70, params.has('low') ? 18 : 80, 55)
 scene.sun.shadow.enabled = true
 scene.sun.shadow.span = 120
 scene.toneMapping = 'neutral'
-// The game's terrain ramp (client/src/render/groundlight.ts).
-const terrain = new Ramp(new Uint8Array([90, 100, 115, 140, 180, 208, 235, 255]))
 
 const cover = document.createElement('canvas')
 cover.width = cover.height = 256
@@ -31,7 +29,7 @@ for (let i = 0; i < 400; i++) {
 g.fillStyle = '#8a8478'
 g.fillRect(0, 150, 256, 14)
 // `?plain` draws the ground with no crater marks at all, as a baseline for `?n`.
-const ground = new Mesh(planeGeometry(160, 160), new Material({ ramp: terrain, map: new Texture(cover, { anisotropy: 4 }), craters: !params.has('plain') }))
+const ground = new Mesh(planeGeometry(160, 160), new Material({ terrain: true, map: new Texture(cover, { anisotropy: 4 }), craters: !params.has('plain') }))
 ground.receiveShadow = true
 scene.add(ground)
 

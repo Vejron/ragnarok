@@ -1,6 +1,6 @@
 import { Group, Mesh, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
-import { parseToonModel } from './models'
-import { PAINTED, toonMaterial } from './toon'
+import { parseModel } from './models'
+import { PAINTED, litMaterial } from './lit'
 import { PLANE_BOMB_PIVOT, PLANE_BOMBS, PLANE_REAR_LENGTH } from '@/sim/consts'
 import { ARMS_CUT } from '@/net/codec'
 import type { Arms, Turret } from '@/entities/units'
@@ -36,17 +36,17 @@ const fail = (name: string): never => {
 
 /**
  * Parses `plane.glb` (built by `tools/vehicles/build_plane.py`) for every `PlaneModel` to share. Its
- * materials become flat toon ones to match the rest of the scene; `paint` is replaced per plane.
+ * materials become flat lit ones to match the rest of the scene; `paint` is replaced per plane.
  */
 export async function parsePlaneModel(data: ArrayBuffer) {
   asset = parsePlaneAsset(data)
 }
 
-/** An aeroplane's `.glb` as toon meshes, its windscreen glass see-through. */
+/** An aeroplane's `.glb` as lit meshes, its windscreen glass see-through. */
 export function parsePlaneAsset(data: ArrayBuffer): Node {
-  return parseToonModel(data, (source) => {
+  return parseModel(data, (source) => {
     if (source.name !== 'glass') return null
-    return toonMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
+    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
   }, { merge: true })
 }
 
@@ -122,7 +122,7 @@ export class PlaneModel implements VehicleModel {
     this.converge = look.converge ?? null
     this.ringLength = look.ringLength ?? PLANE_REAR_LENGTH
     this.blasters = look.blasters ?? false
-    this.paint = toonMaterial({ color: look.paints[id % look.paints.length]!, ...PAINTED })
+    this.paint = litMaterial({ color: look.paints[id % look.paints.length]!, ...PAINTED })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })

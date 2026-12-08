@@ -17,7 +17,7 @@ function load(kind: number, name: string) {
   parseAnimalModel(kind, copy.buffer)
 }
 
-/** The model as the glTF has it, before the game turns its materials toon. */
+/** The model as the glTF has it, before the game makes its materials the game's own. */
 function parseGlbOf(name: string) {
   const bytes = readFileSync(resolve(process.cwd(), `public/models/${name}.glb`))
   const copy = new Uint8Array(bytes.length)

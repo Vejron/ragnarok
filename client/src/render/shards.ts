@@ -1,7 +1,7 @@
 /*
  * Broken pieces of wall: low, flat-faced lumps rather than cubes. Each is an icosahedron with its
  * corners pulled in and out, squashed into a slab (a wall breaks into plates, not balls), in one
- * colour a little varied by face so the facets read under the cel ramp. A few shapes a building
+ * colour a little varied by face so the facets read apart. A few shapes a building
  * colour are made and kept; a piece is one of them, scaled and turned.
  */
 

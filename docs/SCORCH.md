@@ -1,6 +1,6 @@
 # Scorch — making craters visible
 
-Craters (CRATERS.md) dent the ground, but they hardly show. The terrain's shading is a relief map with one texel a ground cell (`reliefPixels`), so on 5 m ground a tank shell's crater, 5.6 m across its radius, is two texels from middle to rim. The terrain's eight-band toon ramp then rounds what slope is left into one band. The dent is there and the physics has it; the picture does not.
+Craters (CRATERS.md) dent the ground, but they hardly show. The terrain's shading is a relief map with one texel a ground cell (`reliefPixels`), so on 5 m ground a tank shell's crater, 5.6 m across its radius, is two texels from middle to rim. The terrain's light then barely changes over what slope is left. The dent is there and the physics has it; the picture does not.
 
 This adds marks drawn by the terrain's own shader, per pixel, from the list of craters. They draw the bowl's slope where the mesh is too coarse to, and a burnt patch on the ground.
 

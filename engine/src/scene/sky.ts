@@ -24,8 +24,23 @@ export class Sky {
   starTurn = 0
   /** How much of the sky the clouds cover, 0 (clear) to 1 (overcast). */
   coverage = 0.35
-  /** How far the wind has carried the clouds, metres along x and z. */
+  /**
+   * Where the cloud layer stands: metres added to a point's x and z before the cloud map is read, so
+   * it runs against the way the wind carries the clouds.
+   */
   readonly drift: [number, number] = [0, 0]
+  /**
+   * Where the high cirrus stands: metres added along and across `windDir` (the cirrus is read turned
+   * into the wind's frame, so its streaks lie along it). It moves faster than the cloud below it.
+   */
+  readonly cirrusDrift: [number, number] = [0, 0]
+  /** Which way the wind aloft blows on average, a unit vector along x and z: the cirrus streaks lie along it. */
+  readonly windDir: [number, number] = [1, 0]
+  /**
+   * Seconds on the clock that shapes the clouds: they swell, break up and melt away as it runs. Wrapped
+   * by its keeper; the engine only needs it to change smoothly.
+   */
+  cloudTime = 0
   /** How much of the sunlight a cloud overhead takes off the ground, 0 for no cloud shadows. */
   cloudShadow = 0.6
   /**

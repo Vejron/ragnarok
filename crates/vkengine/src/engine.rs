@@ -228,7 +228,7 @@ struct Shape {
     radius: f32,
 }
 
-/// How a body's surfaces take the light (`toon.ts` in the browser's client).
+/// How a body's surfaces take the light (`lit.ts` in the browser's client).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Finish {
     /// The colour its painted surfaces (`models::PAINT`) are drawn in, linear; `None` as modelled.

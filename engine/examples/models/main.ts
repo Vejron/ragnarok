@@ -1,6 +1,6 @@
-import { Animator, Fog, Ink, loadGlb, Material, Mesh, Node, planeGeometry, Ramp, Scene, SkinnedMesh } from '../../src'
+import { Animator, Fog, Ink, loadGlb, Material, Mesh, Node, planeGeometry, Scene, SkinnedMesh } from '../../src'
 import { orbit, setup, statsOverlay } from '../common'
-import { CEL_BANDS, SKY } from '../shared/layout'
+import { SKY } from '../shared/layout'
 
 // The game's models: 64 skinned players (the most a server holds), each blending walk, run and idle on
 // its own clock, and every vehicle model parked around them.
@@ -19,17 +19,15 @@ scene.sun.shadow.enabled = true
 scene.sun.shadow.span = 90
 scene.toneMapping = 'neutral'
 if (params.get('ink') !== '0') scene.ink = new Ink()
-const cel = new Ramp(new Uint8Array(CEL_BANDS))
 
-const ground = new Mesh(planeGeometry(200, 200), new Material({ color: 0x7fa65a, ramp: cel }))
+const ground = new Mesh(planeGeometry(200, 200), new Material({ color: 0x7fa65a }))
 ground.receiveShadow = true
 scene.add(ground)
 
-/** Toon-lit and shadowed, as the game's material swap does. */
+/** Lit and shadowed, as the game's material swap does. */
 function prepare(root: Node) {
   root.traverse((node) => {
     if (!(node instanceof Mesh)) return
-    node.material.ramp = cel
     node.material.needsUpdate()
     node.castShadow = true
     node.receiveShadow = true
@@ -47,7 +45,7 @@ for (let i = 0; i < players; i++) {
   // Each player gets its own outfit colour, as the game does: a material per player.
   root.traverse((node) => {
     if (node instanceof SkinnedMesh && i % 2) {
-      const material = new Material({ color: (i * 0x2f5b7) & 0xffffff, ramp: cel, vertexColors: node.material.vertexColors })
+      const material = new Material({ color: (i * 0x2f5b7) & 0xffffff, vertexColors: node.material.vertexColors })
       node.material = material
     }
   })

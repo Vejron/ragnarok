@@ -1,7 +1,7 @@
 import { InstancedMesh, Quaternion, Vector3, cylinderGeometry, mat4 } from '@ragnarok/engine'
 import type { BasketChains } from '@/sim/chains'
 import { DRAWN_BASKETS } from '@/sim/chains'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /*
  * The chains of the disc golf baskets near the player, drawn: every chain is a run of straight links
@@ -24,7 +24,7 @@ export class ChainsView {
   constructor(private readonly chains: BasketChains) {
     // A link: a unit length along +Y from its foot at the origin, stretched to each span.
     const link = cylinderGeometry(THICK / 2, THICK / 2, 1, 5).translate(0, 0.5, 0)
-    this.mesh = new InstancedMesh(link, toonMaterial({ color: STEEL }), DRAWN_BASKETS * chains.ropes * (chains.each - 1))
+    this.mesh = new InstancedMesh(link, litMaterial({ color: STEEL }), DRAWN_BASKETS * chains.ropes * (chains.each - 1))
     this.mesh.count = 0
     this.mesh.frustumCulled = false
     this.mesh.castShadow = false

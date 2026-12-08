@@ -1,12 +1,16 @@
-import { Color, hueOf, skyRadiance, transmittance, type Grade, type Sky as EngineSky } from '@ragnarok/engine'
+import { CLOUD_CYCLE, Color, hueOf, skyRadiance, transmittance, type Grade, type Sky as EngineSky } from '@ragnarok/engine'
 import { flatGroundLight } from './groundlight'
 import type { Palette } from './look'
 import { smoothstep } from '@/math'
-import { DAY_SECONDS, DAY_START_PHASE } from '@/sim/consts'
+import { DAY_SECONDS, DAY_START_PHASE, TICK_RATE } from '@/sim/consts'
+import { WIND_HEADING, WIND_LOOP_TICKS, wind } from '@/sim/wind'
 
 export { DAY_SECONDS }
 
-/** How high the sun gets at noon. Higher and hillsides all fall in the same lit band of the toon ramp; here a slope of 5° away from it drops a band. */
+/** Seconds in one loop of the shared wind's veering. */
+const WIND_LOOP_SECONDS = WIND_LOOP_TICKS / TICK_RATE
+
+/** How high the sun gets at noon. Higher and the sun lights hillsides nearly as it lights the flat, so they stop reading as hills. */
 const NOON_ELEVATION = (35 * Math.PI) / 180
 /** The moon never sinks below this, so its light never comes from under the ground. */
 const MOON_MIN_ELEVATION = (25 * Math.PI) / 180
@@ -297,20 +301,89 @@ export function drawnSky(light: Sky, palette: Palette, phase: number, moonPhase:
   sky.sunDisc = SUN_DISC
 }
 
-/** How fast the wind carries the clouds, m/s along x and z. */
-const WIND = [5.5, 3.2] as const
+/** How fast the wind aloft carries the cumulus at 1800 m and the cirrus far above it, m/s: steadier and faster than the wind on the ground. */
+export const CLOUD_SPEED = 9
+export const CIRRUS_SPEED = 20
+/**
+ * How far the wind aloft turns from the wind on the ground (`sim/wind.ts`), radians, the same way as a
+ * positive heading turns (from +X towards +Z): the wind veers with height, out of the ground's drag.
+ */
+export const CLOUD_VEER = 0.25
+/** Which way the wind aloft blows on average, a unit `[x, z]`: the cirrus streaks lie along it. */
+export const CLOUD_WIND: readonly [number, number] = [Math.cos(WIND_HEADING + CLOUD_VEER), Math.sin(WIND_HEADING + CLOUD_VEER)]
 
 /**
- * How far the wind has carried the cloud layer `seconds` into the server's clock, into `drift`
- * (metres), the same for every player. How much of the sky it covers is the weather's (`weatherAt`).
+ * How far a wind of 1 m/s aloft has carried the clouds by each whole second of the shared wind's loop,
+ * metres along x and z, from its start: the wind's veering heading (`wind`) turned by `CLOUD_VEER` and
+ * summed by Simpson's rule. Its heading has no integral in closed form, so the loop is tabulated once.
  */
-export function cloudDrift(seconds: number, drift: [number, number]) {
-  // Wrapped to the cloud map's repeat, so the drift stays small enough for 32-bit floats.
-  drift[0] = (seconds * WIND[0]) % CLOUD_REPEAT
-  drift[1] = (seconds * WIND[1]) % CLOUD_REPEAT
+const carried = (() => {
+  const steps = 8
+  const out = new Float64Array((WIND_LOOP_SECONDS + 1) * 2)
+  const cos = Math.cos(CLOUD_VEER), sin = Math.sin(CLOUD_VEER)
+  const along = (t: number): [number, number] => {
+    const [x, z] = wind(t * TICK_RATE)
+    return [x * cos - z * sin, x * sin + z * cos]
+  }
+  let x = 0, z = 0
+  for (let s = 0; s < WIND_LOOP_SECONDS; s++) {
+    for (let i = 0; i < steps; i++) {
+      const a = s + i / steps, h = 1 / steps
+      const p = along(a), m = along(a + h / 2), q = along(a + h)
+      x += (h / 6) * (p[0] + 4 * m[0] + q[0])
+      z += (h / 6) * (p[1] + 4 * m[1] + q[1])
+    }
+    out[(s + 1) * 2] = x
+    out[(s + 1) * 2 + 1] = z
+  }
+  return out
+})()
+
+/**
+ * How far a wind of 1 m/s aloft has carried the clouds `seconds` into the server's clock, metres along
+ * x and z, into `out`: whole loops of the shared wind, then the table between two of its seconds.
+ */
+export function carriedBy(seconds: number, out: [number, number]): [number, number] {
+  const loops = Math.floor(seconds / WIND_LOOP_SECONDS)
+  const within = seconds - loops * WIND_LOOP_SECONDS
+  const s = Math.min(Math.floor(within), WIND_LOOP_SECONDS - 1)
+  const f = within - s
+  const loopX = carried[WIND_LOOP_SECONDS * 2]!, loopZ = carried[WIND_LOOP_SECONDS * 2 + 1]!
+  out[0] = loops * loopX + carried[s * 2]! + (carried[s * 2 + 2]! - carried[s * 2]!) * f
+  out[1] = loops * loopZ + carried[s * 2 + 1]! + (carried[s * 2 + 3]! - carried[s * 2 + 1]!) * f
+  return out
 }
 
-/** A whole number of cloud map tiles (`CLOUD_TILE`, 6 km), past which the drift wraps unseen. */
+const carriedScratch: [number, number] = [0, 0]
+
+/**
+ * Where the cloud layers stand `seconds` into the server's clock, the same for every player: the
+ * offsets the engine adds to a point before it reads the cloud map, so they run against the way the
+ * wind carries the clouds. `drift` is the cumulus's (`Sky.drift`, metres along x and z); `cirrus` the
+ * cirrus's (`Sky.cirrusDrift`), in metres along and across `CLOUD_WIND`, as the engine turns the sky
+ * to lay the streaks along the wind before it reads them. How much of the sky they cover is the
+ * weather's (`weatherAt`).
+ */
+export function cloudDrift(seconds: number, drift: [number, number], cirrus: [number, number]) {
+  const [x, z] = carriedBy(seconds, carriedScratch)
+  const [wx, wz] = CLOUD_WIND
+  // Wrapped to the cloud map's repeat, so the offsets stay small enough for 32-bit floats.
+  drift[0] = wrap(-x * CLOUD_SPEED, CLOUD_REPEAT)
+  drift[1] = wrap(-z * CLOUD_SPEED, CLOUD_REPEAT)
+  cirrus[0] = wrap(-(x * wx + z * wz) * CIRRUS_SPEED, CLOUD_REPEAT)
+  cirrus[1] = wrap(-(z * wx - x * wz) * CIRRUS_SPEED, CLOUD_REPEAT)
+}
+
+/** The clouds' clock `seconds` into the server's, wrapped over the engine's `CLOUD_CYCLE`. */
+export function cloudTime(seconds: number): number {
+  return wrap(seconds, CLOUD_CYCLE)
+}
+
+function wrap(v: number, period: number): number {
+  return ((v % period) + period) % period
+}
+
+/** A whole number of the cumulus's and the cirrus's tiles (`CLOUD_TILE`, 6 km; `CIRRUS_TILE`, 12 km), past which the offsets wrap unseen. */
 const CLOUD_REPEAT = 60000
 
 const GOLDEN_HIGHLIGHTS = Color.hex(0xffeedd)

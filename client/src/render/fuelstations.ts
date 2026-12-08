@@ -18,7 +18,7 @@ import type { FuelStation, Point2 } from '@/world'
 import { painted } from './lines'
 import { LAMP_HALO_RANGE, lampHalo, type Particles } from './particles'
 import { winter } from './season'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /*
  * The world's fuel stations (`WorldData.fuelStations`, FUEL.md), drawn as a 1960s roadside station:
@@ -296,15 +296,15 @@ export class FuelStations {
       this.root.add(mesh)
       return mesh
     }
-    this.body = add(new InstancedMesh(stationGeometry(), toonMaterial({ vertexColors: true, snow: winter }), n))
-    this.lampMaterial = toonMaterial({ vertexColors: true })
+    this.body = add(new InstancedMesh(stationGeometry(), litMaterial({ vertexColors: true, snow: winter }), n))
+    this.lampMaterial = litMaterial({ vertexColors: true })
     this.lamps = add(new InstancedMesh(lampGeometry(), this.lampMaterial, n))
-    this.discMaterial = toonMaterial({ vertexColors: true })
+    this.discMaterial = litMaterial({ vertexColors: true })
     this.disc = add(new InstancedMesh(discGeometry(), this.discMaterial, n))
     this.letterMaterial = new Material({ map: letteringTexture(), blend: 'alpha', depthWrite: false })
     this.lettering = add(new InstancedMesh(letteringGeometry(), this.letterMaterial, n))
-    this.doors = add(new InstancedMesh(doorGeometry(), toonMaterial({ vertexColors: true }), n * WASH_BAY_X.length))
-    this.brushes = add(new InstancedMesh(brushGeometry(), toonMaterial({ vertexColors: true }), n * BRUSH_ALONG.length * 2))
+    this.doors = add(new InstancedMesh(doorGeometry(), litMaterial({ vertexColors: true }), n * WASH_BAY_X.length))
+    this.brushes = add(new InstancedMesh(brushGeometry(), litMaterial({ vertexColors: true }), n * BRUSH_ALONG.length * 2))
   }
 
   /**

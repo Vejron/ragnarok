@@ -1,5 +1,5 @@
 import { Group, Mesh, boxGeometry, cylinderGeometry, ringGeometry, Material, type Geometry } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /** The Intinor Compact Backpack (BACKPACK.md): a dark grey pack with an orange stripe and six modem antennas on top. */
 
@@ -18,9 +18,9 @@ export function buildBackpack(): Group {
     body: boxGeometry(0.36, 0.46, 0.18),
     stripe: boxGeometry(0.37, 0.05, 0.19),
     antenna: cylinderGeometry(0.012, 0.012, 0.14, 6),
-    shell: toonMaterial({ color: SHELL }),
-    trim: toonMaterial({ color: STRIPE }),
-    tip: toonMaterial({ color: ANTENNA }),
+    shell: litMaterial({ color: SHELL }),
+    trim: litMaterial({ color: STRIPE }),
+    tip: litMaterial({ color: ANTENNA }),
   }
   const group = new Group()
   const body = new Mesh(parts.body, parts.shell)

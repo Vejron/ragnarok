@@ -1,5 +1,5 @@
 import { Animator, Color, Group, Mesh, parseGlb, type AnimationClip, type Node, Vector3 } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { assetUrl } from '@/assets'
 
 export const ROOSTER_URL = assetUrl('models/rooster.glb')
@@ -18,14 +18,14 @@ let asset: Asset | null = null
 
 /**
  * Parses `rooster.glb` (built by `tools/npc/build_rooster.py`) for every `RoosterModel` to share.
- * Materials become flat toon ones to match the rest of the scene.
+ * Materials become flat lit ones to match the rest of the scene.
  */
 export async function parseRoosterModel(data: ArrayBuffer) {
   const gltf = parseGlb(data)
   gltf.scene.traverse((node) => {
     if (!(node instanceof Mesh)) return
     const source = node.material
-    node.material = toonMaterial({ color: new Color(source.color.r, source.color.g, source.color.b), name: source.name })
+    node.material = litMaterial({ color: new Color(source.color.r, source.color.g, source.color.b), name: source.name })
     node.castShadow = true
     // A skinned mesh's bounds are those of its rest pose: it would be culled while crowing.
     node.frustumCulled = false

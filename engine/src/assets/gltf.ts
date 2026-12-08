@@ -63,7 +63,7 @@ const ARRAYS: Record<number, { new (buffer: ArrayBuffer, offset: number, length:
 const NORMALISE: Record<number, number> = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }
 
 /**
- * Reads a binary glTF (.glb): meshes as Mesh (or SkinnedMesh) nodes with a toon-lit Material per glTF
+ * Reads a binary glTF (.glb): meshes as Mesh (or SkinnedMesh) nodes with a lit Material per glTF
  * material (base colour, emissive, double-sided, blend), node transforms, skins and animations. Textures
  * and morph targets are not read. A node with one primitive becomes the mesh itself; with several, a
  * node holding one mesh per primitive (as three's GLTFLoader does), so lookups by name find the same.

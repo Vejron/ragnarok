@@ -1,6 +1,6 @@
 import { Geometry, Group, Material as Plain, Mesh, Quat, Vec3, boxGeometry, cylinderGeometry, quadGeometry, type Material, type XYZ } from '@ragnarok/engine'
 import type { VehicleModel } from './car'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import type { Sub } from '@/entities/units'
 import { SUB_MAST_UP } from '@/net/codec'
 import { SUB_BOW, SUB_HALF_EXTENTS, SUB_MAST_HEIGHT, SUB_SAIL_HALF, SUB_SAIL_Z, SUB_TUBE_AT } from '@/sim/consts'
@@ -343,10 +343,10 @@ const FACE = { x: 0, y: 0, z: 1 }
  */
 export class SubmarineModel implements VehicleModel {
   readonly root = new Group()
-  private readonly paint = toonMaterial({ vertexColors: true })
-  private readonly deck = toonMaterial({ color: DECK_GREY })
-  private readonly bronze = toonMaterial({ color: 0x9a7436 })
-  private readonly glass = toonMaterial({ color: 0x9fd4ff })
+  private readonly paint = litMaterial({ vertexColors: true })
+  private readonly deck = litMaterial({ color: DECK_GREY })
+  private readonly bronze = litMaterial({ color: 0x9a7436 })
+  private readonly glass = litMaterial({ color: 0x9fd4ff })
   private readonly port = new Plain({ color: 0xff3020, emissive: 0xff3020, lit: false })
   private readonly starboard = new Plain({ color: 0x30ff60, emissive: 0x30ff60, lit: false })
   /** The periscope: its mast slides up and down inside the sail and turns about its own axis. */

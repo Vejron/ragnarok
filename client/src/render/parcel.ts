@@ -1,6 +1,6 @@
 import { Group, Mesh, boxGeometry, type Geometry, type Material } from '@ragnarok/engine'
 import { LyingBackpacks } from './backpack'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /** A delivery's parcel (DELIVERY.md): the courier's insulated cube of a bag, teal with a white band and a lid strap. */
 
@@ -19,9 +19,9 @@ export function buildParcel(): Group {
     body: boxGeometry(0.42, 0.44, 0.34),
     band: boxGeometry(0.43, 0.07, 0.35),
     strap: boxGeometry(0.06, 0.02, 0.36),
-    bag: toonMaterial({ color: BAG }),
-    trim: toonMaterial({ color: PARCEL_TRIM }),
-    dark: toonMaterial({ color: STRAP }),
+    bag: litMaterial({ color: BAG }),
+    trim: litMaterial({ color: PARCEL_TRIM }),
+    dark: litMaterial({ color: STRAP }),
   }
   const group = new Group()
   const body = new Mesh(parts.body, parts.bag)

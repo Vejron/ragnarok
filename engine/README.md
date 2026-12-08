@@ -1,11 +1,11 @@
 # @ragnarok/engine
 
-A small WebGPU-only renderer. It does what a stylised outdoor game needs: toon-lit meshes, sun shadows, fog, skinned glTF models, custom shader materials, GPU particles, short-lived shot effects and ink outlines. It does not try to be general. There is no WebGL fallback, no PBR, no post-processing stack and no scene loader beyond binary glTF.
+A small WebGPU-only renderer. It does what a stylised outdoor game needs: lit meshes, sun shadows, fog, skinned glTF models, custom shader materials, GPU particles, short-lived shot effects and ink outlines. It does not try to be general. There is no WebGL fallback, no PBR, no post-processing stack and no scene loader beyond binary glTF.
 
 It has no runtime dependencies and imports nothing from the game.
 
 ```ts
-import { Renderer, Scene, PerspectiveCamera, Mesh, Material, boxGeometry, Ramp } from '@ragnarok/engine'
+import { Renderer, Scene, PerspectiveCamera, Mesh, Material, boxGeometry } from '@ragnarok/engine'
 
 const renderer = await Renderer.create(canvas)
 renderer.setSize(innerWidth, innerHeight, devicePixelRatio)
@@ -15,7 +15,7 @@ scene.sun.shadow.enabled = true
 const camera = new PerspectiveCamera(60, innerWidth / innerHeight, 0.25, 2000)
 camera.position.set(0, 5, 10)
 camera.lookAt(0, 0, 0)
-const box = new Mesh(boxGeometry(), new Material({ color: 0xc0603a, ramp: new Ramp(new Uint8Array([96, 150, 205, 255])) }))
+const box = new Mesh(boxGeometry(), new Material({ color: 0xc0603a }))
 box.castShadow = true
 scene.add(box)
 renderer.render(scene, camera)
@@ -50,7 +50,7 @@ The difference comes from how GPU state is organised, not from per-call speed:
 - **Geometry:** `Geometry` holds CPU arrays: positions, normals, uvs, linear colours, a free `custom` vec4, skin joints and weights, and indices.
   - It is uploaded on first draw.
   - `needsUpdate()` re-sends everything; `needsUpdateRange(first, count)` re-sends only those vertices.
-- **Materials:** `Material` is toon-lit (three's `MeshToonMaterial` maths with a `Ramp`) or unlit.
+- **Materials:** `Material` is lit by the sun (a smooth half-Lambert fall-off, `sunShare`, or the ground's deeper one with `terrain`) and the hemisphere, or unlit.
   - It supports `map`, an object-space `normalMap`, `emissive`, vertex colours, alpha or additive blending, depth bias, double-siding and fog.
   - `ShaderMaterial` takes a WGSL `surface()` function plus named uniforms and textures. With `coverage`, `surface()` may set `surfaceMask`, the samples of the pixel it covers (`SAMPLES` of them): two surfaces that share a pixel's samples blend as the frame resolves, for a cross-fade or an anti-aliased alpha-tested edge.
 - **Textures:** `Texture` takes a canvas, an image or raw RGBA pixels, in sRGB or linear, and generates its own mipmaps.

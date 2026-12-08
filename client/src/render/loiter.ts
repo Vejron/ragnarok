@@ -1,5 +1,5 @@
 import { Group, Mesh, boxGeometry, cylinderGeometry, sphereGeometry } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
 import { LOITER_HALF_EXTENTS } from '@/sim/consts'
@@ -41,9 +41,9 @@ const LIGHT = sphereGeometry(0.06, 8, 6)
 export class LoiterModel implements VehicleModel {
   readonly root = new Group()
   private readonly prop = new Group()
-  private readonly skin = toonMaterial({ color: SKIN })
-  private readonly trim = toonMaterial({ color: TRIM })
-  private readonly light = toonMaterial({ color: 0xffffff })
+  private readonly skin = litMaterial({ color: SKIN })
+  private readonly trim = litMaterial({ color: TRIM })
+  private readonly light = litMaterial({ color: 0xffffff })
   private spin = 0
   private speed = 0
   private last = performance.now()

@@ -1,6 +1,6 @@
 import { Geometry, Group, Material, Mesh, Quaternion, Vector3, boxGeometry, cylinderGeometry, sphereGeometry } from '@ragnarok/engine'
 import type { VehicleModel } from './car'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { RAFT_HALF_EXTENTS, RAFT_MOTOR_PIVOT, RAFT_MOTOR_SWING, RAFT_TILLER, RAFT_TURN_RATE } from '@/sim/consts'
 
 const [HX, HY, HZ] = RAFT_HALF_EXTENTS
@@ -130,11 +130,11 @@ const ease = (from: number, to: number, rate: number) => from + (to - from) * Ma
 export class RaftModel implements VehicleModel {
   readonly root = new Group()
   private readonly rubber: Material
-  private readonly dark = toonMaterial({ color: RUBBER_DARK })
-  private readonly cowling = toonMaterial({ color: COWLING })
-  private readonly leg = toonMaterial({ color: LEG })
-  private readonly tank = toonMaterial({ color: TANK })
-  private readonly paddle = toonMaterial({ color: PADDLE })
+  private readonly dark = litMaterial({ color: RUBBER_DARK })
+  private readonly cowling = litMaterial({ color: COWLING })
+  private readonly leg = litMaterial({ color: LEG })
+  private readonly tank = litMaterial({ color: TANK })
+  private readonly paddle = litMaterial({ color: PADDLE })
   private readonly motor = new Group()
   private readonly prop = new Group()
   private readonly turn = new Quaternion()
@@ -145,7 +145,7 @@ export class RaftModel implements VehicleModel {
   private lastPosition: [number, number, number] | null = null
 
   constructor(id: number) {
-    this.rubber = toonMaterial({ color: PAINTS[Math.abs(id) % PAINTS.length]! })
+    this.rubber = litMaterial({ color: PAINTS[Math.abs(id) % PAINTS.length]! })
     const part = (geometry: Geometry, material: Material, x: number, y: number, z: number, parent: Group = this.root) => {
       const mesh = new Mesh(geometry, material)
       mesh.position.set(x, y, z)

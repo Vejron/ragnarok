@@ -1,5 +1,5 @@
 import { Mesh, boxGeometry, Vector3 } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, SURFACE_SAND, SURFACE_WATER } from '@/sim/surface'
 import type { Debris } from './debris'
 import { halo } from './particles'
@@ -222,7 +222,7 @@ export function explosion(world: FxWorld, debris: Debris, at: Vector3, radius: n
     const out = rand(2, 7) * Math.sqrt(scale)
     const on = rand(3, 9) * Math.sqrt(scale)
     const size = rand(0.12, 0.35)
-    const material = toonMaterial({ color: profile.wreck && i % 2 ? 0x555a60 : earth })
+    const material = litMaterial({ color: profile.wreck && i % 2 ? 0x555a60 : earth })
     const chunk = new Mesh(chunkGeometry, material)
     chunk.scale.set(size * rand(0.8, 1.6), size * rand(0.5, 1), size * rand(0.8, 1.6))
     chunk.position.copy(at)

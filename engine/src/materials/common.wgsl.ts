@@ -56,6 +56,9 @@ struct Frame {
   // The mirror image's pass cuts away what lies under the water's plane: the plane's unit normal, and
   // how far along it from the origin the cut lies (m). All zero in other passes.
   mirror: vec4f,
+  // Where the cirrus stands, in metres along and across the wind aloft (Sky.cirrusDrift), and which way
+  // that wind blows on average (a unit vector along x and z), which the cirrus streaks lie along.
+  cloudWind: vec4f,
 }
 
 struct Object {
@@ -70,7 +73,7 @@ struct Material {
   color: vec4f,
   // linear rgb, and in w the rim light (Material.rim).
   emissive: vec4f,
-  // params: flags (MAT_*), ramp row, the gloss (Material.gloss) as a float's bits, unused.
+  // params: flags (MAT_*), unused, the gloss (Material.gloss) as a float's bits, unused.
   params: vec4u,
 }
 
@@ -89,6 +92,23 @@ const MAT_ASPHALT = 2048u;
 const MAT_GROUND = 4096u;
 const MAT_ROCK = 8192u;
 const MAT_GLOW = 16384u;
+const MAT_TERRAIN = 32768u;
+
+// How much of the sun's light falls on a surface by the half-Lambert coordinate \`w\` (N·L × 0.5 + 0.5,
+// 0 facing away, 1 facing it): from 0.38 in deep shade, rising straight to full light.
+fn sunShare(w: f32) -> f32 {
+  return mix(0.376, 1.0, clamp((w - 0.125) / 0.75, 0.0, 1.0));
+}
+
+// As \`sunShare\`, for the ground (Material.terrain): lower and flatter in shade and steepest across the
+// middle, so a slope turned a little from the sun shows it. Straight lines through eight levels, written
+// as ramps added up rather than as a table, as the Quest's shader has it.
+fn groundShare(w: f32) -> f32 {
+  let x = w * 8.0;
+  return (90.0 + 10.0 * clamp(x - 0.5, 0.0, 1.0) + 15.0 * clamp(x - 1.5, 0.0, 1.0) + 25.0 * clamp(x - 2.5, 0.0, 1.0)
+    + 40.0 * clamp(x - 3.5, 0.0, 1.0) + 28.0 * clamp(x - 4.5, 0.0, 1.0) + 27.0 * clamp(x - 5.5, 0.0, 1.0)
+    + 20.0 * clamp(x - 6.5, 0.0, 1.0)) / 255.0;
+}
 const SNOW_COLOR = vec3f(0.93, 0.95, 0.98);
 const SNOW_ROCK = vec3f(0.3, 0.31, 0.33);
 const OBJ_RECEIVE_SHADOW = 1u;

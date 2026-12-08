@@ -20,7 +20,6 @@ export interface Tree {
 export const SKY = 0x9fd3f0
 export const GROUND = 0x7fa65a
 export const LEAVES = 0x3f7a35
-export const CEL_BANDS = [96, 150, 205, 255]
 
 export function layout(count: number, trees = 2000) {
   let seed = 1

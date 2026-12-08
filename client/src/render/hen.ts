@@ -1,7 +1,7 @@
 import { Group, Mesh, sphereGeometry, type Material, type Node, Quaternion, Vector3 } from '@ragnarok/engine'
 import { Legs } from './legs'
-import { parseToonModel, unlitMaterial } from './models'
-import { FIGURE, toonMaterial } from './toon'
+import { parseModel, unlitMaterial } from './models'
+import { FIGURE, litMaterial } from './lit'
 import { WALKER_HALF_EXTENTS, WALKER_LEG_LENGTH, WALKER_LEG_SPRING, CAR_GRAVITY } from '@/sim/consts'
 import { THRUST_AIR, THRUST_GLIDE, THRUST_LIFT } from '@/net/codec'
 import type { Arms } from '@/entities/units'
@@ -46,11 +46,11 @@ let asset: Node | null = null
 
 /**
  * Parses `hen.glb` (built by `tools/vehicles/build_hen.py`) for every `HenModel` to share. Its materials
- * become flat toon ones to match the rest of the scene (`lamp`, the eyes, is unlit); `paint`, and on a
+ * become flat lit ones to match the rest of the scene (`lamp`, the eyes, is unlit); `paint`, and on a
  * silver hen `comb`, are replaced per hen.
  */
 export async function parseHenModel(data: ArrayBuffer) {
-  asset = parseToonModel(data, (source) => (source.name === 'lamp' ? unlitMaterial(source) : null), { merge: true, keep: ['comb'] })
+  asset = parseModel(data, (source) => (source.name === 'lamp' ? unlitMaterial(source) : null), { merge: true, keep: ['comb'] })
 }
 
 export async function loadHenModel(url = HEN_MODEL_URL) {
@@ -71,7 +71,7 @@ export class HenModel implements VehicleModel {
   private readonly paint: Material
   /** The comb and wattles' own material, for a breed that is not red there. */
   private readonly comb: Material | null
-  private readonly driverHead = new Mesh(sphereGeometry(0.22, 12, 10), toonMaterial({ color: 0xffffff }))
+  private readonly driverHead = new Mesh(sphereGeometry(0.22, 12, 10), litMaterial({ color: 0xffffff }))
   private readonly head: Node
   private readonly headRest: number
   private readonly wings: Node[]
@@ -98,8 +98,8 @@ export class HenModel implements VehicleModel {
     const model = source.clone()
     this.root.add(model)
     const breed = breeds[id % breeds.length]!
-    this.paint = toonMaterial({ color: breed.paint, ...FIGURE })
-    this.comb = breed.comb === null ? null : toonMaterial({ color: breed.comb })
+    this.paint = litMaterial({ color: breed.paint, ...FIGURE })
+    this.comb = breed.comb === null ? null : litMaterial({ color: breed.comb })
     model.traverse((node) => {
       if (!(node instanceof Mesh)) return
       if (node.material.name === 'paint') node.material = this.paint

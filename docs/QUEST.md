@@ -1299,9 +1299,9 @@ writes them again.
 
 - **The sky has the light scattered many times.** The browser works that out on the GPU; the spec
   does the same sums in TypeScript. With single scattering alone the sky overhead at noon came out navy.
-- **Surfaces are lit as in the browser**: the light through the terrain's eight-step toon ramp, the
-  fill from the sky above and the ground below, the neutral tone curve. The ramp is written as steps
-  added up, not as a table (see the spike's trap above).
+- **Surfaces are lit as in the browser**: the sun by the ground's share of it (`groundShare`, eight
+  levels with straight lines between), the fill from the sky above and the ground below, the neutral
+  tone curve. The curve is written as ramps added up, not as a table (see the spike's trap above).
 - **The haze fades to the sky behind it**, read at the horizon in the vertex shader, so a far roof at
   sunset fades to the glow on that side and not to an average.
 - **The exposure is baked too.** The browser's eye adaptation meters the picture; here its curve is run
@@ -1399,7 +1399,7 @@ but for a few dozen pixels along the ragged edges; on the headset it is not meas
 
 ### Paint, rim light and glass
 
-What moves through the world stands out from the ground behind it as in the browser (`toon.ts`,
+What moves through the world stands out from the ground behind it as in the browser (`lit.ts`,
 `standard.wgsl.ts`): `body_fs` draws a hard band of the sky's and the sun's light round the outline
 of every vehicle, animal and soldier, as wide on a far figure as on a near one, and one hard spot
 where a vehicle's paint mirrors the sun toward the eye (a car's 0.7, an armoured vehicle's 0.15).

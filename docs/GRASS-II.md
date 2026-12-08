@@ -89,7 +89,7 @@ gusts. Beside the blades it was far too coarse, and its movement drew the eye; i
 
 ## Shading
 
-Smooth, with no toon bands of its own (`TURF_WGSL`):
+Smooth, as everything is lit (`TURF_WGSL`):
 
 - lit as the ground it stands on (by the ground's normal, in its shadows and the clouds'), so the
   carpet shades as one surface and meets the painted ground beyond it;

@@ -211,8 +211,8 @@ const DISC_CAM_ABOVE = 1.6
 const GOLF_CALL_MS = 1800
 /** Looking down a tank's sight is as slow as a rifle scope. */
 const SIGHT_LOOK_SCALE = 0.35
-/** How the wind slants the rain near the ground, m/s along x and z: with the clouds' wind, but gentler. */
-const RAIN_WIND = [1.4, 0.8] as const
+/** How hard the wind slants the rain near the ground, m/s: along the shared wind (`sim/wind.ts`). */
+const RAIN_WIND = 1.6
 /** The cold white of a headlamp, its strength in full dark and the share of that by day, its reach in metres, and its half-angle and soft edge. */
 const LAMP_COLOR = 0xeef4ff
 const LAMP_INTENSITY = 4
@@ -368,6 +368,8 @@ export class Game {
   private snowfall: Snowfall | null = null
   /** Rain round the camera, as hard as the weather says; none on a winter world, which has its snow. */
   private rainfall: Rainfall | null = null
+  /** The wind slanting the rain this frame, m/s along x and z (`RAIN_WIND`). */
+  private readonly rainWind: [number, number] = [RAIN_WIND, 0]
   /** The snow tracks throw up, in a winter world. */
   private snowRoost: SnowRoost | null = null
   /** Mist over the marshes; none in winter, when they are frozen. */
@@ -1896,7 +1898,9 @@ export class Game {
     this.snowfall?.update(eye, dt)
     if (this.rainfall) {
       this.rainfall.light.copy(this.scene.groundLight)
-      this.rainfall.update(eye, this.scene.rain, RAIN_WIND, dt)
+      this.rainWind[0] = seaWind.blowing[0] * RAIN_WIND
+      this.rainWind[1] = seaWind.blowing[1] * RAIN_WIND
+      this.rainfall.update(eye, this.scene.rain, this.rainWind, dt)
     }
     this.snowRoost?.update(eye, dt)
     this.marshMist?.update(eye, dt, mistAt(this.scene.phase), this.scene.groundLight, (x, z) => this.surfaces?.at(x, z) ?? SURFACE_GRASS, this.scene.groundAt)

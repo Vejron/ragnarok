@@ -607,8 +607,8 @@ function treeShade(): CanvasImageSource | null {
  * walls, fading out over `FOOT_SHADE_REACH`, and under each tree outside the woods (a wood's floor has
  * its own shade). Painted in thin black bands, each house's on its own, so where two houses stand
  * close their darkening adds up, as a narrow gap between them sees little sky. It is in the cover's
- * colour, so it costs the frame nothing; the sun still lights it, as the toon ramp has no ambient term
- * of its own to take it from.
+ * colour, so it costs the frame nothing; the sun still lights it, as the lighting has no ambient term of
+ * its own to take it from.
  */
 export function paintOcclusion(ctx: Painter, tile: CoverSource, x0: number, z0: number, scale: number, pixels: number) {
   const at = ([x, z]: readonly [number, number]) => [(x - x0) * scale, (z - z0) * scale] as const

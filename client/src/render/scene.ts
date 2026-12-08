@@ -10,7 +10,7 @@ import { rebakeTreeImpostors, setTreeDetail } from './trees'
 import { CLASSIC, SOFT, loadLook, wintry, type Look, type Palette } from './look'
 import { winter } from './season'
 import { loadQuality, PRESETS, resolveQuality, type Preset } from './quality'
-import { cloudDrift, createSky, drawnSky, gradeAt, moonPhaseAt, nightAt, skyAt } from './daynight'
+import { CLOUD_WIND, cloudDrift, cloudTime, createSky, drawnSky, gradeAt, moonPhaseAt, nightAt, skyAt } from './daynight'
 import { lookAlong, smoothstep } from '@/math'
 import { createWeather, weatherAt } from './weather'
 import { mistAt } from './marshmist'
@@ -177,6 +177,8 @@ export class Scene {
 
     this.scene.fog = new Fog(this.currentPreset.fogNear, this.currentPreset.fogFar)
     this.scene.sky = this.drawn
+    this.drawn.windDir[0] = CLOUD_WIND[0]
+    this.drawn.windDir[1] = CLOUD_WIND[1]
     this.scene.adaptation = new Adaptation()
     this.scene.grade = new Grade()
     this.setClock(0)
@@ -373,7 +375,8 @@ export class Scene {
    * wind carries, the weather (cover, rain, wet ground, rainbows, lightning) and the moon's phase.
    */
   setClock(seconds: number) {
-    cloudDrift(seconds, this.drawn.drift)
+    cloudDrift(seconds, this.drawn.drift, this.drawn.cirrusDrift)
+    this.drawn.cloudTime = cloudTime(seconds)
     const weather = weatherAt(seconds, winter, this.weather)
     this.drawn.coverage = weather.cover
     this.drawn.wetness = weather.wet

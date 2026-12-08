@@ -1,8 +1,8 @@
 import {
-  boxGeometry, Color, cylinderGeometry, Fog, Ink, InstancedMesh, Material, Mesh, mat4, planeGeometry, Ramp, Scene, sphereGeometry,
+  boxGeometry, Color, cylinderGeometry, Fog, Ink, InstancedMesh, Material, Mesh, mat4, planeGeometry, Scene, sphereGeometry,
 } from '../../src'
 import { orbit, setup, statsOverlay } from '../common'
-import { CEL_BANDS, GROUND, LEAVES, layout, SKY } from '../shared/layout'
+import { GROUND, LEAVES, layout, SKY } from '../shared/layout'
 
 // A stand-in for the game's world: about as many meshes and materials as a streamed-in area has, each
 // mesh with its own material, plus an instanced forest and a ground. `three/` draws the same with three.
@@ -25,8 +25,7 @@ scene.sun.shadow.mapSize = 2048
 scene.toneMapping = 'neutral'
 if (params.get('ink') !== '0') scene.ink = new Ink()
 
-const cel = new Ramp(new Uint8Array(CEL_BANDS))
-const ground = new Mesh(planeGeometry(400, 400), new Material({ color: GROUND, ramp: cel }))
+const ground = new Mesh(planeGeometry(400, 400), new Material({ color: GROUND }))
 ground.receiveShadow = true
 scene.add(ground)
 
@@ -34,7 +33,7 @@ const shapes = [boxGeometry(1, 1, 1), sphereGeometry(0.6, 16, 12), cylinderGeome
 const spinners: Mesh[] = []
 for (const prop of props) {
   // Prop colours are linear already (random floats), as three's Color.setRGB takes them.
-  const mesh = new Mesh(shapes[prop.shape]!, new Material({ color: new Color(...prop.color), ramp: cel }))
+  const mesh = new Mesh(shapes[prop.shape]!, new Material({ color: new Color(...prop.color) }))
   mesh.position.set(...prop.position)
   mesh.scale.set(...prop.scale)
   mesh.quaternion.setFromAxisAngle(0, 1, 0, prop.yaw)
@@ -44,7 +43,7 @@ for (const prop of props) {
   if (prop.spins) spinners.push(mesh)
 }
 
-const trees = new InstancedMesh(cylinderGeometry(0, 1.6, 5, 8), new Material({ color: LEAVES, ramp: cel }), forest.length)
+const trees = new InstancedMesh(cylinderGeometry(0, 1.6, 5, 8), new Material({ color: LEAVES }), forest.length)
 const m = mat4.create()
 forest.forEach((tree, i) => {
   mat4.compose(m, ...tree.position, 0, 0, 0, 1, tree.scale, tree.scale, tree.scale)

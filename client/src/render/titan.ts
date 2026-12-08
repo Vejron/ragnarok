@@ -1,6 +1,6 @@
 import { Group, Mesh, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
-import { parseToonModel, unlitMaterial } from './models'
-import { MATTE, toonMaterial } from './toon'
+import { parseModel, unlitMaterial } from './models'
+import { MATTE, litMaterial } from './lit'
 import { HANDS_GRIP_LEFT, HANDS_GRIP_RIGHT, THRUST_LIFT, wrapAngle } from '@/net/codec'
 import { TITAN_ANKLE_HEIGHT, TITAN_ELBOW_POLE, TITAN_EYE, TITAN_FIST_REST, TITAN_FOOT_HALF, TITAN_FOREARM_LENGTH, TITAN_GUN_BARRELS, TITAN_GUN_HAND, TITAN_HEAD_DOWN, TITAN_HEAD_PIVOT, TITAN_HEAD_SLEW, TITAN_HEAD_TURN, TITAN_HEAD_UP, TITAN_KNEE_POLE, TITAN_SHIN_LENGTH, TITAN_THIGH_LENGTH, TITAN_UPPER_ARM_LENGTH, TITAN_HALF_EXTENTS, TITAN_RIDE_HEIGHT, TITAN_SHOULDER, TITAN_STEP_LIFT } from '@/sim/consts'
 import type { Titan } from '@/entities/units'
@@ -43,11 +43,11 @@ let asset: Node | null = null
 
 /**
  * Parses `titan.glb` (built by `tools/vehicles/build_titan.py`) for every `TitanModel` to share. Its
- * materials become flat toon ones to match the rest of the scene (`lamp` and `visor` ones are unlit); `paint` and `trim` are
+ * materials become flat lit ones to match the rest of the scene (`lamp` and `visor` ones are unlit); `paint` and `trim` are
  * replaced per Titan. Its parts are not merged: each limb is placed by itself.
  */
 export async function parseTitanModel(data: ArrayBuffer) {
-  asset = parseToonModel(data, (source) => (source.name === 'lamp' || source.name === 'visor' ? unlitMaterial(source) : null))
+  asset = parseModel(data, (source) => (source.name === 'lamp' || source.name === 'visor' ? unlitMaterial(source) : null))
 }
 
 export async function loadTitanModel(url = TITAN_MODEL_URL) {
@@ -201,8 +201,8 @@ export class TitanModel implements VehicleModel {
     const model = asset.clone()
     this.root.add(model)
     const [armour, under] = PAINTS[id % PAINTS.length]!
-    this.paint = toonMaterial({ color: armour, ...MATTE })
-    this.trim = toonMaterial({ color: under })
+    this.paint = litMaterial({ color: armour, ...MATTE })
+    this.trim = litMaterial({ color: under })
     model.traverse((node) => {
       if (!(node instanceof Mesh)) return
       if (node.material.name === 'paint') node.material = this.paint

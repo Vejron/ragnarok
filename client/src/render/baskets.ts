@@ -3,7 +3,7 @@ import { BASKET_BAND_RADIUS, BASKET_CHAINS_TOP, BASKET_HEIGHT, BASKET_POLE_RADIU
 import { TREE_BASKET, type DiscHole, type Tree } from '@/world'
 import { painted } from './lines'
 import { winter } from './season'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /*
  * Disc golf baskets and tees (DISC-GOLF.md). A basket stands in the tiles as a tree of kind
@@ -54,7 +54,7 @@ export function basketGeometry(): Geometry {
 let shared: { basket: Geometry; tee: Geometry; material: Material } | undefined
 
 function prototypes() {
-  shared ??= { basket: basketGeometry(), tee: teeGeometry(), material: toonMaterial({ vertexColors: true, snow: winter }) }
+  shared ??= { basket: basketGeometry(), tee: teeGeometry(), material: litMaterial({ vertexColors: true, snow: winter }) }
   return shared
 }
 

@@ -5,7 +5,7 @@ import type { Lift } from '@/world'
 import { ClientSim } from '@/sim/wasm/sim'
 import { lineMaterials, painted, Wires } from './lines'
 import { winter } from './season'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /*
  * Ski lifts (`WorldData.lifts`), every one drawn as a chair lift: its pylons and stations as the
@@ -132,7 +132,7 @@ export class LiftView {
     const seats = Math.max(...this.paths.map((path) => path.seats))
     const capacity = this.paths.reduce((sum, path) => sum + path.chairs, 0)
     if (capacity === 0) return
-    this.chairs = new InstancedMesh(chairGeometry(seats), toonMaterial({ vertexColors: true, snow: winter }), capacity)
+    this.chairs = new InstancedMesh(chairGeometry(seats), litMaterial({ vertexColors: true, snow: winter }), capacity)
     this.chairs.count = 0
     this.root.add(this.chairs)
   }

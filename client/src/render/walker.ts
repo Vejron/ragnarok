@@ -1,7 +1,7 @@
 import { Group, Mesh, sphereGeometry, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { Legs } from './legs'
-import { parseToonModel, unlitMaterial } from './models'
-import { MATTE, toonMaterial } from './toon'
+import { parseModel, unlitMaterial } from './models'
+import { MATTE, litMaterial } from './lit'
 import { WALKER_FOOT_HALF, WALKER_GUN_BARREL_DROP, WALKER_GUN_BARREL_X, WALKER_HALF_EXTENTS, WALKER_LEG_LENGTH, WALKER_LEG_SPRING, CAR_GRAVITY } from '@/sim/consts'
 import type { Turret } from '@/entities/units'
 import { colorFor } from '@/profile'
@@ -30,11 +30,11 @@ let asset: Node | null = null
 
 /**
  * Parses `walker.glb` (built by `tools/vehicles/build_walker.py`) for every `WalkerModel` to share. Its
- * materials become flat toon ones to match the rest of the scene (`lamp` ones are unlit); `paint` is
+ * materials become flat lit ones to match the rest of the scene (`lamp` ones are unlit); `paint` is
  * replaced per walker.
  */
 export async function parseWalkerModel(data: ArrayBuffer) {
-  asset = parseToonModel(data, (source) => (source.name === 'lamp' ? unlitMaterial(source) : null), { merge: true })
+  asset = parseModel(data, (source) => (source.name === 'lamp' ? unlitMaterial(source) : null), { merge: true })
 }
 
 export async function loadWalkerModel(url = WALKER_MODEL_URL) {
@@ -53,7 +53,7 @@ export async function loadWalkerModel(url = WALKER_MODEL_URL) {
 export class WalkerModel implements VehicleModel {
   readonly root = new Group()
   private readonly paint: Material
-  private readonly head = new Mesh(sphereGeometry(0.22, 12, 10), toonMaterial({ color: 0xffffff }))
+  private readonly head = new Mesh(sphereGeometry(0.22, 12, 10), litMaterial({ color: 0xffffff }))
   /** The upper body, which turns with the aim, and the guns in it, which lift. */
   private readonly torso: Node
   private readonly gun: Node
@@ -67,7 +67,7 @@ export class WalkerModel implements VehicleModel {
     if (!asset) throw new Error('loadWalkerModel() must finish before walkers are created')
     const model = asset.clone()
     this.root.add(model)
-    this.paint = toonMaterial({ color: PAINTS[id % PAINTS.length]!, ...MATTE })
+    this.paint = litMaterial({ color: PAINTS[id % PAINTS.length]!, ...MATTE })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })

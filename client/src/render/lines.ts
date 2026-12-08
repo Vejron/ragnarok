@@ -3,7 +3,7 @@ import type { TileGround } from '@/sim/terrain'
 import { line_meshes } from '@/sim/wasm/sim'
 import type { Line } from '@/world'
 import { winter } from './season'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /*
  * Fences, walls and power lines (`TileData.lines`): posts, poles and walls as one solid mesh a tile,
@@ -172,12 +172,12 @@ fn surface(s: Surface) -> vec4f {
 }
 `
 
-let materials: { solid: ReturnType<typeof toonMaterial>; wire: ShaderMaterial; net: ShaderMaterial } | undefined
+let materials: { solid: ReturnType<typeof litMaterial>; wire: ShaderMaterial; net: ShaderMaterial } | undefined
 
 /** The materials of every tile's lines, made once: solid parts with vertex colours, wires and netting. */
 export function lineMaterials() {
   materials ??= {
-    solid: toonMaterial({ vertexColors: true, snow: winter }),
+    solid: litMaterial({ vertexColors: true, snow: winter }),
     wire: new ShaderMaterial({ wgsl: WIRE_WGSL, vertex: WIRE_VERTEX_WGSL, vertexColors: true, blend: 'alpha', side: 'double', shadows: true }),
     net: new ShaderMaterial({ wgsl: NET_WGSL, color: STEEL, blend: 'alpha', side: 'double', shadows: true }),
   }

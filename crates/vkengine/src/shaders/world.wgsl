@@ -257,12 +257,15 @@ fn tone(c: vec3<f32>) -> vec3<f32> {
     return mix(colour, vec3(rolled), 1.0 - 1.0 / (0.15 * (peak - rolled) + 1.0));
 }
 
-// The browser's toon ramp (`TERRAIN_STEPS` in `groundlight.ts`): eight steps of light over how far a
-// surface faces it, -1 to 1, dark and coarse in shade and fine near the light. Written as steps
-// added up, not a table: some mobile drivers get a table indexed by a variable wrong.
+// The share of the sun's light on the ground by how far a surface faces it, -1 to 1: the browser's
+// `groundShare` (`TERRAIN_LEVELS` in `groundlight.ts`), straight lines through eight levels, low and flat
+// in shade and steepest across the middle. Written as ramps added up, not a table: some mobile drivers
+// get a table indexed by a variable wrong.
 fn ramp(facing: f32) -> f32 {
-    let at = facing * 0.5 + 0.5;
-    return (90.0 + 10.0 * step(0.125, at) + 15.0 * step(0.25, at) + 25.0 * step(0.375, at) + 40.0 * step(0.5, at) + 28.0 * step(0.625, at) + 27.0 * step(0.75, at) + 20.0 * step(0.875, at)) / 255.0;
+    let x = (facing * 0.5 + 0.5) * 8.0;
+    return (90.0 + 10.0 * clamp(x - 0.5, 0.0, 1.0) + 15.0 * clamp(x - 1.5, 0.0, 1.0) + 25.0 * clamp(x - 2.5, 0.0, 1.0)
+        + 40.0 * clamp(x - 3.5, 0.0, 1.0) + 28.0 * clamp(x - 4.5, 0.0, 1.0) + 27.0 * clamp(x - 5.5, 0.0, 1.0)
+        + 20.0 * clamp(x - 6.5, 0.0, 1.0)) / 255.0;
 }
 
 fn shade(albedo: vec3<f32>, n: vec3<f32>, in: Lit) -> vec4<f32> {
@@ -670,7 +673,7 @@ fn building_fs(in: Lit) -> @location(0) vec4<f32> {
     return shade(in.paint, normalize(in.normal), in);
 }
 
-// The rim light of what moves through the world (`FIGURE` in the browser's `toon.ts`), and, as
+// The rim light of what moves through the world (`FIGURE` in the browser's `lit.ts`), and, as
 // shares of the sun's light here: how far the surface must be turned from the eye before the band
 // starts (1 is edge-on), how soft its edge is, and how much of the sky's and the sun's light it takes.
 const RIM = 0.8;

@@ -2,23 +2,24 @@
 
 The world has a sky behind it, and the light looks as it does through an eye or a lens. A physical atmosphere is lit by the real sun, so sunrises and sunsets
 come from the same scattering that turns a real sky red. On top of it are a sun disc, a moon that
-shows its phase, stars that turn through the night, and a layer of clouds that drift with the wind
-and shade the ground. The fog takes its colour from that sky, so distant hills fade into the sky
+shows its phase, stars that turn through the night, a layer of clouds that drift with the game's
+wind, swell, break up and melt away, and shade the ground, and thin streaks of cirrus high above them. The fog takes its colour from that sky, so distant hills fade into the sky
 behind them. Low mist pools at dawn. The water mirrors all of it.
 
 It costs about 0.3 ms of GPU time on the main pass in a view with lots of sky, measured headless on
 an M-series Mac. That covers the sky, the fog and the cloud shadows together. The atmosphere's tables
-cost nothing per frame: one is rebuilt only when the sun has moved.
+cost nothing per frame: one is rebuilt only when the sun has moved. The cloud field costs 0.05 ms
+when it is worked out again, which is a frame in six or so.
 
 ## The parts
 
 | Part | Where | What |
 |---|---|---|
 | Physical model | `engine/src/scene/atmosphere.ts` | `ATMOSPHERE`: Rayleigh, Mie and ozone coefficients, km. A small CPU model of the same: `transmittance`, single-scattering `skyRadiance` |
-| Settings | `engine/src/scene/sky.ts` | `Sky`, set on `Scene.sky`: the sun, the moon and its phase, stars, cloud cover and drift, cloud shadows, the tint, the night glow, the mist. `null` leaves the old flat background and fog |
-| GPU tables and draw | `engine/src/passes/sky.ts` | `SkyPass`: the lookup tables, the cloud map, and the sky's draw |
+| Settings | `engine/src/scene/sky.ts` | `Sky`, set on `Scene.sky`: the sun, the moon and its phase, stars, cloud cover, drift and clock, the cirrus's drift and the wind aloft, cloud shadows, the tint, the night glow, the mist. `null` leaves the old flat background and fog |
+| GPU tables and draw | `engine/src/passes/sky.ts` | `SkyPass`: the lookup tables, the cloud map, the cloud field, and the sky's draw |
 | Shared WGSL | `engine/src/materials/sky.wgsl.ts` | `SKY_WGSL`, in every scene shader through `COMMON_WGSL`: `skyColor`, `skyHaze`, `cloudShade`, `fogAmount`, `fogTint` |
-| Time of day | `client/src/render/daynight.ts` | `skyAt` (the light for an hour), `drawnSky` (fills the engine's `Sky`), `cloudDrift`, `moonPhaseAt`, `gradeAt` |
+| Time of day | `client/src/render/daynight.ts` | `skyAt` (the light for an hour), `drawnSky` (fills the engine's `Sky`), `cloudDrift` and `cloudTime`, `moonPhaseAt`, `gradeAt` |
 | Weather | `client/src/render/weather.ts`, `rainfall.ts` | `weatherAt`: cover, rain, wet ground, rainbows and lightning from the server's clock; `Rainfall`: the drops |
 | Scene | `client/src/render/scene.ts` | Owns the `Sky`. `setTimeOfDay` and `setClock` drive it, `setWaterPlane` sets the mist's base, and it switches the sky off under water |
 
@@ -45,7 +46,7 @@ Technique"). It uses three tables, all `rgba16float`, made by compute shaders in
 palette's sky colour. Noon looks as it always did. Every other hour is the atmosphere's own colour.
 
 **Twilight gain.** After sunset the real sky darkens about a hundredfold within minutes, far faster
-than the toon ground light, which is lit as an adapted eye sees it. `twilightGain` brightens the
+than the ground's light, which is lit as an adapted eye sees it. `twilightGain` brightens the
 atmosphere by the square root of how much darker its horizon is than at noon, up to 14×. The
 afterglow therefore shows for the whole dusk, then gives way to the night's own glow (`Sky.night`,
 `NIGHT_SKY`).
@@ -75,21 +76,82 @@ pixels nothing else covered. `skyColor(dir, lod)` builds the pixel, back to fron
    - The cloud map gives it darker seas, and it has a faint halo.
 4. **Sun** (`sunDisc`): a disc twice the real size, darker at its limb, coloured by the sunlight that
    reaches it (`skyLight`, the CPU transmittance), with a close glare. The light shafts and the lens flare do the rest.
-5. **Clouds** (`cloudLayer`), over all of it:
-   - **Layer:** a layer at 1800 m (`CLOUD_HEIGHT`), bowed over a small world so it sinks to the
-     horizon about 40 km out.
-   - **Cloud map:** made once on the CPU (`makeCloudMap`): 256² texels repeating every 6 km.
-     - Red is broad cover: six octaves of value noise, evened out by rank so a cover of *c* clouds over
-       a share *c* of the sky.
-     - Green is finer detail.
-   - **Mip level:** the sky reads it at the level the pixel's footprint asks for, from derivatives taken
-     before any branch.
-   - **Lighting:**
-     - A cloud thick on its sunward side is in its own shade.
-     - Thin edges toward the sun get a silver lining.
-     - A low sun lights every cloud from below: the pink and orange of a sunset.
-     - At night the moon lights them, faintly.
-   - Far clouds sink into the haze.
+5. **Cirrus** (`cirrusLayer`): thin, bright streaks of ice at 8000 m (`CIRRUS_HEIGHT`), drawn out
+   along the wind aloft (`Sky.windDir`) and gathered in patches. They show most in fair weather and
+   are gone under an overcast. They drift faster than the cloud below them.
+6. **Clouds** (`cloudLayer`), over all of it. See [The clouds](#the-clouds).
+
+## The clouds
+
+A flat layer of cumulus at 1800 m (`CLOUD_HEIGHT`), bowed over a small world so it sinks to the horizon
+about 40 km out. Each cloud stands up from the layer's flat base as a dome, so overhead the eye sees
+dark bases and toward the horizon the sunlit sides and tops of clouds further on. The clouds change
+shape as the clock runs and drift with the game's wind.
+
+### The cloud map
+
+Made once on the CPU (`makeCloudMap`): 256² texels repeating every 6 km, `rgba8unorm`.
+
+- **Red** is broad cover: six octaves of value noise, evened out by rank so a cover of *c* clouds over
+  a share *c* of the sky.
+- **Green** is finer detail.
+- **Blue** is a slow noise, three octaves from two cells across. It warps the cover, makes and melts
+  clouds, and gathers the cirrus in patches.
+- **Alpha** is the cirrus's streaks: cells eight times as long across as down.
+
+### The cloud field
+
+The clouds as they are this moment, worked out by compute in `SkyPass.updateField` over one whole
+tile, 512² texels, whenever the clouds' clock (`Sky.cloudTime`) has run 0.1 s or the cover has moved.
+Everything it reads repeats over the tile, so the field does too, and the drift stays an offset added
+at read time: the clouds glide smoothly between rebuilds. It takes three passes and a mip chain:
+
+1. **Density** (`CLOUD_DENSITY_WGSL`): the broad cover, warped by the slow noise as the warp turns
+   with the clock (the shapes boil). Lifted or sunk where two copies of the slow noise, turning against
+   each other, agree (whole clouds form, swell and melt away over minutes). Frayed by the fine detail.
+   Every motion is a whole number of turns in `CLOUD_CYCLE` (an hour), and the clock wraps over it.
+2. **Blur** (`CLOUD_BLUR_WGSL`): the density smoothed over about 280 m.
+3. **Shape** (`CLOUD_SHAPE_WGSL`): `rgba16float`.
+   - Red: the **signed distance** to the edge of the smoothed cover at the present cover, metres
+     (positive inside).
+   - Green: the same for the detailed cover, which is the outline.
+   - Blue and alpha: the unit way into the smoothed cloud.
+
+   The edge is where the clouds cover the weather's cover raised to 1.4 (`CLOUD_SHARE`): a little less
+   of the sky than the cover says, most so in fair weather, as the domes' sides fill in more toward the
+   horizon. A distance is the density's height over the edge divided by its slope. Because the noise is evened
+   out, that reads true near an edge at any cover. A distance field baked at one level could not follow
+   the weather.
+
+### Drawing a cloud
+
+- **Shape:** a cloud rises over the smoothed distance as a dome a quarter of an ellipse across
+  (`cloudTop`): steep at its edge and round on top. Near the base it is cut to the detailed outline,
+  which higher up gives way to the dome, so a frayed edge does not stand up the sides in streaks.
+- **Form:** how tall, broad and soft the domes are follows the cover (`cloudForm`):
+  - tall, crisp fair-weather cumulus under a light cover;
+  - broad stratocumulus as it fills;
+  - a flat, soft overcast.
+- **Sphere tracing:** `cloudGap` gives how far across the nearest cloud's surface is from any point
+  of the layer. The ray steps through the layer by that distance, at most ten steps. Overhead it meets
+  the base at once; toward the horizon it lands on the sides and tops of clouds further on, not on
+  fixed slices, so there is no banding.
+- **Edges:** the ray's nearest pass by a cloud it misses gives the edge's cover. The edge is softened
+  over at least a pixel's footprint, so it is as sharp as the pixel allows and does not shimmer.
+- **Mip level:** the field is read at the level the pixel's footprint asks for, from derivatives taken
+  before any branch.
+- **Lighting:**
+  - Light from above comes down through the cloud over the point: a thick base is dark.
+  - Light from the side is cut off by the clouds standing between the point and the sun (two samples
+    toward it).
+  - Light scattered on through the cloud keeps a thick one from going black.
+  - The dome's normal lights the side toward the sun and shades the side away. Thin edges facing away
+    from the sun are darker (the powder effect).
+  - Thin edges toward the sun get a silver lining.
+  - A low sun shines in under the layer and lights the bases, the thin edges most: the glow of a sunset.
+  - The sky lights the tops more than the bases. At night the moon lights them, faintly.
+  - Under an overcast the light is spread flat, grey, and darker where the layer is thick.
+- Far clouds sink into the haze.
 
 ## Fog and mist
 
@@ -114,7 +176,8 @@ nothing of the sky draws.
 ## Cloud shadows
 
 `cloudShade(world)` follows the light (the sun, or the moon at night) up from a point to the cloud
-layer and reads the broad cover there, one level blurred. It multiplies the sun term in the standard
+layer and reads the cloud field's outline there, two levels blurred: the shadows move and change as
+the clouds do, and thin edges shade less than thick middles. It multiplies the sun term in the standard
 shader (for receivers of shadows) and in `GROUND_LIGHT_WGSL` (grass, water, skid marks and so on).
 
 - `Sky.cloudShadow` is how much light a cloud takes off: 0.55, or 0.3 on snow.
@@ -129,8 +192,8 @@ From it:
 
 - **Cover:** from 0.15 to 0.95; 0.6 to 0.9 on a winter world, which never rains (it has its snow).
 - **Rain** from 0.74 on the scale, hardest at 0.86: about a tenth of the time.
-  - Streaks: `Rainfall`, up to 2400 drops a second in a 32 m box round the camera, slanted by a light
-    wind.
+  - Streaks: `Rainfall`, up to 2400 drops a second in a 32 m box round the camera, slanted by the
+    game's wind (`RAIN_WIND` in `game.ts`, 1.6 m/s).
   - A haze that hangs evenly with height, so the view closes in: up to 0.0035 per metre, through the
     mist's parameters.
   - Under a heavy overcast the sky greys, the sun, its shafts and its flare are hidden, and the
@@ -149,11 +212,18 @@ From it:
   - The primary bow runs from violet at 40.6° to red at 42.3° from the point opposite the sun.
   - A faint secondary with its colours reversed runs from 50° to 53.5°.
   - The sky is a little brighter inside the bow.
-- **Wind:** the clouds drift at about 6 m/s (`cloudDrift`). The drift wraps every 60 km, a whole number
-  of map tiles, so it stays small for 32-bit floats.
+- **Wind:** the clouds ride the game's wind (`sim/wind.ts`, mirroring `crates/shared/src/wind.rs`),
+  the one the trees, grass, smoke and sails follow, veering with it.
+  - The wind aloft blows steadier and harder: 9 m/s for the cumulus and 20 m/s for the cirrus
+    (`CLOUD_SPEED`, `CIRRUS_SPEED`), turned 0.25 rad off the wind on the ground (`CLOUD_VEER`).
+  - The wind's veering heading has no integral in closed form, so `carriedBy` sums one loop of it
+    (512 s) once, by seconds, and adds whole loops.
+  - The drifts wrap every 60 km, a whole number of both layers' tiles, so they stay small for 32-bit
+    floats. The cirrus's is kept along and across the wind aloft, the frame its streaks are read in.
 
 `?weather=0.9` in the address pins the scale (0.6 broken cloud, 0.8 rain, 0.95 a storm). In SOLO the
-clock never syncs, so the weather and clouds stand still and lightning never strikes.
+clock never syncs, so the weather and clouds stand still and lightning never strikes. To see the clouds
+change in SOLO, call `__game.scene.setClock(seconds)` over the console.
 
 ## The light it gives
 

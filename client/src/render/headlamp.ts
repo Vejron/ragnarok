@@ -1,5 +1,5 @@
 import { Group, Mesh, boxGeometry, cylinderGeometry, type Geometry, type Material } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /** Warm-less LED white for the lens, past 1 so that it burns white. */
 const LENS_ON = 0xffffff
@@ -15,9 +15,9 @@ function shared() {
   return (parts ??= {
     body: boxGeometry(0.085, 0.055, 0.05),
     glass: cylinderGeometry(0.021, 0.021, 0.012, 8),
-    housing: toonMaterial({ color: HOUSING }),
-    off: toonMaterial({ color: LENS_OFF }),
-    on: toonMaterial({ color: LENS_ON, emissive: LENS_ON }),
+    housing: litMaterial({ color: HOUSING }),
+    off: litMaterial({ color: LENS_OFF }),
+    on: litMaterial({ color: LENS_ON, emissive: LENS_ON }),
   })
 }
 

@@ -133,7 +133,7 @@ import type { LookSource, LookWorker } from '@/render/lookworker'
 import { hurtBuilding, lookChunk } from '@/render/hurtlook'
 import type { HurtBuilding } from '@/sim/wasm/sim'
 import type { RubbleMemo } from '@/render/shards'
-import { toonMaterial } from '@/render/toon'
+import { litMaterial } from '@/render/lit'
 import { buildingTriangleRanges, ROOF_FLAT, type Building } from '@/world'
 
 /** A closed box mesh from `x0` to `x0 + 10` metres, 6 m tall: 12 triangles, 8 of them walls. */
@@ -542,7 +542,7 @@ describe('a hurt building', () => {
     const { tile, slab } = slabHouse()
     const shell = shellOf(tile, 0)!
     const soup = lookChunk(tile.look!, tile.buildings[0]!.look!, shell, new Set(slab), [3, 4, -5], [1, 1, 1], [1, 1, 1])
-    const mesh = new Mesh(new Geometry({ positions: soup.positions }), toonMaterial({}))
+    const mesh = new Mesh(new Geometry({ positions: soup.positions }), litMaterial({}))
     for (const [x, y, z] of [[0, 0, 0], [0.7, 0.2, -1.1], [1.9, -0.4, 0.3], [-2.2, 1.3, 2.8]] as const) {
       mesh.rotation.set(x, y, z)
       // Every vertex, turned as the piece is.

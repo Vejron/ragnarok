@@ -1,5 +1,5 @@
 import { Geometry, Group, Mesh, cylinderGeometry } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /** The open canopy: a dome this wide and tall, held this far above the feet, metres. */
 const RADIUS = 1.7
@@ -53,12 +53,12 @@ const LINE = cylinderGeometry(0.012, 0.012, 1, 4)
 /** A parachute above a soldier's head. Its root is placed at the feet; it grows open and folds away. */
 export class Canopy {
   readonly root = new Group()
-  private readonly cloth: ReturnType<typeof toonMaterial>
-  private readonly cord = toonMaterial({ color: 0xdddddd })
+  private readonly cloth: ReturnType<typeof litMaterial>
+  private readonly cord = litMaterial({ color: 0xdddddd })
   private fill = 0
 
   constructor(color: number) {
-    this.cloth = toonMaterial({ color })
+    this.cloth = litMaterial({ color })
     const dome = new Mesh(DOME, this.cloth)
     dome.position.set(0, LIFT, 0)
     dome.castShadow = true

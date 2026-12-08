@@ -55,7 +55,7 @@ touching this code:
 | Shaders | GLSL `ShaderMaterial` | WGSL `ShaderMaterial` with a `surface()` function (water, skidmarks) |
 | Sprites | `Sprite` | a quad `Mesh` turned to the camera (`damagenumbers.ts`) |
 | Skinning | `SkinnedMesh`, `AnimationMixer` | `SkinnedMesh`, `Animator` (same weighted blend, driven by hand) |
-| Loading | `GLTFLoader` | `parseGlb` (`render/models.ts` swaps in toon materials) |
+| Loading | `GLTFLoader` | `parseGlb` (`render/models.ts` swaps in lit materials) |
 
 Colours are linear in the engine; hex numbers are sRGB and converted on the way in (`setHex`,
 `Color.hex`).
@@ -92,30 +92,31 @@ shadow map stays centred on what the camera follows.
 
 ## Look: toy shading
 
-The style is flat, bright and few-banded, not physically based.
+The style is flat and bright, not physically based.
 
-- **Toon materials.** Almost everything is a `Material` made through `toonMaterial()` in `toon.ts`.
-  That gives it the *cel ramp* (`CEL_RAMP`): four light levels, 96, 150, 205 and 255, so each band is
-  hard-edged and nothing is blended between them. A material that brings its own ramp keeps it:
-  terrain and roads use an eight-step ramp (`TERRAIN_RAMP` in `world.ts`, dark and coarse in shade and
-  fine near the light). Buildings, vehicles, characters and tree crowns all use the cel ramp. Lamps
-  (headlights) are unlit (`lit: false`), so they stay bright.
-  The engine does three's `MeshToonMaterial` maths: `colour/π × (sun × ramp(N·L·0.5 + 0.5) × shadow +
-  hemisphere(N)) + emissive`, then linear fog. A ramp is a row of one 256 × 64 texture, so the number
-  of ramps is not a cost.
+- **Lit materials.** Almost everything is a `Material` made through `litMaterial()` in `lit.ts`. The
+  engine lights it as `colour/π × (sun × share(N·L·0.5 + 0.5) × shadow + hemisphere(N)) + emissive`,
+  then linear fog, where the share of the sun is smooth, with no bands: `sunShare` (`common.wgsl.ts`)
+  runs straight from 0.38 in deep shade to full light, and `groundShare`, for terrain and roads
+  (`terrain: true`) and the ground's own shaders (`groundLight` in `groundlight.ts`), runs through eight
+  levels (`TERRAIN_LEVELS`), low and flat in shade and steepest across the middle, so slopes read as
+  hills. The foliage and rock shaders take `sunShare` too. Lamps (headlights) are unlit (`lit: false`),
+  so they stay bright. Until 2026-12 the light fell in hard cel bands (four levels for objects, eight
+  for the ground); the smooth curves pass through the middles of those bands, and on the game's
+  flat-faced models the change hardly shows.
 - **Building surfaces.** Walls and roofs carry a pattern drawn in the shader (`MAT_WALLS`, `engine/src/materials/walls.wgsl.ts`), picked per building in `buildingSurfaces` (buildingmesh.ts) and passed as each vertex's custom x: upright boards for falu red and dark wood, lap boards for ochre, white and beige, brick for dark red, mottled render for greys; France's painted walls (`paint::WALLS` in the importer) get cut stone for limestone and sandstone, render for plaster and ochre and brick for its brick. Roof tiles for red and slate roofs, standing-seam sheet for the rest, felt for flat ones. Laid out in world space along each face, so no uvs; every line is antialiased and evens out into its average tone as it nears a pixel, so it does not shimmer far off. Kept on a hurt building's standing walls (`lookFracture`), not on hole edges, chips, windows or falling pieces (those move, and a world-space pattern would slide over them). The roof's pattern carries on over the top of its overhang (`eaves.rs`), which lies in the same plane; the fascia and soffit are plain. Tiles and slate are courses with a deep shadow under each course's edge and a lit lip on the one below, every tile's lower edge a little higher or lower than its neighbours' so the courses run unevenly; the timber roof colour is wooden shingles, shorter and narrower courses of the same. Each patterned vertex also carries its building's seed, the foot of its walls and its plinth's height in custom y, z and w (unused before, so no vertex is added or split), from which the shader gives the building a tint, board widths, a plinth and an age of its own ([BUILDING-STYLES.md](BUILDING-STYLES.md)). A boarded house's wall vertices also carry how far along the wall its two ends are in their uv, and the colour of its corner boards as a place in `WALL_TRIMS` in what is over 16 in custom x: the shader draws a board over each corner from them, again with no vertex added. The pattern cost 0.02 ms of a frame before that and costs about 0.04 ms now ([GPU-PERFORMANCE.md](GPU-PERFORMANCE.md)). Window glass is one translucent mesh a tile whose material has `glow`: each vertex's custom x scales the material's `emissive`, so some panes are lit after dark and one colour turns every lamp up or down.
 - **Fixed palettes.** Building colours (natural house paint: falu red, ochre, white, render greys, dark wood), roof colours, cover colours (`cover.ts`) and player outfits
   (`character.ts` `PALETTE`) are fixed lists, picked by index so they are stable between reloads.
 - **Rim light and gloss** (`Material.rim`, `Material.gloss`; `FIGURE`, `PAINTED`, `MATTE` and `GLASSY`
-  in `toon.ts`). What moves through the world (soldiers, vehicles, animals) has a rim light: a hard
+  in `lit.ts`). What moves through the world (soldiers, vehicles, animals) has a rim light: a hard
   band of the sky's light round its outline, where the surface turns away from the eye (past 0.62 of
   edge-on), and of the sun's on the side toward it. It goes by the normal, not by pixels, so a far
   figure keeps it, and it lifts a green soldier off a green lawn. A vehicle's paint and glass also
-  have a toon highlight: one hard-edged spot of sunlight where the surface mirrors the sun toward the
+  have a highlight: one hard-edged spot of sunlight where the surface mirrors the sun toward the
   eye (N·H to the 48th, cut at 0.5), none in shadow; camouflage paint (`MATTE`) barely any. Terrain,
   buildings and trees have neither. Both are a material's numbers (`emissive.w` and `params.z` of its
-  record), so they cost nothing where they are 0; `parseToonModel` gives every model's materials the
-  rim, and each vehicle's paint material takes its look from `toon.ts`.
+  record), so they cost nothing where they are 0; `parseModel` gives every model's materials the
+  rim, and each vehicle's paint material takes its look from `lit.ts`.
 - **Sky shut out at a wall's foot.** The ground is darkened along the foot of every house, by
   `FOOT_SHADE` (0.45) at the wall and fading out over `FOOT_SHADE_REACH` (2.8 m), painted into the
   cover texture (`paintOcclusion` in `terrainmesh.ts`) in thin black bands, each house's on its own, so
@@ -152,7 +153,7 @@ The style is flat, bright and few-banded, not physically based.
   and lit by its shaped surface (RIVER-SURFACE.md). The waves' clock is the server's tick;
   `setWaterLight` points the reflection and glint at the palette's sky and sun.
 - **Roads** are draped ribbons that follow the ground every metre, with a casing and fill layer, and
-  mitred bends, with a round patch only at a sharp bend or an end (ROADS.md). They share the terrain's ramp and sit over it by a depth bias per layer.
+  mitred bends, with a round patch only at a sharp bend or an end (ROADS.md). They share the terrain's light and sit over it by a depth bias per layer.
   Paved roads (`ROAD_MAJOR`, `ROAD_MINOR`) are asphalt in summer (`MAT_ASPHALT`, `asphalt.wgsl.ts`):
   dark grey with broad mottling, mended patches with a sealed seam on a 6 m grid, grit and the odd
   crack close up (faded by how many metres a pixel spans, so nothing shimmers far off) and an edge
@@ -245,7 +246,7 @@ The style is flat, bright and few-banded, not physically based.
   its pixels), and works out where the direction to the camera falls on the grid of pictures, once a
   tree. The fragment shader takes the three pictures round it, meets each where the pixel's own line of
   sight crosses its plane (with the tree's single direction instead, a near tree lost its foot), blends
-  them, and lights the colour and normal found with the same cel bands and winter snow as the solid.
+  them, and lights the colour and normal found with the same light and winter snow as the solid.
   The coverage says how much of the pixel lies inside the outline, and that many of the pixel's four
   samples are drawn (`ShaderMaterial.coverage`), so an impostor's edge is anti-aliased as a solid's is.
   The pictures are of the solid itself rather than of ideal shapes: drawn from ellipsoids and cones,
@@ -417,7 +418,7 @@ once the clock has synced; the editor never does, so it stays at noon.
 - `?time=0.27` in the address pins the time of day (here, just after sunrise), to look at one time.
 - What the engine does not light follows the ground's light so it darkens with it. Custom shaders
   drawn on or over the terrain (grass, water, skid marks) light themselves with `GROUND_LIGHT_WGSL`
-  (`render/groundlight.ts`): the sun through the terrain's ramp, the hemisphere and point lights. Grass
+  (`render/groundlight.ts`): the sun by the ground's share of it (`groundShare`), the hemisphere and point lights. Grass
   also takes the sun's shadow (`ShaderMaterial({ shadows: true })`, one tap). Unlit particles and smoke
   are tinted as they are born by `Sky.tint` (`Scene.groundLight`): the light on flat ground against
   noon's per channel, white at noon and dark blue at midnight.
@@ -567,7 +568,7 @@ frame, materials, pipelines, and GPU milliseconds per pass when the browser expo
 
 - Draw calls are kept down by instancing (trees, blobs, characters of one model), by building each
   tile's buildings as one mesh with a colour per vertex (a solo view went from 197 draws to 70, the
-  shadow pass from 106 to 18), and by `parseToonModel(..., { merge: true })` for the tanks, walker,
+  shadow pass from 106 to 18), and by `parseModel(..., { merge: true })` for the tanks, walker,
   helicopter and planes. A node's lit, opaque pieces are joined into one vertex-coloured mesh, and
   parts with identical geometry (a tank's fourteen wheels) share one copy so they instance across
   every vehicle of the type. `paint`, glass and lamps stay separate, and the nodes stay, so the parts
@@ -737,8 +738,8 @@ object record) has its slot's scars worked out by the standard shader itself (`s
   `toObject` (no matrix inverse: the axes are square), so scars ride a turret or a Titan's arm.
 - **Dents.** Where the device allows the vertex stage a ninth storage buffer (`Renderer.vertexScars`:
   the renderer asks for it when the adapter has it), `scarDent` presses the vertices in. Everywhere,
-  the shading draws the dent too, because the toon ramp's few bands swallow a slight tilt of the
-  normal: its slope tips the normal, its bowl is shaded darker, and its slope against the sun is
+  the shading draws the dent too, because the light's gentle fall-off barely shows a slight tilt of
+  the normal: its slope tips the normal, its bowl is shaded darker, and its slope against the sun is
   shaded directly (`SCAR_RELIEF`). A low-poly face has few vertices to press, so the shading carries
   most of a dent there.
 - **Cost.** It is paid only by a scarred mesh's pixels, and its noise only where a scar reaches. A
@@ -785,9 +786,9 @@ The canvas's path does none of this and costs what it did.
 ## Adding to the pipeline
 
 - **A new model or effect:** add its root to the scene in `Game`'s constructor. Make its materials
-  with `toonMaterial()` from `toon.ts` to match, set `castShadow` on anything that should cast, and
+  with `litMaterial()` from `lit.ts` to match, set `castShadow` on anything that should cast, and
   call `material.needsUpdate()` after changing a material's colour or opacity. A glTF goes through
-  `parseToonModel` (`models.ts`), which swaps in toon materials and keeps their names.
+  `parseModel` (`models.ts`), which swaps in lit materials and keeps their names.
 - **A new short-lived effect:** a `Particles.spawn` for anything round in the air (flash, spark,
   fire, smoke; give smoke that lasts `turbulence` and `wind: 1`, never a wind of its own in its velocity); a `Flash` (`FlashEffects.spawn`) for a streak or a ground ring, which cost nothing per frame; a ribbon (`ProjectileTrails.follow`) for a trail behind something that
   moves; `scene.lights.flash` to light the surroundings. Avoid spawning meshes per event.

@@ -3,7 +3,7 @@ import { animationFocus } from './character'
 import type { FarCrowd, FarFigure } from './far'
 import { Herd, type Playing } from './herd'
 import { KIND_DEER, KIND_STAG } from '@/net/codec'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { assetUrl } from '@/assets'
 
 /** The wild animals' models, by kind: Quaternius' deer and stag, brought in by `tools/npc/import_deer.py`. */
@@ -66,7 +66,7 @@ export function animalHerds(): ReadonlyMap<number, Herd> {
   return herds
 }
 
-/** Parses one animal's GLB for every `AnimalModel` of `kind` to share. Materials become flat toon ones to match the rest of the scene. */
+/** Parses one animal's GLB for every `AnimalModel` of `kind` to share. Materials become flat lit ones to match the rest of the scene. */
 export function parseAnimalModel(kind: number, data: ArrayBuffer) {
   const gltf = parseGlb(data)
   const colours = new Map<string, Color>()
@@ -74,7 +74,7 @@ export function parseAnimalModel(kind: number, data: ArrayBuffer) {
     if (!(node instanceof Mesh)) return
     const source = node.material
     colours.set(source.name, new Color(source.color.r, source.color.g, source.color.b))
-    node.material = toonMaterial({ color: new Color(source.color.r, source.color.g, source.color.b), name: source.name })
+    node.material = litMaterial({ color: new Color(source.color.r, source.color.g, source.color.b), name: source.name })
     node.castShadow = true
     // A skinned mesh's bounds are those of its rest pose: it would be culled mid-stride.
     node.frustumCulled = false
@@ -177,7 +177,7 @@ export class AnimalModel implements FarFigure {
     const centre = this.centre(new Vector3())
     return PIECES.map(({ size, at, colour }) => {
       const geometry = boxGeometry(size[0] * scale, size[1] * scale, size[2] * scale)
-      const material = toonMaterial({ color: this.colours[colour]!.clone(), name: 'gib' })
+      const material = litMaterial({ color: this.colours[colour]!.clone(), name: 'gib' })
       const mesh = new Mesh(geometry, material)
       const [x, y, z] = at.map((v) => v * scale) as [number, number, number]
       mesh.position.set(centre.x + x * cos + z * sin, centre.y + y, centre.z - x * sin + z * cos)

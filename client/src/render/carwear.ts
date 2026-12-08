@@ -1,5 +1,5 @@
 import { Geometry, Group, Mesh, Color, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { DAMAGE_FRONT, DAMAGE_LEFT, DAMAGE_REAR, DAMAGE_RIGHT, DAMAGE_WHEELS, WHEEL_GONE } from '@/net/codec'
 import { DOOR_SWING } from '@/sim/consts.generated'
 import type { Door } from '@/sim/vehicles'
@@ -28,8 +28,8 @@ const IMPACT_WAIT_MS = 150
 /** How long a crash event's point stays the place to dent, ms. */
 const IMPACT_KEEP_MS = 1500
 
-const BROKEN = toonMaterial({ color: 0x262626, name: 'broken' })
-const CRACKED = toonMaterial({ color: 0xd9e3e8, name: 'cracked' })
+const BROKEN = litMaterial({ color: 0x262626, name: 'broken' })
+const CRACKED = litMaterial({ color: 0xd9e3e8, name: 'cracked' })
 const DULL = Color.hex(0x4a4744)
 const CHARRED = Color.hex(0x1a1817)
 
@@ -303,7 +303,7 @@ export class CarWear {
       const index = geometry.indices!
       const kept: number[] = []
       const cut: number[] = []
-      // A merged part's colours are in its vertices (`parseToonModel`), and go with the piece.
+      // A merged part's colours are in its vertices (`parseModel`), and go with the piece.
       const colours = geometry.colors
       const colourSize = colours ? colours.length / geometry.vertexCount : 0
       const cutColours: number[] = []

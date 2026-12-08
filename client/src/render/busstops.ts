@@ -2,7 +2,7 @@ import { Geometry, Group, InstancedMesh, boxGeometry, cylinderGeometry, mat4 } f
 import { busLineAt, type BusLine } from '@/world'
 import { painted } from './lines'
 import { winter } from './season'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /*
  * The bus stops of a world with public transport (`WorldData.busLines`, BUSES.md): at every stop of
@@ -62,7 +62,7 @@ export class BusStops {
   constructor(lines: readonly BusLine[]) {
     this.signs = busStopSigns(lines)
     if (this.signs.length === 0) return
-    this.mesh = new InstancedMesh(signGeometry(), toonMaterial({ vertexColors: true, snow: winter }), this.signs.length)
+    this.mesh = new InstancedMesh(signGeometry(), litMaterial({ vertexColors: true, snow: winter }), this.signs.length)
     this.mesh.count = 0
     this.root.add(this.mesh)
   }

@@ -58,7 +58,7 @@ or along its row, turned up to 0.06 rad either way so the rows are not ruled.
 |---|---|
 | `crates/sim` | `grave_collider`: the box of the kind, turned to its heading and sunk 0.3 m so it stands on a slope. It is no `Obj`, like a rock: it stops soldiers, every vehicle and bullets, and nothing damages it. `Physics::add_tile` builds the same boxes for the client's prediction |
 | Server | Nothing of its own. Bots go round the stones because the navigation grid is made from the static colliders, and every kind stands higher than the 0.5 m a soldier steps over |
-| Client | `render/graves.ts`: each kind is one shape made once to the size of its collider, and a tile draws its stones as one instanced mesh a kind, each culled on its own. A stone is tinted as grey, dark or red granite or pale limestone by a hash of its position. The material is the plain toon one, opaque, with snow in winter |
+| Client | `render/graves.ts`: each kind is one shape made once to the size of its collider, and a tile draws its stones as one instanced mesh a kind, each culled on its own. A stone is tinted as grey, dark or red granite or pale limestone by a hash of its position. The material is the plain lit one, opaque, with snow in winter |
 
 The minimap does not draw them: a graveyard shows there as the park it is.
 

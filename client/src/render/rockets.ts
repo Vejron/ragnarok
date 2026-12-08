@@ -1,5 +1,5 @@
 import { Group, Material, Mesh, boxGeometry, cylinderGeometry, sphereGeometry, Vector3, type Node } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { buildDisc, discBank, turned } from './disc'
 import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER } from '@/sim/items'
 import { BOLT } from './rounds'
@@ -106,22 +106,22 @@ export class Rockets {
   /** A plane's bomb: a dark finned body that noses over as it falls. */
   private readonly bomb = cylinderGeometry(0.075, 0.05, 0.6, 8)
   private readonly fins = boxGeometry(0.2, 0.1, 0.02)
-  private readonly bombMaterial = toonMaterial({ color: 0x2b2b26 })
-  private readonly ballMaterial = toonMaterial({ color: 0x4f5d2e })
+  private readonly bombMaterial = litMaterial({ color: 0x2b2b26 })
+  private readonly ballMaterial = litMaterial({ color: 0x4f5d2e })
   /** Round shot: a black iron ball, as big as the real thing would be hard to follow, a little bigger. */
   private readonly roundShot = sphereGeometry(0.16, 10, 8)
-  private readonly ironMaterial = toonMaterial({ color: 0x1e1f20 })
+  private readonly ironMaterial = litMaterial({ color: 0x1e1f20 })
   /** A golf ball, drawn a little over its real size so it can be found in the grass. */
   private readonly golfBall = sphereGeometry(0.07, 10, 8)
-  private readonly golfMaterial = toonMaterial({ color: 0xfafaf6 })
+  private readonly golfMaterial = litMaterial({ color: 0xfafaf6 })
   /** A hen's egg: a giant cream one (`HEN_EGG_RADIUS` across the middle), taller than it is wide, and rocking as it rolls. */
   private readonly egg = sphereGeometry(0.35, 12, 9)
-  private readonly eggMaterial = toonMaterial({ color: 0xf6efdc })
+  private readonly eggMaterial = litMaterial({ color: 0xf6efdc })
   /** A flare: a white-hot core (its glow and light are the game's), and a pale canopy above it while it sinks. */
   private readonly flare = sphereGeometry(0.12, 8, 6)
   private readonly flareMaterial = new Material({ color: 0xfff6e0, lit: false, fog: false })
   private readonly canopy = cylinderGeometry(0.08, 0.7, 0.4, 10)
-  private readonly canopyMaterial = toonMaterial({ color: 0xe8e4d8 })
+  private readonly canopyMaterial = litMaterial({ color: 0xe8e4d8 })
   /** An Anvil's torpedo: a white-hot heart in a red-orange glow, drawn big enough to see coming. Its tail is a ribbon (`trails.ts`). */
   private readonly torpedo = sphereGeometry(0.22, 12, 9)
   private readonly torpedoMaterial = new Material({ color: 0xfff0e0, lit: false, fog: false })

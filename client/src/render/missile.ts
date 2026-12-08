@@ -1,5 +1,5 @@
 import { Group, Material, Mesh, boxGeometry, cylinderGeometry, sphereGeometry } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import type { VehicleModel } from './car'
 import { MISSILE_HALF_EXTENTS } from '@/sim/consts'
 
@@ -32,9 +32,9 @@ const GLARE = sphereGeometry(0.24, 8, 6)
  */
 export class MissileModel implements VehicleModel {
   readonly root = new Group()
-  private readonly skin = toonMaterial({ color: 0x9aa0a6 })
-  private readonly band = toonMaterial({ color: 0xc0392b })
-  private readonly dark = toonMaterial({ color: 0x1b1d20 })
+  private readonly skin = litMaterial({ color: 0x9aa0a6 })
+  private readonly band = litMaterial({ color: 0xc0392b })
+  private readonly dark = litMaterial({ color: 0x1b1d20 })
   private readonly fire = new Material({ color: 0xff9a3a, emissive: 0xff7a1a, lit: false, blend: 'additive', opacity: 0.85, depthWrite: false })
   private readonly hot = new Material({ color: 0xfff2c8, emissive: 0xffe9a0, lit: false, blend: 'additive', opacity: 1, depthWrite: false })
   /** The fire behind the nozzle: tongue, core and glare. */

@@ -1,6 +1,6 @@
 import { winter } from './season'
 import { Geometry, Group, Material, Mesh, planeGeometry, type Node, type Texture } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import type { Terrain, TileGround } from '@/sim/terrain'
 import type { TileData } from '@/world'
 import { buildingBuffers, type BuildingBuffers } from './buildingmesh'
@@ -19,7 +19,6 @@ import { hasRock, stonesTexture } from './stones'
 import { shoreOf, type Shore } from './shore'
 import { vertexCountOf } from './packing'
 import { clock, lap } from '@/spans'
-import { TERRAIN_RAMP } from './groundlight'
 
 /** Ribbon materials drawn whole are shared by every tile too, by colour and depth bias. */
 const ribbonMaterials = new Map<string, Material>()
@@ -40,7 +39,7 @@ function ribbonMeshes(ribbons: readonly Ribbon[], ground: Texture | null): Mesh[
     const key = `${color}:${offset}:${look}`
     let material = materials.get(key)
     if (!material) {
-      material = toonMaterial({ color, ramp: TERRAIN_RAMP, vertexColors: true, depthBias: offset, depthBiasSlope: 2, craters: true, worn: look === 'worn', asphalt: look === 'asphalt', ...(blends ? { map: ground, ground: true } : {}) })
+      material = litMaterial({ color, terrain: true, vertexColors: true, depthBias: offset, depthBiasSlope: 2, craters: true, worn: look === 'worn', asphalt: look === 'asphalt', ...(blends ? { map: ground, ground: true } : {}) })
       materials.set(key, material)
     }
     // Nothing reads a ribbon's arrays again (a new ground makes new ribbons), so only the GPU keeps them.
@@ -84,13 +83,13 @@ export function replaceRibbons(group: Group, ribbons: readonly Ribbon[]) {
 }
 
 /** Every tile's buildings share this one; each vertex carries its colour. */
-export const buildingMaterial = toonMaterial({ vertexColors: true, walls: true })
+export const buildingMaterial = litMaterial({ vertexColors: true, walls: true })
 /**
  * Window glass: a pale translucent sheet, lit, drawn after everything solid and after water. Each
  * pane's colour and opacity are its vertices' (clear, or a drawn curtain's, `glass.ts`), and so is
  * the lamp behind it, which `lightWindows` lights after dark.
  */
-export const glassMaterial = toonMaterial({ vertexColors: true, blend: 'alpha', depthWrite: false, side: 'double', glow: true })
+export const glassMaterial = litMaterial({ vertexColors: true, blend: 'alpha', depthWrite: false, side: 'double', glow: true })
 /** The light of a lamp behind a window after dark: warm, and bright enough to show across a field (linear). */
 const LAMP_RGB = [0.95, 0.5, 0.17] as const
 /** Lamps are lit as `Scene.night` passes the first of these and all on by the second. */
@@ -121,7 +120,7 @@ export function snowOnBuildings() {
  * what shows through where a tile has not streamed in yet. `y` sits it just under the terrain.
  */
 export function buildGround(halfExtent: number, y = 0): Mesh {
-  const ground = new Mesh(planeGeometry(halfExtent * 2, halfExtent * 2), toonMaterial({ color: GRASS_COLOR, craters: true, snow: winter }))
+  const ground = new Mesh(planeGeometry(halfExtent * 2, halfExtent * 2), litMaterial({ color: GRASS_COLOR, craters: true, snow: winter }))
   ground.position.y = y
   ground.receiveShadow = true
   return ground
@@ -139,7 +138,7 @@ function buildTerrain(tile: Pick<TileData, 'cover' | 'detail' | 'stones' | 'wate
   const wet = terrain.wet === undefined ? wetnessPixels(tile, x0, z0, size, terrain.relief.width) : terrain.wet
   const normalMap = reliefTexture(wet ? packMarsh(terrain.relief, wet) : terrain.relief)
   const stones = stonesTexture(tile, ground, terrain.stones)
-  const mesh = new Mesh(new Geometry({ ...terrain.buffers, uploadOnce: true }), toonMaterial({ ...(map ? { map } : { color: GRASS_COLOR }), normalMap, normalMapTone: true, ramp: TERRAIN_RAMP, craters: true, snow: winter, marsh: wet !== null, stones, rock: hasRock(tile) }))
+  const mesh = new Mesh(new Geometry({ ...terrain.buffers, uploadOnce: true }), litMaterial({ ...(map ? { map } : { color: GRASS_COLOR }), normalMap, normalMapTone: true, terrain: true, craters: true, snow: winter, marsh: wet !== null, stones, rock: hasRock(tile) }))
   mesh.userData.ownsMaterial = true
   mesh.userData.ground = ground
   mesh.userData.detail = tile.detail

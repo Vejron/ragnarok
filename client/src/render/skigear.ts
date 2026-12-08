@@ -1,5 +1,5 @@
 import { Group, Mesh, boxGeometry, cylinderGeometry, type Geometry, type Material } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /** Cross-country skis and poles, drawn on a soldier wearing them. */
 
@@ -32,9 +32,9 @@ function shared() {
     binding: boxGeometry(SKI_WIDTH * 1.1, 0.03, 0.14),
     pole: cylinderGeometry(0.009, 0.006, POLE_LENGTH, 5),
     basket: cylinderGeometry(BASKET_RADIUS, BASKET_RADIUS, 0.012, 6),
-    red: toonMaterial({ color: SKI_COLOR, depthBias: SKI_BIAS, depthBiasSlope: 2 }),
-    dark: toonMaterial({ color: BINDING_COLOR, depthBias: SKI_BIAS, depthBiasSlope: 2 }),
-    strap: toonMaterial({ color: POLE_COLOR }),
+    red: litMaterial({ color: SKI_COLOR, depthBias: SKI_BIAS, depthBiasSlope: 2 }),
+    dark: litMaterial({ color: BINDING_COLOR, depthBias: SKI_BIAS, depthBiasSlope: 2 }),
+    strap: litMaterial({ color: POLE_COLOR }),
   })
 }
 

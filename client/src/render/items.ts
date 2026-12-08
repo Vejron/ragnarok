@@ -1,6 +1,6 @@
 import { Group, Material, Mesh, boxGeometry, sphereGeometry, type Geometry } from '@ragnarok/engine'
 import { buildDisc } from './disc'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_LOITER, ITEM_GRENADE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER } from '@/sim/items'
 
 const GUN_METAL = 0x3b3f47
@@ -21,10 +21,10 @@ const boxes = new Map<string, Geometry>()
 let sphere: Geometry | null = null
 let shiny: Material | null = null
 
-/** One shared toon material per colour: items are small and many. */
+/** One shared lit material per colour: items are small and many. */
 const material = (color: number) => {
   let m = materials.get(color)
-  if (!m) materials.set(color, (m = toonMaterial({ color })))
+  if (!m) materials.set(color, (m = litMaterial({ color })))
   return m
 }
 
@@ -148,7 +148,7 @@ export function buildItem(item: number): Group {
     case ITEM_GOLDEN_EGG: {
       sphere ??= sphereGeometry(0.06, 10, 8)
       // Shiny and a little glowing, so it is seen across a field.
-      shiny ??= toonMaterial({ color: GOLD, emissive: 0x8a5a00 })
+      shiny ??= litMaterial({ color: GOLD, emissive: 0x8a5a00 })
       const egg = new Mesh(sphere, shiny)
       egg.scale.set(0.9, 1.25, 0.9)
       group.add(egg)

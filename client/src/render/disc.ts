@@ -1,5 +1,5 @@
 import { Group, Mesh, cylinderGeometry } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { ITEM_DISC_PUTTER } from '@/sim/items'
 import { DISC_GRAVITY_SCALE, DISC_RADIUS, GRAVITY } from '@/sim/consts'
 
@@ -18,9 +18,9 @@ function make() {
     driver: cylinderGeometry(DISC_RADIUS * 0.8, DISC_RADIUS, 0.016, 20),
     putter: cylinderGeometry(DISC_RADIUS * 0.9, DISC_RADIUS, 0.026, 20),
     stamp: cylinderGeometry(0.028, 0.028, 0.003, 10),
-    orange: toonMaterial({ color: DISC_DRIVER_COLOR }),
-    blue: toonMaterial({ color: DISC_PUTTER_COLOR }),
-    white: toonMaterial({ color: 0xf4f1e6 }),
+    orange: litMaterial({ color: DISC_DRIVER_COLOR }),
+    blue: litMaterial({ color: DISC_PUTTER_COLOR }),
+    white: litMaterial({ color: 0xf4f1e6 }),
   }
 }
 

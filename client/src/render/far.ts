@@ -1,5 +1,5 @@
 import { Group, InstanceSkin, InstancedMesh, SkinnedMesh, mat4, type Color, type DetailLevel, type Geometry, type Material, type Node } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /**
  * The soldiers far from the camera, drawn together (docs/FAR-CROWD.md). Near the camera a `Character`
@@ -79,7 +79,7 @@ export class FarCrowd {
       // The tinted meshes get a white material of their own: each instance's colour is its soldier's.
       let material = source.material
       if (tint !== OWN) {
-        material = own.get(source.material.name) ?? toonMaterial({ vertexColors: true, color: 0xffffff, name: source.material.name })
+        material = own.get(source.material.name) ?? litMaterial({ vertexColors: true, color: 0xffffff, name: source.material.name })
         own.set(source.material.name, material)
       }
       const mesh = new InstancedMesh(source.geometry, material, capacity)

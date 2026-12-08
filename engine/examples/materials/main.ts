@@ -1,8 +1,8 @@
 import {
-  boxGeometry, Color, Fog, Geometry, Material, Mesh, planeGeometry, Ramp, Scene, sphereGeometry, Texture,
+  boxGeometry, Color, Fog, Geometry, Material, Mesh, planeGeometry, Scene, sphereGeometry, Texture,
 } from '../../src'
 import { orbit, setup, statsOverlay } from '../common'
-import { CEL_BANDS, SKY } from '../shared/layout'
+import { SKY } from '../shared/layout'
 import { waterMaterial } from '../shared/water'
 
 // Every material feature in one place: a canvas-textured ground, the game's water as a ShaderMaterial,
@@ -20,7 +20,6 @@ scene.sun.position.set(70, 80, 55)
 scene.sun.shadow.enabled = true
 scene.sun.shadow.span = 80
 scene.toneMapping = 'neutral'
-const cel = new Ramp(new Uint8Array(CEL_BANDS))
 
 // Ground: an sRGB canvas texture, as the game bakes terrain cover.
 const cover = document.createElement('canvas')
@@ -34,7 +33,7 @@ for (let i = 0; i < 400; i++) {
 }
 g.fillStyle = '#c9b98a'
 g.fillRect(0, 118, 256, 20)
-const ground = new Mesh(planeGeometry(120, 120), new Material({ ramp: cel, map: new Texture(cover, { anisotropy: 4 }) }))
+const ground = new Mesh(planeGeometry(120, 120), new Material({ map: new Texture(cover, { anisotropy: 4 }) }))
 ground.receiveShadow = true
 scene.add(ground)
 
@@ -61,7 +60,7 @@ const water = waterMaterial()
 scene.add(new Mesh(new Geometry({ positions: new Float32Array(positions), custom: new Float32Array(custom), indices: new Uint32Array(indices) }), water))
 
 // See-through boxes and glowing orbs: alpha and additive blending, sorted far to near.
-const glass = new Material({ color: 0x9fd8ff, opacity: 0.35, blend: 'alpha', ramp: cel })
+const glass = new Material({ color: 0x9fd8ff, opacity: 0.35, blend: 'alpha' })
 for (let i = 0; i < 5; i++) {
   const box = new Mesh(boxGeometry(3, 3, 3), glass)
   box.position.set(10 + i * 4, 1.5, -10)
@@ -109,7 +108,7 @@ for (let y = 0; y < size; y++) {
 }
 const bumpy = new Mesh(
   sphereGeometry(3, 48, 32),
-  new Material({ color: 0xd06a4a, ramp: cel, normalMap: new Texture({ data: normals, width: size, height: size }, { srgb: false }) }),
+  new Material({ color: 0xd06a4a, normalMap: new Texture({ data: normals, width: size, height: size }, { srgb: false }) }),
 )
 bumpy.position.set(-6, 3, -8)
 bumpy.castShadow = true

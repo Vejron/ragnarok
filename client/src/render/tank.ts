@@ -1,6 +1,6 @@
 import { Group, Mesh, sphereGeometry, type Geometry, type Material, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
-import { parseToonModel } from './models'
-import { MATTE, toonMaterial } from './toon'
+import { parseModel } from './models'
+import { MATTE, litMaterial } from './lit'
 import { boxUvs, camoTexture } from './camo'
 import { CAR_SEATS, TANK_MG_SEAT, TANK_TRACK_HALF } from '@/sim/consts'
 import { wrapAngle } from '@/net/codec'
@@ -48,15 +48,15 @@ let asset: Node | null = null
 
 /**
  * Parses `tank.glb` (built by `tools/vehicles/build_tank.py`) for every `TankModel` to share. Its
- * materials become flat toon ones to match the rest of the scene; `paint` is replaced per tank by camo.
+ * materials become flat lit ones to match the rest of the scene; `paint` is replaced per tank by camo.
  */
 export async function parseTankModel(data: ArrayBuffer) {
   asset = await parseTankAsset(data)
 }
 
-/** Parses a tank-family `.glb` into toon materials, for `TankModel` and its kin to share. */
+/** Parses a tank-family `.glb` into lit materials, for `TankModel` and its kin to share. */
 export async function parseTankAsset(data: ArrayBuffer): Promise<Node> {
-  const model = parseToonModel(data, undefined, { merge: true })
+  const model = parseModel(data, undefined, { merge: true })
   // The model has no uvs: the paint gets them boxed round it, for the camo to lie on.
   const boxed = new Map<Geometry, Geometry>()
   model.traverse((node) => {
@@ -109,7 +109,7 @@ export class TankModel implements VehicleModel {
     const model = source.clone()
     this.root.add(model)
     const paints = layout.paints ?? PAINTS
-    this.paint = toonMaterial({ map: camoTexture(paints[id % paints.length]!), ...MATTE })
+    this.paint = litMaterial({ map: camoTexture(paints[id % paints.length]!), ...MATTE })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
       const wheel = /^wheel_([LR])_/.exec(node.name)
@@ -123,7 +123,7 @@ export class TankModel implements VehicleModel {
 
     const headGeometry = sphereGeometry(0.2, 12, 10)
     for (let seat = 0; seat < CAR_SEATS; seat++) {
-      const head = new Mesh(headGeometry, toonMaterial({ color: 0xffffff }))
+      const head = new Mesh(headGeometry, litMaterial({ color: 0xffffff }))
       head.userData.head = true
       head.visible = false
       head.castShadow = true

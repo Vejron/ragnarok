@@ -1,5 +1,5 @@
 import { Color, Geometry, Group, Mesh, Quaternion, Vector3 } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { DAMAGE_STAGES } from '@/sim/consts'
 import type { TileData } from '@/world'
 import { shellOf, type Shell } from '@/sim/carve'
@@ -190,9 +190,9 @@ interface Puff {
   linger?: number
 }
 
-const pieceMaterial = toonMaterial({ vertexColors: true, side: 'double' })
+const pieceMaterial = litMaterial({ vertexColors: true, side: 'double' })
 // Double-sided: through a hole you see the inside of the far wall and the underside of the roof.
-const hurtMaterial = toonMaterial({ vertexColors: true, side: 'double', walls: true })
+const hurtMaterial = litMaterial({ vertexColors: true, side: 'double', walls: true })
 
 /** A wall triangle: the three corners and its unit normal (arbitrary side), metres. */
 interface Wall {

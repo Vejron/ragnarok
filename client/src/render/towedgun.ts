@@ -1,5 +1,5 @@
 import { Group, Mesh, Matrix4, Quaternion, Vector3, type Node } from '@ragnarok/engine'
-import { MATTE, toonMaterial } from './toon'
+import { MATTE, litMaterial } from './lit'
 import type { VehicleModel } from './car'
 
 /**
@@ -17,9 +17,9 @@ export abstract class TowedGun implements Pick<VehicleModel, 'root'> {
   /** Where the gunner's head is. */
   protected readonly seat = new Group()
   protected readonly spinners: Node[] = []
-  protected readonly paint: ReturnType<typeof toonMaterial>
-  protected readonly steel: ReturnType<typeof toonMaterial>
-  protected readonly rubber: ReturnType<typeof toonMaterial>
+  protected readonly paint: ReturnType<typeof litMaterial>
+  protected readonly steel: ReturnType<typeof litMaterial>
+  protected readonly rubber: ReturnType<typeof litMaterial>
   protected roll = 0
   protected placed = false
   /** 0 set up to fire, 1 folded for travel. */
@@ -35,9 +35,9 @@ export abstract class TowedGun implements Pick<VehicleModel, 'root'> {
   private readonly matrix = new Matrix4()
 
   constructor(paint: number, steel: number, rubber: number) {
-    this.paint = toonMaterial({ color: paint, ...MATTE })
-    this.steel = toonMaterial({ color: steel })
-    this.rubber = toonMaterial({ color: rubber })
+    this.paint = litMaterial({ color: paint, ...MATTE })
+    this.steel = litMaterial({ color: steel })
+    this.rubber = litMaterial({ color: rubber })
   }
 
   protected part(geometry: ConstructorParameters<typeof Mesh>[0], material: ConstructorParameters<typeof Mesh>[1], parent: Node, x: number, y: number, z: number, shadow = true) {

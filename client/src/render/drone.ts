@@ -1,5 +1,5 @@
 import { Group, Mesh, boxGeometry, cylinderGeometry, sphereGeometry } from '@ragnarok/engine'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
 import { DRONE_HALF_EXTENTS } from '@/sim/consts'
@@ -36,9 +36,9 @@ const MOTORS: [number, number][] = [
 export class DroneModel implements VehicleModel {
   readonly root = new Group()
   private readonly props: Mesh[] = []
-  private readonly frame = toonMaterial({ color: FRAME })
-  private readonly charge = toonMaterial({ color: CHARGE })
-  private readonly light = toonMaterial({ color: 0xffffff })
+  private readonly frame = litMaterial({ color: FRAME })
+  private readonly charge = litMaterial({ color: CHARGE })
+  private readonly light = litMaterial({ color: 0xffffff })
   private spin = 0
   private speed = 0
   private last = performance.now()

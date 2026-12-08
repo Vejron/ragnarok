@@ -1,6 +1,6 @@
 import { Mesh, type Material, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
-import { parseToonModel } from './models'
-import { PAINTED, toonMaterial } from './toon'
+import { parseModel } from './models'
+import { PAINTED, litMaterial } from './lit'
 import { HELI_GUN_LENGTH } from '@/sim/consts'
 import type { Turret } from '@/entities/units'
 import { RotorModel, type RotorLook } from './rotor'
@@ -18,12 +18,12 @@ let asset: Node | null = null
 
 /**
  * Parses `heli.glb` (built by `tools/vehicles/build_heli.py`) for every `HeliModel` to share. Its
- * materials become flat toon ones to match the rest of the scene; `paint` is replaced per helicopter.
+ * materials become flat lit ones to match the rest of the scene; `paint` is replaced per helicopter.
  */
 export async function parseHeliModel(data: ArrayBuffer) {
-  asset = parseToonModel(data, (source) => {
+  asset = parseModel(data, (source) => {
     if (source.name !== 'glass') return null
-    return toonMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
+    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
   }, { merge: true })
 }
 
@@ -57,7 +57,7 @@ export class HeliModel extends RotorModel {
     if (!asset) throw new Error('loadHeliModel() must finish before helicopters are created')
     const model = asset.clone()
     super(model, ROTORS)
-    this.paint = toonMaterial({ color: PAINTS[id % PAINTS.length]!, ...PAINTED })
+    this.paint = litMaterial({ color: PAINTS[id % PAINTS.length]!, ...PAINTED })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })

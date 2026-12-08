@@ -1,6 +1,6 @@
 import { Color, Group, Material, Mesh, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
-import { parseToonModel, unlitMaterial } from './models'
-import { GLASSY, PAINTED, toonMaterial } from './toon'
+import { parseModel, unlitMaterial } from './models'
+import { GLASSY, PAINTED, litMaterial } from './lit'
 import {
   AMV_MAX_STEER, AMV_SEATS, AMV_WHEEL_RADIUS, BUS_MAX_STEER, BUS_SEATS, BUS_WHEEL_RADIUS, EPA_MAX_STEER, EPA_SEATS, EPA_WHEEL_RADIUS, GOLF_CART_MAX_STEER, GOLF_CART_SEATS, GOLF_CART_WHEEL_RADIUS, TECHNICAL_MAX_STEER, TECHNICAL_SEATS, TECHNICAL_WHEEL_RADIUS, JEEP_MAX_STEER, JEEP_WHEEL_RADIUS, ROADSTER_MAX_STEER, ROADSTER_SEATS, ROADSTER_WHEEL_RADIUS, SCANNER_MAX_STEER, SCANNER_SEATS, SCANNER_WHEEL_RADIUS, SNOWMOBILE_MAX_STEER, SNOWMOBILE_SEATS, SNOWMOBILE_WHEEL_RADIUS, SNOWRACER_MAX_STEER, SNOWRACER_SEATS, SNOWRACER_WHEEL_RADIUS, SPORTS_MAX_STEER, SPORTS_SEATS,
   SPORTS_WHEEL_RADIUS, CAR_SEATS,
@@ -99,7 +99,7 @@ const SCANNER_LIT = [0xff2a1a, 0x8a1208, 0x4a0904].map((hex, step) => new Materi
  * backs of the body's own faces, in the grey of a roof lining. A body is a skin one face thick whose
  * fronts face out, so without it the roof, the posts and the sides are not there from the driver's seat.
  */
-const LINING = toonMaterial({ color: Color.hex(0x7d776c), name: 'lining', side: 'back' })
+const LINING = litMaterial({ color: Color.hex(0x7d776c), name: 'lining', side: 'back' })
 // Rounds and blood mark the body itself, not the lining over the same faces.
 notSurface(LINING)
 /** How far past the ends of its hull a car still shows its lining, metres: to someone leaning in at a window, not to the chase camera. */
@@ -112,7 +112,7 @@ const SPIN_SURFACE = 12
 const assets = new Map<CarKind, Node>()
 
 /**
- * The materials a car's parts keep apart when the rest are merged into fewer draws (`parseToonModel`):
+ * The materials a car's parts keep apart when the rest are merged into fewer draws (`parseModel`):
  * the tail lights and the windows, which `CarWear` swaps for broken and cracked ones when they are hit.
  * The paint and the unlit lamps are kept apart anyway.
  */
@@ -120,7 +120,7 @@ const CAR_KEEP = ['red', 'glass'] as const
 
 /**
  * Parses `jeep.glb`, `sports.glb`, `roadster.glb`, `snowmobile.glb`, `golf_cart.glb`, `technical.glb`, `snowracer.glb`, `bus.glb`, `amv.glb`, `epa.glb` or one of the period cars' (built by `tools/vehicles/build_car.py`) for every `CarModel` of
- * that kind to share. Materials become flat toon ones to match the rest of the scene (`lamp` ones are
+ * that kind to share. Materials become flat lit ones to match the rest of the scene (`lamp` ones are
  * unlit, like a headlight); `paint` is replaced per car, and `glass` is see-through where the kind gives it an opacity.
  * Its plain parts are merged, a wheel's tyre and rim into one mesh and the body's trim into another, and
  * the wheels share one geometry a side, so a car is some ten meshes rather than twenty-five.
@@ -129,9 +129,9 @@ export async function parseCarModel(kind: CarKind, data: ArrayBuffer) {
   const { glass } = KINDS[kind]
   assets.set(
     kind,
-    parseToonModel(data, (source) => {
+    parseModel(data, (source) => {
       if (source.name === 'lamp') return unlitMaterial(source)
-      if (source.name === 'glass' && glass !== undefined) return toonMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: glass, depthWrite: false, ...GLASSY })
+      if (source.name === 'glass' && glass !== undefined) return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: glass, depthWrite: false, ...GLASSY })
       return null
     }, { merge: true, keep: CAR_KEEP }),
   )
@@ -244,7 +244,7 @@ export class CarModel implements VehicleModel {
     this.maxSteer = maxSteer
     const model = asset.clone()
     this.root.add(model)
-    const paint = (this.paint = toonMaterial({ color: color ?? (palette ?? BODY_COLORS)[id % (palette ?? BODY_COLORS).length]!, ...PAINTED }))
+    const paint = (this.paint = litMaterial({ color: color ?? (palette ?? BODY_COLORS)[id % (palette ?? BODY_COLORS).length]!, ...PAINTED }))
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = paint
       // An eight-wheeler's middle axles are `wheel_FL2` and so on.

@@ -1,5 +1,5 @@
 import { COMMON_WGSL } from '../materials/common.wgsl'
-import { CLOUD_MAP_SIZE } from '../materials/sky.wgsl'
+import { CLOUD_CYCLE, CLOUD_FIELD_SIZE, CLOUD_MAP_SIZE, CLOUD_TILE } from '../materials/sky.wgsl'
 import { ATMOSPHERE_WGSL } from '../scene/atmosphere'
 import type { Sky } from '../scene/sky'
 
@@ -242,6 +242,165 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `
 
+/** How far the slow noise warps the broad cover, a share of the cloud tile: how much the clouds' shapes boil. */
+const CLOUD_WARP = 0.035
+/** How far the slow noise lifts or sinks the cover locally, on its 0 to 1 scale: how much clouds form and melt. */
+const CLOUD_LIFE = 0.3
+/** How far the fine detail lifts or sinks the cover, on its 0 to 1 scale: the clouds' ragged, billowing edges. */
+const CLOUD_FINE = 0.14
+/**
+ * The share of the sky the field's clouds cover is the weather's cover raised to this: a little less
+ * than the cover says, most so in fair weather (0.39 draws as 0.27, 0.73 as 0.64), while an overcast
+ * still closes. The domes' sides, seen toward the horizon, fill in more of the sky than the cover alone.
+ */
+const CLOUD_SHARE = 1.4
+/** The field is worked out again when the clouds' clock has run this many seconds, or the cover moved by this much. */
+const FIELD_EVERY = 0.1
+const FIELD_COVER_MOVE = 1e-3
+
+/**
+ * The cover's density over one tile at this moment, from the cloud map and the clouds' clock: the
+ * broad cover warped by the slow noise, its warp turning with the clock, and lifted or sunk where two
+ * copies of the slow noise turning against each other agree, so clouds form, swell and melt away; the
+ * fine detail frays it. All
+ * of it repeats over the tile, so the field does too, and every motion is whole within `CLOUD_CYCLE`.
+ */
+const CLOUD_DENSITY_WGSL = /* wgsl */ `
+@group(0) @binding(0) var cloudMap: texture_2d<f32>;
+@group(0) @binding(1) var mapSampler: sampler;
+@group(0) @binding(2) var density: texture_storage_2d<r32float, write>;
+// The clouds' clock (seconds, wrapped over CLOUD_CYCLE) and the cover (0 to 1).
+@group(0) @binding(3) var<uniform> params: vec4f;
+
+const TAU = 6.283185307179586;
+const CYCLE = ${CLOUD_CYCLE.toFixed(1)};
+const WARP = ${CLOUD_WARP};
+const LIFE = ${CLOUD_LIFE};
+const FINE = ${CLOUD_FINE};
+
+// An offset going round a circle of \`radius\` (a share of the tile) \`turns\` whole times a cycle, from \`phase\`.
+fn swirl(turns: f32, phase: f32, radius: f32) -> vec2f {
+  let a = TAU * turns * params.x / CYCLE + phase;
+  return vec2f(cos(a), sin(a)) * radius;
+}
+
+fn slow(uv: vec2f) -> f32 {
+  return textureSampleLevel(cloudMap, mapSampler, uv, 0.0).b;
+}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let size = textureDimensions(density);
+  if (id.x >= size.x || id.y >= size.y) {
+    return;
+  }
+  let uv = (vec2f(id.xy) + 0.5) / vec2f(size);
+  let warp = vec2f(slow(uv + swirl(2.0, 0.0, 0.21)), slow(uv + swirl(3.0, 1.7, 0.17) + vec2f(0.5, 0.25))) - 0.5;
+  let broad = textureSampleLevel(cloudMap, mapSampler, uv + warp * WARP, 0.0).r;
+  let grow = slow(uv * 2.0 + swirl(3.0, 0.4, 0.3)) + slow(uv * 2.0 - swirl(2.0, 2.1, 0.3) + vec2f(0.31, 0.17)) - 1.0;
+  // The fine detail, warped three times as hard as it is three times as fine.
+  let fine = textureSampleLevel(cloudMap, mapSampler, uv * 3.0 + vec2f(0.37, 0.71) + warp * WARP * 3.0, 0.0).g;
+  textureStore(density, id.xy, vec4f(broad + grow * LIFE + (fine - 0.5) * FINE, 0.0, 0.0, 1.0));
+}
+`
+
+/**
+ * The density smoothed over a square some 280 m across, from which the clouds' domes rise: the fine
+ * detail and the noise's finest octaves fray a cloud's outline, but a dome over them would stand in
+ * spikes like a range of mountains.
+ */
+const CLOUD_BLUR_WGSL = /* wgsl */ `
+@group(0) @binding(0) var density: texture_2d<f32>;
+@group(0) @binding(1) var blurred: texture_storage_2d<r32float, write>;
+
+// The taps either side and the texels between them.
+const TAPS = 3;
+const STRIDE = 4;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let size = vec2i(textureDimensions(density));
+  if (i32(id.x) >= size.x || i32(id.y) >= size.y) {
+    return;
+  }
+  var sum = 0.0;
+  for (var y = -TAPS; y <= TAPS; y++) {
+    for (var x = -TAPS; x <= TAPS; x++) {
+      let q = vec2i(id.xy) + vec2i(x, y) * STRIDE;
+      sum += textureLoad(density, (q % size + size) % size, 0).r;
+    }
+  }
+  let n = f32((2 * TAPS + 1) * (2 * TAPS + 1));
+  textureStore(blurred, id.xy, vec4f(sum / n, 0.0, 0.0, 1.0));
+}
+`
+
+/**
+ * The cloud field: red the signed distance to the edge of the smoothed cover (metres, positive inside),
+ * which the domes rise over; green the same for the cover in all its detail, the outline; blue and
+ * alpha the unit way into the smoothed cloud along x and z. A distance is the density's height over the
+ * edge at the present cover divided by its slope, which for noise evened out as the cover is reads true
+ * near an edge whatever the cover: no distance baked at one level could follow the weather.
+ */
+const CLOUD_SHAPE_WGSL = /* wgsl */ `
+@group(0) @binding(0) var density: texture_2d<f32>;
+@group(0) @binding(1) var blurred: texture_2d<f32>;
+@group(0) @binding(2) var field: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var<uniform> params: vec4f;
+
+// Metres a field texel spans, the texels either side a slope is taken over, and the farthest distance kept, metres.
+const TEXEL = ${(CLOUD_TILE / CLOUD_FIELD_SIZE).toFixed(4)};
+const SPAN = 6;
+const FAR = 900.0;
+const SHARE = ${CLOUD_SHARE.toFixed(2)};
+
+fn at(t: texture_2d<f32>, p: vec2i) -> f32 {
+  let size = vec2i(textureDimensions(t));
+  return textureLoad(t, (p % size + size) % size, 0).r;
+}
+
+// The slope of \`t\` at \`p\`, per metre.
+fn slopeOf(t: texture_2d<f32>, p: vec2i) -> vec2f {
+  let dx = vec2i(SPAN, 0);
+  let dz = vec2i(0, SPAN);
+  return vec2f(at(t, p + dx) - at(t, p - dx), at(t, p + dz) - at(t, p - dz)) / (2.0 * f32(SPAN) * TEXEL);
+}
+
+fn distanceTo(n: f32, slope: vec2f) -> f32 {
+  return clamp((n - (1.0 - pow(params.y, SHARE))) / max(length(slope), 1e-6), -FAR, FAR);
+}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let size = textureDimensions(field);
+  if (id.x >= size.x || id.y >= size.y) {
+    return;
+  }
+  let p = vec2i(id.xy);
+  let smoothSlope = slopeOf(blurred, p);
+  let steep = length(smoothSlope);
+  let into = select(vec2f(0.0), smoothSlope / steep, steep > 1e-7);
+  textureStore(field, p, vec4f(distanceTo(at(blurred, p), smoothSlope), distanceTo(at(density, p), slopeOf(density, p)), into));
+}
+`
+
+/** One mip level of the cloud field from the one above it: each texel the mean of four. */
+const CLOUD_MIP_WGSL = /* wgsl */ `
+@group(0) @binding(0) var above: texture_2d<f32>;
+@group(0) @binding(1) var below: texture_storage_2d<rgba16float, write>;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let size = textureDimensions(below);
+  if (id.x >= size.x || id.y >= size.y) {
+    return;
+  }
+  let p = vec2i(id.xy) * 2;
+  let sum = textureLoad(above, p, 0) + textureLoad(above, p + vec2i(1, 0), 0) + textureLoad(above, p + vec2i(0, 1), 0) + textureLoad(above, p + vec2i(1, 1), 0);
+  textureStore(below, id.xy, sum * 0.25);
+}
+`
+
 /** Texels a side of the sky panorama: the upper half of the sky, folded into a square (`skyPanoramaUv`). */
 export const PANORAMA_SIZE = 256
 
@@ -305,16 +464,34 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
 `
 
 /** The sky's shaders, for checking them outside a browser. */
-export const SKY_SHADERS = { transmittance: TRANSMITTANCE_WGSL, multiScatter: MULTI_SCATTER_WGSL, skyView: SKY_VIEW_WGSL, draw: DRAW_WGSL }
+export const SKY_SHADERS = { transmittance: TRANSMITTANCE_WGSL, multiScatter: MULTI_SCATTER_WGSL, skyView: SKY_VIEW_WGSL, panorama: PANORAMA_WGSL, draw: DRAW_WGSL, cloudDensity: CLOUD_DENSITY_WGSL, cloudBlur: CLOUD_BLUR_WGSL, cloudShape: CLOUD_SHAPE_WGSL, cloudMip: CLOUD_MIP_WGSL }
 
 /**
  * The sky's GPU side: the atmosphere's lookup tables (transmittance and multiple scattering once, the
- * sky-view table again whenever the sun has moved), the cloud map, and the draw of the sky itself.
- * Its views are bound in the scene group (bindings 9 to 12) for every shader's fog and reflections.
+ * sky-view table again whenever the sun has moved), the cloud map, the cloud field worked out from it
+ * as the clouds' clock runs, and the draw of the sky itself. Its views are bound in the scene group
+ * (bindings 9 to 12 and 14) for every shader's fog, cloud shadows and reflections.
  */
 export class SkyPass {
   readonly skyView: GPUTexture
   readonly cloudMap: GPUTexture
+  /** The cloud field (`CLOUD_SHAPE_WGSL`) with its mip chain, and a view of all of it. */
+  readonly cloudField: GPUTexture
+  readonly cloudFieldView: GPUTextureView
+  private readonly cloudDensity: GPUTexture
+  private readonly cloudBlur: GPUTexture
+  private readonly densityPipeline: GPUComputePipeline
+  private readonly blurPipeline: GPUComputePipeline
+  private readonly shapePipeline: GPUComputePipeline
+  private readonly mipPipeline: GPUComputePipeline
+  private readonly densityGroup: GPUBindGroup
+  private readonly blurGroup: GPUBindGroup
+  private readonly shapeGroup: GPUBindGroup
+  private readonly mipGroups: GPUBindGroup[] = []
+  private readonly fieldParams: GPUBuffer
+  private readonly fieldData = new Float32Array(4)
+  private fieldTime = NaN
+  private fieldCover = NaN
   readonly skySampler: GPUSampler
   readonly cloudSampler: GPUSampler
   /** The sky panorama (\`PANORAMA_WGSL\`), redrawn by \`drawPanorama\`. */
@@ -403,10 +580,60 @@ export class SkyPass {
     })
     this.panoramaGroup = device.createBindGroup({ layout: panoramaLayout, entries: [{ binding: 0, resource: this.panorama.createView() }] })
     this.drawGroup = device.createBindGroup({ layout: drawLayout, entries: [{ binding: 0, resource: { buffer: this.drawUniform } }] })
+
+    const levels = Math.log2(CLOUD_FIELD_SIZE) + 1
+    this.cloudDensity = device.createTexture({ label: 'cloud density', size: [CLOUD_FIELD_SIZE, CLOUD_FIELD_SIZE], format: 'r32float', usage })
+    this.cloudBlur = device.createTexture({ label: 'cloud density smoothed', size: [CLOUD_FIELD_SIZE, CLOUD_FIELD_SIZE], format: 'r32float', usage })
+    this.cloudField = device.createTexture({ label: 'cloud field', size: [CLOUD_FIELD_SIZE, CLOUD_FIELD_SIZE], format: 'rgba16float', mipLevelCount: levels, usage })
+    this.cloudFieldView = this.cloudField.createView()
+    this.fieldParams = device.createBuffer({ label: 'cloud field params', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.densityPipeline = compute('cloud density', CLOUD_DENSITY_WGSL)
+    this.blurPipeline = compute('cloud blur', CLOUD_BLUR_WGSL)
+    this.shapePipeline = compute('cloud shape', CLOUD_SHAPE_WGSL)
+    this.mipPipeline = compute('cloud field mip', CLOUD_MIP_WGSL)
+    this.densityGroup = device.createBindGroup({
+      layout: this.densityPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.cloudMap.createView() },
+        { binding: 1, resource: this.cloudSampler },
+        { binding: 2, resource: this.cloudDensity.createView() },
+        { binding: 3, resource: { buffer: this.fieldParams } },
+      ],
+    })
+    this.blurGroup = device.createBindGroup({
+      layout: this.blurPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.cloudDensity.createView() },
+        { binding: 1, resource: this.cloudBlur.createView() },
+      ],
+    })
+    const level = (mip: number) => this.cloudField.createView({ baseMipLevel: mip, mipLevelCount: 1 })
+    this.shapeGroup = device.createBindGroup({
+      layout: this.shapePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.cloudDensity.createView() },
+        { binding: 1, resource: this.cloudBlur.createView() },
+        { binding: 2, resource: level(0) },
+        { binding: 3, resource: { buffer: this.fieldParams } },
+      ],
+    })
+    for (let mip = 1; mip < levels; mip++) {
+      this.mipGroups.push(device.createBindGroup({
+        layout: this.mipPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: level(mip - 1) },
+          { binding: 1, resource: level(mip) },
+        ],
+      }))
+    }
   }
 
-  /** Builds the fixed tables the first time, and the sky-view table again if the sun has moved since. */
+  /**
+   * Builds the fixed tables the first time, the sky-view table again if the sun has moved since, and
+   * the cloud field again if the clouds' clock or their cover has.
+   */
   update(encoder: GPUCommandEncoder, sky: Sky) {
+    this.updateField(encoder, sky)
     const height = sky.sunDir.y / (Math.hypot(sky.sunDir.x, sky.sunDir.y, sky.sunDir.z) || 1)
     const rebuild = !this.built || !(Math.abs(height - this.sunHeight) < SUN_MOVE)
     if (!rebuild) return
@@ -426,6 +653,35 @@ export class SkyPass {
     pass.setPipeline(this.skyViewPipeline)
     pass.setBindGroup(0, this.skyViewGroup)
     pass.dispatchWorkgroups(Math.ceil(SKY_VIEW_SIZE[0] / 8), Math.ceil(SKY_VIEW_SIZE[1] / 8))
+    pass.end()
+  }
+
+  /** Works the cloud field out again, with its mip chain, if the clouds' clock or cover has moved. */
+  private updateField(encoder: GPUCommandEncoder, sky: Sky) {
+    if (Math.abs(sky.cloudTime - this.fieldTime) < FIELD_EVERY && Math.abs(sky.coverage - this.fieldCover) < FIELD_COVER_MOVE) return
+    this.fieldTime = sky.cloudTime
+    this.fieldCover = sky.coverage
+    this.fieldData[0] = sky.cloudTime
+    this.fieldData[1] = sky.coverage
+    this.device.queue.writeBuffer(this.fieldParams, 0, this.fieldData)
+    const pass = encoder.beginComputePass({ label: 'cloud field' })
+    const groups = CLOUD_FIELD_SIZE / 8
+    pass.setPipeline(this.densityPipeline)
+    pass.setBindGroup(0, this.densityGroup)
+    pass.dispatchWorkgroups(groups, groups)
+    pass.setPipeline(this.blurPipeline)
+    pass.setBindGroup(0, this.blurGroup)
+    pass.dispatchWorkgroups(groups, groups)
+    pass.setPipeline(this.shapePipeline)
+    pass.setBindGroup(0, this.shapeGroup)
+    pass.dispatchWorkgroups(groups, groups)
+    pass.setPipeline(this.mipPipeline)
+    let width = CLOUD_FIELD_SIZE
+    for (const group of this.mipGroups) {
+      width /= 2
+      pass.setBindGroup(0, group)
+      pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(width / 8))
+    }
     pass.end()
   }
 
@@ -458,14 +714,21 @@ export class SkyPass {
     this.multiScatter.destroy()
     this.skyView.destroy()
     this.cloudMap.destroy()
+    this.cloudDensity.destroy()
+    this.cloudBlur.destroy()
+    this.cloudField.destroy()
     this.panorama.destroy()
   }
 }
 
 /**
- * The cloud map: red is broad, billowing cover (six octaves of value noise, evened out so that a cover
- * of c clouds over a share c of the sky), green finer detail (four octaves). Both repeat across the
- * tile. Made once on the CPU, with its mip chain.
+ * The cloud map, all of it repeating across the tile and made once on the CPU with its mip chain:
+ * - red: broad, billowing cover, six octaves of value noise evened out so that a cover of c clouds
+ *   over a share c of the sky;
+ * - green: finer detail, four octaves;
+ * - blue: a slow noise, three octaves from two cells across, that warps the cover and makes and melts
+ *   clouds (`CLOUD_DENSITY_WGSL`) and gathers the cirrus in patches;
+ * - alpha: the cirrus's streaks, four octaves from cells eight times as long across as down.
  */
 function makeCloudMap(device: GPUDevice): GPUTexture {
   const size = CLOUD_MAP_SIZE
@@ -473,54 +736,60 @@ function makeCloudMap(device: GPUDevice): GPUTexture {
   const texture = device.createTexture({
     label: 'cloud map',
     size: [size, size],
-    format: 'rg8unorm',
+    format: 'rgba8unorm',
     mipLevelCount: levels,
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   })
-  const broad = fbm(size, 4, 6, 0x5eed)
-  const fine = fbm(size, 8, 4, 0xc10d)
+  const broad = fbm(size, 4, 4, 6, 0x5eed)
+  const fine = fbm(size, 8, 8, 4, 0xc10d)
+  const slow = fbm(size, 2, 2, 3, 0x51e7)
+  const streaks = fbm(size, 2, 16, 4, 0xc122)
   equalize(broad)
   stretch(fine)
+  stretch(slow)
+  stretch(streaks)
   let width = size
-  let r = broad
-  let g = fine
+  let channels = [broad, fine, slow, streaks]
   for (let level = 0; level < levels; level++) {
-    const data = new Uint8Array(width * width * 2)
+    const data = new Uint8Array(width * width * 4)
     for (let i = 0; i < width * width; i++) {
-      data[i * 2] = Math.round(r[i]! * 255)
-      data[i * 2 + 1] = Math.round(g[i]! * 255)
+      for (let c = 0; c < 4; c++) data[i * 4 + c] = Math.round(channels[c]![i]! * 255)
     }
-    device.queue.writeTexture({ texture, mipLevel: level }, data, { bytesPerRow: width * 2 }, [width, width])
+    device.queue.writeTexture({ texture, mipLevel: level }, data, { bytesPerRow: width * 4 }, [width, width])
     if (width > 1) {
-      r = halve(r, width)
-      g = halve(g, width)
+      channels = channels.map((values) => halve(values, width))
       width /= 2
     }
   }
   return texture
 }
 
-/** Repeating fractal value noise over a `size`² grid: `octaves` octaves from `cells` cells across, each twice as fine and half as strong. */
-function fbm(size: number, cells: number, octaves: number, seed: number): Float32Array {
+/**
+ * Repeating fractal value noise over a `size`² grid: `octaves` octaves from `across` cells along x and
+ * `down` along y, each twice as fine and half as strong.
+ */
+function fbm(size: number, across: number, down: number, octaves: number, seed: number): Float32Array {
   const out = new Float32Array(size * size)
   let amplitude = 1
   for (let o = 0; o < octaves; o++) {
-    const period = cells << o
-    const lattice = new Float32Array(period * period)
+    const px = across << o
+    const py = down << o
+    const lattice = new Float32Array(px * py)
     for (let i = 0; i < lattice.length; i++) lattice[i] = hash(i + seed * 7919 + o * 104729)
-    const scale = period / size
+    const sx = px / size
+    const sy = py / size
     for (let y = 0; y < size; y++) {
-      const fy = y * scale
+      const fy = y * sy
       const iy = Math.floor(fy)
       const ty = smooth(fy - iy)
-      const y0 = (iy % period) * period
-      const y1 = ((iy + 1) % period) * period
+      const y0 = (iy % py) * px
+      const y1 = ((iy + 1) % py) * px
       for (let x = 0; x < size; x++) {
-        const fx = x * scale
+        const fx = x * sx
         const ix = Math.floor(fx)
         const tx = smooth(fx - ix)
-        const x0 = ix % period
-        const x1 = (ix + 1) % period
+        const x0 = ix % px
+        const x1 = (ix + 1) % px
         const a = lattice[y0 + x0]!, b = lattice[y0 + x1]!, c = lattice[y1 + x0]!, d = lattice[y1 + x1]!
         out[y * size + x]! += amplitude * (a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty)
       }

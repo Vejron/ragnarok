@@ -1,7 +1,7 @@
 import { Matrix4, Mesh, Quaternion, Vector3, type Material, type Node } from '@ragnarok/engine'
 import { HenModel, type Breed } from './hen'
-import { parseToonModel, unlitMaterial } from './models'
-import { toonMaterial } from './toon'
+import { parseModel, unlitMaterial } from './models'
+import { litMaterial } from './lit'
 import { TUPP_EYE_AHEAD, TUPP_EYE_X } from '@/sim/consts'
 import type { Arms, Turret } from '@/entities/units'
 import { assetUrl } from '@/assets'
@@ -26,7 +26,7 @@ let asset: Node | null = null
  * but its `hackle`, not its comb, is replaced per tupp.
  */
 export async function parseTuppModel(data: ArrayBuffer) {
-  asset = parseToonModel(data, (source) => (source.name === 'lamp' ? unlitMaterial(source) : null), { merge: true, keep: ['hackle'] })
+  asset = parseModel(data, (source) => (source.name === 'lamp' ? unlitMaterial(source) : null), { merge: true, keep: ['hackle'] })
 }
 
 export async function loadTuppModel(url = TUPP_MODEL_URL) {
@@ -53,7 +53,7 @@ export class TuppModel extends HenModel {
 
   constructor(id: number) {
     super(id, asset, BREEDS)
-    this.hackle = toonMaterial({ color: BREEDS[id % BREEDS.length]!.hackle })
+    this.hackle = litMaterial({ color: BREEDS[id % BREEDS.length]!.hackle })
     this.root.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'hackle') node.material = this.hackle
     })

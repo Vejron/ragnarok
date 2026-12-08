@@ -3,7 +3,7 @@ import { GRAVE_CROSS, GRAVE_HEADSTONE, GRAVE_KINDS, GRAVE_LOW, graveKindDef, typ
 import { painted } from './lines'
 import { hashAt } from './rocks'
 import { winter } from './season'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /*
  * The tombstones of the graveyards (`TileData.graves`): the importer stands them in rows along a
@@ -65,7 +65,7 @@ let shared: { shapes: Map<number, Geometry>; material: Material } | undefined
 function prototypes() {
   shared ??= {
     shapes: new Map(GRAVE_KINDS.map((def) => [def.kind, graveGeometry(def)])),
-    material: toonMaterial({ vertexColors: true, snow: winter }),
+    material: litMaterial({ vertexColors: true, snow: winter }),
   }
   return shared
 }

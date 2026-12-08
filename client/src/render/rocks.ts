@@ -148,7 +148,7 @@ const WET_WGSL = /* wgsl */ `
   let wet = 1.0 - smoothstep(line - 0.03, line + 0.03, p.y);`
 
 /**
- * The shader: the cel look of the trees (four bands of sun, the sky's fill), but in the sun's shadow,
+ * The shader: lit as the trees are (`sunShare` of the sun, the sky's fill), but in the sun's shadow,
  * and with the stone's own detail in world space. The instance's colour is the stone's tint in rgb and
  * its moss and the water by it in alpha (\`packRockAlpha\`), or with `bare` neither, the alpha left to
  * the vertex code (`render/stones.ts`), which darkens its wet stones itself.
@@ -158,7 +158,6 @@ export function rockWgsl(bare = false): string {
 }
 
 const ROCK_WGSL = /* wgsl */ `
-const BANDS_AT = array<f32, 4>(0.376, 0.588, 0.804, 1.0);
 const LICHEN = vec3f(0.78, 0.8, 0.7);
 const LICHEN_RUST = vec3f(0.72, 0.5, 0.26);
 const MOSS_DARK = vec3f(0.17, 0.27, 0.09);
@@ -208,11 +207,10 @@ fn surface(s: Surface) -> vec4f {
   c = mix(c * 0.8, vec3f(0.94, 0.96, 0.99), smoothstep(0.25, 0.4, n.y + clumps * 0.35));`
       : ''
   }
-  let band = u32(clamp(dot(n, frame.sunDir.xyz) * 0.5 + 0.5, 0.0, 0.999) * 4.0);
+  let sun = sunShare(clamp(dot(n, frame.sunDir.xyz) * 0.5 + 0.5, 0.0, 1.0));
   let hemi = mix(frame.hemiGround.rgb, frame.hemiSky.rgb, 0.5 * n.y + 0.5);
-  var bands = BANDS_AT;
   let shadow = sunShadow(p, n);
-  let lit = frame.sunColor.rgb * bands[band] * shadow + hemi + pointLight(p, n);
+  let lit = frame.sunColor.rgb * sun * shadow + hemi + pointLight(p, n);
   // Wet stone shines: the sky at a grazing look, and the sun's glint.
   var shine = vec3f(0.0);
   if (wet > 0.0) {

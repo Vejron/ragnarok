@@ -1,14 +1,14 @@
 import { Geometry, Material, Mesh, parseGlb, type Node } from '@ragnarok/engine'
-import { FIGURE, GLASSY, toonMaterial } from './toon'
+import { FIGURE, GLASSY, litMaterial } from './lit'
 
 /**
- * Parses a `.glb` into a node tree whose materials are the game's flat toon ones with a figure's rim
+ * Parses a `.glb` into a node tree whose materials are the game's flat lit ones with a figure's rim
  * light (`FIGURE`, glass a highlight too), keeping each one's name and base colour (so `paint`, `lamp` and the rest can be found and replaced). Every mesh casts a
  * shadow. `convert` can swap a material for something else (a headlight is unlit). `merge` joins plain
  * parts into fewer draws, except those whose material is `paint` or named in `keep`, so they can still be
  * recoloured.
  */
-export function parseToonModel(
+export function parseModel(
   data: ArrayBuffer,
   convert?: (source: Material) => Material | null,
   options: { merge?: boolean; keep?: readonly string[] } = {},
@@ -17,7 +17,7 @@ export function parseToonModel(
   scene.traverse((node) => {
     if (!(node instanceof Mesh)) return
     const source = node.material
-    node.material = convert?.(source) ?? toonMaterial({ color: source.color, name: source.name, ...FIGURE, ...(source.name === 'glass' ? GLASSY : {}) })
+    node.material = convert?.(source) ?? litMaterial({ color: source.color, name: source.name, ...FIGURE, ...(source.name === 'glass' ? GLASSY : {}) })
     node.castShadow = true
   })
   if (options.merge) {
@@ -28,7 +28,7 @@ export function parseToonModel(
 }
 
 /** What every merged part is drawn with: the colour of each piece is in its vertices. */
-const mergedMaterial = toonMaterial({ vertexColors: true, name: 'merged', ...FIGURE })
+const mergedMaterial = litMaterial({ vertexColors: true, name: 'merged', ...FIGURE })
 
 /**
  * Cuts a model's draws down. Under every node that holds several meshes (a glTF node with several

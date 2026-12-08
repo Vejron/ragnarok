@@ -139,14 +139,14 @@ describe('a tank\'s vision slits', () => {
 describe("a bullet through a car's glass", () => {
   it('breaks the glass where it went in, and nothing smokes out of that hole', async () => {
     const { Geometry, Mesh, Node, SCAR_CRACK, Vec3 } = await import('@ragnarok/engine')
-    const { toonMaterial } = await import('@/render/toon')
+    const { litMaterial } = await import('@/render/lit')
     const { HullMarks, onGlass } = await import('@/render/hullmarks')
     const added: { style: number; radius: number }[] = []
     const scars = { alloc: () => 1, add: (_slot: number, scar: { style: number; radius: number }) => void added.push(scar), release: () => {}, setGrime: () => {} }
     const marks = new HullMarks(scars as never)
     const root = new Node()
-    const glass = new Mesh(new Geometry({ positions: new Float32Array(9) }), toonMaterial({ name: 'glass' }))
-    const paint = new Mesh(new Geometry({ positions: new Float32Array(9) }), toonMaterial({ name: 'paint' }))
+    const glass = new Mesh(new Geometry({ positions: new Float32Array(9) }), litMaterial({ name: 'glass' }))
+    const paint = new Mesh(new Geometry({ positions: new Float32Array(9) }), litMaterial({ name: 'paint' }))
     root.add(glass)
     root.add(paint)
     const at = (parent: InstanceType<typeof Node>) => ({ parent, local: new Vec3(), normal: new Vec3(1, 0, 0), way: new Vec3(-1, 0, 0), unit: 1, world: new Vec3(), outward: new Vec3() })

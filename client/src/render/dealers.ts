@@ -5,7 +5,7 @@ import type { Dealer, Point2 } from '@/world'
 import { painted } from './lines'
 import { LAMP_HALO_RANGE, lampHalo, type Particles } from './particles'
 import { winter } from './season'
-import { toonMaterial } from './toon'
+import { litMaterial } from './lit'
 
 /*
  * The world's vehicle dealers (`WorldData.dealers`, DEALERS.md), each a carport against its store's
@@ -182,12 +182,12 @@ export class Dealers {
       this.root.add(mesh)
       return mesh
     }
-    this.body = add(new InstancedMesh(carportGeometry(), toonMaterial({ vertexColors: true, snow: winter }), n))
-    this.lampMaterial = toonMaterial({ vertexColors: true })
+    this.body = add(new InstancedMesh(carportGeometry(), litMaterial({ vertexColors: true, snow: winter }), n))
+    this.lampMaterial = litMaterial({ vertexColors: true })
     this.lamps = add(new InstancedMesh(lampGeometry(), this.lampMaterial, n))
     this.letterMaterial = new Material({ map: letteringTexture(), blend: 'alpha', depthWrite: false })
     this.lettering = add(new InstancedMesh(letteringGeometry(), this.letterMaterial, n))
-    this.doors = add(new InstancedMesh(doorGeometry(), toonMaterial({ vertexColors: true }), n))
+    this.doors = add(new InstancedMesh(doorGeometry(), litMaterial({ vertexColors: true }), n))
   }
 
   /** A vehicle was bought at dealer `index` (`Ordered`), or sold to it (`Sold`): its door rolls up to let it through. */

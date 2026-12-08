@@ -11,8 +11,8 @@ import { SWARD_WGSL } from './sward.wgsl'
 import { WET_WGSL } from './wet.wgsl'
 
 /**
- * The shader for every ordinary mesh. Toon lighting matches three's MeshToonMaterial with a gradient
- * map: base / π × (sun × ramp(N·L) × shadow + hemisphere), then linear fog. Unlit materials skip the
+ * The shader for every ordinary mesh, lit as base / π × (sun × sunShare(N·L) × shadow + hemisphere),
+ * then linear fog. Unlit materials skip the
  * lighting. One shader for both keeps lit and unlit meshes in the same batches. With `vertexScars`,
  * scars press a damaged mesh's vertices in as well as shading its dents.
  *
@@ -27,7 +27,6 @@ ${COMMON_WGSL}
 ${vertexWgsl(false, vertexScars)}
 
 // Group 1 holds what the shadow pass must not see bound: it renders into the shadow map.
-@group(1) @binding(0) var ramps: texture_2d<f32>;
 @group(1) @binding(1) var shadowMap: texture_depth_2d;
 @group(1) @binding(2) var shadowSampler: sampler_comparison;
 @group(1) @binding(3) var farShadowMap: texture_depth_2d;
@@ -108,7 +107,7 @@ const SCAR_HOLE_RGB = vec3f(0.004, 0.003, 0.003);
 const SCAR_CRACK_RGB = vec3f(0.82, 0.86, 0.88);
 // Blood thrown onto a surface (scars.wgsl): dark, nearly dried red.
 const SCAR_BLOOD_RGB = vec3f(0.22, 0.012, 0.01);
-// How strongly a dent's slope shades it against the sun, beyond what the toon ramp's bands show.
+// How strongly a dent's slope shades it against the sun, beyond what the light's fall-off shows.
 const SCAR_RELIEF = 2.4;
 // The rim light (Material.rim): how far the surface must be turned from the eye before the band
 // starts (1 is edge-on), how soft its edge is, and how much of the sky's and the sun's light it takes.
@@ -240,7 +239,7 @@ ${edges ? `    if (!asphalt.keep) {
     rgb = mix(rgb, SCAR_CRACK_RGB, scar.crack);
     rgb = mix(rgb, SCAR_BLOOD_RGB, scar.blood);
     rgb = mix(rgb, SCAR_HOLE_RGB, scar.hole);
-    // The dent's relief: the side of it turned to the sun lit, the far side in shade, past the ramp's bands.
+    // The dent's relief: the side of it turned to the sun lit, the far side in shade, more than the light's fall-off alone.
     rgb *= scar.shade * clamp(1.0 - SCAR_RELIEF * dot(scarSlope, frame.sunDir.xyz), 0.35, 1.8);
   }
   if ((flags & MAT_LIT) != 0u) {
@@ -269,8 +268,8 @@ ${edges ? `    if (!asphalt.keep) {
     let rain = select(wetness(n, in.world), vec2f(0.0), (flags & MAT_SNOW) != 0u || !front);
     rgb *= (1.0 - 0.35 * rain.x) * (1.0 - 0.4 * rain.y);
     let dotNL = dot(n, frame.sunDir.xyz);
-    let u = u32(clamp(dotNL * 0.5 + 0.5, 0.0, 1.0) * 255.0);
-    let ramp = textureLoad(ramps, vec2u(u, material.params.y), 0).r;
+    let w = clamp(dotNL * 0.5 + 0.5, 0.0, 1.0);
+    let sunlit = select(sunShare(w), groundShare(w), (flags & MAT_TERRAIN) != 0u);
     var shadow = marks.sun;
     // What other things' shadows leave of the light, apart from the clouds': the pen hatches where they fall.
     var unshadowed = 1.0;
@@ -280,7 +279,7 @@ ${edges ? `    if (!asphalt.keep) {
     }
     let hemi = mix(frame.hemiGround.rgb, frame.hemiSky.rgb, 0.5 * n.y + 0.5) * marks.sky;
     let albedo = rgb;
-    rgb = rgb / PI * (frame.sunColor.rgb * ramp * shadow + hemi + pointLight(in.world, n));
+    rgb = rgb / PI * (frame.sunColor.rgb * sunlit * shadow + hemi + pointLight(in.world, n));
     let rim = material.emissive.w;
     let gloss = bitcast<f32>(material.params.z);
     if (rim + gloss > 0.0) {
