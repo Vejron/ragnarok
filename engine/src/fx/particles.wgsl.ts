@@ -304,7 +304,17 @@ struct Out {
   // The point lights' light on it, and the way to the sun in the view's frame with how much of it shades the puff.
   @location(7) lit: vec3f,
   @location(8) @interpolate(flat) sun: vec4f,
+  // A drop's length along its flight over its width, and its width on screen in pixels.
+  @location(9) @interpolate(flat) drop: vec2f,
 }
+
+// The fewest pixels across a drop is drawn: a smaller one is drawn this wide and fainter, so that it
+// neither flickers nor is lost between the pixels.
+const DROP_PIXELS = 1.5;
+// How many times wider than it is a far drop is drawn at most, to be DROP_PIXELS across.
+const DROP_WIDEN = 8.0;
+// Half the width of a drop's head, in its billboard's widths: a little inside the quad's edge, so the edge is smoothed and not cut.
+const DROP_RADIUS = 0.45;
 
 @vertex
 fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> Out {
@@ -323,8 +333,19 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   let right = vec3f(frame.view[0].x, frame.view[1].x, frame.view[2].x);
   let up = vec3f(frame.view[0].y, frame.view[1].y, frame.view[2].y);
   let angle = bitcast<f32>(p.state.w) + bitcast<f32>(p.state.z) * p.posAge.w;
-  var local = corner * size;
+  // How much of the view's height half of it covers.
+  let centre = frame.viewProj * vec4f(p.posAge.xyz, 1.0);
+  let top = frame.viewProj * vec4f(p.posAge.xyz + up * size * 0.5, 1.0);
+  let cover = abs(top.y - centre.y) / max(centre.w, 0.01);
+  let bead = (p.state.y & PF_DROP) != 0u;
+  // The width it is drawn at, metres: a drop's is never under DROP_PIXELS on the screen.
+  var width = size;
+  if (bead) {
+    width = size * clamp(DROP_PIXELS / max(cover * frame.viewport.y, 1e-3), 1.0, DROP_WIDEN);
+  }
+  var local = corner * width;
   var rot = vec2f(cos(angle), sin(angle));
+  var aspect = 1.0;
   let stretch = p.look.x;
   if (stretch > 0.0) {
     // Velocity-aligned: long along the particle's motion across the screen, size wide.
@@ -334,12 +355,18 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
     if (l > 1e-4) {
       let axis = vv / l;
       let side = vec2f(-axis.y, axis.x);
-      let len = size + stretch * speed;
-      local = axis * (corner.x * len) + side * (corner.y * size);
+      // A drop is drawn out by what it moves across the view, as an exposure blurs it: one coming
+      // straight at the eye stays round.
+      let len = width + stretch * select(speed, l, bead);
+      local = axis * (corner.x * len) + side * (corner.y * width);
+      // A drop is shaded in its own frame, so it keeps the way it flies; a puff's noise does not turn.
+      rot = select(vec2f(1.0, 0.0), axis, bead);
+      aspect = len / width;
+    } else if (bead) {
       rot = vec2f(1.0, 0.0);
     }
   } else {
-    local = vec2f(corner.x * rot.x - corner.y * rot.y, corner.x * rot.y + corner.y * rot.x) * size;
+    local = vec2f(corner.x * rot.x - corner.y * rot.y, corner.x * rot.y + corner.y * rot.x) * width;
   }
   let world = p.posAge.xyz + right * local.x + up * local.y;
   var out: Out;
@@ -348,9 +375,6 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   // Fades in over the first tenth of its life and out over the rest.
   let rgb = mix(p.color.rgb, p.colorEnd.rgb, t) * p.look.y;
   // A puff that has swallowed the screen is all overdraw and no picture: fade it out as it nears doing so.
-  let centre = frame.viewProj * vec4f(p.posAge.xyz, 1.0);
-  let top = frame.viewProj * vec4f(p.posAge.xyz + up * size * 0.5, 1.0);
-  let cover = abs(top.y - centre.y) / max(centre.w, 0.01);
   let near = 1.0 - smoothstep(0.7, 1.4, cover);
   var fade = min(1.0, t * 10.0) * (1.0 - t);
   if ((p.state.y & PF_HOLD) != 0u) {
@@ -360,7 +384,9 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   }
   if ((p.state.y & PF_DROP) != 0u) {
     // Liquid stays whole all the way: it is gone only where it lands, at the end of its life.
-    fade = 1.0 - smoothstep(0.92, 1.0, t);
+    // One drawn wider than it is, to be seen at all, is fainter, though by less than it is widened:
+    // a hit must still show its blood from across a field.
+    fade = (1.0 - smoothstep(0.92, 1.0, t)) * sqrt(size / width);
   }
   out.color = vec4f(rgb, p.color.a * fade * near);
   // One faded out altogether is not drawn at all: all its corners on one point outside the view, so no
@@ -373,6 +399,7 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   out.viewDepth = -(frame.view * vec4f(p.posAge.xyz, 1.0)).z;
   out.flags = p.state.y;
   out.size = size;
+  out.drop = vec2f(aspect, width / size * cover * frame.viewport.y);
   out.lit = p.lit.rgb;
   // By night the ground light has already darkened the smoke, and there is no side to light.
   out.sun = vec4f((frame.view * vec4f(frame.sunDir.xyz, 0.0)).xyz, clamp(frame.sunDir.y * 5.0, 0.0, 1.0));
@@ -437,10 +464,48 @@ fn fs(in: Out) -> @location(0) vec4f {
   }
   var shine = 0.0;
   if ((in.flags & PF_DROP) != 0u) {
-    // A bead of liquid: a crisp edge and a glint up toward the light.
-    let q = in.uv - 0.5;
-    edge = 1.0 - smoothstep(0.36, 0.5, length(q));
-    shine = (1.0 - smoothstep(0.0, 0.16, length(q - vec2f(-0.12, 0.14)))) * 0.6;
+    // A bead of liquid, measured in its own widths: x along its flight from the middle of its round
+    // head, y across it. Slow, it is a ball. Fast, it is drawn out into a tail behind the head, which
+    // thins toward its end and, when long, parts into smaller beads.
+    let streak = in.drop.x;
+    let x = (in.uv.x - 0.5) * streak - (streak * 0.5 - 0.5);
+    let y = in.uv.y - 0.5;
+    // An edge one pixel wide, however near or far.
+    let d = length(vec2f(x, y)) - DROP_RADIUS;
+    edge = clamp(0.5 - d * in.drop.y, 0.0, 1.0);
+    var nx = x / DROP_RADIUS;
+    var ny = y / DROP_RADIUS;
+    if (streak > 1.2 && x < 0.0) {
+      // How far along the tail: 0 at its end, 1 at the head.
+      let reach = streak - 0.55;
+      let s = clamp(1.0 + x / reach, 0.0, 1.0);
+      // Whole, it is a neck that thins quickly behind the head to a thread. Where the noise along it
+      // runs high it swells into a bead, smaller the farther back. The longer the tail and the farther
+      // from the head, the more of it is beads alone, with nothing between them. The noise is laid
+      // from the head back, so the beads keep their places as the drop slows.
+      let neck = 0.22 + 0.63 * s * s * s;
+      let swell = clamp((noise(vec2f(x * 0.9 + in.seed * 3.7, in.seed * 1.3)) - 0.42) * 4.0, 0.0, 1.0);
+      let beads = sqrt(swell * (2.0 - swell)) * (0.35 + 0.35 * s);
+      let part = smoothstep(2.5, 5.0, streak) * (1.0 - s * s);
+      // Rounded off at its end, over a third of a width.
+      let thick = DROP_RADIUS * mix(neck, beads, part) * smoothstep(1.2, 2.0, streak) * sqrt(min(1.0, s * reach * 3.0));
+      let across = abs(y) - thick;
+      if (across < d) {
+        // A thread under half a pixel thick thins away to nothing, as between two beads.
+        edge = max(edge, clamp(0.5 - across * in.drop.y, 0.0, 1.0) * min(thick * in.drop.y * 2.0, 1.0));
+        nx = 0.0;
+        ny = clamp(y / max(thick, 1e-3), -1.0, 1.0);
+      }
+    }
+    // Its surface as a ball's or a thread's, turned into the view's frame: lit on the side toward the
+    // sun, darker through its thick middle than at its thin rim, with the sun's glint where it mirrors it.
+    let turned = vec2f(in.rot.x * nx - in.rot.y * ny, in.rot.y * nx + in.rot.x * ny);
+    let nz = sqrt(max(1.0 - nx * nx - ny * ny, 0.0));
+    let normal = vec3f(turned, nz);
+    let rim = 1.0 - nz;
+    shade = vec3f(mix(1.0, 0.5 + 0.6 * max(dot(normal, in.sun.xyz), 0.0), in.sun.w) * (0.8 + 0.6 * rim * rim));
+    let halfway = normalize(in.sun.xyz + vec3f(0.0, 0.0, 1.001));
+    shine = pow(max(dot(normal, halfway), 0.0), 40.0) * in.sun.w;
   }
   if ((in.flags & PF_GLARE) != 0u) {
     // Light: the cube of the distance from its edge, so no edge is ever seen.

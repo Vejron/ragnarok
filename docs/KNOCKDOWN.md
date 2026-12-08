@@ -111,6 +111,9 @@ Client only, and only for show. Where a soldier is stays the server's.
     throws the body less but the head 1.2 × as hard (`Ragdolls::push` on part 2), so it snaps back.
     The `Kill` and the dead flag arrive in either order, so a throw waits on the avatar for its
     ragdoll, or is pushed into one already made.
+  - What a dying body bleeds from is pinned to its bones (`Character.pin`): the neck's fountain after
+    a headshot, and the chest after a round or a blast. The blood falls with the body and comes from
+    where it lies, not from where the soldier stood.
   - A limb lost while it flies comes off the ragdoll (`Ragdolls::sever`) as its pieces are thrown.
   - Only overkill (a blow more than twice the health left, `life.rs`) bursts the body into pieces. A
     blast or a car that just kills throws it whole, less the limb the blast used up (`limbs::blasted`

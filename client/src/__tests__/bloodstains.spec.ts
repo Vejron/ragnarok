@@ -6,7 +6,7 @@ import { Effects } from '@/render/effects'
 import { Gore } from '@/render/gore'
 import { Particles, type ParticleSpec } from '@/render/particles'
 import type { Character } from '@/render/character'
-import { DEATH_BODY, LIMB_LEG_L, PART_TORSO } from '@/net/codec'
+import { DEATH_BODY, DEATH_HEAD, LIMB_LEG_L, PART_TORSO } from '@/net/codec'
 
 // The blood scatters by `Math.random`: the same draws every run, so what lands where is the same too.
 beforeEach(() => {
@@ -100,6 +100,31 @@ describe('Gore on the ground', () => {
     expect(zs.length).toBeGreaterThan(5)
     const behind = zs.filter((z) => z < -0.1).length
     expect(behind / zs.length, 'most of it lands on the far side').toBeGreaterThan(0.6)
+  })
+
+  it('sprays from the neck of a body shot in the head where the body falls to, not where it stood', () => {
+    const particles = new Particles(2000)
+    const spawned: ParticleSpec[] = []
+    particles.spawn = (spec) => void spawned.push(spec)
+    const gore = new Gore(new Debris(), particles, new Effects({ smoke: new Particles(64), glow: new Particles(64, true), halo: new Particles(64, true, true), blood: particles }, 64), new Bloodstains(500), () => 0)
+    const position = new Vector3(0, 0.9, 0)
+    // The body falls: what is pinned to it comes down 0.8 m and goes 0.5 m along x with it.
+    const fallen = new Vector3()
+    const pin = (point: Vector3) => {
+      const offset = point.clone().sub(position)
+      return (out = new Vector3()) => out.copy(position).add(offset).add(fallen)
+    }
+    const avatar = { position, pin, decapitate: () => {}, shatter: () => [], throwBody: () => {} } as unknown as Character
+    gore.die(avatar, DEATH_HEAD, 0, 5)
+    fallen.set(0.5, -0.8, 0)
+    spawned.length = 0
+    for (let t = 0; t < 0.5; t += 1 / 60) gore.update(1 / 60)
+    expect(spawned.length).toBeGreaterThan(20)
+    for (const drop of spawned) {
+      const at = 'x' in drop.position ? drop.position : { x: drop.position[0], y: drop.position[1], z: drop.position[2] }
+      expect(at.x).toBeCloseTo(0.5, 5)
+      expect(at.y).toBeCloseTo(0.9 + 0.7 - 0.8, 5)
+    }
   })
 
   it('bleeds at the rate it is told, however short the frames', () => {

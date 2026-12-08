@@ -15,6 +15,32 @@ const BLOOD = [0x6e0303, 0x8a0707, 0x520202]
 const BLOOD_DARK = 0x2a0101
 /** Pulling a falling drop down, m/s², as the particles fall. */
 const DROP_GRAVITY = 14
+/** A drop of the spray out of a body, metres across: the smallest and the largest. */
+const SPRAY_DROP = [0.01, 0.036] as const
+/** A drop of the finest of the spray, metres across: the smallest and the largest. */
+const FINE_DROP = [0.006, 0.014] as const
+/** A gob, the heaviest of the spray, metres across: the smallest and the largest. */
+const GOB = [0.032, 0.048] as const
+/** A drop kicked back out of the hole a round went in by, metres across: the smallest and the largest. */
+const ENTRY_DROP = [0.008, 0.018] as const
+/** A drop trickling or dripping from a wound, metres across: the smallest and the largest. */
+const TRICKLE_DROP = [0.015, 0.036] as const
+/** Drops a spray throws for each one asked of it: what makes it a thick spray. */
+const SPRAY_DROPS = 3.5
+/** How long a flying drop is drawn out along its way, as an eye or a camera blurs it, seconds. */
+const DROP_BLUR = 0.014
+/** Share of a spray's drops that leave in threads, strings of drops one after another along one line. */
+const THREAD_SHARE = 0.5
+/** The most threads one spray throws. */
+const THREADS_MOST = 7
+/** How far a thread's drops stray from its line, as a share of their speed. */
+const THREAD_STRAY = 0.04
+/** How much slower the last drop of a thread leaves than its first, as a share. */
+const THREAD_LAG = 0.45
+/** The most gobs one spray throws. */
+const GOBS_MOST = 4
+/** Share of its speed a drop of the fine spray loses a second: the air stops it as it does a mist. */
+const FINE_DRAG = 1.2
 /** Share of the drops in the air that leave a stain where they land. */
 const STAIN_SHARE = 0.4
 /** Longest a drop is followed through the air before it is given up, seconds. */
@@ -26,6 +52,10 @@ const HIT_STAIN_SCALE = 1.6
 const WOUND_STAIN_SHARE = 0.15
 /** A soldier lies down this long after it is killed before its pool starts to spread, seconds. */
 const POOL_AFTER = 1.2
+/** How far above a standing soldier's middle the top of the neck is, metres. */
+const NECK = 0.7
+/** How far above a standing soldier's middle the chest is, metres. */
+const CHEST = 0.25
 /** How far below a seated soldier's head their chest is, metres. */
 const SEATED_CHEST = 0.45
 /** Metres across a crawler's smear. */
@@ -67,6 +97,8 @@ interface Landing {
 }
 
 const spread = (amount: number) => (Math.random() - 0.5) * 2 * amount
+/** A size drawn between the smallest and the largest of `range`. */
+const between = (range: readonly [number, number]) => range[0] + Math.random() * (range[1] - range[0])
 
 /**
  * How a soldier dies. A bullet throws the body; a headshot takes the head off and leaves a fountain;
@@ -108,12 +140,12 @@ export class Gore {
       avatar.throwBody([dir.x * power * 0.5, 0.6, dir.z * power * 0.5], [dir.x * power * 1.2, 0.8, dir.z * power * 1.2])
     } else if (style === DEATH_BLAST || style === DEATH_ROADKILL) {
       this.mist(centre, 16, 4, dir)
-      this.bleed(() => avatar.position, 0.6, 60)
+      this.bleed(this.chest(avatar), 0.6, 60)
     } else {
       // A round: the body is knocked back off its feet, the chest first.
       avatar.throwBody([dir.x * power * 0.7, 0.8 + power * 0.1, dir.z * power * 0.7])
       this.mist(centre, 8, 3, dir)
-      this.bleed(() => avatar.position, 0.5, 40)
+      this.bleed(this.chest(avatar), 0.5, 40)
     }
   }
 
@@ -150,7 +182,7 @@ export class Gore {
     // In a seat it is drawn from its head, on foot from its middle.
     if (offset && (offset.x || offset.y || offset.z)) at.copy(avatar.position).add(offset)
     else if (part === PART_HEAD) at.copy(avatar.position).y += avatar.seated ? 0 : 0.75
-    else if (part === PART_TORSO) at.copy(avatar.position).y += avatar.seated ? -SEATED_CHEST : 0.25
+    else if (part === PART_TORSO) at.copy(avatar.position).y += avatar.seated ? -SEATED_CHEST : CHEST
     else avatar.stump(part, at)
     const head = part === PART_HEAD
     const through = head ? 0.18 : part === PART_TORSO ? 0.28 : 0.1
@@ -186,7 +218,7 @@ export class Gore {
     })
     for (let i = 0; i < 4; i++) {
       const velocity: [number, number, number] = [-out.x * (1 + Math.random() * 1.5) + spread(0.6), 0.8 + Math.random(), -out.z * (1 + Math.random() * 1.5) + spread(0.6)]
-      this.drop(at, velocity, 0.015 + Math.random() * 0.02, 0.6, i, 0)
+      this.drop(at, velocity, between(ENTRY_DROP), 0.6, i, 0)
     }
     // Exit: out of the far side of whatever it went through. A few larger stains rather than many
     // small ones, so a firefight does not use up the stains' ring in seconds.
@@ -259,8 +291,18 @@ export class Gore {
     this.stains.blot(at.x + spread(0.3), this.groundAt(at.x, at.z), at.z + spread(0.3), 0.06 + Math.random() * 0.08)
   }
 
+  /** Where `avatar`'s chest is from now on, as the body is thrown and falls: what a dying body bleeds from. */
+  private chest(avatar: Character): () => Vector3 {
+    const at = new Vector3()
+    const pinned = avatar.pin(at.copy(avatar.position).setY(avatar.position.y + CHEST))
+    return () => pinned(at)
+  }
+
   /** The head comes off, and the neck stump sprays. */
   private pop(avatar: Character, dir: Vector3, power: number) {
+    // The top of the neck, pinned to the body before the head is off it: the fountain falls with the
+    // body and lies where it lies, and does not hang in the air where the soldier stood.
+    const stump = avatar.pin(new Vector3(0, NECK, 0).add(avatar.position))
     avatar.decapitate()
     for (const { object } of avatar.shatter(['head'])) {
       const velocity = dir.clone().multiplyScalar(power * 0.5 + 1.5).add(new Vector3(spread(2), 5 + Math.random() * 3, spread(2)))
@@ -268,7 +310,7 @@ export class Gore {
       this.bleed(() => object.position, 1.0, 55)
     }
     const neck = new Vector3()
-    this.bleed(() => neck.copy(avatar.position).add(new Vector3(0, 0.7, 0)), 1.2, 90, 3.5)
+    this.bleed(() => stump(neck), 1.2, 90, 3.5)
     this.mist(avatar.position, 14, 4, dir)
   }
 
@@ -296,23 +338,45 @@ export class Gore {
   /**
    * A burst of droplets thrown along `dir` and a puff of fine spray. `cone` is how tightly they keep
    * to `dir`, 0 every way to 1 straight along it; `share` of the drops stain, `scale` times as wide.
+   * Blood does not leave a body as a cloud of drops alike. About half of it goes in a few threads,
+   * each a string of drops along one line, the first the largest and fastest, so the string draws
+   * out into an arc. A few heavy gobs fall short, and the rest is a fine spray, fast and soon stopped.
    */
   private mist(at: Vector3, count: number, speed: number, dir: Vector3, cone = 0, share = STAIN_SHARE, scale = 1) {
     // Many small drops rather than a few big ones: a spray, not confetti.
-    for (let i = 0; i < count * 2; i++) {
-      const aim = new Vector3(spread(1), Math.random() * 0.9, spread(1)).multiplyScalar(1 - cone).addScaledVector(dir, 0.6 + cone).normalize().multiplyScalar(speed * (0.3 + Math.random()))
-      this.drop(at, [aim.x, aim.y + 1, aim.z], 0.02 + Math.random() ** 2 * 0.06, 0.6, i, share, scale)
+    const total = Math.round(count * SPRAY_DROPS)
+    // As many stains as two drops for each asked would leave, however thick the spray: the stains' ring is not to fill sooner.
+    share *= (count * 2) / total
+    const aim = () => new Vector3(spread(1), Math.random() * 0.9, spread(1)).multiplyScalar(1 - cone).addScaledVector(dir, 0.6 + cone).normalize()
+    let thrown = 0
+    const cast = (way: Vector3, pace: number, size: number, drag: number) => this.drop(at, [way.x * pace, way.y * pace + 1, way.z * pace], size, drag, thrown++, share, scale)
+    const threads = Math.min(THREADS_MOST, Math.max(1, Math.round(total / 8)))
+    const each = Math.floor((total * THREAD_SHARE) / threads)
+    const way = new Vector3()
+    for (let thread = 0; thread < threads; thread++) {
+      const line = aim()
+      const pace = speed * (0.7 + Math.random() * 0.6)
+      const head = SPRAY_DROP[1] * (0.65 + Math.random() * 0.35)
+      for (let k = 0; k < each; k++) {
+        // How far back along the thread this drop is, 0 its first to 1 its last.
+        const back = each > 1 ? k / (each - 1) : 0
+        way.set(line.x + spread(THREAD_STRAY), line.y + spread(THREAD_STRAY), line.z + spread(THREAD_STRAY))
+        cast(way, pace * (1 - THREAD_LAG * back), head + (SPRAY_DROP[0] - head) * back, 0.6)
+      }
     }
+    const gobs = Math.min(GOBS_MOST, Math.floor(total / 12))
+    for (let gob = 0; gob < gobs; gob++) cast(aim(), speed * (0.3 + Math.random() * 0.3), between(GOB), 0.4)
+    while (thrown < total) cast(aim(), speed * (1 + Math.random() * 0.5), between(FINE_DROP), FINE_DRAG)
     // The finest of it hangs for a moment as a mist and is gone.
-    for (let i = 0; i < Math.ceil(count / 6); i++) {
+    for (let i = 0; i < Math.ceil(count / 4); i++) {
       this.particles.spawn({
         position: at,
         velocity: [spread(0.8) + dir.x * speed * 0.3, 0.2 + Math.random() * 0.4, spread(0.8) + dir.z * speed * 0.3],
-        life: 0.25 + Math.random() * 0.25,
-        size: [0.08, 0.4],
+        life: 0.2 + Math.random() * 0.2,
+        size: [0.07, 0.4],
         color: BLOOD[1]!,
         colorEnd: BLOOD_DARK,
-        alpha: 0.22,
+        alpha: 0.38,
         gravity: 0.5,
         drag: 3,
         shape: 'puff',
@@ -337,7 +401,7 @@ export class Gore {
       alpha: 1,
       gravity: DROP_GRAVITY,
       drag,
-      stretch: 0.025,
+      stretch: DROP_BLUR,
       shape: 'drop',
     })
     if (landing && Math.random() < share) {
@@ -408,7 +472,7 @@ export class Gore {
       trail.owed -= drops
       for (let d = 0; d < drops; d++) {
         const velocity: [number, number, number] = [spread(force * 0.5), force * (0.4 + Math.random()), spread(force * 0.5)]
-        this.drop(trail.at(), velocity, 0.06 + Math.random() * 0.06, 0.4, d, trail.share)
+        this.drop(trail.at(), velocity, between(TRICKLE_DROP), 0.4, d, trail.share)
       }
     }
     for (let i = this.landings.length - 1; i >= 0; i--) {

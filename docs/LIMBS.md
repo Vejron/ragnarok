@@ -123,8 +123,25 @@ The legs' effects are `legged()` in `crates/sim/src/lib.rs`. The server copies t
     stains that overlap run together into one puddle. They dry to brown-black and fade over 2 minutes,
     all in the shader. At most 2000 lie about at once; the oldest are laid over.
 - Blood in the air has a particle pool of its own (1536), so it never leaves smoke and dust without
-  room. Drops are beads of liquid (the engine's `drop` particle shape): crisp-edged with a glint,
-  stretched by speed, and whole until they reach the ground, where they end as their stain appears.
+  room. Drops are beads of liquid (the engine's `drop` particle shape), whole until they reach the
+  ground, where they end as their stain appears.
+  - They are the size of large drops: 6 to 48 mm across (`SPRAY_DROP`, `FINE_DROP`, `GOB` and the rest in
+    `render/gore.ts`), and a kill's flecks up to 74 mm. A spray throws 3.5 drops (`SPRAY_DROPS`) for each one asked of
+    it, and leaves no more stains for that.
+  - A spray (`Gore.mist`) is not a cloud of drops alike. About half leave in up to 7 threads, each a
+    string of drops along one line with the first the largest and fastest, so the string draws out
+    into an arc. A few heavy gobs fall short, and the rest is a fine spray that the air soon stops.
+  - A drop is shaded as a wet ball: lit on its side toward the sun, darker through its middle than at
+    its rim, with the sun's glint where it mirrors it. Its edge is one pixel wide at any distance.
+  - A flying drop is drawn out along what it moves across the view in `DROP_BLUR` (14 ms), as an eye
+    or a camera blurs it: a round head with a tail that thins behind it and, when long, parts into
+    smaller beads.
+  - A drop under 1.5 pixels across is drawn 1.5 pixels wide and fainter (`DROP_PIXELS`), so the
+    spray of a hit across a field neither flickers nor is lost.
+  - The water a boat's jets throw (`render/jetspray.ts`) is the same shape, and looks the same way.
+  - With seven of the heaviest sprays at once, 1078 drops and their mist held 1 to 3 m from the eye,
+    the blood costs the GPU 0.16 ms of a frame (`gpu-bench.mjs`, forest, 2268×1258). The flat discs
+    before, larger and 616 of them, cost 0.17 ms.
 - Callouts:
   - The victim reads "Left leg gone! Bandage it".
   - The shooter reads "Left leg off!" when they hurt that player in the last 1.5 s.

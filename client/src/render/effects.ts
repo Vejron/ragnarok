@@ -425,7 +425,8 @@ export class Effects {
       if (kind === 'vehicle') {
         this.spark(at, velocity, rand(0.28, 0.48), rand(0.06, 0.1), i)
       } else {
-        const size = 0.09 * rand(0.7, 1.5) * (kind === 'kill' ? 1.4 : 1)
+        // Flecks 25 to 53 mm across, a kill's up to 74 mm: the largest drops there are, and still drops.
+        const size = 0.035 * rand(0.7, 1.5) * (kind === 'kill' ? 1.4 : 1)
         this.blood.spawn({ position: at, velocity, life: rand(0.3, 0.5), size: [size, size * 0.8], color: 0x7a0606, alpha: 1, gravity: 9.8, drag: 0.5, stretch: 0.015, shape: 'drop' })
       }
     }
