@@ -67,26 +67,27 @@ Titan, against a real server, at 90 Hz.
 ## Phase 4: on foot
 
 With `--server host:port` the app joins a development server through `client-core`'s `Link` and the
-player is a soldier in its game (`crates/quest/src/world.rs`). Without it they fly through the world
-alone, as before.
+player is a soldier in its game (`crates/quest/src/world.rs`). It fetches the server's world, models
+and sounds from it first ([below](#fetching-the-world)). With `--world` instead they fly through a
+world pushed over USB alone, as before.
 
 ```sh
 RAGNAROK_WORLD=worlds/umea/world.msgpack RAGNAROK_PORT=8798 RAGNAROK_BIND=0.0.0.0 RAGNAROK_TRAFFIC=0 RAGNAROK_EMERGENCY=0 cargo run --release -p server
-scripts/quest-run.sh --world worlds/umea --at 300,-520 --server <the Mac's address>:8798
+scripts/quest-run.sh --at 300,-520 --server <the Mac's address>:8798
 ```
 
 - **`RAGNAROK_TRAFFIC=0 RAGNAROK_EMERGENCY=0` keep the world still while the app is worked on**: no
   traffic to drive off in the car one meant to get into, and no police to shoot whoever fires.
 - **The server must be reachable and the same.** A development server listens on its own machine
-  alone; `RAGNAROK_BIND=0.0.0.0` lets the headset reach it over the network. It must run the world the
-  script pushed and the rules the app was built with (`welcome` is checked for both), so build both
-  from one checkout. Its certificate is trusted by the hash it serves on the next port up, read anew at
+  alone; `RAGNAROK_BIND=0.0.0.0` lets the headset reach it over the network. It must run the rules the
+  app was built with (`welcome` checks them, and the world, which the app fetched from it), so build
+  both from one checkout. Its certificate is trusted by the hash it serves on the next port up, read anew at
   each connect, since a development server makes a new one every time it starts.
 - **`--server <host name>`, with no port, joins the live server** at `https://<host>/transport`. Its
   certificate is checked against Mozilla's roots, built into the client (`webpki-roots`): on the
   headset rustls does not find Android's own, and every certificate was an `UnknownIssuer`. The live
-  server must have been deployed from the checkout the app was built from, and the world pushed must
-  be the one it runs (AGENTS.md's "Deploying" finds which). The world's files still come over USB.
+  server must have been deployed from the checkout the app was built from. Its world, models and
+  sounds are fetched from it over HTTPS, checked against the same roots.
 - **Why there is no session yet is logged** (`link: no session, …`, from `Link::failure`): a
   certificate refused, a server not reached, or one that closed the session as an older build does.
 - **The floor of the play area is at the soldier's feet.** The predicted soldier's place, blended
@@ -95,7 +96,7 @@ scripts/quest-run.sh --world worlds/umea --at 300,-520 --server <the Mac's addre
 - **The left stick walks the way the head faces**, pressed it runs, and X (on the left controller) jumps. The right stick turns
   the play area in steps of 30°. The right trigger fires, A reloads and B takes the next thing of the
   hotbar in hand ([below](#the-hands-and-the-gun)). Y (on the left controller) gets into the nearest
-  vehicle within reach, and out of it ([below](#in-a-seat)). Inputs are stepped at the server's 60 ticks a second whatever the
+  vehicle within reach, and out of it ([below](#in-a-seat)). The left stick pressed measures an ape's height again ([APE.md](APE.md)). Inputs are stepped at the server's 60 ticks a second whatever the
   display's rate, four in a frame at most.
 - **`--one-stick` is for a controller whose left stick is broken**: the right stick walks and runs,
   the left is not read, and the player turns with their body alone.
@@ -108,6 +109,36 @@ starting, dropped under the parachute and landed where it asked to. The round tr
 corrections under the parachute were under 9 cm and on the ground none, and 5 to 7 inputs waited for
 their acknowledgement. The frame held 90 fps with none repeated, and the CPU's share went from 1.0 to
 1.3 ms with the prediction in it. Walking with the sticks has not been tried by a person yet.
+
+### Fetching the world
+
+With `--server` the app fetches what it plays from the server it joins, before the world starts
+(`fetch` in `crates/quest/src/lib.rs`, `client_core::files`). Nothing but the APK and its settings
+goes over USB, and the world is always the one that server runs.
+
+- **The server lists what it hands out at `/files.json`** (`crates/server/src/files.rs`,
+  `shared::files`): the world's `world.msgpack`, `tiles/` and `maptiles/`, and the `models/*.glb` and
+  `sfx/*.m4a`, each with its FNV hash (the one the manifest gives tiles) and length, made once when
+  the server starts. The live server serves them from the client's built files, where the browser
+  gets them. A development server serves them itself from the world's directory and
+  `client/public`, over plain HTTP on the port after its WebTransport one, where its certificate
+  hash is (`Server::files_base`).
+- **They are kept in a mirror on the headset**, `files/servers/<host>[_<port>]/`, one for each server:
+  the world's files in `world/`, and `models/` and `sfx/` beside it, where `world::run` reads them as
+  it did files pushed over USB. A file the mirror has with its listed hash and length is kept; the
+  others are fetched, four at once, as `<path>?h=<hash>` (which the live server lets be cached for
+  good and sends brotli-compressed), checked against the hash, written beside where they go and moved
+  there whole. Files an earlier list had that this one does not are removed.
+- **A first fetch is the whole world**, 50 to 110 MB for the worlds in `worlds/`; after that, only what
+  a deploy changed. Every start reads and hashes the mirror to know what it has, which costs a moment
+  for a big world. The log tells the progress a twentieth at a time
+  (`files: 312 of 1840, 120 fetched, 41.0 MB`).
+- **It happens before the XR session starts**, so the headset shows only the system's loading dots
+  meanwhile. The fetch runs on a thread of its own while the app's own keeps answering Android,
+  which ends an app whose events wait five seconds.
+- **A server that cannot be reached leaves the mirror as it was**, and the app plays from it if it
+  is whole: `welcome` still refuses a world the server no longer runs. With no mirror the app logs why
+  and stops.
 
 ### The hands and the gun
 
@@ -852,7 +883,7 @@ outfit and a rifle, cost about 0.2 ms of GPU (6.3 to 6.5 ms at 1763 × 1847) and
 1.6 ms shows, at 90 fps. They have been seen in the headset's screenshots, not yet through the lenses.
 
 Still to come in this phase: the marks a strike and a blast leave, the parts of vehicles that move, seats,
-the ghost and dying, and fetching the world's files from the live server over HTTPS, not over USB.
+the ghost and dying.
 
 ## Phase 0: the spike
 
@@ -1010,6 +1041,20 @@ the headset on the desk. `--world <dir>` runs the engine in a world instead of t
 ([below](#on-the-headset)). Start them with the headset just taken off at the home screen: while it sleeps
 the system cannot place the app, and the launch times out. The app then sits in the headset's library under "Unknown sources".
 
+What the script was asked is written to the file `settings` in the app's own directory on the headset
+(`/sdcard/Android/data/com.ragnarok.quest/files/settings`, one `name=value` to a line), which the app
+reads when it starts. It outlasts a restart of the headset, so the app started from the library
+plays as it did when the script last installed it: the same world, server and `--one-stick`. To
+have an installed app that joins the live server, run the script once with `--server <host name>`.
+
+`--bundle` (with `--server`) builds `target/quest/ragnarok-bundled.apk`, an APK to give to somebody
+else. It carries the settings as an asset and copies them into its own directory at its first
+start (`unpack` in `crates/quest/src/lib.rs`), then fetches the server's world, models and sounds
+([above](#fetching-the-world)), so it needs installing and a network and nothing else. Their
+headset needs developer mode, and the APK is installed with `adb install` or SideQuest. It joins only
+a server of the same build: after a deploy that changes the protocol or the rules, build and hand
+out a new one. A deploy that changes only the world needs none: the app fetches the new one.
+
 Measure with the log's lines and with the OVR Metrics Tool's overlay (installed from the Meta Horizon
 store), which shows the GPU's and CPU's levels and use, stale frames and the temperature.
 
@@ -1033,6 +1078,7 @@ The browser's `client/src/net` and the soldier's prediction, in Rust on `shared`
 | `drive` | The vehicle the player drives, stepped ahead and put right the same way, a Titan's fists with it | `sim/driver.ts` |
 | `titan` | A Titan's limbs as they are drawn, and its fists as a pilot's own hands ask for them | `render/titan.ts`, `xr/hands.ts` |
 | `world` | The manifest and the tiles round the player in the predicting physics, what the server says is gone kept for tiles streamed in later | `sim/motor.ts`, `stream.ts` |
+| `files` | The world's files, models and sounds fetched from the server into a mirror on disk | `world.ts`'s `fetchTile`, the service worker |
 | `client` | All of it as one session a frame loop drives: `tick` each tick, `pump` each frame | `game.ts` |
 
 - **Nothing is generated.** The browser's codec is generated from the Rust structs. Here the structs
@@ -1040,8 +1086,8 @@ The browser's `client/src/net` and the soldier's prediction, in Rust on `shared`
   for any `S_*` tag the protocol has and it does not decode, and the fixture's messages are decoded
   too.
 - **Times are passed in**, seconds on the client's own clock, so a test can run the client at its own pace.
-- **Tiles come from a `WorldSource`.** For now that is a directory (`DirSource`). On the headset it
-  will be the server's files over HTTPS.
+- **Tiles come from a `WorldSource`.** That is a directory (`DirSource`): on the headset the mirror
+  of the server's files that `files` keeps ([Fetching the world](#fetching-the-world)).
 - **The server lets in a session with no `Origin`.** Only a browser sends one, and the check is there to
   keep other sites' pages out (`Transport::origin_allowed`).
 - **`welcome.rules` is checked, not `welcome.build`.** `build` is the hash of the browser build the
@@ -1078,7 +1124,10 @@ and walks ahead for 4 s, and the test checks:
   3 to 5 mm.
 
 A second test closes the session under the client a second into the game, and checks that it says it
-is reconnecting, is welcomed again as a new player and has its snapshots rebuilt.
+is reconnecting, is welcomed again as a new player and has its snapshots rebuilt. Another fetches
+the server's files into a mirror (`client_core::files`): the world it makes has the server's hash, a
+second fetch fetches nothing, a spoilt tile is fetched again alone, and with the server gone the
+mirror is played as it is.
 
 They take about 25 s, most of it the parachute.
 

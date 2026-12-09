@@ -15,6 +15,7 @@
 //! - `drive`: the vehicle the local player drives, predicted the same way.
 //! - `titan`: a Titan's limbs as they are drawn, and its fists as a pilot's own hands ask for them.
 //! - `world`: the world's manifest and tiles, read from a directory, into the predicting physics.
+//! - `files`: the world's files, models and sounds fetched from the server into that directory.
 //! - `client`: all of it together, as one game session a frame loop drives.
 
 pub mod backoff;
@@ -22,6 +23,7 @@ pub mod client;
 pub mod clock;
 pub mod drive;
 pub mod feedback;
+pub mod files;
 pub mod frames;
 pub mod health;
 pub mod link;

@@ -251,6 +251,14 @@ something. Others draw its arms to them. Its own client resumes its prediction f
   in the world. The head moves freely round the anchor: a player who walks off from where they
   stood leaves their capsule behind, and their hands reach it from further and further off, up to
   `APE_REACH`. A snap turn turns the play area about the anchor.
+- **The anchor is taken again when the headset is put on and when the left stick is pressed**
+  (`notice::Measuring`), while the ape is on its hands. Without it a shorter player handed a
+  running game had their eyes and hands as far under the ape's as they are shorter, and their
+  hands, pressed into the ground, held them there. The headset put on is the session coming into
+  focus, and the measuring waits 1.5 s after it (`SETTLE`) for the headset to sit. Each measuring
+  is felt as a knock in both hands and seen as "HEIGHT SET" hung ahead of the eyes for a moment
+  (`notice::Notice`, a panel of the HUD's). It also brings the capsule back under a player who
+  has walked off from it. Hands on the ground as the anchor moves shove the ape by the difference.
 - **The player's own ape is its two arms** (`Apes::own`), drawn whenever it is alive, in a seat
   too: the ape's model with everything but the
   arms drawn down to a point, its shoulders 0.2 m under the eyes and 0.1 m behind them (`NECK`),

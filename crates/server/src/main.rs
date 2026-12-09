@@ -1,6 +1,7 @@
 mod accounts;
 mod entities;
 mod events;
+mod files;
 mod game;
 mod jitter;
 mod mechanics;
@@ -280,6 +281,9 @@ async fn main() -> Result<()> {
 
     if let Some(domain) = domain {
         let dist = dist_path();
+        let listed = files::list(Path::new(&dist), Path::new(&dist))?;
+        tracing::info!(files = listed.files.len(), "files for native clients");
+        router = router.push(Router::with_path(shared::files::FILES_PATH).get(files::FileList::new(&listed)?));
         router = router.push(Router::with_path("{*path}").hoop(cache_headers).get(StaticDir::new([dist]).defaults("index.html")));
         let cache = env("RAGNAROK_ACME_CACHE").unwrap_or_else(|| "crates/server/acme".into());
         let staging = env("RAGNAROK_ACME_STAGING").is_some();
@@ -318,6 +322,13 @@ async fn main() -> Result<()> {
     } else {
         let (config, hash) = tls::local_certificate()?;
         router = router.push(Router::with_path("certificate-hash").get(hash));
+        // The world's files, models and sounds, for a headset on the same network (QUEST.md).
+        let world_dir = Path::new(&world_path()).parent().unwrap_or(Path::new(".")).to_path_buf();
+        let assets = std::path::PathBuf::from("client/public");
+        let listed = files::list(&world_dir, &assets)?;
+        tracing::info!(files = listed.files.len(), world = %world_dir.display(), "files for native clients");
+        router = router.push(Router::with_path(shared::files::FILES_PATH).get(files::FileList::new(&listed)?));
+        router = router.push(Router::with_path("{*path}").get(files::DevFiles { world: world_dir, assets }));
         let port = dev_port()?;
         let address = dev_address()?;
         tracing::info!("dev server: WebTransport on https://{address}:{port}/transport, cert hash on :{}", port + 1);

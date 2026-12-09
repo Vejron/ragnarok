@@ -368,6 +368,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     let reload = actions.create_action::<bool>("reload", "Reload", &[])?;
     let board = xr::Button(actions.create_action::<bool>("board", "Get in or out", &[])?);
     let next = xr::Button(actions.create_action::<bool>("next", "Next in the hotbar", &[])?);
+    let measure = xr::Button(actions.create_action::<bool>("measure", "Measure the ape's height again", &[])?);
     let sides = [instance.string_to_path("/user/hand/left")?, instance.string_to_path("/user/hand/right")?];
     let grip = actions.create_action::<oxr::Posef>("grip", "Palms", &sides)?;
     let aim = actions.create_action::<oxr::Posef>("aim", "Where the hands point", &sides)?;
@@ -385,6 +386,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
             oxr::Binding::new(&reload, instance.string_to_path("/user/hand/right/input/a/click")?),
             oxr::Binding::new(&board.0, instance.string_to_path("/user/hand/left/input/y/click")?),
             oxr::Binding::new(&next.0, instance.string_to_path("/user/hand/right/input/b/click")?),
+            // The left stick's click whichever stick walks: it is the stick's tilt that `--one-stick` leaves unread.
+            oxr::Binding::new(&measure.0, instance.string_to_path("/user/hand/left/input/thumbstick/click")?),
             oxr::Binding::new(&squeeze, instance.string_to_path("/user/hand/left/input/squeeze/value")?),
             oxr::Binding::new(&squeeze, instance.string_to_path("/user/hand/right/input/squeeze/value")?),
             oxr::Binding::new(&grip, instance.string_to_path("/user/hand/left/input/grip/pose")?),
@@ -469,6 +472,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
     let mut bleeds = gibs::Bleeds::default();
     let mut dolls = ragdoll::Dolls::default();
     let mut grips = crate::grip::Grips::default();
+    let mut notice = crate::notice::Notice::default();
+    let mut measuring = crate::notice::Measuring::default();
     // What cars have lost: the wear of each, and the pieces thrown off them.
     let mut wears = wear::Wears::default();
     let mut wreckage = vkengine::debris::Debris::default();
@@ -561,6 +566,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                             running = true;
                             settle(&instance, &session, REFRESH);
                         }
+                        // The headset has been put on, by somebody taller or shorter perhaps.
+                        oxr::SessionState::FOCUSED => measuring.worn(started.elapsed().as_secs_f64()),
                         oxr::SessionState::STOPPING => {
                             session.end()?;
                             running = false;
@@ -667,8 +674,20 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
                 let (a, b) = (located[0].pose.position, located[1].pose.position);
                 [(a.x + b.x) * 0.5, (a.y + b.y) * 0.5, (a.z + b.z) * 0.5]
             };
-            if !is_ape {
+            // The play area hangs on the ape by where the head is when it comes onto its hands.
+            // That is measured again when the headset is put on and when the left stick is
+            // pressed, for a player of another height, or one who has walked off from their ape.
+            if !options.still && measure.pressed(&session) {
+                measuring.asked(now);
+            }
+            let measured = measuring.due(now) && is_ape;
+            if !is_ape || measured {
                 anchor = [between[0], between[1] - APE_EYE_HEIGHT, between[2]];
+            }
+            if measured {
+                notice.show("HEIGHT SET", now);
+                let felt = oxr::HapticVibration::new().duration(oxr::Duration::from_nanos(60_000_000)).amplitude(0.6).frequency(oxr::FREQUENCY_UNSPECIFIED);
+                let _ = thump.apply_feedback(&session, oxr::Path::NULL, &felt);
             }
             // How each tracked hand is held: its grip's axes along the world's.
             let mut palms: [Option<[[f32; 3]; 3]>; 2] = [None; 2];
@@ -1605,11 +1624,16 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut alive: impl
         let extent = *extent;
         let index = eyes.swapchain.acquire_image()? as usize;
         unsafe {
-            let panels: Vec<vkengine::hud::Panel> = wrist_at
+            let mut panels: Vec<vkengine::hud::Panel> = wrist_at
                 .filter(|_| !wrist_lines.is_empty())
                 .map(|(middle, orientation, fade)| vkengine::hud::Panel { position: std::array::from_fn(|k| floor[k] + f64::from(middle[k])), orientation, fade, lines: wrist_lines })
                 .into_iter()
                 .collect();
+            // A word to the player, ahead of their eyes.
+            let eye: [f32; 3] = std::array::from_fn(|k| (pose(0).1[k] + pose(1).1[k]) * 0.5);
+            if let Some((middle, orientation, fade, lines)) = notice.hung(eye, ahead, started.elapsed().as_secs_f64()) {
+                panels.push(vkengine::hud::Panel { position: std::array::from_fn(|k| floor[k] + f64::from(middle[k])), orientation, fade, lines });
+            }
             engine.record(target, index, &scene, &Moving { bodies: &bodies, figures: &figures, joints: &joints, scars: &scars, panels: &panels })?;
             tally.puffs = tally.puffs.max(engine.stats.particles as usize);
             eyes.swapchain.wait_image(oxr::Duration::INFINITE)?;

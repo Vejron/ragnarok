@@ -10,8 +10,12 @@ edition.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+# The world's files, models and sounds fetched from the server (`files`): over rustls with ring and
+# Mozilla's roots, as the session is, and brotli, which the live server sends its files in.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "brotli", "rustls-no-provider"] }
 rmp-serde.workspace = true
 serde.workspace = true
+serde_json = "1"
 shared.workspace = true
 sim.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util"] }
@@ -19,6 +23,3 @@ tracing = "0.1"
 # Mozilla's root certificates, built in: Android keeps the system's where rustls does not find them.
 webpki-roots = "1"
 wtransport = "0.7"
-
-[dev-dependencies]
-serde_json = "1"

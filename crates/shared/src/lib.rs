@@ -13,6 +13,7 @@ pub mod construct;
 pub mod dealer;
 pub mod disc_golf;
 pub mod facade;
+pub mod files;
 pub mod ghost;
 pub mod golf;
 pub mod interior;

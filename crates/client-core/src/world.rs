@@ -1,6 +1,6 @@
 //! The world the client predicts in: its manifest and the tiles near the player, put into the same
 //! streamed physics the browser's prediction runs as WASM (TILE-STREAMING.md). Tiles come from a
-//! `WorldSource`: a directory for now, the server's files over HTTPS on the headset later.
+//! `WorldSource`: a directory, on the headset the mirror of the server's files `files` keeps.
 
 use anyhow::{Context, Result, ensure};
 use shared::consts::CRATER_MAX_DEPTH;

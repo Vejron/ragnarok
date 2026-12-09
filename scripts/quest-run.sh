@@ -4,13 +4,20 @@
 #
 #   scripts/quest-run.sh            build, install, run, follow the log
 #   scripts/quest-run.sh --build    build and package only: target/quest/ragnarok.apk
+#   scripts/quest-run.sh --bundle --server <host name> [--at 300,-520]
+#                                   build target/quest/ragnarok-bundled.apk, an APK to give to
+#                                   somebody else: it carries these settings, and fetches the
+#                                   server's world, models and sounds at its first start, so it
+#                                   needs nothing but installing (docs/QUEST.md)
 #   scripts/quest-run.sh --debug    the same with a debug build of the Rust
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--server host:port] [--one-stick] [--ride] [--ape] [--samples 4] [--subsampled]
-#                                   build, install, copy the world to the headset and fly through it,
-#                                   drawn by the engine; --at is where to start, metres, and --still
+#   scripts/quest-run.sh --world worlds/umea | --server host[:port] [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--one-stick] [--ride] [--ape] [--samples 4] [--subsampled]
+#                                   build, install, and with --world copy the world to the headset and
+#                                   fly through it alone, drawn by the engine; with --server join that
+#                                   server instead, whose world, models and sounds the app fetches
+#                                   from it (docs/QUEST.md's "Fetching the world"); --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
 #                                   --time is the time of day, 0 to 1 from midnight (noon without it);
 #                                   --compare trees (or ground, buildings, draped, water, roads for the asphalt's look, grass for the strokes of grass, or patterns for
@@ -19,9 +26,8 @@
 #                                   --budget is what a frame may cost on the GPU, ms, before the eyes
 #                                   are drawn smaller (9 without it); --server is a server to
 #                                   join as a soldier on foot: host:port a development server
-#                                   (started with RAGNAROK_BIND=0.0.0.0 on the same network and the
-#                                   same world), a host name alone the live server, which must run
-#                                   the same build and the world pushed; without it the player flies through the world alone;
+#                                   (started with RAGNAROK_BIND=0.0.0.0 on the same network), a host
+#                                   name alone the live server, which must run the same build;
 #                                   --one-stick walks with the right stick, leaves the left unread
 #                                   and has the player turn with their body, for a broken left stick;
 #                                   --ride is for a headset on a desk: the app gets into the
@@ -55,6 +61,7 @@ TOOLS="$ANDROID_HOME/build-tools/$TOOLS_VERSION"
 PROFILE=release
 SWEEP=0
 BUILD_ONLY=0
+BUNDLE=0
 WORLD=""
 AT=""
 STILL=0
@@ -71,6 +78,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) PROFILE=debug ;;
         --build) BUILD_ONLY=1 ;;
+        --bundle) BUNDLE=1; BUILD_ONLY=1 ;;
         --sweep) SWEEP=1 ;;
         --sweep-warp) SWEEP=2 ;;
         --world) WORLD="$2"; shift ;;
@@ -91,6 +99,35 @@ while [[ $# -gt 0 ]]; do
 done
 OUT=target/quest
 mkdir -p "$OUT"
+if [[ "$BUNDLE" == 1 && "$SERVER" == - ]]; then
+    echo "--bundle needs --server" >&2
+    exit 1
+fi
+if [[ -n "$WORLD" && "$SERVER" != - ]]; then
+    echo "--world is for flying alone: with --server the world comes from the server" >&2
+    exit 1
+fi
+
+# What was asked, as the app reads it from the file `settings` in its own directory when it starts.
+# A file outlasts a restart of the headset, so the app started from the headset's library (under
+# "Unknown sources") plays as it does started from here. 0 and "-" stand for unset.
+settings() {
+    cat <<SETTINGS
+sweep=$SWEEP
+world=$([[ -n "$WORLD" ]] && echo 1 || echo 0)
+at=${AT:--}
+still=$STILL
+time=$TIME
+compare=$COMPARE
+budget=$BUDGET
+server=$SERVER
+onestick=$ONE_STICK
+ride=$RIDE
+ape=$APE
+samples=$SAMPLES
+subsampled=$SUBSAMPLED
+SETTINGS
+}
 
 # The Rust, as libquest.so for the headset's arm64.
 FLAGS=(-t arm64-v8a --platform 32 -o "$OUT/lib")
@@ -116,6 +153,19 @@ cp "$LOADER" "$OUT/lib/arm64-v8a/libopenxr_loader.so"
 "$TOOLS/aapt2" link -o "$OUT/unsigned.apk" --manifest crates/quest/android/AndroidManifest.xml \
     -I "$ANDROID_HOME/platforms/$PLATFORM/android.jar" --debug-mode
 (cd "$OUT" && zip -qr unsigned.apk lib)
+APK="$OUT/ragnarok.apk"
+if [[ "$BUNDLE" == 1 ]]; then
+    # The settings, as an asset under files/, and the list the app unpacks by (an APK's assets
+    # cannot be listed with their directories), headed by the time of this build so that a newer
+    # bundle is unpacked over an older one. The world, models and sounds the app fetches itself.
+    APK="$OUT/ragnarok-bundled.apk"
+    rm -rf "$OUT/assets"
+    mkdir -p "$OUT/assets/files"
+    settings > "$OUT/assets/files/settings"
+    { date -u +%Y%m%dT%H%M%S; (cd "$OUT/assets/files" && find . -type f | sed 's|^\./||' | sort); } > "$OUT/assets/bundle"
+    (cd "$OUT" && zip -qr unsigned.apk assets)
+    rm -rf "$OUT/assets"
+fi
 "$TOOLS/zipalign" -f -P 16 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 KEY="$HOME/.android/debug.keystore"
 if [[ ! -f "$KEY" ]]; then
@@ -123,26 +173,15 @@ if [[ ! -f "$KEY" ]]; then
     keytool -genkeypair -keystore "$KEY" -storepass android -alias androiddebugkey -keypass android \
         -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 fi
-"$TOOLS/apksigner" sign --ks "$KEY" --ks-pass pass:android --out "$OUT/ragnarok.apk" "$OUT/aligned.apk"
+"$TOOLS/apksigner" sign --ks "$KEY" --ks-pass pass:android --out "$APK" "$OUT/aligned.apk"
 rm "$OUT/unsigned.apk" "$OUT/aligned.apk"
-echo "Built $OUT/ragnarok.apk"
+echo "Built $APK"
 [[ "$BUILD_ONLY" == 1 ]] && exit 0
 
 adb install -r "$OUT/ragnarok.apk"
-adb shell setprop debug.ragnarok.sweep "$SWEEP"
-# A property cannot be set to nothing: 0 and "-" stand for unset.
-adb shell setprop debug.ragnarok.world "$([[ -n "$WORLD" ]] && echo 1 || echo 0)"
-adb shell setprop debug.ragnarok.at "${AT:--}"
-adb shell setprop debug.ragnarok.still "$STILL"
-adb shell setprop debug.ragnarok.time "$TIME"
-adb shell setprop debug.ragnarok.compare "$COMPARE"
-adb shell setprop debug.ragnarok.budget "$BUDGET"
-adb shell setprop debug.ragnarok.server "$SERVER"
-adb shell setprop debug.ragnarok.onestick "$ONE_STICK"
-adb shell setprop debug.ragnarok.ride "$RIDE"
-adb shell setprop debug.ragnarok.ape "$APE"
-adb shell setprop debug.ragnarok.samples "$SAMPLES"
-adb shell setprop debug.ragnarok.subsampled "$SUBSAMPLED"
+DEVICE_FILES=/sdcard/Android/data/com.ragnarok.quest/files
+adb shell mkdir -p "$DEVICE_FILES"
+settings | adb shell "cat > $DEVICE_FILES/settings"
 if [[ -n "$WORLD" ]]; then
     # The world's files, into the app's own directory; only those that changed are copied.
     DEVICE_WORLD=/sdcard/Android/data/com.ragnarok.quest/files/world
@@ -155,14 +194,6 @@ if [[ -n "$WORLD" ]]; then
         adb shell mkdir -p "$DEVICE_WORLD/maptiles/$(basename "$level")"
     done
     adb push --sync "$WORLD/maptiles" "$DEVICE_WORLD/"
-    if [[ "$SERVER" != - ]]; then
-        # The models of what moves in the game, beside the world.
-        adb shell mkdir -p "$(dirname "$DEVICE_WORLD")/models"
-        adb push --sync client/public/models/*.glb "$(dirname "$DEVICE_WORLD")/models/"
-        # The recorded sounds, beside them.
-        adb shell mkdir -p "$(dirname "$DEVICE_WORLD")/sfx"
-        adb push --sync client/public/sfx/*.m4a "$(dirname "$DEVICE_WORLD")/sfx/"
-    fi
 fi
 if [[ "$SWEEP" != 0 || "$STILL" == 1 ]]; then
     # Keeps the display on with the headset off a head, so the sweep runs on the desk. A reboot, or
@@ -173,7 +204,7 @@ fi
 # place the app in the room, and the launch times out with nothing in the log.
 adb logcat -c
 adb shell am start -n com.ragnarok.quest/android.app.NativeActivity
-if [[ -n "$WORLD" ]]; then
+if [[ -n "$WORLD" || "$SERVER" != - ]]; then
     adb logcat -s quest:V
 elif [[ "$SWEEP" != 0 ]]; then
     adb logcat -s quest:V | grep --line-buffered -E "sweep|space warp|E quest"

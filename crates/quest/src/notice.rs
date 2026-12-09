@@ -1,0 +1,150 @@
+//! A word to the player hung in front of their eyes for a moment, such as that the ape's height
+//! has been measured again (APE.md). It is a panel of the HUD's, as the one on the wrist is.
+
+use vkengine::hud::{Align, Line, Sheet, rgb};
+
+/// How long a notice is shown, seconds.
+pub const NOTICE: f64 = 1.5;
+/// How long before its end it starts to fade, seconds.
+const FADE: f64 = 0.5;
+/// How far ahead of the eyes it hangs, level with the ground, metres.
+const AHEAD: f32 = 0.7;
+/// How far under the eyes it hangs, metres.
+const UNDER: f32 = 0.12;
+/// How tall its letters are, metres.
+const LETTER: f32 = 0.022;
+/// The plate's colour and the letters', as 0xRRGGBB.
+const PLATE: u32 = 0x10_14_18;
+const INK: u32 = 0xE8_F0_F4;
+
+/// The notice being shown, if any.
+#[derive(Default)]
+pub struct Notice {
+    sheet: Sheet,
+    /// When it was shown, seconds of the app's clock.
+    shown: Option<f64>,
+}
+
+/// Where a notice hangs and how much of it shows: its middle, metres, how it is turned (a unit
+/// quaternion x, y, z, w), 0 to 1, and its lines.
+pub type Hung<'a> = ([f32; 3], [f32; 4], f32, &'a [Line]);
+
+impl Notice {
+    /// Shows `text` from `now` on, in place of whatever was shown.
+    pub fn show(&mut self, text: &str, now: f64) {
+        self.sheet.clear();
+        let width = vkengine::hud::width_of(text, LETTER);
+        self.sheet.plate([0.0, 0.0], [width + 0.05, LETTER * 2.6], LETTER, 0.0, rgb(PLATE, 0.8));
+        self.sheet.text([0.0, -LETTER * 0.5], LETTER, rgb(INK, 1.0), text, Align::Centre);
+        self.shown = Some(now);
+    }
+
+    /// What it says while it is shown.
+    pub fn said(&self) -> &str {
+        self.sheet.said()
+    }
+
+    /// The notice at `now` for eyes at `eye` that look along `ahead`, about the same origin; `None`
+    /// once it has been shown for [`NOTICE`] seconds. It stays upright and ahead of the eyes as the
+    /// head turns, and faces them.
+    pub fn hung(&mut self, eye: [f32; 3], ahead: [f32; 3], now: f64) -> Option<Hung<'_>> {
+        let age = now - self.shown?;
+        if age >= NOTICE {
+            self.shown = None;
+            return None;
+        }
+        let length = ahead[0].hypot(ahead[2]).max(1e-3);
+        let (x, z) = (ahead[0] / length, ahead[2] / length);
+        // Turned about the vertical so that its face, its own +z, looks back at the eyes.
+        let half = (-x).atan2(-z) * 0.5;
+        let fade = ((NOTICE - age) / FADE).min(1.0) as f32;
+        Some(([eye[0] + x * AHEAD, eye[1] - UNDER, eye[2] + z * AHEAD], [0.0, half.sin(), 0.0, half.cos()], fade, &self.sheet.lines))
+    }
+}
+
+/// When the ape's height is next measured, and whether it is time.
+#[derive(Default)]
+pub struct Measuring {
+    /// The time it is due at, seconds of the app's clock.
+    at: Option<f64>,
+}
+
+impl Measuring {
+    /// How long after the headset is put on the height is measured, seconds: the session comes
+    /// into focus while the headset is still being pulled onto the head.
+    pub const SETTLE: f64 = 1.5;
+
+    /// The headset has just been put on at `now`.
+    pub fn worn(&mut self, now: f64) {
+        self.at = Some(now + Self::SETTLE);
+    }
+
+    /// The player asks for it at `now`.
+    pub fn asked(&mut self, now: f64) {
+        self.at = Some(now);
+    }
+
+    /// Whether to measure at `now`; said once for each time it was due.
+    pub fn due(&mut self, now: f64) -> bool {
+        let due = self.at.is_some_and(|at| now >= at);
+        if due {
+            self.at = None;
+        }
+        due
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vkengine::maths::rotate;
+
+    #[test]
+    fn a_notice_hangs_ahead_of_the_eyes_and_faces_them_whichever_way_the_head_is_turned() {
+        for ahead in [[0.0, 0.0, -1.0], [1.0, -0.4, 0.0], [-0.6, 0.3, 0.8]] {
+            let mut notice = Notice::default();
+            notice.show("HEIGHT SET", 10.0);
+            let eye = [2.0, 1.5, -3.0];
+            let (middle, orientation, fade, lines) = notice.hung(eye, ahead, 10.1).unwrap();
+            assert!(!lines.is_empty());
+            assert_eq!(fade, 1.0);
+            let to_eye = [eye[0] - middle[0], 0.0, eye[2] - middle[2]];
+            assert!((to_eye[0].hypot(to_eye[2]) - AHEAD).abs() < 1e-4);
+            assert!((eye[1] - middle[1] - UNDER).abs() < 1e-6);
+            // It lies the way the eyes look, and its face is turned back to them.
+            assert!(-(to_eye[0] * ahead[0] + to_eye[2] * ahead[2]) > 0.0);
+            let face = rotate(orientation, [0.0, 0.0, 1.0]);
+            assert!((face[0] * to_eye[0] + face[2] * to_eye[2]) / AHEAD > 0.999, "{face:?} {to_eye:?}");
+        }
+    }
+
+    #[test]
+    fn a_notice_says_what_it_was_given_fades_and_is_gone_after_its_time() {
+        let mut notice = Notice::default();
+        assert!(notice.hung([0.0; 3], [0.0, 0.0, -1.0], 1.0).is_none());
+        notice.show("HEIGHT SET", 1.0);
+        assert_eq!(notice.said().trim(), "HEIGHT SET");
+        let fade = notice.hung([0.0; 3], [0.0, 0.0, -1.0], 1.0 + NOTICE - FADE * 0.5).unwrap().2;
+        assert!((fade - 0.5).abs() < 1e-3);
+        assert!(notice.hung([0.0; 3], [0.0, 0.0, -1.0], 1.0 + NOTICE).is_none());
+    }
+
+    #[test]
+    fn the_apes_height_is_measured_again_once_the_headset_has_settled_on_a_head() {
+        let mut measuring = Measuring::default();
+        assert!(!measuring.due(0.0));
+        measuring.worn(5.0);
+        assert!(!measuring.due(5.0 + Measuring::SETTLE - 0.1));
+        assert!(measuring.due(5.0 + Measuring::SETTLE));
+        assert!(!measuring.due(5.0 + Measuring::SETTLE + 0.1), "measured once");
+    }
+
+    #[test]
+    fn a_press_measures_it_at_once() {
+        let mut measuring = Measuring::default();
+        measuring.worn(5.0);
+        measuring.asked(5.2);
+        assert!(measuring.due(5.2));
+        assert!(!measuring.due(9.0));
+    }
+}

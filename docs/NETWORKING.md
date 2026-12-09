@@ -123,6 +123,10 @@ input lag, which is what a page kept from before a deploy did.
   NetworkFirst cannot hand back an old one either. Tiles are named by their hash and are never stale;
   so are map tiles, models and sounds (`?h=`), which the server sends as `immutable`
   ([LOAD-TIME.md](LOAD-TIME.md)).
+- **A native client fetches the world from the server it joins.** The server lists the world's
+  files, the models and the sounds at `/files.json`, each with its hash, and a native client
+  ([QUEST.md](QUEST.md#fetching-the-world)) keeps a mirror of them, fetching `<path>?h=<hash>` for
+  each it lacks. A development server serves them on its certificate hash's port (`:8699`).
 - **A mismatch stops the page and reloads it** (`Game.outdated`, `updateNow` in `pwa.ts`): it says
   `bye`, drops the service worker's `world` cache, switches to a waiting build if there is one and
   reloads. It reloads once for each thing the server runs, so a page that still does not match after

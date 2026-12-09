@@ -3,6 +3,7 @@
 //! world's files. What the Quest client runs on, end to end, without a headset.
 
 use client_core::client::Status;
+use client_core::files;
 use client_core::world::{DirSource, World};
 use client_core::{Endpoint, Intent, Link, Server as Joined, Standing};
 use std::path::PathBuf;
@@ -231,6 +232,39 @@ async fn a_native_client_that_joins_as_an_ape_lands_paddles_on_its_hands_and_its
 
 /// A port for a test's server, `offset` apart for each test (a server takes the next port up too),
 /// away from a dev server's 8698.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_native_client_fetches_the_world_from_the_server_and_again_only_what_changed() {
+    let port = port(12);
+    let mut server = Some(start_server(port));
+    listening(port).await;
+    let base = Joined::Development("127.0.0.1".into(), port).files_base();
+    let into = root().join(format!("target/native-client-files-{port}"));
+    let _ = std::fs::remove_dir_all(&into);
+    let sync = |base: String, into: PathBuf| tokio::task::spawn_blocking(move || files::sync(&base, &into, |_| {}).expect("the sync"));
+
+    // The first sync fetches everything, and the world it makes is the one the server runs.
+    let first = sync(base.clone(), into.clone()).await.unwrap();
+    assert!(first.files > 0 && first.fetched == first.files, "{first:?}");
+    let fixture = std::fs::read(root().join("fixtures/world/world.msgpack")).unwrap();
+    let world = World::open(Box::new(DirSource(files::world_dir(&into)))).expect("the fetched world");
+    assert_eq!(world.hash, shared::world::world_hash(&fixture));
+    assert!(files::kept_at(&into, "models/player.glb").is_file(), "the models beside it");
+
+    // Again, nothing is fetched; with a tile spoilt, that tile alone.
+    let again = sync(base.clone(), into.clone()).await.unwrap();
+    assert_eq!(again.fetched, 0, "{again:?}");
+    let tile = files::kept_at(&into, &world.manifest.tiles[0].path());
+    std::fs::write(&tile, b"spoilt").unwrap();
+    let mended = sync(base.clone(), into.clone()).await.unwrap();
+    assert_eq!(mended.fetched, 1, "{mended:?}");
+
+    // With the server gone, the mirror is played as it is.
+    drop(server.take());
+    let offline = sync(base, into.clone()).await.unwrap();
+    assert!(offline.offline, "{offline:?}");
+    let _ = std::fs::remove_dir_all(&into);
+}
+
 fn port(offset: u16) -> u16 {
     20_000 + (std::process::id() % 9_000) as u16 * 2 + offset
 }

@@ -76,6 +76,16 @@ impl Server {
             Server::Development(host, port) => Endpoint::development(host, *port).await,
         }
     }
+
+    /// Where the server hands out the world's files, models and sounds (`files`), ending in `/`: a
+    /// live server at its root over HTTPS, a development server over plain HTTP on the port after
+    /// its WebTransport one, where its certificate hash is.
+    pub fn files_base(&self) -> String {
+        match self {
+            Server::Production(host) => format!("https://{host}/"),
+            Server::Development(host, port) => format!("http://{host}:{}/", port + 1),
+        }
+    }
 }
 
 /// Reads a development server's certificate hash, a JSON array of 32 numbers, over plain HTTP.
