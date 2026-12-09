@@ -1,11 +1,12 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import type { VehicleModel } from '@/render/car'
 import { TowedGun } from '@/render/towedgun'
-import { KIND_MEDIC, KIND_OFFICER } from '@/net/codec'
+import { KIND_APE, KIND_MEDIC, KIND_OFFICER } from '@/net/codec'
 import { colorFor, knownPlayer, setPlayer } from '@/profile'
 import { seatView } from '@/seats'
 import { doorOf, seatHead } from '@/sim/vehicles'
 import { lookOf, type DoorStep } from '@/render/character'
+import type { Apes } from '../apes'
 import type { Avatars } from '../avatars'
 import type { Frame, Presenter } from '../presenter'
 import type { Sampled } from '../store'
@@ -67,7 +68,7 @@ export class Riders implements Presenter<Frame> {
   private readonly turn = new Quaternion()
   private readonly door: DoorStep = { step: 0, side: 0, spot: new Vector3() }
 
-  constructor(private readonly avatars: Avatars, private readonly vehicles: Vehicles) {}
+  constructor(private readonly avatars: Avatars, private readonly vehicles: Vehicles, private readonly apes: Apes) {}
 
   wants(entity: Entity, id: number, frame: Frame) {
     return id !== frame.localId && entity.seated !== undefined && entity.place === undefined
@@ -83,6 +84,15 @@ export class Riders implements Presenter<Frame> {
     const car = this.vehicles.placed.get(vehicle)
     if (!model || !car || !seatFrame(model, car.kind, seat, this.head, this.turn, car.turret?.yaw)) return
     this.seated.push({ id, x: this.head.x, y: this.head.y, z: this.head.z })
+    // An ape (APE.md) sits as an ape.
+    if (entity.kind?.kind === KIND_APE) {
+      const ape = this.apes.draw(id)
+      if (!ape) return
+      ape.dead = false
+      ape.held = entity.flags?.held ?? 0
+      ape.seat(this.head, this.turn, entity.heading?.yaw ?? car.yaw, entity.look?.pitch ?? 0, frame.dt)
+      return
+    }
     const avatar = this.avatars.draw(id)
     // The crew of a police car or an ambulance at the wheel has no profile until they get out, when
     // the server gives them the services' colour, 0: they wear it in the car too, the same people.

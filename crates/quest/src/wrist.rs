@@ -10,7 +10,7 @@
 //!
 //! It is all shapes, letters, icons and the map of `vkengine::hud`, laid out here afresh each frame.
 
-use shared::consts::{GHOST_BLOCK_ENEMY, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, HEAD_HP, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, LIMB_HP, PLAYER_MAX_HP};
+use shared::consts::{GHOST_BLOCK_ENEMY, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, HEAD_HP, KIND_AMBULANCE, KIND_APE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, LIMB_HP, PLAYER_MAX_HP};
 use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_GRENADE, ITEM_LOITER, ITEM_NONE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use client_core::messages::ServerMessage;
 use shared::protocol::{ItemSlot, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R};
@@ -393,7 +393,7 @@ impl Wrist {
                     sheet.plate(p, [0.0036, 0.0036], 0.0006, 0.0, rgb(0xffffff, 1.0));
                     sheet.plate(p, [0.0026, 0.0026], 0.0004, 0.0, rgb(colour, 1.0));
                 }
-                KIND_SOLDIER if ally(id) => {
+                KIND_SOLDIER | KIND_APE if ally(id) => {
                     sheet.dot(p, 0.0034, rgb(0xffffff, 1.0));
                     sheet.dot(p, 0.0024, rgb(ALLY, 1.0));
                 }

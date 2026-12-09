@@ -218,7 +218,7 @@ impl Client {
         let Some(own) = &self.own else { return false };
         let ghost = own.flags.as_ref().is_some_and(|f| f.stance == STANCE_GHOST);
         let alive = own.flags.as_ref().is_some_and(|f| f.flags & FLAG_DEAD == 0);
-        (alive || ghost) && own.seated.is_none() && own.lifted.is_none() && own.held.is_none()
+        (alive || ghost) && own.seated.is_none() && own.lifted.is_none() && own.held.is_none() && own.gripped.is_none()
     }
 
     /// The item in the hotbar slot `slot`, as our own entity's hotbar has it.

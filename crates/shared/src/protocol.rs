@@ -204,6 +204,9 @@ pub const WEAPON_BASKET: u8 = 39;
 pub const WEAPON_BLASTER: u8 = 40;
 /// An Anvil's torpedo (`PROJECTILE_TORPEDO`) bursting.
 pub const WEAPON_TORPEDO: u8 = 41;
+/// An ape's two hands pulling a limb or the head off a soldier (APE.md). Only ever the weapon of a kill
+/// or of a hit.
+pub const WEAPON_TEAR: u8 = 42;
 
 /// `ClientHands::flags` and `replicated::Titan::flags` bits: a hand is closed (it holds what it closes
 /// on), and a hand is being moved by its pilot (otherwise it hangs).
@@ -226,6 +229,8 @@ pub const LIMB_LEGS: u8 = LIMB_LEG_L | LIMB_LEG_R;
 pub const LIMB_ALL: u8 = LIMB_ARMS | LIMB_LEGS;
 pub const LIMB_BLEED_SHIFT: u8 = 4;
 /// `replicated::Struck::part`: where a soldier was last hit. A limb is its `LIMB_*` bit.
+/// `replicated::Gripped`: a hand of the ape that holds nothing of the soldier.
+pub const GRIP_NONE: u8 = 0xFF;
 pub const PART_TORSO: u8 = 0;
 pub const PART_HEAD: u8 = 1 << 4;
 

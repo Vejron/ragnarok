@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 118
+export const PROTOCOL_VERSION = 120
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -394,12 +394,6 @@ export const BUTTON_SMOKE = 1 << 17
  * them (`vehicles::has_siren`), N. Like a jump it is not repeated.
  */
 export const BUTTON_SIREN = 1 << 18
-
-/**
- * One press: a soldier becomes an ape, or an ape a soldier again (APE.md). Only a headset has it,
- * since an ape moves by the hands a headset tracks (`InputFrame::hands`).
- */
-export const BUTTON_APE = 1 << 19
 
 /**
  * Held, an ape's left hand grips what it is on or within `APE_GRAB` of and does not come off it
@@ -1328,6 +1322,24 @@ export const APE_CENTRE = APE_HALF_HEIGHT + APE_RADIUS
  */
 export const APE_EYE_HEIGHT = 0.3
 
+/**
+ * Which way an ape's elbow bends as its arm is drawn to its hand, in the model's axes: out to its
+ * own side (x, by the side's sign, +1 the left), down and back.
+ */
+export const APE_ELBOW = [0.6, -0.6, -0.5] as const
+
+/** An ape drawn with its feet no further than this over the ground, and no hand on anything, stands on it, metres. */
+export const APE_STOOD = 0.2
+
+/** How fast a drawn ape's body goes from one clip to the next, a share of the way a second. */
+export const APE_EASE = 8.0
+
+/** How far over the ground the middle of a dead ape lies, on its side, metres. */
+export const APE_LAID = 0.25
+
+/** A hit this far above the middle of an ape's capsule or higher is to its head, metres. */
+export const APE_HEAD_ZONE_Y = 0.2
+
 /** The ball an ape's hand meets the world as, metres across its radius. */
 export const APE_HAND_RADIUS = 0.06
 
@@ -1388,7 +1400,18 @@ export const APE_MAX_SPEED = 12.0
 /** The share of its speed along the ground an ape sitting on it, with no hand down, keeps each tick. */
 export const APE_GROUND_KEEP = 0.95
 
-/** `Character::touching` and `replicated::Reach::flags` bits: an ape's hand is on something. */
+/**
+ * `Character::touching` and `replicated::Reach::flags` bits: an ape's hand is on something.
+ * How much farther apart than when the second of them took hold an ape's two hands on one soldier
+ * must be pulled for the limb or the head in one of them to come off, metres.
+ */
+export const APE_TEAR = 0.4
+
+/** A gripping hand loses its hold of a soldier who gets this far from it, metres from their body. */
+export const APE_TEAR_SLIP = 0.6
+
+/** A soldier an ape lets go of flies off no faster than this, m/s. */
+export const APE_THROW = 10.0
 export const REACH_LEFT = 1 << 0
 export const REACH_RIGHT = 1 << 1
 

@@ -9,7 +9,7 @@ use super::combat::{position_of, ray_capsule, same_team};
 use crate::entities::{DropOnDeath, Health, Home, Hurtbox, NetId, Posture, Respawn, Respawned, Trail, Transform, With};
 use crate::events;
 use crate::game::{Damaged, Died, Player, World};
-use shared::consts::{CROUCH_DROP, MAX_REWIND_TICKS, PRONE_CENTRE, PRONE_HURT_HALF_LENGTH, PRONE_HURT_RADIUS, SEATED_CENTRE_DROP, SEATED_HALF_HEIGHT, SEATED_HEAD_ZONE, SEATED_RADIUS, STAND_CENTRE};
+use shared::consts::{APE_EYE_HEIGHT, APE_HALF_HEIGHT, APE_HEAD_ZONE_Y, CROUCH_DROP, MAX_REWIND_TICKS, PRONE_CENTRE, PRONE_HURT_HALF_LENGTH, PRONE_HURT_RADIUS, SEATED_CENTRE_DROP, SEATED_HALF_HEIGHT, SEATED_HEAD_ZONE, SEATED_RADIUS, STAND_CENTRE};
 use shared::protocol::{
     PART_HEAD, PART_TORSO, DEATH_BLAST, DEATH_BODY, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_DRONE, WEAPON_EGG, WEAPON_GRENADE, WEAPON_LOITER, WEAPON_ROTARY, WEAPON_MISSILE, WEAPON_ROADKILL, WEAPON_ROCKET,
     WEAPON_AP, WEAPON_SHELL, WEAPON_WRECK,
@@ -140,6 +140,11 @@ fn body_of(world: &World, id: u32, hurtbox: &Hurtbox, transform: Option<&Transfo
                 let centre = [upright[0], upright[1] - sink, upright[2]];
                 let head_y = hurtbox.head.map(|head| dot(centre, axis) + head);
                 return Some(Body { anchor: at, centre, half_height, radius, axis, lying: Some(yaw), head_y, mark: [centre[0], centre[1] + radius, centre[2]], zones: centre, vehicle: None });
+            }
+            // On its hands an ape is its own shorter capsule, its head at the top of it.
+            if player.is_some_and(|player| player.character.ape.is_some()) {
+                let head_y = hurtbox.head.map(|_| upright[1] + APE_HEAD_ZONE_Y);
+                return Some(Body { anchor: at, centre: upright, half_height: APE_HALF_HEIGHT, radius: hurtbox.radius, axis: UP, lying: None, head_y, mark: [upright[0], upright[1] + APE_EYE_HEIGHT, upright[2]], zones: upright, vehicle: None });
             }
             let drop = if posture == Posture::Crouched { CROUCH_DROP } else { 0.0 };
             let lowered = |by: f32| [upright[0], upright[1] - by, upright[2]];

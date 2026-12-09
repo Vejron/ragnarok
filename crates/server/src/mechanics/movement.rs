@@ -1,7 +1,7 @@
 use super::Mechanic;
 use crate::entities::With;
 use crate::game::{Player, World};
-use shared::consts::{BACKPACK_SPEED, BUTTON_APE, BUTTON_LAMP, BUTTON_SKIS, SKI_CLIP_SPEED};
+use shared::consts::{BACKPACK_SPEED, BUTTON_LAMP, BUTTON_SKIS, SKI_CLIP_SPEED};
 use shared::items::{aim_speed_scale, fills_hands, hotbar_index, ITEM_NONE};
 use shared::protocol::LIMB_LEGS;
 use shared::world::THEME_WINTER;
@@ -31,15 +31,12 @@ impl Mechanic for Movement {
             let skis = player.input.buttons() & BUTTON_SKIS != 0;
             let switch_skis = skis && !player.ski_held;
             player.ski_held = skis;
-            let ape = player.input.buttons() & BUTTON_APE != 0;
-            let switch_ape = ape && !player.ape_held;
-            player.ape_held = ape;
-            // An ape that dies, or loses a limb, is a soldier again (APE.md).
-            if !alive || lost != 0 {
+            // A dead ape's hands move it no more (APE.md).
+            if !alive {
                 player.character.end_ape();
             }
-            // A lift's rider is carried by `Lifts`, and one in a Titan's fist by `Titans`, which ran before this.
-            if player.seat.is_some() || player.lift.is_some() || player.held.is_some() || !(alive || player.character.ghost) {
+            // A lift's rider is carried by `Lifts`, and one in a Titan's fist by `Titans`, which ran before this; one in an ape's hands hangs from them (`Tearing`).
+            if player.seat.is_some() || player.lift.is_some() || player.held.is_some() || player.gripped.is_some() || !(alive || player.character.ghost) {
                 continue;
             }
             let character = &mut player.character;
@@ -49,11 +46,12 @@ impl Mechanic for Movement {
                 character.skis = !character.skis;
                 character.knock = [0.0, 0.0];
             }
-            if switch_ape && alive && lost == 0 && !world.physics.become_ape(character, &player.input) {
-                world.physics.become_soldier(character);
+            // An ape is on its hands wherever it can be: not under a canopy, swimming or as a ghost.
+            if player.ape && alive {
+                world.physics.become_ape(character, &player.input);
             }
             let velocity = world.physics.car_pose(character.ride).map(|pose| pose.velocity);
-            let item = if character.ape.is_some() { ITEM_NONE } else { hotbar_index(player.input.slot()).map_or(ITEM_NONE, |slot| player.hands.hotbar[slot].item) };
+            let item = hotbar_index(player.input.slot()).map_or(ITEM_NONE, |slot| player.hands.hotbar[slot].item);
             let scale = aim_speed_scale(item, player.input.buttons()) * if carrying { BACKPACK_SPEED } else { 1.0 };
             world.physics.step_character(character, &player.input, dt, scale, fills_hands(item), velocity);
             character.ride = if character.grounded { world.physics.car_under(character.position).map_or(0, |hit| hit.car) } else { 0 };
@@ -65,7 +63,7 @@ impl Mechanic for Movement {
 mod tests {
     use crate::game::{Command, Game, Player};
     use shared::consts::*;
-    use shared::items::{ITEM_AK5, ITEM_NONE, SLOT_NONE, STANDARD_LOADOUT};
+    use shared::items::{ITEM_AK5, SLOT_NONE, STANDARD_LOADOUT};
     use shared::protocol::{InputFrame, LIMB_LEGS};
     use shared::world::{THEME_WINTER, WORLD_VERSION, WorldFile};
     use tokio::sync::{mpsc, oneshot};
@@ -161,57 +159,78 @@ mod tests {
         [[-0.3, y, z], [0.3, y, z]]
     }
 
-    /// A game with one player standing on the ground, a rifle in hand.
+    /// A game with one player who joined as an ape, put standing on the ground, a rifle in its slot.
     fn landed() -> (Game, u32, u32) {
         let (mut game, id, _inbox) = game(0);
+        game.world.entities.of_mut::<Player>(id).ape = true;
         game.world.entities.of_mut::<Player>(id).character = sim::Character { position: [0.0, sim::STANDING_Y, 0.0], grounded: true, ..Default::default() };
         let mut seq = 0;
-        press(&mut game, id, &mut seq, 0, 0, 3);
-        assert!(game.world.entities.of::<Player>(id).character.grounded, "landed");
+        reach(&mut game, id, &mut seq, 0, stroke(0));
+        reach(&mut game, id, &mut seq, 0, stroke(0));
+        reach(&mut game, id, &mut seq, 0, stroke(0));
         (game, id, seq)
     }
 
-    #[test]
-    fn the_ape_button_makes_a_soldier_an_ape_with_empty_hands_that_everyone_is_told_of_and_a_soldier_again() {
-        let (mut game, id, mut seq) = landed();
-        assert_ne!(game.world.entities.of::<Player>(id).held().item, ITEM_NONE);
-        let feet = game.world.entities.of::<Player>(id).character.position[1] - STAND_CENTRE;
-        for tick in 0..10 {
-            reach(&mut game, id, &mut seq, BUTTON_APE, stroke(tick));
-        }
-        {
-            let player = game.world.entities.of::<Player>(id);
-            assert!(player.character.ape.is_some(), "held for ten ticks, it switched once");
-            assert!((player.character.position[1] - APE_CENTRE - feet).abs() < 0.1, "on the same spot: {:?}", player.character.position);
-            assert_eq!(player.held().item, ITEM_NONE, "an ape holds nothing");
-        }
-        let shown = game.replicated().into_iter().find(|(shown, _)| *shown == id).unwrap().1;
-        assert_eq!(shown.kind.map(|kind| kind.kind), Some(KIND_APE));
-        let hands = shown.reach.expect("its hands");
-        assert!(hands.lx < 0 && hands.rx > 0 && hands.lz < 0, "{hands:?}");
-        assert_eq!(shown.flags.unwrap().held, ITEM_NONE);
+    fn shown(game: &Game, id: u32) -> shared::replicated::Replicated {
+        game.replicated().into_iter().find(|(shown, _)| *shown == id).unwrap().1
+    }
 
-        reach(&mut game, id, &mut seq, 0, stroke(10));
-        reach(&mut game, id, &mut seq, 0, stroke(11));
-        for tick in 12..16 {
-            reach(&mut game, id, &mut seq, BUTTON_APE, stroke(tick));
-        }
+    #[test]
+    fn an_ape_drops_in_under_its_canopy_seen_as_an_ape_and_is_on_its_hands_once_it_stands_on_the_ground() {
+        let (mut game, id, _inbox) = game(0);
+        game.world.entities.of_mut::<Player>(id).ape = true;
+        let mut seq = 0;
+        reach(&mut game, id, &mut seq, 0, stroke(0));
         {
             let player = game.world.entities.of::<Player>(id);
-            assert!(player.character.ape.is_none(), "and a soldier again");
-            assert_ne!(player.held().item, ITEM_NONE);
+            assert!(player.character.chute && player.character.ape.is_none(), "under the canopy it is not on its hands");
         }
-        let shown = game.replicated().into_iter().find(|(shown, _)| *shown == id).unwrap().1;
-        assert_eq!(shown.kind.map(|kind| kind.kind), Some(KIND_SOLDIER));
-        assert!(shown.reach.is_none());
+        let falling = shown(&game, id);
+        assert_eq!(falling.kind.map(|kind| kind.kind), Some(KIND_APE), "but it is seen as an ape");
+        assert!(falling.reach.is_none());
+
+        let feet = 0.0;
+        game.world.entities.of_mut::<Player>(id).character = sim::Character { position: [0.0, sim::STANDING_Y, 0.0], grounded: true, ..Default::default() };
+        reach(&mut game, id, &mut seq, 0, stroke(0));
+        reach(&mut game, id, &mut seq, 0, stroke(0));
+        {
+            let player = game.world.entities.of::<Player>(id);
+            assert!(player.character.ape.is_some(), "landed, it is on its hands with no button pressed");
+            assert!((player.character.position[1] - APE_CENTRE - feet).abs() < 0.1, "on the same spot: {:?}", player.character.position);
+            assert_eq!(player.held().item, ITEM_AK5, "with its gun");
+        }
+        let stood = shown(&game, id);
+        assert_eq!(stood.kind.map(|kind| kind.kind), Some(KIND_APE));
+        let hands = stood.reach.expect("its hands");
+        assert!(hands.lx < 0 && hands.rx > 0 && hands.lz < 0, "{hands:?}");
+        assert_eq!(stood.flags.unwrap().held, ITEM_AK5);
+    }
+
+    #[test]
+    fn a_soldier_whose_input_tells_of_hands_stays_a_soldier() {
+        let (mut game, id, _inbox) = game(0);
+        game.world.entities.of_mut::<Player>(id).character = sim::Character { position: [0.0, sim::STANDING_Y, 0.0], grounded: true, ..Default::default() };
+        let mut seq = 0;
+        for tick in 0..10 {
+            reach(&mut game, id, &mut seq, 0, stroke(tick));
+        }
+        assert!(game.world.entities.of::<Player>(id).character.ape.is_none());
+        assert_eq!(shown(&game, id).kind.map(|kind| kind.kind), Some(KIND_SOLDIER));
+    }
+
+    #[test]
+    fn an_ape_fires_the_gun_in_its_slot() {
+        let (mut game, id, mut seq) = landed();
+        let ammo = game.world.entities.of::<Player>(id).hands.hotbar[0].ammo;
+        for _ in 0..10 {
+            reach(&mut game, id, &mut seq, BUTTON_FIRE, stroke(0));
+        }
+        assert!(game.world.entities.of::<Player>(id).hands.hotbar[0].ammo < ammo, "rounds left the gun");
     }
 
     #[test]
     fn an_ape_paddles_along_the_ground_on_its_hands_and_the_stick_does_nothing() {
         let (mut game, id, mut seq) = landed();
-        reach(&mut game, id, &mut seq, BUTTON_APE, stroke(0));
-        reach(&mut game, id, &mut seq, 0, stroke(0));
-        reach(&mut game, id, &mut seq, 0, stroke(0));
         let start = game.world.entities.of::<Player>(id).character.position;
         // The stick pushed forward moves no ape.
         for _ in 0..60 {
@@ -229,19 +248,33 @@ mod tests {
     }
 
     #[test]
-    fn an_ape_that_loses_a_limb_is_a_soldier_again() {
+    fn an_apes_limb_shot_to_nothing_stays_on_and_it_stays_on_its_hands() {
         let (mut game, id, mut seq) = landed();
-        for tick in 0..4 {
-            reach(&mut game, id, &mut seq, BUTTON_APE, stroke(tick));
-        }
+        let lost = super::super::limbs::wound(&mut game.world, id, shared::protocol::LIMB_LEG_L, u8::MAX, None);
+        assert!(lost > 0, "the leg was hurt");
+        reach(&mut game, id, &mut seq, 0, stroke(1));
+        reach(&mut game, id, &mut seq, 0, stroke(2));
+        assert_eq!(super::super::limbs::lost(&game.world, id), 0);
         assert!(game.world.entities.of::<Player>(id).character.ape.is_some());
-        game.world.entities.insert(id, super::super::limbs::Wounds { lost: LIMB_LEGS, ..Default::default() });
-        reach(&mut game, id, &mut seq, 0, stroke(4));
-        reach(&mut game, id, &mut seq, 0, stroke(5));
-        assert!(game.world.entities.of::<Player>(id).character.ape.is_none());
-        for tick in 6..12 {
-            reach(&mut game, id, &mut seq, BUTTON_APE, stroke(tick));
+    }
+
+    #[test]
+    fn an_ape_in_a_seat_is_seen_as_an_ape_off_its_hands_and_is_on_them_again_when_it_gets_out() {
+        let (mut game, id, mut seq) = landed();
+        let car = super::super::vehicles::park(&mut game.world, KIND_JEEP, [4.0, 0.0], 0.0).expect("a jeep");
+        assert!(super::super::vehicles::seat(&mut game.world, id, car, 0));
+        reach(&mut game, id, &mut seq, 0, stroke(0));
+        assert!(game.world.entities.of::<Player>(id).character.ape.is_none(), "nobody sits on their hands");
+        let sat = shown(&game, id);
+        assert_eq!(sat.kind.map(|kind| kind.kind), Some(KIND_APE));
+        assert!(sat.reach.is_none());
+        // Out again: the button, and the ticks the jitter buffer and the door take.
+        reach(&mut game, id, &mut seq, BUTTON_USE, stroke(0));
+        for _ in 0..240 {
+            reach(&mut game, id, &mut seq, 0, stroke(0));
         }
-        assert!(game.world.entities.of::<Player>(id).character.ape.is_none(), "and cannot become one");
+        let player = game.world.entities.of::<Player>(id);
+        assert!(player.seat.is_none(), "it got out");
+        assert!(player.character.ape.is_some(), "and is on its hands");
     }
 }

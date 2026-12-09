@@ -58,7 +58,7 @@ pub fn bodied(world: &World, id: u32) -> bool {
 }
 
 /// Which way the body of entity `id` faces, radians (0 faces -Z), and whether it lies prone.
-fn facing(world: &World, id: u32) -> Option<(f32, bool)> {
+pub(super) fn facing(world: &World, id: u32) -> Option<(f32, bool)> {
     match world.entities.get::<Player>(id) {
         Some(player) => Some((player.character.yaw, player.character.prone)),
         None => world.entities.get::<super::Driver>(id).and(world.entities.get::<crate::entities::Transform>(id)).map(|transform| (transform.yaw, false)),
@@ -154,7 +154,8 @@ pub fn wound(world: &mut World, id: u32, limb: u8, amount: u8, attacker: Option<
     let taken = &mut wounds.taken[slot(limb)];
     let lost = amount.min(LIMB_HP.saturating_sub(*taken));
     *taken += lost;
-    let off = *taken >= LIMB_HP;
+    // An ape's limbs are hurt but stay on: there is nothing to draw one without (APE.md).
+    let off = *taken >= LIMB_HP && world.entities.get::<Player>(id).is_none_or(|player| !player.ape);
     if off {
         wounds.lost |= limb;
         wounds.bleeding |= limb;

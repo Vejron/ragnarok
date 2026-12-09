@@ -221,6 +221,13 @@ export interface Reach {
   flags: number
 }
 
+export interface Gripped {
+  ape: number
+  left: number
+  right: number
+  anchor: number
+}
+
 /** An entity as it is replicated: the components it has. */
 export interface Components {
   place?: Place
@@ -255,6 +262,7 @@ export interface Components {
   held?: Held
   doors?: Doors
   reach?: Reach
+  gripped?: Gripped
 }
 
 export type ComponentName = keyof Components
@@ -300,4 +308,5 @@ export const SCHEMA: readonly { id: number; name: ComponentName; diff: boolean; 
   { id: 29, name: 'held', diff: false, owner: false, fields: [{ name: 'vehicle' }, { name: 'hand' }] },
   { id: 30, name: 'doors', diff: false, owner: false, fields: [{ name: 'left', unit: 'byte' }, { name: 'right', unit: 'byte' }, { name: 'gone' }] },
   { id: 31, name: 'reach', diff: false, owner: false, fields: [{ name: 'lx', unit: 'cm' }, { name: 'ly', unit: 'cm' }, { name: 'lz', unit: 'cm' }, { name: 'rx', unit: 'cm' }, { name: 'ry', unit: 'cm' }, { name: 'rz', unit: 'cm' }, { name: 'flags' }] },
+  { id: 32, name: 'gripped', diff: false, owner: false, fields: [{ name: 'ape' }, { name: 'left' }, { name: 'right' }, { name: 'anchor' }] },
 ]

@@ -57,6 +57,16 @@ pub struct LiftRide {
     pub seat: u8,
 }
 
+/// The hands of an ape a soldier is gripped by (APE.md).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grip {
+    pub ape: u32,
+    /// What its left and its right hand hold of the soldier: `PART_HEAD`, `PART_TORSO` or a `LIMB_*`.
+    pub parts: [Option<u8>; 2],
+    /// The hand the soldier hangs from: 0 is its left.
+    pub anchor: u8,
+}
+
 /// The fist of a Titan a soldier is held in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fist {
@@ -87,8 +97,9 @@ pub struct Player {
     pub lamp_held: bool,
     /// `BUTTON_SKIS` was down last tick: holding it switches the skis once.
     pub ski_held: bool,
-    /// `BUTTON_APE` was down last tick: holding it switches once.
-    pub ape_held: bool,
+    /// The player is an ape for good (APE.md): on dry ground it moves by its hands, and wherever it
+    /// is, it is seen as one. Under a canopy, swimming and as a ghost it moves as a soldier does.
+    pub ape: bool,
     /// Hands up: a bot that has given in.
     pub surrendered: bool,
     /// Air left, ticks out of `BREATH_FULL` (`mechanics::breath`).
@@ -101,6 +112,8 @@ pub struct Player {
     pub lift: Option<LiftRide>,
     /// Held in a Titan's fist (`mechanics::titans`): carried, not walking, but out in the world.
     pub held: Option<Fist>,
+    /// Gripped by an ape's hands (`mechanics::tearing`): hung from them, not walking, but out in the world.
+    pub gripped: Option<Grip>,
     /// Where they want the fists of the Titan they pilot, as last sent, and how many ticks ago.
     pub fists: Option<ClientHands>,
     pub fists_age: u32,
@@ -461,6 +474,7 @@ impl Player {
             seat: None,
             lift: None,
             held: None,
+            gripped: None,
             fists: None,
             fists_age: 0,
             barrel: None,
@@ -472,7 +486,7 @@ impl Player {
             lamp: false,
             lamp_held: false,
             ski_held: false,
-            ape_held: false,
+            ape: false,
             surrendered: false,
             breath: BREATH_FULL,
             drowning: 0,
@@ -492,11 +506,8 @@ impl Player {
         self.seat.is_none_or(|seat| seat.remote && seat.from.is_none())
     }
 
-    /// The slot in hand. An ape's hands are what it moves by, and hold nothing (APE.md).
+    /// The slot in hand.
     pub fn held(&self) -> ItemSlot {
-        if self.character.ape.is_some() {
-            return ItemSlot::default();
-        }
         self.hands.selected.map_or(ItemSlot::default(), |slot| self.hands.hotbar[slot])
     }
 
@@ -505,7 +516,7 @@ impl Player {
     /// down, hanging under a canopy, swimming, or with a leg gone, which rules a crouch out.
     pub fn crouched(&self) -> bool {
         let c = &self.character;
-        (self.input.buttons() & BUTTON_CROUCH != 0 || self.seat.is_some() || self.lift.is_some()) && !c.prone && !c.chute && !c.swimming && c.down == 0 && c.lost & LIMB_LEGS == 0
+        (self.input.buttons() & BUTTON_CROUCH != 0 || self.seat.is_some() || self.lift.is_some()) && c.ape.is_none() && !c.prone && !c.chute && !c.swimming && c.down == 0 && c.lost & LIMB_LEGS == 0
     }
 
     /// How the soldier holds themself, for a round to meet.
@@ -525,7 +536,8 @@ impl Player {
         let c = &self.character;
         // A swimmer's crouch takes them down, not their head.
         let buttons = if c.swimming { 0 } else { self.input.buttons() };
-        let [x, y, z] = eye_offset(buttons, c.prone, c.yaw);
+        // An ape's eyes are nearer the middle of its shorter capsule, and it neither crouches nor lies down.
+        let [x, y, z] = if c.ape.is_some() { [0.0, APE_EYE_HEIGHT, 0.0] } else { eye_offset(buttons, c.prone, c.yaw) };
         [c.position[0] + x, c.position[1] + y, c.position[2] + z]
     }
 

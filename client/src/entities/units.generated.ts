@@ -41,6 +41,7 @@ export function toGame(w: Components): Entity {
     held: w.held,
     doors: w.doors && { left: w.doors.left / 255, right: w.doors.right / 255, gone: w.doors.gone },
     reach: w.reach && { lx: w.reach.lx / 100, ly: w.reach.ly / 100, lz: w.reach.lz / 100, rx: w.reach.rx / 100, ry: w.reach.ry / 100, rz: w.reach.rz / 100, flags: w.reach.flags },
+    gripped: w.gripped,
   }
 }
 
@@ -84,5 +85,6 @@ export function blend(a: Entity, b: Entity, t: number): Entity {
     held: near.held,
     doors: near.doors,
     reach: a.reach && b.reach ? (a.reach === b.reach || (a.reach.lx === b.reach.lx && a.reach.ly === b.reach.ly && a.reach.lz === b.reach.lz && a.reach.rx === b.reach.rx && a.reach.ry === b.reach.ry && a.reach.rz === b.reach.rz && a.reach.flags === b.reach.flags) ? b.reach : { lx: lerp(a.reach.lx, b.reach.lx, t), ly: lerp(a.reach.ly, b.reach.ly, t), lz: lerp(a.reach.lz, b.reach.lz, t), rx: lerp(a.reach.rx, b.reach.rx, t), ry: lerp(a.reach.ry, b.reach.ry, t), rz: lerp(a.reach.rz, b.reach.rz, t), flags: t < 0.5 ? a.reach.flags : b.reach.flags }) : near.reach,
+    gripped: near.gripped,
   }
 }

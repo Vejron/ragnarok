@@ -498,6 +498,13 @@ replicated! {
     /// its capsule along the world's axes, and `REACH_*` flags for the ones that are on something.
     /// Others draw its arms to them, and its own client's prediction resumes from them. Only on an ape.
     Reach { lx: i16 as cm, ly: i16 as cm, lz: i16 as cm, rx: i16 as cm, ry: i16 as cm, rz: i16 as cm, flags: u8 }
+
+    set 32 gripped
+    /// A soldier in the hands of ape `ape` (APE.md): what its `left` and its `right` hand hold of them
+    /// (`PART_HEAD`, `PART_TORSO`, a `LIMB_*`, or `GRIP_NONE` for a hand that holds nothing), and the
+    /// hand they hang from (`anchor`, 0 its left). They are carried where that hand is, which is where
+    /// their `place` is too, and the other hand pulls at what it holds until it comes off.
+    Gripped { ape: u32, left: u8, right: u8, anchor: u8 }
 }
 
 /// The structs a component field can hold a list of, with their fields in wire order and each one's

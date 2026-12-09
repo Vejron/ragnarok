@@ -6,7 +6,7 @@ import { CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, ONE_ARM_RELOAD, PRONE
 import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_GRENADE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, fillsHands, itemDef, type ItemDef } from '@/sim/items'
 import { type Limb, poseLimb, splitLimbs } from './gibs'
 import { colorFor } from '@/profile'
-import { KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, LIMB_ALL, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD } from '@/net/codec'
+import { KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, LIMB_ALL, LIMB_ARMS, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD } from '@/net/codec'
 import { buildBackpack } from './backpack'
 import { buildParcel } from './parcel'
 import { Headlamp } from './headlamp'
@@ -15,7 +15,7 @@ import { buildDisc } from './disc'
 import { IMPACT_PHASE, TOP_PHASE, buildClub, swingLength, swingPhase } from './golfclub'
 import { smoothstep } from '@/math'
 import type { GunHandling } from '@/vehicleaudio'
-import { ArmKick, Feet, Follow, Grip, Inertia, Sway } from './ik'
+import { ArmKick, Feet, Follow, Grip, Inertia, Sway, turnWorld, twoBone } from './ik'
 import { assetUrl } from '@/assets'
 
 /** The worn backpack's bottom: this high above the feet standing, this much lower crouched, and this far behind the body's middle. */
@@ -93,6 +93,15 @@ const WEAPON_MESH: Record<number, string> = {
   [ITEM_CARL_GUSTAF]: 'weapon_carl_gustaf',
   [ITEM_AT_RIFLE]: 'weapon_at_rifle',
 }
+/**
+ * The mesh of the soldier's model that item `item` is drawn as in the hand, and the clip that holds
+ * it still, or null for an item with nothing to show.
+ */
+export function weaponOf(item: number): { mesh: string; idle: string } | null {
+  const mesh = WEAPON_MESH[item]
+  return mesh ? { mesh, idle: PREFIX[itemDef(item)?.stance ?? 'free'] + 'idle' } : null
+}
+
 /**
  * Where the eye is behind each gun's sights when it is up at the eye, from its muzzle, metres, measured
  * on the guns in build_character.py: how far back along the bore, how far over it, and how far to the
@@ -185,6 +194,19 @@ const RAISED_SPINE = 0.3
 const RAISED_CHEST = 0.7
 /** The bones a lost limb is shrunk away at, in `LIMB_*` bit order. */
 const LIMB_BONES = ['upper_arm_L', 'upper_arm_R', 'thigh_L', 'thigh_R']
+/** The bones of each limb an ape's hand pulls on (`Character.pull`), by its `LIMB_*`: the root, the middle and the end that goes to the hand. */
+const PULLED: Readonly<Record<number, readonly [string, string, string]>> = {
+  [LIMB_ARM_L]: ['upper_arm_L', 'forearm_L', 'hand_L'],
+  [LIMB_ARM_R]: ['upper_arm_R', 'forearm_R', 'hand_R'],
+  [LIMB_LEG_L]: ['thigh_L', 'shin_L', 'foot_L'],
+  [LIMB_LEG_R]: ['thigh_R', 'shin_R', 'foot_R'],
+}
+/** How far the hand that holds the head may be from the middle of it before the head is pulled after it, metres. */
+const HEAD_SLACK = 0.12
+/** The most a pulled limb is stretched, times its length: past it the hand has it no longer, or it has come off. */
+const STRETCH_MAX = 4
+/** The longest a pulled neck is stretched to, metres: a head comes off `APE_TEAR` from where the hands took hold. */
+const NECK_MAX = 0.6
 
 /** The `LIMB_*` bit a gib (`limbOf`'s key) belongs to; 0 for the head and the torso. */
 function limbBit(key: string): number {
@@ -686,6 +708,9 @@ const SCRATCH = {
   turn: new Quaternion(),
 }
 
+/** What `Character.pull` works with: the joints of a limb in the world, which way it bends, and the turns that take it to the hand. */
+const PULL = { a: new Vector3(), b: new Vector3(), c: new Vector3(), bend: new Vector3(), rootTurn: new Quaternion(), midTurn: new Quaternion() }
+
 /**
  * Where the camera is, for how often characters are posed: within `radius` metres every frame, within
  * twice it every second frame, and further every fourth. `zoom` divides the distance, so a scope's
@@ -875,6 +900,10 @@ export class Character implements FarFigure {
   private hang = 0
   /** Hands up, on its feet: the arms of the `chute` clip, with nothing in them. */
   private handsUp = false
+  /** Held in an ape's hands (APE.md): the body is held as it stands, still, whatever else it is told. */
+  limp = false
+  /** The bones `pull` has stretched, to be let back to their size before the next pose. */
+  private readonly stretched: Node[] = []
   private airTime = 0
   /** The fastest fall since leaving the ground, m/s (negative), for the landing. */
   private fallSpeed = 0
@@ -1146,6 +1175,13 @@ export class Character implements FarFigure {
   ) {
     this.position.set(position[0]!, position[1]!, position[2]!)
     this.seated = false
+    this.unstretch()
+    // A doll in an ape's hands walks, aims, falls and lies nowhere: it is held as it stands.
+    if (this.limp) {
+      vx = vz = vy = pitch = 0
+      crouching = sliding = prone = chute = false
+      grounded = true
+    }
     this.pitch = pitch
     this.fadeFlash(dt)
     if (!this.shown || this.gibbed) return this.unlayer()
@@ -1165,7 +1201,7 @@ export class Character implements FarFigure {
       this.object.position.copy(this.position).add(this.posedOffset)
       return this.unlayer()
     }
-    if (this.placed && this.skipsFrame()) {
+    if (this.placed && !this.limp && this.skipsFrame()) {
       this.unposed += dt
       this.object.position.copy(this.position).add(this.posedOffset)
       return
@@ -1187,7 +1223,7 @@ export class Character implements FarFigure {
     // Off the ground long enough, or falling fast enough, with the chute shut: a freefall.
     this.airTime = grounded ? 0 : this.airTime + dt
     if (!grounded) this.fallSpeed = Math.min(this.fallSpeed, vy)
-    const falling = !grounded && !chute && !this.down && (vy < -FREEFALL_VY || this.airTime > FREEFALL_AFTER)
+    const falling = !grounded && !chute && !this.down && !this.limp && (vy < -FREEFALL_VY || this.airTime > FREEFALL_AFTER)
     this.fall = chase(this.fall, falling ? 1 : 0, FALL_RATE, dt)
     this.hang = chase(this.hang, ((chute && !grounded) || this.handsUp) && !this.down ? 1 : 0, FALL_RATE, dt)
     // A landing sinks into a crouch as deep as the fall was hard, and comes back up.
@@ -2314,6 +2350,89 @@ export class Character implements FarFigure {
     }
     SCRATCH.axis.copy(axis).applyQuaternion(parent.invert())
     bone.quaternion.premultiply(SCRATCH.q.setFromAxisAngle(SCRATCH.axis, angle))
+  }
+
+  /**
+   * An ape's hand has `part` of it (a `LIMB_*`, or `PART_HEAD`) at `to` in the world (APE.md): after
+   * `update` has posed it, the arm or leg is bent so its hand or foot is at `to`, and the head is
+   * drawn after a hand that has left it. With `stretch`, a limb too short to reach is stretched until
+   * it does, and the neck with the head: the pull that shows before it comes off. The body itself is
+   * the hand's to carry, and nothing is done for it.
+   */
+  pull(part: number, to: Vector3, stretch: boolean) {
+    if (!this.object.visible || this.ragdoll || this.still || this.down) return
+    if (part === PART_HEAD) {
+      if (stretch) this.pullHead(to)
+    } else this.pullLimb(part, to, stretch)
+    // Far off it is drawn with the crowd, from the pose taken when it was posed: taken again.
+    if (this.far) this.crowd.far?.pose(this.farBones, this.farSkin)
+  }
+
+  private pullLimb(part: number, to: Vector3, stretch: boolean) {
+    const names = PULLED[part]
+    if (!names || this.lostLimbs & part) return
+    const [root, mid, end] = names.map((name) => this.bones.get(name))
+    if (!root || !mid || !end) return
+    const { a, b, c, bend, rootTurn, midTurn } = PULL
+    this.object.updateWorldMatrix(true, true)
+    root.getWorldPosition(a)
+    mid.getWorldPosition(b)
+    end.getWorldPosition(c)
+    const length = a.distanceTo(b) + b.distanceTo(c)
+    // A straight arm bends its elbow down, and a straight leg its knee ahead (the model's +Z).
+    if (part & LIMB_ARMS) bend.set(0, -1, 0)
+    else bend.set(0, 0, 1).applyQuaternion(this.object.quaternion)
+    twoBone(a, b, c, to, bend, rootTurn, midTurn)
+    turnWorld(mid, midTurn)
+    turnWorld(root, rootTurn)
+    const by = Math.min(a.distanceTo(to) / Math.max(length, 1e-6), STRETCH_MAX)
+    if (stretch && by > 1) this.stretch(root, end, by)
+    root.updateWorldMatrix(false, true)
+  }
+
+  private pullHead(to: Vector3) {
+    const { neck, head } = this
+    if (!neck || !head || this.headless) return
+    const { a, b, c, rootTurn } = PULL
+    this.object.updateWorldMatrix(true, true)
+    neck.getWorldPosition(a)
+    head.getWorldPosition(b)
+    // The middle of the head is what the hand has, half its length up from where it joins the neck.
+    head.localToWorld(c.set(0, HEAD_LENGTH / 2, 0))
+    const gap = c.distanceTo(to)
+    const before = a.distanceTo(b)
+    if (gap <= HEAD_SLACK || before < 1e-6) return
+    // The head goes after the hand until it is in it again; the neck turns to carry it there, and gives.
+    const moved = c.subVectors(to, c).multiplyScalar(1 - HEAD_SLACK / gap).add(b)
+    const after = Math.min(a.distanceTo(moved), Math.max(before, NECK_MAX))
+    rootTurn.setFromUnitVectors(b.sub(a).normalize(), moved.sub(a).normalize())
+    turnWorld(neck, rootTurn)
+    if (after > before) this.stretch(neck, head, after / before)
+    neck.updateWorldMatrix(false, true)
+  }
+
+  /**
+   * Stretches bone `root` and what hangs off it `by` times along its length (a bone's +Y), and keeps
+   * `end`, the bone at the far end, its own size as near as its turn from `root` lets it.
+   */
+  private stretch(root: Node, end: Node, by: number) {
+    root.scale.y *= by
+    // Which of the end's own axes lies most along the stretch: where its parent is straight on from the root, as a pulled limb is.
+    const along = SCRATCH.axis.set(0, 1, 0).applyQuaternion(SCRATCH.q.copy(end.quaternion).invert())
+    const [x, y, z] = [Math.abs(along.x), Math.abs(along.y), Math.abs(along.z)]
+    if (y >= x && y >= z) end.scale.y /= by
+    else if (x >= z) end.scale.x /= by
+    else end.scale.z /= by
+    this.stretched.push(root, end)
+  }
+
+  /** Lets the bones `pull` stretched back to their size, the lost ones to nothing again. */
+  private unstretch() {
+    if (this.stretched.length === 0) return
+    for (const bone of this.stretched) bone.scale.setScalar(1)
+    this.stretched.length = 0
+    this.hideLimbs()
+    this.head?.scale.setScalar(this.headless ? 0.001 : 1)
   }
 
   /** Kicks the gun back and up (`KICKS`); call when this player fires. */

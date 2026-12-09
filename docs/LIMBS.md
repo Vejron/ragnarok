@@ -51,6 +51,8 @@ is followed in 2 cm steps, and it strikes the first point that is not where a lo
 So all four limbs can be shot off and the soldier lives. Only the head or the torso running out kills,
 and a round through empty space never reaches either.
 
+An ape's two hands pull a limb or the head off whole ([APE.md](APE.md#tearing)).
+
 ## What a lost limb does
 
 | lost | effect |

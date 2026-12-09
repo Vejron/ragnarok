@@ -280,6 +280,8 @@ pub fn seat(world: &mut World, id: u32, vehicle: u32, index: usize) -> bool {
     world.entities.of_mut::<Seats>(vehicle)[index] = Some(id);
     let mut player = world.entities.of_mut::<Player>(id);
     player.seat = Some(Seat { vehicle, index, remote: false, from: None });
+    // Nobody sits on their hands: an ape in a seat is in ape movement again when it gets out.
+    player.character.end_ape();
     player.character.vy = 0.0;
     player.character.ride = 0;
     tracing::debug!(id, vehicle, index, "boarded");

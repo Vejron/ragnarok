@@ -41,7 +41,9 @@ impl Game {
             let carry = (what != 0).then_some(wire::Carry { what });
             let lifted = player.lift.map(|ride| wire::Lifted { lift: ride.lift, chair: ride.chair, seat: ride.seat });
             let held = player.held.map(|fist| wire::Held { vehicle: fist.titan, hand: fist.hand });
-            let mut shown = Replicated { seated, limbs, struck, carry, lifted, held, ..shown };
+            let part = |part: Option<u8>| part.unwrap_or(GRIP_NONE);
+            let gripped = player.gripped.map(|grip| wire::Gripped { ape: grip.ape, left: part(grip.parts[0]), right: part(grip.parts[1]), anchor: grip.anchor });
+            let mut shown = Replicated { seated, limbs, struck, carry, lifted, held, gripped, ..shown };
             // A civilian out of a car of the traffic is drawn as a driver at the wheel is (TRAFFIC.md).
             if self.world.entities.has::<crate::mechanics::Civilian>(id) {
                 shown.kind = Some(wire::Kind { kind: KIND_CIVILIAN });
@@ -101,7 +103,7 @@ impl Game {
     /// A player sitting in a vehicle, but for their seat: where they look and what they hold when their
     /// crew shows, and only that they are a soldier when it does not.
     fn rider(&self, player: &Player) -> Replicated {
-        let kind = Some(wire::Kind { kind: KIND_SOLDIER });
+        let kind = Some(wire::Kind { kind: if player.ape { KIND_APE } else { KIND_SOLDIER } });
         let shows = player.seat.is_some_and(|seat| self.world.entities.get::<Vehicle>(seat.vehicle).is_some_and(|vehicle| crew_shows(vehicle.kind, seat.index)));
         if !shows {
             return Replicated { kind, ..Default::default() };
@@ -331,7 +333,9 @@ fn soldier(player: &Player, alive: bool, under: bool) -> Replicated {
         wire::Reach { lx, ly, lz, rx, ry, rz, flags: ape.touching }
     });
     Replicated {
-        kind: Some(wire::Kind { kind: if c.ape.is_some() { KIND_APE } else { KIND_SOLDIER } }),
+        // An ape is seen as one wherever it is. Only on its hands does it have a `reach`, and its
+        // `place` is then the middle of the ape's shorter capsule.
+        kind: Some(wire::Kind { kind: if player.ape { KIND_APE } else { KIND_SOLDIER } }),
         reach,
         place: Some(wire::Place { x, y, z }),
         heading: Some(wire::Heading { yaw: to_mrad(c.yaw) }),

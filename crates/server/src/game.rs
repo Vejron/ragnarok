@@ -245,6 +245,7 @@ impl Game {
         let color = profile.color.unwrap_or((id % PLAYER_COLOR_COUNT as u32) as u8);
         let spawns = profile.spawns.into_iter().filter(|&point| crate::mechanics::spawn_usable(&self.world.map, point)).collect();
         let mut player = Player::new(name, color, TEAM_NONE, spawns, loadout);
+        player.ape = profile.ape;
         // Something to spend at a dealer before the first delivery.
         player.score.cash = STARTING_CASH;
         self.world.entities.spawn(id, player);

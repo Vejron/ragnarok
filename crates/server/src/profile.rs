@@ -20,6 +20,8 @@ pub struct Profile {
     /// The voice channel: `VOICE_CODE_CHARS` ASCII letters and digits, upper case. Everyone on the same
     /// code hears each other; `None` is no voice.
     pub voice: Option<[u8; VOICE_CODE_CHARS]>,
+    /// The player is an ape (APE.md), as everyone who plays from a headset is: `ape=1`.
+    pub ape: bool,
     /// The signed-in account and its statistics so far, when the player came with a good session token
     /// (`accounts`). Filled in by the session, never from the query itself.
     pub account: Option<(String, crate::accounts::Stats)>,
@@ -70,6 +72,7 @@ impl Profile {
                 "color" => profile.color = value.parse::<u8>().ok().filter(|&color| color < PLAYER_COLOR_COUNT),
                 "loadout" => profile.loadout = parse_loadout(value),
                 "voice" => profile.voice = parse_voice(value),
+                "ape" => profile.ape = value == "1",
                 "spawn" if profile.spawns.len() < MAX_SPAWNS => {
                     if let Some((x, z)) = value.split_once(',')
                         && let (Ok(x), Ok(z)) = (x.trim().parse::<i32>(), z.trim().parse::<i32>())
@@ -90,8 +93,8 @@ mod tests {
 
     #[test]
     fn a_full_profile_is_read() {
-        let profile = Profile::from_query([("name", "Åsa"), ("color", "3"), ("spawn", "1200,-4500"), ("spawn", "0,7"), ("loadout", "2,0,13,8,11"), ("voice", "ab12"), ("class", "medic")]);
-        assert_eq!(profile, Profile { name: "Åsa".into(), color: Some(3), spawns: vec![[1200, -4500], [0, 7]], loadout: Some([2, 0, 13, 8, 11]), voice: Some(*b"AB12"), account: None });
+        let profile = Profile::from_query([("name", "Åsa"), ("color", "3"), ("spawn", "1200,-4500"), ("spawn", "0,7"), ("loadout", "2,0,13,8,11"), ("voice", "ab12"), ("ape", "1"), ("class", "medic")]);
+        assert_eq!(profile, Profile { name: "Åsa".into(), color: Some(3), spawns: vec![[1200, -4500], [0, 7]], loadout: Some([2, 0, 13, 8, 11]), voice: Some(*b"AB12"), ape: true, account: None });
     }
 
     #[test]

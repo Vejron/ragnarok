@@ -3,7 +3,7 @@
 //! shoulder to where the hand is, which the server tells of everyone (`reach`) and the controllers
 //! say of the player. The player's own ape is its two arms alone, hung from under the eyes.
 
-use shared::consts::{APE_CENTRE, REACH_LEFT, REACH_RIGHT};
+use shared::consts::{APE_CENTRE, APE_EASE, APE_ELBOW, APE_LAID, APE_STOOD, REACH_LEFT, REACH_RIGHT, STAND_CENTRE};
 use shared::vehicles::titan::bend;
 use std::collections::HashMap;
 use std::f32::consts::PI;
@@ -11,15 +11,8 @@ use vkengine::engine::FigureId;
 use vkengine::maths::rotate;
 use vkengine::rig::{Affine, Mix, Rig, apply, mul};
 
-/// How fast a body goes from one clip to the next, a share of the way a second.
-const EASE: f32 = 8.0;
-/// How far over the ground an ape with no hand on anything is still stood on it, metres.
-const STOOD: f32 = 0.2;
 /// Where the middle of the player's own shoulders is from their eyes, metres down and back.
 const NECK: [f32; 2] = [0.2, 0.1];
-/// Which way an elbow bends, in the model: out to its side (x, by the side's sign), down and back.
-const ELBOW: [f32; 3] = [0.6, -0.6, -0.5];
-
 /// How far a closed hand's fingers and its thumb fold in to the palm, radians.
 const CURL: [f32; 2] = [1.6, 0.5];
 
@@ -53,14 +46,26 @@ struct Arm {
 }
 
 /// What is seen of an ape: the way it faces (radians about +y, 0 faces -z), where its hands are
-/// from the middle of its capsule along the world's axes, metres, which of them are on something
-/// (`REACH_*`), and how far its feet are over the ground, metres.
+/// from the middle of its capsule along the world's axes, metres, if it is on them, which of them
+/// are on something (`REACH_*`), how far its feet are over the ground, metres, whether it hangs
+/// under a canopy, and whether it is dead.
 #[derive(Clone, Copy, Debug)]
 pub struct Seen {
     pub yaw: f32,
-    pub reach: [[f32; 3]; 2],
+    pub reach: Option<[[f32; 3]; 2]>,
     pub touching: u8,
     pub height: f32,
+    pub hung: bool,
+    pub dead: bool,
+}
+
+/// An ape as it is drawn: where its model's origin, at its feet, is from its place, how the model is
+/// turned, and where its right palm is from its place along the world's axes, metres.
+#[derive(Clone, Copy, Debug)]
+pub struct Drawn {
+    pub offset: [f32; 3],
+    pub orientation: [f32; 4],
+    pub palm: [f32; 3],
 }
 
 /// An ape's body from the frame before: how much of each clip it is in, and the clips' time, seconds.
@@ -178,7 +183,7 @@ impl Apes {
         let shoulder = origin(&placed[arm.upper]);
         let elbow = origin(&placed[arm.fore]);
         let (upper, lower) = (length(sub(elbow, shoulder)), length(sub(origin(&placed[tip]), elbow)));
-        let (joint, end) = bend(shoulder, target, upper, lower, [ELBOW[0] * arm.side, ELBOW[1], ELBOW[2]]);
+        let (joint, end) = bend(shoulder, target, upper, lower, [APE_ELBOW[0] * arm.side, APE_ELBOW[1], APE_ELBOW[2]]);
         let turn = turned(arc(sub(elbow, shoulder), sub(joint, shoulder)), shoulder);
         for &index in &arm.whole {
             placed[index] = mul(&turn, &placed[index]);
@@ -191,16 +196,17 @@ impl Apes {
     }
 
     /// Moves ape `id`'s pose on by `dt` seconds to what is `seen` of it and adds its matrices to
-    /// `joints`. Says where the model's origin, at its feet, is from the middle of its capsule, and
-    /// how it is turned.
-    pub fn pose(&mut self, id: u32, seen: &Seen, dt: f32, joints: &mut Vec<Affine>) -> ([f32; 3], [f32; 4]) {
+    /// `joints`. On its hands its place is the middle of an ape's capsule, and off them (under a
+    /// canopy, in water, dead) that of a soldier's. A dead one lies on its side.
+    pub fn pose(&mut self, id: u32, seen: &Seen, dt: f32, joints: &mut Vec<Affine>) -> Drawn {
         let body = self.bodies.entry(id).or_default();
         let fresh = body.frame == 0;
         body.frame = self.frame;
         body.clock += dt;
         // Held up by a hand it hangs, near the ground it stands, and else it is in a leap.
-        let clip = if seen.height < STOOD { 0 } else if seen.touching & (REACH_LEFT | REACH_RIGHT) != 0 { 2 } else { 1 };
-        let share = if fresh { 1.0 } else { (EASE * dt).min(1.0) };
+        let held_up = seen.hung || seen.touching & (REACH_LEFT | REACH_RIGHT) != 0;
+        let clip = if seen.dead || (seen.height < APE_STOOD && !seen.hung) { 0 } else if held_up { 2 } else { 1 };
+        let share = if fresh { 1.0 } else { (APE_EASE * dt).min(1.0) };
         for (index, weight) in body.weights.iter_mut().enumerate() {
             *weight += (f32::from(u8::from(index == clip)) - *weight) * share;
         }
@@ -210,12 +216,23 @@ impl Apes {
         }
         let mut placed = self.rig.placed(&self.mix.pose(&self.rig));
         let turn = facing(seen.yaw);
-        for side in 0..2 {
-            let hand = into_model(turn, seen.reach[side]);
-            self.bent(side, &mut placed, [hand[0], hand[1] + APE_CENTRE, hand[2]], self.arms[side].palm);
+        let stood = if seen.reach.is_some() { APE_CENTRE } else { STAND_CENTRE };
+        if let Some(reach) = seen.reach.filter(|_| !seen.dead) {
+            for (side, hand) in reach.into_iter().enumerate() {
+                let hand = into_model(turn, hand);
+                self.bent(side, &mut placed, [hand[0], hand[1] + stood, hand[2]], self.arms[side].palm);
+            }
         }
         joints.extend(placed.iter().zip(&self.rig.joints).map(|(placed, joint)| mul(placed, &joint.inverse_bind)));
-        ([0.0, -APE_CENTRE, 0.0], turn)
+        // Dead, it is rolled over about the way it faces and laid on the ground.
+        let (offset, orientation) = if seen.dead {
+            let half = std::f32::consts::FRAC_PI_4;
+            ([0.0, APE_LAID - stood, 0.0], shared::quat::times(turn, [0.0, 0.0, half.sin(), half.cos()]))
+        } else {
+            ([0.0, -stood, 0.0], turn)
+        };
+        let palm = rotate(orientation, origin(&placed[self.arms[1].palm]));
+        Drawn { offset, orientation, palm: [palm[0] + offset[0], palm[1] + offset[1], palm[2] + offset[2]] }
     }
 
     /// Where joint `index` was when the model was bound, in the model.
@@ -338,22 +355,44 @@ mod tests {
             // of a capsule that faces `yaw`.
             let model = [[0.3, -0.55, 0.45], [-0.4, 0.75, 0.1]];
             let turn = facing(yaw);
-            let seen = Seen { yaw, reach: model.map(|hand| rotate(turn, hand)), touching: REACH_LEFT, height: 0.0 };
+            let reach = model.map(|hand| rotate(turn, hand));
+            let seen = Seen { yaw, reach: Some(reach), touching: REACH_LEFT, height: 0.0, hung: false, dead: false };
             let mut joints = Vec::new();
-            let (offset, orientation) = apes.pose(7, &seen, 1.0 / 72.0, &mut joints);
+            let Drawn { offset, orientation, palm: told } = apes.pose(7, &seen, 1.0 / 72.0, &mut joints);
+            assert!(length(sub(told, reach[1])) < 0.01, "the right palm it tells of: {told:?}");
             assert_eq!(joints.len(), apes.rig.joints.len());
-            for side in 0..2 {
+            for (side, hand) in reach.into_iter().enumerate() {
                 let palm = rotate(orientation, at(&apes, &joints, apes.arms[side].palm));
                 let from_middle: [f32; 3] = std::array::from_fn(|k| palm[k] + offset[k]);
-                assert!(length(sub(from_middle, seen.reach[side])) < 0.01, "yaw {yaw}, hand {side}: {from_middle:?} for {:?}", seen.reach[side]);
+                assert!(length(sub(from_middle, hand)) < 0.01, "yaw {yaw}, hand {side}: {from_middle:?} for {hand:?}");
             }
         }
     }
 
     #[test]
+    fn an_ape_off_its_hands_stands_on_a_soldiers_feet_and_a_dead_one_lies_on_its_side_on_the_ground() {
+        let mut apes = apes();
+        let head = apes.rig.joint("head").unwrap();
+        // Under a canopy its place is the middle of a soldier's capsule, and nothing tells of its hands.
+        let seen = Seen { yaw: 0.0, reach: None, touching: 0, height: 30.0, hung: true, dead: false };
+        let mut joints = Vec::new();
+        let drawn = apes.pose(3, &seen, 0.0, &mut joints);
+        assert_eq!(drawn.offset, [0.0, -STAND_CENTRE, 0.0]);
+        let up = rotate(drawn.orientation, at(&apes, &joints, head))[1] + drawn.offset[1];
+        assert!(up > 0.0, "its head is over the middle of the capsule: {up}");
+        let dead = Seen { height: 0.0, hung: false, dead: true, ..seen };
+        let mut joints = Vec::new();
+        let drawn = apes.pose(4, &dead, 0.0, &mut joints);
+        let head = rotate(drawn.orientation, at(&apes, &joints, head));
+        let over_ground = head[1] + drawn.offset[1] + STAND_CENTRE;
+        assert!((0.0..0.6).contains(&over_ground), "its head is down by the ground: {over_ground}");
+        assert!(head[0].abs() > 0.6, "out to its side: {head:?}");
+    }
+
+    #[test]
     fn a_hand_further_off_than_the_arm_is_long_is_reached_towards_with_a_straight_arm() {
         let mut apes = apes();
-        let seen = Seen { yaw: PI, reach: [[0.3, 0.2, 3.0], [-0.3, -0.5, 0.3]], touching: 0, height: 2.0 };
+        let seen = Seen { yaw: PI, reach: Some([[0.3, 0.2, 3.0], [-0.3, -0.5, 0.3]]), touching: 0, height: 2.0, hung: false, dead: false };
         let mut joints = Vec::new();
         apes.pose(1, &seen, 0.0, &mut joints);
         let arm = &apes.arms[0];

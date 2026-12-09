@@ -13,13 +13,13 @@
 //! `shoot=<x>,<z>` it stands where it started, walking back there when thrown off it, faces that
 //! place and holds its rifle's trigger: someone to be shot by. With `shoot=<x>,<z> rockets` it launches its three rockets at that place, one a
 //! second as it can, aimed a metre under its eye: something to shell a parked vehicle and knock
-//! down whoever stands by it. With `ape` it becomes an ape once it has landed (docs/APE.md) and
+//! down whoever stands by it. With `ape` it joins as an ape (docs/APE.md) and
 //! paddles up and down the line on its hands: an ape to look at. Every ten seconds it says where it is and what its first slot holds.
 
 use anyhow::{Context, Result};
 use client_core::world::{DirSource, World};
 use client_core::{Intent, Link, Server};
-use shared::consts::{BUTTON_APE, BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, TICK_DT};
+use shared::consts::{BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, TICK_DT};
 use std::f32::consts::FRAC_PI_2;
 use std::time::{Duration, Instant};
 
@@ -62,7 +62,7 @@ fn main() -> Result<()> {
     } else {
         ""
     };
-    let query = format!("name=Walker&spawn={:.0},{:.0}{loadout}", x * 100.0, z * 100.0);
+    let query = format!("name=Walker{}&spawn={:.0},{:.0}{loadout}", if ape { "&ape=1" } else { "" }, x * 100.0, z * 100.0);
     let mut link = Link::new(world, Server::Development(host.to_owned(), port.parse()?), &query, runtime.handle().clone(), 0.0);
     let began = Instant::now();
     let mut ticks = 0u64;
@@ -119,14 +119,12 @@ fn main() -> Result<()> {
             let walking = Intent { forward: 1.0, yaw, pitch: if throws { 0.4 } else { 0.0 }, buttons, ..Intent::default() };
             // An ape goes the same way by a steady paddling of both hands, a stroke every 36 ticks:
             // down to the ground ahead, back along it, and up and forward again through the air.
-            // The button is held until the server says it took.
             let walking = if ape {
                 let angle = (ticks % 36) as f32 / 36.0 * std::f32::consts::TAU;
                 let (y, z) = (-0.53 - 0.12 * angle.sin(), -0.25 - 0.27 * angle.cos());
                 let (sin, cos) = yaw.sin_cos();
                 let hand = |x: f32| [x * cos + z * sin, y, -x * sin + z * cos];
-                let is_ape = link.client.predictor.state.ape.is_some();
-                Intent { yaw, buttons: if landed && !is_ape { BUTTON_APE } else { 0 }, reach: Some([hand(-0.3), hand(0.3)]), ..Intent::default() }
+                Intent { yaw, reach: Some([hand(-0.3), hand(0.3)]), ..Intent::default() }
             } else {
                 walking
             };

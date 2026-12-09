@@ -1,7 +1,10 @@
 import type { GunHandling } from '@/vehicleaudio'
+import { Vector3 } from '@ragnarok/engine'
 import { lookOf, type Character } from '@/render/character'
-import { FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, KIND_APE, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE } from '@/net/codec'
-import { APE_CENTRE, STAND_CENTRE, CARRY_BACKPACK, CARRY_PARCEL, CARRY_LAMP, CARRY_POLING, CARRY_SKIS, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM } from '@/sim/consts'
+import type { Gripped } from '@/net/components.generated'
+import { FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE } from '@/net/codec'
+import { CARRY_BACKPACK, CARRY_PARCEL, CARRY_LAMP, CARRY_POLING, CARRY_SKIS, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM } from '@/sim/consts'
+import type { Apes } from '../apes'
 import type { Avatars } from '../avatars'
 import { ghostly } from './ghosts'
 import type { Frame, Presenter } from '../presenter'
@@ -24,6 +27,8 @@ const BYSTANDERS = new Set([KIND_CIVILIAN, KIND_OFFICER, KIND_MEDIC])
 
 export interface PeopleWorld {
   avatars: Avatars
+  /** The apes (APE.md): who plays from a headset. */
+  apes: Apes
   /** A contact shadow under a soldier whose capsule is centred at `(x, y, z)`. */
   blobFoot(x: number, y: number, z: number): void
   /** Splashes and ripples for someone at `(x, y, z)` moving at `speed`, m/s. */
@@ -47,9 +52,14 @@ export interface PeopleWorld {
   skiRun(id: number, x: number, z: number, vx: number, vz: number, grounded: boolean, dt: number): void
 }
 
+/** Where an ape's palm is, for the soldier it holds. */
+const PALM = new Vector3()
+
 /**
  * Everyone else on foot: their soldier, running, crouching, lying down or hanging from a parachute as
- * their flags say, holding what they hold. A zombie is a soldier too, drawn in rags and clawing when
+ * their flags say, holding what they hold. One in an ape's hands (`gripped`, APE.md) hangs limp, the
+ * limb or the head in each hand drawn to it once every ape is where it is this frame (`end`). Someone who plays from a headset is an ape, with a model
+ * of its own (`Apes`). A zombie is a soldier too, drawn in rags and clawing when
  * its flags say so, and a driver of the traffic who is out of their car is one with nothing in hand, as
  * are a police officer and an ambulance medic. A ghost is drawn by `Ghosts` instead. The local player is drawn from their prediction instead,
  * riders by `Riders`, in their seats, and those on a ski lift by `LiftRiders`, on its chairs.
@@ -61,6 +71,8 @@ export class Soldiers implements Presenter<Frame> {
   readonly inView: number[] = []
   /** Everyone drawn as a civilian, an officer or a medic so far: nobody's kill, and no one to list on the board. */
   readonly civilians = new Set<number>()
+  /** Those in an ape's hands this frame, to be drawn to the hands once the apes are posed. */
+  private readonly held: { avatar: Character; grip: Gripped }[] = []
 
   constructor(private readonly world: PeopleWorld) {}
 
@@ -71,6 +83,7 @@ export class Soldiers implements Presenter<Frame> {
   begin() {
     this.nearby.length = 0
     this.inView.length = 0
+    this.held.length = 0
   }
 
   update(id: number, { entity, velocity }: Sampled, frame: Frame) {
@@ -79,15 +92,23 @@ export class Soldiers implements Presenter<Frame> {
     const dead = (flags & FLAG_DEAD) !== 0
     // A swimmer floats on the waves of the render tick; carried on to the water's now, they bob with it as drawn.
     const swimming = !dead && (stance === STANCE_SWIM || stance === STANCE_DIVE)
-    // An ape (APE.md) is drawn as a soldier until the browser has its model: its capsule is the
-    // shorter one, so the soldier is stood on the ape's feet.
-    const ape = entity.kind!.kind === KIND_APE ? STAND_CENTRE - APE_CENTRE : 0
-    const y = entity.place!.y + ape + (swimming ? this.world.rewave(x, z, frame.tick) : 0)
+    const y = entity.place!.y + (swimming ? this.world.rewave(x, z, frame.tick) : 0)
     const grounded = (flags & FLAG_GROUNDED) !== 0
     const crouching = (flags & FLAG_CROUCHING) !== 0
     const knock = entity.motion ? Math.hypot(entity.motion.knock_x, entity.motion.knock_z) : 0
     this.inView.push(id)
     this.nearby.push({ id, x, y, z })
+    // An ape (APE.md) is its own model, its arms where the server says its hands are.
+    if (entity.kind!.kind === KIND_APE) {
+      const ape = this.world.apes.draw(id)
+      if (!ape) return
+      ape.dead = dead
+      ape.held = swimming ? 0 : (entity.flags?.held ?? 0)
+      ape.update([x, y, z], entity.heading?.yaw ?? 0, entity.look?.pitch ?? 0, entity.reach, grounded, stance === STANCE_CHUTE, frame.dt)
+      if (!dead && !swimming) this.world.blobFoot(x, y, z)
+      if (!dead) this.world.wade(id, x, y, z, Math.hypot(velocity[0], velocity[1]), frame.dt)
+      return
+    }
     const avatar = this.world.avatars.draw(id)
     const zombie = entity.kind!.kind === KIND_ZOMBIE
     avatar.look = lookOf(entity.kind!.kind)
@@ -116,6 +137,8 @@ export class Soldiers implements Presenter<Frame> {
     const vz = velocity[1] - cz
     avatar.aiming = (flags & FLAG_AIMING) !== 0 && !dead
     avatar.reloadOn((flags & FLAG_RELOADING) !== 0 && !dead)
+    avatar.limp = entity.gripped !== undefined && !dead
+    if (entity.gripped && !dead) this.held.push({ avatar, grip: entity.gripped })
     avatar.update([x, y, z], entity.heading?.yaw ?? 0, vx, vz, grounded, frame.dt, entity.look?.pitch ?? 0, crouching,
       crouching && grounded && knock > SLIDE_MIN_SPEED, stance === STANCE_PRONE || stance === STANCE_DOWN, stance === STANCE_CHUTE, entity.motion?.vy ?? 0)
     for (const weight of avatar.takeSteps()) if (!dead && !buried) this.world.footfall(x, y, z, weight)
@@ -123,6 +146,26 @@ export class Soldiers implements Presenter<Frame> {
     if (!dead && !buried) this.world.wade(id, x, y, z, Math.hypot(vx, vz), frame.dt)
     this.world.headlamp(avatar)
     if (avatar.skis && !dead) this.world.skiRun(id, x, z, velocity[0], velocity[1], grounded, frame.dt)
+  }
+
+  end() {
+    for (const { avatar, grip } of this.held) this.hang(avatar, grip)
+    this.held.length = 0
+  }
+
+  /**
+   * Draws what the ape of `grip` holds of soldier `avatar`, posed this frame, to the hands that hold
+   * it, where they are drawn: a limb reaches to its hand, and the hand the soldier does not hang
+   * from stretches what it pulls away, a limb or the head. Nothing is done until the ape is drawn.
+   */
+  hang(avatar: Character, grip: Gripped) {
+    const ape = this.world.apes.drawn(grip.ape)
+    if (!ape) return
+    for (let hand = 0; hand < 2; hand++) {
+      const part = hand === 0 ? grip.left : grip.right
+      if (part === GRIP_NONE) continue
+      avatar.pull(part, ape.palm(hand, PALM), hand !== grip.anchor)
+    }
   }
 
   // A soldier not drawn in a frame is let go by `Avatars.sweep`: it may have taken a seat instead.

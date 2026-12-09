@@ -11,6 +11,7 @@ pub mod figures;
 pub mod fire;
 pub mod flinch;
 pub mod gibs;
+pub mod grip;
 pub mod ragdoll;
 pub mod hull;
 pub mod hands;
@@ -59,11 +60,11 @@ fn sweep_asked() -> Option<spike::Sweeping> {
 /// the kinds `debug.ragnarok.compare` names (`ground`, `buildings`, `draped`, `water`, `trees`, `patterns` for those on walls and roofs and the glass's mirror, `roads` for the asphalt and worn paths, `grass` for the strokes of grass, with
 /// commas between) to leave out every other second, and what `debug.ragnarok.budget` lets a frame cost
 /// on the GPU, milliseconds, before the eyes are drawn smaller. `debug.ragnarok.server` names a server
-/// to join as a soldier on foot (`host:port` a development server, a host name alone a server with
+/// to join as an ape (APE.md) (`host:port` a development server, a host name alone a server with
 /// a real certificate), and `debug.ragnarok.onestick` moves
 /// walking to the right stick and leaves the left unread. `debug.ragnarok.ride` has the app get
-/// into a vehicle and drive it by itself. `debug.ragnarok.ape` has it become an ape and
-/// paddle along by itself. `debug.ragnarok.samples` is the samples a pixel of the
+/// into a vehicle and drive it by itself. `debug.ragnarok.ape` has it
+/// paddle along on its hands by itself. `debug.ragnarok.samples` is the samples a pixel of the
 /// eyes is drawn with (the engine's two without it), and `debug.ragnarok.subsampled` at 1 asks for the eyes'
 /// images subsampled, which measured no faster.
 #[cfg(target_os = "android")]

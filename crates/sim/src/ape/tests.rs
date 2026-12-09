@@ -144,22 +144,24 @@ fn a_hand_pushed_at_a_wall_does_not_go_through_it_and_pushes_the_ape_away() {
 }
 
 #[test]
-fn a_soldier_becomes_an_ape_and_a_soldier_again_with_its_feet_where_they_were() {
+fn a_soldier_put_on_its_hands_keeps_its_feet_where_they_were_and_gets_them_back_when_that_ends() {
     let physics = Physics::new(&flat_world()).unwrap();
     let mut character = Character { position: [0.0, crate::STANDING_Y, 0.0], grounded: true, skis: true, ..Default::default() };
     let feet = character.position[1] - STAND_CENTRE;
     assert!(physics.become_ape(&mut character, &InputFrame::default()));
     assert!((character.position[1] - APE_CENTRE - feet).abs() < 1e-5);
     assert!(!character.skis, "an ape wears no skis");
-    assert!(!physics.become_ape(&mut character, &InputFrame::default()), "it is one already");
+    assert!(!physics.become_ape(&mut character, &InputFrame::default()), "it is on them already");
     for _ in 0..30 {
         step(&physics, &mut character, SIDES);
     }
-    assert!(physics.become_soldier(&mut character));
+    character.end_ape();
     assert!(character.ape.is_none());
     assert!((character.position[1] - STAND_CENTRE - feet).abs() < 0.03, "{:?}", character.position);
     let mut prone = Character { position: [0.0, PRONE_CENTRE, 0.0], prone: true, ..Default::default() };
     assert!(!physics.become_ape(&mut prone, &InputFrame::default()), "not lying down");
+    let mut gliding = Character { position: [0.0, 50.0, 0.0], chute: true, ..Default::default() };
+    assert!(!physics.become_ape(&mut gliding, &InputFrame::default()), "not under a canopy");
 }
 
 #[test]

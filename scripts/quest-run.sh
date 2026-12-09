@@ -26,8 +26,8 @@
 #                                   and has the player turn with their body, for a broken left stick;
 #                                   --ride is for a headset on a desk: the app gets into the
 #                                   vehicle it lands beside and drives it itself;
-#                                   --ape is for a headset on a desk too: the app becomes an
-#                                   ape once it has landed and paddles along on its hands itself
+#                                   --ape is for a headset on a desk too: once it has landed
+#                                   the app paddles along on its hands itself
 #                                   (worn, holding the left trigger half a second does it);
 #                                   --samples is the samples a pixel of the eyes is drawn with (2 or 4,
 #                                   2 without it); --subsampled asks the runtime to keep the eyes' images

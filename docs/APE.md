@@ -145,28 +145,79 @@ world in `shared::ape`:
 Nothing grips: a hand holds by being pressed on something, so an ape hangs from the top of a thing
 and climbs a wall only by pressing into it.
 
-### Becoming one
+### Being one
 
-`BUTTON_APE` (bit 19) switches, once a press: `Physics::become_ape` and `become_soldier`, with the
-feet where they were. Only a headset's client has the button. A soldier lying down, under a canopy,
-swimming or missing a limb stays a soldier, and an ape stays one where a soldier would not fit
-standing. An ape that dies or loses a limb is a soldier again, and so is one that gets into water
-deep enough to swim in. Its hands hold nothing (`Player::held`), so it fires and builds nothing.
+A player who joins with `ape=1` in the join query is an ape for good (`Player::ape`), and a
+headset's client always does: a headset has no other body, and a browser has no way to ask for
+one. There is no button.
+
+- **Seen as an ape always.** Its `kind` is `KIND_APE` on foot, under its canopy, in the water and
+  in a seat, so nobody ever sees a soldier in its place.
+- **On its hands wherever it can be.** Each tick the server puts a living ape that is on foot onto
+  its hands (`Physics::become_ape`, its feet where they were), which is refused under a canopy, in
+  water deep enough to swim in, and as a ghost. There it moves as a soldier does: it drops in
+  under a parachute steered by the stick, swims by the stick, and flies as a ghost. Landing,
+  wading out and taking shape again put it back on its hands the tick after.
+- **It holds what its slot says** (`Player::held`), aimed from its own eyes (`Player::eye`,
+  `APE_EYE_HEIGHT`), so it fires, reloads, throws and bandages as anyone does.
+- **It gets into anything.** Sitting down takes it off its hands (`vehicles::seat`), and getting
+  out puts it back. In a seat it drives and works the guns as a soldier does.
+- **Its body to hit** is the ape's shorter capsule while it is on its hands (`life::body_of`), its
+  head from `APE_HEAD_ZONE_Y` up. It loses no limbs (`limbs::wound`): they are hurt, and stay on.
+- **Dead**, it is off its hands and lies where it died, and comes back as any player does.
+
+### Tearing
+
+An ape tears a soldier apart with its hands (`crates/server/src/mechanics/tearing.rs`). A hand that
+closes (the grip buttons, `BUTTON_GRAB_LEFT` and `BUTTON_GRAB_RIGHT`) on or within `APE_GRAB` (0.12 m)
+of a soldier on foot takes hold of the part of them it is at: the head, an arm, a leg or the body,
+by the zones a round is judged by ([LIMBS.md](LIMBS.md)). The hand must close there: one already
+closed and moved onto someone holds nothing.
+
+A soldier in a hand is gripped (`Player::gripped`, replicated as `gripped`): they walk nowhere and
+hang from the hand, carried where it goes as they were to it when it took hold, a doll, their
+feet never pushed under the ground. Of two hands on them it is the one on the body they hang from, or else the
+first to take hold. Let go of, they fly off as fast as the hand was carrying them, up to `APE_THROW`
+(10 m/s): a soldier can be thrown. Nobody is taken out of another ape's hands.
+
+It takes both hands on the same soldier to tear. Pulled `APE_TEAR` (0.4 m) farther apart than they
+were when the second took hold, the limb or the head in one of them comes off, as if a round had
+spent all its health: a limb is lost and bleeds, a head kills (`DEATH_HEAD`), and the kill is the
+ape's by `WEAPON_TEAR` ("torn apart" in the statistics). With a limb or the head in each hand, the
+one pulled farther from the body is the one that goes. That hand is then empty and must close again;
+two hands on the body tear nothing. An ape's own team is spared as by any weapon, and an ape torn
+at keeps its limbs as it does when shot.
+
+A hand that closes within reach of the ground or a wall also grips that, as it always does, and
+then does not move however it is pulled, so a leg is best taken above the knee.
+
+What is seen of it: the gripped soldier is held as they stand, neither walking nor falling, and what the hand they do not hang from holds is
+drawn out to that hand, stretched as far as it is pulled, until it goes. On the Quest
+(`crates/quest/src/grip.rs`) one in the player's own hands is drawn hung from the hand itself, not
+from where the server last said that put them, the part is turned about its root and stretched
+along itself to the hand, and the controllers knock as a soldier is taken and tremble harder the
+nearer the part is to coming off. In the browser (`Character.pull`, `Soldiers.hang`) the limb is
+bent by its two bones to the ape's palm and stretched past its length, the head goes after the
+hand on a neck that gives, and a browser player who is gripped is carried as one in a Titan's fist
+is: their walking is not predicted until they are let go of.
 
 ### What is replicated
 
-An ape's `kind` is `KIND_APE`, and it has a `reach` component: its two hands as its last tick left
-them, centimetres from the middle of its capsule, and `REACH_*` bits for the ones on something.
-Others will draw its arms to them. Its own client resumes its prediction from them
-(`client_core::Client::reconcile`), and fills `Intent::reach` to move. Its `place` is the middle of
-the ape's capsule, `APE_CENTRE` (0.65 m) over its feet, where a soldier's is 0.85 m.
+An ape's `kind` is `KIND_APE`. On its hands it also has a `reach` component: its two hands as its
+last tick left them, centimetres from the middle of its capsule, and `REACH_*` bits for the ones on
+something. Others draw its arms to them. Its own client resumes its prediction from them
+(`client_core::Client::reconcile`: a `reach` is what says it is on its hands), and fills
+`Intent::reach` to move. With a `reach` its `place` is the middle of the ape's capsule,
+`APE_CENTRE` (0.65 m) over its feet; without one it is a soldier's, 0.85 m over them.
 
 ### What the tests show
 
 - `crates/sim/src/ape/tests.rs`: it falls and sits; both hands pushed down lift it and throw it up;
   a steady paddling takes it 0.65 m a stroke; a hand over the top of a wall holds it up and raises
   it; a hand pushed at a wall pushes it away.
-- `crates/server/src/mechanics/movement.rs`: the button, the empty hands, what is replicated.
+- `crates/server/src/mechanics/movement.rs`: an ape seen as one under its canopy and on its hands
+  once landed, with its gun, which it fires; a soldier who stays one; a limb that stays on; a seat
+  taken and left.
 - `crates/server/tests/native_client.rs`: a native client joins a real server, becomes an ape and
   paddles 4.7 m in 4 s, the server correcting its prediction by a median of 6 mm a snapshot.
 
@@ -174,8 +225,16 @@ the ape's capsule, `APE_CENTRE` (0.65 m) over its feet, where a soldier's is 0.8
 
 `crates/quest/src/ape.rs` and the app's loop (`world.rs`).
 
-- **The left trigger, held half a second** (`APE_HELD`), makes the soldier an ape and an ape a
-  soldier. A shorter press does nothing, so a finger that brushes it in a swing changes nothing.
+- **The app joins as an ape** (`ape=1`) and is never anything else. Whether it is on its hands
+  this frame is the prediction's word (`Character::ape`), unless it sits, is dead or is a ghost,
+  when nothing keeps that word right.
+- **The buttons**: on its hands the right trigger fires, A reloads, B takes the next slot and
+  after the last one empty hands, Y gets into and out of a vehicle, and the grips take hold. The
+  left trigger does nothing. Under the canopy, in water and in a seat the sticks and buttons are
+  the soldier's.
+- **What it holds is in its right hand**: the soldier's weapon, held as the soldier's rig holds
+  it and turned along the controller's aim (`hands::Hands::place`, with only the weapon drawn).
+  Its muzzle is where the server fires from (`Intent::barrel`), and an eye behind its sights aims.
 - **A grip squeezed** (the button under the middle finger, past `SQUEEZED`) has that hand take hold
   (`BUTTON_GRAB_LEFT`, `BUTTON_GRAB_RIGHT`).
 - **The hands are the controllers' palms, on longer arms**, sent with every tick's input
@@ -192,7 +251,8 @@ the ape's capsule, `APE_CENTRE` (0.65 m) over its feet, where a soldier's is 0.8
   in the world. The head moves freely round the anchor: a player who walks off from where they
   stood leaves their capsule behind, and their hands reach it from further and further off, up to
   `APE_REACH`. A snap turn turns the play area about the anchor.
-- **The player's own ape is its two arms** (`Apes::own`): the ape's model with everything but the
+- **The player's own ape is its two arms** (`Apes::own`), drawn whenever it is alive, in a seat
+  too: the ape's model with everything but the
   arms drawn down to a point, its shoulders 0.2 m under the eyes and 0.1 m behind them (`NECK`),
   turned as the head faces. A hand is drawn where its controller is, or, while it is on
   something, where the prediction stopped it, turned as the controller is held (`Hand::grip`: the
@@ -200,16 +260,34 @@ the ape's capsule, `APE_CENTRE` (0.65 m) over its feet, where a soldier's is 0.8
   fingers and thumb fold in as the grip is squeezed (`CURL`). An arm too short to reach its hand
   is moved out from the shoulder, which nobody sees, until it does.
 - **Everyone else's ape is the whole model** (`Apes::pose`): the body in `idle` near the ground,
-  `hang` off it with a hand on something, `air` with none, eased from one to the next, and each
-  arm bent from where the clip has its shoulder to the hand the server tells of (`reach`). The
+  `hang` off it with a hand on something or under a canopy, `air` with none, eased from one to
+  the next. A dead one lies on its side (`APE_LAID`). What it holds is at its right palm along
+  the way it looks. Off its hands its arms are the clip's; on them each arm is bent from where the clip has its shoulder to the hand the server tells of (`reach`). The
   bend is two bones by `shared::vehicles::titan::bend`, the elbow out, down and back; the upper
   arm and then the forearm are each turned the least way that puts them along it, so the palm is
   on the hand to within a centimetre, and a hand further off than the arm is long is reached
   towards. The hand keeps the turn the forearm gives it: nothing tells how a hand is turned.
-- **`scripts/quest-run.sh … --ape`** is for a headset on a desk: once landed the app presses the
-  button itself and paddles (`rehearsed_stroke`), and says each second how fast the ape goes and
+- **`scripts/quest-run.sh … --ape`** is for a headset on a desk: once landed the app paddles by
+  itself (`rehearsed_stroke`), and says each second how fast the ape goes and
   which hands are on something. `walker … ape` (`crates/client-core/examples/walker.rs`) is an ape
   paddling up and down a line, to look at from a headset.
+
+## In the browser
+
+`client/src/render/ape.ts`, `entities/apes.ts` and the `Soldiers` and `Riders` presenters.
+
+- **The model** (`ape.glb`) is asked for after the first frame, with the vehicles' (`Troop::load`).
+  An ape seen before it has come is not drawn.
+- **Each ape is a clone of it** (`Ape`), posed by the engine's `Animator` in the same three clips
+  by the same rule as on the Quest, except that standing is the server's `FLAG_GROUNDED`.
+- **The arms** are bent to `reach` as the Quest bends them: `bend` (`render/titan.ts`, the port of
+  the shared one) with the same elbow (`APE_ELBOW`), then the upper arm and the forearm each
+  turned the least way (`turnWorld`). The palms are on the hands to within a centimetre.
+- **What it holds** is the soldier's weapon cut from the soldier's model as one rigid piece
+  (`Troop::piece`), at the right palm along the heading and the look's pitch.
+- **In a seat** it is in `air`, its legs tucked, with its head at the seat's head point. **Dead**
+  it lies on its side.
+- It is always drawn whole: there is no far crowd of apes, and its mesh is never culled.
 
 ## Still to do
 
@@ -224,19 +302,27 @@ the ape's capsule, `APE_CENTRE` (0.65 m) over its feet, where a soldier's is 0.8
   of the desk's view and are unseen, and no hands have moved it. The first things to look at are
   whether the left trigger takes, whether the ground is where the hands expect it, whether the
   arms sit right under the eyes, and how a stroke feels.
-- **On the Quest**: another player's ape's hands are not turned or closed (the wire does not carry it); its own body is not
-  drawn, so looking down shows no chest; `land` is not played; nothing is heard or felt in the
-  hands as they strike; a player who strays from where they became an ape is not brought back
-  under their head; an ape that presses the button to get in a vehicle is not stopped by the
-  server (the app does not send it).
+- **Tearing**: worn on 2026-12-09 it worked but did not feel like tearing: the soldier stood where
+  they were and a limb went. Since then they hang from the hand, the limb stretches after the other
+  and the controllers tremble; that has not been worn, nor seen in a browser with a server behind
+  it. There is no sound of it, the torn limb is thrown as a shot one is and not left in the hand,
+  the doll hangs upright and does not swing, and a limb is always held by its wrist or ankle.
+- **Always an ape** (2026-12-09) has not been worn: landing under the canopy onto its hands, the
+  gun in the hand, Y into a car and out. The view drops some 0.75 m as it lands and goes onto its
+  hands, and rises again when it sits.
+- **On the Quest**: another player's ape's hands are not turned or closed (the wire does not carry
+  it); its own body is not drawn, so looking down shows no chest; `land` is not played; nothing
+  is heard or felt in the hands as they strike; a player who strays from where they landed is not
+  brought back under their head; the wrist's panel hangs at the real controller, not at the ape's
+  longer arm; nobody in a seat is drawn, ape or soldier.
 - **Tuning on a headset**: every `APE_*` constant in `crates/shared/src/consts.rs` is a first guess
   made without one. The throw, the top speed, how soon a hand lets go and the slide on the ground
   are the ones to feel.
-- **In the browser**: an ape is drawn there as a soldier stood on its feet
-  (`entities/presenters/people.ts`). It wants the ape's model, its clips (`idle` on the ground, `air`
-  and `hang` off it by `REACH_*`, `land`) and its arms to `reach`. It is not played there.
-- **In the game**: a hit on an ape is judged against the soldier's shapes round its `place`; a dead
-  one falls as a soldier; a hand on a moving vehicle is left behind by it and lets go.
+- **In the browser**: `land` is not played; an ape has no ragdoll, gibs or blood, no pack, lamp or
+  skis drawn on it, and makes no footfalls; a swimming one is in `air`; it has been seen in the
+  specs' numbers and in still frames only.
+- **In the game**: off its hands a hit on an ape is judged against the soldier's shapes round its
+  `place`; a hand on a moving vehicle is left behind by it and lets go.
 - **The model**: it has been looked at in still frames only, never moving and never in a headset.
   The joint balls show as bumps at the elbows and knees in some poses; fingers are one block; there
   is no ragdoll or gibs for it.

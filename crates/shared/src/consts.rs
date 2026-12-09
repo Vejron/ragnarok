@@ -52,7 +52,7 @@ pub use crate::vehicles::ion::*;
 pub use crate::vehicles::anvil::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 118;
+pub const PROTOCOL_VERSION: u8 = 120;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -290,9 +290,6 @@ pub const BUTTON_SMOKE: u32 = 1 << 17;
 /// One press: the siren and the beacons on or off, for whoever is at the wheel of a vehicle that has
 /// them (`vehicles::has_siren`), N. Like a jump it is not repeated.
 pub const BUTTON_SIREN: u32 = 1 << 18;
-/// One press: a soldier becomes an ape, or an ape a soldier again (APE.md). Only a headset has it,
-/// since an ape moves by the hands a headset tracks (`InputFrame::hands`).
-pub const BUTTON_APE: u32 = 1 << 19;
 /// Held, an ape's left hand grips what it is on or within `APE_GRAB` of and does not come off it
 /// however it is pulled: how a wall or a trunk is climbed. `BUTTON_GRAB_RIGHT` is its right hand's.
 pub const BUTTON_GRAB_LEFT: u32 = 1 << 20;
@@ -907,6 +904,17 @@ pub const APE_CENTRE: f32 = APE_HALF_HEIGHT + APE_RADIUS;
 /// An ape's eyes above its capsule's centre, metres: 0.95 m over its feet, low enough that a player
 /// stood upright has the ground where their hands, on an ape's longer arms, meet it ahead of them.
 pub const APE_EYE_HEIGHT: f32 = 0.3;
+/// Which way an ape's elbow bends as its arm is drawn to its hand, in the model's axes: out to its
+/// own side (x, by the side's sign, +1 the left), down and back.
+pub const APE_ELBOW: [f32; 3] = [0.6, -0.6, -0.5];
+/// An ape drawn with its feet no further than this over the ground, and no hand on anything, stands on it, metres.
+pub const APE_STOOD: f32 = 0.2;
+/// How fast a drawn ape's body goes from one clip to the next, a share of the way a second.
+pub const APE_EASE: f32 = 8.0;
+/// How far over the ground the middle of a dead ape lies, on its side, metres.
+pub const APE_LAID: f32 = 0.25;
+/// A hit this far above the middle of an ape's capsule or higher is to its head, metres.
+pub const APE_HEAD_ZONE_Y: f32 = 0.2;
 /// The ball an ape's hand meets the world as, metres across its radius.
 pub const APE_HAND_RADIUS: f32 = 0.06;
 /// The furthest an ape's hand can be from the middle of its capsule, metres: a hand asked for further
@@ -941,6 +949,13 @@ pub const APE_MAX_SPEED: f32 = 12.0;
 /// The share of its speed along the ground an ape sitting on it, with no hand down, keeps each tick.
 pub const APE_GROUND_KEEP: f32 = 0.95;
 /// `Character::touching` and `replicated::Reach::flags` bits: an ape's hand is on something.
+/// How much farther apart than when the second of them took hold an ape's two hands on one soldier
+/// must be pulled for the limb or the head in one of them to come off, metres.
+pub const APE_TEAR: f32 = 0.4;
+/// A gripping hand loses its hold of a soldier who gets this far from it, metres from their body.
+pub const APE_TEAR_SLIP: f32 = 0.6;
+/// A soldier an ape lets go of flies off no faster than this, m/s.
+pub const APE_THROW: f32 = 10.0;
 pub const REACH_LEFT: u8 = 1 << 0;
 pub const REACH_RIGHT: u8 = 1 << 1;
 

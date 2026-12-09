@@ -123,6 +123,8 @@ export const WEAPON_BASKET = 39
 export const WEAPON_BLASTER = 40
 /** An Anvil's torpedo bursting. */
 export const WEAPON_TORPEDO = 41
+/** An ape's two hands pulling a limb or the head off a soldier. */
+export const WEAPON_TEAR = 42
 
 /** `Limbs`'s lost limbs, the low four bits; the same bits above `LIMB_BLEED_SHIFT` still bleed. Mirrors `LIMB_*`. */
 export const LIMB_ARM_L = 1 << 0
@@ -136,6 +138,8 @@ export const LIMB_BLEED_SHIFT = 4
 /** `Struck::part`: the torso, the head, or a limb by its `LIMB_*` bit. Mirrors `PART_*`. */
 export const PART_TORSO = 0
 export const PART_HEAD = 1 << 4
+/** `Gripped::left` and `right`: a hand of the ape that holds nothing of the soldier. Mirrors `GRIP_NONE`. */
+export const GRIP_NONE = 0xff
 
 /** `HullMark`'s style: what a round left on a vehicle's armour. Mirrors `MARK_*`. */
 export const MARK_GLANCE = 0

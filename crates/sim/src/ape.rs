@@ -16,7 +16,7 @@ const REST: [[f32; 3]; 2] = [[-0.35, -0.2, 0.0], [0.35, -0.2, 0.0]];
 
 impl Character {
     /// Makes an ape a soldier again where it is, its feet where they were, whether or not there is
-    /// room to stand: what deep water, death and a lost limb do.
+    /// room to stand: what deep water, death and a seat do.
     pub fn end_ape(&mut self) {
         if self.ape.take().is_some() {
             self.position[1] += STAND_CENTRE - APE_CENTRE;
@@ -25,8 +25,8 @@ impl Character {
 }
 
 impl Physics {
-    /// Makes a soldier an ape, its feet where they were and its hands where `input` has them. A
-    /// soldier lying down, under a canopy or swimming stays one (`false`).
+    /// Puts an ape on its hands: its feet where they were and its hands where `input` has them.
+    /// Lying down, under a canopy, swimming or as a ghost it stays as it is (`false`).
     pub fn become_ape(&self, character: &mut Character, input: &InputFrame) -> bool {
         if character.ape.is_some() || character.prone || character.chute || character.swimming || character.ghost {
             return false;
@@ -37,21 +37,6 @@ impl Physics {
         character.skis = false;
         character.ski_strain = 0;
         character.down = 0;
-        true
-    }
-
-    /// Makes an ape a soldier again, its feet where they were. Refused (`false`) where a soldier
-    /// would not fit standing.
-    pub fn become_soldier(&self, character: &mut Character) -> bool {
-        if character.ape.is_none() {
-            return false;
-        }
-        let mut raised = character.position;
-        raised[1] += STAND_CENTRE - APE_CENTRE;
-        if !self.fits(raised, false) {
-            return false;
-        }
-        character.end_ape();
         true
     }
 

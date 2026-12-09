@@ -119,6 +119,8 @@ pub struct People {
     pub stumps: Vec<gibs::Stump>,
     /// The bones a round can strike, for where a hit bleeds from.
     pub bones: Vec<gibs::Bone>,
+    /// The parts an ape's hand pulls at, a limb or the head, drawn out to it.
+    pub pulls: Vec<crate::grip::Pull>,
     /// The muzzle of the gun drawn in the hands of someone holding each `ITEM_*` that has one: the
     /// joint that carries it and where it was as the model was bound, metres.
     pub muzzles: HashMap<u8, (usize, [f32; 3])>,
@@ -513,6 +515,7 @@ impl Models {
         let joint_pieces = gibs::joint_pieces(&figures.rig);
         let stumps = gibs::stumps(&figures.rig);
         let bones = gibs::bones(&figures.rig);
+        let pulls = crate::grip::pulls(&figures.rig);
         let muzzles = (0..=u8::MAX)
             .filter_map(|item| {
                 let node = crate::figures::weapon_of(item)?;
@@ -524,7 +527,7 @@ impl Models {
         if carriage.is_none() {
             log::warn!("the soldier's rig lacks a joint a ragdoll needs: the dead lie in the crawl pose");
         }
-        Ok(People { figures, hands, outfits, weapons, pieces, joint_pieces, stumps, bones, muzzles, carriage })
+        Ok(People { figures, hands, outfits, weapons, pieces, joint_pieces, stumps, bones, pulls, muzzles, carriage })
     }
 
     /// The ape's file (`tools/character/build_ape.py`): its rig and its one body.

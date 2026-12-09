@@ -119,7 +119,9 @@ import { buildGround, snowOnBuildings } from './render/world'
 import { Replica } from './net/replica'
 import { EntityStore, inGameUnits } from './entities/store'
 import { Presenters, type Frame } from './entities/presenter'
+import { Apes } from './entities/apes'
 import { Avatars } from './entities/avatars'
+import { Troop } from './render/ape'
 import { Projectiles } from './entities/presenters/projectiles'
 import { Pickups as LyingItems } from './entities/presenters/pickups'
 import { Backpacks } from './entities/presenters/backpacks'
@@ -306,6 +308,9 @@ export class Game {
   private readonly crowd = new Crowd()
   /** Every player's soldier, whoever draws it. */
   private readonly avatars = new Avatars(this.crowd)
+  /** The apes (APE.md), who play from a headset: their model comes after the first frame. */
+  private readonly troop = new Troop()
+  private readonly apes = new Apes(this.troop)
   /** Rebuilds snapshots from deltas, and says which one to diff the next against. */
   private readonly replica = new Replica()
   /** Splashes, wading, grass and contact shadows, for everyone alike. */
@@ -501,6 +506,8 @@ export class Game {
   private lifted: { lift: number; chair: number; seat: number } | null = null
   /** The Titan's fist the local player is held in, and where the server last had them. */
   private heldBy: { vehicle: number; hand: number; at: Vec3 } | null = null
+  /** The ape's hands the local player is in (APE.md), what each has of them, and where the server last had them. */
+  private gripped: { grip: NonNullable<Entity['gripped']>; at: Vec3 } | null = null
   /** A Titan's fists, as its pilot's look and buttons move them. */
   private readonly titanHands = new TitanHands()
   /** The VR headset the game is shown in, while it is (VR.md), and what it said for the frame being drawn. */
@@ -615,6 +622,7 @@ export class Game {
       }
     }
     this.scene.scene.add(this.crowd.root)
+    this.scene.scene.add(this.troop.root)
     this.scene.scene.add(this.effects.root, this.view.damage.root, this.view.cubes.root, this.damageNumbers.root)
     this.scene.scene.add(this.rocketModels.root, this.trails.root)
     this.scene.scene.add(this.pickupModels.root, this.backpackModels.root, this.parcelModels.root)
@@ -695,8 +703,8 @@ export class Game {
     this.flying.add(new Backpacks(this.backpackModels))
     this.flying.add(new Parcels(this.parcelModels))
     const blobFoot = (x: number, y: number, z: number) => this.surroundings.blobFoot(x, y, z)
-    this.soldiers = this.people.add(new Soldiers({ avatars: this.avatars, blobFoot, rewave: (x, z, tick) => this.rewave(x, z, tick), current: (x, z) => this.waters?.flowAt(x, z) ?? [0, 0], wade: (id, x, y, z, speed, dt) => this.surroundings.wade(id, x, y, z, speed, dt), skiRun: (id, x, z, vx, vz, grounded, dt) => this.skiTracks?.run(id, x, z, vx, vz, grounded, dt), headlamp: (avatar) => this.shine(avatar), footfall: (x, y, z, weight) => this.sounds.step([x, y - STANDING_Y, z], this.surroundings.stepGround(x, y, z), weight), handling: (x, y, z, sound) => this.sounds.handling([x, y, z], sound), zombie: (id, x, y, z, clawing, dt) => this.zombieVoices.hear(id, x, y, z, clawing, dt) }))
-    this.riders = this.people.add(new Riders(this.avatars, this.vehicles))
+    this.soldiers = this.people.add(new Soldiers({ avatars: this.avatars, apes: this.apes, blobFoot, rewave: (x, z, tick) => this.rewave(x, z, tick), current: (x, z) => this.waters?.flowAt(x, z) ?? [0, 0], wade: (id, x, y, z, speed, dt) => this.surroundings.wade(id, x, y, z, speed, dt), skiRun: (id, x, z, vx, vz, grounded, dt) => this.skiTracks?.run(id, x, z, vx, vz, grounded, dt), headlamp: (avatar) => this.shine(avatar), footfall: (x, y, z, weight) => this.sounds.step([x, y - STANDING_Y, z], this.surroundings.stepGround(x, y, z), weight), handling: (x, y, z, sound) => this.sounds.handling([x, y, z], sound), zombie: (id, x, y, z, clawing, dt) => this.zombieVoices.hear(id, x, y, z, clawing, dt) }))
+    this.riders = this.people.add(new Riders(this.avatars, this.vehicles, this.apes))
     this.liftRiders = this.people.add(new LiftRiders(this.avatars, () => this.liftView, () => this.liftTick()))
     this.people.add(new Roosters({ root: this.scene.scene, listener: () => this.predictor?.state.position ?? [0, 0, 0], blobFoot }))
     this.people.add(new Animals({ root: this.scene.scene, blobFoot, gore: this.gore }))
@@ -719,7 +727,8 @@ export class Game {
     const gpu = load.run('renderer', () => this.scene.init())
     const manifest = load.run('world', () => loadManifest())
     const sim = load.run('physics', () => loadSim())
-    const soldier = load.run('soldier', () => this.crowd.load())
+    // An ape holds the soldier's weapons.
+    const soldier = load.run('soldier', () => this.crowd.load().then(() => { this.troop.soldier = this.crowd.asset }))
     // A failure of one is reported where it is awaited, not as a rejection nobody handled meanwhile.
     for (const pending of [manifest, sim, soldier]) pending.catch(() => {})
     // The GPU first: with no WebGPU there is nothing to draw, and the error says so.
@@ -807,7 +816,7 @@ export class Game {
     // Vehicles and animals are only seen once the server sends them, so the first frame does not wait
     // for their models, and on a slow line they do not take its share: they are asked for once what
     // the first frame needs has arrived.
-    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels()])))
+    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), this.troop.load()])))
     this.models.catch(() => {})
     await sim
     const motor = await SimMotor.create(world.bytes)
@@ -931,6 +940,7 @@ export class Game {
     this.seat = null
     this.lifted = null
     this.heldBy = null
+    this.gripped = null
     this.player.reset()
     this.bodies.clear()
     this.board.clear()
@@ -956,6 +966,7 @@ export class Game {
     this.motor?.setVehicles([])
     this.clock.reset()
     this.avatars.forgetOthers()
+    this.apes.forget()
     // The next session's catch-up is everything there is to know, and that server may have started
     // over: what this one said must not be left on the ground.
     if (!this.view.pristine) {
@@ -1180,9 +1191,11 @@ export class Game {
     }
     this.lifted = (own?.lifted && !this.seat) ? { ...own.lifted } : null
     this.heldBy = own?.held && own.place && !this.seat ? { vehicle: own.held.vehicle, hand: own.held.hand, at: [own.place.x, own.place.y, own.place.z] } : null
-    if (this.seat || this.lifted || this.heldBy) {
-      // The soldier is parked inside the car, or carried on a lift's chair. Inputs still go out; the
-      // server just applies them to the car, or to their aim.
+    this.gripped = own?.gripped && own.place && !this.seat ? { grip: { ...own.gripped }, at: [own.place.x, own.place.y, own.place.z] } : null
+    if (this.seat || this.lifted || this.heldBy || this.gripped) {
+      // The soldier is parked inside the car, carried on a lift's chair, or in a fist or an ape's
+      // hands. Inputs still go out; the server just applies them to the car, or to their aim. Let go
+      // of, they are put where the server has them, as fast as the hand flung them (`reconcile`).
       this.predictor?.acknowledge(message.ack)
     } else if (own) {
       this.reconcile(own, message.ack, message.ride, message.tick)
@@ -1237,7 +1250,7 @@ export class Game {
     const now = Math.floor(this.clock.tickAt(performance.now()))
     const tick = Number.isFinite(now) && now > 0 ? now : null
     // A ghost is dead, but flies.
-    if (this.seat || this.lifted || this.heldBy || !(this.player.alive || this.player.ghost)) this.predictor!.record(frame, tick)
+    if (this.seat || this.lifted || this.heldBy || this.gripped || !(this.player.alive || this.player.ghost)) this.predictor!.record(frame, tick)
     else this.predictor!.apply(frame, tick)
     if (this.localId !== null) {
       this.fireFeedback(frame)
@@ -1528,6 +1541,8 @@ export class Game {
     this.surroundings.blobVehicles(cars)
     this.focusAnimation()
     this.people.run(sampled, entityFrame)
+    // The local soldier in an ape's hands, now that the ape is where it is this frame.
+    if (this.gripped && !moment.seated && this.player.alive) this.soldiers.hang(this.avatars.local(), this.gripped.grip)
     this.bodies.limbs(sampled, this.localId, now)
     if (this.ragdolls) {
       const at = this.scene.camera.position
@@ -1541,6 +1556,7 @@ export class Game {
     this.gardens?.update(this.scene.camera.position.x, this.scene.camera.position.z)
     t = lap('frame.layers', t)
     this.avatars.sweep((key) => this.surroundings.dry(key))
+    this.apes.sweep()
     this.crowd.flush()
     this.zombieVoices.sweep()
     this.voice.setTalking(this.localId !== null && this.voice.channel !== null && this.input.talkOn)
@@ -1632,6 +1648,15 @@ export class Game {
     return [fist.x, fist.y + TITAN_FIST_RADIUS + STANDING_Y, fist.z]
   }
 
+  /**
+   * Where the local player hangs in the ape's hands: where the server has them at the render tick, as
+   * the ape and its hands are drawn, or where it last had them.
+   */
+  private inHands(held: NonNullable<Game['gripped']>, renderTick: number): Vec3 {
+    const place = this.localId !== null ? this.store.sample(this.localId, renderTick)?.entity.place : undefined
+    return place ? [place.x, place.y, place.z] : [held.at[0], held.at[1], held.at[2]]
+  }
+
   /** Works out what the local player is up to this frame, for the stages of the frame that follow. */
   private momentOf(now: number, dt: number, renderTick: number, seat: Game['seat'], view: SeatView | null): Moment {
     const predictor = this.predictor!
@@ -1640,11 +1665,11 @@ export class Game {
     const lifted = this.lifted
     const chairSeat = lifted && seat === null ? this.liftView?.seatOf(lifted.lift, lifted.chair, lifted.seat, this.liftTick(now)) : null
     const alpha = this.accumulator / TICK_MS
-    const position: Vec3 = chairSeat ? [chairSeat[0], chairSeat[1] + LIFT_RIDER_CENTRE, chairSeat[2]] : this.heldBy && seat === null ? this.inFist(this.heldBy) : this.ridden(predictor.renderPosition(alpha, dt), local.ride, renderTick)
+    const position: Vec3 = chairSeat ? [chairSeat[0], chairSeat[1] + LIFT_RIDER_CENTRE, chairSeat[2]] : this.heldBy && seat === null ? this.inFist(this.heldBy) : this.gripped && seat === null ? this.inHands(this.gripped, renderTick) : this.ridden(predictor.renderPosition(alpha, dt), local.ride, renderTick)
     // A swimmer was floated on the waves of the tick they were stepped at, a tick or two from the
     // water's drawn now: carried by how much the water has risen since, they bob with it as drawn.
     const stepped = predictor.renderTick(alpha)
-    if (local.swimming && seat === null && !chairSeat && !this.heldBy && stepped !== null) position[1] += this.rewave(position[0], position[2], stepped)
+    if (local.swimming && seat === null && !chairSeat && !this.heldBy && !this.gripped && stepped !== null) position[1] += this.rewave(position[0], position[2], stepped)
     this.localAt = position
     const velocity: [number, number] = [(local.position[0] - predictor.previous.position[0]) / (TICK_MS / 1000), (local.position[2] - predictor.previous.position[2]) / (TICK_MS / 1000)]
     const seated = seat !== null
@@ -1697,6 +1722,7 @@ export class Game {
     const vx = velocity[0] - cx
     const vz = velocity[1] - cz
     this.avatars.begin()
+    this.apes.begin()
     const me = this.avatars.local()
     // Reading the map the view is at the eyes, inside the head.
     // A missile is flown from a submarine's seat: the body stays sealed in its hull, not kneeling anywhere.
@@ -1717,6 +1743,8 @@ export class Game {
     me.reloadOn(this.player.alive && this.player.progress > 0 && fillsHands(me.held), this.player.progress)
     me.skiPoling = this.polingHard && !fillsHands(me.held) && !this.crouching && !this.input.aimHeld && !local.winded && local.grounded
     me.lamp = this.player.lamp && this.player.alive
+    // In an ape's hands the body hangs limp; what the hands hold is drawn to them once the ape is (`frame`).
+    me.limp = this.gripped !== null && !seated && this.player.alive
     this.skiSounds(local, position, dt)
     // Face where the camera looks, immediately, rather than the last ticked yaw.
     // Getting in or out by a door, the climb is drawn as it is for anyone else.
@@ -2504,6 +2532,7 @@ export class Game {
     this.motor?.dispose()
     this.tiles?.dispose()
     this.crowd.dispose()
+    this.troop.dispose()
     this.effects.dispose()
     this.smoke.dispose()
     this.screens.dispose()
