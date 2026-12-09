@@ -4,7 +4,7 @@
 //! ```sh
 //! cargo run -p quest --example arms -- client/public/models/player.glb 2 /tmp/arms.joints
 //! cargo run --release -p vkengine --example shot -- --up 1.6 --pitch -25 \
-//!   --model client/public/models/player.glb#body_soldier_m+weapon_ak5@=/tmp/arms.joints
+//!   --model client/public/models/player.glb#body_soldier+weapon_ak5@=/tmp/arms.joints
 //! ```
 //!
 //! The arguments are the soldier's file, the item in hand (`ITEM_*`, 2 the AK5, 0 nothing) and the

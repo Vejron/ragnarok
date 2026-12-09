@@ -131,6 +131,9 @@ pub fn limb_struck(world: &World, victim: u32, point: [f32; 3], back: u32) -> Op
 fn limb_near(world: &World, victim: u32, point: [f32; 3]) -> Option<u8> {
     let body = body(world, victim, 0).filter(|body| body.vehicle.is_none())?;
     let (yaw, prone) = facing(world, victim)?;
+    // A body the server has lying (knocked down by this blast itself) is measured as it lies, as a
+    // round's limb is (`Body::limb_at`): its zones are about the lying centre.
+    let (yaw, prone) = body.lying.map_or((yaw, prone), |lying| (lying, true));
     let [x, y, _] = local(body.zones, yaw, point);
     let arm = !prone && y >= HIP_ZONE_Y;
     let lost = lost(world, victim);

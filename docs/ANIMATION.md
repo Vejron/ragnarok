@@ -65,7 +65,10 @@ two-bone solver, and gives the hand the bone's rotation.
 
 So the hand stays on the gun whatever pulls the arms apart: a blend between two clips' arms, a
 flinch's spring on the upper arm, the aim and the twist. Its weight is the summed weight of the
-stance's own clips, less a reload's, which takes the left hand off the gun. The crawls are left out: their left hand leaves the gun (the build prints `GRIP
+stance's own clips, less a reload's, which takes the left hand off the gun. A gun (the stances with
+an aim) is carried in the right hand alone until it is brought up: its clips' left arm swings as an
+empty-handed one does (`ONE_HANDED` in the build), and the grip comes in as the gun is raised, all of
+it by the first-person ready hold (`FIRST_PERSON_READY`). The crawls are left out: their left hand leaves the gun (the build prints `GRIP
 <stance>: ...` with how far each clip's left hand strays). Free hands, the shared clips (swimming,
 skiing with poles, golf, falling) and a lost arm get no grip.
 

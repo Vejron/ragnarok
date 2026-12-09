@@ -101,7 +101,7 @@ In the Quest's engine, on a Mac, beside a soldier for scale:
 ```sh
 cargo run --release -p vkengine --example shot -- \
   --model client/public/models/ape.glb#body_ape@idle:0.5 \
-  --model client/public/models/player.glb#body_soldier_m@free_idle:0.5 --out ape.png
+  --model client/public/models/player.glb#body_soldier@free_idle:0.5 --out ape.png
 ```
 
 `cargo test -p vkengine -- ape` reads the file as the headset will: the bones and clips are there,

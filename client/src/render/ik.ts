@@ -141,8 +141,8 @@ export class Follow {
 const ON_GROUND = 0.35
 /** The furthest a foot is raised or the hips lowered to meet the ground, metres. */
 const REACH = 0.45
-/** How high the ankle is over the sole standing flat, metres (`ANKLE_Z` in tools/character/characters.py). */
-const ANKLE = 0.075
+/** How high the ankle is over the sole standing flat, metres (`ANKLE_Z` in tools/character/dummy.py). */
+const ANKLE = 0.095
 /** A foot this far over standing flat is lifted, and from the lower one planted, metres. */
 const LIFTED = 0.1
 const PLANTED = 0.025

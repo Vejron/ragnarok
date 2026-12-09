@@ -41,7 +41,7 @@ the gun in view ahead. This needed a fix that goes beyond first person. The craw
 from the feet at the model's origin, so the drawn body lay entirely ahead of the soldier's centre. The
 server has the lying hurtbox centred there with the head at the front, and had the eye over the centre.
 So the drawn head was outside the hurtbox, half the hurtbox was bare ground behind the feet, and shots
-left from where the feet were drawn. Now the body is drawn `LIE_BACK` (0.8 m) further back, hips over the
+left from where the feet were drawn. Now the body is drawn `LIE_BACK` (0.875 m) further back, hips over the
 centre. The eye is over the head, on the server (`eye_offset`, `Player::eye`) and the client
 (`Game.eyeAt`), so shots, bricks, thrown arcs and the camera all start at the head.
 

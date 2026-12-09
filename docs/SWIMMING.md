@@ -115,7 +115,7 @@ place the library's are fitted to):
 
 The client blends them in `Character.swimTargets` (`client/src/render/character.ts`):
 - **Which clip:** `swim` 1 (surface) or 2 (under) picks the pair, and speed picks still or stroking.
-- **Stroke pace:** the strokes advance with the water covered, `SWIM_STROKE` (2.38 m, the front
+- **Stroke pace:** the strokes advance with the water covered, `SWIM_STROKE` (2.72 m, the front
   crawl's own, `STROKE swim_fwd` from the build) a cycle.
 - **Tilt:** a diver tips about the middle of the body towards where it swims, up to `DIVE_TILT_MAX`.
 - **What switches off:** the aim lean and the landing dip. The twist is kept at the surface only.

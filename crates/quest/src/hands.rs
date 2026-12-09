@@ -225,7 +225,7 @@ mod tests {
         let model = Model::read(&bytes).unwrap();
         let rig = model.rig().unwrap();
         let hands = Hands::new(&rig).expect("the soldier's arms");
-        (rig, hands, model.figure(|name| name == "body_soldier_m").unwrap(), model.figure(|name| name == "weapon_ak5").unwrap())
+        (rig, hands, model.figure(|name| name == "body_soldier").unwrap(), model.figure(|name| name == "weapon_ak5").unwrap())
     }
 
     /// Where `figure`'s vertices are when moved by `joints`, as `figure_vs` moves them.

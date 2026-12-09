@@ -31,13 +31,14 @@ agrees with the server. No dice are rolled: the same hit on the same part always
 ## Where a round lands
 
 The hurtbox is one capsule, 0.43 m in radius, 0.3 m shorter while crouched, with the zones below 0.3 m lower. Lying down it is a capsule on its side along the heading, 1.7 m long and 0.76 m thick (`PRONE_HURT_HALF_LENGTH`, `PRONE_HURT_RADIUS`), its centre 0.3 m off the ground, and the same knocked down, still along the heading, since the server does not know how the ragdoll landed. Where on it a round struck is worked out in
-the soldier's own frame (`limb_at`):
+the soldier's own frame (`limb_at`). The zones fit the crash-test dummy everyone is drawn as
+(CHARACTER-LOOKS.md).
 
 | zone | standing | lying down |
 |---|---|---|
-| head | above `HEAD_ZONE_Y` | past `HEAD_ZONE_Y` towards the front |
-| leg | below `HIP_ZONE_Y`, 0.1 m under the capsule centre (about 0.75 m up) | the back of the body |
-| arm | between hip and head, `ARM_ZONE_X` (0.25 m) or more out to the side | out to the side at the front |
+| head | above `HEAD_ZONE_Y`, 0.57 m over the capsule centre (the dummy's neck, 1.42 m up) | past `HEAD_ZONE_Y` towards the front |
+| leg | below `HIP_ZONE_Y`, 0.05 m under the capsule centre (under the dummy's pelvis, 0.8 m up) | the back of the body |
+| arm | between hip and head, `ARM_ZONE_X` (0.18 m, past the sides of the chest) or more out to the side | out to the side at the front |
 | torso | everything else | everything else |
 
 The side is the one the round struck, as the soldier faces.

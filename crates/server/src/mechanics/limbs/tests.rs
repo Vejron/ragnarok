@@ -14,7 +14,7 @@ fn standing_a_round_low_down_is_in_a_leg_and_one_out_by_the_chest_in_an_arm() {
     assert_eq!(limb_at(CENTRE, 0.0, false, at([0.1, -0.4, 0.0])), Some(LIMB_LEG_R));
     assert_eq!(limb_at(CENTRE, 0.0, false, at([-0.1, -0.6, -0.3])), Some(LIMB_LEG_L));
     assert_eq!(limb_at(CENTRE, 0.0, false, at([0.05, 0.2, -0.3])), None, "the chest");
-    assert_eq!(limb_at(CENTRE, 0.0, false, at([0.3, 0.5, 0.0])), None, "above the shoulders");
+    assert_eq!(limb_at(CENTRE, 0.0, false, at([0.3, 0.6, 0.0])), None, "above the shoulders");
 }
 
 #[test]

@@ -633,8 +633,11 @@ export const KNOCKDOWN_MAX_TICKS = 150
  */
 export const GETUP_TICKS = 66
 
-/** A round that hits above this height over the capsule centre hit the head. */
-export const HEAD_ZONE_Y = 0.45
+/**
+ * A round that hits above this height over the capsule centre hit the head: above the dummy's neck,
+ * 1.42 m over its feet.
+ */
+export const HEAD_ZONE_Y = 0.57
 
 /**
  * Body-part health. A soldier's torso has `PLAYER_MAX_HP`, its head `HEAD_HP` and each limb `LIMB_HP`.
@@ -652,12 +655,12 @@ export const MEND_SECONDS = 60.0
 export const MEND_DELAY_SECONDS = 5.0
 
 /**
- * Limbs. A round below this height over the capsule centre hit a leg (the hips are about 0.75 m up),
- * and one between there and the head this far or more to the side of the body's middle (the outer
- * edge of the chest), an arm.
+ * Limbs. A round below this height over the capsule centre hit a leg (below the dummy's pelvis, 0.8 m
+ * up), and one between there and the head this far or more to the side of the body's middle (past the
+ * sides of its chest), an arm.
  */
-export const HIP_ZONE_Y = -0.1
-export const ARM_ZONE_X = 0.25
+export const HIP_ZONE_Y = -0.05
+export const ARM_ZONE_X = 0.18
 
 /**
  * How far out a round finds a soldier from the middle of their body: wider than the 0.35 m they

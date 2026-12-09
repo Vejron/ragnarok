@@ -759,7 +759,7 @@ mod tests {
         let bytes = std::fs::read(path).unwrap();
         let model = vkengine::models::Model::read(&bytes).unwrap();
         let rig = model.rig().unwrap();
-        let figure = model.figure(|name| name == "body_soldier_m").unwrap();
+        let figure = model.figure(|name| name == "body_soldier").unwrap();
         let pieces = cut(&figure, &rig);
         assert!(pieces.iter().all(Option::is_some), "every piece has triangles");
         let centre = |name: &str| pieces[PIECES.iter().position(|piece| *piece == name).unwrap()].as_ref().unwrap().2;
@@ -853,9 +853,9 @@ mod tests {
         let knee = wound(&bones, &posed, LIMB_LEG_L, Some([10.0 + f64::from(right_hip[0]), 0.5, -1.0])).unwrap();
         assert!((knee[0] - 10.0) * f64::from(left_hip[0]) > 0.0 && knee[1] < 1.0 && knee[2] < 0.0, "on the front of the left leg: {knee:?}");
         // A torso hit three metres off to the side lands on the body: at most the shoulder's
-        // flesh out from the middle.
+        // flesh out from the middle, the dummy's shoulders 0.24 m out.
         let chest = wound(&bones, &posed, PART_TORSO, Some([13.0, 1.3, 0.0])).unwrap();
-        assert!(chest[0] - 10.0 <= 0.35 && chest[1] > 0.8, "on the torso: {chest:?}");
+        assert!(chest[0] - 10.0 <= 0.24 + FLESH + 1e-3 && chest[1] > 0.8, "on the torso: {chest:?}");
     }
 
     #[test]

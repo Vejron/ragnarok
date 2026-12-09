@@ -1,7 +1,7 @@
 """
 The source rig's body (`build_character.py`): a lofted low-poly soldier on the rig the game's own
 clips are posed on. The game does not draw it: its vertices settle the lying clips on the ground
-before the clips are retargeted onto the packs' people (`characters.py`, CHARACTER-LOOKS.md).
+before the clips are retargeted onto the dummies (`dummy.py`, CHARACTER-LOOKS.md).
 """
 
 from parts import MAT_GEAR, MAT_OUTFIT, MAT_SKIN, grey, mottled, soles, srgb

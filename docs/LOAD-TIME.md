@@ -107,7 +107,7 @@ bar does not follow their bytes.
   compiled module was not done.
 - **Every pipeline is created synchronously**, the materials' on first draw. The first frame's
   callback takes about 55 ms and the GPU another 60 ms to show it, so this is small beside the rest.
-- **The soldier's model is still 1.0 MB brotli**: thirteen bodies, and 3,389 tracks that hold a pose
+- **The soldier's model is still about 1 MB brotli**: nine bodies, and 3,389 tracks that hold a pose
   other than the rest pose, which cannot be dropped the same way. The four stance sets of clips
   could be built in the client from one, and the vertex data quantised.
 - **Each vehicle kind's model on first sight**, rather than all of them before joining.

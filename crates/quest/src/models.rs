@@ -54,11 +54,11 @@ const BODY_COLOURS: &[u32] = &[0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c,
 /// Every kind that has a model file. The rest (drones, the mortar, the ship, a parcel) are built in
 /// code in the browser and are not drawn here yet.
 const MODELS: &[Named] = &[
-    person(KIND_SOLDIER, "body_soldier_m"),
-    person(KIND_ZOMBIE, "body_civilian_casual"),
-    person(KIND_CIVILIAN, "body_civilian_man"),
-    person(KIND_OFFICER, "body_officer_m"),
-    person(KIND_MEDIC, "body_medic_m"),
+    person(KIND_SOLDIER, "body_soldier"),
+    person(KIND_ZOMBIE, "body_civilian_beanie"),
+    person(KIND_CIVILIAN, "body_civilian_tee"),
+    person(KIND_OFFICER, "body_officer"),
+    person(KIND_MEDIC, "body_medic"),
     thing(KIND_ROOSTER, "rooster"),
     thing(KIND_HEN, "hen"),
     thing(KIND_TUPP, "tupp"),

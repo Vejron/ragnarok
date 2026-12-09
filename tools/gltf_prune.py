@@ -97,13 +97,21 @@ def reindex(doc, name, used, refer):
     refer(place)
 
 
-def prune(path, out=None):
-    """Prunes `path` in place (or into `out`). Returns (tracks before, tracks after, bytes before, bytes after)."""
+def prune(path, out=None, only=None):
+    """
+    Prunes `path` in place (or into `out`). `only` maps a clip's name to the nodes its tracks are kept
+    for: a clip laid over others on some bones only, whose other tracks would hold those still. Returns
+    (tracks before, tracks after, bytes before, bytes after).
+    """
     doc, binary = read_glb(path)
     if len(doc.get("buffers", [])) != 1 or "uri" in doc["buffers"][0]:
         raise ValueError(f"{path}: expected one buffer, in the file")
     before = sum(len(a["channels"]) for a in doc.get("animations", []))
     size_before = 12 + 8 + len(json.dumps(doc, separators=(",", ":"))) + 8 + len(binary)
+    for animation in doc.get("animations", []):
+        keep = (only or {}).get(animation.get("name"))
+        if keep is not None:
+            animation["channels"] = [c for c in animation["channels"] if c["target"].get("node") is not None and doc["nodes"][c["target"]["node"]].get("name") in keep]
 
     # Every track of each (bone, property), in the clips' order, and whether all of them rest.
     sets = {}

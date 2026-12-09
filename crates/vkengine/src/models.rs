@@ -115,6 +115,11 @@ fn byte(linear: f32) -> u8 {
 pub const PAINT: &str = "paint";
 /// The name of the material the models' window panes are made of.
 pub const GLASS: &str = "glass";
+/// The name of the material the people's skin is made of, white in the model as the browser tints it.
+pub const SKIN: &str = "skin";
+/// The people's skin, linear: the crash-test dummies' yellow, sRGB `0xf2bf1a` (`DUMMY_SKIN` in
+/// client/src/render/character.ts).
+const SKIN_YELLOW: [f32; 3] = [0.888, 0.521, 0.010];
 
 pub struct Model<'a> {
     file: File<'a>,
@@ -248,7 +253,7 @@ impl<'a> Model<'a> {
                 let normals = if attributes["NORMAL"].is_null() { Vec::new() } else { file.rows(&attributes["NORMAL"])? };
                 let colours = if attributes["COLOR_0"].is_null() { Vec::new() } else { file.rows(&attributes["COLOR_0"])? };
                 let factor = &material["pbrMetallicRoughness"]["baseColorFactor"];
-                let base: [f32; 3] = std::array::from_fn(|k| factor[k].as_f64().unwrap_or(1.0) as f32);
+                let base: [f32; 3] = if material["name"].as_str() == Some(SKIN) { SKIN_YELLOW } else { std::array::from_fn(|k| factor[k].as_f64().unwrap_or(1.0) as f32) };
                 let painted = material["name"].as_str() == Some(PAINT);
                 let first = data.vertices.len() as u32;
                 for (at, p) in positions.iter().enumerate() {
@@ -460,7 +465,7 @@ mod tests {
     fn one_outfit_of_the_soldiers_file_is_a_small_part_of_it_and_a_name_nothing_has_is_refused() {
         let path = format!("{}/../../client/public/models/player.glb", env!("CARGO_MANIFEST_DIR"));
         let bytes = std::fs::read(&path).expect("the soldier");
-        let (all, one) = (load(&bytes, |_| true).unwrap(), load(&bytes, |name| name == "body_soldier_m").unwrap());
+        let (all, one) = (load(&bytes, |_| true).unwrap(), load(&bytes, |name| name == "body_soldier").unwrap());
         assert!(one.indices.len() * 8 < all.indices.len(), "{} of {}", one.indices.len(), all.indices.len());
         let (low, high) = bounds(&one);
         assert!((1.6..2.0).contains(&(high[1] - low[1])) && low[1].abs() < 0.05, "{low:?} to {high:?}");
@@ -535,7 +540,7 @@ mod tests {
         let path = format!("{}/../../client/public/models/player.glb", env!("CARGO_MANIFEST_DIR"));
         let bytes = std::fs::read(&path).expect("the soldier");
         let model = Model::read(&bytes).unwrap();
-        let (rig, figure) = (model.rig().unwrap(), model.figure(|name| name == "body_soldier_m").unwrap());
+        let (rig, figure) = (model.rig().unwrap(), model.figure(|name| name == "body_soldier").unwrap());
         assert_eq!(figure.skin.len(), figure.mesh.vertices.len());
         assert!(figure.skin.iter().all(|skin| skin.weights.iter().map(|&w| u32::from(w)).sum::<u32>() == 255 && skin.joints.iter().all(|&joint| usize::from(joint) < rig.joints.len())));
         let posed = |clip: Option<&str>| posed_by(&rig, &figure, clip);

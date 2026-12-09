@@ -33,22 +33,22 @@ const ZOMBIE_SKIN = 0x9db08a
 const ZOMBIE_DIRT = 0xa89e8a
 
 /**
- * What a person wears (`tools/character/characters.py`, CHARACTER-LOOKS.md): a soldier's uniform with
- * their colour on the patches, a civilian's own clothes, a police officer's uniform or an ambulance
- * medic's.
+ * What a person wears over the crash-test dummy they are (`tools/character/dummy.py`, CHARACTER-LOOKS.md):
+ * a soldier's helmet and vest with their colour on the bands, a civilian's own top, a police officer's
+ * cap and hi-vis vest or an ambulance medic's vest.
  */
 export type Look = 'soldier' | 'civilian' | 'officer' | 'medic'
 /** The model's bodies for each look: a person wears the one picked by their id. */
 const BODIES_OF: Record<Look, readonly string[]> = {
-  soldier: ['body_soldier_m', 'body_soldier_f'],
-  officer: ['body_officer_m', 'body_officer_f'],
-  medic: ['body_medic_m', 'body_medic_f'],
-  civilian: ['body_civilian_man', 'body_civilian_sleeves', 'body_civilian_suit', 'body_civilian_woman', 'body_civilian_casual', 'body_civilian_dress', 'body_civilian_tanktop'],
+  soldier: ['body_soldier'],
+  officer: ['body_officer'],
+  medic: ['body_medic'],
+  civilian: ['body_civilian_tee', 'body_civilian_jacket', 'body_civilian_shirt', 'body_civilian_vest', 'body_civilian_beanie', 'body_civilian_cap'],
 }
 /** The colours a civilian's top comes in, picked by id: muted, as people dress. */
 const CIVILIAN_TOPS = [0x2f4a6d, 0x8c2f2f, 0xc29a3a, 0x5d6066, 0x3d5a3d, 0xb8a888, 0x2b2c30, 0x7a9cc0, 0x6b4a6e, 0xa0522d, 0xd8d4c8, 0x1f5f6b]
-/** Skin tones, picked by id. */
-const SKIN_TONES = [0xf1c7a5, 0xe8b58f, 0xd9a47c, 0xc08660, 0x9a6844, 0x6e4a32]
+/** The shell of every person: a crash-test dummy's yellow. */
+const DUMMY_SKIN = 0xf2bf1a
 
 /** What a person of entity kind `kind` wears: a soldier's uniform unless they are a civilian, a police officer or a medic. */
 export function lookOf(kind: number | undefined): Look {
@@ -67,7 +67,7 @@ const ZOMBIE_CLAW_TIME = 0.7
 /** How long a zombie takes to climb out of its grave, seconds: the server's `ZOMBIE_RISE_TICKS`. */
 const ZOMBIE_RISE_TIME = ZOMBIE_RISE_TICKS / TICK_RATE
 /** The ground speed at which a zombie's shambling feet stop sliding, m/s: the library's shamble, measured by the build (`SPEED zombie_walk`). */
-const ZOMBIE_WALK_SPEED = 0.86
+const ZOMBIE_WALK_SPEED = 0.99
 
 type Direction = 'fwd' | 'back' | 'left' | 'right'
 const DIRECTIONS: Direction[] = ['fwd', 'back', 'left', 'right']
@@ -220,18 +220,19 @@ const AIM_LAG = 0.05
  * Clips baked by `tools/character/build_character.py`, with the ground speed (m/s) at which their
  * feet stop sliding. Every stance has the same set under its own prefix. The speeds follow from each
  * clip's stride and length: `walk_fwd` (a jog), `run_fwd` (a sprint) and `crouch_fwd` are the
- * animation library's, measured by the build (`SPEED ...`); the others are the procedural clips'
- * strides scaled to the packs' shorter legs (`legs x0.85`).
+ * animation library's, and the build measures the others (`SPEED ...`) by how far a foot goes from
+ * coming down to lifting. A sidestep is short, so going fast to the side the legs turn and step
+ * forward instead (`legTurn`).
  */
 const SPEED_OF: Record<string, number> = {
-  walk_fwd: 4.39,
-  walk_back: 3.2,
-  walk_left: 2.6,
-  walk_right: 2.6,
-  run_fwd: 6.77,
-  run_back: 5.4,
-  run_left: 4.9,
-  run_right: 4.9,
+  walk_fwd: 5.03,
+  walk_back: 3.31,
+  walk_left: 1.8,
+  walk_right: 1.8,
+  run_fwd: 7.74,
+  run_back: 5.66,
+  run_left: 3.48,
+  run_right: 3.48,
   // Ground covered by one cycle of the arms, not by the feet: a ski just slides.
   ski_stride: 4.2,
   ski_pole: 9,
@@ -240,11 +241,13 @@ const SPEED_OF: Record<string, number> = {
   ski_pole_hard: 7,
   armed_skate: 3,
   armed_climb: 1.5,
-  // A deep sneak, played three times over at crouching speed (2 m/s).
-  crouch_fwd: 0.62,
-  crouch_back: 1.5,
-  crouch_left: 1.3,
-  crouch_right: 1.3,
+  // A deep sneak, played about three times over at crouching speed (2 m/s). The crouch's own steps
+  // back and to the side are shuffles of 0.15 m (the build measures 0.57 and 0.51 m/s): played slower
+  // than their feet, which slide, rather than thirteen steps a second.
+  crouch_fwd: 0.7,
+  crouch_back: 1.71,
+  crouch_left: 1.49,
+  crouch_right: 1.49,
   // The knees push off about 0.4 m/s worth (the build script prints it), but lying flat the slide
   // hardly shows and a crawl cycling that fast looks frantic: this keeps a steady pull at prone speed.
   crawl_fwd: 0.7,
@@ -320,7 +323,7 @@ const STILL_SPEED = 0.3
 const SWIM_STILL = 0.3
 const SWIM_FULL = 1.2
 /** Water covered by one stroke of `swim_fwd` (the animation library's front crawl, `STROKE swim_fwd` from the build) and `dive_fwd`, metres, and the slowest the strokes go, m/s. */
-const SWIM_STROKE = 2.38
+const SWIM_STROKE = 2.72
 const SWIM_PACE = 0.6
 /** The steepest a diver's body tips towards where it swims, radians, and how fast it gets there, per second. */
 const DIVE_TILT_MAX = 1.1
@@ -334,10 +337,11 @@ const CROUCH_RATE = 10
 const LIE_RATE = 5
 /**
  * How far back the model is drawn lying down, metres: the crawl clips lie face down from the feet at the
- * model's origin, with the hips 0.8 m ahead of them. Moved back by this, the hips are over the capsule's
- * centre and the head at the front, where the lying hurtbox and the eye (`PRONE_EYE_AHEAD`) have them.
+ * model's origin, with the hips 0.875 m ahead of them (`crawl_idle`). Moved back by this, the
+ * hips are over the capsule's centre and the head at the front, where the lying hurtbox and the eye
+ * (`PRONE_EYE_AHEAD`) have them.
  */
-const LIE_BACK = 0.8
+const LIE_BACK = 0.875
 const SLIDE_RATE = 14
 /** Torso lean for aiming: how much of the camera pitch the chest and spine take. */
 const AIM_CHEST = 0.4
@@ -356,6 +360,32 @@ const FALL_RATE = 4
 const TWIST_LIMIT = 1.0
 const TWIST_SETTLED = 0.08
 const TWIST_SPINE = 0.4
+/**
+ * Going fast to the side, the legs turn to where they go and step in the forward clips, the waist and
+ * chest twisting back to the look: a sidestep covers half a metre a step, so at walking speed it would
+ * take seven a second. They turn all the way, up to a quarter turn, as a blend of a sidestep and a
+ * forward stride four times its length slides whatever pace it goes at. They come round from
+ * `LEG_TURN_FROM` m/s to all of it at `LEG_TURN_FULL` m/s, so an aimed rifle's strafe (2.4 m/s) is
+ * still a sidestep.
+ */
+const LEG_TURN_MAX = Math.PI / 2
+const LEG_TURN_FROM = 2.6
+const LEG_TURN_FULL = 3.4
+/** Going this far back from the look, radians, the legs turn instead to backpedal straight along it, all the way by the second. */
+const BACKPEDAL_FROM = 1.75
+const BACKPEDAL_FULL = 2.2
+
+/** How far the legs turn to the right of the look, radians, going `forward` and `right` of it (m/s). */
+export function legTurn(forward: number, right: number): number {
+  const speed = Math.hypot(forward, right)
+  if (speed < 1e-3) return 0
+  const way = Math.atan2(right, forward)
+  const clamp = (angle: number) => Math.max(-LEG_TURN_MAX, Math.min(LEG_TURN_MAX, angle))
+  // Facing towards it, or with their back to it.
+  const ahead = clamp(way)
+  const back = clamp(wrap(way - Math.PI))
+  return (ahead + (back - ahead) * smoothstep(BACKPEDAL_FROM, BACKPEDAL_FULL, Math.abs(way))) * smoothstep(LEG_TURN_FROM, LEG_TURN_FULL, speed)
+}
 /** How far a skier's body takes the gun off the way the skis go, rad; past it the legs turn too. */
 const SKI_TWIST = 1.2
 const TURN_RATE = 9
@@ -399,10 +429,10 @@ const KICK_MIN = 3
 const KICK_MAX = 14
 /**
  * Height of the head's middle above the model's origin in the `sit` clip, as the build script prints
- * it (`HEAD sit`, plus the 0.1 m from the head bone to the head's middle). A seated player is placed
- * so their head lands on the seat's head point.
+ * it (`HEAD sit`, plus the 0.1 m from the head bone to the middle of the dummy's head). A seated player
+ * is placed so their head lands on the seat's head point.
  */
-export const SIT_HEAD = 1.25
+export const SIT_HEAD = 1.167
 /** Where in the climb out of a car (`car_out`, 0..1) the body moves from over the seat to over the door's spot: between these. */
 const STEP_ACROSS = [0.1, 0.8] as const
 
@@ -413,9 +443,9 @@ export interface DoorStep {
   spot: Vector3
 }
 /** How far behind the model's origin the head is in the `sit` clip, metres: the seat's head point is moved forward by it. */
-const SIT_HEAD_BACK = 0.057
-/** Height of the head's middle above the model's origin standing (`HEAD idle` from the build, plus 0.1 m). */
-const STAND_HEAD = 1.57
+const SIT_HEAD_BACK = 0.008
+/** Height of the head's middle above the model's origin standing (`HEAD idle` from the build, plus the 0.1 m from the head's joint to its middle). */
+const STAND_HEAD = 1.54
 /** How far a seated body turns at the waist and chest towards where it aims, either way, radians. */
 const SIT_TWIST = 1.7
 /** Of that turn, the share the spine takes; the chest takes the rest. */
@@ -583,7 +613,8 @@ const WOUND_BONES: [string, string | null][] = [
     [`shin_${side}`, `foot_${side}`],
   ]),
 ]
-const HEAD_LENGTH = 0.21
+/** How far the head runs along its bone, metres: to the top of the dummy's head. */
+const HEAD_LENGTH = 0.225
 
 /**
  * The parts of a ragdoll (`crates/sim/src/ragdoll.rs`, in its order), each as the bones its segment
@@ -701,6 +732,11 @@ export class Character implements FarFigure {
   private readonly chest: Node | null
   private readonly spine: Node | null
   private readonly hips: Node | null
+  /** The pelvis, between the hips and the spine, and its turn and the hips' together at rest. */
+  private readonly pelvis: Node | null
+  private readonly restTrunk = new Quaternion()
+  /** How far the overlays are in, 0 to 1: the aim and a reload together. */
+  private overlaid = 0
   private readonly neck: Node | null
   /** Forearms and shins, in `LIMB_*` bit order, for hit reactions. */
   private readonly lowerLimbs: (Node | null)[]
@@ -914,7 +950,7 @@ export class Character implements FarFigure {
     this.color = colorFor(id)
     this.outfit = litMaterial({ vertexColors: true, color: this.color, name: 'outfit', ...FIGURE })
     this.kit = litMaterial({ vertexColors: true, color: 0xffffff, name: 'gear', ...FIGURE })
-    this.skin = litMaterial({ vertexColors: true, color: SKIN_TONES[pick(id, 3, SKIN_TONES.length)]!, name: 'skin', ...FIGURE })
+    this.skin = litMaterial({ vertexColors: true, color: DUMMY_SKIN, name: 'skin', ...FIGURE })
     const own: Record<string, Material> = { outfit: this.outfit, gear: this.kit, skin: this.skin }
     this.object.traverse((node) => {
       if (node instanceof Mesh && own[node.material.name]) node.material = own[node.material.name]!
@@ -939,6 +975,8 @@ export class Character implements FarFigure {
     this.chest = this.object.getObjectByName('chest') ?? null
     this.spine = this.object.getObjectByName('spine') ?? null
     this.hips = this.object.getObjectByName('hips') ?? null
+    this.pelvis = this.object.getObjectByName('pelvis') ?? null
+    if (this.hips && this.pelvis) this.restTrunk.copy(this.hips.quaternion).multiply(this.pelvis.quaternion)
     this.neck = this.object.getObjectByName('neck') ?? null
     this.lowerLimbs = ['forearm_L', 'forearm_R', 'shin_L', 'shin_R'].map((name) => this.object.getObjectByName(name) ?? null)
     this.random = seeded(id + 1)
@@ -1099,7 +1137,7 @@ export class Character implements FarFigure {
     const top = this.undead ? ZOMBIE_RAGS : this.worn === 'soldier' ? this.color : this.worn === 'civilian' ? CIVILIAN_TOPS[pick(this.id, 4, CIVILIAN_TOPS.length)]! : 0xffffff
     this.outfit.color.setHex(top)
     this.kit.color.setHex(this.undead ? ZOMBIE_DIRT : 0xffffff)
-    this.skin.color.setHex(this.undead ? ZOMBIE_SKIN : SKIN_TONES[pick(this.id, 3, SKIN_TONES.length)]!)
+    this.skin.color.setHex(this.undead ? ZOMBIE_SKIN : DUMMY_SKIN)
     for (const material of [this.outfit, this.kit, this.skin]) material.needsUpdate()
   }
 
@@ -1170,12 +1208,17 @@ export class Character implements FarFigure {
     this.wasGrounded = grounded
 
     // Where the legs face: standing still they stay put while the look turns, until it has turned too
-    // far; otherwise they face where it looks.
+    // far; otherwise they face where it looks, or on their feet going fast to the side, towards where
+    // they go (`legTurn`). The game's yaw 0 faces -Z, and a turn to the right lowers it.
     const speedNow = Math.hypot(vx, vz)
     // Over the ball the golfer stands square to where they aim, the target on their left.
     const free = speedNow > STILL_SPEED || !grounded || prone || this.lie > 0.3 || this.down || sliding || crouching || this.golf > 0.01
-    let body = this.bodyYaw ?? yaw
-    const gap = wrap(yaw - body)
+    const onFeet = grounded && !prone && !crouching && !sliding && !swimming && !this.onSkis && !this.down && this.golf <= 0.01
+    const ySin = Math.sin(yaw)
+    const yCos = Math.cos(yaw)
+    const legs = onFeet ? wrap(yaw - legTurn(-(vx * ySin + vz * yCos), vx * yCos - vz * ySin)) : yaw
+    let body = this.bodyYaw ?? legs
+    const gap = wrap(legs - body)
     if (this.rising || this.graveTime >= 0) this.turning = false
     else if (free || Math.abs(gap) > TWIST_LIMIT) this.turning = true
     else if (Math.abs(gap) < TWIST_SETTLED) this.turning = false
@@ -1349,6 +1392,7 @@ export class Character implements FarFigure {
     this.overlay(dry * (1 - this.lie) * (1 - Math.max(this.fall, this.hang)) * (1 - this.golf) * (1 - this.ski) * settled, dt)
 
     this.animator.update(dt)
+    this.squareTrunk()
     const near = this.nearCamera()
     this.smooth(near, dt)
     this.head?.scale.setScalar(this.headless ? 0.001 : 1)
@@ -1452,6 +1496,19 @@ export class Character implements FarFigure {
     action.weight = 0
   }
 
+  /**
+   * The overlays hold the upper body from the pelvis up, posed in the build over the hips at rest. The
+   * legs' clips turn the hips their own way (a crouch leans them forward 17 degrees, a walk sways them,
+   * the rifle's idle stands bladed), which would carry the gun off where it aims; so as far as an
+   * overlay is in, the pelvis is turned to stand over the hips' rest again, whatever the hips do.
+   */
+  private squareTrunk() {
+    const { hips, pelvis } = this
+    if (!hips || !pelvis || this.overlaid <= 0) return
+    const square = SCRATCH.turn.copy(hips.quaternion).invert().multiply(this.restTrunk)
+    pelvis.quaternion.slerp(square, this.overlaid)
+  }
+
   /** Lets go of everything the runtime layer holds: something else has the bones, or it is not drawn. */
   private unlayer() {
     this.inertia.forget()
@@ -1482,14 +1539,20 @@ export class Character implements FarFigure {
     this.feet.fit(this.object, ground, wanted, SCRATCH.forward.set(-Math.sin(facing), 0, -Math.cos(facing)), dt)
   }
 
-  /** Lays the left hand on what the right holds (`Grip`), as much as the clips holding it in both hands count. */
+  /**
+   * Lays the left hand on what the right holds (`Grip`), as much as the clips holding it in both hands
+   * count and, for a gun, as far as it is up.
+   */
   private holdGrip() {
     const grip = this.gripBones.get(this.stance)
     if (!grip || this.lostLimbs & (LIMB_ARM_L | LIMB_ARM_R) || !this.object.visible) return
     let weight = 0
     for (const name of this.gripClips.get(this.stance)!) weight += this.weights.get(name) ?? 0
+    // A gun not aimed is carried in the right hand alone (the build's `ONE_HANDED`): the left comes onto
+    // it as the gun comes up, there by the time it is held ready in first person.
+    const up = AIM_CLIP[this.stance] ? Math.min(1, this.raised / FIRST_PERSON_READY) : 1
     // Through a reload the left hand leaves the gun, as the overlay has it.
-    this.grip.hold(grip, Math.min(1, weight) * (1 - this.reloadShown))
+    this.grip.hold(grip, Math.min(1, weight) * up * (1 - this.reloadShown))
   }
 
   /**
@@ -1523,6 +1586,7 @@ export class Character implements FarFigure {
       action.weight = weight
       action.enabled = weight > 0.0005
     }
+    this.overlaid = Math.min(1, this.raised * able * (1 - this.reloadShown) + this.reloadShown)
     this.showMags()
   }
 

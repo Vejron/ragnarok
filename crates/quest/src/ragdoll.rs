@@ -26,7 +26,7 @@ const SPIN_PER_SPEED: f32 = 0.45;
 /// The head's part (`PARTS` in the sim's ragdoll).
 const HEAD: usize = 2;
 /// How far the head's part runs along the head's joint, metres: the rig has no bone past it.
-const HEAD_LENGTH: f32 = 0.21;
+const HEAD_LENGTH: f32 = 0.225;
 
 /// Each part of a ragdoll, in the sim's order, as the joints its segment runs between: the head's
 /// second end is `HEAD_LENGTH` along its own joint.

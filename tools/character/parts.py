@@ -38,10 +38,42 @@ MAT_OUTFIT, MAT_GEAR, MAT_SKIN = 0, 1, 2
 SHARP = math.radians(60)
 
 
+# The face attribute naming the flat faces of a rounded part (`Builder.flat`).
+FLAT = "flat"
+
+
 def sharpen(mesh):
     """Marks `mesh`'s edges sharp where its faces turn more than `SHARP`, so the export splits
-    vertices only there."""
+    vertices only there, and keeps the flat faces of rounded parts flat (`harden`)."""
     mesh.set_sharp_from_angle(angle=SHARP)
+    if FLAT in mesh.attributes:
+        harden(mesh)
+
+
+def harden(mesh):
+    """Shades the flat faces (`Builder.flat`) of a rounded part flat, and the rounds between them
+    softly into them: a flat face's corners take its own normal, and a round's corners that it shares
+    take the flat face's, so the round turns smoothly from one flat face to the next while the flat
+    faces stay evenly lit. Flat faces turned more than `SHARP` from the round (a cap) are not its."""
+    flat = mesh.attributes[FLAT].data
+    polys = mesh.polygons
+    hard_at = {}
+    for p in polys:
+        if flat[p.index].value:
+            for v in p.vertices:
+                hard_at.setdefault(v, []).append(p.normal)
+    corner = mesh.corner_normals
+    normals = []
+    for p in polys:
+        for li in p.loop_indices:
+            v = mesh.loops[li].vertex_index
+            if flat[p.index].value:
+                n = p.normal
+            else:
+                near = [h for h in hard_at.get(v, []) if h.dot(p.normal) > math.cos(SHARP)]
+                n = sum(near, Vector()).normalized() if near else corner[li].vector
+            normals.append(tuple(n))
+    mesh.normals_split_custom_set(normals)
 
 
 class Builder:
@@ -53,6 +85,17 @@ class Builder:
         self.deform = self.bm.verts.layers.deform.verify()
         self.colors = self.bm.loops.layers.float_color.new("Color")
         self.groups = groups
+        self.flats = None
+
+    def rounded(self):
+        """Readies the mesh for rounded parts (`flat`), before any face is made: adding the layer later
+        would lose the faces made before it."""
+        if self.flats is None:
+            self.flats = self.bm.faces.layers.int.new(FLAT)
+
+    def flat(self, face):
+        """Marks `face` as a flat face of a rounded part: shaded flat, its rounds softly into it (`harden`)."""
+        face[self.flats] = 1
 
     def weld(self, dist=0.0015):
         """Merges vertices closer than `dist` metres that are bound to the same bone, so parts that meet

@@ -442,8 +442,9 @@ pub const KNOCKDOWN_MAX_TICKS: u8 = 150;
 /// Ticks getting up off the ground takes once a knockdown is over (the `getup_back` and
 /// `getup_front` clips): a mind that drives a soldier keeps them where they are meanwhile.
 pub const GETUP_TICKS: u32 = 66;
-/// A round that hits above this height over the capsule centre hit the head.
-pub const HEAD_ZONE_Y: f32 = 0.45;
+/// A round that hits above this height over the capsule centre hit the head: above the dummy's neck,
+/// 1.42 m over its feet.
+pub const HEAD_ZONE_Y: f32 = 0.57;
 /// Body-part health. A soldier's torso has `PLAYER_MAX_HP`, its head `HEAD_HP` and each limb `LIMB_HP`.
 /// Only the torso or the head running out kills; a limb that runs out comes off, and what the round had
 /// left over is lost. A sniper round to the head kills, as do three revolver rounds or seven AK5 rounds.
@@ -454,11 +455,11 @@ pub const LIMB_HP: u8 = 60;
 pub const MEND_SECONDS: f32 = 60.0;
 pub const MEND_DELAY_SECONDS: f32 = 5.0;
 
-/// Limbs. A round below this height over the capsule centre hit a leg (the hips are about 0.75 m up),
-/// and one between there and the head this far or more to the side of the body's middle (the outer
-/// edge of the chest), an arm.
-pub const HIP_ZONE_Y: f32 = -0.1;
-pub const ARM_ZONE_X: f32 = 0.25;
+/// Limbs. A round below this height over the capsule centre hit a leg (below the dummy's pelvis, 0.8 m
+/// up), and one between there and the head this far or more to the side of the body's middle (past the
+/// sides of its chest), an arm.
+pub const HIP_ZONE_Y: f32 = -0.05;
+pub const ARM_ZONE_X: f32 = 0.18;
 /// How far out a round finds a soldier from the middle of their body: wider than the 0.35 m they
 /// move with, for the arms as they are drawn.
 pub const HURT_RADIUS: f32 = 0.43;

@@ -8,7 +8,7 @@ gun, and a reload is played out with its sounds, for your own soldier and for ev
 
 ## The hold
 
-The arms are posed in `tools/character/build_character.py` and retargeted onto the packs' people
+The arms are posed in `tools/character/build_character.py` and retargeted onto the dummies
 (CHARACTER-LOOKS.md).
 
 - **Hands are turned, not just placed.** Each stance in `STANCES` gives, for each hand:
@@ -27,7 +27,14 @@ The arms are posed in `tools/character/build_character.py` and retargeted onto t
 - **On the people both hands stay on the gun.** The people's shoulders are narrower than the source
   rig's, so the left wrist is solved from the people's right wrist at the source's offset between the
   hands (`grips()`), not from its own shoulder.
-- **The fingers bend at two joints.** The source curls them at one; the packs' hands bend at the palm
+- **A gun not aimed is carried in the right hand alone.** A left hand reaching round the chest to a
+  gun held low goes through it, under a vest the more. So the rifle's, the pistol's and the
+  launcher's clips take their left arm from the empty-handed twin (`ONE_HANDED`, `free_left_arm`),
+  swinging as it walks and runs, and the aim overlays bring it back onto the gun. The grips the client
+  lays the left hand on (`GRIPS`) are measured before the swap, from the idles still holding the gun
+  in both hands: measured after it, the rifle's grip was where an empty left hand hangs at the hip,
+  and an aimed rifle was held in one hand. The crawls keep both hands, and so does a grenade held low.
+- **The fingers bend at two joints.** The source curls them at one; the dummies' hands bend at the palm
   and again at the fingers. `Retarget(split=CURL_SPLIT)` shares the curl between the two, and the
   thumb's likewise, so the hand closes into a fist instead of a paddle.
 
@@ -54,16 +61,26 @@ loose copy bound to the left hand (`mag_<name>`), for the reload. The rifles sha
 
 ## Clips laid over the legs
 
-Two kinds of clip move only the upper body. The build strips every other track from them
-(`OVERLAYS`):
+Two kinds of clip move only the upper body, the pelvis up (`UPPER_BODY`, `OVERLAYS`):
 
 - `aim`, `pistol_aim` and `shoulder_aim`: the item up at the eye.
 - `reload`, `reload_shell` and `pistol_reload`: the reloads.
+
+The build strips every other track from them, and strips them again from the exported model, since
+Blender writes every bone's tracks into every clip (`gltf_prune.prune(only=...)`). Left in, an
+overlay's standing legs held a walk's legs nearly still, and an aimed walk shuffled in short quick
+steps.
 
 The animator lays them over whatever the legs are doing. An action whose `layer` is `'over'` is not
 summed with the others. Once the others are blended, it takes the bones it has tracks for its
 weight's share of the way to its own pose. So a soldier walks, crouches or strafes with the gun up,
 or reloads on the run.
+
+The overlays were posed over the hips at rest, but the legs' clips turn the hips their own way: the
+rifle's idle stands bladed, a walk sways, a crouch leans 17° forward. On those hips the aimed rifle
+pointed 10° up and to the side standing and 13° down crouched. So as far as an overlay is in, the
+client turns the pelvis to stand over the hips' rest again (`squareTrunk`), and the aimed gun points
+the same way whatever the legs do.
 
 ## Aiming
 
@@ -157,6 +174,8 @@ The Carl Gustaf is not reloaded: its rounds are a stack.
   - every overlay is in the model;
   - aim brings the rifle up near the eye and ahead, and lowers it again;
   - the left hand stays on the grip while aimed and as it kicks;
+  - the aimed rifle's grip is out along the gun, not where a free hand hangs;
+  - an aimed walk strides out (the feet over 0.7 m apart), the overlay holding only the upper body;
   - a sniper's shot moves the muzzle back and up against a twin that does not fire, and settles
     within a quarter of a second;
   - a reload swaps the magazine and frees the left hand;

@@ -147,7 +147,7 @@ On foot the controllers are the soldier's hands (`crates/quest/src/hands.rs`).
 - `cargo run -p quest --example arms -- client/public/models/player.glb 2 /tmp/arms.joints` writes the
   arms' joints with the hands held out in front of the chest, and `cargo run --release -p vkengine
   --example shot -- --up 1.6 --pitch -30 --model
-  client/public/models/player.glb#body_soldier_m+weapon_ak5@=/tmp/arms.joints` draws them on the Mac,
+  client/public/models/player.glb#body_soldier+weapon_ak5@=/tmp/arms.joints` draws them on the Mac,
   to look at a hold without a headset.
 
 Not there yet: a grenade is thrown and a rocket launched along
@@ -746,7 +746,7 @@ pushes beside the world.
 - **Which model a kind is** is a table in `crates/quest/src/models.rs`, as the browser's `kinds/` is
   for it. A soldier's file holds every outfit and weapon, so a kind names the one node it wears.
 - `cargo run --release -p vkengine --example shot -- --model client/public/models/volvo_240.glb
-  --model client/public/models/player.glb#body_soldier_m` stands models in front of the eyes on the
+  --model client/public/models/player.glb#body_soldier` stands models in front of the eyes on the
   Mac.
 
 - **Someone on foot is a figure posed by the soldier's skeleton.** `vkengine::rig` holds the 39 joints
@@ -765,7 +765,7 @@ pushes beside the world.
   rates, so a change crossfades. `others::shown` gives each entity's speed over the ground between
   the two snapshots for it.
 - `cargo run --release -p vkengine --example shot -- --model
-  client/public/models/player.glb#body_soldier_m+weapon_ak5@run_fwd:0.2` poses a figure by a clip on
+  client/public/models/player.glb#body_soldier+weapon_ak5@run_fwd:0.2` poses a figure by a clip on
   the Mac, and `cargo run --release -p client-core --example walker -- worlds/umea 127.0.0.1:8798
   300,-528` joins a dev server as a soldier who walks and runs up and down a line, to have someone to
   look at.

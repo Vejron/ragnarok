@@ -100,8 +100,12 @@ const JUMP_AIR: usize = 19;
 const SLIDE: usize = 20;
 
 /// The ground speed at which each of `HELD`'s feet stop sliding, m/s (`SPEED_OF` in the browser); 0
-/// for a clip that is not a stride.
-const PACES: [f32; 21] = [0.0, 4.39, 3.2, 2.6, 2.6, 6.77, 5.4, 4.9, 4.9, 0.0, 0.62, 1.5, 1.3, 1.3, 0.0, 0.7, 0.7, 0.7, 0.7, 0.0, 0.0];
+/// for a clip that is not a stride. The sidesteps (the build measures 1.8 m/s walking and 3.48 running)
+/// and the crouch's steps back and to the side are played slower than their feet, which slide, rather
+/// than seven steps a second and more. The browser turns the legs to run forward when going fast to
+/// the side, the waist twisting back to the look (`legTurn`); a figure here has no twist, so it faces
+/// where its legs do, and sidesteps.
+const PACES: [f32; 21] = [0.0, 5.03, 3.31, 2.97, 2.97, 7.74, 5.66, 5.6, 5.6, 0.0, 0.7, 1.71, 1.49, 1.49, 0.0, 0.7, 0.7, 0.7, 0.7, 0.0, 0.0];
 
 /// The clips that are the same whatever is held.
 const BARE: [&str; 8] = ["freefall", "chute", "swim_tread", "swim_fwd", "dive_idle", "dive_fwd", "zombie_idle", "zombie_walk"];
@@ -140,13 +144,13 @@ const STEP_PER_TURN: f32 = 0.35;
 const SWIM_STILL: f32 = 0.3;
 const SWIM_FULL: f32 = 1.2;
 /// The water one stroke covers, metres, and the slowest the arms go, m/s.
-const SWIM_STROKE: f32 = 2.38;
+const SWIM_STROKE: f32 = 2.72;
 const SWIM_PACE: f32 = 0.6;
 /// The ground one shamble of a zombie covers in a second of its clip, m/s.
-const ZOMBIE_WALK_SPEED: f32 = 0.86;
+const ZOMBIE_WALK_SPEED: f32 = 0.99;
 /// How far back the model is drawn lying down, metres: the crawl clips lie face down from the feet at
 /// the model's origin, with the hips this far ahead of them.
-const LIE_BACK: f32 = 0.8;
+const LIE_BACK: f32 = 0.875;
 /// The clips of getting up off the back and off the belly, and how long it takes, seconds.
 const GETUP: [&str; 2] = ["getup_back", "getup_front"];
 const GETUP_TIME: f32 = GETUP_TICKS as f32 / TICK_RATE as f32;

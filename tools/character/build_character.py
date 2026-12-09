@@ -8,8 +8,8 @@ Builds the player character and exports it to client/public/models/player.glb.
 It runs in three stages (CHARACTER-LOOKS.md in docs/ has the whole pipeline):
   1. The source rig: the game's own 27 bone rig, its clips posed in code below, one baked action per
      movement clip per stance. Its body (`bodies.py`) is not exported; it settles the lying clips.
-  2. The people (`characters.py`): Quaternius' Animated Men and Women, recoloured into the looks and
-     bound to one skeleton named as the game names its bones.
+  2. The people (`dummy.py`): crash-test dummies with a person's proportions, each in what says who
+     it is, built onto one skeleton named as the game names its bones.
   3. The clips onto the people (`retarget.py`): every source clip, and in place of some of them the
      hand-keyed clips of Quaternius' Universal Animation Library (`library.py`, `FROM_LIBRARY`). The
      weapons are moved onto the people's right hand. Only the people, their skeleton and the weapons
@@ -19,8 +19,9 @@ Conventions (of the source rig and its clips; the people's skeleton has no toes,
 clips in `FROM_LIBRARY` are the library's, the source's of that name giving only the held upper body)
   * Blender: Z up, the character faces -Y, its right hand side is -X. The glTF exporter turns that into
     Y up, facing +Z (the renderer spins it by PI so it faces the game's -Z).
-  * Origin is at the feet. Height is about 1.72 m, matching the 1.7 m capsule.
-  * Looks: thirteen bodies, `body_<name>` for each row of `characters.BODIES`, all on the one skeleton;
+  * Origin is at the feet. The source rig is about 1.75 m tall; the people stand 1.70 m, matching the
+    1.7 m capsule.
+  * Looks: nine bodies, `body_<name>` for each row of `dummy.BODIES`, all on the one skeleton;
     the client shows one.
   * Three materials, so up to three draw calls per player: `outfit` (vertex colours are shades of white,
     tinted per character at runtime: a soldier's patches, a civilian's top), `gear` (vertex colours are
@@ -40,7 +41,8 @@ clips in `FROM_LIBRARY` are the library's, the source's of that name giving only
     belly down about `FALL_PIVOT`), chute (hanging under the canopy), and getup_back and getup_front
     (up off the ground after a knockdown, through a squat). The crawl is an army
     crawl lying face down along -Y, resting on the ground at the origin's height. `sit` is a seat in a
-    vehicle: hips dropped by `SIT_DROP`, thighs level and shins down, so the head ends up `SIT_HEAD`
+    vehicle: hips dropped by `SIT_DROP`, knees up and shins slanting forward to feet flat on a car's floor
+    (`SIT_FEET_LIFT`, `SIT_FEET_AHEAD`; our own pose, not the library's chair), so the head ends up `SIT_HEAD`
     above the origin (the client places a seated player by it). `car_out` and `car_out_r` (per stance,
     played once over `CAR_OUT_FRAMES`) get out of a car's front seat to the soldier's left and right: from
     `sit`, swivel towards the door, the outer leg out to the ground, duck under a roof line `CAR_ROOF` over
@@ -76,8 +78,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 import bodies  # noqa: E402
-import characters  # noqa: E402
 import library  # noqa: E402
+import dummy  # noqa: E402
 import retarget  # noqa: E402
 from parts import MAT_GEAR, MAT_OUTFIT, MAT_SKIN, Builder, grey, sharpen, srgb  # noqa: E402
 
@@ -672,8 +674,8 @@ def make_object(name, builder, armature=None, groups=None):
     return obj, mesh_
 
 
-# The source rig's body: only for settling the lying clips on the ground. The game draws the packs'
-# people (`characters.py`), onto which every clip is retargeted at the end.
+# The source rig's body: only for settling the lying clips on the ground. The game draws the dummies
+# (`dummy.py`), onto which every clip is retargeted at the end.
 look_objects = []
 for look in ("soldier",):
     start_mesh()
@@ -819,7 +821,7 @@ def key_frame(frame):
             pb.keyframe_insert("location", frame=frame, group=n)
 
 
-# Every clip baked on the source rig, by name: these are retargeted onto the packs' people.
+# Every clip baked on the source rig, by name: these are retargeted onto the dummies.
 BAKED = set()
 
 
@@ -837,6 +839,24 @@ def bake(name, frames, pose_fn, loop=True):
         key_frame(f)
 
 
+def step_sweep(p):
+    """Where a leg is in its step at phase `p` (radians), 1 to -1: from 1 where its foot comes down (the
+    cosine of `p` turning negative) to -1 where it lifts, evenly, then back through the air easing in
+    and out. Swung as a sine, a planted foot went fastest under the hips and nearly stopped at the ends
+    of its step, so at any one ground speed it slid about 10 cm to and fro while down."""
+    p = (p - math.pi / 2) % TAU
+    if p < math.pi:
+        return 1.0 - 2.0 * p / math.pi
+    return -math.cos(p - math.pi)
+
+
+def even_angle(centre, reach, u):
+    """The thigh's angle, radians, where the foot below it is `u` (-1 to 1) of the way through a step
+    of `reach` either side of `centre`: evenly along the ground rather than evenly in the angle."""
+    a, b = math.sin(centre - reach), math.sin(centre + reach)
+    return math.asin(a + (b - a) * (u + 1.0) / 2.0)
+
+
 def gait(direction, amp, lat_amp, knee, lean, bob, cycle_sway):
     """Walk/run cycle travelling along `direction` = (right, forward) in the body frame."""
     dr, df = direction
@@ -846,12 +866,13 @@ def gait(direction, amp, lat_amp, knee, lean, bob, cycle_sway):
         for side, offset in (("L", 0.0), ("R", math.pi)):
             p = phi + offset
             s = math.sin(p)
+            u = step_sweep(p)
             lift = max(0.0, math.cos(p))
             # Foot swings along the travel direction, so a strafe steps sideways with the same cycle.
-            thigh_x = -amp * s * df + 0.05
+            thigh_x = even_angle(0.05, -amp * df, u)
             # A constant spread keeps a sidestep from crossing the legs over each other.
             spread = (0.06 + 0.3 * abs(dr)) * (-1.0 if side == "L" else 1.0)
-            thigh_y = lat_amp * s * dr + spread
+            thigh_y = even_angle(spread, lat_amp * dr, u)
             shin_x = knee * lift ** 1.2 + 0.08
             pose_rot(f"thigh_{side}", thigh_x, thigh_y, 0)
             pose_rot(f"shin_{side}", shin_x, 0, 0)
@@ -1264,23 +1285,33 @@ def slide(t):
     pose_rot("foot_L", 0.5, 0, 0)
 
 
-# Sitting: the hips come down this far, thighs level and shins reaching forward.
+# Sitting: the hips come down this far, metres, onto the seat.
 SIT_DROP = 0.42
+# Where a sitting body's feet rest, as in a car: the soles this far over the ground it would stand on,
+# metres, and the ankles this far ahead of the hips. Seated, the soles come 0.93 m under the head's
+# middle, over the floor of every car but the lowest (a period saloon's is 0.97 to 1.01 m under its
+# seats' head points), with the knees up and the shins slanting forward under the dash.
+SIT_FEET_LIFT = 0.24
+SIT_FEET_AHEAD = 0.6
+# How far a sitting body leans back from upright at the hips, radians (a forward lean is positive).
+SIT_PITCH = -0.05
 
 
 def sit(t):
     """In a vehicle seat: upright, thighs forward, the item still in hand, breathing."""
     breath = math.sin(TAU * t)
     pose_loc("hips", (0, 0, -SIT_DROP))
-    pose_rot("hips", -0.05, 0, 0)
+    pose_rot("hips", SIT_PITCH, 0, 0)
     pose_rot("spine", 0.03, 0, 0)
     pose_rot("chest", 0.02 + 0.015 * breath, 0, 0)
     pose_rot("head", -0.02 - 0.01 * breath, 0, 0)
-    # The shins reach forward under a dashboard rather than straight down, so the feet stay in the car.
+    # The knees come up and the shins reach forward under a dashboard rather than straight down, so the
+    # feet stay in the car, flat on its floor.
+    thigh, shin, foot = planted(-SIT_DROP, SIT_PITCH, SIT_FEET_AHEAD, SIT_FEET_LIFT)
     for side in ("L", "R"):
-        pose_rot(f"thigh_{side}", -1.52, 0.1 if side == "R" else -0.1, 0)
-        pose_rot(f"shin_{side}", 0.72, 0, 0)
-        pose_rot(f"foot_{side}", 0.72, 0, 0)
+        pose_rot(f"thigh_{side}", thigh, 0.1 if side == "R" else -0.1, 0)
+        pose_rot(f"shin_{side}", shin, 0, 0)
+        pose_rot(f"foot_{side}", foot, 0, 0)
 
 
 # Getting out of a car's front seat through the side door (`car_out`, to the soldier's left, and
@@ -1321,10 +1352,10 @@ def leg(drop, pitch, ahead, y=0.0, out=0.0, lift=0.0):
 
 CAR_OUT_KEYS = [
     # Sat as `sit` sits.
-    car_out_key(0.0, 0.0, -SIT_DROP, -0.05, 0.03, 0.02, -0.02, 0.0, 0.0, (-1.52, -0.1, 0.0, 0.72, 0.72), (-1.52, 0.1, 0.0, 0.72, 0.72)),
+    car_out_key(0.0, 0.0, -SIT_DROP, SIT_PITCH, 0.03, 0.02, -0.02, 0.0, 0.0, leg(-SIT_DROP, SIT_PITCH, SIT_FEET_AHEAD, -0.1, lift=SIT_FEET_LIFT), leg(-SIT_DROP, SIT_PITCH, SIT_FEET_AHEAD, 0.1, lift=SIT_FEET_LIFT)),
     # Swivelling on the seat towards the door: the outer leg swings out over the sill, its foot just off the ground,
     # the chest lagging and the head turning to look out.
-    car_out_key(0.24, 0.75, -SIT_DROP, -0.02, 0.06, 0.06, 0.12, -0.25, 0.25, leg(-SIT_DROP, -0.02, 0.5, -0.1, 0.35, lift=0.06), (-1.5, 0.1, 0.0, 0.9, 0.5)),
+    car_out_key(0.24, 0.75, -SIT_DROP, -0.02, 0.06, 0.06, 0.12, -0.25, 0.25, leg(-SIT_DROP, -0.02, 0.5, -0.1, 0.35, lift=0.06), leg(-SIT_DROP, -0.02, SIT_FEET_AHEAD - 0.05, 0.1, lift=SIT_FEET_LIFT)),
     # The outer foot is down outside and the body leans out over it, ducking under the roof; the inner
     # leg follows, its foot still up on the car's floor.
     car_out_key(0.44, 1.0, -0.40, 0.4, 0.2, 0.15, 0.3, -0.15, 0.1, leg(-0.40, 0.4, 0.42, -0.05, 0.25), leg(-0.40, 0.4, 0.34, 0.05, 0.1, lift=0.14)),
@@ -2445,24 +2476,21 @@ arm_obj.animation_data.action = anim_action
 
 
 # --------------------------------------------------------------------------------------------------
-# Onto the packs' people: every clip retargeted from the source rig onto their skeleton, the guns
-# moved onto their right hand, and only they exported.
+# Onto the people, the dummies (`dummy.py`): every clip retargeted from the source rig onto their
+# skeleton, the guns moved onto their right hand, and only they exported.
 # --------------------------------------------------------------------------------------------------
-if not characters.available():
-    sys.exit(f"The character packs are not in {characters.PACKS}: see docs/CHARACTER-LOOKS.md.")
-
 # The source rig's own guns and body give their names up to the target's.
 for obj in look_objects + weapon_objects:
     obj.name = "source_" + obj.name
     obj.data.name = "source_" + obj.data.name
 
 # The target's vertex groups, one per bone in its order.
-TGROUPS = {name: i for i, name in enumerate(characters.PARENT)}
-target, people, JOINTS, skeleton = characters.build(TGROUPS)
+TGROUPS = {name: i for i, name in enumerate(dummy.PARENT)}
+target, people, JOINTS = dummy.build(TGROUPS)
 people_objects = []
 for name, builder in people.items():
     obj, me = make_object(f"body_{name}", builder, target, TGROUPS)
-    print(f"{obj.name}: {sum(len(p.vertices) - 2 for p in me.polygons)} tris")
+    print(f"{obj.name}: {sum(len(p.vertices) - 2 for p in me.polygons)} tris, {max(v.co.z for v in me.vertices):.3f} m tall")
     people_objects.append(obj)
 
 # The source rig in the target's rest pose, a T-pose: arms out level, palms down.
@@ -2493,27 +2521,35 @@ def placed(name, p):
     return place(p) + (HIPS_SHIFT if name == "hips" else Vector())
 
 
-# The packs' hands bend at the palm and again at the fingers, where the source's bend once: its curl
+# The target's hands bend at the palm and again at the fingers, where the source's bend once: its curl
 # is shared between the two, and the thumb's likewise, so the hand closes into a fist.
 CURL_SPLIT = {f"{p}_{s}": f"{c}_{s}" for s in ("L", "R") for p, c in (("palm", "fingers"), ("thumb", "thumb2"))}
 mover = retarget.Retarget(arm_obj, target, SOURCE_OF, REFERENCE, place=placed, moved=retarget_moved, split=CURL_SPLIT)
 
 
+# How much further out in front of the chest the dummy holds what it holds than the source does, metres:
+# its chest, under a vest, is that much deeper, and a gun held where the source holds it would be in it.
+GRIP_AHEAD = 0.03
+
+
 def grips():
     """Where the source's hands are, for the target's arms to be solved onto, with the elbows' sides as
-    poles: the right wrist against its shoulder, scaled to the target's arms, and the left against the
-    right wrist, not scaled, as the gun between them is not. The target's shoulders are narrower than
-    the source's, so measured from its own shoulder the left hand would miss the gun."""
+    poles: the right wrist against its shoulder, scaled to the target's arms and moved `GRIP_AHEAD` out
+    in front of the chest, and the left against the right wrist, not scaled, as the gun between them is
+    not. The target's shoulders are wider than the source's, so measured from its own shoulder the left
+    hand would miss the gun."""
     out = {}
     pbs = arm_obj.pose.bones
     wrists = {}
+    chest = (arm_obj.matrix_world @ pbs["chest"].matrix).to_3x3().normalized() @ REFERENCE["chest"].inverted()
+    ahead = chest @ Vector((0, -GRIP_AHEAD, 0))
     for side in ("R", "L"):
         shoulder = (arm_obj.matrix_world @ pbs[f"upper_arm_{side}"].matrix).to_translation()
         elbow = (arm_obj.matrix_world @ pbs[f"forearm_{side}"].matrix).to_translation()
         wrist = (arm_obj.matrix_world @ pbs[f"hand_{side}"].matrix).to_translation()
         wrists[side] = wrist
         pole = elbow - (shoulder + wrist) / 2
-        out[side] = ((wrist - shoulder) * ARM_SCALE, pole, None) if side == "R" else (wrist - wrists["R"], pole, None, "R")
+        out[side] = ((wrist - shoulder) * ARM_SCALE + ahead, pole, None) if side == "R" else (wrist - wrists["R"], pole, None, "R")
     return out
 
 
@@ -2540,11 +2576,9 @@ arm_obj.animation_data.action = None
 # (our clip, the library's, whether every stance has one, how it is fitted). How:
 # - `once`: played once through by progress (getting up), not looped;
 # - `fit`: a bone whose average place over the clip is moved onto where our own clip has it: the
-#   hips for a seat, the head for the water line. The client places those bodies by our clips' numbers.
+#   head for the water line. The client places those bodies by our clips' numbers.
 # - `upper`: the clip of ours whose upper body holds the item, where we have none of that name (a
 #   landing has the stance's idle arms);
-# - `upright`: our upper body with empty hands too, not the library's: its sitter leans its head 0.2 m
-#   forward, into a car's windscreen, from where the seat puts it (`SIT_HEAD_BACK` in the client).
 FROM_LIBRARY = [
     ("idle", "Idle_Loop", True, {}),
     ("walk_fwd", "Jog_Fwd_Loop", True, {}),
@@ -2554,7 +2588,6 @@ FROM_LIBRARY = [
     ("zombie_idle", "Zombie_Idle_Loop", False, {}),
     ("zombie_walk", "Zombie_Walk_Fwd_Loop", False, {}),
     ("jump_air", "Jump_Loop", True, {}),
-    ("sit", "Sitting_Idle_Loop", True, {"fit": "hips", "upright": True}),
     ("swim_tread", "Swim_Idle_Loop", False, {"fit": "head"}),
     ("swim_fwd", "Swim_Fwd_Loop", False, {"fit": "head"}),
     ("getup_back", "LayToIdle", False, {"once": True}),
@@ -2639,7 +2672,7 @@ for ours, theirs, stanced, how in FROM_LIBRARY:
         name = prefix + ours
         source = bpy.data.actions[prefix + how.get("upper", ours)]
         out = retarget.new_action(target, "P:" + name)
-        held = stanced and (how.get("upright", False) or not name.startswith("free_"))
+        held = stanced and not name.startswith("free_")
         for f in range(frames + 1):
             t = (f if once else f % frames) / frames
             upper = None
@@ -2674,14 +2707,14 @@ for act in source_actions:
 # The library's clips that are none of ours (a landing) keep their names.
 for act in [a for a in bpy.data.actions if a.name.startswith("P:")]:
     act.name = act.name[2:]
-# Neither the library nor the packs' own clips are exported.
+# The library's clips are not exported.
 LIBRARY.remove()
 for act in [a for a in bpy.data.actions if "|" in a.name]:
     bpy.data.actions.remove(act)
-bpy.data.objects.remove(skeleton.armature, do_unlink=True)
 
 # The overlays (GUN-HANDLING.md) keep only the upper body: the client lays them over the legs' clips,
-# bone by bone, so a track of theirs for the hips or a leg would freeze it.
+# bone by bone, so a track of theirs for the hips or a leg would hold the legs still under a walk.
+# Blender exports every bone's tracks whatever the action keys, so `export` prunes them again.
 OVERLAYS = ["aim", "pistol_aim", "shoulder_aim", "reload", "reload_shell", "pistol_reload"]
 for name in OVERLAYS:
     act = bpy.data.actions[name]
@@ -2689,13 +2722,94 @@ for name in OVERLAYS:
     for fc in [fc for fc in bag.fcurves if fc.data_path.split('"')[1] not in UPPER_BODY]:
         bag.fcurves.remove(fc)
 
+# Where the left hand holds what the right one does, per stance: a bone on the right hand that the left
+# hand lies on in the stance's idle (`grip`, `grip_pistol`, ...). The client pulls the left hand onto it
+# (ik.ts), so it stays on the gun whatever bends the arms apart: a blend, a flinch, the aim. It is
+# measured before a gun not aimed is carried in the right hand alone (below), while the idle's left hand
+# is still on the gun rather than hanging at the hip.
+GRIPS = {}
+for stance in STANCES:
+    target.animation_data.action = bpy.data.actions[STANCE_PREFIX[stance] + "idle"]
+    scene.frame_set(0)
+    bpy.context.view_layer.update()
+    right = target.pose.bones["hand_R"].matrix
+    left = target.pose.bones["hand_L"].matrix
+    GRIPS["grip" if stance == "rifle" else f"grip_{stance}"] = (stance, target.data.bones["hand_R"].matrix_local @ right.inverted() @ left)
+
+
+def grip_off(clip, stance):
+    """How far clip `clip`'s left hand strays from the stance's grip at worst, metres."""
+    act = bpy.data.actions[clip]
+    target.animation_data.action = act
+    marker = target.data.bones["hand_R"].matrix_local.inverted() @ GRIPS["grip" if stance == "rifle" else f"grip_{stance}"][1]
+    worst = 0.0
+    for f in range(int(act.frame_range[0]), int(act.frame_range[1]) + 1, 3):
+        scene.frame_set(f)
+        pbs = target.pose.bones
+        want = (pbs["hand_R"].matrix @ marker).to_translation()
+        worst = max(worst, (pbs["hand_L"].matrix.to_translation() - want).length)
+    return worst
+
+
+for stance in STANCES:
+    prefix = STANCE_PREFIX[stance]
+    offs = []
+    for act in bpy.data.actions:
+        base = act.name[len(prefix):] if prefix else act.name
+        if act.name.startswith(prefix) and not any(act.name.startswith(p) for p in STANCE_PREFIX.values() if p and p != prefix) and f"free_{base}" in bpy.data.actions:
+            offs.append((grip_off(act.name, stance), act.name))
+    print(f"GRIP {stance}: " + ", ".join(f"{name} {off * 100:.0f} cm" for off, name in sorted(offs, reverse=True) if off > 0.03))
+target.animation_data.action = None
+
+
+# A gun not aimed is carried in the right hand alone, and the left arm moves as an empty-handed one
+# does: a left hand reaching round the chest to a gun held low goes through it, under a vest the
+# more. Brought up to aim (the overlays), the left hand is on the gun again, and the client lays it on
+# the gun's grip as far as the gun is up. The crawls keep both hands, propped on the elbows over it,
+# and so does what is held low in both hands (`hold`).
+ONE_HANDED = ("rifle", "pistol", "shoulder")
+LEFT_ARM = [f"{p}_L" for p in ("clavicle", "upper_arm", "forearm", "hand", "palm", "fingers", "thumb", "thumb2")]
+
+
+def bone_of(fc):
+    return fc.data_path.split('"')[1] if fc.data_path.startswith("pose.bones[") else None
+
+
+def free_left_arm(act, free):
+    """Gives `act` the left arm of `free`, its empty-handed twin, stretched over its own length."""
+    bag = anim_utils.action_get_channelbag_for_slot(act, act.slots[0])
+    free_bag = anim_utils.action_get_channelbag_for_slot(free, free.slots[0])
+    (a0, a1), (b0, b1) = act.frame_range, free.frame_range
+    stretch = (a1 - a0) / (b1 - b0)
+    for fc in [fc for fc in bag.fcurves if bone_of(fc) in LEFT_ARM]:
+        bag.fcurves.remove(fc)
+    for src in [fc for fc in free_bag.fcurves if bone_of(fc) in LEFT_ARM]:
+        fc = bag.fcurves.new(src.data_path, index=src.array_index, group_name=bone_of(src))
+        fc.keyframe_points.add(len(src.keyframe_points))
+        for kp, sp in zip(fc.keyframe_points, src.keyframe_points):
+            kp.co = (a0 + (sp.co.x - b0) * stretch, sp.co.y)
+            kp.interpolation = sp.interpolation
+        fc.update()
+
+
+for stance in ONE_HANDED:
+    prefix = STANCE_PREFIX[stance]
+    for act in [a for a in bpy.data.actions if a.name.startswith(prefix)]:
+        base = act.name[len(prefix):]
+        free = bpy.data.actions.get("free_" + base)
+        if free is None or base.startswith("crawl_") or act.name in OVERLAYS or act.name.startswith("free_"):
+            continue
+        if stance == "rifle" and any(act.name.startswith(p) for p in STANCE_PREFIX.values() if p):
+            continue
+        free_left_arm(act, free)
+
 
 # The people's limbs are not the source rig's, so a body the source laid on the ground floats over it
 # or sinks into it once retargeted: an armed crawl, propped on the elbows over the gun, by up to 0.3 m.
 # Measured on the soldier's posed body, the crawls are lowered or raised as a whole so the lowest point
 # of their cycle touches the ground, and getting up and sliding are raised wherever they would go
 # through it. The client stands a lying body's origin on the ground.
-GAUGE = next(o for o in people_objects if o.name == "body_soldier_m")
+GAUGE = next(o for o in people_objects if o.name == "body_soldier")
 
 
 def lowest(act, frame):
@@ -2748,24 +2862,23 @@ target.animation_data.action = None
 
 
 def ground_speed(name):
-    """The speed at which clip `name`'s planted feet slide back under the body, m/s: the ground speed
-    at which they do not slide (`SPEED_OF` in client/src/render/character.ts)."""
+    """The ground speed at which clip `name`'s feet do not slide, m/s (`SPEED_OF` in
+    client/src/render/character.ts): how far a foot goes under the body from where it comes down to
+    where it lifts, over the half cycle it is down. `gait` and `crouch_gait` lift a foot while the cosine
+    of its phase is positive, so the left foot is down from a quarter of the cycle to three quarters and
+    the right half a cycle later."""
     act = bpy.data.actions[name]
     target.animation_data.action = act
-    start, end = (int(x) for x in act.frame_range)
-    speeds = []
-    for foot in ("foot_L", "foot_R"):
-        track = []
-        for f in range(start, end + 1):
-            scene.frame_set(f)
-            track.append((target.matrix_world @ target.pose.bones[foot].matrix).to_translation())
-        low, high = min(p.z for p in track), max(p.z for p in track)
-        # The frames this foot is down: in the lowest fifth of its lift.
-        for a_, b_ in zip(track, track[1:]):
-            if max(a_.z, b_.z) < low + 0.2 * (high - low):
-                speeds.append((b_ - a_).xy.length * FPS)
-    speeds.sort()
-    return speeds[len(speeds) // 2] if speeds else 0.0
+    start, end = act.frame_range
+    span = end - start
+
+    def at(foot, t):
+        x = start + (t % 1.0) * span
+        scene.frame_set(int(x), subframe=x - int(x))
+        return (target.matrix_world @ target.pose.bones[foot].matrix).to_translation()
+
+    gone = [(at(foot, down + 0.5) - at(foot, down)).xy.length for foot, down in (("foot_L", 0.25), ("foot_R", 0.75))]
+    return sum(gone) / len(gone) / (0.5 * span / FPS)
 
 
 for name in ("walk_fwd", "walk_back", "walk_left", "walk_right", "run_fwd", "run_back", "run_left", "run_right", "crouch_fwd", "crouch_back", "crouch_left", "crouch_right", "zombie_walk"):
@@ -2777,6 +2890,20 @@ for clip in ("sit", "idle"):
     target.animation_data.action = bpy.data.actions[clip]
     scene.frame_set(0)
     print(f"HEAD {clip}: {(target.matrix_world @ target.pose.bones['head'].matrix).to_translation().z:.3f} m")
+# Where the seat is under a sitting body: the underside of its hips and thighs (`HEAD_OVER_SEAT` in
+# client/src/render/lifts.ts is the head's middle over it).
+target.animation_data.action = bpy.data.actions["sit"]
+scene.frame_set(0)
+_seated = {GAUGE.vertex_groups[n].index for n in ("hips", "thigh_L", "thigh_R")}
+_mesh = GAUGE.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+print(f"SEAT sit: {min((GAUGE.matrix_world @ v.co).z for v in _mesh.vertices if any(g.group in _seated for g in v.groups)):.3f} m")
+# Where its feet rest: the soles' lowest point under the head's middle (0.1 m over the head's joint), and
+# how far the soles' middle is ahead of the head, to set against a vehicle's floor.
+_feet = {GAUGE.vertex_groups[n].index for n in ("foot_L", "foot_R")}
+_soles = [GAUGE.matrix_world @ v.co for v in _mesh.vertices if any(g.group in _feet for g in v.groups)]
+_head = (target.matrix_world @ target.pose.bones["head"].matrix).to_translation() + Vector((0, 0, 0.1))
+print(f"FEET sit: soles {_head.z - min(p.z for p in _soles):.3f} m under the head's middle, {abs(sum(p.y for p in _soles) / len(_soles) - _head.y):.3f} m ahead of it")
+GAUGE.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh_clear()
 target.animation_data.action = None
 
 
@@ -2831,41 +2958,6 @@ for wname, wstance, wparts, muzzle, mag in WEAPONS:
         obj, _ = make_object(f"mag_{wname}", B, target, TGROUPS)
         target_weapons.append(obj)
         target.animation_data.action = None
-# Where the left hand holds what the right one does, per stance: a bone on the right hand that the left
-# hand lies on in the stance's idle (`grip`, `grip_pistol`, ...). The client pulls the left hand onto it
-# (ik.ts), so it stays on the gun whatever bends the arms apart: a blend, a flinch, the aim.
-GRIPS = {}
-for stance in STANCES:
-    target.animation_data.action = bpy.data.actions[STANCE_PREFIX[stance] + "idle"]
-    scene.frame_set(0)
-    bpy.context.view_layer.update()
-    right = target.pose.bones["hand_R"].matrix
-    left = target.pose.bones["hand_L"].matrix
-    GRIPS["grip" if stance == "rifle" else f"grip_{stance}"] = (stance, target.data.bones["hand_R"].matrix_local @ right.inverted() @ left)
-
-
-def grip_off(clip, stance):
-    """How far clip `clip`'s left hand strays from the stance's grip at worst, metres."""
-    act = bpy.data.actions[clip]
-    target.animation_data.action = act
-    marker = target.data.bones["hand_R"].matrix_local.inverted() @ GRIPS["grip" if stance == "rifle" else f"grip_{stance}"][1]
-    worst = 0.0
-    for f in range(int(act.frame_range[0]), int(act.frame_range[1]) + 1, 3):
-        scene.frame_set(f)
-        pbs = target.pose.bones
-        want = (pbs["hand_R"].matrix @ marker).to_translation()
-        worst = max(worst, (pbs["hand_L"].matrix.to_translation() - want).length)
-    return worst
-
-
-for stance in STANCES:
-    prefix = STANCE_PREFIX[stance]
-    offs = []
-    for act in bpy.data.actions:
-        base = act.name[len(prefix):] if prefix else act.name
-        if act.name.startswith(prefix) and not any(act.name.startswith(p) for p in STANCE_PREFIX.values() if p and p != prefix) and f"free_{base}" in bpy.data.actions:
-            offs.append((grip_off(act.name, stance), act.name))
-    print(f"GRIP {stance}: " + ", ".join(f"{name} {off * 100:.0f} cm" for off, name in sorted(offs, reverse=True) if off > 0.03))
 target.animation_data.action = None
 bpy.context.view_layer.objects.active = target
 bpy.ops.object.mode_set(mode="EDIT")
@@ -2914,8 +3006,9 @@ def export():
     )
     valid = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()
     bpy.ops.export_scene.gltf(**{k: v for k, v in kwargs.items() if k in valid})
-    # Blender writes every bone's every track; the ones that only hold the rest pose go (tools/gltf_prune.py).
-    tracks, left, _, _ = gltf_prune.prune(OUT)
+    # Blender writes every bone's every track; the ones that only hold the rest pose go (tools/gltf_prune.py),
+    # and so do the overlays' tracks below the waist.
+    tracks, left, _, _ = gltf_prune.prune(OUT, only={name: UPPER_BODY for name in OVERLAYS})
     print(f"pruned {tracks} tracks to {left}")
 
 
@@ -3130,7 +3223,7 @@ def preview(directory):
 
 
 def preview_people(directory):
-    """Each body of the packs' people, standing and in the clips that bend it furthest, a gun in hand
+    """Each body of the dummies, standing and in the clips that bend it furthest, a gun in hand
     where the clip has one: `<body>_<clip>_<view>.png`. `--only` keeps the shots whose names start so."""
     os.makedirs(directory, exist_ok=True)
     scene.render.engine = "BLENDER_WORKBENCH"

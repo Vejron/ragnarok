@@ -1,7 +1,7 @@
 """
 Moves clips from one armature to another in Blender (docs/CHARACTER-LOOKS.md): the game's own
 procedural clips from the rig `build_character.py` poses, and the Universal Animation Library's
-hand-keyed clips (`library.py`), both onto the target skeleton from `characters.py`.
+hand-keyed clips (`library.py`), both onto the dummies' skeleton from `dummy.py`.
 
 Each target bone takes its source bone's turn away from a reference pose the two rigs share (the
 T-pose: the target stands in it at rest, and the source is posed into it), so rigs whose bones lie
