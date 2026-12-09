@@ -423,7 +423,11 @@ once the clock has synced; the editor never does, so it stays at noon.
   are tinted as they are born by `Sky.tint` (`Scene.groundLight`): the light on flat ground against
   noon's per channel, white at noon and dark blue at midnight.
 
-The sun's shadow map is a square orthographic frustum centred on the camera's target. With far
+The sun's shadow map is a square orthographic frustum centred on the camera's target, lowered towards
+the ground under it by up to 30 m (`sunOver`, `SHADOW_DROP_MAX`): seen from the sun, the ground under
+an aircraft lies well off to one side of it, so a map centred on the aircraft itself covered the ground
+beside the view and left half of a look straight down to the far shadows. Lowered no further, the
+aircraft's own shadow stays in the sharp middle of the map. With far
 shadows on, the sun's horizon over a wider square round the camera carries the shadows on past it
 (see "Far shadows" below). The map is kept still:
 
@@ -444,8 +448,17 @@ outside the map's frustum are skipped by it.
 
 The map's shadow gives way over the outer 40% of its square and of its depth range (from 30 to 50 m
 across the sun), crossfaded into the far shadows, which fade to light at their own edge, so no shadow
-ends in a line. Its filter widens across that band to four times its width, so its sharp shapes are
-already soft where the far shadows' blobs take over ([SUN-HORIZON.md](SUN-HORIZON.md#how-it-is-read-sunshadowwgslts)).
+ends in a line. Its edge also softens away from the player: sharp over the inner 15% of the square,
+then widening to 6.25 texels (about 30 cm) where that band begins (`SHARP_UNTIL`, `SOFTEST_TEXELS`), so
+the near shadows are already nearly as soft as the far ones where the two meet
+([SUN-HORIZON.md](SUN-HORIZON.md#how-it-is-read-sunshadowwgslts)). Wider than 3×3, the 5×5 filter is
+spread to the width. That is as far as it spreads: the 3×3 filter's 4 taps spread apart left gaps
+that showed as stripes along a soft edge at any spread, and the 5×5 one's past a quarter further apart.
+It cost nothing measurable (`vindeln`, forest and vista, against the fixed filter).
+
+A penumbra that widened with distance from what casts (PCSS's cheap half, two `textureGather`s for the
+casters' depth) was tried as well: 0.01 to 0.02 ms, and it added little to see, so it went.
+
 
 ## Soft-lighting options
 

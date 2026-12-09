@@ -1,7 +1,8 @@
 /**
  * The sun's shadow, looked up in the shadow map and the horizon. Needs COMMON_WGSL before it, and
- * `shadowMap` (`texture_depth_2d`), `shadowSampler` (`sampler_comparison`, linear) and `horizonMap`
- * (`texture_2d<f32>`, rg32float) bound by the shader that includes it. Both functions are 0 in shadow
+ * `shadowMap` (`texture_depth_2d`), `shadowSampler` (`sampler_comparison`, linear), `horizonMap`
+ * (`texture_2d<f32>`, rg32float) and `blockerSampler` (`sampler`, nearest) bound by the shader that
+ * includes it. Both functions are 0 in shadow
  * and 1 in the light.
  *
  * The near map is sharp and covers the square around the player; towards its edge the shadow blends
@@ -14,8 +15,14 @@ export const SUN_SHADOW_WGSL = /* wgsl */ `
 // way to the horizon's (or to light, without far shadows): a wide band, so a tree's sharp trunk and crown
 // melt into the horizon's soft blob rather than swapping for it.
 const SHADOW_FADE_FROM = 0.6;
-// How many times wider the near map's filter is at the outer edge of that band than inside it.
-const NEAR_SPREAD = 3.0;
+// How far towards the near map's edge its shadow stays as sharp as its filter makes it, as a share of
+// the way from its centre: past it the edge softens, to \`SOFTEST_TEXELS\` where the band begins, so the
+// near shadows are already nearly as soft as the far ones where the two meet.
+const SHARP_UNTIL = 0.15;
+// The widest the near map's filter grows, texels: the 5×5 filter's 9 taps spread a quarter further apart,
+// as far as they go before their gaps show as stripes along a soft edge (the 3×3 filter's 4 taps striped
+// at any spread). About 30 cm.
+const SOFTEST_TEXELS = 6.25;
 // How far towards the horizon map's edge its shadow starts to fade to light.
 const HORIZON_FADE_FROM = 0.85;
 
@@ -129,18 +136,22 @@ fn sunShadowFrom(world: vec3f, normal: vec3f, soft: bool) -> f32 {
   let near = shadowAt(frame.shadowMatrix, frame.shadow.x, world, normal);
   let nearEdge = shadowEdge(near);
   // Across the band the near map's shadow is crossfaded with the horizon's, which counts every caster:
-  // a blend cannot darken what both hold twice. The near map's filter widens over the band as well, so its
-  // sharp shapes (a tree's trunk and crown) are already soft where the horizon's blob takes over.
+  // a blend cannot darken what both hold twice.
   let past = smoothstep(SHADOW_FADE_FROM, 1.0, nearEdge);
-  let spread = 1.0 + NEAR_SPREAD * past;
   var lit = 1.0;
   if (nearEdge < 1.0) {
     if (!soft) {
       lit = textureSampleCompareLevel(shadowMap, shadowSampler, near.xy, near.z);
-    } else if (frame.shadow.y > 2.0) {
-      lit = shadowFilter5(shadowMap, near, spread);
     } else {
-      lit = shadowFilter3(shadowMap, near, spread);
+      // The filter widens away from the player, so a tree's sharp trunk and crown are already soft where
+      // the horizon's blob takes over. Wider than 3×3, the 5×5 filter is spread to the width.
+      let width = select(3.0, 5.0, frame.shadow.y > 2.0);
+      let texels = mix(width, max(width, SOFTEST_TEXELS), smoothstep(SHARP_UNTIL, SHADOW_FADE_FROM, nearEdge));
+      if (texels > 3.0) {
+        lit = shadowFilter5(shadowMap, near, texels / 5.0);
+      } else {
+        lit = shadowFilter3(shadowMap, near, 1.0);
+      }
     }
   }
   if (past == 0.0) {

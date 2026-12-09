@@ -57,9 +57,9 @@ sharper there, and every pixel paying for the lookup cost 0.07 ms more a frame.
 The two meet in a wide band, the outer 40% of the near square (`SHADOW_FADE_FROM`, from about 30 to
 50 m from the player across the sun's line, further along it, where the near map's square stretches
 over the ground). Across it the near map's shadow is crossfaded with the horizon's, which counts every
-caster there: a blend cannot darken twice what both hold. The near map's filter also widens over the
-band, to four times its width at the edge (`NEAR_SPREAD`, the same taps further apart), so a tree's
-sharp trunk and crown are already soft where the horizon's blob takes over. The first version swapped
+caster there: a blend cannot darken twice what both hold. The near map's edge also softens away from
+the player, to about 30 cm by where the band begins (as far as its filter goes before its taps leave
+gaps), so a tree's sharp trunk and crown are already soft where the horizon's blob takes over. The first version swapped
 the two over the outer 15% alone, fading the near map to light and adding only horizon shadows cast
 from far off, so a tree's sharp shadow faded, left a lighter gap, and came back as a blob. The wider
 band costs nothing measurable (`vindeln`, against far shadows off, 0.02 to 0.03 ms both ways).

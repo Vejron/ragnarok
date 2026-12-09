@@ -60,6 +60,12 @@ export const LOITER_DISTANCE = 10
 
 /** How far from what it follows the sun (or moon) is put, metres, along its direction. */
 const SUN_DISTANCE = 120
+/**
+ * How far below what the camera follows the sun's shadow may be centred, towards the ground under it,
+ * metres: far enough that flying low the near map covers the ground in view, near enough that an
+ * aircraft's own shadow stays in its sharp part (`sunOver`).
+ */
+const SHADOW_DROP_MAX = 30
 /** The time of day until the game says otherwise (the editor never does): noon. */
 const NOON = 0.5
 
@@ -552,9 +558,16 @@ export class Scene {
     this.sunOver(at[0]!, at[1]!, at[2]!)
   }
 
-  /** Centres the sun's shadow on `(x, y, z)`. */
+  /**
+   * Centres the sun's shadow on `(x, y, z)`, lowered towards the ground under it by up to
+   * `SHADOW_DROP_MAX`: the sun sees the ground under something high up well off to one side of it, so a
+   * map centred on an aircraft covered the ground beside the view and left the ground under it to the
+   * coarse far shadows. Not further, so an aircraft's own shadow stays in the sharp part of the map.
+   */
   private sunOver(x: number, y: number, z: number) {
     const sun = this.scene.sun
+    const ground = this.groundAt(x, z)
+    if (Number.isFinite(ground) && y > ground) y = Math.max(ground, y - SHADOW_DROP_MAX)
     sun.target.set(x, y, z)
     sun.position.set(x + this.sunOffset[0]!, y + this.sunOffset[1]!, z + this.sunOffset[2]!)
   }
