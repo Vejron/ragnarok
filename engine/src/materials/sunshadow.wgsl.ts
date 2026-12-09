@@ -10,17 +10,20 @@
  * horizon is not looked at: every pixel there would pay for it, and it added little.
  */
 export const SUN_SHADOW_WGSL = /* wgsl */ `
-// How far towards a map's edge, as a share of the way from its centre, its shadow starts to fade out.
-const SHADOW_FADE_FROM = 0.85;
+// How far towards the near map's edge, as a share of the way from its centre, its shadow starts to give
+// way to the horizon's (or to light, without far shadows): a wide band, so a tree's sharp trunk and crown
+// melt into the horizon's soft blob rather than swapping for it.
+const SHADOW_FADE_FROM = 0.6;
+// How many times wider the near map's filter is at the outer edge of that band than inside it.
+const NEAR_SPREAD = 3.0;
+// How far towards the horizon map's edge its shadow starts to fade to light.
+const HORIZON_FADE_FROM = 0.85;
 
 // How much a far shadow's edge softens per metre between what casts it and what it falls on, metres of
 // height: the sun's disc is about 0.0093 radians across, and a little more reads as distance.
 const HORIZON_SPREAD = 0.015;
 // The least softening, metres of height: about what a texel of the height map is worth to a low sun's line.
 const HORIZON_SOFT = 0.4;
-// How far off, metres along the ground, what casts must stand for the horizon to add its shadow where the
-// near map fades out: nearer, the near map has it, sharper, and the two would darken it twice.
-const HORIZON_BEYOND = 50.0;
 
 // Where \`world\` falls in the map \`m\` with texels \`texel\` metres wide: uv, and depth in z.
 fn shadowAt(m: mat4x4f, texel: f32, world: vec3f, normal: vec3f) -> vec3f {
@@ -35,12 +38,15 @@ fn shadowEdge(c: vec3f) -> f32 {
   return max(max(d.x, d.y), d.z);
 }
 
-fn shadowTap(map: texture_depth_2d, base: vec2f, offset: vec2f, inv: vec2f, depth: f32) -> f32 {
-  return textureSampleCompareLevel(map, shadowSampler, base + offset * inv, depth);
+// One bilinear compare tap of a filter: at \`offset\` texels from \`base\`, moved \`spread\` times as far
+// from the point \`at\` the filter is centred on, which widens the kernel with the same taps.
+fn shadowTap(map: texture_depth_2d, at: vec2f, base: vec2f, offset: vec2f, inv: vec2f, spread: f32, depth: f32) -> f32 {
+  return textureSampleCompareLevel(map, shadowSampler, at + (base + offset * inv - at) * spread, depth);
 }
 
-// Castaño's filter over 3×3 texels in 4 bilinear taps, weighted so the kernel is a tent with no holes.
-fn shadowFilter3(map: texture_depth_2d, c: vec3f) -> f32 {
+// Castaño's filter over 3×3 texels in 4 bilinear taps, weighted so the kernel is a tent with no holes
+// (at a \`spread\` of 1; wider, the same taps cover more).
+fn shadowFilter3(map: texture_depth_2d, c: vec3f, spread: f32) -> f32 {
   let size = vec2f(textureDimensions(map));
   let inv = 1.0 / size;
   let uv = c.xy * size;
@@ -51,15 +57,15 @@ fn shadowFilter3(map: texture_depth_2d, c: vec3f) -> f32 {
   let w1 = 1.0 + 2.0 * st;
   let o0 = (2.0 - st) / w0 - 1.0;
   let o1 = st / w1 + 1.0;
-  var sum = w0.x * w0.y * shadowTap(map, base, vec2f(o0.x, o0.y), inv, c.z);
-  sum += w1.x * w0.y * shadowTap(map, base, vec2f(o1.x, o0.y), inv, c.z);
-  sum += w0.x * w1.y * shadowTap(map, base, vec2f(o0.x, o1.y), inv, c.z);
-  sum += w1.x * w1.y * shadowTap(map, base, vec2f(o1.x, o1.y), inv, c.z);
+  var sum = w0.x * w0.y * shadowTap(map, c.xy, base, vec2f(o0.x, o0.y), inv, spread, c.z);
+  sum += w1.x * w0.y * shadowTap(map, c.xy, base, vec2f(o1.x, o0.y), inv, spread, c.z);
+  sum += w0.x * w1.y * shadowTap(map, c.xy, base, vec2f(o0.x, o1.y), inv, spread, c.z);
+  sum += w1.x * w1.y * shadowTap(map, c.xy, base, vec2f(o1.x, o1.y), inv, spread, c.z);
   return sum / 16.0;
 }
 
 // The same over 5×5 texels in 9 bilinear taps: a softer edge.
-fn shadowFilter5(map: texture_depth_2d, c: vec3f) -> f32 {
+fn shadowFilter5(map: texture_depth_2d, c: vec3f, spread: f32) -> f32 {
   let size = vec2f(textureDimensions(map));
   let inv = 1.0 / size;
   let uv = c.xy * size;
@@ -72,30 +78,28 @@ fn shadowFilter5(map: texture_depth_2d, c: vec3f) -> f32 {
   let o0 = (3.0 - 2.0 * st) / w0 - 2.0;
   let o1 = (3.0 + st) / w1;
   let o2 = st / w2 + 2.0;
-  var sum = w0.x * w0.y * shadowTap(map, base, vec2f(o0.x, o0.y), inv, c.z);
-  sum += w1.x * w0.y * shadowTap(map, base, vec2f(o1.x, o0.y), inv, c.z);
-  sum += w2.x * w0.y * shadowTap(map, base, vec2f(o2.x, o0.y), inv, c.z);
-  sum += w0.x * w1.y * shadowTap(map, base, vec2f(o0.x, o1.y), inv, c.z);
-  sum += w1.x * w1.y * shadowTap(map, base, vec2f(o1.x, o1.y), inv, c.z);
-  sum += w2.x * w1.y * shadowTap(map, base, vec2f(o2.x, o1.y), inv, c.z);
-  sum += w0.x * w2.y * shadowTap(map, base, vec2f(o0.x, o2.y), inv, c.z);
-  sum += w1.x * w2.y * shadowTap(map, base, vec2f(o1.x, o2.y), inv, c.z);
-  sum += w2.x * w2.y * shadowTap(map, base, vec2f(o2.x, o2.y), inv, c.z);
+  var sum = w0.x * w0.y * shadowTap(map, c.xy, base, vec2f(o0.x, o0.y), inv, spread, c.z);
+  sum += w1.x * w0.y * shadowTap(map, c.xy, base, vec2f(o1.x, o0.y), inv, spread, c.z);
+  sum += w2.x * w0.y * shadowTap(map, c.xy, base, vec2f(o2.x, o0.y), inv, spread, c.z);
+  sum += w0.x * w1.y * shadowTap(map, c.xy, base, vec2f(o0.x, o1.y), inv, spread, c.z);
+  sum += w1.x * w1.y * shadowTap(map, c.xy, base, vec2f(o1.x, o1.y), inv, spread, c.z);
+  sum += w2.x * w1.y * shadowTap(map, c.xy, base, vec2f(o2.x, o1.y), inv, spread, c.z);
+  sum += w0.x * w2.y * shadowTap(map, c.xy, base, vec2f(o0.x, o2.y), inv, spread, c.z);
+  sum += w1.x * w2.y * shadowTap(map, c.xy, base, vec2f(o1.x, o2.y), inv, spread, c.z);
+  sum += w2.x * w2.y * shadowTap(map, c.xy, base, vec2f(o2.x, o2.y), inv, spread, c.z);
   return sum / 144.0;
 }
 
 // One texel of the horizon's light at the height \`y\`: 1 over the sun's line there, 0 well under it.
-// What casts nearer than \`beyond\` metres counts as light.
-fn horizonLight(texel: vec2i, y: f32, beyond: f32) -> f32 {
+fn horizonLight(texel: vec2i, y: f32) -> f32 {
   let h = textureLoad(horizonMap, texel, 0).xy;
   let soft = HORIZON_SOFT + h.y * HORIZON_SPREAD;
-  let light = smoothstep(-soft, 0.0, y - h.x);
-  return mix(1.0, light, smoothstep(beyond * 0.8, beyond, h.y));
+  return smoothstep(-soft, 0.0, y - h.x);
 }
 
 // The sun's horizon over the heights round the camera, blended between the four texels round
-// \`world\`: 1 outside them. What casts nearer than \`beyond\` metres counts as light.
-fn horizonShadow(world: vec3f, normal: vec3f, beyond: f32) -> f32 {
+// \`world\`: 1 outside them.
+fn horizonShadow(world: vec3f, normal: vec3f) -> f32 {
   let side = frame.horizon.z;
   let size = vec2i(textureDimensions(horizonMap));
   let p = world + normal * (side / f32(size.x)) * 1.5;
@@ -108,12 +112,12 @@ fn horizonShadow(world: vec3f, normal: vec3f, beyond: f32) -> f32 {
   let f = fract(at);
   let base = vec2i(floor(at));
   let last = size - 1;
-  let a = horizonLight(clamp(base, vec2i(0), last), p.y, beyond);
-  let b = horizonLight(clamp(base + vec2i(1, 0), vec2i(0), last), p.y, beyond);
-  let c = horizonLight(clamp(base + vec2i(0, 1), vec2i(0), last), p.y, beyond);
-  let d = horizonLight(clamp(base + vec2i(1, 1), vec2i(0), last), p.y, beyond);
+  let a = horizonLight(clamp(base, vec2i(0), last), p.y);
+  let b = horizonLight(clamp(base + vec2i(1, 0), vec2i(0), last), p.y);
+  let c = horizonLight(clamp(base + vec2i(0, 1), vec2i(0), last), p.y);
+  let d = horizonLight(clamp(base + vec2i(1, 1), vec2i(0), last), p.y);
   let light = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-  return mix(light, 1.0, smoothstep(SHADOW_FADE_FROM, 1.0, edge));
+  return mix(light, 1.0, smoothstep(HORIZON_FADE_FROM, 1.0, edge));
 }
 
 // The near map, then the horizon past it. \`soft\` filters the near map by the blur radius; otherwise it
@@ -124,22 +128,28 @@ fn sunShadowFrom(world: vec3f, normal: vec3f, soft: bool) -> f32 {
   }
   let near = shadowAt(frame.shadowMatrix, frame.shadow.x, world, normal);
   let nearEdge = shadowEdge(near);
+  // Across the band the near map's shadow is crossfaded with the horizon's, which counts every caster:
+  // a blend cannot darken what both hold twice. The near map's filter widens over the band as well, so its
+  // sharp shapes (a tree's trunk and crown) are already soft where the horizon's blob takes over.
+  let past = smoothstep(SHADOW_FADE_FROM, 1.0, nearEdge);
+  let spread = 1.0 + NEAR_SPREAD * past;
   var lit = 1.0;
   if (nearEdge < 1.0) {
     if (!soft) {
       lit = textureSampleCompareLevel(shadowMap, shadowSampler, near.xy, near.z);
     } else if (frame.shadow.y > 2.0) {
-      lit = shadowFilter5(shadowMap, near);
+      lit = shadowFilter5(shadowMap, near, spread);
     } else {
-      lit = shadowFilter3(shadowMap, near);
+      lit = shadowFilter3(shadowMap, near, spread);
     }
   }
-  let past = smoothstep(SHADOW_FADE_FROM, 1.0, nearEdge);
-  let shade = mix(lit, 1.0, past);
-  if (frame.horizon.w < 0.5 || past == 0.0) {
-    return shade;
+  if (past == 0.0) {
+    return lit;
   }
-  return min(shade, horizonShadow(world, normal, (1.0 - past) * HORIZON_BEYOND));
+  if (frame.horizon.w < 0.5) {
+    return mix(lit, 1.0, past);
+  }
+  return mix(lit, horizonShadow(world, normal), past);
 }
 
 fn sunShadow(world: vec3f, normal: vec3f) -> f32 {

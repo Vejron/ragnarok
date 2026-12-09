@@ -442,8 +442,10 @@ taps two texels apart for soft light, which left gaps, stepped the edges and mad
 materials (`sunShadowTap`) take one bilinear tap. Transparent meshes cast no shadow; meshes
 outside the map's frustum are skipped by it.
 
-The map's shadow fades out over the outer 15% of its square and of its depth range, into the far
-shadows, which fade to light at their own edge, so no shadow ends in a line.
+The map's shadow gives way over the outer 40% of its square and of its depth range (from 30 to 50 m
+across the sun), crossfaded into the far shadows, which fade to light at their own edge, so no shadow
+ends in a line. Its filter widens across that band to four times its width, so its sharp shapes are
+already soft where the far shadows' blobs take over ([SUN-HORIZON.md](SUN-HORIZON.md#how-it-is-read-sunshadowwgslts)).
 
 ## Soft-lighting options
 
