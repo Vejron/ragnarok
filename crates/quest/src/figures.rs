@@ -66,7 +66,7 @@ pub const WEAPONS: [&str; 8] = ["weapon_ak5", "weapon_sniper", "weapon_revolver"
 
 /// The clips every hold has its own of, before its prefix. The four ways of a gait are forward, back,
 /// left and right, in that order.
-const HELD: [&str; 21] = [
+const HELD: [&str; 22] = [
     "idle",
     "walk_fwd",
     "walk_back",
@@ -88,6 +88,7 @@ const HELD: [&str; 21] = [
     "crawl_right",
     "jump_air",
     "slide",
+    "sit",
 ];
 const IDLE: usize = 0;
 const WALK: usize = 1;
@@ -98,6 +99,7 @@ const CRAWL_IDLE: usize = 14;
 const CRAWL: usize = 15;
 const JUMP_AIR: usize = 19;
 const SLIDE: usize = 20;
+const SIT: usize = 21;
 
 /// The ground speed at which each of `HELD`'s feet stop sliding, m/s (`SPEED_OF` in the browser); 0
 /// for a clip that is not a stride. The sidesteps (the build measures 1.8 m/s walking and 3.48 running)
@@ -105,7 +107,13 @@ const SLIDE: usize = 20;
 /// than seven steps a second and more. The browser turns the legs to run forward when going fast to
 /// the side, the waist twisting back to the look (`legTurn`); a figure here has no twist, so it faces
 /// where its legs do, and sidesteps.
-const PACES: [f32; 21] = [0.0, 5.03, 3.31, 2.97, 2.97, 7.74, 5.66, 5.6, 5.6, 0.0, 0.7, 1.71, 1.49, 1.49, 0.0, 0.7, 0.7, 0.7, 0.7, 0.0, 0.0];
+const PACES: [f32; 22] = [0.0, 5.03, 3.31, 2.97, 2.97, 7.74, 5.66, 5.6, 5.6, 0.0, 0.7, 1.71, 1.49, 1.49, 0.0, 0.7, 0.7, 0.7, 0.7, 0.0, 0.0, 0.0];
+
+/// How far under the seat's head point the model's origin is in the `sit` clip, metres, and how far
+/// ahead of it, so that the sitter's head lands on that point (`SIT_HEAD` and `SIT_HEAD_BACK` in the
+/// browser's `render/character.ts`).
+pub const SIT_HEAD: f32 = 1.167;
+pub const SIT_HEAD_BACK: f32 = 0.008;
 
 /// The clips that are the same whatever is held.
 const BARE: [&str; 8] = ["freefall", "chute", "swim_tread", "swim_fwd", "dive_idle", "dive_fwd", "zombie_idle", "zombie_walk"];
@@ -154,6 +162,19 @@ const LIE_BACK: f32 = 0.875;
 /// The clips of getting up off the back and off the belly, and how long it takes, seconds.
 const GETUP: [&str; 2] = ["getup_back", "getup_front"];
 const GETUP_TIME: f32 = GETUP_TICKS as f32 / TICK_RATE as f32;
+/// Where in the stride each foot comes down, 0 to 1 (`FOOTFALLS`), and how hard a step lands
+/// walking, running, crouched and crawling, 0 to 1.
+const FOOTFALLS: [f32; 2] = [0.25, 0.75];
+const HARD_WALK: f32 = 0.5;
+const HARD_RUN: f32 = 1.0;
+const HARD_CROUCH: f32 = 0.25;
+const HARD_CRAWL: f32 = 0.0;
+
+/// Whether a cycle going from `before` to `after` (0 to 1, wrapping) passed `at`.
+fn crossed(before: f32, after: f32, at: f32) -> bool {
+    if after >= before { before < at && at <= after } else { before < at || at <= after }
+}
+
 /// A clip weighing less than this that is no longer wanted is dropped.
 const FADED: f32 = 1e-4;
 
@@ -199,6 +220,8 @@ struct Playing {
     timing: Timing,
     /// A stride's pace, m/s; 0 otherwise.
     pace: f32,
+    /// How hard a stride's feet come down, 0 a crawl's shuffle to 1 a run; 0 for the rest.
+    hard: f32,
 }
 
 /// What the server says of someone on foot, as their figure needs it.
@@ -220,6 +243,8 @@ pub struct Seen {
     /// `ITEM_*`: what is in hand.
     pub held: u8,
     pub zombie: bool,
+    /// Sitting in a vehicle's seat, facing the way it does (`yaw`): the hold's `sit` clip alone.
+    pub sitting: bool,
 }
 
 impl Seen {
@@ -248,6 +273,7 @@ impl Seen {
             },
             held: if zombie { ITEM_NONE } else { flags.held },
             zombie,
+            sitting: false,
         }
     }
 }
@@ -280,12 +306,14 @@ struct Gait {
     rising: Option<(usize, f32)>,
     /// The frame they were last drawn in.
     frame: u64,
+    /// A foot came down this frame, this hard, 0 to 1.
+    step: Option<f32>,
 }
 
 /// The clips of the rig by what they are for.
 struct Clips {
     /// `HELD` for each hold.
-    held: [[Option<usize>; 21]; 5],
+    held: [[Option<usize>; 22]; 5],
     bare: [Option<usize>; 8],
     /// `GETUP`.
     getup: [Option<usize>; 2],
@@ -309,6 +337,8 @@ pub struct Stood {
     pub offset: [f32; 3],
     /// How it is turned, a unit quaternion x, y, z, w.
     pub orientation: [f32; 4],
+    /// A foot came down this frame, this hard: 0 a crawl's shuffle to 1 a run.
+    pub step: Option<f32>,
 }
 
 impl Figures {
@@ -332,7 +362,7 @@ impl Figures {
         gait.lie = 0.0;
         gait.crouch = 0.0;
         gait.slide = 0.0;
-        gait.playing = vec![Playing { clip, weight: 1.0, timing: Timing::Getup, pace: 0.0 }];
+        gait.playing = vec![Playing { clip, weight: 1.0, timing: Timing::Getup, pace: 0.0, hard: 0.0 }];
     }
 
     /// Starts a frame: those not posed in the one before are forgotten.
@@ -369,7 +399,7 @@ impl Figures {
         let offset = [facing.sin() * back, -STAND_CENTRE + (STAND_CENTRE - PRONE_CENTRE) * gait.lie, facing.cos() * back];
         // The model faces +z, and a yaw of 0 looks along -z.
         let half = (facing + PI) * 0.5;
-        Stood { offset, orientation: [0.0, half.sin(), 0.0, half.cos()] }
+        Stood { offset, orientation: [0.0, half.sin(), 0.0, half.cos()], step: gait.step }
     }
 }
 
@@ -379,6 +409,7 @@ impl Gait {
     fn step(&mut self, seen: &Seen, clips: &Clips, rig: &Rig, dt: f32) -> f32 {
         let [vx, vz] = seen.velocity;
         let swimming = seen.swim > 0;
+        self.step = None;
         self.clock += dt;
         self.idle = (self.idle + dt) % clips.idle;
         self.wet = chase(self.wet, if swimming { 1.0 } else { 0.0 }, BLEND_RATE, dt);
@@ -389,6 +420,16 @@ impl Gait {
         let falling = !grounded && !seen.chute && (seen.rising < -FREEFALL_VY || self.aloft > FREEFALL_AFTER);
         self.fall = chase(self.fall, if falling { 1.0 } else { 0.0 }, FALL_RATE, dt);
         self.hang = chase(self.hang, if seen.chute && !grounded { 1.0 } else { 0.0 }, FALL_RATE, dt);
+        // In a seat they sit, and that alone, facing the way the seat does.
+        if seen.sitting
+            && let Some(clip) = clips.held[hold_of(seen.held) as usize][SIT]
+        {
+            self.playing = vec![Playing { clip, weight: 1.0, timing: Timing::Idle, pace: 0.0, hard: 0.0 }];
+            (self.air, self.crouch, self.lie, self.slide, self.fall, self.hang, self.wet, self.under) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+            self.rising = None;
+            self.body = Some(seen.yaw);
+            return seen.yaw;
+        }
         // Getting up plays alone, facing as it started, until it is done or they are down again.
         if let Some((clip, time)) = &mut self.rising {
             *time += dt;
@@ -446,9 +487,9 @@ impl Gait {
         // What is wanted of each clip. Every other is pulled to nothing, so a change of hold crossfades.
         let hold = hold_of(seen.held) as usize;
         let mut wanted: Vec<Playing> = Vec::with_capacity(24);
-        let mut want = |clip: Option<usize>, weight: f32, timing: Timing, pace: f32| {
+        let mut want = |clip: Option<usize>, weight: f32, timing: Timing, pace: f32, hard: f32| {
             if let Some(clip) = clip.filter(|_| weight > 0.0) {
-                wanted.push(Playing { clip, weight, timing, pace });
+                wanted.push(Playing { clip, weight, timing, pace, hard });
             }
         };
         let along = [forward.max(0.0), (-forward).max(0.0), (-right).max(0.0), right.max(0.0)];
@@ -458,31 +499,31 @@ impl Gait {
             let share = along / total;
             if seen.zombie {
                 // A zombie shambles whichever way it goes.
-                want(strode, standing * moving * share, Timing::Shamble, 0.0);
+                want(strode, standing * moving * share, Timing::Shamble, 0.0, 0.0);
             } else {
-                want(clips.held[hold][WALK + way], standing * moving * (1.0 - running) * share, Timing::Stride, PACES[WALK + way]);
-                want(clips.held[hold][RUN + way], standing * moving * running * share, Timing::Stride, PACES[RUN + way]);
+                want(clips.held[hold][WALK + way], standing * moving * (1.0 - running) * share, Timing::Stride, PACES[WALK + way], HARD_WALK);
+                want(clips.held[hold][RUN + way], standing * moving * running * share, Timing::Stride, PACES[RUN + way], HARD_RUN);
             }
-            want(clips.held[hold][CROUCH + way], low * moving * share, Timing::Stride, PACES[CROUCH + way]);
-            want(clips.held[hold][CRAWL + way], crawl * moving * share, Timing::Stride, PACES[CRAWL + way]);
+            want(clips.held[hold][CROUCH + way], low * moving * share, Timing::Stride, PACES[CROUCH + way], HARD_CROUCH);
+            want(clips.held[hold][CRAWL + way], crawl * moving * share, Timing::Stride, PACES[CRAWL + way], HARD_CRAWL);
         }
-        want(still, standing * (1.0 - moving), if seen.zombie { Timing::Clock } else { Timing::Idle }, 0.0);
-        want(clips.held[hold][CROUCH_IDLE], low * (1.0 - moving), Timing::Idle, 0.0);
-        want(clips.held[hold][CRAWL_IDLE], crawl * (1.0 - moving), Timing::Idle, 0.0);
-        want(clips.held[hold][SLIDE], sliding, Timing::Idle, 0.0);
+        want(still, standing * (1.0 - moving), if seen.zombie { Timing::Clock } else { Timing::Idle }, 0.0, 0.0);
+        want(clips.held[hold][CROUCH_IDLE], low * (1.0 - moving), Timing::Idle, 0.0, 0.0);
+        want(clips.held[hold][CRAWL_IDLE], crawl * (1.0 - moving), Timing::Idle, 0.0, 0.0);
+        want(clips.held[hold][SLIDE], sliding, Timing::Idle, 0.0, 0.0);
         // In the air: a jump, a freefall, or hanging under the canopy.
         let aloft = self.air * dry;
-        want(clips.held[hold][JUMP_AIR], aloft * (1.0 - self.fall) * (1.0 - self.hang), Timing::IdleShare, 0.0);
-        want(clips.bare[FREEFALL], aloft * self.fall * (1.0 - self.hang), Timing::Clock, 0.0);
-        want(clips.bare[CHUTE], aloft * self.hang, Timing::Clock, 0.0);
+        want(clips.held[hold][JUMP_AIR], aloft * (1.0 - self.fall) * (1.0 - self.hang), Timing::IdleShare, 0.0, 0.0);
+        want(clips.bare[FREEFALL], aloft * self.fall * (1.0 - self.hang), Timing::Clock, 0.0, 0.0);
+        want(clips.bare[CHUTE], aloft * self.hang, Timing::Clock, 0.0, 0.0);
         // In the water: treading it or stroking through it, at the surface or under.
         let through = speed_now.hypot(seen.rising * self.under);
         let stroke = smoothstep(SWIM_STILL, SWIM_FULL, through);
         let (surface, deep) = (self.wet * (1.0 - self.under), self.wet * self.under);
-        want(clips.bare[SWIM_TREAD], surface * (1.0 - stroke), Timing::Clock, 0.0);
-        want(clips.bare[SWIM_FWD], surface * stroke, Timing::Stroke, 0.0);
-        want(clips.bare[DIVE_IDLE], deep * (1.0 - stroke), Timing::Clock, 0.0);
-        want(clips.bare[DIVE_FWD], deep * stroke, Timing::Stroke, 0.0);
+        want(clips.bare[SWIM_TREAD], surface * (1.0 - stroke), Timing::Clock, 0.0, 0.0);
+        want(clips.bare[SWIM_FWD], surface * stroke, Timing::Stroke, 0.0, 0.0);
+        want(clips.bare[DIVE_IDLE], deep * (1.0 - stroke), Timing::Clock, 0.0, 0.0);
+        want(clips.bare[DIVE_FWD], deep * stroke, Timing::Stroke, 0.0, 0.0);
         self.stroke = (self.stroke + dt * through.max(SWIM_PACE) / SWIM_STROKE) % 1.0;
         if let Some(walk) = clips.bare[ZOMBIE_WALK] {
             self.shamble = (self.shamble + dt * speed / (ZOMBIE_WALK_SPEED * rig.clips[walk].duration.max(1e-3))) % 1.0;
@@ -514,8 +555,18 @@ impl Gait {
             stride += playing.weight * playing.pace * rig.clips[playing.clip].duration;
             striding += playing.weight;
         }
+        let before = self.phase;
         if striding > 0.0 && stride > 0.0 {
             self.phase = (self.phase + dt * speed * striding / stride) % 1.0;
+        }
+        // A foot comes down where the stride passes one of `FOOTFALLS`, on foot: not swimming, in
+        // the air or getting up, and with most of the weight on the stride (the browser's `footfalls`).
+        if !swimming && self.air <= 0.5 && FOOTFALLS.iter().any(|&at| crossed(before, self.phase, at)) {
+            let feet: f32 = self.playing.iter().filter(|playing| playing.timing == Timing::Stride).map(|playing| playing.weight).sum();
+            let hard: f32 = self.playing.iter().filter(|playing| playing.timing == Timing::Stride).map(|playing| playing.weight * playing.hard).sum();
+            if feet >= 0.4 {
+                self.step = Some(hard / feet);
+            }
         }
         body
     }
@@ -546,7 +597,7 @@ mod tests {
         playing
     }
 
-    const STOOD: Seen = Seen { yaw: 0.0, velocity: [0.0, 0.0], rising: 0.0, grounded: true, crouching: false, sliding: false, prone: false, chute: false, swim: 0, held: ITEM_AK5, zombie: false };
+    const STOOD: Seen = Seen { yaw: 0.0, velocity: [0.0, 0.0], rising: 0.0, grounded: true, crouching: false, sliding: false, prone: false, chute: false, swim: 0, held: ITEM_AK5, zombie: false, sitting: false };
 
     #[test]
     fn every_clip_a_figure_can_ask_for_is_in_the_soldiers_file() {
@@ -557,6 +608,24 @@ mod tests {
             }
         }
         assert!(figures.clips.bare.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn someone_in_a_seat_sits_with_what_they_hold_and_their_head_where_the_seat_puts_it() {
+        let mut figures = figures();
+        let playing = settled(&mut figures, &Seen { sitting: true, held: ITEM_NONE, ..STOOD }, 0.5);
+        assert_eq!(playing, vec![("free_sit".to_string(), 1.0)]);
+        let playing = settled(&mut figures, &Seen { sitting: true, ..STOOD }, 0.5);
+        assert_eq!(playing, vec![("sit".to_string(), 1.0)]);
+        // The head's middle, 0.1 m over its joint, is `SIT_HEAD` over the model's origin.
+        let rig = &figures.rig;
+        let mut mix = Mix::default();
+        mix.add(rig, rig.clip("sit").unwrap(), 0.0, 1.0);
+        let head = vkengine::rig::apply(&rig.placed(&mix.pose(rig))[rig.joint("head").expect("a head")], [0.0; 3]);
+        assert!((head[1] + 0.1 - SIT_HEAD).abs() < 0.05, "{head:?}");
+        // Out of the seat they stand again.
+        let playing = settled(&mut figures, &STOOD, 1.0);
+        assert!(playing[0].0 == "idle" && playing[0].1 > 0.99, "{playing:?}");
     }
 
     #[test]
@@ -577,6 +646,36 @@ mod tests {
         assert!(figures.gaits[&1].phase > 0.0);
         let playing = settled(&mut figures, &Seen { velocity: [3.0, 0.0], ..STOOD }, 1.0);
         assert!(playing[0].0 == "walk_right" && playing[0].1 > 0.95, "{playing:?}");
+    }
+
+    #[test]
+    fn feet_come_down_twice_a_stride_harder_running_than_walking_and_not_at_all_standing_or_swimming() {
+        let mut figures = figures();
+        // The feet that came down in `seconds` of being seen so, and how hard each.
+        let steps = |figures: &mut Figures, seen: Seen, seconds: f32| {
+            let mut joints = Vec::new();
+            let mut steps = Vec::new();
+            for _ in 0..(seconds * 90.0) as usize {
+                figures.begin();
+                joints.clear();
+                steps.extend(figures.pose(1, &seen, 1.0 / 90.0, &mut joints).step);
+            }
+            steps
+        };
+        steps(&mut figures, Seen { velocity: [0.0, -RUN_SPEED], ..STOOD }, 1.0);
+        let run = steps(&mut figures, Seen { velocity: [0.0, -RUN_SPEED], ..STOOD }, 2.0);
+        // A run's stride is its pace times its length a cycle, two feet a cycle.
+        let rig = &figures.rig;
+        let cycle = PACES[RUN] * rig.clips[rig.clip("run_fwd").unwrap()].duration;
+        let expected = 2.0 * 2.0 * RUN_SPEED / cycle;
+        assert!((run.len() as f32 - expected).abs() <= 1.0, "{} steps, {expected} expected", run.len());
+        assert!(run.iter().all(|&hard| hard > 0.95), "{run:?}");
+        steps(&mut figures, Seen { velocity: [0.0, -WALK_SPEED], ..STOOD }, 1.0);
+        let walk = steps(&mut figures, Seen { velocity: [0.0, -WALK_SPEED], ..STOOD }, 2.0);
+        assert!(!walk.is_empty() && walk.iter().all(|&hard| (hard - HARD_WALK).abs() < 0.1), "{walk:?}");
+        steps(&mut figures, STOOD, 1.0);
+        assert!(steps(&mut figures, STOOD, 2.0).is_empty());
+        assert!(steps(&mut figures, Seen { swim: 1, grounded: false, velocity: [0.0, -1.5], ..STOOD }, 2.0).is_empty());
     }
 
     #[test]

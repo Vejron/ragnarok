@@ -166,6 +166,14 @@ pub fn heartbeat(hp: u8, now: f64) -> f32 {
     (0.2 + 0.3 * beat) as f32
 }
 
+/// How loud a heartbeat that began after `before` and by `now`, seconds, is heard, 0 to 1, with `hp`
+/// of health left; `None` if none began: one starts each time `heartbeat` begins to rise, louder the
+/// nearer to death.
+pub fn beat_heard(hp: u8, before: f64, now: f64) -> Option<f32> {
+    let low = PLAYER_MAX_HP / 4;
+    (hp > 0 && hp <= low && (now / BEAT).floor() > (before / BEAT).floor()).then(|| 0.5 + 0.5 * (1.0 - f32::from(hp) / f32::from(low)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,5 +265,15 @@ mod tests {
         assert!((heartbeat(low, 0.0) - 0.2).abs() < 1e-6);
         assert!((heartbeat(low, BEAT * BEAT_RISE) - 0.5).abs() < 1e-6);
         assert!(heartbeat(low, BEAT * 0.9) < 0.3);
+    }
+
+    #[test]
+    fn a_heartbeat_is_heard_once_a_beat_as_the_pulse_begins_and_louder_nearer_death() {
+        let low = PLAYER_MAX_HP / 4;
+        assert_eq!(beat_heard(PLAYER_MAX_HP, BEAT * 0.9, BEAT * 1.1), None, "not while healthy");
+        assert_eq!(beat_heard(low, BEAT * 0.2, BEAT * 0.8), None, "not within a beat");
+        let heard = (0..100).filter(|&n| beat_heard(low, f64::from(n) * 0.05, f64::from(n + 1) * 0.05).is_some()).count();
+        assert_eq!(heard, 4, "five seconds hold four beats of 1.1 s");
+        assert!(beat_heard(1, BEAT * 0.9, BEAT * 1.1).unwrap() > beat_heard(low, BEAT * 0.9, BEAT * 1.1).unwrap());
     }
 }

@@ -9,6 +9,8 @@
 //! - [`particles`]: smoke, dust, fire and sparks, worked out from each one's age on the GPU.
 //! - [`effects`]: what a blast, a muzzle and a strike throw out, as particles.
 //! - [`falling`]: felled trees coming down.
+//! - [`lamps`]: headlights, searchlights and the flashes of muzzles and blasts, which light what is near them.
+//! - [`horizon`]: the far shadows, the sun's horizon over the tops of the tiles round the eyes.
 //! - [`debris`]: what a blast throws out of a building and what falls off it, and the smoke after.
 //! - [`hud`]: panels of lines, words, icons and a map the player reads, hung in the world.
 //! - [`map`]: the world's map tiles round the player, read for the HUD's map.
@@ -25,7 +27,9 @@ pub mod effects;
 pub mod engine;
 pub mod falling;
 pub mod gpu;
+pub mod horizon;
 pub mod hud;
+pub mod lamps;
 pub mod light;
 pub mod map;
 pub mod maths;

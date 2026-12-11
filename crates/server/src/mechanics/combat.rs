@@ -1179,15 +1179,35 @@ fn lob(world: &World, id: u32, loft: f32, muzzle: f32, radius: f32) -> Option<([
     Some((vec3::along(eye, dir, reach), dir))
 }
 
-/// Throws a grenade from player `id`'s eye, a little above where they look so it arcs.
-fn throw_grenade(world: &mut World, id: u32) {
-    let Some((position, dir)) = lob(world, id, GRENADE_LOFT, GRENADE_MUZZLE, GRENADE_RADIUS) else { return };
-    world.launch(Flying::new(PROJECTILE_GRENADE, id, position, dir.map(|v| v * GRENADE_SPEED), GRENADE_FUSE_TICKS));
+/// Where a thing let go of from player `id`'s own hand (`Player::barrel`, a headset's) starts, which
+/// way it goes and how fast it is said to leave the hand, m/s: from the hand, or the eye if a wall is
+/// between the two. `None` for a player on foot who says nothing of their hands.
+fn from_the_hand(world: &World, id: u32) -> Option<([f32; 3], [f32; 3], f32)> {
+    let player = world.entities.get::<Player>(id)?;
+    let barrel = player.barrel?;
+    let (origin, dir) = held_barrel(world, player.character.position, player.eye(), &barrel);
+    Some((origin, dir, f32::from(barrel.speed) / 100.0))
 }
 
-/// Fires a flare from player `id`'s eye, well above where they look so it goes up.
+/// Throws a grenade from player `id`'s eye, a little above where they look so it arcs; or from their
+/// hand, the way and as fast as the hand moves as it lets go (no faster than `GRENADE_THROW_MAX`), so
+/// a hand that only opens drops it.
+fn throw_grenade(world: &mut World, id: u32) {
+    let (position, velocity) = match from_the_hand(world, id) {
+        Some((position, dir, speed)) => (position, dir.map(|v| v * speed.min(GRENADE_THROW_MAX))),
+        None => {
+            let Some((position, dir)) = lob(world, id, GRENADE_LOFT, GRENADE_MUZZLE, GRENADE_RADIUS) else { return };
+            (position, dir.map(|v| v * GRENADE_SPEED))
+        }
+    };
+    world.launch(Flying::new(PROJECTILE_GRENADE, id, position, velocity, GRENADE_FUSE_TICKS));
+}
+
+/// Fires a flare from player `id`'s eye, well above where they look so it goes up; or from the muzzle of
+/// the pistol in their hand, along its barrel.
 fn fire_flare(world: &mut World, id: u32) {
-    let Some((position, dir)) = lob(world, id, FLARE_LOFT, FLARE_MUZZLE, FLARE_RADIUS) else { return };
+    let lobbed = from_the_hand(world, id).map(|(position, dir, _)| (position, dir)).or_else(|| lob(world, id, FLARE_LOFT, FLARE_MUZZLE, FLARE_RADIUS));
+    let Some((position, dir)) = lobbed else { return };
     let [x, y, z] = position.map(to_cm);
     world.shots.push(ShotEvent { shooter: id, weapon: WEAPON_FLARE, x, y, z, yaw: SHOT_NO_YAW, dip: SHOT_NO_DIP });
     world.launch(Flying::new(PROJECTILE_FLARE, id, position, dir.map(|v| v * FLARE_SPEED), FLARE_BURN_TICKS));

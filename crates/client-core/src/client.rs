@@ -33,12 +33,14 @@ const ROUNDS_KNOWN: usize = 256;
 
 /// A gun held in the player's own hands, as one in a headset holds it: where its muzzle is from the
 /// middle of their capsule, metres along the world's axes, and the way its barrel points (radians,
-/// yaw 0 faces -Z, + pitch is up).
+/// yaw 0 faces -Z, + pitch is up). With a grenade in hand it is the hand: where it is, the way it
+/// moves, and `speed`, how fast, m/s, which a grenade thrown then leaves it at.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Barrel {
     pub muzzle: [f32; 3],
     pub yaw: f32,
     pub pitch: f32,
+    pub speed: f32,
 }
 
 /// What the player asks for this tick, in the game's own units: the stick axes (-1..=1), where they
@@ -266,9 +268,10 @@ impl Client {
         let frames: Vec<InputFrame> = self.recent.iter().copied().collect();
         let Some(session) = &self.session else { return };
         session.send(&encode_input(&frames, self.replica.baseline()));
-        if let Some(Barrel { muzzle, yaw, pitch }) = intent.barrel {
+        if let Some(Barrel { muzzle, yaw, pitch, speed }) = intent.barrel {
             let [x, y, z] = muzzle.map(to_cm_i16);
-            session.send(&encode_aim(ClientAim { x, y, z, yaw: to_mrad(yaw), pitch: to_mrad(pitch), ..ClientAim::default() }));
+            let speed = (speed * 100.0).round().clamp(0.0, f32::from(u16::MAX)) as u16;
+            session.send(&encode_aim(ClientAim { x, y, z, yaw: to_mrad(yaw), pitch: to_mrad(pitch), speed, ..ClientAim::default() }));
         }
         if let Some(hands) = intent.hands {
             session.send(&encode_hands(hands));
@@ -473,6 +476,7 @@ impl Client {
                 step: Step::from_byte(titan.step),
                 weight: share(titan.weight),
             }),
+            fists: entity.titan.as_ref().map(|titan| [[titan.lx, titan.ly, titan.lz], [titan.rx, titan.ry, titan.rz]].map(|fist| fist.map(from_cm_i16))),
         })
     }
 

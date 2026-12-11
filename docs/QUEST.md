@@ -39,7 +39,8 @@ The frame, at 90 Hz (11.1 ms):
 - **Dynamic resolution** from GPU timestamps, about 0.8 to 1.2 of the recommended eye size.
 - **A GPU-driven renderer**: one bindless set, mesh and material arenas as in `engine/src/gpu`,
   culling and LOD in compute, and indirect draws.
-- **A look cut to the Quest**: a baked sky and ambient light per hour, one near sun shadow cascade, a
+- **A look cut to the Quest**: a baked sky and ambient light per hour, one near sun shadow cascade and
+  the browser's far shadows past it ([Far shadows](#far-shadows)), a
   Gerstner water surface, ASTC textures. None of the atmosphere's god rays, clouds or eye adaptation.
 
 The world's meshes (terrain, roads, buildings, water, grass), which the browser makes in TypeScript in
@@ -60,9 +61,9 @@ Titan, against a real server, at 90 Hz.
 | 2 | `worldmesh`: the tile meshing in Rust, shared with the browser through WASM | **Done for the tile worker but the painted cover**: everything `prepareTile` makes is Rust in both clients (below): the terrain mesh and relief map, the ribbons, the water, the buildings whole and hurt, the fences and power lines, and the ground's rasters. The painted cover stays a canvas in the browser. What the main thread places from those (trees, rocks, the grass's and the forest floor's chunks, the gardens' plants) comes with the engine, in phase 3 |
 | 3 | The Vulkan engine, on a desktop (MoltenVK) and then on the headset | **Built** and measured on the headset: the arena, culled indirect draws, the ground, buildings and their glass, one shadow cascade, the browser's day baked per quarter hour, roads with their paint and worn paths, water with waves, trees with leafy crowns, rocks, and dynamic resolution ([below](#the-engine)). Left out on purpose, with the reasons below: a material table and culling in compute |
 | 4 | VR play for the slice: on foot, the AK5, a car, a tank's sight, the Titan | **Started**: the headset joins a server and the player is a soldier on foot, the controllers are their hands, with a gun that fires from its own muzzle, gunfire and blasts are seen, the others on foot are drawn posed by the soldier's skeleton and clips with what they hold, creatures and vehicles as rigid models, and the player gets into a vehicle, looks out from its seat and drives it, predicted, and trains and fires a tank's gun by its sight, and pilots a Titan with their own hands as its fists ([below](#phase-4-on-foot)) |
-| 5 | Sound and menus | |
+| 5 | Sound and menus | **Menus built**: the fetch of a server's files is shown in the headset ([below](#fetching-the-world)), the day is the server's, and [the menu](#the-menu) chooses the name, colour, loadout, turning and voice channel, kept on the headset, joins with them and joins again when they change; the game holds still and silent off the head. **Sound's second pass written** ([Sound](#sound)): engines, vehicles' guns, a cabin's and the water's muffle, the echo, the heartbeat, things in flight and sirens, splashes, steps, guns worked and the ambience, none of it heard on the headset yet. **[Voice chat](#voice-chat) written**: WebRTC with the browsers on the channel, checked against Chrome running the browser's own `voice.ts`, not yet tried on the headset |
 | 6 | Holding 90 Hz in the busiest place, 30 minutes without throttling | |
-| 7 | Everything else | |
+| 7 | Everything else | The weather (rain, snow, lightning, rainbows) and the music are left out of the headset on purpose. Begun: [lamps](#lamps) light the night (headlights, searchlights, fires, and the flashes of muzzles and blasts) |
 
 ## Phase 4: on foot
 
@@ -99,7 +100,9 @@ scripts/quest-run.sh --at 300,-520 --server <the Mac's address>:8798
   vehicle within reach, and out of it ([below](#in-a-seat)). The left stick pressed measures an ape's height again ([APE.md](APE.md)). Inputs are stepped at the server's 60 ticks a second whatever the
   display's rate, four in a frame at most.
 - **`--one-stick` is for a controller whose left stick is broken**: the right stick walks and runs,
-  the left is not read, and the player turns with their body alone.
+  the left is not read, and the player turns with their body alone. The development headset's left
+  stick is stuck, so `quest-run.sh` has it on unless `--two-sticks` is given; `--bundle` reads both
+  sticks unless `--one-stick` is asked for.
 - **`--at` is asked for as the spawn.** The server uses it if it will do (not in water or a building).
 - **The log says how the game stands** once a second: the link, where the soldier is, the round trip,
   the largest correction and the inputs not yet acknowledged.
@@ -133,12 +136,58 @@ goes over USB, and the world is always the one that server runs.
   a deploy changed. Every start reads and hashes the mirror to know what it has, which costs a moment
   for a big world. The log tells the progress a twentieth at a time
   (`files: 312 of 1840, 120 fetched, 41.0 MB`).
-- **It happens before the XR session starts**, so the headset shows only the system's loading dots
-  meanwhile. The fetch runs on a thread of its own while the app's own keeps answering Android,
-  which ends an app whose events wait five seconds.
+- **The headset shows how it goes** (`crates/quest/src/loading.rs`). The XR session starts first, and
+  while the fetch runs on a thread of its own a panel hangs 1.4 m ahead of the eyes over the bare
+  sky: from which server, a bar of the files looked at, and how many were fetched and how many
+  megabytes. It stays where it was hung as the head glances about, and is hung again in front of
+  them once they turn or step well away from it. It is drawn by an engine made for no world, with no
+  ground and an arena holding only the trees' shapes, which is let go once the files are all there;
+  the world's own engine is then made from the manifest on the same device, into the same
+  swapchains. A fetch that fails says why on the panel, broken over three lines at most, until the
+  app is closed.
+- `cargo run -p quest --example loading -- fetching /tmp/loading.lines` writes the panel for a fetch
+  that has got so far (`asking`, `checking`, `fetching` or `failed`), and `cargo run --release -p
+  vkengine --example shot -- --panel /tmp/loading.lines` pictures it on the Mac.
 - **A server that cannot be reached leaves the mirror as it was**, and the app plays from it if it
   is whole: `welcome` still refuses a world the server no longer runs. With no mirror the app logs why
   and stops.
+
+### The menu
+
+Who the player is and how they turn are chosen in the headset (`crates/quest/src/menu.rs`), as the
+browser's settings page has them chosen: a panel 0.9 × 0.82 m hung 1.4 m ahead of the eyes, used with
+the right controller as a pointer (a dot where its aim meets the panel, a tick in the hand as it
+comes onto something to press) and its trigger.
+
+- **What is chosen**: a name, typed on the panel's own keyboard (the Swedish letters included, a
+  word starting with a capital); one of the twelve outfits' colours (`PLAYER_COLORS`, the browser's
+  list, which a test holds the Rust's to); what each of the five slots carries at the start of a
+  life, a press stepping a slot through the items a player may start with that no other slot holds;
+  whether the right stick turns in steps of 30° or 45° or smoothly (2.5 rad/s at most); the
+  [voice channel](#voice-chat), four letters and digits typed on a keyboard of its own (*Done*
+  shows once all four are in, *No voice* clears it), as the browser's settings page has it; and
+  whether the microphone sends while the left hand is held to the mouth or always.
+- **They go to the server as the join's query** (`Choices::query`: `ape=1`, the name escaped, the
+  colour, the loadout, `--at`'s spawn and the voice channel), and are kept on the headset in
+  `choices` beside `settings`, one `name=value` to a line.
+- **When it opens**: at the first start, with nothing kept, before the game is joined, its button
+  reading *Play*; and in the game with the left controller's menu button. There, a change of name,
+  colour, loadout or voice channel offers *Join again as this*, which leaves the session as a player who leaves and
+  joins at once with the new query (`Link::rejoin`; the world is forgotten and caught up again as for
+  any new session); a change of turning or of how to talk alone takes at once. A test in `native_client.rs` joins a real
+  server, joins again as another name and colour, and finds the new player wearing them.
+- **The game is held still while it is open**: the sticks and buttons are the menu's, the hands are
+  left where they were, and the trigger that pressed something fires nothing until it is let go.
+- **Off the head** (the session out of focus, which the system's own menu also does) the game is
+  sent nothing pressed, and the sound is hushed, the speakers paused, until the headset is on again.
+- **A link that stops** (other rules, or joining again that did not help) opens the menu with why,
+  and its *Play* tries again; a session lost and joined again says so for a moment ahead of the eyes.
+- `--ride`, `--ape` and `--still` never open it by themselves, since nobody is there to answer it.
+  `cargo run -p quest --example menu -- first /tmp/menu.lines` writes the panel (`first`, `changed`,
+  `name`, `voice` or `stopped`) for `vkengine`'s `shot --panel` to picture on the Mac.
+
+Not there yet: a ray drawn from the hand to the panel; the panel can stand inside a wall the player
+is close to, since it is hidden by what stands in front of it.
 
 ### The hands and the gun
 
@@ -175,15 +224,30 @@ On foot the controllers are the soldier's hands (`crates/quest/src/hands.rs`).
   (`Fire::muzzles`; our own from the hands), and a round leaves from its shooter's muzzle, with its
   flash, and closes on its true line over its first 25 m (`CLOSES` in `client-core/src/rounds.rs`,
   the browser's `bulletLeft`).
+- **A grenade is thrown from the hand** (`crates/quest/src/throw.rs`). The trigger closes the hand
+  round it and letting the trigger go throws it, the way and about as fast as the hand was moving:
+  the controller's own velocity at the fastest of the swing in the last 0.15 s (`SWING_WINDOW`, the
+  mean of the fastest three frames running, `SWING_FRAMES`), an ape's by its longer arm (`APE_ARM`),
+  times `THROW_GAIN` (3.9, since nothing weighs in a controller: at the 1.3 first tried, hard throws
+  on the headset left at 7 to 10 m/s and went 5 to 9 m, and the player asked for three times it). A hand lets go late, as the arm is
+  already slowing: thrown at the velocity of the last three frames, every grenade went about 3 m
+  however hard it was thrown. The log says each throw's speed and angle (`thrown at`). The app sends the hand as the `aim` message with its `speed` and
+  presses fire for one tick; the hand as it let go is sent on for 0.2 s (`LATCHED`), as the press is
+  acted on a couple of ticks after the hand that came with it. The server throws from the hand (from
+  the eye if a wall is between) at that speed, at most 20 m/s (`GRENADE_THROW_MAX`), so a hand that
+  only opens drops it at its feet. A right controller that is not tracked throws along the look, as
+  the browser does. The right hand gives a 30 ms tick as it lets go. A rocket already left the
+  launcher's muzzle (`muzzle_carl_gustaf`, `muzzle_at_rifle`), and a flare now leaves the pistol's
+  along its barrel, with no loft.
 - `cargo run -p quest --example arms -- client/public/models/player.glb 2 /tmp/arms.joints` writes the
   arms' joints with the hands held out in front of the chest, and `cargo run --release -p vkengine
   --example shot -- --up 1.6 --pitch -30 --model
   client/public/models/player.glb#body_soldier+weapon_ak5@=/tmp/arms.joints` draws them on the Mac,
   to look at a hold without a headset.
 
-Not there yet: a grenade is thrown and a rocket launched along
-the head's look, not from the hand; crouching and lying down are not asked for; the left hand cannot
-steady the gun; others see the body's usual clips, not where the arms really are.
+Not there yet: others see the body's usual clips, not where the arms really are. On foot the
+player is an ape, so a soldier's crouching, lying down and steadying the gun with the left hand are
+not asked for.
 
 ### Gunfire
 
@@ -279,6 +343,9 @@ door the soldier stands by or the first that is free.
   out), so the horizon tilts on a slope and over a kerb, and it is level again on getting out.
 - **The stick drives.** The stick that walks is the wheel and the pedals (`CarControls::driven` reads
   the same two axes on the server), and X is the handbrake.
+- **A switches the lamps** in the driver's seat, as the browser's L and its headset's X do
+  (`BUTTON_LAMP`; the server switches them on a fresh press). They are seen from inside and by
+  everyone ([Lamps](#lamps)).
 - **The driven vehicle is predicted** (`client_core::drive`, the browser's `sim/driver.ts`). In the
   driver's seat the server's own vehicle physics runs on the headset, in the world the soldier is
   predicted in, where the vehicle takes the place of its snapshot solid. Each tick's input drives
@@ -289,9 +356,10 @@ door the soldier stands by or the first that is free.
   it snaps. The hull is drawn, and the seat taken, from that pose (`others::seat`'s `driven`), and
   the tiles of the world are streamed round the vehicle. The session's health judges a vehicle's
   corrections by its speed, as the browser's does.
-- **The car one sits in has no window panes.** The models' panes are a material, `glass`, drawn as
-  solid as the rest. `Model::shape_of` reads a model's panes and the rest of it as two shapes, and
-  the panes of the vehicle the player rides in are left out, so they see out.
+- **The car one sits in has no window panes.** The models' panes are a material, `glass`, seen
+  through as the browser's are ([Paint, rim light and glass](#paint-rim-light-and-glass)).
+  `Model::shape_of` reads a model's panes and the rest of it as two shapes, and the panes of the
+  vehicle the player rides in are left out, so they see out unclouded.
 - **Y is one press, however long it is held.** The server takes `BUTTON_USE` as a press for every
   tick's input that carries it, so the app sends it with one tick's input alone; held for every
   tick it got in and out again twelve times in a fifth of a second. The button that reloads moves
@@ -299,9 +367,17 @@ door the soldier stands by or the first that is free.
 - **A turret and its gun are trained.** A model's `turret` node and the `gun` node under it are
   shapes of their own (`Model::part` takes nodes by what they hang under, `Model::origin` gives
   the point one turns about), and `quest::turret::Lay` places them for the `turret` component's
-  yaw and pitch, as the browser's `render/tank.ts` turns the one about +y and nods the other about
+  yaw and pitch, blended between the two snapshots round the moment drawn the short way round
+  (`Shown::turret`), as the browser's `render/tank.ts` turns the one about +y and nods the other about
   +x. That is every model with those nodes: the tanks, the Strf 90, the Pbv, the AMV, the
   technical, the gunship's chin gun. A tank whose turret is shot off has neither.
+- **A roof gun is trained too.** A model's `mg` node (the mount, turning about +y) and the `mg_gun`
+  under it (nodding about +x) are a `models::Roof` apart from the turret, placed for the `pintle`
+  component's yaw and pitch (`Shown::pintle`, blended as the turret is) on what they sit on: on the
+  T-55's and the Strv 122's turret they go round with it (`turret::Moved::on_top_of`), and on the
+  Stridsbåt 90 they sit on the hull. Whoever works one sits outside, their head turning with the
+  turret (`seat_head` with the turret's yaw), and the server lays it on their look from the mount's
+  `eye`, as for the browser. A red mark is where its rounds would fall (`others::roof_gun`).
 - **A tank's sight.** A sealed crew looks out from 1 m over the turret's pivot (`others::trained`,
   `SEALED_HEAD`), head out of the roof, with the turret turning under them; the play area rides
   with the hull, not the turret, or looking round would turn the view. The gunner, or the driver
@@ -310,7 +386,34 @@ door the soldier stands by or the first that is free.
   `SIGHT_EYE_UP` over the pivot. Two marks of light are the sight: a yellow one where the look
   from that eye meets the world, and a red one where a round from the gun as it bears now would
   fall, its arc followed through the predicting physics (`fallen`). When the red one has come
-  round to the yellow one the gun is laid, and the trigger fires it.
+  round to the yellow one the gun is laid, and the trigger fires it. A gun on a mount (`Aim::Mount`:
+  a technical's, a helicopter's chin or door gun, the Pak's, a plane's rear gun) and a mortar's tube
+  (`Aim::Lob`) have the same two marks, the yellow one from the gunner's own eye, since they have no
+  sight (`Trained::sighted`). A mortar's tube turns with the look, and the stick that walks (the
+  left, or the right with `--one-stick`) pushed over half way up or down walks its range dial
+  (`BUTTON_RANGE_UP` and `_DOWN`, the browser's W and S), until the red mark comes onto the yellow
+  one; the wrist tells the range dialled. A red mark the eye cannot see where it lies (a bomb
+  comes down behind trees or a rise) is drawn on what hides it, in the line to where it falls
+  (`in_sight`), and a round's fall is followed for up to 12 s, which a mortar's steepest lob takes.
+  The rays leave out the vehicle ridden, which a gunner's client holds as an obstacle and not as a
+  car it simulates: an AMV's mortar turns about a point inside its hull.
+- **The gun on the wrist.** In a seat that works a turret or a roof gun, the wrist tells under the
+  vehicle's name what the browser's seat gauges do (`wrist::gun`): the round loaded (AP or HE) for a
+  gun with two, how far off what the sight is laid on is (or a mortar's dial), a bar of the loading
+  since the last round for a gun slower than 0.75 s between rounds (the whole reload when one loaded
+  all at once is empty), timed from when the count of its rounds changed (`wrist::Loads`), or else
+  of the barrels' heat, and "Jammed". `cargo run -p quest --example wrist -- gunner <out>` writes it.
+  The left trigger loads the other kind of round (one `BUTTON_AMMO` press a pull, the browser's Q).
+- **Everyone else who rides is drawn in their seat** (`others::riders`, the browser's
+  `presenters/riders.ts`): a soldier with no place of their own, `seated` in a vehicle that is drawn,
+  plays their hold's `sit` clip alone (`Seen::sitting`), turned with the hull, the model's origin
+  `SIT_HEAD` (1.167 m) under and `SIT_HEAD_BACK` behind the point `seat_head` puts their head at, so
+  their head lands on it; a mount's seat turns with the turret's yaw. The test measures the clip's
+  head against `SIT_HEAD`. An ape sits in the ape's own `sit` clip (`Apes::sit`), turned with the
+  hull too, with the middle of its head, 0.1 m along the head from its joint, on that point, and
+  what it holds in its right hand along the hull. A crew sealed in (`seat_head` gives none) is not
+  drawn, as in the browser. To look at one, park a vehicle with `RAGNAROK_PARK` and run
+  `walker … <x,z> ride ape` beside it: it presses use every two seconds once down until it sits.
 - **`--ape` is for a headset on a desk too**: once landed the app paddles along on its hands by
   itself. The player is always an ape ([APE.md](APE.md#on-the-quest)): it joins as one, and what
   this document says of the soldier on foot, its arms and its walking, is of an older app.
@@ -318,6 +421,51 @@ door the soldier stands by or the first that is free.
   holds the stick ahead and a little to the left for six seconds in every twelve and pulls the
   trigger every four. With `RAGNAROK_PARK=<kind>:<x>,<z>` on the server, which parks a vehicle of
   that kind there, and `--at` beside it, a run gets in, drives off and fires unattended.
+
+- **Flying** (`quest::flying`). The browser flies a helicopter, an aeroplane and the Ion by the
+  mouse's look: a helicopter turns to it, and the others fly towards it. In the headset the look is
+  the head's, and the cabin turns with the hull, so a look off the nose would turn the craft for
+  ever after the look it carries round with it. In the pilot's seat of one (`flying::Way::of`: a
+  `Lift::Rotor`, `Wing` or `Fighter`, seat 0), the look sent is the nose's own, moved off it only as
+  far as a stick asks, so a stick is a rate, as a real one is, and the head looks round freely.
+  Snap and smooth turning are off there.
+
+  | Control | Helicopter | Aeroplane | Ion |
+  |---|---|---|---|
+  | Right stick | The cyclic: ahead, nose down; to the side, bank | The column, the same | Turns the nose: to the side, and ahead for down |
+  | Left stick, up and down | Moves the collective at 60% of its travel a second; it stays | Pushed over half way: full throttle, or cut | The throttle, up or down |
+  | Left stick, to the side | The pedals | | Pushes it sideways |
+  | Left grip held, hand moved up or down | Takes the collective with the hand, 0.3 m for its whole travel | | Climbs or sinks past 5 cm |
+  | Left grip held, hand to the side | The pedals, full at 12 cm | | Sideways, full at 12 cm |
+  | Left grip held, hand ahead or back | | Full throttle or cut past 5 cm | The throttle, full at 12 cm |
+  | X, and the run button | | Full throttle, and cut (the browser's Space and Shift) | Climb and sink |
+
+  The left grip is a lever that is not there: it ticks in the hand as it closes and opens, it reads
+  how far the hand has moved since it closed, along the hull's own axes, and a helicopter's lever
+  stays where it is let go. It is how one flies with `--one-stick`. The pedals' full travel puts the
+  look `OVERREACH` (1.1) times as far off the nose as turns it at the tail rotor's fastest; the
+  Ion's stick puts it as far off as its fastest turn. An aeroplane let go flies on level along its
+  heading, as with no mouse. The helicopter's lever starts as the browser's does
+  (`flying::Lever::take`): down on the ground, and at the hover in the air with the rotor turning.
+  The wrist tells the pilot of a helicopter where the lever is and how fast the rotor turns, red as
+  "Low rotor" when it droops (`wrist::Rotor`; `cargo run -p quest --example wrist -- pilot <out>`).
+  A gunner's seat in any of them is trained by looking, as before.
+- **Boats and the submarine.** A boat (`Lift::Boat`) and the ship (`Lift::Sail`) are driven as a
+  car is. A submarine's captain (`flying::Way::Dive`) drives it with the right stick and takes it up
+  and down with the left grip held and the hand moved up or down past 5 cm, or the left stick past
+  half way (the browser's jump and run; X and the run button still do it); held still it holds its
+  depth. Its crew are sealed in, but do not look out from inside the hull: the captain stands on the
+  bridge, half a metre over the hatch atop the sail (`others::conning`), and goes under with it; the
+  weapons officer looks out of the periscope's head, as the browser's `periscope` rig does, turns it
+  by looking round, and fires a missile with the trigger, which they then fly from its nose as a
+  drone, by looking. The wrist tells either of them how deep its middle is and whether a missile can
+  go from there ("Launch depth", `SUB_LAUNCH_DEPTH`; `cargo run -p quest --example wrist -- captain <out>`).
+- **Under the water** the view closes in to the water's murk, as the browser's does
+  (`Scene::under_water`, when the middle of the eyes is under the surface, waves and all): the sky is
+  the murk, lit as the water's body is from above, without sun or moon, and the haze thickens to
+  all but 5% murk at 22 m (`MURK_HAZE`). `cargo run --release -p vkengine --example shot -- --at
+  700,-1015 --up 3 --pitch -35 --water under` draws a lake bed in Umeå that way. The surface is not
+  drawn from below.
 
 Measured on a Quest 3 (2026-12-06), in a Volvo 240 parked at the spawn: the soldier was in the
 driver's seat 2 s after landing, the car drove off, and the frame held 90 fps with the GPU at 6.4 ms,
@@ -335,11 +483,8 @@ fired or ran into a tree: its recoil and what it breaks are not predicted.
 Not there yet: the vehicles round the driven one are not simulated beside it, so one it rams stands
 like a wall until the server moves it, and a wall it rams does not break until the server says so
 (the browser predicts both); the player's own body
-and hands are not drawn in a seat, and nor is anyone else who rides; doors and the steering
-wheel do not turn; nothing is grabbed, the wheel least of all; the sight has no magnification, no
-range and no count of rounds or reload, and the barrel does not recoil; a turret is drawn as the
-newest snapshot has it, not blended between two; a roof gun (a pintle) and a gun aimed some other
-way than a turret's (a technical's, a helicopter's) are not aimed from the headset yet.
+and hands are not drawn in a seat, and a rider sits still, neither turning to look nor climbing in and out by the door; nothing is grabbed, the wheel least of all; the sight has no magnification, and
+the barrel does not recoil.
 
 ### The Titan
 
@@ -352,8 +497,10 @@ own hands are then its fists, as in the browser's headset path ([VR.md](VR.md)).
 | Squeeze a grip | That hand closes: on a soldier or a vehicle it is on, or into a fist that punches |
 | Let go of the grip | It opens: what it held is put down, or thrown if the arm was swinging |
 | Right trigger | The cannon in its right fist fires, along its forearm |
+| Left trigger | A missile goes up from its left shoulder, and you fly it where you look; the Titan stands meanwhile |
 | Stick | Forward and back walk, left and right turn (with two sticks, either turns) |
-| X or A | It leaps; held in the air its thrusters fire |
+| A | It leaps; held in the air its thrusters fire |
+| X | The searchlight in its visor goes on or off; it shines where you look |
 | Duck the head 25 cm | It crouches, which brings its fists to the ground |
 | Y | Out again |
 
@@ -379,9 +526,45 @@ own hands are then its fists, as in the browser's headset path ([VR.md](VR.md)).
   blended between ticks, with no round trip in what the pilot sees their arms do. A snapshot says
   where the server has the fists but not how fast they go, so a replay of unacknowledged inputs
   must not move them: `Physics::fists` and `set_fists` keep them across it.
+- **A fist the server stopped is put right.** The driver keeps where each input left the fists
+  (`Driver::fist_history`), and a snapshot's `titan` fists are measured against the prediction as of
+  the input it acknowledges. One more than 4 m off (`FIST_PUT_RIGHT`: a swing's hands arrive a few
+  ticks before its inputs are acted on, so they differ by a few ticks of travel even when nothing
+  stopped it) is moved by as much, at once, with what was predicted after it. A fist stopped by
+  another Titan or knocked by a round comes back to where the server has it within a round trip.
+- **Whoever is in the pilot's fist is drawn in it.** A soldier the server holds in a Titan's fist
+  (`held`) is drawn moved by the gap between the predicted fist and the server's, blended between
+  the same two snapshots, so they stay in the hand the pilot sees. A held vehicle is not marked in
+  the snapshot, so it is still drawn where the server has it.
 - **The cannon** fires along the right forearm, from the fist (`Muzzle::Fist`), on the mount's own
   trigger (`BUTTON_ALT`), so it is aimed by pointing the arm. A red mark of light is where a round
   from it would fall, as a tank's is.
+- **The gun kicks** (`crates/quest/src/recoil.rs`, the browser's `TitanModel.kick`). Each round its
+  `turret` component counts kicks the fist back towards the elbow at 6 m/s, on a spring of 1.4 Hz
+  that loses 0.3 of each swing, and the arm is bent to the fist where it is kicked to; the three
+  barrels (`barrels_R`, now a shape of their own) come round to the next about the forearm's line,
+  most of the way in a tenth of a second. A Titan first seen has fired nothing.
+- **Its walk is seen, heard and felt** (`titan::Stomping`, the browser's `takeSteps` and
+  `takeSlam`). A foot comes down when its step ends (not into a leap), and is heard as something
+  landing at 12 m/s (`Sound::thud`, the browser's synthesised thud). Landing out of the air is heard
+  by how fast the hull was coming down; from `TITAN_SLAM_SPEED` (8 m/s) up it booms, and a ring of
+  dust runs out along the ground to the slam's radius (20 to 50 m) with a column of it over the spot
+  (`effects::slam`, two thirds of the browser's `slamDust`). Its pilot feels each footfall in both
+  hands (50 ms at 0.25) and a landing harder (300 ms, from 0.5 up to full for the hardest). The
+  view does not shake. While its thrusters fire (`THRUST_LIFT` in its `thrust`) each sole throws a
+  jet of flame and smoke straight down, and within 30 m of the ground it blows dust out along it
+  (`effects::thrusters`, the browser's `thrusterFlame`, two thirds as many). A foot in water does not
+  splash yet.
+- **The missiles.** A pull of the left trigger is one `BUTTON_CHUTE` press, which sends up the
+  next missile and puts the pilot at its controls ([VEHICLES-XIV.md](VEHICLES-XIV.md)). They are
+  flown from its nose (its middle, `others::seat`, as for every drone), and the missile turns to
+  where the head looks, so the world does not turn with it as it does with a hull, or it would chase
+  the look round: the play area stays as it was and level. When the missile is gone the seat is the
+  Titan's again, and the play area is turned to face the way the Titan does, as on boarding. The
+  missile itself is not drawn, from inside or by anyone else, until the kinds the browser builds in
+  code have models ([Everyone else](#everyone-else)).
+- **The searchlight** is the Titan's lamps, switched by X as `BUTTON_LAMP`, as in the browser's
+  headset path. Its beam lights what the head looks at, the pilot's own view too ([Lamps](#lamps)).
 - **Ducking** is the head 25 cm under where it was on taking the seat (up again at 15 cm), sent
   as `BUTTON_CROUCH`.
 - **Getting out of a crouched Titan.** Its exit is a point a leg's length under its hull, which
@@ -400,11 +583,9 @@ with the GPU at 8.1 ms and the CPU at 1.1 ms. Each second's largest correction o
 to 14 mm, and the predicted right fist was up to 3 to 4 m ahead of where the newest snapshot had
 it in mid jab, which is the round trip the pilot no longer sees.
 
-Not there yet: what a fist holds is drawn where the server has that fist, a round trip behind the
-predicted fist that carries it; a fist stopped by another Titan, or knocked by a round, is not put
-right from the server (it comes back when the pilot next moves it clear); the missiles in the left
-shoulder are not fired (the left trigger does nothing), nor the searchlight lit; the barrels do
-not turn and the fist does not kick; no footfall, slam or thruster is seen or felt; the shoulders
+Not there yet: a vehicle held in the pilot's fist is drawn a round trip behind it; the searchlight's beam is
+not drawn in the headset, and no flame or slam lights what is round it; a foot in water does
+not splash or wade; the shoulders
 are guessed from the head with no calibration.
 
 ### Being hit, blood and dying
@@ -422,12 +603,17 @@ concerns: dealt or taken, how much, the bearing to where it came from), `Kill`, 
   the whole view, drawn last with no depth test, and only when something of it shows: red in from
   the rim (a hit, the heartbeat), one's own blood in blots low in the view for 4 s after each hit
   that drew it, arcs on a ring 22 degrees from the middle (up is ahead, down is behind), four ticks
-  at the middle for a shot that landed (larger and red for a kill), the dark that closes on the
-  dead with the seconds to rising as a digit of seven strokes, and a ghost's pale veil, red while
+  for a shot that landed (larger and red for a kill) where the gun in the hand points
+  (`Overlay::aim`, the barrel's way turned into the head's frame; the middle of the view with no gun
+  in hand, and nowhere for a gun pointed more than 87 degrees from the look; `--marker right,up` on
+  the `shot` example draws it), the dark that closes on the dead with the seconds to rising as a
+  digit of seven strokes, and a ghost's pale veil, red while
   `Vitals::block` forbids taking shape. It is placed by angle from where the *head* faces, between
   the two eyes' own forwards: a headset's eyes are turned outwards, and placed by each eye's own
   the arcs and the digit stood in two places at once. So it sits at infinity, the same in both eyes.
-  Nothing shakes the view.
+  Nothing shakes the view, but the dead sink: over 1.2 s (`DYING`, eased) the play area goes down by
+  the height of the ape's middle (`APE_CENTRE`), to an eye over the ground where the body lies, while
+  the dark closes in, and it is back at once with the ghost.
 - **The hands feel it** (`harm.rs`): both controllers for a hit taken, by how hard (a second haptic
   action, `thump`, bound to both hands), a tick in the firing hand for a shot that landed and a
   longer one for a kill.
@@ -508,8 +694,7 @@ veil alone with the shooting going on it was 8.4 ms. The overlay's shader skips 
 
 Not there yet: a round that ends
 in a soldier still throws its sparks beside the blood; no blood on a vehicle's glass from one hit in
-a seat; no numbers over what one hits; the marker is at the middle of the view, not where the gun
-points; the view does not sink when one dies. What is hurt or bleeding, the kills and the count to
+a seat; no numbers over what one hits. What is hurt or bleeding, the kills and the count to
 rising are on [the wrist](#the-wrist).
 
 ### The wrist
@@ -574,7 +759,7 @@ a tile is not in yet. No pass of its own draws the map: it is read where it is s
 `quest-run.sh` pushes the world's `maptiles/` with its tiles; without them the wrist has no map.
 
 `cargo run -p quest --example wrist -- hurt /tmp/wrist.lines` writes the panel for a made-up player
-(`whole`, `hurt`, `driving`, `dead` or `ghost`) at Umeå's 300, -528 with an ally, a police car and an
+(`whole`, `hurt`, `driving`, `gunner`, `dead` or `ghost`) at Umeå's 300, -528 with an ally, a police car and an
 enemy's shot about, and `cargo run --release -p vkengine --example shot -- --at 300,-528 --panel
 /tmp/wrist.lines` hangs it 40 cm before the eyes on the Mac, its map read from the world's tiles.
 
@@ -597,10 +782,26 @@ world is silent for no longer than that.
 | A gunshot | A round leaves a gun, one's own included (`Fire::heard`) | `rifle`, `revolver` or `sniper` by the `ITEM_*`; a shotgun is synthesised |
 | A strike | A round ends | `hit_dirt` within 0.4 m of the ground, else `hit_stone`; within 60 m |
 | A blast | The picture reaches a `ShotEvent` that bursts | `blast` or `boom` by the weapon, as the browser's `BLAST_OF` |
+| A vehicle's gun | Its count of rounds (`turret`, a roof gun's `pintle`, a plane's forward guns' `arms`) goes up since the frame before (`guns.rs`) | `cannon` for a tank (heavy) or an autocannon (lighter, higher), `mg` a twelfth of a second apart for each round of a machine gun, an Ion's or an Anvil's blaster and a walker's laser synthesised; from its muzzle, with a flash there sized to the gun |
+| A launch | A rocket, a bomb or a grenade new in the air (`Fire::draw`) | A rocket's motor lighting, a bomb's clunk off its rack, a grenade's swish |
+| A round going by | Someone else's round passes within 6 m of the head | A short snap from where it passed nearest (`fire::passing`) |
+| A splash | Feet going into the water or out of it on the move, a vehicle driven or dropped in at 1.5 m/s or more after a quarter of a second out, a round ending in the water, or the server's `WEAPON_SPLASH` (`splash.rs`) | The recorded splashes, small or heavy by how big what went in was, deeper the bigger |
+| A glance | The picture reaches a `WEAPON_RICOCHET`, or a vehicle's hull mark that glanced | A ringing ping, and sparks |
+| Armour pierced | A hull mark that went through | A clang, deeper for a shell |
+| A turret torn off | The picture reaches a `WEAPON_TURRET` | A deep bang and a groan, in a cannon shell's blast |
+| A crash | The picture reaches a `WEAPON_CRASH` | A bump, a crunch or a smash with glass, by the highest speed the vehicle had in the 0.3 s before (`Engines::impact_speed`, the browser's `impactSpeed`) |
+| A door | The player gets in or out, alive | A door shutting, in one's own head |
+| A step | A soldier's foot comes down where their stride passes a footfall (`figures.rs`, the browser's `FOOTFALLS`), or an ape's hand comes down on something, the player's own among them (`steps.rs`); within 40 m | The browser's `step`, made four ways for each footing: the heel's thump and what it lands on (tarmac's scuff, gravel's crunch, grass, sand, a squelch of mud, snow's squeak, ice, a splash wading, a hollow floor more than 0.35 m over the ground), the kit rattling at a sprint, louder the harder it came down. What the ground is made of is the browser's surface grid (below) |
+| A gun worked | A reload runs past the moments its clip has a sound (`handling.rs`, the browser's `RELOAD_SOUNDS`): one's own as far as the server says it has got, another's from when `FLAG_RELOADING` came on; the trigger pulled on an empty gun | A magazine out and in, racked and let go; a shotgun's shells one by one and its pump; a revolver's cylinder; a dry click. Within 35 m, one's own in one's own head |
+| A heartbeat | A quarter of health or less, each time the red over the view begins to pulse (1.1 s) | A low lub and a softer dub, in one's own head, louder nearer death. The browser has none |
+| Birds, gulls and owls | By the time of day and what is about the listener (`ambience.rs`) | A songbird's trill, whistle or warble, a gull's cries, a tawny owl's hoots, each made a few ways, from 12 to 55 m off round the listener |
 | A hit landed | `Hit` dealt | A bright tick in one's own head, with a low thump under it for a kill |
 | Harm taken | `Hit` taken | A dull thump in one's own head, harder the more it hurt |
 
-A sound in the world is placed once, when it starts (`sound::placed`), by where the head is then:
+A sound in the world is placed where it was made (`sound::placed`). How late it arrives is fixed
+when it starts; how loud it is in each ear and how dull follow the head, since the mixer is told
+where the head is each frame (`Sound::listen`) and places every sound again each time it fills the
+speakers, gliding its gains over 5 ms so a turn of the head does not click:
 
 - **How loud**: the browser's two panners. A gun or a blast halves each time its distance doubles
   past 12 m and is heard to 800, 1100 or 1600 m; the rest fall away faster and are gone at 160 m.
@@ -610,21 +811,154 @@ A sound in the world is placed once, when it starts (`sound::placed`), by where 
 - **How far**: it starts late by the distance at 343 m/s, and the air takes its highs (the
   browser's `airCut`); one from behind keeps 0.6 of them, since the two ears alone cannot tell
   ahead from behind.
+- **What stands between**: in a closed cabin, and more under water, the world outside is heard
+  through one second-order low-pass and turned down (the browser's `MUFFLES`: 1400 Hz and 0.7 in a
+  cabin, 380 Hz and 0.4 under water), easing into it over 0.12 s. What is in one's own head or seat
+  (one's own engine, hits, harm, a door) is never dulled. A seat is a cabin unless its kind's crew
+  sit in the open, the seat is on its turning mount (a tank's roof gunner) or it is a drone flown
+  from afar (`Muffle::of`); the head is under water below the predicting physics' waves.
+
+A step, a gun worked and a call give way: each starts only while five voices (two for a gun
+worked) are left free, so they never keep out a shot.
+
+**What the ground is made of.** The engine's tile worker rasterises each tile's surface as the
+browser's physics does (`worldmesh::ground::surface::raster_surface`, a 2 m grid: the covers, the
+tracks' ballast, the roads, and water deep enough) when it makes the tile's ground, and keeps it
+with the tile drawn (`Streamer::surface_at`). Steps and wheels are heard on it as the browser's
+`groundOf` hears it, in a winter world snow off the ploughed roads and ice on the marsh and frozen
+lakes.
+
+**The ambience** (`ambience.rs`, the browser's `ambience.ts`): four beds run on the audio thread,
+made from noise each sample, and eased to what the game says ten times a second: the wind's roar
+(brown noise through a low-pass that opens in a gust, stronger higher over the ground and less in
+a wood), the leaves' hiss in a wood, water within 50 m (lapping in slow swells through a low-pass
+by a lake, a steady band of noise by a stream running 0.8 m/s or faster), and crickets on summer
+nights (a 4 s loop of chirps made at the start). Birds sing by day, most at the dawn chorus at
+6:30 and again at dusk, and more in a wood; gulls call by still water by day; owls in a wood at
+night. Each call's time is drawn as the browser's are, and it is played from a point round the
+listener, 1.75 times as loud as the browser makes it, since the mixer's fall with distance is
+steeper than the browser's panner's for calls. What is about the listener is looked for four times
+a second: the trees within 30 m (`Streamer::trees_near`, 25 of them a deep forest), the nearest
+water in rings out to 50 m and how fast it runs (`Physics::water_flow`), the height over the ground,
+and a roof within 12 m overhead, which dulls the beds to 1500 Hz and 0.7 and quietens the calls.
+The browser's rain, its drumming on a roof and thunder are left out with the weather, so the wind
+blows as under a sky four tenths cloud.
 
 The mixer (`Mixer::fill`) runs in AAudio's callback at 48 kHz, two floats a frame, in bursts of 192
-frames (4 ms). It only adds up at most 24 voices it is sent over a channel, reading each ear's
-place in the samples and a one-pole low-pass, and bends the sum over above 0.7 so it never clips;
-nothing in it waits or allocates. The log's game line ends with how many sounds were started in the
+frames (4 ms). It only adds up at most 24 voices and 12 vehicles it is sent over a channel, reading
+each ear's place in the samples and a one-pole low-pass, and bends the sum over above 0.7 so it
+never clips; nothing in it waits or allocates. A vehicle's voice is made on the game thread and
+handed over boxed, and handed back to be let go once it has faded. The log's game line ends with how many sounds were started in the
 second and the loudest sample the mixer made.
 
 Measured on the headset being shot at from 12 m: 13 to 21 sounds started a second, the mix's
 loudest sample 0.6 to 0.9, and the frame as before (90 fps, 0 repeated).
 
-Not there yet: the guns of vehicles (cannon, machine gun) and their engines; steps, reloads and
-the gun's handling; glass, falling walls and trees, splashes; a round's crack as it passes; the echo
-of a loud shot off the land; the dulling in a closed cabin and under water; the heartbeat; wind,
-weather and music. A sound stays where it was placed if the head turns while it plays. Nothing
-stops the sound while the headset is off the head.
+**Vehicles.** Every running vehicle within 160 m is heard as the browser hears it
+(`vehicleaudio.ts`), the six nearest at once with the one the player sits in first, heard in their
+own head. Four parts, each the browser's ported:
+
+- **The table** (`engines.generated.json`): each kind's engine (how many cylinders fire and how,
+  its pipe, its whine and roar, its revs, gears and top speed) and its chop's filter, written from
+  `client/src/kinds/` by `client/src/__tests__/quest-engines.spec.ts`
+  (`UPDATE_QUEST_ENGINES=1 npx vitest run src/__tests__/quest-engines.spec.ts`).
+- **The synths** (`synth.rs`): `EngineSynth` (a pressure pulse each firing rung through a resonant
+  pipe, with intake, valves, pops, whine, roar and an Ion's howl) and `GritSynth` (the crunch
+  under the wheels), in `f64` as the browser's numbers are.
+- **The revs and the mix** (`revs.rs`): `Revs` (an automatic gearbox, a snowmobile's belt, a
+  governed rotor, a plane's propeller and so on) and `mixOf` with `rolling` (squeal, the ground's
+  roll, the tracks' clatter, the blades' beat, a dying engine's hiss, a bad wheel's rattle).
+- **The voice** (`hum.rs`), on the audio thread: the engine and the grit with the browser's noise
+  layers round them (state-variable filters in place of Web Audio's biquads), eased to what it is
+  told each frame. `engines.rs` follows each vehicle from where it is drawn, as `VehicleFx` does
+  (its smoothed speed along the nose, acceleration, climb and turn), works out its Doppler shift
+  against the listener's own motion, cuts a plane's engine on its blip switch, stutters a badly
+  hurt one and crackles a burning wreck.
+
+The browser's own results for the same inputs (`engines.checks.generated.json`: engines rendered
+sample by sample, grit, and the revs and mix of a car pulling away through its gears, a snowmobile,
+a tank turning on the spot, a helicopter, a plane on its blip switch, a boat, a submarine and an
+engine switched off) hold the port to it: the synths within 1e-4 a sample, the revs and every
+layer of the mix within 0.1%. Six engines take 8 ms of one of the Mac's cores a second of sound.
+
+What a vehicle rolls on is water when it floats, and otherwise the ground's surface under its
+middle (the browser hears each wheel's). Nothing grinds when a vehicle scrapes along a wall. A closed cabin dulls the vehicles outside, not the one
+sat in. Not heard on the
+headset yet.
+
+**Held sounds** (`flights.rs`): what lasts while its source does, as the browser's `FlightVoice`
+and `SirenVoice`. The four nearest things in flight within 200 m are heard: a rocket's or a
+torpedo's motor as wide noise, a shell's whistle mostly as it comes, and a falling bomb's whistle
+dropping with it, each noise through a band-pass whose pitch the closing speed shifts. The three
+nearest sirens within 250 m (a police car's, an ambulance's, a police van's or helicopter's, while
+`FLAG_SIREN` is on) sound the hi-lo, 435 and 580 Hz for 0.55 s each. The game thread follows each
+one's speed from where it is drawn and tells the mixer each frame; a held sound fades out over
+0.04 s once let go.
+
+**The echo** (`echo.rs`): a gunshot, a blast or a cannon (a sound heard past 160 m) is also heard
+off the land, more so the farther it is (the browser's `echoLevel`). The browser convolves it with
+a 2.2 s impulse; that would cost the audio thread too much, so the echo is made from the impulse's
+parts: four slaps 0.13, 0.31, 0.58 and 1.02 s on, each duller, a little apart between the ears
+and smeared by three all-passes, and under them a roll from 0.1 s on that darkens and dies as
+`exp(-2.4 t)` (four delay lines mixed by a Hadamard matrix, with a low-pass in the loop). Each
+part holds the share of the energy it has in the browser's impulse (the slaps 49, 18, 15 and 11 %,
+the roll 7 %), and the whole has unit energy in each ear, as the browser's does. It rests once
+three seconds pass with nothing sent to it.
+
+Not there yet: a robot rooster's charging eyes; splashes seen, and the splashes of what a blast
+throws; a marsh's pools splashing underfoot. Weather's sounds (rain, thunder)
+are left out with the weather itself ([phase 7](#the-plan)), and the music is left out on the Quest. None of the sounds of this pass (the
+muffle, the echo, the heartbeat, flights and sirens, splashes, steps, the gun worked, the
+ambience) has been heard on the headset yet.
+
+### Voice chat
+
+The headset talks with the browsers on its voice channel (`crates/quest/src/voice.rs`) the way the
+browser's `voice.ts` does, so the two hear each other: everyone who joined with the same channel code
+hears everyone else on it, wherever they are on the map, at full volume. The server introduces the
+players on a channel to each other (`RTC_JOIN`) and relays their signalling (`Rtc`, on the client's
+own reliable stream); each pair then holds a WebRTC connection of its own, so the voice goes peer to
+peer and never through the server. Nothing on the server or in the browser changed for it.
+
+- **WebRTC is webrtc-rs** (the `webrtc` crate, 0.21, pure Rust, on the app's tokio runtime) and the
+  voice **Opus** (`opus-pure`, pure Rust, no C to build for Android): one channel at 48 kHz in 20 ms
+  frames at 32 kbit/s, with in-band FEC, offered as payload type 111 as browsers offer it.
+- **The handshake is the browser's**: the lower id offers and the higher answers; an offer on a live
+  connection starts it afresh; a connection not up in 12 s is torn down and the offerer tries again;
+  a player who leaves is forgotten, and a new session forgets the channel until the server introduces
+  it again. Descriptions and candidates cross as the browser's JSON (`{"type","sdp"}`, and
+  `{"candidate","sdpMid","sdpMLineIndex"}` with our audio section's mid). A candidate found before our
+  description has gone is held back until it has, since the browser drops one for a connection it
+  does not yet have. STUN is Google's, as the browser's default; there is no TURN yet.
+- **What is said** comes from the headset's microphone (AAudio, the voice-communication preset, which
+  cancels the speakers' echo and the room's noise) into a `Mic`, and a task encodes it every 20 ms
+  and sends it down every connection that is up. While the microphone is off it sends silence, as a
+  browser's disabled track does. The app asks the player's leave to record (`RECORD_AUDIO`, through
+  JNI) once a channel is chosen, and tries the microphone again every 2 s until it is given;
+  `quest-run.sh` grants it over adb, so a development install is not asked.
+- **Talking**: while the left hand is held up to the mouth (within 16 cm of it, until taken 24 cm
+  away), as a radio is, both hands feeling a tick as it comes on; or always, as chosen in the menu.
+  Never with the menu open or off the head.
+- **What is heard** is decoded per player, up to five lost frames filled in by the decoder's
+  concealment, into a `Heard` that holds 60 ms before a voice starts and drops the oldest past
+  240 ms, so a burst or a fast clock never leaves it behind for long. The mixer adds the voices into
+  the dry mix after the muffle (one's own head: a cabin or water never dulls them), at 1.5 before the
+  master level, about the browser's full volume. Neither the microphone's thread nor the mixer waits
+  on a lock: each takes it only if it is free.
+- **The wrist** says over its panel who is speaking on the channel, or *Talking on AB12* while the
+  microphone sends, or how many are heard, or why the microphone is not heard.
+
+`node scripts/voice-check.mjs` checks it against the browser: it bundles `client/src/voice.ts` into
+headless Chrome (a fake microphone's beep, `--allow-loopback-in-peer-connection`), runs
+`cargo run -p quest --example voicecheck` saying a tone, relays their signalling as the server does,
+and passes when each hears the other, once with the Rust side offering and once with Chrome. Both
+pass. `voice::tests` has two chats on the loopback connect and hear each other. On the Mac both stay
+on the loopback, since the firewall asks about any new binary taking UDP from the network.
+
+Not there yet: tried on the headset; a TURN server for the few networks STUN cannot get through
+(the browser takes one from `VITE_ICE_SERVERS`); voices placed where the speaker stands, rather than
+in one's head as the browser has them; Android's multicast lock, which the browser's `.local` host
+candidates may need on a LAN (the headset's own candidates and STUN's get through without it).
 
 ### Destruction
 
@@ -787,7 +1121,11 @@ pushes beside the world.
   vertex and index buffers of their own (`add_figure`), and a frame hands the engine each figure's
   parts, place, turn and where its pose starts in the frame's joints (`Moving`). `figure_vs` moves
   each vertex by its joints' matrices and then as a body's. An outfit and the weapon in hand are two
-  parts by the one pose: the weapons are skinned to the grip's joints in the same file.
+  parts by the one pose: the weapons are skinned to the grip's joints in the same file. Each part is
+  culled where its pose carries it: the ball round it as it was bound, moved by the joint most of its
+  weight follows (`anchor_of`). A gun is bound in the hand at the soldier's side, 1.35 m up, so
+  culled where it was bound the gun in one's own hand, whose figure stands at the eyes, was left out
+  whenever one looked down at it.
 - **Which clips play is `crates/quest/src/figures.rs`**, the middle of the browser's `character.ts`
   with the same numbers: the stride in four directions kept in pace with the ground, standing,
   crouched and lying; the jump, the freefall and the parachute; the strokes in the water; a zombie's
@@ -873,12 +1211,26 @@ Still missing: a bullet through a pane marks what is behind it, and blood on a c
 What is missing of someone on foot: the item raised to the eye and a reload, the lean, sway and
 breathing, feet fitted to the ground,
 skis, golf, the looks' own colours (a zombie and every civilian wear their file's), packs and the
-canopy of a parachute. What is rigid: roof guns do not train, doors stay shut and a snowmobile's
-skis do not steer; every car has its file's paint, not the colour the server gave it; glass is opaque.
+canopy of a parachute. A car's front doors swing as far open as the server says (`wear.rs`), its
+steering wheel (the node `steering`) turns about its column four times as far as its front wheels,
+and a snowmobile's and a snowracer's skis (`ski_F*`) steer on their pivots by the whole lock, all as
+spinners (`spin.rs`); the car one drives turns them by its own predicted steering, not the server's
+word of it, so the wheel in one's hands answers at once. Every car has its file's paint, not the colour the server gave it; glass is opaque.
 Creatures may stand a little off the ground, since where their place is over their feet has not been
-checked. The kinds the browser builds in code (drones, the mortar, the ship, a parcel) are not drawn.
+checked.
 
-On the headset the 48 models are read at the start. Six soldiers running about 10 m off, each an
+The kinds the browser builds in code (the FPV and loitering drones, the missile, the mortar, the Pak,
+the ship and her guns, the raft, the submarine, and a parcel and backpack lying about) are drawn from
+files written from the browser's own models by `client/src/__tests__/quest-models.spec.ts`, at rest:
+no one aboard (the ship's sail furled), guns laid ahead, a towed gun unfolded to fire. Its node
+`mount` is written as the `turret` the Quest trains, and the submarine's screw and the loiter's
+pusher are named `prop`, so they spin with the throttle. Blended effects (a glint, foam, flame) are
+left out, and a double-sided sail is written as both its faces. The spec fails when a file no longer
+matches its model; `cd client && UPDATE_QUEST_MODELS=1 npx vitest run src/__tests__/quest-models.spec.ts`
+writes them again. The browser does not read them. The towed guns' trails and the periscope stay as
+modelled; the Anvil is drawn from its own file.
+
+On the headset the 60 models are read at the start. Six soldiers running about 10 m off, each an
 outfit and a rifle, cost about 0.2 ms of GPU (6.3 to 6.5 ms at 1763 × 1847) and nothing the CPU's
 1.6 ms shows, at 90 fps. They have been seen in the headset's screenshots, not yet through the lenses.
 
@@ -1228,12 +1580,14 @@ picked up.
 | `light/` | The light at a time of day: the sun or the moon, the sky's fill, the sky itself and the exposure, read from the browser's day baked into `table.generated.rs` and `sky.generated.bin` |
 | `trees.rs` | Each kind of tree's shape and each rock's at three levels of detail: leafy crowns and tiered spruces near, the browser's plain shapes further off |
 | `hud.rs` | Panels the player reads, hung in the world: plates, bars and rings, each edge worked out in the pixel, letters and icons from an atlas, and the map ([the wrist](#the-wrist)) |
+| `horizon.rs` | The far shadows past the shadow map: each tile's tops, and the sun's horizon over them marched on a thread of its own ([below](#far-shadows)) |
 | `map.rs` | The world's map tiles round the player, nine kept in a texture, read and decoded on a thread of their own ([the wrist](#the-wrist)) |
 | `resolution.rs` | Dynamic resolution: which of a ladder of eye sizes a frame is drawn at, from what the GPU spent on the frames before |
 | `shaders/world.wgsl` | Every shader: the ground, what is draped on it, buildings, trees, water, the shadow map's casters and the sky |
 
 **A frame** is two passes in one command buffer. The shadow map first: one 2048² 16-bit cascade
-96 m around the eyes, snapped to its texels so it does not crawl. Then both eyes: buildings, trees, the
+50 m around a point 25 m ahead of the eyes, snapped to its texels so it does not crawl, carried on past it by the [far
+shadows](#far-shadows). Then both eyes: buildings, trees, the
 ground, what is draped on it, the sky as one triangle at the far end of depth, and then the water and the windows' glass, blended over it all. Depth is reversed and endless, as in the
 browser. The fragment shaders light, haze and tone map (the browser's neutral curve) and write sRGB.
 
@@ -1380,6 +1734,46 @@ spare bytes of the vertex, so a table would have nothing to hold and every verte
 for an index into it. It comes with the first textured model, the soldier or a vehicle in phase 4,
 together with the bindless textures it would point at.
 
+### Lamps
+
+What is lit besides the sun and the sky (`vkengine::lamps`, the browser's `PointLights`): a
+vehicle's headlights and searchlights, a burning vehicle's flickering fire, and the flash of every
+muzzle and blast. They light every surface `shade_glowing` shades (the ground, roads, buildings,
+trees, rocks, bodies and figures), by the browser's sum (`pointLight` in `lights.wgsl.ts`): a lamp's
+light falls off as the square of the share of its reach left, is wrapped round a surface (0.6 of the
+facing and 0.4 whatever the facing), and a beam's edge softens between two cosines. The water, the wires and
+the particles are not lit by them, as in the browser. There are no shadows from them.
+
+- **Eight a frame.** The browser bins up to 256 lamps into a grid over the ground; the headset's
+  frame uniform holds `LAMPS` (8), three `vec4`s each, and every pixel looks at each of them. Those
+  kept are the ones whose reach reaches into either eye's view, nearest the head first, nearness
+  being the way to the edge of a lamp's reach (`lamps::pick`), so the lamp of the car one drives
+  always comes first. A frame with none, any day with nothing firing, costs nothing.
+- **Held and flashed.** A lamp that stays on is in the frame's `Moving::lamps`, given each frame.
+  A flash is the particles' (`Pool::flash`): `effects::blast` and `effects::muzzle_sized` flash as
+  they throw their particles, at the browser's strength, reach and life (a grenade's blast: 5 strong,
+  40 m, 0.6 s; a rifle's muzzle 1.6 strong, 6 m, 0.07 s, growing with the gun's size to a cannon's
+  7, 24 m, 0.15 s), fading as the square of what is left of its life.
+- **The vehicles' lamps** (`crates/quest/src/lamps.rs`, the browser's `headlights.ts`) are on while
+  the server sends `FLAG_LAMP`, until the vehicle is a wreck or a car's front lamps are smashed
+  (`LIGHTS_BREAK`). They fade over a quarter second to their full strength at night and 15 % of it by
+  day (`ambience::night_at`). A car's headlights shine from just ahead of the middle of its model's
+  front `lamp` surfaces, dipped a little toward the road (warm white, 40 m, 0.5 rad); a gunship's
+  searchlight from past its nose gun, along the gun (80 m, 0.25 rad), another helicopter's from
+  under its nose, dipped; a Titan's from under its visor the way its head faces (cold white, 320 m,
+  0.17 rad); anything else's from the middle of the front of its hull. A car's whole lamps glow while
+  on, the white ones burning white and the red ones red.
+- **A burning vehicle** lights its surroundings from where its smoke comes out, flickering in a time
+  of its own (0xff7a24, 2.2 strong, 16 m), as the browser's `smoke.ts` does.
+- `--compare lamps` leaves their light out, to measure what it costs; `cargo run --release -p
+  vkengine --example shot -- --time 0 --lamp 3,0.8,beam --lamp 18,3` draws a headlight and a lamp on
+  the Mac at night, and `--blast 5:0.1` a blast's flash.
+
+Not there yet: what the lamps cost on the headset is not measured; soldiers' headlamps
+(`CARRY_LAMP`); a police car's flashing bar, the scanner's and the beacons' lights, a flare's and a
+missile's motor's; a beam's cone in the air (the browser's beams pass); street lamps, which the
+browser does not have either.
+
 ### Walls and roofs
 
 A building's walls and roof carry the browser's patterns (`walls.wgsl.ts`, ported as `walls_look`
@@ -1412,8 +1806,12 @@ Measured on the headset at Umeå's centre with a wall across much of the view, a
 1763 × 1847 an eye, with the patterns and without in turn (`--compare patterns`): 7.06 ms against
 6.74 ms, so 0.3 ms, at 90 fps.
 
-Not there yet: the far shells have neither pattern nor their building's own tint, so a house's
-colour shifts a little as its shell gives way to it; bullet dents, scorch and the stages of damage.
+The far shells take their building's own tint too (`world::own_tinted`, the shader's `wall_own` in
+the same floats, laid on the vertices' sRGB as the 2.2nd root of the linear factor), so a house's
+colour no longer shifts as its shell gives way to it.
+
+Not there yet: the far shells have no pattern, so a brick or boarded wall's mean tone still shifts a
+little at the change; bullet dents, scorch and the stages of damage.
 
 ### Roads and paths
 
@@ -1467,8 +1865,29 @@ and is left as modelled here, as are the seaplane's and the boats' paints.
 A window's glass mirrors the baked sky (`glass_fs`): a little seen square on, and most along the
 wall. The browser's glass does not.
 
-Not there yet: a car's glass and lamps are as solid as its doors; a soldier's outfit is one colour
-whoever wears it.
+People are dressed as the browser dresses them (`character.ts`'s `dress`): the model's `outfit`
+material (white but for its shading) is marked as a vehicle's paint is, and a `Figure`'s `outfit`
+tints it, so a soldier's bands are their player's colour (`Wrist::colour_of`, by their id until the
+server's profiles say), a civilian's top is one of the browser's twelve and their cut one of its six,
+both picked by their id with the browser's own hash (`models::pick`), and a zombie wears a civilian's
+cut in rags. Police officers and medics wear their uniforms as modelled. What a blast or a round
+tears off a body keeps its wearer's colour. `cargo run --release -p vkengine --example shot --
+--outfit 0x3a86ff --model client/public/models/player.glb#body_soldier@idle:0.1` draws one so.
+
+A vehicle's panes are seen through by as much as the browser's (`models::seen_through`): a car's are
+0.4 solid (the jeep's, the snowmobile's, the golf cart's, the snow racer's and the AMV's stay as
+modelled), the gunship's and the aeroplane's 0.45, the air ambulance's 0.3 and the police
+helicopter's 0.35. A `Body` whose `Finish::clear` is over nought is drawn with the bodies' own
+shaders in a list of its own (`PANES`), laid over what is behind it after the water and the
+buildings' glass, from both sides, writing no depth and casting no shadow, so whoever sits in a car
+is seen through its windows. `--compare panes` draws them solid, to measure what they cost. `cargo
+run --release -p vkengine --example shot -- --glass 0.6 --model
+client/public/models/volvo_240.glb` draws one so. A car's lamps glow while they are on
+([Lamps](#lamps)), not otherwise: the browser draws its `lamp` surfaces unlit, so they read lit by
+day too.
+
+Not there yet: what the panes cost on the headset is not measured; a zombie's skin is the dummy's
+yellow, not the browser's grey-green.
 
 ### The ground's paint
 
@@ -1533,6 +1952,49 @@ put back when it is mended (`Regrown`): `Streamer::broke` marks the tile and the
 lines again. A joiner is told of what is broken as of what is felled.
 
 Not there yet: the wires and the netting cast no shadow, and a broken piece only vanishes.
+Not measured on the headset yet.
+
+### Far shadows
+
+Past the shadow map, which reached 96 m then, nothing cast a shadow, while the ground is drawn to 1200 m: hills, forest
+edges and houses off in the distance stood in full sun. The browser's far shadows
+([SUN-HORIZON.md](SUN-HORIZON.md)) carry the sun's shadow on past its near map with the sun's horizon
+over a height map, and the Quest does the same, made differently (`horizon.rs`):
+
+- **The heights are made on the CPU, not drawn.** The browser draws what holds still from straight
+  above once a second, a frame that costs more than the rest, and in the headset such a frame is a
+  dropped one. Here the tile worker works out each tile's tops as it makes the tile's terrain, shells
+  or trees (`Tops::of`): a texel every 2 m, the ground's height raised to a building's roof over its
+  footprint and to a tree's crown over its disc, the crown highest over the trunk and 60% of the tree's
+  height lower at its rim. Buildings razed and trees felled are left out. A tile's tops are made again
+  with it, so a crater, a fallen house or a felled tree comes into them once its tile is remade.
+- **The march is on a thread of its own** (`Horizon`): the tops of the tiles round the eyes laid into
+  one map 1024 texels (2048 m) a side, then from each texel toward the sun as the browser's
+  `HorizonPass` does (a texel at first, 6% more of the way gone at each step, out to 400 m of relief
+  over the sun's climb), stopping as soon as nothing further could stand over the line. It is made
+  again when the sun has turned 0.004 radians (every 2.3 s of the hour-long day, about 150 ms of one core each time on the headset), when the eyes
+  have gone 256 m from its middle, or 2 s after tiles last came in or were remade. On the Mac it takes
+  60 ms at a sun 3° up over rough ground and 30 ms at 30°; the log says what it takes on the headset
+  (`far shadows made round x,z from n tiles in t ms`).
+- **The engine only copies it in** (`Engine::set_horizon`): `R16G16_UINT`, the height a point must
+  stand at to see the sun in tenths of a metre over the map's lowest, nought where nothing hides it,
+  and how far off what hides it stands, metres. 4 MB, copied once each time it is made.
+- **The shader** (`sunlit` and `far_shadow` in `world.wgsl`) reads the four texels round a point,
+  pushed off it by three metres along its normal, compares the point's height with each over a soft
+  edge of 0.4 m and 1.5 cm a metre of distance to what casts, as the browser does, and fades to light
+  over the outer 15% of the map. The shadow map now gives way to it from 60% of the way to its edge
+  (30 to 50 m from its middle) rather than fading to light over the last 15%, so a near shadow melts
+  into the far one. Inside that the far shadows are not read at all.
+- **The shadow map shrank to the browser's** once the far shadows carried on past it: 50 m to each
+  side of its middle (25 m ahead of the eyes) in place of 96 m, so its texels are under 5 cm and a
+  shadow's edge steps half as far, and it holds fewer casters. Tree trunks 40 m ahead still cast
+  sharp shadows; the far shadows take over 50 to 75 m ahead, where a 2 m texel is a few pixels.
+
+`--compare far` leaves them out every other second on the headset, and `shot --far off` on the Mac.
+
+Like the browser's, it knows only the tops of things: a roof is as high as its ridge all over, the
+ground under a bridge sees the bridge standing on it, and what moves casts no far shadow.
+
 Not measured on the headset yet.
 
 ### Getting more out of the tiled GPU
@@ -1661,7 +2123,9 @@ scripts/quest-run.sh --world worlds/umea --at 300,-520 --still   # measure it, h
 changed, after the first time) and starts the app in the world at `--at`, at 1.2× the recommended eyes
 with high foveation. The left stick flies the way the head faces, the right turns in 30° steps and
 rises or sinks. `--still` fixes the view, level and 1.6 m up, and ignores the sticks, so two runs
-draw the same thing. `--time` is the time of day, as for `shot`. `--compare trees` (or `ground`, `buildings`, `draped`, `water`, `patterns` for those on walls and roofs and the glass's mirror, `roads` for the asphalt's and worn paths' look, `grass` for the strokes of grass on the ground, several with commas) leaves those out every other second, to measure them. `--budget 6` lets a frame cost 6 ms on the GPU before the eyes are drawn smaller (9 without it). The log says once a second what a frame cost.
+draw the same thing. `--time` pins the time of day, as for `shot`; without it a world joined on a
+server is at the server's, as the browser has it (`shared::day::phase` of the tick others are drawn
+at, an hour a day), and one flown alone at noon. `--compare trees` (or `ground`, `buildings`, `draped`, `water`, `patterns` for those on walls and roofs and the glass's mirror, `roads` for the asphalt's and worn paths' look, `grass` for the strokes of grass on the ground, several with commas) leaves those out every other second, to measure them. `--budget 6` lets a frame cost 6 ms on the GPU before the eyes are drawn smaller (9 without it). The log says once a second what a frame cost.
 
 Umeå's centre from 300, -520, fixed view, 2016×2112 an eye, high foveation, 90 Hz with no frame
 repeated (2026-12-05):

@@ -785,6 +785,12 @@ impl Physics {
         self.waters.level_at(x, z)
     }
 
+    /// Which way and how fast the water at `(x, z)` runs, `[x, z]` m/s: still on a lake and where
+    /// it is dry.
+    pub fn water_flow(&self, x: f32, z: f32) -> [f32; 2] {
+        self.waters.flow_at(x, z)
+    }
+
     /// The height of the open water's surface at `(x, z)` as it is this tick, waves and all, metres;
     /// `None` where it is dry.
     pub fn water_surface(&self, x: f32, z: f32) -> Option<f32> {

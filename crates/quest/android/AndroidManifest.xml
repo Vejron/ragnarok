@@ -13,6 +13,8 @@
     <uses-feature android:name="android.hardware.vulkan.version" android:required="true" android:version="0x401000" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice chat: the microphone, asked for when a voice channel is chosen. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- The Khronos loader finds the headset's runtime through these. -->
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />

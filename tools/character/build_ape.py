@@ -687,6 +687,38 @@ def air(t):
     return pose
 
 
+# How it sits in a seat: the height of its hip joints over the origin, metres, and the trunk's lean
+# forward, radians. A seat is made for a man, so its short legs hang short of the floor.
+SIT = dict(hips_z=0.45, lean=0.14)
+
+
+def sit(t):
+    """In a seat: the hips on it, the thighs ahead along it, the shins hanging, the forearms on the
+    thighs and the hands on the knees, breathing and looking about."""
+    breath, look = math.sin(TAU * 2 * t), math.sin(TAU * t + 0.4)
+    pose = Pose()
+    pose.offset = Vector((0, 0.04, SIT["hips_z"] - HIP_Z))
+    pose.turn("hips", SIT["lean"], 0, 0)
+    pose.turn("spine", 0.06 - 0.02 * breath, 0, 0)
+    pose.turn("chest", 0.06 - 0.02 * breath, 0, 0)
+    # The head is lifted back as far as the trunk leans, to look ahead.
+    pose.turn("neck", -0.13 + 0.02 * breath, 0, 0.06 * look)
+    pose.turn("head", -0.13, 0, 0.1 * look + 0.03 * math.sin(TAU * 3 * t))
+    for side, sx in SIDES:
+        hip = pose.at(f"thigh_{side}")
+        ankle = hip + Vector((sx * 0.04, -0.30, -0.20))
+        pose.limb(f"thigh_{side}", f"shin_{side}", ankle, (sx * 0.25, -1.0, 0.6))
+        pose.turn(f"foot_{side}", 0.25, 0, 0)
+        pose.turn(f"toes_{side}", 0.2, 0, 0)
+        knee = pose.at(f"shin_{side}")
+        wrist = knee + Vector((sx * 0.02, 0.10 + 0.005 * breath, 0.09))
+        pose.limb(f"upper_arm_{side}", f"forearm_{side}", wrist, (sx * 1.0, 0.7, -0.1), sx, end_up=(sx * 0.3, 0, 1))
+        pose.aim(f"hand_{side}", (sx * 0.1, -1.0, -0.45), (0, 0, 1))
+        pose.turn(f"fingers_{side}", wy=sx * 1.2)
+        pose.turn(f"thumb_{side}", wy=sx * 0.4)
+    return pose
+
+
 def hang(t):
     """Hanging by its hands: the trunk long under the shoulders, the legs loose and swaying after it."""
     swing, after = math.sin(TAU * t), math.sin(TAU * t - 0.9)
@@ -771,7 +803,7 @@ def bake(name, frames, pose_fn, loop=True):
                 pb.keyframe_insert("location", frame=f, group=pb.name)
 
 
-CLIPS = {"idle": (240, idle, True), "air": (120, air, True), "hang": (180, hang, True), "land": (48, land, False)}
+CLIPS = {"idle": (240, idle, True), "air": (120, air, True), "hang": (180, hang, True), "land": (48, land, False), "sit": (240, sit, True)}
 for clip, (frames, pose_fn, loop) in CLIPS.items():
     bake(clip, frames, pose_fn, loop)
 

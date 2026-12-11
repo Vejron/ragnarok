@@ -14,12 +14,14 @@
 //! place and holds its rifle's trigger: someone to be shot by. With `shoot=<x>,<z> rockets` it launches its three rockets at that place, one a
 //! second as it can, aimed a metre under its eye: something to shell a parked vehicle and knock
 //! down whoever stands by it. With `ape` it joins as an ape (docs/APE.md) and
-//! paddles up and down the line on its hands: an ape to look at. Every ten seconds it says where it is and what its first slot holds.
+//! paddles up and down the line on its hands: an ape to look at. With `ride` it stands where it
+//! landed and presses use every two seconds until it is in a seat of whatever is within reach (park one there with
+//! `RAGNAROK_PARK`), and sits in it: a rider to look at, an ape with `ride ape`. Every ten seconds it says where it is and what its first slot holds.
 
 use anyhow::{Context, Result};
 use client_core::world::{DirSource, World};
 use client_core::{Intent, Link, Server};
-use shared::consts::{BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, TICK_DT};
+use shared::consts::{BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, TICK_DT};
 use std::f32::consts::FRAC_PI_2;
 use std::time::{Duration, Instant};
 
@@ -30,6 +32,10 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (ape, args) = match args.as_slice() {
         [rest @ .., last] if last == "ape" => (true, rest),
+        all => (false, all),
+    };
+    let (rides, args) = match args {
+        [rest @ .., last] if last == "ride" => (true, rest),
         all => (false, all),
     };
     let (fires, throws, launches, args) = match args {
@@ -46,7 +52,7 @@ fn main() -> Result<()> {
         }
         all => (None, all),
     };
-    let [dir, server, at] = args else { anyhow::bail!("usage: walker <world dir> <host:port> <x,z> [shoot=<x>,<z>] [fire|grenades|rockets|ape]") };
+    let [dir, server, at] = args else { anyhow::bail!("usage: walker <world dir> <host:port> <x,z> [shoot=<x>,<z>] [fire|grenades|rockets] [ride] [ape]") };
     let (host, port) = server.split_once(':').context("the server as host:port")?;
     let (x, z) = at.split_once(',').context("the start as x,z")?;
     let (x, z): (f64, f64) = (x.parse()?, z.parse()?);
@@ -87,6 +93,9 @@ fn main() -> Result<()> {
         if now - told >= 10.0 {
             let [x, y, z] = link.client.predictor.state.position;
             println!("at {x:.0}, {y:.0}, {z:.0}: {rounds} rounds and {shots} strikes and blasts heard of in 10 s");
+            if let Some(seated) = link.client.own.as_ref().and_then(|own| own.seated.as_ref()) {
+                println!("  in seat {} of vehicle {}", seated.seat, seated.vehicle);
+            }
             if let Some(hotbar) = link.client.own.as_ref().and_then(|own| own.hotbar.as_ref()) {
                 let slot = hotbar.slots[0];
                 println!("  first slot: item {}, {} of it, {} rounds in it", slot.item, slot.count, slot.ammo);
@@ -100,8 +109,8 @@ fn main() -> Result<()> {
                     .map(|shown| ((shown.position[0] - f64::from(x)).hypot(shown.position[2] - f64::from(z)), shown.kind, shown.position))
                     .collect();
                 hulls.sort_by(|a, b| a.0.total_cmp(&b.0));
-                for (far, kind, [x, _, z]) in hulls.iter().take(14) {
-                    println!("  a vehicle of kind {kind} at {x:.1}, {z:.1}, {far:.0} m off");
+                for (far, kind, [x, vy, z]) in hulls.iter().take(14) {
+                    println!("  a vehicle of kind {kind} at {x:.1}, {vy:.1}, {z:.1}, {far:.0} m off");
                 }
             }
             (rounds, shots, told) = (0, 0, now);
@@ -128,6 +137,15 @@ fn main() -> Result<()> {
             } else {
                 walking
             };
+            // A rider presses use for a tick every two seconds once down, until it sits, and then
+            // sits still.
+            let seated = link.client.own.as_ref().is_some_and(|own| own.seated.is_some());
+            if rides {
+                let buttons = if landed && !seated && ticks.is_multiple_of(120) { BUTTON_USE } else { 0 };
+                link.tick(Intent { buttons, ..Intent::default() }, now);
+                ticks += 1;
+                continue;
+            }
             let intent = match target {
                 Some((tx, tz)) => {
                     let [x, _, z] = link.client.predictor.state.position;

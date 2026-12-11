@@ -1,7 +1,8 @@
 //! What turns on a vehicle as it goes: its wheels, which roll as fast as the ground goes under them
 //! and steer with the wheel, a tracked vehicle's road wheels, which roll each with its own track and
 //! so turn against each other when it turns on the spot, a helicopter's rotors, which run up to the
-//! speed the physics has them at, and a plane's propeller (the browser's `car.ts`, `tank.ts` and
+//! speed the physics has them at, a car's steering wheel and a snowmobile's skis, which turn with
+//! the steering, and a plane's propeller (the browser's `car.ts`, `tank.ts` and
 //! `rotor.ts`).
 
 use crate::models::{Spin, Spinner};
@@ -9,6 +10,9 @@ use crate::turret::Moved;
 use shared::quat::{NO_TURN, rotate, times};
 use std::f32::consts::{PI, TAU};
 
+/// How many times further a steering wheel turns than the front wheels it steers (`STEERING_RATIO`
+/// in the browser's `car.ts`).
+pub const STEERING_RATIO: f32 = 4.0;
 /// A helicopter's main rotor at its governed speed, rad/s (`ROTORS.speed` in the browser).
 pub const ROTOR_SPEED: f32 = 28.0;
 /// A propeller at full throttle, rad/s.
@@ -98,6 +102,9 @@ impl Turning {
                 if steer > 0.0 { times(about(1, -going.steer * going.lock * steer), rolled) } else { rolled }
             }
             Spin::Rotor { axis, share } => about(axis, self.rotor * share),
+            // Turning right is a clockwise turn, seen from the driver's seat along the column.
+            Spin::Steering => about(2, -going.steer * going.lock * STEERING_RATIO),
+            Spin::Ski => about(1, -going.steer * going.lock),
         };
         Moved { turn, offset: spinner.at }
     }
@@ -154,6 +161,23 @@ mod tests {
         let (left, right) = (side(turning.roll[0]), side(turning.roll[1]));
         // Turned 0.29 rad to the left: the left track back and the right forward, 1.5 × 0.29 m.
         assert!((left - 1.5 * 0.29 / 0.4).abs() < 0.01 && (right + 1.5 * 0.29 / 0.4).abs() < 0.01, "{left} {right}");
+    }
+
+    #[test]
+    fn a_steering_wheel_turns_four_times_the_lock_clockwise_to_the_right_and_a_ski_as_far_as_a_front_wheel() {
+        let turning = Turning::default();
+        let right = Going { steer: 1.0, ..going([0.0, 0.0], NO_TURN) };
+        let part = |spin: Spin| Spinner { spin, ..wheel(0.0, 0.0) };
+        // Its top goes right, seen from the seat behind it looking along -z.
+        let top = rotate(turning.moved(&part(Spin::Steering), &right).turn, [0.0, 0.18, 0.0]);
+        assert!(top[0] > 0.1, "{top:?}");
+        let turned = (2.0 * turning.moved(&part(Spin::Steering), &right).turn[3].acos()).abs();
+        assert!((turned - STEERING_RATIO * 0.5).abs() < 1e-4, "{turned}");
+        // A ski's tip goes right, as a steered front wheel's does, and both stay put with the wheel straight.
+        let ski = turning.moved(&part(Spin::Ski), &right).turn;
+        assert_eq!(ski, turning.moved(&wheel(-0.5, 1.0), &right).turn);
+        assert!(rotate(ski, [0.0, 0.0, -1.0])[0] > 0.3);
+        assert_eq!(turning.moved(&part(Spin::Steering), &going([0.0, 0.0], NO_TURN)).turn, NO_TURN);
     }
 
     #[test]

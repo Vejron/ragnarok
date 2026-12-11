@@ -11,7 +11,8 @@ use shared::consts::{AP_BLAST_RADIUS, BOMB_RADIUS, CANNON_RADIUS, EXPLOSION_RADI
 use shared::items::{DRONE_BLAST_RADIUS, GRENADE_BLAST_RADIUS, LOITER_BLAST_RADIUS};
 use shared::protocol::*;
 use shared::vehicles::{missile::MISSILE_BLAST_RADIUS, mortar::MORTAR_RADIUS, ship_gun::BALL_BLAST_RADIUS, titan::TITAN_ROUND_RADIUS};
-use std::collections::HashMap;
+use crate::sound::Launch;
+use std::collections::{HashMap, HashSet};
 use vkengine::arena::Vertex;
 use vkengine::effects::{self, Blast};
 use vkengine::engine::{Body, Finish, Engine, MeshData, ShapeId};
@@ -36,6 +37,9 @@ const GLOW: f32 = 4.0;
 /// The blasts waiting for the picture to reach them at most, and the panes rounds have gone through.
 const MOST_WAITING: usize = 64;
 const MOST_PANES: usize = 128;
+/// How close to the listener's head someone else's round passes to be heard going by, metres
+/// (the browser's `CRACK_DISTANCE`).
+const CRACK_DISTANCE: f64 = 6.0;
 
 /// How far the blast of what went off harms, metres, as the browser's `BLAST_OF` has it, and how
 /// much of each layer it has; nothing
@@ -54,6 +58,8 @@ fn blast(weapon: u8) -> Option<(f32, Blast)> {
         WEAPON_LOITER => (LOITER_BLAST_RADIUS, Blast::ROCKET),
         WEAPON_MISSILE => (MISSILE_BLAST_RADIUS, Blast::ROCKET),
         WEAPON_AUTOCANNON => (CANNON_RADIUS, Blast::CANNON),
+        // A turret torn off its ring goes off as a cannon's shell does.
+        WEAPON_TURRET => (CANNON_RADIUS, Blast::CANNON),
         WEAPON_BOMB | WEAPON_EGG => (BOMB_RADIUS, Blast::BOMB),
         _ => return None,
     })
@@ -81,6 +87,37 @@ pub enum Heard {
     Strike { at: [f64; 3], soft: bool },
     /// What this `WEAPON_*` fired went off.
     Blast { at: [f64; 3], weapon: u8 },
+    /// Someone else's round went by the listener close, nearest them here.
+    Crack { at: [f64; 3] },
+    /// A round or shell glanced off armour.
+    Ricochet { at: [f64; 3] },
+    /// Vehicle `vehicle` collided with something.
+    Crash { at: [f64; 3], vehicle: u32 },
+    /// Something was launched: a rocket, a bomb or a grenade new in the air.
+    Launch { at: [f64; 3], what: Launch },
+    /// A round came down in open water: a tall column where it went in (`WEAPON_SPLASH`).
+    Splash { at: [f64; 3] },
+}
+
+/// How a `PROJECTILE_*` new in the air is heard leaving, if it is: a helicopter's rocket pods, a
+/// plane's bomb rack and a thrown grenade send no shot of their own (the browser's `LAUNCHED`).
+fn launched(projectile: u8) -> Option<Launch> {
+    match projectile {
+        PROJECTILE_ROCKET | PROJECTILE_TORPEDO => Some(Launch::Rocket),
+        PROJECTILE_BOMB => Some(Launch::Bomb),
+        PROJECTILE_GRENADE | PROJECTILE_SMOKE => Some(Launch::Grenade),
+        _ => None,
+    }
+}
+
+/// Where a round that went from `from` to `to` passed nearest `ear`, if within `CRACK_DISTANCE`
+/// (the browser's `passing`).
+fn passing(from: [f64; 3], to: [f64; 3], ear: [f64; 3]) -> Option<[f64; 3]> {
+    let d: [f64; 3] = std::array::from_fn(|k| to[k] - from[k]);
+    let length = d.iter().map(|c| c * c).sum::<f64>();
+    let along = if length > 0.0 { ((0..3).map(|k| (ear[k] - from[k]) * d[k]).sum::<f64>() / length).clamp(0.0, 1.0) } else { 0.0 };
+    let nearest: [f64; 3] = std::array::from_fn(|k| from[k] + d[k] * along);
+    ((0..3).map(|k| (nearest[k] - ear[k]).powi(2)).sum::<f64>().sqrt() < CRACK_DISTANCE).then_some(nearest)
 }
 
 /// What a shot in flight is drawn as.
@@ -187,6 +224,17 @@ pub struct Fire {
     /// The panes rounds have flown through that the picture has not reached yet: the tick each is
     /// seen on, where, metres, and who fired.
     panes: Vec<(u32, [f64; 3], u32)>,
+    /// What is heard of the server's shots that the picture has not reached yet (a glance off
+    /// armour, a crash), each with the tick it is seen on.
+    told: Vec<(u32, Heard)>,
+    /// The shots in flight seen so far, so that one new in the air is heard leaving.
+    launched: HashSet<u32>,
+    /// Where each round in the air was in the frame before, or nothing once it has been heard
+    /// going by, by its round.
+    passing: HashMap<u32, Option<[f64; 3]>>,
+    /// Where the listener's head is, metres, and who they are, as the caller last said: someone
+    /// else's round going by close is heard.
+    pub ear: Option<([f64; 3], Option<u32>)>,
     /// Where gun rounds have ended or gone through a window since the caller last took them,
     /// metres, each with where its shooter is drawn, if they are, and whether it flew on through
     /// glass. The caller breaks the pane there, if there is one, and otherwise has it `strike`.
@@ -209,7 +257,7 @@ pub struct Ended {
 
 impl Fire {
     pub fn new(engine: &mut Engine) -> Result<Self> {
-        Ok(Self { streak: engine.add_shape(&streak())?, light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, rounds: Rounds::default(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), ended: Vec::new() })
+        Ok(Self { streak: engine.add_shape(&streak())?, light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, rounds: Rounds::default(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), told: Vec::new(), launched: HashSet::new(), passing: HashMap::new(), ear: None, ended: Vec::new() })
     }
 
     /// A mark of light at `position`, reaching `size` metres from its middle: yellow, or red.
@@ -230,8 +278,20 @@ impl Fire {
         {
             self.waiting.push((tick, [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0), radius, profile, shot.weapon));
         }
+        let at = [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0);
         if shot.weapon == WEAPON_GLASS && self.panes.len() < MOST_PANES {
-            self.panes.push((tick, [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0), shot.shooter));
+            self.panes.push((tick, at, shot.shooter));
+        }
+        let heard = match shot.weapon {
+            WEAPON_RICOCHET => Some(Heard::Ricochet { at }),
+            WEAPON_CRASH => Some(Heard::Crash { at, vehicle: shot.shooter }),
+            WEAPON_SPLASH => Some(Heard::Splash { at }),
+            _ => None,
+        };
+        if let Some(heard) = heard
+            && self.told.len() < MOST_WAITING
+        {
+            self.told.push((tick, heard));
         }
     }
 
@@ -262,6 +322,17 @@ impl Fire {
             effects::blast(particles, at, radius, &profile, effects::EARTH);
             false
         });
+        self.told.retain(|&(seen_on, heard)| {
+            if f64::from(seen_on) > tick {
+                return true;
+            }
+            // A glance throws sparks.
+            if let Heard::Ricochet { at } = heard {
+                effects::strike(particles, at);
+            }
+            self.heard.push(heard);
+            false
+        });
         let (mut left, mut struck) = (Vec::new(), Vec::new());
         let muzzles = std::mem::take(&mut self.muzzles);
         through_glass(&mut self.panes, tick, &muzzles, &mut self.ended);
@@ -281,11 +352,32 @@ impl Fire {
             self.heard.push(Heard::Shot { at: from, item });
             effects::muzzle(particles, from, heading);
         }
+        self.passing.retain(|id, _| in_air.iter().any(|round| round.id == *id));
+        if let Some((ear, own)) = self.ear {
+            for round in in_air.iter().filter(|round| Some(round.shooter) != own) {
+                let last = self.passing.entry(round.id).or_insert(Some(round.position));
+                if let Some(from) = *last {
+                    match passing(from, round.position, ear) {
+                        Some(at) => {
+                            self.heard.push(Heard::Crack { at });
+                            *last = None;
+                        }
+                        None => *last = Some(round.position),
+                    }
+                }
+            }
+        }
         for round in in_air.iter().filter(|round| round.flown >= STREAK) {
             bodies.push(Body { shape: self.streak, position: round.position, orientation: heading_along(round.heading), scale: 1.0, glow: GLOW, finish: Finish::PLAIN });
         }
         self.owed.retain(|id, _| flying.iter().any(|shot| shot.id == *id));
+        self.launched.retain(|id| flying.iter().any(|shot| shot.id == *id));
         for shot in flying {
+            if self.launched.insert(shot.id)
+                && let Some(what) = launched(shot.kind)
+            {
+                self.heard.push(Heard::Launch { at: shot.position, what });
+            }
             match (seen(shot.kind), shot.heading) {
                 (Some(Seen::Streak(scale)), Some(heading)) => bodies.push(Body { shape: self.streak, position: shot.position, orientation: heading_along(heading), scale, glow: GLOW, finish: Finish::PLAIN }),
                 // One just fired has no heading yet: a point of light where it is.
@@ -352,6 +444,18 @@ mod tests {
         }
         assert_eq!(seen(PROJECTILE_BULLET), None, "a gun round is flown from where it left, not as a shot the server flies");
         assert!(matches!(seen(PROJECTILE_ROCKET), Some(Seen::Streak(_))) && matches!(seen(PROJECTILE_GRENADE), Some(Seen::Ball(_))));
+    }
+
+    #[test]
+    fn a_round_is_heard_going_by_where_it_passes_nearest_the_head_and_only_when_it_passes_close() {
+        let ear = [0.0, 1.6, 0.0];
+        let by = passing([-50.0, 1.6, 2.0], [50.0, 1.6, 2.0], ear).expect("it went by 2 m off");
+        assert!((by[0]).abs() < 1e-9 && (by[2] - 2.0).abs() < 1e-9, "nearest the head: {by:?}");
+        assert_eq!(passing([-50.0, 1.6, 10.0], [50.0, 1.6, 10.0], ear), None, "10 m off is not close");
+        assert_eq!(passing([-50.0, 1.6, 2.0], [-20.0, 1.6, 2.0], ear), None, "it has not reached the head yet");
+        assert_eq!(launched(PROJECTILE_ROCKET), Some(Launch::Rocket));
+        assert_eq!(launched(PROJECTILE_GRENADE), Some(Launch::Grenade));
+        assert_eq!(launched(PROJECTILE_SHELL), None, "a gun's shell is heard as its gun's bang, not launched");
     }
 
     #[test]

@@ -11,7 +11,7 @@ the numbers that decide how it feels are first guesses. [What is still to do](#s
 ## What it is
 
 `client/public/models/ape.glb`, built whole by `tools/character/build_ape.py`: one skinned mesh,
-`body_ape` (about 1 500 vertices, 2 900 triangles), a skeleton of 28 bones and four clips. Nothing is
+`body_ape` (about 1 500 vertices, 2 900 triangles), a skeleton of 28 bones and five clips. Nothing is
 fetched and nothing retargeted, unlike the soldier ([CHARACTER-LOOKS.md](CHARACTER-LOOKS.md)): the
 body is lofted tubes and blobs, drawn in the colours baked into its vertices (one material, `fur`),
 since the Quest's engine tints nothing.
@@ -72,6 +72,7 @@ them.
 | `air` | 2, a loop | In a leap: legs tucked up, trunk curled over them, arms ahead |
 | `hang` | 3, a loop | Hanging by its hands, which hold still over its head, the legs swaying after the trunk |
 | `land` | 0.8, once | From the feet touching, down into a deep crouch, and up into `idle`'s first frame |
+| `sit` | 4, a loop | In a seat: the hips on it, the thighs along it, the short shins hanging short of the floor, the forearms on the thighs and the hands on the knees, breathing and looking about |
 
 They are posed in the script by its own small skeleton solver (`Pose`), not by Blender's: the trunk
 is turned first, then each limb is bent by two-bone IK onto a point (knuckles on the ground, a
@@ -91,7 +92,7 @@ $B -b -P tools/character/build_ape.py -- --out /tmp/ape.glb --preview DIR --stri
 three-quarter views and from above), over a slab for the ground:
 
 - `rest.png`, as it is bound, and `close.png`, `idle` from near.
-- `idle.png`, `air.png`, `hang.png`, `land.png`: four phases of each (eight with `--strip`).
+- `idle.png`, `air.png`, `hang.png`, `land.png`, `sit.png`: four phases of each (eight with `--strip`).
 - `reach.png`: **the arms where a headset will ask them to be**, both palms put overhead, ahead, on
   the ground, out to the side, across the chest and behind the hip (`REACH`). This, not a clip, is
   what the arms' skin has to survive: look here after changing the arm's rings or weights.
@@ -286,14 +287,15 @@ something. Others draw its arms to them. Its own client resumes its prediction f
 
 - **The model** (`ape.glb`) is asked for after the first frame, with the vehicles' (`Troop::load`).
   An ape seen before it has come is not drawn.
-- **Each ape is a clone of it** (`Ape`), posed by the engine's `Animator` in the same three clips
+- **Each ape is a clone of it** (`Ape`), posed by the engine's `Animator` in the same four clips (`sit` in a seat)
   by the same rule as on the Quest, except that standing is the server's `FLAG_GROUNDED`.
 - **The arms** are bent to `reach` as the Quest bends them: `bend` (`render/titan.ts`, the port of
   the shared one) with the same elbow (`APE_ELBOW`), then the upper arm and the forearm each
   turned the least way (`turnWorld`). The palms are on the hands to within a centimetre.
 - **What it holds** is the soldier's weapon cut from the soldier's model as one rigid piece
   (`Troop::piece`), at the right palm along the heading and the look's pitch.
-- **In a seat** it is in `air`, its legs tucked, with its head at the seat's head point. **Dead**
+- **In a seat** it is in `sit`, with the middle of its head (0.1 m along the head from its joint)
+  at the seat's head point, as on the Quest. **Dead**
   it lies on its side.
 - It is always drawn whole: there is no far crowd of apes, and its mesh is never culled.
 
@@ -322,7 +324,7 @@ something. Others draw its arms to them. Its own client resumes its prediction f
   it); its own body is not drawn, so looking down shows no chest; `land` is not played; nothing
   is heard or felt in the hands as they strike; a player who strays from where they landed is not
   brought back under their head; the wrist's panel hangs at the real controller, not at the ape's
-  longer arm; nobody in a seat is drawn, ape or soldier.
+  longer arm; the player's own ape in a seat is its arms alone, as on foot.
 - **Tuning on a headset**: every `APE_*` constant in `crates/shared/src/consts.rs` is a first guess
   made without one. The throw, the top speed, how soon a hand lets go and the slide on the ground
   are the ones to feel.

@@ -64,6 +64,12 @@ the two over the outer 15% alone, fading the near map to light and adding only h
 from far off, so a tree's sharp shadow faded, left a lighter gap, and came back as a blob. The wider
 band costs nothing measurable (`vindeln`, against far shadows off, 0.02 to 0.03 ms both ways).
 
+## On the Quest
+
+The headset's engine has the same far shadows past its one shadow map, read the same way, but makes
+them differently: each tile's tops are worked out on the CPU as the tile is made, and the march runs on
+a thread of its own, so no frame pays for either ([QUEST.md](QUEST.md#far-shadows)).
+
 ## What it cannot do
 
 It knows only the top of things. The ground under a bridge or an overhang is in the shadow it should be

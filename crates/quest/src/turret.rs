@@ -19,6 +19,13 @@ impl Moved {
         let offset = rotate(orientation, self.offset);
         (std::array::from_fn(|k| position[k] + f64::from(offset[k])), times(orientation, self.turn))
     }
+
+    /// This move made on a part that `carrier` then carries: a roof gun trained on its mount, and
+    /// the mount on a turret that is turned itself.
+    pub fn on_top_of(&self, carrier: &Moved) -> Moved {
+        let carried = rotate(carrier.turn, self.offset);
+        Moved { turn: times(carrier.turn, self.turn), offset: std::array::from_fn(|k| carrier.offset[k] + carried[k]) }
+    }
 }
 
 /// A turret turned `yaw` radians to the left and its gun raised `pitch` radians, in the model's frame.
@@ -90,6 +97,19 @@ mod tests {
         assert!(near(lay.from, [-1.0, 1.0, 0.0]), "{:?}", lay.from);
         assert!(near(moved(&lay.gun, [0.0, 1.0, -3.0]), [-1.0, 3.0, 0.0]));
         assert!(near(lay.along, [0.0, 1.0, 0.0]));
+    }
+
+    #[test]
+    fn a_roof_gun_trained_on_a_turned_turret_goes_round_with_the_turret_too() {
+        // A turret on a ring at the middle, a roof gun 1 m right of it that points ahead, its
+        // muzzle 1 m ahead of its mount.
+        let turret = Lay::of(Some([0.0; 3]), None, FRAC_PI_2, 0.0);
+        let roof = Lay::of(Some([1.0, 0.0, 0.0]), Some([1.0, 0.0, 0.0]), FRAC_PI_2, 0.0);
+        let gun = roof.gun.on_top_of(&turret.turret);
+        // The gun turned left on its mount points left, and the turret's quarter turn left takes the
+        // mount ahead of the ring and the muzzle round to point behind.
+        assert!(near(moved(&gun, [1.0, 0.0, 0.0]), [0.0, 0.0, -1.0]), "{:?}", moved(&gun, [1.0, 0.0, 0.0]));
+        assert!(near(moved(&gun, [1.0, 0.0, -1.0]), [0.0, 0.0, 0.0]), "{:?}", moved(&gun, [1.0, 0.0, -1.0]));
     }
 
     #[test]

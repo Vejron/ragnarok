@@ -27,6 +27,11 @@ const SNAP_DISTANCE: f32 = 3.0;
 const SNAP_TICKS: f32 = 6.0;
 /// How fast the offset a correction leaves decays, per second.
 const ERROR_DECAY: f32 = 10.0;
+/// A predicted Titan's fist further than this from where the server has it, metres, as of the same
+/// input, is put where the server has it: something the prediction did not have stopped it (another
+/// Titan, a round's knock). The hands message is acted on as it arrives and the input a couple of ticks
+/// later, so the two differ by a few ticks of a fist's travel in a hard swing even when nothing did.
+const FIST_PUT_RIGHT: f32 = 4.0;
 
 /// A Titan's feet as a snapshot has them: where each stands in the world (left, right), metres,
 /// where it is in its walk, and the share of it the left foot carries.
@@ -58,14 +63,19 @@ pub struct Driven {
     pub turret: bool,
     /// A Titan's feet.
     pub feet: Option<Feet>,
+    /// Where a Titan's fists are (left, right), metres in its hull's frame.
+    pub fists: Option<[[f32; 3]; 2]>,
 }
 
-/// Where the predicted vehicle is: its chassis centre, metres, how it is turned, and its velocity, m/s.
+/// Where the predicted vehicle is: its chassis centre, metres, how it is turned, its velocity, m/s,
+/// and how far its front wheels are turned, as a share of its lock (+ right): what its steering wheel
+/// shows its driver before the server's word of it comes back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub position: [f32; 3],
     pub rotation: [f32; 4],
     pub velocity: [f32; 3],
+    pub steer: f32,
 }
 
 #[derive(Default)]
@@ -84,6 +94,9 @@ pub struct Driver {
     pub last_correction: f32,
     /// A Titan's limbs a tick ago and after the newest input.
     limbs: [Option<Limbs>; 2],
+    /// Where a Titan's fists were predicted to be after each input not yet acknowledged, by its
+    /// sequence number, metres in its hull's frame: what the server's are measured against.
+    fist_history: VecDeque<(u32, [[f32; 3]; 2])>,
 }
 
 impl Driver {
@@ -118,6 +131,12 @@ impl Driver {
             self.previous = self.current;
             self.current = self.step(physics, &input);
             self.limbs = [self.limbs[1], self.limbs_of(physics)];
+            if let Some(fists) = physics.fists(self.id) {
+                self.fist_history.push_back((input.seq, fists.map(|(at, _)| at)));
+                if self.fist_history.len() > MAX_PENDING {
+                    self.fist_history.pop_front();
+                }
+            }
         }
     }
 
@@ -156,7 +175,7 @@ impl Driver {
 
     fn read(&self, physics: &Physics) -> Option<Pose> {
         let (pose, motion) = (physics.car_pose(self.id)?, physics.car_motion(self.id)?);
-        Some(Pose { position: pose.position, rotation: pose.rotation, velocity: motion.linvel })
+        Some(Pose { position: pose.position, rotation: pose.rotation, velocity: motion.linvel, steer: pose.steer })
     }
 
     /// Rewinds to the server's state as of input `ack` and drives everything newer again. `tick` is
@@ -173,8 +192,24 @@ impl Driver {
         }
         let before = self.current;
         // A snapshot does not say how fast a Titan's fists go, so they are not put back to it: they
-        // stay where the inputs so far have moved them, whatever the replay below does to them.
-        let fists = physics.fists(self.id);
+        // stay where the inputs so far have moved them, whatever the replay below does to them. A
+        // fist the server has far from where it was predicted to be as of the same input is moved
+        // by as much.
+        let mut fists = physics.fists(self.id);
+        let predicted = self.fist_history.iter().find(|(seq, _)| *seq == ack).map(|(_, at)| *at);
+        self.fist_history.retain(|(seq, _)| *seq > ack);
+        if let (Some(fists), Some(predicted), Some(told)) = (fists.as_mut(), predicted, vehicle.fists) {
+            for (hand, (at, _)) in fists.iter_mut().enumerate() {
+                let off: [f32; 3] = std::array::from_fn(|k| told[hand][k] - predicted[hand][k]);
+                if off.iter().map(|d| d * d).sum::<f32>() > FIST_PUT_RIGHT * FIST_PUT_RIGHT {
+                    // What was predicted after it moves with it, or the next snapshot would put it right again.
+                    for (_, later) in &mut self.fist_history {
+                        later[hand] = std::array::from_fn(|k| later[hand][k] + off[k]);
+                    }
+                    *at = std::array::from_fn(|k| at[k] + off[k]);
+                }
+            }
+        }
         physics.set_car_state(self.id, vehicle.position, vehicle.rotation, vehicle.motion, vehicle.tank);
         let condition = CarCondition::of(vehicle.kind, vehicle.hp, vehicle.damage);
         physics.set_car_condition(self.id, if vehicle.dry { condition.dry() } else { condition });
@@ -239,6 +274,7 @@ impl Driver {
             position: std::array::from_fn(|k| previous.position[k] + (current.position[k] - previous.position[k]) * alpha + self.error_position[k]),
             rotation,
             velocity: current.velocity,
+            steer: previous.steer + (current.steer - previous.steer) * alpha,
         })
     }
 }
@@ -267,7 +303,7 @@ mod tests {
     /// The server's jeep as a snapshot would have it.
     fn snapshot(server: &Physics) -> Driven {
         let (pose, motion) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap());
-        Driven { id: 9, kind: KIND_JEEP, position: pose.position, rotation: pose.rotation, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None }
+        Driven { id: 9, kind: KIND_JEEP, position: pose.position, rotation: pose.rotation, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None }
     }
 
     #[test]
@@ -331,7 +367,7 @@ mod tests {
         let snapshot = |server: &Physics| {
             let (pose, motion, limbs) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap(), server.limbs(9).unwrap());
             let feet = Some(Feet { at: limbs.planted, step: limbs.step, weight: limbs.weight });
-            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet }
+            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet, fists: Some(limbs.fists) }
         };
         let mut driver = Driver::default();
         driver.reconcile(&mut client.physics, 0, &snapshot(&server.physics), 0);
@@ -370,5 +406,43 @@ mod tests {
         for foot in 0..2 {
             assert!((ours.soles[foot][1] + TITAN_RIDE_HEIGHT).abs() < 1.5, "{:?}", ours.soles);
         }
+    }
+
+    #[test]
+    fn a_piloted_titans_fist_the_server_stopped_is_put_back_where_the_server_has_it() {
+        use shared::consts::{KIND_TITAN, TITAN_RIDE_HEIGHT};
+        let (mut server, at) = world();
+        let (mut client, _) = world();
+        server.physics.add_car(9, KIND_TITAN, [at[0], at[1] + TITAN_RIDE_HEIGHT, at[2]], 0.0);
+        let snapshot = |server: &Physics| {
+            let (pose, motion, limbs) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap(), server.limbs(9).unwrap());
+            let feet = Some(Feet { at: limbs.planted, step: limbs.step, weight: limbs.weight });
+            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet, fists: Some(limbs.fists) }
+        };
+        let mut driver = Driver::default();
+        driver.reconcile(&mut client.physics, 0, &snapshot(&server.physics), 0);
+        // The pilot reaches the right fist out ahead, and on the server something holds it where it hangs.
+        let asked = [Hand::default(), Hand { target: Some([8.5, 6.0, -25.0]), closed: true }];
+        let idle = |seq: u32| InputFrame { seq, ..Default::default() };
+        let apart = |driver: &Driver, server: &Physics| {
+            let (ours, theirs) = (driver.limbs(1.0).unwrap().fists[1], server.limbs(9).unwrap().fists[1]);
+            (0..3).map(|k| (ours[k] - theirs[k]).powi(2)).sum::<f32>().sqrt()
+        };
+        let mut furthest = 0.0f32;
+        for seq in 1..=150u32 {
+            driver.hands(&mut client.physics, asked);
+            driver.apply(&mut client.physics, idle(seq));
+            let heard = seq.saturating_sub(BEHIND);
+            server.physics.drive_car(9, CarControls::driven(KIND_TITAN, &idle(heard)), TICK_DT);
+            server.physics.step_cars(TICK_DT);
+            if seq % 3 == 0 {
+                driver.reconcile(&mut client.physics, heard, &snapshot(&server.physics), seq);
+            }
+            furthest = furthest.max(apart(&driver, &server.physics));
+        }
+        // It gets out ahead by no more than the inputs the server has not heard could take it, and
+        // ends no further off than that.
+        assert!(furthest < 4.0 + 6.0, "{furthest}");
+        assert!(apart(&driver, &server.physics) < 4.0 + 6.0, "{}", apart(&driver, &server.physics));
     }
 }

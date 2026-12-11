@@ -11,7 +11,7 @@ use shared::world::{Manifest, Tile};
 /// where the soldier bumps into it, and how fast it was going, for a soldier leaving its roof.
 pub(crate) struct Obstacle {
     kind: u8,
-    body: RigidBodyHandle,
+    pub(crate) body: RigidBodyHandle,
     extra: Vec<ColliderHandle>,
     velocity: [f32; 3],
 }

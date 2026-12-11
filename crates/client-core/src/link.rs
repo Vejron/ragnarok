@@ -130,6 +130,24 @@ impl Link {
         &self.standing
     }
 
+    /// Joins again as the player `query` describes now (another name, colour or loadout): the server
+    /// takes a profile only as a player joins. The session there is, or the attempt at one, is left
+    /// as a player who leaves, the world is forgotten as for any new session, and a new one is
+    /// dialled at once. A link that had stopped starts again.
+    pub fn rejoin(&mut self, query: &str, now: f64) {
+        self.query = query.to_owned();
+        self.leave(BYE_LEAVING, WHY_NONE);
+        self.backoff.reset();
+        self.standing = Standing::Connecting;
+        self.failure = None;
+        self.attempt = Attempt::Waiting(now);
+    }
+
+    /// The player's profile the link joins with, as the URL's query.
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
     /// Leaves the game for good, saying so to the server.
     pub fn quit(&mut self) {
         self.stop("left".into());

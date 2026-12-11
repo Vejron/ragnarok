@@ -161,6 +161,58 @@ async fn a_native_client_whose_session_drops_connects_again_and_is_welcomed_afre
     link.quit();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_native_client_that_rejoins_with_another_name_and_colour_is_a_new_player_wearing_them() {
+    let port = port(16);
+    let _server = start_server(port);
+    listening(port).await;
+    let world = World::open(Box::new(DirSource(root().join("fixtures/world")))).expect("the fixture world");
+
+    let started = Instant::now();
+    let seconds = || started.elapsed().as_secs_f64();
+    let mut link = Link::new(world, Joined::Development("127.0.0.1".into(), port), "name=Before&ape=1", Handle::current(), seconds());
+    let tick = Duration::from_secs_f64(1.0 / f64::from(shared::consts::TICK_RATE));
+    // A second into the game the player chooses another name and colour, as the headset's menu
+    // has them do, and joins again as them.
+    let mut first = None;
+    let mut asked = false;
+    loop {
+        let now = seconds();
+        assert!(now < 30.0, "never back in the game: {:?}, {} sessions", link.standing(), link.sessions);
+        if let Standing::Stopped(reason) = link.pump(now) {
+            panic!("the link stopped: {reason}");
+        }
+        if !asked && link.standing() == &Standing::Playing && link.client.own.is_some() && now > 1.0 {
+            first = link.client.local_id;
+            link.rejoin("name=After&color=3&ape=1", now);
+            asked = true;
+            assert_eq!(link.standing(), &Standing::Connecting, "it says it is connecting, not reconnecting after trouble");
+        }
+        if asked && link.client.local_id.is_some_and(|id| Some(id) != first) && link.client.own.is_some() {
+            break;
+        }
+        link.tick(Intent::default(), now);
+        tokio::time::sleep(tick).await;
+    }
+    assert_eq!(link.query(), "name=After&color=3&ape=1");
+    // The new session's profiles name the new player as they chose, and the old player is gone.
+    let me = link.client.local_id.expect("an id");
+    let deadline = seconds() + 5.0;
+    let profile = loop {
+        let now = seconds();
+        link.pump(now);
+        let profiles = link.client.events.iter().filter_map(|event| if let client_core::messages::ServerMessage::Profiles(profiles) = event { Some(profiles) } else { None });
+        let mut players = profiles.flat_map(|profiles| profiles.players.iter());
+        if let Some(entry) = players.find(|entry| entry.id == me) {
+            break entry.clone();
+        }
+        assert!(now < deadline, "no profile for the new player");
+        tokio::time::sleep(tick).await;
+    };
+    assert_eq!((profile.name.as_str(), profile.color), ("After", 3));
+    link.quit();
+}
+
 /// Both of an ape's hands at `tick` of a steady paddling, a stroke every 36 ticks: down to the ground
 /// ahead, back along it, and up and forward again through the air. Metres from the middle of its capsule.
 fn stroke(tick: u32) -> [[f32; 3]; 2] {

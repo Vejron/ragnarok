@@ -387,6 +387,8 @@ export class SubmarineModel implements VehicleModel {
     part(FIXED, this.paint, 0, 0, 0)
 
     // The screw behind the tail: skewed blades round a hub.
+    // Named as a propeller is, so the Quest's model of it spins it by its throttle (`quest-models.spec.ts`).
+    this.screw.name = 'prop'
     this.screw.position.set(0, HULL_Y, HZ + 0.15)
     this.root.add(this.screw)
     part(HUB, this.bronze, 0, 0, 0, this.screw)

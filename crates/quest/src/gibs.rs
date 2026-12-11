@@ -308,6 +308,8 @@ struct Thrown {
     lying: Option<f32>,
     drip: f32,
     scale: f32,
+    /// The colour its outfit is painted, linear, as its wearer's was tinted.
+    outfit: Option<[f32; 3]>,
 }
 
 /// Where the blood of a piece that landed, or of a neck, stains the ground, and how big, metres.
@@ -338,6 +340,8 @@ pub struct Posed<'a> {
     pub orientation: [f32; 4],
     pub palette: &'a [Affine],
     pub ground: f64,
+    /// The colour their outfit is tinted (`models::outfit`), which the pieces thrown off keep.
+    pub outfit: Option<[f32; 3]>,
 }
 
 impl Posed<'_> {
@@ -371,7 +375,7 @@ impl Gibs {
             ];
             let spin = std::array::from_fn(|_| pool.roll(-12.0, 12.0));
             effects::blood(pool, position, [velocity[0] * 0.2, 0.5, velocity[2] * 0.2], 0.8, posed.ground);
-            self.thrown.push(Thrown { shape: piece.shape, position, velocity, turn, spin, ground: posed.ground, lying: None, drip: 0.0, scale: 1.0 });
+            self.thrown.push(Thrown { shape: piece.shape, position, velocity, turn, spin, ground: posed.ground, lying: None, drip: 0.0, scale: 1.0, outfit: posed.outfit });
             if index == HEAD && !burst {
                 let neck = rotate(posed.orientation, apply(matrix, [piece.centre[0], piece.centre[1] - 0.12, piece.centre[2]]));
                 self.fountains.push(Fountain { at: std::array::from_fn(|k| posed.position[k] + f64::from(neck[k])), left: FOUNTAIN, ground: posed.ground });
@@ -441,7 +445,7 @@ impl Gibs {
 
     /// The pieces as bodies to draw this frame.
     pub fn bodies(&self, out: &mut Vec<Body>) {
-        out.extend(self.thrown.iter().map(|piece| Body { shape: piece.shape, position: piece.position, orientation: piece.turn, scale: piece.scale, glow: 0.0, finish: Finish::FIGURE }));
+        out.extend(self.thrown.iter().map(|piece| Body { shape: piece.shape, position: piece.position, orientation: piece.turn, scale: piece.scale, glow: 0.0, finish: Finish { paint: piece.outfit, ..Finish::FIGURE } }));
     }
 
     /// Lets everything go, for a new session.
@@ -710,7 +714,7 @@ mod tests {
     fn a_thrown_piece_flies_lands_on_the_ground_lies_then_shrinks_away_and_bleeds_on_the_way() {
         let mut gibs = Gibs::default();
         let mut pool = Pool::default();
-        gibs.thrown.push(Thrown { shape: ShapeId::default(), position: [0.0, 11.0, 0.0], velocity: [2.0, 3.0, 0.0], turn: [0.0, 0.0, 0.0, 1.0], spin: [5.0, 0.0, 3.0], ground: 10.0, lying: None, drip: 0.0, scale: 1.0 });
+        gibs.thrown.push(Thrown { shape: ShapeId::default(), position: [0.0, 11.0, 0.0], velocity: [2.0, 3.0, 0.0], turn: [0.0, 0.0, 0.0, 1.0], spin: [5.0, 0.0, 3.0], ground: 10.0, lying: None, drip: 0.0, scale: 1.0, outfit: None });
         let mut landed = Vec::new();
         for _ in 0..180 {
             landed.extend(gibs.advance(1.0 / 90.0, &mut pool, |_| Some(9.5)));
@@ -781,7 +785,7 @@ mod tests {
         let palette = [vkengine::rig::IDENTITY];
         let frame = 1.0 / 90.0;
         let step = |bleeds: &mut Bleeds, pool: &mut Pool, x: f64, limbs: u8, severed: u8| {
-            let posed = Posed { position: [x, 10.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], palette: &palette, ground: 9.0 };
+            let posed = Posed { position: [x, 10.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], palette: &palette, ground: 9.0, outfit: None };
             let mut landed = Vec::new();
             bleeds.soldier(&Wounded { id: 3, limbs, severed, dead: false, posed: &posed }, &stumps, frame, pool, &mut landed);
             landed
@@ -840,7 +844,7 @@ mod tests {
         let bones = bones(&rig);
         // Stood as bound, ten metres along x.
         let palette = vec![[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]; rig.joints.len()];
-        let posed = Posed { position: [10.0, 0.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], palette: &palette, ground: 0.0 };
+        let posed = Posed { position: [10.0, 0.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], palette: &palette, ground: 0.0, outfit: None };
         let head = wound(&bones, &posed, PART_HEAD, None).unwrap();
         assert!(head[1] > 1.5 && (head[0] - 10.0).abs() < 0.1, "a head with nothing to go by bleeds from its middle: {head:?}");
         // Told the head was struck a metre in front of where it is, as a body drawn behind the

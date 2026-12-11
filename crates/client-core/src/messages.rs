@@ -156,6 +156,6 @@ mod tests {
         let bytes: Vec<u8> = serde_json::from_value(fixture()["bye"].clone()).unwrap();
         assert_eq!(encode_bye(1, 3), bytes);
         let bytes: Vec<u8> = serde_json::from_value(fixture()["aim"].clone()).unwrap();
-        assert_eq!(encode_aim(ClientAim { x: -32, y: 41, z: -67, yaw: -1571, pitch: 120, ..ClientAim::default() }), bytes);
+        assert_eq!(encode_aim(ClientAim { x: -32, y: 41, z: -67, yaw: -1571, pitch: 120, speed: 1250, ..ClientAim::default() }), bytes);
     }
 }

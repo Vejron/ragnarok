@@ -113,6 +113,9 @@ fn byte(linear: f32) -> u8 {
 /// A model's file read, to take shapes, figures and a rig from.
 /// The name of the material a model's paint is: the surfaces a vehicle's own colour goes on.
 pub const PAINT: &str = "paint";
+/// The name of the material the people's clothes are made of, white but for its shading: what a
+/// soldier's colour or a civilian's own tints (`Figure::outfit`), as the browser's does.
+pub const OUTFIT: &str = "outfit";
 /// The name of the material the models' window panes are made of.
 pub const GLASS: &str = "glass";
 /// The name of the material the people's skin is made of, white in the model as the browser tints it.
@@ -195,6 +198,21 @@ impl<'a> Model<'a> {
         self.file.json["nodes"].as_array().into_iter().flatten().filter_map(|node| node["name"].as_str()).collect()
     }
 
+    /// Whether the node named `name` hangs, at any depth, under the one named `ancestor`.
+    pub fn under(&self, name: &str, ancestor: &str) -> bool {
+        let Some(nodes) = self.file.json["nodes"].as_array() else { return false };
+        let named = |index: usize| nodes.get(index).and_then(|node| node["name"].as_str());
+        let parent = |child: usize| nodes.iter().position(|node| node["children"].as_array().is_some_and(|children| children.iter().any(|n| n.as_u64() == Some(child as u64))));
+        let Some(mut at) = (0..nodes.len()).find(|&index| named(index) == Some(name)) else { return false };
+        while let Some(up) = parent(at) {
+            if named(up) == Some(ancestor) {
+                return true;
+            }
+            at = up;
+        }
+        false
+    }
+
     /// Where the node named `name` is at rest, in the model, metres: the point that what hangs
     /// under it turns about. Nothing for a model without such a node.
     pub fn origin(&self, name: &str) -> Option<[f32; 3]> {
@@ -254,7 +272,7 @@ impl<'a> Model<'a> {
                 let colours = if attributes["COLOR_0"].is_null() { Vec::new() } else { file.rows(&attributes["COLOR_0"])? };
                 let factor = &material["pbrMetallicRoughness"]["baseColorFactor"];
                 let base: [f32; 3] = if material["name"].as_str() == Some(SKIN) { SKIN_YELLOW } else { std::array::from_fn(|k| factor[k].as_f64().unwrap_or(1.0) as f32) };
-                let painted = material["name"].as_str() == Some(PAINT);
+                let painted = matches!(material["name"].as_str(), Some(PAINT | OUTFIT));
                 let first = data.vertices.len() as u32;
                 for (at, p) in positions.iter().enumerate() {
                     let position = std::array::from_fn(|k| matrix[k] * p[0] + matrix[4 + k] * p[1] + matrix[8 + k] * p[2] + matrix[12 + k]);
@@ -406,13 +424,13 @@ mod tests {
     }
 
     #[test]
-    fn a_cars_paint_is_marked_in_its_vertices_and_nothing_else_of_it_is() {
-        let car = model("volvo_240");
-        let painted = car.vertices.iter().filter(|v| v.normal[3] == 127).count();
-        assert!(painted > car.vertices.len() / 10 && painted < car.vertices.len(), "{painted} of {}", car.vertices.len());
-        assert!(car.vertices.iter().all(|v| v.normal[3] == 127 || v.normal[3] == 0));
-        // The soldier has no paint.
-        assert!(model("player").vertices.iter().all(|v| v.normal[3] == 0));
+    fn a_cars_paint_and_a_persons_outfit_are_marked_in_their_vertices_and_nothing_else_of_them_is() {
+        for file in ["volvo_240", "player"] {
+            let model = model(file);
+            let painted = model.vertices.iter().filter(|v| v.normal[3] == 127).count();
+            assert!(painted > model.vertices.len() / 20 && painted < model.vertices.len(), "{file}: {painted} of {}", model.vertices.len());
+            assert!(model.vertices.iter().all(|v| v.normal[3] == 127 || v.normal[3] == 0));
+        }
     }
 
     #[test]
@@ -451,6 +469,9 @@ mod tests {
         assert!(ahead(&gun) < ahead(&turret) - 1.0, "{} against {}", ahead(&gun), ahead(&turret));
         assert_eq!(tank.origin("turret"), Some(shared::vehicles::tank::TANK_TURRET_PIVOT));
         assert_eq!(tank.origin("no such node"), None);
+        // Its roof gun hangs on the turret, under its mount, and not the other way round.
+        assert!(tank.under("mg_gun", "turret") && tank.under("mg_gun", "mg") && tank.under("mg", "turret"));
+        assert!(!tank.under("turret", "mg") && !tank.under("mg", "gun") && !tank.under("no such node", "turret"));
     }
 
     #[test]

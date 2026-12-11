@@ -36,7 +36,7 @@ const TORN_KEEPS: f32 = 0.15;
 const FLUNG_KEEPS: f32 = 0.7;
 const FLING: (f32, f32) = (2.5, 4.5);
 /// The materials of the lamps at the front and the back.
-const LAMP: &str = "lamp";
+pub const LAMP: &str = "lamp";
 const RED: &str = "red";
 /// The colours of a broken lamp and of cracked glass, sRGB.
 const BROKEN: [u8; 3] = [0x26, 0x26, 0x26];
@@ -290,6 +290,10 @@ pub struct Car<'a> {
     pub doors: (f32, f32, u8),
     /// Whether the player sits in it, who sees out through its panes.
     pub ridden: bool,
+    /// How far on its lamps are, 0 to 1 (`lamps::Headlights`): whole lamps glow with it.
+    pub lit: f32,
+    /// How much is seen through its panes (`models::seen_through`).
+    pub clear: f32,
 }
 
 /// A dent to press into a car: where on its model and which way in, its reach and its depth, metres.
@@ -404,19 +408,22 @@ impl Wears {
             let (position, orientation) = swung(door, n, worn.door_angle[n]).on(car.position, car.orientation);
             bodies.push(Body { shape: door.piece.shape, position, orientation, scale: 1.0, glow: 0.0, finish: door_finish[n] });
             if let Some(glass) = door.panes.filter(|_| !car.ridden) {
-                bodies.push(Body { shape: glass, position, orientation, scale: 1.0, glow: 0.0, finish: Finish::PLAIN });
+                bodies.push(Body { shape: glass, position, orientation, scale: 1.0, glow: 0.0, finish: Finish::PLAIN.seen_through(car.clear) });
             }
         }
         // Lamps whole or broken, and the panes whole or cracked.
         for (slot, lamp) in kit.lamps.iter().enumerate() {
             let Some((whole, broken)) = lamp else { continue };
             let side = if slot == 0 { DAMAGE_FRONT } else { DAMAGE_REAR };
-            let shape = if at(side) >= LIGHTS_BREAK { *broken } else { *whole };
-            bodies.push(Body { shape, position: car.position, orientation: car.orientation, scale: 1.0, glow: 0.0, finish: Finish::PLAIN });
+            let (shape, glow) = match at(side) >= LIGHTS_BREAK {
+                true => (*broken, 0.0),
+                false => (*whole, car.lit * if slot == 0 { crate::lamps::LAMP_GLOW } else { crate::lamps::RED_GLOW }),
+            };
+            bodies.push(Body { shape, position: car.position, orientation: car.orientation, scale: 1.0, glow, finish: Finish::PLAIN });
         }
         if let Some(panes) = panes.filter(|_| !car.ridden) {
             let shape = kit.cracked.filter(|_| at(DAMAGE_FRONT) >= GLASS_CRACKS).unwrap_or(panes);
-            bodies.push(Body { shape, position: car.position, orientation: car.orientation, scale: 1.0, glow: 0.0, finish: Finish::PLAIN });
+            bodies.push(Body { shape, position: car.position, orientation: car.orientation, scale: 1.0, glow: 0.0, finish: Finish::PLAIN.seen_through(car.clear) });
         }
         self.cars.insert(car.id, worn);
         dents
@@ -531,7 +538,7 @@ mod tests {
         let mut damage = [0u8; 11];
         damage[DAMAGE_FRONT] = 170;
         let frame = |wears: &mut Wears, debris: &mut Debris, damage: &[u8], doors: (f32, f32, u8)| {
-            let car = Car { id: 5, kind: KIND_VOLVO_240, position: [0.0; 3], orientation: NO_TURN, velocity: [10.0, 0.0, 0.0], ground: 0.0, damage: Some(damage), doors, ridden: false };
+            let car = Car { id: 5, kind: KIND_VOLVO_240, position: [0.0; 3], orientation: NO_TURN, velocity: [10.0, 0.0, 0.0], ground: 0.0, damage: Some(damage), doors, ridden: false, lit: 0.0, clear: 0.0 };
             let mut bodies = Vec::new();
             let dents = wears.car(&car, &kit, 0.0, (Finish::PLAIN, [Finish::PLAIN; 2]), None, 0.1, debris, &mut bodies);
             (dents, bodies.len())
@@ -571,7 +578,7 @@ mod tests {
         assert!(camber(Some(&damage), 0) > 0.15 && camber(Some(&damage), 1) == 0.0);
         assert!((camber(Some(&damage), 3) + MAX_CAMBER).abs() < 1e-6, "the right rear leans the other way, fully");
         let (kit, mut wears, mut debris) = (kit(), Wears::default(), Debris::default());
-        let car = Car { id: 9, kind: KIND_VOLVO_240, position: [0.0; 3], orientation: NO_TURN, velocity: [0.0; 3], ground: 0.0, damage: Some(&damage), doors: (0.0, 0.0, 0), ridden: false };
+        let car = Car { id: 9, kind: KIND_VOLVO_240, position: [0.0; 3], orientation: NO_TURN, velocity: [0.0; 3], ground: 0.0, damage: Some(&damage), doors: (0.0, 0.0, 0), ridden: false, lit: 0.0, clear: 0.0 };
         wears.car(&car, &kit, 0.0, (Finish::PLAIN, [Finish::PLAIN; 2]), None, 0.1, &mut debris, &mut Vec::new());
         assert!(!wears.wheel_gone(9, 3), "gone before it was seen");
         wears.car(&car, &kit, 0.0, (Finish::PLAIN, [Finish::PLAIN; 2]), None, 0.1, &mut debris, &mut Vec::new());

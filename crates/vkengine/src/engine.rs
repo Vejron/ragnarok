@@ -4,12 +4,13 @@
 
 use crate::arena::{Arena, Ranges, Slot, Vertex};
 use crate::hud::{ATLAS_LEVELS, MAX_MARKS, Mark, Panel};
+use crate::horizon;
 use crate::map;
 use crate::trees;
 use crate::gpu::{Buffer, Gpu, Image, VIEWS};
 use crate::light::{self, Light};
 use crate::maths::{self, Mat4};
-use crate::rig::Affine;
+use crate::rig::{self, Affine};
 use crate::particles::{CAPACITY, Pool, Record};
 use crate::passes::{self, Blend, COLOUR_FORMAT, DEPTH_FORMAT, Pipeline, SHADOW_FORMAT};
 use anyhow::{Context, Result, bail, ensure};
@@ -21,7 +22,7 @@ pub const IN_FLIGHT: usize = 2;
 const MAX_DRAWS: usize = 2048;
 /// The lists of draws a frame has: the terrain, the buildings, what is draped on the ground and the
 /// water an eye sees, what casts a shadow, and the groves of trees an eye sees and that cast one.
-const LISTS: usize = 13;
+const LISTS: usize = 14;
 const TERRAIN: usize = 0;
 const BUILDINGS: usize = 1;
 const RIBBONS: usize = 2;
@@ -35,6 +36,8 @@ const BODY_CASTERS: usize = 9;
 const FIGURES: usize = 10;
 const FIGURE_CASTERS: usize = 11;
 const STRUNG: usize = 12;
+/// The bodies seen through, laid over what is behind them: a vehicle's window panes.
+const PANES: usize = 13;
 /// The bodies a frame draws at most.
 pub const MAX_BODIES: usize = 1024;
 /// The parts of figures (an outfit, a weapon in hand) a frame draws at most.
@@ -61,8 +64,10 @@ const TREE_LEVELS: [f32; 2] = [30.0, 120.0];
 const COMMAND: usize = 20;
 /// The shadow map's side, texels.
 const SHADOW_SIZE: u32 = 2048;
-/// How far from its middle the shadow map reaches, metres: a texel is under 10 cm.
-const SHADOW_RADIUS: f32 = 96.0;
+/// How far from its middle the shadow map reaches, metres: a texel is under 5 cm. The far shadows
+/// (`horizon`) carry the shadow on past it, so it is no wider than the browser's: the half of it
+/// nearer than it was had half the shadow's edge's steps, and it holds fewer casters.
+const SHADOW_RADIUS: f32 = 50.0;
 /// How far towards the sun and away from it the shadow map holds casters, metres.
 const SHADOW_DEPTH: f32 = 400.0;
 /// The tiles whose ground can be held at once, each a layer of one texture.
@@ -228,6 +233,33 @@ struct Shape {
     radius: f32,
 }
 
+/// A skinned shape a figure is drawn as, and the ball round it as it was bound, which goes where the
+/// joint most of it follows (`anchor`) puts it: a gun bound in the soldier's hand at his side is
+/// culled where the hand that holds it is, not where it hung as the rig was bound.
+struct FigureShape {
+    shape: Shape,
+    /// The joint of the rig that most of the shape's weight follows.
+    anchor: usize,
+}
+
+/// The joint of a rig most of a skinned shape's weight follows.
+fn anchor_of(skin: &[Skin]) -> usize {
+    let mut weights = [0u64; 256];
+    for skin in skin {
+        for (joint, weight) in skin.joints.iter().zip(skin.weights) {
+            weights[usize::from(*joint)] += u64::from(weight);
+        }
+    }
+    (0..weights.len()).max_by_key(|&joint| (weights[joint], std::cmp::Reverse(joint))).unwrap_or(0)
+}
+
+/// The middle of the ball round a figure's part where the pose that starts at `pose` in `joints`
+/// puts it, about the figure's origin before it is turned: the ball as it was bound, if the pose has
+/// no such joint.
+fn posed_centre(shape: &FigureShape, joints: &[Affine], pose: usize) -> [f32; 3] {
+    joints.get(pose + shape.anchor).map_or(shape.shape.centre, |joint| rig::apply(joint, shape.shape.centre))
+}
+
 /// How a body's surfaces take the light (`lit.ts` in the browser's client).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Finish {
@@ -240,6 +272,9 @@ pub struct Finish {
     pub gloss: f32,
     /// The marks rounds have left on it (`Moving::scars`), in its shape's frame.
     pub scars: Scars,
+    /// How much of what is behind it is seen through it, 0 for something solid: a vehicle's window
+    /// panes. One seen through is laid over the rest after the water, and casts no shadow.
+    pub clear: f32,
 }
 
 /// A stretch of the frame's scars (`Moving::scars`) that one body wears, and how grimy it is all
@@ -290,9 +325,9 @@ pub struct Scar {
 
 impl Finish {
     /// A thing that is no figure of the world: a tracer, a stain.
-    pub const PLAIN: Finish = Finish { paint: None, rim: false, gloss: 0.0, scars: Scars::NONE };
+    pub const PLAIN: Finish = Finish { paint: None, rim: false, gloss: 0.0, scars: Scars::NONE, clear: 0.0 };
     /// What walks or flies with no paint to shine: an animal.
-    pub const FIGURE: Finish = Finish { paint: None, rim: true, gloss: 0.0, scars: Scars::NONE };
+    pub const FIGURE: Finish = Finish { paint: None, rim: true, gloss: 0.0, scars: Scars::NONE, clear: 0.0 };
     /// A vehicle's paint: a hard spot of sunlight on its curves.
     pub const GLOSS: f32 = 0.7;
     /// An armoured vehicle's matt paint.
@@ -300,7 +335,12 @@ impl Finish {
 
     /// A vehicle painted `colour` (sRGB, 0xrrggbb), or as modelled, its paint as glossy as `gloss`.
     pub fn painted(colour: Option<u32>, gloss: f32) -> Finish {
-        Finish { paint: colour.map(|colour| std::array::from_fn(|k| (((colour >> (16 - 8 * k)) & 0xff) as f32 / 255.0).powf(2.2))), rim: true, gloss, scars: Scars::NONE }
+        Finish { paint: colour.map(|colour| std::array::from_fn(|k| (((colour >> (16 - 8 * k)) & 0xff) as f32 / 255.0).powf(2.2))), rim: true, gloss, scars: Scars::NONE, clear: 0.0 }
+    }
+
+    /// As it is, with `share` of what is behind it seen through it.
+    pub fn seen_through(self, share: f32) -> Finish {
+        Finish { clear: share.clamp(0.0, 1.0), ..self }
     }
 
     /// The row of four the shader reads: the paint, with a red under nought for none, and the
@@ -369,6 +409,8 @@ pub struct Figure {
     /// Where their pose starts in the frame's joints (`Moving::joints`): a matrix a joint of the rig
     /// from there on (`Rig::skin`).
     pub pose: u32,
+    /// The colour their outfit (`models::OUTFIT`) is tinted, linear; `None` as modelled.
+    pub outfit: Option<[f32; 3]>,
 }
 
 /// What moves in a frame.
@@ -382,6 +424,9 @@ pub struct Moving<'a> {
     pub scars: &'a [Scar],
     /// What the player reads, hung in the world: drawn over everything but what is laid over the view.
     pub panels: &'a [Panel<'a>],
+    /// The lamps that are on: headlights and searchlights. The flashes of muzzles and blasts are the
+    /// particles' (`particles::Pool::flash`).
+    pub lamps: &'a [crate::lamps::Lamp],
 }
 
 struct Mesh {
@@ -418,6 +463,9 @@ pub struct Scene {
     pub waves: f32,
     /// What is laid over the view.
     pub overlay: Overlay,
+    /// Whether the eyes are under the water's surface: the view then closes in to the water's murk,
+    /// with no sky.
+    pub under_water: bool,
 }
 
 /// What is laid over both eyes' views, after everything else: what the player is told of their own
@@ -435,10 +483,13 @@ pub struct Overlay {
     /// take shape.
     pub ghost: f32,
     pub blocked: f32,
-    /// The mark at the middle of the view of a shot of one's own that landed, 0 to 1, larger and
-    /// red for one that killed.
+    /// The mark of a shot of one's own that landed, 0 to 1, larger and red for one that killed.
     pub marker: f32,
     pub kill: bool,
+    /// The way the gun that fired it points, in the world, a unit vector: the mark is where that
+    /// meets the view, far off. With none it is in the middle of the view; pointed behind the head,
+    /// nowhere.
+    pub aim: Option<[f32; 3]>,
     /// A digit shown low in the view: the seconds until the dead rise.
     pub count: Option<u8>,
     /// Arcs towards where harm came from: each the angle clockwise from straight ahead as seen
@@ -452,6 +503,19 @@ impl Overlay {
         self.hurt > 0.0 || self.blood > 0.0 || self.wash > 0.0 || self.ghost > 0.0 || self.marker > 0.0 || self.count.is_some() || self.arcs.iter().any(|arc| arc[1] > 0.0)
     }
 }
+
+/// A gun pointed closer than this to square across the head's look, as the cosine of the angle from
+/// it, has the mark of its hits nowhere in the view (`Overlay::aim`).
+const MARK_BEHIND: f32 = 0.05;
+/// Where a mark is that is nowhere in the view, as tangents of the angle from straight ahead.
+const MARK_NOWHERE: f32 = 1e3;
+
+/// The colour of the water round eyes under its surface, linear, lit in the shader as the water's
+/// body is: the browser's `MURK` in `render/scene.ts`, 0x1f5f6e.
+const MURK: [f32; 3] = [0.0137, 0.1144, 0.1559];
+/// How fast the murk thickens, 1/metres: all but 5% of what lies 22 m off is murk, as the
+/// browser's fog is all murk at `MURK_FAR`.
+const MURK_HAZE: f32 = 0.136;
 
 /// What a frame's shaders read: `Frame` in `world.wgsl`.
 #[repr(C)]
@@ -480,9 +544,14 @@ struct FrameUniform {
     head: [[f32; 4]; 3],
     overlay: [f32; 4],
     overlay_marks: [f32; 4],
+    marks_at: [f32; 4],
     arcs: [[f32; 4]; 3],
     map: [f32; 4],
     map_tiles: [f32; 4],
+    horizon: [f32; 4],
+    murk: [f32; 4],
+    lamps: [[f32; 4]; 3 * crate::lamps::LAMPS],
+    lamp_count: [f32; 4],
 }
 
 /// Which of the world's map tiles the engine holds (`map::Map`): where the map's tiles are measured
@@ -503,10 +572,19 @@ enum Upload {
     Ground(u32),
     Map(u32),
     Atlas,
+    /// The far shadows (`horizon::Made`).
+    Horizon,
 }
 
-/// How many things `Engine::hidden` can leave out or plain: five kinds and three looks.
-pub const HIDDEN: usize = 8;
+/// How many things `Engine::hidden` can leave out or plain: five kinds, three looks, the far shadows,
+/// the lamps and the panes seen through.
+pub const HIDDEN: usize = 11;
+/// Which of `Engine::hidden` leaves out the far shadows.
+pub const NO_FAR: usize = 8;
+/// Which of `Engine::hidden` leaves out the lamps' light.
+pub const NO_LAMPS: usize = 9;
+/// Which of `Engine::hidden` draws the panes seen through as solid, as they were before.
+pub const SOLID_PANES: usize = 10;
 
 /// What one frame in flight owns.
 struct FrameSlot {
@@ -610,6 +688,8 @@ pub struct Engine {
     trees: vk::Pipeline,
     tree_caster: vk::Pipeline,
     bodies: vk::Pipeline,
+    /// The bodies seen through (`Finish::clear`), with the same shaders laid over what is behind.
+    panes: vk::Pipeline,
     body_caster: vk::Pipeline,
     figures: vk::Pipeline,
     figure_caster: vk::Pipeline,
@@ -622,7 +702,7 @@ pub struct Engine {
     particle_order: Vec<u32>,
     /// The skinned shapes figures are drawn as, their vertices and indices in two buffers of their
     /// own (a figure's vertex is longer than the arena's), and how much of each is taken.
-    figure_shapes: Vec<Shape>,
+    figure_shapes: Vec<FigureShape>,
     figure_vertices: Buffer,
     figure_indices: Buffer,
     figure_used: (u32, u32),
@@ -645,6 +725,12 @@ pub struct Engine {
     /// The HUD's atlas of letters and icons (`hud::atlas`), and the map's nine tiles round the player.
     atlas: Image,
     map_tiles: Image,
+    /// The far shadows (`horizon`), and where the one it holds lies: its middle in the world, metres
+    /// x and z, and the height its red channel counts up from, metres; `None` until one is handed over.
+    horizon: Image,
+    horizon_at: Option<([f64; 2], f64)>,
+    /// Towards what lit the last frame drawn, from which the far shadows are cast.
+    towards: [f32; 3],
     /// Which map tiles it holds, once a map follows the player (`map::Map::follow`).
     pub map: Option<MapWindow>,
     /// Whether the ground's, the map's and the atlas's textures have been put in the layout they are
@@ -673,7 +759,8 @@ pub struct Engine {
     /// Kinds left out of the eyes' pass, in the order of `Stats::of`, and trees out of the shadow map
     /// too: to measure what a kind costs, with it and without in turn. The last three are not kinds
     /// but looks left plain: the patterns on walls and roofs with the glass's mirror, the roads'
-    /// asphalt and worn paths, and the strokes of grass.
+    /// asphalt and worn paths, and the strokes of grass. The ninth leaves out the far shadows
+    /// (`NO_FAR`), as there were none.
     pub hidden: [bool; HIDDEN],
 }
 
@@ -712,6 +799,7 @@ impl Engine {
                     binding(15, vk::DescriptorType::STORAGE_BUFFER),
                     binding(16, vk::DescriptorType::SAMPLED_IMAGE),
                     binding(17, vk::DescriptorType::SAMPLED_IMAGE),
+                    binding(18, vk::DescriptorType::SAMPLED_IMAGE),
                 ]),
                 None,
             )?;
@@ -754,6 +842,8 @@ impl Engine {
             };
             let caster = casting.make(d)?;
             let bodies = lit(shader!("body_vs"), shader!("hull_fs")).make(d)?;
+            // Panes are seen from either side, through the vehicle, and hide nothing.
+            let panes = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("body_vs"), shader!("hull_fs")) }.make(d)?;
             let body_caster = Pipeline { vertex: shader!("body_shadow_vs"), ..casting }.make(d)?;
             let figures = Pipeline { skinned: true, ..lit(shader!("figure_vs"), shader!("body_fs")) }.make(d)?;
             let figure_caster = Pipeline { vertex: shader!("figure_shadow_vs"), skinned: true, ..casting }.make(d)?;
@@ -830,6 +920,20 @@ impl Engine {
                 vk::ImageAspectFlags::COLOR,
             )?;
 
+            let horizon = gpu.image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_2D)
+                    .format(vk::Format::R16G16_UINT)
+                    .extent(vk::Extent3D { width: horizon::SIDE, height: horizon::SIDE, depth: 1 })
+                    .mip_levels(1)
+                    .array_layers(1)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST),
+                false,
+                vk::ImageViewType::TYPE_2D,
+                vk::ImageAspectFlags::COLOR,
+            )?;
+
             let shadow = gpu.image(
                 &vk::ImageCreateInfo::default()
                     .image_type(vk::ImageType::TYPE_2D)
@@ -890,7 +994,7 @@ impl Engine {
                 &vk::DescriptorPoolCreateInfo::default().max_sets(n).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 9 * n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 5 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 6 * n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 3 * n },
                 ]),
                 None,
@@ -938,6 +1042,7 @@ impl Engine {
                         write(15, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&marks)),
                         write(16, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(atlas.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
                         write(17, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(map_tiles.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
+                        write(18, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(horizon.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
                     ],
                     &[],
                 );
@@ -967,6 +1072,7 @@ impl Engine {
                 trees,
                 tree_caster,
                 bodies,
+                panes,
                 body_caster,
                 particle_pipeline: particles,
                 particle_buffer,
@@ -991,6 +1097,9 @@ impl Engine {
                 ground_sampler,
                 atlas,
                 map_tiles,
+                horizon,
+                horizon_at: None,
+                towards: [0.0; 3],
                 map: None,
                 images_ready: false,
                 ground_free: (0..GROUND_LAYERS).rev().collect(),
@@ -1085,7 +1194,7 @@ impl Engine {
         }
         let slot = Slot { base_vertex: vertices as u32, vertex_count: data.mesh.vertices.len() as u32, first_index: indices as u32, index_count: data.mesh.indices.len() as u32 };
         self.figure_used = ((vertices + data.mesh.vertices.len()) as u32, (indices + data.mesh.indices.len()) as u32);
-        self.figure_shapes.push(Shape { slot, centre: data.mesh.centre, radius: data.mesh.radius });
+        self.figure_shapes.push(FigureShape { shape: Shape { slot, centre: data.mesh.centre, radius: data.mesh.radius }, anchor: anchor_of(&data.skin) });
         Ok(FigureId(self.figure_shapes.len() as u32 - 1))
     }
 
@@ -1167,6 +1276,30 @@ impl Engine {
             self.uploads.push((Upload::Ground(layer), staging));
         }
         Ok(layer)
+    }
+
+    /// Puts the far shadows `made` in place of those held, from the next frame drawn.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `made` is not `horizon::SIDE` texels a side, or its staging buffer cannot be made.
+    pub fn set_horizon(&mut self, made: &horizon::Made) -> Result<()> {
+        ensure!(made.texels.len() == (horizon::SIDE * horizon::SIDE) as usize, "a horizon is {} texels a side", horizon::SIDE);
+        let bytes = made.bytes();
+        // SAFETY: the staging buffer is as long as the texels copied into it.
+        unsafe {
+            let staging = self.gpu.buffer(bytes.len() as u64, vk::BufferUsageFlags::TRANSFER_SRC)?;
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), staging.mapped, bytes.len());
+            self.uploads.push((Upload::Horizon, staging));
+        }
+        self.horizon_at = Some((made.centre, made.floor));
+        Ok(())
+    }
+
+    /// The unit vector towards what lit the last frame drawn (`Light::towards`): the sun by day, the
+    /// moon by night; nought before the first.
+    pub fn towards(&self) -> [f32; 3] {
+        self.towards
     }
 
     /// Fills layer `layer` of the map's texture with a tile's `texels`, RGBA, `map::TILE_PX` square;
@@ -1295,7 +1428,8 @@ impl Engine {
     /// `begin` must have been called for this frame, and `target` made by this engine.
     pub unsafe fn record(&mut self, target: &Target, image: usize, scene: &Scene, moving: &Moving) -> Result<()> {
         let framebuffer = *target.framebuffers.get(image).context("no such image in the target")?;
-        let (uniform, shadow) = self.uniform(scene, target.extent.height);
+        self.towards = scene.light.towards;
+        let (uniform, shadow) = self.uniform(scene, moving, target.extent.height);
         let counts = self.cull(scene, moving, &uniform, &shadow);
         // The particles: the records born since the last frame, and this frame's own list of whom to draw.
         let head: [f64; 3] = std::array::from_fn(|k| scene.origin[k] + f64::from(scene.eyes[0].position[k] + scene.eyes[1].position[k]) * 0.5);
@@ -1348,7 +1482,7 @@ impl Engine {
             let reads = vk::PipelineStageFlags::FRAGMENT_SHADER;
             if !self.images_ready {
                 let fresh = |image: vk::Image, count: u32| moved(image, layers(0, count), vk::ImageLayout::UNDEFINED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
-                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, reads, vk::DependencyFlags::empty(), &[], &[], &[fresh(self.ground.image, GROUND_LAYERS), fresh(self.map_tiles.image, map::LAYERS), fresh(self.atlas.image, 1)]);
+                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, reads, vk::DependencyFlags::empty(), &[], &[], &[fresh(self.ground.image, GROUND_LAYERS), fresh(self.map_tiles.image, map::LAYERS), fresh(self.atlas.image, 1), fresh(self.horizon.image, 1)]);
                 self.images_ready = true;
             }
             if let Some(staging) = self.day_staging.take() {
@@ -1379,6 +1513,7 @@ impl Engine {
                     Upload::Ground(layer) => (self.ground.image, layer, mip_sizes(self.config.ground_side).into_iter().map(|side| (side, side)).collect()),
                     Upload::Map(layer) => (self.map_tiles.image, layer, mip_sizes(map::TILE_PX).into_iter().map(|side| (side, side)).collect()),
                     Upload::Atlas => (self.atlas.image, 0, (0..ATLAS_LEVELS).map(|level| (atlas.width >> level, atlas.height >> level)).collect()),
+                    Upload::Horizon => (self.horizon.image, 0, vec![(horizon::SIDE, horizon::SIDE)]),
                 };
                 d.cmd_pipeline_barrier(command, reads, vk::PipelineStageFlags::TRANSFER, vk::DependencyFlags::empty(), &[], &[], &[moved(image, layers(layer, 1), vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::ImageLayout::TRANSFER_DST_OPTIMAL)]);
                 let mut offset = 0;
@@ -1457,7 +1592,7 @@ impl Engine {
             }
             d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.sky);
             d.cmd_draw(command, 3, 1, 0, 0);
-            for (which, pipeline) in [(WATER, self.water), (GLASS, self.glass), (STRUNG, self.strung)] {
+            for (which, pipeline) in [(WATER, self.water), (GLASS, self.glass), (PANES, self.panes), (STRUNG, self.strung)] {
                 if counts[which] > 0 {
                     d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
                     d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
@@ -1500,7 +1635,7 @@ impl Engine {
 
     /// What the shaders read this frame, and the shadow map's matrix again for culling.
     /// `height` is how many pixels high an eye's picture is.
-    fn uniform(&self, scene: &Scene, height: u32) -> (FrameUniform, Mat4) {
+    fn uniform(&self, scene: &Scene, moving: &Moving, height: u32) -> (FrameUniform, Mat4) {
         let light = &scene.light;
         let mut uniform = FrameUniform::default();
         for (i, eye) in scene.eyes.iter().enumerate() {
@@ -1523,6 +1658,11 @@ impl Engine {
         uniform.sky_fill = wide(light.sky, 0.0);
         uniform.ground_fill = wide(light.ground, 0.0);
         uniform.tint = wide(light.tint, light.haze);
+        // Under the water the haze is the water's murk, and close.
+        if scene.under_water {
+            uniform.murk = wide(MURK, 1.0);
+            uniform.tint[3] = MURK_HAZE;
+        }
         uniform.night = wide(light.night, light.exposure);
         // The lamps behind the windows come on as the sun goes under.
         uniform.disc = wide(light.disc, ((0.02 - light.sun[1]) / 0.12).clamp(0.0, 1.0));
@@ -1552,10 +1692,28 @@ impl Engine {
         let over = &scene.overlay;
         uniform.overlay = [over.hurt, over.blood, over.wash, over.ghost];
         uniform.overlay_marks = [over.marker, f32::from(u8::from(over.kill)), over.blocked, over.count.map_or(-1.0, f32::from)];
+        uniform.marks_at = [0.0; 4];
+        if let Some(aim) = over.aim {
+            let [right, up, ahead] = uniform.head.map(|axis| axis[0] * aim[0] + axis[1] * aim[1] + axis[2] * aim[2]);
+            let (x, y) = if ahead > MARK_BEHIND { (right / ahead, up / ahead) } else { (MARK_NOWHERE, MARK_NOWHERE) };
+            uniform.marks_at = [x, y, 0.0, 0.0];
+        }
         uniform.arcs = std::array::from_fn(|pair| [over.arcs[pair * 2][0], over.arcs[pair * 2][1], over.arcs[pair * 2 + 1][0], over.arcs[pair * 2 + 1][1]]);
         if let Some(map) = self.map {
             uniform.map = [map.origin[0] as f32, map.origin[1] as f32, map.tile_metres as f32, map.ready as f32];
             uniform.map_tiles = [map.centre[0] as f32, map.centre[1] as f32, 0.0, 0.0];
+        }
+        if let Some((centre, floor)) = self.horizon_at.filter(|_| !self.hidden[NO_FAR]) {
+            uniform.horizon = [(centre[0] - scene.origin[0]) as f32, (centre[1] - scene.origin[2]) as f32, horizon::SPAN as f32, (floor - scene.origin[1]) as f32];
+        }
+        if !self.hidden[NO_LAMPS] {
+            let planes = [maths::planes(&uniform.view_proj[0]), maths::planes(&uniform.view_proj[1])];
+            let middle: [f32; 3] = std::array::from_fn(|k| (scene.eyes[0].position[k] + scene.eyes[1].position[k]) * 0.5);
+            let head = std::array::from_fn(|k| scene.origin[k] + f64::from(middle[k]));
+            let lamps = moving.lamps.iter().copied().chain(self.particles.flashes.lit());
+            let (records, count) = crate::lamps::pick(lamps, scene.origin, head, &planes);
+            uniform.lamps = records;
+            uniform.lamp_count = [count as f32, 0.0, 0.0, 0.0];
         }
         (uniform, uniform.shadow)
     }
@@ -1678,7 +1836,7 @@ impl Engine {
             }
         }
         // The bodies: those of a shape are one draw, its instances a stretch of the frame's rows.
-        let mut rows: [Vec<(ShapeId, [f32; 16])>; 2] = Default::default();
+        let mut rows: [Vec<(ShapeId, [f32; 16])>; 3] = Default::default();
         let scarred = moving.scars.len().min(MAX_SCARS);
         // SAFETY: the slot's buffer holds `MAX_SCARS` scars, and the GPU is done with it.
         unsafe { std::ptr::copy_nonoverlapping(moving.scars.as_ptr(), slot.scars.mapped.cast::<Scar>(), scarred) };
@@ -1698,18 +1856,22 @@ impl Engine {
             // Only the scars this frame has, and none at all on a body of no colour of its own.
             let Scars { first, count, grime } = body.finish.scars;
             let count = count.min((scarred as u32).saturating_sub(first));
-            let row = (body.shape, [offset[0], offset[1], offset[2], body.glow, x, y, z, w, r, g, b, gloss, first as f32, count as f32, grime, 0.0]);
-            if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && rows[0].len() < MAX_BODIES {
-                rows[0].push(row);
+            let clear = if self.hidden[SOLID_PANES] { 0.0 } else { body.finish.clear };
+            let row = (body.shape, [offset[0], offset[1], offset[2], body.glow, x, y, z, w, r, g, b, gloss, first as f32, count as f32, grime, clear]);
+            // What is seen through is a list of its own; the solid bodies' and it share the room.
+            let seen = if clear > 0.0 { 2 } else { 0 };
+            if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && rows[0].len() + rows[2].len() < MAX_BODIES {
+                rows[seen].push(row);
             }
             let lit = |row: usize| shadow[row] * centre[0] + shadow[4 + row] * centre[1] + shadow[8 + row] * centre[2] + shadow[12 + row];
             let reach = radius / SHADOW_RADIUS;
-            if body.glow <= 0.0 && lit(0).abs() <= 1.0 + reach && lit(1).abs() <= 1.0 + reach && rows[1].len() < MAX_BODIES {
+            if body.glow <= 0.0 && clear <= 0.0 && lit(0).abs() <= 1.0 + reach && lit(1).abs() <= 1.0 + reach && rows[1].len() < MAX_BODIES {
                 rows[1].push(row);
             }
         }
-        // The figures likewise, a row for each part: all of one skinned shape are one draw. A pose
-        // reaches further than the shape as it was bound does (an arm out, a body lying down).
+        // The figures likewise, a row for each part: all of one skinned shape are one draw. Each is
+        // culled where its pose carries it, and a pose reaches further than the shape as it was
+        // bound does (an arm out, a body lying down).
         let posed = moving.joints.len().min(MAX_JOINTS);
         // SAFETY: the slot's buffer holds `MAX_JOINTS` matrices, and the GPU is done with it.
         unsafe { std::ptr::copy_nonoverlapping(moving.joints.as_ptr(), slot.joints.mapped.cast::<Affine>(), posed) };
@@ -1722,10 +1884,11 @@ impl Engine {
             let [x, y, z, w] = figure.orientation;
             for part in figure.parts.iter().flatten() {
                 let Some(shape) = self.figure_shapes.get(part.0 as usize) else { continue };
-                let turned = maths::rotate(figure.orientation, shape.centre);
+                let turned = maths::rotate(figure.orientation, posed_centre(shape, &moving.joints[..posed], figure.pose as usize));
                 let centre: [f32; 3] = std::array::from_fn(|k| offset[k] + turned[k]);
-                let radius = shape.radius + FIGURE_REACH;
-                let row = (part.0, [offset[0], offset[1], offset[2], figure.pose as f32, x, y, z, w, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+                let radius = shape.shape.radius + FIGURE_REACH;
+                let [r, g, b] = figure.outfit.unwrap_or([-1.0, 0.0, 0.0]);
+                let row = (part.0, [offset[0], offset[1], offset[2], figure.pose as f32, x, y, z, w, r, g, b, 0.0, 0.0, 0.0, 0.0, 0.0]);
                 if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && parts[0].len() < MAX_PARTS {
                     parts[0].push(row);
                 }
@@ -1743,7 +1906,7 @@ impl Engine {
         for (list, rows) in [FIGURES, FIGURE_CASTERS].into_iter().zip(&mut parts) {
             rows.sort_by_key(|(shape, _)| *shape);
             for stretch in rows.chunk_by(|a, b| a.0 == b.0) {
-                let shape = &self.figure_shapes[stretch[0].0 as usize];
+                let shape = &self.figure_shapes[stretch[0].0 as usize].shape;
                 for (to, (_, part)) in written[row..].iter_mut().zip(stretch) {
                     *to = *part;
                 }
@@ -1761,7 +1924,7 @@ impl Engine {
                 }
             }
         }
-        for (list, rows) in [BODIES, BODY_CASTERS].into_iter().zip(&mut rows) {
+        for (list, rows) in [BODIES, BODY_CASTERS, PANES].into_iter().zip(&mut rows) {
             rows.sort_by_key(|(shape, _)| *shape);
             for stretch in rows.chunk_by(|a, b| a.0 == b.0) {
                 let Some(shape) = &self.shapes[stretch[0].0.0 as usize] else { continue };
@@ -1772,7 +1935,7 @@ impl Engine {
                 commands[list * MAX_DRAWS + counts[list] as usize] = [shape.slot.index_count, count, shape.slot.first_index, shape.slot.base_vertex, row as u32];
                 counts[list] += 1;
                 row += stretch.len();
-                if list == BODIES {
+                if list != BODY_CASTERS {
                     stats.draws += 1;
                     stats.triangles += triangles;
                     stats.bodies += count;
@@ -1818,7 +1981,7 @@ impl Engine {
             d.destroy_query_pool(self.queries, None);
             d.destroy_command_pool(self.commands, None);
             d.destroy_descriptor_pool(self.pool, None);
-            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.strung, self.sky, self.overlay, self.hud, self.caster, self.trees, self.tree_caster, self.bodies, self.body_caster, self.figures, self.figure_caster, self.particle_pipeline] {
+            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.strung, self.sky, self.overlay, self.hud, self.caster, self.trees, self.tree_caster, self.bodies, self.panes, self.body_caster, self.figures, self.figure_caster, self.particle_pipeline] {
                 d.destroy_pipeline(pipeline, None);
             }
             d.destroy_pipeline_layout(self.layout, None);
@@ -1834,6 +1997,7 @@ impl Engine {
             self.gpu.free_image(self.ground);
             self.gpu.free_image(self.atlas);
             self.gpu.free_image(self.map_tiles);
+            self.gpu.free_image(self.horizon);
             self.gpu.free_image(self.shadow);
             self.gpu.free_image(self.day);
             self.gpu.free_buffer(self.tree_buffer);
@@ -1921,13 +2085,30 @@ mod tests {
         assert_eq!(Finish::painted(None, Finish::MATT).row(), [-1.0, 0.0, 0.0, Finish::MATT]);
     }
 
+    #[test]
+    fn a_figures_part_is_culled_where_the_joint_most_of_it_follows_holds_it_not_where_it_was_bound() {
+        // A gun bound in the hand at the soldier's side, 1.35 m up: most of it follows joint 2, a
+        // little of it joint 0.
+        let skin = [Skin { joints: [2, 0, 0, 0], weights: [255, 0, 0, 0] }, Skin { joints: [2, 0, 0, 0], weights: [200, 55, 0, 0] }, Skin { joints: [0, 0, 0, 0], weights: [255, 0, 0, 0] }];
+        assert_eq!(anchor_of(&skin), 2);
+        let bound = [-1.06, 1.35, 0.08];
+        let shape = FigureShape { shape: Shape { slot: Slot { base_vertex: 0, vertex_count: 3, first_index: 0, index_count: 3 }, centre: bound, radius: 0.5 }, anchor: 2 };
+        // Held from the eyes, a pose whose joint 2 carries it half a metre ahead and a little down.
+        let held: Affine = [1.0, 0.0, 0.0, 1.16, 0.0, 1.0, 0.0, -1.65, 0.0, 0.0, 1.0, -0.58];
+        let joints = [rig::IDENTITY, rig::IDENTITY, rig::IDENTITY, rig::IDENTITY, held];
+        let centre = posed_centre(&shape, &joints, 2);
+        assert!(centre.iter().zip([0.1, -0.3, -0.5]).all(|(a, b)| (a - b).abs() < 1e-5), "{centre:?}");
+        // A pose that does not reach that far leaves the ball where it was bound.
+        assert_eq!(posed_centre(&shape, &joints[..3], 2), bound);
+    }
+
     fn apply(m: &Mat4, p: [f32; 3]) -> [f32; 3] {
         std::array::from_fn(|row| m[row] * p[0] + m[4 + row] * p[1] + m[8 + row] * p[2] + m[12 + row])
     }
 
     fn scene(origin: [f64; 3]) -> Scene {
         let eye = Eye { position: [0.0, 1.6, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], left: -1.0, right: 1.0, up: 1.0, down: -1.0 };
-        Scene { origin, eyes: [eye; 2], light: Light::noon(), waves: 0.0, overlay: Overlay::default() }
+        Scene { origin, eyes: [eye; 2], light: Light::noon(), waves: 0.0, overlay: Overlay::default(), under_water: false }
     }
 
     #[test]

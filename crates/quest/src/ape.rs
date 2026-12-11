@@ -1,5 +1,5 @@
 //! Apes on the headset (docs/APE.md): the ape's own model and rig, its body posed by its clips
-//! (`idle` on the ground, `hang` held up by a hand, `air` off everything) and each arm bent from its
+//! (`idle` on the ground, `hang` held up by a hand, `air` off everything, `sit` in a seat) and each arm bent from its
 //! shoulder to where the hand is, which the server tells of everyone (`reach`) and the controllers
 //! say of the player. The player's own ape is its two arms alone, hung from under the eyes.
 
@@ -10,6 +10,10 @@ use std::f32::consts::PI;
 use vkengine::engine::FigureId;
 use vkengine::maths::rotate;
 use vkengine::rig::{Affine, Mix, Rig, apply, mul};
+
+/// How far the middle of an ape's head is from its joint, along the head, metres: what is put on
+/// a seat's head point.
+const HEAD_MIDDLE: f32 = 0.1;
 
 /// Where the middle of the player's own shoulders is from their eyes, metres down and back.
 const NECK: [f32; 2] = [0.2, 0.1];
@@ -48,7 +52,7 @@ struct Arm {
 /// What is seen of an ape: the way it faces (radians about +y, 0 faces -z), where its hands are
 /// from the middle of its capsule along the world's axes, metres, if it is on them, which of them
 /// are on something (`REACH_*`), how far its feet are over the ground, metres, whether it hangs
-/// under a canopy, and whether it is dead.
+/// under a canopy, whether it sits in a seat, and whether it is dead.
 #[derive(Clone, Copy, Debug)]
 pub struct Seen {
     pub yaw: f32,
@@ -56,22 +60,25 @@ pub struct Seen {
     pub touching: u8,
     pub height: f32,
     pub hung: bool,
+    pub sitting: bool,
     pub dead: bool,
 }
 
 /// An ape as it is drawn: where its model's origin, at its feet, is from its place, how the model is
-/// turned, and where its right palm is from its place along the world's axes, metres.
+/// turned, and where its right palm and the middle of its head are from its place along the
+/// world's axes, metres.
 #[derive(Clone, Copy, Debug)]
 pub struct Drawn {
     pub offset: [f32; 3],
     pub orientation: [f32; 4],
     pub palm: [f32; 3],
+    pub head: [f32; 3],
 }
 
 /// An ape's body from the frame before: how much of each clip it is in, and the clips' time, seconds.
 #[derive(Default)]
 struct Body {
-    weights: [f32; 3],
+    weights: [f32; 4],
     clock: f32,
     frame: u64,
 }
@@ -80,9 +87,10 @@ struct Body {
 pub struct Apes {
     pub rig: Rig,
     pub figure: FigureId,
-    /// `idle`, `air` and `hang`.
-    clips: [usize; 3],
+    /// `idle`, `air`, `hang` and `sit`.
+    clips: [usize; 4],
     arms: [Arm; 2],
+    head: usize,
     bodies: HashMap<u32, Body>,
     mix: Mix,
     frame: u64,
@@ -164,9 +172,10 @@ impl Apes {
             };
             Some(Arm { upper, fore, hand, palm, fingers, thumb, held: under(hand), curled: [under(fingers), under(thumb)], whole: under(upper), lower: under(fore), side: sign })
         };
-        let clips = [rig.clip("idle")?, rig.clip("air")?, rig.clip("hang")?];
+        let clips = [rig.clip("idle")?, rig.clip("air")?, rig.clip("hang")?, rig.clip("sit")?];
         let arms = [arm("L", 1.0)?, arm("R", -1.0)?];
-        Some(Self { rig, figure, clips, arms, bodies: HashMap::new(), mix: Mix::default(), frame: 0 })
+        let head = rig.joint("head")?;
+        Some(Self { rig, figure, clips, arms, head, bodies: HashMap::new(), mix: Mix::default(), frame: 0 })
     }
 
     /// Starts a frame: those not posed in the one before are forgotten.
@@ -197,7 +206,8 @@ impl Apes {
 
     /// Moves ape `id`'s pose on by `dt` seconds to what is `seen` of it and adds its matrices to
     /// `joints`. On its hands its place is the middle of an ape's capsule, and off them (under a
-    /// canopy, in water, dead) that of a soldier's. A dead one lies on its side.
+    /// canopy, in water, dead) that of a soldier's. A dead one lies on its side. One that sits is
+    /// placed by its head (`Drawn::head`).
     pub fn pose(&mut self, id: u32, seen: &Seen, dt: f32, joints: &mut Vec<Affine>) -> Drawn {
         let body = self.bodies.entry(id).or_default();
         let fresh = body.frame == 0;
@@ -205,7 +215,15 @@ impl Apes {
         body.clock += dt;
         // Held up by a hand it hangs, near the ground it stands, and else it is in a leap.
         let held_up = seen.hung || seen.touching & (REACH_LEFT | REACH_RIGHT) != 0;
-        let clip = if seen.dead || (seen.height < APE_STOOD && !seen.hung) { 0 } else if held_up { 2 } else { 1 };
+        let clip = if seen.sitting && !seen.dead {
+            3
+        } else if seen.dead || (seen.height < APE_STOOD && !seen.hung) {
+            0
+        } else if held_up {
+            2
+        } else {
+            1
+        };
         let share = if fresh { 1.0 } else { (APE_EASE * dt).min(1.0) };
         for (index, weight) in body.weights.iter_mut().enumerate() {
             *weight += (f32::from(u8::from(index == clip)) - *weight) * share;
@@ -231,8 +249,22 @@ impl Apes {
         } else {
             ([0.0, -stood, 0.0], turn)
         };
-        let palm = rotate(orientation, origin(&placed[self.arms[1].palm]));
-        Drawn { offset, orientation, palm: [palm[0] + offset[0], palm[1] + offset[1], palm[2] + offset[2]] }
+        let from_place = |at: [f32; 3]| {
+            let at = rotate(orientation, at);
+            [at[0] + offset[0], at[1] + offset[1], at[2] + offset[2]]
+        };
+        // A joint runs along its own +y.
+        Drawn { offset, orientation, palm: from_place(origin(&placed[self.arms[1].palm])), head: from_place(apply(&placed[self.head], [0.0, HEAD_MIDDLE, 0.0])) }
+    }
+
+    /// Moves ape `id`'s pose on by `dt` seconds as it sits in a seat, and adds its matrices to
+    /// `joints`. Says where the middle of its head and its right palm are in the model, which faces
+    /// +z, metres from its origin: the head is what goes on the seat's head point.
+    pub fn sit(&mut self, id: u32, dt: f32, joints: &mut Vec<Affine>) -> ([f32; 3], [f32; 3]) {
+        let seen = Seen { yaw: PI, reach: None, touching: 0, height: 0.0, hung: false, sitting: true, dead: false };
+        let drawn = self.pose(id, &seen, dt, joints);
+        let model = |at: [f32; 3]| into_model(drawn.orientation, sub(at, drawn.offset));
+        (model(drawn.head), model(drawn.palm))
     }
 
     /// Where joint `index` was when the model was bound, in the model.
@@ -356,9 +388,9 @@ mod tests {
             let model = [[0.3, -0.55, 0.45], [-0.4, 0.75, 0.1]];
             let turn = facing(yaw);
             let reach = model.map(|hand| rotate(turn, hand));
-            let seen = Seen { yaw, reach: Some(reach), touching: REACH_LEFT, height: 0.0, hung: false, dead: false };
+            let seen = Seen { yaw, reach: Some(reach), touching: REACH_LEFT, height: 0.0, hung: false, sitting: false, dead: false };
             let mut joints = Vec::new();
-            let Drawn { offset, orientation, palm: told } = apes.pose(7, &seen, 1.0 / 72.0, &mut joints);
+            let Drawn { offset, orientation, palm: told, .. } = apes.pose(7, &seen, 1.0 / 72.0, &mut joints);
             assert!(length(sub(told, reach[1])) < 0.01, "the right palm it tells of: {told:?}");
             assert_eq!(joints.len(), apes.rig.joints.len());
             for (side, hand) in reach.into_iter().enumerate() {
@@ -374,7 +406,7 @@ mod tests {
         let mut apes = apes();
         let head = apes.rig.joint("head").unwrap();
         // Under a canopy its place is the middle of a soldier's capsule, and nothing tells of its hands.
-        let seen = Seen { yaw: 0.0, reach: None, touching: 0, height: 30.0, hung: true, dead: false };
+        let seen = Seen { yaw: 0.0, reach: None, touching: 0, height: 30.0, hung: true, sitting: false, dead: false };
         let mut joints = Vec::new();
         let drawn = apes.pose(3, &seen, 0.0, &mut joints);
         assert_eq!(drawn.offset, [0.0, -STAND_CENTRE, 0.0]);
@@ -390,9 +422,30 @@ mod tests {
     }
 
     #[test]
+    fn an_ape_in_a_seat_sits_upright_with_its_knees_ahead_and_says_where_its_head_is() {
+        let mut apes = apes();
+        let (hips, knee) = (apes.rig.joint("hips").unwrap(), apes.rig.joint("shin_L").unwrap());
+        // Facing +x, a quarter turn to the right of -z.
+        let seen = Seen { yaw: -PI / 2.0, reach: None, touching: 0, height: 0.0, hung: false, sitting: true, dead: false };
+        let mut joints = Vec::new();
+        let drawn = apes.pose(5, &seen, 0.0, &mut joints);
+        let placed = |index: usize| {
+            let at = rotate(drawn.orientation, at(&apes, &joints, index));
+            std::array::from_fn::<f32, 3, _>(|k| at[k] + drawn.offset[k])
+        };
+        let (hips, knee) = (placed(hips), placed(knee));
+        let over = drawn.head[1] - hips[1];
+        assert!((0.55..0.9).contains(&over), "the head's middle is {over} m over the hips");
+        // The head juts forward of the spine and the trunk leans a little.
+        assert!((0.0..0.25).contains(&(drawn.head[0] - hips[0])) && (drawn.head[2] - hips[2]).abs() < 0.1, "upright: {:?} over {hips:?}", drawn.head);
+        assert!(knee[0] - hips[0] > 0.15, "the knee is ahead of the hips: {knee:?} from {hips:?}");
+        assert!((knee[1] - hips[1]).abs() < 0.12, "the thigh lies along the seat: {knee:?} from {hips:?}");
+    }
+
+    #[test]
     fn a_hand_further_off_than_the_arm_is_long_is_reached_towards_with_a_straight_arm() {
         let mut apes = apes();
-        let seen = Seen { yaw: PI, reach: Some([[0.3, 0.2, 3.0], [-0.3, -0.5, 0.3]]), touching: 0, height: 2.0, hung: false, dead: false };
+        let seen = Seen { yaw: PI, reach: Some([[0.3, 0.2, 3.0], [-0.3, -0.5, 0.3]]), touching: 0, height: 2.0, hung: false, sitting: false, dead: false };
         let mut joints = Vec::new();
         apes.pose(1, &seen, 0.0, &mut joints);
         let arm = &apes.arms[0];

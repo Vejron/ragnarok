@@ -429,9 +429,11 @@ messages! {
     /// from the middle of their capsule, centimetres along the world's axes, and the way the barrel
     /// points, milliradians (`yaw` 0 faces -Z and grows to the left, + `pitch` is up). Sent every tick
     /// while a gun is in hand, newest wins. A shot then leaves that muzzle along that barrel rather than
-    /// along the camera's line. A player who stops sending it aims by their look again.
+    /// along the camera's line. A player who stops sending it aims by their look again. With a grenade
+    /// in hand it is the hand instead: where it is, the way it moves, and `speed`, how fast, cm/s, which
+    /// a grenade thrown then leaves it at (0 with a gun).
     #[derive(Copy, Default, Eq)]
-    [C_AIM] ClientAim { x: i16, y: i16, z: i16, yaw: i16, pitch: i16 }
+    [C_AIM] ClientAim { x: i16, y: i16, z: i16, yaw: i16, pitch: i16, speed: u16 }
 
     /// A tap on the delivery phone (DELIVERY.md): `action` is `PHONE_ACCEPT` to take job `job` off the
     /// board, `PHONE_CANCEL` to give it back before its parcel is fetched, or `PHONE_ORDER` to buy a

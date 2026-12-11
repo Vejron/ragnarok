@@ -15,11 +15,12 @@ use vkengine::engine::{Engine, FigureId, Finish, MeshData, ShapeId};
 use vkengine::models::{GLASS, Model};
 use client_core::titan::Part;
 
-/// A kind's model: its file without `.glb`, and the one node of it to draw, or all of them.
+/// A kind's model: its file without `.glb`, and the nodes of it a person of the kind may wear, one
+/// picked by their id (`pick`), or none for a thing drawn whole.
 struct Named {
     kind: u8,
     file: &'static str,
-    node: Option<&'static str>,
+    node: Option<&'static [&'static str]>,
     /// How far over its shape's origin the entity's replicated place is, metres: a soldier's place
     /// is their capsule's centre and their model's origin is at their feet.
     centre: f32,
@@ -30,9 +31,13 @@ struct Named {
     gloss: f32,
 }
 
-const fn person(kind: u8, node: &'static str) -> Named {
-    Named { kind, file: "player", node: Some(node), centre: STAND_CENTRE, paints: &[], gloss: 0.0 }
+const fn person(kind: u8, cuts: &'static [&'static str]) -> Named {
+    Named { kind, file: "player", node: Some(cuts), centre: STAND_CENTRE, paints: &[], gloss: 0.0 }
 }
+
+/// The cuts a civilian's clothes come in, one picked by their id (`BODIES_OF` in
+/// `render/character.ts`). A zombie wears a civilian's cut, in rags.
+const CIVILIAN_CUTS: &[&str] = &["body_civilian_tee", "body_civilian_jacket", "body_civilian_shirt", "body_civilian_vest", "body_civilian_beanie", "body_civilian_cap"];
 
 const fn thing(kind: u8, file: &'static str) -> Named {
     Named { kind, file, node: None, centre: 0.0, paints: &[], gloss: 0.0 }
@@ -51,14 +56,15 @@ const fn armoured(kind: u8, file: &'static str, paints: &'static [u32]) -> Named
 /// The paints of a car whose kind names none (`BODY_COLORS`).
 const BODY_COLOURS: &[u32] = &[0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5, 0xffd23f, 0x9d4edd];
 
-/// Every kind that has a model file. The rest (drones, the mortar, the ship, a parcel) are built in
-/// code in the browser and are not drawn here yet.
+/// Every kind that is drawn. Those the browser builds in code (the drones, the towed guns, the boats,
+/// the missile and what lies about to be picked up) are read from files written from its models by
+/// `client/src/__tests__/quest-models.spec.ts`.
 const MODELS: &[Named] = &[
-    person(KIND_SOLDIER, "body_soldier"),
-    person(KIND_ZOMBIE, "body_civilian_beanie"),
-    person(KIND_CIVILIAN, "body_civilian_tee"),
-    person(KIND_OFFICER, "body_officer"),
-    person(KIND_MEDIC, "body_medic"),
+    person(KIND_SOLDIER, &["body_soldier"]),
+    person(KIND_ZOMBIE, CIVILIAN_CUTS),
+    person(KIND_CIVILIAN, CIVILIAN_CUTS),
+    person(KIND_OFFICER, &["body_officer"]),
+    person(KIND_MEDIC, &["body_medic"]),
     thing(KIND_ROOSTER, "rooster"),
     thing(KIND_HEN, "hen"),
     thing(KIND_TUPP, "tupp"),
@@ -102,17 +108,32 @@ const MODELS: &[Named] = &[
     painted(KIND_SCANNER, "scanner", &[0x0e0f12]),
     painted(KIND_POLICE_HELI, "police_heli", &[]),
     painted(KIND_ION, "ion", &[]),
+    painted(KIND_ANVIL, "anvil", &[0x7d8086, 0x5c636b, 0x9a9890, 0x5f6650]),
+    thing(KIND_DRONE, "drone"),
+    thing(KIND_LOITER, "loiter"),
+    thing(KIND_MISSILE, "missile"),
+    armoured(KIND_MORTAR, "mortar", &[]),
+    armoured(KIND_PAK, "pak", &[]),
+    armoured(KIND_SHIP_GUN, "ship_gun", &[]),
+    armoured(KIND_SUBMARINE, "submarine", &[]),
+    thing(KIND_SHIP, "ship"),
+    thing(KIND_RAFT, "raft"),
+    thing(KIND_PARCEL, "parcel"),
+    thing(KIND_BACKPACK, "backpack"),
 ];
+
+/// An outfit of the soldier's file, and the pieces it comes apart into (`gibs::PIECES`).
+type Outfit = (FigureId, Vec<Option<Piece>>);
 
 /// Everyone on foot: the rig that poses them, each kind's outfit and each weapon, in the engine.
 pub struct People {
     pub figures: Figures,
     /// The player's own arms, if the rig has them.
     pub hands: Option<Hands>,
-    outfits: HashMap<u8, FigureId>,
+    /// Each kind's outfits, one of which a person of it wears (`pick`), each with the pieces it
+    /// comes apart into (`gibs::PIECES`).
+    outfits: HashMap<u8, Vec<Outfit>>,
     weapons: HashMap<&'static str, FigureId>,
-    /// Each kind's outfit cut into the pieces it comes apart into (`gibs::PIECES`).
-    pieces: HashMap<u8, Vec<Option<Piece>>>,
     /// Which of those pieces each joint of the rig carries.
     pub joint_pieces: Vec<usize>,
     /// Where each limb's stump is, for its blood once the limb is gone.
@@ -129,16 +150,28 @@ pub struct People {
 }
 
 impl People {
-    /// What is drawn of someone of kind `kind` holding `held` (`ITEM_*`): their outfit, and what is
-    /// in their hands if it has a model. `None` for a kind that is not a person.
-    pub fn parts(&self, kind: u8, held: u8) -> Option<[Option<FigureId>; 2]> {
-        let outfit = *self.outfits.get(&kind)?;
-        Some([Some(outfit), weapon_of(held).and_then(|node| self.weapons.get(node)).copied()])
+    /// What is drawn of someone of kind `kind` with id `id` holding `held` (`ITEM_*`): the outfit
+    /// they wear, and what is in their hands if it has a model. `None` for a kind that is not a person.
+    pub fn parts(&self, kind: u8, id: u32, held: u8) -> Option<[Option<FigureId>; 2]> {
+        let (outfit, _) = self.worn(kind, id)?;
+        Some([Some(*outfit), weapon_of(held).and_then(|node| self.weapons.get(node)).copied()])
     }
 
-    /// The pieces someone of kind `kind` comes apart into, by `gibs::PIECES`.
-    pub fn pieces(&self, kind: u8) -> &[Option<Piece>] {
-        self.pieces.get(&kind).map_or(&[], Vec::as_slice)
+    /// What is in the hands of someone holding `held`, if it has a model.
+    pub fn weapon(&self, held: u8) -> Option<FigureId> {
+        weapon_of(held).and_then(|node| self.weapons.get(node)).copied()
+    }
+
+    /// The outfit someone of kind `kind` with id `id` wears, picked by their id as the browser
+    /// picks it, with its pieces.
+    fn worn(&self, kind: u8, id: u32) -> Option<&Outfit> {
+        let cuts = self.outfits.get(&kind)?;
+        cuts.get(pick(id, 1, cuts.len().max(1) as u32) as usize)
+    }
+
+    /// The pieces someone of kind `kind` with id `id` comes apart into, by `gibs::PIECES`.
+    pub fn pieces(&self, kind: u8, id: u32) -> &[Option<Piece>] {
+        self.worn(kind, id).map_or(&[], |(_, pieces)| pieces.as_slice())
     }
 }
 
@@ -146,6 +179,10 @@ impl People {
 /// under it where there is one, that nods with its pitch.
 const TURRET: &str = "turret";
 const GUN: &str = "gun";
+/// The node of a roof gun's mount, which turns with the `pintle` component's yaw on what it sits
+/// on (a turret, or a Stridsbåt 90's hull), and the gun under it, which nods with its pitch.
+const ROOF_MOUNT: &str = "mg";
+const ROOF_GUN: &str = "mg_gun";
 
 /// A part of a model that moves on it: its shape, in the model's own frame, and the point of the
 /// model it turns about, metres.
@@ -153,6 +190,15 @@ const GUN: &str = "gun";
 pub struct Moved {
     pub shape: ShapeId,
     pub pivot: [f32; 3],
+}
+
+/// A roof gun (a pintle): its mount, which turns about +y, and the gun on it, which nods about +x.
+#[derive(Clone, Copy)]
+pub struct Roof {
+    pub mount: Moved,
+    pub gun: Moved,
+    /// Whether it sits on the turret and goes round with it, or on the hull.
+    pub on_turret: bool,
 }
 
 /// How a part spins on its vehicle.
@@ -164,6 +210,12 @@ pub enum Spin {
     Wheel { side: f32, out: f32, steer: f32 },
     /// A rotor or a propeller, turning about `axis` (0 x, 1 y, 2 z) at `share` of the rotor's speed.
     Rotor { axis: usize, share: f32 },
+    /// A car's steering wheel, turning about its column (the vehicle's z) further than the front
+    /// wheels turn (`spin::STEERING_RATIO`).
+    Steering,
+    /// A snowmobile's or a snowracer's front ski, turning about +y on its pivot by the whole lock, as a
+    /// front wheel steers but never rolling.
+    Ski,
 }
 
 /// A part that spins on its vehicle: its shape, about the point it turns about, and where that point
@@ -192,6 +244,8 @@ fn spins(name: &str) -> Option<Spin> {
         "rotor" => return Some(Spin::Rotor { axis: 1, share: 1.0 }),
         "tail_rotor" => return Some(Spin::Rotor { axis: 0, share: TAIL_ROTOR }),
         "prop" => return Some(Spin::Rotor { axis: 2, share: 1.0 }),
+        "steering" => return Some(Spin::Steering),
+        "ski_F" | "ski_FL" | "ski_FR" => return Some(Spin::Ski),
         _ => {}
     }
     let wheel = name.strip_prefix("wheel_")?;
@@ -220,6 +274,8 @@ pub struct Parts {
     /// Its turret without the gun, which turns about +y, and its gun, which nods about +x.
     pub turret: Option<Moved>,
     pub gun: Option<Moved>,
+    /// Its roof gun, if it has one.
+    pub roof: Option<Roof>,
     /// The limbs of a Titan, which `solid` is then the torso of alone.
     pub giant: Option<Giant>,
     /// Its wheels, rotors and propeller.
@@ -228,6 +284,9 @@ pub struct Parts {
     pub surfaces: crate::hull::Surfaces,
     /// For a car, what of it is drawn apart to show its wear: its lamps, panes, bumpers and doors.
     pub wear: Option<crate::wear::Kit>,
+    /// Where its headlights shine from, in the model, metres: just ahead of the middle of the lamps
+    /// at its front (`lamps::front_lamps`), if its model has them.
+    pub headlight: Option<[f32; 3]>,
     /// The colours its paint comes in, sRGB, and how glossy it is.
     paints: &'static [u32],
     gloss: f32,
@@ -257,6 +316,49 @@ impl Parts {
         }
         finish.paint = paint;
         finish
+    }
+}
+
+/// How much of what is behind a vehicle of `kind`'s window panes is seen through them, as the
+/// browser draws them: most cars' are 0.4 solid (`glass` in `render/car.ts`), the jeep's, the
+/// snowmobile's, the golf cart's, the snow racer's and the AMV's as modelled, and the aircraft's as
+/// their own files have them. 0 for panes as solid as the rest.
+pub fn seen_through(kind: u8) -> f32 {
+    let solid = match kind {
+        KIND_JEEP | KIND_SNOWMOBILE | KIND_GOLF_CART | KIND_SNOWRACER | KIND_AMV => return 0.0,
+        KIND_HELI | KIND_PLANE => 0.45,
+        KIND_AIR_AMBULANCE => 0.3,
+        KIND_POLICE_HELI => 0.35,
+        _ if shared::vehicles::vehicle_def(kind).car_wheels => 0.4,
+        _ => return 0.0,
+    };
+    1.0 - solid
+}
+
+/// The colours a civilian's top comes in, picked by their id: muted, as people dress
+/// (`CIVILIAN_TOPS` in `render/character.ts`).
+const CIVILIAN_TOPS: [u32; 12] = [0x2f4a6d, 0x8c2f2f, 0xc29a3a, 0x5d6066, 0x3d5a3d, 0xb8a888, 0x2b2c30, 0x7a9cc0, 0x6b4a6e, 0xa0522d, 0xd8d4c8, 0x1f5f6b];
+/// A zombie's rags, whatever colour they had (`ZOMBIE_RAGS`).
+const ZOMBIE_RAGS: u32 = 0x4a4636;
+
+/// One of `n` choices for person `id`, a different spread for each `salt`, so cut, colour and tone
+/// vary apart: the browser's `pick` in `render/character.ts`, bit for bit.
+pub fn pick(id: u32, salt: u32, n: u32) -> u32 {
+    let mut h = (id.wrapping_add(1)).wrapping_mul(0x9e37_79b1) ^ (salt.wrapping_add(1)).wrapping_mul(0x85eb_ca6b);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h % n
+}
+
+/// What a person of kind `kind` with id `id` wears tinted onto their outfit, linear, as the browser
+/// dresses them: a soldier's patches in their player's `colour` (sRGB), a civilian's top in a colour
+/// of their own, a zombie in rags, and a police officer's or a medic's uniform as it is.
+pub fn outfit(kind: u8, id: u32, colour: u32) -> Option<[f32; 3]> {
+    match kind {
+        KIND_SOLDIER => Some(linear(colour)),
+        KIND_CIVILIAN => Some(linear(CIVILIAN_TOPS[pick(id, 4, CIVILIAN_TOPS.len() as u32) as usize])),
+        KIND_ZOMBIE => Some(linear(ZOMBIE_RAGS)),
+        _ => None,
     }
 }
 
@@ -355,6 +457,9 @@ pub struct Giant {
     /// Each fist without its fingers, the right with the gun it holds, and its fingers open and
     /// closed, which go where the fist does.
     pub fist: [Moved; 2],
+    /// The gun's three barrels, which turn on the right fist about the forearm's line (the fist's
+    /// own +y through its pivot).
+    pub barrels: Moved,
     pub open: [Moved; 2],
     pub closed: [Moved; 2],
     pub thigh: [Moved; 2],
@@ -398,7 +503,7 @@ impl Models {
                 let path = dir.join(format!("{}.glb", named.file));
                 let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
                 let model = Model::read(&bytes)?;
-                let moves = |path: &[&str]| path.contains(&TURRET) || path.contains(&GUN) || path.iter().any(|name| spins(name).is_some());
+                let moves = |path: &[&str]| path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some());
                 // A car's lamps, bumpers and doors are drawn apart from its body, to show its wear.
                 let (body, panes, wear) = if shared::vehicles::vehicle_def(named.kind).car_wheels {
                     let apart = crate::wear::apart(engine, &model, named.kind, named.centre, &|path| !moves(path))?;
@@ -420,8 +525,12 @@ impl Models {
                     let mesh = model.part(keep, |material| material != GLASS)?;
                     Ok(Some((Moved { shape: engine.add_shape(&mesh)?, pivot }, crate::hull::Surface::of(&mesh))))
                 };
-                let turret = moved(TURRET, &|path| path.contains(&TURRET) && !path.contains(&GUN) && !path.iter().any(|name| spins(name).is_some()))?;
+                let turret = moved(TURRET, &|path| path.contains(&TURRET) && !path.contains(&GUN) && !path.contains(&ROOF_MOUNT) && !path.iter().any(|name| spins(name).is_some()))?;
                 let gun = moved(GUN, &|path| path.contains(&GUN))?;
+                let roof = match (moved(ROOF_MOUNT, &|path| path.contains(&ROOF_MOUNT) && !path.contains(&ROOF_GUN))?, moved(ROOF_GUN, &|path| path.contains(&ROOF_GUN))?) {
+                    (Some((mount, _)), Some((gun, _))) => Some(Roof { mount, gun, on_turret: model.under(ROOF_MOUNT, TURRET) }),
+                    _ => None,
+                };
                 let turret = turret.map(|(part, surface)| {
                     surfaces.parts[crate::hull::TURRET] = Some(surface);
                     part
@@ -431,11 +540,16 @@ impl Models {
                     part
                 });
                 let spinners = spinners(engine, &model, named.kind)?;
+                let headlight = model.part(|path| !moves(path), |material| material == crate::wear::LAMP).ok().and_then(|lamps| crate::lamps::front_lamps(&lamps.vertices.iter().map(|vertex| vertex.position).collect::<Vec<_>>()));
                 if named.kind != KIND_TITAN {
-                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, giant: None, spinners, surfaces, wear, paints: named.paints, gloss: named.gloss });
+                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, spinners, surfaces, wear, headlight, paints: named.paints, gloss: named.gloss });
                 }
                 // A Titan's nodes are named in `tools/vehicles/build_titan.py`: its torso, its head
                 // and each bone of its limbs, with the fingers and the gun under the fists.
+                let barrels = Moved {
+                    shape: engine.add_shape(&model.part(|path| path == ["fist_R", "barrels_R"], |_| true)?)?,
+                    pivot: model.origin("fist_R").context("no node fist_R")?,
+                };
                 let mut node = |name: &str, with: &[&str]| -> Result<Moved> {
                     let pivot = model.origin(name).with_context(|| format!("no node {name}"))?;
                     let keep = |path: &[&str]| path[0] == name && (path.len() == 1 || with.contains(&path[path.len() - 1]));
@@ -445,7 +559,8 @@ impl Models {
                 let giant = Giant {
                     upper: pair("upper", &[])?,
                     fore: pair("fore", &[])?,
-                    fist: pair("fist", &["gun_R", "barrels_R"])?,
+                    fist: pair("fist", &["gun_R"])?,
+                    barrels,
                     thigh: pair("thigh", &[])?,
                     shin: pair("shin", &[])?,
                     foot: pair("foot", &[])?,
@@ -454,7 +569,7 @@ impl Models {
                     closed: [node("fist_L", &["closed_L"])?, node("fist_R", &["closed_R"])?],
                 };
                 let torso = engine.add_shape(&model.part(|path| path == ["torso"], |_| true)?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, giant: Some(giant), spinners: Vec::new(), surfaces: crate::hull::Surfaces::default(), wear: None, paints: named.paints, gloss: named.gloss })
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), spinners: Vec::new(), surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paints: named.paints, gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -489,20 +604,26 @@ impl Models {
         let model = Model::read(&bytes)?;
         let figures = Figures::new(model.rig()?);
         let mut outfits = HashMap::new();
-        let mut pieces = HashMap::new();
+        // Each outfit once, though two kinds wear it.
+        let mut made: HashMap<&str, Outfit> = HashMap::new();
         for named in MODELS {
-            if let Some(node) = named.node {
-                let figure = model.figure(|name| name == node).with_context(|| format!("outfit {node}"))?;
-                outfits.insert(named.kind, engine.add_figure(&figure)?);
-                let mut cut = Vec::new();
-                for piece in gibs::cut(&figure, &figures.rig) {
-                    cut.push(match piece {
-                        Some((mesh, joint, centre)) => Some(Piece { shape: engine.add_shape(&mesh)?, joint, centre }),
-                        None => None,
-                    });
+            let Some(cuts) = named.node else { continue };
+            let mut worn = Vec::new();
+            for &node in cuts {
+                if !made.contains_key(node) {
+                    let figure = model.figure(|name| name == node).with_context(|| format!("outfit {node}"))?;
+                    let mut cut = Vec::new();
+                    for piece in gibs::cut(&figure, &figures.rig) {
+                        cut.push(match piece {
+                            Some((mesh, joint, centre)) => Some(Piece { shape: engine.add_shape(&mesh)?, joint, centre }),
+                            None => None,
+                        });
+                    }
+                    made.insert(node, (engine.add_figure(&figure)?, cut));
                 }
-                pieces.insert(named.kind, cut);
+                worn.push(made[node].clone());
             }
+            outfits.insert(named.kind, worn);
         }
         let mut weapons = HashMap::new();
         for node in WEAPONS {
@@ -527,7 +648,7 @@ impl Models {
         if carriage.is_none() {
             log::warn!("the soldier's rig lacks a joint a ragdoll needs: the dead lie in the crawl pose");
         }
-        Ok(People { figures, hands, outfits, weapons, pieces, joint_pieces, stumps, bones, pulls, muzzles, carriage })
+        Ok(People { figures, hands, outfits, weapons, joint_pieces, stumps, bones, pulls, muzzles, carriage })
     }
 
     /// The ape's file (`tools/character/build_ape.py`): its rig and its one body.
@@ -550,13 +671,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_persons_pick_is_the_browsers_and_their_outfit_is_tinted_by_their_kind() {
+        // What the browser's `pick` gives for the same ids, salts and choices.
+        let picked: Vec<u32> = [(0, 4, 12), (1, 4, 12), (7, 1, 6), (123_456, 4, 12), (4_000_000_000, 1, 6)].iter().map(|&(id, salt, n)| pick(id, salt, n)).collect();
+        assert_eq!(picked, [2, 9, 4, 9, 5]);
+        assert_eq!(outfit(KIND_SOLDIER, 3, 0xff0000), Some([1.0, 0.0, 0.0]));
+        assert_eq!(outfit(KIND_CIVILIAN, 0, 0xff0000), Some(linear(CIVILIAN_TOPS[2])));
+        assert_eq!(outfit(KIND_ZOMBIE, 0, 0xff0000), Some(linear(ZOMBIE_RAGS)));
+        assert_eq!(outfit(KIND_OFFICER, 0, 0xff0000), None);
+    }
+
+    #[test]
     fn every_model_named_is_a_file_of_the_game_with_the_node_named_and_no_kind_is_named_twice() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
         let mut kinds = std::collections::HashSet::new();
         for named in MODELS {
             assert!(kinds.insert(named.kind), "kind {} twice", named.kind);
             let bytes = std::fs::read(dir.join(format!("{}.glb", named.file))).unwrap_or_else(|error| panic!("{}: {error}", named.file));
-            vkengine::models::load(&bytes, |name| named.node.is_none_or(|node| node == name)).unwrap_or_else(|error| panic!("{}: {error:#}", named.file));
+            vkengine::models::load(&bytes, |name| named.node.is_none_or(|cuts| cuts.contains(&name))).unwrap_or_else(|error| panic!("{}: {error:#}", named.file));
         }
         // Every weapon held is a skinned node of the soldier's file.
         let bytes = std::fs::read(dir.join("player.glb")).expect("the soldier");
@@ -583,13 +715,33 @@ mod tests {
     }
 
     #[test]
+    fn the_kinds_the_browser_builds_in_code_train_their_guns_and_spin_their_screws_as_modelled() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        let read = |file: &str| std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
+        for file in ["mortar", "pak", "ship_gun"] {
+            let bytes = read(file);
+            let model = Model::read(&bytes).unwrap();
+            let (turret, gun) = (model.origin(TURRET).unwrap_or_else(|| panic!("{file}: no turret")), model.origin(GUN).unwrap_or_else(|| panic!("{file}: no gun")));
+            assert!(model.under(GUN, TURRET), "{file}: its gun is laid on its traverse");
+            // The barrel nods about its trunnions, over the carriage.
+            assert!(gun[1] >= turret[1] - 0.05 && gun[1] > 0.0, "{file}: {turret:?} {gun:?}");
+            assert!(!model.part(|path| path.contains(&GUN), |_| true).unwrap().indices.is_empty(), "{file}: its barrel is drawn");
+        }
+        for (file, kind) in [("submarine", KIND_SUBMARINE), ("loiter", KIND_LOITER)] {
+            let bytes = read(file);
+            let model = Model::read(&bytes).unwrap();
+            assert_eq!(spinning(&model, kind).into_iter().map(|(.., spin)| spin).collect::<Vec<_>>(), [Spin::Rotor { axis: 2, share: 1.0 }], "{file}");
+        }
+    }
+
+    #[test]
     fn wheels_roll_on_their_sides_the_front_ones_steer_and_rotors_and_propellers_spin() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
         let read = |file: &str| std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
         let wheels = |spun: &[(&str, [f32; 3], Spin)]| -> Vec<(String, f32, f32)> {
             spun.iter().filter_map(|&(name, _, spin)| match spin {
                 Spin::Wheel { side, steer, .. } => Some((name.to_owned(), side, steer)),
-                Spin::Rotor { .. } => None,
+                _ => None,
             }).collect()
         };
         // A car: four wheels, the front pair steering the whole lock, on the side its name says.
@@ -625,8 +777,31 @@ mod tests {
     }
 
     #[test]
+    fn a_cars_steering_wheel_turns_before_its_driver_and_a_snowmobiles_skis_steer_on_their_pivots() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        let read = |file: &str| std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
+        let spun = |file: &str, kind: u8| -> Vec<(String, [f32; 3], Spin)> {
+            let bytes = read(file);
+            let model = Model::read(&bytes).unwrap();
+            spinning(&model, kind).into_iter().map(|(name, at, spin)| (name.to_owned(), at, spin)).collect()
+        };
+        // The wheel is in front of the driver's seat, on the left.
+        let car = spun("volvo_240", KIND_VOLVO_240);
+        let steering: Vec<_> = car.iter().filter(|(.., spin)| *spin == Spin::Steering).collect();
+        assert_eq!(steering.len(), 1, "{car:?}");
+        let at = steering[0].1;
+        assert!(at[0] < -0.2 && at[1] > 0.2 && at[2] < 0.0, "{at:?}");
+        // Two skis on the snowmobile, where its front pivots are, and one on the snowracer; none rolls as a wheel.
+        let skis = |file: &str, kind: u8| -> Vec<[f32; 3]> { spun(file, kind).into_iter().filter(|(.., spin)| *spin == Spin::Ski).map(|(_, at, _)| at).collect() };
+        let snowmobile = skis("snowmobile", KIND_SNOWMOBILE);
+        assert_eq!(snowmobile.len(), 2, "{snowmobile:?}");
+        assert!(snowmobile.iter().all(|at| at[0].abs() > 0.4 && at[2] < -1.0), "{snowmobile:?}");
+        assert_eq!(skis("snowracer", KIND_SNOWRACER).len(), 1);
+    }
+
+    #[test]
     fn a_hurt_cars_paint_dulls_and_a_wrecks_chars_even_one_modelled_in_its_own_colours() {
-        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, giant: None, spinners: Vec::new(), paints, gloss: Finish::GLOSS };
+        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, spinners: Vec::new(), paints, gloss: Finish::GLOSS };
         let car = parts(&[0xb3161c]);
         assert_eq!(car.worn(1, None, false).paint, car.finish(1).paint);
         let red = |finish: Finish| finish.paint.unwrap()[0];
@@ -636,6 +811,25 @@ mod tests {
         assert!(parts(&[]).worn(1, None, true).paint.is_some(), "a tank's wreck is charred too");
         assert_eq!(parts(&[]).worn(1, None, false).paint, None);
         assert_eq!((wheel_slot("wheel_RL"), wheel_slot("wheel_FL2"), wheel_slot("wheel_L_3")), (Some(2), None, None));
+    }
+
+    #[test]
+    fn every_roof_gun_has_a_mount_and_a_gun_in_its_model_on_the_turret_when_it_is_aimed_from_the_turret() {
+        use shared::mounts::{Aim, Show};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        let mut roofs = 0;
+        for named in MODELS.iter().filter(|named| named.node.is_none()) {
+            let Some(mount) = shared::vehicles::vehicle_def(named.kind).mounts.iter().find(|mount| mount.show == Show::Pintle) else { continue };
+            let bytes = std::fs::read(dir.join(format!("{}.glb", named.file))).unwrap();
+            let model = Model::read(&bytes).unwrap();
+            for node in [ROOF_MOUNT, ROOF_GUN] {
+                model.part(|path| path.contains(&node), |_| true).unwrap_or_else(|error| panic!("{}: {node}: {error:#}", named.file));
+            }
+            assert!(model.under(ROOF_GUN, ROOF_MOUNT), "{}", named.file);
+            assert_eq!(model.under(ROOF_MOUNT, TURRET), matches!(mount.aim, Aim::Pintle { .. }), "{}", named.file);
+            roofs += 1;
+        }
+        assert_eq!(roofs, 3, "the T-55's, the Strv 122's and the Stridsbåt 90's");
     }
 
     #[test]
@@ -657,5 +851,10 @@ mod tests {
         for name in ["torso", "head", "upper_L", "fore_R", "fist_L", "thigh_L", "shin_R", "foot_L", "open_L", "closed_R", "gun_R", "barrels_R"] {
             model.part(|path| path[path.len() - 1] == name, |_| true).unwrap_or_else(|error| panic!("{name}: {error:#}"));
         }
+        // The barrels hang from the right fist, which is no other node's, and turn about its pivot.
+        let barrels = model.part(|path| path == ["fist_R", "barrels_R"], |_| true).expect("the barrels");
+        let pivot = model.origin("fist_R").unwrap();
+        let off = barrels.vertices.iter().map(|vertex| (vertex.position[0] - pivot[0]).hypot(vertex.position[2] - pivot[2])).fold(0.0, f32::max);
+        assert!(off < 1.5, "round the forearm's line: {off}");
     }
 }

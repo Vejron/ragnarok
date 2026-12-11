@@ -209,6 +209,8 @@ pub struct Pool {
     dice: u32,
     /// How far each live particle is from the eye, squared, with its slot: kept between frames.
     keys: Vec<(f32, u32)>,
+    /// The light a muzzle or a blast throws round it as it flashes, which ages with the particles.
+    pub flashes: crate::lamps::Flashes,
 }
 
 impl Default for Pool {
@@ -225,6 +227,7 @@ impl Default for Pool {
             wind: [0.0; 3],
             dice: 0x9e37_79b9,
             keys: Vec::with_capacity(CAPACITY),
+            flashes: Default::default(),
         }
     }
 }
@@ -280,6 +283,12 @@ impl Pool {
     /// Time passes, `seconds` of it.
     pub fn advance(&mut self, seconds: f32) {
         self.clock += f64::from(seconds);
+        self.flashes.advance(seconds);
+    }
+
+    /// `lamp` flashes beside the particles, gone in `life` seconds.
+    pub fn flash(&mut self, lamp: crate::lamps::Lamp, life: f32) {
+        self.flashes.flash(lamp, life);
     }
 
     /// Where the records' places are measured from about `origin`, metres, and the pool's clock,

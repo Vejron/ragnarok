@@ -13,7 +13,11 @@
 use shared::consts::{GHOST_BLOCK_ENEMY, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, HEAD_HP, KIND_AMBULANCE, KIND_APE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, LIMB_HP, PLAYER_MAX_HP};
 use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_GRENADE, ITEM_LOITER, ITEM_NONE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use client_core::messages::ServerMessage;
-use shared::protocol::{ItemSlot, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R};
+use shared::consts::TICK_DT;
+use shared::vehicles::submarine::SUB_LAUNCH_DEPTH;
+use shared::mounts::{Aim, Fire, Refill, Show};
+use shared::protocol::{ItemSlot, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, PINTLE_JAMMED, TURRET_ALT, TURRET_EMPTY, TURRET_JAMMED};
+use shared::replicated::Replicated;
 use shared::quat::{rotate, times};
 use std::collections::{HashMap, VecDeque};
 use vkengine::hud::{Align, Line, Sheet, rgb};
@@ -50,6 +54,9 @@ const NAME_LONGEST: usize = 12;
 const LINK_LONGEST: usize = 44;
 /// How long a beat of a bleeding stump's pulse is, seconds (`bodyMap` in the browser's `gauges.ts`).
 const BLEED_PULSE: f64 = 0.9;
+/// The shortest loading of a gun the wrist shows filling, seconds: a machine gun's turn between
+/// rounds is over before it could be read.
+const LOADING_SHOWN: f32 = 0.75;
 
 /// The colours, as written (sRGB).
 const PLATE: u32 = 0x0a0f16;
@@ -99,8 +106,32 @@ pub struct Seen<'a> {
     pub link: Option<&'a str>,
     /// The vehicle sat in: its name and what is left of its health, 0 to 1.
     pub vehicle: Option<(&'a str, f32)>,
+    /// The gun the seat sat in works, if it works one.
+    pub gun: Option<Gun>,
+    /// The helicopter its pilot flies (the browser's COLLECTIVE and ROTOR).
+    pub rotor: Option<Rotor>,
+    /// How deep the submarine sat in is, metres of its middle under the water: whether its tubes
+    /// fire from there (`SUB_LAUNCH_DEPTH`).
+    pub depth: Option<f32>,
     /// What the map is drawn round, once the player is in the world.
     pub map: Option<Around<'a>>,
+    /// The voice channel, if the player joined on one.
+    pub voice: Option<Voice<'a>>,
+}
+
+/// How the voice chat stands (`crate::voice`), as the wrist tells of it over its panel.
+#[derive(Clone, Copy, Debug)]
+pub struct Voice<'a> {
+    /// The channel's code.
+    pub channel: &'a str,
+    /// Connections up: the others who can be heard.
+    pub heard: usize,
+    /// The microphone is on.
+    pub talking: bool,
+    /// Whose voices are playing now.
+    pub speaking: &'a [u32],
+    /// Why nothing the player says can be sent, if nothing can: the microphone was refused.
+    pub deaf: Option<&'a str>,
 }
 
 /// What the map is drawn round: where the player is in the world (x east, z south, metres), the way
@@ -112,6 +143,90 @@ pub struct Around<'a> {
     pub facing: [f32; 2],
     pub north: [f32; 2],
     pub others: &'a [(u32, u8, [f64; 2])],
+}
+
+/// A helicopter's lever and rotor, as its pilot's wrist tells of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rotor {
+    /// Where the collective lever is, 0 (down) to 1 (full up).
+    pub lever: f32,
+    /// How fast the rotor turns, as a share of its governed speed.
+    pub speed: f32,
+    /// It turns too slowly to hold the helicopter up (`THRUST_LOW_ROTOR`).
+    pub low: bool,
+}
+
+/// The gun of the seat the player sits in, as the wrist tells of it (the browser's seat gauges:
+/// `ammo`, `range`, `heat` and the reload ring).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gun {
+    /// The round loaded, for a gun with two kinds: "AP" or "HE".
+    pub round: Option<&'static str>,
+    /// How far off what its sight is laid on is, or how far a mortar's dial sends its bombs, metres.
+    pub range: Option<f32>,
+    /// How hot its barrels are, 0 to 1, for one that heats, and whether they have jammed.
+    pub heat: Option<f32>,
+    pub jammed: bool,
+    /// How far its loading has got since its last round, 0 to 1 (1 loaded), for one slow enough
+    /// to show it.
+    pub loaded: Option<f32>,
+}
+
+/// The gun that seat `seat` of a `kind` works, as `entity` (the vehicle, in the newest snapshot)
+/// shows it: `since` is how long ago it last fired, seconds, if it has since the player sat down,
+/// and `sighted` how far off what its sight is laid on is, metres, if the player looks through
+/// one. Nothing for a seat that works no turret or roof gun.
+pub fn gun(kind: u8, seat: usize, entity: &Replicated, since: Option<f64>, sighted: Option<f32>) -> Option<Gun> {
+    let mount = shared::vehicles::vehicle_def(kind).mounts.iter().find(|mount| mount.seat == seat && matches!(mount.show, Show::Turret | Show::Pintle))?;
+    let byte = |value: u8| f32::from(value) / 255.0;
+    let heat = |value: u8| (mount.heat > 0.0).then(|| byte(value));
+    let mut gun = match mount.show {
+        Show::Pintle => {
+            let pintle = entity.pintle.as_ref()?;
+            Gun { heat: heat(pintle.heat), jammed: pintle.flags & PINTLE_JAMMED != 0, ..Gun::default() }
+        }
+        _ => {
+            let turret = entity.turret.as_ref()?;
+            let round = match mount.fire {
+                Fire::Shell { kind, alt, .. } if alt != kind => Some(if turret.flags & TURRET_ALT != 0 { "HE" } else { "AP" }),
+                _ => None,
+            };
+            let range = match mount.aim {
+                Aim::Lob { .. } => Some(f32::from(turret.range) / 10.0),
+                _ => sighted.filter(|_| mount.sight),
+            };
+            // A gun loaded all at once that has fired its last round takes its whole reload.
+            let ticks = match (turret.flags & TURRET_EMPTY != 0, mount.ammo.map(|ammo| ammo.refill)) {
+                (true, Some(Refill::Reload(ticks))) => ticks,
+                _ => mount.cooldown,
+            };
+            let seconds = ticks as f32 * TICK_DT;
+            let loaded = (seconds >= LOADING_SHOWN).then(|| since.map_or(1.0, |since| (since as f32 / seconds).min(1.0)));
+            Gun { round, range, heat: heat(turret.heat), jammed: turret.flags & TURRET_JAMMED != 0, loaded }
+        }
+    };
+    gun.range = gun.range.filter(|range| *range > 0.0);
+    Some(gun)
+}
+
+/// When the gun of the vehicle the player rides last fired, by its count of rounds.
+#[derive(Default)]
+pub struct Loads {
+    /// The vehicle, its count as last seen and when it last changed, seconds (`None` before it has).
+    last: Option<(u32, u8, Option<f64>)>,
+}
+
+impl Loads {
+    /// How long ago the gun of `vehicle`, whose count is now `shots`, last fired, seconds; nothing
+    /// if it has not since the player got in.
+    pub fn since(&mut self, vehicle: u32, shots: u8, now: f64) -> Option<f64> {
+        let at = match self.last {
+            Some((was, count, at)) if was == vehicle => if count == shots { at } else { Some(now) },
+            _ => None,
+        };
+        self.last = Some((vehicle, shots, at));
+        at.map(|at| now - at)
+    }
 }
 
 /// What a profile says of a player.
@@ -150,6 +265,13 @@ pub struct Wrist {
 }
 
 impl Wrist {
+    /// The colour player `id` chose, sRGB, as the browser's `colorFor` has it: by their own id until
+    /// the server has said.
+    pub fn colour_of(&self, id: u32) -> u32 {
+        let chosen = self.profiles.get(&id).map_or(id, |profile| u32::from(profile.colour));
+        crate::menu::PLAYER_COLORS[chosen as usize % crate::menu::PLAYER_COLORS.len()]
+    }
+
     /// Takes in what the server says of the players: their names, their tallies and their kills.
     /// `me` is the player's own id, once welcomed; `now` is in seconds.
     pub fn heard(&mut self, message: &ServerMessage, me: Option<u32>, now: f64) {
@@ -226,6 +348,20 @@ impl Wrist {
             let shown: String = link.chars().take(LINK_LONGEST).collect();
             told(sheet, &shown, RED, 1.0);
         }
+        if let Some(voice) = seen.voice {
+            let names: Vec<&str> = voice.speaking.iter().filter_map(|id| self.profiles.get(id)).map(|profile| profile.name.as_str()).collect();
+            let (line, colour) = if let Some(why) = voice.deaf {
+                (format!("Voice {}: {why}", voice.channel), AMBER)
+            } else if voice.talking {
+                (format!("Talking on {}", voice.channel), ACCENT)
+            } else if !names.is_empty() {
+                (format!("{} on {}", names.join(", "), voice.channel), TEXT)
+            } else {
+                (format!("Voice {}: {} heard", voice.channel, voice.heard), DIM)
+            };
+            let shown: String = line.chars().take(LINK_LONGEST).collect();
+            told(sheet, &shown, colour, 1.0);
+        }
         for kill in self.feed.iter().rev() {
             told(sheet, &kill.line, if kill.mine { AMBER } else { TEXT }, ((FEED_SECONDS - (now - kill.at)) as f32).min(1.0));
         }
@@ -294,6 +430,36 @@ impl Wrist {
             let name: String = name.chars().take(14).collect();
             sheet.text([right, 0.026], 0.0048, rgb(TEXT, 1.0), &name, Align::Right);
             sheet.bar([right - 0.05, 0.019], 0.05, 0.0032, health, part_colour(health), rgb(TEXT, 0.12));
+            // A helicopter's lever, and its rotor's speed under it.
+            if let Some(rotor) = seen.rotor {
+                sheet.bar([right - 0.05, 0.0105], 0.05, 0.0024, rotor.lever, rgb(ACCENT, 1.0), rgb(TEXT, 0.12));
+                sheet.text([right - 0.052, 0.009], 0.0038, rgb(DIM, 1.0), "Lever", Align::Right);
+                let (colour, label) = if rotor.low { (RED, "Low rotor") } else { (TEXT, "Rotor") };
+                sheet.bar([right - 0.05, 0.004], 0.05, 0.0024, rotor.speed.min(1.0), rgb(colour, 1.0), rgb(TEXT, 0.12));
+                sheet.text([right - 0.052, 0.0025], 0.0038, rgb(if rotor.low { RED } else { DIM }, 1.0), label, Align::Right);
+            }
+            // A submarine's depth, and whether a missile can go from there.
+            if let Some(depth) = seen.depth {
+                sheet.text([right, 0.0095], 0.0048, rgb(TEXT, 1.0), &format!("{:.0} m deep", depth.max(0.0)), Align::Right);
+                let (colour, words) = if depth <= SUB_LAUNCH_DEPTH { (ACCENT, "Launch depth") } else { (DIM, "Too deep to launch") };
+                sheet.text([right, 0.0015], 0.0045, rgb(colour, 1.0), words, Align::Right);
+            }
+            // Its gun: the round loaded and the range, then a bar of its loading, or of its heat.
+            if let Some(gun) = seen.gun.filter(|_| seen.rotor.is_none() && seen.depth.is_none()) {
+                let words: Vec<String> = gun.round.map(str::to_owned).into_iter().chain(gun.range.map(|range| format!("{range:.0} m"))).collect();
+                if !words.is_empty() {
+                    sheet.text([right, 0.0095], 0.0048, rgb(TEXT, 1.0), &words.join("  "), Align::Right);
+                }
+                if gun.jammed {
+                    sheet.text([right, 0.0015], 0.0045, rgb(RED, 1.0), "Jammed", Align::Right);
+                } else if let Some(loaded) = gun.loaded.filter(|loaded| *loaded < 1.0) {
+                    sheet.bar([right - 0.05, 0.004], 0.05, 0.0024, loaded, rgb(ACCENT, 1.0), rgb(TEXT, 0.12));
+                    sheet.text([right - 0.052, 0.0025], 0.0038, rgb(ACCENT, 1.0), "Loading", Align::Right);
+                } else if let Some(heat) = gun.heat {
+                    sheet.bar([right - 0.05, 0.004], 0.05, 0.0024, heat, part_colour(1.0 - heat), rgb(TEXT, 0.12));
+                    sheet.text([right - 0.052, 0.0025], 0.0038, rgb(DIM, 1.0), "Heat", Align::Right);
+                }
+            }
         } else if let Some(slot) = in_hand {
             let def = items::def(slot.item);
             let mag = def.map_or(0, |def| def.mag);
@@ -458,7 +624,7 @@ pub fn north(orientation: [f32; 4]) -> [f32; 2] {
 }
 
 /// An item's name short enough for its slot of the hotbar: seven characters at most.
-fn short(item: u8) -> &'static str {
+pub fn short(item: u8) -> &'static str {
     match item {
         ITEM_REVOLVER => "Pistol",
         ITEM_AK5 => "AK5",
@@ -540,7 +706,54 @@ mod tests {
     }
 
     fn seen(slots: &[ItemSlot]) -> Seen<'_> {
-        Seen { hp: 120, parts: [HEAD_HP, LIMB_HP, LIMB_HP, LIMB_HP, LIMB_HP], limbs: 0, progress: 0.0, slots: Some(slots), selected: 0, life: Life::Alive, link: None, vehicle: None, map: None }
+        Seen { hp: 120, parts: [HEAD_HP, LIMB_HP, LIMB_HP, LIMB_HP, LIMB_HP], limbs: 0, progress: 0.0, slots: Some(slots), selected: 0, life: Life::Alive, link: None, vehicle: None, gun: None, rotor: None, depth: None, map: None, voice: None }
+    }
+
+    #[test]
+    fn a_gunner_is_told_the_round_loaded_the_range_and_the_loading_and_a_roof_gunner_the_heat_and_a_jam() {
+        use shared::consts::{KIND_JEEP, KIND_TANK};
+        use shared::replicated::{Pintle, Turret};
+        use shared::vehicles::tank::TANK_MG_SEAT;
+        let tank = Replicated {
+            turret: Some(Turret { flags: TURRET_ALT, ..Default::default() }),
+            pintle: Some(Pintle { heat: 255, flags: PINTLE_JAMMED, ..Default::default() }),
+            ..Default::default()
+        };
+        // The gunner, who fired a moment ago, loads high explosive and looks 420 m off.
+        let gunner = gun(KIND_TANK, 1, &tank, Some(0.1), Some(420.0)).expect("the gun");
+        assert_eq!((gunner.round, gunner.range, gunner.jammed), (Some("HE"), Some(420.0), false));
+        assert!(gunner.loaded.is_some_and(|loaded| loaded > 0.0 && loaded < 0.5), "{gunner:?}");
+        // Loaded once the reload is over, and before the gun has fired at all.
+        assert_eq!(gun(KIND_TANK, 1, &tank, Some(600.0), None).unwrap().loaded, Some(1.0));
+        assert_eq!(gun(KIND_TANK, 1, &tank, None, None).unwrap().loaded, Some(1.0));
+        // The roof gunner's barrels are as hot as they get and have jammed; a machine gun shows no loading.
+        let roof = gun(KIND_TANK, TANK_MG_SEAT, &tank, Some(0.1), Some(420.0)).expect("the roof gun");
+        assert_eq!(roof, Gun { heat: Some(1.0), jammed: true, ..Gun::default() });
+        assert_eq!(gun(KIND_JEEP, 1, &Replicated::default(), None, None), None);
+    }
+
+    #[test]
+    fn the_time_since_a_gun_fired_counts_from_when_its_count_of_rounds_changed_in_the_same_vehicle() {
+        let mut loads = Loads::default();
+        assert_eq!(loads.since(4, 7, 1.0), None, "not since getting in");
+        assert_eq!(loads.since(4, 7, 2.0), None);
+        assert_eq!(loads.since(4, 8, 3.0), Some(0.0));
+        assert_eq!(loads.since(4, 8, 4.5), Some(1.5));
+        assert_eq!(loads.since(5, 8, 5.0), None, "another vehicle starts over");
+    }
+
+    #[test]
+    fn a_vehicles_gun_is_told_under_its_name() {
+        let slots = armed();
+        let mut wrist = Wrist::default();
+        let gun = Gun { round: Some("AP"), range: Some(415.4), loaded: Some(0.5), ..Gun::default() };
+        wrist.sheet(&Seen { vehicle: Some(("T-55", 0.8)), gun: Some(gun), ..seen(&slots) }, None, 0.0);
+        let said: Vec<&str> = wrist.sheet.said().lines().collect();
+        for text in ["T-55", "AP  415 m", "Loading"] {
+            assert!(said.contains(&text), "{text} in {said:?}");
+        }
+        wrist.sheet(&Seen { vehicle: Some(("T-55", 0.8)), gun: Some(Gun { heat: Some(0.4), jammed: true, ..Gun::default() }), ..seen(&slots) }, None, 0.0);
+        assert!(wrist.sheet.said().lines().any(|line| line == "Jammed"));
     }
 
     #[test]
@@ -589,6 +802,22 @@ mod tests {
         wrist.heard(&ServerMessage::Kill(Kill { killer: 0, victim: 1, victim_deaths: 6, ..kill }), Some(1), 20.0);
         wrist.sheet(&seen(&slots), Some(1), 20.0);
         assert!(wrist.sheet.said().contains("Quest died") && wrist.sheet.said().contains("K 3  D 6"));
+    }
+
+    #[test]
+    fn the_voice_channel_is_told_over_the_panel_who_is_speaking_on_it_and_when_one_is_talking() {
+        let mut wrist = Wrist::default();
+        wrist.heard(&ServerMessage::Profiles(Profiles { tag: S_PROFILES, players: vec![ProfileEntry { id: 2, name: "Åsa".into(), color: 0, team: 0, bot: false }] }), Some(1), 0.0);
+        let slots = armed();
+        let voice = Voice { channel: "AB12", heard: 1, talking: false, speaking: &[], deaf: None };
+        wrist.sheet(&Seen { voice: Some(voice), ..seen(&slots) }, Some(1), 0.0);
+        assert!(wrist.sheet.said().contains("Voice AB12: 1 heard"), "{}", wrist.sheet.said());
+        wrist.sheet(&Seen { voice: Some(Voice { speaking: &[2], ..voice }), ..seen(&slots) }, Some(1), 0.0);
+        assert!(wrist.sheet.said().contains("Åsa on AB12"));
+        wrist.sheet(&Seen { voice: Some(Voice { talking: true, speaking: &[2], ..voice }), ..seen(&slots) }, Some(1), 0.0);
+        assert!(wrist.sheet.said().contains("Talking on AB12"));
+        wrist.sheet(&Seen { voice: Some(Voice { talking: true, deaf: Some("no microphone"), ..voice }), ..seen(&slots) }, Some(1), 0.0);
+        assert!(wrist.sheet.said().contains("Voice AB12: no microphone"));
     }
 
     #[test]

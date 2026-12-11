@@ -70,6 +70,8 @@ export class LoiterModel implements VehicleModel {
     this.prop.add(hub)
     const blade = new Mesh(BLADE, this.trim)
     this.prop.add(blade)
+    // Named as a propeller is, so the Quest's model of it spins it by its throttle (`quest-models.spec.ts`).
+    this.prop.name = 'prop'
     this.prop.position.set(0, 0, HZ * 0.9 + 0.1)
     this.root.add(this.prop)
     const light = new Mesh(LIGHT, this.light)

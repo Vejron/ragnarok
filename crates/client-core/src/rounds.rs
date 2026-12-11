@@ -46,6 +46,9 @@ struct Round {
 /// A round as a frame draws it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flying {
+    /// The round, and who fired it.
+    pub id: u32,
+    pub shooter: u32,
     /// Where it is, metres.
     pub position: [f64; 3],
     /// The way it is going, a unit vector.
@@ -127,7 +130,7 @@ impl Rounds {
                 let flown = n * TICK_DT * round.velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
                 let keep = f64::from((1.0 - flown / CLOSES).max(0.0));
                 let on = position(round, n);
-                flying.push(Flying { position: std::array::from_fn(|k| on[k] + round.offset[k] * keep), heading: [vx / speed, vy / speed, vz / speed], flown });
+                flying.push(Flying { id: round.id, shooter: round.shooter, position: std::array::from_fn(|k| on[k] + round.offset[k] * keep), heading: [vx / speed, vy / speed, vz / speed], flown });
             }
             true
         });

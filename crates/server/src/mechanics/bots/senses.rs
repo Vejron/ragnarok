@@ -52,7 +52,7 @@ const VEHICLE: f32 = 3.0;
 
 /// How dark it is at `tick`, 0 by day and 1 at night. The same clock the client's sky runs on.
 pub(crate) fn darkness(tick: u32) -> f32 {
-    let phase = (f64::from(tick) / f64::from(TICK_RATE) / f64::from(DAY_SECONDS) + f64::from(DAY_START_PHASE)).fract();
+    let phase = shared::day::phase(f64::from(tick));
     (((phase - 0.5).abs() - 0.25) / DUSK).clamp(0.0, 1.0) as f32
 }
 

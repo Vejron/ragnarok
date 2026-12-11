@@ -96,6 +96,7 @@ export interface ClientAim {
   z: number
   yaw: number
   pitch: number
+  speed: number
 }
 
 export interface Phone {
@@ -965,7 +966,7 @@ export const writeBye = (m: Bye): unknown[] => [C_BYE, m.reason, m.why]
 
 export const writeClientHands = (m: ClientHands): unknown[] => [C_HANDS, m.lx, m.ly, m.lz, m.rx, m.ry, m.rz, m.flags]
 
-export const writeClientAim = (m: ClientAim): unknown[] => [C_AIM, m.x, m.y, m.z, m.yaw, m.pitch]
+export const writeClientAim = (m: ClientAim): unknown[] => [C_AIM, m.x, m.y, m.z, m.yaw, m.pitch, m.speed]
 
 export const writePhone = (m: Phone): unknown[] => [C_PHONE, m.action, m.job]
 

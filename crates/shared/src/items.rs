@@ -678,6 +678,9 @@ pub const GRENADE_BOUNCE: f32 = 0.4;
 /// in front of the eye, metres.
 pub const GRENADE_LOFT: f32 = 0.15;
 pub const GRENADE_MUZZLE: f32 = 0.6;
+/// The fastest a grenade leaves a hand that throws it (a headset's, `ClientAim::speed`), m/s: a
+/// little more than a throw along the look, for an arm swung hard.
+pub const GRENADE_THROW_MAX: f32 = 20.0;
 /// Collision radius of a grenade, metres.
 pub const GRENADE_RADIUS: f32 = 0.1;
 /// Grenades in flight at once, which bounds the projectile list.

@@ -1781,8 +1781,10 @@ impl Physics {
             let parent = collider.parent();
             (host.is_none() || parent.is_none() || parent != host) && parent.is_none_or(|parent| !shot_at_hits.contains(&parent)) && limbs.is_none_or(|limbs| !limbs.owns(handle))
         };
-        if let Some(car) = self.cars.get(&ignore) {
-            filter = filter.exclude_rigid_body(car.body);
+        // The vehicle left out is the one simulated here, or one this client only holds where the
+        // server has it, as an obstacle: the one its player rides and does not drive.
+        if let Some(body) = self.cars.get(&ignore).map(|car| car.body).or_else(|| self.obstacles.get(&ignore).map(|obstacle| obstacle.body)) {
+            filter = filter.exclude_rigid_body(body);
         }
         if host.is_some() || !shot_at_hits.is_empty() || limbs.is_some() {
             filter = filter.predicate(&passable);

@@ -223,6 +223,43 @@ pub fn fists_from_hands(head: [f32; 3], hands: [PilotHand; 2], facing: f32, to_h
     ClientHands { lx, ly, lz, rx, ry, rz, flags, ..ClientHands::default() }
 }
 
+/// What a Titan's walk did since the frame before, as the browser's `TitanModel.takeSteps` and
+/// `takeSlam` tell it: the feet that came down (left, right), and where it landed out of the air, if
+/// it did, with how fast it was coming down, m/s.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stomp {
+    pub feet: [bool; 2],
+    pub landed: Option<f32>,
+}
+
+/// One Titan's walk, frame by frame, to tell its footfalls and landings by.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stomping {
+    /// Where it was in its walk in the frame before, and how high its hull was, metres.
+    was: Option<(Step, f64)>,
+    /// How fast it was coming down while off the ground, m/s.
+    fall: f32,
+}
+
+impl Stomping {
+    /// A frame `seconds` after the one before, with the Titan at `step` in its walk and its hull
+    /// `height` metres up. A Titan first seen has done nothing.
+    pub fn step(&mut self, step: Step, height: f64, seconds: f32) -> Stomp {
+        let Some((was, before)) = self.was.replace((step, height)) else { return Stomp::default() };
+        let mut stomp = Stomp::default();
+        if let Some((foot, _)) = was.swinging() {
+            stomp.feet[foot] = step.swinging().is_none_or(|(now, _)| now != foot) && step != Step::Airborne;
+        }
+        match (was, step) {
+            (Step::Airborne, Step::Airborne) if seconds > 0.0 && seconds < 0.25 => self.fall = ((before - height) as f32 / seconds).max(0.0),
+            (Step::Airborne, Step::Airborne) => {}
+            (Step::Airborne, _) => stomp.landed = Some(std::mem::take(&mut self.fall)),
+            _ => self.fall = 0.0,
+        }
+        stomp
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +267,25 @@ mod tests {
 
     fn near(a: [f32; 3], b: [f32; 3], within: f32) -> bool {
         a.iter().zip(&b).all(|(a, b)| (a - b).abs() < within)
+    }
+
+    #[test]
+    fn a_foot_comes_down_as_its_step_ends_and_a_landing_out_of_the_air_says_how_fast_it_fell() {
+        let mut stomping = Stomping::default();
+        assert_eq!(stomping.step(Step::Swinging(0, 0.9), 30.0, 0.011), Stomp::default(), "first seen");
+        assert_eq!(stomping.step(Step::Swinging(0, 0.98), 30.0, 0.011), Stomp::default());
+        // The left foot down, the weight coming off the right.
+        assert_eq!(stomping.step(Step::Shifting(1), 30.0, 0.011).feet, [true, false]);
+        assert_eq!(stomping.step(Step::Swinging(1, 0.1), 30.0, 0.011), Stomp::default());
+        // Straight from one foot's step into the other's.
+        assert_eq!(stomping.step(Step::Swinging(0, 0.0), 30.0, 0.011).feet, [false, true]);
+        // A leap takes the foot off the ground: no footfall. Coming down at 20 m/s, then landing.
+        assert_eq!(stomping.step(Step::Airborne, 31.0, 0.011), Stomp::default());
+        stomping.step(Step::Airborne, 30.0, 0.05);
+        let stomp = stomping.step(Step::Planted, 29.5, 0.011);
+        assert_eq!(stomp.feet, [false; 2]);
+        assert!((stomp.landed.unwrap() - 20.0).abs() < 1e-3, "{stomp:?}");
+        assert_eq!(stomping.step(Step::Planted, 29.5, 0.011), Stomp::default(), "once");
     }
 
     fn placed(posed: &Posed, part: Part) -> Placed {

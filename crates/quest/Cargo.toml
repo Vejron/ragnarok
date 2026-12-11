@@ -15,17 +15,29 @@ log = "0.4"
 vkengine = { path = "../vkengine" }
 shared.workspace = true
 sim.workspace = true
+worldmesh.workspace = true
 client-core = { path = "../client-core" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 # The OpenXR loader is opened at run time on every target: the APK carries `libopenxr_loader.so`.
 openxr = { version = "0.22", default-features = false, features = ["loaded"] }
+serde.workspace = true
+serde_json = "1"
 symphonia = { version = "0.5", default-features = false, features = ["aac", "isomp4"] }
+# Voice chat: WebRTC peer to peer with the browsers on the channel, and Opus, both pure Rust.
+webrtc = "0.21.3"
+rtc = "0.21.3"
+opus-pure = "0.2.6"
+async-trait = "0.1"
+bytes = "1"
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"] }
 android_logger = "0.15"
-# The headset's speakers (AAudio).
-ndk = { version = "0.9", features = ["audio"] }
+# The headset's speakers and microphone (AAudio; a microphone's preset is from API level 28).
+ndk = { version = "0.9", features = ["audio", "api-level-28"] }
+# Asking the player's leave to record, for voice chat.
+jni = "0.21"
+ndk-context = "0.1"
 
 
 [build-dependencies]

@@ -8,13 +8,13 @@
 //!
 //! The first argument is what the player is: `whole` (unhurt, a rifle in hand), `hurt` (an arm lost
 //! and a leg's stump bleeding, reloading, in a link that is reconnecting, after two kills),
-//! `driving` (in a car), `dead` or `ghost`. The second is the file to write (`hud::write_lines`).
+//! `driving` (in a car), `pilot` (flying a helicopter), `captain` (in a submarine at launch depth), `gunner` (at a tank's gun, loading), `dead` or `ghost`. The second is the file to write (`hud::write_lines`).
 //! The map is of Umeå round 300, -528, the player facing north-east, with an ally to the south, a
 //! police car to the west and a bot that has just fired to the north.
 
 use anyhow::{Result, bail};
 use client_core::messages::ServerMessage;
-use quest::wrist::{Life, Seen, Wrist};
+use quest::wrist::{Gun, Life, Rotor, Seen, Voice, Wrist};
 use quest::wrist::Around;
 use shared::consts::{GHOST_BLOCK_ENEMY, HEAD_HP, KIND_POLICE_CAR, KIND_SOLDIER, LIMB_HP};
 use shared::items::{ITEM_AK5, ITEM_BANDAGE, ITEM_CARL_GUSTAF, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER};
@@ -22,7 +22,7 @@ use shared::protocol::{ItemSlot, Kill, LIMB_ARM_L, LIMB_BLEED_SHIFT, LIMB_LEG_R,
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [state, out] = args.as_slice() else { bail!("usage: wrist <whole|hurt|driving|dead|ghost> <out.lines>") };
+    let [state, out] = args.as_slice() else { bail!("usage: wrist <whole|hurt|driving|pilot|captain|gunner|dead|ghost> <out.lines>") };
     let slots = [
         ItemSlot { item: ITEM_AK5, count: 1, ammo: 24 },
         ItemSlot { item: ITEM_REVOLVER, count: 1, ammo: 6 },
@@ -34,7 +34,7 @@ fn main() -> Result<()> {
     let others = [(2, KIND_SOLDIER, [at[0] + 20.0, at[1] + 120.0]), (9, KIND_POLICE_CAR, [at[0] - 150.0, at[1] + 30.0])];
     let facing = [std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2];
     let map = Some(Around { at, facing, north: [0.0, 1.0], others: &others });
-    let whole = Seen { hp: 150, parts: [HEAD_HP, LIMB_HP, LIMB_HP, LIMB_HP, LIMB_HP], limbs: 0, progress: 0.0, slots: Some(&slots), selected: 0, life: Life::Alive, link: None, vehicle: None, map };
+    let whole = Seen { hp: 150, parts: [HEAD_HP, LIMB_HP, LIMB_HP, LIMB_HP, LIMB_HP], limbs: 0, progress: 0.0, slots: Some(&slots), selected: 0, life: Life::Alive, link: None, vehicle: None, gun: None, rotor: None, depth: None, map, voice: None };
     let mut wrist = Wrist::default();
     let me = Some(1);
     let profile = |id: u32, name: &str, team: u8, bot: bool| ProfileEntry { id, name: name.into(), color: 0, team, bot };
@@ -49,7 +49,11 @@ fn main() -> Result<()> {
             let limbs = LIMB_ARM_L | LIMB_LEG_R | (LIMB_LEG_R << LIMB_BLEED_SHIFT);
             Seen { hp: 41, parts: [30, 0, 52, 18, 0], limbs, progress: 0.6, link: Some("Reconnecting: the server went quiet"), ..whole }
         }
+        "voice" => Seen { voice: Some(Voice { channel: "AB12", heard: 2, talking: false, speaking: &[2], deaf: None }), ..whole },
         "driving" => Seen { vehicle: Some(("Volvo 240", 0.55)), selected: 4, ..whole },
+        "pilot" => Seen { vehicle: Some(("Mi-24", 0.9)), rotor: Some(Rotor { lever: 0.53, speed: 0.97, low: false }), selected: 4, ..whole },
+        "captain" => Seen { vehicle: Some(("Submarine", 1.0)), depth: Some(3.8), selected: 4, ..whole },
+        "gunner" => Seen { vehicle: Some(("T-55", 0.8)), gun: Some(Gun { round: Some("HE"), range: Some(415.0), loaded: Some(0.4), ..Gun::default() }), selected: 4, ..whole },
         "dead" => Seen { hp: 0, life: Life::Dead { rising: Some(2) }, ..whole },
         "ghost" => Seen { life: Life::Ghost { left: 37, block: GHOST_BLOCK_ENEMY }, slots: Some(&[ItemSlot { item: ITEM_NONE, count: 0, ammo: 0 }; 5]), ..whole },
         _ => bail!("no such state {state}"),

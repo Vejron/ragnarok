@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 use client_core::Client;
-use client_core::feedback::{Feedback, heartbeat};
+use client_core::feedback::{Feedback, beat_heard, heartbeat};
 use shared::consts::{GHOST_BLOCK_NONE, PLAYER_MAX_HP};
 use shared::protocol::{DEATH_BLAST, DEATH_BODY, DEATH_OVERKILL, FLAG_DEAD, HIT_DEALT, HIT_KILL, Hit, Kill};
 use shared::quant::from_mrad;
@@ -80,6 +80,8 @@ pub struct Harm {
     /// How far the dark of the dead and the ghost's veil have come, 0 to 1.
     wash: f32,
     veil: f32,
+    /// When the heartbeat was last listened for, seconds.
+    listened: f64,
 }
 
 /// A blot of `colour` lying flat, reaching about 1 m from its middle: ragged, as a splash is.
@@ -121,6 +123,7 @@ impl Harm {
             own_bled: f64::NEG_INFINITY,
             wash: 0.0,
             veil: 0.0,
+            listened: 0.0,
         })
     }
 
@@ -236,6 +239,17 @@ impl Harm {
             let size = stain.size * ((age / 0.4).min(1.0) as f32 * 0.5 + 0.5) * ((STAIN_LIFE - age) / 10.0).min(1.0) as f32;
             bodies.push(Body { shape: if age < STAIN_WET { self.wet } else { self.dried }, position: stain.position, orientation: [0.0, (stain.turn * 0.5).sin(), 0.0, (stain.turn * 0.5).cos()], scale: size, glow: 0.0, finish: Finish::PLAIN });
         }
+    }
+
+    /// How loud a heartbeat that began since this was last asked is heard, 0 to 1, in time with
+    /// the one laid over the view; `None` if none began, or the soldier is dead or a ghost.
+    pub fn beat(&mut self, client: &Client, now: f64) -> Option<f32> {
+        let before = std::mem::replace(&mut self.listened, now);
+        let hp = client.vitals()?.hp;
+        if client.dead() || client.ghost() {
+            return None;
+        }
+        beat_heard(hp, before, now)
     }
 
     /// What is laid over the player's view at `now`, `seconds` after the frame before, with their

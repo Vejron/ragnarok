@@ -38,8 +38,10 @@ export function parseApe(data: ArrayBuffer): ApeAsset {
   return { scene: gltf.scene, clips: new Map(gltf.clips.map((clip) => [clip.name, clip])) }
 }
 
-/** The clips an ape's body is in: stood on the ground, in the air, and held up by its arms. */
-const CLIPS = ['idle', 'air', 'hang'] as const
+/** The clips an ape's body is in: stood on the ground, in the air, held up by its arms, and in a seat. */
+const CLIPS = ['idle', 'air', 'hang', 'sit'] as const
+/** How far the middle of an ape's head is from its joint, along the head, metres: what goes on a seat's head point. */
+const HEAD_MIDDLE = 0.1
 const SIDES = [
   { name: 'L', sign: 1, bit: REACH_LEFT },
   { name: 'R', sign: -1, bit: REACH_RIGHT },
@@ -139,7 +141,7 @@ export class Ape {
   held = 0
   private readonly animator: Animator
   private readonly actions: Action[]
-  private readonly weights = [1, 0, 0]
+  private readonly weights = [1, 0, 0, 0]
   private clock = 0
   private fresh = true
   private readonly arms: { upper: Node; fore: Node; palm: Node; sign: number; bit: number }[] = []
@@ -209,18 +211,18 @@ export class Ape {
   }
 
   /**
-   * Draws the ape in a seat whose head point is `head` in a vehicle turned by `rotation`: its legs
-   * tucked up as they are in the air, looking `yaw` and `pitch`.
+   * Draws the ape sat in a seat whose head point is `head` in a vehicle turned by `rotation`, the
+   * middle of its own head on it, looking `yaw` and `pitch`.
    */
   seat(head: Vector3, rotation: Quaternion, yaw: number, pitch: number, dt: number) {
-    this.pose(1, dt)
+    this.pose(3, dt)
     // The model faces +Z; the vehicle's nose is its -Z.
     this.object.quaternion.copy(rotation).multiply(S.q.setFromAxisAngle(AXIS_Y, Math.PI))
     this.object.position.set(0, 0, 0)
     this.object.visible = true
     this.object.updateWorldMatrix(true, true)
-    // Its own head goes where the seat's is.
-    const own = this.head ? this.head.getWorldPosition(S.from) : S.from.set(0, 1, 0)
+    // The middle of its own head goes where the seat's head point is: a bone runs along its own +Y.
+    const own = this.head ? this.head.localToWorld(S.from.set(0, HEAD_MIDDLE, 0)) : S.from.set(0, 1, 0)
     this.object.position.copy(head).sub(own)
     this.object.updateWorldMatrix(true, true)
     this.hold(yaw, pitch)
@@ -282,7 +284,7 @@ export class Ape {
     return this.object.getObjectByName(name)!.getWorldPosition(out)
   }
 
-  /** How much of each clip of `idle`, `air` and `hang` the body is in. */
+  /** How much of each clip of `idle`, `air`, `hang` and `sit` the body is in. */
   get blend(): readonly number[] {
     return this.weights
   }

@@ -232,7 +232,7 @@ fn fire_from_the_hands(beside: f32, barrel: ClientAim) -> (Game, u32) {
 fn a_gun_held_in_the_hands_fires_from_its_muzzle_along_its_barrel() {
     // Half a metre to the left of the shooter and level with the chest of someone standing there,
     // where neither the eye's line nor the shoulder camera's goes.
-    let left = ClientAim { tag: C_AIM, x: -50, y: 30, z: -50, yaw: 0, pitch: 0 };
+    let left = ClientAim { tag: C_AIM, x: -50, y: 30, z: -50, yaw: 0, pitch: 0, speed: 0 };
     let (game, target) = fire_from_the_hands(-0.5, left);
     assert!(hp_of(&game, target) < PLAYER_MAX_HP, "ahead of the muzzle");
     // The same muzzle with the barrel turned a quarter of a turn away hits nobody.
@@ -248,14 +248,14 @@ fn a_muzzle_said_to_be_far_from_the_shooter_is_taken_as_within_their_reach() {
     // Ten metres out and under the ground, past someone standing four metres off: a muzzle there
     // would shoot away from them. Taken as two metres from the eye on the same line, which is chest
     // high in front of the shooter, it hits them.
-    let (game, target) = fire_from_the_hands(0.0, ClientAim { tag: C_AIM, x: 0, y: -150, z: -1000, yaw: 0, pitch: 0 });
+    let (game, target) = fire_from_the_hands(0.0, ClientAim { tag: C_AIM, x: 0, y: -150, z: -1000, yaw: 0, pitch: 0, speed: 0 });
     assert!(hp_of(&game, target) < PLAYER_MAX_HP);
 }
 
 #[test]
 fn a_player_who_stops_saying_where_their_gun_is_aims_by_their_look_again() {
     let (mut game, shooter, _, mut seq, _) = duel();
-    game.handle(Command::Aim(shooter, ClientAim { tag: C_AIM, x: -50, y: 30, z: -50, yaw: 0, pitch: 0 }));
+    game.handle(Command::Aim(shooter, ClientAim { tag: C_AIM, x: -50, y: 30, z: -50, yaw: 0, pitch: 0, speed: 0 }));
     hold(&mut game, shooter, &mut seq, 0.0, 0, BARREL_STALE_TICKS - 1);
     assert!(game.world.entities.of::<Player>(shooter).barrel.is_some(), "still held");
     hold(&mut game, shooter, &mut seq, 0.0, 0, 2);
@@ -731,6 +731,53 @@ fn a_grenade_arcs_falls_and_bursts_when_the_fuse_is_out() {
     hold_slot(&mut game, shooter, &mut seq, 0, 2, GRENADE_FUSE_TICKS);
     assert!(game.world.in_flight().is_empty(), "burst");
     assert!(game.world.shots.iter().any(|s| s.weapon == WEAPON_GRENADE) || game.world.entities.of::<crate::entities::Health>(target).hp <= PLAYER_MAX_HP);
+}
+
+/// Throws a grenade from the hand `hand` says (a headset's), looking straight ahead all the while,
+/// and answers the grenade as it was the tick it left.
+fn throw_from_the_hand(hand: ClientAim) -> Flying {
+    let (mut game, shooter, _, mut seq, _) = duel();
+    give(&mut game, shooter, 2, ITEM_GRENADE, 2);
+    for buttons in [BUTTON_FIRE, 0, 0, 0] {
+        game.handle(Command::Aim(shooter, hand));
+        press(&mut game, shooter, &mut seq, buttons, 2, 0.0);
+        if let Some(grenade) = game.world.in_flight().into_values().next() {
+            return grenade;
+        }
+    }
+    panic!("nothing was thrown");
+}
+
+#[test]
+fn a_grenade_leaves_a_throwing_hand_the_way_and_as_fast_as_it_moves_and_drops_from_one_that_only_opens() {
+    // The hand half a metre to the left and level with the chest, swung to the right at 8 m/s, while
+    // the look is straight ahead (-Z).
+    let swung = ClientAim { tag: C_AIM, x: -50, y: 30, z: -30, yaw: to_mrad(-std::f32::consts::FRAC_PI_2), pitch: 0, speed: 800 };
+    let grenade = throw_from_the_hand(swung);
+    assert_eq!(grenade.kind, PROJECTILE_GRENADE);
+    assert!((grenade.position[0] - 99.5).abs() < 0.2 && (grenade.position[2] + 0.3).abs() < 0.2, "from the hand: {:?}", grenade.position);
+    assert!((grenade.velocity[0] - 8.0).abs() < 0.3 && grenade.velocity[2].abs() < 0.3, "to the right at 8 m/s: {:?}", grenade.velocity);
+    // A hand that only opens lets it fall where it is.
+    let grenade = throw_from_the_hand(ClientAim { speed: 0, ..swung });
+    assert!(grenade.velocity[0].abs() < 0.3 && grenade.velocity[2].abs() < 0.3, "dropped: {:?}", grenade.velocity);
+    // And nobody throws faster than an arm can.
+    let grenade = throw_from_the_hand(ClientAim { speed: 6000, ..swung });
+    assert!(vec3::length(grenade.velocity) <= GRENADE_THROW_MAX + 0.5, "{:?}", grenade.velocity);
+}
+
+#[test]
+fn a_flare_leaves_the_pistol_in_the_hand_along_its_barrel() {
+    let (mut game, shooter, _, mut seq, _) = duel();
+    give(&mut game, shooter, 2, ITEM_FLARE, 2);
+    // The pistol held out to the left, pointed straight up, while the look is level and ahead.
+    let up = ClientAim { tag: C_AIM, x: -50, y: 30, z: -30, yaw: 0, pitch: to_mrad(1.4), speed: 0 };
+    for buttons in [BUTTON_FIRE, 0, 0, 0] {
+        game.handle(Command::Aim(shooter, up));
+        press(&mut game, shooter, &mut seq, buttons, 2, 0.0);
+    }
+    let flare = game.world.in_flight().into_values().find(|flying| flying.kind == PROJECTILE_FLARE).expect("fired");
+    assert!(flare.position[0] < 99.7, "from the hand on the left: {:?}", flare.position);
+    assert!(flare.velocity[1] > 4.0 * flare.velocity[2].abs(), "up along the barrel: {:?}", flare.velocity);
 }
 
 #[test]

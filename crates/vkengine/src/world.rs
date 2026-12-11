@@ -5,10 +5,11 @@
 use crate::arena::Vertex;
 use crate::light::Season;
 use crate::falling;
+use crate::horizon::{Horizon, SPAN, Tops};
 use crate::engine::{self, Engine, GroveId, Kind, MeshData, MeshId, Role, WATER_DEPTH, mip_sizes};
 use anyhow::{Context, Result};
 use shared::consts::{CRATER_MAX_DEPTH, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE};
-use shared::world::{COVER_ASPHALT, Manifest, NO_WATER, THEME_WINTER, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, Tile, TileRef};
+use shared::world::{COVER_ASPHALT, Manifest, NO_WATER, THEME_WINTER, TREE_BASKET, TREE_BUSH, TREE_FLAG, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, Tile, TileRef};
 use shared::terrain::{Bowl, Dents, Patch};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -19,6 +20,7 @@ use worldmesh::buildings::facade::inside_of;
 use worldmesh::buildings::fracture::{Cells, Hurt, hurt};
 use worldmesh::buildings::{Bridge, Building, BuildingTile, LookRange, Mesh, building_mesh, building_styles, inside_out, linear};
 use worldmesh::ground::Cover;
+use worldmesh::ground::surface::{self as made_of, SURFACE_CELL, SurfaceTile, TileSurface};
 use worldmesh::lines;
 use worldmesh::ground::paint::{Painted, paint_cover};
 use worldmesh::relief::{self, Around};
@@ -127,13 +129,13 @@ impl Grid {
         [-self.half + f64::from(col) * self.size, -self.half + f64::from(row) * self.size]
     }
 
-    /// How far `(x, z)` is from the nearest point of tile `(col, row)`, metres.
     /// The grid of tile `(col, row)`'s own ground, centimetres.
     pub fn patch(&self, col: u16, row: u16) -> Patch {
         let [x0, z0] = self.corner(col, row);
         Patch { x0: (x0 * 100.0).round() as i32, z0: (z0 * 100.0).round() as i32, cell: (self.cell * 100.0).round() as i32, side: self.side }
     }
 
+    /// How far `(x, z)` is from the nearest point of tile `(col, row)`, metres.
     pub fn distance(&self, col: u16, row: u16, x: f64, z: f64) -> f64 {
         let [x0, z0] = self.corner(col, row);
         let dx = (x0 - x).max(0.0).max(x - (x0 + self.size));
@@ -302,6 +304,11 @@ struct Prepared {
     /// What was gone from the tile, and what craters had done to the ground, as it was made.
     damage: Arc<Damage>,
     dents: Arc<Dents>,
+    /// Its tops, for the far shadows, made with its terrain, its shells or its trees.
+    tops: Option<Arc<Tops>>,
+    /// What its ground is made of, and where its trees stand that make a wood (each by its index in
+    /// the tile), made with its ground texture.
+    surface: Option<(TileSurface, Woods)>,
 }
 
 /// A hurt building as the worker made it again: its index in the tile, its mesh, the heap at its
@@ -757,7 +764,7 @@ impl Houses {
         };
         let collision = (&self.collision_vertices[..], &self.collision_triangles[..]);
         let look = (&self.look_vertices[..], &self.look_triangles[..]);
-        for (index, (building, &(wall, roof, _))) in self.buildings.iter().zip(&styles).enumerate() {
+        for (index, (building, &(wall, roof, style))) in self.buildings.iter().zip(&styles).enumerate() {
             if razed.contains(&(index as u32)) {
                 continue;
             }
@@ -770,8 +777,10 @@ impl Houses {
             // face looks), but drawn with their backs culled a building wound inside out is an open
             // box seen from above: one is turned out whole.
             let turned = inside_out(&Mesh { vertices: mesh.0, triangles: mesh.1 }, first, walls + roofs);
-            faces(mesh, first, walls, wall, (block, turned));
-            faces(mesh, first + walls, roofs, roof, (block, turned));
+            // Each in its building's own tint, as the walls and roofs near by are.
+            let own = (style.seed * f64::from(worldmesh::buildings::SEED_MOST)).round() as i32;
+            faces(mesh, first, walls, own_tinted(wall, own, style.wall), (block, turned));
+            faces(mesh, first + walls, roofs, own_tinted(roof, own, style.roof), (block, turned));
         }
         for bridge in &self.bridges {
             faces(collision, bridge.first, bridge.steel, STEEL, (None, false));
@@ -783,6 +792,37 @@ impl Houses {
             })
             .collect()
     }
+}
+
+/// The first of the patterns (`walls_look` in `world.wgsl`) that a building's own tint is not laid on:
+/// the asphalt roofs, the planks and the ballast of bridges.
+const ROOF_ASPHALT: u8 = 10;
+
+/// A number from 0 to 1 for each whole point: `hash` in `world.wgsl`, in the same floats.
+fn shader_hash(x: i32, y: i32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841);
+    h = (h ^ (h >> 13)).wrapping_mul(0x5bd1_e995);
+    h ^= h >> 15;
+    (h >> 8) as f32 / 16_777_216.0
+}
+
+/// `colour` (sRGB, 0xRRGGBB) in the tint of its own a building with the seed `own` (0 for none)
+/// gives a surface of pattern `kind`: a little lighter or darker, warmer or cooler, as `walls_look`
+/// tints its walls and roofs near by, so a far shell keeps its building's colour.
+fn own_tinted(colour: u32, own: i32, kind: u8) -> u32 {
+    if own == 0 || kind >= ROOF_ASPHALT {
+        return colour;
+    }
+    // `wall_own(own, 1)`: the first two of its four numbers.
+    let h = shader_hash(own, 7919 + 13);
+    let (light, warm) = ((h * 1.0).fract(), (h * 23.0).fract());
+    let warm = (warm - 0.5) * 0.08;
+    let scale = 0.92 + 0.16 * light;
+    let factors = [scale * (1.0 + warm), scale, scale * (1.0 - warm)];
+    // The shader tints the linear colour; the vertex holds sRGB, which is linear to the 1/2.2.
+    let [r, g, b] = [16, 8, 0].map(|shift| (colour >> shift) & 0xff);
+    let tint = |c: u32, factor: f32| ((c as f32 * factor.powf(1.0 / 2.2)).round().clamp(0.0, 255.0)) as u32;
+    (tint(r, factors[0]) << 16) | (tint(g, factors[1]) << 8) | tint(b, factors[2])
 }
 
 /// The texels of a tile's ground texture to a metre: half the browser's four, for a quarter of the
@@ -853,6 +893,32 @@ fn ground_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around, sc
     }
     texels
 }
+
+/// What `loaded`'s ground is made of, a `SURFACE_CELL` a cell (`rasterSurface` in the browser's
+/// `sim/surface.ts`): its cover, then its tracks' ballast, then its roads, and water deep enough over
+/// all of them.
+fn made_of_tile(grid: &Grid, corner: [f64; 2], loaded: &Loaded) -> TileSurface {
+    let tile = &loaded.tile;
+    let covers: Vec<Cover> = tile.cover.iter().map(|c| Cover { kind: c.kind, rings: c.rings.iter().map(|ring| ring.iter().map(metres).collect()).collect() }).collect();
+    let roads: Vec<made_of::Road> = tile.roads.iter().map(|road| made_of::Road { width: f64::from(road.width) / 100.0, kind: road.kind, points: road.points.iter().map(metres).collect() }).collect();
+    let rails: Vec<made_of::Rail> = tile
+        .rails
+        .iter()
+        .map(|rail| made_of::Rail { gauge: f64::from(rail.gauge) / 100.0, kind: rail.kind, points: rail.points.iter().map(metres).collect(), tops: rail.deck.as_ref().map(|deck| deck.tops.iter().map(|&top| f64::from(top) / 100.0).collect()) })
+        .collect();
+    let water: Vec<f32> = tile.water.iter().map(|&level| if level == NO_WATER { made_of::NO_WATER } else { level as f32 / 100.0 }).collect();
+    let ground = relief::Ground { x0: corner[0], z0: corner[1], cell: grid.cell, side: grid.side, heights: &loaded.heights };
+    made_of::raster_surface(&SurfaceTile { cover: &covers, roads: &roads, rails: &rails, water: &water }, corner[0], corner[1], grid.size, Some(&ground), SURFACE_CELL)
+}
+
+/// Where `tile`'s trees stand, metres, each by its index in the tile: not its bushes, flags or
+/// baskets, which make no wood.
+fn woods_of(tile: &Tile) -> Woods {
+    tile.trees.iter().enumerate().filter(|(_, tree)| !matches!(tree.kind, TREE_BUSH | TREE_FLAG | TREE_BASKET)).map(|(index, tree)| (index as u32, [tree.x as f32 / 100.0, tree.z as f32 / 100.0])).collect()
+}
+
+/// Where a tile's trees stand that make a wood, x and z, metres, each by its index in the tile.
+type Woods = Vec<(u32, [f32; 2])>;
 
 /// A point of a tile, centimetres, as metres.
 fn metres(p: &[i32; 2]) -> [f64; 2] {
@@ -1327,6 +1393,7 @@ impl Worker {
         let ground = job.ground.then(|| ground_of(&grid, corner, &loaded, &around, &job.dents.scars(key.0, key.1, &grid.patch(key.0, key.1))));
         let ribbons = job.ribbons.then(|| draped_of(&grid, corner, &loaded, &around));
         let water = job.water.then(|| water_of(&grid, corner, &loaded, &around));
+        let surface = job.ground.then(|| (made_of_tile(&grid, corner, &loaded), woods_of(&loaded.tile)));
         // The salt the browser picks a tile's colours with (`tileSalt`), so both clients paint a house alike.
         let salt = i32::from(key.0) * 31 + i32::from(key.1) * 17;
         let damage = &damage;
@@ -1370,7 +1437,8 @@ impl Worker {
         });
         let trees = job.trees.then(|| groves_of(corner, &loaded.tile, &damage.felled));
         let lines = job.lines.then(|| lines_of(&grid, corner, &loaded, &damage.broken));
-        Ok(Prepared { key, terrain, ground, shells, whole, ribbons, water, trees, hurt, blasted, lines, damage: job.damage, dents: job.dents })
+        let tops = (job.level.is_some() || job.shells || job.trees).then(|| Arc::new(Tops::of(corner, grid.size, grid.cell, grid.side, &loaded.heights, &loaded.tile, &damage.razed, |index| damage.felled.contains_key(&index))));
+        Ok(Prepared { key, terrain, ground, shells, whole, ribbons, water, trees, hurt, blasted, lines, damage: job.damage, dents: job.dents, tops, surface })
     }
 }
 
@@ -1383,6 +1451,10 @@ fn rmp_decode(bytes: &[u8]) -> Result<Tile> {
 #[derive(Default)]
 struct Drawn {
     terrain: Option<(usize, MeshId)>,
+    /// What its ground is made of, once its ground has been made.
+    surface: Option<TileSurface>,
+    /// Where its trees stand that make a wood, likewise.
+    woods: Woods,
     layer: Option<u32>,
     /// The buildings as shells and whole, by block; empty for a tile whose buildings were made and came
     /// to nothing. The shells always cast the shadows, and are seen where their block is not seen
@@ -1465,6 +1537,11 @@ pub struct Streamer {
     forgotten: bool,
     /// Glass heard breaking since `advance` was last called: where, and how many panes at once.
     shattered: Vec<([f64; 3], usize)>,
+    /// Each drawn tile's tops, and a count bumped each time one changes, from which the far shadows are
+    /// made on a thread of their own.
+    tops: HashMap<(u16, u16), Arc<Tops>>,
+    tops_version: u64,
+    horizon: Horizon,
 }
 
 /// What is heard of the world breaking in a frame.
@@ -1503,7 +1580,7 @@ impl Streamer {
                 }
             })
             .expect("a thread for the tiles");
-        Self { grid, tiles: manifest.tiles.clone(), jobs, done, asked: HashSet::new(), drawn: HashMap::new(), damage: HashMap::new(), dents: Arc::default(), falls: falling::Falls::default(), felling: HashMap::new(), heard: Vec::new(), debris: crate::debris::Debris::default(), throws: HashMap::new(), forgotten: false, shattered: Vec::new() }
+        Self { grid, tiles: manifest.tiles.clone(), jobs, done, asked: HashSet::new(), drawn: HashMap::new(), damage: HashMap::new(), dents: Arc::default(), falls: falling::Falls::default(), felling: HashMap::new(), heard: Vec::new(), debris: crate::debris::Debris::default(), throws: HashMap::new(), forgotten: false, shattered: Vec::new(), tops: HashMap::new(), tops_version: 0, horizon: Horizon::new() }
     }
 
     /// What is gone from tile `(col, row)`, to be changed, and what is drawn of the tile, to be marked.
@@ -1839,6 +1916,40 @@ impl Streamer {
         }
     }
 
+    /// What the ground at `(x, z)` is made of (`SURFACE_*` in `worldmesh::ground::surface`), or
+    /// `None` where its tile's ground has not been made yet.
+    pub fn surface_at(&self, x: f64, z: f64) -> Option<u8> {
+        let (col, row) = (((x + self.grid.half) / self.grid.size).floor(), ((z + self.grid.half) / self.grid.size).floor());
+        if col < 0.0 || row < 0.0 || col > f64::from(u16::MAX) || row > f64::from(u16::MAX) {
+            return None;
+        }
+        let surface = self.drawn.get(&(col as u16, row as u16))?.surface.as_ref()?;
+        let (column, line) = (((x - surface.x0) / SURFACE_CELL).floor(), ((z - surface.z0) / SURFACE_CELL).floor());
+        let side = surface.side as f64;
+        (column >= 0.0 && line >= 0.0 && column < side && line < side).then(|| surface.cells[line as usize * surface.side + column as usize])
+    }
+
+    /// How many trees stand within `radius` metres of `(x, z)` in the tiles whose ground is made:
+    /// not bushes, nor a tree felled and grown back no further than a sapling (`treesNear`).
+    pub fn trees_near(&self, x: f64, z: f64, radius: f64) -> usize {
+        let tile = |at: f64| ((at + self.grid.half) / self.grid.size).floor();
+        let (c0, c1, r0, r1) = (tile(x - radius), tile(x + radius), tile(z - radius), tile(z + radius));
+        let r2 = (radius * radius) as f32;
+        let mut count = 0;
+        for row in r0.max(0.0) as u16..=r1.max(0.0) as u16 {
+            for col in c0.max(0.0) as u16..=c1.max(0.0) as u16 {
+                let Some(drawn) = self.drawn.get(&(col, row)) else { continue };
+                let felled = self.damage.get(&(col, row)).map(|damage| &damage.felled);
+                count += drawn
+                    .woods
+                    .iter()
+                    .filter(|(index, [tx, tz])| (tx - x as f32).powi(2) + (tz - z as f32).powi(2) <= r2 && felled.and_then(|felled| felled.get(index)).is_none_or(|felled| felled.stage >= GROWN_YOUNG))
+                    .count();
+            }
+        }
+        count
+    }
+
     /// Forgets everything said to be gone, for a new session whose server will say it all again.
     pub fn forget(&mut self) {
         for fall in &mut self.falls.falls {
@@ -1888,6 +1999,10 @@ impl Streamer {
             let Ok(prepared) = self.done.try_recv() else { break };
             let prepared = prepared?;
             self.asked.remove(&prepared.key);
+            if let Some(tops) = &prepared.tops {
+                self.tops.insert(prepared.key, tops.clone());
+                self.tops_version += 1;
+            }
             self.take(engine, prepared)?;
         }
 
@@ -1941,6 +2056,13 @@ impl Streamer {
             false
         });
 
+        let before = self.tops.len();
+        self.tops.retain(|key, _| self.drawn.contains_key(key));
+        if self.tops.len() != before {
+            self.tops_version += 1;
+        }
+        let far = self.far_shadows(engine, x, z)?;
+
         self.near(x, z);
         self.blocks(engine);
 
@@ -1983,7 +2105,7 @@ impl Streamer {
             }
         }
         missing.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let settled = missing.is_empty() && self.asked.is_empty();
+        let settled = missing.is_empty() && self.asked.is_empty() && far;
         for (_, job) in missing {
             if self.asked.len() >= ASKED {
                 break;
@@ -2000,6 +2122,30 @@ impl Streamer {
             self.jobs.send(job).ok().context("the tile worker has gone")?;
         }
         Ok(settled)
+    }
+
+    /// Hands the engine the far shadows the horizon's thread has finished, and asks it for them again
+    /// round the eyes at `(x, z)` when they have gone far, the sun has turned or the tiles have changed.
+    /// Returns whether they are made for the eyes and the tiles as they are.
+    fn far_shadows(&mut self, engine: &mut Engine, x: f64, z: f64) -> Result<bool> {
+        if let Some(made) = self.horizon.take() {
+            engine.set_horizon(&made)?;
+        }
+        let grid = self.grid;
+        let tops = &self.tops;
+        // The tiles any of whose texels fall in the square round `centre`.
+        let round = |centre: [f64; 2]| {
+            let reach = SPAN * 0.5;
+            tops.iter()
+                .filter(|&(&(col, row), _)| {
+                    let [x0, z0] = grid.corner(col, row);
+                    x0 < centre[0] + reach && x0 + grid.size > centre[0] - reach && z0 < centre[1] + reach && z0 + grid.size > centre[1] - reach
+                })
+                .map(|(_, tops)| tops.clone())
+                .collect()
+        };
+        self.horizon.follow([x, z], engine.towards(), self.tops_version, round);
+        Ok(self.horizon.settled())
     }
 
     /// Shows each block of buildings whole while `near` has it so, and as its shells otherwise; the
@@ -2063,6 +2209,10 @@ impl Streamer {
         tile.stale.whole |= behind.whole;
         tile.stale.lines |= behind.lines;
         tile.stale.hurt.extend(behind.hurt);
+        if let Some((surface, woods)) = prepared.surface {
+            tile.surface = Some(surface);
+            tile.woods = woods;
+        }
         // A layer is laid anew only with the terrain that is drawn with it.
         if let Some(texels) = prepared.ground
             && (tile.layer.is_none() || prepared.terrain.is_some())
@@ -2210,6 +2360,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_far_shell_takes_its_buildings_own_tint_but_not_on_asphalt_or_without_a_seed() {
+        let grey = 0x808080;
+        assert_eq!(own_tinted(grey, 0, 1), grey);
+        assert_eq!(own_tinted(grey, 1234, ROOF_ASPHALT), grey);
+        // Some seeds lighten and some darken, by at most the shader's 8 % and a warm or cool cast.
+        let tinted: Vec<u32> = (1..200).map(|own| own_tinted(grey, own, 1)).collect();
+        let red = |c: &u32| (c >> 16) & 0xff;
+        assert!(tinted.iter().any(|c| red(c) > 0x80) && tinted.iter().any(|c| red(c) < 0x80));
+        assert!(tinted.iter().all(|c| (red(c) as i32 - 0x80).abs() <= 10), "{tinted:x?}");
+        assert!(tinted.iter().any(|c| red(c) != (c & 0xff)), "warm or cool");
+    }
+
+    #[test]
     fn a_broken_pane_is_drawn_as_the_teeth_left_in_its_frame_clear_and_unlit_and_the_others_stay_whole() {
         // Two windows 1 m wide and 1.3 m tall side by side in a wall facing -z, 2 m into the tile.
         let corner = [100.0, -200.0];
@@ -2242,7 +2405,7 @@ mod tests {
     fn a_tile_made_before_a_building_in_it_was_holed_or_its_ground_dug_is_made_again_once_drawn() {
         let manifest = Manifest { half_extent: 51_200, tile_size: 25_600, ground_cell: 200, ..Manifest::default() };
         let mut streamer = Streamer::new(&manifest, Box::new(|_| anyhow::bail!("no files in this test")));
-        let made = |damage: Arc<Damage>, dents: Arc<Dents>| Prepared { key: (1, 1), terrain: None, ground: Some(Vec::new()), shells: Some(Vec::new()), whole: Some((Vec::new(), Vec::new(), Arc::default())), ribbons: None, water: None, trees: None, hurt: Vec::new(), blasted: Vec::new(), lines: None, damage, dents };
+        let made = |damage: Arc<Damage>, dents: Arc<Dents>| Prepared { key: (1, 1), terrain: None, ground: Some(Vec::new()), shells: Some(Vec::new()), whole: Some((Vec::new(), Vec::new(), Arc::default())), ribbons: None, water: None, trees: None, hurt: Vec::new(), blasted: Vec::new(), lines: None, damage, dents, tops: None, surface: None };
         let (asked, dug) = (Arc::new(Damage::default()), streamer.dents.clone());
         let behind = streamer.behind(&made(asked.clone(), dug.clone()));
         assert!(!behind.ground && !behind.shells && !behind.whole && behind.hurt.is_empty(), "nothing happened while it was made");
@@ -2445,6 +2608,24 @@ mod tests {
         let (mut vertices, mut indices) = (Vec::new(), Vec::new());
         surface_of(&grid(), &tile, &mut vertices, &mut indices);
         (vertices, indices)
+    }
+
+    #[test]
+    fn a_tiles_ground_is_asphalt_under_its_road_water_where_it_is_deep_and_grass_elsewhere() {
+        use shared::world::{ROAD_MAJOR, Road as TileRoad};
+        use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_GRASS, SURFACE_WATER};
+        // A road 6 m wide along z at x = -8 m, 8 m in from the tile's corner, and water 1 m deep
+        // over its last column of samples.
+        let road = TileRoad { width: 600, kind: ROAD_MAJOR, points: vec![[-800, -1600], [-800, 1600]], ..TileRoad::default() };
+        let level = (0..81).map(|i| if i % 9 == 8 { 0 } else { NO_WATER }).collect();
+        let ground = (0..81).map(|i| if i % 9 == 8 { -100 } else { 0 }).collect();
+        let tile = Tile { roads: vec![road], water: level, ground, ..Tile::default() };
+        let heights = tile.ground.iter().map(|&h| h as f32 / 100.0).collect();
+        let surface = made_of_tile(&grid(), [-16.0, -16.0], &Loaded { tile: Arc::new(tile), heights });
+        let at = |x: f64, z: f64| surface.cells[((z + 16.0) / SURFACE_CELL) as usize * surface.side + ((x + 16.0) / SURFACE_CELL) as usize];
+        assert_eq!(at(-8.0, 0.0), SURFACE_ASPHALT);
+        assert_eq!(at(4.0, 0.0), SURFACE_GRASS);
+        assert_eq!(at(15.5, 0.0), SURFACE_WATER);
     }
 
     #[test]

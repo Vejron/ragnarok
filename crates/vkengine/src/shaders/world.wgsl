@@ -54,6 +54,9 @@ struct Frame {
     // x: the mark of a shot that landed, 0 to 1; y: 1 if it killed; z: how far the ghost's veil is
     // turned red; w: the digit shown low in the view, or less than 0 for none.
     overlay_marks: vec4<f32>,
+    // xy: where the mark of a shot that landed is, as the tangents of the angles right of and above
+    // where the head faces: where the gun that fired it points.
+    marks_at: vec4<f32>,
     // Six arcs towards where harm came from, two a row: the angle clockwise from straight ahead,
     // radians, and how strongly it shows.
     arcs: array<vec4<f32>, 3>,
@@ -62,6 +65,20 @@ struct Frame {
     // tile; and the column and row of the middle one of the nine.
     map: vec4<f32>,
     map_tiles: vec4<f32>,
+    // The far shadows (`horizon` in `engine.rs`): where the middle of `horizon_map` is, metres x and z
+    // about the frame's origin, its side, metres, nought before there is one, and the height its red
+    // channel counts up from, metres about the frame's origin.
+    horizon: vec4<f32>,
+    // The colour of the water's murk round eyes under its surface, linear, lit as the water's body is;
+    // w: 1 when they are under it, when the sky is all murk and so is everything the haze fades.
+    murk: vec4<f32>,
+    // The lamps that light this frame (`lamps.rs`), three records each: where it is, metres about
+    // the frame's origin, and how far it reaches, metres; its light, linear, and the cosine of its
+    // beam's outer half-angle (-2 for one that shines every way); the way its beam points and the
+    // cosine of its inner half-angle.
+    lamps: array<vec4<f32>, 24>,
+    // x: how many of `lamps` there are.
+    lamp_count: vec4<f32>,
 }
 
 // A tree (`Tree` in `engine.rs`).
@@ -105,7 +122,8 @@ struct Body {
     // nought to leave it as modelled; and how glossy its paint is, under nought for a body with no
     // rim light.
     finish: vec4<f32>,
-    // Its scars: the first of them in `scars`, how many, and how grimy it is all over, 0 to 1.
+    // Its scars: the first of them in `scars`, how many, and how grimy it is all over, 0 to 1; and
+    // how much of what is behind it is seen through it (`Finish::clear`).
     scarred: vec4<f32>,
 }
 // The bodies this frame draws: a draw's instances are a stretch of them.
@@ -168,6 +186,10 @@ struct Mark {
 // `ground_sampler`.
 @group(0) @binding(16) var atlas: texture_2d<f32>;
 @group(0) @binding(17) var map_tiles: texture_2d_array<f32>;
+// The far shadows (`horizon.rs`): per texel, the height a point must stand at to see the sun, tenths
+// of a metre over `frame.horizon.w` and nought where nothing hides it, and how far off what hides it
+// stands, metres.
+@group(0) @binding(18) var horizon_map: texture_2d<u32>;
 
 // The baked sky's size, texels (`SKY_COLUMNS` and `SKY_ROWS` in `light/table.generated.rs`).
 const SKY_SIZE = vec2<f32>(16.0, 16.0);
@@ -180,7 +202,9 @@ fn sky(ray: vec3<f32>) -> vec3<f32> {
     let up = sqrt(max(ray.y, 0.0));
     // From 0..1 to the middles of the first and the last texel.
     let at = (vec2(round, up) * (SKY_SIZE - 1.0) + 0.5) / SKY_SIZE;
-    return textureSampleLevel(day, day_sampler, vec3(at, frame.params.z), 0.0).rgb * frame.tint.rgb + frame.night.rgb;
+    let baked = textureSampleLevel(day, day_sampler, vec3(at, frame.params.z), 0.0).rgb * frame.tint.rgb + frame.night.rgb;
+    let murk = frame.murk.rgb * (frame.light.rgb * ramp(frame.towards.y) + frame.sky_fill.rgb);
+    return mix(baked, murk, frame.murk.w);
 }
 
 struct Vertex {
@@ -272,14 +296,104 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, in: Lit) -> vec4<f32> {
     return shade_glowing(albedo, n, in, vec3(0.0));
 }
 
+// How far towards the shadow map's edge, as a share of the way from its middle, its shadow starts to
+// give way: to light where there are no far shadows, and otherwise to them, across a wide band (30 to
+// 50 m from its middle), so a tree's sharp shadow melts into the far shadows' soft one rather than swapping for it.
+const NEAR_FADE_FROM: f32 = 0.85;
+const NEAR_FADE_INTO_FAR: f32 = 0.6;
+// How far towards the far shadows' edge they start to fade to light.
+const FAR_FADE_FROM: f32 = 0.85;
+// How much a far shadow's edge softens per metre between what casts it and what it falls on, and the
+// least it is soft, metres of height: as the browser's (`sunshadow.wgsl.ts`).
+const FAR_SPREAD: f32 = 0.015;
+const FAR_SOFT: f32 = 0.4;
+
+// One texel of the far shadows' light at the height `y` (metres about the frame's origin): 1 over the
+// sun's line there, 0 well under it.
+fn far_light(texel: vec2<i32>, y: f32) -> f32 {
+    let h = textureLoad(horizon_map, texel, 0).xy;
+    if h.x == 0u {
+        return 1.0;
+    }
+    let soft = FAR_SOFT + f32(h.y) * FAR_SPREAD;
+    return smoothstep(-soft, 0.0, y - (frame.horizon.w + f32(h.x) * 0.1));
+}
+
+// The far shadow on a surface at `at`, metres about the frame's origin, facing along `n`: blended
+// between the four texels round it, and fading to light toward the map's edge.
+fn far_shadow(at: vec3<f32>, n: vec3<f32>) -> f32 {
+    let side = frame.horizon.z;
+    let size = vec2<i32>(textureDimensions(horizon_map));
+    // Pushed off the surface by a texel and a half, as the near map's lookup is, so a wall away from
+    // the sun reads the ground beside it, which its own building shades.
+    let p = at + n * (side / f32(size.x)) * 1.5;
+    let uv = (p.xz - frame.horizon.xy) / side + 0.5;
+    let edge = max(abs(uv.x * 2.0 - 1.0), abs(uv.y * 2.0 - 1.0));
+    if edge >= 1.0 {
+        return 1.0;
+    }
+    let texels = uv * vec2<f32>(size) - 0.5;
+    let f = fract(texels);
+    let base = vec2<i32>(floor(texels));
+    let last = size - 1;
+    let a = far_light(clamp(base, vec2(0), last), p.y);
+    let b = far_light(clamp(base + vec2(1, 0), vec2(0), last), p.y);
+    let c = far_light(clamp(base + vec2(0, 1), vec2(0), last), p.y);
+    let d = far_light(clamp(base + vec2(1, 1), vec2(0), last), p.y);
+    return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), 1.0, smoothstep(FAR_FADE_FROM, 1.0, edge));
+}
+
+// The sun's light on a surface facing along `n`, 0 in shadow and 1 in the light: the shadow map near
+// the eyes, crossfaded into the far shadows past it.
+fn sunlit(n: vec3<f32>, in: Lit) -> f32 {
+    let edge = max(abs(in.shadow.x), abs(in.shadow.y));
+    var near = 1.0;
+    if edge < 1.0 {
+        near = textureSampleCompareLevel(shadow_map, shadow_sampler, vec2(in.shadow.x, -in.shadow.y) * 0.5 + 0.5, in.shadow.z);
+    }
+    if frame.horizon.z == 0.0 {
+        return mix(near, 1.0, smoothstep(NEAR_FADE_FROM, 1.0, edge));
+    }
+    let past = smoothstep(NEAR_FADE_INTO_FAR, 1.0, edge);
+    if past == 0.0 {
+        return near;
+    }
+    // Both eyes read the far shadows from the left's place: 3 cm is nothing to texels 2 m wide.
+    return mix(near, far_shadow(in.reach + frame.eye[0].xyz, n), past);
+}
+
+// The light of the frame's lamps on a surface at `world`, metres about the frame's origin, facing
+// along `n`: each falls off as the square of the share of its reach left, and is wrapped round, so it
+// still reads on the far side (`pointLight` in the browser's `lights.wgsl.ts`).
+fn lamplight(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var sum = vec3(0.0);
+    let count = u32(frame.lamp_count.x);
+    for (var i = 0u; i < count; i++) {
+        let at = frame.lamps[i * 3u];
+        let to = at.xyz - world;
+        let d = length(to);
+        if d < at.w {
+            let colour = frame.lamps[i * 3u + 1u];
+            let spot = frame.lamps[i * 3u + 2u];
+            let l = to / max(d, 1e-3);
+            let fall = 1.0 - d / at.w;
+            let facing = max(dot(n, l) * 0.6 + 0.4, 0.0);
+            // A lamp that shines every way has cosines (-2 and -1) that let every direction through.
+            let cone = smoothstep(colour.w, spot.w, dot(-l, spot.xyz));
+            sum += colour.rgb * (fall * fall * facing * cone);
+        }
+    }
+    return sum;
+}
+
 // As `shade`, with `glow` the surface's own light added.
 fn shade_glowing(albedo: vec3<f32>, n: vec3<f32>, in: Lit, glow: vec3<f32>) -> vec4<f32> {
-    // Past the edge of the shadow map the light shines.
-    let edge = max(abs(in.shadow.x), abs(in.shadow.y));
-    let shadowed = textureSampleCompareLevel(shadow_map, shadow_sampler, vec2(in.shadow.x, -in.shadow.y) * 0.5 + 0.5, in.shadow.z);
-    let lit = ramp(dot(n, frame.towards.xyz)) * mix(shadowed, 1.0, smoothstep(0.85, 1.0, edge));
+    let lit = ramp(dot(n, frame.towards.xyz)) * sunlit(n, in);
     let fill = mix(frame.ground_fill.rgb, frame.sky_fill.rgb, n.y * 0.5 + 0.5);
-    let surface = albedo * (frame.light.rgb * lit + fill) + glow;
+    // The surface is found from the left eye's place in both eyes, 6 cm out in the right one's,
+    // which is nothing to a lamp's reach.
+    let lamps = lamplight(in.reach + frame.eye[0].xyz, n);
+    let surface = albedo * (frame.light.rgb * lit + fill + lamps) + glow;
     let haze = 1.0 - exp(-length(in.reach) * frame.tint.w);
     return vec4(tone(mix(surface, in.horizon, haze)), 1.0);
 }
@@ -748,8 +862,10 @@ fn hull_fs(in: Hull) -> @location(0) vec4<f32> {
     lit.wear = in.wear;
     var n = normalize(in.normal);
     var paint = in.paint;
+    // A pane is laid over what is behind it by as much as it is not seen through.
+    let solid = 1.0 - in.wear.w;
     if in.scarred.y + in.scarred.z <= 0.0 {
-        return body_shade(paint, n, lit, vec3(0.0), 1.0);
+        return vec4(body_shade(paint, n, lit, vec3(0.0), 1.0).rgb, solid);
     }
     let look = scar_look(u32(in.scarred.x), u32(in.scarred.y), in.scarred.z, in.local, normalize(in.local_normal), in.up);
     // The dent's slope, from the shape's frame into the world's, along the face.
@@ -765,7 +881,7 @@ fn hull_fs(in: Hull) -> @location(0) vec4<f32> {
     n = normalize(n - slope);
     // Soot, char and holes take the shine off the paint.
     let shine = 1.0 - max(max(look.soot, look.char), max(look.hole, look.blood));
-    return body_shade(paint, n, lit, look.heat, shine);
+    return vec4(body_shade(paint, n, lit, look.heat, shine).rgb, solid);
 }
 
 // How much nearer a ribbon is drawn for each step of its layer's place in the order (half its
@@ -1278,7 +1394,7 @@ fn body_vs(v: Vertex, @builtin(instance_index) index: u32, @builtin(view_index) 
     if painted * step(0.0, body.finish.x) > 0.5 {
         out.paint = body.finish.rgb;
     }
-    out.wear = vec4(body.place.w, RIM * step(0.0, body.finish.w), max(body.finish.w, 0.0) * painted, 0.0);
+    out.wear = vec4(body.place.w, RIM * step(0.0, body.finish.w), max(body.finish.w, 0.0) * painted, body.scarred.w);
     out.local = v.position;
     out.local_normal = v.normal.xyz;
     let unturn = vec4(-body.turn.xyz, body.turn.w) / max(dot(body.turn, body.turn), 1e-8);
@@ -1316,6 +1432,11 @@ fn figure_vs(v: Skinned, @builtin(instance_index) index: u32, @builtin(view_inde
     let normal = posed(first, v.joints, v.weights, vec4(v.normal.xyz, 0.0));
     var out = lit_at(spun(body.turn, position) + body.place.xyz, spun(body.turn, normal), view);
     out.paint = pow(v.colour.rgb, vec3(2.2));
+    // The normal's fourth is 1 on the outfit, which the figure's own colour tints where it has one:
+    // the model's outfit is white but for its shading, as the browser's is.
+    if step(0.5, v.normal.w) * step(0.0, body.finish.x) > 0.5 {
+        out.paint *= body.finish.rgb;
+    }
     out.wear.y = RIM;
     return out;
 }
@@ -1369,12 +1490,12 @@ fn sky_fs(in: Sky) -> @location(0) vec4<f32> {
         let off = length(cross(ray, frame.sun.xyz)) / SUN_RADIUS;
         let limb = 1.0 - 0.45 * (1.0 - sqrt(max(1.0 - off * off, 0.0)));
         let glare = pow(to_sun, 3000.0) * 0.8 + pow(to_sun, 220.0) * 0.06;
-        colour += frame.disc.rgb * ((1.0 - smoothstep(0.85, 1.0, off)) * limb + glare / 24.0);
+        colour += frame.disc.rgb * ((1.0 - smoothstep(0.85, 1.0, off)) * limb + glare / 24.0) * (1.0 - frame.murk.w);
     }
     // The moon, a plain disc.
     if dot(ray, frame.moon.xyz) > 0.0 {
         let off = length(cross(ray, frame.moon.xyz)) / MOON_RADIUS;
-        colour += vec3(0.92, 0.94, 1.0) * (frame.moon.w * (1.0 - smoothstep(0.9, 1.0, off)));
+        colour += vec3(0.92, 0.94, 1.0) * (frame.moon.w * (1.0 - smoothstep(0.9, 1.0, off)) * (1.0 - frame.murk.w));
     }
     return vec4(tone(colour), 1.0);
 }
@@ -1610,10 +1731,11 @@ fn overlay_fs(in: Over) -> @location(0) vec4<f32> {
             }
         }
     }
-    // The mark of a shot that landed: four ticks round the middle, larger and red for a kill.
-    if frame.overlay_marks.x > 0.0 && r < 0.08 {
+    // The mark of a shot that landed: four ticks round where the gun points, larger and red for a kill.
+    let marked = at - frame.marks_at.xy;
+    if frame.overlay_marks.x > 0.0 && length(marked) < 0.08 {
         let size = mix(1.0, 1.6, frame.overlay_marks.y);
-        let p = abs(at) / size;
+        let p = abs(marked) / size;
         let along = (p.x + p.y) * 0.70710678;
         let across = abs(p.x - p.y) * 0.70710678;
         let tick = smoothstep(0.0035, 0.002, across) * smoothstep(0.012, 0.014, along) * smoothstep(0.036, 0.034, along);

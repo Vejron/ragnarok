@@ -147,6 +147,16 @@ pub struct Blow {
     pub at: [f32; 3],
     pub way: [f32; 3],
     pub strength: f32,
+    /// How a round's blow is heard: it glanced off, or it went through, a shell (`big`) or a
+    /// bullet. A blast's is heard as the blast.
+    pub heard: Option<Struck>,
+}
+
+/// How a round meeting armour is heard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck {
+    Glance,
+    Pierce { big: bool },
 }
 
 /// What a vehicle's turret and gun are trained to, for a mark on them and the smoke out of it.
@@ -216,7 +226,7 @@ impl HullMarks {
         let order = marked.made[0] + marked.made[1];
         marked.keep(Mark { on, scar, vital: false, hole: false, light: false, order });
         // It rocks the vehicle half as hard as a shell through it, at the nearest.
-        Some(Blow { at: std::array::from_fn(|k| at[k] + way[k] * distance), way, strength: 0.5 * share })
+        Some(Blow { at: std::array::from_fn(|k| at[k] + way[k] * distance), way, strength: 0.5 * share, heard: None })
     }
 
     /// A crash pressed vehicle `id` in where its side meets a ray along `way` (unit, inwards, the
@@ -319,7 +329,7 @@ fn locate(mark: &HullMark, size: f32, centre: f32, surfaces: &Surfaces, lay: Tra
     let way = way.map(|k| k / length);
     let from: [f32; 3] = std::array::from_fn(|k| at[k] - way[k] * BEFORE);
     let Met { distance, on, point: at, way: along, .. } = first(surfaces, lay, from, way, BEFORE + PAST)?;
-    let blow = Blow { at: std::array::from_fn(|k| from[k] + way[k] * distance), way, strength: crate::flinch::strength(hole, big, heavy, style == MARK_SCUFF) };
+    let blow = Blow { at: std::array::from_fn(|k| from[k] + way[k] * distance), way, strength: crate::flinch::strength(hole, big, heavy, style == MARK_SCUFF), heard: Some(if hole { Struck::Pierce { big } } else { Struck::Glance }) };
     let way = along;
     let scale = calibre * size;
     let scar = Scar {

@@ -12,9 +12,9 @@
 //! `<file.glb>#<node>+<node>@<clip>:<seconds>` poses one or two skinned nodes of it by a clip of its, that far into it
 //! (`player.glb#body_soldier+weapon_ak5@run_fwd:0.2`). `@=<file>` in a clip's place poses them by joint
 //! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
-//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--blast <radius>:<seconds>` is a shell's blast of that many
+//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, `--marker right,up` the mark of a hit where a gun that many degrees right of and above the look points, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--blast <radius>:<seconds>` is a shell's blast of that many
 //! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
-//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
+//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--far off` leaves the far shadows out. `--water under` draws it as seen from under the water's surface, in its murk. `--glass <share>` makes the models' window panes that much seen through. `--outfit 0xrrggbb` tints the posed models' outfits as a player's colour does. `--lamp ahead,up`, as often as wanted, is a lamp that many metres ahead of the eyes and over the ground there, shining every way; `--lamp ahead,up,beam` a headlight there shining ahead (with `--time 0` to see it at night). `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
 
 use anyhow::{Context, Result, bail};
@@ -55,6 +55,8 @@ struct Args {
     fell: Option<([f64; 2], f32, Option<f32>)>,
     /// What `--hurt`, `--dead` and `--ghost` lay over the view.
     overlay: vkengine::engine::Overlay,
+    /// The way the gun points that `--marker` marks a hit of: degrees right of and above the look.
+    marker: Option<[f32; 2]>,
     /// The samples a pixel is drawn with: 2, or 4 to see what the other two give.
     samples: u32,
     /// How grimy the models are, 0 to 1, if they are to be scarred by rounds: a shell's hole, a
@@ -70,10 +72,21 @@ struct Args {
     shattered: Option<f32>,
     /// A panel of lines hung before the eyes, as a wrist's is (`hud::Line`s worked out elsewhere).
     panel: Vec<vkengine::hud::Line>,
+    /// Whether the far shadows are left out, as they were before there were any.
+    no_far: bool,
+    /// Whether the eyes are under the water's surface, in its murk.
+    under_water: bool,
+    /// Lamps: each this far ahead of the eyes and this high over the ground there, metres, and
+    /// whether it is a headlight shining ahead along the look rather than a lamp shining every way.
+    lamps: Vec<(f32, f32, bool)>,
+    /// The colour the posed models' outfits are tinted, sRGB, if any.
+    outfit: Option<u32>,
+    /// How much is seen through the models' window panes, which are then a body of their own.
+    glass: Option<f32>,
 }
 
 fn args() -> Result<Args> {
-    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new(), panel: Vec::new() };
+    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), marker: None, samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new(), panel: Vec::new(), no_far: false, under_water: false, lamps: Vec::new(), outfit: None, glass: None };
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given.next().with_context(|| format!("{flag} wants a value"))?;
@@ -89,7 +102,20 @@ fn args() -> Result<Args> {
             "--pitch" => args.pitch = value.parse()?,
             "--out" => args.out = value.into(),
             "--samples" => args.samples = value.parse()?,
+            "--far" => args.no_far = value == "off",
+            "--water" => args.under_water = value == "under",
             "--time" => args.time = value.parse()?,
+            "--glass" => args.glass = Some(value.parse()?),
+            "--outfit" => args.outfit = Some(u32::from_str_radix(value.trim_start_matches("0x"), 16)?),
+            "--lamp" => {
+                let parts: Vec<&str> = value.split(',').collect();
+                let (ahead, up, beam) = match parts[..] {
+                    [ahead, up] => (ahead, up, false),
+                    [ahead, up, "beam"] => (ahead, up, true),
+                    _ => bail!("--lamp takes ahead,up or ahead,up,beam"),
+                };
+                args.lamps.push((ahead.parse()?, up.parse()?, beam));
+            }
             "--model" => args.models.push(value),
             "--blast" => {
                 let (radius, seconds) = pair(':')?;
@@ -129,6 +155,12 @@ fn args() -> Result<Args> {
                 args.overlay.blood = strength;
                 args.overlay.marker = 1.0;
                 args.overlay.arcs[0] = [bearing.parse::<f32>()?.to_radians(), 1.0];
+            }
+            "--marker" => {
+                // The mark of a shot that landed, where a gun this far right of and above the look points.
+                let (right, up) = pair(',')?;
+                args.overlay.marker = 1.0;
+                args.marker = Some([right.parse()?, up.parse()?]);
             }
             "--dead" => {
                 // Dead, with this many seconds until the ghost rises.
@@ -183,7 +215,7 @@ fn find_homebrew() -> Result<()> {
 fn main() -> Result<()> {
     #[cfg(target_os = "macos")]
     find_homebrew()?;
-    let args = args()?;
+    let mut args = args()?;
     let manifest = Manifest::decode(&std::fs::read(args.world.join("world.msgpack")).with_context(|| format!("no world in {}", args.world.display()))?)?;
     let grid = Grid::of(&manifest);
     let [x, z] = args.at.unwrap_or_else(|| manifest.spawns.first().map_or([0.0, 0.0], |s| [f64::from(s[0]) / 100.0, f64::from(s[1]) / 100.0]));
@@ -194,6 +226,7 @@ fn main() -> Result<()> {
     let gpu = Gpu::desktop(validate)?;
     let config = Config { tile_size: grid.size as f32, ground_side: grid.ground_side(), vertices: 8 << 20, indices: 24 << 20, foveated: false, samples: vk::SampleCountFlags::from_raw(args.samples), subsampled: false };
     let mut engine = unsafe { Engine::new(gpu, config)? };
+    engine.hidden[vkengine::engine::NO_FAR] = args.no_far;
     let world = args.world.clone();
     let mut streamer = Streamer::new(&manifest, Box::new(move |path| Ok(std::fs::read(world.join(path))?)));
 
@@ -262,7 +295,12 @@ fn main() -> Result<()> {
     let right = vkengine::maths::rotate(orientation, [0.032, 0.0, 0.0]);
     let aspect = extent.height as f32 / extent.width as f32;
     let eye = |side: f32| Eye { position: right.map(|c| c * side), orientation, left: -1.0, right: 1.0, up: aspect, down: -aspect };
-    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()), waves: 0.0, overlay: args.overlay };
+    // A gun's way, clockwise from north like the look and then up.
+    if let Some([right, up]) = args.marker {
+        let (turn, climb) = ((args.yaw + right).to_radians(), (args.pitch + up).to_radians());
+        args.overlay.aim = Some([turn.sin() * climb.cos(), climb.sin(), -turn.cos() * climb.cos()]);
+    }
+    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()), waves: 0.0, overlay: args.overlay, under_water: args.under_water };
 
     // The models, in a row across the view 8 m ahead, each on the ground where it stands.
     let ahead = vkengine::maths::rotate(qy, [0.0, 0.0, -1.0]);
@@ -281,7 +319,11 @@ fn main() -> Result<()> {
         let turn = yaw + 0.9;
         let orientation = [0.0, (turn * 0.5).sin(), 0.0, (turn * 0.5).cos()];
         let Some(clip) = clip else {
-            let mesh = model.shape(|name| node.is_none_or(|node| node == name))?;
+            let named = |name: &str| node.is_none_or(|node| node == name);
+            let mesh = match args.glass {
+                Some(_) => model.shape_of(named, |material| material != vkengine::models::GLASS)?,
+                None => model.shape(named)?,
+            };
             let shape = engine.add_shape(&mesh)?;
             let mut finish = Finish::painted(Some([0xb3161c, 0x2d4a78, 0xf0c419][at % 3]), Finish::GLOSS);
             if let Some(grime) = args.scarred {
@@ -292,6 +334,11 @@ fn main() -> Result<()> {
                 finish.scars = Scars { first, count: scars.len() as u32 - first, grime };
             }
             bodies.push(Body { shape, position: [bx, ground, bz], orientation, scale: 1.0, glow: 0.0, finish });
+            if let Some(clear) = args.glass
+                && let Ok(panes) = model.shape_of(named, |material| material == vkengine::models::GLASS)
+            {
+                bodies.push(Body { shape: engine.add_shape(&panes)?, position: [bx, ground, bz], orientation, scale: 1.0, glow: 0.0, finish: Finish::PLAIN.seen_through(clear) });
+            }
             continue;
         };
         let mut parts = [None; 2];
@@ -301,7 +348,7 @@ fn main() -> Result<()> {
         if let Some(file) = clip.strip_prefix('=') {
             // Joints worked out elsewhere, for a figure whose origin is on the ground under the eyes.
             let bytes = std::fs::read(file).with_context(|| format!("no joints at {file}"))?;
-            figures.push(Figure { parts, position: [x, y - args.up, z], orientation: [0.0, 0.0, 0.0, 1.0], pose: joints.len() as u32 });
+            figures.push(Figure { parts, position: [x, y - args.up, z], orientation: [0.0, 0.0, 0.0, 1.0], pose: joints.len() as u32, outfit: args.outfit.map(|c| [16, 8, 0].map(|shift| (((c >> shift) & 0xff) as f32 / 255.0).powf(2.2))) });
             joints.extend(bytes.chunks_exact(48).map(|joint| std::array::from_fn(|k| f32::from_le_bytes([joint[k * 4], joint[k * 4 + 1], joint[k * 4 + 2], joint[k * 4 + 3]]))));
             continue;
         }
@@ -309,7 +356,7 @@ fn main() -> Result<()> {
         let rig = model.rig()?;
         let mut mix = Mix::default();
         mix.add(&rig, rig.clip(clip).with_context(|| format!("no clip {clip} in {path}"))?, seconds.parse()?, 1.0);
-        figures.push(Figure { parts, position: [bx, ground, bz], orientation, pose: joints.len() as u32 });
+        figures.push(Figure { parts, position: [bx, ground, bz], orientation, pose: joints.len() as u32, outfit: args.outfit.map(|c| [16, 8, 0].map(|shift| (((c >> shift) & 0xff) as f32 / 255.0).powf(2.2))) });
         rig.skin(&mix.pose(&rig), &mut joints);
     }
     // The panel 0.4 m ahead of the eyes and 0.1 m under them, its face to them and leant back as a
@@ -318,7 +365,19 @@ fn main() -> Result<()> {
     let held = shared::quat::times(orientation, [(-lean * 0.5).sin(), 0.0, 0.0, (-lean * 0.5).cos()]);
     let hung = vkengine::maths::rotate(orientation, [0.0, -0.1, -0.4]);
     let panels = [vkengine::hud::Panel { position: [x + f64::from(hung[0]), y + f64::from(hung[1]), z + f64::from(hung[2])], orientation: held, fade: 1.0, lines: &args.panel }];
-    let moving = Moving { bodies: &bodies, figures: &figures, joints: &joints, scars: &scars, panels: if args.panel.is_empty() { &[] } else { &panels } };
+    // The lamps, a headlight's as the browser's (`entities/presenters/headlights.ts`): warm white,
+    // 40 m, dipped a little below the look's level.
+    let mut lamps = Vec::new();
+    for &(out, up, beam) in &args.lamps {
+        let (lx, lz) = (x + f64::from(ahead[0] * out), z + f64::from(ahead[2] * out));
+        let files = args.world.clone();
+        let ground = ground_height(&manifest, &move |path| Ok(std::fs::read(files.join(path))?), lx, lz)?;
+        let lamp = vkengine::lamps::Lamp::browser([lx, ground + f64::from(up), lz], 0xfff1d6, 5.0, if beam { 40.0 } else { 20.0 });
+        let dip = 0.08_f32;
+        let way = [ahead[0], -dip, ahead[2]].map(|c| c / (1.0 + dip * dip).sqrt());
+        lamps.push(if beam { lamp.along(vkengine::lamps::Beam { way, angle: 0.5, soft: 0.5 }) } else { lamp });
+    }
+    let moving = Moving { bodies: &bodies, figures: &figures, joints: &joints, scars: &scars, panels: if args.panel.is_empty() { &[] } else { &panels }, lamps: &lamps };
     // A panel with the map on it reads the world's map tiles round the point the map shows.
     let mut map = args.panel.iter().find_map(|line| if let vkengine::hud::Fill::Map { centre, .. } = line.fill { Some(centre) } else { None }).map(|centre| Ok::<_, anyhow::Error>((vkengine::map::Map::open(&args.world)?, centre))).transpose()?;
     if let Some([radius, seconds]) = args.blast {

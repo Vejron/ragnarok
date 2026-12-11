@@ -13,14 +13,15 @@
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea | --server host[:port] [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--one-stick] [--ride] [--ape] [--samples 4] [--subsampled]
+#   scripts/quest-run.sh --world worlds/umea | --server host[:port] [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--one-stick | --two-sticks] [--ride] [--ape] [--samples 4] [--subsampled]
 #                                   build, install, and with --world copy the world to the headset and
 #                                   fly through it alone, drawn by the engine; with --server join that
 #                                   server instead, whose world, models and sounds the app fetches
 #                                   from it (docs/QUEST.md's "Fetching the world"); --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
-#                                   --time is the time of day, 0 to 1 from midnight (noon without it);
-#                                   --compare trees (or ground, buildings, draped, water, roads for the asphalt's look, grass for the strokes of grass, or patterns for
+#                                   --time pins the time of day, 0 to 1 from midnight (without it the server's, or noon alone);
+#                                   --compare trees (or ground, buildings, draped, water, roads for the asphalt's look, grass for the strokes of grass, far for the far shadows, lamps for the
+#                                   light of lamps and flashes, panes for vehicles' panes drawn solid, or patterns for
 #                                   those on walls and roofs, several with commas) leaves those out every other second, and the log says
 #                                   which a line is ("full" or "bare"), to measure what they cost;
 #                                   --budget is what a frame may cost on the GPU, ms, before the eyes
@@ -29,7 +30,9 @@
 #                                   (started with RAGNAROK_BIND=0.0.0.0 on the same network), a host
 #                                   name alone the live server, which must run the same build;
 #                                   --one-stick walks with the right stick, leaves the left unread
-#                                   and has the player turn with their body, for a broken left stick;
+#                                   and has the player turn with their body, for a broken left stick:
+#                                   the development headset's is stuck, so it is on unless
+#                                   --two-sticks is given, or for --bundle unless asked;
 #                                   --ride is for a headset on a desk: the app gets into the
 #                                   vehicle it lands beside and drives it itself;
 #                                   --ape is for a headset on a desk too: once it has landed
@@ -65,11 +68,11 @@ BUNDLE=0
 WORLD=""
 AT=""
 STILL=0
-TIME=0.5
+TIME=
 COMPARE=-
 BUDGET=9
 SERVER=-
-ONE_STICK=0
+ONE_STICK=
 RIDE=0
 APE=0
 SAMPLES=2
@@ -89,6 +92,7 @@ while [[ $# -gt 0 ]]; do
         --budget) BUDGET="$2"; shift ;;
         --server) SERVER="$2"; shift ;;
         --one-stick) ONE_STICK=1 ;;
+        --two-sticks) ONE_STICK=0 ;;
         --ride) RIDE=1 ;;
         --ape) APE=1 ;;
         --samples) SAMPLES="$2"; shift ;;
@@ -97,6 +101,9 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+# The development headset's left stick is stuck, so it is left unread there; an APK made for
+# somebody else reads both.
+[[ -z "$ONE_STICK" ]] && ONE_STICK=$([[ "$BUNDLE" == 1 ]] && echo 0 || echo 1)
 OUT=target/quest
 mkdir -p "$OUT"
 if [[ "$BUNDLE" == 1 && "$SERVER" == - ]]; then
@@ -179,6 +186,9 @@ echo "Built $APK"
 [[ "$BUILD_ONLY" == 1 ]] && exit 0
 
 adb install -r "$OUT/ragnarok.apk"
+# The microphone, for voice chat, without the system asking in the headset; an app installed
+# another way asks once a voice channel is chosen.
+adb shell pm grant com.ragnarok.quest android.permission.RECORD_AUDIO || true
 DEVICE_FILES=/sdcard/Android/data/com.ragnarok.quest/files
 adb shell mkdir -p "$DEVICE_FILES"
 settings | adb shell "cat > $DEVICE_FILES/settings"

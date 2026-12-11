@@ -59,22 +59,39 @@ describe('an ape', () => {
       for (let i = 0; i < 60; i++) ape.update([0, APE_CENTRE, 0], 0, 0, hands(flags), grounded, false, DT)
       return ape.blend.map((weight) => Math.round(weight))
     }
-    expect(run(true, 0)).toEqual([1, 0, 0])
-    expect(run(false, REACH_LEFT)).toEqual([0, 0, 1])
-    expect(run(false, 0)).toEqual([0, 1, 0])
+    expect(run(true, 0)).toEqual([1, 0, 0, 0])
+    expect(run(false, REACH_LEFT)).toEqual([0, 0, 1, 0])
+    expect(run(false, 0)).toEqual([0, 1, 0, 0])
   })
 
   it('off its hands stands on a soldier’s feet, hangs under a canopy, and dead lies on its side by the ground', async () => {
     const ape = new Ape(await troop())
     for (let i = 0; i < 60; i++) ape.update([0, 40 + STAND_CENTRE, 0], 0, 0, undefined, false, true, DT)
     expect(ape.object.position.y).toBeCloseTo(40)
-    expect(ape.blend.map((weight) => Math.round(weight))).toEqual([0, 0, 1])
+    expect(ape.blend.map((weight) => Math.round(weight))).toEqual([0, 0, 1, 0])
     ape.dead = true
     ape.update([0, STAND_CENTRE, 0], 0, 0, undefined, true, false, DT)
     const head = ape.at('head')
     expect(head.y).toBeGreaterThan(0)
     expect(head.y).toBeLessThan(0.6)
     expect(Math.abs(head.x)).toBeGreaterThan(0.6)
+  })
+
+  it('sits in a seat with the middle of its head on the seat’s head point, its knees ahead of its hips', async () => {
+    const ape = new Ape(await troop())
+    const head = new Vector3(0.4, 1.6, -0.2)
+    // A hull turned a quarter to the left: its nose, -z, along -x.
+    const hull = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2)
+    for (let i = 0; i < 60; i++) ape.seat(head, hull, Math.PI / 2, 0, DT)
+    expect(ape.blend.map((weight) => Math.round(weight))).toEqual([0, 0, 0, 1])
+    ape.object.updateWorldMatrix(true, true)
+    const middle = ape.object.getObjectByName('head')!.localToWorld(new Vector3(0, 0.1, 0))
+    expect(middle.distanceTo(head)).toBeLessThan(1e-3)
+    const hips = ape.at('hips')
+    const knee = ape.at('shin_L')
+    expect(hips.x - knee.x).toBeGreaterThan(0.15)
+    expect(Math.abs(knee.y - hips.y)).toBeLessThan(0.12)
+    expect(head.y - hips.y).toBeGreaterThan(0.55)
   })
 
   it('holds its gun at its right palm, the barrel the way it looks', async () => {

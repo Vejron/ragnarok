@@ -4401,3 +4401,16 @@ fn a_helicopter_replayed_from_what_the_wire_carries_lands_where_the_server_has_i
     let (worst, _) = worst_replay(&airfield(), KIND_HELI, [0.0, 1.5, 0.0], script, 60 * 10);
     assert!(worst < 0.05, "the prediction strays {worst} m");
 }
+
+#[test]
+fn a_ray_from_inside_a_vehicle_held_as_an_obstacle_leaves_it_when_it_is_the_one_left_out() {
+    // A client holds the AMV its player works the mortar of as an obstacle, where the server has it,
+    // and the mortar's pivot is inside its hull.
+    let mut physics = Physics::new(&flat()).unwrap();
+    physics.set_obstacle(7, KIND_AMV, [0.0, 1.5, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0; 3], true);
+    physics.refresh();
+    let pivot = [shared::vehicles::amv::AMV_GUN_PIVOT[0], 1.5 + shared::vehicles::amv::AMV_GUN_PIVOT[1], shared::vehicles::amv::AMV_GUN_PIVOT[2]];
+    let along = [0.0, 1.2f32.sin(), -1.2f32.cos()];
+    assert_eq!(physics.cast_ray(pivot, along, 50.0, 999), Some(0.0), "another's ray meets it");
+    assert_eq!(physics.cast_ray(pivot, along, 50.0, 7), None, "its own leaves it");
+}
