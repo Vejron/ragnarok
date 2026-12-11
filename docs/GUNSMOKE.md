@@ -219,6 +219,12 @@ of five cannons, one of them at the camera's own muzzle, where a billow fills th
 reads the book five times a pixel and is drawn half as wide again as the puff it stands for.
 `PUFF_HUE` and the softer crease came after these runs: two more mixes a pixel, not measured.
 
+Measured again with the bench cleaning up after each part ([GPU-PERFORMANCE.md](GPU-PERFORMANCE.md#smoke)),
+the volley is 0.38 to 0.40 ms, the firefight 0.24 ms, the screen 0.46 ms and standing in smoke
+0.18 to 0.21 ms: the numbers above were read against a frame that still carried the volley's
+halos, old and new alike. That sweep also found that smoke costs by the pixels it starts and not
+by what they read, so a billow costs for being half as wide again as its puff, not for its book.
+
 ```sh
 node client/scripts/gpu-bench.mjs --views forest,night --parts gunsmoke --no-shots
 node client/scripts/gpu-bench.mjs --views forest,night --parts gunsmoke --shoot --scale 1   # pictures

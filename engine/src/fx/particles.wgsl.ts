@@ -1,5 +1,6 @@
 import { COMMON_WGSL } from '../materials/common.wgsl'
 import { LIGHT_CELL_MAX, LIGHT_GRID } from '../scene/lightgrid'
+import { BOUNDS_UNIT } from './effect'
 import { FLIPBOOK_FRAMES, FLIPBOOK_MOTION, FLIPBOOK_SIZE, FLIPBOOK_SMOKE_FRAMES } from './flipbook.wgsl'
 
 /** Per-particle state, shared by the compute and render shaders. */
@@ -80,10 +81,20 @@ struct Sim {
   wind: vec4f,
   // The light grid's corner (world x, z), 1 / its cell size, the number of lights listed.
   lights: vec4f,
+  // The view and projection the frame is drawn with.
+  viewProj: mat4x4f,
+  // 1 when the part of the screen the particles touch is wanted (\`Counters\`), three unused.
+  bounds: vec4f,
 }
 
 struct Counters {
   dead: atomic<i32>,
+  // The part of the screen the live particles' billboards can touch this frame (\`Effect.bounds\`): the
+  // least x and y and the greatest, in BOUNDS_UNITs of the screen's -1 to 1.
+  lowX: atomic<i32>,
+  lowY: atomic<i32>,
+  highX: atomic<i32>,
+  highY: atomic<i32>,
 }
 
 @group(0) @binding(0) var<uniform> sim: Sim;
@@ -228,6 +239,49 @@ fn lightAt(world: vec3f) -> vec3f {
   return sum;
 }
 
+const BOUNDS_UNIT = ${BOUNDS_UNIT}.0;
+// How many times wider than it is a far drop is drawn at most (the render shader's DROP_WIDEN).
+const BOUNDS_DROP = 8.0;
+
+// Widens the pool's bounds on the screen to take in a particle at \`pos\` moving at \`speed\` m/s: the
+// square its billboard is drawn in at its largest, whichever way it is turned, and the length it is
+// drawn out to. Never too small, and the whole screen for one the eye is inside of.
+fn bound(pos: vec3f, speed: f32, p: Particle) {
+  var r = max(p.size.x, p.size.y) * 0.71 + p.look.x * speed * 0.5;
+  if ((p.state.y & PF_DROP) != 0u) {
+    r *= BOUNDS_DROP;
+  }
+  let m = sim.viewProj;
+  let c = m * vec4f(pos, 1.0);
+  // The nearest and the farthest of it into the view. Wholly behind the eye, it touches nothing.
+  let near = c.w - r;
+  let far = c.w + r;
+  if (far <= 0.01) {
+    return;
+  }
+  var low = vec2f(-1.0);
+  var high = vec2f(1.0);
+  if (near > 0.01) {
+    // How far a metre across the view moves a point before the divide, each way.
+    let reach = vec2f(length(vec3f(m[0].x, m[1].x, m[2].x)), length(vec3f(m[0].y, m[1].y, m[2].y))) * r;
+    let a = c.xy - reach;
+    let b = c.xy + reach;
+    low = min(a / near, a / far);
+    high = max(b / near, b / far);
+    if (any(low > vec2f(1.0)) || any(high < vec2f(-1.0))) {
+      return;
+    }
+    low = max(low, vec2f(-1.0));
+    high = min(high, vec2f(1.0));
+  }
+  let l = vec2i(floor(low * BOUNDS_UNIT));
+  let h = vec2i(ceil(high * BOUNDS_UNIT));
+  atomicMin(&counters.lowX, l.x);
+  atomicMin(&counters.lowY, l.y);
+  atomicMax(&counters.highX, h.x);
+  atomicMax(&counters.highY, h.y);
+}
+
 @compute @workgroup_size(64)
 fn simulate(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
@@ -268,6 +322,9 @@ fn simulate(@builtin(global_invocation_id) id: vec3u) {
   if ((p.state.y & (PF_ADDITIVE | PF_PUFF | PF_EMISSIVE)) == PF_PUFF || (p.state.y & PF_FLIPBOOK) != 0u) {
     particles[i].lit = vec4f(lightAt(pos), 0.0);
   }
+  if (sim.bounds.x > 0.5) {
+    bound(pos, length(v), p);
+  }
   let blend = select(0u, 1u, (p.state.y & PF_ADDITIVE) != 0u);
   let n = atomicAdd(&args[blend * 4u + 1u], 1u);
   alive[blend * sim.capacity + n] = i;
@@ -281,8 +338,9 @@ fn simulate(@builtin(global_invocation_id) id: vec3u) {
  * (`BLEND`, set per pipeline), is drawn as nothing.
  */
 export function particleRenderWgsl(multisampled: boolean, half = false, stable = false) {
-  // At half resolution one pixel stands for four of the scene's: the nearest depth of the four, so smoke is
-  // hidden a little too much at an edge rather than drawn over the thing in front of it.
+  // At half resolution one pixel stands for four of the scene's: the nearest depth of the four, as the
+  // depth the pass tests against has it, so smoke is hidden a little too much at an edge rather than
+  // drawn over the thing in front of it.
   const sceneDepth = half
     ? `let c = vec2i(in.clip.xy) * 2;
   let d = max(max(textureLoad(sceneDepth, c, 0), textureLoad(sceneDepth, c + vec2i(1, 0), 0)),
@@ -455,6 +513,20 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   out.seed = f32(index % 97u);
   out.rot = rot;
   out.viewDepth = -(frame.view * vec4f(p.posAge.xyz, 1.0)).z;
+  ${half ? `// The depth test throws out what the scene hides before a pixel of it is started, which is what smoke
+  // costs by. A puff is hidden where a surface is nearer than its billboard, which is where it is drawn.
+  // A book's own surface swells up to half its size toward the eye, and a glare shows on what stands
+  // within its reach in front of it: those are tested that much nearer the eye than they stand.
+  var before = select(0.0, size * 0.5, flip);
+  if ((p.state.y & PF_GLARE) != 0u) {
+    before = clamp(size * 0.5, 0.05, GLARE_REACH);
+  }
+  if (before > 0.0 && near > 0.0) {
+    // Depth is a matter of the distance into the view alone, so any point that far in gives it.
+    let ahead = -vec3f(frame.view[0].z, frame.view[1].z, frame.view[2].z);
+    let nearer = frame.viewProj * vec4f(frame.cameraPos.xyz + ahead * max(out.viewDepth - before, frame.clip.x * 1.01), 1.0);
+    out.clip.z = nearer.z / nearer.w * out.clip.w;
+  }` : ''}
   out.flags = p.state.y;
   out.size = size;
   out.drop = select(vec2f(aspect, width / size * cover * frame.viewport.y), vec2f(p.posAge.w, t), flip);

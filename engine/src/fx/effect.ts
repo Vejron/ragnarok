@@ -6,13 +6,17 @@ export interface EffectContext {
   /** Group 0 of every scene shader: frame uniforms, object records, materials, draw list. */
   sceneLayout: GPUBindGroupLayout
   sceneGroup: GPUBindGroup
-  /** The scene's depth, readable while effects draw (the effects pass holds it read-only). */
+  /** The scene's depth at the screen's size, readable while effects draw. */
   depthView: GPUTextureView
   /** Samples per pixel of the target being drawn into (1 for the half-resolution target). */
   sampleCount: number
   /** Samples per pixel of `depthView`, which is always the full-resolution scene depth. */
   depthSamples: number
-  /** True while drawing into the half-resolution target: no depth attachment, depth is only sampled. */
+  /**
+   * True while drawing into the half-resolution target, where one pixel stands for four of the screen's.
+   * The pass tests against a depth of its own, of `depthFormat`: the scene's at that size, each pixel
+   * the nearest of its four. The effects pass tests against `depthView` itself, held read-only.
+   */
   half: boolean
   colorFormat: GPUTextureFormat
   depthFormat: GPUTextureFormat
@@ -35,7 +39,14 @@ export interface EffectContext {
    * what reads them, and the air's swirls that bend them with what reads those.
    */
   flipbook: { colour: GPUTextureView; motion: GPUTextureView; sampler: GPUSampler; swirl: GPUTextureView; swirlSampler: GPUSampler }
+  /** The view and projection this frame is drawn with, as the scene shaders have it (`frame.viewProj`): sixteen numbers, a column after another. */
+  viewProj: ArrayLike<number>
 }
+
+/** Bytes of the bounds an effect writes with `Effect.bounds`: four whole numbers of four bytes. */
+export const BOUNDS_BYTES = 16
+/** What 1 is written as in an effect's bounds: the screen runs from -BOUNDS_UNIT to BOUNDS_UNIT each way. */
+export const BOUNDS_UNIT = 32767
 
 /**
  * Something drawn by its own GPU code rather than as meshes: particles, trails, analytic effects. The
@@ -64,6 +75,18 @@ export abstract class Effect extends Node {
 
   /** Records the draws; returns how many draw calls it made. */
   abstract draw(ctx: EffectContext, pass: GPURenderPassEncoder): number
+
+  /**
+   * The part of the screen this frame's `draw` can touch, for an effect drawn at half resolution: the
+   * target is only laid over the image there, and the scene's depth only made there, which is most of
+   * what a little smoke costs. Records the copy of it into `into` at `offset` (`BOUNDS_BYTES` of it:
+   * the least x and y and the greatest, in `BOUNDS_UNIT`s of the screen's -1 to 1, the least above the
+   * greatest when there is nothing), and returns true; or returns false when it cannot say, which
+   * means the whole screen. Asked after `prepare`, of an effect that is not idle.
+   */
+  bounds(_encoder: GPUCommandEncoder, _into: GPUBuffer, _offset: number): boolean {
+    return false
+  }
 
   /** Called once the frame is submitted, for reading results back. */
   afterSubmit() {}

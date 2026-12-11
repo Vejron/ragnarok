@@ -27,6 +27,18 @@ the run falls on both alike.
   of them until the pass was removed: [GLOW.md](GLOW.md).)
 - **A firefight:** `--parts firefight,firefightBare` adds flashes, fire and a blast to the view, with
   and without their halos; the two numbers' difference is what the glow costs.
+- **Smoke and blasts:** `--parts blast,blastSmoke,blastRings,barrage,gunsmoke,smokescreen,insmoke` add
+  one each. `smokeFloor`, `haloFloor` and `sparkFloor` add a single small puff far off to the smoke's,
+  the halos' and the sparks' pool: next to nothing is drawn, so the number is what the pool's passes
+  cost whenever anything in them is alive. `--views ground` looks down at the ground, and
+  `blastBuried`, `blastSmokeBuried` and `smokescreenBuried` put theirs along that line of sight, in
+  view and under the ground: what an effect costs that is wholly hidden.
+- **A part that adds something must run all of it to its end in its undo**, flashes and halos
+  included, and the bench then draws frames one at a time until the pools have read back that they
+  are empty (`settle`). A pool goes idle only when its count of the dead has been read back, which
+  happens between tasks, and never inside the timing loop. Until this was so, the gun's part left
+  its halos alive, the frame every part is compared with carried their passes, and every part read
+  about 0.15 ms low.
 - **Your own variants:** `--extra 'name=<js>'` adds one. The JS sees `g` (the game), `r` (the renderer)
   and `e` (the engine scene), and returns a function that undoes it.
 - **Screenshots:** a screenshot of each view goes to `client/bench-out/` (untracked), read back from the
@@ -326,11 +338,71 @@ cloud, almost every puff round the eye swallows the screen, and those are faded 
 A puff faded out altogether is now put on one point outside the view, so it costs no pixel, and
 standing in the smoke costs 0.1-0.2 ms (`--parts insmoke`).
 
+### What smoke costs by: pixels started
+
+A sweep of the particle shader for something to save found that almost nothing in it is worth
+saving. In the `ground` view, with a tank's smoke screen buried in view (2268 × 1258, a frame of
+1.92 ms, the floor of any smoke 0.10 ms):
+
+| The buried screen's pixels | Costs |
+|---|---|
+| As they were: every pixel worked out in full, then faded to nothing | 0.53 ms |
+| Left as soon as the scene's depth says they are hidden, before the noise and the shading | 0.50 ms |
+| Left at once, reading nothing | 0.50 ms |
+| With quads half as wide (a quarter of the pixels) | 0.21 ms |
+| With no pixels at all | 0.10 ms |
+
+So on this GPU a pixel of smoke costs what it costs to start it, and the puff's noise, its light
+and the four depths it reads are a twentieth of that. Three things in the shader were tried on the
+strength of reading it and are not in: passing what is the same over a whole particle without
+interpolating it (`@interpolate(flat)`: a barrage 0.82 ms against 0.78), one `textureGather` for
+the four depths (no difference), and moving the per-particle sums out of the pixel's shader (not
+built, there being nothing to win). What does pay is starting fewer pixels, in two ways
+([RENDERING.md](RENDERING.md) has how):
+
+- **The depth test throws out what the scene hides.** The half-resolution pass had no depth to
+  test against, so smoke behind a ridge, a house or a trunk, and the lower half of every puff that
+  sits on the ground, was started and worked out to nothing.
+- **The pass that lays the smoke over the image covers only where the smoke is.** Across the whole
+  screen it was 0.065 ms however little smoke there was: two thirds of what one far puff cost.
+
+Old and new in turn, three runs each, in the forest (a frame of 2.85 ms) and for the buried ones
+in the `ground` view:
+
+| `--parts` | Before | After |
+|---|---|---|
+| `smokeFloor`, one small puff far off | 0.10, 0.09, 0.10 ms | 0.02, 0.04, 0.04 ms |
+| `haloFloor`, the same in the halos' pool | 0.10, 0.09, 0.09 ms | 0.03, 0.04, 0.03 ms |
+| `smokescreen` | 0.57, 0.57, 0.56 ms | 0.45, 0.46, 0.46 ms |
+| `barrage`, twelve tank shells | 0.78, 0.78, 0.78 ms | 0.68, 0.69, 0.70 ms |
+| `smokescreenBuried` | 0.53, 0.52, 0.53 ms | 0.13, 0.12, 0.12 ms |
+| `blastBuried` | 0.20, 0.18, 0.19 ms | 0.16, 0.15, 0.15 ms |
+| `blast` | 0.21, 0.20, 0.20 ms | 0.17, 0.20, 0.20 ms |
+| `blastSmoke` | 0.25, 0.23, 0.24 ms | 0.21, 0.24, 0.23 ms |
+| `gunsmoke` | 0.39, 0.38, 0.38 ms | 0.37, 0.40, 0.39 ms |
+| `firefight` | 0.24, 0.24, 0.24 ms | 0.24, 0.24, 0.24 ms |
+| `insmoke`, the camera inside a cloud | 0.18, 0.17, 0.18 ms | 0.18, 0.21, 0.19 ms |
+
+A single blast and a gun's volley are as they were: their dust and halos reach over most of the
+view, so the rectangle is most of the screen, and little of them is hidden. Inside a cloud the
+depth is filled for the whole screen and nothing is hidden by it, which is the 0.02 ms the worst
+run shows. The half-size depth is 2.9 MB more on the GPU at this size (worked out, not measured).
+
+Two versions of the depth were slower and are not in. As a pass of its own, stored and then read
+by the smoke's pass, it took the floor from 0.10 to 0.15 ms: 2.9 MB written and read back every
+frame. Filled across the whole screen inside the smoke's pass it left the floor at 0.07 ms.
+
+These numbers are from the bench as it now cleans up after each part (above). The ones further up
+this section for the gun's volley, the firefight, the screen and standing in smoke were read
+against a frame that still carried the gun's halos, and are low by up to 0.15 ms.
+
 The screens' pool is drawn slot by slot (`ParticleSystem.stableOrder`) rather than from the live
 list, so its puffs blend in the same order every frame and do not shimmer. That runs the vertex shader
 for all 1536 slots, live or not, and measured no slower (`smokescreen` 0.46-0.48 ms with it).
 The smoke's own pool of 4096 is drawn the same way, as a gun's bank of smoke flickered without it: a
 firefight costs 0.13 ms with it and 0.10-0.13 ms without (`--parts firefight`, in the forest).
+A pool only ever holds one blend class in the game, and only a class it has held is drawn
+(`ParticleSystem.classes`), which halves those vertex shader runs: about 0.01 ms for the 4096.
 
 ## Houses with a style of their own
 
@@ -406,6 +478,13 @@ the view, and nothing in the forest view, at quality high on `umea`:
   without; `subgroups` speed reductions in compute, which are 0.1 ms in all; `fragment_depth` keeps the
   early depth test for a shader that writes depth, and only the full-screen depth copy does;
   `buffer_view` and `swizzle_assignment` change how code is written, not how fast it runs.
+- **One set of pipelines for all the particle pools.** Each of the twelve makes its own shader
+  module and pipelines, the render ones at its first draw. The frame in which a fresh page's first
+  blast is drawn took 9.1 ms against 6.9 to 7.5 ms for the frames before it and 5.5 ms for the
+  second blast's: 2 ms, once. Not built.
+- **A ground ring tested against the far side of its box**, to spare the sky and what stands beyond
+  it while the eye is inside the ring: not built. The two rings of a tank shell's blast cost
+  0.13 ms for the half second that they are round the eye, and at best half of that would go.
 - **`rg11b10ufloat` for the HDR image** (4 bytes a pixel, not 8, where the device has
   `rg11b10ufloat-renderable`): slower on Apple's GPU, forest 3.88 → 4.37 ms, so it was reverted.
 - **A depth pre-pass for everything opaque:** a tiled GPU already shades each pixel of opaque,

@@ -1,5 +1,5 @@
 import { Color } from '../math/vec'
-import { Effect, type EffectContext } from './effect'
+import { BOUNDS_BYTES, Effect, type EffectContext } from './effect'
 import { PARTICLE_COMPUTE_WGSL, particleRenderWgsl } from './particles.wgsl'
 
 type Vec3Like = readonly [number, number, number] | { x: number; y: number; z: number }
@@ -122,6 +122,8 @@ export class ParticleSystem extends Effect {
   private aliveAt = -1
   /** The pool had nothing alive and nothing new at the last `prepare`. */
   private empty = true
+  /** The blend classes it has ever been given a particle of, a bit each (1 alpha, 2 additive): one it never held is not drawn. */
+  private classes = 0
   private commands = new Float32Array(256 * COMMAND_FLOATS)
   private commandWords = new Uint32Array(this.commands.buffer)
   private commandCount = 0
@@ -211,7 +213,9 @@ export class ParticleSystem extends Effect {
     w[o + 21] = this.spawnCount
     w[o + 22] = this.seed = (this.seed * 1664525 + 1013904223) >>> 0
     const book = spec.shape === 'flipbook' || spec.shape === 'smokebook'
-    w[o + 23] = (spec.bounce ? PF_BOUNCE : 0) | (spec.blend === 'additive' && !book ? PF_ADDITIVE : 0) | (spec.fog === false ? PF_NO_FOG : 0) | (spec.shape === 'puff' ? PF_PUFF : 0) | (spec.shape === 'drop' ? PF_DROP : 0) | (spec.shape === 'glare' ? PF_GLARE : 0) | (spec.hold ? PF_HOLD : 0) | (spec.scatter ? PF_SCATTER : 0) | (spec.emissive ? PF_EMISSIVE : 0) | (book ? PF_FLIPBOOK : 0) | (spec.shape === 'smokebook' ? PF_SMOKEBOOK : 0)
+    const additive = spec.blend === 'additive' && !book
+    this.classes |= additive ? 2 : 1
+    w[o + 23] = (spec.bounce ? PF_BOUNCE : 0) | (additive ? PF_ADDITIVE : 0) | (spec.fog === false ? PF_NO_FOG : 0) | (spec.shape === 'puff' ? PF_PUFF : 0) | (spec.shape === 'drop' ? PF_DROP : 0) | (spec.shape === 'glare' ? PF_GLARE : 0) | (spec.hold ? PF_HOLD : 0) | (spec.scatter ? PF_SCATTER : 0) | (spec.emissive ? PF_EMISSIVE : 0) | (book ? PF_FLIPBOOK : 0) | (spec.shape === 'smokebook' ? PF_SMOKEBOOK : 0)
     const a = toLinear(spec.color, this.color)
     const b = toLinear(color2, this.color2)
     c[o + 24] = a.r; c[o + 25] = a.g; c[o + 26] = a.b
@@ -267,7 +271,11 @@ export class ParticleSystem extends Effect {
     sim[13] = ctx.lights.originZ
     sim[14] = ctx.lights.perCell
     sim[15] = ctx.lights.count
+    for (let i = 0; i < 16; i++) sim[16 + i] = ctx.viewProj[i]!
+    // Only one drawn at half resolution is asked where it is on the screen (`bounds`).
+    sim[32] = this.halfResolution ? 1 : 0
     device.queue.writeBuffer(gpu.simBuffer, 0, sim)
+    device.queue.writeBuffer(gpu.counters, 4, gpu.boundsReset)
     // Instance counts start at zero; the simulation counts the live particles back in.
     device.queue.writeBuffer(gpu.argsBuffer, 0, gpu.argsReset)
     const pass = encoder.beginComputePass({ label: 'particles' })
@@ -292,18 +300,29 @@ export class ParticleSystem extends Effect {
     return this.empty
   }
 
+  override bounds(encoder: GPUCommandEncoder, into: GPUBuffer, offset: number): boolean {
+    if (!this.gpu) return false
+    // What this frame's simulation wrote beside the count of the dead.
+    encoder.copyBufferToBuffer(this.gpu.counters, 4, into, offset, BOUNDS_BYTES)
+    return true
+  }
+
   draw(ctx: EffectContext, pass: GPURenderPassEncoder): number {
     const gpu = this.gpu
     if (!gpu || this.empty) return 0
     gpu.ensureRender(ctx, this.stableOrder)
+    let draws = 0
     for (let blend = 0; blend < 2; blend++) {
+      // Drawn in slot order, a class costs a vertex shader run for every slot, whether it holds any or not.
+      if (!(this.classes & (1 << blend))) continue
       pass.setPipeline(gpu.renderPipelines[blend]!)
       pass.setBindGroup(0, ctx.sceneGroup)
       pass.setBindGroup(1, gpu.renderGroups[blend]!)
       if (this.stableOrder) pass.draw(6, this.capacity)
       else pass.drawIndirect(gpu.argsBuffer, blend * 16)
+      draws++
     }
-    return 2
+    return draws
   }
 
   override afterSubmit() {
@@ -317,7 +336,9 @@ function toLinear(c: number | Color, out: Color): Color {
 
 /** The GPU half of a ParticleSystem, made on first use. */
 class ParticleGpu {
-  readonly simData = new Float32Array(16)
+  readonly simData = new Float32Array(36)
+  /** What the bounds in `counters` are set to before a frame's simulation widens them: nothing. */
+  readonly boundsReset = new Int32Array([2147483647, 2147483647, -2147483647, -2147483647])
   readonly simBuffer: GPUBuffer
   readonly argsBuffer: GPUBuffer
   readonly argsReset: Uint32Array<ArrayBuffer>
@@ -329,7 +350,8 @@ class ParticleGpu {
   groundVersion = 0
   private readonly particles: GPUBuffer
   private readonly deadList: GPUBuffer
-  private readonly counters: GPUBuffer
+  /** The count of the dead, and after it the part of the screen the live ones touch (`Counters` in the shader). */
+  readonly counters: GPUBuffer
   private readonly alive: GPUBuffer
   private commandBuffer: GPUBuffer
   private groundTexture: GPUTexture
@@ -343,10 +365,10 @@ class ParticleGpu {
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     this.particles = device.createBuffer({ label: 'particles', size: capacity * PARTICLE_BYTES, usage: storage })
     this.deadList = device.createBuffer({ label: 'particle dead list', size: capacity * 4, usage: storage })
-    this.counters = device.createBuffer({ label: 'particle counters', size: 16, usage: storage | GPUBufferUsage.COPY_SRC })
+    this.counters = device.createBuffer({ label: 'particle counters', size: 32, usage: storage | GPUBufferUsage.COPY_SRC })
     this.alive = device.createBuffer({ label: 'particle alive list', size: capacity * 2 * 4, usage: storage })
     this.argsBuffer = device.createBuffer({ label: 'particle draw args', size: 32, usage: storage | GPUBufferUsage.INDIRECT })
-    this.simBuffer = device.createBuffer({ label: 'particle sim', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.simBuffer = device.createBuffer({ label: 'particle sim', size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.commandBuffer = this.makeCommandBuffer(256)
     this.groundTexture = this.makeGroundTexture(1, 1)
     // Every slot starts dead: the dead stack holds all of them.
@@ -443,7 +465,7 @@ class ParticleGpu {
         fragment: { module, entryPoint: 'fs', targets: [{ format: ctx.colorFormat, blend }] },
         primitive: { topology: 'triangle-list' },
         // Tested against the scene's depth (reversed: nearer is larger), never written.
-        depthStencil: ctx.half ? undefined : { format: ctx.depthFormat, depthWriteEnabled: false, depthCompare: 'greater-equal' },
+        depthStencil: { format: ctx.depthFormat, depthWriteEnabled: false, depthCompare: 'greater-equal' },
         multisample: { count: ctx.sampleCount },
       }))
       this.renderMode = modeKey

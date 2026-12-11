@@ -22,8 +22,9 @@ game.frame()
         ├─ effect prepare   compute: particle emit + simulate
         ├─ shadow pass      sun depth map
         ├─ main pass        4× MSAA, rgba16float, reversed depth; held meshes (the map in hand) last
-        ├─ effects half     smoke at half resolution into its own target (`halfResolution` effects)
-        ├─ effects pass     that target laid over, then particles, ribbons + flashes, depth read-only,
+        ├─ effects half     smoke at half resolution into its own target (`halfResolution` effects),
+        │                   tested against the scene's depth at that size, which the pass makes first
+        ├─ effects pass     that target laid over where the smoke is, then particles, ribbons + flashes, depth read-only,
         │                   then the overlay (the gunsight), over everything; the image resolves
         │                   (both left out while every effect is `idle` and there is no overlay)
         └─ output pass      ink from depth, white-hot, tone mapping, sRGB → canvas
@@ -315,13 +316,27 @@ after the solid scene, with the scene's depth bound read-only so they can be sof
   radius `size + grow·p`) that the vertex shader evaluates, so nothing is touched per frame. A streak is a
   camera-facing strip, `soft` ones falling away to nothing at their edges; `bright` pieces ignore fog.
 - **Half resolution.** An effect with `halfResolution = true` (the alpha smoke pool) draws into a
-  half-width, half-height target, cleared to nothing, with no depth attachment: its soft-particle
-  fade reads the nearest of the four full-resolution depths each pixel covers, so smoke errs towards
-  hiding at an edge rather than painting over what is in front. The target holds premultiplied colour
-  and coverage and is blended over the image at the start of the effects pass. Smoke is big, soft
-  overdraw whose cost goes with pixels covered, so this quarters it (the barrage of a dozen overlapping
-  wrecks and shells at 2560×1600 went from about 35 ms to about 12 ms of GPU time). Small hard
-  particles (sparks, gravel) are in the full-resolution additive pool and stay sharp.
+  half-width, half-height target, cleared to nothing. Its soft-particle fade reads the nearest of the
+  four full-resolution depths each pixel covers, so smoke errs towards hiding at an edge rather than
+  painting over what is in front. The target holds premultiplied colour and coverage and is blended
+  over the image at the start of the effects pass. Smoke is big, soft overdraw whose cost goes with
+  pixels covered, so this quarters it (the barrage of a dozen overlapping wrecks and shells at
+  2560×1600 went from about 35 ms to about 12 ms of GPU time). Small hard particles (sparks, gravel)
+  are in the full-resolution additive pool and stay sharp.
+  - **What the scene hides is never started.** Smoke costs by the pixels it starts and not by what
+    they work out ([GPU-PERFORMANCE.md](GPU-PERFORMANCE.md#smoke)), so the pass has a depth of its
+    own to test against: the scene's at half size, each pixel the nearest of its four, which is
+    exactly where the soft fade reaches nothing. The pass's first draw fills it
+    (`HalfResolution.nearest`), and it is cleared when the pass begins and discarded when it ends, so
+    on a tiled GPU it is never loaded or stored. A puff is tested where its billboard stands. A
+    book, whose surface swells toward the eye, and a glare, which shows on what stands just in front
+    of it, are tested that much nearer.
+  - **Only where the smoke is.** Each half-resolution pool has the GPU work out the rectangle of the
+    screen its live particles can touch (`bound` in the simulation, four atomics beside the count of
+    the dead), and `Effect.bounds` has it copied into `HalfResolution.bounds`, with no reading back.
+    The draw that fills the depth and the one that lays the target over the image cover the
+    rectangle round them all and no more. An effect that cannot say (`bounds` returns false) makes
+    it the whole screen.
 - **The blast's books** (`Flipbook`, [EXPLOSIONS.md](EXPLOSIONS.md)): 64 frames of a fireball turning
   to smoke and 32 of the smoke that stands after it (a small fluid simulation, `SmokeBake`), baked by
   compute over the first 43 frames a renderer draws, and played by particles with `shape: 'flipbook'` and `'smokebook'`, each frame

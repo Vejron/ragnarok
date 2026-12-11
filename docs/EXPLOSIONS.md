@@ -292,6 +292,15 @@ for a tank shell, which was then cut to two; the last two runs are as the code i
   puts the sun out, `?at=0.3` stops one blast that far through its life, and `?radius=2.3` plays a
   20 mm round's.
 
+**A sweep for what could be saved** found that a pixel of smoke costs what it costs to start, and
+next to nothing for what it then works out, so the books' five reads and the puffs' light are not
+where the time is. The smoke's pass now has a depth to be tested against and is laid over the
+image only where the smoke is ([GPU-PERFORMANCE.md](GPU-PERFORMANCE.md#smoke) has the tables): a
+barrage went from 0.78 to 0.69 ms and a blast wholly behind something from 0.19 to 0.15 ms, while
+one blast in the open is as it was, 0.20 ms as fire and 0.24 ms as smoke. Those are measured with
+the bench cleaning up after each part, which the tables above were not; the two rings are 0.13 ms
+so measured. Spawning a blast takes the main thread 0.1 to 0.3 ms, once (2.2 ms for a page's first).
+
 ## Not done
 
 - **The Quest** draws its blast as before (`crates/vkengine/src/effects.rs`). Its particles are

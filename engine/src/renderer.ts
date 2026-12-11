@@ -1,4 +1,4 @@
-import { Effect, type EffectContext } from './fx/effect'
+import { BOUNDS_BYTES, Effect, type EffectContext } from './fx/effect'
 import { Flipbook } from './fx/flipbook'
 import { GeometryArena, VERTEX_LAYOUT, type GeometrySlot } from './gpu/arena'
 import { BoneTable } from './gpu/bones'
@@ -23,7 +23,7 @@ import { HorizonPass } from './passes/horizon'
 import { CLOUD_HEIGHT } from './materials/sky.wgsl'
 import { transmittance } from './scene/atmosphere'
 import { HudLayer, HudPass } from './hud/layer'
-import { HalfResolution } from './passes/halfres'
+import { BOUNDS_SLOTS, HalfResolution } from './passes/halfres'
 import { LIGHT_CELL, LightGrid } from './scene/lightgrid'
 import { outputWgsl } from './passes/output.wgsl'
 import type { PerspectiveCamera } from './scene/camera'
@@ -562,7 +562,7 @@ export class Renderer {
       fragment: { module: outputModule, entryPoint: 'fs', targets: [{ format: this.format }] },
       primitive: { topology: 'triangle-list' },
     })
-    this.halfResolution = new HalfResolution(device, HDR_FORMAT)
+    this.halfResolution = new HalfResolution(device, HDR_FORMAT, DEPTH_FORMAT)
     this.linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
     this.penNoise = device.createTexture({ label: 'pen noise', size: [PEN_NOISE, PEN_NOISE], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
     const random = new Uint8Array(PEN_NOISE * PEN_NOISE * 4)
@@ -727,7 +727,7 @@ export class Renderer {
     stats.shadowTriangles = 0
     stats.shadowDraws = 0
     this.flipbook.bake(encoder)
-    const effects = this.effectContext()
+    const effects = this.effectContext(camera)
     for (const effect of this.effects) effect.prepare(effects, encoder)
     const inverted = (scene.sky || scene.beams || scene.ink) && mat4.invert(this.inverseViewProj, camera.viewProjection) !== null
     if (scene.sky) {
@@ -1512,7 +1512,7 @@ export class Renderer {
     pass.end()
   }
 
-  private effectContext(): EffectContext {
+  private effectContext(camera: PerspectiveCamera): EffectContext {
     return {
       device: this.device,
       sceneLayout: this.sceneLayout,
@@ -1535,6 +1535,7 @@ export class Renderer {
         count: this.lightGrid.count,
       },
       flipbook: this.flipbook,
+      viewProj: camera.viewProjection,
     }
   }
 
@@ -1718,14 +1719,30 @@ export class Renderer {
     pass.end()
   }
 
-  /** The effects that ask for it, at half the screen's size, into a target cleared to nothing. */
+  /**
+   * The effects that ask for it, at half the screen's size, into a target cleared to nothing, tested
+   * against the scene's depth at that size, which the pass makes first and keeps to itself.
+   */
   private halfResolutionPass(encoder: GPUCommandEncoder, ctx: EffectContext) {
     this.halfResolution.ensure(this.width, this.height)
+    // Where on the screen they are: each that can say has the GPU copy it in, and one that cannot makes it the whole screen.
+    const bounds = this.halfResolution.bounds
+    let slot = 0
+    let whole = false
+    for (const effect of this.effects) {
+      if (!effect.halfResolution || effect.idle) continue
+      if (slot >= BOUNDS_SLOTS - 1 || !effect.bounds(encoder, bounds, slot * BOUNDS_BYTES)) whole = true
+      else slot++
+    }
+    this.halfResolution.frame(whole)
     const pass = encoder.beginRenderPass({
       label: 'effects half',
       colorAttachments: [{ view: this.halfResolution.view!, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
+      depthStencilAttachment: { view: this.halfResolution.depthView!, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' },
       timestampWrites: this.timer.pass('effectsHalf'),
     })
+    this.halfResolution.nearest(pass, this.sceneDepth!)
+    this.stats.drawCalls++
     const half: EffectContext = { ...ctx, sampleCount: 1, half: true, colorFormat: HDR_FORMAT }
     for (const effect of this.effects) if (effect.halfResolution) this.stats.drawCalls += effect.draw(half, pass)
     pass.end()

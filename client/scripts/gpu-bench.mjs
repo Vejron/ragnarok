@@ -51,6 +51,8 @@ const VIEWS = {
   water: { phase: 0.55, yaw: null, pitch: 0.08, place: 'shore' },
   // Standing in a field of wheat, looking across it: the stalks near, the lid over the far side.
   field: { phase: 0.5, yaw: 0, pitch: 0.0, place: 'field' },
+  // The spawn, looking down at the ground: whatever is put further along that line is in view and hidden.
+  ground: { phase: 0.5, yaw: 0, pitch: -1.2, place: null },
   // The spawn at night with the headlamp on: the lights, beams, stars.
   night: { phase: 0.02, yaw: 0.3, pitch: 0.0, place: null, lamp: true },
 }
@@ -118,15 +120,18 @@ const firefight = (halos) => `(async () => {
   const pools = [g.smoke, g.glow, g.halo, g.blast]
   for (const pool of pools) pool.update(0.02)
   g.scene.render()
-  return () => { for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
+  return () => { g.debris.update(100); g.effects.update(100); for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
 })()`
 
 /**
  * A tank shell's blast 18 m ahead of the camera, `seconds` on: at 0.15 its fireball is at its
  * brightest, and at 1.5 the fire is out and its smoke stands at its widest, with the threads its
- * fragments drew still in the air. The undo runs every particle and fragment to its end.
+ * fragments drew still in the air. `buried`, the shell bursts 22 m along the camera's own line of sight,
+ * for the `ground` view, which looks down: it is then in the middle of the view and under the ground,
+ * which hides every pixel of it as a house or a ridge hides a blast behind it. The undo runs every
+ * particle and fragment to its end.
  */
-const blast = (seconds) => `(async () => {
+const blast = (seconds, buried = false) => `(async () => {
   const { explosion, BLASTS } = await import('/src/render/explosion.ts')
   const c = g.scene.camera, p = c.position, f = c.getWorldDirection({ x: 0, y: 0, z: 0 })
   const fl = Math.hypot(f.x, f.z) || 1
@@ -134,9 +139,11 @@ const blast = (seconds) => `(async () => {
   let seed = 7
   Math.random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296
   const at = p.clone()
-  at.x += f.x / fl * 18; at.z += f.z / fl * 18; at.y = g.scene.groundAt(at.x, at.z) + 0.3
+  if (${buried}) { at.x += f.x * 22; at.y += f.y * 22; at.z += f.z * 22 }
+  else { at.x += f.x / fl * 18; at.z += f.z / fl * 18; at.y = g.scene.groundAt(at.x, at.z) + 0.3 }
   g.effects.burst(at, 7)
-  explosion(g.fxWorld, g.debris, at, 7, BLASTS.shell, [0, 0])
+  const world = ${buried} ? Object.create(g.fxWorld, { groundAt: { value: () => at.y - 0.3 } }) : g.fxWorld
+  explosion(world, g.debris, at, 7, BLASTS.shell, [0, 0])
   Math.random = random
   const pools = [g.smoke, g.glow, g.halo, g.blast]
   // In steps of a frame's length while its fragments fly, so that they leave their smoke as they would.
@@ -146,7 +153,56 @@ const blast = (seconds) => `(async () => {
     for (const pool of pools) pool.update(${seconds} / steps)
     if (k % 8 === 7 || k === steps - 1) g.scene.render()
   }
-  return () => { g.debris.update(100); for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
+  return () => { g.debris.update(100); g.effects.update(100); for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
+})()`
+
+/**
+ * A barrage: twelve tank shells in pairs every quarter of a second, 12 to 40 m ahead of the camera,
+ * a fifth of a second after the last pair has landed, when the first shells' smoke stands and the
+ * last ones' fire burns. The undo runs every particle and fragment to its end.
+ */
+const barrage = `(async () => {
+  const { explosion, BLASTS } = await import('/src/render/explosion.ts')
+  const c = g.scene.camera, p = c.position, f = c.getWorldDirection({ x: 0, y: 0, z: 0 })
+  const fl = Math.hypot(f.x, f.z) || 1, fx = f.x / fl, fz = f.z / fl, rx = -fz, rz = fx
+  const random = Math.random
+  let seed = 7
+  Math.random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296
+  const pools = [g.smoke, g.glow, g.halo, g.blast]
+  const steps = 88
+  for (let k = 0; k < steps; k++) {
+    if (k % 15 === 0) {
+      for (let n = 0; n < 2; n++) {
+        const ahead = 12 + Math.random() * 28, side = (Math.random() - 0.5) * 30
+        const at = p.clone()
+        at.x += fx * ahead + rx * side; at.z += fz * ahead + rz * side; at.y = g.scene.groundAt(at.x, at.z) + 0.3
+        g.effects.burst(at, 7)
+        explosion(g.fxWorld, g.debris, at, 7, BLASTS.shell, [0, 0])
+      }
+    }
+    g.debris.update(0.0167)
+    g.effects.update(0.0167)
+    for (const pool of pools) pool.update(0.0167)
+    if (k % 8 === 7 || k === steps - 1) g.scene.render()
+  }
+  Math.random = random
+  return () => { g.debris.update(100); g.effects.update(100); for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
+})()`
+
+/**
+ * One small puff 60 m ahead in the game's pool `pool`: next to nothing drawn, so what is timed is
+ * what its passes cost whenever anything in them is alive. In `smoke` that is the half-resolution
+ * pass, the laying of it over the image and the effects pass that is laid in; in `glow`, which is
+ * drawn at full size, the effects pass alone. The undo runs it to its end.
+ */
+const smokeFloor = (pool) => `(() => {
+  const c = g.scene.camera, p = c.position, f = c.getWorldDirection({ x: 0, y: 0, z: 0 })
+  const fl = Math.hypot(f.x, f.z) || 1
+  const x = p.x + f.x / fl * 60, z = p.z + f.z / fl * 60
+  g.${pool}.spawn({ position: [x, g.scene.groundAt(x, z) + 2, z], velocity: [0, 0, 0], life: 1000, size: [0.5, 0.5], color: 0x808080, alpha: 0.5, shape: 'puff', hold: true })
+  g.${pool}.update(0.5)
+  g.scene.render()
+  return () => { g.${pool}.update(2000); g.scene.render(); g.scene.render() }
 })()`
 
 /**
@@ -176,6 +232,13 @@ const WAYS = [
   // Added too: a shell's blast filling the middle of the view, as fire and then as smoke.
   ['blast', blast(0.15)],
   ['blastSmoke', blast(1.5)],
+  // The same fire and smoke with the land in front of all of it, for the `ground` view: what a blast costs that nobody sees.
+  ['blastBuried', blast(0.15, true)],
+  ['blastSmokeBuried', blast(1.5, true)],
+  ['barrage', barrage],
+  ['smokeFloor', smokeFloor('smoke')],
+  ['sparkFloor', smokeFloor('glow')],
+  ['haloFloor', smokeFloor('halo')],
   // Added too: the rings its pressure sends out over the ground.
   ['blastRings', rings],
   // Not something turned off but something added, so its number is how much it costs, negated: a
@@ -193,18 +256,26 @@ const WAYS = [
     for (const side of [-9, -3, 3, 9]) shot(14, side, 0.5)
     shot(3, -1.5, -0.3)
     Math.random = random
-    const pools = [g.smoke, g.glow, g.blast]
-    for (let k = 0; k < 6; k++) { for (const pool of pools) pool.update(0.1); g.scene.render() }
-    return () => { for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
+    // The flashes and their halos are stepped with the smoke, so that six tenths of a second on they
+    // are out, and run to their end with it: left alive they would be drawn in every part timed after this one.
+    const pools = [g.smoke, g.glow, g.blast, g.halo]
+    for (let k = 0; k < 6; k++) { g.effects.update(0.1); for (const pool of pools) pool.update(0.1); g.scene.render() }
+    return () => { g.effects.update(100); for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
   })()`],
   // Added too: a tank's salvo of smoke standing full across the view 25 m ahead, and the camera in
   // the middle of one canister's cloud, each twelve seconds on, when the clouds are as thick as they get.
   ['smokescreen', smokeScreen([[25, -9], [25, -3], [25, 3], [25, 9]])],
   ['insmoke', smokeScreen([[0, 0]])],
+  // The same salvo under the ground, for the `ground` view: what a screen behind a ridge costs.
+  ['smokescreenBuried', smokeScreen([[30, -9], [30, -3], [30, 3], [30, 9]], true)],
 ]
 
-/** Smoke canisters lying `[ahead, side]` metres from the camera, their clouds grown for twelve seconds. */
-function smokeScreen(spots) {
+/**
+ * Smoke canisters lying `[ahead, side]` metres from the camera, their clouds grown for twelve seconds.
+ * `buried`, `ahead` is along the camera's own line of sight, for the `ground` view, which looks down:
+ * the clouds are then in view and under the ground, which hides them.
+ */
+function smokeScreen(spots, buried = false) {
   return `(() => {
     const c = g.scene.camera, p = c.position, f = c.getWorldDirection({ x: 0, y: 0, z: 0 })
     const fl = Math.hypot(f.x, f.z) || 1, fx = f.x / fl, fz = f.z / fl, rx = -fz, rz = fx
@@ -212,6 +283,7 @@ function smokeScreen(spots) {
     let seed = 11
     Math.random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296
     const spots = ${JSON.stringify(spots)}.map(([ahead, side], i) => {
+      if (${buried}) return { id: 900000 + i, at: [p.x + f.x * ahead + rx * side, p.y + f.y * ahead, p.z + f.z * ahead + rz * side] }
       const x = p.x + fx * ahead + rx * side, z = p.z + fz * ahead + rz * side
       return { id: 900000 + i, at: [x, g.scene.groundAt(x, z), z] }
     })
@@ -401,6 +473,16 @@ await evaluate(`(() => {
       await r.device.queue.onSubmittedWorkDone()
       return (performance.now() - t) / n
     },
+    // After a variant's undo: frames drawn one at a time until the pools it filled have read back that
+    // they are empty (a count read every tenth frame, which lands only between tasks). Until then they
+    // are still simulated and drawn, with their passes, and the next variant would be timed with them.
+    async settle() {
+      for (let i = 0; i < 24; i++) {
+        g.scene.render()
+        await g.scene.renderer.device.queue.onSubmittedWorkDone()
+        await new Promise((done) => setTimeout(done))
+      }
+    },
     stats() {
       g.scene.render()
       const st = g.scene.renderer.stats
@@ -451,7 +533,7 @@ for (const name of views) {
       const ms = await evaluate(`(async () => {
         const g = window.__game, r = g.scene.renderer, e = g.scene.scene
         const undo = await ${off ?? 'null'}
-        try { return await window.__bench.time(${frames}) } finally { undo?.() }
+        try { return await window.__bench.time(${frames}) } finally { undo?.(); await window.__bench.settle() }
       })()`)
       times[variant].push(ms)
       if (flag('verbose')) console.log(`  ${variant} ${ms?.toFixed?.(2)}`)
