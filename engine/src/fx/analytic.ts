@@ -30,8 +30,10 @@ export interface Flash {
   opacity?: number
   fade?: 'linear' | 'late'
   /**
-   * A ring lying flat on the ground (a shockwave) of radius `size + grow × p`, whose band is `length`
-   * metres thick at its outer edge, brightest there and fading inward.
+   * A ring on the ground (a shockwave) of radius `size + grow × p` round `at`, whose band is `length`
+   * metres thick at its outer edge, brightest there and fading inward. It is laid on whatever the view
+   * shows within a few metres of `at`'s height (`RING_REACH`): up a slope, down into a ditch and round
+   * the foot of a tree, and not as a flat sheet that hangs over low ground and is cut off by high.
    */
   ring?: boolean
   /** Ignores fog, so it keeps its colour at range and against a pale sky. */
@@ -47,7 +49,13 @@ const FLAG_BRIGHT = 2
 const FLAG_RING = 8
 const FLAG_SOFT = 16
 
-const WGSL = /* wgsl */ `
+/**
+ * How far above and below its centre a ring still lies on what it meets, metres: so much, and so much
+ * more for each metre of its radius. Over the outer half of that it fades.
+ */
+const RING_REACH = [1, 0.1] as const
+
+const wgsl = (multisampled: boolean) => /* wgsl */ `
 ${COMMON_WGSL}
 
 struct Flash {
@@ -68,6 +76,8 @@ struct Clock {
 
 @group(1) @binding(0) var<storage, read> flashes: array<Flash>;
 @group(1) @binding(1) var<uniform> clock: Clock;
+// The scene's depth, which a ring is laid on.
+@group(1) @binding(2) var sceneDepth: ${multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'};
 
 struct Out {
   @builtin(position) clip: vec4f,
@@ -76,6 +86,24 @@ struct Out {
   @location(2) viewDepth: f32,
   @location(3) @interpolate(flat) flags: u32,
   @location(4) thick: f32,
+  // A ring's: the way from the eye through this pixel, as long as takes it one metre into the view.
+  @location(5) ray: vec3f,
+  // A ring's centre and its radius, metres.
+  @location(6) @interpolate(flat) ring: vec4f,
+  // A ring's: how wide a pixel is on a surface one metre into the view, metres.
+  @location(7) @interpolate(flat) pixel: f32,
+}
+
+// How far above and below its centre a ring of this radius lies on what it meets, metres.
+fn ringReach(radius: f32) -> f32 {
+  return ${RING_REACH[0].toFixed(1)} + radius * ${RING_REACH[1]};
+}
+
+// View distance of a reversed-depth buffer value.
+fn linearDepth(d: f32) -> f32 {
+  let near = frame.clip.x;
+  let far = frame.clip.y;
+  return near * far / (d * (far - near) + near);
 }
 
 @vertex
@@ -96,10 +124,43 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
   var world: vec3f;
   out.thick = 1.0;
   if ((flags & 8u) != 0u) {
-    // A ring on the ground: the quad lies flat, the fragment shader cuts the band out of it.
-    world = centre + vec3f(corner.x, 0.0, corner.y) * radius;
-    out.uv = corner;
+    // A ring on the ground is laid on what the view shows there, which the fragment shader finds by
+    // the scene's depth. So the quad is the part of the screen that the ring's box covers, in front
+    // of everything: all of the screen when a corner of the box is beside or behind the eye.
+    let reach = ringReach(radius);
+    var low = vec2f(1.0);
+    var high = vec2f(-1.0);
+    var beside = false;
+    for (var k = 0u; k < 8u; k++) {
+      let to = vec3f(select(-radius, radius, (k & 1u) != 0u), select(-reach, reach, (k & 2u) != 0u), select(-radius, radius, (k & 4u) != 0u));
+      let c = frame.viewProj * vec4f(centre + to, 1.0);
+      beside = beside || c.w < 0.1;
+      let at = c.xy / max(c.w, 0.1);
+      low = min(low, at);
+      high = max(high, at);
+    }
+    if (beside) {
+      low = vec2f(-1.0);
+      high = vec2f(1.0);
+    }
+    let on = mix(clamp(low, vec2f(-1.0), vec2f(1.0)), clamp(high, vec2f(-1.0), vec2f(1.0)), corner * 0.5 + 0.5);
+    // The view's own axes in the world, and what the projection makes of them: a pixel's place on the
+    // screen is then a way out from the eye.
+    let right = vec3f(frame.view[0].x, frame.view[1].x, frame.view[2].x);
+    let up = vec3f(frame.view[0].y, frame.view[1].y, frame.view[2].y);
+    let ahead = -vec3f(frame.view[0].z, frame.view[1].z, frame.view[2].z);
+    let across = (frame.viewProj * vec4f(right, 0.0)).x;
+    let upward = (frame.viewProj * vec4f(up, 0.0)).y;
+    let middle = (frame.viewProj * vec4f(ahead, 0.0)).xy;
+    out.ray = right * ((on.x - middle.x) / across) + up * ((on.y - middle.y) / upward) + ahead;
+    out.ring = vec4f(centre, radius);
+    out.pixel = 2.0 / (abs(upward) * frame.viewport.y);
     out.thick = clamp(f.shape.z / max(radius, 1e-3), 0.02, 1.0);
+    let fade = select(1.0 - p, 1.0 - p * p * p, (flags & 1u) != 0u);
+    out.clip = vec4f(on, 1.0, 1.0);
+    out.color = vec4f(f.color.rgb, f.color.a * fade);
+    out.flags = flags;
+    return out;
   } else {
     // A streak: long along its direction, as wide as its radius across the view.
     let toCamera = normalize(frame.cameraPos.xyz - centre);
@@ -119,18 +180,30 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
 @fragment
 fn fs(in: Out) -> @location(0) vec4f {
   var edge = 1.0;
-  let r = length(in.uv);
-  let w = fwidth(r);
+  var depth = in.viewDepth;
   if ((in.flags & 8u) != 0u) {
+    // Where the view's surface behind this pixel stands, and so how far out from the ring's centre
+    // and how far above or below it.
+    depth = linearDepth(textureLoad(sceneDepth, vec2i(in.clip.xy), 0));
+    let off = frame.cameraPos.xyz + in.ray * depth - in.ring.xyz;
+    let radius = max(in.ring.w, 1e-3);
+    let r = length(off.xz) / radius;
+    let level = 1.0 - smoothstep(0.5, 1.0, abs(off.y) / ringReach(radius));
     let inner = 1.0 - in.thick;
     let band = smoothstep(inner, 1.0 - in.thick * 0.1, r);
-    edge = band * band * (1.0 - smoothstep(1.0 - max(w * 2.0, 0.03), 1.0, r));
+    // Its outer edge is smoothed over two pixels of that surface.
+    let w = depth * in.pixel / radius;
+    edge = band * band * (1.0 - smoothstep(1.0 - max(w * 2.0, 0.03), 1.0, r)) * level;
+    if (edge < 0.004) {
+      discard;
+    }
   } else if ((in.flags & 16u) != 0u) {
+    let r = length(in.uv);
     edge = (1.0 - r) * (1.0 - r);
   }
   var rgb = in.color.rgb;
   if ((in.flags & 2u) == 0u && frame.fog.z > 0.0) {
-    rgb = mix(rgb, frame.fogColor.rgb, smoothstep(frame.fog.x, frame.fog.y, in.viewDepth));
+    rgb = mix(rgb, frame.fogColor.rgb, smoothstep(frame.fog.x, frame.fog.y, depth));
   }
   return vec4f(rgb, in.color.a * edge);
 }
@@ -155,7 +228,8 @@ export class FlashEffects extends Effect {
   private readonly color = new Color()
   /** The clock's uniform as uploaded each frame: the time in its first float, seconds. */
   private readonly clockData = new Float32Array(4)
-  private gpu: { device: GPUDevice; buffer: GPUBuffer; clock: GPUBuffer; pipeline: GPURenderPipeline; group: GPUBindGroup; sampleCount: number } | null = null
+  /** What draws them. `key` is what the pipeline was made for, and `targets` the render targets the group reads the depth of. */
+  private gpu: { device: GPUDevice; buffer: GPUBuffer; clock: GPUBuffer; layout: GPUBindGroupLayout; pipeline: GPURenderPipeline; group: GPUBindGroup; key: string; targets: number } | null = null
 
   constructor(readonly capacity = 8192) {
     super()
@@ -253,8 +327,25 @@ export class FlashEffects extends Effect {
   private ensure(ctx: EffectContext) {
     // A new device (the old one was lost) needs everything made again, records included.
     if (this.gpu && this.gpu.device !== ctx.device) this.gpu = null
-    if (this.gpu && this.gpu.sampleCount === ctx.sampleCount) return this.gpu
     const device = ctx.device
+    const multisampled = ctx.depthSamples > 1
+    const key = `${ctx.sampleCount}|${multisampled}`
+    // The scene's depth is another texture after a resize: the same pipeline, bound to the new one.
+    const bound = (layout: GPUBindGroupLayout, buffer: GPUBuffer, clock: GPUBuffer) => device.createBindGroup({
+      layout,
+      entries: [
+        { binding: 0, resource: { buffer } },
+        { binding: 1, resource: { buffer: clock } },
+        { binding: 2, resource: ctx.depthView },
+      ],
+    })
+    if (this.gpu && this.gpu.key === key) {
+      if (this.gpu.targets !== ctx.targetsVersion) {
+        this.gpu.group = bound(this.gpu.layout, this.gpu.buffer, this.gpu.clock)
+        this.gpu.targets = ctx.targetsVersion
+      }
+      return this.gpu
+    }
     const buffer = this.gpu?.buffer ?? device.createBuffer({ label: 'flashes', size: this.data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const clock = this.gpu?.clock ?? device.createBuffer({ label: 'flash clock', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     const layout = device.createBindGroupLayout({
@@ -262,9 +353,10 @@ export class FlashEffects extends Effect {
       entries: [
         { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
         { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', multisampled } },
       ],
     })
-    const module = device.createShaderModule({ label: 'flashes', code: WGSL })
+    const module = device.createShaderModule({ label: 'flashes', code: wgsl(multisampled) })
     const pipeline = device.createRenderPipeline({
       label: 'flashes',
       layout: device.createPipelineLayout({ bindGroupLayouts: [ctx.sceneLayout, layout] }),
@@ -281,19 +373,12 @@ export class FlashEffects extends Effect {
       depthStencil: { format: ctx.depthFormat, depthWriteEnabled: false, depthCompare: 'greater-equal' },
       multisample: { count: ctx.sampleCount },
     })
-    const group = device.createBindGroup({
-      layout,
-      entries: [
-        { binding: 0, resource: { buffer } },
-        { binding: 1, resource: { buffer: clock } },
-      ],
-    })
     // A fresh buffer has none of the records yet.
     if (!this.gpu && this.live) {
       this.dirtyFrom = this.tail
       this.dirtyCount = this.live
     }
-    this.gpu = { device, buffer, clock, pipeline, group, sampleCount: ctx.sampleCount }
+    this.gpu = { device, buffer, clock, layout, pipeline, group: bound(layout, buffer, clock), key, targets: ctx.targetsVersion }
     return this.gpu
   }
 }

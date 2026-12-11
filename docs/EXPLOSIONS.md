@@ -9,8 +9,9 @@ the smoke from a small fluid simulation of its own.
 
 Before this, the fireball was 14 to 18 untextured puffs and the smoke column 10 to 15 more, each a
 disc with a noisy edge. They read as a cluster of soft balls. The sparks, embers, dust ring, thrown
-dirt, chunks, shockwave, halo and light of a blast are as they were ([GLOW.md](GLOW.md),
-[SCORCH.md](SCORCH.md)).
+dirt, chunks and halo of a blast are as they were ([GLOW.md](GLOW.md), [SCORCH.md](SCORCH.md)).
+[The rest of a blast](#the-rest-of-a-blast) says what was changed round the books afterwards: the
+fire's light, the rings over the ground, fragments that trail smoke and the dust that hangs.
 
 ## The book
 
@@ -142,9 +143,18 @@ differs by its slot in four ways, so five of them side by side are not five copi
 - **The size of the book that is read** is worked out per particle in the vertex shader, from how
   many pixels it covers. The reads are then `textureSampleLevel`, which may stand inside the branch
   that only flipbook particles take, so no other particle pays for them.
-- **Light.** The smoke is lit as a puff is, by the sun and by the lamps and flashes that reach it,
-  but on the book's own facing and not a ball's, and darker in its creases. The fire is added on
-  top and is not dimmed by night.
+- **Light.** The smoke is lit by the sun and by the lamps and flashes that reach it, on the book's
+  own facing and not a ball's, and darker in its creases. Its side toward the sun is 1.35 of its
+  colour and takes the sun's hue, its side away 0.42 and the sky's (`SMOKE_SHADE`, `hue`: three
+  fifths of the way from white to the light's colour, since how bright the day is, is in the
+  particle's colour already). Where it is half thick, with the sun behind it, it is up to half as
+  bright again: the light comes through its edges. A puff is still shaded in grey alone. The fire
+  is added on top and is not dimmed by night.
+- **The fire has a body.** The bake makes hot gas hide 0.45 as much as soot, and the fire's light
+  is added over what the smoke hides. Alone that made the fireball a film of orange with the trees
+  showing through it, which washed out by day. So heat hides too: from a heat of 0.06 to 0.55
+  (`FIRE_BODY`) the fire covers what is behind it, with the smoke's own dark colour under its
+  light. No more texture reads.
 - **Blending.** The alpha class of particles is now blended with its colour already multiplied by
   its opacity (`one, one-minus-src-alpha`). For every other particle that is the same picture as
   before. For the book it lets the fire be added over what the smoke hides, in one draw.
@@ -166,6 +176,38 @@ changes each frame: flat puffs hide that, two detailed pictures overlapping woul
 | Smoke | 3 × `smoke`, from the smoke's book | 3.2 to 4.8 | 1.5 to 2.1 radii |
 
 A tank shell is 5 fireballs and 5 smokes where it was 18 and 15 puffs.
+
+## The rest of a blast
+
+What stands round the books, as it was changed after them (`client/src/render/explosion.ts`,
+`events.ts`, `effects.ts`).
+
+- **The fire lights its smoke.** The flash of a blast lasts 0.6 s and its fire about 1.5 s, so the
+  smoke and the ground went dark while fire still showed. A second light, redder and a third as
+  strong, burns for 1.6 s from 0.4 radii up inside the fire and reaches 4 radii.
+- **The rings lie on the ground.** A blast sends two rings out over the ground, a pale one racing
+  to 6 radii and a slower one of dust (`Effects.shockwave`). A ring was a flat sheet at the
+  blast's height: it hung in the air over lower ground and was cut off where the ground rose.
+  `FlashEffects` (`engine/src/fx/analytic.ts`) now lays a ring on whatever the view shows there.
+  The ring's quad is the part of the screen its box covers, and each pixel finds the surface
+  behind it from the scene's depth, then how far out from the ring's centre that surface is and
+  how far above or below it. Within 1 m and a tenth of its radius of the centre's height
+  (`RING_REACH`) it is painted, fading over the outer half of that: up a slope, into a ditch,
+  round the foot of a tree and over a soldier's boots, and not over the treetops. A ring that the
+  eye stands inside is worked out for every pixel of the screen.
+- **The rings are dimmed by night**, as particles are, by the light on the ground when they are
+  born (`Effects.light`), to no less than 0.08 of their colour by day. They were as pale at
+  midnight as at noon.
+- **Fragments trail smoke.** A blast throws a few small dark fragments besides its chunks (four
+  for a tank shell, one for a cannon's round), at 8 to 15 m/s outward where a chunk has 2 to 7,
+  so they fly clear of the fire and the smoke. Each leaves a puff of smoke every frame for the first second of its arc
+  (`Debris.throw`'s `trail`), which run together into a thread. The chunks leave none: they never
+  leave the cloud, and their threads could not be seen. With over 800 particles of smoke alive
+  already there are no fragments.
+- **A haze of dust stays.** One or two wide, faint puffs of the ground's dust, paled toward
+  `DUST`, hang low over the place for 5 to 8 s and drift off on the wind. Not after a rapid-fire
+  gun's rounds, nor on water.
+- **A chunk makes no material.** There is one a colour, shared.
 
 ## What it costs
 
@@ -219,6 +261,21 @@ not measured. The first frame of a cold start came at 905 and 897 ms with the fo
 897 ms with the simulation (medians of 5, in turn), the renderer's own stage at 41 and 41 ms
 against 43 and 45: ten more compute pipelines.
 
+**The rest of a blast** (above), old and new in turn, the old three times and the new four, in a
+frame of 2.9 ms (3.3 to 3.4 ms for the first run of each, whose numbers are all higher). The blast's two parts now step its fragments as the game does, so the smoke they trail is in
+them, and `blastRings` is the two rings alone 0.4 s on, when the eye is inside both:
+
+| `--parts` | Before | After |
+|---|---|---|
+| `blast`, the fire 0.15 s on | 0.26, 0.18, 0.18 ms | 0.29, 0.22, 0.20, 0.21 ms |
+| `blastSmoke`, the smoke 1.5 s on | 0.27, 0.20, 0.21 ms | 0.32, 0.34, 0.24, 0.25 ms |
+| `blastRings` | 0.16, 0.09, 0.12 ms | 0.26, 0.18, 0.18, 0.19 ms |
+
+So the fire's body, the smoke's coloured light and the fragments' threads cost about 0.03 ms, the
+haze about as much again, and rings that lie on the ground about 0.07 ms more than flat ones, for
+the half second that the eye is inside them. The first two "after" runs had three puffs of haze
+for a tank shell, which was then cut to two; the last two runs are as the code is.
+
 ## Looking at it
 
 `cd engine && npm run dev`, then `flipbook/` (`engine/examples/flipbook/main.ts`):
@@ -248,4 +305,12 @@ against 43 and 45: ten more compute pipelines.
   over some 450 pixels. Frames of 256 texels would be four times the memory.
 - **The late smoke is busy.** Where several books overlap as they break up, their wisps add up to
   a wormy texture; fewer smokes or a smoother erosion would calm it.
+- **The books' quads are not trimmed** to where their pictures are. The fireball fills its square
+  from a sixth of the way through its book, and before that the billboard is small; the smoke's
+  cloud reaches three quarters of its square's width and all of its height. What trimming would
+  save is under what the bench can tell apart.
+- **A ring the eye is inside costs every pixel of the screen**, twice for a blast's two. Testing
+  its quad against the far side of its box would spare the sky and whatever stands beyond it.
+- **A puff is still lit in grey.** The smoke's coloured sides are the books' alone, so a gun's
+  smoke and a blast's dust ring beside them are shaded as before.
 - Heat haze and the ripple of a blast in the air still need a copy of the scene's colour.

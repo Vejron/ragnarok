@@ -314,6 +314,8 @@ const SMOKE_FRAMES = ${FLIPBOOK_SMOKE_FRAMES};
 // read from a smaller size, half the texels for half the metres: a billow is so many metres across
 // whatever the blast, so a small blast has few of them and a small round's is a plain puff.
 const BOOK_DETAIL = 10.0;
+// The heat of a book's fire at which it begins to hide what is behind it, and at which it hides it all.
+const FIRE_BODY = vec2f(0.06, 0.55);
 // How far the air's swirls push a frame's picture at the end of a particle's life, in frame widths
 // (half that at its start), how many of the swirls' pictures lie across a frame, and how fast a
 // particle turns from one of the two flows to the other, radians per second.
@@ -476,6 +478,15 @@ fn linearDepth(d: f32) -> f32 {
   return near * far / (d * (far - near) + near);
 }
 
+// How bright a book's smoke is on its side away from the sun and on its side toward it, against its
+// own colour, and how much its thin edges gain with the sun behind them.
+const SMOKE_SHADE = vec3f(0.42, 1.35, 0.5);
+
+// A light's colour without its brightness, and three fifths of the way from white to it: what it tints smoke by.
+fn hue(light: vec3f) -> vec3f {
+  return mix(vec3f(1.0), light / max(dot(light, vec3f(0.2126, 0.7152, 0.0722)), 1e-3), 0.6);
+}
+
 // A hash without sin: a puff evaluates this eight times a pixel, and sin made smoke the most expensive thing on screen.
 fn hash(p: vec2f) -> f32 {
   var q = fract(vec3f(p.x, p.y, p.x) * 0.1031);
@@ -608,12 +619,21 @@ fn fs(in: Out) -> @location(0) vec4f {
     let s = vec2f(n.x * in.rot.x - n.y * in.rot.y, n.x * in.rot.y + n.y * in.rot.x);
     let nz = sqrt(max(1.0 - dot(s, s), 0.0));
     let toward = dot(vec3f(s, nz), in.sun.xyz);
-    shade = (vec3f(mix(1.0, 0.45 + 0.8 * clamp(toward * 0.5 + 0.5, 0.0, 1.0), in.sun.w)) + in.lit * LIT) * mix(0.4, 1.0, c.g);
+    // The side toward the sun takes the sun's hue and the side away from it the sky's, as a cloud's
+    // sides do; how bright the day is, is in the particle's colour already. Thin smoke with the sun
+    // behind it lets the light through, so the cloud's edges are bright against it.
+    let sunward = clamp(toward * 0.5 + 0.5, 0.0, 1.0);
+    let sides = mix(hue(frame.hemiSky.rgb) * SMOKE_SHADE.x, hue(frame.sunColor.rgb) * SMOKE_SHADE.y, sunward * sunward * (3.0 - 2.0 * sunward));
+    let through = 4.0 * c.a * (1.0 - c.a) * max(-in.sun.z, 0.0) * SMOKE_SHADE.z;
+    shade = (mix(vec3f(1.0), sides + hue(frame.sunColor.rgb) * through, in.sun.w) + in.lit * LIT) * mix(0.4, 1.0, c.g);
     // Fire by its heat: a dull red where it is dying, orange, then yellow, and past that the output burns it white.
     // And some burn hotter than others.
     let heat = c.r * mix(0.8, 1.1, own.z);
     let hotter = heat * heat;
     fire = vec3f(hotter, hotter * heat * 0.7, hotter * hotter * heat * 0.4) * in.book.y * in.color.a;
+    // Fire has a body: where it burns it hides what is behind it, as its soot does, and is not a film
+    // of light laid over the trees.
+    edge = max(edge, smoothstep(FIRE_BODY.x, FIRE_BODY.y, heat));
     depth = in.viewDepth - (c.b * 2.0 - 1.0) * in.size * 0.5;
     reach = in.size * 0.15;
   }

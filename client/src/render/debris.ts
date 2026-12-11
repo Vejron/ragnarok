@@ -1,5 +1,12 @@
 import { Group, type Geometry, type Material, type Node, Quaternion, Vector3 } from '@ragnarok/engine'
 
+/** What a piece leaves behind it as it flies: `drop` is called at its place every `every` seconds until it is `until` seconds old. */
+export interface Trail {
+  every: number
+  until: number
+  drop(at: { readonly x: number; readonly y: number; readonly z: number }): void
+}
+
 interface Piece {
   object: Node
   velocity: Vector3
@@ -16,10 +23,15 @@ interface Piece {
   /** How far it sinks, metres: a little more than it is big. */
   depth: number
   scale: { x: number; y: number; z: number }
+  trail: Trail | null
+  /** Seconds flown since it last left something behind. */
+  since: number
 }
 
 /** Seconds a piece takes to shrink away at the end of its life. */
 const SHRINK = 1.0
+/** Slower than this, m/s, a piece leaves no trail: it has landed, or hangs at the top of its arc. */
+const TRAIL_SPEED = 2.5
 const GRAVITY = 9.8
 
 /**
@@ -51,13 +63,14 @@ export class Debris {
   /**
    * Throws `object` (already placed in world space) with `velocity` and `spin`, for `life` seconds.
    * `owned` is geometry and materials made for it alone, freed when it goes. With `sink`, it spends its
-   * last `sink` seconds sinking slowly into the ground instead of shrinking away.
+   * last `sink` seconds sinking slowly into the ground instead of shrinking away. With `trail`, it
+   * leaves something behind it while it flies (smoke, off a blast's fragments).
    */
-  throw(object: Node, velocity: Vector3, spin: Vector3, rest: number, life = 8, owned: readonly (Geometry | Material)[] = [], sink = 0) {
+  throw(object: Node, velocity: Vector3, spin: Vector3, rest: number, life = 8, owned: readonly (Geometry | Material)[] = [], sink = 0, trail: Trail | null = null) {
     if (this.pieces.length >= this.capacity) this.drop(0)
     this.root.add(object)
     const depth = rest * 2 + Math.max(object.scale.x, object.scale.y, object.scale.z) + 0.1
-    this.pieces.push({ object, velocity: velocity.clone(), spin: spin.clone(), rest, age: 0, life, owned, sink, depth, scale: { x: object.scale.x, y: object.scale.y, z: object.scale.z } })
+    this.pieces.push({ object, velocity: velocity.clone(), spin: spin.clone(), rest, age: 0, life, owned, sink, depth, scale: { x: object.scale.x, y: object.scale.y, z: object.scale.z }, trail, since: 0 })
   }
 
   private drop(index: number) {
@@ -82,6 +95,15 @@ export class Debris {
       }
       velocity.y -= GRAVITY * dt
       object.position.addScaledVector(velocity, dt)
+      const trail = piece.trail
+      if (trail && piece.age < trail.until && velocity.lengthSq() > TRAIL_SPEED * TRAIL_SPEED) {
+        piece.since += dt
+        // One at most a frame: a long frame leaves a gap and not a clump.
+        if (piece.since >= trail.every) {
+          piece.since = 0
+          trail.drop(object.position)
+        }
+      }
       const floor = this.groundAt(object.position.x, object.position.z) + piece.rest
       if (object.position.y < floor) {
         object.position.y = floor

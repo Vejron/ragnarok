@@ -303,7 +303,9 @@ start mapping after the submit, read the mapped range in place and never wait fo
 
 A blast's fireball and smoke are played from a baked book of frames, and cost what the puffs they
 replaced did: 0.18 ms for a tank shell's blast 18 m ahead, as fire and as smoke
-(`--parts blast,blastSmoke`; [EXPLOSIONS.md](EXPLOSIONS.md) has the table).
+(`--parts blast,blastSmoke`; [EXPLOSIONS.md](EXPLOSIONS.md) has the table). With its fire given a
+body, its fragments' threads of smoke and its haze it is 0.21 and 0.25 ms, and its two rings over
+the ground, laid on the scene's depth, 0.18 ms while the eye is inside them (`--parts blastRings`).
 
 Smoke is cheap here because it is drawn at half resolution: 200 puffs 3 to 5 m wide across the whole
 view cost 0.13 ms, and a volley of five cannon shots with all their smoke, sparks and dust 0.15 ms

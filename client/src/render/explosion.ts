@@ -1,4 +1,4 @@
-import { Mesh, boxGeometry, Vector3 } from '@ragnarok/engine'
+import { Mesh, boxGeometry, Vector3, type Material } from '@ragnarok/engine'
 import { litMaterial } from './lit'
 import { SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, SURFACE_SAND, SURFACE_WATER } from '@/sim/surface'
 import type { Debris } from './debris'
@@ -55,11 +55,31 @@ const DIRT: Record<number, number> = {
 }
 
 const chunkGeometry = boxGeometry(1, 1, 1)
+/** The chunks' materials, one a colour and shared by every chunk of it, so a blast makes none. */
+const chunkMaterials = new Map<number, Material>()
+
+function chunkMaterial(color: number): Material {
+  let material = chunkMaterials.get(color)
+  if (!material) chunkMaterials.set(color, (material = litMaterial({ color })))
+  return material
+}
+
+/** How often a flying fragment leaves a puff of smoke behind it, seconds: with every frame, so the puffs run together into a thread. */
+const TRAIL_EVERY = 0.015
+/** What dust hanging in the air pales toward: it scatters the light, where the ground it came from soaks it up. */
+const DUST = 0xc4baa6
+
+/** `color` a `share` of the way to `toward`, both sRGB hex. */
+function blend(color: number, toward: number, share: number): number {
+  const channel = (shift: number) => Math.round(((color >> shift) & 255) * (1 - share) + ((toward >> shift) & 255) * share) << shift
+  return channel(16) | channel(8) | channel(0)
+}
 
 /**
  * A blast of `radius` metres at `at`, in layers: a fireball, sparks and embers on ballistic arcs, a
- * ring of dust along the ground, dirt (or metal, for a wreck) thrown up, and smoke that stands
- * after the fire is gone. Everything is particles or `debris`, so there is nothing to clean up.
+ * ring of dust along the ground, dirt (or metal, for a wreck) thrown up, fragments that fly clear of
+ * it all trailing smoke, smoke that stands after the fire is gone and a haze of dust that hangs low after that.
+ * Everything is particles or `debris`, so there is nothing to clean up.
  *
  * The fireball and the smoke are a few big billboards that play the engine's books (EXPLOSIONS.md).
  * A fireball (`shape: 'flipbook'`) is the whole of a ball of fire swelling, darkening and breaking
@@ -224,6 +244,28 @@ export function explosion(world: FxWorld, debris: Debris, at: Vector3, radius: n
     })
   }
 
+  // The dust that hangs when the rest is gone: wide, faint and low, drifting off on the wind. Not after
+  // a rapid-fire gun's rounds, each of whose would still hang when thirty more had landed, nor on water.
+  if (ring && !water) {
+    const ground = world.groundAt(at.x, at.z)
+    for (let i = 0; i < count(1.3, profile.dirt); i++) {
+      world.smoke.spawn({
+        position: [at.x + rand(-0.5, 0.5) * radius, ground + radius * rand(0.15, 0.3), at.z + rand(-0.5, 0.5) * radius],
+        velocity: [rand(-0.5, 0.5), rand(0.1, 0.35), rand(-0.5, 0.5)],
+        life: rand(5, 8),
+        size: [radius * 1.1, radius * rand(1.7, 2.3)],
+        color: profile.wreck ? 0x3a3835 : blend(earth, DUST, 0.55),
+        shape: 'puff',
+        spin: [-0.15, 0.15],
+        alpha: 0.3,
+        hold: true,
+        wind: 1,
+        drag: 0.6,
+        gravity: -0.04,
+      })
+    }
+  }
+
   // Solid chunks that tumble and settle; skipped from far off, where they would be a speck.
   if (distance > CHUNK_RANGE) return
   for (let i = 0; i < count(3, profile.chunks); i++) {
@@ -231,8 +273,7 @@ export function explosion(world: FxWorld, debris: Debris, at: Vector3, radius: n
     const out = rand(2, 7) * Math.sqrt(scale)
     const on = rand(3, 9) * Math.sqrt(scale)
     const size = rand(0.12, 0.35)
-    const material = litMaterial({ color: profile.wreck && i % 2 ? 0x555a60 : earth })
-    const chunk = new Mesh(chunkGeometry, material)
+    const chunk = new Mesh(chunkGeometry, chunkMaterial(profile.wreck && i % 2 ? 0x555a60 : earth))
     chunk.scale.set(size * rand(0.8, 1.6), size * rand(0.5, 1), size * rand(0.8, 1.6))
     chunk.position.copy(at)
     debris.throw(
@@ -242,8 +283,49 @@ export function explosion(world: FxWorld, debris: Debris, at: Vector3, radius: n
       size * 0.4,
       // They lie a while, then sink into the ground from 6 s on, gone at 10 s.
       10,
-      [material],
+      [],
       4,
+    )
+  }
+  // Fragments: small, and thrown hard enough to fly clear of the fire and the smoke, each drawing a
+  // thread of smoke behind it for the first second of its arc. None in a crowded room.
+  if (budget < 1) return
+  for (let i = 0; i < count(3, profile.chunks); i++) {
+    const heading = rand(0, Math.PI * 2)
+    const out = rand(8, 15) * Math.sqrt(scale)
+    const on = rand(3, 9) * Math.sqrt(scale)
+    const size = rand(0.08, 0.14)
+    const fragment = new Mesh(chunkGeometry, chunkMaterial(0x2b2b2b))
+    fragment.scale.set(size * rand(0.8, 1.6), size * rand(0.5, 1), size * rand(0.8, 1.6))
+    fragment.position.copy(at)
+    const thick = Math.sqrt(scale) * rand(0.8, 1.2)
+    debris.throw(
+      fragment,
+      new Vector3(Math.cos(heading) * out + lean[0] * on, rand(7, 13) * Math.sqrt(scale) * (1 - 0.4 * low), Math.sin(heading) * out + lean[1] * on),
+      new Vector3(rand(-8, 8), rand(-8, 8), rand(-8, 8)),
+      size * 0.4,
+      3,
+      [],
+      0,
+      {
+        every: TRAIL_EVERY,
+        until: rand(0.8, 1.3),
+        drop: (from) => world.smoke.spawn({
+          position: [from.x, from.y, from.z],
+          velocity: [rand(-0.3, 0.3), rand(0, 0.5), rand(-0.3, 0.3)],
+          life: rand(0.9, 1.5),
+          size: [0.5 * thick, rand(1, 1.5) * thick],
+          color: profile.wreck ? 0x161616 : 0x2a2826,
+          colorEnd: 0x77746f,
+          shape: 'puff',
+          spin: [-1, 1],
+          alpha: 0.8,
+          hold: true,
+          wind: 1,
+          drag: 2,
+          gravity: -0.3,
+        }),
+      },
     )
   }
 }

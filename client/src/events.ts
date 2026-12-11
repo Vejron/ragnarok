@@ -586,6 +586,8 @@ export class Events {
     // A flash that lights the ground and what stands on it, and a shockwave racing out over the ground.
     const reach = Math.min(2, Math.max(0.6, radius / 5))
     scene.scene.lights.flash(at.x, at.y + 1.5, at.z, { color: 0xffa040, intensity: 5 * reach, radius: radius * 8, life: 0.6 })
+    // The fire burns on after the flash: a dimmer, redder light from inside it, on its own smoke and the ground under it.
+    scene.scene.lights.flash(at.x, at.y + radius * 0.4, at.z, { color: 0xff7a28, intensity: 1.8 * reach * Math.min(profile.fire, 1.5), radius: radius * 4, life: 1.6 })
     const ground = scene.groundAt(at.x, at.z)
     // A rapid-fire gun's rounds throw no ring: one each round would repeat the same pattern several times a second.
     if (at.y - ground < radius && (profile.ring ?? true)) {

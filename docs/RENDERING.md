@@ -359,7 +359,9 @@ after the solid scene, with the scene's depth bound read-only so they can be sof
 - **Blast lights and shockwaves:** `scene.lights` (the engine's `PointLights`) takes short-lived point
   lights; `Game.blast` flashes one per explosion. They light lit surfaces without shadows, through the
   light grid (see Light below). The shockwave is a `Flash`
-  with `ring: true`: a flat ring on the ground whose band is `length` metres thick.
+  with `ring: true`: a ring whose band is `length` metres thick, laid on whatever the scene's depth
+  shows within a few metres of its height ([EXPLOSIONS.md](EXPLOSIONS.md#the-rest-of-a-blast)), so it
+  follows the ground and is not a flat sheet.
 - **Glow** is not a pass. Each flash, fire and lamp spawns its own halo, a wide faint `glare` in a
   half-resolution additive pool, hot ribbons have a soft sheath, and the output pass burns what is far
   past white to white. [GLOW.md](GLOW.md) has it, and why the bloom pass went.

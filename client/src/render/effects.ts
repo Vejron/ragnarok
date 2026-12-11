@@ -1,5 +1,6 @@
 import { Color, FlashEffects } from '@ragnarok/engine'
 import type { MuzzleProfile } from './gunfire'
+import { tinted } from './groundlight'
 import { dustCloud, halo, type ParticleSpec, type Particles } from './particles'
 
 /** Anything with x, y and z: three's Vector3 or the engine's. */
@@ -61,6 +62,9 @@ const PETALS = 4
 
 type Pool = Pick<Particles, 'spawn'>
 
+/** The darkest a blast's ring over the ground gets by night, against its colour by day: the fire lights it. */
+const RING_NIGHT = 0.08
+
 /**
  * Short-lived shot effects in world space. Flashes, sparks, fire and smoke are particles, the same GPU
  * pools a vehicle's plume and a blast use: `glow` for light, `halo` for the glow round it, `smoke` for
@@ -70,6 +74,8 @@ type Pool = Pick<Particles, 'spawn'>
  */
 export class Effects {
   readonly root: FlashEffects
+  /** The light on the ground against noon's (`Sky.tint`), which a blast's rings over the ground are dimmed by as they are born. */
+  readonly light = new Color(1, 1, 1)
   private readonly smoke: Pool
   private readonly glow: Pool
   private readonly blood: Pool
@@ -482,11 +488,15 @@ export class Effects {
     this.flash(at, radius * 1.2, 0.12, 0xfff0c0, 12, true)
   }
 
-  /** A ring of pale light racing out over the ground from a blast at `at` (already on the ground) to ~7 radii. */
+  /**
+   * A pale ring racing out over the ground from a blast at `at` (already on the ground) to ~7 radii,
+   * lying on the ground and what stands on it. By night it is dust in the fire's light and no more:
+   * dimmed with the ground, though never under `RING_NIGHT` of its colour by day.
+   */
   shockwave(at: V, radius: number) {
-    this.root.spawn({ at, ring: true, life: 0.45 + radius * 0.04, size: radius * 0.3, grow: radius * 6, length: radius * 1.1, color: 0xffe9c0, opacity: 0.7, bright: true })
+    this.root.spawn({ at, ring: true, life: 0.45 + radius * 0.04, size: radius * 0.3, grow: radius * 6, length: radius * 1.1, color: tinted(0xffe9c0, this.light, RING_NIGHT), opacity: 0.7, bright: true })
     // A fainter, slower echo of dust behind it.
-    this.root.spawn({ at, ring: true, life: 0.8 + radius * 0.05, size: radius * 0.2, grow: radius * 4, length: radius * 1.6, color: 0xcbbf9f, opacity: 0.35 })
+    this.root.spawn({ at, ring: true, life: 0.8 + radius * 0.05, size: radius * 0.2, grow: radius * 4, length: radius * 1.6, color: tinted(0xcbbf9f, this.light, RING_NIGHT * 0.5), opacity: 0.35 })
   }
 
   /** A cloud of dust of about `size` metres across at `at`, swelling and rising as it thins. */

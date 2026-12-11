@@ -1645,6 +1645,7 @@ export class Game {
     this.scene.setTimeOfDay(dayPhase(renderTick, TICK_RATE))
     this.smoke.light.copy(this.scene.groundLight)
     this.blast.light.copy(this.scene.groundLight)
+    this.effects.light.copy(this.scene.groundLight)
     this.screens.light.copy(this.scene.groundLight)
     this.blood.light.copy(this.scene.groundLight)
     this.snowRoost?.light.copy(this.scene.groundLight)

@@ -123,8 +123,8 @@ const firefight = (halos) => `(async () => {
 
 /**
  * A tank shell's blast 18 m ahead of the camera, `seconds` on: at 0.15 its fireball is at its
- * brightest, and at 1.5 the fire is out and its smoke stands at its widest. The undo runs every
- * particle to its end.
+ * brightest, and at 1.5 the fire is out and its smoke stands at its widest, with the threads its
+ * fragments drew still in the air. The undo runs every particle and fragment to its end.
  */
 const blast = (seconds) => `(async () => {
   const { explosion, BLASTS } = await import('/src/render/explosion.ts')
@@ -139,8 +139,28 @@ const blast = (seconds) => `(async () => {
   explosion(g.fxWorld, g.debris, at, 7, BLASTS.shell, [0, 0])
   Math.random = random
   const pools = [g.smoke, g.glow, g.halo, g.blast]
-  for (let k = 0; k < 5; k++) { for (const pool of pools) pool.update(${seconds} / 5); g.scene.render() }
-  return () => { for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
+  // In steps of a frame's length while its fragments fly, so that they leave their smoke as they would.
+  const steps = Math.ceil(${seconds} / 0.016)
+  for (let k = 0; k < steps; k++) {
+    g.debris.update(${seconds} / steps)
+    for (const pool of pools) pool.update(${seconds} / steps)
+    if (k % 8 === 7 || k === steps - 1) g.scene.render()
+  }
+  return () => { g.debris.update(100); for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
+})()`
+
+/**
+ * The two rings of a tank shell's blast 18 m ahead, 0.4 s on, when the first has passed the camera:
+ * the eye is inside both, so each is worked out for every pixel of the screen. The undo runs them out.
+ */
+const rings = `(async () => {
+  const c = g.scene.camera, p = c.position, f = c.getWorldDirection({ x: 0, y: 0, z: 0 })
+  const fl = Math.hypot(f.x, f.z) || 1
+  const x = p.x + f.x / fl * 18, z = p.z + f.z / fl * 18
+  g.effects.shockwave({ x, y: g.scene.groundAt(x, z) + 0.25, z }, 7)
+  g.effects.update(0.4)
+  g.scene.render()
+  return () => { g.effects.update(100); g.scene.render(); g.scene.render() }
 })()`
 
 /** What `--parts` can also name, though `--breakdown` leaves them out: the frame drawn another way. */
@@ -156,6 +176,8 @@ const WAYS = [
   // Added too: a shell's blast filling the middle of the view, as fire and then as smoke.
   ['blast', blast(0.15)],
   ['blastSmoke', blast(1.5)],
+  // Added too: the rings its pressure sends out over the ground.
+  ['blastRings', rings],
   // Not something turned off but something added, so its number is how much it costs, negated: a
   // volley of four tank guns firing across the view 14 m ahead and one at the camera's own muzzle,
   // six tenths of a second on, when the smoke has rolled out. The undo runs every particle to its end.
