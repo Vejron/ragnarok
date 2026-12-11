@@ -180,7 +180,8 @@ const WAYS = [
   ['blastRings', rings],
   // Not something turned off but something added, so its number is how much it costs, negated: a
   // volley of four tank guns firing across the view 14 m ahead and one at the camera's own muzzle,
-  // six tenths of a second on, when the smoke has rolled out. The undo runs every particle to its end.
+  // six tenths of a second on, when the smoke has rolled out, a third of it billows from the blast's
+  // book. The undo runs every particle to its end.
   ['gunsmoke', `(async () => {
     const { CANNON } = await import('/src/render/gunfire.ts')
     const c = g.scene.camera, p = c.position, f = c.getWorldDirection({ x: 0, y: 0, z: 0 })
@@ -192,8 +193,9 @@ const WAYS = [
     for (const side of [-9, -3, 3, 9]) shot(14, side, 0.5)
     shot(3, -1.5, -0.3)
     Math.random = random
-    for (let k = 0; k < 6; k++) { g.smoke.update(0.1); g.glow.update(0.1); g.scene.render() }
-    return () => { g.smoke.update(100); g.glow.update(100); g.scene.render(); g.scene.render() }
+    const pools = [g.smoke, g.glow, g.blast]
+    for (let k = 0; k < 6; k++) { for (const pool of pools) pool.update(0.1); g.scene.render() }
+    return () => { for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
   })()`],
   // Added too: a tank's salvo of smoke standing full across the view 25 m ahead, and the camera in
   // the middle of one canister's cloud, each twelve seconds on, when the clouds are as thick as they get.

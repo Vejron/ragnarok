@@ -481,6 +481,12 @@ fn linearDepth(d: f32) -> f32 {
 // How bright a book's smoke is on its side away from the sun and on its side toward it, against its
 // own colour, and how much its thin edges gain with the sun behind them.
 const SMOKE_SHADE = vec3f(0.42, 1.35, 0.5);
+// The same two sides for a puff, which has no creases of its own to darken it; how far its noise
+// turns its facing toward or away from the sun; and how bright it is where that noise makes a crease.
+const PUFF_SHADE = vec4f(0.45, 1.25, 0.9, 0.78);
+// How much of the hue a book's smoke takes from a light a puff takes: a puff may be white (a smoke
+// screen, steam, spray), and white shows a tint that grey smoke hides.
+const PUFF_HUE = 0.5;
 
 // A light's colour without its brightness, and three fifths of the way from white to it: what it tints smoke by.
 fn hue(light: vec3f) -> vec3f {
@@ -520,13 +526,18 @@ fn fs(in: Out) -> @location(0) vec4f {
     let square = max(abs(q.x), abs(q.y));
     edge = smoothstep(0.5, 0.12, d + (n - 0.5) * 0.34) * smoothstep(0.5, 0.4, square);
     if ((in.flags & (PF_ADDITIVE | PF_EMISSIVE)) == 0u) {
-      // Smoke has a body: a ball's normal over the puff, lumpy with its noise, lit on the side toward the
-      // sun and dark away from it, with its thin rim bright when the sun is behind it.
+      // Smoke has a body: a ball's normal over the puff, lumpy with its noise, lit as a book's smoke is
+      // (below): the sun's hue on the side toward it, the sky's on the side away, and its thin rim
+      // bright when the sun is behind it. Where its noise runs low it is a crease, and darker.
       let s = vec2f(q.x * in.rot.x - q.y * in.rot.y, q.x * in.rot.y + q.y * in.rot.x) * 2.0;
       let nz = sqrt(max(1.0 - dot(s, s), 0.0));
-      let toward = dot(vec3f(s, nz), in.sun.xyz) + (n - 0.5) * 0.5;
+      let toward = dot(vec3f(s, nz), in.sun.xyz) + (n - 0.5) * PUFF_SHADE.z;
       let rim = (1.0 - nz) * (1.0 - nz) * max(-in.sun.z, 0.0);
-      shade = vec3f(mix(1.0, 0.5 + 0.7 * clamp(toward * 0.5 + 0.5, 0.0, 1.0) + rim * 0.5, in.sun.w)) + in.lit * LIT;
+      let sunward = clamp(toward * 0.5 + 0.5, 0.0, 1.0);
+      let sunny = mix(vec3f(1.0), hue(frame.sunColor.rgb), PUFF_HUE);
+      let sides = mix(mix(vec3f(1.0), hue(frame.hemiSky.rgb), PUFF_HUE) * PUFF_SHADE.x, sunny * PUFF_SHADE.y, sunward * sunward * (3.0 - 2.0 * sunward));
+      let crease = mix(PUFF_SHADE.w, 1.0, smoothstep(0.15, 0.65, n));
+      shade = (mix(vec3f(1.0), sides + sunny * rim * SMOKE_SHADE.z, in.sun.w) + in.lit * LIT) * crease;
     }
   }
   var shine = 0.0;

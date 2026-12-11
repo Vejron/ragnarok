@@ -645,7 +645,7 @@ describe('a building with cells blasted out of it', () => {
     const positions = join((m) => m.geometry.positions)
     return { geometry: { positions, colors: join((m) => m.geometry.colors!), vertexCount: positions.length / 3 } }
   }
-  const effects = () => new Effects({ smoke: new Particles(64), glow: new Particles(64, true), halo: new Particles(64, true, true), blood: new Particles(64) }, 64)
+  const effects = () => new Effects({ smoke: new Particles(64), glow: new Particles(64, true), halo: new Particles(64, true, true), blast: new Particles(64), blood: new Particles(64) }, 64)
 
   it('is drawn as pieces from the first bite, and says so only once', () => {
     const damage = new BuildingDamage()

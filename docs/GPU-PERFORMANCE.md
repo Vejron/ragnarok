@@ -312,7 +312,10 @@ view cost 0.13 ms, and a volley of five cannon shots with all their smoke, spark
 (`--parts gunsmoke`; [GUNSMOKE.md](GUNSMOKE.md) has the table). What was added to smoke is worked out
 per particle in the compute pass (the churning air, the wind, the point lights that reach it), where
 it costs by the pool's size and not by the pixels covered. The sun's shading of a puff is the one
-thing added per pixel, and took the 200 puffs from 0.11 to 0.13 ms.
+thing added per pixel, and took the 200 puffs from 0.11 to 0.13 ms. Lighting a puff in the sun's and
+the sky's hues, as a blast's smoke is, did not measure. A big gun's bank now has billows from the
+blast's book among its puffs, which took the volley, measured again at 0.21 to 0.32 ms, to 0.40 to
+0.45 ms.
 
 A tank's smoke screen ([SMOKE.md](SMOKE.md)) is the biggest smoke there is: four clouds 14 m across,
 about 35 puffs each. Standing full across the view 25 m ahead it costs about 0.5-0.6 ms of a 3.5 ms

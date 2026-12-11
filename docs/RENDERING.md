@@ -308,7 +308,7 @@ after the solid scene, with the scene's depth bound read-only so they can be sof
 
 - **`Effects`** (`effects.ts`) is every muzzle flash, tracer, spark and puff of a shot. Whatever is
   round in the air goes to the particle pools below: light to `glow` (`shape: 'glare'`, which has no
-  edge), fire and smoke to `smoke` (`shape: 'puff'`), blood to `blood`. A gun that fires shells is
+  edge), fire and smoke to `smoke` (`shape: 'puff'`), a big gun's billows to `blast`, blood to `blood`. A gun that fires shells is
   drawn by `gunfire` and `barrelSmoke` from a `MuzzleProfile` ([GUNSMOKE.md](GUNSMOKE.md)).
 - **`FlashEffects`** (the engine's) is only tracers, a laser's beam and flares, and rings on the ground.
   Each is one 80-byte record written when it is spawned, a formula of its age (`at + direction × along·p`,

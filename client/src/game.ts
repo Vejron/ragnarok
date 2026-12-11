@@ -376,7 +376,7 @@ export class Game {
   private readonly blood = new Particles(1536)
   /** The tanks' smoke screens, in a pool of their own so a screen never starves the explosions' smoke. */
   private readonly screens = new SmokeScreens()
-  private readonly effects = new Effects({ smoke: this.smoke, glow: this.glow, blood: this.blood, halo: this.halo })
+  private readonly effects = new Effects({ smoke: this.smoke, glow: this.glow, blood: this.blood, halo: this.halo, blast: this.blast })
   private readonly skids = new Skidmarks()
   /** The snow in the air, in a winter world. */
   private snowfall: Snowfall | null = null

@@ -51,10 +51,10 @@ describe('scorch marks', () => {
 
 describe('shot effects', () => {
   const pools = () => {
-    const smoke: ParticleSpec[] = [], glow: ParticleSpec[] = [], blood: ParticleSpec[] = [], halo: ParticleSpec[] = []
+    const smoke: ParticleSpec[] = [], glow: ParticleSpec[] = [], blood: ParticleSpec[] = [], halo: ParticleSpec[] = [], blast: ParticleSpec[] = []
     const pool = (into: ParticleSpec[]) => ({ spawn: (s: ParticleSpec) => into.push(s) })
-    const effects = new Effects({ smoke: pool(smoke), glow: pool(glow), blood: pool(blood), halo: pool(halo) }, 64)
-    return { effects, smoke, glow, blood, halo }
+    const effects = new Effects({ smoke: pool(smoke), glow: pool(glow), blood: pool(blood), halo: pool(halo), blast: pool(blast) }, 64)
+    return { effects, smoke, glow, blood, halo, blast }
   }
   const at = { x: 1, y: 2, z: 3 }
   const ahead = { x: 0, y: 0, z: 1 }
@@ -176,10 +176,32 @@ describe('shot effects', () => {
     expect(bank.every((s) => s.turbulence! > 0 && s.wind === 1 && s.shape === 'puff')).toBe(true)
   })
 
+  it('a big gun blows a third of its bank as billows from the blast’s book with no fire in them, and a small one none', () => {
+    const tank = pools()
+    tank.effects.gunfire(at, ahead, CANNON, 1, scene())
+    const puffs = tank.smoke.filter((s) => s.hold)
+    expect(tank.blast.length).toBeGreaterThan(4)
+    expect(tank.blast.length).toBe(Math.ceil((puffs.length + tank.blast.length) / 3))
+    expect(tank.blast.every((s) => s.shape === 'flipbook' && s.glow === 0)).toBe(true)
+    // A billow moves as the puffs round it do, and is drawn wider: the book's ball does not fill its square.
+    for (const billow of tank.blast) {
+      expect(billow.turbulence).toBe(puffs[0]!.turbulence)
+      expect(billow.drag).toBe(puffs[0]!.drag)
+      expect(billow.wind).toBe(1)
+      expect(billow.size[1]).toBeGreaterThan(CANNON.puff * 0.7)
+    }
+    for (const gun of [RIFLE, SNIPER, AUTOCANNON]) {
+      const small = pools()
+      small.effects.gunfire(at, ahead, gun, 1, scene())
+      expect(small.blast).toEqual([])
+    }
+  })
+
   it('a gun far from the camera flashes but makes no smoke', () => {
-    const { effects, smoke, glow } = pools()
+    const { effects, smoke, glow, blast } = pools()
     effects.gunfire(at, ahead, CANNON, 1, scene(300))
     expect(smoke).toEqual([])
+    expect(blast).toEqual([])
     expect(glow.length).toBeGreaterThan(0)
     expect(glow.every((s) => s.shape === 'glare')).toBe(true)
   })

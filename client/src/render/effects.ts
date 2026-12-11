@@ -59,6 +59,10 @@ const FLARE_CORE = new Color().set(6, 5, 3.4)
 const FLARE_FIRE = new Color().set(4, 1.9, 0.6)
 /** Petals of fire round a muzzle flare: a flash hider's star. */
 const PETALS = 4
+/** A gun whose puffs of smoke swell this wide or wider, metres, blows every third of them as a billow from the blast's book. */
+const BILLOW_PUFF = 3
+/** How much wider than the puff it stands for a billow is drawn: the book's ball does not fill its square. */
+const BILLOW_WIDER = 1.5
 
 type Pool = Pick<Particles, 'spawn'>
 
@@ -68,7 +72,7 @@ const RING_NIGHT = 0.08
 /**
  * Short-lived shot effects in world space. Flashes, sparks, fire and smoke are particles, the same GPU
  * pools a vehicle's plume and a blast use: `glow` for light, `halo` for the glow round it, `smoke` for
- * what blocks it and `blood` for what comes out of a body. Spawning one writes a record and the GPU does the rest. Tracers, a laser's
+ * what blocks it, `blast` for the billows of a big gun's smoke and `blood` for what comes out of a body. Spawning one writes a record and the GPU does the rest. Tracers, a laser's
  * beam, its lens flares and rings on the ground are records of `FlashEffects`, a formula of their age,
  * as a streak has no use for a particle's motion.
  */
@@ -80,13 +84,15 @@ export class Effects {
   private readonly glow: Pool
   private readonly blood: Pool
   private readonly halo: Pool
+  private readonly blast: Pool
 
-  constructor(pools: { smoke: Pool; glow: Pool; blood: Pool; halo: Pool }, capacity = 4096) {
+  constructor(pools: { smoke: Pool; glow: Pool; blood: Pool; halo: Pool; blast: Pool }, capacity = 4096) {
     this.root = new FlashEffects(capacity)
     this.smoke = pools.smoke
     this.glow = pools.glow
     this.blood = pools.blood
     this.halo = pools.halo
+    this.blast = pools.blast
   }
 
   /**
@@ -107,10 +113,15 @@ export class Effects {
     const alive = scene.smoke.alive
     const share = (scoped ? 0.3 : far > GUN_THIN ? 0.5 : 1) * (alive > 1500 ? 0.4 : alive > 800 ? 0.65 : 1) * Math.min(Math.max(fired, 1), MAX_SHOTS)
     const some = (count: number) => (count > 0 ? Math.max(1, Math.round(count * share)) : 0)
-    const smoke = (at: V, velocity: readonly [number, number, number], life: number, size: number) => this.smoke.spawn({
-      position: at, velocity, life, size: [size * 0.35, size], color: pick(gun.tone), colorEnd: gun.tone[0], alpha: gun.alpha * rand(0.8, 1), hold: true,
-      gravity: -0.35, drag: 2.4, turbulence: 1.1, wind: 1, spin: [-0.6, 0.6], shape: 'puff',
-    })
+    // A big gun's bank is the stuff a blast's smoke is: every third puff of it is a billow from the blast's
+    // book with no fire in it, which rolls, creases and tears into wisps among the puffs that fill the bank out.
+    const billows = gun.puff >= BILLOW_PUFF
+    let blown = 0
+    const smoke = (at: V, velocity: readonly [number, number, number], life: number, size: number) => {
+      const stuff = { position: at, velocity, life, color: pick(gun.tone), colorEnd: gun.tone[0], alpha: gun.alpha * rand(0.8, 1), gravity: -0.35, drag: 2.4, turbulence: 1.1, wind: 1 }
+      if (billows && blown++ % 3 === 0) this.blast.spawn({ ...stuff, size: [size * 0.35 * BILLOW_WIDER, size * BILLOW_WIDER], spin: [-0.2, 0.2], shape: 'flipbook', glow: 0 })
+      else this.smoke.spawn({ ...stuff, size: [size * 0.35, size], hold: true, spin: [-0.6, 0.6], shape: 'puff' })
+    }
     for (let i = some(gun.flame * 1.5); i > 0; i--) {
       const v = add(d, spread(), 0.2)
       const speed = rand(6, 12)

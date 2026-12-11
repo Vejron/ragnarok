@@ -148,7 +148,8 @@ differs by its slot in four ways, so five of them side by side are not five copi
   colour and takes the sun's hue, its side away 0.42 and the sky's (`SMOKE_SHADE`, `hue`: three
   fifths of the way from white to the light's colour, since how bright the day is, is in the
   particle's colour already). Where it is half thick, with the sun behind it, it is up to half as
-  bright again: the light comes through its edges. A puff is still shaded in grey alone. The fire
+  bright again: the light comes through its edges. A puff is lit the same way, by its own
+  numbers ([GUNSMOKE.md](GUNSMOKE.md#the-same-smoke-as-a-blasts)). The fire
   is added on top and is not dimmed by night.
 - **The fire has a body.** The bake makes hot gas hide 0.45 as much as soot, and the fire's light
   is added over what the smoke hides. Alone that made the fireball a film of orange with the trees
@@ -208,6 +209,10 @@ What stands round the books, as it was changed after them (`client/src/render/ex
   `DUST`, hang low over the place for 5 to 8 s and drift off on the wind. Not after a rapid-fire
   gun's rounds, nor on water.
 - **A chunk makes no material.** There is one a colour, shared.
+- **A big gun's smoke is from the book too.** A third of a cannon's bank of smoke is the blast's
+  book played with no fire in it, and every puff is lit in the sun's and the sky's hues as the
+  book's smoke is, so a gun's smoke and its shell's blast are the same stuff
+  ([GUNSMOKE.md](GUNSMOKE.md#the-same-smoke-as-a-blasts)).
 
 ## What it costs
 
@@ -311,6 +316,4 @@ for a tank shell, which was then cut to two; the last two runs are as the code i
   save is under what the bench can tell apart.
 - **A ring the eye is inside costs every pixel of the screen**, twice for a blast's two. Testing
   its quad against the far side of its box would spare the sky and whatever stands beyond it.
-- **A puff is still lit in grey.** The smoke's coloured sides are the books' alone, so a gun's
-  smoke and a blast's dust ring beside them are shaded as before.
 - Heat haze and the ripple of a blast in the air still need a copy of the scene's colour.
