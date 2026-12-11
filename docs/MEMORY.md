@@ -43,6 +43,8 @@ One mesh held most of everything: a tile's merged buildings. In the town that is
 
 `Texture.uploadOnce` does the same for the tile's painted cover (a 1024² bitmap, closed after the upload) and the trees' impostor atlas (two 1536² images, 19 MB).
 
+The blast's book of frames ([EXPLOSIONS.md](EXPLOSIONS.md)) is made on the GPU and never leaves it: 17 MB by its size, two textures of 96 layers of 128² (the blast's 64 frames and the smoke's 32) with their smaller sizes. While the smoke's frames are being made, for the first 43 frames drawn, its simulation holds another 44 MB there (worked out, not measured).
+
 **What that costs.** A released mesh or texture cannot be sent to a new device. When the renderer is replaced (the device was lost, or the quality's multisampling changed), `Scene.onRendererReplaced` has the game put the tiles through the streamer again (`Game.redrawWorld`) and the atlas is baked again. The game holds still for the second or so that takes, as there is no ground under anything meanwhile. Before, everything was uploaded again from memory on the next frame.
 
 ## The rest

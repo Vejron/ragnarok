@@ -356,11 +356,20 @@ export class Game {
   /** True from the welcome until the joiner's catch-up `destroyed` arrives: that one is state, not news. */
   private awaitingCatchUp = false
   private readonly damageNumbers = new DamageNumbers()
-  /** Tyre smoke, dust, gravel and spray; sparks and flames glow on their own pool. */
-  private readonly smoke = new Particles(4096, false, true)
+  /**
+   * Tyre smoke, dust, gravel and spray; sparks and flames glow on their own pool. Drawn in a fixed
+   * order: in the order the GPU happens to count them, which changes every frame, a gun's bank of
+   * overlapping puffs flickered.
+   */
+  private readonly smoke = new Particles(4096, false, true, true)
   private readonly glow = new Particles(2048, true)
   /** The glow round flashes and fire: big and soft, so at half the screen's size. */
   private readonly halo = new Particles(1024, true, true)
+  /**
+   * The fireballs of blasts and the smoke they leave: a few big pictures each, from the engine's book
+   * of frames. Drawn in a fixed order, or their detail would flicker where two overlap.
+   */
+  private readonly blast = new Particles(512, false, true, true)
   /** The water waterjet boats throw. */
   private readonly jetSpray = new JetSpray(this.glow, this.waves)
   /** Blood has a pool of its own, so a firefight's spray never leaves smoke and dust without room. */
@@ -627,7 +636,7 @@ export class Game {
     this.scene.scene.add(this.rocketModels.root, this.trails.root)
     this.scene.scene.add(this.pickupModels.root, this.backpackModels.root, this.parcelModels.root)
     this.scene.scene.add(this.trajectory.root, this.mortarArc.root)
-    this.scene.scene.add(this.waves.root, ...this.jetSpray.roots, this.smoke.root, this.screens.root, this.glow.root, this.halo.root, this.blood.root, this.stains.root, this.scorches.root, this.skids.root)
+    this.scene.scene.add(this.waves.root, ...this.jetSpray.roots, this.smoke.root, this.screens.root, this.glow.root, this.halo.root, this.blast.root, this.blood.root, this.stains.root, this.scorches.root, this.skids.root)
     this.smoke.groundAt = (x, z) => this.scene.groundAt(x, z)
     this.glow.groundAt = (x, z) => this.scene.groundAt(x, z)
     this.scene.scene.add(this.debris.root)
@@ -1475,6 +1484,7 @@ export class Game {
       seaWind.blowing = wind(this.clock.tickAt(now))
       this.smoke.blowing(seaWind.blowing)
       this.glow.blowing(seaWind.blowing)
+      this.blast.blowing(seaWind.blowing)
       this.jetSpray.blowing(seaWind.blowing)
       this.trails.blowing(seaWind.blowing)
       setTreeWind(seaWind.blowing)
@@ -1634,6 +1644,7 @@ export class Game {
     this.scene.setClock(renderTick / TICK_RATE)
     this.scene.setTimeOfDay(dayPhase(renderTick, TICK_RATE))
     this.smoke.light.copy(this.scene.groundLight)
+    this.blast.light.copy(this.scene.groundLight)
     this.screens.light.copy(this.scene.groundLight)
     this.blood.light.copy(this.scene.groundLight)
     this.snowRoost?.light.copy(this.scene.groundLight)
@@ -1941,6 +1952,7 @@ export class Game {
     this.screens.update(eye, dt)
     this.jetSpray.update(dt)
     this.glow.update(dt)
+    this.blast.update(dt)
     this.halo.update(dt)
     this.blood.update(dt)
     this.skids.update(dt)
@@ -2491,6 +2503,7 @@ export class Game {
       smoke: this.smoke,
       glow: this.glow,
       halo: this.halo,
+      blast: this.blast,
       skids: this.skids,
       groundAt: (x, z) => this.scene.groundAt(x, z),
       surfaceAt: (x, z) => this.surfaces?.at(x, z) ?? SURFACE_GRASS,
@@ -2544,6 +2557,7 @@ export class Game {
     this.marshMist?.dispose()
     this.skiTracks?.dispose()
     this.glow.dispose()
+    this.blast.dispose()
     this.halo.dispose()
     this.blood.dispose()
     this.skids.dispose()

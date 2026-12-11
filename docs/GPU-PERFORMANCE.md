@@ -301,6 +301,10 @@ start mapping after the submit, read the mapped range in place and never wait fo
 
 ## Smoke
 
+A blast's fireball and smoke are played from a baked book of frames, and cost what the puffs they
+replaced did: 0.18 ms for a tank shell's blast 18 m ahead, as fire and as smoke
+(`--parts blast,blastSmoke`; [EXPLOSIONS.md](EXPLOSIONS.md) has the table).
+
 Smoke is cheap here because it is drawn at half resolution: 200 puffs 3 to 5 m wide across the whole
 view cost 0.13 ms, and a volley of five cannon shots with all their smoke, sparks and dust 0.15 ms
 (`--parts gunsmoke`; [GUNSMOKE.md](GUNSMOKE.md) has the table). What was added to smoke is worked out
@@ -320,6 +324,8 @@ standing in the smoke costs 0.1-0.2 ms (`--parts insmoke`).
 The screens' pool is drawn slot by slot (`ParticleSystem.stableOrder`) rather than from the live
 list, so its puffs blend in the same order every frame and do not shimmer. That runs the vertex shader
 for all 1536 slots, live or not, and measured no slower (`smokescreen` 0.46-0.48 ms with it).
+The smoke's own pool of 4096 is drawn the same way, as a gun's bank of smoke flickered without it: a
+firefight costs 0.13 ms with it and 0.10-0.13 ms without (`--parts firefight`, in the forest).
 
 ## Houses with a style of their own
 

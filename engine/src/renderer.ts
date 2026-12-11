@@ -1,4 +1,5 @@
 import { Effect, type EffectContext } from './fx/effect'
+import { Flipbook } from './fx/flipbook'
 import { GeometryArena, VERTEX_LAYOUT, type GeometrySlot } from './gpu/arena'
 import { BoneTable } from './gpu/bones'
 import { CraterBuffers } from './gpu/craters'
@@ -256,6 +257,8 @@ export class Renderer {
   private readonly cameraAt: [number, number, number] = [0, 0, 0]
   private readonly cameraForward: [number, number, number] = [0, 0, -1]
   private readonly sky: SkyPass
+  /** The blast's book of frames, baked over the first frames drawn. */
+  private readonly flipbook: Flipbook
   private readonly shafts: LightShafts
   private readonly adaptation: EyeAdaptation
   private readonly flare: LensFlarePass
@@ -478,6 +481,7 @@ export class Renderer {
     this.comparisonSampler = device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' })
     this.shadowMap = this.makeShadowMap(1)
     this.horizon = new HorizonPass(device)
+    this.flipbook = new Flipbook(device)
 
     // Compute sees the scene group too: the sky panorama is worked out from the frame's sky.
     const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE
@@ -722,6 +726,7 @@ export class Renderer {
     stats.triangles = 0
     stats.shadowTriangles = 0
     stats.shadowDraws = 0
+    this.flipbook.bake(encoder)
     const effects = this.effectContext()
     for (const effect of this.effects) effect.prepare(effects, encoder)
     const inverted = (scene.sky || scene.beams || scene.ink) && mat4.invert(this.inverseViewProj, camera.viewProjection) !== null
@@ -1529,6 +1534,7 @@ export class Renderer {
         perCell: 1 / LIGHT_CELL,
         count: this.lightGrid.count,
       },
+      flipbook: this.flipbook,
     }
   }
 

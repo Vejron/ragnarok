@@ -179,7 +179,10 @@ node client/scripts/gpu-bench.mjs --views forest,night --parts gunsmoke --shoot 
 ## Not done
 
 - **Heat haze** at the muzzle: it needs a copy of the scene's colour every frame.
-- **Sorted smoke.** Puffs draw in no fixed order. Light and dark smoke mixed thickly could show it;
-  the pictures so far do not.
+- **Sorted smoke.** Puffs are not sorted by distance. They are drawn in a fixed order
+  (`ParticleSystem.stableOrder`), slot by slot: in the order the GPU lists the live ones, which
+  changes every frame, a gun's bank of overlapping puffs flickered, a third of its pixels changing
+  from one frame to the next with the smoke held still. Light smoke behind dark could still show the
+  lack of sorting; the pictures so far do not.
 - **Smoke lit at night by its own albedo.** A puff is darkened by the ground light when it is born,
   so a lamp or a flash lights it as grey whatever its colour.

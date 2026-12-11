@@ -1,5 +1,6 @@
 import { COMMON_WGSL } from '../materials/common.wgsl'
 import { LIGHT_CELL_MAX, LIGHT_GRID } from '../scene/lightgrid'
+import { FLIPBOOK_FRAMES, FLIPBOOK_MOTION, FLIPBOOK_SIZE, FLIPBOOK_SMOKE_FRAMES } from './flipbook.wgsl'
 
 /** Per-particle state, shared by the compute and render shaders. */
 const PARTICLE_STRUCT = /* wgsl */ `
@@ -31,6 +32,9 @@ const PF_GLARE = 32u;
 const PF_HOLD = 64u;
 const PF_SCATTER = 128u;
 const PF_EMISSIVE = 256u;
+const PF_FLIPBOOK = 512u;
+// With PF_FLIPBOOK: the smoke's book and not the blast's.
+const PF_SMOKEBOOK = 1024u;
 `
 
 /**
@@ -153,7 +157,11 @@ fn emit(@builtin(global_invocation_id) id: vec3u) {
   p.color = vec4f(color, c.e.z);
   p.size = vec4f(c.d.z * scale, c.d.w * scale, c.e.w, c.c.w);
   let spin = mix(c.h.x, c.h.y, random(seed, k, 12u));
-  let rotation = random(seed, k, 13u) * 6.2831853;
+  var rotation = random(seed, k, 13u) * 6.2831853;
+  if ((c.f.w & PF_FLIPBOOK) != 0u) {
+    // The book has a top, where its fire rolls over, and stands on its foot: it leans, by up to a third of a radian.
+    rotation = (rotation / 6.2831853 - 0.5) * 0.7;
+  }
   p.state = vec4u(1u, c.f.w, bitcast<u32>(spin), bitcast<u32>(rotation));
   p.colorEnd = vec4f(c.g.rgb, 0.0);
   p.look = vec4f(c.h.z, c.g.w, c.h.w, c.colorA.w);
@@ -257,7 +265,7 @@ fn simulate(@builtin(global_invocation_id) id: vec3u) {
   }
   particles[i].posAge = vec4f(pos, age);
   particles[i].velLife = vec4f(v, p.velLife.w);
-  if ((p.state.y & (PF_ADDITIVE | PF_PUFF | PF_EMISSIVE)) == PF_PUFF) {
+  if ((p.state.y & (PF_ADDITIVE | PF_PUFF | PF_EMISSIVE)) == PF_PUFF || (p.state.y & PF_FLIPBOOK) != 0u) {
     particles[i].lit = vec4f(lightAt(pos), 0.0);
   }
   let blend = select(0u, 1u, (p.state.y & PF_ADDITIVE) != 0u);
@@ -289,8 +297,34 @@ ${PARTICLE_STRUCT}
 // This blend class's live particles (the binding starts at the class's part of the list).
 @group(1) @binding(1) var<storage, read> alive: array<u32>;
 @group(1) @binding(2) var sceneDepth: ${multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'};
+// The blast's book of frames (\`Flipbook\`), a layer a frame: what is seen, and its motion and facing.
+@group(1) @binding(3) var bookColour: texture_2d_array<f32>;
+@group(1) @binding(4) var bookMotion: texture_2d_array<f32>;
+@group(1) @binding(5) var bookSampler: sampler;
+// The air's swirls (\`swirlTexels\`): two flows across the picture, which repeats.
+@group(1) @binding(6) var swirl: texture_2d<f32>;
+@group(1) @binding(7) var swirlSampler: sampler;
 // The blend class this pipeline draws: 0 alpha, 1 additive.
 override BLEND: u32 = 0u;
+
+// The frames of the blast's book, which come first in the arrays, and of the smoke's after them.
+const BOOK_FRAMES = ${FLIPBOOK_FRAMES};
+const SMOKE_FRAMES = ${FLIPBOOK_SMOKE_FRAMES};
+// A book's particle this many metres across or more is read at the book's full size. A smaller one is
+// read from a smaller size, half the texels for half the metres: a billow is so many metres across
+// whatever the blast, so a small blast has few of them and a small round's is a plain puff.
+const BOOK_DETAIL = 10.0;
+// How far the air's swirls push a frame's picture at the end of a particle's life, in frame widths
+// (half that at its start), how many of the swirls' pictures lie across a frame, and how fast a
+// particle turns from one of the two flows to the other, radians per second.
+const SWIRL_REACH = 0.035;
+const SWIRL_ACROSS = 0.45;
+const SWIRL_TURN = 1.1;
+// Texels across a frame of the book, and the furthest a frame's motion is stored, in frame widths.
+const BOOK_SIZE = ${FLIPBOOK_SIZE}.0;
+const BOOK_MOTION = ${FLIPBOOK_MOTION};
+// How many of the screen's pixels one of this target's stands for, across.
+const TARGET_PIXEL = ${half ? '2.0' : '1.0'};
 
 struct Out {
   @builtin(position) clip: vec4f,
@@ -304,8 +338,12 @@ struct Out {
   // The point lights' light on it, and the way to the sun in the view's frame with how much of it shades the puff.
   @location(7) lit: vec3f,
   @location(8) @interpolate(flat) sun: vec4f,
-  // A drop's length along its flight over its width, and its width on screen in pixels.
+  // A drop's length along its flight over its width, and its width on screen in pixels. For a
+  // flipbook, its age in seconds and how far through its life it is.
   @location(9) @interpolate(flat) drop: vec2f,
+  // A flipbook's frame as a layer of the arrays (whole layers and the share of the way to the next), how bright its fire burns,
+  // which size of the book is read, and 1 or -1 for the book as it is or mirrored.
+  @location(10) @interpolate(flat) book: vec4f,
 }
 
 // The fewest pixels across a drop is drawn: a smaller one is drawn this wide and fainter, so that it
@@ -372,8 +410,10 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   var out: Out;
   out.clip = frame.viewProj * vec4f(world, 1.0);
   out.uv = corner + 0.5;
+  let flip = (p.state.y & PF_FLIPBOOK) != 0u;
+  // A flipbook's colour is its smoke's, and its glow its fire's alone.
+  let rgb = mix(p.color.rgb, p.colorEnd.rgb, t) * select(p.look.y, 1.0, flip);
   // Fades in over the first tenth of its life and out over the rest.
-  let rgb = mix(p.color.rgb, p.colorEnd.rgb, t) * p.look.y;
   // A puff that has swallowed the screen is all overdraw and no picture: fade it out as it nears doing so.
   let near = 1.0 - smoothstep(0.7, 1.4, cover);
   var fade = min(1.0, t * 10.0) * (1.0 - t);
@@ -388,7 +428,23 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
     // a hit must still show its blood from across a field.
     fade = (1.0 - smoothstep(0.92, 1.0, t)) * sqrt(size / width);
   }
+  if (flip) {
+    // The book has its own beginning and end: it is there at once, and its last frames are already wisps.
+    fade = 1.0 - smoothstep(0.9, 1.0, t);
+    if ((p.state.y & PF_SMOKEBOOK) != 0u) {
+      // The smoke's book begins as a whole cloud, so it comes out of the fire over the first sixth of its life.
+      fade *= min(1.0, t * 6.0);
+    }
+  }
   out.color = vec4f(rgb, p.color.a * fade * near);
+  // The size of the book whose texels are nearest the size of this target's pixels.
+  let across = cover * frame.viewport.y / TARGET_PIXEL;
+  // No two play the book at quite the same pace: one burns out early and hangs as smoke, another is slow to swell.
+  let pace = mix(0.75, 1.35, fract(f32(index % 97u) * 0.7548777));
+  let smoky = (p.state.y & PF_SMOKEBOOK) != 0u;
+  let layer = select(0.0, f32(BOOK_FRAMES), smoky) + pow(t, pace) * f32(select(BOOK_FRAMES, SMOKE_FRAMES, smoky) - 1);
+  let coarser = clamp(log2(BOOK_DETAIL / max(size, 0.01)), 0.0, 3.0);
+  out.book = vec4f(layer, p.look.y, max(log2(BOOK_SIZE / max(across, 1.0)), 0.0) + coarser, select(1.0, -1.0, (index & 1u) != 0u));
   // One faded out altogether is not drawn at all: all its corners on one point outside the view, so no
   // pixel is spent on it. Standing in a smoke screen, most of the puffs round the eye are these.
   if (near <= 0.0) {
@@ -399,7 +455,7 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   out.viewDepth = -(frame.view * vec4f(p.posAge.xyz, 1.0)).z;
   out.flags = p.state.y;
   out.size = size;
-  out.drop = vec2f(aspect, width / size * cover * frame.viewport.y);
+  out.drop = select(vec2f(aspect, width / size * cover * frame.viewport.y), vec2f(p.posAge.w, t), flip);
   out.lit = p.lit.rgb;
   // By night the ground light has already darkened the smoke, and there is no side to light.
   out.sun = vec4f((frame.view * vec4f(frame.sunDir.xyz, 0.0)).xyz, clamp(frame.sunDir.y * 5.0, 0.0, 1.0));
@@ -512,15 +568,64 @@ fn fs(in: Out) -> @location(0) vec4f {
     let g = max(1.0 - length(in.uv - 0.5) * 2.0, 0.0);
     edge = g * g * g;
   }
+  // A flipbook's fire, added to what its smoke hides; where its surface stands, metres from the eye;
+  // and over how many metres it fades into what it meets.
+  var fire = vec3f(0.0);
+  var depth = in.viewDepth;
+  var reach = in.size * 0.5;
+  if ((in.flags & PF_FLIPBOOK) != 0u) {
+    let whole = floor(in.book.x);
+    let part = in.book.x - whole;
+    let i0 = i32(whole);
+    // The last frame of its own book.
+    let last = select(BOOK_FRAMES, BOOK_FRAMES + SMOKE_FRAMES, (in.flags & PF_SMOKEBOOK) != 0u) - 1;
+    let i1 = min(i0 + 1, last);
+    let mirror = in.book.w;
+    // Three numbers of this particle's own, 0 to 1, by which it differs from the others that play the book.
+    let own = fract(vec3f(in.seed) * vec3f(0.6180340, 0.3247180, 0.2207441));
+    // The book swirled by the air, each particle by its own piece of it and none at the frame's edge:
+    // its picture is pushed along a flow that turns slowly from one of the swirls' two to the other, so
+    // the same frames are not the same outline twice, and they go on curling when the book itself has slowed.
+    let centred = in.uv - 0.5;
+    let flows = textureSampleLevel(swirl, swirlSampler, centred * (SWIRL_ACROSS * mix(0.8, 1.25, own.y)) + own.xz * 7.0, 0.0);
+    let turn = in.drop.x * SWIRL_TURN * mix(0.7, 1.3, own.x) + own.z * 6.2831853;
+    let push = (1.0 - min(dot(centred, centred) * 4.0, 1.0)) * SWIRL_REACH * (0.5 + 0.5 * in.drop.y);
+    let bent = in.uv + (flows.xy * cos(turn) + flows.zw * sin(turn)) * push;
+    let uv = vec2f(0.5 + (bent.x - 0.5) * mirror, bent.y);
+    // Each frame is read where its motion says this pixel's stuff was, or will be: the earlier frame
+    // carried forward and the later one back, so the two agree and the mix of them flows.
+    let m0 = textureSampleLevel(bookMotion, bookSampler, uv, i0, in.book.z);
+    let m1 = textureSampleLevel(bookMotion, bookSampler, uv, i1, in.book.z);
+    let a = textureSampleLevel(bookColour, bookSampler, uv - m0.xy * (BOOK_MOTION * part), i0, in.book.z);
+    let b = textureSampleLevel(bookColour, bookSampler, uv + m1.xy * (BOOK_MOTION * (1.0 - part)), i1, in.book.z);
+    let c = mix(a, b, part);
+    // Some are thinner than the book and torn sooner into wisps, by up to a fifth of its cover.
+    let thin = own.y * 0.2;
+    edge = clamp((c.a - thin) / (1.0 - thin), 0.0, 1.0);
+    // The way the surface faces, turned as the billboard is: lit on the side toward the sun, and
+    // darker in its creases than on its swellings.
+    let n = mix(m0.zw, m1.zw, part) * vec2f(mirror, 1.0);
+    let s = vec2f(n.x * in.rot.x - n.y * in.rot.y, n.x * in.rot.y + n.y * in.rot.x);
+    let nz = sqrt(max(1.0 - dot(s, s), 0.0));
+    let toward = dot(vec3f(s, nz), in.sun.xyz);
+    shade = (vec3f(mix(1.0, 0.45 + 0.8 * clamp(toward * 0.5 + 0.5, 0.0, 1.0), in.sun.w)) + in.lit * LIT) * mix(0.4, 1.0, c.g);
+    // Fire by its heat: a dull red where it is dying, orange, then yellow, and past that the output burns it white.
+    // And some burn hotter than others.
+    let heat = c.r * mix(0.8, 1.1, own.z);
+    let hotter = heat * heat;
+    fire = vec3f(hotter, hotter * heat * 0.7, hotter * hotter * heat * 0.4) * in.book.y * in.color.a;
+    depth = in.viewDepth - (c.b * 2.0 - 1.0) * in.size * 0.5;
+    reach = in.size * 0.15;
+  }
   var alpha = in.color.a * edge;
   // What is too faint to see is not drawn. A glare is held to a far lower bar: its light is added, and
   // by night the eye's adaptation would show where it was cut off as a ring.
-  if (alpha < select(0.01, GLARE_FLOOR, (in.flags & PF_GLARE) != 0u)) {
+  if (alpha < select(0.01, GLARE_FLOOR, (in.flags & PF_GLARE) != 0u) && fire.r < 0.01) {
     discard;
   }
   // Soft particles: fade out where the billboard nears what is behind it instead of cutting into it.
   ${sceneDepth}
-  var soft = clamp((scene - in.viewDepth) / max(in.size * 0.5, 0.05), 0.0, 1.0);
+  var soft = clamp((scene - depth) / max(reach, 0.05), 0.0, 1.0);
   if ((in.flags & PF_GLARE) != 0u) {
     // Light is not a body that a surface cuts into: it shows whole on the wall it is cast from, and is
     // only lost behind something that stands GLARE_REACH in front of it.
@@ -528,6 +633,7 @@ fn fs(in: Out) -> @location(0) vec4f {
     soft = clamp((scene - in.viewDepth + reach) / reach, 0.0, 1.0);
   }
   alpha *= soft;
+  fire *= soft;
   if ((in.flags & PF_SCATTER) != 0u) {
     // Water scatters sunlight forward (Henyey-Greenstein, g = 0.5, times 4 pi): about 0.5 seen from the
     // side, 6 looking into the sun, so spray and mist blaze against the light and drops glint in it.
@@ -543,9 +649,14 @@ fn fs(in: Out) -> @location(0) vec4f {
       alpha *= 1.0 - f;
     } else {
       rgb = mix(rgb, frame.fogColor.rgb, f);
+      fire *= 1.0 - f;
     }
   }
-  return vec4f(rgb, alpha);
+  if ((in.flags & PF_ADDITIVE) != 0u) {
+    return vec4f(rgb, alpha);
+  }
+  // The alpha class is blended already multiplied by its opacity, with a flipbook's fire added over it.
+  return vec4f(rgb * alpha + fire, alpha);
 }
 `
 }

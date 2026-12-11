@@ -115,9 +115,32 @@ const firefight = (halos) => `(async () => {
   explosion(g.fxWorld, g.debris, at, 5, BLASTS.shell, [0, 0])
   Math.random = random
   g.halo.spawn = spawn
-  for (const pool of [g.smoke, g.glow, g.halo]) pool.update(0.02)
+  const pools = [g.smoke, g.glow, g.halo, g.blast]
+  for (const pool of pools) pool.update(0.02)
   g.scene.render()
-  return () => { for (const pool of [g.smoke, g.glow, g.halo]) pool.update(100); g.scene.render(); g.scene.render() }
+  return () => { for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
+})()`
+
+/**
+ * A tank shell's blast 18 m ahead of the camera, `seconds` on: at 0.15 its fireball is at its
+ * brightest, and at 1.5 the fire is out and its smoke stands at its widest. The undo runs every
+ * particle to its end.
+ */
+const blast = (seconds) => `(async () => {
+  const { explosion, BLASTS } = await import('/src/render/explosion.ts')
+  const c = g.scene.camera, p = c.position, f = c.getWorldDirection({ x: 0, y: 0, z: 0 })
+  const fl = Math.hypot(f.x, f.z) || 1
+  const random = Math.random
+  let seed = 7
+  Math.random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296
+  const at = p.clone()
+  at.x += f.x / fl * 18; at.z += f.z / fl * 18; at.y = g.scene.groundAt(at.x, at.z) + 0.3
+  g.effects.burst(at, 7)
+  explosion(g.fxWorld, g.debris, at, 7, BLASTS.shell, [0, 0])
+  Math.random = random
+  const pools = [g.smoke, g.glow, g.halo, g.blast]
+  for (let k = 0; k < 5; k++) { for (const pool of pools) pool.update(${seconds} / 5); g.scene.render() }
+  return () => { for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
 })()`
 
 /** What `--parts` can also name, though `--breakdown` leaves them out: the frame drawn another way. */
@@ -130,6 +153,9 @@ const WAYS = [
   // Something added, as `gunsmoke` below is: its number is what it costs, negated.
   ['firefight', firefight(true)],
   ['firefightBare', firefight(false)],
+  // Added too: a shell's blast filling the middle of the view, as fire and then as smoke.
+  ['blast', blast(0.15)],
+  ['blastSmoke', blast(1.5)],
   // Not something turned off but something added, so its number is how much it costs, negated: a
   // volley of four tank guns firing across the view 14 m ahead and one at the camera's own muzzle,
   // six tenths of a second on, when the smoke has rolled out. The undo runs every particle to its end.

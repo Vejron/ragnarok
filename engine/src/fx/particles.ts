@@ -45,9 +45,15 @@ export interface ParticleSpec {
   /**
    * `puff` gives alpha-blended smoke a billowy, noise-eaten edge instead of a smooth disc; `drop` is a
    * bead of liquid, crisp-edged with a glint, that stays whole until the very end of its life; `glare`
-   * is light rather than a thing: bright at its heart and falling away with no edge at all (flashes).
+   * is light rather than a thing: bright at its heart and falling away with no edge at all (flashes);
+   * `flipbook` plays the blast's book of frames (`Flipbook`) once over its life, fire first and then the
+   * smoke it leaves: `glow` is how bright its fire burns, and `color` to `colorEnd` the colour of its
+   * smoke, which the sun and lamps light. `smokebook` plays the book of the smoke that stands after a
+   * blast instead: a cloud that rolls over and trails a tail, in `color` to `colorEnd`, with no fire.
+   * Both are alpha-blended whatever `blend` says, and one under `BOOK_DETAIL` metres across is read
+   * from a smaller size of its book, so a small blast is not as finely wrought as a big one.
    */
-  shape?: 'round' | 'puff' | 'drop' | 'glare'
+  shape?: 'round' | 'puff' | 'drop' | 'glare' | 'flipbook' | 'smokebook'
   /**
    * Water rather than smoke: it scatters sunlight forward, so it glows when the sun is behind it and
    * its drops glint, as spray and mist do against the light.
@@ -85,6 +91,8 @@ const PF_GLARE = 32
 const PF_HOLD = 64
 const PF_SCATTER = 128
 const PF_EMISSIVE = 256
+const PF_FLIPBOOK = 512
+const PF_SMOKEBOOK = 1024
 /** Frames between reads of the live count. */
 const COUNT_EVERY = 10
 
@@ -103,7 +111,8 @@ export class ParticleSystem extends Effect {
    * Draws the particles in the order of their slots in the pool, which a particle keeps all its life,
    * rather than in the order the GPU listed them this frame, which changes from frame to frame. Big,
    * thick, overlapping smoke blended in a new order each frame shimmers; drawn in a fixed order it
-   * holds still. It costs a vertex shader run for every slot, live or not, so it is for small pools.
+   * holds still. It costs a vertex shader run for every slot, live or not: nothing that shows in a
+   * frame's time for a pool of 4096, so it is for pools of a few thousand at most.
    */
   stableOrder = false
   private dt = 0
@@ -201,7 +210,8 @@ export class ParticleSystem extends Effect {
     w[o + 20] = count
     w[o + 21] = this.spawnCount
     w[o + 22] = this.seed = (this.seed * 1664525 + 1013904223) >>> 0
-    w[o + 23] = (spec.bounce ? PF_BOUNCE : 0) | (spec.blend === 'additive' ? PF_ADDITIVE : 0) | (spec.fog === false ? PF_NO_FOG : 0) | (spec.shape === 'puff' ? PF_PUFF : 0) | (spec.shape === 'drop' ? PF_DROP : 0) | (spec.shape === 'glare' ? PF_GLARE : 0) | (spec.hold ? PF_HOLD : 0) | (spec.scatter ? PF_SCATTER : 0) | (spec.emissive ? PF_EMISSIVE : 0)
+    const book = spec.shape === 'flipbook' || spec.shape === 'smokebook'
+    w[o + 23] = (spec.bounce ? PF_BOUNCE : 0) | (spec.blend === 'additive' && !book ? PF_ADDITIVE : 0) | (spec.fog === false ? PF_NO_FOG : 0) | (spec.shape === 'puff' ? PF_PUFF : 0) | (spec.shape === 'drop' ? PF_DROP : 0) | (spec.shape === 'glare' ? PF_GLARE : 0) | (spec.hold ? PF_HOLD : 0) | (spec.scatter ? PF_SCATTER : 0) | (spec.emissive ? PF_EMISSIVE : 0) | (book ? PF_FLIPBOOK : 0) | (spec.shape === 'smokebook' ? PF_SMOKEBOOK : 0)
     const a = toLinear(spec.color, this.color)
     const b = toLinear(color2, this.color2)
     c[o + 24] = a.r; c[o + 25] = a.g; c[o + 26] = a.b
@@ -404,14 +414,23 @@ class ParticleGpu {
           { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
           { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
           { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', multisampled } },
+          // The blast's book of frames. Textures, so they take none of the vertex stage's storage buffers.
+          { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+          { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+          { binding: 5, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+          // The air's swirls, which bend each particle's frames its own way.
+          { binding: 6, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+          { binding: 7, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
         ],
       })
       const module = device.createShaderModule({ label: 'particles render', code: particleRenderWgsl(multisampled, ctx.half, stable) })
       const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [ctx.sceneLayout, layout] })
+      // The alpha class's colour comes out of the shader already multiplied by its opacity, so that a
+      // flipbook's fire can be added on top of what its smoke hides.
       // The half-resolution target collects premultiplied colour and coverage (it starts clear), so additive
       // light must leave coverage alone: the composite then adds it without dimming what is under it.
       const blends: GPUBlendState[] = [
-        { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } },
+        { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } },
         {
           color: { srcFactor: 'src-alpha', dstFactor: 'one' },
           alpha: ctx.half ? { srcFactor: 'zero', dstFactor: 'one' } : { srcFactor: 'src-alpha', dstFactor: 'one' },
@@ -437,6 +456,11 @@ class ParticleGpu {
         { binding: 0, resource: { buffer: this.particles } },
         { binding: 1, resource: { buffer: this.alive, offset: blend * this.capacity * 4, size: this.capacity * 4 } },
         { binding: 2, resource: ctx.depthView },
+        { binding: 3, resource: ctx.flipbook.colour },
+        { binding: 4, resource: ctx.flipbook.motion },
+        { binding: 5, resource: ctx.flipbook.sampler },
+        { binding: 6, resource: ctx.flipbook.swirl },
+        { binding: 7, resource: ctx.flipbook.swirlSampler },
       ],
     }))
   }

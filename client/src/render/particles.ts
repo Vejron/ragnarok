@@ -34,8 +34,13 @@ export interface ParticleSpec {
   turbulence?: number
   /** The share of the wind that carries it, 0 to 1. */
   wind?: number
-  /** `puff` gives smoke a billowy edge; `drop` is a bead of liquid that stays whole until it lands; `glare` is light with no edge at all. */
-  shape?: 'round' | 'puff' | 'drop' | 'glare'
+  /**
+   * `puff` gives smoke a billowy edge; `drop` is a bead of liquid that stays whole until it lands; `glare`
+   * is light with no edge at all; `flipbook` plays the engine's book of a blast once over its life, fire
+   * and then smoke: `glow` is how bright its fire burns and `color` the colour of its smoke; `smokebook`
+   * plays the book of the smoke that stands after a blast, a cloud that rolls over and trails a tail.
+   */
+  shape?: 'round' | 'puff' | 'drop' | 'glare' | 'flipbook' | 'smokebook'
   /** Water: glows with the sun behind it and its drops glint (spray, mist). */
   scatter?: boolean
 }

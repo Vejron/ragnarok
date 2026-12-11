@@ -61,6 +61,12 @@ const chunkGeometry = boxGeometry(1, 1, 1)
  * ring of dust along the ground, dirt (or metal, for a wreck) thrown up, and smoke that stands
  * after the fire is gone. Everything is particles or `debris`, so there is nothing to clean up.
  *
+ * The fireball and the smoke are a few big billboards that play the engine's books (EXPLOSIONS.md).
+ * A fireball (`shape: 'flipbook'`) is the whole of a ball of fire swelling, darkening and breaking
+ * up, and a smoke (`shape: 'smokebook'`) a cloud that rolls over as it rises and trails a tail, so a
+ * handful of them, leaning, mirrored, paced and swirled differently, is a blast. A small round's are
+ * read from a smaller size of the books (`BOOK_DETAIL`), so its blast is a plain puff of fire and smoke.
+ *
  * `lean` is the way the shell was flying over the ground (x, z), as long as the share of its flight
  * that lay along the ground: nothing for one from straight above, which throws evenly all round and
  * high; a unit for one skimming in, which throws its earth and sparks low and far ahead of it and
@@ -82,26 +88,29 @@ export function explosion(world: FxWorld, debris: Debris, at: Vector3, radius: n
   const water = surface === SURFACE_WATER
   const earth = profile.wreck ? 0x2b2b2b : water ? 0xdfeaf0 : DIRT[surface] ?? 0x5a4a30
 
-  // Fireball: fat, billowing puffs that swell fast and float up, cooling from white-yellow to a dark ember red
-  // (HDR, so the hottest of it burns white), with a white-hot core and a glow round it that lasts as long as the fire.
+  // Fireball: the book of frames, a big one at the heart and smaller ones round it, each swelling out
+  // white-hot, darkening to soot with fire left in its creases and breaking up (HDR, so the hottest
+  // of it burns white), with a white-hot core and a glow round it that lasts as long as the fire.
   halo(world.halo, [at.x, at.y + radius * 0.3, at.z], radius * 1.2, 0.6, 0xff8a2a, 5 * Math.min(profile.fire, 1.5))
-  for (let i = 0; i < count(14, profile.fire); i++) {
+  for (let i = 0; i < count(4, profile.fire); i++) {
     const heading = rand(0, Math.PI * 2)
-    const out = rand(0, radius * 0.5)
-    world.smoke.spawn({
-      position: [at.x + Math.cos(heading) * out * 0.4, at.y + rand(0, 0.5), at.z + Math.sin(heading) * out * 0.4],
-      velocity: [Math.cos(heading) * out * 1.2 + lean[0] * radius * 0.8, rand(1.5, 5) * scale, Math.sin(heading) * out * 1.2 + lean[1] * radius * 0.8],
-      life: rand(0.5, 0.95),
-      size: [radius * 0.3, radius * rand(0.9, 1.5)],
-      color: i % 3 === 0 ? 0xffeaa0 : i % 3 === 1 ? 0xffb347 : 0xff8a2a,
-      colorEnd: profile.wreck ? 0x2a1208 : 0x5a1a05,
-      glow: 3,
-      emissive: true,
-      shape: 'puff',
-      spin: [-2, 2],
-      alpha: 0.95,
-      gravity: -3,
-      drag: 2.5,
+    const out = i ? radius * rand(0.15, 0.45) : 0
+    const big = i ? rand(0.8, 1.2) : 1.5
+    world.blast.spawn({
+      position: [at.x + Math.cos(heading) * out, at.y + radius * rand(0.2, 0.35), at.z + Math.sin(heading) * out],
+      // Carried a little the way the shell was going.
+      velocity: [Math.cos(heading) * out * 0.8 + lean[0] * radius * 0.5, rand(1, 2.5) * scale, Math.sin(heading) * out * 0.8 + lean[1] * radius * 0.5],
+      life: rand(1.7, 2.4),
+      size: [radius * big * 0.9, radius * big * 1.5],
+      // Its smoke: soot while the fire burns, greying as it thins.
+      color: profile.wreck ? 0x0c0c0c : 0x1c1c1c,
+      colorEnd: profile.wreck ? 0x3a3a3a : 0x8a8884,
+      glow: 9,
+      shape: 'flipbook',
+      spin: [-0.25, 0.25],
+      alpha: 1,
+      gravity: -0.8,
+      drag: 1.5,
     })
   }
   for (let i = 0; i < count(8, profile.fire); i++) {
@@ -195,21 +204,21 @@ export function explosion(world: FxWorld, debris: Debris, at: Vector3, radius: n
     })
   }
 
-  // Smoke column: dark, slow, standing well after the flash has gone.
-  for (let i = 0; i < count(10, profile.smoke); i++) {
-    world.smoke.spawn({
-      position: [at.x + rand(-1, 1) * scale, at.y + rand(0, 1.5), at.z + rand(-1, 1) * scale],
-      velocity: [rand(-0.8, 0.8), rand(2, 4.5) * Math.sqrt(scale), rand(-0.8, 0.8)],
-      life: rand(2.5, 4.5),
-      size: [radius * 0.4, radius * rand(1.0, 1.5)],
-      // Sooty while hot, greying as it spreads and cools.
-      color: profile.wreck ? 0x101010 : i % 2 ? 0x2a2a2a : 0x3a3a3a,
-      colorEnd: profile.wreck ? 0x4a4a4a : 0x7a7a7a,
-      shape: 'puff',
-      spin: [-0.6, 0.6],
+  // Smoke column: the book of smoke, rising out of the fireball and standing well after the flash has gone.
+  for (let i = 0; i < count(3, profile.smoke); i++) {
+    world.blast.spawn({
+      position: [at.x + rand(-1, 1) * scale, at.y + radius * rand(0.3, 0.6), at.z + rand(-1, 1) * scale],
+      velocity: [rand(-0.8, 0.8), rand(2.5, 5) * Math.sqrt(scale), rand(-0.8, 0.8)],
+      life: rand(3.2, 4.8),
+      size: [radius * 0.7, radius * rand(1.5, 2.1)],
+      // Grey from the start, where the fireball's own is soot, and paler as it spreads and cools.
+      color: profile.wreck ? 0x101010 : i % 2 ? 0x4c4a47 : 0x5e5c58,
+      colorEnd: profile.wreck ? 0x4a4a4a : 0xa8a6a2,
+      shape: 'smokebook',
+      spin: [-0.2, 0.2],
       turbulence: 1,
       wind: 1,
-      alpha: 0.55,
+      alpha: 0.7,
       gravity: -0.8,
       drag: 0.8,
     })

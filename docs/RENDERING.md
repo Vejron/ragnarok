@@ -322,6 +322,11 @@ after the solid scene, with the scene's depth bound read-only so they can be sof
   overdraw whose cost goes with pixels covered, so this quarters it (the barrage of a dozen overlapping
   wrecks and shells at 2560×1600 went from about 35 ms to about 12 ms of GPU time). Small hard
   particles (sparks, gravel) are in the full-resolution additive pool and stay sharp.
+- **The blast's books** (`Flipbook`, [EXPLOSIONS.md](EXPLOSIONS.md)): 64 frames of a fireball turning
+  to smoke and 32 of the smoke that stands after it (a small fluid simulation, `SmokeBake`), baked by
+  compute over the first 43 frames a renderer draws, and played by particles with `shape: 'flipbook'` and `'smokebook'`, each frame
+  carried along its motion into the next and swirled each particle's own way. A blast's fire and
+  smoke are a handful of these in a pool of their own (`Game.blast`), drawn in a fixed order.
 - **`Particles`** (`particles.ts`, over the engine's `ParticleSystem`): smoke, dust, gravel, spray,
   sparks and flames, 4096 alpha-blended and 2048 additive. A particle can change colour over its life
   (`colorEnd`: fire cooling to ember red, soot greying), spin, stretch along its velocity (`stretch`:

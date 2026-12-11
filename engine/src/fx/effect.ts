@@ -30,6 +30,11 @@ export interface EffectContext {
    * lights are listed. With none listed the buffers hold an earlier frame's.
    */
   lights: { records: GPUBuffer; cells: GPUBuffer; originX: number; originZ: number; perCell: number; count: number }
+  /**
+   * The books of frames (`Flipbook`), for the particles that play them: the two arrays of frames and
+   * what reads them, and the air's swirls that bend them with what reads those.
+   */
+  flipbook: { colour: GPUTextureView; motion: GPUTextureView; sampler: GPUSampler; swirl: GPUTextureView; swirlSampler: GPUSampler }
 }
 
 /**

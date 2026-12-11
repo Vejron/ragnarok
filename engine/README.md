@@ -60,6 +60,7 @@ The difference comes from how GPU state is organised, not from per-call speed:
   - `ParticleSystem` simulates particles entirely on the GPU.
     - `spawn(spec)` creates one particle.
     - `emit(spec)` creates a burst, randomised on the GPU.
+    - `shape: 'flipbook'` plays the renderer's baked book of a blast (`Flipbook`), fire and then smoke, each frame carried along its motion into the next, and `shape: 'smokebook'` its book of the smoke that stands after one, which is a fluid simulation run at start-up (`SmokeBake`). Each particle's frames are swirled its own way, and a small one's are read coarser.
     - Particles bounce on a height field set with `setGround`, and have soft edges and fog.
   - `FlashEffects` holds short-lived tracer streaks and ground rings, each one evaluated in the vertex shader from its spawn record.
 - **Stats:** `renderer.stats` reports draw calls, triangles, instances, record churn, pipelines, CPU time and per-pass GPU time (when the device supports `timestamp-query`).
@@ -105,4 +106,5 @@ Examples:
 - **`static/`:** the benchmark scene.
 - **`materials/`:** textures, a normal map, the game's water as a `ShaderMaterial`, blending and a decal.
 - **`particles/`:** explosions, smoke and gunfire; add `?stress=100000` to keep that many particles alive.
+- **`flipbook/`:** the blast's book of frames: `?sheet=colour` (or `motion`, `facing`, `parts`) lays its frames out, `&book=smoke` the smoke's, and without it particles play them; `?life=8` plays them slowly and `?radius=2.3` a small round's.
 - **`models/`:** 64 animated players and the vehicles.

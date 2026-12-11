@@ -12,13 +12,17 @@ function blast(lean: readonly [number, number]) {
   const chunks: Vector3[] = []
   const pool = { alive: 0, spawn: (p: Spawn) => particles.push(p) }
   const halos: Spawn[] = []
-  const world = { camera: new Vector3(0, 2, 20), smoke: pool, glow: pool, halo: { alive: 0, spawn: (p: Spawn) => halos.push(p) }, surfaceAt: () => 0, groundAt: () => 0 }
+  const billows: Spawn[] = []
+  const world = {
+    camera: new Vector3(0, 2, 20), smoke: pool, glow: pool, halo: { alive: 0, spawn: (p: Spawn) => halos.push(p) },
+    blast: { alive: 0, spawn: (p: Spawn) => billows.push(p) }, surfaceAt: () => 0, groundAt: () => 0,
+  }
   const debris = { throw: (_mesh: unknown, velocity: Vector3) => chunks.push(velocity) }
   explosion(world as unknown as FxWorld, debris as unknown as Debris, new Vector3(0, 0, 0), 5.6, BLASTS.shell, lean)
   // The dirt and the falling sparks: what is thrown, not what billows or rises.
   const thrown = particles.filter((p) => p.gravity === 9.8)
   const mean = (of: (v: readonly [number, number, number]) => number) => thrown.reduce((sum, p) => sum + of(p.velocity), 0) / thrown.length
-  return { thrown, chunks, halos, particles, x: mean((v) => v[0]), y: mean((v) => v[1]), z: mean((v) => v[2]) }
+  return { thrown, chunks, halos, billows, particles, x: mean((v) => v[0]), y: mean((v) => v[1]), z: mean((v) => v[2]) }
 }
 
 describe('an explosion', () => {
@@ -36,13 +40,17 @@ describe('an explosion', () => {
     expect(Math.abs(even.z)).toBeLessThan(2.5)
   })
 
-  it('glows: one halo round its fire, and a fireball the night does not dim', () => {
-    const { halos, particles } = blast([0, 0])
+  it('glows: one halo round its fire, and a fireball and its smoke played from the book of frames', () => {
+    const { halos, billows } = blast([0, 0])
     expect(halos.length).toBe(1)
     expect(halos[0]!.shape).toBe('glare')
-    const fire = particles.filter((p) => p.shape === 'puff' && (p.glow ?? 0) > 1)
-    expect(fire.length).toBeGreaterThan(5)
-    expect(fire.every((p) => p.emissive)).toBe(true)
+    // A few big pictures, not dozens of puffs: the fire from the blast's book, the smoke from the smoke's.
+    const fire = billows.filter((p) => p.shape === 'flipbook')
+    const smoke = billows.filter((p) => p.shape === 'smokebook')
+    expect(fire.length).toBeGreaterThanOrEqual(4)
+    expect(smoke.length).toBeGreaterThanOrEqual(3)
+    expect(fire.length + smoke.length).toBe(billows.length)
+    expect(billows.length).toBeLessThan(16)
   })
 
   it('throws them ahead of a shell that skimmed in, and lower', () => {
