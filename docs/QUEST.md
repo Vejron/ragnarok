@@ -41,7 +41,8 @@ The frame, at 90 Hz (11.1 ms):
   culling and LOD in compute, and indirect draws.
 - **A look cut to the Quest**: a baked sky and ambient light per hour, one near sun shadow cascade and
   the browser's far shadows past it ([Far shadows](#far-shadows)), a
-  Gerstner water surface, ASTC textures. None of the atmosphere's god rays, clouds or eye adaptation.
+  Gerstner water surface, ASTC textures. None of the atmosphere's god rays or eye adaptation; the
+  browser's clouds are there, drawn another way ([Clouds](#clouds)).
 
 The world's meshes (terrain, roads, buildings, water, grass), which the browser makes in TypeScript in
 its tile worker (`client/src/render/tileprep.ts`), move to one Rust crate. The Quest runs it natively and
@@ -62,7 +63,7 @@ Titan, against a real server, at 90 Hz.
 | 3 | The Vulkan engine, on a desktop (MoltenVK) and then on the headset | **Built** and measured on the headset: the arena, culled indirect draws, the ground, buildings and their glass, one shadow cascade, the browser's day baked per quarter hour, roads with their paint and worn paths, water with waves, trees with leafy crowns, rocks, and dynamic resolution ([below](#the-engine)). Left out on purpose, with the reasons below: a material table and culling in compute |
 | 4 | VR play for the slice: on foot, the AK5, a car, a tank's sight, the Titan | **Started**: the headset joins a server and the player is a soldier on foot, the controllers are their hands, with a gun that fires from its own muzzle, gunfire and blasts are seen, the others on foot are drawn posed by the soldier's skeleton and clips with what they hold, creatures and vehicles as rigid models, and the player gets into a vehicle, looks out from its seat and drives it, predicted, and trains and fires a tank's gun by its sight, and pilots a Titan with their own hands as its fists ([below](#phase-4-on-foot)) |
 | 5 | Sound and menus | **Menus built**: the fetch of a server's files is shown in the headset ([below](#fetching-the-world)), the day is the server's, and [the menu](#the-menu) chooses the name, colour, loadout, turning and voice channel, kept on the headset, joins with them and joins again when they change; the game holds still and silent off the head. **Sound's second pass written** ([Sound](#sound)): engines, vehicles' guns, a cabin's and the water's muffle, the echo, the heartbeat, things in flight and sirens, splashes, steps, guns worked and the ambience, none of it heard on the headset yet. **[Voice chat](#voice-chat) written**: WebRTC with the browsers on the channel, checked against Chrome running the browser's own `voice.ts`, not yet tried on the headset |
-| 6 | Holding 90 Hz in the busiest place, 30 minutes without throttling | |
+| 6 | Holding 90 Hz in the busiest place, 30 minutes without throttling | **No throttling**: 21 minutes at Umeå's centre under fire held 90 fps at thermal status 0 ([Holding 90 Hz](#holding-90-hz)), but on smaller eyes: the GPU's work in a frame is the limit there |
 | 7 | Everything else | The weather (rain, snow, lightning, rainbows) and the music are left out of the headset on purpose. Begun: [lamps](#lamps) light the night (headlights, searchlights, fires, and the flashes of muzzles and blasts) |
 
 ## Phase 4: on foot
@@ -264,25 +265,55 @@ strikes; rockets, shells and grenades are seen on their way, and what bursts is 
 - **The shots the server flies itself** (a rocket, a shell, a grenade, a bomb: entities with a
   `projectile`) come from `others::in_flight`, blended between two snapshots as everything else is,
   each with the way it is going.
+- **A vehicle's machine gun and its 20 or 25 mm cannon send no rounds at all.** The server flies
+  each one and only counts it in the gun's component (`turret.shots`, a roof gun's `pintle.shots`,
+  a plane's forward guns' `arms.shots`), and says where one hit. `guns::bullets` reads from the
+  kind's mounts which of its guns fire such rounds (`Fire::Bullet`) and how far, and each round
+  counted is flown from the muzzle it is drawn leaving (`client_core::mounted`, the browser's
+  `rounds.ts`): at `BULLET_SPEED`, falling as a rifle's round does, to the end of the gun's range
+  or to where a ray along its last step meets the ground, a building or a tree. A hit the server
+  tells of (`WEAPON_MG`, `WEAPON_BLASTER`, `WEAPON_AUTOCANNON`, from the vehicle) takes away the
+  round of that vehicle that is there when the picture reaches it, and a machine gun's sparks
+  there; the browser lets an autocannon's round fly on past its own burst.
 - **All of it is seen when those who fired are**, at the tick everyone else is drawn at, a little
   behind the newest snapshot. So a round leaves a soldier's gun as they are seen to fire, the word
   of where it struck has nearly always come before the round is drawn there, and a blast waits for
   the picture to reach its snapshot, which is when its shell is seen to arrive. Our own rounds are
   seen that much late too, which on a local network is a frame or two.
-- **What is drawn** (`crates/quest/src/fire.rs`): what is solid is a body, the rest is particles
-  (`vkengine::effects`, the browser's `explosion.ts` with about two thirds of each layer):
+- **What is drawn** (`crates/quest/src/fire.rs`): a round's light is a streak
+  (`vkengine::streaks`), what is solid is a body, the rest is particles (`vkengine::effects`, the
+  browser's `explosion.ts` with about two thirds of each layer):
 
   | What | Drawn as |
   |---|---|
-  | A round in flight | A body: a streak of light 2 m long and 3 cm thick behind it, not drawn for its first 2 m, so it never reaches back through the gun |
+  | A round in flight, a rifle's or a vehicle's gun's | A streak of light behind it, as long as it has flown and at most 28 m; an Ion's bolt a green one of 17 m |
   | A round leaving | A flash and its glow for 0.06 s, three sparks and a wisp of smoke |
   | A round striking | A spark where it struck, four more thrown off, and three puffs of dust |
-  | A rocket, a shell, a cannon's round | A streak one and a half times a round's; a rocket leaves 40 puffs of smoke a second behind its motor's light |
-  | A grenade, a bomb, a mortar bomb | A body: a ball of iron, 5 or 15 cm in radius |
+  | A rocket, a torpedo | A streak of 30 m; a rocket leaves 40 puffs of smoke a second behind its motor's light |
+  | A tank's shell, a mortar's bomb | A streak of 39 m, and a puff of grey smoke every 2 m that stands two seconds |
+  | A 40 mm round, a Titan's | A streak of 22 m, and thinner smoke that is gone in under a second |
+  | A grenade, a bomb | A body: a ball of iron, 5 or 15 cm in radius |
   | A flare | A light, and a glare 3 m across |
-  | A blast | A glow, a fireball of billows that cool from yellow to ember red in under a second with a white-hot heart, sparks on arcs (a third bounce), embers, a ring of dust along the ground, dirt that is thrown up and bounces, and smoke that stands four seconds and drifts with the wind. A grenade's is some sixty particles; a shell's and a bomb's have more of each layer (`Blast`) |
+  | A blast | A glow, a fireball of billows that cool from yellow to ember red in under a second with a white-hot heart, sparks on arcs (a third bounce), embers, a ring of dust along the ground, dirt that is thrown up and bounces, smoke that stands four seconds and drifts with the wind, and a haze of dust that hangs low after it. The dust and dirt are the ground's own (`Under::of`, the browser's `DIRT`): asphalt's grey, a track's brown, sand, mud darker the deeper; spray over water, with nothing left hanging. An autocannon's rounds throw theirs in a ragged spray with no haze, and a vehicle going up (`Blast::WRECK`) throws soot and metal under black smoke. A grenade's is some sixty particles; a shell's and a bomb's have more of each layer (`Blast`) |
 
-- **The engine's bodies glow and are scaled** for the streaks. `Body::glow` is how many times over a
+- **A streak is the browser's tracer** (`vkengine::streaks`, its `trails.ts` and `ribbons.ts`),
+  with the browser's colours and brightness for each kind of round (`Look`). It is one quad from
+  the round back to the end of its light, turned to face each eye and as wide as its sheath: a core
+  that goes from the head's colour to the tail's and dies away by the square of the way along, in a
+  soft sheath of the tail's colour five times as wide and an eighth as bright. Its light is added to
+  what is behind it and goes through `tone`, so a core bright enough burns white as the browser's
+  does under `whiteHot`, with no bloom in either. The core is never drawn thinner than a few pixels
+  (2 for a bullet, 6 for a shell), which is what keeps a round 300 m off from flickering away in the
+  headset, and each end reaches half its width past its point, so a round coming straight at the
+  eyes is still a spot of light. All of a frame's streaks are one draw of at most 1024, after the
+  particles, with no `discard` and no depth written. `shot --tracer <look>` draws one kind five
+  ways. The whole strip is turned once, to face the point between the eyes, and how far across it
+  a pixel is comes from its metres and the width there: with each end turned for each eye and the
+  share worked out at the corners, a tank shell's streak was twisted and its core bent along the
+  quad's diagonal. On the headset (2026-12-12) a session of firing a rifle, a Pbv's 20 mm, a
+  technical's machine gun and a tank's guns held 90 fps in every second with rounds in the air
+  (eight at most); what the streaks alone cost in the eyes' pass has not been measured apart.
+- **The engine's bodies glow and are scaled** for the marks of light. `Body::glow` is how many times over a
   body gives off its colour as light, whatever the day shines on it, and one that glows casts no
   shadow. `Body::scale` is its size: it rides in the length of the body's quaternion, which the
   shader's turn multiplies by, so a row is still eight floats.
@@ -325,8 +356,7 @@ strikes; rockets, shells and grenades are seen on their way, and what bursts is 
   `told of`, so the two together show whether there is anything to see.
 
 Not there yet: a strike leaves no mark but the chips of one's own rounds in a wall ([Destruction](#destruction)), and looks the same on steel as on stone;
-a blast's dust is one colour whatever the ground is, it throws no solid debris and lights nothing
-round it; the wind is a fixed light air, not the game's; particles have no soft edge where they
+a blast throws no solid debris; the wind is a fixed light air, not the game's; particles have no soft edge where they
 meet the ground (the depth is not read back); a round passing close makes no crack.
 
 ### In a seat
@@ -343,8 +373,9 @@ door the soldier stands by or the first that is free.
   out), so the horizon tilts on a slope and over a kerb, and it is level again on getting out.
 - **The stick drives.** The stick that walks is the wheel and the pedals (`CarControls::driven` reads
   the same two axes on the server), and X is the handbrake.
-- **A switches the lamps** in the driver's seat, as the browser's L and its headset's X do
-  (`BUTTON_LAMP`; the server switches them on a fresh press). They are seen from inside and by
+- **B switches the lamps** in the driver's seat, as the browser's L does (`BUTTON_LAMP`; the
+  server switches them on a fresh press). A is the next seat, and in a seat B leaves the hotbar
+  alone. They are seen from inside and by
   everyone ([Lamps](#lamps)).
 - **The driven vehicle is predicted** (`client_core::drive`, the browser's `sim/driver.ts`). In the
   driver's seat the server's own vehicle physics runs on the headset, in the world the soldier is
@@ -483,8 +514,7 @@ fired or ran into a tree: its recoil and what it breaks are not predicted.
 Not there yet: the vehicles round the driven one are not simulated beside it, so one it rams stands
 like a wall until the server moves it, and a wall it rams does not break until the server says so
 (the browser predicts both); the player's own body
-and hands are not drawn in a seat, and a rider sits still, neither turning to look nor climbing in and out by the door; nothing is grabbed, the wheel least of all; the sight has no magnification, and
-the barrel does not recoil.
+and hands are not drawn in a seat, and a rider sits still, neither turning to look nor climbing in and out by the door; nothing is grabbed, the wheel least of all; and the sight has no magnification.
 
 ### The Titan
 
@@ -785,7 +815,7 @@ world is silent for no longer than that.
 | A vehicle's gun | Its count of rounds (`turret`, a roof gun's `pintle`, a plane's forward guns' `arms`) goes up since the frame before (`guns.rs`) | `cannon` for a tank (heavy) or an autocannon (lighter, higher), `mg` a twelfth of a second apart for each round of a machine gun, an Ion's or an Anvil's blaster and a walker's laser synthesised; from its muzzle, with a flash there sized to the gun |
 | A launch | A rocket, a bomb or a grenade new in the air (`Fire::draw`) | A rocket's motor lighting, a bomb's clunk off its rack, a grenade's swish |
 | A round going by | Someone else's round passes within 6 m of the head | A short snap from where it passed nearest (`fire::passing`) |
-| A splash | Feet going into the water or out of it on the move, a vehicle driven or dropped in at 1.5 m/s or more after a quarter of a second out, a round ending in the water, or the server's `WEAPON_SPLASH` (`splash.rs`) | The recorded splashes, small or heavy by how big what went in was, deeper the bigger |
+| A splash | Feet going into the water or out of it on the move, a vehicle driven or dropped in at 1.5 m/s or more after a quarter of a second out, a round ending in the water, or the server's `WEAPON_SPLASH` (`splash.rs`) | The recorded splashes, small or heavy by how big what went in was, deeper the bigger. Each is seen too (`effects::splash`, the browser's `splash.ts`): a crown of droplets thrown higher the harder it came down, and mist after a big one, within 120 m; the rings the browser's water runs out are not drawn |
 | A glance | The picture reaches a `WEAPON_RICOCHET`, or a vehicle's hull mark that glanced | A ringing ping, and sparks |
 | Armour pierced | A hull mark that went through | A clang, deeper for a shell |
 | A turret torn off | The picture reaches a `WEAPON_TURRET` | A deep bang and a groan, in a cannon shell's blast |
@@ -905,8 +935,7 @@ part holds the share of the energy it has in the browser's impulse (the slaps 49
 the roll 7 %), and the whole has unit energy in each ear, as the browser's does. It rests once
 three seconds pass with nothing sent to it.
 
-Not there yet: a robot rooster's charging eyes; splashes seen, and the splashes of what a blast
-throws; a marsh's pools splashing underfoot. Weather's sounds (rain, thunder)
+Not there yet: a robot rooster's charging eyes; a marsh's pools splashing underfoot. Weather's sounds (rain, thunder)
 are left out with the weather itself ([phase 7](#the-plan)), and the music is left out on the Quest. None of the sounds of this pass (the
 muffle, the echo, the heartbeat, flights and sirens, splashes, steps, the gun worked, the
 ambience) has been heard on the headset yet.
@@ -1030,8 +1059,11 @@ now takes the craters too, and the engine draws all of it.
   (`Hurt::chunk`) and falls whole, leaning toward the gap that held it. What was blasted flies apart
   from where it burst as shards: a few flat lumps a building colour (`rubble::shard`), kept as
   shapes, and thin shingles off a tiled roof. They are bodies: they fly and tumble until their lowest
-  corner meets the ground, a section on its edge topples flat onto its broad side, and each lies 10 s
-  and then sinks out of sight over 20 s. Dust rises where they broke away and where a section lands,
+  corner meets the bare ground where they come down (the physics' `ground_under`, so not on a roof
+  they pass over), a section on its edge topples flat onto its broad side, and each lies 10 s
+  and then sinks out of sight over 20 s. One that goes into water on its way splashes there, seen
+  and heard, and is not heard landing on the bed; what comes off a car does the same. A shard of a
+  window keeps to the floor under the window, indoors or out. Dust rises where they broke away and where a section lands,
   heavy and rolling for a big one, and pieces landing are heard (`debris`, or `collapse` for one 2 m
   across, once a second or so from one place).
 - **Rubble.** Under each building with holes lies a heap of what it lost (`rubble::heap`, the
@@ -1085,8 +1117,7 @@ up to 59 cells, trees and craters a second, and the frame stayed at 90 a second 
 1.1 ms), the remeshing being the worker's.
 
 Not measured on the headset yet: a barrage's pieces and falling trees. Not there yet: a building that comes down all at once (`Destroyed`) goes without a
-fall or a heap; pieces land on the ground under where they broke away, not where they come down,
-and none splash into water; placed cubes (`Built`) are not drawn; a crater has no scorch round it,
+fall or a heap; placed cubes (`Built`) are not drawn; a crater has no scorch round it,
 and the trees and buildings by it stand at the old ground; the tiles round a dug one keep their old
 tone at the seam.
 
@@ -1148,6 +1179,54 @@ eight-wheeler's second axle by its share of it (`Spec::steer_axles`: as far as i
 of the axles that do not steer). A helicopter's rotor runs towards `Thrust.air` of 28 rad/s at
 14 rad/s², its tail rotor 1.6 times as fast about x, as the browser's `rotor.ts` has them; a plane's
 propeller follows its throttle, and stands while nobody flies it.
+
+**A gun that fires runs back** (`recoil::Slide`, the browser's `TankModel.recoil` and its like).
+Each round a vehicle's `turret` component counts puts its `gun` part back by the kind's stroke, and
+it comes home over the kind's time: a tank's and the old Strv's 0.5 m, the Strv 122's 0.4, the Strf's
+0.18, the CB90's 0.12 and the Pbv's 0.1, all over 0.35 s and fast at first; the AMV's tubes 0.25 m
+over 0.35 s along their own line; a technical's gun 0.09 m over 0.12 s, a Hind's 0.08 over 0.06, a
+plane's ring gun 0.05 over 0.05 and the police helicopter's 0.04 over 0.05, at one speed. A cannon
+runs back level in its turret's frame, as the browser's does, not along its raised barrel. The
+muzzle's flash and the aim stay where the gun rests. Not run back: a plane's forward guns, which
+are not parts of their own here, the walker's, and the Pak's, the mortar's and the ship's gun, whose
+files have the cradle and the barrel as one part.
+
+**A tank's crew show in their hatches** (`hatch.rs`, the heads of the browser's `tank.ts`). A
+driver and a gunner are sealed in and are not drawn as soldiers, but while the seat is taken a ball
+0.2 m in radius, in the player's colour, shows in the driver's hatch on the hull and in the gunner's
+on the turret, which goes round with it: on the tank, the Strf, the Strv 122 and the Pbv, and the
+driver's alone on the old Strv. The player's own is not drawn. The browser has no hatch that opens
+and no wheel that moves on its springs (the hull's own rocking is the server's physics, which both
+draw), so neither is here.
+
+**Tyres and tracks mark the ground and throw it up** (`tyres.rs`, the browser's `tyres.ts` and
+`slip.ts`). Where each wheel meets the ground comes from the physics' own `Spec` (its axles, half
+track and springs at full stretch; a track's two ends stand in for it), and how hard it slides from
+how the vehicle is drawn to move: sideways past 1.8 m/s, locked when it brakes harder than 8 m/s²
+above 5 m/s, spun when a driven wheel pulls away harder than 8.5 m/s², and what the server says of
+it (`Steer.slip`: a burnout, the brake locked). A wheel on the ground then leaves:
+
+| On | A mark | Thrown up |
+|---|---|---|
+| Asphalt | Black rubber while it slides | White tyre smoke |
+| A track, sand, grass | The ground's own colour, darker: while it slides, behind any wheel over 8 m/s, and behind a tank's tracks always | Dust of that colour while it slides, and off a track or sand stones that fall and bounce |
+| Marsh | A dark rut from anything that moves, darker the wetter | Clods of mud when it spins and behind anything quick |
+| Water | None | Spray to both sides above 3 m/s |
+| Snow, in a winter world | Packed blue-grey ruts | Powder; a frozen marsh and frozen water take and give nothing |
+
+A helicopter under 14 m blows a ring of dust out from under it, of the ground's colour, or spray
+over water. Particles stop 120 m from the eyes and marks 200 m.
+
+The marks are the engine's (`vkengine::ruts`): strips of quads, one for each 0.35 m a wheel has
+gone, 3 cm over the ground, that fade over 15 s. At most 2048 lie at once, and the oldest gives
+way. They are kept on the CPU in the world's metres, and a frame writes those in range into its own
+buffer, 64 bytes each, so nothing of them is shared between frames. They are one draw after the
+roads (`rut_vs`, `rut_fs`), two triangles a quad made in the vertex shader, laid over the ground by
+their alpha, lit and shadowed as the ground is, a little nearer in depth than any road, and they
+write no depth. `shot --skid <colour>:<seconds>` lays two on the Mac. Left out: the pools of a
+marsh, which splash in the browser (here a marsh is all mud), the snow a track throws in winter
+(`snowroost.ts`), the exhaust's puffs and a sports car's backfire. Their cost on the headset has
+not been measured yet.
 
 **A hurt vehicle shows it.** Its paint dulls towards grey with the damage to its sides and wheels,
 and a wreck's is charred black and loses its gloss, even one drawn in its file's own colours
@@ -1579,6 +1658,8 @@ picked up.
 | `world.rs` | Streaming a world: a worker thread makes the tiles around the eyes with `worldmesh` and the engine takes them as they come |
 | `light/` | The light at a time of day: the sun or the moon, the sky's fill, the sky itself and the exposure, read from the browser's day baked into `table.generated.rs` and `sky.generated.bin` |
 | `trees.rs` | Each kind of tree's shape and each rock's at three levels of detail: leafy crowns and tiered spruces near, the browser's plain shapes further off |
+| `streaks.rs` | The light behind a round in the air, a tracer: a frame's list of them, each a quad that faces the eye and adds its light ([gunfire](#gunfire)) |
+| `ruts.rs` | The marks tyres and tracks leave on the ground: quads kept in the world's metres that fade, written into each frame's own buffer ([everyone else](#everyone-else)) |
 | `hud.rs` | Panels the player reads, hung in the world: plates, bars and rings, each edge worked out in the pixel, letters and icons from an atlas, and the map ([the wrist](#the-wrist)) |
 | `horizon.rs` | The far shadows past the shadow map: each tile's tops, and the sun's horizon over them marched on a thread of its own ([below](#far-shadows)) |
 | `map.rs` | The world's map tiles round the player, nine kept in a texture, read and decoded on a thread of their own ([the wrist](#the-wrist)) |
@@ -1683,9 +1764,25 @@ is culled and given its level as one.
   triangles in 60 draws cost 1.1 ms. Sorting the draws nearest first changed nothing. Now each frame writes the trees to draw into an `order` buffer, kind
   by kind and level by level, and all the trees of a kind at a level are one draw: at most 27 for
   the eyes and 9 for the shadow map. The same 56,000 triangles then cost 0.4 ms.
-- **A tree casts by its far side** (the shadow pipeline culls front faces), so the side towards the
-  sun, which is not the same shape at every level, never shades itself.
-- Not built: bark, wind, and the fade between levels (a grove changes level at once, and at 30 m
+- **A tree takes no shadow**, as the browser's take none (`receiveShadow` is off in `trees.ts`):
+  not its own, not another tree's or a building's, and not the clouds'. Its far side is dark by how
+  it faces the sun, and that is all. Trees have their own fragment shader for it (`tree_fs`), which
+  reads neither the shadow map, the far shadows nor the cloud field. Taking shadows as buildings do
+  cost 0.1 ms more at Umeå's centre with 93,000 triangles of trees in view (the eyes' pass 5.69
+  against 5.61 ms, 5.69 against 5.58 and 6.42 against 6.31 in three runs, each a second of one and a
+  second of the other in turn, 2016×2112 an eye). Rocks, placed as trees are, still take shadows, as
+  the browser's do: they are a list and a pipeline of their own.
+- **Trunks wear the browser's bark** (`bark` in `world.wgsl`, after `trees.ts`): furrowed ridges
+  broken into plates on a brown trunk, and on a birch its peeling bands, dark dashes, scars and the
+  dark fissured bark at its foot. It is arithmetic in `tree_fs`, with no texture. A trunk's corners
+  say how far round it they are in their colour's spare byte, the first corner of a ring twice so the
+  pattern closes on itself, and which bark in their normal's (`trees::bark_tube`); how far up the
+  tree comes from the corner's height. It fades out from 18 to 40 m, as the browser's does. It cost
+  0.03 to 0.06 ms at Umeå's centre (the eyes' pass 6.49 against 6.43 ms and 5.80 against 5.77, a
+  second with and a second without in turn).
+- **A tree casts by its far side** (the shadow pipeline culls front faces). Its shape is closed, so
+  the shadow on the ground is the same.
+- Not built: wind, limbs and their bark, and the fade between levels (a grove changes level at once, and at 30 m
   that is from clumps to a ball). Disc golf baskets, which the tile lists among its trees, are not
   drawn. A winter world's trees are as summer's.
 - A grove takes its level as one, but a grove that reaches within 30 m gives each of its trees the
@@ -1713,7 +1810,8 @@ writes them again.
 - **The exposure is baked too.** The browser's eye adaptation meters the picture; here its curve is run
   on the light that falls on open ground at each step, so the night is lifted as an eye would lift it,
   by at most the browser's 1.6. It does not open up in a dark forest.
-- The sun's disc and glare are the browser's. The moon is a plain disc, and there are no stars or clouds.
+- The sun's disc and glare are the browser's. The moon is a plain disc, and there are no stars. The
+  clouds are the browser's ([Clouds](#clouds)).
 
 **Glass** is `worldmesh`'s own mesh of the windows' panes, drawn with the whole buildings within
 100 m, after the water: a tinted sheet lit as any surface, seen through by as much as it is clear,
@@ -1769,7 +1867,11 @@ the particles are not lit by them, as in the browser. There are no shadows from 
   vkengine --example shot -- --time 0 --lamp 3,0.8,beam --lamp 18,3` draws a headlight and a lamp on
   the Mac at night, and `--blast 5:0.1` a blast's flash.
 
-Not there yet: what the lamps cost on the headset is not measured; soldiers' headlamps
+Measured on the headset at night by the parked aircraft with `--compare lamps,panes` (2026-12-11):
+a burning wreck's fire lamp and the helicopters' panes in view cost 0.3 ms of the GPU together
+(9.0 against 9.3 ms, the eyes at 2016×2112); the two were not measured apart.
+
+Not there yet: soldiers' headlamps
 (`CARRY_LAMP`); a police car's flashing bar, the scanner's and the beacons' lights, a flare's and a
 missile's motor's; a beam's cone in the air (the browser's beams pass); street lamps, which the
 browser does not have either.
@@ -1886,7 +1988,7 @@ client/public/models/volvo_240.glb` draws one so. A car's lamps glow while they 
 ([Lamps](#lamps)), not otherwise: the browser draws its `lamp` surfaces unlit, so they read lit by
 day too.
 
-Not there yet: what the panes cost on the headset is not measured; a zombie's skin is the dummy's
+Measured with the lamps ([Lamps](#lamps)): together 0.3 ms of the GPU. Not there yet: a zombie's skin is the dummy's
 yellow, not the browser's grey-green.
 
 ### The ground's paint
@@ -1918,8 +2020,8 @@ the headset's memory. Painting one takes 6 to 15 ms on the Mac, its rows shared 
 threads; the worker that makes tiles does it, so the frame never waits.
 
 Near the eye, where the paint is green, the ground's shader draws the browser's sward
-(`sward.wgsl.ts`, as `sward_layer` in `terrain_fs`): four layers of small strokes of grass, each in
-its own grid turned to the others, rooted dark and yellower at the tip, each fading out once its
+(`sward.wgsl.ts`, as `sward_layer` in `terrain_fs`): two of its four layers of small strokes of
+grass, a fine one (9 cm cells) and a coarse one (22 cm), each in its own grid turned to the other, rooted dark and yellower at the tip, each fading out once its
 cells are a few pixels across and averaging to the colour it fades to. The browser draws it where
 its grass mask says grass grows; here it goes by how much greener than red or blue the paint is,
 which also puts it on a wood's moss.
@@ -1927,8 +2029,11 @@ which also puts it on a wood's moss.
 Measured on the headset (`--compare grass`, two samples a pixel): 0.4 ms on Umeå's road at 350,-532
 with the smallest eyes, and 1.65 ms at the forest's edge at 690,-700, 6.38 ms against 4.72 ms, with
 the largest eyes (2016 × 2112) and the ground over most of the view. It is the dearest single look
-measured so far, and the first to cut back if stage 4 needs the time: fewer layers, or a shorter
-reach.
+measured so far. With all four layers it cost 0.94 ms at Umeå's centre (300,-520, the largest eyes,
+8.03 against 7.09 ms); cut to two it costs 0.71 ms there (8.00 against 7.29). The coarse layer
+reaches furthest and so covers the most pixels, which is why half the layers saves only a quarter of
+the time. A shorter reach (leaving out the coarse layer, so the strokes end where 13 cm cells fade)
+is the next cut if more is needed.
 
 ### Fences, walls and power lines
 
@@ -1953,6 +2058,59 @@ lines again. A joiner is told of what is broken as of what is felled.
 
 Not there yet: the wires and the netting cast no shadow, and a broken piece only vanishes.
 Not measured on the headset yet.
+
+### Clouds
+
+The clouds are the browser's (`engine/src/passes/sky.ts`, `materials/sky.wgsl.ts`): cumulus 1800 m up
+with thin cirrus far above, lit by the sun and the moon, drifting with the wind aloft and slowly
+boiling, and casting their shadows on the ground. They go by the server's clock (`Scene::clock`), so
+they stand where the browser has them. The weather is left out on the headset, so the cover never
+changes: four tenths (`clouds::COVER`), the fair day the headset's wind and birds are made for.
+
+The browser traces a ray through the cloud layer for every pixel of sky, up to ten reads of the
+cloud field each. Two eyes of 2016 × 2112 cannot afford that, so the headset traces the rays
+somewhere else (`clouds.rs`, and the `cloud_*` shaders at the end of `world.wgsl`):
+
+- **The cloud map** is the browser's noise, made once on the CPU, number for number (`clouds::map`).
+- **The cloud field**, 512² with its mip chain, says how far each point of a 6 km tile is in from a
+  cloud's edge. It is worked out from the map by compute in four steps (the density, smoothed along
+  x, smoothed along z, the distances), one step a frame in the first four frames of every sixteen.
+  The smoothing is the browser's 7 × 7 box done as two passes of seven taps. The smaller levels are
+  blits.
+- **The panorama**, 1024² of half floats, is the clouds all round the sky: the upper half of the
+  sphere folded into a square (the browser's `skyPanoramaUv`), about twelve texels a degree. Compute
+  traces the browser's rays into 64 rows of it a frame, so all of it is drawn again every sixteen
+  frames, 0.18 s. The clouds are so far off that both eyes see the same picture of them, and in
+  0.18 s the wind moves one a twentieth of a degree.
+- **The eyes' sky** reads the panorama once a pixel and lays it over the baked sky, under the sun's
+  and the moon's discs. The water's mirror and the glass's read it too.
+- **The shadows** are one read of the field's third level for each lit pixel that the shadow map
+  leaves in the sun (`cloud_shade`), 0.55 of the sun's light in summer and 0.3 on snow, as in the
+  browser.
+- **The sunlight on a cloud** is baked into the day's table with the rest of the light
+  (`Light::cloud`).
+
+Left out, with the weather: the overcast's grey over the whole sky, the rainbow and lightning. The
+shaders keep the browser's overcast terms, which a cover of four tenths leaves at nothing.
+
+Measured on the headset at Umeå's centre, noon, 2016 × 2112 an eye at 545 MHz, with and without in
+turn (2026-12-11):
+
+| | Frame |
+|---|---|
+| No clouds (`--compare clouds`) | 6.40 ms |
+| Clouds | 6.67 ms |
+| Clouds without their shadows on the ground (`--compare cloudshade`) | 6.57 ms |
+
+- A strip of the panorama is 0.11 ms of compute every frame, and a step of the field 0.15 to 0.27 ms
+  more in four frames of sixteen (the profiler's trace). The eyes' pass is 0.06 ms dearer, nearly all
+  of it the shadows.
+- The worst frame of a second was 6.9 to 7.0 ms against a mean of 6.65 ms.
+- The first frame with clouds makes the whole field and panorama at once, about 2 ms. `--compare
+  clouds` pays that every time it turns them on again, which is in its mean.
+
+`shot --clouds off` leaves them out on the Mac, `--clouds plain` only their shadows, and `--clock
+<seconds>` sets the server's clock they go by.
 
 ### Far shadows
 
@@ -1996,6 +2154,32 @@ Like the browser's, it knows only the tops of things: a roof is as high as its r
 ground under a bridge sees the bridge standing on it, and what moves casts no far shadow.
 
 Not measured on the headset yet.
+
+### Holding 90 Hz
+
+`scripts/quest-heat.sh [seconds] [minutes]` follows the headset plugged in over USB beside a run:
+a line every few seconds of the GPU's clock and the most it may run at now (`kgsl-3d0`'s `gpuclk`
+and `max_gpuclk`), its temperature, both CPU clusters' clocks and caps, and Android's thermal status
+(0 none; the system throttles from 2). Its "hottest" column is the thermal service's cached figure
+and stays put; the GPU's own temperature is read live.
+
+Measured 2026-12-11 at Umeå's centre (`--still --at 300,-520`, the server's day), three stand-ins
+(`walker` with `fire`, `grenades` and `rockets`, each rejoining every 75 s for a fresh loadout)
+firing round it, for 21 minutes: 90 fps throughout with no frame repeated, the thermal status 0 in
+every line, the GPU at 60 to 63 °C under its full 640 MHz cap and running at 492 to 545 MHz. The
+big cores' cap went from 2361 to 2208 MHz in the first two minutes and stayed there, the session's
+level and not heat. What gave way was the size of the eyes: dynamic resolution stepped down from
+2016 × 2112 to 1763 × 1847 within the first minute and never climbed back, the GPU at 7.2 to 8.8 ms
+a frame there. At the centre the limit is the GPU's work in a frame, not its heat.
+
+With both eyes in one field of view and half floats in the fragment shaders
+([below](#getting-more-out-of-the-tiled-gpu)) the same view, with nobody firing, is 6.4 ms at
+545 MHz where it was 6.9 ms. Under the same three stand-ins (ahead of the view at 292,-535, 296,-542
+and 300,-550) for 200 s at the 9 ms budget, a run of each on the same evening: the eyes stayed at
+2016 × 2112 for 196 of 212 s and were at 1763 × 1847 for 16 (the GPU 6.85 ms a frame on average,
+8.4 at most, 9 frames repeated), where with an eye's own view and whole floats (`--own-views`,
+`VK_PRECISE=1`) they were at 2016 × 2112 for 2 s, at 1763 × 1847 for 196 and at 1512 × 1584 for 14
+(7.7 ms on average, 14 frames repeated). The GPU ran at 492 MHz in both.
 
 ### Getting more out of the tiled GPU
 
@@ -2075,13 +2259,90 @@ road at two samples, smallest eyes, 466,000 triangles:
   no whole triangles. The average triangle covers 56 pixels. The GPU ran at 545 MHz.
 - The shadow map is drawn direct (one bin), which is what a depth-only pass with no MSAA is.
 
+**One field of view for both eyes** (Meta's "symmetric projection", 2026-12-11). The Quest 3's eyes
+each see 54° outward and 40° inward, so the same thing falls in different tiles for each. Both are
+now drawn with the view that holds both (54° to each side), into an image 1.2425 times as wide
+(`SHARED_WIDER`, 2505 × 2112 for the largest eyes), of which each eye sees a part as large as its own
+image was: the left eye the left 2016 pixels, the right eye the right 2016 (`world::shared`, laid
+out each frame from the headset's real fields of view). `VK_QCOM_multiview_per_view_render_areas`
+gives the pass each eye's part (`Engine::view_areas`), and the GPU leaves the rest of each layer
+undrawn; the compositor is given each part with the eye's own field of view, so it shows what it
+did before, and a capture of the left eye is the same picture. `--own-views` goes back to an eye's
+own view, to measure.
+
+At Umeå's centre (`--still --at 300,-520 --time 0.5 --budget 20`), nine runs of each taken in turn:
+
+| | Binning | Drawing | Colour stored | The app's timers, both passes | GPU cycles a frame |
+|---|---|---|---|---|---|
+| An eye's own view, 2016 × 2112, 49 bins | 1.78 ms | 3.53 ms | 0.44 ms | 6.82 to 7.12 ms | 4.01 to 4.15 million |
+| **The shared view, 2505 × 2112, 63 bins** | 1.89 ms | 3.17 ms | 0.44 ms | 6.53 to 6.70 ms | 3.87 to 3.96 million |
+
+- That is 0.25 ms by the profiler's stages and 0.35 ms by the app's timers, 4 to 5 % of the frame
+  and the low end of the 5 to 15 % Meta states: binning costs 0.11 ms more (more bins, and a wider
+  view to cull by), drawing 0.36 ms less. The rows are runs at 545 MHz with 319,000 triangles; the
+  runs at 492 MHz and those with 325,000 (something of 6,600 triangles is there in some runs and not
+  in others, whichever the view) differ by the same amounts.
+- **The runtime's foveation map follows the part submitted.** Read back from the 2505 wide swapchain
+  (79 × 66 texels of 32 pixels), the left eye's map has its pattern in the first 63 columns, sharp
+  round the eye's own axis, and nothing in the last 16; the right eye's is the mirror of it. So the
+  runtime's maps are used as they are. The pattern is written some frames after the swapchain's
+  foveation is set: read straight after, every texel says full density.
+- **The GPU's cycles a frame put runs on one footing**: `gpubusy` in `/sys/class/kgsl/kgsl-3d0`
+  gives the microseconds the GPU was busy of those gone since it was last read, and that share times
+  `gpuclk` over 90 is the cycles a frame costs, whatever the clock was. It counts the compositor's
+  work too.
+- Pin the time of day (`--time 0.5`) for runs that are to be compared: on the server's clock the
+  sun moves, and the shadow map held 120,000 to 175,000 triangles from one run to the next.
+
+**Half floats in the fragment shaders** (2026-12-11). naga writes no `RelaxedPrecision` (GLSL's
+`mediump`), so `crates/vkengine/build.rs` adds it to the SPIR-V it makes for each fragment shader
+(`relaxed`): to every 32-bit float a function works out, but for those that something needing every
+bit is made from, however far back. Those are a place in a texture, a depth compared, a float cut to
+its whole or its fraction or made an integer (the hashes), an angle, an exponent, a length, a dot
+product and a slope across the screen. Metres, texture coordinates and hashes so stay whole, and
+about 45 % of the floats, the arithmetic of colours and light, are half. `VK_PRECISE=1` at build
+time leaves them all whole, to measure. Builds taken in turn at the centre, five of each:
+
+| | Drawing at 545 MHz | at 492 MHz | GPU cycles a frame |
+|---|---|---|---|
+| Every float whole | 3.18 to 3.21 ms | 3.53 ms | 3.87 to 3.94 million |
+| **Half where it is safe** | 3.02 to 3.03 ms | 3.32 ms | 3.73 to 3.90 million |
+| Every float half (the picture broken) | 2.62 ms | 2.87 ms | 3.52 to 3.62 million |
+
+- That is 0.18 ms, a quarter of what marking every float gives. With every float half the walls
+  are black, the strokes of grass gone and the shadows' edges in blocks, so the rest of that
+  0.6 ms is not to be had by a rule: it would take the shaders rewritten so that their metres are
+  small before they are used.
+- The headset's captures of the centre by day and of four of the server's spawn places (one at
+  night) are the same picture with and without, 48 to 50 dB apart where two captures of one build
+  are 50 to 52. Scars, wall patterns close up and lamps at night were not looked at closely: a fault
+  seen there is tried first with `VK_PRECISE=1`.
+- The desktop's `shot` draws the same shaders with validation on. MoltenVK takes no notice of the mark.
+
 **Not tried yet**:
-- Symmetric projection: one shared field of view for both eyes, each eye's unseen strip skipped with
-  `VK_QCOM_multiview_per_view_render_areas`. Meta states 5 to 15 % where the GPU is the limit.
-- Fewer triangles where they are too small to see, and a position-only vertex stream for binning,
-  both against the 2.2 ms of binning; 16-bit indices; half
-  precision in the fragment shaders (naga writes no `RelaxedPrecision`), and ASTC for the ground's
-  180 MB of RGBA8.
+- Fewer triangles where they are too small to see, against the 1.9 ms of binning, and 16-bit indices.
+- The grass's coarse layer left out, if more time is wanted: at the centre the strokes cost 0.55 ms
+  with both layers and 0.27 ms with the fine one alone (`--compare grass` in a build of each), but
+  the fine layer fades out where a pixel spans 3 cm, so the strokes would end a few metres from the
+  feet and not at the 7.7 cm the 22 cm layer reaches to.
+
+**Tried, and no faster**:
+- ASTC for the ground's 180 MB of RGBA8 was not built, since it has no time to give (2026-12-11):
+  with the ground's sampler held to its third level and coarser (`min_lod` 2, a sixteenth of the
+  texels read), drawing took 3.33 ms against 3.30 to 3.33 ms at 492 MHz. The fragments do not wait
+  on the ground's texture, as the profiler's counters said. ASTC would save memory and nothing else,
+  and the cover is painted on the headset as tiles come in, so it would need an encoder there.
+- Coarser levels for the ground (2026-12-11): a tile's terrain at its finest within 20 m, then 80 m
+  and 320 m, against the 30, 120 and 480 m of `LEVELS`. At the centre that is 120,000 triangles of
+  ground for 125,000, and the frame the same at either clock (6.83 against 6.84 ms at 545 MHz,
+  binning 1.76 against 1.77 ms). The town is flat, and what the ground costs there is not its
+  terrain's levels. Reverted.
+- A position-only vertex stream for binning (2026-12-11): each mesh's positions in a buffer of their
+  own and the rest of the vertex in another, so binning fetched 12 bytes a vertex instead of the
+  whole. At Umeå's centre binning took the same 1.8 ms; the first runs looked slower only because
+  the GPU's clock had dropped from 545 to 492 MHz between them (the profiler's `StoreColor` time
+  follows the clock, so it puts runs on one footing). Binning there goes by the triangles, not the
+  bytes fetched, and the change was reverted.
 
 **For what comes next**:
 - No texture reads in a vertex shader. They run twice, in binning and in drawing, and many of them
@@ -2125,7 +2386,7 @@ with high foveation. The left stick flies the way the head faces, the right turn
 rises or sinks. `--still` fixes the view, level and 1.6 m up, and ignores the sticks, so two runs
 draw the same thing. `--time` pins the time of day, as for `shot`; without it a world joined on a
 server is at the server's, as the browser has it (`shared::day::phase` of the tick others are drawn
-at, an hour a day), and one flown alone at noon. `--compare trees` (or `ground`, `buildings`, `draped`, `water`, `patterns` for those on walls and roofs and the glass's mirror, `roads` for the asphalt's and worn paths' look, `grass` for the strokes of grass on the ground, several with commas) leaves those out every other second, to measure them. `--budget 6` lets a frame cost 6 ms on the GPU before the eyes are drawn smaller (9 without it). The log says once a second what a frame cost.
+at, an hour a day), and one flown alone at noon. `--compare trees` (or `ground`, `buildings`, `draped`, `water`, `patterns` for those on walls and roofs and the glass's mirror, `roads` for the asphalt's and worn paths' look, `grass` for the strokes of grass on the ground, several with commas) leaves those out every other second, to measure them. `--budget 6` lets a frame cost 6 ms on the GPU before the eyes are drawn smaller (9 without it). `--own-views` draws each eye with its own field of view and not the one both share ([above](#getting-more-out-of-the-tiled-gpu)). The log says once a second what a frame cost.
 
 Umeå's centre from 300, -520, fixed view, 2016×2112 an eye, high foveation, 90 Hz with no frame
 repeated (2026-12-05):

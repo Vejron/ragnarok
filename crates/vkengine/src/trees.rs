@@ -2,8 +2,9 @@
 //! (its foot at the origin, `y` 0 to 1 over its height, its crown's radius 1), at three levels of
 //! detail. A tree is one of them scaled by its crown and height. Near, a broadleaf's crown is clumps of
 //! leaves round a dark core and a spruce is tiers of drooping boughs; further off they are the plain
-//! balls and cones. A rock is a ball cut by a few planes. The browser's bark, tufts of leaves and
-//! limbs are not built here.
+//! balls and cones. A rock is a ball cut by a few planes. A trunk says how far round it each corner is
+//! and which bark it wears, for the shader's pattern. The browser's tufts of leaves and limbs are not
+//! built here.
 
 use crate::arena::Vertex;
 use crate::engine::MeshData;
@@ -150,6 +151,38 @@ fn tube(top: f32, bottom: f32, y0: f32, y1: f32, sides: u32) -> Shape {
     (points, triangles)
 }
 
+/// The barks the shader draws a pattern on (`BARK_FURROWED` and `BARK_BIRCH` in `trees.ts`), as a
+/// trunk's corners carry them in their normal's spare byte; 0 is no bark.
+pub const BARK_FURROWED: i8 = 1;
+pub const BARK_BIRCH: i8 = 2;
+
+/// The bark a trunk of `colour` wears: it is told by its colour, as in the browser.
+fn bark_of(colour: u32) -> Option<i8> {
+    match colour {
+        TRUNK_BARK => Some(BARK_FURROWED),
+        TRUNK_BIRCH => Some(BARK_BIRCH),
+        _ => None,
+    }
+}
+
+/// Adds a trunk in `bark` (`barkTube` in `trees.ts`): a tube as `tube` makes, whose rings have their
+/// first corner twice, so that how far round the trunk a corner is, kept in its colour's spare byte,
+/// runs from 0 to 1 with no seam. Its normals point straight out, and the far shape, which is never
+/// near enough to show bark, has none of it.
+#[allow(clippy::too_many_arguments)]
+fn bark_tube(mesh: &mut MeshData, top: f32, bottom: f32, y0: f32, y1: f32, sides: u32, colour: u32, bark: i8) {
+    let first = mesh.vertices.len() as u32;
+    for (radius, y) in [(bottom, y0), (top, y1)] {
+        for i in 0..=sides {
+            let (sin, cos) = (i as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
+            let around = (i as f32 / sides as f32 * 255.0).round() as u8;
+            mesh.vertices.push(Vertex { position: [radius * sin, y, radius * cos], normal: [(sin * 127.0).round() as i8, 0, (cos * 127.0).round() as i8, bark], colour: [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8, around], extra: [0; 4] });
+        }
+    }
+    let ring = sides + 1;
+    mesh.indices.extend((0..sides).flat_map(|i| [ring + i, i, i + 1, ring + i, i + 1, ring + i + 1]).map(|index| first + index));
+}
+
 /// A flat end of a tube: a fan `radius` wide at `y`.
 fn cap(radius: f32, y: f32, sides: u32) -> Shape {
     let mut points: Vec<[f32; 3]> = (0..sides).map(|i| (i as f32 / sides as f32 * std::f32::consts::TAU).sin_cos()).map(|(sin, cos)| [radius * sin, y, radius * cos]).collect();
@@ -230,7 +263,10 @@ pub fn shape(kind: u8, level: usize) -> Option<MeshData> {
             }
             Part::Trunk { colour, y0, y1, radius } => {
                 let middle = [0.0, (y0 + y1) / 2.0, 0.0];
-                add(&mut mesh, tube(radius * 0.8, radius, y0, y1, TRUNK_SIDES[level]), middle, colour);
+                match bark_of(colour).filter(|_| level < LEVELS - 1) {
+                    Some(bark) => bark_tube(&mut mesh, radius * 0.8, radius, y0, y1, TRUNK_SIDES[level], colour, bark),
+                    None => add(&mut mesh, tube(radius * 0.8, radius, y0, y1, TRUNK_SIDES[level]), middle, colour),
+                }
                 // Only the near shape has its top closed; its foot is in the ground.
                 if level == 0 {
                     add(&mut mesh, cap(radius * 0.8, y1, TRUNK_SIDES[level]), middle, colour);
@@ -272,6 +308,11 @@ pub fn shape_of(kind: u8, chance: f32) -> u8 {
         TREE_ROCK_SLAB => pick(2..3),
         _ => kind,
     }
+}
+
+/// Whether `shape` is a rock's, not a tree's.
+pub fn is_rock(shape: usize) -> bool {
+    shape >= KINDS || shape == usize::from(TREE_ROCK_BOULDER) || shape == usize::from(TREE_ROCK_SLAB)
 }
 
 /// Numbers from 0 to 1 that come the same every run (the browser's `mulberry32`).

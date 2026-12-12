@@ -11,6 +11,7 @@
 //! - `link`: a client kept in a game, connecting again when its session dies or falls out of step.
 //! - `others`: everyone else as they are drawn, blended between two snapshots.
 //! - `rounds`: gun rounds in flight, flown from where the server says each left.
+//! - `mounted`: a vehicle's gun rounds in flight, flown from the muzzle as its gun counts them.
 //! - `predict`: the local soldier, stepped ahead of the server and put right by each snapshot.
 //! - `drive`: the vehicle the local player drives, predicted the same way.
 //! - `titan`: a Titan's limbs as they are drawn, and its fists as a pilot's own hands ask for them.
@@ -28,6 +29,7 @@ pub mod frames;
 pub mod health;
 pub mod link;
 pub mod messages;
+pub mod mounted;
 pub mod others;
 pub mod predict;
 pub mod replica;

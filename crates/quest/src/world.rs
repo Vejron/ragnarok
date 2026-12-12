@@ -82,8 +82,7 @@ use vkengine::world::{Grid, Streamer, ground_height};
 
 /// The eye buffers' sizes against the size the runtime recommends, the largest last, which is the
 /// design target the spike's sweep settled on: a frame is drawn at the largest the GPU has time for
-/// (`vkengine::resolution`). Each is a swapchain of its own, since a foveation map is laid over a whole
-/// image and would be off its middle in a part of one.
+/// (`vkengine::resolution`). Each is a swapchain of its own.
 const EYE_SCALES: [f32; 3] = [0.9, 1.05, 1.2];
 /// What a frame's two passes may cost on the GPU before the eyes are drawn smaller, milliseconds: of
 /// the 11.1 ms of a frame at 90 Hz, the compositor wants its own share after them.
@@ -186,12 +185,67 @@ pub struct Options {
     /// Whether the eyes' images are subsampled where the runtime and the GPU allow it: kept at the
     /// foveation map's density, so less of each is written out of the tile.
     pub subsampled: bool,
+    /// Whether both eyes are drawn with the one field of view they share (`shared`), where the GPU
+    /// can leave each eye's unseen part undrawn; off to measure what that saves.
+    pub symmetric: bool,
+}
+
+/// How much wider than an eye's own image the image both eyes share a field of view in is, so that
+/// each eye's own view is as many pixels of it as it was alone: the Quest 3's eyes see 54° outward
+/// and 40° inward, and this is twice the outward tangent over the sum of the two. A headset with
+/// other eyes is drawn as rightly, each eye's part being laid out from its real field of view
+/// (`shared`), only a little denser or sparser.
+const SHARED_WIDER: f32 = 1.2425;
+
+/// Both eyes' views as one (Meta's "symmetric projection"): the field of view that holds both eyes',
+/// which both are drawn with, and the part of the image each eye sees of it. Things then fall in the
+/// same tiles for both eyes, which the tiled GPU draws faster, and with
+/// `VK_QCOM_multiview_per_view_render_areas` it leaves each eye's unseen part undrawn.
+struct Shared {
+    /// The tangents of the shared view's half-angles, left and down negative.
+    left: f32,
+    right: f32,
+    up: f32,
+    down: f32,
+    /// Each eye's part of the image, pixels.
+    areas: [vk::Rect2D; 2],
+    /// The field of view each eye's part is, for the compositor: the eye's own, to the pixel.
+    fovs: [oxr::Fovf; 2],
+}
+
+/// The view both eyes with the fields of view `fovs` share in an image of `extent`.
+fn shared(fovs: [oxr::Fovf; 2], extent: vk::Extent2D) -> Shared {
+    let tangents = fovs.map(|fov| [fov.angle_left.tan(), fov.angle_right.tan(), fov.angle_up.tan(), fov.angle_down.tan()]);
+    let left = tangents[0][0].min(tangents[1][0]);
+    let right = tangents[0][1].max(tangents[1][1]);
+    let up = tangents[0][2].max(tangents[1][2]);
+    let down = tangents[0][3].min(tangents[1][3]);
+    let (width, height) = (extent.width as f32, extent.height as f32);
+    // The image's rows run downward from the top of the view.
+    let column = |tangent: f32| ((tangent - left) / (right - left) * width).round();
+    let row = |tangent: f32| ((up - tangent) / (up - down) * height).round();
+    let mut areas = [vk::Rect2D::default(); 2];
+    let mut seen = fovs;
+    for (i, [l, r, u, d]) in tangents.into_iter().enumerate() {
+        let (x0, x1, y0, y1) = (column(l), column(r), row(u), row(d));
+        areas[i] = vk::Rect2D { offset: vk::Offset2D { x: x0 as i32, y: y0 as i32 }, extent: vk::Extent2D { width: (x1 - x0) as u32, height: (y1 - y0) as u32 } };
+        seen[i] = oxr::Fovf {
+            angle_left: (left + x0 / width * (right - left)).atan(),
+            angle_right: (left + x1 / width * (right - left)).atan(),
+            angle_up: (up - y0 / height * (up - down)).atan(),
+            angle_down: (up - y1 / height * (up - down)).atan(),
+        };
+    }
+    Shared { left, right, up, down, areas, fovs: seen }
 }
 
 /// One size the eyes can be drawn at: its swapchain and what the engine draws into it.
 struct Rung {
     eyes: xr::EyeSwapchain,
     extent: vk::Extent2D,
+    /// The size of one eye's own view in it: `extent`, but where the eyes share a field of view,
+    /// when the image is wider than an eye sees.
+    eye: vk::Extent2D,
     /// Views of its images, and of their foveation maps when foveated, which each engine's target
     /// for this size is made from.
     colours: Vec<vk::ImageView>,
@@ -304,7 +358,7 @@ fn show_fetch(
         let eye: [f32; 3] = std::array::from_fn(|k| (eyes[0].position[k] + eyes[1].position[k]) * 0.5);
         let (middle, orientation) = board.hung(eye, maths::rotate(eyes[0].orientation, [0.0, 0.0, -1.0]));
         loading::write(&mut sheet, &fetch.from, fetch.progress(), why.as_deref());
-        let scene = Scene { origin: [0.0; 3], eyes, light, waves: 0.0, overlay: Overlay::default(), under_water: false };
+        let scene = Scene { origin: [0.0; 3], eyes, light, waves: 0.0, overlay: Overlay::default(), under_water: false, clock: 0.0 };
         let largest = rungs.len() - 1;
         let Rung { eyes: swapchain, extent, .. } = &mut rungs[largest];
         let extent = *extent;
@@ -597,6 +651,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
         width: ((views[0].recommended_image_rect_width as f32 * scale) as u32).min(views[0].max_image_rect_width),
         height: ((views[0].recommended_image_rect_height as f32 * scale) as u32).min(views[0].max_image_rect_height),
     });
+    // Where the eyes share a field of view the image is wider, and an eye's own view as large as before.
+    let symmetric = options.symmetric && made.areas;
+    let own = extents;
+    let extents = if symmetric { extents.map(|extent| vk::Extent2D { width: (extent.width as f32 * SHARED_WIDER).round() as u32, height: extent.height }) } else { extents };
     let mut foveated = made.foveated;
     // Subsampled images need the runtime to pass the flag on and the GPU to take both eyes' layers.
     let mut subsampled = foveated && options.subsampled && made.subsamples && instance.exts().meta_vulkan_swapchain_create_info.is_some();
@@ -617,7 +675,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             foveate(&session, &eyes.swapchain, FOVEATIONS[FOVEATION])?;
         }
     }
-    log::info!("eyes {} to {}×{}, foveation {}", extents[0].width, extents[EYE_SCALES.len() - 1].width, extents[EYE_SCALES.len() - 1].height, if foveated { FOVEATIONS[FOVEATION].2 } else { "off" });
+    log::info!("eyes {} to {}×{}{}, foveation {}", own[0].width, own[EYE_SCALES.len() - 1].width, own[EYE_SCALES.len() - 1].height, if symmetric { format!(" in an image {} wide they share a field of view in", extents[EYE_SCALES.len() - 1].width) } else { String::new() }, if foveated { FOVEATIONS[FOVEATION].2 } else { "off" });
 
     let samples = if options.samples == 2 { vk::SampleCountFlags::TYPE_2 } else { vk::SampleCountFlags::TYPE_4 };
     log::info!("{} samples a pixel, images {}", samples.as_raw(), if subsampled { "subsampled" } else { "whole" });
@@ -627,13 +685,13 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let adopt = || unsafe { Gpu::adopt(vk_instance.clone(), physical, device.clone(), queue_family) };
     let (mut rungs, mut image_views) = (Vec::new(), Vec::new());
     let eyes_gpu = adopt();
-    for (eyes, extent) in swapchains.into_iter().zip(extents) {
+    for ((eyes, extent), eye) in swapchains.into_iter().zip(extents).zip(own) {
         unsafe {
             let view = |image: &vk::Image, format: vk::Format| eyes_gpu.eyes_view(*image, format, vk::ImageAspectFlags::COLOR);
             let colours = eyes.images.iter().map(|image| view(image, COLOUR_FORMAT)).collect::<Result<Vec<_>>>()?;
             let maps = eyes.maps.iter().map(|image| view(image, vk::Format::R8G8_UNORM)).collect::<Result<Vec<_>>>()?;
             image_views.extend(colours.iter().chain(&maps).copied());
-            rungs.push(Rung { eyes, extent, colours, maps });
+            rungs.push(Rung { eyes, extent, eye, colours, maps });
         }
     }
     let targets_of = |engine: &Engine, rungs: &[Rung]| -> Result<Vec<Target>> { rungs.iter().map(|rung| unsafe { engine.target(rung.extent, &rung.colours, foveated.then_some(&rung.maps[..])) }).collect() };
@@ -703,6 +761,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut models = if options.server.is_some() { Models::load(&mut engine, &options.dir.with_file_name("models")) } else { Models::default() };
     let mut gunfire = Fire::new(&mut engine)?;
     let mut harm = Harm::new(&mut engine)?;
+    let hatch_head = engine.add_shape(&crate::hatch::head())?;
     // What the left wrist tells the player of themselves, and the world's map it shows, if the
     // world's map tiles were pushed beside its files.
     let mut wrist = wrist::Wrist::default();
@@ -819,6 +878,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut footings: HashMap<u32, Footing> = HashMap::new();
     // Each Titan's gun: its fist kicked back by the rounds leaving it, and its barrels turning.
     let mut kicks = recoil::Kicks::default();
+    let mut slides = recoil::Slides::default();
+    // What each vehicle's tyres and tracks do to the ground: their marks, smoke, dust and spray.
+    let mut tyres = crate::tyres::Tyres::default();
     // When the gun of the vehicle the player rides last fired, for its loading on the wrist.
     let mut loads = wrist::Loads::default();
     // Each Titan's walk, for its footfalls and landings, and its thrusters' flames not yet made.
@@ -933,10 +995,14 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
         };
         let seconds = period as f32 * 1e-9;
         engine.particles.advance(seconds);
+        engine.ruts.advance(seconds);
         let ahead = maths::rotate(pose(0).0, [0.0, 0.0, -1.0]);
         let length = ahead[0].hypot(ahead[2]).max(1e-3);
         let (ax, az) = (ahead[0] / length, ahead[2] / length);
         let mut waves = started.elapsed().as_secs_f32() % WAVES_LOOP;
+        // How far into the server's clock this frame is, seconds, which the clouds go by: alone, the
+        // time since the start.
+        let mut clock = started.elapsed().as_secs_f64();
         // The trigger that pressed something in the menu fires nothing until it is let go.
         let trigger = fire.state(&session, oxr::Path::NULL).ok();
         trigger_spent &= trigger.is_some_and(|state| state.current_state);
@@ -1016,8 +1082,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 log::info!("link: no session, {}", failure.as_deref().unwrap_or("for no reason given"));
             }
             let pressed = |action: &oxr::Action<bool>| !idle && action.state(&session, oxr::Path::NULL).is_ok_and(|s| s.current_state);
-            // The slots in turn, and after the last of them empty hands.
-            if !idle && next.pressed(&session) {
+            // The slots in turn, and after the last of them empty hands; in a seat B is the lamps'.
+            let in_seat = link.client.own.as_ref().is_some_and(|own| own.seated.is_some());
+            if !idle && next.pressed(&session) && !in_seat {
                 slot = if slot == SLOT_NONE { 0 } else if usize::from(slot) + 1 >= HOTBAR_SLOTS { SLOT_NONE } else { slot + 1 };
             }
             // The player is an ape (APE.md), alive and no ghost, and is on its hands unless it
@@ -1173,9 +1240,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     | if pressed(&jump) { BUTTON_JUMP } else { 0 }
                     | if firing || (options.ride && seated && now % 4.0 < 0.2) { BUTTON_FIRE } else { 0 }
                     | if !seated && pressed(&reload) { BUTTON_RELOAD } else { 0 }
-                    // In the driver's seat A switches the vehicle's lamps, as the browser's L and
-                    // its headset's X do: the server switches them on a fresh press.
-                    | if driving && pressed(&reload) { BUTTON_LAMP } else { 0 }
+                    // In the driver's seat B switches the vehicle's lamps, as the browser's L does
+                    // (A is the next seat, and X the handbrake): the server switches them on a
+                    // fresh press.
+                    | if driving && pressed(&next.0) { BUTTON_LAMP } else { 0 }
                     | if sighted { BUTTON_ALT } else { 0 }
             };
             // With two sticks a pilot turns the Titan with either.
@@ -1308,7 +1376,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 tally.ape = Some((own_ape.map_or(0, |ape| ape.touching), going.knock[0].hypot(going.knock[1]).hypot(going.vy), hands.map(|hand| hand.map(|hand| hand.at))));
             }
             if link.client.clock.synced() {
-                waves = (link.client.clock.tick_at(now) / f64::from(TICK_RATE) % f64::from(WAVES_LOOP)) as f32;
+                clock = link.client.clock.tick_at(now) / f64::from(TICK_RATE);
+                waves = (clock % f64::from(WAVES_LOOP)) as f32;
             }
             tally.correction = tally.correction.max(link.client.predictor.last_correction);
             // Our own rounds leave the gun in the hand as it is drawn now, not where the server's
@@ -1550,7 +1619,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 }
                 gunfire.ear = Some((std::array::from_fn(|k| floor[k] + f64::from(head[k])), link.client.local_id));
                 let in_flight = others::in_flight(&link.client.replica, tick);
-                tally.flying = tally.flying.max(gunfire.draw(tick, seconds, &in_flight, &mut bodies, &mut engine.particles));
+                tally.flying = tally.flying.max(gunfire.draw(tick, seconds, &in_flight, &mut bodies, &mut engine.streaks, &mut engine.particles, |x, z| streamer.surface_at(x, z), |from, to| {
+                    // What stands still stops a round: the ground, a building, a tree.
+                    let step: [f32; 3] = std::array::from_fn(|k| (to[k] - from[k]) as f32);
+                    let far = step.iter().map(|c| c * c).sum::<f32>().sqrt();
+                    far > 0.0 && link.client.world.physics.cast_ray_static(from.map(|c| c as f32), step.map(|c| c / far), far).is_some()
+                }));
                 // What is heard while it lasts: rockets, shells and bombs in flight, and sirens.
                 let mut held_sources: Vec<crate::flights::Source> = in_flight.iter().filter_map(|shot| crate::flights::of(shot.kind).map(|kind| crate::flights::Source { id: shot.id, kind, at: shot.position })).collect();
                 // A round through a window breaks its pane, and one that stopped on a window marks
@@ -1695,11 +1769,15 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 let own_seat = link.client.own.as_ref().and_then(|own| own.seated.as_ref()).map(|seated| (seated.vehicle, seated.seat));
                 let driven_ids: std::collections::HashSet<u32> =
                     everyone.iter().filter_map(|shown| shown.entity.seated.as_ref().filter(|seated| seated.seat == 0).map(|seated| seated.vehicle)).chain(own_seat.filter(|(_, seat)| *seat == 0).map(|(vehicle, _)| vehicle)).collect();
+                // Who sits where, but for the player: the crews whose heads show in their hatches.
+                let crews: HashMap<(u32, u8), u32> = everyone.iter().filter_map(|shown| shown.entity.seated.as_ref().map(|seated| ((seated.vehicle, seated.seat), shown.id))).collect();
                 let mut heard_vehicles: Vec<crate::engines::Seen> = Vec::new();
                 // The vehicles' guns that fired since the frame before: each muzzle, the way it
                 // points, how it sounds and how many rounds.
                 let mut fired_guns: Vec<([f64; 3], crate::guns::Bang, u8)> = Vec::new();
                 gun_counts.begin();
+                slides.step(seconds);
+                tyres.begin(&mut engine.ruts);
                 // How dark it is, for how strongly lamps shine.
                 let night = crate::ambience::night_at(day_phase(options.time, Some(&*link), now));
                 for mut shown in everyone {
@@ -1948,6 +2026,30 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 submerged: water.is_some_and(|water| y as f32 + half[1] < water),
                                 own: own_seat.is_some_and(|(vehicle, _)| vehicle == shown.id),
                             });
+                        }
+                        // What its tyres or tracks leave on the ground and throw up off it.
+                        {
+                            let physics = &link.client.world.physics;
+                            let steer = shown.entity.steer.as_ref();
+                            let rolling = crate::tyres::Rolling {
+                                id: shown.id,
+                                kind: shown.kind,
+                                position: [x, y, z],
+                                orientation: shown.orientation,
+                                steer: steered.filter(|(id, _)| *id == shown.id).map_or_else(|| steer.map_or(0.0, |steer| f32::from(steer.steer) / 127.0), |(_, steer)| steer),
+                                throttle: steer.map_or(0.0, |steer| f32::from(steer.throttle) / 127.0),
+                                slip: steer.map_or(0.0, |steer| f32::from(steer.slip) / 127.0),
+                                powered: driven_ids.contains(&shown.id) && shown.entity.health.as_ref().is_some_and(|health| health.hp > 0),
+                            };
+                            let land = crate::tyres::Land {
+                                ground: &|at| physics.ground_under(at),
+                                surface: &|x, z| streamer.surface_at(x, z),
+                                water: &|x, z| physics.water_surface(x, z),
+                                winter,
+                                iced,
+                                eye: std::array::from_fn(|k| floor[k] + f64::from(head[k])),
+                            };
+                            tyres.roll(&rolling, &land, seconds, &mut engine.ruts, &mut engine.particles);
                         }
                         let mut finish = parts.worn(shown.id, damage, wrecked);
                         // Its turret and gun, trained between the two snapshots round the moment drawn.
@@ -2210,6 +2312,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                     if let Some(size) = crate::guns::flash(bang) {
                                         effects::muzzle_sized(&mut engine.particles, muzzle, along, size);
                                     }
+                                    if let Some((range, bolt)) = crate::guns::bullets(shown.kind, crate::guns::Counter::Roof) {
+                                        for _ in 0..rounds {
+                                            gunfire.mounted.fire(shown.id, muzzle, along, range, bolt);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2231,8 +2338,15 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                     (None, None) => ([x, y, z], maths::rotate(orientation, [0.0, 0.0, -1.0])),
                                 };
                                 fired_guns.push((at, bang, rounds));
+                                slides.fired(shown.id);
                                 if let Some(size) = crate::guns::flash(bang) {
                                     effects::muzzle_sized(&mut engine.particles, at, along, size);
+                                }
+                                // A gun whose rounds the server does not send: each is flown from here.
+                                if let Some((range, bolt)) = crate::guns::bullets(shown.kind, crate::guns::Counter::Turret) {
+                                    for _ in 0..rounds {
+                                        gunfire.mounted.fire(shown.id, at, along, range, bolt);
+                                    }
                                 }
                             }
                         }
@@ -2248,10 +2362,34 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 if let Some(size) = crate::guns::flash(bang) {
                                     effects::muzzle_sized(&mut engine.particles, nose, along, size);
                                 }
+                                if let Some((range, bolt)) = crate::guns::bullets(shown.kind, crate::guns::Counter::Forward) {
+                                    gunfire.mounted.fire(shown.id, nose, along, range, bolt);
+                                }
+                            }
+                        }
+                        // Its driver's head in the hull's hatch and its gunner's in the turret's, which
+                        // goes round with the turret, each in its player's colour.
+                        let (driver, gunner) = crate::hatch::heads(shown.kind);
+                        let in_turret = gunner.zip(parts.turret).zip(lay).map(|((at, turret), lay)| {
+                            let turned = maths::rotate(lay.turret.turn, std::array::from_fn(|k| turret.pivot[k] + at[k]));
+                            std::array::from_fn(|k| turned[k] + lay.turret.offset[k])
+                        });
+                        for (seat, at) in [(crate::hatch::DRIVER, driver), (crate::hatch::GUNNER, in_turret)] {
+                            if let Some((at, &crew)) = at.zip(crews.get(&(shown.id, seat))) {
+                                let (position, orientation) = turret::Moved { turn: NO_TURN, offset: at }.on(position, orientation);
+                                let finish = Finish { rim: false, ..Finish::painted(Some(wrist.colour_of(crew)), 0.0) };
+                                bodies.push(Body { shape: hatch_head, position, orientation, scale: crate::hatch::HEAD_RADIUS, glow: 0.0, finish });
                             }
                         }
                         if let Some(lay) = lay {
-                            for (on, part, moved) in [(hull::TURRET, parts.turret, lay.turret), (hull::GUN, parts.gun, lay.gun)] {
+                            // A gun that has just fired is drawn run back on its slide: along its
+                            // barrel, or level in its turret's frame, where back is +z.
+                            let mut gun = lay.gun;
+                            if let Some((back, along)) = slides.back(shown.id, shown.kind) {
+                                let run = if along { lay.along.map(|c| -c * back) } else { maths::rotate(lay.turret.turn, [0.0, 0.0, back]) };
+                                gun.offset = std::array::from_fn(|k| gun.offset[k] + run[k]);
+                            }
+                            for (on, part, moved) in [(hull::TURRET, parts.turret, lay.turret), (hull::GUN, parts.gun, gun)] {
                                 if let Some(part) = part {
                                     let (position, orientation) = moved.on(position, orientation);
                                     let finish = Finish { scars: hull_marks.scars(shown.id, on, grime, &mut scars), ..plain };
@@ -2266,6 +2404,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     }
                 }
                 turnings.retain(|id, _| turned.contains(id));
+                // What went into the water throws it up, seen as well as heard.
+                for splash in &splashes.heard {
+                    effects::splash(&mut engine.particles, splash.at, splash.size, splash.speed, std::array::from_fn(|k| floor[k] + f64::from(head[k])));
+                }
                 if let Some(sound) = &mut sound {
                     for (at, bang, rounds) in fired_guns {
                         sound.gun(at, bang, rounds);
@@ -2411,21 +2553,31 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
         if let Some(map) = &mut map {
             map.follow(&mut engine, floor[0], floor[2])?;
         }
-        let heard = streamer.advance(&mut engine, seconds, floor)?;
+        // Pieces come down on the bare ground where they fall, and into the water there.
+        let physics = link.as_ref().map(|link| &link.client.world.physics);
+        let ground = |x: f64, z: f64| physics.and_then(|physics| physics.ground_under([x as f32, 0.0, z as f32])).map(f64::from);
+        let water = |x: f64, z: f64| physics.and_then(|physics| physics.water_surface(x as f32, z as f32)).map(f64::from);
+        let heard = streamer.advance(&mut engine, seconds, floor, (&ground, &water))?;
         streamer.bodies(&mut bodies);
         // What came off cars flies, lands and lies, and is heard landing as a blast's pieces are.
-        let thrown = wreckage.advance(&mut engine, seconds, floor);
+        let thrown = wreckage.advance(&mut engine, seconds, floor, (&ground, &water));
         wreckage.bodies(&mut bodies);
+        // What went into the water throws it up.
+        for landed in thrown.iter().chain(&heard.landed) {
+            if let Some(speed) = landed.splash {
+                effects::splash(&mut engine.particles, landed.at, landed.size, speed, floor);
+            }
+        }
         if let Some(sound) = &mut sound {
-            for landed in thrown.iter().take(LANDINGS_HEARD) {
-                sound.debris(landed.at, landed.size);
+            // A blast's pieces land together: a few of them are heard, landing or splashing.
+            for landed in thrown.iter().take(LANDINGS_HEARD).chain(heard.landed.iter().take(LANDINGS_HEARD)) {
+                match landed.splash {
+                    Some(speed) => sound.splash(landed.at, landed.size, speed),
+                    None => sound.debris(landed.at, landed.size),
+                }
             }
             for noise in heard.trees {
                 sound.tree(noise);
-            }
-            // A blast's pieces land together: a few of them are heard.
-            for landed in heard.landed.iter().take(LANDINGS_HEARD) {
-                sound.debris(landed.at, landed.size);
             }
             for &(at, panes) in &heard.glass {
                 sound.glass(at, panes);
@@ -2548,7 +2700,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
         // The eyes are under the water when the middle of them is below its surface, waves and all.
         let between: [f64; 3] = std::array::from_fn(|k| floor[k] + f64::from(pose(0).1[k] + pose(1).1[k]) * 0.5);
         let under_water = link.as_ref().and_then(|link| link.client.world.physics.water_surface(between[0] as f32, between[2] as f32)).is_some_and(|surface| (between[1] as f32) < surface);
-        let scene = Scene {
+        let mut scene = Scene {
             origin: floor,
             eyes: std::array::from_fn(|i| {
                 let (orientation, position) = pose(i);
@@ -2559,6 +2711,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             waves,
             overlay,
             under_water,
+            clock,
         };
         let mut drawn_at = resolution.rung();
         unsafe {
@@ -2576,9 +2729,17 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 tally.timed += 1;
             }
         }
-        let Rung { eyes, extent, .. } = &mut rungs[drawn_at];
+        let Rung { eyes, extent, eye, .. } = &mut rungs[drawn_at];
         let target = &targets[drawn_at];
-        let extent = *extent;
+        let (extent, eye) = (*extent, *eye);
+        // Both eyes drawn with the view they share, each into its own part of the image.
+        let shared = symmetric.then(|| shared([located[0].fov, located[1].fov], extent));
+        engine.view_areas = shared.as_ref().map(|shared| shared.areas);
+        if let Some(shared) = &shared {
+            for eye in &mut scene.eyes {
+                (eye.left, eye.right, eye.up, eye.down) = (shared.left, shared.right, shared.up, shared.down);
+            }
+        }
         let index = eyes.swapchain.acquire_image()? as usize;
         unsafe {
             let mut panels: Vec<vkengine::hud::Panel> = wrist_at
@@ -2600,8 +2761,13 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             engine.submit()?;
         }
         eyes.swapchain.release_image()?;
-        let rect = oxr::Rect2Di { offset: oxr::Offset2Di { x: 0, y: 0 }, extent: oxr::Extent2Di { width: extent.width as i32, height: extent.height as i32 } };
-        let projected: Vec<_> = (0..2).map(|i| oxr::CompositionLayerProjectionView::new().pose(shown[i]).fov(located[i].fov).sub_image(oxr::SwapchainSubImage::new().swapchain(&eyes.swapchain).image_array_index(i as u32).image_rect(rect))).collect();
+        // What the compositor shows of each eye: all of the image, or the eye's part of a shared view.
+        let whole = vk::Rect2D { offset: vk::Offset2D::default(), extent };
+        let part = |i: usize| {
+            let (area, fov) = shared.as_ref().map_or((whole, located[i].fov), |shared| (shared.areas[i], shared.fovs[i]));
+            (oxr::Rect2Di { offset: oxr::Offset2Di { x: area.offset.x, y: area.offset.y }, extent: oxr::Extent2Di { width: area.extent.width as i32, height: area.extent.height as i32 } }, fov)
+        };
+        let projected: Vec<_> = (0..2).map(|i| oxr::CompositionLayerProjectionView::new().pose(shown[i]).fov(part(i).1).sub_image(oxr::SwapchainSubImage::new().swapchain(&eyes.swapchain).image_array_index(i as u32).image_rect(part(i).0))).collect();
         frame_stream.end(state.predicted_display_time, blend, &[&oxr::CompositionLayerProjection::new().space(&stage).views(&projected)])?;
 
         tally.frames += 1;
@@ -2619,8 +2785,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 "{which}{:.0} fps, {} repeated | eyes {}×{}, {} changes | cpu {:.2} ms | gpu {:.2} ms: shadow map {:.2}, eyes {:.2} (worst frame {:.2}) | {} meshes, {} triangles (ground {}, buildings {}, draped {}, water {}, trees {}); {} in the shadow map, {} triangles | {} tiles, {} being made | arena {:.0} MB",
                 n / since.elapsed().as_secs_f32(),
                 tally.repeated,
-                extent.width,
-                extent.height,
+                eye.width,
+                eye.height,
                 tally.resized,
                 tally.cpu / n,
                 (tally.shadow + tally.eyes) / timed,
@@ -2745,6 +2911,28 @@ mod tests {
         assert!((met[2] + 100.0).abs() < 0.1, "{met:?}");
         // Level and straight it meets nothing, and is as far off as a sight looks.
         assert_eq!(fallen([0.0, 2.0, 0.0], [0.0, 0.0, -1.0], None, ground), [0.0, 2.0, -SIGHT_REACH]);
+    }
+
+    #[test]
+    fn eyes_sharing_a_view_each_see_a_part_as_large_as_their_own_image_was() {
+        // The Quest 3's eyes, 54° outward and 40° inward, in the widened image of its largest eyes.
+        let fov = |left: f32, right: f32| oxr::Fovf { angle_left: left.to_radians(), angle_right: right.to_radians(), angle_up: 44.0_f32.to_radians(), angle_down: -55.0_f32.to_radians() };
+        let fovs = [fov(-54.0, 40.0), fov(-40.0, 54.0)];
+        let extent = vk::Extent2D { width: (2016.0 * SHARED_WIDER).round() as u32, height: 2112 };
+        let shared = shared(fovs, extent);
+        // The same to both sides, and as high as either eye.
+        assert!((shared.left + shared.right).abs() < 1e-6 && (shared.right - 54.0_f32.to_radians().tan()).abs() < 1e-6);
+        assert!((shared.up - fovs[0].angle_up.tan()).abs() < 1e-6 && (shared.down - fovs[0].angle_down.tan()).abs() < 1e-6);
+        // The left eye's part is the image's left, the right eye's its right, each the eye's own size.
+        assert_eq!(shared.areas[0], vk::Rect2D { offset: vk::Offset2D { x: 0, y: 0 }, extent: vk::Extent2D { width: 2016, height: 2112 } });
+        assert_eq!(shared.areas[1], vk::Rect2D { offset: vk::Offset2D { x: extent.width as i32 - 2016, y: 0 }, extent: vk::Extent2D { width: 2016, height: 2112 } });
+        // What the compositor is told a part shows is the eye's own view, to within a pixel.
+        let pixel = (54.0_f32.to_radians().tan() + 40.0_f32.to_radians().tan()) / 2016.0;
+        for (seen, own) in shared.fovs.iter().zip(fovs) {
+            for (a, b) in [(seen.angle_left, own.angle_left), (seen.angle_right, own.angle_right), (seen.angle_up, own.angle_up), (seen.angle_down, own.angle_down)] {
+                assert!((a.tan() - b.tan()).abs() < pixel, "{seen:?} against {own:?}");
+            }
+        }
     }
 
     #[test]

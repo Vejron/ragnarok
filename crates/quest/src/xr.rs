@@ -218,6 +218,9 @@ pub struct Device {
     pub subsamples: bool,
     /// Whether `VK_QCOM_tile_properties` is on, which says how big the GPU's tiles are.
     pub tiles: bool,
+    /// Whether `VK_QCOM_multiview_per_view_render_areas` is on, by which each eye is drawn into a
+    /// part of the image of its own.
+    pub areas: bool,
 }
 
 /// The Vulkan instance and device, made through the runtime so they carry what it needs, with multiview
@@ -264,6 +267,13 @@ pub unsafe fn device(instance: &xr::Instance, system: xr::SystemId, foveation: b
         if tiles {
             extensions.push(tile_properties.as_ptr());
         }
+        // Each eye's own part of an image they share a field of view in (`world::shared`).
+        let areas_name = ash::qcom::multiview_per_view_render_areas::NAME;
+        let areas = vkengine::gpu::has_extension(&vk_instance, physical, areas_name);
+        if areas {
+            extensions.push(areas_name.as_ptr());
+        }
+        let mut areas_features = vk::PhysicalDeviceMultiviewPerViewRenderAreasFeaturesQCOM::default().multiview_per_view_render_areas(true);
         let priorities = [1.0];
         let queues = [vk::DeviceQueueCreateInfo::default().queue_family_index(queue_family).queue_priorities(&priorities)];
         let mut multiview = vk::PhysicalDeviceMultiviewFeatures::default().multiview(true);
@@ -277,10 +287,13 @@ pub unsafe fn device(instance: &xr::Instance, system: xr::SystemId, foveation: b
         if tiles {
             info = info.push_next(&mut tile_features);
         }
+        if areas {
+            info = info.push_next(&mut areas_features);
+        }
         let raw = instance.create_vulkan_device(system, get_proc, physical.as_raw() as _, (&raw const info).cast())?.map_err(vk::Result::from_raw)?;
         let device = ash::Device::load(vk_instance.fp_v1_0(), vk::Device::from_raw(raw as _));
         log::info!("foveation {}", if foveated { "by fragment density map" } else { "unavailable" });
-        Ok(Device { instance: vk_instance, physical, device, queue_family, foveated, subsamples, tiles })
+        Ok(Device { instance: vk_instance, physical, device, queue_family, foveated, subsamples, tiles, areas })
     }
 }
 

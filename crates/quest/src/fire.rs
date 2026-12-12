@@ -1,10 +1,12 @@
 //! Gunfire as it is seen: each round in flight a streak of light, a flash where it leaves, sparks
 //! and dust where it strikes, rockets, shells and grenades on their way, and the fire, earth and
-//! smoke of what bursts. `client_core::rounds` says where the rounds are and `client_core::others`
-//! where the rest is; what is solid (a streak, a grenade) is drawn as a body, and everything else
-//! is particles (`vkengine::effects`).
+//! smoke of what bursts. `client_core::rounds` says where the hand guns' rounds are,
+//! `client_core::mounted` where the vehicles' guns' are and `client_core::others` where the rest
+//! is; a round's light is a streak (`vkengine::streaks`), what is solid (a grenade) is drawn as a
+//! body, and everything else is particles (`vkengine::effects`).
 
 use anyhow::Result;
+use client_core::mounted::Mounted;
 use client_core::others::InFlight;
 use client_core::rounds::Rounds;
 use shared::consts::{AP_BLAST_RADIUS, BOMB_RADIUS, CANNON_RADIUS, EXPLOSION_RADIUS, ROCKET_BLAST_RADIUS, WRECK_BLAST_RADIUS};
@@ -17,14 +19,10 @@ use vkengine::arena::Vertex;
 use vkengine::effects::{self, Blast};
 use vkengine::engine::{Body, Finish, Engine, MeshData, ShapeId};
 use vkengine::particles::{Particle, Pool, Shape};
+use vkengine::streaks::{Look, Streaks};
 
-/// How long a round's streak is, metres. A round is not drawn until it has flown this far, so the
-/// streak never reaches back through the gun it left.
-const STREAK: f32 = 2.0;
-/// How thick the streak is, metres: about a pixel wide in the headset 70 m off.
-const STREAK_WIDTH: f32 = 0.03;
-/// How many times a rocket's or a shell's streak is a round's size.
-const SHELL_STREAK: f32 = 1.5;
+/// How far the point of light a shell just fired is drawn as reaches from its middle, metres.
+const SPARK: f32 = 0.05;
 /// How far a grenade and a bomb reach from their middles, metres.
 const GRENADE: f32 = 0.05;
 const BOMB: f32 = 0.15;
@@ -36,6 +34,8 @@ const RED: [u8; 4] = [255, 70, 40, 255];
 const GLOW: f32 = 4.0;
 /// The blasts waiting for the picture to reach them at most, and the panes rounds have gone through.
 const MOST_WAITING: usize = 64;
+/// The hits of vehicles' guns waiting for the picture to reach them at most.
+const MOST_HITS: usize = 256;
 const MOST_PANES: usize = 128;
 /// How close to the listener's head someone else's round passes to be heard going by, metres
 /// (the browser's `CRACK_DISTANCE`).
@@ -53,7 +53,7 @@ fn blast(weapon: u8) -> Option<(f32, Blast)> {
         WEAPON_MORTAR => (MORTAR_RADIUS, Blast::SHELL),
         WEAPON_ROTARY => (TITAN_ROUND_RADIUS, Blast::CANNON),
         WEAPON_BALL => (BALL_BLAST_RADIUS, Blast::SHELL),
-        WEAPON_WRECK => (WRECK_BLAST_RADIUS, Blast::BOMB),
+        WEAPON_WRECK => (WRECK_BLAST_RADIUS, Blast::WRECK),
         WEAPON_DRONE => (DRONE_BLAST_RADIUS, Blast::GRENADE),
         WEAPON_LOITER => (LOITER_BLAST_RADIUS, Blast::ROCKET),
         WEAPON_MISSILE => (MISSILE_BLAST_RADIUS, Blast::ROCKET),
@@ -123,8 +123,9 @@ fn passing(from: [f64; 3], to: [f64; 3], ear: [f64; 3]) -> Option<[f64; 3]> {
 /// What a shot in flight is drawn as.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Seen {
-    /// A streak of light behind it, this many times a round's.
-    Streak(f32),
+    /// A streak of light behind it, and the smoke it leaves if it leaves any: a tank's shell's
+    /// thick (`true`), an autocannon's thin.
+    Streak(Look, Option<bool>),
     /// A ball of iron reaching this far, metres.
     Ball(f32),
     /// A light reaching this far, metres.
@@ -135,9 +136,12 @@ enum Seen {
 /// and for a gun round, which `Rounds` flies.
 fn seen(projectile: u8) -> Option<Seen> {
     Some(match projectile {
-        PROJECTILE_ROCKET | PROJECTILE_TORPEDO | PROJECTILE_SHELL | PROJECTILE_HE | PROJECTILE_CANNON | PROJECTILE_CANNON_AP | PROJECTILE_ROTARY => Seen::Streak(SHELL_STREAK),
+        // A rocket's smoke is its motor's (`effects::trail`).
+        PROJECTILE_ROCKET | PROJECTILE_TORPEDO => Seen::Streak(Look::ROCKET, None),
+        PROJECTILE_SHELL | PROJECTILE_HE | PROJECTILE_MORTAR | PROJECTILE_AMV_BOMB => Seen::Streak(Look::SHELL, Some(true)),
+        PROJECTILE_CANNON | PROJECTILE_CANNON_AP | PROJECTILE_ROTARY => Seen::Streak(Look::CANNON, Some(false)),
         PROJECTILE_GRENADE | PROJECTILE_SMOKE => Seen::Ball(GRENADE),
-        PROJECTILE_BOMB | PROJECTILE_MORTAR | PROJECTILE_AMV_BOMB | PROJECTILE_EGG | PROJECTILE_BALL => Seen::Ball(BOMB),
+        PROJECTILE_BOMB | PROJECTILE_EGG | PROJECTILE_BALL => Seen::Ball(BOMB),
         PROJECTILE_FLARE => Seen::Light(BOMB),
         _ => return None,
     })
@@ -166,15 +170,6 @@ fn solid(points: &[[f32; 3]], faces: &[[usize; 3]], colour: [u8; 4]) -> MeshData
     data
 }
 
-/// A round's streak: a bar from the round, at the origin, back along +z, so that turned to head
-/// along -z it trails behind.
-fn streak() -> MeshData {
-    let h = STREAK_WIDTH / 2.0;
-    let points: Vec<[f32; 3]> = (0..8).map(|i| [if i & 1 == 0 { -h } else { h }, if i & 2 == 0 { -h } else { h }, if i & 4 == 0 { 0.0 } else { STREAK }]).collect();
-    let faces = [[0, 1, 3], [0, 3, 2], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 3, 7], [1, 7, 5]];
-    solid(&points, &faces, LIGHT)
-}
-
 /// A ball of `colour` reaching 1 m from its middle, to be scaled: twenty flat faces.
 fn ball(colour: [u8; 4]) -> MeshData {
     let g = (1.0 + 5f32.sqrt()) / 2.0;
@@ -187,28 +182,26 @@ fn ball(colour: [u8; 4]) -> MeshData {
     solid(&points, &faces, colour)
 }
 
-/// The turn that takes -z to `heading`, a unit vector, by the shortest way: a unit quaternion.
-fn heading_along(heading: [f32; 3]) -> [f32; 4] {
-    let [x, y, z] = heading;
-    // -z crossed with the heading, and one more than their dot product.
-    let (qx, qy, w) = (y, -x, 1.0 - z);
-    let length = (qx * qx + qy * qy + w * w).sqrt();
-    // Straight back along +z there is no shortest way: half a turn about the vertical.
-    if length < 1e-6 { [0.0, 1.0, 0.0, 0.0] } else { [qx / length, qy / length, 0.0, w / length] }
-}
-
 /// As it stands, not turned at all.
 const UPRIGHT: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 /// The gunfire in sight.
 pub struct Fire {
-    streak: ShapeId,
     /// A ball of light and one of iron.
     light: ShapeId,
     iron: ShapeId,
     /// A ball of red light, for a mark.
     red: ShapeId,
     rounds: Rounds,
+    /// The rounds of vehicles' guns in the air: the caller fires each one its gun counts.
+    pub mounted: Mounted,
+    /// The hits of vehicles' guns the picture has not reached yet: the tick each is seen on,
+    /// where, metres, the vehicle whose gun it was, and whether it sparks there (a machine gun's
+    /// round; an autocannon's bursts, which is a blast of its own).
+    hits: Vec<(u32, [f64; 3], u32, bool)>,
+    /// Where each shell in flight was in the frame before, metres, how far it has flown since it
+    /// was first seen, metres, and the smoke it has yet to leave, by its entity.
+    behind: HashMap<u32, ([f64; 3], f32, f32)>,
     /// The blasts the picture has not reached yet: the tick each is seen on, where it is, metres,
     /// how far it harms, metres, how much of each layer it has, and the `WEAPON_*` it was.
     waiting: Vec<(u32, [f64; 3], f32, Blast, u8)>,
@@ -257,7 +250,7 @@ pub struct Ended {
 
 impl Fire {
     pub fn new(engine: &mut Engine) -> Result<Self> {
-        Ok(Self { streak: engine.add_shape(&streak())?, light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, rounds: Rounds::default(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), told: Vec::new(), launched: HashSet::new(), passing: HashMap::new(), ear: None, ended: Vec::new() })
+        Ok(Self { light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, rounds: Rounds::default(), mounted: Mounted::default(), hits: Vec::new(), behind: HashMap::new(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), told: Vec::new(), launched: HashSet::new(), passing: HashMap::new(), ear: None, ended: Vec::new() })
     }
 
     /// A mark of light at `position`, reaching `size` metres from its middle: yellow, or red.
@@ -279,6 +272,10 @@ impl Fire {
             self.waiting.push((tick, [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0), radius, profile, shot.weapon));
         }
         let at = [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0);
+        // A vehicle's gun's round that hit something: the shot names the vehicle.
+        if matches!(shot.weapon, WEAPON_MG | WEAPON_BLASTER | WEAPON_AUTOCANNON) && self.hits.len() < MOST_HITS {
+            self.hits.push((tick, at, shot.shooter, shot.weapon != WEAPON_AUTOCANNON));
+        }
         if shot.weapon == WEAPON_GLASS && self.panes.len() < MOST_PANES {
             self.panes.push((tick, at, shot.shooter));
         }
@@ -306,20 +303,24 @@ impl Fire {
         }
     }
 
-    /// What is seen at server tick `tick`, `seconds` after the frame before: adds to `bodies` the
-    /// rounds in the air and the shots `flying`, and to `particles` the flash of each round that
+    /// What is seen at server tick `tick`, `seconds` after the frame before: adds to `streaks` the
+    /// light behind every round and shell in the air, to `bodies` the shots `flying` that are
+    /// solid, and to `particles` the flash of each round that
     /// has left (at its shooter's muzzle in `self.muzzles`, if they were drawn), the blasts the
     /// picture has reached and the smoke behind each rocket. Where rounds ended, and the windows
     /// they went through, are left in `self.ended`. What of it makes a sound is added to
-    /// `self.heard`. Returns how many rounds are in the air.
-    pub fn draw(&mut self, tick: f64, seconds: f32, flying: &[InFlight], bodies: &mut Vec<Body>, particles: &mut Pool) -> usize {
+    /// `self.heard`. A blast's dust is of the ground `surface` says is under it (`SURFACE_*`, at
+    /// x and z), and a vehicle's gun's round is gone once `met` says it met the world between two
+    /// points, metres. Returns how many rounds are in the air.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&mut self, tick: f64, seconds: f32, flying: &[InFlight], bodies: &mut Vec<Body>, streaks: &mut Streaks, particles: &mut Pool, surface: impl Fn(f64, f64) -> Option<u8>, met: impl Fn([f64; 3], [f64; 3]) -> bool) -> usize {
         self.waiting.retain(|&(seen_on, at, radius, profile, weapon)| {
             if f64::from(seen_on) > tick {
                 return true;
             }
             self.heard.push(Heard::Blast { at, weapon });
             self.blasted.push((at, radius));
-            effects::blast(particles, at, radius, &profile, effects::EARTH);
+            effects::blast(particles, at, radius, &profile, effects::Under::of(surface(at[0], at[2])));
             false
         });
         self.told.retain(|&(seen_on, heard)| {
@@ -333,6 +334,22 @@ impl Fire {
             self.heard.push(heard);
             false
         });
+        // A vehicle's gun's round that hit is gone, and a machine gun's sparks where it did.
+        self.hits.retain(|&(seen_on, at, vehicle, sparks)| {
+            if f64::from(seen_on) > tick {
+                return true;
+            }
+            self.mounted.struck(vehicle, at);
+            if sparks {
+                self.heard.push(Heard::Strike { at, soft: false });
+                effects::strike(particles, at);
+            }
+            false
+        });
+        let mounted = self.mounted.fly(seconds, met);
+        for round in &mounted {
+            streaks.behind(round.position, round.heading, round.flown, if round.bolt { &Look::BOLT } else { &Look::BULLET });
+        }
         let (mut left, mut struck) = (Vec::new(), Vec::new());
         let muzzles = std::mem::take(&mut self.muzzles);
         through_glass(&mut self.panes, tick, &muzzles, &mut self.ended);
@@ -367,9 +384,10 @@ impl Fire {
                 }
             }
         }
-        for round in in_air.iter().filter(|round| round.flown >= STREAK) {
-            bodies.push(Body { shape: self.streak, position: round.position, orientation: heading_along(round.heading), scale: 1.0, glow: GLOW, finish: Finish::PLAIN });
+        for round in &in_air {
+            streaks.behind(round.position, round.heading, round.flown, &Look::BULLET);
         }
+        self.behind.retain(|id, _| flying.iter().any(|shot| shot.id == *id));
         self.owed.retain(|id, _| flying.iter().any(|shot| shot.id == *id));
         self.launched.retain(|id| flying.iter().any(|shot| shot.id == *id));
         for shot in flying {
@@ -379,9 +397,18 @@ impl Fire {
                 self.heard.push(Heard::Launch { at: shot.position, what });
             }
             match (seen(shot.kind), shot.heading) {
-                (Some(Seen::Streak(scale)), Some(heading)) => bodies.push(Body { shape: self.streak, position: shot.position, orientation: heading_along(heading), scale, glow: GLOW, finish: Finish::PLAIN }),
+                (Some(Seen::Streak(look, smoke)), Some(heading)) => {
+                    // Its light reaches back no further than it has come since it was first seen.
+                    let (last, flown, owed) = self.behind.entry(shot.id).or_insert((shot.position, 0.0, 0.0));
+                    *flown += (0..3).map(|k| (shot.position[k] - last[k]).powi(2)).sum::<f64>().sqrt() as f32;
+                    streaks.behind(shot.position, heading, *flown, &look);
+                    if let Some(thick) = smoke {
+                        effects::shell_smoke(particles, *last, shot.position, thick, owed);
+                    }
+                    *last = shot.position;
+                }
                 // One just fired has no heading yet: a point of light where it is.
-                (Some(Seen::Streak(scale)), None) => bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale: STREAK_WIDTH * scale, glow: GLOW, finish: Finish::PLAIN }),
+                (Some(Seen::Streak(..)), None) => bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale: SPARK, glow: GLOW, finish: Finish::PLAIN }),
                 (Some(Seen::Ball(scale)), _) => bodies.push(Body { shape: self.iron, position: shot.position, orientation: UPRIGHT, scale, glow: 0.0, finish: Finish::PLAIN }),
                 (Some(Seen::Light(scale)), _) => {
                     bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale, glow: GLOW, finish: Finish::PLAIN });
@@ -395,32 +422,19 @@ impl Fire {
                 effects::trail(particles, shot.position, seconds, self.owed.entry(shot.id).or_default());
             }
         }
-        in_air.len()
+        in_air.len() + mounted.len()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vkengine::maths::rotate;
 
     #[test]
-    fn a_streak_is_turned_to_head_the_way_its_round_goes() {
-        for heading in [[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.6, -0.48, 0.64], [-0.36, 0.8, -0.48]] {
-            let turned = rotate(heading_along(heading), [0.0, 0.0, -1.0]);
-            for k in 0..3 {
-                assert!((turned[k] - heading[k]).abs() < 1e-5, "{heading:?} came out as {turned:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_streak_trails_behind_its_round_and_every_face_of_it_and_of_a_ball_looks_outwards() {
-        let bar = streak();
-        assert!(bar.vertices.iter().all(|v| v.position[2] >= 0.0), "the bar is behind the round, which heads along -z");
+    fn every_face_of_a_ball_looks_outwards() {
         let round = ball(IRON);
         assert!((round.radius - 1.0).abs() < 1e-5 && round.centre.iter().all(|c| c.abs() < 1e-5), "a ball reaches 1 m from its middle, to be scaled");
-        for (name, data) in [("streak", bar), ("ball", round)] {
+        for (name, data) in [("ball", round)] {
             for face in data.indices.chunks(3) {
                 let [a, b, c] = [face[0], face[1], face[2]].map(|i| data.vertices[i as usize].position);
                 let (u, v): ([f32; 3], [f32; 3]) = (std::array::from_fn(|k| b[k] - a[k]), std::array::from_fn(|k| c[k] - a[k]));
@@ -443,7 +457,11 @@ mod tests {
             assert_eq!(blast(weapon), None, "weapon {weapon}");
         }
         assert_eq!(seen(PROJECTILE_BULLET), None, "a gun round is flown from where it left, not as a shot the server flies");
-        assert!(matches!(seen(PROJECTILE_ROCKET), Some(Seen::Streak(_))) && matches!(seen(PROJECTILE_GRENADE), Some(Seen::Ball(_))));
+        assert!(matches!(seen(PROJECTILE_GRENADE), Some(Seen::Ball(_))));
+        assert_eq!(seen(PROJECTILE_ROCKET), Some(Seen::Streak(Look::ROCKET, None)), "a rocket's smoke is its motor's");
+        assert_eq!(seen(PROJECTILE_SHELL), Some(Seen::Streak(Look::SHELL, Some(true))));
+        assert_eq!(seen(PROJECTILE_MORTAR), Some(Seen::Streak(Look::SHELL, Some(true))), "a mortar's bomb glows as a shell does");
+        assert_eq!(seen(PROJECTILE_CANNON_AP), Some(Seen::Streak(Look::CANNON, Some(false))));
     }
 
     #[test]

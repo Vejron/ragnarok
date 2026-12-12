@@ -157,11 +157,18 @@ pub struct Blasted {
     pub fell: Vec<Broken>,
 }
 
-/// A piece landed: where in the world, metres, and how big across, metres, for the sound of it.
+/// What pieces come down on: the height of the bare ground at an x and z, metres, and of the
+/// water's surface there, each `None` where it is not known or there is none.
+pub type Lookups<'a> = (&'a dyn Fn(f64, f64) -> Option<f64>, &'a dyn Fn(f64, f64) -> Option<f64>);
+
+/// A piece landed, or went into the water: where in the world, metres, and how big across,
+/// metres, for the sound of it; and for one that went into the water, how fast it came down, m/s,
+/// for its splash. One that landed in the water after it is not heard again.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Landed {
     pub at: [f64; 3],
     pub size: f32,
+    pub splash: Option<f32>,
 }
 
 /// What a piece is doing.
@@ -189,7 +196,13 @@ struct Piece {
     /// How fast it tumbles about each axis, radians a second.
     spin: [f32; 3],
     age: f32,
+    /// The ground it comes down on, metres: where it is, for one that `follows` it.
     ground: f64,
+    /// Whether it comes down on the ground where it falls, not on the ground it was thrown over:
+    /// anything thrown far. A shard of glass keeps to the floor under its window.
+    follows: bool,
+    /// Whether it has gone into the water, and splashed doing it.
+    wet: bool,
     section: bool,
     state: State,
     /// How it takes the light: a building's pieces are plain, a car's in its own paint.
@@ -199,6 +212,52 @@ struct Piece {
 }
 
 impl Piece {
+    /// Takes the ground under it from `ground`, if it follows the ground and `ground` knows it there.
+    fn under(&mut self, ground: &dyn Fn(f64, f64) -> Option<f64>) {
+        if self.follows
+            && let Some(height) = ground(self.position[0], self.position[2])
+        {
+            self.ground = height;
+        }
+    }
+
+    /// Flies on through `seconds`, falling and tumbling, onto the ground and into the water the
+    /// `lookups` say are under it: a splash, and its landing, are added to `landed`.
+    fn fly(&mut self, seconds: f32, (ground, water): Lookups, landed: &mut Vec<Landed>) {
+        self.velocity[1] -= GRAVITY * seconds;
+        for k in 0..3 {
+            self.position[k] += f64::from(self.velocity[k] * seconds);
+        }
+        self.turn = normalised(times(tumbled(self.spin.map(|k| k * seconds)), self.turn));
+        self.under(ground);
+        let (low, _, wide) = self.span();
+        // Into the water over the ground there: a bridge's deck into the river under it.
+        if !self.wet
+            && let Some(level) = water(self.position[0], self.position[2]).filter(|&level| level > self.ground && low <= level)
+        {
+            self.wet = true;
+            if self.heard {
+                landed.push(Landed { at: [self.position[0], level, self.position[2]], size: wide.max(0.4), splash: Some(-self.velocity[1]) });
+            }
+        }
+        if low > self.ground && self.age < MAX_AIR_SECONDS {
+            return;
+        }
+        // Its lowest corner on the ground, not under it.
+        self.position[1] += self.ground - low;
+        // A section of wall standing on its edge topples onto its broad side; anything else lies
+        // where it lands.
+        if let Some(topple) = self.topple().filter(|_| self.section) {
+            self.state = topple;
+            self.velocity = [self.velocity[0] * 0.3, 0.0, self.velocity[2] * 0.3];
+            return;
+        }
+        self.state = State::Lying(0.0);
+        if self.heard && !self.wet {
+            landed.push(Landed { at: self.position, size: wide, splash: None });
+        }
+    }
+
     /// Its lowest corner in the world, how tall it stands and how wide it is across, metres.
     fn span(&self) -> (f64, f32, f32) {
         let (mut low, mut high, mut x0, mut x1, mut z0, mut z1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN, f32::MAX, f32::MIN);
@@ -371,7 +430,7 @@ impl Debris {
                 velocity[2] += lean[1] * LEAN_SPEED * self.roll(0.6, 1.4);
             }
             let shape = engine.add_shape(mesh)?;
-            self.pieces.push(Piece { shape, own: true, reach: reach.clone(), position: broken.pivot, turn: [0.0, 0.0, 0.0, 1.0], scale: 1.0, velocity, spin, age: 0.0, ground: broken.ground, section: true, state: State::Flying, finish: Finish::PLAIN, heard: true });
+            self.pieces.push(Piece { shape, own: true, reach: reach.clone(), position: broken.pivot, turn: [0.0, 0.0, 0.0, 1.0], scale: 1.0, velocity, spin, age: 0.0, ground: broken.ground, follows: true, wet: false, section: true, state: State::Flying, finish: Finish::PLAIN, heard: true });
             first = 1;
         }
         // What the cells held, as a volume: a cell is 72 cm a side, but the wall in it is thinner.
@@ -403,7 +462,7 @@ impl Debris {
             let spin = [self.roll(-tumble, tumble), self.roll(-tumble, tumble), self.roll(-tumble, tumble)];
             velocity[0] += lean[0] * LEAN_SPEED * self.roll(0.6, 1.4);
             velocity[2] += lean[1] * LEAN_SPEED * self.roll(0.6, 1.4);
-            self.pieces.push(Piece { shape, own: false, reach, position, turn, scale: size, velocity, spin, age: 0.0, ground: broken.ground, section: false, state: State::Flying, finish: Finish::PLAIN, heard: true });
+            self.pieces.push(Piece { shape, own: false, reach, position, turn, scale: size, velocity, spin, age: 0.0, ground: broken.ground, follows: true, wet: false, section: false, state: State::Flying, finish: Finish::PLAIN, heard: true });
         }
         // A tiled roof sheds loose shingles too: thin plates off the roof cells hit, tumbling fast.
         if blasted.plated && !broken.roof_cells.is_empty() {
@@ -426,7 +485,7 @@ impl Debris {
                 let turn = self.any_turn();
                 let spin = [self.roll(-5.0, 5.0), self.roll(-5.0, 5.0), self.roll(-5.0, 5.0)];
                 let scale = self.roll(0.8, 1.2);
-                self.pieces.push(Piece { shape, own: false, reach, position, turn, scale, velocity, spin, age: 0.0, ground: broken.ground, section: false, state: State::Flying, finish: Finish::PLAIN, heard: true });
+                self.pieces.push(Piece { shape, own: false, reach, position, turn, scale, velocity, spin, age: 0.0, ground: broken.ground, follows: true, wet: false, section: false, state: State::Flying, finish: Finish::PLAIN, heard: true });
             }
         }
         Ok(())
@@ -439,7 +498,7 @@ impl Debris {
     #[allow(clippy::too_many_arguments)]
     pub fn toss(&mut self, shape: ShapeId, reach: Arc<Reach>, position: [f64; 3], turn: [f32; 4], velocity: [f32; 3], ground: f64, finish: Finish) {
         let spin = [self.roll(-5.0, 5.0), self.roll(-5.0, 5.0), self.roll(-5.0, 5.0)];
-        self.pieces.push(Piece { shape, own: false, reach, position, turn, scale: 1.0, velocity, spin, age: 0.0, ground, section: false, state: State::Flying, finish, heard: true });
+        self.pieces.push(Piece { shape, own: false, reach, position, turn, scale: 1.0, velocity, spin, age: 0.0, ground, follows: true, wet: false, section: false, state: State::Flying, finish, heard: true });
     }
 
     /// A pane of glass broke: shards of it fly from `shards` (where each starts, metres in the world,
@@ -468,7 +527,7 @@ impl Debris {
             let spin = [self.roll(-6.0, 6.0), self.roll(-6.0, 6.0), self.roll(-6.0, 6.0)];
             let turn = self.any_turn();
             let finish = Finish { paint: None, rim: true, gloss: GLASS_GLOSS, scars: crate::engine::Scars::NONE, clear: 0.0 };
-            self.pieces.push(Piece { shape, own: false, reach, position: at, turn, scale: size, velocity, spin, age: 0.0, ground, section: false, state: State::Flying, finish, heard: false });
+            self.pieces.push(Piece { shape, own: false, reach, position: at, turn, scale: size, velocity, spin, age: 0.0, ground, follows: false, wet: false, section: false, state: State::Flying, finish, heard: false });
         }
         Ok(())
     }
@@ -486,8 +545,10 @@ impl Debris {
     }
 
     /// Time passes, `seconds` of it: pieces fly, topple, lie and sink, and buildings smoulder within
-    /// sight of `eye` (metres in the world). Returns what landed, to be heard.
-    pub fn advance(&mut self, engine: &mut Engine, seconds: f32, eye: [f64; 3]) -> Vec<Landed> {
+    /// sight of `eye` (metres in the world). A piece that follows the ground comes down on what
+    /// `ground` says is at its x and z, and splashes into the water `water` says is there.
+    /// Returns what landed or splashed, to be heard.
+    pub fn advance(&mut self, engine: &mut Engine, seconds: f32, eye: [f64; 3], (ground, water): Lookups) -> Vec<Landed> {
         let mut landed = Vec::new();
         // Too many lying about: the oldest bits start sinking, and only then sections.
         let mut lying = self.pieces.iter().filter(|piece| matches!(piece.state, State::Lying(_))).count();
@@ -513,6 +574,7 @@ impl Debris {
                     piece.state = if lain + seconds >= LIE_SECONDS { State::Sinking(0.0, piece.span().1 + 0.3) } else { State::Lying(lain + seconds) };
                 }
                 State::Toppling { from, to, time, spent, foot } => {
+                    piece.under(ground);
                     let spent = (spent + seconds).min(time);
                     // Where the corner it turns about is now, to keep it there.
                     let held = rotate(piece.turn, foot);
@@ -527,35 +589,12 @@ impl Debris {
                     if spent >= time {
                         // The slab slams down flat.
                         piece.state = State::Lying(0.0);
-                        if piece.heard {
-                            landed.push(Landed { at: piece.position, size: wide.max(2.0) });
+                        if piece.heard && !piece.wet {
+                            landed.push(Landed { at: piece.position, size: wide.max(2.0), splash: None });
                         }
                     }
                 }
-                State::Flying => {
-                    piece.velocity[1] -= GRAVITY * seconds;
-                    for k in 0..3 {
-                        piece.position[k] += f64::from(piece.velocity[k] * seconds);
-                    }
-                    piece.turn = normalised(times(tumbled(piece.spin.map(|k| k * seconds)), piece.turn));
-                    let (low, _, wide) = piece.span();
-                    if low > piece.ground && piece.age < MAX_AIR_SECONDS {
-                        continue;
-                    }
-                    // Its lowest corner on the ground, not under it.
-                    piece.position[1] += piece.ground - low;
-                    // A section of wall standing on its edge topples onto its broad side; anything
-                    // else lies where it lands.
-                    if let Some(topple) = piece.topple().filter(|_| piece.section) {
-                        piece.state = topple;
-                        piece.velocity = [piece.velocity[0] * 0.3, 0.0, piece.velocity[2] * 0.3];
-                        continue;
-                    }
-                    piece.state = State::Lying(0.0);
-                    if piece.heard {
-                        landed.push(Landed { at: piece.position, size: wide });
-                    }
-                }
+                State::Flying => piece.fly(seconds, (ground, water), &mut landed),
             }
         }
         self.pieces.retain(|piece| {
@@ -730,7 +769,7 @@ mod tests {
     #[test]
     fn a_section_landing_on_its_edge_topples_flat_onto_its_broad_side_and_lies_there() {
         let reach = Arc::new(Reach::of(&slab()));
-        let mut piece = Piece { shape: ShapeId::default(), own: false, reach, position: [0.0, 1.6, 0.0], turn: [0.0, 0.0, 0.0, 1.0], scale: 1.0, velocity: [0.0; 3], spin: [0.0; 3], age: 0.0, ground: 0.0, section: true, state: State::Flying, finish: Finish::PLAIN, heard: true };
+        let mut piece = Piece { shape: ShapeId::default(), own: false, reach, position: [0.0, 1.6, 0.0], turn: [0.0, 0.0, 0.0, 1.0], scale: 1.0, velocity: [0.0; 3], spin: [0.0; 3], age: 0.0, ground: 0.0, follows: true, wet: false, section: true, state: State::Flying, finish: Finish::PLAIN, heard: true };
         let topple = piece.topple().expect("standing on its edge, it topples");
         let State::Toppling { to, time, .. } = topple else { panic!("{topple:?}") };
         assert!(time > 0.5 && time < 2.0, "a 3 m slab takes about a second: {time}");
@@ -738,6 +777,56 @@ mod tests {
         assert!(face[1].abs() > 0.99, "it lies on its broad side: {face:?}");
         piece.turn = to;
         assert!(piece.topple().is_none(), "lying flat, it stays");
+    }
+
+    /// A small stone 2 m up, thrown sideways at 6 m/s, and the frames it falls through.
+    fn thrown(follows: bool, heard: bool) -> Piece {
+        let stone: Vec<[f32; 3]> = [[-0.1, -0.1, -0.1], [0.1, -0.1, -0.1], [0.1, 0.1, -0.1], [-0.1, 0.1, 0.1], [0.1, 0.1, 0.1], [-0.1, -0.1, 0.1]].to_vec();
+        Piece { shape: ShapeId::default(), own: false, reach: Arc::new(Reach::of(&stone)), position: [0.0, 2.0, 0.0], turn: [0.0, 0.0, 0.0, 1.0], scale: 1.0, velocity: [6.0, 0.0, 0.0], spin: [0.0; 3], age: 0.0, ground: 0.0, follows, wet: false, section: false, state: State::Flying, finish: Finish::PLAIN, heard }
+    }
+
+    fn fall(piece: &mut Piece, lookups: Lookups) -> Vec<Landed> {
+        let mut landed = Vec::new();
+        for _ in 0..400 {
+            if !matches!(piece.state, State::Flying) {
+                break;
+            }
+            piece.age += 1.0 / 90.0;
+            piece.fly(1.0 / 90.0, lookups, &mut landed);
+        }
+        landed
+    }
+
+    #[test]
+    fn a_piece_comes_down_on_the_ground_where_it_falls_and_a_shard_of_glass_on_its_own_floor() {
+        // The ground drops away a metre for each metre out.
+        let slope = |x: f64, _: f64| Some(-x);
+        let dry = |_: f64, _: f64| None;
+        let mut piece = thrown(true, true);
+        let landed = fall(&mut piece, (&slope, &dry));
+        assert!(matches!(piece.state, State::Lying(_)), "{:?}", piece.state);
+        assert!((piece.ground + piece.position[0]).abs() < 0.05 && piece.position[0] > 2.0, "on the slope where it fell: {:?} over {}", piece.position, piece.ground);
+        assert_eq!(landed.len(), 1);
+        assert_eq!(landed[0].splash, None);
+        let mut shard = thrown(false, true);
+        fall(&mut shard, (&slope, &dry));
+        assert_eq!(shard.ground, 0.0, "a shard keeps to the floor it was thrown over");
+    }
+
+    #[test]
+    fn a_piece_into_the_water_splashes_once_and_is_not_heard_landing() {
+        let bed = |_: f64, _: f64| Some(-2.0);
+        let river = |_: f64, _: f64| Some(0.0);
+        let mut piece = thrown(true, true);
+        let landed = fall(&mut piece, (&bed, &river));
+        assert!(matches!(piece.state, State::Lying(_)) && piece.wet, "{:?}", piece.state);
+        assert_eq!(landed.len(), 1, "{landed:?}");
+        let speed = landed[0].splash.expect("a splash");
+        assert!(speed > 5.0 && landed[0].at[1] == 0.0, "on the surface, coming down hard: {:?}", landed[0]);
+        // A puddle under where it lands is only ground.
+        let shallow = |_: f64, _: f64| Some(-2.5);
+        let mut piece = thrown(true, true);
+        assert_eq!(fall(&mut piece, (&bed, &shallow))[0].splash, None);
     }
 
     #[test]

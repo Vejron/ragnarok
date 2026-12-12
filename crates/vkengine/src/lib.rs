@@ -5,6 +5,7 @@
 //! - [`gpu`]: the device, and the buffers and images made on it.
 //! - [`arena`]: every mesh's vertices and indices in two buffers.
 //! - [`engine`]: the scene and the frame that draws it.
+//! - [`clouds`]: the clouds' noise, where the wind has carried them, and the compute work that draws them.
 //! - [`models`]: the game's `.glb` models read into shapes for bodies, the things that move.
 //! - [`particles`]: smoke, dust, fire and sparks, worked out from each one's age on the GPU.
 //! - [`effects`]: what a blast, a muzzle and a strike throw out, as particles.
@@ -14,6 +15,8 @@
 //! - [`debris`]: what a blast throws out of a building and what falls off it, and the smoke after.
 //! - [`hud`]: panels of lines, words, icons and a map the player reads, hung in the world.
 //! - [`map`]: the world's map tiles round the player, read for the HUD's map.
+//! - [`ruts`]: the marks tyres and tracks leave on the ground, which fade away.
+//! - [`streaks`]: the light a round in the air draws behind it, a tracer.
 //! - [`rig`]: a skinned model's skeleton and clips, mixed into a pose.
 //! - [`world`]: a world's tiles meshed by `worldmesh` on a worker thread and kept round the player.
 //! - [`light`]: the sun, the sky's fill and the haze.
@@ -22,6 +25,7 @@
 //! desktop it makes a device of its own and draws into an image (`examples/shot.rs`).
 
 pub mod arena;
+pub mod clouds;
 pub mod debris;
 pub mod effects;
 pub mod engine;
@@ -38,6 +42,8 @@ pub mod particles;
 pub mod passes;
 pub mod resolution;
 pub mod rig;
+pub mod ruts;
+pub mod streaks;
 pub mod trees;
 pub mod world;
 

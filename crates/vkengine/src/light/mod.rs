@@ -51,12 +51,20 @@ pub struct Light {
     pub exposure: f32,
     /// How fast the haze thickens, 1/metres.
     pub haze: f32,
+    /// The sunlight on a white cloud, 1800 m up.
+    pub cloud: [f32; 3],
+    /// How much of the sun's light a cloud's shadow takes, 0 to 1.
+    pub shade: f32,
     /// The time of day, 0 to 1 from midnight, which picks the sky's picture.
     pub phase: f32,
 }
 
 /// How fast the haze thickens on a clear day, 1/metres.
 const HAZE: f32 = 0.0009;
+/// How much of the sun's light a cloud's shadow takes, and on a winter's snow, under a paler sky: the
+/// browser's `CLOUD_SHADOW` and `WINTER_CLOUD_SHADOW` in `render/scene.ts`.
+const CLOUD_SHADE: f32 = 0.55;
+const WINTER_CLOUD_SHADE: f32 = 0.3;
 
 impl Light {
     /// The light at `phase` of the day: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset.
@@ -91,6 +99,11 @@ impl Light {
             moon_shown: a[27] + (b[27] - a[27]) * t,
             exposure: a[28] + (b[28] - a[28]) * t,
             haze: HAZE,
+            cloud: colour(29),
+            shade: match season {
+                Season::Summer => CLOUD_SHADE,
+                Season::Winter => WINTER_CLOUD_SHADE,
+            },
             phase,
         }
     }
@@ -120,6 +133,9 @@ mod tests {
         assert!(midnight.sun[1] < 0.0 && midnight.towards[1] > 0.0);
         assert_eq!(midnight.disc, [0.0; 3]);
         assert!(midnight.colour[1] < noon.colour[1] * 0.2);
+        // A cloud at noon is about as bright as white, and at midnight the sun does not reach it.
+        assert!(noon.cloud[1] > 0.8 && noon.cloud[1] < 2.0, "{:?}", noon.cloud);
+        assert_eq!(midnight.cloud, [0.0; 3]);
     }
 
     #[test]

@@ -79,6 +79,17 @@ struct Frame {
     lamps: array<vec4<f32>, 24>,
     // x: how many of `lamps` there are.
     lamp_count: vec4<f32>,
+    // The clouds (`clouds.rs`): how much of the sky they cover, 0 to 1, nought when none are drawn;
+    // how far the wind has carried them along x and z, metres; and how much of the sun's light their
+    // shadow takes.
+    clouds: vec4<f32>,
+    // The sunlight on a white cloud, linear; w: the clouds' clock, seconds.
+    cloud_light: vec4<f32>,
+    // Where the high cirrus stands, metres along and across the wind aloft, and which way that wind
+    // blows on average, a unit vector along x and z.
+    cirrus: vec4<f32>,
+    // x: the first row of the clouds' panorama that this frame draws.
+    cloud_work: vec4<f32>,
 }
 
 // A tree (`Tree` in `engine.rs`).
@@ -190,21 +201,131 @@ struct Mark {
 // of a metre over `frame.horizon.w` and nought where nothing hides it, and how far off what hides it
 // stands, metres.
 @group(0) @binding(18) var horizon_map: texture_2d<u32>;
+// The cloud field, the clouds as they are this moment over one tile, repeating (`cloud_shape_cs`): red
+// the signed distance to the edge of the smoothed cover, metres, positive inside, which the domes
+// rise over; green the same for the cover in all its detail, the outline; blue and alpha the unit way
+// into the smoothed cloud along x and z.
+@group(0) @binding(19) var cloud_field: texture_2d<f32>;
+@group(0) @binding(20) var cloud_sampler: sampler;
+// The clouds all round the sky (`cloud_view_cs`), the upper half of it folded into a square
+// (`panorama_uv`): their colour times how much of the sky behind they hide, and that share. Read
+// with `day_sampler`.
+@group(0) @binding(21) var panorama: texture_2d<f32>;
+// A mark a tyre or a track left on the ground (`Record` in `ruts.rs`): its four corners, metres about
+// the frame's origin, with its colour, linear, in the first three's w and how much it hides in the
+// last's.
+struct Rut {
+    a: vec4<f32>,
+    b: vec4<f32>,
+    c: vec4<f32>,
+    d: vec4<f32>,
+}
+@group(0) @binding(22) var<storage, read> ruts: array<Rut>;
+// The light behind a round in the air (`Record` in `streaks.rs`).
+struct Streak {
+    // Where the round is, metres about the frame's origin; w: how wide the core is there, metres.
+    head: vec4<f32>,
+    // Where its light ends; w: the least the core is drawn wide, pixels.
+    tail: vec4<f32>,
+    // Its colour at the round, linear; w: how many times brighter than paint it is.
+    hot: vec4<f32>,
+    // Its colour at the tail; w: how much of its light is left, 0 to 1.
+    cool: vec4<f32>,
+}
+@group(0) @binding(23) var<storage, read> streaks: array<Streak>;
+
+// What only the clouds' compute work reads and writes. The cloud map (`clouds::map`), all of it
+// repeating: red is the broad cover, evened out so its values are spread evenly over 0 to 1; green
+// finer detail; blue a slow noise that warps the cover and makes and melts clouds; alpha the
+// cirrus's streaks, long along its first axis.
+@group(1) @binding(0) var cloud_map: texture_2d<f32>;
+// The cover's density over the tile at this moment, the same smoothed along x, and smoothed both ways.
+@group(1) @binding(1) var cloud_density: texture_storage_2d<r32float, read_write>;
+@group(1) @binding(2) var cloud_across: texture_storage_2d<r32float, read_write>;
+@group(1) @binding(3) var cloud_smooth: texture_storage_2d<r32float, read_write>;
+// The top level of `cloud_field` and all of `panorama`, to write.
+@group(1) @binding(4) var cloud_shape: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(5) var cloud_view: texture_storage_2d<rgba16float, write>;
 
 // The baked sky's size, texels (`SKY_COLUMNS` and `SKY_ROWS` in `light/table.generated.rs`).
 const SKY_SIZE = vec2<f32>(16.0, 16.0);
 const PI = 3.14159265;
 
-// The sky's colour along the unit vector `ray`, without the sun's and the moon's discs.
-fn sky(ray: vec3<f32>) -> vec3<f32> {
+// The air's colour along the unit vector `ray`: the sky with nothing in it.
+fn air(ray: vec3<f32>) -> vec3<f32> {
     let level = max(length(ray.xz), 1e-5);
     let round = acos(clamp((ray.x * frame.sun.w + ray.z * frame.params.w) / level, -1.0, 1.0)) / PI;
     let up = sqrt(max(ray.y, 0.0));
     // From 0..1 to the middles of the first and the last texel.
     let at = (vec2(round, up) * (SKY_SIZE - 1.0) + 0.5) / SKY_SIZE;
-    let baked = textureSampleLevel(day, day_sampler, vec3(at, frame.params.z), 0.0).rgb * frame.tint.rgb + frame.night.rgb;
+    return textureSampleLevel(day, day_sampler, vec3(at, frame.params.z), 0.0).rgb * frame.tint.rgb + frame.night.rgb;
+}
+
+// The sky's colour along the unit vector `ray`, without its clouds or the sun's and the moon's discs.
+fn sky(ray: vec3<f32>) -> vec3<f32> {
     let murk = frame.murk.rgb * (frame.light.rgb * ramp(frame.towards.y) + frame.sky_fill.rgb);
-    return mix(baked, murk, frame.murk.w);
+    return mix(air(ray), murk, frame.murk.w);
+}
+
+// Where the unit vector `ray` lies in the clouds' panorama: the upper half of the sphere folded flat
+// into a square, a diamond with straight up at its middle and the horizon round its edge. Below the
+// horizon is the horizon.
+fn panorama_uv(ray: vec3<f32>) -> vec2<f32> {
+    let d = vec3(ray.x, max(ray.y, 0.0), ray.z);
+    let p = d.xz / max(abs(d.x) + d.y + abs(d.z), 1e-6);
+    return vec2(p.x + p.y, p.x - p.y) * 0.5 + 0.5;
+}
+
+// The way a point of the panorama looks, at `uv` of 0 to 1: `panorama_uv` backwards.
+fn panorama_ray(uv: vec2<f32>) -> vec3<f32> {
+    let ab = uv * 2.0 - 1.0;
+    let p = vec2(ab.x + ab.y, ab.x - ab.y) * 0.5;
+    return normalize(vec3(p.x, max(0.0, 1.0 - abs(p.x) - abs(p.y)), p.y));
+}
+
+// The clouds along the unit vector `ray`, from the panorama: their colour times how much of the sky
+// behind them they hide, and that share. Nothing under water, where the sky is all murk.
+fn clouds(ray: vec3<f32>) -> vec4<f32> {
+    if frame.clouds.x <= 0.0 {
+        return vec4(0.0);
+    }
+    return textureSampleLevel(panorama, day_sampler, panorama_uv(ray), 0.0) * (1.0 - frame.murk.w);
+}
+
+// The sky along `ray` with its clouds over it.
+fn clouded_sky(ray: vec3<f32>) -> vec3<f32> {
+    let cloud = clouds(ray);
+    return sky(ray) * (1.0 - cloud.a) + cloud.rgb;
+}
+
+// Metres above the world's zero at which the cloud layer lies, and the metres the cloud field spans
+// before it repeats: the browser's (`sky.wgsl.ts`), as all the clouds' numbers are.
+const CLOUD_HEIGHT = 1800.0;
+const CLOUD_TILE = 6000.0;
+
+// What the cloud field holds at `xz` of the world, metres, at its mip level `lod`.
+fn cloud_at(xz: vec2<f32>, lod: f32) -> vec4<f32> {
+    return textureSampleLevel(cloud_field, cloud_sampler, (xz + frame.clouds.yz) / CLOUD_TILE, lod);
+}
+
+// How soft a cloud's edge is at the present cover, metres (`CloudForm::soft`).
+fn cloud_soft() -> f32 {
+    return mix(25.0, 260.0, smoothstep(0.35, 0.85, frame.clouds.x));
+}
+
+// How much of the light reaches `at`, metres about the frame's origin, through the clouds, 0 to 1:
+// the drifting shadows of the cloud layer, cast along the light.
+fn cloud_shade(at: vec3<f32>) -> f32 {
+    let l = frame.towards.xyz;
+    if l.y < 0.02 {
+        return 1.0;
+    }
+    let world = at + frame.origin.xyz;
+    let xz = world.xz + l.xz * (max(CLOUD_HEIGHT - world.y, 0.0) / l.y);
+    // A little blurred, as a shadow's edge is soft that far below its cloud; thin edges shade less
+    // than the thick middles.
+    let soft = cloud_soft();
+    return 1.0 - smoothstep(-soft - 80.0, soft + 220.0, cloud_at(xz, 2.0).g) * frame.clouds.w;
 }
 
 struct Vertex {
@@ -228,7 +349,9 @@ struct Lit {
     @location(4) horizon: vec3<f32>,
     // The ground: xy where it is in the world, metres. Glass: x how clear it is, y how bright
     // its lamp. A body: x how much of its colour it gives
-    // off as light, y how strong its rim light is, z how glossy. Nothing otherwise.
+    // off as light, y how strong its rim light is, z how glossy. A tree: x how far round its trunk,
+    // 0 to 1, y how far up it, metres, z which bark (0 for none). A mark on the ground: x how much
+    // it hides. Nothing otherwise.
     @location(5) wear: vec4<f32>,
 }
 
@@ -343,9 +466,19 @@ fn far_shadow(at: vec3<f32>, n: vec3<f32>) -> f32 {
     return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), 1.0, smoothstep(FAR_FADE_FROM, 1.0, edge));
 }
 
-// The sun's light on a surface facing along `n`, 0 in shadow and 1 in the light: the shadow map near
-// the eyes, crossfaded into the far shadows past it.
+// The sun's light on a surface facing along `n`, 0 in shadow and 1 in the light: what the things on
+// the ground leave of it, and of that what the clouds do.
 fn sunlit(n: vec3<f32>, in: Lit) -> f32 {
+    let lit = unshadowed(n, in);
+    if lit <= 0.0 || frame.clouds.w <= 0.0 {
+        return lit;
+    }
+    return lit * cloud_shade(in.reach + frame.eye[0].xyz);
+}
+
+// What the things on the ground leave of the sun's light on a surface facing along `n`: the shadow
+// map near the eyes, crossfaded into the far shadows past it.
+fn unshadowed(n: vec3<f32>, in: Lit) -> f32 {
     let edge = max(abs(in.shadow.x), abs(in.shadow.y));
     var near = 1.0;
     if edge < 1.0 {
@@ -469,7 +602,7 @@ fn plain() -> u32 {
 }
 
 // The ground: its painted cover, shaded by the tone baked from its shape, and near the eye, where
-// it is green, the sward's strokes (four layers of them, each turned to the others).
+// it is green, the sward's strokes (two of the browser's four layers, a fine one and a coarse one turned to it).
 @fragment
 fn terrain_fs(in: Lit) -> @location(0) vec4<f32> {
     let texel = textureSample(ground, ground_sampler, in.paint.xy, i32(in.paint.z + 0.5));
@@ -480,9 +613,7 @@ fn terrain_fs(in: Lit) -> @location(0) vec4<f32> {
         let grassy = smoothstep(0.02, 0.1, colour.g - max(colour.r, colour.b));
         if grassy > 0.0 {
             let p = in.wear.xy;
-            let strokes = sward_layer(p, fw, 0.07, vec2(1.0, 0.0), 0.06, 0.016, 1.0)
-                * sward_layer(p, fw, 0.09, vec2(0.9171, 0.3986), 0.075, 0.019, 3.0)
-                * sward_layer(p, fw, 0.13, vec2(0.5653, 0.8249), 0.11, 0.024, 7.0)
+            let strokes = sward_layer(p, fw, 0.09, vec2(0.9171, 0.3986), 0.075, 0.019, 3.0)
                 * sward_layer(p, fw, 0.22, vec2(0.0608, 0.9982), 0.18, 0.034, 13.0);
             colour *= mix(vec3(1.0), strokes, grassy);
         }
@@ -948,6 +1079,113 @@ fn ribbon_vs(v: RoadVertex, @builtin(instance_index) draw: u32, @builtin(view_in
     return out;
 }
 
+// A mark on the ground is drawn this much nearer, as a share of its distance: over every ribbon's
+// own step (`RIBBON_BIAS`, at most 30 of them).
+const RUT_BIAS = 0.0124;
+
+// A mark on the ground: its quad, two triangles, with its colour in `paint` and how much it hides
+// in `wear.x`.
+@vertex
+fn rut_vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Lit {
+    let rut = ruts[index];
+    // Two triangles: a, b, c and c, b, d. Picked with selects, not from an array: some drivers get an
+    // array indexed by a variable wrong.
+    let first = select(select(rut.c, rut.b, vertex == 1u || vertex == 4u), rut.a, vertex == 0u);
+    let corner = select(first, rut.d, vertex == 5u);
+    var out = lit_at(corner.xyz, vec3(0.0, 1.0, 0.0), view);
+    // Depth is reversed, the near plane over the distance: more is nearer.
+    out.clip.z *= 1.0 + RUT_BIAS;
+    out.paint = vec3(rut.a.w, rut.b.w, rut.c.w);
+    out.wear = vec4(rut.d.w, 0.0, 0.0, 0.0);
+    return out;
+}
+
+// Lit as the flat ground under it is, so a mark darkens with the road at night, lies in the shadows
+// that fall on it and shows in headlights.
+@fragment
+fn rut_fs(in: Lit) -> @location(0) vec4<f32> {
+    return vec4(shade(in.paint, vec3(0.0, 1.0, 0.0), in).rgb, in.wear.x);
+}
+
+// How many times wider than its core a streak's sheath is, and how bright the sheath is beside it
+// (`SHEATH_WIDTH` and `SHEATH_GLOW` in the browser's `trails.ts`).
+const SHEATH_WIDTH = 5.0;
+const SHEATH_GLOW = 0.12;
+// How wide a streak's core is at its tail, as a share of its width at the round.
+const STREAK_TAPER = 0.3;
+
+struct Traced {
+    @builtin(position) clip: vec4<f32>,
+    // x: how far across the streak this is from its middle line, metres; y: along it, 0 at the
+    // round to 1 at its tail; z: half the sheath's width here, metres.
+    @location(0) uv: vec3<f32>,
+    // Its light at the round and at the tail, linear.
+    @location(1) @interpolate(flat) hot: vec3<f32>,
+    @location(2) @interpolate(flat) cool: vec3<f32>,
+    // How much of its light gets through the haze, times what is left of it.
+    @location(3) @interpolate(flat) left: f32,
+}
+
+// A tracer: a flat strip from the round to the end of its light, two triangles, as wide as its
+// sheath. The whole strip is turned one way, to face the point between the eyes from where it
+// passes them nearest, so it is flat, straight and the same thing to both eyes. Far off it is kept
+// a few pixels wide, so it does not flicker away.
+@vertex
+fn streak_vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Traced {
+    let s = streaks[index];
+    // Two triangles: the round's left and right and the tail's left, then the tail's left, the
+    // round's right and the tail's right.
+    let at_tail = vertex == 2u || vertex == 3u || vertex == 5u;
+    let side = select(-1.0, 1.0, vertex == 1u || vertex == 4u || vertex == 5u);
+    let end = select(s.head.xyz, s.tail.xyz, at_tail);
+    let eyes = (frame.eye[0].xyz + frame.eye[1].xyz) * 0.5;
+    let run = s.tail.xyz - s.head.xyz;
+    let nearest = s.head.xyz + run * clamp(dot(eyes - s.head.xyz, run) / max(dot(run, run), 1e-8), 0.0, 1.0);
+    let facing = normalize(nearest - eyes + vec3(0.0, 0.0, 1e-6));
+    // Across the strip: square to the way it runs and to the way it is looked at. One seen dead end
+    // on has no such way, and any will do.
+    var across = cross(run, facing);
+    let level = cross(facing, vec3(0.0, 1.0, 0.0));
+    across = select(select(vec3(1.0, 0.0, 0.0), level, dot(level, level) > 1e-6), across, dot(across, across) > 1e-8 * dot(run, run));
+    across = normalize(across);
+    // Each end reaches half its width past its point, the way the strip runs as it is seen, so a
+    // streak seen end on is still a spot of light.
+    var past = cross(across, facing);
+    past *= select(-1.0, 1.0, dot(past, run) >= 0.0);
+    // How many pixels a metre is at the end's distance: the projection's second row is as long as
+    // the cotangent of half the view's height.
+    let m = frame.view_proj[view];
+    let per_metre = length(vec3(m[0][1], m[1][1], m[2][1])) / max((m * vec4(end, 1.0)).w, 1e-3) * frame.eye[view].w * 0.5;
+    let half = max(s.head.w, s.tail.w / max(per_metre, 1e-3)) * SHEATH_WIDTH * 0.5;
+    let world = end + across * (side * half) + past * (select(-1.0, 1.0, at_tail) * half);
+
+    var out: Traced;
+    out.clip = m * vec4(world, 1.0);
+    out.uv = vec3(side * half, select(0.0, 1.0, at_tail), half);
+    out.hot = s.hot.rgb * s.hot.w;
+    out.cool = s.cool.rgb * s.hot.w;
+    // Light that is added fades into the haze, to nothing.
+    out.left = s.cool.w * exp(-length(end - eyes) * frame.tint.w);
+    return out;
+}
+
+// A pixel of a tracer: a hot core that narrows, cools and dies away towards the tail, in a soft
+// sheath of the tail's colour. Its light is added to what is behind it (`Blend::Multiplied`, hiding
+// nothing), and a core bright enough burns white in `tone`, as the browser's does.
+@fragment
+fn streak_fs(in: Traced) -> @location(0) vec4<f32> {
+    // The strip's two ends differ in width, so how far across a pixel is comes from its metres
+    // and the width where it is: a share worked out at the corners would bend along the strip's
+    // diagonal.
+    let off = min(abs(in.uv.x) / max(in.uv.z, 1e-6), 1.0);
+    let core = smoothstep(1.0, 0.25, off * SHEATH_WIDTH / mix(1.0, STREAK_TAPER, in.uv.y));
+    let sheath = (1.0 - off) * (1.0 - off) * SHEATH_GLOW;
+    // The round's own end is rounded off over the first of its length.
+    let fade = (1.0 - in.uv.y) * (1.0 - in.uv.y) * smoothstep(0.0, 0.04, in.uv.y);
+    let light = mix(in.hot, in.cool, in.uv.y) * core + in.cool * sheath;
+    return vec4(tone(light) * (fade * in.left), 0.0);
+}
+
 // A number from 0 to 1 for each whole point (`marshHash` in the browser's engine).
 fn hash(at: vec2<i32>) -> f32 {
     var h = (u32(at.x) * 0x8da6b343u) ^ (u32(at.y) * 0xd8163841u);
@@ -1175,7 +1413,7 @@ fn glass_fs(in: Lit) -> @location(0) vec4<f32> {
         let ray = seen - 2.0 * dot(n, seen) * n;
         let mirror = 0.08 + 0.6 * pow(1.0 - facing, 4.0);
         let haze = 1.0 - exp(-length(in.reach) * frame.tint.w);
-        let above = sky(vec3(ray.x, abs(ray.y), ray.z));
+        let above = clouded_sky(vec3(ray.x, abs(ray.y), ray.z));
         lit = vec4(mix(lit.rgb, tone(mix(above, in.horizon, haze)), mirror), 1.0);
         solid = max(solid, mirror);
     }
@@ -1295,7 +1533,98 @@ fn tree_vs(v: Vertex, @builtin(instance_index) index: u32, @builtin(view_index) 
     // A normal goes by the inverse of the scale, so a squat crown's still faces out of it.
     var out = lit_at(tree_at(v.position, tree), normalize(turned(v.normal.xyz, 1.0 / tree.size.xyx, tree)), view);
     out.paint = pow(v.colour.rgb, vec3(2.2)) * (1.0 + 0.18 * tree.size.z);
+    // A trunk's bark: how far round it the corner is, how far up the tree, metres, and which bark.
+    out.wear = vec4(v.colour.a, v.position.y * tree.size.y, v.normal.w * 127.0, 0.0);
     return out;
+}
+
+// Ridges round a trunk of furrowed bark, and the plates they break into a metre up it.
+const BARK_RIDGES: f32 = 9.0;
+const BARK_PLATES: f32 = 1.6;
+// Metres from the eye over which the bark's pattern fades out, before it is too fine to draw cleanly.
+const BARK_NEAR: f32 = 18.0;
+const BARK_FAR: f32 = 40.0;
+
+// A value 0 to 1 that changes at random from one cell of a grid to the next.
+fn cell_hash(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// Bark drawn over `colour` at `around` (0 to 1 round its trunk) and `up` (metres up the tree from its
+// foot), for bark `kind` (1 furrowed, 2 birch), fading out `far` metres from the eye: the browser's
+// `bark` (`trees.ts`). The colour is linear, so a mark meant to read as dark is mixed nearly all the
+// way to black.
+//
+// Furrowed bark is ridges up the trunk, wandering side to side and broken across into plates of their
+// own shade, with dark furrows between. Birch is white, faintly banded where its bark peels, with
+// dark lenticels across it: short dashes of many lengths in uneven rows. Here and there a dark scar
+// droops either side of where a branch was, and toward the foot dark, deeply fissured bark breaks
+// through in patches, closing over it at the ground.
+fn bark(colour: vec3<f32>, around: f32, up: f32, kind: f32, far: f32) -> vec3<f32> {
+    let near = 1.0 - smoothstep(BARK_NEAR, BARK_FAR, far);
+    if near <= 0.0 {
+        return colour;
+    }
+    if kind < 1.5 {
+        let u = around * BARK_RIDGES + 0.25 * sin(up * 1.3 + around * 6.2832) + 0.12 * sin(up * 3.7);
+        let ridge = floor(u);
+        // 0 in the middle of a ridge, 1 at the furrow either side of it.
+        let across = abs(fract(u) - 0.5) * 2.0;
+        let furrow = smoothstep(0.6, 0.78, across);
+        let v = up * BARK_PLATES + cell_hash(vec2(ridge, 3.0)) * 7.0;
+        let crack = smoothstep(0.86, 0.93, fract(v)) * (1.0 - furrow);
+        let plate = 0.9 + 0.2 * cell_hash(vec2(ridge, floor(v)));
+        let shade = plate * mix(1.0, 0.45, furrow) * (1.0 - 0.4 * crack);
+        return mix(colour, colour * shade, near);
+    }
+    // Lenticels: rows a fifth of a metre apart, each at its own height in its row and its own thickness.
+    let rows = up * 5.5;
+    let row = floor(rows);
+    let in_row = fract(rows);
+    let seed = cell_hash(vec2(row, 1.0));
+    let middle = 0.25 + 0.5 * cell_hash(vec2(row, 2.0));
+    let thick = 0.05 + 0.07 * seed;
+    let across = 1.0 - smoothstep(thick, thick + 0.05, abs(in_row - middle));
+    // Round the trunk a whole number of places for dashes, so the row meets itself where it closes.
+    let places = 5.0 + floor(seed * 4.0);
+    let along = around * places + cell_hash(vec2(row, 3.0));
+    let place = floor(along);
+    let h = cell_hash(vec2(place, row));
+    let start = 0.5 * cell_hash(vec2(row, place + 7.0));
+    let dash = across * step(0.3, h) * step(start, fract(along)) * step(fract(along), start + 0.15 + 0.45 * h);
+    // Scars: a few cells up the trunk hold one, a dark brow drooping either side of a middle point.
+    let scar_cell = vec2(floor(around * 3.0), floor(up * 0.9));
+    let scar_at = fract(vec2(around * 3.0, up * 0.9)) - 0.5;
+    let brow = abs(scar_at.y + 0.18 - 0.45 * abs(scar_at.x) * 2.0 + 0.35 * scar_at.x * scar_at.x * 4.0);
+    let scar = step(0.72, cell_hash(scar_cell + vec2(5.0, 9.0))) * (1.0 - smoothstep(0.03, 0.06, brow)) * step(abs(scar_at.x), 0.42) * step(1.0, up);
+    // The foot: patches of dark bark, more of them lower, all of it at the ground.
+    let foot = 1.0 - smoothstep(0.4, 2.4, up + 0.35 * sin(around * 25.1327 + up * 3.0));
+    let broken = cell_hash(vec2(floor(around * 6.0), floor(up * 3.0 + 0.6 * sin(around * 12.5664))));
+    let dark_bark = step(1.0 - foot, broken * 0.8 + 0.1) * step(0.12, foot);
+    // In the dark bark, grey ridges between its deep fissures, running up.
+    let fissure = abs(fract(around * 14.0 + 0.2 * sin(up * 4.1 + around * 31.4159)) - 0.5) * 2.0;
+    let foot_colour = mix(vec3(0.03, 0.028, 0.025), vec3(0.16, 0.15, 0.13), smoothstep(0.55, 0.8, fissure));
+    // Faint bands where the bark peels: some a touch warmer, some greyer.
+    let band = cell_hash(vec2(floor(up * 2.2 + 0.3 * sin(around * 6.2832)), 4.0));
+    var white = colour * vec3(0.94 + 0.08 * band, 0.94 + 0.06 * band, 0.92 + 0.04 * band);
+    white = mix(white, vec3(0.04, 0.035, 0.03), max(dash, scar));
+    return mix(colour, mix(white, foot_colour, dark_bark), near);
+}
+
+// A tree: its trunk in its bark, and its light the sun's by how it faces it, with no shadow of the ground's things or the clouds
+// on it, as the browser's trees take none. A crown's own far side is dark by the ramp already.
+@fragment
+fn tree_fs(in: Lit) -> @location(0) vec4<f32> {
+    var paint = in.paint;
+    if in.wear.z > 0.5 {
+        paint = bark(paint, in.wear.x, in.wear.y, in.wear.z, length(in.reach));
+    }
+    let n = normalize(in.normal);
+    let fill = mix(frame.ground_fill.rgb, frame.sky_fill.rgb, n.y * 0.5 + 0.5);
+    let lamps = lamplight(in.reach + frame.eye[0].xyz, n);
+    let surface = paint * (frame.light.rgb * ramp(dot(n, frame.towards.xyz)) + fill + lamps);
+    let haze = 1.0 - exp(-length(in.reach) * frame.tint.w);
+    return vec4(tone(mix(surface, in.horizon, haze)), 1.0);
 }
 
 @vertex
@@ -1355,7 +1684,7 @@ fn water_fs(in: Wet) -> @location(0) vec4<f32> {
     let n = normalize(vec3(-slope.x, 1.0, -slope.y));
     let facing = abs(dot(n, ray));
     let bounced = reflect(ray, n);
-    let mirrored = sky(normalize(vec3(bounced.x, abs(bounced.y) + 0.02, bounced.z)));
+    let mirrored = clouded_sky(normalize(vec3(bounced.x, abs(bounced.y) + 0.02, bounced.z)));
     // How much of the sky the surface mirrors at this angle (Schlick, for water's 2 % head on).
     let mirror = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
     // The sun off the waves: sparks where a wave throws it straight at the eye, in a wider sheen.
@@ -1483,19 +1812,22 @@ const MOON_RADIUS = 0.022;
 @fragment
 fn sky_fs(in: Sky) -> @location(0) vec4<f32> {
     let ray = normalize(in.ray);
-    var colour = sky(ray);
+    let cloud = clouds(ray);
+    var colour = sky(ray) * (1.0 - cloud.a) + cloud.rgb;
+    // What shows of the sun and the moon: nothing under water, nor behind a cloud.
+    let clear = (1.0 - frame.murk.w) * (1.0 - cloud.a);
     // The sun's disc, darker at its limb, and the glare close round it.
     let to_sun = dot(ray, frame.sun.xyz);
     if to_sun > 0.0 {
         let off = length(cross(ray, frame.sun.xyz)) / SUN_RADIUS;
         let limb = 1.0 - 0.45 * (1.0 - sqrt(max(1.0 - off * off, 0.0)));
         let glare = pow(to_sun, 3000.0) * 0.8 + pow(to_sun, 220.0) * 0.06;
-        colour += frame.disc.rgb * ((1.0 - smoothstep(0.85, 1.0, off)) * limb + glare / 24.0) * (1.0 - frame.murk.w);
+        colour += frame.disc.rgb * ((1.0 - smoothstep(0.85, 1.0, off)) * limb + glare / 24.0) * clear;
     }
     // The moon, a plain disc.
     if dot(ray, frame.moon.xyz) > 0.0 {
         let off = length(cross(ray, frame.moon.xyz)) / MOON_RADIUS;
-        colour += vec3(0.92, 0.94, 1.0) * (frame.moon.w * (1.0 - smoothstep(0.9, 1.0, off)) * (1.0 - frame.murk.w));
+        colour += vec3(0.92, 0.94, 1.0) * (frame.moon.w * (1.0 - smoothstep(0.9, 1.0, off)) * clear);
     }
     return vec4(tone(colour), 1.0);
 }
@@ -2083,4 +2415,395 @@ fn scar_look(first: u32, count: u32, grime: f32, p: vec3<f32>, n: vec3<f32>, up:
     look.soot = max(look.soot, grime * smoothstep(0.35, 0.8, lo) * 0.6);
     look.bare = max(look.bare, grime * step(0.86, hi) * 0.6);
     return look;
+}
+
+// The clouds' own work, before the frame's passes (`Engine::record`): the cloud field worked out from
+// the cloud map in four steps, one a frame, and the clouds traced into the panorama a strip a frame.
+// It is the browser's (`passes/sky.ts` and `materials/sky.wgsl.ts`), where every pixel of sky traces
+// its own ray.
+
+// Texels a side of the cloud map's top level.
+const CLOUD_MAP_SIZE = 256.0;
+// Metres above the world's zero at which the thin, streaked cirrus lies, and the metres its streaks
+// span before they repeat.
+const CIRRUS_HEIGHT = 8000.0;
+const CIRRUS_TILE = 12000.0;
+// The most steps a ray takes through the cloud layer, each as far as the field says the nearest cloud is.
+const CLOUD_STEPS = 10u;
+// Twice the cloud layer's height over the radius of the world it curves round: a world much smaller
+// than the Earth, so the clouds bow down to the horizon some 40 km out.
+const CLOUD_CURVE = 0.0045;
+// The clouds' brightness past which their glare is held back, and how far above it they may still rise.
+const CLOUD_KNEE = 1.0;
+const CLOUD_ROOM = 0.45;
+const LUMA = vec3<f32>(0.2126, 0.7152, 0.0722);
+// The least a cloud is thick, metres: a wisp outside the smoothed cover still has a body.
+const CLOUD_WISP = 40.0;
+// Seconds over which the clouds' shapes come round to where they began (`clouds::CYCLE`).
+const CLOUD_CYCLE = 3600.0;
+// How far the slow noise warps the broad cover, a share of the tile; how far it lifts or sinks the
+// cover, on its 0 to 1 scale, so clouds form and melt; and how far the fine detail does, which frays
+// their edges.
+const CLOUD_WARP = 0.035;
+const CLOUD_LIFE = 0.3;
+const CLOUD_FINE = 0.14;
+// The share of the sky the field's clouds cover is the cover raised to this: the domes' sides, seen
+// toward the horizon, fill in more of the sky than the cover alone.
+const CLOUD_SHARE = 1.4;
+// The taps either side of a texel that the density is smoothed over, and the texels between them:
+// a square some 280 m across.
+const SMOOTH_TAPS = 3;
+const SMOOTH_STRIDE = 4;
+// The texels either side a slope of the field is taken over, and the farthest distance kept, metres.
+const SLOPE_SPAN = 6;
+const CLOUD_FAR = 900.0;
+
+// An offset going round a circle of `radius` (a share of the tile) `turns` whole times a cycle, from `phase`.
+fn swirl(turns: f32, phase: f32, radius: f32) -> vec2<f32> {
+    let a = 2.0 * PI * turns * frame.cloud_light.w / CLOUD_CYCLE + phase;
+    return vec2(cos(a), sin(a)) * radius;
+}
+
+fn cloud_slow(uv: vec2<f32>) -> f32 {
+    return textureSampleLevel(cloud_map, cloud_sampler, uv, 0.0).b;
+}
+
+// The cover's density over one tile at this moment: the broad cover warped by the slow noise, its
+// warp turning with the clock, and lifted or sunk where two copies of the slow noise turning against
+// each other agree, so clouds form, swell and melt away; the fine detail frays it.
+@compute @workgroup_size(8, 8)
+fn cloud_density_cs(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = textureDimensions(cloud_density);
+    if id.x >= size.x || id.y >= size.y {
+        return;
+    }
+    let uv = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(size);
+    let warp = vec2(cloud_slow(uv + swirl(2.0, 0.0, 0.21)), cloud_slow(uv + swirl(3.0, 1.7, 0.17) + vec2(0.5, 0.25))) - 0.5;
+    let broad = textureSampleLevel(cloud_map, cloud_sampler, uv + warp * CLOUD_WARP, 0.0).r;
+    let grow = cloud_slow(uv * 2.0 + swirl(3.0, 0.4, 0.3)) + cloud_slow(uv * 2.0 - swirl(2.0, 2.1, 0.3) + vec2(0.31, 0.17)) - 1.0;
+    // The fine detail, warped three times as hard as it is three times as fine.
+    let fine = textureSampleLevel(cloud_map, cloud_sampler, uv * 3.0 + vec2(0.37, 0.71) + warp * CLOUD_WARP * 3.0, 0.0).g;
+    textureStore(cloud_density, vec2<i32>(id.xy), vec4(broad + grow * CLOUD_LIFE + (fine - 0.5) * CLOUD_FINE, 0.0, 0.0, 1.0));
+}
+
+// `p` wrapped onto a grid `size` texels a side.
+fn wrapped(p: vec2<i32>, size: vec2<i32>) -> vec2<i32> {
+    return (p % size + size) % size;
+}
+
+// The density smoothed along x, and then that along z: together a square of taps, from which the
+// clouds' domes rise. The fine detail frays a cloud's outline, but a dome over it would stand in
+// spikes like a range of mountains.
+@compute @workgroup_size(8, 8)
+fn cloud_across_cs(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = vec2<i32>(textureDimensions(cloud_across));
+    if i32(id.x) >= size.x || i32(id.y) >= size.y {
+        return;
+    }
+    var sum = 0.0;
+    for (var i = -SMOOTH_TAPS; i <= SMOOTH_TAPS; i++) {
+        sum += textureLoad(cloud_density, wrapped(vec2<i32>(id.xy) + vec2(i * SMOOTH_STRIDE, 0), size)).r;
+    }
+    textureStore(cloud_across, vec2<i32>(id.xy), vec4(sum / f32(2 * SMOOTH_TAPS + 1), 0.0, 0.0, 1.0));
+}
+
+@compute @workgroup_size(8, 8)
+fn cloud_smooth_cs(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = vec2<i32>(textureDimensions(cloud_smooth));
+    if i32(id.x) >= size.x || i32(id.y) >= size.y {
+        return;
+    }
+    var sum = 0.0;
+    for (var i = -SMOOTH_TAPS; i <= SMOOTH_TAPS; i++) {
+        sum += textureLoad(cloud_across, wrapped(vec2<i32>(id.xy) + vec2(0, i * SMOOTH_STRIDE), size)).r;
+    }
+    textureStore(cloud_smooth, vec2<i32>(id.xy), vec4(sum / f32(2 * SMOOTH_TAPS + 1), 0.0, 0.0, 1.0));
+}
+
+// How far inside a cloud's edge a point is where the density is `n` and climbs by `slope` a metre,
+// metres: the density's height over the edge at the present cover, divided by its slope. For noise
+// evened out as the cover is, that reads true near an edge.
+fn cloud_inside(n: f32, slope: vec2<f32>) -> f32 {
+    return clamp((n - (1.0 - pow(frame.clouds.x, CLOUD_SHARE))) / max(length(slope), 1e-6), -CLOUD_FAR, CLOUD_FAR);
+}
+
+// The cloud field's top level, from the density and the density smoothed.
+@compute @workgroup_size(8, 8)
+fn cloud_shape_cs(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = vec2<i32>(textureDimensions(cloud_density));
+    let p = vec2<i32>(id.xy);
+    if p.x >= size.x || p.y >= size.y {
+        return;
+    }
+    let dx = vec2(SLOPE_SPAN, 0);
+    let dz = vec2(0, SLOPE_SPAN);
+    // Across twice the span, in metres.
+    let run = 2.0 * f32(SLOPE_SPAN) * CLOUD_TILE / f32(size.x);
+    let smooth_slope = vec2(
+        textureLoad(cloud_smooth, wrapped(p + dx, size)).r - textureLoad(cloud_smooth, wrapped(p - dx, size)).r,
+        textureLoad(cloud_smooth, wrapped(p + dz, size)).r - textureLoad(cloud_smooth, wrapped(p - dz, size)).r,
+    ) / run;
+    let slope = vec2(
+        textureLoad(cloud_density, wrapped(p + dx, size)).r - textureLoad(cloud_density, wrapped(p - dx, size)).r,
+        textureLoad(cloud_density, wrapped(p + dz, size)).r - textureLoad(cloud_density, wrapped(p - dz, size)).r,
+    ) / run;
+    let steep = length(smooth_slope);
+    var into = vec2(0.0);
+    if steep > 1e-7 {
+        into = smooth_slope / steep;
+    }
+    textureStore(cloud_shape, p, vec4(cloud_inside(textureLoad(cloud_smooth, p).r, smooth_slope), cloud_inside(textureLoad(cloud_density, p).r, slope), into));
+}
+
+// `c` with its brightest channel above `knee` eased toward at most `knee + room`, keeping its hue.
+fn soft_cap(c: vec3<f32>, knee: f32, room: f32) -> vec3<f32> {
+    let l = max(c.r, max(c.g, c.b));
+    if l <= knee {
+        return c;
+    }
+    return c * (knee + room * (1.0 - exp(-(l - knee) / room))) / l;
+}
+
+// How grey the cloud cover makes the whole sky, 0 to 1.
+fn overcast() -> f32 {
+    return smoothstep(0.5, 0.92, frame.clouds.x) * 0.95;
+}
+
+// The shape the clouds take at the present cover: towering fair-weather cumulus with crisp edges
+// under a light cover, broad stratocumulus as it fills, a flat soft overcast past it.
+struct CloudForm {
+    // How high the thickest cloud rises above the layer's flat base, metres.
+    height: f32,
+    // How far in from its edge a cloud reaches that height, metres: its dome's breadth.
+    reach: f32,
+    // How soft its edge is, metres.
+    soft: f32,
+}
+
+fn cloud_form() -> CloudForm {
+    let t = smoothstep(0.35, 0.85, frame.clouds.x);
+    return CloudForm(mix(600.0, 150.0, t), mix(750.0, 1500.0, t), cloud_soft());
+}
+
+// How high the cloud stands above the base, metres, `s` metres in from its edge: a dome a quarter of
+// an ellipse across, standing up steeply from its edge and rounding over on top, as a cumulus does.
+fn cloud_top(s: f32, form: CloudForm) -> f32 {
+    let x = 1.0 - clamp(s / form.reach, 0.0, 1.0);
+    return form.height * sqrt(1.0 - x * x);
+}
+
+// How far in from its edge the dome stands `y` metres above the base (`cloud_top` backwards), metres.
+fn cloud_inset(y: f32, form: CloudForm) -> f32 {
+    let k = min(y / form.height, 1.0);
+    return form.reach * (1.0 - sqrt(1.0 - k * k));
+}
+
+// How far across a point `y` metres above the base is from the surface of the cloud the field's `c`
+// describes, metres, negative outside: under the dome over the smoothed cover, and near the base
+// inside the detailed outline, which higher up gives way to the dome.
+fn cloud_gap(c: vec4<f32>, y: f32, form: CloudForm) -> f32 {
+    let dome = max(c.r - cloud_inset(y, form), (CLOUD_WISP - y) * 3.0);
+    return min(c.g + y * 2.0, dome);
+}
+
+// How much faster than the ray runs across the layer the gap to the surface can close as it climbs
+// at `rate` metres a metre from `y` metres up: the dome draws in toward its top.
+fn cloud_closing(y: f32, rate: f32, form: CloudForm) -> f32 {
+    let k = min(y / form.height, 0.97);
+    let inward = form.reach / form.height * k / sqrt(1.0 - k * k);
+    return 1.0 + rate * max(inward, 3.0);
+}
+
+// Where the clouds are seen from in the world, metres: the left eye's place.
+fn cloud_eye() -> vec3<f32> {
+    return frame.eye[0].xyz + frame.origin.xyz;
+}
+
+// How far along `dir` the eye meets the cloud layer, metres, bowed over a small world.
+fn cloud_distance(dir: vec3<f32>) -> f32 {
+    let h = max(CLOUD_HEIGHT - cloud_eye().y, 50.0);
+    let mu = max(dir.y, 0.0);
+    return 2.0 * h / (mu + sqrt(mu * mu + CLOUD_CURVE));
+}
+
+// Where along the cloud map `dir` meets the layer, in texels of its top level.
+fn cloud_texel(dir: vec3<f32>) -> vec2<f32> {
+    let xz = cloud_eye().xz + dir.xz * cloud_distance(dir);
+    return (xz + frame.clouds.yz) / CLOUD_TILE * CLOUD_MAP_SIZE;
+}
+
+// The cloud layer along `dir`, lit by the sun and the moon over the sky's glow: colour and cover.
+// `behind` is the sky it is drawn over, which the furthest clouds fade into; `lod` the cloud map's
+// mip level where the ray meets the layer.
+//
+// The field says how far in from its edge each point of the layer is, and a cloud rises from its
+// flat base in a dome over the smoothed distance, inside its detailed outline. From any point, then,
+// the field gives how far across the nearest cloud's surface lies (`cloud_gap`), and the ray is
+// traced through the layer by it: each step as far as that, so overhead it meets the base at once
+// and toward the horizon it finds the sides and tops of clouds further on.
+fn cloud_layer(dir: vec3<f32>, lod: f32, behind: vec3<f32>) -> vec4<f32> {
+    if dir.y <= 0.0 {
+        return vec4(0.0);
+    }
+    let form = cloud_form();
+    let eye = cloud_eye();
+    let t = cloud_distance(dir);
+    let base = eye.xz + dir.xz * t;
+    // A field texel is half a map texel.
+    let field_lod = lod + 1.0;
+    // How wide a texel of the panorama is up there, metres: an edge is softened over at least that.
+    let pixel = exp2(lod) * CLOUD_TILE / CLOUD_MAP_SIZE;
+    let soft = max(form.soft, pixel * 0.7);
+    // How many metres the ray climbs through the layer for each it runs across it. The layer bows
+    // away over a small world, so far off the ray climbs through it faster than its own slope says.
+    let h = max(CLOUD_HEIGHT - eye.y, 50.0);
+    let climb = max(dir.y + CLOUD_CURVE * t / (2.0 * h), 0.02);
+    let level = length(dir.xz);
+    var across = vec2(0.0);
+    if level > 1e-5 {
+        across = dir.xz / level;
+    }
+    let rate = climb / max(level, 1e-5);
+
+    var run = 0.0;
+    var best = -1e9;
+    var hit_run = 0.0;
+    var hit = vec4(0.0, -1e3, 0.0, 0.0);
+    for (var i = 0u; i < CLOUD_STEPS; i++) {
+        let y = run * rate;
+        if y > form.height {
+            break;
+        }
+        let c = cloud_at(base + across * run, field_lod);
+        let g = cloud_gap(c, y, form);
+        if g > best {
+            best = g;
+            hit_run = run;
+            hit = c;
+        }
+        if g > 0.0 {
+            break;
+        }
+        // On by the distance to the surface, a little short of it, as the surface draws in while the ray climbs.
+        run += max(-g * 0.8 / cloud_closing(y, rate, form), 15.0);
+    }
+    let alpha = smoothstep(-2.0 * soft, 0.0, best);
+    if alpha <= 0.002 {
+        return vec4(0.0);
+    }
+    let hit_y = hit_run * rate;
+
+    let s = max(hit.r, 0.0);
+    let top = max(cloud_top(s, form), CLOUD_WISP);
+    // Seen from under it, the flat base; from afar, the dome over it, rounding off toward the edge.
+    let under = 1.0 - smoothstep(0.0, form.height * 0.12, hit_y);
+    let into = hit.ba;
+    let x = 1.0 - clamp(s / form.reach, 0.0, 1.0);
+    let slope = clamp(form.height / form.reach * x / sqrt(max(1.0 - x * x, 1e-4)), 0.0, 6.0);
+    let dome = normalize(vec3(-into.x * slope, 1.0, -into.y * slope));
+    let normal = normalize(mix(dome, vec3(0.0, -1.0, 0.0), under));
+
+    let sun = frame.sun.xyz;
+    var sun_flat = vec2(0.0);
+    if dot(sun.xz, sun.xz) > 1e-6 {
+        sun_flat = normalize(sun.xz);
+    }
+    let sun_climb = sun.y / max(length(sun.xz), 0.05);
+    let at = base + across * hit_run;
+    // Light from above comes down through the cloud over the point; light from the side is cut off
+    // by the clouds standing between it and the sun.
+    let through = max(top - hit_y, 0.0) / max(sun.y, 0.15);
+    var blocked = 0.0;
+    for (var j = 1u; j <= 2u; j++) {
+        let d = f32(j) * f32(j) * 140.0;
+        let c = cloud_at(at + sun_flat * d, field_lod);
+        blocked += clamp((cloud_top(c.r, form) - hit_y - d * sun_climb) / form.height, 0.0, 1.0);
+    }
+    // How low the sun is: the glow of a sunset.
+    let low = 1.0 - smoothstep(0.04, 0.4, sun.y);
+    // A low sun shines in under the layer and lights the bases, the thin edges most, which glow.
+    let glow = low * under * mix(0.3, 0.95, exp(-max(hit.g, 0.0) / 250.0));
+    let reach = max(exp(-through / 700.0) * exp(-blocked * 1.2), glow);
+    // Light scattered on and on through the cloud keeps a thick one from going black.
+    let deep = exp(-through / 2500.0);
+    // Under an overcast the light is spread flat through the whole layer.
+    let facing = mix(mix(0.35 + 0.65 * max(dot(normal, sun), 0.0), 0.7, under), 0.65, overcast());
+    let nu = max(dot(dir, sun), 0.0);
+    // Light scattered forward through a thin edge: the silver lining toward the sun.
+    let edge = exp(-max(hit.g, 0.0) / 45.0);
+    let lining = 1.0 + edge * (1.8 * pow(nu, 12.0) + 0.6 * pow(nu, 3.0));
+    // A thin edge seen with the sun behind the eye scatters little back at it: the dark rim round a lit cloud.
+    let powder = 1.0 - 0.35 * edge * (1.0 - nu) * (1.0 - under);
+    let lit = (reach * facing + 0.4 * deep) * lining * powder;
+    // A little less saturated than the light itself: a red sun makes pink and orange clouds, not pure red ones.
+    let light = mix(vec3(dot(frame.cloud_light.rgb, LUMA)), frame.cloud_light.rgb, 0.82);
+    let sunlight = light * lit * (1.0 + 0.5 * low);
+    // The browser's light is this one times pi.
+    let moonlight = frame.light.rgb * PI * frame.moon.w * 0.35 * (reach * facing + 0.2);
+    // The sky lights the tops more than the bases, which see the darker ground.
+    let ambient = (air(vec3(0.0, 1.0, 0.0)) * 1.1 + frame.night.rgb * 1.5) * mix(0.62, 1.08, normal.y * 0.5 + 0.5);
+    var c = sunlight + moonlight + ambient;
+    // Overcast is a flat grey, darker where it is thick.
+    let thick = clamp(top / form.height, 0.0, 1.0);
+    c = mix(c, vec3(dot(c, LUMA)), overcast() * 0.9) * (1.0 - overcast() * (0.25 + 0.2 * thick));
+    // Bright edges round the sun are held back, so they glow without flooding the picture.
+    c = soft_cap(c, CLOUD_KNEE, CLOUD_ROOM);
+    // Far ones sink into the haze along the horizon.
+    let far = smoothstep(4000.0, 60000.0, t);
+    c = mix(c, behind, far * 0.8);
+    return vec4(c, alpha * mix(1.0, 0.55, far) * smoothstep(0.0, 0.04, dir.y));
+}
+
+// The thin cirrus high above the cloud layer along `dir`: colour and cover. Streaks drawn out along
+// the wind aloft, in patches, most in fair weather and gone under an overcast.
+fn cirrus_layer(dir: vec3<f32>, lod: f32, behind: vec3<f32>) -> vec4<f32> {
+    let amount = 1.0 - smoothstep(0.5, 0.85, frame.clouds.x);
+    if dir.y <= 0.0 || amount <= 0.0 {
+        return vec4(0.0);
+    }
+    let eye = cloud_eye();
+    let h = max(CIRRUS_HEIGHT - eye.y, 500.0);
+    let mu = dir.y;
+    let t = 2.0 * h / (mu + sqrt(mu * mu + CLOUD_CURVE * h / CLOUD_HEIGHT));
+    let p = eye.xz + dir.xz * t;
+    let wind = frame.cirrus.zw;
+    let q = vec2(dot(p, wind), dot(p, vec2(-wind.y, wind.x))) + frame.cirrus.xy;
+    // The cloud map's level here from the cumulus's: further off, and on a tile twice the size.
+    let level = clamp(lod + log2(t / max(cloud_distance(dir), 1.0)) - 1.0, 0.0, 7.0);
+    let streak = textureSampleLevel(cloud_map, cloud_sampler, q / CIRRUS_TILE, level).a;
+    let patches = textureSampleLevel(cloud_map, cloud_sampler, q / CIRRUS_TILE * 0.5 + vec2(0.13, 0.61), level + 1.0).b;
+    let a = smoothstep(0.52, 0.85, streak) * smoothstep(0.35, 0.7, patches) * amount * 0.55;
+    if a <= 0.002 {
+        return vec4(0.0);
+    }
+    let nu = max(dot(dir, frame.sun.xyz), 0.0);
+    let light = mix(vec3(dot(frame.cloud_light.rgb, LUMA)), frame.cloud_light.rgb, 0.9);
+    let ambient = air(vec3(0.0, 1.0, 0.0)) * 1.2 + frame.night.rgb * 1.5;
+    // Ice crystals: bright, and brighter still near the sun.
+    var c = light * (0.8 + 1.2 * pow(nu, 6.0)) + ambient + frame.light.rgb * PI * frame.moon.w * 0.3;
+    c = soft_cap(c, CLOUD_KNEE, CLOUD_ROOM);
+    let far = smoothstep(8000.0, 90000.0, t);
+    c = mix(c, behind, far * 0.85);
+    return vec4(c, a * (1.0 - far * 0.7) * smoothstep(0.0, 0.06, dir.y));
+}
+
+// A strip of the panorama: the cirrus and over it the cloud layer, along each texel's way.
+@compute @workgroup_size(8, 8)
+fn cloud_view_cs(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = textureDimensions(cloud_view);
+    let at = vec2(id.x, id.y + u32(frame.cloud_work.x));
+    if at.x >= size.x || at.y >= size.y {
+        return;
+    }
+    let texel_size = 1.0 / vec2<f32>(size);
+    let uv = (vec2<f32>(at) + 0.5) * texel_size;
+    let dir = panorama_ray(uv);
+    // The cloud map's mip level, from how many of its texels this texel spans up there.
+    let texel = cloud_texel(dir);
+    let span = max(length(cloud_texel(panorama_ray(uv + vec2(texel_size.x, 0.0))) - texel), length(cloud_texel(panorama_ray(uv + vec2(0.0, texel_size.y))) - texel));
+    let lod = clamp(log2(max(span, 1e-4)), 0.0, 7.0);
+    let behind = air(dir);
+    let cirrus = cirrus_layer(dir, lod, behind);
+    let cloud = cloud_layer(dir, lod, behind);
+    textureStore(cloud_view, vec2<i32>(at), vec4(cirrus.rgb * cirrus.a * (1.0 - cloud.a) + cloud.rgb * cloud.a, 1.0 - (1.0 - cirrus.a) * (1.0 - cloud.a)));
 }

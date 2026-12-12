@@ -3,6 +3,7 @@
 //! buildings, the trees, the water and the sky. Each pass's meshes are one indirect call; the CPU culls them and writes the list.
 
 use crate::arena::{Arena, Ranges, Slot, Vertex};
+use crate::clouds;
 use crate::hud::{ATLAS_LEVELS, MAX_MARKS, Mark, Panel};
 use crate::horizon;
 use crate::map;
@@ -12,6 +13,8 @@ use crate::light::{self, Light};
 use crate::maths::{self, Mat4};
 use crate::rig::{self, Affine};
 use crate::particles::{CAPACITY, Pool, Record};
+use crate::ruts::{self, Ruts};
+use crate::streaks::{self, Streaks};
 use crate::passes::{self, Blend, COLOUR_FORMAT, DEPTH_FORMAT, Pipeline, SHADOW_FORMAT};
 use anyhow::{Context, Result, bail, ensure};
 use ash::vk;
@@ -22,7 +25,7 @@ pub const IN_FLIGHT: usize = 2;
 const MAX_DRAWS: usize = 2048;
 /// The lists of draws a frame has: the terrain, the buildings, what is draped on the ground and the
 /// water an eye sees, what casts a shadow, and the groves of trees an eye sees and that cast one.
-const LISTS: usize = 14;
+const LISTS: usize = 15;
 const TERRAIN: usize = 0;
 const BUILDINGS: usize = 1;
 const RIBBONS: usize = 2;
@@ -38,6 +41,8 @@ const FIGURE_CASTERS: usize = 11;
 const STRUNG: usize = 12;
 /// The bodies seen through, laid over what is behind them: a vehicle's window panes.
 const PANES: usize = 13;
+/// The rocks an eye sees: drawn as the trees are, but shaded by what stands over them.
+const ROCKS: usize = 14;
 /// The bodies a frame draws at most.
 pub const MAX_BODIES: usize = 1024;
 /// The parts of figures (an outfit, a weapon in hand) a frame draws at most.
@@ -466,6 +471,9 @@ pub struct Scene {
     /// Whether the eyes are under the water's surface: the view then closes in to the water's murk,
     /// with no sky.
     pub under_water: bool,
+    /// How far into the server's clock the frame is, seconds: where the wind has carried the clouds
+    /// by then, and how far their shapes have boiled, the same for every player.
+    pub clock: f64,
 }
 
 /// What is laid over both eyes' views, after everything else: what the player is told of their own
@@ -552,6 +560,10 @@ struct FrameUniform {
     murk: [f32; 4],
     lamps: [[f32; 4]; 3 * crate::lamps::LAMPS],
     lamp_count: [f32; 4],
+    clouds: [f32; 4],
+    cloud_light: [f32; 4],
+    cirrus: [f32; 4],
+    cloud_work: [f32; 4],
 }
 
 /// Which of the world's map tiles the engine holds (`map::Map`): where the map's tiles are measured
@@ -574,17 +586,23 @@ enum Upload {
     Atlas,
     /// The far shadows (`horizon::Made`).
     Horizon,
+    /// The cloud map (`clouds::map`).
+    Clouds,
 }
 
 /// How many things `Engine::hidden` can leave out or plain: five kinds, three looks, the far shadows,
-/// the lamps and the panes seen through.
-pub const HIDDEN: usize = 11;
+/// the lamps, the panes seen through, the clouds and their shadows.
+pub const HIDDEN: usize = 13;
 /// Which of `Engine::hidden` leaves out the far shadows.
 pub const NO_FAR: usize = 8;
 /// Which of `Engine::hidden` leaves out the lamps' light.
 pub const NO_LAMPS: usize = 9;
 /// Which of `Engine::hidden` draws the panes seen through as solid, as they were before.
 pub const SOLID_PANES: usize = 10;
+/// Which of `Engine::hidden` leaves out the clouds and all their work, and which only their shadows
+/// on the ground.
+pub const NO_CLOUDS: usize = 11;
+pub const NO_CLOUD_SHADE: usize = 12;
 
 /// What one frame in flight owns.
 struct FrameSlot {
@@ -613,6 +631,10 @@ struct FrameSlot {
     scars: Buffer,
     /// The lines of the panels this frame draws (`marks` in `world.wgsl`).
     marks: Buffer,
+    /// The marks on the ground this frame draws (`ruts` in `world.wgsl`).
+    ruts: Buffer,
+    /// The tracers this frame draws (`streaks` in `world.wgsl`).
+    streaks: Buffer,
     /// Whether its timestamps have been written and can be read back.
     timed: bool,
     /// Staging buffers its uploads read, freed when the GPU is done with it.
@@ -662,6 +684,10 @@ pub struct Stats {
     pub particles: u32,
     /// The lines of panels drawn.
     pub marks: u32,
+    /// The quads of tyre marks drawn.
+    pub ruts: u32,
+    /// The tracers drawn.
+    pub streaks: u32,
 }
 
 /// The engine.
@@ -684,8 +710,19 @@ pub struct Engine {
     hud: vk::Pipeline,
     /// The marks the frame being made draws, kept between frames.
     hud_marks: Vec<Mark>,
+    rut_pipeline: vk::Pipeline,
+    /// The marks tyres and tracks leave on the ground: mark them here, and tell it how time passes.
+    pub ruts: Ruts,
+    /// The quads of them the frame being made draws, kept between frames.
+    rut_records: Vec<ruts::Record>,
+    streak_pipeline: vk::Pipeline,
+    /// The light behind the rounds in the air: add each one's every frame.
+    pub streaks: Streaks,
+    /// Those the frame being made draws, kept between frames.
+    streak_records: Vec<streaks::Record>,
     caster: vk::Pipeline,
     trees: vk::Pipeline,
+    rocks: vk::Pipeline,
     tree_caster: vk::Pipeline,
     bodies: vk::Pipeline,
     /// The bodies seen through (`Finish::clear`), with the same shaders laid over what is behind.
@@ -747,6 +784,8 @@ pub struct Engine {
     day: Image,
     day_sampler: vk::Sampler,
     day_staging: Option<Buffer>,
+    /// The clouds' map, field and panorama, and the compute work that makes them.
+    clouds: clouds::Gear,
     commands: vk::CommandPool,
     queries: vk::QueryPool,
     frames: Vec<FrameSlot>,
@@ -762,6 +801,11 @@ pub struct Engine {
     /// asphalt and worn paths, and the strokes of grass. The ninth leaves out the far shadows
     /// (`NO_FAR`), as there were none.
     pub hidden: [bool; HIDDEN],
+    /// The part of the eyes' image each eye is drawn into, when both are drawn with one field of
+    /// view in a wider image and each sees only its own part of it; none when each eye has the whole
+    /// image. The device must then have `VK_QCOM_multiview_per_view_render_areas` on, by which the
+    /// headset's GPU leaves each eye's unseen tiles undrawn.
+    pub view_areas: Option<[vk::Rect2D; 2]>,
 }
 
 impl Engine {
@@ -777,7 +821,8 @@ impl Engine {
             let eyes_pass = passes::eyes_pass(d, config.samples, config.foveated)?;
             let shadow_pass = passes::shadow_pass(d)?;
 
-            let stages = vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT;
+            // The clouds' compute work reads the frame's set too.
+            let stages = vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT | vk::ShaderStageFlags::COMPUTE;
             let binding = |binding: u32, ty: vk::DescriptorType| vk::DescriptorSetLayoutBinding::default().binding(binding).descriptor_type(ty).descriptor_count(1).stage_flags(stages);
             let set_layout = d.create_descriptor_set_layout(
                 &vk::DescriptorSetLayoutCreateInfo::default().bindings(&[
@@ -800,6 +845,11 @@ impl Engine {
                     binding(16, vk::DescriptorType::SAMPLED_IMAGE),
                     binding(17, vk::DescriptorType::SAMPLED_IMAGE),
                     binding(18, vk::DescriptorType::SAMPLED_IMAGE),
+                    binding(19, vk::DescriptorType::SAMPLED_IMAGE),
+                    binding(20, vk::DescriptorType::SAMPLER),
+                    binding(21, vk::DescriptorType::SAMPLED_IMAGE),
+                    binding(22, vk::DescriptorType::STORAGE_BUFFER),
+                    binding(23, vk::DescriptorType::STORAGE_BUFFER),
                 ]),
                 None,
             )?;
@@ -821,8 +871,15 @@ impl Engine {
             // The panels' lines make their own corners and are hidden by what is in front of them,
             // but hide nothing: they are drawn last but for the overlay, in the order they are given.
             let hud = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("hud_vs"), shader!("hud_fs")) }.make(d)?;
-            let trees = lit(shader!("tree_vs"), shader!("building_fs")).make(d)?;
+            // The ruts make their own corners and lie on the ground, which hides them from below
+            // and from behind, and hide nothing themselves.
+            let ruts = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("rut_vs"), shader!("rut_fs")) }.make(d)?;
+            let trees = lit(shader!("tree_vs"), shader!("tree_fs")).make(d)?;
+            // A rock is placed as a tree is, and takes shadows as a building does.
+            let rocks = lit(shader!("tree_vs"), shader!("building_fs")).make(d)?;
             // The particles make their own corners, face the eye whichever side that is, and hide nothing.
+            // A tracer makes its own corners, faces the eye and adds its light.
+            let streak_pipeline = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("streak_vs"), shader!("streak_fs")) }.make(d)?;
             let particles = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("particle_vs"), shader!("particle_fs")) }.make(d)?;
             let particle_buffer = gpu.buffer((CAPACITY * size_of::<Record>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
             let casting = Pipeline {
@@ -849,8 +906,8 @@ impl Engine {
             let figure_caster = Pipeline { vertex: shader!("figure_shadow_vs"), skinned: true, ..casting }.make(d)?;
             let figure_vertices = gpu.buffer((FIGURE_VERTICES * size_of::<FigureVertex>()) as u64, vk::BufferUsageFlags::VERTEX_BUFFER)?;
             let figure_indices = gpu.buffer((FIGURE_INDICES * 4) as u64, vk::BufferUsageFlags::INDEX_BUFFER)?;
-            // A tree casts by the side of it away from the sun, so the side towards it, which is not
-            // the same shape at every level, never shades itself.
+            // A tree casts by the side of it away from the sun: its shape is closed, so its shadow
+            // on the ground is the same by either side.
             let tree_caster = Pipeline { vertex: shader!("tree_shadow_vs"), cull: vk::CullModeFlags::FRONT, ..casting }.make(d)?;
 
             let mut arena = Arena::new(&gpu, config.vertices, config.indices)?;
@@ -991,14 +1048,17 @@ impl Engine {
 
             let n = IN_FLIGHT as u32;
             let pool = d.create_descriptor_pool(
-                &vk::DescriptorPoolCreateInfo::default().max_sets(n).pool_sizes(&[
+                // A set a frame in flight, and the one the clouds' compute work has to itself.
+                &vk::DescriptorPoolCreateInfo::default().max_sets(n + 1).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 9 * n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 6 * n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 3 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 11 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 8 * n + 1 },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 4 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_IMAGE, descriptor_count: 5 },
                 ]),
                 None,
             )?;
+            let (clouds, cloud_staging) = clouds::Gear::new(&gpu, set_layout, pool)?;
             let commands = d.create_command_pool(
                 &vk::CommandPoolCreateInfo::default().queue_family_index(gpu.queue_family).flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER | vk::CommandPoolCreateFlags::TRANSIENT),
                 None,
@@ -1018,6 +1078,8 @@ impl Engine {
                 let puffs = gpu.buffer((CAPACITY * 4) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let scars = gpu.buffer((MAX_SCARS * size_of::<Scar>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let marks = gpu.buffer((MAX_MARKS * size_of::<Mark>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let ruts = gpu.buffer((ruts::CAPACITY * size_of::<ruts::Record>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let streaks = gpu.buffer((streaks::CAPACITY * size_of::<streaks::Record>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let whole = |buffer: &Buffer| [vk::DescriptorBufferInfo { buffer: buffer.buffer, offset: 0, range: vk::WHOLE_SIZE }];
                 let image = |view: vk::ImageView, layout: vk::ImageLayout| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: layout }];
                 let sampler = |sampler: vk::Sampler| [vk::DescriptorImageInfo { sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
@@ -1043,11 +1105,16 @@ impl Engine {
                         write(16, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(atlas.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
                         write(17, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(map_tiles.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
                         write(18, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(horizon.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
+                        write(19, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(clouds.field.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
+                        write(20, vk::DescriptorType::SAMPLER).image_info(&sampler(clouds.sampler)),
+                        write(21, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(clouds.panorama.view, vk::ImageLayout::GENERAL)),
+                        write(22, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&ruts)),
+                        write(23, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&streaks)),
                     ],
                     &[],
                 );
                 let fence = d.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)?;
-                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, order, bodies: placed, joints, puffs, scars, marks, timed: false, spent: Vec::new() });
+                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, order, bodies: placed, joints, puffs, scars, marks, ruts, streaks, timed: false, spent: Vec::new() });
             }
 
             Ok(Self {
@@ -1068,8 +1135,15 @@ impl Engine {
                 overlay,
                 hud,
                 hud_marks: Vec::new(),
+                rut_pipeline: ruts,
+                ruts: Ruts::default(),
+                rut_records: Vec::new(),
+                streak_pipeline,
+                streaks: Streaks::default(),
+                streak_records: Vec::new(),
                 caster,
                 trees,
+                rocks,
                 tree_caster,
                 bodies,
                 panes,
@@ -1103,13 +1177,14 @@ impl Engine {
                 map: None,
                 images_ready: false,
                 ground_free: (0..GROUND_LAYERS).rev().collect(),
-                uploads: vec![(Upload::Atlas, atlas_staging)],
+                uploads: vec![(Upload::Atlas, atlas_staging), (Upload::Clouds, cloud_staging)],
                 shadow,
                 shadow_frame,
                 shadow_sampler,
                 day,
                 day_sampler,
                 day_staging: Some(day_staging),
+                clouds,
                 commands,
                 queries,
                 frames,
@@ -1119,6 +1194,7 @@ impl Engine {
                 vacant: Vec::new(),
                 stats: Stats::default(),
                 hidden: [false; HIDDEN],
+                view_areas: None,
             })
         }
     }
@@ -1451,6 +1527,18 @@ impl Engine {
         unsafe { std::ptr::copy_nonoverlapping(self.hud_marks.as_ptr(), self.frames[self.slot].marks.mapped.cast::<Mark>(), self.hud_marks.len()) };
         let marks = self.hud_marks.len() as u32;
         self.stats.marks = marks;
+        self.ruts.written(scene.origin, head, &mut self.rut_records);
+        // SAFETY: the slot's buffer holds `ruts::CAPACITY`, which the ruts keep no more than, and the
+        // GPU is done with it.
+        unsafe { std::ptr::copy_nonoverlapping(self.rut_records.as_ptr(), self.frames[self.slot].ruts.mapped.cast::<ruts::Record>(), self.rut_records.len()) };
+        let ruts = self.rut_records.len() as u32;
+        self.stats.ruts = ruts;
+        self.streaks.written(scene.origin, &mut self.streak_records);
+        // SAFETY: the slot's buffer holds `streaks::CAPACITY`, which a frame's streaks are no more
+        // than, and the GPU is done with it.
+        unsafe { std::ptr::copy_nonoverlapping(self.streak_records.as_ptr(), self.frames[self.slot].streaks.mapped.cast::<streaks::Record>(), self.streak_records.len()) };
+        let streaks = self.streak_records.len() as u32;
+        self.stats.streaks = streaks;
         let slot = &mut self.frames[self.slot];
         let d = &self.gpu.device;
         let first = STAMPS * self.slot as u32;
@@ -1479,8 +1567,9 @@ impl Engine {
                     .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                     .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             };
-            let reads = vk::PipelineStageFlags::FRAGMENT_SHADER;
+            let reads = vk::PipelineStageFlags::FRAGMENT_SHADER | vk::PipelineStageFlags::COMPUTE_SHADER;
             if !self.images_ready {
+                self.clouds.start(d, command);
                 let fresh = |image: vk::Image, count: u32| moved(image, layers(0, count), vk::ImageLayout::UNDEFINED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
                 d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, reads, vk::DependencyFlags::empty(), &[], &[], &[fresh(self.ground.image, GROUND_LAYERS), fresh(self.map_tiles.image, map::LAYERS), fresh(self.atlas.image, 1), fresh(self.horizon.image, 1)]);
                 self.images_ready = true;
@@ -1514,6 +1603,7 @@ impl Engine {
                     Upload::Map(layer) => (self.map_tiles.image, layer, mip_sizes(map::TILE_PX).into_iter().map(|side| (side, side)).collect()),
                     Upload::Atlas => (self.atlas.image, 0, (0..ATLAS_LEVELS).map(|level| (atlas.width >> level, atlas.height >> level)).collect()),
                     Upload::Horizon => (self.horizon.image, 0, vec![(horizon::SIDE, horizon::SIDE)]),
+                    Upload::Clouds => (self.clouds.map_image(), 0, mip_sizes(clouds::MAP_SIZE).into_iter().map(|side| (side, side)).collect()),
                 };
                 d.cmd_pipeline_barrier(command, reads, vk::PipelineStageFlags::TRANSFER, vk::DependencyFlags::empty(), &[], &[], &[moved(image, layers(layer, 1), vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::ImageLayout::TRANSFER_DST_OPTIMAL)]);
                 let mut offset = 0;
@@ -1532,6 +1622,14 @@ impl Engine {
                 d.cmd_copy_buffer_to_image(command, staging.buffer, image, vk::ImageLayout::TRANSFER_DST_OPTIMAL, &regions);
                 d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TRANSFER, reads, vk::DependencyFlags::empty(), &[], &[], &[moved(image, layers(layer, 1), vk::ImageLayout::TRANSFER_DST_OPTIMAL, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]);
                 slot.spent.push(staging);
+            }
+
+            // The clouds' share of work for this frame, or none of it and all of it again when they
+            // are next drawn.
+            if uniform.clouds[0] > 0.0 {
+                self.clouds.work(d, command, slot.set, self.frame);
+            } else {
+                self.clouds.forget();
             }
 
             let stride = COMMAND as u32;
@@ -1575,7 +1673,14 @@ impl Engine {
             // Both eyes. The colour's clear is never seen: the sky covers what nothing else does.
             let area = vk::Rect2D { offset: vk::Offset2D::default(), extent: target.extent };
             let clear = [vk::ClearValue { color: vk::ClearColorValue { float32: [0.0, 0.0, 0.0, 1.0] } }, vk::ClearValue { depth_stencil: vk::ClearDepthStencilValue { depth: 0.0, stencil: 0 } }];
-            d.cmd_begin_render_pass(command, &vk::RenderPassBeginInfo::default().render_pass(self.eyes_pass).framebuffer(framebuffer).render_area(area).clear_values(&clear), vk::SubpassContents::INLINE);
+            // Each eye's own part of the image, where they share a field of view.
+            let view_areas = self.view_areas.unwrap_or([area; 2]);
+            let mut per_view = vk::MultiviewPerViewRenderAreasRenderPassBeginInfoQCOM::default().per_view_render_areas(&view_areas);
+            let mut begin = vk::RenderPassBeginInfo::default().render_pass(self.eyes_pass).framebuffer(framebuffer).render_area(area).clear_values(&clear);
+            if self.view_areas.is_some() {
+                begin = begin.push_next(&mut per_view);
+            }
+            d.cmd_begin_render_pass(command, &begin, vk::SubpassContents::INLINE);
             d.cmd_set_viewport(command, 0, &viewport(target.extent.width, target.extent.height));
             d.cmd_set_scissor(command, 0, &[area]);
             // The figures first of all, from their own buffers: they are near, and small.
@@ -1583,12 +1688,17 @@ impl Engine {
             bind();
             // The buildings first: they hide the ground behind them. The water last, over the sky too:
             // it is seen through.
-            let lists = [(BODIES, self.bodies), (BUILDINGS, self.buildings), (TREES, self.trees), (TERRAIN, self.terrain), (RIBBONS, self.ribbons)];
+            let lists = [(BODIES, self.bodies), (BUILDINGS, self.buildings), (TREES, self.trees), (ROCKS, self.rocks), (TERRAIN, self.terrain), (RIBBONS, self.ribbons)];
             for (which, pipeline) in lists {
                 if counts[which] > 0 {
                     d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
                     d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
                 }
+            }
+            // The marks on the ground, over it and its roads, each two triangles it makes itself.
+            if ruts > 0 {
+                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.rut_pipeline);
+                d.cmd_draw(command, 6, ruts, 0, 0);
             }
             d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.sky);
             d.cmd_draw(command, 3, 1, 0, 0);
@@ -1602,6 +1712,11 @@ impl Engine {
             if puffs > 0 {
                 d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.particle_pipeline);
                 d.cmd_draw(command, 18, puffs, 0, 0);
+            }
+            // The tracers' light over the smoke, each two triangles it makes itself.
+            if streaks > 0 {
+                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.streak_pipeline);
+                d.cmd_draw(command, 6, streaks, 0, 0);
             }
             // The panels, each line a box of two triangles it makes itself.
             if marks > 0 {
@@ -1705,6 +1820,13 @@ impl Engine {
         }
         if let Some((centre, floor)) = self.horizon_at.filter(|_| !self.hidden[NO_FAR]) {
             uniform.horizon = [(centre[0] - scene.origin[0]) as f32, (centre[1] - scene.origin[2]) as f32, horizon::SPAN as f32, (floor - scene.origin[1]) as f32];
+        }
+        if !self.hidden[NO_CLOUDS] {
+            let drift = clouds::drift(scene.clock);
+            uniform.clouds = [clouds::COVER, drift.cumulus[0], drift.cumulus[1], if self.hidden[NO_CLOUD_SHADE] { 0.0 } else { light.shade }];
+            uniform.cloud_light = wide(light.cloud, drift.clock);
+            uniform.cirrus = [drift.cirrus[0], drift.cirrus[1], drift.wind[0], drift.wind[1]];
+            uniform.cloud_work = [self.clouds.first_row(self.frame) as f32, 0.0, 0.0, 0.0];
         }
         if !self.hidden[NO_LAMPS] {
             let planes = [maths::planes(&uniform.view_proj[0]), maths::planes(&uniform.view_proj[1])];
@@ -1813,7 +1935,7 @@ impl Engine {
         // most and casts once at most.
         let order = unsafe { std::slice::from_raw_parts_mut(slot.order.mapped.cast::<u32>(), MAX_TREES as usize * 2) };
         let mut ordered = 0usize;
-        let draws = eyed.iter().enumerate().map(|(at, groves)| (TREES, at / trees::SHAPES, at % trees::SHAPES, groves)).chain(casting.iter().enumerate().map(|(kind, groves)| (TREE_CASTERS, trees::LEVELS - 1, kind, groves)));
+        let draws = eyed.iter().enumerate().map(|(at, groves)| (if trees::is_rock(at % trees::SHAPES) { ROCKS } else { TREES }, at / trees::SHAPES, at % trees::SHAPES, groves)).chain(casting.iter().enumerate().map(|(kind, groves)| (TREE_CASTERS, trees::LEVELS - 1, kind, groves)));
         for (list, level, kind, groves) in draws {
             let Some(shapes) = self.tree_shapes[kind].filter(|_| !groves.is_empty()) else { continue };
             let first = ordered;
@@ -1826,7 +1948,7 @@ impl Engine {
             let (shape, trees) = (shapes[level], (ordered - first) as u32);
             commands[list * MAX_DRAWS + counts[list] as usize] = [shape.index_count, trees, shape.first_index, shape.base_vertex, first as u32];
             counts[list] += 1;
-            if list == TREES {
+            if list != TREE_CASTERS {
                 stats.draws += 1;
                 stats.triangles += shape.index_count / 3 * trees;
                 stats.of[4] += shape.index_count / 3 * trees;
@@ -1971,7 +2093,7 @@ impl Engine {
             for slot in self.frames.drain(..) {
                 self.gpu.free_buffer(slot.order);
                 d.destroy_fence(slot.fence, None);
-                for buffer in [slot.uniform, slot.draws, slot.indirect, slot.bodies, slot.joints, slot.puffs, slot.scars, slot.marks].into_iter().chain(slot.spent) {
+                for buffer in [slot.uniform, slot.draws, slot.indirect, slot.bodies, slot.joints, slot.puffs, slot.scars, slot.marks, slot.ruts, slot.streaks].into_iter().chain(slot.spent) {
                     self.gpu.free_buffer(buffer);
                 }
             }
@@ -1981,7 +2103,7 @@ impl Engine {
             d.destroy_query_pool(self.queries, None);
             d.destroy_command_pool(self.commands, None);
             d.destroy_descriptor_pool(self.pool, None);
-            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.strung, self.sky, self.overlay, self.hud, self.caster, self.trees, self.tree_caster, self.bodies, self.panes, self.body_caster, self.figures, self.figure_caster, self.particle_pipeline] {
+            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.strung, self.sky, self.overlay, self.hud, self.caster, self.trees, self.rocks, self.tree_caster, self.bodies, self.panes, self.body_caster, self.figures, self.figure_caster, self.particle_pipeline, self.rut_pipeline, self.streak_pipeline] {
                 d.destroy_pipeline(pipeline, None);
             }
             d.destroy_pipeline_layout(self.layout, None);
@@ -1992,6 +2114,7 @@ impl Engine {
             d.destroy_sampler(self.shadow_sampler, None);
             d.destroy_sampler(self.ground_sampler, None);
             d.destroy_sampler(self.day_sampler, None);
+            self.clouds.destroy(&self.gpu);
             d.destroy_render_pass(self.eyes_pass, None);
             d.destroy_render_pass(self.shadow_pass, None);
             self.gpu.free_image(self.ground);
@@ -2108,7 +2231,7 @@ mod tests {
 
     fn scene(origin: [f64; 3]) -> Scene {
         let eye = Eye { position: [0.0, 1.6, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], left: -1.0, right: 1.0, up: 1.0, down: -1.0 };
-        Scene { origin, eyes: [eye; 2], light: Light::noon(), waves: 0.0, overlay: Overlay::default(), under_water: false }
+        Scene { origin, eyes: [eye; 2], light: Light::noon(), waves: 0.0, overlay: Overlay::default(), under_water: false, clock: 0.0 }
     }
 
     #[test]

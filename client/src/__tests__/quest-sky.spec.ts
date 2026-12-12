@@ -20,9 +20,12 @@ const STEPS = 96
 const COLUMNS = 16
 const ROWS = 16
 /** Numbers in one step's row of the table (`Light::at` in `light/mod.rs` reads them in this order). */
-const FIELDS = 29
+const FIELDS = 32
 /** How bright the sun's disc is against its light on the ground (`SUN_DISC` in `daynight.ts`). */
 const SUN_DISC = 24
+/** The clouds' height, km, and how bright sunlight on one is against the sky's tint (`CLOUD_HEIGHT` and `CLOUD_SUNLIGHT` in the engine). */
+const CLOUD_KM = 1.8
+const CLOUD_SUNLIGHT = 0.12
 
 const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b
 const smoothstep = (a: number, b: number, x: number) => {
@@ -45,6 +48,10 @@ function lightAt(phase: number, palette: Palette): number[] {
   const adaptation = new Adaptation()
   const exposure = Math.min(adaptation.max, Math.max(1, luma(sky.tint.r, sky.tint.g, sky.tint.b) ** -adaptation.strength))
   const night = 0.7 * sky.night
+  // The sunlight on a white cloud, as the engine's `writeSky` has it: what the air lets through to the
+  // clouds' height, as bright as the tint, whose balance of colours is the sky's alone.
+  const tint = balance.map((c) => c * sky.skyGain)
+  const cloud = transmittance(up, [0, 0, 0], CLOUD_KM).map((c) => c * luma(tint[0]!, tint[1]!, tint[2]!) * CLOUD_SUNLIGHT)
   return [
     ...sky.lightDir,
     sky.lightColor.r * sun, sky.lightColor.g * sun, sky.lightColor.b * sun,
@@ -57,6 +64,7 @@ function lightAt(phase: number, palette: Palette): number[] {
     ...sky.moonDir,
     sky.moon,
     exposure,
+    ...cloud,
   ]
 }
 

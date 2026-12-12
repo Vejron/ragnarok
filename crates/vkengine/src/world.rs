@@ -1549,7 +1549,7 @@ pub struct Streamer {
 pub struct Heard {
     /// Trees struck, splitting and landing.
     pub trees: Vec<falling::Noise>,
-    /// Pieces of buildings landing.
+    /// Pieces of buildings landing, or going into the water.
     pub landed: Vec<crate::debris::Landed>,
     /// Window panes breaking: where, metres in the world, and how many at once.
     pub glass: Vec<([f64; 3], usize)>,
@@ -1625,16 +1625,17 @@ impl Streamer {
     /// What is breaking goes on, `seconds` later, seen from `eye` (metres in the world): falling trees
     /// come further down, and one that has landed is drawn lying in its tile's grove from then on;
     /// pieces of buildings fly, land and sink, and the heaps of what fell show once it has landed.
-    /// Returns what is heard of it.
+    /// Returns what is heard of it. The pieces come down on the ground and into the water
+    /// `lookups` say is where they fall.
     ///
     /// # Errors
     ///
     /// Fails when the engine has no room for a tree.
-    pub fn advance(&mut self, engine: &mut Engine, seconds: f32, eye: [f64; 3]) -> Result<Heard> {
+    pub fn advance(&mut self, engine: &mut Engine, seconds: f32, eye: [f64; 3], lookups: crate::debris::Lookups) -> Result<Heard> {
         if std::mem::take(&mut self.forgotten) {
             self.debris.forget(engine);
         }
-        let pieces = self.debris.advance(engine, seconds, eye);
+        let pieces = self.debris.advance(engine, seconds, eye, lookups);
         for tile in self.drawn.values_mut() {
             for (heap, wait) in tile.heaps.values_mut().filter(|(_, wait)| *wait > 0.0) {
                 *wait -= seconds;

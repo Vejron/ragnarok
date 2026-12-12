@@ -1,7 +1,7 @@
 //! When something goes into the water, heard as the browser hears it: someone's feet going in or
 //! coming out (`Surroundings.wade`), a vehicle driving or dropping in (`splashIn` in
-//! `client/src/render/tyres.ts`), and a round or a blast meeting the water. The Quest throws no
-//! water up yet; a splash is only heard ([`crate::sound::Sound::splash`]).
+//! `client/src/render/tyres.ts`), and a round or a blast meeting the water. Each is heard
+//! ([`crate::sound::Sound::splash`]) and seen (`vkengine::effects::splash`).
 
 use std::collections::HashMap;
 

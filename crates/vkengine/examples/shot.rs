@@ -12,9 +12,9 @@
 //! `<file.glb>#<node>+<node>@<clip>:<seconds>` poses one or two skinned nodes of it by a clip of its, that far into it
 //! (`player.glb#body_soldier+weapon_ak5@run_fwd:0.2`). `@=<file>` in a clip's place poses them by joint
 //! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
-//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, `--marker right,up` the mark of a hit where a gun that many degrees right of and above the look points, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--blast <radius>:<seconds>` is a shell's blast of that many
+//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, `--marker right,up` the mark of a hit where a gun that many degrees right of and above the look points, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--skid <colour>:<seconds>` lays two tyres' marks of that colour (0xRRGGBB) curving away ahead, that long ago, with the smoke off their ends. `--tracer <look>` (bullet, cannon, shell, rocket or bolt) draws that round's light six times: across the view 8, 30 and 120 m off, going away from beside the eyes, coming nearly straight at them, and as one's own shot going away from a gun low on the right. `--blast <radius>:<seconds>` is a shell's blast of that many
 //! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
-//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--far off` leaves the far shadows out. `--water under` draws it as seen from under the water's surface, in its murk. `--glass <share>` makes the models' window panes that much seen through. `--outfit 0xrrggbb` tints the posed models' outfits as a player's colour does. `--lamp ahead,up`, as often as wanted, is a lamp that many metres ahead of the eyes and over the ground there, shining every way; `--lamp ahead,up,beam` a headlight there shining ahead (with `--time 0` to see it at night). `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
+//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--far off` leaves the far shadows out. `--clouds off` leaves the clouds out, `--clouds plain` only their shadows on the ground, and `--clock <seconds>` is how far into the server's clock the clouds are drawn. `--water under` draws it as seen from under the water's surface, in its murk. `--glass <share>` makes the models' window panes that much seen through. `--outfit 0xrrggbb` tints the posed models' outfits as a player's colour does. `--lamp ahead,up`, as often as wanted, is a lamp that many metres ahead of the eyes and over the ground there, shining every way; `--lamp ahead,up,beam` a headlight there shining ahead (with `--time 0` to see it at night). `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
 
 use anyhow::{Context, Result, bail};
@@ -26,6 +26,13 @@ use std::path::PathBuf;
 use std::time::Instant;
 use vkengine::engine::{Body, Finish, Config, Engine, Eye, Figure, Moving, Scar, Scars, Scene};
 use vkengine::rig::Mix;
+
+/// Where nothing is known of the ground or the water: pieces come down on the ground they were
+/// thrown over.
+fn unknown(_: f64, _: f64) -> Option<f64> {
+    None
+}
+const NO_LOOKUPS: vkengine::debris::Lookups<'static> = (&unknown, &unknown);
 use vkengine::gpu::{Gpu, VIEWS, complaints};
 use vkengine::light::Light;
 use vkengine::passes::COLOUR_FORMAT;
@@ -44,6 +51,9 @@ struct Args {
     models: Vec<String>,
     /// A blast ahead of the eyes: its radius, metres, and how long ago it went off, seconds.
     blast: Option<[f32; 2]>,
+    /// Tyre marks ahead of the eyes: their colour, 0xRRGGBB, and how long ago they were laid, seconds.
+    skid: Option<(u32, f32)>,
+    tracer: Option<vkengine::streaks::Look>,
     /// Shells that have struck buildings: where each burst, metres, and how far it broke the wall.
     strikes: Vec<[f64; 4]>,
     /// How long ago the strikes happened, seconds, to see what they threw; `None` for long ago.
@@ -74,6 +84,10 @@ struct Args {
     panel: Vec<vkengine::hud::Line>,
     /// Whether the far shadows are left out, as they were before there were any.
     no_far: bool,
+    /// What of the clouds is left out (`off`, or `plain` for their shadows alone), and how far into
+    /// the server's clock they are drawn, seconds.
+    clouds: String,
+    clock: f64,
     /// Whether the eyes are under the water's surface, in its murk.
     under_water: bool,
     /// Lamps: each this far ahead of the eyes and this high over the ground there, metres, and
@@ -86,7 +100,7 @@ struct Args {
 }
 
 fn args() -> Result<Args> {
-    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), marker: None, samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new(), panel: Vec::new(), no_far: false, under_water: false, lamps: Vec::new(), outfit: None, glass: None };
+    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, skid: None, tracer: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), marker: None, samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new(), panel: Vec::new(), no_far: false, clouds: String::new(), clock: 0.0, under_water: false, lamps: Vec::new(), outfit: None, glass: None };
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given.next().with_context(|| format!("{flag} wants a value"))?;
@@ -103,6 +117,8 @@ fn args() -> Result<Args> {
             "--out" => args.out = value.into(),
             "--samples" => args.samples = value.parse()?,
             "--far" => args.no_far = value == "off",
+            "--clouds" => args.clouds = value.clone(),
+            "--clock" => args.clock = value.parse()?,
             "--water" => args.under_water = value == "under",
             "--time" => args.time = value.parse()?,
             "--glass" => args.glass = Some(value.parse()?),
@@ -120,6 +136,21 @@ fn args() -> Result<Args> {
             "--blast" => {
                 let (radius, seconds) = pair(':')?;
                 args.blast = Some([radius.parse()?, seconds.parse()?]);
+            }
+            "--tracer" => {
+                use vkengine::streaks::Look;
+                args.tracer = Some(match value.as_str() {
+                    "bullet" => Look::BULLET,
+                    "cannon" => Look::CANNON,
+                    "shell" => Look::SHELL,
+                    "rocket" => Look::ROCKET,
+                    "bolt" => Look::BOLT,
+                    other => anyhow::bail!("--tracer takes bullet, cannon, shell, rocket or bolt, not {other}"),
+                });
+            }
+            "--skid" => {
+                let (colour, seconds) = value.split_once(':').context("--skid takes colour:seconds")?;
+                args.skid = Some((u32::from_str_radix(colour.trim_start_matches("0x"), 16)?, seconds.parse()?));
             }
             "--strike" => {
                 let (at, radius) = value.split_once(':').context("--strike takes x,y,z:radius")?;
@@ -227,6 +258,8 @@ fn main() -> Result<()> {
     let config = Config { tile_size: grid.size as f32, ground_side: grid.ground_side(), vertices: 8 << 20, indices: 24 << 20, foveated: false, samples: vk::SampleCountFlags::from_raw(args.samples), subsampled: false };
     let mut engine = unsafe { Engine::new(gpu, config)? };
     engine.hidden[vkengine::engine::NO_FAR] = args.no_far;
+    engine.hidden[vkengine::engine::NO_CLOUDS] = args.clouds == "off";
+    engine.hidden[vkengine::engine::NO_CLOUD_SHADE] = args.clouds == "plain";
     let world = args.world.clone();
     let mut streamer = Streamer::new(&manifest, Box::new(move |path| Ok(std::fs::read(world.join(path))?)));
 
@@ -300,7 +333,7 @@ fn main() -> Result<()> {
         let (turn, climb) = ((args.yaw + right).to_radians(), (args.pitch + up).to_radians());
         args.overlay.aim = Some([turn.sin() * climb.cos(), climb.sin(), -turn.cos() * climb.cos()]);
     }
-    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()), waves: 0.0, overlay: args.overlay, under_water: args.under_water };
+    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()), waves: 0.0, overlay: args.overlay, under_water: args.under_water, clock: args.clock };
 
     // The models, in a row across the view 8 m ahead, each on the ground where it stands.
     let ahead = vkengine::maths::rotate(qy, [0.0, 0.0, -1.0]);
@@ -388,10 +421,30 @@ fn main() -> Result<()> {
             Ok([bx, ground_height(&manifest, &move |path| Ok(std::fs::read(files.join(path))?), bx, bz)?, bz])
         };
         engine.particles.wind = [1.2, 0.0, 0.0];
-        effects::blast(&mut engine.particles, on(14.0, 0.0)?, radius, &effects::Blast::SHELL, effects::EARTH);
+        effects::blast(&mut engine.particles, on(14.0, 0.0)?, radius, &effects::Blast::SHELL, effects::Under::Earth(effects::EARTH));
         effects::muzzle(&mut engine.particles, [x + f64::from(ahead[0] * 2.0 - across[0] * 0.6), y - 0.3, z + f64::from(ahead[2] * 2.0 - across[2] * 0.6)], ahead);
         effects::strike(&mut engine.particles, on(5.0, 1.0)?);
         engine.particles.advance(seconds);
+    }
+
+    // Two tyres' marks curving away ahead, and the smoke off them where they end.
+    if let Some((colour, seconds)) = args.skid {
+        let files = args.world.clone();
+        let read = move |path: &str| Ok(std::fs::read(files.join(path))?);
+        for step in 0..60 {
+            let far = 4.0 + step as f32 * 0.4;
+            let bend = (far - 4.0).powi(2) * 0.02;
+            for (wheel, side) in [-0.8_f32, 0.8].into_iter().enumerate() {
+                let (mx, mz) = (x + f64::from(ahead[0] * far + across[0] * (side + bend)), z + f64::from(ahead[2] * far + across[2] * (side + bend)));
+                let at = [mx, ground_height(&manifest, &read, mx, mz)?, mz];
+                engine.ruts.mark((1, wheel as u8), at, across, 0.26, colour, 0.6);
+                if step > 50 {
+                    vkengine::effects::tyre_cloud(&mut engine.particles, at, [ahead[0] * 8.0, 0.0, ahead[2] * 8.0], 0xe4e4e4, 0.45, [0.5, 3.2], 2.2);
+                }
+            }
+        }
+        engine.ruts.advance(seconds);
+        engine.particles.advance(seconds.min(1.0));
     }
 
     // The tree felled: the nearest to where it was asked for. One that already lies is felled now;
@@ -435,7 +488,7 @@ fn main() -> Result<()> {
             broke = true;
             let mut landed = 0;
             for _ in 0..(seconds * 90.0).round() as u32 {
-                landed += streamer.advance(&mut engine, 1.0 / 90.0, [x, y, z])?.landed.len();
+                landed += streamer.advance(&mut engine, 1.0 / 90.0, [x, y, z], NO_LOOKUPS)?.landed.len();
             }
             println!("{landed} pieces landed in {seconds} s");
             engine.particles.advance(seconds);
@@ -457,7 +510,7 @@ fn main() -> Result<()> {
                 println!("the round at {pane:.2?} went through a window: {struck}");
             }
             if let Some(seconds) = args.shattered {
-                let heard = streamer.advance(&mut engine, seconds, [x, y, z])?;
+                let heard = streamer.advance(&mut engine, seconds, [x, y, z], NO_LOOKUPS)?;
                 println!("heard glass: {:?}", heard.glass);
             }
             settled_at = None;
@@ -478,7 +531,7 @@ fn main() -> Result<()> {
                 *felled = true;
                 settled_at = None;
             } else if streamer.falling() > 0 {
-                for noise in streamer.advance(&mut engine, *seconds, [x, y, z])?.trees {
+                for noise in streamer.advance(&mut engine, *seconds, [x, y, z], NO_LOOKUPS)?.trees {
                     println!("heard: {:?} of a {:.0} m tree", noise.phase, noise.size);
                 }
                 engine.particles.advance(0.3);
@@ -494,6 +547,17 @@ fn main() -> Result<()> {
             // The pieces of buildings broken are bodies too, where they are now.
             let mut all = moving.bodies.to_vec();
             streamer.bodies(&mut all);
+            // A frame's streaks are drawn once, so each frame is given them again.
+            if let Some(look) = &args.tracer {
+                let at = |far: f32, side: f32, up: f32| -> [f64; 3] { [x + f64::from(ahead[0] * far + across[0] * side), y + f64::from(up), z + f64::from(ahead[2] * far + across[2] * side)] };
+                for (far, up) in [(8.0, -0.4), (30.0, 0.5), (120.0, 3.0)] {
+                    engine.streaks.behind(at(far, far * 0.25, up), across, 1000.0, look);
+                }
+                engine.streaks.behind(at(40.0, 3.0, 1.5), [ahead[0], 0.05, ahead[2]], 1000.0, look);
+                engine.streaks.behind(at(12.0, -1.5, 0.3), [-ahead[0], 0.0, -ahead[2]], 1000.0, look);
+                // One's own shot, from a gun low on the right going away, seen nearly along itself.
+                engine.streaks.behind(at(45.0, 0.9, -0.2), [ahead[0], 0.01, ahead[2]], 1000.0, look);
+            }
             engine.record(&target, 0, &scene, &Moving { bodies: &all, ..moving })?;
             engine.submit()?;
         }

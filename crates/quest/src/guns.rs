@@ -2,9 +2,13 @@
 //! gun counts its rounds in a component the server replicates (`turret`, a tank's roof gun's
 //! `pintle`, a plane's forward guns' `arms`), and a count gone up since the frame before is that
 //! many rounds fired, each seen as a flash at the muzzle and heard as its gun's bang. Its shells
-//! fly as projectiles and its bullets strike where the server says, so nothing more is drawn here.
+//! fly as projectiles the server sends. Its bullets the server never sends: `bullets` says which
+//! guns fire them and how far, and each one counted is flown from the muzzle here
+//! (`client_core::mounted`).
 
+use shared::mounts::{Fire, Show};
 use shared::protocol::*;
+use shared::vehicles::vehicle_def;
 use shared::vehicles::{amv::AMV_BARREL_LENGTH, cb90::CB90_CANNON_LENGTH, cb90::CB90_MG_LENGTH, heli::HELI_GUN_LENGTH, mortar::MORTAR_BARREL_LENGTH, pak::PAK_BARREL_LENGTH, pbv::PBV_BARREL_LENGTH};
 use shared::vehicles::{police_heli::POLICE_HELI_GUN_LENGTH, ship_gun::SHIP_GUN_BARREL_LENGTH, strf::STRF_BARREL_LENGTH, strv::STRV_BARREL_LENGTH, strv122::STRV122_BARREL_LENGTH, strv122::STRV122_MG_LENGTH};
 use shared::vehicles::{tank::TANK_BARREL_LENGTH, tank::TANK_MG_LENGTH, technical::TECHNICAL_MG_LENGTH, titan::TITAN_GUN_LENGTH, walker::WALKER_GUN_LENGTH};
@@ -100,6 +104,21 @@ pub fn forward_guns(kind: u8) -> Bang {
     if matches!(kind, KIND_ION | KIND_ANVIL) { Bang::Blaster } else { Bang::Cannon { heavy: false } }
 }
 
+/// How far the rounds of the gun a kind counts in `counter` fly, metres, and whether they are an
+/// Ion's bolts, if that gun fires bullets: rounds the server flies and does not send, which are
+/// drawn from the count. Nothing for a gun whose shells the server sends, and for no gun.
+pub fn bullets(kind: u8, counter: Counter) -> Option<(f32, bool)> {
+    let show = match counter {
+        Counter::Turret => Show::Turret,
+        Counter::Roof => Show::Pintle,
+        Counter::Forward => Show::Guns,
+    };
+    vehicle_def(kind).mounts.iter().filter(|mount| mount.show == show).find_map(|mount| match mount.fire {
+        Fire::Bullet { range, weapon, .. } => Some((range, weapon == WEAPON_BLASTER)),
+        _ => None,
+    })
+}
+
 /// Every gun's count of rounds as last seen, by its vehicle and which of its guns.
 #[derive(Default)]
 pub struct Counts {
@@ -140,6 +159,19 @@ mod tests {
         counts.begin();
         counts.begin();
         assert_eq!(counts.fired(7, Counter::Turret, 9), 0, "a gun not seen for a frame is forgotten, and seen again for the first time");
+    }
+
+    #[test]
+    fn the_guns_whose_rounds_the_server_does_not_send_are_the_ones_that_fire_bullets() {
+        use shared::vehicles::pbv::PBV_CANNON_RANGE;
+        assert_eq!(bullets(KIND_PBV, Counter::Turret), Some((PBV_CANNON_RANGE, false)), "a Pbv's 20 mm rounds are bullets");
+        assert_eq!(bullets(KIND_HELI, Counter::Turret), Some((PBV_CANNON_RANGE, false)), "and so are a Hind's nose gun's");
+        assert!(bullets(KIND_PLANE, Counter::Forward).is_some() && bullets(KIND_PLANE, Counter::Turret).is_some(), "a plane's forward guns and its ring gun");
+        assert!(bullets(KIND_TANK, Counter::Roof).is_some_and(|(range, bolt)| range > 100.0 && !bolt), "a tank's roof gun");
+        assert_eq!(bullets(KIND_TANK, Counter::Turret), None, "its main gun's shells are sent");
+        assert_eq!(bullets(KIND_STRF, Counter::Turret), None, "and so are a Strf 90's 40 mm rounds");
+        assert!(bullets(KIND_ION, Counter::Forward).is_some_and(|(_, bolt)| bolt), "an Ion's are bolts");
+        assert_eq!(bullets(KIND_JEEP, Counter::Turret), None, "a jeep has no gun");
     }
 
     #[test]
