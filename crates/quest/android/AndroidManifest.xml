@@ -7,7 +7,7 @@
     android:versionName="0.1"
     android:installLocation="auto">
 
-    <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="32" />
+    <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="34" />
 
     <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" android:version="1" />
     <uses-feature android:name="android.hardware.vulkan.version" android:required="true" android:version="0x401000" />
@@ -32,7 +32,7 @@
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
             android:resizeableActivity="false"
-            android:excludeFromRecents="false"
+            android:excludeFromRecents="true"
             android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
             <meta-data android:name="android.app.lib_name" android:value="quest" />

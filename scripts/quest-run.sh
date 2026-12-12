@@ -9,6 +9,11 @@
 #                                   somebody else: it carries these settings, and fetches the
 #                                   server's world, models and sounds at its first start, so it
 #                                   needs nothing but installing (docs/QUEST.md)
+#   scripts/quest-run.sh --store --server <host name> [--upload [--notes "text"]]
+#                                   the same as --bundle, made for the Meta Horizon Store: not
+#                                   debuggable, numbered by the commit, signed with the release key
+#                                   named in .env.local, target/quest/ragnarok-store.apk; --upload
+#                                   puts it in the store's ALPHA channel (docs/QUEST.md)
 #   scripts/quest-run.sh --debug    the same with a debug build of the Rust
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
@@ -56,6 +61,7 @@ latest() { ls "$1" 2>/dev/null | sort -V | tail -1; }
 NDK_VERSION=$(latest "$ANDROID_HOME/ndk")
 TOOLS_VERSION=$(latest "$ANDROID_HOME/build-tools")
 PLATFORM=$(latest "$ANDROID_HOME/platforms")
+PLATFORM_DIR="$ANDROID_HOME/platforms"
 if [[ -z "$NDK_VERSION" || -z "$TOOLS_VERSION" || -z "$PLATFORM" ]]; then
     echo "Missing the NDK, build tools or a platform under $ANDROID_HOME: see docs/QUEST.md" >&2
     exit 1
@@ -80,11 +86,17 @@ APE=0
 SAMPLES=2
 SUBSAMPLED=0
 SYMMETRIC=1
+STORE=0
+UPLOAD=0
+NOTES=
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) PROFILE=debug ;;
         --build) BUILD_ONLY=1 ;;
         --bundle) BUNDLE=1; BUILD_ONLY=1 ;;
+        --store) STORE=1; BUNDLE=1; BUILD_ONLY=1 ;;
+        --upload) UPLOAD=1 ;;
+        --notes) NOTES="$2"; shift ;;
         --sweep) SWEEP=1 ;;
         --sweep-warp) SWEEP=2 ;;
         --world) WORLD="$2"; shift ;;
@@ -113,6 +125,31 @@ mkdir -p "$OUT"
 if [[ "$BUNDLE" == 1 && "$SERVER" == - ]]; then
     echo "--bundle needs --server" >&2
     exit 1
+fi
+if [[ "$UPLOAD" == 1 && "$STORE" == 0 ]]; then
+    echo "--upload goes with --store" >&2
+    exit 1
+fi
+if [[ "$STORE" == 1 ]]; then
+    # The store's build is numbered by the commit it is built from, so each upload is higher than
+    # the last and the same commit is the one deployed to the server it joins.
+    if [[ -n "$(git status --porcelain)" ]]; then
+        echo "--store builds from a commit: commit or stash the changes first" >&2
+        exit 1
+    fi
+    set -a; . ./.env.local; set +a
+    for name in QUEST_KEYSTORE QUEST_KEYSTORE_PASS QUEST_KEY_ALIAS; do
+        if [[ -z "${!name:-}" ]]; then
+            echo "--store needs $name in .env.local: see docs/QUEST.md's \"Shipping to the store\"" >&2
+            exit 1
+        fi
+    done
+    if [[ ! -f "$PLATFORM_DIR/android-34/android.jar" ]]; then
+        echo "The store wants target SDK 34: sdkmanager \"platforms;android-34\"" >&2
+        exit 1
+    fi
+    VERSION_CODE=$(git rev-list --count HEAD)
+    VERSION_NAME="0.$VERSION_CODE-$(git rev-parse --short HEAD)"
 fi
 if [[ -n "$WORLD" && "$SERVER" != - ]]; then
     echo "--world is for flying alone: with --server the world comes from the server" >&2
@@ -161,9 +198,15 @@ if [[ ! -f "$LOADER" ]]; then
 fi
 cp "$LOADER" "$OUT/lib/arm64-v8a/libopenxr_loader.so"
 
-# The APK: the manifest, then the libraries, aligned and signed with the debug key.
-"$TOOLS/aapt2" link -o "$OUT/unsigned.apk" --manifest crates/quest/android/AndroidManifest.xml \
-    -I "$ANDROID_HOME/platforms/$PLATFORM/android.jar" --debug-mode
+# The APK: the manifest, then the libraries, aligned and signed with the debug key, or for the store
+# with the release key, not debuggable (the store refuses a debuggable build) and numbered.
+if [[ "$STORE" == 1 ]]; then
+    "$TOOLS/aapt2" link -o "$OUT/unsigned.apk" --manifest crates/quest/android/AndroidManifest.xml \
+        -I "$PLATFORM_DIR/android-34/android.jar" --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --replace-version
+else
+    "$TOOLS/aapt2" link -o "$OUT/unsigned.apk" --manifest crates/quest/android/AndroidManifest.xml \
+        -I "$PLATFORM_DIR/$PLATFORM/android.jar" --debug-mode
+fi
 (cd "$OUT" && zip -qr unsigned.apk lib)
 APK="$OUT/ragnarok.apk"
 if [[ "$BUNDLE" == 1 ]]; then
@@ -171,6 +214,7 @@ if [[ "$BUNDLE" == 1 ]]; then
     # cannot be listed with their directories), headed by the time of this build so that a newer
     # bundle is unpacked over an older one. The world, models and sounds the app fetches itself.
     APK="$OUT/ragnarok-bundled.apk"
+    [[ "$STORE" == 1 ]] && APK="$OUT/ragnarok-store.apk"
     rm -rf "$OUT/assets"
     mkdir -p "$OUT/assets/files"
     settings > "$OUT/assets/files/settings"
@@ -179,6 +223,21 @@ if [[ "$BUNDLE" == 1 ]]; then
     rm -rf "$OUT/assets"
 fi
 "$TOOLS/zipalign" -f -P 16 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+if [[ "$STORE" == 1 ]]; then
+    "$TOOLS/apksigner" sign --ks "$QUEST_KEYSTORE" --ks-pass env:QUEST_KEYSTORE_PASS \
+        --ks-key-alias "$QUEST_KEY_ALIAS" --out "$APK" "$OUT/aligned.apk"
+    rm "$OUT/unsigned.apk" "$OUT/aligned.apk"
+    echo "Built $APK, version $VERSION_NAME ($VERSION_CODE)"
+    if [[ "$UPLOAD" == 1 ]]; then
+        # Meta's Platform Utility, from the Developer Dashboard's downloads, on the PATH or in
+        # target/quest/cache. The app's id and secret are the dashboard's API page's.
+        UTIL=$(command -v ovr-platform-util || echo "$OUT/cache/ovr-platform-util")
+        [[ -x "$UTIL" ]] || { echo "No ovr-platform-util: see docs/QUEST.md's \"Shipping to the store\"" >&2; exit 1; }
+        "$UTIL" upload-quest-build --age-group TEENS_AND_ADULTS --app-id "$APP_ID" --app-secret "$APP_SECRET" \
+            --apk "$APK" --channel alpha --notes "${NOTES:-$VERSION_NAME}"
+    fi
+    exit 0
+fi
 KEY="$HOME/.android/debug.keystore"
 if [[ ! -f "$KEY" ]]; then
     mkdir -p "$(dirname "$KEY")"

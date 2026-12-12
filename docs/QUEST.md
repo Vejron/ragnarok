@@ -1486,6 +1486,39 @@ headset needs developer mode, and the APK is installed with `adb install` or Sid
 a server of the same build: after a deploy that changes the protocol or the rules, build and hand
 out a new one. A deploy that changes only the world needs none: the app fetches the new one.
 
+### Shipping to the store
+
+Friends get the app from the Meta Horizon Store's ALPHA channel, an invite-only release channel
+that needs no review: invited, they find it in their library and under the store's My Preview
+Apps, and it updates itself. Meta checks the packaging of every upload, alpha included, so
+`--store` builds the bundle as the store wants it:
+
+```sh
+scripts/quest-run.sh --store --server <live host name>             # target/quest/ragnarok-store.apk
+scripts/quest-run.sh --store --server <live host name> --upload    # and into the ALPHA channel
+```
+
+- **Not debuggable.** The store refuses a debuggable build, so it is linked without `--debug-mode`.
+- **Target SDK 34**, which the store asks of apps made since March 2026 (the manifest says so for
+  every build; the minimum stays 32). The launcher activity is kept out of the recent apps, as the
+  store also asks.
+- **Numbered by the commit.** The version code is `git rev-list --count HEAD`, which must rise with
+  each upload, and the version name `0.<count>-<hash>`. The script refuses a tree with changes,
+  so the build is a commit's.
+- **Signed with the release key**, `~/.android/ragnarok-release.jks`, named in `.env.local`
+  (`QUEST_KEYSTORE`, `QUEST_KEYSTORE_PASS`, `QUEST_KEY_ALIAS`). Every later upload must be signed
+  with the same key: **keep a copy of the keystore and its password somewhere safe**, because
+  without them the app can never be updated.
+- **`--upload`** runs Meta's Platform Utility (`ovr-platform-util`, from the Developer Dashboard's
+  downloads, on the `PATH` or in `target/quest/cache`) with the app's id and secret from
+  `.env.local` (`APP_ID`, `APP_SECRET`, the dashboard's API page), for teens and adults.
+
+An upload and a deploy go together: the app joins only a server of the same protocol and rules, so
+after a deploy that changes either, upload the same commit. Testers are invited on the dashboard:
+the app's Distribution → Release Channels → ALPHA, by their Meta account's email or the channel's
+invite link (200 at most, 2,500 on request). The channel starts with nobody in it, not even its
+owner.
+
 Measure with the log's lines and with the OVR Metrics Tool's overlay (installed from the Meta Horizon
 store), which shows the GPU's and CPU's levels and use, stale frames and the temperature.
 
