@@ -67,7 +67,7 @@ function harness(driven: Driven | null = null) {
 
 describe('the vehicle presenters', () => {
   it('draw a vehicle at its pose, and the one the local player drives where it is predicted', () => {
-    const predicted: Driven = { id: 4, pose: { position: [9, 1, 9], rotation: [0, 0, 0, 1], steer: 0.5 } as never, jets: 0, throttle: 0 }
+    const predicted: Driven = { id: 4, pose: { position: [9, 1, 9], rotation: [0, 0, 0, 1], steer: 0.5 } as never, jets: 0, throttle: 0, lift: 0 }
     const { store, vehicles, draw } = harness(predicted)
     store.push(10, new Map([[3, tank(1)], [4, tank(2)]]), true)
     draw(10)

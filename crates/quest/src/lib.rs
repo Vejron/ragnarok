@@ -116,8 +116,7 @@ fn sweep_asked(settings: &Settings) -> Option<spike::Sweeping> {
 /// commas between) to leave out every other second, and what `budget` lets a frame cost
 /// on the GPU, milliseconds, before the eyes are drawn smaller. `server` names a server
 /// to join as an ape (APE.md) (`host:port` a development server, a host name alone a server with
-/// a real certificate), and `onestick` moves
-/// walking to the right stick and leaves the left unread. `ride` has the app get
+/// a real certificate). `ride` has the app get
 /// into a vehicle and drive it by itself. `ape` has it
 /// paddle along on its hands by itself. `samples` is the samples a pixel of the
 /// eyes is drawn with (the engine's two without it), and `subsampled` at 1 asks for the eyes'
@@ -135,7 +134,7 @@ fn world_asked(app: &android_activity::AndroidApp, settings: &Settings) -> Optio
         let (x, z) = at.split_once(',')?;
         Some([x.parse().ok()?, z.parse().ok()?])
     });
-    Some(world::Options { dir, at, still: settings.get("still").is_some_and(|still| still == "1"), time: settings.get("time").and_then(|time| time.parse().ok()), compare: settings.get("compare").map_or([false; vkengine::engine::HIDDEN], |kinds| ["ground", "buildings", "draped", "water", "trees", "patterns", "roads", "grass", "far", "lamps", "panes", "clouds", "cloudshade"].map(|kind| kinds.split(',').any(|named| named == kind))), budget: settings.get("budget").and_then(|budget| budget.parse().ok()).unwrap_or(world::BUDGET), server, one_stick: settings.get("onestick").is_some_and(|one| one == "1"), ride: settings.get("ride").is_some_and(|ride| ride == "1"), ape: settings.get("ape").is_some_and(|ape| ape == "1"), choices: app.external_data_path().map(|dir| dir.join("choices")), samples: settings.get("samples").and_then(|samples| samples.parse().ok()).unwrap_or(vkengine::passes::SAMPLES.as_raw()), subsampled: settings.get("subsampled").is_some_and(|subsampled| subsampled == "1"), symmetric: settings.get("symmetric").is_none_or(|symmetric| symmetric != "0") })
+    Some(world::Options { dir, at, still: settings.get("still").is_some_and(|still| still == "1"), time: settings.get("time").and_then(|time| time.parse().ok()), compare: settings.get("compare").map_or([false; vkengine::engine::HIDDEN], |kinds| ["ground", "buildings", "draped", "water", "trees", "patterns", "roads", "grass", "far", "lamps", "panes", "clouds", "cloudshade"].map(|kind| kinds.split(',').any(|named| named == kind))), budget: settings.get("budget").and_then(|budget| budget.parse().ok()).unwrap_or(world::BUDGET), server, ride: settings.get("ride").is_some_and(|ride| ride == "1"), ape: settings.get("ape").is_some_and(|ape| ape == "1"), choices: app.external_data_path().map(|dir| dir.join("choices")), samples: settings.get("samples").and_then(|samples| samples.parse().ok()).unwrap_or(vkengine::passes::SAMPLES.as_raw()), subsampled: settings.get("subsampled").is_some_and(|subsampled| subsampled == "1"), symmetric: settings.get("symmetric").is_none_or(|symmetric| symmetric != "0") })
 }
 
 /// Copies what a bundled APK carries (`scripts/quest-run.sh --bundle`: the settings, which name the
@@ -226,11 +225,11 @@ mod tests {
 
     #[test]
     fn a_setting_is_read_from_its_line_and_one_missing_or_empty_is_not_set() {
-        let settings = Settings::parse("server=game.example.com\nonestick=1\nat=\nnot a setting\n");
+        let settings = Settings::parse("server=game.example.com\nride=1\nat=\nnot a setting\n");
         assert_eq!(settings.get("server").as_deref(), Some("game.example.com"));
-        assert_eq!(settings.get("onestick").as_deref(), Some("1"));
+        assert_eq!(settings.get("ride").as_deref(), Some("1"));
         assert_eq!(settings.get("at"), None);
-        assert_eq!(settings.get("ride"), None);
+        assert_eq!(settings.get("ape"), None);
     }
 
     #[test]

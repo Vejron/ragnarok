@@ -9,11 +9,14 @@
 //!   it, and let go it stays. The throttle is not on the wire: what is sent is the rate the
 //!   thumbstick sends, as much as takes the throttle the craft is predicted to have to where the
 //!   lever is. Left alone the lever follows the throttle, so the thumbstick works it too.
+//! - **An aeroplane's lever** clicks into three notches, as its throttle has three settings: pulled
+//!   back it cuts the engine, upright it cruises and pushed ahead it runs at full. It starts at cruise
+//!   and is sent as the buttons the browser's Shift and Space are.
 //!
 //! Positions here are in the hull's frame, metres (+x right, +y up, -z ahead).
 
 use shared::cockpit::{Cockpit, DIALS_FROM_EYE, GRAB_REACH, HEIGHT_DIAL_TOP, SPEED_DIAL_TOP, STICK_TILT, STICK_TRAVEL, THROTTLE_LENGTH, THROTTLE_SWEEP, needle, throttle_lean};
-use shared::consts::TICK_DT;
+use shared::consts::{BUTTON_JUMP, BUTTON_RUN, TICK_DT};
 use shared::quat::{rotate, times};
 
 use crate::turret::Moved;
@@ -46,7 +49,12 @@ pub struct Pilot {
     /// what is drawn.
     pub lever: f32,
     pub stick: [f32; 2],
+    /// Whether the lever clicks into an aeroplane's notches rather than setting a throttle.
+    notched: bool,
 }
+
+/// Where an aeroplane's lever stands at cruise, its middle notch.
+pub const CRUISE: f32 = 0.5;
 
 /// What the hands did with the controls this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -59,6 +67,9 @@ pub struct Worked {
     pub stick_hand: Option<usize>,
     /// Which hands took hold of a control or let go of one this frame, to be felt.
     pub changed: [bool; 2],
+    /// An aeroplane's lever as the buttons that hold its throttle full (`BUTTON_JUMP`) or cut
+    /// (`BUTTON_RUN`); nothing at cruise.
+    pub buttons: u32,
 }
 
 fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -69,6 +80,16 @@ impl Pilot {
     /// The seat is taken with the throttle at `throttle`: nothing held, the lever where the throttle is.
     pub fn take(throttle: f32) -> Self {
         Self { lever: throttle, ..Self::default() }
+    }
+
+    /// The seat of an aeroplane is taken: its lever clicks into notches, and stands at cruise.
+    pub fn aeroplane() -> Self {
+        Self { lever: CRUISE, notched: true, ..Self::default() }
+    }
+
+    /// Whether this is an aeroplane's lever, with notches.
+    pub fn is_notched(&self) -> bool {
+        self.notched
     }
 
     /// The control a grip closing at `hand` takes, if one is within reach and the other hand
@@ -124,6 +145,15 @@ impl Pilot {
                 }
             }
         }
+        // An aeroplane's lever follows the hand and drops into the nearest notch when let go.
+        if self.notched {
+            self.lever = match (lever_held, self.set.take()) {
+                (true, Some(set)) => set,
+                _ => notch(self.lever),
+            };
+            worked.buttons = notch_buttons(self.lever);
+            return worked;
+        }
         // A lever let go stays put until the throttle has come to it, or the thumbstick moves it.
         if !lever_held && (thumbed || self.set.is_some_and(|set| (set - throttle).abs() < 0.005)) {
             self.set = None;
@@ -141,6 +171,22 @@ impl Pilot {
     /// What a hand holds, if anything.
     pub fn holds(&self, side: usize) -> Option<Control> {
         self.grasps[side].map(|grasp| grasp.control)
+    }
+}
+
+/// The notch nearest a lever at `lever`: cut (0), cruise or full (1).
+pub fn notch(lever: f32) -> f32 {
+    (lever.clamp(0.0, 1.0) * 2.0).round() / 2.0
+}
+
+/// The buttons an aeroplane's lever at `lever` holds: full ahead of the cruise notch's reach, cut behind it.
+fn notch_buttons(lever: f32) -> u32 {
+    if lever > 0.75 {
+        BUTTON_JUMP
+    } else if lever < 0.25 {
+        BUTTON_RUN
+    } else {
+        0
     }
 }
 
@@ -269,6 +315,26 @@ mod tests {
         }
         assert!((throttle - 0.6).abs() < 0.01, "{throttle}");
         assert!((pilot.lever - throttle).abs() < 0.01, "{pilot:?}");
+    }
+
+    #[test]
+    fn an_aeroplanes_lever_starts_at_cruise_and_pushed_ahead_clicks_into_full_and_stays() {
+        let cockpit = cockpit(shared::consts::KIND_PLANE).unwrap();
+        let mut pilot = Pilot::aeroplane();
+        assert_eq!(pilot.work(&cockpit, [None, None], 0.0, 1.0, false).buttons, 0);
+        let knob = cockpit.throttle_knob(CRUISE);
+        pilot.work(&cockpit, [Some(knob), None], 0.0, 1.0, false);
+        // Pushed most of the way to full, and let go.
+        let worked = pilot.work(&cockpit, [Some(plus(knob, [0.0, 0.0, -0.4 * THROTTLE_LENGTH * THROTTLE_SWEEP])), None], 0.0, 1.0, false);
+        assert_eq!(worked.buttons, BUTTON_JUMP);
+        let worked = pilot.work(&cockpit, [None, None], 0.0, 1.0, false);
+        assert_eq!((worked.buttons, pilot.lever, worked.forward), (BUTTON_JUMP, 1.0, None));
+        // Pulled back to the first notch it cuts the engine.
+        let knob = cockpit.throttle_knob(1.0);
+        pilot.work(&cockpit, [Some(knob), None], 0.0, 1.0, false);
+        pilot.work(&cockpit, [Some(plus(knob, [0.0, 0.0, 0.9 * THROTTLE_LENGTH * THROTTLE_SWEEP])), None], 0.0, 1.0, false);
+        assert_eq!(pilot.work(&cockpit, [None, None], 0.0, 1.0, false).buttons, BUTTON_RUN);
+        assert_eq!(pilot.lever, 0.0);
     }
 
     #[test]

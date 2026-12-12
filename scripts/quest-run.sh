@@ -18,7 +18,7 @@
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea | --server host[:port] [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--one-stick | --two-sticks] [--ride] [--ape] [--samples 4] [--subsampled] [--own-views]
+#   scripts/quest-run.sh --world worlds/umea | --server host[:port] [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--ride] [--ape] [--samples 4] [--subsampled] [--own-views]
 #                                   build, install, and with --world copy the world to the headset and
 #                                   fly through it alone, drawn by the engine; with --server join that
 #                                   server instead, whose world, models and sounds the app fetches
@@ -34,10 +34,6 @@
 #                                   join as a soldier on foot: host:port a development server
 #                                   (started with RAGNAROK_BIND=0.0.0.0 on the same network), a host
 #                                   name alone the live server, which must run the same build;
-#                                   --one-stick walks with the right stick, leaves the left unread
-#                                   and has the player turn with their body, for a broken left stick:
-#                                   the development headset's is stuck, so it is on unless
-#                                   --two-sticks is given, or for --bundle unless asked;
 #                                   --ride is for a headset on a desk: the app gets into the
 #                                   vehicle it lands beside and drives it itself;
 #                                   --ape is for a headset on a desk too: once it has landed
@@ -80,7 +76,6 @@ TIME=
 COMPARE=-
 BUDGET=9
 SERVER=-
-ONE_STICK=
 RIDE=0
 APE=0
 SAMPLES=2
@@ -106,8 +101,6 @@ while [[ $# -gt 0 ]]; do
         --compare) COMPARE="$2"; shift ;;
         --budget) BUDGET="$2"; shift ;;
         --server) SERVER="$2"; shift ;;
-        --one-stick) ONE_STICK=1 ;;
-        --two-sticks) ONE_STICK=0 ;;
         --ride) RIDE=1 ;;
         --ape) APE=1 ;;
         --samples) SAMPLES="$2"; shift ;;
@@ -117,9 +110,6 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-# The development headset's left stick is stuck, so it is left unread there; an APK made for
-# somebody else reads both.
-[[ -z "$ONE_STICK" ]] && ONE_STICK=$([[ "$BUNDLE" == 1 ]] && echo 0 || echo 1)
 OUT=target/quest
 mkdir -p "$OUT"
 if [[ "$BUNDLE" == 1 && "$SERVER" == - ]]; then
@@ -169,7 +159,6 @@ time=$TIME
 compare=$COMPARE
 budget=$BUDGET
 server=$SERVER
-onestick=$ONE_STICK
 ride=$RIDE
 ape=$APE
 samples=$SAMPLES

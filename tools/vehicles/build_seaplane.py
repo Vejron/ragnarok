@@ -107,8 +107,10 @@ MATERIALS[:] = [
     material("glass", (0.62, 0.84, 0.92), 0.5),
     material("wood", (0.42, 0.26, 0.12)),
     material("white", (0.92, 0.91, 0.86)),
+    material("dial", (0.86, 0.85, 0.8)),
+    material("needle", (0.95, 0.42, 0.08)),
 ]
-PAINT, DARK, METAL, STEEL, GLASS, WOOD, WHITE = range(7)
+PAINT, DARK, METAL, STEEL, GLASS, WOOD, WHITE, DIAL, NEEDLE = range(9)
 
 
 class Part(common.Part):
@@ -144,10 +146,12 @@ class Part(common.Part):
 # struts, the fin and the tailplane. The wings' outer panels go in `wing_L` and `wing_R`.
 # --------------------------------------------------------------------------------------------------
 hull = Part("hull")
+# The fuselage is a solid of its own until the pilot's well is cut out of it (below); then it joins the hull.
+body = Part("body")
 
 # The fuselage: round at the engine, slab-sided through the cockpits and tapering to the sternpost.
 # (y, centre x, centre z, radius x, radius z)
-hull.loft(
+body.loft(
     [
         (2.6, 0.0, 0.12, 0.44, 0.46),
         (1.8, 0.0, 0.12, 0.47, 0.56),
@@ -167,10 +171,9 @@ for side in (-1, 1):
 
 # Cockpits: openings in the decking with a wooden rim, the pilot's with a windscreen; the gunner's rim
 # carries the ring (see `turret`).
-for y, rim in ((PILOT_Y, 0.62), (REAR_PIVOT.y, 0.66)):
+for y, rim in ((REAR_PIVOT.y, 0.66),):
     hull.cylinder((0.0, y, 0.67), 0.27, 0.04, WOOD, segments=12, squash=(1.0, rim / 0.54))
     hull.cylinder((0.0, y, 0.68), 0.23, 0.04, DARK, segments=12, squash=(1.0, rim / 0.54))
-hull.box((0.0, PILOT_Y + 0.4, 0.78), (0.4, 0.03, 0.2), GLASS, rx=-0.4)
 hull.box((0.0, (PILOT_Y + REAR_PIVOT.y) / 2, 0.7), (0.16, 0.5, 0.1), PAINT)  # decking hump between the cockpits
 
 # The engine: a nine-cylinder radial in the open, its cylinders standing out past a narrow cowling ring,
@@ -261,6 +264,28 @@ for side in (-1, 1):
 # Rack for the bombs under the fuselage, between the pontoons.
 hull.box((0.0, BOMB_PIVOT.y, -0.55), (0.5, 0.75, 0.05), METAL)
 hull_obj = hull.build()
+
+# The pilot's cockpit: a well cut down into the fuselage, its walls and floor dark, so the stick and lever stand
+# in it, a wooden coaming round its edge and the windscreen ahead of it. Then the cockpit itself
+# (`common.cockpit`), seen only from the seat: the pilot's eye is SEAPLANE_SEAT_HEADS[0].
+EYE = (0.0, 0.98, -0.3)
+WELL_BACK, WELL_FRONT, WELL_HALF = EYE[2] + 0.33, EYE[2] - 0.57, 0.36
+cut = [body.build()]
+for obj in cut:
+    common.cut_well(obj, Part, (0.0, 0.5, (WELL_BACK + WELL_FRONT) / 2), (WELL_HALF * 2, 0.8, WELL_BACK - WELL_FRONT), DARK)
+trim = Part("trim")
+for side in (-1, 1):
+    trim.box((side * (WELL_HALF + 0.02), -(WELL_BACK + WELL_FRONT) / 2, 0.68), (0.05, WELL_BACK - WELL_FRONT + 0.09, 0.05), WOOD)
+for z in (WELL_BACK, WELL_FRONT):
+    trim.box((0.0, -z, 0.68), (WELL_HALF * 2 + 0.09, 0.05, 0.05), WOOD)
+trim.box((0.0, PILOT_Y + 0.62, 0.78), (0.4, 0.03, 0.2), GLASS, rx=-0.4)
+trim_obj = trim.build()
+bpy.ops.object.select_all(action="DESELECT")
+for obj in (trim_obj, *cut, hull_obj):
+    obj.select_set(True)
+bpy.context.view_layer.objects.active = hull_obj
+bpy.ops.object.join()
+cockpit_objs = common.cockpit(Part, hull_obj, EYE, {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE})
 
 # Each side's panels turn about, and fly off from, their own middle: halfway out from the root to the wing
 # box's tip, in the middle of the box.
@@ -379,7 +404,7 @@ for k, (dx, dy) in enumerate(((-0.14, 0.22), (0.14, 0.22), (-0.14, -0.22), (0.14
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, *wing_objs.values(), gear_obj, prop_obj, turret_obj, ring_gun_obj, elevator_obj, rudder_obj, *fixed_guns, *ailerons, *bombs]
+everything = [hull_obj, *cockpit_objs, *wing_objs.values(), gear_obj, prop_obj, turret_obj, ring_gun_obj, elevator_obj, rudder_obj, *fixed_guns, *ailerons, *bombs]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 
@@ -418,3 +443,4 @@ def preview(directory):
 
 if PREVIEW:
     preview(PREVIEW)
+    common.cockpit_preview(PREVIEW, EYE)

@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import type { Node, PointLights } from '@ragnarok/engine'
-import { ARMS_CUT, DAMAGE_WHEELS, KIND_MISSILE, KIND_SHIP, KIND_SHIP_GUN, KIND_TITAN, THRUST_LIFT } from '@/net/codec'
+import { ARMS_CUT, DAMAGE_WHEELS, KIND_MISSILE, KIND_PLANE, KIND_SEAPLANE, KIND_SHIP, KIND_SHIP_GUN, KIND_TITAN, THRUST_LIFT } from '@/net/codec'
 import type { Debris } from '@/render/debris'
 import type { Effects } from '@/render/effects'
 import type { Rounds } from '@/render/rounds'
@@ -94,6 +94,8 @@ export interface Driven {
   jets: number
   /** How hard its driver works the engine, -1..1, from their newest input. */
   throttle: number
+  /** The lift axis of their newest input, -1..1: an aeroplane's throttle, full (+1), cruise or cut (-1). */
+  lift: number
 }
 
 /** What vehicles are drawn into, and the local player's part in them. */
@@ -318,7 +320,9 @@ export class Vehicles implements Presenter<Frame> {
     if (model instanceof TankModel) model.setPintle(pintle)
     if (model instanceof PlaneModel && model.cockpit) {
       const pilot = this.world.piloting?.() === id
-      model.showCockpit(pilot ? this.cockpitView(id, kind, drawnAt, entity.steer?.throttle ?? 0) : null)
+      // An aeroplane's lever stands in the notch its pilot holds: back cut, upright cruising, ahead full.
+      const lever = kind === KIND_PLANE || kind === KIND_SEAPLANE ? ((mine?.lift ?? 0) + 1) / 2 : (entity.steer?.throttle ?? 0)
+      model.showCockpit(pilot ? this.cockpitView(id, kind, drawnAt, lever) : null)
     }
     if (model instanceof SubmarineModel) {
       model.setSub(entity.sub ?? null, frame.dt, this.subView())

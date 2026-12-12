@@ -51,7 +51,8 @@ describe('SeaplaneModel', () => {
 
   it('stays low-poly', () => {
     const plane = new SeaplaneModel(1)
-    expect(triangleCount(plane.root)).toBeLessThan(3000)
+    // The pilot's cockpit counts too, though it is drawn only from the seat.
+    expect(triangleCount(plane.root)).toBeLessThan(3500)
     plane.dispose()
   })
 

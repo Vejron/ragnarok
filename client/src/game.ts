@@ -662,7 +662,7 @@ export class Game {
     const world: VehicleWorld = {
       root: this.scene.scene, sounds: this.sounds, effects: this.effects, rounds: this.rounds, debris: this.debris, lights: this.scene.scene.lights, fx: () => this.fxWorld,
       castRay: (origin, direction, max) => this.motor?.castRay(origin, direction, max) ?? null,
-      driven: () => (this.driven && this.driver?.driving ? { id: this.driver.driving, pose: this.driven, jets: this.driver.thrust?.flags ?? 0, throttle: this.driver.throttle } : null),
+      driven: () => (this.driven && this.driver?.driving ? { id: this.driver.driving, pose: this.driven, jets: this.driver.thrust?.flags ?? 0, throttle: this.driver.throttle, lift: this.driver.lift } : null),
       seated: () => this.seat?.vehicle ?? null,
       piloting: () => (this.input.firstPerson && this.player.alive && this.seat?.index === 0 ? this.seat.vehicle : null),
       listen: () => this.listen(),

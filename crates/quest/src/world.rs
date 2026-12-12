@@ -28,8 +28,9 @@
 //! trigger fires the cannon in the right fist along its forearm, the stick walks and turns it, X or
 //! A leaps, and ducking the head crouches it.
 //!
-//! With `--one-stick` the right stick does what the left does, the left is not read at all, and the
-//! player turns with their body alone: for a controller whose left stick is broken.
+//! With the menu's sticks set to "Right only" the right stick does what the left does, the left is
+//! not read at all, and the player turns with their body alone: for a controller whose left stick is
+//! broken.
 //!
 //! Once a second a line goes to logcat (tag `quest`) with what a frame costs and what it drew.
 
@@ -40,7 +41,7 @@ use openxr as oxr;
 use client_core::world::{DirSource, World};
 use client_core::{Barrel, Intent, Link, Server, Standing};
 use crate::{ape, loading};
-use crate::menu::{Asked, Choices, Menu, SMOOTH_TURN, Talk};
+use crate::menu::{Asked, Choices, Menu, SMOOTH_TURN, Sticks, Talk};
 use crate::voice;
 use std::sync::Arc;
 use crate::figures::{self, Seen};
@@ -171,9 +172,6 @@ pub struct Options {
     /// A server to join: the player is then a soldier in its game. With none they fly through the
     /// world alone.
     pub server: Option<Server>,
-    /// The right stick walks (pressed, it runs), the left stick is not read, and nothing turns the
-    /// play area: the player turns with their body.
-    pub one_stick: bool,
     /// For a headset lying on a desk: once landed the app presses the button that gets in, and in
     /// a seat it holds the stick forward and a little to the left for six seconds in every
     /// twelve and pulls the trigger now and then, so that riding and a turret's gun are seen and
@@ -623,14 +621,16 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
         &[
             oxr::Binding::new(&fly, instance.string_to_path("/user/hand/left/input/thumbstick")?),
             oxr::Binding::new(&turn, instance.string_to_path("/user/hand/right/input/thumbstick")?),
-            oxr::Binding::new(&run, instance.string_to_path(if options.one_stick { "/user/hand/right/input/thumbstick/click" } else { "/user/hand/left/input/thumbstick/click" })?),
+            // Either stick's click runs: the right's is how a player with the menu's "Right only" sticks runs.
+            oxr::Binding::new(&run, instance.string_to_path("/user/hand/left/input/thumbstick/click")?),
+            oxr::Binding::new(&run, instance.string_to_path("/user/hand/right/input/thumbstick/click")?),
             oxr::Binding::new(&jump, instance.string_to_path("/user/hand/left/input/x/click")?),
             oxr::Binding::new(&fire, instance.string_to_path("/user/hand/right/input/trigger/value")?),
             oxr::Binding::new(&launch.0, instance.string_to_path("/user/hand/left/input/trigger/value")?),
             oxr::Binding::new(&reload, instance.string_to_path("/user/hand/right/input/a/click")?),
             oxr::Binding::new(&board.0, instance.string_to_path("/user/hand/left/input/y/click")?),
             oxr::Binding::new(&next.0, instance.string_to_path("/user/hand/right/input/b/click")?),
-            // The left stick's click whichever stick walks: it is the stick's tilt that `--one-stick` leaves unread.
+            // The left stick's click whichever stick walks: it is the stick's tilt that "Right only" leaves unread.
             oxr::Binding::new(&measure.0, instance.string_to_path("/user/hand/left/input/thumbstick/click")?),
             oxr::Binding::new(&menu_button.0, instance.string_to_path("/user/hand/left/input/menu/click")?),
             oxr::Binding::new(&squeeze, instance.string_to_path("/user/hand/left/input/squeeze/value")?),
@@ -978,13 +978,15 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
         let idle = options.still || menu.open || !lit.focused;
         let stick = |action: &oxr::Action<oxr::Vector2f>| action.state(&session, oxr::Path::NULL).map_or([0.0, 0.0], |s| [s.current_state.x, s.current_state.y]);
         // From a fixed place nothing moves, whatever a stick lying on the desk says.
-        let (flown, turn_stick) = match (idle, options.one_stick) {
+        // With the menu's "Right only" sticks the left is not read at all.
+        let one_stick = menu.choices.sticks == Sticks::Right;
+        let (flown, turn_stick) = match (idle, one_stick) {
             (true, _) => ([0.0; 2], [0.0; 2]),
             (false, true) => (stick(&turn), [0.0; 2]),
             (false, false) => (stick(&fly), stick(&turn)),
         };
         // The sticks as a pilot's controls (`flying`): the right always, the left where it is read.
-        let (right_stick, left_stick) = if options.one_stick { (flown, [0.0; 2]) } else { (turn_stick, flown) };
+        let (right_stick, left_stick) = if one_stick { (flown, [0.0; 2]) } else { (turn_stick, flown) };
         // What the seat flies, if the player is the pilot of something that flies.
         let flier = riding.as_ref().and_then(|sat| flying::Way::of(sat.kind, sat.seat));
         // A Titan's pilot turns the Titan with it instead, and a pilot flies with it.
@@ -1331,12 +1333,18 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 let held_by = (0..2).find(|&side| pilot_hands.holds(side) == Some(cockpit::Control::Stick));
                 let left = if held_by == Some(0) { [0.0; 2] } else { left_stick };
                 let thumbed = flying::dead(left[1]) != 0.0;
+                // An aeroplane's lever clicks into notches; it is set up again when the seat changes.
+                let aeroplane = matches!(way, flying::Way::Wing);
+                if aeroplane != pilot_hands.is_notched() {
+                    pilot_hands = if aeroplane { cockpit::Pilot::aeroplane() } else { cockpit::Pilot::take(throttle) };
+                }
                 let worked = pilot_hands.work(&cockpit, [hand(0), hand(1)], throttle, rate, thumbed);
                 for side in (0..2).filter(|&side| worked.changed[side]) {
                     let felt = oxr::HapticVibration::new().duration(oxr::Duration::from_nanos((LEVER_FELT.0 * 1e9) as i64)).amplitude(LEVER_FELT.1).frequency(oxr::FREQUENCY_UNSPECIFIED);
                     let _ = thump.apply_feedback(&session, sides[side], &felt);
                 }
-                let hat = worked.stick_hand.map_or([0.0; 2], |side| thumbs[side].map(flying::dead));
+                // An aeroplane's stick has no hat: its thumb would only roll it and work the throttle again.
+                let hat = worked.stick_hand.filter(|_| !aeroplane).map_or([0.0; 2], |side| thumbs[side].map(flying::dead));
                 let right = match worked.stick {
                     Some(stick) => stick,
                     // The right thumb is the hat while the right hand holds the stick.
@@ -1357,7 +1365,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     forward: worked.forward.unwrap_or(asked.forward),
                     yaw: asked.yaw,
                     pitch: asked.pitch,
-                    buttons: intent.buttons | asked.buttons | climb | if trigger { BUTTON_FIRE } else { 0 },
+                    // The left thumbstick pushed past its middle works an aeroplane's throttle over the lever's notch.
+                    buttons: intent.buttons | if asked.buttons != 0 { asked.buttons } else { worked.buttons } | climb | if trigger { BUTTON_FIRE } else { 0 },
                     collective: asked.collective,
                     ..intent
                 };

@@ -767,9 +767,9 @@ mod tests {
     }
 
     #[test]
-    fn the_ion_and_the_anvil_have_their_cockpits_where_the_hands_reach_for_them() {
+    fn the_ion_the_anvil_and_the_aeroplanes_have_their_cockpits_where_the_hands_reach_for_them() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
-        for (file, kind) in [("ion", KIND_ION), ("anvil", KIND_ANVIL)] {
+        for (file, kind) in [("ion", KIND_ION), ("anvil", KIND_ANVIL), ("plane", shared::consts::KIND_PLANE), ("seaplane", shared::consts::KIND_SEAPLANE)] {
             let bytes = std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
             let model = Model::read(&bytes).unwrap();
             let cockpit = shared::cockpit::cockpit(kind).unwrap();

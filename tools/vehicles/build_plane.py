@@ -102,8 +102,10 @@ MATERIALS[:] = [
     material("glass", (0.62, 0.84, 0.92), 0.5),
     material("wood", (0.42, 0.26, 0.12)),
     material("white", (0.92, 0.91, 0.86)),
+    material("dial", (0.86, 0.85, 0.8)),
+    material("needle", (0.95, 0.42, 0.08)),
 ]
-PAINT, DARK, METAL, STEEL, GLASS, WOOD, WHITE = range(7)
+PAINT, DARK, METAL, STEEL, GLASS, WOOD, WHITE, DIAL, NEEDLE = range(9)
 
 
 class Part(common.Part):
@@ -183,10 +185,14 @@ class Part(common.Part):
 # its little axle wing, the tailplane and the tail skid. The wings' outer panels go in `wing_L` and `wing_R`.
 # --------------------------------------------------------------------------------------------------
 hull = Part("hull")
+# The fuselage, and the middle wing where it runs through it, are each a solid of their own until the pilot's
+# well is cut out of them (below); then they join the hull.
+body = Part("body")
+centre = Part("centre")
 
 # The fuselage: a slab-sided box that tapers to a knife edge at the tail, deep at the front where it meets
 # the cowling, its top rising a little to the cockpits. (y, centre x, centre z, radius x, radius z)
-hull.loft(
+body.loft(
     [
         (2.38, 0.0, 0.12, 0.44, 0.46),
         (1.7, 0.0, 0.12, 0.46, 0.55),
@@ -201,10 +207,9 @@ hull.loft(
 )
 # Cockpits: openings in the decking with a wooden rim, the pilot's with a little windscreen and a headrest
 # fairing behind; the gunner's rim carries the ring (see `turret`).
-for y, rim in ((0.45, 0.62), (-0.7, 0.66)):
+for y, rim in ((-0.7, 0.66),):
     hull.cylinder((0.0, y, 0.66), 0.27, 0.04, WOOD, segments=12, squash=(1.0, rim / 0.54))
     hull.cylinder((0.0, y, 0.67), 0.23, 0.04, DARK, segments=12, squash=(1.0, rim / 0.54))
-hull.box((0.0, 0.83, 0.75), (0.34, 0.03, 0.16), GLASS, rx=-0.35)
 hull.box((0.0, 0.0, 0.7), (0.16, 0.5, 0.12), PAINT)  # decking hump between the cockpits
 
 # The cowling: a round, open-bottomed shroud over the rotary engine, with the cylinders showing through the
@@ -224,7 +229,8 @@ panels = {-1: Part("wing_L"), 1: Part("wing_R")}
 def wing_slab(outline, z0, z1, mat):
     """A plate of wing (see `Part.slab`), cut at the roots: what is inboard goes in the hull, what is
     outboard in that side's panel."""
-    for part, lo, hi in ((hull, -WING_ROOT, WING_ROOT), (panels[-1], -math.inf, -WING_ROOT), (panels[1], WING_ROOT, math.inf)):
+    inboard = centre if z0 < WINGS[1][0] < z1 else hull
+    for part, lo, hi in ((inboard, -WING_ROOT, WING_ROOT), (panels[-1], -math.inf, -WING_ROOT), (panels[1], WING_ROOT, math.inf)):
         piece = clip_x(outline, lo, hi)
         if piece:
             part.slab(piece, z0, z1, mat)
@@ -281,6 +287,28 @@ for side in (-1, 1):
 hull.box((0.0, BOMB_PIVOT.y, -0.55), (0.5, 0.75, 0.05), METAL)
 hull_obj = hull.build()
 
+# The pilot's cockpit: a well cut down into the fuselage, its walls and floor dark, so the stick and lever stand
+# in it, a wooden coaming round its edge and the windscreen ahead of it. Then the cockpit itself
+# (`common.cockpit`), seen only from the seat: the pilot's eye is PLANE_SEAT_HEADS[0].
+EYE = (0.0, 0.98, -0.45)
+WELL_BACK, WELL_FRONT, WELL_HALF = EYE[2] + 0.33, EYE[2] - 0.57, 0.36
+cut = [body.build(), centre.build()]
+for obj in cut:
+    common.cut_well(obj, Part, (0.0, 0.5, (WELL_BACK + WELL_FRONT) / 2), (WELL_HALF * 2, 0.8, WELL_BACK - WELL_FRONT), DARK)
+trim = Part("trim")
+for side in (-1, 1):
+    trim.box((side * (WELL_HALF + 0.02), -(WELL_BACK + WELL_FRONT) / 2, 0.68), (0.05, WELL_BACK - WELL_FRONT + 0.09, 0.05), WOOD)
+for z in (WELL_BACK, WELL_FRONT):
+    trim.box((0.0, -z, 0.68), (WELL_HALF * 2 + 0.09, 0.05, 0.05), WOOD)
+trim.box((0.0, 1.04, 0.75), (0.34, 0.03, 0.16), GLASS, rx=-0.35)
+trim_obj = trim.build()
+bpy.ops.object.select_all(action="DESELECT")
+for obj in (trim_obj, *cut, hull_obj):
+    obj.select_set(True)
+bpy.context.view_layer.objects.active = hull_obj
+bpy.ops.object.join()
+cockpit_objs = common.cockpit(Part, hull_obj, EYE, {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE})
+
 # Each side's panels turn about, and fly off from, their own middle: halfway out from the root to the wing
 # box's tip, in the middle of the box.
 wing_objs = {}
@@ -320,12 +348,13 @@ prop_obj = prop.build()
 fixed_guns = []
 for name, pivot in (("gun_L", GUN_PIVOTS[0]), ("gun_R", GUN_PIVOTS[1])):
     g = Part(name, location=pivot)
-    g.box((0.0, -1.15, -0.03), (0.1, 0.42, 0.14), DARK)  # receiver and breech
-    g.cylinder((0.0, -0.5, 0.0), 0.05, 0.9, DARK, axis="Y", segments=8)  # cooling jacket
-    for y in (-0.8, -0.55, -0.3):
+    # The breeches stop short of the windscreen, clear of the pilot's dials.
+    g.box((0.0, -0.71, -0.03), (0.1, 0.42, 0.14), DARK)  # receiver and breech
+    g.cylinder((0.0, -0.25, 0.0), 0.05, 0.5, DARK, axis="Y", segments=8)  # cooling jacket
+    for y in (-0.42, -0.25):
         g.cylinder((0.0, y, 0.0), 0.054, 0.05, METAL, axis="Y", segments=8)  # its ribs
     g.cylinder((0.0, -0.02, 0.0), 0.025, 0.06, METAL, axis="Y", segments=6)  # muzzle
-    g.box((0.0, -0.95, -0.12), (0.08, 0.3, 0.08), METAL)  # mount on the decking
+    g.box((0.0, -0.65, -0.12), (0.08, 0.3, 0.08), METAL)  # mount on the decking
     fixed_guns.append(g.build())
     fixed_guns[-1].parent = hull_obj
 
@@ -402,7 +431,7 @@ for k, (dx, dy) in enumerate(((-0.14, 0.22), (0.14, 0.22), (-0.14, -0.22), (0.14
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, *wing_objs.values(), gear_obj, prop_obj, turret_obj, ring_gun_obj, elevator_obj, rudder_obj, *fixed_guns, *ailerons, *bombs]
+everything = [hull_obj, *cockpit_objs, *wing_objs.values(), gear_obj, prop_obj, turret_obj, ring_gun_obj, elevator_obj, rudder_obj, *fixed_guns, *ailerons, *bombs]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 
@@ -441,3 +470,4 @@ def preview(directory):
 
 if PREVIEW:
     preview(PREVIEW)
+    common.cockpit_preview(PREVIEW, EYE)

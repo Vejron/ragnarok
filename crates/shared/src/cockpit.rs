@@ -1,5 +1,5 @@
 //! The controls and instruments inside a pilot's cockpit: a stick in the middle, a throttle lever to
-//! the right of the seat and a dash with two dials, speed on the left and height on the right.
+//! the left of the seat and a dash with two dials, speed on the left and height on the right.
 //!
 //! They are laid out from the pilot's eye (`seat_heads[0]`), so one layout fits every craft that has
 //! them. The Blender scripts build them from the same numbers (`tools/vehicles/common.py`,
@@ -7,7 +7,7 @@
 //! ([docs/COCKPIT.md](../../../docs/COCKPIT.md)). Positions are in the hull frame (+x right, +y up,
 //! -z ahead), metres.
 
-use crate::consts::{KIND_ANVIL, KIND_ION};
+use crate::consts::{KIND_ANVIL, KIND_ION, KIND_PLANE, KIND_SEAPLANE};
 use crate::vehicles::vehicle_def;
 
 /// Where the stick's foot is from the pilot's eye, metres: it pivots there.
@@ -21,8 +21,9 @@ pub const STICK_TILT: f32 = 0.35;
 /// How far a hand moves the grip to lean the stick right over, metres.
 pub const STICK_TRAVEL: f32 = 0.10;
 
-/// Where the throttle lever's pivot is from the pilot's eye, metres: to the right of the seat.
-pub const THROTTLE_FROM_EYE: [f32; 3] = [0.28, -0.72, -0.10];
+/// Where the throttle lever's pivot is from the pilot's eye, metres: to the left of the seat, where
+/// the left hand falls on it and leaves the right for the stick.
+pub const THROTTLE_FROM_EYE: [f32; 3] = [-0.28, -0.72, -0.10];
 /// How long the lever is from its pivot to the middle of its knob, metres.
 pub const THROTTLE_LENGTH: f32 = 0.28;
 /// How far the lever swings from shut (leaning back) to full (leaning ahead), radians.
@@ -88,7 +89,7 @@ pub fn needle(share: f32) -> f32 {
 
 /// The cockpit of a `kind`'s pilot, if it has one.
 pub fn cockpit(kind: u8) -> Option<Cockpit> {
-    if !matches!(kind, KIND_ION | KIND_ANVIL) {
+    if !matches!(kind, KIND_ION | KIND_ANVIL | KIND_PLANE | KIND_SEAPLANE) {
         return None;
     }
     let eye = *vehicle_def(kind).seat_heads.first()?;
@@ -100,9 +101,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_ion_and_the_anvil_have_cockpits_and_a_jeep_has_none() {
-        assert!(cockpit(KIND_ION).is_some());
-        assert!(cockpit(KIND_ANVIL).is_some());
+    fn the_ion_the_anvil_and_the_aeroplanes_have_cockpits_and_a_jeep_has_none() {
+        for kind in [KIND_ION, KIND_ANVIL, KIND_PLANE, KIND_SEAPLANE] {
+            assert!(cockpit(kind).is_some(), "{kind}");
+        }
         assert!(cockpit(crate::consts::KIND_JEEP).is_none());
     }
 
@@ -118,6 +120,23 @@ mod tests {
         let ball = crate::vehicles::ion::ION_BALL_RADIUS;
         for point in [cockpit.stick, cockpit.stick_grip(), cockpit.throttle, cockpit.throttle_knob(0.0), cockpit.throttle_knob(1.0), cockpit.dials[0], cockpit.dials[1]] {
             assert!(point.iter().map(|k| k * k).sum::<f32>().sqrt() < ball - 0.05, "{point:?}");
+        }
+    }
+
+    #[test]
+    fn the_lever_is_to_the_left_of_the_stick() {
+        let cockpit = cockpit(KIND_ION).unwrap();
+        assert!(cockpit.throttle_knob(0.5)[0] < cockpit.stick_grip()[0] - 0.2);
+    }
+
+    #[test]
+    fn everything_in_an_aeroplanes_cockpit_is_inside_its_fuselage() {
+        for kind in [KIND_PLANE, KIND_SEAPLANE] {
+            let cockpit = cockpit(kind).unwrap();
+            let half = vehicle_def(kind).half_extents();
+            for point in [cockpit.stick, cockpit.throttle, cockpit.throttle_knob(0.0), cockpit.throttle_knob(1.0)] {
+                assert!(point[0].abs() < half[0] - 0.1 && point[1] > -half[1], "{kind} {point:?}");
+            }
         }
     }
 

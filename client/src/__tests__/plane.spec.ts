@@ -52,6 +52,15 @@ describe('PlaneModel', () => {
     plane.dispose()
   })
 
+  it('has a cockpit for its pilot, hidden until they look out of it', () => {
+    const plane = new PlaneModel(1)
+    expect(plane.cockpit).not.toBeNull()
+    expect(named(plane, 'cockpit').visible).toBe(false)
+    plane.showCockpit({ throttle: 1, speed: 40, height: 100 })
+    expect(named(plane, 'cockpit').visible).toBe(true)
+    plane.dispose()
+  })
+
   it('stays low-poly', () => {
     const plane = new PlaneModel(1)
     const triangles = triangleCount(plane.root)

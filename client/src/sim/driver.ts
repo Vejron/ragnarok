@@ -57,6 +57,7 @@ export class VehicleDriver {
   lastCorrection = 0
   /** How hard the newest input works the engine, -1..1: what its engine is heard to do at once (`Steer.throttle`). */
   private worked = 0
+  private lifted = 0
   /**
    * The rams that broke through a wall which the server has not yet answered: the input each
    * happened on, and the velocity the vehicle went on with. A replay meets the hole already made,
@@ -96,6 +97,11 @@ export class VehicleDriver {
     return this.id !== 0 ? this.worked : 0
   }
 
+  /** The lift axis of the newest input, -1..1: an aeroplane's throttle, Space (+1, full) or Shift (-1, cut). */
+  get lift(): number {
+    return this.id !== 0 ? this.lifted : 0
+  }
+
   /** Remembers an input the vehicle has not been told of, for a replay once the player drives. */
   record(input: InputFrame) {
     this.pending.push(input)
@@ -124,6 +130,7 @@ export class VehicleDriver {
   private stepWith(input: InputFrame): CarBodyState | null {
     const controls = controlsOf(input, this.kind)
     this.worked = isRotorcraft(this.kind) ? controls.lift : controls.throttle
+    this.lifted = controls.lift
     const broke = this.motor.driveCar(this.id, controls, TICK_DT)
     const known = this.rams.find((ram) => ram.seq === input.seq)
     // A replay drives through the hole this input first broke: it slows as it did then.

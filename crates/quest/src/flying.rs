@@ -10,7 +10,7 @@
 //!
 //! - **The right stick** is the cyclic or the control column: pushed ahead the nose goes down, to
 //!   the side it banks. The Ion's turns its nose to the side and up and down.
-//! - **The left hand** is the lever and pedals: the left stick, or with `--one-stick` (or whenever
+//! - **The left hand** is the lever and pedals: the left stick, or with the menu's "Right only" sticks (or whenever
 //!   the player likes) the left grip squeezed round a lever that is not there, moved from where it
 //!   closed. Up and down work a helicopter's collective (it stays where it is let go) and take the
 //!   Ion and a submarine up and down; to the side are a helicopter's pedals and the Ion's sideways
@@ -84,7 +84,7 @@ impl Way {
 pub struct Sticks {
     /// The right stick: +x to the right, +y pushed ahead, -1..=1.
     pub right: [f32; 2],
-    /// The left stick, or nothing where it is not read (`--one-stick`).
+    /// The left stick, or nothing where it is not read (the menu's "Right only" sticks).
     pub left: [f32; 2],
     /// How far the left hand has moved since its grip closed on the lever, metres along the hull's
     /// own axes (right, up, ahead), or `None` while it is open.

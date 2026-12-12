@@ -100,10 +100,9 @@ scripts/quest-run.sh --at 300,-520 --server <the Mac's address>:8798
   hotbar in hand ([below](#the-hands-and-the-gun)). Y (on the left controller) gets into the nearest
   vehicle within reach, and out of it ([below](#in-a-seat)). The left stick pressed measures an ape's height again ([APE.md](APE.md)). Inputs are stepped at the server's 60 ticks a second whatever the
   display's rate, four in a frame at most.
-- **`--one-stick` is for a controller whose left stick is broken**: the right stick walks and runs,
-  the left is not read, and the player turns with their body alone. The development headset's left
-  stick is stuck, so `quest-run.sh` has it on unless `--two-sticks` is given; `--bundle` reads both
-  sticks unless `--one-stick` is asked for.
+- **The menu's "Sticks: Right only" is for a controller whose left stick is broken**: the right
+  stick walks and runs (either stick's click runs), the left is not read, and the player turns with
+  their body alone. It is kept with the player's other choices, so it is chosen once on a headset.
 - **`--at` is asked for as the spawn.** The server uses it if it will do (not in water or a building).
 - **The log says how the game stands** once a second: the link, where the soldier is, the round trip,
   the largest correction and the inputs not yet acknowledged.
@@ -421,7 +420,7 @@ door the soldier stands by or the first that is free.
   a technical's, a helicopter's chin or door gun, the Pak's, a plane's rear gun) and a mortar's tube
   (`Aim::Lob`) have the same two marks, the yellow one from the gunner's own eye, since they have no
   sight (`Trained::sighted`). A mortar's tube turns with the look, and the stick that walks (the
-  left, or the right with `--one-stick`) pushed over half way up or down walks its range dial
+  left, or the right with "Right only" sticks) pushed over half way up or down walks its range dial
   (`BUTTON_RANGE_UP` and `_DOWN`, the browser's W and S), until the red mark comes onto the yellow
   one; the wrist tells the range dialled. A red mark the eye cannot see where it lies (a bomb
   comes down behind trees or a rise) is drawn on what hides it, in the line to where it falls
@@ -474,7 +473,7 @@ door the soldier stands by or the first that is free.
 
   The left grip is a lever that is not there: it ticks in the hand as it closes and opens, it reads
   how far the hand has moved since it closed, along the hull's own axes, and a helicopter's lever
-  stays where it is let go. It is how one flies with `--one-stick`. The pedals' full travel puts the
+  stays where it is let go. It is how one flies with "Right only" sticks. The pedals' full travel puts the
   look `OVERREACH` (1.1) times as far off the nose as turns it at the tail rotor's fastest; the
   Ion's stick puts it as far off as its fastest turn. An aeroplane let go flies on level along its
   heading, as with no mouse. The helicopter's lever starts as the browser's does
@@ -482,14 +481,16 @@ door the soldier stands by or the first that is free.
   The wrist tells the pilot of a helicopter where the lever is and how fast the rotor turns, red as
   "Low rotor" when it droops (`wrist::Rotor`; `cargo run -p quest --example wrist -- pilot <out>`).
   A gunner's seat in any of them is trained by looking, as before.
-- **Cockpits** (`quest::cockpit`, [COCKPIT.md](COCKPIT.md)). The Ion's and the Anvil's pilot sits
-  in a cockpit with a stick in the middle, a throttle lever to the right of the seat and two dials,
+- **Cockpits** (`quest::cockpit`, [COCKPIT.md](COCKPIT.md)). The pilot of the Ion, the Anvil, the
+  triplane or the seaplane sits in a cockpit with a stick in the middle, a throttle lever to the left
+  of the seat and two dials,
   speed and height over the ground, with their figures printed under the needles. A grip closed
   within 12 cm of the stick's handle or the lever's knob takes it, with a tick in the hand. The
   stick moved 10 cm ahead or to the side is the right thumbstick pushed right over, and springs back
   let go; the hand on it fires with its trigger, and its thumbstick is the stick's hat, pushing
   aside and climbing. The lever pushed ahead opens the throttle and stays where it is let go: the
-  input sent is the rate that takes the predicted throttle to it. The thumbsticks still work, and
+  input sent is the rate that takes the predicted throttle to it. An aeroplane's lever clicks into
+  three notches instead, cut, cruise and full, as its throttle has. The thumbsticks still work, and
   the lever follows the throttle they set. Only the pilot sees the cockpit.
 - **Boats and the submarine.** A boat (`Lift::Boat`) and the ship (`Lift::Sail`) are driven as a
   car is. A submarine's captain (`flying::Way::Dive`) drives it with the right stick and takes it up
@@ -1485,7 +1486,7 @@ the system cannot place the app, and the launch times out. The app then sits in 
 What the script was asked is written to the file `settings` in the app's own directory on the headset
 (`/sdcard/Android/data/com.ragnarok.quest/files/settings`, one `name=value` to a line), which the app
 reads when it starts. It outlasts a restart of the headset, so the app started from the library
-plays as it did when the script last installed it: the same world, server and `--one-stick`. To
+plays as it did when the script last installed it: the same world and server. To
 have an installed app that joins the live server, run the script once with `--server <host name>`.
 
 `--bundle` (with `--server`) builds `target/quest/ragnarok-bundled.apk`, an APK to give to somebody

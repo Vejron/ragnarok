@@ -173,6 +173,14 @@ class Part:
         m = Matrix.Translation(centre) @ Matrix.Rotation(rx, 4, "X") @ Matrix.Diagonal((*size, 1.0))
         self._tag(bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)["verts"], mat)
 
+    def bar(self, a, b, width, depth, mat):
+        """A bar from `a` to `b`, `width` by `depth` across."""
+        a, b = Vector(a), Vector(b)
+        along = b - a
+        turn = along.to_track_quat("Z", "Y").to_matrix().to_4x4()
+        m = Matrix.Translation((a + b) / 2) @ turn @ Matrix.Diagonal((width, depth, along.length, 1.0))
+        self._tag(bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)["verts"], mat)
+
     def cylinder(self, centre, radius, depth, mat, axis="Z", segments=10, radius2=None, squash=(1.0, 1.0)):
         """A cylinder or frustum. `squash` stretches the two cross-section axes (a slot or an ellipse)."""
         turn = {"Z": Matrix.Identity(4), "X": Matrix.Rotation(math.pi / 2, 4, "Y"), "Y": Matrix.Rotation(-math.pi / 2, 4, "X")}[axis]
@@ -347,7 +355,7 @@ def preview(directory, middle=-1.5, scale=11.5):
 # --------------------------------------------------------------------------------------------------
 STICK_FROM_EYE = (0.0, -0.78, -0.30)
 STICK_LENGTH = 0.36
-THROTTLE_FROM_EYE = (0.28, -0.72, -0.10)
+THROTTLE_FROM_EYE = (-0.28, -0.72, -0.10)
 THROTTLE_LENGTH = 0.28
 DIALS_FROM_EYE = ((-0.16, -0.36, -0.48), (0.16, -0.36, -0.48))
 DIAL_RADIUS = 0.065
@@ -447,6 +455,24 @@ def cockpit(part_class, parent, eye, mats):
         obj.parent = cockpit_obj
         built.append(obj)
     return built
+
+
+def cut_well(obj, part_class, centre, size, mat):
+    """Cuts a box out of `obj` (a built part, one closed solid: the cut goes wrong through solids run into each
+    other) so a cockpit's controls stand in it, seen from the seat: `centre` and `size` are game (x, y, z),
+    metres. The walls and floor the cut leaves take `mat`."""
+    cutter = part_class("well")
+    cutter.box(Vector((centre[0], -centre[2], centre[1])), (size[0], size[2], size[1]), mat)
+    cutter_obj = cutter.build()
+    cut = obj.modifiers.new("well", "BOOLEAN")
+    cut.operation = "DIFFERENCE"
+    cut.solver = "EXACT"
+    cut.object = cutter_obj
+    if hasattr(cut, "material_mode"):
+        cut.material_mode = "TRANSFER"
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.modifier_apply(modifier="well")
+    bpy.data.objects.remove(cutter_obj, do_unlink=True)
 
 
 def cockpit_preview(directory, eye):

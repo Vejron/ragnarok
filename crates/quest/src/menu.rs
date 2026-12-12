@@ -83,6 +83,34 @@ impl Talk {
     }
 }
 
+/// Which thumbsticks the player plays with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sticks {
+    /// Both: the left walks and flies, the right turns and rises.
+    #[default]
+    Both,
+    /// The right alone, for a controller whose left stick is broken: it walks and runs, flies what the
+    /// left would and works an aircraft's lever pushed far up or down; turning is by the head or
+    /// the body. The left stick is not read at all.
+    Right,
+}
+
+impl Sticks {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Both => "Both",
+            Self::Right => "Right only",
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::Both => "both",
+            Self::Right => "right",
+        }
+    }
+}
+
 /// What the player chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choices {
@@ -97,6 +125,7 @@ pub struct Choices {
     /// on the same one hears each other (`crate::voice`). `None` is no voice.
     pub voice: Option<String>,
     pub talk: Talk,
+    pub sticks: Sticks,
 }
 
 /// Characters in a voice channel code: the server's `VOICE_CODE_CHARS` (`server/src/profile.rs`).
@@ -111,7 +140,7 @@ pub fn voice_code(text: &str) -> Option<String> {
 
 impl Default for Choices {
     fn default() -> Self {
-        Self { name: String::new(), color: None, loadout: STANDARD_LOADOUT, turning: Turning::default(), voice: None, talk: Talk::default() }
+        Self { name: String::new(), color: None, loadout: STANDARD_LOADOUT, turning: Turning::default(), voice: None, talk: Talk::default(), sticks: Sticks::default() }
     }
 }
 
@@ -139,6 +168,11 @@ impl Choices {
                         choices.talk = talk;
                     }
                 }
+                "sticks" => {
+                    if let Some(sticks) = [Sticks::Both, Sticks::Right].into_iter().find(|sticks| sticks.word() == value.trim()) {
+                        choices.sticks = sticks;
+                    }
+                }
                 "turning" => {
                     if let Some(turning) = [Turning::Snap30, Turning::Snap45, Turning::Smooth].into_iter().find(|turning| turning.word() == value.trim()) {
                         choices.turning = turning;
@@ -153,7 +187,7 @@ impl Choices {
     /// The text [`Choices::read`] reads back.
     pub fn written(&self) -> String {
         let loadout: Vec<String> = self.loadout.iter().map(u8::to_string).collect();
-        let mut text = format!("name={}\nloadout={}\nturning={}\ntalk={}\n", self.name, loadout.join(","), self.turning.word(), self.talk.word());
+        let mut text = format!("name={}\nloadout={}\nturning={}\ntalk={}\nsticks={}\n", self.name, loadout.join(","), self.turning.word(), self.talk.word(), self.sticks.word());
         if let Some(color) = self.color {
             text += &format!("color={color}\n");
         }
@@ -217,6 +251,7 @@ enum Act {
     Turning(Turning),
     Voice,
     Talk(Talk),
+    Sticks(Sticks),
     /// No voice channel.
     Silent,
     Join,
@@ -252,7 +287,7 @@ enum Page {
 
 /// How wide and tall the panel is, metres.
 const WIDTH: f32 = 0.9;
-const HEIGHT: f32 = 0.82;
+const HEIGHT: f32 = 0.92;
 /// How tall its title's letters are and the rest's, metres.
 const TITLE: f32 = 0.04;
 const LETTER: f32 = 0.026;
@@ -369,6 +404,7 @@ impl Menu {
             }
             Act::Silent => {}
             Act::Talk(talk) => self.choices.talk = talk,
+            Act::Sticks(sticks) => self.choices.sticks = sticks,
             Act::Colour(color) => self.choices.color = Some(color),
             Act::Slot(slot) => self.choices.loadout[slot] = next_item(&self.choices.loadout, slot),
             Act::Turning(turning) => self.choices.turning = turning,
@@ -502,6 +538,12 @@ impl Menu {
             self.button(Act::Talk(talk), [middle, row(5.1)], [width, 0.06], talk.label(), chosen);
         }
 
+        label(&mut self.sheet, 6.1, "Sticks");
+        for (sticks, middle, width) in [(Sticks::Both, -0.06, 0.2), (Sticks::Right, 0.18, 0.26)] {
+            let chosen = self.choices.sticks == sticks;
+            self.button(Act::Sticks(sticks), [middle, row(6.1)], [width, 0.06], sticks.label(), chosen);
+        }
+
         let bottom = -HEIGHT * 0.5 + 0.065;
         match self.joined.as_ref().map(|joined| joined.same_player(&self.choices)) {
             None => self.go(Act::Join, [0.0, bottom], "Play"),
@@ -623,7 +665,7 @@ mod tests {
 
     #[test]
     fn choices_are_kept_and_read_back_and_junk_is_left_out() {
-        let choices = Choices { name: "Åsa Ek".into(), color: Some(3), loadout: [ITEM_AK5, ITEM_NONE, ITEM_GRENADE, ITEM_DRONE, ITEM_BRICKS], turning: Turning::Smooth, voice: Some("AB12".into()), talk: Talk::Open };
+        let choices = Choices { name: "Åsa Ek".into(), color: Some(3), loadout: [ITEM_AK5, ITEM_NONE, ITEM_GRENADE, ITEM_DRONE, ITEM_BRICKS], turning: Turning::Smooth, voice: Some("AB12".into()), talk: Talk::Open, sticks: Sticks::Right };
         assert_eq!(Choices::read(&choices.written()), choices);
         assert_eq!(Choices::read(""), Choices::default());
         let junk = Choices::read("color=12\nloadout=2,2,0,0,0\nturning=sideways\nname=abcdefghijklmnopqrstu\nvoice=AB-1");
@@ -634,7 +676,7 @@ mod tests {
 
     #[test]
     fn the_query_joins_as_an_ape_with_the_name_escaped_the_colour_loadout_spawn_and_voice_channel() {
-        let choices = Choices { name: "Åsa Ek".into(), color: Some(3), loadout: [ITEM_AK5, ITEM_NONE, ITEM_GRENADE, ITEM_DRONE, ITEM_BRICKS], turning: Turning::Snap45, voice: Some("AB12".into()), talk: Talk::Hand };
+        let choices = Choices { name: "Åsa Ek".into(), color: Some(3), loadout: [ITEM_AK5, ITEM_NONE, ITEM_GRENADE, ITEM_DRONE, ITEM_BRICKS], turning: Turning::Snap45, voice: Some("AB12".into()), talk: Talk::Hand, sticks: Sticks::Both };
         assert_eq!(choices.query(Some([300.0, -520.0])), "ape=1&name=%C3%85sa%20Ek&color=3&loadout=2,0,3,8,11&spawn=30000,-52000&voice=AB12");
         assert_eq!(Choices::default().query(None), format!("ape=1&loadout={}", STANDARD_LOADOUT.map(|item| item.to_string()).join(",")));
     }
@@ -699,9 +741,11 @@ mod tests {
         assert!(!menu.open);
         menu.joined();
 
-        // Opened again, a change of turning alone goes back to the game; a new colour joins again.
+        // Opened again, a change of turning or of sticks alone goes back to the game; a new colour joins again.
         menu.toggle();
         press(&mut menu, Act::Turning(Turning::Snap45));
+        press(&mut menu, Act::Sticks(Sticks::Right));
+        assert_eq!(menu.choices.sticks, Sticks::Right);
         menu.lines();
         assert!(menu.spots.iter().all(|spot| spot.act != Act::Join));
         press(&mut menu, Act::Colour(1));

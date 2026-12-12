@@ -2199,8 +2199,11 @@ export const STICK_TILT = 0.35
 /** How far a hand moves the grip to lean the stick right over, metres. */
 export const STICK_TRAVEL = 0.10
 
-/** Where the throttle lever's pivot is from the pilot's eye, metres: to the right of the seat. */
-export const THROTTLE_FROM_EYE = [0.28, -0.72, -0.10] as const
+/**
+ * Where the throttle lever's pivot is from the pilot's eye, metres: to the left of the seat, where
+ * the left hand falls on it and leaves the right for the stick.
+ */
+export const THROTTLE_FROM_EYE = [-0.28, -0.72, -0.10] as const
 
 /** How long the lever is from its pivot to the middle of its knob, metres. */
 export const THROTTLE_LENGTH = 0.28
