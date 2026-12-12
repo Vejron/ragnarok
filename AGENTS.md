@@ -167,3 +167,4 @@ The README's "Deploying" section has the full steps. In short: commit first, bec
 - `.claude/skills/add-vehicle`: the checklist for adding a vehicle kind, end to end.
 - `.claude/skills/animate-soldier`: adding or reworking a clip of the soldier (`tools/character/build_character.py`), how to check it, and the client side.
 - `.claude/skills/add-orienteering-map`: putting an OCAD map and its render into a world, from `temp-maps/ocad/` to a deploy.
+- `.claude/skills/ship-quest`: shipping a new Quest build to the testers on the Meta Horizon Store's ALPHA channel.
