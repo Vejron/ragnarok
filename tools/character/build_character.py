@@ -8,8 +8,8 @@ Builds the player character and exports it to client/public/models/player.glb.
 It runs in three stages (CHARACTER-LOOKS.md in docs/ has the whole pipeline):
   1. The source rig: the game's own 27 bone rig, its clips posed in code below, one baked action per
      movement clip per stance. Its body (`bodies.py`) is not exported; it settles the lying clips.
-  2. The people (`dummy.py`): crash-test dummies with a person's proportions, each in what says who
-     it is, built onto one skeleton named as the game names its bones.
+  2. The people (`people.py`): men and women made by MPFB 2 (MakeHuman, `mpfb_bodies.py`), stood in
+     the T-pose, fitted onto one skeleton named as the game names its bones and dressed for each look.
   3. The clips onto the people (`retarget.py`): every source clip, and in place of some of them the
      hand-keyed clips of Quaternius' Universal Animation Library (`library.py`, `FROM_LIBRARY`). The
      weapons are moved onto the people's right hand. Only the people, their skeleton and the weapons
@@ -21,11 +21,13 @@ clips in `FROM_LIBRARY` are the library's, the source's of that name giving only
     Y up, facing +Z (the renderer spins it by PI so it faces the game's -Z).
   * Origin is at the feet. The source rig is about 1.75 m tall; the people stand 1.70 m, matching the
     1.7 m capsule.
-  * Looks: nine bodies, `body_<name>` for each row of `dummy.BODIES`, all on the one skeleton;
+  * Looks: twelve bodies, `body_<name>` for each of `people.BODIES`, all on the one skeleton;
     the client shows one.
-  * Three materials, so up to three draw calls per player: `outfit` (vertex colours are shades of white,
-    tinted per character at runtime: a soldier's patches, a civilian's top), `gear` (vertex colours are
-    the final colours) and `skin` (shades of white, tinted with a skin tone). Each weapon is its own
+  * Three materials, so up to three draw calls per player, each a texture under vertex colours:
+    `outfit` (the atlas's greys under white, tinted per character at runtime: a soldier's armbands, a
+    civilian's top), `gear` (the atlas under the final colours) and `skin` (the body's skin texture,
+    `skin_light_man`; the client puts on each person's own, `skin_<tone>_<sex>`, held by the `skins`
+    mesh's materials). Each weapon is its own
     mesh, `weapon_<name>`, skinned to the right hand and made in the pose it is held in.
   * Hands and feet: `fingers_*` curls the four fingers together and `thumb_*` the thumb; `toes_*` bends
     at the ball of the foot. No clip keys them itself: `bake` closes the hands on what the stance holds
@@ -80,6 +82,7 @@ sys.path.insert(0, HERE)
 import bodies  # noqa: E402
 import library  # noqa: E402
 import dummy  # noqa: E402
+import people  # noqa: E402
 import retarget  # noqa: E402
 from parts import MAT_GEAR, MAT_OUTFIT, MAT_SKIN, Builder, grey, sharpen, srgb  # noqa: E402
 
@@ -2484,14 +2487,31 @@ for obj in look_objects + weapon_objects:
     obj.name = "source_" + obj.name
     obj.data.name = "source_" + obj.data.name
 
-# The target's vertex groups, one per bone in its order.
-TGROUPS = {name: i for i, name in enumerate(dummy.PARENT)}
-target, people, JOINTS = dummy.build(TGROUPS)
-people_objects = []
-for name, builder in people.items():
-    obj, me = make_object(f"body_{name}", builder, target, TGROUPS)
-    print(f"{obj.name}: {sum(len(p.vertices) - 2 for p in me.polygons)} tris, {max(v.co.z for v in me.vertices):.3f} m tall")
-    people_objects.append(obj)
+# The target's vertex groups, one per bone in its order: the skeleton, then the ends' bones.
+TGROUPS = {name: i for i, name in enumerate([*dummy.PARENT, *people.STUMPS])}
+target, people_bodies, JOINTS, TEXTURES = people.build(TGROUPS, (outfit_mat, gear_mat, skin_mat))
+people_objects = list(people_bodies.values())
+
+
+def textured(material, image):
+    """Draws `material` by `image` at the mesh's UVs, under its vertex colours."""
+    nt = material.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    colour = next(n for n in nt.nodes if n.type == "VERTEX_COLOR")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 1.0
+    nt.links.new(tex.outputs["Color"], mix.inputs["A"])
+    nt.links.new(colour.outputs["Color"], mix.inputs["B"])
+    nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+
+
+textured(outfit_mat, TEXTURES["atlas"])
+textured(gear_mat, TEXTURES["atlas"])
+textured(skin_mat, TEXTURES["skin_light_man"])
 
 # The source rig in the target's rest pose, a T-pose: arms out level, palms down.
 reset_pose()
@@ -2809,7 +2829,7 @@ for stance in ONE_HANDED:
 # Measured on the soldier's posed body, the crawls are lowered or raised as a whole so the lowest point
 # of their cycle touches the ground, and getting up and sliding are raised wherever they would go
 # through it. The client stands a lying body's origin on the ground.
-GAUGE = next(o for o in people_objects if o.name == "body_soldier")
+GAUGE = next(o for o in people_objects if o.name == "body_soldier_man")
 
 
 def lowest(act, frame):
@@ -2889,7 +2909,7 @@ for name in ("walk_fwd", "walk_back", "walk_left", "walk_right", "run_fwd", "run
 for clip in ("sit", "idle"):
     target.animation_data.action = bpy.data.actions[clip]
     scene.frame_set(0)
-    print(f"HEAD {clip}: {(target.matrix_world @ target.pose.bones['head'].matrix).to_translation().z:.3f} m")
+    print(f"HEAD {clip}: {(target.matrix_world @ target.pose.bones['head'].matrix).to_translation().z + people.HEAD_MIDDLE:.3f} m (the head's middle)")
 # Where the seat is under a sitting body: the underside of its hips and thighs (`HEAD_OVER_SEAT` in
 # client/src/render/lifts.ts is the head's middle over it).
 target.animation_data.action = bpy.data.actions["sit"]
@@ -2897,11 +2917,11 @@ scene.frame_set(0)
 _seated = {GAUGE.vertex_groups[n].index for n in ("hips", "thigh_L", "thigh_R")}
 _mesh = GAUGE.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
 print(f"SEAT sit: {min((GAUGE.matrix_world @ v.co).z for v in _mesh.vertices if any(g.group in _seated for g in v.groups)):.3f} m")
-# Where its feet rest: the soles' lowest point under the head's middle (0.1 m over the head's joint), and
+# Where its feet rest: the soles' lowest point under the head's middle (`people.HEAD_MIDDLE` over the head's joint), and
 # how far the soles' middle is ahead of the head, to set against a vehicle's floor.
 _feet = {GAUGE.vertex_groups[n].index for n in ("foot_L", "foot_R")}
 _soles = [GAUGE.matrix_world @ v.co for v in _mesh.vertices if any(g.group in _feet for g in v.groups)]
-_head = (target.matrix_world @ target.pose.bones["head"].matrix).to_translation() + Vector((0, 0, 0.1))
+_head = (target.matrix_world @ target.pose.bones["head"].matrix).to_translation() + Vector((0, 0, people.HEAD_MIDDLE))
 print(f"FEET sit: soles {_head.z - min(p.z for p in _soles):.3f} m under the head's middle, {abs(sum(p.y for p in _soles) / len(_soles) - _head.y):.3f} m ahead of it")
 GAUGE.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh_clear()
 target.animation_data.action = None
@@ -2978,13 +2998,51 @@ bpy.ops.object.mode_set(mode="OBJECT")
 # --------------------------------------------------------------------------------------------------
 # Export
 # --------------------------------------------------------------------------------------------------
+# The weapons are drawn by the people's materials, so by the atlas too: their UVs all on its white,
+# under their vertex colours.
+for obj in target_weapons:
+    if not obj.data.uv_layers:
+        uv = obj.data.uv_layers.new(name="UVMap")
+        uv.data.foreach_set("uv", [c for _ in obj.data.loops for c in people.white_uv()])
+
+
+def skins_holder():
+    """A mesh of nothing (one triangle with no area) with a material for each skin, `skin_<tone>_<sex>`,
+    each drawn by its skin texture, so the export carries every skin for the client to put on. The
+    client never draws it."""
+    me = bpy.data.meshes.new("skins")
+    n = len([k for k in TEXTURES if k.startswith("skin_")])
+    me.from_pydata([(0, 0, 0)] * (3 * n), [], [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(n)])
+    me.uv_layers.new(name="UVMap")
+    obj = bpy.data.objects.new("skins", me)
+    scene.collection.objects.link(obj)
+    for i, name in enumerate(sorted(k for k in TEXTURES if k.startswith("skin_"))):
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+        tex.image = TEXTURES[name]
+        m.node_tree.links.new(tex.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+        me.materials.append(m)
+        me.polygons[i].material_index = i
+    return obj
+
+
+SKINS = skins_holder()
+
+
 def export():
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     bpy.ops.object.select_all(action="DESELECT")
     target.select_set(True)
-    for obj in people_objects + target_weapons:
+    for obj in people_objects + target_weapons + [SKINS]:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = target
+    # The exporter writes each mesh's render colours (`export_vertex_color="ACTIVE"`): the ones it is
+    # painted with, its only ones.
+    for obj in people_objects + target_weapons:
+        colours = obj.data.color_attributes
+        if len(colours) and colours.render_color_index < 0:
+            colours.render_color_index = max(colours.active_color_index, 0)
     kwargs = dict(
         filepath=OUT,
         export_format="GLB",
@@ -2999,16 +3057,29 @@ def export():
         export_optimize_animation_size=True,
         export_cameras=False,
         export_lights=False,
-        export_vertex_color="MATERIAL",
+        # The active colours, with their alpha: an officer's and a medic's shirt is marked there (people.ROLE).
+        export_vertex_color="ACTIVE",
         export_all_vertex_colors=False,
         export_active_vertex_color_when_no_material=False,
         export_extras=False,
+        export_image_format="WEBP",
+        export_image_quality=85,
     )
     valid = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()
     bpy.ops.export_scene.gltf(**{k: v for k, v in kwargs.items() if k in valid})
     # Blender writes every bone's every track; the ones that only hold the rest pose go (tools/gltf_prune.py),
-    # and so do the overlays' tracks below the waist.
-    tracks, left, _, _ = gltf_prune.prune(OUT, only={name: UPPER_BODY for name in OVERLAYS})
+    # and so do the overlays' tracks below the waist. The ends' bones keep no track at all and
+    # rest at a scale of nothing, so an end shows only where a client grows it.
+    # The exporter writes the atlas without its alpha, where the vests' pattern is (people.VEST), so
+    # it goes in as Blender writes it on its own: lossy colour, lossless alpha.
+    atlas = TEXTURES["atlas"]
+    written = os.path.join(os.path.dirname(OUT), ".people_atlas.webp")
+    atlas.file_format = "WEBP"
+    atlas.save(filepath=written, quality=85)
+    with open(written, "rb") as f:
+        pictures = {atlas.name: f.read()}
+    os.remove(written)
+    tracks, left, _, _ = gltf_prune.prune(OUT, only={name: UPPER_BODY for name in OVERLAYS}, hidden=people.STUMPS, images=pictures)
     print(f"pruned {tracks} tracks to {left}")
 
 
@@ -3274,6 +3345,9 @@ def preview_people(directory):
         shots = [(clip, i / 8, view) for clip in STRIP for view in ("side", "three", "front", "top") for i in range(8)]
     for body_obj in people_objects:
         name = body_obj.name[len("body_"):]
+        # The coarser copies are previewed only when asked for by name (`--only soldier_man_lod1`).
+        if "_lod" in name and "_lod" not in ONLY:
+            continue
         for obj in people_objects:
             obj.hide_render = obj is not body_obj
         held = {"pistol_": "weapon_revolver", "shoulder_": "weapon_carl_gustaf", "hold_": "weapon_grenade"}

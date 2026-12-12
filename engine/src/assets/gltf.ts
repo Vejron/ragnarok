@@ -5,11 +5,23 @@ import { Material } from '../scene/material'
 import { Mesh } from '../scene/mesh'
 import { Node } from '../scene/node'
 import { SkinnedMesh, Skeleton } from '../scene/skin'
+import { Texture } from '../scene/texture'
 
-/** What a GLB holds: its scene as a node tree, and its animations. */
+/** What a GLB holds: its scene as a node tree, its animations, and its images, not yet decoded. */
 export interface Gltf {
   scene: Node
   clips: AnimationClip[]
+  /** The images the file carries (a PNG, JPEG or WebP each), for `loadTextures`. */
+  images: GltfImage[]
+  /** Each material drawn by an image (its `baseColorTexture`): which. */
+  textured: { material: Material; image: number }[]
+}
+
+/** An image carried in a GLB: its name, its type and its bytes, still encoded. */
+export interface GltfImage {
+  name: string
+  mimeType: string
+  bytes: Uint8Array
 }
 
 interface Accessor {
@@ -46,10 +58,12 @@ interface GltfJson {
     name?: string
     doubleSided?: boolean
     alphaMode?: string
-    pbrMetallicRoughness?: { baseColorFactor?: number[] }
+    pbrMetallicRoughness?: { baseColorFactor?: number[]; baseColorTexture?: { index: number; texCoord?: number } }
     emissiveFactor?: number[]
   }[]
   accessors: Accessor[]
+  images?: { name?: string; bufferView?: number; mimeType?: string }[]
+  textures?: { source?: number; extensions?: { EXT_texture_webp?: { source: number } } }[]
   bufferViews: { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number }[]
   skins?: { joints: number[]; inverseBindMatrices?: number }[]
   animations?: { name?: string; channels: { sampler: number; target: { node?: number; path: string } }[]; samplers: { input: number; output: number; interpolation?: string }[] }[]
@@ -64,8 +78,9 @@ const NORMALISE: Record<number, number> = { 5120: 127, 5121: 255, 5122: 32767, 5
 
 /**
  * Reads a binary glTF (.glb): meshes as Mesh (or SkinnedMesh) nodes with a lit Material per glTF
- * material (base colour, emissive, double-sided, blend), node transforms, skins and animations. Textures
- * and morph targets are not read. A node with one primitive becomes the mesh itself; with several, a
+ * material (base colour, emissive, double-sided, blend), node transforms, skins and animations. A
+ * material's base colour texture is kept as the image's bytes (`Gltf.images`, `Gltf.textured`), for
+ * `loadTextures` to decode, since decoding waits on the browser. Morph targets are not read. A node with one primitive becomes the mesh itself; with several, a
  * node holding one mesh per primitive (as three's GLTFLoader does), so lookups by name find the same.
  */
 export function parseGlb(data: ArrayBuffer): Gltf {
@@ -148,6 +163,20 @@ function build(json: GltfJson, bin: ArrayBuffer): Gltf {
     return material
   })
   const fallback = new Material()
+
+  const images: GltfImage[] = (json.images ?? []).map((img, i) => {
+    const bv = img.bufferView !== undefined ? json.bufferViews[img.bufferView]! : undefined
+    const bytes = bv ? new Uint8Array(bin, bv.byteOffset ?? 0, bv.byteLength) : new Uint8Array(0)
+    return { name: img.name ?? `image${i}`, mimeType: img.mimeType ?? 'image/png', bytes }
+  })
+  const textured: { material: Material; image: number }[] = []
+  ;(json.materials ?? []).forEach((m, i) => {
+    const index = m.pbrMetallicRoughness?.baseColorTexture?.index
+    if (index === undefined) return
+    const texture = json.textures?.[index]
+    const image = texture?.extensions?.EXT_texture_webp?.source ?? texture?.source
+    if (image !== undefined && images[image]) textured.push({ material: materials[i]!, image })
+  })
 
   const geometries = new Map<string, Geometry>()
   const geometryOf = (p: Primitive) => {
@@ -240,7 +269,40 @@ function build(json: GltfJson, bin: ArrayBuffer): Gltf {
     }
     return new AnimationClip(a.name ?? `animation${i}`, tracks, duration)
   })
-  return { scene, clips }
+  return { scene, clips, images, textured }
+}
+
+/**
+ * Decodes the images `gltf`'s materials are drawn by and sets each as its material's `map`: an sRGB
+ * texture with mipmaps, made once for each image whichever materials share it. Returns the textures by
+ * image. With `uploadOnce` the decoded pixels are let go once on the GPU; `reloadTextures` decodes them
+ * again for a new renderer.
+ */
+export async function loadTextures(gltf: Gltf, params: { uploadOnce?: boolean } = {}): Promise<Map<number, Texture>> {
+  const made = new Map<number, Texture>()
+  for (const { material, image } of gltf.textured) {
+    let texture = made.get(image)
+    if (!texture) {
+      texture = new Texture(await decode(gltf.images[image]!), { srgb: true, mipmaps: true, anisotropy: 4, uploadOnce: params.uploadOnce ?? false })
+      made.set(image, texture)
+    }
+    material.map = texture
+    material.needsUpdate()
+  }
+  return made
+}
+
+/** Decodes the images of `textures` (from `loadTextures`) again and sends them up anew: after the renderer was replaced. */
+export async function reloadTextures(gltf: Gltf, textures: Map<number, Texture>) {
+  for (const [image, texture] of textures) {
+    texture.source = await decode(gltf.images[image]!)
+    texture.needsUpdate()
+  }
+}
+
+function decode(image: GltfImage): Promise<ImageBitmap> {
+  const blob = new Blob([image.bytes as BlobPart], { type: image.mimeType })
+  return createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
 }
 
 /** As floats; widens RGB colours to RGBA when `size` is 3. */

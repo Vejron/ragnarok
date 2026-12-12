@@ -77,9 +77,10 @@ export class FarCrowd {
     for (const source of skinned) {
       const tint = TINTED[source.material.name] ?? OWN
       // The tinted meshes get a white material of their own: each instance's colour is its soldier's.
+      // Each keeps the model's texture: the atlas, or the one skin every far person wears.
       let material = source.material
       if (tint !== OWN) {
-        material = own.get(source.material.name) ?? litMaterial({ vertexColors: true, color: 0xffffff, name: source.material.name })
+        material = own.get(source.material.name) ?? litMaterial({ vertexColors: true, color: 0xffffff, name: source.material.name, map: source.material.map, vests: source.material.vests })
         own.set(source.material.name, material)
       }
       const mesh = new InstancedMesh(source.geometry, material, capacity)

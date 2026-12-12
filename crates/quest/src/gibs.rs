@@ -14,7 +14,7 @@ use shared::quat::{from_axes, rotate, times};
 use vkengine::effects;
 use vkengine::engine::{Body, FigureData, Finish, MeshData, ShapeId};
 use vkengine::particles::Pool;
-use vkengine::rig::{Affine, Rig, apply};
+use vkengine::rig::{Affine, Rig, apply, mul};
 
 /// The pieces a soldier comes apart into. The torso is first: it stays when the rest is thrown off
 /// a living body, and goes with everything else in a burst.
@@ -23,6 +23,12 @@ const TORSO: usize = 0;
 const HEAD: usize = 1;
 /// The pieces each `LIMB_*` bit takes off: the whole arm or leg.
 const LIMB_PIECES: [(u8, [usize; 2]); 4] = [(LIMB_ARM_L, [2, 3]), (LIMB_ARM_R, [4, 5]), (LIMB_LEG_L, [6, 7]), (LIMB_LEG_R, [8, 9])];
+/// The piece of `PIECES` each `LIMB_*` bit takes off: a limb comes off at the elbow or the knee, and
+/// the upper arm or the thigh stays on as its stump.
+const LIMB_CUTS: [(u8, usize); 4] = [(LIMB_ARM_L, 3), (LIMB_ARM_R, 5), (LIMB_LEG_L, 7), (LIMB_LEG_R, 9)];
+/// The body's ends (the build's `people.STUMP_CUTS`): each end's bone, and the piece of `PIECES`
+/// whose loss bares it. An end's bone rests shrunk to nothing.
+const ENDS: [(&str, usize); 5] = [("stump_upper_arm_L", 3), ("stump_upper_arm_R", 5), ("stump_thigh_L", 7), ("stump_thigh_R", 9), ("stump_chest", HEAD)];
 /// A set of pieces, a bit a piece of `PIECES`.
 pub type Lost = u16;
 /// Every piece.
@@ -59,12 +65,34 @@ const SPOT: f32 = 0.6;
 /// How far a legless soldier crawls between the stains of their smear, metres, and how wide one is.
 const SMEAR_STEP: f64 = 0.35;
 const SMEAR_SIZE: f32 = 0.22;
-/// The joint each `LIMB_*` bit's stump is where: the top of the limb.
-const LIMB_ROOTS: [(u8, &str); 4] = [(LIMB_ARM_L, "upper_arm_L"), (LIMB_ARM_R, "upper_arm_R"), (LIMB_LEG_L, "thigh_L"), (LIMB_LEG_R, "thigh_R")];
+/// Each `LIMB_*` bit's stump: the bone of its end, which stands where the limb is cut through.
+const LIMB_ROOTS: [(u8, &str); 4] = [(LIMB_ARM_L, "stump_upper_arm_L"), (LIMB_ARM_R, "stump_upper_arm_R"), (LIMB_LEG_L, "stump_thigh_L"), (LIMB_LEG_R, "stump_thigh_R")];
+/// Each bone a limb is cut through when it comes off, and the bone below it.
+const CUT_THROUGH: [(&str, &str); 4] = [("upper_arm_L", "forearm_L"), ("upper_arm_R", "forearm_R"), ("thigh_L", "shin_L"), ("thigh_R", "shin_R")];
+
+/// Where each bone a limb is cut through is cut (`CUT_THROUGH`), as the model was bound: the bone's
+/// joint, the cut (where its end's bone `stump_<bone>` stands), the way down the limb, and the
+/// joint below.
+fn cuts_through(rig: &Rig) -> Vec<(usize, [f32; 3], [f32; 3], usize)> {
+    CUT_THROUGH
+        .iter()
+        .filter_map(|&(top, below)| {
+            let (joint, end, lower) = (rig.joint(top)?, rig.joint(&format!("stump_{top}"))?, rig.joint(below)?);
+            let at = bound_at(&rig.joints[end].inverse_bind);
+            let under = bound_at(&rig.joints[lower].inverse_bind);
+            Some((joint, at, std::array::from_fn(|k| under[k] - at[k]), lower))
+        })
+        .collect()
+}
 
 /// Which piece the joint named `joint` moves: arms and legs split at the elbow and knee, the hand
-/// and what is under it going with the forearm and the foot with the shin; the rest is the torso.
+/// and what is under it going with the forearm and the foot with the shin; the rest is the torso. A
+/// end's bone (`stump_<bone>`) goes with the bone it is on, so a piece cut away carries the
+/// end that closes it.
 pub fn piece_of(joint: &str) -> usize {
+    if let Some(on) = joint.strip_prefix("stump_") {
+        return piece_of(on);
+    }
     let (base, side) = match joint.strip_suffix("_L").map(|base| (base, "L")).or_else(|| joint.strip_suffix("_R").map(|base| (base, "R"))) {
         Some(split) => split,
         None => (joint, ""),
@@ -94,14 +122,18 @@ pub struct Piece {
 
 /// An outfit cut into its pieces, each a mesh about its own middle, the joint that carries it and
 /// that middle, by `PIECES`. A triangle goes to the piece of the joint that moves its first corner
-/// most. Pieces with no triangles are `None`.
+/// most; but an upper arm or a thigh is cut through where a lost limb is (`cuts_through`), and what is
+/// below goes with the forearm or the shin. Pieces with no triangles are `None`.
 pub fn cut(figure: &FigureData, rig: &Rig) -> Vec<Option<(MeshData, usize, [f32; 3])>> {
     let joints: Vec<usize> = rig.joints.iter().map(|joint| piece_of(&joint.name)).collect();
+    let through = cuts_through(rig);
     let mut gathered: Vec<Vec<u32>> = vec![Vec::new(); PIECES.len()];
     for triangle in figure.mesh.indices.chunks_exact(3) {
         let skin = figure.skin[triangle[0] as usize];
-        let most = (0..4).max_by_key(|&k| skin.weights[k]).unwrap_or(0);
-        let piece = joints.get(usize::from(skin.joints[most])).copied().unwrap_or(TORSO);
+        let most = usize::from(skin.joints[(0..4).max_by_key(|&k| skin.weights[k]).unwrap_or(0)]);
+        let p = figure.mesh.vertices[triangle[0] as usize].position;
+        let below = through.iter().find(|cut| cut.0 == most).filter(|(_, at, down, _)| (0..3).map(|k| (p[k] - at[k]) * down[k]).sum::<f32>() > 0.0);
+        let piece = below.map_or_else(|| joints.get(most).copied().unwrap_or(TORSO), |cut| joints[cut.3]);
         gathered[piece].extend_from_slice(triangle);
     }
     gathered
@@ -145,9 +177,72 @@ pub fn joint_pieces(rig: &Rig) -> Vec<usize> {
     rig.joints.iter().map(|joint| piece_of(&joint.name)).collect()
 }
 
-/// Where a limb's stump is on the body: the joint that carries it once the limb is gone (the
-/// limb's parent, which is part of the torso) and the stump's place in the model as it was bound,
-/// metres.
+/// How the pieces a body has lost are folded out of its pose (`fold`).
+#[derive(Clone, Debug, Default)]
+pub struct Folding {
+    /// The piece of `PIECES` each joint moves.
+    pieces: Vec<usize>,
+    /// For each joint, where its piece is cut off the body as the model was bound (the top of the
+    /// piece: the elbow, the knee, the root of the neck), and the joint that carries that place, the
+    /// piece's parent.
+    cuts: Vec<(usize, [f32; 3])>,
+    /// The body's ends: each end's joint, the joint it rides and the piece whose loss bares it.
+    ends: Vec<(usize, usize, usize)>,
+    /// The squash each bone a limb is cut through takes once the piece below it is lost, as the model
+    /// was bound: the bone's joint, the piece below, and the matrix that squashes it along its length
+    /// to the stub it keeps.
+    stubs: Vec<(usize, usize, Affine)>,
+}
+
+/// How `rig` folds what a body has lost away.
+pub fn folding(rig: &Rig) -> Folding {
+    let pieces = joint_pieces(rig);
+    // Where a piece is cut off: its top joint as its parent carries it, so a squashed stub carries it
+    // to the stub's end.
+    let cuts = (0..rig.joints.len())
+        .map(|joint| {
+            let mut top = joint;
+            while let Some(parent) = rig.joints[top].parent.filter(|&parent| pieces[parent] == pieces[joint]) {
+                top = parent;
+            }
+            (rig.joints[top].parent.unwrap_or(top), bound_at(&rig.joints[top].inverse_bind))
+        })
+        .collect();
+    let stubs = cuts_through(rig)
+        .into_iter()
+        .map(|(joint, at, down, lower)| {
+            let head = bound_at(&rig.joints[joint].inverse_bind);
+            let length = down.iter().zip(at.iter().zip(head)).map(|(d, (a, h))| (a + d - h).powi(2)).sum::<f32>().sqrt();
+            let kept = (0..3).map(|k| (at[k] - head[k]).powi(2)).sum::<f32>().sqrt() / length.max(1e-6);
+            let axis: [f32; 3] = std::array::from_fn(|k| (at[k] + down[k] - head[k]) / length.max(1e-6));
+            (joint, pieces[lower], squash(head, axis, kept))
+        })
+        .collect();
+    let ends = ENDS
+        .iter()
+        .filter_map(|&(name, closes)| {
+            let end = rig.joint(name)?;
+            Some((end, rig.joints[end].parent?, closes))
+        })
+        .collect();
+    Folding { pieces, cuts, ends, stubs }
+}
+
+/// The matrix that squashes what is along `axis` (a unit vector) from `head` to `kept` of its distance.
+fn squash(head: [f32; 3], axis: [f32; 3], kept: f32) -> Affine {
+    let mut m = vkengine::rig::IDENTITY;
+    for row in 0..3 {
+        for col in 0..3 {
+            m[row * 4 + col] += (kept - 1.0) * axis[row] * axis[col];
+        }
+        m[row * 4 + 3] = head[row] - (0..3).map(|col| m[row * 4 + col] * head[col]).sum::<f32>();
+    }
+    m
+}
+
+/// Where a limb's stump is on the body: the joint that carries it once the limb is gone (the upper
+/// arm or the thigh it is cut through) and the stump's end, where its end stands, in the model
+/// as it was bound, metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stump {
     pub limb: u8,
@@ -206,7 +301,7 @@ pub fn bones(rig: &Rig) -> Vec<Bone> {
         .filter_map(|(index, joint)| {
             let parent = joint.parent?;
             let above = &rig.joints[parent];
-            if above.name == "root" || joint.name.starts_with("grip") || joint.name.starts_with("muzzle_") {
+            if above.name == "root" || joint.name.starts_with("grip") || joint.name.starts_with("muzzle_") || joint.name.starts_with("stump_") {
                 return None;
             }
             Some(Bone { piece: piece_of(&above.name), ends: [(parent, bound_at(&above.inverse_bind)), (index, bound_at(&joint.inverse_bind))] })
@@ -260,12 +355,12 @@ pub fn wound(bones: &[Bone], posed: &Posed, part: u8, near: Option<[f64; 3]>) ->
 
 /// The pieces a `LIMB_*` mask of lost limbs takes off.
 pub fn limbs_lost(limbs: u8) -> Lost {
-    LIMB_PIECES.iter().filter(|(bit, _)| limbs & bit != 0).fold(0, |lost, (_, pieces)| lost | pieces.iter().fold(0, |lost, piece| lost | 1 << piece))
+    LIMB_CUTS.iter().filter(|(bit, _)| limbs & bit != 0).fold(0, |lost, (_, piece)| lost | 1 << piece)
 }
 
 /// The limbs (`LIMB_*`) whose pieces are among `thrown`.
 pub fn severed(thrown: Lost) -> u8 {
-    LIMB_PIECES.iter().filter(|(bit, _)| limbs_lost(*bit) & thrown != 0).fold(0, |limbs, (bit, _)| limbs | bit)
+    LIMB_CUTS.iter().filter(|(_, piece)| thrown & 1 << piece != 0).fold(0, |limbs, (bit, _)| limbs | bit)
 }
 
 /// The pieces a death of `style` (`DEATH_*`) takes off: the head for a headshot, everything for
@@ -283,14 +378,30 @@ pub fn along(yaw: f32) -> [f32; 3] {
     [-yaw.sin(), 0.0, -yaw.cos()]
 }
 
-/// Takes the pieces in `lost` out of a pose: each of their joints' matrices (in `palette`, from
-/// `pose`) is made nought, so what they carry folds into a point and is not seen.
-pub fn fold(palette: &mut [Affine], pose: usize, joints: &[usize], lost: Lost) {
-    for (joint, &piece) in joints.iter().enumerate() {
-        if lost & 1 << piece != 0
-            && let Some(matrix) = palette.get_mut(pose + joint)
-        {
-            *matrix = [0.0; 12];
+/// Takes the pieces in `lost` out of a pose (the joints' matrices in `palette`, from `pose`): an upper
+/// arm or a thigh whose limb is lost is squashed to the stub it keeps, what each lost piece carries
+/// folds into the point it was cut off at, so the skin that blends into it from the body narrows to
+/// there, and the end that closes the body is grown to its size, riding the bone it is on as
+/// it was before any squash.
+pub fn fold(palette: &mut [Affine], pose: usize, folding: &Folding, lost: Lost) {
+    let Some(posed) = palette.get_mut(pose..pose + folding.pieces.len()) else { return };
+    for &(end, on, closes) in &folding.ends {
+        if lost & 1 << closes != 0 && lost & 1 << folding.pieces[on] == 0 {
+            posed[end] = posed[on];
+        }
+    }
+    for &(joint, below, ref squash) in &folding.stubs {
+        if lost & 1 << below != 0 && lost & 1 << folding.pieces[joint] == 0 {
+            posed[joint] = mul(&posed[joint], squash);
+        }
+    }
+    // Joints come after their parents, so a piece's top is folded first; and a matrix folded into a
+    // point still takes anything to that point.
+    for (joint, &piece) in folding.pieces.iter().enumerate() {
+        if lost & 1 << piece != 0 {
+            let (carrier, bound) = folding.cuts[joint];
+            let [x, y, z] = apply(&posed[carrier], bound);
+            posed[joint] = [0.0, 0.0, 0.0, x, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, z];
         }
     }
 }
@@ -695,19 +806,43 @@ mod tests {
     }
 
     #[test]
-    fn a_headshot_takes_the_head_overkill_everything_and_a_lost_arm_its_two_pieces() {
+    fn a_headshot_takes_the_head_overkill_everything_and_a_lost_arm_its_forearm() {
         assert_eq!(death_lost(DEATH_HEAD), 1 << HEAD);
         assert_eq!(death_lost(DEATH_OVERKILL), ALL);
         assert_eq!(death_lost(shared::protocol::DEATH_BLAST), 0);
         assert_eq!(death_lost(shared::protocol::DEATH_BODY), 0);
-        assert_eq!(limbs_lost(LIMB_ARM_R), 1 << 4 | 1 << 5);
-        assert_eq!(limbs_lost(LIMB_LEG_L | LIMB_ARM_L), 1 << 2 | 1 << 3 | 1 << 6 | 1 << 7);
+        assert_eq!(limbs_lost(LIMB_ARM_R), 1 << 5);
+        assert_eq!(limbs_lost(LIMB_LEG_L | LIMB_ARM_L), 1 << 3 | 1 << 7);
         assert_eq!(severed(limbs_lost(LIMB_LEG_L | LIMB_ARM_R) | 1 << HEAD), LIMB_LEG_L | LIMB_ARM_R);
-        // Folding takes out only the joints of what was lost.
-        let joints = [0, 1, 1, 4, 5];
-        let mut palette = [[1.0; 12]; 6];
-        fold(&mut palette, 1, &joints, 1 << HEAD);
-        assert_eq!(palette.map(|m| m[0]), [1.0, 1.0, 0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(severed(1 << 2), 0, "an upper arm thrown is not a limb cut off");
+    }
+
+    #[test]
+    fn a_lost_arm_is_squashed_to_a_stub_below_the_shoulder_what_hung_below_folds_into_its_end_and_its_bone_shows_there() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models/player.glb");
+        let rig = vkengine::models::Model::read(&std::fs::read(path).unwrap()).unwrap().rig().unwrap();
+        let folding = folding(&rig);
+        let joint = |name: &str| rig.joint(name).unwrap();
+        // Stood as bound, the pose's matrices start at 1, an end resting at nothing.
+        let mut palette = vec![vkengine::rig::IDENTITY; rig.joints.len() + 1];
+        for name in ["stump_upper_arm_L", "stump_forearm_L", "stump_chest"] {
+            palette[1 + joint(name)] = [0.0; 12];
+        }
+        fold(&mut palette, 1, &folding, limbs_lost(LIMB_ARM_L));
+        let bound = |name: &str| bound_at(&rig.joints[joint(name)].inverse_bind);
+        let (shoulder, elbow, end) = (bound("upper_arm_L"), bound("forearm_L"), bound("stump_upper_arm_L"));
+        let near = |p: [f32; 3], q: [f32; 3]| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-4);
+        let kept = (end[0] - shoulder[0]) / (elbow[0] - shoulder[0]);
+        assert!(kept > 0.2 && kept < 0.5, "the arm is cut just below the shoulder: {kept}");
+        for name in ["forearm_L", "hand_L", "fingers_L", "stump_forearm_L"] {
+            let m = palette[1 + joint(name)];
+            assert!(near(apply(&m, [0.3, 1.0, -0.2]), end), "{name} folds into the stub's end");
+        }
+        let upper = palette[1 + joint("upper_arm_L")];
+        assert!(near(apply(&upper, elbow), end) && near(apply(&upper, shoulder), shoulder), "the upper arm is squashed to the stub, from the shoulder");
+        assert_eq!(palette[1 + joint("stump_upper_arm_L")], vkengine::rig::IDENTITY, "the stump's end rides the upper arm as it was");
+        assert_eq!(palette[1 + joint("stump_chest")], [0.0; 12], "the neck's end stays hidden with the head on");
+        assert_eq!(palette[0], vkengine::rig::IDENTITY, "another figure's pose is not touched");
     }
 
     #[test]
@@ -763,7 +898,7 @@ mod tests {
         let bytes = std::fs::read(path).unwrap();
         let model = vkengine::models::Model::read(&bytes).unwrap();
         let rig = model.rig().unwrap();
-        let figure = model.figure(|name| name == "body_soldier").unwrap();
+        let figure = model.figure(|name| name == "body_soldier_man").unwrap();
         let pieces = cut(&figure, &rig);
         assert!(pieces.iter().all(Option::is_some), "every piece has triangles");
         let centre = |name: &str| pieces[PIECES.iter().position(|piece| *piece == name).unwrap()].as_ref().unwrap().2;
@@ -819,7 +954,7 @@ mod tests {
     }
 
     #[test]
-    fn each_limbs_stump_is_where_it_joins_the_body_and_rides_the_torso() {
+    fn each_limbs_stump_ends_below_the_shoulder_or_halfway_down_the_thigh_and_rides_it() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models/player.glb");
         let bytes = std::fs::read(path).unwrap();
         let model = vkengine::models::Model::read(&bytes).unwrap();
@@ -827,12 +962,12 @@ mod tests {
         let stumps = stumps(&rig);
         assert_eq!(stumps.iter().map(|stump| stump.limb).collect::<Vec<_>>(), [LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R]);
         let joints = joint_pieces(&rig);
-        for stump in &stumps {
-            assert_eq!(joints[stump.joint], TORSO, "{stump:?} rides the torso");
+        for (stump, piece) in stumps.iter().zip([2, 4, 6, 8]) {
+            assert_eq!(joints[stump.joint], piece, "{stump:?} rides what stays of the limb");
         }
         let [arm, _, leg, _] = [0, 1, 2, 3].map(|k| stumps[k].at);
-        assert!(arm[1] > 1.2 && arm[1] < 1.6, "a shoulder at shoulder height: {arm:?}");
-        assert!(leg[1] > 0.7 && leg[1] < 1.1, "a hip at hip height: {leg:?}");
+        assert!(arm[1] > 1.2 && arm[1] < 1.6 && arm[0].abs() > 0.22 && arm[0].abs() < 0.35, "below the shoulder, the arms out level: {arm:?}");
+        assert!(leg[1] > 0.6 && leg[1] < 0.85, "halfway down the thigh: {leg:?}");
         assert!(stumps[0].at[0] * stumps[1].at[0] < 0.0, "the arms on either side");
     }
 
@@ -853,9 +988,9 @@ mod tests {
         let apart = (0..3).map(|k| (face[k] - head[k]).powi(2)).sum::<f64>().sqrt();
         assert!(face[2] < head[2] && apart < 0.25, "the face, {apart} m from the head's middle: {face:?} against {head:?}");
         // The left leg struck a metre in front of the right knee is still the left leg.
-        let [left_hip, right_hip] = [LIMB_LEG_L, LIMB_LEG_R].map(|limb| stumps(&rig).into_iter().find(|stump| stump.limb == limb).unwrap().at);
-        let knee = wound(&bones, &posed, LIMB_LEG_L, Some([10.0 + f64::from(right_hip[0]), 0.5, -1.0])).unwrap();
-        assert!((knee[0] - 10.0) * f64::from(left_hip[0]) > 0.0 && knee[1] < 1.0 && knee[2] < 0.0, "on the front of the left leg: {knee:?}");
+        let [left_leg, right_leg] = [LIMB_LEG_L, LIMB_LEG_R].map(|limb| stumps(&rig).into_iter().find(|stump| stump.limb == limb).unwrap().at);
+        let knee = wound(&bones, &posed, LIMB_LEG_L, Some([10.0 + f64::from(right_leg[0]), 0.5, -1.0])).unwrap();
+        assert!((knee[0] - 10.0) * f64::from(left_leg[0]) > 0.0 && knee[1] < 1.0 && knee[2] < 0.0, "on the front of the left leg: {knee:?}");
         // A torso hit three metres off to the side lands on the body: at most the shoulder's
         // flesh out from the middle, the dummy's shoulders 0.24 m out.
         let chest = wound(&bones, &posed, PART_TORSO, Some([13.0, 1.3, 0.0])).unwrap();

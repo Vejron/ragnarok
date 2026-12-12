@@ -233,6 +233,9 @@ struct Streak {
     cool: vec4<f32>,
 }
 @group(0) @binding(23) var<storage, read> streaks: array<Streak>;
+// The pictures the people are painted from: their clothes' atlas cut into layers, and their skins
+// (`models::Model::pictures`), read through the ground's sampler.
+@group(0) @binding(24) var pictures: texture_2d_array<f32>;
 
 // What only the clouds' compute work reads and writes. The cloud map (`clouds::map`), all of it
 // repeating: red is the broad cover, evened out so its values are spread evenly over 0 to 1; green
@@ -919,20 +922,22 @@ fn building_fs(in: Lit) -> @location(0) vec4<f32> {
 }
 
 // The rim light of what moves through the world (`FIGURE` in the browser's `lit.ts`), and, as
-// shares of the sun's light here: how far the surface must be turned from the eye before the band
-// starts (1 is edge-on), how soft its edge is, and how much of the sky's and the sun's light it takes.
+// shares of the sun's light here: how far the surface must be turned from the eye before it is at
+// half strength (1 is edge-on), how gradually it comes in on either side of that, and how much of
+// the sky's and the sun's light it takes. Soft, so it lights a figure's edges without laying flat
+// patches over a face's gentle curves.
 const RIM = 0.8;
 const RIM_FROM = 0.62;
-const RIM_SOFT = 0.04;
+const RIM_SOFT = 0.3;
 const RIM_SKY = 0.69;
 const RIM_SUN = 0.94;
 // The highlight on paint: how tight the spot is, and how bright at full gloss.
 const GLOSS_POWER = 48.0;
 const GLOSS_STRENGTH = 1.41;
 
-// A body or a figure: lit as any surface, with its own light (`Body::glow`), a hard band of light
-// round its outline, more on the side toward the sun, and one hard-edged spot where its paint
-// mirrors the sun toward the eye. The band goes by the normal, not by pixels, so it is as wide on a
+// A body or a figure: lit as any surface, with its own light (`Body::glow`), soft light growing
+// toward its outline, more on the side toward the sun, and one hard-edged spot where its paint
+// mirrors the sun toward the eye. The rim goes by the normal, not by pixels, so it is as wide on a
 // far figure as on a near one. Neither is dimmed by the shadow map: the ramp has them dark where
 // they are turned from the sun.
 @fragment
@@ -1740,6 +1745,30 @@ struct Skinned {
     @location(2) colour: vec4<f32>,
     @location(3) joints: vec4<u32>,
     @location(4) weights: vec4<f32>,
+    // Where it is in the picture it is painted from, and which layer of them: `SKINNED` for the
+    // person's own skin, `BARE` for none.
+    @location(5) uv: vec2<f32>,
+    @location(6) picture: u32,
+}
+
+// A figure's vertex's `picture` for skin, and for no picture (`models::SKINNED`, `models::BARE`).
+const SKINNED: u32 = 65534u;
+const BARE: u32 = 65535u;
+
+// A figure's surface: as `Lit`, and where it is in the layer of `pictures` it is painted from, the
+// layer under nought for none.
+struct Clothed {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) reach: vec3<f32>,
+    @location(2) shadow: vec3<f32>,
+    @location(3) paint: vec3<f32>,
+    @location(4) horizon: vec3<f32>,
+    @location(5) wear: vec4<f32>,
+    @location(6) uv: vec2<f32>,
+    @location(7) @interpolate(flat) layer: i32,
+    // The role its shirt is marked with, for the vest painted over it (`vest_colour`); 1 for none.
+    @location(8) @interpolate(flat) role: f32,
 }
 
 // `v`, a point (w 1) or a direction (w 0) of a figure as it was bound, where the pose that starts at
@@ -1754,12 +1783,19 @@ fn posed(first: u32, follows: vec4<u32>, weights: vec4<f32>, v: vec4<f32>) -> ve
 }
 
 @vertex
-fn figure_vs(v: Skinned, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Lit {
+fn figure_vs(v: Skinned, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Clothed {
     let body = bodies[index];
     let first = u32(body.place.w);
     let position = posed(first, v.joints, v.weights, vec4(v.position, 1.0));
     let normal = posed(first, v.joints, v.weights, vec4(v.normal.xyz, 0.0));
-    var out = lit_at(spun(body.turn, position) + body.place.xyz, spun(body.turn, normal), view);
+    let lit = lit_at(spun(body.turn, position) + body.place.xyz, spun(body.turn, normal), view);
+    var out: Clothed;
+    out.clip = lit.clip;
+    out.normal = lit.normal;
+    out.reach = lit.reach;
+    out.shadow = lit.shadow;
+    out.horizon = lit.horizon;
+    out.wear = lit.wear;
     out.paint = pow(v.colour.rgb, vec3(2.2));
     // The normal's fourth is 1 on the outfit, which the figure's own colour tints where it has one:
     // the model's outfit is white but for its shading, as the browser's is.
@@ -1767,7 +1803,58 @@ fn figure_vs(v: Skinned, @builtin(instance_index) index: u32, @builtin(view_inde
         out.paint *= body.finish.rgb;
     }
     out.wear.y = RIM;
+    out.uv = v.uv;
+    // Skin is painted from the person's own (the row's fourth of its finish).
+    out.layer = select(select(i32(v.picture), i32(body.finish.w), v.picture == SKINNED), -1, v.picture == BARE);
+    out.role = v.colour.a;
     return out;
+}
+
+// A high-visibility vest, linear, as the browser's `standard.wgsl.ts` has it: an officer's yellow and a
+// medic's green-yellow, the reflective bands' grey and the medic's white cross; and the median the
+// shirt's greys are brought to, so the vest keeps the cloth's folds as a share of it.
+const VEST_POLICE = vec3(0.716, 0.723, 0.042);
+const VEST_MEDIC = vec3(0.578, 0.73, 0.045);
+const VEST_BAND = vec3(0.491, 0.533, 0.584);
+const VEST_CROSS = vec3(0.807, 0.807, 0.776);
+const VEST_GREY = 0.638;
+
+// The vest's colour on a shirt marked for `role` (about 0.5 an officer, 0.25 a medic), where its
+// picture's alpha is at `level` of the vest's pattern (fifths: 4 the vest, 3 its upper band, 2 its
+// lower, 1 the cross; people.py's `VEST`), or a negative colour where there is none.
+fn vest_colour(role: f32, level: f32) -> vec3<f32> {
+    let step = round(level * 5.0);
+    if role > 0.9 || step > 4.5 || step < 0.5 {
+        return vec3(-1.0);
+    }
+    if role > 0.375 {
+        return select(VEST_POLICE, VEST_BAND, step > 1.5 && step < 3.5);
+    }
+    if step < 1.5 {
+        return VEST_CROSS;
+    }
+    return select(VEST_MEDIC, VEST_BAND, step > 1.5 && step < 2.5);
+}
+
+// A figure: its colour times its picture's, where it has one, and a vest over a marked shirt.
+@fragment
+fn figure_fs(in: Clothed) -> @location(0) vec4<f32> {
+    // Read whether or not it is used: a read under a branch could not choose its level of detail.
+    let picture = textureSample(pictures, ground_sampler, in.uv, max(in.layer, 0));
+    let texel = picture.rgb;
+    var lit: Lit;
+    lit.clip = in.clip;
+    lit.normal = in.normal;
+    lit.reach = in.reach;
+    lit.shadow = in.shadow;
+    lit.paint = in.paint * select(texel, vec3(1.0), in.layer < 0);
+    let vest = vest_colour(in.role, picture.a);
+    if in.layer >= 0 && vest.r >= 0.0 {
+        lit.paint = vest * texel / VEST_GREY;
+    }
+    lit.horizon = in.horizon;
+    lit.wear = in.wear;
+    return body_shade(lit.paint, normalize(in.normal), lit, vec3(0.0), 1.0);
 }
 
 @vertex

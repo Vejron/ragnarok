@@ -53,6 +53,12 @@ export function boxOf(root: Node): Box {
   return box
 }
 
+/** Whether `node` is part of a pilot's cockpit, which is drawn only for the pilot (`render/cockpit.ts`). */
+export function inCockpit(node: Node): boolean {
+  for (let at: Node | null = node; at; at = at.parent) if (at.name === 'cockpit') return true
+  return false
+}
+
 /** The triangles under `root`. */
 export function triangleCount(root: Node): number {
   let count = 0

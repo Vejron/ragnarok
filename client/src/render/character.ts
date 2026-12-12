@@ -1,4 +1,4 @@
-import { Animator, Group, Mesh, SkinnedMesh, mat4, parseGlb, type AnimationClip, type Geometry, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
+import { Animator, Geometry, Group, Mesh, SkinnedMesh, loadTextures, mat4, parseGlb, type AnimationClip, type DetailLevel, type Material, type Node, type Texture, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { FarCrowd, type FarFigure } from './far'
 import { Canopy } from './canopy'
 import { FIGURE, litMaterial } from './lit'
@@ -34,22 +34,24 @@ const ZOMBIE_SKIN = 0x9db08a
 const ZOMBIE_DIRT = 0xa89e8a
 
 /**
- * What a person wears over the crash-test dummy they are (`tools/character/dummy.py`, CHARACTER-LOOKS.md):
- * a soldier's helmet and vest with their colour on the bands, a civilian's own top, a police officer's
- * cap and hi-vis vest or an ambulance medic's vest.
+ * What a person wears (`tools/character/people.py`, CHARACTER-LOOKS.md): a soldier's uniform and helmet,
+ * with their colour round it, a civilian's own clothes, a police officer's cap and hi-vis vest or an
+ * ambulance medic's vest, the vests painted over their shirts (`Material.vests`).
  */
 export type Look = 'soldier' | 'civilian' | 'officer' | 'medic'
-/** The model's bodies for each look: a person wears the one picked by their id. */
+/** The model's bodies for each look: a person wears the one picked by their id, a man or a woman. */
 const BODIES_OF: Record<Look, readonly string[]> = {
-  soldier: ['body_soldier'],
-  officer: ['body_officer'],
-  medic: ['body_medic'],
-  civilian: ['body_civilian_tee', 'body_civilian_jacket', 'body_civilian_shirt', 'body_civilian_vest', 'body_civilian_beanie', 'body_civilian_cap'],
+  soldier: ['body_soldier_man', 'body_soldier_woman'],
+  officer: ['body_officer_man', 'body_officer_woman'],
+  medic: ['body_medic_man', 'body_medic_woman'],
+  civilian: ['body_civilian_tee', 'body_civilian_jacket', 'body_civilian_shirt', 'body_civilian_blouse', 'body_civilian_sport', 'body_civilian_jeans'],
 }
+/** The bodies that are women's: they wear a woman's skin. */
+const WOMEN = new Set(['body_soldier_woman', 'body_officer_woman', 'body_medic_woman', 'body_civilian_blouse', 'body_civilian_sport', 'body_civilian_jeans'])
+/** The skin tones, each a skin texture in the model for a man and a woman (`skin_<tone>_<sex>`). */
+const TONES = ['light', 'medium', 'dark'] as const
 /** The colours a civilian's top comes in, picked by id: muted, as people dress. */
 const CIVILIAN_TOPS = [0x2f4a6d, 0x8c2f2f, 0xc29a3a, 0x5d6066, 0x3d5a3d, 0xb8a888, 0x2b2c30, 0x7a9cc0, 0x6b4a6e, 0xa0522d, 0xd8d4c8, 0x1f5f6b]
-/** The shell of every person: a crash-test dummy's yellow. */
-const DUMMY_SKIN = 0xf2bf1a
 
 /** What a person of entity kind `kind` wears: a soldier's uniform unless they are a civilian, a police officer or a medic. */
 export function lookOf(kind: number | undefined): Look {
@@ -68,7 +70,7 @@ const ZOMBIE_CLAW_TIME = 0.7
 /** How long a zombie takes to climb out of its grave, seconds: the server's `ZOMBIE_RISE_TICKS`. */
 const ZOMBIE_RISE_TIME = ZOMBIE_RISE_TICKS / TICK_RATE
 /** The ground speed at which a zombie's shambling feet stop sliding, m/s: the library's shamble, measured by the build (`SPEED zombie_walk`). */
-const ZOMBIE_WALK_SPEED = 0.99
+const ZOMBIE_WALK_SPEED = 1.02
 
 type Direction = 'fwd' | 'back' | 'left' | 'right'
 const DIRECTIONS: Direction[] = ['fwd', 'back', 'left', 'right']
@@ -193,8 +195,15 @@ const KICK_START = 2 * Math.PI * KICK_HZ * 1.95
 /** Up at the eye, how much of the look's pitch the spine and chest take: all of it, the neck none, so the barrel follows the look. */
 const RAISED_SPINE = 0.3
 const RAISED_CHEST = 0.7
-/** The bones a lost limb is shrunk away at, in `LIMB_*` bit order. */
+/** The bone each limb hangs from, in `LIMB_*` bit order. */
 const LIMB_BONES = ['upper_arm_L', 'upper_arm_R', 'thigh_L', 'thigh_R']
+/**
+ * The bones of the body's ends (the build's `people.STUMP_CUTS`), in `LIMB_*` bit order and then
+ * the neck's: each rests shrunk to nothing, and is grown to its size once what it closes is gone. A
+ * limb's stands on its upper arm or thigh where the limb is cut through: how far down the bone it
+ * stands is how much of it the stump keeps.
+ */
+const STUMP_ENDS = ['stump_upper_arm_L', 'stump_upper_arm_R', 'stump_thigh_L', 'stump_thigh_R', 'stump_chest']
 /** The bones of each limb an ape's hand pulls on (`Character.pull`), by its `LIMB_*`: the root, the middle and the end that goes to the hand. */
 const PULLED: Readonly<Record<number, readonly [string, string, string]>> = {
   [LIMB_ARM_L]: ['upper_arm_L', 'forearm_L', 'hand_L'],
@@ -213,8 +222,9 @@ const NECK_MAX = 0.6
 function limbBit(key: string): number {
   const side = key.endsWith('_L') ? 0 : key.endsWith('_R') ? 1 : -1
   if (side < 0) return 0
-  if (key.startsWith('upper_arm') || key.startsWith('forearm')) return 1 << side
-  if (key.startsWith('thigh') || key.startsWith('shin')) return 1 << (2 + side)
+  // A limb comes off at the elbow or the knee: the upper arm and the thigh stay on as its stump.
+  if (key.startsWith('forearm')) return 1 << side
+  if (key.startsWith('shin')) return 1 << (2 + side)
   return 0
 }
 
@@ -248,14 +258,14 @@ const AIM_LAG = 0.05
  * forward instead (`legTurn`).
  */
 const SPEED_OF: Record<string, number> = {
-  walk_fwd: 5.03,
-  walk_back: 3.31,
-  walk_left: 1.8,
-  walk_right: 1.8,
-  run_fwd: 7.74,
-  run_back: 5.66,
-  run_left: 3.48,
-  run_right: 3.48,
+  walk_fwd: 5.18,
+  walk_back: 3.55,
+  walk_left: 1.93,
+  walk_right: 1.93,
+  run_fwd: 7.98,
+  run_back: 6.06,
+  run_left: 3.74,
+  run_right: 3.74,
   // Ground covered by one cycle of the arms, not by the feet: a ski just slides.
   ski_stride: 4.2,
   ski_pole: 9,
@@ -346,7 +356,7 @@ const STILL_SPEED = 0.3
 const SWIM_STILL = 0.3
 const SWIM_FULL = 1.2
 /** Water covered by one stroke of `swim_fwd` (the animation library's front crawl, `STROKE swim_fwd` from the build) and `dive_fwd`, metres, and the slowest the strokes go, m/s. */
-const SWIM_STROKE = 2.72
+const SWIM_STROKE = 2.8
 const SWIM_PACE = 0.6
 /** The steepest a diver's body tips towards where it swims, radians, and how fast it gets there, per second. */
 const DIVE_TILT_MAX = 1.1
@@ -360,11 +370,11 @@ const CROUCH_RATE = 10
 const LIE_RATE = 5
 /**
  * How far back the model is drawn lying down, metres: the crawl clips lie face down from the feet at the
- * model's origin, with the hips 0.875 m ahead of them (`crawl_idle`). Moved back by this, the
+ * model's origin, with the hips 0.901 m ahead of them (`crawl_idle`). Moved back by this, the
  * hips are over the capsule's centre and the head at the front, where the lying hurtbox and the eye
  * (`PRONE_EYE_AHEAD`) have them.
  */
-const LIE_BACK = 0.875
+const LIE_BACK = 0.901
 const SLIDE_RATE = 14
 /** Torso lean for aiming: how much of the camera pitch the chest and spine take. */
 const AIM_CHEST = 0.4
@@ -452,10 +462,10 @@ const KICK_MIN = 3
 const KICK_MAX = 14
 /**
  * Height of the head's middle above the model's origin in the `sit` clip, as the build script prints
- * it (`HEAD sit`, plus the 0.1 m from the head bone to the middle of the dummy's head). A seated player
+ * it (`HEAD sit`, the head's middle). A seated player
  * is placed so their head lands on the seat's head point.
  */
-export const SIT_HEAD = 1.167
+export const SIT_HEAD = 1.162
 /** Where in the climb out of a car (`car_out`, 0..1) the body moves from over the seat to over the door's spot: between these. */
 const STEP_ACROSS = [0.1, 0.8] as const
 
@@ -467,8 +477,8 @@ export interface DoorStep {
 }
 /** How far behind the model's origin the head is in the `sit` clip, metres: the seat's head point is moved forward by it. */
 const SIT_HEAD_BACK = 0.008
-/** Height of the head's middle above the model's origin standing (`HEAD idle` from the build, plus the 0.1 m from the head's joint to its middle). */
-const STAND_HEAD = 1.54
+/** Height of the head's middle above the model's origin standing (`HEAD idle` from the build). */
+const STAND_HEAD = 1.544
 /** How far a seated body turns at the waist and chest towards where it aims, either way, radians. */
 const SIT_TWIST = 1.7
 /** Of that turn, the share the spine takes; the chest takes the rest. */
@@ -477,17 +487,32 @@ const SIT_SPINE = 0.4
 export interface CharacterAsset {
   scene: Node
   clips: Map<string, AnimationClip>
+  /** The skins people wear, by name (`skin_<tone>_<sex>`); empty where images cannot be decoded (the specs). */
+  skins: Map<string, Texture>
+  /** Every texture the model's materials are drawn by, to free with it. */
+  textures: Texture[]
 }
 
-/** Parses a GLB of the player. Materials become flat lit ones to match the rest of the scene. */
+/**
+ * Parses a GLB of the player. Materials become flat lit ones to match the rest of the scene, each still
+ * drawn by its texture (the atlas, a skin). The skins are kept by name and their holder (`skins`, a mesh
+ * of nothing) taken out.
+ */
 export async function parseCharacter(data: ArrayBuffer): Promise<CharacterAsset> {
   const gltf = parseGlb(data)
+  const textures = typeof createImageBitmap === 'function' ? await loadTextures(gltf) : new Map<number, Texture>()
+  const skins = new Map<string, Texture>()
+  const holder = gltf.scene.getObjectByName('skins')
+  holder?.traverse((node) => {
+    if (node instanceof Mesh && node.material.map) skins.set(node.material.name, node.material.map)
+  })
+  holder?.removeFromParent()
   gltf.scene.traverse((node) => {
     if (!(node instanceof Mesh)) return
-    node.material = litMaterial({ vertexColors: true, name: node.material.name, ...FIGURE })
+    node.material = litMaterial({ vertexColors: true, name: node.material.name, map: node.material.map, vests: true, ...FIGURE })
     node.castShadow = true
   })
-  return { scene: gltf.scene, clips: new Map(gltf.clips.map((clip) => [clip.name, clip])) }
+  return { scene: gltf.scene, clips: new Map(gltf.clips.map((clip) => [clip.name, clip])), skins, textures: [...textures.values()] }
 }
 
 export async function loadCharacter(url = MODEL_URL): Promise<CharacterAsset> {
@@ -517,10 +542,19 @@ export class Crowd {
     this.use(await loadCharacter(url))
   }
 
-  /** Takes the model every character is a clone of. */
+  /**
+   * Takes the model every character is a clone of. Its bodies' coarser copies (`body_<name>_lod<n>`) are
+   * taken out of it, so no clone carries them, and drawn by the far crowd further off (`COARSER`).
+   */
   use(asset: CharacterAsset) {
     this.asset = asset
+    const coarse = new Map<string, Node>()
+    asset.scene.traverse((node) => {
+      if (/_lod\d$/.test(node.name) && !coarse.has(node.name)) coarse.set(node.name, node)
+    })
+    for (const node of coarse.values()) node.removeFromParent()
     this.far = new FarCrowd(asset.scene)
+    coarsen(this.far, asset.scene, coarse)
     this.root.add(this.far.root)
   }
 
@@ -551,8 +585,48 @@ export class Crowd {
       node.geometry.dispose()
       node.material.dispose()
     })
+    for (const texture of this.asset?.textures ?? []) texture.dispose()
     this.root.removeFromParent()
   }
+}
+
+/**
+ * Where the far crowd draws a body's coarser copies from (`_lod1`, `_lod2`, people.py's `LODS`), metres
+ * from the camera, each faded in by a dither over `fade` metres. Nearer than `LAYER_RANGE` a person is
+ * never in the far crowd, so the full body shows to there and a little beyond.
+ */
+const COARSER: readonly { from: number; fade: number }[] = [
+  { from: 60, fade: 6 },
+  { from: 120, fade: 10 },
+]
+/**
+ * The far crowd's shadows are cast by the copy that is drawn: a coarser copy's shadow falls on the
+ * finer body drawn over it in patches, lit where its shape lies inside the skin and dark where outside.
+ */
+const SHADOW_AS_DRAWN = 0
+
+/** A triangle with no area: what a coarser copy draws of a mesh it has none of (a material decimated away). */
+const NOTHING = new Geometry({ positions: new Float32Array(9), joints: new Uint8Array(12), weights: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), indices: new Uint32Array([0, 1, 2]) })
+
+/**
+ * Has `far` draw each of the model's body meshes by its coarser copies further off: the copy's mesh of
+ * the same material (outfit, gear or skin), from the nodes `coarse` took out of the model.
+ */
+function coarsen(far: FarCrowd, model: Node, coarse: Map<string, Node>) {
+  far.meshesOf(model).forEach((mesh, index) => {
+    const body = mesh.name.startsWith('body_') ? mesh.name : mesh.parent?.name ?? ''
+    const levels: DetailLevel[] = []
+    COARSER.forEach(({ from, fade }, i) => {
+      const copy = coarse.get(`${body}_lod${i + 1}`)
+      if (!copy) return
+      let geometry: Geometry = NOTHING
+      copy.traverse((node) => {
+        if (node instanceof SkinnedMesh && node.material.name === mesh.material.name) geometry = node.geometry
+      })
+      levels.push({ geometry, from, fade })
+    })
+    if (levels.length === COARSER.length) far.setLevels(index, levels, SHADOW_AS_DRAWN)
+  })
 }
 
 /** A small seeded random source, so each soldier glances and shifts on its own time. */
@@ -636,8 +710,8 @@ const WOUND_BONES: [string, string | null][] = [
     [`shin_${side}`, `foot_${side}`],
   ]),
 ]
-/** How far the head runs along its bone, metres: to the top of the dummy's head. */
-const HEAD_LENGTH = 0.225
+/** How far the head runs along its bone, metres: from its joint at the base of the skull to the crown. */
+const HEAD_LENGTH = 0.15
 
 /** Seconds getting up takes. */
 const GETUP_TIME = GETUP_TICKS / TICK_RATE
@@ -718,8 +792,13 @@ export class Character implements FarFigure {
   /** How far the overlays are in, 0 to 1: the aim and a reload together. */
   private overlaid = 0
   private readonly neck: Node | null
-  /** Forearms and shins, in `LIMB_*` bit order, for hit reactions. */
+  /** Forearms and shins, in `LIMB_*` bit order: what a lost limb takes, and what hit reactions bend. */
   private readonly lowerLimbs: (Node | null)[]
+  /** `STUMP_ENDS` as found in the model, and where each rests on the bone it rides. */
+  private readonly stumpEnds: (Node | null)[]
+  private readonly endsAt: Vector3[]
+  /** How much of its upper arm or thigh each lost limb keeps, 0 to 1, in `LIMB_*` bit order. */
+  private readonly stubs: number[]
   /** `WOUND_BONES` as found in the model. */
   private readonly woundBones: [Node, Node | null][]
   /** Each gun's muzzle bone, by item id. */
@@ -932,12 +1011,16 @@ export class Character implements FarFigure {
     if (!asset) throw new Error('Crowd.load() must finish before characters are created')
     this.object = asset.scene.clone()
     this.color = colorFor(id)
-    this.outfit = litMaterial({ vertexColors: true, color: this.color, name: 'outfit', ...FIGURE })
-    this.kit = litMaterial({ vertexColors: true, color: 0xffffff, name: 'gear', ...FIGURE })
-    this.skin = litMaterial({ vertexColors: true, color: DUMMY_SKIN, name: 'skin', ...FIGURE })
+    this.outfit = litMaterial({ vertexColors: true, color: this.color, name: 'outfit', vests: true, ...FIGURE })
+    this.kit = litMaterial({ vertexColors: true, color: 0xffffff, name: 'gear', vests: true, ...FIGURE })
+    this.skin = litMaterial({ vertexColors: true, color: 0xffffff, name: 'skin', vests: true, ...FIGURE })
     const own: Record<string, Material> = { outfit: this.outfit, gear: this.kit, skin: this.skin }
     this.object.traverse((node) => {
-      if (node instanceof Mesh && own[node.material.name]) node.material = own[node.material.name]!
+      if (node instanceof Mesh && own[node.material.name]) {
+        // The atlas the outfit and gear are drawn by is the model's; the skin is put on by `dress`.
+        own[node.material.name]!.map ??= node.material.map
+        node.material = own[node.material.name]!
+      }
       if (node.name.startsWith('body_') && !this.bodies.has(node.name) && !(node.parent?.name === node.name)) this.bodies.set(node.name, node)
     })
     for (const material of [this.outfit, this.kit, this.skin]) crowd.outfits.add(material)
@@ -963,6 +1046,13 @@ export class Character implements FarFigure {
     if (this.hips && this.pelvis) this.restTrunk.copy(this.hips.quaternion).multiply(this.pelvis.quaternion)
     this.neck = this.object.getObjectByName('neck') ?? null
     this.lowerLimbs = ['forearm_L', 'forearm_R', 'shin_L', 'shin_R'].map((name) => this.object.getObjectByName(name) ?? null)
+    this.stumpEnds = STUMP_ENDS.map((name) => this.object.getObjectByName(name) ?? null)
+    this.endsAt = this.stumpEnds.map((end) => (end ? new Vector3().copy(end.position) : new Vector3()))
+    this.stubs = this.lowerLimbs.map((lower, i) => {
+      const end = this.stumpEnds[i]
+      const length = lower?.position.length() ?? 0
+      return end && length > 1e-6 ? Math.min(1, end.position.length() / length) : 1
+    })
     this.random = seeded(id + 1)
     this.stagger = id & 3
     this.head =this.object.getObjectByName('head') ?? null
@@ -1106,6 +1196,11 @@ export class Character implements FarFigure {
     return bodies[pick(this.id, 1, bodies.length)]!
   }
 
+  /** The skin the person wears: their tone, picked by id, for the sex of the body worn. */
+  get skinName(): string {
+    return `skin_${TONES[pick(this.id, 6, TONES.length)]}_${WOMEN.has(this.dressed) ? 'woman' : 'man'}`
+  }
+
   /**
    * Shows the body of the look worn and tints it: a soldier's patches in the player's colour, a
    * civilian's top in a colour of their own, and a uniform as it is. A zombie wears a civilian's cut in
@@ -1121,7 +1216,8 @@ export class Character implements FarFigure {
     const top = this.undead ? ZOMBIE_RAGS : this.worn === 'soldier' ? this.color : this.worn === 'civilian' ? CIVILIAN_TOPS[pick(this.id, 4, CIVILIAN_TOPS.length)]! : 0xffffff
     this.outfit.color.setHex(top)
     this.kit.color.setHex(this.undead ? ZOMBIE_DIRT : 0xffffff)
-    this.skin.color.setHex(this.undead ? ZOMBIE_SKIN : DUMMY_SKIN)
+    this.skin.color.setHex(this.undead ? ZOMBIE_SKIN : 0xffffff)
+    this.skin.map = this.crowd.asset?.skins.get(this.skinName) ?? this.skin.map
     for (const material of [this.outfit, this.kit, this.skin]) material.needsUpdate()
   }
 
@@ -2161,18 +2257,14 @@ export class Character implements FarFigure {
     return worldRotation(node)
   }
 
-  /** Where the stump of `limb` (a `LIMB_*` bit) is in the world: the shoulder or the hip. */
+  /** Where the stump of `limb` (a `LIMB_*` bit) is in the world: the elbow or the knee. */
   stump(limb: number, out = new Vector3()): Vector3 {
-    const bone = this.limbBones[Math.log2(limb)]
+    const bone = this.lowerLimbs[Math.log2(limb)]
     if (!bone) return out.copy(this.position)
     this.object.updateWorldMatrix(true, true)
     return bone.getWorldPosition(out)
   }
 
-  /**
-   * Shrinks each lost limb to nothing at its root bone. The gun is skinned to the right hand, so with
-   * the right arm gone that hand is grown back to size: the gun stays, held at the shoulder.
-   */
   /**
    * Seen from its own eyes on foot, only the forearms, the hands and what they hold are drawn
    * (`SkinnedMesh.hiddenBones`): a body posed to be seen from behind folds and clips about an eye inside
@@ -2185,9 +2277,26 @@ export class Character implements FarFigure {
     for (const mesh of this.skinned) mesh.hiddenBones = on ? armsOnlyMask(mesh) : null
   }
 
+  /**
+   * Cuts each lost limb short: its upper arm or thigh is squashed along its length (a bone runs along
+   * its own y) to the stub it keeps, what hung below folds to nothing into the stub's end, and the
+   * end, its bone, grows there, unsquashed. A lost head goes with its neck, at the neck's root. The gun is
+   * skinned to the right hand, so it goes with the right forearm, as the Quest has it.
+   */
   private hideLimbs() {
-    this.limbBones.forEach((bone, i) => bone?.scale.setScalar(this.lostLimbs & (1 << i) ? 0.001 : 1))
-    this.gunHand?.scale.setScalar(this.lostLimbs & LIMB_ARM_R ? 1000 : 1)
+    for (let i = 0; i < 4; i++) {
+      const lost = (this.lostLimbs & (1 << i)) !== 0
+      const stub = lost ? this.stubs[i]! : 1
+      this.limbBones[i]?.scale.set(1, stub, 1)
+      this.lowerLimbs[i]?.scale.setScalar(lost ? 0.001 : 1)
+      const end = this.stumpEnds[i]
+      if (!end) continue
+      end.position.copy(this.endsAt[i]!).multiplyScalar(1 / stub)
+      if (lost) end.scale.set(1, 1 / stub, 1)
+      else end.scale.setScalar(0)
+    }
+    if (this.headless) this.neck?.scale.setScalar(0.001)
+    this.stumpEnds[4]?.scale.setScalar(this.headless ? 1 : 0)
   }
 
   /** The head is gone (it is thrown separately, see `shatter`). */

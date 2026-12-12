@@ -23,7 +23,7 @@ Conventions
       `turret`            the dome, origin on the turret's pivot (ANVIL_TURRET_PIVOT): the game turns it
       `gun`               the twin barrels, origin on the pivot, a child of `turret`: the game lifts it
       `cockpit`     the pilot's stick, throttle lever and dials (`common.cockpit`), drawn only from the pilot's
-                    seat in first person, a child of `hull`, with `stick`, `throttle`, `needle_speed` and
+                    seat in first person, a child of `hull`, with `stick`, `throttle`, `lift_lever`, `needle_speed` and
                     `needle_height` under it, which the game moves
     It has no propeller, control surfaces or bombs: `PlaneModel` leaves them out.
   * Every face is seen from outside only (the materials are one-sided): from the pilot's seat inside the canopy,
@@ -222,7 +222,7 @@ bpy.context.view_layer.objects.active = hull_obj
 bpy.ops.object.join()
 
 # The pilot's cockpit (`common.cockpit`), seen only from the seat: the pilot's eye is ANVIL_SEAT_HEADS[0].
-cockpit_objs = common.cockpit(Part, hull_obj, (0.0, 0.75, -4.1), {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE})
+cockpit_objs = common.cockpit(Part, hull_obj, (0.0, 0.75, -4.1), {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE}, lift=True)
 
 # --------------------------------------------------------------------------------------------------
 # Each half of the crossbar with its nacelle, a child of the hull with its blaster: they come off together

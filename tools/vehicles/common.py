@@ -350,30 +350,37 @@ def preview(directory, middle=-1.5, scale=11.5):
 
 
 # --------------------------------------------------------------------------------------------------
-# A pilot's cockpit: the stick, the throttle lever and the dash with its two dials, laid out from the pilot's
-# eye. Keep in step with crates/shared/src/cockpit.rs.
+# A pilot's cockpit: the stick, the throttle and lift levers and the dash with its two dials, laid out from the
+# pilot's eye. Keep in step with crates/shared/src/cockpit.rs.
 # --------------------------------------------------------------------------------------------------
 STICK_FROM_EYE = (0.0, -0.78, -0.30)
 STICK_LENGTH = 0.36
 THROTTLE_FROM_EYE = (-0.28, -0.72, -0.10)
 THROTTLE_LENGTH = 0.28
+LIFT_FROM_EYE = (-0.42, -0.66, 0.02)
+LIFT_LENGTH = 0.34
+LIFT_REST = 0.45
 DIALS_FROM_EYE = ((-0.16, -0.36, -0.48), (0.16, -0.36, -0.48))
 DIAL_RADIUS = 0.065
 DIAL_SWEEP = 3 * math.pi / 2
 
 
-def cockpit(part_class, parent, eye, mats):
+def cockpit(part_class, parent, eye, mats, throttle=True, lift=False):
     """Builds a pilot's cockpit under `parent` (the hull's object) for a pilot whose eye is at game `eye`: a
     `cockpit` node holding the dash, the dial faces and the lever's slot, and under it the nodes the game moves,
     each with its origin on the point it turns about:
       `stick`         the stick, upright, origin at its foot: the game leans it ahead and to the side
       `throttle`      the throttle lever, upright (half open), origin at its pivot: the game swings it about +x
+      `lift_lever`    the lift lever (a helicopter's collective), its arm running ahead from its hinge and
+                      raised LIFT_REST, the middle of its travel, origin at the hinge: the game swings it about +x
       `needle_speed`, `needle_height`  the dials' needles, pointing straight up the dash, origin on the dial's
                       middle: the game turns them about the dash's face
       `dial_marks`    the dials' marks, which sit still with the dash
     The game hides them all but in first person from the pilot's seat. `mats` names the materials by role:
     `dark` (the dash and the grips), `metal` (the stick and the lever), `dial` (the dials' faces) and `needle`
-    (the needles and the stick's button). Every part is a closed solid seen from outside, from the seat."""
+    (the needles and the stick's button). Every part is a closed solid seen from outside, from the seat. `throttle`
+    and `lift` say which levers the kind flies with: the Ion and the Anvil both, an aeroplane the throttle and a
+    helicopter the lift lever."""
 
     def game(x, y, z):
         return Vector((x, -z, y))
@@ -424,9 +431,16 @@ def cockpit(part_class, parent, eye, mats):
         needle.bar(-up * 0.012, up * DIAL_RADIUS * 0.85, 0.008, 0.004, mats["needle"])
         needle.bar(-normal * 0.003, normal * 0.004, 0.014, 0.014, mats["dark"])
         needles.append(needle)
-    # The lever's slot: a block at its foot with the pivot on top.
+    # The throttle's slot: a block at its foot with the pivot on top.
     pivot = at(THROTTLE_FROM_EYE)
-    frame.box(pivot - Vector((0, 0, 0.03)), (0.07, 0.32, 0.06), mats["dark"])
+    if throttle:
+        frame.box(pivot - Vector((0, 0, 0.03)), (0.07, 0.32, 0.06), mats["dark"])
+    # The lift lever's hinge: a block it pivots on, its arm's foot between two cheeks.
+    hinge = at(LIFT_FROM_EYE)
+    if lift:
+        frame.box(hinge - Vector((0, 0, 0.04)), (0.08, 0.1, 0.06), mats["dark"])
+        for side in (-1, 1):
+            frame.box(hinge + Vector((side * 0.03, 0, 0)), (0.015, 0.06, 0.06), mats["metal"])
     cockpit_obj = frame.build()
 
     # The stick: a column up from a rubber boot to a thicker grip, a red button on its top.
@@ -436,9 +450,21 @@ def cockpit(part_class, parent, eye, mats):
     stick.cylinder((0, 0, STICK_LENGTH - 0.06), 0.022, 0.11, mats["dark"], segments=8)
     stick.cylinder((0, -0.008, STICK_LENGTH + 0.002), 0.01, 0.012, mats["needle"], segments=6)
     # The lever: an arm up from the pivot to a knob across it.
-    lever = part_class("throttle", location=pivot)
-    lever.bar((0, 0, 0), (0, 0, THROTTLE_LENGTH - 0.02), 0.018, 0.018, mats["metal"])
-    lever.box((0.0, 0, THROTTLE_LENGTH), (0.09, 0.04, 0.045), mats["dark"])
+    levers = []
+    if throttle:
+        lever = part_class("throttle", location=pivot)
+        lever.bar((0, 0, 0), (0, 0, THROTTLE_LENGTH - 0.02), 0.018, 0.018, mats["metal"])
+        lever.box((0.0, 0, THROTTLE_LENGTH), (0.09, 0.04, 0.045), mats["dark"])
+        levers.append(lever)
+    # The lift lever: an arm ahead from its hinge, raised to the middle of its travel, to a grip along it
+    # with a red button at its end.
+    if lift:
+        way = Vector((0.0, math.cos(LIFT_REST), math.sin(LIFT_REST)))
+        lever = part_class("lift_lever", location=hinge)
+        lever.bar(Vector((0, 0, 0)), way * (LIFT_LENGTH - 0.06), 0.02, 0.02, mats["metal"])
+        lever.bar(way * (LIFT_LENGTH - 0.07), way * (LIFT_LENGTH + 0.05), 0.044, 0.044, mats["dark"])
+        lever.bar(way * (LIFT_LENGTH + 0.05), way * (LIFT_LENGTH + 0.062), 0.02, 0.02, mats["needle"])
+        levers.append(lever)
     marks_mesh = bpy.data.meshes.new("dial_marks")
     marks.to_mesh(marks_mesh)
     marks.free()
@@ -449,7 +475,7 @@ def cockpit(part_class, parent, eye, mats):
     marks_obj.parent = cockpit_obj
     marks_obj.location = -cockpit_obj.location
     built = [cockpit_obj, marks_obj]
-    for part in (stick, lever, *needles):
+    for part in (stick, *levers, *needles):
         obj = part.build()
         obj.location = obj.location - cockpit_obj.location
         obj.parent = cockpit_obj

@@ -2212,6 +2212,25 @@ export const THROTTLE_LENGTH = 0.28
 export const THROTTLE_SWEEP = 0.9
 
 /**
+ * Where the lift lever's hinge is from the pilot's eye, metres: further out to the left than the
+ * throttle and behind its grip, so the arm runs ahead from it to the hand, as a helicopter's
+ * collective does.
+ */
+export const LIFT_FROM_EYE = [-0.42, -0.66, 0.02] as const
+
+/** How long the lift lever is from its hinge to the middle of its grip, metres. */
+export const LIFT_LENGTH = 0.34
+
+/** How far the lift lever's arm rises over level with it in the middle of its travel, radians. */
+export const LIFT_REST = 0.45
+
+/**
+ * How far the lift lever swings from right down to right up, radians: its grip rises 0.3 m, the
+ * reach of the hand that works a helicopter's collective (`LIFT_LENGTH` times this).
+ */
+export const LIFT_SWEEP = 0.88
+
+/**
  * Where the middles of the two dials are from the pilot's eye, metres: speed on the left, height
  * on the right.
  */

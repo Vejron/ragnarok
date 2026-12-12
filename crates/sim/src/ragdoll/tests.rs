@@ -113,10 +113,10 @@ fn lost_limbs_are_left_out_and_take_their_parents_pose() {
     let physics = flat();
     let mut dolls = Ragdolls::new();
     dolls.spawn(&physics, 1, &standing(0.0), [1.0, 0.0, 0.0], [0.0; 3], [0.0; 3], LIMB_LEG_L | LIMB_ARM_R);
-    assert_eq!(dolls.dolls[&1].parts.iter().flatten().count(), PARTS - 4);
+    assert_eq!(dolls.dolls[&1].parts.iter().flatten().count(), PARTS - 2, "the stumps stay");
     let pose = pose_of(&dolls, 1);
-    assert_eq!(pose[8], pose[0], "the left shin goes with the pelvis");
-    assert_eq!(pose[6], pose[1], "the right forearm with the torso");
+    assert_eq!(pose[8], pose[7], "the left shin goes with its thigh");
+    assert_eq!(pose[6], pose[5], "the right forearm with its upper arm");
     dolls.remove(1);
     assert!(dolls.is_empty());
     assert_eq!(dolls.bodies.len(), 0);
@@ -195,11 +195,11 @@ fn a_severed_limb_leaves_the_ragdoll_and_the_rest_holds_together() {
     run(&mut dolls, &physics, 0.2);
     let bodies = dolls.bodies.len();
     dolls.sever(1, LIMB_ARM_L);
-    assert_eq!(dolls.bodies.len(), bodies - 2, "upper arm and forearm go");
+    assert_eq!(dolls.bodies.len(), bodies - 1, "the forearm goes, the upper arm stays");
     run(&mut dolls, &physics, 2.0);
     let pose = pose_of(&dolls, 1);
-    assert_eq!(pose[4], pose[1], "the lost forearm takes the torso's pose");
-    for part in [2, 5, 7, 9] {
+    assert_eq!(pose[4], pose[3], "the lost forearm takes its upper arm's pose");
+    for part in [2, 3, 5, 7, 9] {
         let gap = Vector::new(pose[part][0] - pose[PARENT[part]][0], pose[part][1] - pose[PARENT[part]][1], pose[part][2] - pose[PARENT[part]][2]).length();
         assert!(gap < 0.7, "part {part} is still on: {gap}");
     }

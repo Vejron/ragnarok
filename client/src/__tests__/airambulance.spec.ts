@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Mesh } from '@ragnarok/engine'
-import { boxOf, triangleCount } from './helpers'
+import { boxOf, inCockpit, triangleCount } from './helpers'
 import { dialMax } from '@/hud/speedo'
 import { kindView } from '@/kinds'
 import { KIND_AIR_AMBULANCE, KIND_HELI } from '@/net/codec'
@@ -63,8 +63,9 @@ describe('AirAmbulanceModel', () => {
     const model = new AirAmbulanceModel()
     expect(triangleCount(model.root)).toBeLessThan(3500)
     const meshes: Mesh[] = []
+    // The pilot's cockpit is drawn only for the pilot, from their seat: not among everyone's draws.
     model.root.traverse((node) => {
-      if (node instanceof Mesh) meshes.push(node)
+      if (node instanceof Mesh && !inCockpit(node)) meshes.push(node)
     })
     expect(meshes.length).toBeLessThanOrEqual(8)
     expect(meshes.some((mesh) => mesh.material.opacity < 0.5)).toBe(true)

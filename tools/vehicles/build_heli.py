@@ -15,6 +15,8 @@ Conventions
   * Nodes the game looks up by name:
       `hull`        everything fixed to the airframe, wings, pods and landing gear included, the `canopy` (the cockpits' glass) and
                     its `frames` are its children
+      `cockpit`     the pilot's stick, collective (`lift_lever`) and dials (`common.cockpit`), drawn only from the
+                    pilot's seat in first person
       `rotor`       origin on the rotor head: the game spins it about Y
       `tail_rotor`  origin on the tail rotor's hub: the game spins it about X
       `turret`      the chin gun's mount, origin on its pivot (HELI_GUN_PIVOT): the game yaws it
@@ -85,8 +87,10 @@ MATERIALS[:] = [
     material("metal", (0.24, 0.26, 0.23)),
     material("steel", (0.55, 0.56, 0.55)),
     material("glass", (0.62, 0.84, 0.92), 0.5),
+    material("dial", (0.86, 0.85, 0.8)),
+    material("needle", (0.95, 0.42, 0.08)),
 ]
-PAINT, DARK, METAL, STEEL, GLASS = range(5)
+PAINT, DARK, METAL, STEEL, GLASS, DIAL, NEEDLE = range(7)
 
 
 class Part(common.Part):
@@ -139,7 +143,10 @@ def body(part, stations, mat, segments=14, power=2.4, x=0.0):
 
 
 hull = Part("hull")
-body(hull, [
+# The fuselage is a solid of its own until the pilot's well is cut into it: a cut goes wrong through
+# solids run into each other.
+fuselage = Part("fuselage")
+body(fuselage, [
     (92, 193, 212, 0.14),
     (108, 188, 218, 0.45),
     (135, 183, 221, 0.62),
@@ -220,6 +227,18 @@ for flank in (-1, 1):
         hull.box((p + q) / 2, (0.11, (q - p).length, 0.11), METAL, rot=(q - p).to_track_quat("Y", "Z").to_matrix().to_4x4())
 hull_obj = hull.build()
 
+# The pilot's well: cut down into the deck under the pilot's glass, its walls and floor dark, so the stick and the
+# collective stand in it below the eye (HELI_SEAT_HEADS[0]).
+EYE = (0.0, 0.7, -3.5)
+WELL_BACK, WELL_FRONT, WELL_HALF = EYE[2] + 0.35, EYE[2] - 0.6, 0.55
+fuselage_obj = fuselage.build()
+common.cut_well(fuselage_obj, Part, (0.0, 0.3, (WELL_BACK + WELL_FRONT) / 2), (WELL_HALF * 2, 1.2, WELL_BACK - WELL_FRONT), DARK)
+bpy.ops.object.select_all(action="DESELECT")
+for obj in (fuselage_obj, hull_obj):
+    obj.select_set(True)
+bpy.context.view_layer.objects.active = hull_obj
+bpy.ops.object.join()
+
 
 # The two stepped cockpits: the gunner's in the nose, the pilot's raised behind. Their glass stands on the
 # deck, with frames along it; the gunner's eye is at game [0, 0.3, -4.65] (HELI_GUNNER_EYE), and only the
@@ -244,6 +263,10 @@ for glass in (GUNNER_GLASS, PILOT_GLASS):
     for p, q in bars:
         frames.box((p + q) / 2, (0.018, (q - p).length + 0.01, 0.018), METAL, rot=(q - p).to_track_quat("Y", "Z").to_matrix().to_4x4())
 frames_obj = frames.build()
+
+# The pilot's cockpit (`common.cockpit`), seen only from the seat: the pilot's eye is HELI_SEAT_HEADS[0]. A
+# helicopter has no throttle (its rotor is governed), and its lift lever is the collective.
+cockpit_objs = common.cockpit(Part, hull_obj, EYE, {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE}, throttle=False, lift=True)
 
 # --------------------------------------------------------------------------------------------------
 # Wheels (fixed, so part of the hull's own mesh would do, but a tyre and a rim make the gear read).
@@ -307,7 +330,7 @@ gun_obj = gun.build()
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, canopy_obj, frames_obj, gear_obj, rotor_obj, tail_rotor_obj, turret_obj, gun_obj]
+everything = [hull_obj, canopy_obj, frames_obj, gear_obj, rotor_obj, tail_rotor_obj, turret_obj, gun_obj, *cockpit_objs]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 
@@ -346,3 +369,4 @@ def preview(directory):
 
 if PREVIEW:
     preview(PREVIEW)
+    common.cockpit_preview(PREVIEW, EYE)

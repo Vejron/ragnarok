@@ -468,7 +468,7 @@ door the soldier stands by or the first that is free.
   | Left grip held, hand moved up or down | Takes the collective with the hand, 0.3 m for its whole travel | | |
   | Left grip held, hand to the side | The pedals, full at 12 cm | | |
   | Left grip held, hand ahead or back | | Full throttle or cut past 5 cm | |
-  | A grip closed on the cockpit's stick or lever | | | Flies by them ([COCKPIT.md](COCKPIT.md)) |
+  | A grip closed on the cockpit's stick or a lever | | | Flies by them ([COCKPIT.md](COCKPIT.md)) |
   | X, and the run button | | Full throttle, and cut (the browser's Space and Shift) | Climb and sink |
 
   The left grip is a lever that is not there: it ticks in the hand as it closes and opens, it reads
@@ -482,16 +482,19 @@ door the soldier stands by or the first that is free.
   "Low rotor" when it droops (`wrist::Rotor`; `cargo run -p quest --example wrist -- pilot <out>`).
   A gunner's seat in any of them is trained by looking, as before.
 - **Cockpits** (`quest::cockpit`, [COCKPIT.md](COCKPIT.md)). The pilot of the Ion, the Anvil, the
-  triplane or the seaplane sits in a cockpit with a stick in the middle, a throttle lever to the left
-  of the seat and two dials,
+  triplane, the seaplane or a helicopter sits in a cockpit with a stick in the middle, levers to the
+  left of the seat and two dials,
   speed and height over the ground, with their figures printed under the needles. A grip closed
-  within 12 cm of the stick's handle or the lever's knob takes it, with a tick in the hand. The
+  within 12 cm of the stick's handle or a lever's grip takes it, with a tick in the hand. The
   stick moved 10 cm ahead or to the side is the right thumbstick pushed right over, and springs back
   let go; the hand on it fires with its trigger, and its thumbstick is the stick's hat, pushing
   aside and climbing. The lever pushed ahead opens the throttle and stays where it is let go: the
   input sent is the rate that takes the predicted throttle to it. An aeroplane's lever clicks into
-  three notches instead, cut, cruise and full, as its throttle has. The thumbsticks still work, and
-  the lever follows the throttle they set. Only the pilot sees the cockpit.
+  three notches instead, cut, cruise and full, as its throttle has. The Ion and the Anvil also have
+  a lift lever beside it, held up to climb and down to sink, which springs back let go; in a
+  helicopter that lever is the collective, which stays where it is left, and there is no throttle.
+  A helicopter's stick is its cyclic. The thumbsticks still work, and the levers follow what they
+  set. Only the pilot sees the cockpit.
 - **Boats and the submarine.** A boat (`Lift::Boat`) and the ship (`Lift::Sail`) are driven as a
   car is. A submarine's captain (`flying::Way::Dive`) drives it with the right stick and takes it up
   and down with the left grip held and the hand moved up or down past 5 cm, or the left stick past

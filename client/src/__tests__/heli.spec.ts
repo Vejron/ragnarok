@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { boxOf, triangleCount } from './helpers'
 import { HeliModel, parseHeliModel } from '@/render/heli'
+import { Vector3 } from '@ragnarok/engine'
 import { HELI_GUN_LENGTH, HELI_GUN_PIVOT } from '@/sim/consts'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
@@ -30,7 +31,20 @@ describe('HeliModel', () => {
     heli.dispose()
   })
 
-  it('stays low-poly', () => {
+  it('has a cockpit for its pilot with a collective and no throttle, hidden until they look out of it', () => {
+    const heli = new HeliModel(1)
+    expect(named(heli, 'cockpit').visible).toBe(false)
+    expect(heli.root.getObjectByName('throttle')).toBeFalsy()
+    heli.showCockpit({ throttle: 0, lift: 0, speed: 0, height: 0 })
+    expect(named(heli, 'cockpit').visible).toBe(true)
+    // Right down, the collective's arm, running ahead from its hinge, swings down from where it was built.
+    expect(new Vector3(0, 0, -1).applyQuaternion(named(heli, 'lift_lever').quaternion).y).toBeLessThan(-0.3)
+    heli.showCockpit(null)
+    expect(named(heli, 'cockpit').visible).toBe(false)
+    heli.dispose()
+  })
+
+  it('stays low-poly, its pilot’s cockpit and all', () => {
     const heli = new HeliModel(1)
     const triangles = triangleCount(heli.root)
     expect(triangles).toBeLessThan(3500)

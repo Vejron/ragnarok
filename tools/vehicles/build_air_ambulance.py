@@ -18,6 +18,8 @@ Conventions
       `hull`        everything fixed to the airframe, with the `cabin` as its child
       `rotor`       origin on the rotor head: the game spins it about Y
       `tail_rotor`  origin on the tail fan's hub: the game spins it about X
+      `cockpit`     the pilot's stick, collective (`lift_lever`) and dials (`common.cockpit`), drawn only from the
+                    pilot's seat in first person
       `seat_0..3`   each seat's head point (AIR_AMBULANCE_SEAT_HEADS)
   * Materials: `glass` is drawn translucent; the others keep their colours, and are all one draw a node.
 """
@@ -66,8 +68,10 @@ MATERIALS[:] = [
     material("red", (0.65, 0.04, 0.035)),
     material("lining", (0.2, 0.21, 0.2)),
     material("white", (0.85, 0.85, 0.82)),
+    material("dial", (0.86, 0.85, 0.8)),
+    material("needle", (0.95, 0.42, 0.08)),
 ]
-LIVERY, DARK, STEEL, GLASS, GREEN, BLUE, RED, LINING, WHITE = range(9)
+LIVERY, DARK, STEEL, GLASS, GREEN, BLUE, RED, LINING, WHITE, DIAL, NEEDLE = range(11)
 
 
 class Part(common.Part):
@@ -345,6 +349,10 @@ hull_obj = hull.build()
 cabin.parent = hull_obj
 cabin_obj = cabin.build()
 
+# The pilot's cockpit (`common.cockpit`), seen only from the seat: the pilot's eye is AIR_AMBULANCE_SEAT_HEADS[0]. A
+# helicopter has no throttle (its rotor is governed), and its lift lever is the collective.
+cockpit_objs = common.cockpit(common.Part, hull_obj, (0.31, 0.72, -0.85), {"dark": DARK, "metal": STEEL, "dial": DIAL, "needle": NEEDLE}, throttle=False, lift=True)
+
 # --------------------------------------------------------------------------------------------------
 # Main rotor: four long blades that cone a little, under a yellow cap. Tail fan: ten blades in the fin.
 # --------------------------------------------------------------------------------------------------
@@ -373,7 +381,7 @@ for index, at in enumerate(SEAT_HEADS):
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, cabin_obj, rotor_obj, fan_obj]
+everything = [hull_obj, cabin_obj, rotor_obj, fan_obj, *cockpit_objs]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 
@@ -416,3 +424,4 @@ def preview(directory):
 
 if PREVIEW:
     preview(PREVIEW)
+    common.cockpit_preview(PREVIEW, (0.31, 0.72, -0.85))

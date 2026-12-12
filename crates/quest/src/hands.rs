@@ -129,10 +129,11 @@ impl Hands {
         let arm = |side: &str, open: Turn| -> Option<Arm> {
             let named = |name: &str| rig.joint(&format!("{name}_{side}"));
             let (forearm, hand, palm) = (named("forearm")?, named("hand")?, named("palm")?);
-            // Everything that hangs off the forearm: the hand, its fingers, and what it holds.
+            // Everything that hangs off the forearm: the hand, its fingers, and what it holds; not the
+            // end a thrown forearm is closed by, which is never drawn on a body.
             let mut joints = vec![forearm];
             for (index, joint) in rig.joints.iter().enumerate() {
-                if joint.parent.is_some_and(|parent| joints.contains(&parent)) {
+                if joint.parent.is_some_and(|parent| joints.contains(&parent)) && !joint.name.starts_with("stump_") {
                     joints.push(index);
                 }
             }
@@ -225,7 +226,7 @@ mod tests {
         let model = Model::read(&bytes).unwrap();
         let rig = model.rig().unwrap();
         let hands = Hands::new(&rig).expect("the soldier's arms");
-        (rig, hands, model.figure(|name| name == "body_soldier").unwrap(), model.figure(|name| name == "weapon_ak5").unwrap())
+        (rig, hands, model.figure(|name| name == "body_soldier_man").unwrap(), model.figure(|name| name == "weapon_ak5").unwrap())
     }
 
     /// Where `figure`'s vertices are when moved by `joints`, as `figure_vs` moves them.

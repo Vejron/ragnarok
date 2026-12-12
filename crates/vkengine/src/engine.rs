@@ -7,6 +7,7 @@ use crate::clouds;
 use crate::hud::{ATLAS_LEVELS, MAX_MARKS, Mark, Panel};
 use crate::horizon;
 use crate::map;
+use crate::models;
 use crate::trees;
 use crate::gpu::{Buffer, Gpu, Image, VIEWS};
 use crate::light::{self, Light};
@@ -52,9 +53,12 @@ pub const MAX_SCARS: usize = 1024;
 /// The joints of every figure a frame draws, at most: some two hundred soldiers' worth.
 pub const MAX_JOINTS: usize = 8192;
 /// The room for figures' vertices and indices, which stay for as long as the engine does: the
-/// soldier's outfits and weapons take two fifths of it.
-const FIGURE_VERTICES: usize = 1 << 16;
-const FIGURE_INDICES: usize = 1 << 18;
+/// people's twelve bodies at three levels of detail, their weapons and the ape take most of it.
+const FIGURE_VERTICES: usize = 1 << 17;
+const FIGURE_INDICES: usize = 1 << 19;
+/// The layers of the pictures the people are painted from (`models::Model::pictures`), each
+/// `models::PICTURE_SIDE` square: the clothes' atlas cut into three and six skins.
+pub const PICTURE_LAYERS: u32 = 9;
 /// How much further than its shape as it was bound a figure's pose may reach, metres.
 const FIGURE_REACH: f32 = 1.0;
 /// The most trees the scene holds.
@@ -245,6 +249,11 @@ struct FigureShape {
     shape: Shape,
     /// The joint of the rig that most of the shape's weight follows.
     anchor: usize,
+    /// The coarser shapes it is drawn as further off: each from how far from the eyes, metres,
+    /// nearest first (`Engine::set_figure_levels`).
+    levels: Vec<(f32, u32)>,
+    /// The shape that casts its shadow, itself or one of its levels.
+    caster: u32,
 }
 
 /// The joint of a rig most of a skinned shape's weight follows.
@@ -390,7 +399,8 @@ pub struct FigureData {
 }
 
 /// A vertex of a figure as the GPU reads it, 36 bytes: a mesh's vertex, then the four joints it
-/// follows and their four weights, a byte each.
+/// follows and their four weights, a byte each. Its vertex's `extra` says where it is in the
+/// pictures it is painted from (`models::SKINNED`).
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FigureVertex {
@@ -416,6 +426,9 @@ pub struct Figure {
     pub pose: u32,
     /// The colour their outfit (`models::OUTFIT`) is tinted, linear; `None` as modelled.
     pub outfit: Option<[f32; 3]>,
+    /// The layer of the people's pictures their skin is painted from (`Engine::put_pictures`,
+    /// `models::Model::picture_of`); 0 for a figure with no skin.
+    pub skin: u16,
 }
 
 /// What moves in a frame.
@@ -583,6 +596,8 @@ pub struct MapWindow {
 enum Upload {
     Ground(u32),
     Map(u32),
+    /// A layer of the people's pictures.
+    Picture(u32),
     Atlas,
     /// The far shadows (`horizon::Made`).
     Horizon,
@@ -762,6 +777,8 @@ pub struct Engine {
     /// The HUD's atlas of letters and icons (`hud::atlas`), and the map's nine tiles round the player.
     atlas: Image,
     map_tiles: Image,
+    /// The pictures the people are painted from, `PICTURE_LAYERS` of them.
+    pictures: Image,
     /// The far shadows (`horizon`), and where the one it holds lies: its middle in the world, metres
     /// x and z, and the height its red channel counts up from, metres; `None` until one is handed over.
     horizon: Image,
@@ -850,6 +867,7 @@ impl Engine {
                     binding(21, vk::DescriptorType::SAMPLED_IMAGE),
                     binding(22, vk::DescriptorType::STORAGE_BUFFER),
                     binding(23, vk::DescriptorType::STORAGE_BUFFER),
+                    binding(24, vk::DescriptorType::SAMPLED_IMAGE),
                 ]),
                 None,
             )?;
@@ -902,7 +920,7 @@ impl Engine {
             // Panes are seen from either side, through the vehicle, and hide nothing.
             let panes = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("body_vs"), shader!("hull_fs")) }.make(d)?;
             let body_caster = Pipeline { vertex: shader!("body_shadow_vs"), ..casting }.make(d)?;
-            let figures = Pipeline { skinned: true, ..lit(shader!("figure_vs"), shader!("body_fs")) }.make(d)?;
+            let figures = Pipeline { skinned: true, ..lit(shader!("figure_vs"), shader!("figure_fs")) }.make(d)?;
             let figure_caster = Pipeline { vertex: shader!("figure_shadow_vs"), skinned: true, ..casting }.make(d)?;
             let figure_vertices = gpu.buffer((FIGURE_VERTICES * size_of::<FigureVertex>()) as u64, vk::BufferUsageFlags::VERTEX_BUFFER)?;
             let figure_indices = gpu.buffer((FIGURE_INDICES * 4) as u64, vk::BufferUsageFlags::INDEX_BUFFER)?;
@@ -963,6 +981,19 @@ impl Engine {
             let atlas_texels = crate::hud::atlas_texels();
             let atlas_staging = gpu.buffer(atlas_texels.len() as u64, vk::BufferUsageFlags::TRANSFER_SRC)?;
             std::ptr::copy_nonoverlapping(atlas_texels.as_ptr(), atlas_staging.mapped, atlas_texels.len());
+            let pictures = gpu.image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_2D)
+                    .format(vk::Format::R8G8B8A8_SRGB)
+                    .extent(vk::Extent3D { width: models::PICTURE_SIDE, height: models::PICTURE_SIDE, depth: 1 })
+                    .mip_levels(mip_sizes(models::PICTURE_SIDE).len() as u32)
+                    .array_layers(PICTURE_LAYERS)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST),
+                false,
+                vk::ImageViewType::TYPE_2D_ARRAY,
+                vk::ImageAspectFlags::COLOR,
+            )?;
             let map_tiles = gpu.image(
                 &vk::ImageCreateInfo::default()
                     .image_type(vk::ImageType::TYPE_2D)
@@ -1052,7 +1083,7 @@ impl Engine {
                 &vk::DescriptorPoolCreateInfo::default().max_sets(n + 1).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 11 * n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 8 * n + 1 },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 9 * n + 1 },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 4 * n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_IMAGE, descriptor_count: 5 },
                 ]),
@@ -1110,6 +1141,7 @@ impl Engine {
                         write(21, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(clouds.panorama.view, vk::ImageLayout::GENERAL)),
                         write(22, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&ruts)),
                         write(23, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&streaks)),
+                        write(24, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(pictures.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
                     ],
                     &[],
                 );
@@ -1171,6 +1203,7 @@ impl Engine {
                 ground_sampler,
                 atlas,
                 map_tiles,
+                pictures,
                 horizon,
                 horizon_at: None,
                 towards: [0.0; 3],
@@ -1270,8 +1303,18 @@ impl Engine {
         }
         let slot = Slot { base_vertex: vertices as u32, vertex_count: data.mesh.vertices.len() as u32, first_index: indices as u32, index_count: data.mesh.indices.len() as u32 };
         self.figure_used = ((vertices + data.mesh.vertices.len()) as u32, (indices + data.mesh.indices.len()) as u32);
-        self.figure_shapes.push(FigureShape { shape: Shape { slot, centre: data.mesh.centre, radius: data.mesh.radius }, anchor: anchor_of(&data.skin) });
-        Ok(FigureId(self.figure_shapes.len() as u32 - 1))
+        let id = self.figure_shapes.len() as u32;
+        self.figure_shapes.push(FigureShape { shape: Shape { slot, centre: data.mesh.centre, radius: data.mesh.radius }, anchor: anchor_of(&data.skin), levels: Vec::new(), caster: id });
+        Ok(FigureId(id))
+    }
+
+    /// Draws figure `id` as the coarser `levels` further off, each from how far from the eyes,
+    /// metres, nearest first, and its shadow as `caster`. Each must be bound to the same rig.
+    pub fn set_figure_levels(&mut self, id: FigureId, levels: &[(f32, FigureId)], caster: FigureId) {
+        if let Some(shape) = self.figure_shapes.get_mut(id.0 as usize) {
+            shape.levels = levels.iter().map(|&(from, level)| (from, level.0)).collect();
+            shape.caster = caster.0;
+        }
     }
 
     /// Changes which passes a mesh is drawn in.
@@ -1392,6 +1435,28 @@ impl Engine {
             let staging = self.gpu.buffer(texels.len() as u64, vk::BufferUsageFlags::TRANSFER_SRC)?;
             std::ptr::copy_nonoverlapping(texels.as_ptr(), staging.mapped, texels.len());
             self.uploads.push((Upload::Map(layer), staging));
+        }
+        Ok(())
+    }
+
+    /// Fills the layers of the people's pictures with `layers` (`models::Model::pictures`), each
+    /// `models::PICTURE_SIDE` square, RGBA in sRGB; their smaller levels are made from them.
+    ///
+    /// # Errors
+    ///
+    /// Fails when there are more than `PICTURE_LAYERS`, or one is not a layer's size.
+    pub fn put_pictures(&mut self, layers: &[Vec<u8>]) -> Result<()> {
+        let side = models::PICTURE_SIDE;
+        ensure!(layers.len() <= PICTURE_LAYERS as usize, "{} layers of pictures, room for {PICTURE_LAYERS}", layers.len());
+        for (layer, texels) in layers.iter().enumerate() {
+            ensure!(texels.len() == (side * side * 4) as usize, "a layer of pictures is {side} texels square");
+            let texels = crate::hud::levels(texels.clone(), side, side, mip_sizes(side).len() as u32);
+            // SAFETY: the staging buffer is as long as the texels copied into it.
+            unsafe {
+                let staging = self.gpu.buffer(texels.len() as u64, vk::BufferUsageFlags::TRANSFER_SRC)?;
+                std::ptr::copy_nonoverlapping(texels.as_ptr(), staging.mapped, texels.len());
+                self.uploads.push((Upload::Picture(layer as u32), staging));
+            }
         }
         Ok(())
     }
@@ -1571,7 +1636,7 @@ impl Engine {
             if !self.images_ready {
                 self.clouds.start(d, command);
                 let fresh = |image: vk::Image, count: u32| moved(image, layers(0, count), vk::ImageLayout::UNDEFINED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
-                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, reads, vk::DependencyFlags::empty(), &[], &[], &[fresh(self.ground.image, GROUND_LAYERS), fresh(self.map_tiles.image, map::LAYERS), fresh(self.atlas.image, 1), fresh(self.horizon.image, 1)]);
+                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, reads, vk::DependencyFlags::empty(), &[], &[], &[fresh(self.ground.image, GROUND_LAYERS), fresh(self.map_tiles.image, map::LAYERS), fresh(self.pictures.image, PICTURE_LAYERS), fresh(self.atlas.image, 1), fresh(self.horizon.image, 1)]);
                 self.images_ready = true;
             }
             if let Some(staging) = self.day_staging.take() {
@@ -1601,6 +1666,7 @@ impl Engine {
                 let (image, layer, sizes): (vk::Image, u32, Vec<(u32, u32)>) = match upload {
                     Upload::Ground(layer) => (self.ground.image, layer, mip_sizes(self.config.ground_side).into_iter().map(|side| (side, side)).collect()),
                     Upload::Map(layer) => (self.map_tiles.image, layer, mip_sizes(map::TILE_PX).into_iter().map(|side| (side, side)).collect()),
+                    Upload::Picture(layer) => (self.pictures.image, layer, mip_sizes(models::PICTURE_SIDE).into_iter().map(|side| (side, side)).collect()),
                     Upload::Atlas => (self.atlas.image, 0, (0..ATLAS_LEVELS).map(|level| (atlas.width >> level, atlas.height >> level)).collect()),
                     Upload::Horizon => (self.horizon.image, 0, vec![(horizon::SIDE, horizon::SIDE)]),
                     Upload::Clouds => (self.clouds.map_image(), 0, mip_sizes(clouds::MAP_SIZE).into_iter().map(|side| (side, side)).collect()),
@@ -2010,14 +2076,17 @@ impl Engine {
                 let centre: [f32; 3] = std::array::from_fn(|k| offset[k] + turned[k]);
                 let radius = shape.shape.radius + FIGURE_REACH;
                 let [r, g, b] = figure.outfit.unwrap_or([-1.0, 0.0, 0.0]);
-                let row = (part.0, [offset[0], offset[1], offset[2], figure.pose as f32, x, y, z, w, r, g, b, 0.0, 0.0, 0.0, 0.0, 0.0]);
+                let row = [offset[0], offset[1], offset[2], figure.pose as f32, x, y, z, w, r, g, b, f32::from(figure.skin), 0.0, 0.0, 0.0, 0.0];
+                // Further off, a coarser level of it.
+                let distance = (0..3).map(|k| (centre[k] - eye[k]).powi(2)).sum::<f32>().sqrt();
+                let seen = shape.levels.iter().rev().find(|&&(from, _)| distance >= from).map_or(part.0, |&(_, level)| level);
                 if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && parts[0].len() < MAX_PARTS {
-                    parts[0].push(row);
+                    parts[0].push((seen, row));
                 }
                 let lit = |row: usize| shadow[row] * centre[0] + shadow[4 + row] * centre[1] + shadow[8 + row] * centre[2] + shadow[12 + row];
                 let reach = radius / SHADOW_RADIUS;
                 if lit(0).abs() <= 1.0 + reach && lit(1).abs() <= 1.0 + reach && parts[1].len() < MAX_PARTS {
-                    parts[1].push(row);
+                    parts[1].push((shape.caster, row));
                 }
             }
         }
@@ -2120,6 +2189,7 @@ impl Engine {
             self.gpu.free_image(self.ground);
             self.gpu.free_image(self.atlas);
             self.gpu.free_image(self.map_tiles);
+            self.gpu.free_image(self.pictures);
             self.gpu.free_image(self.horizon);
             self.gpu.free_image(self.shadow);
             self.gpu.free_image(self.day);
@@ -2215,7 +2285,7 @@ mod tests {
         let skin = [Skin { joints: [2, 0, 0, 0], weights: [255, 0, 0, 0] }, Skin { joints: [2, 0, 0, 0], weights: [200, 55, 0, 0] }, Skin { joints: [0, 0, 0, 0], weights: [255, 0, 0, 0] }];
         assert_eq!(anchor_of(&skin), 2);
         let bound = [-1.06, 1.35, 0.08];
-        let shape = FigureShape { shape: Shape { slot: Slot { base_vertex: 0, vertex_count: 3, first_index: 0, index_count: 3 }, centre: bound, radius: 0.5 }, anchor: 2 };
+        let shape = FigureShape { shape: Shape { slot: Slot { base_vertex: 0, vertex_count: 3, first_index: 0, index_count: 3 }, centre: bound, radius: 0.5 }, anchor: 2, levels: Vec::new(), caster: 0 };
         // Held from the eyes, a pose whose joint 2 carries it half a metre ahead and a little down.
         let held: Affine = [1.0, 0.0, 0.0, 1.16, 0.0, 1.0, 0.0, -1.65, 0.0, 0.0, 1.0, -0.58];
         let joints = [rig::IDENTITY, rig::IDENTITY, rig::IDENTITY, rig::IDENTITY, held];

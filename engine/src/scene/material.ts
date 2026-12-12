@@ -82,6 +82,12 @@ export interface MaterialParams {
    * terrain and what lies on it (`groundLight` in the client lights grass and water the same way).
    */
   terrain?: boolean
+  /**
+   * Paints a high-visibility vest over a shirt marked with a role in its vertex colours' alpha (0.5 an
+   * officer, 0.25 a medic), where the alpha of the map says the vest's parts are: the people's model
+   * (tools/character/people.py, `ROLE` and `VEST`).
+   */
+  vests?: boolean
   blend?: Blend
   side?: Side
   depthTest?: boolean
@@ -122,6 +128,7 @@ export class Material {
   rim: number
   gloss: number
   terrain: boolean
+  vests: boolean
   blend: Blend
   side: Side
   depthTest: boolean
@@ -158,6 +165,7 @@ export class Material {
     this.rim = params.rim ?? 0
     this.gloss = params.gloss ?? 0
     this.terrain = params.terrain ?? false
+    this.vests = params.vests ?? false
     this.blend = params.blend ?? 'opaque'
     this.side = params.side ?? 'front'
     this.depthTest = params.depthTest ?? true
@@ -198,6 +206,7 @@ export class Material {
       rim: this.rim,
       gloss: this.gloss,
       terrain: this.terrain,
+      vests: this.vests,
       blend: this.blend,
       side: this.side,
       depthTest: this.depthTest,

@@ -10,11 +10,11 @@
 //! 1680x1760` is an eye's image, and `--time` the time of day, 0 to 1 from midnight (0.5, noon). `--model <file.glb>` (or `<file.glb>#<node>` for one of its nodes), as often as wanted, stands a model on the ground 8 m ahead, the
 //! next 4 m to its right, each turned a little to show its side;
 //! `<file.glb>#<node>+<node>@<clip>:<seconds>` poses one or two skinned nodes of it by a clip of its, that far into it
-//! (`player.glb#body_soldier+weapon_ak5@run_fwd:0.2`). `@=<file>` in a clip's place poses them by joint
+//! (`player.glb#body_soldier_man+weapon_ak5@run_fwd:0.2`). `@=<file>` in a clip's place poses them by joint
 //! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
 //! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, `--marker right,up` the mark of a hit where a gun that many degrees right of and above the look points, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--skid <colour>:<seconds>` lays two tyres' marks of that colour (0xRRGGBB) curving away ahead, that long ago, with the smoke off their ends. `--tracer <look>` (bullet, cannon, shell, rocket or bolt) draws that round's light six times: across the view 8, 30 and 120 m off, going away from beside the eyes, coming nearly straight at them, and as one's own shot going away from a gun low on the right. `--blast <radius>:<seconds>` is a shell's blast of that many
 //! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
-//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--far off` leaves the far shadows out. `--clouds off` leaves the clouds out, `--clouds plain` only their shadows on the ground, and `--clock <seconds>` is how far into the server's clock the clouds are drawn. `--water under` draws it as seen from under the water's surface, in its murk. `--glass <share>` makes the models' window panes that much seen through. `--outfit 0xrrggbb` tints the posed models' outfits as a player's colour does. `--lamp ahead,up`, as often as wanted, is a lamp that many metres ahead of the eyes and over the ground there, shining every way; `--lamp ahead,up,beam` a headlight there shining ahead (with `--time 0` to see it at night). `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
+//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--far off` leaves the far shadows out. `--clouds off` leaves the clouds out, `--clouds plain` only their shadows on the ground, and `--clock <seconds>` is how far into the server's clock the clouds are drawn. `--water under` draws it as seen from under the water's surface, in its murk. `--glass <share>` makes the models' window panes that much seen through. `--outfit 0xrrggbb` tints the posed models' outfits as a player's colour does, and `--skin skin_<tone>_<sex>` is the skin the posed people wear (`skin_light_man` unless given). `--lamp ahead,up`, as often as wanted, is a lamp that many metres ahead of the eyes and over the ground there, shining every way; `--lamp ahead,up,beam` a headlight there shining ahead (with `--time 0` to see it at night). `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
 
 use anyhow::{Context, Result, bail};
@@ -95,12 +95,14 @@ struct Args {
     lamps: Vec<(f32, f32, bool)>,
     /// The colour the posed models' outfits are tinted, sRGB, if any.
     outfit: Option<u32>,
+    /// The skin the posed people wear, by its material's name (`skin_<tone>_<sex>`).
+    skin: String,
     /// How much is seen through the models' window panes, which are then a body of their own.
     glass: Option<f32>,
 }
 
 fn args() -> Result<Args> {
-    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, skid: None, tracer: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), marker: None, samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new(), panel: Vec::new(), no_far: false, clouds: String::new(), clock: 0.0, under_water: false, lamps: Vec::new(), outfit: None, glass: None };
+    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, skid: None, tracer: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), marker: None, samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new(), panel: Vec::new(), no_far: false, clouds: String::new(), clock: 0.0, under_water: false, lamps: Vec::new(), outfit: None, skin: "skin_light_man".into(), glass: None };
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given.next().with_context(|| format!("{flag} wants a value"))?;
@@ -123,6 +125,7 @@ fn args() -> Result<Args> {
             "--time" => args.time = value.parse()?,
             "--glass" => args.glass = Some(value.parse()?),
             "--outfit" => args.outfit = Some(u32::from_str_radix(value.trim_start_matches("0x"), 16)?),
+            "--skin" => args.skin = value.clone(),
             "--lamp" => {
                 let parts: Vec<&str> = value.split(',').collect();
                 let (ahead, up, beam) = match parts[..] {
@@ -339,6 +342,7 @@ fn main() -> Result<()> {
     let ahead = vkengine::maths::rotate(qy, [0.0, 0.0, -1.0]);
     let across = vkengine::maths::rotate(qy, [1.0, 0.0, 0.0]);
     let (mut bodies, mut figures, mut joints) = (Vec::new(), Vec::new(), Vec::new());
+    let mut pictured = false;
     let mut scars = Vec::new();
     for (at, named) in args.models.iter().enumerate() {
         let (named, clip) = named.split_once('@').map_or((named.as_str(), None), |(named, clip)| (named, Some(clip)));
@@ -378,10 +382,17 @@ fn main() -> Result<()> {
         for (part, node) in parts.iter_mut().zip(node.context("a posed model names its nodes")?.split('+')) {
             *part = Some(engine.add_figure(&model.figure(|name| name == node)?)?);
         }
+        // The pictures the people are painted from, once.
+        let pictures = model.pictures()?;
+        if !pictures.is_empty() && !pictured {
+            engine.put_pictures(&pictures)?;
+            pictured = true;
+        }
+        let skin = model.picture_of(&args.skin).unwrap_or(0);
         if let Some(file) = clip.strip_prefix('=') {
             // Joints worked out elsewhere, for a figure whose origin is on the ground under the eyes.
             let bytes = std::fs::read(file).with_context(|| format!("no joints at {file}"))?;
-            figures.push(Figure { parts, position: [x, y - args.up, z], orientation: [0.0, 0.0, 0.0, 1.0], pose: joints.len() as u32, outfit: args.outfit.map(|c| [16, 8, 0].map(|shift| (((c >> shift) & 0xff) as f32 / 255.0).powf(2.2))) });
+            figures.push(Figure { parts, position: [x, y - args.up, z], orientation: [0.0, 0.0, 0.0, 1.0], pose: joints.len() as u32, outfit: args.outfit.map(|c| [16, 8, 0].map(|shift| (((c >> shift) & 0xff) as f32 / 255.0).powf(2.2))), skin });
             joints.extend(bytes.chunks_exact(48).map(|joint| std::array::from_fn(|k| f32::from_le_bytes([joint[k * 4], joint[k * 4 + 1], joint[k * 4 + 2], joint[k * 4 + 3]]))));
             continue;
         }
@@ -389,7 +400,7 @@ fn main() -> Result<()> {
         let rig = model.rig()?;
         let mut mix = Mix::default();
         mix.add(&rig, rig.clip(clip).with_context(|| format!("no clip {clip} in {path}"))?, seconds.parse()?, 1.0);
-        figures.push(Figure { parts, position: [bx, ground, bz], orientation, pose: joints.len() as u32, outfit: args.outfit.map(|c| [16, 8, 0].map(|shift| (((c >> shift) & 0xff) as f32 / 255.0).powf(2.2))) });
+        figures.push(Figure { parts, position: [bx, ground, bz], orientation, pose: joints.len() as u32, outfit: args.outfit.map(|c| [16, 8, 0].map(|shift| (((c >> shift) & 0xff) as f32 / 255.0).powf(2.2))), skin });
         rig.skin(&mix.pose(&rig), &mut joints);
     }
     // The panel 0.4 m ahead of the eyes and 0.1 m under them, its face to them and leant back as a

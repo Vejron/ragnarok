@@ -255,7 +255,8 @@ describe('a soldier in an ape’s hands', () => {
       for (let i = 0; i < 5; i++) world.draw(chest, [0.1 + out, -APE_CENTRE + 0.5, -0.7], grip)
       expect(world.at('foot_R').distanceTo(world.ape().at('palm_R')), `held ${out} m out`).toBeLessThan(0.02)
     }
-    expect(world.bone('thigh_R').scale.y).toBeGreaterThan(1.1)
+    // Stretched along: the leg, 0.84 m from hip to ankle, reaches further than it is long.
+    expect(world.bone('thigh_R').scale.y).toBeGreaterThan(1.05)
   })
 
   it('reaches to the one hand it hangs from by a limb, but is not stretched by it', async () => {
@@ -273,7 +274,7 @@ describe('a soldier in an ape’s hands', () => {
     const grip = { ape: 1, left: PART_HEAD, right: PART_TORSO, anchor: 1 }
     const middle = () => {
       world.bone('head').updateWorldMatrix(true, false)
-      return world.bone('head').localToWorld(new Vector3(0, 0.1125, 0))
+      return world.bone('head').localToWorld(new Vector3(0, 0.075, 0))
     }
     // On the head, the hand moves nothing.
     world.draw([0, 0, -0.2], CHEST, undefined)

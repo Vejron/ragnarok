@@ -9,13 +9,18 @@
 //!   it, and let go it stays. The throttle is not on the wire: what is sent is the rate the
 //!   thumbstick sends, as much as takes the throttle the craft is predicted to have to where the
 //!   lever is. Left alone the lever follows the throttle, so the thumbstick works it too.
+//! - **The lift lever**, further out to the left, is raised and lowered. The Ion and the Anvil climb
+//!   while it is held up and sink while it is held down, and let go it springs back to the middle.
+//!   In a helicopter it is the collective (`flying::Lever`), which stays where it is let go. Moved to
+//!   the side it pushes the Ion sideways and works a helicopter's pedals, as the left hand on the
+//!   invisible lever does (`flying::fly`): what it sends is the hand's move, as that one's is.
 //! - **An aeroplane's lever** clicks into three notches, as its throttle has three settings: pulled
 //!   back it cuts the engine, upright it cruises and pushed ahead it runs at full. It starts at cruise
 //!   and is sent as the buttons the browser's Shift and Space are.
 //!
 //! Positions here are in the hull's frame, metres (+x right, +y up, -z ahead).
 
-use shared::cockpit::{Cockpit, DIALS_FROM_EYE, GRAB_REACH, HEIGHT_DIAL_TOP, SPEED_DIAL_TOP, STICK_TILT, STICK_TRAVEL, THROTTLE_LENGTH, THROTTLE_SWEEP, needle, throttle_lean};
+use shared::cockpit::{Cockpit, DIALS_FROM_EYE, GRAB_REACH, HEIGHT_DIAL_TOP, LIFT_LENGTH, LIFT_SWEEP, SPEED_DIAL_TOP, STICK_TILT, STICK_TRAVEL, THROTTLE_LENGTH, THROTTLE_SWEEP, needle, throttle_lean};
 use shared::consts::{BUTTON_JUMP, BUTTON_RUN, TICK_DT};
 use shared::quat::{rotate, times};
 
@@ -26,9 +31,10 @@ use crate::turret::Moved;
 pub enum Control {
     Stick,
     Throttle,
+    Lift,
 }
 
-/// A hand closed on a control: which, where the hand was as it closed, and where the lever stood then.
+/// A hand closed on a control: which, where the hand was as it closed, and where its lever stood then.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Grasp {
     control: Control,
@@ -49,6 +55,9 @@ pub struct Pilot {
     /// what is drawn.
     pub lever: f32,
     pub stick: [f32; 2],
+    /// Where the lift lever stands, 0 right down ..= 1 right up: what is drawn. A helicopter's is
+    /// its collective, which the caller sets each frame.
+    pub lift: f32,
     /// Whether the lever clicks into an aeroplane's notches rather than setting a throttle.
     notched: bool,
 }
@@ -67,6 +76,9 @@ pub struct Worked {
     pub stick_hand: Option<usize>,
     /// Which hands took hold of a control or let go of one this frame, to be felt.
     pub changed: [bool; 2],
+    /// How far the hand on the lift lever has moved since it closed, in the hull's frame: to the
+    /// right, up and ahead (`flying::Sticks::lever`), metres.
+    pub lift: Option<[f32; 3]>,
     /// An aeroplane's lever as the buttons that hold its throttle full (`BUTTON_JUMP`) or cut
     /// (`BUTTON_RUN`); nothing at cruise.
     pub buttons: u32,
@@ -79,12 +91,12 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 impl Pilot {
     /// The seat is taken with the throttle at `throttle`: nothing held, the lever where the throttle is.
     pub fn take(throttle: f32) -> Self {
-        Self { lever: throttle, ..Self::default() }
+        Self { lever: throttle, lift: 0.5, ..Self::default() }
     }
 
     /// The seat of an aeroplane is taken: its lever clicks into notches, and stands at cruise.
     pub fn aeroplane() -> Self {
-        Self { lever: CRUISE, notched: true, ..Self::default() }
+        Self { lever: CRUISE, notched: true, lift: 0.5, ..Self::default() }
     }
 
     /// Whether this is an aeroplane's lever, with notches.
@@ -95,8 +107,9 @@ impl Pilot {
     /// The control a grip closing at `hand` takes, if one is within reach and the other hand
     /// does not hold it: the nearer of the two.
     pub fn grab(&self, cockpit: &Cockpit, hand: [f32; 3], other: Option<Control>) -> Option<Control> {
-        [(Control::Stick, cockpit.stick_grip()), (Control::Throttle, cockpit.throttle_knob(self.lever))]
+        [(Control::Stick, Some(cockpit.stick_grip())), (Control::Throttle, cockpit.throttle_knob(self.lever)), (Control::Lift, cockpit.lift_grip(self.lift))]
             .into_iter()
+            .filter_map(|(control, at)| Some((control, at?)))
             .filter(|(control, _)| Some(*control) != other)
             .map(|(control, at)| (control, distance(hand, at)))
             .filter(|(_, away)| *away <= GRAB_REACH)
@@ -115,7 +128,8 @@ impl Pilot {
             match (hand, self.grasps[side]) {
                 (Some(at), None) if !self.closed[side] => {
                     if let Some(control) = self.grab(cockpit, at, other) {
-                        self.grasps[side] = Some(Grasp { control, from: at, start: self.lever });
+                        let start = if control == Control::Lift { self.lift } else { self.lever };
+                        self.grasps[side] = Some(Grasp { control, from: at, start });
                         worked.changed[side] = true;
                     }
                 }
@@ -128,6 +142,9 @@ impl Pilot {
             self.closed[side] = hand.is_some();
         }
         self.stick = [0.0; 2];
+        // Let go, the lift lever springs back to the middle; a helicopter's caller puts it back where
+        // its collective stays.
+        self.lift = 0.5;
         let mut lever_held = false;
         for (side, grasp) in self.grasps.iter().enumerate() {
             let (Some(grasp), Some(at)) = (grasp, hands[side]) else { continue };
@@ -142,6 +159,11 @@ impl Pilot {
                     // The knob's whole swing is an arc of the lever's length.
                     self.set = Some((grasp.start - moved[2] / (THROTTLE_LENGTH * THROTTLE_SWEEP)).clamp(0.0, 1.0));
                     lever_held = true;
+                }
+                Control::Lift => {
+                    // The grip rises along an arc of the lever's length.
+                    self.lift = (grasp.start + moved[1] / (LIFT_LENGTH * LIFT_SWEEP)).clamp(0.0, 1.0);
+                    worked.lift = Some([moved[0], moved[1], -moved[2]]);
                 }
             }
         }
@@ -239,6 +261,12 @@ pub fn lever_turn(lever: f32) -> [f32; 4] {
     about([1.0, 0.0, 0.0], -throttle_lean(lever))
 }
 
+/// How the lift lever is turned about its hinge at `lift`, 0 right down ..= 1 right up, from the
+/// middle of its travel, where it is built.
+pub fn lift_turn(lift: f32) -> [f32; 4] {
+    about([1.0, 0.0, 0.0], shared::cockpit::lift_rise(lift) - shared::cockpit::LIFT_REST)
+}
+
 /// How the speed needle (0) and the height needle (1) are turned on their dials for `readings`.
 pub fn needle_turns(readings: Readings) -> [[f32; 4]; 2] {
     let shares = [readings.speed / SPEED_DIAL_TOP, readings.height / HEIGHT_DIAL_TOP];
@@ -302,7 +330,7 @@ mod tests {
         let cockpit = ion();
         let rate = 0.5;
         let mut pilot = Pilot::take(0.0);
-        let knob = cockpit.throttle_knob(0.0);
+        let knob = cockpit.throttle_knob(0.0).unwrap();
         let mut throttle = 0.0f32;
         // Pushed ahead 60 % of its swing.
         let ahead = -0.6 * THROTTLE_LENGTH * THROTTLE_SWEEP;
@@ -322,7 +350,7 @@ mod tests {
         let cockpit = cockpit(shared::consts::KIND_PLANE).unwrap();
         let mut pilot = Pilot::aeroplane();
         assert_eq!(pilot.work(&cockpit, [None, None], 0.0, 1.0, false).buttons, 0);
-        let knob = cockpit.throttle_knob(CRUISE);
+        let knob = cockpit.throttle_knob(CRUISE).unwrap();
         pilot.work(&cockpit, [Some(knob), None], 0.0, 1.0, false);
         // Pushed most of the way to full, and let go.
         let worked = pilot.work(&cockpit, [Some(plus(knob, [0.0, 0.0, -0.4 * THROTTLE_LENGTH * THROTTLE_SWEEP])), None], 0.0, 1.0, false);
@@ -330,11 +358,39 @@ mod tests {
         let worked = pilot.work(&cockpit, [None, None], 0.0, 1.0, false);
         assert_eq!((worked.buttons, pilot.lever, worked.forward), (BUTTON_JUMP, 1.0, None));
         // Pulled back to the first notch it cuts the engine.
-        let knob = cockpit.throttle_knob(1.0);
+        let knob = cockpit.throttle_knob(1.0).unwrap();
         pilot.work(&cockpit, [Some(knob), None], 0.0, 1.0, false);
         pilot.work(&cockpit, [Some(plus(knob, [0.0, 0.0, 0.9 * THROTTLE_LENGTH * THROTTLE_SWEEP])), None], 0.0, 1.0, false);
         assert_eq!(pilot.work(&cockpit, [None, None], 0.0, 1.0, false).buttons, BUTTON_RUN);
         assert_eq!(pilot.lever, 0.0);
+    }
+
+    #[test]
+    fn the_ions_lift_lever_raised_climbs_and_let_go_springs_back_to_the_middle() {
+        let cockpit = ion();
+        let mut pilot = Pilot::take(0.0);
+        let grip = cockpit.lift_grip(0.5).unwrap();
+        pilot.work(&cockpit, [Some(grip), None], 0.0, 0.5, false);
+        assert_eq!(pilot.holds(0), Some(Control::Lift));
+        let worked = pilot.work(&cockpit, [Some(plus(grip, [0.0, 0.08, 0.0])), None], 0.0, 0.5, false);
+        let moved = worked.lift.unwrap();
+        assert!((moved[1] - 0.08).abs() < 1e-5 && pilot.lift > 0.7, "{worked:?} {pilot:?}");
+        let up = crate::flying::fly(crate::flying::Way::Fighter { aim_gain: 1.0 }, 0.0, 0.0, &crate::flying::Sticks { lever: worked.lift, ..Default::default() }, &crate::flying::Lever::default());
+        assert_eq!(up.buttons, BUTTON_JUMP);
+        let worked = pilot.work(&cockpit, [None, None], 0.0, 0.5, false);
+        assert_eq!((worked.lift, pilot.lift), (None, 0.5));
+    }
+
+    #[test]
+    fn a_helicopters_cockpit_has_a_lift_lever_and_no_throttle_to_take() {
+        let cockpit = cockpit(shared::consts::KIND_HELI).unwrap();
+        let mut pilot = Pilot::take(0.0);
+        pilot.lift = 0.2;
+        // Where the throttle would be there is nothing; the lift lever is taken where the collective stands.
+        pilot.work(&cockpit, [Some(plus(cockpit.eye, shared::cockpit::THROTTLE_FROM_EYE)), None], 0.0, 1.0, false);
+        assert_eq!(pilot.holds(0), None);
+        pilot.work(&cockpit, [None, Some(cockpit.lift_grip(0.2).unwrap())], 0.0, 1.0, false);
+        assert_eq!(pilot.holds(1), Some(Control::Lift));
     }
 
     #[test]
@@ -365,5 +421,17 @@ mod tests {
         };
         assert!(top([0.0, 1.0])[2] < cockpit.stick_grip()[2]);
         assert!(top([1.0, 0.0])[0] > cockpit.stick_grip()[0]);
+    }
+
+    #[test]
+    fn the_lift_lever_is_drawn_with_its_grip_where_the_hand_finds_it() {
+        let cockpit = ion();
+        let hinge = cockpit.lift.unwrap();
+        for share in [0.0, 0.3, 1.0] {
+            let moved = turned(hinge, lift_turn(share));
+            let at = plus(rotate(moved.turn, cockpit.lift_grip(0.5).unwrap()), moved.offset);
+            let want = cockpit.lift_grip(share).unwrap();
+            assert!((0..3).all(|k| (at[k] - want[k]).abs() < 1e-4), "{share}: {at:?} {want:?}");
+        }
     }
 }

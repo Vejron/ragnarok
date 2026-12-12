@@ -94,7 +94,10 @@ export interface Driven {
   jets: number
   /** How hard its driver works the engine, -1..1, from their newest input. */
   throttle: number
-  /** The lift axis of their newest input, -1..1: an aeroplane's throttle, full (+1), cruise or cut (-1). */
+  /**
+   * The lift axis of their newest input: an aeroplane's throttle, full (+1), cruise or cut (-1); the Ion's climb
+   * (+1) or sink (-1); a helicopter's collective, 0..1.
+   */
   lift: number
 }
 
@@ -268,12 +271,12 @@ export class Vehicles implements Presenter<Frame> {
   }
 
   /** What the pilot's dials read in vehicle `id` of `kind` drawn `at`, its throttle at `throttle`. */
-  private cockpitView(id: number, kind: number, at: readonly [number, number, number], throttle: number) {
+  private cockpitView(id: number, kind: number, at: readonly [number, number, number], throttle: number, lift: number) {
     const fx = this.world.fx()
     const v = this.motion.get(id)?.velocity
     const water = fx.waterAt?.(at[0], at[2]) ?? Number.NaN
     const under = Math.max(fx.groundAt(at[0], at[2]), Number.isNaN(water) ? -Infinity : water)
-    return { throttle, speed: v ? v.length() : 0, height: Math.max(0, at[1] - vehicleDef(kind).halfExtents[1] - under) }
+    return { throttle, lift, speed: v ? v.length() : 0, height: Math.max(0, at[1] - vehicleDef(kind).halfExtents[1] - under) }
   }
 
   private draw(id: number, { entity }: Sampled, frame: Frame) {
@@ -318,11 +321,14 @@ export class Vehicles implements Presenter<Frame> {
     if (model instanceof CarModel) model.setSlip(entity.steer?.slip ?? 0, throttle, frame.dt)
     model.update(drawnAt, drawnTurn, steer, seats, turret, arms)
     if (model instanceof TankModel) model.setPintle(pintle)
-    if (model instanceof PlaneModel && model.cockpit) {
+    if ((model instanceof PlaneModel || model instanceof RotorModel) && model.cockpit) {
       const pilot = this.world.piloting?.() === id
+      const helicopter = model instanceof RotorModel
       // An aeroplane's lever stands in the notch its pilot holds: back cut, upright cruising, ahead full.
       const lever = kind === KIND_PLANE || kind === KIND_SEAPLANE ? ((mine?.lift ?? 0) + 1) / 2 : (entity.steer?.throttle ?? 0)
-      model.showCockpit(pilot ? this.cockpitView(id, kind, drawnAt, lever) : null)
+      // The lift lever: a helicopter's collective where its pilot left it, the Ion's held up to climb or down to sink.
+      const lift = helicopter ? (mine?.lift ?? 0) : ((mine?.lift ?? 0) + 1) / 2
+      model.showCockpit(pilot ? this.cockpitView(id, kind, drawnAt, lever, lift) : null)
     }
     if (model instanceof SubmarineModel) {
       model.setSub(entity.sub ?? null, frame.dt, this.subView())

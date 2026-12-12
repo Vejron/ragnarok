@@ -97,18 +97,32 @@ def reindex(doc, name, used, refer):
     refer(place)
 
 
-def prune(path, out=None, only=None):
+def prune(path, out=None, only=None, hidden=(), images=None):
     """
     Prunes `path` in place (or into `out`). `only` maps a clip's name to the nodes its tracks are kept
-    for: a clip laid over others on some bones only, whose other tracks would hold those still. Returns
-    (tracks before, tracks after, bytes before, bytes after).
+    for: a clip laid over others on some bones only, whose other tracks would hold those still. The
+    nodes named in `hidden` lose every track and rest at a scale of nothing: what is bound to them is
+    not seen unless the client grows them. `images` maps an image's name to the bytes it is written
+    as instead of the exporter's (a picture whose alpha the exporter would drop). Returns (tracks before, tracks after, bytes before, bytes
+    after).
     """
     doc, binary = read_glb(path)
     if len(doc.get("buffers", [])) != 1 or "uri" in doc["buffers"][0]:
         raise ValueError(f"{path}: expected one buffer, in the file")
     before = sum(len(a["channels"]) for a in doc.get("animations", []))
     size_before = 12 + 8 + len(json.dumps(doc, separators=(",", ":"))) + 8 + len(binary)
+    for image in doc.get("images", []):
+        if image.get("name") in (images or {}):
+            data = images[image["name"]]
+            view = doc["bufferViews"][image["bufferView"]]
+            binary += b"\x00" * (-len(binary) % 4)
+            view["byteOffset"], view["byteLength"] = len(binary), len(data)
+            binary += data
+    hide = {i for i, node in enumerate(doc.get("nodes", [])) if node.get("name") in set(hidden)}
+    for i in hide:
+        doc["nodes"][i]["scale"] = [0.0, 0.0, 0.0]
     for animation in doc.get("animations", []):
+        animation["channels"] = [c for c in animation["channels"] if c["target"].get("node") not in hide]
         keep = (only or {}).get(animation.get("name"))
         if keep is not None:
             animation["channels"] = [c for c in animation["channels"] if c["target"].get("node") is not None and doc["nodes"][c["target"]["node"]].get("name") in keep]

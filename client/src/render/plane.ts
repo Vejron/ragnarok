@@ -6,7 +6,7 @@ import { ARMS_CUT } from '@/net/codec'
 import type { Arms, Turret } from '@/entities/units'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
-import { Cockpit } from './cockpit'
+import { Cockpit, type CockpitView } from './cockpit'
 
 export const PLANE_MODEL_URL = assetUrl('models/plane.glb')
 
@@ -204,7 +204,7 @@ export class PlaneModel implements VehicleModel {
    * Shows the pilot's cockpit to the pilot looking out of it in first person, its stick leaning as the craft
    * turns and its lever and dials at `seen`, or hides it for `null`.
    */
-  showCockpit(seen: { throttle: number; speed: number; height: number } | null) {
+  showCockpit(seen: Omit<CockpitView, 'stick'> | null) {
     if (!this.cockpit) return
     const lean = (rate: number, full: number) => Math.max(-1, Math.min(1, rate / full))
     this.cockpit.show(seen && { ...seen, stick: [lean(-this.rates.y, YAW_FULL), lean(-this.rates.x, PITCH_FULL)] })

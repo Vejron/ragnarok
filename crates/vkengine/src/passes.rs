@@ -182,6 +182,10 @@ impl Pipeline<'_> {
             // A figure's joints and weights come after the whole of a mesh's vertex.
             vk::VertexInputAttributeDescription { location: 3, binding: 0, format: vk::Format::R8G8B8A8_UINT, offset: size_of::<Vertex>() as u32 },
             vk::VertexInputAttributeDescription { location: 4, binding: 0, format: vk::Format::R8G8B8A8_UNORM, offset: size_of::<Vertex>() as u32 + 4 },
+            // A figure's `Vertex::extra`: where it is in the picture it is painted from, and which layer
+            // of them (`models::SKINNED`, `models::BARE`).
+            vk::VertexInputAttributeDescription { location: 5, binding: 0, format: vk::Format::R16G16_UNORM, offset: 20 },
+            vk::VertexInputAttributeDescription { location: 6, binding: 0, format: vk::Format::R16_UINT, offset: 24 },
         ];
         // A mesh's vertex ends in four numbers of 16 bits (`Vertex::extra`), where a figure's has
         // the joints it follows and their weights.

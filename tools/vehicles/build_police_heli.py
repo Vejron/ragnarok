@@ -22,6 +22,8 @@ Conventions
       `gun`         the gun, child of `turret`, origin on the same point: the game tips it about X (pitch).
                     It is built pointing at the nose; the game swings it out of the door
       `beacon_L/R`  the blue lenses on the roof, lit in turn while the siren sounds
+      `cockpit`     the pilot's stick, collective (`lift_lever`) and dials (`common.cockpit`), drawn only from the
+                    pilot's seat in first person
       `seat_0..1`   each seat's head point (POLICE_HELI_SEAT_HEADS)
   * Materials: `glass` is drawn translucent; the others keep their colours.
 """
@@ -80,8 +82,10 @@ MATERIALS[:] = [
     material("beacon", (0.08, 0.25, 0.9)),
     material("lamp", (0.95, 0.95, 0.85)),
     material("gun", (0.06, 0.065, 0.06)),
+    material("dial", (0.86, 0.85, 0.8)),
+    material("needle", (0.95, 0.42, 0.08)),
 ]
-LIVERY, DARK, STEEL, GLASS, BLUE, YELLOW, LINING, BEACON, LAMP_GLASS, GUN = range(10)
+LIVERY, DARK, STEEL, GLASS, BLUE, YELLOW, LINING, BEACON, LAMP_GLASS, GUN, DIAL, NEEDLE = range(12)
 
 
 class Part(common.Part):
@@ -376,6 +380,10 @@ door.box((1.255, DOOR_BACK - 0.78, -0.4), (0.02, 1.5, 0.22), BLUE)
 hull_obj = hull.build()
 cabin.parent = hull_obj
 cabin_obj = cabin.build()
+
+# The pilot's cockpit (`common.cockpit`), seen only from the seat: the pilot's eye is POLICE_HELI_SEAT_HEADS[0]. A
+# helicopter has no throttle (its rotor is governed), and its lift lever is the collective.
+cockpit_objs = common.cockpit(common.Part, hull_obj, (0.45, 0.65, -1.5), {"dark": DARK, "metal": STEEL, "dial": DIAL, "needle": NEEDLE}, throttle=False, lift=True)
 door.parent = hull_obj
 door_obj = door.build()
 
@@ -437,7 +445,7 @@ for index, at in enumerate(SEAT_HEADS):
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, cabin_obj, door_obj, rotor_obj, fan_obj, turret_obj, gun_obj, *beacons]
+everything = [hull_obj, cabin_obj, door_obj, rotor_obj, fan_obj, turret_obj, gun_obj, *beacons, *cockpit_objs]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 
@@ -482,3 +490,4 @@ def preview(directory):
 
 if PREVIEW:
     preview(PREVIEW)
+    common.cockpit_preview(PREVIEW, (0.45, 0.65, -1.5))

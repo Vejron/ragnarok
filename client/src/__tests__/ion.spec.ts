@@ -41,10 +41,12 @@ describe('IonModel', () => {
     const ion = new IonModel(1)
     const node = (name: string) => ion.root.getObjectByName(name)!
     expect(node('cockpit').visible).toBe(false)
-    ion.showCockpit({ throttle: 1, speed: SPEED_DIAL_TOP, height: 0 })
+    ion.showCockpit({ throttle: 1, lift: 1, speed: SPEED_DIAL_TOP, height: 0 })
     expect(node('cockpit').visible).toBe(true)
     // Full throttle leans the lever's top ahead (-z), and a fast needle over to the right as the pilot sees it.
     expect(new Vector3(0, 1, 0).applyQuaternion(node('throttle').quaternion).z).toBeLessThan(-0.3)
+    // Held up to climb, the lift lever's arm, running ahead from its hinge, swings up.
+    expect(new Vector3(0, 0, -1).applyQuaternion(node('lift_lever').quaternion).y).toBeGreaterThan(0.3)
     expect(new Vector3(0, 0.8, -0.6).applyQuaternion(node('needle_speed').quaternion).x).toBeGreaterThan(0.5)
     // On the ground the height needle rests at the bottom of its scale, to the left.
     expect(new Vector3(0, 0.8, -0.6).applyQuaternion(node('needle_height').quaternion).x).toBeLessThan(-0.5)
@@ -81,9 +83,9 @@ describe('IonModel', () => {
     ion.dispose()
   })
 
-  it('stays low-poly', () => {
+  it('stays low-poly, its pilot’s cockpit and all', () => {
     const ion = new IonModel(1)
-    expect(triangleCount(ion.root)).toBeLessThan(2500)
+    expect(triangleCount(ion.root)).toBeLessThan(2600)
     ion.dispose()
   })
 

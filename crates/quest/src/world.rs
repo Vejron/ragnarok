@@ -1308,8 +1308,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     intent = Intent { strafe: 0.0, forward: 1.0, yaw: (-dx).atan2(-dz), ..intent };
                 }
             }
-            // A pilot in a cockpit flies with the stick and the throttle lever in it, which the hands
-            // take hold of, or with the thumbsticks.
+            // A pilot in a cockpit flies with the stick and the levers in it, which the hands take hold
+            // of, or with the thumbsticks. A helicopter's lift lever is its collective.
             let cockpit = riding.as_ref().filter(|sat| sat.seat == 0).and_then(|sat| Some((sat, shared::cockpit::cockpit(sat.kind)?)));
             if let (Some(way), Some((sat, cockpit))) = (flier, cockpit) {
                 // Where each closed grip is in the hull's frame: the head's point of the play area is
@@ -1343,15 +1343,24 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     let felt = oxr::HapticVibration::new().duration(oxr::Duration::from_nanos((LEVER_FELT.0 * 1e9) as i64)).amplitude(LEVER_FELT.1).frequency(oxr::FREQUENCY_UNSPECIFIED);
                     let _ = thump.apply_feedback(&session, sides[side], &felt);
                 }
-                // An aeroplane's stick has no hat: its thumb would only roll it and work the throttle again.
-                let hat = worked.stick_hand.filter(|_| !aeroplane).map_or([0.0; 2], |side| thumbs[side].map(flying::dead));
+                // Only the Ion's and the Anvil's stick has a hat: an aeroplane's thumb would only roll
+                // it and work the throttle again, and a helicopter's would bank it again.
+                let fighter = matches!(way, flying::Way::Fighter { .. });
+                let hat = worked.stick_hand.filter(|_| fighter).map_or([0.0; 2], |side| thumbs[side].map(flying::dead));
                 let right = match worked.stick {
                     Some(stick) => stick,
                     // The right thumb is the hat while the right hand holds the stick.
                     None if worked.stick_hand == Some(1) => [0.0; 2],
                     None => right_stick,
                 };
-                let sticks = flying::Sticks { right, left, lever: None };
+                // The hand on the lift lever, as the hand on the invisible lever is read: the Ion's
+                // throttle is the other lever's, so its move ahead is not.
+                let lifted = worked.lift.map(|[x, y, z]| if fighter { [x, y, 0.0] } else { [x, y, z] });
+                let sticks = flying::Sticks { right, left, lever: lifted };
+                if let flying::Way::Rotor(rotorcraft) = way {
+                    lever.work(rotorcraft, &sticks, seconds);
+                    pilot_hands.lift = lever.value;
+                }
                 let nose = maths::rotate(sat.hull, [0.0, 0.0, -1.0]);
                 let asked = flying::fly(way, (-nose[0]).atan2(-nose[2]), nose[1].clamp(-1.0, 1.0).asin(), &sticks, &lever);
                 let climb = if hat[1] > flying::STICK_PUSHED { BUTTON_JUMP } else if hat[1] < -flying::STICK_PUSHED { BUTTON_RUN } else { 0 };
@@ -1371,7 +1380,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     ..intent
                 };
                 lever_grip = None;
-                shown_lever = None;
+                shown_lever = matches!(way, flying::Way::Rotor(_)).then_some(lever.value);
             } else if let (Some(way), Some(sat)) = (flier, riding.as_ref()) {
                 pilot_hands = cockpit::Pilot::default();
                 let palm = controllers[0].0.locate(&stage, state.predicted_display_time).ok().filter(|palm| palm.location_flags.contains(oxr::SpaceLocationFlags::POSITION_VALID));
@@ -1446,10 +1455,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 let pose = joints.len() as u32;
                 let (offset, orientation) = apes.own(intent.yaw, hands, &mut joints);
                 own.push((figures.len(), offset));
-                figures.push(Figure { parts: [Some(apes.figure), None], position: [0.0; 3], orientation, pose, outfit: None });
+                figures.push(Figure { parts: [Some(apes.figure), None], position: [0.0; 3], orientation, pose, outfit: None, skin: 0 });
                 if let Some((shape, pose)) = weapon {
                     own.push((figures.len(), [0.0; 3]));
-                    figures.push(Figure { parts: [Some(shape), None], position: [0.0; 3], orientation: [0.0, 0.0, 0.0, 1.0], pose, outfit: None });
+                    figures.push(Figure { parts: [Some(shape), None], position: [0.0; 3], orientation: [0.0, 0.0, 0.0, 1.0], pose, outfit: None, skin: 0 });
                 }
                 let going = link.client.predictor.state;
                 tally.ape = Some((own_ape.map_or(0, |ape| ape.touching), going.knock[0].hypot(going.knock[1]).hypot(going.vy), hands.map(|hand| hand.map(|hand| hand.at))));
@@ -1939,7 +1948,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                     dolls.ease(key, ragdoll::Figure { position: from(offset), orientation: turn, palette: &mut joints[pose as usize..] });
                                 }
                             }
-                            figures.push(Figure { parts: [Some(apes.figure), None], position, orientation, pose, outfit: None });
+                            figures.push(Figure { parts: [Some(apes.figure), None], position, orientation, pose, outfit: None, skin: 0 });
                             // What it holds, in its right hand, along the way it looks.
                             if let (false, false, Some(people)) = (dead, ragdolled, &models.people)
                                 && let (Some(hands), Some(shape)) = (&people.hands, people.weapon(flags.held))
@@ -1948,7 +1957,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 let aim = times(about_y(heading), [(pitch * 0.5).sin(), 0.0, 0.0, (pitch * 0.5).cos()]);
                                 let pose = joints.len() as u32;
                                 let gun = hands.place(&people.figures.rig, flags.held, None, Some(Held { palm: drawn.palm, aim }), &mut joints);
-                                figures.push(Figure { parts: [Some(shape), None], position: shown.position, orientation: [0.0, 0.0, 0.0, 1.0], pose, outfit: None });
+                                figures.push(Figure { parts: [Some(shape), None], position: shown.position, orientation: [0.0, 0.0, 0.0, 1.0], pose, outfit: None, skin: 0 });
                                 if let Some(gun) = gun {
                                     gunfire.muzzles.insert(shown.id, [x + f64::from(gun.muzzle[0]), y + f64::from(gun.muzzle[1]), z + f64::from(gun.muzzle[2])]);
                                 }
@@ -2064,10 +2073,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         if fated.lost == gibs::ALL {
                             continue;
                         }
-                        gibs::fold(&mut joints, pose as usize, &people.joint_pieces, fated.lost);
+                        gibs::fold(&mut joints, pose as usize, &people.folding, fated.lost);
                         // A gun falls with the hand that held it.
                         let parts = if fated.lost & gibs::RIGHT_HAND != 0 { [parts[0], None] } else { parts };
-                        figures.push(Figure { parts, position, orientation, pose, outfit });
+                        figures.push(Figure { parts, position, orientation, pose, outfit, skin: people.skin(shown.kind, shown.id) });
                     } else if let Some(parts) = models.of(shown.kind) {
                         let position = [x, y - f64::from(parts.centre), z];
                         // Rocked by the blows it took, about the ground under it; the one the player
@@ -2275,11 +2284,14 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             let needles = cockpit::needle_turns(readings);
                             let moved = [
                                 (shapes.stick, cockpit::turned(shapes.stick.pivot, cockpit::stick_turn(pilot_hands.stick))),
-                                (shapes.throttle, cockpit::turned(shapes.throttle.pivot, cockpit::lever_turn(pilot_hands.lever))),
                                 (shapes.needles[0], cockpit::turned(shapes.needles[0].pivot, needles[0])),
                                 (shapes.needles[1], cockpit::turned(shapes.needles[1].pivot, needles[1])),
                             ];
-                            for (part, moved) in moved {
+                            let levers = [
+                                shapes.throttle.map(|throttle| (throttle, cockpit::turned(throttle.pivot, cockpit::lever_turn(pilot_hands.lever)))),
+                                shapes.lift.map(|lift| (lift, cockpit::turned(lift.pivot, cockpit::lift_turn(pilot_hands.lift)))),
+                            ];
+                            for (part, moved) in moved.into_iter().chain(levers.into_iter().flatten()) {
                                 let (position, orientation) = moved.on(position, orientation);
                                 bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
                             }
@@ -2605,11 +2617,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             let (middle, palm) = apes.sit(rider.id, seconds, &mut joints);
                             let lifted = maths::rotate(turn, middle);
                             let position: [f64; 3] = std::array::from_fn(|k| centre[k] + f64::from(seat[k] - lifted[k]));
-                            figures.push(Figure { parts: [Some(apes.figure), None], position, orientation: turn, pose, outfit: None });
+                            figures.push(Figure { parts: [Some(apes.figure), None], position, orientation: turn, pose, outfit: None, skin: 0 });
                             if let (Some(hands), Some(shape)) = (&people.hands, people.weapon(rider.held)) {
                                 let pose = joints.len() as u32;
                                 hands.place(&people.figures.rig, rider.held, None, Some(Held { palm: maths::rotate(turn, palm), aim: orientation }), &mut joints);
-                                figures.push(Figure { parts: [Some(shape), None], position, orientation: NO_TURN, pose, outfit: None });
+                                figures.push(Figure { parts: [Some(shape), None], position, orientation: NO_TURN, pose, outfit: None, skin: 0 });
                             }
                             continue;
                         }
@@ -2623,7 +2635,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         people.figures.pose(rider.id, &seen, seconds, &mut joints);
                         let origin = maths::rotate(orientation, [head[0], head[1] - figures::SIT_HEAD, head[2] - figures::SIT_HEAD_BACK]);
                         let position = std::array::from_fn(|k| centre[k] + f64::from(origin[k]));
-                        figures.push(Figure { parts: [outfit, weapon], position, orientation: turn, pose, outfit: models::outfit(rider.kind, rider.id, wrist.colour_of(rider.id)) });
+                        figures.push(Figure { parts: [outfit, weapon], position, orientation: turn, pose, outfit: models::outfit(rider.kind, rider.id, wrist.colour_of(rider.id)), skin: people.skin(rider.kind, rider.id) });
                     }
                 }
                 // The sight of a gun the player trains by looking (a turret, or a gun on a mount): a

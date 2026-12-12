@@ -10,8 +10,13 @@ export interface Limb {
   centre: Vector3
 }
 
-/** Which limb a bone belongs to: arms and legs split at the elbow and knee (the hand and its fingers go with the forearm, the foot and its toes with the shin), the rest is the torso. */
+/**
+ * Which limb a bone belongs to: arms and legs split at the elbow and knee (the hand and its fingers go
+ * with the forearm, the foot and its toes with the shin), the rest is the torso. A end's bone
+ * (`stump_<bone>`) goes with the bone it is on, so a piece cut away carries the end that closes it.
+ */
 export function limbOf(bone: string): { key: string; bone: string } {
+  if (bone.startsWith('stump_')) return limbOf(bone.slice('stump_'.length))
   const side = /_([LR])$/.exec(bone)?.[1]
   const base = side ? bone.slice(0, -2) : bone
   switch (base) {
@@ -38,10 +43,16 @@ export function limbOf(bone: string): { key: string; bone: string } {
   }
 }
 
+/** The bone below each bone a limb is cut through when it comes off (`STUMP_ENDS` in character.ts). */
+const CUT_THROUGH: Readonly<Record<string, string>> = { upper_arm_L: 'forearm_L', upper_arm_R: 'forearm_R', thigh_L: 'shin_L', thigh_R: 'shin_R' }
+
 /**
  * Cuts a skinned mesh into one rigid piece per limb: every triangle goes to the limb of the bone that
- * moves it most. The model is built from parts each bound whole to one bone, so the cuts fall on the
- * joints. Triangles of a mesh with no skin make no limbs.
+ * moves its first corner most. A person's skin is weighted smoothly over their joints, so the cuts fall
+ * where one bone's pull gives way to the next's, about the joints; but an upper arm or a thigh is cut
+ * through where its end's bone stands (`stump_<bone>`), as a lost limb is, and what is below it
+ * goes with the forearm or the shin. Each piece keeps its texture's UVs. Triangles of a mesh with no
+ * skin make no limbs.
  */
 export function splitLimbs(mesh: SkinnedMesh): Limb[] {
   const geometry = mesh.geometry
@@ -49,9 +60,27 @@ export function splitLimbs(mesh: SkinnedMesh): Limb[] {
   if (!joints || !weights) return []
   const names = mesh.skeleton.bones.map((bone) => bone.name)
   const triangles = geometry.indexCount / 3
+  const positions = geometry.positions
+
+  // Where each bone was as the mesh was bound: its inverse bind, undone.
+  const bound = (joint: number) => {
+    const m = SCRATCH.inverseBind.fromArray(mesh.skeleton.inverseBind, joint * 16).invert().elements
+    return new Vector3(m[12]!, m[13]!, m[14]!)
+  }
+  /** For each bone cut through, the cut: a point on it and the way down the limb, and what goes below. */
+  const cuts = new Map<number, { at: Vector3; down: Vector3; below: { key: string; bone: string } }>()
+  for (const [top, below] of Object.entries(CUT_THROUGH)) {
+    const joint = names.indexOf(top)
+    const end = names.indexOf(`stump_${top}`)
+    const lower = names.indexOf(below)
+    if (joint < 0 || end < 0 || lower < 0) continue
+    const at = bound(end)
+    cuts.set(joint, { at, down: bound(lower).sub(at), below: limbOf(below) })
+  }
+  const point = new Vector3()
   const vertexAt = (corner: number) => (indices ? indices[corner]! : corner)
 
-  /** The limb a vertex belongs to: the joint with the most weight. */
+  /** The limb a vertex belongs to: the joint with the most weight, below the cut through it if any. */
   const limbOfVertex = (vertex: number) => {
     let best = 0
     let weight = -1
@@ -62,6 +91,8 @@ export function splitLimbs(mesh: SkinnedMesh): Limb[] {
         best = joints[vertex * 4 + slot]!
       }
     }
+    const cut = cuts.get(best)
+    if (cut && point.fromArray(positions, vertex * 3).sub(cut.at).dot(cut.down) > 0) return cut.below
     return limbOf(names[best] ?? 'spine')
   }
 
@@ -85,7 +116,7 @@ export function splitLimbs(mesh: SkinnedMesh): Limb[] {
       return array
     }
     const colorSize = geometry.colors ? geometry.colors.length / geometry.vertexCount : 0
-    const out = new Geometry({ positions: take(geometry.positions, 3)!, normals: take(geometry.normals, 3), colors: take(geometry.colors, colorSize) })
+    const out = new Geometry({ positions: take(geometry.positions, 3)!, normals: take(geometry.normals, 3), uvs: take(geometry.uvs, 2), colors: take(geometry.colors, colorSize) })
     // Centred on the middle of its box, so it tumbles about itself.
     const p = out.positions
     const min = [Infinity, Infinity, Infinity]

@@ -30,8 +30,10 @@ const PARENT: [usize; PARTS] = [0, 0, 1, 1, 3, 1, 5, 0, 7, 0, 9];
 const RADIUS: [f32; PARTS] = [0.12, 0.14, 0.11, 0.055, 0.05, 0.055, 0.05, 0.075, 0.06, 0.075, 0.06];
 /// Each part's mass, kg: about 75 in all.
 const MASS: [f32; PARTS] = [12.0, 22.0, 5.0, 2.5, 1.8, 2.5, 1.8, 9.0, 4.5, 9.0, 4.5];
-/// The limb (`LIMB_*`) each part belongs to, 0 for the pelvis, torso and head.
-const LIMB: [u8; PARTS] = [0, 0, 0, LIMB_ARM_L, LIMB_ARM_L, LIMB_ARM_R, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_L, LIMB_LEG_R, LIMB_LEG_R];
+/// The limb (`LIMB_*`) whose loss takes each part away, 0 for those that stay. A limb comes off at
+/// the elbow or the knee: the forearm or the shin goes, and the upper arm or the thigh stays on as
+/// its stump.
+const LIMB: [u8; PARTS] = [0, 0, 0, 0, LIMB_ARM_L, 0, LIMB_ARM_R, 0, LIMB_LEG_L, 0, LIMB_LEG_R];
 
 /// How each part is joined to its parent.
 #[derive(Clone, Copy)]
@@ -153,7 +155,7 @@ impl Ragdolls {
     /// Makes ragdoll `key` (replacing any it had) from `segments`: for each part, the world points it
     /// runs between (`SEGMENT_FLOATS` each), as the soldier stood when it was thrown. `side` is the
     /// soldier's right, the axis elbows and knees bend about. Every part sets off at `velocity` (m/s),
-    /// turning at `spin` (rad/s, about world axes). The limbs in `lost` (`LIMB_*`) are left out.
+    /// turning at `spin` (rad/s, about world axes). What the limbs in `lost` (`LIMB_*`) took, their forearms and shins, is left out.
     #[allow(clippy::too_many_arguments)]
     pub fn spawn(&mut self, physics: &Physics, key: u32, segments: &[f32], side: [f32; 3], velocity: [f32; 3], spin: [f32; 3], lost: u8) -> bool {
         if segments.len() < PARTS * SEGMENT_FLOATS {

@@ -34,7 +34,7 @@ const CHAIR_REACH = 1200
  * Height of a sitting soldier's head over the seat, metres: the `sit` clip's head (`SIT_HEAD` over the
  * model's feet) over the underside of its hips and thighs (`SEAT sit` from the build).
  */
-const HEAD_OVER_SEAT = 0.78
+const HEAD_OVER_SEAT = 0.765
 
 /** One chair, its seat's middle at the origin, facing -Z, hanging from the cable `LIFT_CHAIR_DROP` above. */
 function chairGeometry(seats: number): Geometry {

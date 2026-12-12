@@ -35,9 +35,21 @@ const fn person(kind: u8, cuts: &'static [&'static str]) -> Named {
     Named { kind, file: "player", node: Some(cuts), centre: STAND_CENTRE, paints: &[], gloss: 0.0 }
 }
 
-/// The cuts a civilian's clothes come in, one picked by their id (`BODIES_OF` in
-/// `render/character.ts`). A zombie wears a civilian's cut, in rags.
-const CIVILIAN_CUTS: &[&str] = &["body_civilian_tee", "body_civilian_jacket", "body_civilian_shirt", "body_civilian_vest", "body_civilian_beanie", "body_civilian_cap"];
+/// The bodies each kind of person comes in, one picked by their id (`BODIES_OF` in
+/// `render/character.ts`): a man and a woman in each uniform, and six civilians in their own
+/// clothes. A zombie wears a civilian's body, in rags.
+const CIVILIAN_CUTS: &[&str] = &["body_civilian_tee", "body_civilian_jacket", "body_civilian_shirt", "body_civilian_blouse", "body_civilian_sport", "body_civilian_jeans"];
+const SOLDIER_CUTS: &[&str] = &["body_soldier_man", "body_soldier_woman"];
+const OFFICER_CUTS: &[&str] = &["body_officer_man", "body_officer_woman"];
+const MEDIC_CUTS: &[&str] = &["body_medic_man", "body_medic_woman"];
+/// The bodies that are women's, who wear a woman's skin (`WOMEN`).
+const WOMEN: &[&str] = &["body_soldier_woman", "body_officer_woman", "body_medic_woman", "body_civilian_blouse", "body_civilian_sport", "body_civilian_jeans"];
+/// The skin tones, each a skin in the model for a man and a woman (`skin_<tone>_<sex>`), one picked
+/// by a person's id (`TONES`).
+const TONES: [&str; 3] = ["light", "medium", "dark"];
+/// Within how far of the eyes a body is drawn whole, and within how far at its first coarser level
+/// (`<body>_lod1`); past that at its coarsest (`<body>_lod2`), which also casts its shadow, metres.
+const BODY_LEVELS: [f32; 2] = [25.0, 70.0];
 
 const fn thing(kind: u8, file: &'static str) -> Named {
     Named { kind, file, node: None, centre: 0.0, paints: &[], gloss: 0.0 }
@@ -60,11 +72,11 @@ const BODY_COLOURS: &[u32] = &[0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c,
 /// the missile and what lies about to be picked up) are read from files written from its models by
 /// `client/src/__tests__/quest-models.spec.ts`.
 const MODELS: &[Named] = &[
-    person(KIND_SOLDIER, &["body_soldier"]),
+    person(KIND_SOLDIER, SOLDIER_CUTS),
     person(KIND_ZOMBIE, CIVILIAN_CUTS),
     person(KIND_CIVILIAN, CIVILIAN_CUTS),
-    person(KIND_OFFICER, &["body_officer"]),
-    person(KIND_MEDIC, &["body_medic"]),
+    person(KIND_OFFICER, OFFICER_CUTS),
+    person(KIND_MEDIC, MEDIC_CUTS),
     thing(KIND_ROOSTER, "rooster"),
     thing(KIND_HEN, "hen"),
     thing(KIND_TUPP, "tupp"),
@@ -122,8 +134,14 @@ const MODELS: &[Named] = &[
     thing(KIND_BACKPACK, "backpack"),
 ];
 
-/// An outfit of the soldier's file, and the pieces it comes apart into (`gibs::PIECES`).
-type Outfit = (FigureId, Vec<Option<Piece>>);
+/// A body of the soldier's file, the pieces it comes apart into (`gibs::PIECES`), and whether it is
+/// a woman's.
+#[derive(Clone)]
+struct Outfit {
+    figure: FigureId,
+    pieces: Vec<Option<Piece>>,
+    woman: bool,
+}
 
 /// Everyone on foot: the rig that poses them, each kind's outfit and each weapon, in the engine.
 pub struct People {
@@ -134,8 +152,10 @@ pub struct People {
     /// comes apart into (`gibs::PIECES`).
     outfits: HashMap<u8, Vec<Outfit>>,
     weapons: HashMap<&'static str, FigureId>,
-    /// Which of those pieces each joint of the rig carries.
-    pub joint_pieces: Vec<usize>,
+    /// The layer of the people's pictures each skin is, by tone (`TONES`), a man's then a woman's.
+    skins: [[u16; 2]; 3],
+    /// How the pieces a body has lost are folded out of its pose, and its stumps closed.
+    pub folding: gibs::Folding,
     /// Where each limb's stump is, for its blood once the limb is gone.
     pub stumps: Vec<gibs::Stump>,
     /// The bones a round can strike, for where a hit bleeds from.
@@ -153,8 +173,15 @@ impl People {
     /// What is drawn of someone of kind `kind` with id `id` holding `held` (`ITEM_*`): the outfit
     /// they wear, and what is in their hands if it has a model. `None` for a kind that is not a person.
     pub fn parts(&self, kind: u8, id: u32, held: u8) -> Option<[Option<FigureId>; 2]> {
-        let (outfit, _) = self.worn(kind, id)?;
-        Some([Some(*outfit), weapon_of(held).and_then(|node| self.weapons.get(node)).copied()])
+        let outfit = self.worn(kind, id)?;
+        Some([Some(outfit.figure), weapon_of(held).and_then(|node| self.weapons.get(node)).copied()])
+    }
+
+    /// The skin someone of kind `kind` with id `id` wears, as a layer of the people's pictures: their
+    /// tone, picked by their id as the browser picks it, for the sex of the body they wear.
+    pub fn skin(&self, kind: u8, id: u32) -> u16 {
+        let woman = self.worn(kind, id).is_some_and(|outfit| outfit.woman);
+        self.skins[pick(id, 6, TONES.len() as u32) as usize][usize::from(woman)]
     }
 
     /// What is in the hands of someone holding `held`, if it has a model.
@@ -171,7 +198,7 @@ impl People {
 
     /// The pieces someone of kind `kind` with id `id` comes apart into, by `gibs::PIECES`.
     pub fn pieces(&self, kind: u8, id: u32) -> &[Option<Piece>] {
-        self.worn(kind, id).map_or(&[], |(_, pieces)| pieces.as_slice())
+        self.worn(kind, id).map_or(&[], |outfit| outfit.pieces.as_slice())
     }
 }
 
@@ -189,15 +216,17 @@ const ROOF_GUN: &str = "mg_gun";
 const COCKPIT: &str = "cockpit";
 const STICK: &str = "stick";
 const THROTTLE: &str = "throttle";
+const LIFT: &str = "lift_lever";
 const NEEDLES: [&str; 2] = ["needle_speed", "needle_height"];
 
 /// A pilot's cockpit (`crate::cockpit`): the dash with its dials and their marks, which sit still in the hull, and
-/// the stick, the throttle lever and the two needles, each about its pivot in the model.
+/// the stick, the levers the kind has and the two needles, each about its pivot in the model.
 #[derive(Clone, Copy)]
 pub struct Cockpit {
     pub dash: ShapeId,
     pub stick: Moved,
-    pub throttle: Moved,
+    pub throttle: Option<Moved>,
+    pub lift: Option<Moved>,
     pub needles: [Moved; 2],
 }
 
@@ -566,10 +595,12 @@ impl Models {
                             let pivot = model.origin(name).with_context(|| format!("no node {name}"))?;
                             Ok(Moved { shape: engine.add_shape(&model.part(|path| path.contains(&name), |_| true)?)?, pivot })
                         };
-                        let (stick, throttle, needles) = (node(STICK)?, node(THROTTLE)?, [node(NEEDLES[0])?, node(NEEDLES[1])?]);
-                        let moving = |path: &[&str]| [STICK, THROTTLE, NEEDLES[0], NEEDLES[1]].iter().any(|name| path.contains(name));
+                        let (stick, needles) = (node(STICK)?, [node(NEEDLES[0])?, node(NEEDLES[1])?]);
+                        let throttle = model.origin(THROTTLE).map(|_| node(THROTTLE)).transpose()?;
+                        let lift = model.origin(LIFT).map(|_| node(LIFT)).transpose()?;
+                        let moving = |path: &[&str]| [STICK, THROTTLE, LIFT, NEEDLES[0], NEEDLES[1]].iter().any(|name| path.contains(name));
                         let dash = engine.add_shape(&model.part(|path| path.contains(&COCKPIT) && !moving(path), |_| true)?)?;
-                        Some(Cockpit { dash, stick, throttle, needles })
+                        Some(Cockpit { dash, stick, throttle, lift, needles })
                     }
                     None => None,
                 };
@@ -635,6 +666,13 @@ impl Models {
         let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
         let model = Model::read(&bytes)?;
         let figures = Figures::new(model.rig()?);
+        let pictures = model.pictures()?;
+        engine.put_pictures(&pictures)?;
+        let skins = TONES.map(|tone| ["man", "woman"].map(|sex| model.picture_of(&format!("skin_{tone}_{sex}"))));
+        if skins.iter().flatten().any(Option::is_none) {
+            log::warn!("{} lacks a skin: those who wear it are painted from the wrong picture", path.display());
+        }
+        let skins = skins.map(|pair| pair.map(|skin| skin.unwrap_or(0)));
         let mut outfits = HashMap::new();
         // Each outfit once, though two kinds wear it.
         let mut made: HashMap<&str, Outfit> = HashMap::new();
@@ -644,14 +682,24 @@ impl Models {
             for &node in cuts {
                 if !made.contains_key(node) {
                     let figure = model.figure(|name| name == node).with_context(|| format!("outfit {node}"))?;
+                    let woman = WOMEN.contains(&node);
+                    // Its pieces are drawn without pictures, so they are painted into them, the skin a middle tone.
+                    let baked = vkengine::models::bake(&figure, &pictures, skins[1][usize::from(woman)]);
                     let mut cut = Vec::new();
-                    for piece in gibs::cut(&figure, &figures.rig) {
+                    for piece in gibs::cut(&baked, &figures.rig) {
                         cut.push(match piece {
                             Some((mesh, joint, centre)) => Some(Piece { shape: engine.add_shape(&mesh)?, joint, centre }),
                             None => None,
                         });
                     }
-                    made.insert(node, (engine.add_figure(&figure)?, cut));
+                    let whole = engine.add_figure(&figure)?;
+                    // Further off, coarser.
+                    let coarser = [1, 2].map(|level| model.figure(|name| name == format!("{node}_lod{level}")).and_then(|level| engine.add_figure(&level)));
+                    match coarser {
+                        [Ok(near), Ok(far)] => engine.set_figure_levels(whole, &[(BODY_LEVELS[0], near), (BODY_LEVELS[1], far)], far),
+                        _ => log::warn!("{node} has no coarser levels: it is drawn whole however far off"),
+                    }
+                    made.insert(node, Outfit { figure: whole, pieces: cut, woman });
                 }
                 worn.push(made[node].clone());
             }
@@ -665,7 +713,7 @@ impl Models {
         if hands.is_none() {
             log::warn!("the soldier's rig has no arms to draw the player's own by");
         }
-        let joint_pieces = gibs::joint_pieces(&figures.rig);
+        let folding = gibs::folding(&figures.rig);
         let stumps = gibs::stumps(&figures.rig);
         let bones = gibs::bones(&figures.rig);
         let pulls = crate::grip::pulls(&figures.rig);
@@ -680,7 +728,7 @@ impl Models {
         if carriage.is_none() {
             log::warn!("the soldier's rig lacks a joint a ragdoll needs: the dead lie in the crawl pose");
         }
-        Ok(People { figures, hands, outfits, weapons, joint_pieces, stumps, bones, pulls, muzzles, carriage })
+        Ok(People { figures, hands, outfits, weapons, skins, folding, stumps, bones, pulls, muzzles, carriage })
     }
 
     /// The ape's file (`tools/character/build_ape.py`): its rig and its one body.
@@ -767,9 +815,11 @@ mod tests {
     }
 
     #[test]
-    fn the_ion_the_anvil_and_the_aeroplanes_have_their_cockpits_where_the_hands_reach_for_them() {
+    fn the_cockpits_have_their_controls_where_the_hands_reach_for_them() {
+        use shared::consts::{KIND_AIR_AMBULANCE, KIND_HELI, KIND_PLANE, KIND_POLICE_HELI, KIND_SEAPLANE};
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
-        for (file, kind) in [("ion", KIND_ION), ("anvil", KIND_ANVIL), ("plane", shared::consts::KIND_PLANE), ("seaplane", shared::consts::KIND_SEAPLANE)] {
+        let kinds = [("ion", KIND_ION), ("anvil", KIND_ANVIL), ("plane", KIND_PLANE), ("seaplane", KIND_SEAPLANE), ("heli", KIND_HELI), ("police_heli", KIND_POLICE_HELI), ("air_ambulance", KIND_AIR_AMBULANCE)];
+        for (file, kind) in kinds {
             let bytes = std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
             let model = Model::read(&bytes).unwrap();
             let cockpit = shared::cockpit::cockpit(kind).unwrap();
@@ -778,12 +828,18 @@ mod tests {
                 assert!((0..3).all(|k| (origin[k] - at[k]).abs() < within), "{file}: {name} at {origin:?}, not {at:?}");
             };
             near(STICK, cockpit.stick, 1e-3);
-            near(THROTTLE, cockpit.throttle, 1e-3);
+            // Each lever the kind has, and none it has not.
+            for (name, pivot) in [(THROTTLE, cockpit.throttle), (LIFT, cockpit.lift)] {
+                match pivot {
+                    Some(pivot) => near(name, pivot, 1e-3),
+                    None => assert!(model.origin(name).is_none(), "{file}: a {name} it does not fly with"),
+                }
+            }
             // A needle stands just proud of its dial's face.
             for (name, dial) in NEEDLES.iter().zip(cockpit.dials) {
                 near(name, dial, 0.02);
             }
-            assert!(model.under(STICK, COCKPIT) && model.under(THROTTLE, COCKPIT), "{file}");
+            assert!(model.under(STICK, COCKPIT), "{file}");
             // The cockpit is not drawn with the hull.
             let hull = model.part(|path| !path.contains(&COCKPIT), |_| true).unwrap();
             let all = model.part(|_| true, |_| true).unwrap();

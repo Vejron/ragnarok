@@ -102,17 +102,17 @@ const SLIDE: usize = 20;
 const SIT: usize = 21;
 
 /// The ground speed at which each of `HELD`'s feet stop sliding, m/s (`SPEED_OF` in the browser); 0
-/// for a clip that is not a stride. The sidesteps (the build measures 1.8 m/s walking and 3.48 running)
+/// for a clip that is not a stride. The sidesteps (the build measures 1.93 m/s walking and 3.74 running)
 /// and the crouch's steps back and to the side are played slower than their feet, which slide, rather
 /// than seven steps a second and more. The browser turns the legs to run forward when going fast to
 /// the side, the waist twisting back to the look (`legTurn`); a figure here has no twist, so it faces
 /// where its legs do, and sidesteps.
-const PACES: [f32; 22] = [0.0, 5.03, 3.31, 2.97, 2.97, 7.74, 5.66, 5.6, 5.6, 0.0, 0.7, 1.71, 1.49, 1.49, 0.0, 0.7, 0.7, 0.7, 0.7, 0.0, 0.0, 0.0];
+const PACES: [f32; 22] = [0.0, 5.18, 3.55, 2.97, 2.97, 7.98, 6.06, 5.6, 5.6, 0.0, 0.7, 1.71, 1.49, 1.49, 0.0, 0.7, 0.7, 0.7, 0.7, 0.0, 0.0, 0.0];
 
 /// How far under the seat's head point the model's origin is in the `sit` clip, metres, and how far
 /// ahead of it, so that the sitter's head lands on that point (`SIT_HEAD` and `SIT_HEAD_BACK` in the
 /// browser's `render/character.ts`).
-pub const SIT_HEAD: f32 = 1.167;
+pub const SIT_HEAD: f32 = 1.162;
 pub const SIT_HEAD_BACK: f32 = 0.008;
 
 /// The clips that are the same whatever is held.
@@ -152,13 +152,13 @@ const STEP_PER_TURN: f32 = 0.35;
 const SWIM_STILL: f32 = 0.3;
 const SWIM_FULL: f32 = 1.2;
 /// The water one stroke covers, metres, and the slowest the arms go, m/s.
-const SWIM_STROKE: f32 = 2.72;
+const SWIM_STROKE: f32 = 2.8;
 const SWIM_PACE: f32 = 0.6;
 /// The ground one shamble of a zombie covers in a second of its clip, m/s.
-const ZOMBIE_WALK_SPEED: f32 = 0.99;
+const ZOMBIE_WALK_SPEED: f32 = 1.02;
 /// How far back the model is drawn lying down, metres: the crawl clips lie face down from the feet at
 /// the model's origin, with the hips this far ahead of them.
-const LIE_BACK: f32 = 0.875;
+const LIE_BACK: f32 = 0.901;
 /// The clips of getting up off the back and off the belly, and how long it takes, seconds.
 const GETUP: [&str; 2] = ["getup_back", "getup_front"];
 const GETUP_TIME: f32 = GETUP_TICKS as f32 / TICK_RATE as f32;
@@ -617,12 +617,13 @@ mod tests {
         assert_eq!(playing, vec![("free_sit".to_string(), 1.0)]);
         let playing = settled(&mut figures, &Seen { sitting: true, ..STOOD }, 0.5);
         assert_eq!(playing, vec![("sit".to_string(), 1.0)]);
-        // The head's middle, 0.1 m over its joint, is `SIT_HEAD` over the model's origin.
+        // The head's middle, a few centimetres over its joint (`HEAD_MIDDLE` in people.py), is `SIT_HEAD`
+        // over the model's origin.
         let rig = &figures.rig;
         let mut mix = Mix::default();
         mix.add(rig, rig.clip("sit").unwrap(), 0.0, 1.0);
         let head = vkengine::rig::apply(&rig.placed(&mix.pose(rig))[rig.joint("head").expect("a head")], [0.0; 3]);
-        assert!((head[1] + 0.1 - SIT_HEAD).abs() < 0.05, "{head:?}");
+        assert!((head[1] + 0.03 - SIT_HEAD).abs() < 0.05, "{head:?}");
         // Out of the seat they stand again.
         let playing = settled(&mut figures, &STOOD, 1.0);
         assert!(playing[0].0 == "idle" && playing[0].1 > 0.99, "{playing:?}");

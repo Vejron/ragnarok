@@ -17,8 +17,9 @@
 //!   push; ahead and back are an aeroplane's throttle (full or cut) and the Ion's.
 //! - A submarine's captain steers and drives it with **the right stick**, as a car is driven.
 //!
-//! The Ion and the Anvil have a cockpit with a stick and a throttle lever to take hold of
-//! (`cockpit`): there the left grip is not a lever, and the hands on those stand in for the sticks.
+//! The Ion, the Anvil, the aeroplanes and the helicopters have a cockpit with a stick and levers to
+//! take hold of (`cockpit`): there the left grip is not a lever by itself, and the hands on those
+//! stand in for the sticks. A helicopter's lift lever is this collective, moved as the hand on it is.
 
 use shared::consts::{BUTTON_JUMP, BUTTON_RUN};
 use shared::vehicles::{Lift, Rotorcraft, vehicle_def};

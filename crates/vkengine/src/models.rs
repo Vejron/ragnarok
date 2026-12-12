@@ -1,7 +1,9 @@
 //! The game's models read from their `.glb` files (`client/public/models/`, built by the Blender
-//! scripts in `tools/`), into shapes the engine draws bodies as. The models carry no textures: a
-//! surface's colour is its material's, times its vertices' own where they have one, so it becomes a
-//! colour a vertex and needs no material at draw time.
+//! scripts in `tools/`), into shapes the engine draws bodies as. A surface's colour is its material's,
+//! times its vertices' own where they have one, so it becomes a colour a vertex and needs no material
+//! at draw time. Only the people are painted by pictures as well (`tools/character/people.py`): their
+//! clothes' atlas and their skins, cut into square layers (`Model::pictures`) that a figure's vertex
+//! names with where it is in one.
 //!
 //! A vehicle is read as shapes by its nodes (`part`): its body, and the parts the app moves on it, a
 //! turret, a gun, wheels and rotors, each about where its node turns (`origin`). A skinned model (the
@@ -12,6 +14,7 @@ use crate::engine::{FigureData, MeshData, Skin};
 use crate::rig::{self, Affine, Clip, Joint, Keys, Local, Rig, Track};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// A 4 × 4 matrix, its columns one after the other, as glTF writes one.
 type Matrix = [f32; 16];
@@ -102,6 +105,73 @@ impl File<'_> {
     fn indices(&self, index: &Value) -> Result<Vec<u32>> {
         Ok(self.rows(index)?.into_iter().map(|row| row[0] as u32).collect())
     }
+
+    /// The image material `material` is painted with, by its index, if any.
+    fn image_of(&self, material: usize) -> Option<usize> {
+        let texture = &self.json["textures"][self.json["materials"][material]["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64()? as usize];
+        let source = texture["extensions"]["EXT_texture_webp"]["source"].as_u64().or_else(|| texture["source"].as_u64())?;
+        Some(source as usize)
+    }
+
+    /// The bytes of image `image`, a WebP file.
+    fn image_bytes(&self, image: usize) -> Result<&[u8]> {
+        let image = &self.json["images"][image];
+        ensure!(image["mimeType"].as_str() == Some("image/webp"), "a picture that is not WebP: {:?}", image["mimeType"]);
+        let view = &self.json["bufferViews"][image["bufferView"].as_u64().context("a picture with no buffer view")? as usize];
+        let start = view["byteOffset"].as_u64().unwrap_or(0) as usize;
+        self.bin.get(start..start + view["byteLength"].as_u64().context("a buffer view's length")? as usize).context("a picture runs past the buffer")
+    }
+
+    /// Image `image` decoded: RGBA, rows from the top.
+    fn decode(&self, image: usize) -> Result<Vec<u8>> {
+        let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(self.image_bytes(image)?))?;
+        let mut texels = vec![0; decoder.output_buffer_size().context("a picture too large")?];
+        decoder.read_image(&mut texels)?;
+        if decoder.has_alpha() {
+            return Ok(texels);
+        }
+        Ok(texels.chunks_exact(3).flat_map(|rgb| [rgb[0], rgb[1], rgb[2], 255]).collect())
+    }
+
+    /// Where the pictures its materials are painted with go in layers (`Layout`), from their sizes.
+    fn layout(&self) -> Result<Layout> {
+        let side = PICTURE_SIDE;
+        let mut images: Vec<usize> = (0..self.json["materials"].as_array().map_or(0, Vec::len)).filter_map(|material| self.image_of(material)).collect();
+        images.sort_unstable();
+        images.dedup();
+        let mut layout = Layout::default();
+        // The shelf narrower tiles are put on: its layer, how far along it is taken, where it starts
+        // down the layer and how tall it is.
+        let mut shelf: Option<(u16, u32, u32, u32)> = None;
+        for image in images {
+            let (width, height) = image_webp::WebPDecoder::new(std::io::Cursor::new(self.image_bytes(image)?))?.dimensions();
+            let mut tiles = HashMap::new();
+            for row in 0..height.div_ceil(side) {
+                for column in 0..width.div_ceil(side) {
+                    let size = [(width - column * side).min(side), (height - row * side).min(side)];
+                    let fresh = |layout: &mut Layout| -> Result<u16> {
+                        layout.layers.push(Vec::new());
+                        u16::try_from(layout.layers.len() - 1).ok().filter(|&layer| layer < SKINNED).context("too many layers of pictures")
+                    };
+                    let (layer, to) = if size == [side, side] {
+                        (fresh(&mut layout)?, [0, 0])
+                    } else {
+                        let (layer, along, down, tall) = match shelf {
+                            Some((layer, along, down, tall)) if along + size[0] <= side && down + size[1] <= side => (layer, along, down, tall),
+                            Some((layer, _, down, tall)) if down + tall + size[1] <= side => (layer, 0, down + tall, 0),
+                            _ => (fresh(&mut layout)?, 0, 0, 0),
+                        };
+                        shelf = Some((layer, along + size[0], down, tall.max(size[1])));
+                        (layer, [along, down])
+                    };
+                    layout.layers[usize::from(layer)].push(Tile { image, from: [column * side, row * side], size, to });
+                    tiles.insert([column, row], (layer, to));
+                }
+            }
+            layout.placed.insert(image, Placed { size: [width, height], tiles });
+        }
+        Ok(layout)
+    }
 }
 
 /// A linear colour channel as the sRGB byte the engine's vertices hold (its shaders undo it by a
@@ -120,12 +190,46 @@ pub const OUTFIT: &str = "outfit";
 pub const GLASS: &str = "glass";
 /// The name of the material the people's skin is made of, white in the model as the browser tints it.
 pub const SKIN: &str = "skin";
-/// The people's skin, linear: the crash-test dummies' yellow, sRGB `0xf2bf1a` (`DUMMY_SKIN` in
-/// client/src/render/character.ts).
-const SKIN_YELLOW: [f32; 3] = [0.888, 0.521, 0.010];
+
+/// The side of each layer the people's pictures are cut into, texels: a skin is one whole, and the
+/// clothes' atlas is cut into several.
+pub const PICTURE_SIDE: u32 = 1024;
+/// What a figure's vertex holds in `Vertex::extra[2]` for a surface painted by no picture.
+pub const BARE: u16 = u16::MAX;
+/// What it holds there for skin, painted by the picture of the person's own skin (`Figure::skin`).
+/// Anything less is the layer of `Model::pictures` it is painted from, with where in it in
+/// `extra[0]` and `extra[1]`, 0 to 1 across as 0 to 65535.
+pub const SKINNED: u16 = u16::MAX - 1;
+
+/// Where a picture went in the layers: its size, texels, and for each tile of `PICTURE_SIDE` cut from
+/// it, by column and row, the layer it went to and where its corner is in it.
+struct Placed {
+    size: [u32; 2],
+    tiles: HashMap<[u32; 2], (u16, [u32; 2])>,
+}
+
+/// A stretch of a picture copied into a layer: the image, the stretch's corner and size in it, and
+/// where its corner goes in the layer, texels.
+struct Tile {
+    image: usize,
+    from: [u32; 2],
+    size: [u32; 2],
+    to: [u32; 2],
+}
+
+/// How a model's pictures are cut into layers: what each layer is made of, and where each picture
+/// went, by its image's index. A picture of `PICTURE_SIDE` square is one layer of its own; a larger
+/// one is cut into that size, and the tiles narrower than that are shelved together, so the people's
+/// atlas of 2048 × 1280 takes three layers.
+#[derive(Default)]
+struct Layout {
+    layers: Vec<Vec<Tile>>,
+    placed: HashMap<usize, Placed>,
+}
 
 pub struct Model<'a> {
     file: File<'a>,
+    layout: Layout,
 }
 
 /// The four weights of a vertex as bytes that add up to 255, so a vertex is moved by all of itself.
@@ -146,6 +250,53 @@ fn affine(m: &Matrix) -> Affine {
     std::array::from_fn(|i| m[i % 4 * 4 + i / 4])
 }
 
+/// 0 to 1 as 0 to 65535.
+fn unorm(x: f32) -> u16 {
+    (x.clamp(0.0, 1.0) * 65535.0).round() as u16
+}
+
+/// A figure's vertex's `Vertex::extra`: where it is in the layer it is painted from, and which (or
+/// `SKINNED`, `BARE`), from where it is in its material's picture, `uv`, and where that went.
+fn pictured(uv: Option<&Vec<f32>>, skin: bool, placed: Option<&Placed>) -> [u16; 4] {
+    match (uv, placed) {
+        (Some(uv), _) if skin => [unorm(uv[0]), unorm(uv[1]), SKINNED, 0],
+        (Some(uv), Some(placed)) => {
+            let side = PICTURE_SIDE as f32;
+            let at = [uv[0] * placed.size[0] as f32, uv[1] * placed.size[1] as f32];
+            let tile: [u32; 2] = std::array::from_fn(|k| ((at[k] / side).floor().max(0.0) as u32).min(placed.size[k].div_ceil(PICTURE_SIDE) - 1));
+            let (layer, corner) = placed.tiles[&tile];
+            let within = |k: usize| (at[k] - (tile[k] * PICTURE_SIDE) as f32 + corner[k] as f32) / side;
+            [unorm(within(0)), unorm(within(1)), layer, 0]
+        }
+        _ => [0, 0, BARE, 0],
+    }
+}
+
+/// `figure` with the pictures it is painted from painted into its vertices' colours instead, its
+/// skin from layer `skin`, read at each vertex: for what is drawn without pictures, the pieces a
+/// body is blown into.
+pub fn bake(figure: &FigureData, pictures: &[Vec<u8>], skin: u16) -> FigureData {
+    let side = PICTURE_SIDE as usize;
+    let mut baked = figure.clone();
+    for vertex in &mut baked.mesh.vertices {
+        let layer = match vertex.extra[2] {
+            BARE => None,
+            SKINNED => Some(skin),
+            layer => Some(layer),
+        };
+        if let Some(texels) = layer.and_then(|layer| pictures.get(usize::from(layer))) {
+            let at = |k: usize| ((f32::from(vertex.extra[k]) / 65535.0 * side as f32) as usize).min(side - 1);
+            let texel = &texels[(at(1) * side + at(0)) * 4..][..3];
+            // The shaders take a byte to the power 2.2, so two of them multiplied are their colours multiplied.
+            for (channel, &picture) in vertex.colour.iter_mut().zip(texel) {
+                *channel = (u32::from(*channel) * u32::from(picture) / 255) as u8;
+            }
+        }
+        vertex.extra = [0, 0, BARE, 0];
+    }
+    baked
+}
+
 impl<'a> Model<'a> {
     /// # Errors
     ///
@@ -158,7 +309,47 @@ impl<'a> Model<'a> {
         let json: Value = serde_json::from_slice(glb.get(20..20 + json_length).context("the file ends in its description")?)?;
         let bin_at = 20 + json_length;
         let bin = if bin_at + 8 <= glb.len() { glb.get(bin_at + 8..bin_at + 8 + word(bin_at)?).context("the file ends in its buffer")? } else { &[] };
-        Ok(Self { file: File { json, bin } })
+        let file = File { json, bin };
+        let layout = file.layout()?;
+        Ok(Self { file, layout })
+    }
+
+    /// The pictures its materials are painted with, cut into layers of `PICTURE_SIDE` square: each
+    /// one's texels, RGBA in sRGB, rows from the top. None for a model painted by no picture.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a picture cannot be decoded.
+    pub fn pictures(&self) -> Result<Vec<Vec<u8>>> {
+        let side = PICTURE_SIDE as usize;
+        let mut decoded: HashMap<usize, Vec<u8>> = HashMap::new();
+        let mut layers = Vec::with_capacity(self.layout.layers.len());
+        for tiles in &self.layout.layers {
+            let mut layer = vec![0u8; side * side * 4];
+            for tile in tiles {
+                let texels = match decoded.entry(tile.image) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => entry.insert(self.file.decode(tile.image)?),
+                };
+                let width = self.layout.placed[&tile.image].size[0] as usize;
+                for row in 0..tile.size[1] as usize {
+                    let from = ((tile.from[1] as usize + row) * width + tile.from[0] as usize) * 4;
+                    let to = ((tile.to[1] as usize + row) * side + tile.to[0] as usize) * 4;
+                    let length = tile.size[0] as usize * 4;
+                    layer[to..to + length].copy_from_slice(&texels[from..from + length]);
+                }
+            }
+            layers.push(layer);
+        }
+        Ok(layers)
+    }
+
+    /// The layer of `pictures` that the material named `name` is painted from whole: a skin
+    /// (`skin_<tone>_<sex>`). None if it is painted by no picture, or by one cut into several.
+    pub fn picture_of(&self, name: &str) -> Option<u16> {
+        let material = self.file.json["materials"].as_array()?.iter().position(|material| material["name"].as_str() == Some(name))?;
+        let placed = self.layout.placed.get(&self.file.image_of(material)?)?;
+        (placed.size == [PICTURE_SIDE; 2]).then(|| placed.tiles[&[0, 0]].0)
     }
 
     /// One shape, about the model's own origin: the meshes of the nodes `keep` says yes to by name,
@@ -271,7 +462,11 @@ impl<'a> Model<'a> {
                 let normals = if attributes["NORMAL"].is_null() { Vec::new() } else { file.rows(&attributes["NORMAL"])? };
                 let colours = if attributes["COLOR_0"].is_null() { Vec::new() } else { file.rows(&attributes["COLOR_0"])? };
                 let factor = &material["pbrMetallicRoughness"]["baseColorFactor"];
-                let base: [f32; 3] = if material["name"].as_str() == Some(SKIN) { SKIN_YELLOW } else { std::array::from_fn(|k| factor[k].as_f64().unwrap_or(1.0) as f32) };
+                let base: [f32; 3] = std::array::from_fn(|k| factor[k].as_f64().unwrap_or(1.0) as f32);
+                // A figure's vertex names the picture it is painted from, and where in it.
+                let uvs = if !skinned || attributes["TEXCOORD_0"].is_null() { Vec::new() } else { file.rows(&attributes["TEXCOORD_0"])? };
+                let skin_of = material["name"].as_str() == Some(SKIN);
+                let placed = primitive["material"].as_u64().and_then(|material| file.image_of(material as usize)).and_then(|image| self.layout.placed.get(&image));
                 let painted = matches!(material["name"].as_str(), Some(PAINT | OUTFIT));
                 let first = data.vertices.len() as u32;
                 for (at, p) in positions.iter().enumerate() {
@@ -282,7 +477,11 @@ impl<'a> Model<'a> {
                     // The fourth says whether the surface is the model's paint, which a body may be given its own colour of.
                     let normal = [0, 1, 2, 3].map(|k| if k < 3 { (turned[k] / length * 127.0).round() as i8 } else if painted { 127 } else { 0 });
                     let own = colours.get(at).map_or([1.0; 3], |c| [c[0], c[1], c[2]]);
-                    data.vertices.push(Vertex { position, normal, colour: [byte(base[0] * own[0]), byte(base[1] * own[1]), byte(base[2] * own[2]), 255], extra: [0; 4] });
+                    let extra = if skinned { pictured(uvs.get(at), skin_of, placed) } else { [0; 4] };
+                    // A figure's alpha is the role its shirt is marked with, for the vest painted over it
+                    // (`figure_fs`); anything else's is whole.
+                    let mark = if skinned { colours.get(at).and_then(|c| c.get(3)).map_or(255, |a| (a.clamp(0.0, 1.0) * 255.0).round() as u8) } else { 255 };
+                    data.vertices.push(Vertex { position, normal, colour: [byte(base[0] * own[0]), byte(base[1] * own[1]), byte(base[2] * own[2]), mark], extra });
                 }
                 if skinned {
                     let (joints, weighed) = (file.rows(&attributes["JOINTS_0"])?, file.rows(&attributes["WEIGHTS_0"])?);
@@ -486,7 +685,7 @@ mod tests {
     fn one_outfit_of_the_soldiers_file_is_a_small_part_of_it_and_a_name_nothing_has_is_refused() {
         let path = format!("{}/../../client/public/models/player.glb", env!("CARGO_MANIFEST_DIR"));
         let bytes = std::fs::read(&path).expect("the soldier");
-        let (all, one) = (load(&bytes, |_| true).unwrap(), load(&bytes, |name| name == "body_soldier").unwrap());
+        let (all, one) = (load(&bytes, |_| true).unwrap(), load(&bytes, |name| name == "body_soldier_man").unwrap());
         assert!(one.indices.len() * 8 < all.indices.len(), "{} of {}", one.indices.len(), all.indices.len());
         let (low, high) = bounds(&one);
         assert!((1.6..2.0).contains(&(high[1] - low[1])) && low[1].abs() < 0.05, "{low:?} to {high:?}");
@@ -510,6 +709,69 @@ mod tests {
             read += 1;
         }
         assert!(read > 30, "{read} models");
+    }
+
+    #[test]
+    fn an_officers_and_a_medics_shirt_is_marked_with_their_role_where_the_picture_has_a_vests_pattern_and_a_soldiers_is_not() {
+        let path = format!("{}/../../client/public/models/player.glb", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(&path).expect("the soldier");
+        let model = Model::read(&bytes).unwrap();
+        let pictures = model.pictures().unwrap();
+        // The alpha of the picture at a vertex: its place in its layer, in sixteen bits.
+        let alpha = |v: &Vertex| {
+            let side = PICTURE_SIDE as usize;
+            let at = |k: usize| ((f32::from(v.extra[k]) / 65535.0 * side as f32) as usize).min(side - 1);
+            pictures[usize::from(v.extra[2])][(at(1) * side + at(0)) * 4 + 3]
+        };
+        for (body, mark) in [("body_officer_man", 128), ("body_officer_woman_lod1", 128), ("body_medic_man", 64), ("body_medic_woman", 64)] {
+            let figure = model.figure(|name| name == body).unwrap();
+            let marked: Vec<&Vertex> = figure.mesh.vertices.iter().filter(|v| v.colour[3] < 255).collect();
+            // The mark is stored in sixteen bits, so it reads within a step of its byte.
+            assert!(!marked.is_empty() && marked.iter().all(|v| v.colour[3].abs_diff(mark) <= 1 && v.extra[2] < SKINNED), "{body}");
+            // The vest's level of the pattern (0.8) under some of them, and plain cloth (1) under others: the sleeves.
+            assert!(marked.iter().any(|v| alpha(v).abs_diff(204) < 13), "{body}: no vest");
+            assert!(marked.iter().any(|v| alpha(v) == 255), "{body}: all vest");
+        }
+        for body in ["body_soldier_man", "body_civilian_shirt", "body_soldier_woman"] {
+            assert!(model.figure(|name| name == body).unwrap().mesh.vertices.iter().all(|v| v.colour[3] == 255), "{body}");
+        }
+    }
+
+    #[test]
+    fn the_peoples_pictures_are_cut_into_square_layers_and_each_triangle_of_a_body_is_painted_from_one_of_them() {
+        let path = format!("{}/../../client/public/models/player.glb", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(&path).expect("the soldier");
+        let model = Model::read(&bytes).unwrap();
+        let pictures = model.pictures().unwrap();
+        // The clothes' atlas of 2048 × 1280 in three, and six skins.
+        assert_eq!(pictures.len(), crate::engine::PICTURE_LAYERS as usize);
+        assert!(pictures.iter().all(|layer| layer.len() == (PICTURE_SIDE * PICTURE_SIDE * 4) as usize));
+        let mut skins: Vec<u16> = ["light", "medium", "dark"].iter().flat_map(|tone| ["man", "woman"].map(|sex| model.picture_of(&format!("skin_{tone}_{sex}")).unwrap_or_else(|| panic!("no {tone} {sex}")))).collect();
+        skins.sort_unstable();
+        skins.dedup();
+        assert_eq!(skins.len(), 6);
+        assert_eq!(model.picture_of(OUTFIT), None, "the atlas is cut into several layers");
+        for body in ["body_soldier_man", "body_civilian_blouse", "body_medic_woman_lod2"] {
+            let figure = model.figure(|name| name == body).unwrap();
+            let layer = |index: u32| figure.mesh.vertices[index as usize].extra[2];
+            assert!(figure.mesh.vertices.iter().all(|v| v.extra[2] == SKINNED || usize::from(v.extra[2]) < pictures.len()), "{body}");
+            assert!(figure.mesh.vertices.iter().any(|v| v.extra[2] == SKINNED) && figure.mesh.vertices.iter().any(|v| v.extra[2] < SKINNED), "{body}");
+            for triangle in figure.mesh.indices.chunks_exact(3) {
+                assert!(layer(triangle[0]) == layer(triangle[1]) && layer(triangle[1]) == layer(triangle[2]), "{body}: a triangle across two layers");
+            }
+        }
+        // Painted in, a body's skin takes the colour of the picture: a dark skin is darker than a light one.
+        let figure = model.figure(|name| name == "body_soldier_man").unwrap();
+        let brightness = |skin: &str| {
+            let baked = bake(&figure, &pictures, model.picture_of(skin).unwrap());
+            let skinned = figure.mesh.vertices.iter().zip(&baked.mesh.vertices).filter(|(v, _)| v.extra[2] == SKINNED);
+            skinned.map(|(_, baked)| baked.colour[..3].iter().map(|&c| u32::from(c)).sum::<u32>()).sum::<u32>()
+        };
+        assert!(brightness("skin_dark_man") * 3 < brightness("skin_light_man") * 2, "{} against {}", brightness("skin_dark_man"), brightness("skin_light_man"));
+        // Nothing else of the game's is painted by a picture.
+        let ape = std::fs::read(format!("{}/../../client/public/models/ape.glb", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let ape = Model::read(&ape).unwrap();
+        assert!(ape.pictures().unwrap().is_empty() && ape.figure(|name| name == "body_ape").unwrap().mesh.vertices.iter().all(|v| v.extra[2] == BARE));
     }
 
     #[test]
@@ -561,14 +823,21 @@ mod tests {
         let path = format!("{}/../../client/public/models/player.glb", env!("CARGO_MANIFEST_DIR"));
         let bytes = std::fs::read(&path).expect("the soldier");
         let model = Model::read(&bytes).unwrap();
-        let (rig, figure) = (model.rig().unwrap(), model.figure(|name| name == "body_soldier").unwrap());
+        let (rig, figure) = (model.rig().unwrap(), model.figure(|name| name == "body_soldier_man").unwrap());
         assert_eq!(figure.skin.len(), figure.mesh.vertices.len());
         assert!(figure.skin.iter().all(|skin| skin.weights.iter().map(|&w| u32::from(w)).sum::<u32>() == 255 && skin.joints.iter().all(|&joint| usize::from(joint) < rig.joints.len())));
         let posed = |clip: Option<&str>| posed_by(&rig, &figure, clip);
-        // At rest every vertex is where it was bound.
-        for (at, vertex) in posed(None).iter().zip(&figure.mesh.vertices) {
+        // At rest every vertex is where it was bound, but a end's, which rests shrunk to nothing
+        // on its bone (`stump_*`) until a limb is lost.
+        let mut ends = 0;
+        for ((at, vertex), skin) in posed(None).iter().zip(&figure.mesh.vertices).zip(&figure.skin) {
+            if rig.joints[usize::from(skin.joints[0])].name.starts_with("stump_") {
+                ends += 1;
+                continue;
+            }
             assert!((0..3).all(|k| (at[k] - vertex.position[k]).abs() < 2e-3), "{at:?} for {:?}", vertex.position);
         }
+        assert!(ends > 0, "the body has its ends");
         // Standing idle with nothing in hand: as tall as bound, and far narrower, the arms no longer out.
         let span = |points: &[[f32; 3]], k: usize| points.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - points.iter().map(|p| p[k]).fold(f32::MAX, f32::min);
         let (bound, idle) = (posed(None), posed(Some("free_idle")));

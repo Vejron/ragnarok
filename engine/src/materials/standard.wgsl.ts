@@ -109,12 +109,41 @@ const SCAR_CRACK_RGB = vec3f(0.82, 0.86, 0.88);
 const SCAR_BLOOD_RGB = vec3f(0.22, 0.012, 0.01);
 // How strongly a dent's slope shades it against the sun, beyond what the light's fall-off shows.
 const SCAR_RELIEF = 2.4;
-// The rim light (Material.rim): how far the surface must be turned from the eye before the band
-// starts (1 is edge-on), how soft its edge is, and how much of the sky's and the sun's light it takes.
+// The rim light (Material.rim): how far the surface must be turned from the eye before it is at
+// half strength (1 is edge-on), how gradually it comes in on either side of that, and how much of
+// the sky's and the sun's light it takes. Soft, so it lights a figure's edges without laying flat
+// patches over a face's gentle curves.
 const RIM_FROM = 0.62;
-const RIM_SOFT = 0.04;
+const RIM_SOFT = 0.3;
 const RIM_SKY = 0.22;
 const RIM_SUN = 0.3;
+// A high-visibility vest (Material.vests), linear: an officer's yellow and a medic's green-yellow, the
+// reflective bands' grey and the medic's white cross, as the people's build names them (dummy.py's
+// HIVIS, HIVIS_GREEN, SHINE, WHITE). The shirt's greys are brought to a median of VEST_GREY, so the
+// vest keeps the cloth's folds as a share of it.
+const VEST_POLICE = vec3f(0.716, 0.723, 0.042);
+const VEST_MEDIC = vec3f(0.578, 0.73, 0.045);
+const VEST_BAND = vec3f(0.491, 0.533, 0.584);
+const VEST_CROSS = vec3f(0.807, 0.807, 0.776);
+const VEST_GREY = 0.638;
+
+// The vest's colour on a shirt marked for \`role\` (its vertex alpha: about 0.5 an officer, 0.25 a
+// medic), where the map's alpha is at \`level\` of the pattern (fifths: 4 the vest, 3 its upper band, 2
+// its lower, 1 the cross), or a negative colour where there is none.
+fn vestColour(role: f32, level: f32) -> vec3f {
+  let step = round(level * 5.0);
+  if (role > 0.9 || step > 4.5 || step < 0.5) {
+    return vec3f(-1.0);
+  }
+  if (role > 0.375) {
+    return select(VEST_POLICE, VEST_BAND, step > 1.5 && step < 3.5);
+  }
+  if (step < 1.5) {
+    return VEST_CROSS;
+  }
+  return select(VEST_MEDIC, VEST_BAND, step > 1.5 && step < 2.5);
+}
+
 // The highlight (Material.gloss): how tight the spot is, and how bright at full gloss.
 const GLOSS_POWER = 48.0;
 const GLOSS_STRENGTH = 0.45;
@@ -144,6 +173,13 @@ ${reflect ? `  if (frame.lightCount.z > 0.5 && dot(in.world, frame.mirror.xyz) <
   let onGround = (flags & MAT_GROUND) != 0u;
   let ground = texel.rgb * in.custom.z;
   var rgb = select(in.color.rgb * texel.rgb, in.color.rgb, onGround);
+  let vests = (flags & MAT_VESTS) != 0u;
+  if (vests) {
+    let vest = vestColour(in.color.a, texel.a);
+    if (vest.r >= 0.0) {
+      rgb = vest * texel.rgb / VEST_GREY;
+    }
+  }
   if ((flags & MAT_NORMAL_TONE) != 0u) {
     rgb *= normalTexel.a * 2.0;
     // Grassy ground, told by its colour (green over red and blue, which leaves farmland, sand, paving
@@ -285,7 +321,7 @@ ${edges ? `    if (!asphalt.keep) {
     if (rim + gloss > 0.0) {
       let toEye = normalize(frame.cameraPos.xyz - in.world);
       if (rim > 0.0) {
-        // A hard band round the outline, as wide on a far figure as on a near one (it goes by the
+        // Light growing toward the outline, as wide on a far figure as on a near one (it goes by the
         // normal, not by pixels), lit by the sky and more on the side toward the sun.
         let turned = 1.0 - max(dot(n, toEye), 0.0);
         let band = smoothstep(RIM_FROM - RIM_SOFT, RIM_FROM + RIM_SOFT, turned);
@@ -332,6 +368,10 @@ ${edges ? `    if (!asphalt.keep) {
   rgb = rgb * (1.0 - marks.ink * CRATER_INK) + CRATER_EMBER * marks.heat + CRATER_GLOW * marks.glow + scar.heat;
   // Broken glass is opaque where it is cracked or holed, however clear the pane round it.
   var alpha = max(in.color.a * texel.a, max(max(scar.crack * 0.9, scar.blood * 0.85), scar.hole));
+  // A vest's marks are not see-through: they say where it is, and the alpha says whether it is inked.
+  if (vests) {
+    alpha = 1.0;
+  }
   // A lit pane is as opaque as it is bright: the lamp is seen, not the dark room through it.
   if ((flags & MAT_GLOW) != 0u) {
     alpha = max(alpha, min(lamp * max(material.emissive.r, max(material.emissive.g, material.emissive.b)), 1.0));

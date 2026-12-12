@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Quaternion, SkinnedMesh, Vector3 } from '@ragnarok/engine'
+import { Matrix4, Quaternion, SkinnedMesh, Vector3 } from '@ragnarok/engine'
 import { describe, expect, it } from 'vitest'
 import { Character, Crowd, MAG_IN, parseCharacter } from '@/render/character'
 import { boxOf } from './helpers'
@@ -597,10 +597,10 @@ describe('Character coming alive', () => {
 
 describe('Character’s looks', () => {
   const BODIES = {
-    soldier: ['body_soldier'],
-    officer: ['body_officer'],
-    medic: ['body_medic'],
-    civilian: ['body_civilian_tee', 'body_civilian_jacket', 'body_civilian_shirt', 'body_civilian_vest', 'body_civilian_beanie', 'body_civilian_cap'],
+    soldier: ['body_soldier_man', 'body_soldier_woman'],
+    officer: ['body_officer_man', 'body_officer_woman'],
+    medic: ['body_medic_man', 'body_medic_woman'],
+    civilian: ['body_civilian_tee', 'body_civilian_jacket', 'body_civilian_shirt', 'body_civilian_blouse', 'body_civilian_sport', 'body_civilian_jeans'],
   }
   const ALL = Object.values(BODIES).flat()
   /** The model a character draws, which it keeps to itself. */
@@ -613,6 +613,27 @@ describe('Character’s looks', () => {
   it('has every body, and the joints the game moves by name', async () => {
     const c = await crowd()
     for (const name of [...ALL, 'hips', 'spine', 'chest', 'neck', 'head', 'upper_arm_L', 'forearm_R', 'hand_R', 'fingers_L', 'thumb_R', 'thigh_L', 'shin_R', 'foot_L', 'muzzle_ak5']) expect(c.asset!.scene.getObjectByName(name), name).toBeTruthy()
+    c.dispose()
+  })
+
+  it('marks an officer’s and a medic’s shirt for the vest the gear paints over it, and no one else’s', async () => {
+    const c = await crowd()
+    /** The alphas of the colours of the body's gear, to two places. */
+    const marks = (body: string) => {
+      const found = new Set<number>()
+      c.asset!.scene.getObjectByName(body)!.traverse((node) => {
+        const colors = node instanceof SkinnedMesh && node.material.name === 'gear' ? node.geometry.colors : undefined
+        for (let i = 3; colors && i < colors.length; i += 4) found.add(Math.round(colors[i]! * 100) / 100)
+      })
+      return [...found].sort()
+    }
+    for (const body of BODIES.officer) expect(marks(body), body).toEqual([0.5, 1])
+    for (const body of BODIES.medic) expect(marks(body), body).toEqual([0.25, 1])
+    for (const body of [...BODIES.soldier, ...BODIES.civilian]) expect(marks(body).every((a) => a === 1), body).toBe(true)
+    // The gear's material paints the vest where the atlas's alpha says.
+    const person = new Character(c, 1)
+    expect((person as unknown as { kit: { vests: boolean } }).kit.vests).toBe(true)
+    person.dispose()
     c.dispose()
   })
 
@@ -630,17 +651,21 @@ describe('Character’s looks', () => {
     c.dispose()
   })
 
-  it('dresses civilians in every body, with tops of their own and the dummy’s yellow shell, the same every time', async () => {
+  it('dresses civilians in every body, with tops of their own and a skin of every tone, the same every time', async () => {
     const c = await crowd()
     const bodies = new Set<string>()
     const tops = new Set<number>()
     const skins = new Set<number>()
+    const tones = new Set<string>()
     for (let id = 1; id <= 60; id++) {
       const person = new Character(c, id)
       person.look = 'civilian'
       bodies.add(person.dressed)
       tops.add(tint(person, 'outfit'))
       skins.add(tint(person, 'skin'))
+      tones.add(person.skinName)
+      // A woman's body wears a woman's skin.
+      expect(person.skinName.endsWith(['body_civilian_blouse', 'body_civilian_sport', 'body_civilian_jeans'].includes(person.dressed) ? '_woman' : '_man')).toBe(true)
       const again = new Character(c, id)
       again.look = 'civilian'
       expect(shown(again)).toEqual(shown(person))
@@ -650,7 +675,9 @@ describe('Character’s looks', () => {
     }
     expect([...bodies].sort()).toEqual([...BODIES.civilian].sort())
     expect(tops.size).toBeGreaterThan(5)
-    expect([...skins]).toEqual([0xf2bf1a])
+    // The skin is its texture's own colour, not tinted.
+    expect([...skins]).toEqual([0xffffff])
+    expect(tones.size).toBe(6)
     c.dispose()
   })
 
@@ -694,41 +721,82 @@ describe('Character’s looks', () => {
     for (const count of perLimb.values()) expect(count).toBeLessThanOrEqual(3)
     c.dispose()
   })
+
+  it('throws a lost arm cut through below the shoulder', async () => {
+    const { splitLimbs } = await import('@/render/gibs')
+    const c = await crowd()
+    const one = new Character(c, 1)
+    run(one, 0, 0, 0, 0.1)
+    const root = (one as unknown as { object: import('@ragnarok/engine').Node }).object
+    const meshes: SkinnedMesh[] = []
+    root.traverse((node) => {
+      if (node instanceof SkinnedMesh && node.name.startsWith('body_') && !node.name.includes('_lod')) meshes.push(node)
+    })
+    // The body's skin, the biggest of the parts it is drawn in.
+    const mesh = meshes.filter((m) => m.visible).sort((a, b) => b.geometry.positions.length - a.geometry.positions.length)[0]!
+    const bound = (name: string) => {
+      const joint = mesh.skeleton.bones.findIndex((bone) => bone.name === name)
+      const m = new Matrix4().fromArray(mesh.skeleton.inverseBind, joint * 16).invert().elements
+      return m[12]!
+    }
+    // The arms stand out level along x as bound: the left one's forearm piece reaches up past the
+    // elbow to the cut, below the shoulder.
+    const [shoulder, cut, elbow] = [bound('upper_arm_L'), bound('stump_forearm_L'), bound('forearm_L')]
+    expect(cut).toBeGreaterThan(shoulder)
+    expect(cut).toBeLessThan(elbow)
+    const forearm = splitLimbs(mesh).find((limb) => limb.key === 'forearm_L')!
+    const p = forearm.geometry.positions
+    let inner = Infinity
+    for (let i = 0; i < p.length; i += 3) inner = Math.min(inner, p[i]! + forearm.centre.x)
+    expect(inner).toBeLessThan(elbow - 0.05)
+    expect(inner).toBeGreaterThan(shoulder)
+    c.dispose()
+  })
 })
 
 describe('Character losing limbs', () => {
-  it('shrinks away a lost limb, keeps the gun in a hand with the right arm gone, and says what is new', async () => {
+  it('cuts a lost limb short to a stub with its bone standing out, drops the gun with the right forearm, and says what is new', async () => {
     const { LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L } = await import('@/net/codec')
     const c = await crowd()
     const person = new Character(c, 1)
     // The model it draws, which the character keeps to itself.
     const rootOf = (who: Character) => (who as unknown as { object: import('@ragnarok/engine').Node }).object
+    const bone = (name: string) => rootOf(person).getObjectByName(name)!
     person.held = ITEM_AK5
     run(person, 0, 0, 0, 0.1)
+    expect(bone('stump_thigh_L').scale.x, 'no end shows on a whole body').toBe(0)
     expect(person.setLimbs(LIMB_LEG_L), 'the first word is not news: they may have lost it before they came into view').toBe(0)
     run(person, 0, 0, 0, 0.1)
-    const thigh = rootOf(person).getObjectByName('thigh_L')!
-    expect(thigh.scale.x).toBeLessThan(0.01)
-    expect(rootOf(person).getObjectByName('thigh_R')!.scale.x).toBe(1)
+    // Halfway down the thigh: the thigh is squashed to half its length, the shin goes, the end shows.
+    const thigh = bone('thigh_L')
+    expect(thigh.scale.y).toBeGreaterThan(0.3)
+    expect(thigh.scale.y).toBeLessThan(0.7)
+    expect(thigh.scale.x).toBe(1)
+    expect(bone('shin_L').scale.x).toBeLessThan(0.01)
+    expect(bone('thigh_R').scale.y).toBe(1)
+    rootOf(person).updateWorldMatrix(true, true)
+    const end = scaleOf(bone('stump_thigh_L').matrixWorld) / scaleOf(rootOf(person).matrixWorld)
+    expect(end, 'the end is its own size, not squashed with the stub').toBeCloseTo(1, 1)
     // The right arm goes, bleeding: that is new.
     expect(person.setLimbs(LIMB_LEG_L | LIMB_ARM_R | (LIMB_ARM_R << LIMB_BLEED_SHIFT))).toBe(LIMB_ARM_R)
     expect(person.limbs).toBe(LIMB_LEG_L | LIMB_ARM_R)
     run(person, 0, 0, 0, 0.1)
-    const arm = rootOf(person).getObjectByName('upper_arm_R')!
-    expect(arm.scale.x).toBeLessThan(0.01)
+    expect(bone('upper_arm_R').scale.y, 'just below the shoulder').toBeLessThan(0.5)
+    expect(bone('forearm_R').scale.x).toBeLessThan(0.01)
     rootOf(person).updateWorldMatrix(true, true)
-    const hand = scaleOf(rootOf(person).getObjectByName('hand_R')!.matrixWorld)
-    expect(hand / scaleOf(rootOf(person).matrixWorld)).toBeCloseTo(1, 1)
-    // A burst leaves out the limbs already thrown.
+    expect(scaleOf(bone('hand_R').matrixWorld) / scaleOf(rootOf(person).matrixWorld), 'the gun goes with the hand').toBeLessThan(0.01)
+    // A burst leaves out what was already thrown, and throws the stubs.
     const keys = person.shatter().map((piece) => piece.key)
-    expect(keys).not.toContain('thigh_L')
+    expect(keys).not.toContain('shin_L')
     expect(keys).not.toContain('forearm_R')
-    expect(keys).toContain('thigh_R')
+    expect(keys).toContain('thigh_L')
+    expect(keys).toContain('shin_R')
     // Respawned whole.
     person.dead = true
     person.dead = false
     expect(person.limbs).toBe(0)
-    expect(thigh.scale.x).toBe(1)
+    expect(thigh.scale.y).toBe(1)
+    expect(bone('stump_thigh_L').scale.x).toBe(0)
     person.dispose()
     c.dispose()
   })
@@ -1036,8 +1104,9 @@ describe('Character’s gun handling', () => {
     const head = where(c, 'head')
     // Up near the eye, a rifle's length ahead of it, and still pointing ahead.
     expect(up.y - low.y).toBeGreaterThan(0.2)
-    // The bore, under the sights, which are at the eye.
-    expect(Math.abs(up.y - head.y)).toBeLessThan(0.06)
+    // The bore, under the sights (0.1 m over it), which are at the eye: some 4 cm over the head's joint,
+    // the base of the skull.
+    expect(Math.abs(up.y + 0.1 - (head.y + 0.04))).toBeLessThan(0.04)
     expect(up.z).toBeLessThan(head.z - 0.5)
     person.aiming = false
     stand(person, 0.8)
@@ -1253,7 +1322,7 @@ describe('Character seen from its own eyes', () => {
     expect(sights.at.z - muzzle.z).toBeCloseTo(0.78, 3)
     expect(sights.at.y - muzzle.y).toBeCloseTo(0.1, 3)
     // Where an eye behind the stock would be: the head bone is the base of the skull, a little below and
-    // behind it, and the dummy's long arms hold the rifle a little out from the face.
+    // behind it, and the arms hold the rifle a little out from the face.
     expect(sights.at.distanceTo(where(c, 'head'))).toBeLessThan(0.35)
     c.dispose()
   })

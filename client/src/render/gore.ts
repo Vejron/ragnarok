@@ -60,12 +60,12 @@ const CHEST = 0.25
 const SEATED_CHEST = 0.45
 /** Metres across a crawler's smear. */
 const SMEAR_WIDTH = 0.45
-/** The pieces (`limbOf` keys) each `LIMB_*` bit takes off: the whole arm or leg. */
+/** The pieces (`limbOf` keys) each `LIMB_*` bit takes off: the forearm or the shin. The upper arm or the thigh stays on, its stump ending in the bone standing out of it. */
 const LIMB_PIECES: [number, string[]][] = [
-  [LIMB_ARM_L, ['upper_arm_L', 'forearm_L']],
-  [LIMB_ARM_R, ['upper_arm_R', 'forearm_R']],
-  [LIMB_LEG_L, ['thigh_L', 'shin_L']],
-  [LIMB_LEG_R, ['thigh_R', 'shin_R']],
+  [LIMB_ARM_L, ['forearm_L']],
+  [LIMB_ARM_R, ['forearm_R']],
+  [LIMB_LEG_L, ['shin_L']],
+  [LIMB_LEG_R, ['shin_R']],
 ]
 
 /** A thing that bleeds as it moves, for a while. */

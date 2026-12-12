@@ -26,18 +26,19 @@ const SPIN_PER_SPEED: f32 = 0.45;
 /// The head's part (`PARTS` in the sim's ragdoll).
 const HEAD: usize = 2;
 /// How far the soldier's head's part runs along the head's joint, metres: the rig has no bone past it.
-const HEAD_LENGTH: f32 = 0.225;
+const HEAD_LENGTH: f32 = 0.15;
 
 /// Each part of a ragdoll, in the sim's order, as the joints its segment runs between: the head's
-/// second end is `HEAD_LENGTH` along its own joint.
+/// second end is `HEAD_LENGTH` along its own joint. A forearm runs on to the knuckles (`palm_*`), so
+/// the hand it carries lies inside it and not in the ground (`RAGDOLL_SEGMENTS` in the browser).
 const SEGMENTS: [(&str, Option<&str>); RAGDOLL_PARTS] = [
     ("thigh_L", Some("thigh_R")),
     ("spine", Some("neck")),
     ("head", None),
     ("upper_arm_L", Some("forearm_L")),
-    ("forearm_L", Some("hand_L")),
+    ("forearm_L", Some("palm_L")),
     ("upper_arm_R", Some("forearm_R")),
-    ("forearm_R", Some("hand_R")),
+    ("forearm_R", Some("palm_R")),
     ("thigh_L", Some("shin_L")),
     ("shin_L", Some("foot_L")),
     ("thigh_R", Some("shin_R")),

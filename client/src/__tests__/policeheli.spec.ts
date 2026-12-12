@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Mesh } from '@ragnarok/engine'
-import { triangleCount } from './helpers'
+import { inCockpit, triangleCount } from './helpers'
 import { kindView } from '@/kinds'
 import { KIND_POLICE_HELI } from '@/net/codec'
 import { PoliceHeliModel, parsePoliceHeliModel } from '@/render/policeheli'
@@ -100,8 +100,9 @@ describe('PoliceHeliModel', () => {
     const model = new PoliceHeliModel()
     expect(triangleCount(model.root)).toBeLessThan(2500)
     const meshes: Mesh[] = []
+    // The pilot's cockpit is drawn only for the pilot, from their seat: not among everyone's draws.
     model.root.traverse((node) => {
-      if (node instanceof Mesh) meshes.push(node)
+      if (node instanceof Mesh && !inCockpit(node)) meshes.push(node)
     })
     expect(meshes.length).toBeLessThanOrEqual(12)
     expect(meshes.some((mesh) => mesh.material.opacity < 0.5)).toBe(true)

@@ -1,6 +1,7 @@
 import { Group, type Node, type Vector3 } from '@ragnarok/engine'
 import type { Arms, Turret } from '@/entities/units'
 import type { VehicleModel } from './car'
+import { Cockpit, type CockpitView } from './cockpit'
 
 /** How a helicopter's rotors are drawn turning. */
 export interface RotorLook {
@@ -25,9 +26,12 @@ export abstract class RotorModel implements VehicleModel {
   /** The rotor's speed as the physics has it, a share of governed (`Thrust.air`), or null if not told. */
   private rotorShare: number | null = null
   private lastUpdate = performance.now()
+  /** The pilot's cockpit: the stick, the collective (its lift lever) and the dials. */
+  readonly cockpit: Cockpit | null
 
   constructor(model: Node, private readonly look: RotorLook) {
     this.root.add(model)
+    this.cockpit = Cockpit.of(model)
     this.rotor = model.getObjectByName('rotor')!
     this.tailRotor = model.getObjectByName('tail_rotor')!
   }
@@ -60,6 +64,14 @@ export abstract class RotorModel implements VehicleModel {
     this.rotorSpeed += Math.max(-step, Math.min(step, target - this.rotorSpeed))
     this.rotor.rotation.y += this.rotorSpeed * dt
     this.tailRotor.rotation.x += this.rotorSpeed * tail * dt
+  }
+
+  /**
+   * Shows the pilot's cockpit to the pilot looking out of it in first person, its collective and dials at
+   * `seen`, or hides it for `null`. The stick stands upright: the browser's pilot flies by the keys.
+   */
+  showCockpit(seen: Omit<CockpitView, 'stick'> | null) {
+    this.cockpit?.show(seen && { ...seen, stick: [0, 0] })
   }
 
   /** Where its searchlight shines from and which way, as of the last `update`. The vectors are reused by the next call. */

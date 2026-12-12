@@ -8,16 +8,17 @@ import { Matrix4, Quaternion, Vector3, type Node } from '@ragnarok/engine'
 
 /**
  * The parts of a ragdoll (`crates/sim/src/ragdoll.rs`, in its order), each as the bones its segment
- * runs between: the second `null` for the head, which runs its figure's head length along itself.
+ * runs between: the second `null` for the head, which runs its figure's head length along itself. A
+ * forearm runs on to the knuckles (`palm_*`), so the hand it carries lies inside it and not in the ground.
  */
 export const RAGDOLL_SEGMENTS: readonly [string, string | null][] = [
   ['thigh_L', 'thigh_R'],
   ['spine', 'neck'],
   ['head', null],
   ['upper_arm_L', 'forearm_L'],
-  ['forearm_L', 'hand_L'],
+  ['forearm_L', 'palm_L'],
   ['upper_arm_R', 'forearm_R'],
-  ['forearm_R', 'hand_R'],
+  ['forearm_R', 'palm_R'],
   ['thigh_L', 'shin_L'],
   ['shin_L', 'foot_L'],
   ['thigh_R', 'shin_R'],

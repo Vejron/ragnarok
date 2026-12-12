@@ -23,7 +23,7 @@ Conventions
                                             children of their wing
                     (ION_GUN_PIVOTS, in that order): the game slides them back in recoil and fires from there
       `cockpit`     the pilot's stick, throttle lever and dials (`common.cockpit`), drawn only from the pilot's
-                    seat in first person, a child of `hull`, with `stick`, `throttle`, `needle_speed` and
+                    seat in first person, a child of `hull`, with `stick`, `throttle`, `lift_lever`, `needle_speed` and
                     `needle_height` under it, which the game moves
     It has no propeller, control surfaces, ring gun or bombs: `PlaneModel` leaves them out.
   * Every face is seen from outside only (the materials are one-sided): from the pilot's seat inside the ball,
@@ -204,7 +204,7 @@ window_obj = shell.build()
 window_obj.parent = hull_obj
 
 # The pilot's cockpit (`common.cockpit`), seen only from the seat: the pilot's eye is ION_SEAT_HEADS[0].
-cockpit_objs = common.cockpit(Part, hull_obj, (0.0, 0.0, -0.2), {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE})
+cockpit_objs = common.cockpit(Part, hull_obj, (0.0, 0.0, -0.2), {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE}, lift=True)
 
 # --------------------------------------------------------------------------------------------------
 # The wings: each half a thin plate leaning in from the pylon over or under the ball, dark solar cells on both faces split by ribs
