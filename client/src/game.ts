@@ -664,6 +664,7 @@ export class Game {
       castRay: (origin, direction, max) => this.motor?.castRay(origin, direction, max) ?? null,
       driven: () => (this.driven && this.driver?.driving ? { id: this.driver.driving, pose: this.driven, jets: this.driver.thrust?.flags ?? 0, throttle: this.driver.throttle } : null),
       seated: () => this.seat?.vehicle ?? null,
+      piloting: () => (this.input.firstPerson && this.player.alive && this.seat?.index === 0 ? this.seat.vehicle : null),
       listen: () => this.listen(),
       ownShot: () => (this.lastShotAt = performance.now()),
       flinch: this.flinch,

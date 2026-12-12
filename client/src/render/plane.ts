@@ -6,6 +6,7 @@ import { ARMS_CUT } from '@/net/codec'
 import type { Arms, Turret } from '@/entities/units'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
+import { Cockpit } from './cockpit'
 
 export const PLANE_MODEL_URL = assetUrl('models/plane.glb')
 
@@ -110,6 +111,8 @@ export class PlaneModel implements VehicleModel {
   readonly ringLength: number
   /** Its guns, forward and ring, fire blaster bolts. */
   readonly blasters: boolean
+  /** The pilot's cockpit, for a model that has one (the Ion's and the Anvil's). */
+  readonly cockpit: Cockpit | null
   private readonly pivot = new Vector3()
   private readonly aim = new Vector3()
   private readonly matrix = new Matrix4()
@@ -141,6 +144,7 @@ export class PlaneModel implements VehicleModel {
     const [left, right] = [part('aileron_L'), part('aileron_R')]
     this.ailerons = left && right ? [left, right] : undefined
     this.bombs = Array.from({ length: PLANE_BOMBS }, (_, k) => part(`bomb_${k + 1}`)).filter((bomb) => bomb !== undefined)
+    this.cockpit = Cockpit.of(model)
 
   }
 
@@ -194,6 +198,16 @@ export class PlaneModel implements VehicleModel {
     }
     this.guns.forEach((gun, side) => (gun.position.z = this.gunRests[side]! + kick((now - this.firedAt[side]!) / 1000)))
     this.gunner = seats[1] ?? 0
+  }
+
+  /**
+   * Shows the pilot's cockpit to the pilot looking out of it in first person, its stick leaning as the craft
+   * turns and its lever and dials at `seen`, or hides it for `null`.
+   */
+  showCockpit(seen: { throttle: number; speed: number; height: number } | null) {
+    if (!this.cockpit) return
+    const lean = (rate: number, full: number) => Math.max(-1, Math.min(1, rate / full))
+    this.cockpit.show(seen && { ...seen, stick: [lean(-this.rates.y, YAW_FULL), lean(-this.rates.x, PITCH_FULL)] })
   }
 
   /** The turn rates from how the orientation changed since the last update, smoothed. */

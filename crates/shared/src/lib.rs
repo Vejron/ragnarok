@@ -8,6 +8,7 @@
 pub mod ape;
 pub mod armor;
 pub mod carve;
+pub mod cockpit;
 pub mod consts;
 pub mod construct;
 pub mod day;

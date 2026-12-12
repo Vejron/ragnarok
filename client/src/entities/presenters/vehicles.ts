@@ -6,6 +6,7 @@ import type { Effects } from '@/render/effects'
 import type { Rounds } from '@/render/rounds'
 import type { Flinch } from '@/render/flinch'
 import { HenModel } from '@/render/hen'
+import { PlaneModel } from '@/render/plane'
 import { RotorModel } from '@/render/rotor'
 import { VehicleFx, slamDust, type FxWorld } from '@/render/tyres'
 import { kindView } from '@/kinds'
@@ -111,6 +112,8 @@ export interface VehicleWorld {
   driven: () => Driven | null
   /** The vehicle the local player sits in, if any. */
   seated: () => number | null
+  /** The vehicle whose pilot's seat the local player looks out of in first person, if any: its cockpit is drawn. */
+  piloting?: () => number | null
   /** Puts the ears where the camera is, before the engines are heard. */
   listen: () => void
   /** The local player's gun went off. */
@@ -262,6 +265,15 @@ export class Vehicles implements Presenter<Frame> {
     })
   }
 
+  /** What the pilot's dials read in vehicle `id` of `kind` drawn `at`, its throttle at `throttle`. */
+  private cockpitView(id: number, kind: number, at: readonly [number, number, number], throttle: number) {
+    const fx = this.world.fx()
+    const v = this.motion.get(id)?.velocity
+    const water = fx.waterAt?.(at[0], at[2]) ?? Number.NaN
+    const under = Math.max(fx.groundAt(at[0], at[2]), Number.isNaN(water) ? -Infinity : water)
+    return { throttle, speed: v ? v.length() : 0, height: Math.max(0, at[1] - vehicleDef(kind).halfExtents[1] - under) }
+  }
+
   private draw(id: number, { entity }: Sampled, frame: Frame) {
     const kind = entity.kind!.kind
     let model = this.models.get(id)
@@ -304,6 +316,10 @@ export class Vehicles implements Presenter<Frame> {
     if (model instanceof CarModel) model.setSlip(entity.steer?.slip ?? 0, throttle, frame.dt)
     model.update(drawnAt, drawnTurn, steer, seats, turret, arms)
     if (model instanceof TankModel) model.setPintle(pintle)
+    if (model instanceof PlaneModel && model.cockpit) {
+      const pilot = this.world.piloting?.() === id
+      model.showCockpit(pilot ? this.cockpitView(id, kind, drawnAt, entity.steer?.throttle ?? 0) : null)
+    }
     if (model instanceof SubmarineModel) {
       model.setSub(entity.sub ?? null, frame.dt, this.subView())
       this.launches(model, frame.dt)

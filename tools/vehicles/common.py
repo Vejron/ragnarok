@@ -339,3 +339,134 @@ def preview(directory, middle=-1.5, scale=11.5):
         cam.rotation_euler = (target - pos).to_track_quat("-Z", "Y").to_euler()
         scene.render.filepath = os.path.join(directory, f"{name}.png")
         bpy.ops.render.render(write_still=True)
+
+
+# --------------------------------------------------------------------------------------------------
+# A pilot's cockpit: the stick, the throttle lever and the dash with its two dials, laid out from the pilot's
+# eye. Keep in step with crates/shared/src/cockpit.rs.
+# --------------------------------------------------------------------------------------------------
+STICK_FROM_EYE = (0.0, -0.78, -0.30)
+STICK_LENGTH = 0.36
+THROTTLE_FROM_EYE = (0.28, -0.72, -0.10)
+THROTTLE_LENGTH = 0.28
+DIALS_FROM_EYE = ((-0.16, -0.36, -0.48), (0.16, -0.36, -0.48))
+DIAL_RADIUS = 0.065
+DIAL_SWEEP = 3 * math.pi / 2
+
+
+def cockpit(part_class, parent, eye, mats):
+    """Builds a pilot's cockpit under `parent` (the hull's object) for a pilot whose eye is at game `eye`: a
+    `cockpit` node holding the dash, the dial faces and the lever's slot, and under it the nodes the game moves,
+    each with its origin on the point it turns about:
+      `stick`         the stick, upright, origin at its foot: the game leans it ahead and to the side
+      `throttle`      the throttle lever, upright (half open), origin at its pivot: the game swings it about +x
+      `needle_speed`, `needle_height`  the dials' needles, pointing straight up the dash, origin on the dial's
+                      middle: the game turns them about the dash's face
+      `dial_marks`    the dials' marks, which sit still with the dash
+    The game hides them all but in first person from the pilot's seat. `mats` names the materials by role:
+    `dark` (the dash and the grips), `metal` (the stick and the lever), `dial` (the dials' faces) and `needle`
+    (the needles and the stick's button). Every part is a closed solid seen from outside, from the seat."""
+
+    def game(x, y, z):
+        return Vector((x, -z, y))
+
+    def at(offset):
+        return game(eye[0] + offset[0], eye[1] + offset[1], eye[2] + offset[2])
+
+    # The dash's face looks at the eye: its normal points back up at it and `up` runs up the face, in Blender.
+    _, down, ahead = DIALS_FROM_EYE[0]
+    length = math.hypot(down, ahead)
+    normal = game(0.0, -down / length, -ahead / length)
+    up = game(0.0, -ahead / length, down / length)
+    right = Vector((1.0, 0.0, 0.0))
+    lean = math.atan2(-down, -ahead)
+
+    frame = part_class("cockpit", parent=parent)
+    middle = at((0.0, DIALS_FROM_EYE[0][1], DIALS_FROM_EYE[0][2])) - normal * 0.03
+    # The dash: a plate leaning back to face the pilot, just behind the dials.
+    frame.box(middle, (0.54, 0.04, 0.2), mats["dark"], rx=-lean)
+
+    def disc(centre, radius, depth, mat, segments=12):
+        """A round plate on the dash's face, `depth` thick."""
+        m = Matrix.Translation(centre) @ normal.to_track_quat("Z", "Y").to_matrix().to_4x4()
+        verts = bmesh.ops.create_cone(frame.bm, cap_ends=True, cap_tris=False, segments=segments, radius1=radius, radius2=radius, depth=depth, matrix=m)["verts"]
+        frame._tag(verts, mat)
+
+    needles = []
+    # The dials' marks, flat faces that a part's build would turn about: a mesh of their own.
+    marks = bmesh.new()
+    for name, offset in zip(("needle_speed", "needle_height"), DIALS_FROM_EYE):
+        centre = at(offset)
+        # The face, a disc standing just proud of the dash, its rim and eleven ticks round its scale.
+        disc(centre - normal * 0.008, DIAL_RADIUS + 0.008, 0.012, mats["metal"])
+        disc(centre - normal * 0.001, DIAL_RADIUS, 0.01, mats["dial"])
+        for k in range(11):
+            angle = (k / 10 - 0.5) * DIAL_SWEEP
+            way = up * math.cos(angle) + right * math.sin(angle)
+            # A flat mark on the face, seen only from the seat.
+            across = normal.cross(way) * 0.003
+            tick = centre + normal * 0.0045
+            a, b = tick + way * DIAL_RADIUS * 0.72, tick + way * DIAL_RADIUS * 0.95
+            face = marks.faces.new([marks.verts.new(p) for p in (a - across, b - across, b + across, a + across)])
+            face.normal_update()
+            if face.normal.dot(normal) < 0:
+                face.normal_flip()
+            face.material_index = mats["dark"]
+        needle = part_class(name, location=centre + normal * 0.01)
+        needle.bar(-up * 0.012, up * DIAL_RADIUS * 0.85, 0.008, 0.004, mats["needle"])
+        needle.bar(-normal * 0.003, normal * 0.004, 0.014, 0.014, mats["dark"])
+        needles.append(needle)
+    # The lever's slot: a block at its foot with the pivot on top.
+    pivot = at(THROTTLE_FROM_EYE)
+    frame.box(pivot - Vector((0, 0, 0.03)), (0.07, 0.32, 0.06), mats["dark"])
+    cockpit_obj = frame.build()
+
+    # The stick: a column up from a rubber boot to a thicker grip, a red button on its top.
+    stick = part_class("stick", location=at(STICK_FROM_EYE))
+    stick.cylinder((0, 0, 0.03), 0.05, 0.06, mats["dark"], segments=8, radius2=0.025)
+    stick.cylinder((0, 0, STICK_LENGTH * 0.4), 0.014, STICK_LENGTH * 0.8, mats["metal"], segments=8)
+    stick.cylinder((0, 0, STICK_LENGTH - 0.06), 0.022, 0.11, mats["dark"], segments=8)
+    stick.cylinder((0, -0.008, STICK_LENGTH + 0.002), 0.01, 0.012, mats["needle"], segments=6)
+    # The lever: an arm up from the pivot to a knob across it.
+    lever = part_class("throttle", location=pivot)
+    lever.bar((0, 0, 0), (0, 0, THROTTLE_LENGTH - 0.02), 0.018, 0.018, mats["metal"])
+    lever.box((0.0, 0, THROTTLE_LENGTH), (0.09, 0.04, 0.045), mats["dark"])
+    marks_mesh = bpy.data.meshes.new("dial_marks")
+    marks.to_mesh(marks_mesh)
+    marks.free()
+    for m in MATERIALS:
+        marks_mesh.materials.append(m)
+    marks_obj = bpy.data.objects.new("dial_marks", marks_mesh)
+    bpy.context.scene.collection.objects.link(marks_obj)
+    marks_obj.parent = cockpit_obj
+    marks_obj.location = -cockpit_obj.location
+    built = [cockpit_obj, marks_obj]
+    for part in (stick, lever, *needles):
+        obj = part.build()
+        obj.location = obj.location - cockpit_obj.location
+        obj.parent = cockpit_obj
+        built.append(obj)
+    return built
+
+
+def cockpit_preview(directory, eye):
+    """Renders the cockpit from the pilot's eye at game `eye`, looking ahead and a little down, into
+    `directory`/cockpit.png, with faces seen from behind left out as the game leaves them."""
+    scene = bpy.context.scene
+    os.makedirs(directory, exist_ok=True)
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.color_type = "MATERIAL"
+    scene.display.shading.show_backface_culling = True
+    scene.render.resolution_x, scene.render.resolution_y = 1000, 800
+    cam_data = bpy.data.cameras.new("cockpit_cam")
+    cam_data.lens = 14
+    cam_data.clip_start = 0.05
+    cam = bpy.data.objects.new("cockpit_cam", cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    cam.location = Vector((eye[0], -eye[2], eye[1]))
+    target = cam.location + Vector((0.0, 1.0, -0.55))
+    cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+    scene.render.filepath = os.path.join(directory, "cockpit.png")
+    bpy.ops.render.render(write_still=True)

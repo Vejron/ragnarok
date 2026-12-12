@@ -9,7 +9,7 @@ import { touchButtons } from '@/touchbuttons'
 import { KIND_ION } from '@/net/codec'
 import { IonModel, parseIonModel } from '@/render/ion'
 import { PlaneModel } from '@/render/plane'
-import { ION_GUN_CONVERGE, ION_GUN_PIVOTS, ION_PANEL_HALF, ION_SEATS, ION_WING_X } from '@/sim/consts'
+import { ION_GUN_CONVERGE, ION_GUN_PIVOTS, ION_PANEL_HALF, ION_SEATS, ION_WING_X, SPEED_DIAL_TOP } from '@/sim/consts'
 import { vehicleDef } from '@/sim/vehicles'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
@@ -34,6 +34,22 @@ describe('IonModel', () => {
       expect(direction.z).toBeCloseTo(-1)
     })
     for (const name of ['prop', 'elevator', 'rudder', 'turret', 'bomb_1']) expect(ion.root.getObjectByName(name), name).toBeFalsy()
+    ion.dispose()
+  })
+
+  it('hides its cockpit but from the pilot, and there leans the lever with the throttle and turns the needles with the readings', () => {
+    const ion = new IonModel(1)
+    const node = (name: string) => ion.root.getObjectByName(name)!
+    expect(node('cockpit').visible).toBe(false)
+    ion.showCockpit({ throttle: 1, speed: SPEED_DIAL_TOP, height: 0 })
+    expect(node('cockpit').visible).toBe(true)
+    // Full throttle leans the lever's top ahead (-z), and a fast needle over to the right as the pilot sees it.
+    expect(new Vector3(0, 1, 0).applyQuaternion(node('throttle').quaternion).z).toBeLessThan(-0.3)
+    expect(new Vector3(0, 0.8, -0.6).applyQuaternion(node('needle_speed').quaternion).x).toBeGreaterThan(0.5)
+    // On the ground the height needle rests at the bottom of its scale, to the left.
+    expect(new Vector3(0, 0.8, -0.6).applyQuaternion(node('needle_height').quaternion).x).toBeLessThan(-0.5)
+    ion.showCockpit(null)
+    expect(node('cockpit').visible).toBe(false)
     ion.dispose()
   })
 

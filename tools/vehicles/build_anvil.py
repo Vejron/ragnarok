@@ -22,12 +22,15 @@ Conventions
       `gun_L`, `gun_R`    the nose blasters, origin on each muzzle (ANVIL_GUN_PIVOTS), children of the hull
       `turret`            the dome, origin on the turret's pivot (ANVIL_TURRET_PIVOT): the game turns it
       `gun`               the twin barrels, origin on the pivot, a child of `turret`: the game lifts it
+      `cockpit`     the pilot's stick, throttle lever and dials (`common.cockpit`), drawn only from the pilot's
+                    seat in first person, a child of `hull`, with `stick`, `throttle`, `needle_speed` and
+                    `needle_height` under it, which the game moves
     It has no propeller, control surfaces or bombs: `PlaneModel` leaves them out.
   * Every face is seen from outside only (the materials are one-sided): from the pilot's seat inside the canopy,
     its glass vanishes and only its frame and what is outside show.
   * Materials: `paint` is tinted per bomber at runtime; `dark` (the canopy's glass, the exhausts and the tube
-    mouths) and `metal` (the guns, the canopy's frame, the spine's ribs, the nacelles' bands) keep their
-    colours.
+    mouths, the pilot's well) and `metal` (the guns, the canopy's frame, the spine's ribs, the nacelles' bands),
+    `dial` (the dials' faces) and `needle` (the needles) keep their colours.
 """
 
 import math
@@ -70,6 +73,8 @@ CHAMFER = 0.2
 SPINE_Z, SPINE_HALF = (-1.3, 4.0), (0.38, 0.3)
 # The reactor block at the spine's back: where it runs and its half width and height.
 REACTOR_Z, REACTOR_HALF = (4.0, 5.9), (0.5, 0.42)
+# The pilot's well under the canopy: its half width, its floor and top, and where it runs, game y and z.
+WELL = (0.55, (-0.2, 0.7), (-4.85, -3.25))
 # How many sides the nacelles have: faceted, with an edge on the bottom so they stand on it.
 SIDES = 12
 # How long each nacelle's rounded nose is, metres, and in how many steps it closes to its tip.
@@ -104,8 +109,10 @@ MATERIALS[:] = [
     material("paint", (0.5, 0.52, 0.55)),
     material("dark", (0.06, 0.07, 0.08)),
     material("metal", (0.3, 0.31, 0.32)),
+    material("dial", (0.86, 0.85, 0.8)),
+    material("needle", (0.95, 0.42, 0.08)),
 ]
-PAINT, DARK, METAL = range(3)
+PAINT, DARK, METAL, DIAL, NEEDLE = range(5)
 
 
 class Part(common.Part):
@@ -148,7 +155,9 @@ loop = full_outline(OUTLINE)
 bottom = [game(x, -HALF[1], z) for x, z, _ in loop]
 # The top is drawn in from the edges by the chamfer, towards the centre line, and back from the nose.
 top = [game(x - CHAMFER * (1 if x > 0 else -1 if x < 0 else 0), height, z + (CHAMFER if z < -6.0 else 0.0)) for x, z, height in loop]
-hull.prism(bottom, top, PAINT)
+# The head is a solid of its own until the pilot's well is cut out of it (below), then joins the hull.
+head = Part("head")
+head.prism(bottom, top, PAINT)
 # A plinth on the head's back for the dome to turn on.
 hull.box(game(0.0, 0.5, TURRET_PIVOT[2]), (1.1, 1.1, 0.12), PAINT)
 
@@ -190,6 +199,30 @@ def swept(x):
     """How far aft of STUB_Z the crossbar's middle line is at `x` metres out from the centre line."""
     return (abs(x) - SPINE_HALF[0]) * math.tan(SWEEP)
 hull_obj = hull.build()
+
+# The pilot's well, cut down into the head under the canopy so the stick and lever stand in it: its walls and
+# floor are dark. From outside the canopy's dark glass covers it.
+head_obj = head.build()
+cutter = Part("well")
+cutter.box(game(0.0, (WELL[1][0] + WELL[1][1]) / 2, (WELL[2][0] + WELL[2][1]) / 2), (WELL[0] * 2, WELL[2][1] - WELL[2][0], WELL[1][1] - WELL[1][0]), DARK)
+cutter_obj = cutter.build()
+cut = head_obj.modifiers.new("well", "BOOLEAN")
+cut.operation = "DIFFERENCE"
+cut.solver = "EXACT"
+cut.object = cutter_obj
+if hasattr(cut, "material_mode"):
+    cut.material_mode = "TRANSFER"
+bpy.context.view_layer.objects.active = head_obj
+bpy.ops.object.modifier_apply(modifier="well")
+bpy.data.objects.remove(cutter_obj, do_unlink=True)
+bpy.ops.object.select_all(action="DESELECT")
+head_obj.select_set(True)
+hull_obj.select_set(True)
+bpy.context.view_layer.objects.active = hull_obj
+bpy.ops.object.join()
+
+# The pilot's cockpit (`common.cockpit`), seen only from the seat: the pilot's eye is ANVIL_SEAT_HEADS[0].
+cockpit_objs = common.cockpit(Part, hull_obj, (0.0, 0.75, -4.1), {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE})
 
 # --------------------------------------------------------------------------------------------------
 # Each half of the crossbar with its nacelle, a child of the hull with its blaster: they come off together
@@ -256,7 +289,7 @@ gun_obj.parent = turret_obj
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, *wing_objs.values(), *fixed_guns, turret_obj, gun_obj]
+everything = [hull_obj, *cockpit_objs, *wing_objs.values(), *fixed_guns, turret_obj, gun_obj]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 
@@ -294,3 +327,4 @@ def preview(directory):
 
 if PREVIEW:
     preview(PREVIEW)
+    common.cockpit_preview(PREVIEW, (0.0, 0.75, -4.1))

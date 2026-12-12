@@ -45,7 +45,7 @@ use crate::voice;
 use std::sync::Arc;
 use crate::figures::{self, Seen};
 use crate::fire::{Fire, Heard};
-use crate::{flinch, flying, gibs, hull, ragdoll, recoil, throw, wear, wrist};
+use crate::{cockpit, flinch, flying, gibs, hull, ragdoll, recoil, throw, wear, wrist};
 use crate::sound::{Ear, Muffle, Sound};
 use crate::hands::Held;
 use crate::harm::Harm;
@@ -138,6 +138,8 @@ const THROWN: (f32, f32) = (0.03, 0.5);
 /// The tick in the left hand as it closes on a helicopter's lever or the throttle, or lets go of
 /// it: how long, seconds, and how hard, 0 to 1.
 const LEVER_FELT: (f32, f32) = (0.015, 0.3);
+/// The colour of the figures printed on a cockpit's dials, linear RGBA: near black on their pale faces.
+const DASH_FIGURES: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
 /// How high over the ground the floor of the play area starts, metres.
 const START_HEIGHT: f64 = 0.0;
 
@@ -846,6 +848,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut lever_grip: Option<[f32; 3]> = None;
     // Where the lever is, 0 to 1, for the wrist, while the player flies a helicopter.
     let mut shown_lever: Option<f32> = None;
+    // The pilot's hands on a cockpit's stick and throttle lever (`cockpit`), and the figures on its
+    // dials, drawn on the dash.
+    let mut pilot_hands = cockpit::Pilot::default();
+    let mut dash_sheet = vkengine::hud::Sheet::default();
     // The `BUTTON_*` pressed since the last tick's input went out, which the next carries once.
     let mut taps = 0u32;
     // A grenade in the right hand, thrown by letting the trigger go.
@@ -1049,6 +1055,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
         }
         let firing = !idle && !trigger_spent && trigger.is_some_and(|state| state.current_state);
         bodies.clear();
+        // Where the dash's figures are hung this frame, if they are.
+        let mut dash_at: Option<([f64; 3], [f32; 4])> = None;
         shining.clear();
         figures.clear();
         joints.clear();
@@ -1215,7 +1223,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             ducked &= piloting;
             // A Titan's pilot sends a missile up from its shoulder with the left trigger, once a pull;
             // in any other seat it loads a gun's other kind of round (the browser's Q).
-            if seated && !idle && launch.pressed(&session) {
+            // The left trigger of a hand on a cockpit's stick fires instead.
+            if seated && !idle && launch.pressed(&session) && pilot_hands.holds(0) != Some(cockpit::Control::Stick) {
                 taps |= if piloting { BUTTON_CHUTE } else { BUTTON_AMMO };
             }
             let buttons = if piloting {
@@ -1297,8 +1306,65 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     intent = Intent { strafe: 0.0, forward: 1.0, yaw: (-dx).atan2(-dz), ..intent };
                 }
             }
-            // A pilot flies with the sticks and the left hand on the lever, from the nose's own look.
-            if let (Some(way), Some(sat)) = (flier, riding.as_ref()) {
+            // A pilot in a cockpit flies with the stick and the throttle lever in it, which the hands
+            // take hold of, or with the thumbsticks.
+            let cockpit = riding.as_ref().filter(|sat| sat.seat == 0).and_then(|sat| Some((sat, shared::cockpit::cockpit(sat.kind)?)));
+            if let (Some(way), Some((sat, cockpit))) = (flier, cockpit) {
+                // Where each closed grip is in the hull's frame: the head's point of the play area is
+                // at the pilot's eye.
+                let hand = |i: usize| -> Option<[f32; 3]> {
+                    let palm = controllers[i].0.locate(&stage, state.predicted_display_time).ok().filter(|palm| palm.location_flags.contains(oxr::SpaceLocationFlags::POSITION_VALID))?;
+                    let closed = !idle && squeeze.state(&session, sides[i]).is_ok_and(|state| state.current_state > SQUEEZED);
+                    let p = palm.pose.position;
+                    let from_head = maths::rotate(facing, [p.x - sat.head[0], p.y - sat.head[1], p.z - sat.head[2]]);
+                    let inside = maths::rotate(undone(sat.hull), from_head);
+                    closed.then(|| std::array::from_fn(|k| cockpit.eye[k] + inside[k]))
+                };
+                let rate = match vehicle_def(sat.kind).spec.lift {
+                    shared::vehicles::Lift::Fighter(fighter) => fighter.throttle_rate,
+                    _ => 1.0,
+                };
+                let throttle = link.client.world.physics.car_throttle(sat.vehicle).unwrap_or(pilot_hands.lever);
+                // The thumbsticks, as the hand that holds the stick has them: its thumb is the
+                // stick's hat, which pushes aside and climbs.
+                let thumbs = if idle { [[0.0; 2]; 2] } else { [stick(&fly), stick(&turn)] };
+                let held_by = (0..2).find(|&side| pilot_hands.holds(side) == Some(cockpit::Control::Stick));
+                let left = if held_by == Some(0) { [0.0; 2] } else { left_stick };
+                let thumbed = flying::dead(left[1]) != 0.0;
+                let worked = pilot_hands.work(&cockpit, [hand(0), hand(1)], throttle, rate, thumbed);
+                for side in (0..2).filter(|&side| worked.changed[side]) {
+                    let felt = oxr::HapticVibration::new().duration(oxr::Duration::from_nanos((LEVER_FELT.0 * 1e9) as i64)).amplitude(LEVER_FELT.1).frequency(oxr::FREQUENCY_UNSPECIFIED);
+                    let _ = thump.apply_feedback(&session, sides[side], &felt);
+                }
+                let hat = worked.stick_hand.map_or([0.0; 2], |side| thumbs[side].map(flying::dead));
+                let right = match worked.stick {
+                    Some(stick) => stick,
+                    // The right thumb is the hat while the right hand holds the stick.
+                    None if worked.stick_hand == Some(1) => [0.0; 2],
+                    None => right_stick,
+                };
+                let sticks = flying::Sticks { right, left, lever: None };
+                let nose = maths::rotate(sat.hull, [0.0, 0.0, -1.0]);
+                let asked = flying::fly(way, (-nose[0]).atan2(-nose[2]), nose[1].clamp(-1.0, 1.0).asin(), &sticks, &lever);
+                let climb = if hat[1] > flying::STICK_PUSHED { BUTTON_JUMP } else if hat[1] < -flying::STICK_PUSHED { BUTTON_RUN } else { 0 };
+                // The trigger of the hand on the stick fires its guns.
+                let trigger = match worked.stick_hand {
+                    Some(0) => !idle && launch.0.state(&session, oxr::Path::NULL).is_ok_and(|state| state.current_state),
+                    _ => false,
+                };
+                intent = Intent {
+                    strafe: (asked.strafe + hat[0]).clamp(-1.0, 1.0),
+                    forward: worked.forward.unwrap_or(asked.forward),
+                    yaw: asked.yaw,
+                    pitch: asked.pitch,
+                    buttons: intent.buttons | asked.buttons | climb | if trigger { BUTTON_FIRE } else { 0 },
+                    collective: asked.collective,
+                    ..intent
+                };
+                lever_grip = None;
+                shown_lever = None;
+            } else if let (Some(way), Some(sat)) = (flier, riding.as_ref()) {
+                pilot_hands = cockpit::Pilot::default();
                 let palm = controllers[0].0.locate(&stage, state.predicted_display_time).ok().filter(|palm| palm.location_flags.contains(oxr::SpaceLocationFlags::POSITION_VALID));
                 let closed = !idle && squeeze.state(&session, sides[0]).is_ok_and(|state| state.current_state > SQUEEZED);
                 let held = palm.filter(|_| closed).map(|palm| [palm.pose.position.x, palm.pose.position.y, palm.pose.position.z]);
@@ -1327,6 +1393,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             } else {
                 lever_grip = None;
                 shown_lever = None;
+                pilot_hands = cockpit::Pilot::default();
             }
             nearest = None;
             unstepped = (unstepped + elapsed).min(MOST_TICKS as f32 * TICK_DT);
@@ -2183,6 +2250,42 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 bodies.push(Body { shape: spinner.shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
                             }
                         }
+                        // The cockpit of the one the player pilots: its stick and lever where the hands
+                        // have them, and its dials reading how fast it goes and how high, with the
+                        // figures under the needles. Nobody else sees into it.
+                        if let (Some(shapes), true, Some(layout)) = (parts.cockpit, own_seat == Some((shown.id, 0)), shared::cockpit::cockpit(shown.kind)) {
+                            let physics = &link.client.world.physics;
+                            let speed = match link.client.driver.driving() {
+                                Some(id) if id == shown.id => link.client.driver.speed(),
+                                _ => shown.velocity[0].hypot(shown.velocity[1]),
+                            };
+                            let below = [x as f32, y as f32, z as f32];
+                            let ground = physics.ground_under(below).into_iter().chain(physics.water_surface(below[0], below[2])).fold(f32::MIN, f32::max);
+                            let readings = cockpit::Readings { speed, height: (y as f32 - vehicle_def(shown.kind).half_extents()[1] - ground).max(0.0) };
+                            bodies.push(Body { shape: shapes.dash, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
+                            let needles = cockpit::needle_turns(readings);
+                            let moved = [
+                                (shapes.stick, cockpit::turned(shapes.stick.pivot, cockpit::stick_turn(pilot_hands.stick))),
+                                (shapes.throttle, cockpit::turned(shapes.throttle.pivot, cockpit::lever_turn(pilot_hands.lever))),
+                                (shapes.needles[0], cockpit::turned(shapes.needles[0].pivot, needles[0])),
+                                (shapes.needles[1], cockpit::turned(shapes.needles[1].pivot, needles[1])),
+                            ];
+                            for (part, moved) in moved {
+                                let (position, orientation) = moved.on(position, orientation);
+                                bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
+                            }
+                            // The figures, on a panel over the dash's face between the dials, a little proud.
+                            dash_sheet.clear();
+                            let up = cockpit::dash_up();
+                            let normal = cockpit::dash_normal();
+                            let middle: [f32; 3] = std::array::from_fn(|k| (layout.dials[0][k] + layout.dials[1][k]) * 0.5 + normal[k] * 0.012);
+                            for (dial, figure) in layout.dials.iter().zip(cockpit::figures(readings)) {
+                                dash_sheet.text([dial[0] - middle[0], -0.04], 0.013, DASH_FIGURES, &figure, vkengine::hud::Align::Centre);
+                            }
+                            let face = times(orientation, shared::quat::from_axes([1.0, 0.0, 0.0], up, normal));
+                            let at = maths::rotate(orientation, middle);
+                            dash_at = Some((std::array::from_fn(|k| position[k] + f64::from(at[k])), face));
+                        }
                         // A hurt one smokes, black as it dies, and a wreck or one whose fuel is alight burns
                         // (the browser's `smoke.ts`), from over the middle of its body.
                         if let Some(health) = &shown.entity.health {
@@ -2776,6 +2879,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             let eye: [f32; 3] = std::array::from_fn(|k| (pose(0).1[k] + pose(1).1[k]) * 0.5);
             if let Some((middle, orientation, fade, lines)) = notice.hung(eye, ahead, started.elapsed().as_secs_f64()) {
                 panels.push(vkengine::hud::Panel { position: std::array::from_fn(|k| floor[k] + f64::from(middle[k])), orientation, fade, lines });
+            }
+            if let Some((middle, orientation)) = dash_at {
+                panels.push(vkengine::hud::Panel { position: middle, orientation, fade: 1.0, lines: &dash_sheet.lines });
             }
             if let Some((middle, orientation)) = menu_at {
                 panels.push(vkengine::hud::Panel { position: std::array::from_fn(|k| floor[k] + f64::from(middle[k])), orientation, fade: 1.0, lines: menu.lines() });

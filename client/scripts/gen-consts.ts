@@ -1,4 +1,4 @@
-// Generates `src/sim/consts.generated.ts` from `crates/shared/src/consts.rs` and each vehicle's own
+// Generates `src/sim/consts.generated.ts` from `crates/shared/src/consts.rs`, `cockpit.rs` and each vehicle's own
 // `crates/shared/src/vehicles/<kind>.rs`, the one place those constants are written down. Run `npm run gen:consts` after editing the Rust; `--check` fails
 // instead of writing, and the consts spec does the same, so a stale file cannot be committed.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -11,11 +11,11 @@ const SHARED = resolve(here, '../../crates/shared/src')
 /** Every file the constants are written in, one text: `pub const` lines are all that is read of it. */
 export const rustSource = () => {
   const kinds = readdirSync(resolve(SHARED, 'vehicles')).filter((name) => name.endsWith('.rs')).sort()
-  return [resolve(SHARED, 'consts.rs'), ...kinds.map((name) => resolve(SHARED, 'vehicles', name))].map((path) => readFileSync(path, 'utf8')).join('\n')
+  return [resolve(SHARED, 'consts.rs'), resolve(SHARED, 'cockpit.rs'), ...kinds.map((name) => resolve(SHARED, 'vehicles', name))].map((path) => readFileSync(path, 'utf8')).join('\n')
 }
 export const GENERATED = resolve(here, '../src/sim/consts.generated.ts')
 
-const HEADER = `// GENERATED from crates/shared/src/consts.rs and vehicles/*.rs by scripts/gen-consts.ts. Do not edit:
+const HEADER = `// GENERATED from crates/shared/src/consts.rs, cockpit.rs and vehicles/*.rs by scripts/gen-consts.ts. Do not edit:
 // change the Rust and run \`npm run gen:consts\`. Client-only constants live in consts.ts.
 `
 

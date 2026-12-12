@@ -22,12 +22,15 @@ Conventions
       `gun_L`, `gun_R`, `gun_L2`, `gun_R2`  the blasters at the upper and lower points, origin on each muzzle,
                                             children of their wing
                     (ION_GUN_PIVOTS, in that order): the game slides them back in recoil and fires from there
+      `cockpit`     the pilot's stick, throttle lever and dials (`common.cockpit`), drawn only from the pilot's
+                    seat in first person, a child of `hull`, with `stick`, `throttle`, `needle_speed` and
+                    `needle_height` under it, which the game moves
     It has no propeller, control surfaces, ring gun or bombs: `PlaneModel` leaves them out.
   * Every face is seen from outside only (the materials are one-sided): from the pilot's seat inside the ball,
     the ball and the window's dark face vanish and only the window's frame and what is outside show.
   * Materials: `paint` is tinted per fighter at runtime; `dark` (the wings'
-    solar cells, the cockpit seen through the window, the engine ports) and `metal` (the guns, the window's
-    frame, the hatch) keep their colours.
+    solar cells, the cockpit seen through the window, the engine ports), `metal` (the guns, the window's
+    frame, the hatch), `dial` (the dials' faces) and `needle` (the needles) keep their colours.
 """
 
 import math
@@ -89,8 +92,10 @@ MATERIALS[:] = [
     material("paint", (0.55, 0.57, 0.6)),
     material("dark", (0.06, 0.07, 0.08)),
     material("metal", (0.3, 0.31, 0.32)),
+    material("dial", (0.86, 0.85, 0.8)),
+    material("needle", (0.95, 0.42, 0.08)),
 ]
-PAINT, DARK, METAL = range(3)
+PAINT, DARK, METAL, DIAL, NEEDLE = range(5)
 
 
 class Part(common.Part):
@@ -198,6 +203,9 @@ for k in range(16):
 window_obj = shell.build()
 window_obj.parent = hull_obj
 
+# The pilot's cockpit (`common.cockpit`), seen only from the seat: the pilot's eye is ION_SEAT_HEADS[0].
+cockpit_objs = common.cockpit(Part, hull_obj, (0.0, 0.0, -0.2), {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE})
+
 # --------------------------------------------------------------------------------------------------
 # The wings: each half a thin plate leaning in from the pylon over or under the ball, dark solar cells on both faces split by ribs
 # fanning out from the root, a heavy brace up its back and along its flat foot.
@@ -245,7 +253,7 @@ for name, pivot in zip(("gun_L", "gun_R", "gun_L2", "gun_R2"), GUN_PIVOTS):
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, window_obj, *wing_objs.values(), *fixed_guns]
+everything = [hull_obj, *cockpit_objs, window_obj, *wing_objs.values(), *fixed_guns]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 
@@ -283,3 +291,4 @@ def preview(directory):
 
 if PREVIEW:
     preview(PREVIEW)
+    common.cockpit_preview(PREVIEW, (0.0, 0.0, -0.2))

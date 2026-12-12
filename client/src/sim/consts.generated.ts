@@ -1,4 +1,4 @@
-// GENERATED from crates/shared/src/consts.rs and vehicles/*.rs by scripts/gen-consts.ts. Do not edit:
+// GENERATED from crates/shared/src/consts.rs, cockpit.rs and vehicles/*.rs by scripts/gen-consts.ts. Do not edit:
 // change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
@@ -2183,6 +2183,57 @@ export const LIFT_WHEEL_SEGMENTS = 8
  * and the eye (crouched) is a sitting one's.
  */
 export const LIFT_RIDER_CENTRE = 0.45
+
+/** Where the stick's foot is from the pilot's eye, metres: it pivots there. */
+export const STICK_FROM_EYE = [0.0, -0.78, -0.30] as const
+
+/** How long the stick is from its foot to the top of its grip, metres. */
+export const STICK_LENGTH = 0.36
+
+/** How far the grip is held below the stick's top, metres: where a hand closes on it. */
+export const STICK_HOLD = 0.05
+
+/** How far the stick leans over at full deflection, radians. */
+export const STICK_TILT = 0.35
+
+/** How far a hand moves the grip to lean the stick right over, metres. */
+export const STICK_TRAVEL = 0.10
+
+/** Where the throttle lever's pivot is from the pilot's eye, metres: to the right of the seat. */
+export const THROTTLE_FROM_EYE = [0.28, -0.72, -0.10] as const
+
+/** How long the lever is from its pivot to the middle of its knob, metres. */
+export const THROTTLE_LENGTH = 0.28
+
+/** How far the lever swings from shut (leaning back) to full (leaning ahead), radians. */
+export const THROTTLE_SWEEP = 0.9
+
+/**
+ * Where the middles of the two dials are from the pilot's eye, metres: speed on the left, height
+ * on the right.
+ */
+export const DIALS_FROM_EYE = [[-0.16, -0.36, -0.48], [0.16, -0.36, -0.48]] as const
+
+/** How far the dash leans back towards the pilot from upright, radians: its face looks at the eye. */
+export const DASH_LEAN = 0.6435
+
+/** The radius of each dial's face, metres. */
+export const DIAL_RADIUS = 0.065
+
+/**
+ * How far a needle sweeps from the bottom of its scale to the top, radians: from down and to the
+ * left round over the top to down and to the right.
+ */
+export const DIAL_SWEEP = 4.712389
+
+/** The speed at the top of the speed dial's scale, metres a second (300 km/h). */
+export const SPEED_DIAL_TOP = 83.33333
+
+/** The height over the ground at the top of the height dial's scale, metres. */
+export const HEIGHT_DIAL_TOP = 500.0
+
+/** How far a hand closing its grip may be from a control's handle and still take it, metres. */
+export const GRAB_REACH = 0.12
 
 /**
  * The air ambulance (`KIND_AIR_AMBULANCE`): a light twin-engined helicopter after the EC135, with

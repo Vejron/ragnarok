@@ -184,6 +184,23 @@ const GUN: &str = "gun";
 const ROOF_MOUNT: &str = "mg";
 const ROOF_GUN: &str = "mg_gun";
 
+/// The node of a model holding its pilot's cockpit (`tools/vehicles/common.py`, `cockpit`), drawn only
+/// from the pilot's seat, and the nodes under it that move.
+const COCKPIT: &str = "cockpit";
+const STICK: &str = "stick";
+const THROTTLE: &str = "throttle";
+const NEEDLES: [&str; 2] = ["needle_speed", "needle_height"];
+
+/// A pilot's cockpit (`crate::cockpit`): the dash with its dials and their marks, which sit still in the hull, and
+/// the stick, the throttle lever and the two needles, each about its pivot in the model.
+#[derive(Clone, Copy)]
+pub struct Cockpit {
+    pub dash: ShapeId,
+    pub stick: Moved,
+    pub throttle: Moved,
+    pub needles: [Moved; 2],
+}
+
 /// A part of a model that moves on it: its shape, in the model's own frame, and the point of the
 /// model it turns about, metres.
 #[derive(Clone, Copy)]
@@ -280,6 +297,8 @@ pub struct Parts {
     pub giant: Option<Giant>,
     /// Its wheels, rotors and propeller.
     pub spinners: Vec<Spinner>,
+    /// Its pilot's cockpit, if it has one.
+    pub cockpit: Option<Cockpit>,
     /// What of it a round leaves a mark on: its hull, turret and gun.
     pub surfaces: crate::hull::Surfaces,
     /// For a car, what of it is drawn apart to show its wear: its lamps, panes, bumpers and doors.
@@ -503,7 +522,7 @@ impl Models {
                 let path = dir.join(format!("{}.glb", named.file));
                 let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
                 let model = Model::read(&bytes)?;
-                let moves = |path: &[&str]| path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some());
+                let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some());
                 // A car's lamps, bumpers and doors are drawn apart from its body, to show its wear.
                 let (body, panes, wear) = if shared::vehicles::vehicle_def(named.kind).car_wheels {
                     let apart = crate::wear::apart(engine, &model, named.kind, named.centre, &|path| !moves(path))?;
@@ -541,8 +560,21 @@ impl Models {
                 });
                 let spinners = spinners(engine, &model, named.kind)?;
                 let headlight = model.part(|path| !moves(path), |material| material == crate::wear::LAMP).ok().and_then(|lamps| crate::lamps::front_lamps(&lamps.vertices.iter().map(|vertex| vertex.position).collect::<Vec<_>>()));
+                let cockpit = match model.origin(COCKPIT) {
+                    Some(_) => {
+                        let mut node = |name: &str| -> Result<Moved> {
+                            let pivot = model.origin(name).with_context(|| format!("no node {name}"))?;
+                            Ok(Moved { shape: engine.add_shape(&model.part(|path| path.contains(&name), |_| true)?)?, pivot })
+                        };
+                        let (stick, throttle, needles) = (node(STICK)?, node(THROTTLE)?, [node(NEEDLES[0])?, node(NEEDLES[1])?]);
+                        let moving = |path: &[&str]| [STICK, THROTTLE, NEEDLES[0], NEEDLES[1]].iter().any(|name| path.contains(name));
+                        let dash = engine.add_shape(&model.part(|path| path.contains(&COCKPIT) && !moving(path), |_| true)?)?;
+                        Some(Cockpit { dash, stick, throttle, needles })
+                    }
+                    None => None,
+                };
                 if named.kind != KIND_TITAN {
-                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, spinners, surfaces, wear, headlight, paints: named.paints, gloss: named.gloss });
+                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, spinners, cockpit, surfaces, wear, headlight, paints: named.paints, gloss: named.gloss });
                 }
                 // A Titan's nodes are named in `tools/vehicles/build_titan.py`: its torso, its head
                 // and each bone of its limbs, with the fingers and the gun under the fists.
@@ -569,7 +601,7 @@ impl Models {
                     closed: [node("fist_L", &["closed_L"])?, node("fist_R", &["closed_R"])?],
                 };
                 let torso = engine.add_shape(&model.part(|path| path == ["torso"], |_| true)?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), spinners: Vec::new(), surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paints: named.paints, gloss: named.gloss })
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), spinners: Vec::new(), cockpit: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paints: named.paints, gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -735,6 +767,31 @@ mod tests {
     }
 
     #[test]
+    fn the_ion_and_the_anvil_have_their_cockpits_where_the_hands_reach_for_them() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        for (file, kind) in [("ion", KIND_ION), ("anvil", KIND_ANVIL)] {
+            let bytes = std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
+            let model = Model::read(&bytes).unwrap();
+            let cockpit = shared::cockpit::cockpit(kind).unwrap();
+            let near = |name: &str, at: [f32; 3], within: f32| {
+                let origin = model.origin(name).unwrap_or_else(|| panic!("{file}: no {name}"));
+                assert!((0..3).all(|k| (origin[k] - at[k]).abs() < within), "{file}: {name} at {origin:?}, not {at:?}");
+            };
+            near(STICK, cockpit.stick, 1e-3);
+            near(THROTTLE, cockpit.throttle, 1e-3);
+            // A needle stands just proud of its dial's face.
+            for (name, dial) in NEEDLES.iter().zip(cockpit.dials) {
+                near(name, dial, 0.02);
+            }
+            assert!(model.under(STICK, COCKPIT) && model.under(THROTTLE, COCKPIT), "{file}");
+            // The cockpit is not drawn with the hull.
+            let hull = model.part(|path| !path.contains(&COCKPIT), |_| true).unwrap();
+            let all = model.part(|_| true, |_| true).unwrap();
+            assert!(hull.vertices.len() < all.vertices.len(), "{file}");
+        }
+    }
+
+    #[test]
     fn wheels_roll_on_their_sides_the_front_ones_steer_and_rotors_and_propellers_spin() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
         let read = |file: &str| std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
@@ -801,7 +858,7 @@ mod tests {
 
     #[test]
     fn a_hurt_cars_paint_dulls_and_a_wrecks_chars_even_one_modelled_in_its_own_colours() {
-        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, spinners: Vec::new(), paints, gloss: Finish::GLOSS };
+        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, spinners: Vec::new(), cockpit: None, paints, gloss: Finish::GLOSS };
         let car = parts(&[0xb3161c]);
         assert_eq!(car.worn(1, None, false).paint, car.finish(1).paint);
         let red = |finish: Finish| finish.paint.unwrap()[0];
