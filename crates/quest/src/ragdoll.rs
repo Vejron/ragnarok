@@ -25,7 +25,7 @@ const GETUP_BLEND: f32 = 0.3;
 const SPIN_PER_SPEED: f32 = 0.45;
 /// The head's part (`PARTS` in the sim's ragdoll).
 const HEAD: usize = 2;
-/// How far the head's part runs along the head's joint, metres: the rig has no bone past it.
+/// How far the soldier's head's part runs along the head's joint, metres: the rig has no bone past it.
 const HEAD_LENGTH: f32 = 0.225;
 
 /// Each part of a ragdoll, in the sim's order, as the joints its segment runs between: the head's
@@ -85,6 +85,8 @@ pub struct Carriage {
     chest: usize,
     hips: usize,
     head: usize,
+    /// How far the head's part runs along the head's joint, metres.
+    head_length: f32,
 }
 
 impl Carriage {
@@ -103,7 +105,13 @@ impl Carriage {
             rides.push(part);
         }
         let binds = rig.joints.iter().map(|joint| inverse(&joint.inverse_bind)).collect();
-        Some(Self { ends, rides, binds, chest: rig.joint("chest")?, hips: rig.joint("hips")?, head: rig.joint("head")? })
+        Some(Self { ends, rides, binds, chest: rig.joint("chest")?, hips: rig.joint("hips")?, head: rig.joint("head")?, head_length: HEAD_LENGTH })
+    }
+
+    /// The same, with the head's part running `length` metres along the head's joint: for a head
+    /// that is not the soldier's (the ape's, APE.md).
+    pub fn with_head_length(self, length: f32) -> Self {
+        Self { head_length: length, ..self }
     }
 }
 
@@ -400,7 +408,7 @@ impl Dolls {
             let start = at(*from, [0.0; 3])?;
             let end = match to {
                 Some(to) => at(*to, [0.0; 3])?,
-                None => at(*from, [0.0, HEAD_LENGTH, 0.0])?,
+                None => at(*from, [0.0, carriage.head_length, 0.0])?,
             };
             segments[part * RAGDOLL_SEGMENT_FLOATS..(part + 1) * RAGDOLL_SEGMENT_FLOATS].copy_from_slice(&[start[0], start[1], start[2], end[0], end[1], end[2]]);
         }

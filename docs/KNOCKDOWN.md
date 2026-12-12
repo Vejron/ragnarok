@@ -9,6 +9,9 @@ loses the limbs that come off, and is frozen as it lies once it has stopped movi
 (TRAFFIC.md) are soldiers' bodies: they are knocked down, thrown and killed as soldiers are, and stand
 still while they get up (`GETUP_TICKS`).
 
+An ape ([APE.md](APE.md)) is knocked down too. While it is down its hands go limp and hold nothing,
+and it is drawn as the same ragdoll, its own bones carried by the soldier's eleven parts.
+
 ## When, and for how long
 
 - A blast throws every soldier out to twice the radius it hurts them in (`BLAST_PUSH_REACH`,

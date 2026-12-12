@@ -17,6 +17,7 @@ import { smoothstep } from '@/math'
 import type { GunHandling } from '@/vehicleaudio'
 import { ArmKick, Feet, Follow, Grip, Inertia, Sway, turnWorld, twoBone } from './ik'
 import { assetUrl } from '@/assets'
+import { RAGDOLL_POSE, RAGDOLL_SEGMENTS, carry, drive, easeUp, letGo, ragdollSegments, setWorld, worldRotation, type Carried } from './rigdoll'
 
 /** The worn backpack's bottom: this high above the feet standing, this much lower crouched, and this far behind the body's middle. */
 const PACK_Y = 0.85
@@ -638,54 +639,8 @@ const WOUND_BONES: [string, string | null][] = [
 /** How far the head runs along its bone, metres: to the top of the dummy's head. */
 const HEAD_LENGTH = 0.225
 
-/**
- * The parts of a ragdoll (`crates/sim/src/ragdoll.rs`, in its order), each as the bones its segment
- * runs between: the second `null` for the head, which runs `HEAD_LENGTH` along itself.
- */
-const RAGDOLL_SEGMENTS: readonly [string, string | null][] = [
-  ['thigh_L', 'thigh_R'],
-  ['spine', 'neck'],
-  ['head', null],
-  ['upper_arm_L', 'forearm_L'],
-  ['forearm_L', 'hand_L'],
-  ['upper_arm_R', 'forearm_R'],
-  ['forearm_R', 'hand_R'],
-  ['thigh_L', 'shin_L'],
-  ['shin_L', 'foot_L'],
-  ['thigh_R', 'shin_R'],
-  ['shin_R', 'foot_R'],
-]
-/** The bones a ragdoll drives, parents first, each with the part it rides on. The rest keep their pose. */
-const RAGDOLL_BONES: readonly [string, number][] = [
-  ['hips', 0],
-  ['spine', 1],
-  ['chest', 1],
-  ['neck', 1],
-  ['head', 2],
-  ['upper_arm_L', 3],
-  ['forearm_L', 4],
-  ['upper_arm_R', 5],
-  ['forearm_R', 6],
-  ['thigh_L', 7],
-  ['shin_L', 8],
-  ['thigh_R', 9],
-  ['shin_R', 10],
-]
-/** Floats per part in a ragdoll's pose: position, then rotation x, y, z, w. */
-const RAGDOLL_POSE = 7
-/** Seconds getting up takes, and over how many of them it eases out of the pose the ragdoll left. */
+/** Seconds getting up takes. */
 const GETUP_TIME = GETUP_TICKS / TICK_RATE
-const GETUP_BLEND = 0.3
-
-/** Part `part` of ragdoll pose `pose` as a matrix, into `out`. */
-function partMatrix(pose: ArrayLike<number>, part: number, out = new Matrix4()): Matrix4 {
-  const o = part * RAGDOLL_POSE
-  return out.compose(
-    SCRATCH.at.set(pose[o]!, pose[o + 1]!, pose[o + 2]!),
-    SCRATCH.q.set(pose[o + 3]!, pose[o + 4]!, pose[o + 5]!, pose[o + 6]!),
-    SCRATCH.one,
-  )
-}
 
 /** How far `p` is from the segment `a`–`b`. */
 function toSegment(p: Vector3, a: Vector3, b: Vector3): number {
@@ -833,7 +788,7 @@ export class Character implements FarFigure {
   private lostLimbs = 0
   private limbsKnown = false
   /** Knocked down: the ragdoll's parts drive these bones, each at its offset from the part it rides on. */
-  private ragdoll: { bones: { bone: Node; part: number; offset: Matrix4 }[]; front: Vector3 } | null = null
+  private ragdoll: Carried | null = null
   /** Getting up after a knockdown: the clip, how long it has played, and where each ragdoll bone was. */
   private rising: { clip: string; time: number; from: Matrix4[] } | null = null
   /** Bones by name. */
@@ -1779,21 +1734,7 @@ export class Character implements FarFigure {
 
   /** Just up from a ragdoll, eases each bone it drove out of where the ragdoll left it into the clip. */
   private easeUp() {
-    const rising = this.rising
-    if (!rising || rising.time >= GETUP_BLEND) return
-    const k = rising.time / GETUP_BLEND
-    const ease = k * k * (3 - 2 * k)
-    this.object.updateWorldMatrix(true, true)
-    const from = { at: new Vector3(), q: new Quaternion(), size: new Vector3() }
-    const to = { at: new Vector3(), q: new Quaternion(), size: new Vector3() }
-    RAGDOLL_BONES.forEach(([name], i) => {
-      const bone = this.bones.get(name)
-      const was = rising.from[i]
-      if (!bone || !was) return
-      was.decompose(from.at, from.q, from.size)
-      new Matrix4().fromArray(bone.matrixWorld).decompose(to.at, to.q, to.size)
-      this.setWorld(bone, new Matrix4().compose(from.at.lerp(to.at, ease), from.q.slerp(to.q, ease), to.size))
-    })
+    if (this.rising) easeUp(this.object, this.bones, this.rising.from, this.rising.time)
   }
 
   /**
@@ -2149,23 +2090,7 @@ export class Character implements FarFigure {
    * six numbers from one joint to the next, and its right in the world, the way elbows and knees bend.
    */
   ragdollSegments(): { segments: Float32Array; side: [number, number, number] } {
-    this.object.updateWorldMatrix(true, true)
-    const segments = new Float32Array(RAGDOLL_SEGMENTS.length * 6)
-    const a = new Vector3()
-    const b = new Vector3()
-    RAGDOLL_SEGMENTS.forEach(([from, to], i) => {
-      const start = this.bones.get(from)
-      if (start) start.getWorldPosition(a)
-      else a.copy(this.position)
-      const end = to === null ? null : this.bones.get(to)
-      if (end) end.getWorldPosition(b)
-      else if (start && to === null) start.localToWorld(b.set(0, HEAD_LENGTH, 0))
-      else b.copy(a).add(SCRATCH.at.set(0, 0.2, 0))
-      segments.set([a.x, a.y, a.z, b.x, b.y, b.z], i * 6)
-    })
-    // The model's right is its -X.
-    const side = new Vector3(-1, 0, 0).applyQuaternion(this.worldRotation(this.object))
-    return { segments, side: [side.x, side.y, side.z] }
+    return ragdollSegments(this.object, this.bones, HEAD_LENGTH, this.position)
   }
 
   /**
@@ -2174,18 +2099,7 @@ export class Character implements FarFigure {
    */
   startRagdoll(pose: ArrayLike<number>) {
     this.drawNear()
-    this.object.updateWorldMatrix(true, true)
-    const bones: { bone: Node; part: number; offset: Matrix4 }[] = []
-    for (const [name, part] of RAGDOLL_BONES) {
-      const bone = this.bones.get(name)
-      if (!bone) continue
-      const offset = partMatrix(pose, part).invert().multiply(new Matrix4().fromArray(bone.matrixWorld))
-      bones.push({ bone, part, offset })
-    }
-    // Which way the chest faces, as the chest sees it: whether it lands on its back or its belly.
-    const chest = this.bones.get('chest') ?? this.object
-    const front = new Vector3(0, 0, 1).applyQuaternion(this.worldRotation(this.object)).applyQuaternion(this.worldRotation(chest).invert())
-    this.ragdoll = { bones, front }
+    this.ragdoll = carry(this.object, this.bones, pose)
     this.rising = null
     this.still = false
   }
@@ -2213,7 +2127,7 @@ export class Character implements FarFigure {
     this.position.set(pose[0]!, pose[1]!, pose[2]!)
     this.seated = false
     this.object.updateWorldMatrix(true, true)
-    for (const { bone, part, offset } of this.ragdoll.bones) this.setWorld(bone, partMatrix(pose, part, SCRATCH.matrix).multiply(offset))
+    drive(this.ragdoll, pose)
   }
 
   /**
@@ -2226,9 +2140,7 @@ export class Character implements FarFigure {
     if (!ragdoll) return
     this.ragdoll = null
     if (!rise || this.down) return
-    const from = ragdoll.bones.map(({ bone }) => new Matrix4().fromArray(bone.matrixWorld))
-    const chest = this.bones.get('chest') ?? this.object
-    const faceUp = ragdoll.front.clone().applyQuaternion(this.worldRotation(chest)).y > 0
+    const { from, faceUp } = letGo(this.object, this.bones, ragdoll)
     const head = (this.bones.get('head') ?? this.object).getWorldPosition(new Vector3())
     const hips = (this.bones.get('hips') ?? this.object).getWorldPosition(new Vector3())
     // On its back the clip starts with the head behind it; on its belly, ahead.
@@ -2241,16 +2153,12 @@ export class Character implements FarFigure {
 
   /** Gives `bone` the world transform `world`, keeping its scale, and carries it to its children. */
   private setWorld(bone: Node, world: Matrix4) {
-    const parent = bone.parent ? new Matrix4().fromArray(bone.parent.matrixWorld).invert() : new Matrix4()
-    parent.multiply(world).decompose(SCRATCH.at, SCRATCH.q, SCRATCH.size)
-    bone.position.set(SCRATCH.at.x, SCRATCH.at.y, SCRATCH.at.z)
-    bone.quaternion.set(SCRATCH.q.x, SCRATCH.q.y, SCRATCH.q.z, SCRATCH.q.w)
-    bone.updateWorldMatrix(false, true)
+    setWorld(bone, world)
   }
 
   /** `node`'s rotation in the world. */
   private worldRotation(node: Node): Quaternion {
-    return node.getWorldQuaternion(new Quaternion())
+    return worldRotation(node)
   }
 
   /** Where the stump of `limb` (a `LIMB_*` bit) is in the world: the shoulder or the hip. */

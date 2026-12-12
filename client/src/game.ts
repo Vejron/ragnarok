@@ -596,7 +596,7 @@ export class Game {
     this.scene = new Scene(container)
     this.scene.onRendererReplaced = () => void this.redrawWorld()
     this.hullMarks = new HullMarks(this.scene.scene.scars)
-    this.bodies = new Bodies(this.avatars, this.gore, this.callouts, this.chase, (vehicle, at, from, amount, head) => {
+    this.bodies = new Bodies(this.avatars, this.gore, this.callouts, this.chase, this.apes, (vehicle, at, from, amount, head) => {
       const model = this.vehicles.model(vehicle)
       if (model) spatterCar(this.hullMarks, vehicle, model.root, at, from, amount, head)
     })

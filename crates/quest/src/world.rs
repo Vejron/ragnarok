@@ -52,7 +52,7 @@ use crate::harm::Harm;
 use shared::consts::{BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT, APE_CENTRE, APE_EYE_HEIGHT, GRAVITY, KIND_APE, KIND_SUBMARINE, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_LAMP, BUTTON_JUMP, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_ZOMBIE, STANCE_CHUTE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
 use shared::items::{HOTBAR_SLOTS, ItemKind, SLOT_NONE, def};
 use client_core::messages::ServerMessage;
-use shared::protocol::{is_drone, DAMAGE_FRONT, FLAG_LAMP, FLAG_RELOADING, LIMB_ARM_L, LIMB_ARM_R, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
+use shared::protocol::{is_drone, DAMAGE_FRONT, DEATH_BLAST, FLAG_LAMP, FLAG_RELOADING, LIMB_ARM_L, LIMB_ARM_R, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
 use shared::terrain::Bowl;
 use vkengine::effects;
 use shared::quant::from_mrad;
@@ -79,6 +79,9 @@ use vkengine::maths;
 use vkengine::passes::COLOUR_FORMAT;
 use vkengine::resolution::Resolution;
 use vkengine::world::{Grid, Streamer, ground_height};
+
+/// Added to a player's id for their ape's ragdoll, so it is never the same doll as their soldier's.
+const APE_DOLL: u32 = 0x4000_0000;
 
 /// The eye buffers' sizes against the size the runtime recommends, the largest last, which is the
 /// design target the spike's sweep settled on: a frame is drawn at the largest the GPU has time for
@@ -1838,9 +1841,31 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             };
                             let pose = joints.len() as u32;
                             let drawn = apes.pose(shown.id, &seen, seconds, &mut joints);
-                            figures.push(Figure { parts: [Some(apes.figure), None], position: [x + f64::from(drawn.offset[0]), y + f64::from(drawn.offset[1]), z + f64::from(drawn.offset[2])], orientation: drawn.orientation, pose, outfit: None });
+                            let from = |offset: [f32; 3]| [x + f64::from(offset[0]), y + f64::from(offset[1]), z + f64::from(offset[2])];
+                            let (mut position, mut orientation) = (from(drawn.offset), drawn.orientation);
+                            // Knocked down or seen to drop, it falls as a ragdoll as a soldier does,
+                            // made from how it stood; up again, it eases out of how it was left.
+                            let mut ragdolled = false;
+                            if let Some(carriage) = &apes.carriage {
+                                let key = APE_DOLL | shown.id;
+                                let thrown = shown.entity.motion.as_ref().map_or([0.0; 3], |motion| [motion.knock_x, motion.vy, motion.knock_z].map(from_cm_i16));
+                                // An ape has no gore: it falls on as it was moving, as a blast throws a body.
+                                let death = ragdoll::Death { style: DEATH_BLAST, yaw: heading, power: 0.0, velocity: thrown };
+                                let fallen = ragdoll::Fallen { id: key, dead, down: flags.stance == STANCE_DOWN, lost: 0, at: [x, y, z], thrown };
+                                let (offset, turn) = drawn.upright;
+                                let figure = ragdoll::Figure { position: from(offset), orientation: turn, palette: &mut joints[pose as usize..] };
+                                let held = dolls.soldier(&link.client.world.physics, carriage, fallen, Some(death), figure);
+                                // There is no clip of an ape getting up: the ease alone carries it out of the ragdoll's pose.
+                                let _ = dolls.rises(key);
+                                if let Some(origin) = held {
+                                    (position, orientation, ragdolled) = (origin, NO_TURN, true);
+                                } else if !dead {
+                                    dolls.ease(key, ragdoll::Figure { position: from(offset), orientation: turn, palette: &mut joints[pose as usize..] });
+                                }
+                            }
+                            figures.push(Figure { parts: [Some(apes.figure), None], position, orientation, pose, outfit: None });
                             // What it holds, in its right hand, along the way it looks.
-                            if let (false, Some(people)) = (dead, &models.people)
+                            if let (false, false, Some(people)) = (dead, ragdolled, &models.people)
                                 && let (Some(hands), Some(shape)) = (&people.hands, people.weapon(flags.held))
                             {
                                 let pitch = shown.entity.look.as_ref().map_or(0.0, |look| from_mrad(look.pitch));

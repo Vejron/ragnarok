@@ -146,6 +146,14 @@ world in `shared::ape`:
 Nothing grips: a hand holds by being pressed on something, so an ape hangs from the top of a thing
 and climbs a wall only by pressing into it.
 
+**Knocked down** ([KNOCKDOWN.md](KNOCKDOWN.md)): a blast, a car or a Titan's fist knocks an ape down
+as it does a soldier (`Character::down`, `STANCE_DOWN`). While it is down, `swing` gives way to
+`tumble`. The hands hang limp at its sides and hold nothing, whatever the player does. The body
+flies as it was thrown, under `APE_GRAVITY` and with no `APE_FLING`, then slides to a stop on the
+ground as a knocked-down soldier does (`decay_knock`). The knockdown counts down only on the
+ground. Once it is up, the hands take hold again. Both clients draw it as a ragdoll meanwhile, as
+they draw a soldier: [In the browser](#in-the-browser) and [On the Quest](#on-the-quest).
+
 ### Being one
 
 A player who joins with `ape=1` in the join query is an ape for good (`Player::ape`), and a
@@ -270,7 +278,11 @@ something. Others draw its arms to them. Its own client resumes its prediction f
   is moved out from the shoulder, which nobody sees, until it does.
 - **Everyone else's ape is the whole model** (`Apes::pose`): the body in `idle` near the ground,
   `hang` off it with a hand on something or under a canopy, `air` with none, eased from one to
-  the next. A dead one lies on its side (`APE_LAID`). What it holds is at its right palm along
+  the next. Knocked down or seen to drop, it is handed to `ragdoll::Dolls` as a soldier is, with
+  the ape's own `Carriage` (`Apes::carriage`, the head's part 0.3 m long) and a doll key of its own
+  (`APE_DOLL`). It is drawn at the ragdoll's pelvis, without its gun, and eases back into its clips
+  once it is up (`Dolls::ease`). It lies on its side (`APE_LAID`) only when it was first seen dead,
+  or when there was no room for a ragdoll. What it holds is at its right palm along
   the way it looks. Off its hands its arms are the clip's; on them each arm is bent from where the clip has its shoulder to the hand the server tells of (`reach`). The
   bend is two bones by `shared::vehicles::titan::bend`, the elbow out, down and back; the upper
   arm and then the forearm are each turned the least way that puts them along it, so the palm is
@@ -295,8 +307,14 @@ something. Others draw its arms to them. Its own client resumes its prediction f
 - **What it holds** is the soldier's weapon cut from the soldier's model as one rigid piece
   (`Troop::piece`), at the right palm along the heading and the look's pitch.
 - **In a seat** it is in `sit`, with the middle of its head (0.1 m along the head from its joint)
-  at the seat's head point, as on the Quest. **Dead**
-  it lies on its side.
+  at the seat's head point, as on the Quest.
+- **Knocked down or dying** it is a ragdoll, handed to `Ragdolls` with the soldiers by
+  `Bodies.knockdowns` under a key of its own (`APE_KEY` plus its id). Its skeleton has the
+  soldier's names, so the soldier's eleven parts carry it (`render/rigdoll.ts`, shared with
+  `Character`), with the head's part running 0.3 m up to the crest. It puts its gun away while it is
+  thrown. Up again, it has no clip of getting up, so it eases out of the pose the ragdoll left into
+  its clips over `GETUP_BLEND`. A dead one lies as its ragdoll left it, frozen, until it respawns.
+  It lies on its side only when there was no room for a ragdoll.
 - It is always drawn whole: there is no far crowd of apes, and its mesh is never culled.
 
 ## Still to do
@@ -328,11 +346,14 @@ something. Others draw its arms to them. Its own client resumes its prediction f
 - **Tuning on a headset**: every `APE_*` constant in `crates/shared/src/consts.rs` is a first guess
   made without one. The throw, the top speed, how soon a hand lets go and the slide on the ground
   are the ones to feel.
-- **In the browser**: `land` is not played; an ape has no ragdoll, gibs or blood, no pack, lamp or
+- **The ragdoll** is the soldier's eleven capsules and weights, not shaped to the ape's barrel
+  chest and long arms, and it has been seen only in the specs' numbers. Nobody has worn an ape
+  being blasted, and nobody has seen one tumble.
+- **In the browser**: `land` is not played; an ape has no gibs or blood, no pack, lamp or
   skis drawn on it, and makes no footfalls; a swimming one is in `air`; it has been seen in the
   specs' numbers and in still frames only.
 - **In the game**: off its hands a hit on an ape is judged against the soldier's shapes round its
   `place`; a hand on a moving vehicle is left behind by it and lets go.
 - **The model**: it has been looked at in still frames only, never moving and never in a headset.
   The joint balls show as bumps at the elbows and knees in some poses; fingers are one block; there
-  is no ragdoll or gibs for it.
+  are no gibs for it.

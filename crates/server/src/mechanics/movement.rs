@@ -207,6 +207,30 @@ mod tests {
     }
 
     #[test]
+    fn a_blast_knocks_an_ape_down_seen_as_down_and_it_is_back_on_its_hands_once_up() {
+        let (mut game, id, mut seq) = landed();
+        let at = game.world.entities.of::<Player>(id).character.position;
+        let blast = crate::mechanics::combat::Blast { point: [at[0] - 0.5, at[1], at[2]], radius: 6.0, damage: 0.0, knock: KNOCK_MAX_SPEED, dir: [1.0, 0.0, 0.0], attacker: None, weapon: shared::protocol::WEAPON_GRENADE };
+        crate::mechanics::combat::blast(&mut game.world, blast);
+        assert!(game.world.entities.of::<Player>(id).character.down > 0, "knocked down");
+        reach(&mut game, id, &mut seq, 0, stroke(0));
+        let thrown = shown(&game, id);
+        assert_eq!(thrown.flags.map(|flags| flags.stance), Some(STANCE_DOWN), "and seen to be, so its ragdoll throws it");
+        assert_eq!(thrown.kind.map(|kind| kind.kind), Some(KIND_APE));
+        assert_eq!(thrown.reach.map(|reach| reach.flags), Some(0), "its hands hold nothing");
+        let mut ticks = 0;
+        while game.world.entities.of::<Player>(id).character.down > 0 {
+            reach(&mut game, id, &mut seq, 0, stroke(ticks));
+            ticks += 1;
+            assert!(ticks < 600, "never got up");
+        }
+        let up = game.world.entities.of::<Player>(id).character;
+        assert!(up.ape.is_some(), "still an ape");
+        assert!(up.position[0] - at[0] > 2.0, "thrown away from the blast: {:?} to {:?}", at, up.position);
+        assert_ne!(shown(&game, id).flags.map(|flags| flags.stance), Some(STANCE_DOWN));
+    }
+
+    #[test]
     fn a_soldier_whose_input_tells_of_hands_stays_a_soldier() {
         let (mut game, id, _inbox) = game(0);
         game.world.entities.of_mut::<Player>(id).character = sim::Character { position: [0.0, sim::STANDING_Y, 0.0], grounded: true, ..Default::default() };

@@ -1,4 +1,5 @@
 import type { Vector3 } from '@ragnarok/engine'
+import type { Apes } from './entities/apes'
 import type { Avatars } from './entities/avatars'
 import type { Sampled } from './entities/store'
 import type { Callouts } from './callouts'
@@ -10,6 +11,8 @@ import { bleedingOf, limbName, lostOf } from './sim/limbs'
 import type { CharacterState, Vec3 } from './sim/motor'
 import type { Knockable, Ragdolls } from './sim/ragdoll'
 
+/** Added to a player's id for their ape's ragdoll, so it is never the same doll as their soldier's. */
+const APE_KEY = 0x40000000
 /** A limb that comes off this soon after the local player hurt its owner is called out as theirs, ms. */
 const LIMB_CREDIT_MS = 1500
 /** A bleeding stump drips this often, ms. */
@@ -38,6 +41,8 @@ export class Bodies {
     private readonly gore: Gore,
     private readonly callouts: Callouts,
     private readonly chase: ChaseCam,
+    /** The apes (APE.md): those who play from a headset, thrown down as soldiers are. */
+    private readonly apes: Apes | null = null,
     /** Lays the blood of someone shot in seat of vehicle `vehicle` on its inside (`spatterCar`). */
     private readonly inCar: (vehicle: number, at: Vector3, from: number, amount: number, head: boolean) => void = () => {},
   ) {}
@@ -97,8 +102,8 @@ export class Bodies {
   }
 
   /**
-   * Hands every soldier drawn this frame that is knocked down to a ragdoll, and back when they are up
-   * (`Ragdolls`). The local player's own knockdown also jolts the camera, as hard as they were thrown.
+   * Hands every soldier and ape drawn this frame that is knocked down to a ragdoll, and back when they
+   * are up (`Ragdolls`). The local player's own knockdown also jolts the camera, as hard as they were thrown.
    */
   knockdowns(ragdolls: Ragdolls, sampled: ReadonlyMap<number, Sampled>, me: LocalBody, eye: Vec3, dt: number) {
     const soldiers: Knockable[] = []
@@ -126,6 +131,21 @@ export class Bodies {
         position: [x, y, z],
         velocity: [entity.motion?.knock_x ?? 0, entity.motion?.vy ?? 0, entity.motion?.knock_z ?? 0],
         lost: (entity.limbs?.lost ?? 0) & LIMB_ALL,
+      })
+    }
+    // An ape loses no limbs, and is seen only as others see it: nobody in the browser is one.
+    for (const [id, ape] of this.apes?.drawnNow() ?? []) {
+      const entity = sampled.get(id)?.entity
+      if (!entity?.place || entity.seated) continue
+      const { x, y, z } = entity.place
+      soldiers.push({
+        key: APE_KEY + id,
+        body: ape,
+        down: entity.flags?.stance === STANCE_DOWN,
+        dead: ((entity.flags?.flags ?? 0) & FLAG_DEAD) !== 0,
+        position: [x, y, z],
+        velocity: [entity.motion?.knock_x ?? 0, entity.motion?.vy ?? 0, entity.motion?.knock_z ?? 0],
+        lost: 0,
       })
     }
     ragdolls.update(soldiers, eye, dt)

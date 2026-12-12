@@ -153,6 +153,76 @@ async function hands() {
 /** The right hand on the soldier's chest, which they hang from, from the middle of the ape. */
 const CHEST = [0.1, STAND_CENTRE - APE_CENTRE + 0.2, -0.55] as const
 
+describe('an ape knocked down', () => {
+  /** A ragdoll pose with each part at the middle of its segment, unturned, moved by `shift`. */
+  function posed(segments: Float32Array, shift: [number, number, number]) {
+    const pose = new Float32Array(11 * 7)
+    for (let part = 0; part < 11; part++) {
+      for (let k = 0; k < 3; k++) pose[part * 7 + k] = (segments[part * 6 + k]! + segments[part * 6 + 3 + k]!) / 2 + shift[k]!
+      pose[part * 7 + 6] = 1
+    }
+    return pose
+  }
+
+  it('is made into a ragdoll of its own bones, the head running up to its crest', async () => {
+    const ape = new Ape(await troop())
+    ape.update([0, APE_CENTRE, 0], 0, 0, { lx: -0.3, ly: -0.5, lz: -0.3, rx: 0.3, ry: -0.5, rz: -0.3, flags: 0 }, true, false, DT)
+    expect(ape.intact).toBe(true)
+    const { segments } = ape.ragdollSegments()
+    expect(segments.length).toBe(11 * 6)
+    const head = ape.at('head')
+    // The head's segment starts at its joint and ends above it.
+    expect(segments[2 * 6 + 1]).toBeCloseTo(head.y)
+    expect(segments[2 * 6 + 4]!).toBeGreaterThan(head.y + 0.2)
+    // No segment is left at the place the ape stands for want of a bone.
+    for (let part = 0; part < 11; part++) {
+      const length = Math.hypot(segments[part * 6 + 3]! - segments[part * 6]!, segments[part * 6 + 4]! - segments[part * 6 + 1]!, segments[part * 6 + 5]! - segments[part * 6 + 2]!)
+      expect(length, `part ${part}`).toBeGreaterThan(0.05)
+    }
+  })
+
+  it('is posed by its ragdoll and not by its clips, puts its gun away, and eases back into its clips once up', async () => {
+    const ape = new Ape(await troop())
+    const reach = { lx: -0.3, ly: -0.5, lz: -0.3, rx: 0.3, ry: -0.5, rz: -0.3, flags: REACH_LEFT }
+    ape.held = ITEM_AK5
+    ape.update([0, APE_CENTRE, 0], 0, 0, reach, true, false, DT)
+    const head = ape.at('head')
+    const { segments } = ape.ragdollSegments()
+    ape.startRagdoll(posed(segments, [0, 0, 0]))
+    expect(ape.ragdolled).toBe(true)
+    // The ragdoll carries it 5 m along x; the server's place, where it was, does not pull it back.
+    ape.driveRagdoll(posed(segments, [5, 0, 0]))
+    ape.update([0, APE_CENTRE, 0], 0, 0, reach, true, false, DT)
+    expect(ape.at('head').distanceTo(head.clone().add(new Vector3(5, 0, 0)))).toBeLessThan(0.01)
+    expect(ape.at('palm_R').x).toBeGreaterThan(4)
+    // Up again, it starts from where the ragdoll left it and is back in its clips in a moment.
+    ape.endRagdoll(true)
+    expect(ape.ragdolled).toBe(false)
+    ape.update([5, APE_CENTRE, 0], 0, 0, reach, true, false, 0)
+    expect(ape.at('head').x).toBeCloseTo(head.x + 5, 1)
+    for (let i = 0; i < 30; i++) ape.update([0, APE_CENTRE, 0], 0, 0, reach, true, false, DT)
+    expect(ape.at('head').distanceTo(head)).toBeLessThan(0.05)
+  })
+
+  it('dead, lies as its ragdoll left it until it respawns', async () => {
+    const ape = new Ape(await troop())
+    ape.update([0, APE_CENTRE, 0], 0, 0, undefined, true, false, DT)
+    const { segments } = ape.ragdollSegments()
+    ape.dead = true
+    ape.startRagdoll(posed(segments, [0, 0, 0]))
+    ape.driveRagdoll(posed(segments, [3, -0.5, 0]))
+    ape.freezeRagdoll()
+    expect(ape.frozen).toBe(true)
+    const lying = ape.at('head')
+    ape.update([0, STAND_CENTRE, 0], 0, 0, undefined, true, false, DT)
+    expect(ape.at('head').distanceTo(lying)).toBeLessThan(1e-4)
+    ape.dead = false
+    expect(ape.frozen).toBe(false)
+    ape.update([0, STAND_CENTRE, 0], 0, 0, undefined, true, false, DT)
+    expect(ape.at('head').x).toBeLessThan(1)
+  })
+})
+
 describe('a soldier in an ape’s hands', () => {
   it('has the hand of the arm that is held in the ape’s palm, also when the palm is farther off than the arm is long', async () => {
     const world = await hands()

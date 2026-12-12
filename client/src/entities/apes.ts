@@ -7,7 +7,7 @@ import { Ape, type Troop } from '@/render/ape'
  */
 export class Apes {
   private readonly all = new Map<number, Ape>()
-  private readonly drawnNow = new Set<number>()
+  private readonly drawnIds = new Set<number>()
 
   constructor(private readonly troop: Troop) {}
 
@@ -19,24 +19,32 @@ export class Apes {
       ape = new Ape(this.troop)
       this.all.set(id, ape)
     }
-    this.drawnNow.add(id)
+    this.drawnIds.add(id)
     return ape
   }
 
   /** Player `id`'s ape as it is drawn this frame; null if it has not been, or not yet. */
   drawn(id: number): Ape | null {
-    return this.drawnNow.has(id) ? (this.all.get(id) ?? null) : null
+    return this.drawnIds.has(id) ? (this.all.get(id) ?? null) : null
+  }
+
+  /** Every ape drawn so far this frame, with its player's id. */
+  *drawnNow(): IterableIterator<[number, Ape]> {
+    for (const id of this.drawnIds) {
+      const ape = this.all.get(id)
+      if (ape) yield [id, ape]
+    }
   }
 
   /** Starts a frame. */
   begin() {
-    this.drawnNow.clear()
+    this.drawnIds.clear()
   }
 
   /** Lets go of every ape not drawn this frame. */
   sweep() {
     for (const [id, ape] of this.all) {
-      if (this.drawnNow.has(id)) continue
+      if (this.drawnIds.has(id)) continue
       ape.dispose()
       this.all.delete(id)
     }

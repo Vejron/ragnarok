@@ -8,6 +8,7 @@ use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 use shared::ape::{hands, velocity_after};
 use shared::consts::*;
+use shared::movement::decay_knock;
 use shared::protocol::InputFrame;
 
 /// Where an ape's hands hang before the first input says where they are, metres from the middle of
@@ -48,8 +49,16 @@ impl Physics {
     /// One tick of an ape. Its velocity is `knock` and `vy`. Gravity pulls it, each hand goes where
     /// `input` asks unless something is in the way, a hand on something holds the body to it, and
     /// the body, a capsule, is moved through the world by what is left.
+    ///
+    /// Knocked down (`Character::down`), it is limp: its hands hang at its sides and hold nothing,
+    /// it flies as it was thrown and slides to a stop as a soldier does, and the knockdown wears off
+    /// on the ground (KNOCKDOWN.md).
     pub(crate) fn swing(&self, character: &mut Character, input: &InputFrame, dt: f32) {
         let Some(ape) = character.ape else { return };
+        if character.down > 0 {
+            self.tumble(character, dt);
+            return;
+        }
         // A hand goes no faster than `APE_HAND_SPEED` from where it was.
         let wanted = input.hands.map_or(ape.reach, hands);
         let asked: [Vector; 2] = std::array::from_fn(|hand| {
@@ -123,7 +132,33 @@ impl Physics {
         character.chute = false;
         character.swimming = false;
         character.skis = false;
-        character.down = 0;
+    }
+
+    /// One tick of an ape knocked down: thrown by its velocity and gravity, its hands limp at its
+    /// sides, sliding to a stop on the ground as a soldier knocked down does.
+    fn tumble(&self, character: &mut Character, dt: f32) {
+        let fall = Vector::new(character.knock[0], character.vy - APE_GRAVITY * dt, character.knock[1]) * dt;
+        let start = Vector::from(character.position);
+        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::default());
+        let shape = self.ape_shape.shape();
+        let horizontal = self.controller.move_shape(dt, &queries, shape, &Pose::from_translation(start), Vector::new(fall.x, 0.0, fall.z), |_| {});
+        let middle = start + horizontal.translation;
+        let vertical = self.controller.move_shape(dt, &queries, shape, &Pose::from_translation(middle), Vector::new(0.0, fall.y, 0.0), |_| {});
+        let end = middle + vertical.translation;
+        let grounded = vertical.grounded && fall.y <= 0.0;
+        let moved = (end - start) / dt;
+        character.position = end.into();
+        character.knock = decay_knock([moved.x, moved.z], grounded, false);
+        character.vy = if grounded { 0.0 } else { moved.y };
+        character.grounded = grounded;
+        character.ape = Some(Ape { reach: REST, touching: 0 });
+        character.prone = false;
+        character.chute = false;
+        character.swimming = false;
+        character.skis = false;
+        if grounded {
+            character.down = character.down.saturating_sub(1);
+        }
     }
 }
 

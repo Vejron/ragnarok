@@ -14,6 +14,8 @@ use vkengine::rig::{Affine, Mix, Rig, apply, mul};
 /// How far the middle of an ape's head is from its joint, along the head, metres: what is put on
 /// a seat's head point.
 const HEAD_MIDDLE: f32 = 0.1;
+/// How far the head's ragdoll part runs along the head's joint, metres: to the top of its crest.
+pub const HEAD_LENGTH: f32 = 0.3;
 
 /// Where the middle of the player's own shoulders is from their eyes, metres down and back.
 const NECK: [f32; 2] = [0.2, 0.1];
@@ -71,6 +73,9 @@ pub struct Seen {
 pub struct Drawn {
     pub offset: [f32; 3],
     pub orientation: [f32; 4],
+    /// The offset and turn it would have stood with, had it not been laid down dead: what its
+    /// ragdoll is made from (`ragdoll::Dolls`), which lays it down instead.
+    pub upright: ([f32; 3], [f32; 4]),
     pub palm: [f32; 3],
     pub head: [f32; 3],
 }
@@ -91,6 +96,9 @@ pub struct Apes {
     clips: [usize; 4],
     arms: [Arm; 2],
     head: usize,
+    /// How its rig is carried by a ragdoll when it is knocked down or dies (KNOCKDOWN.md): its
+    /// skeleton has the soldier's names, so it is the soldier's ragdoll with the ape's head.
+    pub carriage: Option<crate::ragdoll::Carriage>,
     bodies: HashMap<u32, Body>,
     mix: Mix,
     frame: u64,
@@ -175,7 +183,8 @@ impl Apes {
         let clips = [rig.clip("idle")?, rig.clip("air")?, rig.clip("hang")?, rig.clip("sit")?];
         let arms = [arm("L", 1.0)?, arm("R", -1.0)?];
         let head = rig.joint("head")?;
-        Some(Self { rig, figure, clips, arms, head, bodies: HashMap::new(), mix: Mix::default(), frame: 0 })
+        let carriage = crate::ragdoll::Carriage::of(&rig).map(|carriage| carriage.with_head_length(HEAD_LENGTH));
+        Some(Self { rig, figure, clips, arms, head, carriage, bodies: HashMap::new(), mix: Mix::default(), frame: 0 })
     }
 
     /// Starts a frame: those not posed in the one before are forgotten.
@@ -254,7 +263,7 @@ impl Apes {
             [at[0] + offset[0], at[1] + offset[1], at[2] + offset[2]]
         };
         // A joint runs along its own +y.
-        Drawn { offset, orientation, palm: from_place(origin(&placed[self.arms[1].palm])), head: from_place(apply(&placed[self.head], [0.0, HEAD_MIDDLE, 0.0])) }
+        Drawn { offset, orientation, upright: ([0.0, -stood, 0.0], turn), palm: from_place(origin(&placed[self.arms[1].palm])), head: from_place(apply(&placed[self.head], [0.0, HEAD_MIDDLE, 0.0])) }
     }
 
     /// Moves ape `id`'s pose on by `dt` seconds as it sits in a seat, and adds its matrices to
@@ -368,6 +377,35 @@ mod tests {
         let bytes = std::fs::read(path).expect("the ape");
         let model = Model::read(&bytes).unwrap();
         Apes::new(model.rig().unwrap(), FigureId::default()).expect("the ape's rig")
+    }
+
+    #[test]
+    fn an_ape_knocked_down_is_a_ragdoll_of_its_own_rig_thrown_and_lying_on_the_ground() {
+        use crate::ragdoll::{Dolls, Fallen, Figure};
+        use shared::world::{WORLD_VERSION, WorldFile};
+        let physics = sim::Physics::new(&WorldFile { version: WORLD_VERSION, half_extent: 10_000, ..Default::default() }).unwrap();
+        let mut apes = apes();
+        let carriage = apes.carriage.clone().expect("the ape's rig has every joint a ragdoll needs");
+        let seen = Seen { yaw: 0.0, reach: None, touching: 0, height: 0.0, hung: false, sitting: false, dead: false };
+        let mut dolls = Dolls::default();
+        // Thrown east at 8 m/s, as a blast throws it; the server has it come to rest 3 m east.
+        let mut fallen = Fallen { id: 1, dead: false, down: true, lost: 0, at: [0.0, f64::from(STAND_CENTRE), 0.0], thrown: [8.0, 4.0, 0.0] };
+        let mut at = [0.0; 3];
+        for frame in 0..270 {
+            fallen.at[0] = (f64::from(frame) / 30.0).min(3.0);
+            dolls.step(&physics, 1.0 / 90.0);
+            apes.begin();
+            let mut joints = Vec::new();
+            let drawn = apes.pose(1, &seen, 1.0 / 90.0, &mut joints);
+            let (offset, turn) = drawn.upright;
+            let figure = Figure { position: offset.map(f64::from), orientation: turn, palette: &mut joints };
+            at = dolls.soldier(&physics, &carriage, fallen, None, figure).expect("a ragdoll has it while it is down");
+            assert!(joints.iter().flatten().all(|c| c.is_finite()));
+            fallen.thrown = [0.0; 3];
+            dolls.sweep();
+        }
+        assert!((at[0] - 3.0).abs() < 0.6 && at[2].abs() < 0.6, "thrown along to where the server has it: {at:?}");
+        assert!(at[1] < 0.5, "lying on the ground: {at:?}");
     }
 
     /// Where the joint `index` is, from a pose's matrices: each takes the model as it was bound.

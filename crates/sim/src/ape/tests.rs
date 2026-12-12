@@ -204,3 +204,41 @@ fn a_hand_that_grips_a_wall_holds_an_ape_to_it_and_pulling_down_climbs_until_it_
     }
     assert!(character.grounded && touching(&character) == 0, "{:?}", character.position);
 }
+
+#[test]
+fn a_blasted_ape_is_knocked_down_flies_limp_without_holding_and_gets_back_on_its_hands() {
+    let physics = Physics::new(&flat_world()).unwrap();
+    // On the ground with both hands down on it.
+    let down = [[-0.35, -0.7, -0.2], [0.35, -0.7, -0.2]];
+    let mut character = reaching([0.0, APE_CENTRE, 0.0], down);
+    for _ in 0..10 {
+        step(&physics, &mut character, down);
+    }
+    assert_ne!(touching(&character), 0, "its hands are on the ground before the blast");
+    // A blast throws it as `combat` throws a soldier, and knocks it down.
+    character.knock = [8.0, 0.0];
+    character.vy = 5.0;
+    character.grounded = false;
+    physics.knock_down(&mut character, 40);
+    let mut fastest: f32 = 0.0;
+    let mut airborne = 0;
+    let mut ticks = 0;
+    while character.down > 0 && ticks < 600 {
+        step(&physics, &mut character, down);
+        assert_eq!(touching(&character), 0, "a knocked-down ape's hands hold nothing");
+        fastest = fastest.max(character.knock[0].hypot(character.knock[1]));
+        airborne += u32::from(!character.grounded);
+        ticks += 1;
+    }
+    assert_eq!(character.down, 0, "the knockdown wears off");
+    assert!(fastest <= 8.0 + 1e-3, "thrown no faster than the blast threw it: {fastest}");
+    assert!(airborne > 10, "it flew a while: {airborne} ticks");
+    assert!(character.position[0] > 3.0, "and was carried along the throw: {:?}", character.position);
+    // Up again, its hands take hold of the ground as before.
+    let mut held = false;
+    for _ in 0..20 {
+        step(&physics, &mut character, down);
+        held |= touching(&character) != 0;
+    }
+    assert!(held, "back on its hands: {character:?}");
+}

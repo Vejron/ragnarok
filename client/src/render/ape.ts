@@ -5,6 +5,8 @@ import { weaponOf, type CharacterAsset } from './character'
 import { turnWorld } from './ik'
 import { FIGURE, litMaterial } from './lit'
 import { bend } from './titan'
+import type { RagdollBody } from '@/sim/ragdoll'
+import { GETUP_BLEND, carry, drive, easeUp, letGo, ragdollSegments, type Carried } from './rigdoll'
 
 const MODEL_URL = assetUrl('models/ape.glb')
 
@@ -42,6 +44,8 @@ export function parseApe(data: ArrayBuffer): ApeAsset {
 const CLIPS = ['idle', 'air', 'hang', 'sit'] as const
 /** How far the middle of an ape's head is from its joint, along the head, metres: what goes on a seat's head point. */
 const HEAD_MIDDLE = 0.1
+/** How far the head's ragdoll segment runs along the head, metres: to the top of its crest. */
+const HEAD_LENGTH = 0.3
 const SIDES = [
   { name: 'L', sign: 1, bit: REACH_LEFT },
   { name: 'R', sign: -1, bit: REACH_RIGHT },
@@ -131,12 +135,22 @@ export class Troop {
  * One ape (APE.md): a headset's player, as everyone else sees them. Its body is in one of three
  * clips, stood on the ground, in the air, or held up by its arms, and each arm is bent from where
  * the clip has its shoulder to where the server says its hand is. Off its hands (under a canopy, in
- * water, in a seat, dead) the arms are the clip's.
+ * water, in a seat, dead) the arms are the clip's. Knocked down or dying it is a ragdoll (`Ragdolls`,
+ * KNOCKDOWN.md), as a soldier is, and once up it eases out of how the ragdoll left it into its clips.
  */
-export class Ape {
+export class Ape implements RagdollBody {
   readonly object: Node
-  /** Dead: it lies on its side on the ground. */
-  dead = false
+  /** The middle of its body, as last placed or as its ragdoll has it. */
+  readonly position = new Vector3()
+  private isDead = false
+  /** Bones by name, for its ragdoll. */
+  private readonly bones = new Map<string, Node>()
+  /** Knocked down or dying: the ragdoll's parts drive these bones. */
+  private doll: Carried | null = null
+  /** Dead and lying still as its ragdoll left it, until it respawns. */
+  private still = false
+  /** Just up from a ragdoll: how long since, seconds, and where each bone it drove was left. */
+  private rising: { time: number; from: Matrix4[] } | null = null
   /** What it holds (`ITEM_*`), drawn in its right hand along the way it looks. */
   held = 0
   private readonly animator: Animator
@@ -168,6 +182,78 @@ export class Ape {
       if (upper && fore && palm) this.arms.push({ upper, fore, palm, sign: side.sign, bit: side.bit })
     }
     this.head = this.object.getObjectByName('head') ?? null
+    this.object.traverse((node) => {
+      if (node.name) this.bones.set(node.name, node)
+    })
+  }
+
+  /** Dead: a ragdoll throws it down, or without one it lies on its side on the ground. */
+  get dead() {
+    return this.isDead
+  }
+
+  set dead(dead: boolean) {
+    if (dead === this.isDead) return
+    this.isDead = dead
+    // Respawned: no longer lying where it fell.
+    if (!dead) {
+      this.doll = null
+      this.still = false
+      this.rising = null
+    }
+  }
+
+  /** Drawn: what a ragdoll can be made of. */
+  get intact() {
+    return this.object.visible
+  }
+
+  /** Whether it lies dead as its ragdoll left it. */
+  get frozen() {
+    return this.still
+  }
+
+  /** Whether a ragdoll is driving it. */
+  get ragdolled() {
+    return this.doll !== null
+  }
+
+  ragdollSegments() {
+    return ragdollSegments(this.object, this.bones, HEAD_LENGTH, this.position)
+  }
+
+  startRagdoll(pose: ArrayLike<number>) {
+    this.doll = carry(this.object, this.bones, pose)
+    this.rising = null
+    this.still = false
+  }
+
+  driveRagdoll(pose: ArrayLike<number>) {
+    if (!this.doll || pose.length < 3) return
+    // The model's root goes along over the pelvis, so it is where the body is.
+    this.object.position.set(pose[0]!, pose[1]! - STAND_CENTRE, pose[2]!)
+    this.position.set(pose[0]!, pose[1]!, pose[2]!)
+    this.object.updateWorldMatrix(true, true)
+    drive(this.doll, pose)
+  }
+
+  freezeRagdoll() {
+    if (!this.doll) return
+    this.doll = null
+    this.still = true
+  }
+
+  /** The ragdoll lets go. Alive, it eases out of how the ragdoll left it into its clips: an ape has no clip of getting up. */
+  endRagdoll(rise = true) {
+    const doll = this.doll
+    if (!doll) return
+    this.doll = null
+    if (rise && !this.isDead) this.rising = { time: 0, from: letGo(this.object, this.bones, doll).from }
+  }
+
+  /** An ape has no gore, so no killing blow's throw: it falls as it was moving. */
+  takeThrow() {
+    return null
   }
 
   /** Moves the body's clips on by `dt` seconds towards clip `wanted` of `CLIPS`, and poses it. */
@@ -190,6 +276,13 @@ export class Ape {
    * off them it is a soldier's. `hung` is under a canopy.
    */
   update(place: readonly [number, number, number], yaw: number, pitch: number, reach: Reach | undefined, grounded: boolean, hung: boolean, dt: number) {
+    this.object.visible = true
+    // A ragdoll poses it (`driveRagdoll`), or it lies as its ragdoll left it; nothing here does.
+    if (this.doll || this.still) {
+      this.hold(yaw, pitch)
+      return
+    }
+    this.position.set(place[0], place[1], place[2])
     const touching = reach ? reach.flags & (REACH_LEFT | REACH_RIGHT) : 0
     this.pose(this.dead || (grounded && !hung) ? 0 : hung || touching !== 0 ? 2 : 1, dt)
     const stood = reach ? APE_CENTRE : STAND_CENTRE
@@ -207,6 +300,11 @@ export class Ape {
       this.bendArm(0, place[0] + reach.lx, place[1] + reach.ly, place[2] + reach.lz)
       this.bendArm(1, place[0] + reach.rx, place[1] + reach.ry, place[2] + reach.rz)
     }
+    if (this.rising) {
+      easeUp(this.object, this.bones, this.rising.from, this.rising.time)
+      this.rising.time += dt
+      if (this.rising.time >= GETUP_BLEND) this.rising = null
+    }
     this.hold(yaw, pitch)
   }
 
@@ -215,6 +313,7 @@ export class Ape {
    * middle of its own head on it, looking `yaw` and `pitch`.
    */
   seat(head: Vector3, rotation: Quaternion, yaw: number, pitch: number, dt: number) {
+    this.rising = null
     this.pose(3, dt)
     // The model faces +Z; the vehicle's nose is its -Z.
     this.object.quaternion.copy(rotation).multiply(S.q.setFromAxisAngle(AXIS_Y, Math.PI))
@@ -250,7 +349,7 @@ export class Ape {
 
   /** Puts what it holds at its right palm, its barrel along `yaw` and `pitch`. */
   private hold(yaw: number, pitch: number) {
-    const item = this.dead ? 0 : this.held
+    const item = this.isDead || this.doll || this.still ? 0 : this.held
     if (item !== this.weaponOf) {
       this.weaponOf = item
       this.weapon?.removeFromParent()
