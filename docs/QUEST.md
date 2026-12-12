@@ -213,8 +213,12 @@ On foot the controllers are the soldier's hands (`crates/quest/src/hands.rs`).
   (the jitter buffer), so a barrel swung fast is a couple of ticks ahead of the trigger.
 - **A gun brought up to the eye is aimed.** While either eye is behind the sights (0.25 to 1.5 m
   back from the muzzle, within 9 cm of a line 8 cm over the barrel) the app holds `BUTTON_ALT`, which
-  tightens the cone and slows the walk as holding aim does in the browser. It always holds
-  `BUTTON_FIRST_PERSON`.
+  slows the walk as holding aim does in the browser. It always holds `BUTTON_FIRST_PERSON`.
+- **A shot from the hands goes where the barrel points.** The server scatters no shot fired from a
+  held barrel, aimed or not, and the barrel's line is sent to a tenth of a milliradian.
+- **The sniper rifle and the AK5 have scopes** that magnify four times and twice: a lens on the gun
+  that shows the world along the barrel, drawn by a pass of its own
+  ([QUEST-SCOPES.md](QUEST-SCOPES.md)).
 - **A round fired is felt.** `client-core` hands the frame loop the rounds each snapshot lists, once
   each (`Client::rounds`); one of our own is a 40 ms pulse in the right controller.
 - **A round is seen leaving the gun as it is drawn.** The server fires from where its soldier was,
@@ -1484,10 +1488,10 @@ starts it and follows its log. `--build` only builds `target/quest/ragnarok.apk`
 builds the Rust without optimising it. `--sweep` and `--sweep-warp` run the measurements above with
 the headset on the desk. `--world <dir>` runs the engine in a world instead of the spike
 ([below](#on-the-headset)). Start them with the headset just taken off at the home screen: while it sleeps
-the system cannot place the app, and the launch times out. The app then sits in the headset's library under "Unknown sources".
+the system cannot place the app, and the launch times out. The app then sits in the headset's library under "Unknown sources" as "Ragnarok Dev": a build the script installs is an app of its own (`com.ragnarok.quest.dev`), so it does not take the place of the store's "Ragnarok" (`com.ragnarok.quest`), and the two keep their own files.
 
 What the script was asked is written to the file `settings` in the app's own directory on the headset
-(`/sdcard/Android/data/com.ragnarok.quest/files/settings`, one `name=value` to a line), which the app
+(`/sdcard/Android/data/com.ragnarok.quest.dev/files/settings`, one `name=value` to a line), which the app
 reads when it starts. It outlasts a restart of the headset, so the app started from the library
 plays as it did when the script last installed it: the same world and server. To
 have an installed app that joins the live server, run the script once with `--server <host name>`.
@@ -1713,7 +1717,7 @@ picked up.
 | `resolution.rs` | Dynamic resolution: which of a ladder of eye sizes a frame is drawn at, from what the GPU spent on the frames before |
 | `shaders/world.wgsl` | Every shader: the ground, what is draped on it, buildings, trees, water, the shadow map's casters and the sky |
 
-**A frame** is two passes in one command buffer. The shadow map first: one 2048² 16-bit cascade
+**A frame** is two passes in one command buffer, and a third between them while a scope is looked through ([QUEST-SCOPES.md](QUEST-SCOPES.md#the-pass)). The shadow map first: one 2048² 16-bit cascade
 50 m around a point 25 m ahead of the eyes, snapped to its texels so it does not crawl, carried on past it by the [far
 shadows](#far-shadows). Then both eyes: buildings, trees, the
 ground, what is draped on it, the sky as one triangle at the far end of depth, and then the water and the windows' glass, blended over it all. Depth is reversed and endless, as in the
@@ -2281,7 +2285,7 @@ each pair in runs taken in turn, two of each, which agreed within 0.05 ms:
   tiles are the same at every rung, and the rungs are not yet whole tiles.
 
 **What the profiler says.** `ovrgpuprofiler` is on the headset (`adb shell
-/system_ext/bin/ovrgpuprofiler`): `-e com.ragnarok.quest` before the app starts turns on the
+/system_ext/bin/ovrgpuprofiler`): `-e com.ragnarok.quest.dev` before the app starts turns on the
 detailed mode its trace needs (`-d` after), `-t 0.5` traces half a second of surfaces with the
 stages of each, and `-r="2,4,8,…"` prints chosen counters once a second (`-m` lists them). At the
 road at two samples, smallest eyes, 466,000 triangles:

@@ -14,7 +14,7 @@ use shared::armor::Pen;
 use shared::items::*;
 use shared::vehicles::{Exposure, Fall, crew_gun, vehicle_def};
 use shared::protocol::{BulletSpawn, ClientAim, ItemSlot, LIMB_ARMS, PROJECTILE_BULLET, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_ROCKET, ShotEvent, WEAPON_FLARE, WEAPON_GLASS, WEAPON_PELLET, WEAPON_RIFLE, WEAPON_WRECK};
-use shared::quant::{from_cm_i16, from_mrad, to_cm, to_cm_i16, to_mrad};
+use shared::quant::{from_cm_i16, from_mrad, from_tenth_mrad, to_cm, to_cm_i16, to_mrad};
 
 /// Health, death, the items in the hotbar and what blasts do to people and vehicles.
 ///
@@ -826,7 +826,7 @@ fn held_barrel(world: &World, centre: [f32; 3], eye: [f32; 3], barrel: &ClientAi
     let said = [barrel.x, barrel.y, barrel.z].map(from_cm_i16);
     let out = vec3::sub(vec3::along(centre, said, 1.0), eye);
     let far = vec3::length(out);
-    let dir = look(from_mrad(barrel.yaw), from_mrad(barrel.pitch).clamp(-MAX_PITCH, MAX_PITCH));
+    let dir = look(from_tenth_mrad(barrel.yaw), from_tenth_mrad(barrel.pitch).clamp(-MAX_PITCH, MAX_PITCH));
     if far < 1e-3 {
         return (eye, dir);
     }
@@ -839,7 +839,9 @@ fn held_barrel(world: &World, centre: [f32; 3], eye: [f32; 3], barrel: &ClientAi
 /// towards what it is on if a wall is in the way of that, scattered over the item's cone; or, looking
 /// down its scope, straight along the look. In first person the camera is the eye, so the crosshair's
 /// line is the eye's: the shot goes along the look from there, scattered. On foot with the gun in their
-/// own hands (`Player::barrel`) the shot leaves its muzzle along its barrel, scattered.
+/// own hands (`Player::barrel`) the shot leaves its muzzle along its barrel and is not scattered at
+/// all, from the hip, under held fire or in one arm: the hands that hold it are the player's own, and
+/// are unsteady enough.
 fn aim(world: &mut World, id: u32, item: &ItemDef) -> Option<Aim> {
     let player = world.entities.get::<Player>(id)?;
     let input = player.input;
@@ -873,7 +875,8 @@ fn aim(world: &mut World, id: u32, item: &ItemDef) -> Option<Aim> {
         (None, None) if eye_line => (origin, look_dir),
         (None, None) => (origin, crosshair_dir(world, id, back, pivot, origin, look_dir, item.range, vehicle)),
     };
-    let dir = if scoped && !one_arm { aim } else { scatter(world, aim, effective_spread(item, input.buttons(), one_arm, bloom)) };
+    let true_line = barrel.is_some() || scoped && !one_arm;
+    let dir = if true_line { aim } else { scatter(world, aim, effective_spread(item, input.buttons(), one_arm, bloom)) };
     Some(Aim { origin, dir, vehicle, back })
 }
 

@@ -189,11 +189,19 @@ cp "$LOADER" "$OUT/lib/arm64-v8a/libopenxr_loader.so"
 
 # The APK: the manifest, then the libraries, aligned and signed with the debug key, or for the store
 # with the release key, not debuggable (the store refuses a debuggable build) and numbered.
+# A build that is not the store's is an app of its own, "Ragnarok Dev" (com.ragnarok.quest.dev), so
+# installing it leaves the store's build on the headset alone, with its own files beside it.
+PACKAGE=com.ragnarok.quest
 if [[ "$STORE" == 1 ]]; then
     "$TOOLS/aapt2" link -o "$OUT/unsigned.apk" --manifest crates/quest/android/AndroidManifest.xml \
         -I "$PLATFORM_DIR/android-34/android.jar" --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --replace-version
 else
-    "$TOOLS/aapt2" link -o "$OUT/unsigned.apk" --manifest crates/quest/android/AndroidManifest.xml \
+    PACKAGE=com.ragnarok.quest.dev
+    sed -e "s/package=\"com.ragnarok.quest\"/package=\"$PACKAGE\"/" -e 's/android:label="Ragnarok"/android:label="Ragnarok Dev"/' \
+        crates/quest/android/AndroidManifest.xml > "$OUT/AndroidManifest.xml"
+    grep -q "package=\"$PACKAGE\"" "$OUT/AndroidManifest.xml" && grep -q 'android:label="Ragnarok Dev"' "$OUT/AndroidManifest.xml" \
+        || { echo "The manifest's package or label is not as this script expects" >&2; exit 1; }
+    "$TOOLS/aapt2" link -o "$OUT/unsigned.apk" --manifest "$OUT/AndroidManifest.xml" \
         -I "$PLATFORM_DIR/$PLATFORM/android.jar" --debug-mode
 fi
 (cd "$OUT" && zip -qr unsigned.apk lib)
@@ -241,13 +249,24 @@ echo "Built $APK"
 adb install -r "$OUT/ragnarok.apk"
 # The microphone, for voice chat, without the system asking in the headset; an app installed
 # another way asks once a voice channel is chosen.
-adb shell pm grant com.ragnarok.quest android.permission.RECORD_AUDIO || true
-DEVICE_FILES=/sdcard/Android/data/com.ragnarok.quest/files
+adb shell pm grant "$PACKAGE" android.permission.RECORD_AUDIO || true
+DEVICE_FILES=/sdcard/Android/data/$PACKAGE/files
+# The app's directory is made by the system when the app first starts. Made by the shell before
+# that, the app cannot read what is put in it, and starts with no settings: so an app never started
+# is started once, for at most ten seconds, and stopped.
+if ! adb shell "[ -d $DEVICE_FILES ]"; then
+    adb shell am start -n "$PACKAGE/android.app.NativeActivity" >/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        adb shell "[ -d $DEVICE_FILES ]" && break
+        sleep 1
+    done
+    adb shell am force-stop "$PACKAGE"
+fi
 adb shell mkdir -p "$DEVICE_FILES"
 settings | adb shell "cat > $DEVICE_FILES/settings"
 if [[ -n "$WORLD" ]]; then
     # The world's files, into the app's own directory; only those that changed are copied.
-    DEVICE_WORLD=/sdcard/Android/data/com.ragnarok.quest/files/world
+    DEVICE_WORLD=$DEVICE_FILES/world
     # The shell makes the directories: adb's own copy may not make one under the app's data.
     adb shell mkdir -p "$DEVICE_WORLD/tiles" "$DEVICE_WORLD/maptiles"
     adb push --sync "$WORLD/world.msgpack" "$WORLD/tiles" "$DEVICE_WORLD/"
@@ -266,7 +285,7 @@ fi
 # The headset must be on a head (or just taken off) at the home screen: otherwise the system cannot
 # place the app in the room, and the launch times out with nothing in the log.
 adb logcat -c
-adb shell am start -n com.ragnarok.quest/android.app.NativeActivity
+adb shell am start -n "$PACKAGE/android.app.NativeActivity"
 if [[ -n "$WORLD" || "$SERVER" != - ]]; then
     adb logcat -s quest:V
 elif [[ "$SWEEP" != 0 ]]; then

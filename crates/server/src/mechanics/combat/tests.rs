@@ -4,7 +4,7 @@ use crate::entities::Health;
 use crate::game::{Command, Game, Outgoing, Profile, starting_hotbar};
 use sim::STANDING_Y;
 use shared::protocol::{C_AIM, HIT_BODY, HIT_DEALT, HIT_KILL, HIT_TAKEN, InputFrame, LIMB_ALL, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, LIMB_LEGS, Snapshot, WEAPON_SNIPER, WEAPON_GRENADE, WEAPON_LAUNCHER, WEAPON_ROCKET, WEAPON_BULLET, WEAPON_FLARE, WEAPON_REVOLVER, WEAPON_PELLET, WEAPON_SHOTGUN, decode};
-use shared::quant::to_mrad;
+use shared::quant::{to_mrad, to_tenth_mrad};
 use shared::world::{WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
@@ -236,11 +236,56 @@ fn a_gun_held_in_the_hands_fires_from_its_muzzle_along_its_barrel() {
     let (game, target) = fire_from_the_hands(-0.5, left);
     assert!(hp_of(&game, target) < PLAYER_MAX_HP, "ahead of the muzzle");
     // The same muzzle with the barrel turned a quarter of a turn away hits nobody.
-    let (game, target) = fire_from_the_hands(-0.5, ClientAim { yaw: to_mrad(-std::f32::consts::FRAC_PI_2), ..left });
+    let (game, target) = fire_from_the_hands(-0.5, ClientAim { yaw: to_tenth_mrad(-std::f32::consts::FRAC_PI_2), ..left });
     assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "beside the barrel");
     // And nobody who stands straight ahead of the eye, where the gun is not.
     let (game, target) = fire_from_the_hands(0.6, left);
     assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "ahead of the eye");
+}
+
+#[test]
+fn a_gun_held_in_the_hands_is_not_scattered_from_the_hip_or_under_held_fire() {
+    let (mut game, shooter, _, mut seq, _) = duel();
+    // Level, and a little to the left of straight ahead: a line no whole milliradian names.
+    let yaw = 0.01234;
+    let barrel = ClientAim { tag: C_AIM, x: 0, y: 30, z: -50, yaw: to_tenth_mrad(yaw), pitch: 0, speed: 0 };
+    // The trigger held with the aim button up, long enough for the cone of a gun aimed by the look to
+    // have opened as far as it goes.
+    let mut rounds = std::collections::BTreeMap::new();
+    for _ in 0..ak5().cooldown_ticks * 12 {
+        game.handle(Command::Aim(shooter, barrel));
+        press(&mut game, shooter, &mut seq, BUTTON_FIRE, 0, 0.0);
+        for spawn in &game.world.bullets {
+            rounds.insert(spawn.id, [spawn.vx, spawn.vy, spawn.vz]);
+        }
+    }
+    assert!(rounds.len() >= 8, "a burst was fired: {}", rounds.len());
+    assert!(game.world.entities.of::<Player>(shooter).hands.bloom > 0.0, "which would have bloomed");
+    // Every round left along the barrel, to the centimetre a second its velocity is told in: the
+    // gun's cone would have put them hundreds of those apart.
+    let along = look(yaw, 0.0).map(|v| v * BULLET_SPEED * 100.0);
+    for velocity in rounds.values() {
+        for axis in 0..3 {
+            assert!((f32::from(velocity[axis]) - along[axis]).abs() <= 2.0, "{velocity:?} along {along:?}");
+        }
+    }
+}
+
+#[test]
+fn a_shotgun_held_in_the_hands_still_spreads_its_pellets() {
+    let (mut game, shooter, _, mut seq, _) = duel();
+    give(&mut game, shooter, 1, ITEM_SHOTGUN, 1);
+    let barrel = ClientAim { tag: C_AIM, x: 0, y: 30, z: -50, yaw: 0, pitch: 0, speed: 0 };
+    let mut ends = Vec::new();
+    for buttons in [0, 0, BUTTON_FIRE, 0, 0, 0] {
+        game.handle(Command::Aim(shooter, barrel));
+        press(&mut game, shooter, &mut seq, buttons, 1, 0.0);
+        ends.extend(game.world.shots.iter().filter(|shot| shot.shooter == shooter).map(|shot| (shot.weapon, [shot.x, shot.y, shot.z])));
+    }
+    let first = ends.iter().find(|(weapon, _)| *weapon == WEAPON_SHOTGUN).expect("the shotgun fired").1;
+    let pellets: Vec<_> = ends.iter().filter(|(weapon, _)| *weapon == WEAPON_PELLET).collect();
+    assert!(!pellets.is_empty(), "with its pellets");
+    assert!(pellets.iter().any(|(_, end)| *end != first), "which land round the barrel's line, not all on it");
 }
 
 #[test]
@@ -752,7 +797,7 @@ fn throw_from_the_hand(hand: ClientAim) -> Flying {
 fn a_grenade_leaves_a_throwing_hand_the_way_and_as_fast_as_it_moves_and_drops_from_one_that_only_opens() {
     // The hand half a metre to the left and level with the chest, swung to the right at 8 m/s, while
     // the look is straight ahead (-Z).
-    let swung = ClientAim { tag: C_AIM, x: -50, y: 30, z: -30, yaw: to_mrad(-std::f32::consts::FRAC_PI_2), pitch: 0, speed: 800 };
+    let swung = ClientAim { tag: C_AIM, x: -50, y: 30, z: -30, yaw: to_tenth_mrad(-std::f32::consts::FRAC_PI_2), pitch: 0, speed: 800 };
     let grenade = throw_from_the_hand(swung);
     assert_eq!(grenade.kind, PROJECTILE_GRENADE);
     assert!((grenade.position[0] - 99.5).abs() < 0.2 && (grenade.position[2] + 0.3).abs() < 0.2, "from the hand: {:?}", grenade.position);
@@ -770,7 +815,7 @@ fn a_flare_leaves_the_pistol_in_the_hand_along_its_barrel() {
     let (mut game, shooter, _, mut seq, _) = duel();
     give(&mut game, shooter, 2, ITEM_FLARE, 2);
     // The pistol held out to the left, pointed straight up, while the look is level and ahead.
-    let up = ClientAim { tag: C_AIM, x: -50, y: 30, z: -30, yaw: 0, pitch: to_mrad(1.4), speed: 0 };
+    let up = ClientAim { tag: C_AIM, x: -50, y: 30, z: -30, yaw: 0, pitch: to_tenth_mrad(1.4), speed: 0 };
     for buttons in [BUTTON_FIRE, 0, 0, 0] {
         game.handle(Command::Aim(shooter, up));
         press(&mut game, shooter, &mut seq, buttons, 2, 0.0);

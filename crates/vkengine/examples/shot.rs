@@ -14,7 +14,7 @@
 //! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
 //! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, `--marker right,up` the mark of a hit where a gun that many degrees right of and above the look points, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--skid <colour>:<seconds>` lays two tyres' marks of that colour (0xRRGGBB) curving away ahead, that long ago, with the smoke off their ends. `--tracer <look>` (bullet, cannon, shell, rocket or bolt) draws that round's light six times: across the view 8, 30 and 120 m off, going away from beside the eyes, coming nearly straight at them, and as one's own shot going away from a gun low on the right. `--blast <radius>:<seconds>` is a shell's blast of that many
 //! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
-//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--far off` leaves the far shadows out. `--clouds off` leaves the clouds out, `--clouds plain` only their shadows on the ground, and `--clock <seconds>` is how far into the server's clock the clouds are drawn. `--water under` draws it as seen from under the water's surface, in its murk. `--glass <share>` makes the models' window panes that much seen through. `--outfit 0xrrggbb` tints the posed models' outfits as a player's colour does, and `--skin skin_<tone>_<sex>` is the skin the posed people wear (`skin_light_man` unless given). `--lamp ahead,up`, as often as wanted, is a lamp that many metres ahead of the eyes and over the ground there, shining every way; `--lamp ahead,up,beam` a headlight there shining ahead (with `--time 0` to see it at night). `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
+//! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--far off` leaves the far shadows out. `--clouds off` leaves the clouds out, `--clouds plain` only their shadows on the ground, and `--clock <seconds>` is how far into the server's clock the clouds are drawn. `--water under` draws it as seen from under the water's surface, in its murk. `--glass <share>` makes the models' window panes that much seen through. `--outfit 0xrrggbb` tints the posed models' outfits as a player's colour does, and `--skin skin_<tone>_<sex>` is the skin the posed people wear (`skin_light_man` unless given). `--lamp ahead,up`, as often as wanted, is a lamp that many metres ahead of the eyes and over the ground there, shining every way; `--lamp ahead,up,beam` a headlight there shining ahead (with `--time 0` to see it at night). `--scope <zoom>` holds a scope's lens 0.4 m before the eyes, showing what is straight ahead that many times larger, drawn by a pass of its own. `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
 
 use anyhow::{Context, Result, bail};
@@ -24,7 +24,7 @@ use shared::terrain::Bowl;
 use shared::world::{Manifest, Tile};
 use std::path::PathBuf;
 use std::time::Instant;
-use vkengine::engine::{Body, Finish, Config, Engine, Eye, Figure, Moving, Scar, Scars, Scene};
+use vkengine::engine::{Body, Finish, Config, Engine, Eye, Figure, Moving, Scar, Scars, Scene, Scope};
 use vkengine::rig::Mix;
 
 /// Where nothing is known of the ground or the water: pieces come down on the ground they were
@@ -82,6 +82,9 @@ struct Args {
     shattered: Option<f32>,
     /// A panel of lines hung before the eyes, as a wrist's is (`hud::Line`s worked out elsewhere).
     panel: Vec<vkengine::hud::Line>,
+    /// How many times a scope's lens held up before the eyes magnifies what is straight ahead of
+    /// them, if there is one.
+    scope: Option<f32>,
     /// Whether the far shadows are left out, as they were before there were any.
     no_far: bool,
     /// What of the clouds is left out (`off`, or `plain` for their shadows alone), and how far into
@@ -102,7 +105,7 @@ struct Args {
 }
 
 fn args() -> Result<Args> {
-    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, skid: None, tracer: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), marker: None, samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new(), panel: Vec::new(), no_far: false, clouds: String::new(), clock: 0.0, under_water: false, lamps: Vec::new(), outfit: None, skin: "skin_light_man".into(), glass: None };
+    let mut args = Args { world: "worlds/umea".into(), at: None, up: 1.7, yaw: 0.0, pitch: 0.0, out: "shot.png".into(), size: [1680, 1760], time: 0.5, models: Vec::new(), blast: None, skid: None, tracer: None, strikes: Vec::new(), struck: None, craters: Vec::new(), fell: None, overlay: vkengine::engine::Overlay::default(), marker: None, samples: vkengine::passes::SAMPLES.as_raw(), scarred: None, panes: Vec::new(), shattered: None, chips: Vec::new(), panel: Vec::new(), scope: None, no_far: false, clouds: String::new(), clock: 0.0, under_water: false, lamps: Vec::new(), outfit: None, skin: "skin_light_man".into(), glass: None };
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let value = given.next().with_context(|| format!("{flag} wants a value"))?;
@@ -221,6 +224,7 @@ fn args() -> Result<Args> {
             }
             "--scarred" => args.scarred = Some(value.parse()?),
             "--panel" => args.panel = vkengine::hud::read_lines(&std::fs::read(&value).with_context(|| format!("no panel at {value}"))?),
+            "--scope" => args.scope = Some(value.parse()?),
             "--size" => {
                 let (w, h) = pair('x')?;
                 args.size = [w.parse()?, h.parse()?];
@@ -336,7 +340,26 @@ fn main() -> Result<()> {
         let (turn, climb) = ((args.yaw + right).to_radians(), (args.pitch + up).to_radians());
         args.overlay.aim = Some([turn.sin() * climb.cos(), climb.sin(), -turn.cos() * climb.cos()]);
     }
-    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()), waves: 0.0, overlay: args.overlay, under_water: args.under_water, clock: args.clock };
+    // A scope: its lens `LENS` across, held `HELD` before the eyes, shows what lies straight ahead of
+    // them as large as the lens's own share of the view times its magnification. Its camera is a
+    // little ahead of the lens, as a scope's far end is.
+    const LENS: f32 = 0.12;
+    const HELD: f32 = 0.4;
+    let scope = args.scope.map(|zoom| {
+        let half = ((LENS * 0.5 / HELD).atan() / zoom).tan();
+        let scope = Scope { eye: Eye { position: vkengine::maths::rotate(orientation, [0.0, 0.0, -HELD - 0.3]), orientation, left: -half, right: half, up: half, down: -half }, zoom };
+        let mut sheet = vkengine::hud::Sheet::default();
+        let ink = [0.0, 0.0, 0.0, 0.95];
+        sheet.lens([0.0, 0.0], LENS, [1.0; 4]);
+        sheet.line([-LENS * 0.5, 0.0], [LENS * 0.5, 0.0], 0.0006, ink);
+        sheet.line([0.0, -LENS * 0.5], [0.0, LENS * 0.5], 0.0006, ink);
+        sheet.ring([0.0, 0.0], LENS + 0.012, 0.008, [0.01, 0.01, 0.01, 1.0]);
+        (scope, sheet.lines)
+    });
+    if let Some((_, lines)) = &scope {
+        args.panel = lines.clone();
+    }
+    let scene = Scene { origin: [x, y, z], eyes: [eye(-1.0), eye(1.0)], light: Light::at(args.time, grid.season()), waves: 0.0, overlay: args.overlay, under_water: args.under_water, clock: args.clock, scope: scope.as_ref().map(|(scope, _)| *scope) };
 
     // The models, in a row across the view 8 m ahead, each on the ground where it stands.
     let ahead = vkengine::maths::rotate(qy, [0.0, 0.0, -1.0]);
@@ -405,9 +428,10 @@ fn main() -> Result<()> {
     }
     // The panel 0.4 m ahead of the eyes and 0.1 m under them, its face to them and leant back as a
     // wrist held up to be read is.
-    let lean = 0.35_f32;
+    // A scope's lens is held straight before them instead, square to their look.
+    let lean = if scope.is_some() { 0.0 } else { 0.35_f32 };
     let held = shared::quat::times(orientation, [(-lean * 0.5).sin(), 0.0, 0.0, (-lean * 0.5).cos()]);
-    let hung = vkengine::maths::rotate(orientation, [0.0, -0.1, -0.4]);
+    let hung = vkengine::maths::rotate(orientation, if scope.is_some() { [0.0, 0.0, -HELD] } else { [0.0, -0.1, -0.4] });
     let panels = [vkengine::hud::Panel { position: [x + f64::from(hung[0]), y + f64::from(hung[1]), z + f64::from(hung[2])], orientation: held, fade: 1.0, lines: &args.panel }];
     // The lamps, a headlight's as the browser's (`entities/presenters/headlights.ts`): warm white,
     // 40 m, dipped a little below the look's level.
@@ -575,14 +599,14 @@ fn main() -> Result<()> {
         frames += 1;
     }
     unsafe { engine.gpu.device.device_wait_idle()? };
-    times.sort_by(|a, b| (a.shadow + a.eyes).total_cmp(&(b.shadow + b.eyes)));
+    times.sort_by(|a, b| a.whole().total_cmp(&b.whole()));
     let (vertices, indices) = engine.arena_used();
     let stats = engine.stats;
     if let Some(median) = times.get(times.len() / 2) {
-        println!("this GPU: shadow map {:.2} ms, eyes {:.2} ms", median.shadow, median.eyes);
+        println!("this GPU: shadow map {:.2} ms, scope {:.2} ms, eyes {:.2} ms", median.shadow, median.scope, median.eyes);
     }
     println!(
-        "{} meshes drawn ({} triangles: ground {}, buildings {}, draped {}, water {}, trees {}), {} particles, {} in the shadow map ({} triangles); the arena holds {:.1} MB of vertices and {:.1} MB of indices",
+        "{} meshes drawn ({} triangles: ground {}, buildings {}, draped {}, water {}, trees {}), {} particles, {} in the shadow map ({} triangles), {} triangles through the scope; the arena holds {:.1} MB of vertices and {:.1} MB of indices",
         stats.draws,
         stats.triangles,
         stats.of[0],
@@ -593,6 +617,7 @@ fn main() -> Result<()> {
         stats.particles,
         stats.casters,
         stats.shadow_triangles,
+        stats.scoped,
         vertices as f32 * 28.0 / 1e6,
         indices as f32 * 4.0 / 1e6
     );

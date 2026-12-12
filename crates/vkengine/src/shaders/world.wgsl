@@ -90,6 +90,8 @@ struct Frame {
     cirrus: vec4<f32>,
     // x: the first row of the clouds' panorama that this frame draws.
     cloud_work: vec4<f32>,
+    // x: 1 when this frame drew what a scope sees into `scope_picture`, 0 when that is stale.
+    scope: vec4<f32>,
 }
 
 // A tree (`Tree` in `engine.rs`).
@@ -236,6 +238,10 @@ struct Streak {
 // The pictures the people are painted from: their clothes' atlas cut into layers, and their skins
 // (`models::Model::pictures`), read through the ground's sampler.
 @group(0) @binding(24) var pictures: texture_2d_array<f32>;
+
+// What the frame's scope saw (`passes::scope_pass`), tone mapped as the eyes' picture is: shown on a
+// lens (`hud::Fill::Scope`), read through the ground's sampler.
+@group(0) @binding(25) var scope_picture: texture_2d<f32>;
 
 // What only the clouds' compute work reads and writes. The cloud map (`clouds::map`), all of it
 // repeating: red is the broad cover, evened out so its values are spread evenly over 0 to 1; green
@@ -2222,6 +2228,9 @@ fn hud_vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u3
 // The paper the map is drawn on where it has no tile (the importer's `LAND`, #e9e5d9), linear.
 const PAPER = vec3<f32>(0.820, 0.789, 0.701);
 
+// A scope's lens with nothing drawn behind it: dark glass, linear.
+const LENS_DARK = vec3<f32>(0.004, 0.006, 0.008);
+
 // How much of a pixel the line covers, from how far it is from the line's edge (negative inside),
 // and what it shows there. Everything is read whatever the line shows, as a pixel's neighbours' rates
 // of change are only known so.
@@ -2254,6 +2263,16 @@ fn hud_fs(in: Penned) -> @location(0) vec4<f32> {
     let ground = textureSampleGrad(map_tiles, ground_sampler, tiles - tile, layer, dpdx(tiles), dpdy(tiles)).rgb;
     let map = select(PAPER, ground, held);
 
+    // A scope's lens: its picture across the disc, the top of it up the panel, darker towards the rim
+    // as a lens is; dark glass when no scope was drawn this frame.
+    let disc = in.local / max(in.shape.z, 1e-6);
+    let through = textureSampleLevel(scope_picture, ground_sampler, disc * vec2(0.5, -0.5) + 0.5, 0.0).rgb;
+    let rim = 1.0 - 0.92 * smoothstep(0.78, 1.0, length(disc));
+    let lens = mix(LENS_DARK, through, frame.scope.x) * rim;
+
+    if in.kind > 3.5 {
+        return vec4(lens * in.colour.rgb, in.colour.a * cover);
+    }
     if in.kind > 2.5 {
         return vec4(map * in.colour.rgb, in.colour.a * cover);
     }

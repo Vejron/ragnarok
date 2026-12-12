@@ -336,6 +336,32 @@ mod tests {
     }
 
     #[test]
+    fn each_scopes_lens_sits_in_the_back_of_the_sight_its_gun_is_modelled_with() {
+        use crate::scope::sight_of;
+        use shared::items::{ITEM_CARL_GUSTAF, ITEM_SNIPER};
+        let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models/player.glb")).expect("the soldier");
+        let model = Model::read(&bytes).unwrap();
+        let (rig, hands, _, _) = soldier();
+        for (item, named) in [(ITEM_SNIPER, "weapon_sniper"), (ITEM_AK5, "weapon_ak5"), (ITEM_CARL_GUSTAF, "weapon_carl_gustaf")] {
+            let mut joints = Vec::new();
+            let gun = hands.place(&rig, item, None, Some(Held { palm: [0.2, 1.2, -0.3], aim: LEVEL }), &mut joints).expect("a gun");
+            let sight = sight_of(item).expect("a scope");
+            let (middle, _) = sight.lens(&gun);
+            let points = moved(&model.figure(|name| name == named).unwrap(), &joints);
+            // The gun points along -z: the sight's tube ends just ahead of the lens, with its wall
+            // all the way round it and no more than a few millimetres outside its glass.
+            let wall: Vec<[f32; 2]> = points.iter().filter(|p| (0.0..0.012).contains(&(middle[2] - p[2]))).map(|p| [p[0] - middle[0], p[1] - middle[1]]).filter(|p| p[0].hypot(p[1]) < sight.radius + 0.006).collect();
+            assert!(wall.len() >= 5, "{named}: {} points of a tube's end at the lens", wall.len());
+            assert!(wall.iter().all(|p| p[0].hypot(p[1]) > sight.radius - 0.001), "{named}: the glass is inside its tube: {wall:?}");
+            for side in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                assert!(wall.iter().any(|p| p[0] * side[0] + p[1] * side[1] > sight.radius * 0.6), "{named}: no wall to {side:?}");
+            }
+            // Nothing of the gun behind the lens is in the way of any of it.
+            assert!(!points.iter().any(|p| p[2] > middle[2] + 0.004 && (p[0] - middle[0]).hypot(p[1] - middle[1]) < sight.radius), "{named}");
+        }
+    }
+
+    #[test]
     fn an_eye_behind_the_sights_looks_down_them_and_one_beside_the_gun_does_not() {
         let gun = Gun { muzzle: [0.0, 1.5, -0.8], along: [0.0, 0.0, -1.0], up: [0.0, 1.0, 0.0] };
         assert!(gun.sighted([0.0, 1.58, 0.0]));

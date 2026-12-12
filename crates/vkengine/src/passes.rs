@@ -87,6 +87,74 @@ pub fn eyes_pass(device: &ash::Device, samples: vk::SampleCountFlags, foveated: 
     Ok(unsafe { device.create_render_pass(&info, None)? })
 }
 
+/// The side of the picture a scope shows, texels: its lens is a few hundred pixels across in an eye
+/// at the most, and a quarter of a megapixel is a fortieth of what the eyes are.
+pub const SCOPE_SIZE: u32 = 512;
+
+/// A scope's pass: what one camera with a narrow view sees of the world, drawn as the eyes' is, in
+/// `samples` a pixel that stay in the tile, and resolved into a picture that is stored and left ready
+/// to be read on the scope's lens in the eyes' pass. Attachments, in order: the multisampled colour,
+/// depth, the picture.
+pub fn scope_pass(device: &ash::Device, samples: vk::SampleCountFlags) -> Result<vk::RenderPass> {
+    let attachments = [
+        vk::AttachmentDescription::default()
+            .format(COLOUR_FORMAT)
+            .samples(samples)
+            .load_op(vk::AttachmentLoadOp::CLEAR)
+            .store_op(vk::AttachmentStoreOp::DONT_CARE)
+            .initial_layout(vk::ImageLayout::UNDEFINED)
+            .final_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL),
+        vk::AttachmentDescription::default()
+            .format(DEPTH_FORMAT)
+            .samples(samples)
+            .load_op(vk::AttachmentLoadOp::CLEAR)
+            .store_op(vk::AttachmentStoreOp::DONT_CARE)
+            .stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
+            .stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
+            .initial_layout(vk::ImageLayout::UNDEFINED)
+            .final_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL),
+        vk::AttachmentDescription::default()
+            .format(COLOUR_FORMAT)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .load_op(vk::AttachmentLoadOp::DONT_CARE)
+            .store_op(vk::AttachmentStoreOp::STORE)
+            .initial_layout(vk::ImageLayout::UNDEFINED)
+            .final_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL),
+    ];
+    let colour = [vk::AttachmentReference { attachment: 0, layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL }];
+    let depth = vk::AttachmentReference { attachment: 1, layout: vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
+    let resolve = [vk::AttachmentReference { attachment: 2, layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL }];
+    let subpasses = [vk::SubpassDescription::default().pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS).color_attachments(&colour).depth_stencil_attachment(&depth).resolve_attachments(&resolve)];
+    let stages = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags::LATE_FRAGMENT_TESTS;
+    let writes = vk::AccessFlags::COLOR_ATTACHMENT_WRITE | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE;
+    let dependencies = [
+        // The last frame's eyes read the picture this pass writes again, and its scope wrote the
+        // same transient attachments.
+        vk::SubpassDependency {
+            src_subpass: vk::SUBPASS_EXTERNAL,
+            dst_subpass: 0,
+            src_stage_mask: stages | vk::PipelineStageFlags::FRAGMENT_SHADER,
+            dst_stage_mask: stages,
+            src_access_mask: writes | vk::AccessFlags::SHADER_READ,
+            dst_access_mask: writes | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_READ,
+            ..Default::default()
+        },
+        vk::SubpassDependency {
+            src_subpass: 0,
+            dst_subpass: vk::SUBPASS_EXTERNAL,
+            src_stage_mask: vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+            dst_stage_mask: vk::PipelineStageFlags::FRAGMENT_SHADER,
+            src_access_mask: vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
+            dst_access_mask: vk::AccessFlags::SHADER_READ,
+            ..Default::default()
+        },
+    ];
+    // One view of the two the shaders can draw: they read the first of each pair the frame gives.
+    let masks = [1u32];
+    let mut multiview = vk::RenderPassMultiviewCreateInfo::default().view_masks(&masks).correlation_masks(&masks);
+    Ok(unsafe { device.create_render_pass(&vk::RenderPassCreateInfo::default().attachments(&attachments).subpasses(&subpasses).dependencies(&dependencies).push_next(&mut multiview), None)? })
+}
+
 /// The shadow map's pass: depth only, seen once from the sun, stored and left ready to be read by the
 /// eyes' pass.
 pub fn shadow_pass(device: &ash::Device) -> Result<vk::RenderPass> {

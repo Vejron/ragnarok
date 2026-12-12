@@ -6,7 +6,8 @@
 //! its edge is worked out in the pixel from that distance. A letter or an icon is a box that shows
 //! its cell of the atlas (`examples/atlas.rs`): a letter of a rounded font kept as how far each texel
 //! is from its edge, drawn sharp at any size, and an icon as its picture. The map is a disc that
-//! shows the world's map round a point, from the tiles `map::Map` keeps in the engine.
+//! shows the world's map round a point, from the tiles `map::Map` keeps in the engine. A lens is a
+//! disc that shows what the frame's scope sees.
 
 use shared::quat::rotate;
 use std::collections::HashMap;
@@ -48,6 +49,9 @@ pub enum Fill {
     /// where in the world one metre to the panel's right lies from it, metres. One metre up the
     /// panel is that turned a quarter, so the map is never seen mirrored.
     Map { centre: [f32; 2], right: [f32; 2] },
+    /// What the frame's scope sees (`engine::Scene::scope`), across a disc: the lens of a gun's scope.
+    /// It is darker towards its rim, as a lens is, and dark glass in a frame with no scope.
+    Scope,
 }
 
 impl Fill {
@@ -58,6 +62,7 @@ impl Fill {
             Fill::Letter(cell) => (1.0, cell),
             Fill::Picture(cell) => (2.0, cell),
             Fill::Map { centre, right } => (3.0, [centre[0], centre[1], right[0], right[1]]),
+            Fill::Scope => (4.0, [0.0; 4]),
         }
     }
 
@@ -67,6 +72,7 @@ impl Fill {
             1 => Fill::Letter(data),
             2 => Fill::Picture(data),
             3 => Fill::Map { centre: [data[0], data[1]], right: [data[2], data[3]] },
+            4 => Fill::Scope,
             _ => Fill::Solid,
         }
     }
@@ -328,6 +334,12 @@ impl Sheet {
         let scale = metres / width;
         let right = [north[1] * scale, -north[0] * scale];
         self.lines.push(Line { from: centre, to: centre, radius: width * 0.5, breadth: 0.0, hollow: 0.0, colour, fill: Fill::Map { centre: world, right } });
+    }
+
+    /// A scope's lens, a disc `width` across about `centre` that shows what the frame's scope sees,
+    /// its top up the panel. Multiplied by `colour`.
+    pub fn lens(&mut self, centre: [f32; 2], width: f32, colour: [f32; 4]) {
+        self.lines.push(Line { from: centre, to: centre, radius: width * 0.5, breadth: 0.0, hollow: 0.0, colour, fill: Fill::Scope });
     }
 }
 

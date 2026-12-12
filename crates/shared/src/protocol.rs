@@ -427,7 +427,8 @@ messages! {
 
     /// Where a player on foot holds their gun in their own hands, as one in a headset does: the muzzle
     /// from the middle of their capsule, centimetres along the world's axes, and the way the barrel
-    /// points, milliradians (`yaw` 0 faces -Z and grows to the left, + `pitch` is up). Sent every tick
+    /// points, tenths of a milliradian (`quant::to_tenth_mrad`; `yaw` 0 faces -Z and grows to the left,
+    /// + `pitch` is up), fine enough that a scope's crosshair and the shot are one line. Sent every tick
     /// while a gun is in hand, newest wins. A shot then leaves that muzzle along that barrel rather than
     /// along the camera's line. A player who stops sending it aims by their look again. With a grenade
     /// in hand it is the hand instead: where it is, the way it moves, and `speed`, how fast, cm/s, which

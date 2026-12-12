@@ -16,7 +16,7 @@ use crate::rig::{self, Affine};
 use crate::particles::{CAPACITY, Pool, Record};
 use crate::ruts::{self, Ruts};
 use crate::streaks::{self, Streaks};
-use crate::passes::{self, Blend, COLOUR_FORMAT, DEPTH_FORMAT, Pipeline, SHADOW_FORMAT};
+use crate::passes::{self, Blend, COLOUR_FORMAT, DEPTH_FORMAT, Pipeline, SCOPE_SIZE, SHADOW_FORMAT};
 use anyhow::{Context, Result, bail, ensure};
 use ash::vk;
 
@@ -44,6 +44,11 @@ const STRUNG: usize = 12;
 const PANES: usize = 13;
 /// The rocks an eye sees: drawn as the trees are, but shaded by what stands over them.
 const ROCKS: usize = 14;
+/// Where the lists of what a scope sees start (`Scene::scope`): each of the lists an eye sees has
+/// one for the scope too, this many after it.
+const SCOPED: usize = LISTS;
+/// The lists of indirect commands a frame has room for: the eyes' and the shadow map's, and the scope's.
+const EVERY: usize = LISTS * 2;
 /// The bodies a frame draws at most.
 pub const MAX_BODIES: usize = 1024;
 /// The parts of figures (an outfit, a weapon in hand) a frame draws at most.
@@ -69,6 +74,9 @@ const MAX_TREES: u32 = 1 << 17;
 /// by its own. A near tree is a thousand triangles and many layers of leaves, and a whole grove of
 /// them cost 1.6 ms.
 const TREE_LEVELS: [f32; 2] = [30.0, 120.0];
+/// How far from a point six tenths of this over its foot the whole of any tree is, metres: what a
+/// scope's view is tested against, a tree at a time.
+const TREE_REACH: f32 = 14.0;
 /// Bytes of a `VkDrawIndexedIndirectCommand`.
 const COMMAND: usize = 20;
 /// The shadow map's side, texels.
@@ -81,8 +89,8 @@ const SHADOW_RADIUS: f32 = 50.0;
 const SHADOW_DEPTH: f32 = 400.0;
 /// The tiles whose ground can be held at once, each a layer of one texture.
 pub const GROUND_LAYERS: u32 = 128;
-/// Timestamps a frame writes: before the shadow map, between it and the eyes, and after.
-const STAMPS: u32 = 3;
+/// Timestamps a frame writes: before the shadow map, after it, after the scope's pass and after the eyes'.
+const STAMPS: u32 = 4;
 
 /// The SPIR-V of `src/shaders/world.wgsl`'s entry point `$name`, compiled by the build script.
 macro_rules! shader {
@@ -487,6 +495,18 @@ pub struct Scene {
     /// How far into the server's clock the frame is, seconds: where the wind has carried the clouds
     /// by then, and how far their shapes have boiled, the same for every player.
     pub clock: f64,
+    /// The scope looked through, if one is: what it sees is drawn into a picture of its own before
+    /// the eyes' pass, which a lens (`hud::Fill::Scope`) shows.
+    pub scope: Option<Scope>,
+}
+
+/// A gun's scope looked through: the camera it sees the world by, at its far end and looking along
+/// it with its narrow field of view, and how many times larger than the bare eye it shows things. Far
+/// things are drawn in it as finely as the bare eye would see them `zoom` times nearer.
+#[derive(Clone, Copy, Debug)]
+pub struct Scope {
+    pub eye: Eye,
+    pub zoom: f32,
 }
 
 /// What is laid over both eyes' views, after everything else: what the player is told of their own
@@ -577,6 +597,32 @@ struct FrameUniform {
     cloud_light: [f32; 4],
     cirrus: [f32; 4],
     cloud_work: [f32; 4],
+    scope: [f32; 4],
+}
+
+impl FrameUniform {
+    /// Has view `view` of the frame seen by `eye`, whose picture is `height` pixels high.
+    fn look(&mut self, view: usize, eye: &Eye, height: u32) {
+        let projection = maths::projection(eye.left, eye.right, eye.up, eye.down);
+        self.view_proj[view] = maths::mul(&projection, &maths::view(eye.orientation, eye.position));
+        let turned = |v: [f32; 3]| {
+            let [x, y, z] = maths::rotate(eye.orientation, v);
+            [x, y, z, 0.0]
+        };
+        self.sky_x[view] = turned([(eye.right - eye.left) * 0.5, 0.0, 0.0]);
+        self.sky_y[view] = turned([0.0, (eye.up - eye.down) * 0.5, 0.0]);
+        self.sky_z[view] = turned([(eye.right + eye.left) * 0.5, (eye.up + eye.down) * 0.5, -1.0]);
+        // The fourth is how many pixels high the eye's picture is: a wire is kept a pixel wide.
+        self.eye[view] = [eye.position[0], eye.position[1], eye.position[2], height as f32];
+    }
+}
+
+/// What a scope sees by, for culling: the planes of its view, where its camera is, metres about the
+/// frame's origin, and how many times it magnifies.
+struct Glass {
+    planes: [[f32; 4]; 5],
+    eye: [f32; 3],
+    zoom: f32,
 }
 
 /// Which of the world's map tiles the engine holds (`map::Map`): where the map's tiles are measured
@@ -625,12 +671,16 @@ struct FrameSlot {
     fence: vk::Fence,
     set: vk::DescriptorSet,
     uniform: Buffer,
+    /// What the scope's pass reads in place of them: the same frame seen by the scope's camera.
+    scope_set: vk::DescriptorSet,
+    scope_uniform: Buffer,
     /// Each draw's place (`draws` in `world.wgsl`).
     draws: Buffer,
     /// The lists of indirect commands, `MAX_DRAWS` each.
     indirect: Buffer,
     /// The trees this frame draws, as their places in the trees' buffer (`order` in `world.wgsl`): a
-    /// draw's instances are a stretch of it. Those the eyes see, then those that cast shadows.
+    /// draw's instances are a stretch of it. Those the eyes see, then those a scope sees, then those
+    /// that cast shadows.
     order: Buffer,
     /// The bodies this frame draws (`bodies` in `world.wgsl`), four rows of four floats each: where its
     /// shape's origin is about the frame's, how it is turned, its finish and its scars. Those the eyes see, a stretch a
@@ -672,11 +722,88 @@ impl Target {
     }
 }
 
-/// How long the GPU spent on a frame's two passes, milliseconds.
+/// How long the GPU spent on a frame's passes, milliseconds: the scope's is next to nothing in a
+/// frame with no scope.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Times {
     pub shadow: f32,
+    pub scope: f32,
     pub eyes: f32,
+}
+
+impl Times {
+    /// All of the frame.
+    pub fn whole(&self) -> f32 {
+        self.shadow + self.scope + self.eyes
+    }
+}
+
+/// The pipelines that draw the world into one pass: the eyes', and a scope's.
+struct Looks {
+    terrain: vk::Pipeline,
+    buildings: vk::Pipeline,
+    ribbons: vk::Pipeline,
+    strung: vk::Pipeline,
+    water: vk::Pipeline,
+    glass: vk::Pipeline,
+    sky: vk::Pipeline,
+    ruts: vk::Pipeline,
+    trees: vk::Pipeline,
+    rocks: vk::Pipeline,
+    streaks: vk::Pipeline,
+    particles: vk::Pipeline,
+    bodies: vk::Pipeline,
+    /// The bodies seen through (`Finish::clear`), with the same shaders laid over what is behind.
+    panes: vk::Pipeline,
+    figures: vk::Pipeline,
+}
+
+impl Looks {
+    /// Makes them for `pass`, which draws `samples` a pixel.
+    fn new(d: &ash::Device, pass: vk::RenderPass, layout: vk::PipelineLayout, samples: vk::SampleCountFlags) -> Result<Self> {
+        let lit = |vertex, fragment| Pipeline { pass, layout, vertex, fragment: Some(fragment), samples, meshes: true, skinned: false, extra: false, cull: vk::CullModeFlags::BACK, depth_write: true, depth_compare: vk::CompareOp::GREATER, bias: None, blend: Blend::Solid };
+        Ok(Self {
+            terrain: lit(shader!("terrain_vs"), shader!("terrain_fs")).make(d)?,
+            buildings: Pipeline { extra: true, ..lit(shader!("wall_vs"), shader!("wall_fs")) }.make(d)?,
+            // A ribbon's worn edge is laid over by its alpha, not discarded, so the GPU tests its depth
+            // before shading it. It still writes its depth, which keeps the layers in their order by height.
+            ribbons: Pipeline { extra: true, blend: Blend::Over, ..lit(shader!("ribbon_vs"), shader!("ribbon_fs")) }.make(d)?,
+            glass: Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("glass_vs"), shader!("glass_fs")) }.make(d)?,
+            strung: Pipeline { extra: true, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("strung_vs"), shader!("strung_fs")) }.make(d)?,
+            // Water is seen from either side, and hides nothing: it is laid over what was drawn.
+            water: Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("water_vs"), shader!("water_fs")) }.make(d)?,
+            // The sky is drawn at the far end of depth, where nothing was drawn before it.
+            sky: Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, depth_compare: vk::CompareOp::GREATER_OR_EQUAL, ..lit(shader!("sky_vs"), shader!("sky_fs")) }.make(d)?,
+            // The ruts make their own corners and lie on the ground, which hides them from below
+            // and from behind, and hide nothing themselves.
+            ruts: Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("rut_vs"), shader!("rut_fs")) }.make(d)?,
+            trees: lit(shader!("tree_vs"), shader!("tree_fs")).make(d)?,
+            // A rock is placed as a tree is, and takes shadows as a building does.
+            rocks: lit(shader!("tree_vs"), shader!("building_fs")).make(d)?,
+            // A tracer makes its own corners, faces the eye and adds its light.
+            streaks: Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("streak_vs"), shader!("streak_fs")) }.make(d)?,
+            // The particles make their own corners, face the eye whichever side that is, and hide nothing.
+            particles: Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("particle_vs"), shader!("particle_fs")) }.make(d)?,
+            bodies: lit(shader!("body_vs"), shader!("hull_fs")).make(d)?,
+            // Panes are seen from either side, through the vehicle, and hide nothing.
+            panes: Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("body_vs"), shader!("hull_fs")) }.make(d)?,
+            figures: Pipeline { skinned: true, ..lit(shader!("figure_vs"), shader!("figure_fs")) }.make(d)?,
+        })
+    }
+
+    /// Every one of them, to be destroyed.
+    fn all(&self) -> [vk::Pipeline; 15] {
+        [self.terrain, self.buildings, self.ribbons, self.strung, self.water, self.glass, self.sky, self.ruts, self.trees, self.rocks, self.streaks, self.particles, self.bodies, self.panes, self.figures]
+    }
+}
+
+/// What a scope's pass is drawn into: the picture a lens shows, the attachments that stay in the
+/// tile, and their framebuffer.
+struct Lens {
+    picture: Image,
+    colour: Image,
+    depth: Image,
+    frame: vk::Framebuffer,
 }
 
 /// What the last frame recorded drew.
@@ -697,6 +824,8 @@ pub struct Stats {
     pub figures: u32,
     /// The particles drawn.
     pub particles: u32,
+    /// Triangles sent to the scope's pass, nought in a frame with no scope.
+    pub scoped: u32,
     /// The lines of panels drawn.
     pub marks: u32,
     /// The quads of tyre marks drawn.
@@ -711,41 +840,30 @@ pub struct Engine {
     config: Config,
     pub eyes_pass: vk::RenderPass,
     shadow_pass: vk::RenderPass,
+    scope_pass: vk::RenderPass,
     set_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     pool: vk::DescriptorPool,
-    terrain: vk::Pipeline,
-    buildings: vk::Pipeline,
-    ribbons: vk::Pipeline,
-    strung: vk::Pipeline,
-    water: vk::Pipeline,
-    glass: vk::Pipeline,
-    sky: vk::Pipeline,
+    /// What draws the world for the eyes, and for a scope.
+    looks: Looks,
+    scope_looks: Looks,
+    lens: Lens,
     overlay: vk::Pipeline,
     hud: vk::Pipeline,
     /// The marks the frame being made draws, kept between frames.
     hud_marks: Vec<Mark>,
-    rut_pipeline: vk::Pipeline,
     /// The marks tyres and tracks leave on the ground: mark them here, and tell it how time passes.
     pub ruts: Ruts,
     /// The quads of them the frame being made draws, kept between frames.
     rut_records: Vec<ruts::Record>,
-    streak_pipeline: vk::Pipeline,
     /// The light behind the rounds in the air: add each one's every frame.
     pub streaks: Streaks,
     /// Those the frame being made draws, kept between frames.
     streak_records: Vec<streaks::Record>,
     caster: vk::Pipeline,
-    trees: vk::Pipeline,
-    rocks: vk::Pipeline,
     tree_caster: vk::Pipeline,
-    bodies: vk::Pipeline,
-    /// The bodies seen through (`Finish::clear`), with the same shaders laid over what is behind.
-    panes: vk::Pipeline,
     body_caster: vk::Pipeline,
-    figures: vk::Pipeline,
     figure_caster: vk::Pipeline,
-    particle_pipeline: vk::Pipeline,
     /// Every particle's record (`particles` in `world.wgsl`), written once when it is born.
     particle_buffer: Buffer,
     /// The particles: spawn them here, and tell it how time passes. The frame draws them.
@@ -837,6 +955,7 @@ impl Engine {
             let d = &gpu.device;
             let eyes_pass = passes::eyes_pass(d, config.samples, config.foveated)?;
             let shadow_pass = passes::shadow_pass(d)?;
+            let scope_pass = passes::scope_pass(d, passes::SAMPLES)?;
 
             // The clouds' compute work reads the frame's set too.
             let stages = vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT | vk::ShaderStageFlags::COMPUTE;
@@ -868,37 +987,19 @@ impl Engine {
                     binding(22, vk::DescriptorType::STORAGE_BUFFER),
                     binding(23, vk::DescriptorType::STORAGE_BUFFER),
                     binding(24, vk::DescriptorType::SAMPLED_IMAGE),
+                    binding(25, vk::DescriptorType::SAMPLED_IMAGE),
                 ]),
                 None,
             )?;
             let layout = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]), None)?;
             let lit = |vertex, fragment| Pipeline { pass: eyes_pass, layout, vertex, fragment: Some(fragment), samples: config.samples, meshes: true, skinned: false, extra: false, cull: vk::CullModeFlags::BACK, depth_write: true, depth_compare: vk::CompareOp::GREATER, bias: None, blend: Blend::Solid };
-            let terrain = lit(shader!("terrain_vs"), shader!("terrain_fs")).make(d)?;
-            let buildings = Pipeline { extra: true, ..lit(shader!("wall_vs"), shader!("wall_fs")) }.make(d)?;
-            // A ribbon's worn edge is laid over by its alpha, not discarded, so the GPU tests its depth
-            // before shading it. It still writes its depth, which keeps the layers in their order by height.
-            let ribbons = Pipeline { extra: true, blend: Blend::Over, ..lit(shader!("ribbon_vs"), shader!("ribbon_fs")) }.make(d)?;
-            let glass = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("glass_vs"), shader!("glass_fs")) }.make(d)?;
-            let strung = Pipeline { extra: true, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("strung_vs"), shader!("strung_fs")) }.make(d)?;
-            // Water is seen from either side, and hides nothing: it is laid over what was drawn.
-            let water = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("water_vs"), shader!("water_fs")) }.make(d)?;
-            // The sky is drawn at the far end of depth, where nothing was drawn before it.
-            let sky = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, depth_compare: vk::CompareOp::GREATER_OR_EQUAL, ..lit(shader!("sky_vs"), shader!("sky_fs")) }.make(d)?;
+            let looks = Looks::new(d, eyes_pass, layout, config.samples)?;
+            let scope_looks = Looks::new(d, scope_pass, layout, passes::SAMPLES)?;
             // The overlay is laid over everything, whatever is in the depth.
             let overlay = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, depth_compare: vk::CompareOp::ALWAYS, blend: Blend::Over, ..lit(shader!("overlay_vs"), shader!("overlay_fs")) }.make(d)?;
             // The panels' lines make their own corners and are hidden by what is in front of them,
             // but hide nothing: they are drawn last but for the overlay, in the order they are given.
             let hud = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("hud_vs"), shader!("hud_fs")) }.make(d)?;
-            // The ruts make their own corners and lie on the ground, which hides them from below
-            // and from behind, and hide nothing themselves.
-            let ruts = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("rut_vs"), shader!("rut_fs")) }.make(d)?;
-            let trees = lit(shader!("tree_vs"), shader!("tree_fs")).make(d)?;
-            // A rock is placed as a tree is, and takes shadows as a building does.
-            let rocks = lit(shader!("tree_vs"), shader!("building_fs")).make(d)?;
-            // The particles make their own corners, face the eye whichever side that is, and hide nothing.
-            // A tracer makes its own corners, faces the eye and adds its light.
-            let streak_pipeline = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("streak_vs"), shader!("streak_fs")) }.make(d)?;
-            let particles = Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("particle_vs"), shader!("particle_fs")) }.make(d)?;
             let particle_buffer = gpu.buffer((CAPACITY * size_of::<Record>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
             let casting = Pipeline {
                 pass: shadow_pass,
@@ -916,11 +1017,7 @@ impl Engine {
                 blend: Blend::Solid,
             };
             let caster = casting.make(d)?;
-            let bodies = lit(shader!("body_vs"), shader!("hull_fs")).make(d)?;
-            // Panes are seen from either side, through the vehicle, and hide nothing.
-            let panes = Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("body_vs"), shader!("hull_fs")) }.make(d)?;
             let body_caster = Pipeline { vertex: shader!("body_shadow_vs"), ..casting }.make(d)?;
-            let figures = Pipeline { skinned: true, ..lit(shader!("figure_vs"), shader!("figure_fs")) }.make(d)?;
             let figure_caster = Pipeline { vertex: shader!("figure_shadow_vs"), skinned: true, ..casting }.make(d)?;
             let figure_vertices = gpu.buffer((FIGURE_VERTICES * size_of::<FigureVertex>()) as u64, vk::BufferUsageFlags::VERTEX_BUFFER)?;
             let figure_indices = gpu.buffer((FIGURE_INDICES * 4) as u64, vk::BufferUsageFlags::INDEX_BUFFER)?;
@@ -1050,6 +1147,28 @@ impl Engine {
                 None,
             )?;
 
+            // A scope's picture, and the colour and depth it is drawn in, which stay in the tile.
+            let lens_image = |format: vk::Format, samples: vk::SampleCountFlags, usage: vk::ImageUsageFlags, aspect: vk::ImageAspectFlags| {
+                gpu.image(
+                    &vk::ImageCreateInfo::default()
+                        .image_type(vk::ImageType::TYPE_2D)
+                        .format(format)
+                        .extent(vk::Extent3D { width: SCOPE_SIZE, height: SCOPE_SIZE, depth: 1 })
+                        .mip_levels(1)
+                        .array_layers(1)
+                        .samples(samples)
+                        .usage(usage),
+                    usage.contains(vk::ImageUsageFlags::TRANSIENT_ATTACHMENT),
+                    vk::ImageViewType::TYPE_2D,
+                    aspect,
+                )
+            };
+            let lens_picture = lens_image(COLOUR_FORMAT, vk::SampleCountFlags::TYPE_1, vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED, vk::ImageAspectFlags::COLOR)?;
+            let lens_colour = lens_image(COLOUR_FORMAT, passes::SAMPLES, vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT, vk::ImageAspectFlags::COLOR)?;
+            let lens_depth = lens_image(DEPTH_FORMAT, passes::SAMPLES, vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT, vk::ImageAspectFlags::DEPTH)?;
+            let lens_frame = d.create_framebuffer(&vk::FramebufferCreateInfo::default().render_pass(scope_pass).attachments(&[lens_colour.view, lens_depth.view, lens_picture.view]).width(SCOPE_SIZE).height(SCOPE_SIZE).layers(1), None)?;
+            let lens = Lens { picture: lens_picture, colour: lens_colour, depth: lens_depth, frame: lens_frame };
+
             // The baked day's skies, one behind the other in a volume, so a read between two steps of the
             // day blends them. Along the day it wraps: midnight follows the last step.
             let day = gpu.image(
@@ -1079,12 +1198,13 @@ impl Engine {
 
             let n = IN_FLIGHT as u32;
             let pool = d.create_descriptor_pool(
-                // A set a frame in flight, and the one the clouds' compute work has to itself.
-                &vk::DescriptorPoolCreateInfo::default().max_sets(n + 1).pool_sizes(&[
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 11 * n },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 9 * n + 1 },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 4 * n },
+                // Two sets a frame in flight, the eyes' and the scope's, and the one the clouds' compute
+                // work has to itself.
+                &vk::DescriptorPoolCreateInfo::default().max_sets(2 * n + 1).pool_sizes(&[
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: 2 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 11 * 2 * n },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 10 * 2 * n + 1 },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 4 * 2 * n },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_IMAGE, descriptor_count: 5 },
                 ]),
                 None,
@@ -1096,15 +1216,17 @@ impl Engine {
             )?;
             let buffers = d.allocate_command_buffers(&vk::CommandBufferAllocateInfo::default().command_pool(commands).command_buffer_count(n))?;
             let sets = d.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout; IN_FLIGHT]))?;
+            let scope_sets = d.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout; IN_FLIGHT]))?;
             let queries = d.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::TIMESTAMP).query_count(STAMPS * n), None)?;
 
             let mut frames = Vec::new();
-            for (command, set) in buffers.into_iter().zip(sets) {
+            for ((command, set), scope_set) in buffers.into_iter().zip(sets).zip(scope_sets) {
                 let uniform = gpu.buffer(size_of::<FrameUniform>() as u64, vk::BufferUsageFlags::UNIFORM_BUFFER)?;
+                let scope_uniform = gpu.buffer(size_of::<FrameUniform>() as u64, vk::BufferUsageFlags::UNIFORM_BUFFER)?;
                 let draws = gpu.buffer((MAX_DRAWS * 16) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
-                let indirect = gpu.buffer((LISTS * MAX_DRAWS * COMMAND) as u64, vk::BufferUsageFlags::INDIRECT_BUFFER)?;
-                let order = gpu.buffer(u64::from(MAX_TREES) * 2 * 4, vk::BufferUsageFlags::STORAGE_BUFFER)?;
-                let placed = gpu.buffer(((MAX_BODIES + MAX_PARTS) * 2 * 64) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let indirect = gpu.buffer((EVERY * MAX_DRAWS * COMMAND) as u64, vk::BufferUsageFlags::INDIRECT_BUFFER)?;
+                let order = gpu.buffer(u64::from(MAX_TREES) * 3 * 4, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+                let placed = gpu.buffer(((MAX_BODIES + MAX_PARTS) * 3 * 64) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let joints = gpu.buffer((MAX_JOINTS * size_of::<Affine>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let puffs = gpu.buffer((CAPACITY * 4) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
                 let scars = gpu.buffer((MAX_SCARS * size_of::<Scar>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
@@ -1114,10 +1236,13 @@ impl Engine {
                 let whole = |buffer: &Buffer| [vk::DescriptorBufferInfo { buffer: buffer.buffer, offset: 0, range: vk::WHOLE_SIZE }];
                 let image = |view: vk::ImageView, layout: vk::ImageLayout| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: layout }];
                 let sampler = |sampler: vk::Sampler| [vk::DescriptorImageInfo { sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
+                // The scope's set is the eyes' but for whose view the frame is seen by, and for the
+                // scope's own picture, which the pass that draws it must not hold: no lens is drawn in it.
+                for (set, uniform, lens) in [(set, &uniform, lens.picture.view), (scope_set, &scope_uniform, atlas.view)] {
                 let write = |binding: u32, ty: vk::DescriptorType| vk::WriteDescriptorSet::default().dst_set(set).dst_binding(binding).descriptor_type(ty);
                 d.update_descriptor_sets(
                     &[
-                        write(0, vk::DescriptorType::UNIFORM_BUFFER).buffer_info(&whole(&uniform)),
+                        write(0, vk::DescriptorType::UNIFORM_BUFFER).buffer_info(&whole(uniform)),
                         write(1, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&draws)),
                         write(2, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(ground.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
                         write(3, vk::DescriptorType::SAMPLER).image_info(&sampler(ground_sampler)),
@@ -1142,11 +1267,13 @@ impl Engine {
                         write(22, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&ruts)),
                         write(23, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&whole(&streaks)),
                         write(24, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(pictures.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
+                        write(25, vk::DescriptorType::SAMPLED_IMAGE).image_info(&image(lens, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)),
                     ],
                     &[],
                 );
+                }
                 let fence = d.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)?;
-                frames.push(FrameSlot { command, fence, set, uniform, draws, indirect, order, bodies: placed, joints, puffs, scars, marks, ruts, streaks, timed: false, spent: Vec::new() });
+                frames.push(FrameSlot { command, fence, set, uniform, scope_set, scope_uniform, draws, indirect, order, bodies: placed, joints, puffs, scars, marks, ruts, streaks, timed: false, spent: Vec::new() });
             }
 
             Ok(Self {
@@ -1154,37 +1281,26 @@ impl Engine {
                 config,
                 eyes_pass,
                 shadow_pass,
+                scope_pass,
                 set_layout,
                 layout,
                 pool,
-                terrain,
-                buildings,
-                ribbons,
-                water,
-                glass,
-                strung,
-                sky,
+                looks,
+                scope_looks,
+                lens,
                 overlay,
                 hud,
                 hud_marks: Vec::new(),
-                rut_pipeline: ruts,
                 ruts: Ruts::default(),
                 rut_records: Vec::new(),
-                streak_pipeline,
                 streaks: Streaks::default(),
                 streak_records: Vec::new(),
                 caster,
-                trees,
-                rocks,
                 tree_caster,
-                bodies,
-                panes,
                 body_caster,
-                particle_pipeline: particles,
                 particle_buffer,
                 particles: Pool::default(),
                 particle_order: Vec::new(),
-                figures,
                 figure_caster,
                 figure_shapes: Vec::new(),
                 figure_vertices,
@@ -1558,7 +1674,7 @@ impl Engine {
                 return Ok(None);
             }
             let ms = |a: u64, b: u64| b.wrapping_sub(a) as f32 * self.gpu.timestamp_period * 1e-6;
-            Ok(Some(Times { shadow: ms(stamps[0], stamps[1]), eyes: ms(stamps[1], stamps[2]) }))
+            Ok(Some(Times { shadow: ms(stamps[0], stamps[1]), scope: ms(stamps[1], stamps[2]), eyes: ms(stamps[2], stamps[3]) }))
         }
     }
 
@@ -1571,7 +1687,15 @@ impl Engine {
         let framebuffer = *target.framebuffers.get(image).context("no such image in the target")?;
         self.towards = scene.light.towards;
         let (uniform, shadow) = self.uniform(scene, moving, target.extent.height);
-        let counts = self.cull(scene, moving, &uniform, &shadow);
+        // The same frame as the scope's camera sees it.
+        let scoped = scene.scope.map(|scope| {
+            let mut seen = uniform;
+            for view in 0..2 {
+                seen.look(view, &scope.eye, SCOPE_SIZE);
+            }
+            (seen, scope)
+        });
+        let counts = self.cull(scene, moving, &uniform, &shadow, scoped.as_ref().map(|(seen, scope)| Glass { planes: maths::planes(&seen.view_proj[0]), eye: scope.eye.position, zoom: scope.zoom.max(1.0) }));
         // The particles: the records born since the last frame, and this frame's own list of whom to draw.
         let head: [f64; 3] = std::array::from_fn(|k| scene.origin[k] + f64::from(scene.eyes[0].position[k] + scene.eyes[1].position[k]) * 0.5);
         self.particles.order(head, &mut self.particle_order);
@@ -1610,6 +1734,9 @@ impl Engine {
         let command = slot.command;
         unsafe {
             slot.uniform.mapped.cast::<FrameUniform>().write(uniform);
+            if let Some((seen, _)) = &scoped {
+                slot.scope_uniform.mapped.cast::<FrameUniform>().write(*seen);
+            }
             d.begin_command_buffer(command, &vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT))?;
             d.cmd_reset_query_pool(command, self.queries, first, STAMPS);
             d.cmd_write_timestamp(command, vk::PipelineStageFlags::TOP_OF_PIPE, self.queries, first);
@@ -1636,7 +1763,7 @@ impl Engine {
             if !self.images_ready {
                 self.clouds.start(d, command);
                 let fresh = |image: vk::Image, count: u32| moved(image, layers(0, count), vk::ImageLayout::UNDEFINED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
-                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, reads, vk::DependencyFlags::empty(), &[], &[], &[fresh(self.ground.image, GROUND_LAYERS), fresh(self.map_tiles.image, map::LAYERS), fresh(self.pictures.image, PICTURE_LAYERS), fresh(self.atlas.image, 1), fresh(self.horizon.image, 1)]);
+                d.cmd_pipeline_barrier(command, vk::PipelineStageFlags::TOP_OF_PIPE, reads, vk::DependencyFlags::empty(), &[], &[], &[fresh(self.ground.image, GROUND_LAYERS), fresh(self.map_tiles.image, map::LAYERS), fresh(self.pictures.image, PICTURE_LAYERS), fresh(self.atlas.image, 1), fresh(self.horizon.image, 1), fresh(self.lens.picture.image, 1)]);
                 self.images_ready = true;
             }
             if let Some(staging) = self.day_staging.take() {
@@ -1702,20 +1829,60 @@ impl Engine {
             let list = |index: usize| (index * MAX_DRAWS * COMMAND) as u64;
             let viewport = |width: u32, height: u32| [vk::Viewport { x: 0.0, y: 0.0, width: width as f32, height: height as f32, min_depth: 0.0, max_depth: 1.0 }];
             // Bound again in each pass: a pass with multiview starts with nothing bound.
-            let bind = || {
-                d.cmd_bind_descriptor_sets(command, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[slot.set], &[]);
+            let bind = |set: vk::DescriptorSet| {
+                d.cmd_bind_descriptor_sets(command, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[set], &[]);
                 d.cmd_bind_vertex_buffers(command, 0, &[self.arena.vertices.buffer], &[0]);
                 d.cmd_bind_index_buffer(command, self.arena.indices.buffer, 0, vk::IndexType::UINT32);
             };
 
             // The figures of list `which`, from their own buffers.
-            let figures = |which: usize, pipeline: vk::Pipeline| {
+            let figures = |which: usize, pipeline: vk::Pipeline, set: vk::DescriptorSet| {
                 if counts[which] > 0 {
-                    d.cmd_bind_descriptor_sets(command, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[slot.set], &[]);
+                    d.cmd_bind_descriptor_sets(command, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[set], &[]);
                     d.cmd_bind_vertex_buffers(command, 0, &[self.figure_vertices.buffer], &[0]);
                     d.cmd_bind_index_buffer(command, self.figure_indices.buffer, 0, vk::IndexType::UINT32);
                     d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
                     d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
+                }
+            };
+
+            // The world as one pass sees it: by `looks`, from the lists that start at `base` (the
+            // eyes' at 0, a scope's at `SCOPED`), as the frame in `set` gives the view.
+            let world = |looks: &Looks, base: usize, set: vk::DescriptorSet| {
+                // The figures first of all, from their own buffers: they are near, and small.
+                figures(base + FIGURES, looks.figures, set);
+                bind(set);
+                // The buildings first: they hide the ground behind them. The water last, over the sky too:
+                // it is seen through.
+                let lists = [(BODIES, looks.bodies), (BUILDINGS, looks.buildings), (TREES, looks.trees), (ROCKS, looks.rocks), (TERRAIN, looks.terrain), (RIBBONS, looks.ribbons)];
+                for (which, pipeline) in lists {
+                    if counts[base + which] > 0 {
+                        d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
+                        d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(base + which), counts[base + which], stride);
+                    }
+                }
+                // The marks on the ground, over it and its roads, each two triangles it makes itself.
+                if ruts > 0 {
+                    d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, looks.ruts);
+                    d.cmd_draw(command, 6, ruts, 0, 0);
+                }
+                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, looks.sky);
+                d.cmd_draw(command, 3, 1, 0, 0);
+                for (which, pipeline) in [(WATER, looks.water), (GLASS, looks.glass), (PANES, looks.panes), (STRUNG, looks.strung)] {
+                    if counts[base + which] > 0 {
+                        d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
+                        d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(base + which), counts[base + which], stride);
+                    }
+                }
+                // The particles over everything, each a fan of six triangles it makes itself.
+                if puffs > 0 {
+                    d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, looks.particles);
+                    d.cmd_draw(command, 18, puffs, 0, 0);
+                }
+                // The tracers' light over the smoke, each two triangles it makes itself.
+                if streaks > 0 {
+                    d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, looks.streaks);
+                    d.cmd_draw(command, 6, streaks, 0, 0);
                 }
             };
 
@@ -1725,20 +1892,31 @@ impl Engine {
             d.cmd_begin_render_pass(command, &vk::RenderPassBeginInfo::default().render_pass(self.shadow_pass).framebuffer(self.shadow_frame).render_area(area).clear_values(&clear), vk::SubpassContents::INLINE);
             d.cmd_set_viewport(command, 0, &viewport(SHADOW_SIZE, SHADOW_SIZE));
             d.cmd_set_scissor(command, 0, &[area]);
-            bind();
+            bind(slot.set);
             for (which, pipeline) in [(CASTERS, self.caster), (TREE_CASTERS, self.tree_caster), (BODY_CASTERS, self.body_caster)] {
                 if counts[which] > 0 {
                     d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
                     d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
                 }
             }
-            figures(FIGURE_CASTERS, self.figure_caster);
+            figures(FIGURE_CASTERS, self.figure_caster, slot.set);
             d.cmd_end_render_pass(command);
             d.cmd_write_timestamp(command, vk::PipelineStageFlags::BOTTOM_OF_PIPE, self.queries, first + 1);
 
+            // What the scope sees, into its picture, which the lens in the eyes' pass then shows.
+            let clear = [vk::ClearValue { color: vk::ClearColorValue { float32: [0.0, 0.0, 0.0, 1.0] } }, vk::ClearValue { depth_stencil: vk::ClearDepthStencilValue { depth: 0.0, stencil: 0 } }];
+            if scoped.is_some() {
+                let area = vk::Rect2D { offset: vk::Offset2D::default(), extent: vk::Extent2D { width: SCOPE_SIZE, height: SCOPE_SIZE } };
+                d.cmd_begin_render_pass(command, &vk::RenderPassBeginInfo::default().render_pass(self.scope_pass).framebuffer(self.lens.frame).render_area(area).clear_values(&clear), vk::SubpassContents::INLINE);
+                d.cmd_set_viewport(command, 0, &viewport(SCOPE_SIZE, SCOPE_SIZE));
+                d.cmd_set_scissor(command, 0, &[area]);
+                world(&self.scope_looks, SCOPED, slot.scope_set);
+                d.cmd_end_render_pass(command);
+            }
+            d.cmd_write_timestamp(command, vk::PipelineStageFlags::BOTTOM_OF_PIPE, self.queries, first + 2);
+
             // Both eyes. The colour's clear is never seen: the sky covers what nothing else does.
             let area = vk::Rect2D { offset: vk::Offset2D::default(), extent: target.extent };
-            let clear = [vk::ClearValue { color: vk::ClearColorValue { float32: [0.0, 0.0, 0.0, 1.0] } }, vk::ClearValue { depth_stencil: vk::ClearDepthStencilValue { depth: 0.0, stencil: 0 } }];
             // Each eye's own part of the image, where they share a field of view.
             let view_areas = self.view_areas.unwrap_or([area; 2]);
             let mut per_view = vk::MultiviewPerViewRenderAreasRenderPassBeginInfoQCOM::default().per_view_render_areas(&view_areas);
@@ -1749,41 +1927,7 @@ impl Engine {
             d.cmd_begin_render_pass(command, &begin, vk::SubpassContents::INLINE);
             d.cmd_set_viewport(command, 0, &viewport(target.extent.width, target.extent.height));
             d.cmd_set_scissor(command, 0, &[area]);
-            // The figures first of all, from their own buffers: they are near, and small.
-            figures(FIGURES, self.figures);
-            bind();
-            // The buildings first: they hide the ground behind them. The water last, over the sky too:
-            // it is seen through.
-            let lists = [(BODIES, self.bodies), (BUILDINGS, self.buildings), (TREES, self.trees), (ROCKS, self.rocks), (TERRAIN, self.terrain), (RIBBONS, self.ribbons)];
-            for (which, pipeline) in lists {
-                if counts[which] > 0 {
-                    d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
-                    d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
-                }
-            }
-            // The marks on the ground, over it and its roads, each two triangles it makes itself.
-            if ruts > 0 {
-                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.rut_pipeline);
-                d.cmd_draw(command, 6, ruts, 0, 0);
-            }
-            d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.sky);
-            d.cmd_draw(command, 3, 1, 0, 0);
-            for (which, pipeline) in [(WATER, self.water), (GLASS, self.glass), (PANES, self.panes), (STRUNG, self.strung)] {
-                if counts[which] > 0 {
-                    d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
-                    d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(which), counts[which], stride);
-                }
-            }
-            // The particles over everything, each a fan of six triangles it makes itself.
-            if puffs > 0 {
-                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.particle_pipeline);
-                d.cmd_draw(command, 18, puffs, 0, 0);
-            }
-            // The tracers' light over the smoke, each two triangles it makes itself.
-            if streaks > 0 {
-                d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.streak_pipeline);
-                d.cmd_draw(command, 6, streaks, 0, 0);
-            }
+            world(&self.looks, 0, slot.set);
             // The panels, each line a box of two triangles it makes itself.
             if marks > 0 {
                 d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, self.hud);
@@ -1794,7 +1938,7 @@ impl Engine {
                 d.cmd_draw(command, 3, 1, 0, 0);
             }
             d.cmd_end_render_pass(command);
-            d.cmd_write_timestamp(command, vk::PipelineStageFlags::BOTTOM_OF_PIPE, self.queries, first + 2);
+            d.cmd_write_timestamp(command, vk::PipelineStageFlags::BOTTOM_OF_PIPE, self.queries, first + 3);
             d.end_command_buffer(command)?;
         }
         Ok(())
@@ -1820,18 +1964,9 @@ impl Engine {
         let light = &scene.light;
         let mut uniform = FrameUniform::default();
         for (i, eye) in scene.eyes.iter().enumerate() {
-            let projection = maths::projection(eye.left, eye.right, eye.up, eye.down);
-            uniform.view_proj[i] = maths::mul(&projection, &maths::view(eye.orientation, eye.position));
-            let turned = |v: [f32; 3]| {
-                let [x, y, z] = maths::rotate(eye.orientation, v);
-                [x, y, z, 0.0]
-            };
-            uniform.sky_x[i] = turned([(eye.right - eye.left) * 0.5, 0.0, 0.0]);
-            uniform.sky_y[i] = turned([0.0, (eye.up - eye.down) * 0.5, 0.0]);
-            uniform.sky_z[i] = turned([(eye.right + eye.left) * 0.5, (eye.up + eye.down) * 0.5, -1.0]);
-            // The fourth is how many pixels high the eye's picture is: a wire is kept a pixel wide.
-            uniform.eye[i] = [eye.position[0], eye.position[1], eye.position[2], height as f32];
+            uniform.look(i, eye, height);
         }
+        uniform.scope = [f32::from(u8::from(scene.scope.is_some())), 0.0, 0.0, 0.0];
         let wide = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
         uniform.shadow = shadow_matrix(scene);
         uniform.towards = wide(light.towards, 0.0);
@@ -1908,19 +2043,24 @@ impl Engine {
 
     /// Writes this frame's draws and its lists of indirect commands: what either eye sees, a list a
     /// kind, and what reaches into the shadow map. Returns how many each list holds.
-    fn cull(&mut self, scene: &Scene, moving: &Moving, uniform: &FrameUniform, shadow: &Mat4) -> [u32; LISTS] {
+    fn cull(&mut self, scene: &Scene, moving: &Moving, uniform: &FrameUniform, shadow: &Mat4, glass: Option<Glass>) -> [u32; EVERY] {
         let slot = &self.frames[self.slot];
         let planes = [maths::planes(&uniform.view_proj[0]), maths::planes(&uniform.view_proj[1])];
-        let mut counts = [0u32; LISTS];
+        let mut counts = [0u32; EVERY];
         // How near each of a list's draws comes to the eyes, metres, to draw the nearest first.
-        let mut nearness: [Vec<f32>; LISTS] = Default::default();
-        let eye: [f32; 3] = std::array::from_fn(|k| (scene.eyes[0].position[k] + scene.eyes[1].position[k]) * 0.5);
+        let mut nearness: [Vec<f32>; EVERY] = Default::default();
+        // Whether the scope sees a ball, and how far from its camera something is as it shows it:
+        // `zoom` times nearer, which is what its level of detail goes by.
+        let glassed = |centre: [f32; 3], radius: f32| glass.as_ref().is_some_and(|glass| maths::ball_inside(&glass.planes, centre, radius));
+        let (lens, zoom) = glass.as_ref().map_or((eye_of(scene), 1.0), |glass| (glass.eye, glass.zoom));
+        let magnified = |centre: [f32; 3], radius: f32| ((0..3).map(|k| (centre[k] - lens[k]).powi(2)).sum::<f32>().sqrt() - radius) / zoom;
+        let eye = eye_of(scene);
         let near = |centre: [f32; 3], radius: f32| (0..3).map(|k| (centre[k] - eye[k]).powi(2)).sum::<f32>().sqrt() - radius;
         let mut placed = 0usize;
         let mut stats = Stats::default();
         // SAFETY: the slot's buffers hold `MAX_DRAWS` places and `LISTS` lists of as many commands, and
         // the GPU is done with them (`begin` waited).
-        let (places, commands) = unsafe { (std::slice::from_raw_parts_mut(slot.draws.mapped.cast::<[f32; 4]>(), MAX_DRAWS), std::slice::from_raw_parts_mut(slot.indirect.mapped.cast::<[u32; 5]>(), LISTS * MAX_DRAWS)) };
+        let (places, commands) = unsafe { (std::slice::from_raw_parts_mut(slot.draws.mapped.cast::<[f32; 4]>(), MAX_DRAWS), std::slice::from_raw_parts_mut(slot.indirect.mapped.cast::<[u32; 5]>(), EVERY * MAX_DRAWS)) };
         for mesh in self.meshes.iter().flatten() {
             if placed == MAX_DRAWS {
                 log::warn!("more than {MAX_DRAWS} meshes to draw: the rest are left out");
@@ -1943,7 +2083,8 @@ impl Engine {
             let lit = |row: usize| shadow[row] * centre[0] + shadow[4 + row] * centre[1] + shadow[8 + row] * centre[2] + shadow[12 + row];
             let reach = mesh.radius / SHADOW_RADIUS;
             let casts = mesh.role.shadow && lit(0).abs() <= 1.0 + reach && lit(1).abs() <= 1.0 + reach;
-            if !seen && !casts {
+            let scoped = mesh.role.eyes && !self.hidden[counted] && glassed(centre, mesh.radius);
+            if !seen && !casts && !scoped {
                 continue;
             }
             places[placed] = [offset[0], offset[1], offset[2], layer];
@@ -1955,6 +2096,12 @@ impl Engine {
                 stats.draws += 1;
                 stats.triangles += mesh.slot.index_count / 3;
                 stats.of[counted] += mesh.slot.index_count / 3;
+            }
+            if scoped {
+                commands[(SCOPED + list) * MAX_DRAWS + counts[SCOPED + list] as usize] = command;
+                counts[SCOPED + list] += 1;
+                nearness[SCOPED + list].push(magnified(centre, mesh.radius));
+                stats.scoped += mesh.slot.index_count / 3;
             }
             if casts {
                 commands[CASTERS * MAX_DRAWS + counts[CASTERS] as usize] = command;
@@ -1968,11 +2115,15 @@ impl Engine {
         // a level are one draw, the nearest grove's first. Hundreds of draws in an indirect list are
         // dear on the headset's GPU: a draw a grove was 5 ms for trees that are 0.4 ms of triangles.
         let mut seen: Vec<(f32, &Grove)> = Vec::new();
+        let mut through: Vec<(f32, &Grove)> = Vec::new();
         let mut casting: Vec<Vec<&Grove>> = vec![Vec::new(); trees::SHAPES];
         for grove in self.groves.iter().flatten().filter(|_| !self.hidden[4]) {
             let centre: [f32; 3] = std::array::from_fn(|k| (grove.centre[k] - scene.origin[k]) as f32);
             if planes.iter().any(|eye| maths::ball_inside(eye, centre, grove.radius)) {
                 seen.push((near(centre, grove.radius), grove));
+            }
+            if glassed(centre, grove.radius) {
+                through.push((magnified(centre, grove.radius), grove));
             }
             let lit = |row: usize| shadow[row] * centre[0] + shadow[4 + row] * centre[1] + shadow[8 + row] * centre[2] + shadow[12 + row];
             let reach = grove.radius / SHADOW_RADIUS;
@@ -1980,28 +2131,47 @@ impl Engine {
                 casting[grove.kind].push(grove);
             }
         }
-        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
-        // Stretches of the trees' buffer, first and count, by level and shape.
-        let mut eyed: Vec<Vec<(u32, u32)>> = vec![Vec::new(); trees::SHAPES * trees::LEVELS];
-        for (distance, grove) in seen {
-            let level = TREE_LEVELS.iter().position(|&within| distance < within).unwrap_or(TREE_LEVELS.len());
-            if level > 0 {
-                eyed[level * trees::SHAPES + grove.kind].push((grove.first, grove.count));
-                continue;
+        // Stretches of the trees' buffer, first and count, by level and shape, for the groves `seen`
+        // from `from`, which shows things `zoom` times nearer than they are. Through `narrow`, a
+        // scope's view, each tree is taken by itself and only if it is in it: a grove is far wider
+        // than what a scope sees, and all of it drawn was most of the scope's triangles.
+        let levelled = |mut seen: Vec<(f32, &Grove)>, from: [f32; 3], zoom: f32, narrow: Option<&[[f32; 4]; 5]>| {
+            seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut eyed: Vec<Vec<(u32, u32)>> = vec![Vec::new(); trees::SHAPES * trees::LEVELS];
+            for (distance, grove) in seen {
+                let level = TREE_LEVELS.iter().position(|&within| distance < within).unwrap_or(TREE_LEVELS.len());
+                if level > 0 && narrow.is_none() {
+                    eyed[level * trees::SHAPES + grove.kind].push((grove.first, grove.count));
+                    continue;
+                }
+                // A grove that reaches near: each tree by how far its own foot is.
+                let from: [f32; 3] = std::array::from_fn(|k| (scene.origin[k] - grove.centre[k]) as f32 + from[k]);
+                let within = TREE_LEVELS.map(|within| (within * zoom).powi(2));
+                for (tree, place) in (grove.first..).zip(&grove.places) {
+                    if let Some(planes) = narrow {
+                        let middle = [(grove.centre[0] - scene.origin[0]) as f32 + place[0], (grove.centre[1] - scene.origin[1]) as f32 + place[1] + TREE_REACH * 0.6, (grove.centre[2] - scene.origin[2]) as f32 + place[2]];
+                        if !maths::ball_inside(planes, middle, TREE_REACH) {
+                            continue;
+                        }
+                    }
+                    let far = (0..3).map(|k| (place[k] - from[k]).powi(2)).sum::<f32>();
+                    let level = if narrow.is_some() { within.iter().position(|&within| far < within).unwrap_or(within.len()) } else { usize::from(far >= within[0]) };
+                    eyed[level * trees::SHAPES + grove.kind].push((tree, 1));
+                }
             }
-            // A grove that reaches near: each tree by how far its own foot is.
-            let from: [f32; 3] = std::array::from_fn(|k| (scene.origin[k] - grove.centre[k]) as f32 + eye[k]);
-            for (tree, place) in (grove.first..).zip(&grove.places) {
-                let near = (0..3).map(|k| (place[k] - from[k]).powi(2)).sum::<f32>() < TREE_LEVELS[0] * TREE_LEVELS[0];
-                eyed[usize::from(!near) * trees::SHAPES + grove.kind].push((tree, 1));
-            }
-        }
+            eyed
+        };
+        let eyed = levelled(seen, eye, 1.0, None);
+        let through = levelled(through, lens, zoom, glass.as_ref().map(|glass| &glass.planes));
         let casting: Vec<Vec<(u32, u32)>> = casting.iter().map(|groves| groves.iter().map(|grove| (grove.first, grove.count)).collect()).collect();
-        // SAFETY: the slot's order holds two places a tree the scene can hold: each is seen once at
-        // most and casts once at most.
-        let order = unsafe { std::slice::from_raw_parts_mut(slot.order.mapped.cast::<u32>(), MAX_TREES as usize * 2) };
+        // SAFETY: the slot's order holds three places a tree the scene can hold: each is seen once at
+        // most by the eyes and once by a scope, and casts once at most.
+        let order = unsafe { std::slice::from_raw_parts_mut(slot.order.mapped.cast::<u32>(), MAX_TREES as usize * 3) };
         let mut ordered = 0usize;
-        let draws = eyed.iter().enumerate().map(|(at, groves)| (if trees::is_rock(at % trees::SHAPES) { ROCKS } else { TREES }, at / trees::SHAPES, at % trees::SHAPES, groves)).chain(casting.iter().enumerate().map(|(kind, groves)| (TREE_CASTERS, trees::LEVELS - 1, kind, groves)));
+        let listed = |at: usize| (if trees::is_rock(at % trees::SHAPES) { ROCKS } else { TREES }, at / trees::SHAPES, at % trees::SHAPES);
+        let eyes = eyed.iter().enumerate().map(|(at, groves)| (listed(at).0, listed(at).1, listed(at).2, groves));
+        let scopes = through.iter().enumerate().map(|(at, groves)| (SCOPED + listed(at).0, listed(at).1, listed(at).2, groves));
+        let draws = eyes.chain(scopes).chain(casting.iter().enumerate().map(|(kind, groves)| (TREE_CASTERS, trees::LEVELS - 1, kind, groves)));
         for (list, level, kind, groves) in draws {
             let Some(shapes) = self.tree_shapes[kind].filter(|_| !groves.is_empty()) else { continue };
             let first = ordered;
@@ -2014,7 +2184,9 @@ impl Engine {
             let (shape, trees) = (shapes[level], (ordered - first) as u32);
             commands[list * MAX_DRAWS + counts[list] as usize] = [shape.index_count, trees, shape.first_index, shape.base_vertex, first as u32];
             counts[list] += 1;
-            if list != TREE_CASTERS {
+            if list >= SCOPED {
+                stats.scoped += shape.index_count / 3 * trees;
+            } else if list != TREE_CASTERS {
                 stats.draws += 1;
                 stats.triangles += shape.index_count / 3 * trees;
                 stats.of[4] += shape.index_count / 3 * trees;
@@ -2024,7 +2196,9 @@ impl Engine {
             }
         }
         // The bodies: those of a shape are one draw, its instances a stretch of the frame's rows.
-        let mut rows: [Vec<(ShapeId, [f32; 16])>; 3] = Default::default();
+        // Those the eyes see, those that cast, the panes the eyes see through, and what a scope sees
+        // of the first and the last.
+        let mut rows: [Vec<(ShapeId, [f32; 16])>; 5] = Default::default();
         let scarred = moving.scars.len().min(MAX_SCARS);
         // SAFETY: the slot's buffer holds `MAX_SCARS` scars, and the GPU is done with it.
         unsafe { std::ptr::copy_nonoverlapping(moving.scars.as_ptr(), slot.scars.mapped.cast::<Scar>(), scarred) };
@@ -2051,6 +2225,9 @@ impl Engine {
             if planes.iter().any(|eye| maths::ball_inside(eye, centre, radius)) && rows[0].len() + rows[2].len() < MAX_BODIES {
                 rows[seen].push(row);
             }
+            if glassed(centre, radius) && rows[3].len() + rows[4].len() < MAX_BODIES {
+                rows[3 + seen / 2].push(row);
+            }
             let lit = |row: usize| shadow[row] * centre[0] + shadow[4 + row] * centre[1] + shadow[8 + row] * centre[2] + shadow[12 + row];
             let reach = radius / SHADOW_RADIUS;
             if body.glow <= 0.0 && clear <= 0.0 && lit(0).abs() <= 1.0 + reach && lit(1).abs() <= 1.0 + reach && rows[1].len() < MAX_BODIES {
@@ -2063,7 +2240,7 @@ impl Engine {
         let posed = moving.joints.len().min(MAX_JOINTS);
         // SAFETY: the slot's buffer holds `MAX_JOINTS` matrices, and the GPU is done with it.
         unsafe { std::ptr::copy_nonoverlapping(moving.joints.as_ptr(), slot.joints.mapped.cast::<Affine>(), posed) };
-        let mut parts: [Vec<(u32, [f32; 16])>; 2] = Default::default();
+        let mut parts: [Vec<(u32, [f32; 16])>; 3] = Default::default();
         for figure in moving.figures {
             if figure.pose as usize >= posed {
                 continue;
@@ -2088,13 +2265,17 @@ impl Engine {
                 if lit(0).abs() <= 1.0 + reach && lit(1).abs() <= 1.0 + reach && parts[1].len() < MAX_PARTS {
                     parts[1].push((shape.caster, row));
                 }
+                if glassed(centre, radius) && parts[2].len() < MAX_PARTS {
+                    let distance = magnified(centre, 0.0);
+                    parts[2].push((shape.levels.iter().rev().find(|&&(from, _)| distance >= from).map_or(part.0, |&(_, level)| level), row));
+                }
             }
         }
-        // SAFETY: the slot's buffer holds two rows a body and two a part a frame draws at most: each
-        // is seen once at most and casts once at most.
-        let written = unsafe { std::slice::from_raw_parts_mut(slot.bodies.mapped.cast::<[f32; 16]>(), (MAX_BODIES + MAX_PARTS) * 2) };
+        // SAFETY: the slot's buffer holds three rows a body and three a part a frame draws at most:
+        // each is seen once at most by the eyes and once by a scope, and casts once at most.
+        let written = unsafe { std::slice::from_raw_parts_mut(slot.bodies.mapped.cast::<[f32; 16]>(), (MAX_BODIES + MAX_PARTS) * 3) };
         let mut row = 0usize;
-        for (list, rows) in [FIGURES, FIGURE_CASTERS].into_iter().zip(&mut parts) {
+        for (list, rows) in [FIGURES, FIGURE_CASTERS, SCOPED + FIGURES].into_iter().zip(&mut parts) {
             rows.sort_by_key(|(shape, _)| *shape);
             for stretch in rows.chunk_by(|a, b| a.0 == b.0) {
                 let shape = &self.figure_shapes[stretch[0].0 as usize].shape;
@@ -2105,7 +2286,9 @@ impl Engine {
                 commands[list * MAX_DRAWS + counts[list] as usize] = [shape.slot.index_count, count, shape.slot.first_index, shape.slot.base_vertex, row as u32];
                 counts[list] += 1;
                 row += stretch.len();
-                if list == FIGURES {
+                if list >= SCOPED {
+                    stats.scoped += triangles;
+                } else if list == FIGURES {
                     stats.draws += 1;
                     stats.triangles += triangles;
                     stats.figures += count;
@@ -2115,7 +2298,7 @@ impl Engine {
                 }
             }
         }
-        for (list, rows) in [BODIES, BODY_CASTERS, PANES].into_iter().zip(&mut rows) {
+        for (list, rows) in [BODIES, BODY_CASTERS, PANES, SCOPED + BODIES, SCOPED + PANES].into_iter().zip(&mut rows) {
             rows.sort_by_key(|(shape, _)| *shape);
             for stretch in rows.chunk_by(|a, b| a.0 == b.0) {
                 let Some(shape) = &self.shapes[stretch[0].0.0 as usize] else { continue };
@@ -2126,7 +2309,9 @@ impl Engine {
                 commands[list * MAX_DRAWS + counts[list] as usize] = [shape.slot.index_count, count, shape.slot.first_index, shape.slot.base_vertex, row as u32];
                 counts[list] += 1;
                 row += stretch.len();
-                if list != BODY_CASTERS {
+                if list >= SCOPED {
+                    stats.scoped += triangles;
+                } else if list != BODY_CASTERS {
                     stats.draws += 1;
                     stats.triangles += triangles;
                     stats.bodies += count;
@@ -2142,7 +2327,8 @@ impl Engine {
         for (list, nearness) in nearness.iter().enumerate() {
             let listed = &mut commands[list * MAX_DRAWS..][..nearness.len()];
             let mut sorted: Vec<(f32, [u32; 5])> = nearness.iter().copied().zip(listed.iter().copied()).collect();
-            sorted.sort_by(|a, b| if list == WATER || list == GLASS || list == STRUNG { b.0.total_cmp(&a.0) } else { a.0.total_cmp(&b.0) });
+            let kind = list % LISTS;
+            sorted.sort_by(|a, b| if kind == WATER || kind == GLASS || kind == STRUNG { b.0.total_cmp(&a.0) } else { a.0.total_cmp(&b.0) });
             for (to, (_, command)) in listed.iter_mut().zip(sorted) {
                 *to = command;
             }
@@ -2162,7 +2348,7 @@ impl Engine {
             for slot in self.frames.drain(..) {
                 self.gpu.free_buffer(slot.order);
                 d.destroy_fence(slot.fence, None);
-                for buffer in [slot.uniform, slot.draws, slot.indirect, slot.bodies, slot.joints, slot.puffs, slot.scars, slot.marks, slot.ruts, slot.streaks].into_iter().chain(slot.spent) {
+                for buffer in [slot.uniform, slot.scope_uniform, slot.draws, slot.indirect, slot.bodies, slot.joints, slot.puffs, slot.scars, slot.marks, slot.ruts, slot.streaks].into_iter().chain(slot.spent) {
                     self.gpu.free_buffer(buffer);
                 }
             }
@@ -2172,7 +2358,7 @@ impl Engine {
             d.destroy_query_pool(self.queries, None);
             d.destroy_command_pool(self.commands, None);
             d.destroy_descriptor_pool(self.pool, None);
-            for pipeline in [self.terrain, self.buildings, self.ribbons, self.water, self.glass, self.strung, self.sky, self.overlay, self.hud, self.caster, self.trees, self.rocks, self.tree_caster, self.bodies, self.panes, self.body_caster, self.figures, self.figure_caster, self.particle_pipeline, self.rut_pipeline, self.streak_pipeline] {
+            for pipeline in [self.overlay, self.hud, self.caster, self.tree_caster, self.body_caster, self.figure_caster].into_iter().chain(self.looks.all()).chain(self.scope_looks.all()) {
                 d.destroy_pipeline(pipeline, None);
             }
             d.destroy_pipeline_layout(self.layout, None);
@@ -2180,6 +2366,11 @@ impl Engine {
             self.gpu.free_buffer(self.figure_indices);
             d.destroy_descriptor_set_layout(self.set_layout, None);
             d.destroy_framebuffer(self.shadow_frame, None);
+            d.destroy_framebuffer(self.lens.frame, None);
+            self.gpu.free_image(self.lens.picture);
+            self.gpu.free_image(self.lens.colour);
+            self.gpu.free_image(self.lens.depth);
+            d.destroy_render_pass(self.scope_pass, None);
             d.destroy_sampler(self.shadow_sampler, None);
             d.destroy_sampler(self.ground_sampler, None);
             d.destroy_sampler(self.day_sampler, None);
@@ -2199,6 +2390,11 @@ impl Engine {
             self.gpu.destroy();
         }
     }
+}
+
+/// The middle of the two eyes, metres about the frame's origin: where distances are measured from.
+fn eye_of(scene: &Scene) -> [f32; 3] {
+    std::array::from_fn(|k| (scene.eyes[0].position[k] + scene.eyes[1].position[k]) * 0.5)
 }
 
 /// The side of each mip level of a texture `side` texels a side, down to one texel.
@@ -2301,7 +2497,7 @@ mod tests {
 
     fn scene(origin: [f64; 3]) -> Scene {
         let eye = Eye { position: [0.0, 1.6, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], left: -1.0, right: 1.0, up: 1.0, down: -1.0 };
-        Scene { origin, eyes: [eye; 2], light: Light::noon(), waves: 0.0, overlay: Overlay::default(), under_water: false, clock: 0.0 }
+        Scene { origin, eyes: [eye; 2], light: Light::noon(), waves: 0.0, overlay: Overlay::default(), under_water: false, clock: 0.0, scope: None }
     }
 
     #[test]

@@ -1320,7 +1320,7 @@ describe('Character seen from its own eyes', () => {
     const muzzle = person.muzzle()!
     // Behind the muzzle and over the bore, by the rifle's sights.
     expect(sights.at.z - muzzle.z).toBeCloseTo(0.78, 3)
-    expect(sights.at.y - muzzle.y).toBeCloseTo(0.1, 3)
+    expect(sights.at.y - muzzle.y).toBeCloseTo(0.125, 3)
     // Where an eye behind the stock would be: the head bone is the base of the skull, a little below and
     // behind it, and the arms hold the rifle a little out from the face.
     expect(sights.at.distanceTo(where(c, 'head'))).toBeLessThan(0.35)

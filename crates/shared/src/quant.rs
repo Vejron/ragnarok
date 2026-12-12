@@ -42,6 +42,16 @@ pub fn from_mrad(mrad: i16) -> f32 {
     mrad as f32 / 1000.0
 }
 
+/// Radians to tenths of a milliradian, wrapped to `[-π, π)` first so the value fits an i16: fine
+/// enough for the line of a barrel, 4 cm at 400 m.
+pub fn to_tenth_mrad(radians: f32) -> i16 {
+    if radians.is_finite() { (wrap_angle(radians) * 10_000.0).round() as i16 } else { 0 }
+}
+
+pub fn from_tenth_mrad(tenths: i16) -> f32 {
+    tenths as f32 / 10_000.0
+}
+
 /// Stick axis in `[-1, 1]` to `[-127, 127]`.
 pub fn to_axis(value: f32) -> i8 {
     if value.is_finite() { (value.clamp(-1.0, 1.0) * 127.0).round() as i8 } else { 0 }
@@ -82,6 +92,9 @@ mod tests {
         assert_eq!(to_mrad(std::f32::consts::TAU + 1.0), 1000);
         assert_eq!(to_mrad(-std::f32::consts::PI), -3142);
         assert!(to_mrad(1.0e6).unsigned_abs() <= 3142);
+        assert_eq!(to_tenth_mrad(-std::f32::consts::PI), -31416);
+        assert_eq!(to_tenth_mrad(std::f32::consts::TAU + 0.25), 2500);
+        assert!((from_tenth_mrad(to_tenth_mrad(1.23456)) - 1.23456).abs() <= 0.00005);
     }
 
     #[test]

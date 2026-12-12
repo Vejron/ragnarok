@@ -112,8 +112,8 @@ export function weaponOf(item: number): { mesh: string; idle: string } | null {
  */
 const SIGHTS: Record<string, { back: number; up: number; left: number }> = {
   // Over the top of the red dot, a hand's breadth behind it: the sight is a solid tube.
-  weapon_ak5: { back: 0.78, up: 0.1, left: 0 },
-  weapon_sniper: { back: 1.02, up: 0.08, left: 0 },
+  weapon_ak5: { back: 0.78, up: 0.125, left: 0 },
+  weapon_sniper: { back: 1.02, up: 0.09, left: 0 },
   // Down the rib to the bead, high enough that the stock, dipping a little to the shoulder, stays under the eye.
   weapon_shotgun: { back: 0.85, up: 0.07, left: 0 },
   weapon_at_rifle: { back: 1.25, up: 0.09, left: 0 },

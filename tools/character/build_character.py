@@ -478,7 +478,7 @@ WEAPONS = [
         [
             ("box", (0, -0.035, 0.035), (0.05, 0.27, 0.07), GUN_BODY),  # receiver
             ("box", (0, -0.05, 0.08), (0.034, 0.22, 0.022), GUN_BODY),  # top of the receiver
-            ("box", (0, 0.07, 0.105), (0.02, 0.05, 0.035), STEEL),  # rear sight drum
+            ("box", (0, 0.07, 0.094), (0.02, 0.05, 0.012), STEEL),  # rear sight, low: it is under the red dot's glass from behind
             ("box", (-0.03, -0.10, 0.05), (0.012, 0.03, 0.012), STEEL),  # charging handle
             ("box", (0, -0.28, 0.035), (0.058, 0.22, 0.062), POLYMER),  # handguard
             ("box", (0, -0.22, 0.035), (0.062, 0.012, 0.066), STEEL),  # handguard ribs
@@ -488,8 +488,8 @@ WEAPONS = [
             ("box", (0, -0.41, 0.09), (0.008, 0.012, 0.045), STEEL),  # front sight post
             ("tube", (0, -0.50, 0.045), (0.011, 0.011, 0.18), STEEL),  # barrel
             ("tube", (0, -0.615, 0.045), (0.016, 0.016, 0.05), STEEL, 6),  # flash hider
-            ("tube", (0, -0.06, 0.115), (0.019, 0.019, 0.09), STEEL),  # red dot
-            ("box", (0, -0.06, 0.095), (0.02, 0.05, 0.012), STEEL),  # its mount
+            ("tube", (0, -0.06, 0.13), (0.027, 0.027, 0.10), STEEL),  # red dot, wide enough to find with an eye in a headset
+            ("box", (0, -0.06, 0.097), (0.02, 0.05, 0.014), STEEL),  # its mount
             ("rod", (0, 0.10, 0.065), (0, 0.33, 0.05), 0.009, STEEL),  # stock, upper strut
             ("rod", (0, 0.10, 0.0), (0, 0.33, -0.03), 0.009, STEEL),  # stock, lower strut
             ("box", (0, 0.345, 0.005), (0.04, 0.03, 0.13), POLYMER),  # butt plate
@@ -517,12 +517,12 @@ WEAPONS = [
             ("box", (0, -0.79, 0.045), (0.04, 0.06, 0.03), STEEL),  # muzzle brake
             ("rod", (-0.025, 0.04, 0.055), (-0.07, 0.06, 0.03), 0.006, STEEL),  # bolt handle
             ("blob", (-0.072, 0.06, 0.03), (0.012, 0.012, 0.012), STEEL),
-            ("tube", (0, -0.08, 0.125), (0.02, 0.02, 0.26), STEEL),  # scope
-            ("tube", (0, -0.25, 0.125), (0.022, 0.032, 0.08), STEEL),  # objective bell
-            ("tube", (0, 0.08, 0.125), (0.026, 0.022, 0.06), STEEL),  # eyepiece
-            ("box", (0, -0.08, 0.15), (0.018, 0.025, 0.02), STEEL),  # turret
-            ("box", (0, -0.13, 0.09), (0.03, 0.02, 0.03), STEEL),  # rings
-            ("box", (0, 0.0, 0.09), (0.03, 0.02, 0.03), STEEL),
+            ("tube", (0, -0.08, 0.135), (0.026, 0.026, 0.26), STEEL),  # scope, a heavy one
+            ("tube", (0, -0.25, 0.135), (0.028, 0.042, 0.08), STEEL),  # objective bell
+            ("tube", (0, 0.075, 0.135), (0.040, 0.028, 0.07), STEEL),  # eyepiece, wide enough to find with an eye in a headset
+            ("box", (0, -0.08, 0.166), (0.018, 0.025, 0.02), STEEL),  # turret
+            ("box", (0, -0.13, 0.095), (0.03, 0.02, 0.04), STEEL),  # rings
+            ("box", (0, 0.0, 0.095), (0.03, 0.02, 0.04), STEEL),
             ("rod", (0.015, -0.44, -0.005), (0.015, -0.22, -0.015), 0.006, STEEL),  # bipod, folded
             ("rod", (-0.015, -0.44, -0.005), (-0.015, -0.22, -0.015), 0.006, STEEL),
         ] + RIFLE_GRIP,
@@ -630,8 +630,8 @@ WEAPONS = [
             ("tube", (-0.03, 0.20, 0.20), (0.058, 0.058, 0.07), DARK),  # shoulder piece band
             ("box", (-0.01, -0.02, 0.07), (0.04, 0.05, 0.15), GUN_TRIM),  # pistol grip
             ("box", (-0.02, -0.20, 0.10), (0.035, 0.04, 0.12), DARK),  # front grip
-            ("box", (0.05, -0.06, 0.23), (0.04, 0.12, 0.05), DARK),  # sight
-            ("box", (0.05, 0.01, 0.23), (0.05, 0.03, 0.055), DARK),  # sight eyepiece
+            ("tube", (0.085, -0.05, 0.25), (0.03, 0.03, 0.16), DARK),  # sight, a tube on its left
+            ("box", (0.04, -0.05, 0.235), (0.05, 0.06, 0.03), DARK),  # its mount
             ("box", (-0.03, 0.30, 0.14), (0.05, 0.12, 0.03), DARK),  # shoulder rest
         ],
         (-0.03, -0.34, 0.20),

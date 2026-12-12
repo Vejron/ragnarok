@@ -46,7 +46,7 @@ use crate::voice;
 use std::sync::Arc;
 use crate::figures::{self, Seen};
 use crate::fire::{Fire, Heard};
-use crate::{cockpit, flinch, flying, gibs, hull, ragdoll, recoil, throw, wear, wrist};
+use crate::{cockpit, flinch, flying, gibs, hull, ragdoll, recoil, scope, throw, wear, wrist};
 use crate::sound::{Ear, Muffle, Sound};
 use crate::hands::Held;
 use crate::harm::Harm;
@@ -361,7 +361,7 @@ fn show_fetch(
         let eye: [f32; 3] = std::array::from_fn(|k| (eyes[0].position[k] + eyes[1].position[k]) * 0.5);
         let (middle, orientation) = board.hung(eye, maths::rotate(eyes[0].orientation, [0.0, 0.0, -1.0]));
         loading::write(&mut sheet, &fetch.from, fetch.progress(), why.as_deref());
-        let scene = Scene { origin: [0.0; 3], eyes, light, waves: 0.0, overlay: Overlay::default(), under_water: false, clock: 0.0 };
+        let scene = Scene { origin: [0.0; 3], eyes, light, waves: 0.0, overlay: Overlay::default(), under_water: false, clock: 0.0, scope: None };
         let largest = rungs.len() - 1;
         let Rung { eyes: swapchain, extent, .. } = &mut rungs[largest];
         let extent = *extent;
@@ -387,6 +387,9 @@ struct Tally {
     cpu: f32,
     shadow: f32,
     eyes: f32,
+    /// What a scope looked through took of the GPU, and whether one was at all this second.
+    scope: f32,
+    scoped: bool,
     worst: f32,
     timed: u32,
     repeated: u32,
@@ -852,6 +855,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     // dials, drawn on the dash.
     let mut pilot_hands = cockpit::Pilot::default();
     let mut dash_sheet = vkengine::hud::Sheet::default();
+    // The lens of the scope on the gun in the hand, and its crosshair.
+    let mut lens_sheet = vkengine::hud::Sheet::default();
     // The `BUTTON_*` pressed since the last tick's input went out, which the next carries once.
     let mut taps = 0u32;
     // A grenade in the right hand, thrown by letting the trigger go.
@@ -1066,6 +1071,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
         scars.clear();
         // The way the gun in the hand points, in the world: the mark of a hit is laid where it points.
         let mut aimed = None;
+        // Where the lens of the scope on the gun in the hand is hung, from the floor, and how it is
+        // turned; and what the scope sees, while an eye is behind it.
+        let mut lens_at: Option<([f32; 3], [f32; 4])> = None;
+        let mut scoped: Option<vkengine::engine::Scope> = None;
         // How far off what the sight the player looks through is laid on is, metres.
         let mut ranged = None;
         // Where a Titan's foot came down this frame, and how fast it was falling if it landed out of
@@ -1180,8 +1189,24 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             // A gun brought up so an eye is behind its sights is aimed.
             let seen_from = maths::rotate(facing, between);
             aimed = gun.map(|gun| gun.along);
-            let sighted = gun.is_some_and(|gun| (0..2).any(|eye| gun.sighted(std::array::from_fn(|k| pose(eye).1[k] - seen_from[k]))));
+            let eye_from = |eye: usize| -> [f32; 3] { std::array::from_fn(|k| pose(eye).1[k] - seen_from[k]) };
+            // A gun with a scope has its lens, and the eye nearest the scope's line looks through
+            // it: what it sees along the barrel is drawn into the lens, larger, with a crosshair.
+            let through = gun.zip(scope::sight_of(in_hand)).and_then(|(gun, sight)| {
+                let through = (0..2).filter_map(|eye| sight.through(&gun, eye_from(eye))).min_by(|a, b| a.off.total_cmp(&b.off));
+                let (middle, turned) = sight.lens(&gun);
+                lens_at = Some((std::array::from_fn(|k| seen_from[k] + middle[k]), turned));
+                lens_sheet.clear();
+                sight.draw(through.map(|through| through.half), &mut lens_sheet);
+                through
+            });
+            scoped = through.map(|through| {
+                let eye = through.scope.eye;
+                vkengine::engine::Scope { eye: vkengine::engine::Eye { position: std::array::from_fn(|k| seen_from[k] + eye.position[k]), ..eye }, ..through.scope }
+            });
+            let sighted = through.is_some() || gun.is_some_and(|gun| (0..2).any(|eye| gun.sighted(eye_from(eye))));
             tally.sighted = sighted;
+            tally.scoped |= through.is_some();
             // A ride nobody steers: the button that gets in, every two seconds while on the
             // ground, and then the stick held.
             // The server takes the button that gets in and out as a press for every tick's input
@@ -2861,20 +2886,22 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             overlay,
             under_water,
             clock,
+            scope: scoped,
         };
         let mut drawn_at = resolution.rung();
         unsafe {
             if let Some(times) = engine.begin()? {
                 if stale > 0 {
                     stale -= 1;
-                } else if resolution.timed(times.shadow + times.eyes) != drawn_at {
+                } else if resolution.timed(times.whole()) != drawn_at {
                     drawn_at = resolution.rung();
                     stale = vkengine::engine::IN_FLIGHT as u32;
                     tally.resized += 1;
                 }
                 tally.shadow += times.shadow;
                 tally.eyes += times.eyes;
-                tally.worst = tally.worst.max(times.shadow + times.eyes);
+                tally.scope += times.scope;
+                tally.worst = tally.worst.max(times.whole());
                 tally.timed += 1;
             }
         }
@@ -2900,6 +2927,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             let eye: [f32; 3] = std::array::from_fn(|k| (pose(0).1[k] + pose(1).1[k]) * 0.5);
             if let Some((middle, orientation, fade, lines)) = notice.hung(eye, ahead, started.elapsed().as_secs_f64()) {
                 panels.push(vkengine::hud::Panel { position: std::array::from_fn(|k| floor[k] + f64::from(middle[k])), orientation, fade, lines });
+            }
+            if let Some((middle, orientation)) = lens_at {
+                panels.push(vkengine::hud::Panel { position: std::array::from_fn(|k| floor[k] + f64::from(middle[k])), orientation, fade: 1.0, lines: &lens_sheet.lines });
             }
             if let Some((middle, orientation)) = dash_at {
                 panels.push(vkengine::hud::Panel { position: middle, orientation, fade: 1.0, lines: &dash_sheet.lines });
@@ -2934,16 +2964,17 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 (true, true) => "bare | ",
             };
             log::info!(
-                "{which}{:.0} fps, {} repeated | eyes {}×{}, {} changes | cpu {:.2} ms | gpu {:.2} ms: shadow map {:.2}, eyes {:.2} (worst frame {:.2}) | {} meshes, {} triangles (ground {}, buildings {}, draped {}, water {}, trees {}); {} in the shadow map, {} triangles | {} tiles, {} being made | arena {:.0} MB",
+                "{which}{:.0} fps, {} repeated | eyes {}×{}, {} changes | cpu {:.2} ms | gpu {:.2} ms: shadow map {:.2}, eyes {:.2}{} (worst frame {:.2}) | {} meshes, {} triangles (ground {}, buildings {}, draped {}, water {}, trees {}); {} in the shadow map, {} triangles | {} tiles, {} being made | arena {:.0} MB",
                 n / since.elapsed().as_secs_f32(),
                 tally.repeated,
                 eye.width,
                 eye.height,
                 tally.resized,
                 tally.cpu / n,
-                (tally.shadow + tally.eyes) / timed,
+                (tally.shadow + tally.eyes + tally.scope) / timed,
                 tally.shadow / timed,
                 tally.eyes / timed,
+                if tally.scoped { format!(", scope {:.2} with {} triangles", tally.scope / timed, stats.scoped) } else { String::new() },
                 tally.worst,
                 stats.draws,
                 stats.triangles,

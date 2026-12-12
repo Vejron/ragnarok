@@ -15,7 +15,7 @@ use crate::world::World;
 use shared::consts::*;
 use shared::items::{aim_speed_scale, fills_hands, hotbar_index};
 use shared::protocol::*;
-use shared::quant::{from_cm, from_cm_i16, from_mrad, to_axis, to_cm_i16, to_mrad, unpack_quat};
+use shared::quant::{from_cm, from_cm_i16, from_mrad, to_axis, to_cm_i16, to_mrad, to_tenth_mrad, unpack_quat};
 use shared::replicated::{Replicated, Vitals};
 use shared::terrain::Bowl;
 use shared::vehicles::{Step, vehicle_def};
@@ -271,7 +271,7 @@ impl Client {
         if let Some(Barrel { muzzle, yaw, pitch, speed }) = intent.barrel {
             let [x, y, z] = muzzle.map(to_cm_i16);
             let speed = (speed * 100.0).round().clamp(0.0, f32::from(u16::MAX)) as u16;
-            session.send(&encode_aim(ClientAim { x, y, z, yaw: to_mrad(yaw), pitch: to_mrad(pitch), speed, ..ClientAim::default() }));
+            session.send(&encode_aim(ClientAim { x, y, z, yaw: to_tenth_mrad(yaw), pitch: to_tenth_mrad(pitch), speed, ..ClientAim::default() }));
         }
         if let Some(hands) = intent.hands {
             session.send(&encode_hands(hands));
