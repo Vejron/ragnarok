@@ -350,6 +350,16 @@ player left id=105 frames_dropped=0 underruns=1 snapshots_skipped=0 vehicle_kind
 
 `client rejoining` is logged when a page heals its session, with `why` it did (`Bye::why`, [Healing](#healing)).
 
+While anyone is playing, the server also says every ten seconds what its ticks took, milliseconds,
+as a warning when any of the 600 ran past the 16.7 ms a tick has (`over`), which makes the next one late:
+
+```
+tick load players=50 mean_ms=4.21 p99_ms=7.29 worst_ms=52.16 over=1
+```
+
+Sessions that all end at once with `reason="removed from the game"`, beside a `world reset` line,
+are a reset of the world ([LOAD-TEST.md](LOAD-TEST.md#resetting-the-world)): their clients join again.
+
 `reason` is `client left` or `client rejoining` (a `bye`), `idle`, `closed`, `reliable stream stalled`,
 `reliable backlog full` and so on. `too_large` are datagrams QUIC refused as bigger than the path
 carries as it knows it then; they are dropped like lost ones and the session goes on (it never should
@@ -373,5 +383,7 @@ Reading them together:
   parity tests in `crates/sim/src/vehicle/tests.rs` (`*_replayed_from_what_the_wire_carries_*`).
 - **`why="inputs not acknowledged"`, or many `inputs_shed` / `frames_dropped`:** inputs are not getting
   through, or come in bursts.
+- **Trouble for everyone at once, with `tick load` warnings:** the server is not keeping up, not
+  the network. [LOAD-TEST.md](LOAD-TEST.md) reproduces a full room without the players.
 - **`why="snapshots not rebuilt"` or many `snapshots_skipped`:** the replica cannot keep up with what
   is sent.

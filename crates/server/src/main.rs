@@ -129,6 +129,59 @@ fn park_test_vehicles(game: &mut game::Game) {
     }
 }
 
+/// The game as it starts: the world read from its files, with its scenario, traffic, emergency
+/// services and whatever the environment adds for trying things out, its first entity `first_id`.
+/// The server builds it when it starts, and again for every reset of the world (`game::run`).
+fn build_game(first_id: u32, stats_writer: Option<mpsc::UnboundedSender<accounts::Save>>) -> Result<game::Game> {
+    let (world, hash) = load_world()?;
+    let mut game = game::Game::starting_at(world, hash, first_id)?;
+    game.build = served_build();
+    let scenario_path = Path::new(&world_path()).with_file_name("scenario.json");
+    game.scenario = scenario::load(&scenario_path, &game.world.map)?;
+    // `RAGNAROK_TRAFFIC=n` puts `n` cars on each kilometre of driven lane whatever the scenario says, for trying it out.
+    game.world.traffic = env("RAGNAROK_TRAFFIC").and_then(|n| n.parse().ok()).unwrap_or_else(|| game.scenario.as_ref().map_or(0.0, scenario::Scenario::traffic));
+    if game.world.traffic > 0.0 {
+        tracing::info!(per_km = game.world.traffic, "traffic");
+    }
+    // `RAGNAROK_EMERGENCY=n` gives the world police and ambulances with `n` police cars on patrol, whatever the scenario says,
+    // and `RAGNAROK_EMERGENCY=0` neither, for a world with nobody in it but the players.
+    let (patrols, police, ambulance) = env("RAGNAROK_EMERGENCY").and_then(|n| n.parse::<usize>().ok()).map(|n| (n, n > 0, n > 0)).unwrap_or_else(|| game.scenario.as_ref().map_or((0, false, false), scenario::Scenario::emergency));
+    (game.world.fleet.patrols, game.world.fleet.police, game.world.fleet.ambulance) = (patrols, police, ambulance);
+    if game.world.fleet.on() {
+        tracing::info!(patrols, police, ambulance, "emergency services");
+    }
+    if let Some(home) = game.scenario.as_ref().and_then(scenario::Scenario::backpack) {
+        tracing::info!(?home, "backpack mode");
+        game.world.backpack = Some(mechanics::BackpackState::new(home));
+    }
+    if let Some(jobs) = game.scenario.as_ref().and_then(scenario::Scenario::deliveries) {
+        let state = mechanics::DeliveryState::from_map(&game.world.map, jobs as usize).map_err(|error| anyhow::anyhow!("{}: {error}", scenario_path.display()))?;
+        tracing::info!(shops = state.shops.len(), houses = state.houses.len(), jobs, "delivery mode");
+        game.world.deliveries = Some(state);
+    }
+    add_test_bots(&mut game);
+    add_test_tanks(&mut game);
+    park_test_vehicles(&mut game);
+    game.stats_writer = stats_writer;
+    Ok(game)
+}
+
+/// Has `SIGUSR1` put the world back as it was when the server started (LOAD-TEST.md): only someone
+/// on the server's own machine can send it, so it needs no password and no route of its own.
+/// `scripts/reset-world.sh` sends it.
+fn reset_on_signal(commands: mpsc::Sender<game::Command>) -> Result<()> {
+    let mut asked = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1()).context("listening for SIGUSR1")?;
+    tokio::spawn(async move {
+        while asked.recv().await.is_some() {
+            tracing::info!("asked to reset the world");
+            if commands.send(game::Command::Reset).await.is_err() {
+                return;
+            }
+        }
+    });
+    Ok(())
+}
+
 /// The address the development server listens on: this machine alone, or `RAGNAROK_BIND` (`0.0.0.0`
 /// for every interface), which lets a headset on the same network join it ([QUEST.md](../../../docs/QUEST.md)).
 fn dev_address() -> Result<std::net::IpAddr> {
@@ -223,39 +276,11 @@ async fn main() -> Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
-    let (world, hash) = load_world()?;
-    let (commands, receiver) = mpsc::channel(session::COMMAND_CAPACITY);
-    let mut game = game::Game::new(world, hash)?;
-    game.build = served_build();
-    let scenario_path = Path::new(&world_path()).with_file_name("scenario.json");
-    game.scenario = scenario::load(&scenario_path, &game.world.map)?;
-    // `RAGNAROK_TRAFFIC=n` puts `n` cars on each kilometre of driven lane whatever the scenario says, for trying it out.
-    game.world.traffic = env("RAGNAROK_TRAFFIC").and_then(|n| n.parse().ok()).unwrap_or_else(|| game.scenario.as_ref().map_or(0.0, scenario::Scenario::traffic));
-    if game.world.traffic > 0.0 {
-        tracing::info!(per_km = game.world.traffic, "traffic");
-    }
-    // `RAGNAROK_EMERGENCY=n` gives the world police and ambulances with `n` police cars on patrol, whatever the scenario says,
-    // and `RAGNAROK_EMERGENCY=0` neither, for a world with nobody in it but the players.
-    let (patrols, police, ambulance) = env("RAGNAROK_EMERGENCY").and_then(|n| n.parse::<usize>().ok()).map(|n| (n, n > 0, n > 0)).unwrap_or_else(|| game.scenario.as_ref().map_or((0, false, false), scenario::Scenario::emergency));
-    (game.world.fleet.patrols, game.world.fleet.police, game.world.fleet.ambulance) = (patrols, police, ambulance);
-    if game.world.fleet.on() {
-        tracing::info!(patrols, police, ambulance, "emergency services");
-    }
-    if let Some(home) = game.scenario.as_ref().and_then(scenario::Scenario::backpack) {
-        tracing::info!(?home, "backpack mode");
-        game.world.backpack = Some(mechanics::BackpackState::new(home));
-    }
-    if let Some(jobs) = game.scenario.as_ref().and_then(scenario::Scenario::deliveries) {
-        let state = mechanics::DeliveryState::from_map(&game.world.map, jobs as usize).map_err(|error| anyhow::anyhow!("{}: {error}", scenario_path.display()))?;
-        tracing::info!(shops = state.shops.len(), houses = state.houses.len(), jobs, "delivery mode");
-        game.world.deliveries = Some(state);
-    }
-    add_test_bots(&mut game);
-    add_test_tanks(&mut game);
-    park_test_vehicles(&mut game);
     let accounts = open_accounts();
-    game.stats_writer = accounts.as_ref().map(|accounts| accounts.writer());
-    let game_task = tokio::spawn(game::run(game, receiver));
+    let stats_writer = accounts.as_ref().map(|accounts| accounts.writer());
+    let (commands, receiver) = mpsc::channel(session::COMMAND_CAPACITY);
+    let game = build_game(1, stats_writer.clone())?;
+    let game_task = tokio::spawn(game::run(game, receiver, move |first_id| build_game(first_id, stats_writer.clone())));
     // The sessions would keep accepting players into a dead simulation, so end the process and let
     // the supervisor restart it.
     tokio::spawn(async move {
@@ -263,6 +288,7 @@ async fn main() -> Result<()> {
         tracing::error!(?outcome, "game loop ended, exiting");
         std::process::exit(1);
     });
+    reset_on_signal(commands.clone())?;
 
     let netem = netem::NetemConfig::from_env();
     if netem.enabled() {

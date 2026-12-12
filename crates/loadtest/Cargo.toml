@@ -1,0 +1,18 @@
+[package]
+name = "loadtest"
+version.workspace = true
+edition.workspace = true
+
+# Synthetic players for the game server (LOAD-TEST.md): each a real WebTransport session that walks,
+# shoots and drives by what its snapshots show, without a world or a prediction of its own, so that
+# fifty of them cost a laptop little. `loadtest` the binary runs them and says how the server held up;
+# `crates/server/tests/stress.rs` runs them as a test.
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+client-core = { path = "../client-core" }
+serde.workspace = true
+serde_json = "1"
+shared.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

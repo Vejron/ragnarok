@@ -31,6 +31,7 @@ const OFFICER_COURAGE: f32 = 0.7;
 mod catch_up;
 mod construct;
 mod craters;
+mod load;
 mod regrowth;
 pub use construct::{HALF_CUBE, cube_centre};
 pub use craters::Strike;
@@ -113,7 +114,15 @@ fn send_reliable(outbox: &mpsc::Sender<Outgoing>, id: u32, bytes: &Bytes, stalle
 }
 
 impl Game {
+    /// A game from its first entity on, as a test makes one.
+    #[cfg(test)]
     pub fn new(map: WorldFile, world_hash: u32) -> Result<Self> {
+        Self::starting_at(map, world_hash, 1)
+    }
+
+    /// A game whose first entity is `first_id`: what a reset builds, past every id the game before it
+    /// gave out, so nothing a session of that game still says can be taken for one of this one's.
+    pub fn starting_at(map: WorldFile, world_hash: u32, first_id: u32) -> Result<Self> {
         let mut game = Self {
             world: World {
                 tick: 0,
@@ -145,7 +154,7 @@ impl Game {
                 map,
                 entities: Default::default(),
                 nav: Default::default(),
-                next_id: 1,
+                next_id: first_id,
                 // A test's world is the same every run, so a test that fails does so every time.
                 rng: if cfg!(test) { Rng::from_seed(0x9e37_79b9_7f4a_7c15) } else { Rng::from_time() },
                 shots: Vec::new(),
@@ -188,6 +197,8 @@ impl Game {
                 let _ = reply.send(self.join(outbox, profile));
             }
             Command::Leave(id) => self.leave(id),
+            // The loop builds the game anew; there is nothing of it for the game itself to do.
+            Command::Reset => {}
             Command::Stats { account, reply } => {
                 let tick = self.world.tick;
                 let live = self.world.entities.all::<crate::mechanics::Account>().find(|(_, held)| held.id == account).map(|(_, held)| held.clone().save(tick).1);
@@ -297,6 +308,15 @@ impl Game {
         self.voices.remove(&id);
         self.broadcast(encode(&Leave { tag: S_LEAVE, id }));
         tracing::info!(id, frames_dropped, underruns, snapshots_skipped, ?vehicle_kind, ?vehicle_speed, players = self.world.entities.count::<Player>(), "player left");
+    }
+
+    /// Takes every connected player out, saving what they have earned: dropping their outboxes ends
+    /// their sessions, and their clients join again. Returns the first id nothing in this game has had.
+    pub fn close(&mut self) -> u32 {
+        for id in self.outboxes.keys().copied().collect::<Vec<_>>() {
+            self.leave(id);
+        }
+        self.world.next_id
     }
 
     /// Puts `id` on voice channel `code` and introduces them and everyone already on it to each other
@@ -894,10 +914,12 @@ impl Game {
 }
 
 
-/// Runs the game loop until every command sender is gone.
-pub async fn run(mut game: Game, mut commands: mpsc::Receiver<Command>) {
+/// Runs the game loop until every command sender is gone. `rebuild` makes the game anew, its first
+/// entity the id given, for a `Command::Reset`.
+pub async fn run(mut game: Game, mut commands: mpsc::Receiver<Command>, rebuild: impl Fn(u32) -> Result<Game>) {
     let mut ticker = interval(Duration::from_secs_f64(1.0 / TICK_RATE as f64));
     ticker.set_missed_tick_behavior(MissedTickBehavior::Burst);
+    let mut load = load::TickLoad::default();
     loop {
         // An empty room holds still until a command comes (a join), so its bots, scenario and
         // physics cost nothing while no one is there to see them.
@@ -905,22 +927,55 @@ pub async fn run(mut game: Game, mut commands: mpsc::Receiver<Command>) {
             tracing::info!(tick = game.world.tick, "room empty, paused");
             while game.outboxes.is_empty() {
                 match commands.recv().await {
+                    Some(Command::Reset) => game = reset(game, &rebuild),
                     Some(command) => game.handle(command),
                     None => return,
                 }
             }
             ticker.reset();
+            load = load::TickLoad::default();
             tracing::info!(tick = game.world.tick, "room resumed");
         }
         ticker.tick().await;
+        let mut resetting = false;
         loop {
             match commands.try_recv() {
+                Ok(Command::Reset) => resetting = true,
                 Ok(command) => game.handle(command),
                 Err(mpsc::error::TryRecvError::Empty) => break,
                 Err(mpsc::error::TryRecvError::Disconnected) => return,
             }
         }
+        if resetting {
+            game = reset(game, &rebuild);
+            continue;
+        }
+        let started = std::time::Instant::now();
         game.step();
+        if let Some(report) = load.took(started.elapsed()) {
+            report.log(game.outboxes.len());
+        }
+    }
+}
+
+/// Puts the world back as it was when the server started: everyone is taken out of `game` (their
+/// clients join again by themselves), it is dropped, so that two worlds are never held at once, and a
+/// new one is built in its place. The loop stands still meanwhile, with nobody in the room to notice.
+/// A world that cannot be built ends the process, as one that cannot be at the start does.
+fn reset(mut game: Game, rebuild: &impl Fn(u32) -> Result<Game>) -> Game {
+    let started = std::time::Instant::now();
+    let players = game.outboxes.len();
+    let first_id = game.close();
+    drop(game);
+    match tokio::task::block_in_place(|| rebuild(first_id)) {
+        Ok(game) => {
+            tracing::info!(players, first_id, seconds = (started.elapsed().as_secs_f32() * 100.0).round() / 100.0, "world reset");
+            game
+        }
+        Err(error) => {
+            tracing::error!(%error, "the world could not be built again, exiting");
+            std::process::exit(1);
+        }
     }
 }
 
@@ -939,6 +994,31 @@ mod tests {
         let (reply, mut response) = oneshot::channel();
         game.handle(Command::Join { outbox, reply, profile: Default::default() });
         (response.try_recv().unwrap().unwrap(), inbox)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reset_takes_everyone_out_and_builds_the_game_anew_past_the_ids_it_gave() {
+        let map = || WorldFile { version: WORLD_VERSION, half_extent: 10_000, spawns: vec![[0, 0]], ..Default::default() };
+        let (commands, receiver) = mpsc::channel(64);
+        let room = tokio::spawn(run(Game::new(map(), 0).unwrap(), receiver, move |first_id| Game::starting_at(map(), 0, first_id)));
+        let join = async || {
+            let (outbox, inbox) = mpsc::channel(256);
+            let (reply, response) = oneshot::channel();
+            commands.send(Command::Join { outbox, reply, profile: Default::default() }).await.unwrap();
+            (response.await.unwrap().unwrap(), inbox)
+        };
+        let (first, mut inbox) = join().await;
+        commands.send(Command::Reset).await.unwrap();
+        // Their outbox is dropped with the game, which ends their session.
+        while inbox.recv().await.is_some() {}
+        // What that session still says of itself is nothing to the new game.
+        commands.send(Command::Leave(first)).await.unwrap();
+        let (second, mut inbox) = join().await;
+        assert!(second > first, "{second} after {first}");
+        let welcomed = inbox.recv().await.and_then(|out| if let Outgoing::Reliable(bytes) = out { decode::<Welcome>(&bytes) } else { None });
+        assert_eq!(welcomed.map(|welcome| welcome.id), Some(second));
+        drop(commands);
+        room.await.unwrap();
     }
 
     fn join_channel(game: &mut Game, code: &str) -> (u32, mpsc::Receiver<Outgoing>) {

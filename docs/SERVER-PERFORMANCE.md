@@ -41,6 +41,9 @@ spawn point with `SPREAD=1`). With no spawn points they stand on a grid over 500
   input), which run on other tasks and scale with players rather than world size; the cost of a
   slow or lossy client; memory. Use `RAGNAROK_SIM_LATENCY_MS`, `RAGNAROK_SIM_JITTER_MS` and
   `RAGNAROK_SIM_LOSS` (see [NETWORKING.md](NETWORKING.md)) with real browsers for those.
+- **The whole server, from outside:** [LOAD-TEST.md](LOAD-TEST.md) fills a running server with
+  fifty synthetic players over real connections, and covers the session tasks, a bad network and
+  a crowd in one spot.
 - **Players are simulated, not real:** their input is synthetic, so fights are not as clustered as
   a real match might be around an objective. Interest radius is 300 m, so a crowd of 64 in one
   spot would cost more snapshot work than any layout here; see "Unmeasured" below.
@@ -109,12 +112,16 @@ A character buried in the ground or inside geometry is expensive. The controller
 every tick, and in an early run of this test, with players spawned at y = 0 under a hilly world,
 movement cost five times as much (10 ms instead of 1.9 ms). Nothing in play should produce that
 (spawns are open ground, and falls land on terrain), but a bug that leaves players stuck in
-a collider would show up as a server-wide tick spike, not just a stuck player. If a tick time
-alarm is ever added, that is the first thing to check.
+a collider would show up as a server-wide tick spike, not just a stuck player. The server now logs
+its tick time every ten seconds of play, as a warning when a tick ran over (`tick load`,
+[LOAD-TEST.md](LOAD-TEST.md#the-servers-tick-time)): when it warns, that is the first thing to check.
 
 ## Unmeasured
 
-These are the cases most likely to move the numbers, in order of how much I would worry:
+These are the cases most likely to move the numbers, in order of how much I would worry. The load
+test ([LOAD-TEST.md](LOAD-TEST.md#what-was-measured)) has since measured all four together, with 50
+players: a little over 4 ms a tick on average, nobody dropped, and a few ticks a minute of 50 to
+57 ms, which nothing here explains yet. It does not say what each costs apart.
 
 1. **Everyone in one spot.** All 64 inside each other's 300 m: every snapshot lists everyone, every
    entity changes every tick. The size cap and the shed loop start to matter. The test can do it by

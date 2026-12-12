@@ -25,6 +25,9 @@ pub enum Command {
     Phone(u32, shared::protocol::Phone),
     /// The statistics of signed-in account `account` as they stand, if they are playing now.
     Stats { account: String, reply: oneshot::Sender<Option<crate::accounts::Stats>> },
+    /// Put the world back as it was when the server started (LOAD-TEST.md): the loop's to act on
+    /// (`run`), which builds the game anew.
+    Reset,
 }
 
 #[derive(Clone, Debug)]

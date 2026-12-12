@@ -2652,6 +2652,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
+name = "loadtest"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "client-core",
+ "serde",
+ "serde_json",
+ "shared",
+ "tokio",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4977,6 +4990,7 @@ dependencies = [
  "certon",
  "client-core",
  "h3-datagram",
+ "loadtest",
  "rcgen",
  "reqwest",
  "rmp-serde",
