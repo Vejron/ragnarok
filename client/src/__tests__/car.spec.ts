@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { CarModel, parseCarModel } from '@/render/car'
 import { Debris } from '@/render/debris'
 import {
-  BUS_AXLE_Z, BUS_RIDE_HEIGHT, BUS_SEATS, BUS_TRACK_HALF, BUS_WHEEL_RADIUS, EPA_AXLE_Z, EPA_RIDE_HEIGHT, EPA_SEATS, EPA_TRACK_HALF, EPA_WHEEL_RADIUS,
+  CAR_DIAL_TOP, BUS_AXLE_Z, BUS_RIDE_HEIGHT, BUS_SEATS, BUS_TRACK_HALF, BUS_WHEEL_RADIUS, EPA_AXLE_Z, EPA_RIDE_HEIGHT, EPA_SEATS, EPA_TRACK_HALF, EPA_WHEEL_RADIUS,
   JEEP_AXLE_Z, JEEP_RIDE_HEIGHT, JEEP_TRACK_HALF, JEEP_WHEEL_RADIUS, ROADSTER_AXLE_Z, ROADSTER_HALF_EXTENTS, ROADSTER_RIDE_HEIGHT, ROADSTER_SEATS, ROADSTER_TRACK_HALF, SCANNER_AXLE_Z, SCANNER_HALF_EXTENTS, SCANNER_LAMPS, SCANNER_RIDE_HEIGHT, SCANNER_SEATS, SCANNER_TRACK_HALF, SCANNER_WHEEL_RADIUS,
   ROADSTER_WHEEL_RADIUS, SPORTS_AXLE_Z, SPORTS_RIDE_HEIGHT, SPORTS_SEATS, SPORTS_TRACK_HALF,
   SPORTS_WHEEL_RADIUS, TECHNICAL_AXLE_Z, TECHNICAL_RIDE_HEIGHT, TECHNICAL_SEATS, TECHNICAL_TRACK_HALF, TECHNICAL_WHEEL_RADIUS,
@@ -195,6 +195,18 @@ describe.each([
     expect(triangles(car)).toBeLessThan(2500)
     car.dispose()
   })
+
+  it('turns its speedometer\u2019s needle from down and to the left standing to the right going fast', () => {
+    const car = (kindView(kind).model(1) as CarModel)
+    const needle = car.root.getObjectByName('needle_speed')!
+    // The needle points up the dial's face; its tip seen from the driver's seat, looking along -z.
+    const tip = () => new Vector3(0, 1, 0).applyQuaternion(needle.quaternion)
+    car.setSpeed(0)
+    expect(tip().x).toBeLessThan(-0.5)
+    car.setSpeed(CAR_DIAL_TOP)
+    expect(tip().x).toBeGreaterThan(0.5)
+    car.dispose()
+  })
 })
 
 describe('a car’s parts merged', () => {
@@ -208,7 +220,8 @@ describe('a car’s parts merged', () => {
 
   it('draws a period car with some ten meshes, its wheels sharing a geometry a side', () => {
     const car = kindView(KIND_VOLVO_240).model(1) as CarModel
-    expect(meshesOf(car).length).toBeLessThanOrEqual(16)
+    // The speedometer's needle is one of them: it turns by itself, as the steering wheel does.
+    expect(meshesOf(car).length).toBeLessThanOrEqual(17)
     const wheel = (name: string) => meshesOf(car).find((mesh) => mesh.parent?.name === name || mesh.parent?.parent?.name === name)!.geometry
     expect(wheel('wheel_FL')).toBe(wheel('wheel_RL'))
     expect(wheel('wheel_FR')).toBe(wheel('wheel_RR'))

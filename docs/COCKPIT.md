@@ -128,6 +128,35 @@ A helicopter's stick stands upright: the browser's pilot flies by the keys, and 
 lean. `PlaneModel.showCockpit` and `RotorModel.showCockpit` show the cockpit only while `VehicleWorld.piloting()` is this vehicle:
 the player is alive, in seat 0, and in first person.
 
+## Cars
+
+A car's driver has a steering wheel and a speedometer, not a cockpit's stick and levers. Every
+car's model (`tools/vehicles/build_car.py`, `cockpit`) has:
+- a `steering` node, the wheel, upright and facing the driver, with its origin at the middle of its
+  rim;
+- a `needle_speed` node, the speedometer's needle, on the left of the two dials on the dash. A car
+  with no dash has a small pod with one dial on top of the column, behind the wheel's top.
+
+On the Quest (`crates/quest/src/wheel.rs`):
+- **Taking hold.** A grip that closes within 8 cm (`WHEEL_REACH`) of the rim, in or out of the
+  wheel's plane, takes the wheel, with a tick in the hand. Either hand or both can hold it.
+- **Turning.** The wheel turns as far round its column as the hands go round it; with both hands
+  on it, by what they do together. It turns at most `STEERING_RATIO` times the front wheels' lock
+  either way. The turn over that is the input's steer axis, clockwise to the right, so the drawn
+  wheel is where the hands have it.
+- **Letting go.** The wheel springs back to the middle and the thumbstick steers again.
+- **Pedals.** In a driver's seat with no weapon of its own, the triggers are the pedals: the right
+  one accelerates and the left one brakes and then reverses, each as far as it is pulled (past 5%).
+  The brake wins when both are pulled. The thumbstick drives when neither is pulled. A driver who
+  has a gun of their own fires with the right trigger as before.
+- **The speedometer.** Its needle reads the car's speed, to 160 km/h (`CAR_DIAL_TOP`). The figure,
+  such as "84 km/h", is printed under it. It is drawn for everyone riding in the car.
+
+The rim's radius is measured from the model (`models::steering_of`). The hands are taken into the
+model's frame from the driver's eye (`seat_heads[0]`), with the model sitting `centre` under the
+hull's middle. In the browser the needle turns with the speed the car is drawn going
+(`CarModel.setSpeed`).
+
 ## Adding a cockpit to another craft
 
 1. Call `common.cockpit(Part, hull_obj, eye, materials, throttle=..., lift=...)` in its Blender

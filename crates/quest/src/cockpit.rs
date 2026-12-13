@@ -274,6 +274,12 @@ pub fn needle_turns(readings: Readings) -> [[f32; 4]; 2] {
     shares.map(|share| about(dash_normal(), -needle(share)))
 }
 
+/// How a car's speedometer needle is turned on its dial going at `speed`, m/s. The dial faces the
+/// driver, back along the car (+z), and the needle turns clockwise as they look at it.
+pub fn speedo_turn(speed: f32) -> [f32; 4] {
+    about([0.0, 0.0, 1.0], -needle(speed / shared::cockpit::CAR_DIAL_TOP))
+}
+
 /// What the dials say in figures, under each needle: "212 km/h" and "84 m".
 pub fn figures(readings: Readings) -> [String; 2] {
     [format!("{:.0} km/h", readings.speed * 3.6), format!("{:.0} m", readings.height.max(0.0))]
@@ -421,6 +427,15 @@ mod tests {
         };
         assert!(top([0.0, 1.0])[2] < cockpit.stick_grip()[2]);
         assert!(top([1.0, 0.0])[0] > cockpit.stick_grip()[0]);
+    }
+
+    #[test]
+    fn a_cars_needle_stands_up_at_the_middle_of_its_scale_and_turns_right_going_faster() {
+        let up = |speed| rotate(speedo_turn(speed), [0.0, 1.0, 0.0]);
+        let middle = up(shared::cockpit::CAR_DIAL_TOP / 2.0);
+        assert!(middle[1] > 0.999, "{middle:?}");
+        assert!(up(shared::cockpit::CAR_DIAL_TOP)[0] > 0.5, "flat out it points down and to the right");
+        assert!(up(0.0)[0] < -0.5, "standing it points down and to the left");
     }
 
     #[test]

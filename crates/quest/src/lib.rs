@@ -47,6 +47,7 @@ pub mod synth;
 pub mod throw;
 pub mod warp;
 pub mod wear;
+pub mod wheel;
 pub mod world;
 pub mod wrist;
 pub mod xr;

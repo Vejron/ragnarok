@@ -6,11 +6,12 @@
 //! | Control | As an ape | Flying |
 //! |---|---|---|
 //! | The controllers | Its hands: pressed on the ground and on things they move it | |
-//! | The grips | Each has its hand take hold | |
+//! | The grips | Each has its hand take hold; in a car's driver's seat, of the steering wheel's rim | |
 //! | Left stick | Steers the parachute, swims, drives; up and down in a mortar's seat walks its range dial | Flies the way the head faces |
 //! | Right stick, sideways | Turns in steps of 30° | The same |
 //! | Right stick, up and down | | Rises and sinks |
-//! | Right trigger | Fires what is in hand | |
+//! | Right trigger | Fires what is in hand; a car's accelerator, where its driver has no gun | |
+//! | Left trigger | A car's brake and reverse, where its driver has no gun | |
 //! | A | Reloads | |
 //! | B | Takes the next thing of the hotbar in hand, and after the last empty hands | |
 //! | Y | Gets into a vehicle and out | |
@@ -142,6 +143,9 @@ const THROWN: (f32, f32) = (0.03, 0.5);
 /// The tick in the left hand as it closes on a helicopter's lever or the throttle, or lets go of
 /// it: how long, seconds, and how hard, 0 to 1.
 const LEVER_FELT: (f32, f32) = (0.015, 0.3);
+/// How far a trigger is pulled, of its travel, before it works a car's pedal: a resting finger
+/// does not creep the car along.
+const PEDAL_SLACK: f32 = 0.05;
 /// The colour of the figures printed on a cockpit's dials, linear RGBA: near black on their pale faces.
 const DASH_FIGURES: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
 /// How high over the ground the floor of the play area starts, metres.
@@ -620,6 +624,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let grip = actions.create_action::<oxr::Posef>("grip", "Palms", &sides)?;
     let aim = actions.create_action::<oxr::Posef>("aim", "Where the hands point", &sides)?;
     let squeeze = actions.create_action::<f32>("squeeze", "Close a hand", &sides)?;
+    // How far each trigger is pulled: a car's driver's brake (left) and accelerator (right).
+    let pedals = actions.create_action::<f32>("pedals", "Brake and accelerate", &sides)?;
     let kick = actions.create_action::<oxr::Haptic>("kick", "A gun's kick", &[])?;
     let thump = actions.create_action::<oxr::Haptic>("thump", "A hit taken", &[])?;
     instance.suggest_interaction_profile_bindings(
@@ -641,6 +647,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             oxr::Binding::new(&menu_button.0, instance.string_to_path("/user/hand/left/input/menu/click")?),
             oxr::Binding::new(&squeeze, instance.string_to_path("/user/hand/left/input/squeeze/value")?),
             oxr::Binding::new(&squeeze, instance.string_to_path("/user/hand/right/input/squeeze/value")?),
+            oxr::Binding::new(&pedals, instance.string_to_path("/user/hand/left/input/trigger/value")?),
+            oxr::Binding::new(&pedals, instance.string_to_path("/user/hand/right/input/trigger/value")?),
             oxr::Binding::new(&grip, instance.string_to_path("/user/hand/left/input/grip/pose")?),
             oxr::Binding::new(&grip, instance.string_to_path("/user/hand/right/input/grip/pose")?),
             oxr::Binding::new(&aim, instance.string_to_path("/user/hand/left/input/aim/pose")?),
@@ -852,6 +860,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     // (`flying`), before any turn of the play area.
     let mut lever = flying::Lever::default();
     let mut lever_grip: Option<[f32; 3]> = None;
+    // A car's driver's hands on its steering wheel (`wheel`), and the steer they ask for while they
+    // hold it, to draw the wheel where the hands have it.
+    let mut wheel = crate::wheel::Wheel::default();
+    let mut wheel_steer: Option<f32>;
     // Where the lever is, 0 to 1, for the wrist, while the player flies a helicopter.
     let mut shown_lever: Option<f32> = None;
     // The pilot's hands on a cockpit's stick and throttle lever (`cockpit`), and the figures on its
@@ -1441,6 +1453,48 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 shown_lever = None;
                 pilot_hands = cockpit::Pilot::default();
             }
+            // A car's driver steers with their hands on its wheel, and with a seat that has no gun
+            // of its own the triggers are its pedals: the right accelerates, the left brakes and
+            // then reverses ([docs/COCKPIT.md](../../../docs/COCKPIT.md#cars)).
+            let car = riding.as_ref().filter(|sat| sat.seat == 0 && flier.is_none()).and_then(|sat| Some((sat, models.of(sat.kind)?.steering?, models.of(sat.kind)?.centre)));
+            match car {
+                Some((sat, steering, centre)) => {
+                    let def = vehicle_def(sat.kind);
+                    let eye = def.seat_heads.first().copied().unwrap_or_default();
+                    // Where each closed grip is in the model's frame: the head's point of the play area is
+                    // at the driver's eye, and the model sits `centre` under the hull's middle.
+                    let hand = |i: usize| -> Option<[f32; 3]> {
+                        let palm = controllers[i].0.locate(&stage, state.predicted_display_time).ok().filter(|palm| palm.location_flags.contains(oxr::SpaceLocationFlags::POSITION_VALID))?;
+                        let closed = !idle && squeeze.state(&session, sides[i]).is_ok_and(|state| state.current_state > SQUEEZED);
+                        let p = palm.pose.position;
+                        let from_head = maths::rotate(facing, [p.x - sat.head[0], p.y - sat.head[1], p.z - sat.head[2]]);
+                        let inside = maths::rotate(undone(sat.hull), from_head);
+                        closed.then(|| [eye[0] + inside[0], eye[1] + inside[1] + centre, eye[2] + inside[2]])
+                    };
+                    let turned = wheel.work(steering.hub, steering.radius, [hand(0), hand(1)], def.spec.steer_lock * crate::spin::STEERING_RATIO);
+                    for side in (0..2).filter(|&side| turned.changed[side]) {
+                        let felt = oxr::HapticVibration::new().duration(oxr::Duration::from_nanos((LEVER_FELT.0 * 1e9) as i64)).amplitude(LEVER_FELT.1).frequency(oxr::FREQUENCY_UNSPECIFIED);
+                        let _ = thump.apply_feedback(&session, sides[side], &felt);
+                    }
+                    wheel_steer = turned.steer;
+                    intent.strafe = turned.steer.unwrap_or(intent.strafe);
+                    if def.mounts.iter().all(|mount| mount.seat != 0) {
+                        let pulled = |side: usize| if idle { 0.0 } else { pedals.state(&session, sides[side]).map_or(0.0, |state| state.current_state) };
+                        let (brake, gas) = (pulled(0), pulled(1));
+                        // Either pulled past its slack drives; the brake wins over the accelerator.
+                        if brake > PEDAL_SLACK {
+                            intent.forward = -brake;
+                        } else if gas > PEDAL_SLACK {
+                            intent.forward = gas;
+                        }
+                        intent.buttons &= !BUTTON_FIRE;
+                    }
+                }
+                None => {
+                    wheel = crate::wheel::Wheel::default();
+                    wheel_steer = None;
+                }
+            }
             nearest = None;
             unstepped = (unstepped + elapsed).min(MOST_TICKS as f32 * TICK_DT);
             while unstepped >= TICK_DT {
@@ -1678,7 +1732,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 let predicted = link.client.driver.driving().zip(link.client.driver.pose(unstepped / TICK_DT, elapsed));
                 let driven = predicted.map(|(id, pose)| (id, pose.position, pose.rotation));
                 // The steering of the vehicle one drives, as one turns it, not as the server says it back.
-                let steered = predicted.map(|(id, pose)| (id, pose.steer));
+                let steered = predicted.map(|(id, pose)| (id, wheel_steer.unwrap_or(pose.steer)));
                 tally.car = tally.car.max(link.client.driver.last_correction);
                 match others::seat(&link.client.replica, tick, link.client.local_id, driven) {
                     Some(seat) => {
@@ -2346,6 +2400,23 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 dash_sheet.text([dial[0] - middle[0], -0.04], 0.013, DASH_FIGURES, &figure, vkengine::hud::Align::Centre);
                             }
                             let face = times(orientation, shared::quat::from_axes([1.0, 0.0, 0.0], up, normal));
+                            let at = maths::rotate(orientation, middle);
+                            dash_at = Some((std::array::from_fn(|k| position[k] + f64::from(at[k])), face));
+                        }
+                        // A car's speedometer, for whoever rides in it: its needle at the speed, and the
+                        // figure under it.
+                        if let (Some(needle), true) = (parts.speedo, own_seat.is_some_and(|(vehicle, _)| vehicle == shown.id)) {
+                            let speed = match link.client.driver.driving() {
+                                Some(id) if id == shown.id => link.client.driver.speed(),
+                                _ => shown.velocity[0].hypot(shown.velocity[1]),
+                            };
+                            let (at, turned) = cockpit::turned(needle.pivot, cockpit::speedo_turn(speed)).on(position, orientation);
+                            bodies.push(Body { shape: needle.shape, position: at, orientation: turned, scale: 1.0, glow: 0.0, finish: plain });
+                            dash_sheet.clear();
+                            dash_sheet.text([0.0, -0.043], 0.009, DASH_FIGURES, &cockpit::figures(cockpit::Readings { speed, height: 0.0 })[0], vkengine::hud::Align::Centre);
+                            // The panel lies on the dial's face, a little proud, facing back along the car.
+                            let middle = [needle.pivot[0], needle.pivot[1], needle.pivot[2] + 0.006];
+                            let face = times(orientation, shared::quat::from_axes([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]));
                             let at = maths::rotate(orientation, middle);
                             dash_at = Some((std::array::from_fn(|k| position[k] + f64::from(at[k])), face));
                         }

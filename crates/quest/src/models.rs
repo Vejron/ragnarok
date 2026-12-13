@@ -230,6 +230,14 @@ pub struct Cockpit {
     pub needles: [Moved; 2],
 }
 
+/// A car's steering wheel as its driver's hands find it: the middle of its rim in the model, which
+/// it turns about along the vehicle's length, and the rim's radius, metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Steering {
+    pub hub: [f32; 3],
+    pub radius: f32,
+}
+
 /// A part of a model that moves on it: its shape, in the model's own frame, and the point of the
 /// model it turns about, metres.
 #[derive(Clone, Copy)]
@@ -339,6 +347,9 @@ pub struct Parts {
     pub spinners: Vec<Spinner>,
     /// Its pilot's cockpit, if it has one.
     pub cockpit: Option<Cockpit>,
+    /// A car's steering wheel, as its driver's hands find it, and its speedometer's needle.
+    pub steering: Option<Steering>,
+    pub speedo: Option<Moved>,
     /// What of it a round leaves a mark on: its hull, turret and gun.
     pub surfaces: crate::hull::Surfaces,
     /// For a car, what of it is drawn apart to show its wear: its lamps, panes, bumpers and doors.
@@ -482,6 +493,15 @@ fn spinning<'a>(model: &'a Model, kind: u8) -> Vec<(&'a str, [f32; 3], Spin)> {
 
 /// The parts of `model` that spin, each a shape about its own point, wheels and rotors alike sharing
 /// one.
+/// A model's steering wheel, if it has one (`tools/vehicles/build_car.py`, `cockpit`): its hub and
+/// the reach of its rim from the hub across the vehicle's length.
+fn steering_of(model: &Model) -> Result<Option<Steering>> {
+    let Some(hub) = model.origin("steering") else { return Ok(None) };
+    let rim = model.part(|path| path.contains(&"steering"), |_| true)?;
+    let radius = rim.vertices.iter().map(|vertex| (vertex.position[0] - hub[0]).hypot(vertex.position[1] - hub[1])).fold(0.0, f32::max);
+    Ok(Some(Steering { hub, radius }))
+}
+
 fn spinners(engine: &mut Engine, model: &Model, kind: u8) -> Result<Vec<Spinner>> {
     let mut made: Vec<(MeshData, ShapeId, std::sync::Arc<vkengine::debris::Reach>)> = Vec::new();
     let mut out = Vec::new();
@@ -567,7 +587,7 @@ impl Models {
                 let path = dir.join(format!("{}.glb", named.file));
                 let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
                 let model = Model::read(&bytes)?;
-                let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some());
+                let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&NEEDLES[0]) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some());
                 // A car's lamps, bumpers and doors are drawn apart from its body, to show its wear.
                 let (body, panes, wear) = if shared::vehicles::vehicle_def(named.kind).car_wheels {
                     let apart = crate::wear::apart(engine, &model, named.kind, named.centre, &|path| !moves(path))?;
@@ -620,8 +640,14 @@ impl Models {
                     }
                     None => None,
                 };
+                // A car's speedometer: its needle, which stands alone on its dash, with no cockpit.
+                let speedo = match (&cockpit, model.origin(NEEDLES[0])) {
+                    (None, Some(pivot)) => Some(Moved { shape: engine.add_shape(&model.part(|path| path.contains(&NEEDLES[0]), |_| true)?)?, pivot }),
+                    _ => None,
+                };
+                let steering = steering_of(&model)?;
                 if named.kind != KIND_TITAN {
-                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, spinners, cockpit, surfaces, wear, headlight, paints: named.paints, gloss: named.gloss });
+                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, spinners, cockpit, steering, speedo, surfaces, wear, headlight, paints: named.paints, gloss: named.gloss });
                 }
                 // A Titan's nodes are named in `tools/vehicles/build_titan.py`: its torso, its head
                 // and each bone of its limbs, with the fingers and the gun under the fists.
@@ -648,7 +674,7 @@ impl Models {
                     closed: [node("fist_L", &["closed_L"])?, node("fist_R", &["closed_R"])?],
                 };
                 let torso = engine.add_shape(&model.part(|path| path == ["torso"], |_| true)?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), spinners: Vec::new(), cockpit: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paints: named.paints, gloss: named.gloss })
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), spinners: Vec::new(), cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paints: named.paints, gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -864,6 +890,28 @@ mod tests {
     }
 
     #[test]
+    fn every_car_with_a_steering_wheel_has_a_speedometer_and_a_wheel_a_hand_can_go_round() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        let mut cars = 0;
+        for named in MODELS.iter().filter(|named| named.node.is_none()) {
+            let Ok(bytes) = std::fs::read(dir.join(format!("{}.glb", named.file))) else { continue };
+            let model = Model::read(&bytes).unwrap();
+            let Some(steering) = steering_of(&model).unwrap() else { continue };
+            cars += 1;
+            assert!((0.15..0.26).contains(&steering.radius), "{}: a rim of {}", named.file, steering.radius);
+            let needle = model.origin(NEEDLES[0]).unwrap_or_else(|| panic!("{}: no speedometer", named.file));
+            // The dial is ahead of the wheel and within a reach of it.
+            assert!(needle[2] < steering.hub[2] + 0.01 && (0..3).map(|k| (needle[k] - steering.hub[k]).powi(2)).sum::<f32>().sqrt() < 0.9, "{}: {needle:?} {steering:?}", named.file);
+            // The wheel is ahead of and below the driver's eye, where the hands reach it: the model sits
+            // `centre` under the hull's middle, which the seat is measured from.
+            let eye = shared::vehicles::vehicle_def(named.kind).seat_heads[0];
+            let [x, y, z] = [steering.hub[0] - eye[0], steering.hub[1] - named.centre - eye[1], steering.hub[2] - eye[2]];
+            assert!(x.abs() < 0.1 && (-0.75..-0.1).contains(&y) && (-0.75..-0.2).contains(&z), "{}: the wheel at {:?} from the eye", named.file, [x, y, z]);
+        }
+        assert!(cars >= 20, "{cars}");
+    }
+
+    #[test]
     fn wheels_roll_on_their_sides_the_front_ones_steer_and_rotors_and_propellers_spin() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
         let read = |file: &str| std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
@@ -930,7 +978,7 @@ mod tests {
 
     #[test]
     fn a_hurt_cars_paint_dulls_and_a_wrecks_chars_even_one_modelled_in_its_own_colours() {
-        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, spinners: Vec::new(), cockpit: None, paints, gloss: Finish::GLOSS };
+        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, spinners: Vec::new(), cockpit: None, steering: None, speedo: None, paints, gloss: Finish::GLOSS };
         let car = parts(&[0xb3161c]);
         assert_eq!(car.worn(1, None, false).paint, car.finish(1).paint);
         let red = |finish: Finish| finish.paint.unwrap()[0];

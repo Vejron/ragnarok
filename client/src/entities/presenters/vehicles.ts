@@ -344,6 +344,8 @@ export class Vehicles implements Presenter<Frame> {
     // A car's wheels spin where it stands, or stop dead under the brake, as its tyres slip.
     if (model instanceof CarModel) {
       model.setSlip(entity.steer?.slip ?? 0, throttle, frame.dt)
+      // Its speedometer reads what the car is drawn going, which its riders see in first person.
+      model.setSpeed(this.motion.get(id)?.velocity.length() ?? 0)
       // Its wheels ride their springs on the ground under the pose it is drawn at, near enough to see.
       if (model.hubPoints.length > 0) model.setHeights(this.heights(kind, model.hubPoints, drawnAt, drawnTurn), frame.dt)
     }

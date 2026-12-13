@@ -3,7 +3,7 @@ import { parseModel, unlitMaterial } from './models'
 import { GLASSY, PAINTED, litMaterial } from './lit'
 import {
   AMV_MAX_STEER, AMV_SEATS, AMV_WHEEL_RADIUS, BUS_MAX_STEER, BUS_SEATS, BUS_WHEEL_RADIUS, EPA_MAX_STEER, EPA_SEATS, EPA_WHEEL_RADIUS, GOLF_CART_MAX_STEER, GOLF_CART_SEATS, GOLF_CART_WHEEL_RADIUS, TECHNICAL_MAX_STEER, TECHNICAL_SEATS, TECHNICAL_WHEEL_RADIUS, JEEP_MAX_STEER, JEEP_WHEEL_RADIUS, ROADSTER_MAX_STEER, ROADSTER_SEATS, ROADSTER_WHEEL_RADIUS, SCANNER_MAX_STEER, SCANNER_SEATS, SCANNER_WHEEL_RADIUS, SNOWMOBILE_MAX_STEER, SNOWMOBILE_SEATS, SNOWMOBILE_WHEEL_RADIUS, SNOWRACER_MAX_STEER, SNOWRACER_SEATS, SNOWRACER_WHEEL_RADIUS, SPORTS_MAX_STEER, SPORTS_SEATS,
-  SPORTS_WHEEL_RADIUS, CAR_SEATS,
+  SPORTS_WHEEL_RADIUS, CAR_SEATS, CAR_DIAL_TOP, DIAL_SWEEP,
   SAAB_900_MAX_STEER, SAAB_900_SEATS, SAAB_900_WHEEL_RADIUS, SAAB_9000_MAX_STEER, SAAB_9000_SEATS, SAAB_9000_WHEEL_RADIUS, VOLVO_240_MAX_STEER, VOLVO_240_SEATS, VOLVO_240_WHEEL_RADIUS, VOLVO_740_MAX_STEER, VOLVO_740_SEATS, VOLVO_740_WHEEL_RADIUS, GTI_MAX_STEER, GTI_SEATS, GTI_WHEEL_RADIUS, TRANSPORTER_MAX_STEER, TRANSPORTER_SEATS, TRANSPORTER_WHEEL_RADIUS, KADETT_MAX_STEER, KADETT_SEATS, KADETT_WHEEL_RADIUS, OMEGA_MAX_STEER, OMEGA_SEATS, OMEGA_WHEEL_RADIUS, SIERRA_MAX_STEER, SIERRA_SEATS, SIERRA_WHEEL_RADIUS, ESCORT_MAX_STEER, ESCORT_SEATS, ESCORT_WHEEL_RADIUS,
   POLICE_CAR_MAX_STEER, POLICE_CAR_SEATS, POLICE_CAR_WHEEL_RADIUS, AMBULANCE_MAX_STEER, AMBULANCE_SEATS, AMBULANCE_WHEEL_RADIUS, POLICE_VAN_MAX_STEER, POLICE_VAN_SEATS, POLICE_VAN_WHEEL_RADIUS,
 } from '@/sim/consts'
@@ -248,6 +248,8 @@ export class CarModel implements VehicleModel {
   private readonly scanners: { meshes: { mesh: Mesh; dark: Material }[]; at: Vector3 }[] = []
   /** The steering wheel (`steering`), which turns about its column, the node's own Z; null for a car without one. */
   private readonly steering: Node | null
+  /** The speedometer's needle (`needle_speed`), which turns about the dial's face, the node's own Z; null without one. */
+  private readonly speedo: Node | null
   /** The body's opaque meshes, whose backs are its lining. */
   private readonly skins: Mesh[] = []
   /** The lining over each of `skins`, once the camera has first come close; null until then. */
@@ -283,6 +285,7 @@ export class CarModel implements VehicleModel {
       if (node instanceof Mesh && (node.material === paint || node.material.name === 'merged')) this.skins.push(node)
     })
     this.steering = model.getObjectByName('steering') ?? null
+    this.speedo = model.getObjectByName('needle_speed') ?? null
     const points: number[] = []
     if (!RIGID.has(name)) {
       // The root stands at the origin until it is first placed, so the world is the car's frame here.
@@ -340,6 +343,11 @@ export class CarModel implements VehicleModel {
       hub.lift = lift
       hub.node.position.y = hub.rest + lift
     })
+  }
+
+  /** Turns the speedometer's needle to `speed`, m/s: clockwise as the driver looks at it, from down and to the left. */
+  setSpeed(speed: number) {
+    if (this.speedo) this.speedo.rotation.z = -(Math.max(0, Math.min(1, speed / CAR_DIAL_TOP)) - 0.5) * DIAL_SWEEP
   }
 
   /**

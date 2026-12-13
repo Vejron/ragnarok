@@ -23,6 +23,8 @@ Conventions
                                                        end: the game lifts them about -Y (glTF Z), FL negative, FR positive
       `steering`                                       the steering wheel (`cockpit`), origin at the middle of its rim, upright and
                                                        facing the driver: the game turns it about Y (glTF Z) with the front wheels
+      `needle_speed`                                   the speedometer's needle (`cockpit`), pointing straight up, origin on the
+                                                       dial's middle: the game turns it about Y (glTF Z) with the speed
       `nozzle_rear_N`, `nozzle_lift_N`                the Roadster's thruster mouths: the rear ones blow backwards, the lift ones down
   * Materials: `paint` is tinted per car at runtime; `lamp` is drawn unlit; `dark` (tyres, trim, seats),
     `glass`, `steel` (rims, bars), `red`, `white` and `amber` keep their colours.
@@ -1146,8 +1148,10 @@ def cockpit(body, wheel, radius=0.18, dash=None, mirror=None):
     wheel is a part of its own, `steering`, with its origin at `wheel`, the middle of its rim: a rim,
     two spokes and a hub, upright and facing the driver, so the game turns it about the car's
     length. With `dash`, (y, z) of the back edge of the dash's top, a column runs from the wheel into
-    the dash and a binnacle with two white dials stands on it. With `mirror`, (y, z) of a point under
-    the head of the windscreen on the car's middle, a rear-view mirror hangs there. Returns the wheel."""
+    the dash and a binnacle with two white dials stands on it; without, a small binnacle with one dial
+    stands on the column behind the wheel's top. The left dial, or the only one, is the speedometer, with
+    its needle a part of its own, `needle_speed`. With `mirror`, (y, z) of a point under the head of the
+    windscreen on the car's middle, a rear-view mirror hangs there. Returns the wheel."""
     x, y, z = wheel
     # Never in the dash itself: a hand's breadth proud of it at the least.
     if dash:
@@ -1171,6 +1175,19 @@ def cockpit(body, wheel, radius=0.18, dash=None, mirror=None):
         body.box((x, dy + 0.06, dz + 0.05), (0.36, 0.12, 0.1), DARK)
         for side in (-1, 1):
             body.decal((x + side * 0.085, dy - 0.002, dz + 0.052), (0.075, 0.075), (0, -1, 0), WHITE, sides=8)
+        speedo = (x - 0.085, dy - 0.002, dz + 0.052)
+    else:
+        # A pod on the column, ahead of the wheel and above its rim, its face towards the driver.
+        py, pz = y + 0.12, z + radius + 0.05
+        body.box((x, py + 0.04, pz), (0.12, 0.08, 0.1), DARK)
+        body.box((x, py + 0.04, (z + pz) / 2), (0.03, 0.03, pz - z), DARK)
+        body.decal((x, py - 0.002, pz), (0.075, 0.075), (0, -1, 0), WHITE, sides=8)
+        speedo = (x, py - 0.002, pz)
+    # The speedometer's needle, black on the white face, standing just proud of it and pointing up it.
+    needle = Part("needle_speed", (speedo[0], speedo[1] - 0.004, speedo[2]))
+    needle.box((0.0, 0.0, 0.012), (0.005, 0.003, 0.03), DARK)
+    needle.box((0.0, 0.0, 0.0), (0.01, 0.004, 0.01), DARK)
+    needle.build()
     if mirror:
         my, mz = mirror
         body.box((0.0, my, mz), (0.22, 0.02, 0.065), DARK)
@@ -2132,8 +2149,14 @@ def preview(directory, name):
         "front": ("ORTHO", Vector((0, 12, 0.0)) * far, Vector((0, 0, 0.0)), 3.6 * far),
         "rear": ("PERSP", Vector((-5.5, -6.0, 3.0)) * far, Vector((0, 0, 0.0)), 0),
     }
+    # What the driver sees from their head: the wheel and the speedometer, as the headset shows them.
+    driver = bpy.data.objects.get("seat_0")
+    if driver and bpy.data.objects.get("steering"):
+        views["driver"] = ("DRIVER", driver.location.copy(), driver.location + Vector((0.0, 1.0, -0.45)), 0)
     for view, (kind, pos, target, scale) in views.items():
-        cam_data.type = kind
+        cam_data.type = "PERSP" if kind == "DRIVER" else kind
+        cam_data.lens, cam_data.clip_start = (14, 0.05) if kind == "DRIVER" else (50, 0.1)
+        scene.display.shading.show_backface_culling = kind == "DRIVER"
         if kind == "ORTHO":
             cam_data.ortho_scale = scale
         cam.location = pos

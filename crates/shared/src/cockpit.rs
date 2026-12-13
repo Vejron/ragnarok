@@ -60,6 +60,11 @@ pub const SPEED_DIAL_TOP: f32 = 83.33333;
 pub const HEIGHT_DIAL_TOP: f32 = 500.0;
 /// How far a hand closing its grip may be from a control's handle and still take it, metres.
 pub const GRAB_REACH: f32 = 0.12;
+/// The speed at the top of a car's speedometer, metres a second (160 km/h, as the browser's).
+pub const CAR_DIAL_TOP: f32 = 44.44444;
+/// How far a hand closing its grip may be from a car's steering wheel's rim, out of its plane or in
+/// it, and still take hold of the wheel, metres.
+pub const WHEEL_REACH: f32 = 0.08;
 
 /// A cockpit as it sits in one kind's hull.
 #[derive(Clone, Copy, Debug, PartialEq)]

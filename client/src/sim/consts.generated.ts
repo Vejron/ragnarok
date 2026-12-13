@@ -2257,6 +2257,15 @@ export const HEIGHT_DIAL_TOP = 500.0
 /** How far a hand closing its grip may be from a control's handle and still take it, metres. */
 export const GRAB_REACH = 0.12
 
+/** The speed at the top of a car's speedometer, metres a second (160 km/h, as the browser's). */
+export const CAR_DIAL_TOP = 44.44444
+
+/**
+ * How far a hand closing its grip may be from a car's steering wheel's rim, out of its plane or in
+ * it, and still take hold of the wheel, metres.
+ */
+export const WHEEL_REACH = 0.08
+
 /**
  * The air ambulance (`KIND_AIR_AMBULANCE`): a light twin-engined helicopter after the EC135, with
  * skids, a shrouded tail fan and no weapons. The pilot sits front right, as helicopter pilots do, with

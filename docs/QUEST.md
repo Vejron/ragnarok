@@ -376,6 +376,11 @@ door the soldier stands by or the first that is free.
   out), so the horizon tilts on a slope and over a kerb, and it is level again on getting out.
 - **The stick drives.** The stick that walks is the wheel and the pedals (`CarControls::driven` reads
   the same two axes on the server), and X is the handbrake.
+- **The hands drive a car** ([COCKPIT.md](COCKPIT.md#cars)). A grip closed on the rim of a car's
+  steering wheel takes it, and the wheel turns as far as the hands go round it; let go, it springs
+  back and the stick steers again. In a driver's seat with no gun of its own, the right trigger is the
+  accelerator and the left the brake and reverse, each as far as it is pulled. The dash's
+  speedometer reads the speed, with the figure printed under it, for everyone riding in the car.
 - **B switches the lamps** in the driver's seat, as the browser's L does (`BUTTON_LAMP`; the
   server switches them on a fresh press). A is the next seat, and in a seat B leaves the hotbar
   alone. They are seen from inside and by
