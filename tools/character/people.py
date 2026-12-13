@@ -429,15 +429,18 @@ CLOTHES = {
 #: pattern says (`VEST`).
 ROLE = {"officer": 0.5, "medic": 0.25}
 #: The levels of the vest's pattern, in the alpha of the shirt's picture in the atlas (1 elsewhere):
-#: the vest, its upper and lower reflective bands, and the cross on its back. The clients read a
-#: level as the nearest fifth (`standard.wgsl.ts`, the Quest's `world.wgsl`): an officer's vest is
-#: yellow with both bands, a medic's green-yellow with the lower band and a white cross.
-VEST = {"vest": 0.8, "upper": 0.6, "lower": 0.4, "cross": 0.2}
+#: the vest, the cross on its back and its two reflective bands. The clients blend the colours of the
+#: levels a picture read between pixels falls between (`standard.wgsl.ts`, the Quest's `world.wgsl`),
+#: so each part of the vest is next to the vest in this order and the edges are smooth: an officer's
+#: vest is yellow with grey bands and no cross, a medic's green-yellow with grey bands and a white cross.
+VEST = {"vest": 0.8, "cross": 0.6, "band": 0.4}
 #: The looks whose fitted shirt the pattern is drawn from, one for each shirt.
 PATTERNED = ("officer_man", "officer_woman")
 #: How many pixels past its triangles the pattern is carried into the atlas's gutters, so a picture
 #: read between pixels at a seam does not take in the cloth's level.
 VEST_BLEED = 6
+#: How far inside the trunk's side the vest's side and armholes are, metres.
+VEST_INSET = 0.02
 #: The colour drawn over a look's hair, where its hair's own is not right for it (a white bob).
 HAIR = {"civilian_blouse": srgb(0x5A3A26), "civilian_jeans": srgb(0xC9A66B)}
 #: Logos printed on MakeHuman's clothes, painted over with the cloth round them: (image, [(u0, v0, u1,
@@ -796,7 +799,7 @@ def build(groups, materials):
                         if high and kind in ROLE:
                             cols[li, 3] = ROLE[kind]
                 if look in PATTERNED:
-                    patterned.append((key, me, coords, np.argmax(mine, axis=1), highs))
+                    patterned.append((key, me, coords, highs))
             else:
                 c = HAIR.get(look, (1.0, 1.0, 1.0, 1.0)) if piece == "hair" else (1.0, 1.0, 1.0, 1.0)
                 cols[:] = c
@@ -809,8 +812,8 @@ def build(groups, materials):
             objs.append(obj)
 
         frame = Frame(pieces, joints)
-        for key, me, coords, dominant, highs in patterned:
-            vest_pattern(atlas, key, me, coords, dominant, highs, frame, groups)
+        for key, me, coords, highs in patterned:
+            vest_pattern(atlas, key, me, coords, highs, frame)
         if look == REFERENCE:
             global HEAD_MIDDLE
             body_coords = pieces[0][0]
@@ -849,10 +852,10 @@ def build(groups, materials):
     return target, bodies, joints, textures
 
 
-def vest_pattern(atlas, key, me, coords, dominant, highs, frame, groups):
+def vest_pattern(atlas, key, me, coords, highs, frame):
     """Draws the high-visibility vest's pattern (`VEST`) into the alpha of shirt `key`'s picture in
     the atlas, from shirt `me` as it is fitted: each pixel of each of its triangles above the hips is
-    found on the body (`coords`, metres; `dominant`, each vertex's heaviest bone) and given the level
+    found on the body (`coords`, metres) and given the level
     of the vest there, its heights the old built vests' on this body (`frame.z`)."""
     w, h = ATLAS
     x0, y0, size = atlas.places[key]
@@ -861,19 +864,20 @@ def vest_pattern(atlas, key, me, coords, dominant, highs, frame, groups):
     uv = np.zeros(len(me.loops) * 2)
     me.uv_layers[0].data.foreach_get("uv", uv)
     uv = uv.reshape(-1, 2)
-    trunk = {groups[b] for b in ("pelvis", "spine", "chest")}
     Z = frame.z
     lo, hi = Z(1.04), Z(1.37)
-    bands = {"upper": (Z(1.25), Z(1.275)), "lower": (Z(1.13), Z(1.155))}
+    bands = [(Z(1.25), Z(1.275)), (Z(1.13), Z(1.155))]
     # The cross on the back, above the upper band: its middle, and its arms' half length and width.
     cross_z, arm, thick = Z(1.32), 0.04, 0.014
     middle_z = np.array([row[0] for row in frame.chest])
     middle_y = np.array([row[1] for row in frame.chest])
+    # How far out from the middle the vest reaches at each height: the trunk's half width without the
+    # arms, less a little, so its side and its armholes are one smooth line, not the shirt's triangles.
+    half_w = np.array([row[2] for row in frame.chest]) - VEST_INSET
     me.calc_loop_triangles()
     for tri in me.loop_triangles:
         if not highs[tri.polygon_index]:
             continue
-        on_trunk = sum(int(dominant[v]) in trunk for v in tri.vertices) >= 2
         corners = np.array([(uv[li][0] * w, (1.0 - uv[li][1]) * h) for li in tri.loops])
         where = coords[list(tri.vertices)]
         xa, ya = np.floor(corners.min(axis=0)).astype(int)
@@ -890,16 +894,15 @@ def vest_pattern(atlas, key, me, coords, dominant, highs, frame, groups):
         px, py = np.floor(xs[inside]).astype(int), np.floor(ys[inside]).astype(int)
         p = l0[inside, None] * where[0] + l1[inside, None] * where[1] + l2[inside, None] * where[2]
         level = np.ones(len(p))
-        if on_trunk:
-            x, y, z = p[:, 0], p[:, 1], p[:, 2]
-            vest = (z >= lo) & (z <= hi)
-            level[vest] = VEST["vest"]
-            for name, (b0, b1) in bands.items():
-                level[vest & (z >= b0) & (z <= b1)] = VEST[name]
-            back = y > np.interp(z, middle_z, middle_y)
-            dz = np.abs(z - cross_z)
-            cross = back & (((np.abs(x) <= arm) & (dz <= thick)) | ((np.abs(x) <= thick) & (dz <= arm)))
-            level[vest & cross] = VEST["cross"]
+        x, y, z = p[:, 0], p[:, 1], p[:, 2]
+        vest = (z >= lo) & (z <= hi) & (np.abs(x) <= np.interp(z, middle_z, half_w))
+        level[vest] = VEST["vest"]
+        for b0, b1 in bands:
+            level[vest & (z >= b0) & (z <= b1)] = VEST["band"]
+        back = y > np.interp(z, middle_z, middle_y)
+        dz = np.abs(z - cross_z)
+        cross = back & (((np.abs(x) <= arm) & (dz <= thick)) | ((np.abs(x) <= thick) & (dz <= arm)))
+        level[vest & cross] = VEST["cross"]
         keep = (px >= x0) & (px < x0 + size) & (py >= y0) & (py < y0 + size)
         alpha[py[keep], px[keep]] = np.minimum(np.where(drawn[py[keep], px[keep]], alpha[py[keep], px[keep]], 1.0), level[keep])
         drawn[py[keep], px[keep]] = True

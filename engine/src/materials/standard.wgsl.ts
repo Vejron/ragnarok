@@ -119,29 +119,38 @@ const RIM_SKY = 0.22;
 const RIM_SUN = 0.3;
 // A high-visibility vest (Material.vests), linear: an officer's yellow and a medic's green-yellow, the
 // reflective bands' grey and the medic's white cross, as the people's build names them (dummy.py's
-// HIVIS, HIVIS_GREEN, SHINE, WHITE). The shirt's greys are brought to a median of VEST_GREY, so the
-// vest keeps the cloth's folds as a share of it.
+// HIVIS, HIVIS_GREEN, SHINE, WHITE). The vest is its own flat cloth: none of the shirt's pattern shows
+// through it.
 const VEST_POLICE = vec3f(0.716, 0.723, 0.042);
 const VEST_MEDIC = vec3f(0.578, 0.73, 0.045);
 const VEST_BAND = vec3f(0.491, 0.533, 0.584);
 const VEST_CROSS = vec3f(0.807, 0.807, 0.776);
-const VEST_GREY = 0.638;
 
-// The vest's colour on a shirt marked for \`role\` (its vertex alpha: about 0.5 an officer, 0.25 a
-// medic), where the map's alpha is at \`level\` of the pattern (fifths: 4 the vest, 3 its upper band, 2
-// its lower, 1 the cross), or a negative colour where there is none.
-fn vestColour(role: f32, level: f32) -> vec3f {
-  let step = round(level * 5.0);
-  if (role > 0.9 || step > 4.5 || step < 0.5) {
-    return vec3f(-1.0);
+// The colour of the vest's part \`step\` (fifths of the picture's alpha: 4 the vest, 3 the cross on its
+// back, 2 a reflective band; people.py's \`VEST\`) on a shirt marked for \`role\` (its vertex alpha:
+// about 0.5 an officer, 0.25 a medic). An officer's vest has no cross.
+fn vestPart(role: f32, step: f32) -> vec3f {
+  if (step > 3.5) {
+    return select(VEST_MEDIC, VEST_POLICE, role > 0.375);
   }
-  if (role > 0.375) {
-    return select(VEST_POLICE, VEST_BAND, step > 1.5 && step < 3.5);
+  if (step > 2.5) {
+    return select(VEST_CROSS, VEST_POLICE, role > 0.375);
   }
-  if (step < 1.5) {
-    return VEST_CROSS;
+  return VEST_BAND;
+}
+
+// \`cloth\` with a vest painted over it on a shirt marked for \`role\`, where the picture's alpha is
+// \`level\`: between two parts it blends their colours, as the alpha is blended between the
+// picture's pixels, so the vest's edges are smooth.
+fn vested(cloth: vec3f, role: f32, level: f32) -> vec3f {
+  if (role > 0.9) {
+    return cloth;
   }
-  return select(VEST_MEDIC, VEST_BAND, step > 1.5 && step < 2.5);
+  let t = clamp(level * 5.0, 2.0, 5.0);
+  let below = floor(t);
+  let lower = vestPart(role, below);
+  let upper = select(vestPart(role, below + 1.0), cloth, below + 1.0 > 4.5);
+  return select(mix(lower, upper, t - below), cloth, t > 4.999);
 }
 
 // The highlight (Material.gloss): how tight the spot is, and how bright at full gloss.
@@ -175,10 +184,7 @@ ${reflect ? `  if (frame.lightCount.z > 0.5 && dot(in.world, frame.mirror.xyz) <
   var rgb = select(in.color.rgb * texel.rgb, in.color.rgb, onGround);
   let vests = (flags & MAT_VESTS) != 0u;
   if (vests) {
-    let vest = vestColour(in.color.a, texel.a);
-    if (vest.r >= 0.0) {
-      rgb = vest * texel.rgb / VEST_GREY;
-    }
+    rgb = vested(rgb, in.color.a, texel.a);
   }
   if ((flags & MAT_NORMAL_TONE) != 0u) {
     rgb *= normalTexel.a * 2.0;

@@ -1817,29 +1817,38 @@ fn figure_vs(v: Skinned, @builtin(instance_index) index: u32, @builtin(view_inde
 }
 
 // A high-visibility vest, linear, as the browser's `standard.wgsl.ts` has it: an officer's yellow and a
-// medic's green-yellow, the reflective bands' grey and the medic's white cross; and the median the
-// shirt's greys are brought to, so the vest keeps the cloth's folds as a share of it.
+// medic's green-yellow, the reflective bands' grey and the medic's white cross. The vest is its own
+// flat cloth: none of the shirt's pattern shows through it.
 const VEST_POLICE = vec3(0.716, 0.723, 0.042);
 const VEST_MEDIC = vec3(0.578, 0.73, 0.045);
 const VEST_BAND = vec3(0.491, 0.533, 0.584);
 const VEST_CROSS = vec3(0.807, 0.807, 0.776);
-const VEST_GREY = 0.638;
 
-// The vest's colour on a shirt marked for `role` (about 0.5 an officer, 0.25 a medic), where its
-// picture's alpha is at `level` of the vest's pattern (fifths: 4 the vest, 3 its upper band, 2 its
-// lower, 1 the cross; people.py's `VEST`), or a negative colour where there is none.
-fn vest_colour(role: f32, level: f32) -> vec3<f32> {
-    let step = round(level * 5.0);
-    if role > 0.9 || step > 4.5 || step < 0.5 {
-        return vec3(-1.0);
+// The colour of the vest's part `step` (fifths of the picture's alpha: 4 the vest, 3 the cross on its
+// back, 2 a reflective band; people.py's `VEST`) on a shirt marked for `role` (about 0.5 an officer,
+// 0.25 a medic). An officer's vest has no cross.
+fn vest_part(role: f32, step: f32) -> vec3<f32> {
+    if step > 3.5 {
+        return select(VEST_MEDIC, VEST_POLICE, role > 0.375);
     }
-    if role > 0.375 {
-        return select(VEST_POLICE, VEST_BAND, step > 1.5 && step < 3.5);
+    if step > 2.5 {
+        return select(VEST_CROSS, VEST_POLICE, role > 0.375);
     }
-    if step < 1.5 {
-        return VEST_CROSS;
+    return VEST_BAND;
+}
+
+// `cloth` with a vest painted over it on a shirt marked for `role`, where the picture's alpha is
+// `level`: between two parts it blends their colours, as the alpha is blended between the picture's
+// pixels, so the vest's edges are smooth.
+fn vested(cloth: vec3<f32>, role: f32, level: f32) -> vec3<f32> {
+    if role > 0.9 {
+        return cloth;
     }
-    return select(VEST_MEDIC, VEST_BAND, step > 1.5 && step < 2.5);
+    let t = clamp(level * 5.0, 2.0, 5.0);
+    let below = floor(t);
+    let lower = vest_part(role, below);
+    let upper = select(vest_part(role, below + 1.0), cloth, below + 1.0 > 4.5);
+    return select(mix(lower, upper, t - below), cloth, t > 4.999);
 }
 
 // A figure: its colour times its picture's, where it has one, and a vest over a marked shirt.
@@ -1854,9 +1863,8 @@ fn figure_fs(in: Clothed) -> @location(0) vec4<f32> {
     lit.reach = in.reach;
     lit.shadow = in.shadow;
     lit.paint = in.paint * select(texel, vec3(1.0), in.layer < 0);
-    let vest = vest_colour(in.role, picture.a);
-    if in.layer >= 0 && vest.r >= 0.0 {
-        lit.paint = vest * texel / VEST_GREY;
+    if in.layer >= 0 {
+        lit.paint = vested(lit.paint, in.role, picture.a);
     }
     lit.horizon = in.horizon;
     lit.wear = in.wear;
