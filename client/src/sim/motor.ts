@@ -500,6 +500,15 @@ export class SimMotor {
     })
   }
 
+  /**
+   * Writes into `out` where each wheel's centre is held by its spring on a vehicle of `kind` at
+   * `position`, turned by `rotation`, on the world there: its height in the vehicle's frame, metres.
+   * One for each wheel whose hub is at `(x, z)` in `hubs`, taken in pairs in the vehicle's frame.
+   */
+  wheelHeights(kind: number, position: readonly [number, number, number], rotation: readonly [number, number, number, number], hubs: Float32Array, out: Float32Array) {
+    this.sim.wheelHeights(kind, position[0], position[1], position[2], rotation[0], rotation[1], rotation[2], rotation[3], hubs, out)
+  }
+
   /** Simulated vehicle `id`'s state, or null when it is not simulated here. */
   carState(id: number): CarBodyState | null {
     const s = this.sim.carState(id)

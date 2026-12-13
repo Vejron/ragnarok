@@ -2075,6 +2075,31 @@ impl Physics {
         Some(if car.spec.lift == Lift::Rotor { controls.lift } else { controls.throttle }.clamp(-1.0, 1.0))
     }
 
+    /// Where each wheel's centre is on a vehicle of `kind` at `position`, turned by the quaternion
+    /// `rotation`, as its spring would hold it on the static world there: its height in the vehicle's
+    /// frame, metres, written into `out`. One for each of `hubs`, a wheel's `[x, z]` in that frame,
+    /// hung from the kind's hard points (`Spec::axles` and `track_half` are where the physics hangs
+    /// them). A spring only shortens, by up to its travel, and one over nothing hangs at its rest, as
+    /// the controller has it. Vehicles under a wheel are not seen, nor the stand-in a client keeps of
+    /// each vehicle a snapshot shows (`set_obstacle`), the one being drawn among them. A client draws
+    /// each car's wheels on the springs of its drawn pose this way, without their lengths being sent.
+    pub fn wheel_heights(&self, kind: u8, position: [f32; 3], rotation: [f32; 4], hubs: impl Iterator<Item = [f32; 2]>, out: &mut [f32]) {
+        let spec = spec(kind);
+        let [qx, qy, qz, qw] = rotation;
+        let turn = Rotation::from_xyzw(qx, qy, qz, qw).normalize();
+        let down = turn * Vector::new(0.0, -1.0, 0.0);
+        let rest = spec.suspension_rest;
+        let stand_ins: Vec<RigidBodyHandle> = self.obstacles.values().map(|obstacle| obstacle.body).collect();
+        let ground = |_: ColliderHandle, collider: &Collider| collider.parent().is_none_or(|body| !stand_ins.contains(&body));
+        let filter = QueryFilter::exclude_dynamic().groups(super::past_fences()).predicate(&ground);
+        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
+        for (height, [x, z]) in out.iter_mut().zip(hubs) {
+            let hard = Vector::from(position) + turn * Vector::new(x, spec.hard_point_y, z);
+            let length = queries.cast_ray(&Ray::new(hard, down), rest + spec.wheel_radius, true).map_or(rest, |(_, hit)| (hit - spec.wheel_radius).clamp(rest - spec.springs.travel, rest));
+            *height = spec.hard_point_y - length;
+        }
+    }
+
     pub fn car_pose(&self, id: u32) -> Option<CarPose> {
         let car = self.cars.get(&id)?;
         let body = self.bodies.get(car.body)?;

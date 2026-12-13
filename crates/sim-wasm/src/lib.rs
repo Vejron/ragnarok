@@ -604,6 +604,16 @@ impl ClientSim {
         vec![x, y, z, qx, qy, qz, qw, vx, vy, vz, wx, wy, wz, motion.steer, motion.spin, tank, f32::from(firing), pose.steer]
     }
 
+    /// Writes into `out` where each wheel's centre is held by its spring on a vehicle of `kind` at
+    /// `(x, y, z)`, turned by the quaternion `(qx, qy, qz, qw)`: its height in the vehicle's frame,
+    /// metres (`Physics::wheel_heights`). One for each wheel whose hub is at `(x, z)` in `hubs`, taken
+    /// in pairs in the vehicle's frame.
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(js_name = wheelHeights)]
+    pub fn wheel_heights(&self, kind: u8, x: f32, y: f32, z: f32, qx: f32, qy: f32, qz: f32, qw: f32, hubs: &[f32], out: &mut [f32]) {
+        self.physics.wheel_heights(kind, [x, y, z], [qx, qy, qz, qw], hubs.chunks_exact(2).map(|hub| [hub[0], hub[1]]), out);
+    }
+
     /// The flight of a full, pure throw of the disc `item` (`ITEM_DISC_*`) by someone whose eye is at
     /// `(ex, ey, ez)`, looking along `yaw` and `pitch`, thrown high with `high`: the aiming arc. As
     /// `[flying, x0, y0, z0, x1, …]`: where the disc is every `every` ticks and where it ends (lying

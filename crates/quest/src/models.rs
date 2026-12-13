@@ -274,8 +274,19 @@ pub struct Spinner {
     /// Which of a car's four wheels it is, front left, front right, rear left, rear right: the
     /// slot after `DAMAGE_WHEELS` that says it has come off.
     pub slot: Option<usize>,
+    /// Which of the vehicle's wheels on springs it is, counted from 0 in the order the model gives
+    /// them: none for a road wheel on a track, a ski or anything that is not a car's wheel.
+    pub sprung: Option<usize>,
     /// How far it reaches about its point, for a wheel that comes off and rolls away.
     pub reach: std::sync::Arc<vkengine::debris::Reach>,
+}
+
+/// Whether the node named `name` is a car's wheel hung on a spring (`wheel_FL`, an eight-wheeler's
+/// `wheel_FL2`) on a vehicle of `kind`: not a snowmobile's or a snowracer's, whose runners and track
+/// are drawn as they are (the browser's `RIGID` in `car.ts`).
+fn sprung(name: &str, kind: u8) -> bool {
+    let rigid = matches!(kind, shared::consts::KIND_SNOWMOBILE | shared::consts::KIND_SNOWRACER);
+    !rigid && matches!(name.strip_prefix("wheel_").map(str::as_bytes), Some([b'F' | b'R', b'L' | b'R'] | [b'F' | b'R', b'L' | b'R', b'2']))
 }
 
 /// Which of a car's four wheels the node named `name` is (`Spinner::slot`).
@@ -474,6 +485,7 @@ fn spinning<'a>(model: &'a Model, kind: u8) -> Vec<(&'a str, [f32; 3], Spin)> {
 fn spinners(engine: &mut Engine, model: &Model, kind: u8) -> Result<Vec<Spinner>> {
     let mut made: Vec<(MeshData, ShapeId, std::sync::Arc<vkengine::debris::Reach>)> = Vec::new();
     let mut out = Vec::new();
+    let mut springs = 0;
     for (name, at, spin) in spinning(model, kind) {
         let mut mesh = model.part(|path| path.contains(&name), |material| material != GLASS)?;
         for vertex in &mut mesh.vertices {
@@ -490,7 +502,11 @@ fn spinners(engine: &mut Engine, model: &Model, kind: u8) -> Result<Vec<Spinner>
                 (shape, reach)
             }
         };
-        out.push(Spinner { shape, at, spin, slot: wheel_slot(name), reach });
+        let on_spring = sprung(name, kind).then(|| {
+            springs += 1;
+            springs - 1
+        });
+        out.push(Spinner { shape, at, spin, slot: wheel_slot(name), sprung: on_spring, reach });
     }
     Ok(out)
 }

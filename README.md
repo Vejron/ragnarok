@@ -68,6 +68,7 @@ The docs are in [docs/](docs/).
 - [DELIVERY.md](docs/DELIVERY.md): delivery mode, food orders on a phone
 - [PHONE.md](docs/PHONE.md): the phone in the soldier's hands, its map, delivery and dealer apps
 - [VEHICLES-I.md](docs/VEHICLES-I.md): cars, seats, driving
+- [SUSPENSION.md](docs/SUSPENSION.md): a car's wheels drawn riding their springs, read again on each client from the pose it is drawn at
 - [VEHICLES-II.md](docs/VEHICLES-II.md): the tank, its gunner seat and the shell, driver prediction and the helicopter; how tracks ride over humps, steps and side slopes
 - [HELICOPTER.md](docs/HELICOPTER.md): the helicopter's semi-realistic flight model: collective lever, torque cyclic, pedals to the look, rotor speed, ground effect, translational lift, vortex ring and autorotation, and the hover it holds itself in when its pilot moves to another seat
 - [VEHICLES-III.md](docs/VEHICLES-III.md): handling, tyre effects, crash damage, breaking through a house wall at speed, and vehicle sound

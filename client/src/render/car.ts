@@ -182,6 +182,15 @@ function frontLamps(model: Node): Vector3 | null {
   return sum.setZ(front - BEAM_AHEAD)
 }
 
+/**
+ * How quickly a drawn wheel follows its spring, seconds: the time it takes to close about two thirds
+ * of the way to where its spring has it. Short enough to keep up with a kerb at speed, long enough
+ * that a pose correction never jerks it.
+ */
+const WHEEL_FOLLOW = 0.04
+/** Bodies whose runners or track are not drawn on springs. */
+const RIGID: ReadonlySet<CarKind> = new Set(['snowmobile', 'snowracer'])
+
 /** A cold-gas jet leaving one of a Sentinel's nozzles: where, and which way it blows, in world space. */
 export interface Jet {
   at: Vector3
@@ -199,7 +208,19 @@ export class CarModel implements VehicleModel {
   private readonly frontPivots: { pivot: Node; share: number }[] = []
   /** Its wheels, each with how far it has rolled (radians), whether the engine drives it and whether it is on the front axle. */
   private readonly spinners: { node: Node; roll: number; driven: boolean; front: boolean }[] = []
-  /** How its tyres turn against the ground, -1..1 (`Steer.slip`), the throttle, and the frame's seconds, from `setSlip`. */
+  /**
+   * What each wheel hangs from and rides up and down with its spring (its pivot, or the wheel itself
+   * without one): where that sits in its parent as modelled, its height in the car's frame as
+   * modelled (on springs settled under the car's weight on flat ground), and how far up from there
+   * it is drawn now, metres.
+   */
+  private readonly hubs: { node: Node; rest: number; home: number; lift: number }[] = []
+  /**
+   * Where each of `hubs` is, `x` then `z` in the car's frame, for the springs to be read under
+   * (`Motor.wheelHeights`); empty for a body not drawn on springs.
+   */
+  readonly hubPoints: Float32Array
+  /** How tyres turn against the ground, -1..1 (`Steer.slip`), the throttle, and the frame's seconds, from `setSlip`. */
   private slip = 0
   private throttle = 0
   private dt = 0
@@ -262,6 +283,19 @@ export class CarModel implements VehicleModel {
       if (node instanceof Mesh && (node.material === paint || node.material.name === 'merged')) this.skins.push(node)
     })
     this.steering = model.getObjectByName('steering') ?? null
+    const points: number[] = []
+    if (!RIGID.has(name)) {
+      // The root stands at the origin until it is first placed, so the world is the car's frame here.
+      this.root.updateMatrixWorld(true)
+      const at = new Vector3()
+      for (const { node: wheel } of this.spinners) {
+        const node = wheel.parent?.name.startsWith('pivot_') ? wheel.parent : wheel
+        at.set(0, 0, 0).applyMatrix4(new Matrix4().fromArray(node.matrixWorld))
+        this.hubs.push({ node, rest: node.position.y, home: at.y, lift: 0 })
+        points.push(at.x, at.z)
+      }
+    }
+    this.hubPoints = new Float32Array(points)
     this.insideReach = halfExtentsOf(kind)[2] + INSIDE_RANGE
 
     this.damage = new CarWear(this.root, model, halfExtentsOf(kind), wheelRadius, paint, vehicleDef(kind).doors)
@@ -289,6 +323,23 @@ export class CarModel implements VehicleModel {
     this.slip = slip
     this.throttle = throttle
     this.dt = dt
+  }
+
+  /**
+   * Where each wheel's spring holds its centre, its height in the car's frame, metres, in the order
+   * of `hubPoints` (`Motor.wheelHeights`): the wheels follow it over `dt` seconds. Null lets them
+   * back to where the model has them, settled on flat ground.
+   */
+  setHeights(heights: ArrayLike<number> | null, dt: number) {
+    const follow = 1 - Math.exp(-dt / WHEEL_FOLLOW)
+    this.hubs.forEach((hub, index) => {
+      const height = heights?.[index] ?? Number.NaN
+      const wanted = Number.isFinite(height) ? height - hub.home : 0
+      const lift = hub.lift + (wanted - hub.lift) * follow
+      if (lift === hub.lift) return
+      hub.lift = lift
+      hub.node.position.y = hub.rest + lift
+    })
   }
 
   /**

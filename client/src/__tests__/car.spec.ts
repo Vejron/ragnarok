@@ -80,6 +80,39 @@ describe.each([
     car.dispose()
   })
 
+  it('reads its springs under its hard points and rides each wheel up on its own, back to where it is modelled', () => {
+    const car = (kindView(kind).model(1) as CarModel)
+    // Each wheel's spring is read where the physics hangs it.
+    const hubs = [...car.hubPoints].map((v) => Math.round(v * 1000) / 1000)
+    expect(hubs).toHaveLength(8)
+    for (const [x, z] of [[-trackHalf, -axleZ], [trackHalf, -axleZ], [-trackHalf, axleZ], [trackHalf, axleZ]] as const) {
+      expect(hubs.some((_, i) => i % 2 === 0 && Math.abs(hubs[i]! - x) < 1e-3 && Math.abs(hubs[i + 1]! - z) < 1e-3)).toBe(true)
+    }
+    car.update([0, 0, 0], IDENTITY, 0)
+    const height = (n: number) => {
+      car.root.updateMatrixWorld(true)
+      const wheel = car.root.getObjectByName(`wheel_${(['FL', 'FR', 'RL', 'RR'] as const).find((tag) => {
+        const at = car.root.getObjectByName(`wheel_${tag}`)!.getWorldPosition(new Vector3())
+        return Math.abs(at.x - car.hubPoints[2 * n]!) < 1e-3 && Math.abs(at.z - car.hubPoints[2 * n + 1]!) < 1e-3
+      })}`)!
+      return wheel.getWorldPosition(new Vector3()).y
+    }
+    // Settled on flat ground the springs hold each wheel where the model has it: on the ground at the ride height.
+    const settled = radius - ride
+    for (let frame = 0; frame < 60; frame++) car.setHeights([settled, settled, settled, settled], 1 / 60)
+    for (const n of [0, 1, 2, 3]) expect(height(n)).toBeCloseTo(settled, 3)
+    // A second over a 5 cm kerb under the first wheel only: it rides up the whole way, the others stay.
+    for (let frame = 0; frame < 60; frame++) car.setHeights([settled + 0.05, settled, settled, settled], 1 / 60)
+    expect(height(0) - settled).toBeCloseTo(0.05, 3)
+    for (const n of [1, 2, 3]) expect(height(n)).toBeCloseTo(settled, 3)
+    // In a single frame it goes only part of the way: a jump in the pose never snaps a wheel.
+    car.setHeights(null, 1 / 60)
+    expect(height(0) - settled).toBeGreaterThan(0.01)
+    for (let frame = 0; frame < 60; frame++) car.setHeights(null, 1 / 60)
+    expect(height(0)).toBeCloseTo(settled, 3)
+    car.dispose()
+  })
+
   it('hangs its front doors on the hinges the server has, swings them open outwards and throws one off', () => {
     const doors = vehicleDef(kind).doors
     const car = (kindView(kind).model(1) as CarModel)

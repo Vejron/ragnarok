@@ -84,6 +84,9 @@ use vkengine::world::{Grid, Streamer, ground_height};
 /// Added to a player's id for their ape's ragdoll, so it is never the same doll as their soldier's.
 const APE_DOLL: u32 = 0x4000_0000;
 
+/// How far from the player a car's wheels are drawn riding their springs, metres (`SPRUNG_REACH`
+/// in the browser's `vehicles.ts`); further off they hang at rest.
+const SPRUNG_REACH: f64 = 80.0;
 /// The eye buffers' sizes against the size the runtime recommends, the largest last, which is the
 /// design target the spike's sweep settled on: a frame is drawn at the largest the GPU has time for
 /// (`vkengine::resolution`). Each is a swapchain of its own.
@@ -2270,6 +2273,20 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             };
                             let turning = turnings.entry(shown.id).or_default();
                             turning.advance(&going, spec.track_half, seconds);
+                            // Its wheels ride their springs on the ground under it, near enough to see.
+                            let near = (x - floor[0]).hypot(z - floor[2]) < SPRUNG_REACH;
+                            // Each is lifted from where the model has it, settled on flat ground: its spring's
+                            // height for it in the vehicle's frame, less the model's, which sits `centre` lower.
+                            let sprung = || parts.spinners.iter().filter(|spinner| spinner.sprung.is_some());
+                            let mut lifts = [0.0; spin::MOST_SPRUNG];
+                            if near {
+                                let at = [x as f32, y as f32, z as f32];
+                                link.client.world.physics.wheel_heights(shown.kind, at, orientation, sprung().map(|spinner| [spinner.at[0], spinner.at[2]]), &mut lifts);
+                                for (lift, spinner) in lifts.iter_mut().zip(sprung()) {
+                                    *lift -= spinner.at[1] - parts.centre;
+                                }
+                            }
+                            turning.ride(&lifts, seconds);
                             turned.push(shown.id);
                             let car = vehicle_def(shown.kind).car_wheels;
                             for spinner in &parts.spinners {

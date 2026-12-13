@@ -141,5 +141,5 @@ Run `cargo test --workspace` and `cd client && npm test`.
 - Cars don't feel the soldier they hit (no slowdown). Characters are not physics bodies.
 - The client cannot tell a step off the roof onto the ground from a step along it, so its `ride` flag lasts until the next snapshot corrects it (up to one round trip). Mispredicting that only shifts the soldier by the car's frame, and the correction is smoothed.
 - Riders are carried but the car is not affected by their weight. Standing in the open-top cabin is not special: it is the same as the roof.
-- A car's wheels do not follow the suspension travel visually.
+- A car's wheels follow their springs as drawn since [SUSPENSION.md](SUSPENSION.md); they are read again on each client, not sent.
 - Cars are placed once at start, from the map editor's placements, and never stream in or out. Interest management (stage 5) needs to include them.

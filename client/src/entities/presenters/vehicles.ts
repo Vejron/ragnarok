@@ -44,6 +44,11 @@ const TITAN_STOMP = 12
 const WALKER_FOOT = 0.7
 const HEN_FOOT = 0.4
 
+/** How far from the camera a car's wheels are drawn riding their springs, metres; further off they hang at rest. */
+const SPRUNG_REACH = 80
+/** Where each wheel's spring holds it this frame, for the car being drawn: room for an eight-wheeler. */
+const HEIGHTS = new Float32Array(8)
+
 /** Damage parts of a vehicle that is not hurt. */
 const UNHURT: readonly number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 /** Doors all shut and on. */
@@ -113,6 +118,12 @@ export interface VehicleWorld {
   fx: () => FxWorld
   /** How far a ray goes before it meets something, if it does within `max`. */
   castRay: (origin: [number, number, number], direction: [number, number, number], max: number) => { t: number } | null
+  /**
+   * Writes into `out` where each wheel's spring holds its centre on a vehicle of `kind` at `position`,
+   * turned by `rotation`: its height in the vehicle's frame, metres, one for each wheel whose hub is
+   * at `(x, z)` in `hubs` (`Motor.wheelHeights`). Without it, wheels stay where the model has them.
+   */
+  wheelHeights?: (kind: number, position: readonly [number, number, number], rotation: readonly [number, number, number, number], hubs: Float32Array, out: Float32Array) => void
   /** The vehicle the local player drives this frame, if any. */
   driven: () => Driven | null
   /** The vehicle the local player sits in, if any. */
@@ -279,6 +290,19 @@ export class Vehicles implements Presenter<Frame> {
     return { throttle, lift, speed: v ? v.length() : 0, height: Math.max(0, at[1] - vehicleDef(kind).halfExtents[1] - under) }
   }
 
+  /**
+   * Where each wheel's spring holds it on a car of `kind` drawn at `at`, turned by `turn`, in its
+   * frame; null when it is too far off to see, and its wheels stand as modelled.
+   */
+  private heights(kind: number, hubs: Float32Array, at: readonly [number, number, number], turn: readonly [number, number, number, number]): Float32Array | null {
+    const camera = this.world.fx().camera
+    const near = Math.hypot(at[0] - camera.x, at[1] - camera.y, at[2] - camera.z) < SPRUNG_REACH
+    if (!near || !this.world.wheelHeights) return null
+    HEIGHTS.fill(Number.NaN)
+    this.world.wheelHeights(kind, at, turn, hubs, HEIGHTS)
+    return HEIGHTS
+  }
+
   private draw(id: number, { entity }: Sampled, frame: Frame) {
     const kind = entity.kind!.kind
     let model = this.models.get(id)
@@ -318,7 +342,11 @@ export class Vehicles implements Presenter<Frame> {
     const drawnTurn: [number, number, number, number] = [rotation[0], rotation[1], rotation[2], rotation[3]]
     if (!(mine && kind === KIND_TITAN)) this.world.flinch?.pose(id, drawnAt, drawnTurn, kind === KIND_TITAN ? TITAN_RIDE_HEIGHT : vehicleDef(kind).halfExtents[1], frame.dt)
     // A car's wheels spin where it stands, or stop dead under the brake, as its tyres slip.
-    if (model instanceof CarModel) model.setSlip(entity.steer?.slip ?? 0, throttle, frame.dt)
+    if (model instanceof CarModel) {
+      model.setSlip(entity.steer?.slip ?? 0, throttle, frame.dt)
+      // Its wheels ride their springs on the ground under the pose it is drawn at, near enough to see.
+      if (model.hubPoints.length > 0) model.setHeights(this.heights(kind, model.hubPoints, drawnAt, drawnTurn), frame.dt)
+    }
     model.update(drawnAt, drawnTurn, steer, seats, turret, arms)
     if (model instanceof TankModel) model.setPintle(pintle)
     if ((model instanceof PlaneModel || model instanceof RotorModel) && model.cockpit) {

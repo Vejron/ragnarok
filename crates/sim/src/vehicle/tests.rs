@@ -4414,3 +4414,50 @@ fn a_ray_from_inside_a_vehicle_held_as_an_obstacle_leaves_it_when_it_is_the_one_
     assert_eq!(physics.cast_ray(pivot, along, 50.0, 999), Some(0.0), "another's ray meets it");
     assert_eq!(physics.cast_ray(pivot, along, 50.0, 7), None, "its own leaves it");
 }
+
+#[test]
+fn a_resting_cars_wheel_heights_match_its_springs_and_a_kerb_lifts_its_front_wheels_and_in_the_air_they_hang() {
+    let mut physics = with_car(&flat());
+    let pose = run(&mut physics, COAST, 240);
+    let car = physics.cars.get(&1).unwrap();
+    let spec = car.spec;
+    let hubs = || spec.axles.iter().flat_map(|&z| [[-spec.track_half, z], [spec.track_half, z]]);
+    let heights_at = |physics: &Physics, at: [f32; 3]| {
+        let mut out = vec![f32::NAN; spec.axles.len() * 2];
+        physics.wheel_heights(KIND_JEEP, at, pose.rotation, hubs(), &mut out);
+        out
+    };
+    let heights = heights_at(&physics, pose.position);
+    assert_eq!(heights.len(), spec.axles.len() * 2);
+    for (height, wheel) in heights.iter().zip(car.controller.wheels()) {
+        let springs = spec.hard_point_y - wheel.raycast_info().suspension_length;
+        assert!((height - springs).abs() < 0.01, "drawn at {height} against the springs' {springs}");
+        // Settled, the wheel stands on the ground the hull rides over: where the model draws it.
+        assert!((height - spec.wheel_radius + JEEP_RIDE_HEIGHT).abs() < 0.01, "{height} stands on the ground");
+    }
+    // A 5 cm kerb under the front axle (towards -z) and not the rear.
+    let front = spec.axles.iter().copied().fold(f32::INFINITY, f32::min);
+    let kerbed = Physics::new(&world_with_step(0.05)).unwrap();
+    let at = [pose.position[0], pose.position[1], pose.position[2] - 20.0 - front - 0.5];
+    let on = heights_at(&kerbed, at);
+    for (wheel, (&height, &was)) in on.iter().zip(&heights).enumerate() {
+        let rose = if spec.axles[wheel / 2] == front { 0.05 } else { 0.0 };
+        assert!((height - was - rose).abs() < 0.01, "wheel {wheel} rides up {rose}: {on:?} from {heights:?}");
+    }
+    // A client's stand-in for the same car, where a snapshot shows it, is not ground under its wheels.
+    let mut client = Physics::new(&flat()).unwrap();
+    client.set_obstacle(2, KIND_JEEP, pose.position, pose.rotation, [0.0; 3], true);
+    client.refresh();
+    let hard = [pose.position[0] - spec.track_half, pose.position[1] + spec.hard_point_y, pose.position[2] + spec.axles[0]];
+    let plain = client.cast_ray_static(hard, [0.0, -1.0, 0.0], spec.suspension_rest + spec.wheel_radius);
+    assert!(plain.is_some_and(|hit| hit < spec.suspension_rest - spec.springs.travel + spec.wheel_radius), "the static world holds the stand-in's hull right under the hard point: {plain:?}");
+    for (height, was) in heights_at(&client, pose.position).into_iter().zip(&heights) {
+        assert!((height - was).abs() < 0.01, "{height} stands where {was} did, not up on its own hull");
+    }
+    // Off the ground, every wheel hangs at the springs' rest, below where it stood.
+    let up = [pose.position[0], pose.position[1] + 2.0, pose.position[2]];
+    for (height, was) in heights_at(&physics, up).into_iter().zip(&heights) {
+        assert_eq!(height, spec.hard_point_y - spec.suspension_rest);
+        assert!(height < was - 0.01, "{height} hangs below {was}");
+    }
+}

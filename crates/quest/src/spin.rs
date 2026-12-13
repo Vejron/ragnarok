@@ -23,6 +23,11 @@ const PROP_IDLE: f32 = 0.3;
 const ROTOR_ACCEL: f32 = 14.0;
 /// How fast a propeller's drawn speed follows, rad/s².
 const PROP_ACCEL: f32 = 30.0;
+/// How quickly a drawn wheel follows its spring, seconds (`WHEEL_FOLLOW` in the browser's `car.ts`).
+const WHEEL_FOLLOW: f32 = 0.04;
+/// The most wheels a vehicle has on springs: an eight-wheeler's.
+pub const MOST_SPRUNG: usize = 8;
+
 /// The most a hull may turn between two frames and still be counted a turn, radians: more is a jump
 /// (a respawn, a snapshot after a gap), which turns no wheel.
 const MOST_TURN: f32 = 0.5;
@@ -37,6 +42,9 @@ pub struct Turning {
     /// How far its rotor or propeller has turned, radians, and how fast it turns now, rad/s.
     rotor: f32,
     speed: f32,
+    /// How far each wheel on a spring (`Spinner::sprung`) is drawn ridden up from where the model
+    /// has it, metres.
+    lifts: [f32; MOST_SPRUNG],
 }
 
 /// What a vehicle is doing this frame, as far as its turning parts care.
@@ -94,7 +102,18 @@ impl Turning {
         self.rotor = (self.rotor + self.speed * seconds).rem_euclid(TAU);
     }
 
-    /// How `spinner` is moved on its model: a wheel steered and rolled, a rotor turned.
+    /// Lets each wheel on a spring follow over `seconds` how far its spring has it up from where the
+    /// model has it, settled on flat ground, metres (down, below 0), in `Spinner::sprung` order; none
+    /// at all lets them back to where the model has them.
+    pub fn ride(&mut self, wanted: &[f32], seconds: f32) {
+        let follow = 1.0 - (-seconds / WHEEL_FOLLOW).exp();
+        for (index, lift) in self.lifts.iter_mut().enumerate() {
+            *lift += (wanted.get(index).copied().unwrap_or(0.0) - *lift) * follow;
+        }
+    }
+
+    /// How `spinner` is moved on its model: a wheel steered and rolled and ridden up on its spring,
+    /// a rotor turned.
     pub fn moved(&self, spinner: &Spinner, going: &Going) -> Moved {
         let turn = match spinner.spin {
             Spin::Wheel { side, steer, .. } => {
@@ -106,7 +125,8 @@ impl Turning {
             Spin::Steering => about(2, -going.steer * going.lock * STEERING_RATIO),
             Spin::Ski => about(1, -going.steer * going.lock),
         };
-        Moved { turn, offset: spinner.at }
+        let lift = spinner.sprung.and_then(|index| self.lifts.get(index)).copied().unwrap_or(0.0);
+        Moved { turn, offset: [spinner.at[0], spinner.at[1] + lift, spinner.at[2]] }
     }
 }
 
@@ -129,7 +149,7 @@ mod tests {
     }
 
     fn wheel(side: f32, steer: f32) -> Spinner {
-        Spinner { shape: ShapeId::default(), at: [side, 0.4, -1.2], spin: Spin::Wheel { side, out: 0.8, steer }, slot: None, reach: std::sync::Arc::new(vkengine::debris::Reach::of(&[])) }
+        Spinner { shape: ShapeId::default(), at: [side, 0.4, -1.2], spin: Spin::Wheel { side, out: 0.8, steer }, slot: None, sprung: None, reach: std::sync::Arc::new(vkengine::debris::Reach::of(&[])) }
     }
 
     #[test]
@@ -149,6 +169,24 @@ mod tests {
             turning.advance(&going([0.0, 1.0], NO_TURN), 0.8, 1.0 / 90.0);
         }
         assert!(turning.roll[0] < 0.01 || turning.roll[0] > TAU - 0.01, "back where it was: {}", turning.roll[0]);
+    }
+
+    #[test]
+    fn a_wheel_on_a_spring_follows_it_up_quickly_and_back_down_to_where_it_is_modelled_and_a_track_wheel_never_rides() {
+        let mut turning = Turning::default();
+        let sprung = Spinner { sprung: Some(1), ..wheel(0.8, 0.0) };
+        let still = going([0.0, 0.0], NO_TURN);
+        // A tenth of a second over a 6 cm kerb under the second wheel: there, near enough.
+        for _ in 0..9 {
+            turning.ride(&[0.0, 0.06], 1.0 / 90.0);
+        }
+        let up = turning.moved(&sprung, &still).offset[1] - 0.4;
+        assert!((up - 0.06).abs() < 0.006 && up <= 0.06, "{up}");
+        assert_eq!(turning.moved(&wheel(-0.8, 0.0), &still).offset, [-0.8, 0.4, -1.2], "a wheel on no spring stays where it hangs");
+        for _ in 0..90 {
+            turning.ride(&[], 1.0 / 90.0);
+        }
+        assert!(turning.moved(&sprung, &still).offset[1] - 0.4 < 1e-4, "back down at rest");
     }
 
     #[test]
