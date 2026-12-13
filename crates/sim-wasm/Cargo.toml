@@ -10,6 +10,9 @@ edition.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+# The client's logic that draws nothing, shared with the Quest (`client.rs`); without its `native`
+# feature, which is the session and the file fetch, neither of which runs in a browser.
+client-core = { path = "../client-core", default-features = false }
 shared.workspace = true
 sim.workspace = true
 worldmesh.workspace = true

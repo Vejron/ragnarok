@@ -106,13 +106,10 @@ describe('the forest floor', () => {
     const { floor, plants, timber } = build()
     expect(plants.length).toBeGreaterThan(5000)
     expect(timber.length).toBeGreaterThan(200)
-    for (const [x, y, z] of [...plants, ...timber]) {
-      // A fern's frond may reach a little past where its foot stands.
-      expect(x!).toBeLessThan(1.5)
-      expect(z!).toBeGreaterThan(-45)
-      expect(y!).toBeGreaterThan(2.5)
-      expect(y!).toBeLessThan(4.5)
-    }
+    // A fern's frond may reach a little past where its foot stands. One check over all of them: an
+    // expect for each of the thousands of vertices took CI past the test's time.
+    const strays = [...plants, ...timber].filter(([x, y, z]) => !(x! < 1.5 && z! > -45 && y! > 2.5 && y! < 4.5))
+    expect(strays).toEqual([])
     expect(build().plants).toEqual(plants)
     const lite = build(FLOOR_LITE).plants
     expect(lite.length).toBeLessThan(plants.length * 0.5)

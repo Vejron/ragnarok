@@ -359,7 +359,8 @@ after the solid scene, with the scene's depth bound read-only so they can be sof
   for the explosion's budget, and does not need a read-back.
 - **`ProjectileTrails`** (`trails.ts`, over the engine's `Ribbons`): smooth camera-facing ribbons
   behind rockets, shells, bombs and bullets, in a `RibbonStyle` per projectile kind (a hot additive
-  core and a pale smoke line for a rocket, a bright tracer for a bullet). The CPU lays a point down
+  core and a pale smoke line for a rocket, a bright tracer for a bullet), from `looks::tracers`
+  (`TRACERS` in `looks.ts`). The CPU lays a point down
   each half metre or so; `update`/`extend` are CPU only and `prepare` writes this frame's segments as
   one storage buffer drawn instanced. A trail whose owner is gone (or stops being extended for half a
   second) is kept and fades; its segments' ages are written fresh each frame, so nothing is rebased.
@@ -824,16 +825,6 @@ banners, the touch controls and invisible tap targets over the drawn hotbar.
   at life size and drawn 2.6 times as large and as far off, beyond the camera's near plane. Its screen is
   a 540 × 1080 canvas texture the phone's apps draw on (`phone/`), redrawn when something changes or
   8 times a second. The view eases into first person at the eyes while it is up.
-
-## A headset's two eyes
-
-`Renderer.renderEye(scene, camera, target)` draws the whole frame into part of a texture that is not the canvas: one eye of a VR headset ([VR.md](VR.md)). It is `render` with three differences:
-
-- the last pass draws into `target.view` at `target.x, y`, at the size `setSize` was last given, and keeps what is there already for an eye after the first;
-- an eye after the first (`target.again`) keeps the first's shadow map and exposure;
-- the camera's `lens`, when set, is its projection in place of the one `fov` and `aspect` make.
-
-The canvas's path does none of this and costs what it did.
 
 ## Adding to the pipeline
 

@@ -8,12 +8,13 @@ use shared::consts::*;
 use std::collections::HashMap;
 use std::path::Path;
 use crate::ape::Apes;
-use crate::figures::{Figures, WEAPONS, weapon_of};
+use crate::figures::Figures;
 use crate::gibs::{self, Piece};
 use crate::hands::Hands;
 use vkengine::engine::{Engine, FigureId, Finish, MeshData, ShapeId};
 use vkengine::models::{GLASS, Model};
 use client_core::titan::Part;
+use looks::figure;
 
 /// A kind's model: its file without `.glb`, and the nodes of it a person of the kind may wear, one
 /// picked by their id (`pick`), or none for a thing drawn whole.
@@ -24,110 +25,95 @@ struct Named {
     /// How far over its shape's origin the entity's replicated place is, metres: a soldier's place
     /// is their capsule's centre and their model's origin is at their feet.
     centre: f32,
-    /// The colours its paint comes in, sRGB: which one a vehicle wears goes by its id, as in the
-    /// browser (`client/src/render/car.ts` and the others). None for a thing drawn as modelled.
-    paints: &'static [u32],
     /// How glossy its paint is (`Finish::GLOSS`), 0 for a thing with none.
     gloss: f32,
 }
 
 const fn person(kind: u8, cuts: &'static [&'static str]) -> Named {
-    Named { kind, file: "player", node: Some(cuts), centre: STAND_CENTRE, paints: &[], gloss: 0.0 }
+    Named { kind, file: "player", node: Some(cuts), centre: STAND_CENTRE, gloss: 0.0 }
 }
 
-/// The bodies each kind of person comes in, one picked by their id (`BODIES_OF` in
-/// `render/character.ts`): a man and a woman in each uniform, and six civilians in their own
-/// clothes. A zombie wears a civilian's body, in rags.
-const CIVILIAN_CUTS: &[&str] = &["body_civilian_tee", "body_civilian_jacket", "body_civilian_shirt", "body_civilian_blouse", "body_civilian_sport", "body_civilian_jeans"];
-const SOLDIER_CUTS: &[&str] = &["body_soldier_man", "body_soldier_woman"];
-const OFFICER_CUTS: &[&str] = &["body_officer_man", "body_officer_woman"];
-const MEDIC_CUTS: &[&str] = &["body_medic_man", "body_medic_woman"];
-/// The bodies that are women's, who wear a woman's skin (`WOMEN`).
-const WOMEN: &[&str] = &["body_soldier_woman", "body_officer_woman", "body_medic_woman", "body_civilian_blouse", "body_civilian_sport", "body_civilian_jeans"];
-/// The skin tones, each a skin in the model for a man and a woman (`skin_<tone>_<sex>`), one picked
-/// by a person's id (`TONES`).
-const TONES: [&str; 3] = ["light", "medium", "dark"];
-/// Within how far of the eyes a body is drawn whole, and within how far at its first coarser level
-/// (`<body>_lod1`); past that at its coarsest (`<body>_lod2`), which also casts its shadow, metres.
-const BODY_LEVELS: [f32; 2] = [25.0, 70.0];
 
 const fn thing(kind: u8, file: &'static str) -> Named {
-    Named { kind, file, node: None, centre: 0.0, paints: &[], gloss: 0.0 }
+    Named { kind, file, node: None, centre: 0.0, gloss: 0.0 }
 }
 
-/// A vehicle with glossy paint in one of `paints`, or as modelled where there are none.
-const fn painted(kind: u8, file: &'static str, paints: &'static [u32]) -> Named {
-    Named { kind, file, node: None, centre: 0.0, paints, gloss: Finish::GLOSS }
+/// A vehicle with glossy paint, in the colours its kind's `looks::Paint` gives.
+const fn painted(kind: u8, file: &'static str) -> Named {
+    Named { kind, file, node: None, centre: 0.0, gloss: Finish::GLOSS }
 }
 
 /// An armoured vehicle, its paint matt.
-const fn armoured(kind: u8, file: &'static str, paints: &'static [u32]) -> Named {
-    Named { kind, file, node: None, centre: 0.0, paints, gloss: Finish::MATT }
+const fn armoured(kind: u8, file: &'static str) -> Named {
+    Named { kind, file, node: None, centre: 0.0, gloss: Finish::MATT }
 }
 
-/// The paints of a car whose kind names none (`BODY_COLORS`).
-const BODY_COLOURS: &[u32] = &[0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5, 0xffd23f, 0x9d4edd];
+/// The paint of kind `kind`, as both clients have it, or as modelled for a kind that is not a vehicle.
+fn paint_of(kind: u8) -> looks::Paint {
+    looks::look(kind).map_or(looks::Paint::Modelled, |look| look.paint)
+}
 
-/// Every kind that is drawn. Those the browser builds in code (the drones, the towed guns, the boats,
-/// the missile and what lies about to be picked up) are read from files written from its models by
-/// `client/src/__tests__/quest-models.spec.ts`.
+/// Every kind that is drawn, each from the file the browser draws it from too. A prize lying about to
+/// be picked up is drawn larger than its file, which is as it is worn (`looks::prizes`).
 const MODELS: &[Named] = &[
-    person(KIND_SOLDIER, SOLDIER_CUTS),
-    person(KIND_ZOMBIE, CIVILIAN_CUTS),
-    person(KIND_CIVILIAN, CIVILIAN_CUTS),
-    person(KIND_OFFICER, OFFICER_CUTS),
-    person(KIND_MEDIC, MEDIC_CUTS),
+    // The bodies each kind of person comes in, one picked by their id (`looks::figure`): a man and a
+    // woman in each uniform, and six civilians in their own clothes. A zombie wears a civilian's, in rags.
+    person(KIND_SOLDIER, figure::SOLDIER.bodies),
+    person(KIND_ZOMBIE, figure::CIVILIAN.bodies),
+    person(KIND_CIVILIAN, figure::CIVILIAN.bodies),
+    person(KIND_OFFICER, figure::OFFICER.bodies),
+    person(KIND_MEDIC, figure::MEDIC.bodies),
     thing(KIND_ROOSTER, "rooster"),
     thing(KIND_HEN, "hen"),
     thing(KIND_TUPP, "tupp"),
     thing(KIND_DEER, "deer"),
     thing(KIND_STAG, "stag"),
-    painted(KIND_JEEP, "jeep", &[0xc79a5b, 0x9b2a22, 0x2d4a78, 0x5a3b26, 0xe8e2d2]),
-    armoured(KIND_TANK, "tank", &[]),
-    painted(KIND_HELI, "heli", &[0x6b7a4f, 0x8a8456, 0x5d6b52, 0x7a7048]),
-    painted(KIND_SPORTS, "sports", &[0xf0c419, 0xb3161c, 0xf0eee8, 0x151517, 0xa4a8ab]),
-    painted(KIND_PLANE, "plane", &[0x8f1a14, 0xc99a1e, 0x2f4d7a, 0x3c5a2e]),
-    armoured(KIND_WALKER, "walker", &[]),
-    armoured(KIND_STRV, "strvs", &[]),
-    painted(KIND_ROADSTER, "roadster", &[0xb9bdc1]),
-    painted(KIND_SNOWMOBILE, "snowmobile", BODY_COLOURS),
-    painted(KIND_GOLF_CART, "golf_cart", BODY_COLOURS),
-    painted(KIND_TECHNICAL, "technical", BODY_COLOURS),
-    painted(KIND_SEAPLANE, "seaplane", &[]),
-    armoured(KIND_STRF, "strf", &[]),
-    painted(KIND_SNOWRACER, "snowracer", BODY_COLOURS),
-    armoured(KIND_TITAN, "titan", &[0xd99a1c, 0xb8402a, 0xd8d4c8, 0x8a9aa8]),
-    painted(KIND_BUS, "bus", BODY_COLOURS),
-    armoured(KIND_PBV, "pbv", &[]),
-    armoured(KIND_AMV, "amv", &[0x5b6440]),
-    armoured(KIND_CB90, "cb90", &[]),
-    painted(KIND_AIR_AMBULANCE, "air_ambulance", &[]),
-    painted(KIND_EPA, "epa", &[0xe9e6dc]),
-    painted(KIND_SAAB_900, "saab_900", &[0x8c1c22, 0xb9bcbf, 0x1f2a36, 0x2f4a3a, 0xd9cfae]),
-    painted(KIND_SAAB_9000, "saab_9000", &[0x1b2433, 0x9a9ea3, 0x5e1a1f, 0x3c4a3e, 0x111214]),
-    painted(KIND_VOLVO_240, "volvo_240", &[0x1e3252, 0xd8ccab, 0x7a1d1d, 0xe8e4d8, 0x4d5a3a, 0x8b8f92]),
-    painted(KIND_VOLVO_740, "volvo_740", &[0x2b2d30, 0x2a3b5c, 0xa8abad, 0x6b1e23, 0xe2ddd0]),
-    painted(KIND_GTI, "gti", &[0xb2141b, 0x0f0f10, 0xe9e7e1, 0x24365e, 0x7d8285]),
-    painted(KIND_TRANSPORTER, "transporter", &[0xd9cfae, 0x8a2a1d, 0x2f4f7a, 0xe8e4d8, 0x5d6b3a]),
-    painted(KIND_KADETT, "kadett", &[0xf2f0ea, 0xf0c419, 0x2c4f8c, 0xaa1f24, 0x8d9295]),
-    painted(KIND_OMEGA, "omega", &[0x3a3f45, 0x1d2c4a, 0xa6a9ab, 0x4e1a22, 0xece9e1]),
-    painted(KIND_SIERRA, "sierra", &[0x2b4f86, 0x9fa3a6, 0x7c1c20, 0xe6e2d6, 0x1a1b1d]),
-    painted(KIND_ESCORT, "escort", &[0xc9b98d, 0x6f8e9e, 0xa7201f, 0xeeebe3, 0x3f5b3a]),
-    painted(KIND_POLICE_CAR, "police_car", &[0xf1f0ea]),
-    painted(KIND_AMBULANCE, "ambulance", &[0xf2c81e]),
-    painted(KIND_POLICE_VAN, "police_van", &[0xf1f0ea]),
-    armoured(KIND_STRV122, "strv122", &[]),
-    painted(KIND_SCANNER, "scanner", &[0x0e0f12]),
-    painted(KIND_POLICE_HELI, "police_heli", &[]),
-    painted(KIND_ION, "ion", &[]),
-    painted(KIND_ANVIL, "anvil", &[0x7d8086, 0x5c636b, 0x9a9890, 0x5f6650]),
+    painted(KIND_JEEP, "jeep"),
+    armoured(KIND_TANK, "tank"),
+    painted(KIND_HELI, "heli"),
+    painted(KIND_SPORTS, "sports"),
+    painted(KIND_PLANE, "plane"),
+    armoured(KIND_WALKER, "walker"),
+    armoured(KIND_STRV, "strvs"),
+    painted(KIND_ROADSTER, "roadster"),
+    painted(KIND_SNOWMOBILE, "snowmobile"),
+    painted(KIND_GOLF_CART, "golf_cart"),
+    painted(KIND_TECHNICAL, "technical"),
+    painted(KIND_SEAPLANE, "seaplane"),
+    armoured(KIND_STRF, "strf"),
+    painted(KIND_SNOWRACER, "snowracer"),
+    armoured(KIND_TITAN, "titan"),
+    painted(KIND_BUS, "bus"),
+    armoured(KIND_PBV, "pbv"),
+    armoured(KIND_AMV, "amv"),
+    armoured(KIND_CB90, "cb90"),
+    painted(KIND_AIR_AMBULANCE, "air_ambulance"),
+    painted(KIND_EPA, "epa"),
+    painted(KIND_SAAB_900, "saab_900"),
+    painted(KIND_SAAB_9000, "saab_9000"),
+    painted(KIND_VOLVO_240, "volvo_240"),
+    painted(KIND_VOLVO_740, "volvo_740"),
+    painted(KIND_GTI, "gti"),
+    painted(KIND_TRANSPORTER, "transporter"),
+    painted(KIND_KADETT, "kadett"),
+    painted(KIND_OMEGA, "omega"),
+    painted(KIND_SIERRA, "sierra"),
+    painted(KIND_ESCORT, "escort"),
+    painted(KIND_POLICE_CAR, "police_car"),
+    painted(KIND_AMBULANCE, "ambulance"),
+    painted(KIND_POLICE_VAN, "police_van"),
+    armoured(KIND_STRV122, "strv122"),
+    painted(KIND_SCANNER, "scanner"),
+    painted(KIND_POLICE_HELI, "police_heli"),
+    painted(KIND_ION, "ion"),
+    painted(KIND_ANVIL, "anvil"),
     thing(KIND_DRONE, "drone"),
     thing(KIND_LOITER, "loiter"),
     thing(KIND_MISSILE, "missile"),
-    armoured(KIND_MORTAR, "mortar", &[]),
-    armoured(KIND_PAK, "pak", &[]),
-    armoured(KIND_SHIP_GUN, "ship_gun", &[]),
-    armoured(KIND_SUBMARINE, "submarine", &[]),
+    armoured(KIND_MORTAR, "mortar"),
+    armoured(KIND_PAK, "pak"),
+    armoured(KIND_SHIP_GUN, "ship_gun"),
+    armoured(KIND_SUBMARINE, "submarine"),
     thing(KIND_SHIP, "ship"),
     thing(KIND_RAFT, "raft"),
     thing(KIND_PARCEL, "parcel"),
@@ -174,26 +160,26 @@ impl People {
     /// they wear, and what is in their hands if it has a model. `None` for a kind that is not a person.
     pub fn parts(&self, kind: u8, id: u32, held: u8) -> Option<[Option<FigureId>; 2]> {
         let outfit = self.worn(kind, id)?;
-        Some([Some(outfit.figure), weapon_of(held).and_then(|node| self.weapons.get(node)).copied()])
+        Some([Some(outfit.figure), figure::weapon_of(held).and_then(|node| self.weapons.get(node)).copied()])
     }
 
     /// The skin someone of kind `kind` with id `id` wears, as a layer of the people's pictures: their
     /// tone, picked by their id as the browser picks it, for the sex of the body they wear.
     pub fn skin(&self, kind: u8, id: u32) -> u16 {
         let woman = self.worn(kind, id).is_some_and(|outfit| outfit.woman);
-        self.skins[pick(id, 6, TONES.len() as u32) as usize][usize::from(woman)]
+        self.skins[figure::tone(id)][usize::from(woman)]
     }
 
     /// What is in the hands of someone holding `held`, if it has a model.
     pub fn weapon(&self, held: u8) -> Option<FigureId> {
-        weapon_of(held).and_then(|node| self.weapons.get(node)).copied()
+        figure::weapon_of(held).and_then(|node| self.weapons.get(node)).copied()
     }
 
     /// The outfit someone of kind `kind` with id `id` wears, picked by their id as the browser
     /// picks it, with its pieces.
     fn worn(&self, kind: u8, id: u32) -> Option<&Outfit> {
         let cuts = self.outfits.get(&kind)?;
-        cuts.get(pick(id, 1, cuts.len().max(1) as u32) as usize)
+        cuts.get(figure::pick(id, figure::SALT_BODY, cuts.len().max(1) as u32) as usize)
     }
 
     /// The pieces someone of kind `kind` with id `id` comes apart into, by `gibs::PIECES`.
@@ -302,6 +288,18 @@ fn wheel_slot(name: &str) -> Option<usize> {
     ["wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"].iter().position(|wheel| *wheel == name)
 }
 
+/// `mesh` as a prize lying on the ground is drawn: `lying.scale` times its size, raised `lying.lift`
+/// metres.
+fn laid(mut mesh: MeshData, lying: looks::prizes::Lying) -> MeshData {
+    let place = |p: [f32; 3]| [p[0] * lying.scale, p[1] * lying.scale + lying.lift, p[2] * lying.scale];
+    for vertex in &mut mesh.vertices {
+        vertex.position = place(vertex.position);
+    }
+    mesh.centre = place(mesh.centre);
+    mesh.radius *= lying.scale;
+    mesh
+}
+
 /// Names of the parts that spin: a car's wheels (`wheel_FL`, an eight-wheeler's `wheel_FL2`), a
 /// tracked vehicle's road wheels (`wheel_L_3`), a helicopter's rotors and a plane's propeller.
 fn spins(name: &str) -> Option<Spin> {
@@ -357,8 +355,8 @@ pub struct Parts {
     /// Where its headlights shine from, in the model, metres: just ahead of the middle of the lamps
     /// at its front (`lamps::front_lamps`), if its model has them.
     pub headlight: Option<[f32; 3]>,
-    /// The colours its paint comes in, sRGB, and how glossy it is.
-    paints: &'static [u32],
+    /// The colours its paint comes in, and how glossy it is.
+    paint: looks::Paint,
     gloss: f32,
 }
 
@@ -366,7 +364,7 @@ impl Parts {
     /// How the one of this kind with id `id` takes the light: which of the kind's paints it wears
     /// goes by its id, so everyone sees the same car in the same colour.
     pub fn finish(&self, id: u32) -> Finish {
-        Finish::painted((!self.paints.is_empty()).then(|| self.paints[id as usize % self.paints.len()]), self.gloss)
+        Finish::painted(self.paint.coat(id), self.gloss)
     }
 
     /// As `finish`, worn by `damage` (a vehicle's `DAMAGE_*` slots): its paint dulls as its sides
@@ -405,31 +403,12 @@ pub fn seen_through(kind: u8) -> f32 {
     1.0 - solid
 }
 
-/// The colours a civilian's top comes in, picked by their id: muted, as people dress
-/// (`CIVILIAN_TOPS` in `render/character.ts`).
-const CIVILIAN_TOPS: [u32; 12] = [0x2f4a6d, 0x8c2f2f, 0xc29a3a, 0x5d6066, 0x3d5a3d, 0xb8a888, 0x2b2c30, 0x7a9cc0, 0x6b4a6e, 0xa0522d, 0xd8d4c8, 0x1f5f6b];
-/// A zombie's rags, whatever colour they had (`ZOMBIE_RAGS`).
-const ZOMBIE_RAGS: u32 = 0x4a4636;
-
-/// One of `n` choices for person `id`, a different spread for each `salt`, so cut, colour and tone
-/// vary apart: the browser's `pick` in `render/character.ts`, bit for bit.
-pub fn pick(id: u32, salt: u32, n: u32) -> u32 {
-    let mut h = (id.wrapping_add(1)).wrapping_mul(0x9e37_79b1) ^ (salt.wrapping_add(1)).wrapping_mul(0x85eb_ca6b);
-    h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
-    h ^= h >> 12;
-    h % n
-}
-
 /// What a person of kind `kind` with id `id` wears tinted onto their outfit, linear, as the browser
-/// dresses them: a soldier's patches in their player's `colour` (sRGB), a civilian's top in a colour
-/// of their own, a zombie in rags, and a police officer's or a medic's uniform as it is.
+/// dresses them (`looks::figure::top`): a soldier's patches in their player's `colour` (sRGB), a
+/// civilian's top in a colour of their own, a zombie in rags, and a police officer's or a medic's
+/// uniform as it is.
 pub fn outfit(kind: u8, id: u32, colour: u32) -> Option<[f32; 3]> {
-    match kind {
-        KIND_SOLDIER => Some(linear(colour)),
-        KIND_CIVILIAN => Some(linear(CIVILIAN_TOPS[pick(id, 4, CIVILIAN_TOPS.len() as u32) as usize])),
-        KIND_ZOMBIE => Some(linear(ZOMBIE_RAGS)),
-        _ => None,
-    }
+    figure::top(kind, id, colour).map(linear)
 }
 
 /// The grey a worn car's paint fades towards, and the black a wreck's is charred to, sRGB.
@@ -595,6 +574,11 @@ impl Models {
                 } else {
                     (model.part(|path| !moves(path), |material| material != GLASS)?, model.shape_of(|_| true, |material| material == GLASS).ok(), None)
                 };
+                // A prize lying about is drawn raised and larger than its file, which is as it is worn.
+                let body = match looks::prizes::lying(named.kind) {
+                    Some(lying) => laid(body, lying),
+                    None => body,
+                };
                 let solid = engine.add_shape(&body)?;
                 let vent = vent(&body);
                 // The panes are a shape of their own, so that whoever sits inside can be left to
@@ -647,7 +631,7 @@ impl Models {
                 };
                 let steering = steering_of(&model)?;
                 if named.kind != KIND_TITAN {
-                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, spinners, cockpit, steering, speedo, surfaces, wear, headlight, paints: named.paints, gloss: named.gloss });
+                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, spinners, cockpit, steering, speedo, surfaces, wear, headlight, paint: paint_of(named.kind), gloss: named.gloss });
                 }
                 // A Titan's nodes are named in `tools/vehicles/build_titan.py`: its torso, its head
                 // and each bone of its limbs, with the fingers and the gun under the fists.
@@ -674,7 +658,7 @@ impl Models {
                     closed: [node("fist_L", &["closed_L"])?, node("fist_R", &["closed_R"])?],
                 };
                 let torso = engine.add_shape(&model.part(|path| path == ["torso"], |_| true)?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), spinners: Vec::new(), cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paints: named.paints, gloss: named.gloss })
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), spinners: Vec::new(), cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -710,7 +694,7 @@ impl Models {
         let figures = Figures::new(model.rig()?);
         let pictures = model.pictures()?;
         engine.put_pictures(&pictures)?;
-        let skins = TONES.map(|tone| ["man", "woman"].map(|sex| model.picture_of(&format!("skin_{tone}_{sex}"))));
+        let skins = figure::TONES.map(|tone| ["man", "woman"].map(|sex| model.picture_of(&format!("skin_{tone}_{sex}"))));
         if skins.iter().flatten().any(Option::is_none) {
             log::warn!("{} lacks a skin: those who wear it are painted from the wrong picture", path.display());
         }
@@ -724,7 +708,7 @@ impl Models {
             for &node in cuts {
                 if !made.contains_key(node) {
                     let figure = model.figure(|name| name == node).with_context(|| format!("outfit {node}"))?;
-                    let woman = WOMEN.contains(&node);
+                    let woman = figure::woman(node);
                     // Its pieces are drawn without pictures, so they are painted into them, the skin a middle tone.
                     let baked = vkengine::models::bake(&figure, &pictures, skins[1][usize::from(woman)]);
                     let mut cut = Vec::new();
@@ -738,7 +722,7 @@ impl Models {
                     // Further off, coarser.
                     let coarser = [1, 2].map(|level| model.figure(|name| name == format!("{node}_lod{level}")).and_then(|level| engine.add_figure(&level)));
                     match coarser {
-                        [Ok(near), Ok(far)] => engine.set_figure_levels(whole, &[(BODY_LEVELS[0], near), (BODY_LEVELS[1], far)], far),
+                        [Ok(near), Ok(far)] => engine.set_figure_levels(whole, &[(figure::LEVELS[0].from.quest, near), (figure::LEVELS[1].from.quest, far)], far),
                         _ => log::warn!("{node} has no coarser levels: it is drawn whole however far off"),
                     }
                     made.insert(node, Outfit { figure: whole, pieces: cut, woman });
@@ -748,8 +732,10 @@ impl Models {
             outfits.insert(named.kind, worn);
         }
         let mut weapons = HashMap::new();
-        for node in WEAPONS {
-            weapons.insert(node, engine.add_figure(&model.figure(|name| name == node).with_context(|| format!("weapon {node}"))?)?);
+        for (_, node) in figure::WEAPONS {
+            if !weapons.contains_key(node) {
+                weapons.insert(node, engine.add_figure(&model.figure(|name| name == node).with_context(|| format!("weapon {node}"))?)?);
+            }
         }
         let hands = Hands::new(&figures.rig);
         if hands.is_none() {
@@ -761,7 +747,7 @@ impl Models {
         let pulls = crate::grip::pulls(&figures.rig);
         let muzzles = (0..=u8::MAX)
             .filter_map(|item| {
-                let node = crate::figures::weapon_of(item)?;
+                let node = figure::weapon_of(item)?;
                 let joint = figures.rig.joint(&format!("muzzle_{}", &node["weapon_".len()..]))?;
                 Some((item, (joint, gibs::bound_at(&figures.rig.joints[joint].inverse_bind))))
             })
@@ -793,13 +779,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_persons_pick_is_the_browsers_and_their_outfit_is_tinted_by_their_kind() {
-        // What the browser's `pick` gives for the same ids, salts and choices.
-        let picked: Vec<u32> = [(0, 4, 12), (1, 4, 12), (7, 1, 6), (123_456, 4, 12), (4_000_000_000, 1, 6)].iter().map(|&(id, salt, n)| pick(id, salt, n)).collect();
-        assert_eq!(picked, [2, 9, 4, 9, 5]);
+    fn a_prize_lying_about_is_drawn_raised_and_larger_than_as_worn() {
+        let lying = looks::prizes::lying(KIND_BACKPACK).unwrap();
+        let mut worn = MeshData { vertices: vec![Default::default()], indices: vec![0, 0, 0], centre: [0.0, 0.23, 0.0], radius: 0.3 };
+        worn.vertices[0].position = [0.18, 0.46, -0.09];
+        let laid = laid(worn, lying);
+        assert_eq!(laid.vertices[0].position, [0.18 * lying.scale, 0.46 * lying.scale + lying.lift, -0.09 * lying.scale]);
+        assert_eq!(laid.centre, [0.0, 0.23 * lying.scale + lying.lift, 0.0]);
+        assert_eq!(laid.radius, 0.3 * lying.scale);
+    }
+
+    #[test]
+    fn a_persons_outfit_is_tinted_by_their_kind_in_linear_light() {
         assert_eq!(outfit(KIND_SOLDIER, 3, 0xff0000), Some([1.0, 0.0, 0.0]));
-        assert_eq!(outfit(KIND_CIVILIAN, 0, 0xff0000), Some(linear(CIVILIAN_TOPS[2])));
-        assert_eq!(outfit(KIND_ZOMBIE, 0, 0xff0000), Some(linear(ZOMBIE_RAGS)));
+        assert_eq!(outfit(KIND_CIVILIAN, 0, 0xff0000), Some(linear(figure::CIVILIAN_TOPS[2])));
+        assert_eq!(outfit(KIND_ZOMBIE, 0, 0xff0000), Some(linear(figure::ZOMBIE_RAGS)));
         assert_eq!(outfit(KIND_OFFICER, 0, 0xff0000), None);
     }
 
@@ -812,24 +806,43 @@ mod tests {
             let bytes = std::fs::read(dir.join(format!("{}.glb", named.file))).unwrap_or_else(|error| panic!("{}: {error}", named.file));
             vkengine::models::load(&bytes, |name| named.node.is_none_or(|cuts| cuts.contains(&name))).unwrap_or_else(|error| panic!("{}: {error:#}", named.file));
         }
-        // Every weapon held is a skinned node of the soldier's file.
+        // Every weapon held is a skinned node of the soldier's file, every body has its coarser levels and
+        // every tone its skins (`looks::figure`).
         let bytes = std::fs::read(dir.join("player.glb")).expect("the soldier");
         let model = Model::read(&bytes).unwrap();
-        for node in WEAPONS {
+        for (_, node) in figure::WEAPONS {
             model.figure(|name| name == node).unwrap_or_else(|error| panic!("{node}: {error:#}"));
+        }
+        for body in figure::PEOPLE.iter().flat_map(|people| people.bodies) {
+            for level in 1..=figure::LEVELS.len() {
+                model.figure(|name| name == format!("{body}_lod{level}")).unwrap_or_else(|error| panic!("{body}_lod{level}: {error:#}"));
+            }
+        }
+        for tone in figure::TONES {
+            for sex in ["man", "woman"] {
+                assert!(model.picture_of(&format!("skin_{tone}_{sex}")).is_some(), "skin_{tone}_{sex}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_vehicle_kind_has_a_model_on_the_headset() {
+        // A kind added for the browser alone fails here: name its file in `MODELS` (PARITY.md).
+        for def in shared::vehicles::VEHICLES {
+            assert!(MODELS.iter().any(|named| named.kind == def.kind), "{} (kind {}) has no model in MODELS", def.name, def.kind);
         }
     }
 
     #[test]
     fn two_cars_of_a_kind_wear_the_paints_their_ids_pick_and_a_tank_stays_as_modelled() {
         let named = |kind: u8| MODELS.iter().find(|named| named.kind == kind).unwrap();
-        let finish = |kind: u8, id: u32| Finish::painted((!named(kind).paints.is_empty()).then(|| named(kind).paints[id as usize % named(kind).paints.len()]), named(kind).gloss);
+        let finish = |kind: u8, id: u32| Finish::painted(paint_of(kind).coat(id), named(kind).gloss);
         assert_ne!(finish(KIND_VOLVO_240, 7).paint, finish(KIND_VOLVO_240, 8).paint);
         assert_eq!(finish(KIND_VOLVO_240, 1).paint, finish(KIND_VOLVO_240, 7).paint);
         assert_eq!((finish(KIND_TANK, 3).paint, finish(KIND_TANK, 3).gloss), (None, Finish::MATT));
         // Every kind with paints has a model whose paint they go on.
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
-        for named in MODELS.iter().filter(|named| !named.paints.is_empty()) {
+        for named in MODELS.iter().filter(|named| paint_of(named.kind).coat(0).is_some()) {
             let bytes = std::fs::read(dir.join(format!("{}.glb", named.file))).unwrap();
             let model = Model::read(&bytes).unwrap();
             assert!(model.shape(|_| true).unwrap().vertices.iter().any(|v| v.normal[3] == 127), "{}", named.file);
@@ -978,7 +991,7 @@ mod tests {
 
     #[test]
     fn a_hurt_cars_paint_dulls_and_a_wrecks_chars_even_one_modelled_in_its_own_colours() {
-        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, spinners: Vec::new(), cockpit: None, steering: None, speedo: None, paints, gloss: Finish::GLOSS };
+        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, spinners: Vec::new(), cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
         let car = parts(&[0xb3161c]);
         assert_eq!(car.worn(1, None, false).paint, car.finish(1).paint);
         let red = |finish: Finish| finish.paint.unwrap()[0];

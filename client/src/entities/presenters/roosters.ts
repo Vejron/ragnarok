@@ -4,7 +4,7 @@ import { FLAG_CROWING, FLAG_DEAD, KIND_ROOSTER } from '@/net/codec'
 import { RoosterModel } from '@/render/rooster'
 import { CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
 /** A crow can be heard this far off, metres. */

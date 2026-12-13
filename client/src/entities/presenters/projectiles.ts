@@ -9,7 +9,7 @@ import { rocketTrail } from '@/render/vehiclesmoke'
 import { PROJECTILE_BOMB, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_FLARE, PROJECTILE_GOLF_BALL, PROJECTILE_GRENADE, PROJECTILE_ROCKET, PROJECTILE_SMOKE, PROJECTILE_TORPEDO } from '@/net/codec'
 import type { VehicleSounds } from '@/vehicleaudio'
 import type { Presenter, Frame } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
 /** A burning flare's light: warm white, strong enough to light a field from where it hangs. */

@@ -177,8 +177,8 @@ await evaluate(`(() => {
   const g = window.__game
   const sleep = (ms) => new Promise((f) => setTimeout(f, ms))
   const start = [g.predictor.state.position[0], g.predictor.state.position[2]]
-  // The predictor's state is a new object every tick: it is read afresh, not kept.
-  const place = (x, z) => { for (const q of [g.predictor.state.position, g.predictor.previous?.position].filter(Boolean)) { q[0] = x; q[1] = (g.terrain.heightAt(x, z) || 0) + 1; q[2] = z } }
+  // The predictor's state is a new object every tick: it is read afresh, not kept, and moved by its place().
+  const place = (x, z) => g.predictor.place(x, (g.terrain.heightAt(x, z) || 0) + 1, z)
   window.__mem = {
     /** Stands at the spawn, moved by (dx, dz) metres, until the tiles round it have loaded. */
     async stand(dx, dz) {

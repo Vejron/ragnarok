@@ -1,0 +1,399 @@
+import type { RibbonStyle } from '@ragnarok/engine'
+import looks from './looks.generated.json'
+
+/**
+ * How things are drawn, written once in Rust for both clients (`crates/looks`, docs/PARITY.md) and read
+ * here from the copy `UPDATE_PARITY=1 cargo test -p looks` writes. The Quest reads the same tables.
+ */
+
+/** Colours are sRGB numbers (0xrrggbb). */
+type Rgb = number
+type Point = readonly [number, number, number]
+
+/**
+ * What a kind's paint is: one coat, camouflage (a base coat and two colours laid over it), or a Titan's
+ * armour and the colour under it. Which a vehicle wears goes by its id. `null` is drawn as modelled.
+ */
+export type Paint = { coats: readonly Rgb[] } | { camo: readonly (readonly [Rgb, Rgb, Rgb])[] } | { pairs: readonly (readonly [Rgb, Rgb])[] } | null
+
+/** How a kind's main gun runs back on its slide when it fires and is pushed home again. */
+export interface Slide {
+  /** How far back the gun is at the shot, metres. */
+  stroke: number
+  /** How long it takes to come home, seconds. */
+  seconds: number
+  /** Whether it comes home fast at first and slower at the end (a cannon), or at one speed (a machine gun). */
+  eased: boolean
+  /** Whether it runs back along its barrel's own line, or level in its turret's frame. */
+  along: boolean
+}
+
+/** How a vehicle kind is drawn, beyond its model. */
+export interface KindLook {
+  kind: number
+  paint: Paint
+  /** Its main gun's slide, or `null` for one that does not run back or whose model runs its own. */
+  slide: Slide | null
+  /** Where the driver's head shows in their hatch, metres in the hull's frame, or `null`. */
+  driverHead: Point | null
+  /** Where the gunner's head shows in theirs, metres in the turret's frame, or `null`. */
+  gunnerHead: Point | null
+  /** Whether it has lamps its driver can switch on. */
+  lamps: boolean
+  /** How a shot of the gun it counts in its `turret` looks at the muzzle (`muzzleNamed`), or `null`. */
+  gun: MuzzleName | null
+  /** How wide a mark each of its tyres or tracks leaves on the ground, metres. */
+  marks: number
+}
+
+const BY_KIND = new Map((looks.kinds as unknown as KindLook[]).map((look) => [look.kind, look]))
+
+/** How vehicle kind `kind` is drawn. Every vehicle kind has a look; the Rust test checks it. */
+export function lookOf(kind: number): KindLook {
+  const look = BY_KIND.get(kind)
+  if (!look) throw new Error(`no look for kind ${kind}`)
+  return look
+}
+
+/** The single coats kind `kind` is painted in, for a kind painted in one colour. */
+export function coatsOf(kind: number): readonly Rgb[] {
+  const paint = lookOf(kind).paint
+  if (!paint || !('coats' in paint)) throw new Error(`kind ${kind} is not painted in coats`)
+  return paint.coats
+}
+
+/** The camouflage schemes of kind `kind`, base coat first. */
+export function camoOf(kind: number): readonly (readonly [Rgb, Rgb, Rgb])[] {
+  const paint = lookOf(kind).paint
+  if (!paint || !('camo' in paint)) throw new Error(`kind ${kind} is not camouflaged`)
+  return paint.camo
+}
+
+/** The armour colours of kind `kind` and the colours under them. */
+export function pairsOf(kind: number): readonly (readonly [Rgb, Rgb])[] {
+  const paint = lookOf(kind).paint
+  if (!paint || !('pairs' in paint)) throw new Error(`kind ${kind} is not painted in pairs`)
+  return paint.pairs
+}
+
+/** Of `palette`, the one vehicle `id` wears. */
+export function pick<T>(palette: readonly T[], id: number): T {
+  return palette[Math.abs(id) % palette.length]!
+}
+
+/** How far back a gun on `slide` is `since` seconds after its last round, metres. */
+export function slideBack(slide: Slide, since: number): number {
+  const left = Math.min(Math.max(1 - since / slide.seconds, 0), 1)
+  return slide.stroke * (slide.eased ? left * left : left)
+}
+
+/** The main gun's slide of kind `kind`, which has one. */
+export function slideOf(kind: number): Slide {
+  const slide = lookOf(kind).slide
+  if (!slide) throw new Error(`kind ${kind} has no slide`)
+  return slide
+}
+
+/** Whether vehicles of kind `kind` have lamps their driver can switch on: not the towed and fixed guns, munitions in flight or the hen. */
+export function hasLamps(kind: number): boolean {
+  return BY_KIND.get(kind)?.lamps ?? true
+}
+
+/** The colour of blood as it leaves the body. */
+export const BLOOD: Rgb = looks.blood
+
+/**
+ * The share of what is asked for that an effect adds while `alive` particles are alive: fewer once the
+ * pool is crowded. The Quest thins later (`looks::effects::CROWD`).
+ */
+export function crowdShare(alive: number): number {
+  const [some, many] = looks.crowd
+  const [less, least] = looks.crowdShares
+  return alive > many! ? least! : alive > some! ? less! : 1
+}
+
+/** How many puffs a second a thruster at full blast breathes out. */
+export const THRUSTER_RATE: number = looks.thrusterRate
+
+/** How a prize lying on the ground to be picked up is drawn: how far over the ground its bottom is, metres, and how many times its worn size. */
+export interface Lying {
+  kind: number
+  lift: number
+  scale: number
+}
+
+/** How a prize of kind `kind` (the backpack, a parcel) is drawn lying on the ground. */
+export function lyingOf(kind: number): Lying {
+  const lying = (looks.lying as Lying[]).find((prize) => prize.kind === kind)
+  if (!lying) throw new Error(`kind ${kind} does not lie about`)
+  return lying
+}
+
+/**
+ * How a gun's shot looks at its muzzle, by the kind of gun: how big the flash and the flame, how much
+ * smoke it blows out and how long that hangs, what a muzzle brake throws sideways, the burning grains,
+ * the dust it lifts, and how long the barrel goes on smoking afterwards. `Effects.gunfire` draws a shot
+ * from one and `Effects.barrelSmoke` the smoke after it; `docs/GUNSMOKE.md` has the whole of it.
+ */
+export interface MuzzleProfile {
+  /** How wide the flash at the muzzle is, metres. */
+  flash: number
+  /** How far the tongue of flame reaches along the bore, metres; 0 for none. */
+  flame: number
+  /** Puffs of smoke blown out ahead of the muzzle. */
+  smoke: number
+  /** How wide one of those puffs has swollen by the time it is gone, metres. */
+  puff: number
+  /** The smoke's colours, each puff one of them. */
+  tone: readonly Rgb[]
+  /** How opaque the smoke is as it leaves, 0 to 1. */
+  alpha: number
+  /** Seconds the blown smoke hangs. */
+  hang: number
+  /** Puffs thrown out of each side of a muzzle brake; 0 for a bare muzzle. */
+  brake: number
+  /** Burning grains of propellant thrown out ahead. */
+  sparks: number
+  /** How wide a cloud of dust the blast lifts off ground near the muzzle, metres; 0 for none. */
+  dust: number
+  /** Seconds the barrel goes on smoking after its last shot; 0 for a gun that does not. */
+  linger: number
+  /** Wisps a second out of the muzzle when the barrel is at its hottest. */
+  wisps: number
+  /** How much of its full heat one shot gives the barrel: 1 for a gun that smokes its most after every shot, less for one that builds up to it. */
+  heat: number
+  /** The flash's light on the world around it: its colour, strength, reach in metres and seconds. */
+  light: { color: Rgb; intensity: number; radius: number; life: number }
+}
+
+/** The kinds of gun's muzzle, by name. */
+export type MuzzleName = keyof typeof looks.muzzles
+
+const MUZZLES = looks.muzzles as Record<MuzzleName, MuzzleProfile>
+
+/** How gun `name`'s shot looks at its muzzle. */
+export function muzzleNamed(name: MuzzleName): MuzzleProfile {
+  return MUZZLES[name]
+}
+
+/** How the gun vehicle kind `kind` counts in its `turret` goes off, for a kind that has one. */
+export function turretGunOf(kind: number): MuzzleProfile {
+  const gun = lookOf(kind).gun
+  if (!gun) throw new Error(`kind ${kind} has no turret gun`)
+  return MUZZLES[gun]
+}
+
+const SMALL_ARMS = new Map(looks.smallArms.map(({ item, muzzle }) => [item, MUZZLES[muzzle as MuzzleName]]))
+
+/** How hand-held gun `item` goes off: as a rifle, for any gun not named. */
+export function smallArmsOf(item: number): MuzzleProfile {
+  return SMALL_ARMS.get(item) ?? MUZZLES.rifle
+}
+
+/** How much of each layer a kind of blast has; 1 is a grenade-sized one. */
+export interface ExplosionProfile {
+  /** Fireball and flame. */
+  fire: number
+  /** Sparks and embers thrown out. */
+  sparks: number
+  /** Smoke column that rises and lingers. */
+  smoke: number
+  /** Dirt thrown up and the dust ring along the ground. */
+  dirt: number
+  /** Solid chunks that tumble, drawn as meshes. */
+  chunks: number
+  /** Dark, greasy smoke and metal rather than dirt. */
+  wreck: boolean
+  /**
+   * False for a rapid-fire gun's small rounds: their dust is thrown out in a ragged spray rather than an
+   * even ring, and no shockwave races over the ground, or the same ring repeats with every round.
+   */
+  ring: boolean
+}
+
+/** Every kind of blast, by name. */
+export const BLASTS = looks.blasts as Record<keyof typeof looks.blasts, ExplosionProfile>
+
+const WEAPON_BLASTS = new Map(looks.weaponBlasts.map(({ weapon, radius, blast }) => [weapon, { radius, profile: BLASTS[blast as keyof typeof BLASTS] }]))
+
+/** How weapon `weapon` goes off where it lands: how far its blast reaches, metres, and how it looks; nothing for one that does not burst. */
+export function blastOf(weapon: number): { radius: number; profile: ExplosionProfile } | undefined {
+  return WEAPON_BLASTS.get(weapon)
+}
+
+/** A light a blast throws for a moment: how high over it, its colour, strength, reach in metres and seconds. */
+export interface BlastLight {
+  rise: number
+  color: Rgb
+  intensity: number
+  radius: number
+  life: number
+}
+
+/**
+ * The lights a blast of `radius` metres with `profile`'s layers throws: its flash, which lights the
+ * ground and what stands on it, and the fire burning on after it, dimmer and redder
+ * (`looks::blasts::BlastLight::of`).
+ */
+export function blastLights(radius: number, profile: ExplosionProfile): BlastLight[] {
+  const { flash, afterglow, sizeRadius, sizeBounds } = looks.blastLights
+  const size = Math.min(Math.max(radius / sizeRadius, sizeBounds[0]!), sizeBounds[1]!)
+  return [flash, afterglow].map((light) => ({
+    rise: light.rise[0]! + light.rise[1]! * radius,
+    color: light.color,
+    intensity: light.strength * size * (light.byFire ? Math.min(profile.fire, 1.5) : 1),
+    radius: light.reach * radius,
+    life: light.life,
+  }))
+}
+
+/** What a blast throws up off the ground, and the dust that hangs after it. */
+export const GROUND = looks.ground
+
+const THROWN = new Map(looks.ground.thrown.map(([surface, colour]) => [surface!, colour!]))
+
+/** The colour of the earth a blast throws up off ground `surface` (`SURFACE_*`): its own, or bare earth. Water throws spray, `GROUND.water`. */
+export function thrownOf(surface: number): Rgb {
+  return THROWN.get(surface) ?? GROUND.earth
+}
+
+/** `color` a `share` of the way to `toward`, both sRGB. */
+export function blend(color: Rgb, toward: Rgb, share: number): Rgb {
+  const channel = (shift: number) => Math.round(((color >> shift) & 255) * (1 - share) + ((toward >> shift) & 255) * share) << shift
+  return channel(16) | channel(8) | channel(0)
+}
+
+/**
+ * The glow round a light: `spread` times as wide as the light, but reaching no more than `reach` metres
+ * past it; `strength` as bright as its light at its heart, and lasting `linger` times as long, so that a
+ * flash dies away and does not blink.
+ */
+export const HALO = looks.halo
+
+/** A splash: further from the eye than `range` metres it is not seen, it throws at most `drops` droplets, and its spray and mist are of those colours. */
+export const SPLASH = looks.splash
+
+/** An Ion's or an Anvil's blaster green: its bolt's streak as it cools, its flash, its light and its sparks. */
+export const BOLT_GREEN: Rgb = looks.boltGreen
+
+/** The colours of the two discs: a driver is orange and a putter blue, neither lost in grass or snow. */
+export const DISCS = looks.discs
+
+/** A hot streak's sheath is `width` times as wide as the streak, and `glow` as bright along its middle. */
+export const SHEATH = looks.sheath
+
+export type TracerName = keyof typeof looks.tracers
+
+/** What each kind of round leaves behind it in the air: its ribbons, the smoke laid under its hot streak. */
+export const TRACERS = looks.tracers as unknown as Record<TracerName, RibbonStyle[]>
+
+const TRACER_OF = new Map(looks.tracerOf.map(({ projectile, tracer }) => [projectile, TRACERS[tracer as TracerName]]))
+
+/** The ribbons a `PROJECTILE_*` leaves; one not listed leaves a rocket's. */
+export function tracerOf(projectile: number): RibbonStyle[] {
+  return TRACER_OF.get(projectile) ?? TRACERS.rocket
+}
+
+/**
+ * What tyres and tracks leave on the ground and throw up (`crates/looks/src/tyres.rs`): each ground's
+ * marks and dust, how long a mark lasts and how it is laid, how hard a tyre is seen to slide, how deep a
+ * rut is, and the smoke, dust, gravel, clods and spray off a wheel.
+ */
+export const TYRES = looks.tyres
+
+/** The mark a tyre leaves on a kind of ground and the dust it throws off it. */
+export interface Marked {
+  mark: Rgb
+  alpha: number
+  cloud: Rgb
+}
+
+const MARKED = new Map(looks.tyres.marks.map(([surface, marked]) => [surface as number, marked as Marked]))
+
+/** The marks and dust of `surface` (`SURFACE_*`) in a `winter` world or not: snow everywhere but the ploughed roads. */
+export function markedOf(surface: number, winter: boolean): Marked {
+  if (winter && surface !== TYRES.ploughed) return TYRES.snow
+  return MARKED.get(surface) ?? TYRES.grass
+}
+
+/** Puffs of smoke or dust off a sliding tyre: a second at full slip, the slip under which none, and each puff's opacity, size from and to, metres, and life, seconds. */
+export interface Kick {
+  rate: number
+  from: number
+  alpha: number
+  size: [number, number]
+  life: number
+}
+
+/** How wide a mark each of kind `kind`'s tyres or tracks leaves, metres. */
+export function marksOf(kind: number): number {
+  return lookOf(kind).marks
+}
+
+/**
+ * How someone on foot is drawn from `player.glb` (`looks::figure`): the bodies each kind of person
+ * wears and the tones and tops they come in, picked by id (`pickPerson`); what shows in their hands;
+ * each stride clip's pace, m/s; how hard feet come down; how fast the clips blend; and where a body is
+ * drawn coarser.
+ */
+export const PERSON = looks.figure
+
+/** One of `n` choices for person `id`, a different spread for each `salt`: the Rust's `pick`, held to `PERSON.pickChecks`. */
+export function pickPerson(id: number, salt: number, n: number): number {
+  let h = Math.imul(id + 1, 0x9e3779b1) ^ Math.imul(salt + 1, 0x85ebca6b)
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
+  h ^= h >>> 12
+  return (h >>> 0) % n
+}
+
+/**
+ * How a ragdoll carries a figure (`looks::ragdolls`, KNOCKDOWN.md): the joints each of the sim's parts
+ * runs between and drives, how many move at once, how getting up eases out, and how a killing blow
+ * throws the body (`deathThrow`).
+ */
+export const RAGDOLLS = looks.ragdolls
+
+type Vec3 = [number, number, number]
+
+/**
+ * What a death of `style` (`DEATH_*`) throws the body by, the blow going along (`x`, `z`) at `power`
+ * m/s: the body's velocity on top of how it moved, and the head's on top of that, or `null` where a
+ * blast or a car has thrown it already. Held to `RAGDOLLS.throwChecks`.
+ */
+export function deathThrow(style: number, x: number, z: number, power: number): { body: Vec3; head: Vec3 } | null {
+  const row = RAGDOLLS.throws.find(([listed]) => listed === style)
+  const throws = row ? (row[1] as ThrowRow | null) : (RAGDOLLS.throws[0]![1] as ThrowRow)
+  if (!throws) return null
+  return {
+    body: [x * power * throws.along, throws.lift + power * throws.liftPerPower, z * power * throws.along],
+    head: [x * power * throws.headAlong, throws.headLift, z * power * throws.headAlong],
+  }
+}
+
+interface ThrowRow {
+  along: number
+  lift: number
+  liftPerPower: number
+  headAlong: number
+  headLift: number
+}
+
+/**
+ * How trees and rocks are drawn (`looks::trees`): each kind's parts, how its near crown is made leafy
+ * and lit, a spruce's tiers, the bark, where each is drawn coarser, how a tree is turned, and the rocks'
+ * carvings, stones and shades and the hash of their place they are picked by (`hashAt` in `rocks.ts`,
+ * held to `TREES.hashChecks`).
+ */
+export const TREES = looks.trees
+
+/** How a tree at (`x`, `z`), metres, is turned about its trunk, radians: the Rust's `tree_turn`, held to `TREES.turnChecks`. */
+export function treeTurn(x: number, z: number): number {
+  return (Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 43758.5453) % (Math.PI * 2)
+}
+
+/**
+ * How the ground's cover is painted (`looks::paint`, the Quest's `worldmesh::ground::paint`): each
+ * cover's colour and layers, the stands' floors and litter, gravel, straw and beds, the shade at walls
+ * and under lone trees, texels a metre, and noise to hold `layerNoise` to (`noiseChecks`).
+ */
+export const PAINT = looks.paint

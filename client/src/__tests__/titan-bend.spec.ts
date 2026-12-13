@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Vector3 } from '@ragnarok/engine'
-import { bend } from '@/render/titan'
+import { bend } from '@/render/bend'
 import fixture from './titan-bend.fixture.json'
 
 describe('a Titan\'s limbs', () => {

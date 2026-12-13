@@ -98,11 +98,12 @@ struct Frame {
 struct Tree {
     // Where its foot is in the world, metres; w: the cosine of its turn about its trunk.
     place: vec4<f32>,
-    // Its crown's radius and its height, metres; how much lighter or darker than its kind it is, -1 to
-    // 1; the sine of its turn.
+    // Its crown's radius and its height, metres; what its shape's colours are multiplied by, linear; the
+    // sine of its turn.
     size: vec4<f32>,
     // How it is leant over about its foot: xyz of a unit quaternion whose w is positive, nought for
-    // one that stands (`Tree::leant`).
+    // one that stands (`Tree::leant`); w the colour its shape's colours are multiplied by, sRGB
+    // 0xrrggbb as a whole number: white for a tree, a rock's stone.
     lean: vec4<f32>,
 }
 
@@ -225,13 +226,15 @@ struct Rut {
 @group(0) @binding(22) var<storage, read> ruts: array<Rut>;
 // The light behind a round in the air (`Record` in `streaks.rs`).
 struct Streak {
-    // Where the round is, metres about the frame's origin; w: how wide the core is there, metres.
+    // Where the round is, metres about the frame's origin; w: how wide the core is there up close,
+    // metres.
     head: vec4<f32>,
     // Where its light ends; w: the least the core is drawn wide, pixels.
     tail: vec4<f32>,
-    // Its colour at the round, linear; w: how many times brighter than paint it is.
+    // Its light at the round, linear, as bright as its glow; w: the most the core is drawn wide
+    // however far off, metres.
     hot: vec4<f32>,
-    // Its colour at the tail; w: how much of its light is left, 0 to 1.
+    // Its light at the tail; w: how much of its light is left, 0 to 1.
     cool: vec4<f32>,
 }
 @group(0) @binding(23) var<storage, read> streaks: array<Streak>;
@@ -1119,7 +1122,7 @@ fn rut_fs(in: Lit) -> @location(0) vec4<f32> {
 }
 
 // How many times wider than its core a streak's sheath is, and how bright the sheath is beside it
-// (`SHEATH_WIDTH` and `SHEATH_GLOW` in the browser's `trails.ts`).
+// (`looks::tracers::SHEATH_WIDTH` and `SHEATH_GLOW`, which `streaks.rs`'s test holds these to).
 const SHEATH_WIDTH = 5.0;
 const SHEATH_GLOW = 0.12;
 // How wide a streak's core is at its tail, as a share of its width at the round.
@@ -1167,14 +1170,16 @@ fn streak_vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index:
     // the cotangent of half the view's height.
     let m = frame.view_proj[view];
     let per_metre = length(vec3(m[0][1], m[1][1], m[2][1])) / max((m * vec4(end, 1.0)).w, 1e-3) * frame.eye[view].w * 0.5;
-    let half = max(s.head.w, s.tail.w / max(per_metre, 1e-3)) * SHEATH_WIDTH * 0.5;
+    // As wide as the round up close, never under its least pixels, and never over its widest, as
+    // the browser's ribbon is narrowed.
+    let half = min(s.hot.w, max(s.head.w, s.tail.w / max(per_metre, 1e-3))) * SHEATH_WIDTH * 0.5;
     let world = end + across * (side * half) + past * (select(-1.0, 1.0, at_tail) * half);
 
     var out: Traced;
     out.clip = m * vec4(world, 1.0);
     out.uv = vec3(side * half, select(0.0, 1.0, at_tail), half);
-    out.hot = s.hot.rgb * s.hot.w;
-    out.cool = s.cool.rgb * s.hot.w;
+    out.hot = s.hot.rgb;
+    out.cool = s.cool.rgb;
     // Light that is added fades into the haze, to nothing.
     out.left = s.cool.w * exp(-length(end - eyes) * frame.tint.w);
     return out;
@@ -1537,13 +1542,15 @@ fn strung_fs(in: Strung) -> @location(0) vec4<f32> {
     return vec4(tone(mix(in.paint * lit, in.horizon, haze)), cover);
 }
 
-// A tree: its kind's shape stood at its place, a little lighter or darker than the next.
+// A tree: its kind's shape stood at its place; a rock in its own stone and shade.
 @vertex
 fn tree_vs(v: Vertex, @builtin(instance_index) index: u32, @builtin(view_index) view: u32) -> Lit {
     let tree = trees[order[index]];
     // A normal goes by the inverse of the scale, so a squat crown's still faces out of it.
     var out = lit_at(tree_at(v.position, tree), normalize(turned(v.normal.xyz, 1.0 / tree.size.xyx, tree)), view);
-    out.paint = pow(v.colour.rgb, vec3(2.2)) * (1.0 + 0.18 * tree.size.z);
+    let stone = u32(tree.lean.w);
+    let tint = vec3(f32((stone >> 16u) & 255u), f32((stone >> 8u) & 255u), f32(stone & 255u)) / 255.0;
+    out.paint = pow(v.colour.rgb * tint, vec3(2.2)) * tree.size.z;
     // A trunk's bark: how far round it the corner is, how far up the tree, metres, and which bark.
     out.wear = vec4(v.colour.a, v.position.y * tree.size.y, v.normal.w * 127.0, 0.0);
     return out;

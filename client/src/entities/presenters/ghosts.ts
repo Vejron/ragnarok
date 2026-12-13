@@ -1,7 +1,7 @@
 import { KIND_SOLDIER } from '@/net/codec'
 import { GHOST_BLOCK_NONE, GHOST_FORM_TICKS, STANCE_FORM, STANCE_GHOST, TICK_MS } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
 /** Whether a soldier's `stance` makes them a ghost, flying or taking shape (GHOSTS.md), and not a body. */

@@ -9,8 +9,12 @@
 //! - `health`: whether the session is dead or out of step, and what to do about it.
 //! - `backoff`: delays between reconnects.
 //! - `link`: a client kept in a game, connecting again when its session dies or falls out of step.
-//! - `others`: everyone else as they are drawn, blended between two snapshots.
-//! - `rounds`: gun rounds in flight, flown from where the server says each left.
+//! - `entities`: everyone else as both clients draw them: each snapshot rebuilt, every entity's recent
+//!   snapshots kept and sampled at the render tick into flat numbers in the game's units, and for the
+//!   browser what the game reads of each snapshot at once (its `Others`, through `sim-wasm`).
+//! - `others`: what the Quest draws of everyone else, read from `entities`' sampled numbers.
+//! - `rounds`: gun rounds in flight, flown from where the server says each left, for both clients:
+//!   held in `entities`, the browser's through `sim-wasm`'s `Others`.
 //! - `mounted`: a vehicle's gun rounds in flight, flown from the muzzle as its gun counts them.
 //! - `predict`: the local soldier, stepped ahead of the server and put right by each snapshot.
 //! - `drive`: the vehicle the local player drives, predicted the same way.
@@ -18,15 +22,22 @@
 //! - `world`: the world's manifest and tiles, read from a directory, into the predicting physics.
 //! - `files`: the world's files, models and sounds fetched from the server into that directory.
 //! - `client`: all of it together, as one game session a frame loop drives.
+//!
+//! `session`, `link`, `files` and `client` need the `native` feature (tokio, QUIC, the file fetch).
+//! The rest builds for any target, the browser's WASM too (PARITY.md).
 
 pub mod backoff;
+#[cfg(feature = "native")]
 pub mod client;
 pub mod clock;
 pub mod drive;
+pub mod entities;
 pub mod feedback;
+#[cfg(feature = "native")]
 pub mod files;
 pub mod frames;
 pub mod health;
+#[cfg(feature = "native")]
 pub mod link;
 pub mod messages;
 pub mod mounted;
@@ -34,10 +45,14 @@ pub mod others;
 pub mod predict;
 pub mod replica;
 pub mod rounds;
+#[cfg(feature = "native")]
 pub mod session;
 pub mod titan;
 pub mod world;
 
+#[cfg(feature = "native")]
 pub use client::{Barrel, Client, Intent};
+#[cfg(feature = "native")]
 pub use link::{Link, Standing};
+#[cfg(feature = "native")]
 pub use session::{Endpoint, Server, Session};

@@ -3,8 +3,6 @@
  * the value as sent, or `undefined` if it is not one.
  */
 
-import { decodeUpdates, type Update } from './replicated'
-
 export const int = (raw: unknown): number | undefined => (Number.isInteger(raw) ? (raw as number) : undefined)
 export const bool = (raw: unknown): boolean | undefined => (typeof raw === 'boolean' ? raw : undefined)
 export const text = (raw: unknown): string | undefined => (typeof raw === 'string' ? raw : undefined)
@@ -30,6 +28,3 @@ export function list<T>(raw: unknown, item: (raw: unknown) => T | undefined): T[
 
 /** Nothing (`null`), or `some`. */
 export const optional = <T>(raw: unknown, some: (raw: unknown) => T | undefined): T | null | undefined => (raw === null ? null : some(raw))
-
-/** A snapshot's entity updates (`replicated.ts`). */
-export const updates = (raw: unknown): Update[] | undefined => decodeUpdates(raw) ?? undefined

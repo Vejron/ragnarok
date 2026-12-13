@@ -2,6 +2,15 @@ import { Color, Geometry, InstancedMesh, ShaderMaterial, type DetailLevel, type 
 import { TREE_BASKET, TREE_BUSH, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, type Tree } from '@/world'
 import { winter } from './season'
 import { shoreLevelAt, WET_HEIGHT, type Shore } from './shore'
+import { TREES } from './looks'
+
+/** How a rock is shaded toward its foot (`looks::trees::FOOT`). */
+const FOOT = TREES.foot
+
+/** The seed rock `kind`'s carving `index` is carved from: the Rust's `rock_seed`. */
+export function rockSeed(kind: number, index: number): number {
+  return kind * 977 + index * 131 + 7
+}
 
 /*
  * Boulders and slabs. A few shapes a kind, carved once from a sphere, and every rock an instance of one
@@ -23,19 +32,8 @@ export interface Carving {
   bump: number
 }
 
-const CARVINGS: Record<number, Carving[]> = {
-  // Rounded erratics, ground smooth by the ice, with a face or two split off.
-  [TREE_ROCK_BOULDER]: [
-    { cuts: 3, depth: [0.7, 0.85], squash: 0.8, bump: 0.06 },
-    { cuts: 5, depth: [0.6, 0.8], squash: 0.75, bump: 0.05 },
-    { cuts: 2, depth: [0.55, 0.7], squash: 0.9, bump: 0.07 },
-  ],
-  // Slabs and blocks: flat on top, broken square at the sides.
-  [TREE_ROCK_SLAB]: [
-    { cuts: 6, depth: [0.45, 0.75], top: 0.45, squash: 0.6, bump: 0.03 },
-    { cuts: 8, depth: [0.5, 0.7], top: 0.6, squash: 0.7, bump: 0.03 },
-  ],
-}
+/** Each kind's carvings (`looks::trees::CARVINGS`): rounded erratics, and flat-topped slabs and blocks. */
+const CARVINGS: Record<number, Carving[]> = Object.fromEntries(TREES.carvings as unknown as [number, Carving[]][])
 
 /** Rocks with no carving of their own (`TREE_KINDS` grows): drawn as boulders. */
 export function isRock(kind: number): boolean {
@@ -82,8 +80,8 @@ export function carveRock(carving: Carving, seed: number, detail = 2, fitDetail 
   const colors = new Float32Array(geometry.vertexCount * 3)
   for (let i = 0; i < geometry.vertexCount; i++) {
     // Shaded toward the foot, where the ground and the grass keep the light off it.
-    const t = Math.min(1, Math.max(0, (q[i * 3 + 1]! + 0.1) / 0.6))
-    colors.fill(0.6 + 0.4 * t * t * (3 - 2 * t), i * 3, i * 3 + 3)
+    const t = Math.min(1, Math.max(0, (q[i * 3 + 1]! - FOOT.from) / FOOT.over))
+    colors.fill(FOOT.low + (1 - FOOT.low) * t * t * (3 - 2 * t), i * 3, i * 3 + 3)
   }
   geometry.colors = colors
   return geometry
@@ -129,12 +127,7 @@ function carved(carving: Carving, seed: number, detail: number): Geometry {
 }
 
 /** The stones a rock is of: grey granite most, then pink granite, dark gneiss, a pale one. */
-const STONES = [
-  { color: Color.hex(0x8e8d89), weight: 0.5 },
-  { color: Color.hex(0x9c8b80), weight: 0.25 },
-  { color: Color.hex(0x76777a), weight: 0.15 },
-  { color: Color.hex(0xa8a79f), weight: 0.1 },
-]
+const STONES = TREES.stones.map(([color, weight]) => ({ color: Color.hex(color!), weight: weight! }))
 
 /**
  * A rock instance's colour alpha: its moss (0 to 1) and the level of the water by it (NaN for none),
@@ -238,7 +231,7 @@ fn surface(s: Surface) -> vec4f {
  * from 80 triangles, then from 20 (320 near), as the Quest's rocks are. The cuts and bumps are the
  * same at each, so the rock keeps its shape and loses only its smaller facets.
  */
-const ROCK_LEVELS_FROM = [60, 150] as const
+const ROCK_LEVELS_FROM: readonly number[] = TREES.rockLevels
 
 let shared: { shapes: Map<number, Geometry[]>; levels: Map<Geometry, DetailLevel[]>; material: Material } | undefined
 
@@ -250,7 +243,7 @@ function prototypes() {
       shapes.set(
         Number(kind),
         carvings.map((carving, i) => {
-          const seed = Number(kind) * 977 + i * 131 + 7
+          const seed = rockSeed(Number(kind), i)
           const shape = carveRock(carving, seed)
           levels.set(
             shape,
@@ -338,11 +331,11 @@ export function buildRocks(trees: readonly Tree[], rocks: readonly { tree: Tree;
       const qx = ax * yc - az * ys, qy = tc * ys, qz = az * yc + ax * ys, qw = tc * yc
       // Stretched a little one way, and sunk a little deeper or shallower.
       const sx = tree.crown * (0.85 + h(6) * 0.3), sz = tree.crown * (0.85 + h(7) * 0.3)
-      const sink = (h(8) - 0.3) * 0.15 * tree.height
+      const sink = (h(8) - TREES.sink[0]!) * TREES.sink[1]! * tree.height
       mesh.setMatrixAt(i, mat4.compose(matrix, tree.x, tree.base - sink, tree.z, qx, qy, qz, qw, sx, tree.height, sz))
       let pick = h(9)
       const stone = STONES.find((s) => (pick -= s.weight) < 0) ?? STONES[0]!
-      const shade = 0.92 + h(10) * 0.16
+      const shade = TREES.stoneShade[0]! + h(10) * TREES.stoneShade[1]!
       const water = shore ? shoreLevelAt(shore, tree.x, tree.z) : NaN
       mesh.setColorAt(i, stone.color.r * shade, stone.color.g * shade, stone.color.b * shade, packRockAlpha(moss[r]!, water))
     })

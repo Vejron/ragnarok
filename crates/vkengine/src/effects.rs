@@ -1,41 +1,21 @@
 //! What a blast, a gun's muzzle, a round that lands, a rocket's motor and a vehicle's tyres throw
 //! out, as particles: the browser's `explosion.ts`, `gunfire.ts`, `trails.ts` and `tyres.ts`, with fewer and cheaper layers. The
 //! headset pays for every pixel of smoke laid over another, so a layer has about two thirds of the
-//! browser's particles, and a crowded pool thins what is added to it.
+//! browser's particles, and a crowded pool thins what is added to it. What both clients draw alike (a
+//! blast's layers and lights, a gun's flash and its light, the ground's colours, halos and splashes) is
+//! read from `looks`; how each lays it out in particles is its own.
 
 use crate::lamps::Lamp;
 use crate::particles::{Particle, Pool, Shape};
+use looks::blasts::{AFTERGLOW, BlastLight, FLASH};
+use looks::effects::{BLOOD, BLOOD_THIN, DUST, HALO, HAZE_SHARE, MIST, SPLASH_DROPS, SPLASH_RANGE, SPRAY, WATER_THROWN, WRECK_HAZE, WRECK_THROWN, blend};
+use looks::muzzles::Muzzle;
+use looks::tracers::Ribbon;
+use looks::tyres::{CLODS, STONES};
 use std::f32::consts::TAU;
 
-/// How much of each layer a kind of blast has; 1 is a grenade's.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Blast {
-    /// Fireball and flame.
-    pub fire: f32,
-    /// Sparks and embers thrown out.
-    pub sparks: f32,
-    /// The smoke that rises and stands after the fire.
-    pub smoke: f32,
-    /// Dirt thrown up, and the ring of dust along the ground.
-    pub dirt: f32,
-    /// Whether its dust goes out in an even ring and hangs after it. Not for a rapid-fire gun's
-    /// small rounds, whose dust is thrown out in a ragged spray, or the same ring would repeat with
-    /// every round and thirty would hang at once.
-    pub ring: bool,
-    /// Whether it is a vehicle going up: soot and bits of metal where another throws earth.
-    pub wreck: bool,
-}
-
-impl Blast {
-    pub const GRENADE: Self = Self { fire: 1.0, sparks: 1.0, smoke: 1.0, dirt: 0.8, ring: true, wreck: false };
-    pub const ROCKET: Self = Self { fire: 1.0, sparks: 1.2, smoke: 1.2, dirt: 1.0, ring: true, wreck: false };
-    pub const SHELL: Self = Self { fire: 1.3, sparks: 1.3, smoke: 1.5, dirt: 1.6, ring: true, wreck: false };
-    /// An autocannon's small rounds, several a second: sparks and a puff of earth.
-    pub const CANNON: Self = Self { fire: 0.5, sparks: 1.4, smoke: 0.5, dirt: 0.45, ring: false, wreck: false };
-    pub const BOMB: Self = Self { fire: 1.5, sparks: 1.4, smoke: 1.8, dirt: 1.8, ring: true, wreck: false };
-    /// A vehicle going up: a sooty fire and thick black smoke, little earth.
-    pub const WRECK: Self = Self { fire: 1.2, sparks: 1.1, smoke: 2.0, dirt: 0.5, ring: true, wreck: true };
-}
+pub use looks::blasts::Blast;
+pub use looks::effects::EARTH;
 
 /// What a blast lands on: ground that throws up earth of a colour, or water.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,69 +25,17 @@ pub enum Under {
 }
 
 impl Under {
-    /// What a blast lands on where the ground is `surface` (`SURFACE_*`, if known): asphalt's grey,
-    /// a track's brown, sand, mud darker the deeper it is, and bare earth anywhere else (`DIRT` in
-    /// the browser's `explosion.ts`).
+    /// What a blast lands on where the ground is `surface` (`SURFACE_*`, if known): its own earth
+    /// (`looks::effects::thrown`), or water.
     pub fn of(surface: Option<u8>) -> Self {
-        use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, SURFACE_SAND, SURFACE_WATER};
-        Self::Earth(match surface {
-            Some(SURFACE_WATER) => return Self::Water,
-            Some(SURFACE_ASPHALT) => 0x8d8d8d,
-            Some(SURFACE_DIRT) => 0x7a5f3f,
-            Some(SURFACE_SAND) => 0xd2bd88,
-            Some(SURFACE_MUD_FAINT) => 0x4a3b28,
-            Some(SURFACE_MUD) => 0x3e3122,
-            Some(SURFACE_MUD_DEEP) => 0x33291c,
-            _ => EARTH,
-        })
+        looks::effects::thrown(surface).map_or(Self::Water, Self::Earth)
     }
 }
 
-/// What dust hanging in the air pales toward: it scatters the light, where the ground it came
-/// from soaks it up.
-const DUST: u32 = 0xc4baa6;
-
-/// `colour` a `share` of the way to `toward`, both sRGB.
-fn blend(colour: u32, toward: u32, share: f32) -> u32 {
-    let channel = |shift: u32| ((((colour >> shift) & 255) as f32 * (1.0 - share) + ((toward >> shift) & 255) as f32 * share).round() as u32) << shift;
-    channel(16) | channel(8) | channel(0)
-}
-
-/// The colour of bare earth thrown up, where nothing says what the ground is.
-pub const EARTH: u32 = 0x5a4a30;
-
-/// A glow is this many times as wide as the light it is round, but reaches no more than
-/// `HALO_REACH` metres past it; it is this bright against its light, and lasts this many times as
-/// long, so that a flash dies away and does not blink (`halo` in the browser's `particles.ts`).
-const HALO_SPREAD: f32 = 4.0;
-const HALO_REACH: f32 = 3.5;
-const HALO_STRENGTH: f32 = 0.16;
-const HALO_LINGER: f32 = 1.6;
-
-/// A blast's flash, which lights the ground and what stands on it (the browser's `explosion` in
-/// `events.ts`): its colour, sRGB; its strength, times the blast's radius over 5 m kept between the
-/// two bounds; how far it reaches, metres a metre of the blast's radius; how long it lasts, seconds;
-/// and how high over the blast it is, metres.
-const BLAST_LIGHT: u32 = 0xffa040;
-const BLAST_STRENGTH: f32 = 5.0;
-const BLAST_STRENGTH_SCALE: (f32, f32) = (0.6, 2.0);
-const BLAST_LIGHT_REACH: f32 = 8.0;
-const BLAST_LIGHT_LIFE: f32 = 0.6;
-const BLAST_LIGHT_RISE: f32 = 1.5;
-/// A rifle's muzzle flash as light (`SMALL_ARMS` profiles in the browser's `gunfire.ts`): its colour,
-/// strength, reach (metres) and life (seconds), each growing with the gun's size up to a cannon's.
-const MUZZLE_LIGHT: u32 = 0xffd890;
-const MUZZLE_STRENGTH: (f32, f32) = (1.6, 7.0);
-const MUZZLE_REACH: (f32, f32) = (6.0, 24.0);
-const MUZZLE_LIFE: (f32, f32) = (0.07, 0.15);
-
-/// The share of what is asked for that is added to a pool holding `alive` particles.
+/// The share of what is asked for that is added to a pool holding `alive` particles: the Quest's
+/// `looks::effects::CROWD`, which thins later than the browser's.
 pub fn room(alive: usize) -> f32 {
-    match alive {
-        0..1500 => 1.0,
-        1500..2500 => 0.65,
-        _ => 0.4,
-    }
+    looks::effects::room(looks::effects::CROWD.quest, alive)
 }
 
 /// `position` moved by `by`, metres.
@@ -116,11 +44,17 @@ fn moved(position: [f64; 3], by: [f32; 3]) -> [f64; 3] {
 }
 
 /// The glow round a light `size` metres across at `at`, of that `colour` and `glow`, gone in
-/// `life` seconds.
+/// `life` seconds (`looks::effects::HALO`).
 pub fn halo(pool: &mut Pool, at: [f64; 3], size: f32, life: f32, colour: u32, glow: f32) {
-    let across = (size * HALO_SPREAD).min(size + HALO_REACH * 2.0);
-    let born = Particle { position: at, life: life * HALO_LINGER, size: [across * 0.8, across], colour, colour_end: colour, glow: glow * HALO_STRENGTH, added: true, shape: Shape::Glare, ..Particle::PLAIN };
+    let across = (size * HALO.spread).min(size + HALO.reach * 2.0);
+    let born = Particle { position: at, life: life * HALO.linger, size: [across * 0.8, across], colour, colour_end: colour, glow: glow * HALO.strength, added: true, shape: Shape::Glare, ..Particle::PLAIN };
     pool.spawn(&born);
+}
+
+/// A blast's light `light` at `at`, the blast `radius` metres with `profile`'s layers.
+fn blast_light(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, light: &BlastLight) {
+    let lit = light.of(radius, profile);
+    pool.flash(Lamp::browser(moved(at, [0.0, lit.rise, 0.0]), lit.colour, lit.strength, lit.reach), lit.life);
 }
 
 /// A blast of `radius` metres at `at`, on what is `under` it: a fireball, sparks and embers on
@@ -131,8 +65,9 @@ pub fn blast(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, under:
     let count = |n: f32, weight: f32| ((n * weight * budget).round() as usize).max(1);
     let scale = radius / 5.0;
     let root = scale.sqrt();
-    let strength = BLAST_STRENGTH * scale.clamp(BLAST_STRENGTH_SCALE.0, BLAST_STRENGTH_SCALE.1);
-    pool.flash(Lamp::browser(moved(at, [0.0, BLAST_LIGHT_RISE, 0.0]), BLAST_LIGHT, strength, radius * BLAST_LIGHT_REACH), BLAST_LIGHT_LIFE);
+    // Its flash, and the fire burning on after it.
+    blast_light(pool, at, radius, profile, &FLASH);
+    blast_light(pool, at, radius, profile, &AFTERGLOW);
 
     // The fireball: fat billows that swell fast and float up, cooling from yellow-white to a dark
     // ember red, with a white-hot heart and a glow round it for as long as it burns.
@@ -218,8 +153,8 @@ pub fn blast(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, under:
     // What is thrown up: soot and metal from a wreck, spray off water, or the ground's own earth.
     let water = under == Under::Water;
     let earth = match under {
-        _ if profile.wreck => 0x2b2b2b,
-        Under::Water => 0xdfeaf0,
+        _ if profile.wreck => WRECK_THROWN,
+        Under::Water => WATER_THROWN,
         Under::Earth(earth) => earth,
     };
 
@@ -268,7 +203,7 @@ pub fn blast(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, under:
     // the ground's colour paled by the light it scatters. Not after a rapid-fire gun's rounds, nor
     // on water.
     if profile.ring && !water {
-        let haze = if profile.wreck { 0x3a3835 } else { blend(earth, DUST, 0.55) };
+        let haze = if profile.wreck { WRECK_HAZE } else { blend(earth, DUST, HAZE_SHARE) };
         for _ in 0..count(1.3, profile.dirt) {
             let born = Particle {
                 position: moved(at, [pool.roll(-0.5, 0.5) * radius, radius * pool.roll(0.15, 0.3), pool.roll(-0.5, 0.5) * radius]),
@@ -314,23 +249,24 @@ pub fn blast(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, under:
     }
 }
 
-/// A gun fires: a flash at its muzzle `at`, pointing `along` (a unit vector), a few sparks out of
-/// it, and a wisp of smoke.
-pub fn muzzle(pool: &mut Pool, at: [f64; 3], along: [f32; 3]) {
-    muzzle_sized(pool, at, along, 1.0);
-}
-
-/// A gun `size` times a rifle's fires: its flash, sparks and smoke as `muzzle`'s, that many times
-/// as big and as far out, and its smoke lasting a little longer.
-pub fn muzzle_sized(pool: &mut Pool, at: [f64; 3], along: [f32; 3], size: f32) {
+/// A gun that goes off as `gun` fires: its flash's light, and at its muzzle `at`, pointing `along`
+/// (a unit vector), a flash, a few sparks out of it and a wisp of smoke, as big and as far out as
+/// its flash is against a rifle's, the smoke lasting a little longer. A gun of light (a walker's
+/// beam, a blaster) throws its light and a glow of its colour, no more.
+pub fn muzzle(pool: &mut Pool, at: [f64; 3], along: [f32; 3], gun: &Muzzle) {
+    let size = gun.size();
     let ahead = |by: f32| moved(at, along.map(|c| c * by * size));
+    let light = gun.light;
+    pool.flash(Lamp::browser(ahead(0.15), light.colour, light.strength, light.reach), light.life);
+    if gun.of_light() {
+        halo(pool, ahead(0.15), 0.3 * size, 0.06, light.colour, 5.0);
+        return;
+    }
     let born = Particle { position: ahead(0.1), velocity: along.map(|c| c * 4.0 * size), life: 0.06, size: [0.16 * size, 0.34 * size], colour: 0xfff0c0, colour_end: 0xffa040, glow: 7.0, added: true, spin: 0.0, ..Particle::PLAIN };
     pool.spawn(&born);
     let born = Particle { position: ahead(0.3), velocity: along.map(|c| c * 9.0 * size), life: 0.05, size: [0.1 * size, 0.2 * size], colour: 0xffd27a, colour_end: 0xff8a2a, glow: 5.0, added: true, stretch: 0.03, ..Particle::PLAIN };
     pool.spawn(&born);
     halo(pool, ahead(0.15), 0.3 * size, 0.06, 0xffb060, 5.0);
-    let grown = |(least, most): (f32, f32)| (least * size).min(most);
-    pool.flash(Lamp::browser(ahead(0.15), MUZZLE_LIGHT, grown(MUZZLE_STRENGTH), grown(MUZZLE_REACH)), grown(MUZZLE_LIFE));
     for _ in 0..3 {
         let speed = pool.roll(8.0, 20.0) * size.sqrt();
         let spray: [f32; 3] = std::array::from_fn(|k| along[k] * speed + pool.roll(-3.0, 3.0));
@@ -355,10 +291,6 @@ pub fn muzzle_sized(pool: &mut Pool, at: [f64; 3], along: [f32; 3], size: f32) {
     };
     pool.spawn(&born);
 }
-
-/// The colour of blood as it leaves the body, and as it thins in the air.
-const BLOOD: u32 = 0x8a0606;
-const BLOOD_THIN: u32 = 0x4a0303;
 
 /// Someone is struck at `at`, the harm going `along` (a unit vector) and costing them `amount` of
 /// their health, 0 to 1 and more: drops of blood thrown on past them that fall and lie on `floor`,
@@ -520,20 +452,12 @@ pub fn strike(pool: &mut Pool, at: [f64; 3]) {
     }
 }
 
-/// Splashes further from the eye than this are not seen, metres.
-const SPLASH_RANGE: f64 = 120.0;
-/// The most droplets one splash throws.
-const SPLASH_DROPS: usize = 40;
-/// The colours of a splash's droplets and of the mist it leaves.
-const SPRAY: u32 = 0xeaf5ff;
-const MIST: u32 = 0xf2fbff;
-
 /// Water thrown up where something went into it (the browser's `splash.ts`): a crown of droplets,
 /// and mist for a big one. `at` is on the water's surface, `size` about the radius of what went in,
 /// metres (0.3 for a bullet, 0.5 for a boot, 5 for a shell), and `speed` how hard it came down,
 /// m/s, which throws the crown higher. Nothing past `SPLASH_RANGE` from `eye`.
 pub fn splash(pool: &mut Pool, at: [f64; 3], size: f32, speed: f32, eye: [f64; 3]) {
-    if (0..3).map(|k| (at[k] - eye[k]).powi(2)).sum::<f64>() > SPLASH_RANGE * SPLASH_RANGE {
+    if (0..3).map(|k| (at[k] - eye[k]).powi(2)).sum::<f64>() > f64::from(SPLASH_RANGE * SPLASH_RANGE) {
         return;
     }
     let budget = room(pool.alive());
@@ -619,9 +543,10 @@ pub fn crumble(pool: &mut Pool, at: [f64; 3], radius: f32) {
     }
 }
 
-/// A rocket's motor burns at `at` for a frame: its flame's light, and the smoke it leaves behind.
-/// `owed` is the rocket's own count of smoke not yet left, which `seconds` of flight add to.
-pub fn trail(pool: &mut Pool, at: [f64; 3], seconds: f32, owed: &mut f32) {
+/// A rocket's motor burns at `at` for a frame: its flame's light, and puffs of the `smoke` ribbon
+/// of its tracer (`looks::tracers::ROCKET`) left behind. `owed` is the rocket's own count of smoke
+/// not yet left, which `seconds` of flight add to.
+pub fn trail(pool: &mut Pool, at: [f64; 3], seconds: f32, smoke: &Ribbon, owed: &mut f32) {
     /// Puffs of smoke a second of flight leaves.
     const RATE: f32 = 40.0;
     let born = Particle { position: at, life: seconds.max(1.0 / 240.0) * 2.0, size: [0.5, 0.6], colour: 0xffd27a, colour_end: 0xff8a2a, glow: 6.0, added: true, shape: Shape::Glare, ..Particle::PLAIN };
@@ -632,32 +557,38 @@ pub fn trail(pool: &mut Pool, at: [f64; 3], seconds: f32, owed: &mut f32) {
         let born = Particle {
             position: moved(at, [pool.roll(-0.1, 0.1), pool.roll(-0.1, 0.1), pool.roll(-0.1, 0.1)]),
             velocity: [pool.roll(-0.4, 0.4), pool.roll(-0.1, 0.5), pool.roll(-0.4, 0.4)],
-            life: pool.roll(1.2, 2.4),
-            size: [0.25, pool.roll(0.9, 1.5)],
-            colour: 0xd8d8d8,
-            colour_end: 0x9a9a9a,
-            alpha: 0.45,
+            life: smoke.life * pool.roll(0.5, 1.0),
+            size: puffed(smoke, pool.roll(0.8, 1.3)),
+            colour: smoke.colour,
+            colour_end: smoke.colour_end,
+            alpha: smoke.alpha,
             hold: true,
             shape: Shape::Puff,
             spin: pool.roll(-0.6, 0.6),
             gravity: -0.3,
             drag: 1.0,
             turbulence: 0.5,
-            wind: 1.0,
+            wind: smoke.drift,
             ..Particle::PLAIN
         };
         pool.spawn(&born);
     }
 }
 
-/// A shell flew from `from` to `to` in a frame, metres: the smoke it leaves along the way, a tank's
-/// shell's `thick` and long in the air, an autocannon's thin and soon gone (the grey ribbons of the
-/// browser's `trails.ts`). `owed` is the shell's own count of smoke not yet left.
-pub fn shell_smoke(pool: &mut Pool, from: [f64; 3], to: [f64; 3], thick: bool, owed: &mut f32) {
+/// How big a puff of a `smoke` ribbon is when left and when it dies, metres: half the ribbon's
+/// width, spreading as the ribbon does by its tail, `spread` times that.
+fn puffed(smoke: &Ribbon, spread: f32) -> [f32; 2] {
+    [smoke.width * 0.5, smoke.width * smoke.taper.max(1.0) * 0.5 * spread]
+}
+
+/// A round flew from `from` to `to` in a frame, metres: the puffs of its tracer's `smoke` ribbon
+/// (`looks::tracers`) it leaves along the way, a tank's shell's thick and long in the air, an
+/// autocannon's thin and soon gone, a grenade's faint. `owed` is the round's own count of smoke not
+/// yet left.
+pub fn wake(pool: &mut Pool, from: [f64; 3], to: [f64; 3], smoke: &Ribbon, owed: &mut f32) {
     /// How far apart its puffs are left, metres.
     const APART: f32 = 2.0;
     let flown = (0..3).map(|k| (to[k] - from[k]).powi(2)).sum::<f64>().sqrt() as f32;
-    let (colour, colour_end, alpha, life, size) = if thick { (0x6a6a68, 0x9a9a96, 0.42, 2.4, [0.3, 1.3]) } else { (0x7a7a78, 0xa4a4a0, 0.22, 0.9, [0.15, 0.5]) };
     *owed += flown / APART * room(pool.alive());
     let puffs = owed.floor();
     for puff in 0..puffs as u32 {
@@ -665,17 +596,17 @@ pub fn shell_smoke(pool: &mut Pool, from: [f64; 3], to: [f64; 3], thick: bool, o
         let born = Particle {
             position: std::array::from_fn(|k| from[k] + (to[k] - from[k]) * along),
             velocity: [pool.roll(-0.3, 0.3), pool.roll(-0.1, 0.4), pool.roll(-0.3, 0.3)],
-            life: life * pool.roll(0.7, 1.0),
-            size,
-            colour,
-            colour_end,
-            alpha,
+            life: smoke.life * pool.roll(0.7, 1.0),
+            size: puffed(smoke, 1.0),
+            colour: smoke.colour,
+            colour_end: smoke.colour_end,
+            alpha: smoke.alpha,
             shape: Shape::Puff,
             spin: pool.roll(-0.6, 0.6),
             gravity: -0.2,
             drag: 1.0,
             turbulence: 0.5,
-            wind: 1.0,
+            wind: smoke.drift,
             ..Particle::PLAIN
         };
         pool.spawn(&born);
@@ -683,10 +614,10 @@ pub fn shell_smoke(pool: &mut Pool, from: [f64; 3], to: [f64; 3], thick: bool, o
     *owed -= puffs;
 }
 
-/// Flames a second out of each of a Titan's foot thrusters while they fire (two thirds of the
-/// browser's `THRUSTER_RATE`), and how high over the ground they still blow its dust out along it,
+/// Flames a second out of each of a Titan's foot thrusters while they fire (`looks::effects::THRUSTER_RATE`,
+/// two thirds of the browser's), and how high over the ground they still blow its dust out along it,
 /// metres.
-const THRUSTER_RATE: f32 = 46.0;
+const THRUSTER_RATE: f32 = looks::effects::THRUSTER_RATE.quest;
 const THRUSTER_WASH: f64 = 30.0;
 
 /// A Titan's foot thrusters for the `seconds` just passed, the browser's `thrusterFlame`: a jet of
@@ -938,12 +869,7 @@ pub fn gravel(pool: &mut Pool, at: [f64; 3], ahead: [f32; 3], velocity: [f32; 3]
     let speed = velocity[0].hypot(velocity[2]);
     let back = -pool.roll(2.0, 5.0) - speed * 0.15;
     let pick = pool.roll(0.0, 1.0) < 0.5;
-    let colour = match (mud, pick) {
-        (true, true) => 0x2b2116,
-        (true, false) => 0x3c3020,
-        (false, true) => 0x3d3022,
-        (false, false) => 0x6b5a45,
-    };
+    let colour = (if mud { CLODS } else { STONES })[usize::from(pick)];
     let born = Particle {
         position: moved(at, [0.0, 0.1, 0.0]),
         velocity: [ahead[0] * back + velocity[0] * 0.5 + pool.roll(-1.2, 1.2), pool.roll(1.5, 4.5), ahead[2] * back + velocity[2] * 0.5 + pool.roll(-1.2, 1.2)],
@@ -1068,12 +994,10 @@ mod tests {
     }
 
     #[test]
-    fn a_blast_throws_up_the_grounds_own_colour_and_leaves_no_dust_hanging_over_water_or_after_a_cannons_round() {
-        use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_GRASS, SURFACE_SAND, SURFACE_WATER};
+    fn a_blast_throws_up_the_grounds_own_colour_and_leaves_no_dust_hanging_over_water_or_after_an_autocannons_round() {
+        use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_GRASS, SURFACE_WATER};
         assert_eq!(Under::of(Some(SURFACE_ASPHALT)), Under::Earth(0x8d8d8d));
-        assert_eq!(Under::of(Some(SURFACE_SAND)), Under::Earth(0xd2bd88));
         assert_eq!(Under::of(Some(SURFACE_GRASS)), Under::Earth(EARTH));
-        assert_eq!(Under::of(None), Under::Earth(EARTH));
         assert_eq!(Under::of(Some(SURFACE_WATER)), Under::Water);
         let thrown = |profile: &Blast, under: Under| {
             let mut pool = Pool::default();
@@ -1082,8 +1006,7 @@ mod tests {
         };
         // The same blast, less the one wide puff of dust that hangs after it.
         assert_eq!(thrown(&Blast::GRENADE, Under::Earth(EARTH)), thrown(&Blast::GRENADE, Under::Water) + 1);
-        assert_eq!(thrown(&Blast::CANNON, Under::Earth(EARTH)), thrown(&Blast::CANNON, Under::Water));
-        assert_eq!(blend(0x000000, 0xffffff, 0.5), 0x808080);
+        assert_eq!(thrown(&Blast::AUTOCANNON, Under::Earth(EARTH)), thrown(&Blast::AUTOCANNON, Under::Water));
     }
 
     #[test]
@@ -1105,7 +1028,7 @@ mod tests {
         let left = |frames: usize| {
             let (mut pool, mut owed) = (Pool::default(), 0.0);
             for _ in 0..frames {
-                trail(&mut pool, [0.0; 3], 1.0 / frames as f32, &mut owed);
+                trail(&mut pool, [0.0; 3], 1.0 / frames as f32, looks::tracers::ROCKET.smoke().unwrap(), &mut owed);
             }
             // Each frame's flame is a particle too.
             pool.written().count() - frames

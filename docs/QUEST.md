@@ -3,7 +3,7 @@
 A second client for the game, built to run natively on a Meta Quest 3, next to the browser client and
 playing on the same servers, worlds and protocol. The browser client stays the main one. On a Quest a
 browser cannot reach the frame budget: JavaScript and its garbage, no multiview, no foveation, no Space
-Warp, and a WebXR/WebGPU binding that is still a draft ([VR.md](VR.md)).
+Warp, and a WebXR/WebGPU binding that is still a draft.
 
 **Where it stands.** The client's game logic without drawing (`crates/client-core`) is built: it joins a
 real server over WebTransport, rebuilds its snapshots, predicts the soldier and is put right by the
@@ -258,13 +258,19 @@ not asked for.
 Every gun's rounds are seen in the air, with a flash where one leaves and a spark and dust where it
 strikes; rockets, shells and grenades are seen on their way, and what bursts is fire and smoke.
 
-- **`client-core` flies the rounds** (`rounds.rs`, the browser's `sim/ballistics.ts`). The server
-  says once where a round left, how fast and on which tick, and later where it struck, if it struck
-  anything. Between the two `Rounds::fly` puts it where the server's own stepping has it: `v * dt` a
-  tick, falling under a quarter of gravity. A round whose end has been told is flown as far as
-  there and no further; one that strikes nothing is gone when its gun's range runs out. It also
-  says, once, when a round leaves. `Client::shots` hands the frame loop each snapshot's
-  `ShotEvent`s with the snapshot's tick.
+- **`client-core` flies the rounds** (`rounds.rs`, held in `Entities`; the browser runs the same
+  copy through `sim-wasm`'s `Others`). The server says where a round left, how fast and on which
+  tick, in a few snapshots running, and later where it struck, if it struck anything. `Rounds::hear`
+  takes each snapshot's rounds, once each by their ids (the last 256, forgotten with the session),
+  and claims the shots that end them, even from a snapshot dropped on a baseline not held. Between
+  the two `Rounds::fly` puts it where the server's own stepping has it: `v * dt` a tick, falling
+  under a quarter of gravity. A round whose end has been told is flown as far as there and struck
+  there; one that strikes nothing is gone when its gun's range runs out. `Rounds::leaving` says,
+  once, when a round leaves, unless it is already past its end or range by the first frame to reach
+  it; and `fly` says where someone else's round went by the head within 6 m, once, never on its
+  first frame. `Client::shots` hands the frame loop each snapshot's other `ShotEvent`s with the
+  snapshot's tick, among them the end of a round this client never flew, which strikes where it
+  says with nothing drawn on the way.
 - **The shots the server flies itself** (a rocket, a shell, a grenade, a bomb: entities with a
   `projectile`) come from `others::in_flight`, blended between two snapshots as everything else is,
   each with the way it is going.
@@ -272,12 +278,18 @@ strikes; rockets, shells and grenades are seen on their way, and what bursts is 
   each one and only counts it in the gun's component (`turret.shots`, a roof gun's `pintle.shots`,
   a plane's forward guns' `arms.shots`), and says where one hit. `guns::bullets` reads from the
   kind's mounts which of its guns fire such rounds (`Fire::Bullet`) and how far, and each round
-  counted is flown from the muzzle it is drawn leaving (`client_core::mounted`, the browser's
-  `rounds.ts`): at `BULLET_SPEED`, falling as a rifle's round does, to the end of the gun's range
-  or to where a ray along its last step meets the ground, a building or a tree. A hit the server
-  tells of (`WEAPON_MG`, `WEAPON_BLASTER`, `WEAPON_AUTOCANNON`, from the vehicle) takes away the
-  round of that vehicle that is there when the picture reaches it, and a machine gun's sparks
-  there; the browser lets an autocannon's round fly on past its own burst.
+  counted is flown from the muzzle it is drawn leaving (`client_core::mounted`, which the browser
+  runs too, through `sim-wasm`'s `Mounted` and `render/rounds.ts`): at `BULLET_SPEED`, falling as
+  a rifle's round does. Its arc is cast against the client's physics as it leaves, a straight
+  piece of 0.05 s at a time (`mounted::arc`, `Physics::cast_ray`, which passes through the firing
+  vehicle), so it stops on the first thing it meets (the ground, a building, a tree, another
+  vehicle where the newest snapshot has it) and sparks there as it arrives (an autocannon's does
+  not, its burst being the server's blast), or at the end of the gun's range. A hit the server tells of (`WEAPON_MG`, `WEAPON_BLASTER`, `WEAPON_AUTOCANNON`, from
+  the vehicle) is matched, when the picture reaches it, to the round of that vehicle that is about
+  there: one still on its way stops there and sparks as it arrives (an autocannon's does not, its
+  burst being a blast, nor one into water), and each hit of a burst takes a round of its own; one
+  already past it ends where it is, and the hit sparks at once; one that sparked there on its own
+  arc a moment ago is not sparked again; and with none about it sparks at once. The strike is heard when the server says, as the browser hears it.
 - **All of it is seen when those who fired are**, at the tick everyone else is drawn at, a little
   behind the newest snapshot. So a round leaves a soldier's gun as they are seen to fire, the word
   of where it struck has nearly always come before the round is drawn there, and a blast waits for
@@ -289,28 +301,29 @@ strikes; rockets, shells and grenades are seen on their way, and what bursts is 
 
   | What | Drawn as |
   |---|---|
-  | A round in flight, a rifle's or a vehicle's gun's | A streak of light behind it, as long as it has flown and at most 28 m; an Ion's bolt a green one of 17 m |
-  | A round leaving | A flash and its glow for 0.06 s, three sparks and a wisp of smoke |
+  | A round in flight, a rifle's or a vehicle's gun's | A streak of light behind it, as long as it has flown and at most as far as it flies in its ribbon's life (`looks::tracers`: a tenth of a second, 28 m at 280 m/s); an Ion's bolt a green one of 0.06 s |
+  | A round leaving | A flash and its glow for 0.06 s, three sparks and a wisp of smoke, as big against a rifle's as its gun's flash (`looks::muzzles`: a soldier's by the item, a vehicle's turret gun by its kind), and the gun's light; a walker's beam and a blaster throw their light and a glow of its colour alone |
   | A round striking | A spark where it struck, four more thrown off, and three puffs of dust |
-  | A rocket, a torpedo | A streak of 30 m; a rocket leaves 40 puffs of smoke a second behind its motor's light |
-  | A tank's shell, a mortar's bomb | A streak of 39 m, and a puff of grey smoke every 2 m that stands two seconds |
-  | A 40 mm round, a Titan's | A streak of 22 m, and thinner smoke that is gone in under a second |
-  | A grenade, a bomb | A body: a ball of iron, 5 or 15 cm in radius |
-  | A flare | A light, and a glare 3 m across |
-  | A blast | A glow, a fireball of billows that cool from yellow to ember red in under a second with a white-hot heart, sparks on arcs (a third bounce), embers, a ring of dust along the ground, dirt that is thrown up and bounces, smoke that stands four seconds and drifts with the wind, and a haze of dust that hangs low after it. The dust and dirt are the ground's own (`Under::of`, the browser's `DIRT`): asphalt's grey, a track's brown, sand, mud darker the deeper; spray over water, with nothing left hanging. An autocannon's rounds throw theirs in a ragged spray with no haze, and a vehicle going up (`Blast::WRECK`) throws soot and metal under black smoke. A grenade's is some sixty particles; a shell's and a bomb's have more of each layer (`Blast`) |
+  | A rocket, a torpedo | A streak of 0.3 s of its flight, a torpedo's a long red-orange one of 0.5 s; a rocket leaves 40 puffs of its pale smoke a second behind its motor's light |
+  | A tank's shell, a mortar's bomb | A streak of 0.28 s of its flight (39 m at 140 m/s), and a puff of grey smoke every 2 m that stands up to three seconds |
+  | A 40 mm round, a Titan's | A streak of 0.16 s of its flight, and thinner smoke that is gone in under a second |
+  | A grenade, a bomb | A body: a ball of iron, 5 or 15 cm in radius, and the faint smoke of its wake |
+  | A flare | A light, a glare 3 m across, its hot streak, and the pale smoke it leaves hanging where it went up |
+  | A blast | A glow, a fireball of billows that cool from yellow to ember red in under a second with a white-hot heart, sparks on arcs (a third bounce), embers, a ring of dust along the ground, dirt that is thrown up and bounces, smoke that stands four seconds and drifts with the wind, and a haze of dust that hangs low after it. The dust and dirt are the ground's own (`Under::of`, `looks::effects::thrown`): asphalt's grey, a track's brown, sand, mud darker the deeper; spray over water, with nothing left hanging. An autocannon's rounds throw theirs in a ragged spray with no haze, and a vehicle going up (`Blast::WRECK`) throws soot and metal under black smoke. A grenade's is some sixty particles; a shell's and a bomb's have more of each layer (`looks::blasts::Blast`, which weapon goes off as which in `WEAPON_BLASTS`). Its flash lights the ground, and its fire burns on in a dimmer, redder light (`FLASH`, `AFTERGLOW`) |
 
 - **A streak is the browser's tracer** (`vkengine::streaks`, its `trails.ts` and `ribbons.ts`),
-  with the browser's colours and brightness for each kind of round (`Look`). It is one quad from
-  the round back to the end of its light, turned to face each eye and as wide as its sheath: a core
+  drawn from each kind of round's hot ribbon (`looks::tracers`), the browser's colours, brightness and
+  widths, and as long as the round flies in the ribbon's life at the speed it is going (a shot's from
+  its two snapshots, `InFlight::speed`). It is one quad from the round back to the end of its light, turned to face each eye and as wide as its sheath: a core
   that goes from the head's colour to the tail's and dies away by the square of the way along, in a
   soft sheath of the tail's colour five times as wide and an eighth as bright. Its light is added to
   what is behind it and goes through `tone`, so a core bright enough burns white as the browser's
   does under `whiteHot`, with no bloom in either. The core is never drawn thinner than a few pixels
   (2 for a bullet, 6 for a shell), which is what keeps a round 300 m off from flickering away in the
-  headset, and each end reaches half its width past its point, so a round coming straight at the
+  headset, and one drawn wider far off than it is is never wider than its ribbon, as the browser's, and each end reaches half its width past its point, so a round coming straight at the
   eyes is still a spot of light. All of a frame's streaks are one draw of at most 1024, after the
-  particles, with no `discard` and no depth written. `shot --tracer <look>` draws one kind five
-  ways. The whole strip is turned once, to face the point between the eyes, and how far across it
+  particles, with no `discard` and no depth written. `shot --tracer <name>[:<speed>]` draws one kind
+  six ways. The whole strip is turned once, to face the point between the eyes, and how far across it
   a pixel is comes from its metres and the width there: with each end turned for each eye and the
   share worked out at the corners, a tank shell's streak was twisted and its core bent along the
   quad's diagonal. On the headset (2026-12-12) a session of firing a rifle, a Pbv's 20 mm, a
@@ -360,7 +373,7 @@ strikes; rockets, shells and grenades are seen on their way, and what bursts is 
 
 Not there yet: a strike leaves no mark but the chips of one's own rounds in a wall ([Destruction](#destruction)), and looks the same on steel as on stone;
 a blast throws no solid debris; the wind is a fixed light air, not the game's; particles have no soft edge where they
-meet the ground (the depth is not read back); a round passing close makes no crack.
+meet the ground (the depth is not read back).
 
 ### In a seat
 
@@ -385,16 +398,24 @@ door the soldier stands by or the first that is free.
   server switches them on a fresh press). A is the next seat, and in a seat B leaves the hotbar
   alone. They are seen from inside and by
   everyone ([Lamps](#lamps)).
-- **The driven vehicle is predicted** (`client_core::drive`, the browser's `sim/driver.ts`). In the
+- **The driven vehicle is predicted** (`client_core::drive`, which the browser runs too through `sim/driver.ts`). In the
   driver's seat the server's own vehicle physics runs on the headset, in the world the soldier is
   predicted in, where the vehicle takes the place of its snapshot solid. Each tick's input drives
   it at once and is kept until acknowledged; each snapshot puts it where the server has it, with
   the exact motion only its driver is sent (`drive`), its damage, fuel and a Titan's feet, and
   drives the unacknowledged inputs again. Several snapshots read in one frame are one such replay.
+  The six nearest vehicles within 30 m that can be are simulated beside it, driven as their
+  snapshots show or with the handbrake on, so one it rams is shoved rather than standing like a wall.
   What a correction leaves is drawn away at 10 a second, and past 3 m (or six ticks of travel)
   it snaps. The hull is drawn, and the seat taken, from that pose (`others::seat`'s `driven`), and
   the tiles of the world are streamed round the vehicle. The session's health judges a vehicle's
   corrections by its speed, as the browser's does.
+- **A wall it rams breaks at once** (`rams.rs`, the browser's `WorldView.rammed` and `forgetRams`).
+  The holes the prediction breaks (`Driver::breaches`) are carved into the engine with the dust and
+  the pieces thrown from where it hit, and their cells are kept until the server's `Carved` names
+  them, which then throws nothing and raises no dust twice. When the prediction gives up on them
+  (`Driver::forgotten`), the cells the server never named stand again (`Streamer::mend`); a pane
+  they broke stays broken, as in the browser.
 - **The car one sits in has no window panes.** The models' panes are a material, `glass`, seen
   through as the browser's are ([Paint, rim light and glass](#paint-rim-light-and-glass)).
   `Model::shape_of` reads a model's panes and the rest of it as two shapes, and the panes of the
@@ -534,15 +555,13 @@ about 100 m short of a look into the sky, as the server leaves it for the gunner
 frame held 90 fps with the GPU at 7 ms. The tank's corrections reached 0.8 m in the seconds it
 fired or ran into a tree: its recoil and what it breaks are not predicted.
 
-Not there yet: the vehicles round the driven one are not simulated beside it, so one it rams stands
-like a wall until the server moves it, and a wall it rams does not break until the server says so
-(the browser predicts both); the player's own body
+Not there yet: the player's own body
 and hands are not drawn in a seat, and a rider sits still, neither turning to look nor climbing in and out by the door; nothing is grabbed, the wheel least of all; and the sight has no magnification.
 
 ### The Titan
 
 A Titan ([VEHICLES-XIV.md](VEHICLES-XIV.md)) is boarded from between its feet with Y, and its pilot's
-own hands are then its fists, as in the browser's headset path ([VR.md](VR.md)).
+own hands are then its fists.
 
 | You | The Titan |
 |---|---|
@@ -557,18 +576,21 @@ own hands are then its fists, as in the browser's headset path ([VR.md](VR.md)).
 | Duck the head 25 cm | It crouches, which brings its fists to the ground |
 | Y | Out again |
 
-- **Every Titan is drawn with its limbs bent** (`client_core::titan`, the browser's
-  `render/titan.ts`). The model's torso, head and each bone of its arms and legs are shapes of
-  their own (`models::Giant`), and `titan::posed` places them: the arms by the shared two-bone
-  `bend` from the shoulder to where the `titan` component has each fist, the legs from the hip to
-  the ankle over each foot, the stepping foot lifted, the feet flat and pointing as they were put
-  down (`Footing`), the head turned as its pilot looks, and the fingers open or closed. Another's
-  limbs are blended between the two snapshots round the moment drawn (`Shown::was`).
+- **Every Titan is drawn with its limbs bent** (`client_core::titan::Animated`, which the browser
+  runs too, through `sim-wasm`'s `TitanFrames`, one copy for both). The model's torso, head and
+  each bone of its arms and legs are shapes of their own (`models::Giant`), and `titan::posed`
+  places them: the arms by the shared two-bone `bend` from the shoulder to where the `titan`
+  component has each fist, the legs from the hip to the ankle over each foot, the stepping foot
+  lifted, the feet flat and pointing as they were put down (`Footing`), the head turned as its
+  pilot looks, and the fingers open or closed. Another's limbs are blended between the two
+  snapshots round the moment drawn (`Sampled::between`, `Sampled::limbs`). Its thrusters, its
+  footfalls and the cannon's muzzle are at the feet and the fist as drawn, where the legs and the
+  arm reach.
 - **The cockpit** is `TITAN_EYE`, 0.7 m out of the visor (`others::seat`), and the head one looks
   out of is not drawn. On taking the seat the play area is turned so that the pilot faces the way
   the Titan does, and from then on it turns with the hull. It stays level while the Titan leans
   into its walk and its crouch.
-- **The hands** (`titan::fists_from_hands`, the browser's `xr/hands.ts`): each controller is
+- **The hands** (`titan::fists_from_hands`): each controller is
   measured from where the pilot's shoulder is taken to be, 19 cm out from the eyes and 22 cm down,
   along the way their body faced when they took the seat, and that reach times `TITAN_REACH` over
   a 0.6 m arm is asked of the fist from the Titan's shoulder, in its hull's frame. It goes out
@@ -592,13 +614,15 @@ own hands are then its fists, as in the browser's headset path ([VR.md](VR.md)).
 - **The cannon** fires along the right forearm, from the fist (`Muzzle::Fist`), on the mount's own
   trigger (`BUTTON_ALT`), so it is aimed by pointing the arm. A red mark of light is where a round
   from it would fall, as a tank's is.
-- **The gun kicks** (`crates/quest/src/recoil.rs`, the browser's `TitanModel.kick`). Each round its
-  `turret` component counts kicks the fist back towards the elbow at 6 m/s, on a spring of 1.4 Hz
-  that loses 0.3 of each swing, and the arm is bent to the fist where it is kicked to; the three
+- **The gun kicks** (`Animated::kick`, which the browser's `TitanModel.kick` calls too). Each round
+  its `turret` component counts (`guns::Counts::fired`; at most four a frame, `client_core::mounted::MOST_ROUNDS`,
+  which `Animated::kick` holds the browser to as well) kicks the fist back towards the elbow, as the
+  frame before drew it, at 6 m/s, on a spring of 1.4 Hz that loses 0.3 of each swing, and the arm is
+  bent to the fist where it is kicked to from the next frame; the three
   barrels (`barrels_R`, now a shape of their own) come round to the next about the forearm's line,
   most of the way in a tenth of a second. A Titan first seen has fired nothing.
-- **Its walk is seen, heard and felt** (`titan::Stomping`, the browser's `takeSteps` and
-  `takeSlam`). A foot comes down when its step ends (not into a leap), and is heard as something
+- **Its walk is seen, heard and felt** (`titan::Stomping`, which the browser's `takeSteps` and
+  `takeSlam` read too). A foot comes down when its step ends (not into a leap), and is heard as something
   landing at 12 m/s (`Sound::thud`, the browser's synthesised thud). Landing out of the air is heard
   by how fast the hull was coming down; from `TITAN_SLAM_SPEED` (8 m/s) up it booms, and a ring of
   dust runs out along the ground to the slam's radius (20 to 50 m) with a column of it over the spot
@@ -616,8 +640,10 @@ own hands are then its fists, as in the browser's headset path ([VR.md](VR.md)).
   Titan's again, and the play area is turned to face the way the Titan does, as on boarding. The
   missile itself is not drawn, from inside or by anyone else, until the kinds the browser builds in
   code have models ([Everyone else](#everyone-else)).
-- **The searchlight** is the Titan's lamps, switched by X as `BUTTON_LAMP`, as in the browser's
-  headset path. Its beam lights what the head looks at, the pilot's own view too ([Lamps](#lamps)).
+- **The searchlight** is the Titan's lamps, switched by X as `BUTTON_LAMP`, a little ahead of the
+  eye and below it (`titan::searchlight`). Its beam lights what the head looks at, the pilot's own
+  view too: their own Titan's head follows their look at once (`titan::head_turn`, a snapping
+  `Gaze`), as the server turns it ([Lamps](#lamps)).
 - **Ducking** is the head 25 cm under where it was on taking the seat (up again at 15 cm), sent
   as `BUTTON_CROUCH`.
 - **Getting out of a crouched Titan.** Its exit is a point a leg's length under its hull, which
@@ -1044,7 +1070,10 @@ now takes the craters too, and the engine draws all of it.
     redrawn, the worker says which of its panes its holes reach (`reached_panes`, the browser's
     `Glazing.holed`). Those within a cell of a hole break, quietly; those whose wall is gone from
     round them go altogether, teeth and all, as the fracture leaves out their frames. Only their
-    block's glass is made again.
+    block's glass is made again. Cells a ram was predicted to break and the server never did are
+    put back (`mend`): the building is drawn with them again, by itself in the tile's mesh once it
+    has no hole left, and a pane that went with its wall is drawn broken in its frame again where
+    the wall stands, since the worker says again which panes have no wall round them.
   - *Chips.* A round of the player's own that ends on a wall chips it
     (`Streamer::chipped`, the browser's `WorldView.chipped`): the standing cell nearest where it
     ended (`shared::carve::nearest_standing`), of the nearest building within 1.6 m of the
@@ -1160,8 +1189,12 @@ pushes beside the world.
   `body_shadow_vs`). They are shaded as buildings are and cast shadows.
 - **Where they are comes from `client_core::others`**: every entity with a place and a kind but our
   own, riders, shots in flight and things to pick up, at the clock's tick less its interpolation
-  delay, blended between the two snapshots round that tick (`Replica::around`). A vehicle is turned by
-  its chassis' quaternion.
+  delay, as `client_core::entities` draws them for the browser too: the store is sampled at that tick
+  once a frame (`EntityStore::sample`), each entity blended between its own two snapshots round it,
+  every component by its unit (places and limbs lerped, angles the short way round, a chassis'
+  quaternion as a whole, the rest the nearer snapshot's). One the newest snapshot no longer has is
+  drawn until the picture reaches the moment it went, and a shot in flight is not drawn before the
+  moment it was first seen. A vehicle is turned by its chassis' quaternion.
 - **Which model a kind is** is a table in `crates/quest/src/models.rs`, as the browser's `kinds/` is
   for it. A soldier's file holds every outfit and weapon, so a kind names the one node it wears.
 - `cargo run --release -p vkengine --example shot -- --model client/public/models/volvo_240.glb
@@ -1223,7 +1256,8 @@ and no wheel that moves on its springs (the hull's own rocking is the server's p
 draw), so neither is here.
 
 **Tyres and tracks mark the ground and throw it up** (`tyres.rs`, the browser's `tyres.ts` and
-`slip.ts`). Where each wheel meets the ground comes from the physics' own `Spec` (its axles, half
+`slip.ts`; the marks' colours and timings, how hard a tyre is seen to slide and what comes off it are
+`looks::tyres`, and how wide a kind's mark is its `KindLook::marks`, both clients' one copy). Where each wheel meets the ground comes from the physics' own `Spec` (its axles, half
 track and springs at full stretch; a track's two ends stand in for it), and how hard it slides from
 how the vehicle is drawn to move: sideways past 1.8 m/s, locked when it brakes harder than 8 m/s²
 above 5 m/s, spun when a driven wheel pulls away harder than 8.5 m/s², and what the server says of
@@ -1312,7 +1346,7 @@ Still missing: a bullet through a pane marks what is behind it, and blood on a c
 
 What is missing of someone on foot: the item raised to the eye and a reload, the lean, sway and
 breathing, feet fitted to the ground,
-skis, golf, the looks' own colours (a zombie and every civilian wear their file's), packs and the
+skis, golf, a zombie's green skin and dirt (its rags and a civilian's top are the browser's), packs and the
 canopy of a parachute. A car's front doors swing as far open as the server says (`wear.rs`), its
 steering wheel (the node `steering`) turns about its column four times as far as its front wheels,
 and a snowmobile's and a snowracer's skis (`ski_F*`) steer on their pivots by the whole lock, all as
@@ -1321,16 +1355,16 @@ word of it, so the wheel in one's hands answers at once. Every car has its file'
 Creatures may stand a little off the ground, since where their place is over their feet has not been
 checked.
 
-The kinds the browser builds in code (the FPV and loitering drones, the missile, the mortar, the Pak,
-the ship and her guns, the raft, the submarine, and a parcel and backpack lying about) are drawn from
-files written from the browser's own models by `client/src/__tests__/quest-models.spec.ts`, at rest:
-no one aboard (the ship's sail furled), guns laid ahead, a towed gun unfolded to fire. Its node
-`mount` is written as the `turret` the Quest trains, and the submarine's screw and the loiter's
-pusher are named `prop`, so they spin with the throttle. Blended effects (a glint, foam, flame) are
-left out, and a double-sided sail is written as both its faces. The spec fails when a file no longer
-matches its model; `cd client && UPDATE_QUEST_MODELS=1 npx vitest run src/__tests__/quest-models.spec.ts`
-writes them again. The browser does not read them. The towed guns' trails and the periscope stay as
-modelled; the Anvil is drawn from its own file.
+The drones, the missile, the towed guns, the ship and her guns, the raft, the submarine and the
+prizes lying about are drawn from the same files as the browser draws them from, built in Blender by
+`tools/vehicles/build_{drones,guns,raft,ship,submarine,prizes}.py` (shapes given in the game's frame
+through `gameframe.py`). Each is at rest: no one aboard (the ship's sail furled, her flag hanging
+still), guns laid ahead, a towed gun unfolded to fire. A gun's traverse is its `turret` and its
+elevation its `gun`; the submarine's screw, the loiter's pusher and the raft's outboard's propeller are
+named `prop`, so they spin with the throttle. What the browser adds in code (a glint, foam, flame, the
+sail set and the flag fluttering) is not drawn. A backpack or parcel lying about is drawn
+`looks::prizes` times its worn size, raised off the ground; it does not bob and spin as in the browser.
+The towed guns' trails and the periscope stay as modelled.
 
 On the headset the 60 models are read at the start. Six soldiers running about 10 m off, each an
 outfit and a rifle, cost about 0.2 ms of GPU (6.3 to 6.5 ms at 1763 × 1847) and nothing the CPU's
@@ -1556,14 +1590,16 @@ The browser's `client/src/net` and the soldier's prediction, in Rust on `shared`
 | `session` | The WebTransport session: datagrams, the server's reliable stream, the client's own stream | `net/transport.ts` |
 | `messages` | Every server message, decoded by its tag into `shared::protocol`'s structs; the client's messages | `net/codec.ts`, `messages.generated.ts` |
 | `frames` | The reliable stream's 4-byte lengths | `net/frames.ts` |
-| `replica` | Snapshots rebuilt on the baselines they name, with `shared::replicated::apply` | `net/replica.ts`, `replicated.ts` |
-| `clock` | The server's tick as it arrives, the interpolation delay, the round trip | `net/clock.ts` |
-| `health` | Whether the session is dead or out of step | `net/health.ts` |
-| `backoff` | Delays between reconnects | `net/backoff.ts` |
+| `replica` | Snapshots rebuilt on the baselines they name, with `shared::replicated::apply` | The browser's own, through `sim-wasm` (`entities/others.ts`) |
+| `entities` | Each snapshot rebuilt and kept per entity, every entity sampled at the render tick into numbers in the game's units, and for the browser what the game reads of each snapshot at once; the headset reads the numbers back through `others` | The browser's own, through `sim-wasm` (`entities/others.ts`) |
+| `others` | What the headset draws of everyone else, read from `entities`' sampled numbers: those on foot and the vehicles, riders, shots in flight, the player's seat and the guns a seat trains by looking | `entities/presenters/` |
+| `clock` | The server's tick as it arrives, the interpolation delay, the round trip | The browser's own, through `sim-wasm` |
+| `health` | Whether the session is dead or out of step | The browser's own, through `sim-wasm` |
+| `backoff` | Delays between reconnects | The browser's own, through `sim-wasm` ([PARITY.md](PARITY.md)) |
 | `link` | A client kept in a game: it connects, and connects again when the session dies or falls out of step | `game.ts` (`checkHealth`, `onDisconnect`) |
-| `predict` | The soldier stepped ahead and put right, the correction drawn away | `sim/predict.ts` |
-| `drive` | The vehicle the player drives, stepped ahead and put right the same way, a Titan's fists with it | `sim/driver.ts` |
-| `titan` | A Titan's limbs as they are drawn, and its fists as a pilot's own hands ask for them | `render/titan.ts`, `xr/hands.ts` |
+| `predict` | The soldier stepped ahead and put right, the correction drawn away | The browser's own, through `sim-wasm` (`sim/predict.ts`) |
+| `drive` | The vehicle the player drives, stepped ahead and put right the same way, a Titan's fists with it | The browser's own, through `sim-wasm` (`sim/driver.ts`) |
+| `titan` | A Titan's limbs as they are drawn, its head, its gun's kick and its searchlight, and its fists as a pilot's own hands ask for them | The browser's own, through `sim-wasm` (`TitanFrames` in `render/titan.ts`, and `TitanGuard` for its fists under mouse and keyboard) |
 | `world` | The manifest and the tiles round the player in the predicting physics, what the server says is gone kept for tiles streamed in later | `sim/motor.ts`, `stream.ts` |
 | `files` | The world's files, models and sounds fetched from the server into a mirror on disk | `world.ts`'s `fetchTile`, the service worker |
 | `client` | All of it as one session a frame loop drives: `tick` each tick, `pump` each frame | `game.ts` |
@@ -1594,8 +1630,9 @@ The browser's `client/src/net` and the soldier's prediction, in Rust on `shared`
   It stops for good when the server runs other rules, another protocol or another world, or when
   rejoining three times in three minutes has not put it right. `Link::standing` says which, for the
   player to be told.
-- **The browser's `reseed` is not here.** Its health first starts a driver's prediction afresh before
-  it rejoins. The native client predicts no vehicle yet, so that comes with driving, in phase 4.
+- **A session corrected all the time is reseeded first**, as in the browser (the health is one copy): the
+  driver's prediction starts afresh from the next snapshot and the session goes on; only if the
+  corrections go on after a full window does it rejoin.
 
 ### The test
 
@@ -1804,15 +1841,20 @@ fragment shader: read at the vertices, a quad a lake wide showed as streaks. Str
 
 **Trees** are instanced, within 500 m of a tile. The tile lists every tree (116,000 in Umeå, at most
 1,300 a tile): its place, height, crown and kind. Each kind's shape is in the arena once at three
-levels (`trees.rs`). Within 30 m a broadleaf's crown is lumpy clumps of leaves round a dark core
-(the browser's leafy crown without its tufts, hanging strands and limbs, 500 to 2,100 triangles a
-tree) and a spruce is six tiers of drooping boughs (522). To 120 m they are the browser's plain
+levels (`trees.rs`), from the browser's numbers in `looks::trees`. Within 30 m a broadleaf's crown
+is lumpy clumps of leaves round a dark core (the browser's leafy crown, built from the same seeds,
+without its tufts, hanging strands and limbs, 500 to 2,100 triangles a tree) and a spruce is six
+tiers of drooping boughs (522), laid as the browser lays them. To 120 m they are the browser's plain
 shapes, 20-triangle crowns and 5-sided cones, and past that one 12-triangle crown or one cone, which
 is also what casts the shadow. **Rocks** are among the tile's trees and are drawn the same way: a
-ball cut by a few planes as `rocks.ts` cuts it, five carvings, 320, 80 and 20 triangles, a quarter
-of it under the ground. They have no moss, lichen or wet line. A tree is 32 bytes in a storage buffer: its place in the world as floats (the
-frame's origin goes to the shader as floats and what they leave out, so nothing is lost), its turn
-about the trunk, its size and a tint. A tile's trees of one kind in one 64 m square are a grove, which
+ball cut by a few planes as `rocks.ts` cuts it from the same seeds, five carvings, 320, 80 and 20
+triangles, a quarter of it under the ground. Which carving a rock is, its turn, how deep it sinks,
+which of the four stones it is and how light are picked from its place by the browser's hash
+(`looks::trees::hash_at`), and a tree is turned as the browser turns it (`tree_turn`). Rocks have no
+tilt, stretch, moss, lichen or wet line. A tree is 48 bytes in a storage buffer: its place in the
+world as floats (the frame's origin goes to the shader as floats and what they leave out, so nothing
+is lost), its turn about the trunk, its size, how it leans once felled, and the shade and stone its
+shape's colours are multiplied by (white and 1 for a tree). A tile's trees of one kind in one 64 m square are a grove, which
 is culled and given its level as one.
 
 - **Hundreds of draws are dear, triangles are cheap.** With a draw for each grove, 56,000 triangles
@@ -2070,7 +2112,11 @@ a 256-texel tile made once and kept, as in the browser. A garden's flower beds a
 need the garden's plan, which the engine does not make yet), and in winter everything but asphalt
 is snow, with the shade at the walls.
 
-A tile's texture is 2 texels a metre (`world::GROUND_TEXELS`), half the browser's 4: Umeå's 256 m
+The colours and layers are one table with the browser's (`looks::paint`, which the browser reads
+through `looks.generated.json`); a park's drifts are the meadow's round it, as in the browser, and
+only trees shade the ground under them, not rocks, bushes, flags or baskets.
+
+A tile's texture is 2 texels a metre (`looks::paint::TEXELS_PER_METRE`), half the browser's 4: Umeå's 256 m
 tiles are 512 texels a side, 1.4 MB with their smaller levels, and the array's 128 layers 180 MB of
 the headset's memory. Painting one takes 6 to 15 ms on the Mac, its rows shared out between four
 threads; the worker that makes tiles does it, so the frame never waits.

@@ -17,7 +17,8 @@ import { isLobGun } from '@/render/mortar'
 import { CAMERA_HEIGHT, PLANE_CAMERA_HEIGHT, PLANE_DISTANCE, AIM_DISTANCE_SCALE, TITAN_AIM_UP, TITAN_PIVOT_UP, type Scene } from '@/render/scene'
 import { StrvModel } from '@/render/strvs'
 import { Cb90Model } from '@/render/cb90'
-import { cockpitEye, headEye, headTurn, TitanModel } from '@/render/titan'
+import { cockpitEye, TitanModel } from '@/render/titan'
+import { titanHeadTurn } from '@/sim/wasm/sim'
 import { TankModel } from '@/render/tank'
 import type { VehicleFx } from '@/render/tyres'
 import { TuppModel } from '@/render/tupp'
@@ -67,6 +68,16 @@ const smoothstep = (low: number, high: number, x: number) => {
 
 /** How far through the band of translational lift around `etl` m/s a speed is, as the sim's `clean_band`. */
 export const etlBand = (speed: number, etl: number) => smoothstep(0.3 * etl, 0.6 * etl, speed) * (1 - smoothstep(0.8 * etl, 1.3 * etl, speed))
+
+/**
+ * How a Titan's head is turned from its hull, `[yaw, pitch]` in radians (+ left, + up), to follow a look
+ * along `yaw` and `pitch` from a hull turned by `rotation`, within what its neck allows
+ * (`client_core::titan::head_turn`, as the server's `titans::turn_head` turns it).
+ */
+function headTurn(yaw: number, pitch: number, rotation: readonly [number, number, number, number]): [number, number] {
+  const [turnYaw, turnPitch] = titanHeadTurn(yaw, pitch, ...rotation)
+  return [turnYaw!, turnPitch!]
+}
 
 /** A mounted gun the camera can sit behind: a tank's, a helicopter's nose gun, a plane's ring, a Pak's. */
 interface Barrel {
@@ -139,8 +150,6 @@ export class Cameras {
   bombsighting = false
   /** Where a field mortar's gunner laying it from above has put the mark, or null when nobody is. */
   layMark: Vector3 | null = null
-  /** Where a headset's wearer looks, `[yaw, pitch]` in radians from straight ahead in its space (+ left, + up), or null with none worn. */
-  gaze: readonly [number, number] | null = null
   private wasAimHeld = false
   /** The seat the camera is in, by vehicle and seat, and its rig. */
   private current: { key: string; name: RigName; rig: RigImpl } | null = null
@@ -526,7 +535,7 @@ export class Cameras {
   /**
    * Behind and above a Titan's shoulders: the look is free of where its legs face, and its fists go to
    * what the middle of the screen is on. Its head turns to the look, as far as its neck allows, and an
-   * eye in the head (B, or a headset) rides round with it.
+   * eye in the head (B) rides round with it.
    */
   private titan(): RigImpl {
     // The way the Titan faced a frame ago, radians.
@@ -542,20 +551,6 @@ export class Cameras {
         const turned = wrapAngle(ride.yaw - facing)
         facing = ride.yaw
         const titan = model instanceof TitanModel ? model : null
-        // In a headset the pilot is in its head, and the look is the headset's: the head turns with it, and
-        // the eye rides round the neck. The headset turns the view itself, from the way the Titan faces,
-        // and the cockpit keeps level.
-        if (this.scene.worn) {
-          const [yaw, pitch] = this.gaze ?? [0, 0]
-          this.input.yaw = ride.yaw + yaw
-          this.input.pitch = pitch
-          const level = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), ride.yaw)
-          const head = headTurn(this.input.yaw, this.input.pitch, [level.x, level.y, level.z, level.w])
-          titan?.lookTo(head, true)
-          const eye = headEye(head).applyQuaternion(level)
-          this.scene.scopeFrom([ride.x + eye.x, ride.y + eye.y, ride.z + eye.z], ride.yaw, 0)
-          return
-        }
         // From its head (B): the eye leans and crouches with the hull and rides round the neck with the
         // head, the look turns with the hull and is the pilot's as far as the neck turns, and the fists
         // still go to the middle of the screen.

@@ -1,4 +1,4 @@
-//! Delays between reconnect attempts. Mirrors `client/src/net/backoff.ts`.
+//! Delays between reconnect attempts, for both clients: the browser makes them through `sim-wasm` (PARITY.md).
 
 use std::time::Duration;
 
@@ -14,7 +14,13 @@ pub struct Backoff {
 
 impl Backoff {
     pub fn new(base: Duration, max: Duration, seed: u64) -> Self {
-        Self { base, max, attempts: 0, seed: seed | 1 }
+        // Mixed once (SplitMix64's finaliser), so that seeds close together, as small ones or the bits of
+        // two nearby floats are, spread apart from the first delay.
+        let mut mixed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        mixed ^= mixed >> 31;
+        Self { base, max, attempts: 0, seed: mixed | 1 }
     }
 
     /// The wait before the next attempt.
@@ -34,6 +40,8 @@ impl Backoff {
     }
 }
 
+/// Seeded from the system's clock, which a browser's WASM has not: there the caller passes a seed to `new`.
+#[cfg(feature = "native")]
 impl Default for Backoff {
     fn default() -> Self {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.as_nanos() as u64);
@@ -54,5 +62,22 @@ mod tests {
         }
         backoff.reset();
         assert!(backoff.next_delay() <= Duration::from_millis(1250));
+    }
+
+    #[test]
+    fn a_server_away_for_a_long_time_is_tried_at_the_cap_and_never_overflows() {
+        let mut backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(30), 7);
+        for _ in 0..100 {
+            backoff.next_delay();
+        }
+        let delay = backoff.next_delay().as_secs_f64();
+        assert!((22.5..=37.5).contains(&delay), "{delay}");
+    }
+
+    #[test]
+    fn clients_seeded_apart_come_back_apart() {
+        let first = |seed| Backoff::new(Duration::from_secs(1), Duration::from_secs(30), seed).next_delay();
+        assert_ne!(first(1), first(2));
+        assert_ne!(first(0.25f64.to_bits()), first(0.75f64.to_bits()));
     }
 }

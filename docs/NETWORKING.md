@@ -1,6 +1,6 @@
 # Networking
 
-This is the wire protocol between the browser client and the game server. Rust is the source of truth (`crates/shared/src/protocol.rs`, `consts.rs`, `quant.rs`). Every message is one entry of the `messages!` list in `protocol.rs`. The client's types and decoders (`client/src/net/messages.generated.ts`) and the bytes of one of every message (`client/src/__tests__/messages.fixture.json`) are generated from it by `UPDATE_PARITY=1 cargo test -p shared`, and the components' (`components.generated.ts`) from `replicated.rs`. `client/src/net/codec.ts` holds only the framing.
+This is the wire protocol between the browser client and the game server. Rust is the source of truth (`crates/shared/src/protocol.rs`, `consts.rs`, `quant.rs`). Every message is one entry of the `messages!` list in `protocol.rs`. The client's types and decoders (`client/src/net/messages.generated.ts`) and the bytes of one of every message (`client/src/__tests__/messages.fixture.json`) are generated from it by `UPDATE_PARITY=1 cargo test -p shared`, and the components' (`components.generated.ts`) from `replicated.rs`. `client/src/net/codec.ts` holds only the framing. A snapshot is the one message the browser's codec does not decode: it recognises it by its tag and hands the bytes to its WASM (`client_core::entities`, [Delta snapshots](#delta-snapshots-and-interest)).
 
 [design.md §5](design.md#5-netcode) explains how the pieces fit together: prediction, the jitter buffer and interpolation.
 
@@ -134,7 +134,7 @@ input lag, which is what a page kept from before a deploy did.
 
 ## Healing
 
-The client watches its session (`ConnectionHealth`, `client/src/net/health.ts`) and ends it when it has
+The client watches its session (`ConnectionHealth`, `crates/client-core/src/health.rs`, the browser's through `sim-wasm`) and ends it when it has
 gone wrong, then rejoins with a fresh welcome, catch-up, replica, clock and inputs: what reloading the
 page did. It says `bye` first, so the server removes the old player at once. It checks once a second:
 
@@ -152,7 +152,7 @@ page did. It says `bye` first, so the server removes the old player at once. It 
 - Corrections are judged by speed. When an input reaches the server late, it repeats the last one
   (`jitter.rs`), which puts the server a tick ahead of the page, and the next reconcile puts the player
   right by a tick of their travel. On foot that is centimetres, but at an Ion's 70 m/s it is 1.2 m, and
-  a fixed 0.5 m took a fighter on Wi-Fi for out of step. The driver's own snap (`driver.ts`) scales the
+  a fixed 0.5 m took a fighter on Wi-Fi for out of step. The driver's own snap (`client-core`'s `drive.rs`) scales the
   same way, so a fast vehicle's correction eases away rather than jumping.
 - Corrections first **reseed** the prediction: the driven vehicle is dropped from the client's sim
   and started afresh from the next snapshot, keeping the session. They are judged again only on a full
@@ -173,8 +173,9 @@ page did. It says `bye` first, so the server removes the old player at once. It 
 Everything a snapshot shows of the world is an entity: a soldier, a creature (the Hedemora rooster),
 a vehicle, a projectile or an item on the ground. They share one id space. An entity is the components
 it has, and the client tells what a thing is from them, never from a family. Every component is
-defined once, in `crates/shared/src/replicated.rs`; the client's types and decoder schema are
-generated from it (`client/src/net/components.generated.ts`).
+defined once, in `crates/shared/src/replicated.rs`; the browser's types (`client/src/net/components.generated.ts`)
+and its reader of an entity in the game's units (`client/src/entities/units.generated.ts`) are generated
+from it, and both clients decode with the Rust itself (`client_core`).
 
 An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 
@@ -297,8 +298,17 @@ The client's scene after a snapshot is:
    sends, adding a *diff* one to the baseline's value when the baseline has it. An update for an id
    the scene does not hold adds that entity.
 
-Anything not mentioned is unchanged. A client that does not hold `baseline` drops the snapshot. Keep at
-least the last 64 rebuilt scenes. The server uses only baselines among the last 32 snapshots it sent
+Anything not mentioned is unchanged. A client that does not hold `baseline` drops the snapshot, though
+it still takes the snapshot's bullets: a round is flown from its spawn alone. Keep at
+least the last 64 rebuilt scenes. Both clients rebuild with `client_core::replica`: the browser hands each
+snapshot datagram to its WASM as the bytes that came (`OthersView.receive` over
+`crates/sim-wasm/src/others.rs`), where it is decoded, rebuilt, kept for drawing between snapshots
+(`client_core::entities`), its bullets taken by the rounds in flight held there (`client_core::rounds`,
+which keeps the ids it has been told and claims the shots that end its rounds), and what the game reads
+of it at once (the tick, `ack`, `ride`, the shots left unclaimed and the bullets not seen before, the
+player's own entity, every vehicle's pose and whether it has a driver) comes back as numbers. The Quest
+decodes the datagram in Rust, has the same `Rounds` hear it, and hands the snapshot to the same
+`Entities` (`Entities::take`), and draws everyone else from the same store. It still acknowledges the newest rebuilt, as every input's `baseline`. The server uses only baselines among the last 32 snapshots it sent
 that player, so one it still offers is one the client still has.
 
 **The server diffs against the newest `baseline` the client acknowledged**, not against the snapshot it
@@ -376,7 +386,7 @@ Reading them together:
 - **Many `underruns` with a fast `vehicle_speed`, and `why="corrected all the time"`:** a jittery
   connection. Each underrun puts a fast vehicle a tick of its travel off, more than a metre at 70 m/s.
   The watchdog allows for that by speed. If rejoins like this still happen, the allowance (`BIG_TICKS`,
-  `SNAP_TICKS` in `health.ts`) is too tight, or the jitter buffer's `TARGET` is too shallow for that
+  `SNAP_TICKS` in `client-core/src/health.rs`) is too tight, or the jitter buffer's `TARGET` is too shallow for that
   connection.
 - **Corrections or snaps with few `underruns`:** the page predicts something other than what the
   server simulates (a sim difference, a tile or building the page lacks). Reproduce it with the replay

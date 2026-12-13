@@ -4,7 +4,7 @@ import { controlsOf, SimMotor, type CarControls, type Neighbour, type VehiclePos
 import { heightIn, type TileGround } from '@/sim/terrain'
 import { f32 } from '@/sim/round'
 import { BUTTON_CROUCH, BUTTON_JUMP, BUTTON_RUN, LOITER_SPEED, TICK_DT, vehicleMaxHp } from '@/sim/consts'
-import { type CarvedBuilding, KIND_AIR_AMBULANCE, KIND_DRONE, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_STRV, KIND_TANK, KIND_WALKER, type InputFrame } from '@/net/codec'
+import { KIND_AIR_AMBULANCE, KIND_DRONE, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_STRV, KIND_TANK, KIND_WALKER, type InputFrame } from '@/net/codec'
 import type { DriveState } from '@/entities/units'
 import { manifestBytes, tileBytes } from './worlds'
 
@@ -447,7 +447,7 @@ describe('driving a predicted vehicle', () => {
       const motor = await field(200)
       const driver = new VehicleDriver(motor)
       motor.setVehicles([state.vehicle, other])
-      driver.reconcile(0, state.vehicle, state.drive, undefined, null, beside ? driver.near(state.vehicle, [other]) : [])
+      driver.reconcile(0, state.vehicle, state.drive, undefined, null, beside ? [other] : [])
       for (let seq = 1; seq <= 240; seq++) driver.apply(ahead(seq))
       const ends = [motor.carState(3)!.position[2], motor.carState(4)?.position[2] ?? other.z]
       driver.dispose()
@@ -461,102 +461,29 @@ describe('driving a predicted vehicle', () => {
     expect(pushing).toBeLessThan(stopped! - 0.5)
   })
 
-  it('simulates only the vehicles near it that stay on their wheels, and lets them go when the player leaves', async () => {
+  // Which are near enough, the reach kept a little further for one already simulated and the most
+  // there are room for are client-core's
+  // `only_the_vehicles_near_it_that_stay_on_their_wheels_are_simulated_beside_it_and_they_go_when_the_player_leaves`.
+  it('simulates the vehicles near it that stay on their wheels, and lets them go when the player leaves', async () => {
     const motor = await field(200)
     const driver = new VehicleDriver(motor)
     const state = await serverState(KIND_JEEP, 0)
-    const [close, heli, edge, far] = [parked(state.vehicle, 4, KIND_JEEP, 10), parked(state.vehicle, 5, KIND_HELI, 20), parked(state.vehicle, 6, KIND_JEEP, 35), parked(state.vehicle, 7, KIND_JEEP, 60)]
-    const others = [far, edge, heli, close]
-    // Nearest first, and not the driven one itself; a helicopter is offered but stays a stand-in.
-    expect(driver.near(state.vehicle, [...others, { ...close, ...state.vehicle }]).map((car) => car.id)).toEqual([4, 5])
-    driver.reconcile(0, state.vehicle, state.drive, undefined, null, driver.near(state.vehicle, others))
+    const [close, heli, far] = [parked(state.vehicle, 4, KIND_JEEP, 10), parked(state.vehicle, 5, KIND_HELI, 20), parked(state.vehicle, 7, KIND_JEEP, 60)]
+    // Every vehicle of the snapshot is offered, the driven one among them.
+    driver.reconcile(0, state.vehicle, state.drive, undefined, null, [far, heli, close, { ...close, ...state.vehicle }])
     expect(motor.carState(4)).not.toBeNull()
     expect(motor.carState(5)).toBeNull()
-    // One already simulated is kept a little further out than a new one is taken.
-    driver.reconcile(0, state.vehicle, state.drive, undefined, null, [close, edge])
-    expect(driver.near(state.vehicle, others).map((car) => car.id)).toEqual([4, 5, 6])
-    driver.reconcile(0, state.vehicle, state.drive, undefined, null, [close])
-    expect(motor.carState(6)).toBeNull()
+    expect(motor.carState(7)).toBeNull()
     driver.leave()
     expect(motor.carState(4)).toBeNull()
+    expect(motor.carState(3)).toBeNull()
     motor.dispose()
   })
 })
 
-describe('a predicted ram through a wall', () => {
-  /** A motor that only counts: its vehicle gains 1 m/s along x a tick, and breaks through a wall on the ticks in `breaks`, which halves its speed. */
-  function fake(breaks: Set<number>) {
-    const state = { tick: 0, vx: 0, forgotten: 0 }
-    const hole: CarvedBuilding = { col: 1, row: 2, index: 3, point: [0, 1, 0], blasted: [7], fell: [8] }
-    const motor = {
-      startCar() {},
-      stopCar() {},
-      setNeighbours: () => new Set<number>(),
-      setCarState() {
-        state.vx = 0
-      },
-      driveCar() {
-        state.tick += 1
-        state.vx += 1
-        if (!breaks.has(state.tick)) return false
-        state.vx /= 2
-        return true
-      },
-      setCarVelocity(_id: number, velocity: readonly number[]) {
-        state.vx = velocity[0]!
-      },
-      carState: () => ({ position: [0, 0, 0], rotation: [0, 0, 0, 1], linvel: [state.vx, 0, 0], angvel: [0, 0, 0], steer: 0, spin: 0, tank: null, firing: 0, steerFraction: 0 }),
-      takeRams: () => [hole],
-      forgetRams() {
-        state.forgotten += 1
-      },
-    }
-    return { state, motor: motor as unknown as SimMotor }
-  }
-  const vehicle: VehiclePose = { id: 3, kind: KIND_JEEP, x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, hp: 255, damage: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], air: null, fuel: 1 }
-  const drive: DriveState = { vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, steer: 0, spin: 0 }
-  const input = (seq: number): InputFrame => ({ seq, strafe: 0, forward: 127, yaw: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null, buttons: 0 })
-
-  it('is slowed again at the same input by a replay that finds the hole already made', () => {
-    // The wall breaks on the fourth tick only: the replay's fourth input drives through the hole.
-    const { state, motor } = fake(new Set([5]))
-    const driver = new VehicleDriver(motor)
-    driver.reconcile(0, vehicle, drive)
-    state.tick = 1
-    for (let seq = 1; seq <= 6; seq++) driver.apply(input(seq))
-    // 1, 2, 3, then (3 + 1) / 2 = 2, then 3, 4.
-    expect(state.vx).toBe(4)
-    driver.reconcile(0, vehicle, drive)
-    expect(state.vx).toBe(4)
-    // Once the server has stepped the ram, its own state carries the slowing.
-    driver.reconcile(4, vehicle, drive)
-    expect(state.vx).toBe(2)
-  })
-
-  it('has its hole closed when the server steps well past it without a word, or the player leaves', () => {
-    const { state, motor } = fake(new Set([2]))
-    const driver = new VehicleDriver(motor)
-    // Whoever draws the world is handed the hole as it is broken, and told when it is given up.
-    const seen: string[] = []
-    driver.onBreach = (holes) => seen.push(`hole in ${holes[0]!.index}`)
-    driver.onForget = () => seen.push('forgotten')
-    driver.reconcile(0, vehicle, drive)
-    state.tick = 1
-    driver.apply(input(1))
-    expect(seen).toEqual(['hole in 3'])
-    driver.acknowledge(40)
-    expect(state.forgotten).toBe(0)
-    driver.acknowledge(61)
-    expect(state.forgotten).toBe(1)
-    expect(seen).toEqual(['hole in 3', 'forgotten'])
-    driver.acknowledge(200)
-    expect(state.forgotten).toBe(1)
-    state.tick = 1
-    driver.apply(input(201))
-    driver.leave()
-    expect(state.forgotten).toBe(2)
-  })
-})
+// A ram through a wall, the replay meeting its hole and the hole closing again when the server never
+// confirms it are client-core's `a_ram_breaks_the_wall_at_once_and_a_replay_drives_through_the_hole_slowed_as_it_was_then`
+// and `a_hole_the_server_never_confirms_closes_when_it_steps_well_past_the_ram_or_the_player_leaves`.
 
 describe('a tank’s turret', () => {
   it('is dropped as a solid for a predicted tank and put back', async () => {

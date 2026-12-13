@@ -1,5 +1,6 @@
-//! The client's half of delta compression (NETWORKING.md, "Delta snapshots and interest"). Mirrors
-//! `client/src/net/replica.ts`, on `shared::replicated::apply`, which is what the server diffs with.
+//! The client's half of delta compression (NETWORKING.md, "Delta snapshots and interest"), for both
+//! clients through `entities::Entities`, which hands each scene rebuilt to the entity store that
+//! draws it, on `shared::replicated::apply`, which is what the server diffs with.
 
 use shared::consts::BASELINE_WINDOW_CLIENT;
 use shared::replicated::{Scene, Update, apply};
@@ -26,7 +27,10 @@ impl Replica {
 
     /// Rebuilds the scene of snapshot `tick` from `updates` and `removed` on top of snapshot `baseline`
     /// (0 for none), and keeps it. `None` when the baseline is not held: the snapshot is dropped, and
-    /// the server, seeing no acknowledgement of it, soon sends a whole one.
+    /// the server, seeing no acknowledgement of it, soon sends a whole one. `None` too for one so late
+    /// that it is older than every snapshot held while as many are held as are kept: it would be the
+    /// first to go, and nothing is made of it (the TypeScript replica the browser had before handed it
+    /// on all the same).
     pub fn receive(&mut self, tick: u32, baseline: u32, updates: &[Update], removed: &[u32]) -> Option<Rebuilt<'_>> {
         let scene = match baseline {
             0 => apply(&[], updates, removed),
@@ -46,21 +50,6 @@ impl Replica {
     /// The scene of the newest snapshot rebuilt.
     pub fn newest(&self) -> Option<&Scene> {
         self.held.get(&self.newest)
-    }
-
-    /// The two held scenes server tick `tick` falls between, how far from the first to the second it
-    /// is, 0 to 1, and how many ticks apart they are: what others are drawn from, a little behind the
-    /// newest. Before the oldest held or past the newest it is that one, twice, no ticks apart:
-    /// nothing is guessed ahead.
-    pub fn around(&self, tick: f64) -> Option<(&Scene, &Scene, f32, u32)> {
-        let tick = tick.max(0.0);
-        let before = self.held.range(..=tick.floor() as u32).next_back();
-        let after = self.held.range(tick.ceil() as u32..).next();
-        match (before, after) {
-            (Some((&a, from)), Some((&b, to))) if b > a => Some((from, to, ((tick - f64::from(a)) / f64::from(b - a)) as f32, b - a)),
-            (Some((_, scene)), _) | (None, Some((_, scene))) => Some((scene, scene, 0.0, 0)),
-            (None, None) => None,
-        }
     }
 
     /// Forgets everything, for a new connection: the server's ticks and baselines start over.
@@ -103,23 +92,37 @@ mod tests {
     }
 
     #[test]
-    fn a_tick_between_two_snapshots_is_given_both_and_one_outside_them_the_nearest_twice() {
+    fn a_delta_leaves_its_baseline_as_it_was_and_removes_what_it_lists() {
         let mut replica = Replica::default();
-        assert!(replica.around(5.0).is_none());
-        for (tick, x) in [(10, 0), (12, 100)] {
-            let (updates, removed) = diff::<Replicated, Replicated>(&[], &[(7, soldier(x))]);
-            replica.receive(tick, 0, &updates, &removed).unwrap();
+        let first = vec![(1, soldier(100)), (2, soldier(200))];
+        let (updates, removed) = diff::<Replicated, Replicated>(&[], &first);
+        replica.receive(2, 0, &updates, &removed).unwrap();
+        let second = vec![(1, soldier(110)), (2, soldier(200))];
+        let (updates, removed) = diff(&first, &second);
+        assert_eq!(replica.receive(4, 2, &updates, &removed).unwrap().scene, &second);
+        assert_eq!(replica.held[&2], first, "the baseline is kept as it was, for the next snapshot built on it");
+        let rebuilt = replica.receive(6, 4, &[], &[2]).unwrap();
+        assert_eq!(rebuilt.scene.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![1]);
+    }
+
+    #[test]
+    fn a_reset_forgets_every_baseline() {
+        let mut replica = Replica::default();
+        replica.receive(2, 0, &[], &[]).unwrap();
+        replica.reset();
+        assert_eq!(replica.baseline(), 0);
+        assert!(replica.receive(4, 2, &[], &[]).is_none());
+    }
+
+    #[test]
+    fn a_whole_snapshot_older_than_every_one_held_while_they_fill_the_window_is_dropped() {
+        let mut replica = Replica::default();
+        for tick in 100..100 + BASELINE_WINDOW_CLIENT as u32 {
+            replica.receive(tick, 0, &[], &[]).unwrap();
         }
-        let x = |scene: &Scene| scene[0].1.place.unwrap().x;
-        let (from, to, share, _) = replica.around(10.5).unwrap();
-        assert_eq!((x(from), x(to)), (0, 100));
-        assert!((share - 0.25).abs() < 1e-6);
-        let (from, to, share, _) = replica.around(12.0).unwrap();
-        assert_eq!((x(from), x(to), share), (100, 100, 0.0));
-        let (from, to, share, _) = replica.around(30.0).unwrap();
-        assert_eq!((x(from), x(to), share), (100, 100, 0.0));
-        let (from, to, share, _) = replica.around(3.0).unwrap();
-        assert_eq!((x(from), x(to), share), (0, 0, 0.0));
+        assert!(replica.receive(50, 0, &[], &[]).is_none(), "2 s late, it would be the first to go");
+        assert_eq!(replica.baseline(), 99 + BASELINE_WINDOW_CLIENT as u32);
+        assert!(!replica.receive(150, 0, &[], &[]).unwrap().latest, "one late but within the window is rebuilt");
     }
 
     #[test]

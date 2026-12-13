@@ -451,8 +451,8 @@ impl Physics {
         Some(((pose * Vector::from(elbow)).into(), (pose * Vector::from(end)).into()))
     }
 
-    /// The bones of `car`'s limbs, in the world, bent as the client draws them (`TitanModel.update` in
-    /// `client/src/render/titan.ts`): each upper arm from its shoulder to its elbow and each forearm on
+    /// The bones of `car`'s limbs, in the world, bent as the clients draw them (`client_core::titan::posed`):
+    /// each upper arm from its shoulder to its elbow and each forearm on
     /// to its fist, and each thigh from its hip to its knee and each shin on to the ankle over where its
     /// foot is (lifted, while it steps). A foot not yet found under it has no leg.
     pub(super) fn bones(&self, car: &Car) -> Vec<(Vector, Vector, f32)> {

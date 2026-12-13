@@ -6,7 +6,8 @@
 //! It is `paintCover` and `paintOcclusion` of the browser's `client/src/render/terrainmesh.ts` with
 //! the same colours, layers and hashes, worked out a texel at a time where the browser fills and
 //! strokes paths on a canvas: each texel takes the cover painted last over it, so an edge is a
-//! texel's step, not a blended one, and a garden's flower beds are left out. The browser keeps its own painter.
+//! texel's step, not a blended one, and a garden's flower beds are left out. The browser keeps its own painter,
+//! reading the colours and layers here through `looks::paint`.
 
 use super::forest::{FLOOR_HEATH, FLOOR_LEAF, FLOOR_MOSS, FOREST_CELL, Forest, STAND_FLOORS, WOOD_STRIDE, forest_of, stand_of};
 use super::{Cover, P2, apply_moves, fray_moves, scan_rings};
@@ -20,10 +21,10 @@ pub const GRASS: u32 = 0x799f55;
 /// Snow on the ground of a winter world, sRGB.
 pub const SNOW: u32 = 0xe9edf2;
 /// The gravel round a house in a garden, sRGB, and how far out from its walls it reaches, metres.
-const GRAVEL: u32 = 0xaaa192;
-const APRON_WIDTH: f64 = 2.0;
+pub const GRAVEL: u32 = 0xaaa192;
+pub const APRON_WIDTH: f64 = 2.0;
 /// The ground under standing crops: straw (`CROP_GROUND_COLOR`).
-const STRAW: u32 = 0xe2c86c;
+pub const STRAW: u32 = 0xe2c86c;
 /// How far from a wall the ground is darkened by the house shutting out the sky, metres, and how
 /// much darker it is right at the wall's foot, 0 to 1. Two houses close together darken it more.
 pub const FOOT_SHADE_REACH: f64 = 2.8;
@@ -31,11 +32,11 @@ pub const FOOT_SHADE: f64 = 0.45;
 /// How much darker the ground is under the middle of a lone tree's crown, 0 to 1, and how far out
 /// from the trunk it is darkened, in crown radii.
 pub const TREE_SHADE: f64 = 0.2;
-const TREE_SHADE_REACH: f64 = 1.35;
+pub const TREE_SHADE_REACH: f64 = 1.35;
 /// The threads a tile's texels are shared out between.
 const PAINTERS: usize = 4;
 /// No tree's litter lies nearer in than this, metres: a young tree drops some too.
-const LITTER_MIN: f64 = 0.9;
+pub const LITTER_MIN: f64 = 0.9;
 
 /// A cover's colour from above (`COVER_COLORS`), sRGB: what the ground is under the blades, seen
 /// from standing height, and not the colour a map gives it.
@@ -69,28 +70,30 @@ pub fn cover_colour(kind: u8) -> u32 {
 /// `period` metres, with features `period / cells` metres across. With no `tint` it lightens and
 /// darkens the ground by up to `strength`; with one it lays patches of that colour (sRGB) over
 /// `share` of the ground, `strength` opaque.
-struct Layer {
-    period: f64,
-    cells: i32,
-    strength: f64,
-    tint: Option<(u32, f64)>,
+pub struct Layer {
+    pub period: f64,
+    pub cells: i32,
+    pub strength: f64,
+    pub tint: Option<(u32, f64)>,
 }
 
+/// A layer that lightens and darkens the ground by up to `strength`.
 const fn tone(period: f64, cells: i32, strength: f64) -> Layer {
     Layer { period, cells, strength, tint: None }
 }
 
+/// A layer that lays patches of `tint` over `share` of the ground, `strength` opaque.
 const fn patch(period: f64, cells: i32, strength: f64, tint: u32, share: f64) -> Layer {
     Layer { period, cells, strength, tint: Some((tint, share)) }
 }
 
 /// Meadow, and the open ground nothing covers: drifts of richer and drier grass.
-const MEADOW: &[Layer] = &[tone(256.0, 12, 0.3), tone(64.0, 20, 0.16), patch(128.0, 14, 0.3, 0x9aa85a, 0.3)];
+pub const MEADOW: &[Layer] = &[tone(256.0, 12, 0.3), tone(64.0, 20, 0.16), patch(128.0, 14, 0.3, 0x9aa85a, 0.3)];
 /// The salt of the meadow under everything (`paintLayers(ctx, MEADOW_LAYERS, -1, ...)`).
-const OPEN: i32 = -1;
+pub const OPEN: i32 = -1;
 
 /// What is painted over each cover's colour, in order (`COVER_LAYERS`). A cover with none is flat.
-fn cover_layers(kind: u8) -> &'static [Layer] {
+pub fn cover_layers(kind: u8) -> &'static [Layer] {
     const WOOD: &[Layer] = &[tone(128.0, 18, 0.3), patch(96.0, 22, 0.4, 0x6b6a3e, 0.3), patch(64.0, 26, 0.35, 0x5f8a3c, 0.25)];
     const THICKET: &[Layer] = &[tone(128.0, 18, 0.28)];
     const GARDEN: &[Layer] = &[tone(128.0, 14, 0.14), patch(64.0, 22, 0.3, 0xa9b060, 0.22)];
@@ -117,10 +120,20 @@ fn cover_layers(kind: u8) -> &'static [Layer] {
     }
 }
 
+/// What a cover's layers are salted by, so each kind's drifts are its own: its kind, but a park's are
+/// the meadow's, its drifts running on from the open ground round it (as the browser's `COVER_LAYERS`
+/// shares `MEADOW_LAYERS`).
+pub fn layer_salt(kind: u8) -> i32 {
+    match kind {
+        COVER_PARK => OPEN,
+        _ => i32::from(kind),
+    }
+}
+
 /// A wood's floor under each stand of `STAND_FLOORS` (`FLOOR_COLORS` and `FLOOR_LAYERS`): pine
 /// heath, dry and open, the olive of lingonberry and heather; moss under spruce, deep green in the
 /// shade; grass and herbs under birch.
-const FLOORS: [(u8, u32, &[Layer]); 3] = [
+pub const FLOORS: [(u8, u32, &[Layer]); 3] = [
     (FLOOR_HEATH, 0x6d7648, &[tone(128.0, 18, 0.28), patch(64.0, 14, 0.4, 0x4f6a3a, 0.3), patch(64.0, 22, 0.4, 0x8a6c44, 0.2), patch(64.0, 40, 0.6, 0xb4bca2, 0.2)]),
     (FLOOR_MOSS, 0x4a6c35, &[tone(128.0, 18, 0.3), patch(128.0, 14, 0.5, 0x34492a, 0.22), patch(64.0, 30, 0.45, 0x6f9a3e, 0.28), patch(64.0, 26, 0.4, 0x5c5034, 0.14)]),
     (FLOOR_LEAF, 0x6b9549, &[tone(128.0, 16, 0.3), patch(64.0, 20, 0.4, 0x58a03e, 0.25), patch(64.0, 28, 0.4, 0x97824a, 0.2)]),
@@ -128,7 +141,7 @@ const FLOORS: [(u8, u32, &[Layer]); 3] = [
 
 /// What a tree drops round its foot, by its stand (`LITTER`): its colour, how opaque at the trunk,
 /// and how far out it lies as a share of the crown's radius.
-const LITTER: [(u32, f64, f64); 3] = [(0x8c6c44, 0.45, 0.75), (0x6e5236, 0.7, 1.05), (0x94864f, 0.3, 0.85)];
+pub const LITTER: [(u32, f64, f64); 3] = [(0x8c6c44, 0.45, 0.75), (0x6e5236, 0.7, 1.05), (0x94864f, 0.3, 0.85)];
 
 type Rgb = [f64; 3];
 
@@ -154,7 +167,7 @@ const LAYER_PIXELS: usize = 256;
 /// A layer's noise, 0 to 255, at each texel of a square tile that repeats at its edges
 /// (`layerNoise`): `cells` lattice cells across, and a second octave of twice as many at half the
 /// weight.
-fn layer_tile(cells: i32, salt: i32) -> Vec<u8> {
+pub fn layer_tile(cells: i32, salt: i32) -> Vec<u8> {
     let octave = |n: i32, x: f64, z: f64, seed: i32| {
         let (i, j) = (x.floor(), z.floor());
         let (u, v) = (x - i, z - j);
@@ -333,7 +346,7 @@ pub fn paint_cover(source: &Painted, x0: f64, z0: f64, size: f64, pixels: usize)
         let mut kinds: Vec<(u8, Laid)> = Vec::new();
         for cover in source.covers {
             if !kinds.iter().any(|(kind, _)| *kind == cover.kind) {
-                kinds.push((cover.kind, Laid::of(cover_layers(cover.kind), i32::from(cover.kind))));
+                kinds.push((cover.kind, Laid::of(cover_layers(cover.kind), layer_salt(cover.kind))));
             }
         }
         let floors: Vec<Laid> = FLOORS.iter().map(|(floor, _, layers)| Laid::of(layers, 64 + i32::from(*floor))).collect();
@@ -410,8 +423,9 @@ pub fn paint_cover(source: &Painted, x0: f64, z0: f64, size: f64, pixels: usize)
         // take the colour of one a little way off.
         apply_moves(&mut out, 3, &fray_moves(source.covers, x0, z0, size, pixels));
         // The ground under each tree outside the woods: a wood's floor has its own shade. Told
-        // by what was painted, before the fraying moved it.
-        for tree in source.woods.chunks_exact(WOOD_STRIDE) {
+        // by what was painted, before the fraying moved it. A rock, a bush, a flag or a basket is
+        // no tree (`woodsOf`).
+        for tree in source.woods.chunks_exact(WOOD_STRIDE).filter(|tree| stand_of(tree[3]).is_some()) {
             splat(pixels, texel, x0, z0, [f64::from(tree[0]), f64::from(tree[1])], f64::from(tree[2]) * TREE_SHADE_REACH, |k, d| {
                 if !wooded(k) {
                     light[k] *= (1.0 - TREE_SHADE * disc(d, 0.5, 0.75)) as f32;

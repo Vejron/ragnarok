@@ -1,60 +1,60 @@
-import { TICK_DT } from './consts'
-import type { CharacterState, Stepper, Vec3 } from './motor'
+import { Soldier } from './wasm/sim'
+import { fillSoldier, stateOf, timedPhysics as timed, type CharacterState, type SimMotor, type Vec3 } from './motor'
+import { HOTBAR_SLOTS, ITEM_NONE } from './items'
 import type { InputFrame } from '@/net/codec'
 
-/** Inputs older than this are discarded even if never acknowledged (the server dropped them). */
-const MAX_PENDING = 120
-/** A correction larger than this is a teleport (spawn, respawn), not a misprediction: snap. */
-const SNAP_DISTANCE = 3
-/** How fast the visual error left by a correction decays, per second. */
-const ERROR_DECAY = 15
-
-const cloneState = (s: CharacterState): CharacterState => ({ ...s, position: [...s.position], knock: [...s.knock] })
-
 /**
- * Client-side prediction for the local player.
+ * Client-side prediction for the local player: `client_core::predict::Predictor`, which the Quest
+ * runs too, inside the physics' WASM (`crates/sim-wasm/src/predict.rs`).
  *
  * Every tick the input is applied locally right away and kept until the server acknowledges it.
  * When a snapshot arrives, the authoritative state replaces ours, the acknowledged inputs are
  * dropped and the rest are replayed on top. Whatever difference remains is not snapped but kept
- * as a visual offset that decays, so small corrections never pop.
+ * as a visual offset that decays, so small corrections never pop. How fast an input walks and
+ * whether it leaves skis their poles is the Rust's rule, from the hotbar and backpack the game
+ * gives it (`loadout`).
  */
 export class Predictor {
-  /** State after the newest input. */
+  /** State after the newest input: read afresh after each step, so a new object each time. */
   state: CharacterState
   /** State one tick earlier, so rendering can blend between ticks. */
   previous: CharacterState
-  /** The inputs not yet acknowledged, each with the server tick it was first stepped at (null unknown). */
-  private pending: { input: InputFrame; tick: number | null }[] = []
-  /** The server tick `state` was stepped at, which the waves a swimmer floats on were at; null unknown. */
-  stateTick: number | null = null
-  /** The same for `previous`. */
-  previousTick: number | null = null
-  /** Sets the sim's clock before a step: the waves a swimmer floats on run on the server's tick. */
-  setTick: (tick: number) => void = () => {}
-  /** Visual-only offset from corrections, decaying to zero. */
-  readonly error: Vec3 = [0, 0, 0]
-  /** Size of the last correction, metres, for the HUD. */
-  lastCorrection = 0
-  /** Walking speed multiplier for an input, e.g. slower aiming a gun. The game sets it from the hotbar. */
-  speedScale: (input: InputFrame) => number = () => 1
-  /** Whether a gun is in hand for an input, which leaves the skis no poles. The game sets it from the hotbar. */
-  armed: (input: InputFrame) => boolean = () => false
+  /** What crosses to the WASM and back. */
+  private readonly soldier = new Soldier()
+  private readonly items = new Uint8Array(HOTBAR_SLOTS)
+  private readonly drawn = new Float32Array(3)
 
-  constructor(private readonly step: Stepper, initial: CharacterState) {
-    this.state = cloneState(initial)
-    this.previous = cloneState(initial)
+  /** Starts predicting the soldier of `motor`'s world from `initial`, with nothing pending. */
+  constructor(private readonly motor: SimMotor, initial: CharacterState) {
+    timed(() => motor.sim.predictStart(fillSoldier(this.soldier, initial)))
+    this.state = this.read()
+    this.previous = this.state
+  }
+
+  private read(): CharacterState {
+    this.motor.sim.predictState(this.soldier)
+    return stateOf(this.soldier)
+  }
+
+  private readPrevious(): CharacterState {
+    this.motor.sim.predictPrevious(this.soldier)
+    return stateOf(this.soldier)
+  }
+
+  /**
+   * What the soldier has about them from now on, read each time an input is stepped, the first time
+   * and every replay alike: the item in each hotbar slot (`ITEM_*`) and whether they carry the backpack.
+   */
+  loadout(hotbar: readonly { item: number }[], carrying: boolean) {
+    for (let slot = 0; slot < HOTBAR_SLOTS; slot++) this.items[slot] = hotbar[slot]?.item ?? ITEM_NONE
+    this.motor.sim.predictLoadout(this.items, carrying)
   }
 
   /** Applies one new input locally, at server tick `tick` (the server's tick about now), if known. */
   apply(input: InputFrame, tick: number | null = null) {
+    timed(() => this.motor.sim.predictApply(input.seq, input.strafe, input.forward, input.yaw, input.buttons, input.pitch, input.view, input.slot, input.collective, tick))
     this.previous = this.state
-    this.previousTick = this.stateTick
-    if (tick !== null) this.setTick(tick)
-    this.state = this.step(this.state, input, TICK_DT, this.speedScale(input), this.armed(input))
-    this.stateTick = tick
-    this.pending.push({ input, tick })
-    if (this.pending.length > MAX_PENDING) this.pending.shift()
+    this.state = this.read()
   }
 
   /**
@@ -63,22 +63,26 @@ export class Predictor {
    * replayed over the state it reports.
    */
   record(input: InputFrame, tick: number | null = null) {
-    this.pending.push({ input, tick })
-    if (this.pending.length > MAX_PENDING) this.pending.shift()
+    this.motor.sim.predictRecord(input.seq, input.strafe, input.forward, input.yaw, input.buttons, input.pitch, input.view, input.slot, input.collective, tick)
   }
 
   /** Drops inputs the server has applied, without touching the simulated state. */
   acknowledge(ack: number) {
-    this.pending = this.pending.filter(({ input }) => input.seq > ack)
+    this.motor.sim.predictAcknowledge(ack)
   }
 
   /** Forgets unsent or unacknowledgeable inputs, e.g. those made while offline. */
   clearPending() {
-    this.pending = []
+    this.motor.sim.predictClearPending()
   }
 
-  get pendingCount() {
-    return this.pending.length
+  get pendingCount(): number {
+    return this.motor.sim.predictPending()
+  }
+
+  /** Size of the last correction, metres, for the HUD. */
+  get lastCorrection(): number {
+    return this.motor.sim.predictLastCorrection()
   }
 
   /**
@@ -87,47 +91,26 @@ export class Predictor {
    * waves as before rather than all on the snapshot's.
    */
   reconcile(ack: number, authoritative: CharacterState, tick: number | null = null) {
-    this.pending = this.pending.filter(({ input }) => input.seq > ack)
-    const before = this.state.position
-    let state = cloneState(authoritative)
-    let previous = state
-    let stateTick = tick
-    let previousTick = tick
-    for (const { input, tick: at } of this.pending) {
-      previous = state
-      previousTick = stateTick
-      const stepped = at ?? tick
-      if (stepped !== null) this.setTick(stepped)
-      state = this.step(state, input, TICK_DT, this.speedScale(input), this.armed(input))
-      stateTick = stepped
-    }
-    const delta: Vec3 = [before[0] - state.position[0], before[1] - state.position[1], before[2] - state.position[2]]
-    this.lastCorrection = Math.hypot(...delta)
-    if (this.lastCorrection > SNAP_DISTANCE) {
-      this.error.fill(0)
-      previous = state
-    } else {
-      for (let i = 0; i < 3; i++) this.error[i]! += delta[i]!
-    }
-    this.state = state
-    this.previous = previous
-    this.stateTick = stateTick
-    this.previousTick = previous === state ? stateTick : previousTick
+    timed(() => this.motor.sim.predictReconcile(ack, fillSoldier(this.soldier, authoritative), tick))
+    this.state = this.read()
+    this.previous = this.readPrevious()
+  }
+
+  /** Puts the soldier at `(x, y, z)`, metres, at once: for a dev or bench script that moves the player about. */
+  place(x: number, y: number, z: number) {
+    this.motor.sim.predictPlace(x, y, z)
+    this.state = this.read()
+    this.previous = this.readPrevious()
   }
 
   /** The server tick of the position `renderPosition(alpha)` draws, blended as it is; null unknown. */
   renderTick(alpha: number): number | null {
-    const a = this.previousTick ?? this.stateTick
-    const b = this.stateTick ?? a
-    return a === null || b === null ? null : a + (b - a) * alpha
+    return this.motor.sim.predictRenderTick(alpha) ?? null
   }
 
   /** Position to draw: blended between the last two ticks, plus the decaying correction offset. */
   renderPosition(alpha: number, dtSeconds: number): Vec3 {
-    const decay = Math.exp(-ERROR_DECAY * dtSeconds)
-    for (let i = 0; i < 3; i++) this.error[i]! *= decay
-    const a = this.previous.position
-    const b = this.state.position
-    return [0, 1, 2].map((i) => a[i]! + (b[i]! - a[i]!) * alpha + this.error[i]!) as Vec3
+    this.motor.sim.predictRenderPosition(alpha, dtSeconds, this.drawn)
+    return [this.drawn[0]!, this.drawn[1]!, this.drawn[2]!]
   }
 }

@@ -23,8 +23,9 @@ import { SHIP_DECK_Y, SHIP_GUN_HALF_EXTENTS, SHIP_GUN_X, SHIP_GUN_Z, TITAN_RIDE_
 import { isRotorcraft, vehicleDef } from '@/sim/vehicles'
 import type { VehicleSounds } from '@/vehicleaudio'
 import type { Frame, Presenter } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Arms, Entity, Pintle, Sub, Turret } from '../units'
+import type { Others } from '@/sim/wasm/sim'
 import type { Seating } from './seating'
 
 /** Where a ship's guns stand on her deck, in her frame (`SHIP_GUN_SLOTS`), and which way each faces. */
@@ -116,8 +117,8 @@ export interface VehicleWorld {
   debris: Debris
   lights: PointLights
   fx: () => FxWorld
-  /** How far a ray goes before it meets something, if it does within `max`. */
-  castRay: (origin: [number, number, number], direction: [number, number, number], max: number) => { t: number } | null
+  /** Everyone else as last sampled, in the WASM (`OthersView.wasm`): where a Titan's limbs are read from. Without it a Titan hangs them. */
+  others?: () => Others
   /**
    * Writes into `out` where each wheel's spring holds its centre on a vehicle of `kind` at `position`,
    * turned by `rotation`: its height in the vehicle's frame, metres, one for each wheel whose hub is
@@ -334,8 +335,8 @@ export class Vehicles implements Presenter<Frame> {
     if (model instanceof HenModel) model.setFlags(jets)
     // A helicopter's rotor turns as fast as the physics has it turning: spinning up, drooping or autorotating.
     if (model instanceof RotorModel) model.setRotor(entity.thrust?.air ?? null)
-    // A Titan's limbs are where the server has them.
-    if (model instanceof TitanModel) model.setLimbs(entity.titan ?? null)
+    // A Titan's limbs are where the server has them, read from everyone else as sampled this frame.
+    if (model instanceof TitanModel) model.setLimbs(this.world.others?.() ?? null)
     // Rocked by the rounds striking it, about the ground under it; a Titan's legs bend to keep its feet
     // where they stand. Not the Titan its own pilot looks out of: the visor would swing through the view.
     const drawnAt: [number, number, number] = [x, y, z]

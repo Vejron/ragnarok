@@ -165,10 +165,12 @@ three-quarters, for judging a cycle.
   backpedal straight along it. An aimed rifle's strafe (2.4 m/s) stays a sidestep, its feet matching
   the ground at 4.4 steps a second. Turning all the way matters: a blend of the sidestep and a forward
   stride four times its length slides whatever pace it is played at.
-- The Quest app keeps its own copies in `crates/quest/src/figures.rs` (`PACES`, `SWIM_STROKE`,
-  `ZOMBIE_WALK_SPEED`, `LIE_BACK`). Its figures have no waist twist, so they face where their legs do:
-  the legs do not turn, and the sidesteps keep the old 2.97 and 5.6 m/s, their feet sliding.
-- `ZOMBIE_WALK_SPEED` is `SPEED zombie_walk`, and `SWIM_STROKE` is `STROKE swim_fwd`.
+- The paces, the swimmer's stroke, a zombie's walk and how a figure lies are one table for both
+  clients, `looks::figure` (`PACES`, `SWIM`, `ZOMBIE_WALK_SPEED`, `LIE_BACK`), which the browser reads
+  as `PERSON` from `looks.generated.json`. The Quest's figures have no waist twist, so they face where
+  their legs do: the legs do not turn, and their sidesteps keep the old 2.97 and 5.6 m/s, their feet
+  sliding (each such pace is a `ByClient`).
+- `ZOMBIE_WALK_SPEED` is `SPEED zombie_walk`, and `SWIM.stroke` is `STROKE swim_fwd`.
 
 ## Materials
 
@@ -178,7 +180,7 @@ Three, each a character's own copy:
   civilian's top from `CIVILIAN_TOPS`, white on a uniform, rags on a zombie.
 - `gear`: the final colours, dulled on a zombie.
 - `skin`: white, the dummy's shell, tinted its yellow (`DUMMY_SKIN`), or grey-green on a zombie. The Quest app, which
-  tints nothing, draws it in the same yellow (`SKIN_YELLOW` in `crates/vkengine/src/models.rs`).
+  tints no skin, draws it in the same yellow (`SKIN_YELLOW` in `crates/vkengine/src/models.rs`).
 
 A hit's flash whitens all three.
 
@@ -186,7 +188,9 @@ A hit's flash whitens all three.
 
 1. Write a function in `dummy.py` that makes it (`dummy`, then what it wears: a vest or a top, a hat,
    prints), and add it to `BODIES`.
-2. Add the body to the look's list in `BODIES_OF` (`render/character.ts`) and in `character.spec.ts`.
+2. Add the body to the look's list in `looks::figure` (`SOLDIER`, `OFFICER`, `MEDIC`, `CIVILIAN`), and
+   run `UPDATE_PARITY=1 cargo test -p looks`, which writes it into `looks.generated.json` for the
+   browser (`PERSON.people`); the Quest reads it as it is.
 3. Rebuild, and look at `--preview DIR --only <body>`.
 
 ## After the clips

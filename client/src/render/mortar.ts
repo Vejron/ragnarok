@@ -1,14 +1,12 @@
-import { Group, type Vector3, boxGeometry, cylinderGeometry } from '@ragnarok/engine'
-import { TowedGun } from './towedgun'
+import { type Node, type Vector3 } from '@ragnarok/engine'
+import { TowedGun, gunModel } from './towedgun'
 import type { VehicleModel } from './car'
 import type { Turret } from '@/entities/units'
 import { TURRET_STOWED } from '@/net/codec'
-import { MORTAR_BARREL_LENGTH, MORTAR_GUN_PIVOT, MORTAR_SEAT_HEAD, MORTAR_TRACK_HALF, MORTAR_WHEEL_RADIUS } from '@/sim/consts'
+import { MORTAR_SEAT_HEAD, MORTAR_WHEEL_RADIUS } from '@/sim/consts'
 import { lerp } from '@/math'
 import { MORTAR_LOB, type Lob } from '@/sim/lob'
 
-/** Fore and aft of each axle, metres (`axles` in `spec.rs`). */
-const AXLE_Z = 0.9
 /** Wheel centres under the hull (the hard point less the suspension's rest). */
 const WHEEL_Y = -0.55
 /** Where the wheels stand, in the hull frame. */
@@ -18,10 +16,6 @@ const RECOIL_SECONDS = 0.6
 const RECOIL_STROKE = 0.5
 /** A full fold from firing to travel, or back, seconds. */
 export const STOW_SECONDS = 1.8
-const PAINT = 0x56653a
-const STEEL = 0x3e4244
-const RUBBER = 0x1d1f20
-
 /** Each trail's hinge on the carriage, its x mirrored for the right trail. */
 const HINGE: [number, number, number] = [0.3, -0.3, -0.3]
 /** Where the closed trails meet: at the tow end, by the tongue anchor the car's joint holds (`tongue_anchor`). */
@@ -40,50 +34,8 @@ const PAD_UP = -0.42
 const TRAVEL_YAW = Math.PI
 const TRAVEL_PITCH = 0
 
-// Shared by every mortar: parts only ever move, so none of these is disposed.
-const CARRIAGE = boxGeometry(1.1, 0.4, 2.3)
-const BEAM = boxGeometry(0.1, 0.14, 1.9)
-const BOGIE_MOUNT = boxGeometry(0.3, 0.3, 0.35)
-const FENDER = boxGeometry(0.38, 0.04, 2.1)
-const TYRE = cylinderGeometry(MORTAR_WHEEL_RADIUS, MORTAR_WHEEL_RADIUS, 0.3, 16)
-// Turned onto its axle, which runs across the mortar, so the wheel spins about X.
-TYRE.rotateZ(Math.PI / 2)
-// Six-sided so the hub shows the wheel turning.
-const HUB = cylinderGeometry(0.2, 0.2, 0.32, 6)
-HUB.rotateZ(Math.PI / 2)
-const LOCK_POST = boxGeometry(0.14, 0.62, 0.14)
-const LOCK_JAW = boxGeometry(0.06, 0.22, 0.16)
-const PAD = cylinderGeometry(0.42, 0.46, 0.08, 14)
-const JACK = cylinderGeometry(0.08, 0.08, 0.5, 8)
-JACK.translate(0, 0.29, 0)
-const TRAIL = boxGeometry(0.16, 0.2, TRAIL_LENGTH)
-TRAIL.translate(0, 0, -TRAIL_LENGTH / 2)
-const SPADE = boxGeometry(0.46, 0.42, 0.05)
-SPADE.translate(0, -0.21, 0)
-const LUNETTE = cylinderGeometry(0.12, 0.12, 0.06, 12)
-const TURNTABLE = cylinderGeometry(0.45, 0.5, 0.12, 16)
-const UPPER = boxGeometry(0.8, 0.25, 0.9)
-const CHEEK = boxGeometry(0.06, 0.55, 0.5)
-const APU = boxGeometry(0.34, 0.36, 0.55)
-const EXHAUST = cylinderGeometry(0.035, 0.035, 0.3, 6)
-const CRADLE = boxGeometry(0.32, 0.28, 1.3)
-const RECUPERATOR = cylinderGeometry(0.06, 0.06, 1.1, 8)
-RECUPERATOR.rotateX(-Math.PI / 2)
-const TUBE = cylinderGeometry(0.075, 0.11, MORTAR_BARREL_LENGTH, 12)
-// The barrel's own axis runs along -Z from the mount, so it lies along the gun's aim at zero angles.
-TUBE.rotateX(-Math.PI / 2)
-TUBE.translate(0, 0, -MORTAR_BARREL_LENGTH / 2)
-const EXTRACTOR = cylinderGeometry(0.115, 0.115, 0.32, 12)
-EXTRACTOR.rotateX(-Math.PI / 2)
-const BRAKE = boxGeometry(0.28, 0.18, 0.34)
-const BREECH = boxGeometry(0.3, 0.3, 0.4)
-
-const WHEEL_SPOTS: [string, number, number][] = [
-  ['FL', -MORTAR_TRACK_HALF, -AXLE_Z],
-  ['FR', MORTAR_TRACK_HALF, -AXLE_Z],
-  ['RL', -MORTAR_TRACK_HALF, AXLE_Z],
-  ['RR', MORTAR_TRACK_HALF, AXLE_Z],
-]
+/** `mortar.glb` (built by `tools/vehicles/build_guns.py`), set up to fire. */
+export const MORTAR_MODEL = gunModel('mortar')
 
 const smooth = (from: number, to: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - from) / (to - from)))
@@ -93,9 +45,9 @@ const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
 
 /** One split trail: the yaw at its hinge, the pitch inside it, and the spade folding at its tip. */
 interface Trail {
-  readonly yaw: Group
-  readonly pitch: Group
-  readonly spade: Group
+  readonly yaw: Node
+  readonly pitch: Node
+  readonly spade: Node
   /** +1 for the right trail, -1 for the left. */
   readonly side: number
 }
@@ -123,90 +75,19 @@ export function isLobGun(model: unknown): model is LobGun {
  */
 export class MortarModel extends TowedGun implements VehicleModel, LobGun {
   readonly lob = MORTAR_LOB
-  private readonly pad = new Group()
-  private readonly trails: Trail[] = []
+  private readonly pad: Node
+  private readonly trails: Trail[]
 
   constructor(_id: number) {
-    super(PAINT, STEEL, RUBBER)
-    this.buildCarriage()
-    for (const side of [-1, 1]) this.trails.push(this.buildTrail(side))
-    this.buildGun()
-
+    super(MORTAR_MODEL)
+    this.spinners.push(...['FL', 'FR', 'RL', 'RR'].map((wheel) => this.named(`wheel_${wheel}`)))
+    this.pad = this.named('pad')
+    this.trails = [-1, 1].map((side) => {
+      const label = side < 0 ? 'L' : 'R'
+      return { yaw: this.named(`trail_${label}`), pitch: this.named(`pitch_${label}`), spade: this.named(`spade_${label}`), side }
+    })
     this.seat.position.set(...MORTAR_SEAT_HEAD)
     this.mount.add(this.seat)
-  }
-
-  /** The lower carriage: the body, the tandem bogies and their wheels, the travel lock and the firing pad. */
-  private buildCarriage() {
-    this.part(CARRIAGE, this.paint, this.root, 0, -0.25, 0)
-    for (const side of [-1, 1]) {
-      this.part(BEAM, this.steel, this.root, side * 0.64, WHEEL_Y, 0)
-      this.part(BOGIE_MOUNT, this.steel, this.root, side * 0.55, -0.4, 0)
-      this.part(FENDER, this.paint, this.root, side * MORTAR_TRACK_HALF, -0.03, 0)
-    }
-    for (const [name, x, z] of WHEEL_SPOTS) {
-      const wheel = new Group()
-      wheel.name = `wheel_${name}`
-      wheel.position.set(x, WHEEL_Y, z)
-      this.part(TYRE, this.rubber, wheel, 0, 0, 0)
-      this.part(HUB, this.steel, wheel, 0, 0, 0, false)
-      this.spinners.push(wheel)
-      this.root.add(wheel)
-    }
-
-    // The travel lock the barrel rests in over the rear, its jaws either side of the tube.
-    this.part(LOCK_POST, this.steel, this.root, 0, 0.26, 1.3)
-    for (const side of [-1, 1]) this.part(LOCK_JAW, this.steel, this.root, side * 0.15, MORTAR_GUN_PIVOT[1], 1.3)
-
-    this.pad.name = 'pad'
-    this.part(PAD, this.steel, this.pad, 0, 0, 0)
-    this.part(JACK, this.steel, this.pad, 0, 0, 0, false)
-    this.root.add(this.pad)
-  }
-
-  /** One trail, hinged under the carriage, with a spade at its tip; the left one carries the lunette. */
-  private buildTrail(side: number): Trail {
-    const yaw = new Group()
-    yaw.name = side < 0 ? 'trail_L' : 'trail_R'
-    yaw.position.set(side * HINGE[0], HINGE[1], HINGE[2])
-    const pitch = new Group()
-    yaw.add(pitch)
-    this.part(TRAIL, this.paint, pitch, 0, 0, 0)
-    const tip = new Group()
-    tip.name = side < 0 ? 'tip_L' : 'tip_R'
-    tip.position.set(0, 0, -TRAIL_LENGTH)
-    pitch.add(tip)
-    const spade = new Group()
-    spade.position.set(0, -0.08, 0.08)
-    this.part(SPADE, this.steel, spade, 0, 0, 0)
-    tip.add(spade)
-    if (side < 0) this.part(LUNETTE, this.steel, tip, -side * 0.08, 0.02, -0.06)
-    this.root.add(yaw)
-    return { yaw, pitch, spade, side }
-  }
-
-  /** The upper carriage on its turntable, and the cradle, recuperators and recoiling barrel it lifts. */
-  private buildGun() {
-    this.mount.name = 'mount'
-    this.mount.position.set(...MORTAR_GUN_PIVOT)
-    this.root.add(this.mount)
-    this.part(TURNTABLE, this.steel, this.mount, 0, -0.69, 0)
-    this.part(UPPER, this.paint, this.mount, 0, -0.55, 0.1)
-    for (const side of [-1, 1]) this.part(CHEEK, this.paint, this.mount, side * 0.3, -0.22, 0)
-    // The power unit that lets an FH77 drive itself into position, on the left of the upper carriage.
-    this.part(APU, this.paint, this.mount, -0.62, -0.45, 0.25)
-    this.part(EXHAUST, this.steel, this.mount, -0.62, -0.15, 0.45, false)
-
-    this.elevation.name = 'gun'
-    this.mount.add(this.elevation)
-    this.part(CRADLE, this.paint, this.elevation, 0, 0, -0.35)
-    for (const y of [0.2, -0.2]) this.part(RECUPERATOR, this.steel, this.elevation, 0, y, -0.55)
-
-    this.elevation.add(this.recoiling)
-    this.part(TUBE, this.paint, this.recoiling, 0, 0, 0)
-    this.part(EXTRACTOR, this.paint, this.recoiling, 0, 0, -0.6 * MORTAR_BARREL_LENGTH)
-    this.part(BRAKE, this.steel, this.recoiling, 0, 0, -MORTAR_BARREL_LENGTH + 0.15)
-    this.part(BREECH, this.steel, this.recoiling, 0, 0, 0.25)
   }
 
   /**

@@ -1,13 +1,11 @@
 import { Material, Mesh, cylinderGeometry, type Node } from '@ragnarok/engine'
 import type { Arms, Turret } from '@/entities/units'
 import { assetUrl } from '@/assets'
-import { ANVIL_GUN_CONVERGE, ANVIL_POD_AT, ANVIL_POD_HALF, ANVIL_TORPEDO_PIVOTS, ANVIL_TURRET_LENGTH } from '@/sim/consts'
+import { ANVIL_GUN_CONVERGE, ANVIL_POD_AT, ANVIL_POD_HALF, ANVIL_TORPEDO_PIVOTS, ANVIL_TURRET_LENGTH, KIND_ANVIL } from '@/sim/consts'
 import { parsePlaneAsset, PlaneModel } from './plane'
 
 export const ANVIL_MODEL_URL = assetUrl('models/anvil.glb')
 
-/** Paint handed out by vehicle id: the Ion's greys, darker and warmer, and one in olive. */
-const PAINTS = [0x7d8086, 0x5c636b, 0x9a9890, 0x5f6650] as const
 /** Where the two engine nacelles glow at their backs, in the hull frame, and how wide the glow is, metres. */
 const EXHAUSTS: readonly (readonly [number, number, number])[] = [
   [-ANVIL_POD_AT[0], ANVIL_POD_AT[1], ANVIL_POD_AT[2] + ANVIL_POD_HALF[2] + 0.02],
@@ -44,7 +42,7 @@ export class AnvilModel extends PlaneModel {
 
   constructor(id: number) {
     // Its rack is its torpedo tubes. Its nose blasters are toed in, and its dome's barrels are its ring gun.
-    super(id, { asset, paints: PAINTS, bombPivot: ANVIL_TORPEDO_PIVOTS[0], converge: ANVIL_GUN_CONVERGE, ringLength: ANVIL_TURRET_LENGTH, blasters: true })
+    super(id, { asset, kind: KIND_ANVIL, bombPivot: ANVIL_TORPEDO_PIVOTS[0], converge: ANVIL_GUN_CONVERGE, ringLength: ANVIL_TURRET_LENGTH, blasters: true })
     const disc = cylinderGeometry(EXHAUST_RADIUS, EXHAUST_RADIUS, 0.02, 16)
     this.exhausts = EXHAUSTS.map((at) => {
       const exhaust = new Mesh(disc, this.glowMaterial)

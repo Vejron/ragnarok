@@ -4,57 +4,35 @@
 //! A round in the air says each frame where it is and where its light ends behind it
 //! ([`Streaks::add`], or [`Streaks::behind`] from the way it is going), and the frame draws a strip
 //! between the two that faces each eye: white-hot at the round, its colour cooling and its light
-//! falling away towards the tail, inside a soft sheath of the tail's colour five times as wide.
+//! falling away towards the tail, inside a soft sheath of the tail's colour five times as wide. What each kind of round's
+//! streak looks like is the hot ribbon of its tracer (`looks::tracers`), the browser's own.
 //! Nothing is kept between frames: the list is drawn once and emptied.
 //!
 //! They are drawn in the eyes' pass after the particles, their light added to what is behind them,
 //! hidden by what is in front and writing no depth (`streak_vs` and `streak_fs` in `world.wgsl`).
 
+use looks::tracers::{LEAST_PIXELS, Ribbon};
+
 /// The streaks a frame draws at most: more are left out.
 pub const CAPACITY: usize = 1024;
 
 /// A streak as the GPU reads it (`Streak` in `world.wgsl`), four rows of four floats: the round's
-/// end, metres about the frame's origin, and the core's width there, metres; the tail's end and the
-/// least width the core is drawn, pixels; the colour at the round, linear, and how many times
-/// brighter than paint it is; the colour at the tail, and how much of the streak's light is left.
+/// end, metres about the frame's origin, and the core's width there up close, metres; the tail's end
+/// and the least width the core is drawn, pixels; the light at the round, linear and as bright as
+/// its glow, and the most the core is drawn wide however far off, metres; the light at the tail,
+/// and how much of the streak's light is left.
 pub type Record = [[f32; 4]; 4];
 
-/// What a kind of round's streak looks like.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Look {
-    /// Its colour at the round and at its tail, 0xRRGGBB as painted.
-    pub colour: u32,
-    pub colour_end: u32,
-    /// How many times brighter than paint its core is.
-    pub glow: f32,
-    /// How wide its core is at the round, metres.
-    pub width: f32,
-    /// The least its core is drawn wide however far off it is, pixels.
-    pub least: f32,
-    /// How far behind the round its light reaches, metres: what the round covers while the
-    /// browser's ribbon lasts.
-    pub length: f32,
-}
-
-impl Look {
-    /// A gun's round: a rifle's, a machine gun's, a 20 or 25 mm cannon's.
-    pub const BULLET: Look = Look { colour: 0xfff6d0, colour_end: 0xff8a20, glow: 7.0, width: 0.05, least: 2.0, length: 28.0 };
-    /// A 40 mm round, and a Titan's.
-    pub const CANNON: Look = Look { colour: 0xffe0a0, colour_end: 0xff5a10, glow: 5.0, width: 0.05, least: 4.0, length: 22.0 };
-    /// A tank's shell, and a mortar's bomb.
-    pub const SHELL: Look = Look { colour: 0xffd890, colour_end: 0xff4a10, glow: 4.0, width: 0.12, least: 6.0, length: 39.0 };
-    /// A rocket's motor, and a torpedo's.
-    pub const ROCKET: Look = Look { colour: 0xfff4c8, colour_end: 0xff5a10, glow: 6.0, width: 0.3, least: 4.0, length: 30.0 };
-    /// An Ion's bolt.
-    pub const BOLT: Look = Look { colour: 0xd8ffd0, colour_end: 0x3cff50, glow: 9.0, width: 0.12, least: 5.0, length: 17.0 };
-}
+/// The widest a core with no true width of its own is drawn, metres: one is never narrowed, so
+/// nothing caps it.
+const UNCAPPED: f32 = 1.0e6;
 
 /// A streak in the world.
 struct Streak {
     /// Where the round is and where its light ends, metres.
     head: [f64; 3],
     tail: [f64; 3],
-    look: Look,
+    hot: Ribbon,
     /// How much of its light is left, 0 to 1.
     left: f32,
 }
@@ -71,19 +49,21 @@ fn linear(colour: u32) -> [f32; 3] {
 }
 
 impl Streaks {
-    /// A streak from `head` to `tail`, metres in the world, with `left` of its light, 0 to 1.
-    pub fn add(&mut self, head: [f64; 3], tail: [f64; 3], look: &Look, left: f32) {
+    /// A streak from `head` to `tail`, metres in the world, drawn as the `hot` ribbon of a round's
+    /// tracer, with `left` of its light, 0 to 1.
+    pub fn add(&mut self, head: [f64; 3], tail: [f64; 3], hot: &Ribbon, left: f32) {
         if self.list.len() < CAPACITY {
-            self.list.push(Streak { head, tail, look: *look, left });
+            self.list.push(Streak { head, tail, hot: *hot, left });
         }
     }
 
-    /// The streak behind a round at `head` going along `heading` (a unit vector) that has flown
-    /// `flown` metres: as long as its look says, and no longer than the round has come.
-    pub fn behind(&mut self, head: [f64; 3], heading: [f32; 3], flown: f32, look: &Look) {
-        let length = look.length.min(flown);
+    /// The streak behind a round at `head` going along `heading` (a unit vector) at `speed`, m/s,
+    /// that has flown `flown` metres: as far back as it came in the ribbon's life, where the
+    /// browser's ribbon has faded, and no further than it has come.
+    pub fn behind(&mut self, head: [f64; 3], heading: [f32; 3], speed: f32, flown: f32, hot: &Ribbon) {
+        let length = (hot.life * speed).min(flown);
         if length > 0.0 {
-            self.add(head, std::array::from_fn(|k| head[k] - f64::from(heading[k] * length)), look, 1.0);
+            self.add(head, std::array::from_fn(|k| head[k] - f64::from(heading[k] * length)), hot, 1.0);
         }
     }
 
@@ -98,9 +78,12 @@ impl Streaks {
         out.clear();
         for streak in self.list.drain(..) {
             let about = |at: [f64; 3], w: f32| [(at[0] - origin[0]) as f32, (at[1] - origin[1]) as f32, (at[2] - origin[2]) as f32, w];
-            let [r, g, b] = linear(streak.look.colour);
-            let [er, eg, eb] = linear(streak.look.colour_end);
-            out.push([about(streak.head, streak.look.width), about(streak.tail, streak.look.least), [r, g, b, streak.look.glow], [er, eg, eb, streak.left]]);
+            let hot = &streak.hot;
+            let [r, g, b] = linear(hot.colour).map(|c| c * hot.glow);
+            let [er, eg, eb] = linear(hot.colour_end).map(|c| c * hot.glow);
+            let widest = if hot.true_width.is_some() { hot.width } else { UNCAPPED };
+            let least = hot.least.unwrap_or(LEAST_PIXELS.quest);
+            out.push([about(streak.head, hot.near()), about(streak.tail, least), [r, g, b, widest], [er, eg, eb, streak.left]]);
         }
     }
 }
@@ -108,33 +91,58 @@ impl Streaks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use looks::tracers::{BULLET, SHEATH_GLOW, SHEATH_WIDTH, SHELL};
 
     #[test]
-    fn a_streak_reaches_back_from_its_round_no_further_than_the_round_has_flown() {
+    fn a_streak_reaches_back_as_far_as_its_round_flies_in_the_ribbons_life_and_no_further_than_it_has_come() {
+        let hot = BULLET.hot().unwrap();
         let mut streaks = Streaks::default();
-        streaks.behind([10.0, 2.0, -50.0], [0.0, 0.0, -1.0], 100.0, &Look::BULLET);
-        streaks.behind([10.0, 2.0, -5.0], [0.0, 0.0, -1.0], 5.0, &Look::BULLET);
-        streaks.behind([10.0, 2.0, 0.0], [0.0, 0.0, -1.0], 0.0, &Look::BULLET);
+        streaks.behind([10.0, 2.0, -50.0], [0.0, 0.0, -1.0], 280.0, 100.0, hot);
+        streaks.behind([10.0, 2.0, -5.0], [0.0, 0.0, -1.0], 280.0, 5.0, hot);
+        streaks.behind([10.0, 2.0, 0.0], [0.0, 0.0, -1.0], 280.0, 0.0, hot);
         assert_eq!(streaks.count(), 2, "a round that has not left its gun draws nothing");
         let mut out = Vec::new();
         streaks.written([10.0, 0.0, 0.0], &mut out);
-        assert_eq!(out[0][0], [0.0, 2.0, -50.0, Look::BULLET.width], "the round, about the origin");
-        assert!((out[0][1][2] - (-50.0 + Look::BULLET.length)).abs() < 1e-4, "its whole length behind it: {:?}", out[0][1]);
+        assert_eq!(out[0][0], [0.0, 2.0, -50.0, hot.width], "the round, about the origin, as wide as a bullet's ribbon");
+        assert!((out[0][1][2] - (-50.0 + 280.0 * hot.life)).abs() < 1e-4, "a tenth of a second's flight behind it: {:?}", out[0][1]);
         assert!(out[1][1][2].abs() < 1e-4, "the second ends at its muzzle: {:?}", out[1][1]);
+        assert_eq!(out[0][1][3], LEAST_PIXELS.quest, "a bullet's has no least of its own, and the Quest keeps it visible");
+    }
+
+    #[test]
+    fn a_shells_streak_is_its_true_width_up_close_and_no_wider_than_its_ribbon_far_off() {
+        let hot = SHELL.hot().unwrap();
+        let mut streaks = Streaks::default();
+        streaks.add([0.0; 3], [0.0, 0.0, 1.0], hot, 1.0);
+        let mut out = Vec::new();
+        streaks.written([0.0; 3], &mut out);
+        assert_eq!([out[0][0][3], out[0][1][3], out[0][2][3]], [0.12, 6.0, 0.55]);
     }
 
     #[test]
     fn a_frames_streaks_are_drawn_once_and_no_more_than_fit() {
+        let hot = SHELL.hot().unwrap();
         let mut streaks = Streaks::default();
         for i in 0..CAPACITY + 10 {
-            streaks.add([i as f64, 0.0, 0.0], [i as f64, 0.0, 1.0], &Look::SHELL, 1.0);
+            streaks.add([i as f64, 0.0, 0.0], [i as f64, 0.0, 1.0], hot, 1.0);
         }
         let mut out = Vec::new();
         streaks.written([0.0; 3], &mut out);
         assert_eq!(out.len(), CAPACITY);
-        assert_eq!(out[0][2][3], Look::SHELL.glow);
+        assert!((out[0][2][0] - linear(hot.colour)[0] * hot.glow).abs() < 1e-5, "as bright as its glow: {:?}", out[0]);
         assert!(out[0][2][0] > out[0][3][0] - 1e-6 && out[0][2][2] > out[0][3][2], "it cools from yellow to orange: {:?}", out[0]);
         streaks.written([0.0; 3], &mut out);
         assert!(out.is_empty(), "the next frame starts with none");
+    }
+
+    #[test]
+    fn the_shaders_sheath_is_the_browsers() {
+        let shader = include_str!("shaders/world.wgsl");
+        let value = |name: &str| -> f32 {
+            let line = shader.lines().find(|line| line.starts_with(&format!("const {name} = "))).unwrap_or_else(|| panic!("{name} in world.wgsl"));
+            line.trim_start_matches(&format!("const {name} = ")).trim_end_matches(';').parse().unwrap()
+        };
+        assert_eq!(value("SHEATH_WIDTH"), SHEATH_WIDTH);
+        assert_eq!(value("SHEATH_GLOW"), SHEATH_GLOW);
     }
 }

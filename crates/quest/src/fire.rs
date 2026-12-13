@@ -1,25 +1,23 @@
 //! Gunfire as it is seen: each round in flight a streak of light, a flash where it leaves, sparks
 //! and dust where it strikes, rockets, shells and grenades on their way, and the fire, earth and
-//! smoke of what bursts. `client_core::rounds` says where the hand guns' rounds are,
-//! `client_core::mounted` where the vehicles' guns' are and `client_core::others` where the rest
+//! smoke of what bursts. `client_core::rounds` (held in the client's `entities`) says where the hand guns' rounds are,
+//! `client_core::mounted` where the vehicles' guns' are and where they stop, and `client_core::others` where the rest
 //! is; a round's light is a streak (`vkengine::streaks`), what is solid (a grenade) is drawn as a
 //! body, and everything else is particles (`vkengine::effects`).
 
 use anyhow::Result;
 use client_core::mounted::Mounted;
 use client_core::others::InFlight;
-use client_core::rounds::Rounds;
-use shared::consts::{AP_BLAST_RADIUS, BOMB_RADIUS, CANNON_RADIUS, EXPLOSION_RADIUS, ROCKET_BLAST_RADIUS, WRECK_BLAST_RADIUS};
-use shared::items::{DRONE_BLAST_RADIUS, GRENADE_BLAST_RADIUS, LOITER_BLAST_RADIUS};
+use client_core::rounds::{Leaving, Rounds};
 use shared::protocol::*;
-use shared::vehicles::{missile::MISSILE_BLAST_RADIUS, mortar::MORTAR_RADIUS, ship_gun::BALL_BLAST_RADIUS, titan::TITAN_ROUND_RADIUS};
 use crate::sound::Launch;
 use std::collections::{HashMap, HashSet};
 use vkengine::arena::Vertex;
 use vkengine::effects::{self, Blast};
 use vkengine::engine::{Body, Finish, Engine, MeshData, ShapeId};
 use vkengine::particles::{Particle, Pool, Shape};
-use vkengine::streaks::{Look, Streaks};
+use looks::tracers::{self, tracer_of};
+use vkengine::streaks::Streaks;
 
 /// How far the point of light a shell just fired is drawn as reaches from its middle, metres.
 const SPARK: f32 = 0.05;
@@ -37,33 +35,6 @@ const MOST_WAITING: usize = 64;
 /// The hits of vehicles' guns waiting for the picture to reach them at most.
 const MOST_HITS: usize = 256;
 const MOST_PANES: usize = 128;
-/// How close to the listener's head someone else's round passes to be heard going by, metres
-/// (the browser's `CRACK_DISTANCE`).
-const CRACK_DISTANCE: f64 = 6.0;
-
-/// How far the blast of what went off harms, metres, as the browser's `BLAST_OF` has it, and how
-/// much of each layer it has; nothing
-/// for what does not burst (a round striking, a crash).
-fn blast(weapon: u8) -> Option<(f32, Blast)> {
-    Some(match weapon {
-        WEAPON_ROCKET => (ROCKET_BLAST_RADIUS, Blast::ROCKET),
-        WEAPON_GRENADE => (GRENADE_BLAST_RADIUS, Blast::GRENADE),
-        WEAPON_SHELL => (EXPLOSION_RADIUS, Blast::SHELL),
-        WEAPON_AP => (AP_BLAST_RADIUS, Blast::CANNON),
-        WEAPON_MORTAR => (MORTAR_RADIUS, Blast::SHELL),
-        WEAPON_ROTARY => (TITAN_ROUND_RADIUS, Blast::CANNON),
-        WEAPON_BALL => (BALL_BLAST_RADIUS, Blast::SHELL),
-        WEAPON_WRECK => (WRECK_BLAST_RADIUS, Blast::WRECK),
-        WEAPON_DRONE => (DRONE_BLAST_RADIUS, Blast::GRENADE),
-        WEAPON_LOITER => (LOITER_BLAST_RADIUS, Blast::ROCKET),
-        WEAPON_MISSILE => (MISSILE_BLAST_RADIUS, Blast::ROCKET),
-        WEAPON_AUTOCANNON => (CANNON_RADIUS, Blast::CANNON),
-        // A turret torn off its ring goes off as a cannon's shell does.
-        WEAPON_TURRET => (CANNON_RADIUS, Blast::CANNON),
-        WEAPON_BOMB | WEAPON_EGG => (BOMB_RADIUS, Blast::BOMB),
-        _ => return None,
-    })
-}
 
 /// The panes rounds went through (each the tick it is seen on, where, metres, and who fired) that
 /// the picture has reached at server tick `tick`, moved to `ended`, each from where its shooter's gun
@@ -110,36 +81,22 @@ fn launched(projectile: u8) -> Option<Launch> {
     }
 }
 
-/// Where a round that went from `from` to `to` passed nearest `ear`, if within `CRACK_DISTANCE`
-/// (the browser's `passing`).
-fn passing(from: [f64; 3], to: [f64; 3], ear: [f64; 3]) -> Option<[f64; 3]> {
-    let d: [f64; 3] = std::array::from_fn(|k| to[k] - from[k]);
-    let length = d.iter().map(|c| c * c).sum::<f64>();
-    let along = if length > 0.0 { ((0..3).map(|k| (ear[k] - from[k]) * d[k]).sum::<f64>() / length).clamp(0.0, 1.0) } else { 0.0 };
-    let nearest: [f64; 3] = std::array::from_fn(|k| from[k] + d[k] * along);
-    ((0..3).map(|k| (nearest[k] - ear[k]).powi(2)).sum::<f64>().sqrt() < CRACK_DISTANCE).then_some(nearest)
-}
-
 /// What a shot in flight is drawn as.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Seen {
-    /// A streak of light behind it, and the smoke it leaves if it leaves any: a tank's shell's
-    /// thick (`true`), an autocannon's thin.
-    Streak(Look, Option<bool>),
+    /// Its tracer's streak of light alone, and a point of light while it has no heading.
+    Streak,
     /// A ball of iron reaching this far, metres.
     Ball(f32),
     /// A light reaching this far, metres.
     Light(f32),
 }
 
-/// How a `PROJECTILE_*` in flight is seen; nothing for those of the games (a golf ball, a disc)
-/// and for a gun round, which `Rounds` flies.
+/// How a `PROJECTILE_*` in flight is seen, its tracer (`looks::tracers`) behind it; nothing for
+/// those of the games (a golf ball, a disc) and for a gun round, which `Rounds` flies.
 fn seen(projectile: u8) -> Option<Seen> {
     Some(match projectile {
-        // A rocket's smoke is its motor's (`effects::trail`).
-        PROJECTILE_ROCKET | PROJECTILE_TORPEDO => Seen::Streak(Look::ROCKET, None),
-        PROJECTILE_SHELL | PROJECTILE_HE | PROJECTILE_MORTAR | PROJECTILE_AMV_BOMB => Seen::Streak(Look::SHELL, Some(true)),
-        PROJECTILE_CANNON | PROJECTILE_CANNON_AP | PROJECTILE_ROTARY => Seen::Streak(Look::CANNON, Some(false)),
+        PROJECTILE_ROCKET | PROJECTILE_TORPEDO | PROJECTILE_SHELL | PROJECTILE_HE | PROJECTILE_MORTAR | PROJECTILE_AMV_BOMB | PROJECTILE_CANNON | PROJECTILE_CANNON_AP | PROJECTILE_ROTARY => Seen::Streak,
         PROJECTILE_GRENADE | PROJECTILE_SMOKE => Seen::Ball(GRENADE),
         PROJECTILE_BOMB | PROJECTILE_EGG | PROJECTILE_BALL => Seen::Ball(BOMB),
         PROJECTILE_FLARE => Seen::Light(BOMB),
@@ -192,15 +149,15 @@ pub struct Fire {
     iron: ShapeId,
     /// A ball of red light, for a mark.
     red: ShapeId,
-    rounds: Rounds,
-    /// The rounds of vehicles' guns in the air: the caller fires each one its gun counts.
+    /// The rounds of vehicles' guns in the air: the caller fires each one its gun counts, its arc
+    /// cast against the client's physics as it leaves.
     pub mounted: Mounted,
     /// The hits of vehicles' guns the picture has not reached yet: the tick each is seen on,
     /// where, metres, the vehicle whose gun it was, and whether it sparks there (a machine gun's
     /// round; an autocannon's bursts, which is a blast of its own).
     hits: Vec<(u32, [f64; 3], u32, bool)>,
-    /// Where each shell in flight was in the frame before, metres, how far it has flown since it
-    /// was first seen, metres, and the smoke it has yet to leave, by its entity.
+    /// Where each shot in flight was in the frame before, metres, how far it has flown since it
+    /// was first seen, metres, and the smoke of its wake it has yet to leave, by its entity.
     behind: HashMap<u32, ([f64; 3], f32, f32)>,
     /// The blasts the picture has not reached yet: the tick each is seen on, where it is, metres,
     /// how far it harms, metres, how much of each layer it has, and the `WEAPON_*` it was.
@@ -217,14 +174,14 @@ pub struct Fire {
     /// The panes rounds have flown through that the picture has not reached yet: the tick each is
     /// seen on, where, metres, and who fired.
     panes: Vec<(u32, [f64; 3], u32)>,
+    /// The ends of rounds this client never flew (its spawn was lost, or it had already run out of
+    /// range) that the picture has not reached yet: the tick each is seen on, and where, metres.
+    loose: Vec<(u32, [f64; 3])>,
     /// What is heard of the server's shots that the picture has not reached yet (a glance off
     /// armour, a crash), each with the tick it is seen on.
     told: Vec<(u32, Heard)>,
     /// The shots in flight seen so far, so that one new in the air is heard leaving.
     launched: HashSet<u32>,
-    /// Where each round in the air was in the frame before, or nothing once it has been heard
-    /// going by, by its round.
-    passing: HashMap<u32, Option<[f64; 3]>>,
     /// Where the listener's head is, metres, and who they are, as the caller last said: someone
     /// else's round going by close is heard.
     pub ear: Option<([f64; 3], Option<u32>)>,
@@ -250,7 +207,7 @@ pub struct Ended {
 
 impl Fire {
     pub fn new(engine: &mut Engine) -> Result<Self> {
-        Ok(Self { light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, rounds: Rounds::default(), mounted: Mounted::default(), hits: Vec::new(), behind: HashMap::new(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), told: Vec::new(), launched: HashSet::new(), passing: HashMap::new(), ear: None, ended: Vec::new() })
+        Ok(Self { light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, mounted: Mounted::default(), hits: Vec::new(), behind: HashMap::new(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), loose: Vec::new(), told: Vec::new(), launched: HashSet::new(), ear: None, ended: Vec::new() })
     }
 
     /// A mark of light at `position`, reaching `size` metres from its middle: yellow, or red.
@@ -258,15 +215,10 @@ impl Fire {
         Body { shape: if red { self.red } else { self.light }, position, orientation: UPRIGHT, scale: size, glow: if red { 1.0 } else { GLOW }, finish: Finish::PLAIN }
     }
 
-    /// A round has left a gun.
-    pub fn fired(&mut self, spawn: &BulletSpawn) {
-        self.rounds.fired(spawn);
-    }
-
-    /// Something went off, told by the snapshot of server tick `tick`.
+    /// Something went off, told by the snapshot of server tick `tick`. The ends of the rounds the
+    /// client flies are not told here (`Rounds::hear` keeps them); one told is a round it never flew.
     pub fn shot(&mut self, tick: u32, shot: &ShotEvent) {
-        self.rounds.shot(shot);
-        if let Some((radius, profile)) = blast(shot.weapon)
+        if let Some(looks::blasts::WeaponBlast { radius, blast: profile, .. }) = looks::blasts::blast_of(shot.weapon)
             && self.waiting.len() < MOST_WAITING
         {
             self.waiting.push((tick, [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0), radius, profile, shot.weapon));
@@ -278,6 +230,9 @@ impl Fire {
         }
         if shot.weapon == WEAPON_GLASS && self.panes.len() < MOST_PANES {
             self.panes.push((tick, at, shot.shooter));
+        }
+        if shot.weapon == WEAPON_BULLET && self.loose.len() < MOST_PANES {
+            self.loose.push((tick, at));
         }
         let heard = match shot.weapon {
             WEAPON_RICOCHET => Some(Heard::Ricochet { at }),
@@ -304,16 +259,17 @@ impl Fire {
     }
 
     /// What is seen at server tick `tick`, `seconds` after the frame before: adds to `streaks` the
-    /// light behind every round and shell in the air, to `bodies` the shots `flying` that are
-    /// solid, and to `particles` the flash of each round that
+    /// light behind every round of `rounds` and shell in the air, to `bodies` the shots `flying` that
+    /// are solid, and to `particles` the flash of each round that
     /// has left (at its shooter's muzzle in `self.muzzles`, if they were drawn), the blasts the
     /// picture has reached and the smoke behind each rocket. Where rounds ended, and the windows
     /// they went through, are left in `self.ended`. What of it makes a sound is added to
-    /// `self.heard`. A blast's dust is of the ground `surface` says is under it (`SURFACE_*`, at
-    /// x and z), and a vehicle's gun's round is gone once `met` says it met the world between two
-    /// points, metres. Returns how many rounds are in the air.
+    /// `self.heard`, someone else's round going by `self.ear` close among it. A blast's dust is of the ground `surface` says is under it (`SURFACE_*`, at
+    /// x and z). A vehicle's gun's round sparks where it stops on something, as it gets there, and
+    /// where the server says one hit, unless `watery` says that is in water, metres. Returns how
+    /// many rounds are in the air.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, tick: f64, seconds: f32, flying: &[InFlight], bodies: &mut Vec<Body>, streaks: &mut Streaks, particles: &mut Pool, surface: impl Fn(f64, f64) -> Option<u8>, met: impl Fn([f64; 3], [f64; 3]) -> bool) -> usize {
+    pub fn draw(&mut self, tick: f64, seconds: f32, rounds: &mut Rounds, flying: &[InFlight], bodies: &mut Vec<Body>, streaks: &mut Streaks, particles: &mut Pool, surface: impl Fn(f64, f64) -> Option<u8>, watery: impl Fn([f64; 3]) -> bool) -> usize {
         self.waiting.retain(|&(seen_on, at, radius, profile, weapon)| {
             if f64::from(seen_on) > tick {
                 return true;
@@ -334,59 +290,66 @@ impl Fire {
             self.heard.push(heard);
             false
         });
-        // A vehicle's gun's round that hit is gone, and a machine gun's sparks where it did.
+        // A vehicle's gun's round that hit stops there, and a machine gun's or a blaster's sparks
+        // there unless it went into water: as it arrives, if it is still on its way, and now if not.
+        // It is heard when the server says, as the browser hears it.
         self.hits.retain(|&(seen_on, at, vehicle, sparks)| {
             if f64::from(seen_on) > tick {
                 return true;
             }
-            self.mounted.struck(vehicle, at);
+            let sparks = sparks && !watery(at);
+            if !self.mounted.struck(vehicle, at, sparks) && sparks {
+                effects::strike(particles, at);
+            }
             if sparks {
                 self.heard.push(Heard::Strike { at, soft: false });
-                effects::strike(particles, at);
             }
             false
         });
-        let mounted = self.mounted.fly(seconds, met);
-        for round in &mounted {
-            streaks.behind(round.position, round.heading, round.flown, if round.bolt { &Look::BOLT } else { &Look::BULLET });
-        }
-        let (mut left, mut struck) = (Vec::new(), Vec::new());
-        let muzzles = std::mem::take(&mut self.muzzles);
-        through_glass(&mut self.panes, tick, &muzzles, &mut self.ended);
-        let in_air = self.rounds.fly(
-            tick,
-            |shooter, from, heading, item| {
-                let muzzle = muzzles.get(&shooter).copied();
-                left.push((muzzle.unwrap_or(from), heading, item));
-                muzzle
-            },
-            |at, shooter, item| struck.push((at, shooter, item)),
-        );
-        // A round that stopped on a pane stopped just in front of it, so its glass flies in, away
-        // from there, as the browser has it.
-        self.ended.extend(struck.into_iter().map(|(at, shooter, item)| Ended { at, from: Some(at), through: false, fired: Some((shooter, item)) }));
-        for (from, heading, item) in left {
-            self.heard.push(Heard::Shot { at: from, item });
-            effects::muzzle(particles, from, heading);
-        }
-        self.passing.retain(|id, _| in_air.iter().any(|round| round.id == *id));
-        if let Some((ear, own)) = self.ear {
-            for round in in_air.iter().filter(|round| Some(round.shooter) != own) {
-                let last = self.passing.entry(round.id).or_insert(Some(round.position));
-                if let Some(from) = *last {
-                    match passing(from, round.position, ear) {
-                        Some(at) => {
-                            self.heard.push(Heard::Crack { at });
-                            *last = None;
-                        }
-                        None => *last = Some(round.position),
-                    }
-                }
+        let (mounted, stopped) = self.mounted.fly(seconds);
+        for round in mounted {
+            let tracer = if round.bolt { &tracers::BOLT } else { &tracers::BULLET };
+            if let Some(hot) = tracer.hot() {
+                streaks.behind(round.position, round.heading, round.speed, round.flown, hot);
             }
         }
-        for round in &in_air {
-            streaks.behind(round.position, round.heading, round.flown, &Look::BULLET);
+        // Where one stopped on something it sparks, unheard: what is heard is the server's word of it.
+        for round in stopped.iter().filter(|round| round.sparks) {
+            effects::strike(particles, round.position);
         }
+        let mounted = mounted.len();
+        let muzzles = std::mem::take(&mut self.muzzles);
+        through_glass(&mut self.panes, tick, &muzzles, &mut self.ended);
+        // The ends of rounds never flown strike where the server says, with nothing drawn on the way.
+        self.loose.retain(|&(seen_on, at)| {
+            if f64::from(seen_on) > tick {
+                return true;
+            }
+            self.ended.push(Ended { at, from: None, through: false, fired: None });
+            false
+        });
+        // Each round reached leaves from where its shooter's gun is drawn, if they are, and is heard there.
+        for k in 0..rounds.leaving(tick).len() {
+            let Leaving { id, shooter, item, from, heading } = rounds.last_leaving()[k];
+            let muzzle = muzzles.get(&shooter).copied();
+            if let Some(muzzle) = muzzle {
+                rounds.drawn_from(id, muzzle);
+            }
+            let at = muzzle.unwrap_or(from);
+            self.heard.push(Heard::Shot { at, item });
+            effects::muzzle(particles, at, heading, looks::muzzles::small_arms_of(item));
+        }
+        let flown = rounds.fly(tick, self.ear);
+        // A round that stopped on a pane stopped just in front of it, so its glass flies in, away
+        // from there, as the browser has it.
+        self.ended.extend(flown.struck.iter().map(|round| Ended { at: round.at, from: Some(round.at), through: false, fired: Some((round.shooter, round.item)) }));
+        self.heard.extend(flown.cracks.iter().map(|&at| Heard::Crack { at }));
+        if let Some(hot) = tracers::BULLET.hot() {
+            for round in &flown.flying {
+                streaks.behind(round.position, round.heading, round.speed, round.flown, hot);
+            }
+        }
+        let in_air = flown.flying.len();
         self.behind.retain(|id, _| flying.iter().any(|shot| shot.id == *id));
         self.owed.retain(|id, _| flying.iter().any(|shot| shot.id == *id));
         self.launched.retain(|id| flying.iter().any(|shot| shot.id == *id));
@@ -396,33 +359,41 @@ impl Fire {
             {
                 self.heard.push(Heard::Launch { at: shot.position, what });
             }
-            match (seen(shot.kind), shot.heading) {
-                (Some(Seen::Streak(look, smoke)), Some(heading)) => {
-                    // Its light reaches back no further than it has come since it was first seen.
-                    let (last, flown, owed) = self.behind.entry(shot.id).or_insert((shot.position, 0.0, 0.0));
-                    *flown += (0..3).map(|k| (shot.position[k] - last[k]).powi(2)).sum::<f64>().sqrt() as f32;
-                    streaks.behind(shot.position, heading, *flown, &look);
-                    if let Some(thick) = smoke {
-                        effects::shell_smoke(particles, *last, shot.position, thick, owed);
-                    }
-                    *last = shot.position;
+            let Some(body) = seen(shot.kind) else { continue };
+            // What it leaves behind it in the air, the browser's tracer: its streak of light, and
+            // its smoke's puffs, a rocket's left by its motor (`effects::trail`).
+            let tracer = tracer_of(shot.kind);
+            if let Some(heading) = shot.heading {
+                // Its light reaches back no further than it has come since it was first seen.
+                let (last, flown, owed) = self.behind.entry(shot.id).or_insert((shot.position, 0.0, 0.0));
+                *flown += (0..3).map(|k| (shot.position[k] - last[k]).powi(2)).sum::<f64>().sqrt() as f32;
+                if let Some(hot) = tracer.hot() {
+                    streaks.behind(shot.position, heading, shot.speed, *flown, hot);
                 }
+                if let Some(smoke) = tracer.smoke().filter(|_| shot.kind != PROJECTILE_ROCKET) {
+                    effects::wake(particles, *last, shot.position, smoke, owed);
+                }
+                *last = shot.position;
+            }
+            match (body, shot.heading) {
+                (Seen::Streak, Some(_)) => {}
                 // One just fired has no heading yet: a point of light where it is.
-                (Some(Seen::Streak(..)), None) => bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale: SPARK, glow: GLOW, finish: Finish::PLAIN }),
-                (Some(Seen::Ball(scale)), _) => bodies.push(Body { shape: self.iron, position: shot.position, orientation: UPRIGHT, scale, glow: 0.0, finish: Finish::PLAIN }),
-                (Some(Seen::Light(scale)), _) => {
+                (Seen::Streak, None) => bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale: SPARK, glow: GLOW, finish: Finish::PLAIN }),
+                (Seen::Ball(scale), _) => bodies.push(Body { shape: self.iron, position: shot.position, orientation: UPRIGHT, scale, glow: 0.0, finish: Finish::PLAIN }),
+                (Seen::Light(scale), _) => {
                     bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale, glow: GLOW, finish: Finish::PLAIN });
                     // A flare's glare, born again each frame and gone two frames on, so it is as
                     // bright at any frame rate.
                     particles.spawn(&Particle { position: shot.position, life: seconds.max(1.0 / 240.0) * 2.0, size: [3.0, 3.0], colour: 0xffe2b0, colour_end: 0xffe2b0, glow: 1.5, added: true, shape: Shape::Glare, ..Particle::PLAIN });
                 }
-                (None, _) => {}
             }
-            if shot.kind == PROJECTILE_ROCKET {
-                effects::trail(particles, shot.position, seconds, self.owed.entry(shot.id).or_default());
+            if shot.kind == PROJECTILE_ROCKET
+                && let Some(smoke) = tracer.smoke()
+            {
+                effects::trail(particles, shot.position, seconds, smoke, self.owed.entry(shot.id).or_default());
             }
         }
-        in_air.len() + mounted.len()
+        in_air + mounted
     }
 }
 
@@ -451,26 +422,21 @@ mod tests {
     #[test]
     fn what_bursts_has_a_blast_and_what_only_strikes_has_none() {
         for weapon in [WEAPON_ROCKET, WEAPON_GRENADE, WEAPON_SHELL, WEAPON_MORTAR, WEAPON_WRECK, WEAPON_BOMB] {
-            assert!(blast(weapon).is_some_and(|(radius, _)| radius > 1.0), "weapon {weapon}");
+            assert!(looks::blasts::blast_of(weapon).is_some_and(|blast| blast.radius > 1.0), "weapon {weapon}");
         }
         for weapon in [WEAPON_BULLET, WEAPON_RIFLE, WEAPON_CRASH, WEAPON_ROADKILL] {
-            assert_eq!(blast(weapon), None, "weapon {weapon}");
+            assert_eq!(looks::blasts::blast_of(weapon), None, "weapon {weapon}");
         }
         assert_eq!(seen(PROJECTILE_BULLET), None, "a gun round is flown from where it left, not as a shot the server flies");
         assert!(matches!(seen(PROJECTILE_GRENADE), Some(Seen::Ball(_))));
-        assert_eq!(seen(PROJECTILE_ROCKET), Some(Seen::Streak(Look::ROCKET, None)), "a rocket's smoke is its motor's");
-        assert_eq!(seen(PROJECTILE_SHELL), Some(Seen::Streak(Look::SHELL, Some(true))));
-        assert_eq!(seen(PROJECTILE_MORTAR), Some(Seen::Streak(Look::SHELL, Some(true))), "a mortar's bomb glows as a shell does");
-        assert_eq!(seen(PROJECTILE_CANNON_AP), Some(Seen::Streak(Look::CANNON, Some(false))));
+        assert_eq!(seen(PROJECTILE_TORPEDO), Some(Seen::Streak), "a torpedo is its streak of light");
+        assert_eq!(seen(PROJECTILE_MORTAR), Some(Seen::Streak), "a mortar's bomb glows as a shell does");
+        assert!(matches!(seen(PROJECTILE_FLARE), Some(Seen::Light(_))), "a flare is a light, its streak and smoke behind it");
+        assert_eq!(seen(PROJECTILE_GOLF_BALL), None, "the games' balls and discs are not drawn");
     }
 
     #[test]
-    fn a_round_is_heard_going_by_where_it_passes_nearest_the_head_and_only_when_it_passes_close() {
-        let ear = [0.0, 1.6, 0.0];
-        let by = passing([-50.0, 1.6, 2.0], [50.0, 1.6, 2.0], ear).expect("it went by 2 m off");
-        assert!((by[0]).abs() < 1e-9 && (by[2] - 2.0).abs() < 1e-9, "nearest the head: {by:?}");
-        assert_eq!(passing([-50.0, 1.6, 10.0], [50.0, 1.6, 10.0], ear), None, "10 m off is not close");
-        assert_eq!(passing([-50.0, 1.6, 2.0], [-20.0, 1.6, 2.0], ear), None, "it has not reached the head yet");
+    fn what_is_launched_is_heard_leaving_and_a_guns_shell_is_not() {
         assert_eq!(launched(PROJECTILE_ROCKET), Some(Launch::Rocket));
         assert_eq!(launched(PROJECTILE_GRENADE), Some(Launch::Grenade));
         assert_eq!(launched(PROJECTILE_SHELL), None, "a gun's shell is heard as its gun's bang, not launched");

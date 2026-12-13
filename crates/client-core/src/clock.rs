@@ -1,6 +1,6 @@
 //! The server's tick as it arrives, and how far behind it to draw others (Quake 3 / Source style), and
-//! the round trip from pings. Mirrors `client/src/net/clock.ts`. Times are seconds on the client's own
-//! monotonic clock.
+//! the round trip from pings, for both clients: the browser's through `sim-wasm` (PARITY.md). Times
+//! are seconds on the client's own monotonic clock.
 
 use shared::consts::{SNAPSHOT_EVERY, TICK_RATE};
 use std::collections::VecDeque;
@@ -119,6 +119,58 @@ mod tests {
         clock.observe(5000, 1.0);
         clock.observe(10, 1.1);
         assert!((clock.tick_at(1.1) - 10.0).abs() < 0.01);
+    }
+
+    /// Seconds a snapshot interval takes at the nominal tick rate.
+    const INTERVAL: f64 = SNAPSHOT_EVERY as f64 / TICK_RATE as f64;
+
+    #[test]
+    fn jittery_arrivals_widen_the_delay() {
+        let mut clock = ServerClock::default();
+        let mut seed: u64 = 1;
+        let mut random = || {
+            seed = seed * 16807 % 2_147_483_647;
+            seed as f64 / 2_147_483_647.0
+        };
+        for tick in (0..600).step_by(SNAPSHOT_EVERY as usize) {
+            clock.observe(tick, f64::from(tick) / f64::from(TICK_RATE) + random() * 0.08);
+        }
+        assert!(clock.interp_delay() > f64::from(SNAPSHOT_EVERY) * 2.0 + 1.0, "{}", clock.interp_delay());
+    }
+
+    #[test]
+    fn a_server_ticking_slower_than_nominal_is_followed_not_waited_for() {
+        // A loaded server managing 50 of its 60 ticks a second.
+        let mut clock = ServerClock::default();
+        let interval = f64::from(SNAPSHOT_EVERY) / 50.0;
+        for (n, tick) in (0..60 * 40).step_by(SNAPSHOT_EVERY as usize).enumerate() {
+            clock.observe(tick, n as f64 * interval);
+        }
+        assert!(clock.interp_delay() <= f64::from(SNAPSHOT_EVERY) * 2.0 + 5.0, "{}", clock.interp_delay());
+    }
+
+    #[test]
+    fn the_least_delay_comes_back_after_the_client_stalls() {
+        let mut clock = ServerClock::default();
+        let mut tick = 0;
+        let mut seconds = 0.0;
+        while tick < 600 {
+            seconds = f64::from(tick) / f64::from(TICK_RATE);
+            clock.observe(tick, seconds);
+            tick += SNAPSHOT_EVERY;
+        }
+        // The client hangs for 400 ms, and the snapshots queued meanwhile are all handled at its end.
+        seconds += 0.4;
+        for _ in 0..12 {
+            clock.observe(tick, seconds);
+            tick += SNAPSHOT_EVERY;
+        }
+        for _ in 0..600 {
+            seconds += INTERVAL;
+            clock.observe(tick, seconds);
+            tick += SNAPSHOT_EVERY;
+        }
+        assert!(clock.interp_delay() < f64::from(SNAPSHOT_EVERY) * 2.0 + 1.0, "{}", clock.interp_delay());
     }
 
     #[test]

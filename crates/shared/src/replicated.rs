@@ -43,6 +43,10 @@ pub trait Component: Clone + PartialEq {
     const OWNER: bool;
     /// Its fields in wire order.
     const FIELDS: &'static [Field];
+    /// How many numbers each of its fields holds (`Numbers`), in wire order.
+    const COUNTS: &'static [usize];
+    /// Its fields' numbers, one after another in wire order, written to the start of `out`: how many.
+    fn numbers(&self, out: &mut [f64]) -> usize;
     /// How it goes on the wire: itself for a `set` component, its fields as `i32` for a `diff` one.
     type Wire: Clone + PartialEq + std::fmt::Debug;
     /// The whole value, for a receiver whose baseline does not have it.
@@ -58,6 +62,37 @@ pub trait Component: Clone + PartialEq {
 /// A component's field: its name, its Rust type, and its unit (`UNITS`), or `""` for a count, a set of
 /// bits or an id, which have none.
 pub type Field = (&'static str, &'static str, &'static str);
+
+/// A field's value as the plain numbers it holds, in wire order: one for an integer, one per element
+/// of an array, and each field of each struct in a list of them. What a client blends and turns into
+/// its own units (`UNITS`) without knowing the component.
+pub trait Numbers {
+    /// How many numbers it holds.
+    const COUNT: usize;
+    /// Writes them to the start of `out`.
+    fn numbers(&self, out: &mut [f64]);
+}
+
+macro_rules! numbers {
+    ($($t:ty),*) => { $( impl Numbers for $t { const COUNT: usize = 1; fn numbers(&self, out: &mut [f64]) { out[0] = f64::from(*self); } } )* };
+}
+numbers!(i8, i16, i32, u8, u16, u32);
+
+impl<T: Numbers, const N: usize> Numbers for [T; N] {
+    const COUNT: usize = N * T::COUNT;
+    fn numbers(&self, out: &mut [f64]) {
+        for (k, item) in self.iter().enumerate() {
+            item.numbers(&mut out[k * T::COUNT..]);
+        }
+    }
+}
+
+impl Numbers for ItemSlot {
+    const COUNT: usize = 3;
+    fn numbers(&self, out: &mut [f64]) {
+        out[..3].copy_from_slice(&[self.item, self.count, self.ammo].map(f64::from));
+    }
+}
 
 /// What a field's integer counts, and so how the client turns it into its own units and whether it
 /// blends two snapshots' values or takes the nearer one's:
@@ -80,6 +115,8 @@ pub struct Schema {
     pub diff: bool,
     pub owner: bool,
     pub fields: &'static [Field],
+    /// How many numbers each field holds (`Numbers`).
+    pub counts: &'static [usize],
 }
 
 fn next<'de, T: Deserialize<'de>, A: SeqAccess<'de>>(seq: &mut A) -> Result<T, A::Error> {
@@ -113,6 +150,15 @@ macro_rules! component {
             const DIFF: bool = true;
             const OWNER: bool = $owner;
             const FIELDS: &'static [Field] = &[$( (stringify!($f), stringify!($t), stringify!($($unit)?)) ),*];
+            const COUNTS: &'static [usize] = &[$( <$t as Numbers>::COUNT ),*];
+            fn numbers(&self, out: &mut [f64]) -> usize {
+                let mut at = 0;
+                $(
+                    self.$f.numbers(&mut out[at..]);
+                    at += <$t as Numbers>::COUNT;
+                )*
+                at
+            }
             type Wire = [i32; count!($($f)*)];
             fn full(&self) -> Self::Wire {
                 [$( self.$f as i32 ),*]
@@ -155,6 +201,15 @@ macro_rules! component {
             const DIFF: bool = false;
             const OWNER: bool = $owner;
             const FIELDS: &'static [Field] = &[$( (stringify!($f), stringify!($t), stringify!($($unit)?)) ),*];
+            const COUNTS: &'static [usize] = &[$( <$t as Numbers>::COUNT ),*];
+            fn numbers(&self, out: &mut [f64]) -> usize {
+                let mut at = 0;
+                $(
+                    self.$f.numbers(&mut out[at..]);
+                    at += <$t as Numbers>::COUNT;
+                )*
+                at
+            }
             type Wire = Self;
             fn full(&self) -> Self {
                 self.clone()
@@ -213,6 +268,15 @@ macro_rules! replicated {
             /// Bits of the components it has.
             pub fn mask(&self) -> u64 {
                 0 $( | if self.$field.is_some() { 1 << <$Name as Component>::ID } else { 0 } )*
+            }
+
+            /// Component `id`'s numbers (`Component::numbers`) written to the start of `out`: how
+            /// many, or `None` when it does not have that component.
+            pub fn numbers(&self, id: u8, out: &mut [f64]) -> Option<usize> {
+                match id {
+                    $( $id => self.$field.as_ref().map(|component| component.numbers(out)), )*
+                    _ => None,
+                }
             }
 
             /// What anyone but its owner is told of it: everything but the `[owner]` components.
@@ -313,7 +377,7 @@ macro_rules! replicated {
 
         /// Each component as the client decodes it.
         pub fn schema() -> Vec<Schema> {
-            vec![$( Schema { id: <$Name as Component>::ID, name: stringify!($field), ty: stringify!($Name), diff: <$Name as Component>::DIFF, owner: <$Name as Component>::OWNER, fields: <$Name as Component>::FIELDS } ),*]
+            vec![$( Schema { id: <$Name as Component>::ID, name: stringify!($field), ty: stringify!($Name), diff: <$Name as Component>::DIFF, owner: <$Name as Component>::OWNER, fields: <$Name as Component>::FIELDS, counts: <$Name as Component>::COUNTS } ),*]
         }
     };
 }

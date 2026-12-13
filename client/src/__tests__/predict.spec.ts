@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Predictor } from '@/sim/predict'
-import { SimMotor, type CharacterState, type Stepper, type Vec3 } from '@/sim/motor'
+import { SimMotor, type CharacterState, type Vec3 } from '@/sim/motor'
 import { heightIn, type TileGround } from '@/sim/terrain'
 import { f32 } from '@/sim/round'
 import { BUTTON_CROUCH, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RUN, PRONE_CENTRE, PRONE_SPEED, STANDING_Y, TANK_HALF_EXTENTS, TICK_DT, TICK_RATE, WALK_SPEED } from '@/sim/consts'
@@ -9,20 +9,18 @@ import { flatMotor, manifestBytes, tileBytes } from './worlds'
 
 // The soldier is stepped by the server's own physics (`crates/sim`, built to WASM), on a flat floor
 // unless a test builds a world of its own.
-let floor: SimMotor
-let flat: Stepper
+let flat: SimMotor
 beforeAll(async () => {
-  floor = await flatMotor()
-  flat = floor.stepper
+  flat = await flatMotor()
 })
-const stepCharacter = (step: Stepper, state: CharacterState, input: InputFrame, dt: number, speedScale = 1) => step(state, input, dt, speedScale, false)
+const stepCharacter = (motor: SimMotor, state: CharacterState, input: InputFrame) => motor.step(state, input)
 
 const standing = (): CharacterState => ({ position: [0, STANDING_Y, 0], yaw: 0, vy: 0, grounded: true, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, lost: 0, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false })
 const forward = (seq: number, buttons = 0): InputFrame => ({ seq, strafe: 0, forward: 127, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
 
 /** What the server would compute: the same inputs from the same start. */
 function serverRun(inputs: InputFrame[]): CharacterState {
-  return inputs.reduce((state, input) => stepCharacter(flat, state, input, TICK_DT), standing())
+  return inputs.reduce((state, input) => stepCharacter(flat, state, input), standing())
 }
 
 describe('Predictor', () => {
@@ -38,31 +36,19 @@ describe('Predictor', () => {
     expect(predictor.lastCorrection).toBeLessThan(1e-6)
   })
 
-  it('asks whether a gun is in hand, tick by tick and on replay', () => {
-    const seen: boolean[] = []
-    const predictor = new Predictor((state, input, dt, scale, armed) => {
-      seen.push(armed)
-      return flat(state, input, dt, scale, armed)
-    }, standing())
-    predictor.armed = (input) => input.seq === 2
-    predictor.apply(forward(1))
-    predictor.apply(forward(2))
-    predictor.reconcile(1, serverRun([forward(1)]))
-    expect(seen).toEqual([false, true, true])
-  })
+  // Whether a gun is in hand, asked tick by tick and on replay, is client-core's
+  // `the_hotbar_is_asked_whether_a_gun_is_in_hand_tick_by_tick_and_on_replay`.
 
-  it('steps each input on the waves of the tick it was made at, and replays it on the same tick', () => {
-    const ticks: number[] = []
+  // Which tick each step and replay sets the waves to is client-core's
+  // `each_input_is_stepped_on_the_waves_of_the_tick_it_was_made_at_and_replayed_on_the_same_tick`.
+  it('shows the ticks each input was made at, before and after a replay', () => {
     const predictor = new Predictor(flat, standing())
-    predictor.setTick = (tick) => ticks.push(tick)
     predictor.apply(forward(1), 100)
     predictor.apply(forward(2), 101)
     predictor.apply(forward(3), 102)
     expect(predictor.renderTick(0.25)).toBeCloseTo(101.25, 6)
-    ticks.length = 0
     predictor.reconcile(1, serverRun([forward(1)]), 103)
-    expect(ticks).toEqual([101, 102])
-    expect([predictor.previousTick, predictor.stateTick]).toEqual([101, 102])
+    expect([predictor.renderTick(0), predictor.renderTick(1)]).toEqual([101, 102])
   })
 
   it('has no tick to show before the clock is known', () => {
@@ -83,7 +69,7 @@ describe('Predictor', () => {
     // The server stepped the player out at seq 3 and reports where; 4 and 5 walk on from there.
     const outside: CharacterState = { position: [10, STANDING_Y, 10], yaw: 0, vy: 0, grounded: true, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, lost: 0, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false }
     predictor.reconcile(3, outside)
-    const expected = [forward(4), forward(5)].reduce((state, input) => stepCharacter(flat, state, input, TICK_DT), outside)
+    const expected = [forward(4), forward(5)].reduce((state, input) => stepCharacter(flat, state, input), outside)
     expect(predictor.state.position).toEqual(expected.position)
     // Far from where it was parked: a snap, not a slide.
     expect(predictor.renderPosition(1, 0)[0]).toBeCloseTo(expected.position[0], 5)
@@ -123,11 +109,11 @@ describe('vehicles in the soldier\'s world', () => {
     let state: CharacterState = { ...standing(), position: [-4, STANDING_Y, 0] }
     // Yaw -π/2 faces +X, into the car's flank.
     const towardCar = (seq: number): InputFrame => ({ seq, strafe: 0, forward: 127, yaw: -1571, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
-    for (let i = 0; i < 180; i++) state = motor.step(state, towardCar(i), TICK_DT)
+    for (let i = 0; i < 180; i++) state = motor.step(state, towardCar(i))
     expect(state.position[0]).toBeLessThan(-0.9 - 0.35 + 0.1)
     expect(state.position[0]).toBeGreaterThan(-3)
     motor.setVehicles([])
-    for (let i = 0; i < 120; i++) state = motor.step(state, towardCar(i), TICK_DT)
+    for (let i = 0; i < 120; i++) state = motor.step(state, towardCar(i))
     expect(state.position[0]).toBeGreaterThan(1)
   })
 
@@ -136,7 +122,7 @@ describe('vehicles in the soldier\'s world', () => {
     motor.setVehicles([{ ...car(0), kind: KIND_TANK }])
     let state: CharacterState = { ...standing(), position: [-4, STANDING_Y, 0] }
     const towardTank = (seq: number): InputFrame => ({ seq, strafe: 0, forward: 127, yaw: -1571, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
-    for (let i = 0; i < 180; i++) state = motor.step(state, towardTank(i), TICK_DT)
+    for (let i = 0; i < 180; i++) state = motor.step(state, towardTank(i))
     // The tank's half width is 1.3 m: the soldier stops there, not at the car's 0.9 m.
     expect(state.position[0]).toBeLessThan(-TANK_HALF_EXTENTS[0] - 0.35 + 0.1)
     expect(state.position[0]).toBeGreaterThan(-3)
@@ -148,12 +134,12 @@ describe('the soldier\'s world', () => {
   it('walks and lands like the server', async () => {
     const motor = await flatMotor()
     let state = standing()
-    for (let i = 0; i < TICK_RATE; i++) state = motor.step(state, forward(i + 1), TICK_DT)
+    for (let i = 0; i < TICK_RATE; i++) state = motor.step(state, forward(i + 1))
     expect(state.position[2]).toBeCloseTo(-WALK_SPEED, 1)
     expect(state.grounded).toBe(true)
 
     state = { ...standing(), position: [0, 3, 0], grounded: false }
-    for (let i = 0; i < 120; i++) state = motor.step(state, { seq: i, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null }, TICK_DT)
+    for (let i = 0; i < 120; i++) state = motor.step(state, { seq: i, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
     expect(state.grounded).toBe(true)
     expect(state.position[1]).toBeCloseTo(STANDING_Y, 1)
   })
@@ -163,10 +149,10 @@ describe('the soldier\'s world', () => {
     const motor = await flatMotor()
     const lying = (seq: number, forward: number): InputFrame => ({ seq, strafe: 0, forward, yaw: 0, buttons: BUTTON_PRONE, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
     let state = standing()
-    for (let i = 0; i < 30; i++) state = motor.step(state, lying(i + 1, 0), TICK_DT)
+    for (let i = 0; i < 30; i++) state = motor.step(state, lying(i + 1, 0))
     expect(state.prone).toBe(true)
     expect(state.position[1]).toBeCloseTo(PRONE_CENTRE, 1)
-    for (let i = 0; i < TICK_RATE; i++) state = motor.step(state, lying(i + 31, 127), TICK_DT)
+    for (let i = 0; i < TICK_RATE; i++) state = motor.step(state, lying(i + 31, 127))
     expect(-state.position[2]).toBeCloseTo(PRONE_SPEED, 1)
   })
 })
@@ -179,7 +165,7 @@ describe('knockback and cars', () => {
     // By input 3 a car had thrown the player 4 m/s towards +X and up.
     const hit: CharacterState = { position: [0.2, STANDING_Y + 0.3, 0], yaw: 0, vy: 3, grounded: false, knock: [4, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, lost: 0, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false }
     predictor.reconcile(3, hit)
-    const expected = [4, 5, 6].reduce((state, seq) => stepCharacter(flat, state, idle(seq), TICK_DT), hit)
+    const expected = [4, 5, 6].reduce((state, seq) => stepCharacter(flat, state, idle(seq)), hit)
     expect(predictor.state.position).toEqual(expected.position)
     expect(predictor.state.position[0]).toBeGreaterThan(0.2 + 3 * 4 * TICK_DT * 0.9)
     expect(predictor.state.knock[0]).toBeGreaterThan(3.5)
@@ -187,7 +173,7 @@ describe('knockback and cars', () => {
 
   it('knockback fades out on the ground', () => {
     let state: CharacterState = { ...standing(), knock: [6, 0] }
-    for (let seq = 1; seq <= 240; seq++) state = stepCharacter(flat, state, { seq, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null }, TICK_DT)
+    for (let seq = 1; seq <= 240; seq++) state = stepCharacter(flat, state, { seq, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
     expect(state.knock).toEqual([0, 0])
     expect(state.position[0]).toBeGreaterThan(0.5)
   })
@@ -195,17 +181,17 @@ describe('knockback and cars', () => {
 
 describe('riding a car', () => {
   /** A flat floor, plus car 7 going 10 m/s along -Z (parked well away, so it blocks nothing). */
-  let onCar: Stepper
+  let onCar: SimMotor
   beforeAll(async () => {
     const motor = await flatMotor()
     motor.setVehicles([{ id: 7, kind: KIND_JEEP, x: 50, y: 0.66, z: 50, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vz: -10 }])
-    onCar = motor.stepper
+    onCar = motor
   })
   const riding = (): CharacterState => ({ ...standing(), ride: 7 })
   const frame = (buttons: number, seq = 1): InputFrame => ({ seq, strafe: 0, forward: 0, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
 
   it('keeps the car\'s speed when jumping off, like the server', () => {
-    const state = stepCharacter(onCar, riding(), frame(BUTTON_JUMP), TICK_DT)
+    const state = stepCharacter(onCar, riding(), frame(BUTTON_JUMP))
     expect(state.grounded).toBe(false)
     expect(state.ride).toBe(0)
     // 10 m/s minus one tick of air decay.
@@ -215,7 +201,7 @@ describe('riding a car', () => {
 
   it('keeps the car\'s speed when walking off its edge into the air', () => {
     // Off the edge of the roof: 3 m up, with nothing under the feet.
-    const state = stepCharacter(onCar, { ...riding(), position: [0, 3, 0] }, frame(0), TICK_DT)
+    const state = stepCharacter(onCar, { ...riding(), position: [0, 3, 0] }, frame(0))
     expect(state.ride).toBe(0)
     // The server decays the knockback and then adds the car's speed. (The hand-written mirror this
     // replaced did it the other way round, and mispredicted every step off a moving roof.)
@@ -223,13 +209,13 @@ describe('riding a car', () => {
   })
 
   it('stays on the car while walking about on it, and gains nothing', () => {
-    const state = stepCharacter(onCar, riding(), frame(0), TICK_DT)
+    const state = stepCharacter(onCar, riding(), frame(0))
     expect(state.ride).toBe(7)
     expect(state.knock).toEqual([0, 0])
   })
 
   it('a soldier on foot ignores cars when jumping', () => {
-    const state = stepCharacter(onCar, standing(), frame(BUTTON_JUMP), TICK_DT)
+    const state = stepCharacter(onCar, standing(), frame(BUTTON_JUMP))
     expect(state.knock).toEqual([0, 0])
   })
 })
@@ -265,7 +251,7 @@ describe('cross-language physics', () => {
       [300, { position: [21.9144, 1.0038, 0.5827], tolerance: 0.15 }],
     ])
     for (let seq = 1; seq <= 300; seq++) {
-      state = motor.step(state, scripted(seq), TICK_DT)
+      state = motor.step(state, scripted(seq))
       const checkpoint = checkpoints.get(seq)
       if (!checkpoint) continue
       state.position.forEach((value, axis) => expect(Math.abs(value - checkpoint.position[axis]!), `tick ${seq} axis ${axis}`).toBeLessThan(checkpoint.tolerance))
@@ -308,7 +294,7 @@ describe('cross-language terrain', () => {
     for (let seq = 1; seq <= 240; seq++) {
       const buttons = seq === 50 ? BUTTON_RUN | BUTTON_JUMP : seq < 150 ? BUTTON_RUN : 0
       const input = { seq, strafe: (seq % 5) * 10 - 20, forward: seq < 150 ? 127 : 0, yaw: Math.trunc(seq / 3) % 200, buttons, pitch: 0, view: 0, slot: 0, collective: 0, hands: null }
-      state = motor.step(state, input, TICK_DT)
+      state = motor.step(state, input)
       const expected = checkpoints.get(seq)
       if (!expected) continue
       state.position.forEach((value, axis) => expect(Math.abs(value - expected[axis]!), `tick ${seq} axis ${axis}`).toBeLessThan(0.01))
@@ -327,7 +313,7 @@ describe('cross-language terrain', () => {
     ])
     for (let seq = 1; seq <= 240; seq++) {
       const buttons = seq === 70 ? BUTTON_JUMP : seq >= 100 && seq < 180 ? BUTTON_CROUCH : 0
-      state = motor.step(state, { seq, strafe: 0, forward: seq >= 180 ? -127 : 0, yaw: (seq * 2) % 300, buttons, pitch: 0, view: 0, slot: 0, collective: 0, hands: null }, TICK_DT)
+      state = motor.step(state, { seq, strafe: 0, forward: seq >= 180 ? -127 : 0, yaw: (seq * 2) % 300, buttons, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
       const expected = checkpoints.get(seq)
       if (!expected) continue
       state.position.forEach((value, axis) => expect(Math.abs(value - expected[axis]!), `tick ${seq} axis ${axis}`).toBeLessThan(0.01))

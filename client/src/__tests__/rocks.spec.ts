@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { Grass } from '@/render/grass'
-import { buildRocks, carveRock, packRockAlpha } from '@/render/rocks'
+import { buildRocks, carveRock, hashAt, packRockAlpha } from '@/render/rocks'
+import { TREES, treeTurn } from '@/render/looks'
 import { shoreLevelAt, shoreOf } from '@/render/shore'
 import { NO_WATER, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, TREE_SPRUCE, type TileData, type TileRef, type Tree } from '@/world'
 
 const tree = (x: number, z: number, kind: number, crown = 1, height = 1.2): Tree => ({ x, z, base: 0, height, crown, kind, solid: true, trunkRadius: crown * 0.8, trunkHeight: height * 0.8 })
 
 describe('rocks', () => {
+  it("picks from a rock's place as the Quest does", () => {
+    // The Rust's hash takes whole centimetres; the browser's, metres.
+    for (const [x, z, salt, expected] of TREES.hashChecks) expect(hashAt(x! / 100, z! / 100, salt!)).toBe(expected)
+    for (const [x, z, expected] of TREES.turnChecks) expect(treeTurn(x!, z!)).toBeCloseTo(expected!, 9)
+  })
+
   it('carves a shape that fills the unit space trees use, with a flat face a triangle', () => {
     const rock = carveRock({ cuts: 5, depth: [0.5, 0.8], top: 0.5, squash: 0.7, bump: 0.05 }, 3)
     const p = rock.positions

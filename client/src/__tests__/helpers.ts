@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { Mesh, SkinnedMesh, type Node, type XYZ, Matrix4, Vector3 } from '@ragnarok/engine'
+import type { ModelFile } from '@/render/models'
 
 /** An axis-aligned box, empty until a point is put in it. */
 export class Box {
@@ -66,4 +69,15 @@ export function triangleCount(root: Node): number {
     if (node instanceof Mesh) count += node.geometry.indexCount / 3
   })
   return count
+}
+
+/** Reads each of `models` from `public/models`, as the game loads them before it draws anything. */
+export function readModels(...models: ModelFile[]) {
+  for (const model of models) {
+    const bytes = readFileSync(resolve(process.cwd(), `public/models/${model.file}.glb`))
+    // A copy made here, so it is an ArrayBuffer of the realm the loader checks against.
+    const copy = new Uint8Array(bytes.length)
+    copy.set(bytes)
+    model.read(copy.buffer)
+  }
 }

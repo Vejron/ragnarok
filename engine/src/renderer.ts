@@ -112,22 +112,9 @@ fn fs(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f32 {
 }
 `
 
-/** Part of a texture that is not the canvas, to draw a frame into: one eye of a headset. */
-export interface EyeTarget {
-  /** The texture's view, in the canvas's format (`Renderer.format`). */
-  view: GPUTextureView
-  /** The corner of the eye's part of it, pixels. It is as big as `setSize` was last told. */
-  x: number
-  y: number
-  /** Not the first eye of this frame: what the eyes share is kept, and so is what is in the texture already. */
-  again: boolean
-}
-
 export interface RendererOptions {
   /** Multisampling for the main pass: 4 (default) or 1. */
   sampleCount?: 1 | 4
-  /** Ask for an adapter a headset can show (`XRGPUBinding`), for a page that offers VR. */
-  xrCompatible?: boolean
   /** Called if the GPU device is lost (driver reset, tab backgrounded too long on some platforms). */
   onDeviceLost?: (info: GPUDeviceLostInfo) => void
 }
@@ -422,19 +409,12 @@ export class Renderer {
   private camY = 0
   private camZ = 0
   private shadowsOn = false
-  /** The device came from an adapter a headset can show. */
-  xrCompatible = false
   /** Whether scars press vertices in (the device allows the vertex stage `VERTEX_SCAR_BUFFERS`), or only shade the dents. */
   readonly vertexScars: boolean
-  /** Where this frame is drawn, when not to the canvas (`renderEye`). */
-  private eye: EyeTarget | null = null
 
   static async create(canvas: HTMLCanvasElement, options: RendererOptions = {}): Promise<Renderer> {
     if (!navigator.gpu) throw new Error('WebGPU is not available in this browser')
-    // A headset wants the adapter it is plugged into. Where there is none that will do, any adapter is taken.
-    const wanted: GPURequestAdapterOptions = { powerPreference: 'high-performance' }
-    const forHeadset = options.xrCompatible ? await navigator.gpu.requestAdapter({ ...wanted, xrCompatible: true } as GPURequestAdapterOptions) : null
-    const adapter = forHeadset ?? (await navigator.gpu.requestAdapter(wanted))
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
     if (!adapter) throw new Error('No WebGPU adapter')
     const requiredFeatures: GPUFeatureName[] = []
     if (adapter.features.has('timestamp-query')) requiredFeatures.push('timestamp-query')
@@ -444,7 +424,6 @@ export class Renderer {
     const requiredLimits = { maxBufferSize: adapter.limits.maxBufferSize, maxStorageBuffersPerShaderStage: Math.min(adapter.limits.maxStorageBuffersPerShaderStage, VERTEX_SCAR_BUFFERS) }
     const device = await adapter.requestDevice({ requiredFeatures, requiredLimits })
     const renderer = new Renderer(canvas, device, options)
-    renderer.xrCompatible = forHeadset !== null
     renderer.nearFirst = adapter.info.vendor !== 'apple'
     return renderer
   }
@@ -641,20 +620,6 @@ export class Renderer {
     })
   }
 
-  /**
-   * Draws the scene from `camera` into `target`, part of a texture that is not the canvas: one eye of a
-   * headset. The whole frame is drawn for each eye, at the size `setSize` was last given, which should be
-   * the eye's. An eye after the first of a frame (`target.again`) keeps the first's shadow map.
-   */
-  renderEye(scene: Scene, camera: PerspectiveCamera, target: EyeTarget) {
-    this.eye = target
-    try {
-      this.render(scene, camera)
-    } finally {
-      this.eye = null
-    }
-  }
-
   render(scene: Scene, camera: PerspectiveCamera) {
     const start = performance.now()
     const stats = this.stats
@@ -667,7 +632,7 @@ export class Renderer {
     this.camX = camera.matrixWorld[12]!
     this.camY = camera.matrixWorld[13]!
     this.camZ = camera.matrixWorld[14]!
-    if (!this.eye?.again) this.setupShadow(scene)
+    this.setupShadow(scene)
     this.setupReflection(camera)
 
     this.poolUsed = 0
@@ -736,7 +701,7 @@ export class Renderer {
       // The panorama is for what mirrors the sky (water): with none of it in view it is not drawn.
       if (this.resources.watchSeen) this.sky.drawPanorama(encoder, this.sceneGroup!)
     }
-    if (this.shadowsOn && !this.eye?.again) this.shadowPass(encoder)
+    if (this.shadowsOn) this.shadowPass(encoder)
     if (this.reflectionOn) this.reflectionPass(encoder, scene)
     this.mainPass(encoder, scene)
     if (this.depthCopyPipeline) this.depthCopyPass(encoder)
@@ -757,8 +722,7 @@ export class Renderer {
     }
     const dt = this.lastRender ? (start - this.lastRender) / 1000 : 0
     this.lastRender = start
-    // The eye adapts once a frame: a headset's second eye is exposed as its first was.
-    if (!this.eye?.again) this.adaptation.encode(encoder, scene.adaptation, dt, this.timer.pass('adaptation'))
+    this.adaptation.encode(encoder, scene.adaptation, dt, this.timer.pass('adaptation'))
     const light = this.placeLight(scene, camera)
     this.beamsDrawn = false
     if (inverted && scene.beams) {
@@ -768,7 +732,7 @@ export class Renderer {
       this.beamsDrawn = this.beams.encode(encoder, scene, this.inverseViewProj, this.cameraAt, this.cameraForward, camera.near, camera.far, this.timer.pass('beams'))
     }
     this.shafts.encode(encoder, light && scene.shafts ? this.shaftLight : null, this.width / this.height, (name) => this.timer.pass(name))
-    const screen = this.eye?.view ?? this.context.getCurrentTexture().createView()
+    const screen = this.context.getCurrentTexture().createView()
     this.outputPass(encoder, scene, camera, screen, light)
     this.timer.resolve(encoder)
     const reading = scene.adaptation !== null && this.frameNumber % 30 === 0 && this.adaptation.copyOut(encoder)
@@ -1837,9 +1801,7 @@ export class Renderer {
     o[7] = ink?.fade ?? 0
     o[8] = camera.near
     o[9] = camera.far
-    // Where in the target the picture starts: an eye's corner in a headset's texture.
-    o[10] = this.eye?.x ?? 0
-    o[11] = this.eye?.y ?? 0
+    // 10 and 11 are the padding after the two.
     o[12] = scene.whiteHot
     o[13] = light && scene.shafts ? 1 : 0
     const grade = scene.grade
@@ -1861,11 +1823,9 @@ export class Renderer {
     this.device.queue.writeBuffer(this.outputUniform, 0, o)
     const pass = encoder.beginRenderPass({
       label: 'output',
-      // A second eye in the same texture keeps the first.
-      colorAttachments: [{ view: screen, loadOp: this.eye?.again ? 'load' : 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+      colorAttachments: [{ view: screen, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
       timestampWrites: this.timer.pass('output'),
     })
-    if (this.eye) pass.setViewport(this.eye.x, this.eye.y, this.width, this.height, 0, 1)
     pass.setPipeline(this.outputPipeline)
     pass.setBindGroup(0, this.outputGroup!)
     pass.draw(3)

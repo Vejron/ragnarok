@@ -17,6 +17,7 @@ import { AMV_STEER_SHARES } from '@/sim/slip'
 import { assetUrl } from '@/assets'
 import { notSurface } from './hullmarks'
 import { LightBar, lensOf } from './lightbar'
+import { coatsOf, pick } from './looks'
 
 /** What `Game` needs from a vehicle's model, whatever the kind. */
 export interface VehicleModel {
@@ -35,20 +36,18 @@ export interface VehicleModel {
 export type CarKind = 'jeep' | 'sports' | 'roadster' | 'snowmobile' | 'golf_cart' | 'technical' | 'snowracer' | 'bus' | 'amv' | 'epa' | 'saab_900' | 'saab_9000' | 'volvo_240' | 'volvo_740' | 'gti' | 'transporter' | 'kadett' | 'omega' | 'sierra' | 'escort' | 'police_car' | 'ambulance' | 'police_van' | 'scanner'
 
 /**
- * Per-body facts the model needs: its vehicle kind, where its mesh is, how big its wheels are and how far
- * they steer (and how far its second axle steers, for one that steers two), the colour it is painted
- * when every one of the kind wears the same or the colours it came in from the factory, and how opaque
- * its glass is when it can be seen through.
+ * Per-body facts the model needs: its vehicle kind, whose look (`looks.ts`) gives the colours it is painted
+ * in, where its mesh is, how big its wheels are and how far they steer (and how far its second axle steers,
+ * for one that steers two), and how opaque its glass is when it can be seen through.
  */
-const KINDS: Record<CarKind, { kind: number; url: string; wheelRadius: number; maxSteer: number; seats: number; paint?: number; palette?: readonly number[]; secondSteer?: number; glass?: number }> = {
-  // The Bronco's two-tones: tan, red, blue, brown and white over the tub.
-  jeep: { kind: KIND_JEEP, url: assetUrl('models/jeep.glb'), wheelRadius: JEEP_WHEEL_RADIUS, maxSteer: JEEP_MAX_STEER, seats: CAR_SEATS, palette: [0xc79a5b, 0x9b2a22, 0x2d4a78, 0x5a3b26, 0xe8e2d2] },
-  // Signal yellow, red, white, black and silver, as the Mantas came; clear glass, so its four are seen.
-  sports: { kind: KIND_SPORTS, url: assetUrl('models/sports.glb'), wheelRadius: SPORTS_WHEEL_RADIUS, maxSteer: SPORTS_MAX_STEER, seats: SPORTS_SEATS, palette: [0xf0c419, 0xb3161c, 0xf0eee8, 0x151517, 0xa4a8ab], glass: 0.4 },
-  // Bare brushed steel, whoever drives it, and clear glass, so the two under its gull wings are seen.
-  roadster: { kind: KIND_ROADSTER, url: assetUrl('models/roadster.glb'), wheelRadius: ROADSTER_WHEEL_RADIUS, maxSteer: ROADSTER_MAX_STEER, seats: ROADSTER_SEATS, paint: 0xb9bdc1, glass: 0.4 },
-  // Gloss black, whoever drives it, and clear glass, so the two inside are seen.
-  scanner: { kind: KIND_SCANNER, url: assetUrl('models/scanner.glb'), wheelRadius: SCANNER_WHEEL_RADIUS, maxSteer: SCANNER_MAX_STEER, seats: SCANNER_SEATS, paint: 0x0e0f12, glass: 0.4 },
+const KINDS: Record<CarKind, { kind: number; url: string; wheelRadius: number; maxSteer: number; seats: number; secondSteer?: number; glass?: number }> = {
+  jeep: { kind: KIND_JEEP, url: assetUrl('models/jeep.glb'), wheelRadius: JEEP_WHEEL_RADIUS, maxSteer: JEEP_MAX_STEER, seats: CAR_SEATS },
+  // Clear glass, so its four are seen.
+  sports: { kind: KIND_SPORTS, url: assetUrl('models/sports.glb'), wheelRadius: SPORTS_WHEEL_RADIUS, maxSteer: SPORTS_MAX_STEER, seats: SPORTS_SEATS, glass: 0.4 },
+  // Clear glass, so the two under its gull wings are seen.
+  roadster: { kind: KIND_ROADSTER, url: assetUrl('models/roadster.glb'), wheelRadius: ROADSTER_WHEEL_RADIUS, maxSteer: ROADSTER_MAX_STEER, seats: ROADSTER_SEATS, glass: 0.4 },
+  // Clear glass, so the two inside are seen.
+  scanner: { kind: KIND_SCANNER, url: assetUrl('models/scanner.glb'), wheelRadius: SCANNER_WHEEL_RADIUS, maxSteer: SCANNER_MAX_STEER, seats: SCANNER_SEATS, glass: 0.4 },
   // Its skis steer on the front pivots and do not roll; the idlers in its track do.
   snowmobile: { kind: KIND_SNOWMOBILE, url: assetUrl('models/snowmobile.glb'), wheelRadius: SNOWMOBILE_WHEEL_RADIUS, maxSteer: SNOWMOBILE_MAX_STEER, seats: SNOWMOBILE_SEATS },
   golf_cart: { kind: KIND_GOLF_CART, url: assetUrl('models/golf_cart.glb'), wheelRadius: GOLF_CART_WHEEL_RADIUS, maxSteer: GOLF_CART_MAX_STEER, seats: GOLF_CART_SEATS },
@@ -58,38 +57,24 @@ const KINDS: Record<CarKind, { kind: number; url: string; wheelRadius: number; m
   snowracer: { kind: KIND_SNOWRACER, url: assetUrl('models/snowracer.glb'), wheelRadius: SNOWRACER_WHEEL_RADIUS, maxSteer: SNOWRACER_MAX_STEER, seats: SNOWRACER_SEATS },
   // Clear glass in the windscreen, the back window and the doors, so the driver and the riders are seen through it.
   bus: { kind: KIND_BUS, url: assetUrl('models/bus.glb'), wheelRadius: BUS_WHEEL_RADIUS, maxSteer: BUS_MAX_STEER, seats: BUS_SEATS, glass: 0.4 },
-  // Army green, whoever drives it.
-  amv: { kind: KIND_AMV, url: assetUrl('models/amv.glb'), wheelRadius: AMV_WHEEL_RADIUS, maxSteer: AMV_MAX_STEER, seats: AMV_SEATS, paint: 0x5b6440, secondSteer: AMV_STEER_SHARES[1] },
-  // Old white paint, as most of them wear, and clear glass, so the two in its cab are seen.
-  epa: { kind: KIND_EPA, url: assetUrl('models/epa.glb'), wheelRadius: EPA_WHEEL_RADIUS, maxSteer: EPA_MAX_STEER, seats: EPA_SEATS, paint: 0xe9e6dc, glass: 0.4 },
-  // Cherry red, silver, dark blue, racing green and beige.
-  saab_900: { kind: KIND_SAAB_900, url: assetUrl('models/saab_900.glb'), wheelRadius: SAAB_900_WHEEL_RADIUS, maxSteer: SAAB_900_MAX_STEER, seats: SAAB_900_SEATS, palette: [0x8c1c22, 0xb9bcbf, 0x1f2a36, 0x2f4a3a, 0xd9cfae], glass: 0.4 },
-  // Midnight blue, silver, burgundy, green and black.
-  saab_9000: { kind: KIND_SAAB_9000, url: assetUrl('models/saab_9000.glb'), wheelRadius: SAAB_9000_WHEEL_RADIUS, maxSteer: SAAB_9000_MAX_STEER, seats: SAAB_9000_SEATS, palette: [0x1b2433, 0x9a9ea3, 0x5e1a1f, 0x3c4a3e, 0x111214], glass: 0.4 },
-  // Navy, beige, dark red, white, olive and grey.
-  volvo_240: { kind: KIND_VOLVO_240, url: assetUrl('models/volvo_240.glb'), wheelRadius: VOLVO_240_WHEEL_RADIUS, maxSteer: VOLVO_240_MAX_STEER, seats: VOLVO_240_SEATS, palette: [0x1e3252, 0xd8ccab, 0x7a1d1d, 0xe8e4d8, 0x4d5a3a, 0x8b8f92], glass: 0.4 },
-  // Black, steel blue, silver, wine red and white.
-  volvo_740: { kind: KIND_VOLVO_740, url: assetUrl('models/volvo_740.glb'), wheelRadius: VOLVO_740_WHEEL_RADIUS, maxSteer: VOLVO_740_MAX_STEER, seats: VOLVO_740_SEATS, palette: [0x2b2d30, 0x2a3b5c, 0xa8abad, 0x6b1e23, 0xe2ddd0], glass: 0.4 },
-  // Tornado red, black, white, blue and grey.
-  gti: { kind: KIND_GTI, url: assetUrl('models/gti.glb'), wheelRadius: GTI_WHEEL_RADIUS, maxSteer: GTI_MAX_STEER, seats: GTI_SEATS, palette: [0xb2141b, 0x0f0f10, 0xe9e7e1, 0x24365e, 0x7d8285], glass: 0.4 },
-  // Beige, red, blue, white and olive.
-  transporter: { kind: KIND_TRANSPORTER, url: assetUrl('models/transporter.glb'), wheelRadius: TRANSPORTER_WHEEL_RADIUS, maxSteer: TRANSPORTER_MAX_STEER, seats: TRANSPORTER_SEATS, palette: [0xd9cfae, 0x8a2a1d, 0x2f4f7a, 0xe8e4d8, 0x5d6b3a], glass: 0.4 },
-  // White, signal yellow, blue, red and grey.
-  kadett: { kind: KIND_KADETT, url: assetUrl('models/kadett.glb'), wheelRadius: KADETT_WHEEL_RADIUS, maxSteer: KADETT_MAX_STEER, seats: KADETT_SEATS, palette: [0xf2f0ea, 0xf0c419, 0x2c4f8c, 0xaa1f24, 0x8d9295], glass: 0.4 },
-  // Graphite, dark blue, silver, maroon and white.
-  omega: { kind: KIND_OMEGA, url: assetUrl('models/omega.glb'), wheelRadius: OMEGA_WHEEL_RADIUS, maxSteer: OMEGA_MAX_STEER, seats: OMEGA_SEATS, palette: [0x3a3f45, 0x1d2c4a, 0xa6a9ab, 0x4e1a22, 0xece9e1], glass: 0.4 },
-  // Metallic blue, silver, red, white and black.
-  sierra: { kind: KIND_SIERRA, url: assetUrl('models/sierra.glb'), wheelRadius: SIERRA_WHEEL_RADIUS, maxSteer: SIERRA_MAX_STEER, seats: SIERRA_SEATS, palette: [0x2b4f86, 0x9fa3a6, 0x7c1c20, 0xe6e2d6, 0x1a1b1d], glass: 0.4 },
-  // Sand, pale blue, red, white and green.
-  escort: { kind: KIND_ESCORT, url: assetUrl('models/escort.glb'), wheelRadius: ESCORT_WHEEL_RADIUS, maxSteer: ESCORT_MAX_STEER, seats: ESCORT_SEATS, palette: [0xc9b98d, 0x6f8e9e, 0xa7201f, 0xeeebe3, 0x3f5b3a], glass: 0.4 },
-  // Police white, every one of them, under the blue stripe of its model.
-  police_car: { kind: KIND_POLICE_CAR, url: assetUrl('models/police_car.glb'), wheelRadius: POLICE_CAR_WHEEL_RADIUS, maxSteer: POLICE_CAR_MAX_STEER, seats: POLICE_CAR_SEATS, paint: 0xf1f0ea, glass: 0.4 },
-  police_van: { kind: KIND_POLICE_VAN, url: assetUrl('models/police_van.glb'), wheelRadius: POLICE_VAN_WHEEL_RADIUS, maxSteer: POLICE_VAN_MAX_STEER, seats: POLICE_VAN_SEATS, paint: 0xf1f0ea, glass: 0.4 },
-  // Signal yellow below its white top and red stripe.
-  ambulance: { kind: KIND_AMBULANCE, url: assetUrl('models/ambulance.glb'), wheelRadius: AMBULANCE_WHEEL_RADIUS, maxSteer: AMBULANCE_MAX_STEER, seats: AMBULANCE_SEATS, paint: 0xf2c81e, glass: 0.4 },
+  amv: { kind: KIND_AMV, url: assetUrl('models/amv.glb'), wheelRadius: AMV_WHEEL_RADIUS, maxSteer: AMV_MAX_STEER, seats: AMV_SEATS, secondSteer: AMV_STEER_SHARES[1] },
+  // Clear glass, so the two in its cab are seen.
+  epa: { kind: KIND_EPA, url: assetUrl('models/epa.glb'), wheelRadius: EPA_WHEEL_RADIUS, maxSteer: EPA_MAX_STEER, seats: EPA_SEATS, glass: 0.4 },
+  saab_900: { kind: KIND_SAAB_900, url: assetUrl('models/saab_900.glb'), wheelRadius: SAAB_900_WHEEL_RADIUS, maxSteer: SAAB_900_MAX_STEER, seats: SAAB_900_SEATS, glass: 0.4 },
+  saab_9000: { kind: KIND_SAAB_9000, url: assetUrl('models/saab_9000.glb'), wheelRadius: SAAB_9000_WHEEL_RADIUS, maxSteer: SAAB_9000_MAX_STEER, seats: SAAB_9000_SEATS, glass: 0.4 },
+  volvo_240: { kind: KIND_VOLVO_240, url: assetUrl('models/volvo_240.glb'), wheelRadius: VOLVO_240_WHEEL_RADIUS, maxSteer: VOLVO_240_MAX_STEER, seats: VOLVO_240_SEATS, glass: 0.4 },
+  volvo_740: { kind: KIND_VOLVO_740, url: assetUrl('models/volvo_740.glb'), wheelRadius: VOLVO_740_WHEEL_RADIUS, maxSteer: VOLVO_740_MAX_STEER, seats: VOLVO_740_SEATS, glass: 0.4 },
+  gti: { kind: KIND_GTI, url: assetUrl('models/gti.glb'), wheelRadius: GTI_WHEEL_RADIUS, maxSteer: GTI_MAX_STEER, seats: GTI_SEATS, glass: 0.4 },
+  transporter: { kind: KIND_TRANSPORTER, url: assetUrl('models/transporter.glb'), wheelRadius: TRANSPORTER_WHEEL_RADIUS, maxSteer: TRANSPORTER_MAX_STEER, seats: TRANSPORTER_SEATS, glass: 0.4 },
+  kadett: { kind: KIND_KADETT, url: assetUrl('models/kadett.glb'), wheelRadius: KADETT_WHEEL_RADIUS, maxSteer: KADETT_MAX_STEER, seats: KADETT_SEATS, glass: 0.4 },
+  omega: { kind: KIND_OMEGA, url: assetUrl('models/omega.glb'), wheelRadius: OMEGA_WHEEL_RADIUS, maxSteer: OMEGA_MAX_STEER, seats: OMEGA_SEATS, glass: 0.4 },
+  sierra: { kind: KIND_SIERRA, url: assetUrl('models/sierra.glb'), wheelRadius: SIERRA_WHEEL_RADIUS, maxSteer: SIERRA_MAX_STEER, seats: SIERRA_SEATS, glass: 0.4 },
+  escort: { kind: KIND_ESCORT, url: assetUrl('models/escort.glb'), wheelRadius: ESCORT_WHEEL_RADIUS, maxSteer: ESCORT_MAX_STEER, seats: ESCORT_SEATS, glass: 0.4 },
+  police_car: { kind: KIND_POLICE_CAR, url: assetUrl('models/police_car.glb'), wheelRadius: POLICE_CAR_WHEEL_RADIUS, maxSteer: POLICE_CAR_MAX_STEER, seats: POLICE_CAR_SEATS, glass: 0.4 },
+  police_van: { kind: KIND_POLICE_VAN, url: assetUrl('models/police_van.glb'), wheelRadius: POLICE_VAN_WHEEL_RADIUS, maxSteer: POLICE_VAN_MAX_STEER, seats: POLICE_VAN_SEATS, glass: 0.4 },
+  ambulance: { kind: KIND_AMBULANCE, url: assetUrl('models/ambulance.glb'), wheelRadius: AMBULANCE_WHEEL_RADIUS, maxSteer: AMBULANCE_MAX_STEER, seats: AMBULANCE_SEATS, glass: 0.4 },
 }
 
-const BODY_COLORS = [0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5, 0xffd23f, 0x9d4edd]
 
 /** A Sentinel's scanner lamp at full glow, and the two dimmer glows of the trail behind it. */
 const SCANNER_LIT = [0xff2a1a, 0x8a1208, 0x4a0904].map((hex, step) => new Material({ color: Color.hex(hex), name: `scanner_lit_${step}`, lit: false }))
@@ -261,13 +246,13 @@ export class CarModel implements VehicleModel {
   constructor(name: CarKind, id: number) {
     const asset = assets.get(name)
     if (!asset) throw new Error('loadCarModels() must finish before cars are created')
-    const { kind, wheelRadius, maxSteer, seats, paint: color, palette, secondSteer } = KINDS[name]
+    const { kind, wheelRadius, maxSteer, seats, secondSteer } = KINDS[name]
     const { drive } = vehicleDef(kind)
     this.wheelRadius = wheelRadius
     this.maxSteer = maxSteer
     const model = asset.clone()
     this.root.add(model)
-    const paint = (this.paint = litMaterial({ color: color ?? (palette ?? BODY_COLORS)[id % (palette ?? BODY_COLORS).length]!, ...PAINTED }))
+    const paint = (this.paint = litMaterial({ color: pick(coatsOf(kind), id), ...PAINTED }))
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = paint
       // An eight-wheeler's middle axles are `wheel_FL2` and so on.

@@ -1,12 +1,13 @@
 import { Group, Mesh, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { parseModel } from './models'
 import { PAINTED, litMaterial } from './lit'
-import { PLANE_BOMB_PIVOT, PLANE_BOMBS, PLANE_REAR_LENGTH } from '@/sim/consts'
+import { PLANE_BOMB_PIVOT, PLANE_BOMBS, PLANE_REAR_LENGTH, KIND_PLANE } from '@/sim/consts'
 import { ARMS_CUT } from '@/net/codec'
 import type { Arms, Turret } from '@/entities/units'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
 import { Cockpit, type CockpitView } from './cockpit'
+import { coatsOf, pick, slideBack, slideOf, type Slide } from './looks'
 
 export const PLANE_MODEL_URL = assetUrl('models/plane.glb')
 
@@ -17,8 +18,6 @@ export const PLANE_MODEL_URL = assetUrl('models/plane.glb')
 const PROP_SPEED = 45
 const PROP_CUT_SPEED = 14
 const PROP_ACCEL = 30
-const RECOIL_STROKE = 0.05
-const RECOIL_SECONDS = 0.05
 /** How far the control surfaces swing at full deflection, radians, and the turn rates that give it, rad/s. */
 const SURFACE_THROW = 0.45
 const PITCH_FULL = 1.0
@@ -26,8 +25,6 @@ const ROLL_FULL = 2.0
 const YAW_FULL = 0.8
 /** How quickly the surfaces follow the measured turn rates, per second. */
 const SURFACE_EASE = 10
-/** Paint handed out by vehicle id: Richthofen's red, then a Jasta's yellow, so the two planes are told apart. */
-const PAINTS = [0x8f1a14, 0xc99a1e, 0x2f4d7a, 0x3c5a2e] as const
 const GLASS_OPACITY = 0.45
 let asset: Node | null = null
 
@@ -51,10 +48,13 @@ export function parsePlaneAsset(data: ArrayBuffer): Node {
   }, { merge: true })
 }
 
-/** Which aeroplane a `PlaneModel` draws: its parsed model, the paints handed out by vehicle id, and where its bomb rack is in the hull frame. */
+/**
+ * Which aeroplane a `PlaneModel` draws: its parsed model, its kind, whose look (`looks.ts`) gives its paints and
+ * its guns' slide, and where its bomb rack is in the hull frame.
+ */
 export interface PlaneLook {
   asset: Node | null
-  paints: readonly number[]
+  kind: number
   bombPivot: readonly [number, number, number]
   /** How far ahead of their muzzles its forward guns cross its centre line, metres (`Aim::Converge`); left out for guns that point along the nose. */
   converge?: number
@@ -111,13 +111,15 @@ export class PlaneModel implements VehicleModel {
   readonly ringLength: number
   /** Its guns, forward and ring, fire blaster bolts. */
   readonly blasters: boolean
+  /** How its guns run back when they fire. */
+  private readonly slide: Slide
   /** The pilot's cockpit, for a model that has one (the Ion's and the Anvil's). */
   readonly cockpit: Cockpit | null
   private readonly pivot = new Vector3()
   private readonly aim = new Vector3()
   private readonly matrix = new Matrix4()
 
-  constructor(id: number, look: PlaneLook = { asset, paints: PAINTS, bombPivot: PLANE_BOMB_PIVOT }) {
+  constructor(id: number, look: PlaneLook = { asset, kind: KIND_PLANE, bombPivot: PLANE_BOMB_PIVOT }) {
     if (!look.asset) throw new Error('the plane model must finish loading before planes are created')
     const model = look.asset.clone()
     this.root.add(model)
@@ -125,7 +127,8 @@ export class PlaneModel implements VehicleModel {
     this.converge = look.converge ?? null
     this.ringLength = look.ringLength ?? PLANE_REAR_LENGTH
     this.blasters = look.blasters ?? false
-    this.paint = litMaterial({ color: look.paints[id % look.paints.length]!, ...PAINTED })
+    this.slide = slideOf(look.kind)
+    this.paint = litMaterial({ color: pick(coatsOf(look.kind), id), ...PAINTED })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })
@@ -191,7 +194,7 @@ export class PlaneModel implements VehicleModel {
     this.bombs.forEach((bomb, k) => (bomb.visible = k < bombs))
 
     if (this.ring) this.ring.rotation.y = turret?.yaw ?? 0
-    const kick = (since: number) => (since < RECOIL_SECONDS ? RECOIL_STROKE * (1 - since / RECOIL_SECONDS) : 0)
+    const kick = (since: number) => slideBack(this.slide, since)
     if (this.ringGun) {
       this.ringGun.rotation.x = turret?.pitch ?? 0
       this.ringGun.position.z = this.ringGunRest + kick((now - this.ringFiredAt) / 1000)

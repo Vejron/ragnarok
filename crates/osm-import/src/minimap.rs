@@ -1,6 +1,6 @@
 //! Pre-renders the world as top-down pictures, so the client's maps are static images instead of
 //! something it draws every frame: the whole world as one (`minimap.webp`, next to `world.msgpack`), the
-//! overview the settings page and the embeds show, and any square of it at any scale (`render_square`),
+//! overview the settings page shows, and any square of it at any scale (`render_square`),
 //! which the map tiles the game shows are made of (`maptiles.rs`).
 //!
 //! North is up: pixel x grows with world X (east), pixel y with world Z (south).

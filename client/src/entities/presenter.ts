@@ -4,13 +4,13 @@
  * over the store as sampled at the render tick, and tells each once when an entity it drew has gone,
  * or no longer has what it is for, so that per-entity state is cleaned up in one place.
  *
- * The store is sampled once a frame (`EntityStore.sampleAll`), and the groups run from it at their
+ * Everyone else is sampled once a frame (`OthersView.sampleAll`), and the groups run from it at their
  * places in the frame: what is drawn in flight before the lights are updated, people where the
  * contact shadows are gathered, and so on.
  */
 
 import type { Entity } from './units'
-import type { Sampled } from './store'
+import type { Sampled } from './others'
 
 /** What every presenter is told each frame. */
 export interface Frame {

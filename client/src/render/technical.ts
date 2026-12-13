@@ -1,10 +1,9 @@
 import { Matrix4, type Node, Vector3 } from '@ragnarok/engine'
 import type { Turret } from '@/entities/units'
 import { CarModel } from './car'
+import { KIND_TECHNICAL } from '@/sim/consts'
+import { slideBack, slideOf } from './looks'
 
-/** How far the gun kicks back along its line when it fires, metres, and how quickly it is back, seconds. */
-const RECOIL_STROKE = 0.09
-const RECOIL_SECONDS = 0.12
 
 /**
  * The technical: a car like the jeep, with a machine gun on a post in its bed. The mount (`turret`)
@@ -38,7 +37,7 @@ export class TechnicalModel extends CarModel {
     this.turret.rotation.y = turret?.yaw ?? 0
     this.gun.rotation.x = turret?.pitch ?? 0
     const since = (performance.now() - this.firedAt) / 1000
-    this.gun.position.z = this.gunRest + (since < RECOIL_SECONDS ? RECOIL_STROKE * (1 - since / RECOIL_SECONDS) : 0)
+    this.gun.position.z = this.gunRest + slideBack(slideOf(KIND_TECHNICAL), since)
   }
 
   /** A round was just fired: the gun kicks back. */

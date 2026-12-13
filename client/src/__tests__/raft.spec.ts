@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { triangleCount } from './helpers'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { readModels, triangleCount } from './helpers'
 import { kindView } from '@/kinds'
 import { KIND_RAFT } from '@/net/codec'
-import { RaftModel } from '@/render/raft'
+import { RAFT_MODEL, RaftModel } from '@/render/raft'
 import { RAFT_HALF_EXTENTS, RAFT_MOTOR_SWING, RAFT_SEATS, RAFT_TURN_RATE } from '@/sim/consts'
 import { crewGun, seatHead, vehicleDef } from '@/sim/vehicles'
 
@@ -23,6 +23,7 @@ function sail(raft: RaftModel, frames: number, rate: number, speed: number, seat
 const outboard = (raft: RaftModel) => (raft as unknown as { motor: { rotation: { y: number } } }).motor.rotation.y
 const propeller = (raft: RaftModel) => (raft as unknown as { prop: { rotation: { z: number } } }).prop.rotation.z
 
+beforeAll(() => readModels(RAFT_MODEL))
 afterEach(() => vi.restoreAllMocks())
 
 describe('RaftModel', () => {

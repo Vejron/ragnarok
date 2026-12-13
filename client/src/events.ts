@@ -24,7 +24,8 @@ import type { Effects } from '@/render/effects'
 import type { Scorchmarks } from '@/render/scorchmarks'
 import type { Flinch } from '@/render/flinch'
 import { locate, onGlass, type HullMarks, type MarkKind } from '@/render/hullmarks'
-import { BLASTS, explosion, type ExplosionProfile } from '@/render/explosion'
+import { explosion } from '@/render/explosion'
+import { blastLights, blastOf, type ExplosionProfile } from '@/render/looks'
 import { LAUNCHER, PISTOL, RIFLE, SHOTGUN, smallArmsOf, type MuzzleProfile } from '@/render/gunfire'
 import type { Rockets } from '@/render/rockets'
 import { BOLT, type Rounds } from '@/render/rounds'
@@ -33,13 +34,13 @@ import { TitanModel } from '@/render/titan'
 import { TuppModel } from '@/render/tupp'
 import type { ProjectileTrails } from '@/render/trails'
 import { crashBurst, scrapeSparks, type FxWorld } from '@/render/tyres'
-import { bulletLifeTicks, bulletPosition, bulletTicksTo, bulletVelocity } from '@/sim/ballistics'
 import { vehicleDef } from '@/sim/vehicles'
-import { AP_BLAST_RADIUS, BALL_BLAST_RADIUS, BOMB_RADIUS, CANNON_RADIUS, EXPLOSION_RADIUS, EYE_HEIGHT, MISSILE_BLAST_RADIUS, MORTAR_RADIUS, ROCKET_BLAST_RADIUS, TICK_RATE, TORPEDO_BLAST_RADIUS, TITAN_RIDE_HEIGHT, TITAN_ROUND_RADIUS, TUPP_LASER_DAMAGE, TUPP_LASER_RANGE, WRECK_BLAST_RADIUS } from '@/sim/consts'
-import { DRONE_BLAST_RADIUS, GRENADE_BLAST_RADIUS, hitscanGunFor, ITEM_SNIPER, itemDef, LOITER_BLAST_RADIUS } from '@/sim/items'
+import { EYE_HEIGHT, TITAN_RIDE_HEIGHT, TUPP_LASER_DAMAGE, TUPP_LASER_RANGE } from '@/sim/consts'
+import { hitscanGunFor, ITEM_SNIPER, itemDef } from '@/sim/items'
 import type { Surroundings } from '@/surroundings'
 import type { VehicleSounds } from '@/vehicleaudio'
 import type { WorldView } from '@/worldview'
+import { FLYING, ROUNDS_HEAD, STRUCK, type OthersView, type RoundLeft } from '@/entities/others'
 
 /** A vehicle with no motion on record. */
 const STILL = new Vector3()
@@ -58,56 +59,36 @@ function breaksGlass(weapon: number): boolean {
 /** How hard a Carl Gustaf shakes its own shooter's view (`ChaseCam.kick`): trauma 0.7 is about a 17 cm shake. */
 const LAUNCHER_KICK = 0.7
 
-/** Weapons that only go off where they land: how wide, how it looks and what is heard. */
-const BLAST_OF: ReadonlyMap<number, { radius: number; profile: ExplosionProfile; sound: 'small' | 'big' | 'explosion' }> = new Map([
-  [WEAPON_ROCKET, { radius: ROCKET_BLAST_RADIUS, profile: BLASTS.rocket, sound: 'small' }],
-  [WEAPON_GRENADE, { radius: GRENADE_BLAST_RADIUS, profile: BLASTS.grenade, sound: 'small' }],
-  [WEAPON_SHELL, { radius: EXPLOSION_RADIUS, profile: BLASTS.shell, sound: 'big' }],
+/**
+ * What is heard of the weapons that only go off where they land. How wide each blast is and how it looks
+ * is `blastOf`'s (`crates/looks`, which the Quest reads too); a turret torn off its ring is not here, as it
+ * is shown apart.
+ */
+const BLAST_HEARD: ReadonlyMap<number, 'small' | 'big' | 'explosion'> = new Map([
+  [WEAPON_ROCKET, 'small'],
+  [WEAPON_GRENADE, 'small'],
+  [WEAPON_SHELL, 'big'],
   // A solid shot's little charge: a sharp crack rather than a fireball.
-  [WEAPON_AP, { radius: AP_BLAST_RADIUS, profile: BLASTS.cannon, sound: 'small' }],
-  [WEAPON_MORTAR, { radius: MORTAR_RADIUS, profile: BLASTS.shell, sound: 'big' }],
-  // A Titan's rotary cannon's heavy round: a shell's fireball, smaller than a mortar bomb's.
-  [WEAPON_ROTARY, { radius: TITAN_ROUND_RADIUS, profile: BLASTS.shell, sound: 'big' }],
-  // Round shot: iron, and a little powder where it lands.
-  [WEAPON_BALL, { radius: BALL_BLAST_RADIUS, profile: BLASTS.cannon, sound: 'small' }],
-  [WEAPON_WRECK, { radius: WRECK_BLAST_RADIUS, profile: BLASTS.wreck, sound: 'explosion' }],
-  [WEAPON_DRONE, { radius: DRONE_BLAST_RADIUS, profile: BLASTS.grenade, sound: 'small' }],
-  [WEAPON_LOITER, { radius: LOITER_BLAST_RADIUS, profile: BLASTS.shell, sound: 'explosion' }],
-  [WEAPON_MISSILE, { radius: MISSILE_BLAST_RADIUS, profile: BLASTS.shell, sound: 'explosion' }],
-  [WEAPON_AUTOCANNON, { radius: CANNON_RADIUS, profile: BLASTS.autocannon, sound: 'small' }],
-  // A hen's egg goes off like a plane's bomb, and as wide.
-  [WEAPON_BOMB, { radius: BOMB_RADIUS, profile: BLASTS.bomb, sound: 'explosion' }],
-  [WEAPON_EGG, { radius: BOMB_RADIUS, profile: BLASTS.bomb, sound: 'explosion' }],
-  // An Anvil's torpedo: a shell's fireball, and as loud as a bomb.
-  [WEAPON_TORPEDO, { radius: TORPEDO_BLAST_RADIUS, profile: BLASTS.shell, sound: 'explosion' }],
+  [WEAPON_AP, 'small'],
+  [WEAPON_MORTAR, 'big'],
+  [WEAPON_ROTARY, 'big'],
+  [WEAPON_BALL, 'small'],
+  [WEAPON_WRECK, 'explosion'],
+  [WEAPON_DRONE, 'small'],
+  [WEAPON_LOITER, 'explosion'],
+  [WEAPON_MISSILE, 'explosion'],
+  [WEAPON_AUTOCANNON, 'small'],
+  [WEAPON_BOMB, 'explosion'],
+  [WEAPON_EGG, 'explosion'],
+  // An Anvil's torpedo, as loud as a bomb.
+  [WEAPON_TORPEDO, 'explosion'],
 ])
 
-/** A bullet in flight on this client. */
-interface LiveBullet {
-  spawn: BulletSpawn
-  /** Ticks it flies before it gives up. */
-  life: number
-  /** Ticks after firing at which its end event says it stopped, once known. */
-  endTicks: number | null
-  /** Its first frame has played: arm, flash and sound. */
-  shown: boolean
-  /** Muzzle minus eye, closing as it flies. */
-  offset: Vector3 | null
-  /** Where it was drawn last frame, and whether it has cracked past the listener yet. */
-  last?: readonly number[]
-  cracked?: boolean
-}
-
-/** A round passing closer than this to the listener, metres, is heard cracking by. */
-const CRACK_DISTANCE = 6
-
-/** Where the segment `from`–`to` passes within `CRACK_DISTANCE` of `ear`, or null if it does not. */
-function passing(from: readonly number[], to: readonly number[], ear: { x: number; y: number; z: number }): [number, number, number] | null {
-  const d = [to[0]! - from[0]!, to[1]! - from[1]!, to[2]! - from[2]!]
-  const length = d[0]! * d[0]! + d[1]! * d[1]! + d[2]! * d[2]!
-  const along = length > 0 ? Math.min(1, Math.max(0, ((ear.x - from[0]!) * d[0]! + (ear.y - from[1]!) * d[1]! + (ear.z - from[2]!) * d[2]!) / length)) : 0
-  const p: [number, number, number] = [from[0]! + d[0]! * along, from[1]! + d[1]! * along, from[2]! + d[2]! * along]
-  return Math.hypot(p[0] - ear.x, p[1] - ear.y, p[2] - ear.z) < CRACK_DISTANCE ? p : null
+/** How weapon `weapon` goes off where it lands, and how it is heard; nothing for one that does not burst, or a turret torn off. */
+function blastWith(weapon: number) {
+  const sound = BLAST_HEARD.get(weapon)
+  const blast = sound && blastOf(weapon)
+  return blast && { ...blast, sound }
 }
 
 /** The speed (m/s) a basket's chains are struck at, along the way the disc that met them flew. */
@@ -140,6 +121,8 @@ export interface EventWorld {
   chase: ChaseCam
   surroundings: Surroundings
   fx: () => FxWorld
+  /** Everyone else, and the hand guns' rounds in flight with them (`OthersView.flyRounds`). */
+  others: () => OthersView
   localId: () => number | null
   /** The vehicle the local player drives, if any. */
   driving: () => number | null
@@ -162,20 +145,23 @@ export class Events {
   private pending: { tick: number; shot: ShotEvent }[] = []
   /** Marks rounds left on vehicles' armour, waiting likewise. */
   private marks: { tick: number; mark: HullMark }[] = []
-  /** Bullets in flight, flown from their spawn alone (`sim/ballistics.ts`); the server lists none after announcing them. */
-  private readonly bullets = new Map<number, LiveBullet>()
-  /** Bullets already seen, with the tick they were fired on: a spawn is sent twice and must not start a second round. */
-  private readonly seenBullets = new Map<number, number>()
+  /** A round's place and heading as it is drawn, written over for each. */
+  private readonly roundAt: [number, number, number] = [0, 0, 0]
+  private readonly roundHeading: [number, number, number] = [0, 0, 0]
   /** Soldiers' barrels still smoking after their last shot, by player: how hot (1 at the most), the gun's profile and which way it last fired. */
   private readonly hot = new Map<number, { heat: number; gun: MuzzleProfile; direction: Vector3 }>()
 
   constructor(private readonly world: EventWorld) {}
 
-  /** Takes snapshot `tick`'s shots and bullets. */
+  /**
+   * Takes snapshot `tick`'s shots and the rounds new in it (`News`): the rounds themselves are flown in
+   * the WASM, so here they are only marked on the map as fired.
+   */
   receive(tick: number, shots: readonly ShotEvent[], bullets: readonly BulletSpawn[]) {
     for (const shot of shots) this.pending.push({ tick, shot })
     if (this.pending.length > MAX_PENDING) this.pending.splice(0, this.pending.length - MAX_PENDING)
-    this.noteBullets(tick, bullets)
+    const now = bullets.length > 0 ? performance.now() : 0
+    for (const spawn of bullets) this.world.blips.fired(spawn.shooter, spawn.x, spawn.z, now)
   }
 
   /** Marks left on vehicles' armour as of `tick` (`S_MARKS`), to show when the picture gets there. */
@@ -184,7 +170,7 @@ export class Events {
     if (this.marks.length > MAX_PENDING) this.marks.splice(0, this.marks.length - MAX_PENDING)
   }
 
-  /** Plays what the picture has reached by `renderTick`, and draws the bullets in flight. */
+  /** Plays what the picture has reached by `renderTick`. */
   play(renderTick: number) {
     let played = 0
     while (played < this.pending.length && this.pending[played]!.tick <= renderTick) this.showShot(this.pending[played++]!.shot)
@@ -275,44 +261,59 @@ export class Events {
     }
   }
 
-  /** Draws every bullet where it has got to by `renderTick`, and ends the ones that have arrived. */
+  /**
+   * Draws every hand gun's round where it has got to by `renderTick` (`client_core::rounds`, through
+   * `OthersView.flyRounds`): each leaving its gun is seen and heard going off, each in the air is placed
+   * with its ribbon behind it, each that got to where it struck strikes there, and each that went by the
+   * listener close is heard cracking by.
+   */
   drawBullets(renderTick: number) {
-    const { rockets, trails } = this.world
-    for (const [id, bullet] of this.bullets) {
-      const n = renderTick - bullet.spawn.tick
-      if (n < 0) continue
-      if (n >= Math.min(bullet.life, bullet.endTicks ?? Infinity)) {
-        rockets.remove(id)
-        trails.end('b', id)
-        this.bullets.delete(id)
-        continue
-      }
-      const at = bulletPosition(bullet.spawn, n)
-      if (!bullet.shown) {
-        bullet.shown = true
-        this.bulletLeft(bullet, at)
-      }
-      // Someone else's round going by close: the snap of it, once.
-      if (bullet.last && !bullet.cracked && bullet.spawn.shooter !== this.world.localId()) {
-        const by = passing(bullet.last, at, this.world.scene.camera.position)
-        if (by) {
-          bullet.cracked = true
-          this.world.sounds.crack(by)
-        }
-      }
-      bullet.last = at
-      // It leaves the eye, but is drawn leaving the barrel: the difference closes over the first 25 m.
-      if (bullet.offset) {
-        const flown = n * Math.hypot(bullet.spawn.vx, bullet.spawn.vy, bullet.spawn.vz) / TICK_RATE
-        const keep = Math.max(0, 1 - flown / 25)
-        at[0] += bullet.offset.x * keep
-        at[1] += bullet.offset.y * keep
-        at[2] += bullet.offset.z * keep
-      }
-      rockets.place(id, PROJECTILE_BULLET, at, bulletVelocity(bullet.spawn, n))
-      // The ribbon starts where the round is first drawn, so it grows out of the barrel.
+    const { rockets, trails, sounds } = this.world
+    const frame = this.world.others().flyRounds(renderTick, this.world.scene.camera.position, this.world.localId(), this.bulletLeft)
+    const v = frame.v
+    const at = this.roundAt
+    const heading = this.roundHeading
+    let i = ROUNDS_HEAD
+    for (let n = 0; n < frame.flying; n++, i += FLYING) {
+      const id = v[i]!
+      at[0] = v[i + 1]!
+      at[1] = v[i + 2]!
+      at[2] = v[i + 3]!
+      heading[0] = v[i + 4]!
+      heading[1] = v[i + 5]!
+      heading[2] = v[i + 6]!
+      rockets.place(id, PROJECTILE_BULLET, at, heading)
       trails.follow('b', id, PROJECTILE_BULLET, at[0], at[1], at[2])
     }
+    for (let n = 0; n < frame.struck; n++, i += STRUCK) {
+      const id = v[i]!
+      rockets.remove(id)
+      trails.end('b', id)
+      this.bulletStruck(v[i + 1]!, v[i + 2]!, v[i + 3]!, v[i + 4]!, v[i + 5]!)
+    }
+    for (let n = 0; n < frame.gone; n++, i++) {
+      rockets.remove(v[i]!)
+      trails.end('b', v[i]!)
+    }
+    for (let n = 0; n < frame.cracks; n++, i += 3) sounds.crack([v[i]!, v[i + 1]!, v[i + 2]!])
+  }
+
+  /**
+   * A round flown here got to where the server said it struck, at `x`, `y`, `z`: sparks, or a sniper's
+   * burst, and the sound of what it struck, unless that was water or a window; one of the local player's
+   * own chips the wall.
+   */
+  private bulletStruck(shooter: number, item: number, x: number, y: number, z: number) {
+    const { effects, view, surroundings } = this.world
+    const to = new Vector3(x, y, z)
+    const throughGlass = view.glassStruck(x, y, z)
+    const sniper = item === ITEM_SNIPER
+    if (!surroundings.watery(to, sniper ? 0.45 : 0.25)) {
+      if (sniper) effects.burst(to, 0.8)
+      else effects.pelletStrike(to)
+      if (!throughGlass) this.struck(to)
+    }
+    if (shooter === this.world.localId() && !throughGlass) view.chipped(x, y, z, itemDef(item)?.damage ?? 0)
   }
 
   /**
@@ -348,8 +349,6 @@ export class Events {
   clear() {
     this.pending = []
     this.marks = []
-    this.bullets.clear()
-    this.seenBullets.clear()
     this.hot.clear()
   }
 
@@ -364,7 +363,7 @@ export class Events {
     const { effects, scorches, sounds, avatars, vehicles, view, surroundings, chase, scene } = this.world
     const local = this.world.localId()
     const to = new Vector3(shot.x, shot.y, shot.z)
-    const blast = BLAST_OF.get(shot.weapon)
+    const blast = blastWith(shot.weapon)
     // A round that ended on a window breaks its pane, whoever fired (the shot is told to everyone), and marks nothing on the wall round it.
     const throughGlass = !blast && breaksGlass(shot.weapon) && view.glassStruck(shot.x, shot.y, shot.z)
     if (blast) {
@@ -375,6 +374,8 @@ export class Events {
       const at: [number, number, number] = [to.x, to.y, to.z]
       if (blast.sound === 'explosion') sounds.explosion(at)
       else sounds.blast(at, blast.sound)
+      // An autocannon's round was sent flying when the gun fired: it stops where it burst, which is its spark.
+      if (shot.weapon === WEAPON_AUTOCANNON) this.world.rounds.struck(shot.shooter, to, PROJECTILE_BULLET, false)
     } else if (shot.weapon === WEAPON_FLARE) {
       // The flare itself is a projectile; this is the gun going off.
       avatars.of(shot.shooter)?.fire()
@@ -400,16 +401,12 @@ export class Events {
       sounds.blast([from.x, from.y, from.z], 'small')
       if (shot.shooter === local) chase.kick(LAUNCHER_KICK)
     } else if (shot.weapon === WEAPON_BULLET) {
-      // A bullet ended here; `shooter` is its id. It is drawn until it gets there.
-      const bullet = this.bullets.get(shot.shooter)
-      if (bullet) bullet.endTicks = bulletTicksTo(bullet.spawn, [shot.x, shot.y, shot.z])
-      const sniper = bullet?.spawn.item === ITEM_SNIPER
-      if (!surroundings.watery(to, sniper ? 0.45 : 0.25)) {
-        if (sniper) effects.burst(to, 0.8)
-        else effects.pelletStrike(to)
+      // The end of a round this client never flew (its spawn was lost, or it had run out of range):
+      // only where it struck. Those it flew strike when they get there (`bulletStruck`).
+      if (!surroundings.watery(to, 0.25)) {
+        effects.pelletStrike(to)
         if (!throughGlass) this.struck(to)
       }
-      if (bullet?.spawn.shooter === local && !throughGlass) view.chipped(to.x, to.y, to.z, itemDef(bullet.spawn.item)?.damage ?? 0)
     } else if (shot.weapon === WEAPON_LASER) {
       // The beam is drawn every frame, from the eyes; this is where it ends, and what it does there.
       const tupp = vehicles.model(shot.shooter)
@@ -430,17 +427,16 @@ export class Events {
       sounds.laserSizzle([to.x, to.y, to.z])
       if (this.world.driving() === shot.shooter && !throughGlass) view.chipped(to.x, to.y, to.z, TUPP_LASER_DAMAGE)
     } else if (shot.weapon === WEAPON_BLASTER) {
-      // An Ion's bolt was sent flying when it fired; this is where it strikes something, green.
-      if (!surroundings.watery(to, 0.25)) {
-        this.world.rounds.struck(to, BOLT)
-        sounds.laserSizzle([to.x, to.y, to.z])
-      }
+      // An Ion's bolt was sent flying when it fired; this is where it strikes something, green. It
+      // stops there either way, and sparks unless it went into water.
+      const wet = surroundings.watery(to, 0.25)
+      this.world.rounds.struck(shot.shooter, to, BOLT, !wet)
+      if (!wet) sounds.laserSizzle([to.x, to.y, to.z])
     } else if (shot.weapon === WEAPON_MG) {
       // The round was sent flying when the gun fired; this is where it strikes something.
-      if (!surroundings.watery(to, 0.25)) {
-        this.world.rounds.struck(to)
-        this.struck(to)
-      }
+      const wet = surroundings.watery(to, 0.25)
+      this.world.rounds.struck(shot.shooter, to, PROJECTILE_BULLET, !wet)
+      if (!wet) this.struck(to)
     } else if (shot.weapon === WEAPON_PELLET) {
       // A further pellet of a spread: the blast and the sound came with the first.
       const pellets = hitscanGunFor(WEAPON_SHOTGUN)
@@ -489,7 +485,8 @@ export class Events {
       sounds.ricochet([to.x, to.y, to.z])
     } else if (shot.weapon === WEAPON_TURRET) {
       this.world.wear.shedTurret(shot.shooter)
-      this.blast(to, CANNON_RADIUS, BLASTS.cannon, [0, 0])
+      const torn = blastOf(WEAPON_TURRET)!
+      this.blast(to, torn.radius, torn.profile, [0, 0])
       sounds.turretOff([to.x, to.y, to.z])
     } else if (shot.weapon === WEAPON_CRASH) {
       const car = vehicles.model(shot.shooter)
@@ -583,14 +580,12 @@ export class Events {
     }
     effects.burst(at, radius)
     explosion(this.world.fx(), this.world.debris, at, radius, profile, lean)
-    // A flash that lights the ground and what stands on it, and a shockwave racing out over the ground.
-    const reach = Math.min(2, Math.max(0.6, radius / 5))
-    scene.scene.lights.flash(at.x, at.y + 1.5, at.z, { color: 0xffa040, intensity: 5 * reach, radius: radius * 8, life: 0.6 })
-    // The fire burns on after the flash: a dimmer, redder light from inside it, on its own smoke and the ground under it.
-    scene.scene.lights.flash(at.x, at.y + radius * 0.4, at.z, { color: 0xff7a28, intensity: 1.8 * reach * Math.min(profile.fire, 1.5), radius: radius * 4, life: 1.6 })
+    // A flash that lights the ground and what stands on it, and the fire burning on after it, dimmer and redder.
+    for (const light of blastLights(radius, profile)) scene.scene.lights.flash(at.x, at.y + light.rise, at.z, light)
+    // A shockwave racing out over the ground.
     const ground = scene.groundAt(at.x, at.z)
     // A rapid-fire gun's rounds throw no ring: one each round would repeat the same pattern several times a second.
-    if (at.y - ground < radius && (profile.ring ?? true)) {
+    if (at.y - ground < radius && profile.ring) {
       effects.shockwave({ x: at.x, y: ground + 0.25, z: at.z }, radius)
       surroundings.grass?.blast(at.x, at.z, radius)
       surroundings.turf?.blast(at.x, at.z, radius)
@@ -600,20 +595,6 @@ export class Events {
     if (distance < radius * 8) chase.kick(Math.min(0.6, (radius / 8) * (1 - distance / (radius * 8))))
   }
 
-  /** Starts the bullets of a snapshot that are new; each is sent in two, in case one is lost. */
-  private noteBullets(tick: number, spawns: readonly BulletSpawn[]) {
-    for (const spawn of spawns) {
-      if (this.seenBullets.has(spawn.id)) continue
-      this.seenBullets.set(spawn.id, spawn.tick)
-      this.world.blips.fired(spawn.shooter, spawn.x, spawn.z, performance.now())
-      this.bullets.set(spawn.id, { spawn, life: bulletLifeTicks(spawn), endTicks: null, shown: false, offset: null })
-    }
-    if (this.seenBullets.size > 256) {
-      for (const [id, fired] of this.seenBullets) if (tick - fired > 300) this.seenBullets.delete(id)
-    }
-  }
-
-  /** The moment a bullet is first drawn: the shooter's arm, a flash at the muzzle and the shot's sound. */
   /**
    * A round striking something at `to`, heard by what it struck: earth on the open ground, stone off
    * a road or anything standing above the ground (a wall, a rock).
@@ -625,18 +606,22 @@ export class Events {
     this.world.sounds.impact([to.x, to.y, to.z], stone ? 'stone' : 'dirt')
   }
 
-  private bulletLeft(bullet: LiveBullet, at: readonly number[]) {
-    const { shooter, item } = bullet.spawn
-    const gun = itemDef(item)
-    // The local player's own gun kicked when they fired it (`Game.fireFeedback`).
-    if (shooter !== this.world.localId()) this.world.avatars.of(shooter)?.fire()
+  /**
+   * A round leaving its gun, as `OthersView.flyRounds` tells it: the shooter's arm and the flash at the
+   * muzzle they are drawn with, and the shot heard there, or where it left if they are not drawn. Its
+   * ribbon starts at the muzzle, so it grows out of the barrel. Answers the muzzle, which it is drawn
+   * leaving from.
+   */
+  private readonly bulletLeft: RoundLeft = (id, shooter, item, v, at) => {
+    const local = this.world.localId()
+    // The local player's own gun kicked, and went off, when they fired it (`Game.fireFeedback`).
+    if (shooter !== local) this.world.avatars.of(shooter)?.fire()
     const muzzle = this.muzzleOf(shooter)
     if (muzzle) {
-      bullet.offset = muzzle.clone().sub(new Vector3(at[0], at[1], at[2]))
-      // The local player's own shot went off when they fired it (`Game.fireFeedback`).
-      if (shooter !== this.world.localId()) this.soldierFired(shooter, muzzle, new Vector3(bullet.spawn.vx, bullet.spawn.vy, bullet.spawn.vz).normalize(), smallArmsOf(item))
+      if (shooter !== local) this.soldierFired(shooter, muzzle, new Vector3(v[at + 6]!, v[at + 7]!, v[at + 8]!), smallArmsOf(item))
+      this.world.trails.follow('b', id, PROJECTILE_BULLET, muzzle.x, muzzle.y, muzzle.z)
     }
-    const heard = muzzle ?? new Vector3(at[0], at[1], at[2])
-    this.world.sounds.gunshot([heard.x, heard.y, heard.z], gun?.sound ?? 'rifle')
+    this.world.sounds.gunshot(muzzle ? [muzzle.x, muzzle.y, muzzle.z] : [v[at + 3]!, v[at + 4]!, v[at + 5]!], itemDef(item)?.sound ?? 'rifle')
+    return muzzle
   }
 }

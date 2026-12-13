@@ -31,6 +31,7 @@ pub mod hum;
 pub mod gpu;
 pub mod models;
 pub mod notice;
+pub mod rams;
 pub mod recoil;
 pub mod revs;
 pub mod scope;

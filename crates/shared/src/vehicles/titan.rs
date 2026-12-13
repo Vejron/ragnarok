@@ -437,8 +437,9 @@ pub(super) const TITAN: VehicleDef = VehicleDef {
     doors: NO_DOORS,
 };
 
-/// Two-bone IK, as the client bends the Titan's limbs to draw them (`bend` in
-/// `client/src/render/titan.ts`, which this must match): where the joint between a bone `a` long from
+/// Two-bone IK, as both clients bend the Titan's limbs to draw them (`client_core::titan::posed`), and
+/// the browser an ape's arms (`bend` in `client/src/render/bend.ts`, which this must match, held to it
+/// by `titan-bend.fixture.json`): where the joint between a bone `a` long from
 /// `root` and one `b` long to `target` is, bent towards `pole`, and where the second bone ends. A target
 /// out of the bones' reach is brought to the end of it. Returns `(joint, end)`.
 pub fn bend(root: [f32; 3], target: [f32; 3], a: f32, b: f32, pole: [f32; 3]) -> ([f32; 3], [f32; 3]) {

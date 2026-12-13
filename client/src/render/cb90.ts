@@ -1,25 +1,12 @@
 import type { Node } from '@ragnarok/engine'
 import { TankModel, parseTankAsset, type TankLayout } from './tank'
-import { CB90_MG_BARREL_X } from '@/sim/consts'
+import { CB90_MG_BARREL_X, KIND_CB90 } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 
 export const CB90_MODEL_URL = assetUrl('models/cb90.glb')
 
-/**
- * The Swedish navy's coastal splinter camo, base coat first: grey-green with a darker green and a
- * blue-grey, then a darker scheme with the same, and a faded one.
- */
-const PAINTS = [
-  [0x6f7a68, 0x3e4a3a, 0x4f5a62],
-  [0x55604f, 0x7b8676, 0x3a434a],
-  [0x858c80, 0x4b5648, 0x5c666c],
-] as const
-/**
- * Its crew are soldiers, drawn where they are (the driver behind the cockpit's glass, the gunner standing
- * in the ring, the riders on the after deck), so no heads are drawn in hatches. The 25 mm barrel kicks
- * back a short way.
- */
-const LAYOUT: TankLayout = { driverHead: null, gunnerHead: null, wheelRadius: 1, trackHalf: 0, paints: PAINTS, recoilStroke: 0.12 }
+/** Its camo, its gun's slide and its crew's heads are its kind's look (`looks.ts`). */
+const LAYOUT: TankLayout = { kind: KIND_CB90, wheelRadius: 1, trackHalf: 0 }
 
 let asset: Node | null = null
 

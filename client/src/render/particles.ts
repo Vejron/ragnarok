@@ -1,5 +1,6 @@
 import { Color, ParticleSystem, type EmitSpec as EngineEmit, type ParticleSpec as EngineSpec } from '@ragnarok/engine'
 import { tinted } from './groundlight'
+import { HALO } from './looks'
 
 /** How one particle moves and looks over its life. */
 export interface ParticleSpec {
@@ -65,13 +66,6 @@ export interface EmitSpec extends Omit<ParticleSpec, 'life'> {
 /** The darkest a particle gets at night, against its colour by day, so smoke and dust stay readable. */
 export const NIGHT_FLOOR = 0.05
 
-/** A halo is this many times as wide as the light it is round, but reaches no more than `HALO_REACH` metres past it. */
-const HALO_SPREAD = 4
-const HALO_REACH = 3.5
-/** A halo's brightness at its heart against that of its light. */
-const HALO_STRENGTH = 0.16
-/** A halo lasts this many times as long as its light, so that a flash dies away and does not blink. */
-const HALO_LINGER = 1.6
 
 /** How fast the wind carries smoke, m/s. Which way it blows is the game's wind (`sim/wind.ts`). */
 export const WIND_SPEED = 1.2
@@ -226,8 +220,8 @@ export class Particles {
  * bright thing brings its own, so the glow costs pixels only where something is burning.
  */
 export function halo(pool: Pick<Particles, 'spawn'>, at: ParticleSpec['position'], size: number, life: number, color: number, glow: number) {
-  const across = Math.min(size * HALO_SPREAD, size + HALO_REACH * 2)
-  pool.spawn({ position: at, velocity: [0, 0, 0], life: life * HALO_LINGER, size: [across * 0.8, across], color, glow: glow * HALO_STRENGTH, alpha: 1, shape: 'glare' })
+  const across = Math.min(size * HALO.spread, size + HALO.reach * 2)
+  pool.spawn({ position: at, velocity: [0, 0, 0], life: life * HALO.linger, size: [across * 0.8, across], color, glow: glow * HALO.strength, alpha: 1, shape: 'glare' })
 }
 
 /** A lamp has its halo while it is nearer the eye than this, metres. */

@@ -87,8 +87,8 @@ The hotbar selection is kept, and the gun is back in hand on land.
 - `STANCE_SWIM` (5) is swimming with the head out. `STANCE_DIVE` (6) is with the eyes under. Both take
   precedence over every other stance.
 - A swimmer is never shown crouching.
-- The client's reconcile rebuilds `Character::swimming` from these stances. The WASM character
-  (`CHARACTER_LEN`) carries it as its 18th number.
+- The client's reconcile rebuilds `Character::swimming` from these stances. The WASM `Soldier`
+  carries it as its `swimming` field.
 - Protocol 72.
 
 ## Animation

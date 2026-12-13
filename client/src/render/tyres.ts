@@ -5,7 +5,7 @@ import { isTracked } from '@/sim/vehicles'
 import { halfExtentsOf } from '@/sim/kinds'
 import { groundOf, type Ground } from '@/sim/groundsound'
 import { tyreSlip, type WheelLayout } from '@/sim/slip'
-import { SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_GRASS, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, SURFACE_SAND, SURFACE_WATER, surfaceWetness } from '@/sim/surface'
+import { SURFACE_ASPHALT, SURFACE_GRASS, SURFACE_WATER, surfaceWetness } from '@/sim/surface'
 import { inMarshPool } from './marshnoise'
 import type { Particles } from './particles'
 import { iced, winter } from './season'
@@ -15,6 +15,7 @@ import { splash } from './splash'
 import { missileExhaust } from './launch'
 import type { Skidmarks } from './skidmarks'
 import type { Stir } from './waterwaves'
+import { markedOf, SPLASH, THRUSTER_RATE, TYRES, type Kick } from './looks'
 
 /** What every vehicle's effects draw into and look things up in. */
 export interface FxWorld {
@@ -44,9 +45,9 @@ export interface FxWorld {
   heard?: { splash(at: readonly [number, number, number], size: number, speed: number): void }
 }
 
-/** Particles are skipped for vehicles further from the camera than this, metres; marks reach a little further. */
-const PARTICLE_RANGE = 120
-const MARK_RANGE = 200
+/** Particles are skipped for vehicles further from the camera than this, metres; marks reach a little further (`crates/looks/src/tyres.rs`). */
+const PARTICLE_RANGE = TYRES.particleRange
+const MARK_RANGE = TYRES.markRange
 /** A wheel more than this above the ground under it is in the air. */
 const AIRBORNE = 0.3
 /** A hull whose underside is within this of the water surface, metres, rides on it (`skim`). */
@@ -76,19 +77,10 @@ const SLAP_SPEED = 2.5
 /** How quickly the smoothed slips and acceleration follow, per second. */
 const SMOOTHING = 12
 
-/** Marks and dust by surface: colour and opacity of a mark, colour of the cloud. */
-const MARKS: Record<number, { mark: number; alpha: number; cloud: number }> = {
-  [SURFACE_ASPHALT]: { mark: 0x161616, alpha: 0.6, cloud: 0xe4e4e4 },
-  [SURFACE_DIRT]: { mark: 0x4e3b26, alpha: 0.45, cloud: 0xb39874 },
-  [SURFACE_SAND]: { mark: 0x9c8455, alpha: 0.4, cloud: 0xdcc795 },
-  [SURFACE_GRASS]: { mark: 0x3f4a22, alpha: 0.38, cloud: 0x8c8a5c },
-  // Wet ruts, darker the wetter; a marsh throws no dust.
-  [SURFACE_MUD_FAINT]: { mark: 0x33281a, alpha: 0.5, cloud: 0x5e4a32 },
-  [SURFACE_MUD]: { mark: 0x2a2116, alpha: 0.58, cloud: 0x5e4a32 },
-  [SURFACE_MUD_DEEP]: { mark: 0x221b12, alpha: 0.64, cloud: 0x5e4a32 },
-}
-/** In a winter world everything off the ploughed roads is under snow: packed, blue-grey ruts and powder for dust. */
-const SNOW = { mark: 0x9fb0c2, alpha: 0.5, cloud: 0xf4f8ff }
+/** How deep a rut is, and the smoke, dust, gravel, clods and spray off a wheel (`looks::tyres`). */
+const { rut: RUT, grassDust: GRASS_DUST, gravel: GRAVEL, clods: CLODS, spray: SPRAY } = TYRES
+const SMOKE = TYRES.smoke as Kick
+const DUST = TYRES.dust as Kick
 /** A track's chassis bottom more than this above the ground under it throws no snow, metres. */
 const ROOST_AIRBORNE = 0.9
 /** How much snow a track throws where the road is ploughed, and off lake ice, against deep snow. */
@@ -361,34 +353,33 @@ export class VehicleFx {
         world.skids.lift(track)
         wet.push(contact.clone())
         this.wetBottom = Math.min(this.wetBottom ?? Infinity, contact.y)
-        if (particles && moving > 3 && Math.random() < dt * moving * 1.2) this.spray(world, contact)
+        if (particles && moving > SPRAY.speed && Math.random() < dt * moving * SPRAY.rate) this.spray(world, contact)
         return
       }
       const soft = surface !== SURFACE_ASPHALT
-      const look = winter && soft ? SNOW : (MARKS[surface] ?? MARKS[SURFACE_GRASS]!)
+      const look = markedOf(surface, winter)
       // Soft ground takes a faint rut from any wheel rolling over it; a tank's tracks always mark it; a marsh
       // takes a deep one from anything.
-      const rut = wetness > 0 ? (moving > 0.5 ? 0.6 : 0) : soft && (isTracked(this.kind) ? moving > 0.5 : moving > 8) ? 0.35 : 0
+      const rut = wetness > 0 ? (moving > RUT.wetSpeed ? RUT.wet : 0) : soft && (isTracked(this.kind) ? moving > RUT.trackedSpeed : moving > RUT.rollingSpeed) ? RUT.soft : 0
       const strength = Math.max(slip, rut)
-      if (strength > 0.12) world.skids.mark(track, contact, this.side, layout.width, look.mark, look.alpha * Math.min(1, strength + 0.2))
+      if (strength > RUT.from) world.skids.mark(track, contact, this.side, layout.width, look.mark, look.alpha * Math.min(1, strength + RUT.boost))
       else world.skids.lift(track)
       if (!particles) return
 
       if (surface === SURFACE_ASPHALT) {
-        if (slip > 0.15 && Math.random() < dt * 45 * slip) this.cloud(world, contact, look.cloud, 0.45, [0.5, 3.2], 2.2)
+        if (slip > SMOKE.from && Math.random() < dt * SMOKE.rate * slip) this.cloud(world, contact, look.cloud, SMOKE.alpha, SMOKE.size, SMOKE.life)
         return
       }
       if (wetness > 0) {
         // Clods of mud off the tyres instead of dust: when they spin, and behind anything quick.
-        const fling = slip + Math.max(0, moving - 4) / 12
-        if (Math.random() < dt * 40 * fling) this.gravel(world, contact, true)
+        const fling = slip + Math.max(0, moving - CLODS.speed) / CLODS.span
+        if (Math.random() < dt * CLODS.rate * fling) this.gravel(world, contact, true)
         return
       }
       // Dust off the tyres only when they slide in a hard turn, lock or spin pulling away: none off a car
       // rolling along or standing still.
-      const kick = slip
-      if (Math.random() < dt * 22 * kick) this.cloud(world, contact, look.cloud, surface === SURFACE_GRASS ? 0.28 : 0.4, [0.7, 3.6], 2.0)
-      if (surface !== SURFACE_GRASS && !winter && slip > 0.2 && Math.random() < dt * 60 * slip) this.gravel(world, contact)
+      if (slip > DUST.from && Math.random() < dt * DUST.rate * slip) this.cloud(world, contact, look.cloud, surface === SURFACE_GRASS ? GRASS_DUST : DUST.alpha, DUST.size, DUST.life)
+      if (surface !== SURFACE_GRASS && !winter && slip > GRAVEL.from && Math.random() < dt * GRAVEL.rate * slip) this.gravel(world, contact)
     })
     this.wet = wet.length > 0
     // A landing is the first wheel touching after a real drop through the air.
@@ -451,7 +442,7 @@ export class VehicleFx {
       velocity: [back.x + this.velocity.x * 0.5 + rand(-1.2, 1.2), rand(1.5, 4.5), back.z + this.velocity.z * 0.5 + rand(-1.2, 1.2)],
       life: rand(0.8, 1.6),
       size: mud ? [0.14, 0.1] : [0.09, 0.07],
-      color: mud ? (Math.random() < 0.5 ? 0x2b2116 : 0x3c3020) : Math.random() < 0.5 ? 0x3d3022 : 0x6b5a45,
+      color: (mud ? CLODS : GRAVEL).colours[Math.random() < 0.5 ? 0 : 1]!,
       alpha: 1,
       gravity: 9.8,
       bounce: !mud,
@@ -467,7 +458,7 @@ export class VehicleFx {
       velocity: [this.side.x * rand(-2.5, 2.5) + this.velocity.x * 0.3, rand(2, 4.5), this.side.z * rand(-2.5, 2.5) + this.velocity.z * 0.3],
       life: rand(0.5, 0.9),
       size: [0.25, 1.1],
-      color: 0xeaf5ff,
+      color: SPLASH.spray,
       alpha: 0.7,
       gravity: 9.8,
     })
@@ -655,10 +646,10 @@ export class VehicleFx {
   private downwash(world: FxWorld, here: Vector3, dt: number) {
     const ground = world.groundAt(here.x, here.z)
     const height = here.y - ground
-    if (height > 14) return
-    const strength = 1 - height / 14
+    if (height > TYRES.downwash) return
+    const strength = 1 - height / TYRES.downwash
     const surface = world.surfaceAt(here.x, here.z)
-    const color = surface === SURFACE_WATER ? 0xeaf5ff : (MARKS[surface] ?? MARKS[SURFACE_GRASS]!).cloud
+    const color = surface === SURFACE_WATER ? SPLASH.spray : markedOf(surface, false).cloud
     for (let i = 0; i < 3; i++) {
       if (Math.random() > dt * 40 * strength) continue
       const angle = rand(0, Math.PI * 2)
@@ -741,8 +732,7 @@ export function scrapeSparks(world: FxWorld, at: Vector3, velocity: Vector3) {
   }
 }
 
-/** Puffs per foot per second while a Titan's thrusters fire, and how far over the ground they still blow dust out, metres. */
-const THRUSTER_RATE = 70
+/** How far over the ground a Titan's thrusters still blow dust out, metres. Its puffs a second are `THRUSTER_RATE` (`looks.ts`). */
 const THRUSTER_WASH = 30
 
 /**

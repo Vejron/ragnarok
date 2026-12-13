@@ -38,7 +38,7 @@ Restart the server afterwards: it reads the whole world at start. The importer c
 | `--no-water` | Leave out lakes, rivers and streams (skips the water download). |
 | `--no-roofs` | Buildings stay boxes of their tagged height. The point cloud (the slowest and biggest download) is then only read for trees; add `--no-lidar-trees` to skip it completely. |
 | `--no-trees` | Skip the tree register. |
-| `--no-minimap` | Skip the pre-rendered top-down map: `minimap.webp` (2048 px, 4096 under a `minimap_image`; a lossy WebP next to `world.msgpack`, the overview the settings page and the embeds show) and the [map tiles](#map-tiles) the game shows. |
+| `--no-minimap` | Skip the pre-rendered top-down map: `minimap.webp` (2048 px, 4096 under a `minimap_image`; a lossy WebP next to `world.msgpack`, the overview the settings page shows) and the [map tiles](#map-tiles) the game shows. |
 | `--maptiles world.msgpack` | Only redraw that world's map (`minimap.webp` and `maptiles/`) from its tiles as they are, and exit: a second or two. A world whose `area.json` lays a print over its map needs a whole import. |
 | `--no-lidar-trees` | Only the register's trees: no woods, no garden trees. |
 | `--min-tree-height m` | Shortest tree taken from the laser, default 3 m above the terrain. |

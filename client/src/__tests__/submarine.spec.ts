@@ -1,16 +1,19 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { Vector3 } from '@ragnarok/engine'
 import { kindView } from '@/kinds'
 import { KIND_MISSILE, KIND_SUBMARINE, SUB_MAST_UP } from '@/net/codec'
 import { missileExhaust, missileLaunch } from '@/render/launch'
-import { MissileModel } from '@/render/missile'
-import { SubmarineModel } from '@/render/submarine'
+import { MISSILE_MODEL, MissileModel } from '@/render/missile'
+import { SUBMARINE_MODEL, SubmarineModel } from '@/render/submarine'
 import type { FxWorld } from '@/render/tyres'
 import { seatHint } from '@/seathints'
 import { seatView } from '@/seats'
 import { SUB_MAST_HEIGHT, SUB_SAIL_Z, SUB_TUBE_AT } from '@/sim/consts'
 import { isDrone, vehicleDef } from '@/sim/vehicles'
 import { triangleCount } from './helpers'
+import { boxOf, readModels } from './helpers'
+
+beforeAll(() => readModels(SUBMARINE_MODEL, MISSILE_MODEL))
 
 const IDENTITY = [0, 0, 0, 1] as const
 const sub = (tubes: number, scope: number, flags: number) => ({ tubes, scope, flags })
@@ -40,10 +43,9 @@ describe('the submarine', () => {
     settle(model, sub(0b1111, 1.2, SUB_MAST_UP))
     expect(model.periscope.visible).toBe(true)
     expect(model.periscope.rotation.y).toBeCloseTo(1.2)
-    // Its head (the mast's second part) stands just under where the camera's eye goes.
-    const head = model.periscope.children[1]!.getWorldPosition(new Vector3())
-    expect(head.z).toBeCloseTo(SUB_SAIL_Z)
-    expect(head.y).toBeCloseTo(SUB_MAST_HEIGHT, 0)
+    // Its mast stands in the sail, and its head's top by where the camera's eye goes.
+    expect(model.periscope.getWorldPosition(new Vector3()).z).toBeCloseTo(SUB_SAIL_Z)
+    expect(boxOf(model.periscope).max.y).toBeCloseTo(SUB_MAST_HEIGHT, 0)
   })
 
   it('gives its raised periscope away from afar: a glint brightest down the lens, and a feather of foam', () => {
@@ -86,7 +88,7 @@ describe('the submarine', () => {
     expect(model.lids).toHaveLength(SUB_TUBE_AT.length)
     settle(model, sub(0b1010, 0, 0))
     // An open lid stands up over the deck, swung towards the bow.
-    const lifted = model.lids.map((lid) => lid.children[0]!.getWorldPosition(new Vector3()).y - lid.position.y)
+    const lifted = model.lids.map((lid) => boxOf(lid).getCenter(new Vector3()).y - lid.position.y)
     expect(lifted.map((height) => height > 0.25)).toEqual([true, false, true, false])
     settle(model, sub(0b1111, 0, 0))
     expect(model.lids.every((lid) => Math.abs(lid.rotation.x) === 0)).toBe(true)

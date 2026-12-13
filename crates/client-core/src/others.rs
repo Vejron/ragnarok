@@ -1,20 +1,19 @@
-//! Everyone and everything else in the game as it is drawn: each entity's place and facing a little
-//! behind the newest snapshot, blended between the two snapshots round that moment, as the browser's
-//! presenters do (NETWORKING.md, "Interpolation").
+//! Everyone and everything else in the game as it is drawn: each entity a little behind the newest
+//! snapshot, as `entities::EntityStore::sample` blends it between the two snapshots round that moment
+//! for both clients (NETWORKING.md, "Interpolation"), read as the Quest draws it.
 
-use crate::replica::Replica;
+use crate::entities::{EntityStore, Sampled};
+use crate::titan::Limbs;
 use shared::consts::{BULLET_GRAVITY_SCALE, BULLET_SPEED, GRAVITY, KIND_SUBMARINE, KIND_TITAN, TICK_RATE, TITAN_EYE};
-use shared::quant::{from_cm, from_mrad, unpack_quat};
-use shared::quat::{about_y, blended, rotate};
+use shared::quat::{about_y, rotate};
 use shared::protocol::is_drone;
-use std::f32::consts::{PI, TAU};
-use shared::replicated::Replicated;
+use shared::replicated::{Heading, Orientation, Pintle, Place, Replicated, Turret};
 use shared::mounts::{Aim, Fire, Muzzle, Show};
 use shared::vehicles::submarine::{SUB_HATCH, SUB_MAST_HEIGHT, SUB_SAIL_Z};
 use shared::vehicles::{seat_head, vehicle_def};
 
 /// One entity to draw.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy)]
 pub struct Shown<'a> {
     pub id: u32,
     /// `KIND_*`: which model it is.
@@ -25,77 +24,59 @@ pub struct Shown<'a> {
     /// about +y.
     pub orientation: [f32; 4],
     /// How fast it moves over the ground between the two snapshots, x and z, m/s: what a soldier's
-    /// stride keeps pace with. Nothing for one the older snapshot does not have.
+    /// stride keeps pace with. Still outside them.
     pub velocity: [f32; 2],
-    /// Everything the newer of the two snapshots says of it.
+    /// What the snapshot nearer the moment drawn says of it: what does not blend (its kind, flags,
+    /// seat, health and so on).
     pub entity: &'a Replicated,
-    /// What the older says of it, if it has it, and how far from the older to the newer it is
-    /// drawn, 0 to 1: for what is blended besides its place (a Titan's limbs).
-    pub was: Option<&'a Replicated>,
-    pub share: f32,
+    /// It as the store drew it, for what is blended besides its place (its turret, a Titan's limbs).
+    drawn: Sampled<'a>,
 }
 
-/// An entity's turn in one snapshot: its chassis' quaternion if it has one, else its heading about +y.
-fn turn(entity: &Replicated) -> [f32; 4] {
-    if let Some(orientation) = entity.orientation {
-        return unpack_quat([orientation.qx, orientation.qy, orientation.qz]);
-    }
-    about_y(entity.heading.map_or(0.0, |heading| from_mrad(heading.yaw)))
+/// Where a sampled entity is drawn, metres, if it has a place.
+fn position(drawn: &Sampled) -> Option<[f64; 3]> {
+    drawn.component::<Place>().map(|place| [place[0], place[1], place[2]])
 }
 
-/// The entities to draw at server tick `tick` (the clock's tick less its interpolation delay), all
-/// but `own`: those with a place and a kind that are not riding in something, a shot in flight or a
-/// thing lying to be picked up. One that the older snapshot does not have is where the newer has it.
-pub fn shown(replica: &Replica, tick: f64, own: Option<u32>) -> Vec<Shown<'_>> {
-    let Some((from, to, share, apart)) = replica.around(tick) else { return Vec::new() };
-    let seconds = f64::from(apart) / f64::from(TICK_RATE);
-    let mut out = Vec::new();
-    for (id, entity) in to {
-        let (Some(place), Some(kind)) = (entity.place, entity.kind.as_ref()) else { continue };
-        if Some(*id) == own || entity.seated.is_some() || entity.projectile.is_some() || entity.pickup.is_some() {
-            continue;
-        }
-        let now = [place.x, place.y, place.z].map(|c| f64::from(from_cm(c)));
-        let was = from.binary_search_by_key(id, |(id, _)| *id).ok().map(|at| &from[at].1).filter(|was| was.place.is_some());
-        let (position, velocity) = match was.and_then(|was| was.place) {
-            Some(was) => {
-                let was = [was.x, was.y, was.z].map(|c| f64::from(from_cm(c)));
-                let velocity = if seconds > 0.0 { [((now[0] - was[0]) / seconds) as f32, ((now[2] - was[2]) / seconds) as f32] } else { [0.0; 2] };
-                (std::array::from_fn(|k| was[k] + (now[k] - was[k]) * f64::from(share)), velocity)
-            }
-            None => (now, [0.0; 2]),
-        };
-        let orientation = was.map_or(turn(entity), |was| blended(turn(was), turn(entity), share));
-        out.push(Shown { id: *id, kind: kind.kind, position, orientation, velocity, entity, was, share });
+/// The entities to draw as the store's last `sample` drew them, all but `own`: those with a place and
+/// a kind that are not riding in something, a shot in flight or a thing lying to be picked up.
+pub fn shown(store: &EntityStore, own: Option<u32>) -> Vec<Shown<'_>> {
+    store.sampled().filter_map(|drawn| shown_one(drawn).filter(|shown| Some(shown.id) != own)).collect()
+}
+
+/// Entity `drawn` to draw, if it is one `shown` lists.
+fn shown_one(drawn: Sampled<'_>) -> Option<Shown<'_>> {
+    let entity = drawn.entity;
+    let (Some(position), Some(kind)) = (position(&drawn), entity.kind.as_ref()) else { return None };
+    if entity.seated.is_some() || entity.projectile.is_some() || entity.pickup.is_some() {
+        return None;
     }
-    out
+    let orientation = match drawn.component::<Orientation>() {
+        Some(q) => [q[0], q[1], q[2], q[3]].map(|c| c as f32),
+        None => about_y(drawn.field::<Heading>("yaw").unwrap_or(0.0) as f32),
+    };
+    let velocity = drawn.velocity.map_or([0.0; 2], |[x, _, z]| [x as f32, z as f32]);
+    Some(Shown { id: drawn.id, kind: kind.kind, position, orientation, velocity, entity, drawn })
 }
 
 impl Shown<'_> {
     /// How its turret is trained, radians (yaw to the left of its hull, pitch up), blended between
     /// the two snapshots round the moment drawn the short way round; level and ahead without one.
     pub fn turret(&self) -> (f32, f32) {
-        let trained = |entity: &Replicated| entity.turret.as_ref().map(|turret| (turret.yaw, turret.pitch));
-        self.trained(trained)
+        let (yaw, pitch) = (self.drawn.field::<Turret>("yaw"), self.drawn.field::<Turret>("pitch"));
+        (yaw.unwrap_or(0.0) as f32, pitch.unwrap_or(0.0) as f32)
     }
 
     /// How its roof gun is trained on what it sits on, radians, blended as `turret` is.
     pub fn pintle(&self) -> (f32, f32) {
-        let trained = |entity: &Replicated| entity.pintle.as_ref().map(|pintle| (pintle.yaw, pintle.pitch));
-        self.trained(trained)
+        let (yaw, pitch) = (self.drawn.field::<Pintle>("yaw"), self.drawn.field::<Pintle>("pitch"));
+        (yaw.unwrap_or(0.0) as f32, pitch.unwrap_or(0.0) as f32)
     }
 
-    /// A yaw and pitch that `of` reads from a snapshot, milliradians, blended between the two.
-    fn trained(&self, of: impl Fn(&Replicated) -> Option<(i16, i16)>) -> (f32, f32) {
-        let Some((yaw, pitch)) = of(self.entity).map(|(yaw, pitch)| (from_mrad(yaw), from_mrad(pitch))) else { return (0.0, 0.0) };
-        match self.was.and_then(of) {
-            Some((from, rise)) => {
-                let (from, rise) = (from_mrad(from), from_mrad(rise));
-                let turn = (yaw - from + PI).rem_euclid(TAU) - PI;
-                (from + turn * self.share, rise + (pitch - rise) * self.share)
-            }
-            None => (yaw, pitch),
-        }
+    /// A Titan's limbs, blended between the two snapshots round the moment drawn, the stepping foot's
+    /// lift with them; nothing for one the server has said nothing of them for (`Sampled::limbs`).
+    pub fn limbs(&self) -> Option<Limbs> {
+        self.drawn.limbs()
     }
 }
 
@@ -110,15 +91,16 @@ pub struct Rider {
     pub held: u8,
 }
 
-/// Everyone but `own` who rides in something at server tick `tick`, as the newer of the two
-/// snapshots round it has them: they are drawn in the seat of the vehicle as it is drawn.
-pub fn riders(replica: &Replica, tick: f64, own: Option<u32>) -> Vec<Rider> {
-    let Some((_, to, ..)) = replica.around(tick) else { return Vec::new() };
-    to.iter()
-        .filter(|(id, entity)| Some(*id) != own && entity.place.is_none())
-        .filter_map(|(id, entity)| {
+/// Everyone but `own` who rides in something as the store's last `sample` drew them, as the snapshot
+/// nearer the moment drawn has them: they are drawn in the seat of the vehicle as it is drawn.
+pub fn riders(store: &EntityStore, own: Option<u32>) -> Vec<Rider> {
+    store
+        .sampled()
+        .filter(|drawn| Some(drawn.id) != own && drawn.entity.place.is_none())
+        .filter_map(|drawn| {
+            let entity = drawn.entity;
             let seated = entity.seated.as_ref()?;
-            Some(Rider { id: *id, kind: entity.kind.as_ref()?.kind, vehicle: seated.vehicle, seat: seated.seat, held: entity.flags.as_ref().map_or(0, |flags| flags.held) })
+            Some(Rider { id: drawn.id, kind: entity.kind.as_ref()?.kind, vehicle: seated.vehicle, seat: seated.seat, held: entity.flags.as_ref().map_or(0, |flags| flags.held) })
         })
         .collect()
 }
@@ -218,16 +200,13 @@ pub fn roof_gun(kind: u8) -> Option<Trained> {
     })
 }
 
-/// The seat `own` rides in at server tick `tick`, with the vehicle where `shown` draws it, so that
-/// whoever looks out from the seat moves with the hull they see. `driven` is the vehicle they
-/// drive as their own prediction has it (its id, its chassis centre and its turn), which is then
-/// where that hull is. Nothing while on foot, or while the vehicle is not in the snapshots round
-/// `tick`.
-pub fn seat(replica: &Replica, tick: f64, own: Option<u32>, driven: Option<(u32, [f32; 3], [f32; 4])>) -> Option<Seat> {
-    let (_, to, ..) = replica.around(tick)?;
-    let own = own?;
-    let seated = to.binary_search_by_key(&own, |(id, _)| *id).ok().and_then(|at| to[at].1.seated.as_ref())?;
-    let mut hull = shown(replica, tick, Some(own)).into_iter().find(|shown| shown.id == seated.vehicle)?;
+/// The seat `own` rides in as the store's last `sample` drew them, with the vehicle where `shown`
+/// draws it, so that whoever looks out from the seat moves with the hull they see. `driven` is the
+/// vehicle they drive as their own prediction has it (its id, its chassis centre and its turn), which
+/// is then where that hull is. Nothing while on foot, or while the vehicle is not drawn.
+pub fn seat(store: &EntityStore, own: Option<u32>, driven: Option<(u32, [f32; 3], [f32; 4])>) -> Option<Seat> {
+    let seated = store.sampled_one(own?)?.entity.seated.as_ref()?;
+    let mut hull = store.sampled_one(seated.vehicle).and_then(shown_one)?;
     if let Some((_, position, orientation)) = driven.filter(|(id, ..)| *id == hull.id) {
         hull.position = position.map(f64::from);
         hull.orientation = orientation;
@@ -265,31 +244,33 @@ pub struct InFlight {
     pub kind: u8,
     /// Where it is, metres.
     pub position: [f64; 3],
-    /// The way it is going, a unit vector, or nothing for one the older snapshot does not have
-    /// or that lies still.
+    /// The way it is going, a unit vector: between the two snapshots round the moment drawn, or, held
+    /// at its newest as it ends, as it went between its last two. Nothing for one seen in one
+    /// snapshot alone (just fired) or that lies still.
     pub heading: Option<[f32; 3]>,
+    /// How fast it is going, m/s, as `heading` has it; 0 with no heading.
+    pub speed: f32,
 }
 
-/// The shots in flight at server tick `tick`, blended between the two snapshots round it as
-/// `shown` blends everything else.
-pub fn in_flight(replica: &Replica, tick: f64) -> Vec<InFlight> {
-    let Some((from, to, share, _)) = replica.around(tick) else { return Vec::new() };
-    let mut out = Vec::new();
-    for (id, entity) in to {
-        let (Some(place), Some(projectile)) = (entity.place, entity.projectile.as_ref()) else { continue };
-        let now = [place.x, place.y, place.z].map(|c| f64::from(from_cm(c)));
-        let was = from.binary_search_by_key(id, |(id, _)| *id).ok().and_then(|at| from[at].1.place).map(|was| [was.x, was.y, was.z].map(|c| f64::from(from_cm(c))));
-        let (position, heading) = match was {
-            Some(was) => {
-                let moved: [f64; 3] = std::array::from_fn(|k| now[k] - was[k]);
-                let length = moved.iter().map(|c| c * c).sum::<f64>().sqrt();
-                (std::array::from_fn(|k| was[k] + moved[k] * f64::from(share)), (length > 1e-3).then(|| moved.map(|c| (c / length) as f32)))
-            }
-            None => (now, None),
-        };
-        out.push(InFlight { id: *id, kind: projectile.kind, position, heading });
-    }
-    out
+/// How fast a shot must go to be said to head anywhere, m/s: a millimetre a tick.
+const HEADING_SPEED: f64 = 0.001 * TICK_RATE as f64;
+
+/// The shots in flight as the store's last `sample` drew them, blended between the two snapshots
+/// round the moment drawn as everything else is. One is not drawn before the moment it was first seen.
+/// One held at its newest snapshot keeps the way it went between its last two: a shot that has
+/// struck is held there until the picture reaches the moment it went, and keeps its streak.
+pub fn in_flight(store: &EntityStore) -> Vec<InFlight> {
+    store
+        .sampled()
+        .filter_map(|drawn| {
+            let projectile = drawn.entity.projectile.as_ref()?;
+            let position = position(&drawn)?;
+            let velocity = drawn.velocity.or_else(|| store.newest_velocity(drawn.id)).unwrap_or([0.0; 3]);
+            let speed = velocity.iter().map(|c| c * c).sum::<f64>().sqrt();
+            let heading = (speed > HEADING_SPEED).then(|| velocity.map(|c| (c / speed) as f32));
+            Some(InFlight { id: drawn.id, kind: projectile.kind, position, heading, speed: if heading.is_some() { speed as f32 } else { 0.0 } })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -297,25 +278,26 @@ mod tests {
     use super::*;
     use shared::consts::{KIND_JEEP, KIND_MISSILE, KIND_SOLDIER, KIND_TANK};
     use shared::protocol::PROJECTILE_ROCKET;
-    use shared::replicated::{Heading, Kind, Orientation, Pintle, Place, Projectile, Seated, Turret, diff};
+    use shared::replicated::{Kind, Projectile, Seated, Titan};
 
     fn soldier(x: i32, yaw: i16) -> Replicated {
         Replicated { place: Some(Place { x, y: 100, z: -50 }), heading: Some(Heading { yaw }), kind: Some(Kind { kind: KIND_SOLDIER }), ..Default::default() }
     }
 
-    fn replica(scenes: &[(u32, Vec<(u32, Replicated)>)]) -> Replica {
-        let mut replica = Replica::default();
+    /// A store told of `scenes` in turn, each the newest so far, and drawn at server tick 11.
+    fn replica(scenes: &[(u32, Vec<(u32, Replicated)>)]) -> EntityStore {
+        let mut store = EntityStore::default();
         for (tick, scene) in scenes {
-            let (updates, removed) = diff::<Replicated, Replicated>(&[], scene);
-            replica.receive(*tick, 0, &updates, &removed).unwrap();
+            store.push(*tick, scene, true);
         }
-        replica
+        store.sample(11.0);
+        store
     }
 
     #[test]
     fn a_soldier_is_drawn_between_where_two_snapshots_have_them_and_turned_between_their_headings() {
         let replica = replica(&[(10, vec![(7, soldier(0, 0))]), (12, vec![(7, soldier(200, 1000))])]);
-        let seen = shown(&replica, 11.0, None);
+        let seen = shown(&replica, None);
         assert_eq!(seen.len(), 1);
         assert!((seen[0].position[0] - 1.0).abs() < 1e-6 && (seen[0].position[1] - 1.0).abs() < 1e-6, "{:?}", seen[0].position);
         // Two metres along +x in two ticks.
@@ -329,7 +311,7 @@ mod tests {
     fn a_turn_past_half_a_circle_goes_the_short_way() {
         // From 3 radians to -3 radians is 0.28 of a radian on through the back, not 6 the other way.
         let replica = replica(&[(10, vec![(7, soldier(0, 3000))]), (12, vec![(7, soldier(0, -3000))])]);
-        let [_, y, _, w] = shown(&replica, 11.0, None)[0].orientation;
+        let [_, y, _, w] = shown(&replica, None)[0].orientation;
         let yaw = 2.0 * y.atan2(w);
         assert!((yaw.abs() - std::f32::consts::PI).abs() < 0.01, "{yaw}");
     }
@@ -340,7 +322,7 @@ mod tests {
         let nameless = Replicated { kind: None, ..soldier(0, 0) };
         let jeep = Replicated { place: Some(Place { x: 500, y: 0, z: 0 }), orientation: Some(Orientation { qx: 0, qy: 23170, qz: 0 }), kind: Some(Kind { kind: KIND_JEEP }), ..Default::default() };
         let replica = replica(&[(10, vec![(1, soldier(0, 0))]), (12, vec![(1, soldier(100, 0)), (2, rider), (3, nameless), (4, jeep)])]);
-        let seen = shown(&replica, 11.0, Some(1));
+        let seen = shown(&replica, Some(1));
         assert_eq!(seen.iter().map(|shown| shown.id).collect::<Vec<_>>(), vec![4]);
         assert_eq!(seen[0].kind, KIND_JEEP);
         assert!((seen[0].position[0] - 5.0).abs() < 1e-6);
@@ -355,7 +337,7 @@ mod tests {
         let jeep = Replicated { place: Some(Place { x: 500, y: 0, z: 0 }), orientation: Some(Orientation { qx: 0, qy: 23170, qz: 0 }), kind: Some(Kind { kind: KIND_JEEP }), ..Default::default() };
         let rider = Replicated { place: None, seated: Some(Seated { vehicle: 4, seat: 1, ..Default::default() }), ..soldier(0, 0) };
         let replica = replica(&[(10, vec![(1, rider.clone()), (4, jeep.clone())]), (12, vec![(1, rider), (4, jeep), (7, soldier(0, 0))])]);
-        let seat = seat(&replica, 11.0, Some(1), None).expect("a seat");
+        let seat = seat(&replica, Some(1), None).expect("a seat");
         assert_eq!((seat.vehicle, seat.kind, seat.seat), (4, KIND_JEEP, 1));
         // The seat's head is 0.4 m right, 0.62 m up and 0.3 m ahead in the hull, and the hull's
         // right is the world's -z and its ahead the world's -x.
@@ -369,14 +351,14 @@ mod tests {
         for (got, expected) in seat.orientation.iter().zip([0.0, quarter, 0.0, quarter]) {
             assert!((got - expected).abs() < 1e-3, "{:?}", seat.orientation);
         }
-        assert_eq!(super::seat(&replica, 11.0, Some(7), None), None);
+        assert_eq!(super::seat(&replica, Some(7), None), None);
         // Sealed in a tank they look out from over its turret, whichever seat they are in.
         let tank = Replicated { place: Some(Place { x: 0, y: 0, z: 0 }), orientation: Some(Orientation { qx: 0, qy: 0, qz: 0 }), kind: Some(Kind { kind: KIND_TANK }), ..Default::default() };
         let crew = Replicated { place: None, seated: Some(Seated { vehicle: 4, seat: 0, ..Default::default() }), ..soldier(0, 0) };
         let sealed = super::tests::replica(&[(10, vec![(1, crew.clone()), (4, tank.clone())]), (12, vec![(1, crew), (4, tank.clone())])]);
         let turret = trained(KIND_TANK).expect("a turret");
         assert_eq!((turret.seat, turret.stand_in, turret.arc), (1, Some(0), Some((shared::consts::SHELL_SPEED, GRAVITY))));
-        let head = super::seat(&sealed, 11.0, Some(1), None).expect("a seat").head;
+        let head = super::seat(&sealed, Some(1), None).expect("a seat").head;
         let expected = [turret.pivot[0], turret.pivot[1] + SEALED_HEAD, turret.pivot[2]].map(f64::from);
         for k in 0..3 {
             assert!((head[k] - expected[k]).abs() < 1e-3, "{head:?} for {expected:?}");
@@ -395,27 +377,27 @@ mod tests {
         let turned = Replicated { turret: Some(Turret { yaw: 1571, ..Default::default() }), ..tank.clone() };
         let gunner = Replicated { place: None, seated: Some(Seated { vehicle: 4, seat: shared::vehicles::tank::TANK_MG_SEAT as u8, ..Default::default() }), ..soldier(0, 0) };
         let roof = super::tests::replica(&[(10, vec![(1, gunner.clone()), (4, turned.clone())]), (12, vec![(1, gunner), (4, turned)])]);
-        let head = super::seat(&roof, 11.0, Some(1), None).expect("a seat").head;
+        let head = super::seat(&roof, Some(1), None).expect("a seat").head;
         let expected = seat_head(KIND_TANK, shared::vehicles::tank::TANK_MG_SEAT, std::f32::consts::FRAC_PI_2).unwrap().map(f64::from);
         for k in 0..3 {
             assert!((head[k] - expected[k]).abs() < 1e-2, "{head:?} for {expected:?}");
         }
         assert!(head[0] > 0.8, "{head:?}");
         // At the wheel of a hull their own prediction has 2 m further along +x, they are 2 m further too.
-        let ahead = super::seat(&replica, 11.0, Some(1), Some((4, [7.0, 0.0, 0.0], seat.orientation))).expect("a seat");
+        let ahead = super::seat(&replica, Some(1), Some((4, [7.0, 0.0, 0.0], seat.orientation))).expect("a seat");
         assert!((ahead.head[0] - seat.head[0] - 2.0).abs() < 1e-3, "{:?}", ahead.head);
         // Flying a missile, as a Titan's pilot or a submarine's officer does, they look out of its nose.
         let missile = Replicated { place: Some(Place { x: 0, y: 12000, z: 0 }), orientation: Some(Orientation { qx: 0, qy: 0, qz: 0 }), kind: Some(Kind { kind: KIND_MISSILE }), ..Default::default() };
         let flier = Replicated { place: None, seated: Some(Seated { vehicle: 4, seat: 0, ..Default::default() }), ..soldier(0, 0) };
         let flown = super::tests::replica(&[(10, vec![(1, flier.clone()), (4, missile.clone())]), (12, vec![(1, flier), (4, missile)])]);
-        assert_eq!(super::seat(&flown, 11.0, Some(1), None).expect("a seat").head, [0.0, 120.0, 0.0]);
+        assert_eq!(super::seat(&flown, Some(1), None).expect("a seat").head, [0.0, 120.0, 0.0]);
         // In a submarine its captain stands on the bridge atop the sail, and its officer looks
         // through the periscope's head over it.
         let sub = Replicated { place: Some(Place { x: 0, y: 0, z: 0 }), orientation: Some(Orientation { qx: 0, qy: 0, qz: 0 }), kind: Some(Kind { kind: KIND_SUBMARINE }), ..Default::default() };
         for (seat, eye) in [(0, SUB_HATCH[1] + BRIDGE_HEAD), (1, SUB_MAST_HEIGHT + PERISCOPE_EYE_UP)] {
             let crew = Replicated { place: None, seated: Some(Seated { vehicle: 4, seat, ..Default::default() }), ..soldier(0, 0) };
             let sealed = super::tests::replica(&[(10, vec![(1, crew.clone()), (4, sub.clone())]), (12, vec![(1, crew), (4, sub.clone())])]);
-            let head = super::seat(&sealed, 11.0, Some(1), None).expect("a seat").head;
+            let head = super::seat(&sealed, Some(1), None).expect("a seat").head;
             assert!((head[1] - f64::from(eye)).abs() < 1e-3 && (head[2] - f64::from(SUB_SAIL_Z)).abs() < 1e-3, "seat {seat}: {head:?}");
         }
     }
@@ -430,10 +412,10 @@ mod tests {
             ..Default::default()
         };
         let replica = replica(&[(10, vec![(4, tank(3000, 0))]), (12, vec![(4, tank(-3000, 100))])]);
-        let (yaw, pitch) = shown(&replica, 11.0, None)[0].turret();
+        let (yaw, pitch) = shown(&replica, None)[0].turret();
         assert!((yaw.abs() - std::f32::consts::PI).abs() < 0.01 && (pitch - 0.05).abs() < 1e-3, "{yaw} {pitch}");
         // The roof gun swings from 1.5 rad left to 1.5 rad right through ahead, not behind.
-        let (yaw, pitch) = shown(&replica, 11.0, None)[0].pintle();
+        let (yaw, pitch) = shown(&replica, None)[0].pintle();
         assert!(yaw.abs() < 0.01 && (pitch + 0.05).abs() < 1e-3, "{yaw} {pitch}");
     }
 
@@ -442,15 +424,77 @@ mod tests {
         let jeep = Replicated { place: Some(Place { x: 500, y: 0, z: 0 }), orientation: Some(Orientation { qx: 0, qy: 0, qz: 0 }), kind: Some(Kind { kind: KIND_JEEP }), ..Default::default() };
         let rider = |seat: u8| Replicated { place: None, seated: Some(Seated { vehicle: 4, seat, ..Default::default() }), ..soldier(0, 0) };
         let replica = replica(&[(10, vec![(1, rider(0)), (2, rider(1)), (4, jeep.clone())]), (12, vec![(1, rider(0)), (2, rider(1)), (4, jeep), (7, soldier(0, 0))])]);
-        assert_eq!(riders(&replica, 11.0, Some(1)), vec![Rider { id: 2, kind: KIND_SOLDIER, vehicle: 4, seat: 1, held: 0 }]);
+        assert_eq!(riders(&replica, Some(1)), vec![Rider { id: 2, kind: KIND_SOLDIER, vehicle: 4, seat: 1, held: 0 }]);
     }
 
     #[test]
-    fn a_shot_in_flight_is_between_its_two_places_heading_from_one_to_the_other_and_is_no_entity_to_stand() {
+    fn a_shot_in_flight_is_between_its_two_places_heading_and_going_from_one_to_the_other_and_is_no_entity_to_stand() {
         let rocket = |z: i32| Replicated { place: Some(Place { x: 0, y: 300, z }), projectile: Some(Projectile { kind: PROJECTILE_ROCKET }), ..Default::default() };
         let replica = replica(&[(10, vec![(1, soldier(0, 0)), (9, rocket(0))]), (12, vec![(1, soldier(0, 0)), (9, rocket(-400))])]);
-        let flying = in_flight(&replica, 11.0);
-        assert_eq!(flying, vec![InFlight { id: 9, kind: PROJECTILE_ROCKET, position: [0.0, 3.0, -2.0], heading: Some([0.0, 0.0, -1.0]) }]);
-        assert_eq!(shown(&replica, 11.0, None).iter().map(|shown| shown.id).collect::<Vec<_>>(), vec![1]);
+        let flying = in_flight(&replica);
+        // Four metres in the two ticks between the snapshots is 120 m/s.
+        assert!(flying.len() == 1 && (flying[0].speed - 120.0).abs() < 1e-3, "{flying:?}");
+        assert_eq!(flying, vec![InFlight { id: 9, kind: PROJECTILE_ROCKET, position: [0.0, 3.0, -2.0], heading: Some([0.0, 0.0, -1.0]), speed: flying[0].speed }]);
+        assert_eq!(shown(&replica, None).iter().map(|shown| shown.id).collect::<Vec<_>>(), vec![1]);
+    }
+
+    #[test]
+    fn one_the_newest_snapshot_no_longer_has_is_drawn_until_the_picture_reaches_the_moment_it_went() {
+        let mut store = replica(&[(10, vec![(1, soldier(0, 0)), (7, soldier(300, 0))]), (12, vec![(1, soldier(100, 0))])]);
+        let seen = shown(&store, None);
+        assert_eq!(seen.iter().map(|shown| shown.id).collect::<Vec<_>>(), vec![1, 7]);
+        // Where the last snapshot that had it says, and still.
+        assert_eq!((seen[1].position[0], seen[1].velocity), (3.0, [0.0; 2]));
+        store.sample(12.0);
+        assert_eq!(shown(&store, None).iter().map(|shown| shown.id).collect::<Vec<_>>(), vec![1]);
+    }
+
+    #[test]
+    fn a_shot_is_not_drawn_before_the_moment_it_was_first_seen_but_a_newcomer_on_foot_is() {
+        let rocket = Replicated { place: Some(Place { x: 0, y: 300, z: 0 }), projectile: Some(Projectile { kind: PROJECTILE_ROCKET }), ..Default::default() };
+        let mut store = replica(&[(10, vec![(1, soldier(0, 0))]), (12, vec![(1, soldier(0, 0)), (7, soldier(500, 0)), (9, rocket)])]);
+        assert_eq!(in_flight(&store), vec![]);
+        assert_eq!(shown(&store, None).iter().map(|shown| shown.id).collect::<Vec<_>>(), vec![1, 7]);
+        store.sample(12.0);
+        assert_eq!(in_flight(&store), vec![InFlight { id: 9, kind: PROJECTILE_ROCKET, position: [0.0, 3.0, 0.0], heading: None, speed: 0.0 }]);
+    }
+
+    #[test]
+    fn a_shot_held_where_it_was_last_seen_as_it_ends_keeps_the_way_it_was_going() {
+        let rocket = |z: i32| Replicated { place: Some(Place { x: 0, y: 300, z }), projectile: Some(Projectile { kind: PROJECTILE_ROCKET }), ..Default::default() };
+        let mut store = EntityStore::default();
+        store.push(10, &vec![(9, rocket(0))], true);
+        store.push(12, &vec![(9, rocket(-400))], true);
+        // It struck: the next snapshot no longer has it, and it is drawn where it was until tick 14.
+        store.push(14, &vec![], true);
+        store.sample(13.0);
+        let flying = in_flight(&store);
+        assert_eq!(flying.len(), 1);
+        assert_eq!((flying[0].position, flying[0].heading), ([0.0, 3.0, -4.0], Some([0.0, 0.0, -1.0])));
+        assert!((flying[0].speed - 120.0).abs() < 1e-3, "{flying:?}");
+    }
+
+    #[test]
+    fn a_titans_limbs_and_its_stepping_foots_lift_are_blended_between_two_snapshots_and_its_step_is_the_nearer_ones() {
+        let titan = |lx: i16, step: u8| Replicated {
+            place: Some(Place { x: 0, y: 0, z: 0 }),
+            orientation: Some(Orientation { qx: 0, qy: 0, qz: 0 }),
+            kind: Some(Kind { kind: KIND_TITAN }),
+            titan: Some(Titan { lx, step, head_yaw: if step == 0 { 0 } else { 400 }, ..Default::default() }),
+            ..Default::default()
+        };
+        let mut store = replica(&[(10, vec![(4, titan(0, 0))]), (12, vec![(4, titan(200, 20))])]);
+        let limbs = shown(&store, None)[0].limbs().expect("limbs");
+        assert!((limbs.fists[0][0] - 1.0).abs() < 1e-6 && (limbs.head[0] - 0.2).abs() < 1e-6, "{limbs:?}");
+        // At the middle the later snapshot is the nearer.
+        assert_eq!(limbs.step, shared::vehicles::Step::from_byte(20));
+        // The left foot, planted at the first and 19/99 through its step at the second, is half as
+        // high as the second lifts it, and rises on through the frames between rather than at once.
+        let high = shared::consts::TITAN_STEP_LIFT * (std::f32::consts::PI * 19.0 / 99.0).sin();
+        assert!((limbs.soles[0][1] - high / 2.0).abs() < 1e-4, "{:?} for {high}", limbs.soles);
+        store.sample(10.5);
+        let early = shown(&store, None)[0].limbs().expect("limbs").soles[0][1];
+        assert!((early - high / 4.0).abs() < 1e-4, "{early} for {high}");
+        assert_eq!(shown(&replica(&[(10, vec![(4, soldier(0, 0))])]), None)[0].limbs(), None);
     }
 }

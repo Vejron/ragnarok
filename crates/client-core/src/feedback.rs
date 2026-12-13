@@ -1,7 +1,8 @@
 //! What the player is shown of the hits they deal and take, and of their own death: a marker when
 //! their shot lands, a flash at the edge of the view and arcs towards where harm came from, a
 //! heartbeat when little health is left, and the count down to rising as a ghost. Fed `Hit`
-//! messages and the soldier's own state, read each frame. The browser's `feedback.ts`, natively.
+//! messages and the soldier's own state, read each frame. For both clients: the browser's through
+//! `sim-wasm` (PARITY.md).
 
 use shared::consts::{PLAYER_MAX_HP, RESPAWN_TICKS, TICK_RATE};
 use shared::protocol::{HIT_DEALT, HIT_KILL, HIT_TAKEN, Hit};
@@ -81,19 +82,26 @@ impl Feedback {
     /// A `Hit` the server sent at `now`, seconds. Returns how hard a hit taken was, 0 to 1, for the
     /// hands to feel; 0 for a hit dealt.
     pub fn receive(&mut self, hit: &Hit, now: f64) -> f32 {
-        if hit.role == HIT_DEALT {
+        self.take(hit.role, hit.kind, hit.amount, hit.bearing.map(from_mrad), now)
+    }
+
+    /// A hit of `role` and `kind` (`HIT_*`) for `amount` of health at `now`, seconds, from
+    /// `bearing`, the yaw towards where it came from, radians, if it has one: `receive` taken apart,
+    /// for a client that decodes the message itself (the browser). Returns how hard a hit taken was.
+    pub fn take(&mut self, role: u8, kind: u8, amount: u8, bearing: Option<f32>, now: f64) -> f32 {
+        if role == HIT_DEALT {
             let joined = now - self.dealt_at < JOIN;
-            self.dealt_amount = if joined { self.dealt_amount } else { 0 } + u32::from(hit.amount);
-            self.dealt_kill = (joined && self.dealt_kill) || hit.kind == HIT_KILL;
+            self.dealt_amount = if joined { self.dealt_amount } else { 0 } + u32::from(amount);
+            self.dealt_kill = (joined && self.dealt_kill) || kind == HIT_KILL;
             self.dealt_at = now;
             0.0
-        } else if hit.role == HIT_TAKEN {
-            let strength = (0.3 + f32::from(hit.amount) / 60.0).min(1.0);
+        } else if role == HIT_TAKEN {
+            let strength = (0.3 + f32::from(amount) / 60.0).min(1.0);
             // A new hit never weakens a flash still fading.
             self.hurt_strength = strength.max(self.vignette(now));
             self.hurt_at = now;
-            if let Some(bearing) = hit.bearing {
-                self.harms.push(Harm { at: now, bearing: from_mrad(bearing), strength });
+            if let Some(bearing) = bearing {
+                self.harms.push(Harm { at: now, bearing, strength });
                 if self.harms.len() > ARCS {
                     self.harms.remove(0);
                 }

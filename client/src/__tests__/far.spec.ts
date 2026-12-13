@@ -1,9 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { InstancedMesh, SkinnedMesh, mat4, type Node } from '@ragnarok/engine'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { Character, Crowd, animationFocus, parseCharacter } from '@/render/character'
 import { ITEM_AK5, ITEM_REVOLVER } from '@/sim/items'
+import { BACKPACK_MODEL } from '@/render/backpack'
+import { readModels } from './helpers'
+
+beforeAll(() => readModels(BACKPACK_MODEL))
 
 const file = resolve(process.cwd(), 'public/models/player.glb')
 

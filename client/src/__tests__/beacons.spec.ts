@@ -6,7 +6,7 @@ import { Presenters, type Frame } from '@/entities/presenter'
 import { BEACON_SIDE_MS, Beacons } from '@/entities/presenters/beacons'
 import { Seating } from '@/entities/presenters/seating'
 import { Vehicles, type VehicleWorld } from '@/entities/presenters/vehicles'
-import { EntityStore } from '@/entities/store'
+import { SceneFeed } from './snapshots'
 import { FLAG_LAMP, FLAG_SIREN, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_VOLVO_240 } from '@/net/codec'
 import type { Components } from '@/net/components.generated'
 import { CarModel, parseCarModel } from '@/render/car'
@@ -51,13 +51,12 @@ function harness() {
     debris: {} as never,
     lights: { hold: (x: number, y: number, _z: number, light: { color: number; intensity: number; radius: number }) => held.push({ x, y, ...light }) } as never,
     fx: () => fx as never,
-    castRay: () => null,
     driven: () => null,
     seated: () => null,
     listen() {},
     ownShot() {},
   }
-  const store = new EntityStore()
+  const store = new SceneFeed()
   const machines = new Presenters<Frame>()
   const vehicles = machines.add(new Vehicles(world, machines.add(new Seating())))
   machines.add(new Beacons(world, vehicles))
@@ -100,12 +99,12 @@ describe('the light bar of a police car, a police van or an ambulance', () => {
   it('flashes and wails only while the siren flag is set, and is put out when it clears', () => {
     const { store, draw, lenses, wailing, dropped } = harness()
     // Vehicle 2's lamps are on, which is another bit; the Volvo sets the siren's bit and has no bar.
-    store.push(MIDNIGHT, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_LAMP)], [4, vehicle(KIND_AMBULANCE, 30)], [6, vehicle(KIND_VOLVO_240, 60, FLAG_SIREN)]]), true)
+    store.push(MIDNIGHT, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_LAMP)], [4, vehicle(KIND_AMBULANCE, 30)], [6, vehicle(KIND_VOLVO_240, 60, FLAG_SIREN)]]))
     expect(draw(MIDNIGHT, 0)).toEqual([])
     expect(lenses(2)).toEqual([false, false])
     expect(wailing).toEqual([])
 
-    store.push(MIDNIGHT + 1, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_LAMP | FLAG_SIREN)], [4, vehicle(KIND_AMBULANCE, 30, FLAG_SIREN)], [6, vehicle(KIND_VOLVO_240, 60, FLAG_SIREN)]]), true)
+    store.push(MIDNIGHT + 1, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_LAMP | FLAG_SIREN)], [4, vehicle(KIND_AMBULANCE, 30, FLAG_SIREN)], [6, vehicle(KIND_VOLVO_240, 60, FLAG_SIREN)]]))
     const lights = draw(MIDNIGHT + 1, 0)
     expect(lights).toHaveLength(2)
     expect(lights[0]).toMatchObject({ color: 0x3f7dff, intensity: 4, radius: 18 })
@@ -115,20 +114,20 @@ describe('the light bar of a police car, a police van or an ambulance', () => {
     expect(lenses(4).filter(Boolean)).toHaveLength(1)
     expect(wailing).toEqual([2, 4])
 
-    store.push(MIDNIGHT + 2, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_LAMP)], [4, vehicle(KIND_AMBULANCE, 30, FLAG_SIREN)], [6, vehicle(KIND_VOLVO_240, 60)]]), true)
+    store.push(MIDNIGHT + 2, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_LAMP)], [4, vehicle(KIND_AMBULANCE, 30, FLAG_SIREN)], [6, vehicle(KIND_VOLVO_240, 60)]]))
     expect(draw(MIDNIGHT + 2, 0)).toHaveLength(1)
     expect(lenses(2)).toEqual([false, false])
     expect(wailing).toEqual([4])
 
     // The ambulance goes out of view: its siren is let go with it.
-    store.push(MIDNIGHT + 3, new Map([[2, vehicle(KIND_POLICE_CAR, 0)]]), true)
+    store.push(MIDNIGHT + 3, new Map([[2, vehicle(KIND_POLICE_CAR, 0)]]))
     expect(draw(MIDNIGHT + 3, 0)).toEqual([])
     expect(dropped).toContain(4)
   })
 
   it('lights its lenses in turn, a quarter second each by the frame\'s clock', () => {
     const { store, draw, lenses } = harness()
-    store.push(MIDNIGHT, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_SIREN)]]), true)
+    store.push(MIDNIGHT, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_SIREN)]]))
     const sides: string[] = []
     for (const now of [0, BEACON_SIDE_MS - 1, BEACON_SIDE_MS, 2 * BEACON_SIDE_MS - 1, 2 * BEACON_SIDE_MS, 3 * BEACON_SIDE_MS]) {
       const [light] = draw(MIDNIGHT, now)
@@ -143,7 +142,7 @@ describe('the light bar of a police car, a police van or an ambulance', () => {
 
   it('starts on the other side for the next vehicle, so two side by side do not flash as one', () => {
     const { store, draw, lenses } = harness()
-    store.push(MIDNIGHT, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_SIREN)], [3, vehicle(KIND_POLICE_CAR, 30, FLAG_SIREN)]]), true)
+    store.push(MIDNIGHT, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_SIREN)], [3, vehicle(KIND_POLICE_CAR, 30, FLAG_SIREN)]]))
     draw(MIDNIGHT, 0)
     expect(lenses(2)).toEqual([true, false])
     expect(lenses(3)).toEqual([false, true])
@@ -151,7 +150,7 @@ describe('the light bar of a police car, a police van or an ambulance', () => {
 
   it('is dimmer by day, and dark and silent on a wreck', () => {
     const { store, draw, lenses, wailing } = harness()
-    store.push(NOON, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_SIREN)], [4, vehicle(KIND_AMBULANCE, 30, FLAG_SIREN, 0)]]), true)
+    store.push(NOON, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_SIREN)], [4, vehicle(KIND_AMBULANCE, 30, FLAG_SIREN, 0)]]))
     const lights = draw(NOON, 0)
     expect(lights).toHaveLength(1)
     expect(lights[0]!.intensity).toBeCloseTo(4 * 0.3)

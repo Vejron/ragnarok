@@ -8,7 +8,8 @@
 //! turned so its barrel lies along the controller's aim. Where its muzzle then is and the way it
 //! points is what the server fires it by (`ClientAim`).
 
-use crate::figures::{hold_prefix, weapon_of};
+use crate::figures::hold_prefix;
+use looks::figure::weapon_of;
 use vkengine::maths::rotate;
 use vkengine::rig::{Affine, Mix, Rig, apply, mul};
 

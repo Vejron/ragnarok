@@ -122,7 +122,9 @@ impl Link {
                     self.leave(BYE_REJOINING, why);
                     self.again(now, format!("out of step with the server: {reason}"));
                 }
-                Status::Trouble(Trouble::GiveUp(reason)) => self.stop(format!("the connection keeps falling out of step with the server: {reason}")),
+                Status::Trouble(Trouble::GiveUp(reason, _)) => self.stop(format!("the connection keeps falling out of step with the server: {reason}")),
+                // The client reseeds its prediction itself and plays on (`Client::pump`).
+                Status::Trouble(Trouble::Reseed(..)) => {}
                 Status::Outdated(reason) => self.stop(reason),
             },
             Attempt::Stopped => {}

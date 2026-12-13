@@ -1,12 +1,14 @@
 //! What a vehicle's tyres and tracks do to the ground, as the browser's `tyres.ts` and `slip.ts`
 //! have it: skid marks and smoke when it slides on tarmac, ruts, dust and flung gravel off the road,
-//! clods of mud in a marsh and spray in water. A helicopter blows dust up when it is low.
+//! clods of mud in a marsh and spray in water. A helicopter blows dust up when it is low. What they
+//! look like, and how hard a tyre is seen to slide, are `looks::tyres`, the browser's own.
 //!
 //! Where a tyre meets the ground and how hard it slides are worked out from where the vehicle is
 //! drawn; only these effects use them, and the physics has its own wheels. The marks are the
 //! engine's (`vkengine::ruts`) and the rest are particles (`vkengine::effects`).
 
-use shared::consts::{KIND_AMV, KIND_BUS, KIND_EPA, KIND_GOLF_CART, KIND_JEEP, KIND_PBV, KIND_PLANE, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL};
+use looks::effects::SPRAY;
+use looks::tyres::{marked, tyre_slip, CLOD_RATE, CLOD_SPAN, CLOD_SPEED, DOWNWASH_HEIGHT, DUST, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, MARK_RANGE, RUT, SPRAY_RATE, SPRAY_SPEED, TYRE_PARTICLES, TYRE_SMOKE};
 use shared::quat::{about_y, rotate};
 use shared::vehicles::{vehicle_def, Drive, Lift};
 use std::collections::HashMap;
@@ -14,76 +16,14 @@ use std::f32::consts::{PI, TAU};
 use vkengine::effects;
 use vkengine::particles::Pool;
 use vkengine::ruts::Ruts;
-use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_GRASS, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, SURFACE_SAND, SURFACE_WATER};
+use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_GRASS, SURFACE_WATER};
 
-/// Particles are skipped for vehicles further from the eye than this, metres; marks reach a little
-/// further.
-const PARTICLE_RANGE: f64 = 120.0;
-const MARK_RANGE: f64 = 200.0;
 /// A wheel hanging at the end of its spring more than this above the ground is in the air, metres.
 const AIRBORNE: f32 = 0.15;
 /// How quickly the smoothed speed, acceleration, turn and slips follow, per second.
 const SMOOTHING: f32 = 12.0;
 /// A vehicle that moves faster than this between two frames was put somewhere else, m/s.
 const JUMP: f32 = 150.0;
-/// A helicopter higher than this over the ground stirs no dust, metres.
-const DOWNWASH_HEIGHT: f32 = 14.0;
-
-/// Sideways speed (m/s) under which a tyre is gripping.
-const GRIP_SPEED: f32 = 1.8;
-/// Sideways speed over `GRIP_SPEED` at which a tyre slides flat out.
-const SLIDE_SPAN: f32 = 5.0;
-/// Deceleration (m/s²) above which braking locks the wheels, and the speed it needs, m/s.
-const LOCK_DECEL: f32 = 8.0;
-const LOCK_SPEED: f32 = 5.0;
-/// Acceleration (m/s²) above which a launch spins the wheels, and the speed under which it can, m/s.
-const SPIN_ACCEL: f32 = 8.5;
-const SPIN_SPEED: f32 = 14.0;
-/// A launch only spins the wheels once it is under way, m/s: a car standing still spins nothing.
-const SPIN_MOVING: f32 = 0.5;
-
-/// How hard a tyre is sliding, 0 gripping to 1 flat out (`tyreSlip`): `sideways` is the speed of
-/// its contact point across the wheel, `speed` the vehicle's along its nose and `accel` how fast
-/// that changes. `driven` wheels also spin on a hard launch.
-pub fn tyre_slip(sideways: f32, speed: f32, accel: f32, driven: bool) -> f32 {
-    let slide = ((sideways.abs() - GRIP_SPEED) / SLIDE_SPAN).clamp(0.0, 1.0);
-    let braking = -accel * speed.signum();
-    let locked = if speed.abs() > LOCK_SPEED && braking > LOCK_DECEL { ((braking - LOCK_DECEL) / 6.0 + 0.4).min(1.0) } else { 0.0 };
-    let spun = if driven && speed.abs() > SPIN_MOVING && speed.abs() < SPIN_SPEED && accel > SPIN_ACCEL { ((accel - SPIN_ACCEL) / 3.0 + 0.3).min(1.0) } else { 0.0 };
-    slide.max(locked).max(spun)
-}
-
-/// A mark and the dust of a surface: the mark's colour and how much it hides, and the cloud's
-/// colour (0xRRGGBB as painted).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Look {
-    pub mark: u32,
-    pub alpha: f32,
-    pub cloud: u32,
-}
-
-/// In a winter world everything off the ploughed roads is under snow: packed, blue-grey ruts and
-/// powder for dust.
-const SNOW: Look = Look { mark: 0x9fb0c2, alpha: 0.5, cloud: 0xf4f8ff };
-/// What a wheel throws up out of water.
-const SPRAY: u32 = 0xeaf5ff;
-
-/// The marks and dust of `surface` (`SURFACE_*`; `MARKS` in the browser): rubber and white smoke on
-/// asphalt, and off it the ground's own colour, wet ruts darker the wetter.
-pub fn look(surface: u8, winter: bool) -> Look {
-    if winter && surface != SURFACE_ASPHALT {
-        return SNOW;
-    }
-    match surface {
-        SURFACE_ASPHALT => Look { mark: 0x161616, alpha: 0.6, cloud: 0xe4e4e4 },
-        SURFACE_DIRT => Look { mark: 0x4e3b26, alpha: 0.45, cloud: 0xb39874 },
-        SURFACE_SAND => Look { mark: 0x9c8455, alpha: 0.4, cloud: 0xdcc795 },
-        SURFACE_MUD_FAINT => Look { mark: 0x33281a, alpha: 0.5, cloud: 0x5e4a32 },
-        SURFACE_MUD => Look { mark: 0x2a2116, alpha: 0.58, cloud: 0x5e4a32 },
-        SURFACE_MUD_DEEP => Look { mark: 0x221b12, alpha: 0.64, cloud: 0x5e4a32 },
-        _ => Look { mark: 0x3f4a22, alpha: 0.38, cloud: 0x8c8a5c },
-    }
-}
 
 /// Where a kind's tyres or tracks meet the ground.
 #[derive(Clone, Debug, PartialEq)]
@@ -99,28 +39,6 @@ pub struct Wheels {
     pub driven: (usize, usize),
     /// Tracks, which mark soft ground wherever they go.
     pub tracked: bool,
-}
-
-/// How wide a mark a tyre or a track of `kind` leaves, metres (the browser's `WheelLayout.width`).
-fn width(kind: u8) -> f32 {
-    match kind {
-        KIND_TANK => 0.6,
-        KIND_STRV | KIND_STRV122 => 0.62,
-        KIND_STRF => 0.5,
-        KIND_AMV => 0.4,
-        KIND_PBV => 0.38,
-        KIND_TECHNICAL => 0.36,
-        KIND_JEEP => 0.32,
-        KIND_BUS => 0.3,
-        KIND_SPORTS => 0.26,
-        KIND_SCANNER => 0.25,
-        KIND_EPA => 0.22,
-        KIND_GOLF_CART => 0.18,
-        KIND_PLANE => 0.14,
-        KIND_SEAPLANE => 0.12,
-        KIND_SNOWRACER => 0.1,
-        _ => 0.2,
-    }
 }
 
 impl Wheels {
@@ -145,7 +63,7 @@ impl Wheels {
             (_, Drive::Front) => (0, 2),
             (_, Drive::Rear) => (all - 2, all),
         };
-        Some(Self { contacts, lock: spec.steer_lock, width: width(kind), driven, tracked })
+        Some(Self { contacts, lock: spec.steer_lock, width: looks::look(kind)?.marks, driven, tracked })
     }
 }
 
@@ -270,11 +188,11 @@ impl Tyres {
         }
         followed.last = Some(here);
         let far = (0..3).map(|k| (here[k] - land.eye[k]).powi(2)).sum::<f64>().sqrt();
-        if far > MARK_RANGE || !followed.measured {
+        if far > f64::from(MARK_RANGE) || !followed.measured {
             lift(ruts);
             return;
         }
-        let particles = far < PARTICLE_RANGE;
+        let particles = far < f64::from(TYRE_PARTICLES);
         let Some(wheels) = wheels else {
             // A low helicopter's rotor raises a ring of dust below it.
             if vehicle_def(vehicle.kind).spec.lift == Lift::Rotor && vehicle.powered && particles {
@@ -284,7 +202,7 @@ impl Tyres {
                     let height = at[1] - water.unwrap_or(ground);
                     if height < DOWNWASH_HEIGHT {
                         let surface = (land.surface)(here[0], here[2]).unwrap_or(SURFACE_GRASS);
-                        let colour = if water.is_some() || (surface == SURFACE_WATER && !land.iced) { SPRAY } else { look(surface, land.winter).cloud };
+                        let colour = if water.is_some() || (surface == SURFACE_WATER && !land.iced) { SPRAY } else { marked(surface, land.winter).cloud };
                         effects::downwash(pool, [here[0], f64::from(water.unwrap_or(ground)), here[2]], colour, 1.0 - height.max(0.0) / DOWNWASH_HEIGHT, seconds);
                     }
                 }
@@ -331,7 +249,7 @@ impl Tyres {
             }
             if let Some(water) = water {
                 ruts.lift(track);
-                if particles && moving > 3.0 && pool.roll(0.0, 1.0) < seconds * moving * 1.2 {
+                if particles && moving > SPRAY_SPEED && pool.roll(0.0, 1.0) < seconds * moving * SPRAY_RATE {
                     effects::wheel_spray(pool, [on[0], f64::from(water), on[2]], side, velocity);
                 }
                 continue;
@@ -341,19 +259,19 @@ impl Tyres {
                 continue;
             }
             let soft = surface != SURFACE_ASPHALT;
-            let look = look(surface, land.winter);
+            let look = marked(surface, land.winter);
             // Soft ground takes a faint rut from any wheel rolling over it fast; a tank's tracks
             // always mark it; a marsh takes a deep one from anything.
             let rut = if wetness > 0.0 {
-                if moving > 0.5 { 0.6 } else { 0.0 }
-            } else if soft && moving > if wheels.tracked { 0.5 } else { 8.0 } {
-                0.35
+                if moving > RUT.wet_speed { RUT.wet } else { 0.0 }
+            } else if soft && moving > if wheels.tracked { RUT.tracked_speed } else { RUT.rolling_speed } {
+                RUT.soft
             } else {
                 0.0
             };
             let strength = slip.max(rut);
-            if strength > 0.12 {
-                ruts.mark(track, on, side, wheels.width, look.mark, look.alpha * (strength + 0.2).min(1.0));
+            if strength > RUT.from {
+                ruts.mark(track, on, side, wheels.width, look.mark, look.alpha * (strength + RUT.boost).min(1.0));
             } else {
                 ruts.lift(track);
             }
@@ -363,25 +281,25 @@ impl Tyres {
             let thin = effects::room(pool.alive());
             if surface == SURFACE_ASPHALT {
                 // Tyre smoke.
-                if slip > 0.15 && pool.roll(0.0, 1.0) < seconds * 45.0 * slip * thin {
-                    effects::tyre_cloud(pool, on, velocity, look.cloud, 0.45, [0.5, 3.2], 2.2);
+                if slip > TYRE_SMOKE.from && pool.roll(0.0, 1.0) < seconds * TYRE_SMOKE.rate * slip * thin {
+                    effects::tyre_cloud(pool, on, velocity, look.cloud, TYRE_SMOKE.alpha, TYRE_SMOKE.size, TYRE_SMOKE.life);
                 }
                 continue;
             }
             if wetness > 0.0 {
                 // Clods of mud off the tyres instead of dust: when they spin, and behind anything quick.
-                let fling = slip + (moving - 4.0).max(0.0) / 12.0;
-                if pool.roll(0.0, 1.0) < seconds * 40.0 * fling * thin {
+                let fling = slip + (moving - CLOD_SPEED).max(0.0) / CLOD_SPAN;
+                if pool.roll(0.0, 1.0) < seconds * CLOD_RATE * fling * thin {
                     effects::gravel(pool, on, ahead, velocity, true);
                 }
                 continue;
             }
             // Dust off the tyres only when they slide in a hard turn, lock or spin pulling away:
             // none off a car rolling along or standing still.
-            if pool.roll(0.0, 1.0) < seconds * 22.0 * slip * thin {
-                effects::tyre_cloud(pool, on, velocity, look.cloud, if surface == SURFACE_GRASS { 0.28 } else { 0.4 }, [0.7, 3.6], 2.0);
+            if slip > DUST.from && pool.roll(0.0, 1.0) < seconds * DUST.rate * slip * thin {
+                effects::tyre_cloud(pool, on, velocity, look.cloud, if surface == SURFACE_GRASS { GRASS_DUST } else { DUST.alpha }, DUST.size, DUST.life);
             }
-            if surface != SURFACE_GRASS && !land.winter && slip > 0.2 && pool.roll(0.0, 1.0) < seconds * 60.0 * slip * thin {
+            if surface != SURFACE_GRASS && !land.winter && slip > GRAVEL_FROM && pool.roll(0.0, 1.0) < seconds * GRAVEL_RATE * slip * thin {
                 effects::gravel(pool, on, ahead, velocity, false);
             }
         }
@@ -392,6 +310,7 @@ impl Tyres {
 mod tests {
     use super::*;
     use shared::consts::{KIND_HELI, KIND_SPORTS, KIND_TANK};
+    use worldmesh::ground::surface::SURFACE_DIRT;
 
     const LEVEL: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
@@ -415,19 +334,6 @@ mod tests {
             tyres.roll(vehicle, land, 1.0 / 72.0, &mut ruts, &mut pool);
         }
         (ruts.lying(), pool.written().count())
-    }
-
-    #[test]
-    fn a_tyre_slides_sideways_locks_under_hard_braking_and_spins_on_a_hard_launch_if_driven() {
-        assert_eq!(tyre_slip(1.0, 10.0, 0.0, true), 0.0);
-        assert!(tyre_slip(4.0, 10.0, 0.0, false) > 0.4);
-        assert_eq!(tyre_slip(9.0, 10.0, 0.0, false), 1.0);
-        assert!(tyre_slip(0.0, 10.0, -10.0, false) > 0.4, "braking hard at speed locks it");
-        assert!(tyre_slip(0.0, -10.0, 10.0, false) > 0.4, "and so it does going backwards");
-        assert_eq!(tyre_slip(0.0, 2.0, -10.0, false), 0.0, "but not at a crawl");
-        assert!(tyre_slip(0.0, 5.0, 10.0, true) > 0.3);
-        assert_eq!(tyre_slip(0.0, 5.0, 10.0, false), 0.0, "a wheel the engine does not turn cannot spin");
-        assert_eq!(tyre_slip(0.0, 0.0, 10.0, true), 0.0, "nor one standing still");
     }
 
     #[test]

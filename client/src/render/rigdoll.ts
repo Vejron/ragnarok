@@ -1,4 +1,5 @@
 import { Matrix4, Quaternion, Vector3, type Node } from '@ragnarok/engine'
+import { RAGDOLLS } from './looks'
 
 /**
  * How a skinned figure is carried by a ragdoll (KNOCKDOWN.md): the parts of `crates/sim/src/ragdoll.rs`
@@ -8,42 +9,15 @@ import { Matrix4, Quaternion, Vector3, type Node } from '@ragnarok/engine'
 
 /**
  * The parts of a ragdoll (`crates/sim/src/ragdoll.rs`, in its order), each as the bones its segment
- * runs between: the second `null` for the head, which runs its figure's head length along itself. A
- * forearm runs on to the knuckles (`palm_*`), so the hand it carries lies inside it and not in the ground.
+ * runs between, the second `null` for the head, which runs its figure's head length along itself; and
+ * the bones a ragdoll drives, parents first, each with the part it rides on (`looks::ragdolls`).
  */
-export const RAGDOLL_SEGMENTS: readonly [string, string | null][] = [
-  ['thigh_L', 'thigh_R'],
-  ['spine', 'neck'],
-  ['head', null],
-  ['upper_arm_L', 'forearm_L'],
-  ['forearm_L', 'palm_L'],
-  ['upper_arm_R', 'forearm_R'],
-  ['forearm_R', 'palm_R'],
-  ['thigh_L', 'shin_L'],
-  ['shin_L', 'foot_L'],
-  ['thigh_R', 'shin_R'],
-  ['shin_R', 'foot_R'],
-]
-/** The bones a ragdoll drives, parents first, each with the part it rides on. The rest keep their pose. */
-export const RAGDOLL_BONES: readonly [string, number][] = [
-  ['hips', 0],
-  ['spine', 1],
-  ['chest', 1],
-  ['neck', 1],
-  ['head', 2],
-  ['upper_arm_L', 3],
-  ['forearm_L', 4],
-  ['upper_arm_R', 5],
-  ['forearm_R', 6],
-  ['thigh_L', 7],
-  ['shin_L', 8],
-  ['thigh_R', 9],
-  ['shin_R', 10],
-]
+export const RAGDOLL_SEGMENTS = RAGDOLLS.segments as unknown as readonly [string, string | null][]
+export const RAGDOLL_BONES = RAGDOLLS.driven as unknown as readonly [string, number][]
 /** Floats per part in a ragdoll's pose: position, then rotation x, y, z, w. */
 export const RAGDOLL_POSE = 7
 /** Seconds over which getting up eases out of the pose the ragdoll left. */
-export const GETUP_BLEND = 0.3
+export const GETUP_BLEND = RAGDOLLS.getupBlend
 
 /** A figure handed to a ragdoll: each bone it drives, the part it rides and its offset from that part, and which way the chest faced, as the chest sees it. */
 export interface Carried {

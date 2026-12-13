@@ -3,7 +3,7 @@ import { CarModel } from '@/render/car'
 import { dayPhase, nightAt } from '@/render/daynight'
 import { SCANNER_SWEEP_MS, TICK_RATE } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 import type { VehicleWorld, Vehicles } from './vehicles'
 

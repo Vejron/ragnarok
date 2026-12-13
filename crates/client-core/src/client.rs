@@ -5,31 +5,28 @@
 //! Times are seconds on the client's own monotonic clock, passed in, so a test can run it on its own.
 
 use crate::clock::{RttEstimator, ServerClock};
-use crate::drive::{Driven, Driver, Feet};
+use crate::drive::{Driven, Driver, Feet, Neighbour};
 use crate::health::{ConnectionHealth, Trouble};
 use crate::messages::{ServerMessage, encode_aim, encode_hands, encode_input, encode_ping};
-use crate::predict::Predictor;
-use crate::replica::Replica;
+use crate::predict::{Loadout, Predictor};
+use crate::entities::Entities;
 use crate::session::{Incoming, Session};
 use crate::world::World;
 use shared::consts::*;
-use shared::items::{aim_speed_scale, fills_hands, hotbar_index};
+use shared::items::{HOTBAR_SLOTS, ITEM_NONE};
 use shared::protocol::*;
-use shared::quant::{from_cm, from_cm_i16, from_mrad, to_axis, to_cm_i16, to_mrad, to_tenth_mrad, unpack_quat};
+use shared::quant::{from_axis, from_cm, from_cm_i16, from_mrad, to_axis, to_cm_i16, to_mrad, to_tenth_mrad, unpack_quat};
 use shared::replicated::{Replicated, Vitals};
 use shared::terrain::Bowl;
 use shared::vehicles::{Step, vehicle_def};
 use shared::world::ObjId;
 use sim::{CarMotion, Character, Hand, Obj};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 
 /// Seconds between pings.
 const PING_EVERY: f64 = 1.0;
 /// Seconds between health checks.
 const CHECK_EVERY: f64 = 1.0;
-
-/// How many of the newest gun rounds are remembered, so one a later snapshot repeats is not told twice.
-const ROUNDS_KNOWN: usize = 256;
 
 /// A gun held in the player's own hands, as one in a headset holds it: where its muzzle is from the
 /// middle of their capsule, metres along the world's axes, and the way its barrel points (radians,
@@ -83,7 +80,8 @@ pub struct Client {
     pub world: World,
     /// The session, while there is one.
     session: Option<Session>,
-    pub replica: Replica,
+    /// The snapshots rebuilt so far and every entity in them, drawn from by `others`.
+    pub entities: Entities,
     pub clock: ServerClock,
     pub rtt: RttEstimator,
     pub health: ConnectionHealth,
@@ -91,9 +89,10 @@ pub struct Client {
     /// The vehicle the player drives, predicted while they are in its driver's seat.
     pub driver: Driver,
     /// The newest snapshot's word on the driven vehicle, not yet taken up: the input it
-    /// acknowledges, its tick and the vehicle. Driving the unacknowledged inputs again steps the
-    /// whole physics once each, so a backlog of snapshots is one such replay, not one each.
-    waiting: Option<(u32, u32, Driven)>,
+    /// acknowledges, its tick, the vehicle and every other vehicle in it. Driving the unacknowledged
+    /// inputs again steps the whole physics once each, so a backlog of snapshots is one such replay,
+    /// not one each.
+    waiting: Option<(u32, u32, Driven, Vec<Neighbour>)>,
     /// Our own entity, once welcomed.
     pub local_id: Option<u32>,
     /// Our own entity as the newest snapshot has it.
@@ -105,20 +104,17 @@ pub struct Client {
     /// from the world is to be forgotten before `events` is read: the next catch-up says it again.
     pub forgotten: u32,
     /// The gun rounds fired since the frame loop last took them, each told once: where one left, how
-    /// fast and on which tick, to fly it from (`BulletSpawn`).
+    /// fast and on which tick (`BulletSpawn`). `entities.rounds` flies them.
     pub rounds: Vec<BulletSpawn>,
-    /// What went off since the frame loop last took them, oldest first (`ShotEvent`): where a round
-    /// ended, a blast, a crash. Each with the tick of the snapshot that told of it, which is when
-    /// it is to be seen.
+    /// What went off since the frame loop last took them, oldest first (`ShotEvent`): a blast, a
+    /// crash, where a round this client is not flying ended. Each with the tick of the snapshot that
+    /// told of it, which is when it is to be seen. The ends of the rounds `entities.rounds` flies are
+    /// not here: it strikes them where they end.
     pub shots: Vec<(u32, ShotEvent)>,
-    /// The ids of the newest rounds told.
-    known: VecDeque<u32>,
     seq: u32,
     recent: VecDeque<InputFrame>,
     last_ping: f64,
     last_check: f64,
-    /// Where each vehicle was in the newest snapshot, to give the predicting physics its velocity.
-    poses: BTreeMap<u32, (u32, [f32; 3])>,
     /// The tile the soldier was last in, so tiles are streamed only when it changes.
     tile: Option<(u16, u16)>,
 }
@@ -134,7 +130,7 @@ impl Client {
         Self {
             world,
             session: None,
-            replica: Replica::default(),
+            entities: Entities::default(),
             clock: ServerClock::default(),
             rtt: RttEstimator::default(),
             health: ConnectionHealth::default(),
@@ -148,12 +144,10 @@ impl Client {
             forgotten: 0,
             rounds: Vec::new(),
             shots: Vec::new(),
-            known: VecDeque::new(),
             seq: 0,
             recent: VecDeque::new(),
             last_ping: f64::NEG_INFINITY,
             last_check: now,
-            poses: BTreeMap::new(),
             tile: None,
         }
     }
@@ -178,7 +172,7 @@ impl Client {
         self.health.disconnected();
         self.local_id = None;
         self.own = None;
-        self.replica.reset();
+        self.entities.reset();
         self.clock.reset();
         self.rtt = RttEstimator::default();
         self.recent.clear();
@@ -186,13 +180,14 @@ impl Client {
         self.waiting = None;
         self.driver.leave(&mut self.world.physics);
         self.driver.clear_pending();
-        self.poses.clear();
         for id in self.world.physics.obstacle_ids() {
             self.world.physics.remove_obstacle(id);
         }
         // The next session's catch-up is everything there is to know.
         self.world.forget();
         self.events.clear();
+        self.rounds.clear();
+        self.shots.clear();
         self.forgotten += 1;
         self.world.physics.refresh();
         self.tile = None;
@@ -223,10 +218,14 @@ impl Client {
         (alive || ghost) && own.seated.is_none() && own.lifted.is_none() && own.held.is_none() && own.gripped.is_none()
     }
 
-    /// The item in the hotbar slot `slot`, as our own entity's hotbar has it.
-    fn item_in(&self, slot: u8) -> u8 {
-        let hotbar = self.own.as_ref().and_then(|own| own.hotbar.as_ref());
-        hotbar.zip(hotbar_index(slot)).map_or(0, |(hotbar, i)| hotbar.slots[i].item)
+    /// What the soldier has about them as our own entity says: the item in each hotbar slot, and
+    /// whether they carry the backpack. What an input moves them by depends on it.
+    fn loadout(&self) -> Loadout {
+        let own = self.own.as_ref();
+        Loadout {
+            items: own.and_then(|own| own.hotbar.as_ref()).map_or([ITEM_NONE; HOTBAR_SLOTS], |hotbar| hotbar.slots.map(|slot| slot.item)),
+            carrying: own.and_then(|own| own.carry.as_ref()).is_some_and(|carry| carry.what & CARRY_BACKPACK != 0),
+        }
     }
 
     /// One tick of the player's intent: stepped here at once when on foot or at the wheel, and sent.
@@ -247,14 +246,11 @@ impl Client {
             hands: intent.reach.map(shared::ape::to_wire),
         };
         let tick = self.clock.synced().then(|| self.clock.tick_at(now).floor()).filter(|tick| *tick > 0.0).map(|tick| tick as u32);
-        let item = self.item_in(frame.slot);
-        let carrying = self.own.as_ref().and_then(|own| own.carry.as_ref()).is_some_and(|carry| carry.what & CARRY_BACKPACK != 0);
-        let speed_scale = aim_speed_scale(item, frame.buttons) * if carrying { BACKPACK_SPEED } else { 1.0 };
-        let armed = fills_hands(item);
+        self.predictor.loadout = self.loadout();
         if self.walks() {
-            self.predictor.apply(&mut self.world.physics, frame, tick, speed_scale, armed);
+            self.predictor.apply(&mut self.world.physics, frame, tick);
         } else {
-            self.predictor.record(frame, tick, speed_scale, armed);
+            self.predictor.record(frame, tick);
         }
         self.driver.hands(&mut self.world.physics, intent.hands.map_or([Hand::default(); 2], |hands| Hand::asked(&hands)));
         self.driver.apply(&mut self.world.physics, frame);
@@ -267,7 +263,7 @@ impl Client {
         }
         let frames: Vec<InputFrame> = self.recent.iter().copied().collect();
         let Some(session) = &self.session else { return };
-        session.send(&encode_input(&frames, self.replica.baseline()));
+        session.send(&encode_input(&frames, self.entities.replica.baseline()));
         if let Some(Barrel { muzzle, yaw, pitch, speed }) = intent.barrel {
             let [x, y, z] = muzzle.map(to_cm_i16);
             let speed = (speed * 100.0).round().clamp(0.0, f32::from(u16::MAX)) as u16;
@@ -304,8 +300,16 @@ impl Client {
         self.settle(now);
         if matches!(self.status, Status::Joining | Status::Playing) && now - self.last_check >= CHECK_EVERY {
             self.last_check = now;
-            if let Some(trouble) = self.health.check(now) {
-                self.status = Status::Trouble(trouble);
+            match self.health.check(now) {
+                // The prediction starts afresh from the next snapshot, with nothing kept of what it
+                // had made, and the session goes on.
+                Some(Trouble::Reseed(reason, _)) => {
+                    let summary = self.health.summary(now);
+                    tracing::warn!(%reason, ?summary, speed = self.driver.speed(), "out of step: reseeding the prediction");
+                    self.driver.leave(&mut self.world.physics);
+                }
+                Some(trouble) => self.status = Status::Trouble(trouble),
+                None => {}
             }
         }
         &self.status
@@ -327,7 +331,7 @@ impl Client {
                     self.driver.clear_pending();
                     self.recent.clear();
                     self.local_id = Some(welcome.id);
-                    self.replica.reset();
+                    self.entities.forget_baselines();
                     self.clock.reset();
                     self.health.welcomed(now);
                     self.status = Status::Playing;
@@ -378,60 +382,70 @@ impl Client {
 
     fn on_snapshot(&mut self, snapshot: &Snapshot, now: f64) {
         let Some(local) = self.local_id else { return };
-        // A round is listed in a few snapshots running, in case one is lost.
-        for round in &snapshot.bullets {
-            if !self.known.contains(&round.id) {
-                self.known.push_back(round.id);
-                if self.known.len() > ROUNDS_KNOWN {
-                    self.known.pop_front();
-                }
-                self.rounds.push(*round);
-            }
-        }
-        self.shots.extend(snapshot.shots.iter().map(|shot| (snapshot.tick, *shot)));
-        let rebuilt = self.replica.receive(snapshot.tick, snapshot.baseline, &snapshot.updates, &snapshot.removed);
+        // The rounds and shots are heard whatever becomes of the rest of the snapshot: a round is
+        // listed in a few snapshots running, in case one is lost, but a shot is told once.
+        let (rounds, shots, tick) = (&mut self.rounds, &mut self.shots, snapshot.tick);
+        self.entities.rounds.hear(snapshot, |round| rounds.push(*round), |shot| shots.push((tick, *shot)));
+        let rebuilt = self.entities.take(snapshot);
         self.health.snapshot(now, rebuilt.is_some(), snapshot.ack);
         let Some(rebuilt) = rebuilt else { return };
         let scene = rebuilt.scene.clone();
         self.clock.observe(snapshot.tick, now);
         self.own = scene.binary_search_by_key(&local, |(id, _)| *id).ok().map(|at| scene[at].1.clone());
 
-        // Vehicles are solid to the predicted soldier, where the newest snapshot has them.
+        // Vehicles are solid to the predicted soldier, where the newest snapshot has them. Those
+        // round the one the player drives may be simulated beside it, as they move.
         let physics = &mut self.world.physics;
         let mut seen = Vec::new();
+        let ours = self.own.as_ref().and_then(|own| own.seated.as_ref()).map(|seated| seated.vehicle);
+        let driven: BTreeSet<u32> = scene.iter().filter_map(|(_, entity)| entity.seated.as_ref().filter(|seated| seated.seat == 0).map(|seated| seated.vehicle)).collect();
+        let mut others = Vec::new();
         for (id, entity) in &scene {
             let (Some(place), Some(orientation)) = (entity.place, entity.orientation) else { continue };
             let at = [place.x, place.y, place.z].map(from_cm);
-            let velocity = match self.poses.get(id) {
-                Some(&(tick, was)) if snapshot.tick > tick => {
-                    let dt = (snapshot.tick - tick) as f32 * TICK_DT;
-                    [(at[0] - was[0]) / dt, 0.0, (at[2] - was[2]) / dt]
-                }
-                _ => [0.0; 3],
-            };
-            self.poses.insert(*id, (snapshot.tick, at));
-            let turret = entity.damage.as_ref().is_none_or(|damage| damage.parts[DAMAGE_TURRET] != TURRET_GONE);
+            // How fast it went between its two newest snapshots, over the ground.
+            let [vx, vz] = self.entities.store.latest_velocity(*id).unwrap_or([0.0; 2]).map(|v| v as f32);
+            let velocity = [vx, 0.0, vz];
+            let damage = entity.damage.as_ref().map_or([0; DAMAGE_SLOTS], |damage| damage.parts);
+            let turret = damage[DAMAGE_TURRET] != TURRET_GONE;
             let kind = entity.kind.as_ref().map_or(0, |kind| kind.kind);
-            physics.set_obstacle(*id, kind, at, unpack_quat([orientation.qx, orientation.qy, orientation.qz]), velocity, turret);
+            let rotation = unpack_quat([orientation.qx, orientation.qy, orientation.qz]);
+            physics.set_obstacle(*id, kind, at, rotation, velocity, turret);
             seen.push(*id);
+            if ours != Some(*id) {
+                let steer = entity.steer.as_ref();
+                others.push(Neighbour {
+                    id: *id,
+                    kind,
+                    position: at,
+                    rotation,
+                    velocity: [velocity[0], velocity[2]],
+                    steer: steer.map_or(0.0, |steer| from_axis(steer.steer)),
+                    throttle: steer.map_or(0.0, |steer| from_axis(steer.throttle)),
+                    driven: driven.contains(id),
+                    hp: entity.health.as_ref().map_or(0, |health| health.hp),
+                    damage,
+                    dry: entity.fuel.as_ref().is_some_and(|fuel| fuel.level == 0),
+                    turret,
+                });
+            }
         }
         for id in physics.obstacle_ids() {
             if !seen.contains(&id) {
                 physics.remove_obstacle(id);
-                self.poses.remove(&id);
             }
         }
         physics.refresh();
 
         match self.driven(&scene) {
             Some(vehicle) => {
-                self.driver.acknowledge(snapshot.ack);
-                self.waiting = Some((snapshot.ack, snapshot.tick, vehicle));
+                self.driver.acknowledge(&mut self.world.physics, snapshot.ack);
+                self.waiting = Some((snapshot.ack, snapshot.tick, vehicle, others));
             }
             None => {
                 self.waiting = None;
                 self.driver.leave(&mut self.world.physics);
-                self.driver.acknowledge(snapshot.ack);
+                self.driver.acknowledge(&mut self.world.physics, snapshot.ack);
             }
         }
         if self.walks() {
@@ -483,10 +497,10 @@ impl Client {
     /// Takes up the newest snapshot's word on the driven vehicle, if one waits: the vehicle is put
     /// where the server has it and driven on by the inputs not yet acknowledged.
     fn settle(&mut self, now: f64) {
-        let Some((ack, tick, vehicle)) = self.waiting.take() else { return };
+        let Some((ack, tick, vehicle, others)) = self.waiting.take() else { return };
         let [x, _, z] = vehicle.position;
         self.stream(x, z);
-        self.driver.reconcile(&mut self.world.physics, ack, &vehicle, tick);
+        self.driver.reconcile(&mut self.world.physics, ack, &vehicle, Some(tick), &others);
         self.health.corrected(self.driver.last_correction, now, self.driver.speed());
     }
 
@@ -529,8 +543,12 @@ impl Client {
         };
         let [x, _, z] = authoritative.position;
         self.stream(x, z);
-        self.predictor.reconcile(&mut self.world.physics, ack, authoritative, tick);
-        self.health.corrected(self.predictor.last_correction, now, 0.0);
+        self.predictor.loadout = self.loadout();
+        self.predictor.reconcile(&mut self.world.physics, ack, authoritative, Some(tick));
+        // How fast the soldier goes, m/s, so that a fall or a ski run put right by its travel is not out of step.
+        let (state, previous) = (self.predictor.state.position, self.predictor.previous.position);
+        let walked = (0..3).map(|k| (state[k] - previous[k]).powi(2)).sum::<f32>().sqrt() / TICK_DT;
+        self.health.corrected(self.predictor.last_correction, now, walked);
     }
 }
 

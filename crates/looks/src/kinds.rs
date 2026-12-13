@@ -1,0 +1,310 @@
+//! What each vehicle kind looks like beyond its model: the paint it wears, how its gun runs back when
+//! it fires and how its shot looks at the muzzle, where its crew's heads show in their hatches, and
+//! whether it has lamps. Every kind in `shared::vehicles::VEHICLES` has a row in [`KINDS`].
+
+use crate::muzzles::{self, Muzzle};
+use shared::consts::*;
+
+/// What a kind's paint is. Which of its colours a vehicle wears goes by its entity id, so two of a kind
+/// side by side are told apart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Paint {
+    /// Drawn in its model's own colours.
+    Modelled,
+    /// One coat over the model's `paint` material, sRGB (0xrrggbb).
+    Coats(&'static [u32]),
+    /// Camouflage: a base coat and two colours laid over it in patches, sRGB. The browser draws the
+    /// patches (`render/camo.ts`); the Quest has no camouflage yet and draws these as modelled.
+    Camo(&'static [[u32; 3]]),
+    /// A Titan's armour colour and the colour of what shows under it, sRGB. The Quest paints the armour
+    /// alone.
+    Pairs(&'static [[u32; 2]]),
+}
+
+impl Paint {
+    /// The one coat vehicle `id` wears where a client paints a single colour, or `None` for one drawn
+    /// as modelled: a coat, the armour colour of a pair, and none for camouflage.
+    pub fn coat(&self, id: u32) -> Option<u32> {
+        let pick = |count: usize| id as usize % count;
+        match self {
+            Paint::Coats(coats) if !coats.is_empty() => Some(coats[pick(coats.len())]),
+            Paint::Pairs(pairs) if !pairs.is_empty() => Some(pairs[pick(pairs.len())][0]),
+            _ => None,
+        }
+    }
+}
+
+/// How a kind's main gun runs back on its slide when it fires and is pushed home again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slide {
+    /// How far back the gun is at the shot, metres.
+    pub stroke: f32,
+    /// How long it takes to come home, seconds.
+    pub seconds: f32,
+    /// Whether it comes home fast at first and slower at the end, as a cannon on its recuperator
+    /// does (the square of the time left), or at one speed, as a machine gun's.
+    pub eased: bool,
+    /// Whether it runs back along its barrel's own line, however that is raised, or level in the
+    /// frame of the turret it sits in.
+    pub along: bool,
+}
+
+impl Slide {
+    /// A cannon: run back `stroke` metres and eased home in 0.35 s.
+    const fn cannon(stroke: f32) -> Option<Self> {
+        Some(Self { stroke, seconds: 0.35, eased: true, along: false })
+    }
+
+    /// A machine gun: run back `stroke` metres and home at one speed in `seconds`.
+    const fn gun(stroke: f32, seconds: f32) -> Option<Self> {
+        Some(Self { stroke, seconds, eased: false, along: false })
+    }
+
+    /// How far back the gun is `since` seconds after its last round, metres.
+    pub fn back(&self, since: f32) -> f32 {
+        let left = (1.0 - since / self.seconds).clamp(0.0, 1.0);
+        self.stroke * if self.eased { left * left } else { left }
+    }
+}
+
+/// How a vehicle kind is drawn, beyond its model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KindLook {
+    pub kind: u8,
+    pub paint: Paint,
+    /// How its main gun runs back when it fires, or `None` for one that does not, or whose slide is
+    /// drawn by the browser's own model of it (the towed guns, whose barrels run back inside their
+    /// cradles).
+    pub slide: Option<Slide>,
+    /// Where the driver's head shows in their hatch, metres in the hull's frame, or `None` where the
+    /// crew is not drawn in hatches.
+    pub driver_head: Option<[f32; 3]>,
+    /// Where the gunner's head shows in theirs, metres in the turret's frame, or `None` where the
+    /// driver fires the gun.
+    pub gunner_head: Option<[f32; 3]>,
+    /// Whether it has lamps its driver can switch on: not the towed and fixed guns, munitions in
+    /// flight or the hen.
+    pub lamps: bool,
+    /// How a shot of the gun it counts in its `turret` looks at the muzzle, or `None` for a kind with
+    /// none, or whose gun is not seen to fire (the hen's eyes charge).
+    pub gun: Option<&'static Muzzle>,
+    /// How wide a mark each of its tyres or tracks leaves on the ground, metres (`looks::tyres`).
+    pub marks: f32,
+}
+
+impl KindLook {
+    /// As it is, its turret's gun going off as `gun` does.
+    const fn firing(self, gun: &'static Muzzle) -> Self {
+        Self { gun: Some(gun), ..self }
+    }
+
+    /// As it is, its tyres or tracks leaving marks `marks` metres wide.
+    const fn marking(self, marks: f32) -> Self {
+        Self { marks, ..self }
+    }
+}
+
+/// The paints of a car whose own kind names none: bright colours handed out by id.
+pub const BODY_COLOURS: &[u32] = &[0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5, 0xffd23f, 0x9d4edd];
+
+/// WW2 camouflage, base coat first: dark yellow with olive green and red-brown (twice, the second
+/// faded), olive green with the same two, and olive drab with black and earth brown.
+const WAR_CAMO: &[[u32; 3]] = &[[0xc2a868, 0x4e5a38, 0x6e3b2a], [0xb3a06e, 0x5d6443, 0x7a4834], [0x55603f, 0xc2a868, 0x6e3b2a], [0x4f5528, 0x2b2b25, 0x6b5a3a]];
+/// Swedish green, black and the dark between them, and a winter-faded one.
+const SWEDISH_CAMO: &[[u32; 3]] = &[[0x6b7a4a, 0x2f3b24, 0x1c1d1a], [0x4e5a35, 0x7c8a58, 0x1c1d1a], [0x8a8f6a, 0x3d4a2c, 0x23241f]];
+
+/// How wide the mark of a car's tyre is, metres, unless its row says otherwise.
+const CAR_MARKS: f32 = 0.2;
+
+/// A kind with no gun that slides, no hatches, lamps, and a car's tyres.
+const fn plain(kind: u8, paint: Paint) -> KindLook {
+    KindLook { kind, paint, slide: None, driver_head: None, gunner_head: None, lamps: true, gun: None, marks: CAR_MARKS }
+}
+
+/// A kind with lamps and a gun that slides.
+const fn gunned(kind: u8, paint: Paint, slide: Option<Slide>) -> KindLook {
+    KindLook { slide, ..plain(kind, paint) }
+}
+
+/// A kind with no lamps.
+const fn unlit(kind: u8, paint: Paint) -> KindLook {
+    KindLook { lamps: false, ..plain(kind, paint) }
+}
+
+/// A tank: camouflaged, its cannon on a slide, and its crew's heads in their hatches.
+const fn tank(kind: u8, camo: &'static [[u32; 3]], stroke: f32, driver_head: Option<[f32; 3]>, gunner_head: Option<[f32; 3]>) -> KindLook {
+    KindLook { kind, paint: Paint::Camo(camo), slide: Slide::cannon(stroke), driver_head, gunner_head, lamps: true, gun: Some(&muzzles::CANNON), marks: CAR_MARKS }
+}
+
+/// Every vehicle kind, in `VEHICLES`'s order.
+pub const KINDS: &[KindLook] = &[
+    // The Bronco's two-tones: tan, red, blue, brown and white over the tub.
+    plain(KIND_JEEP, Paint::Coats(&[0xc79a5b, 0x9b2a22, 0x2d4a78, 0x5a3b26, 0xe8e2d2])).marking(0.32),
+    // The driver's head shows in the hatch at the front left of the hull's roof; the gunner's in the
+    // loader's hatch on the turret's left.
+    tank(KIND_TANK, WAR_CAMO, 0.5, Some([-0.7, 0.75, -2.25]), Some([-0.5, 0.62, 0.35])).marking(0.6),
+    gunned(KIND_HELI, Paint::Coats(&[0x6b7a4f, 0x8a8456, 0x5d6b52, 0x7a7048]), Slide::gun(0.08, 0.06)).firing(&muzzles::AUTOCANNON),
+    // Signal yellow, red, white, black and silver, as the Mantas came.
+    plain(KIND_SPORTS, Paint::Coats(&[0xf0c419, 0xb3161c, 0xf0eee8, 0x151517, 0xa4a8ab])).marking(0.26),
+    // Richthofen's red, then a Jasta's yellow, so the two planes are told apart.
+    gunned(KIND_PLANE, Paint::Coats(&[0x8f1a14, 0xc99a1e, 0x2f4d7a, 0x3c5a2e]), Slide::gun(0.05, 0.05)).firing(&muzzles::MACHINE_GUN).marking(0.14),
+    plain(KIND_WALKER, Paint::Coats(&[0x7d8a8f, 0x8f8a7d, 0x6e7a73, 0x857c72])).firing(&muzzles::BEAM),
+    // The Strv S has no turret: its driver aims the hull and fires, sitting on the left under a round
+    // hatch in the roof (the cupola on the right is the absent commander's).
+    tank(KIND_STRV, WAR_CAMO, 0.5, Some([-0.6, 0.85, 0.45]), None).marking(0.62),
+    unlit(KIND_MORTAR, Paint::Modelled).firing(&muzzles::MORTAR),
+    // Bare brushed steel, whoever drives it.
+    plain(KIND_ROADSTER, Paint::Coats(&[0xb9bdc1])).marking(0.26),
+    plain(KIND_DRONE, Paint::Modelled),
+    unlit(KIND_HEN, Paint::Modelled),
+    unlit(KIND_LOITER, Paint::Modelled),
+    unlit(KIND_PAK, Paint::Modelled).firing(&muzzles::CANNON),
+    plain(KIND_TUPP, Paint::Modelled),
+    plain(KIND_SNOWMOBILE, Paint::Coats(BODY_COLOURS)),
+    plain(KIND_SHIP, Paint::Modelled),
+    unlit(KIND_SHIP_GUN, Paint::Modelled).firing(&muzzles::BLACK_POWDER),
+    plain(KIND_GOLF_CART, Paint::Coats(BODY_COLOURS)).marking(0.18),
+    gunned(KIND_TECHNICAL, Paint::Coats(BODY_COLOURS), Slide::gun(0.09, 0.12)).firing(&muzzles::MACHINE_GUN).marking(0.36),
+    plain(KIND_SUBMARINE, Paint::Modelled),
+    unlit(KIND_MISSILE, Paint::Modelled),
+    // Naval greys and blues, a rescue orange and a mail plane's cream.
+    gunned(KIND_SEAPLANE, Paint::Coats(&[0x5f7786, 0xc8672a, 0x2f4d7a, 0xd8cfae]), Slide::gun(0.05, 0.05)).firing(&muzzles::MACHINE_GUN).marking(0.12),
+    // The driver's head shows in the hatch at the front left, beside the engine's louvres; the gunner's
+    // in the hatch on the turret's left. The 40 mm barrel kicks back a short way.
+    tank(KIND_STRF, SWEDISH_CAMO, 0.18, Some([-0.8, 0.7, -1.9]), Some([-0.4, 0.5, 0.3])).firing(&muzzles::AUTOCANNON).marking(0.5),
+    plain(KIND_SNOWRACER, Paint::Coats(BODY_COLOURS)).marking(0.1),
+    plain(KIND_TITAN, Paint::Pairs(&[[0xd99a1c, 0x1c3a78], [0xb8402a, 0x2c3138], [0xd8d4c8, 0x2f5d3a], [0x8a9aa8, 0x7a2f2a]])).firing(&muzzles::ROTARY),
+    plain(KIND_BUS, Paint::Coats(BODY_COLOURS)).marking(0.3),
+    // The driver's head shows in the hatch in the middle of the front; the gunner's in the hatch on the
+    // turret's roof. The 20 mm barrel kicks back a short way.
+    tank(KIND_PBV, SWEDISH_CAMO, 0.1, Some([0.0, 0.85, -1.4]), Some([0.0, 0.37, 0.12])).firing(&muzzles::AUTOCANNON).marking(0.38),
+    // Army green, whoever drives it. Its mortars run back along their barrels, at one speed.
+    gunned(KIND_AMV, Paint::Coats(&[0x5b6440]), Some(Slide { stroke: 0.25, seconds: 0.35, eased: false, along: true })).firing(&muzzles::MORTAR).marking(0.4),
+    // The boat's crew are soldiers, drawn where they are (the driver behind the cockpit's glass, the
+    // gunner standing in the ring, the riders on the after deck), so no heads show in hatches. The 25 mm
+    // barrel kicks back a short way.
+    tank(KIND_CB90, &[[0x6f7a68, 0x3e4a3a, 0x4f5a62], [0x55604f, 0x7b8676, 0x3a434a], [0x858c80, 0x4b5648, 0x5c666c]], 0.12, None, None).firing(&muzzles::AUTOCANNON),
+    // Rafting colours: red, yellow, blue and grey.
+    plain(KIND_RAFT, Paint::Coats(&[0xd8432b, 0xf2b134, 0x2f6fb5, 0x4a5056])),
+    plain(KIND_AIR_AMBULANCE, Paint::Modelled),
+    // Old white paint, as most of them wear.
+    plain(KIND_EPA, Paint::Coats(&[0xe9e6dc])).marking(0.22),
+    // Cherry red, silver, dark blue, racing green and beige.
+    plain(KIND_SAAB_900, Paint::Coats(&[0x8c1c22, 0xb9bcbf, 0x1f2a36, 0x2f4a3a, 0xd9cfae])),
+    // Midnight blue, silver, burgundy, green and black.
+    plain(KIND_SAAB_9000, Paint::Coats(&[0x1b2433, 0x9a9ea3, 0x5e1a1f, 0x3c4a3e, 0x111214])).marking(0.21),
+    // Navy, beige, dark red, white, olive and grey.
+    plain(KIND_VOLVO_240, Paint::Coats(&[0x1e3252, 0xd8ccab, 0x7a1d1d, 0xe8e4d8, 0x4d5a3a, 0x8b8f92])),
+    // Black, steel blue, silver, wine red and white.
+    plain(KIND_VOLVO_740, Paint::Coats(&[0x2b2d30, 0x2a3b5c, 0xa8abad, 0x6b1e23, 0xe2ddd0])),
+    // Tornado red, black, white, blue and grey.
+    plain(KIND_GTI, Paint::Coats(&[0xb2141b, 0x0f0f10, 0xe9e7e1, 0x24365e, 0x7d8285])),
+    // Beige, red, blue, white and olive.
+    plain(KIND_TRANSPORTER, Paint::Coats(&[0xd9cfae, 0x8a2a1d, 0x2f4f7a, 0xe8e4d8, 0x5d6b3a])).marking(0.21),
+    // White, signal yellow, blue, red and grey.
+    plain(KIND_KADETT, Paint::Coats(&[0xf2f0ea, 0xf0c419, 0x2c4f8c, 0xaa1f24, 0x8d9295])).marking(0.19),
+    // Graphite, dark blue, silver, maroon and white.
+    plain(KIND_OMEGA, Paint::Coats(&[0x3a3f45, 0x1d2c4a, 0xa6a9ab, 0x4e1a22, 0xece9e1])),
+    // Metallic blue, silver, red, white and black.
+    plain(KIND_SIERRA, Paint::Coats(&[0x2b4f86, 0x9fa3a6, 0x7c1c20, 0xe6e2d6, 0x1a1b1d])),
+    // Sand, pale blue, red, white and green.
+    plain(KIND_ESCORT, Paint::Coats(&[0xc9b98d, 0x6f8e9e, 0xa7201f, 0xeeebe3, 0x3f5b3a])).marking(0.18),
+    // Police white, every one of them, under the blue stripe of its model.
+    plain(KIND_POLICE_CAR, Paint::Coats(&[0xf1f0ea])),
+    // Signal yellow below its white top and red stripe.
+    plain(KIND_AMBULANCE, Paint::Coats(&[0xf2c81e])).marking(0.21),
+    plain(KIND_POLICE_VAN, Paint::Coats(&[0xf1f0ea])).marking(0.21),
+    // The driver's head shows in the hatch at the front right of the hull's roof; the commander's gun is
+    // worked by a soldier, so the gunner's head is the loader's, in the hatch on the turret's left. The
+    // 120 mm barrel kicks back a good way.
+    tank(KIND_STRV122, &[[0x6e8a4a, 0x4a5a30, 0x1f2220], [0x55683a, 0x7c8a58, 0x1f2220], [0x8a9070, 0x4a5a30, 0x2a2c28]], 0.4, Some([0.5, 0.82, -2.25]), Some([-0.55, 0.6, 0.1])).marking(0.62),
+    // Gloss black, whoever drives it.
+    plain(KIND_SCANNER, Paint::Coats(&[0x0e0f12])).marking(0.25),
+    gunned(KIND_POLICE_HELI, Paint::Modelled, Slide::gun(0.04, 0.05)).firing(&muzzles::MACHINE_GUN),
+    // Greys from pale to slate, and one in dark blue-grey.
+    gunned(KIND_ION, Paint::Coats(&[0x8c9198, 0x6a727c, 0xaeb3b9, 0x4b5560]), Slide::gun(0.05, 0.05)).firing(&muzzles::BLASTER),
+    // The Ion's greys, darker and warmer, and one in olive.
+    gunned(KIND_ANVIL, Paint::Coats(&[0x7d8086, 0x5c636b, 0x9a9890, 0x5f6650]), Slide::gun(0.05, 0.05)).firing(&muzzles::BLASTER),
+];
+
+/// Where each kind id's row is in `KINDS`, or `u8::MAX` for an id that is not a vehicle.
+static BY_KIND: [u8; 256] = {
+    let mut table = [u8::MAX; 256];
+    let mut index = 0;
+    while index < KINDS.len() {
+        table[KINDS[index].kind as usize] = index as u8;
+        index += 1;
+    }
+    table
+};
+
+/// How vehicle kind `kind` is drawn, or `None` for an id that is not a vehicle.
+pub fn look(kind: u8) -> Option<&'static KindLook> {
+    KINDS.get(usize::from(BY_KIND[usize::from(kind)]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_vehicle_kind_has_one_look() {
+        for def in shared::vehicles::VEHICLES {
+            let rows = KINDS.iter().filter(|look| look.kind == def.kind).count();
+            assert_eq!(rows, 1, "{} (kind {}) has {rows} rows in KINDS", def.name, def.kind);
+        }
+        assert_eq!(KINDS.len(), shared::vehicles::VEHICLES.len(), "a row for a kind that is not a vehicle");
+        assert_eq!(look(KIND_TANK).map(|look| look.kind), Some(KIND_TANK));
+        assert_eq!(look(KIND_SOLDIER), None);
+    }
+
+    #[test]
+    fn two_cars_of_a_kind_wear_the_coats_their_ids_pick_and_a_titan_its_armour() {
+        let paint = look(KIND_VOLVO_240).unwrap().paint;
+        assert_ne!(paint.coat(7), paint.coat(8));
+        assert_eq!(paint.coat(1), paint.coat(7));
+        assert_eq!(look(KIND_TITAN).unwrap().paint.coat(1), Some(0xb8402a));
+        assert_eq!(look(KIND_TANK).unwrap().paint.coat(1), None, "camouflage is drawn as modelled where it is not drawn");
+        assert_eq!(look(KIND_DRONE).unwrap().paint.coat(1), None);
+    }
+
+    #[test]
+    fn a_cannon_comes_home_eased_and_a_machine_gun_at_one_speed() {
+        let cannon = look(KIND_TANK).unwrap().slide.unwrap();
+        assert_eq!(cannon.back(0.0), 0.5);
+        assert!((cannon.back(0.175) - 0.125).abs() < 1e-6, "halfway home in time, a quarter of the stroke left");
+        assert_eq!(cannon.back(1.0), 0.0);
+        let gun = look(KIND_TECHNICAL).unwrap().slide.unwrap();
+        assert!((gun.back(0.06) - 0.045).abs() < 1e-6);
+        assert_eq!(look(KIND_TITAN).unwrap().slide, None, "a Titan's gun kicks its fist instead");
+    }
+
+    #[test]
+    fn heads_show_only_in_hatches_and_a_gunner_only_where_there_is_a_turret() {
+        assert!(look(KIND_TANK).is_some_and(|look| look.driver_head.is_some() && look.gunner_head.is_some()));
+        assert!(look(KIND_STRV).is_some_and(|look| look.driver_head.is_some() && look.gunner_head.is_none()));
+        assert!(look(KIND_CB90).is_some_and(|look| look.driver_head.is_none() && look.gunner_head.is_none()));
+    }
+
+    #[test]
+    fn a_tanks_tracks_mark_wider_than_a_cars_tyres_and_a_snowracers_runners_narrowest() {
+        let marks = |kind: u8| look(kind).unwrap().marks;
+        assert!(marks(KIND_STRV122) > marks(KIND_TANK) && marks(KIND_TANK) > marks(KIND_JEEP) && marks(KIND_JEEP) > marks(KIND_VOLVO_240));
+        assert!(KINDS.iter().all(|look| look.marks >= marks(KIND_SNOWRACER)));
+    }
+
+    #[test]
+    fn a_tanks_gun_goes_off_as_a_cannon_an_ions_as_a_blaster_and_a_car_has_none() {
+        assert_eq!(look(KIND_TANK).unwrap().gun, Some(&muzzles::CANNON));
+        assert_eq!(look(KIND_PBV).unwrap().gun, Some(&muzzles::AUTOCANNON));
+        assert_eq!(look(KIND_ION).unwrap().gun, Some(&muzzles::BLASTER));
+        assert_eq!(look(KIND_VOLVO_240).unwrap().gun, None);
+        assert_eq!(look(KIND_HEN).unwrap().gun, None);
+    }
+
+    #[test]
+    fn guns_munitions_and_the_hen_have_no_lamps() {
+        let unlit: Vec<u8> = KINDS.iter().filter(|look| !look.lamps).map(|look| look.kind).collect();
+        assert_eq!(unlit, [KIND_MORTAR, KIND_HEN, KIND_LOITER, KIND_PAK, KIND_SHIP_GUN, KIND_MISSILE]);
+    }
+}

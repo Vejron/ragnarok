@@ -1,7 +1,7 @@
 /** The pirate ship: sailed by the wind from her helm, with six guns on her deck that are vehicles of their own. */
 
 import { KIND_SHIP } from '@/net/codec'
-import { ShipModel } from '@/render/ship'
+import { SHIP_MODEL, ShipModel } from '@/render/ship'
 import { SILENT, DRIVE, type VehicleKind } from './kind'
 
 /** She is 18 m long and her mast 12 m tall: the camera stands well off. */
@@ -10,6 +10,7 @@ const SHIP_DISTANCE = 24
 export const SHIP: VehicleKind = {
   kind: KIND_SHIP,
   model: (id) => new ShipModel(id),
+  load: SHIP_MODEL.load,
   ride: {
     distance: SHIP_DISTANCE,
     reload: null,

@@ -2,14 +2,13 @@ import { Group, Mesh, sphereGeometry, type Material, type Node, Matrix4, Quatern
 import { Legs } from './legs'
 import { parseModel, unlitMaterial } from './models'
 import { MATTE, litMaterial } from './lit'
-import { WALKER_FOOT_HALF, WALKER_GUN_BARREL_DROP, WALKER_GUN_BARREL_X, WALKER_HALF_EXTENTS, WALKER_LEG_LENGTH, WALKER_LEG_SPRING, CAR_GRAVITY } from '@/sim/consts'
+import { WALKER_FOOT_HALF, WALKER_GUN_BARREL_DROP, WALKER_GUN_BARREL_X, WALKER_HALF_EXTENTS, WALKER_LEG_LENGTH, WALKER_LEG_SPRING, CAR_GRAVITY, KIND_WALKER } from '@/sim/consts'
 import type { Turret } from '@/entities/units'
 import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
+import { coatsOf, pick } from './looks'
 
-/** Paint colours handed out by vehicle id, so neighbouring walkers are told apart. */
-const PAINTS = [0x7d8a8f, 0x8f8a7d, 0x6e7a73, 0x857c72] as const
 export const WALKER_MODEL_URL = assetUrl('models/walker.glb')
 /** Where the driver's head shows, in the upper body's frame: out of the roof hatch. */
 const HEAD = [0.25, 1.4, 0.3] as const
@@ -67,7 +66,7 @@ export class WalkerModel implements VehicleModel {
     if (!asset) throw new Error('loadWalkerModel() must finish before walkers are created')
     const model = asset.clone()
     this.root.add(model)
-    this.paint = litMaterial({ color: PAINTS[id % PAINTS.length]!, ...MATTE })
+    this.paint = litMaterial({ color: pick(coatsOf(KIND_WALKER), id), ...MATTE })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })

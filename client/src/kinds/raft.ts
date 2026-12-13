@@ -5,7 +5,7 @@
  */
 
 import { KIND_RAFT } from '@/net/codec'
-import { RaftModel } from '@/render/raft'
+import { RAFT_MODEL, RaftModel } from '@/render/raft'
 import { DRIVING_DISTANCE } from '@/render/scene'
 import { RAFT_MAX_SPEED } from '@/sim/consts'
 import { OUTBOARD } from './engines'
@@ -14,6 +14,7 @@ import { DRIVE, PLAIN_CHOP, RIDE_ALONG, type VehicleKind } from './kind'
 export const RAFT: VehicleKind = {
   kind: KIND_RAFT,
   model: (id) => new RaftModel(id),
+  load: RAFT_MODEL.load,
   ride: {
     distance: DRIVING_DISTANCE,
     reload: null,

@@ -83,7 +83,22 @@ A `MountDef` lists the seat that works it, `aim`, `muzzle`, `fire`, `cooldown` (
    - `fx`: wheels, exhaust and `bay`, the engine's position, where a hurt one smokes from.
 6. Register it in `KINDS` in `client/src/kinds/index.ts`.
 7. Add it to `VEHICLE_KINDS` in `client/src/editor/placements.ts`, with an icon letter no other entry uses.
-8. **Gun fire effects.** The `Turrets` presenter in `client/src/entities/presenters/guns.ts` only draws fire for model classes it lists. Add a branch for the new model: machine guns draw bullets with `fireRound`, and cannons go through `fired`.
+8. **Gun fire effects.** The `Turrets` presenter in `client/src/entities/presenters/guns.ts` only draws fire for model classes it lists. Add a branch for the new model: a gun whose rounds the server does not send (a `Fire::Bullet` mount) fires each round counted with `this.world.rounds.fire(id, muzzle, direction, range, weapon)`, the vehicle's id and the mount's weapon (`WEAPON_MG`, `WEAPON_BLASTER` for an Ion's bolt, `WEAPON_AUTOCANNON`), and its arc is cast in `client_core::mounted`; on the Quest `guns::bullets` reads the same from the mounts. Cannons go through `fired`.
+
+## 3b. The Quest
+
+The Quest draws, hears and drives every kind too ([PARITY.md](../../../docs/PARITY.md)). Its per-kind knowledge is in `crates/quest/src`. Find each place a similar kind is named (`grep -n KIND_STRF crates/quest/src/*.rs`) and add the new kind beside it:
+
+- **`models.rs` `MODELS`:** the kind's `.glb` file, `painted` (glossy) or `armoured` (matt); its colours come from `looks`. `every_vehicle_kind_has_a_model_on_the_headset` fails until it is there.
+- **Its model is the browser's `.glb`.** Build every model in Blender (`tools/vehicles/build_*.py`), never in TS: both clients read the file. A small model of boxes and cylinders can be given in the game's frame through `gameframe.py`, as `build_drones.py` does.
+- **Its engine sound:** after writing `kinds/<kind>.ts`'s `sound`, run `cd client && UPDATE_QUEST_ENGINES=1 npx vitest run src/__tests__/quest-engines.spec.ts`.
+- **Its look (both clients):** a row in `crates/looks/src/kinds.rs` `KINDS`: its paint, its gun's slide, how its turret gun's shot looks (`.firing(&muzzles::…)`, which both clients' muzzle flashes read), its crew's heads in hatches and whether it has lamps. `cargo test -p looks` fails until it has one; then `UPDATE_PARITY=1 cargo test -p looks` writes the browser's copy, which `render/looks.ts` reads (`coatsOf`, `slideOf`, `lookOf`).
+- **Armed:** `guns.rs` (`turret_gun`: what its turret gun sounds like and its barrel length; `bullets` if its rounds are drawn in flight).
+- **Wheels or tracks:** `tyres.rs` (the tyre-mark width, as `WheelLayout.width` in `slip.ts`).
+- **Flown:** `flying.rs` `Way::of`, and a cockpit in `shared/src/cockpit.rs` if the pilot holds a stick.
+- **Generic, by node name:** the turret, gun, wheels, rotors and steering wheel are trained and spun from the model's `turret`, `gun`, `wheel_*`, `rotor`, `prop` and `steering` nodes (`turret.rs`, `spin.rs`). Keep the browser's names and they need nothing more.
+
+Then run `cargo test -p quest`. If something can't be done for the Quest yet, add a line for it to PARITY.md's "Not on the Quest yet".
 
 ## 4. The model
 

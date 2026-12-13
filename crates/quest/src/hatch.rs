@@ -2,7 +2,6 @@
 //! and the gunner are sealed in and are not drawn as soldiers, but a head in the player's colour shows
 //! in the driver's hatch on the hull and in the gunner's on the turret while the seat is taken.
 
-use shared::consts::{KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK};
 use vkengine::arena::Vertex;
 use vkengine::engine::MeshData;
 
@@ -13,18 +12,10 @@ pub const DRIVER: u8 = 0;
 pub const GUNNER: u8 = 1;
 
 /// Where kind `kind`'s driver's head shows, in the model's frame, and its gunner's, in the frame of
-/// its turret (from the point the turret turns about), metres: the `driverHead` and `gunnerHead` of
-/// the browser's layouts (`tank.ts`, `strvs.ts`, `strf.ts`, `strv122.ts`, `pbv.ts`). `None` where no
-/// head shows.
+/// its turret (from the point the turret turns about), metres, as `looks` has them for both clients.
+/// `None` where no head shows.
 pub fn heads(kind: u8) -> (Option<[f32; 3]>, Option<[f32; 3]>) {
-    match kind {
-        KIND_TANK => (Some([-0.7, 0.75, -2.25]), Some([-0.5, 0.62, 0.35])),
-        KIND_STRV => (Some([-0.6, 0.85, 0.45]), None),
-        KIND_STRF => (Some([-0.8, 0.7, -1.9]), Some([-0.4, 0.5, 0.3])),
-        KIND_STRV122 => (Some([0.5, 0.82, -2.25]), Some([-0.55, 0.6, 0.1])),
-        KIND_PBV => (Some([0.0, 0.85, -1.4]), Some([0.0, 0.37, 0.12])),
-        _ => (None, None),
-    }
+    looks::look(kind).map_or((None, None), |look| (look.driver_head, look.gunner_head))
 }
 
 /// A head: a white ball reaching 1 m from its middle, to be scaled, of eighty flat faces, every one
@@ -81,6 +72,7 @@ mod tests {
 
     #[test]
     fn only_the_tanks_with_hatches_show_heads_and_the_old_strv_has_no_gunners() {
+        use shared::consts::{KIND_STRV, KIND_TANK};
         assert!(matches!(heads(KIND_TANK), (Some(_), Some(_))));
         assert!(matches!(heads(KIND_STRV), (Some(_), None)));
         assert_eq!(heads(shared::consts::KIND_CB90), (None, None));

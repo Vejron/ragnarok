@@ -4,7 +4,7 @@ import { CARRY_BACKPACK, CARRY_PARCEL, CARRY_LAMP } from '@/sim/consts'
 import type { LiftView } from '@/render/lifts'
 import type { Avatars } from '../avatars'
 import type { Frame, Presenter } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 import type { Nearby } from './people'
 

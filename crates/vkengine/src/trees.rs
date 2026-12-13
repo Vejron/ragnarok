@@ -1,62 +1,19 @@
-//! The trees' and rocks' shapes, after `client/src/render/trees.ts` and `rocks.ts`: each in unit space
-//! (its foot at the origin, `y` 0 to 1 over its height, its crown's radius 1), at three levels of
-//! detail. A tree is one of them scaled by its crown and height. Near, a broadleaf's crown is clumps of
+//! The trees' and rocks' shapes, after `client/src/render/trees.ts` and `rocks.ts`, from what both
+//! clients draw them of (`looks::trees`): each in unit space (its foot at the origin, `y` 0 to 1 over
+//! its height, its crown's radius 1), at three levels of detail. A tree is one of them scaled by its crown and height. Near, a broadleaf's crown is clumps of
 //! leaves round a dark core and a spruce is tiers of drooping boughs; further off they are the plain
 //! balls and cones. A rock is a ball cut by a few planes. A trunk says how far round it each corner is
 //! and which bark it wears, for the shader's pattern. The browser's tufts of leaves and limbs are not
-//! built here.
+//! built here. Every shade is laid on in linear light, as the browser lays it, though a corner keeps its
+//! colour as sRGB.
 
 use crate::arena::Vertex;
 use crate::engine::MeshData;
-use shared::world::{TREE_BIRCH, TREE_BROADLEAF, TREE_BUSH, TREE_COLUMNAR, TREE_FLAG, TREE_KINDS, TREE_LOWWIDE, TREE_ORNAMENTAL, TREE_PINE, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, TREE_SPRUCE};
+use looks::trees::{Carving, LEAVES, Leafy, Part, SPRUCE, TRUNK_BARK, TRUNK_BIRCH, carvings, foot_light, leaf_light, leafy, parts, rock_seed};
+use shared::world::{TREE_KINDS, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, TREE_SPRUCE};
 
 /// The levels of detail a kind is built at: as seen near, further off, and far off and in the shadow map.
 pub const LEVELS: usize = 3;
-
-const TRUNK_BARK: u32 = 0x8a5a3c;
-const TRUNK_BIRCH: u32 = 0xe9e5d9;
-
-/// One piece of a tree, in unit space, with its colour, sRGB.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Part {
-    /// Upright from `y0` to `y1`, `radius` wide at its foot and four fifths of that at its top.
-    Trunk { colour: u32, y0: f32, y1: f32, radius: f32 },
-    /// A ball about `(x, y, z)`, `rx` wide and `ry` high.
-    Crown { colour: u32, x: f32, y: f32, z: f32, rx: f32, ry: f32 },
-    /// A cone from `y0`, where it is `radius` wide, to its point at `y1`.
-    Cone { colour: u32, y0: f32, y1: f32, radius: f32 },
-}
-
-const fn trunk(colour: u32, y1: f32, radius: f32) -> Part {
-    Part::Trunk { colour, y0: 0.0, y1, radius }
-}
-
-const fn crown(colour: u32, y: f32, rx: f32, ry: f32) -> Part {
-    Part::Crown { colour, x: 0.0, y, z: 0.0, rx, ry }
-}
-
-/// What tree `kind` is made of (`PROTOTYPES` in `trees.ts`). Empty for the kinds that are not trees:
-/// rocks and the disc golf basket.
-fn parts(kind: u8) -> Vec<Part> {
-    match kind {
-        TREE_BIRCH => vec![trunk(TRUNK_BIRCH, 0.7, 0.07), crown(0x9bd36b, 0.64, 1.0, 0.38)],
-        TREE_PINE => vec![trunk(TRUNK_BARK, 0.85, 0.08), crown(0x4f8f4a, 0.74, 0.9, 0.12), Part::Crown { colour: 0x5a9a50, x: 0.15, y: 0.9, z: 0.0, rx: 0.6, ry: 0.1 }],
-        TREE_SPRUCE => vec![
-            trunk(TRUNK_BARK, 0.2, 0.09),
-            Part::Cone { colour: 0x2f6b4a, y0: 0.12, y1: 0.7, radius: 1.0 },
-            Part::Cone { colour: 0x2f6b4a, y0: 0.42, y1: 0.86, radius: 0.76 },
-            Part::Cone { colour: 0x35764f, y0: 0.66, y1: 1.0, radius: 0.52 },
-        ],
-        TREE_ORNAMENTAL => vec![trunk(TRUNK_BARK, 0.55, 0.05), crown(0xa7d65c, 0.68, 1.0, 0.32)],
-        TREE_BROADLEAF => vec![trunk(TRUNK_BARK, 0.55, 0.06), crown(0x4fae4a, 0.68, 1.0, 0.32), Part::Crown { colour: 0x5cbc54, x: 0.2, y: 0.82, z: 0.1, rx: 0.65, ry: 0.2 }],
-        TREE_COLUMNAR => vec![trunk(TRUNK_BARK, 0.3, 0.13), crown(0x6fbf5a, 0.6, 1.0, 0.4)],
-        TREE_LOWWIDE => vec![trunk(TRUNK_BARK, 0.35, 0.045), crown(0x9bbf7a, 0.58, 1.0, 0.45)],
-        TREE_BUSH => vec![crown(0x3f8f45, 0.45, 1.0, 0.5)],
-        // Over a crown of 0.3 m: a thin white pole, a red pennant at its top, and the dark cup it stands in.
-        TREE_FLAG => vec![trunk(0xf4f4f0, 1.0, 0.04), Part::Crown { colour: 0xe0302a, x: 0.55, y: 0.9, z: 0.0, rx: 0.55, ry: 0.06 }, trunk(0x1a1a18, 0.004, 0.4)],
-        _ => vec![],
-    }
-}
 
 /// The parts drawn at `level`. Far off, a tree's crowns are one crown round them all and its cones one
 /// cone, in the colour of the widest (`partsAt`).
@@ -228,30 +185,32 @@ const CROWN_SWELL: [f32; LEVELS] = [1.0, 1.08, 1.12];
 
 /// Tree `kind` at `level` in unit space, or `None` for a kind that is not a tree.
 pub fn shape(kind: u8, level: usize) -> Option<MeshData> {
-    if let Some(carving) = ROCKS.get(usize::from(kind).wrapping_sub(KINDS)).or(match kind {
-        TREE_ROCK_BOULDER => Some(&BOULDER),
-        TREE_ROCK_SLAB => Some(&SLAB),
-        _ => None,
-    }) {
-        return Some(bounded(rock(carving, u32::from(kind) * 977 + 7, level)));
+    if let Some((rock_kind, index)) = carving_of(kind) {
+        return Some(bounded(rock(&carvings(rock_kind)[index as usize], rock_seed(rock_kind, index), level)));
     }
     let parts = parts(kind);
     if parts.is_empty() {
         return None;
     }
     let mut mesh = MeshData::default();
-    let mut random = Random(u32::from(kind) * 7919 + 104_729);
     let near = level == 0;
     let cones: Vec<Part> = parts.iter().copied().filter(|part| matches!(part, Part::Cone { .. })).collect();
     if near && !cones.is_empty() {
-        tiers(&mut mesh, &cones, &mut random);
+        tiers(&mut mesh, &cones, &mut Seeded(u32::from(TREE_SPRUCE) * 7919 + 104_729));
     }
-    for part in parts_at(&parts, level) {
+    // Near, a leafy kind's widest crown is leafy and the others are left to it; or, for a kind whose
+    // every crown is leafy, each of them, every one from a seed of its own.
+    let widest = parts.iter().filter_map(|part| if let Part::Crown { rx, .. } = *part { Some(rx) } else { None }).fold(0.0, f32::max);
+    let mut crowns = 0;
+    for part in parts_at(parts, level) {
         match part {
             Part::Cone { .. } if near => {}
             Part::Crown { colour, x, y, z, rx, ry } if near && leafy(kind).is_some() => {
-                let (aspect, clump, most) = leafy(kind).expect("a leafy kind");
-                leaves(&mut mesh, [x, y, z], rx, ry, colour, aspect, clump, most, &mut random);
+                let style = leafy(kind).expect("a leafy kind");
+                if style.every || rx == widest {
+                    leaves(&mut mesh, [x, y, z], rx, ry, colour, &style, &mut Seeded(u32::from(kind) * 7919 + 104_729 + crowns * 31_337));
+                    crowns += 1;
+                }
             }
             Part::Crown { colour, x, y, z, rx, ry } => {
                 let (mut points, triangles) = if level == LEVELS - 1 { bipyramid() } else { icosphere(u32::from(level == 0)) };
@@ -293,14 +252,25 @@ fn bounded(mut mesh: MeshData) -> MeshData {
 
 /// How many kinds there are (`TREE_KINDS`), trees or not.
 pub const KINDS: usize = TREE_KINDS.len();
+/// The rocks' other carvings, past each kind's first (`looks::trees::CARVINGS`): two more boulders,
+/// then one more slab, each its kind and which of its carvings it is.
+const ROCKS: [(u8, u32); 3] = [(TREE_ROCK_BOULDER, 1), (TREE_ROCK_BOULDER, 2), (TREE_ROCK_SLAB, 1)];
 /// How many shapes there are: one a kind, and after them the rocks' other carvings.
 pub const SHAPES: usize = KINDS + ROCKS.len();
 
+/// The rock and which of its carvings shape `shape` is, if it is a rock's.
+fn carving_of(shape: u8) -> Option<(u8, u32)> {
+    match shape {
+        TREE_ROCK_BOULDER | TREE_ROCK_SLAB => Some((shape, 0)),
+        _ => ROCKS.get(usize::from(shape).wrapping_sub(KINDS)).copied(),
+    }
+}
+
 /// The shape a tree or rock of `kind` is drawn as: its kind, but for a rock one of its kind's
-/// carvings, picked by `chance`, 0 to 1.
-pub fn shape_of(kind: u8, chance: f32) -> u8 {
+/// carvings, picked by `chance`, 0 to 1 (`hash_at` salted by `SALT_CARVING`, as the browser picks it).
+pub fn shape_of(kind: u8, chance: f64) -> u8 {
     let pick = |others: std::ops::Range<usize>| {
-        let at = (chance * (others.len() + 1) as f32) as usize;
+        let at = ((chance * (others.len() + 1) as f64) as usize).min(others.len());
         if at == 0 { kind } else { (KINDS + others.start + at - 1) as u8 }
     };
     match kind {
@@ -315,7 +285,18 @@ pub fn is_rock(shape: usize) -> bool {
     shape >= KINDS || shape == usize::from(TREE_ROCK_BOULDER) || shape == usize::from(TREE_ROCK_SLAB)
 }
 
-/// Numbers from 0 to 1 that come the same every run (the browser's `mulberry32`).
+/// Numbers from 0 to 1 that come the same every run, as the browser's trees draw them (`seeded` in
+/// `trees.ts`).
+struct Seeded(u32);
+
+impl Seeded {
+    fn next(&mut self) -> f32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (f64::from(self.0) / 4_294_967_296.0) as f32
+    }
+}
+
+/// Numbers from 0 to 1 that come the same every run, as the browser's rocks draw them (`mulberry32`).
 struct Random(u32);
 
 impl Random {
@@ -326,27 +307,6 @@ impl Random {
         (t ^ (t >> 14)) as f32 / 4_294_967_296.0
     }
 }
-
-/// How a rock is cut from a ball (`CARVINGS` in `rocks.ts`): how many planes cut it and how far from
-/// its middle they lie, a level cut across its top, how much it is squashed, and how bumpy it is.
-struct Carving {
-    cuts: u32,
-    depth: [f32; 2],
-    top: Option<f32>,
-    squash: f32,
-    bump: f32,
-}
-
-const BOULDER: Carving = Carving { cuts: 3, depth: [0.7, 0.85], top: None, squash: 0.8, bump: 0.06 };
-const SLAB: Carving = Carving { cuts: 6, depth: [0.45, 0.75], top: Some(0.45), squash: 0.6, bump: 0.03 };
-/// The rocks' other carvings: two more boulders, then one more slab.
-const ROCKS: [Carving; 3] = [
-    Carving { cuts: 5, depth: [0.6, 0.8], top: None, squash: 0.75, bump: 0.05 },
-    Carving { cuts: 2, depth: [0.55, 0.7], top: None, squash: 0.9, bump: 0.07 },
-    Carving { cuts: 8, depth: [0.5, 0.7], top: Some(0.6), squash: 0.7, bump: 0.03 },
-];
-/// A rock's stone, sRGB.
-const STONE: [f32; 3] = [142.0, 141.0, 137.0];
 
 /// A rock: a ball made bumpy, cut by planes and squashed, with flat faces, a quarter of it under the
 /// ground. 320 triangles near, 80 and 20 further off.
@@ -385,9 +345,8 @@ fn rock(carving: &Carving, seed: u32, level: usize) -> MeshData {
         let (u, v): ([f32; 3], [f32; 3]) = (std::array::from_fn(|k| corners[1][k] - corners[0][k]), std::array::from_fn(|k| corners[2][k] - corners[0][k]));
         let normal = unit([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
         for position in corners {
-            // Darker toward its foot.
-            let t = ((position[1] + 0.1) / 0.6).clamp(0.0, 1.0);
-            push(&mut mesh, position, normal, STONE.map(|c| c / 255.0 * (0.6 + 0.4 * t * t * (3.0 - 2.0 * t))));
+            // White darkening toward its foot: its stone is each rock's own (`engine::Tree::stone`).
+            push(&mut mesh, position, normal, lit([1.0; 3], [foot_light(position[1]); 3]));
         }
         let first = mesh.vertices.len() as u32 - 3;
         mesh.indices.extend([first, first + 1, first + 2]);
@@ -410,116 +369,147 @@ fn rgb(colour: u32) -> [f32; 3] {
     [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8].map(|c| f32::from(c) / 255.0)
 }
 
-/// The kinds whose crowns are leafy near (`LEAFY` in `trees.ts`): how many times taller than its
-/// crown is wide the kind is drawn, a clump's radius in crown radii, and the most clumps a crown has.
-fn leafy(kind: u8) -> Option<(f32, f32, u32)> {
-    Some(match kind {
-        TREE_BROADLEAF => (2.8, 0.42, 12),
-        TREE_ORNAMENTAL => (3.0, 0.42, 12),
-        TREE_LOWWIDE => (2.3, 0.42, 12),
-        TREE_BIRCH => (5.5, 0.32, 16),
-        TREE_COLUMNAR => (10.7, 0.42, 12),
-        TREE_PINE => (6.4, 0.42, 7),
-        TREE_BUSH => (1.0, 0.6, 9),
-        _ => return None,
+/// `paint` (sRGB, 0 to 1) shaded by `light` in linear light, still as sRGB: what the shader, which takes
+/// a corner's colour to linear by a power of 2.2, paints as `paint` times `light`.
+fn lit(paint: [f32; 3], light: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|k| paint[k] * light[k].max(0.0).powf(1.0 / 2.2))
+}
+
+/// `normal`, of a shape built `aspect` times taller than its unit space, as it is in the unit space:
+/// the shader divides a normal by the shape's scale, so a normal is kept as the shape squeezed by
+/// `aspect` has it.
+fn squeezed(normal: [f32; 3], aspect: f32) -> [f32; 3] {
+    unit([normal[0], normal[1] * aspect, normal[2]])
+}
+
+/// `n` directions spread evenly over the sphere (a Fibonacci lattice), the first near the top (`spread`).
+fn spread(n: u32) -> impl Iterator<Item = [f32; 3]> {
+    let turn = std::f32::consts::PI * (3.0 - 5f32.sqrt());
+    (0..n).map(move |i| {
+        let y = 1.0 - (i as f32 + 0.5) / n as f32 * 2.0;
+        let r = (1.0 - y * y).sqrt();
+        [(i as f32 * turn).cos() * r, y, (i as f32 * turn).sin() * r]
     })
 }
 
-/// A leafy crown in place of the ball about `middle`, `rx` wide and `ry` high: a dark core with
-/// lumpy clumps of leaves spread over it, each lit by how far out of the crown it is and how much it
-/// faces up. It is laid out with heights times `aspect`, where a clump is round, and then put back
-/// into unit space.
-#[allow(clippy::too_many_arguments)]
-fn leaves(mesh: &mut MeshData, middle: [f32; 3], rx: f32, ry: f32, colour: u32, aspect: f32, clump: f32, most: u32, random: &mut Random) {
+/// A leafy crown in place of the ball about `middle`, `rx` wide and `ry` high (`leafyCrown` in
+/// `trees.ts`): a dark core with lumpy clumps of leaves spread over it, each lit by how far out of the
+/// crown it is and how high in it. It is laid out with heights times its kind's aspect, where a clump is
+/// round, and then put back into unit space. The browser's tufts, hanging strands and branches are not
+/// built, but the numbers it draws for them are drawn and thrown away, so every clump after the first
+/// comes out as the browser's.
+fn leaves(mesh: &mut MeshData, middle: [f32; 3], rx: f32, ry: f32, colour: u32, style: &Leafy, random: &mut Seeded) {
+    let (aspect, l) = (style.aspect, LEAVES);
     let tall = ry * aspect;
-    let clump = clump.min(rx * 0.6).min(tall * 0.6);
+    let clump = style.clump * rx.min(tall);
     let paint = rgb(colour);
     let (points, triangles) = icosphere(1);
-    // A ball `radius` round about `at` (crown space, metres), each corner `lumps` in or out.
-    let ball = |mesh: &mut MeshData, at: [f32; 3], radii: [f32; 3], lumps: f32, shade: f32, random: &mut Random| {
-        let first = mesh.vertices.len() as u32;
-        for p in &points {
-            let swell = 1.0 + (random.next() * 2.0 - 1.0) * lumps;
-            let place: [f32; 3] = std::array::from_fn(|k| at[k] + p[k] * radii[k] * swell);
-            // How far out of the crown the corner is, 0 at its middle to 1 at its skin, and which way that is.
-            let from = [place[0] / rx, place[1] / tall, place[2] / rx];
-            let out = (from[0] * from[0] + from[1] * from[1] + from[2] * from[2]).sqrt();
-            let normal = unit(std::array::from_fn(|k| p[k] * 0.55 + unit(from)[k] * 0.45));
-            let light = (0.38 + 0.62 * ((out - 0.35) / 0.7).clamp(0.0, 1.0)) * (0.8 + 0.2 * normal[1].clamp(0.0, 1.0)) * shade;
-            let warm = normal[1].max(0.0) * 0.06;
-            push(mesh, [place[0] + middle[0], place[1] / aspect + middle[1], place[2] + middle[2]], normal, [paint[0] * light * (1.0 + warm), paint[1] * light, paint[2] * light * (1.0 - 2.0 * warm)]);
-        }
-        mesh.indices.extend(triangles.iter().flatten().map(|index| first + index));
+    // How far out of the crown `p` is (crown metres from its middle), 0 at its middle to 1 at its skin,
+    // how far up it, -1 to 1, and the crown's own normal there.
+    let crown_at = |p: [f32; 3]| {
+        let d = [p[0] / rx, p[1] / tall, p[2] / rx];
+        ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(), d[1], unit([d[0] / rx, d[1] / tall, d[2] / rx]))
     };
-    ball(mesh, [0.0; 3], [(rx - 0.7 * clump).max(rx * 0.3), (tall - 0.7 * clump).max(tall * 0.3), (rx - 0.7 * clump).max(rx * 0.3)], 0.0, 0.75, random);
-    // About as many clumps as cover the crown's skin, spread evenly round it (a Fibonacci lattice).
-    let area = 4.0 * std::f32::consts::PI * ((2.0 * (rx * tall).powf(1.6) + (rx * rx).powf(1.6)) / 3.0).powf(1.0 / 1.6);
-    let count = ((area / (std::f32::consts::PI * clump * clump) * 0.7).round() as u32).clamp(5, most);
-    for i in 0..count * 2 {
-        let y = 1.0 - (i as f32 + 0.5) / (count * 2) as f32 * 2.0;
-        if y < -0.7 || i % 2 == 1 && y > -0.2 {
+    let corner = |mesh: &mut MeshData, p: [f32; 3], normal: [f32; 3], shade: f32| {
+        let (out, up, _) = crown_at(p);
+        push(mesh, [p[0] + middle[0], p[1] / aspect + middle[1], p[2] + middle[2]], squeezed(normal, aspect), lit(paint, leaf_light(out, up, shade)));
+    };
+    // The core fills the gaps between the clumps, deep inside and dark; a smaller one leaves some open.
+    let first = mesh.vertices.len() as u32;
+    for p in &points {
+        let p = [p[0] * (rx - clump * 0.7) * style.core, p[1] * (tall - clump * 0.7) * style.core, p[2] * (rx - clump * 0.7) * style.core];
+        corner(mesh, p, crown_at(p).2, l.core);
+    }
+    mesh.indices.extend(triangles.iter().flatten().map(|index| first + index));
+    // As many clumps as cover the crown's skin about once, the bottom left to the core.
+    let area = 4.0 * std::f32::consts::PI * ((rx.powi(4) + 2.0 * rx * rx * tall * tall) / 3.0).sqrt();
+    let count = ((area / (std::f32::consts::PI * clump * clump) * 0.7).round() as u32).max(5).min(style.most);
+    for dir in spread(count) {
+        if dir[1] < -0.7 {
             continue;
         }
-        let (ring, turn) = ((1.0 - y * y).sqrt(), i as f32 * 2.399_963);
         let radius = clump * (0.85 + 0.3 * random.next());
-        let at = [turn.cos() * ring * (rx - radius * 0.9), y * (tall - radius * 0.9), turn.sin() * ring * (rx - radius * 0.9)];
-        ball(mesh, at, [radius; 3], 0.14, 0.94 + 0.12 * random.next(), random);
+        let lean = unit(dir.map(|c| c + (random.next() - 0.5) * l.lean));
+        let at = [lean[0] * (rx - radius * l.inset), lean[1] * (tall - radius * l.inset), lean[2] * (rx - radius * l.inset)];
+        let shade = l.clump[0] + l.clump[1] * random.next();
+        let first = mesh.vertices.len() as u32;
+        for p in &points {
+            let lump = radius * (1.0 + l.lumps * (random.next() * 2.0 - 1.0));
+            let place = std::array::from_fn(|k| p[k] * lump + at[k]);
+            // Mostly its clump's round normal, the rest the crown's.
+            let own = unit(std::array::from_fn(|k| place[k] - at[k]));
+            let normal = unit(std::array::from_fn(|k| own[k] * l.own + crown_at(place).2[k] * (1.0 - l.own)));
+            corner(mesh, place, normal, shade);
+        }
+        mesh.indices.extend(triangles.iter().flatten().map(|index| first + index));
+        // The browser's tufts on the side away from the crown's middle take two numbers each (their
+        // reach and turn), and its hanging strands three (their way round, how far out, how long).
+        let outward = crown_at(at).2;
+        let tufts = spread(style.tufts).filter(|t| t[0] * outward[0] + t[1] * outward[1] + t[2] * outward[2] >= -0.25).count() as u32;
+        for _ in 0..tufts * 2 + style.hang * 3 {
+            random.next();
+        }
     }
 }
 
-/// A spruce's boughs in place of its `cones` (`spruceShape` in `trees.ts`): six tiers from the lowest
-/// cone's foot to the highest's point, each a skirt whose hem droops to fourteen tips, lighter toward
-/// the top, with a dark underside.
-fn tiers(mesh: &mut MeshData, cones: &[Part], random: &mut Random) {
-    const TIERS: u32 = 6;
-    const TIPS: u32 = 14;
-    let (mut bottom, mut top, mut width, mut paint) = (f32::MAX, f32::MIN, 0f32, 0);
+/// A spruce's boughs in place of its `cones` (`spruceShape` in `trees.ts`): tiers from the lowest
+/// cone's foot to the highest's point, each a skirt whose hem droops to its tips, each turned and its
+/// tips varied so no two tiers line up, lighter toward the top, with a dark underside. Its normals are
+/// as built at the spruce's aspect, leaning outward more than its slope does, so a tier shades as one
+/// soft skirt.
+fn tiers(mesh: &mut MeshData, cones: &[Part], random: &mut Seeded) {
+    let s = SPRUCE;
+    let (tiers, tips) = (s.tiers, s.tips);
+    let (mut bottom, mut top, mut width, mut paint) = (f32::MAX, f32::MIN, 0f32, None);
     for cone in cones {
         if let Part::Cone { colour, y0, y1, radius } = *cone {
-            (bottom, top) = (bottom.min(y0), top.max(y1));
-            if radius > width {
-                (width, paint) = (radius, colour);
-            }
+            (bottom, top, width) = (bottom.min(y0), top.max(y1), width.max(radius));
+            paint.get_or_insert(colour);
         }
     }
-    let (paint, tall) = (rgb(paint), top - bottom);
-    for tier in 0..TIERS {
-        let up = tier as f32 / TIERS as f32;
+    let (paint, tall) = (rgb(paint.unwrap_or(0)), top - bottom);
+    let normal = |normal: [f32; 3]| squeezed(normal, s.aspect);
+    for tier in 0..tiers {
+        let up = tier as f32 / tiers as f32;
+        // The hem's height and reach: the tiers climb a little faster than they narrow, so they overlap.
         let hem = bottom + tall * up * 0.86;
         let reach = width * (1.0 - up * 0.82) * (0.95 + 0.1 * random.next());
-        let apex = if tier == TIERS - 1 { top } else { top.min(hem + tall * 0.34) };
+        let apex = if tier == tiers - 1 { top } else { top.min(hem + tall * 0.34) };
         let rise = apex - hem;
-        let shade = (0.78 + 0.22 * up) * (0.94 + 0.12 * random.next());
+        let turn = random.next() * std::f32::consts::TAU;
+        let shade = (s.tier[0] + s.tier[1] * up) * (s.jitter[0] + s.jitter[1] * random.next());
         let first = mesh.vertices.len() as u32;
-        let around = |i: u32, of: u32| (i as f32 / of as f32 * std::f32::consts::TAU).sin_cos();
-        let lit = |light: f32| paint.map(|c| c * light * shade);
-        // The hem: a tip and a notch in turn.
-        for i in 0..TIPS * 2 {
-            let (sin, cos) = around(i, TIPS * 2);
-            let (r, y, light) = if i % 2 == 0 { (reach * (0.92 + 0.16 * random.next()), hem - rise * 0.12 * (0.7 + 0.6 * random.next()), 1.0) } else { (reach * 0.74, hem + rise * 0.06, 0.8) };
-            push(mesh, [r * cos, y, r * sin], unit([cos, 0.55, sin]), lit(light));
+        let around = |half: u32| (turn + half as f32 / (tips * 2) as f32 * std::f32::consts::TAU).sin_cos();
+        let shaded = |light: f32| lit(paint, [light * shade; 3]);
+        // The hem: a tip out and down and a notch in and up, in turn.
+        for i in 0..tips * 2 {
+            let (sin, cos) = around(i);
+            let (r, y, light) = if i % 2 == 0 { (reach * (0.92 + 0.16 * random.next()), hem - rise * 0.12 * (0.7 + 0.6 * random.next()), s.tip) } else { (reach * 0.74, hem + rise * 0.06, s.notch) };
+            push(mesh, [r * cos, y, r * sin], normal([cos, 0.55, sin]), shaded(light));
         }
-        // A ring half way in, and the point.
-        for i in 0..TIPS {
-            let (sin, cos) = around(i * 2, TIPS * 2);
-            push(mesh, [reach * 0.48 * cos, hem + rise * 0.4, reach * 0.48 * sin], unit([cos, 0.9, sin]), lit(0.95));
+        // The middle ring, under the notches and sagging below the line from the hem to the point as a
+        // bough's weight bends it, and the point.
+        for i in 0..tips {
+            let (sin, cos) = around(i * 2 + 1);
+            push(mesh, [reach * 0.48 * cos, hem + rise * 0.4, reach * 0.48 * sin], normal([cos, 0.9, sin]), shaded(s.ring));
         }
-        push(mesh, [0.0, apex, 0.0], [0.0, 1.0, 0.0], lit(1.0));
-        let (ring, point) = (first + TIPS * 2, first + TIPS * 3);
-        for i in 0..TIPS {
-            let (tip, notch, next) = (first + i * 2, first + i * 2 + 1, first + (i * 2 + 2) % (TIPS * 2));
-            let (inner, inner_next) = (ring + i, ring + (i + 1) % TIPS);
+        push(mesh, [0.0, apex, 0.0], [0.0, 1.0, 0.0], shaded(s.apex));
+        let (ring, point) = (first + tips * 2, first + tips * 3);
+        for i in 0..tips {
+            let (tip, notch, next) = (first + i * 2, first + i * 2 + 1, first + (i * 2 + 2) % (tips * 2));
+            let (inner, inner_next) = (ring + i, ring + (i + 1) % tips);
             mesh.indices.extend([tip, inner, notch, notch, inner, inner_next, notch, inner_next, next, inner, point, inner_next]);
         }
-        // The underside: the hem again facing down, to a point a little up the trunk.
+        // The underside: the hem again facing down and out a little, to a point a little up the trunk.
         let under = mesh.vertices.len() as u32;
-        for i in 0..TIPS * 2 {
+        for i in 0..tips * 2 {
+            let (sin, cos) = around(i);
             let position = mesh.vertices[(first + i) as usize].position;
-            push(mesh, position, [0.0, -1.0, 0.0], lit(0.5));
+            push(mesh, position, normal([cos * 0.4, -1.0, sin * 0.4]), shaded(s.under));
         }
-        push(mesh, [0.0, hem + rise * 0.18, 0.0], [0.0, -1.0, 0.0], lit(0.4));
-        for i in 0..TIPS * 2 {
-            mesh.indices.extend([under + i, under + (i + 1) % (TIPS * 2), under + TIPS * 2]);
+        push(mesh, [0.0, hem + rise * 0.18, 0.0], [0.0, -1.0, 0.0], shaded(s.under_point));
+        for i in 0..tips * 2 {
+            mesh.indices.extend([under + i, under + (i + 1) % (tips * 2), under + tips * 2]);
         }
     }
 }
@@ -527,6 +517,18 @@ fn tiers(mesh: &mut MeshData, cones: &[Part], random: &mut Random) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::world::{TREE_BIRCH, TREE_BROADLEAF, TREE_BUSH, TREE_COLUMNAR, TREE_PINE};
+
+    #[test]
+    fn the_shaders_bark_is_the_browsers() {
+        let shader = include_str!("shaders/world.wgsl");
+        let constant = |name: &str| -> f32 {
+            let line = shader.lines().find(|line| line.starts_with(&format!("const {name}: f32 = "))).unwrap_or_else(|| panic!("{name} is in world.wgsl"));
+            line.rsplit("= ").next().unwrap().trim_end_matches(';').parse().unwrap()
+        };
+        let bark = looks::trees::BARK;
+        assert_eq!([constant("BARK_RIDGES"), constant("BARK_PLATES"), constant("BARK_NEAR"), constant("BARK_FAR")], [bark.ridges, bark.plates, bark.near, bark.far]);
+    }
 
     #[test]
     fn every_triangle_of_a_tree_faces_out_from_its_part() {
@@ -590,6 +592,8 @@ mod tests {
         assert_eq!(shape_of(TREE_PINE, 0.9), TREE_PINE);
         assert_eq!([0.0, 0.4, 0.9].map(|chance| shape_of(TREE_ROCK_BOULDER, chance)), [TREE_ROCK_BOULDER, KINDS as u8, KINDS as u8 + 1]);
         assert_eq!([0.2, 0.7].map(|chance| shape_of(TREE_ROCK_SLAB, chance)), [TREE_ROCK_SLAB, KINDS as u8 + 2]);
+        // However near 1 the chance, a rock keeps to its own kind's carvings.
+        assert_eq!([TREE_ROCK_BOULDER, TREE_ROCK_SLAB].map(|kind| shape_of(kind, 1.0)), [KINDS as u8 + 1, KINDS as u8 + 2]);
     }
 
     #[test]

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { GARDEN_SHADE, grassMask, packedShadeAt } from '@/render/grassmask'
 import { hasRock } from '@/render/stones'
-import { APRON_WIDTH, FOOT_SHADE, FOOT_SHADE_REACH, layerNoise, paintOcclusion } from '@/render/terrainmesh'
+import { APRON_WIDTH, COVER_COLORS, FOOT_SHADE, FOOT_SHADE_REACH, layerNoise, paintOcclusion } from '@/render/terrainmesh'
+import { PAINT } from '@/render/looks'
 import { SURFACE_CELL } from '@/sim/surface'
-import { COVER_GARDEN, COVER_ROCK, COVER_WOOD, type Point2 } from '@/world'
+import { COVER_ASPHALT, COVER_GARDEN, COVER_ROCK, COVER_WOOD, DECK_ASPHALT, type Point2 } from '@/world'
 
 const square = (x0: number, z0: number, x1: number, z1: number): Point2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
 
@@ -85,5 +86,16 @@ describe('ground cover', () => {
     paintOcclusion(two.ctx as never, { cover: [], buildings: [{ footprint: square(20, 20, 40, 40) }, { footprint: square(42, 20, 60, 40) }] }, 0, 0, 1, 64)
     expect(two.darkness([41, 30])).toBeGreaterThan(one.darkness([41, 30]))
     expect(two.darkness([41, 30])).toBeGreaterThan(FOOT_SHADE)
+  })
+})
+
+describe('the painted cover as the Quest paints it', () => {
+  it("draws each layer's noise as the Quest's painter does", () => {
+    // The Rust keeps each texel as a byte.
+    for (const [cells, salt, texel, byte] of PAINT.noiseChecks) expect(Math.round(layerNoise(cells!, salt!)[texel!]! * 255)).toBe(byte)
+  })
+
+  it("paints a car park in the bridges' asphalt", () => {
+    expect(COVER_COLORS[COVER_ASPHALT]).toBe(DECK_ASPHALT)
   })
 })

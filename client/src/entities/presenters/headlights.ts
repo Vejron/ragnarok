@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
-import { DAMAGE_FRONT, FLAG_LAMP, KIND_HEN, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_SHIP_GUN } from '@/net/codec'
+import { DAMAGE_FRONT, FLAG_LAMP } from '@/net/codec'
 import { CarModel } from '@/render/car'
 import { RotorModel } from '@/render/rotor'
 import { TitanModel } from '@/render/titan'
@@ -8,9 +8,10 @@ import { dayPhase, nightAt } from '@/render/daynight'
 import { TICK_RATE } from '@/sim/consts'
 import { halfExtentsOf } from '@/sim/kinds'
 import type { Frame, Presenter } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 import type { VehicleWorld, Vehicles } from './vehicles'
+import { hasLamps } from '@/render/looks'
 
 /** Warm white, as old halogen lamps. */
 const COLOR = 0xfff1d6
@@ -44,8 +45,6 @@ const HULL_LAMP_AHEAD = 0.1
 /** How far the beam is dipped below the nose: a rise over a run of 1. */
 const HULL_LAMP_DIP = 0.08
 
-/** What has no lamps: towed and fixed guns, munitions in flight and the hen. */
-const UNLIT = new Set([KIND_MORTAR, KIND_PAK, KIND_SHIP_GUN, KIND_MISSILE, KIND_LOITER, KIND_HEN])
 
 /**
  * A vehicle's lamps, which its driver switches (L, `FLAG_LAMP`), at full strength in the dark and
@@ -68,7 +67,7 @@ export class Headlights implements Presenter<Frame> {
   constructor(private readonly world: VehicleWorld, private readonly vehicles: Vehicles) {}
 
   wants(entity: Entity) {
-    return entity.orientation !== undefined && entity.kind !== undefined && !UNLIT.has(entity.kind.kind)
+    return entity.orientation !== undefined && entity.kind !== undefined && hasLamps(entity.kind.kind)
   }
 
   begin(frame: Frame) {

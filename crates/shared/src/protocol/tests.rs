@@ -158,7 +158,7 @@ enum Ty {
     Int,
     Bool,
     Text,
-    /// A snapshot's entity updates, which `replicated.ts` decodes.
+    /// A snapshot's entity updates, which the browser decodes in its WASM (`IN_WASM`).
     Updates,
     List(Box<Ty>),
     Array(Box<Ty>, usize),
@@ -230,7 +230,7 @@ fn ts_type(ty: &Ty) -> String {
         Ty::Int => "number".into(),
         Ty::Bool => "boolean".into(),
         Ty::Text => "string".into(),
-        Ty::Updates => "Update[]".into(),
+        Ty::Updates => panic!("a message with updates is decoded in the WASM: list it in IN_WASM"),
         Ty::List(item) => format!("{}[]", ts_type(item)),
         Ty::Array(item, length) => format!("[{}]", vec![ts_type(item); *length].join(", ")),
         Ty::Optional(item) => format!("{} | null", ts_type(item)),
@@ -244,7 +244,6 @@ fn decode_ts(e: &str, ty: &Ty) -> String {
         Ty::Int => format!("w.int({e})"),
         Ty::Bool => format!("w.bool({e})"),
         Ty::Text => format!("w.text({e})"),
-        Ty::Updates => format!("w.updates({e})"),
         Ty::List(item) if **item == Ty::Int => format!("w.ints({e})"),
         Ty::Array(item, length) if **item == Ty::Int => format!("w.ints({e}, {length}) as {} | undefined", ts_type(ty)),
         Ty::List(item) => match &**item {
@@ -293,10 +292,15 @@ fn sent_by(message: &Message, direction: &str) -> bool {
     message.tags.iter().any(|(tag, _)| tag.starts_with(direction))
 }
 
-/// The structs a message of `direction` holds, directly or in theirs.
+/// The server messages the browser hands to its WASM as the bytes that came, which its codec does not
+/// decode: a snapshot, which `client_core::entities` rebuilds and keeps (`client/src/entities/others.ts`).
+const IN_WASM: &[&str] = &["Snapshot"];
+
+/// The structs a message of `direction` holds, directly or in theirs, that the browser's codec reads or
+/// writes.
 fn reached(direction: &str) -> Vec<&'static str> {
     let mut found: Vec<&'static str> = Vec::new();
-    let mut todo: Vec<&'static Message> = MESSAGES.iter().filter(|message| sent_by(message, direction)).collect();
+    let mut todo: Vec<&'static Message> = MESSAGES.iter().filter(|message| sent_by(message, direction) && !IN_WASM.contains(&message.name)).collect();
     while let Some(next) = todo.pop() {
         for (_, rust, _) in next.fields {
             let mut ty = parse(rust);
@@ -316,19 +320,19 @@ fn reached(direction: &str) -> Vec<&'static str> {
 }
 
 /// The client's codec: every message's type, a decoder for each the server sends and a writer for each
-/// the client sends. Generated as straight-line code, like `units.generated.ts`, since snapshots are
-/// decoded 30 times a second.
+/// the client sends, but for those its WASM decodes (`IN_WASM`), which keep their tags alone. Generated
+/// as straight-line code, which is several times faster than walking a schema.
 fn messages_ts() -> String {
     let mut out = String::from("// GENERATED from crates/shared/src/protocol.rs by its tests. Do not edit: change the Rust and\n// run `UPDATE_PARITY=1 cargo test -p shared`. What each message means is documented there.\n\n");
-    out += "import type { Update } from './replicated'\nimport * as w from './wire'\n\n";
+    out += "import * as w from './wire'\n\n";
     let mut tags: Vec<(&str, u8)> = MESSAGES.iter().flat_map(|message| message.tags.iter().copied()).collect();
     tags.sort_by_key(|(name, tag)| (!name.starts_with("C_"), *tag));
     for (name, tag) in tags {
         out += &format!("export const {name} = {tag}\n");
     }
     out += "\n";
-    let server: Vec<&Message> = MESSAGES.iter().filter(|message| sent_by(message, "S_")).collect();
-    for message in MESSAGES {
+    let server: Vec<&Message> = MESSAGES.iter().filter(|message| sent_by(message, "S_") && !IN_WASM.contains(&message.name)).collect();
+    for message in MESSAGES.iter().filter(|message| !IN_WASM.contains(&message.name)) {
         let mut fields: Vec<String> = message.fields.iter().map(|(field, rust, _)| format!("{}: {}", camel(field), ts_type(&parse(rust)))).collect();
         if sent_by(message, "S_") {
             fields.insert(0, format!("type: '{}'", lower_first(message.name)));

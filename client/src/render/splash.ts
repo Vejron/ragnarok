@@ -1,16 +1,12 @@
 import type { FxWorld } from './tyres'
+import { SPLASH, crowdShare } from './looks'
 
 /** Anything with x, y and z. */
 type V = { x: number; y: number; z: number }
 
 const rand = (low: number, high: number) => low + Math.random() * (high - low)
 
-/** Splashes further from the camera than this, metres, are skipped. */
-const RANGE = 120
-/** Most droplets one splash throws. */
-const MAX_DROPS = 40
-const SPRAY = 0xeaf5ff
-const MIST = 0xf2fbff
+const { range: RANGE, drops: MAX_DROPS, spray: SPRAY, mist: MIST } = SPLASH
 
 /**
  * Water thrown up where something lands in it: a crown of droplets, a little mist for the big ones,
@@ -24,8 +20,7 @@ export function splash(world: FxWorld, at: V, size: number, speed = 0) {
   const eye = world.camera
   if (Math.hypot(eye.x - at.x, eye.y - at.y, eye.z - at.z) > RANGE) return
   // A crowded room thins its splashes before the pools start evicting each other.
-  const alive = world.smoke.alive
-  const budget = alive > 1500 ? 0.4 : alive > 800 ? 0.65 : 1
+  const budget = crowdShare(world.smoke.alive)
   const rise = 2.5 + size * 2.5 + Math.min(speed, 20) * 0.3
   // It knocks a hole in the water, which runs out as rings, and leaves foam.
   world.waves?.splash(at.x, at.z, 0.3 + size * 0.5, 0.1 + size * 0.12 + Math.min(speed, 20) * 0.01, 0.8)

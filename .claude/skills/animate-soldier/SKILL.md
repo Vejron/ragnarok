@@ -53,6 +53,15 @@ $B -b -P tools/character/sheet.py -- DIR swim_fwd      # one sheet: a row a view
 - **Tests:** add the clip's name to the list in `client/src/__tests__/character.spec.ts`, and a test that the right clip carries the weight in the new state.
 - **Who sees it:** other players get the state from a stance or flag (`people.ts`), and your own soldier from the predicted state (`poseLocal` in `game.ts`). Wire both.
 
+## 4b. The Quest
+
+The headset plays the same `player.glb` with its own blending ([PARITY.md](../../../docs/PARITY.md)): `crates/quest/src/figures.rs` picks the clips and their weights, on `vkengine::rig`'s mixer.
+
+- **A clip held in each hold** goes in `HELD`, and its foot speed in `PACES` at the same index, matching `SPEED_OF`. **One that is the same whatever is held** goes in `BARE`.
+- **The state that plays it** goes in `Seen::of`, read from the same stance or flag as `people.ts`, and in the gait's `step`. Give it the weight the browser's `targets` gives it.
+- **A new blend rate or pace in `character.ts`:** change its copy in `figures.rs` too. They are named after the browser's.
+- Run `cargo test -p quest -- figures`. If the headset can't play it yet (it has no IK layer, no lean and no held item at the eye), add a line to PARITY.md's "Not on the Quest yet".
+
 ## 5. Finish
 
 1. Rebuild the model without `--out`, so it lands in `client/public/models/player.glb`.

@@ -1,14 +1,14 @@
 import type { Node } from '@ragnarok/engine'
 import { TankModel, parseTankAsset, type TankLayout } from './tank'
-import { STRV_TRACK_HALF } from '@/sim/consts'
+import { KIND_STRV, STRV_TRACK_HALF } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 
 export const STRV_MODEL_URL = assetUrl('models/strvs.glb')
 
 /** Radius of the road wheels in the model (`WHEEL_RADIUS` in build_strvs.py). */
 const WHEEL_RADIUS = 0.4
-/** The driver sits in the hull on the left, under a round hatch in the roof; the cupola on the right is the absent commander's. */
-const LAYOUT: TankLayout = { driverHead: [-0.6, 0.85, 0.45], gunnerHead: null, wheelRadius: WHEEL_RADIUS, trackHalf: STRV_TRACK_HALF }
+/** Its camo, its gun's slide and its crew's heads are its kind's look (`looks.ts`). */
+const LAYOUT: TankLayout = { kind: KIND_STRV, wheelRadius: WHEEL_RADIUS, trackHalf: STRV_TRACK_HALF }
 
 let asset: Node | null = null
 

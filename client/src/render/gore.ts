@@ -1,6 +1,7 @@
 import { Vector3, type Geometry, type Material, type Node } from '@ragnarok/engine'
 import { DEATH_BLAST, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD, PART_TORSO } from '@/net/codec'
 import type { Bloodstains } from './bloodstains'
+import { deathThrow } from './looks'
 import type { Character } from './character'
 import type { Debris } from './debris'
 import type { Effects } from './effects'
@@ -135,15 +136,16 @@ export class Gore {
     }
     // It bleeds out where it comes to rest.
     this.pool(() => avatar.position, 0.75 + Math.random() * 0.3, 7)
+    // The body is thrown as `looks::ragdolls` says: a round knocks it back off its feet, the chest first,
+    // and a headshot snaps the head back harder.
+    const thrown = deathThrow(style, dir.x, dir.z, power)
+    if (thrown) avatar.throwBody(thrown.body, thrown.head)
     if (style === DEATH_HEAD) {
       this.pop(avatar, dir, power)
-      avatar.throwBody([dir.x * power * 0.5, 0.6, dir.z * power * 0.5], [dir.x * power * 1.2, 0.8, dir.z * power * 1.2])
     } else if (style === DEATH_BLAST || style === DEATH_ROADKILL) {
       this.mist(centre, 16, 4, dir)
       this.bleed(this.chest(avatar), 0.6, 60)
     } else {
-      // A round: the body is knocked back off its feet, the chest first.
-      avatar.throwBody([dir.x * power * 0.7, 0.8 + power * 0.1, dir.z * power * 0.7])
       this.mist(centre, 8, 3, dir)
       this.bleed(this.chest(avatar), 0.5, 40)
     }

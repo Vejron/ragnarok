@@ -55,7 +55,7 @@ coming back here with what it had and coming back there with a fresh kit.
 - The owner's `vitals` carry `ghost` (whole seconds left as one, 0 for none) and `block`
   (`GHOST_BLOCK_*`: none, too soon, enemy near, no ground), which the HUD shows; the cloud's eyes turn
   red for the owner while blocked.
-- `sim::Character::ghost` is predicted like any other field (`CHARACTER_LEN` 19). The client rebuilds it
+- `sim::Character::ghost` is predicted like any other field (the WASM `Soldier`'s `ghost`). The client rebuilds it
   from `STANCE_GHOST` when reconciling, and steps its prediction while a ghost although the player is dead.
   The flight itself is `shared::ghost::ghost_velocity`, run by both sides.
 

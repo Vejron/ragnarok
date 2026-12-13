@@ -70,8 +70,8 @@ The missile flies on the loitering drone's code. `glide` in `flight.rs` is the o
 
 ## The client
 
-- **Models.** `SubmarineModel` (`render/submarine.ts`) and `MissileModel` (`render/missile.ts`) are built in code, like the ship.
-  - Everything on the submarine that never moves is one mesh in vertex colours (`fixedParts`): a round hull lofted through sections (an elliptical bow `SUB_BOW` long, a tapering stern), grey above and red under; a flat casing on its back with limber holes; an aerofoil sail with bridge windows and swept diving planes; four tail fins in an X; the tubes' coamings and two hatches in white rescue rings. The casing's deck is the collision box's top, so soldiers stand on it.
+- **Models.** `submarine.glb` and `missile.glb` are built by `tools/vehicles/build_submarine.py` and `build_drones.py`, and drawn by `SubmarineModel` (`render/submarine.ts`) and `MissileModel` (`render/missile.ts`).
+  - Everything on the submarine that never moves is one node of the model: a round hull lofted through sections (an elliptical bow `SUB_BOW` long, a tapering stern), grey above and red under; a flat casing on its back with limber holes; an aerofoil sail with bridge windows and swept diving planes; four tail fins in an X; the tubes' coamings and two hatches in white rescue rings. The casing's deck is the collision box's top, so soldiers stand on it.
   - The screw (five bronze blades), the snorkel, an aerial and the running lights are separate parts.
   - The submarine has a periscope group that slides out of the sail and turns with `sub.scope`, and four lid hinges that swing open while their tube is empty.
   - `SubmarineModel.setSub` takes the camera and the water surface (`SubView`). With them it turns the lens glint to the camera and sizes it by distance, and lays the foam at the waterline.

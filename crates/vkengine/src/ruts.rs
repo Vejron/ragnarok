@@ -1,5 +1,5 @@
 //! Ruts: the marks tyres and tracks leave on the ground, as strips of flat quads that fade away
-//! (the browser's `skidmarks.ts`).
+//! (the browser's `skidmarks.ts`), as `looks::tyres` says they last and are laid.
 //!
 //! A wheel that is marking the ground says so each frame ([`Ruts::mark`]), and once it has moved far
 //! enough a quad joins where it was to where it is. The quads are kept here in the world's own
@@ -10,20 +10,21 @@
 //! They are drawn in the eyes' pass after the ground and the roads, laid over them by their alpha,
 //! lit as the ground under them is, and write no depth (`rut_vs` and `rut_fs` in `world.wgsl`).
 
+use looks::tyres::{MARK_JUMP, MARK_LIFE, MARK_LIFT, MARK_RANGE, MARK_STEP, MARKS_KEPT};
 use std::collections::{HashMap, VecDeque};
 
-/// The quads kept at most: the oldest gives way.
-pub const CAPACITY: usize = 2048;
+/// The quads kept at most: the oldest gives way (`looks::tyres::MARKS_KEPT`, half the browser's).
+pub const CAPACITY: usize = MARKS_KEPT.quest;
 /// How long a mark takes to fade away, seconds.
-pub const LIFE: f32 = 15.0;
+pub const LIFE: f32 = MARK_LIFE;
 /// The shortest piece of a mark, metres: a wheel lays a new quad once it has moved this far.
-const MIN_STEP: f64 = 0.35;
+const MIN_STEP: f64 = MARK_STEP as f64;
 /// A wheel that jumps further than this between marks starts a new strip, metres: a respawn.
-const MAX_STEP: f64 = 4.0;
+const MAX_STEP: f64 = MARK_JUMP as f64;
 /// How far over the ground a mark lies, metres.
-const LIFT: f64 = 0.03;
+const LIFT: f64 = MARK_LIFT as f64;
 /// Marks further from the eye than this are not drawn, metres.
-const RANGE: f64 = 200.0;
+const RANGE: f64 = MARK_RANGE as f64;
 
 /// A quad as the GPU reads it (`Rut` in `world.wgsl`), four rows of four floats: a corner each,
 /// metres about the frame's origin, with its colour, linear, in the first three rows' fourth float

@@ -6,7 +6,7 @@ import { Presenters, type Frame } from '@/entities/presenter'
 import { Scanners, scannerAt } from '@/entities/presenters/scanner'
 import { Seating } from '@/entities/presenters/seating'
 import { Vehicles, type VehicleWorld } from '@/entities/presenters/vehicles'
-import { EntityStore } from '@/entities/store'
+import { SceneFeed } from './snapshots'
 import { FLAG_LAMP, KIND_SCANNER, KIND_SPORTS } from '@/net/codec'
 import type { Components } from '@/net/components.generated'
 import { parseCarModel } from '@/render/car'
@@ -40,13 +40,12 @@ function harness() {
     debris: {} as never,
     lights: { hold: (x: number, _y: number, _z: number, light: { color: number }) => held.push({ x, color: light.color }) } as never,
     fx: () => fx as never,
-    castRay: () => null,
     driven: () => null,
     seated: () => null,
     listen() {},
     ownShot() {},
   }
-  const store = new EntityStore()
+  const store = new SceneFeed()
   const machines = new Presenters<Frame>()
   const vehicles = machines.add(new Vehicles(world, machines.add(new Seating())))
   machines.add(new Scanners(world, vehicles))
@@ -79,7 +78,7 @@ describe("a Sentinel's scanner", () => {
 
   it('runs while its lamps are on, throwing red light, and goes dark when they go off or it is wrecked', () => {
     const { store, draw, glowing } = harness()
-    store.push(1, new Map([[1, vehicle(KIND_SCANNER, 0, FLAG_LAMP)]]), true)
+    store.push(1, new Map([[1, vehicle(KIND_SCANNER, 0, FLAG_LAMP)]]))
     const step = SCANNER_SWEEP_MS / SCANNER_LAMPS
     const first = draw(1)
     expect(glowing(1)).toEqual([true, false, false, false, false, false, false, false])
@@ -90,18 +89,18 @@ describe("a Sentinel's scanner", () => {
     expect(glowing(1)).toEqual([false, true, true, true, false, false, false, false])
     expect(later[0]!.x).toBeGreaterThan(first[0]!.x)
 
-    store.push(2, new Map([[1, { ...vehicle(KIND_SCANNER, 0), flags: { flags: 0, stance: 0, held: 0 } }]]), true)
+    store.push(2, new Map([[1, { ...vehicle(KIND_SCANNER, 0), flags: { flags: 0, stance: 0, held: 0 } }]]))
     expect(draw(5 * step, 2)).toHaveLength(0)
     expect(glowing(1).some(Boolean)).toBe(false)
 
-    store.push(3, new Map([[1, vehicle(KIND_SCANNER, 0, FLAG_LAMP, 0)]]), true)
+    store.push(3, new Map([[1, vehicle(KIND_SCANNER, 0, FLAG_LAMP, 0)]]))
     expect(draw(6 * step, 3)).toHaveLength(0)
     expect(glowing(1).some(Boolean)).toBe(false)
   })
 
   it('is on no other car', () => {
     const { store, draw } = harness()
-    store.push(1, new Map([[2, vehicle(KIND_SPORTS, 0, FLAG_LAMP)]]), true)
+    store.push(1, new Map([[2, vehicle(KIND_SPORTS, 0, FLAG_LAMP)]]))
     expect(draw(1)).toHaveLength(0)
   })
 })

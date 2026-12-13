@@ -209,16 +209,6 @@ export class InputController {
     return this.touching || this.phone !== null || document.pointerLockElement === this.element
   }
 
-  /** A headset is on, which stands in for taking the pointer lock as a touch player's tap does; or it is off again. */
-  wear(on: boolean) {
-    if (on) this.touching = true
-    else {
-      // A touch player who took the headset off has still tapped to start.
-      if (!this.coarse) this.touching = false
-      this.releaseTouch()
-    }
-  }
-
   /** Virtual stick: `x` right and `y` up, each −1..1. `run` is the shift key. */
   setStick(x: number, y: number, run: boolean) {
     this.stick = [x, y, run]

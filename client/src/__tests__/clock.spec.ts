@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ServerClock } from '@/net/clock'
+import { RttEstimator, ServerClock } from '@/sim/wasm/sim'
 import { SNAPSHOT_EVERY, TICK_MS } from '@/sim/consts'
 
 describe('ServerClock', () => {
@@ -44,5 +44,17 @@ describe('ServerClock', () => {
     for (let i = 0; i < 12; i++, tick += SNAPSHOT_EVERY) clock.observe(tick, ms)
     for (let i = 0; i < 600; i++, tick += SNAPSHOT_EVERY) clock.observe(tick, (ms += SNAPSHOT_EVERY * TICK_MS))
     expect(clock.interpDelay).toBeLessThan(SNAPSHOT_EVERY * 2 + 1)
+  })
+})
+
+describe('RttEstimator', () => {
+  it('is the delay of the pong in milliseconds, each pong taken once', () => {
+    const rtt = new RttEstimator()
+    expect(rtt.rtt).toBeUndefined()
+    const nonce = rtt.next(2000)
+    rtt.pong(nonce, 2050)
+    expect(rtt.rtt).toBeCloseTo(50, 6)
+    rtt.pong(nonce, 3000)
+    expect(rtt.rtt).toBeCloseTo(50, 6)
   })
 })

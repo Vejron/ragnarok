@@ -14,8 +14,6 @@ use vkengine::rig::{Affine, Mix, Rig, apply, mul};
 /// How far the middle of an ape's head is from its joint, along the head, metres: what is put on
 /// a seat's head point.
 const HEAD_MIDDLE: f32 = 0.1;
-/// How far the head's ragdoll part runs along the head's joint, metres: to the top of its crest.
-pub const HEAD_LENGTH: f32 = 0.3;
 
 /// Where the middle of the player's own shoulders is from their eyes, metres down and back.
 const NECK: [f32; 2] = [0.2, 0.1];
@@ -183,7 +181,7 @@ impl Apes {
         let clips = [rig.clip("idle")?, rig.clip("air")?, rig.clip("hang")?, rig.clip("sit")?];
         let arms = [arm("L", 1.0)?, arm("R", -1.0)?];
         let head = rig.joint("head")?;
-        let carriage = crate::ragdoll::Carriage::of(&rig).map(|carriage| carriage.with_head_length(HEAD_LENGTH));
+        let carriage = crate::ragdoll::Carriage::of(&rig).map(|carriage| carriage.with_head_length(looks::ragdolls::APE_HEAD_LENGTH));
         Some(Self { rig, figure, clips, arms, head, carriage, bodies: HashMap::new(), mix: Mix::default(), frame: 0 })
     }
 

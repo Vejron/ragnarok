@@ -1,7 +1,7 @@
 import { Vector3 } from '@ragnarok/engine'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { boxOf, triangleCount } from './helpers'
-import { PakModel, STOW_SECONDS } from '@/render/pak'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { boxOf, readModels, triangleCount } from './helpers'
+import { PAK_MODEL, PakModel, STOW_SECONDS } from '@/render/pak'
 import { PAK_AXLES_Z, PAK_BARREL_LENGTH, PAK_GUN_PIVOT, PAK_TONGUE_Z, PAK_WHEEL_RADIUS } from '@/sim/consts'
 import { TURRET_STOWED } from '@/net/codec'
 import type { Turret } from '@/entities/units'
@@ -16,13 +16,14 @@ const world = (pak: PakModel, name: string) => {
 /** The hull frame's ground: the wheels' bottom (`WHEEL_Y` in `pak.ts`). */
 const GROUND_Y = -0.3 - PAK_WHEEL_RADIUS
 
+beforeAll(() => readModels(PAK_MODEL))
 afterEach(() => vi.restoreAllMocks())
 
 describe('PakModel', () => {
   it('has two wheels, two trails and the gun on its trunnions, and stays low-poly', () => {
     const pak = new PakModel(1)
     for (const part of ['wheel_L', 'wheel_R', 'trail_L', 'trail_R', 'gun']) expect(named(pak, part)).toBeTruthy()
-    PAK_GUN_PIVOT.forEach((v, i) => expect(named(pak, 'mount').position.toArray()[i]).toBeCloseTo(v, 4))
+    PAK_GUN_PIVOT.forEach((v, i) => expect(named(pak, 'turret').position.toArray()[i]).toBeCloseTo(v, 4))
     expect(triangleCount(pak.root)).toBeLessThan(3000)
     pak.dispose()
   })

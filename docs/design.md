@@ -23,7 +23,7 @@ This document describes how the game is built and why. The wire format is specif
 │ Transport ◄── snapshots, pong ── │ ◄── datagrams ── │        ▼                              │
 │   │       ◄── welcome, leave ─── │ ◄── uni streams ─│ game task: owns World, 60 Hz fixed    │
 │   ▼                              │                  │   JitterBuffer ─► Mechanics ─► Rapier │
-│ ServerClock + EntityStore        │                  │   every 2nd tick: Snapshot per player │
+│ ServerClock + Others (WASM)      │                  │   every 2nd tick: Snapshot per player │
 │   │                              │                  └──────────────────────────────────────┘
 │   ▼                              │                         ▲
 │ Scene: tiles, soldiers, camera   │  world.msgpack + tiles/ ┘ (same files on both sides)
@@ -38,7 +38,7 @@ This document describes how the game is built and why. The wire format is specif
 | `crates/osm-import` | CLI that turns an OSM bounding box into `world.msgpack` and a grid of tile files. |
 | `client` | Vue 3 + Vite app. Handles prediction and interpolation; draws with the WebGPU engine (`engine`). |
 
-The client's prediction, of the soldier and of the vehicle it drives, runs the server's own physics: `crates/sim` (the Rapier world, the character controller and the vehicles), built to WASM through `crates/sim-wasm` and wrapped by `client/src/sim/motor.ts`. Carving too: the client carves buildings with Rust through stateless `carve_*` WASM functions. Everything else the client needs from Rust is generated (§2.1). The copies kept by hand are few and small, and each says so at its top: `client/src/sim/terrain.ts`, the height lookup called every frame, where a call into WASM each time would cost more than the copy (a fixture recorded from Rust pins it); `sim/bricks.ts` and `sim/ballistics.ts`, which predict what the server will do so it shows at once; and the checks in `profile.ts` and `prompt.ts`. The physics checkpoints recorded from native (`crates/sim` ↔ `predict.spec.ts`, `vehicle.spec.ts`) fail when prediction and server drift apart.
+The client's prediction, of the soldier and of the vehicle it drives, runs the server's own physics: `crates/sim` (the Rapier world, the character controller and the vehicles), run by `crates/client-core`'s `Predictor` (`predict.rs`) and `Driver` (`drive.rs`), which the Quest runs too, built to WASM through `crates/sim-wasm` and wrapped by `client/src/sim/predict.ts` and `driver.ts`. Carving too: the client carves buildings with Rust through stateless `carve_*` WASM functions. Everything else the client needs from Rust is generated (§2.1). The copies kept by hand are few and small, and each says so at its top: `client/src/sim/terrain.ts`, the height lookup called every frame, where a call into WASM each time would cost more than the copy (a fixture recorded from Rust pins it); `sim/bricks.ts`, which predicts what the server will do so it shows at once; and the checks in `profile.ts` and `prompt.ts`. The physics checkpoints recorded from native (`crates/sim` ↔ `predict.spec.ts`, `vehicle.spec.ts`) fail when prediction and server drift apart.
 
 ### 2.1 How the code is organised
 
@@ -58,13 +58,13 @@ The client's prediction, of the soldier and of the vehicle it drives, runs the s
 |---|---|---|
 | `client/src/net/messages.generated.ts`, `client/src/__tests__/messages.fixture.json` | `UPDATE_PARITY=1 cargo test -p shared` | `messages!` in `protocol.rs` |
 | `client/src/net/components.generated.ts` | the same | `replicated!` in `replicated.rs` |
-| `client/src/entities/units.generated.ts` | the same | the units and blending of the component schema |
+| `client/src/entities/units.generated.ts` | the same | the reader of an entity's numbers, as `client_core::entities` writes them in the units of the component schema |
 | `client/src/sim/tables.generated.json` | the same | items, vehicles, trees (`items.rs`, `vehicles.rs`) |
 | `client/src/sim/consts.generated.ts` | `npm run gen:consts` | `crates/shared/src/consts.rs`, `vehicles/*.rs` |
 
 **Client: the local player.** `localplayer.ts` holds what the server tells them of themself, with one `reset`; `bodies.ts` does limbs and knockdowns for everyone drawn; `bricklayer.ts` predicts bricks. `Game.frame` is a list of stages reading one `Moment`. On a disconnect everything a server said goes (`WorldView.reset`, after `TileStreamer.reload`), because the next session's catch-up is complete and that server may have started over.
 
-**Client: an entity store and presenters.** `client/src/entities/store.ts` holds the replicated components by id; a presenter per component (`entities/presenters/`: people, riders, seating, vehicles, projectiles, pickups, roosters, guns, jets, smoke, wear) owns its per-entity state and its `onAdd`/`onRemove`. `seats.ts` and `cameras.ts` pick a camera rig and the HUD from a kind's seat data. `game.ts` wires them; `net/codec.ts` is only framing.
+**Client: an entity store and presenters.** `client_core::entities`, in the WASM, holds the replicated components by id, and `entities/others.ts` reads what it samples into objects; a presenter per component (`entities/presenters/`: people, riders, seating, vehicles, projectiles, pickups, roosters, guns, jets, smoke, wear) owns its per-entity state and its `onAdd`/`onRemove`. `seats.ts` and `cameras.ts` pick a camera rig and the HUD from a kind's seat data. `game.ts` wires them; `net/codec.ts` is only framing, and hands a snapshot on as its bytes.
 
 **Cost.** A full room of 64 costs about 1.7 ms of the 16.7 ms tick (`cargo test --release -p server -- --ignored --nocapture full_room`), about 420 µs for its snapshots, about 810 bytes a player a snapshot. The client decodes a snapshot in about 5.7 µs. [SERVER-PERFORMANCE.md](SERVER-PERFORMANCE.md) has the method. Changes to the server should be measured against these.
 
@@ -127,7 +127,7 @@ Repeats and drops cause small mispredictions. Reconciliation corrects them witho
 
 ### 5.3 Client prediction and reconciliation
 
-The local player is simulated on the client with the same rules and the same Rapier scene (`client/src/sim/predict.ts`).
+The local player is simulated on the client with the same rules and the same Rapier scene (`client_core::predict::Predictor`, run in the WASM and wrapped by `client/src/sim/predict.ts`).
 
 1. Each tick, the client samples input, quantizes it exactly as it will be sent, applies it locally and stores it as *pending*.
 2. On a snapshot, it drops pending inputs with `seq <= ack`, resets to the authoritative state and replays the remaining pending inputs.
@@ -138,13 +138,13 @@ The local player is simulated on the client with the same rules and the same Rap
 
 Remote entities are drawn in the past, at `renderTick = estServerTick − interpDelay`. This way there are almost always two snapshots to blend between.
 
-- **The store.** `client/src/entities/store.ts` buffers every replicated entity's components per server tick, inserted in sorted order (datagrams can reorder) and capped at 32.
+- **The store.** `client_core::entities::EntityStore`, which the browser runs in its WASM (`Others`, read by `entities/others.ts`), buffers every replicated entity's components per server tick, inserted in sorted order (datagrams can reorder) and capped at 32. A snapshot datagram goes to it as the bytes that came; it is decoded, rebuilt and kept there, and what the game reads of it at once (its tick and acknowledgement, shots and bullets, the player's own entity, the vehicles) comes back as numbers.
 - **Blending.** Each field blends as its unit says (`UNITS` in `crates/shared/src/replicated.rs`):
   - positions and steering are interpolated linearly;
   - angles take the shortest arc, and rotations are normalised lerps;
   - counters, flags and gauges come from the nearer snapshot.
 
-  Rust writes the conversion into game units and the blend as code (`entities/units.generated.ts`).
+  The conversion into game units and the blend are Rust's (`client_core::entities`), which writes every entity drawn as numbers once a frame; an entity drawn as one snapshot unchanged keeps its object from frame to frame, and the generated `entities/units.generated.ts` reads the rest, handing out again each component whose numbers did not change. Over a recorded crowded stream this took about a third of the time the TypeScript did, 24 to 26 ms against 70 to 78 ([PARITY.md](PARITY.md), step 5).
 - **Past the newest snapshot** the entity holds its last state; there is no extrapolation yet.
 - **Ending.** An entity the newest snapshot no longer has ends at that tick, and goes when the picture gets there.
 - **Presenters** (`entities/presenters/`) draw what the store holds, each chosen by the components an entity has: projectiles, items, soldiers, riders in their seats, the rooster, vehicles, and one per vehicle component (guns, wear, smoke, jets).
@@ -157,7 +157,7 @@ Remote entities are drawn in the past, at `renderTick = estServerTick − interp
 
 ### 5.5 Clock sync and adaptive delay
 
-`ServerClock` (`client/src/net/clock.ts`) estimates the newest server tick from snapshot arrivals: `serverTick ≈ localMs·rate/1000 + offset`.
+`ServerClock` (`crates/client-core/src/clock.rs`, the browser's through `sim-wasm`) estimates the newest server tick from snapshot arrivals: `serverTick ≈ localMs·rate/1000 + offset`.
 
 - **Asymmetric smoothing:** early arrivals pull the offset quickly (weight 0.05) and late ones slowly (0.01). The clock tracks the fastest path, not the average delay.
 - **Jitter:** the smoothed absolute deviation of arrivals, in ticks.
@@ -174,7 +174,7 @@ Health is the `Health` component (a player's `Vitals` mirrors it to its owner), 
 
 - **AK5**: automatic, from the eye along yaw and pitch with a small random spread, 12 damage, 10 shots a second, 30 rounds, 2.5 s reload. Each round is a real bullet, see **Bullets** below. A vehicle it meets takes a quarter of the damage, and only if the round gets through its armour (ARMOR.md): a car's sheet steel yes, a tank's plate no.
 - **Revolver**: the same bullets, semi-automatic (each shot is a fresh press of fire), 35 damage, 2 shots a second, 6 rounds, 2 s reload, tiny spread.
-- **Bullets**: the AK5, revolver and sniper fire `PROJECTILE_BULLET`s: 280 m/s, falling under a quarter of gravity (about 1 m over the AK5's 200 m), stepped once a tick as a ray over the segment flown against statics, vehicles, roosters and standing players (`mechanics/projectiles.rs`), so they cannot tunnel. They take time to arrive: the shooter leads a moving target. Lag compensation is kept by shifting the clock: a bullet carries the `back` ticks the shooter's picture was behind, and each step meets soldiers where they stood `back` ticks before that step, so a shot that was on target on the shooter's screen at fire time, and a target that kept still, hits. A gun's damage, falloff and weapon id come from the gun it left (`Rocket::item`); the distance a round has flown (`Rocket::flown`) is what falloff reads. **Bullets are not replicated as projectiles**: a flight is deterministic (`p + v*n*dt - (0, g*dt^2*n(n+1)/2, 0)`), so the server announces each once as a `BulletSpawn` (id, shooter, gun, origin, velocity, tick; in two snapshots, in case one is lost, nearest first, at most `MAX_BULLET_SPAWNS`, to clients whose view the line crosses) and the clients fly it themselves (`client/src/sim/ballistics.ts`, tested against the server's stepping). Where it ended is a `WEAPON_BULLET` shot event whose `shooter` is the bullet's id; one that hits nothing just runs out its range on both sides. Listing every live bullet every snapshot cost 45 to 75 ms a snapshot round for a room at full fire (SERVER-PERFORMANCE.md).
+- **Bullets**: the AK5, revolver and sniper fire `PROJECTILE_BULLET`s: 280 m/s, falling under a quarter of gravity (about 1 m over the AK5's 200 m), stepped once a tick as a ray over the segment flown against statics, vehicles, roosters and standing players (`mechanics/projectiles.rs`), so they cannot tunnel. They take time to arrive: the shooter leads a moving target. Lag compensation is kept by shifting the clock: a bullet carries the `back` ticks the shooter's picture was behind, and each step meets soldiers where they stood `back` ticks before that step, so a shot that was on target on the shooter's screen at fire time, and a target that kept still, hits. A gun's damage, falloff and weapon id come from the gun it left (`Rocket::item`); the distance a round has flown (`Rocket::flown`) is what falloff reads. **Bullets are not replicated as projectiles**: a flight is deterministic (`p + v*n*dt - (0, g*dt^2*n(n+1)/2, 0)`), so the server announces each once as a `BulletSpawn` (id, shooter, gun, origin, velocity, tick; in two snapshots, in case one is lost, nearest first, at most `MAX_BULLET_SPAWNS`, to clients whose view the line crosses) and the clients fly it themselves (`client_core::rounds`, one copy both run, the browser's through `sim-wasm`'s `Others`; tested against the server's stepping). Where it ended is a `WEAPON_BULLET` shot event whose `shooter` is the bullet's id; one that hits nothing just runs out its range on both sides. Listing every live bullet every snapshot cost 45 to 75 ms a snapshot round for a room at full fire (SERVER-PERFORMANCE.md).
 - **Falloff**: every round does less the further it flew before it hit a soldier or a rooster (`shared::items::Falloff`: full damage up to `start`, a straight line down to `min` of it at `end`, never below 1). Revolver 30 m to 150 m down to 60%, AK5 25 m to 200 m down to 50%. The sniper's round and vehicle guns have none. The distance is how far the bullet or ray went from the eye.
 - **Shotgun**: semi-automatic hitscan, ten pellets per pull, each its own ray with its own scatter (0.06 rad from the hip) through the same rewound world, 12 damage a pellet (each to the part it strikes: LIMBS.md), 1 s between shots, 5 rounds, 3 s reload (the whole magazine at once), 40 m range. Falloff from 8 m down to 25% at 40 m: all ten pellets at point blank are 120 of a soldier's 150, so two pulls kill; across a street it is a nuisance. Every pellet is announced as a shot event where it ended (the first as `WEAPON_SHOTGUN`, the rest as `WEAPON_PELLET`), so one pull takes ten of the snapshot's `MAX_SHOT_EVENTS` (24). The client draws no rays for it: a muzzle blast, and a spark and dust puff where each pellet landed. Each pellet that lands is its own `Hit`.
 - **Aiming**: holding aim (right mouse, `BUTTON_ALT`) with any gun eases the field of view from 75° to 50°, pulls the over-the-shoulder camera 30% closer (the pivot, and so the server's crosshair ray, is unchanged), slows mouse look to 0.6 and tightens the reticle. The server scales the gun's spread by `AIM_SPREAD_SCALE` (0.25). Aim also slows walking by a per-gun multiplier (`aim_speed`: revolver 0.8, AK5 0.6, shotgun 0.7, sniper 0.4), applied to walk, run and crouch alike through `aim_speed_scale`; the server reads the held item from the input's slot and the client prediction does the same from its hotbar, so they stay in step. The revolver has a 0.015 rad hip spread so this matters for it too. The sniper goes further, see below.
@@ -222,7 +222,7 @@ A room of 64 can't be sent to everyone whole 30 times a second, and most of it i
 - nothing at all for something that did not change;
 - ids that are gone or out of range.
 
-The client keeps its last 64 rebuilt scenes (`client/src/net/replica.ts`), applies the updates to the one the snapshot names and acknowledges the result. The server stores the scene the client will hold, with the same integer arithmetic, so both sides agree without an echo.
+The client keeps its last 64 rebuilt scenes (`client_core::replica`, the browser's in its WASM), applies the updates to the one the snapshot names and acknowledges the result. The server stores the scene the client will hold, with the same integer arithmetic, so both sides agree without an echo.
 
 Loss needs no extra machinery. A snapshot that is lost is never acknowledged, so the server keeps diffing against the older one and the next delta is just a little bigger. If the acknowledged snapshot has left the window (a stall of more than a second) the server sends a whole one, with `baseline` 0.
 
@@ -373,7 +373,7 @@ Vehicles are server-side dynamic rigid bodies (§10). The physics pipeline steps
   - Jumping off, or stepping off into the air, adds the car's horizontal velocity to the soldier's knockback. They keep the car's speed instead of dropping away from it.
   - The snapshot tells each player its own `ride`. The client predicts a rider in the frame where the car stands still at its newest snapshot pose, and draws it carried to wherever the interpolated car is. The soldier stays glued to the roof, and the walking on top is still predicted.
 - **Driver prediction (built):** the driver's own vehicle is predicted. Everyone else's vehicles are still server-simulated and interpolated.
-  - The driven vehicle is a body in the client's own `sim` world, the one the soldier walks (`VehicleDriver`, `client/src/sim/driver.ts`), stepped by the server's `drive_car` and `step_cars` with the server's `CarControls::driven`. Other vehicles are solid stand-ins in it, at the newest snapshot pose, with the solids `add_car` gives them.
+  - The driven vehicle is a body in the client's own `sim` world, the one the soldier walks (`client_core::drive::Driver`, run in the WASM and wrapped by `VehicleDriver` in `client/src/sim/driver.ts`), stepped by the server's `drive_car` and `step_cars` with the server's `CarControls::driven`. The vehicles within 30 m of it that stay on their wheels (six at most) are simulated beside it, rewound to the snapshot with it and driven on as their drivers last had them, so that one it rams gives way; the rest are solid stand-ins in it, at the newest snapshot pose, with the solids `add_car` gives them. A wall it rams breaks at once, and closes again if the server never confirms it.
   - The WASM build lands on the checkpoints the native build recorded for every vehicle kind (`crates/sim/src/vehicle/tests.rs` ↔ `vehicle.spec.ts`).
   - The snapshot carries the driver's `drive` motion (velocity, angular velocity, steering, spin). On each snapshot the sim is set to that state at `ack` and the pending inputs are replayed, like the soldier. The leftover is a position and rotation offset that decays (10/s). More than 3 m is a snap.
   - The turret, seats and every other vehicle still come from interpolated snapshots.

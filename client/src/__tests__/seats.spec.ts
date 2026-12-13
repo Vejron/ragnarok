@@ -1,13 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { Group, Quaternion, Vector3 } from '@ragnarok/engine'
 import { Cameras, type Seated } from '@/cameras'
 import { KIND_DRONE, KIND_JEEP, KIND_LOITER, KIND_MORTAR, KIND_PBV, KIND_PLANE, KIND_STRF, KIND_TANK } from '@/net/codec'
 import type { Placed } from '@/entities/presenters/vehicles'
-import { MortarModel } from '@/render/mortar'
+import { MORTAR_MODEL, MortarModel } from '@/render/mortar'
 import { TankModel } from '@/render/tank'
 import { crewedSeatView, seatView } from '@/seats'
 import { MORTAR_RANGE_MAX, SIGHT_EYE_UP, TANK_MG_PITCH_MAX, TANK_MG_SEAT, TANK_MG_YAW_LIMIT } from '@/sim/consts'
 import { vehicleDef } from '@/sim/vehicles'
+import { readModels } from './helpers'
+
+beforeAll(() => readModels(MORTAR_MODEL))
 
 describe('the seats table', () => {
   it('gives a seat past the last its last row', () => {

@@ -12,7 +12,7 @@
 //! `<file.glb>#<node>+<node>@<clip>:<seconds>` poses one or two skinned nodes of it by a clip of its, that far into it
 //! (`player.glb#body_soldier_man+weapon_ak5@run_fwd:0.2`). `@=<file>` in a clip's place poses them by joint
 //! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
-//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, `--marker right,up` the mark of a hit where a gun that many degrees right of and above the look points, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--skid <colour>:<seconds>` lays two tyres' marks of that colour (0xRRGGBB) curving away ahead, that long ago, with the smoke off their ends. `--tracer <look>` (bullet, cannon, shell, rocket or bolt) draws that round's light six times: across the view 8, 30 and 120 m off, going away from beside the eyes, coming nearly straight at them, and as one's own shot going away from a gun low on the right. `--blast <radius>:<seconds>` is a shell's blast of that many
+//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, `--marker right,up` the mark of a hit where a gun that many degrees right of and above the look points, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--skid <colour>:<seconds>` lays two tyres' marks of that colour (0xRRGGBB) curving away ahead, that long ago, with the smoke off their ends. `--tracer <name>` (a tracer of `looks::tracers` with a streak: bullet, cannon, shell, rocket, bolt, torpedo or flare) draws that round's light six times as it goes 280 m/s, or `--tracer <name>:<speed>` that many m/s: across the view 8, 30 and 120 m off, going away from beside the eyes, coming nearly straight at them, and as one's own shot going away from a gun low on the right. `--blast <radius>:<seconds>` is a shell's blast of that many
 //! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
 //! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--far off` leaves the far shadows out. `--clouds off` leaves the clouds out, `--clouds plain` only their shadows on the ground, and `--clock <seconds>` is how far into the server's clock the clouds are drawn. `--water under` draws it as seen from under the water's surface, in its murk. `--glass <share>` makes the models' window panes that much seen through. `--outfit 0xrrggbb` tints the posed models' outfits as a player's colour does, and `--skin skin_<tone>_<sex>` is the skin the posed people wear (`skin_light_man` unless given). `--lamp ahead,up`, as often as wanted, is a lamp that many metres ahead of the eyes and over the ground there, shining every way; `--lamp ahead,up,beam` a headlight there shining ahead (with `--time 0` to see it at night). `--scope <zoom>` holds a scope's lens 0.4 m before the eyes, showing what is straight ahead that many times larger, drawn by a pass of its own. `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
@@ -53,7 +53,8 @@ struct Args {
     blast: Option<[f32; 2]>,
     /// Tyre marks ahead of the eyes: their colour, 0xRRGGBB, and how long ago they were laid, seconds.
     skid: Option<(u32, f32)>,
-    tracer: Option<vkengine::streaks::Look>,
+    /// A tracer's hot streak, and how fast its round goes, m/s.
+    tracer: Option<(&'static looks::tracers::Ribbon, f32)>,
     /// Shells that have struck buildings: where each burst, metres, and how far it broke the wall.
     strikes: Vec<[f64; 4]>,
     /// How long ago the strikes happened, seconds, to see what they threw; `None` for long ago.
@@ -144,15 +145,9 @@ fn args() -> Result<Args> {
                 args.blast = Some([radius.parse()?, seconds.parse()?]);
             }
             "--tracer" => {
-                use vkengine::streaks::Look;
-                args.tracer = Some(match value.as_str() {
-                    "bullet" => Look::BULLET,
-                    "cannon" => Look::CANNON,
-                    "shell" => Look::SHELL,
-                    "rocket" => Look::ROCKET,
-                    "bolt" => Look::BOLT,
-                    other => anyhow::bail!("--tracer takes bullet, cannon, shell, rocket or bolt, not {other}"),
-                });
+                let (name, speed) = value.split_once(':').unwrap_or((value.as_str(), "280"));
+                let hot = looks::tracers::TRACERS.iter().find(|tracer| tracer.name == name).and_then(|tracer| tracer.hot());
+                args.tracer = Some((hot.with_context(|| format!("--tracer takes a tracer with a streak (bullet, cannon, shell, rocket, bolt, torpedo or flare), not {name}"))?, speed.parse()?));
             }
             "--skid" => {
                 let (colour, seconds) = value.split_once(':').context("--skid takes colour:seconds")?;
@@ -457,7 +452,7 @@ fn main() -> Result<()> {
         };
         engine.particles.wind = [1.2, 0.0, 0.0];
         effects::blast(&mut engine.particles, on(14.0, 0.0)?, radius, &effects::Blast::SHELL, effects::Under::Earth(effects::EARTH));
-        effects::muzzle(&mut engine.particles, [x + f64::from(ahead[0] * 2.0 - across[0] * 0.6), y - 0.3, z + f64::from(ahead[2] * 2.0 - across[2] * 0.6)], ahead);
+        effects::muzzle(&mut engine.particles, [x + f64::from(ahead[0] * 2.0 - across[0] * 0.6), y - 0.3, z + f64::from(ahead[2] * 2.0 - across[2] * 0.6)], ahead, &looks::muzzles::RIFLE);
         effects::strike(&mut engine.particles, on(5.0, 1.0)?);
         engine.particles.advance(seconds);
     }
@@ -583,15 +578,15 @@ fn main() -> Result<()> {
             let mut all = moving.bodies.to_vec();
             streamer.bodies(&mut all);
             // A frame's streaks are drawn once, so each frame is given them again.
-            if let Some(look) = &args.tracer {
+            if let Some((hot, speed)) = args.tracer {
                 let at = |far: f32, side: f32, up: f32| -> [f64; 3] { [x + f64::from(ahead[0] * far + across[0] * side), y + f64::from(up), z + f64::from(ahead[2] * far + across[2] * side)] };
                 for (far, up) in [(8.0, -0.4), (30.0, 0.5), (120.0, 3.0)] {
-                    engine.streaks.behind(at(far, far * 0.25, up), across, 1000.0, look);
+                    engine.streaks.behind(at(far, far * 0.25, up), across, speed, 1000.0, hot);
                 }
-                engine.streaks.behind(at(40.0, 3.0, 1.5), [ahead[0], 0.05, ahead[2]], 1000.0, look);
-                engine.streaks.behind(at(12.0, -1.5, 0.3), [-ahead[0], 0.0, -ahead[2]], 1000.0, look);
+                engine.streaks.behind(at(40.0, 3.0, 1.5), [ahead[0], 0.05, ahead[2]], speed, 1000.0, hot);
+                engine.streaks.behind(at(12.0, -1.5, 0.3), [-ahead[0], 0.0, -ahead[2]], speed, 1000.0, hot);
                 // One's own shot, from a gun low on the right going away, seen nearly along itself.
-                engine.streaks.behind(at(45.0, 0.9, -0.2), [ahead[0], 0.01, ahead[2]], 1000.0, look);
+                engine.streaks.behind(at(45.0, 0.9, -0.2), [ahead[0], 0.01, ahead[2]], speed, 1000.0, hot);
             }
             engine.record(&target, 0, &scene, &Moving { bodies: &all, ..moving })?;
             engine.submit()?;

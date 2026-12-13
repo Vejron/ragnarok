@@ -1,12 +1,10 @@
 import type { Node } from '@ragnarok/engine'
-import { SEAPLANE_BOMB_PIVOT } from '@/sim/consts'
+import { SEAPLANE_BOMB_PIVOT, KIND_SEAPLANE } from '@/sim/consts'
 import { parsePlaneAsset, PlaneModel } from './plane'
 import { assetUrl } from '@/assets'
 
 export const SEAPLANE_MODEL_URL = assetUrl('models/seaplane.glb')
 
-/** Paint handed out by vehicle id: naval greys and blues, a rescue orange and a mail plane's cream. */
-const PAINTS = [0x5f7786, 0xc8672a, 0x2f4d7a, 0xd8cfae] as const
 let asset: Node | null = null
 
 /** Parses `seaplane.glb` (built by `tools/vehicles/build_seaplane.py`) for every `SeaplaneModel` to share. */
@@ -27,6 +25,6 @@ export async function loadSeaplaneModel(url = SEAPLANE_MODEL_URL) {
  */
 export class SeaplaneModel extends PlaneModel {
   constructor(id: number) {
-    super(id, { asset, paints: PAINTS, bombPivot: SEAPLANE_BOMB_PIVOT })
+    super(id, { asset, kind: KIND_SEAPLANE, bombPivot: SEAPLANE_BOMB_PIVOT })
   }
 }

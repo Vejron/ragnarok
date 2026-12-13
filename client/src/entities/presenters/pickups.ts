@@ -1,6 +1,6 @@
 import type { Pickups as PickupModels } from '@/render/pickups'
 import type { Presenter, Frame } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
 /** An item lying on the ground: where, and which. */

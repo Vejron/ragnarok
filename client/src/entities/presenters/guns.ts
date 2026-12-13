@@ -1,8 +1,9 @@
 import { Vector3 } from '@ragnarok/engine'
+import { WEAPON_AUTOCANNON, WEAPON_BLASTER, KIND_AMV, KIND_CB90, KIND_HELI, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_SHIP_GUN, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TITAN, KIND_WALKER } from '@/net/codec'
 import { AmvModel } from '@/render/amv'
 import { Cb90Model } from '@/render/cb90'
 import { HeliModel } from '@/render/heli'
-import { AUTOCANNON, BEAM, BLACK_POWDER, BLASTER, CANNON, MACHINE_GUN, MORTAR, ROTARY, type MuzzleProfile } from '@/render/gunfire'
+import { AUTOCANNON, BLASTER, MACHINE_GUN, turretGunOf, type MuzzleProfile } from '@/render/gunfire'
 import { LaserEyes } from '@/render/lasereyes'
 import { MortarModel } from '@/render/mortar'
 import { PakModel } from '@/render/pak'
@@ -18,13 +19,12 @@ import { TechnicalModel } from '@/render/technical'
 import { TitanModel } from '@/render/titan'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
-import { arcTime, BOLT } from '@/render/rounds'
 import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, HELI_GUN_LENGTH, ION_GUN_RANGE, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, SHIP_GUN_BARREL_LENGTH, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
 import type { VehicleWorld, Vehicles } from './vehicles'
 
-/** Of every few rounds between two frames, at most this many are drawn: more is a gap in the stream, not a burst. */
+/** Of every few rounds between two frames, at most this many are drawn: more is a gap in the stream, not a burst. The Quest's `client_core::mounted::MOST_ROUNDS`, which a test there holds this to, and which caps a Titan's kick (`TitanModel.kick`). */
 const MAX_ROUNDS = 4
 
 /** A gun that fires shells, as its shot is drawn: how far its muzzle is from its pivot (metres), how the shot looks, which seat fires it and whether it has a heavy gun's bang. */
@@ -35,7 +35,8 @@ interface Cannon {
   heavy: boolean
   /**
    * How far its rounds fly, metres, for a gun whose rounds are bullets the server does not replicate:
-   * each is drawn from the muzzle out to what it meets. Left out for a gun whose shells are projectiles.
+   * each is drawn from the muzzle out to what it meets, as an autocannon's (`WEAPON_AUTOCANNON`). Left
+   * out for a gun whose shells are projectiles.
    */
   range?: number
 }
@@ -44,20 +45,20 @@ type CannonModel = AmvModel | TankModel | HeliModel | WalkerModel | MortarModel 
 
 /** Who fires it: the driver of a walker, a Titan, a Strv S or a gun on a carriage, the gunner of the rest. */
 function cannonOf(model: unknown): Cannon | null {
-  if (model instanceof TitanModel) return { length: TITAN_GUN_LENGTH, profile: ROTARY, gunner: 0, heavy: true }
+  if (model instanceof TitanModel) return { length: TITAN_GUN_LENGTH, profile: turretGunOf(KIND_TITAN), gunner: 0, heavy: true }
   // The Hind's nose gun fires the Pbv's 20 mm rounds.
-  if (model instanceof HeliModel) return { length: HELI_GUN_LENGTH, profile: AUTOCANNON, gunner: 1, heavy: false, range: PBV_CANNON_RANGE }
-  if (model instanceof WalkerModel) return { length: WALKER_GUN_LENGTH, profile: BEAM, gunner: 0, heavy: false }
-  if (model instanceof StrvModel) return { length: STRV_BARREL_LENGTH, profile: CANNON, gunner: 0, heavy: true }
-  if (model instanceof Strv122Model) return { length: STRV122_BARREL_LENGTH, profile: CANNON, gunner: 1, heavy: true }
-  if (model instanceof StrfModel) return { length: STRF_BARREL_LENGTH, profile: AUTOCANNON, gunner: 1, heavy: false }
-  if (model instanceof Cb90Model) return { length: CB90_CANNON_LENGTH, profile: AUTOCANNON, gunner: 1, heavy: false, range: CB90_CANNON_RANGE }
-  if (model instanceof PbvModel) return { length: PBV_BARREL_LENGTH, profile: AUTOCANNON, gunner: 1, heavy: false, range: PBV_CANNON_RANGE }
-  if (model instanceof AmvModel) return { length: AMV_BARREL_LENGTH, profile: MORTAR, gunner: 1, heavy: false }
-  if (model instanceof MortarModel) return { length: MORTAR_BARREL_LENGTH, profile: MORTAR, gunner: 0, heavy: false }
-  if (model instanceof PakModel) return { length: PAK_BARREL_LENGTH, profile: CANNON, gunner: 0, heavy: false }
-  if (model instanceof ShipGunModel) return { length: SHIP_GUN_BARREL_LENGTH, profile: BLACK_POWDER, gunner: 0, heavy: false }
-  if (model instanceof TankModel) return { length: TANK_BARREL_LENGTH, profile: CANNON, gunner: 1, heavy: true }
+  if (model instanceof HeliModel) return { length: HELI_GUN_LENGTH, profile: turretGunOf(KIND_HELI), gunner: 1, heavy: false, range: PBV_CANNON_RANGE }
+  if (model instanceof WalkerModel) return { length: WALKER_GUN_LENGTH, profile: turretGunOf(KIND_WALKER), gunner: 0, heavy: false }
+  if (model instanceof StrvModel) return { length: STRV_BARREL_LENGTH, profile: turretGunOf(KIND_STRV), gunner: 0, heavy: true }
+  if (model instanceof Strv122Model) return { length: STRV122_BARREL_LENGTH, profile: turretGunOf(KIND_STRV122), gunner: 1, heavy: true }
+  if (model instanceof StrfModel) return { length: STRF_BARREL_LENGTH, profile: turretGunOf(KIND_STRF), gunner: 1, heavy: false }
+  if (model instanceof Cb90Model) return { length: CB90_CANNON_LENGTH, profile: turretGunOf(KIND_CB90), gunner: 1, heavy: false, range: CB90_CANNON_RANGE }
+  if (model instanceof PbvModel) return { length: PBV_BARREL_LENGTH, profile: turretGunOf(KIND_PBV), gunner: 1, heavy: false, range: PBV_CANNON_RANGE }
+  if (model instanceof AmvModel) return { length: AMV_BARREL_LENGTH, profile: turretGunOf(KIND_AMV), gunner: 1, heavy: false }
+  if (model instanceof MortarModel) return { length: MORTAR_BARREL_LENGTH, profile: turretGunOf(KIND_MORTAR), gunner: 0, heavy: false }
+  if (model instanceof PakModel) return { length: PAK_BARREL_LENGTH, profile: turretGunOf(KIND_PAK), gunner: 0, heavy: false }
+  if (model instanceof ShipGunModel) return { length: SHIP_GUN_BARREL_LENGTH, profile: turretGunOf(KIND_SHIP_GUN), gunner: 0, heavy: false }
+  if (model instanceof TankModel) return { length: TANK_BARREL_LENGTH, profile: turretGunOf(KIND_TANK), gunner: 1, heavy: true }
   return null
 }
 
@@ -93,9 +94,9 @@ export class Turrets implements Presenter<Frame> {
     const cannon = cannonOf(model)
     if (cannon) return this.cannon(id, model as CannonModel, cannon, shots, fired, placed.seats, frame)
     if (!fired) return
-    if (model instanceof PlaneModel) this.ring(model, fired)
-    else if (model instanceof TechnicalModel) this.machineGun(model, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, fired, placed.seats, frame)
-    else if (model instanceof PoliceHeliModel) this.machineGun(model, POLICE_HELI_GUN_LENGTH, TANK_MG_RANGE, POLICE_HELI_GUN_SEAT, fired, placed.seats, frame)
+    if (model instanceof PlaneModel) this.ring(id, model, fired)
+    else if (model instanceof TechnicalModel) this.machineGun(id, model, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, fired, placed.seats, frame)
+    else if (model instanceof PoliceHeliModel) this.machineGun(id, model, POLICE_HELI_GUN_LENGTH, TANK_MG_RANGE, POLICE_HELI_GUN_SEAT, fired, placed.seats, frame)
   }
 
   remove(id: number) {
@@ -127,13 +128,13 @@ export class Turrets implements Presenter<Frame> {
     const { profile } = cannon
     const { effects, sounds } = this.world
     if (fired) {
-      if (gun instanceof TitanModel) gun.kick()
+      if (gun instanceof TitanModel) gun.kick(fired)
       else gun.recoil()
       effects.gunfire(muzzle, direction, profile, fired, this.world.fx())
       this.world.lights.flash(muzzle.x, muzzle.y, muzzle.z, profile.light)
       if (gun instanceof WalkerModel) sounds.laser([muzzle.x, muzzle.y, muzzle.z])
       else sounds.cannon([muzzle.x, muzzle.y, muzzle.z], cannon.heavy)
-      if (cannon.range) for (let k = 0; k < Math.min(MAX_ROUNDS, fired); k++) fireRound(this.world, muzzle, direction, cannon.range)
+      if (cannon.range) for (let k = 0; k < Math.min(MAX_ROUNDS, fired); k++) this.world.rounds.fire(id, muzzle, direction, cannon.range, WEAPON_AUTOCANNON)
       if (frame.localId !== null && seats[cannon.gunner] === frame.localId) this.world.ownShot()
       heat = Math.min(1, heat + profile.heat * fired)
     }
@@ -144,8 +145,8 @@ export class Turrets implements Presenter<Frame> {
     else this.heat.delete(id)
   }
 
-  /** A plane's rear ring gun: each new round a bullet out to what it meets; an Anvil's turret's, a green bolt. */
-  private ring(plane: PlaneModel, fired: number) {
+  /** Plane `id`'s rear ring gun: each new round a bullet out to what it meets; an Anvil's turret's, a green bolt. */
+  private ring(id: number, plane: PlaneModel, fired: number) {
     const rounds = Math.min(MAX_ROUNDS, fired)
     const { direction } = plane.barrel()
     const muzzle = plane.muzzle()
@@ -153,26 +154,26 @@ export class Turrets implements Presenter<Frame> {
     if (plane.blasters) {
       this.world.effects.blasterFlash(muzzle, direction)
       this.world.lights.flash(muzzle.x, muzzle.y, muzzle.z, BLASTER.light)
-      for (let k = 0; k < rounds; k++) fireRound(this.world, muzzle, direction, ION_GUN_RANGE, BOLT)
+      for (let k = 0; k < rounds; k++) this.world.rounds.fire(id, muzzle, direction, ION_GUN_RANGE, WEAPON_BLASTER)
       this.world.sounds.blaster([muzzle.x, muzzle.y, muzzle.z])
       return
     }
     machineGunFire(this.world, muzzle, direction, rounds)
-    for (let k = 0; k < rounds; k++) fireRound(this.world, muzzle, direction, PLANE_GUN_RANGE)
+    for (let k = 0; k < rounds; k++) this.world.rounds.fire(id, muzzle, direction, PLANE_GUN_RANGE)
     this.world.sounds.machineGun([muzzle.x, muzzle.y, muzzle.z], rounds, true)
   }
 
   /**
-   * A technical's machine gun or the police helicopter's door gun, `length` from its pivot to its muzzle,
+   * Vehicle `id`'s gun, a technical's machine gun or the police helicopter's door gun, `length` from its pivot to its muzzle,
    * worked from seat `gunner`: each new round a bullet out to what it meets, as far as `range`, with a
    * flash and the rattle.
    */
-  private machineGun(gun: TechnicalModel | PoliceHeliModel, length: number, range: number, gunner: number, fired: number, seats: readonly number[], frame: Frame) {
+  private machineGun(id: number, gun: TechnicalModel | PoliceHeliModel, length: number, range: number, gunner: number, fired: number, seats: readonly number[], frame: Frame) {
     const rounds = Math.min(MAX_ROUNDS, fired)
     const { origin, direction } = gun.barrel()
     const muzzle = origin.addScaledVector(direction, length)
     machineGunFire(this.world, muzzle, direction, rounds)
-    for (let k = 0; k < rounds; k++) fireRound(this.world, muzzle, direction, range)
+    for (let k = 0; k < rounds; k++) this.world.rounds.fire(id, muzzle, direction, range)
     gun.recoil()
     this.world.sounds.machineGun([muzzle.x, muzzle.y, muzzle.z], rounds)
     if (frame.localId !== null && seats[gunner] === frame.localId) this.world.ownShot()
@@ -212,13 +213,13 @@ export class PlaneGuns implements Presenter<Frame> {
         // Its blasters fire green bolts of light: a flash, its light, the bolt and the zap.
         this.world.effects.blasterFlash(origin, direction)
         this.world.lights.flash(origin.x, origin.y, origin.z, BLASTER.light)
-        fireRound(this.world, origin, direction, ION_GUN_RANGE, BOLT)
+        this.world.rounds.fire(id, origin, direction, ION_GUN_RANGE, WEAPON_BLASTER)
         this.world.sounds.blaster([origin.x, origin.y, origin.z])
         continue
       }
       this.world.effects.gunfire(origin, direction, AUTOCANNON, 1, this.world.fx())
       this.world.lights.flash(origin.x, origin.y, origin.z, AUTOCANNON.light)
-      fireRound(this.world, origin, direction, PBV_CANNON_RANGE)
+      this.world.rounds.fire(id, origin, direction, PBV_CANNON_RANGE, WEAPON_AUTOCANNON)
       this.world.sounds.cannon([origin.x, origin.y, origin.z], false)
     }
   }
@@ -259,7 +260,7 @@ export class RoofGuns implements Presenter<Frame> {
       if (!barrel) return
       const muzzle = barrel.origin.addScaledVector(barrel.direction, length)
       machineGunFire(this.world, muzzle, barrel.direction, 1)
-      fireRound(this.world, muzzle, barrel.direction, range)
+      this.world.rounds.fire(id, muzzle, barrel.direction, range)
       last = muzzle
     }
     if (last) this.world.sounds.machineGun([last.x, last.y, last.z], rounds)
@@ -274,13 +275,4 @@ export class RoofGuns implements Presenter<Frame> {
 function machineGunFire(world: VehicleWorld, muzzle: Vector3, direction: Vector3, rounds: number) {
   world.effects.gunfire(muzzle, direction, MACHINE_GUN, rounds, world.fx())
   world.lights.flash(muzzle.x, muzzle.y, muzzle.z, MACHINE_GUN.light)
-}
-
-/**
- * Sends a round from `origin` along `direction`, falling as it goes, to the first thing it meets or the
- * end of its `range`, drawn as `kind` (a bullet, or an Ion's `BOLT`).
- */
-function fireRound(world: VehicleWorld, origin: Vector3, direction: Vector3, range: number, kind?: number) {
-  const { time, hit } = arcTime(world.castRay, origin, direction, range)
-  world.rounds.fire(origin, direction, time, hit, kind)
 }

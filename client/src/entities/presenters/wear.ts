@@ -9,7 +9,7 @@ import { TankModel } from '@/render/tank'
 import { WalkerModel } from '@/render/walker'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { VehicleWorld, Vehicles } from './vehicles'
 
 /** A vehicle with no motion on record. */

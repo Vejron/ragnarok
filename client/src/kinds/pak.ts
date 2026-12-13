@@ -1,7 +1,7 @@
 /** The Pak 38: a towed anti-tank gun, one gunner who lays it like a tank's gun and looks down its sight. */
 
 import { KIND_PAK } from '@/net/codec'
-import { PakModel } from '@/render/pak'
+import { PAK_MODEL, PakModel } from '@/render/pak'
 import { MORTAR_DISTANCE } from '@/render/scene'
 import { PAK_PITCH_MAX, PAK_PITCH_MIN, PAK_TRAVERSE, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { JEEP_WHEELS } from '@/sim/slip'
@@ -10,6 +10,7 @@ import { SILENT, type VehicleKind } from './kind'
 export const PAK: VehicleKind = {
   kind: KIND_PAK,
   model: (id) => new PakModel(id),
+  load: PAK_MODEL.load,
   ride: {
     distance: MORTAR_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,

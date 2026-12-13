@@ -8,7 +8,7 @@ import type { Apes } from '../apes'
 import type { Avatars } from '../avatars'
 import { ghostly } from './ghosts'
 import type { Frame, Presenter } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
 /** Someone standing about, for the grass they part and the voices that carry. */

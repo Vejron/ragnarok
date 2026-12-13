@@ -265,3 +265,215 @@ fn others_see_a_soldier_aim_where_they_look_and_reload_until_the_magazine_is_ful
     assert_eq!(flags(&game) & FLAG_RELOADING, 0, "done once the magazine is full");
     assert_eq!(game.world.entities.of::<Player>(id).hands.hotbar[slot as usize].ammo, def(ITEM_AK5).unwrap().mag);
 }
+
+/// Not a regression test: records the snapshot datagrams one client is sent over ten seconds of a
+/// crowded room, length-prefixed (`u32` little-endian) into one file, for the client's replica bench
+/// (`client/src/__tests__/replica.bench.spec.ts`, PARITY.md step 5). The observer acknowledges each
+/// snapshot two snapshots after it arrives, as a client some 70 ms away does, so every snapshot but
+/// the first is a delta. Around it: players walking, turning, crouching and firing, bots on their
+/// made-up loops, players driving cars, trucks and tanks (some out of range and some into it), bot
+/// tank crews, and rockets, grenades and mortar rounds flying and bursting.
+///
+/// `STREAM_OUT=<file> cargo test --release -p server -- --ignored --nocapture writes_a_snapshot_stream`
+#[test]
+#[ignore]
+fn writes_a_snapshot_stream_for_the_replica_bench() {
+    use shared::protocol::{KIND_AMV, KIND_BUS, KIND_GTI, KIND_KADETT, KIND_PBV, KIND_ROADSTER, KIND_SPORTS, KIND_STRV, KIND_TANK, KIND_TECHNICAL, PROJECTILE_GRENADE, PROJECTILE_MORTAR};
+    use std::io::Write;
+    let out = std::env::var("STREAM_OUT").unwrap_or_else(|_| "/private/tmp/claude-501/s/313288667613/scratchpad/step5/stream.bin".into());
+    let fixture = std::env::var_os("RAGNAROK_WORLD")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/world/world.msgpack"));
+    let map = crate::read_world(&fixture).map(|(map, _)| map).unwrap_or_else(|_| WorldFile { version: WORLD_VERSION, half_extent: 100_000, spawns: vec![[0, 0]], ..Default::default() });
+    println!("world half extent {} m, {} spawns, {} roads", map.half_extent / 100, map.spawns.len(), map.roads.len());
+    let mut game = Game::new(map, 0).unwrap();
+    // Off to one side of the world, so vehicles crossing it leave the observer's range and come into it.
+    let half = game.world.map.half_extent as f32 / 100.0 - 10.0;
+    let centre = [-half * 0.7, 0.0];
+    let inside = |[x, z]: [f32; 2]| [x.clamp(-half, half), z.clamp(-half, half)];
+    let ground = |game: &Game, x: f32, z: f32| game.world.map.ground.height_at(x, z);
+    let mut inboxes = Vec::new();
+    let mut join = |game: &mut Game| {
+        let (outbox, inbox) = mpsc::channel(4096);
+        let (reply, mut response) = oneshot::channel();
+        game.handle(Command::Join { outbox, reply, profile: Default::default() });
+        inboxes.push(inbox);
+        response.try_recv().unwrap().unwrap()
+    };
+    // A ring of points round the centre: `n` of `of`, `radius` metres out.
+    let ring = |n: usize, of: usize, radius: f32| {
+        let angle = n as f32 / of as f32 * std::f32::consts::TAU;
+        inside([centre[0] + angle.cos() * radius, centre[1] + angle.sin() * radius])
+    };
+
+    // Players on foot: most on the bots' side, six all against all, whom the bots hunt.
+    let mut walkers = Vec::new();
+    for n in 0..22 {
+        let id = join(&mut game);
+        let [x, z] = ring(n, 22, 15.0 + (n % 6) as f32 * 20.0);
+        let y = ground(&game, x, z) + sim::STANDING_Y + 0.5;
+        let mut player = game.world.entities.of_mut::<Player>(id);
+        player.character.position = [x, y, z];
+        player.team = if n % 4 == 0 { TEAM_NONE } else { TEAM_BOTS };
+        walkers.push(id);
+    }
+    // Players driving: cars, trucks and tanks of several kinds round the centre, three heading out of
+    // range and three in from beyond it.
+    let kinds = [KIND_JEEP, KIND_SPORTS, KIND_ROADSTER, KIND_TECHNICAL, KIND_GTI, KIND_KADETT, KIND_POLICE_CAR, KIND_BUS, KIND_STRV, KIND_TANK, KIND_PBV, KIND_AMV];
+    let mut drivers = Vec::new();
+    for n in 0..22 {
+        // Three heading across the world, out of range, and three coming in from beyond it; the rest
+        // round about the observer.
+        let ([x, z], [dx, dz]) = match n {
+            0..3 => (inside([centre[0] + 120.0, (n as f32 - 1.0) * 30.0]), [1.0, 0.0]),
+            3..6 => (inside([half, (n as f32 - 4.0) * 30.0]), [-1.0, 0.0]),
+            _ => {
+                let [x, z] = ring(n, 22, 40.0 + (n % 6) as f32 * 22.0);
+                (inside([x, z]), if n % 2 == 0 { [x - centre[0], z - centre[1]] } else { [-(z - centre[1]), x - centre[0]] })
+            }
+        };
+        let yaw = (-dx).atan2(-dz);
+        let kind = kinds[n % kinds.len()];
+        let y = ground(&game, x, z) + 2.0;
+        let vid = add_vehicle(&mut game.world, kind, [x, y, z], yaw);
+        let id = join(&mut game);
+        game.world.entities.of_mut::<Player>(id).team = TEAM_BOTS;
+        assert!(crate::mechanics::seat(&mut game.world, id, vid, 0), "driver {n} sits in their {kind}");
+        if n % 5 == 0 && n >= 6 {
+            // A gunner beside some of them.
+            let gunner = join(&mut game);
+            game.world.entities.of_mut::<Player>(gunner).team = TEAM_BOTS;
+            crate::mechanics::seat(&mut game.world, gunner, vid, 1);
+            drivers.push((gunner, false));
+        }
+        drivers.push((id, true));
+    }
+    // Bots on foot, and bot tank crews on the roads.
+    for n in 0..40 {
+        game.add_bot(ring(n, 40, 25.0 + (n % 5) as f32 * 30.0), TEAM_BOTS, Vec::new()).expect("room for the bots");
+    }
+    let mut crews = 0;
+    for n in 0..24 {
+        if crews < 4 && game.add_crew(["Driver".into(), "Gunner".into()], ring(n * 5 + 1, 24, 60.0 + (n % 4) as f32 * 30.0), TEAM_BOTS, Vec::new()).is_some() {
+            crews += 1;
+        }
+    }
+    println!("{} walkers, {} in vehicles, 40 bots, {crews} bot tank crews, {} vehicles in the world", walkers.len(), drivers.len(), game.world.entities.count::<Vehicle>());
+
+    // Everyone's input, tick `t`.
+    let inputs = |game: &mut Game, t: u32| {
+        for (n, &id) in walkers.iter().enumerate() {
+            let slot = (n % 4) as u8;
+            let fire = if (t as usize + n * 13).is_multiple_of(45) { BUTTON_FIRE } else { 0 };
+            let crouch = if n % 5 == 1 && (t / 120).is_multiple_of(2) { BUTTON_CROUCH } else { 0 };
+            let run = if n % 3 == 0 { BUTTON_RUN } else { 0 };
+            let forward = if (t as usize / 90 + n) % 4 == 3 { 0 } else { 127 };
+            let yaw = ((n as i32 * 700 + t as i32 * (3 + n as i32 % 5)) % 6283) as i16;
+            let pitch = ((t as f32 / 40.0 + n as f32).sin() * 300.0) as i16;
+            let strafe = ((t as f32 / 70.0 + n as f32).sin() * 127.0) as i8;
+            game.handle(Command::Input(id, t.saturating_sub(2), vec![InputFrame { seq: t, strafe, forward, yaw, buttons: fire | crouch | run, pitch, view: t as u16, slot, collective: 0, hands: None }]));
+        }
+        for (n, &(id, driving)) in drivers.iter().enumerate() {
+            let strafe = if driving { ((t as f32 / 50.0 + n as f32).sin() * 60.0) as i8 } else { 0 };
+            let forward = if driving { if (t / 150 + n as u32) % 5 == 4 { -60 } else { 127 } } else { 0 };
+            let yaw = ((n as i32 * 400 + t as i32 * 4) % 6283) as i16;
+            let fire = if !driving && (t as usize + n * 7).is_multiple_of(50) { BUTTON_FIRE } else { 0 };
+            game.handle(Command::Input(id, t.saturating_sub(2), vec![InputFrame { seq: t, strafe, forward, yaw, buttons: fire, pitch: 50, view: t as u16, slot: 0, collective: 0, hands: None }]));
+        }
+    };
+    // A rocket, grenade or mortar round set off now and then over the ring round the centre.
+    let mut projectile = 0u32;
+    let mut launch = |game: &mut Game, t: u32| {
+        if !t.is_multiple_of(16) {
+            return;
+        }
+        projectile += 1;
+        let n = projectile as usize;
+        let [x, z] = ring(n * 7, 31, 60.0 + (n % 4) as f32 * 30.0);
+        let y = ground(&*game, x, z) + 2.0;
+        let angle = n as f32 * 2.4;
+        let (kind, velocity, ttl) = match n % 3 {
+            0 => (PROJECTILE_ROCKET, [angle.cos() * 60.0, 1.0, angle.sin() * 60.0], 150),
+            1 => (PROJECTILE_GRENADE, [angle.cos() * 9.0, 8.0, angle.sin() * 9.0], 150),
+            _ => (PROJECTILE_MORTAR, [angle.cos() * 12.0, 30.0, angle.sin() * 12.0], 400),
+        };
+        game.world.launch(Flying { kind, owner: walkers[n % walkers.len()], source: 0, position: [x, y, z], velocity, ttl, item: 0, back: 0, flown: 0.0, hits: None });
+    };
+
+    // Two seconds to get going, then the observer joins in the middle of it all and is recorded.
+    let mut t = 0u32;
+    for _ in 0..120 {
+        t += 1;
+        inputs(&mut game, t);
+        launch(&mut game, t);
+        game.step();
+    }
+    let observer = join(&mut game);
+    {
+        let y = ground(&game, centre[0], centre[1]) + sim::STANDING_Y + 0.5;
+        let mut player = game.world.entities.of_mut::<Player>(observer);
+        player.character.position = [centre[0] + 3.0, y, centre[1] + 3.0];
+        player.team = TEAM_BOTS;
+    }
+    let mut watching = inboxes.pop().unwrap();
+    for inbox in &mut inboxes {
+        while inbox.try_recv().is_ok() {}
+    }
+    let mut stream = Vec::new();
+    let mut received: Vec<u32> = Vec::new();
+    let mut held: Vec<(u32, Scene)> = Vec::new();
+    let (mut sizes, mut most) = (Vec::new(), (0usize, 0usize, 0usize, 0usize));
+    let (mut entered, mut left) = (0usize, 0usize);
+    for _ in 0..600 {
+        t += 1;
+        inputs(&mut game, t);
+        launch(&mut game, t);
+        // What the observer has rebuilt, two snapshots late.
+        let ack = received.len().checked_sub(3).map_or(0, |at| received[at]);
+        let yaw = ((t as i32 * 3) % 6283) as i16;
+        game.handle(Command::Input(observer, ack, vec![InputFrame { seq: t, forward: if (t / 120).is_multiple_of(2) { 60 } else { 0 }, yaw, pitch: 0, view: t as u16, ..Default::default() }]));
+        game.step();
+        for inbox in &mut inboxes {
+            while inbox.try_recv().is_ok() {}
+        }
+        while let Ok(out) = watching.try_recv() {
+            let Outgoing::Datagram(bytes) = out else { continue };
+            stream.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+            stream.extend_from_slice(&bytes);
+            sizes.push(bytes.len());
+            let snapshot: Snapshot = decode(&bytes).expect("a snapshot decodes");
+            let base = if snapshot.baseline == 0 { Vec::new() } else { held.iter().find(|(tick, _)| *tick == snapshot.baseline).expect("the baseline acknowledged").1.clone() };
+            let scene = wire::apply(&base, &snapshot.updates, &snapshot.removed);
+            if let Some((_, before)) = held.last() {
+                entered += scene.iter().filter(|(id, _)| before.binary_search_by_key(id, |(held, _)| *held).is_err()).count();
+                left += before.iter().filter(|(id, _)| scene.binary_search_by_key(id, |(held, _)| *held).is_err()).count();
+            }
+            let count = |which: fn(&Replicated) -> bool| scene.iter().filter(|(_, e)| which(e)).count();
+            let soldiers = count(|e| e.kind.as_ref().is_some_and(|k| k.kind == KIND_SOLDIER) && e.orientation.is_none());
+            let vehicles = count(|e| e.orientation.is_some());
+            let projectiles = count(|e| e.projectile.is_some());
+            most = (most.0.max(soldiers), most.1.max(vehicles), most.2.max(projectiles), most.3.max(scene.len()));
+            if sizes.len() % 60 == 1 {
+                println!("snapshot {} (tick {}, baseline {}): {} bytes, {} updates, {} removed; holds {} soldiers, {vehicles} vehicles, {projectiles} projectiles, {} in all", sizes.len(), snapshot.tick, snapshot.baseline, bytes.len(), snapshot.updates.len(), snapshot.removed.len(), soldiers, scene.len());
+            }
+            held.push((snapshot.tick, scene));
+            if held.len() > 64 {
+                held.remove(0);
+            }
+            received.push(snapshot.tick);
+        }
+    }
+    std::fs::File::create(&out).and_then(|mut file| file.write_all(&stream)).expect("the stream is written");
+    let full = sizes.iter().filter(|&&size| size >= MAX_PACKET - 40).count();
+    println!(
+        "{} datagrams, {} bytes: average {} bytes, largest {}, {full} within 40 bytes of MAX_PACKET; at most {} soldiers, {} vehicles, {} projectiles, {} entities held; {entered} entered and {left} left between snapshots; written to {out}",
+        sizes.len(),
+        stream.len(),
+        sizes.iter().sum::<usize>() / sizes.len().max(1),
+        sizes.iter().max().unwrap_or(&0),
+        most.0,
+        most.1,
+        most.2,
+        most.3
+    );
+}

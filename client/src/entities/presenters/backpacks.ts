@@ -1,7 +1,7 @@
 import type { LyingBackpacks } from '@/render/backpack'
 import { KIND_BACKPACK } from '@/net/codec'
 import type { Presenter, Frame } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
 /** The backpack lying on the ground (BACKPACK.md). Worn, it is drawn on its carrier's back by `Soldiers`. */

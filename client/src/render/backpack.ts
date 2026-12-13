@@ -1,52 +1,30 @@
-import { Group, Mesh, boxGeometry, cylinderGeometry, ringGeometry, Material, type Geometry } from '@ragnarok/engine'
-import { litMaterial } from './lit'
+import { Group, Mesh, ringGeometry, Material, type Node } from '@ragnarok/engine'
+import { ModelFile } from './models'
+import { lyingOf, type Lying } from './looks'
+import { KIND_BACKPACK } from '@/net/codec'
 
 /** The Intinor Compact Backpack (BACKPACK.md): a dark grey pack with an orange stripe and six modem antennas on top. */
 
-const SHELL = 0x2b2f36
+/** The pack's stripe, which the ring under it lying about wears too. */
 const STRIPE = 0xff8c00
-const ANTENNA = 0x111316
-
-let parts: { body: Geometry; stripe: Geometry; antenna: Geometry; shell: Material; trim: Material; tip: Material } | null = null
 
 /**
- * The pack, 0.36 m wide, 0.46 m tall and 0.18 m deep, its straps' side towards -Z (worn, against the
- * back of a soldier facing -Z), with its bottom at the origin.
+ * `backpack.glb` (built by `tools/vehicles/build_prizes.py`): the pack as worn, 0.36 m wide, 0.46 m tall
+ * and 0.18 m deep, its straps' side towards -Z (against the back of a soldier facing -Z), with its bottom
+ * at the origin.
  */
-export function buildBackpack(): Group {
-  parts ??= {
-    body: boxGeometry(0.36, 0.46, 0.18),
-    stripe: boxGeometry(0.37, 0.05, 0.19),
-    antenna: cylinderGeometry(0.012, 0.012, 0.14, 6),
-    shell: litMaterial({ color: SHELL }),
-    trim: litMaterial({ color: STRIPE }),
-    tip: litMaterial({ color: ANTENNA }),
-  }
-  const group = new Group()
-  const body = new Mesh(parts.body, parts.shell)
-  body.position.y = 0.23
-  group.add(body)
-  const stripe = new Mesh(parts.stripe, parts.trim)
-  stripe.position.y = 0.3
-  group.add(stripe)
-  // Six 5G modems, an antenna each, in two rows of three.
-  for (let i = 0; i < 6; i++) {
-    const antenna = new Mesh(parts.antenna, parts.tip)
-    antenna.position.set(-0.12 + (i % 3) * 0.12, 0.53, i < 3 ? -0.04 : 0.04)
-    group.add(antenna)
-  }
-  return group
-}
+export const BACKPACK_MODEL = new ModelFile('backpack')
 
-/** Bob and spin of the backpack lying about, so it catches the eye. */
+export const buildBackpack = (): Node => BACKPACK_MODEL.clone()
+
+/** Bob and spin of the backpack lying about, so it catches the eye, metres and radians a second. */
 const BOB = 0.08
 const SPIN = 1.2
-/** Drawn larger than worn: it is the prize. */
-const SCALE = 1.6
 
 /**
- * The backpack lying on the ground, with a pulsing ring under it; or, given another `build`, ring
- * colour and scale, any prize that lies about the same way (a delivery's parcel, `render/parcel.ts`).
+ * The backpack lying on the ground, raised and larger than worn as its kind's `Lying` says, with a pulsing
+ * ring under it; or, given another `build`, ring colour and `Lying`, any prize that lies about the same way
+ * (a delivery's parcel, `render/parcel.ts`).
  */
 export class LyingBackpacks {
   readonly root = new Group()
@@ -54,7 +32,7 @@ export class LyingBackpacks {
   private readonly ring = ringGeometry(0.55, 0.75, 28)
   private readonly ringMaterial: Material
 
-  constructor(private readonly build: () => Group = buildBackpack, ring = STRIPE, private readonly scale = SCALE) {
+  constructor(private readonly build: () => Node = buildBackpack, ring = STRIPE, private readonly lying: Lying = lyingOf(KIND_BACKPACK)) {
     this.ringMaterial = new Material({ color: ring, lit: false, blend: 'alpha', opacity: 0.6, side: 'double' })
   }
 
@@ -67,7 +45,7 @@ export class LyingBackpacks {
       if (!p) {
         const group = new Group()
         const model = this.build()
-        model.scale.setScalar(this.scale)
+        model.scale.setScalar(this.lying.scale)
         group.add(model)
         const ring = new Mesh(this.ring, this.ringMaterial)
         ring.rotation.x = -Math.PI / 2
@@ -76,7 +54,7 @@ export class LyingBackpacks {
         p = { group, ring }
         this.placed.set(id, p)
       }
-      p.group.position.set(x, y + 0.15 + Math.sin(seconds * 2) * BOB, z)
+      p.group.position.set(x, y + this.lying.lift + Math.sin(seconds * 2) * BOB, z)
       p.group.rotation.y = seconds * SPIN
       p.ring.position.set(x, y + 0.04, z)
       p.ring.scale.setScalar(1 + 0.15 * Math.sin(seconds * 4))

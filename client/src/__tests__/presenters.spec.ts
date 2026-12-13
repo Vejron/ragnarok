@@ -6,7 +6,7 @@ import { Ghosts } from '@/entities/presenters/ghosts'
 import { GHOST_BLOCK_ENEMY, GHOST_FORM_TICKS, STANCE_FORM, STANCE_GHOST, STANCE_SWIM, TICK_MS } from '@/sim/consts'
 import { Projectiles, type ProjectileWorld } from '@/entities/presenters/projectiles'
 import { PROJECTILE_SMOKE } from '@/net/codec'
-import { EntityStore } from '@/entities/store'
+import { SceneFeed } from './snapshots'
 import type { Components } from '@/net/components.generated'
 import { FLAG_GROUNDED, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, LIMB_ARM_R, PART_HEAD, PART_TORSO } from '@/net/codec'
 
@@ -40,13 +40,13 @@ function projectileWorld() {
 
 describe('the projectile presenter', () => {
   it('hears a new one leave once, hears it in flight each frame, and lets its sound go when it ends', () => {
-    const store = new EntityStore()
+    const store = new SceneFeed()
     const presenters = new Presenters<Frame>()
     const { heard, world } = projectileWorld()
     presenters.add(new Projectiles(world))
-    store.push(10, new Map([[9, rocket(0)]]), true)
-    store.push(12, new Map([[9, rocket(2)]]), true)
-    store.push(14, new Map(), true)
+    store.push(10, new Map([[9, rocket(0)]]))
+    store.push(12, new Map([[9, rocket(2)]]))
+    store.push(14, new Map())
     for (const tick of [10, 11, 12, 15]) presenters.run(store.sampleAll(tick), frame(tick))
     // Kind 1 is a grenade: thrown, then heard (or not) in flight, then gone.
     expect(heard.filter((h) => h.startsWith('launch'))).toEqual(['launch grenade'])
@@ -55,26 +55,26 @@ describe('the projectile presenter', () => {
   })
 
   it('keeps a smoke canister\'s cloud stocked each frame it is listed, and leaves it to thin once it is gone', () => {
-    const store = new EntityStore()
+    const store = new SceneFeed()
     const presenters = new Presenters<Frame>()
     const { log, world } = projectileWorld()
     presenters.add(new Projectiles(world))
     const canister: Components = { projectile: { kind: PROJECTILE_SMOKE }, place: { x: 100, y: 0, z: 0 }, velocity: { vx: 0, vy: 0, vz: 0 } }
-    store.push(10, new Map([[9, canister]]), true)
-    store.push(12, new Map([[9, canister]]), true)
-    store.push(14, new Map(), true)
+    store.push(10, new Map([[9, canister]]))
+    store.push(12, new Map([[9, canister]]))
+    store.push(14, new Map())
     for (const tick of [11, 12, 14]) presenters.run(store.sampleAll(tick), frame(tick))
     expect(log.filter((line) => line.includes('smoke'))).toEqual(['smoke 9', 'smoke 9', 'end smoke 9'])
   })
 
   it('draws a shell in flight, marks it on the map once, and ends it where the picture reaches its end', () => {
-    const store = new EntityStore()
+    const store = new SceneFeed()
     const presenters = new Presenters<Frame>()
     const { log, world } = projectileWorld()
     presenters.add(new Projectiles(world))
-    store.push(10, new Map([[9, rocket(0)]]), true)
-    store.push(12, new Map([[9, rocket(2)]]), true)
-    store.push(14, new Map(), true)
+    store.push(10, new Map([[9, rocket(0)]]))
+    store.push(12, new Map([[9, rocket(2)]]))
+    store.push(14, new Map())
     for (const tick of [11, 12, 13.9, 14]) presenters.run(store.sampleAll(tick), frame(tick))
     expect(log).toEqual([
       'fired 0 1', 'place 9 1', 'trail 9',
@@ -87,16 +87,16 @@ describe('the projectile presenter', () => {
 
 describe('the item presenter', () => {
   it('draws what lies about this frame, and lists it for the prompt', () => {
-    const store = new EntityStore()
+    const store = new SceneFeed()
     const presenters = new Presenters<Frame>()
     const drawn: number[][] = []
     const models = { set: (items: { id: number }[]) => drawn.push(items.map((i) => i.id)), update: () => {} }
     const lying = presenters.add(new Pickups(models as never))
-    store.push(10, new Map([[4, item(1)], [5, item(2)], [6, rocket(0)]]), true)
+    store.push(10, new Map([[4, item(1)], [5, item(2)], [6, rocket(0)]]))
     presenters.run(store.sampleAll(10), frame(10))
     expect(lying.lying).toEqual([{ id: 4, item: 3, x: 1, y: 0.5, z: 0 }, { id: 5, item: 3, x: 2, y: 0.5, z: 0 }])
     // Picked up: gone once the picture gets to the snapshot without it.
-    store.push(12, new Map([[5, item(2)]]), true)
+    store.push(12, new Map([[5, item(2)]]))
     presenters.run(store.sampleAll(12), frame(12))
     expect(drawn).toEqual([[4, 5], [5]])
   })
@@ -112,11 +112,11 @@ describe('the soldiers presenter', () => {
     const shadows: number[][] = []
     const presenters = new Presenters<Frame>()
     const soldiers = presenters.add(new Soldiers({ apes: { draw: () => null } as never, avatars: avatars as never, blobFoot: (x, y, z) => shadows.push([x, y, z]), rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
-    const store = new EntityStore()
+    const store = new SceneFeed()
     // Flags: grounded | crouching | holding item 2; lying down. And a dead one, and the local player.
     const crouched: Components = { kind: { kind: 0 }, place: { x: 100, y: 90, z: 0 }, heading: { yaw: 500 }, flags: { flags: 1 | 4, stance: 1, held: 2 }, motion: { vy: 0, knock_x: 900, knock_z: 0 } }
     const dead: Components = { ...crouched, place: { x: 300, y: 90, z: 0 }, flags: { flags: 2, stance: 0, held: 0 } }
-    store.push(10, new Map([[3, crouched], [4, dead], [5, crouched], [6, { ...crouched, kind: { kind: 5 } }]]), true)
+    store.push(10, new Map([[3, crouched], [4, dead], [5, crouched], [6, { ...crouched, kind: { kind: 5 } }]]))
     presenters.run(store.sampleAll(10), { ...frame(10), localId: 5 })
     expect(soldiers.inView).toEqual([3, 4])
     expect(soldiers.nearby).toEqual([{ id: 3, x: 1, y: 0.9, z: 0 }, { id: 4, x: 3, y: 0.9, z: 0 }])
@@ -133,10 +133,10 @@ describe('the soldiers presenter', () => {
     const ape = { dead: false, held: 0, update: (...args: unknown[]) => told.push(args) }
     const presenters = new Presenters<Frame>()
     presenters.add(new Soldiers({ apes: { draw: () => ape } as never, avatars: { draw: (id: number) => soldiers.push(id) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
-    const store = new EntityStore()
+    const store = new SceneFeed()
     // On its hands, the left one on something; grounded, a rifle in its slot.
     const onHands: Components = { kind: { kind: 61 }, place: { x: 100, y: 65, z: 0 }, heading: { yaw: 500 }, look: { pitch: 100 }, flags: { flags: 1, stance: 0, held: 2 }, reach: { lx: -30, ly: -55, lz: -45, rx: 30, ry: 20, rz: -40, flags: 1 } }
-    store.push(10, new Map([[3, onHands]]), true)
+    store.push(10, new Map([[3, onHands]]))
     presenters.run(store.sampleAll(10), frame(10))
     expect(soldiers).toEqual([])
     expect(ape).toMatchObject({ dead: false, held: 2 })
@@ -150,8 +150,8 @@ describe('a driver of the traffic', () => {
     const presenters = new Presenters<Frame>()
     const soldiers = presenters.add(new Soldiers({ apes: { draw: () => null } as never, avatars: { draw: () => ({ update() {}, takeSteps: () => [], reloadOn() {}, takeHandling: () => [] }) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
     const person = (kind: number): Components => ({ kind: { kind }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0, held: 0 } })
-    const store = new EntityStore()
-    store.push(10, new Map([[3, person(KIND_CIVILIAN)], [4, person(0)]]), true)
+    const store = new SceneFeed()
+    store.push(10, new Map([[3, person(KIND_CIVILIAN)], [4, person(0)]]))
     presenters.run(store.sampleAll(10), frame(10))
     expect([...soldiers.civilians]).toEqual([3])
   })
@@ -166,8 +166,8 @@ describe('a driver of the traffic', () => {
     const presenters = new Presenters<Frame>()
     const soldiers = presenters.add(new Soldiers({ apes: { draw: () => null } as never, avatars: { draw: (id: number) => (drawn.push(id), avatar(id)) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
     const person = (kind: number): Components => ({ kind: { kind }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0, held: 0 } })
-    const store = new EntityStore()
-    store.push(10, new Map([[3, person(KIND_OFFICER)], [4, person(KIND_MEDIC)], [5, person(0)]]), true)
+    const store = new SceneFeed()
+    store.push(10, new Map([[3, person(KIND_OFFICER)], [4, person(KIND_MEDIC)], [5, person(0)]]))
     presenters.run(store.sampleAll(10), frame(10))
     expect(drawn).toEqual([3, 4, 5])
     expect([...soldiers.civilians]).toEqual([3, 4])
@@ -189,7 +189,7 @@ describe('a soldier in an ape’s hands', () => {
     const presenters = new Presenters<Frame>()
     presenters.add(new Soldiers({ apes: apes as never, avatars: { draw: avatar } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
     const person = (kind: number, more: Components = {}): Components => ({ kind: { kind }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0, held: 0 }, ...more })
-    const store = new EntityStore()
+    const store = new SceneFeed()
     // The left hand has their right arm and the right their head; they hang from the left. Soldier 4 is in nobody's hands,
     // and soldier 5 in those of an ape that is not drawn.
     store.push(10, new Map([
@@ -197,15 +197,16 @@ describe('a soldier in an ape’s hands', () => {
       [4, person(0)],
       [5, person(0, { gripped: { ape: 9, left: GRIP_NONE, right: PART_TORSO, anchor: 1 } })],
       [1, person(KIND_APE)],
-    ]), true)
+    ]))
     presenters.run(store.sampleAll(10), frame(10))
-    expect(log).toEqual(['pose 3', 'pose 4', 'pose 5', 'ape', `pull 3 part ${LIMB_ARM_R} to -1 reaching`, `pull 3 part ${PART_HEAD} to 2 stretched`])
+    // Everyone is drawn in the order of their ids, the ape first here.
+    expect(log).toEqual(['ape', 'pose 3', 'pose 4', 'pose 5', `pull 3 part ${LIMB_ARM_R} to -1 reaching`, `pull 3 part ${PART_HEAD} to 2 stretched`])
     expect([3, 4, 5].map((id) => avatars.get(id)!.limp)).toEqual([true, false, true])
     // Let go of, they are their own again.
-    store.push(11, new Map([[3, person(0)], [1, person(KIND_APE)]]), true)
+    store.push(11, new Map([[3, person(0)], [1, person(KIND_APE)]]))
     log.length = 0
     presenters.run(store.sampleAll(11), frame(11))
-    expect(log).toEqual(['pose 3', 'ape'])
+    expect(log).toEqual(['ape', 'pose 3'])
     expect(avatars.get(3)!.limp).toBe(false)
   })
 })
@@ -219,9 +220,9 @@ describe('a swimmer in a current', () => {
     presenters.add(new Soldiers({ apes: { draw: () => null } as never, avatars: avatars as never, blobFoot: () => {}, rewave: () => 0, current: () => [2, 0.5], wade: (id, _x, _y, _z, speed) => wakes.set(id, speed), skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
     // The same move east, once swimming in the river and once walking on its bank.
     const at = (x: number, stance: number): Components => ({ kind: { kind: 0 }, place: { x, y: 0, z: 0 }, heading: { yaw: 0 }, flags: { flags: 0, stance, held: 0 }, motion: { vy: 0, knock_x: 0, knock_z: 0 } })
-    const store = new EntityStore()
-    store.push(10, new Map([[3, at(0, STANCE_SWIM)], [4, at(0, 0)]]), true)
-    store.push(16, new Map([[3, at(50, STANCE_SWIM)], [4, at(50, 0)]]), true)
+    const store = new SceneFeed()
+    store.push(10, new Map([[3, at(0, STANCE_SWIM)], [4, at(0, 0)]]))
+    store.push(16, new Map([[3, at(50, STANCE_SWIM)], [4, at(50, 0)]]))
     presenters.run(store.sampleAll(13), frame(13))
     const [walkX, walkZ] = poses.get(4)!.slice(2, 4) as number[]
     const [swimX, swimZ] = poses.get(3)!.slice(2, 4) as number[]
@@ -246,8 +247,8 @@ describe('the ghosts presenter', () => {
       ownBlock: () => GHOST_BLOCK_ENEMY,
     }))
     const ghost = (x: number, stance: number): Components => ({ kind: { kind: 0 }, place: { x: x * 100, y: 300, z: 0 }, heading: { yaw: 0 }, flags: { flags: 2, stance, held: 0 }, motion: { vy: 0, knock_x: 0, knock_z: 0 } })
-    const store = new EntityStore()
-    store.push(10, new Map([[3, ghost(1, STANCE_GHOST)], [4, ghost(2, STANCE_FORM)], [5, ghost(3, STANCE_GHOST)]]), true)
+    const store = new SceneFeed()
+    store.push(10, new Map([[3, ghost(1, STANCE_GHOST)], [4, ghost(2, STANCE_FORM)], [5, ghost(3, STANCE_GHOST)]]))
     presenters.run(store.sampleAll(10), { ...frame(10), localId: 5, now: 1000 })
     expect(soldiers.inView).toEqual([])
     presenters.run(store.sampleAll(10), { ...frame(10), localId: 5, now: 1000 + (GHOST_FORM_TICKS * TICK_MS) / 2 })

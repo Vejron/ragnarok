@@ -301,7 +301,7 @@ something. Others draw its arms to them. Its own client resumes its prediction f
   An ape seen before it has come is not drawn.
 - **Each ape is a clone of it** (`Ape`), posed by the engine's `Animator` in the same four clips (`sit` in a seat)
   by the same rule as on the Quest, except that standing is the server's `FLAG_GROUNDED`.
-- **The arms** are bent to `reach` as the Quest bends them: `bend` (`render/titan.ts`, the port of
+- **The arms** are bent to `reach` as the Quest bends them: `bend` (`render/bend.ts`, the port of
   the shared one) with the same elbow (`APE_ELBOW`), then the upper arm and the forearm each
   turned the least way (`turnWorld`). The palms are on the hands to within a centimetre.
 - **What it holds** is the soldier's weapon cut from the soldier's model as one rigid piece

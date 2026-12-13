@@ -8,6 +8,7 @@ import { colorFor } from '@/profile'
 import { LIMB_ARM_L } from '@/net/codec'
 import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, fillsHands, itemDef } from '@/sim/items'
 import { TICK_RATE } from '@/sim/consts'
+import { PERSON, pickPerson } from '@/render/looks'
 
 const file = resolve(process.cwd(), 'public/models/player.glb')
 
@@ -596,12 +597,7 @@ describe('Character coming alive', () => {
 })
 
 describe('Character’s looks', () => {
-  const BODIES = {
-    soldier: ['body_soldier_man', 'body_soldier_woman'],
-    officer: ['body_officer_man', 'body_officer_woman'],
-    medic: ['body_medic_man', 'body_medic_woman'],
-    civilian: ['body_civilian_tee', 'body_civilian_jacket', 'body_civilian_shirt', 'body_civilian_blouse', 'body_civilian_sport', 'body_civilian_jeans'],
-  }
+  const BODIES = PERSON.people
   const ALL = Object.values(BODIES).flat()
   /** The model a character draws, which it keeps to itself. */
   const rootOf = (who: Character) => (who as unknown as { object: import('@ragnarok/engine').Node }).object
@@ -609,6 +605,10 @@ describe('Character’s looks', () => {
   const shown = (who: Character) => ALL.filter((name) => rootOf(who).getObjectByName(name)?.visible === true)
   /** The colour of its own material `name` (`outfit`, `gear` or `skin`), whether the body it wears has it or not. */
   const tint = (who: Character, name: 'outfit' | 'gear' | 'skin') => (who as unknown as Record<string, { color: { getHex(): number } }>)[name === 'gear' ? 'kit' : name]!.color.getHex()
+
+  it('picks a person’s body, top and tone by their id as the Quest does', () => {
+    for (const [id, salt, n, picked] of PERSON.pickChecks) expect(pickPerson(id!, salt!, n!), `${id} ${salt} ${n}`).toBe(picked)
+  })
 
   it('has every body, and the joints the game moves by name', async () => {
     const c = await crowd()

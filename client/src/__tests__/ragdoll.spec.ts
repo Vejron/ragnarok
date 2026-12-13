@@ -8,6 +8,7 @@ import { STANDING_Y } from '@/sim/consts'
 import { LIMB_ARM_L } from '@/net/codec'
 import { flatMotor } from './worlds'
 import type { Vec3 } from '@/sim/motor'
+import { RAGDOLLS, deathThrow } from '@/render/looks'
 
 const file = resolve(process.cwd(), 'public/models/player.glb')
 
@@ -145,6 +146,16 @@ describe('Ragdolls', () => {
     const crowdOf = [30, 5, 10, 50].map((x, i) => soldier(i + 1, body(), true, false, x))
     ragdolls.update(crowdOf, [0, 0, 0], 1 / 60)
     expect([...live].sort()).toEqual([2, 3])
+  })
+})
+
+describe('A killing blow', () => {
+  it('throws the body as the Quest throws it', () => {
+    for (const [style, [x, z], power, body, head] of RAGDOLLS.throwChecks as [number, [number, number], number, Vec3, Vec3][]) {
+      const thrown = deathThrow(style, x, z, power) ?? { body: [0, 0, 0], head: [0, 0, 0] }
+      thrown.body.forEach((v, k) => expect(v, `${style} body`).toBeCloseTo(body[k]!, 5))
+      thrown.head.forEach((v, k) => expect(v, `${style} head`).toBeCloseTo(head[k]!, 5))
+    }
   })
 })
 

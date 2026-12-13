@@ -1,81 +1,24 @@
 //! The client's handle on `sim`: the server's physics, built a tile at a time from the same files the
 //! client streams, with snapshot vehicles as solids and the cubes players placed (`setConstructChunk`),
-//! stepping the local soldier exactly as the server steps it; and how a building is cut into cells,
-//! which the client draws (`carve_*`). Everything crosses the boundary as numbers and byte slices;
-//! `client/src/sim/motor.ts` and `client/src/sim/carve.ts` wrap it in the client's own types.
+//! predicting the local soldier and the vehicle they drive exactly as the server steps them
+//! (`predict.rs`); everyone else, from each snapshot datagram to what is drawn at the render tick
+//! (`others.rs`); a vehicle's gun's rounds in flight (`mounted.rs`); a Titan as it is drawn and its
+//! fists under mouse and keyboard (`titan.rs`); and how a building is cut into cells, which the client
+//! draws (`carve_*`).
+//! Everything crosses the boundary as numbers, byte slices and a few plain structs;
+//! `client/src/sim/motor.ts`, `predict.ts`, `driver.ts`, `carve.ts`, `entities/others.ts`,
+//! `render/rounds.ts` and `render/titan.ts` wrap it in the client's own types.
+
+pub mod client;
+pub mod mounted;
+pub mod others;
+pub mod predict;
+pub mod titan;
 
 use shared::protocol::InputFrame;
 use shared::world::{Manifest, ObjId, Tile};
-use sim::{CarCondition, CarControls, CarMotion, Character, Obj, Physics, RAGDOLL_PARTS, RAGDOLL_POSE_FLOATS, Ragdolls};
+use sim::{CarCondition, CarControls, CarMotion, Obj, Physics, RAGDOLL_PARTS, RAGDOLL_POSE_FLOATS, Ragdolls};
 use wasm_bindgen::prelude::*;
-
-/// How a character travels in a `Float64Array`: every `f32` and every id fits exactly.
-pub const CHARACTER_LEN: usize = 19;
-const X: usize = 0;
-const Y: usize = 1;
-const Z: usize = 2;
-const YAW: usize = 3;
-const VY: usize = 4;
-const GROUNDED: usize = 5;
-const KNOCK_X: usize = 6;
-const KNOCK_Z: usize = 7;
-const RIDE: usize = 8;
-const PRONE: usize = 9;
-const CHUTE: usize = 10;
-const SPENT: usize = 11;
-const WINDED: usize = 12;
-const LOST: usize = 13;
-const DOWN: usize = 14;
-const SKIS: usize = 15;
-const SKI_STRAIN: usize = 16;
-const SWIMMING: usize = 17;
-const GHOST: usize = 18;
-
-fn read(state: &[f64]) -> Character {
-    Character {
-        position: [state[X] as f32, state[Y] as f32, state[Z] as f32],
-        yaw: state[YAW] as f32,
-        vy: state[VY] as f32,
-        grounded: state[GROUNDED] != 0.0,
-        knock: [state[KNOCK_X] as f32, state[KNOCK_Z] as f32],
-        ride: state[RIDE] as u32,
-        prone: state[PRONE] != 0.0,
-        chute: state[CHUTE] != 0.0,
-        spent: state[SPENT] as u16,
-        winded: state[WINDED] != 0.0,
-        lost: state[LOST] as u8,
-        down: state[DOWN] as u8,
-        skis: state[SKIS] != 0.0,
-        ski_strain: state[SKI_STRAIN] as u8,
-        swimming: state[SWIMMING] != 0.0,
-        ghost: state[GHOST] != 0.0,
-        // Only a player in a headset is ever an ape (APE.md), and the browser predicts none.
-        ape: None,
-    }
-}
-
-fn write(character: &Character, state: &mut [f64]) {
-    let flag = |b: bool| if b { 1.0 } else { 0.0 };
-    state[X] = character.position[0].into();
-    state[Y] = character.position[1].into();
-    state[Z] = character.position[2].into();
-    state[YAW] = character.yaw.into();
-    state[VY] = character.vy.into();
-    state[GROUNDED] = flag(character.grounded);
-    state[KNOCK_X] = character.knock[0].into();
-    state[KNOCK_Z] = character.knock[1].into();
-    state[RIDE] = character.ride.into();
-    state[PRONE] = flag(character.prone);
-    state[CHUTE] = flag(character.chute);
-    state[SPENT] = character.spent.into();
-    state[WINDED] = flag(character.winded);
-    state[LOST] = character.lost.into();
-    state[DOWN] = character.down.into();
-    state[SKIS] = flag(character.skis);
-    state[SKI_STRAIN] = character.ski_strain.into();
-    state[SWIMMING] = flag(character.swimming);
-    state[GHOST] = flag(character.ghost);
-}
 
 /// How car controls travel in a `Float32Array`: `[throttle, steer, handbrake, lift, powered, aimed,
 /// aim yaw, aim pitch, boost, hop, bombsight]`, flags as 0 or 1.
@@ -122,12 +65,23 @@ fn error(context: &str, cause: impl std::fmt::Display) -> JsError {
 pub struct ClientSim {
     physics: Physics,
     manifest: Manifest,
-    /// The kind of each vehicle simulated here (the player's own, predicted), by id.
+    /// The kind of each vehicle `startCar` started here, by id, for the physics specs. The vehicle the player drives is the driver's, not one of these.
     cars: std::collections::BTreeMap<u32, u8>,
     /// Soldiers knocked down, tumbling as ragdolls among this world's scenery (KNOCKDOWN.md).
     ragdolls: Ragdolls,
     /// The chains of the disc golf baskets near the player, swinging for show (DISC-GOLF.md).
     chains: sim::chains::Chains,
+    /// The local soldier, predicted (`predict.rs`).
+    predictor: client_core::predict::Predictor,
+    /// The vehicle the local player drives, predicted (`predict.rs`).
+    driver: client_core::drive::Driver,
+    /// The vehicles of the newest snapshot offered to be simulated beside the driven one at its next
+    /// reconcile, and a Titan's feet and fists as that snapshot has them.
+    candidates: Vec<client_core::drive::Neighbour>,
+    feet: Option<client_core::drive::Feet>,
+    fists: Option<[[f32; 3]; 2]>,
+    /// How many times the driver had given up on its unconfirmed holes when the browser was last told.
+    forgotten: u32,
 }
 
 #[wasm_bindgen]
@@ -136,7 +90,19 @@ impl ClientSim {
     #[wasm_bindgen(constructor)]
     pub fn new(manifest: &[u8]) -> Result<ClientSim, JsError> {
         let manifest = Manifest::decode(manifest).map_err(|e| error("decoding the manifest", e))?;
-        Ok(ClientSim { physics: Physics::streamed(&manifest), manifest, cars: Default::default(), ragdolls: Ragdolls::new(), chains: sim::chains::Chains::new() })
+        Ok(ClientSim {
+            physics: Physics::streamed(&manifest),
+            manifest,
+            cars: Default::default(),
+            ragdolls: Ragdolls::new(),
+            chains: sim::chains::Chains::new(),
+            predictor: client_core::predict::Predictor::new(sim::Character::default()),
+            driver: client_core::drive::Driver::default(),
+            candidates: Vec::new(),
+            feet: None,
+            fists: None,
+            forgotten: 0,
+        })
     }
 
     /// Adds tile `(col, row)` from its file's bytes, replacing it if it is already there. Its buildings
@@ -258,25 +224,9 @@ impl ClientSim {
         self.physics.obstacle_ids()
     }
 
-    /// One tick of the soldier in `state` (`CHARACTER_LEN` numbers, rewritten in place) under the
-    /// input frame's fields, as the server steps it (`Physics::step_character`). A soldier standing on
-    /// vehicle `ride` takes that vehicle's velocity as last placed. Its `ride` stays while it stays on
-    /// the ground: which vehicle is under it is the next snapshot's to say.
-    #[allow(clippy::too_many_arguments)]
-    #[wasm_bindgen(js_name = stepCharacter)]
-    pub fn step_character(&self, state: &mut [f64], seq: u32, strafe: i8, forward: i8, yaw: i16, buttons: u32, pitch: i16, view: u16, slot: u8, dt: f32, speed_scale: f32, armed: bool) {
-        let mut character = read(state);
-        let input = InputFrame { seq, strafe, forward, yaw, buttons, pitch, view, slot, collective: 0, hands: None };
-        let velocity = if character.ride == 0 { None } else { self.physics.obstacle_velocity(character.ride) };
-        self.physics.step_character(&mut character, &input, dt, speed_scale, armed, velocity);
-        if !character.grounded {
-            character.ride = 0;
-        }
-        write(&character, state);
-    }
-
-    /// Starts simulating vehicle `id` of `kind` here, as a body of its own in place of its stand-in:
-    /// the player drives it, and predicts it.
+    /// Starts simulating vehicle `id` of `kind` here, as a body of its own in place of its stand-in,
+    /// driven by `driveCar`: for the physics' own tests and benches.
+    /// The vehicle the player drives is the driver's (`predict.rs`).
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = startCar)]
     pub fn start_car(&mut self, id: u32, kind: u8, x: f32, y: f32, z: f32, yaw: f32) {
@@ -286,57 +236,17 @@ impl ClientSim {
         self.cars.insert(id, kind);
     }
 
-    /// Stops simulating vehicle `id`. With no vehicle predicted here any more, its neighbours go too:
-    /// nothing would step them, and the next snapshot makes them solids again.
+    /// Stops simulating vehicle `id`, one `startCar` started.
     #[wasm_bindgen(js_name = stopCar)]
     pub fn stop_car(&mut self, id: u32) {
         if self.cars.remove(&id).is_some() {
             self.physics.remove_car(id);
         }
-        if self.cars.is_empty() {
-            for neighbour in self.physics.neighbour_ids() {
-                self.physics.remove_neighbour(neighbour);
-            }
-        }
     }
 
-    /// Simulates vehicle `id` of `kind` beside the player's own, from where a snapshot shows it, in
-    /// place of its stand-in (`Physics::set_neighbour`): the predicted vehicle then shoves it as the
-    /// server's does. It moves at `(vx, vz)` m/s over the ground with its front wheels at `steer` of
-    /// their lock (+ is right). With someone `driven` it is held to that steering and to `throttle`
-    /// (-1..=1, as its `steer` component says), and with nobody it holds its handbrake, as on the
-    /// server. `hp`, `damage` and `turret` are the wear the snapshot shows, and `dry` that its `fuel` is
-    /// out. Whether it was done:
-    /// not for a kind that cannot be (an aircraft, a boat, a towed gun), which stays a stand-in.
-    #[allow(clippy::too_many_arguments)]
-    #[wasm_bindgen(js_name = setNeighbour)]
-    pub fn set_neighbour(&mut self, id: u32, kind: u8, x: f32, y: f32, z: f32, qx: f32, qy: f32, qz: f32, qw: f32, vx: f32, vz: f32, steer: f32, throttle: f32, driven: bool, hp: u8, damage: &[u8], dry: bool, turret: bool) -> bool {
-        if self.cars.contains_key(&id) {
-            return false;
-        }
-        let controls = if driven { CarControls { throttle, steer, powered: true, ..CarControls::IDLE } } else { CarControls { handbrake: true, ..CarControls::IDLE } };
-        let mut wear = [0; shared::protocol::DAMAGE_SLOTS];
-        for (slot, &value) in wear.iter_mut().zip(damage) {
-            *slot = value;
-        }
-        self.physics.set_neighbour(id, kind, [x, y, z], [qx, qy, qz, qw], [vx, 0.0, vz], steer, controls, condition(kind, hp, wear, dry), turret)
-    }
-
-    /// Stops simulating vehicle `id` beside the player's own.
-    #[wasm_bindgen(js_name = removeNeighbour)]
-    pub fn remove_neighbour(&mut self, id: u32) {
-        self.physics.remove_neighbour(id);
-    }
-
-    /// The vehicles simulated beside the player's own, in id order.
-    #[wasm_bindgen(js_name = neighbourIds)]
-    pub fn neighbour_ids(&self) -> Vec<u32> {
-        self.physics.neighbour_ids()
-    }
-
-    /// Puts vehicle `id` in the state a snapshot reports: pose, motion (its `drive` component), its tank
-    /// (NaN to leave it), the wear its health and damage mean, turret included, and whether its fuel is
-    /// out (`dry`).
+    /// Puts vehicle `id`, one `startCar` started, in the state a snapshot reports: pose, motion (its
+    /// `drive` component), its tank (NaN to leave it), the wear its health and damage mean, turret
+    /// included, and whether its fuel is out (`dry`). For the physics' own tests.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = setCarState)]
     pub fn set_car_state(&mut self, id: u32, x: f32, y: f32, z: f32, qx: f32, qy: f32, qz: f32, qw: f32, vx: f32, vy: f32, vz: f32, wx: f32, wy: f32, wz: f32, steer: f32, spin: f32, tank: f32, hp: u8, damage: &[u8], dry: bool, turret: bool) {
@@ -351,15 +261,6 @@ impl ClientSim {
         self.physics.set_turret(id, turret);
     }
 
-    /// Puts vehicle `id`'s feet where a snapshot's `titan` component has them: `feet` is the left foot's
-    /// and the right's place in the world (six numbers), `step` and `weight` as the component carries
-    /// them. A kind without feet takes no notice.
-    #[wasm_bindgen(js_name = setCarFeet)]
-    pub fn set_car_feet(&mut self, id: u32, feet: &[f32], step: u8, weight: f32) {
-        let &[lx, ly, lz, rx, ry, rz] = feet else { return };
-        self.physics.set_feet(id, [[lx, ly, lz], [rx, ry, rz]], shared::vehicles::Step::from_byte(step), weight);
-    }
-
     /// The controls (`CONTROLS_LEN` numbers) a driver's input asks of a vehicle of `kind`, as the
     /// server reads them (`CarControls::driven`).
     #[wasm_bindgen(js_name = controlsFor)]
@@ -368,54 +269,21 @@ impl ClientSim {
         controls_to(&CarControls::driven(kind, &input))
     }
 
-    /// One tick of vehicle `id` under `controls` (`CONTROLS_LEN` numbers), and of its neighbours under
-    /// theirs: the server's `drive_car` then `step_cars`, and the walls it rammed breaking as they
-    /// will there (`Physics::ram_buildings`). Returns whether it broke through one.
+    /// One tick of vehicle `id`, one `startCar` started, under `controls` (`CONTROLS_LEN` numbers):
+    /// the server's `drive_car` then `step_cars`, and the walls it rammed breaking as they will there
+    /// (`Physics::ram_buildings`). Returns whether it broke through one. Nobody draws its holes: those
+    /// are the driver's to hand out (`driverTakeRams`).
     #[wasm_bindgen(js_name = driveCar)]
     pub fn drive_car(&mut self, id: u32, controls: &[f32], dt: f32) -> bool {
         let Some(&kind) = self.cars.get(&id) else { return false };
         self.physics.drive_car(id, controls_from(controls), dt);
-        self.physics.drive_neighbours(dt);
         let before = self.physics.car_pose(id).map_or([0.0; 3], |pose| pose.velocity);
         self.physics.step_cars(dt);
-        self.physics.ram_buildings(id, kind, before)
-    }
-
-    /// Sets vehicle `id`'s velocity, m/s, leaving its spin alone: what a replay gives it at the tick
-    /// it was first predicted to break through a wall, whose hole it now meets already made.
-    #[wasm_bindgen(js_name = setCarVelocity)]
-    pub fn set_car_velocity(&mut self, id: u32, vx: f32, vy: f32, vz: f32) {
-        if self.cars.contains_key(&id) {
-            self.physics.set_car_velocity(id, [vx, vy, vz]);
+        let broke = self.physics.ram_buildings(id, kind, before);
+        if broke {
+            self.physics.take_rams();
         }
-    }
-
-    /// The holes the predicted vehicle has broken in buildings since this was last asked, for drawing
-    /// at once (`Physics::take_rams`): for each, `[col, row, index, x, y, z, blasted, fell]` (where it
-    /// hit, metres, and how many cells of each sort follow), then those cells' numbers.
-    #[wasm_bindgen(js_name = takeRams)]
-    pub fn take_rams(&mut self) -> Vec<f64> {
-        let mut out = Vec::new();
-        for ram in self.physics.take_rams() {
-            let [x, y, z] = ram.point;
-            out.extend([ram.building.col.into(), ram.building.row.into(), ram.building.index.into(), x.into(), y.into(), z.into(), ram.blasted.len() as f64, ram.fell.len() as f64]);
-            out.extend(ram.blasted.iter().chain(&ram.fell).map(|&cell| f64::from(cell)));
-        }
-        out
-    }
-
-    /// Closes the holes the predicted vehicle broke that the server never confirmed
-    /// (`Physics::forget_rams`); takes effect at the next `refresh`.
-    #[wasm_bindgen(js_name = forgetRams)]
-    pub fn forget_rams(&mut self) {
-        self.physics.forget_rams();
-    }
-
-    /// Sets the server tick the next `driveCar` steps, which the waves on open water run on; each step
-    /// moves it on by one.
-    #[wasm_bindgen(js_name = setTick)]
-    pub fn set_tick(&mut self, tick: u32) {
-        self.physics.set_tick(tick);
+        broke
     }
 
     /// The waves at `(x, z)`, `time` seconds into their loop, on open water `reach` metres across, at
@@ -851,14 +719,6 @@ mod tests {
         assert_eq!(numbers.len(), CONTROLS_LEN);
         assert_eq!(controls_from(&numbers), controls);
         assert_eq!(controls_from(&controls_to(&CarControls::IDLE)), CarControls::IDLE);
-    }
-
-    #[test]
-    fn a_character_survives_the_trip_through_numbers() {
-        let character = Character { position: [1.5, -2.25, 1e-3], yaw: -3.0, vy: 6.5, grounded: true, knock: [0.1, -7.0], ride: 4_000_001, prone: false, chute: true, spent: 4321, winded: true, lost: 0b1010, down: 77, skis: true, ski_strain: 9, swimming: true, ghost: true, ape: None };
-        let mut state = [0.0; CHARACTER_LEN];
-        write(&character, &mut state);
-        assert_eq!(read(&state), character);
     }
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { aimSpeedScale, ITEM_AK5, ITEM_GRENADE, ITEM_SNIPER } from '@/sim/items'
-import { BUTTON_ALT, BUTTON_RUN, RUN_SPEED, STANDING_Y, TICK_DT, TICK_RATE } from '@/sim/consts'
+import { BUTTON_ALT, BUTTON_RUN, RUN_SPEED, STANDING_Y, TICK_RATE } from '@/sim/consts'
 import { flatMotor } from './worlds'
 
 // The movement rules themselves are the server's (`crates/shared/src/movement.rs`, tested there) and
@@ -15,8 +15,8 @@ describe('movement', () => {
     let full = standing()
     let half = standing()
     for (let seq = 1; seq <= TICK_RATE; seq++) {
-      full = motor.step(full, frame(seq, 127, BUTTON_RUN), TICK_DT, 1)
-      half = motor.step(half, frame(seq, 127, BUTTON_RUN), TICK_DT, 0.5)
+      full = motor.step(full, frame(seq, 127, BUTTON_RUN), 1)
+      half = motor.step(half, frame(seq, 127, BUTTON_RUN), 0.5)
     }
     expect(full.position[2]).toBeCloseTo(-RUN_SPEED, 1)
     expect(half.position[2]).toBeCloseTo(-RUN_SPEED * 0.5, 1)

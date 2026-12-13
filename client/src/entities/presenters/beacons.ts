@@ -3,7 +3,7 @@ import type { Flasher } from '@/render/lightbar'
 import { dayPhase, nightAt } from '@/render/daynight'
 import { TICK_RATE } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 import type { VehicleWorld, Vehicles } from './vehicles'
 

@@ -53,8 +53,8 @@ OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/mode
 PREVIEW = arg("--preview")
 
 # --------------------------------------------------------------------------------------------------
-# Dimensions (metres). Keep in step with TITAN_* in crates/shared/src/vehicles/titan.rs and
-# render/titan.ts.
+# Dimensions (metres). Keep in step with TITAN_* in crates/shared/src/vehicles/titan.rs, which
+# client_core::titan bends the limbs by.
 # --------------------------------------------------------------------------------------------------
 HX, HY, HZ = 6.0, 4.0, 8.0  # half extents of the torso box: sideways, front to back, up
 FOOT_HALF = 5.0

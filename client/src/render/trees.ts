@@ -1,31 +1,20 @@
 import { Color, Geometry, Group, InstancedMesh, Mesh, ShaderMaterial, Texture, type DetailLevel, type Node, cylinderGeometry, icosphereGeometry, mat4 } from '@ragnarok/engine'
-import {
-  TREE_BIRCH,
-  TREE_BROADLEAF,
-  TREE_BASKET,
-  TREE_BUSH,
-  TREE_COLUMNAR,
-  TREE_FLAG,
-  TREE_LOWWIDE,
-  TREE_ORNAMENTAL,
-  TREE_PINE,
-  TREE_SPRUCE,
-  type Tree,
-} from '@/world'
+import { TREE_BIRCH, TREE_BASKET, TREE_SPRUCE, type Tree } from '@/world'
 import { IMPOSTOR_ATLAS_PX, IMPOSTOR_FRAMES, IMPOSTOR_FRAME_PX, IMPOSTOR_MARGIN, IMPOSTOR_SPREAD, IMPOSTOR_TILES, bakeImpostor, emptyAtlas, type ImpostorAtlas, type ImpostorFrame } from './impostors'
 import { buildRocks, isRock } from './rocks'
 import type { Shore } from './shore'
 import { winter } from './season'
 import { WIND_HEADING } from '@/sim/wind'
 import { TREE_YOUNG_SCALE } from '@/sim/consts'
+import { TREES, treeTurn } from './looks'
 
 /**
  * The tree archetypes. Each prototype is built in unit space (foot at the origin, `y` 0..1 over the
  * tree's height, crown radius 1) and placed per tree by scaling `(crown, height, crown)`, so the
  * trunk radii here are the real ones divided by the archetype's crown radius.
  */
-const TRUNK_BARK = 0x8a5a3c
-const TRUNK_BIRCH = 0xe9e5d9
+const TRUNK_BARK = TREES.trunks.bark
+const TRUNK_BIRCH = TREES.trunks.birch
 
 export interface Part {
   /** `ellipsoid`: a low-poly sphere scaled by `(rx, ry, rz)`; `cone` and `trunk` span `y0..y1`. */
@@ -40,52 +29,7 @@ export interface Part {
   z?: number
 }
 
-const PROTOTYPES: Record<number, Part[]> = {
-  [TREE_BIRCH]: [
-    { shape: 'trunk', color: TRUNK_BIRCH, y0: 0, y1: 0.7, rx: 0.07 },
-    { shape: 'ellipsoid', color: 0x9bd36b, y0: 0.64, rx: 1, ry: 0.38 },
-  ],
-  [TREE_PINE]: [
-    { shape: 'trunk', color: TRUNK_BARK, y0: 0, y1: 0.85, rx: 0.08 },
-    { shape: 'ellipsoid', color: 0x4f8f4a, y0: 0.74, rx: 0.9, ry: 0.12 },
-    { shape: 'ellipsoid', color: 0x5a9a50, y0: 0.9, rx: 0.6, ry: 0.1, x: 0.15 },
-  ],
-  // Three tiers, each tall enough to reach well into the next, so the outline is a soft stack rather
-  // than deep notches: the impostor's pictures round notches off, and the solid should look as they do.
-  [TREE_SPRUCE]: [
-    { shape: 'trunk', color: TRUNK_BARK, y0: 0, y1: 0.2, rx: 0.09 },
-    { shape: 'cone', color: 0x2f6b4a, y0: 0.12, y1: 0.7, rx: 1 },
-    { shape: 'cone', color: 0x2f6b4a, y0: 0.42, y1: 0.86, rx: 0.76 },
-    { shape: 'cone', color: 0x35764f, y0: 0.66, y1: 1, rx: 0.52 },
-  ],
-  [TREE_ORNAMENTAL]: [
-    { shape: 'trunk', color: TRUNK_BARK, y0: 0, y1: 0.55, rx: 0.05 },
-    { shape: 'ellipsoid', color: 0xa7d65c, y0: 0.68, rx: 1, ry: 0.32 },
-  ],
-  [TREE_BROADLEAF]: [
-    { shape: 'trunk', color: TRUNK_BARK, y0: 0, y1: 0.55, rx: 0.06 },
-    { shape: 'ellipsoid', color: 0x4fae4a, y0: 0.68, rx: 1, ry: 0.32 },
-    { shape: 'ellipsoid', color: 0x5cbc54, y0: 0.82, rx: 0.65, ry: 0.2, x: 0.2, z: 0.1 },
-  ],
-  [TREE_COLUMNAR]: [
-    { shape: 'trunk', color: TRUNK_BARK, y0: 0, y1: 0.3, rx: 0.13 },
-    { shape: 'ellipsoid', color: 0x6fbf5a, y0: 0.6, rx: 1, ry: 0.4 },
-  ],
-  [TREE_LOWWIDE]: [
-    { shape: 'trunk', color: TRUNK_BARK, y0: 0, y1: 0.35, rx: 0.045 },
-    { shape: 'ellipsoid', color: 0x9bbf7a, y0: 0.58, rx: 1, ry: 0.45 },
-  ],
-  // One wide, low mound on the ground; near, its leafy crown gives it the lumps of a shrub.
-  [TREE_BUSH]: [
-    { shape: 'ellipsoid', color: 0x3f8f45, y0: 0.45, rx: 1, ry: 0.5 },
-  ],
-  // Over a crown of 0.3 m: a thin white pole, a red pennant at its top, and the dark cup it stands in.
-  [TREE_FLAG]: [
-    { shape: 'trunk', color: 0xf4f4f0, y0: 0, y1: 1, rx: 0.04 },
-    { shape: 'ellipsoid', color: 0xe0302a, y0: 0.9, rx: 0.55, ry: 0.06, x: 0.55 },
-    { shape: 'trunk', color: 0x1a1a18, y0: 0, y1: 0.004, rx: 0.4 },
-  ],
-}
+const PROTOTYPES: Record<number, Part[]> = Object.fromEntries(TREES.kinds as unknown as [number, Part[]][])
 
 /**
  * Metres from the camera at which a tree changes how it is drawn: first from its solid to its impostor
@@ -94,9 +38,9 @@ const PROTOTYPES: Record<number, Part[]> = {
  * A forest is mostly far trees: drawn whole they were nine tenths of the frame's triangles. The
  * quality's `treeDetail` scales these.
  */
-export const TREE_LEVELS_FROM = [80, 160]
+export const TREE_LEVELS_FROM: readonly number[] = TREES.levels
 /** Metres before the impostor takes over in which the solid dissolves into it, pixel by pixel. */
-export const TREE_FADE = 20
+export const TREE_FADE: number = TREES.fade
 /** A tree's levels: the solid, and the impostor twice over. */
 export const TREE_LEVELS = TREE_LEVELS_FROM.length + 1
 /** The finest level a tree's shadow is cast from: trees take no shadow, so the two are never compared. */
@@ -226,26 +170,15 @@ function partGeometry(part: Part, detail: Detail): Geometry {
  * crown radius (`trees::size` in osm-import). A tree is placed by scaling its unit space by `(crown,
  * height, crown)`, so the crown is built at that ratio for its clumps to be round in metres.
  */
-const LEAFY: Partial<Record<number, { aspect: number; every?: boolean; style?: Partial<CrownStyle> }>> = {
-  [TREE_BROADLEAF]: { aspect: 2.8 },
-  [TREE_ORNAMENTAL]: { aspect: 3 },
-  [TREE_LOWWIDE]: { aspect: 2.3 },
-  // A birch's crown is airy: smaller clumps, gaps to its white branches, strands of twigs hanging down.
-  [TREE_BIRCH]: { aspect: 5.5, style: { clump: 0.32, most: 16, tufts: 6, core: 0.65, limbs: 9, hang: 4 } },
-  [TREE_COLUMNAR]: { aspect: 10.7 },
-  // A pine's two flat crowns both turn leafy, a layered umbrella of clumps on its tall trunk.
-  // Pines are many in a forest, so each of the two takes fewer clumps.
-  [TREE_PINE]: { aspect: 6.4, every: true, style: { most: 7 } },
-  // A bush is about as tall as it is wide: a dense mound of big clumps with no trunk or branches.
-  // Bushes are many under the trees, so each takes about as few clumps as a pine's crown.
-  [TREE_BUSH]: { aspect: 1, style: { clump: 0.6, most: 9, tufts: 10, limbs: 0 } },
-}
+const LEAFY: Partial<Record<number, { aspect: number; every: boolean } & CrownStyle>> = Object.fromEntries(TREES.leafy as unknown as [number, { aspect: number; every: boolean } & CrownStyle][])
 
 /** A spruce's usual height over its crown radius, for its tiers (`spruceTiers`). */
-const SPRUCE_ASPECT = 6.4
+const SPRUCE_ASPECT = TREES.spruce.aspect
 /** How many tiers of branches a spruce's crown is, and how many branch tips round each tier's hem. */
-const SPRUCE_TIERS = 6
-const SPRUCE_TIPS = 14
+const SPRUCE_TIERS = TREES.spruce.tiers
+const SPRUCE_TIPS = TREES.spruce.tips
+/** How a spruce's tiers are shaded: by tier and at random, and at a tip, a notch, the middle ring, the apex and underneath. */
+const SPRUCE = TREES.spruce
 
 /** How a leafy crown is made: its clumps, tufts and branches. */
 interface CrownStyle {
@@ -263,17 +196,17 @@ interface CrownStyle {
   hang: number
 }
 
-/** The usual crown: clumps about a fifth of its width, a full core, tufts all over, no hanging strands. */
-const CROWN: CrownStyle = { clump: 0.42, most: 12, tufts: 14, core: 1, limbs: 4, hang: 0 }
+/** How a leafy crown's leaves are lit and laid out (`looks::trees::LEAVES`). */
+const LEAVES = TREES.leaves
 /** A tuft's reach over its clump's radius. */
-const TUFT_REACH = 0.45
+const TUFT_REACH = LEAVES.tuft
 /** How far a clump's surface is pushed in and out, over its radius: lumpy rather than round. */
-const CLUMP_LUMPS = 0.14
+const CLUMP_LUMPS = LEAVES.lumps
 /**
  * How much of a leaf's light comes from its own clump's round shape, the rest from the whole crown's:
  * the many small faces shade as a few soft balls, as painted foliage does, rather than as facets.
  */
-const CLUMP_SHADING = 0.55
+const CLUMP_SHADING = LEAVES.own
 
 /** A small seeded random source, so every build of a kind is the same tree. */
 function seeded(seed: number): () => number {
@@ -458,7 +391,7 @@ interface Trunk {
   line: TrunkLine
 }
 
-function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: number, style: CrownStyle = CROWN): Geometry {
+function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: number, style: CrownStyle): Geometry {
   const random = seeded(seed)
   const rx = part.rx!
   const ry = part.ry! * aspect
@@ -476,8 +409,8 @@ function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: numbe
   /** A leaf's colour: darker toward the crown's middle and underneath, a little warmer on top. */
   const leaf = (p: [number, number, number], shade: number): [number, number, number] => {
     const { out, up } = crownAt(p)
-    const light = (0.38 + 0.62 * Math.min(1, Math.max(0, (out - 0.35) / 0.7))) * (0.8 + 0.2 * Math.max(-1, Math.min(1, up))) * shade
-    const warm = Math.max(0, up) * 0.06
+    const light = (LEAVES.inner + (1 - LEAVES.inner) * Math.min(1, Math.max(0, (out - LEAVES.from) / LEAVES.over))) * (LEAVES.below + (1 - LEAVES.below) * Math.max(-1, Math.min(1, up))) * shade
+    const warm = Math.max(0, up) * LEAVES.warm
     return [base.r * light * (1 + warm), base.g * light, base.b * light * (1 - warm * 2)]
   }
   /** A point's normal: mostly its clump's round one, the rest the crown's. */
@@ -495,7 +428,7 @@ function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: numbe
     corePoints[i + 1] = corePoints[i + 1]! * (ry - clump * 0.7) * style.core + centre[1]
     corePoints[i + 2] = corePoints[i + 2]! * (rx - clump * 0.7) * style.core + centre[2]
   }
-  build.add(corePoints, core.indices!, (p) => ({ normal: crownAt(p).normal, color: leaf(p, 0.75) }))
+  build.add(corePoints, core.indices!, (p) => ({ normal: crownAt(p).normal, color: leaf(p, LEAVES.core) }))
 
   // As many clumps as cover the crown's surface about once, the bottom left to the core.
   const area = 4 * Math.PI * Math.pow((rx * rx * rx * rx + 2 * rx * rx * ry * ry) / 3, 0.5)
@@ -506,14 +439,14 @@ function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: numbe
   for (const dir of spread(count)) {
     if (dir[1] < -0.7) continue
     const r = clump * (0.85 + 0.3 * random())
-    const lean = normalise([dir[0] + (random() - 0.5) * 0.3, dir[1] + (random() - 0.5) * 0.3, dir[2] + (random() - 0.5) * 0.3])
+    const lean = normalise([dir[0] + (random() - 0.5) * LEAVES.lean, dir[1] + (random() - 0.5) * LEAVES.lean, dir[2] + (random() - 0.5) * LEAVES.lean])
     const middle: [number, number, number] = [
-      centre[0] + lean[0] * (rx - r * 0.8),
-      centre[1] + lean[1] * (ry - r * 0.8),
-      centre[2] + lean[2] * (rx - r * 0.8),
+      centre[0] + lean[0] * (rx - r * LEAVES.inset),
+      centre[1] + lean[1] * (ry - r * LEAVES.inset),
+      centre[2] + lean[2] * (rx - r * LEAVES.inset),
     ]
     middles.push(middle)
-    const shade = 0.92 + 0.16 * random()
+    const shade = LEAVES.clump[0]! + LEAVES.clump[1]! * random()
     // The clump: a sphere pushed in and out at each of its corners.
     const points = ball.positions.slice()
     for (let i = 0; i < points.length; i += 3) {
@@ -592,7 +525,7 @@ function fullShape(kind: number, parts: readonly Part[]): Geometry {
   const others = parts.filter((part) => part.shape !== 'ellipsoid' && part !== trunkPart).map((part) => partGeometry(part, 'full'))
   if (!leafy) return Geometry.merge([...(trunkPart ? [trunkTube(trunkPart, STRAIGHT)] : []), ...others, ...parts.filter((part) => part.shape === 'ellipsoid').map((part) => partGeometry(part, 'full'))])
   const { aspect } = leafy
-  const style = { ...CROWN, ...leafy.style }
+  const style: CrownStyle = leafy
   // One leafy crown, in place of the widest: its clumps already give it the lumps the smaller ones did.
   // A kind marked `every` makes each of its crowns leafy, the branches only into the widest.
   const ellipsoids = parts.filter((part) => part.shape === 'ellipsoid')
@@ -610,9 +543,9 @@ function fullShape(kind: number, parts: readonly Part[]): Geometry {
 }
 
 /** How far a birch's trunk bows off its axis at half its height, in crown radii. */
-const BIRCH_BOW = 0.12
+const BIRCH_BOW = TREES.birch.bow
 /** How high a birch's leader reaches up into its crown, of the tree's height. */
-const BIRCH_LEADER = 0.9
+const BIRCH_LEADER = TREES.birch.leader
 
 /**
  * A spruce's near solid: its trunk, and in place of its cones `SPRUCE_TIERS` tiers of branches inside
@@ -643,7 +576,7 @@ function spruceShape(parts: readonly Part[]): Geometry {
     const rise = apex - hem
     const droop = rise * 0.12
     const turn = random() * Math.PI * 2
-    const shade = (0.78 + 0.22 * up) * (0.94 + 0.12 * random())
+    const shade = (SPRUCE.tier[0]! + SPRUCE.tier[1]! * up) * (SPRUCE.jitter[0]! + SPRUCE.jitter[1]! * random())
     const color = (light: number): [number, number, number] => [base.r * light * shade, base.g * light * shade, base.b * light * shade]
     const n = SPRUCE_TIPS
     const points: number[] = []
@@ -662,20 +595,20 @@ function spruceShape(parts: readonly Part[]): Geometry {
       const r = tip ? reach * (0.92 + 0.16 * random()) : reach * 0.74
       const y = tip ? hem - droop * (0.7 + 0.6 * random()) : hem + rise * 0.06
       hemAt.push([r, y, a])
-      at(r, y, a, normalise([Math.cos(a), 0.55, Math.sin(a)]), tip ? 1 : 0.8)
+      at(r, y, a, normalise([Math.cos(a), 0.55, Math.sin(a)]), tip ? SPRUCE.tip : SPRUCE.notch)
     }
     // The middle ring, sagging below the straight line from hem to apex as a branch's weight bends it.
     for (let k = 0; k < n; k++) {
       const a = turn + ((k * 2 + 1) / (n * 2)) * Math.PI * 2
-      at(reach * 0.48, hem + rise * 0.4, a, normalise([Math.cos(a), 0.9, Math.sin(a)]), 0.95)
+      at(reach * 0.48, hem + rise * 0.4, a, normalise([Math.cos(a), 0.9, Math.sin(a)]), SPRUCE.ring)
     }
     const apexAt = n * 3
-    at(0, apex, 0, [0, 1, 0], 1)
+    at(0, apex, 0, [0, 1, 0], SPRUCE.apex)
     // The underside: the hem again, facing down and in shade, closing to a point under the tier.
     const belowAt = apexAt + 1
-    for (const [r, y, a] of hemAt) at(r, y, a, normalise([Math.cos(a) * 0.4, -1, Math.sin(a) * 0.4]), 0.5)
+    for (const [r, y, a] of hemAt) at(r, y, a, normalise([Math.cos(a) * 0.4, -1, Math.sin(a) * 0.4]), SPRUCE.under)
     const under = belowAt + n * 2
-    at(0, hem + rise * 0.18, 0, [0, -1, 0], 0.4)
+    at(0, hem + rise * 0.18, 0, [0, -1, 0], SPRUCE.underPoint)
     const indices: number[] = []
     for (let k = 0; k < n; k++) {
       const tip = 2 * k, notch = 2 * k + 1, next = (2 * k + 2) % (n * 2)
@@ -786,8 +719,8 @@ export function treeGeometries(kind: number): TreeShapes {
 export const BARK_FURROWED = -1
 export const BARK_BIRCH = -2
 /** Metres from the eye over which the bark's pattern fades out, before it is too fine to draw cleanly. */
-const BARK_NEAR = 18
-const BARK_FAR = 40
+const BARK_NEAR = TREES.bark.near
+const BARK_FAR = TREES.bark.far
 
 /** How far the wind leans a treetop, metres per metre of the tree's height, at a middling gust. */
 const TREE_SWAY = 0.014
@@ -824,8 +757,8 @@ const THROUGH = 0.45;
 // The power the sun's share is raised to on leaves, for more between a crown's lit and shaded sides.
 const LEAF_CONTRAST = 1.8;
 // Ridges round a trunk of furrowed bark, and the plates they break into a metre up it.
-const BARK_RIDGES = 9.0;
-const BARK_PLATES = 1.6;
+const BARK_RIDGES = ${TREES.bark.ridges.toFixed(1)};
+const BARK_PLATES = ${TREES.bark.plates.toFixed(1)};
 const BAYER_AT = array<u32, 16>(0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u);
 const FRAMES = ${IMPOSTOR_FRAMES.toFixed(1)};
 const FRAME_PX = ${IMPOSTOR_FRAME_PX.toFixed(1)};
@@ -1382,7 +1315,7 @@ export function setTreeDetail(detail: number) {
 
 /** A turn about the vertical, from the position, so neighbours of one kind do not all look alike. */
 function spin(tree: Tree): number {
-  return (Math.abs(Math.sin(tree.x * 12.9898 + tree.z * 78.233)) * 43758.5453) % (Math.PI * 2)
+  return treeTurn(tree.x, tree.z)
 }
 
 /**

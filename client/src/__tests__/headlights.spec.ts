@@ -6,7 +6,7 @@ import { Presenters, type Frame } from '@/entities/presenter'
 import { Headlights } from '@/entities/presenters/headlights'
 import { Seating } from '@/entities/presenters/seating'
 import { Vehicles, type VehicleWorld } from '@/entities/presenters/vehicles'
-import { EntityStore } from '@/entities/store'
+import { SceneFeed } from './snapshots'
 import { FLAG_LAMP, KIND_AIR_AMBULANCE, KIND_HELI, KIND_JEEP, KIND_MORTAR, KIND_SPORTS, KIND_TANK } from '@/net/codec'
 import type { Components } from '@/net/components.generated'
 import { parseAirAmbulanceModel } from '@/render/airambulance'
@@ -16,7 +16,9 @@ import { DAY_SECONDS } from '@/render/daynight'
 import { Particles } from '@/render/particles'
 import { Skidmarks } from '@/render/skidmarks'
 import { parseTankModel } from '@/render/tank'
+import { MORTAR_MODEL } from '@/render/mortar'
 import { TICK_RATE } from '@/sim/consts'
+import { readModels } from './helpers'
 
 beforeAll(async () => {
   for (const name of ['jeep', 'sports', 'tank', 'heli', 'air_ambulance'] as const) {
@@ -28,6 +30,7 @@ beforeAll(async () => {
     else if (name === 'heli') await parseHeliModel(copy.buffer)
     else await parseCarModel(name, copy.buffer)
   }
+  readModels(MORTAR_MODEL)
 })
 
 /** Ticks from the server's start (noon) to midnight and to the next noon. */
@@ -37,7 +40,7 @@ const NOON = DAY_SECONDS * TICK_RATE
 /** A vehicle of `kind` at `x` metres, `hp` left, its front `front` damaged, its lamps switched on or not. */
 const vehicle = (kind: number, x: number, { hp = 100, front = 0, lit = true } = {}): Components => ({
   kind: { kind }, place: { x: x * 100, y: 100, z: 0 }, orientation: { qx: 0, qy: 0, qz: 0 }, steer: { steer: 0, throttle: 0, slip: 0 }, health: { hp },
-  ...(front ? { damage: { parts: [front, 0, 0, 0, 0, 0, 0, 0] } } : {}),
+  ...(front ? { damage: { parts: [front, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } } : {}),
   ...(lit ? { flags: { flags: FLAG_LAMP, stance: 0, held: 0 } } : {}),
 })
 const rider = (vehicle: number, seat: number): Components => ({ kind: { kind: 0 }, seated: { vehicle, seat, step: 0 } })
@@ -54,13 +57,12 @@ function harness() {
     lights: { hold: (x: number, _y: number, _z: number, light: { radius: number; intensity: number; direction?: { x: number; y: number; z: number } }) =>
       held.push({ x, ...light, direction: light.direction && { ...light.direction } }) } as never,
     fx: () => fx as never,
-    castRay: () => null,
     driven: () => null,
     seated: () => null,
     listen() {},
     ownShot() {},
   }
-  const store = new EntityStore()
+  const store = new SceneFeed()
   const machines = new Presenters<Frame>()
   const vehicles = machines.add(new Vehicles(world, machines.add(new Seating())))
   machines.add(new Headlights(world, vehicles))
@@ -87,7 +89,7 @@ describe('headlights', () => {
     store.push(MIDNIGHT, new Map([
       [1, vehicle(KIND_JEEP, 0)], [2, vehicle(KIND_SPORTS, 20, { lit: false })], [3, vehicle(KIND_TANK, 60)], [4, vehicle(KIND_MORTAR, 80)],
       [11, rider(1, 0)], [13, rider(3, 0)],
-    ]), true)
+    ]))
     const lights = settle(MIDNIGHT).sort((a, b) => a.x - b.x)
     expect(lights).toHaveLength(2)
     expect(lights[0]).toMatchObject({ intensity: 5, radius: 40 })
@@ -100,7 +102,7 @@ describe('headlights', () => {
 
   it('are dim by day', () => {
     const { store, settle } = harness()
-    store.push(NOON, new Map([[1, vehicle(KIND_JEEP, 0)], [11, rider(1, 0)]]), true)
+    store.push(NOON, new Map([[1, vehicle(KIND_JEEP, 0)], [11, rider(1, 0)]]))
     expect(settle(NOON)[0]!.intensity).toBeCloseTo(5 * 0.15)
   })
 
@@ -108,13 +110,13 @@ describe('headlights', () => {
     const { store, settle } = harness()
     store.push(MIDNIGHT, new Map([
       [1, vehicle(KIND_JEEP, 0, { front: 200 })], [2, vehicle(KIND_JEEP, 20, { hp: 0 })], [11, rider(1, 0)], [12, rider(2, 0)],
-    ]), true)
+    ]))
     expect(settle(MIDNIGHT)).toEqual([])
   })
 
   it('fade in over a quarter second when switched on', () => {
     const { store, draw } = harness()
-    store.push(MIDNIGHT, new Map([[1, vehicle(KIND_JEEP, 0)], [11, rider(1, 0)]]), true)
+    store.push(MIDNIGHT, new Map([[1, vehicle(KIND_JEEP, 0)], [11, rider(1, 0)]]))
     // One frame of a quarter second's fade: a fifteenth of full strength.
     expect(draw(MIDNIGHT)[0]!.intensity).toBeCloseTo(5 / 15)
     for (let i = 0; i < 14; i++) draw(MIDNIGHT)
@@ -129,7 +131,7 @@ describe('headlights', () => {
       turret: { yaw: yaw * 1000, pitch: -300, shots: 0, range: 0, heat: 0, flags: 0 },
       ...(lit ? { flags: { flags: FLAG_LAMP, stance: 0, held: 0 } } : {}),
     })
-    store.push(MIDNIGHT, new Map([[1, heli(0)], [2, { ...heli(0, false), place: { x: 5000, y: 3000, z: 0 } }], [11, rider(1, 0)]]), true)
+    store.push(MIDNIGHT, new Map([[1, heli(0)], [2, { ...heli(0, false), place: { x: 5000, y: 3000, z: 0 } }], [11, rider(1, 0)]]))
     const ahead = settle(MIDNIGHT)
     expect(ahead).toHaveLength(1)
     expect(ahead[0]).toMatchObject({ radius: 80, intensity: 5 })
@@ -138,14 +140,14 @@ describe('headlights', () => {
     expect(ahead[0]!.direction!.y).toBeLessThan(-0.2)
 
     // The gunner swings the gun to the left: the beam turns with it.
-    store.push(MIDNIGHT + 1, new Map([[1, heli(0.6)], [11, rider(1, 0)]]), true)
+    store.push(MIDNIGHT + 1, new Map([[1, heli(0.6)], [11, rider(1, 0)]]))
     const turned = settle(MIDNIGHT + 1)
     expect(turned[0]!.direction!.x).toBeCloseTo(-Math.sin(0.6) * Math.cos(0.3), 2)
   })
 
   it('shine an air ambulance\'s searchlight as far, fixed under its nose', () => {
     const { store, settle } = harness()
-    store.push(MIDNIGHT, new Map([[1, vehicle(KIND_AIR_AMBULANCE, 0)], [11, rider(1, 0)]]), true)
+    store.push(MIDNIGHT, new Map([[1, vehicle(KIND_AIR_AMBULANCE, 0)], [11, rider(1, 0)]]))
     const lights = settle(MIDNIGHT)
     expect(lights).toHaveLength(1)
     expect(lights[0]).toMatchObject({ radius: 80, intensity: 5 })

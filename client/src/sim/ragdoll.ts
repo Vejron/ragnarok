@@ -7,14 +7,15 @@
  */
 
 import type { SimMotor, Vec3 } from './motor'
+import { RAGDOLLS } from '@/render/looks'
 
 /** The most ragdolls moving at once. A knockdown past it just lies down; a death past it freezes the
  * body that has been dead longest, as it lies, to make room. */
-export const RAGDOLL_CAP = 8
+export const RAGDOLL_CAP = RAGDOLLS.cap
 /** How fast a thrown soldier turns head over heels, rad/s per m/s it was thrown at. */
-const SPIN_PER_SPEED = 0.45
+const SPIN_PER_SPEED = RAGDOLLS.spinPerSpeed
 /** The head's part (`crates/sim/src/ragdoll.rs`, `PARTS`). */
-export const RAGDOLL_HEAD = 2
+export const RAGDOLL_HEAD = RAGDOLLS.head
 
 export type RagdollPhysics = Pick<
   SimMotor,

@@ -1,7 +1,6 @@
 // GENERATED from crates/shared/src/protocol.rs by its tests. Do not edit: change the Rust and
 // run `UPDATE_PARITY=1 cargo test -p shared`. What each message means is documented there.
 
-import type { Update } from './replicated'
 import * as w from './wire'
 
 export const C_INPUT = 0
@@ -134,18 +133,6 @@ export interface ShotEvent {
   z: number
   yaw: number
   dip: number
-}
-
-export interface Snapshot {
-  type: 'snapshot'
-  tick: number
-  baseline: number
-  ack: number
-  ride: number
-  updates: Update[]
-  removed: number[]
-  shots: ShotEvent[]
-  bullets: BulletSpawn[]
 }
 
 export interface Pong {
@@ -439,23 +426,7 @@ export interface Rtc {
   json: string
 }
 
-export type ServerMessage = Welcome | Snapshot | Pong | Leave | Kill | Scores | Profiles | Notice | Destroyed | Damaged | Carved | Built | Gates | Cratered | Dug | Regrown | Healed | Marks | Backpack | Jobs | Washed | Ordered | Sold | Delivered | Armor | Hit | Rtc
-
-function decodeBulletSpawn(r: unknown): BulletSpawn | undefined {
-  if (!Array.isArray(r) || r.length !== 10) return undefined
-  const id = w.int(r[0])
-  const shooter = w.int(r[1])
-  const item = w.int(r[2])
-  const x = w.int(r[3])
-  const y = w.int(r[4])
-  const z = w.int(r[5])
-  const vx = w.int(r[6])
-  const vy = w.int(r[7])
-  const vz = w.int(r[8])
-  const tick = w.int(r[9])
-  if (id === undefined || shooter === undefined || item === undefined || x === undefined || y === undefined || z === undefined || vx === undefined || vy === undefined || vz === undefined || tick === undefined) return undefined
-  return { id, shooter, item, x: x / 100, y: y / 100, z: z / 100, vx: vx / 100, vy: vy / 100, vz: vz / 100, tick }
-}
+export type ServerMessage = Welcome | Pong | Leave | Kill | Scores | Profiles | Notice | Destroyed | Damaged | Carved | Built | Gates | Cratered | Dug | Regrown | Healed | Marks | Backpack | Jobs | Washed | Ordered | Sold | Delivered | Armor | Hit | Rtc
 
 function decodeHullMark(r: unknown): HullMark | undefined {
   if (!Array.isArray(r) || r.length !== 8) return undefined
@@ -469,19 +440,6 @@ function decodeHullMark(r: unknown): HullMark | undefined {
   const dz = w.int(r[7])
   if (vehicle === undefined || style === undefined || x === undefined || y === undefined || z === undefined || dx === undefined || dy === undefined || dz === undefined) return undefined
   return { vehicle, style, x: x / 100, y: y / 100, z: z / 100, dx, dy, dz }
-}
-
-function decodeShotEvent(r: unknown): ShotEvent | undefined {
-  if (!Array.isArray(r) || r.length !== 7) return undefined
-  const shooter = w.int(r[0])
-  const weapon = w.int(r[1])
-  const x = w.int(r[2])
-  const y = w.int(r[3])
-  const z = w.int(r[4])
-  const yaw = w.int(r[5])
-  const dip = w.int(r[6])
-  if (shooter === undefined || weapon === undefined || x === undefined || y === undefined || z === undefined || yaw === undefined || dip === undefined) return undefined
-  return { shooter, weapon, x: x / 100, y: y / 100, z: z / 100, yaw: yaw / 1000, dip: dip / 255 }
 }
 
 function decodeScore(r: unknown): Score | undefined {
@@ -652,20 +610,6 @@ function decodeWelcome(r: readonly unknown[]): Welcome | undefined {
   const rules = w.int(r[7])
   if (version === undefined || id === undefined || tickRate === undefined || snapshotEvery === undefined || worldHash === undefined || build === undefined || rules === undefined) return undefined
   return { type: 'welcome', version, id, tickRate, snapshotEvery, worldHash, build, rules }
-}
-
-function decodeSnapshot(r: readonly unknown[]): Snapshot | undefined {
-  if (r.length !== 9) return undefined
-  const tick = w.int(r[1])
-  const baseline = w.int(r[2])
-  const ack = w.int(r[3])
-  const ride = w.int(r[4])
-  const updates = w.updates(r[5])
-  const removed = w.ints(r[6])
-  const shots = w.list(r[7], decodeShotEvent)
-  const bullets = w.list(r[8], decodeBulletSpawn)
-  if (tick === undefined || baseline === undefined || ack === undefined || ride === undefined || updates === undefined || removed === undefined || shots === undefined || bullets === undefined) return undefined
-  return { type: 'snapshot', tick, baseline, ack, ride, updates, removed, shots, bullets }
 }
 
 function decodePong(r: readonly unknown[]): Pong | undefined {
@@ -899,8 +843,6 @@ export function decodeMessage(r: readonly unknown[]): ServerMessage | undefined 
   switch (r[0]) {
     case S_WELCOME:
       return decodeWelcome(r)
-    case S_SNAPSHOT:
-      return decodeSnapshot(r)
     case S_PONG:
       return decodePong(r)
     case S_LEAVE:

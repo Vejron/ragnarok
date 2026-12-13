@@ -8,7 +8,7 @@ import { Smoke } from '@/entities/presenters/smoke'
 import { Seating } from '@/entities/presenters/seating'
 import { Vehicles, type Driven, type VehicleWorld } from '@/entities/presenters/vehicles'
 import { Wear } from '@/entities/presenters/wear'
-import { EntityStore } from '@/entities/store'
+import { SceneFeed } from './snapshots'
 import { DAMAGE_TURRET, KIND_TANK, TURRET_GONE } from '@/net/codec'
 import type { Components } from '@/net/components.generated'
 import { Particles } from '@/render/particles'
@@ -48,13 +48,12 @@ function harness(driven: Driven | null = null) {
     debris: { throw: () => log.push('turret thrown') } as never,
     lights: { flash: (_x: number, _y: number, _z: number, light: { color: number }) => log.push(light.color === 0xff7a24 ? 'fire' : 'muzzle light') } as never,
     fx: () => fx as never,
-    castRay: () => null,
     driven: () => driven,
     seated: () => null,
     listen() {},
     ownShot: () => log.push('own shot'),
   }
-  const store = new EntityStore()
+  const store = new SceneFeed()
   const machines = new Presenters<Frame>()
   const vehicles = machines.add(new Vehicles(world, machines.add(new Seating())))
   const wear = machines.add(new Wear(world, vehicles))
@@ -69,7 +68,7 @@ describe('the vehicle presenters', () => {
   it('draw a vehicle at its pose, and the one the local player drives where it is predicted', () => {
     const predicted: Driven = { id: 4, pose: { position: [9, 1, 9], rotation: [0, 0, 0, 1], steer: 0.5 } as never, jets: 0, throttle: 0, lift: 0 }
     const { store, vehicles, draw } = harness(predicted)
-    store.push(10, new Map([[3, tank(1)], [4, tank(2)]]), true)
+    store.push(10, new Map([[3, tank(1)], [4, tank(2)]]))
     draw(10)
     expect(vehicles.model(3)).toBeInstanceOf(TankModel)
     expect(vehicles.placed.get(3)).toMatchObject({ kind: KIND_TANK, x: 1, y: 1.2, z: 0, hp: 250, seats: [0, 0, 0] })
@@ -78,10 +77,10 @@ describe('the vehicle presenters', () => {
 
   it('flash, bang and recoil when a gun’s counter moves, and not at first sight', () => {
     const { log, store, draw } = harness()
-    store.push(10, new Map([[3, tank(1, { shots: 5 })], [7, rider(3, 1)]]), true)
+    store.push(10, new Map([[3, tank(1, { shots: 5 })], [7, rider(3, 1)]]))
     draw(10)
     expect(log).toEqual([])
-    store.push(12, new Map([[3, tank(1, { shots: 6 })], [7, rider(3, 1)]]), true)
+    store.push(12, new Map([[3, tank(1, { shots: 6 })], [7, rider(3, 1)]]))
     draw(12)
     // The local player (7) mans the gun, so the HUD's reload starts.
     expect(log).toEqual(['flash', 'muzzle light', 'cannon', 'own shot'])
@@ -89,10 +88,10 @@ describe('the vehicle presenters', () => {
 
   it('a gun that has fired smokes from its barrel for some seconds, less and less, and then stops', () => {
     const { smoking, store, draw } = harness()
-    store.push(10, new Map([[3, tank(1, { shots: 5 })]]), true)
+    store.push(10, new Map([[3, tank(1, { shots: 5 })]]))
     draw(10)
     expect(smoking).toEqual([])
-    store.push(12, new Map([[3, tank(1, { shots: 6 })]]), true)
+    store.push(12, new Map([[3, tank(1, { shots: 6 })]]))
     draw(12)
     expect(smoking).toEqual([1])
     // A tank's barrel smokes for five seconds: 300 frames of a sixtieth.
@@ -105,10 +104,10 @@ describe('the vehicle presenters', () => {
 
   it('a gun whose counter moved by several between two frames fired them all', () => {
     const { log, store, draw } = harness()
-    store.push(10, new Map([[3, tank(1, { shots: 254 })]]), true)
+    store.push(10, new Map([[3, tank(1, { shots: 254 })]]))
     draw(10)
     // The counter is a byte, and wraps.
-    store.push(12, new Map([[3, tank(1, { shots: 1 })]]), true)
+    store.push(12, new Map([[3, tank(1, { shots: 1 })]]))
     draw(12)
     expect(log).toEqual(['flash of 3', 'muzzle light', 'cannon'])
   })
@@ -117,7 +116,7 @@ describe('the vehicle presenters', () => {
     const { log, store, draw, wear } = harness()
     const gone = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     gone[DAMAGE_TURRET] = TURRET_GONE
-    store.push(10, new Map([[3, tank(1, { hp: 0, damage: gone })]]), true)
+    store.push(10, new Map([[3, tank(1, { hp: 0, damage: gone })]]))
     draw(10)
     draw(10.5)
     // The shot event saying so may come too; it is still thrown once.
@@ -128,10 +127,10 @@ describe('the vehicle presenters', () => {
 
   it('let go of a vehicle and all it carried when it goes', () => {
     const { log, store, vehicles, draw } = harness()
-    store.push(10, new Map([[3, tank(1)]]), true)
+    store.push(10, new Map([[3, tank(1)]]))
     draw(10)
     const model = vehicles.model(3)!
-    store.push(12, new Map(), true)
+    store.push(12, new Map())
     draw(12)
     expect(vehicles.model(3)).toBeUndefined()
     expect(model.root.parent).toBeNull()

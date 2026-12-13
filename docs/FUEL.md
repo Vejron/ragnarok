@@ -65,8 +65,9 @@ of moving already reads that power, so:
 Fuel is replicated as the `fuel` component (`level`, 0..255 of full, protocol 100,
 [NETWORKING.md](NETWORKING.md)), on every vehicle of a kind that burns any. The server rounds it up
 (`fuel::byte`), so it reads 0 only when the tank is truly empty. The driver's client gives its predicted
-vehicle the same dry condition from that byte (`setCarState` and `setNeighbour` in
-`crates/sim-wasm/src/lib.rs`), so the prediction stops where the server does.
+vehicle, and those simulated beside it, the same dry condition from that byte (the `dry` that
+`driverReconcile` and `driverOffer` take, which `condition` in `crates/client-core/src/drive.rs`
+applies), so the prediction stops where the server does.
 
 ## Fuel stations
 

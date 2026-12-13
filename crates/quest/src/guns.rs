@@ -14,9 +14,7 @@ use shared::vehicles::{police_heli::POLICE_HELI_GUN_LENGTH, ship_gun::SHIP_GUN_B
 use shared::vehicles::{tank::TANK_BARREL_LENGTH, tank::TANK_MG_LENGTH, technical::TECHNICAL_MG_LENGTH, titan::TITAN_GUN_LENGTH, walker::WALKER_GUN_LENGTH};
 use std::collections::HashMap;
 
-/// Of the rounds counted between two frames, at most this many are fired: more is a gap in the
-/// stream, not a burst (the browser's `MAX_ROUNDS`).
-pub const MOST_ROUNDS: u8 = 4;
+pub use client_core::mounted::MOST_ROUNDS;
 
 /// What a gun sounds like as it fires.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,15 +29,11 @@ pub enum Bang {
     Laser,
 }
 
-/// How a gun's firing is seen: how big its flash is, as against a rifle's, or nothing for a gun
-/// of light.
-pub fn flash(bang: Bang) -> Option<f32> {
-    match bang {
-        Bang::Cannon { heavy: true } => Some(6.0),
-        Bang::Cannon { heavy: false } => Some(2.5),
-        Bang::MachineGun { .. } => Some(1.3),
-        Bang::Blaster | Bang::Laser => None,
-    }
+/// How a plane's forward guns' shot looks at their muzzles, as the browser's `Turrets` draws it: an
+/// Ion's and an Anvil's blasters, the rest autocannons. A turret's gun is its kind's
+/// `looks::KindLook::gun`, and a roof gun a machine gun.
+pub fn forward_muzzle(kind: u8) -> &'static looks::muzzles::Muzzle {
+    if matches!(kind, KIND_ION | KIND_ANVIL) { &looks::muzzles::BLASTER } else { &looks::muzzles::AUTOCANNON }
 }
 
 /// Which of a vehicle's guns counts its rounds where.
@@ -104,17 +98,18 @@ pub fn forward_guns(kind: u8) -> Bang {
     if matches!(kind, KIND_ION | KIND_ANVIL) { Bang::Blaster } else { Bang::Cannon { heavy: false } }
 }
 
-/// How far the rounds of the gun a kind counts in `counter` fly, metres, and whether they are an
-/// Ion's bolts, if that gun fires bullets: rounds the server flies and does not send, which are
-/// drawn from the count. Nothing for a gun whose shells the server sends, and for no gun.
-pub fn bullets(kind: u8, counter: Counter) -> Option<(f32, bool)> {
+/// How far the rounds of the gun a kind counts in `counter` fly, metres, and its weapon (`WEAPON_MG`,
+/// `WEAPON_BLASTER` for an Ion's bolts, `WEAPON_AUTOCANNON`), if that gun fires bullets: rounds the
+/// server flies and does not send, which are drawn from the count. Nothing for a gun whose shells
+/// the server sends, and for no gun.
+pub fn bullets(kind: u8, counter: Counter) -> Option<(f32, u8)> {
     let show = match counter {
         Counter::Turret => Show::Turret,
         Counter::Roof => Show::Pintle,
         Counter::Forward => Show::Guns,
     };
     vehicle_def(kind).mounts.iter().filter(|mount| mount.show == show).find_map(|mount| match mount.fire {
-        Fire::Bullet { range, weapon, .. } => Some((range, weapon == WEAPON_BLASTER)),
+        Fire::Bullet { range, weapon, .. } => Some((range, weapon)),
         _ => None,
     })
 }
@@ -164,13 +159,13 @@ mod tests {
     #[test]
     fn the_guns_whose_rounds_the_server_does_not_send_are_the_ones_that_fire_bullets() {
         use shared::vehicles::pbv::PBV_CANNON_RANGE;
-        assert_eq!(bullets(KIND_PBV, Counter::Turret), Some((PBV_CANNON_RANGE, false)), "a Pbv's 20 mm rounds are bullets");
-        assert_eq!(bullets(KIND_HELI, Counter::Turret), Some((PBV_CANNON_RANGE, false)), "and so are a Hind's nose gun's");
+        assert_eq!(bullets(KIND_PBV, Counter::Turret), Some((PBV_CANNON_RANGE, WEAPON_AUTOCANNON)), "a Pbv's 20 mm rounds are bullets");
+        assert_eq!(bullets(KIND_HELI, Counter::Turret), Some((PBV_CANNON_RANGE, WEAPON_AUTOCANNON)), "and so are a Hind's nose gun's");
         assert!(bullets(KIND_PLANE, Counter::Forward).is_some() && bullets(KIND_PLANE, Counter::Turret).is_some(), "a plane's forward guns and its ring gun");
-        assert!(bullets(KIND_TANK, Counter::Roof).is_some_and(|(range, bolt)| range > 100.0 && !bolt), "a tank's roof gun");
+        assert!(bullets(KIND_TANK, Counter::Roof).is_some_and(|(range, weapon)| range > 100.0 && weapon == WEAPON_MG), "a tank's roof gun");
         assert_eq!(bullets(KIND_TANK, Counter::Turret), None, "its main gun's shells are sent");
         assert_eq!(bullets(KIND_STRF, Counter::Turret), None, "and so are a Strf 90's 40 mm rounds");
-        assert!(bullets(KIND_ION, Counter::Forward).is_some_and(|(_, bolt)| bolt), "an Ion's are bolts");
+        assert!(bullets(KIND_ION, Counter::Forward).is_some_and(|(_, weapon)| weapon == WEAPON_BLASTER), "an Ion's are bolts");
         assert_eq!(bullets(KIND_JEEP, Counter::Turret), None, "a jeep has no gun");
     }
 
@@ -184,6 +179,7 @@ mod tests {
         assert_eq!(turret_gun(KIND_TUPP), None, "its eyes charge, which is not a round");
         assert_eq!(forward_guns(KIND_ION), Bang::Blaster);
         assert_eq!(forward_guns(KIND_PLANE), Bang::Cannon { heavy: false });
-        assert!(flash(Bang::Cannon { heavy: true }) > flash(Bang::Cannon { heavy: false }) && flash(Bang::Blaster).is_none());
+        assert_eq!(forward_muzzle(KIND_ION), &looks::muzzles::BLASTER);
+        assert_eq!(forward_muzzle(KIND_PLANE), &looks::muzzles::AUTOCANNON);
     }
 }

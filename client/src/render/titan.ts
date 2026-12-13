@@ -1,44 +1,17 @@
 import { Group, Mesh, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { parseModel, unlitMaterial } from './models'
 import { MATTE, litMaterial } from './lit'
-import { HANDS_GRIP_LEFT, HANDS_GRIP_RIGHT, THRUST_LIFT, wrapAngle } from '@/net/codec'
-import { TITAN_ANKLE_HEIGHT, TITAN_ELBOW_POLE, TITAN_EYE, TITAN_FIST_REST, TITAN_FOOT_HALF, TITAN_FOREARM_LENGTH, TITAN_GUN_BARRELS, TITAN_GUN_HAND, TITAN_HEAD_DOWN, TITAN_HEAD_PIVOT, TITAN_HEAD_SLEW, TITAN_HEAD_TURN, TITAN_HEAD_UP, TITAN_KNEE_POLE, TITAN_SHIN_LENGTH, TITAN_THIGH_LENGTH, TITAN_UPPER_ARM_LENGTH, TITAN_HALF_EXTENTS, TITAN_RIDE_HEIGHT, TITAN_SHOULDER, TITAN_STEP_LIFT } from '@/sim/consts'
+import { THRUST_LIFT } from '@/net/codec'
+import { TITAN_EYE, TITAN_GUN_HAND, TITAN_HEAD_PIVOT, KIND_TITAN } from '@/sim/consts'
+import { SCHEMA } from '@/net/components.generated'
 import type { Titan } from '@/entities/units'
+import { initSync, TitanFrames, type Others } from '@/sim/wasm/sim'
 import { clamp } from '@/math'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
+import { pairsOf, pick } from './looks'
 
-/** Paint colours handed out by vehicle id, so two Titans are told apart. */
-/** A Titan's two colours, its armour and the second colour under it: which pair it wears goes by its id. */
-const PAINTS = [
-  [0xd99a1c, 0x1c3a78],
-  [0xb8402a, 0x2c3138],
-  [0xd8d4c8, 0x2f5d3a],
-  [0x8a9aa8, 0x7a2f2a],
-] as const
 export const TITAN_MODEL_URL = assetUrl('models/titan.glb')
-/**
- * Upper arm and forearm, thigh and shin, and how far the ankle is above the sole, metres: the server's,
- * whose hit shapes are bent by the same IK (`UPPER`, `FORE`, `THIGH`, `SHIN`, `PAD` in build_titan.py).
- */
-const UPPER = TITAN_UPPER_ARM_LENGTH
-const FORE = TITAN_FOREARM_LENGTH
-const THIGH = TITAN_THIGH_LENGTH
-const SHIN = TITAN_SHIN_LENGTH
-const PAD = TITAN_ANKLE_HEIGHT
-/** A `titan` component's `step` with both feet off the ground (`Step::Airborne` on the server). */
-export const STEP_AIRBORNE = 203
-
-/**
- * The foot (0 left) a `titan` component's `step` has in the air, and how far through its step it is,
- * 0..1; null with both on the ground (`Step::from_byte` on the server).
- */
-export function swinging(step: number): { foot: number; progress: number } | null {
-  if (step >= 1 && step <= 100) return { foot: 0, progress: (step - 1) / 99 }
-  if (step >= 101 && step <= 200) return { foot: 1, progress: (step - 101) / 99 }
-  return null
-}
-
 let asset: Node | null = null
 
 /**
@@ -56,77 +29,50 @@ export async function loadTitanModel(url = TITAN_MODEL_URL) {
   await parseTitanModel(await response.arrayBuffer())
 }
 
-const DOWN = new Vector3(0, -1, 0)
-const scratch = { along: new Vector3(), side: new Vector3(), x: new Vector3(), y: new Vector3(), z: new Vector3(), basis: new Matrix4() }
-
 /**
- * Two-bone IK: where the joint between a bone `a` long from `root` and one `b` long to `target` is,
- * bent towards `pole`. A target out of the bones' reach is brought to the end of it, and `end` is
- * where the second bone then ends.
+ * Where each thing a frame says starts in `TitanFrames`' numbers (`crates/sim-wasm/src/titan.rs`, as
+ * `PARTS`, `FISTS` and the rest there): every part, seven numbers each (where it is and how it is turned
+ * in the hull's frame), the torso, the head and then each side's in the order `SIDE_PARTS` has them; then each fist and elbow, each sole from the
+ * hull's middle along the world's axes, which hands are closed, which feet came down, the landing speed
+ * (NaN for none), the barrels' turn, the head's yaw and pitch, and the searchlight's place and way. A test
+ * there holds each of these, and the gaze's modes below, to the Rust's.
  */
-export function bend(root: Vector3, target: Vector3, a: number, b: number, pole: Vector3, joint: Vector3, end: Vector3) {
-  const { along, side } = scratch
-  along.subVectors(target, root)
-  const reach = Math.min(Math.max(along.length(), Math.abs(a - b) + 0.01), a + b - 0.01)
-  if (along.lengthSq() < 1e-8) along.set(0, -1, 0)
-  along.normalize()
-  // How far along the line the joint is, and how far off it.
-  const foot = (a * a - b * b + reach * reach) / (2 * reach)
-  const off = Math.sqrt(Math.max(0, a * a - foot * foot))
-  side.copy(pole).addScaledVector(along, -pole.dot(along))
-  if (side.lengthSq() < 1e-6) side.set(1, 0, 0).addScaledVector(along, -along.x)
-  side.normalize()
-  joint.copy(root).addScaledVector(along, foot).addScaledVector(side, off)
-  end.copy(root).addScaledVector(along, reach)
+const PART = 7
+const FISTS = 98
+const ELBOWS = 104
+const SOLES = 110
+const CLOSED = 116
+const FEET_DOWN = 118
+const LANDED = 120
+const BARRELS = 121
+const LAMP = 124
+const FRAME_LEN = 130
+/** The parts of each side in the order the frame has them after the torso and the head (`client_core::titan::Part`). */
+const SIDE_PARTS = ['upper', 'fore', 'fist', 'thigh', 'shin', 'foot'] as const
+/** A frame's gaze: none, slewed as the server turns the head, or there at once. */
+const GAZE_SLEW = 1
+const GAZE_SNAP = 2
+
+/** The `titan` component's fields in wire order, as `TitanFrames.frame` reads a list of them. */
+const TITAN_FIELDS = SCHEMA.find((component) => component.name === 'titan')!.fields.map((field) => field.name as keyof Titan)
+
+/** A `titan` component as the list of its fields in wire order that `TitanFrames.frame` reads: for the specs, which give a Titan its limbs by hand. */
+export function titanLimbs(titan: Titan): Float32Array {
+  return Float32Array.from(TITAN_FIELDS, (name) => titan[name])
 }
 
-/**
- * Turns `node`, whose part hangs down its own -Y with its front to -Z, to hang from `from` towards `to`
- * with its back as near `back` as that allows.
- */
-export function hang(node: Node, from: Vector3, to: Vector3, back: Vector3) {
-  const { x, y, z, basis } = scratch
-  y.subVectors(from, to)
-  if (y.lengthSq() < 1e-8) y.copy(DOWN).negate()
-  y.normalize()
-  z.copy(back).addScaledVector(y, -back.dot(y))
-  if (z.lengthSq() < 1e-6) z.set(0, 1, 0).addScaledVector(y, -y.y)
-  z.normalize()
-  x.crossVectors(y, z)
-  node.position.copy(from)
-  node.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z).elements)
-}
+/** No limbs: a Titan the server has said nothing of, which hangs its arms. */
+const HANGING = new Float32Array(0)
 
-/** How fast a round's blow knocks a Titan's fist from where it is held, m/s for a shell through the forearm; how fast the arm swings back, Hz, how much of each swing is lost, and the furthest it is knocked, metres. */
-const ARM_KNOCK = 9
-const ARM_SWAY_HZ = 1.4
-const ARM_SWAY_DAMPING = 0.3
-const ARM_KNOCK_MOST = 3
-/** How fast a round leaving the gun kicks its fist back along the forearm, m/s. */
-const GUN_KICK = 6
-/** How quickly the barrels come round to the next one after a round, per second: most of the way in a tenth of a second. */
-const BARREL_TURN_RATE = 25
-
-/** How far ahead of the pilot's eye and below it the searchlight shines from, metres. */
-const LAMP_AHEAD = 0.9
-const LAMP_BELOW = 0.4
-
-/**
- * How a Titan's head is turned from its hull, `[yaw, pitch]` in radians (+ left, + up), to follow a look
- * along `yaw` and `pitch` in the world from a hull turned by `rotation`: within what its neck allows.
- * The server's `titans::turn_head` turns it the same way.
- */
-export function headTurn(yaw: number, pitch: number, rotation: readonly [number, number, number, number]): [number, number] {
-  const flat = Math.cos(pitch)
-  const look = new Vector3(-Math.sin(yaw) * flat, Math.sin(pitch), -Math.cos(yaw) * flat).applyQuaternion(new Quaternion(...rotation).invert())
-  return [clamp(Math.atan2(-look.x, -look.z), -TITAN_HEAD_TURN, TITAN_HEAD_TURN), clamp(Math.asin(clamp(look.y, -1, 1)), -TITAN_HEAD_DOWN, TITAN_HEAD_UP)]
-}
+/** The module's memory, set up before any Titan is drawn (`Game.start`, the specs' setup): `initSync` hands back what was made then. */
+let wasmMemory: WebAssembly.Memory | null = null
+const memory = () => (wasmMemory ??= initSync({ module: new Uint8Array() }).memory)
 
 /** A head turned by `[yaw, pitch]` from the hull, as a rotation in the hull's frame. */
 const headTurned = ([yaw, pitch]: readonly [number, number]) => new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), pitch))
 
 /**
- * Where the pilot's eye is in the hull's frame when the head is turned by `head` (`headTurn`): `TITAN_EYE`,
+ * Where the pilot's eye is in the hull's frame when the head is turned by `head` (`titanHeadTurn`): `TITAN_EYE`,
  * and `ahead` metres out of the visor from it, carried round the neck with the head.
  */
 export function headEye(head: readonly [number, number], ahead = 0): Vector3 {
@@ -150,10 +96,12 @@ export function cockpitEye(head: readonly [number, number], pitch: number): Vect
 }
 
 /**
- * A Titan: its torso on the hull, its head turned to where its pilot looks, and its arms and legs bent by IK to where the server has its fists
- * and feet (`Titan`). Nothing here decides where a limb is: with no word from the server yet the arms
- * hang and the legs stand straight under the hips. The mesh is `titan.glb`; its nodes are named in
- * `build_titan.py`.
+ * A Titan: its torso on the hull, its head turned to where its pilot looks, and its arms and legs bent by
+ * IK to where the server has its fists and feet. Nothing here decides where a limb is: each frame's
+ * parts come from `client_core::titan::Animated` in the WASM (`TitanFrames`), which reads the limbs from
+ * everyone else as last sampled, and this places the model's nodes where it says. With no word from the
+ * server yet the arms hang and the legs stand straight under the hips. The mesh is `titan.glb`; its
+ * nodes are named in `build_titan.py`.
  */
 export class TitanModel implements VehicleModel {
   readonly root = new Group()
@@ -164,43 +112,37 @@ export class TitanModel implements VehicleModel {
   private readonly fist: Node[]
   private readonly open: Node[]
   private readonly closed: Node[]
-  private readonly thigh: Node[]
-  private readonly shin: Node[]
-  private readonly foot: Node[]
   private readonly head: Node
-  private limbs: Titan | null = null
+  /** Each side's placed parts in the order a frame has them (`SIDE_PARTS`), left then right. */
+  private readonly sides: Node[][]
+  /** Its frames, worked in the WASM, and a view of the numbers each writes, renewed when the module's memory grows. */
+  private readonly frames = new TitanFrames()
+  private values: Float32Array | null = null
+  /** Where its limbs come from: everyone else as last sampled, by this Titan's id, or a list of a `titan` component's fields (`titanLimbs`); none, and it hangs them. */
+  private source: Others | Float32Array | null = null
   /** Where its own pilot looks, for the next frame drawn: the head's turn from the hull, and whether it is there at once. */
   private gaze: { turn: readonly [number, number]; snap: boolean; inside: boolean } | null = null
   private readonly beam = { at: new Vector3(), direction: new Vector3() }
-  /** How the head is turned from the hull as drawn, `[yaw, pitch]` in radians. */
-  private readonly facing: [number, number] = [0, 0]
+  /** The searchlight's place and way in the hull's frame, as drawn. */
+  private readonly lamp = [new Vector3(), new Vector3(0, 0, -1)] as const
   /** Each fist's middle in the hull frame, as drawn. */
   private readonly fists = [new Vector3(), new Vector3()]
   /** The elbow of the arm that holds the gun (`TITAN_GUN_HAND`), in the hull frame, as drawn. */
   private readonly gunElbow = new Vector3(0, -1, 0)
-  /** The rotary cannon's three barrels (`barrels_R`), and how far round they are still to turn, radians about the forearm's line. */
+  /** Each sole from the middle of the hull along the world's axes, as drawn. */
+  private readonly soleOffsets = [new Vector3(), new Vector3()]
+  /** The rotary cannon's three barrels (`barrels_R`). */
   private readonly barrels: Node | null
-  private barrelTurn = 0
-  /** Whether each foot was in the air a frame ago, and the way each points, radians about +Y: as it was put down. */
-  private readonly stepping = [false, false]
-  private readonly pointing = [0, 0]
-  private seen = false
-  /** Whether it was off the ground a frame ago, how fast it was coming down then, m/s, and when and how high it was. */
-  private flying = false
-  private fall = 0
+  /** When the frame before was drawn, ms. */
   private stamp = 0
-  private height = 0
   private slammed: { at: [number, number, number]; speed: number } | null = null
   private steps: { at: [number, number, number]; weight: number }[] = []
-  /** How far each fist is knocked from where it is held by rounds striking its arm, metres in the hull frame, and how fast. */
-  private readonly knocked = [new Vector3(), new Vector3()]
-  private readonly knocking = [new Vector3(), new Vector3()]
 
-  constructor(id: number) {
+  constructor(private readonly id: number) {
     if (!asset) throw new Error('loadTitanModel() must finish before Titans are created')
     const model = asset.clone()
     this.root.add(model)
-    const [armour, under] = PAINTS[id % PAINTS.length]!
+    const [armour, under] = pick(pairsOf(KIND_TITAN), id)
     this.paint = litMaterial({ color: armour, ...MATTE })
     this.trim = litMaterial({ color: under })
     model.traverse((node) => {
@@ -214,9 +156,8 @@ export class TitanModel implements VehicleModel {
     this.fist = pair('fist')
     this.open = pair('open')
     this.closed = pair('closed')
-    this.thigh = pair('thigh')
-    this.shin = pair('shin')
-    this.foot = pair('foot')
+    const parts = SIDE_PARTS.map(pair)
+    this.sides = [0, 1].map((side) => parts.map((nodes) => nodes[side]!))
     this.head = model.getObjectByName('head')!
     this.barrels = model.getObjectByName('barrels_R') ?? null
   }
@@ -228,23 +169,24 @@ export class TitanModel implements VehicleModel {
   recoil(node: Node, way: Vector3, strength: number) {
     for (let at: Node | null = node; at && at !== this.root; at = at.parent) {
       for (let index = 0; index < 2; index++) {
-        const parts = [this.upper[index], this.fore[index], this.fist[index]]
-        if (!parts.includes(at)) continue
+        if (at !== this.upper[index] && at !== this.fore[index] && at !== this.fist[index]) continue
         // A blow on the forearm or the fist swings it further than one by the shoulder.
-        const reach = at === this.upper[index] ? 0.5 : 1
-        this.knocking[index]!.addScaledVector(way, ARM_KNOCK * strength * reach)
+        this.frames.knock(index, at === this.upper[index], way.x, way.y, way.z, strength)
         return
       }
     }
   }
 
-  /** Where the server has its fists and feet, or null before it has said. */
-  setLimbs(limbs: Titan | null) {
-    this.limbs = limbs
+  /**
+   * Where its limbs come from: everyone else (`Others`), as their last `sampleAll` drew this Titan, or a
+   * list of a `titan` component's fields (`titanLimbs`); null before the server has said.
+   */
+  setLimbs(source: Others | Float32Array | null) {
+    this.source = source
   }
 
   /**
-   * Its own pilot looks so that the head is turned by `turn` (`headTurn`) in the next frame drawn, sooner
+   * Its own pilot looks so that the head is turned by `turn` (`titanHeadTurn`) in the next frame drawn, sooner
    * than the server says so. With `snap` the head is there at once, as it must be for a pilot looking out
    * of it; without, it turns as fast as the server turns it. With `inside` the pilot looks out from the
    * cockpit, and the head they sit in is not drawn for that frame.
@@ -258,11 +200,10 @@ export class TitanModel implements VehicleModel {
    * `update`. The vectors are reused by the next call.
    */
   searchlight(): { at: Vector3; direction: Vector3 } {
-    this.root.updateWorldMatrix(true, true)
-    const world = new Matrix4().fromArray(this.head.matrixWorld)
-    this.beam.direction.set(0, 0, -1).transformDirection(world)
-    // The pilot's eye is at the visor: the lamp is a little ahead of it and below, out of their view.
-    this.beam.at.set(TITAN_EYE[0] - TITAN_HEAD_PIVOT[0], TITAN_EYE[1] - TITAN_HEAD_PIVOT[1] - LAMP_BELOW, TITAN_EYE[2] - TITAN_HEAD_PIVOT[2] - LAMP_AHEAD).applyMatrix4(world)
+    this.root.updateWorldMatrix(true, false)
+    const world = new Matrix4().fromArray(this.root.matrixWorld)
+    this.beam.at.copy(this.lamp[0]).applyMatrix4(world)
+    this.beam.direction.copy(this.lamp[1]).transformDirection(world)
     return this.beam
   }
 
@@ -285,11 +226,9 @@ export class TitanModel implements VehicleModel {
     return { origin, direction }
   }
 
-  /** The gun fist kicked back along its forearm by a round leaving, and its barrels turned on to the next. */
-  kick() {
-    const back = this.gunElbow.clone().sub(this.fists[TITAN_GUN_HAND]!).normalize()
-    this.knocking[TITAN_GUN_HAND]!.addScaledVector(back, GUN_KICK)
-    this.barrelTurn += (2 * Math.PI) / TITAN_GUN_BARRELS
+  /** `rounds` left the gun since the frame before: each kicks the gun fist back along its forearm and turns its barrels on to the next, at most four of them (`client_core::mounted::MOST_ROUNDS`). */
+  kick(rounds = 1) {
+    this.frames.kick(rounds)
   }
 
   /** The footfalls since the last call, for the thud that goes with each. */
@@ -308,115 +247,78 @@ export class TitanModel implements VehicleModel {
 
   /** Where the middle of each sole is in the world, left then right, where it was last placed. */
   soles(): Vector3[] {
-    this.root.updateWorldMatrix(true, false)
-    const world = new Matrix4().fromArray(this.root.matrixWorld)
-    return this.foot.map((foot) => new Vector3(foot.position.x, foot.position.y, foot.position.z).applyMatrix4(world).add(new Vector3(0, -PAD, 0)))
+    return this.soleOffsets.map((sole) => sole.clone().add(this.root.position))
   }
 
   /** The thrusters firing for `flags` (`THRUST_*`), where it was last placed: one under each foot, blowing down. */
   jets(flags: number): { at: Vector3; direction: Vector3 }[] {
     if (!(flags & THRUST_LIFT)) return []
-    this.root.updateWorldMatrix(true, false)
-    const world = new Matrix4().fromArray(this.root.matrixWorld)
-    return this.foot.map((foot) => ({ at: new Vector3(foot.position.x, foot.position.y, foot.position.z).applyMatrix4(world).add(new Vector3(0, -PAD, 0)), direction: DOWN.clone() }))
+    return this.soleOffsets.map((sole) => ({ at: sole.clone().add(this.root.position), direction: new Vector3(0, -1, 0) }))
+  }
+
+  /** The numbers the last frame wrote, read where they are in the module's memory. */
+  private frameValues(): Float32Array {
+    const buffer = memory().buffer
+    if (this.values?.buffer !== buffer) this.values = new Float32Array(buffer, this.frames.outPtr(), FRAME_LEN)
+    return this.values
   }
 
   /** Places the Titan and bends its limbs to where they are. `steer`, `seats` and the rest are unused. */
   update(position: readonly [number, number, number], rotation: readonly [number, number, number, number]) {
-    this.root.position.set(...position)
-    this.root.quaternion.set(...rotation)
-    const limbs = this.limbs
-    const step = swinging(limbs?.step ?? 0)
-    // Off the ground, how fast it is coming down is kept for when it lands.
+    const [x, y, z] = position
+    const [qx, qy, qz, qw] = rotation
+    this.root.position.set(x, y, z)
+    this.root.quaternion.set(qx, qy, qz, qw)
     const now = performance.now()
-    const dt = Math.max(0.004, (now - this.stamp) / 1000)
-    const flying = limbs?.step === STEP_AIRBORNE
-    if (flying && this.flying && dt < 0.25) this.fall = Math.max(0, (this.height - position[1]) / dt)
-    if (!flying && this.flying && limbs) {
-      this.slammed = { at: [position[0] + (limbs.flx + limbs.frx) / 2, position[1] + (limbs.fly + limbs.fry) / 2, position[2] + (limbs.flz + limbs.frz) / 2], speed: this.fall }
-      this.fall = 0
-    }
-    this.flying = flying
+    const seconds = Math.max(0.004, (now - this.stamp) / 1000)
     this.stamp = now
-    // The barrels come round to the next one, turning about the forearm's line (the fist's Y).
-    if (this.barrels) {
-      const step = this.barrelTurn * (1 - Math.exp(-BARREL_TURN_RATE * dt))
-      this.barrels.rotation.y = (this.barrels.rotation.y + step) % (2 * Math.PI)
-      this.barrelTurn -= step
-    }
-    this.height = position[1]
     // The head: where the server has turned it, or for its own pilot where they look now.
     const gaze = this.gaze
     this.gaze = null
-    const toward = gaze?.turn ?? [limbs?.head_yaw ?? 0, limbs?.head_pitch ?? 0]
-    const most = gaze && !gaze.snap ? TITAN_HEAD_SLEW * Math.min(dt, 0.1) : Infinity
-    for (const axis of [0, 1] as const) this.facing[axis] += clamp(toward[axis]! - this.facing[axis], -most, most)
-    this.head.quaternion.copy(headTurned(this.facing))
-    this.head.visible = !gaze?.inside
-    const flags = limbs?.flags ?? 0
-    const turn = new Quaternion(...rotation)
-    const unturn = turn.clone().invert()
-    const [, hy] = TITAN_HALF_EXTENTS
-    const back = new Vector3(0, 0, 1)
-    const joint = new Vector3()
-    const end = new Vector3()
-    for (let index = 0; index < 2; index++) {
-      const side = index === 0 ? -1 : 1
-      // The arm: shoulder to the fist, the elbow out, down and back.
-      const shoulder = new Vector3(side * TITAN_SHOULDER[0], TITAN_SHOULDER[1], TITAN_SHOULDER[2])
-      const wanted = limbs
-        ? new Vector3(index === 0 ? limbs.lx : limbs.rx, index === 0 ? limbs.ly : limbs.ry, index === 0 ? limbs.lz : limbs.rz)
-        : new Vector3(side * TITAN_FIST_REST[0], TITAN_FIST_REST[1], TITAN_FIST_REST[2])
-      // Knocked by the rounds striking the arm: a damped spring back to where it is held.
-      const knocked = this.knocked[index]!
-      const knocking = this.knocking[index]!
-      const w = 2 * Math.PI * ARM_SWAY_HZ
-      knocking.addScaledVector(knocked, -w * w * Math.min(dt, 0.05)).multiplyScalar(Math.max(0, 1 - 2 * ARM_SWAY_DAMPING * w * Math.min(dt, 0.05)))
-      knocked.addScaledVector(knocking, Math.min(dt, 0.05))
-      if (knocked.length() > ARM_KNOCK_MOST) knocked.setLength(ARM_KNOCK_MOST)
-      wanted.add(knocked)
-      bend(shoulder, wanted, UPPER, FORE, new Vector3(side * TITAN_ELBOW_POLE[0], TITAN_ELBOW_POLE[1], TITAN_ELBOW_POLE[2]), joint, end)
-      hang(this.upper[index]!, shoulder, joint, back)
-      hang(this.fore[index]!, joint, end, back)
-      hang(this.fist[index]!, end, end.clone().addScaledVector(end.clone().sub(joint).normalize(), 1), back)
-      this.fists[index]!.copy(end)
-      if (index === TITAN_GUN_HAND) this.gunElbow.copy(joint)
-      const gripping = (flags & (index === 0 ? HANDS_GRIP_LEFT : HANDS_GRIP_RIGHT)) !== 0
-      this.open[index]!.visible = !gripping
-      this.closed[index]!.visible = gripping
-
-      // The leg: hip to the ankle over where the foot stands, the knee forward.
-      const hip = new Vector3(side * TITAN_FOOT_HALF, -hy, 0)
-      const sole = limbs
-        ? new Vector3(position[0] + (index === 0 ? limbs.flx : limbs.frx), position[1] + (index === 0 ? limbs.fly : limbs.fry), position[2] + (index === 0 ? limbs.flz : limbs.frz))
-        : hip.clone().applyQuaternion(turn).add(new Vector3(...position)).setY(position[1] - TITAN_RIDE_HEIGHT)
-      // The foot that is stepping is lifted here: the server sends the ground it is over.
-      const progress = step?.foot === index ? step.progress : null
-      if (progress !== null) sole.y += TITAN_STEP_LIFT * Math.sin(Math.PI * progress)
-      const ankle = sole.clone().setY(sole.y + PAD).sub(new Vector3(...position)).applyQuaternion(unturn)
-      bend(hip, ankle, THIGH, SHIN, new Vector3(...TITAN_KNEE_POLE), joint, end)
-      hang(this.thigh[index]!, hip, joint, back)
-      hang(this.shin[index]!, joint, end, back)
-      // The foot stays flat. On the ground it points the way it was put down, while the Titan turns over
-      // it; in the air it comes round to the way the Titan faces.
-      const nose = new Vector3(0, 0, -1).applyQuaternion(turn)
-      const facing = Math.atan2(-nose.x, -nose.z)
-      if (!this.seen || !limbs) this.pointing[index] = facing
-      else if (progress !== null) this.pointing[index]! += wrapAngle(facing - this.pointing[index]!) * progress
-      const level = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), this.pointing[index]!)
-      this.foot[index]!.position.copy(end)
-      this.foot[index]!.quaternion.copy(unturn).multiply(level)
-
-      // A foot that was in the air and is not has come down.
-      if (this.stepping[index] && progress === null) this.steps.push({ at: [sole.x, sole.y, sole.z], weight: 1 })
-      this.stepping[index] = progress !== null
+    const mode = gaze ? (gaze.snap ? GAZE_SNAP : GAZE_SLEW) : 0
+    const [yaw, pitch] = gaze?.turn ?? [0, 0]
+    const source = this.source
+    if (source instanceof Float32Array || !source) this.frames.frame(source ?? HANGING, x, y, z, qx, qy, qz, qw, seconds, mode, yaw, pitch)
+    else this.frames.frameOf(source, this.id, x, y, z, qx, qy, qz, qw, seconds, mode, yaw, pitch)
+    const v = this.frameValues()
+    const place = (node: Node, at: number) => {
+      node.position.set(v[at]!, v[at + 1]!, v[at + 2]!)
+      node.quaternion.set(v[at + 3]!, v[at + 4]!, v[at + 5]!, v[at + 6]!)
     }
-    this.seen = true
+    // The head turns on its neck; the torso is the hull's.
+    this.head.quaternion.set(v[PART + 3]!, v[PART + 4]!, v[PART + 5]!, v[PART + 6]!)
+    this.head.visible = !gaze?.inside
+    for (let side = 0; side < 2; side++) {
+      const nodes = this.sides[side]!
+      for (let part = 0; part < SIDE_PARTS.length; part++) place(nodes[part]!, (2 + side * SIDE_PARTS.length + part) * PART)
+      this.fists[side]!.set(v[FISTS + side * 3]!, v[FISTS + side * 3 + 1]!, v[FISTS + side * 3 + 2]!)
+      this.soleOffsets[side]!.set(v[SOLES + side * 3]!, v[SOLES + side * 3 + 1]!, v[SOLES + side * 3 + 2]!)
+      const gripping = v[CLOSED + side] === 1
+      this.open[side]!.visible = !gripping
+      this.closed[side]!.visible = gripping
+      // A foot that came down: a footfall, where it stands.
+      if (v[FEET_DOWN + side] === 1) {
+        const sole = this.soleOffsets[side]!
+        this.steps.push({ at: [x + sole.x, y + sole.y, z + sole.z], weight: 1 })
+      }
+    }
+    this.gunElbow.set(v[ELBOWS + TITAN_GUN_HAND * 3]!, v[ELBOWS + TITAN_GUN_HAND * 3 + 1]!, v[ELBOWS + TITAN_GUN_HAND * 3 + 2]!)
+    // Out of the air onto its feet: how hard it landed, between them.
+    const landed = v[LANDED]!
+    if (!Number.isNaN(landed)) {
+      const [left, right] = this.soleOffsets
+      this.slammed = { at: [x + (left!.x + right!.x) / 2, y + (left!.y + right!.y) / 2, z + (left!.z + right!.z) / 2], speed: landed }
+    }
+    // The barrels come round about the forearm's line (the fist's Y).
+    if (this.barrels) this.barrels.rotation.y = v[BARRELS]!
+    this.lamp[0].set(v[LAMP]!, v[LAMP + 1]!, v[LAMP + 2]!)
+    this.lamp[1].set(v[LAMP + 3]!, v[LAMP + 4]!, v[LAMP + 5]!)
   }
 
   dispose() {
     this.paint.dispose()
     this.trim.dispose()
+    this.frames.free()
     this.root.removeFromParent()
   }
 }

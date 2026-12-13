@@ -74,7 +74,8 @@ fn main() -> Result<()> {
     let mut ticks = 0u64;
     let mut said = String::new();
     // The rounds and the blasts and strikes it has been told of since it last said so, and when
-    // that was, seconds.
+    // that was, seconds. The ends of the rounds it holds are not among the strikes: those are struck
+    // where a frame loop flies them to (`Rounds::fly`), which this loop never does.
     let (mut rounds, mut shots, mut told) = (0, 0, 0.0);
     loop {
         let now = began.elapsed().as_secs_f64();
@@ -103,7 +104,8 @@ fn main() -> Result<()> {
             // What has a chassis within sight, nearest first: somewhere to send a player who is to ride.
             if link.client.clock.synced() {
                 let tick = link.client.clock.tick_at(now) - link.client.clock.interp_delay();
-                let mut hulls: Vec<(f64, u8, [f64; 3])> = client_core::others::shown(&link.client.replica, tick, link.client.local_id)
+                link.client.entities.store.sample(tick);
+                let mut hulls: Vec<(f64, u8, [f64; 3])> = client_core::others::shown(&link.client.entities.store, link.client.local_id)
                     .iter()
                     .filter(|shown| shown.entity.orientation.is_some())
                     .map(|shown| ((shown.position[0] - f64::from(x)).hypot(shown.position[2] - f64::from(z)), shown.kind, shown.position))

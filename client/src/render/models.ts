@@ -1,12 +1,14 @@
 import { Geometry, Material, Mesh, parseGlb, type Node } from '@ragnarok/engine'
 import { FIGURE, GLASSY, litMaterial } from './lit'
+import { assetUrl } from '@/assets'
 
 /**
  * Parses a `.glb` into a node tree whose materials are the game's flat lit ones with a figure's rim
  * light (`FIGURE`, glass a highlight too), keeping each one's name and base colour (so `paint`, `lamp` and the rest can be found and replaced). Every mesh casts a
  * shadow. `convert` can swap a material for something else (a headlight is unlit). `merge` joins plain
  * parts into fewer draws, except those whose material is `paint` or named in `keep`, so they can still be
- * recoloured.
+ * recoloured, and the nodes named in `keep`, so they can still be found and moved: a node of one material
+ * at its parent's origin is otherwise joined into its parent.
  */
 export function parseModel(
   data: ArrayBuffer,
@@ -47,6 +49,7 @@ function mergeParts(root: Node, keep: readonly string[]) {
       m.lit &&
       m.name !== 'paint' &&
       !keep.includes(m.name) &&
+      !keep.includes(mesh.name) &&
       !m.map &&
       !m.normalMap &&
       m.side === 'front' &&
@@ -113,3 +116,44 @@ function shareEqualGeometry(root: Node) {
 
 /** An unlit material of `source`'s colour: lamps and the like. */
 export const unlitMaterial = (source: Material) => new Material({ color: source.color, name: source.name, lit: false })
+
+/** Gives every mesh under `root` drawn in the material named `name` `material` instead. */
+export function swapMaterial(root: Node, name: string, material: Material) {
+  root.traverse((node) => {
+    if (node instanceof Mesh && node.material.name === name) node.material = material
+  })
+}
+
+/** Every model file's materials as the browser built those models in code: flat lit, with no rim light. */
+export const plainMaterial = (source: Material) => litMaterial({ color: source.color, name: source.name })
+
+/**
+ * A model every thing of its kind clones: `client/public/models/<file>.glb`, parsed once (`parse`, by
+ * default `parseModel` merged with its materials plain). It must be loaded (`load`, or `read` from bytes in
+ * a spec) before the first clone.
+ */
+export class ModelFile {
+  private node: Node | null = null
+
+  constructor(
+    readonly file: string,
+    private readonly parse: (data: ArrayBuffer) => Node = (data) => parseModel(data, plainMaterial, { merge: true }),
+  ) {}
+
+  readonly load = async () => {
+    const url = assetUrl(`models/${this.file}.glb`)
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
+    this.read(await response.arrayBuffer())
+  }
+
+  read(data: ArrayBuffer) {
+    this.node = this.parse(data)
+  }
+
+  /** A copy of the model, its materials shared with every other copy until one is replaced. */
+  clone(): Node {
+    if (!this.node) throw new Error(`${this.file}.glb must finish loading before it is drawn`)
+    return this.node.clone()
+  }
+}

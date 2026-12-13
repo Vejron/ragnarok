@@ -1,9 +1,9 @@
-import { Group, boxGeometry, cylinderGeometry } from '@ragnarok/engine'
-import { TowedGun } from './towedgun'
+import { type Node } from '@ragnarok/engine'
+import { TowedGun, gunModel } from './towedgun'
 import type { VehicleModel } from './car'
 import type { Turret } from '@/entities/units'
 import { TURRET_STOWED } from '@/net/codec'
-import { PAK_AXLES_Z, PAK_BARREL_LENGTH, PAK_GUN_PIVOT, PAK_SEAT_HEAD, PAK_TONGUE_Z, PAK_TRACK_HALF, PAK_WHEEL_RADIUS } from '@/sim/consts'
+import { PAK_AXLES_Z, PAK_SEAT_HEAD, PAK_TONGUE_Z, PAK_WHEEL_RADIUS } from '@/sim/consts'
 import { lerp } from '@/math'
 
 /** The road wheels' axle (`axles` in `pak.rs`; the second is the trails' spades). */
@@ -17,10 +17,6 @@ const RECOIL_SECONDS = 0.45
 const RECOIL_STROKE = 0.55
 /** Closing or opening the trails, seconds. */
 export const STOW_SECONDS = 1.2
-const PAINT = 0x8f7d52
-const STEEL = 0x3d4042
-const RUBBER = 0x1d1f20
-
 /** Each trail's hinge on the axle carriage, its x mirrored for the right trail. */
 const HINGE: [number, number, number] = [0.16, -0.28, AXLE_Z + 0.15]
 /** Where the closed trails meet: the towing eye the car's joint holds (`PAK_TONGUE_Z`). */
@@ -33,41 +29,8 @@ const TRAIL_OPEN = 0.4
 const TRAIL_RAISED = Math.asin((EYE[1] - HINGE[1]) / TRAIL_LENGTH)
 const TRAIL_DOWN = -Math.asin((HINGE[1] - (GROUND_Y + 0.08)) / TRAIL_LENGTH)
 
-// Shared by every Pak: parts only ever move, so none of these is disposed.
-const AXLE = cylinderGeometry(0.05, 0.05, 2 * PAK_TRACK_HALF, 8)
-AXLE.rotateZ(Math.PI / 2)
-const SADDLE = boxGeometry(0.5, 0.22, 0.5)
-const TYRE = cylinderGeometry(PAK_WHEEL_RADIUS, PAK_WHEEL_RADIUS, 0.14, 18)
-// Turned onto its axle, which runs across the gun, so the wheel spins about X.
-TYRE.rotateZ(Math.PI / 2)
-const DISC = cylinderGeometry(PAK_WHEEL_RADIUS - 0.07, PAK_WHEEL_RADIUS - 0.07, 0.16, 18)
-DISC.rotateZ(Math.PI / 2)
-// Six-sided so the hub shows the wheel turning.
-const HUB = cylinderGeometry(0.09, 0.09, 0.22, 6)
-HUB.rotateZ(Math.PI / 2)
-const TRAIL = boxGeometry(0.11, 0.15, TRAIL_LENGTH)
-TRAIL.translate(0, 0, TRAIL_LENGTH / 2)
-const SPADE = boxGeometry(0.34, 0.3, 0.04)
-SPADE.translate(0, -0.15, 0)
-const EYE_RING = cylinderGeometry(0.08, 0.08, 0.05, 10)
-const APRON = boxGeometry(1.1, 0.32, 0.02)
-const PIVOT_BLOCK = boxGeometry(0.34, 0.2, 0.4)
-/** The shield: a main plate the barrel passes through, and a second, spaced plate in front of it. */
-const SHIELD = boxGeometry(0.62, 0.78, 0.02)
-const SHIELD_FRONT = boxGeometry(0.66, 0.72, 0.02)
-const SHIELD_TOP = boxGeometry(1.5, 0.1, 0.02)
-const CRADLE = boxGeometry(0.2, 0.18, 1.1)
-const RECUPERATOR = cylinderGeometry(0.05, 0.05, 1.0, 8)
-RECUPERATOR.rotateX(-Math.PI / 2)
-const TUBE = cylinderGeometry(0.03, 0.05, PAK_BARREL_LENGTH, 12)
-// The barrel's own axis runs along -Z from the trunnions, so it lies along the gun's aim at zero angles.
-TUBE.rotateX(-Math.PI / 2)
-TUBE.translate(0, 0, -PAK_BARREL_LENGTH / 2)
-const BAFFLE = cylinderGeometry(0.07, 0.07, 0.08, 10)
-BAFFLE.rotateX(-Math.PI / 2)
-const BREECH = boxGeometry(0.2, 0.2, 0.32)
-const SIGHT = boxGeometry(0.06, 0.08, 0.26)
-const WHEEL_GUARD = boxGeometry(0.06, 0.3, 0.3)
+/** `pak.glb` (built by `tools/vehicles/build_guns.py`), set up to fire. */
+export const PAK_MODEL = gunModel('pak')
 
 const smooth = (from: number, to: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - from) / (to - from)))
@@ -76,9 +39,9 @@ const smooth = (from: number, to: number, x: number) => {
 
 /** One split trail: the yaw at its hinge, the pitch inside it, and the spade folding at its tip. */
 interface Trail {
-  readonly yaw: Group
-  readonly pitch: Group
-  readonly spade: Group
+  readonly yaw: Node
+  readonly pitch: Node
+  readonly spade: Node
   /** +1 for the right trail, -1 for the left. */
   readonly side: number
 }
@@ -93,86 +56,17 @@ interface Trail {
  * lift into the towing eye, so it travels muzzle-last behind the car. Let go, the trails spread again.
  */
 export class PakModel extends TowedGun implements VehicleModel {
-  private readonly trails: Trail[] = []
+  private readonly trails: Trail[]
 
   constructor(_id: number) {
-    super(PAINT, STEEL, RUBBER)
-    this.buildCarriage()
-    for (const side of [-1, 1]) this.trails.push(this.buildTrail(side))
-    this.buildGun()
-
+    super(PAK_MODEL)
+    this.spinners.push(this.named('wheel_L'), this.named('wheel_R'))
+    this.trails = [-1, 1].map((side) => {
+      const label = side < 0 ? 'L' : 'R'
+      return { yaw: this.named(`trail_${label}`), pitch: this.named(`pitch_${label}`), spade: this.named(`spade_${label}`), side }
+    })
     this.seat.position.set(...PAK_SEAT_HEAD)
     this.mount.add(this.seat)
-  }
-
-  /** The axle and its saddle, the road wheels, and the apron hung under the shield. */
-  private buildCarriage() {
-    this.part(AXLE, this.steel, this.root, 0, WHEEL_Y, AXLE_Z)
-    this.part(SADDLE, this.paint, this.root, 0, -0.22, AXLE_Z)
-    for (const side of [-1, 1]) {
-      const wheel = new Group()
-      wheel.name = side < 0 ? 'wheel_L' : 'wheel_R'
-      wheel.position.set(side * PAK_TRACK_HALF, WHEEL_Y, AXLE_Z)
-      this.part(TYRE, this.rubber, wheel, 0, 0, 0)
-      this.part(DISC, this.paint, wheel, 0, 0, 0)
-      this.part(HUB, this.steel, wheel, side * 0.03, 0, 0, false)
-      this.spinners.push(wheel)
-      this.root.add(wheel)
-      this.part(WHEEL_GUARD, this.paint, this.root, side * (PAK_TRACK_HALF - 0.14), -0.1, AXLE_Z)
-    }
-    // The lower shield, between the wheels: it does not traverse.
-    const apron = this.part(APRON, this.paint, this.root, 0, -0.42, AXLE_Z - 0.3)
-    apron.rotation.x = -0.15
-  }
-
-  /** One trail, hinged on the axle carriage, with a spade at its tip; the left one carries the towing eye. */
-  private buildTrail(side: number): Trail {
-    const yaw = new Group()
-    yaw.name = side < 0 ? 'trail_L' : 'trail_R'
-    yaw.position.set(side * HINGE[0], HINGE[1], HINGE[2])
-    const pitch = new Group()
-    yaw.add(pitch)
-    this.part(TRAIL, this.paint, pitch, 0, 0, 0)
-    const tip = new Group()
-    tip.name = side < 0 ? 'tip_L' : 'tip_R'
-    tip.position.set(0, 0, TRAIL_LENGTH)
-    pitch.add(tip)
-    const spade = new Group()
-    spade.position.set(0, -0.06, -0.12)
-    this.part(SPADE, this.steel, spade, 0, 0, 0)
-    tip.add(spade)
-    if (side < 0) this.part(EYE_RING, this.steel, tip, -side * 0.06, 0, 0.04)
-    this.root.add(yaw)
-    return { yaw, pitch, spade, side }
-  }
-
-  /** The upper carriage with its shield and sight, and the cradle, recuperator and recoiling barrel it lifts. */
-  private buildGun() {
-    this.mount.name = 'mount'
-    this.mount.position.set(...PAK_GUN_PIVOT)
-    this.root.add(this.mount)
-    this.part(PIVOT_BLOCK, this.paint, this.mount, 0, -0.3, 0.05)
-    // Two plates either side of the barrel's slot, with the top plate across, and the spaced plate ahead.
-    for (const side of [-1, 1]) {
-      const plate = this.part(SHIELD, this.paint, this.mount, side * 0.43, -0.05, -0.22)
-      plate.rotation.set(-0.18, side * -0.12, 0)
-      const front = this.part(SHIELD_FRONT, this.paint, this.mount, side * 0.45, -0.08, -0.3)
-      front.rotation.set(-0.18, side * -0.12, 0)
-    }
-    const top = this.part(SHIELD_TOP, this.paint, this.mount, 0, 0.32, -0.15)
-    top.rotation.x = -0.18
-    this.part(SIGHT, this.steel, this.mount, -0.2, 0.12, 0.2, false)
-
-    this.elevation.name = 'gun'
-    this.mount.add(this.elevation)
-    this.part(CRADLE, this.paint, this.elevation, 0, -0.04, -0.15)
-    this.part(RECUPERATOR, this.steel, this.elevation, 0, -0.13, -0.3)
-
-    this.elevation.add(this.recoiling)
-    this.part(TUBE, this.paint, this.recoiling, 0, 0, 0)
-    // The double-baffle muzzle brake.
-    for (const back of [0.05, 0.17]) this.part(BAFFLE, this.steel, this.recoiling, 0, 0, -PAK_BARREL_LENGTH + back)
-    this.part(BREECH, this.steel, this.recoiling, 0, 0, 0.4)
   }
 
   /**

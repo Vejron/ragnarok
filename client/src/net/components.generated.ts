@@ -1,9 +1,6 @@
 // GENERATED from crates/shared/src/replicated.rs by its tests. Do not edit: change the Rust and
 // run `UPDATE_PARITY=1 cargo test -p shared`. What each component means is documented there.
 
-/** Bit 52 of an update's `set` mask: a `cleared` mask follows it. */
-export const CLEARED = 4503599627370496
-
 /** What a field's integer counts (`UNITS` in the Rust): how the client turns it into its own units, and blends it. */
 export type Unit = 'cm' | 'mrad' | 'quat' | 'axis' | 'byte' | 'dm'
 

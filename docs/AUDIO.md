@@ -132,7 +132,7 @@ In flight, the four projectiles nearest the listener within 200 m each have a vo
 - **A shell, a cannon round or a mortar bomb** whistles, loud as it comes and faint once past.
 - **A dropped bomb's** whistle falls as it comes down.
 
-Someone else's round that passes within 6 m of the listener cracks once (`Events.drawBullets` tests the segment it flew each frame, since a round covers 10–15 m a frame).
+Someone else's round that passes within 6 m of the listener cracks once (`client_core::rounds`' `Rounds::fly`, which both clients run, tests the segment it truly flew each frame, since a round covers 10–15 m a frame, from its second frame on; the browser hears it in `Events.drawBullets`).
 
 ## Water
 

@@ -11,8 +11,8 @@ struct Output {
   params: vec4f,
   // ink darken, ink strength, ink threshold, the distance by which the lines have faded away (metres).
   ink: vec4f,
-  // camera near, camera far, and the pixel in the target the picture starts at (x, y).
-  clip: vec4f,
+  // camera near, camera far (metres); the vec4f after it is aligned to 16 bytes, 8 bytes on.
+  clip: vec2f,
   // how far light past white burns white (0 to 1), light shafts' strength, vignette (0 to 1), Purkinje shift (0 to 1).
   finish: vec4f,
   // Grading: what the shadows are multiplied by (rgb), saturation.
@@ -189,7 +189,7 @@ fn toSrgb(c: vec3f) -> vec3f {
 
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let p = vec2i(pos.xy) - vec2i(output.clip.zw);
+  let p = vec2i(pos.xy);
   var c: vec3f;
   if (output.beams.y > 0.0) {
     c = sharpened(p, output.beams.y);

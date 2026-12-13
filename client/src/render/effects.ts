@@ -2,6 +2,7 @@ import { Color, FlashEffects } from '@ragnarok/engine'
 import type { MuzzleProfile } from './gunfire'
 import { tinted } from './groundlight'
 import { dustCloud, halo, type ParticleSpec, type Particles } from './particles'
+import { BLOOD, BOLT_GREEN, crowdShare } from './looks'
 
 /** Anything with x, y and z: three's Vector3 or the engine's. */
 type V = { x: number; y: number; z: number }
@@ -43,8 +44,6 @@ export interface GunScene {
 const SOOT = [0x161514, 0x0f0e0e, 0x1f1c1a] as const
 const GRIT = [0xb8ad98, 0x9a948a, 0xa89f8c] as const
 const SPARK = [0xffffff, 0xffe08a, 0xffa23a, 0xff6a1a] as const
-/** An Ion's blaster bolt's green (`trails.ts` draws the bolt itself in it). */
-export const BOLT_GREEN = 0x3cff50
 /** A laser's beam, HDR so that it burns: the core white-hot, and the sheath round it a hard saturated red. */
 const BEAM_CORE = new Color().set(7, 3.5, 2.6)
 const BEAM_HOT = new Color().set(4, 0.16, 0.05)
@@ -111,7 +110,7 @@ export class Effects {
     const far = len(sub(muzzle, scene.camera))
     if (far > GUN_RANGE) return
     const alive = scene.smoke.alive
-    const share = (scoped ? 0.3 : far > GUN_THIN ? 0.5 : 1) * (alive > 1500 ? 0.4 : alive > 800 ? 0.65 : 1) * Math.min(Math.max(fired, 1), MAX_SHOTS)
+    const share = (scoped ? 0.3 : far > GUN_THIN ? 0.5 : 1) * crowdShare(alive) * Math.min(Math.max(fired, 1), MAX_SHOTS)
     const some = (count: number) => (count > 0 ? Math.max(1, Math.round(count * share)) : 0)
     // A big gun's bank is the stuff a blast's smoke is: every third puff of it is a billow from the blast's
     // book with no fire in it, which rolls, creases and tears into wisps among the puffs that fill the bank out.
@@ -444,7 +443,7 @@ export class Effects {
       } else {
         // Flecks 25 to 53 mm across, a kill's up to 74 mm: the largest drops there are, and still drops.
         const size = 0.035 * rand(0.7, 1.5) * (kind === 'kill' ? 1.4 : 1)
-        this.blood.spawn({ position: at, velocity, life: rand(0.3, 0.5), size: [size, size * 0.8], color: 0x7a0606, alpha: 1, gravity: 9.8, drag: 0.5, stretch: 0.015, shape: 'drop' })
+        this.blood.spawn({ position: at, velocity, life: rand(0.3, 0.5), size: [size, size * 0.8], color: BLOOD, alpha: 1, gravity: 9.8, drag: 0.5, stretch: 0.015, shape: 'drop' })
       }
     }
     this.flash(at, 0.6, 0.09, kind === 'vehicle' ? 0xffffff : 0xff6a50, 5)

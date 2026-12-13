@@ -7,9 +7,10 @@
  *   (as a whole, normalised) and steering.
  * - Everything else (counters, flags, ids, health, gauges) is taken from the nearer snapshot.
  *
- * Both run for every entity, every snapshot and every frame, so Rust writes them out as code
- * (`units.generated.ts`): nothing here knows any component by name, and a new component, or a new
- * field, is converted and interpolated as its units say.
+ * The converting and blending is Rust's, in the WASM (`client_core::entities`), which writes each entity
+ * as numbers; the generated `readEntity` (`units.generated.ts`) reads them into an `Entity`. Nothing
+ * knows any component by name, and a new component, or a new field, is converted, interpolated and read
+ * as its units say.
  */
 
 import type { Components } from '@/net/components.generated'
@@ -39,5 +40,3 @@ export type Arms = NonNullable<Entity['arms']>
  * ramped to (+ is clockwise).
  */
 export type DriveState = NonNullable<Entity['drive']>
-
-export { blend, toGame } from './units.generated'

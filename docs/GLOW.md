@@ -16,9 +16,10 @@ frame with nothing burning pays nothing.
 ## The glow each light brings
 
 - **Halos** (`halo` in `client/src/render/particles.ts`). Every flash (`Effects.flash`) spawns a second
-  `glare` particle round it in the `halo` pool: `HALO_SPREAD` (4) times as wide but reaching no more
-  than `HALO_REACH` (3.5 m) past the light, `HALO_STRENGTH` (0.16) as bright, in the light's own colour
-  and lasting `HALO_LINGER` (1.6) times as long, so a flash dies away and does not blink. The pool is
+  `glare` particle round it in the `halo` pool: `HALO.spread` (4) times as wide but reaching no more
+  than `HALO.reach` (3.5 m) past the light, `HALO.strength` (0.16) as bright, in the light's own colour
+  and lasting `HALO.linger` (1.6) times as long, so a flash dies away and does not blink (`looks::effects::HALO`,
+  which the Quest's halos read too). The pool is
   additive and drawn at half the screen's size (`new Particles(1024, true, true)` in `game.ts`): a
   halo is big and has no detail, so a quarter of the pixels is enough.
 - **A white-hot heart has none.** Most flashes are a pair, a small white heart inside a wider flash
@@ -29,8 +30,8 @@ frame with nothing burning pays nothing.
   have a halo spawned every frame that lives two frames (`lampHalo`), so they are as bright at any
   frame rate. Lamps have theirs within `LAMP_HALO_RANGE` (160 m), by night.
 - **Sheaths** (`sheath` in `render/trails.ts`). Each hot ribbon behind a rocket, shell, cannon round,
-  bullet or flare has a second ribbon `SHEATH_WIDTH` (5) times as wide and `SHEATH_GLOW` (0.12) as
-  bright, in the colour the streak cools to, with `soft: true`: a ribbon that is brightest along its
+  bullet or flare has a second ribbon `SHEATH.width` (5) times as wide and `SHEATH.glow` (0.12) as
+  bright (`looks::tracers::SHEATH_WIDTH` and `SHEATH_GLOW`, the Quest's streaks' too), in the colour the streak cools to, with `soft: true`: a ribbon that is brightest along its
   middle and falls away to nothing at its sides. A rifle's tracer (`Effects.tracer`) has a wide soft
   streak round it the same way, and its core is an HDR colour.
 - **A glare is light, not a body** (`engine/src/fx/particles.wgsl.ts`). A soft particle fades where

@@ -1,13 +1,11 @@
 import { Material, Mesh, cylinderGeometry, type Node } from '@ragnarok/engine'
 import type { Arms, Turret } from '@/entities/units'
 import { assetUrl } from '@/assets'
-import { ION_GUN_CONVERGE, ION_GUN_PIVOTS, ION_HALF_EXTENTS } from '@/sim/consts'
+import { ION_GUN_CONVERGE, ION_GUN_PIVOTS, ION_HALF_EXTENTS, KIND_ION } from '@/sim/consts'
 import { parsePlaneAsset, PlaneModel } from './plane'
 
 export const ION_MODEL_URL = assetUrl('models/ion.glb')
 
-/** Paint handed out by vehicle id: greys from pale to slate, and one in dark blue-grey. */
-const PAINTS = [0x8c9198, 0x6a727c, 0xaeb3b9, 0x4b5560] as const
 /** Where the two engine ports glow at the back of the ball, in the hull frame, and how wide they are, metres. */
 const PORTS: readonly (readonly [number, number, number])[] = [
   [-0.26, 0, ION_HALF_EXTENTS[2] - 0.02],
@@ -42,7 +40,7 @@ export class IonModel extends PlaneModel {
 
   constructor(id: number) {
     // It has no bombs: the rack's place is at the first blaster, never used. Its blasters are toed in.
-    super(id, { asset, paints: PAINTS, bombPivot: ION_GUN_PIVOTS[0], converge: ION_GUN_CONVERGE, blasters: true })
+    super(id, { asset, kind: KIND_ION, bombPivot: ION_GUN_PIVOTS[0], converge: ION_GUN_CONVERGE, blasters: true })
     const disc = cylinderGeometry(PORT_RADIUS, PORT_RADIUS, 0.02, 12)
     this.ports = PORTS.map((at) => {
       const port = new Mesh(disc, this.glowMaterial)

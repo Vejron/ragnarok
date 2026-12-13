@@ -1,26 +1,14 @@
 import type { Node } from '@ragnarok/engine'
 import { TankModel, parseTankAsset, type TankLayout } from './tank'
-import { PBV_TRACK_HALF } from '@/sim/consts'
+import { KIND_PBV, PBV_TRACK_HALF } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 
 export const PBV_MODEL_URL = assetUrl('models/pbv.glb')
 
 /** Radius of the road wheels in the model (`WHEEL_RADIUS` in build_pbv.py). */
 const WHEEL_RADIUS = 0.33
-/**
- * Swedish splinter camo, base coat first: light green with dark green and black, then a darker green
- * with the same two, and a winter-faded one.
- */
-const PAINTS = [
-  [0x6b7a4a, 0x2f3b24, 0x1c1d1a],
-  [0x4e5a35, 0x7c8a58, 0x1c1d1a],
-  [0x8a8f6a, 0x3d4a2c, 0x23241f],
-] as const
-/**
- * The driver's head shows in the hatch in the middle of the front; the gunner's in the hatch on the
- * turret's roof, in the turret's frame. The 20 mm barrel kicks back a short way.
- */
-const LAYOUT: TankLayout = { driverHead: [0, 0.85, -1.4], gunnerHead: [0, 0.37, 0.12], wheelRadius: WHEEL_RADIUS, trackHalf: PBV_TRACK_HALF, paints: PAINTS, recoilStroke: 0.1 }
+/** Its camo, its gun's slide and its crew's heads are its kind's look (`looks.ts`). */
+const LAYOUT: TankLayout = { kind: KIND_PBV, wheelRadius: WHEEL_RADIUS, trackHalf: PBV_TRACK_HALF }
 
 let asset: Node | null = null
 

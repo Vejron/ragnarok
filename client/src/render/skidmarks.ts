@@ -1,14 +1,15 @@
 import { Color, Geometry, Mesh, ShaderMaterial, type Vector3 } from '@ragnarok/engine'
 import { GROUND_LIGHT_WGSL } from './groundlight'
+import { TYRES } from './looks'
 
-/** Seconds a mark takes to fade away. */
-export const SKID_LIFE = 15
+/** Seconds a mark takes to fade away (`crates/looks/src/tyres.rs`, as the rest of these). */
+export const SKID_LIFE = TYRES.markLife
 /** Shortest piece of a mark, metres: a wheel lays a new quad once it has moved this far. */
-const MIN_STEP = 0.35
+const MIN_STEP = TYRES.markStep
 /** A wheel that jumps further than this between marks starts a new strip (a respawn, a teleport). */
-const MAX_STEP = 4
+const MAX_STEP = TYRES.markJump
 /** Height of the mark above the ground it is laid on, metres. */
-const LIFT = 0.03
+const LIFT = TYRES.markLift
 
 // Each vertex carries its tint (colour and alpha) as a vertex colour and its birth time in `custom.x`.
 // Lit as the flat ground under it is, so a mark darkens with the road at night and shows in headlights.
@@ -46,7 +47,7 @@ export class Skidmarks {
   private written = 0
   private time = 0
 
-  constructor(readonly capacity = 4000, private readonly life = SKID_LIFE) {
+  constructor(readonly capacity = TYRES.marksKept, private readonly life = SKID_LIFE) {
     this.positions = new Float32Array(capacity * 4 * 3)
     this.tints = new Float32Array(capacity * 4 * 4)
     // Born long ago, so unused quads are fully faded.

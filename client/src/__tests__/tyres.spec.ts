@@ -2,6 +2,7 @@ import { Vec3, Vector3 } from '@ragnarok/engine'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { kindView } from '@/kinds'
 import { tyreSlip } from '@/sim/slip'
+import { TYRES } from '@/render/looks'
 import { rasterSurface, Surfaces, SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_GRASS, SURFACE_WATER } from '@/sim/surface'
 import { Skidmarks, SKID_LIFE } from '@/render/skidmarks'
 import { grassMask } from '@/render/grass'
@@ -17,6 +18,12 @@ import { JEEP_RIDE_HEIGHT, SNOWMOBILE_RIDE_HEIGHT, TANK_HALF_EXTENTS, TANK_RIDE_
 import { SnowRoost } from '@/render/snowroost'
 
 describe('tyreSlip', () => {
+  it('slides as the Quest\'s does: the cases `looks::tyres::tyre_slip` answered', () => {
+    for (const [sideways, speed, accel, driven, slip] of TYRES.slipChecks) {
+      expect(tyreSlip(sideways as number, speed as number, accel as number, driven as boolean), `${sideways}, ${speed}, ${accel}, ${driven}`).toBeCloseTo(slip as number, 5)
+    }
+  })
+
   it('grips on a straight cruise and in a gentle turn', () => {
     expect(tyreSlip(0, 20, 0, true)).toBe(0)
     expect(tyreSlip(1.2, 20, 0, true)).toBe(0)

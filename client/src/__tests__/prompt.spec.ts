@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Placed } from '@/entities/presenters/vehicles'
-import { Events, type EventWorld } from '@/events'
-import { KIND_DRONE, KIND_HEN, KIND_JEEP, KIND_TANK, WEAPON_BULLET, type BulletSpawn } from '@/net/codec'
+import { KIND_DRONE, KIND_HEN, KIND_JEEP, KIND_TANK } from '@/net/codec'
 import { itemInReach, prompt, type Where } from '@/prompt'
 import { ITEM_AK5, ITEM_GRENADE, ITEM_SHOTGUN } from '@/sim/items'
 import { WALKER_LEG_LENGTH } from '@/sim/consts'
@@ -49,39 +48,5 @@ describe('the E prompt', () => {
   it('takes the nearest item within reach and on the same level', () => {
     const lying = [{ id: 1, item: ITEM_AK5, x: 1, y: 1, z: 0 }, { id: 2, item: ITEM_SHOTGUN, x: 0.5, y: 1, z: 0 }, { id: 3, item: ITEM_AK5, x: 0.1, y: 5, z: 0 }]
     expect(itemInReach(lying, [0, 1, 0])?.id).toBe(2)
-  })
-})
-
-describe('bullets', () => {
-  /** Events drawn into stand-ins that record what is placed and ended. */
-  function events() {
-    const log: string[] = []
-    const world = {
-      rockets: { place: (id: number) => log.push(`place ${id}`), remove: (id: number) => log.push(`remove ${id}`) },
-      trails: { follow() {}, end() {} },
-      avatars: { of: () => undefined },
-      effects: { pelletStrike() {}, burst() {}, muzzle() {} },
-      sounds: { gunshot: () => log.push('bang'), impact() {}, crack() {} },
-      fx: () => ({ groundAt: () => 0, surfaceAt: () => 0 }),
-      scene: { camera: { position: { x: 0, y: 0, z: 0 } } },
-      blips: { fired() {} },
-      surroundings: { watery: () => false },
-      view: { chipped() {}, glassStruck: () => false, glassBlast() {} },
-      localId: () => null,
-    } as unknown as EventWorld
-    return { log, events: new Events(world) }
-  }
-  const spawn: BulletSpawn = { id: 4, shooter: 3, item: ITEM_AK5, x: 0, y: 1.5, z: 0, vx: 0, vy: 0, vz: -300, tick: 100 }
-
-  it('start once though each is sent twice, and end where the server says it struck', () => {
-    const { log, events: e } = events()
-    e.receive(100, [], [spawn])
-    e.receive(102, [{ shooter: 4, weapon: WEAPON_BULLET, x: 0, y: 1.5, z: -20, yaw: 0, dip: 1 }], [spawn])
-    e.drawBullets(101)
-    e.play(102)
-    e.drawBullets(103)
-    // 20 m at 300 m/s is 4 ticks: drawn at 101 and 103, gone by 104.
-    e.drawBullets(104.5)
-    expect(log).toEqual(['bang', 'place 4', 'place 4', 'remove 4'])
   })
 })

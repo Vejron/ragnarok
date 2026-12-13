@@ -1,41 +1,12 @@
 import { Mesh, boxGeometry, Vector3, type Material } from '@ragnarok/engine'
 import { litMaterial } from './lit'
-import { SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, SURFACE_SAND, SURFACE_WATER } from '@/sim/surface'
+import { SURFACE_WATER } from '@/sim/surface'
 import type { Debris } from './debris'
 import { halo } from './particles'
 import type { FxWorld } from './tyres'
+import { GROUND, blend, crowdShare, thrownOf, type ExplosionProfile } from './looks'
 
-/** How much of each layer a kind of blast has; 1 is a grenade-sized one. */
-export interface ExplosionProfile {
-  /** Fireball and flame. */
-  fire: number
-  /** Sparks and embers thrown out. */
-  sparks: number
-  /** Smoke column that rises and lingers. */
-  smoke: number
-  /** Dirt thrown up and the dust ring along the ground. */
-  dirt: number
-  /** Solid chunks that tumble, drawn as meshes. */
-  chunks: number
-  /** Dark, greasy smoke and metal rather than dirt. */
-  wreck?: boolean
-  /**
-   * False for a rapid-fire gun's small rounds: their dust is thrown out in a ragged spray rather than an
-   * even ring, and no shockwave races over the ground, or the same ring repeats with every round.
-   */
-  ring?: boolean
-}
-
-export const BLASTS = {
-  grenade: { fire: 1, sparks: 1, smoke: 1, dirt: 0.8, chunks: 0.5 },
-  rocket: { fire: 1, sparks: 1.2, smoke: 1.2, dirt: 1, chunks: 0.7 },
-  shell: { fire: 1.3, sparks: 1.3, smoke: 1.5, dirt: 1.6, chunks: 1.2 },
-  cannon: { fire: 0.6, sparks: 1.6, smoke: 0.6, dirt: 0.6, chunks: 0.3 },
-  /** An autocannon's 20-40 mm rounds, landing several a second: sparks and a puff of earth, no ring. */
-  autocannon: { fire: 0.5, sparks: 1.4, smoke: 0.5, dirt: 0.45, chunks: 0.2, ring: false },
-  bomb: { fire: 1.5, sparks: 1.4, smoke: 1.8, dirt: 1.8, chunks: 1.5 },
-  wreck: { fire: 1.2, sparks: 1.1, smoke: 2, dirt: 0.5, chunks: 1, wreck: true },
-} as const satisfies Record<string, ExplosionProfile>
+export { BLASTS, type ExplosionProfile } from './looks'
 
 /** Beyond this the sparks, smoke and debris are not worth drawing, metres. */
 const FAR = 150
@@ -43,16 +14,6 @@ const FAR = 150
 const CHUNK_RANGE = 80
 
 const rand = (low: number, high: number) => low + Math.random() * (high - low)
-
-/** Dust and dirt colour by what the blast landed on. */
-const DIRT: Record<number, number> = {
-  [SURFACE_ASPHALT]: 0x8d8d8d,
-  [SURFACE_DIRT]: 0x7a5f3f,
-  [SURFACE_SAND]: 0xd2bd88,
-  [SURFACE_MUD_FAINT]: 0x4a3b28,
-  [SURFACE_MUD]: 0x3e3122,
-  [SURFACE_MUD_DEEP]: 0x33291c,
-}
 
 const chunkGeometry = boxGeometry(1, 1, 1)
 /** The chunks' materials, one a colour and shared by every chunk of it, so a blast makes none. */
@@ -66,15 +27,6 @@ function chunkMaterial(color: number): Material {
 
 /** How often a flying fragment leaves a puff of smoke behind it, seconds: with every frame, so the puffs run together into a thread. */
 const TRAIL_EVERY = 0.015
-/** What dust hanging in the air pales toward: it scatters the light, where the ground it came from soaks it up. */
-const DUST = 0xc4baa6
-
-/** `color` a `share` of the way to `toward`, both sRGB hex. */
-function blend(color: number, toward: number, share: number): number {
-  const channel = (shift: number) => Math.round(((color >> shift) & 255) * (1 - share) + ((toward >> shift) & 255) * share) << shift
-  return channel(16) | channel(8) | channel(0)
-}
-
 /**
  * A blast of `radius` metres at `at`, in layers: a fireball, sparks and embers on ballistic arcs, a
  * ring of dust along the ground, dirt (or metal, for a wreck) thrown up, fragments that fly clear of
@@ -98,7 +50,7 @@ export function explosion(world: FxWorld, debris: Debris, at: Vector3, radius: n
   // A crowded room thins its blasts before the pools start evicting each other. Smoke is drawn blended and
   // overlaps itself, so what it costs is the pixels it covers, and a few hundred big puffs is already a lot.
   const alive = world.smoke.alive
-  const budget = alive > 1500 ? 0.4 : alive > 800 ? 0.65 : 1
+  const budget = crowdShare(alive)
   const count = (n: number, weight: number) => Math.max(1, Math.round(n * weight * budget))
   const scale = radius / 5
   const low = Math.hypot(lean[0], lean[1])
@@ -106,7 +58,7 @@ export function explosion(world: FxWorld, debris: Debris, at: Vector3, radius: n
   const ahead = (heading: number) => Math.cos(heading) * lean[0] + Math.sin(heading) * lean[1]
   const surface = world.surfaceAt(at.x, at.z)
   const water = surface === SURFACE_WATER
-  const earth = profile.wreck ? 0x2b2b2b : water ? 0xdfeaf0 : DIRT[surface] ?? 0x5a4a30
+  const earth = profile.wreck ? GROUND.wreck : water ? GROUND.water : thrownOf(surface)
 
   // Fireball: the book of frames, a big one at the heart and smaller ones round it, each swelling out
   // white-hot, darkening to soot with fire left in its creases and breaking up (HDR, so the hottest
@@ -187,7 +139,7 @@ export function explosion(world: FxWorld, debris: Debris, at: Vector3, radius: n
 
   // Dust ring: low puffs thrown out along the ground, tinted by what it is. Without a ring they go out
   // at random headings, slower and unevenly, so rounds landing one after another never draw the same shape.
-  const ring = profile.ring ?? true
+  const ring = profile.ring
   for (let i = 0; i < count(12, profile.dirt); i++) {
     const heading = ring ? (i / 12) * Math.PI * 2 + rand(-0.2, 0.2) : rand(0, Math.PI * 2)
     // The ring is pushed out furthest ahead of the shell and hardly at all behind it.
@@ -254,7 +206,7 @@ export function explosion(world: FxWorld, debris: Debris, at: Vector3, radius: n
         velocity: [rand(-0.5, 0.5), rand(0.1, 0.35), rand(-0.5, 0.5)],
         life: rand(5, 8),
         size: [radius * 1.1, radius * rand(1.7, 2.3)],
-        color: profile.wreck ? 0x3a3835 : blend(earth, DUST, 0.55),
+        color: profile.wreck ? GROUND.wreckHaze : blend(earth, GROUND.dust, GROUND.hazeShare),
         shape: 'puff',
         spin: [-0.15, 0.15],
         alpha: 0.3,

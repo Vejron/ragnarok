@@ -1,0 +1,15 @@
+[package]
+name = "looks"
+version.workspace = true
+edition.workspace = true
+
+# How things are drawn, for both clients (docs/PARITY.md): each vehicle kind's paint, gun slide, hatch
+# heads and lamps, the colours and budgets of effects, blasts and muzzles. The Quest reads these tables
+# as they are, and the browser from `client/src/render/looks.generated.json`, which a test here writes.
+# Gameplay numbers stay in `shared`.
+
+[dependencies]
+# The kind ids and the vehicle table every kind here must have a row in.
+shared.workspace = true
+# The kinds of ground (`SURFACE_*`) a blast throws up the colour of.
+worldmesh.workspace = true

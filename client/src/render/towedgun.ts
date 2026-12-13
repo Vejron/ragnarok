@@ -1,25 +1,33 @@
-import { Group, Mesh, Matrix4, Quaternion, Vector3, type Node } from '@ragnarok/engine'
+import { Group, Matrix4, Quaternion, Vector3, type Node } from '@ragnarok/engine'
 import { MATTE, litMaterial } from './lit'
+import { ModelFile, parseModel } from './models'
 import type { VehicleModel } from './car'
 
 /**
- * What a gun on a wheeled carriage is built of, whichever gun: a mount that traverses, a cradle that
- * elevates on it, a barrel that recoils in that, the gunner's place, and the wheels and paint.
+ * A gun's model file (built by `tools/vehicles/build_guns.py`), its `paint` matt and the rest plain, as
+ * every `TowedGun` reads it, with the nodes it moves kept apart.
+ */
+export const gunModel = (file: string) =>
+  new ModelFile(file, (data) => parseModel(data, (source) => litMaterial({ color: source.color, name: source.name, ...(source.name === 'paint' ? MATTE : {}) }), { merge: true, keep: ['turret', 'gun', 'recoil'] }))
+
+/**
+ * What a gun on a wheeled carriage is made of, whichever gun: its model's `turret` that traverses, the
+ * `gun` that elevates on it and the `recoil` that runs back when it fires (`build_guns.py` names them), the
+ * gunner's place, and the wheels.
  */
 export abstract class TowedGun implements Pick<VehicleModel, 'root'> {
   readonly root = new Group()
   /** Turns with the traverse: the hull-relative yaw. */
-  protected readonly mount = new Group()
+  protected readonly mount: Node
   /** Lifts with the elevation, about the trunnions. */
-  protected readonly elevation = new Group()
+  protected readonly elevation: Node
   /** Runs back along the barrel's line when it fires. */
-  protected readonly recoiling = new Group()
+  protected readonly recoiling: Node
   /** Where the gunner's head is. */
   protected readonly seat = new Group()
   protected readonly spinners: Node[] = []
-  protected readonly paint: ReturnType<typeof litMaterial>
-  protected readonly steel: ReturnType<typeof litMaterial>
-  protected readonly rubber: ReturnType<typeof litMaterial>
+  /** This gun's copy of its model. */
+  protected readonly model: Node
   protected roll = 0
   protected placed = false
   /** 0 set up to fire, 1 folded for travel. */
@@ -34,18 +42,19 @@ export abstract class TowedGun implements Pick<VehicleModel, 'root'> {
   private readonly aim = new Vector3()
   private readonly matrix = new Matrix4()
 
-  constructor(paint: number, steel: number, rubber: number) {
-    this.paint = litMaterial({ color: paint, ...MATTE })
-    this.steel = litMaterial({ color: steel })
-    this.rubber = litMaterial({ color: rubber })
+  constructor(file: ModelFile) {
+    this.model = file.clone()
+    this.root.add(this.model)
+    this.mount = this.named('turret')
+    this.elevation = this.named('gun')
+    this.recoiling = this.named('recoil')
   }
 
-  protected part(geometry: ConstructorParameters<typeof Mesh>[0], material: ConstructorParameters<typeof Mesh>[1], parent: Node, x: number, y: number, z: number, shadow = true) {
-    const mesh = new Mesh(geometry, material)
-    mesh.position.set(x, y, z)
-    mesh.castShadow = shadow
-    parent.add(mesh)
-    return mesh
+  /** The node of its model named `name`, which `build_guns.py` gives it. */
+  protected named(name: string): Node {
+    const node = this.model.getObjectByName(name)
+    if (!node) throw new Error(`the gun's model has no ${name}`)
+    return node
   }
 
   /** The gunner's head point in the world and the mount's turn, as of the last `update`. */
@@ -69,11 +78,8 @@ export abstract class TowedGun implements Pick<VehicleModel, 'root'> {
     return { origin: this.pivot.clone(), direction: this.aim.clone() }
   }
 
-  /** Frees what this gun owns; the shared geometry stays. */
+  /** Takes the gun out of the scene; its model's parts are shared and stay. */
   dispose() {
-    this.paint.dispose()
-    this.steel.dispose()
-    this.rubber.dispose()
     this.root.removeFromParent()
   }
 }

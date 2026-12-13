@@ -1,6 +1,6 @@
 # Headlights
 
-Every vehicle that can be driven has lamps, and its driver switches them with **L** (in a headset, the left hand's X button).
+Every vehicle that can be driven has lamps, and its driver switches them with **L** (on the Quest, B in the driver's seat, and X in a Titan).
 
 ## What it does
 

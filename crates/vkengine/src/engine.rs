@@ -73,7 +73,7 @@ const MAX_TREES: u32 = 1 << 17;
 /// for the nearest: of a grove that reaches within the first distance, each tree takes level 0 or 1
 /// by its own. A near tree is a thousand triangles and many layers of leaves, and a whole grove of
 /// them cost 1.6 ms.
-const TREE_LEVELS: [f32; 2] = [30.0, 120.0];
+const TREE_LEVELS: [f32; 2] = looks::trees::TREE_LEVELS.quest;
 /// How far from a point six tenths of this over its foot the whole of any tree is, metres: what a
 /// scope's view is tested against, a tree at a time.
 const TREE_REACH: f32 = 14.0;
@@ -188,7 +188,7 @@ pub struct MeshId(u32);
 /// A tree as the shaders read it (`Tree` in `world.wgsl`), 48 bytes: its kind's shape is turned about
 /// its trunk, scaled by its crown and height, leant over about its foot, and stood at its place.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tree {
     /// Where its foot is in the world, metres. A float holds that to a millimetre 8 km from the middle.
     pub position: [f32; 3],
@@ -197,17 +197,29 @@ pub struct Tree {
     /// Its crown's radius and its height, metres.
     pub crown: f32,
     pub height: f32,
-    /// How much lighter or darker than its kind it is, -1 to 1.
-    pub tint: f32,
+    /// What its shape's colours are multiplied by, in linear light: 1 for a tree, a rock's own shade.
+    pub shade: f32,
     pub turn_sin: f32,
     /// How it is leant over about its foot: the x, y and z of a unit quaternion whose w is
     /// positive, so nought for a tree that stands (`Tree::leant`). A felled tree falls and lies so.
     pub lean: [f32; 3],
-    /// Nothing: it keeps the tree a whole number of the shader's rows of four.
-    pub spare: f32,
+    /// The colour its shape's colours are multiplied by, sRGB 0xrrggbb, as a whole number: white for a
+    /// tree, a rock's stone (`looks::trees::STONES`). It also keeps the tree a whole number of the
+    /// shader's rows of four.
+    pub stone: f32,
+}
+
+impl Default for Tree {
+    /// A tree standing upright at the origin, of no size, as its shape is coloured.
+    fn default() -> Self {
+        Self { position: [0.0; 3], turn_cos: 1.0, crown: 0.0, height: 0.0, shade: 1.0, turn_sin: 0.0, lean: [0.0; 3], stone: Self::WHITE }
+    }
 }
 
 impl Tree {
+    /// The stone of a tree, which leaves its colours as they are.
+    pub const WHITE: f32 = 0xff_ffff as f32;
+
     /// The lean of a tree tipped over by `angle` radians toward `heading` (radians, 0 toward -z and a
     /// quarter turn toward -x, as the server's `yaw`).
     pub fn leant(heading: f32, angle: f32) -> [f32; 3] {

@@ -1,18 +1,15 @@
 import { Mesh, type Material, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
 import { parseModel } from './models'
 import { PAINTED, litMaterial } from './lit'
-import { HELI_GUN_LENGTH } from '@/sim/consts'
+import { HELI_GUN_LENGTH, KIND_HELI } from '@/sim/consts'
 import type { Turret } from '@/entities/units'
 import { RotorModel, type RotorLook } from './rotor'
 import { assetUrl } from '@/assets'
+import { coatsOf, pick, slideBack, slideOf } from './looks'
 
 export const HELI_MODEL_URL = assetUrl('models/heli.glb')
 
 const ROTORS: RotorLook = { speed: 28, tail: 1.6 }
-const RECOIL_STROKE = 0.08
-const RECOIL_SECONDS = 0.06
-/** Paint colours handed out by vehicle id, so neighbouring helicopters are told apart. */
-const PAINTS = [0x6b7a4f, 0x8a8456, 0x5d6b52, 0x7a7048] as const
 const GLASS_OPACITY = 0.45
 let asset: Node | null = null
 
@@ -57,7 +54,7 @@ export class HeliModel extends RotorModel {
     if (!asset) throw new Error('loadHeliModel() must finish before helicopters are created')
     const model = asset.clone()
     super(model, ROTORS)
-    this.paint = litMaterial({ color: PAINTS[id % PAINTS.length]!, ...PAINTED })
+    this.paint = litMaterial({ color: pick(coatsOf(KIND_HELI), id), ...PAINTED })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })
@@ -78,7 +75,7 @@ export class HeliModel extends RotorModel {
     this.turret.rotation.y = turret?.yaw ?? 0
     this.gun.rotation.x = turret?.pitch ?? 0
     const since = (performance.now() - this.firedAt) / 1000
-    this.gun.position.z = this.gunRest + (since < RECOIL_SECONDS ? RECOIL_STROKE * (1 - since / RECOIL_SECONDS) : 0)
+    this.gun.position.z = this.gunRest + slideBack(slideOf(KIND_HELI), since)
     this.gunner = seats[1] ?? 0
   }
 

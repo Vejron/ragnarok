@@ -1,7 +1,7 @@
 import { KIND_CIVILIAN } from '@/net/codec'
 import { vehicleDef } from '@/sim/vehicles'
 import type { Frame, Presenter } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
 /**

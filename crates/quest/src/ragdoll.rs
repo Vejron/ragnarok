@@ -11,56 +11,15 @@
 //! as it lies, costing nothing, until the soldier is up again. Someone first seen dead lies in the
 //! crawl pose, as before.
 
-use shared::protocol::{DEATH_BLAST, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL, LIMB_ALL};
+use looks::ragdolls::{CAP, DRIVEN, GETUP_BLEND, HEAD, HEAD_LENGTH, SPIN_PER_SPEED};
+use shared::protocol::LIMB_ALL;
 use sim::{Physics, RAGDOLL_PARTS, RAGDOLL_POSE_FLOATS, RAGDOLL_SEGMENT_FLOATS, Ragdolls};
 use std::collections::HashMap;
 use vkengine::rig::{Affine, Local, Rig, apply, mul};
 
-/// The most ragdolls moving at once: a knockdown past it just lies down, and a death past it
-/// freezes the body dead longest, as it lies.
-const CAP: usize = 8;
-/// How long getting up eases out of the pose the ragdoll left, seconds (`GETUP_BLEND` in the browser).
-const GETUP_BLEND: f32 = 0.3;
-/// How fast a thrown body turns head over heels, rad/s for each m/s it was thrown at.
-const SPIN_PER_SPEED: f32 = 0.45;
-/// The head's part (`PARTS` in the sim's ragdoll).
-const HEAD: usize = 2;
-/// How far the soldier's head's part runs along the head's joint, metres: the rig has no bone past it.
-const HEAD_LENGTH: f32 = 0.15;
-
-/// Each part of a ragdoll, in the sim's order, as the joints its segment runs between: the head's
-/// second end is `HEAD_LENGTH` along its own joint. A forearm runs on to the knuckles (`palm_*`), so
-/// the hand it carries lies inside it and not in the ground (`RAGDOLL_SEGMENTS` in the browser).
-const SEGMENTS: [(&str, Option<&str>); RAGDOLL_PARTS] = [
-    ("thigh_L", Some("thigh_R")),
-    ("spine", Some("neck")),
-    ("head", None),
-    ("upper_arm_L", Some("forearm_L")),
-    ("forearm_L", Some("palm_L")),
-    ("upper_arm_R", Some("forearm_R")),
-    ("forearm_R", Some("palm_R")),
-    ("thigh_L", Some("shin_L")),
-    ("shin_L", Some("foot_L")),
-    ("thigh_R", Some("shin_R")),
-    ("shin_R", Some("foot_R")),
-];
-
-/// The joints a part drives; every other joint rides the part of the nearest of these above it.
-const DRIVEN: [(&str, usize); 13] = [
-    ("hips", 0),
-    ("spine", 1),
-    ("chest", 1),
-    ("neck", 1),
-    ("head", 2),
-    ("upper_arm_L", 3),
-    ("forearm_L", 4),
-    ("upper_arm_R", 5),
-    ("forearm_R", 6),
-    ("thigh_L", 7),
-    ("shin_L", 8),
-    ("thigh_R", 9),
-    ("shin_R", 10),
-];
+/// Each part of a ragdoll, in the sim's order, as the joints its segment runs between; its length is
+/// the sim's, so the two cannot part.
+const SEGMENTS: [(&str, Option<&str>); RAGDOLL_PARTS] = looks::ragdolls::SEGMENTS;
 
 /// The inverse of `m`, which turns, scales and moves.
 pub fn inverse(m: &Affine) -> Affine {
@@ -136,17 +95,13 @@ pub struct Death {
 
 impl Death {
     /// The killing blow's throw: the whole body's velocity and the head's on top, m/s
-    /// (`Gore.die` in the browser).
+    /// (`looks::ragdolls::THROWS`, as `Gore.die` throws it in the browser). A blast or a car threw the
+    /// body already: it goes on as it was moving.
     fn throw(&self) -> ([f32; 3], [f32; 3]) {
         let way = crate::gibs::along(self.yaw);
-        let power = self.power;
-        let [vx, vy, vz] = self.velocity;
-        match self.style {
-            DEATH_HEAD => ([vx + way[0] * power * 0.5, vy + 0.6, vz + way[2] * power * 0.5], [way[0] * power * 1.2, 0.8, way[2] * power * 1.2]),
-            // A blast or a car threw the body already: it goes on as it was moving.
-            DEATH_BLAST | DEATH_ROADKILL | DEATH_OVERKILL => (self.velocity, [0.0; 3]),
-            _ => ([vx + way[0] * power * 0.7, vy + 0.8 + power * 0.1, vz + way[2] * power * 0.7], [0.0; 3]),
-        }
+        let Some(throw) = looks::ragdolls::throw_of(self.style) else { return (self.velocity, [0.0; 3]) };
+        let (body, head) = throw.of([way[0], way[2]], self.power);
+        (std::array::from_fn(|k| self.velocity[k] + body[k]), head)
     }
 }
 

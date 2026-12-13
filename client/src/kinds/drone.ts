@@ -1,7 +1,7 @@
 /** The FPV drone: flown through its camera from afar, by whoever launched it. */
 
 import { KIND_DRONE } from '@/net/codec'
-import { DroneModel } from '@/render/drone'
+import { DRONE_MODEL, DroneModel } from '@/render/drone'
 import { DRONE_DISTANCE } from '@/render/scene'
 import { SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { DRONE_RANGE } from '@/sim/items'
@@ -12,6 +12,7 @@ import { PLAIN_CHOP, type VehicleKind } from './kind'
 export const DRONE: VehicleKind = {
   kind: KIND_DRONE,
   model: (id) => new DroneModel(id),
+  load: DRONE_MODEL.load,
   ride: {
     distance: DRONE_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,

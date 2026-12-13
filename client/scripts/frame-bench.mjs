@@ -12,8 +12,8 @@
 //                                       [--craters 0] [--people 0] [--cars 0] [--deer 0] [--reach 150]
 //
 // `chaos` is the end of a long fight: `--craters` already dug within `--reach` metres, `--people` on
-// foot and `--cars` driving round with their crews (fed to the entity store as rebuilt snapshots, as
-// there is no server), and the player walking a circle for `--seconds` while another crater lands
+// foot and `--cars` driving round with their crews (fed to the game as the bytes of whole snapshots,
+// encoded before the walk, as there is no server), and the player walking a circle for `--seconds` while another crater lands
 // every `--every` seconds. `--deer` adds herds of 25 deer and stags within `--reach`, each herd grazing,
 // walking and galloping by turns, eight seconds of each, the herds out of step.
 //
@@ -157,7 +157,7 @@ await evaluate(`(() => {
   clearTimeout(g.reconnectTimer)
   g.connect = async () => {}
   const state = () => g.predictor.state
-  const place = (x, z, y) => { for (const q of [state().position, g.predictor.previous?.position].filter(Boolean)) { q[0] = x; q[1] = y; q[2] = z } }
+  const place = (x, z, y) => g.predictor.place(x, y, z)
   const ground = (x, z, fallback) => { const h = g.terrain?.heightAt(x, z); return Number.isFinite(h) ? h : fallback }
   // Spins for 20 ms in a function of its own: where its samples fall in the profile sets the profile's clock against the page's.
   window.__benchSync = function benchSyncMarker() { const t0 = performance.now(); while (performance.now() - t0 < 20) {} return t0 }
@@ -241,10 +241,14 @@ await evaluate(`(() => {
      * A long fight's worth of the world at once: 'craters' dug within 'reach' metres of the player,
      * 'people' on foot there (one in six of them dead) and 'cars' driving round with their crews, a
      * third of them police with the siren on. Then the player walks a circle for 'seconds' while a
-     * new crater lands every 'every' seconds. The people and cars are fed to the entity store as the
-     * scenes the server's snapshots rebuild, 30 a second; decoding a snapshot is not part of it.
+     * new crater lands every 'every' seconds. The people and cars come as the bytes of whole snapshots,
+     * 30 a second, which the WASM decodes and rebuilds into the entity store as it does what the server
+     * sends (others.receive), in a callback of the bench's own before the game's frame. They are
+     * encoded before the walk starts: that stands in for the server, and is no part of what a client
+     * spends.
      */
     async chaos(kinds, craters, people, cars, seconds, every, reach, shoot, deer = 0) {
+      const { snapshotBytes } = await import('/src/__tests__/snapshots.ts')
       const p = state().position
       const [x0, z0] = [p[0], p[2]]
       const eye = p[1] - ground(x0, z0, p[1])
@@ -319,7 +323,7 @@ await evaluate(`(() => {
           const yaw = Math.atan2(-Math.cos(a) * Math.sign(c.w), -Math.sin(a) * Math.sign(c.w))
           out.set(c.id, {
             kind: { kind: c.kind }, place: { x: Math.round(x * 100), y: Math.round((ground(x, z, p[1]) + 0.65) * 100), z: Math.round(z * 100) },
-            orientation: { qx: 0, qy: Math.round(Math.sin(yaw / 2) * 32767), qz: 0 }, steer: { steer: 20, throttle: 60, spin: 0 }, health: { hp: 100 },
+            orientation: { qx: 0, qy: Math.round(Math.sin(yaw / 2) * 32767), qz: 0 }, steer: { steer: 20, throttle: 60, slip: 0 }, health: { hp: 100 },
             ...(c.police ? { flags: { flags: kinds.lamp | kinds.siren, stance: 0 } } : {}),
           })
         }
@@ -329,8 +333,12 @@ await evaluate(`(() => {
         return out
       }
 
+      // Every snapshot of the walk, one each 'PERIOD' seconds from its start, two ticks apart.
+      const PERIOD = 2 / 60
+      const first = Math.floor((performance.now() * 60) / 1000 / 2) * 2
+      const snapshots = people + cars + deer > 0 ? Array.from({ length: Math.ceil(seconds / PERIOD) + 1 }, (_, k) => snapshotBytes(first + 2 * k, scene(k * PERIOD))) : []
       const start = performance.now()
-      let pushed = 0, dug = 0
+      let sent = -1, dug = 0
       const [radius, pace] = [40, 4]
       let y = p[1]
       window.__frames.length = 0
@@ -338,11 +346,11 @@ await evaluate(`(() => {
         const step = () => {
           const now = performance.now()
           const t = (now - start) / 1000
-          const tick = Math.floor((now * 60) / 1000 / 2) * 2
-          if (people + cars + deer > 0 && tick > pushed) {
-            pushed = tick
-            g.store.push(tick, scene(t), true)
-            g.clock.observe(tick, now)
+          const due = Math.min(Math.floor(t / PERIOD), snapshots.length - 1)
+          if (due > sent) {
+            sent = due
+            g.others.receive(snapshots[due], null)
+            g.clock.observe(first + 2 * due, now)
           }
           if (every > 0 && t > (dug + 1) * every) {
             dug++

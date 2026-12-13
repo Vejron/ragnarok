@@ -8,7 +8,7 @@ import { Apes } from '@/entities/apes'
 import { Avatars } from '@/entities/avatars'
 import { Presenters, type Frame } from '@/entities/presenter'
 import { Soldiers } from '@/entities/presenters/people'
-import { EntityStore } from '@/entities/store'
+import { SceneFeed } from './snapshots'
 import type { Components, Gripped } from '@/net/components.generated'
 import { FLAG_GROUNDED, GRIP_NONE, KIND_APE, KIND_SOLDIER, LIMB_ARM_L, LIMB_LEG_R, PART_HEAD, PART_TORSO } from '@/net/codec'
 import { APE_CENTRE, REACH_LEFT, STAND_CENTRE } from '@/sim/consts'
@@ -127,7 +127,7 @@ async function hands() {
   const avatars = new Avatars(crowd)
   const presenters = new Presenters<Frame>()
   presenters.add(new Soldiers({ apes, avatars, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
-  const store = new EntityStore()
+  const store = new SceneFeed()
   let tick = 10
   /**
    * Draws a frame: the ape at the origin facing -z with its hands at `left` and `right` from the middle
@@ -138,7 +138,7 @@ async function hands() {
     const ape: Components = { kind: { kind: KIND_APE }, place: { x: 0, y: cm(APE_CENTRE), z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0, held: 0 }, reach: { lx: cm(left[0]!), ly: cm(left[1]!), lz: cm(left[2]!), rx: cm(right[0]!), ry: cm(right[1]!), rz: cm(right[2]!), flags: 0 } }
     const soldier: Components = { kind: { kind: KIND_SOLDIER }, place: { x: 0, y: cm(STAND_CENTRE), z: -70 }, heading: { yaw: 0 }, flags: { flags, stance: 0, held: 0 }, ...(gripped ? { gripped } : {}) }
     // The soldier is listed first: it is drawn before the ape whose hands it is in.
-    store.push(tick, new Map([[2, soldier], [1, ape]]), true)
+    store.push(tick, new Map([[2, soldier], [1, ape]]))
     apes.begin()
     avatars.begin()
     presenters.run(store.sampleAll(tick), { tick, dt: DT, now: tick * 16, localId: null })

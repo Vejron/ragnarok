@@ -1,7 +1,7 @@
 /** The submarine: its captain steers and dives it, and its weapons officer looks through the periscope and fires missiles. */
 
 import { KIND_SUBMARINE } from '@/net/codec'
-import { SubmarineModel } from '@/render/submarine'
+import { SUBMARINE_MODEL, SubmarineModel } from '@/render/submarine'
 import { SUB_MAX_SPEED } from '@/sim/consts'
 import { SUB_MOTORS } from './engines'
 import { PLAIN_CHOP, DRIVE, type VehicleKind } from './kind'
@@ -12,6 +12,7 @@ const SUB_DISTANCE = 26
 export const SUBMARINE: VehicleKind = {
   kind: KIND_SUBMARINE,
   model: (id) => new SubmarineModel(id),
+  load: SUBMARINE_MODEL.load,
   ride: {
     distance: SUB_DISTANCE,
     reload: null,

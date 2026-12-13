@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { decodeServer as decode } from '../net/codec'
-import { ARC_MS, HitFeedback, HIT_DEALT, HIT_KILL, HIT_TAKEN, KILL_MARKER_MS, MARKER_MS, VIGNETTE_MS } from '../feedback'
+import { HitFeedback, HIT_DEALT, HIT_KILL, HIT_TAKEN } from '../feedback'
+import { hitTimes } from '@/sim/wasm/sim'
 import { encode } from '@msgpack/msgpack'
+
+// How long each is shown, ms: `client_core::feedback`'s.
+const [MARKER_MS, KILL_MARKER_MS, VIGNETTE_MS, ARC_MS] = Array.from(hitTimes()) as [number, number, number, number]
 
 const dealt = (amount: number, kind = 0) => ({ role: HIT_DEALT, kind, amount, weapon: 0, bearing: null })
 const taken = (amount: number, bearing: number | null) => ({ role: HIT_TAKEN, kind: 0, amount, weapon: 0, bearing })

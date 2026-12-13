@@ -1,16 +1,28 @@
 import { decode, encode } from '@msgpack/msgpack'
 import { PROTOCOL_VERSION, WHY_NONE } from '@/sim/consts'
-import { decodeMessage, writeBye, writeClientHands, writeClientInput, writePhone, writePing, writeRtc, type ClientHands, type InputFrame, type ServerMessage } from './messages.generated'
+import { decodeMessage, S_SNAPSHOT, writeBye, writeClientHands, writeClientInput, writePhone, writePing, writeRtc, type ClientHands, type InputFrame, type ServerMessage as Decoded } from './messages.generated'
 
 /**
  * Wire format: MessagePack arrays with a leading tag, fixed-point integers, no field names. The
  * messages and their decoders are generated from `crates/shared/src/protocol.rs`
  * (`messages.generated.ts`); this is their framing. NETWORKING.md documents every message.
+ *
+ * A snapshot is not decoded here: it is handed on as the bytes that came, which the WASM decodes,
+ * rebuilds and keeps (`OthersView.receive`, `client_core::entities`).
  */
 
 export type {
-  BulletSpawn, Built, CarvedBuilding, ClientHands, CraterEntry, DamagedBuilding, DestroyedObject, DugTile, GateState, HealedTile, RegrownObject, HullMark, InputFrame, JobOffer, JobState, ProfileEntry, Score, ServerMessage, ShotEvent,
+  BulletSpawn, Built, CarvedBuilding, ClientHands, CraterEntry, DamagedBuilding, DestroyedObject, DugTile, GateState, HealedTile, RegrownObject, HullMark, InputFrame, JobOffer, JobState, ProfileEntry, Score, ShotEvent,
 } from './messages.generated'
+
+/** A snapshot datagram, as the bytes that came, for the WASM to decode. */
+export interface SnapshotDatagram {
+  type: 'snapshot'
+  bytes: Uint8Array
+}
+
+/** A message from the server: decoded, or a snapshot left as its bytes. */
+export type ServerMessage = Decoded | SnapshotDatagram
 
 /** `Notice` kinds: what a world's scenario is telling everyone. */
 export const NOTICE_SAY = 0
@@ -307,8 +319,22 @@ export function encodeBye(reason: number, why: number = WHY_NONE): Uint8Array {
   return encode(writeBye({ reason, why }))
 }
 
-/** Decodes any server message, or returns null for anything malformed or unknown. */
+/**
+ * The tag of a message, a MessagePack array whose first item is it, read without decoding the rest; null
+ * for anything else. As `shared::protocol::peek_tag`.
+ */
+export function tagOf(bytes: Uint8Array): number | null {
+  const head = bytes[0]
+  const tag = head !== undefined && head >= 0x91 && head <= 0x9f ? bytes[1] : head === 0xdc ? bytes[3] : undefined
+  return tag !== undefined && tag <= 0x7f ? tag : null
+}
+
+/**
+ * Decodes any server message, or returns null for anything malformed or unknown. A snapshot comes back
+ * as its bytes, unread: whether it is well formed is for the WASM to say.
+ */
 export function decodeServer(bytes: Uint8Array): ServerMessage | null {
+  if (tagOf(bytes) === S_SNAPSHOT) return { type: 'snapshot', bytes }
   let raw: unknown
   try {
     raw = decode(bytes)

@@ -1,7 +1,7 @@
 import type { Vector3 } from '@ragnarok/engine'
 import type { Apes } from './entities/apes'
 import type { Avatars } from './entities/avatars'
-import type { Sampled } from './entities/store'
+import type { Sampled } from './entities/others'
 import type { Callouts } from './callouts'
 import { FLAG_DEAD, LIMB_ALL, LIMB_LEGS, PART_HEAD } from './net/codec'
 import { STANCE_DOWN } from './sim/consts'

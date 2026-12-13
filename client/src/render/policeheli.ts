@@ -1,11 +1,12 @@
 import { Matrix4, Vector3, type Node } from '@ragnarok/engine'
 import type { Turret } from '@/entities/units'
-import { POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_YAW_CENTRE, POLICE_HELI_LAMP } from '@/sim/consts'
+import { POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_YAW_CENTRE, POLICE_HELI_LAMP, KIND_POLICE_HELI } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 import { LightBar, type Flasher } from './lightbar'
 import { parseModel } from './models'
 import { RotorModel, type RotorLook } from './rotor'
 import { litMaterial } from './lit'
+import { slideBack, slideOf } from './looks'
 
 export const POLICE_HELI_MODEL_URL = assetUrl('models/police_heli.glb')
 
@@ -16,9 +17,6 @@ const GLASS_OPACITY = 0.35
 const LAMP_DIP = 0.3
 /** How far ahead of the lamp's middle the beam starts, metres, so it does not light the nose over it. */
 const LAMP_AHEAD = 0.3
-/** How far the door gun kicks back along its line when it fires, metres, and for how long, seconds. */
-const RECOIL_STROKE = 0.04
-const RECOIL_SECONDS = 0.05
 let asset: Node | null = null
 
 /**
@@ -80,7 +78,7 @@ export class PoliceHeliModel extends RotorModel implements Flasher {
     this.turret.rotation.y = turret?.yaw ?? POLICE_HELI_GUN_YAW_CENTRE
     this.gun.rotation.x = turret?.pitch ?? 0
     const since = (performance.now() - this.firedAt) / 1000
-    this.gun.position.z = this.gunRest + (since < RECOIL_SECONDS ? RECOIL_STROKE * (1 - since / RECOIL_SECONDS) : 0)
+    this.gun.position.z = this.gunRest + slideBack(slideOf(KIND_POLICE_HELI), since)
   }
 
   /** A round was just fired: the gun kicks back. */

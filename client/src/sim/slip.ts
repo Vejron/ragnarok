@@ -5,6 +5,8 @@ import {
   PBV_AXLES_Z, PBV_RIDE_HEIGHT, PBV_TRACK_HALF, STRF_AXLES_Z, STRF_RIDE_HEIGHT, STRF_TRACK_HALF, STRV122_AXLES_Z, STRV122_RIDE_HEIGHT, STRV122_TRACK_HALF, STRV_AXLES_Z, STRV_RIDE_HEIGHT, STRV_TRACK_HALF, TANK_AXLES_Z, TANK_RIDE_HEIGHT, TANK_TRACK_HALF, PLANE_AXLES_Z, PLANE_MAX_STEER, PLANE_TRACK_HALF, SEAPLANE_AXLES_Z, SEAPLANE_FLOAT_HALF_TRACK, SEAPLANE_MAX_STEER, SEAPLANE_RIDE_HEIGHT,
   SCANNER_AXLE_Z, SCANNER_MAX_STEER, SCANNER_RIDE_HEIGHT, SCANNER_TRACK_HALF,
 } from './consts'
+import { KIND_AMBULANCE, KIND_AMV, KIND_BUS, KIND_EPA, KIND_ESCORT, KIND_GOLF_CART, KIND_GTI, KIND_JEEP, KIND_KADETT, KIND_OMEGA, KIND_PBV, KIND_PLANE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SAAB_900, KIND_SAAB_9000, KIND_SCANNER, KIND_SEAPLANE, KIND_SIERRA, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740 } from '@/net/codec'
+import { marksOf, TYRES } from '@/render/looks'
 
 /**
  * Where a vehicle's tyres meet the ground and how hard they are sliding, worked out from where the
@@ -29,11 +31,11 @@ function corners(track: number, front: number, back: number, ride: number): (rea
 }
 
 /** A car's four wheels; the walker, the hen, the drones and the mortar use the jeep's too (`kinds/`). */
-export const JEEP_WHEELS: WheelLayout = { contacts: corners(JEEP_TRACK_HALF, -JEEP_AXLE_Z, JEEP_AXLE_Z, JEEP_RIDE_HEIGHT), steered: 2, maxSteer: JEEP_MAX_STEER, width: 0.32 }
-export const SPORTS_WHEELS: WheelLayout = { contacts: corners(SPORTS_TRACK_HALF, -SPORTS_AXLE_Z, SPORTS_AXLE_Z, SPORTS_RIDE_HEIGHT), steered: 2, maxSteer: SPORTS_MAX_STEER, width: 0.26 }
-export const SCANNER_WHEELS: WheelLayout = { contacts: corners(SCANNER_TRACK_HALF, -SCANNER_AXLE_Z, SCANNER_AXLE_Z, SCANNER_RIDE_HEIGHT), steered: 2, maxSteer: SCANNER_MAX_STEER, width: 0.25 }
-export const GOLF_CART_WHEELS: WheelLayout = { contacts: corners(GOLF_CART_TRACK_HALF, -GOLF_CART_AXLE_Z, GOLF_CART_AXLE_Z, GOLF_CART_RIDE_HEIGHT), steered: 2, maxSteer: GOLF_CART_MAX_STEER, width: 0.18 }
-export const TECHNICAL_WHEELS: WheelLayout = { contacts: corners(TECHNICAL_TRACK_HALF, -TECHNICAL_AXLE_Z, TECHNICAL_AXLE_Z, TECHNICAL_RIDE_HEIGHT), steered: 2, maxSteer: TECHNICAL_MAX_STEER, width: 0.36 }
+export const JEEP_WHEELS: WheelLayout = { contacts: corners(JEEP_TRACK_HALF, -JEEP_AXLE_Z, JEEP_AXLE_Z, JEEP_RIDE_HEIGHT), steered: 2, maxSteer: JEEP_MAX_STEER, width: marksOf(KIND_JEEP) }
+export const SPORTS_WHEELS: WheelLayout = { contacts: corners(SPORTS_TRACK_HALF, -SPORTS_AXLE_Z, SPORTS_AXLE_Z, SPORTS_RIDE_HEIGHT), steered: 2, maxSteer: SPORTS_MAX_STEER, width: marksOf(KIND_SPORTS) }
+export const SCANNER_WHEELS: WheelLayout = { contacts: corners(SCANNER_TRACK_HALF, -SCANNER_AXLE_Z, SCANNER_AXLE_Z, SCANNER_RIDE_HEIGHT), steered: 2, maxSteer: SCANNER_MAX_STEER, width: marksOf(KIND_SCANNER) }
+export const GOLF_CART_WHEELS: WheelLayout = { contacts: corners(GOLF_CART_TRACK_HALF, -GOLF_CART_AXLE_Z, GOLF_CART_AXLE_Z, GOLF_CART_RIDE_HEIGHT), steered: 2, maxSteer: GOLF_CART_MAX_STEER, width: marksOf(KIND_GOLF_CART) }
+export const TECHNICAL_WHEELS: WheelLayout = { contacts: corners(TECHNICAL_TRACK_HALF, -TECHNICAL_AXLE_Z, TECHNICAL_AXLE_Z, TECHNICAL_RIDE_HEIGHT), steered: 2, maxSteer: TECHNICAL_MAX_STEER, width: marksOf(KIND_TECHNICAL) }
 /**
  * How far each of the first `steered` axles of `axles` (front first) turns, as a share of the front one's
  * lock: the server's `Spec::steer_share`, each in proportion to its distance from the middle of the axles
@@ -55,49 +57,49 @@ export const AMV_WHEELS: WheelLayout = {
   steered: 2 * AMV_STEER_AXLES,
   shares: AMV_STEER_SHARES.flatMap((share) => [share, share]),
   maxSteer: AMV_MAX_STEER,
-  width: 0.4,
+  width: marksOf(KIND_AMV),
 }
-export const EPA_WHEELS: WheelLayout = { contacts: corners(EPA_TRACK_HALF, -EPA_AXLE_Z, EPA_AXLE_Z, EPA_RIDE_HEIGHT), steered: 2, maxSteer: EPA_MAX_STEER, width: 0.22 }
+export const EPA_WHEELS: WheelLayout = { contacts: corners(EPA_TRACK_HALF, -EPA_AXLE_Z, EPA_AXLE_Z, EPA_RIDE_HEIGHT), steered: 2, maxSteer: EPA_MAX_STEER, width: marksOf(KIND_EPA) }
 /** The period cars of the traffic (VEHICLES-XXIII.md). */
-export const SAAB_900_WHEELS: WheelLayout = { contacts: corners(SAAB_900_TRACK_HALF, -SAAB_900_AXLE_Z, SAAB_900_AXLE_Z, SAAB_900_RIDE_HEIGHT), steered: 2, maxSteer: SAAB_900_MAX_STEER, width: 0.2 }
-export const SAAB_9000_WHEELS: WheelLayout = { contacts: corners(SAAB_9000_TRACK_HALF, -SAAB_9000_AXLE_Z, SAAB_9000_AXLE_Z, SAAB_9000_RIDE_HEIGHT), steered: 2, maxSteer: SAAB_9000_MAX_STEER, width: 0.21 }
-export const VOLVO_240_WHEELS: WheelLayout = { contacts: corners(VOLVO_240_TRACK_HALF, -VOLVO_240_AXLE_Z, VOLVO_240_AXLE_Z, VOLVO_240_RIDE_HEIGHT), steered: 2, maxSteer: VOLVO_240_MAX_STEER, width: 0.2 }
-export const VOLVO_740_WHEELS: WheelLayout = { contacts: corners(VOLVO_740_TRACK_HALF, -VOLVO_740_AXLE_Z, VOLVO_740_AXLE_Z, VOLVO_740_RIDE_HEIGHT), steered: 2, maxSteer: VOLVO_740_MAX_STEER, width: 0.2 }
-export const GTI_WHEELS: WheelLayout = { contacts: corners(GTI_TRACK_HALF, -GTI_AXLE_Z, GTI_AXLE_Z, GTI_RIDE_HEIGHT), steered: 2, maxSteer: GTI_MAX_STEER, width: 0.2 }
-export const TRANSPORTER_WHEELS: WheelLayout = { contacts: corners(TRANSPORTER_TRACK_HALF, -TRANSPORTER_AXLE_Z, TRANSPORTER_AXLE_Z, TRANSPORTER_RIDE_HEIGHT), steered: 2, maxSteer: TRANSPORTER_MAX_STEER, width: 0.21 }
-export const KADETT_WHEELS: WheelLayout = { contacts: corners(KADETT_TRACK_HALF, -KADETT_AXLE_Z, KADETT_AXLE_Z, KADETT_RIDE_HEIGHT), steered: 2, maxSteer: KADETT_MAX_STEER, width: 0.19 }
-export const OMEGA_WHEELS: WheelLayout = { contacts: corners(OMEGA_TRACK_HALF, -OMEGA_AXLE_Z, OMEGA_AXLE_Z, OMEGA_RIDE_HEIGHT), steered: 2, maxSteer: OMEGA_MAX_STEER, width: 0.2 }
-export const SIERRA_WHEELS: WheelLayout = { contacts: corners(SIERRA_TRACK_HALF, -SIERRA_AXLE_Z, SIERRA_AXLE_Z, SIERRA_RIDE_HEIGHT), steered: 2, maxSteer: SIERRA_MAX_STEER, width: 0.2 }
-export const ESCORT_WHEELS: WheelLayout = { contacts: corners(ESCORT_TRACK_HALF, -ESCORT_AXLE_Z, ESCORT_AXLE_Z, ESCORT_RIDE_HEIGHT), steered: 2, maxSteer: ESCORT_MAX_STEER, width: 0.18 }
-export const POLICE_CAR_WHEELS: WheelLayout = { contacts: corners(POLICE_CAR_TRACK_HALF, -POLICE_CAR_AXLE_Z, POLICE_CAR_AXLE_Z, POLICE_CAR_RIDE_HEIGHT), steered: 2, maxSteer: POLICE_CAR_MAX_STEER, width: 0.2 }
-export const AMBULANCE_WHEELS: WheelLayout = { contacts: corners(AMBULANCE_TRACK_HALF, -AMBULANCE_AXLE_Z, AMBULANCE_AXLE_Z, AMBULANCE_RIDE_HEIGHT), steered: 2, maxSteer: AMBULANCE_MAX_STEER, width: 0.21 }
-export const POLICE_VAN_WHEELS: WheelLayout = { contacts: corners(POLICE_VAN_TRACK_HALF, -POLICE_VAN_AXLE_Z, POLICE_VAN_AXLE_Z, POLICE_VAN_RIDE_HEIGHT), steered: 2, maxSteer: POLICE_VAN_MAX_STEER, width: 0.21 }
-export const BUS_WHEELS: WheelLayout = { contacts: corners(BUS_TRACK_HALF, -BUS_AXLE_Z, BUS_AXLE_Z, BUS_RIDE_HEIGHT), steered: 2, maxSteer: BUS_MAX_STEER, width: 0.3 }
+export const SAAB_900_WHEELS: WheelLayout = { contacts: corners(SAAB_900_TRACK_HALF, -SAAB_900_AXLE_Z, SAAB_900_AXLE_Z, SAAB_900_RIDE_HEIGHT), steered: 2, maxSteer: SAAB_900_MAX_STEER, width: marksOf(KIND_SAAB_900) }
+export const SAAB_9000_WHEELS: WheelLayout = { contacts: corners(SAAB_9000_TRACK_HALF, -SAAB_9000_AXLE_Z, SAAB_9000_AXLE_Z, SAAB_9000_RIDE_HEIGHT), steered: 2, maxSteer: SAAB_9000_MAX_STEER, width: marksOf(KIND_SAAB_9000) }
+export const VOLVO_240_WHEELS: WheelLayout = { contacts: corners(VOLVO_240_TRACK_HALF, -VOLVO_240_AXLE_Z, VOLVO_240_AXLE_Z, VOLVO_240_RIDE_HEIGHT), steered: 2, maxSteer: VOLVO_240_MAX_STEER, width: marksOf(KIND_VOLVO_240) }
+export const VOLVO_740_WHEELS: WheelLayout = { contacts: corners(VOLVO_740_TRACK_HALF, -VOLVO_740_AXLE_Z, VOLVO_740_AXLE_Z, VOLVO_740_RIDE_HEIGHT), steered: 2, maxSteer: VOLVO_740_MAX_STEER, width: marksOf(KIND_VOLVO_740) }
+export const GTI_WHEELS: WheelLayout = { contacts: corners(GTI_TRACK_HALF, -GTI_AXLE_Z, GTI_AXLE_Z, GTI_RIDE_HEIGHT), steered: 2, maxSteer: GTI_MAX_STEER, width: marksOf(KIND_GTI) }
+export const TRANSPORTER_WHEELS: WheelLayout = { contacts: corners(TRANSPORTER_TRACK_HALF, -TRANSPORTER_AXLE_Z, TRANSPORTER_AXLE_Z, TRANSPORTER_RIDE_HEIGHT), steered: 2, maxSteer: TRANSPORTER_MAX_STEER, width: marksOf(KIND_TRANSPORTER) }
+export const KADETT_WHEELS: WheelLayout = { contacts: corners(KADETT_TRACK_HALF, -KADETT_AXLE_Z, KADETT_AXLE_Z, KADETT_RIDE_HEIGHT), steered: 2, maxSteer: KADETT_MAX_STEER, width: marksOf(KIND_KADETT) }
+export const OMEGA_WHEELS: WheelLayout = { contacts: corners(OMEGA_TRACK_HALF, -OMEGA_AXLE_Z, OMEGA_AXLE_Z, OMEGA_RIDE_HEIGHT), steered: 2, maxSteer: OMEGA_MAX_STEER, width: marksOf(KIND_OMEGA) }
+export const SIERRA_WHEELS: WheelLayout = { contacts: corners(SIERRA_TRACK_HALF, -SIERRA_AXLE_Z, SIERRA_AXLE_Z, SIERRA_RIDE_HEIGHT), steered: 2, maxSteer: SIERRA_MAX_STEER, width: marksOf(KIND_SIERRA) }
+export const ESCORT_WHEELS: WheelLayout = { contacts: corners(ESCORT_TRACK_HALF, -ESCORT_AXLE_Z, ESCORT_AXLE_Z, ESCORT_RIDE_HEIGHT), steered: 2, maxSteer: ESCORT_MAX_STEER, width: marksOf(KIND_ESCORT) }
+export const POLICE_CAR_WHEELS: WheelLayout = { contacts: corners(POLICE_CAR_TRACK_HALF, -POLICE_CAR_AXLE_Z, POLICE_CAR_AXLE_Z, POLICE_CAR_RIDE_HEIGHT), steered: 2, maxSteer: POLICE_CAR_MAX_STEER, width: marksOf(KIND_POLICE_CAR) }
+export const AMBULANCE_WHEELS: WheelLayout = { contacts: corners(AMBULANCE_TRACK_HALF, -AMBULANCE_AXLE_Z, AMBULANCE_AXLE_Z, AMBULANCE_RIDE_HEIGHT), steered: 2, maxSteer: AMBULANCE_MAX_STEER, width: marksOf(KIND_AMBULANCE) }
+export const POLICE_VAN_WHEELS: WheelLayout = { contacts: corners(POLICE_VAN_TRACK_HALF, -POLICE_VAN_AXLE_Z, POLICE_VAN_AXLE_Z, POLICE_VAN_RIDE_HEIGHT), steered: 2, maxSteer: POLICE_VAN_MAX_STEER, width: marksOf(KIND_POLICE_VAN) }
+export const BUS_WHEELS: WheelLayout = { contacts: corners(BUS_TRACK_HALF, -BUS_AXLE_Z, BUS_AXLE_Z, BUS_RIDE_HEIGHT), steered: 2, maxSteer: BUS_MAX_STEER, width: marksOf(KIND_BUS) }
 /** The snowmobile's two skis, then its track: a wide mark from the middle of the sled to its tail. */
 export const SNOWMOBILE_WHEELS: WheelLayout = {
   contacts: [[-SNOWMOBILE_TRACK_HALF, -SNOWMOBILE_RIDE_HEIGHT, -SNOWMOBILE_AXLE_Z], [SNOWMOBILE_TRACK_HALF, -SNOWMOBILE_RIDE_HEIGHT, -SNOWMOBILE_AXLE_Z], [-0.1, -SNOWMOBILE_RIDE_HEIGHT, SNOWMOBILE_AXLE_Z], [0.1, -SNOWMOBILE_RIDE_HEIGHT, SNOWMOBILE_AXLE_Z]],
   steered: 2,
   maxSteer: SNOWMOBILE_MAX_STEER,
-  width: 0.2,
+  width: marksOf(KIND_SNOWMOBILE),
 }
 /** The snowracer's one steering ski in the middle, then its two runners: the physics' front pair both stand for the ski. */
 export const SNOWRACER_WHEELS: WheelLayout = {
   contacts: [[0, -SNOWRACER_RIDE_HEIGHT, -SNOWRACER_AXLE_Z], [0, -SNOWRACER_RIDE_HEIGHT, -SNOWRACER_AXLE_Z], [-SNOWRACER_TRACK_HALF, -SNOWRACER_RIDE_HEIGHT, SNOWRACER_AXLE_Z], [SNOWRACER_TRACK_HALF, -SNOWRACER_RIDE_HEIGHT, SNOWRACER_AXLE_Z]],
   steered: 2,
   maxSteer: SNOWRACER_MAX_STEER,
-  width: 0.1,
+  width: marksOf(KIND_SNOWRACER),
 }
 /** A track lays its mark from end to end; the corners stand in for it. */
-export const TRACK_WHEELS: WheelLayout = { contacts: corners(TANK_TRACK_HALF, TANK_AXLES_Z[0], TANK_AXLES_Z[2], TANK_RIDE_HEIGHT), steered: 0, maxSteer: 0, width: 0.6 }
+export const TRACK_WHEELS: WheelLayout = { contacts: corners(TANK_TRACK_HALF, TANK_AXLES_Z[0], TANK_AXLES_Z[2], TANK_RIDE_HEIGHT), steered: 0, maxSteer: 0, width: marksOf(KIND_TANK) }
 /** The Strv S's tracks: a shorter run on the ground than the tank's, under a hull that rides higher. */
-export const STRV_TRACKS: WheelLayout = { contacts: corners(STRV_TRACK_HALF, STRV_AXLES_Z[0], STRV_AXLES_Z[2], STRV_RIDE_HEIGHT), steered: 0, maxSteer: 0, width: 0.62 }
+export const STRV_TRACKS: WheelLayout = { contacts: corners(STRV_TRACK_HALF, STRV_AXLES_Z[0], STRV_AXLES_Z[2], STRV_RIDE_HEIGHT), steered: 0, maxSteer: 0, width: marksOf(KIND_STRV) }
 /** The Strf 90's tracks: shorter and narrower than the tank's. */
 /** The Strv 122's tracks: the widest in the game. */
-export const STRV122_TRACKS: WheelLayout = { contacts: corners(STRV122_TRACK_HALF, STRV122_AXLES_Z[0], STRV122_AXLES_Z[2], STRV122_RIDE_HEIGHT), steered: 0, maxSteer: 0, width: 0.62 }
+export const STRV122_TRACKS: WheelLayout = { contacts: corners(STRV122_TRACK_HALF, STRV122_AXLES_Z[0], STRV122_AXLES_Z[2], STRV122_RIDE_HEIGHT), steered: 0, maxSteer: 0, width: marksOf(KIND_STRV122) }
 /** The Strf 90's tracks: shorter and narrower than the tank's. */
-export const STRF_TRACKS: WheelLayout = { contacts: corners(STRF_TRACK_HALF, STRF_AXLES_Z[0], STRF_AXLES_Z[2], STRF_RIDE_HEIGHT), steered: 0, maxSteer: 0, width: 0.5 }
+export const STRF_TRACKS: WheelLayout = { contacts: corners(STRF_TRACK_HALF, STRF_AXLES_Z[0], STRF_AXLES_Z[2], STRF_RIDE_HEIGHT), steered: 0, maxSteer: 0, width: marksOf(KIND_STRF) }
 /** The Pbv 302's tracks: narrow, under a hull that floats (afloat they mark nothing). */
-export const PBV_TRACKS: WheelLayout = { contacts: corners(PBV_TRACK_HALF, PBV_AXLES_Z[0], PBV_AXLES_Z[2], PBV_RIDE_HEIGHT), steered: 0, maxSteer: 0, width: 0.38 }
+export const PBV_TRACKS: WheelLayout = { contacts: corners(PBV_TRACK_HALF, PBV_AXLES_Z[0], PBV_AXLES_Z[2], PBV_RIDE_HEIGHT), steered: 0, maxSteer: 0, width: marksOf(KIND_PBV) }
 
 /** Chassis centre above the ground of a parked plane, metres (`build_plane.py`'s `GROUND`). */
 const PLANE_RIDE_HEIGHT = 1.05
@@ -106,7 +108,7 @@ export const PLANE_WHEELS: WheelLayout = {
   contacts: [[-PLANE_TRACK_HALF, -PLANE_RIDE_HEIGHT, PLANE_AXLES_Z[0]], [PLANE_TRACK_HALF, -PLANE_RIDE_HEIGHT, PLANE_AXLES_Z[0]], [-0.05, -PLANE_RIDE_HEIGHT, PLANE_AXLES_Z[1]], [0.05, -PLANE_RIDE_HEIGHT, PLANE_AXLES_Z[1]]] as const,
   steered: 2,
   maxSteer: PLANE_MAX_STEER,
-  width: 0.14,
+  width: marksOf(KIND_PLANE),
 }
 
 /** The seaplane's small wheels, a pair on each pontoon. */
@@ -114,30 +116,22 @@ export const SEAPLANE_WHEELS: WheelLayout = {
   contacts: corners(SEAPLANE_FLOAT_HALF_TRACK, SEAPLANE_AXLES_Z[0], SEAPLANE_AXLES_Z[1], SEAPLANE_RIDE_HEIGHT),
   steered: 2,
   maxSteer: SEAPLANE_MAX_STEER,
-  width: 0.12,
+  width: marksOf(KIND_SEAPLANE),
 }
 
-/** Sideways speed (m/s) under which a tyre is gripping. */
-const GRIP_SPEED = 1.8
-/** Sideways speed over `GRIP_SPEED` at which a tyre slides flat out. */
-const SLIDE_SPAN = 5
-/** Deceleration (m/s²) above which braking locks the wheels, and the speed it needs. */
-const LOCK_DECEL = 8
-const LOCK_SPEED = 5
-/** Acceleration (m/s²) above which a launch spins the wheels, and the speed under which it can. */
-const SPIN_ACCEL = 8.5
-const SPIN_SPEED = 14
-/** A launch only spins the wheels once it is under way, m/s: a car standing still spins nothing. */
-const SPIN_MOVING = 0.5
+/** How hard a tyre is seen to slide (`looks::tyres::SLIP`, which says what each number is). */
+const SLIP = TYRES.slip
 
 /**
  * How hard a tyre is sliding, 0 gripping to 1 flat out: `sideways` is the speed of its contact
  * point across the wheel, `speed` the vehicle's along its nose and `accel` how fast that changes.
- * `driven` wheels also spin on a hard launch.
+ * `driven` wheels also spin on a hard launch. As `looks::tyres::tyre_slip`, held to its cases
+ * (`TYRES.slipChecks`) by `tyres.spec.ts`.
  */
 export function tyreSlip(sideways: number, speed: number, accel: number, driven: boolean): number {
-  const slide = Math.min(1, Math.max(0, (Math.abs(sideways) - GRIP_SPEED) / SLIDE_SPAN))
-  const locked = Math.abs(speed) > LOCK_SPEED && accel * Math.sign(speed) < -LOCK_DECEL ? Math.min(1, (-accel * Math.sign(speed) - LOCK_DECEL) / 6 + 0.4) : 0
-  const spun = driven && Math.abs(speed) > SPIN_MOVING && Math.abs(speed) < SPIN_SPEED && accel > SPIN_ACCEL ? Math.min(1, (accel - SPIN_ACCEL) / 3 + 0.3) : 0
+  const slide = Math.min(1, Math.max(0, (Math.abs(sideways) - SLIP.grip) / SLIP.slide))
+  const braking = -accel * Math.sign(speed)
+  const locked = Math.abs(speed) > SLIP.lockSpeed && braking > SLIP.lock ? Math.min(1, (braking - SLIP.lock) / SLIP.lockSpan + SLIP.lockFrom) : 0
+  const spun = driven && Math.abs(speed) > SLIP.spinMoving && Math.abs(speed) < SLIP.spinSpeed && accel > SLIP.spin ? Math.min(1, (accel - SLIP.spin) / SLIP.spinSpan + SLIP.spinFrom) : 0
   return Math.max(slide, locked, spun)
 }

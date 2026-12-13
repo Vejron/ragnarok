@@ -18,8 +18,6 @@ const stats = shallowRef<HudStats | null>(null)
 const error = ref<string | null>(null)
 /** Where the start of the game is, for the loading screen; after the first frame, what is still arriving behind it. */
 const load = shallowRef<LoadProgress | null>(null)
-/** This browser can show the game in a VR headset (WebXR on WebGPU). */
-const vrOk = ref(false)
 const input = shallowRef<InputController | null>(null)
 const look = ref<Look>({ soft: true, contact: true, far: true, ink: true, hatch: false, rays: true, reflect: true, grass: true, scorch: true, adaptive: true, netStats: false })
 const lookOpen = ref(false)
@@ -49,15 +47,7 @@ onMounted(() => {
   game.start().catch((reason: unknown) => {
     error.value = reason instanceof Error ? reason.message : String(reason)
   })
-  void Game.vrSupported().then((ok) => (vrOk.value = ok))
 })
-
-/** Puts the game in the headset; what goes wrong is said, and the game stays on the screen. */
-function enterVr() {
-  game?.enterVr().catch((reason: unknown) => {
-    error.value = `VR: ${reason instanceof Error ? reason.message : String(reason)}`
-  })
-}
 
 function chooseQuality(next: Quality) {
   quality.value = next
@@ -162,7 +152,6 @@ const KEYS: [string, string][] = [
     <div class="actions" @click.stop>
       <a class="chip" :href="settingsUrl" title="Leaves the match: you join again when you come back">Settings · name, colour, loadout, spawns</a>
       <button type="button" class="chip" :aria-expanded="lookOpen" @click="lookOpen = !lookOpen">Graphics {{ lookOpen ? '▴' : '▾' }}</button>
-      <button v-if="vrOk" type="button" class="chip" title="Shows the game in the headset. Pilot a Titan with your own hands" @click="enterVr">Enter VR</button>
       <button v-if="stats.touch" type="button" class="chip" :aria-expanded="controlsOpen" @click="toggleControls">Controls {{ controlsOpen ? '▴' : '▾' }}</button>
     </div>
     <div v-if="controlsOpen && stats.touch" class="look" @click.stop>

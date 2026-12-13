@@ -1,30 +1,7 @@
 import type { TileGround } from '@/sim/terrain'
-import {
-  CROP_NONE,
-  COVER_ASPHALT,
-  COVER_FARM,
-  COVER_GARDEN,
-  COVER_INDUSTRIAL,
-  COVER_MARSH,
-  COVER_MARSH_DEEP,
-  COVER_MARSH_FAINT,
-  COVER_GOLF_BUNKER,
-  COVER_GOLF_FAIRWAY,
-  COVER_GOLF_GREEN,
-  COVER_GOLF_TEE,
-  COVER_PARK,
-  COVER_ROCK,
-  COVER_SAND,
-  COVER_THICKET_FIGHT,
-  COVER_THICKET_SLOW,
-  COVER_THICKET_WALK,
-  COVER_URBAN,
-  COVER_WATER,
-  COVER_WOOD,
-  DECK_ASPHALT,
-  type TileData,
-} from '@/world'
-import { FLOOR_HEATH, FLOOR_LEAF, FLOOR_MOSS, FOREST_CELL, STAND_FLOORS, WOOD_STRIDE, forestOf, standOf } from './forest'
+import { CROP_NONE, COVER_FARM, COVER_GARDEN, COVER_WOOD, type TileData } from '@/world'
+import { FOREST_CELL, STAND_FLOORS, WOOD_STRIDE, forestOf, standOf } from './forest'
+import { PAINT } from './looks'
 import { applyMoves, frayMoves } from './groundrasters'
 import { winter } from './season'
 import type { Sphere } from '@ragnarok/engine'
@@ -41,47 +18,19 @@ import type { Terrain } from '@/sim/terrain'
  * not the colour a map gives it. Open ground nothing covers is meadow. The painted layers
  * (`COVER_LAYERS`) vary each about these.
  */
-export const GRASS_COLOR = 0x799f55
+export const GRASS_COLOR: number = PAINT.grass
 
-export const COVER_COLORS: Record<number, number> = {
-  [COVER_WATER]: 0x5cc0f0,
-  // A forest's floor: needles, moss and bilberry, in the shade.
-  [COVER_WOOD]: 0x56733c,
-  [COVER_PARK]: 0x85a95c,
-  [COVER_FARM]: 0xc9c98a,
-  [COVER_SAND]: 0xd8cfae,
-  // Paving round shops and schools.
-  [COVER_URBAN]: 0xb9b5ab,
-  // A car park: the roads' own asphalt, so its aisles do not stand out from it.
-  [COVER_ASPHALT]: DECK_ASPHALT,
-  // A garden's lawn: mown, a little yellower than a meadow.
-  [COVER_GARDEN]: 0x80a856,
-  // Gravel and packed earth.
-  [COVER_INDUSTRIAL]: 0xa39d92,
-  [COVER_THICKET_SLOW]: 0x4f7040,
-  [COVER_THICKET_WALK]: 0x466639,
-  [COVER_THICKET_FIGHT]: 0x3b5a32,
-  [COVER_MARSH]: 0x6f8f6a,
-  [COVER_MARSH_DEEP]: 0x5f7f5e,
-  [COVER_MARSH_FAINT]: 0x83a36c,
-  // Grey granite and gneiss, the sea's and the ice's smooth slabs.
-  [COVER_ROCK]: 0xb6b5b2,
-  // Mown short, so a shade richer than the park round them, the green the richest.
-  [COVER_GOLF_FAIRWAY]: 0x86d063,
-  [COVER_GOLF_TEE]: 0x7ccb5c,
-  [COVER_GOLF_GREEN]: 0x62c457,
-  [COVER_GOLF_BUNKER]: 0xf2e2b2,
-}
+export const COVER_COLORS: Record<number, number> = Object.fromEntries(PAINT.covers)
 
 /** The gravel round a house in a garden (`APRON_WIDTH`), sRGB. */
-export const GRAVEL_COLOR = 0xaaa192
+export const GRAVEL_COLOR: number = PAINT.gravel
 
 /** A garden's flower bed (`gardenplan.ts`): dug soil, and its edge. */
-const BED_COLOR = 0x4d3b2b
-const BED_EDGE = 0x3a2c20
+const BED_COLOR = PAINT.bed
+const BED_EDGE = PAINT.bedEdge
 
 /** How far out from a house's walls its gravel reaches in a garden, metres. */
-export const APRON_WIDTH = 2
+export const APRON_WIDTH: number = PAINT.apronWidth
 
 /**
  * One layer of the variation painted over a cover's flat colour: a noise that repeats every `period`
@@ -97,99 +46,35 @@ interface CoverLayer {
   share?: number
 }
 
-/** Meadow, and the open ground nothing covers: drifts of richer and drier grass. */
-const MEADOW_LAYERS: readonly CoverLayer[] = [
-  { period: 256, cells: 12, strength: 0.3 },
-  { period: 64, cells: 20, strength: 0.16 },
-  { period: 128, cells: 14, strength: 0.3, tint: 0x9aa85a, share: 0.3 },
-]
+/** Meadow, and the open ground nothing covers: drifts of richer and drier grass, and what they are salted by. */
+const MEADOW_LAYERS = PAINT.meadow.layers as readonly CoverLayer[]
+const MEADOW_SALT = PAINT.meadow.salt
 
-/** What is painted over each cover's colour, in order. A cover not here is left flat. */
-const COVER_LAYERS: Record<number, readonly CoverLayer[]> = {
-  [COVER_PARK]: MEADOW_LAYERS,
-  // Moss in its greens, and the brown of needles and bare earth under the densest trees.
-  [COVER_WOOD]: [
-    { period: 128, cells: 18, strength: 0.3 },
-    { period: 96, cells: 22, strength: 0.4, tint: 0x6b6a3e, share: 0.3 },
-    { period: 64, cells: 26, strength: 0.35, tint: 0x5f8a3c, share: 0.25 },
-  ],
-  [COVER_THICKET_SLOW]: [{ period: 128, cells: 18, strength: 0.28 }],
-  [COVER_THICKET_WALK]: [{ period: 128, cells: 18, strength: 0.28 }],
-  [COVER_THICKET_FIGHT]: [{ period: 128, cells: 18, strength: 0.28 }],
-  // A lawn: mown even, with dry and worn patches.
-  [COVER_GARDEN]: [
-    { period: 128, cells: 14, strength: 0.14 },
-    { period: 64, cells: 22, strength: 0.3, tint: 0xa9b060, share: 0.22 },
-  ],
-  // Slabs a few metres across in paler and darker stone, pale grey-green and dark lichen on them, and
-  // now and then the pink of a granite.
-  [COVER_ROCK]: [
-    { period: 96, cells: 28, strength: 0.16 },
-    { period: 128, cells: 12, strength: 0.28, tint: 0xbfa9a0, share: 0.2 },
-    { period: 64, cells: 36, strength: 0.5, tint: 0xcbcfc2, share: 0.2 },
-    { period: 64, cells: 44, strength: 0.45, tint: 0x77777a, share: 0.12 },
-  ],
-  [COVER_SAND]: [{ period: 128, cells: 16, strength: 0.14 }],
-  [COVER_FARM]: [{ period: 256, cells: 10, strength: 0.14 }],
-  [COVER_URBAN]: [{ period: 64, cells: 24, strength: 0.1 }],
-  [COVER_ASPHALT]: [{ period: 64, cells: 24, strength: 0.06 }],
-  [COVER_INDUSTRIAL]: [
-    { period: 64, cells: 24, strength: 0.18 },
-    { period: 128, cells: 14, strength: 0.3, tint: 0x8a8272, share: 0.25 },
-  ],
-  [COVER_MARSH]: [{ period: 128, cells: 20, strength: 0.2 }],
-  [COVER_MARSH_DEEP]: [{ period: 128, cells: 20, strength: 0.2 }],
-  [COVER_MARSH_FAINT]: [{ period: 128, cells: 20, strength: 0.2 }],
-}
+/**
+ * What is painted over each cover's colour, in order, and what its layers are salted by: a park's are
+ * the meadow's. A cover not here is left flat.
+ */
+const COVER_LAYERS: Record<number, { salt: number; layers: readonly CoverLayer[] }> = Object.fromEntries(
+  PAINT.layers.map(([kind, salt, layers]) => [kind, { salt, layers: layers as readonly CoverLayer[] }]),
+)
 
 /**
  * A wood's floor under each stand (`forest.ts`), sRGB, and what is painted over it. A wood with too
  * few trees near to say (`FLOOR_MIXED`) keeps `COVER_WOOD`'s.
  */
-export const FLOOR_COLORS: Record<number, number> = {
-  // Pine heath: dry and open, the olive of lingonberry and heather.
-  [FLOOR_HEATH]: 0x6d7648,
-  // Under spruce: moss, deep green in the shade.
-  [FLOOR_MOSS]: 0x4a6c35,
-  // Under birch: grass and herbs, the freshest green in the wood.
-  [FLOOR_LEAF]: 0x6b9549,
-}
+export const FLOOR_COLORS: Record<number, number> = Object.fromEntries(PAINT.floors.map(([floor, colour]) => [floor, colour]))
 
-const FLOOR_LAYERS: Record<number, readonly CoverLayer[]> = {
-  // Cushions of pale reindeer lichen a metre or two across, mats of dark lingonberry, and needles.
-  [FLOOR_HEATH]: [
-    { period: 128, cells: 18, strength: 0.28 },
-    { period: 64, cells: 14, strength: 0.4, tint: 0x4f6a3a, share: 0.3 },
-    { period: 64, cells: 22, strength: 0.4, tint: 0x8a6c44, share: 0.2 },
-    { period: 64, cells: 40, strength: 0.6, tint: 0xb4bca2, share: 0.2 },
-  ],
-  // Feather moss in brighter drifts, damp hollows gone dark, and bare needles in the deepest shade.
-  [FLOOR_MOSS]: [
-    { period: 128, cells: 18, strength: 0.3 },
-    { period: 128, cells: 14, strength: 0.5, tint: 0x34492a, share: 0.22 },
-    { period: 64, cells: 30, strength: 0.45, tint: 0x6f9a3e, share: 0.28 },
-    { period: 64, cells: 26, strength: 0.4, tint: 0x5c5034, share: 0.14 },
-  ],
-  // Lusher and drier grass, and last year's leaves.
-  [FLOOR_LEAF]: [
-    { period: 128, cells: 16, strength: 0.3 },
-    { period: 64, cells: 20, strength: 0.4, tint: 0x58a03e, share: 0.25 },
-    { period: 64, cells: 28, strength: 0.4, tint: 0x97824a, share: 0.2 },
-  ],
-}
+/** What is painted over each stand's floor. */
+const FLOOR_LAYERS: Record<number, readonly CoverLayer[]> = Object.fromEntries(PAINT.floors.map(([floor, , layers]) => [floor, layers as readonly CoverLayer[]]))
 
 /**
  * What a tree drops round its foot, by its stand (the order of `STAND_FLOORS`): its colour (sRGB),
  * how opaque at the trunk, and how far out it lies as a share of the crown's radius. A spruce's
  * needles lie thick in its own deep shade, a pine's thin and rust-brown, a birch's leaves pale.
  */
-const LITTER: readonly { color: number; strength: number; reach: number }[] = [
-  { color: 0x8c6c44, strength: 0.45, reach: 0.75 },
-  { color: 0x6e5236, strength: 0.7, reach: 1.05 },
-  { color: 0x94864f, strength: 0.3, reach: 0.85 },
-]
+const LITTER: readonly { color: number; strength: number; reach: number }[] = PAINT.litter
 /** No tree's litter lies nearer in than this, metres: a young tree drops some too. */
-const LITTER_MIN = 0.9
+const LITTER_MIN: number = PAINT.litterMin
 /** Texels across a litter's picture, which is drawn at each tree's size. */
 const LITTER_PIXELS = 64
 
@@ -303,8 +188,11 @@ export function layerNoise(cells: number, salt: number, pixels = LAYER_PIXELS): 
 
 type Painter = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
-/** Each layer's noise tile as a canvas, made once and kept: they are the same for every tile. */
-const layerTiles = new Map<CoverLayer, CanvasImageSource | null>()
+/**
+ * Each layer's noise tile as a canvas, made once and kept: they are the same for every tile. Kept by
+ * what makes one, so a park's layers find the meadow's.
+ */
+const layerTiles = new Map<string, CanvasImageSource | null>()
 
 /**
  * A layer's tile to fill with: grey about the middle for a layer that lightens and darkens (laid with
@@ -312,12 +200,13 @@ const layerTiles = new Map<CoverLayer, CanvasImageSource | null>()
  * the ground and clear over the rest. Null where there is no canvas to make it on.
  */
 function layerTile(layer: CoverLayer, salt: number): CanvasImageSource | null {
-  const made = layerTiles.get(layer)
+  const key = `${layer.cells} ${salt} ${layer.tint} ${layer.share}`
+  const made = layerTiles.get(key)
   if (made !== undefined) return made
   const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(LAYER_PIXELS, LAYER_PIXELS) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: LAYER_PIXELS, height: LAYER_PIXELS }) : null
   const ctx = canvas?.getContext('2d') as Painter | null | undefined
   if (!canvas || !ctx) {
-    layerTiles.set(layer, null)
+    layerTiles.set(key, null)
     return null
   }
   const noise = layerNoise(layer.cells, salt)
@@ -335,7 +224,7 @@ function layerTile(layer: CoverLayer, salt: number): CanvasImageSource | null {
     }
   }
   ctx.putImageData(image, 0, 0)
-  layerTiles.set(layer, canvas)
+  layerTiles.set(key, canvas)
   return canvas
 }
 
@@ -366,10 +255,10 @@ function paintLayers(ctx: Painter, layers: readonly CoverLayer[], kind: number, 
  * that what shows between the stalks from above is more field and not pale earth, and the lid that
  * stands for the field far off (`croplid.ts`) meets it without a line.
  */
-export const CROP_GROUND_COLOR = 0xe2c86c
+export const CROP_GROUND_COLOR: number = PAINT.straw
 
 /** Texels per metre of terrain. */
-const TEXELS_PER_METRE = 4
+const TEXELS_PER_METRE: number = PAINT.texelsPerMetre
 
 /**
  * The vertical error the drawn terrain may have against the heights, metres, by level of detail
@@ -486,7 +375,7 @@ export function paintCover(
 
   ctx.fillStyle = css(GRASS_COLOR)
   ctx.fillRect(0, 0, pixels, pixels)
-  paintLayers(ctx, MEADOW_LAYERS, -1, x0, z0, scale, () => {
+  paintLayers(ctx, MEADOW_LAYERS, MEADOW_SALT, x0, z0, scale, () => {
     ctx.beginPath()
     ctx.rect(0, 0, pixels, pixels)
   })
@@ -523,8 +412,8 @@ export function paintCover(
     ctx.fillStyle = css(COVER_COLORS[kind] ?? GRASS_COLOR)
     outline()
     ctx.fill('evenodd')
-    const layers = COVER_LAYERS[kind]
-    if (layers) paintLayers(ctx, layers, kind, x0, z0, scale, outline)
+    const layered = COVER_LAYERS[kind]
+    if (layered) paintLayers(ctx, layered.layers, layered.salt, x0, z0, scale, outline)
     if (kind === COVER_WOOD && floors) {
       ctx.save()
       outline()
@@ -575,7 +464,7 @@ export function paintCover(
   if (beds && beds.length > 0) {
     ctx.fillStyle = css(BED_COLOR)
     ctx.strokeStyle = css(BED_EDGE)
-    ctx.lineWidth = Math.max(1, 0.08 * scale)
+    ctx.lineWidth = Math.max(1, PAINT.bedEdgeWidth * scale)
     for (let i = 0; i + 8 <= beds.length; i += 8) {
       ctx.beginPath()
       for (let k = 0; k < 4; k++) (k === 0 ? ctx.moveTo : ctx.lineTo).call(ctx, ...at([beds[i + k * 2]!, beds[i + k * 2 + 1]!]))
@@ -589,15 +478,15 @@ export function paintCover(
 }
 
 /** How far from a wall the ground is darkened by the house shutting out the sky, metres. */
-export const FOOT_SHADE_REACH = 2.8
+export const FOOT_SHADE_REACH: number = PAINT.footShade.reach
 /** How much darker the ground is right at a wall's foot, 0..1 (one house; two close together darken it more). */
-export const FOOT_SHADE = 0.45
+export const FOOT_SHADE: number = PAINT.footShade.shade
 /** How many bands the darkening at a wall's foot is painted in: about one a texel. */
 const FOOT_SHADE_STEPS = 9
 /** How much darker the ground is under the middle of a lone tree's crown, 0..1. */
-export const TREE_SHADE = 0.2
+export const TREE_SHADE: number = PAINT.treeShade.shade
 /** How far out from the trunk a lone tree's crown darkens the ground, in crown radii. */
-const TREE_SHADE_REACH = 1.35
+const TREE_SHADE_REACH: number = PAINT.treeShade.reach
 
 /** A soft black disc, darkest in the middle, made once: the ground under a tree. */
 let treeShadeDisc: CanvasImageSource | null | undefined

@@ -1,13 +1,11 @@
 import { Matrix4, type Node, Vector3 } from '@ragnarok/engine'
 import type { Turret } from '@/entities/units'
-import { AMV_TUBE_X } from '@/sim/consts'
+import { AMV_TUBE_X, KIND_AMV } from '@/sim/consts'
 import { AMV_LOB } from '@/sim/lob'
 import { CarModel } from './car'
 import type { LobGun } from './mortar'
+import { slideBack, slideOf } from './looks'
 
-/** How far a tube kicks back along its line when it fires, metres, and how quickly it is back, seconds. */
-const RECOIL_STROKE = 0.25
-const RECOIL_SECONDS = 0.35
 
 /**
  * The AMV XA-361: an eight-wheeled car with a mortar turret. The turret (`turret`) turns on its ring and
@@ -39,7 +37,7 @@ export class AmvModel extends CarModel implements LobGun {
     this.turret.rotation.y = turret?.yaw ?? 0
     this.gun.rotation.x = turret?.pitch ?? 0
     const since = (performance.now() - this.firedAt) / 1000
-    const kick = since < RECOIL_SECONDS ? RECOIL_STROKE * (1 - since / RECOIL_SECONDS) : 0
+    const kick = slideBack(slideOf(KIND_AMV), since)
     // Back along the tubes' line from the pivot, whatever their elevation.
     this.gun.position.set(0, -kick * Math.sin(this.gun.rotation.x), kick * Math.cos(this.gun.rotation.x))
   }

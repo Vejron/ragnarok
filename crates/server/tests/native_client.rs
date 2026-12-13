@@ -88,8 +88,8 @@ async fn a_native_client_drops_in_lands_walks_and_its_prediction_agrees_with_the
         let forward = if landed.is_some() { 1.0 } else { 0.0 };
         client.tick(Intent { forward, ..Intent::default() }, now);
         // How far each snapshot put the soldier right, once per snapshot.
-        if client.replica.baseline() != baseline && client.own.is_some() {
-            baseline = client.replica.baseline();
+        if client.entities.replica.baseline() != baseline && client.own.is_some() {
+            baseline = client.entities.replica.baseline();
             if landed.is_some() { &mut walking } else { &mut gliding }.push(client.predictor.last_correction);
         }
         tokio::time::sleep(tick).await;
@@ -258,8 +258,8 @@ async fn a_native_client_that_joins_as_an_ape_lands_paddles_on_its_hands_and_its
             strokes += 1;
         }
         client.tick(Intent { reach: Some(stroke(strokes)), ..Intent::default() }, now);
-        if client.replica.baseline() != baseline && client.own.is_some() {
-            baseline = client.replica.baseline();
+        if client.entities.replica.baseline() != baseline && client.own.is_some() {
+            baseline = client.entities.replica.baseline();
             if ape.is_some() {
                 paddling.push(client.predictor.last_correction);
             }

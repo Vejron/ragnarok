@@ -1,12 +1,13 @@
-import init, { ClientSim } from './wasm/sim'
-import { DAMAGE_TURRET, TURRET_GONE, type CarvedBuilding, type InputFrame } from '@/net/codec'
-import type { DriveState } from '@/entities/units'
+import init, { ClientSim, Soldier } from './wasm/sim'
+import { DAMAGE_TURRET, TURRET_GONE, type InputFrame } from '@/net/codec'
 import type { TileRef } from '@/world'
-import { SCANNER_AIR } from './consts'
 
 export type Vec3 = [number, number, number]
 
-/** Mirrors `sim::Character`. Position is the capsule centre. */
+/**
+ * Mirrors `sim::Character`. Position is the capsule centre. It crosses to the WASM as a `Soldier`
+ * (`crates/sim-wasm/src/predict.rs`), filled by `fillSoldier` and read back by `stateOf`.
+ */
 export interface CharacterState {
   position: Vec3
   yaw: number
@@ -38,8 +39,39 @@ export interface CharacterState {
   ghost: boolean
 }
 
-/** One tick of a soldier: what `Predictor` runs, and replays on reconciling. */
-export type Stepper = (state: CharacterState, input: InputFrame, dt: number, speedScale: number, armed: boolean) => CharacterState
+/** The soldier as the game reads it, from what the WASM wrote into `soldier`. */
+export function stateOf(soldier: Soldier): CharacterState {
+  const s = soldier
+  return {
+    position: [s.x, s.y, s.z], yaw: s.yaw, vy: s.vy, grounded: s.grounded, knock: [s.knockX, s.knockZ], ride: s.ride, prone: s.prone, chute: s.chute,
+    spent: s.spent, winded: s.winded, lost: s.lost, down: s.down, skis: s.skis, skiStrain: s.skiStrain, swimming: s.swimming, ghost: s.ghost,
+  }
+}
+
+/** Writes `state` into `soldier` for the WASM to read. */
+export function fillSoldier(soldier: Soldier, state: CharacterState): Soldier {
+  const s = soldier
+  s.x = state.position[0]
+  s.y = state.position[1]
+  s.z = state.position[2]
+  s.yaw = state.yaw
+  s.vy = state.vy
+  s.grounded = state.grounded
+  s.knockX = state.knock[0]
+  s.knockZ = state.knock[1]
+  s.ride = state.ride
+  s.prone = state.prone
+  s.chute = state.chute
+  s.spent = state.spent
+  s.winded = state.winded
+  s.lost = state.lost
+  s.down = state.down
+  s.skis = state.skis
+  s.skiStrain = state.skiStrain
+  s.swimming = state.swimming
+  s.ghost = state.ghost
+  return s
+}
 
 /** What a driver asks of a vehicle this tick, as `sim::CarControls`. */
 export interface CarControls {
@@ -149,10 +181,14 @@ export const loadSim = (): Promise<unknown> => init()
  * server's character controller.
  */
 export class SimMotor {
-  /** The character as the WASM side reads and writes it (`sim-wasm`'s layout). */
-  private readonly scratch = new Float64Array(19)
+  /** The soldier `step` hands the WASM to step. */
+  private readonly soldier = new Soldier()
 
-  private constructor(private readonly sim: ClientSim) {}
+  /**
+   * @param sim The physics itself, which also predicts the local soldier and the vehicle they drive
+   * (`Predictor` and `VehicleDriver` wrap those bindings).
+   */
+  private constructor(readonly sim: ClientSim) {}
 
   /** A world from its `world.msgpack` bytes, with no tile in it yet. */
   static async create(manifest: Uint8Array): Promise<SimMotor> {
@@ -311,25 +347,6 @@ export class SimMotor {
   }
 
   /**
-   * Simulates the first `max` of `vehicles` that can be (a kind that stays on its wheels with nobody
-   * at its controls) beside the vehicle the player drives, from where the newest snapshot has them,
-   * and stops simulating every other: the predicted vehicle then shoves them as the server's does,
-   * where a stand-in would stop it dead. Returns the ones now simulated.
-   */
-  setNeighbours(vehicles: readonly Neighbour[], max: number): Set<number> {
-    return timed(() => {
-      const beside = new Set<number>()
-      for (const car of vehicles) {
-        if (beside.size >= max) break
-        const turret = car.damage[DAMAGE_TURRET] !== TURRET_GONE
-        if (this.sim.setNeighbour(car.id, car.kind, car.x, car.y, car.z, car.qx, car.qy, car.qz, car.qw, car.vx, car.vz, car.steer, car.throttle, car.driven, car.hp, Uint8Array.from(car.damage), car.fuel === 0, turret)) beside.add(car.id)
-      }
-      for (const id of this.sim.neighbourIds()) if (!beside.has(id)) this.sim.removeNeighbour(id)
-      return beside
-    })
-  }
-
-  /**
    * How far a ray travels before it meets the world or a vehicle, and the surface normal there; null
    * when it reaches `max` clear. Used to draw where a grenade will go.
    */
@@ -424,32 +441,17 @@ export class SimMotor {
     return this.sim.ragdollAsleep(key)
   }
 
-  /** Starts simulating vehicle `id` of `kind` here in place of its stand-in: the player drives it. */
+  /**
+   * Starts simulating vehicle `id` of `kind` here in place of its stand-in, driven by `driveCar`: for
+   * the physics' own tests and benches. The vehicle the player drives is `VehicleDriver`'s.
+   */
   startCar(id: number, kind: number, position: Vec3, yaw = 0) {
     this.sim.startCar(id, kind, position[0], position[1], position[2], yaw)
   }
 
+  /** Stops simulating vehicle `id`, one `startCar` started; only the physics bench uses it. */
   stopCar(id: number) {
     this.sim.stopCar(id)
-  }
-
-  /**
-   * Puts simulated vehicle `id` where the server says it is: its pose, the driver's motion, and the
-   * air, wear and turret the snapshot shows.
-   */
-  setCarState(id: number, vehicle: VehiclePose, drive: DriveState) {
-    // The wire carries a share of full (`air_byte` on the server).
-    const tank = vehicle.air !== null ? vehicle.air * SCANNER_AIR : Number.NaN
-    const turret = vehicle.damage[DAMAGE_TURRET] !== TURRET_GONE
-    this.sim.setCarState(id, vehicle.x, vehicle.y, vehicle.z, vehicle.qx, vehicle.qy, vehicle.qz, vehicle.qw, drive.vx, drive.vy, drive.vz, drive.wx, drive.wy, drive.wz, drive.steer, drive.spin, tank, vehicle.hp, Uint8Array.from(vehicle.damage), vehicle.fuel === 0, turret)
-  }
-
-  /**
-   * Puts simulated vehicle `id`'s feet where the server has them (a Titan's `titan` component: each
-   * foot's place in the world, and where it is in its walk), so that it is walked on from there.
-   */
-  setCarFeet(id: number, feet: readonly [Readonly<Vec3>, Readonly<Vec3>], step: number, weight: number) {
-    this.sim.setCarFeet(id, Float32Array.from([...feet[0], ...feet[1]]), step, weight)
   }
 
   /** Puts simulated vehicle `id` in a state of the caller's making, the rest as it is when new; for tests. */
@@ -458,46 +460,15 @@ export class SimMotor {
     this.sim.setCarState(id, ...position, ...rotation, ...linvel, ...angvel, 0, 0, Number.NaN, hp, Uint8Array.from(damage), false, turret)
   }
 
-  /** Sets the server tick the next `driveCar` steps, which the waves on open water run on; each step moves it on. */
-  setTick(tick: number) {
-    this.sim.setTick(tick)
-  }
-
   /**
-   * One tick of simulated vehicle `id` under `controls`: the server's `drive_car` then `step_cars`.
-   * Returns whether it broke through a wall it rammed, as the server's will: the hole is made here at
-   * once, and the vehicle goes on through it with part of its speed.
+   * One tick of vehicle `id`, as `startCar` started it, under `controls`: the server's `drive_car`
+   * then `step_cars`. Returns whether it broke through a wall it rammed, as the server's will: the
+   * hole is made here at once, and the vehicle goes on through it with part of its speed.
    */
   driveCar(id: number, controls: CarControls, dt: number): boolean {
     const aim = controls.aim ?? null
     const c = [controls.throttle, controls.steer, flag(controls.handbrake), controls.lift, flag(controls.powered), flag(aim !== null), aim?.[0] ?? 0, aim?.[1] ?? 0, flag(controls.boost), flag(controls.hop), flag(controls.bombsight)]
     return timed(() => this.sim.driveCar(id, Float32Array.from(c), dt))
-  }
-
-  /** Sets simulated vehicle `id`'s velocity, m/s, leaving its spin alone. */
-  setCarVelocity(id: number, velocity: Readonly<Vec3>) {
-    this.sim.setCarVelocity(id, velocity[0], velocity[1], velocity[2])
-  }
-
-  /** The holes the driven vehicle has broken in buildings since this was last asked, as a `Carved` message would tell of them. */
-  takeRams(): CarvedBuilding[] {
-    const numbers = this.sim.takeRams()
-    const rams: CarvedBuilding[] = []
-    for (let at = 0; at + 8 <= numbers.length; ) {
-      const [col, row, index, x, y, z, blasted, fell] = numbers.subarray(at, at + 8) as unknown as [number, number, number, number, number, number, number, number]
-      const cells = [...numbers.subarray(at + 8, at + 8 + blasted + fell)]
-      rams.push({ col, row, index, point: [x, y, z], blasted: cells.slice(0, blasted), fell: cells.slice(blasted) })
-      at += 8 + blasted + fell
-    }
-    return rams
-  }
-
-  /** Closes the holes the driven vehicle was predicted to break that the server never confirmed. */
-  forgetRams() {
-    timed(() => {
-      this.sim.forgetRams()
-      this.sim.refresh()
-    })
   }
 
   /**
@@ -531,37 +502,17 @@ export class SimMotor {
     return this.sim.fits(position[0], position[1], position[2])
   }
 
-  /** One tick of the soldier, as `Physics::step_character` does it on the server. */
-  step(state: CharacterState, input: InputFrame, dt: number, speedScale = 1, armed = false): CharacterState {
+  /**
+   * One tick of the soldier, as `Physics::step_character` does it on the server and the prediction
+   * steps it (`client_core::predict::Stepper`), at `speedScale` of walking speed and with or without
+   * a gun in hand (`armed`): for the physics' own tests. The game steps the soldier through `Predictor`.
+   */
+  step(state: CharacterState, input: InputFrame, speedScale = 1, armed = false): CharacterState {
     return timed(() => {
-      const s = this.scratch
-      s[0] = state.position[0]
-      s[1] = state.position[1]
-      s[2] = state.position[2]
-      s[3] = state.yaw
-      s[4] = state.vy
-      s[5] = state.grounded ? 1 : 0
-      s[6] = state.knock[0]
-      s[7] = state.knock[1]
-      s[8] = state.ride
-      s[9] = state.prone ? 1 : 0
-      s[10] = state.chute ? 1 : 0
-      s[11] = state.spent
-      s[12] = state.winded ? 1 : 0
-      s[13] = state.lost
-      s[14] = state.down
-      s[15] = state.skis ? 1 : 0
-      s[16] = state.skiStrain
-      s[17] = state.swimming ? 1 : 0
-      s[18] = state.ghost ? 1 : 0
-      this.sim.stepCharacter(s, input.seq, input.strafe, input.forward, input.yaw, input.buttons, input.pitch, input.view, input.slot, dt, speedScale, armed)
-      return { position: [s[0]!, s[1]!, s[2]!], yaw: s[3]!, vy: s[4]!, grounded: s[5] === 1, knock: [s[6]!, s[7]!], ride: s[8]!, prone: s[9] === 1, chute: s[10] === 1, spent: s[11]!, winded: s[12] === 1, lost: s[13]!, down: s[14]!, skis: s[15] === 1, skiStrain: s[16]!, swimming: s[17] === 1, ghost: s[18] === 1 }
+      const s = fillSoldier(this.soldier, state)
+      this.sim.stepSoldier(s, input.seq, input.strafe, input.forward, input.yaw, input.buttons, input.pitch, input.view, input.slot, input.collective, speedScale, armed)
+      return stateOf(s)
     })
-  }
-
-  /** The stepper `Predictor` runs. */
-  get stepper(): Stepper {
-    return (state, input, dt, speedScale, armed) => this.step(state, input, dt, speedScale, armed)
   }
 
   dispose() {

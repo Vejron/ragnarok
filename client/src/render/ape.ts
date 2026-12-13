@@ -1,10 +1,11 @@
 import { Animator, Group, Mesh, SkinnedMesh, Matrix4, Quaternion, Vector3, parseGlb, type Action, type AnimationClip, type Node } from '@ragnarok/engine'
+import { RAGDOLLS } from './looks'
 import { APE_CENTRE, APE_EASE, APE_ELBOW, APE_LAID, REACH_LEFT, REACH_RIGHT, STAND_CENTRE } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 import { weaponOf, type CharacterAsset } from './character'
 import { turnWorld } from './ik'
 import { FIGURE, litMaterial } from './lit'
-import { bend } from './titan'
+import { bend } from './bend'
 import type { RagdollBody } from '@/sim/ragdoll'
 import { GETUP_BLEND, carry, drive, easeUp, letGo, ragdollSegments, type Carried } from './rigdoll'
 
@@ -45,7 +46,7 @@ const CLIPS = ['idle', 'air', 'hang', 'sit'] as const
 /** How far the middle of an ape's head is from its joint, along the head, metres: what goes on a seat's head point. */
 const HEAD_MIDDLE = 0.1
 /** How far the head's ragdoll segment runs along the head, metres: to the top of its crest. */
-const HEAD_LENGTH = 0.3
+const HEAD_LENGTH = RAGDOLLS.apeHeadLength
 const SIDES = [
   { name: 'L', sign: 1, bit: REACH_LEFT },
   { name: 'R', sign: -1, bit: REACH_RIGHT },

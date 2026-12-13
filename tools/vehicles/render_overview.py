@@ -8,7 +8,6 @@ client/public/models/<model>.glb to client/public/vehicles/img/<slug>.webp, on a
 import json
 import math
 import os
-import re
 import sys
 
 import bpy
@@ -18,22 +17,21 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SHEET = os.path.join(ROOT, "docs", "vehicles", "vehicles.json")
 MODELS = os.path.join(ROOT, "client", "public", "models")
 OUT = os.path.join(ROOT, "client", "public", "vehicles", "img")
-CARS = os.path.join(ROOT, "client", "src", "render", "car.ts")
+LOOKS = os.path.join(ROOT, "client", "src", "render", "looks.generated.json")
 
 
 def paints():
-    """Each car model's paint as the client gives it (client/src/render/car.ts): its own `paint`, the first
-    of its `palette`, or the first of `BODY_COLORS`, as 0..1 linear RGB."""
-    text = open(CARS).read()
-    body = re.search(r"BODY_COLORS = \[0x([0-9a-f]{6})", text).group(1)
+    """Each kind's paint as the clients give it first (`crates/looks`, through looks.generated.json): its
+    first coat, or a Titan's first armour colour, as 0..1 linear RGB. Camouflage is left as modelled."""
+    with open(LOOKS) as f:
+        kinds = json.load(f)["kinds"]
     found = {}
-    for line in text.splitlines():
-        model = re.search(r"models/(\w+)\.glb", line)
-        if not model:
-            continue
-        colour = re.search(r"paint: 0x([0-9a-f]{6})", line) or re.search(r"palette: \[0x([0-9a-f]{6})", line)
-        found[model.group(1)] = colour.group(1) if colour else body
-    return {name: [(int(hex[i:i + 2], 16) / 255) ** 2.2 for i in (0, 2, 4)] for name, hex in found.items()}
+    for look in kinds:
+        paint = look["paint"] or {}
+        colour = (paint.get("coats") or [None])[0] or (paint.get("pairs") or [[None]])[0][0]
+        if colour is not None:
+            found[look["kind"]] = colour
+    return {kind: [((colour >> shift & 255) / 255) ** 2.2 for shift in (16, 8, 0)] for kind, colour in found.items()}
 
 
 PAINTS = paints()
@@ -61,20 +59,20 @@ def points(objects):
     return found
 
 
-def render(slug, model):
+def render(slug, model, kind):
     reset()
     scene = bpy.context.scene
     bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, f"{model}.glb"))
     bpy.context.view_layer.update()
-    # The client paints a car's `paint` material per car; its model's own colour is a stand-in.
-    if model in PAINTS:
+    # The clients paint a vehicle's `paint` material per vehicle; its model's own colour is a stand-in.
+    if kind in PAINTS:
         for material in bpy.data.materials:
             if material.name.startswith("paint"):
-                material.diffuse_color = (*PAINTS[model], 1.0)
+                material.diffuse_color = (*PAINTS[kind], 1.0)
                 if material.node_tree:
                     for node in material.node_tree.nodes:
                         if node.type == "BSDF_PRINCIPLED":
-                            node.inputs["Base Color"].default_value = (*PAINTS[model], 1.0)
+                            node.inputs["Base Color"].default_value = (*PAINTS[kind], 1.0)
     coords = points(list(scene.objects))
 
     scene.render.engine = "BLENDER_WORKBENCH"
@@ -112,5 +110,5 @@ with open(SHEET) as f:
     sheet = json.load(f)
 for vehicle in sheet["vehicles"]:
     if vehicle["model"] and (ONLY is None or vehicle["slug"] == ONLY):
-        render(vehicle["slug"], vehicle["model"])
+        render(vehicle["slug"], vehicle["model"], vehicle["kind"])
         print("rendered", vehicle["slug"])

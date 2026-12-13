@@ -164,9 +164,11 @@ After a quarter of an hour of shelling on `home` with the police out in full, th
 fell while the server kept up. `--scenario chaos` stands in for the end of such a session, as headless
 Chrome has no server: it digs `--craters` within `--reach` metres of the player through
 `WorldView.cratered`, feeds `--people` on foot (one in six dead) and `--cars` with their crews to the
-entity store as the scenes snapshots rebuild, 30 a second, and walks the player in a circle while
-another crater lands every `--every` seconds. Decoding a snapshot, and what `onSnapshot` gives the
-prediction's physics, are not part of it.
+game as the bytes of whole snapshots, 30 a second, and walks the player in a circle while another
+crater lands every `--every` seconds. The WASM decodes and rebuilds each snapshot into the entity store
+(`others.receive`) as it does what the server sends, in the bench's own callback before the game's
+frame: it shows in the frame's interval, not its `cpu`. The snapshots are encoded before the walk
+starts, standing in for the server. What `onSnapshot` gives the prediction's physics is not part of it.
 
 Frame time on a desktop, 30 s on `home`, milliseconds (p50 / p95, and frames over 16.7 ms of some 1,790):
 
@@ -234,7 +236,9 @@ Looked at and left:
   the main thread asks of it. Driving 40 s across umea on foot makes about 5 calls a frame
   (`stepCharacter`, `castRay`, `setTick` and so on), 0.06 ms in all. The 30 s fight with cars, ragdolls
   and a crater every 0.4 s makes about 0.16 ms a frame. Nearly all of that is the physics' own work
-  (`stepCharacter` and `stepRagdolls`), not the calls. A call with plain numbers costs tens of
+  (`stepCharacter` and `stepRagdolls`), not the calls. Those were the bindings when it was measured: the
+  soldier's step is now `predictApply`, which steps and keeps the input in one call and sets the tick
+  itself. A call with plain numbers costs tens of
   nanoseconds, and the workers make a few large calls whose results are transferred without copying.
   Sharing memory between the threads would need cross-origin isolation, a threaded build and locks
   round Rapier, for nothing measured. A tile is decoded twice on the main thread, once by

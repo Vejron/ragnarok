@@ -47,7 +47,7 @@ use crate::voice;
 use std::sync::Arc;
 use crate::figures::{self, Seen};
 use crate::fire::{Fire, Heard};
-use crate::{cockpit, flinch, flying, gibs, hull, ragdoll, recoil, scope, throw, wear, wrist};
+use crate::{cockpit, flinch, flying, gibs, hull, ragdoll, rams, recoil, scope, throw, wear, wrist};
 use crate::sound::{Ear, Muffle, Sound};
 use crate::hands::Held;
 use crate::harm::Harm;
@@ -63,7 +63,7 @@ use shared::vehicles::titan::{TITAN_SLAM_FULL, TITAN_SLAM_RADIUS, TITAN_SLAM_RAD
 use shared::armor;
 use crate::turret::{self, Lay};
 use shared::quat::{NO_TURN, about_y, times, undone};
-use client_core::titan::{Footing, Limbs, Part, PilotHand, Stomping, fists_from_hands, posed};
+use client_core::titan::{Animated, Gaze, Part, PilotHand, fists_from_hands, head_turn};
 use shared::quant::from_cm_i16;
 use std::collections::HashMap;
 use vkengine::rig::Affine;
@@ -904,16 +904,22 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     // Whether this session's first `Destroyed`, its catch-up of what was gone before it joined, has
     // come: only what is felled after that falls.
     let mut caught_up = false;
-    let mut footings: HashMap<u32, Footing> = HashMap::new();
-    // Each Titan's gun: its fist kicked back by the rounds leaving it, and its barrels turning.
-    let mut kicks = recoil::Kicks::default();
+    // The holes the driven vehicle's prediction broke that the server has not confirmed, and the
+    // times the prediction had given up on such holes when they were last put back.
+    let mut rammed = rams::Rammed::default();
+    let mut rams_forgotten = 0;
+    // Each Titan drawn as it is from frame to frame (its head, its arms knocked and kicked, its
+    // barrels, the way its feet point and its walk), its thrusters' flames not yet made, and whether
+    // it was drawn this frame: one not drawn for a frame is forgotten.
+    let mut titans: HashMap<u32, (Animated, f32, bool)> = HashMap::new();
+    // Where the player looks, yaw and pitch in the world, radians, as last sent: a Titan's pilot's
+    // head follows it.
+    let mut look = (0.0f32, 0.0f32);
     let mut slides = recoil::Slides::default();
     // What each vehicle's tyres and tracks do to the ground: their marks, smoke, dust and spray.
     let mut tyres = crate::tyres::Tyres::default();
     // When the gun of the vehicle the player rides last fired, for its loading on the wrist.
     let mut loads = wrist::Loads::default();
-    // Each Titan's walk, for its footfalls and landings, and its thrusters' flames not yet made.
-    let mut stomps: HashMap<u32, (Stomping, f32)> = HashMap::new();
     // How far each vehicle's wheels and rotors have turned.
     let mut turnings: HashMap<u32, spin::Turning> = HashMap::new();
     // Every running vehicle in earshot, heard.
@@ -1271,7 +1277,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             }
             let buttons = if piloting {
                 // The cannon in its fist is the mount's own trigger, which running would hold back.
-                // X switches the searchlight in its visor, as the browser's headset does.
+                // X switches the searchlight in its visor, as the browser's L does.
                 BUTTON_FIRST_PERSON
                     | if pressed(&reload) { BUTTON_JUMP } else { 0 }
                     | if pressed(&jump) { BUTTON_LAMP } else { 0 }
@@ -1500,6 +1506,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             while unstepped >= TICK_DT {
                 unstepped -= TICK_DT;
                 link.tick(Intent { buttons: intent.buttons | std::mem::take(&mut taps), ..intent }, now);
+                look = (intent.yaw, intent.pitch);
                 if options.ape && link.client.predictor.state.ape.is_some() {
                     strokes += 1;
                     intent.reach = Some(rehearsed_stroke(strokes).map(|hand| maths::rotate(facing, hand)));
@@ -1558,7 +1565,6 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             // Each round of our own that the server says left the gun is felt in the hand.
             let local = link.client.local_id;
             for round in link.client.rounds.drain(..) {
-                gunfire.fired(&round);
                 wrist.fired(round.shooter, [f64::from(round.x) / 100.0, f64::from(round.z) / 100.0], local, started.elapsed().as_secs_f64());
                 tally.told += 1;
                 if Some(round.shooter) == local {
@@ -1573,6 +1579,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             if link.client.forgotten != forgotten {
                 forgotten = link.client.forgotten;
                 streamer.forget();
+                rammed.clear();
                 caught_up = false;
                 fates.forget();
                 gibs.forget();
@@ -1632,9 +1639,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         for building in &carved.buildings {
                             let cells = building.blasted.len() + building.fell.len();
                             let point = carved.live.then(|| building.point.map(|cm| f64::from(cm) / 100.0));
+                            // What the prediction drew already raised its dust then.
+                            let shown = rammed.confirmed(building.col, building.row, building.index, building.blasted.iter().chain(&building.fell).copied());
                             streamer.carve(building.col, building.row, building.index, &building.blasted, &building.fell, point);
-                            if carved.live {
-                                effects::crumble(&mut engine.particles, building.point.map(|cm| f64::from(cm) / 100.0), ((cells as f32).cbrt() * CRUMBLE).min(CRUMBLE_MOST));
+                            if carved.live && shown < cells {
+                                effects::crumble(&mut engine.particles, building.point.map(|cm| f64::from(cm) / 100.0), (((cells - shown) as f32).cbrt() * CRUMBLE).min(CRUMBLE_MOST));
                             }
                             tally.gone += cells;
                         }
@@ -1674,6 +1683,20 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         }
                     }
                     _ => {}
+                }
+            }
+            // The holes the prediction broke and gave up on are put back, after the server's `Carved`
+            // of this frame have confirmed theirs (a stalled line brings a ram's `Carved` and the
+            // snapshot that gives up on it together), and before those it broke since are drawn:
+            // giving up drops what was not yet taken, so what is left came after.
+            if link.client.driver.forgotten != rams_forgotten {
+                rams_forgotten = link.client.driver.forgotten;
+                rammed.forget(&mut streamer);
+            }
+            for ram in link.client.driver.breaches.drain(..) {
+                let cells = rammed.breached(&mut streamer, &ram);
+                if cells > 0 {
+                    effects::crumble(&mut engine.particles, ram.point.map(f64::from), ((cells as f32).cbrt() * CRUMBLE).min(CRUMBLE_MOST));
                 }
             }
             // The voice chat, made once there is a channel and something to hear it with. The
@@ -1721,6 +1744,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             }
             if link.client.clock.synced() {
                 let tick = link.client.clock.tick_at(now) - link.client.clock.interp_delay();
+                // Everyone else as the browser draws them at that moment, from the same store.
+                link.client.entities.store.sample(tick);
                 // The rounds in the air are seen at the same moment as those who fired them.
                 // In a seat the play area rides with the hull as it is drawn: the point of it the
                 // head was at on sitting down stays at the seat's head, it turns as the hull turns
@@ -1734,7 +1759,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 // The steering of the vehicle one drives, as one turns it, not as the server says it back.
                 let steered = predicted.map(|(id, pose)| (id, wheel_steer.unwrap_or(pose.steer)));
                 tally.car = tally.car.max(link.client.driver.last_correction);
-                match others::seat(&link.client.replica, tick, link.client.local_id, driven) {
+                match others::seat(&link.client.entities.store, link.client.local_id, driven) {
                     Some(seat) => {
                         ridden = Some(seat.vehicle);
                         let raw = located[0].pose.position;
@@ -1755,7 +1780,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             }
                             // A helicopter's lever is taken up where it should start.
                             if let Some(flying::Way::Rotor(rotorcraft)) = flying::Way::of(seat.kind, seat.seat) {
-                                let newest = link.client.replica.newest();
+                                let newest = link.client.entities.replica.newest();
                                 let entity = newest.and_then(|scene| scene.binary_search_by_key(&seat.vehicle, |(id, _)| *id).ok().map(|at| &scene[at].1));
                                 let rotor = entity.and_then(|entity| entity.thrust.as_ref()).map_or(0.0, |thrust| f32::from(thrust.air) / 255.0);
                                 let head = seat.head.map(|v| v as f32);
@@ -1788,12 +1813,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     figures[figure].position = pose_eyes(floor, [seen_from[0] + offset[0], seen_from[1] + offset[1], seen_from[2] + offset[2]]);
                 }
                 gunfire.ear = Some((std::array::from_fn(|k| floor[k] + f64::from(head[k])), link.client.local_id));
-                let in_flight = others::in_flight(&link.client.replica, tick);
-                tally.flying = tally.flying.max(gunfire.draw(tick, seconds, &in_flight, &mut bodies, &mut engine.streaks, &mut engine.particles, |x, z| streamer.surface_at(x, z), |from, to| {
-                    // What stands still stops a round: the ground, a building, a tree.
-                    let step: [f32; 3] = std::array::from_fn(|k| (to[k] - from[k]) as f32);
-                    let far = step.iter().map(|c| c * c).sum::<f32>().sqrt();
-                    far > 0.0 && link.client.world.physics.cast_ray_static(from.map(|c| c as f32), step.map(|c| c / far), far).is_some()
+                let in_flight = others::in_flight(&link.client.entities.store);
+                tally.flying = tally.flying.max(gunfire.draw(tick, seconds, &mut link.client.entities.rounds, &in_flight, &mut bodies, &mut engine.streaks, &mut engine.particles, |x, z| streamer.surface_at(x, z), |at| {
+                    // At or under the water's surface, waves and all, or its still level, as the browser's `Surroundings.watery`.
+                    let physics = &link.client.world.physics;
+                    let (x, z) = (at[0] as f32, at[2] as f32);
+                    physics.water_surface(x, z).is_some_and(|surface| at[1] as f32 <= surface.max(physics.water_level(x, z).unwrap_or(surface)) + 0.05)
                 }));
                 // What is heard while it lasts: rockets, shells and bombs in flight, and sirens.
                 let mut held_sources: Vec<crate::flights::Source> = in_flight.iter().filter_map(|shot| crate::flights::of(shot.kind).map(|kind| crate::flights::Source { id: shot.id, kind, at: shot.position })).collect();
@@ -1921,13 +1946,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 let mut marked = Vec::new();
                 let mut bled = Vec::new();
                 dolls.step(&link.client.world.physics, seconds);
-                let everyone = others::shown(&link.client.replica, tick, link.client.local_id);
+                let everyone = others::shown(&link.client.entities.store, link.client.local_id);
                 // Whoever is in a fist of the Titan the player pilots is drawn in that fist as the
                 // player's own prediction has it, not a round trip behind where the server has it.
                 let gripped = driven.and_then(|(id, position, orientation)| {
                     let told = everyone.iter().find(|shown| shown.id == id)?;
-                    let now = Limbs::of(told.entity.titan.as_ref()?);
-                    let was = told.was.and_then(|was| was.titan.as_ref()).map_or(now, |was| Limbs::of(was).towards(&now, told.share));
+                    let was = told.limbs()?;
                     let own = link.client.driver.limbs(unstepped / TICK_DT)?;
                     let gap: [[f64; 3]; 2] = std::array::from_fn(|hand| {
                         let (mine, theirs) = (maths::rotate(orientation, own.fists[hand]), maths::rotate(told.orientation, was.fists[hand]));
@@ -1935,17 +1959,25 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     });
                     Some((id, gap))
                 });
+                // Who sits where, but for the player: the crews whose heads show in their hatches. Read
+                // from everyone drawn, since `everyone` leaves out whoever rides in something.
+                let crews: HashMap<(u32, u8), u32> = link
+                    .client
+                    .entities
+                    .store
+                    .sampled()
+                    .filter(|drawn| Some(drawn.id) != link.client.local_id)
+                    .filter_map(|drawn| drawn.entity.seated.as_ref().map(|seated| ((seated.vehicle, seated.seat), drawn.id)))
+                    .collect();
                 // Who drives what: a vehicle with someone in its first seat runs.
                 let own_seat = link.client.own.as_ref().and_then(|own| own.seated.as_ref()).map(|seated| (seated.vehicle, seated.seat));
-                let driven_ids: std::collections::HashSet<u32> =
-                    everyone.iter().filter_map(|shown| shown.entity.seated.as_ref().filter(|seated| seated.seat == 0).map(|seated| seated.vehicle)).chain(own_seat.filter(|(_, seat)| *seat == 0).map(|(vehicle, _)| vehicle)).collect();
-                // Who sits where, but for the player: the crews whose heads show in their hatches.
-                let crews: HashMap<(u32, u8), u32> = everyone.iter().filter_map(|shown| shown.entity.seated.as_ref().map(|seated| ((seated.vehicle, seated.seat), shown.id))).collect();
+                let driven_ids: std::collections::HashSet<u32> = crews.keys().filter(|(_, seat)| *seat == 0).map(|(vehicle, _)| *vehicle).chain(own_seat.filter(|(_, seat)| *seat == 0).map(|(vehicle, _)| vehicle)).collect();
                 let mut heard_vehicles: Vec<crate::engines::Seen> = Vec::new();
                 // The vehicles' guns that fired since the frame before: each muzzle, the way it
                 // points, how it sounds and how many rounds.
                 let mut fired_guns: Vec<([f64; 3], crate::guns::Bang, u8)> = Vec::new();
                 gun_counts.begin();
+                titans.retain(|_, (.., drawn)| std::mem::take(drawn));
                 slides.step(seconds);
                 tyres.begin(&mut engine.ruts);
                 // How dark it is, for how strongly lamps shine.
@@ -2455,40 +2487,25 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         let mut titan_muzzle = None;
                         if let Some(giant) = parts.giant {
                             let own = driven.filter(|(id, ..)| *id == shown.id).and_then(|_| link.client.driver.limbs(unstepped / TICK_DT));
-                            let told = shown.entity.titan.as_ref().map(|now| {
-                                let now = Limbs::of(now);
-                                shown.was.and_then(|was| was.titan.as_ref()).map_or(now, |was| Limbs::of(was).towards(&now, shown.share))
-                            });
+                            let told = shown.limbs();
                             if let (Some(own), Some(told)) = (own, shown.entity.titan.as_ref()) {
                                 let server = [told.rx, told.ry, told.rz].map(from_cm_i16);
                                 let apart = (0..3).map(|k| (own.fists[1][k] - server[k]).powi(2)).sum::<f32>().sqrt();
                                 tally.fist = Some(tally.fist.map_or(apart, |most| most.max(apart)));
                             }
-                            let mut limbs = own.or(told).unwrap_or_else(|| Limbs::hanging(orientation));
-                            let footing = footings.entry(shown.id).or_default().step(orientation, limbs.step);
-                            // Each round leaving its gun kicks the fist back towards the elbow, and
-                            // the arm is bent to the fist where it is kicked to.
-                            let kick = shown.entity.turret.as_ref().map(|turret| kicks.step(shown.id, turret.shots, seconds)).unwrap_or_default();
-                            let mut posed = posed(&limbs, orientation, footing);
-                            if lit > 0.0
-                                && let Some(head) = posed.parts.iter().find(|placed| placed.part == client_core::titan::Part::Head)
-                            {
-                                shining.push(crate::lamps::lamp(position, orientation, crate::lamps::titan(head.turn), lit));
-                            }
-                            if kick.back() != 0.0 {
-                                let (elbow, fist) = (posed.elbows[TITAN_GUN_HAND], &mut limbs.fists[TITAN_GUN_HAND]);
-                                let back: [f32; 3] = std::array::from_fn(|k| elbow[k] - fist[k]);
-                                let length = back.iter().map(|c| c * c).sum::<f32>().sqrt().max(1e-3);
-                                for k in 0..3 {
-                                    fist[k] += back[k] / length * kick.back();
-                                }
-                                posed = client_core::titan::posed(&limbs, orientation, footing);
+                            // Its own pilot's head follows their look at once, as the server turns it.
+                            let gaze = (ridden == Some(shown.id)).then(|| Gaze { turn: head_turn(look.0, look.1, orientation), snap: true });
+                            let (animated, owed, drawn) = titans.entry(shown.id).or_default();
+                            *drawn = true;
+                            let frame = animated.frame(own.or(told).as_ref(), position, orientation, seconds, gaze);
+                            if lit > 0.0 {
+                                let (at, way) = frame.lamp;
+                                shining.push(crate::lamps::lamp(position, orientation, (at, way, crate::lamps::TITAN_LIGHT), lit));
                             }
                             // Its walk seen, heard and, by its pilot, felt: each foot that comes down,
                             // a landing out of the air, and its thrusters while they burn.
-                            let (stomping, owed) = stomps.entry(shown.id).or_default();
-                            let stomp = stomping.step(limbs.step, position[1], seconds);
-                            let soles: [[f64; 3]; 2] = limbs.soles.map(|sole| std::array::from_fn(|k| position[k] + f64::from(sole[k])));
+                            let stomp = frame.stomp;
+                            let soles: [[f64; 3]; 2] = frame.soles.map(|sole| std::array::from_fn(|k| position[k] + f64::from(sole[k])));
                             let felt = |seconds: f32, amplitude: f32| oxr::HapticVibration::new().duration(oxr::Duration::from_nanos((seconds * 1e9) as i64)).amplitude(amplitude).frequency(oxr::FREQUENCY_UNSPECIFIED);
                             for foot in (0..2).filter(|&foot| stomp.feet[foot]) {
                                 stomped.push((soles[foot], None));
@@ -2514,7 +2531,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             }
                             // The head the player looks out of is not drawn.
                             let inside = ridden == Some(shown.id);
-                            for placed in posed.parts {
+                            for placed in frame.posed.parts {
                                 // A part where the posed bone is, turned on it by `spin` about its pivot.
                                 let mut put = |part: models::Moved, spin: [f32; 4]| {
                                     let turn = times(placed.turn, spin);
@@ -2527,10 +2544,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                     Part::Head if inside => {}
                                     Part::Fist(side) => {
                                         if side == TITAN_GUN_HAND {
-                                            put(giant.barrels, about_y(kick.turn));
+                                            put(giant.barrels, about_y(frame.barrels));
                                         }
                                         put(giant.fist[side], NO_TURN);
-                                        put(if limbs.closed[side] { giant.closed[side] } else { giant.open[side] }, NO_TURN);
+                                        put(if frame.closed[side] { giant.closed[side] } else { giant.open[side] }, NO_TURN);
                                     }
                                     part => {
                                         if let Some(part) = giant.of(part) {
@@ -2539,7 +2556,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                     }
                                 }
                             }
-                            let (elbow, fist) = (posed.elbows[TITAN_GUN_HAND], limbs.fists[TITAN_GUN_HAND]);
+                            let (elbow, fist) = (frame.posed.elbows[TITAN_GUN_HAND], frame.fists[TITAN_GUN_HAND]);
                             let along: [f32; 3] = std::array::from_fn(|k| fist[k] - elbow[k]);
                             let length = along.iter().map(|c| c * c).sum::<f32>().sqrt().max(1e-3);
                             let along = along.map(|c| c / length);
@@ -2571,12 +2588,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 if rounds > 0 {
                                     let muzzle = std::array::from_fn(|k| from[k] + f64::from(along[k] * length));
                                     fired_guns.push((muzzle, bang, rounds));
-                                    if let Some(size) = crate::guns::flash(bang) {
-                                        effects::muzzle_sized(&mut engine.particles, muzzle, along, size);
-                                    }
-                                    if let Some((range, bolt)) = crate::guns::bullets(shown.kind, crate::guns::Counter::Roof) {
+                                    effects::muzzle(&mut engine.particles, muzzle, along, &looks::muzzles::MACHINE_GUN);
+                                    if let Some((range, weapon)) = crate::guns::bullets(shown.kind, crate::guns::Counter::Roof) {
                                         for _ in 0..rounds {
-                                            gunfire.mounted.fire(shown.id, muzzle, along, range, bolt);
+                                            gunfire.mounted.fire(&link.client.world.physics, shown.id, muzzle, along, range, weapon);
                                         }
                                     }
                                 }
@@ -2589,6 +2604,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             && let Some((bang, length)) = crate::guns::turret_gun(shown.kind)
                         {
                             let rounds = gun_counts.fired(shown.id, crate::guns::Counter::Turret, turret.shots);
+                            // A Titan's fist is kicked back along its forearm by each, drawn so from
+                            // the next frame.
+                            if let Some((animated, ..)) = titans.get_mut(&shown.id) {
+                                animated.kick(u32::from(rounds));
+                            }
                             if rounds > 0 {
                                 let (at, along) = match (titan_muzzle, &lay) {
                                     (Some(muzzle), _) => muzzle,
@@ -2601,13 +2621,13 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 };
                                 fired_guns.push((at, bang, rounds));
                                 slides.fired(shown.id);
-                                if let Some(size) = crate::guns::flash(bang) {
-                                    effects::muzzle_sized(&mut engine.particles, at, along, size);
+                                if let Some(gun) = looks::look(shown.kind).and_then(|look| look.gun) {
+                                    effects::muzzle(&mut engine.particles, at, along, gun);
                                 }
                                 // A gun whose rounds the server does not send: each is flown from here.
-                                if let Some((range, bolt)) = crate::guns::bullets(shown.kind, crate::guns::Counter::Turret) {
+                                if let Some((range, weapon)) = crate::guns::bullets(shown.kind, crate::guns::Counter::Turret) {
                                     for _ in 0..rounds {
-                                        gunfire.mounted.fire(shown.id, at, along, range, bolt);
+                                        gunfire.mounted.fire(&link.client.world.physics, shown.id, at, along, range, weapon);
                                     }
                                 }
                             }
@@ -2621,11 +2641,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             let nose: [f64; 3] = std::array::from_fn(|k| [x, y, z][k] + f64::from(along[k] * half[2]));
                             for _ in 0..gun_counts.fired(shown.id, crate::guns::Counter::Forward, arms.shots) {
                                 fired_guns.push((nose, bang, 1));
-                                if let Some(size) = crate::guns::flash(bang) {
-                                    effects::muzzle_sized(&mut engine.particles, nose, along, size);
-                                }
-                                if let Some((range, bolt)) = crate::guns::bullets(shown.kind, crate::guns::Counter::Forward) {
-                                    gunfire.mounted.fire(shown.id, nose, along, range, bolt);
+                                effects::muzzle(&mut engine.particles, nose, along, crate::guns::forward_muzzle(shown.kind));
+                                if let Some((range, weapon)) = crate::guns::bullets(shown.kind, crate::guns::Counter::Forward) {
+                                    gunfire.mounted.fire(&link.client.world.physics, shown.id, nose, along, range, weapon);
                                 }
                             }
                         }
@@ -2713,7 +2731,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 // Everyone else riding in something sits in their seat of it as it was drawn, their
                 // head where the seat puts it. A crew sealed in is not drawn.
                 if let Some(people) = &mut models.people {
-                    for rider in others::riders(&link.client.replica, tick, link.client.local_id) {
+                    for rider in others::riders(&link.client.entities.store, link.client.local_id) {
                         let Some(&(centre, orientation, kind, yaw)) = hulls.get(&rider.vehicle) else { continue };
                         let Some(head) = shared::vehicles::seat_head(kind, usize::from(rider.seat), yaw) else { continue };
                         // The model faces +z and the hull's nose is its -z.
@@ -2746,7 +2764,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         let seen = figures::Seen { yaw: (-ahead[0]).atan2(-ahead[2]), grounded: true, held: rider.held, sitting: true, ..figures::Seen::default() };
                         let pose = joints.len() as u32;
                         people.figures.pose(rider.id, &seen, seconds, &mut joints);
-                        let origin = maths::rotate(orientation, [head[0], head[1] - figures::SIT_HEAD, head[2] - figures::SIT_HEAD_BACK]);
+                        let origin = maths::rotate(orientation, [head[0], head[1] - looks::figure::SIT_HEAD, head[2] - looks::figure::SIT_HEAD_BACK]);
                         let position = std::array::from_fn(|k| centre[k] + f64::from(origin[k]));
                         figures.push(Figure { parts: [outfit, weapon], position, orientation: turn, pose, outfit: models::outfit(rider.kind, rider.id, wrist.colour_of(rider.id)), skin: people.skin(rider.kind, rider.id) });
                     }
@@ -2898,13 +2916,13 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 };
                 // The vehicle sat in, by the newest snapshot: its name and what is left of it.
                 let vehicle = own.and_then(|own| own.seated.as_ref()).and_then(|seated| {
-                    let (_, it) = client.replica.newest()?.iter().find(|(id, _)| *id == seated.vehicle)?;
+                    let (_, it) = client.entities.replica.newest()?.iter().find(|(id, _)| *id == seated.vehicle)?;
                     let def = shared::vehicles::vehicle_def(it.kind.as_ref()?.kind);
                     Some((def.name, it.health.as_ref().map_or(1.0, |health| f32::from(health.hp) / f32::from(def.hp.max(1)))))
                 });
                 // The gun of the seat sat in: its round, range, heat and loading.
                 let gun = own.and_then(|own| own.seated.as_ref()).and_then(|seated| {
-                    let (_, it) = client.replica.newest()?.iter().find(|(id, _)| *id == seated.vehicle)?;
+                    let (_, it) = client.entities.replica.newest()?.iter().find(|(id, _)| *id == seated.vehicle)?;
                     let seat = usize::from(seated.seat);
                     let roof = others::roof_gun(it.kind.as_ref()?.kind).is_some_and(|gun| gun.seat == seat);
                     let shots = if roof { it.pintle.as_ref().map(|pintle| pintle.shots) } else { it.turret.as_ref().map(|turret| turret.shots) };
@@ -2913,12 +2931,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 });
                 // A helicopter's pilot: the lever, and the rotor's speed by the newest snapshot.
                 let rotor = shown_lever.zip(own.and_then(|own| own.seated.as_ref())).map(|(lever, seated)| {
-                    let thrust = client.replica.newest().and_then(|scene| scene.iter().find(|(id, _)| *id == seated.vehicle)).and_then(|(_, it)| it.thrust.as_ref());
+                    let thrust = client.entities.replica.newest().and_then(|scene| scene.iter().find(|(id, _)| *id == seated.vehicle)).and_then(|(_, it)| it.thrust.as_ref());
                     wrist::Rotor { lever, speed: thrust.map_or(0.0, |thrust| f32::from(thrust.air) / 255.0), low: thrust.is_some_and(|thrust| thrust.flags & THRUST_LOW_ROTOR != 0) }
                 });
                 // A submarine's crew: how deep its middle is under the still water, by the newest snapshot.
                 let depth = own.and_then(|own| own.seated.as_ref()).and_then(|seated| {
-                    let (_, it) = client.replica.newest()?.iter().find(|(id, _)| *id == seated.vehicle)?;
+                    let (_, it) = client.entities.replica.newest()?.iter().find(|(id, _)| *id == seated.vehicle)?;
                     let place = it.place.filter(|_| it.kind.as_ref().is_some_and(|kind| kind.kind == KIND_SUBMARINE))?;
                     let [x, y, z] = [place.x, place.y, place.z].map(shared::quant::from_cm);
                     Some(client.world.physics.water_level(x, z)? - y)
@@ -2927,6 +2945,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 // mark: everything in the newest snapshot with a place that is not in something,
                 // in flight or lying to be picked up, but for wrecks.
                 let others: Vec<(u32, u8, [f64; 2])> = client
+                    .entities
                     .replica
                     .newest()
                     .into_iter()
@@ -3088,7 +3107,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     tally.correction,
                     link.client.predictor.pending(),
                     stats.bodies + stats.figures,
-                    link.client.replica.newest().map_or(0, Vec::len),
+                    link.client.entities.replica.newest().map_or(0, Vec::len),
                     match tally.hands {
                         [true, true] => "both tracked",
                         [true, false] => "left tracked",

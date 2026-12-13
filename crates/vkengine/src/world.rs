@@ -8,6 +8,7 @@ use crate::falling;
 use crate::horizon::{Horizon, SPAN, Tops};
 use crate::engine::{self, Engine, GroveId, Kind, MeshData, MeshId, Role, WATER_DEPTH, mip_sizes};
 use anyhow::{Context, Result};
+use looks::trees::{SALT_CARVING, SALT_SHADE, SALT_SINK, SALT_STONE, SALT_TURN, SINK, STONE_SHADE, hash_at, stone_of, tree_turn};
 use shared::consts::{CRATER_MAX_DEPTH, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE};
 use shared::world::{COVER_ASPHALT, Manifest, NO_WATER, THEME_WINTER, TREE_BASKET, TREE_BUSH, TREE_FLAG, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, Tile, TileRef};
 use shared::terrain::{Bowl, Dents, Patch};
@@ -825,9 +826,10 @@ fn own_tinted(colour: u32, own: i32, kind: u8) -> u32 {
     (tint(r, factors[0]) << 16) | (tint(g, factors[1]) << 8) | tint(b, factors[2])
 }
 
-/// The texels of a tile's ground texture to a metre: half the browser's four, for a quarter of the
-/// memory. Past the grass that is drawn, the ground's strokes are the shader's.
-pub const GROUND_TEXELS: f64 = 2.0;
+/// The texels of a tile's ground texture to a metre (`looks::paint::TEXELS_PER_METRE`): half the
+/// browser's, for a quarter of the memory. Past the grass that is drawn, the ground's strokes are the
+/// shader's.
+pub const GROUND_TEXELS: f64 = looks::paint::TEXELS_PER_METRE.quest;
 
 /// A tile's ground from above, every mip level in turn, RGBA: its cover as `worldmesh` paints it
 /// (`paint_cover`), water where the tile's water stands over its bed, and in alpha half the tone
@@ -1270,16 +1272,9 @@ fn water_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around) -> 
     Some(MeshData { vertices, indices, centre, radius })
 }
 
-/// A hash of a tree's place to 0..1, two of them: every run stands the same tree the same way.
-fn tree_chance(x: i32, z: i32) -> [f32; 2] {
-    let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (z as u32).wrapping_mul(0xd816_3841);
-    h = (h ^ (h >> 13)).wrapping_mul(0x5bd1_e995);
-    h ^= h >> 15;
-    [(h & 0xffff) as f32 / 65536.0, (h >> 16) as f32 / 65536.0]
-}
-
 /// A tile's trees and rocks in groves: those of one shape in one `GROVE` square of the tile, each
-/// turned about its trunk and tinted by its place.
+/// turned about its trunk by its place, and a rock carved, sunk and coloured by it, as the browser
+/// places them (`spin` in `trees.ts`, `rockMeshes` in `rocks.ts`).
 /// A tree in `felled` lies as a log (or is handed back standing to fall by itself), and stands
 /// small while it grows back.
 fn groves_of(corner: [f64; 2], tile: &Tile, felled: &BTreeMap<u32, Felled>) -> Trees {
@@ -1296,21 +1291,27 @@ fn groves_of(corner: [f64; 2], tile: &Tile, felled: &BTreeMap<u32, Felled>) -> T
         };
         let [x, z] = metres(&[tree.x, tree.z]);
         let square = |v: f64, from: f64| ((v - from) / GROVE).floor() as i32;
-        let [turn, tint] = tree_chance(tree.x, tree.z);
-        let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
-        // A rock is one of its kind's carvings, and sits a little into the ground or proud of it.
-        let [carving, sink] = tree_chance(tree.z, tree.x);
+        // A rock is one of its kind's carvings in one of the stones, turned, a little lighter or
+        // darker than the next and sitting a little into the ground or proud of it.
         let rock = matches!(tree.kind, TREE_ROCK_BOULDER | TREE_ROCK_SLAB);
-        let sunk = if rock { (sink - 0.3) * 0.15 * tree.height as f32 / 100.0 } else { 0.0 };
-        let shape = crate::trees::shape_of(tree.kind, carving);
+        let h = |salt| hash_at(tree.x, tree.z, salt) as f32;
+        let (turn, sunk, stone, shade) = if rock {
+            let sunk = (h(SALT_SINK) - SINK[0]) * SINK[1] * tree.height as f32 / 100.0;
+            (h(SALT_TURN) * std::f32::consts::TAU, sunk, stone_of(hash_at(tree.x, tree.z, SALT_STONE)) as f32, STONE_SHADE[0] + h(SALT_SHADE) * STONE_SHADE[1])
+        } else {
+            (tree_turn(x, z) as f32, 0.0, engine::Tree::WHITE, 1.0)
+        };
+        let (sin, cos) = turn.sin_cos();
+        let shape = crate::trees::shape_of(tree.kind, if rock { hash_at(tree.x, tree.z, SALT_CARVING) } else { 0.0 });
         let mut drawn = engine::Tree {
             position: [x as f32, tree.base as f32 / 100.0 - sunk, z as f32],
             turn_cos: cos,
             crown: tree.crown as f32 / 100.0 * grown,
             height: tree.height as f32 / 100.0 * grown,
-            tint: tint * 2.0 - 1.0,
+            shade,
             turn_sin: sin,
-            ..engine::Tree::default()
+            lean: [0.0; 3],
+            stone,
         };
         if let Some(fell) = fell.filter(|fell| !matches!(fell.stage, GROWN_WHOLE | GROWN_YOUNG | GROWN_SAPLING)) {
             if !fell.lying {
@@ -1708,6 +1709,49 @@ impl Streamer {
         }
         if let Some(throw) = throw.filter(|throw| !throw.blasted.is_empty() || !throw.fell.is_empty()) {
             self.throws.entry((col, row)).or_default().push(throw);
+        }
+    }
+
+    /// The cells (`shared::carve::Shell::index`) drawn as gone from building `index` of tile
+    /// `(col, row)`, if it has any.
+    pub fn carved(&self, col: u16, row: u16, index: u32) -> Option<&BTreeSet<u32>> {
+        self.damage.get(&(col, row))?.carved.get(&index)
+    }
+
+    /// The cells `cells` of building `index` of tile `(col, row)` stand after all: they were drawn
+    /// gone (`carve`) on a prediction the server did not bear out, as the browser's
+    /// `BuildingDamage.mend` has it. The building is drawn with them again, and back in its tile's
+    /// own mesh once no hole or chip is left in it. What was thrown of them already lies where it
+    /// fell, and what was still to be thrown is not.
+    ///
+    /// A pane they broke stays broken, as in the browser. One that went with its wall is drawn
+    /// broken in its frame again: the worker takes back out those whose wall is still gone when it
+    /// draws the building's holes (`reached_panes`), and one whose wall stands again has its frame
+    /// back.
+    pub fn mend(&mut self, col: u16, row: u16, index: u32, cells: &[u32]) {
+        if let Some(throws) = self.throws.get_mut(&(col, row)) {
+            for throw in throws.iter_mut().filter(|throw| throw.index == index) {
+                throw.blasted.retain(|cell| !cells.contains(cell));
+                throw.fell.retain(|cell| !cells.contains(cell));
+            }
+            throws.retain(|throw| !throw.blasted.is_empty() || !throw.fell.is_empty());
+        }
+        if !self.carved(col, row, index).is_some_and(|gone| cells.iter().any(|cell| gone.contains(cell))) {
+            return;
+        }
+        let (damage, stale) = self.hit(col, row);
+        if let Some(gone) = damage.carved.get_mut(&index) {
+            gone.retain(|cell| !cells.contains(cell));
+            if gone.is_empty() {
+                damage.carved.remove(&index);
+            }
+        }
+        let fallen = damage.fallen.remove(&index).is_some();
+        let rejoined = !damage.apart(index);
+        if let Some(stale) = stale {
+            // Back in the tile's own mesh, or its glass drawn again with the frames that came back.
+            stale.whole |= rejoined || fallen;
+            stale.hurt.insert(index);
         }
     }
 
@@ -2426,6 +2470,48 @@ mod tests {
         streamer.carve(1, 1, 7, &[5], &[], None);
         let behind = streamer.behind(&made(first, streamer.dents.clone()));
         assert!(!behind.whole && behind.hurt == BTreeSet::from([7]), "only its holes are made again");
+    }
+
+    #[test]
+    fn cells_a_prediction_broke_and_the_server_never_did_stand_again_their_panes_stay_broken_and_the_building_rejoins_its_tile() {
+        let manifest = Manifest { half_extent: 51_200, tile_size: 25_600, ground_cell: 200, ..Manifest::default() };
+        let mut streamer = Streamer::new(&manifest, Box::new(|_| anyhow::bail!("no files in this test")));
+        // A tile drawn whole, with building 7 in it holed by the server and a pane beside the hole
+        // broken, and its wall gone from round another.
+        streamer.drawn.insert((1, 1), Drawn { whole: Some(Vec::new()), ..Drawn::default() });
+        streamer.carve(1, 1, 7, &[3], &[], None);
+        let damage = Arc::make_mut(streamer.damage.get_mut(&(1, 1)).unwrap());
+        damage.panes.insert(7, BTreeSet::from([0, 2]));
+        damage.fallen.insert(7, BTreeSet::from([2]));
+        // The driven vehicle is predicted to ram two more out of it, and a third to fall, in sight.
+        streamer.carve(1, 1, 7, &[4, 5], &[9], Some([10.0, 1.0, 10.0]));
+        streamer.drawn.get_mut(&(1, 1)).unwrap().stale = Stale::default();
+        let thrown = |streamer: &Streamer| streamer.throws.get(&(1, 1)).into_iter().flatten().map(|throw| (throw.blasted.clone(), throw.fell.clone())).collect::<Vec<_>>();
+        assert_eq!(thrown(&streamer), vec![(vec![4, 5], vec![9])]);
+
+        // The server never says so of cell 4 or 9: they stand again, and are not thrown.
+        streamer.mend(1, 1, 7, &[4, 9]);
+        assert_eq!(streamer.carved(1, 1, 7), Some(&BTreeSet::from([3, 5])));
+        assert_eq!(thrown(&streamer), vec![(vec![5], vec![])]);
+        let damage = &streamer.damage[&(1, 1)];
+        assert_eq!(damage.panes[&7], BTreeSet::from([0, 2]), "a broken pane stays broken");
+        assert!(!damage.fallen.contains_key(&7), "the worker says again which panes have no wall round them");
+        let stale = &streamer.drawn[&(1, 1)].stale;
+        assert!(stale.whole, "the glass is drawn again");
+        assert_eq!(stale.hurt, BTreeSet::from([7]), "and the building with fewer holes");
+
+        // Cells that were never gone change nothing.
+        streamer.drawn.get_mut(&(1, 1)).unwrap().stale = Stale::default();
+        streamer.mend(1, 1, 7, &[40]);
+        assert_eq!(streamer.carved(1, 1, 7), Some(&BTreeSet::from([3, 5])));
+        assert!(!streamer.drawn[&(1, 1)].stale.whole && streamer.drawn[&(1, 1)].stale.hurt.is_empty());
+
+        // With its last holes mended it is drawn whole in its tile's mesh again.
+        streamer.mend(1, 1, 7, &[3, 5]);
+        assert_eq!(streamer.carved(1, 1, 7), None);
+        assert!(!streamer.damage[&(1, 1)].apart(7));
+        assert!(thrown(&streamer).is_empty(), "nothing is left to throw");
+        assert!(streamer.drawn[&(1, 1)].stale.whole, "it rejoins the tile's own mesh");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 use super::forest::{FLOOR_HEATH, FLOOR_LEAF, FLOOR_MIXED, FLOOR_MOSS, Forest};
 use super::gardens::Plot;
+use super::paint::APRON_WIDTH;
 use super::surface::{SURFACE_CELL, SURFACE_GRASS, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, SurfaceTile, near_segment, raster_surface};
 use super::{P2, apply_moves, bits, fray_moves, scan_rings};
 use crate::js_hypot2;
@@ -16,8 +17,6 @@ use shared::world::{
 pub const GARDEN_SHADE: u8 = 7;
 /// Side of a cell of the grass's mask, metres (`GRASS_CELL`).
 pub const GRASS_CELL: f64 = 0.5;
-/// How far out from a house's walls its gravel reaches in a garden, metres (`APRON_WIDTH` in `terrainmesh.ts`).
-const APRON_WIDTH: f64 = 2.0;
 
 /// The `PALETTE` entry of a forest's floor (`FLOOR_SHADES`).
 fn floor_shade(floor: u8) -> u8 {

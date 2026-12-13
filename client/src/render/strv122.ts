@@ -1,27 +1,14 @@
 import type { Node } from '@ragnarok/engine'
 import { TankModel, parseTankAsset, type TankLayout } from './tank'
-import { STRV122_TRACK_HALF } from '@/sim/consts'
+import { KIND_STRV122, STRV122_TRACK_HALF } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 
 export const STRV122_MODEL_URL = assetUrl('models/strv122.glb')
 
 /** Radius of the road wheels in the model (`WHEEL_RADIUS` in build_strv122.py). */
 const WHEEL_RADIUS = 0.4
-/**
- * Swedish splinter camo, base coat first: light green with NATO green and black in big angular patches,
- * then a darker green with the same two, and a winter-faded one.
- */
-const PAINTS = [
-  [0x6e8a4a, 0x4a5a30, 0x1f2220],
-  [0x55683a, 0x7c8a58, 0x1f2220],
-  [0x8a9070, 0x4a5a30, 0x2a2c28],
-] as const
-/**
- * The driver's head shows in the hatch at the front right of the hull's roof; the commander's gun is
- * worked by a soldier, so the gunner's head, in the turret's frame, is the loader's hatch on the left. The
- * 120 mm barrel kicks back a good way.
- */
-const LAYOUT: TankLayout = { driverHead: [0.5, 0.82, -2.25], gunnerHead: [-0.55, 0.6, 0.1], wheelRadius: WHEEL_RADIUS, trackHalf: STRV122_TRACK_HALF, paints: PAINTS, recoilStroke: 0.4 }
+/** Its camo, its gun's slide and its crew's heads are its kind's look (`looks.ts`). */
+const LAYOUT: TankLayout = { kind: KIND_STRV122, wheelRadius: WHEEL_RADIUS, trackHalf: STRV122_TRACK_HALF }
 
 let asset: Node | null = null
 

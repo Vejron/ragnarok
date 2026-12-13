@@ -9,9 +9,8 @@
 //! - a Titan's searchlight, from under its visor, the way its head faces;
 //! - anything else's headlights, from the middle of the front of its hull.
 
-use shared::consts::{KIND_HELI, KIND_HEN, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_SHIP_GUN};
+use shared::consts::KIND_HELI;
 use shared::vehicles::heli::HELI_GUN_LENGTH;
-use shared::vehicles::titan::{TITAN_EYE, TITAN_HEAD_PIVOT};
 use shared::vehicles::vehicle_def;
 use std::collections::HashMap;
 use vkengine::lamps::{Beam, Lamp};
@@ -58,24 +57,22 @@ const NOSE_UNDER: f32 = 0.5;
 const NOSE_AHEAD: f32 = 0.9;
 /// A gunship's searchlight starts this far past the end of its gun, metres.
 const PAST_GUN: f32 = 0.2;
-/// A Titan's lamp is this far ahead of the pilot's eye and below it, metres, out of their view.
-const TITAN_LAMP_AHEAD: f32 = 0.9;
-const TITAN_LAMP_BELOW: f32 = 0.4;
 /// How many times over its colour a car's lamp gives off as light when it is on: the white lamps
 /// burn white, the red ones glow.
 pub const LAMP_GLOW: f32 = 3.0;
 pub const RED_GLOW: f32 = 1.5;
 
-/// Whether vehicles of `kind` have lamps: not the towed and fixed guns, munitions in flight or the hen.
+/// Whether vehicles of `kind` have lamps: not the towed and fixed guns, munitions in flight or the hen
+/// (`looks::KindLook::lamps`).
 pub fn has_lamps(kind: u8) -> bool {
-    ![KIND_MORTAR, KIND_PAK, KIND_SHIP_GUN, KIND_MISSILE, KIND_LOITER, KIND_HEN].contains(&kind)
+    looks::look(kind).is_none_or(|look| look.lamps)
 }
 
 /// Where the lamps of a vehicle of `kind` shine from and the way they point, in its model's frame
 /// (metres about the model's origin, the nose towards -z), and how. `centre` is how far over the
 /// model's origin its middle is, metres; `headlight` the middle of the front lamps of its model, if
 /// it has them (`front_lamps`); `gun` where its gun nods about and the way it points, as trained
-/// (`turret::Lay`). A Titan's is its head's (`titan`).
+/// (`turret::Lay`). A Titan's is its head's (`client_core::titan::Frame::lamp`).
 pub fn mounted(kind: u8, centre: f32, headlight: Option<[f32; 3]>, gun: Option<([f32; 3], [f32; 3])>) -> ([f32; 3], [f32; 3], Style) {
     let [_, half_y, half_z] = vehicle_def(kind).half_extents();
     let dipped = |dip: f32| {
@@ -93,15 +90,6 @@ pub fn mounted(kind: u8, centre: f32, headlight: Option<[f32; 3]>, gun: Option<(
         Some(at) => (at, dipped(DIP), HEADLIGHTS),
         None => ([0.0, centre + HULL_RISE * half_y, -half_z - HULL_AHEAD], dipped(DIP), HEADLIGHTS),
     }
-}
-
-/// Where a Titan's searchlight shines from and the way it points, in its hull's frame, its head
-/// turned by `head` (a unit quaternion) about `TITAN_HEAD_PIVOT`: from a little ahead of the pilot's
-/// eye and below it, the way the head faces.
-pub fn titan(head: [f32; 4]) -> ([f32; 3], [f32; 3], Style) {
-    let from = [TITAN_EYE[0] - TITAN_HEAD_PIVOT[0], TITAN_EYE[1] - TITAN_HEAD_PIVOT[1] - TITAN_LAMP_BELOW, TITAN_EYE[2] - TITAN_HEAD_PIVOT[2] - TITAN_LAMP_AHEAD];
-    let turned = rotate(head, from);
-    (std::array::from_fn(|k| TITAN_HEAD_PIVOT[k] + turned[k]), rotate(head, [0.0, 0.0, -1.0]), TITAN_LIGHT)
 }
 
 /// The middle of the front lamps of a model (the vertices of its `lamp` surfaces ahead of its
@@ -173,7 +161,7 @@ impl Headlights {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::consts::{KIND_AIR_AMBULANCE, KIND_TANK, KIND_TITAN, KIND_VOLVO_240};
+    use shared::consts::{KIND_AIR_AMBULANCE, KIND_MORTAR, KIND_TANK, KIND_TITAN, KIND_VOLVO_240};
 
     fn near(a: [f32; 3], b: [f32; 3]) -> bool {
         (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)
@@ -230,18 +218,6 @@ mod tests {
         let (from, way, _) = mounted(KIND_HELI, 1.0, None, Some(([0.0, 0.5, -3.0], along)));
         assert_eq!(way, along);
         assert!(near(from, [0.0, 0.5 - 0.6 * 1.5, -3.0 - 0.8 * 1.5]), "past the end of the gun: {from:?}");
-    }
-
-    #[test]
-    fn a_titans_searchlight_is_below_its_eye_and_turns_with_its_head() {
-        let (from, way, style) = titan(shared::quat::NO_TURN);
-        assert_eq!(style, TITAN_LIGHT);
-        assert!(near(from, [TITAN_EYE[0], TITAN_EYE[1] - TITAN_LAMP_BELOW, TITAN_EYE[2] - TITAN_LAMP_AHEAD]), "{from:?}");
-        assert!(near(way, [0.0, 0.0, -1.0]));
-        // Its head turned a quarter to the left looks along -x.
-        let left = std::f32::consts::FRAC_PI_4;
-        let (_, way, _) = titan([0.0, left.sin(), 0.0, left.cos()]);
-        assert!(near(way, [-1.0, 0.0, 0.0]), "{way:?}");
     }
 
     #[test]

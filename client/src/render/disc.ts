@@ -1,11 +1,12 @@
 import { Group, Mesh, cylinderGeometry } from '@ragnarok/engine'
 import { litMaterial } from './lit'
+import { DISCS } from './looks'
 import { ITEM_DISC_PUTTER } from '@/sim/items'
 import { DISC_GRAVITY_SCALE, DISC_RADIUS, GRAVITY } from '@/sim/consts'
 
-/** The colours of the two discs, sRGB: a driver is orange and a putter blue, neither lost in grass or snow. */
-export const DISC_DRIVER_COLOR = 0xff6a1a
-export const DISC_PUTTER_COLOR = 0x2a7fd6
+/** The colours of the two discs, sRGB (`crates/looks`). */
+export const DISC_DRIVER_COLOR = DISCS.driver
+export const DISC_PUTTER_COLOR = DISCS.putter
 
 /** The colour of the disc `item` is. */
 export const discColor = (item: number) => (item === ITEM_DISC_PUTTER ? DISC_PUTTER_COLOR : DISC_DRIVER_COLOR)

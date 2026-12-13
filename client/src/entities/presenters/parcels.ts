@@ -1,7 +1,7 @@
 import type { LyingBackpacks } from '@/render/backpack'
 import { KIND_PARCEL } from '@/net/codec'
 import type { Presenter, Frame } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
 /** Delivery parcels lying on the ground (DELIVERY.md). Carried, a parcel is drawn on its carrier's back by `Soldiers`. */

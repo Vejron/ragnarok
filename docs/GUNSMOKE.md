@@ -34,11 +34,15 @@ the frame rate used to show one shot; now the smoke and sparks of up to three ar
 **Budget**, as an explosion's: past 80 m a shot has half its smoke and sparks, past 200 m none, and
 all of it is scaled by 0.65 when more than 800 smoke particles are alive and by 0.4 past 1500.
 
-## The profiles (`client/src/render/gunfire.ts`)
+## The profiles (`crates/looks/src/muzzles.rs`)
 
 A `MuzzleProfile` is plain data: the flash's width, the flame's reach, how many puffs and how wide
-and dark, how long they hang, the brake's puffs, the sparks, the dust, and how the barrel smokes
-afterwards. `guns.ts` picks one by the gun's model (`cannonOf`).
+and dark, how long they hang, the brake's puffs, the sparks, the dust, how the barrel smokes
+afterwards, and the flash's light. They are written once in Rust (`looks::muzzles`), and the browser
+reads them from `looks.generated.json` (`render/gunfire.ts` names each). Which a vehicle's turret gun
+goes off as is its kind's `gun` (`looks::KindLook`), which `guns.ts`'s `cannonOf` reads, and a
+hand-held gun's is `smallArmsOf(item)`. The Quest draws the flash at its size against a rifle's, its
+sparks and a wisp of smoke, and throws the same light ([PARITY.md](PARITY.md)).
 
 | Profile | Guns | Smoke puffs | Hangs | Sparks | Barrel smokes |
 |---|---|---|---|---|---|
@@ -120,7 +124,7 @@ Gone: `Effects.muzzle` (the glare), the glare `Effects.tracer` drew at the muzzl
 4.5 m cone of fire with a white-hot core, fourteen fireballs rolling back in it, burning grains, and
 a bank of smoke left 1 to 3.5 m behind the venturi.
 
-## Shells in flight (`client/src/render/trails.ts`)
+## Shells in flight (`crates/looks/src/tracers.rs`, laid by `client/src/render/trails.ts`)
 
 - A tank's, a Pak's or a mortar's shell leaves a wake that lasts 3 s (it was 1.6 s), wider and more
   opaque, laid in 1.5 m steps so it is no more segments than before.

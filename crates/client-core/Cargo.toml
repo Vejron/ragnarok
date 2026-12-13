@@ -7,19 +7,32 @@ edition.workspace = true
 # snapshots, the server clock, the session's health and the local soldier's prediction, running
 # `shared` and `sim` natively. The Quest client (QUEST.md) is built on it; it also runs on a desktop,
 # so a test can join a real server with it.
+#
+# Without its `native` feature it is the part that runs anywhere, the browser's WASM too
+# (`crates/sim-wasm`, PARITY.md): everything but the session, the link that keeps it, the file
+# fetch and `Client`, which holds a session.
+
+[features]
+default = ["native"]
+native = ["dep:reqwest", "dep:tokio", "dep:webpki-roots", "dep:wtransport"]
+
+# A soldier walked about a real server by a native client: it needs the session.
+[[example]]
+name = "walker"
+required-features = ["native"]
 
 [dependencies]
 anyhow.workspace = true
 # The world's files, models and sounds fetched from the server (`files`): over rustls with ring and
 # Mozilla's roots, as the session is, and brotli, which the live server sends its files in.
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "brotli", "rustls-no-provider"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "brotli", "rustls-no-provider"], optional = true }
 rmp-serde.workspace = true
 serde.workspace = true
 serde_json = "1"
 shared.workspace = true
 sim.workspace = true
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util"], optional = true }
 tracing = "0.1"
 # Mozilla's root certificates, built in: Android keeps the system's where rustls does not find them.
-webpki-roots = "1"
-wtransport = "0.7"
+webpki-roots = { version = "1", optional = true }
+wtransport = { version = "0.7", optional = true }

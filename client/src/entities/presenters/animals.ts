@@ -4,7 +4,7 @@ import { ANIMAL_URLS, AnimalModel, animalHerds } from '@/render/animal'
 import type { Gore } from '@/render/gore'
 import { CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
-import type { Sampled } from '../store'
+import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
 /** A wounded animal drips this often, ms, after a hit of `DRIP_FULL` or more; slower after a lighter one. */

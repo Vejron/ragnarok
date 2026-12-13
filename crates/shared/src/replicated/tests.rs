@@ -1,5 +1,5 @@
 use super::*;
-use crate::protocol::{ItemSlot, decode, encode};
+use crate::protocol::{ItemSlot, S_SNAPSHOT, Snapshot, decode, encode};
 
 fn soldier(x: i32, yaw: i16) -> Replicated {
     Replicated {
@@ -198,12 +198,11 @@ fn ts_type(rust: &str) -> String {
     }
 }
 
-/// The client's half of the components: their types and the schema its decoder walks.
+/// The client's half of the components: their types and the schema its specs write snapshots by.
 /// `client/src/net/components.generated.ts` holds the committed copy; `UPDATE_PARITY=1 cargo test -p
 /// shared` rewrites it.
 fn components_ts() -> String {
     let mut out = String::from("// GENERATED from crates/shared/src/replicated.rs by its tests. Do not edit: change the Rust and\n// run `UPDATE_PARITY=1 cargo test -p shared`. What each component means is documented there.\n\n");
-    out += &format!("/** Bit 52 of an update's `set` mask: a `cleared` mask follows it. */\nexport const CLEARED = {CLEARED}\n\n");
     let units: Vec<String> = UNITS.iter().map(|unit| format!("'{unit}'")).collect();
     out += &format!("/** What a field's integer counts (`UNITS` in the Rust): how the client turns it into its own units, and blends it. */\nexport type Unit = {}\n\n", units.join(" | "));
     for (name, fields) in STRUCTS {
@@ -239,106 +238,62 @@ fn components_ts() -> String {
     out
 }
 
-/// What one of a unit's integers is worth in the client's units (`UNITS`).
-fn scale(unit: &str) -> Option<u32> {
-    match unit {
-        "cm" => Some(100),
-        "mrad" => Some(1000),
-        "quat" => Some(32767),
-        "axis" => Some(127),
-        "byte" => Some(255),
-        "dm" => Some(10),
-        _ => None,
-    }
-}
-
 fn struct_of(rust: &str) -> Option<&'static [(&'static str, &'static str)]> {
     let rust = rust.replace(' ', "");
     STRUCTS.iter().find(|(known, _)| rust.contains(known)).map(|(_, members)| *members)
 }
 
-/// A field's value `w` (a TypeScript expression) in the client's units.
-fn convert_field_ts(w: &str, rust: &str, unit: &str) -> String {
-    if let Some(members) = struct_of(rust) {
-        let fields: Vec<String> = members.iter().map(|(member, unit)| format!("{member}: {}", convert_field_ts(&format!("r.{member}"), "", unit))).collect();
-        return format!("{w}.map((r) => ({{ {} }}))", fields.join(", "));
-    }
-    let list = rust.starts_with("Vec<") || rust.starts_with('[');
-    let one = |v: &str| match (unit, scale(unit)) {
-        ("axis", Some(s)) => format!("Math.max(-1, Math.min(1, {v} / {s}))"),
-        (_, Some(s)) => format!("{v} / {s}"),
-        _ => v.to_string(),
-    };
-    match (list, scale(unit)) {
-        (_, None) => w.to_string(),
-        (true, Some(_)) => format!("{w}.map((v) => {})", one("v")),
-        (false, Some(_)) => one(w),
-    }
-}
-
-/// How a field of two snapshots, `a` and `b` (TypeScript expressions), blends a fraction `t` of the way,
-/// as its unit says (`UNITS`): positions and steering are lerped, angles turned the short way round, and
-/// everything else is the nearer snapshot's.
-fn blend_field_ts(a: &str, b: &str, rust: &str, unit: &str) -> String {
-    if let Some(members) = struct_of(rust) {
-        let fields: Vec<String> = members.iter().map(|(member, unit)| format!("{member}: {}", blend_field_ts(&format!("p.{member}"), &format!("q.{member}"), "", unit))).collect();
-        return format!("items({a}, {b}, (p, q) => ({{ {} }}))", fields.join(", "));
-    }
-    match unit {
-        "cm" | "axis" => format!("lerp({a}, {b}, t)"),
-        "mrad" => format!("angle({a}, {b}, t)"),
-        _ => format!("t < 0.5 ? {a} : {b}"),
-    }
-}
-
-/// The client's conversion of a replicated entity into its units, and its blend of two snapshots of
-/// one. Generated rather than walked from the schema: they run for every entity every snapshot and
-/// every frame, and code that builds objects of one fixed shape is several times faster than code that
-/// builds them field by field from names. Every entity comes out with every component as a property,
-/// `undefined` for one it does not have, so all of them share one shape.
+/// The browser's reader of the numbers `client_core::entities` writes for an entity: each component it
+/// has in wire-id order, its fields in the game's units one after another (a rotation as x, y, z, w),
+/// into the object its presenters read. Generated rather than walked from the schema: it runs for every
+/// entity drawn afresh every frame, and code that builds objects of one fixed shape is several times
+/// faster than code that builds them field by field from names. Every entity comes out with every
+/// component as a property, `undefined` for one it does not have, so all of them share one shape. A
+/// component whose numbers are those of the one the entity was last read with is that object again:
+/// a blend makes afresh only what moved, not a moving soldier's kind, health and hotbar each frame.
 fn units_ts() -> String {
-    let mut out = String::from("// GENERATED from crates/shared/src/replicated.rs by its tests. Do not edit: change the Rust and\n// run `UPDATE_PARITY=1 cargo test -p shared`. What each unit means, and how it blends, is documented\n// at `UNITS` there.\n\n");
-    out += "import { angle, items, lerp, rotation, rotationOf } from './blending'\nimport type { Components } from '@/net/components.generated'\nimport type { Entity } from './units'\n\n";
-    let schema = schema();
-    let has_unit = |fields: &[Field]| fields.iter().any(|(_, rust, unit)| !unit.is_empty() || struct_of(rust).is_some_and(|members| members.iter().any(|(_, unit)| !unit.is_empty())));
-    out += "/** Entity `w`, as the wire has it, in the game's units. A component with no units is `w`'s own. */\nexport function toGame(w: Components): Entity {\n  return {\n";
-    for Schema { name, fields, .. } in &schema {
-        let converted = if fields.iter().all(|(_, _, unit)| *unit == "quat") {
-            let parts: Vec<String> = fields.iter().map(|(field, _, _)| format!("w.{name}.{field}")).collect();
-            format!("rotationOf({})", parts.join(", "))
-        } else if !has_unit(fields) {
-            out += &format!("    {name}: w.{name},\n");
-            continue;
+    let mut out = String::from("// GENERATED from crates/shared/src/replicated.rs by its tests. Do not edit: change the Rust and\n// run `UPDATE_PARITY=1 cargo test -p shared`. What each unit means, and how it blends, is documented\n// at `UNITS` there; `client_core::entities` converts and blends, and writes the numbers read here.\n\n");
+    out += "import type { Entity } from './units'\n\n";
+    out += "/**\n * The entity whose components are the bits of `lo` (wire ids 0 to 31) and `hi` (32 on), read from `v`\n * at `i`: each component it has in wire-id order, its fields in the game's units, a rotation as x, y, z, w.\n * A component whose numbers are all those of `was`'s, the object last read for the same entity, is\n * `was`'s own, handed out again.\n */\n";
+    out += "export function readEntity(v: Float64Array, i: number, lo: number, hi: number, was?: Entity): Entity {\n  return {\n";
+    for Schema { id, name, fields, counts, .. } in &schema() {
+        let test = if *id < 32 { format!("lo & 0x{:x}", 1u64 << id) } else { format!("hi & 0x{:x}", 1u64 << (id - 32)) };
+        // Where each of its numbers goes in the object, in wire order, as a path from the component.
+        let paths: Vec<String> = if fields.iter().all(|(_, _, unit)| *unit == "quat") {
+            fields.iter().map(|(field, _, _)| field.to_string()).chain(["qw".to_string()]).collect()
         } else {
-            let parts: Vec<String> = fields.iter().map(|(field, rust, unit)| format!("{field}: {}", convert_field_ts(&format!("w.{name}.{field}"), rust, unit))).collect();
+            fields
+                .iter()
+                .zip(*counts)
+                .flat_map(|((field, rust, _), count)| match struct_of(rust) {
+                    Some(members) => (0..count / members.len()).flat_map(|k| members.iter().map(move |(member, _)| format!("{field}[{k}]!.{member}"))).collect::<Vec<_>>(),
+                    None if rust.starts_with('[') => (0..*count).map(|k| format!("{field}[{k}]")).collect(),
+                    None => vec![field.to_string()],
+                })
+                .collect()
+        };
+        let read = if fields.iter().all(|(_, _, unit)| *unit == "quat") {
+            format!("{{ {} }}", paths.iter().map(|field| format!("{field}: v[i++]!")).collect::<Vec<_>>().join(", "))
+        } else {
+            let parts: Vec<String> = fields
+                .iter()
+                .zip(*counts)
+                .map(|((field, rust, _), count)| {
+                    let value = if let Some(members) = struct_of(rust) {
+                        let item = format!("{{ {} }}", members.iter().map(|(member, _)| format!("{member}: v[i++]!")).collect::<Vec<_>>().join(", "));
+                        format!("[{}]", vec![item; count / members.len()].join(", "))
+                    } else if rust.starts_with('[') {
+                        format!("[{}]", vec!["v[i++]!"; *count].join(", "))
+                    } else {
+                        "v[i++]!".to_string()
+                    };
+                    format!("{field}: {value}")
+                })
+                .collect();
             format!("{{ {} }}", parts.join(", "))
         };
-        out += &format!("    {name}: w.{name} && {converted},\n");
-    }
-    out += "  }\n}\n\n";
-    out += "/**\n * `a` and `b`, two snapshots of one entity, a fraction `t` of the way from `a` to `b`. A component only\n * one of them has is the nearer snapshot's to have or not.\n */\n";
-    out += "export function blend(a: Entity, b: Entity, t: number): Entity {\n  if (a === b) return a\n  const near = t < 0.5 ? a : b\n  return {\n";
-    for Schema { name, fields, .. } in &schema {
-        let moves = |(_, rust, unit): &&Field| matches!(*unit, "cm" | "axis" | "mrad" | "quat") || struct_of(rust).is_some();
-        if !fields.iter().any(|field| moves(&field)) {
-            // Nothing in it moves: the nearer snapshot's, whole.
-            out += &format!("    {name}: near.{name},\n");
-            continue;
-        }
-        // Unchanged, as a moving entity's other components mostly are, it is the same object: no new one.
-        let rotation = fields.iter().all(|(_, _, unit)| *unit == "quat");
-        // A rotation's `w` is rebuilt on the client, and is part of what it is.
-        let parts = fields.iter().filter(|(_, rust, _)| struct_of(rust).is_none()).map(|(field, _, _)| *field).chain(rotation.then_some("qw"));
-        let same: Vec<String> = parts.map(|field| format!("a.{name}.{field} === b.{name}.{field}")).collect();
-        let same = if same.len() >= fields.len() { format!("a.{name} === b.{name} || ({})", same.join(" && ")) } else { format!("a.{name} === b.{name}") };
-        let both = format!("a.{name} && b.{name} ? ({same} ? b.{name} : ");
-        let blended = if rotation {
-            format!("rotation(a.{name}, b.{name}, t)")
-        } else {
-            let parts: Vec<String> = fields.iter().map(|(field, rust, unit)| format!("{field}: {}", blend_field_ts(&format!("a.{name}.{field}"), &format!("b.{name}.{field}"), rust, unit))).collect();
-            format!("{{ {} }}", parts.join(", "))
-        };
-        out += &format!("    {name}: {both}{blended}) : near.{name},\n");
+        let same: Vec<String> = paths.iter().enumerate().map(|(k, path)| format!("was.{name}.{path} === v[i{}]", if k == 0 { String::new() } else { format!(" + {k}") })).collect();
+        out += &format!("    {name}: {test} ? (was?.{name} && {} ? ((i += {}), was.{name}) : {read}) : undefined,\n", same.join(" && "), paths.len());
     }
     out += "  }\n}\n";
     out
@@ -353,10 +308,9 @@ fn scene_json(scene: &[(u32, Replicated)]) -> String {
     format!("[{}]", scene.iter().map(|(id, entity)| format!("[{id}, {}]", entity.json())).collect::<Vec<_>>().join(", "))
 }
 
-/// Byte-for-byte cases for the client's decoder: a baseline scene, the encoded updates against it, the
-/// ids removed, and the scene they must make.
-fn fixture_json() -> String {
-    let all = Replicated {
+/// An entity with every component, each at the edges of its range.
+fn every_component() -> Replicated {
+    Replicated {
         place: Some(Place { x: -12_345, y: 678, z: 90_000 }),
         heading: Some(Heading { yaw: -3141 }),
         motion: Some(Motion { vy: -500, knock_x: 120, knock_z: -80 }),
@@ -390,22 +344,27 @@ fn fixture_json() -> String {
         reach: Some(Reach { lx: -300, ly: 1200, lz: -32768, rx: 32767, ry: 0, rz: 1, flags: crate::consts::REACH_LEFT | crate::consts::REACH_RIGHT }),
         look: Some(Look { pitch: -1570 }),
         carry: Some(Carry { what: 1 }),
-    };
+    }
+}
+
+/// What a client decodes rebuilds what the server has, for every component: against nothing, then as
+/// moves, an arrival and new damage, then as a repair, a departure and a component gained whole; and
+/// the baseline is left as it was, for the next snapshot built on it.
+#[test]
+fn every_component_is_rebuilt_from_the_wire_against_nothing_and_against_a_baseline() {
+    let all = every_component();
     let first: Scene = vec![(1, soldier(1000, 200)), (4, tank(0, 0)), (70_000, all.clone())];
     let hurt = Replicated { damage: Some(Damage { parts: [0, 0, 90, 0, 0, 0, 0, 0, 0, 0, 0] }), ..tank(40, 12) };
     let second: Scene = vec![(1, soldier(1012, 230)), (3, soldier(-20, 7)), (4, hurt), (70_000, Replicated { heading: Some(Heading { yaw: 3141 }), steer: Some(Steer { steer: 127, throttle: -90, slip: 0 }), ..all.clone() })];
     let third: Scene = vec![(1, soldier(1012, 230)), (3, Replicated { velocity: Some(Velocity { vx: 9, vy: -9, vz: 1 }), ..soldier(-20, 7) }), (4, tank(40, 12))];
     let steps = [("everything new, against nothing", Vec::new(), first.clone()), ("moves, an arrival and new damage", first, second.clone()), ("a repair, a departure and a component gained whole", second, third)];
-    let cases: Vec<String> = steps
-        .iter()
-        .map(|(name, base, now)| {
-            let (updates, removed) = diff(base, now);
-            assert_eq!(&apply(base, &updates, &removed), now);
-            let bytes: Vec<String> = encode(&updates).iter().map(u8::to_string).collect();
-            format!("    {{\"name\": \"{name}\", \"base\": {}, \"bytes\": [{}], \"removed\": {:?}, \"expected\": {}}}", scene_json(base), bytes.join(", "), removed, scene_json(now))
-        })
-        .collect();
-    format!("{{\n  \"cases\": [\n{}\n  ]\n}}\n", cases.join(",\n"))
+    for (name, base, now) in &steps {
+        let (updates, removed) = diff(base, now);
+        let decoded: Vec<Update> = decode(&encode(&updates)).expect("the updates decode");
+        let held = base.clone();
+        assert_eq!(&apply(base, &decoded, &removed), now, "{name}");
+        assert_eq!(base, &held, "{name}: the baseline is as it was");
+    }
 }
 
 /// Writes `contents` to `path` (from the repository root) when `UPDATE_PARITY` is set, then fails while
@@ -419,7 +378,9 @@ pub(crate) fn generated(path: &str, contents: &str) {
     assert_eq!(committed, contents, "{} is stale: regenerate it with UPDATE_PARITY=1 cargo test -p shared", path.display());
 }
 
-/// A scene with every family and the edge cases of each, for the client's conversion into its units.
+/// A scene with every family and the edge cases of each, and an entity with every component, for the
+/// browser's reading of them in its units: as the scene, and as the bytes of a whole snapshot of it at
+/// tick 10, which its WASM receives (`others.spec.ts`).
 fn scene_fixture_json() -> String {
     let vehicle = |kind: u8| Replicated { kind: Some(Kind { kind }), place: Some(Place { x: 500, y: 80, z: -900 }), orientation: Some(Orientation { qx: 10, qy: -2000, qz: 30 }), steer: Some(Steer { steer: 40, throttle: 127, slip: 0 }), health: Some(Health { hp: 100 }), ..Default::default() };
     let scene: Scene = vec![
@@ -443,15 +404,20 @@ fn scene_fixture_json() -> String {
         (8, Replicated { health: Some(Health { hp: 0 }), ..vehicle(1) }),
         (9, Replicated { projectile: Some(Projectile { kind: 0 }), place: Some(Place { x: 1, y: 2000, z: 3 }), velocity: Some(Velocity { vx: -4000, vy: 50, vz: 0 }), ..Default::default() }),
         (10, Replicated { pickup: Some(Pickup { item: 7 }), place: Some(Place { x: -5, y: 30, z: 5 }), ..Default::default() }),
+        (70_000, every_component()),
     ];
-    format!("{{\n  \"scene\": {}\n}}\n", scene_json(&scene))
+    let mut sorted = scene.clone();
+    sorted.sort_by_key(|(id, _)| *id);
+    let (updates, removed) = diff::<Replicated, Replicated>(&[], &sorted);
+    let snapshot = Snapshot { tag: S_SNAPSHOT, tick: 10, baseline: 0, ack: 0, ride: 0, updates, removed, shots: Vec::new(), bullets: Vec::new() };
+    let bytes: Vec<String> = encode(&snapshot).iter().map(u8::to_string).collect();
+    format!("{{\n  \"scene\": {},\n  \"snapshot\": [{}]\n}}\n", scene_json(&scene), bytes.join(", "))
 }
 
 #[test]
 fn the_clients_components_and_fixture_are_generated_from_these() {
     generated("client/src/net/components.generated.ts", &components_ts());
     generated("client/src/entities/units.generated.ts", &units_ts());
-    generated("client/src/__tests__/replicated.fixture.json", &fixture_json());
     generated("client/src/__tests__/scene.fixture.json", &scene_fixture_json());
 }
 

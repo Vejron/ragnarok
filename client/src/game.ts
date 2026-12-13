@@ -1,28 +1,27 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import {
-  FLAG_GROUNDED, NOTICE_SAY, encodeInput, encodePing, toAxis, toMrad, type InputFrame, type ServerMessage } from './net/codec'
+  FLAG_GROUNDED, NOTICE_SAY, encodeInput, encodePing, toAxis, toMrad, type ClientHands, type InputFrame, type ServerMessage } from './net/codec'
 import type { DriveState, Entity } from './entities/units'
-import { Backoff } from './net/backoff'
-import { RttEstimator, ServerClock } from './net/clock'
+import init, { Backoff, Mounted, Others, RttEstimator, ServerClock, TitanGuard } from './sim/wasm/sim'
 import { ConnectionHealth } from './net/health'
 import { Transport } from './net/transport'
 import {
-  BUTTON_ALT, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_LAMP, BUTTON_RELOAD, BUTTON_RUN, BYE_LEAVING, BYE_REJOINING, CROUCH_EYE_DROP, PRONE_EYE_AHEAD, PRONE_EYE_HEIGHT, SLIDE_MIN_SPEED, EYE_HEIGHT, INPUT_REDUNDANCY, PLAYER_MAX_HP, PROTOCOL_VERSION,
+  BUTTON_CROUCH, BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, BYE_LEAVING, BYE_REJOINING, CROUCH_EYE_DROP, PRONE_EYE_AHEAD, PRONE_EYE_HEIGHT, SLIDE_MIN_SPEED, EYE_HEIGHT, INPUT_REDUNDANCY, PLAYER_MAX_HP, PROTOCOL_VERSION,
   SHELL_COOLDOWN_TICKS, STANDING_Y, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_SWIM, STANCE_GHOST,
-  DOOM_TICKS, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, BLOOM_RECOVER, STAMINA_FULL, ONE_ARM_SWAY, BACKPACK_SPEED, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH } from './sim/consts'
+  DOOM_TICKS, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, BLOOM_RECOVER, STAMINA_FULL, ONE_ARM_SWAY, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH } from './sim/consts'
 import { easeSway, sway, swayAmplitude } from './sway'
 import { mayPlace } from './sim/bricks'
 import { crewGun, vehicleDef } from './sim/vehicles'
 import { blockedAt, lookDir, spreadPixels } from './aimline'
 import { Meter, called } from './sim/golf'
 import { calledThrow } from './sim/disc'
-import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_NONE, aimSpeedScale, effectiveSpread, fillsHands, itemDef, type ItemDef, type ItemSlot } from './sim/items'
+import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_NONE, effectiveSpread, fillsHands, itemDef, type ItemDef, type ItemSlot } from './sim/items'
 import { backswingPhase, downswingPhase } from './render/golfclub'
 import { InputController, type PhoneApp } from './sim/input'
 import type { Character } from './render/character'
 import { loadSim, SimMotor, type CharacterState, type Neighbour, type VehiclePose } from './sim/motor'
 import { Terrain } from './sim/terrain'
-import { VehicleDriver, type DrivenPose, type Feet } from './sim/driver'
+import { VehicleDriver, type DrivenPose, type Feet, type Fists } from './sim/driver'
 import { Predictor } from './sim/predict'
 import type { Vec3 } from './sim/motor'
 import { Effects } from './render/effects'
@@ -32,9 +31,6 @@ import { CLIMB_SHARE, GunClimb, ScopeRecoil } from './render/recoil'
 import { GhostClouds } from './render/ghost'
 import { Ghosts } from './entities/presenters/ghosts'
 import { TitanModel } from './render/titan'
-import { TitanHands } from './titanhands'
-import { Headset, type HeadsetFrame } from './xr/headset'
-import { fistsFromHands } from './xr/hands'
 import { dayPhase, nightAt } from './render/daynight'
 import { DamageNumbers } from './render/damagenumbers'
 import { Particles } from './render/particles'
@@ -116,8 +112,7 @@ import { waveTime } from './sim/waves'
 import { pointOfSail, wind } from './sim/wind'
 import { seaWind } from './render/ship'
 import { buildGround, snowOnBuildings } from './render/world'
-import { Replica } from './net/replica'
-import { EntityStore, inGameUnits } from './entities/store'
+import { OthersView, type Sampled } from './entities/others'
 import { Presenters, type Frame } from './entities/presenter'
 import { Apes } from './entities/apes'
 import { Avatars } from './entities/avatars'
@@ -125,8 +120,8 @@ import { Troop } from './render/ape'
 import { Projectiles } from './entities/presenters/projectiles'
 import { Pickups as LyingItems } from './entities/presenters/pickups'
 import { Backpacks } from './entities/presenters/backpacks'
-import { LyingBackpacks } from './render/backpack'
-import { lyingParcels } from './render/parcel'
+import { BACKPACK_MODEL, LyingBackpacks } from './render/backpack'
+import { PARCEL_MODEL, lyingParcels } from './render/parcel'
 import { Parcels } from './entities/presenters/parcels'
 import { Soldiers } from './entities/presenters/people'
 import { Riders, doorStep, seatFrame } from './entities/presenters/riders'
@@ -248,8 +243,6 @@ const RUNNING = 0.8
 const ROOM_CAMERA_GAP = 0.25
 const ROOM_ARM_MIN = 0.35
 const ROOM_ARM_EASE = 4
-/** How far a VR pilot ducks their head to crouch, metres below where it was when the headset started. */
-const VR_DUCK = 0.25
 
 /** Seats that steer something along, which get a speedometer. */
 const MOVERS: ReadonlySet<SeatView['role']> = new Set(['driver', 'tankDriver', 'stunt', 'sled', 'helm', 'pilot', 'airPilot', 'policePilot', 'aviator', 'fighter', 'walker', 'titan', 'hen', 'tupp', 'strv', 'drone', 'loiter', 'captain', 'missile', 'coxswain'] as const)
@@ -302,8 +295,10 @@ export class Game {
   private readonly transport: Transport
   /** Channel voice chat, peer to peer; the server only introduces the channel and relays its signaling. */
   private readonly voice = new VoiceChat((peer, kind, json) => this.transport.sendReliable(encodeRtc(peer, kind, json)))
-  private readonly clock = new ServerClock()
-  private readonly rtt = new RttEstimator()
+  /** The server's tick as it arrives (`client_core::clock`), made once the WASM is up. */
+  private clock!: ServerClock
+  /** The round trip from pings, made once the WASM is up. */
+  private rtt!: RttEstimator
   /** Every soldier is drawn by this one set of instanced meshes. */
   private readonly crowd = new Crowd()
   /** Every player's soldier, whoever draws it. */
@@ -311,14 +306,16 @@ export class Game {
   /** The apes (APE.md), who play from a headset: their model comes after the first frame. */
   private readonly troop = new Troop()
   private readonly apes = new Apes(this.troop)
-  /** Rebuilds snapshots from deltas, and says which one to diff the next against. */
-  private readonly replica = new Replica()
   /** Splashes, wading, grass and contact shadows, for everyone alike. */
   private readonly surroundings: Surroundings
   /** Shots, blasts and bullets, played when the picture reaches them. */
   private readonly events: Events
-  /** Every replicated entity in the game's units, sampled at the render tick for the presenters. */
-  private readonly store = new EntityStore()
+  /**
+   * Every replicated entity in the game's units, sampled at the render tick for the presenters: each
+   * snapshot rebuilt from its delta in the WASM, which also says which one to diff the next against.
+   * Made once the WASM is up.
+   */
+  private others!: OthersView
   /** What is drawn in flight and on the ground, before the lights are updated: a flare holds one. */
   private readonly flying = new Presenters<Frame>()
   /** Everyone else on foot, and the creatures, where the contact shadows are gathered. */
@@ -416,7 +413,7 @@ export class Game {
   private readonly rocketModels = new Rockets()
   /** Ribbons behind rockets, shells and bullets in flight. */
   private readonly trails = new ProjectileTrails()
-  /** A plane's machine gun rounds in flight, drawn as bullets. */
+  /** Vehicles' guns' rounds in flight, drawn as bullets and bolts (`client_core::mounted`). */
   private readonly rounds = new Rounds(this.rocketModels, this.trails, (at, kind) => (kind === BOLT ? this.effects.blasterStrike(at) : this.effects.pelletStrike(at)))
   /** Dents, scorches, holes and gouges where rounds struck armoured vehicles, drawn as the scene's scars. */
   private readonly hullMarks: HullMarks
@@ -481,7 +478,8 @@ export class Game {
   private readonly blips = new Blips()
   private readonly notices = new Notices()
   /** Hits dealt and taken, for the crosshair marker, the screen flash and the direction arcs. */
-  private readonly hits = new HitFeedback()
+  /** What is shown of hits dealt and taken (`client_core::feedback`), made once the WASM is up. */
+  private hits!: HitFeedback
   /** The held gun's bloom as the crosshair shows it, and what it was worked out from (`bloomOf`). */
   private readonly bloom = { value: 0, item: 0, ammo: 0, at: 0, shot: 0 }
   /** The HUD, drawn by the renderer over each frame. */
@@ -517,19 +515,8 @@ export class Game {
   private heldBy: { vehicle: number; hand: number; at: Vec3 } | null = null
   /** The ape's hands the local player is in (APE.md), what each has of them, and where the server last had them. */
   private gripped: { grip: NonNullable<Entity['gripped']>; at: Vec3 } | null = null
-  /** A Titan's fists, as its pilot's look and buttons move them. */
-  private readonly titanHands = new TitanHands()
-  /** The VR headset the game is shown in, while it is (VR.md), and what it said for the frame being drawn. */
-  private headset: Headset | null = null
-  private worn: HeadsetFrame | null = null
-  /** The pilot has ducked their head far enough to crouch. */
-  private ducked = false
-  /** The headset's jump button was down last frame. */
-  private jumping = false
-  /** The headset's left and right index triggers were pulled last frame, for a Titan's pilot. */
-  private triggered: [boolean, boolean] = [false, false]
-  /** The headset's lamp button was down a frame ago. */
-  private lamped = false
+  /** A Titan's fists, as its pilot's look and buttons move them (`client_core::titan::Guard`), made in the WASM once there is a Titan to pilot. */
+  private titanGuard: TitanGuard | null = null
   /** The world's ski lifts, drawn, once the world is known. */
   private liftView: LiftView | null = null
   /** The signs at the world's bus stops, once the world is known. */
@@ -552,7 +539,7 @@ export class Game {
   /** Predicts the vehicle the local player drives. */
   private driver: VehicleDriver | null = null
   /** The newest snapshot of the driven vehicle, waiting for the next frame to be reconciled with. */
-  private driverSnapshot: { ack: number; tick: number; vehicle: VehiclePose; drive: DriveState; feet: Feet | null; neighbours: Neighbour[] } | null = null
+  private driverSnapshot: { ack: number; tick: number; vehicle: VehiclePose; drive: DriveState; feet: Feet | null; fists: Fists | null; others: Neighbour[] } | null = null
   /** Vehicle poses of the newest snapshot, which the predicted soldier's frame is fixed to while riding. */
   private readonly refPoses = new Map<number, VehiclePose>()
   private localId: number | null = null
@@ -572,7 +559,8 @@ export class Game {
   /** The tiles attached now, for a screenshot to name the building it looks at. */
   private readonly attached = new Map<string, { ref: TileRef; tile: TileData }>()
   private reconnectTimer = 0
-  private readonly backoff = new Backoff()
+  /** The waits between reconnects (`client_core::backoff`), made once the WASM is up. */
+  private backoff!: Backoff
   private pingTimer = 0
   private disposed = false
   /** Set when reconnecting cannot help (another protocol, build or world); only a reload can. */
@@ -581,7 +569,8 @@ export class Game {
   /** The vehicle you sit in whose health is gone, and when it was first seen so (ms), for the countdown to it going up. */
   private doomed: { vehicle: number; since: number } | null = null
   /** Watches the session for being dead or out of step with the server, and says when to rejoin. */
-  private readonly health = new ConnectionHealth()
+  /** Whether the session is dead or out of step (`client_core::health`), made once the WASM is up. */
+  private health!: ConnectionHealth
   /** What the HUD says while a lost session is being rejoined; null while joined, or never joined. */
   private rejoining: string | null = null
   /** Follows the start up to the first frame, for the loading screen and the load bench. */
@@ -661,7 +650,7 @@ export class Game {
     )
     const world: VehicleWorld = {
       root: this.scene.scene, sounds: this.sounds, effects: this.effects, rounds: this.rounds, debris: this.debris, lights: this.scene.scene.lights, fx: () => this.fxWorld,
-      castRay: (origin, direction, max) => this.motor?.castRay(origin, direction, max) ?? null,
+      others: () => this.others.wasm,
       wheelHeights: (kind, position, rotation, hubs, out) => this.motor?.wheelHeights(kind, position, rotation, hubs, out),
       driven: () => (this.driven && this.driver?.driving ? { id: this.driver.driving, pose: this.driven, jets: this.driver.thrust?.flags ?? 0, throttle: this.driver.throttle, lift: this.driver.lift } : null),
       seated: () => this.seat?.vehicle ?? null,
@@ -682,7 +671,7 @@ export class Game {
       hullMarks: this.hullMarks,
       flinch: this.flinch,
       blips: this.blips, avatars: this.avatars, vehicles: this.vehicles, wear: this.wear, view: this.view, chase: this.chase, surroundings: this.surroundings,
-      fx: () => this.fxWorld, localId: () => this.localId, driving: () => this.driver?.driving ?? null,
+      fx: () => this.fxWorld, others: () => this.others, localId: () => this.localId, driving: () => this.driver?.driving ?? null,
       struckGolfBall: (id) => {
         this.blips.golfBall = id
         this.followed = 'ball'
@@ -827,9 +816,16 @@ export class Game {
     // Vehicles and animals are only seen once the server sends them, so the first frame does not wait
     // for their models, and on a slow line they do not take its share: they are asked for once what
     // the first frame needs has arrived.
-    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), this.troop.load()])))
+    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), this.troop.load()])))
     this.models.catch(() => {})
     await sim
+    this.backoff = new Backoff(1000, 30_000, Math.random())
+    this.clock = new ServerClock()
+    this.rtt = new RttEstimator()
+    this.health = new ConnectionHealth()
+    this.hits = new HitFeedback()
+    const { memory } = await init()
+    this.others = new OthersView(new Others(), memory)
     const motor = await SimMotor.create(world.bytes)
     // The lifts' pylons and stations come from the sim's own shapes, so the WASM must be up first.
     this.liftView = new LiftView(world.lifts)
@@ -841,6 +837,8 @@ export class Game {
     this.dealers = new Dealers(world.dealers ?? [])
     this.scene.scene.add(this.dealers.root)
     this.motor = this.view.motor = motor
+    // A vehicle's gun's rounds have their arcs cast against the same physics.
+    this.rounds.attach(new Mounted(), motor.sim, memory)
     this.ragdolls = new Ragdolls(motor)
     this.teePads = new TeePads(world.discGolf ?? [])
     this.scene.scene.add(this.teePads.root)
@@ -859,10 +857,7 @@ export class Game {
     await load.run('buildings', () => this.view.buildNear({ x, z }, true))
     // The local soldier is drawn from the first frame on.
     await soldier
-    this.predictor = new Predictor(motor.stepper, { position: [x, this.terrain.heightAt(x, z) + STANDING_Y, z], yaw: 0, vy: 0, grounded: true, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, lost: 0, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false })
-    this.predictor.speedScale = (input) => aimSpeedScale(this.player.slot(input.slot).item, input.buttons) * (this.player.carrying ? BACKPACK_SPEED : 1)
-    this.predictor.armed = (input) => fillsHands(this.player.slot(input.slot).item)
-    this.predictor.setTick = (tick) => motor.setTick(tick)
+    this.predictor = new Predictor(motor, { position: [x, this.terrain.heightAt(x, z) + STANDING_Y, z], yaw: 0, vy: 0, grounded: true, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, lost: 0, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false })
     this.avatars.local()
     if (this.disposed) return
     this.lastFrame = performance.now()
@@ -913,7 +908,7 @@ export class Game {
     if (!trouble) return
     // What it was doing, so that a report of it says whether it was flying fast or standing still.
     const driving = this.driver?.driving ? { kind: this.seat?.kind, speed: Math.round(this.driver.speed) } : null
-    console.warn(`connection: ${trouble.kind} (${trouble.reason})`, JSON.stringify({ driving, rtt: this.rtt.rtt === null ? null : Math.round(this.rtt.rtt), ...this.health.summary(now) }))
+    console.warn(`connection: ${trouble.kind} (${trouble.reason})`, JSON.stringify({ driving, rtt: this.rtt.rtt === undefined ? null : Math.round(this.rtt.rtt), ...this.health.summary(now) }))
     if (trouble.kind === 'reseed') {
       // The prediction starts afresh from the next snapshot, with nothing kept of what it had made.
       this.driver?.leave()
@@ -962,7 +957,6 @@ export class Game {
     this.hits.clear()
     this.driverSnapshot = null
     this.driver?.leave()
-    this.replica.reset()
     this.flying.clear()
     this.rounds.clear()
     this.hullMarks.clear()
@@ -970,7 +964,7 @@ export class Game {
     this.callouts.clear()
     this.people.clear()
     this.machines.clear()
-    this.store.clear()
+    this.others.clear()
     this.events.clear()
     this.blips.clear()
     this.refPoses.clear()
@@ -1005,7 +999,7 @@ export class Game {
         // The server introduces this session's voice channel afresh, right after the welcome.
         this.voice.reset()
         this.awaitingCatchUp = true
-        this.replica.reset()
+        this.others.forgetBaselines()
         // Recreate the local soldier in this player's colour.
         this.avatars.forgetLocal()
         // Inputs made before joining were never sent; they must not be replayed on server state.
@@ -1015,7 +1009,7 @@ export class Game {
         this.player.reset()
         break
       case 'snapshot':
-        this.onSnapshot(message, now)
+        this.onSnapshot(message.bytes, now)
         break
       case 'pong':
         this.rtt.pong(message.nonce, now)
@@ -1025,7 +1019,7 @@ export class Game {
         break
       case 'leave':
         this.voice.forget(message.id)
-        this.store.remove(message.id)
+        this.others.remove(message.id)
         this.board.forget(message.id)
         this.bodies.forget(message.id)
         forgetPlayer(message.id)
@@ -1139,20 +1133,20 @@ export class Game {
     }
   }
 
-  private onSnapshot(message: Extract<ServerMessage, { type: 'snapshot' }>, now: number) {
+  private onSnapshot(bytes: Uint8Array, now: number) {
     if (this.localId === null) return
     // Snapshots list what changed since a baseline. One that names a baseline we do not hold
     // is dropped; the server has no acknowledgement for it and soon sends a whole one.
-    const rebuilt = this.replica.receive(message.tick, message.baseline, message.updates, message.removed)
-    this.health.snapshot(now, rebuilt !== null, message.ack)
-    if (!rebuilt) return
-    this.store.push(message.tick, rebuilt.scene, rebuilt.latest)
+    const message = this.others.receive(bytes, this.localId)
+    if (!message) return
+    this.health.snapshot(now, message.rebuilt, message.ack)
+    // Its rounds are flown even when the rest of it is dropped, so they are marked on the map then too.
+    this.events.receive(message.tick, message.shots, message.bullets)
+    if (!message.rebuilt) return
     this.clock.observe(message.tick, now)
     // What only we are told comes as our own entity's components, sent to us wherever we are.
-    const listed = rebuilt.scene.get(this.localId)
-    const own = listed && inGameUnits(listed)
+    const own = message.own
     if (own) this.player.receive(own, now)
-    this.events.receive(message.tick, message.shots, message.bullets)
     // Vehicles are solid to the predicted soldier, at the pose of the newest snapshot.
     this.refPoses.clear()
     let drive: DriveState | undefined
@@ -1160,21 +1154,18 @@ export class Game {
     // The vehicles with someone in the driver's seat, and what each vehicle's `steer` says.
     const driven = new Set<number>()
     const steers = new Map<number, NonNullable<Entity['steer']>>()
-    for (const [id, wire] of rebuilt.scene) {
-      if (wire.seated?.seat === 0) driven.add(wire.seated.vehicle)
-      if (!wire.orientation || !wire.place) continue
-      const vehicle = inGameUnits(wire)
-      this.refPoses.set(id, poseOf(id, vehicle))
+    const moving: (VehiclePose & { vx: number; vz: number })[] = []
+    for (const { id, entity: vehicle, velocity, driven: drove } of message.vehicles) {
+      if (drove) driven.add(id)
+      const pose = poseOf(id, vehicle)
+      this.refPoses.set(id, pose)
+      moving.push({ ...pose, vx: velocity[0], vz: velocity[1] })
       if (vehicle.steer) steers.set(id, vehicle.steer)
       if (id === own?.seated?.vehicle) {
         drive = vehicle.drive
         limbs = vehicle.titan
       }
     }
-    const moving = [...this.refPoses.values()].map((pose) => {
-      const [vx, vz] = this.store.latestVelocity(pose.id) ?? [0, 0]
-      return { ...pose, vx, vz }
-    })
     this.motor?.setVehicles(moving)
     // Where the local player sits, if they do: their own `seated`, once their vehicle is in view.
     const mount = (own?.seated && this.refPoses.get(own.seated.vehicle)) || null
@@ -1187,14 +1178,16 @@ export class Game {
       // for the next frame: a backlog of snapshots (a busy main thread) is then one replay, not
       // one per snapshot, which would only make the thread busier.
       this.driver?.acknowledge(message.ack)
-      // A Titan stands on its feet, so the replay starts from where the server has those too.
+      // A Titan stands on its feet, so the replay starts from where the server has those too, and its
+      // predicted fists are measured against the server's.
       const feet: Feet | null = limbs
         ? { at: [[mount.x + limbs.flx, mount.y + limbs.fly, mount.z + limbs.flz], [mount.x + limbs.frx, mount.y + limbs.fry, mount.z + limbs.frz]], step: limbs.step, weight: limbs.weight }
         : null
-      // The vehicles around it are rewound and replayed with it, so that one it rams gives way.
+      const fists: Fists | null = limbs ? [[limbs.lx, limbs.ly, limbs.lz], [limbs.rx, limbs.ry, limbs.rz]] : null
+      // The vehicles around it are rewound and replayed with it, so that one it rams gives way: the
+      // driver picks those near it.
       const others = moving.map((pose) => ({ ...pose, steer: steers.get(pose.id)?.steer ?? 0, throttle: steers.get(pose.id)?.throttle ?? 0, driven: driven.has(pose.id) }))
-      const neighbours = this.driver?.near(mount, others) ?? []
-      this.driverSnapshot = { ack: message.ack, tick: message.tick, vehicle: mount, drive, feet, neighbours }
+      this.driverSnapshot = { ack: message.ack, tick: message.tick, vehicle: mount, drive, feet, fists, others }
     } else {
       this.driverSnapshot = null
       this.driver?.leave()
@@ -1221,6 +1214,8 @@ export class Game {
     const lost = (own.limbs?.lost ?? 0) & LIMB_ALL
     // Knocked down, a soldier with no legs is still lying as they were.
     const prone = stance === STANCE_PRONE || (stance === STANCE_DOWN && (lost & LIMB_LEGS) === LIMB_LEGS)
+    // The inputs replayed walk at the speed the newest hotbar and backpack give.
+    this.predictor.loadout(this.player.hotbar, this.player.carrying)
     this.predictor.reconcile(ack, {
       position: [x, y, z], yaw: own.heading?.yaw ?? 0, vy: own.motion?.vy ?? 0, grounded: (flags & FLAG_GROUNDED) !== 0,
       knock: [own.motion?.knock_x ?? 0, own.motion?.knock_z ?? 0], ride, prone, chute: stance === STANCE_CHUTE,
@@ -1260,22 +1255,27 @@ export class Game {
     // A swimmer floats on the waves, which run on the server's tick: the one it is about now.
     const now = Math.floor(this.clock.tickAt(performance.now()))
     const tick = Number.isFinite(now) && now > 0 ? now : null
+    // How fast it walks, and whether skis have their poles, is the hotbar's and the backpack's to say.
+    this.predictor!.loadout(this.player.hotbar, this.player.carrying)
     // A ghost is dead, but flies.
     if (this.seat || this.lifted || this.heldBy || this.gripped || !(this.player.alive || this.player.ghost)) this.predictor!.record(frame, tick)
     else this.predictor!.apply(frame, tick)
     if (this.localId !== null) {
       this.fireFeedback(frame)
       const onFoot = !this.seat && this.player.alive && itemDef(this.held().item)?.kind === 'build'
-      this.bricks.feedback(frame, onFoot, this.predictor!.state.position, colorIndexFor(this.localId), this.rtt.rtt)
+      this.bricks.feedback(frame, onFoot, this.predictor!.state.position, colorIndexFor(this.localId), this.rtt.rtt ?? null)
     }
+    // A Titan's fists go where its pilot asks at once, by this tick's input as on the server.
+    const hands = this.localId !== null ? this.moveFists(sample.buttons) : null
+    this.driver?.hands(hands)
     // A driver's own vehicle is predicted too; otherwise the frame is only remembered for a replay.
     this.driver?.apply(frame)
     if (this.localId === null) return
     this.recent.push(frame)
     if (this.recent.length > INPUT_REDUNDANCY) this.recent.shift()
-    this.transport.send(encodeInput(this.recent, this.replica.baseline))
+    this.transport.send(encodeInput(this.recent, this.others.baseline))
     this.health.sent(frame.seq, performance.now())
-    this.moveFists(sample.buttons)
+    if (hands) this.transport.send(encodeHands(hands))
   }
 
   /** What a helicopter's pilot reads off its rotor gauge: the lever, the rotor's speed and the climb (`HudStats.rotor`). */
@@ -1308,20 +1308,16 @@ export class Game {
   }
 
   /**
-   * A Titan's pilot moves its fists: they go to what the middle of the screen is on, which is where the
-   * look from the camera meets the ground, or a point out along it when it meets none in reach.
+   * Where a Titan's pilot moves its fists this tick, as their `hands` message carries it, or null when
+   * the player pilots none: they go to what the middle of the screen is on, which is where the look
+   * from the camera meets the ground, or a point out along it when it meets none in reach.
    */
-  private moveFists(buttons: number) {
+  private moveFists(buttons: number): ClientHands | null {
     const seat = this.seat
     const ride = seat?.index === 0 && vehicleDef(seat.kind).fists ? this.vehicles.placed.get(seat.vehicle) : undefined
     if (!ride || !this.player.alive) {
-      this.titanHands.reset()
-      return
-    }
-    // In a headset the pilot's own hands move them.
-    if (this.worn) {
-      this.transport.send(encodeHands(fistsFromHands(this.worn.head, this.worn.hands, ride.yaw, ride.rotation)))
-      return
+      this.titanGuard?.reset()
+      return null
     }
     const camera = this.scene.camera
     const look = camera.getWorldDirection(new Vector3())
@@ -1337,7 +1333,8 @@ export class Game {
         break
       }
     }
-    this.transport.send(encodeHands(this.titanHands.step(buttons, aim, [ride.x, ride.y, ride.z], ride.rotation)))
+    const hands = (this.titanGuard ??= new TitanGuard()).step(buttons, aim.x, aim.y, aim.z, ride.x, ride.y, ride.z, ...ride.rotation)
+    return { lx: hands[0]!, ly: hands[1]!, lz: hands[2]!, rx: hands[3]!, ry: hands[4]!, rz: hands[5]!, flags: hands[6]! }
   }
 
   /** The server tick the picture on screen shows, as the wire carries it: modulo 65536. */
@@ -1346,92 +1343,13 @@ export class Game {
     return Number.isFinite(tick) && tick > 0 ? tick & 0xffff : 0
   }
 
-  /** Asks for the next frame: the headset's while one is on, the screen's otherwise. */
+  /** Asks for the next frame. */
   private nextFrame(): number {
-    const headset = this.headset
-    return headset ? headset.requestFrame((time) => this.frame(time)) : requestAnimationFrame((time) => this.frame(time))
+    return requestAnimationFrame((time) => this.frame(time))
   }
 
   private cancelFrame() {
-    if (this.headset) this.headset.cancelFrame(this.frameHandle)
-    else cancelAnimationFrame(this.frameHandle)
-  }
-
-  /** Whether this browser can show the game in a VR headset (`Headset.supported`). */
-  static vrSupported(): Promise<boolean> {
-    return Headset.supported()
-  }
-
-  /** The game is being shown in a headset. */
-  get inVr() {
-    return this.headset !== null
-  }
-
-  /**
-   * Puts the game in the VR headset (VR.md). Must be called from a click. The frames then come from
-   * the headset, and are drawn once for each eye, until its session ends.
-   */
-  async enterVr() {
-    const renderer = this.scene.renderer
-    if (this.headset || !renderer) return
-    if (!renderer.xrCompatible) throw new Error('The graphics adapter is not one the headset can show')
-    const camera = this.scene.camera
-    const headset = await Headset.enter(renderer.device, renderer.format, camera.near, camera.far, () => this.leftVr())
-    this.cancelFrame()
-    this.headset = headset
-    this.input.wear(true)
-    this.frameHandle = this.nextFrame()
-  }
-
-  /** Takes the game out of the headset. */
-  async leaveVr() {
-    await this.headset?.leave()
-  }
-
-  /** The headset's session is over: back to the screen. */
-  private leftVr() {
-    if (!this.headset) return
-    this.headset = null
-    this.worn = null
-    this.cameras.gaze = null
-    this.ducked = false
-    if (this.jumping) this.input.hold(BUTTON_JUMP, false)
-    this.jumping = false
-    if (this.triggered[1]) this.input.hold(BUTTON_ALT, false)
-    this.triggered = [false, false]
-    this.input.wear(false)
-    this.scene.see(null)
-    if (!this.disposed) this.frameHandle = this.nextFrame()
-  }
-
-  /**
-   * Takes what the headset says for this frame: its eyes to draw for, the left thumbstick to walk and
-   * turn with (the right one turns too), a ducked head to crouch, and the right hand's A button to jump.
-   * Piloting a Titan, the right index trigger fires the gun in its right fist, a pull of the left
-   * launches a missile from its shoulder. Driving anything, the left hand's X button switches its lamps.
-   */
-  private readHeadset() {
-    if (!this.headset) return
-    this.worn = this.headset.read()
-    this.scene.see(this.worn?.eyes ?? [])
-    this.cameras.gaze = this.worn?.gaze ?? null
-    if (!this.worn) return
-    const [left, right] = this.worn.sticks
-    this.input.setStick(Math.max(-1, Math.min(1, left[0] + right[0])), left[1], false)
-    const ducked = this.worn.head[1] < (this.ducked ? -VR_DUCK * 0.6 : -VR_DUCK)
-    if (ducked !== this.ducked) this.input.hold(BUTTON_CROUCH, ducked)
-    this.ducked = ducked
-    // The right controller's lower face button (A) leaps and fires the thrusters.
-    if (this.worn.jump !== this.jumping) this.input.hold(BUTTON_JUMP, this.worn.jump)
-    this.jumping = this.worn.jump
-    const titan = this.seat?.index === 0 && vehicleDef(this.seat.kind).fists
-    const [launch, fire] = titan ? this.worn.triggers : [false, false]
-    if (fire !== this.triggered[1]) this.input.hold(BUTTON_ALT, fire)
-    if (launch && !this.triggered[0]) this.input.tap(BUTTON_CHUTE)
-    this.triggered = [launch, fire]
-    // The left controller's lower face button (X) switches the driven vehicle's lamps.
-    if (this.seat?.index === 0 && this.worn.lamp && !this.lamped) this.input.tap(BUTTON_LAMP)
-    this.lamped = this.worn.lamp
+    cancelAnimationFrame(this.frameHandle)
   }
 
   /** Set while the tiles are made again for a new renderer (`redrawWorld`). */
@@ -1463,20 +1381,19 @@ export class Game {
     this.frameHandle = this.nextFrame()
     if (this.redrawing) return
     this.perf.begin(now)
-    this.readHeadset()
     const dt = Math.min(0.25, (now - this.lastFrame) / 1000)
     this.frameDt = dt
     this.fitResolution(now, now - this.lastFrame)
     this.lastFrame = now
 
     if (this.driverSnapshot) {
-      const { ack, tick, vehicle, drive, feet, neighbours } = this.driverSnapshot
+      const { ack, tick, vehicle, drive, feet, fists, others } = this.driverSnapshot
       this.driverSnapshot = null
       if (this.driver) {
         // The walls cut since the last frame are cut in the physics first: the replay starts from
         // where the server's vehicle is, which may be in the hole it has just made.
         this.view.reshapeNear(this.cameraAt.set(this.scene.camera.position.x, this.scene.camera.position.y, this.scene.camera.position.z))
-        this.driver.reconcile(ack, vehicle, drive, tick, feet, neighbours)
+        this.driver.reconcile(ack, vehicle, drive, tick, feet, others, fists)
         this.health.corrected(this.driver.lastCorrection, now, this.driver.speed)
       }
     }
@@ -1520,7 +1437,7 @@ export class Game {
     this.music.want(seat !== null && this.player.alive && (seat.kind === KIND_TANK || seat.kind === KIND_STRV || seat.kind === KIND_STRV122 || seat.kind === KIND_STRF || seat.kind === KIND_PBV || seat.kind === KIND_AMV || seat.kind === KIND_CB90))
     this.driven = this.driver?.pose(this.accumulator / TICK_MS, dt) ?? null
     // Everything replicated, sampled once at the render tick; each group of presenters draws its part.
-    const sampled = this.store.sampleAll(renderTick)
+    const sampled = this.others.sampleAll(renderTick)
     const entityFrame: Frame = { tick: renderTick, dt, now, localId: this.localId }
     this.machines.run(sampled, entityFrame)
 
@@ -1664,10 +1581,10 @@ export class Game {
 
   /**
    * Where the local player hangs in the ape's hands: where the server has them at the render tick, as
-   * the ape and its hands are drawn, or where it last had them.
+   * the ape and its hands are drawn (this frame's `sampled`), or where it last had them.
    */
-  private inHands(held: NonNullable<Game['gripped']>, renderTick: number): Vec3 {
-    const place = this.localId !== null ? this.store.sample(this.localId, renderTick)?.entity.place : undefined
+  private inHands(held: NonNullable<Game['gripped']>, sampled: ReadonlyMap<number, Sampled>): Vec3 {
+    const place = this.localId !== null ? sampled.get(this.localId)?.entity.place : undefined
     return place ? [place.x, place.y, place.z] : [held.at[0], held.at[1], held.at[2]]
   }
 
@@ -1679,7 +1596,7 @@ export class Game {
     const lifted = this.lifted
     const chairSeat = lifted && seat === null ? this.liftView?.seatOf(lifted.lift, lifted.chair, lifted.seat, this.liftTick(now)) : null
     const alpha = this.accumulator / TICK_MS
-    const position: Vec3 = chairSeat ? [chairSeat[0], chairSeat[1] + LIFT_RIDER_CENTRE, chairSeat[2]] : this.heldBy && seat === null ? this.inFist(this.heldBy) : this.gripped && seat === null ? this.inHands(this.gripped, renderTick) : this.ridden(predictor.renderPosition(alpha, dt), local.ride, renderTick)
+    const position: Vec3 = chairSeat ? [chairSeat[0], chairSeat[1] + LIFT_RIDER_CENTRE, chairSeat[2]] : this.heldBy && seat === null ? this.inFist(this.heldBy) : this.gripped && seat === null ? this.inHands(this.gripped, this.others.sampled) : this.ridden(predictor.renderPosition(alpha, dt), local.ride, this.others.sampled)
     // A swimmer was floated on the waves of the tick they were stepped at, a tick or two from the
     // water's drawn now: carried by how much the water has risen since, they bob with it as drawn.
     const stepped = predictor.renderTick(alpha)
@@ -2023,7 +1940,7 @@ export class Game {
     const def = ride ? vehicleDef(ride.kind) : null
     return {
       status: this.transport.status,
-      rtt: this.rtt.rtt,
+      rtt: this.rtt.rtt ?? null,
       voice: this.voice.status,
       players: this.localId === null ? 1 : this.avatars.drawn.size + riders(cars, this.avatars.drawn, this.localId),
       interpDelayMs: (this.clock.interpDelay * TICK_MS),
@@ -2367,9 +2284,9 @@ export class Game {
    * snapshot left it. This carries that position along to wherever the car is drawn now, so the
    * soldier stays glued to the roof and still moves on it.
    */
-  private ridden(position: Vec3, ride: number, renderTick: number): Vec3 {
+  private ridden(position: Vec3, ride: number, sampled: ReadonlyMap<number, Sampled>): Vec3 {
     const ref = this.refPoses.get(ride)
-    const now = ride === 0 ? null : this.store.sample(ride, renderTick)?.entity
+    const now = ride === 0 ? null : sampled.get(ride)?.entity
     if (!ref || !now?.place || !now.orientation) return position
     const local = new Vector3(position[0] - ref.x, position[1] - ref.y, position[2] - ref.z)
     local.applyQuaternion(new Quaternion(ref.qx, ref.qy, ref.qz, ref.qw).invert())
@@ -2534,7 +2451,6 @@ export class Game {
     this.screenshots.dispose()
     this.hud.dispose()
     this.cancelFrame()
-    void this.headset?.leave()
     clearTimeout(this.reconnectTimer)
     clearInterval(this.pingTimer)
     window.removeEventListener('pagehide', this.onPageHide)

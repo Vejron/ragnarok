@@ -2,47 +2,30 @@ import { Group, Mesh, sphereGeometry, type Geometry, type Material, type Node, M
 import { parseModel } from './models'
 import { MATTE, litMaterial } from './lit'
 import { boxUvs, camoTexture } from './camo'
-import { CAR_SEATS, TANK_MG_SEAT, TANK_TRACK_HALF } from '@/sim/consts'
+import { CAR_SEATS, KIND_TANK, TANK_MG_SEAT, TANK_TRACK_HALF } from '@/sim/consts'
 import { wrapAngle } from '@/net/codec'
 import type { Pintle, Turret } from '@/entities/units'
 import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
+import { camoOf, lookOf, pick, slideBack, slideOf } from './looks'
 
 export const TANK_MODEL_URL = assetUrl('models/tank.glb')
 
 /** Radius of the road wheels in the model (`WHEEL_RADIUS` in build_tank.py): the tracks' speed over them is what rolls them. */
 const WHEEL_RADIUS = 0.38
-const RECOIL_STROKE = 0.5
-const RECOIL_SECONDS = 0.35
-/**
- * WW2 camo schemes handed out by vehicle id, base coat first, so neighbouring tanks are told apart:
- * dark yellow with olive green and red-brown (twice, the second faded), olive green with the same two,
- * and olive drab with black and earth brown.
- */
-const PAINTS = [
-  [0xc2a868, 0x4e5a38, 0x6e3b2a],
-  [0xb3a06e, 0x5d6443, 0x7a4834],
-  [0x55603f, 0xc2a868, 0x6e3b2a],
-  [0x4f5528, 0x2b2b25, 0x6b5a3a],
-] as const
 
-/** What differs between the tanks this model draws: where each seat's head shows and how the tracks turn the wheels. */
+/**
+ * What differs between the tanks this model draws: their kind, whose look (`looks.ts`) gives its camo, its
+ * gun's slide and where each seat's head shows, and how the tracks turn the wheels.
+ */
 export interface TankLayout {
-  /** The driver's head in the hull frame; none where the crew is drawn as soldiers (a boat's wheelhouse). */
-  driverHead: readonly [number, number, number] | null
-  /** The gunner's head in the turret frame; none where the driver fires the gun. */
-  gunnerHead: readonly [number, number, number] | null
+  kind: number
   wheelRadius: number
   trackHalf: number
-  /** Camo schemes handed out by vehicle id, base coat first; the tank's WW2 ones when left out. */
-  paints?: readonly (readonly [number, number, number])[]
-  /** How far the barrel slides back when it fires, metres; the tank gun's when left out. */
-  recoilStroke?: number
 }
 
-/** The driver's head shows in the hatch at the front left of the hull's roof; the gunner's in the loader's hatch on the turret's left. */
-const TANK_LAYOUT: TankLayout = { driverHead: [-0.7, 0.75, -2.25], gunnerHead: [-0.5, 0.62, 0.35], wheelRadius: WHEEL_RADIUS, trackHalf: TANK_TRACK_HALF }
+const TANK_LAYOUT: TankLayout = { kind: KIND_TANK, wheelRadius: WHEEL_RADIUS, trackHalf: TANK_TRACK_HALF }
 
 let asset: Node | null = null
 
@@ -108,8 +91,8 @@ export class TankModel implements VehicleModel {
     if (!source) throw new Error('loadTankModel() must finish before tanks are created')
     const model = source.clone()
     this.root.add(model)
-    const paints = layout.paints ?? PAINTS
-    this.paint = litMaterial({ map: camoTexture(paints[id % paints.length]!), ...MATTE })
+    const look = lookOf(layout.kind)
+    this.paint = litMaterial({ map: camoTexture(pick(camoOf(layout.kind), id)), ...MATTE })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
       const wheel = /^wheel_([LR])_/.exec(node.name)
@@ -128,14 +111,14 @@ export class TankModel implements VehicleModel {
       head.visible = false
       head.castShadow = true
       this.heads.push(head)
-      if (seat === 0 && layout.driverHead) {
-        head.position.set(...layout.driverHead)
+      if (seat === 0 && look.driverHead) {
+        head.position.set(...look.driverHead)
         this.root.add(head)
       } else if (seat === TANK_MG_SEAT) {
         // Drawn as the soldier they are, since they can be shot.
         continue
-      } else if (seat === 1 && this.turret && layout.gunnerHead) {
-        head.position.set(...layout.gunnerHead)
+      } else if (seat === 1 && this.turret && look.gunnerHead) {
+        head.position.set(...look.gunnerHead)
         this.turret.add(head)
       }
     }
@@ -173,8 +156,7 @@ export class TankModel implements VehicleModel {
     if (this.turret) this.turret.rotation.y = turret?.yaw ?? 0
     this.gun.rotation.x = turret?.pitch ?? 0
     // The barrel slides back and eases home over a third of a second.
-    const since = (performance.now() - this.firedAt) / 1000
-    this.gun.position.z = this.gunRest + (since < RECOIL_SECONDS ? (this.layout.recoilStroke ?? RECOIL_STROKE) * (1 - since / RECOIL_SECONDS) ** 2 : 0)
+    this.gun.position.z = this.gunRest + slideBack(slideOf(this.layout.kind), (performance.now() - this.firedAt) / 1000)
     this.heads.forEach((head, seat) => {
       if (!head.parent) return
       const occupant = seats[seat] ?? 0
