@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn the_browser_reads_the_records_and_flags_as_this_writes_them() {
         let browser = include_str!("../../../client/src/vehicleaudio.ts");
-        let numbers = [("VOICE", VOICE), ("HELD", HELD), ("MOST_VOICES", MOST_VOICES), ("MOST_HELD", MOST_HELD)];
+        let numbers = [("MOST_VOICES", MOST_VOICES), ("MOST_HELD", MOST_HELD)];
         for (name, value) in numbers {
             assert!(browser.contains(&format!("const {name} = {value}\n")), "vehicleaudio.ts's {name} is not {value}");
         }

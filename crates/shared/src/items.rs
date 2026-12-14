@@ -259,8 +259,31 @@ pub struct ItemDef {
     pub scope: bool,
     /// Most that fit in one slot.
     pub stack: u8,
+    /// How the soldier holding it stands and aims (both clients' gait).
+    pub stance: Stance,
+    /// Which gun's report its shots are heard with, for an item that fires.
+    pub sound: GunSound,
     /// How it is named in shot and kill events.
     pub weapon: u8,
+}
+
+/// How a soldier holds an item: a long gun at the shoulder, a pistol in both hands, something carried
+/// in one hand, or a launcher over the shoulder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stance {
+    Rifle,
+    Pistol,
+    Hold,
+    Shoulder,
+}
+
+/// The report a gun's shots are heard with (the browser's `gun_<name>` sounds).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GunSound {
+    Rifle,
+    Revolver,
+    Sniper,
+    Shotgun,
 }
 
 const REVOLVER: ItemDef = ItemDef {
@@ -285,6 +308,8 @@ const REVOLVER: ItemDef = ItemDef {
     aim_speed: 0.8,
     scope: false,
     stack: 1,
+    stance: Stance::Pistol,
+    sound: GunSound::Revolver,
     weapon: WEAPON_REVOLVER,
 };
 
@@ -309,6 +334,8 @@ const AK5: ItemDef = ItemDef {
     aim_speed: 0.6,
     scope: false,
     stack: 1,
+    stance: Stance::Rifle,
+    sound: GunSound::Rifle,
     weapon: WEAPON_RIFLE,
 };
 
@@ -334,6 +361,8 @@ const SNIPER: ItemDef = ItemDef {
     aim_speed: 0.4,
     scope: true,
     stack: 1,
+    stance: Stance::Rifle,
+    sound: GunSound::Sniper,
     weapon: WEAPON_SNIPER,
 };
 
@@ -359,6 +388,8 @@ const SHOTGUN: ItemDef = ItemDef {
     aim_speed: 0.7,
     scope: false,
     stack: 1,
+    stance: Stance::Rifle,
+    sound: GunSound::Shotgun,
     weapon: WEAPON_SHOTGUN,
 };
 
@@ -381,6 +412,8 @@ const GRENADE: ItemDef = ItemDef {
     aim_speed: 1.0,
     scope: false,
     stack: 3,
+    stance: Stance::Hold,
+    sound: GunSound::Rifle,
     weapon: WEAPON_GRENADE,
 };
 
@@ -403,6 +436,8 @@ const BANDAGE: ItemDef = ItemDef {
     aim_speed: 1.0,
     scope: false,
     stack: 5,
+    stance: Stance::Hold,
+    sound: GunSound::Rifle,
     weapon: WEAPON_RIFLE,
 };
 
@@ -426,6 +461,8 @@ const GOLDEN_EGG: ItemDef = ItemDef {
     aim_speed: 1.0,
     scope: false,
     stack: 1,
+    stance: Stance::Hold,
+    sound: GunSound::Rifle,
     weapon: WEAPON_RIFLE,
 };
 
@@ -449,6 +486,8 @@ const DRONE: ItemDef = ItemDef {
     aim_speed: 1.0,
     scope: false,
     stack: 1,
+    stance: Stance::Hold,
+    sound: GunSound::Rifle,
     weapon: WEAPON_DRONE,
 };
 
@@ -472,6 +511,8 @@ const LOITER: ItemDef = ItemDef {
     aim_speed: 1.0,
     scope: false,
     stack: 1,
+    stance: Stance::Hold,
+    sound: GunSound::Rifle,
     weapon: WEAPON_LOITER,
 };
 
@@ -495,6 +536,8 @@ const FLARE: ItemDef = ItemDef {
     scope: false,
     // Flares left; the gun goes when the last is fired.
     stack: 3,
+    stance: Stance::Pistol,
+    sound: GunSound::Revolver,
     weapon: WEAPON_FLARE,
 };
 
@@ -518,6 +561,8 @@ const BRICKS: ItemDef = ItemDef {
     aim_speed: 1.0,
     scope: false,
     stack: 1,
+    stance: Stance::Hold,
+    sound: GunSound::Rifle,
     weapon: WEAPON_RIFLE,
 };
 
@@ -546,6 +591,8 @@ const CARL_GUSTAF: ItemDef = ItemDef {
     scope: true,
     // Rounds left; the tube goes when the last is fired.
     stack: 3,
+    stance: Stance::Shoulder,
+    sound: GunSound::Sniper,
     weapon: WEAPON_LAUNCHER,
 };
 
@@ -573,6 +620,8 @@ const AT_RIFLE: ItemDef = ItemDef {
     scope: false,
     stack: 1,
     // Shown and credited as a sniper's shot: a heavy round that lands where it was aimed.
+    stance: Stance::Rifle,
+    sound: GunSound::Sniper,
     weapon: WEAPON_SNIPER,
 };
 
@@ -596,6 +645,8 @@ const fn golf_club(name: &'static str) -> ItemDef {
         aim_speed: 1.0,
         scope: false,
         stack: 1,
+        stance: Stance::Hold,
+        sound: GunSound::Rifle,
         weapon: WEAPON_GOLF,
     }
 }
@@ -778,8 +829,20 @@ mod tests {
                     ItemKind::Club => "club",
                     ItemKind::Disc => "disc",
                 };
+                let stance = match d.stance {
+                    Stance::Rifle => "rifle",
+                    Stance::Pistol => "pistol",
+                    Stance::Hold => "hold",
+                    Stance::Shoulder => "shoulder",
+                };
+                let sound = match d.sound {
+                    GunSound::Rifle => "rifle",
+                    GunSound::Revolver => "revolver",
+                    GunSound::Sniper => "sniper",
+                    GunSound::Shotgun => "shotgun",
+                };
                 format!(
-                    "    {{\"id\": {id}, \"name\": \"{}\", \"kind\": \"{kind}\", \"auto\": {}, \"damage\": {}, \"cooldownTicks\": {}, \"mag\": {}, \"reloadTicks\": {}, \"range\": {}, \"aimSpeed\": {}, \"scope\": {}, \"stack\": {}, \"weapon\": {}, \"projectile\": {}, \"pellets\": {}, \"falloffStart\": {}, \"falloffEnd\": {}, \"falloffMin\": {}, \"spread\": {}, \"bloomPerShot\": {}, \"bloomMax\": {}, \"recoilRise\": {}, \"recoilLeft\": {}, \"recoilJitter\": {}}}",
+                    "    {{\"id\": {id}, \"name\": \"{}\", \"kind\": \"{kind}\", \"stance\": \"{stance}\", \"sound\": \"{sound}\", \"auto\": {}, \"damage\": {}, \"cooldownTicks\": {}, \"mag\": {}, \"reloadTicks\": {}, \"range\": {}, \"aimSpeed\": {}, \"scope\": {}, \"stack\": {}, \"weapon\": {}, \"projectile\": {}, \"pellets\": {}, \"falloffStart\": {}, \"falloffEnd\": {}, \"falloffMin\": {}, \"spread\": {}, \"bloomPerShot\": {}, \"bloomMax\": {}, \"recoilRise\": {}, \"recoilLeft\": {}, \"recoilJitter\": {}}}",
                     d.name, d.auto, d.damage, d.cooldown_ticks, d.mag, d.reload_ticks, d.range, d.aim_speed, d.scope, d.stack, d.weapon, d.projectile, d.pellets, d.falloff.start, d.falloff.end, d.falloff.min, d.spread, d.bloom.per_shot, d.bloom.max, d.recoil.rise, d.recoil.left, d.recoil.jitter
                 )
             })

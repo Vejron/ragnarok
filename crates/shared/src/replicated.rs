@@ -447,8 +447,9 @@ replicated! {
     Turret { yaw: i16 as mrad, pitch: i16 as mrad, shots: u8, range: u16 as dm, heat: u8 as byte, flags: u8 }
 
     set 11 thrust
-    /// What is left of a Sentinel's air, a hen's wings' stamina or a drone's battery, 0..=255 of full,
-    /// and the `THRUST_*` flags: the nozzles firing, a hen's glide or lift, a drone still linked.
+    /// What is left of a Sentinel's air, a hen's wings' stamina or a drone's battery, or how fast a
+    /// helicopter's rotor turns, 0..=255 of full or of its governed speed; and the `THRUST_*` flags: the
+    /// nozzles firing, a hen's glide or lift, a drone still linked, a helicopter's rotor turning too slowly.
     Thrust { air: u8 as byte, flags: u8 }
 
     set 12 titan

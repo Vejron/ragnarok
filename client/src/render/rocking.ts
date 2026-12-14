@@ -1,4 +1,5 @@
 import type { Flinch } from '@/sim/wasm/sim'
+import { POSE } from '@/sim/layout/flinch.generated'
 
 /** Anything with x, y and z: three's Vector3 or the engine's. */
 type V = { x: number; y: number; z: number }
@@ -7,9 +8,6 @@ interface Placed {
   position: V
   quaternion: V & { w: number }
 }
-
-/** How many numbers `Flinch.pose` writes, as `POSE` in `crates/sim-wasm/src/flinch.rs`: `[x, y, z, qx, qy, qz, qw]`. */
-const POSE = 7
 
 /**
  * Vehicles rocking from the rounds that strike them, as drawn (VEHICLES.md#scars-and-the-blow). The server pushes the

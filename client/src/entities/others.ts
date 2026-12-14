@@ -25,6 +25,8 @@ import type { Others } from '@/sim/wasm/sim'
 import type { BulletSpawn, ShotEvent } from '@/net/codec'
 import type { Entity } from './units'
 import { readEntity } from './units.generated'
+import { LEAVING, ROUNDS_HEAD, FLYING, STRUCK } from '@/sim/layout/others.generated'
+export { LEAVING, ROUNDS_HEAD, FLYING, STRUCK } from '@/sim/layout/others.generated'
 
 /** How many numbers lead each entity. As `HEAD` in `crates/client-core/src/entities.rs`. */
 const HEAD = 7
@@ -37,10 +39,6 @@ const BULLET = 10
  * round in the air and one that struck are. As `LEAVING`, `ROUNDS_HEAD`, `FLYING` and `STRUCK` in
  * `crates/sim-wasm/src/others.rs`.
  */
-export const LEAVING = 9
-export const ROUNDS_HEAD = 4
-export const FLYING = 7
-export const STRUCK = 6
 
 /**
  * A frame of the rounds flown (`OthersView.flyRounds`): `v` is `ROUNDS_HEAD` numbers, then `flying`

@@ -1,8 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { kindView } from '@/kinds'
-import type { Motor } from '@/kinds/engines'
+import { soundOf, type Motor } from '@/render/looks'
 import { GROUNDS, GROUND_INDEX, type Ground } from '@/sim/groundsound'
 import { KIND_JEEP } from '@/net/codec'
 import { VEHICLES } from '@/sim/vehicles'
@@ -95,7 +94,7 @@ function heard(audible: Audible, memory: WebAssembly.Memory, kind: number, speed
 }
 
 function run(memory: WebAssembly.Memory, kind: number, script: Script, seconds: number): Float32Array {
-  const { engine } = kindView(kind).sound
+  const { engine } = soundOf(kind)
   if (engine.name === 'none') return new Float32Array()
   const synth = new EngineSynth(engine.synth, engine.redline, RATE, kind)
   const audible = new Audible()
@@ -123,7 +122,7 @@ describe.skipIf(!OUT)('engine renders', () => {
     const dir = OUT!
     mkdirSync(dir, { recursive: true })
     for (const def of VEHICLES) {
-      const { engine } = kindView(def.kind).sound
+      const { engine } = soundOf(def.kind)
       if (engine.name === 'none') continue
       const script = engine.name === 'rotary' ? AIR : engine.name === 'rotor' || engine.name === 'props' ? HOVER : ROAD
       const sound = run(memory, def.kind, script, 14)

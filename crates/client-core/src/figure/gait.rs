@@ -34,10 +34,7 @@ use shared::consts::{
     CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, ONE_ARM_RELOAD, PRONE_RADIUS, RUN_SPEED, SKI_BOOST_TOP, STEP_OUT_S, TICK_RATE, WALK_SPEED,
     ZOMBIE_RISE_TICKS,
 };
-use shared::items::{
-    self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE,
-    ITEM_GOLDEN_EGG, ITEM_GRENADE, ITEM_LOITER, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemKind,
-};
+use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemKind};
 use shared::protocol::{LIMB_ALL, LIMB_ARM_L, LIMB_ARM_R, LIMB_ARMS, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD};
 use std::collections::HashMap;
 use std::f64::consts::{LN_2, PI};
@@ -116,15 +113,14 @@ impl Stance {
     }
 }
 
-/// How `item` is held, as the browser's `PRESENTATION` in `client/src/sim/items.ts` has it.
+/// How `item` is held (`shared::items`); empty hands are free.
 pub fn stance_of(item: u8) -> Stance {
-    match item {
-        ITEM_REVOLVER | ITEM_FLARE => Stance::Pistol,
-        ITEM_AK5 | ITEM_SNIPER | ITEM_SHOTGUN | ITEM_AT_RIFLE => Stance::Rifle,
-        ITEM_CARL_GUSTAF => Stance::Shoulder,
-        ITEM_GRENADE | ITEM_BANDAGE | ITEM_DRONE | ITEM_LOITER | ITEM_GOLDEN_EGG | ITEM_BRICKS | ITEM_DRIVER | ITEM_PUTTER | ITEM_DISC_DRIVER
-        | ITEM_DISC_PUTTER => Stance::Hold,
-        _ => Stance::Free,
+    match shared::items::def(item).map(|def| def.stance) {
+        Some(shared::items::Stance::Rifle) => Stance::Rifle,
+        Some(shared::items::Stance::Pistol) => Stance::Pistol,
+        Some(shared::items::Stance::Hold) => Stance::Hold,
+        Some(shared::items::Stance::Shoulder) => Stance::Shoulder,
+        None => Stance::Free,
     }
 }
 

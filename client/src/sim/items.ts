@@ -1,45 +1,17 @@
 /**
  * The items of `crates/shared/src/items.rs`. The table is built from `tables.generated.json`, which the
- * Rust tests write from the server's (`UPDATE_PARITY=1 cargo test -p shared parity`); only how an item
- * is held and sounds is the client's own, in `PRESENTATION`. The `ITEM_*` ids and the scalar constants
- * below are checked against the Rust source by `consts-parity.spec.ts`.
+ * Rust tests write from the server's (`UPDATE_PARITY=1 cargo test -p shared parity`), and the `ITEM_*`
+ * ids and constants are generated (`items-consts.generated.ts`).
  */
 
 import { AIM_BLOOM_SCALE, AIM_SPREAD_SCALE, BUTTON_ALT, ONE_ARM_SPREAD, TICK_RATE } from './consts'
 import tables from './tables.generated.json'
-
-export const HOTBAR_SLOTS = 5
-
-export const ITEM_NONE = 0
-/** The input's `slot` with nothing in hand: the gun is slung, the hands are free. */
-export const SLOT_NONE = 255
-export const ITEM_REVOLVER = 1
-export const ITEM_AK5 = 2
-export const ITEM_GRENADE = 3
-export const ITEM_BANDAGE = 4
-export const ITEM_SNIPER = 5
-/** Dropped by a rooster; heals to full. */
-export const ITEM_GOLDEN_EGG = 6
-export const ITEM_SHOTGUN = 7
-/** Launched from the hand and flown in its owner's place until it blows up. */
-export const ITEM_DRONE = 8
-/** A loitering drone: launched high above and behind its owner, and flown into a target. */
-export const ITEM_LOITER = 9
-/** Fires a flare that hangs under a parachute, lighting the ground below. */
-export const ITEM_FLARE = 10
-/** Bricks: fire puts a cube where the crosshair is, aim and fire digs one out. Never used up. */
-export const ITEM_BRICKS = 11
-/** A Carl Gustaf over the shoulder: each shot a rocket, gone after the last; aim looks down its sight. */
-export const ITEM_CARL_GUSTAF = 12
-/** An anti-tank rifle: one hard-cored round at a time, through a tank's thin rear, roof and slits. */
-export const ITEM_AT_RIFLE = 13
-/** Golf clubs: hold fire to charge a swing, let go to hit the ball at your feet. Aim held pitches the driver high. */
-export const ITEM_DRIVER = 14
-export const ITEM_PUTTER = 15
-/** Disc golf discs: thrown on the golf swing's meter, and never used up. The driver flies far; the putter short and straight. */
-export const ITEM_DISC_DRIVER = 16
-export const ITEM_DISC_PUTTER = 17
-/** Skis: used, they go on or off when standing about. Worn whatever is in hand. */
+import {
+  HOTBAR_SLOTS, ITEM_NONE, ITEM_REVOLVER, ITEM_AK5, ITEM_GRENADE, ITEM_BANDAGE, ITEM_SNIPER, ITEM_GOLDEN_EGG,
+  ITEM_SHOTGUN, ITEM_DRONE, ITEM_LOITER, ITEM_FLARE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_AT_RIFLE, ITEM_DRIVER,
+  ITEM_PUTTER, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER,
+} from './items-consts.generated'
+export * from './items-consts.generated'
 
 export type ItemKind = 'gun' | 'grenade' | 'heal' | 'drone' | 'flare' | 'build' | 'launcher' | 'club' | 'disc'
 
@@ -85,38 +57,11 @@ export interface ItemDef {
   recoilJitter: number
 }
 
-/** What the client adds to an item: how it is held and what it sounds like. Every item needs one. */
-type Presentation = Pick<ItemDef, 'stance' | 'sound'>
-
-const PRESENTATION: Record<number, Presentation> = {
-  [ITEM_REVOLVER]: { stance: 'pistol', sound: 'revolver' },
-  [ITEM_AK5]: { stance: 'rifle', sound: 'rifle' },
-  [ITEM_SNIPER]: { stance: 'rifle', sound: 'sniper' },
-  [ITEM_SHOTGUN]: { stance: 'rifle', sound: 'shotgun' },
-  [ITEM_GRENADE]: { stance: 'hold', sound: 'rifle' },
-  [ITEM_BANDAGE]: { stance: 'hold', sound: 'rifle' },
-  [ITEM_DRONE]: { stance: 'hold', sound: 'rifle' },
-  [ITEM_LOITER]: { stance: 'hold', sound: 'rifle' },
-  [ITEM_FLARE]: { stance: 'pistol', sound: 'revolver' },
-  [ITEM_GOLDEN_EGG]: { stance: 'hold', sound: 'rifle' },
-  [ITEM_BRICKS]: { stance: 'hold', sound: 'rifle' },
-  [ITEM_CARL_GUSTAF]: { stance: 'shoulder', sound: 'sniper' },
-  [ITEM_AT_RIFLE]: { stance: 'rifle', sound: 'sniper' },
-  [ITEM_DRIVER]: { stance: 'hold', sound: 'rifle' },
-  [ITEM_PUTTER]: { stance: 'hold', sound: 'rifle' },
-  [ITEM_DISC_DRIVER]: { stance: 'hold', sound: 'rifle' },
-  [ITEM_DISC_PUTTER]: { stance: 'hold', sound: 'rifle' },
-}
-
 /** The server's rows, as the generated table has them. */
-type ItemRow = Omit<ItemDef, 'stance' | 'sound'> & { id: number }
+type ItemRow = ItemDef & { id: number }
 
 const DEFS: Record<number, ItemDef> = Object.fromEntries(
-  (tables.items as ItemRow[]).map(({ id, ...row }) => {
-    const presentation = PRESENTATION[id]
-    if (!presentation) throw new Error(`item ${id} (${row.name}) has no PRESENTATION entry in sim/items.ts`)
-    return [id, { ...row, ...presentation }]
-  }),
+  (tables.items as ItemRow[]).map(({ id, ...row }) => [id, row]),
 )
 
 /** What a soldier carries, a slot each, unless their player chose otherwise. */
@@ -163,32 +108,15 @@ export const effectiveSpread = (def: ItemDef, aimHeld: boolean, oneArm: boolean,
 }
 
 export const BANDAGE_TICKS = 2 * TICK_RATE
-/** Grenades. Mirrors the grenade block of items.rs. */
-export const GRENADE_BLAST_RADIUS = 5.0
 export const GRENADE_FUSE_TICKS = 3 * TICK_RATE
-/** Throwing. Mirrors `GRENADE_*` in items.rs. */
-export const GRENADE_SPEED = 16.0
-/** A throw is aimed this far above the look direction, radians, and starts this far in front of the eye. */
-export const GRENADE_LOFT = 0.15
-export const GRENADE_MUZZLE = 0.6
-export const GRENADE_RADIUS = 0.1
-/** How much of its speed a grenade keeps when it bounces. */
-export const GRENADE_BOUNCE = 0.4
 /** FPV drones: how long one flies, how far from its pilot, and what its charge does. Mirrors `DRONE_*` in items.rs. */
 export const DRONE_ENERGY_TICKS = 25 * TICK_RATE
-export const DRONE_RANGE = 250.0
-export const DRONE_BLAST_RADIUS = 4.0
 /** Loitering drones, the same. Mirrors `LOITER_*` in items.rs. */
 export const LOITER_ENERGY_TICKS = 60 * TICK_RATE
-export const LOITER_RANGE = 600.0
-export const LOITER_BLAST_RADIUS = 12.0
 /** Flares: how long one burns and how fast it sinks under its parachute. Mirrors `FLARE_*` in items.rs. */
 export const FLARE_BURN_TICKS = 20 * TICK_RATE
-export const FLARE_SINK = 2.5
 /** The most pitch the server will accept, radians. */
 export const MAX_AIM_PITCH = 1.5
-/** A player in this many metres of an item can take it with use. */
-export const PICKUP_RADIUS = 2.0
 
 /** One hotbar slot as the server reports it. */
 export interface ItemSlot {

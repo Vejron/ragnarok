@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GENERATED, generateConsts, rustSource } from '../../scripts/gen-consts'
+import { GROUPS, generateConsts, outPath } from '../../scripts/gen-consts'
 
-// consts.rs is generated into the client, so only the other shared files can drift. Every numeric
-// `pub const` in `crates/shared/src/*.rs` that the client also exports under the same
-// name must have the same value. The Rust side is read from source, so a new constant on either side
+// The groups in `scripts/gen-consts.ts` are generated into the client, so only what is still written by
+// hand can drift. Every numeric `pub const` in `crates/shared/src/*.rs` that the client also exports under
+// the same name must have the same value. The Rust side is read from source, so a new constant on either side
 // is covered without listing it anywhere. A constant only one side has is not checked, and neither
 // is one whose value is not a plain number, array or arithmetic of those.
 const SHARED = resolve(process.cwd(), '../crates/shared/src')
@@ -65,7 +65,7 @@ const readRustConsts = (): Map<string, Value> => {
   return found
 }
 
-const mirrors = import.meta.glob(['../sim/*.ts', '../net/codec.ts'], { eager: true }) as Record<string, Record<string, unknown>>
+const mirrors = import.meta.glob(['../sim/*.ts', '!../sim/*.generated.ts', '../net/codec.ts'], { eager: true }) as Record<string, Record<string, unknown>>
 
 const typescriptConsts = (): Map<string, Value> => {
   const found = new Map<string, Value>()
@@ -82,9 +82,9 @@ const typescriptConsts = (): Map<string, Value> => {
 const close = (a: number, b: number) => Math.abs(a - b) <= 1e-5 * Math.max(1, Math.abs(a), Math.abs(b))
 
 describe('shared constants match the server', () => {
-  it('has an up to date consts.generated.ts', () => {
-    // consts.rs is the source; run `npm run gen:consts` if this fails.
-    expect(readFileSync(GENERATED, 'utf8')).toBe(generateConsts(rustSource()))
+  it.each(GROUPS.map((group) => [group.out, group] as const))('has an up to date %s', (_, group) => {
+    // The Rust is the source; run `npm run gen:consts` if this fails.
+    expect(readFileSync(outPath(group), 'utf8')).toBe(generateConsts(group))
   })
 
   const rust = readRustConsts()

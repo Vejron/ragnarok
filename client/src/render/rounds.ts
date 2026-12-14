@@ -2,6 +2,8 @@ import { PROJECTILE_BULLET, WEAPON_BLASTER, WEAPON_MG } from '@/net/codec'
 import type { ClientSim, Mounted } from '@/sim/wasm/sim'
 import type { Rockets } from './rockets'
 import type { ProjectileTrails } from './trails'
+import { ROUND } from '@/sim/layout/mounted.generated'
+export { ROUND } from '@/sim/layout/mounted.generated'
 
 /** Anything with x, y and z: three's Vector3 or the engine's. */
 type V = { x: number; y: number; z: number }
@@ -11,7 +13,6 @@ type V = { x: number; y: number; z: number }
  * `[id, flags, x, y, z, vx, vy, vz, flown]`, where it is (or stopped), metres, how fast it goes there, m/s,
  * and how far it has flown, metres.
  */
-export const ROUND = 9
 /** A round's flags there: an Ion's bolt (`BOLT`), stopped in this frame (`ENDED`), sparking where it stopped (`SPARKS`). */
 const FLAG_BOLT = 1
 const FLAG_ENDED = 2

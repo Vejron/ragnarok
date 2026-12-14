@@ -23,17 +23,17 @@ A browser multiplayer game, with a native Quest 3 client that plays in the same 
 
 ## Generated files: the edit loop
 
-Never edit a `*.generated.*` file by hand.
+Never edit a `*.generated.*` file by hand. `cd client && npm run regen` rewrites every one of them that is made from the source alone (all the rows below but the models and the vehicle sheet), in order; the rows say what each step does.
 
 | You changed | Run | It writes |
 |---|---|---|
-| A `pub const` in `crates/shared/src/consts.rs` or `vehicles/*.rs` | `cd client && npm run gen:consts` | `client/src/sim/consts.generated.ts` |
+| A `pub const` in `crates/shared/src` (the files `scripts/gen-consts.ts` lists), or a buffer layout in `crates/sim-wasm` | `cd client && npm run gen:consts` | `client/src/sim/consts.generated.ts`, `client/src/sim/*-consts.generated.ts`, `client/src/net/protocol-consts.generated.ts` and `client/src/sim/layout/` |
 | A `VehicleDef`, item or other table | `UPDATE_PARITY=1 cargo test -p shared` | `client/src/sim/tables.generated.json` |
 | A message in `protocol.rs` or a component in `replicated.rs` | `UPDATE_PARITY=1 cargo test -p shared` | `client/src/net/*.generated.ts`, `client/src/entities/units.generated.ts` and the `__tests__/*.fixture.json` files |
-| Anything in `crates/looks`, or the ground cover's colours in `worldmesh/src/ground/paint.rs` | `UPDATE_PARITY=1 cargo test -p looks` | `client/src/render/looks.generated.json` |
+| Anything in `crates/looks` (a kind's engine sound is in `looks/src/engines.rs`), or the ground cover's colours in `worldmesh/src/ground/paint.rs` | `UPDATE_PARITY=1 cargo test -p looks` | `client/src/render/looks.generated.json` |
 | A model (`tools/vehicles/build_*.py`, `tools/character/`) | `/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/vehicles/build_<name>.py` | `client/public/models/<kind>.glb` |
 | The day and night (`render/daynight.ts`, a palette in `look.ts`, the engine's atmosphere) or the clouds (`engine/src/passes/sky.ts`) | `cd client && UPDATE_QUEST_SKY=1 npx vitest run src/__tests__/quest-sky.spec.ts` | The Quest's baked day and its cloud checks in `crates/vkengine/src/` |
-| A kind's engine or sound (`client/src/kinds/`, `kinds/engines.ts`), or `sound/enginesynth.ts` or `gritsynth.ts` | `cd client && UPDATE_QUEST_ENGINES=1 npx vitest run src/__tests__/quest-engines.spec.ts` | `crates/client-core/src/audible/engines.generated.rs` and `crates/quest/src/engines.checks.generated.json` |
+| The browser's synths (`sound/enginesynth.ts`, `gritsynth.ts`) | `cd client && UPDATE_QUEST_ENGINES=1 npx vitest run src/__tests__/quest-engines.spec.ts` | `crates/quest/src/engines.checks.generated.json` |
 | The browser's ground sampling (`client/src/sim/terrain.ts`) | `cd client && UPDATE_QUEST_GROUND=1 npx vitest run src/__tests__/quest-ground.spec.ts` | `crates/client-core/src/ground.checks.generated.json` |
 | The Quest's HUD font (`tools/hud/`) or the item icons (`client/src/hotbarIcons.ts`) | `cargo run -p vkengine --example atlas` | `crates/vkengine/src/hud/atlas.generated.png` and `glyphs.generated.bin` |
 | A vehicle's numbers, weapons, armour or model | `VEHICLE_SHEET=1 cargo test -p server -- writes_the_vehicle_sheet`, then `node tools/vehicles/build_overview.mjs` (after a model change, `Blender -b -P tools/vehicles/render_overview.py -- --only <slug>` between them) | `docs/vehicles/vehicles.json` and `client/public/vehicles/` |
@@ -42,7 +42,6 @@ Never edit a `*.generated.*` file by hand.
 - **A new field also needs hand edits** that `UPDATE_PARITY=1` does not make: the struct literals in `crates/shared/src/protocol/tests.rs` and `replicated/tests.rs`, and the expected message in `client/src/__tests__/codec.spec.ts`, or for a snapshot or component what `others.spec.ts` and `crates/client-core/src/entities/tests.rs` expect. `npm run type-check` names the spec literals it breaks.
 - **A new server message also needs a line in `crates/client-core/src/messages.rs`** (`decode_server` and `handles`). Its test names any `S_*` tag it misses.
 - **A quantised field arrives decoded.** The client reads a `u8 as byte` field as 0..1 and an `i16 as mrad` field as radians.
-- **Flag and kind constants are mirrored by hand** in `client/src/net/codec.ts`; `consts-parity.spec.ts` checks them.
 - **`gen-consts` parses the Rust as text.** Write constant arrays as literals (`[0.0, 1.79, 1.65]`), not expressions.
 - **Rebuild the WASM before `npx vitest run`.** The browser runs `crates/sim` and `crates/client-core` as WASM. `npm test` and `npm run type-check` rebuild it first, `npx vitest run` does not, so run `npm run build:wasm` after changing any Rust the browser runs.
 

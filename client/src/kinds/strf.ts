@@ -3,10 +3,9 @@
 import { KIND_STRF } from '@/net/codec'
 import { STRF_DISTANCE } from '@/render/scene'
 import { loadStrfModel, StrfModel } from '@/render/strf'
-import { STRF_BARREL_MAX, STRF_BARREL_MIN, STRF_CANNON_COOLDOWN_TICKS, STRF_HALF_EXTENTS, STRF_MAX_SPEED, STRF_TRACK_HALF } from '@/sim/consts'
+import { STRF_BARREL_MAX, STRF_BARREL_MIN, STRF_CANNON_COOLDOWN_TICKS, STRF_HALF_EXTENTS, STRF_TRACK_HALF } from '@/sim/consts'
 import { STRF_TRACKS } from '@/sim/slip'
 import type { SeatView } from '@/seats'
-import { DIESEL_V8 } from './engines'
 import { DRIVE, type VehicleKind } from './kind'
 
 /** A troop in the back: sealed in, sees out from behind the hull, and gets out by the ramp. */
@@ -28,10 +27,6 @@ export const STRF: VehicleKind = {
     ],
   },
   // A diesel higher and busier than the tank's.
-  sound: {
-    chop: { type: 'bandpass', hz: 720 },
-    engine: { name: 'gears', synth: DIESEL_V8, idle: 600, redline: 2300, spin: 1.6, shifts: [0, 0.22, 0.45, 0.7], top: STRF_MAX_SPEED, level: 0.5, tracks: true },
-  },
   fx: {
     wheels: STRF_TRACKS,
     drivenFrom: 0,

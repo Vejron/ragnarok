@@ -1,12 +1,12 @@
 import { audioBus, audioContext } from './audio'
 import { SampleBank } from './sfx'
-import { kindView } from '@/kinds'
-import type { KindSound } from '@/kinds/kind'
 import type { Footing } from '@/sim/groundsound'
 import type { Audible } from '@/sim/wasm/sim'
 import type { EngineOptions } from '@/sound/engine.worklet'
 import { workletReady } from '@/sound/worklet'
-import { RECIPES, type Recipe, type RecipeName } from '@/render/looks'
+import { RECIPES, soundOf, type KindSound, type Recipe, type RecipeName } from '@/render/looks'
+import { VOICE, HELD } from '@/sim/layout/audible.generated'
+export { VOICE, HELD } from '@/sim/layout/audible.generated'
 
 /**
  * Vehicle sound: each engine made firing by firing on the audio thread (`sound/enginesynth.ts`), the
@@ -83,9 +83,6 @@ const FADE = 0.25
 /** What is left of a plane's engine with the blip switch in (`audible::CUT_LEVEL`). */
 const CUT_LEVEL = 0.05
 
-/** How many numbers a voice record holds, and a held one (`VOICE` and `HELD` in `crates/sim-wasm/src/audible.rs`). */
-export const VOICE = 26
-export const HELD = 8
 /** The most records of each one `hear` writes (`MOST_VOICES` and `MOST_HELD` there). */
 const MOST_VOICES = 12
 const MOST_HELD = 14
@@ -777,7 +774,7 @@ export class VehicleSounds {
       }
       if (!voice) {
         const own = (flags & HEARD.OWN) !== 0
-        voice = new Voice(ctx, kindView(r[o + 1]!).sound, own ? dry : master, id, own)
+        voice = new Voice(ctx, soundOf(r[o + 1]!), own ? dry : master, id, own)
         this.voices.set(id, voice)
       }
       voice.apply(r, o)

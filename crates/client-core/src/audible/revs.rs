@@ -1,5 +1,4 @@
-//! What a vehicle sounds like, as numbers, for both clients: each kind's engine, from the table the
-//! browser's `kinds/` write (`engines.generated.rs`, by `client/src/__tests__/quest-engines.spec.ts`),
+//! What a vehicle sounds like, as numbers, for both clients: each kind's engine (`looks::engines`),
 //! the revs it turns at (`Revs`), and how loud and how high each other layer of its sound is
 //! (`mix_of`).
 
@@ -7,85 +6,6 @@ use serde::Deserialize;
 
 /// What is under the wheels, as it is heard (`looks::ground`).
 pub use looks::ground::Ground;
-
-/// How an engine's revs follow the throttle and the wheels (`Motor.name` in the browser's `kinds/`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Drive {
-    /// Pistons through an automatic gearbox.
-    Gears,
-    /// A belt drive (a snowmobile).
-    Cvt,
-    /// A motor on one gear, its revs in step with the wheels.
-    Electric,
-    /// A boat's engine: the throttle sets its revs.
-    Marine,
-    /// A plane's engine and propeller.
-    Rotary,
-    /// A helicopter's governed turbine.
-    Rotor,
-    /// A drone's four motors.
-    Props,
-    /// Flat out all the time.
-    Flat,
-    /// An Ion's ion engines.
-    Ion,
-}
-
-/// How an engine is built, for the sound it makes (`SynthSpec` in the browser, each kind's in
-/// `kinds/engines.ts`); the Quest's `synth::EngineSynth` makes it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SynthSpec {
-    /// Cylinders that fire, 0 for an engine with no pistons (a turbine, a motor, a rocket).
-    pub cylinders: f64,
-    /// A four-stroke fires each cylinder every other turn of the crank; a two-stroke every turn.
-    pub stroke: u8,
-    /// Where in its cycle each cylinder fires, as fractions 0..1 of the cycle; evenly spaced when
-    /// left out.
-    pub firing: Option<&'static [f64]>,
-    /// How unevenly the cylinders burn, 0..1, and how much each firing differs from the last.
-    pub imbalance: f64,
-    pub jitter: f64,
-    /// How long a firing's pulse rings in the pipe, milliseconds.
-    pub pulse: f64,
-    /// A diesel's hard knock on top of each firing, 0..1.
-    pub knock: f64,
-    /// The exhaust pipe's length, metres, and how strongly it rings, 0..0.95.
-    pub pipe: f64,
-    pub resonance: f64,
-    /// Cutoff of the exhaust's muffling at idle, Hz.
-    pub body: f64,
-    /// The roar of air drawn in, the valve train's ticking, and pops off the throttle, 0..1.
-    pub intake: f64,
-    pub mech: f64,
-    pub crackle: f64,
-    /// A whine at `whine_ratio` times the crank's turns a second, 0..1.
-    pub whine: f64,
-    pub whine_ratio: f64,
-    /// Broadband roar, 0..1, low-passed at `roar_hz` at full power.
-    pub roar: f64,
-    pub roar_hz: f64,
-    /// Overall loudness before the voice's own level.
-    pub gain: f64,
-    /// A howl over everything else: an Ion's scream.
-    pub howl: Option<Howl>,
-}
-
-/// Two sawtooth voices a little apart in pitch, with a breath of noise, sung through two resonant
-/// formants, their pitch wavering and following the revs (`Howl` in the browser).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Howl {
-    pub level: f64,
-    /// Its pitch, as times the crank's turns a second, and the second voice's above the first.
-    pub ratio: f64,
-    pub detune: f64,
-    /// The two formants' middles at the redline, Hz, and how sharply they ring.
-    pub formants: [f64; 2],
-    pub q: f64,
-    pub breath: f64,
-    /// How fast its pitch wavers, Hz, and how far, as a share of its pitch.
-    pub waver: f64,
-    pub depth: f64,
-}
 
 /// The crunch under a wheel, a track or a hull (`Grit` in the browser): grains a second, how loud,
 /// where their tone sits, Hz, how sharp it is and how long each lasts, milliseconds.
@@ -103,55 +23,14 @@ impl Grit {
     pub const SILENT: Grit = Grit { rate: 0.0, level: 0.0, hz: 1000.0, ring: 0.6, length: 4.0 };
 }
 
-/// An engine: how its revs move and how it sounds (`Motor`).
-#[derive(Clone, Copy, Debug)]
-pub struct Motor {
-    pub name: Drive,
-    pub synth: SynthSpec,
-    /// Revs at idle and at the redline, rpm.
-    pub idle: f64,
-    pub redline: f64,
-    /// Seconds it takes to rev from idle to the redline out of gear.
-    pub spin: f64,
-    /// Where each gear starts as a share of `top`.
-    pub shifts: &'static [f64],
-    /// Top speed, m/s, and the engine's loudness, 0..1.
-    pub top: f64,
-    pub level: f64,
-    /// It runs on tracks, which clatter.
-    pub tracks: bool,
-}
-
-/// The filter on the noise a kind's blades or tracks chop (`KindSound.chop`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Chop {
-    /// `lowpass` or `bandpass`.
-    pub kind: ChopFilter,
-    /// Its cut-off or middle, Hz.
-    pub hz: f64,
-}
-
-/// The kind of filter a chop goes through.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChopFilter {
-    Lowpass,
-    Bandpass,
-}
-
-/// How a kind is heard: its chop and its engine, if it has one.
-#[derive(Clone, Copy, Debug)]
-pub struct KindSound {
-    pub kind: u8,
-    pub chop: Chop,
-    pub engine: Option<Motor>,
-}
+pub use looks::engines::{Chop, ChopFilter, Drive, Howl, KindSound, Motor, SynthSpec};
 
 /// Where each kind's row is in the table, or `u8::MAX` for a kind with none.
 const ROWS: [u8; 256] = {
     let mut rows = [u8::MAX; 256];
     let mut n = 0;
-    while n < super::table::KINDS.len() {
-        rows[super::table::KINDS[n].kind as usize] = n as u8;
+    while n < looks::engines::KINDS.len() {
+        rows[looks::engines::KINDS[n].kind as usize] = n as u8;
         n += 1;
     }
     rows
@@ -163,7 +42,7 @@ pub fn sound_of(kind: u8) -> &'static KindSound {
         u8::MAX => ROWS[usize::from(shared::consts::KIND_JEEP)],
         row => row,
     };
-    &super::table::KINDS[usize::from(row)]
+    &looks::engines::KINDS[usize::from(row)]
 }
 
 /// `kind`'s engine, if it has one.
@@ -263,7 +142,7 @@ impl Revs {
         if self.rpm < idle * 0.5 && motor.name != Drive::Electric {
             self.rpm = idle;
         }
-        let frac = clamp(input.speed.abs() / motor.top);
+        let frac = clamp(input.speed.abs() / f64::from(motor.top));
         let mut gas = gas_of(input.throttle, input.speed);
         let climbing = if input.grounded { (input.climb / 6.0).clamp(0.0, 0.3) } else { 0.0 };
         let mut target;
@@ -313,7 +192,7 @@ impl Revs {
             }
             Drive::Rotary => {
                 gas = clamp(0.55 + 0.45 * input.throttle);
-                let air = clamp(input.speed.abs() / motor.top);
+                let air = clamp(input.speed.abs() / f64::from(motor.top));
                 target = idle + range * (0.2 + 0.5 * gas + 0.3 * air);
                 load = if input.cut { 0.0 } else { clamp(gas + input.climb / 20.0) };
                 if input.cut {
@@ -335,7 +214,7 @@ impl Revs {
             }
             Drive::Ion => {
                 let set = clamp(input.throttle);
-                target = idle + range * (0.25 * set + 0.75 * clamp(input.speed.abs() / motor.top)) + range * 0.15 * clamp(input.climb.abs() / 10.0);
+                target = idle + range * (0.25 * set + 0.75 * clamp(input.speed.abs() / f64::from(motor.top))) + range * 0.15 * clamp(input.climb.abs() / 10.0);
                 load = clamp(0.35 + 0.65 * set + input.climb.abs() / 15.0 + input.accel.abs() / 30.0);
             }
         }
@@ -494,7 +373,7 @@ pub fn mix_of(input: &SoundInput, engine: Option<&Motor>, revs: RevState) -> Sou
         }
     }
     if matches!(engine.name, Drive::Rotary | Drive::Ion) && !input.grounded {
-        mix.ground = 0.6 * clamp(moving / engine.top).powf(1.5);
+        mix.ground = 0.6 * clamp(moving / f64::from(engine.top)).powf(1.5);
         mix.ground_hz = 250.0 + 30.0 * moving;
         mix.grit = Grit::SILENT;
     }
@@ -534,3 +413,4 @@ pub fn mix_of(input: &SoundInput, engine: Option<&Motor>, revs: RevState) -> Sou
     }
     mix
 }
+

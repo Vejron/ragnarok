@@ -1,5 +1,20 @@
 import type { ClientSim, People as WasmPeople, Tell } from '@/sim/wasm/sim'
 import type { GunHandling } from '@/vehicleaudio'
+import {
+  SEEN, SEEN_SEATED, SEEN_AT, SEEN_YAW, SEEN_VX, SEEN_VZ, SEEN_VY, SEEN_GROUNDED, SEEN_PITCH, SEEN_CROUCHING,
+  SEEN_SLIDING, SEEN_PRONE, SEEN_CHUTE, SEEN_SKIP, SEEN_HEAD, SEEN_ROTATION, SEEN_SEAT_YAW, SEEN_SEAT_PITCH,
+  SEEN_STANDING, SEEN_SEAT_SKIP, SEEN_DOOR, SEEN_DOOR_STEP, SEEN_DOOR_SIDE, SEEN_DOOR_SPOT, SEEN_DT, NEWS_OFFSET,
+  NEWS_ORIENTATION, NEWS_RAISED, NEWS_READY, NEWS_SHOWN, NEWS_PACK_Y, NEWS_PARCEL_Z, NEWS_ARMS_ONLY, NEWS_HERRING,
+  NEWS_SKI_RISE, NEWS_CROUCH, NEWS_PHASE, NEWS_POLES, NEWS_RELOAD, NEWS_RISING, NEWS_DT, NEWS_OPS, NEWS_STEPS,
+  NEWS_HANDLINGS, NEWS_LOWERED, NEWS_STEP, NEWS_HANDLING, NEWS_HELD, NEWS_BONES, NEWS_DOLL_AT, NEWS_DOLL_TURN,
+  NEWS_DOLL_PELVIS, NEWS_LEN, APE as APE_KEY, MOST_OPS as BONE_OPS,
+} from '@/sim/layout/people.generated'
+export {
+  NEWS_OFFSET, NEWS_ORIENTATION, NEWS_RAISED, NEWS_READY, NEWS_SHOWN, NEWS_PACK_Y, NEWS_PARCEL_Z, NEWS_ARMS_ONLY,
+  NEWS_HERRING, NEWS_SKI_RISE, NEWS_CROUCH, NEWS_PHASE, NEWS_POLES, NEWS_RELOAD, NEWS_RISING, NEWS_DT, NEWS_OPS,
+  NEWS_STEPS, NEWS_HANDLINGS, NEWS_LOWERED, NEWS_STEP, NEWS_HANDLING, NEWS_HELD, NEWS_BONES, NEWS_DOLL_AT,
+  NEWS_DOLL_TURN, NEWS_DOLL_PELVIS, APE as APE_KEY,
+} from '@/sim/layout/people.generated'
 
 /** How many numbers an op laid on the bones is, as `client_core::figure::far` has them: what it is and four numbers of its own. */
 export const OP = 5
@@ -10,81 +25,11 @@ export const LOCAL = 10
 /** The ops the bones keep (`far::SCALE` and `far::PLACE`): a scale and a place, laid on again once `pull` lets go of them. */
 export const OP_SCALE = 3
 export const OP_PLACE = 4
-/**
- * What is seen of a soldier, written before each `update` and `seat` (`people.rs`'s `SEEN`), and where
- * each number of what comes back of it is (`people.rs`'s `news`), which a Rust test reads here.
- */
-const SEEN = 20
-/** 0 on foot, 1 in a seat. */
-const SEEN_SEATED = 0
-/** On foot: the capsule's centre x, y, z; yaw; vx, vz, vy; grounded; pitch; crouching, sliding, prone, the chute open, a frame skipped and a ragdoll's. */
-const SEEN_AT = 1
-const SEEN_YAW = 4
-const SEEN_VX = 5
-const SEEN_VZ = 6
-const SEEN_VY = 7
-const SEEN_GROUNDED = 8
-const SEEN_PITCH = 9
-const SEEN_CROUCHING = 10
-const SEEN_SLIDING = 11
-const SEEN_PRONE = 12
-const SEEN_CHUTE = 13
-const SEEN_SKIP = 14
-/** In a seat: the head x, y, z; the vehicle's turn x, y, z, w; yaw and pitch; standing; a frame skipped; a door, its step, side and spot x, y, z. */
-const SEEN_HEAD = 1
-const SEEN_ROTATION = 4
-const SEEN_SEAT_YAW = 8
-const SEEN_SEAT_PITCH = 9
-const SEEN_STANDING = 10
-const SEEN_SEAT_SKIP = 11
-const SEEN_DOOR = 12
-const SEEN_DOOR_STEP = 13
-const SEEN_DOOR_SIDE = 14
-const SEEN_DOOR_SPOT = 15
-const SEEN_DT = 19
-export const NEWS_OFFSET = 0
-export const NEWS_ORIENTATION = 3
-export const NEWS_RAISED = 7
-export const NEWS_READY = 8
-/** The item in hand, the magazine in the gun, a loose one, a club, a disc, the skis, the poles, a pack and a parcel shown, 1 or 0 each. */
-export const NEWS_SHOWN = 9
-export const NEWS_PACK_Y = 18
-export const NEWS_PARCEL_Z = 19
-export const NEWS_ARMS_ONLY = 20
-export const NEWS_HERRING = 21
-export const NEWS_SKI_RISE = 22
-export const NEWS_CROUCH = 23
-export const NEWS_PHASE = 24
-/** How much the double poling, striding and climbing clips count, three numbers. */
-export const NEWS_POLES = 25
-export const NEWS_RELOAD = 28
-export const NEWS_RISING = 29
-export const NEWS_DT = 30
-export const NEWS_OPS = 31
-export const NEWS_STEPS = 32
-export const NEWS_HANDLINGS = 33
-/** How far the feet lowered the model this frame, metres (0 or less), laid on in the WASM near the camera: added to its y after `NEWS_OFFSET`. */
-export const NEWS_LOWERED = 34
-export const NEWS_STEP = 35
-export const NEWS_HANDLING = 43
-/** What a ragdoll does with it as it is posed: 0 nothing, 2 one moves it, 3 it lies dead as one left it (`DOLL_*`). */
-export const NEWS_HELD = 51
-/** 1 if the pose was made for its own bones (`boneLocals`), 0 if into the far crowd's skin. */
-export const NEWS_BONES = 52
-/** Of a body a ragdoll moves (`doll`): where its model stands x, y, z, how it is turned x, y, z, w, and where its pelvis is x, y, z. */
-export const NEWS_DOLL_AT = 53
-export const NEWS_DOLL_TURN = 56
-export const NEWS_DOLL_PELVIS = 60
-const NEWS_LEN = 63
 /** What a ragdoll does with a soldier or an ape (`People.doll`): nothing, one made this frame moves it, one moves it, it lies dead as one left it. */
 export const DOLL_NONE = 0
 export const DOLL_MADE = 1
 export const DOLL_MOVING = 2
 export const DOLL_LYING = 3
-/** Added to an ape's key for its ragdoll, so it is never a soldier's (`people.rs`'s `APE`). */
-export const APE_KEY = 1073741824
-/** The most ops written for a soldier's bones a frame. */
-const BONE_OPS = 96
 /** The gun's sounds by their codes in the news (`Handling`'s order). */
 export const HANDLINGS: readonly GunHandling[] = ['mag_out', 'mag_in', 'rack', 'release', 'shell', 'pump', 'cylinder_out', 'cylinder_in']
 

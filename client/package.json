@@ -17,6 +17,7 @@
     "type-check-only": "vue-tsc --build",
     "lint": "oxlint src",
     "gen:consts": "node scripts/gen-consts.ts",
+    "regen": "node scripts/regen.ts",
     "build:wasm": "node scripts/build-wasm.ts"
   },
   "dependencies": {

@@ -1,65 +1,23 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { KINDS, kindView } from '@/kinds'
-import type { Motor } from '@/kinds/engines'
-import { EngineSynth, type SynthSpec } from '@/sound/enginesynth'
+import { soundOf, type Motor } from '@/render/looks'
+import { EngineSynth } from '@/sound/enginesynth'
 import { GritSynth, type Grit } from '@/sound/gritsynth'
 import { KIND_HELI, KIND_ION, KIND_JEEP, KIND_SNOWMOBILE, KIND_STRV122 } from '@/net/codec'
 
-// Both clients hear each kind's engine from one table (`client_core::audible`), written here as Rust from
-// `kinds/`, where the engines are authored; the Quest makes the sound in Rust (`crates/quest/src/synth.rs`),
-// held to the browser's by what the browser's synths give for the same inputs, written beside it.
-// This spec fails when a file no longer says what the browser does;
+// Both clients hear each kind's engine from one table (`looks::engines`); the Quest makes the sound in Rust
+// (`crates/quest/src/synth.rs`), held to the browser's by what the browser's synths give for the same
+// inputs, written here. This spec fails when the file no longer says what the browser does;
 // `UPDATE_QUEST_ENGINES=1 npx vitest run src/__tests__/quest-engines.spec.ts` writes them again.
 
-/** The table both clients read, and the browser's own results the Quest's synths are held to. */
-const TABLE = resolve(process.cwd(), '../crates/client-core/src/audible/engines.generated.rs')
+/** The browser's own results the Quest's synths are held to. */
 const CHECKS = resolve(process.cwd(), '../crates/quest/src/engines.checks.generated.json')
 const RATE = 48_000
 
 const round = (value: number) => Math.round(value * 1e6) / 1e6 || 0
 
-/** A number as a Rust `f64` literal. */
-const f64 = (value: number) => (Number.isInteger(value) ? value.toFixed(1) : String(value))
-
-/** An engine's synth as a Rust `SynthSpec`. */
-function synthSpec(spec: SynthSpec) {
-  const { howl } = spec
-  return (
-    `SynthSpec { cylinders: ${f64(spec.cylinders)}, stroke: ${spec.stroke}, firing: ${spec.firing ? `Some(&[${spec.firing.map(f64).join(', ')}])` : 'None'}, ` +
-    `imbalance: ${f64(spec.imbalance)}, jitter: ${f64(spec.jitter)}, pulse: ${f64(spec.pulse)}, knock: ${f64(spec.knock)}, pipe: ${f64(spec.pipe)}, ` +
-    `resonance: ${f64(spec.resonance)}, body: ${f64(spec.body)}, intake: ${f64(spec.intake)}, mech: ${f64(spec.mech)}, crackle: ${f64(spec.crackle)}, ` +
-    `whine: ${f64(spec.whine)}, whine_ratio: ${f64(spec.whineRatio)}, roar: ${f64(spec.roar)}, roar_hz: ${f64(spec.roarHz)}, gain: ${f64(spec.gain)}, howl: ` +
-    (howl
-      ? `Some(Howl { level: ${f64(howl.level)}, ratio: ${f64(howl.ratio)}, detune: ${f64(howl.detune)}, formants: [${howl.formants.map(f64).join(', ')}], q: ${f64(howl.q)}, breath: ${f64(howl.breath)}, waver: ${f64(howl.waver)}, depth: ${f64(howl.depth)} })`
-      : 'None') +
-    ' }'
-  )
-}
-
-/** Every vehicle kind's sound, as the Rust table: the filter its chop goes through and its engine, `None` for none. */
-function kinds() {
-  const rows = KINDS.map(({ kind, sound }) => {
-    const { engine } = sound
-    const chop = `Chop { kind: ChopFilter::${sound.chop.type === 'bandpass' ? 'Bandpass' : 'Lowpass'}, hz: ${f64(sound.chop.hz)} }`
-    const motor =
-      engine.name === 'none'
-        ? 'None'
-        : `Some(Motor { name: Drive::${engine.name[0]!.toUpperCase()}${engine.name.slice(1)}, synth: ${synthSpec(engine.synth)}, idle: ${f64(engine.idle)}, redline: ${f64(engine.redline)}, ` +
-          `spin: ${f64(engine.spin)}, shifts: &[${engine.shifts.map(f64).join(', ')}], top: ${f64(engine.top)}, level: ${f64(engine.level)}, tracks: ${engine.tracks === true} })`
-    return `    KindSound { kind: ${kind}, chop: ${chop}, engine: ${motor} },`
-  })
-  return (
-    '// Written by `client/src/__tests__/quest-engines.spec.ts` from the browser\'s `kinds/`: do not edit.\n' +
-    '// `UPDATE_QUEST_ENGINES=1 npx vitest run src/__tests__/quest-engines.spec.ts` writes it again.\n\n' +
-    'use super::revs::{Chop, ChopFilter, Drive, Howl, KindSound, Motor, SynthSpec};\n\n' +
-    '/// Every vehicle kind\'s sound, as the browser\'s `kinds/` have it.\n' +
-    `pub const KINDS: &[KindSound] = &[\n${rows.join('\n')}\n];`
-  )
-}
-
-const motor = (kind: number) => kindView(kind).sound.engine as Motor
+const motor = (kind: number) => soundOf(kind).engine as Motor
 
 /** An engine at steps of revs and load, a block of samples each, as the worklet renders it. */
 function synth(kind: number, seed: number, steps: [number, number][]) {
@@ -101,8 +59,8 @@ function checks() {
 }
 
 describe("the Quest's engines", () => {
-  for (const [path, made] of [[TABLE, () => `${kinds()}\n`], [CHECKS, () => `${JSON.stringify(checks())}\n`]] as const) {
-    it(`${path.split('/').pop()} says what the browser's kinds and synths do`, () => {
+  for (const [path, made] of [[CHECKS, () => `${JSON.stringify(checks())}\n`]] as const) {
+    it(`${path.split('/').pop()} says what the browser's synths do`, () => {
       const text = made()
       if (process.env.UPDATE_QUEST_ENGINES) writeFileSync(path, text)
       expect(existsSync(path), `${path} is missing: run UPDATE_QUEST_ENGINES=1 npx vitest run src/__tests__/quest-engines.spec.ts`).toBe(true)

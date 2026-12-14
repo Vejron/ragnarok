@@ -1,4 +1,8 @@
 import { TICK_RATE } from './consts'
+import { SHORE_DEPTHS, FETCH, OPEN_SEA, LOOP_SECONDS, CHURN_HEIGHT, CHURN_SPEEDS } from './waves-consts.generated'
+import { REACH_STEP, FLOW_STEP } from './world-consts.generated'
+export { SHORE_DEPTHS, FETCH, OPEN_SEA, LOOP_SECONDS, CHURN_HEIGHT, CHURN_SPEEDS } from './waves-consts.generated'
+export { REACH_STEP, FLOW_STEP } from './world-consts.generated'
 
 /**
  * Waves on open water, mirroring `crates/shared/src/waves.rs`: the same swells as a function of place
@@ -30,23 +34,7 @@ export const SWELLS: readonly Swell[] = [
   { heading: -0.9, length: 10.0, height: 0.07, steep: 1.5, cycles: 24, phase: 2.6 },
   { heading: 1.6, length: 6.0, height: 0.035, steep: 1.2, cycles: 31, phase: 0.9 },
 ]
-export const SHORE_DEPTHS = [0.3, 2.5] as const
-/** How wide open water must be for a swell to rise on it, in its wavelengths: none below the first, all of it above the second. */
-export const FETCH = [2.0, 8.0] as const
-/** Open water this wide, metres, carries every swell (the sea). */
-export const OPEN_SEA = 1020
-/** The step `TileData.reach` counts in, metres (`REACH_STEP` in `crates/shared`). */
-export const REACH_STEP = 4
-export const LOOP_SECONDS = 64
 export const LOOP_TICKS = LOOP_SECONDS * TICK_RATE
-/** The step `TileData.flow` counts in, m/s (`FLOW_STEP` in `crates/shared`). */
-export const FLOW_STEP = 0.05
-/**
- * White water: the surge of a rapid's standing waves (the waves themselves are part of the river's level).
- * It is this high (metres) where the current runs at the second speed (m/s), and there is none below the first.
- */
-export const CHURN_HEIGHT = 0.1
-export const CHURN_SPEEDS = [1.2, 2.6] as const
 /** The surge's four waves, a quarter of a half-turn apart: water takes each by how nearly it runs along its heading. */
 const CHURN: readonly Swell[] = [
   { heading: 0.2, length: 4.6, height: 1.0, steep: 0, cycles: 41, phase: 0.0 },

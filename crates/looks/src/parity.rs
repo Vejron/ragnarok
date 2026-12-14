@@ -2,6 +2,7 @@
 
 use crate::blasts::{AFTERGLOW, BLASTS, Blast, BlastLight, FLASH, SIZE_BOUNDS, SIZE_RADIUS, WEAPON_BLASTS};
 use crate::figure::{FOOTFALLS, GAIT, HARD, LEVELS, PACES, PEOPLE, PICK_CASES, SALT_BODY, SALT_TONE, SALT_TOP, SIT_HEAD, SIT_HEAD_BACK, STAND_HEAD, STEP_AIR, STEP_FEET, SWIM, TONES, WEAPONS, WOMEN, ZOMBIE_DIRT, ZOMBIE_RAGS, ZOMBIE_SKIN, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED, CIVILIAN_TOPS, LIE_BACK, pick};
+use crate::engines::{ChopFilter, Drive, KINDS as SOUNDS, SynthSpec};
 use crate::effects::{BLOOD, BOLT_GREEN, BLOOD_THIN, CROWD, CROWD_SHARES, DUST, EARTH, GROUND_THROWN, HALO, HAZE_SHARE, MIST, SPLASH_DROPS, SPLASH_RANGE, SPRAY, THRUSTER_RATE, WATER_THROWN, WRECK_HAZE, WRECK_THROWN};
 use crate::ground::{Ground, STEP_FLOOR, STEP_WADE, SURFACES, ground_of, wetness};
 use crate::hull::{LOOKS as SCARS, SCAR_BLOOD, SCAR_CRACK, SCAR_DENT, SCAR_GOUGE, SCAR_HOLE, SCAR_HOT, SCAR_SOOT, SIZE_BOUNDS as HULL_SIZE_BOUNDS, SIZE_PER, SOOT_EDGE, SOOT_NEAR, SOOT_RADIUS, SOOT_STRENGTH, SOOT_WITHIN, STYLES, hit, soot};
@@ -301,9 +302,54 @@ fn effects_json() -> String {
         format!("\"spin\": {}", spin_json()),
         format!("\"underfoot\": {}", ground_json()),
         format!("\"sounds\": {}", sounds_json()),
+        format!("\"engines\": [{}\n  ]", list(SOUNDS, |sound| format!("\n    {}", kind_sound(sound)))),
         format!("\"tracerOf\": [{}]", list(TRACER_OF, |(projectile, t)| format!("{{\"projectile\": {projectile}, \"tracer\": \"{}\"}}", t.name))),
     ];
     lines.join(",\n  ")
+}
+
+fn synth(s: &SynthSpec) -> String {
+    let firing = s.firing.map_or(String::new(), |firing| format!("\"firing\": [{}], ", list(firing, f64::to_string)));
+    let howl = s.howl.map_or(String::new(), |h| {
+        format!(
+            ", \"howl\": {{\"level\": {}, \"ratio\": {}, \"detune\": {}, \"formants\": [{}, {}], \"q\": {}, \"breath\": {}, \"waver\": {}, \"depth\": {}}}",
+            h.level, h.ratio, h.detune, h.formants[0], h.formants[1], h.q, h.breath, h.waver, h.depth
+        )
+    });
+    format!(
+        "{{\"cylinders\": {}, \"stroke\": {}, {firing}\"imbalance\": {}, \"jitter\": {}, \"pulse\": {}, \"knock\": {}, \"pipe\": {}, \"resonance\": {}, \"body\": {}, \"intake\": {}, \"mech\": {}, \"crackle\": {}, \"whine\": {}, \"whineRatio\": {}, \"roar\": {}, \"roarHz\": {}, \"gain\": {}{howl}}}",
+        s.cylinders, s.stroke, s.imbalance, s.jitter, s.pulse, s.knock, s.pipe, s.resonance, s.body, s.intake, s.mech, s.crackle, s.whine, s.whine_ratio, s.roar, s.roar_hz, s.gain
+    )
+}
+
+/// How a kind is heard, as the browser's `KindSound`.
+fn kind_sound(sound: &crate::engines::KindSound) -> String {
+    let chop = format!("{{\"type\": \"{}\", \"hz\": {}}}", if sound.chop.kind == ChopFilter::Bandpass { "bandpass" } else { "lowpass" }, sound.chop.hz);
+    let engine = sound.engine.map_or("{\"name\": \"none\"}".into(), |m| {
+        let name = match m.name {
+            Drive::Gears => "gears",
+            Drive::Cvt => "cvt",
+            Drive::Electric => "electric",
+            Drive::Marine => "marine",
+            Drive::Rotary => "rotary",
+            Drive::Rotor => "rotor",
+            Drive::Props => "props",
+            Drive::Flat => "flat",
+            Drive::Ion => "ion",
+        };
+        format!(
+            "{{\"name\": \"{name}\", \"synth\": {}, \"idle\": {}, \"redline\": {}, \"spin\": {}, \"shifts\": [{}], \"top\": {}, \"level\": {}, \"tracks\": {}}}",
+            synth(&m.synth),
+            m.idle,
+            m.redline,
+            m.spin,
+            list(m.shifts, f64::to_string),
+            m.top,
+            m.level,
+            m.tracks
+        )
+    });
+    format!("{{\"kind\": {}, \"chop\": {chop}, \"engine\": {engine}}}", sound.kind)
 }
 
 /// The tables as JSON, each kind on its own line, colours as numbers (0xrrggbb).

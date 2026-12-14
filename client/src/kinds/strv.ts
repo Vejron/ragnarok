@@ -3,9 +3,8 @@
 import { KIND_STRV } from '@/net/codec'
 import { STRV_DISTANCE } from '@/render/scene'
 import { loadStrvModel, StrvModel } from '@/render/strvs'
-import { SHELL_COOLDOWN_TICKS, STRV_HALF_EXTENTS, STRV_MAX_SPEED, STRV_TRACK_HALF } from '@/sim/consts'
+import { SHELL_COOLDOWN_TICKS, STRV_HALF_EXTENTS, STRV_TRACK_HALF } from '@/sim/consts'
 import { STRV_TRACKS } from '@/sim/slip'
-import { DIESEL_AND_TURBINE } from './engines'
 import { type VehicleKind } from './kind'
 
 export const STRV: VehicleKind = {
@@ -13,11 +12,6 @@ export const STRV: VehicleKind = {
   model: (id) => new StrvModel(id),
   load: loadStrvModel,
   ride: { distance: STRV_DISTANCE, reload: SHELL_COOLDOWN_TICKS, seats: [{ rig: { name: 'tanker' }, role: 'strv', board: 'E: drive the Strv S', chase: true, sight: true, gauges: ['ammo', 'boost'] }] },
-  sound: {
-    chop: { type: 'bandpass', hz: 650 },
-    // Two forward gears; the turbine is heard over the diesel all the time.
-    engine: { name: 'gears', synth: DIESEL_AND_TURBINE, idle: 650, redline: 2400, spin: 1.6, shifts: [0, 0.45], top: STRV_MAX_SPEED, level: 0.5, tracks: true },
-  },
   fx: {
     wheels: STRV_TRACKS,
     drivenFrom: 0,

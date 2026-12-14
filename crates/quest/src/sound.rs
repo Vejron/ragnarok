@@ -18,7 +18,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::sync::{Arc, Mutex};
 
 use crate::hum::{Running, Tune};
-use shared::items::{ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
+use shared::items::GunSound;
 use shared::protocol::*;
 
 /// How many samples a second the mixer makes for each ear.
@@ -1033,11 +1033,11 @@ impl Sound {
 
     /// A gun holding `item` fired at `at`.
     pub fn gunshot(&mut self, at: [f64; 3], item: u8) {
-        let (name, level) = match item {
-            ITEM_REVOLVER | ITEM_FLARE => ("revolver", 0.85),
-            ITEM_SNIPER | ITEM_CARL_GUSTAF | ITEM_AT_RIFLE => ("sniper", 1.0),
-            ITEM_SHOTGUN => ("shotgun", 1.0),
-            _ => ("rifle", 0.85),
+        let (name, level) = match shared::items::def(item).map_or(GunSound::Rifle, |def| def.sound) {
+            GunSound::Revolver => ("revolver", 0.85),
+            GunSound::Sniper => ("sniper", 1.0),
+            GunSound::Shotgun => ("shotgun", 1.0),
+            GunSound::Rifle => ("rifle", 0.85),
         };
         self.play(name, Some(at), level, 1.0, GUN_REACH);
     }
@@ -1337,7 +1337,7 @@ mod tests {
         let (mut sound, mut mixer) = Sound::new(Path::new("/nowhere"));
         sound.listen(EAR);
         // The synthesised shotgun stands in for a recording here; 171.5 m off it is heard half a second on.
-        sound.gunshot([0.0, 0.0, -171.5], ITEM_SHOTGUN);
+        sound.gunshot([0.0, 0.0, -171.5], shared::items::ITEM_SHOTGUN);
         let mut out = vec![0.0f32; RATE as usize * 2];
         mixer.fill(&mut out);
         let first = out.iter().position(|&s| s != 0.0).unwrap() / 2;
@@ -1379,7 +1379,7 @@ mod tests {
             if own {
                 sound.hit(false);
             } else {
-                sound.gunshot([0.0, 0.0, -5.0], ITEM_SHOTGUN);
+                sound.gunshot([0.0, 0.0, -5.0], shared::items::ITEM_SHOTGUN);
             }
             let mut out = vec![0.0f32; RATE as usize];
             mixer.fill(&mut out);

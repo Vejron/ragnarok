@@ -207,11 +207,10 @@ mod tests {
     }
 
     #[test]
-    fn the_browser_reads_each_thing_a_frame_says_where_this_writes_it() {
+    fn the_browser_names_the_gazes_modes_as_this_does() {
         let browser = include_str!("../../../client/src/render/titan.ts");
-        let layout = [("PART", PART), ("FISTS", FISTS), ("ELBOWS", ELBOWS), ("SOLES", SOLES), ("CLOSED", CLOSED), ("FEET_DOWN", FEET_DOWN), ("LANDED", LANDED), ("BARRELS", BARRELS), ("LAMP", LAMP), ("FRAME_LEN", LEN)];
         let gaze = [("GAZE_SLEW", usize::from(GAZE_SLEW)), ("GAZE_SNAP", usize::from(GAZE_SNAP))];
-        for (name, at) in layout.into_iter().chain(gaze) {
+        for (name, at) in gaze {
             assert!(browser.contains(&format!("\nconst {name} = {at}\n")), "render/titan.ts's {name} is not {at}");
         }
     }

@@ -10,6 +10,7 @@ import { clamp } from '@/math'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
 import { pairsOf, pick } from './looks'
+import { PART, FISTS, ELBOWS, SOLES, CLOSED, FEET_DOWN, LANDED, BARRELS, LAMP, LEN as FRAME_LEN } from '@/sim/layout/titan.generated'
 
 export const TITAN_MODEL_URL = assetUrl('models/titan.glb')
 let asset: Node | null = null
@@ -37,16 +38,6 @@ export async function loadTitanModel(url = TITAN_MODEL_URL) {
  * (NaN for none), the barrels' turn, the head's yaw and pitch, and the searchlight's place and way. A test
  * there holds each of these, and the gaze's modes below, to the Rust's.
  */
-const PART = 7
-const FISTS = 98
-const ELBOWS = 104
-const SOLES = 110
-const CLOSED = 116
-const FEET_DOWN = 118
-const LANDED = 120
-const BARRELS = 121
-const LAMP = 124
-const FRAME_LEN = 130
 /** The parts of each side in the order the frame has them after the torso and the head (`client_core::titan::Part`). */
 const SIDE_PARTS = ['upper', 'fore', 'fist', 'thigh', 'shin', 'foot'] as const
 /** A frame's gaze: none, slewed as the server turns the head, or there at once. */

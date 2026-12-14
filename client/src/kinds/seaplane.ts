@@ -5,7 +5,6 @@ import { loadSeaplaneModel, SeaplaneModel } from '@/render/seaplane'
 import { PLANE_DISTANCE } from '@/render/scene'
 import { PLANE_REAR_PITCH_MAX, PLANE_REAR_PITCH_MIN, SEAPLANE_KEEL, SEAPLANE_STALL_SPEED } from '@/sim/consts'
 import { SEAPLANE_WHEELS } from '@/sim/slip'
-import { RADIAL_SEVEN } from './engines'
 import { type VehicleKind } from './kind'
 
 export const SEAPLANE: VehicleKind = {
@@ -22,11 +21,6 @@ export const SEAPLANE: VehicleKind = {
       { rig: { name: 'aviator' }, role: 'aviator', board: 'E: fly the seaplane', gauges: ['cockpit'], arc: 'bombs' },
       { rig: { name: 'gun', hull: [Math.PI, PLANE_REAR_PITCH_MIN, PLANE_REAR_PITCH_MAX] }, role: 'gunner', board: 'E: man the rear gun', gauges: ['cockpit'] },
     ],
-  },
-  sound: {
-    // A radial turning slower than the triplane's rotary: a deeper drone, and the propeller beats low.
-    chop: { type: 'bandpass', hz: 180 },
-    engine: { name: 'rotary', synth: RADIAL_SEVEN, idle: 550, redline: 1900, spin: 1.3, shifts: [0], top: 38, level: 0.5 },
   },
   fx: { wheels: SEAPLANE_WHEELS, drivenFrom: null, exhaust: 'pipe', bay: [0, 0.5, -2.2], keel: SEAPLANE_KEEL },
 }

@@ -9,13 +9,8 @@
 
 import { carve_cut, carve_faces, carve_furnish, carve_unpack, windows_of } from './wasm/sim'
 import { insideFor, type Furnishable } from './interior'
-
-/** Side of a cell, centimetres, on one lattice for the whole world. Mirrors `CELL`. */
-export const CELL = 72
-/** Health of a cell against bullets. Mirrors `CELL_HP`. */
-export const CELL_HP = 40
-/** Mirrors `MAX_CELLS`. */
-export const MAX_CELLS = 8_000_000
+import { CELL, MAX_CELLS } from './carve-consts.generated'
+export * from './carve-consts.generated'
 
 /** A triangle: three corners `[x, y, z]`, centimetres, flattened. */
 export type Tri = [number, number, number, number, number, number, number, number, number]

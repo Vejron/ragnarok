@@ -161,7 +161,7 @@ fn a_soldier_given_its_skin_is_placed_by_it_until_it_is_posed_again() {
 // The gait (`gait`), held to the browser's `Character` it is the port of, and to what
 // character.spec.ts asks of it.
 
-use super::gait::{Door, Figure, Figures, Handling, Op, Seat, Seen, Stance, Table, stance_of};
+use super::gait::{Door, Figure, Figures, Handling, Op, Seat, Seen, Table};
 use rig::Layer;
 use shared::items::*;
 use shared::protocol::{LIMB_ARM_R, LIMB_LEG_L, PART_HEAD};
@@ -799,33 +799,6 @@ fn the_gait_on_skis_blends_the_armed_clips_with_a_gun_in_hand_and_the_poles_with
     bare.run(0.0, 0.0, -6.0, 1.0);
     assert!(!bare.figure.news.weapon);
     assert!(bare.weight("armed_glide") < 0.05);
-}
-
-#[test]
-fn each_item_is_held_in_the_stance_the_browser_presents_it_in() {
-    let items = include_str!("../../../../client/src/sim/items.ts");
-    let value = |name: &str| -> u8 {
-        let line = items.lines().find(|line| line.starts_with(&format!("export const {name} = "))).unwrap_or_else(|| panic!("{name}"));
-        line.rsplit(' ').next().unwrap().parse().unwrap()
-    };
-    let presentation = &items[items.find("const PRESENTATION").unwrap()..];
-    let presentation = &presentation[..presentation.find("\n}").unwrap()];
-    let mut seen = 0;
-    for line in presentation.lines().filter(|line| line.trim_start().starts_with("[ITEM_")) {
-        let name = line.trim_start()[1..].split(']').next().unwrap();
-        let stance = line.split("stance: '").nth(1).unwrap().split('\'').next().unwrap();
-        let want = match stance {
-            "rifle" => Stance::Rifle,
-            "pistol" => Stance::Pistol,
-            "hold" => Stance::Hold,
-            "shoulder" => Stance::Shoulder,
-            other => panic!("a stance the gait does not know: {other}"),
-        };
-        assert_eq!(stance_of(value(name)), want, "{name}");
-        seen += 1;
-    }
-    assert!(seen >= 16, "{seen}");
-    assert_eq!(stance_of(ITEM_NONE), Stance::Free);
 }
 
 #[test]

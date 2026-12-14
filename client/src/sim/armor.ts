@@ -5,6 +5,8 @@
  */
 
 import { ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_RICOCHET, ARMOR_SLIT, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, KIND_AIR_AMBULANCE, KIND_HELI, KIND_POLICE_HELI, KIND_PLANE, KIND_SEAPLANE, KIND_WALKER } from '@/net/codec'
+import { PARTS } from './armor-consts.generated'
+export * from './armor-consts.generated'
 
 /** `Part::slot`. */
 export const PART_ENGINE = 0
@@ -20,7 +22,6 @@ export const PART_TAIL_ROTOR = 2
 export const PART_BREECH = 4
 export const PART_AMMO = 5
 export const PART_FUEL = 6
-export const PARTS = 7
 
 /** `armor::State`. */
 export const SOUND = 0

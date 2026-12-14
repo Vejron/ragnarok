@@ -1,5 +1,5 @@
-// GENERATED from crates/shared/src/consts.rs, cockpit.rs and vehicles/*.rs by scripts/gen-consts.ts. Do not edit:
-// change the Rust and run `npm run gen:consts`. Client-only constants live in consts.ts.
+// GENERATED from crates/shared/src/consts.rs and the rest of its group by scripts/gen-consts.ts. Do not edit:
+// change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
 export const PROTOCOL_VERSION = 122
@@ -4467,15 +4467,6 @@ export const BOOST_REFILL = 0.17
 
 /** The speed at which a car's steering lock has halved, m/s: the usual `Spec::steer_fade`. */
 export const STEER_FADE = 20.0
-
-/** Only the front axle steers, as on a car. */
-export const FRONT_STEER = 1
-
-/** The `sweep` of a hull whose underside is flat from end to end. */
-export const FLAT = 0.0
-
-/** Over how many metres below the ceiling the thinning air takes the engine's power away. */
-export const CEILING_FADE = 40.0
 
 /**
  * The sports car (`KIND_SPORTS`): an Opel Manta GT/E, a low rear-drive coupé from the early eighties

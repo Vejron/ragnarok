@@ -60,7 +60,7 @@ and the EPA once. They differ more off the line and flat out than in anything el
   for the real car's weight. Centre-of-mass drops (`com_drop`) are set so that every one stays on its
   wheels at full lock flat out; the softer cars (the 240, the van) lean and pitch on their springs.
   Rear-drive cars spin their back wheels on a hard launch.
-- **Sound.** Each has its own engine and gearing in `client/src/kinds/engines.ts`: the Saabs a turbo
+- **Sound.** Each has its own engine and gearing in `crates/looks/src/engines.rs`: the Saabs a turbo
   four, the van a flat four, the Omega a straight six, the rest a petrol four.
 - **Paint.** Each kind comes in colours it was sold in, one picked per car.
 - **Models.** One function, `build_saloon(name, c, heads, details)` in `build_car.py`, builds every

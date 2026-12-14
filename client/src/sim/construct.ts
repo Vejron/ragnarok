@@ -8,6 +8,8 @@
 
 import { CELL } from './carve'
 import tables from './tables.generated.json'
+import { MATERIAL_BRICK, CHUNK, CHUNK_CELLS } from './construct-consts.generated'
+export * from './construct-consts.generated'
 
 /** What a cube is made of, as `construct::MATERIALS` has it (from `tables.generated.json`). */
 export interface Material {
@@ -22,9 +24,6 @@ export interface Material {
 /** Every material, by id. */
 export const MATERIALS: readonly Material[] = tables.materials
 
-/** Mirrors `MATERIAL_BRICK`. */
-export const MATERIAL_BRICK = 0
-
 /** The material `id` names; brick for an unknown one. Mirrors `material`. */
 export const materialOf = (id: number): Material => MATERIALS[id] ?? MATERIALS[MATERIAL_BRICK]!
 
@@ -33,11 +32,6 @@ export interface Cube {
   colour: number
   material: number
 }
-
-/** Cubes a chunk is along each side. Mirrors `CHUNK`. */
-export const CHUNK = 16
-/** Cubes in one chunk. */
-export const CHUNK_CELLS = CHUNK * CHUNK * CHUNK
 
 /** A cube's place on the world lattice: its corner with the smallest coordinates is `pos * CELL` centimetres. */
 export type Pos = readonly [number, number, number]

@@ -6,7 +6,7 @@ export interface Look {
   soft: boolean
   /** A dark blob under every character and vehicle, so they sit on the ground. */
   contact: boolean
-  /** A second, coarser sun shadow map carries the shadows on 600 m ahead of the camera, past the near one. */
+  /** Past the near shadow map, the sun's shadow carried on over the land from a height map of what stands still (RENDERING.md#far-shadows). */
   far: boolean
   /** Dark outlines wherever one thing meets another: a cartoon's ink. */
   ink: boolean

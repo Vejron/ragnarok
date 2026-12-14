@@ -73,13 +73,12 @@ A `MountDef` lists the seat that works it, `aim`, `muzzle`, `fire`, `cooldown` (
 ## 3. Client
 
 1. Run `cd client && npm run gen:consts`, then `UPDATE_PARITY=1 cargo test -p shared`. These regenerate the constants and tables.
-2. `client/src/net/codec.ts`: export `KIND_<KIND>`, and any new flag.
+2. `client/src/net/codec.ts`: add `KIND_<KIND>` to the kinds it re-exports from `@/sim/consts` (flags in `protocol.rs` are generated).
 3. `client/src/sim/slip.ts`: add `<KIND>_WHEELS` using `corners(...)`, where `width` is the tyre width.
 4. **Model.** A car built by `build_car.py` gets a `CarKind` entry in `client/src/render/car.ts` (`KINDS`). If it has a turning gun, add a class extending `CarModel` that finds the `turret` and `gun` nodes, turns them in `update(..., seats, turret)`, and provides `barrel()` and `recoil()` (see `render/technical.ts`). Any other kind needs its own model and loader.
 5. **`client/src/kinds/<kind>.ts`** is the `VehicleKind`. Fill in:
    - `model` and `load`;
    - `ride.seats`, one `SeatView` per seat. Each has a rig (`DRIVE`, `RIDE_ALONG`, `{ name: 'gun', hull: [yawLimit, pitchMin, pitchMax] }`, ...), a `role`, a `board` prompt, and optionally `gauges` (`'heat'` for a turret gun's heat bar), `sight` and `stand` (the occupant is drawn standing, not sitting);
-   - `sound`: oscillator voices and an engine model;
    - `fx`: wheels, exhaust and `bay`, the engine's position, where a hurt one smokes from.
 6. Register it in `KINDS` in `client/src/kinds/index.ts`.
 7. Add it to `VEHICLE_KINDS` in `client/src/editor/placements.ts`, with an icon letter no other entry uses.
@@ -91,7 +90,7 @@ The Quest draws, hears and drives every kind too ([PARITY.md](../../../docs/PARI
 
 - **`models.rs` `MODELS`:** the kind's `.glb` file, `painted` (glossy) or `armoured` (matt); its colours come from `looks`. `every_vehicle_kind_has_a_model_on_the_headset` fails until it is there.
 - **Its model is the browser's `.glb`.** Build every model in Blender (`tools/vehicles/build_*.py`), never in TS: both clients read the file. A small model of boxes and cylinders can be given in the game's frame through `gameframe.py`, as `build_drones.py` does.
-- **Its engine sound:** after writing `kinds/<kind>.ts`'s `sound`, run `cd client && UPDATE_QUEST_ENGINES=1 npx vitest run src/__tests__/quest-engines.spec.ts`.
+- **Its engine sound (both clients):** a `KindSound` row in `crates/looks/src/engines.rs` `KINDS`: its chop's filter and its `Motor` (one of the engines there, or a new `SynthSpec`, its revs and gearing, `top` its `MAX_SPEED`). A kind with no row is heard as a jeep.
 - **Its look (both clients):** a row in `crates/looks/src/kinds.rs` `KINDS`: its paint, its gun's slide, how its turret gun's shot looks (`.firing(&muzzles::…)`, which both clients' muzzle flashes read), its crew's heads in hatches and whether it has lamps; `.closed(<seat bits>)` for the seats inside a closed hull, cabin or cockpit, from which the world is heard muffled (`EVERY` for a saloon or van, `CREW` for a tank whose third man rides on the roof; nothing catches one left out, so check it against the seats); `.flying(Rotor { speed, tail }, Searchlight::…)` for a helicopter; and `.propelled(<Prop>)` for a kind whose model has a `prop` node (`looks::spin`: `PLANE_PROP`, or a new `Prop` for its own rule). `cargo test -p looks` fails until it has one; then `UPDATE_PARITY=1 cargo test -p looks` writes the browser's copy, which `render/looks.ts` reads (`coatsOf`, `slideOf`, `lookOf`).
 - **Armed:** `guns.rs` (`turret_gun`: what its turret gun sounds like and its barrel length; `bullets` if its rounds are drawn in flight).
 - **Wheels or tracks:** `tyres.rs` (the tyre-mark width, as `WheelLayout.width` in `slip.ts`).

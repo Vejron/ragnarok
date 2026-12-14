@@ -125,74 +125,8 @@ fn words_come_back_as_news_and_answers() {
 }
 
 #[test]
-fn the_browser_reads_the_news_where_it_is_written() {
-    // people.ts names where each number of the news and of what is seen is, which it writes and reads
-    // by those names: the same places as here.
+fn the_browser_names_the_guns_sounds_in_handlings_order() {
     let ts = include_str!("../../../../client/src/render/people.ts");
-    let value = |name: &str| -> usize {
-        let line = ts.lines().find(|line| line.contains(&format!("const {name} = "))).unwrap_or_else(|| panic!("{name} in people.ts"));
-        line.split('=').nth(1).unwrap().trim().parse().unwrap_or_else(|_| panic!("{line}"))
-    };
-    let expected = [
-        ("NEWS_OFFSET", news::OFFSET),
-        ("NEWS_ORIENTATION", news::ORIENTATION),
-        ("NEWS_RAISED", news::RAISED),
-        ("NEWS_READY", news::READY),
-        ("NEWS_SHOWN", news::SHOWN),
-        ("NEWS_PACK_Y", news::PACK_Y),
-        ("NEWS_PARCEL_Z", news::PARCEL_Z),
-        ("NEWS_ARMS_ONLY", news::ARMS_ONLY),
-        ("NEWS_HERRING", news::HERRING),
-        ("NEWS_SKI_RISE", news::SKI_RISE),
-        ("NEWS_CROUCH", news::CROUCH),
-        ("NEWS_PHASE", news::PHASE),
-        ("NEWS_POLES", news::POLES),
-        ("NEWS_RELOAD", news::RELOAD),
-        ("NEWS_RISING", news::RISING),
-        ("NEWS_DT", news::DT),
-        ("NEWS_OPS", news::OPS),
-        ("NEWS_STEPS", news::STEPS),
-        ("NEWS_HANDLINGS", news::HANDLINGS),
-        ("NEWS_LOWERED", news::LOWERED),
-        ("NEWS_STEP", news::STEP),
-        ("NEWS_HANDLING", news::HANDLING),
-        ("NEWS_HELD", news::HELD),
-        ("NEWS_BONES", news::BONES),
-        ("NEWS_DOLL_AT", news::DOLL_AT),
-        ("NEWS_DOLL_TURN", news::DOLL_TURN),
-        ("NEWS_DOLL_PELVIS", news::DOLL_PELVIS),
-        ("NEWS_LEN", news::LEN),
-        ("APE_KEY", APE as usize),
-        ("SEEN", SEEN),
-        ("SEEN_DT", SEEN_DT),
-        ("SEEN_SEATED", seen::SEATED),
-        ("SEEN_AT", seen::AT),
-        ("SEEN_YAW", seen::YAW),
-        ("SEEN_VX", seen::VX),
-        ("SEEN_VZ", seen::VZ),
-        ("SEEN_VY", seen::VY),
-        ("SEEN_GROUNDED", seen::GROUNDED),
-        ("SEEN_PITCH", seen::PITCH),
-        ("SEEN_CROUCHING", seen::CROUCHING),
-        ("SEEN_SLIDING", seen::SLIDING),
-        ("SEEN_PRONE", seen::PRONE),
-        ("SEEN_CHUTE", seen::CHUTE),
-        ("SEEN_SKIP", seen::SKIP),
-        ("SEEN_HEAD", seen::HEAD),
-        ("SEEN_ROTATION", seen::ROTATION),
-        ("SEEN_SEAT_YAW", seen::SEAT_YAW),
-        ("SEEN_SEAT_PITCH", seen::SEAT_PITCH),
-        ("SEEN_STANDING", seen::STANDING),
-        ("SEEN_SEAT_SKIP", seen::SEAT_SKIP),
-        ("SEEN_DOOR", seen::DOOR),
-        ("SEEN_DOOR_STEP", seen::DOOR_STEP),
-        ("SEEN_DOOR_SIDE", seen::DOOR_SIDE),
-        ("SEEN_DOOR_SPOT", seen::DOOR_SPOT),
-        ("BONE_OPS", MOST_OPS),
-    ];
-    for (name, at) in expected {
-        assert_eq!(value(name), at, "{name}");
-    }
     // The gun's sounds by their codes, in `Handling`'s order.
     let names = ts.lines().find(|line| line.contains("const HANDLINGS")).expect("HANDLINGS in people.ts");
     use client_core::figure::gait::Handling::*;

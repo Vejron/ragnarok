@@ -7,8 +7,7 @@
 //! and how the listener moves: the browser the seat's vehicle's velocity, or none on foot, since its
 //! ear is a camera that swings round the player; the Quest its head's, followed by `Follow`.
 //!
-//! - `revs`: each kind's engine, the revs it turns at and the mix of its layers, from the table the
-//!   browser's `kinds/` write (`engines.generated.rs`).
+//! - `revs`: each kind's engine (`looks::engines`), the revs it turns at and the mix of its layers.
 //! - `engines`: the vehicles heard, each a `Voice` record a frame.
 //! - `flights`: rockets, shells and bombs in flight, and sirens, each a `HeldSound` record a frame.
 
@@ -17,10 +16,6 @@ use std::collections::HashMap;
 pub mod engines;
 pub mod flights;
 pub mod revs;
-#[allow(clippy::approx_constant, clippy::unreadable_literal)]
-#[rustfmt::skip]
-#[path = "audible/engines.generated.rs"]
-mod table;
 #[cfg(test)]
 mod tests;
 
