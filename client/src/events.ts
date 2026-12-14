@@ -12,7 +12,7 @@ import type { Blips } from '@/blips'
 import { HIT_DEER, HIT_KILL, HIT_ROOSTER, HIT_VEHICLE } from '@/feedback'
 import {
   PROJECTILE_BULLET, WEAPON_AUTOCANNON, WEAPON_BLASTER, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_BULLET, WEAPON_CRASH, WEAPON_DRONE, WEAPON_EGG, WEAPON_FLARE, WEAPON_GRENADE, WEAPON_LASER, WEAPON_LAUNCHER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_MORTAR,
-  KIND_TITAN, MARK_GLANCE, MARK_HEAVY, MARK_PIERCED, MARK_SCUFF, MARK_VITAL, WEAPON_AP, WEAPON_BALL, WEAPON_BASKET, WEAPON_CUP, WEAPON_DISC, WEAPON_GLASS, WEAPON_GOLF, WEAPON_SPLASH, WEAPON_PELLET, WEAPON_RICOCHET, WEAPON_ROCKET, WEAPON_SCRAPE, WEAPON_SHELL, WEAPON_SHOTGUN, WEAPON_SNIPER, WEAPON_TORPEDO, WEAPON_TURRET, WEAPON_WRECK,
+  KIND_TITAN, MARK_VITAL, WEAPON_AP, WEAPON_BALL, WEAPON_BASKET, WEAPON_CUP, WEAPON_DISC, WEAPON_GLASS, WEAPON_GOLF, WEAPON_SPLASH, WEAPON_PELLET, WEAPON_RICOCHET, WEAPON_ROCKET, WEAPON_SCRAPE, WEAPON_SHELL, WEAPON_SHOTGUN, WEAPON_SNIPER, WEAPON_TORPEDO, WEAPON_TURRET, WEAPON_WRECK,
   type BulletSpawn, type HullMark, type ShotEvent,
 } from '@/net/codec'
 import { CarModel } from '@/render/car'
@@ -22,10 +22,10 @@ import type { DamageNumbers } from '@/render/damagenumbers'
 import type { Debris } from '@/render/debris'
 import type { Effects } from '@/render/effects'
 import type { Scorchmarks } from '@/render/scorchmarks'
-import type { Flinch } from '@/render/flinch'
+import type { Rocking } from '@/render/rocking'
 import { locate, onGlass, type HullMarks, type MarkKind } from '@/render/hullmarks'
 import { explosion } from '@/render/explosion'
-import { blastLights, blastOf, type ExplosionProfile } from '@/render/looks'
+import { HULL, blastLights, blastOf, hullHit, sootCalibre, type ExplosionProfile } from '@/render/looks'
 import { LAUNCHER, PISTOL, RIFLE, SHOTGUN, smallArmsOf, type MuzzleProfile } from '@/render/gunfire'
 import type { Rockets } from '@/render/rockets'
 import { BOLT, type Rounds } from '@/render/rounds'
@@ -111,7 +111,7 @@ export interface EventWorld {
   /** Dents, scorches, holes and gouges on armoured vehicles. */
   hullMarks: HullMarks
   /** Vehicles rocking from the rounds that strike them. */
-  flinch: Flinch
+  flinch: Rocking
   blips: Blips
   avatars: Avatars
   vehicles: Vehicles
@@ -137,7 +137,8 @@ export interface EventWorld {
 /** How big a vehicle of `kind` is against a tank (1), for how far its marks reach and how it rocks: from its hull's size. */
 export function vehicleSize(kind: number) {
   const [hx, hy, hz] = vehicleDef(kind).halfExtents
-  return Math.min(3, Math.max(0.5, Math.hypot(hx, hy, hz) / 4.2))
+  const { per, bounds } = HULL.size
+  return Math.min(bounds[1], Math.max(bounds[0], Math.hypot(hx, hy, hz) / per))
 }
 
 export class Events {
@@ -181,7 +182,7 @@ export class Events {
   }
 
   /**
-   * A round meeting a vehicle's armour (HULL-DAMAGE.md): sparks off it, and a scar where it struck: a
+   * A round meeting a vehicle's armour (VEHICLES.md#scars-and-the-blow): sparks off it, and a scar where it struck: a
    * gouge where it glanced, a scorched dent where the plate stopped a shell, a hole where it went
    * through. A shell's blow rocks the vehicle and jolts its crew. The server says where in the vehicle's
    * own frame and which way the round went, so it is put on the vehicle as it is drawn now.
@@ -193,14 +194,11 @@ export class Events {
     if (!placed || !model) return
     const struck = locate(placed.kind, model.root, mark, { x: mark.dx / 127, y: mark.dy / 127, z: mark.dz / 127 })
     const at: [number, number, number] = [struck.world.x, struck.world.y, struck.world.z]
-    const style = mark.style & ~(MARK_VITAL | MARK_HEAVY)
+    const hit = hullHit(mark.style)
     const vital = (mark.style & MARK_VITAL) !== 0
     const size = vehicleSize(placed.kind)
-    const big = style === MARK_PIERCED
-    // A shell's (or a cannon's) mark, as against a bullet's.
-    const heavy = big || (mark.style & MARK_HEAVY) !== 0
-    const kind: MarkKind = style === MARK_GLANCE ? 'glance' : style === MARK_SCUFF ? 'scuff' : 'hole'
-    const calibre = kind === 'hole' ? (big ? 1.2 : 0.4) : heavy ? 1 : 0.8
+    const { big, heavy, calibre } = hit
+    const kind: MarkKind = hit.met
     this.world.hullMarks.mark(mark.vehicle, model.root, struck, kind, calibre, vital, size, !heavy)
     if (kind === 'glance') {
       if (heavy) effects.deflect(struck.world, struck.outward, 2 * size)
@@ -217,14 +215,11 @@ export class Events {
       sounds.ricochet(at)
     }
     // The blow: it rocks the vehicle as drawn, about the ground under it, and jolts whoever is aboard.
-    const strength = kind === 'hole' ? (big ? 1 : 0.15) : heavy ? (kind === 'scuff' ? 0.85 : 0.35) : 0.03
-    const root = model.root
-    const up = new Vector3(0, 1, 0).applyQuaternion(root.quaternion)
-    const pivot = root.position.clone().addScaledVector(up, -(placed.kind === KIND_TITAN ? TITAN_RIDE_HEIGHT : vehicleDef(placed.kind).halfExtents[1]))
-    const way = new Vector3(mark.dx, mark.dy, mark.dz).normalize().applyQuaternion(root.quaternion)
-    flinch.hit(mark.vehicle, size, pivot, struck.world, way, strength)
+    const strength = hit.strength
+    const way = new Vector3(mark.dx, mark.dy, mark.dz).normalize()
+    flinch.hit(mark.vehicle, size, placed.kind === KIND_TITAN ? TITAN_RIDE_HEIGHT : vehicleDef(placed.kind).halfExtents[1], model.root, struck.world, way, strength)
     if (model instanceof TitanModel) model.recoil(struck.parent, new Vector3(mark.dx, mark.dy, mark.dz).normalize(), strength)
-    if (heavy && this.aboard(mark.vehicle)) chase.kick(kind === 'hole' ? 0.35 : kind === 'scuff' ? 0.22 : 0.1)
+    if (hit.jolt > 0 && this.aboard(mark.vehicle)) chase.kick(hit.jolt)
   }
 
   /** Whether the local player rides vehicle `id`. */
@@ -254,10 +249,10 @@ export class Events {
       const toward = local.clone().negate().normalize()
       const struck = locate(placed.kind, model.root, local, toward, 0, radius)
       // Only a face the blast was near enough to char.
-      if (struck.world.distanceTo(at) > radius * 0.9) continue
+      if (struck.world.distanceTo(at) > radius * HULL.soot.within) continue
       const share = 1 - struck.world.distanceTo(at) / radius
-      this.world.hullMarks.mark(id, model.root, struck, 'blast', (radius / 7) * (0.6 + 0.6 * share), false, Math.sqrt(vehicleSize(placed.kind)))
-      this.world.flinch.hit(id, vehicleSize(placed.kind), centre.clone().setY(centre.y - (placed.kind === KIND_TITAN ? TITAN_RIDE_HEIGHT : hy)), struck.world, toward.clone().applyQuaternion(new Quaternion(...placed.rotation)), 0.5 * share)
+      this.world.hullMarks.mark(id, model.root, struck, 'blast', sootCalibre(radius, share), false, Math.sqrt(vehicleSize(placed.kind)))
+      this.world.flinch.hit(id, vehicleSize(placed.kind), placed.kind === KIND_TITAN ? TITAN_RIDE_HEIGHT : hy, model.root, struck.world, toward, HULL.soot.strength * share)
     }
   }
 

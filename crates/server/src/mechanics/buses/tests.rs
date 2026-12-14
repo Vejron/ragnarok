@@ -241,7 +241,7 @@ fn a_bus_far_off_its_line_is_put_back_when_empty() {
 
 /// The buses of a real world, run for `MINUTES` (default 10) with nobody watching: how far each got,
 /// how often it backed out or was put back, and what a tick of them costs.
-/// `WORLD=worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture buses_on_a_real_world`
+/// `WORLD=worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture buses_on_a_real_world`
 #[test]
 #[ignore]
 fn buses_on_a_real_world() {

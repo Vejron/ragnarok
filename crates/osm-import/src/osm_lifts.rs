@@ -1,5 +1,5 @@
 //! Ski lifts from OpenStreetMap (`aerialway=*` lines, `osm::LIFTS`), for any world. Every lift is
-//! built as a chair lift; what OSM calls it is kept (`LIFT_*`). LIFTS.md.
+//! built as a chair lift; what OSM calls it is kept (`LIFT_*`). BUILDINGS.md#ski-lifts.
 
 use crate::osm::{Data, LatLon};
 use shared::consts::{LIFT_MAX_SEATS, LIFT_SEATS};

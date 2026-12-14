@@ -5,7 +5,7 @@ import { winter } from './season'
 import { litMaterial } from './lit'
 
 /*
- * The bus stops of a world with public transport (`WorldData.busLines`, BUSES.md): at every stop of
+ * The bus stops of a world with public transport (`WorldData.busLines`, TRAFFIC.md#buses): at every stop of
  * every line one pole with a sign stands on the verge, where the importer put it (`BusLine.signs`):
  * on the side of the road clear of other roads, and never on a bridge. They are world data, like the ski lifts: nothing is replicated
  * and nothing collides with them. All the signs are one instanced mesh, placed every frame from the

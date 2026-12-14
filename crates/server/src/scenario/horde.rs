@@ -1,4 +1,4 @@
-//! A scenario's zombies (ZOMBIES.md): when and where they rise. At night, every `every` ticks, a
+//! A scenario's zombies (GAME-MODES.md#zombies): when and where they rise. At night, every `every` ticks, a
 //! horde of up to `size` rises in one of the scenario's zombie areas, at a spot clear of anyone
 //! living by `KEEP_AWAY`, as long as fewer than `max` are up. Its zombies come up one at a time over
 //! `ZOMBIE_RISE_STAGGER`, each from a grave of its own, and take `ZOMBIE_RISE_TICKS` to climb out. At dawn, unless they rise by day as well, those still up fall where they stand, a few a tick.

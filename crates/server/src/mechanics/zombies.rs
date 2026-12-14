@@ -1,4 +1,4 @@
-//! Zombies (ZOMBIES.md): players with no connection, like bots, whose input is made up here, so
+//! Zombies (GAME-MODES.md#zombies): players with no connection, like bots, whose input is made up here, so
 //! they walk, fall, lose limbs and die exactly as a soldier does. A zombie has no gun and no fear.
 //! It smells the nearest living soldier within `ZOMBIE_SMELL_RANGE`, walls or none, and shambles
 //! after them along the way `navigation` finds, pushed apart from the rest of its horde. Close in, it

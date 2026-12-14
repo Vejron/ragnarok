@@ -57,7 +57,7 @@ struct Area {
     /// server runs. Absent from the page, the file's own is kept; `false` is written as nothing at all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     buses: Option<bool>,
-    /// Hand-placed spawn points, vehicles, items, bots and animal herds (latitude/longitude). The server reads
+    /// Hand-placed spawn points, vehicles, items and animal herds (latitude/longitude). The server reads
     /// these from the same file; the importer ignores them.
     #[serde(default)]
     spawns: Vec<serde_json::Value>,
@@ -65,8 +65,6 @@ struct Area {
     vehicles: Vec<serde_json::Value>,
     #[serde(default)]
     items: Vec<serde_json::Value>,
-    #[serde(default)]
-    bots: Vec<serde_json::Value>,
     #[serde(default)]
     animals: Vec<serde_json::Value>,
     /// The importer's other options (`ocad`, `minimap_image`, ...), which the page
@@ -183,7 +181,7 @@ async fn list_worlds(res: &mut Response) {
 async fn get_world(req: &mut Request, res: &mut Response) {
     let Some(name) = name_of(req, res) else { return };
     match read_area(&name) {
-        Some(area) => res.render(Json(serde_json::json!({ "name": name, "region": area.region.name(), "tiles": area.tiles, "cell": area.cell, "theme": area.theme, "groomed_paths": area.groomed_paths, "open_water": area.open_water, "river_tint": area.river_tint, "tint_all_water": area.tint_all_water, "buses": area.buses.unwrap_or(false), "spawns": area.spawns, "vehicles": area.vehicles, "items": area.items, "bots": area.bots, "animals": area.animals }))),
+        Some(area) => res.render(Json(serde_json::json!({ "name": name, "region": area.region.name(), "tiles": area.tiles, "cell": area.cell, "theme": area.theme, "groomed_paths": area.groomed_paths, "open_water": area.open_water, "river_tint": area.river_tint, "tint_all_water": area.tint_all_water, "buses": area.buses.unwrap_or(false), "spawns": area.spawns, "vehicles": area.vehicles, "items": area.items, "animals": area.animals }))),
         None => fail(res, StatusCode::NOT_FOUND, "no such world"),
     }
 }
@@ -551,22 +549,17 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_area_keeps_its_bots_and_their_routes() {
-        let sent = r#"{"tiles":[{"gx":1,"gy":2}],"spawns":[],"vehicles":[],"items":[],
-            "bots":[{"lat":63.82,"lon":20.29,"team":2,"skill":0.8,"route":[{"lat":63.82,"lon":20.29},{"lat":63.83,"lon":20.3}]}]}"#;
-        let area: Area = serde_json::from_str(sent).unwrap();
-        let saved: serde_json::Value = serde_json::from_slice(&serde_json::to_vec(&area).unwrap()).unwrap();
-        let bot = &saved["bots"][0];
-        assert_eq!((bot["team"].as_u64(), bot["skill"].as_f64()), (Some(2), Some(0.8)));
-        assert_eq!(bot["route"].as_array().map(Vec::len), Some(2));
+    fn a_saved_area_keeps_its_herds() {
         let herd: Area = serde_json::from_str(r#"{"tiles":[],"animals":[{"kind":20,"lat":63.82,"lon":20.29,"count":5}]}"#).unwrap();
         let saved: serde_json::Value = serde_json::from_slice(&serde_json::to_vec(&herd).unwrap()).unwrap();
         assert_eq!(saved["animals"][0]["count"].as_u64(), Some(5));
-        // An area with no bots, animals or ground resolution loads, and saves without a `cell`.
+        // An area with no animals or ground resolution loads, and saves without a `cell`, and with no
+        // bots: they are placed as squads in the world's scenario.
         let old: Area = serde_json::from_str(r#"{"tiles":[]}"#).unwrap();
-        assert!(old.bots.is_empty() && old.animals.is_empty());
+        assert!(old.animals.is_empty());
         assert_eq!(old.cell, None);
-        assert!(!String::from_utf8(serde_json::to_vec(&old).unwrap()).unwrap().contains("cell"));
+        let saved = String::from_utf8(serde_json::to_vec(&old).unwrap()).unwrap();
+        assert!(!saved.contains("cell") && !saved.contains("bots"));
     }
 
     #[test]
@@ -589,7 +582,7 @@ mod tests {
     #[test]
     fn a_save_from_the_page_keeps_the_orienteering_map() {
         let old: Area = serde_json::from_str(r#"{"tiles":[],"ocad":"maps/a.ocd","ocad_shift":[1,2],"minimap_image":"maps/a.jpg"}"#).unwrap();
-        let mut sent: Area = serde_json::from_str(r#"{"tiles":[{"gx":1,"gy":2}],"cell":1,"spawns":[],"vehicles":[],"items":[],"bots":[]}"#).unwrap();
+        let mut sent: Area = serde_json::from_str(r#"{"tiles":[{"gx":1,"gy":2}],"cell":1,"spawns":[],"vehicles":[],"items":[]}"#).unwrap();
         sent.keep_options(Some(old));
         let saved: serde_json::Value = serde_json::from_slice(&serde_json::to_vec(&sent).unwrap()).unwrap();
         assert_eq!(saved["ocad"], "maps/a.ocd");

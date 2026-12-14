@@ -100,10 +100,10 @@ pub const FLAG_DEAD: u8 = 1 << 1;
 /// Holding crouch, so other clients can pose them low.
 pub const FLAG_CROUCHING: u8 = 1 << 2;
 /// A soldier holds aim with a gun in hand, so other clients draw it brought up to the eye
-/// (GUN-HANDLING.md).
+/// (PEOPLE.md#gun-handling).
 pub const FLAG_AIMING: u8 = 1 << 3;
 /// A soldier is reloading the gun in hand, so other clients play the reload from when the bit comes on,
-/// over the gun's `reload_ticks` (GUN-HANDLING.md).
+/// over the gun's `reload_ticks` (PEOPLE.md#gun-handling).
 pub const FLAG_RELOADING: u8 = 1 << 4;
 /// A rooster is mid-crow, so clients play its crow animation and sound.
 pub const FLAG_CROWING: u8 = 1 << 7;
@@ -436,9 +436,9 @@ messages! {
     #[derive(Copy, Default, Eq)]
     [C_AIM] ClientAim { x: i16, y: i16, z: i16, yaw: i16, pitch: i16, speed: u16 }
 
-    /// A tap on the delivery phone (DELIVERY.md): `action` is `PHONE_ACCEPT` to take job `job` off the
+    /// A tap on the delivery phone (GAME-MODES.md#deliveries): `action` is `PHONE_ACCEPT` to take job `job` off the
     /// board, `PHONE_CANCEL` to give it back before its parcel is fetched, or `PHONE_ORDER` to buy a
-    /// vehicle of kind `job` at the dealer the player stands by (DEALERS.md).
+    /// vehicle of kind `job` at the dealer the player stands by (GAME-MODES.md#vehicle-dealers).
     #[derive(Copy, Eq)]
     [C_PHONE] Phone { action: u8, job: u32 }
 
@@ -484,9 +484,9 @@ messages! {
     #[derive(Eq)]
     [S_KILL] Kill { killer: u32, victim: u32, weapon: u8, killer_kills: u16, victim_deaths: u16, style: u8, yaw: i16 as mrad, power: u8 as fifth }
 
-    /// `held` is the seconds they have carried the backpack (BACKPACK.md), 0 where there is none, and
+    /// `held` is the seconds they have carried the backpack (GAME-MODES.md#the-backpack), 0 where there is none, and
     /// `cash` what they have to spend: `STARTING_CASH` on joining, plus what they have earned
-    /// delivering (DELIVERY.md), less what they have bought (DEALERS.md).
+    /// delivering (GAME-MODES.md#deliveries), less what they have bought (GAME-MODES.md#vehicle-dealers).
     #[derive(Eq)]
     [] Score { id: u32, kills: u16, deaths: u16, held: u16, cash: u32 }
 
@@ -512,7 +512,7 @@ messages! {
     /// A building or tree that is gone. `kind` is `OBJ_*`; `(col, row, index)` is the object's `ObjId`;
     /// `yaw` is the way a tree falls, or the direction a blast came from for a building; `force` how
     /// violently it went (0 for a joiner's catch-up); `stage` how far it has grown back since
-    /// (`GROWN_*`, REGROWTH.md): `GROWN_LOG` when it has just gone.
+    /// (`GROWN_*`, DESTRUCTION.md#regrowth): `GROWN_LOG` when it has just gone.
     #[derive(Eq)]
     [] DestroyedObject { kind: u8, col: u16, row: u16, index: u32, yaw: i16 as mrad, force: u8 as byte, stage: u8 }
 
@@ -576,7 +576,7 @@ messages! {
     /// A crater a blast dug: where it is centred on the ground plane, how wide it is and how deep at the
     /// middle, all in whole centimetres (`terrain::Ground::dig`, which the client mirrors sample for
     /// sample), and how long ago it was dug, seconds (0 when live). Then how the shell struck, which
-    /// only the marks painted on the ground read (SCORCH.md): `yaw` the heading it flew along over the
+    /// only the marks painted on the ground read (DESTRUCTION.md#scorch): `yaw` the heading it flew along over the
     /// ground (`look`'s convention: 0 faces -Z), `dip` how steeply (0 skimming the ground, 1 straight
     /// down or with no heading at all), `contact` how squarely it burst on the ground (1 in it, towards
     /// 0 as it burst above it or on a vehicle), and `solid` for a solid shot, which burns nothing.
@@ -596,7 +596,7 @@ messages! {
     [] DugTile { col: u16, row: u16, runs: Vec<i32> }
 
     /// Sent on a reliable stream to a player who just joined, before the craters: every tile whose
-    /// ground was dug, in batches (CRATERS.md, "Lasting ground").
+    /// ground was dug, in batches (DESTRUCTION.md#craters, "Lasting ground").
     #[derive(Eq)]
     [S_DUG] Dug { tiles: Vec<DugTile> }
 
@@ -606,7 +606,7 @@ messages! {
     [] RegrownObject { kind: u8, col: u16, row: u16, index: u32, stage: u8 }
 
     /// Sent on a reliable stream to everyone when felled trees grow back a stage or broken fences and
-    /// walls are mended (REGROWTH.md), nowhere a player could see it happen.
+    /// walls are mended (DESTRUCTION.md#regrowth), nowhere a player could see it happen.
     #[derive(Eq)]
     [S_REGROWN] Regrown { objects: Vec<RegrownObject> }
 
@@ -614,7 +614,7 @@ messages! {
     #[derive(Copy, Eq)]
     [] HealedTile { col: u16, row: u16 }
 
-    /// Sent on a reliable stream to everyone when craters have healed (CRATERS.md, "Healing"): these
+    /// Sent on a reliable stream to everyone when craters have healed (DESTRUCTION.md#craters, "Healing"): these
     /// tiles' ground is as the importer left it again, and the craters that reached only them, or
     /// tiles never dug, are forgotten with their marks.
     #[derive(Eq)]
@@ -625,14 +625,14 @@ messages! {
     #[derive(Eq)]
     [S_MARKS] Marks { tick: u32, marks: Vec<HullMark> }
 
-    /// Sent on a reliable stream to everyone, in a world with the backpack (BACKPACK.md): when its
+    /// Sent on a reliable stream to everyone, in a world with the backpack (GAME-MODES.md#the-backpack): when its
     /// circle moves or it changes hands, once a second besides, and to a joiner. The backpack is
     /// somewhere within `radius` of `(x, z)`, not necessarily near the middle. `carrier` is who has it, 0
     /// when it lies on the ground, and `held` their seconds carrying it in all.
     #[derive(Copy, Eq)]
     [S_BACKPACK] Backpack { x: i32 as cm, z: i32 as cm, radius: u16 as cm, carrier: u32, held: u16 }
 
-    /// A job on the delivery board (DELIVERY.md): fetch a parcel at the shop's door `(shop_x, shop_z)`
+    /// A job on the delivery board (GAME-MODES.md#deliveries): fetch a parcel at the shop's door `(shop_x, shop_z)`
     /// and carry it to the house's door `(house_x, house_z)`, for `pay` in full within `par` seconds
     /// of fetching it.
     #[derive(Copy, Eq)]
@@ -651,18 +651,18 @@ messages! {
     [S_JOBS] Jobs { offers: Vec<JobOffer>, mine: Vec<JobState> }
 
     /// Sent on a reliable stream to everyone when vehicles come out of a fuel station's wash, healed
-    /// (FUEL.md): the ids of those that did this tick, so every client takes the dents, holes, scorch
+    /// (VEHICLES.md#fuel): the ids of those that did this tick, so every client takes the dents, holes, scorch
     /// and blood off them.
     #[derive(Eq)]
     [S_WASHED] Washed { vehicles: Vec<u32> }
 
-    /// Sent on a reliable stream to everyone when a vehicle is bought at a dealer (DEALERS.md): `by`
+    /// Sent on a reliable stream to everyone when a vehicle is bought at a dealer (GAME-MODES.md#vehicle-dealers): `by`
     /// paid for vehicle `vehicle` of kind `kind`, which left them `cash`, at the dealer that is index
     /// `dealer` of the manifest's `dealers`, whose carport door rolls up.
     #[derive(Copy, Eq)]
     [S_ORDERED] Ordered { by: u32, kind: u8, vehicle: u32, cash: u32, dealer: u16 }
 
-    /// Sent on a reliable stream to everyone when a vehicle is sold to a dealer (DEALERS.md): `by`
+    /// Sent on a reliable stream to everyone when a vehicle is sold to a dealer (GAME-MODES.md#vehicle-dealers): `by`
     /// drove vehicle `vehicle` of kind `kind` in through the door of the dealer that is index `dealer`
     /// of the manifest's `dealers`, and was paid `pay`, which makes `cash` in all.
     #[derive(Copy, Eq)]

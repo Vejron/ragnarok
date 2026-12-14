@@ -1,7 +1,7 @@
 //! Ski lifts: where each chair of a lift is at a server tick. A chair is not an entity: the cable runs
 //! at `LIFT_SPEED` from tick zero, so a chair's place is a function of its lift, its number and the
 //! tick, the same on the server (which carries riders on it) and the client (which draws every chair;
-//! `client/src/sim/lifts.ts` mirrors this file, and a test holds the two together). LIFTS.md.
+//! `client/src/sim/lifts.ts` mirrors this file, and a test holds the two together). BUILDINGS.md#ski-lifts.
 //!
 //! The cable is a loop: up the lift on the right of its line, round the top station's bull wheel,
 //! down on the left and round the bottom station's wheel. It runs straight from pylon to pylon.

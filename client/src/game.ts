@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from '@ragnarok/engine'
 import {
   FLAG_GROUNDED, NOTICE_SAY, encodeInput, encodePing, toAxis, toMrad, type ClientHands, type InputFrame, type ServerMessage } from './net/codec'
 import type { DriveState, Entity } from './entities/units'
-import init, { Backoff, Mounted, Others, RttEstimator, ServerClock, TitanGuard } from './sim/wasm/sim'
+import init, { Audible, Backoff, Flinch, Mounted, Others, People as WasmPeople, RttEstimator, ServerClock, TitanGuard } from './sim/wasm/sim'
 import { ConnectionHealth } from './net/health'
 import { Transport } from './net/transport'
 import {
@@ -50,7 +50,6 @@ import { splash } from './render/splash'
 import { Debris } from './render/debris'
 import { Gore } from './render/gore'
 import { spatterCar } from './render/carblood'
-import { Ragdolls } from './sim/ragdoll'
 import { BasketChains } from './sim/chains'
 import { Surfaces, SURFACE_GRASS } from './sim/surface'
 import { Waters } from './sim/waters'
@@ -60,7 +59,7 @@ import { MortarArc } from './render/mortar-arc'
 import { ProjectileTrails } from './render/trails'
 import { Rockets } from './render/rockets'
 import { BOLT, Rounds } from './render/rounds'
-import { Flinch } from './render/flinch'
+import { Rocking } from './render/rocking'
 import { HullMarks } from './render/hullmarks'
 import { Callouts } from './callouts'
 import { saveLook, type Look } from './render/look'
@@ -164,6 +163,7 @@ import { DeliveryTracker, money } from './deliveries'
 import { Bodies } from './bodies'
 import { Bricklayer } from './bricklayer'
 import { LocalPlayer } from './localplayer'
+import { enclosedSeat } from './render/looks'
 import { allies, colorFor, colorIndexFor, cssColor, forgetAllPlayers, forgetPlayer, isBot, isZombie, loadProfile, nameFor, profileQuery, setPlayer, teamFor } from './profile'
 
 // The overlay and its tests import these from here.
@@ -418,12 +418,12 @@ export class Game {
   /** Dents, scorches, holes and gouges where rounds struck armoured vehicles, drawn as the scene's scars. */
   private readonly hullMarks: HullMarks
   /** Vehicles rocking from the rounds that strike them, as drawn. */
-  private readonly flinch = new Flinch()
+  private readonly flinch = new Rocking()
   /** What the armour made of the player's rounds, and of the rounds that struck their vehicle. */
   private readonly callouts = new Callouts()
-  /** The backpack's circle and carrier (BACKPACK.md). */
+  /** The backpack's circle and carrier (GAME-MODES.md#the-backpack). */
   private readonly backpack = new BackpackTracker()
-  /** The delivery board and the player's own jobs (DELIVERY.md). */
+  /** The delivery board and the player's own jobs (GAME-MODES.md#deliveries). */
   private readonly deliveries = new DeliveryTracker()
   private readonly chase = new ChaseCam()
   /** Follows a driven golf ball away. */
@@ -431,9 +431,9 @@ export class Game {
   private readonly pickupModels = new Pickups()
   /** Items on the ground, as drawn. */
   private readonly lying = new LyingItems(this.pickupModels)
-  /** The backpack lying on the ground, as drawn (BACKPACK.md). */
+  /** The backpack lying on the ground, as drawn (GAME-MODES.md#the-backpack). */
   private readonly backpackModels = new LyingBackpacks()
-  /** Delivery parcels lying on the ground, as drawn (DELIVERY.md). */
+  /** Delivery parcels lying on the ground, as drawn (GAME-MODES.md#deliveries). */
   private readonly parcelModels = lyingParcels()
   /** The arc a grenade in hand would take, drawn while one is held. */
   private readonly trajectory = new TrajectoryView()
@@ -485,9 +485,9 @@ export class Game {
   /** The HUD, drawn by the renderer over each frame. */
   private readonly hudLayer = new HudLayer()
   private readonly hud = new InGameHud(this.hudLayer)
-  /** The world's map tiles, which the minimap and the phone's map draw from (PHONE.md). */
+  /** The world's map tiles, which the minimap and the phone's map draw from (GAME-MODES.md#the-phone). */
   private readonly mapTiles = new MapTiles()
-  /** What the held phone shows, and what a tap on it does (PHONE.md). */
+  /** What the held phone shows, and what a tap on it does (GAME-MODES.md#the-phone). */
   private readonly phoneScreen = new PhoneScreen({
     phone: (action, job) => this.phone(action, job),
     open: (app) => {
@@ -509,7 +509,7 @@ export class Game {
   /** A helicopter pilot's collective lever, and the seat (`vehicle:index`) it was last taken up in. */
   private readonly lever = new CollectiveLever()
   private leverSeat: string | null = null
-  /** The ski lift's chair the server says the local player rides (LIFTS.md); null when not on one. */
+  /** The ski lift's chair the server says the local player rides (BUILDINGS.md#ski-lifts); null when not on one. */
   private lifted: { lift: number; chair: number; seat: number } | null = null
   /** The Titan's fist the local player is held in, and where the server last had them. */
   private heldBy: { vehicle: number; hand: number; at: Vec3 } | null = null
@@ -522,15 +522,13 @@ export class Game {
   /** The signs at the world's bus stops, once the world is known. */
   private busStops: BusStops | null = null
   private fuelStations: FuelStations | null = null
-  /** The world's vehicle dealers' carports (DEALERS.md). */
+  /** The world's vehicle dealers' carports (GAME-MODES.md#vehicle-dealers). */
   private dealers: Dealers | null = null
   /** Where the camera goes while seated, by the seat's rig. */
   private readonly cameras: Cameras
   private predictor: Predictor | null = null
   private motor: SimMotor | null = null
-  /** Knocked-down soldiers tumbling as ragdolls (KNOCKDOWN.md), once the world's physics is up. */
-  private ragdolls: Ragdolls | null = null
-  /** The chains of the disc golf baskets near the player, swinging (DISC-GOLF.md), and their tees. */
+  /** The chains of the disc golf baskets near the player, swinging (GAME-MODES.md#disc-golf), and their tees. */
   private chains: BasketChains | null = null
   private chainsView: ChainsView | null = null
   private teePads: TeePads | null = null
@@ -621,6 +619,8 @@ export class Game {
     }
     this.scene.scene.add(this.crowd.root)
     this.scene.scene.add(this.troop.root)
+    // The apes' ragdolls are the people's, as the soldiers' are.
+    this.troop.people = () => this.crowd.people
     this.scene.scene.add(this.effects.root, this.view.damage.root, this.view.cubes.root, this.damageNumbers.root)
     this.scene.scene.add(this.rocketModels.root, this.trails.root)
     this.scene.scene.add(this.pickupModels.root, this.backpackModels.root, this.parcelModels.root)
@@ -722,7 +722,7 @@ export class Game {
 
   async start() {
     const load = this.loading
-    // Everything that waits on nothing but the network or the GPU starts at once (LOAD-TIME.md); each
+    // Everything that waits on nothing but the network or the GPU starts at once (PERFORMANCE.md#cold-start-load-benchmjs); each
     // is awaited where it is first needed.
     const gpu = load.run('renderer', () => this.scene.init())
     const manifest = load.run('world', () => loadManifest())
@@ -826,6 +826,11 @@ export class Game {
     this.hits = new HitFeedback()
     const { memory } = await init()
     this.others = new OthersView(new Others(), memory)
+    // The people's gaits and poses in the WASM (PEOPLE.md, PEOPLE.md#the-far-crowd), read from the model the
+    // soldier came as, a few tens of milliseconds: every soldier moves by them, the local one from the
+    // first frame on, so they are read while the tiles are still being prepared rather than after.
+    const people = soldier.then(() => load.time('poses', () => this.crowd.posed(WasmPeople, memory)))
+    people.catch(() => {})
     const motor = await SimMotor.create(world.bytes)
     // The lifts' pylons and stations come from the sim's own shapes, so the WASM must be up first.
     this.liftView = new LiftView(world.lifts)
@@ -839,7 +844,10 @@ export class Game {
     this.motor = this.view.motor = motor
     // A vehicle's gun's rounds have their arcs cast against the same physics.
     this.rounds.attach(new Mounted(), motor.sim, memory)
-    this.ragdolls = new Ragdolls(motor)
+    this.flinch.attach(new Flinch(), memory)
+    this.sounds.attach(new Audible(), memory)
+    // The ragdolls' copies of the scenery are the old world's.
+    this.crowd.people?.clearRagdolls()
     this.teePads = new TeePads(world.discGolf ?? [])
     this.scene.scene.add(this.teePads.root)
     // Before the first tile is attached, so its baskets are known.
@@ -856,7 +864,7 @@ export class Game {
     // Nothing is drawn yet: every building of the first tiles is made solid now, not a few a frame.
     await load.run('buildings', () => this.view.buildNear({ x, z }, true))
     // The local soldier is drawn from the first frame on.
-    await soldier
+    await people
     this.predictor = new Predictor(motor, { position: [x, this.terrain.heightAt(x, z) + STANDING_Y, z], yaw: 0, vy: 0, grounded: true, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, lost: 0, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false })
     this.avatars.local()
     if (this.disposed) return
@@ -1105,14 +1113,14 @@ export class Game {
         }
         break
       case 'ordered': {
-        // Bought at a dealer (DEALERS.md): the buyer's cash goes down, and the carport's door rolls up.
+        // Bought at a dealer (GAME-MODES.md#vehicle-dealers): the buyer's cash goes down, and the carport's door rolls up.
         this.board.cash(message.by, message.cash)
         this.dealers?.ordered(message.dealer)
         if (message.by === this.localId) this.notices.receive(NOTICE_SAY, `Your ${vehicleDef(message.kind).name} is ready in the carport`, now)
         break
       }
       case 'sold': {
-        // Driven in through a dealer's door and sold (DEALERS.md): the seller's cash goes up.
+        // Driven in through a dealer's door and sold (GAME-MODES.md#vehicle-dealers): the seller's cash goes up.
         this.board.cash(message.by, message.cash)
         this.dealers?.ordered(message.dealer)
         if (message.by === this.localId) this.notices.receive(NOTICE_SAY, `Sold the ${vehicleDef(message.kind).name} for ${money(message.pay)}`, now)
@@ -1453,6 +1461,8 @@ export class Game {
     t = lap('frame.tiles', t)
     this.events.play(renderTick)
     this.flying.run(sampled, entityFrame)
+    // Every vehicle, projectile and siren has been reported: what is heard of them is heard.
+    this.sounds.hear(dt)
     // After the discs are placed, so the chains meet a disc where it is drawn.
     this.chains?.update(this.scene.camera.position, this.rocketModels.discsDrawn(), dt)
     this.chainsView?.update()
@@ -1460,7 +1470,7 @@ export class Game {
     this.events.smokeBarrels(dt)
     this.drawAims(moment)
     this.updateEffects(dt)
-    this.hearSurroundings(dt, renderTick, view, moment.seated, position)
+    this.hearSurroundings(dt, renderTick, seat !== null && enclosedSeat(seat.kind, seat.index), moment.seated, position)
     t = lap('frame.effects', t)
 
     const cars = this.vehicles.placed
@@ -1473,9 +1483,11 @@ export class Game {
     // The local soldier in an ape's hands, now that the ape is where it is this frame.
     if (this.gripped && !moment.seated && this.player.alive) this.soldiers.hang(this.avatars.local(), this.gripped.grip)
     this.bodies.limbs(sampled, this.localId, now)
-    if (this.ragdolls) {
+    const people = this.crowd.people
+    if (people) {
       const at = this.scene.camera.position
-      this.bodies.knockdowns(this.ragdolls, sampled, { id: this.localId, state: this.predictor?.state, at: this.localAt, seated: moment.seated, dead: !this.player.alive }, [at.x, at.y, at.z], dt)
+      const me = { id: this.localId, state: this.predictor?.state, at: this.localAt, seated: moment.seated, dead: !this.player.alive }
+      this.bodies.knockdowns(people, this.motor?.sim ?? null, sampled, me, [at.x, at.y, at.z], dt)
     }
     t = lap('frame.people', t)
     this.surroundings.bendGrass(standing ? position : null, this.soldiers.nearby, cars)
@@ -2054,7 +2066,7 @@ export class Game {
     return { cash: this.board.cashOf(this.localId), distance: Number.isFinite(distance) ? distance : null, near: !seated && distance <= DEALER_REACH }
   }
 
-  /** A tap on the delivery phone (`PHONE_*`, DELIVERY.md): sent reliably, as it must not be lost. */
+  /** A tap on the delivery phone (`PHONE_*`, GAME-MODES.md#deliveries): sent reliably, as it must not be lost. */
   phone(action: number, job: number) {
     this.transport.sendReliable(encodePhone(action, job))
   }
@@ -2227,7 +2239,7 @@ export class Game {
    * Tells the ambience what is about the listener, looking round for the costly parts (trees, water, a
    * roof) every `SURROUND_PROBE` seconds, and muffles the world for a listener in a closed seat or under water.
    */
-  private hearSurroundings(dt: number, renderTick: number, view: SeatView | null, seated: boolean, position: readonly number[]) {
+  private hearSurroundings(dt: number, renderTick: number, enclosed: boolean, seated: boolean, position: readonly number[]) {
     const eye = this.scene.camera.position
     const s = this.surround
     s.at = [eye.x, eye.y, eye.z]
@@ -2253,7 +2265,7 @@ export class Game {
     this.ambience.update(s, dt)
     const level = this.waters?.surfaceAt(eye.x, eye.z, this.waveClock) ?? NO_WATER
     const underwater = level !== NO_WATER && eye.y < level
-    setMuffle(underwater ? 'water' : view?.enclosed && this.player.alive ? 'cabin' : 'none')
+    setMuffle(underwater ? 'water' : enclosed && this.player.alive ? 'cabin' : 'none')
   }
 
   /** The nearest water to `(x, z)` within `WATER_REACH`, metres off, and how fast it runs there, m/s; null with none. */
@@ -2403,7 +2415,10 @@ export class Game {
     this.cropLid?.setEnabled(!winter)
   }
 
-  /** Puts the ears where the camera is, last frame's pose, and moving with the vehicle the player is in. */
+  /**
+   * Puts the ears where the camera is, last frame's pose, and moving with the vehicle the player is in:
+   * on foot they are still, since the camera swings round the player and its motion is not theirs.
+   */
   private listen() {
     const camera = this.scene.camera
     const at = camera.position

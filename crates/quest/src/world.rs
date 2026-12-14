@@ -1,6 +1,6 @@
-//! A world on the headset, drawn by the engine (`vkengine`, QUEST.md's phase 3): its tiles are read
+//! A world on the headset, drawn by the engine (`vkengine`, QUEST.md's "The engine"): its tiles are read
 //! from the app's own directory, where `scripts/quest-run.sh --world` puts them. With a server to join
-//! (`--server`) the player is an ape in its game (APE.md, QUEST.md's phase 4): `client-core`
+//! (`--server`) the player is an ape in its game (APE.md, QUEST.md's "Playing"): `client-core`
 //! predicts it, and the play area hangs on it. With none the player flies through the world alone.
 //!
 //! | Control | As an ape | Flying |
@@ -45,16 +45,17 @@ use crate::{ape, loading};
 use crate::menu::{Asked, Choices, Menu, SMOOTH_TURN, Sticks, Talk};
 use crate::voice;
 use std::sync::Arc;
-use crate::figures::{self, Seen};
+use crate::figures::{Sat, Seen};
+use client_core::figure::ragdoll::Fallen;
 use crate::fire::{Fire, Heard};
-use crate::{cockpit, flinch, flying, gibs, hull, ragdoll, rams, recoil, scope, throw, wear, wrist};
+use crate::{cockpit, flying, gibs, hull, rams, recoil, scope, throw, wear, wrist};
 use crate::sound::{Ear, Muffle, Sound};
 use crate::hands::Held;
 use crate::harm::Harm;
 use shared::consts::{BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT, APE_CENTRE, APE_EYE_HEIGHT, GRAVITY, KIND_APE, KIND_SUBMARINE, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_LAMP, BUTTON_JUMP, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_ZOMBIE, STANCE_CHUTE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
 use shared::items::{HOTBAR_SLOTS, ItemKind, SLOT_NONE, def};
 use client_core::messages::ServerMessage;
-use shared::protocol::{is_drone, DAMAGE_FRONT, DEATH_BLAST, FLAG_LAMP, FLAG_RELOADING, LIMB_ARM_L, LIMB_ARM_R, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
+use shared::protocol::{is_drone, DAMAGE_FRONT, LIMB_ALL, FLAG_LAMP, FLAG_RELOADING, LIMB_ARM_L, LIMB_ARM_R, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
 use shared::terrain::Bowl;
 use vkengine::effects;
 use shared::quant::from_mrad;
@@ -81,9 +82,6 @@ use vkengine::maths;
 use vkengine::passes::COLOUR_FORMAT;
 use vkengine::resolution::Resolution;
 use vkengine::world::{Grid, Streamer, ground_height};
-
-/// Added to a player's id for their ape's ragdoll, so it is never the same doll as their soldier's.
-const APE_DOLL: u32 = 0x4000_0000;
 
 /// How far from the player a car's wheels are drawn riding their springs, metres (`SPRUNG_REACH`
 /// in the browser's `vehicles.ts`); further off they hang at rest.
@@ -425,6 +423,8 @@ struct Tally {
     ape: Option<(u8, f32, Drawn)>,
     /// The most rounds anyone fired that were in the air in one frame.
     flying: usize,
+    /// The most ragdolls moving in one frame.
+    ragdolls: usize,
     /// The most particles drawn in one frame.
     puffs: usize,
     /// Whether the left and the right controller were tracked in the newest frame, so their arms were drawn.
@@ -472,6 +472,18 @@ fn fallen(from: [f32; 3], along: [f32; 3], arc: Option<(f32, f32)>, cast: impl F
         velocity[1] -= gravity * FALL_STEP;
     }
     at
+}
+
+/// Where vehicle `id` is drawn, at `position` turned by `orientation`, as the blows it took rock it
+/// after `seconds` more (`client_core::flinch`), unless it is the one the player rides, `ridden`.
+/// That one is drawn as it is: the play area rides the hull unrocked, so that the view is never
+/// shaken, and a rocked hull would swing the cabin, the controls in the hands and the gun's sight
+/// marks off the player and off where the server lays the gun. Its spring is moved on all the same,
+/// so it rocks on as it should once they leave it. The browser rocks the hull of everything but the
+/// Titan its pilot looks out of (PARITY.md, "Copies that differ").
+fn drawn(flinch: &mut client_core::flinch::Flinch, ridden: Option<u32>, id: u32, position: [f64; 3], orientation: [f32; 4], seconds: f32) -> ([f64; 3], [f32; 4]) {
+    let rocked = flinch.pose(id, position, orientation, seconds);
+    if ridden == Some(id) { (position, orientation) } else { rocked }
 }
 
 /// Where a mark of what lies at `at` is drawn for an eye at `head`: on whatever stands between them,
@@ -789,7 +801,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut fates = gibs::Fates::default();
     let mut gibs = gibs::Gibs::default();
     let mut bleeds = gibs::Bleeds::default();
-    let mut dolls = ragdoll::Dolls::default();
+    // Everyone knocked down or falling as they die, and the dead lying as they fell.
+    let mut dolls = client_core::figure::ragdoll::Dolls::default();
     let mut grips = crate::grip::Grips::default();
     let mut notice = crate::notice::Notice::default();
     let mut measuring = crate::notice::Measuring::default();
@@ -798,7 +811,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut wreckage = vkengine::debris::Debris::default();
     // Where rounds have marked vehicles.
     let mut hull_marks = hull::HullMarks::default();
-    let mut flinch = flinch::Flinch::default();
+    let mut flinch = client_core::flinch::Flinch::default();
     // What is heard, from the recordings beside the world's files, in a game.
     let mut sound = options.server.is_some().then(|| Sound::speaking(&options.dir.with_file_name("sfx")));
     engine.particles.wind = WIND;
@@ -922,9 +935,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut loads = wrist::Loads::default();
     // How far each vehicle's wheels and rotors have turned.
     let mut turnings: HashMap<u32, spin::Turning> = HashMap::new();
-    // Every running vehicle in earshot, heard.
+    // Every running vehicle in earshot, what flies and the sirens, heard.
     let mut engines = crate::engines::Engines::default();
-    let mut flights = crate::flights::Flights::default();
     let mut splashes = crate::splash::Splashes::default();
     // The feet that came down and the guns worked this frame, to be heard: where (nothing: in the
     // player's own head), on what or which sound, and how hard a step.
@@ -1461,7 +1473,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             }
             // A car's driver steers with their hands on its wheel, and with a seat that has no gun
             // of its own the triggers are its pedals: the right accelerates, the left brakes and
-            // then reverses ([docs/COCKPIT.md](../../../docs/COCKPIT.md#cars)).
+            // then reverses ([docs/VEHICLES.md#cockpits](../../../docs/VEHICLES.md#steering-wheel-and-speedometer)).
             let car = riding.as_ref().filter(|sat| sat.seat == 0 && flier.is_none()).and_then(|sat| Some((sat, models.of(sat.kind)?.steering?, models.of(sat.kind)?.centre)));
             match car {
                 Some((sat, steering, centre)) => {
@@ -1584,12 +1596,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 fates.forget();
                 gibs.forget();
                 bleeds.forget();
-                dolls.forget();
+                dolls.clear();
                 grips.forget();
                 wears.forget();
                 wreckage.forget(&mut engine);
                 hull_marks = hull::HullMarks::default();
-                flinch = flinch::Flinch::default();
+                flinch.clear();
                 if let Some(chat) = &mut chat {
                     chat.reset();
                 }
@@ -1612,6 +1624,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     ServerMessage::Kill(kill) => {
                         harm.killed(&kill);
                         fates.killed(&kill);
+                        // The blow throws the body as it falls, if it is seen, as the browser's `Gore.die` has it.
+                        if models.people.as_ref().is_some_and(|people| people.figures.drawn(kill.victim)) {
+                            dolls.kill(kill.victim, kill.style, f64::from(kill.yaw) / 1000.0, f64::from(kill.power) / 5.0);
+                        }
                     }
                     ServerMessage::Destroyed(destroyed) => {
                         let news = std::mem::replace(&mut caught_up, true);
@@ -1737,10 +1753,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             // Everyone else, a little behind the newest snapshot and blended between two.
             // Those on foot are posed by the soldier's rig, as what they do; the rest are rigid.
             if let Some(people) = &mut models.people {
-                people.figures.begin();
+                people.figures.begin(&mut dolls);
             }
             if let Some(apes) = &mut models.apes {
-                apes.begin();
+                apes.begin(&mut dolls);
             }
             if link.client.clock.synced() {
                 let tick = link.client.clock.tick_at(now) - link.client.clock.interp_delay();
@@ -1813,6 +1829,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     figures[figure].position = pose_eyes(floor, [seen_from[0] + offset[0], seen_from[1] + offset[1], seen_from[2] + offset[2]]);
                 }
                 gunfire.ear = Some((std::array::from_fn(|k| floor[k] + f64::from(head[k])), link.client.local_id));
+                // Who is near enough the eyes for the layer the browser lays near its camera (the feet
+                // on the ground, the hand on the grip), a scope looked through counting by its zoom,
+                // as the browser's `animationFocus` counts it.
+                let eyes: [f64; 3] = std::array::from_fn(|k| floor[k] + f64::from((pose(0).1[k] + pose(1).1[k]) * 0.5));
+                let zoom = scoped.as_ref().map_or(1.0, |scope| f64::from(scope.zoom));
+                let near = |at: [f64; 3]| ((at[0] - eyes[0]).powi(2) + (at[1] - eyes[1]).powi(2) + (at[2] - eyes[2]).powi(2)).sqrt() / zoom < client_core::figure::ik::LAYER_RANGE;
                 let in_flight = others::in_flight(&link.client.entities.store);
                 tally.flying = tally.flying.max(gunfire.draw(tick, seconds, &mut link.client.entities.rounds, &in_flight, &mut bodies, &mut engine.streaks, &mut engine.particles, |x, z| streamer.surface_at(x, z), |at| {
                     // At or under the water's surface, waves and all, or its still level, as the browser's `Surroundings.watery`.
@@ -1820,8 +1842,18 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     let (x, z) = (at[0] as f32, at[2] as f32);
                     physics.water_surface(x, z).is_some_and(|surface| at[1] as f32 <= surface.max(physics.water_level(x, z).unwrap_or(surface)) + 0.05)
                 }));
-                // What is heard while it lasts: rockets, shells and bombs in flight, and sirens.
-                let mut held_sources: Vec<crate::flights::Source> = in_flight.iter().filter_map(|shot| crate::flights::of(shot.kind).map(|kind| crate::flights::Source { id: shot.id, kind, at: shot.position })).collect();
+                // Whoever fired, swung or threw, as the picture reaches it, is drawn doing so.
+                for (id, kick) in gunfire.kicked.drain(..) {
+                    if let Some(people) = &mut models.people {
+                        people.figures.kicked(id, kick);
+                    }
+                }
+                // What is heard while it lasts: rockets, shells and bombs in flight, each at the
+                // velocity it is drawn going.
+                for shot in &in_flight {
+                    let velocity = shot.heading.map_or([0.0; 3], |heading| heading.map(|c| f64::from(c * shot.speed)));
+                    engines.projectile(shot.id, shot.kind, shot.position, velocity);
+                }
                 // A round through a window breaks its pane, and one that stopped on a window marks
                 // nothing else; the rest strike what they met. A blast breaks the panes round it.
                 // Glass lands on the ground, or the floor, under where it is thrown.
@@ -1916,6 +1948,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             Heard::Crack { at } => sound.crack(at),
                             Heard::Ricochet { at } => sound.ricochet(at),
                             Heard::Crash { at, vehicle } => sound.crash(at, engines.impact_speed(vehicle)),
+                            Heard::Scrape { vehicle } => engines.scrape(vehicle),
                             Heard::Launch { at, what } => sound.launch(at, what),
                             Heard::Splash { at } => sound.splash(at, 1.6, 22.0),
                         }
@@ -1945,8 +1978,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 let mut hulls: HashMap<u32, ([f64; 3], [f32; 4], u8, f32)> = HashMap::new();
                 let mut marked = Vec::new();
                 let mut bled = Vec::new();
-                dolls.step(&link.client.world.physics, seconds);
-                let everyone = others::shown(&link.client.entities.store, link.client.local_id);
+                let mut everyone = others::shown(&link.client.entities.store, link.client.local_id);
                 // Whoever is in a fist of the Titan the player pilots is drawn in that fist as the
                 // player's own prediction has it, not a round trip behind where the server has it.
                 let gripped = driven.and_then(|(id, position, orientation)| {
@@ -1982,7 +2014,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 tyres.begin(&mut engine.ruts);
                 // How dark it is, for how strongly lamps shine.
                 let night = crate::ambience::night_at(day_phase(options.time, Some(&*link), now));
-                for mut shown in everyone {
+                for shown in &mut everyone {
                     if let Some((titan, gap)) = gripped
                         && let Some(held) = shown.entity.held.as_ref().filter(|held| held.vehicle == titan)
                     {
@@ -1993,14 +2025,45 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         shown.position = position.map(f64::from);
                         shown.orientation = orientation;
                     }
+                }
+                // Before anyone is drawn: what has become of each soldier in sight, and what the
+                // ragdolls see of everyone on foot, which brings them into line and runs them on. A
+                // ragdoll is made from the pose drawn a frame before.
+                let mut fated_of: HashMap<u32, gibs::Fated> = HashMap::new();
+                for shown in &everyone {
+                    let flags = shown.entity.flags.clone().unwrap_or_default();
+                    if matches!(flags.stance, STANCE_GHOST | STANCE_FORM) {
+                        continue;
+                    }
+                    let dead = flags.flags & FLAG_DEAD != 0;
+                    let down = flags.stance == STANCE_DOWN;
+                    let velocity = shown.entity.motion.as_ref().map_or([0.0; 3], |motion| [motion.knock_x, motion.vy, motion.knock_z].map(|v| f64::from(from_cm_i16(v))));
+                    if shown.kind == KIND_APE {
+                        if models.apes.is_some() {
+                            dolls.see(Fallen { key: ape::DOLL | shown.id, intact: true, down, dead, at: shown.position, velocity, lost: 0 });
+                        }
+                    } else if let Some(people) = &models.people
+                        && people.parts(shown.kind, shown.id, flags.held).is_some()
+                    {
+                        let limbs = shown.entity.limbs.as_ref().map_or(0, |limbs| limbs.lost);
+                        let fate = fates.soldier(shown.id, dead, limbs, seconds);
+                        fated_of.insert(shown.id, fate);
+                        // One blown to pieces has no body to fall.
+                        dolls.see(Fallen { key: shown.id, intact: fate.lost != gibs::ALL, down, dead, at: shown.position, velocity, lost: limbs & LIMB_ALL });
+                    }
+                }
+                let moving = crate::figures::ragdolls(&mut dolls, &link.client.world.physics, eyes, seconds, models.people.as_mut().map(|people| &mut people.figures), models.apes.as_mut());
+                tally.ragdolls = tally.ragdolls.max(moving);
+                for shown in everyone {
                     let [x, y, z] = shown.position;
                     let flags = shown.entity.flags.clone().unwrap_or_default();
-                    // Someone on foot splashes into the water and out of it, and is heard working their gun.
+                    // Someone on foot splashes into the water and out of it, and an ape is heard working
+                    // its gun (a soldier's gait has them heard as it reloads, below).
                     if matches!(shown.kind, KIND_APE | shared::consts::KIND_SOLDIER | shared::consts::KIND_ZOMBIE) && shown.entity.seated.is_none() {
                         let centre = if shown.kind == KIND_APE && shown.entity.reach.is_some() { APE_CENTRE } else { STAND_CENTRE };
                         let level = link.client.world.physics.water_surface(x as f32, z as f32);
                         splashes.wade(shown.id, [x, y - f64::from(centre), z], level, seconds);
-                        if flags.flags & (FLAG_RELOADING | FLAG_DEAD) == FLAG_RELOADING {
+                        if shown.kind == KIND_APE && flags.flags & (FLAG_RELOADING | FLAG_DEAD) == FLAG_RELOADING {
                             let one_arm = shown.entity.limbs.as_ref().is_some_and(|limbs| limbs.lost & (LIMB_ARM_L | LIMB_ARM_R) != 0);
                             heard_handling.extend(reloads.run(shown.id, flags.held, None, one_arm, seconds).map(|sound| (Some(shown.position), sound)));
                         }
@@ -2040,28 +2103,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             };
                             let pose = joints.len() as u32;
                             let drawn = apes.pose(shown.id, &seen, seconds, &mut joints);
-                            let from = |offset: [f32; 3]| [x + f64::from(offset[0]), y + f64::from(offset[1]), z + f64::from(offset[2])];
-                            let (mut position, mut orientation) = (from(drawn.offset), drawn.orientation);
                             // Knocked down or seen to drop, it falls as a ragdoll as a soldier does,
                             // made from how it stood; up again, it eases out of how it was left.
-                            let mut ragdolled = false;
-                            if let Some(carriage) = &apes.carriage {
-                                let key = APE_DOLL | shown.id;
-                                let thrown = shown.entity.motion.as_ref().map_or([0.0; 3], |motion| [motion.knock_x, motion.vy, motion.knock_z].map(from_cm_i16));
-                                // An ape has no gore: it falls on as it was moving, as a blast throws a body.
-                                let death = ragdoll::Death { style: DEATH_BLAST, yaw: heading, power: 0.0, velocity: thrown };
-                                let fallen = ragdoll::Fallen { id: key, dead, down: flags.stance == STANCE_DOWN, lost: 0, at: [x, y, z], thrown };
-                                let (offset, turn) = drawn.upright;
-                                let figure = ragdoll::Figure { position: from(offset), orientation: turn, palette: &mut joints[pose as usize..] };
-                                let held = dolls.soldier(&link.client.world.physics, carriage, fallen, Some(death), figure);
-                                // There is no clip of an ape getting up: the ease alone carries it out of the ragdoll's pose.
-                                let _ = dolls.rises(key);
-                                if let Some(origin) = held {
-                                    (position, orientation, ragdolled) = (origin, NO_TURN, true);
-                                } else if !dead {
-                                    dolls.ease(key, ragdoll::Figure { position: from(offset), orientation: turn, palette: &mut joints[pose as usize..] });
-                                }
-                            }
+                            let held = apes.ragdoll(shown.id, [x, y, z], &drawn, &mut dolls, &mut joints, pose as usize);
+                            let ragdolled = held.is_some();
+                            let (position, orientation) = held.unwrap_or(([x + f64::from(drawn.offset[0]), y + f64::from(drawn.offset[1]), z + f64::from(drawn.offset[2])], drawn.orientation));
                             figures.push(Figure { parts: [Some(apes.figure), None], position, orientation, pose, outfit: None, skin: 0 });
                             // What it holds, in its right hand, along the way it looks.
                             if let (false, false, Some(people)) = (dead, ragdolled, &models.people)
@@ -2086,7 +2132,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             harm.ghost(shown.position, flags.stance == STANCE_FORM, seconds, &mut engine.particles);
                             continue;
                         }
+                        // What has become of them, told before anyone was drawn.
+                        let Some(&fated) = fated_of.get(&shown.id) else { continue };
                         if joints.len() + people.figures.rig.joints.len() > MAX_JOINTS {
+                            // What they lost this frame is thrown in the next they are drawn in.
+                            fates.spare(shown.id, fated.thrown);
                             continue;
                         }
                         // One in the player's own hands hangs from the hand, not from where the
@@ -2103,50 +2153,39 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         let mut ground = link.client.world.physics.cast_ray_static([x as f32, y as f32, z as f32], [0.0, -1.0, 0.0], 4.0).map_or(y - f64::from(STAND_CENTRE), |reach| y - f64::from(reach));
                         let zombie = shown.kind == KIND_ZOMBIE;
                         let pose = joints.len() as u32;
-                        // One in an ape's hands is held as they stand: they neither fall nor run as they are carried.
-                        let seen = Seen::of(shown.entity, shown.velocity, zombie);
-                        let seen = if shown.entity.gripped.is_some() { Seen { velocity: [0.0; 2], rising: 0.0, grounded: true, crouching: false, sliding: false, prone: false, chute: false, swim: 0, ..seen } } else { seen };
-                        let stood = people.figures.pose(shown.id, &seen, seconds, &mut joints);
-                        if let Some(hard) = stood.step.filter(|_| flags.flags & FLAG_DEAD == 0 && shown.entity.gripped.is_none()) {
+                        // One in an ape's hands hangs limp in them as they are carried; a swimmer strokes
+                        // against the water's current, and one a ragdoll has is posed by it.
+                        let current = link.client.world.physics.water_flow(x as f32, z as f32);
+                        let seen = Seen::of(shown.entity, [x, y, z], shown.velocity, current);
+                        // Their feet stand on the ground as the browser's `Terrain` has it.
+                        let terrain = &link.client.world;
+                        let stood = people.figures.pose(shown.id, &seen, seconds, near([x, y, z]), &mut |x, z| terrain.ground_at(x, z).unwrap_or(f64::NAN), &mut dolls, &mut joints);
+                        heard_handling.extend(people.figures.handlings(shown.id).iter().map(|&sound| (Some(shown.position), sound.into())));
+                        if !seen.dead && !seen.buried && !seen.limp {
                             let feet = [x, y - f64::from(STAND_CENTRE), z];
-                            heard_steps.push((Some(feet), crate::steps::footing_at(&link.client.world.physics, &streamer, feet, winter, iced), hard));
+                            for &hard in people.figures.steps(shown.id) {
+                                heard_steps.push((Some(feet), crate::steps::footing_at(&link.client.world.physics, &streamer, feet, winter, iced), hard as f32));
+                            }
                         }
-                        let parts = if zombie { [parts[0], None] } else { parts };
+                        // A zombie holds nothing, and the gait hides what is in hand with the hands up.
+                        let parts = if zombie || !people.figures.shows_weapon(shown.id) { [parts[0], None] } else { parts };
                         // What they have lost of themselves: what was lost just now is thrown from
                         // where the pose has it, and nothing lost is drawn. A body killed outright
                         // is thrown the way the blow went.
                         let dead = flags.flags & FLAG_DEAD != 0;
                         let limbs = shown.entity.limbs.as_ref().map_or(0, |limbs| limbs.lost);
-                        let fated = fates.soldier(shown.id, dead, limbs, seconds);
                         // The dead lie on the ground, whatever height the server's body has.
                         let lying = if dead { ground } else { y + f64::from(stood.offset[1]) };
                         let mut position = [x + f64::from(stood.offset[0] + fated.offset[0]), lying, z + f64::from(stood.offset[2] + fated.offset[2])];
-                        let mut orientation = stood.orientation;
-                        let mut ragdolled = false;
+                        let orientation = stood.orientation;
                         // One knocked down, or seen to drop, falls as a ragdoll, thrown as the server
                         // or the blow throws them; the dead lie as they land, and the knocked down get up.
-                        if fated.lost != gibs::ALL
-                            && let Some(carriage) = &people.carriage
-                        {
-                            let death = ragdoll::Death { style: fated.style, yaw: fated.yaw, power: fated.power, velocity: [shown.velocity[0], 0.0, shown.velocity[1]] };
-                            let thrown = shown.entity.motion.as_ref().map_or([0.0; 3], |motion| [motion.knock_x, motion.vy, motion.knock_z].map(from_cm_i16));
-                            let fallen = ragdoll::Fallen { id: shown.id, dead, down: flags.stance == STANCE_DOWN, lost: limbs, at: [x, y, z], thrown };
-                            let figure = ragdoll::Figure { position, orientation, palette: &mut joints[pose as usize..] };
-                            let held = dolls.soldier(&link.client.world.physics, carriage, fallen, Some(death), figure);
-                            if let Some((back, yaw)) = dolls.rises(shown.id) {
-                                people.figures.rise(shown.id, back, yaw);
-                            }
-                            if held.is_none() {
-                                dolls.ease(shown.id, ragdoll::Figure { position, orientation, palette: &mut joints[pose as usize..] });
-                            }
-                            if let Some(origin) = held {
-                                position = origin;
-                                orientation = NO_TURN;
-                                ragdolled = true;
-                                // The ground under the body where it was thrown, not where the server has it.
-                                let [ox, oy, oz] = origin.map(|c| c as f32);
-                                ground = link.client.world.physics.cast_ray_static([ox, oy + 0.5, oz], [0.0, -1.0, 0.0], 4.0).map_or(ground, |reach| origin[1] + 0.5 - f64::from(reach));
-                            }
+                        let ragdolled = stood.ragdoll.is_some();
+                        if let Some(ragdoll) = stood.ragdoll {
+                            position = ragdoll.at;
+                            // The ground under the body where it was thrown, not where the server has it.
+                            let [px, py, pz] = ragdoll.pelvis.map(|c| c as f32);
+                            ground = link.client.world.physics.cast_ray_static([px, py + 0.5, pz], [0.0, -1.0, 0.0], 4.0).map_or(ground, |reach| ragdoll.pelvis[1] + 0.5 - f64::from(reach));
                         }
                         // What the other hand has of them is drawn out to it.
                         if let (false, Some((part, hand))) = (ragdolled, carried.and_then(|carried| carried.pulled))
@@ -2160,9 +2199,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         // Their blood when they are struck, from the part struck as the pose has it:
                         // the server says where on the body from its middle, and the body is drawn
                         // where the picture has it, not where the server had it as it was struck.
-                        let falling = dolls.falling(shown.id);
+                        let falling = stood.ragdoll.is_some_and(|ragdoll| ragdoll.falling);
                         // A ragdoll is drawn from its pelvis, the rest from the server's middle.
-                        let drawn = [position[0], if ragdolled { position[1] } else { y }, position[2]];
+                        let drawn = stood.ragdoll.map_or([position[0], y, position[2]], |ragdoll| ragdoll.pelvis);
                         let wound = shown.entity.struck.as_ref().and_then(|struck| {
                             let offset = [struck.x, struck.y, struck.z].map(from_cm_i16);
                             let near = (offset != [0.0; 3]).then(|| std::array::from_fn(|k| drawn[k] + f64::from(offset[k])));
@@ -2193,11 +2232,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         figures.push(Figure { parts, position, orientation, pose, outfit, skin: people.skin(shown.kind, shown.id) });
                     } else if let Some(parts) = models.of(shown.kind) {
                         let position = [x, y - f64::from(parts.centre), z];
-                        // Rocked by the blows it took, about the ground under it; the one the player
-                        // rides is not, since the view is never shaken.
+                        // Rocked by the blows it took, about the ground under it; not the one the
+                        // player rides, whose cabin, controls and sights stay with the play area.
                         let half = vehicle_def(shown.kind).half_extents();
                         let pivot = [0.0, parts.centre - if shown.kind == KIND_TITAN { TITAN_RIDE_HEIGHT } else { half[1] }, 0.0];
-                        let (position, orientation) = if ridden == Some(shown.id) { (position, shown.orientation) } else { flinch.pose(shown.id, position, shown.orientation, seconds) };
+                        let (position, orientation) = drawn(&mut flinch, ridden, shown.id, position, shown.orientation, seconds);
                         let damage = shown.entity.damage.as_ref().map(|damage| &damage.parts[..]);
                         let wrecked = shown.entity.flags.as_ref().is_some_and(|flags| flags.flags & FLAG_WRECKED != 0);
                         // How far on its lamps are: switched on by its driver, and out once it is a
@@ -2210,47 +2249,6 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         } else {
                             0.0
                         };
-                        // How it is heard: what it rolls on or floats in, and how its engine is worked.
-                        {
-                            let def = vehicle_def(shown.kind);
-                            let physics = &link.client.world.physics;
-                            let (fx, fz) = (x as f32, z as f32);
-                            let water = physics.water_surface(fx, fz);
-                            let floor = physics.ground_under([fx, y as f32, fz]);
-                            let bottom = y as f32 - half[1];
-                            let afloat = water.is_some_and(|water| floor.is_none_or(|floor| water > floor) && bottom < water + 0.3);
-                            let hp = f32::from(shown.entity.health.as_ref().map_or(0, |health| health.hp));
-                            splashes.hull(shown.id, [x, y, z], bottom, half[0], water, seconds);
-                            if hp > 0.0 && shown.entity.flags.as_ref().is_some_and(|flags| flags.flags & shared::protocol::FLAG_SIREN != 0) && matches!(shown.kind, shared::consts::KIND_POLICE_CAR | shared::consts::KIND_AMBULANCE | shared::consts::KIND_POLICE_VAN | shared::consts::KIND_POLICE_HELI) {
-                                held_sources.push(crate::flights::Source { id: shown.id, kind: crate::flights::Kind::Siren, at: [x, y, z] });
-                            }
-                            let wheels: Option<[u8; 4]> = damage.and_then(|parts| parts.get(DAMAGE_WHEELS..DAMAGE_WHEELS + 4)).filter(|wheels| wheels.iter().any(|&wear| wear > 0)).map(|wheels| std::array::from_fn(|k| wheels[k]));
-                            let jets = shown.entity.thrust.as_ref().map_or(0, |thrust| thrust.flags);
-                            heard_vehicles.push(crate::engines::Seen {
-                                id: shown.id,
-                                kind: shown.kind,
-                                position: [x, y, z],
-                                orientation: shown.orientation,
-                                throttle: shown.entity.steer.as_ref().map_or(0.0, |steer| f32::from(steer.throttle) / 127.0),
-                                slip: shown.entity.steer.as_ref().map_or(0.0, |steer| f32::from(steer.slip) / 127.0),
-                                // A towed gun has no engine, and an engine out of fuel does not run.
-                                powered: driven_ids.contains(&shown.id) && hp > 0.0 && !def.body.towed && shown.entity.fuel.as_ref().is_none_or(|fuel| fuel.level != 0),
-                                hp,
-                                max_hp: f32::from(def.hp),
-                                wheels,
-                                cut: shown.entity.arms.as_ref().is_some_and(|arms| arms.flags & shared::protocol::ARMS_CUT != 0),
-                                jets: if shown.kind == KIND_TITAN { jets & THRUST_LIFT } else { jets },
-                                rotor: def.spec.rotor.map(|_| shown.entity.thrust.as_ref().map_or(0.0, |thrust| f32::from(thrust.air) / 255.0)),
-                                ground: if afloat {
-                                    crate::revs::Ground::Water
-                                } else {
-                                    crate::steps::ground_of(streamer.surface_at(x, z).unwrap_or(worldmesh::ground::surface::SURFACE_GRASS), winter, iced)
-                                },
-                                grounded: afloat || floor.is_some_and(|floor| bottom - floor < 0.6),
-                                submerged: water.is_some_and(|water| y as f32 + half[1] < water),
-                                own: own_seat.is_some_and(|(vehicle, _)| vehicle == shown.id),
-                            });
-                        }
                         // What its tyres or tracks leave on the ground and throw up off it.
                         {
                             let physics = &link.client.world.physics;
@@ -2274,6 +2272,51 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 eye: std::array::from_fn(|k| floor[k] + f64::from(head[k])),
                             };
                             tyres.roll(&rolling, &land, seconds, &mut engine.ruts, &mut engine.particles);
+                        }
+                        // How it is heard: what it rolls on or floats in, and how its engine is worked.
+                        {
+                            let def = vehicle_def(shown.kind);
+                            let physics = &link.client.world.physics;
+                            let (fx, fz) = (x as f32, z as f32);
+                            let water = physics.water_surface(fx, fz);
+                            let floor = physics.ground_under([fx, y as f32, fz]);
+                            let bottom = y as f32 - half[1];
+                            let afloat = water.is_some_and(|water| floor.is_none_or(|floor| water > floor) && bottom < water + 0.3);
+                            let hp = f32::from(shown.entity.health.as_ref().map_or(0, |health| health.hp));
+                            splashes.hull(shown.id, [x, y, z], bottom, half[0], water, seconds);
+                            if hp > 0.0 && shown.entity.flags.as_ref().is_some_and(|flags| flags.flags & shared::protocol::FLAG_SIREN != 0) && matches!(shown.kind, shared::consts::KIND_POLICE_CAR | shared::consts::KIND_AMBULANCE | shared::consts::KIND_POLICE_VAN | shared::consts::KIND_POLICE_HELI) {
+                                engines.siren(shown.id);
+                            }
+                            let wheels: Option<[u8; 4]> = damage.and_then(|parts| parts.get(DAMAGE_WHEELS..DAMAGE_WHEELS + 4)).filter(|wheels| wheels.iter().any(|&wear| wear > 0)).map(|wheels| std::array::from_fn(|k| wheels[k]));
+                            let jets = shown.entity.thrust.as_ref().map_or(0, |thrust| thrust.flags);
+                            heard_vehicles.push(crate::engines::Seen {
+                                id: shown.id,
+                                kind: shown.kind,
+                                position: [x, y, z],
+                                orientation: shown.orientation,
+                                throttle: shown.entity.steer.as_ref().map_or(0.0, |steer| f32::from(steer.throttle) / 127.0),
+                                // The drawn tyres' slip, rolled just now; locked wheels slide without
+                                // running the revs away: the clutch is in.
+                                slip: if shown.entity.steer.as_ref().is_some_and(|steer| steer.slip < 0) { 0.0 } else { tyres.slip(shown.id) },
+                                // A towed gun has no engine, and an engine out of fuel does not run.
+                                powered: driven_ids.contains(&shown.id) && hp > 0.0 && !def.body.towed && shown.entity.fuel.as_ref().is_none_or(|fuel| fuel.level != 0),
+                                hp,
+                                max_hp: f32::from(def.hp),
+                                wheels,
+                                cut: shown.entity.arms.as_ref().is_some_and(|arms| arms.flags & shared::protocol::ARMS_CUT != 0),
+                                jets: if shown.kind == KIND_TITAN { jets & THRUST_LIFT } else { jets },
+                                rotor: def.spec.rotor.map(|_| shown.entity.thrust.as_ref().map_or(0.0, |thrust| f32::from(thrust.air) / 255.0)),
+                                ground: if afloat {
+                                    client_core::audible::Ground::Water
+                                } else {
+                                    crate::steps::ground_of(streamer.surface_at(x, z).unwrap_or(worldmesh::ground::surface::SURFACE_GRASS), winter, iced)
+                                },
+                                wheeled: tyres.wheeled(shown.kind),
+                                touching: tyres.touching(shown.id),
+                                clearance: floor.map_or(f32::INFINITY, |floor| bottom - floor),
+                                submerged: water.is_some_and(|water| y as f32 + half[1] < water),
+                                own: own_seat.is_some_and(|(vehicle, _)| vehicle == shown.id),
+                            });
                         }
                         let mut finish = parts.worn(shown.id, damage, wrecked);
                         // Its turret and gun, trained between the two snapshots round the moment drawn.
@@ -2347,7 +2390,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         if !parts.spinners.is_empty() {
                             let spec = &vehicle_def(shown.kind).spec;
                             let steer = shown.entity.steer.as_ref();
-                            let (rotor, accel) = spin::Going::rotor(shown.entity.thrust.as_ref().map(|thrust| f32::from(thrust.air) / 255.0), steer.map(|steer| f32::from(steer.throttle) / 127.0));
+                            let cut = shown.entity.arms.as_ref().is_some_and(|arms| arms.flags & shared::protocol::ARMS_CUT != 0);
+                            let ground_speed = shown.velocity[0].hypot(shown.velocity[1]);
+                            let (rotor, up, down) = spin::Going::rotor(shown.kind, shown.entity.thrust.as_ref().map(|thrust| f32::from(thrust.air) / 255.0), driven_ids.contains(&shown.id), cut, ground_speed);
                             let going = spin::Going {
                                 orientation,
                                 velocity: shown.velocity,
@@ -2355,7 +2400,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 steer: steered.filter(|(id, _)| *id == shown.id).map_or_else(|| steer.map_or(0.0, |steer| f32::from(steer.steer) / 127.0), |(_, steer)| steer),
                                 lock: spec.steer_lock,
                                 rotor,
-                                accel,
+                                up,
+                                down,
                             };
                             let turning = turnings.entry(shown.id).or_default();
                             turning.advance(&going, spec.track_half, seconds);
@@ -2693,7 +2739,6 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         sound.gun(at, bang, rounds);
                     }
                     engines.hear(sound, &heard_vehicles, seconds);
-                    flights.hear(sound, &held_sources, seconds);
                     for splash in splashes.heard.drain(..) {
                         sound.splash(splash.at, splash.size, splash.speed);
                     }
@@ -2703,6 +2748,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     for (at, handled) in heard_handling.drain(..) {
                         sound.handling(at, handled);
                     }
+                } else {
+                    engines.unheard();
                 }
                 heard_steps.clear();
                 heard_handling.clear();
@@ -2714,7 +2761,6 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 gunfire.blasted.clear();
                 fates.sweep();
                 bleeds.sweep();
-                dolls.sweep();
                 wears.sweep();
                 for landed in bled {
                     let turn = engine.particles.roll(0.0, TAU);
@@ -2761,12 +2807,18 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             break;
                         }
                         let ahead = maths::rotate(orientation, [0.0, 0.0, -1.0]);
-                        let seen = figures::Seen { yaw: (-ahead[0]).atan2(-ahead[2]), grounded: true, held: rider.held, sitting: true, ..figures::Seen::default() };
+                        let head: [f64; 3] = std::array::from_fn(|k| centre[k] + f64::from(seat[k]));
+                        // Getting in or out by the seat's door, and where they stand once out, in the world.
+                        let door = shared::vehicles::door_of(kind, usize::from(rider.seat)).filter(|_| rider.step > 0.0).map(|(_, door)| {
+                            let spot = maths::rotate(orientation, door.spot());
+                            client_core::figure::gait::Door { step: f64::from(rider.step), side: f64::from(door.side()), spot: std::array::from_fn(|k| centre[k] + f64::from(spot[k])) }
+                        });
+                        let sat = Sat { head, rotation: orientation, yaw: rider.yaw.unwrap_or((-ahead[0]).atan2(-ahead[2])), pitch: rider.pitch, standing: crate::figures::stands(kind, rider.seat), door, held: rider.held, limbs: rider.limbs, struck: rider.struck };
                         let pose = joints.len() as u32;
-                        people.figures.pose(rider.id, &seen, seconds, &mut joints);
-                        let origin = maths::rotate(orientation, [head[0], head[1] - looks::figure::SIT_HEAD, head[2] - looks::figure::SIT_HEAD_BACK]);
-                        let position = std::array::from_fn(|k| centre[k] + f64::from(origin[k]));
-                        figures.push(Figure { parts: [outfit, weapon], position, orientation: turn, pose, outfit: models::outfit(rider.kind, rider.id, wrist.colour_of(rider.id)), skin: people.skin(rider.kind, rider.id) });
+                        let stood = people.figures.seat(rider.id, &sat, seconds, near(head), &mut dolls, &mut joints);
+                        let position = std::array::from_fn(|k| head[k] + f64::from(stood.offset[k]));
+                        let weapon = weapon.filter(|_| people.figures.shows_weapon(rider.id));
+                        figures.push(Figure { parts: [outfit, weapon], position, orientation: stood.orientation, pose, outfit: models::outfit(rider.kind, rider.id, wrist.colour_of(rider.id)), skin: people.skin(rider.kind, rider.id) });
                     }
                 }
                 // The sight of a gun the player trains by looking (a turret, or a gun on a mount): a
@@ -3102,7 +3154,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             if let Some(link) = &link {
                 let [x, y, z] = link.client.predictor.state.position;
                 log::info!(
-                    "{standing:?} | soldier at {x:.1}, {y:.1}, {z:.1} | round trip {} | largest correction {:.3} m | {} inputs unacknowledged | {} figures and bodies drawn of {} in the scene | hands {}, item {} in hand{}{}, {} rounds fired, {} told of, {} in the air and {} particles at most, {} things said to be gone, {} hits told of, health {}{}{}",
+                    "{standing:?} | soldier at {x:.1}, {y:.1}, {z:.1} | round trip {} | largest correction {:.3} m | {} inputs unacknowledged | {} figures and bodies drawn of {} in the scene | hands {}, item {} in hand{}{}, {} rounds fired, {} told of, {} in the air, {} ragdolls moving and {} particles at most, {} things said to be gone, {} hits told of, health {}{}{}",
                     link.client.rtt.rtt.map_or("unknown".into(), |rtt| format!("{:.0} ms", rtt * 1000.0)),
                     tally.correction,
                     link.client.predictor.pending(),
@@ -3133,6 +3185,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     tally.fired,
                     tally.told,
                     tally.flying,
+                    tally.ragdolls,
                     tally.puffs,
                     tally.gone,
                     tally.hits,
@@ -3238,6 +3291,32 @@ mod tests {
         // One in plain sight is where it is.
         let seen = in_sight(head, [0.0, 0.0, -8.0], wall);
         assert!(seen.iter().zip([0.0, 0.0, -8.0]).all(|(a, b)| (a - b).abs() < 1e-3), "{seen:?}");
+    }
+
+    #[test]
+    fn the_vehicle_the_player_rides_is_drawn_unrocked_and_rocks_on_once_they_leave_it() {
+        use client_core::flinch::Flinch;
+        let (at, level) = ([10.0, 2.0, -5.0], [0.0, 0.0, 0.0, 1.0]);
+        let mut flinch = Flinch::default();
+        // Two tanks shot through high on their sides, 1.2 m above the ground they rock about.
+        for id in [1, 2] {
+            flinch.hit(id, 1.0, [0.0, -1.0, 0.0], [1.5, 0.2, 0.0], [-1.0, 0.0, 0.0], 1.0);
+        }
+        // The one ridden stays where the play area has it; the other rocks.
+        let mut other_moved = 0.0f64;
+        for _ in 0..20 {
+            let (p, q) = drawn(&mut flinch, Some(1), 1, at, level, 1.0 / 72.0);
+            assert_eq!((p, q), (at, level), "the ridden hull is never rocked");
+            let (p, q) = drawn(&mut flinch, Some(1), 2, at, level, 1.0 / 72.0);
+            other_moved = other_moved.max((p[0] - at[0]).abs()).max(f64::from(q[2].abs()));
+        }
+        assert!(other_moved > 1e-3, "the other tank rocks: {other_moved}");
+        // Left after a fifth of a second, the first rocks on from where its spring has got to, as the
+        // second does, and not from the blow afresh.
+        let (p1, q1) = drawn(&mut flinch, None, 1, at, level, 1.0 / 72.0);
+        let (p2, q2) = drawn(&mut flinch, None, 2, at, level, 1.0 / 72.0);
+        assert!(p1.iter().zip(p2).all(|(a, b)| (a - b).abs() < 1e-9) && q1.iter().zip(q2).all(|(a, b)| (a - b).abs() < 1e-7), "{p1:?} {q1:?} against {p2:?} {q2:?}");
+        assert_ne!(q1, level, "it is still rocking");
     }
 
     #[test]

@@ -1,18 +1,21 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ATMOSPHERE, Adaptation, cornetteShanks, skyRadiance, transmittance } from '@ragnarok/engine'
-import { createSky, skyAt } from '@/render/daynight'
+import { ATMOSPHERE, Adaptation, cloudMapTexels, cornetteShanks, skyRadiance, transmittance } from '@ragnarok/engine'
+import { cloudDrift, cloudTime, createSky, skyAt } from '@/render/daynight'
 import { SOFT, wintry, type Palette } from '@/render/look'
 
 // The Quest's engine (`crates/vkengine`) has no atmosphere of its own: it reads the day baked here from
 // the browser's, as a table of the light at each step of the day and a small picture of the sky at
 // each, with the light scattered many times as the browser's GPU tables have it. This spec fails when the baked files no longer say what the browser's day does;
-// `UPDATE_QUEST_SKY=1 npx vitest run src/__tests__/quest-sky.spec.ts` writes them again.
+// `UPDATE_QUEST_SKY=1 npx vitest run src/__tests__/quest-sky.spec.ts` writes them again. It also writes
+// the checks the Quest's own cloud map and drift are held to (`clouds.checks.generated.json`).
 
 const OUT = resolve(process.cwd(), '../crates/vkengine/src/light')
 const TABLE = resolve(OUT, 'table.generated.rs')
 const SKY = resolve(OUT, 'sky.generated.bin')
+/** What the Quest's clouds are held to (`vkengine::clouds`'s tests read it): the browser's cloud map and drift. */
+const CLOUDS = resolve(OUT, '../clouds.checks.generated.json')
 
 /** Steps in a day: one every quarter of an hour. */
 const STEPS = 96
@@ -345,5 +348,64 @@ describe("the Quest's baked day", () => {
       const [a, b] = [unhalf(written[i]!), sky[i]!]
       expect(Math.abs(a - b)).toBeLessThanOrEqual(1e-4 + Math.abs(b) * 0.01)
     }
+  })
+})
+
+/** FNV-1a over `bytes`, 32 bits. */
+function fnv(bytes: Uint8Array): number {
+  let h = 0x811c9dc5
+  for (const b of bytes) h = Math.imul(h ^ b, 0x01000193)
+  return h >>> 0
+}
+
+/** The texels the Quest's cloud map is checked at, by level, x and y. */
+const TEXELS: readonly (readonly [number, number, number])[] = [[0, 0, 0], [0, 17, 93], [0, 128, 128], [0, 255, 255], [0, 201, 3], [3, 5, 7], [6, 3, 1], [8, 0, 0]]
+/** The moments of the server's clock the clouds' drift is checked at, seconds: the start, a little way in, across the wind's loop, a day in and weeks in. */
+const MOMENTS = [0, 12.5, 1000.25, 3600, 86400.75, 4e6]
+
+/** The browser's cloud map and its drift, as the checks the Quest's are held to. */
+function cloudChecks(): string {
+  const texels = cloudMapTexels()
+  const levels: number[][] = []
+  const starts: number[] = []
+  let start = 0
+  for (let side = 256; side >= 1; side /= 2) {
+    starts.push(start)
+    levels.push([side, fnv(texels.subarray(start, start + side * side * 4))])
+    start += side * side * 4
+  }
+  const sampled = TEXELS.map(([level, x, y]) => {
+    const side = levels[level]![0]!
+    const at = starts[level]! + (y * side + x) * 4
+    return [level, x, y, ...texels.subarray(at, at + 4)]
+  })
+  const drift: [number, number] = [0, 0]
+  const cirrus: [number, number] = [0, 0]
+  const drifts = MOMENTS.map((seconds) => {
+    cloudDrift(seconds, drift, cirrus)
+    return [seconds, ...drift, ...cirrus, cloudTime(seconds)]
+  })
+  const rows = (rows: number[][]) => rows.map((row) => `    [${row.join(', ')}]`).join(',\n')
+  return `{
+  "levels": [
+${rows(levels)}
+  ],
+  "texels": [
+${rows(sampled)}
+  ],
+  "drift": [
+${rows(drifts)}
+  ]
+}
+`
+}
+
+describe("the Quest's clouds", () => {
+  const checks = cloudChecks()
+  if (process.env.UPDATE_QUEST_SKY) writeFileSync(CLOUDS, checks)
+
+  it("are held to the browser's cloud map and drift", () => {
+    expect(existsSync(CLOUDS)).toBe(true)
+    expect(readFileSync(CLOUDS, 'utf8')).toBe(checks)
   })
 })

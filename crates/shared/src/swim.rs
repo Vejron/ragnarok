@@ -1,4 +1,4 @@
-//! Swimming and diving rules (SWIMMING.md). The server and the client's prediction both run them,
+//! Swimming and diving rules (SOLDIER.md#swimming). The server and the client's prediction both run them,
 //! through `sim::Physics::step_character`; the breath is the server's alone.
 
 use crate::consts::*;

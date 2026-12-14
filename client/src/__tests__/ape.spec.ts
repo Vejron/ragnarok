@@ -13,6 +13,8 @@ import type { Components, Gripped } from '@/net/components.generated'
 import { FLAG_GROUNDED, GRIP_NONE, KIND_APE, KIND_SOLDIER, LIMB_ARM_L, LIMB_LEG_R, PART_HEAD, PART_TORSO } from '@/net/codec'
 import { APE_CENTRE, REACH_LEFT, STAND_CENTRE } from '@/sim/consts'
 import { ITEM_AK5 } from '@/sim/items'
+import { posed } from './helpers'
+import { flatMotor } from './worlds'
 
 /** A model's bytes, in an ArrayBuffer of the realm the loader checks against. */
 function bytes(name: string) {
@@ -124,6 +126,7 @@ async function hands() {
   const apes = new Apes(await troop())
   const crowd = new Crowd()
   crowd.asset = await parseCharacter(bytes('player.glb'))
+  await posed(crowd)
   const avatars = new Avatars(crowd)
   const presenters = new Presenters<Frame>()
   presenters.add(new Soldiers({ apes, avatars, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
@@ -154,72 +157,77 @@ async function hands() {
 const CHEST = [0.1, STAND_CENTRE - APE_CENTRE + 0.2, -0.55] as const
 
 describe('an ape knocked down', () => {
-  /** A ragdoll pose with each part at the middle of its segment, unturned, moved by `shift`. */
-  function posed(segments: Float32Array, shift: [number, number, number]) {
-    const pose = new Float32Array(11 * 7)
-    for (let part = 0; part < 11; part++) {
-      for (let k = 0; k < 3; k++) pose[part * 7 + k] = (segments[part * 6 + k]! + segments[part * 6 + 3 + k]!) / 2 + shift[k]!
-      pose[part * 7 + 6] = 1
+  /** A troop whose apes' ragdolls are the people's, and the flat world they fall in. */
+  async function rigged() {
+    const apes = new Troop()
+    apes.use(bytes('ape.glb'))
+    apes.soldier = await parseCharacter(bytes('player.glb'))
+    const crowd = new Crowd()
+    crowd.asset = await parseCharacter(bytes('player.glb'))
+    const made = await posed(crowd)
+    apes.people = () => made.people
+    const motor = await flatMotor()
+    const people = made.people!
+    /** A frame as the game has it: the ape drawn, told what is seen of it, and its ragdoll run and posed. */
+    const frame = (ape: Ape, place: [number, number, number], reach: Parameters<Ape['update']>[3], down: boolean, dead: boolean, velocity: [number, number, number]) => {
+      ape.update(place, 0, 0, reach, true, false, DT)
+      ape.fallen(down, dead, place, velocity)
+      if (people.ragdolls(motor.sim, [0, 5, 10], DT) > 0) ape.driveRagdoll()
     }
-    return pose
+    const dispose = () => {
+      motor.dispose()
+      made.dispose()
+    }
+    return { apes, frame, dispose }
   }
 
-  it('is made into a ragdoll of its own bones, the head running up to its crest', async () => {
-    const ape = new Ape(await troop())
-    ape.update([0, APE_CENTRE, 0], 0, 0, { lx: -0.3, ly: -0.5, lz: -0.3, rx: 0.3, ry: -0.5, rz: -0.3, flags: 0 }, true, false, DT)
-    expect(ape.intact).toBe(true)
-    const { segments } = ape.ragdollSegments()
-    expect(segments.length).toBe(11 * 6)
-    const head = ape.at('head')
-    // The head's segment starts at its joint and ends above it.
-    expect(segments[2 * 6 + 1]).toBeCloseTo(head.y)
-    expect(segments[2 * 6 + 4]!).toBeGreaterThan(head.y + 0.2)
-    // No segment is left at the place the ape stands for want of a bone.
-    for (let part = 0; part < 11; part++) {
-      const length = Math.hypot(segments[part * 6 + 3]! - segments[part * 6]!, segments[part * 6 + 4]! - segments[part * 6 + 1]!, segments[part * 6 + 5]! - segments[part * 6 + 2]!)
-      expect(length, `part ${part}`).toBeGreaterThan(0.05)
-    }
-  })
-
   it('is posed by its ragdoll and not by its clips, puts its gun away, and eases back into its clips once up', async () => {
-    const ape = new Ape(await troop())
+    const { apes, frame, dispose } = await rigged()
+    const ape = new Ape(apes)
     const reach = { lx: -0.3, ly: -0.5, lz: -0.3, rx: 0.3, ry: -0.5, rz: -0.3, flags: REACH_LEFT }
     ape.held = ITEM_AK5
-    ape.update([0, APE_CENTRE, 0], 0, 0, reach, true, false, DT)
+    let place: [number, number, number] = [0, APE_CENTRE, 0]
+    for (let i = 0; i < 5; i++) frame(ape, place, reach, false, false, [0, 0, 0])
     const head = ape.at('head')
-    const { segments } = ape.ragdollSegments()
-    ape.startRagdoll(posed(segments, [0, 0, 0]))
+    expect(apes.root.children.length).toBe(2)
+    // Thrown along +x, the server's capsule sliding there too: the ragdoll carries it, not its clips.
+    for (let i = 0; i < 90; i++) {
+      place = [Math.min(3, i * 0.06), APE_CENTRE, 0]
+      frame(ape, place, reach, true, false, [6, 2, 0])
+    }
     expect(ape.ragdolled).toBe(true)
-    // The ragdoll carries it 5 m along x; the server's place, where it was, does not pull it back.
-    ape.driveRagdoll(posed(segments, [5, 0, 0]))
-    ape.update([0, APE_CENTRE, 0], 0, 0, reach, true, false, DT)
-    expect(ape.at('head').distanceTo(head.clone().add(new Vector3(5, 0, 0)))).toBeLessThan(0.01)
-    expect(ape.at('palm_R').x).toBeGreaterThan(4)
+    expect(ape.at('head').x).toBeGreaterThan(head.x + 1.5)
+    expect(ape.at('head').y).toBeLessThan(head.y - 0.3)
+    expect(apes.root.children).toEqual([ape.object])
     // Up again, it starts from where the ragdoll left it and is back in its clips in a moment.
-    ape.endRagdoll(true)
+    const lying = ape.at('head')
+    frame(ape, place, reach, false, false, [0, 0, 0])
     expect(ape.ragdolled).toBe(false)
-    ape.update([5, APE_CENTRE, 0], 0, 0, reach, true, false, 0)
-    expect(ape.at('head').x).toBeCloseTo(head.x + 5, 1)
-    for (let i = 0; i < 30; i++) ape.update([0, APE_CENTRE, 0], 0, 0, reach, true, false, DT)
-    expect(ape.at('head').distanceTo(head)).toBeLessThan(0.05)
+    expect(ape.at('head').distanceTo(lying)).toBeLessThan(0.3)
+    for (let i = 0; i < 30; i++) frame(ape, place, reach, false, false, [0, 0, 0])
+    expect(ape.at('head').distanceTo(head.clone().add(new Vector3(place[0], 0, 0)))).toBeLessThan(0.05)
+    expect(apes.root.children.length).toBe(2)
+    dispose()
   })
 
   it('dead, lies as its ragdoll left it until it respawns', async () => {
-    const ape = new Ape(await troop())
-    ape.update([0, APE_CENTRE, 0], 0, 0, undefined, true, false, DT)
-    const { segments } = ape.ragdollSegments()
+    const { apes, frame, dispose } = await rigged()
+    const ape = new Ape(apes)
+    const place: [number, number, number] = [0, STAND_CENTRE, 0]
+    for (let i = 0; i < 5; i++) frame(ape, place, undefined, false, false, [0, 0, 0])
+    const standing = ape.at('head')
     ape.dead = true
-    ape.startRagdoll(posed(segments, [0, 0, 0]))
-    ape.driveRagdoll(posed(segments, [3, -0.5, 0]))
-    ape.freezeRagdoll()
+    for (let i = 0; i < 900 && !ape.frozen; i++) frame(ape, place, undefined, false, true, [3, 1, 0])
     expect(ape.frozen).toBe(true)
     const lying = ape.at('head')
-    ape.update([0, STAND_CENTRE, 0], 0, 0, undefined, true, false, DT)
+    expect(lying.y).toBeLessThan(1)
+    for (let i = 0; i < 30; i++) frame(ape, place, undefined, false, true, [0, 0, 0])
     expect(ape.at('head').distanceTo(lying)).toBeLessThan(1e-4)
     ape.dead = false
+    frame(ape, place, undefined, false, false, [0, 0, 0])
     expect(ape.frozen).toBe(false)
-    ape.update([0, STAND_CENTRE, 0], 0, 0, undefined, true, false, DT)
-    expect(ape.at('head').x).toBeLessThan(1)
+    expect(ape.at('head').distanceTo(standing)).toBeLessThan(0.05)
+    dispose()
   })
 })
 
@@ -309,6 +317,7 @@ describe('a soldier in an ape’s hands', () => {
     world.draw(pulled, CHEST, undefined, FLAG_GROUNDED)
     const crowd = new Crowd()
     crowd.asset = await parseCharacter(bytes('player.glb'))
+    await posed(crowd)
     const alone = new Character(crowd, 2)
     alone.held = 0
     alone.update([0, STAND_CENTRE, -0.7], 0, 0, 0, true, DT)

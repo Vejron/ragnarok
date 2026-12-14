@@ -1,4 +1,4 @@
-//! Craters (CRATERS.md): where a blast bursts on the ground, the ground gives. The world's `Ground` is
+//! Craters (DESTRUCTION.md#craters): where a blast bursts on the ground, the ground gives. The world's `Ground` is
 //! dug, the physics gets the new heightfield, and the crater is told to every client (`Cratered`), who
 //! dig the same bowl in the tiles they hold. A joiner is sent the dug ground itself (`Dug`), and the
 //! craters of the last `CRATER_FADE_SECONDS` only for their marks ("Lasting ground"). Dug ground heals
@@ -8,6 +8,13 @@
 use super::*;
 use shared::protocol::{CraterEntry, DugTile, HealedTile};
 use shared::world::NO_WATER;
+
+use crate::entities::Transform;
+use crate::mechanics;
+
+/// How far over the ground, metres, something may be and still be lying on it: an item floats half a
+/// metre up, and a parcel or the backpack lies on its feet.
+const LYING_ABOVE: f32 = 1.0;
 
 /// How a burst struck where it dug: what its crater's marks are painted from (`CraterEntry`'s `yaw`,
 /// `dip`, `contact` and `solid`). The hole it digs is the same however it struck.
@@ -50,8 +57,9 @@ fn to_byte(share: f32) -> u8 {
 
 impl World {
     /// Digs a crater `radius` metres across and `depth` metres deep where a shell burst at `point`, if it
-    /// burst on the terrain: within `CRATER_REACH` of the ground, and not over water. Whatever was
-    /// standing on the ground there is told it moved. `strike` is how it arrived, for the crater's
+    /// burst on the terrain: within `CRATER_REACH` of the ground, and not over water. What lies on the
+    /// ground there (an item, a parcel, the backpack) is lowered with it; vehicles and people fall into
+    /// it by their physics. `strike` is how it arrived, for the crater's
     /// marks only. Returns whether the ground changed.
     pub fn dig_crater(&mut self, point: [f32; 3], radius: f32, depth: f32, strike: Strike) -> bool {
         let ground = &self.map.ground;
@@ -75,9 +83,11 @@ impl World {
             solid: strike.solid,
             age: 0,
         };
+        let lying = self.lying_in(point, radius);
         if !self.apply_crater(crater) {
             return false;
         }
+        self.lower_onto_ground(&lying);
         self.craters.push_back((self.tick, crater));
         if self.craters.len() > CRATER_MAX_KEPT {
             self.craters.pop_front();
@@ -160,7 +170,7 @@ impl World {
         }
     }
 
-    /// Heals the dug ground that is ready to (CRATERS.md, "Healing"): back to the pristine ground, in
+    /// Heals the dug ground that is ready to (DESTRUCTION.md#craters, "Healing"): back to the pristine ground, in
     /// patches of dug tiles joined by a dug sample on the edge or corner they share, so that a crater
     /// over a seam heals whole. A patch heals once every tile of it was last dug `CRATER_HEAL_SECONDS`
     /// ago, no eye in `eyes` (`(x, z)`, metres: the players) is within `HEAL_CLEAR` of it, and
@@ -294,6 +304,33 @@ impl World {
         self.physics.dig_ground(&self.map.ground, changed);
         self.note_dug(changed);
         true
+    }
+
+    /// What lies on the ground within `radius` metres of `point` across: each item, parcel and backpack
+    /// no more than `LYING_ABOVE` over the ground, with how high it lies over it, metres.
+    fn lying_in(&self, point: [f32; 3], radius: f32) -> Vec<(u32, f32)> {
+        let ground = &self.map.ground;
+        let mut lying = mechanics::pickups_lying(self);
+        lying.extend(mechanics::parcels_lying(self));
+        lying.extend(mechanics::backpack_lying(self));
+        lying
+            .into_iter()
+            .filter(|&(_, [x, _, z])| (x - point[0]).hypot(z - point[2]) <= radius)
+            .map(|(id, [x, y, z])| (id, y - ground.height_at(x, z)))
+            .filter(|&(_, over)| (-LYING_ABOVE..=LYING_ABOVE).contains(&over))
+            .collect()
+    }
+
+    /// Puts each of `lying` (an entity and how high it lay over the ground, metres) back that high over
+    /// the ground as it is now.
+    fn lower_onto_ground(&mut self, lying: &[(u32, f32)]) {
+        for &(id, over) in lying {
+            let ground = &self.map.ground;
+            if let Some(mut transform) = self.entities.get_mut::<Transform>(id) {
+                let [x, _, z] = transform.position;
+                transform.position[1] = ground.height_at(x, z) + over;
+            }
+        }
     }
 
     /// Whether the ground sample nearest `(x, z)` has water over it.

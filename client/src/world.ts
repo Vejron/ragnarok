@@ -469,7 +469,7 @@ export interface SkiTrail {
 }
 
 /**
- * A vehicle dealer's carport (`Dealer` in `crates/shared/src/world.rs`, DEALERS.md), in metres and
+ * A vehicle dealer's carport (`Dealer` in `crates/shared/src/world.rs`, GAME-MODES.md#vehicle-dealers), in metres and
  * radians: the middle of its open mouth, how far its frame is turned (its +Z, out of the mouth onto the
  * store's car park, goes to `(sin, cos)`), and the height of its floor (`shared::dealer`).
  */
@@ -565,11 +565,11 @@ export interface WorldData {
   riverTint?: number
   /** Whether the lakes and the sea are that colour too (`Manifest::tint_all`). */
   tintAll?: boolean
-  /** The fuel stations (`Manifest::fuel_stations`): a vehicle near one has its tank filled, and one through its wash is healed (FUEL.md). */
+  /** The fuel stations (`Manifest::fuel_stations`): a vehicle near one has its tank filled, and one through its wash is healed (VEHICLES.md#fuel). */
   fuelStations?: FuelStation[]
-  /** The vehicle dealers (`Manifest::dealers`): a soldier by one buys a vehicle on the phone (DEALERS.md). */
+  /** The vehicle dealers (`Manifest::dealers`): a soldier by one buys a vehicle on the phone (GAME-MODES.md#vehicle-dealers). */
   dealers?: Dealer[]
-  /** The disc golf holes (`Manifest::disc_golf`): a pad lies on every tee (DISC-GOLF.md). */
+  /** The disc golf holes (`Manifest::disc_golf`): a pad lies on every tee (GAME-MODES.md#disc-golf). */
   discGolf?: DiscHole[]
   /**
    * Which tiles of the square grid are part of the world, `grid × grid` row-major, or `null` when

@@ -3,7 +3,7 @@ import { muzzleNamed } from './looks'
 /**
  * How a gun's shot looks at its muzzle, by the kind of gun, from `crates/looks` (`looks::muzzles`), which
  * the Quest reads too. `Effects.gunfire` draws a shot from one and `Effects.barrelSmoke` the smoke after
- * it; `docs/GUNSMOKE.md` has the whole of it.
+ * it; `docs/EFFECTS.md#gunfire` has the whole of it.
  */
 export { smallArmsOf, turretGunOf, type MuzzleProfile } from './looks'
 

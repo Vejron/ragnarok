@@ -717,7 +717,7 @@ pub(crate) fn hull(kind: u8) -> ColliderBuilder {
 }
 
 /// The mass a fresh vehicle of `kind` is given, kilograms: its hull's, as `Physics::add_car` sets it
-/// (its other solids weigh nothing). For the vehicle overview (`docs/VEHICLE-OVERVIEW.md`).
+/// (its other solids weigh nothing). For the vehicle overview (`docs/VEHICLES.md#the-vehicle-overview`).
 pub fn hull_mass(kind: u8) -> f32 {
     let spec = spec(kind);
     let [hx, hy, hz] = spec.half_extents;

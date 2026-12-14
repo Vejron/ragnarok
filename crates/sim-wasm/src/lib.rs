@@ -2,22 +2,26 @@
 //! client streams, with snapshot vehicles as solids and the cubes players placed (`setConstructChunk`),
 //! predicting the local soldier and the vehicle they drive exactly as the server steps them
 //! (`predict.rs`); everyone else, from each snapshot datagram to what is drawn at the render tick
-//! (`others.rs`); a vehicle's gun's rounds in flight (`mounted.rs`); a Titan as it is drawn and its
-//! fists under mouse and keyboard (`titan.rs`); and how a building is cut into cells, which the client
-//! draws (`carve_*`).
-//! Everything crosses the boundary as numbers, byte slices and a few plain structs;
-//! `client/src/sim/motor.ts`, `predict.ts`, `driver.ts`, `carve.ts`, `entities/others.ts`,
-//! `render/rounds.ts` and `render/titan.ts` wrap it in the client's own types.
+//! (`others.rs`); a vehicle's gun's rounds in flight (`mounted.rs`); vehicles rocking from the blows
+//! that land on them (`flinch.rs`); what is heard of the vehicles and of what flies (`audible.rs`); the people's gaits and poses (`people.rs`); a Titan as it is drawn and
+//! its fists under mouse and keyboard (`titan.rs`); and how a building is cut into cells, which the
+//! client draws (`carve_*`). Everything crosses the boundary as numbers, byte slices and a few plain
+//! structs; `client/src/sim/motor.ts`, `predict.ts`, `driver.ts`, `carve.ts`, `entities/others.ts`,
+//! `render/rounds.ts`, `render/rocking.ts`, `vehicleaudio.ts`, `render/people.ts` and `render/titan.ts` wrap it in the
+//! client's own types.
 
+pub mod audible;
 pub mod client;
+pub mod flinch;
 pub mod mounted;
 pub mod others;
+pub mod people;
 pub mod predict;
 pub mod titan;
 
 use shared::protocol::InputFrame;
 use shared::world::{Manifest, ObjId, Tile};
-use sim::{CarCondition, CarControls, CarMotion, Obj, Physics, RAGDOLL_PARTS, RAGDOLL_POSE_FLOATS, Ragdolls};
+use sim::{CarCondition, CarControls, CarMotion, Obj, Physics};
 use wasm_bindgen::prelude::*;
 
 /// How car controls travel in a `Float32Array`: `[throttle, steer, handbrake, lift, powered, aimed,
@@ -67,9 +71,7 @@ pub struct ClientSim {
     manifest: Manifest,
     /// The kind of each vehicle `startCar` started here, by id, for the physics specs. The vehicle the player drives is the driver's, not one of these.
     cars: std::collections::BTreeMap<u32, u8>,
-    /// Soldiers knocked down, tumbling as ragdolls among this world's scenery (KNOCKDOWN.md).
-    ragdolls: Ragdolls,
-    /// The chains of the disc golf baskets near the player, swinging for show (DISC-GOLF.md).
+    /// The chains of the disc golf baskets near the player, swinging for show (GAME-MODES.md#disc-golf).
     chains: sim::chains::Chains,
     /// The local soldier, predicted (`predict.rs`).
     predictor: client_core::predict::Predictor,
@@ -84,6 +86,13 @@ pub struct ClientSim {
     forgotten: u32,
 }
 
+impl ClientSim {
+    /// The world's physics, whose scenery the people's ragdolls (`People::ragdolls`) tumble among.
+    pub(crate) fn physics(&self) -> &Physics {
+        &self.physics
+    }
+}
+
 #[wasm_bindgen]
 impl ClientSim {
     /// A world from its `world.msgpack`, with no tile in it yet.
@@ -94,7 +103,6 @@ impl ClientSim {
             physics: Physics::streamed(&manifest),
             manifest,
             cars: Default::default(),
-            ragdolls: Ragdolls::new(),
             chains: sim::chains::Chains::new(),
             predictor: client_core::predict::Predictor::new(sim::Character::default()),
             driver: client_core::drive::Driver::default(),
@@ -144,7 +152,7 @@ impl ClientSim {
         self.physics.destroy(Obj::Tree(ObjId { col, row, index }))
     }
 
-    /// Tree `index` of tile `(col, row)` has grown back (REGROWTH.md): solid again at `scale` of its
+    /// Tree `index` of tile `(col, row)` has grown back (DESTRUCTION.md#regrowth): solid again at `scale` of its
     /// size (1 whole), or not solid at all for 0 (a sapling). Takes effect at the next `refresh`.
     #[wasm_bindgen(js_name = growTree)]
     pub fn grow_tree(&mut self, col: u16, row: u16, index: u32, scale: f32) -> bool {
@@ -397,67 +405,6 @@ impl ClientSim {
     pub fn wind_at(tick: u32, fx: f32, fz: f32) -> Vec<f32> {
         let wind = shared::wind::wind(tick);
         vec![wind[0], wind[1], shared::wind::point_of_sail([fx, fz], wind), shared::wind::boom([fx, fz], wind)]
-    }
-
-    /// Makes ragdoll `key` (replacing any it had) from `segments`, the world points each of its parts
-    /// runs between as the soldier stood when thrown (`RAGDOLL_SEGMENT_FLOATS` each), with `side` their
-    /// right, setting off at `velocity` and turning at `spin`; the limbs in `lost` (`LIMB_*`) are left
-    /// out. Whether it was made.
-    #[wasm_bindgen(js_name = spawnRagdoll)]
-    #[allow(clippy::too_many_arguments)]
-    pub fn spawn_ragdoll(&mut self, key: u32, segments: &[f32], side_x: f32, side_y: f32, side_z: f32, vx: f32, vy: f32, vz: f32, wx: f32, wy: f32, wz: f32, lost: u8) -> bool {
-        self.ragdolls.spawn(&self.physics, key, segments, [side_x, side_y, side_z], [vx, vy, vz], [wx, wy, wz], lost)
-    }
-
-    /// Where the server has ragdoll `key`'s soldier now: its pelvis is pulled there.
-    #[wasm_bindgen(js_name = setRagdollTarget)]
-    pub fn set_ragdoll_target(&mut self, key: u32, x: f32, y: f32, z: f32) {
-        self.ragdolls.set_target(key, [x, y, z]);
-    }
-
-    /// Runs every ragdoll on by `dt` seconds.
-    #[wasm_bindgen(js_name = stepRagdolls)]
-    pub fn step_ragdolls(&mut self, dt: f32) {
-        self.ragdolls.step(&self.physics, dt);
-    }
-
-    /// Ragdoll `key`'s parts, `RAGDOLL_POSE_FLOATS` each (position, then rotation x, y, z, w), or
-    /// nothing when there is no such ragdoll.
-    #[wasm_bindgen(js_name = ragdollPose)]
-    pub fn ragdoll_pose(&self, key: u32) -> Vec<f32> {
-        let mut pose = vec![0.0; RAGDOLL_PARTS * RAGDOLL_POSE_FLOATS];
-        if self.ragdolls.pose(key, &mut pose) { pose } else { Vec::new() }
-    }
-
-    #[wasm_bindgen(js_name = removeRagdoll)]
-    pub fn remove_ragdoll(&mut self, key: u32) {
-        self.ragdolls.remove(key);
-    }
-
-    /// Lets ragdoll `key`'s pelvis go: a dead body flies free.
-    #[wasm_bindgen(js_name = clearRagdollTarget)]
-    pub fn clear_ragdoll_target(&mut self, key: u32) {
-        self.ragdolls.clear_target(key);
-    }
-
-    /// Adds `(vx, vy, vz)` m/s to every part of ragdoll `key`, or to part `part` alone when it is one
-    /// (`0..RAGDOLL_PARTS`; any other number means all).
-    #[wasm_bindgen(js_name = pushRagdoll)]
-    pub fn push_ragdoll(&mut self, key: u32, vx: f32, vy: f32, vz: f32, part: u32) {
-        let part = Some(part as usize).filter(|&part| part < RAGDOLL_PARTS);
-        self.ragdolls.push(key, [vx, vy, vz], part);
-    }
-
-    /// Takes the limbs in `limbs` (`LIMB_*`) off ragdoll `key`.
-    #[wasm_bindgen(js_name = severRagdoll)]
-    pub fn sever_ragdoll(&mut self, key: u32, limbs: u8) {
-        self.ragdolls.sever(key, limbs);
-    }
-
-    /// Whether every part of ragdoll `key` lies still.
-    #[wasm_bindgen(js_name = ragdollAsleep)]
-    pub fn ragdoll_asleep(&self, key: u32) -> bool {
-        self.ragdolls.asleep(key)
     }
 
     /// Vehicle `id`'s state (`CAR_STATE_LEN` numbers), or nothing when it is not simulated here.

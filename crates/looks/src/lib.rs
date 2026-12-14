@@ -11,16 +11,21 @@
 pub mod blasts;
 pub mod effects;
 pub mod figure;
+pub mod ground;
+pub mod hull;
 pub mod kinds;
 pub mod muzzles;
 pub mod paint;
 pub mod prizes;
 pub mod ragdolls;
+pub mod sounds;
+pub mod spin;
 pub mod tracers;
 pub mod trees;
 pub mod tyres;
+pub mod wear;
 
-pub use kinds::{KindLook, Paint, Slide, look};
+pub use kinds::{KindLook, Paint, Searchlight, Slide, look};
 
 /// A value each client has its own of, on purpose: the browser's and the Quest's.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -2,8 +2,9 @@
 //! and steer with the wheel, a tracked vehicle's road wheels, which roll each with its own track and
 //! so turn against each other when it turns on the spot, a helicopter's rotors, which run up to the
 //! speed the physics has them at, a car's steering wheel and a snowmobile's skis, which turn with
-//! the steering, and a plane's propeller (the browser's `car.ts`, `tank.ts` and
-//! `rotor.ts`).
+//! the steering, and a plane's propeller, a boat's screw and a loitering drone's prop (the browser's
+//! `car.ts`, `tank.ts`, `rotor.ts`, `plane.ts`, `submarine.ts`, `raft.ts` and `loiter.ts`), each
+//! kind's rotor and propeller by its own row (`KindLook::rotor` and `prop`, `looks::spin`).
 
 use crate::models::{Spin, Spinner};
 use crate::turret::Moved;
@@ -13,16 +14,7 @@ use std::f32::consts::{PI, TAU};
 /// How many times further a steering wheel turns than the front wheels it steers (`STEERING_RATIO`
 /// in the browser's `car.ts`).
 pub const STEERING_RATIO: f32 = 4.0;
-/// A helicopter's main rotor at its governed speed, rad/s (`ROTORS.speed` in the browser).
-pub const ROTOR_SPEED: f32 = 28.0;
-/// A propeller at full throttle, rad/s.
-pub const PROP_SPEED: f32 = 45.0;
-/// A propeller at the least throttle, as a share of full.
-const PROP_IDLE: f32 = 0.3;
-/// How fast a rotor's drawn speed follows the one it is told, rad/s² (`ROTOR_ACCEL`).
-const ROTOR_ACCEL: f32 = 14.0;
-/// How fast a propeller's drawn speed follows, rad/s².
-const PROP_ACCEL: f32 = 30.0;
+use looks::spin::{ROTOR_ACCEL, follow, prop_speed, rotor_speed};
 /// How quickly a drawn wheel follows its spring, seconds (`WHEEL_FOLLOW` in the browser's `car.ts`).
 const WHEEL_FOLLOW: f32 = 0.04;
 /// The most wheels a vehicle has on springs: an eight-wheeler's.
@@ -61,19 +53,22 @@ pub struct Going {
     pub lock: f32,
     /// How fast its rotor or propeller should turn, rad/s.
     pub rotor: f32,
-    /// How fast the drawn speed of it follows, rad/s².
-    pub accel: f32,
+    /// How fast the drawn speed of it runs up to that and winds down to it, rad/s².
+    pub up: f32,
+    pub down: f32,
 }
 
 impl Going {
-    /// The rotor's speed and how fast it follows, for a helicopter told `air` (the share of its
-    /// governed speed, `Thrust.air`), or a propeller at `throttle` (-1..1).
-    pub fn rotor(air: Option<f32>, throttle: Option<f32>) -> (f32, f32) {
-        match (air, throttle) {
-            (Some(air), _) => (air * ROTOR_SPEED, ROTOR_ACCEL),
-            // The server sends no throttle for one nobody flies, so a propeller at none stands still.
-            (None, Some(throttle)) if throttle > 0.0 => ((PROP_IDLE + (1.0 - PROP_IDLE) * throttle) * PROP_SPEED, PROP_ACCEL),
-            (None, _) => (0.0, PROP_ACCEL),
+    /// The rotor's or propeller's speed and how fast it runs up to it and winds down, for a vehicle
+    /// of `kind`: a helicopter's told `air` (the share of its governed speed, `Thrust.air`), or else at
+    /// its governed speed while `piloted`; a propeller or screw by its kind's rule while `piloted`,
+    /// with its engine `cut` and going `ground` m/s over the ground; nothing for a kind with neither.
+    pub fn rotor(kind: u8, air: Option<f32>, piloted: bool, cut: bool, ground: f32) -> (f32, f32, f32) {
+        let look = looks::look(kind);
+        match (look.and_then(|look| look.rotor), look.and_then(|look| look.prop)) {
+            (Some(rotor), _) => (rotor_speed(rotor, air, piloted), ROTOR_ACCEL, ROTOR_ACCEL),
+            (None, Some(prop)) => (prop_speed(prop, piloted, cut, ground), prop.up, prop.down),
+            (None, None) => (0.0, ROTOR_ACCEL, ROTOR_ACCEL),
         }
     }
 }
@@ -97,8 +92,7 @@ impl Turning {
                 self.roll[side] = (self.roll[side] - went / going.radius).rem_euclid(TAU);
             }
         }
-        let step = going.accel * seconds;
-        self.speed += (going.rotor - self.speed).clamp(-step, step);
+        self.speed = follow(self.speed, going.rotor, going.up, going.down, seconds);
         self.rotor = (self.rotor + self.speed * seconds).rem_euclid(TAU);
     }
 
@@ -142,10 +136,11 @@ fn about(axis: usize, angle: f32) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::consts::{KIND_HELI, KIND_LOITER, KIND_PLANE, KIND_POLICE_HELI, KIND_RAFT, KIND_SUBMARINE, KIND_VOLVO_240};
     use vkengine::engine::ShapeId;
 
     fn going(velocity: [f32; 2], orientation: [f32; 4]) -> Going {
-        Going { orientation, velocity, radius: 0.4, steer: 0.0, lock: 0.5, rotor: 0.0, accel: ROTOR_ACCEL }
+        Going { orientation, velocity, radius: 0.4, steer: 0.0, lock: 0.5, rotor: 0.0, up: ROTOR_ACCEL, down: ROTOR_ACCEL }
     }
 
     fn wheel(side: f32, steer: f32) -> Spinner {
@@ -233,15 +228,41 @@ mod tests {
     fn a_rotor_runs_up_to_the_speed_it_is_told_and_no_faster() {
         let mut turning = Turning::default();
         let mut flying = going([0.0, 0.0], NO_TURN);
-        (flying.rotor, flying.accel) = Going::rotor(Some(1.0), None);
+        (flying.rotor, flying.up, flying.down) = Going::rotor(KIND_POLICE_HELI, Some(1.0), true, false, 0.0);
         turning.advance(&flying, 0.0, 1.0);
         assert_eq!(turning.speed, ROTOR_ACCEL);
         for _ in 0..10 {
             turning.advance(&flying, 0.0, 1.0);
         }
-        assert_eq!(turning.speed, ROTOR_SPEED);
-        assert_eq!(Going::rotor(None, Some(1.0)).0, PROP_SPEED);
-        assert_eq!(Going::rotor(None, None).0, 0.0);
-        assert_eq!(Going::rotor(None, Some(0.0)).0, 0.0, "an empty plane's propeller stands");
+        assert_eq!(turning.speed, 22.0, "the police helicopter's wide rotor turns slower than the others'");
+        assert_eq!(Going::rotor(KIND_HELI, None, true, false, 0.0).0, 28.0, "piloted, before the server tells its speed");
+        assert_eq!(Going::rotor(KIND_PLANE, None, true, false, 0.0).0, 45.0);
+        assert_eq!(Going::rotor(KIND_PLANE, None, true, true, 0.0).0, 14.0, "gliding with its engine cut");
+        assert_eq!(Going::rotor(KIND_PLANE, None, false, false, 0.0).0, 0.0, "an empty plane's propeller stands");
+        assert_eq!(Going::rotor(KIND_VOLVO_240, None, true, false, 10.0).0, 0.0, "a car has no rotor");
+    }
+
+    #[test]
+    fn a_boats_screw_and_a_loiters_prop_turn_by_their_own_rules_not_a_planes() {
+        // At the helm with no way on, a submarine's screw turns at 9 rad/s at once, as the browser's.
+        let mut turning = Turning::default();
+        let mut helm = going([0.0, 0.0], NO_TURN);
+        (helm.rotor, helm.up, helm.down) = Going::rotor(KIND_SUBMARINE, None, true, false, 0.0);
+        turning.advance(&helm, 0.0, 1.0 / 90.0);
+        assert_eq!(turning.speed, 9.0);
+        // A raft's outboard turns six times a second at a standstill, and faster under way.
+        let raft = |ground: f32| Going::rotor(KIND_RAFT, None, true, false, ground).0;
+        assert!((raft(0.0) - 6.0 * TAU).abs() < 1e-3 && raft(5.0) > raft(0.0), "{} {}", raft(0.0), raft(5.0));
+        // A loiter's prop is at 60 rad/s while flown and winds down over two seconds once the link is lost.
+        let mut turning = Turning::default();
+        let mut flown = going([0.0, 0.0], NO_TURN);
+        (flown.rotor, flown.up, flown.down) = Going::rotor(KIND_LOITER, None, true, false, 40.0);
+        turning.advance(&flown, 0.0, 1.0 / 90.0);
+        assert_eq!(turning.speed, 60.0);
+        (flown.rotor, flown.up, flown.down) = Going::rotor(KIND_LOITER, None, false, false, 40.0);
+        for _ in 0..90 {
+            turning.advance(&flown, 0.0, 1.0 / 90.0);
+        }
+        assert!((turning.speed - 30.0).abs() < 1e-3, "{}", turning.speed);
     }
 }

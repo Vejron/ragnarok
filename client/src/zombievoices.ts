@@ -12,7 +12,7 @@ export interface ZombieSounds {
 }
 
 /**
- * The zombies' voices (ZOMBIES.md): each groans every few seconds in a voice of its own, and growls
+ * The zombies' voices (GAME-MODES.md#zombies): each groans every few seconds in a voice of its own, and growls
  * as its claws swing, each time the server starts saying it claws.
  */
 export class ZombieVoices {

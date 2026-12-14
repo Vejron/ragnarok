@@ -1,5 +1,5 @@
 /**
- * The chains of the disc golf baskets near the player (DISC-GOLF.md): which baskets' chains are
+ * The chains of the disc golf baskets near the player (GAME-MODES.md#disc-golf): which baskets' chains are
  * simulated this frame, what pushes them, and where every drawn basket's chains hang. The physics is
  * `ClientSim`'s (`crates/sim/src/chains.rs`): ropes of a soft body, for show only. Whether a disc is
  * caught is the server's, which says so with a shot event (`kick`).

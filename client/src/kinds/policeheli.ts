@@ -17,7 +17,7 @@ export const POLICE_HELI: VehicleKind = {
     // Its rotor is the widest of the helicopters', and blows the dust up further round it.
     downwash: { reach: 22, radius: 9 },
     seats: [
-      { rig: { name: 'pilot' }, role: 'policePilot', board: 'E: fly the police helicopter', lever: true, gauges: ['rotor'], enclosed: true },
+      { rig: { name: 'pilot' }, role: 'policePilot', board: 'E: fly the police helicopter', lever: true, gauges: ['rotor'] },
       // The gun swings round the right-hand side, out of the door; the door is open, so the gunner hears the world as it is.
       { rig: { name: 'gun', hull: [POLICE_HELI_GUN_YAW_LIMIT, POLICE_HELI_GUN_PITCH_MIN, POLICE_HELI_GUN_PITCH_MAX, POLICE_HELI_GUN_YAW_CENTRE] }, role: 'gunner', board: 'E: man the door gun', gauges: ['heat'] },
     ],

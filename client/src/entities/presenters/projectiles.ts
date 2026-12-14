@@ -28,7 +28,7 @@ export interface ProjectileWorld {
   fx: () => FxWorld
   blips: Blips
   /** Launches and the sound of things in flight. */
-  sounds: Pick<VehicleSounds, 'launch' | 'beginFlights' | 'flight' | 'endFlights' | 'dropFlight'>
+  sounds: Pick<VehicleSounds, 'launch' | 'projectile'>
 }
 
 /** How a projectile first seen is heard leaving: a rocket or a torpedo lighting, a bomb off its rack, a grenade thrown. */
@@ -52,14 +52,6 @@ export class Projectiles implements Presenter<Frame> {
 
   constructor(private readonly world: ProjectileWorld) {}
 
-  begin() {
-    this.world.sounds.beginFlights()
-  }
-
-  end() {
-    this.world.sounds.endFlights()
-  }
-
   wants(entity: Entity) {
     return entity.projectile !== undefined && entity.place !== undefined && entity.velocity !== undefined
   }
@@ -79,7 +71,7 @@ export class Projectiles implements Presenter<Frame> {
       const launched = LAUNCHED[kind]
       if (launched) this.world.sounds.launch([x, y, z], launched)
     }
-    this.world.sounds.flight(id, kind, [x, y, z], [vx, vy, vz])
+    this.world.sounds.projectile(id, kind, x, y, z, vx, vy, vz)
     this.world.models.place(id, kind, [x, y, z], [vx, vy, vz])
     this.world.trails.follow('r', id, kind, x, y, z)
     if (kind === PROJECTILE_FLARE) this.burnFlare(id, x, y, z, frame)
@@ -89,7 +81,6 @@ export class Projectiles implements Presenter<Frame> {
   }
 
   remove(id: number) {
-    this.world.sounds.dropFlight(id)
     this.world.models.remove(id)
     this.world.trails.end('r', id)
     this.world.screens.end(id)

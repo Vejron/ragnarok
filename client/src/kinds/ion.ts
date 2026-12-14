@@ -16,7 +16,7 @@ export const ION: VehicleKind = {
     distance: PLANE_DISTANCE + 1,
     // Its blasters heat and jam rather than reload.
     reload: null,
-    seats: [{ rig: { name: 'aviator' }, role: 'fighter', board: 'E: fly the Ion', gauges: ['cockpit'], eye: ION_SEAT_HEADS[0], enclosed: true }],
+    seats: [{ rig: { name: 'aviator' }, role: 'fighter', board: 'E: fly the Ion', gauges: ['cockpit'], eye: ION_SEAT_HEADS[0] }],
   },
   sound: {
     chop: PLAIN_CHOP,

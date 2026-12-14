@@ -11,7 +11,7 @@ import { normalAt } from './shade'
 import { CraterGrid } from './cratergrid'
 
 /*
- * What stands on a forest's floor (FOREST-FLOOR.md): bilberry, lingonberry and heather, cushions of
+ * What stands on a forest's floor (GROUND-COVER.md#the-forests-floor): bilberry, lingonberry and heather, cushions of
  * moss and lichen, ferns, and among them stumps and mossy stones. Which of them, and how
  * many, follows the stand over the spot (`forest.ts`): a pine heath, the moss under spruce, a birch
  * wood. It is all for show, as the grass is: the server knows none of it, and nothing here is solid.

@@ -151,8 +151,6 @@ pub struct People {
     /// The muzzle of the gun drawn in the hands of someone holding each `ITEM_*` that has one: the
     /// joint that carries it and where it was as the model was bound, metres.
     pub muzzles: HashMap<u8, (usize, [f32; 3])>,
-    /// How a ragdoll carries the rig, if it has every joint one needs.
-    pub carriage: Option<crate::ragdoll::Carriage>,
 }
 
 impl People {
@@ -305,7 +303,7 @@ fn laid(mut mesh: MeshData, lying: looks::prizes::Lying) -> MeshData {
 fn spins(name: &str) -> Option<Spin> {
     match name {
         "rotor" => return Some(Spin::Rotor { axis: 1, share: 1.0 }),
-        "tail_rotor" => return Some(Spin::Rotor { axis: 0, share: TAIL_ROTOR }),
+        "tail_rotor" => return Some(Spin::Rotor { axis: 0, share: TAIL }),
         "prop" => return Some(Spin::Rotor { axis: 2, share: 1.0 }),
         "steering" => return Some(Spin::Steering),
         "ski_F" | "ski_FL" | "ski_FR" => return Some(Spin::Ski),
@@ -320,8 +318,9 @@ fn spins(name: &str) -> Option<Spin> {
     Some(Spin::Wheel { side, out: 0.0, steer: 0.0 })
 }
 
-/// How fast a tail rotor turns against the main rotor (`ROTORS.tail` in the browser's `heli.ts`).
-const TAIL_ROTOR: f32 = 1.6;
+/// What `spins` gives a tail rotor before `spinning` puts its kind's share of the main rotor's speed
+/// on it (`looks::spin::Rotor::tail`).
+const TAIL: f32 = 1.0;
 
 /// What a kind is drawn as.
 #[derive(Clone)]
@@ -463,6 +462,7 @@ fn spinning<'a>(model: &'a Model, kind: u8) -> Vec<(&'a str, [f32; 3], Spin)> {
             let at = model.origin(name)?;
             let spin = match spin {
                 Spin::Wheel { side, .. } => Spin::Wheel { side, out: at[0].abs(), steer: share(at[2]) },
+                Spin::Rotor { axis, .. } if name == "tail_rotor" => Spin::Rotor { axis, share: looks::look(kind).and_then(|look| look.rotor).map_or(TAIL, |rotor| rotor.tail) },
                 rotor => rotor,
             };
             Some((name, at, spin))
@@ -752,11 +752,10 @@ impl Models {
                 Some((item, (joint, gibs::bound_at(&figures.rig.joints[joint].inverse_bind))))
             })
             .collect();
-        let carriage = crate::ragdoll::Carriage::of(&figures.rig);
-        if carriage.is_none() {
-            log::warn!("the soldier's rig lacks a joint a ragdoll needs: the dead lie in the crawl pose");
+        if figures.carriage.is_none() {
+            log::warn!("the soldier's rig lacks a joint a ragdoll needs: the dead are laid in the crawl pose");
         }
-        Ok(People { figures, hands, outfits, weapons, skins, folding, stumps, bones, pulls, muzzles, carriage })
+        Ok(People { figures, hands, outfits, weapons, skins, folding, stumps, bones, pulls, muzzles })
     }
 
     /// The ape's file (`tools/character/build_ape.py`): its rig and its one body.
@@ -795,6 +794,21 @@ mod tests {
         assert_eq!(outfit(KIND_CIVILIAN, 0, 0xff0000), Some(linear(figure::CIVILIAN_TOPS[2])));
         assert_eq!(outfit(KIND_ZOMBIE, 0, 0xff0000), Some(linear(figure::ZOMBIE_RAGS)));
         assert_eq!(outfit(KIND_OFFICER, 0, 0xff0000), None);
+    }
+
+    #[test]
+    fn every_vehicle_whose_model_has_a_propeller_or_screw_turns_it_by_its_own_rule() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        let mut propelled = Vec::new();
+        for named in MODELS.iter().filter(|named| named.node.is_none() && looks::look(named.kind).is_some()) {
+            let bytes = std::fs::read(dir.join(format!("{}.glb", named.file))).unwrap();
+            let model = Model::read(&bytes).unwrap();
+            if model.names().contains(&"prop") {
+                assert!(looks::look(named.kind).unwrap().prop.is_some(), "{} has a prop and no rule for it", named.file);
+                propelled.push(named.kind);
+            }
+        }
+        assert!(propelled.contains(&KIND_SUBMARINE) && propelled.contains(&KIND_RAFT) && propelled.contains(&KIND_LOITER), "{propelled:?}");
     }
 
     #[test]
@@ -960,7 +974,7 @@ mod tests {
         let bytes = read("heli");
         let model = Model::read(&bytes).unwrap();
         let rotors: Vec<Spin> = spinning(&model, KIND_HELI).into_iter().map(|(.., spin)| spin).collect();
-        assert!(rotors.contains(&Spin::Rotor { axis: 1, share: 1.0 }) && rotors.contains(&Spin::Rotor { axis: 0, share: TAIL_ROTOR }), "{rotors:?}");
+        assert!(rotors.contains(&Spin::Rotor { axis: 1, share: 1.0 }) && rotors.contains(&Spin::Rotor { axis: 0, share: 1.6 }), "{rotors:?}");
         let bytes = read("plane");
         let model = Model::read(&bytes).unwrap();
         assert_eq!(spinning(&model, KIND_PLANE).into_iter().map(|(.., spin)| spin).collect::<Vec<_>>(), [Spin::Rotor { axis: 2, share: 1.0 }]);

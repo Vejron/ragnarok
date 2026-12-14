@@ -17,7 +17,7 @@ import { litMaterial } from './lit'
  * A lift reaches far past the tiles that are loaded, and the ground under it is not drawn there, so
  * nothing of it is drawn past the distance fog either: the pylons and stations are hidden beyond it
  * and the cable fades out with it (`lines.ts`). Drawn in the fog's colour, they would stand in the
- * sky as clear-sky lines across the clouds. LIFTS.md.
+ * sky as clear-sky lines across the clouds. BUILDINGS.md#ski-lifts.
  */
 
 const STEEL = 0x7d8488

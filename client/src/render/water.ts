@@ -51,7 +51,7 @@ fn wakeLift(p: vec2f, rest: vec2f) -> f32 {
  * Water: lakes and rivers are a surface mesh per tile at the importer's water level, streams are
  * ribbons draped on the ground. Both share one toy-style shader: a tint that deepens with depth,
  * soft light bands drifting over the surface, a foam line along the shore, and a flow along a
- * stream's length. A river is drawn as running water (RIVER-SURFACE.md): its ripples ride its current
+ * stream's length. A river is drawn as running water (WATER.md#a-rivers-surface): its ripples ride its current
  * and lie along it, it is glassy where it runs deep and broken where it runs thin, its colour is its
  * stain's, and its surface leans as the current shapes it. Depth is a vertex attribute (`level - ground`), not a depth-texture read, so the
  * look needs no extra pass. Lakes and rivers carry the waves the sim rides vehicles on (`sim/waves.ts`):
@@ -135,7 +135,7 @@ const RIVER_PASSES = [0.22, 0.7] as const
 const RIVER_PATH = 2.2
 
 /**
- * How the river's current stirs its surface shows (RIVER-SURFACE.md, `WaterBuffers.colors`). Water welling up
+ * How the river's current stirs its surface shows (WATER.md#a-rivers-surface, `WaterBuffers.colors`). Water welling up
  * faster than the first of `BOILS` (1/s) shows boils, all of them by the second; water gathering faster
  * than the first of `GATHERS` roughens and draws its foam into lines; water spinning faster than the first
  * of `SPINS` whirls.
@@ -232,7 +232,7 @@ fn current(custom: vec4f) -> vec2f {
 // The surge of a rapid's standing waves, as the sim rides it (none on ice). The waves themselves are in
 // the mesh, part of the river's level; their surge lights the surface but does not lift it: lifting the
 // vertices by waves worked out here cost 1.3 to 1.8 ms a frame at Retina size over a rapid (gpu-bench,
-// RIVERS.md), for a 10 cm heave the foam hides.
+// WATER.md#rivers-in-play), for a 10 cm heave the foam hides.
 fn standing(p: vec2f, custom: vec4f) -> vec3f {
   return churnWaves(p, params.wave.x, current(custom)) * params.wave.y;
 }

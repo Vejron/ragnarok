@@ -1,4 +1,4 @@
-/** The backpack mode (BACKPACK.md), as the client hears of it: the circle it is somewhere inside, and who has it. */
+/** The backpack mode (GAME-MODES.md#the-backpack), as the client hears of it: the circle it is somewhere inside, and who has it. */
 
 /** One `backpack` message, in metres. */
 export interface BackpackCircle {

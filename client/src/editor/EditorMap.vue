@@ -3,7 +3,7 @@ import L from 'leaflet'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from './api'
 import { blockKey, rectCorners, tileAt, tileKey, type TileId } from './grid'
-import { ANIMAL_KINDS, HERD_RADIUS, ITEM_KINDS, nearest, routeLines, teamColour, VEHICLE_KINDS, yawOf } from './placements'
+import { ANIMAL_KINDS, HERD_RADIUS, ITEM_KINDS, nearest, teamColour, VEHICLE_KINDS, yawOf } from './placements'
 import {
   addArea, addSpot, animalKind, blocks, brush, cacheTick, changeSpot, dirty, focus, grid, heading, herdSize, isPlacing, itemKind, message, MIN_CACHE_ZOOM, mode,
   onPainted, painted, pickedSpot, pickedSquad, placements, poll, removeSpot, scenario, scenarioTool, setPlacements, setTiles, squadNamed, tool,
@@ -138,24 +138,6 @@ function drawMarkers() {
     const info = ANIMAL_KINDS.find((k) => k.kind === a.kind)
     L.circle([a.lat, a.lon], { radius: HERD_RADIUS, color: '#2e7d32', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(markers)
     L.marker([a.lat, a.lon], { icon: icon(`${info?.icon ?? '?'}${a.count > 1 ? a.count : ''}`, 'animal'), interactive: false }).addTo(markers)
-  }
-  // Loose bots from before squads: shown, not editable. The sidebar offers to turn them into squads.
-  for (const bot of p.bots) {
-    const colour = teamColour(bot.team)
-    const { lead, loop } = routeLines(bot)
-    const line = { color: colour, weight: 2, opacity: 0.6, interactive: false }
-    if (lead.length) L.polyline(lead, { ...line, dashArray: '4 6' }).addTo(markers)
-    if (loop.length) L.polyline(loop, line).addTo(markers)
-    L.marker([bot.lat, bot.lon], {
-      icon: L.divIcon({
-        className: '',
-        iconSize: [22, 22],
-        iconAnchor: [11, 11],
-        html: `<div class="marker bot" style="background:${colour}" title="loose bot, team ${bot.team}, skill ${bot.skill}">${bot.team}</div>`,
-      }),
-      interactive: false,
-      zIndexOffset: 1000,
-    }).addTo(markers)
   }
 }
 

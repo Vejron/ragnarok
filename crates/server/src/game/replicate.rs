@@ -1,5 +1,5 @@
-//! The world as protocol v2 sends it: every replicated entity as the components it has
-//! (`shared::replicated`), read from the ECS. Who is listed is as in v1: standing players (and those
+//! The world as the wire sends it: every replicated entity as the components it has
+//! (`shared::replicated`), read from the ECS. Who is listed: standing players (and those
 //! flying a drone, who kneel where they stood), living creatures, vehicles with a body, projectiles
 //! but gun rounds (clients fly those from their `BulletSpawn`), and items lying on the ground.
 //! A seated player is a soldier with `seated` and no `place`, sent wherever their vehicle is

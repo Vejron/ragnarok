@@ -1,7 +1,7 @@
 import { FUEL_STATION_REACH } from '@/sim/consts'
 
 /*
- * Fuel as the HUD shows it (FUEL.md). The server fills a vehicle's tank within `FUEL_STATION_REACH`
+ * Fuel as the HUD shows it (VEHICLES.md#fuel). The server fills a vehicle's tank within `FUEL_STATION_REACH`
  * of a station, and the stations are world data, so the client tells it is being filled by the same
  * rule rather than from its level rising: the level it is drawn with can step back to an older
  * snapshot's, which would read as a rise.

@@ -1,4 +1,4 @@
-//! How a gun's shot looks at its muzzle, by the kind of gun (docs/GUNSMOKE.md): how big the flash and
+//! How a gun's shot looks at its muzzle, by the kind of gun (docs/EFFECTS.md#gunfire): how big the flash and
 //! the flame, how much smoke it blows out and how long that hangs, what a muzzle brake throws sideways,
 //! the burning grains, the dust it lifts, how long the barrel goes on smoking afterwards, and the light
 //! the flash throws. The browser draws all of it (`Effects.gunfire`, `Effects.barrelSmoke`); the Quest

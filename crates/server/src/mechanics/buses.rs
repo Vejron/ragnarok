@@ -1,4 +1,4 @@
-//! Public transport (BUSES.md): on a world with bus lines (`WorldFile::bus_lines`), buses run each
+//! Public transport (TRAFFIC.md#buses): on a world with bus lines (`WorldFile::bus_lines`), buses run each
 //! line from end to end and back, keeping to the right of the road's middle and halting at every
 //! stop. A bus is an ordinary vehicle (`KIND_BUS`) with a driver in seat 0: a player with no
 //! connection, whose input this writes as a player in that seat would, so `Vehicles` drives the real

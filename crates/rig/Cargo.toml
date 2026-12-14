@@ -1,0 +1,15 @@
+[package]
+name = "rig"
+version.workspace = true
+edition.workspace = true
+
+# A skinned model's skeleton and its clips, read from its `.glb` (`Rig::from_glb`), and the posing of
+# it by clips mixed by weight, as the browser's animator does (`engine/src/animation/animator.ts`).
+# Both clients pose their people with it: the Quest's engine (`vkengine`, which re-exports it as
+# `vkengine::rig`) and the browser through `client-core` and `sim-wasm`. It draws nothing, so it
+# builds to WASM.
+
+[dependencies]
+anyhow.workspace = true
+# A `.glb` file's description of itself.
+serde_json = "1"

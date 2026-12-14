@@ -130,4 +130,27 @@ describe('the refiner', () => {
     refiner.geometry.gpu = { baseVertex: 0, firstIndex: 0, owner: { vertexBuffer: otherVertices } } as never
     expect(frame(otherVertices, otherIndices)).toEqual([otherVertices, otherIndices])
   })
+
+  it('keeps every buffer it grows for more water a size that can be bound, a multiple of four bytes', () => {
+    vi.stubGlobal('GPUBufferUsage', { STORAGE: 1, COPY_DST: 2, COPY_SRC: 4, UNIFORM: 8 })
+    vi.stubGlobal('GPUShaderStage', { COMPUTE: 4 })
+    const stub = () => ({})
+    const sizes: number[] = []
+    const device = { createBuffer: (d: { size: number }) => (sizes.push(d.size), { size: d.size, destroy() {} }), createBindGroupLayout: stub, createShaderModule: stub, createComputePipeline: stub, createPipelineLayout: stub, createBindGroup: stub, queue: { writeBuffer() {} } }
+    const encoder = { clearBuffer() {}, beginComputePass: () => ({ setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, end() {} }), copyBufferToBuffer() {} }
+    const refiner = new MeshRefiner(8)
+    const [vertices, indices] = [{}, {}]
+    refiner.geometry.gpu = { baseVertex: 0, firstIndex: 0, owner: { vertexBuffer: vertices } } as never
+    refiner.setArea(0, 0, 64)
+    // A lake a little larger each time: the buffers grow by half again, over and over.
+    let grown = 0
+    for (let size = 2; size <= 40; size++) {
+      const before = sizes.length
+      refiner.setSources([lake(0, 0, size, 1).geometry])
+      refiner.prepare({ device, vertices, indices } as unknown as EffectContext, encoder as unknown as GPUCommandEncoder)
+      if (sizes.length > before) grown++
+    }
+    expect(grown).toBeGreaterThan(5)
+    expect(sizes.filter((size) => size % 4 !== 0)).toEqual([])
+  })
 })

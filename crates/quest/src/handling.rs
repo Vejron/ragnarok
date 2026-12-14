@@ -1,6 +1,6 @@
 //! A gun being worked, heard: the clicks and clacks of a reload at the moments its clip has them
-//! (the browser's `RELOAD_SOUNDS` and `runReload` in `render/character.ts`), for the player's own
-//! gun and for everyone else's.
+//! (`RELOAD_SOUNDS` in `client_core::figure::gait`), for the player's own gun and an ape's. Everyone
+//! else's are heard as their gait reloads it (`figures::Figures::handlings`).
 
 use shared::consts::{ONE_ARM_RELOAD, TICK_RATE};
 use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
@@ -36,6 +36,22 @@ impl Handling {
             Handling::CylinderOut => "gun_cylinder_out",
             Handling::CylinderIn => "gun_cylinder_in",
             Handling::Dry => "gun_dry",
+        }
+    }
+}
+
+impl From<client_core::figure::gait::Handling> for Handling {
+    fn from(heard: client_core::figure::gait::Handling) -> Self {
+        use client_core::figure::gait::Handling as Gait;
+        match heard {
+            Gait::MagOut => Handling::MagOut,
+            Gait::MagIn => Handling::MagIn,
+            Gait::Rack => Handling::Rack,
+            Gait::Release => Handling::Release,
+            Gait::Shell => Handling::Shell,
+            Gait::Pump => Handling::Pump,
+            Gait::CylinderOut => Handling::CylinderOut,
+            Gait::CylinderIn => Handling::CylinderIn,
         }
     }
 }

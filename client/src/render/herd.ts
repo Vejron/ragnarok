@@ -2,7 +2,7 @@ import { Animator, Color, Geometry, Group, InstancedMesh, Mesh, SkinnedMesh, mat
 import { FarCrowd } from './far'
 
 /**
- * Every animal of one kind, drawn together (docs/HERDS.md). An animal has a handful of clips and no
+ * Every animal of one kind, drawn together (docs/PEOPLE.md#herds). An animal has a handful of clips and no
  * layer, aim or limbs of its own over them, so each clip is baked once into every bone's skinning
  * matrix at `BAKE_FPS`, and an animal's pose is a weighted sum of its clips' nearest frames: no
  * skeleton, animator or clone of the model per animal. Matrices summed are not turns blended, though:

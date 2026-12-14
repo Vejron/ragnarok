@@ -1,4 +1,4 @@
-//! Riding the ski lifts (LIFTS.md). A chair is nothing in the world: its place is a function of its
+//! Riding the ski lifts (BUILDINGS.md#ski-lifts). A chair is nothing in the world: its place is a function of its
 //! lift and the tick (`shared::lifts`), worked out here for the riders and on the client for drawing.
 //!
 //! USE beside a chair at a station sits the soldier on it; the chair then carries them, seated and

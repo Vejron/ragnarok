@@ -325,19 +325,9 @@ impl Scars {
     pub const NONE: Scars = Scars { first: 0, count: 0, grime: 0.0 };
 }
 
-/// The plate is pressed in round a scar's middle, as deep as its `depth` (`SCAR_*` in the browser's
-/// `scene/scars.ts`).
-pub const SCAR_DENT: u32 = 1;
-/// A hole through it: black, with a ring of tempered steel round it.
-pub const SCAR_HOLE: u32 = 2;
-/// A gouge torn along the surface the way the round went, down to bare metal.
-pub const SCAR_GOUGE: u32 = 4;
-/// Soot and char spread round it, more upward, as smoke rises.
-pub const SCAR_SOOT: u32 = 8;
-/// Glowing hot at first, cooling over seven seconds.
-pub const SCAR_HOT: u32 = 16;
-/// Blood thrown onto it: a ragged splat with spikes and drops, and runs down the face.
-pub const SCAR_BLOOD: u32 = 64;
+/// What a scar is drawn as, bits of its style (`looks::hull`, which the browser's `scene/scars.ts`
+/// is held to).
+pub use looks::hull::{SCAR_BLOOD, SCAR_DENT, SCAR_GOUGE, SCAR_HOLE, SCAR_HOT, SCAR_SOOT};
 
 /// A mark on a body's surface, 48 bytes, in the frame of the shape it is on (its own units).
 #[repr(C)]

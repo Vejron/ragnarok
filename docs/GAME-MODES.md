@@ -1,0 +1,520 @@
+# Game modes
+
+What a world can be played as, beyond everyone against everyone: scenarios told with bots, the backpack to fight over, food deliveries, vehicle dealers, golf and disc golf, zombies at night, and winter on skis. Each is turned on per world, in its `scenario.json` or `area.json`, and several can run at once. The phone the soldier carries is here too, since deliveries and dealers are played on it.
+
+## Turning a mode on
+
+A world's `worlds/<name>/scenario.json`, next to its `area.json`, holds the scenario and turns on the modes that need no new world. Each key works on its own or alongside the others, and the editor's Scenario panel sets them (`client/src/editor/ScenarioPanel.vue`, checked by `client/src/editor/scenario.ts` as the server checks it). Restart the server after changing it.
+
+| Key | Mode |
+|---|---|
+| `areas`, `squads`, `triggers`, `restart` | A scenario ([Scenarios](#scenarios)) |
+| `"backpack": { "lat", "lon" }` | [The backpack](#the-backpack) |
+| `"deliveries": {}` or `{ "jobs": 10 }` | [Deliveries](#deliveries) |
+| `"zombies": { … }` | [Zombies](#zombies) |
+| `"traffic": { "per_km": 2 }` | Traffic on the roads ([TRAFFIC.md](TRAFFIC.md)) |
+| `"emergency": { "patrols": 2, "police": true, "ambulance": true }` | Police and ambulances ([TRAFFIC.md](TRAFFIC.md#emergency-services)) |
+
+The modes that change the world itself are set in `area.json` and need the world generated again: `"theme": "winter"` ([Winter and skiing](#winter-and-skiing)) and `"buses": true` ([TRAFFIC.md](TRAFFIC.md#buses)). Golf, disc golf and the vehicle dealers come with the world wherever OpenStreetMap maps a course or a store.
+
+**Mistakes stop the server.** A name that is not defined, an unknown field or action, a position outside the world, an item that does not exist, or a text over 200 characters stops the server at start-up, with a message saying where. A trigger that silently never fired would be harder to find. No `scenario.json` means no scenario.
+
+## Scenarios
+
+A scenario is a small story told in a world: enemies appear, you get an objective, and you win or lose. It has three parts:
+
+1. **`areas`**: named circles (`lat`, `lon`, `radius` in metres), places where things happen: a meadow to hold, a shed to guard.
+2. **`squads`**: named groups of bots ([BOTS.md](BOTS.md)). A squad is not in the game until a trigger spawns it.
+3. **`triggers`**: "when this is true, do that". This is where the story is.
+
+A squad is there only once a trigger spawns it; one spawned when the scenario starts, with `respawn`, is there all the time. Positions are real latitude and longitude, so a scenario belongs to one world. The easiest way to get coordinates is the map editor's Scenario mode ([EDITOR.md](EDITOR.md)), where areas, bots, tanks and their routes are placed on the map. Everything must be inside the painted tiles.
+
+A first scenario can be this small:
+
+```json
+{
+  "areas": { "yard": { "lat": 63.8400, "lon": 20.3150, "radius": 30 } },
+  "squads": { "guards": { "team": 2, "bots": [ { "lat": 63.8401, "lon": 20.3151 } ] } },
+  "triggers": [
+    { "when": { "start": true }, "do": [ { "spawn": "guards" }, { "objective": "Clear the yard" } ] },
+    { "when": { "cleared": "guards" }, "do": [ { "win": "The yard is clear" } ] }
+  ]
+}
+```
+
+A fuller one:
+
+```json
+{
+  "restart": 20,
+  "areas": {
+    "farm": { "lat": 63.8420, "lon": 20.3440, "radius": 40 },
+    "barn": { "lat": 63.8421, "lon": 20.3437, "radius": 8 }
+  },
+  "squads": {
+    "guards": {
+      "team": 2, "skill": 0.4,
+      "bots": [
+        { "lat": 63.8422, "lon": 20.3436 },
+        { "lat": 63.8418, "lon": 20.3445, "route": [ { "lat": 63.8418, "lon": 20.3445 } ] }
+      ]
+    },
+    "raiders": {
+      "team": 2, "skill": 0.7, "loadout": ["ak5", "shotgun", "bandage"],
+      "bots": [
+        { "lat": 63.8439, "lon": 20.3440, "route": [ { "lat": 63.8421, "lon": 20.3437 } ] },
+        { "lat": 63.8440, "lon": 20.3446, "route": [ { "lat": 63.8421, "lon": 20.3437 } ] }
+      ]
+    }
+  },
+  "triggers": [
+    { "when": { "start": true }, "do": [ { "spawn": "guards" }, { "objective": "Take the farm" } ] },
+    { "when": { "enter": "farm" }, "do": [ { "say": "They have seen you!" } ] },
+    { "name": "taken", "when": { "cleared": "guards" }, "wait": 10,
+      "do": [ { "objective": "Hold the barn" }, { "say": "Raiders from the north!" }, { "spawn": "raiders" } ] },
+    { "name": "waves", "when": { "done": "taken", "cleared": "raiders" }, "wait": 5, "times": 2,
+      "do": [ { "say": "More of them!" }, { "spawn": "raiders" } ] },
+    { "when": { "done": "waves", "cleared": "raiders" }, "do": [ { "win": "The farm is yours" } ] },
+    { "when": { "enter": "barn", "by": "raiders" }, "do": [ { "lose": "The raiders took the barn" } ] },
+    { "when": { "after": 900 }, "do": [ { "lose": "Out of time" } ] }
+  ]
+}
+```
+
+This one has you clear two guards off a farm, then hold its barn against three waves of two raiders. The raiders walk 200 m from the north to the barn. You lose if one of them gets there, or after 15 minutes.
+
+### Squads
+
+A squad's bots are each written as `lat`, `lon` and an optional `route` ([BOTS.md](BOTS.md#placing-bots)), and the rest is the squad's:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `team` | `1` | Bots on the same team ignore and cannot hurt each other. Squads on the same team are on the same side; squads on different teams fight each other as well as you. |
+| `skill` | `0.5` | How good a shot its bots are, from 0 (a raw recruit) to 1 (a marksman): reaction time and aim error scale with it. 0.3 is a pushover, 0.8 is not. |
+| `temper` | rolled per bot | `{ "courage", "aggression", "patience" }`, each 0 to 1, missing ones 0.5 ([BOTS.md](BOTS.md#nerve-and-temper)). |
+| `loadout` | the standard one | Item names, one a slot, up to five: `revolver`, `ak5`, `grenade`, `bandage`, `sniper`, `golden egg`, `shotgun`, `fpv drone`. Guns come loaded and stacks full. Bots fight only with the guns. |
+| `respawn` | `false` | Whether its bots come back at home after dying, with the same loadout. A squad that does not respawn leaves the game once its fallen would have got up (3 s). One that does is cleared only while all of its bots are down at once. |
+| `tanks` | none | Tanks, each crewed by two of the squad's bots ([BOTS.md](BOTS.md#tank-crews)). A tank is written like a bot, `lat`, `lon` and an optional `route`, which it drives in straight lines between waypoints; with none it drives along the nearest road. Its crew are numbered after the squad's bots, and count towards `cleared` and `enter` with `by` like the rest. |
+
+Each bot is named after its squad: Guards 1, Guards 2 and so on. A bot only searches for its way within about 80 m, so a long route on foot is best given in steps of 60 m or so along the roads.
+
+### Triggers
+
+A trigger fires when all the conditions in its `when` come true together. It fires again only after they have stopped being true and come true again, and only `times` times (default `1`; `0` is no limit). After it fires it waits `wait` seconds (default `0`), then does everything in `do`, in order.
+
+| Condition | True while |
+|---|---|
+| `"start": true` | Always, so it fires as the scenario starts (and starts again). |
+| `"after": s` | `s` seconds or more have passed since the start. |
+| `"enter": "area"` | A living person is in the area, on foot or in a vehicle. With `"by": "squad"`, one of that squad's bots is, and people there do not count. |
+| `"cleared": "squad"` | The squad has been spawned and none of it is standing. |
+| `"done": "trigger"` | The trigger with that `name` has fired all its `times` (or, with no limit, at least once). |
+
+| Action | What it does |
+|---|---|
+| `"spawn": "squad"` | Adds the squad's bots, each at its home. Spawning it again while some still stand adds more: waves. |
+| `"remove": "squad"` | Takes the squad's bots out of the game. |
+| `"say": "text"` | Everyone sees the text for 6 s, under the objective. |
+| `"objective": "text"` | Everyone sees the text at the top of the screen until the next objective. Someone joining is told the current one. `""` clears it. |
+| `"win": "text"`, `"lose": "text"` | Ends it: everyone sees VICTORY or DEFEAT and the text for 8 s, and the objective is cleared. Anything after it in the same `do` is not done. |
+
+After it ends, the scenario waits `restart` seconds (default `20`), clears its bots away and starts again from the top. People are left as they are: their scores, health and where they stand.
+
+An empty room is paused: with no one connected the game loop stops ticking and waits for a join, so `start` triggers fire with the first joiner, `after` counts only time with someone there, and bots cost no CPU on an idle server.
+
+### Patterns that work
+
+- **Intro, then escalation.** Start with `spawn` plus an `objective`. A trigger on `cleared` of the first squad then says something and spawns the next after a `wait`.
+- **Waves.** Give one trigger a `name` and `times: 3`. A second trigger on `done` of that name and `cleared` of the squad finishes it.
+- **Defend a place.** Make an area, and lose when the enemy gets in: `{ "enter": "shed", "by": "raiders" }`.
+- **Time limit.** `{ "after": 900 }` with a `lose`.
+- **Testing one part.** Put `"start": true` on the trigger you are working on, or lower `wait` and `after`.
+
+### How scenarios work
+
+`main.rs` reads `scenario.json` into `Game::scenario` (`crates/server/src/scenario.rs`). `Scenario::parse` checks every name once and keeps areas, squads and triggers as indices. `Game::step` ticks it after the mechanics. Squads come on through `Game::add_bot_as` and leave through `Game::remove_bot`; a squad's loadout is kept in `Bot::loadout`, which `Combat` gives back on respawn.
+
+The scenario speaks to clients with one reliable message, `notice` ([NETWORKING.md](NETWORKING.md)): a message, the objective, or the scenario won or lost. `Game::notice` sends it to everyone, and a joiner gets the current objective with the catch-up. The client keeps notices in `client/src/notices.ts` and draws them in `client/src/hud/panels.ts`.
+
+### Not done
+
+- The minimap does not show a scenario's areas or objectives.
+- A restart does not reset people, vehicles, items or the world, only the scenario's own squads and tanks.
+- There is no script language: triggers are declarative, with no variables or counting beyond `times`.
+
+## The backpack
+
+One **Intinor Compact Backpack**, a piece of technological marvel full of valuable electronics and priceless code, for everyone to fight over. There is no round and no end: whoever holds it scores, and everyone else wants it. A top-level `"backpack": { "lat": …, "lon": … }` in `scenario.json` turns it on and says where it starts. It has nothing to do with the triggers and is not reset when the scenario starts again.
+
+### Rules
+
+- **Taking it.** A soldier on foot who walks onto it (within 1.5 m) takes it. No key is needed. Someone in a vehicle cannot pick it up, but a carrier who gets into one keeps it.
+- **Carrying it.** The carrier heals 5 health a second, and walks and runs twice as fast on foot. It does not grow lost limbs back. They score a point (a second) for each second they hold it: the scoreboard's **Backpack** column, as m:ss.
+- **Losing it.** It falls where the carrier dies, or where they were when they left the game: on the floor under them, indoors too. If there is nowhere to put it (off the world), it goes back to its start. Lying untouched for 60 s away from its start, it goes back too.
+- **Being found.** Its six 5G modems give it away. Everyone's minimap, the carrier's included, shows an orange circle with the backpack somewhere inside it, not at its middle. It is 150 m across while it lies about or has just changed hands, and narrows to 20 m over 5 minutes in one carrier's hands. When the backpack nears the circle's edge, a new circle is drawn around it. A circle off the small map shows as an orange pip on its edge, pointing the way.
+- **Bots** do not go for it, but they shoot its carrier like anyone else.
+
+### Tuning
+
+Every number is a `BACKPACK_*` constant in `crates/shared/src/consts.rs`: `BACKPACK_SPEED` (2), `BACKPACK_REGEN` (5 hp/s), `BACKPACK_WIDE` and `BACKPACK_NARROW` (150 and 20 m across), `BACKPACK_NARROW_SECONDS` (300), `BACKPACK_REACH` (1.5 m) and `BACKPACK_RETURN_SECONDS` (60). How far off the middle a new circle may be (0.6 of its radius) and how near the edge it is redrawn (0.9) are `OFFSET` and `EDGE` in `crates/server/src/mechanics/backpack.rs`.
+
+### How it works
+
+- **Server.** The `Backpack` mechanic (`crates/server/src/mechanics/backpack.rs`) keeps `World::backpack`, which is `None` without the mode. Lying, the backpack is an entity with `Lying` and `Transform`. Carried, it is a `Carry` component on the carrier, which `Movement` reads for the speed. The mechanic heals and scores the carrier, drops the backpack on a `Died` or on leaving, and draws the circle. Where a carried thing falls and who walks onto it is shared with the deliveries' parcels (`mechanics/carry.rs`). The circle's middle is the backpack's place plus a random offset, so the server never sends where the backpack is. Players near it see it in the snapshot like anything else in range.
+- **Wire.** The `backpack` message carries the circle, the carrier and their held seconds. It goes to everyone once a second and whenever the circle moves or the backpack changes hands, and to a joiner. The `carry` component marks the carrier, and `Score` carries `held`.
+- **Client.** `BackpackTracker` (`client/src/backpack.ts`) keeps the circle and says when the backpack changes hands. The carrier's own prediction multiplies its speed by `BACKPACK_SPEED` while their `carry` is set, so the speed is predicted, not corrected. The minimap draws the circle (`circleOnSmall` in `client/src/sim/minimap.ts`). `entities/presenters/backpacks.ts` and `render/backpack.ts` draw the backpack lying about, and the soldier's figure wears it.
+
+## Deliveries
+
+A phone full of food orders, for any world with shops and houses. Take one, fetch the bag at the restaurant's door, and run, drive or fly it to the customer's house before it goes cold. Whoever hands it in is paid, and that need not be who took the order: kill a courier, grab their bag and deliver it yourself.
+
+Tick **Delivery jobs** under Streets in the editor's Scenario panel, or put `"deliveries": {}` in `scenario.json`; `{ "jobs": 10 }` sets how many orders the board holds at once (6 without it). A world without a shop, or with fewer than two houses, stops the server at start-up with the counts named.
+
+### Rules
+
+- **The phone.** The orders are the Deliveries app on [the phone](#the-phone): T brings it up there.
+- **The board.** Every order is a parcel from a shop (`BUILDING_SHOP`: restaurants, cafés, shops) to a house (a plain house, villa, block of flats, farmhouse or cabin) 150 to 1500 m away, picked at random. The phone lists them nearest restaurant first, with how far the restaurant is, how long the trip is, the pay and the time allowed. The world names no shops or houses, so the client makes up a restaurant and a household for each order from its number, the same for everyone.
+- **Taking one.** Tap an order's price to take it off the board. A new one takes its place. You can have one order at a time: one to fetch or a bag on your back. Until you fetch it you can give it back (Cancel), and it goes back on the board.
+- **Fetching.** Walk to the restaurant's door (within 3 m, on foot) and the bag goes on your back: a teal cube with a white band. The clock starts.
+- **Delivering.** Walk to the house's door with it, on foot. You are paid `20 kr + 60 kr a kilometre` of the shop-to-house distance. That is the full pay within the order's par time, 60 s plus the distance at 5 m/s. After that the pay falls steadily, down to a quarter of it once as long again has gone by, and stays there.
+- **Robbing.** A courier who dies drops the bag where they fall, as the backpack falls. Anyone on foot without a bag walks onto it to take it, and can deliver it for the pay. The courier's phone shows the order as lost, pointing at where the bag lies, or at the customer's house once someone has picked it up, which is where the robber is heading. A courier who leaves the game drops their bag the same way, and an order they had not fetched goes back on the board.
+- **Spoiling.** A bag left lying for 2 minutes spoils, and the order is over.
+- **Finding the way.** The minimap and the phone's map show a teal pin at the restaurant, the house or the lost bag. Off the map, a pip on its edge points the way. A line under the objective says where to go, how far it is, the pay now and the clock.
+- **Cash.** The scoreboard (Tab) gets a **Cash** column. Every delivery tells everyone who delivered it and what they earned. A player's cash starts at `STARTING_CASH` (1000), which the [dealers](#vehicle-dealers) take.
+- **Bots** do not deliver, but they shoot couriers like anyone else.
+
+### Tuning
+
+Every number is a `DELIVERY_*` constant in `crates/shared/src/consts.rs`: `DELIVERY_BASE` (20) and `DELIVERY_PER_KM` (60), `DELIVERY_PAR_GRACE` (60 s) and `DELIVERY_PAR_SPEED` (5 m/s), `DELIVERY_FLOOR` (0.25), `DELIVERY_MIN_DISTANCE` and `DELIVERY_MAX_DISTANCE` (150 and 1500 m), `DELIVERY_REACH` and `DELIVERY_REACH_Y` (3 and 2.5 m), `DELIVERY_SPOIL_SECONDS` (120) and `DELIVERY_JOBS` (6).
+
+### How it works
+
+- **Server.** The `Deliveries` mechanic (`crates/server/src/mechanics/deliveries.rs`) keeps `World::deliveries`, which is `None` without the mode.
+  - `DeliveryState::from_map` collects every shop's and house's door at start-up: the middle of the first door (not a gate) among the building's openings (`shared::windows::openings_of`, the openings both clients draw), on its sill.
+  - Each `Job` has its two doors, its pay and par time, its courier and where its parcel is (`Whereabouts`: at the shop, carried, or lying).
+  - Carried, a parcel is a `Parcel` component on the carrier. Lying, it is an entity with `LyingParcel` and `Transform`, replicated as `KIND_PARCEL`.
+  - Taps on the phone come as `Command::Phone` and go to `deliveries::act`.
+- **Wire.**
+  - `phone` (from the client) is a tap: `PHONE_ACCEPT` or `PHONE_CANCEL` and the job. It goes down the client's signalling stream, so it is never lost.
+  - `jobs` is one player's phone: the board and their own jobs (`JOB_FETCH`, `JOB_CARRY` or `JOB_LOST`, where to go, the pay now and the clock). It is sent to everyone when the board changes, to a player when their own jobs change, once a second while they have one, and to a joiner.
+  - `delivered` goes to everyone: who handed in which job, whose it was, the pay and their cash in all. It is sent before the phones, so a job gone from a phone is known to be delivered, not spoiled.
+  - `Score` carries `cash`, and the `carry` component's `CARRY_PARCEL` bit puts the bag on a soldier's back.
+- **Client.**
+  - `DeliveryTracker` (`client/src/deliveries.ts`) keeps the phone, names the shops and households, and says what changed.
+  - The Deliveries app (`client/src/phone/jobsapp.ts`) is the board on the phone. Its taps go to `game.phone`.
+  - `hud/map.ts` draws the pin (`MapMarks.target`), and `hud/panels.ts` draws the job's line (`deliveryLine`) and the Cash column.
+  - `render/parcel.ts` builds the bag, worn and lying (`entities/presenters/parcels.ts`, with the backpack's bob and ring).
+
+### Not done
+
+Real street addresses and restaurant names from OpenStreetMap (`addr:street`, `addr:housenumber`, `name`), a fence for stolen bags, a share for whoever escorts a courier, bots that deliver, and achievements.
+
+## The phone
+
+The soldier carries a phone, held in both hands in front of the eyes when raised. Its screen has three apps:
+
+- **Map:** the world's map, from tiles sharp down to the paving stones.
+- **Deliveries:** the board of food orders ([Deliveries](#deliveries)).
+- **Dealer:** the vehicles a dealer sells and what they cost ([Vehicle dealers](#vehicle-dealers)).
+
+### Using it
+
+- **M** brings it up on the Map, **T** on the Deliveries. The same key again puts it away, and the other key switches app. **E** by a dealer's carport, with nothing else to hand, brings it up on the Dealer app. The tabs along the bottom of the screen switch app too.
+- While it is up the mouse is free, as holding Alt is in some games. WASD, run, jump and crouch still work, so you can walk while you read. Nothing fires, because both hands are on the phone.
+- **Click on the screen** to tap. **Drag** pans the map or scrolls the list, and **the wheel** over the screen zooms the map or scrolls the list. The map's **+** and **−** zoom, and **◎** makes the map follow you again after a drag.
+- **Click off the phone** to put it away and take the mouse back. **Esc** puts it away and pauses.
+- It is used on foot or from a passenger's seat, alive. Taking a driver's or gunner's seat, or dying, puts it away.
+- On a touch screen the **PHONE** chip brings it up on the Map, and a tap on the screen is a tap on the phone.
+- The view goes first person while it is up. Other players see nothing different.
+
+### The map
+
+- The Map app and the minimap draw the importer's map tiles (`maptiles/`, [WORLD.md](WORLD.md#map-tiles)): each fetches the few squares it shows, at the level its zoom needs (`client/src/hud/maptiles.ts`).
+- The map opens on about 800 m across. Its zoom runs from about 8 km to 130 m across, in ten steps of about 1.6 times.
+- It shows what the minimap does: your arrow, the blips, the backpack's circle, the delivery pin (with a pip on the edge when off the screen), the dealers and your golf ball or disc. It also has a scale bar, north, and along the top the line of the delivery in hand.
+
+### How it works
+
+- **The model.** `HeldPhoneView` (`client/src/render/heldphone.ts`) is a dark slab in two gloved hands: `held` meshes in a group that follows the camera ([RENDERING.md](RENDERING.md)).
+  - It is built at life size and drawn 2.6 times as large and as far off. That is the same picture, but kept beyond the camera's near plane of 0.25 m, which a phone at reading distance is not.
+  - The screen is a 540 × 1080 canvas texture, unlit, because a screen lights itself.
+- **Redrawing.** The screen is redrawn when something changed: an app, a tap, a pan or zoom, or a map tile arriving. It is redrawn every frame during a drag, and otherwise every `heldPhoneMs` (125 ms, or 250 ms on low quality), so the marks move. With the phone down it costs nothing; up and redrawn every frame it costs under a tenth of a millisecond of GPU.
+- **The screen.** `PhoneScreen` (`client/src/phone/screen.ts`) draws the status bar, the app in front and the tabs. Each draw returns the places a tap lands (`Region`). A press and release within 14 px is a tap on the region under it; more is a drag. The apps are `MapApp` (`phone/mapapp.ts`), `JobsApp` (`phone/jobsapp.ts`) and the Dealer app (`phone/dealerapp.ts`).
+- **Tapping.** Each frame, `HeldPhoneView.follow` projects the screen's four corners onto the page. `PhonePointer` (`phone/pointer.ts`) turns a pointer on the page into the screen's own pixels by the inverse of the projective map those corners make (`phone/homography.ts`), and hands it to `PhoneScreen`. With the phone up, a click on the canvas does not take the pointer lock.
+- **Input.** `InputController.phone` is the app shown, or null. `togglePhone(app)` is M and T, `putPhoneAway()` is a click off it, and `dropPhone()` is dying or a seat that cannot use it. With the phone up, `locked` stays true, so the game neither pauses nor stops reading the keys.
+
+## Vehicle dealers
+
+Some stores sell vehicles. A dealer is an OpenStreetMap store, those with the biggest car parks chosen first. The importer gives it a carport of the game's own against the store's wall that faces the car park, or against its front where it has no car park. A soldier standing at the carport opens the phone's **Dealer** app and pays for a vehicle from their cash. The vehicle stands ready under the carport's roof, facing out onto the car park; a helicopter is set down on the car park in front of the carport instead. There are about one or two dealers to a square kilometre in town, fewer in the country, and none where there are no stores.
+
+### Buying
+
+- Stand within `DEALER_REACH` (25 m) of a carport's mouth, on foot. The hint reads **E: buy a vehicle** when nothing else is in reach (`client/src/prompt.ts`). **E** then brings the phone up on the Dealer app.
+- A player joins with `STARTING_CASH` (1000), enough for a car or even a helicopter before their first delivery. Bots, civilians and the police have none.
+- The app lists everything a dealer sells, `DEALER_KINDS`, with its price, `DEALER_PRICES`. The prices are set against what deliveries pay (about 20 to 110 each):
+
+  | Price | Vehicles |
+  |---|---|
+  | 20–80 | snowracer, golf cart, EPA tractor, snowmobile |
+  | 120–200 | the period saloons and estates, Transporter |
+  | 250–450 | jeep, roadster, sports car, police car, ambulance, bus |
+  | 400–700 | technical, Pak, mortar, Pbv |
+  | 900–1000 | AMV, air ambulance, helicopter |
+  | 1200–1500 | Strf 90, T-55, Strv |
+
+- A price button is grey away from a dealer and when the cash falls short. Away from a dealer, the app says how far the nearest is. The map and the minimap mark each dealer with a white car on blue.
+- A dealer sells no planes, no walkers (the walker, the hen and Tupp), no boats or submarine, and not the Titan. Drones, missiles and the ship's gun are not for sale either.
+- Tapping a price sends `Phone { action: PHONE_ORDER, job: kind }`. When the server takes the order, it sends `Ordered` to everyone: the buyer's cash goes down on the scoreboard, the buyer is told that the vehicle is ready, and that carport's roller door rolls up for a few seconds.
+- There is no limit for each player. An order is refused, and nothing is paid, when the buyer is dead, seated, on a lift, or not within reach of a dealer; the kind is not sold, or the cash is short; the world already has `MAX_VEHICLES`; another vehicle still stands within 7 m of where the new one would go; or the new one would not fit there (`Physics::car_fits`). A carport holds one vehicle at a time, so drive the last one out first.
+- A bought vehicle is like any other while it lasts, but it is `Bought`. Once it has burnt out, fallen out of the world, or stood stranded with an empty tank, it is gone for good, not put back as new as a placed vehicle is at its home (`mechanics::vehicles`, `reclaim_stranded`).
+
+### Selling
+
+- Drive a vehicle forwards in under a carport and up to its roller door. The door rolls up as you come under the roof. When the vehicle's nose is within `DEALER_SELL_REACH` (1 m) of the door, heading for it within 45° (`shared::dealer::driven_in`), the dealer takes it. Backed in, nose out, it is not taken, so a vehicle just bought, which stands facing out, is never sold straight back.
+- The dealer buys only kinds it sells. It pays the driver the price over `DEALER_RESALE_DIVISOR` (a sixth), times the share of its health left (`resale`). A car at half its health fetches a twelfth.
+- Only from a player the police are not after: a driver with wanted stars is told "The dealer won't buy from someone the police are after", once each time they drive in, and keeps the vehicle. Lose the stars first, at a car wash ([VEHICLES.md](VEHICLES.md)) or by hiding.
+- Only a person at the wheel sells. A bot driving in sells nothing.
+- Everyone aboard is set down at once. Then the vehicle goes: one placed in the world goes back to its home, as new, so the world keeps its vehicles; one `Bought` is gone for good; one taken from the traffic (`Abandoned`) or from a bus line (`Strayed`) is taken away, as it would be once left empty anyway (the traffic and the bus lines already replaced it when it was taken).
+- The server sends `Sold` to everyone: the seller's cash goes up on the scoreboard, they are told what they got, and that carport's door rolls up.
+- The `Dealers` mechanic (`crates/server/src/mechanics/dealers.rs`) looks at every vehicle each tick; `order` there makes the checks, takes the payment and stands the new vehicle.
+
+### The carport
+
+- Every carport has the same layout in its own frame (`crates/shared/src/dealer.rs`, `Dealer { at, yaw, base }` in `Manifest::dealers`): X runs across its mouth, and +Z points out of the mouth onto the car park. It fills `DEALER_PORT` (8 m clear across, 14 m deep) from the store's wall to its mouth, with `DEALER_PORT_HEIGHT` (5 m) clear under its roof: room for the bus and a tank with its gun. `port` and `heli_spot` say where a bought vehicle stands.
+- **What is solid** (`shared::dealer::structure`): a concrete floor, three steel posts down each side, and a flat roof. The server and the client's physics stand colliders of these from the start, as they do a fuel station's (`sim`'s `add_dealers`). The client draws the same parts through the WASM's `dealerParts`, so what is seen is what is hit.
+- **What is only drawn** (`client/src/render/dealers.ts`): a blue fascia round the roof; a sign on the roof's front edge with the dealer's name, "NORD BIL", an invented chain like the fuel stations' NORD; lamps under the roof, lit by night; white lines down the floor; and a ribbed roller door in the store's wall, over a dark doorway, which rolls up when a vehicle is bought or sold there.
+
+### Where the dealers come from
+
+`crates/osm-import/src/dealer.rs` chooses them after the world is assembled:
+
+1. **Car parks.** Every surface `amenity=parking` of OpenStreetMap: not underground, multi-storey or on a roof (`assemble::is_surface_parking`, the same test that paves them as asphalt). Each is its outer ring.
+2. **Stores.** Every building of the finished tiles whose kind is `BUILDING_SHOP`.
+3. **A site for each store** (`site`):
+   - A store's score is the area of car park within 30 m of it: across the service road that often runs between a store and its car park.
+   - The carport faces the biggest of those car parks when they come to at least `DEALER_MIN_PARKING` (800 m²). A store with less faces the road it stands by. A store by neither takes its longest wall.
+   - It needs a wall facing that way, within 60°, at least as long as the carport is wide. The carport's back is set against that wall, opposite the car park's middle (or the middle of the wall), and kept back from the wall's ends.
+   - The site is refused when the carport, or 8 m of apron in front of its mouth, covers more than 1 m² of another building or more than a sliver of its own store; when it stands on a main road or any road 6 m wide or more (narrower service roads are a car park's own aisles and drives); within 35 m of a fuel station; or with a corner, its middle or its apron in the water. The next best wall is tried before giving up.
+   - The import prints how many stores there were, how many could have a carport, and why the others could not.
+4. **Choosing** (`choose`). The sites with the most car park come first, so a store with a big car park wins over its neighbours, and one with none is only chosen where nothing better is near. No dealer stands within `DEALER_APART` (700 m) of one already chosen.
+5. **Laying** (`lay`). The ground under each carport is levelled to the middle height of the ground there and eased back into the slope round it, as a fuel station's lot is (`fuel::level`), and paved (`fuel::pave`). The trees on the carport and its apron are taken out. The dealers go into `Manifest::dealers`.
+
+No building is taken out of the tiles: a store whose carport would need a neighbour gone is passed over, so nothing is renumbered after the tiles are built. The synthetic city has one dealer, a store and its car park in block `SYNTHETIC_DEALER`, so the fixture world and SOLO have one.
+
+## Golf
+
+Any world with a golf course in OpenStreetMap can be played. The importer lays out the course: fairways, greens, tees, bunkers, and a flag in every cup. The server keeps a ball waiting on every tee. Pick up a club and play.
+
+### Playing
+
+- **Clubs.** There are two: the **Driver** (`ITEM_DRIVER`) and the **Putter** (`ITEM_PUTTER`). They are hotbar items like any other: lay them out in the editor (`area.json` `items`, beside hole 1's tee is a good place), or start with them in a loadout.
+- **The golf cart** (`KIND_GOLF_CART`) seats two side by side, the driver on the left. It is electric and slow, topping out at 12 m/s, and too slow to skim water, so it sinks and wades. Its tuning is `crates/shared/src/vehicles/golf_cart.rs`, and its model is `build_golf_cart` in `tools/vehicles/build_car.py`.
+- **Swinging.** Stand still with a club and you take your stance over the ball: side-on, with the target (where you aim) on your left and the ball by your right foot. A swing takes three clicks on the meter over the hotbar:
+  1. **Press fire and hold it.** The power fills the bar, reaching a full swing in 1.2 s. Held on, it runs into the red **overswing**, up to 110%, and lets go by itself at the top.
+  2. **Let go** to set the power. The club is at the top of the backswing.
+  3. **A marker runs back across the bar** to the line near its left end (a full bar in 0.9 s), and the club starts down. **Press fire again on the line.** The zones around the line say what you get:
+     - **White** (±1 frame) is pure: dead straight.
+     - **Green** is a draw (early) or a fade (late): a gentle curve left or right.
+     - **Amber** is a hook (early) or a slice (late): a hard curve, fully bent 7 frames off.
+     - **Red** (more than 9 frames off, or never pressed) is a mishit, topped. It leaves low, with 40% of the power, and curves hard: smothered left if early, right if never pressed or late.
+  - **Curving on purpose.** Click a little before the line to draw the ball round something on the left, or a little after to fade it right.
+  - **Overswinging.** It goes further, but any curve is doubled and the ball sprays a little off line by chance.
+  - **The putter.** A putt has no flight to curve in, so mistiming it pulls the putt left or pushes it right instead, by up to 0.1 rad.
+  - Letting go strikes the nearest ball within 1.6 m of your feet that is not behind you, and sends it the way you aim. After a strike the meter rests for 1 s.
+- **The driver** sends the ball at up to 70 m/s, 12° up. With aim held it pitches it high (43°), so it stops soon after it lands. **The putter** rolls it along the ground at up to 6 m/s.
+- **The ball** flies, bounces and rolls. It rolls fastest on a green, then on a fairway or tee, slowly in the rough, and hardly at all in a bunker. It stops where the slope cannot carry it on. In open water it is gone.
+- **The ball camera.** After a drive, the view leaves you once the follow-through is done. It follows the ball from behind and a little above, until the ball has lain still for 1.5 s, and then eases back to you. To come back sooner, move or start another swing (`client/src/render/ballcam.ts`).
+- **Finding your ball.** The ball you last struck is a white dot on the minimap and the phone's map, kept on the map's edge when it is beyond it, until it is holed or lost.
+- **Holing out.** A ball rolling slowly over the cup drops in. Everyone is told who holed it and, for a ball played from that hole's tee, in how many strokes against the par where OSM has one: *"Ada holed out on 7 in 2 strokes (par 3): a birdie"*. Strokes are counted on the ball. Whoever hits someone else's ball starts their own count, of no hole.
+- **Balls.** A tee with no ball near it gets a new one every 2 s. A struck ball lasts 5 minutes after its last stroke. At most 32 are out at once.
+
+### The course
+
+`osm-import` takes `golf=*` ways and `golf=pin` nodes from the world's one OpenStreetMap read (`crates/osm-import/src/osm_golf.rs`; [WORLD.md](WORLD.md#openstreetmap)).
+
+- **Surfaces.** `golf=fairway`, `driving_range`, `green`, `tee` and `bunker` become the covers `COVER_GOLF_FAIRWAY`, `COVER_GOLF_GREEN`, `COVER_GOLF_TEE` and `COVER_GOLF_BUNKER`. They are painted over the park and kept clear of trees, rocks and bushes. An orienteering map does not cut them away.
+- **Holes.** Each `golf=hole` line is played from where it starts to a cup on the green it ends on (or the nearest green within 40 m). The cup is at the green's `golf=pin` if it has one, else in the green's middle. Holes take their `ref` and `par`. Holes without a `ref` take the lowest free numbers, so their numbering is OSM's order, not the course's.
+- **Flags.** Each cup gets a flagstick, `TREE_FLAG`, which is never solid.
+- **`golf.json`.** The holes (tee and cup) and the surfaces' outlines, in world metres, are written beside `world.msgpack`. The server reads it at start for the cups, the tees and how the ball rolls. Holes outside the world's tiles are left out. `scripts/deploy.sh` ships it with the world.
+
+### Tuning
+
+The numbers are `GOLF_*` constants in `crates/shared/src/consts.rs`. Run `UPDATE_PARITY=1 cargo test -p shared` after changing the meter. They cover the ball (its gravity, half the game's, which is twice the earth's; its bounce and skid; the rolling friction per surface), the clubs (each club's speed and loft, and the reach), the meter in input frames (the charge, the overswing, the marker's return, and the pure, curve and miss windows; the mishit's power, how hard spin bends a ball, `GOLF_SPIN`, and the putter's pull), and the cup (its radius and drop speed). The tee and strike details (`TEE_EVERY`, `REACH_ANGLE`, `SPRAY`, `START_LINE`, `TOPPED`) are in `crates/server/src/mechanics/golf.rs`. The animation's timing is in `client/src/render/golfclub.ts`.
+
+### How it works
+
+- **The meter.** `shared::golf::Meter` is a small state machine (idle, charging, returning, resting) stepped once per input frame, and its `Strike` holds power, curve and mishit. The server steps it in `Hands::golf`, only on a frame with a new `seq`; the client steps its mirror (`client/src/sim/golf.ts`) on each frame it sends. So the bar on screen is exactly what the server scores, whatever the latency, and a frame the jitter buffer repeats for a late one (fire stripped) cannot let go of a swing. `parity.spec.ts` replays the server's sample swings (`golfMeter` in `tables.generated.json`) through the mirror. Changing the held item, dying or getting in a seat resets it.
+- **Server.** A ball is a projectile, `PROJECTILE_GOLF_BALL`, with `Rolls` (`step_rolling` in `projectiles.rs`) and a `Card` (the hole it was set on and its strokes). `Combat`'s item use steps the meter and calls `golf::swing` with the strike. A curved drive gets a `Spin`: in the air it pulls the ball sideways in proportion to its speed, and it is spent on the ground. The `Golf` mechanic lays balls on tees and holes them out.
+- **Wire.** Nothing of the meter is sent. A swing is a shot event of `WEAPON_GOLF` at the club head, and a ball dropping in is `WEAPON_CUP`. A holed ball is announced as a `Notice` of `NOTICE_SAY`.
+- **Animation.** The character model has a `golf_swing` clip (`tools/character/build_character.py`), shared by every stance. It runs from the address, through the backswing to the top (phase 0.4), impact (0.56) and the finish (0.75, held to 0.86), and back to the address. Both arms are reached onto the grip, and the right hand is laid along the shaft, its +Z towards the face; the client hangs the club on that hand as it is (`render/golfclub.ts`). Standing still with a club plays the address. Charging scrubs the backswing by the power, and the marker running back brings the club a little way down. The strike plays the rest: on the local meter's strike for the local player, and on `WEAPON_GOLF` for anyone else, whose backswing is not sent and is played quickly first. `Blender -b -P tools/character/build_character.py -- --preview DIR --only golf` renders the swing face on and down the line.
+
+## Disc golf
+
+Any world with a disc golf course in OpenStreetMap can be played. Umeå has Bräntbergets Diskgolfbana: 18 holes in the forest, half a kilometre from the spawns, with a pair of discs beside hole 1's tee. The importer stands a basket where each is mapped and marks every tee. Pick up a disc, throw from a tee, and play it from where it lies until it is in the chains.
+
+### Playing
+
+- **Discs.** There are two: the **Driver disc** (`ITEM_DISC_DRIVER`, orange) and the **Putter disc** (`ITEM_DISC_PUTTER`, blue). They are hotbar items like any other. A disc is never used up: the one in your hand is the one you throw, every time.
+- **Throwing.** A throw is made on golf's swing meter ([Golf](#golf) has the three clicks in full):
+  1. **Press fire and hold it** for the power; you turn side-on and reach back. A full throw takes 1.2 s; held on, it runs into the red, up to 110%, and lets go by itself.
+  2. **Let go** to set the power.
+  3. **Press fire again as the marker crosses the line.** That is the release:
+     - **White** is pure: the disc leaves flat.
+     - **Early** it leaves tilted to the left, a **hyzer**, and bends left all the way. **Late** it leaves tilted to the right, an **anhyzer**, and bends right.
+     - **Red** (far off, or never pressed) is a mishit, an early release or a griplock: the disc wobbles, with 40% of the power, and drops short.
+  - **Aim held** throws it high: over something, at the cost of distance.
+  - **Overswinging** goes further, doubles any bend, and sprays the disc a little off line by chance.
+- **The arc.** With a disc in hand a ribbon shows where a full, pure throw would fly from where you stand, with a ring where it would come to lie. It is the server's own flight, run in the browser, so trees and slopes are in it. Your throw differs from it by your power and your release.
+- **How a disc flies.** It is a wing: the faster it goes the more of its weight the air carries, so it flies flat and far, then drops as it slows. The **driver** leaves at up to 24 m/s and goes about 90 m; thrown hard it turns a little right, and it always fades left at the end, so a pure drive lands some 4 m left of its line. The **putter** leaves at up to 14 m/s, goes about 24 m and flies all but straight. A disc skids a little where it lands and lies still. Off a tree or a wall it drops. In open water it is gone.
+- **Where it lies.** The disc stays where it lands, and your next throw is made from there: stand within 2 m of it and throw, with either disc. Throws are counted from the tee until it is in a basket. A throw made anywhere else is a new disc: your old one is taken away, and a hole starts if you stand within 3 m of a tee (otherwise it is a practice throw). You have one disc out at a time.
+- **Hitting someone.** A disc that hits someone hurts them by how hard it was going: 35, a revolver round's, at a driver's full speed, and in proportion below, so a putt stings. At 15 m/s or more it also knocks them off their feet ([SOLDIER.md](SOLDIER.md)). The disc drops where it hit them, and hits nobody else on that throw. Your own side is spared, as from any weapon, and you cannot hit yourself.
+- **The trees.** Nothing is cleared for the course. The trees within 12 m of a hole's line are solid, so a disc meets their trunks (up to where the crown starts) and the forest is in play.
+- **The basket.** A disc into the chains at up to 18 m/s drops into the tray, and one landing in the tray is in all the same. Everyone is told who holed out and, for a disc played from that hole's tee, in how many throws against the par: *"Ada holed out on 7 in 2 throws (par 3): a birdie"*; one throw is *an ace*. Faster than that, the disc goes through the chains, loses most of its speed and falls, and cannot be caught again on that throw. A disc in a basket is taken out after 10 s.
+- **The chains** swing and ring when a disc meets them. They are ropes of Rapier's soft bodies, simulated in the browser for the four baskets nearest you, and only for show: the server decides the catch, so every player sees the same result.
+- **The disc camera.** After a drive the view follows the disc, closer in than it follows a golf ball. Move, or start another throw, to come back sooner.
+- **Finding your disc.** The disc you last threw is a dot of its own colour on the minimap and the phone's map, kept on the map's edge when it is beyond it.
+- **Tees.** A grey pad lies on every tee, turned towards its basket, with a marked post at its back corner.
+
+### The course
+
+`osm-import` takes `disc_golf=hole` ways and `disc_golf=tee`, `disc_golf=basket` and `leisure=disc_golf_course` nodes from the world's one OpenStreetMap read (`crates/osm-import/src/osm_disc_golf.rs`).
+
+- **Holes.** A hole's line runs from a tee to a basket. Each end is the tee or basket mapped within 10 m of it, or a tee or basket of its own where none is. A course often has a long and a short tee, or two baskets, for one hole, each drawn as its own line: lines that share a tee or a basket are one hole, with every tee and basket of theirs.
+- **Numbers and par.** A hole keeps the `ref` and `par` mapped on any of its lines. Holes with no `ref` are numbered as they would be walked: from the course's node to the nearest tee, from that hole's basket to the nearest tee left, and so on (with no course node, from the tee furthest from any basket). A hole with no `par` is a par 3.
+- **Baskets.** Each stands in its tile as a tree of kind `TREE_BASKET`: solid, as wide as its tray and up to the tray's floor, and never felled. Anything growing within 1.2 m of a basket or 1.5 m of a tee is taken out. `disc_golf=fairway` and `out_of_bounds` are not read.
+- **The manifest.** The holes are `Manifest::disc_golf`: `[number, par, tees, baskets]` each, in centimetres. The server counts throws by them, and the client lays the tee pads from them. Holes with no tee or no basket on the world's tiles are left out.
+
+### How it works
+
+- **Flight** is `crates/shared/src/disc_golf.rs`: `release` (the throw out of the hand), `step` (lift by the square of the speed along the ground, drag, the turn and the fade, the skid and the rest, and falling off what it meets), `path` (the whole flight, for the arc) and `chains_meet` (a step through the drum between a basket's tray and its band). The world is a ray cast handed in, so the server steps discs with it (`projectiles::Glides`, `step_gliding`) and the client's WASM draws the arc with it (`ClientSim::discPath`).
+- **The mechanic** is `crates/server/src/mechanics/disc_golf.rs`. `throw` is called by `Combat`'s item use when the meter strikes, as `golf::swing` is, on the same meter (`Hands::golf`). The disc is a projectile (`PROJECTILE_DISC_DRIVER`, `PROJECTILE_DISC_PUTTER`) with a `Card`: its hole, its throws, where it was a tick ago, and whether the chains have let it through. `DiscGolf::on_tick` sees who each disc hit on its way (`life::first_hurtbox_hit` along the tick's step, then `damage_entity` as `WEAPON_DISC` and `Physics::knock_down`) and catches discs, and a leaver's disc goes with them.
+- **Shot events.** `WEAPON_DISC`: `shooter` threw, from `x, y, z`, along `yaw` and `dip`. `WEAPON_BASKET`: a disc met the chains whose middle is at `x, y, z`, flying along `yaw` and `dip`, caught or not.
+- **The client.** `render/disc.ts` builds the disc and works out its tilt from how its velocity turns (nothing but its place and velocity is replicated). `render/baskets.ts` draws baskets and tees. `sim/chains.ts` chooses which baskets' chains are simulated and what strikes them; `crates/sim/src/chains.rs` is their physics, a small Rapier world of its own; `render/chains.ts` draws the links, writing them only in a frame where something moved.
+- **Animation.** The character model has a `disc_throw` clip: a backhand, side-on with the right shoulder to the target, on the golf swing's phases, so the client scrubs it the same way: the reach back by the power, the pull to the release on the strike. The disc hangs on the right hand and leaves it at the release. Another player's throw is played from the top, on `WEAPON_DISC`.
+- **Tuning.** The numbers are the `DISC_*` and `BASKET_*` constants in `crates/shared/src/consts.rs`. The flight's are measured by the tests in `crates/shared/src/disc_golf/tests.rs` (how far a drive and a putt go, how far a hyzer bends), which print what they measure with `--nocapture`.
+
+## Zombies
+
+At night, hordes of zombies rise in a world's zombie areas and shamble after the living. A zombie is a soldier's body with empty hands and no mind but hunger. Each one can be shot apart limb by limb, as a soldier can ([SOLDIER.md](SOLDIER.md)): it loses arms and legs; with no legs it crawls on; with no arms it bites instead of clawing; only the head or the torso kills it.
+
+### Setting it up
+
+A `zombies` block in `scenario.json` turns them on. It names the scenario's areas they rise in:
+
+```json
+{
+  "areas": { "woods": { "lat": 63.6572512, "lon": 20.1312598, "radius": 80 } },
+  "zombies": { "areas": ["woods"], "max": 30, "horde": 6, "every": 45, "day": false }
+}
+```
+
+| Field | Default | What |
+|---|---|---|
+| `areas` | (required) | The areas they rise in, by name. Each horde rises in one of them, picked at random. |
+| `max` | 30 | The most zombies up at once. `MAX_ZOMBIES` (96) caps every room whatever this says. |
+| `horde` | 6 | How many rise together. |
+| `every` | 45 | Seconds between hordes. |
+| `day` | false | Whether they rise by day as well. Without it, those still up at dawn fall where they stand, a couple per tick. |
+
+The editor's Scenario panel has a **Zombies** section: a switch, the areas they rise in, the most up at once, the horde size, seconds between hordes, and whether they rise by day too. Zombie areas are drawn on the map in green with a dashed edge. Renaming an area renames it for the zombies, and an area they use cannot be removed.
+
+"Night" is the clock the sky and the bots run on (`bots::senses::darkness`, darker than 0.5). A horde rises at a spot in the area on open ground and at least 35 m from anyone living. Its zombies come up within 4 m of that spot. When no spot is clear, that horde is skipped.
+
+### Rising from the grave
+
+A horde does not come up all at once. Its first zombie comes up straight away, and the rest one by one over the next `ZOMBIE_RISE_STAGGER` (10 s), each at a random moment of its own (`crates/server/src/scenario/horde.rs` keeps the graves still to open in `Progress::graves`). Graves still to open count towards `max`, and at dawn or when the scenario ends they are filled in.
+
+Each zombie then takes `ZOMBIE_RISE_TICKS` (6 s) to climb out (`Zombie::rising`). Meanwhile it stands where it is: it smells, hears and claws at nothing, and does not walk. It can be shot all the same, and one hurt while climbing still turns on whoever hurt it once it is out. Its body is a soldier's standing capsule from the start, so a shot at the air where its chest will be hits it.
+
+The snapshot shows it in `STANCE_RISE` for as long as it climbs. The client plays `zombie_rise` over the same 6 s from when it first sees that stance, and drops into the zombie's own clips when the stance ends. The clip carries the body down into the ground and the ground hides what is still buried: the right hand punches up through the soil and claws at the air, then the left, the head breaks the surface, it plants both hands and hauls itself out, slips back, heaves again, gets a knee up onto the ground and stands, shaking with the effort the whole way. No contact shadow or splashes are drawn while it climbs.
+
+### How a zombie behaves
+
+`crates/server/src/mechanics/zombies.rs`. A zombie is a `Player` with a `Zombie` mind, on `TEAM_ZOMBIES`. Like a bot, its input is written each tick, so walking, falling, wounds, knockdown and ragdolls need nothing new.
+
+- **Smell.** About four times a second it picks the nearest living soldier on foot within `ZOMBIE_SMELL_RANGE` (80 m). It needs no line of sight. Someone in a vehicle is out of its reach and of no interest.
+- **Walking.** It walks the way `navigation` finds, as bots do (`bots::follow`), and keeps apart from the rest of its horde (`bots::push`). To a goal further off than `SEARCH_WITHIN` (60 m) it looks for no way and heads straight for it, round what is in front of it: a search reaches about 40 m, so one for a blast heard 150 m off would find nothing at full cost, for every zombie that heard it (`horde_tick_cost` in `zombies/tests.rs` measures a horde drawn to blasts). Each zombie has a shambling pace of its own (`ZOMBIE_PACE`). Within `ZOMBIE_LUNGE` (5 m) it lunges at full walking pace. One in `ZOMBIE_RUNNER_ONE_IN` (8) runs.
+- **Claw.** Within `ZOMBIE_CLAW_REACH` (1.4 m), facing its prey, it reaches back for `ZOMBIE_CLAW_WINDUP` ticks and then strikes for `ZOMBIE_CLAW_DAMAGE` (22) to the torso. The blow only lands if the prey is still within reach plus 0.4 m, so stepping back as it winds up is not quite enough. After the blow it recovers for `ZOMBIE_CLAW_RECOVER` ticks. With both arms gone it bites for `ZOMBIE_BITE_DAMAGE` (14).
+- **Noise.** With nobody to smell, it goes to the nearest gunshot or blast it heard (the same `Noise` the bots and deer hear).
+- **Being hurt.** A zombie that is hurt turns on whoever hurt it.
+- **Its own side.** Zombies never hurt each other. Bots are on another team, so bots and zombies fight.
+
+The scenario (`scenario/horde.rs`) keeps a list of its zombies. A dead one lies as long as any body does, and then it leaves, as a squad member that does not respawn leaves. When the scenario starts again, they are all removed.
+
+### On the wire
+
+- `kind` is `KIND_ZOMBIE` instead of `KIND_SOLDIER` for a zombie on foot. Everything else about it is a soldier's: limbs, `struck`, stance and so on.
+- Bit 7 of `flags`, the rooster's crowing bit, is `FLAG_CLAWING` for a zombie: it is set from the start of the wind-up to the blow.
+- A claw's harm is `WEAPON_CLAW`.
+- A zombie's profile is on team `TEAM_ZOMBIES` (255) and marked as a bot. The client keeps zombies off the scoreboard and leaves their deaths out of the kill feed. Their kills are shown.
+
+### On the client
+
+- **Look.** `Soldiers` (`entities/presenters/people.ts`) draws a zombie with the soldier's model, in rags (`looks::figure`'s zombie rags), the skin and boots tinted grey-green. A zombie keeps its rags whatever colour its profile names.
+- **Clips.** `tools/character/build_character.py` makes four:
+  - `zombie_idle`: the animation library's `Zombie_Idle_Loop` ([PEOPLE.md](PEOPLE.md)), deeply hunched and swaying, arms hanging.
+  - `zombie_walk`: the library's `Zombie_Walk_Fwd_Loop`, a hunched lurch with the arms dangling. Zombies walk at 1.7 to 3 m/s, so it plays two to three and a half times over its own pace (`ZOMBIE_WALK_SPEED`).
+  - `zombie_claw`: the right arm up and back, then raked down across the front.
+  - `zombie_rise`: once, out of the grave. Its preview shots draw the ground as a slab (`--only zombie_rise`).
+
+  The gait (`client_core::figure::gait`, `zombie_targets`) gives them the weight the stance's idle, walk and run clips would have had. The claw plays out once over `ZOMBIE_CLAW_TIME` each time the flag comes on. Crawling, falling, dying and getting up are the soldier's own clips.
+- **Sound.** `ZombieVoices` (`client/src/zombievoices.ts`) makes each zombie groan every 4 to 11 seconds, each at a pitch of its own, and growl as each claw starts. `VehicleSounds.groan` and `claw` synthesise them (a wavering sawtooth through an "uh" formant, with a breathy rasp), placed in the world like every other sound ([AUDIO.md](AUDIO.md)).
+
+### Not done
+
+- Zombies do not climb, break doors or go after people in vehicles.
+- Only a zombie's own clips are drawn standing and walking. A one-legged zombie hops in the soldier's hop, with the zombie walk's arms.
+- A client that first sees a zombie halfway out of the ground plays the climb from the start, and it snaps up when the server says it is out. No soil is thrown up as it climbs.
+
+## Winter and skiing
+
+A world is a winter one when its `area.json` says `"theme": "winter"`. In the map editor's World panel that is the **Snow world** switch, with **Groom forest paths** under it (`groomed_paths`). Save, then generate the world again to apply it. Turning the switch off writes no theme at all. The importer copies the theme into `Manifest::theme`, so the client and server both know.
+
+### The world
+
+- **Snow** is drawn in the shader (`MAT_SNOW`): what faces up turns white, so steep ground and walls stay bare. It covers terrain and buildings. Trees have their own version in `render/trees.ts`, broken into clumps by noise.
+- **Ice** is not a sim feature. `osm_import::winter::freeze` raises the ground to 3 cm under the water surface, so the lake is flat ground to physics, and the client still draws the surface, in its frozen colours (`freezeWater` in `render/water.ts`).
+- **Open water.** `"open_water": true` in `area.json` (the editor's **Open water** box under the snow switch) skips the freeze: the lakes and the sea stay water, with waves, so boats and submarines sail and soldiers swim. It is carried in `Manifest::open_water`; `Manifest::frozen()` (and `frozen()` in `client/src/world.ts`) is what the physics' `Waters` and the client's ice and calm read, not the theme alone.
+- **Ski tracks** are `Tile::ski`: `piste:type=nordic` ways and `route=ski` relations, from the world's one OpenStreetMap read (`crates/osm-import/src/osm_ski.rs`). `"groomed_paths": true` in `area.json` grooms forest paths and tracks too, for places OSM maps few ski tracks.
+- `render/season.ts` holds the one flag everything picks colours by. Both the main thread and the tile worker set it before the first tile.
+- **Sound.** Everything off the ploughed roads is heard as snow, and frozen water as ice ([AUDIO.md](AUDIO.md#the-ground)).
+
+### Skiing
+
+Skis are a switch, like the headlamp, and not an item: K (`BUTTON_SKIS`) puts them on or takes them off, nearly still (`SKI_CLIP_SPEED`), in a winter world only. `Movement` does it, so the key does nothing elsewhere. They stay on when you change weapon. Worn skis replicate through `carry`, a mask of `CARRY_*`.
+
+**Guns and poles.** A gun in hand (`items::fills_hands`: guns, launchers, the flare gun) leaves no hand for the poles, so they are stowed and only the legs push: a skate kick at `SKI_KICK_POWER`, a third of the poles, with nothing added by run. The herringbone still climbs. X slings what is in hand (the input's `slot` is `SLOT_NONE`) and the poles come back; X again or picking a slot brings it back. The tick's `armed` goes through `step_character` beside `speed_scale`, from the same hotbar lookup on both sides.
+
+On skis, all speed is in `Character::knock`, so ragdolls launch at the skier's speed. `ski_step` (`crates/shared/src/ski.rs`) adds gravity along the slope, friction (lower on a track), drag and the push of the poles, and turns the velocity towards the skis as far as they grip. The constants are `SKI_*` in `consts.rs`.
+
+| Input | On skis |
+|---|---|
+| K | Skis on or off |
+| X | Sling the gun or take it back: poles or gun |
+| W | Push with the poles; with a gun in hand a weak skate kick |
+| Shift + W | Pole hard: a strong extra push that fades away at `SKI_BOOST_TOP` (43 km/h), for stamina. Nothing extra with a gun in hand |
+| S | Snowplough: brakes, and holds a tighter turn |
+| Crouch | Tuck: half the drag, no pushing; it pays only once the speed is up |
+| A / D | Turn the skis 45° from the look |
+| Aim | Coast straight, no steering, no push |
+| Jump | A smaller jump |
+
+**Climbing.** Steeper than 12° along the skis a push turns into a herringbone (the Swedish *saxning*): each step gets the skier up at a steady pace, slower the steeper it is, up to 30° at a walk and 42° with run held, which costs stamina. Past that, or winded, nothing holds and they slip back. On screen the skis splay into a V and lie on the hill, while the body stays up over them.
+
+**Falls** are found inside the sim step, so they are predicted, and do no damage: skis too far across the direction of travel for 0.2 s at speed (speed × angle over `SKI_EDGE`), a landing harder than `SKI_LANDING`, a landing with the skis over 30° off the direction of travel (`bad_landing`), or being stopped short by something.
+
+**In the air.** A skier leaves the ground when it falls away faster than the legs can follow (`over_crest`): the climb rate at their speed drops by `SKI_CREST_DROP` over a look `SKI_CREST_LOOK` ahead, felt by a second ray from `SKI_CREST_SPEED` up. So a bump throws the fast and not the slow, with the climb it gave them, and a jump on the way up a crest adds to it. Gravity on a skier in the air is the lighter `SKI_AIR_GRAVITY`, and drag still acts, less in a tuck.
+
+**Grooves.** A track has two (`SKI_GROOVE_OFFSET` either side of its centre line), and they hold skis: while both where the skis point and how they are going lie within 28° of one, the velocity follows it, round its bends too, a pull draws the skier on to its line, no edge can catch, and it is the fastest going there is. Looking further off or strafing lifts them out, and crossing at an angle never drops them in. Being in a groove is worked out each tick from position and velocity, so there is nothing to send. While aiming, only how they are going counts.
+
+The slope comes from a ray straight down, as `terrain_below` does it. It is nudged off the skier (`SKI_RAY_NUDGE` in `crates/sim`), because one exactly on a ground grid line can miss the heightfield.
+
+### On screen
+
+Clips `ski_*` (poles) and, per stance, `armed_*` (the stance's grip on the same legs, chest kept up so the gun stays level) are baked in `tools/character/build_character.py`, and the gait (`client_core::figure::gait`) picks them from speed, slope and crouch, so nothing extra is sent. With a gun the legs and skis go the way of travel and the torso carries the gun to the look, up to `SKI_TWIST`; past that the legs turn too. Other players' poles or gun follow from the held item, which is already sent.
+
+Skis and poles are meshes under the foot and hand bones (`render/skigear.ts`), the skis turned each frame to lie flat. A pole keeps its tip on the snow through the push, the hand coming down over it tipping it back, then swings back off the snow and round to the plant (`poleLift` in `render/character.ts`). Grooves and spray are in `render/skitracks.ts`, client only. Snowfall has its own particle pool (`render/snowfall.ts`).
+
+### The headlamp
+
+L switches it, for every soldier in every world: the server keeps it (`Player::lamp`) and shows it in `carry` (`CARRY_LAMP`). The browser's `Headlamp` (`render/headlamp.ts`) takes the lamp's place and direction off the head bone each frame, so it goes with every nod, stride and tumble. It is a spot light through `PointLights`, like a car's headlights, so it lights what it falls on and casts no shadows. It does little by day and comes up at dusk (`nightAt`). Riders wear it but do not cast its light.

@@ -4,7 +4,7 @@ Takes out of a `.glb` the animation tracks that say nothing, after Blender has e
 Blender writes a translation, a rotation and a scale track for every bone in every clip, though most
 bones never move from where they rest or change size: the soldier's 177 clips came to 19,000 tracks,
 and the JSON that lists them to half of a 5.8 MB file, parsed on the page's main thread before the
-game's first frame (docs/LOAD-TIME.md).
+game's first frame (docs/PERFORMANCE.md#cold-start-load-benchmjs).
 
 A track is dropped when it is one of a set that changes nothing: the tracks of one property of one
 bone (its translation, say), where in every clip that has one the track holds a single value and that

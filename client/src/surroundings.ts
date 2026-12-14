@@ -17,15 +17,17 @@ import { halfExtentsOf } from '@/sim/kinds'
 import { groundOf, type Footing } from '@/sim/groundsound'
 import { surfaceWetness } from '@/sim/surface'
 import { iced, winter } from '@/render/season'
+import { UNDERFOOT } from '@/render/looks'
 import { easeMirror, type ShownMirror, type WaterPlane, type Waters } from '@/sim/waters'
 import { NO_WATER } from '@/world'
 
 /** Feet this deep (metres) under the surface are in the water. */
 const WADE_DEPTH = 0.15
-/** Water this deep over the feet, metres, makes a step a splash. */
-const STEP_WADE = 0.08
-/** Feet this far above the terrain, metres, stand on a floor: a house's storey, a deck, a roof. */
-const STEP_FLOOR = 0.35
+/**
+ * Water this deep over the feet, metres, makes a step a splash; feet this far above the terrain, metres,
+ * stand on a floor: a house's storey, a deck, a roof (`looks::ground`).
+ */
+const { stepWade: STEP_WADE, stepFloor: STEP_FLOOR } = UNDERFOOT
 /** A body whose centre is this deep (metres) under the surface is a diver, too far down to stir it. */
 const DIVE_DEPTH = 1.2
 /** Seconds between splashes of someone going through a marsh's pools: about a stride. */

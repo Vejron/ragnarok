@@ -3432,7 +3432,7 @@ fn a_car_on_rails_goes_where_it_is_put_and_is_a_car_again_when_let_off_them() {
     }
 }
 
-/// The period cars of the traffic (VEHICLES-XXIII.md) apart from the Bronco, which is no car for a bend.
+/// The period cars of the traffic (VEHICLE-KINDS.md#period-cars) apart from the Bronco, which is no car for a bend.
 const PERIOD_CARS: [u8; 11] = [KIND_SPORTS, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT];
 
 /// How car `kind` goes on a kilometre of flat ground: its speed 3 s and 15 s after setting off at full

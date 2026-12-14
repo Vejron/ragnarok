@@ -26,11 +26,11 @@ export interface MapMarks {
   yaw: number
   blips: readonly Blip[]
   circle: { x: number; z: number; radius: number } | null
-  /** Where the delivery job in hand sends the reader (DELIVERY.md), if anywhere. */
+  /** Where the delivery job in hand sends the reader (GAME-MODES.md#deliveries), if anywhere. */
   target?: { x: number; z: number } | null
-  /** The world's fuel stations, metres (FUEL.md). */
+  /** The world's fuel stations, metres (VEHICLES.md#fuel). */
   stations?: readonly (readonly [number, number])[]
-  /** The world's vehicle dealers, metres (DEALERS.md). */
+  /** The world's vehicle dealers, metres (GAME-MODES.md#vehicle-dealers). */
   dealers?: readonly (readonly [number, number])[]
   /** 0..1, for the pulse of the backpack's circle. */
   pulse: number

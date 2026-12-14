@@ -1,5 +1,5 @@
 /**
- * The phone's deliveries app (DELIVERY.md, PHONE.md): the orders on the board to take, nearest
+ * The phone's deliveries app (GAME-MODES.md#deliveries, GAME-MODES.md#the-phone): the orders on the board to take, nearest
  * restaurant first, and your own, with what each pays. Tapping a price takes the order; Cancel gives
  * back one not yet fetched. A drag or the wheel scrolls the list.
  */

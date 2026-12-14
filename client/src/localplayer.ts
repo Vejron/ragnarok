@@ -24,7 +24,7 @@ export class LocalPlayer {
   parts: number[] = [HEAD_HP, LIMB_HP, LIMB_HP, LIMB_HP, LIMB_HP]
   /** They carry the backpack, as their own `carry` last said: they walk faster. */
   carrying = false
-  /** Carries a delivery's parcel (DELIVERY.md). */
+  /** Carries a delivery's parcel (GAME-MODES.md#deliveries). */
   parcel = false
   /** They wear skis, as their own `carry` last said. */
   onSkis = false
@@ -32,9 +32,9 @@ export class LocalPlayer {
   lamp = false
   /** Air left, 0..1 (`Vitals::breath`): less than 1 under the water and while getting it back. */
   breath = 1
-  /** Whole seconds left as a ghost (`Vitals::ghost`), 0 when they are not one (GHOSTS.md). */
+  /** Whole seconds left as a ghost (`Vitals::ghost`), 0 when they are not one (SOLDIER.md#ghosts). */
   ghostLeft = 0
-  /** How wanted by the police they are (`Vitals::wanted`, EMERGENCY.md): the stars, 0 to 5, and whether no police see them now. */
+  /** How wanted by the police they are (`Vitals::wanted`, TRAFFIC.md#emergency-services): the stars, 0 to 5, and whether no police see them now. */
   wanted = 0
   unseen = false
   /** Why the ghost may not take shape here and now (`GHOST_BLOCK_*`). */

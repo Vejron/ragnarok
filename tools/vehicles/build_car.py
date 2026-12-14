@@ -78,7 +78,7 @@ SPECS = {
     "amv": dict(half=(1.4, 0.925, 3.85), wheel_radius=0.6, wheel_width=0.4, track=1.12, axle=2.35, axles=(-2.35, -0.85, 0.85, 2.35), ride=1.35),
     # EPA_*: a lowered saloon on big rims and thin tyres.
     "epa": dict(half=(0.87, 0.3, 2.38), wheel_radius=0.32, wheel_width=0.22, track=0.74, axle=1.385, ride=0.447),
-    # The period cars (VEHICLES-XXIII.md), kept in step with <KIND>_* in crates/shared/src/vehicles/.
+    # The period cars (VEHICLE-KINDS.md#period-cars), kept in step with <KIND>_* in crates/shared/src/vehicles/.
     "saab_900": dict(half=(0.85, 0.32, 2.33), wheel_radius=0.31, wheel_width=0.2, track=0.72, axle=1.26, ride=0.465),
     "saab_9000": dict(half=(0.88, 0.33, 2.3), wheel_radius=0.32, wheel_width=0.21, track=0.76, axle=1.335, ride=0.475),
     "volvo_240": dict(half=(0.86, 0.36, 2.4), wheel_radius=0.32, wheel_width=0.2, track=0.73, axle=1.32, ride=0.506),
@@ -89,10 +89,10 @@ SPECS = {
     "omega": dict(half=(0.88, 0.33, 2.33), wheel_radius=0.31, wheel_width=0.2, track=0.725, axle=1.365, ride=0.475),
     "sierra": dict(half=(0.85, 0.32, 2.2), wheel_radius=0.3, wheel_width=0.2, track=0.725, axle=1.305, ride=0.465),
     "escort": dict(half=(0.82, 0.3, 2.0), wheel_radius=0.28, wheel_width=0.18, track=0.7, axle=1.2, ride=0.445),
-    # POLICE_CAR_* and AMBULANCE_* (VEHICLES-XXV.md): the Volvo 240's and the Transporter's bodies.
+    # POLICE_CAR_* and AMBULANCE_* (VEHICLE-KINDS.md#emergency-services): the Volvo 240's and the Transporter's bodies.
     "police_car": dict(half=(0.86, 0.36, 2.4), wheel_radius=0.32, wheel_width=0.2, track=0.73, axle=1.32, ride=0.506),
     "ambulance": dict(half=(0.92, 0.5, 2.25), wheel_radius=0.33, wheel_width=0.21, track=0.785, axle=1.23, ride=0.685),
-    # POLICE_VAN_* (VEHICLES-XXVI.md): the Transporter's body again.
+    # POLICE_VAN_* (VEHICLES.md#drive-layouts-and-wheelspin): the Transporter's body again.
     "police_van": dict(half=(0.92, 0.5, 2.25), wheel_radius=0.33, wheel_width=0.21, track=0.785, axle=1.23, ride=0.685),
 }
 
@@ -1057,7 +1057,7 @@ def build_epa():
 
 
 # --------------------------------------------------------------------------------------------------
-# The period cars, 1980 to 1995 (VEHICLES-XXIII.md): one body builder, `build_saloon`, drawn from a
+# The period cars, 1980 to 1995 (VEHICLE-KINDS.md#period-cars): one body builder, `build_saloon`, drawn from a
 # side profile and a glasshouse, and each car's own shape and details on top of it.
 # --------------------------------------------------------------------------------------------------
 # Each period car's <KIND>_SEAT_HEADS, in the game's hull frame (x, y, z). Keep in step with crates/shared/src/vehicles/.
@@ -1923,7 +1923,7 @@ def build_jeep():
 
 
 # --------------------------------------------------------------------------------------------------
-# The emergency vehicles (VEHICLES-XXV.md): the police car on the Volvo 240's body and the ambulance on
+# The emergency vehicles (VEHICLE-KINDS.md#emergency-services): the police car on the Volvo 240's body and the ambulance on
 # the Transporter's, each in its livery with a light bar on the roof. The bar's two lenses are nodes
 # of their own, `beacon_L` and `beacon_R`, beside the body and not under it, so the game can light
 # each by name; their origins are the middles of the lenses, where their light shines from.

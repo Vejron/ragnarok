@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { LoadProgress } from './loading'
 
 /*
- * The screen between the page opening and the game's first frame (LOAD-TIME.md): the stages of the
+ * The screen between the page opening and the game's first frame (PERFORMANCE.md#cold-start-load-benchmjs): the stages of the
  * start as a checklist, several running at once, and one bar for the whole. Its styles are in
  * `index.html`, which shows the same screen, empty, until this script has arrived to fill it.
  */

@@ -21,11 +21,11 @@ pub enum Command {
     Hands(u32, ClientHands),
     /// Where a player holds their gun in their own hands.
     Aim(u32, ClientAim),
-    /// A tap on a player's delivery phone (DELIVERY.md), sent on their signaling stream.
+    /// A tap on a player's delivery phone (GAME-MODES.md#deliveries), sent on their signaling stream.
     Phone(u32, shared::protocol::Phone),
     /// The statistics of signed-in account `account` as they stand, if they are playing now.
     Stats { account: String, reply: oneshot::Sender<Option<crate::accounts::Stats>> },
-    /// Put the world back as it was when the server started (LOAD-TEST.md): the loop's to act on
+    /// Put the world back as it was when the server started (SERVER-PERFORMANCE.md#the-load-test): the loop's to act on
     /// (`run`), which builds the game anew.
     Reset,
 }
@@ -603,7 +603,7 @@ pub struct Vehicle {
     pub dry_ticks: u32,
 }
 
-/// What a vehicle's doors are doing, by the index of each in `VehicleDef::doors` (DOORS.md).
+/// What a vehicle's doors are doing, by the index of each in `VehicleDef::doors` (VEHICLES.md#doors).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DoorState {
     /// The damage each door has taken; it comes off at its `DoorDef::hp`.
@@ -1212,7 +1212,7 @@ pub struct Fresh {
 }
 
 /// Something of the static world brought down: a tree felled, a piece of fence or wall broken, a building
-/// gone. Trees grow back and pieces are mended (REGROWTH.md).
+/// gone. Trees grow back and pieces are mended (DESTRUCTION.md#regrowth).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Felled {
     pub object: Obj,

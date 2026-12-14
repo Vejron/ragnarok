@@ -1,7 +1,7 @@
 import { CRATER_BUCKETS, CRATER_CELL, CRATER_DRY, CRATER_EMBER_LIFE, CRATER_EMBER_REACH, CRATER_FADE, CRATER_REACH, CRATER_SLOTS } from '../scene/craters'
 
 /**
- * The craters' marks on the ground (SCORCH.md), for any scene shader: the crater list and its hash
+ * The craters' marks on the ground (DESTRUCTION.md#scorch), for any scene shader: the crater list and its hash
  * grid (scene/craters.ts) at group 0, and `craterMarks`, which works out at a point of the ground the
  * slope the craters there add and how much of each mark covers it. Needs COMMON_WGSL's group 0 before it.
  */

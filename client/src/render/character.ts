@@ -1,9 +1,10 @@
-import { Animator, Geometry, Group, Mesh, SkinnedMesh, loadTextures, mat4, parseGlb, type AnimationClip, type DetailLevel, type Material, type Node, type Texture, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
-import { FarCrowd, type FarFigure } from './far'
+import { Geometry, Group, Mesh, SkinnedMesh, loadTextures, mat4, parseGlb, type AnimationClip, type DetailLevel, type Material, type Node, type Texture, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
+import { FAR_CAPACITY, FarCrowd, type FarFigure } from './far'
+import { DOLL_LYING, DOLL_MADE, DOLL_MOVING, HANDLINGS, LOCAL, NEWS_ARMS_ONLY, NEWS_BONES, NEWS_DOLL_AT, NEWS_DOLL_PELVIS, NEWS_DOLL_TURN, NEWS_HELD, NEWS_CROUCH, NEWS_DT, NEWS_HANDLING, NEWS_HANDLINGS, NEWS_HERRING, NEWS_LOWERED, NEWS_OFFSET, NEWS_OPS, NEWS_ORIENTATION, NEWS_PACK_Y, NEWS_PARCEL_Z, NEWS_PHASE, NEWS_POLES, NEWS_RAISED, NEWS_READY, NEWS_RELOAD, NEWS_SHOWN, NEWS_SKI_RISE, NEWS_STEP, NEWS_STEPS, OP, OP_PLACE, OP_SCALE, People } from './people'
+import { Tell, type People as WasmPeople } from '@/sim/wasm/sim'
 import { Canopy } from './canopy'
 import { FIGURE, litMaterial } from './lit'
-import { CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, ONE_ARM_RELOAD, PRONE_CENTRE, RUN_SPEED, SKI_BOOST_TOP, STAND_CENTRE, STEP_OUT_S, TICK_RATE, WALK_SPEED, ZOMBIE_RISE_TICKS } from '@/sim/consts'
-import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, fillsHands, itemDef, type ItemDef } from '@/sim/items'
+import { ITEM_AK5, itemDef, type ItemDef } from '@/sim/items'
 import { type Limb, poseLimb, splitLimbs } from './gibs'
 import { colorFor } from '@/profile'
 import { KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, LIMB_ALL, LIMB_ARMS, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD } from '@/net/codec'
@@ -12,20 +13,14 @@ import { buildParcel } from './parcel'
 import { Headlamp } from './headlamp'
 import { POLE_REACH, SOLE_DROP, buildPole, buildSki } from './skigear'
 import { buildDisc } from './disc'
-import { IMPACT_PHASE, TOP_PHASE, buildClub, swingLength, swingPhase } from './golfclub'
+import { buildClub } from './golfclub'
 import { smoothstep } from '@/math'
 import type { GunHandling } from '@/vehicleaudio'
-import { ArmKick, Feet, Follow, Grip, Inertia, Sway, turnWorld, twoBone } from './ik'
+import { turnWorld, twoBone } from './ik'
 import { assetUrl } from '@/assets'
 import { PERSON, RAGDOLLS, pickPerson } from './looks'
-import { RAGDOLL_POSE, RAGDOLL_SEGMENTS, carry, drive, easeUp, letGo, ragdollSegments, setWorld, worldRotation, type Carried } from './rigdoll'
 
-/** The worn backpack's bottom: this high above the feet standing, this much lower crouched, and this far behind the body's middle. */
-const PACK_Y = 0.85
-const PACK_CROUCH_DROP = 0.3
 const PACK_BACK = 0.2
-/** Feet sit this far below the capsule centre. */
-const FOOT_OFFSET = CAPSULE_HALF_HEIGHT + CAPSULE_RADIUS
 
 export const MODEL_URL = assetUrl('models/player.glb')
 
@@ -33,7 +28,7 @@ export const MODEL_URL = assetUrl('models/player.glb')
 const { rags: ZOMBIE_RAGS, skin: ZOMBIE_SKIN, dirt: ZOMBIE_DIRT } = PERSON.zombie
 
 /**
- * What a person wears (`tools/character/people.py`, CHARACTER-LOOKS.md): a soldier's uniform and helmet,
+ * What a person wears (`tools/character/people.py`, PEOPLE.md): a soldier's uniform and helmet,
  * with their colour round it, a civilian's own clothes, a police officer's cap and hi-vis vest or an
  * ambulance medic's vest, the vests painted over their shirts (`Material.vests`).
  */
@@ -54,23 +49,11 @@ export function lookOf(kind: number | undefined): Look {
   return kind === KIND_CIVILIAN ? 'civilian' : kind === KIND_OFFICER ? 'officer' : kind === KIND_MEDIC ? 'medic' : 'soldier'
 }
 
-/** How long a zombie's claw clip takes to play out, seconds: the wind-up the server flags, the blow and the recovery. */
-const ZOMBIE_CLAW_TIME = 0.7
-/** How long a zombie takes to climb out of its grave, seconds: the server's `ZOMBIE_RISE_TICKS`. */
-const ZOMBIE_RISE_TIME = ZOMBIE_RISE_TICKS / TICK_RATE
-/** The ground speed at which a zombie's shambling feet stop sliding, m/s: the library's shamble, measured by the build (`SPEED zombie_walk`). */
-const ZOMBIE_WALK_SPEED = PERSON.zombie.walkSpeed
-
-type Direction = 'fwd' | 'back' | 'left' | 'right'
-const DIRECTIONS: Direction[] = ['fwd', 'back', 'left', 'right']
-
 /** How the arms hold what is in hand, or `free` with nothing in them: the arms hang and swing. */
 type Stance = ItemDef['stance'] | 'free'
 
 /** Clip name prefix per stance, and the weapon mesh each item shows. Mirrors build_character.py. */
 const PREFIX: Record<Stance, string> = { rifle: '', pistol: 'pistol_', hold: 'hold_', shoulder: 'shoulder_', free: 'free_' }
-/** A clip name's stance prefix, as `PREFIX` gives them. */
-const STANCE_PREFIX = /^(pistol_|hold_|shoulder_|free_)/
 const WEAPON_MESH: Record<number, string> = Object.fromEntries(PERSON.weapons as [number, string][])
 /**
  * The mesh of the soldier's model that item `item` is drawn as in the hand, and the clip that holds
@@ -97,89 +80,12 @@ const SIGHTS: Record<string, { back: number; up: number; left: number }> = {
   weapon_revolver: { back: 0.78, up: 0.03, left: 0 },
 }
 /**
- * How far a gun is brought up towards the eye while it is not aimed, seen from its own eyes on foot: held
- * low and ready in the bottom of the view rather than at the hip, out of it.
- */
-const FIRST_PERSON_READY = 0.35
-/**
  * A gun's muzzle bone is `muzzle_<name>` and its magazine `weapon_<name>_mag`, which the build makes
  * for the guns that have them, with a loose copy in the left hand for a reload (`mag_<name>`).
  */
 const muzzleOf = (mesh: string) => `muzzle_${mesh.slice('weapon_'.length)}`
-/** The upper body's overlay that holds the item up to the eye while aim is held, per stance (GUN-HANDLING.md). */
-const AIM_CLIP: Record<Stance, string | null> = { rifle: 'aim', pistol: 'pistol_aim', hold: null, shoulder: 'shoulder_aim', free: null }
-/** The upper body's overlay played through a reload, by progress, per gun. The Carl Gustaf is not reloaded. */
-const RELOAD_CLIP: Record<number, string> = {
-  [ITEM_AK5]: 'reload',
-  [ITEM_SNIPER]: 'reload',
-  [ITEM_AT_RIFLE]: 'reload',
-  [ITEM_SHOTGUN]: 'reload_shell',
-  [ITEM_REVOLVER]: 'pistol_reload',
-}
-/** Every overlay: laid over the clips of the legs, never one of the blend's own. */
-const OVERLAYS = new Set(['aim', 'pistol_aim', 'shoulder_aim', 'reload', 'reload_shell', 'pistol_reload'])
-/**
- * Phases of `reload` (the build's `MAG_*`): the magazine leaves the gun for the left hand, is let go
- * of, a new one is taken from the pouch, and it goes into the gun.
- */
-export const MAG_OUT = 0.23
-export const MAG_DROP = 0.335
-export const MAG_NEW = 0.44
+/** The phase of `reload` at which the new magazine goes into the gun (the build's `MAG_IN`, as `client_core::figure::gait` has it). */
 export const MAG_IN = 0.65
-/**
- * What is heard through each reload clip, at its phases (the build's `MAG_*`, `RACK_*`, `SHELLS_IN`,
- * `PUMP_*` and `CYLINDER_*`).
- */
-const RELOAD_SOUNDS: Record<string, [number, GunHandling][]> = {
-  reload: [[MAG_OUT, 'mag_out'], [MAG_IN, 'mag_in'], [0.83, 'rack'], [0.86, 'release']],
-  reload_shell: [[0.24, 'shell'], [0.4, 'shell'], [0.56, 'shell'], [0.72, 'shell'], [0.86, 'pump'], [0.91, 'release']],
-  pistol_reload: [[0.18, 'cylinder_out'], [0.5, 'shell'], [0.6, 'shell'], [0.7, 'cylinder_in']],
-}
-/** How far a reload's progress as the server knows it may be from where it is drawn before it is put right. */
-const RELOAD_SLIP = 0.15
-/** How much of a reload's start and end its overlay fades in and out over, as the arms leave the legs' clips. */
-const RELOAD_FADE = 0.06
-/** How fast the gun comes up to the eye and goes back down, per second. */
-const RAISE_RATE = 10
-const LOWER_RATE = 7
-/**
- * A shot's kick (GUN-HANDLING.md), cosmetic, as shots leave from the camera: the right hand is driven
- * `back` metres along the barrel and the muzzle tipped up `flip` radians about the hand, and the chest
- * rocks back `rock` radians, on a spring a little under critical (`KICK_HZ`, `KICK_DAMPING`): back in
- * about 30 ms, settled by about 150 ms. Held up to the eye a gun is braced, and kicks `BRACED` of that.
- */
-interface Kick {
-  back: number
-  flip: number
-  rock: number
-}
-const KICKS: Record<number, Kick> = {
-  [ITEM_AK5]: { back: 0.02, flip: 0.04, rock: 0.025 },
-  [ITEM_REVOLVER]: { back: 0.03, flip: 0.25, rock: 0.03 },
-  [ITEM_SNIPER]: { back: 0.06, flip: 0.12, rock: 0.08 },
-  [ITEM_SHOTGUN]: { back: 0.07, flip: 0.18, rock: 0.1 },
-  [ITEM_AT_RIFLE]: { back: 0.08, flip: 0.1, rock: 0.12 },
-  [ITEM_CARL_GUSTAF]: { back: 0.05, flip: 0.06, rock: 0.1 },
-  [ITEM_FLARE]: { back: 0.02, flip: 0.15, rock: 0.02 },
-}
-const KICK_OTHER: Kick = { back: 0.02, flip: 0.05, rock: 0.03 }
-const KICK_HZ = 6
-const KICK_DAMPING = 0.55
-const BRACED = 0.6
-/** The spring's speed a shot sets it going at, per unit of kick: it then peaks at about 1. */
-const KICK_START = 2 * Math.PI * KICK_HZ * 1.95
-/** Up at the eye, how much of the look's pitch the spine and chest take: all of it, the neck none, so the barrel follows the look. */
-const RAISED_SPINE = 0.3
-const RAISED_CHEST = 0.7
-/** The bone each limb hangs from, in `LIMB_*` bit order. */
-const LIMB_BONES = ['upper_arm_L', 'upper_arm_R', 'thigh_L', 'thigh_R']
-/**
- * The bones of the body's ends (the build's `people.STUMP_CUTS`), in `LIMB_*` bit order and then
- * the neck's: each rests shrunk to nothing, and is grown to its size once what it closes is gone. A
- * limb's stands on its upper arm or thigh where the limb is cut through: how far down the bone it
- * stands is how much of it the stump keeps.
- */
-const STUMP_ENDS = ['stump_upper_arm_L', 'stump_upper_arm_R', 'stump_thigh_L', 'stump_thigh_R', 'stump_chest']
 /** The bones of each limb an ape's hand pulls on (`Character.pull`), by its `LIMB_*`: the root, the middle and the end that goes to the hand. */
 const PULLED: Readonly<Record<number, readonly [string, string, string]>> = {
   [LIMB_ARM_L]: ['upper_arm_L', 'forearm_L', 'hand_L'],
@@ -204,78 +110,15 @@ function limbBit(key: string): number {
   return 0
 }
 
-/** The bone on the right hand that each stance lays the left hand on (the build's `GRIPS`): what the left hand is held to. */
-const GRIP_BONE: Record<Stance, string | null> = { rifle: 'grip', pistol: 'grip_pistol', hold: 'grip_hold', shoulder: 'grip_shoulder', free: null }
-/** The bones the clips' pose is smoothed over when it jumps (`Inertia`): the body, not the fingers. */
-const INERTIA_BONES = [
-  'hips',
-  'pelvis',
-  'spine',
-  'chest',
-  'neck',
-  'head',
-  ...['L', 'R'].flatMap((side) => ['clavicle', 'upper_arm', 'forearm', 'hand', 'thigh', 'shin', 'foot'].map((bone) => `${bone}_${side}`)),
-]
 /**
  * Within this far of the camera, metres (`animationFocus`, a scope's zoom counting as near), a character
- * gets the runtime layer (ik.ts): feet on the ground, the left hand on the gun, the jumps smoothed out.
- * Further off nobody sees it.
+ * gets the runtime layer (`client_core::figure::ik`, laid in the WASM): feet on the ground, the left hand
+ * on the gun, the jumps smoothed out. Further off nobody sees it.
  */
 const LAYER_RANGE = 40
-/** How long the body takes to follow the look, half the way, seconds: a moment's weight behind the aim. */
-const AIM_LAG = 0.05
 
-/**
- * Clips baked by `tools/character/build_character.py`, with the ground speed (m/s) at which their
- * feet stop sliding (`looks::figure::PACES`, which says how each was found). Every stance has the same
- * set under its own prefix. A sidestep is short, so going fast to the side the legs turn and step
- * forward instead (`legTurn`).
- */
-const SPEED_OF: Record<string, number> = PERSON.paces
-const LOCOMOTION = Object.keys(SPEED_OF)
-/** Where in a walk or run cycle each foot comes down (`gait` in `build_character.py` lifts a foot while its cos is positive). */
-const FOOTFALLS = PERSON.footfalls as unknown as readonly [number, number]
-/** Whether a cycle going from `before` to `after` (0..1, wrapping) passed `at`. */
-const crossed = (before: number, after: number, at: number) => (after >= before ? before < at && at <= after : before < at || at <= after)
-
-/*
- * Clip names are put together from a stance's prefix, a gait and a direction. A soldier asks for some
- * thirty of them every frame, so each is made once and looked up after: no string is built in a frame.
- */
-
-/** Each direction's stepping clips, before the stance's prefix. */
-const STEPS: Record<Direction, { walk: string; run: string; crouch: string; crawl: string }> = {
-  fwd: { walk: 'walk_fwd', run: 'run_fwd', crouch: 'crouch_fwd', crawl: 'crawl_fwd' },
-  back: { walk: 'walk_back', run: 'run_back', crouch: 'crouch_back', crawl: 'crawl_back' },
-  left: { walk: 'walk_left', run: 'run_left', crouch: 'crouch_left', crawl: 'crawl_left' },
-  right: { walk: 'walk_right', run: 'run_right', crouch: 'crouch_right', crawl: 'crawl_right' },
-}
-/** Every stance's stepping clips: the clip's name, and the name before the prefix that `SPEED_OF` knows it by. */
-const STRIDES: { name: string; base: string }[] = Object.values(PREFIX).flatMap((prefix) => LOCOMOTION.map((base) => ({ name: prefix + base, base })))
-/** Each stance's name for a clip, by the name before the prefix. */
-const CLIP_OF: Record<Stance, Map<string, string>> = { rifle: new Map(), pistol: new Map(), hold: new Map(), shoulder: new Map(), free: new Map() }
-/** A clip's name with the stance's prefix taken off. */
-const BASE_OF = new Map<string, string>()
-
-/** `name` without its stance's prefix: the clip every stance has its own of. */
-function baseOf(name: string): string {
-  let base = BASE_OF.get(name)
-  if (base === undefined) BASE_OF.set(name, (base = name.replace(STANCE_PREFIX, '')))
-  return base
-}
-
-/** Speed the arms go from the diagonal stride to double poling, m/s. */
-const SKI_POLE_FROM = 5.5
-/** Slowing that begins to look like a snowplow, and that is one, m/s². */
-const SKI_PLOW_FROM = 1.2
-/** Rise over run from which it is a herringbone, how far each ski turns out, radians, and the speed its steps never pace slower than, m/s. */
-const HERRING_RISE = 0.16
+/** How far a herringbone splays each ski out from straight ahead, radians. */
 const HERRING_SPLAY = 0.52
-const HERRING_PACE = 1.1
-/** The speed the arms' tempo never drops under when poling hard, m/s. */
-const HARD_PACE = 6
-const SKI_PLOW_FULL = 2.4
-const SKI_SENSE_RATE = 5
 /** How far a pole's tip trails behind the hand, radians. */
 const POLE_TILT = 0.32
 /** How much further back they go in a tuck, and how far they splay out from the body, radians. */
@@ -294,139 +137,19 @@ const poleLift = (stroke: number) => {
   return smoothstep(0.36, 0.56, q) * (1 - smoothstep(0.56, 1, q))
 }
 
-/** Below this ground speed the character just stands; `FULL_STEP` is where the walk is fully in. */
-const STILL_SPEED = PERSON.gait.still
-/** Swimming: the speed under which it treads water (or hangs under it) and from which it strokes in full, m/s. */
-const SWIM_STILL = PERSON.swim.still
-const SWIM_FULL = PERSON.swim.full
-/** Water covered by one stroke of `swim_fwd` (the animation library's front crawl, `STROKE swim_fwd` from the build) and `dive_fwd`, metres, and the slowest the strokes go, m/s. */
-const SWIM_STROKE = PERSON.swim.stroke
-const SWIM_PACE = PERSON.swim.pace
-/** The steepest a diver's body tips towards where it swims, radians, and how fast it gets there, per second. */
-const DIVE_TILT_MAX = 1.1
-const DIVE_TILT_RATE = 4
-const FULL_STEP = PERSON.gait.fullStep
-/** How quickly blend weights chase their targets, per second. */
-const BLEND_RATE = PERSON.gait.blend
-const AIR_RATE = PERSON.gait.air
-const CROUCH_RATE = PERSON.gait.crouch
-/** Getting down onto the belly and back up is slower than a crouch, so it reads as a movement. */
-const LIE_RATE = PERSON.gait.lie
-/**
- * How far back the model is drawn lying down, metres: the crawl clips lie face down from the feet at the
- * model's origin, with the hips 0.901 m ahead of them (`crawl_idle`). Moved back by this, the
- * hips are over the capsule's centre and the head at the front, where the lying hurtbox and the eye
- * (`PRONE_EYE_AHEAD`) have them.
- */
-const LIE_BACK = PERSON.lieBack
-const SLIDE_RATE = PERSON.gait.slide
-/** Torso lean for aiming: how much of the camera pitch the chest and spine take. */
-const AIM_CHEST = 0.4
-const AIM_SPINE = 0.2
-/** And the neck, so the head looks where it aims. */
-const AIM_NECK = 0.3
-/** Falling faster than this with the chute shut, m/s, or for longer than `FREEFALL_AFTER` seconds, is a freefall rather than a jump. */
-const FREEFALL_VY = PERSON.gait.freefallVy
-const FREEFALL_AFTER = PERSON.gait.freefallAfter
-const FALL_RATE = PERSON.gait.fall
-/**
- * Standing still, the legs stay put while the look turns, and the waist and chest take the difference
- * (`TWIST_SPINE` of it the waist, the rest the chest, so the gun points where the player looks). Past
- * `TWIST_LIMIT` radians the feet step round until the body has caught up to within `TWIST_SETTLED`.
- */
-const TWIST_LIMIT = PERSON.gait.twistLimit
-const TWIST_SETTLED = PERSON.gait.twistSettled
-const TWIST_SPINE = 0.4
-/**
- * Going fast to the side, the legs turn to where they go and step in the forward clips, the waist and
- * chest twisting back to the look: a sidestep covers half a metre a step, so at walking speed it would
- * take seven a second. They turn all the way, up to a quarter turn, as a blend of a sidestep and a
- * forward stride four times its length slides whatever pace it goes at. They come round from
- * `LEG_TURN_FROM` m/s to all of it at `LEG_TURN_FULL` m/s, so an aimed rifle's strafe (2.4 m/s) is
- * still a sidestep.
- */
-const LEG_TURN_MAX = Math.PI / 2
-const LEG_TURN_FROM = 2.6
-const LEG_TURN_FULL = 3.4
-/** Going this far back from the look, radians, the legs turn instead to backpedal straight along it, all the way by the second. */
-const BACKPEDAL_FROM = 1.75
-const BACKPEDAL_FULL = 2.2
-
-/** How far the legs turn to the right of the look, radians, going `forward` and `right` of it (m/s). */
-export function legTurn(forward: number, right: number): number {
-  const speed = Math.hypot(forward, right)
-  if (speed < 1e-3) return 0
-  const way = Math.atan2(right, forward)
-  const clamp = (angle: number) => Math.max(-LEG_TURN_MAX, Math.min(LEG_TURN_MAX, angle))
-  // Facing towards it, or with their back to it.
-  const ahead = clamp(way)
-  const back = clamp(wrap(way - Math.PI))
-  return (ahead + (back - ahead) * smoothstep(BACKPEDAL_FROM, BACKPEDAL_FULL, Math.abs(way))) * smoothstep(LEG_TURN_FROM, LEG_TURN_FULL, speed)
-}
-/** How far a skier's body takes the gun off the way the skis go, rad; past it the legs turn too. */
-const SKI_TWIST = 1.2
-const TURN_RATE = PERSON.gait.turnRate
-/** Turning on the spot steps the feet as walking this fast would, m/s per rad/s of turn. */
-const STEP_PER_TURN = PERSON.gait.stepPerTurn
-/** Idle glances: how far the head turns and nods, rad, and how long one holds and the gaps between, s. */
-const GLANCE_YAW = 0.7
-const GLANCE_PITCH = 0.2
-const GLANCE_HOLD = [0.8, 2.2] as const
-const GLANCE_GAP = [2.5, 7] as const
-/** Settling the weight onto one leg and then the other, rad of hip roll, every few seconds. */
-const SHIFT_ROLL = 0.05
-const SHIFT_GAP = [3, 8] as const
-/** Seconds stood still before glancing and shifting starts. */
-const SETTLE_TIME = 1.5
-/** Breathing hard after a run: how fast it comes on and goes, per second, and how deep, rad of chest. */
-const EXERT_UP = 0.35
-const EXERT_DOWN = 0.07
-const BREATH_DEEP = 0.07
-/** Leaning into a turn (rad per rad/s × m/s) and into a change of speed (rad per m/s²), at most `LEAN_MAX`. */
-const TURN_LEAN = 0.025
-const SPEED_LEAN = 0.02
-const LEAN_MAX = 0.22
-const LEAN_RATE = 6
-/** A landing on the move sinks into a crouch this much per m/s of fall, at most `LAND_MAX`. */
-const LAND_DIP = 0.07
-const LAND_MAX = 0.85
-/**
- * Standing, a landing plays `jump_land` (the animation library's: it squats under the fall and stands
- * up again) once it lands faster than `LAND_FROM` m/s, in full from `LAND_FULL`. It fades out over the
- * last `LAND_FADE` of the clip.
- */
-const LAND_FROM = 3
-const LAND_FULL = 7
-const LAND_FADE = 0.45
-/** Hit reactions: the springs' stiffness and damping, and how hard a hit kicks, rad/s (`KICK_MIN` plus this per point lost). */
-const SPRING_K = 260
-const SPRING_C = 16
-const KICK_PER_POINT = 0.22
-const KICK_MIN = 3
-const KICK_MAX = 14
 /**
  * Height of the head's middle above the model's origin in the `sit` clip, as the build script prints
  * it (`HEAD sit`, the head's middle). A seated player
  * is placed so their head lands on the seat's head point.
  */
 export const SIT_HEAD = PERSON.sitHead
-/** Where in the climb out of a car (`car_out`, 0..1) the body moves from over the seat to over the door's spot: between these. */
-const STEP_ACROSS = [0.1, 0.8] as const
 
-/** Someone getting in or out of a seat by its door (DOORS.md): how far through it (`Seated.step`), which way it opens (-1 left), and where they stand once out, in the world. */
+/** Someone getting in or out of a seat by its door (VEHICLES.md#doors): how far through it (`Seated.step`), which way it opens (-1 left), and where they stand once out, in the world. */
 export interface DoorStep {
   step: number
   side: number
   spot: Vector3
 }
-/** How far behind the model's origin the head is in the `sit` clip, metres: the seat's head point is moved forward by it. */
-const SIT_HEAD_BACK = PERSON.sitHeadBack
-/** Height of the head's middle above the model's origin standing (`HEAD idle` from the build). */
-const STAND_HEAD = PERSON.standHead
-/** How far a seated body turns at the waist and chest towards where it aims, either way, radians. */
-const SIT_TWIST = 1.7
-/** Of that turn, the share the spine takes; the chest takes the rest. */
-const SIT_SPINE = 0.4
 
 export interface CharacterAsset {
   scene: Node
@@ -435,6 +158,11 @@ export interface CharacterAsset {
   skins: Map<string, Texture>
   /** Every texture the model's materials are drawn by, to free with it. */
   textures: Texture[]
+  /**
+   * The file itself, which the far crowd's poses in the WASM read the skeleton and clips from
+   * (`Crowd.posed`), and let go of once they have.
+   */
+  bytes: Uint8Array | null
 }
 
 /**
@@ -456,7 +184,7 @@ export async function parseCharacter(data: ArrayBuffer): Promise<CharacterAsset>
     node.material = litMaterial({ vertexColors: true, name: node.material.name, map: node.material.map, vests: true, ...FIGURE })
     node.castShadow = true
   })
-  return { scene: gltf.scene, clips: new Map(gltf.clips.map((clip) => [clip.name, clip])), skins, textures: [...textures.values()] }
+  return { scene: gltf.scene, clips: new Map(gltf.clips.map((clip) => [clip.name, clip])), skins, textures: [...textures.values()], bytes: new Uint8Array(data) }
 }
 
 export async function loadCharacter(url = MODEL_URL): Promise<CharacterAsset> {
@@ -476,11 +204,54 @@ export class Crowd {
   readonly outfits = new Set<Material>()
   /** Each skinned mesh's limbs, cut once, for gibs. */
   readonly limbs = new Map<Geometry, Limb[]>()
-  /** The terrain's height under (x, z), which the feet are stood on; null where it is not known. */
-  groundAt: ((x: number, z: number) => number) | null = null
+  private ground: ((x: number, z: number) => number) | null = null
   /** The soldiers past the runtime layer's range, drawn together (far.ts); null until the model has come. */
   far: FarCrowd | null = null
   private count = 0
+  private peopleInWasm: People | null = null
+
+  /** The terrain's height under (x, z), which the feet are stood on, NaN where its tile is not loaded; null where nothing is known of it. */
+  get groundAt(): ((x: number, z: number) => number) | null {
+    return this.ground
+  }
+
+  set groundAt(ground: ((x: number, z: number) => number) | null) {
+    this.ground = ground
+    this.peopleInWasm?.setGround(ground)
+  }
+
+  /**
+   * The people in the WASM (people.ts, `Crowd.posed`): every character's gait and pose. A character
+   * can only be made once they are here.
+   */
+  get people(): People | null {
+    return this.peopleInWasm
+  }
+
+  /**
+   * Reads the people's rig into the WASM from the model (`people`): `make` is the module's `People` and
+   * `memory` its memory. Call once the model has come (`load`, or `asset` set), before any character is
+   * made; the far crowd draws them from then on. The model's bones must be the rig's joints in the same
+   * order.
+   */
+  posed(make: new (glb: Uint8Array, capacity: number) => WasmPeople, memory: WebAssembly.Memory) {
+    const asset = this.asset
+    if (!asset?.bytes) throw new Error('Crowd.posed() wants the model, as it came, once')
+    this.peopleInWasm?.dispose()
+    const people = People.create(make, memory, asset.bytes, FAR_CAPACITY)
+    asset.bytes = null
+    let bones: readonly Node[] = []
+    asset.scene.traverse((node) => {
+      if (bones.length === 0 && node instanceof SkinnedMesh) bones = node.skeleton.bones
+    })
+    if (bones.length !== people.joints || bones.some((bone, b) => people.joint(bone.name) !== b)) {
+      people.dispose()
+      throw new Error('the model’s bones are not the rig’s joints')
+    }
+    this.peopleInWasm = people
+    people.setGround(this.ground)
+    if (this.far) this.far.poses = people
+  }
 
   async load(url = MODEL_URL) {
     this.use(await loadCharacter(url))
@@ -498,6 +269,7 @@ export class Crowd {
     })
     for (const node of coarse.values()) node.removeFromParent()
     this.far = new FarCrowd(asset.scene)
+    this.far.poses = this.peopleInWasm
     coarsen(this.far, asset.scene, coarse)
     this.root.add(this.far.root)
   }
@@ -520,6 +292,8 @@ export class Crowd {
   dispose() {
     this.far?.dispose()
     this.far = null
+    this.peopleInWasm?.dispose()
+    this.peopleInWasm = null
     for (const material of this.outfits) material.dispose()
     this.outfits.clear()
     for (const limbs of this.limbs.values()) for (const limb of limbs) limb.geometry.dispose()
@@ -570,60 +344,6 @@ function coarsen(far: FarCrowd, model: Node, coarse: Map<string, Node>) {
   })
 }
 
-/** A small seeded random source, so each soldier glances and shifts on its own time. */
-function seeded(seed: number) {
-  let a = (seed * 2654435761) >>> 0 || 1
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
-
-/** A damped spring about zero, kicked by hits. */
-class Spring {
-  x = 0
-  v = 0
-  step(dt: number) {
-    // Small steps keep a stiff spring stable at a low frame rate.
-    const n = Math.max(1, Math.ceil(dt * 120))
-    const h = dt / n
-    for (let i = 0; i < n; i++) {
-      this.v += (-SPRING_K * this.x - SPRING_C * this.v) * h
-      this.x += this.v * h
-    }
-  }
-  reset() {
-    this.x = 0
-    this.v = 0
-  }
-}
-
-/** The springs a hit kicks: a bone and axis, or the whole body's tilt. */
-const SPRINGS = ['headX', 'headY', 'chestX', 'chestY', 'chestZ', 'armL', 'armR', 'legL', 'legR', 'tiltX', 'tiltZ'] as const
-type SpringName = (typeof SPRINGS)[number]
-
-const chase = (value: number, target: number, rate: number, dt: number) => value + (target - value) * (1 - Math.exp(-rate * dt))
-
-/** Below this a clip with nothing asking for it has faded out, and is let go of (`Character.playing`). */
-const FADED = 1e-6
-
-/** The weight each clip is on its way to, by name. A clip given one joins `playing`, the clips that count. */
-class Targets extends Map<string, number> {
-  constructor(private readonly playing: Set<string>) {
-    super()
-  }
-
-  override set(name: string, weight: number): this {
-    if (weight !== 0) this.playing.add(name)
-    return super.set(name, weight)
-  }
-}
-
 const AXIS_X = new Vector3(1, 0, 0)
 const AXIS_Y = new Vector3(0, 1, 0)
 /**
@@ -654,9 +374,6 @@ const WOUND_BONES: [string, string | null][] = [
 /** How far the head runs along its bone, metres: from its joint at the base of the skull to the crown. */
 const HEAD_LENGTH = RAGDOLLS.headLength
 
-/** Seconds getting up takes. */
-const GETUP_TIME = GETUP_TICKS / TICK_RATE
-
 /** How far `p` is from the segment `a`–`b`. */
 function toSegment(p: Vector3, a: Vector3, b: Vector3): number {
   const ab = SCRATCH.axis.subVectors(b, a)
@@ -671,7 +388,6 @@ const SCRATCH = {
   size: new Vector3(),
   matrix: new Matrix4(),
   q: new Quaternion(),
-  parent: new Quaternion(),
   axis: new Vector3(),
   forward: new Vector3(),
   foot: new Vector3(),
@@ -699,17 +415,6 @@ export class Character implements FarFigure {
   /** The capsule centre, as last placed. */
   readonly position = new Vector3()
   private readonly object: Node
-  private readonly animator: Animator
-  private readonly actions: Animator['actions']
-  private readonly weights = new Map<string, number>()
-  /** The weight each clip is pulled towards this frame; kept from frame to frame, and zeroed at the start of each. */
-  /**
-   * The clips that count: every one with a weight, or with a target a weight is on its way to. A soldier
-   * has well over a hundred clips and a handful of them here, and the blend goes through these alone.
-   * A clip outside it has no weight, no target, and an action switched off.
-   */
-  private readonly playing = new Set<string>()
-  private readonly targets = new Targets(this.playing)
   /**
    * Its own materials: `outfit` tinted per look (a soldier's patches, a civilian's top), `kit` (the `gear` material) in its
    * final colours (white, but dulled on a zombie) and `skin` tinted with a skin tone.
@@ -724,22 +429,9 @@ export class Character implements FarFigure {
   /** What it wears, and the player's colour, which a soldier shows on their patches. */
   private worn: Look = 'soldier'
   private color: number
-  private readonly chest: Node | null
-  private readonly spine: Node | null
-  private readonly hips: Node | null
-  /** The pelvis, between the hips and the spine, and its turn and the hips' together at rest. */
-  private readonly pelvis: Node | null
-  private readonly restTrunk = new Quaternion()
-  /** How far the overlays are in, 0 to 1: the aim and a reload together. */
-  private overlaid = 0
   private readonly neck: Node | null
-  /** Forearms and shins, in `LIMB_*` bit order: what a lost limb takes, and what hit reactions bend. */
+  /** Forearms and shins, in `LIMB_*` bit order: where a lost limb's stump is. */
   private readonly lowerLimbs: (Node | null)[]
-  /** `STUMP_ENDS` as found in the model, and where each rests on the bone it rides. */
-  private readonly stumpEnds: (Node | null)[]
-  private readonly endsAt: Vector3[]
-  /** How much of its upper arm or thigh each lost limb keeps, 0 to 1, in `LIMB_*` bit order. */
-  private readonly stubs: number[]
   /** `WOUND_BONES` as found in the model. */
   private readonly woundBones: [Node, Node | null][]
   /** Each gun's muzzle bone, by item id. */
@@ -748,80 +440,51 @@ export class Character implements FarFigure {
   private readonly weapons = new Map<number, Node>()
   /** Each gun's magazine in it, and its loose copy in the left hand through a reload, by item id. */
   private readonly mags = new Map<number, { inGun: Node; loose: Node | null }>()
-  /** Aim held, and how far the item is up at the eye, 0 to 1. */
+  /** Aim held, as it was last told, and how far the item is up at the eye, 0 to 1, as the news has it. */
   private aimHeld = false
   private raised = 0
   /** How far the gun is up while it is not aimed: `FIRST_PERSON_READY` seen from its own eyes, else 0. */
   private ready = 0
-  /** How far through a reload, 0 to 1, or null when not reloading; and how much its overlay counts. */
+  /** How far through a reload, 0 to 1, or null when not reloading. */
   private reloading: number | null = null
-  private reloadShown = 0
   /** The sounds of the gun being worked that have come due since they were last asked for. */
   private readonly handlings: GunHandling[] = []
-  /** The kick's spring: where it is (1 about its peak) and how fast it goes, and the last shot's kick. */
-  private kick = 0
-  private kickSpeed = 0
-  private kicked: Kick = KICK_OTHER
-  private readonly armKick: ArmKick
   private stance: Stance = 'rifle'
   private item = ITEM_AK5
-  /** Walk/run cycle position, 0..1, shared by every locomotion clip so blends stay in step. */
+  /** Walk/run cycle position, 0..1, and how far crouched, 0 to 1, as the news has them: the poles go by them. */
   private phase = 0
-  private idleTime = 0
-  /** How far through getting in or out by a door it is drawn, 0..1 (`DoorStep`), and 0 for anyone sitting still. */
-  private stepShown = 0
-  private air = 0
   private crouch = 0
-  /** How far lying down, 0 standing to 1 prone. */
-  private lie = 0
-  private slide = 0
   private down = false
   private shown = true
   /** False until the first `update` puts it somewhere, so it does not flash at the origin. */
   private placed = false
-  /** Time not yet posed, on frames skipped for distance (`animationFocus`), and which frames this one skips. */
-  private unposed = 0
+  /** Which frames this one skips far off (`skipsFrame`). */
   private readonly stagger: number
   /** Where the model stood against `position` when last posed, to carry it along on the frames between. */
   private readonly posedOffset = new Vector3()
-  private pitch = 0
   /** Seconds of hit flash left, which whitens the outfit. */
   private flashLeft = 0
   /** Blown to pieces: the body is gone, only gibs remain. */
   private gibbed = false
   private readonly head: Node | null
   private headless = false
-  /**
-   * The camera is in its head (its own player looks in first person). Sitting, the head is not drawn and
-   * the rest is; on foot only the forearms, the hands and what they hold are (`ARMS_ONLY`), and the whole
-   * body still casts its shadow.
-   */
-  eyesInside = false
+  /** The camera is in its head (`eyesInside`). */
+  private eyesIn = false
   /** Every skinned mesh of the model, worn or not, and whether they were last told to show only the arms. */
   private readonly skinned: SkinnedMesh[] = []
   private armsOnly = false
-  /** The bone each limb hangs from, in `LIMB_*` bit order: left arm, right arm, left leg, right leg. */
-  private readonly limbBones: (Node | null)[]
-  /** The right hand, which holds the gun: kept its size when the right arm is gone. */
+  /** The right hand, which holds the gun, the club and the disc. */
   private readonly gunHand: Node | null
   /** The limbs it has lost (`LIMB_*`), and whether it has been told yet. */
   private lostLimbs = 0
   private limbsKnown = false
-  /** Knocked down: the ragdoll's parts drive these bones, each at its offset from the part it rides on. */
-  private ragdoll: Carried | null = null
-  /** Getting up after a knockdown: the clip, how long it has played, and where each ragdoll bone was. */
-  private rising: { clip: string; time: number; from: Matrix4[] } | null = null
   /** Bones by name. */
   private readonly bones = new Map<string, Node>()
-  /** Dead and lying still: its ragdoll is gone and the bones keep the pose it left them in, until it respawns. */
-  private still = false
-  /** The killing blow's throw, for its ragdoll to take (`takeThrow`): how fast, m/s, and how much faster the head goes. */
-  private thrown: { velocity: [number, number, number]; head: [number, number, number] } | null = null
   private readonly canopy: Canopy
-  /** The backpack on its back (BACKPACK.md), made the first time it carries it. */
+  /** The backpack on its back (GAME-MODES.md#the-backpack), made the first time it carries it. */
   private backpack: Node | null = null
   private carrying = false
-  /** A delivery's parcel on its back (DELIVERY.md), made the first time it carries one. */
+  /** A delivery's parcel on its back (GAME-MODES.md#deliveries), made the first time it carries one. */
   private bag: Node | null = null
   private bagging = false
   /** The lamp on its head, made the first time it is lit. */
@@ -838,106 +501,39 @@ export class Character implements FarFigure {
   /** The disc golf disc in its right hand, likewise; it is out of the hand from the throw's release until the throw is over. */
   private disc: Group | null = null
   private discItem = 0
-  /** The `golf_swing` phase the club is held at while the swing is made on the meter; seconds into a swing (-1 for none), and the phase it was struck from. */
-  private clubHeld = 0
-  private swingTime = -1
-  private swungFrom = 0
-  /** Where the `golf_swing` clip stands, 0..1, and how much the golf stance has taken the body over. */
-  private golfPhase = 0
-  private golf = 0
-  /** Wearing skis, and coasting with the weapon up (aim held) rather than poling. */
+  /** Wearing skis, coasting with the weapon up (aim held) rather than poling, and poling hard (run held). */
   private onSkis = false
   private skiAiming = false
-  /** How far the body has gone over to skiing with a gun up and the poles stowed, 0 to 1. */
-  private skiGun = 0
-  /** Poling hard (run held), and how far the clips have gone over to it, 0 to 1. */
   private skiHard = false
-  private poling = 0
-  private frameDt = 0
-  /** How far into a herringbone it is, 0 to 1: skis splayed, the body staying up over the hill. */
+  /** How far into a herringbone it is, 0 to 1, and how fast the ground rises under it (rise over run), as the news has them. */
   private herring = 0
-  /** How far the body has gone over from the walking clips to the skiing ones, 0 to 1. */
-  private ski = 0
-  /** Smoothed: how fast the ground rises under it along the way it goes (rise over run), and how fast it is slowing. */
   private skiRise = 0
-  private skiBraking = 0
-  private skiLast: { y: number; speed: number } | null = null
-  /** Swimming: 0 not, 1 at the surface, 2 under it (`STANCE_SWIM`, `STANCE_DIVE`). */
-  swim: 0 | 1 | 2 = 0
-  /** How far the body has gone over to the swimming clips, and of those to the diving ones, 0 to 1. */
-  private wet = 0
-  private under = 0
-  /** Where the strokes are, 0..1, paced by the water covered; and the diver's tip towards where it swims, rad. */
-  private swimPhase = 0
-  private diveTilt = 0
-  /** Freefalling with the chute shut, and hanging under it, 0..1; and seconds off the ground. */
-  private fall = 0
-  private hang = 0
+  /** Swimming, as `swim` says. */
+  private swimIn: 0 | 1 | 2 = 0
   /** Hands up, on its feet: the arms of the `chute` clip, with nothing in them. */
   private handsUp = false
-  /** Held in an ape's hands (APE.md): the body is held as it stands, still, whatever else it is told. */
-  limp = false
+  /** Held in an ape's hands (`limp`). */
+  private limpHeld = false
   /** The bones `pull` has stretched, to be let back to their size before the next pose. */
   private readonly stretched: Node[] = []
-  private airTime = 0
-  /** The fastest fall since leaving the ground, m/s (negative), for the landing. */
-  private fallSpeed = 0
-  private wasGrounded = true
-  /** A clock for the falling clips. */
-  private clock = 0
-  /** Where the legs face, which lags the look standing still; null until first placed. */
-  private bodyYaw: number | null = null
-  /** Stepping round on the spot until the body has caught up with the look. */
-  private turning = false
-  /** Seconds stood still, for when the idle life starts. */
-  private stillFor = 0
-  private readonly random: () => number
-  private readonly glance = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, left: 0, on: false }
-  private readonly shift = { roll: 0, to: 0, left: 0 }
-  /** How hard it is breathing, 0..1, and the breath's phase. */
-  private exertion = 0
-  private breath = 0
-  /** Leaning into a turn (roll) and a change of speed (pitch), rad; last frame's velocity and facing. */
-  private leanRoll = 0
-  private leanPitch = 0
-  private lastVelocity: [number, number] | null = null
-  private lastYaw = 0
-  private readonly springs = Object.fromEntries(SPRINGS.map((name) => [name, new Spring()])) as Record<SpringName, Spring>
   /** The `struck` count last seen, null until the first word. */
   private struckCount: number | null = null
   /** Drawn in a seat (`seat`) the last time it was placed: `position` is then its head, not its middle. */
   seated = false
   /** Drawn as a zombie: in rags, grey-green, shambling with its arms out. */
   private undead = false
-  /** Seconds into a zombie's claw, or -1 when it is not clawing; and whether the server said so last. */
-  private clawTime = -1
+  /** Whether the server last said a zombie claws, and that it climbs out of its grave. */
   private clawSaid = false
-  /** Seconds into a zombie's climb out of the grave (`zombie_rise`), or -1 when it is not climbing. */
-  private graveTime = -1
-  /** How far through its shamble a zombie is, 0..1. */
-  private shamble = 0
+  private graveOn = false
   /** Feet that have come down since `takeSteps`, each by how hard: 0 a crawl's shuffle, up to 1 a sprint. */
   private readonly steps: number[] = []
-  /** Seconds into the landing clip (`jump_land`), or -1 for none; and how much of it plays, by how hard it landed. */
-  private landTime = -1
-  private landHard = 0
-  /** The runtime layer (ik.ts), near the camera only: feet on the ground, the left hand on the gun, jumps in the pose smoothed, the head's sway. */
-  private readonly feet: Feet
-  private readonly grip: Grip
-  private readonly inertia: Inertia
-  private readonly sway = new Sway()
-  /** The aim's pitch and the waist's twist, as the body follows them a moment late. */
-  private readonly aimPitch = new Follow(AIM_LAG)
-  private readonly aimTwist = new Follow(AIM_LAG)
-  /** Each stance's grip bone, and the clips of its own that lay the left hand on it (all but the crawls). */
-  private readonly gripBones = new Map<Stance, Node>()
-  private readonly gripClips = new Map<Stance, string[]>()
-  /** Whether it was near enough for the runtime layer when last posed. */
+  /** Whether it was near enough for the runtime layer (laid in the WASM) when last posed. */
   private layered = false
   /**
    * Whether it is drawn with the far crowd (`Crowd.far`) rather than as its own clone in the scene,
    * which is then out of the scene. Its meshes in the model's order, its bones, its pose from when it
-   * was last posed (bone × inverse bind, from the model), and which of the meshes it showed then.
+   * was last posed on its own bones (bone × inverse bind, from the model), and which of the meshes it
+   * showed then.
    */
   private far = false
   private readonly farMeshes: SkinnedMesh[] = []
@@ -946,10 +542,30 @@ export class Character implements FarFigure {
   private readonly farShown: number[] = []
   private readonly farModel = mat4.create()
   private readonly farColours: readonly [Material['color'], Material['color'], Material['color']]
+  /**
+   * Its gait in the WASM (`Crowd.people`, `client_core::figure::gait`), and its key there: it tells it
+   * what it does and what is seen of it, and reads back what came of that (`news`). Far off it is posed
+   * there into the far crowd's skin rather than on its own bones: `posedFar` when it was this frame, and
+   * `stale` while its bones are behind that pose, until something that reads them puts the pose on them
+   * (`materialize`).
+   */
+  private readonly people: People
+  private readonly key: number
+  private posedFar = false
+  private stale = false
+  private locals: Float32Array | null = null
+  /** What of the news it keeps for its own bones: how much the double poling, striding and climbing clips count. */
+  private readonly poleWeights: [number, number, number] = [0, 0, 0]
+  /** The item whose meshes were last shown, every other one's hidden. */
+  private shownItem = -1
+  /** The scales and places of its last pose on its own bones (`OP` numbers each), laid on again once `pull` lets go of them. */
+  private readonly shape: number[] = []
 
   constructor(private readonly crowd: Crowd, private readonly id: number) {
     const asset = crowd.asset
     if (!asset) throw new Error('Crowd.load() must finish before characters are created')
+    const people = crowd.people
+    if (!people) throw new Error('Crowd.posed() must be called before characters are created')
     this.object = asset.scene.clone()
     this.color = colorFor(id)
     this.outfit = litMaterial({ vertexColors: true, color: this.color, name: 'outfit', vests: true, ...FIGURE })
@@ -973,35 +589,22 @@ export class Character implements FarFigure {
     crowd.adjust(1)
     // Every body, before `dress` takes those not worn out of the model.
     if (crowd.far) this.farMeshes.push(...crowd.far.meshesOf(this.object))
-    this.farBones.push(...(this.farMeshes[0]?.skeleton.bones ?? []))
+    // The skeleton's joints, in the order the WASM's rig has them (`Crowd.posed` checks it).
+    this.farBones.push(...(this.skinned[0]?.skeleton.bones ?? []))
     this.farSkin = new Float32Array(this.farBones.length * 16)
     this.farColours = [this.outfit.color, this.kit.color, this.skin.color]
 
     this.canopy = new Canopy(colorFor(id))
     this.object.add(this.canopy.root)
 
-    this.chest = this.object.getObjectByName('chest') ?? null
-    this.spine = this.object.getObjectByName('spine') ?? null
-    this.hips = this.object.getObjectByName('hips') ?? null
-    this.pelvis = this.object.getObjectByName('pelvis') ?? null
-    if (this.hips && this.pelvis) this.restTrunk.copy(this.hips.quaternion).multiply(this.pelvis.quaternion)
     this.neck = this.object.getObjectByName('neck') ?? null
     this.lowerLimbs = ['forearm_L', 'forearm_R', 'shin_L', 'shin_R'].map((name) => this.object.getObjectByName(name) ?? null)
-    this.stumpEnds = STUMP_ENDS.map((name) => this.object.getObjectByName(name) ?? null)
-    this.endsAt = this.stumpEnds.map((end) => (end ? new Vector3().copy(end.position) : new Vector3()))
-    this.stubs = this.lowerLimbs.map((lower, i) => {
-      const end = this.stumpEnds[i]
-      const length = lower?.position.length() ?? 0
-      return end && length > 1e-6 ? Math.min(1, end.position.length() / length) : 1
-    })
-    this.random = seeded(id + 1)
     this.stagger = id & 3
-    this.head =this.object.getObjectByName('head') ?? null
+    this.head = this.object.getObjectByName('head') ?? null
     if (this.head) {
       this.object.updateWorldMatrix(true, true)
       this.head.getWorldQuaternion(this.headRest).premultiply(this.object.getWorldQuaternion(new Quaternion()).invert())
     }
-    this.limbBones = LIMB_BONES.map((name) => this.object.getObjectByName(name) ?? null)
     this.object.traverse((node) => {
       if (node.name && !this.bones.has(node.name)) this.bones.set(node.name, node)
     })
@@ -1018,41 +621,14 @@ export class Character implements FarFigure {
       const inGun = this.object.getObjectByName(`${name}_mag`)
       if (inGun) this.mags.set(Number(item), { inGun, loose: this.object.getObjectByName(`mag_${name.slice('weapon_'.length)}`) ?? null })
     }
-    this.showWeapon()
+    // Its gait in the WASM, by its key there, begun as it is first seen: what it shows as it starts.
+    this.people = people
+    this.key = people.key()
+    people.add(this.key, id)
+    this.makeHeld()
+    this.showNews(people.news())
     this.dress()
 
-    this.animator = new Animator(this.object, [...asset.clips.values()])
-    this.actions = this.animator.actions
-    const bone = (name: string) => this.bones.get(name)
-    this.feet = new Feet(bone)
-    this.grip = new Grip(bone)
-    this.armKick = new ArmKick(bone)
-    this.inertia = new Inertia(
-      INERTIA_BONES.flatMap((name) => this.bones.get(name) ?? []),
-      ['root', 'hips'].flatMap((name) => this.bones.get(name) ?? []),
-    )
-    for (const stance of Object.keys(GRIP_BONE) as Stance[]) {
-      const grip = GRIP_BONE[stance] ? this.bones.get(GRIP_BONE[stance]!) : undefined
-      if (!grip) continue
-      this.gripBones.set(stance, grip)
-      const prefix = PREFIX[stance]
-      const own = [...this.actions.keys()].filter((name) => {
-        const base = baseOf(name)
-        return prefix + base === name && this.actions.has(`free_${base}`) && !base.startsWith('crawl_')
-      })
-      this.gripClips.set(stance, own)
-    }
-    for (const [name, action] of this.actions) {
-      // Weights and time are driven by hand, so the animator only has to sample.
-      action.timeScale = 0
-      action.weight = 0
-      if (OVERLAYS.has(name)) action.layer = 'over'
-      else this.weights.set(name, 0)
-    }
-    this.weights.set(this.clip('idle'), 1)
-    this.playing.add(this.clip('idle'))
-    const idle = this.actions.get(this.clip('idle'))
-    if (idle) idle.weight = 1
     this.object.visible = false
   }
 
@@ -1068,7 +644,7 @@ export class Character implements FarFigure {
 
   /** The blend weight of each clip, for tests and debugging. */
   get blend(): ReadonlyMap<string, number> {
-    return this.weights
+    return this.people.weights(this.key)
   }
 
   /**
@@ -1083,32 +659,6 @@ export class Character implements FarFigure {
   /** The feet that have come down since this was last asked, each by how hard (0 a shuffle, 1 a sprint). */
   takeSteps(): number[] {
     return this.steps.splice(0)
-  }
-
-  /**
-   * A foot comes down where the walk cycle passes one of `FOOTFALLS` between `before` and `this.phase`,
-   * on foot: not on skis, swimming, in the air or down. Running, it lands harder than walking or creeping;
-   * crawling it only shuffles.
-   */
-  private footfalls(before: number, swimming: boolean) {
-    if (swimming || this.down || this.air > PERSON.stepAir || this.rising) return
-    if (!crossed(before, this.phase, FOOTFALLS[0]) && !crossed(before, this.phase, FOOTFALLS[1])) return
-    let walk = 0
-    let run = 0
-    let crouch = 0
-    let crawl = 0
-    for (const { name, base } of STRIDES) {
-      const w = this.weights.get(name) ?? 0
-      if (w <= 0) continue
-      if (base.startsWith('walk_')) walk += w
-      else if (base.startsWith('run_')) run += w
-      else if (base.startsWith('crouch_')) crouch += w
-      else if (base.startsWith('crawl_')) crawl += w
-    }
-    const feet = walk + run + crouch + crawl
-    if (feet < PERSON.stepFeet) return
-    const hard = PERSON.hard
-    this.steps.push((hard.crouch * crouch + hard.walk * walk + hard.run * run + hard.crawl * crawl) / feet)
   }
 
   /**
@@ -1163,299 +713,207 @@ export class Character implements FarFigure {
     for (const material of [this.outfit, this.kit, this.skin]) material.needsUpdate()
   }
 
+  /**
+   * Places the character at its capsule centre and moves it on by `dt` seconds: `vx`/`vz` is its
+   * horizontal velocity in the world, `yaw` where it faces (0 faces -Z), `pitch` where it aims (up is
+   * positive). Its gait in the WASM is told what is seen of it and poses it, for its own bones or into
+   * the far crowd's skin, and what needs the scene is done here with what comes back (`news`): the
+   * canopy, what is shown and where the model stands, near the camera lowered by its feet.
+   */
   update(
     position: readonly number[], yaw: number, vx: number, vz: number, grounded: boolean, dt: number, pitch = 0, crouching = false, sliding = false, prone = false, chute = false, vy = 0,
   ) {
+    const gait = this.people
     this.position.set(position[0]!, position[1]!, position[2]!)
     this.seated = false
     this.unstretch()
-    // A doll in an ape's hands walks, aims, falls and lies nowhere: it is held as it stands.
-    if (this.limp) {
-      vx = vz = vy = pitch = 0
-      crouching = sliding = prone = chute = false
-      grounded = true
-    }
-    this.pitch = pitch
     this.fadeFlash(dt)
+    const near = this.nearCamera()
+    // Getting up, the WASM poses it for its own bones whatever this says (`NEWS_BONES`).
+    const bones = !(this.far && !near && this.farDrawable)
+    const p = this.position
+    const posed = gait.update(this.key, p.x, p.y, p.z, yaw, vx, vz, vy, grounded, pitch, crouching, sliding, prone, chute, this.skipsFrame(), dt, bones, near)
+    const news = gait.news()
+    this.hear(news)
+    this.sync(news)
     if (!this.shown || this.gibbed) return this.unlayer()
     // A ragdoll poses it (`driveRagdoll`), or a body lies as its ragdoll left it; nothing here does.
-    // A body lying still far off keeps the pose it was left in, and joins the far crowd with it.
-    if (this.ragdoll || this.still) {
+    const held = news[NEWS_HELD]!
+    if (held !== 0) {
       this.canopy.update(false, dt)
-      if (this.ragdoll || this.nearCamera()) this.drawNear()
+      if (held === DOLL_MOVING || near) this.drawNear()
       else if (!this.far) this.settle(true)
       return this.unlayer()
     }
-    // Far off, the pose waits for a later frame; the body still goes where it is. A turn (`turn`)
-    // adds to the bones' pose, so the whole pose is skipped, never just the clips.
-    // Dead, its ragdoll is made from the pose it died in (`ragdollSegments`): it holds that pose until then.
-    if (this.down && this.placed) {
-      if (this.nearCamera()) this.drawNear()
+    // Dead, its ragdoll is made from the pose it died in: it holds that pose until then, or until it is laid.
+    if (this.down && this.placed && !posed) {
+      if (near) this.drawNear()
       this.object.position.copy(this.position).add(this.posedOffset)
       return this.unlayer()
     }
-    if (this.placed && !this.limp && this.skipsFrame()) {
-      this.unposed += dt
+    // Far off, the pose waits for a later frame; the body still goes where it is.
+    if (!posed) {
       this.object.position.copy(this.position).add(this.posedOffset)
       return
     }
-    dt += this.unposed
-    this.unposed = 0
-
-    this.clock += dt
-    this.canopy.update(chute && !this.down, dt)
-    // In the water nothing falls or lands: the strokes take over from the clips on foot.
-    const swimming = this.swim > 0 && !this.down
-    this.wet = chase(this.wet, swimming ? 1 : 0, BLEND_RATE, dt)
-    this.under = chase(this.under, this.swim === 2 ? 1 : 0, BLEND_RATE, dt)
-    if (swimming) {
-      grounded = true
-      this.fallSpeed = 0
-    }
-
-    // Off the ground long enough, or falling fast enough, with the chute shut: a freefall.
-    this.airTime = grounded ? 0 : this.airTime + dt
-    if (!grounded) this.fallSpeed = Math.min(this.fallSpeed, vy)
-    const falling = !grounded && !chute && !this.down && !this.limp && (vy < -FREEFALL_VY || this.airTime > FREEFALL_AFTER)
-    this.fall = chase(this.fall, falling ? 1 : 0, FALL_RATE, dt)
-    this.hang = chase(this.hang, ((chute && !grounded) || this.handsUp) && !this.down ? 1 : 0, FALL_RATE, dt)
-    // A landing sinks into a crouch as deep as the fall was hard, and comes back up.
-    if (grounded && !this.wasGrounded && !this.down) {
-      // Standing, the landing clip takes the fall; on the move the crouch clips dip under it.
-      const onTheMove = smoothstep(STILL_SPEED, FULL_STEP, Math.hypot(vx, vz))
-      this.crouch = Math.max(this.crouch, Math.min(LAND_MAX, -this.fallSpeed * LAND_DIP) * onTheMove)
-      if (-this.fallSpeed > LAND_FROM && !swimming) {
-        this.landTime = 0
-        this.landHard = 0.5 + 0.5 * smoothstep(LAND_FROM, LAND_FULL, -this.fallSpeed)
-      }
-    }
-    // Off the ground again, or played out, the landing is over.
-    const landClip = this.actions.get(this.clip('jump_land'))
-    if (this.landTime >= 0) this.landTime = !grounded || !landClip || this.landTime > landClip.clip.duration ? -1 : this.landTime + dt
-    const landing = landClip && this.landTime >= 0 ? this.landHard * (1 - smoothstep((1 - LAND_FADE) * landClip.clip.duration, landClip.clip.duration, this.landTime)) : 0
-    if (grounded) this.fallSpeed = 0
-    this.wasGrounded = grounded
-
-    // Where the legs face: standing still they stay put while the look turns, until it has turned too
-    // far; otherwise they face where it looks, or on their feet going fast to the side, towards where
-    // they go (`legTurn`). The game's yaw 0 faces -Z, and a turn to the right lowers it.
-    const speedNow = Math.hypot(vx, vz)
-    // Over the ball the golfer stands square to where they aim, the target on their left.
-    const free = speedNow > STILL_SPEED || !grounded || prone || this.lie > PERSON.gait.lying || this.down || sliding || crouching || this.golf > 0.01
-    const onFeet = grounded && !prone && !crouching && !sliding && !swimming && !this.onSkis && !this.down && this.golf <= 0.01
-    const ySin = Math.sin(yaw)
-    const yCos = Math.cos(yaw)
-    const legs = onFeet ? wrap(yaw - legTurn(-(vx * ySin + vz * yCos), vx * yCos - vz * ySin)) : yaw
-    let body = this.bodyYaw ?? legs
-    const gap = wrap(legs - body)
-    if (this.rising || this.graveTime >= 0) this.turning = false
-    else if (free || Math.abs(gap) > TWIST_LIMIT) this.turning = true
-    else if (Math.abs(gap) < TWIST_SETTLED) this.turning = false
-    const before = body
-    if (this.turning) body = wrap(body + gap * (1 - Math.exp(-(free ? BLEND_RATE * 2 : TURN_RATE) * dt)))
-    this.bodyYaw = body
-    // Turning on the spot steps the feet round, sideways the way it turns.
-    const turnRate = dt > 0 ? wrap(body - before) / dt : 0
-    const stepping = free ? 0 : Math.abs(turnRate) * STEP_PER_TURN
-
-    // Velocity in the body's frame: forward is -Z at yaw 0, right is +X.
-    const sin = Math.sin(body)
-    const cos = Math.cos(body)
-    const forward = stepping > 0 ? 0 : -(vx * sin + vz * cos)
-    const right = stepping > 0 ? (turnRate > 0 ? -stepping : stepping) : vx * cos - vz * sin
-    const speed = Math.hypot(forward, right)
-
-    this.air = chase(this.air, !grounded && !this.down ? 1 : 0, AIR_RATE, dt)
-    this.crouch = chase(this.crouch, crouching ? 1 : 0, CROUCH_RATE, dt)
-    this.lie = chase(this.lie, prone ? 1 : 0, LIE_RATE, dt)
-    if (this.backpack) {
-      // Between the shoulder blades, lower as it crouches; lying down, falling flat or dead it is hidden rather than posed.
-      this.backpack.visible = this.carrying && !this.down && this.lie < 0.5 && this.fall < 0.5
-      this.backpack.position.set(0, PACK_Y - PACK_CROUCH_DROP * this.crouch, -PACK_BACK)
-    }
-    if (this.bag) {
-      this.bag.visible = this.bagging && !this.down && this.lie < 0.5 && this.fall < 0.5
-      // Behind the backpack when it wears both.
-      this.bag.position.set(0, PACK_Y - PACK_CROUCH_DROP * this.crouch, -PACK_BACK - 0.08 - (this.carrying ? 0.18 : 0))
-    }
-    const dry = 1 - this.wet
-    const ground = (1 - this.air) * (this.handsUp ? 1 - this.hang : 1) * dry
-    this.slide = chase(this.slide, sliding && crouching ? 1 : 0, SLIDE_RATE, dt)
-    // Lying down is its own stance: the crouch and slide clips give way to the crawl clips.
-    this.frameDt = dt
-    this.ski = chase(this.ski, this.onSkis && !this.gunUp && !this.down ? 1 : 0, BLEND_RATE, dt)
-    this.skiGun = chase(this.skiGun, this.onSkis && this.gunUp && !this.down ? 1 : 0, BLEND_RATE, dt)
-    this.senseSlope(grounded, speedNow, dt)
-    const walking = Math.max(0, 1 - this.ski - this.skiGun)
-    const standing = ground * walking * (1 - this.crouch) * (1 - this.lie)
-    const low = ground * walking * this.crouch * (1 - this.slide) * (1 - this.lie)
-    const crawl = ground * this.lie
-    const sliding_ = ground * walking * this.crouch * this.slide * (1 - this.lie)
-
-    // How much of the standing weight is locomotion, and how much of that is a run.
-    const moving = this.onSkis ? 0 : smoothstep(STILL_SPEED, FULL_STEP, speed)
-    const running = smoothstep(WALK_SPEED + PERSON.gait.walk, RUN_SPEED - PERSON.gait.run, speed)
-    const targets = this.targets
-    // Every clip is pulled to zero unless this stance's blend asks for it, so a stance change crossfades.
-    for (const name of this.playing) targets.set(name, 0)
-    const along: Record<Direction, number> = {
-      fwd: Math.max(0, forward),
-      back: Math.max(0, -forward),
-      right: Math.max(0, right),
-      left: Math.max(0, -right),
-    }
-    const total = along.fwd + along.back + along.right + along.left || 1
-    const set = (name: string, weight: number) => targets.set(this.clip(name), weight)
-    for (const dir of DIRECTIONS) {
-      const share = along[dir] / total
-      const step = STEPS[dir]
-      set(step.walk, standing * moving * (1 - running) * share)
-      set(step.run, standing * moving * running * share)
-      set(step.crouch, low * moving * share)
-      set(step.crawl, crawl * moving * share)
-    }
-    // With a club, standing still is standing over the ball; a swing is played out wherever it goes.
-    this.swingOn(dt)
-    const golfing = this.golfer && !crouching && !prone
-    // A disc is carried as anything else is until the throw is being made: only then is the thrower side-on.
-    const throwing = this.thrower
-    const addressing = golfing ? (this.swingTime >= 0 ? 1 : throwing ? (this.clubHeld > 0 ? 1 : 0) : 1 - moving) : 0
-    targets.set('golf_swing', throwing ? 0 : standing * addressing)
-    targets.set('disc_throw', throwing ? standing * addressing : 0)
-    if (this.disc) this.disc.visible = throwing && !this.handsUp && !this.onSkis && !(this.swingTime >= 0 && this.golfPhase >= IMPACT_PHASE)
-    this.golf = chase(this.golf, standing * addressing, BLEND_RATE, dt)
-    set('idle', standing * (1 - moving) * (1 - addressing) * (1 - landing))
-    set('jump_land', standing * (1 - moving) * (1 - addressing) * landing)
-    set('crouch_idle', low * (1 - moving))
-    set('crawl_idle', crawl * (1 - moving))
-    set('slide', sliding_)
-    // In the air: a jump, a freefall, or hanging under the canopy. The falling clips are every stance's.
-    const aloft = this.air * dry
-    set('jump_air', aloft * walking * (1 - this.fall) * (1 - this.hang))
-    const skiing = this.ski + this.skiGun
-    if (skiing > 0) this.skiTargets(targets, ground * skiing * (1 - this.lie), aloft * skiing * (1 - this.fall) * (1 - this.hang), speedNow)
-    targets.set('freefall', aloft * this.fall * (1 - this.hang))
-    targets.set('chute', (this.handsUp ? 1 : aloft) * this.hang)
-    this.swimTargets(targets, this.wet, speedNow, vy, dt)
-    if (this.undead) this.zombieTargets(targets, standing, speed, dt)
-    // Climbing out of the grave is all there is until it is out; the clip carries the body down into
-    // the ground, which hides what is still buried.
-    if (this.graveTime >= 0 && !this.down) {
-      this.graveTime = Math.min(this.graveTime + dt, ZOMBIE_RISE_TIME)
-      for (const name of targets.keys()) targets.set(name, 0)
-      targets.set('zombie_rise', 1)
-      for (const name of this.actions.keys()) this.weights.set(name, name === 'zombie_rise' ? 1 : 0)
-    }
-    // Getting up is all there is until it is up; then the stance's clips take over again.
-    const rising = this.rising
-    if (rising) {
-      rising.time += dt
-      if (rising.time >= GETUP_TIME) this.rising = null
-      else {
-        for (const name of targets.keys()) targets.set(name, 0)
-        targets.set(rising.clip, 1)
-        for (const name of this.actions.keys()) this.weights.set(name, name === rising.clip ? 1 : 0)
-      }
-    }
-
-    // Weights chase their targets; both sets sum to one, so the blend stays a convex mix.
-    const rate = BLEND_RATE
-    let sum = 0
-    for (const name of this.playing) {
-      const next = chase(this.weights.get(name) ?? 0, targets.get(name) ?? 0, rate, dt)
-      this.weights.set(name, next)
-      sum += next
-    }
-    if (sum > 0) for (const name of this.playing) this.weights.set(name, this.weights.get(name)! / sum)
-
-    // The cycle advances by distance covered, so feet keep up with the ground at any speed.
-    let stride = 0
-    let weightSum = 0
-    for (const { name, base } of STRIDES) {
-      const w = this.weights.get(name) ?? 0
-      const action = this.actions.get(name)
-      if (!action || w <= 0) continue
-      stride += w * SPEED_OF[base]! * action.clip.duration
-      weightSum += w
-    }
-    // Poling hard, the arms go flat out from the first stride, however little it has got going yet.
-    const paced = Math.max(this.poling > 0 ? speed + (Math.max(speed, HARD_PACE) - speed) * this.poling : speed, HERRING_PACE * this.herring)
-    if (weightSum > 0 && stride > 0) {
-      const before = this.phase
-      this.phase = (this.phase + (dt * paced * weightSum) / stride) % 1
-      this.footfalls(before, swimming)
-    }
-    const idle = this.actions.get('idle')
-    if (idle) this.idleTime = (this.idleTime + dt) % idle.clip.duration
-
-    const current = this.clip('idle')
-    for (const name of this.playing) {
-      const w = this.weights.get(name)!
-      if (w < FADED && !targets.get(name) && name !== current) {
-        this.fade(name)
-        continue
-      }
-      const action = this.actions.get(name)
-      if (!action) continue
-      const base = baseOf(name)
-      action.enabled = w > 0.0005 || name === current
-      action.weight = w
-      if (base === 'idle' || base === 'crouch_idle' || base === 'crawl_idle' || base === 'slide' || base === 'ski_glide' || base === 'ski_tuck' || base === 'ski_plow' || base === 'armed_glide' || base === 'armed_tuck' || base === 'armed_plow') action.time = this.idleTime % action.clip.duration
-      else if (base === 'ski_air' || base === 'armed_air') action.time = this.clock % action.clip.duration
-      else if (base === 'jump_land') action.time = Math.min(Math.max(this.landTime, 0), action.clip.duration - 1e-4)
-      else if (base === 'jump_air') action.time = (this.idleTime / (idle?.clip.duration ?? 1)) * action.clip.duration
-      else if (base === 'freefall' || base === 'chute') action.time = this.clock % action.clip.duration
-      else if (base === 'getup_back' || base === 'getup_front') action.time = Math.min(1, (this.rising?.time ?? GETUP_TIME) / GETUP_TIME) * action.clip.duration
-      else if (base === 'golf_swing' || base === 'disc_throw') action.time = this.golfPhase * action.clip.duration
-      else if (base === 'swim_tread' || base === 'dive_idle') action.time = this.clock % action.clip.duration
-      else if (base === 'swim_fwd' || base === 'dive_fwd') action.time = this.swimPhase * action.clip.duration
-      else if (base === 'zombie_idle') action.time = this.clock % action.clip.duration
-      else if (base === 'zombie_walk') action.time = this.shamble * action.clip.duration
-      else if (base === 'zombie_rise') action.time = (Math.max(0, this.graveTime) / ZOMBIE_RISE_TIME) * action.clip.duration
-      else if (base === 'zombie_claw') action.time = (Math.max(0, this.clawTime) / ZOMBIE_CLAW_TIME) * action.clip.duration
-      else action.time = this.phase * action.clip.duration
-    }
-    // The item up at the eye, and a reload, over whatever the legs do: not lying, swimming, falling,
-    // hanging, golfing, poling on skis, getting up or as a zombie.
-    const settled = this.rising || this.graveTime >= 0 || this.undead || this.handsUp ? 0 : 1
-    this.overlay(dry * (1 - this.lie) * (1 - Math.max(this.fall, this.hang)) * (1 - this.golf) * (1 - this.ski) * settled, dt)
-
-    this.animator.update(dt)
-    this.squareTrunk()
-    const near = this.nearCamera()
-    this.smooth(near, dt)
-    this.head?.scale.setScalar(this.headless ? 0.001 : 1)
-    this.neck?.scale.setScalar(1)
-    this.showArmsOnly(this.eyesInside)
-    this.hideLimbs()
-    this.stepKick(dt)
-    this.aim(dt)
-    // The waist and chest take what the legs have not turned, so the gun points where it looks.
-    // On skis with a gun the legs go the way the skis do and the torso alone carries it to the look.
-    const heading = speedNow > 0.5 ? Math.atan2(-vx, -vz) : body
-    const skiTurn = this.skiGun * (1 - this.air) * wrap(yaw + Math.max(-SKI_TWIST, Math.min(SKI_TWIST, wrap(heading - yaw))) - body)
-    const twist = this.aimTwist.step(wrap(yaw - body - skiTurn) * (1 - this.lie) * (1 - this.air) * (1 - this.golf) * (1 - this.under) * (this.rising || this.graveTime >= 0 ? 0 : 1), dt)
-    this.turn(this.spine, twist * TWIST_SPINE, AXIS_Y)
-    this.turn(this.chest, twist * (1 - TWIST_SPINE), AXIS_Y)
-    this.live(dt, speedNow, standing * (1 - moving))
-    this.react(dt)
-    this.lean(dt, vx, vz, body, ground * (1 - this.lie))
-    // A slide carries the body along its heading, rifle and all, rather than where the camera looks.
-    const turn = Math.atan2(Math.sin(heading - body), Math.cos(heading - body))
-    const facing = body + skiTurn + turn * Math.max(this.slide, this.ski)
-    this.place(facing)
-    if (near) {
-      this.swayHead(facing, ground * (1 - this.lie), dt)
-      // Stood on the ground under each foot: not in the air, lying, sliding, on skis, getting up or out of a grave.
-      const standingUp = this.rising || this.graveTime >= 0 ? 0 : 1
-      this.fitFeet(facing, ground * walking * (1 - this.lie) * (1 - this.slide) * standingUp, dt)
-      this.kickArm()
-      this.holdGrip()
-    }
-    this.easeUp()
+    dt = news[NEWS_DT]!
+    this.canopy.update(chute && !this.down && !this.limp, dt)
+    this.showNews(news)
+    this.layOn(gait, news, near, news[NEWS_BONES] === 1)
+    this.showArmsOnly(news[NEWS_ARMS_ONLY] === 1)
+    this.placeAt(news)
+    // The runtime layer was laid in the WASM: only the feet's lowering of the hips is left to put on the model.
+    if (near) this.object.position.y += news[NEWS_LOWERED]!
     if (this.onSkis) this.fitSkis()
     this.posedOffset.copy(this.object.position).sub(this.position)
     this.settle(!near)
+  }
+
+  /**
+   * Sits the character in a vehicle seat: its head on `head` (world), the body turned with the
+   * vehicle's `rotation`, and the chest twisted towards `yaw` and leaning with `pitch`, where it aims. As `update`, by its gait in the WASM.
+   */
+  seat(head: Vector3, rotation: Quaternion, yaw: number, pitch: number, dt: number, standing = false, door: DoorStep | null = null) {
+    const gait = this.people
+    this.position.copy(head)
+    this.seated = true
+    this.fadeFlash(dt)
+    const near = this.nearCamera()
+    const bones = !(this.far && !near && this.farDrawable)
+    const posed = gait.seat(this.key, head.x, head.y, head.z, rotation, yaw, pitch, standing, this.skipsFrame(), door, dt, bones, near)
+    const news = gait.news()
+    this.hear(news)
+    this.sync(news)
+    if (!this.shown || this.gibbed) return this.unlayer()
+    if (posed) {
+      this.showNews(news)
+      this.layOn(gait, news, near, news[NEWS_BONES] === 1)
+      this.showArmsOnly(false)
+    }
+    this.placeAt(news)
+    if (posed) this.settle(!this.layered)
+  }
+
+  /**
+   * Puts the pose the WASM just made for its own bones on them (`bones`): the clips mixed, the trunk
+   * squared, the turns laid on and, near the camera, the runtime layer (`client_core::figure::ik`), so
+   * it is the pose to draw. It keeps the scales and places among the ops, which `pull` lets go of. Else
+   * it was posed into the far crowd's skin, and its bones are behind it until something reads them.
+   */
+  private layOn(gait: People, news: Float64Array, near: boolean, bones: boolean) {
+    if (!bones) {
+      this.posedFar = true
+      this.stale = true
+      this.layered = false
+      return
+    }
+    const l = gait.boneLocals()
+    const joints = this.farBones
+    for (let b = 0; b < joints.length; b++) {
+      const bone = joints[b]!
+      const o = b * LOCAL
+      bone.position.set(l[o]!, l[o + 1]!, l[o + 2]!)
+      bone.quaternion.set(l[o + 3]!, l[o + 4]!, l[o + 5]!, l[o + 6]!)
+      bone.scale.set(l[o + 7]!, l[o + 8]!, l[o + 9]!)
+    }
+    this.stale = false
+    this.layered = near
+    const ops = gait.boneOps()
+    const count = news[NEWS_OPS]!
+    const shape = this.shape
+    shape.length = 0
+    for (let i = 0; i < count; i++) {
+      const o = i * OP
+      const code = ops[o]!
+      if (code === OP_SCALE || code === OP_PLACE) shape.push(code, ops[o + 1]!, ops[o + 2]!, ops[o + 3]!, ops[o + 4]!)
+    }
+  }
+
+  /** Lays the scales and places of its last pose on its own bones again (`shape`). */
+  private reshape() {
+    const shape = this.shape
+    for (let o = 0; o < shape.length; o += OP) {
+      const bone = this.farBones[shape[o + 1]!]
+      if (!bone) continue
+      if (shape[o] === OP_SCALE) bone.scale.set(shape[o + 2]!, shape[o + 3]!, shape[o + 4]!)
+      else bone.position.set(shape[o + 2]!, shape[o + 3]!, shape[o + 4]!)
+    }
+  }
+
+  /** Where the model stands and how it is turned, from where it is (`position`), as the news has it. */
+  private placeAt(news: Float64Array) {
+    const o = this.object
+    const p = this.position
+    o.position.set(p.x + news[NEWS_OFFSET]!, p.y + news[NEWS_OFFSET + 1]!, p.z + news[NEWS_OFFSET + 2]!)
+    o.quaternion.set(news[NEWS_ORIENTATION]!, news[NEWS_ORIENTATION + 1]!, news[NEWS_ORIENTATION + 2]!, news[NEWS_ORIENTATION + 3]!)
+    this.placed = true
+    o.visible = this.shown && !this.gibbed
+  }
+
+  /** The feet that came down and the gun's sounds, as the news has them, kept until they are taken. */
+  private hear(news: Float64Array) {
+    const steps = news[NEWS_STEPS]!
+    for (let i = 0; i < steps; i++) this.steps.push(news[NEWS_STEP + i]!)
+    const heard = news[NEWS_HANDLINGS]!
+    for (let i = 0; i < heard; i++) this.handlings.push(HANDLINGS[news[NEWS_HANDLING + i]!]!)
+  }
+
+  /** What of the news is kept for later: what the gun, the skis and getting up read between frames. */
+  private sync(news: Float64Array) {
+    this.raised = news[NEWS_RAISED]!
+    this.ready = news[NEWS_READY]!
+    const reload = news[NEWS_RELOAD]!
+    this.reloading = reload < 0 ? null : reload
+    this.herring = news[NEWS_HERRING]!
+    this.skiRise = news[NEWS_SKI_RISE]!
+    this.crouch = news[NEWS_CROUCH]!
+    this.phase = news[NEWS_PHASE]!
+    this.poleWeights[0] = news[NEWS_POLES]!
+    this.poleWeights[1] = news[NEWS_POLES + 1]!
+    this.poleWeights[2] = news[NEWS_POLES + 2]!
+  }
+
+  /** What is shown, as the news has it: the item in hand and its magazines, a club, a disc, the skis and poles, a pack and a parcel. */
+  private showNews(news: Float64Array) {
+    if (this.shownItem !== this.item) {
+      // Two items may share a mesh: all are hidden before the one in hand is shown.
+      for (const mesh of this.weapons.values()) mesh.visible = false
+      for (const mag of this.mags.values()) {
+        mag.inGun.visible = false
+        if (mag.loose) mag.loose.visible = false
+      }
+      this.shownItem = this.item
+    }
+    const shown = (i: number) => news[NEWS_SHOWN + i] === 1
+    const mesh = this.weapons.get(this.item)
+    if (mesh) mesh.visible = shown(0)
+    const mag = this.mags.get(this.item)
+    if (mag) {
+      mag.inGun.visible = shown(1)
+      if (mag.loose) mag.loose.visible = shown(2)
+    }
+    if (this.club) this.club.visible = shown(3)
+    if (this.disc) this.disc.visible = shown(4)
+    if (this.gear) {
+      for (const ski of this.gear.skis) ski.visible = shown(5)
+      for (const pole of this.gear.poles) pole.visible = shown(6)
+    }
+    if (this.backpack) {
+      this.backpack.visible = shown(7)
+      this.backpack.position.set(0, news[NEWS_PACK_Y]!, -PACK_BACK)
+    }
+    if (this.bag) {
+      this.bag.visible = shown(8)
+      this.bag.position.set(0, news[NEWS_PACK_Y]!, news[NEWS_PARCEL_Z]!)
+    }
+  }
+
+  /** Tells its gait in the WASM `what`, and keeps what of the news it keeps. What it gives back. */
+  private tell(what: Tell, a = 0, b = 0, c = 0, d = 0): number {
+    const gait = this.people
+    const given = gait.tell(this.key, what, a, b, c, d)
+    this.sync(gait.news())
+    return given
   }
 
   /**
@@ -1463,9 +921,16 @@ export class Character implements FarFigure {
    * drawn there, with the pose as it is now; else as its own clone.
    */
   private settle(far: boolean) {
+    const posedFar = this.posedFar
+    this.posedFar = false
     const crowd = this.crowd.far
     if (!crowd || !far || !this.farDrawable || (!this.far && crowd.full)) return this.drawNear()
-    crowd.pose(this.farBones, this.farSkin)
+    // Posed into its skin in the WASM, it is drawn so; else its bones are posed, and the WASM is given their skin.
+    if (!posedFar) {
+      this.materialize()
+      crowd.pose(this.farBones, this.farSkin)
+      this.people.setSkinning(this.key, this.farSkin)
+    }
     this.farShown.length = 0
     this.farMeshes.forEach((mesh, i) => {
       if (this.isShown(mesh)) this.farShown.push(i)
@@ -1479,6 +944,7 @@ export class Character implements FarFigure {
   /** Puts its own clone back in the scene, if it was drawn with the far crowd. */
   private drawNear() {
     if (!this.far) return
+    this.materialize()
     this.far = false
     this.crowd.far?.leave(this)
     this.crowd.root.add(this.object)
@@ -1498,7 +964,26 @@ export class Character implements FarFigure {
     if (!o.visible) return
     const p = o.position, q = o.quaternion, s = o.scale
     mat4.compose(this.farModel, p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z)
-    crowd.add(this.farModel, this.farSkin, this.farShown, this.farColours)
+    crowd.addPosed(this.key, this.farModel, this.farShown, this.farColours)
+  }
+
+  /**
+   * Puts the pose last posed for it in the WASM's far crowd on its own bones, for whatever reads them now: where
+   * the gun's muzzle is, a wound, a stump, a ragdoll made from it, an ape's pull, or its clone drawn
+   * near again. Nothing if its bones are already its pose.
+   */
+  private materialize() {
+    if (!this.stale) return
+    this.stale = false
+    const poses = this.people
+    const l = (this.locals ??= poses.localsBuffer())
+    if (!poses.locals(this.key, l)) return
+    this.farBones.forEach((bone, b) => {
+      const o = b * 10
+      bone.position.set(l[o]!, l[o + 1]!, l[o + 2]!)
+      bone.quaternion.set(l[o + 3]!, l[o + 4]!, l[o + 5]!, l[o + 6]!)
+      bone.scale.set(l[o + 7]!, l[o + 8]!, l[o + 9]!)
+    })
   }
 
   /** Whether it is near enough the camera for the runtime layer (`LAYER_RANGE`). */
@@ -1507,228 +992,19 @@ export class Character implements FarFigure {
     return Math.hypot(this.position.x - focus.x, this.position.y - focus.y, this.position.z - focus.z) / focus.zoom < LAYER_RANGE
   }
 
-  /** Eases a jump in the clips' pose out (`Inertia`), near the camera; further off it forgets the pose. */
-  private smooth(near: boolean, dt: number) {
-    if (near && !this.layered) this.inertia.forget()
-    this.layered = near
-    if (near) this.inertia.apply(dt)
-  }
-
-  /** Clip `name` has faded out with nothing asking for it: it is no longer one of the clips that count (`playing`). */
-  private fade(name: string) {
-    this.playing.delete(name)
-    this.weights.set(name, 0)
-    this.targets.set(name, 0)
-    const action = this.actions.get(name)
-    if (!action) return
-    action.enabled = false
-    action.weight = 0
-  }
-
-  /**
-   * The overlays hold the upper body from the pelvis up, posed in the build over the hips at rest. The
-   * legs' clips turn the hips their own way (a crouch leans them forward 17 degrees, a walk sways them,
-   * the rifle's idle stands bladed), which would carry the gun off where it aims; so as far as an
-   * overlay is in, the pelvis is turned to stand over the hips' rest again, whatever the hips do.
-   */
-  private squareTrunk() {
-    const { hips, pelvis } = this
-    if (!hips || !pelvis || this.overlaid <= 0) return
-    const square = SCRATCH.turn.copy(hips.quaternion).invert().multiply(this.restTrunk)
-    pelvis.quaternion.slerp(square, this.overlaid)
-  }
-
-  /** Lets go of everything the runtime layer holds: something else has the bones, or it is not drawn. */
+  /** Lets go of everything the runtime layer holds in the WASM: something else has the bones, or it is not drawn. */
   private unlayer() {
-    this.inertia.forget()
-    this.feet.reset()
-    this.sway.reset()
+    this.people.unlayer(this.key)
     this.layered = false
   }
 
-  /** The head and neck nod and roll with the hips' starts, stops and bob (`Sway`), by `on`. */
-  private swayHead(facing: number, on: number, dt: number) {
-    const hips = this.hips
-    if (!hips) return
-    this.sway.step(hips.getWorldPosition(SCRATCH.at), facing, on, dt)
-    this.turn(this.neck, this.sway.nod * 0.4, AXIS_X)
-    this.turn(this.head, this.sway.nod * 0.6, AXIS_X)
-    this.turn(this.neck, this.sway.roll * 0.4, AXIS_Z)
-    this.turn(this.head, this.sway.roll * 0.6, AXIS_Z)
-  }
-
-  /** Stands the feet on the terrain under them (`Feet`), `wanted` of the way, facing `facing`. */
-  private fitFeet(facing: number, wanted: number, dt: number) {
-    const ground = this.crowd.groundAt
-    if (!ground || this.lostLimbs & (LIMB_LEG_L | LIMB_LEG_R)) {
-      this.feet.reset()
-      return
-    }
-    // The game's yaw 0 faces -Z.
-    this.feet.fit(this.object, ground, wanted, SCRATCH.forward.set(-Math.sin(facing), 0, -Math.cos(facing)), dt)
-  }
-
-  /**
-   * Lays the left hand on what the right holds (`Grip`), as much as the clips holding it in both hands
-   * count and, for a gun, as far as it is up.
-   */
-  private holdGrip() {
-    const grip = this.gripBones.get(this.stance)
-    if (!grip || this.lostLimbs & (LIMB_ARM_L | LIMB_ARM_R) || !this.object.visible) return
-    let weight = 0
-    for (const name of this.gripClips.get(this.stance)!) weight += this.weights.get(name) ?? 0
-    // A gun not aimed is carried in the right hand alone (the build's `ONE_HANDED`): the left comes onto
-    // it as the gun comes up, there by the time it is held ready in first person.
-    const up = AIM_CLIP[this.stance] ? Math.min(1, this.raised / FIRST_PERSON_READY) : 1
-    // Through a reload the left hand leaves the gun, as the overlay has it.
-    this.grip.hold(grip, Math.min(1, weight) * up * (1 - this.reloadShown))
-  }
-
-  /**
-   * Weighs the overlays (GUN-HANDLING.md): the stance's aim as far as the item is up at the eye, and
-   * the gun's reload by its progress, faded in and out at its ends; `able` of the way, as what the
-   * body is doing allows.
-   */
-  private overlay(able: number, dt: number) {
-    this.runReload(dt)
-    const aimClip = AIM_CLIP[this.stance]
-    const canRaise = fillsHands(this.item) && aimClip !== null && this.actions.has(aimClip) && able > 0.5
-    const upWanted = this.aimHeld && canRaise
-    // Seen from its own eyes on foot, a gun is held low and ready rather than at the hip, out of the view.
-    this.ready = this.armsOnly && canRaise && this.sights() ? FIRST_PERSON_READY : 0
-    this.raised = chase(this.raised, upWanted ? 1 : this.ready, upWanted || this.raised < this.ready ? RAISE_RATE : LOWER_RATE, dt)
-    const reloadClip = this.reloading !== null ? RELOAD_CLIP[this.item] : undefined
-    const progress = this.reloading ?? 0
-    const reloadAction = reloadClip ? this.actions.get(reloadClip) : undefined
-    this.reloadShown = reloadAction ? able * smoothstep(0, RELOAD_FADE, progress) * (1 - smoothstep(1 - RELOAD_FADE, 1, progress)) : 0
-    for (const name of OVERLAYS) {
-      const action = this.actions.get(name)
-      if (!action) continue
-      let weight = 0
-      if (action === reloadAction) {
-        weight = this.reloadShown
-        action.time = Math.min(progress, 1) * (action.clip.duration - 1e-4)
-      } else if (name === aimClip) {
-        weight = this.raised * able * (1 - this.reloadShown)
-        action.time = this.clock % action.clip.duration
-      }
-      action.weight = weight
-      action.enabled = weight > 0.0005
-    }
-    this.overlaid = Math.min(1, this.raised * able * (1 - this.reloadShown) + this.reloadShown)
-    this.showMags()
-  }
-
-  /** The magazine in the gun or in the left hand, as far as a reload has got. */
-  private showMags() {
-    const mag = this.mags.get(this.item)
-    if (!mag) return
-    const weapon = this.weapons.get(this.item)
-    const shown = !!weapon?.visible
-    const t = RELOAD_CLIP[this.item] === 'reload' && this.reloadShown > 0 ? this.reloading : null
-    const out = t !== null && t >= MAG_OUT && t < MAG_IN
-    mag.inGun.visible = shown && !out
-    if (mag.loose) mag.loose.visible = shown && t !== null && ((t >= MAG_OUT && t < MAG_DROP) || (t >= MAG_NEW && t < MAG_IN))
-  }
-
-  /** Steps the kick's spring (`KICK_HZ`, `KICK_DAMPING`) in steps short enough to stay stable. */
-  private stepKick(dt: number) {
-    const w = 2 * Math.PI * KICK_HZ
-    let left = Math.min(dt, 0.25)
-    while (left > 1e-6 && (Math.abs(this.kick) > 1e-4 || Math.abs(this.kickSpeed) > 1e-3)) {
-      const h = Math.min(left, 1 / 240)
-      this.kickSpeed += (-w * w * this.kick - 2 * KICK_DAMPING * w * this.kickSpeed) * h
-      this.kick += this.kickSpeed * h
-      left -= h
-    }
-    if (Math.abs(this.kick) <= 1e-4 && Math.abs(this.kickSpeed) <= 1e-3) this.kick = this.kickSpeed = 0
-  }
-
-  /** How much of the last shot's kick shows: braced at the eye, less. */
-  private get kickScale() {
-    return this.kick * (1 - (1 - BRACED) * this.raised)
-  }
-
-  /** The kick on the right arm: the gun driven back and its muzzle up (`ArmKick`), near the camera. */
-  private kickArm() {
-    const muzzle = this.muzzleBones.get(this.item)
-    if (!muzzle || this.kick === 0 || this.lostLimbs & LIMB_ARM_R || !this.object.visible) return
-    const k = this.kickScale
-    this.armKick.apply(muzzle, this.kicked.back * k, this.kicked.flip * k)
-  }
-
-  /**
-   * The swimming clips' share of `wet`: treading water or hanging under it when still, stroking when it
-   * moves, at the surface or under it; and the strokes' pace and the diver's tip, from how it moves.
-   */
-  private swimTargets(targets: Map<string, number>, wet: number, speed: number, vy: number, dt: number) {
-    const through = Math.hypot(speed, vy * this.under)
-    const stroke = smoothstep(SWIM_STILL, SWIM_FULL, through)
-    const surface = wet * (1 - this.under)
-    const deep = wet * this.under
-    const set = (name: string, weight: number) => {
-      if (this.actions.has(name)) targets.set(name, weight)
-    }
-    set('swim_tread', surface * (1 - stroke))
-    set('swim_fwd', surface * stroke)
-    set('dive_idle', deep * (1 - stroke))
-    set('dive_fwd', deep * stroke)
-    this.swimPhase = (this.swimPhase + (dt * Math.max(through, SWIM_PACE)) / SWIM_STROKE) % 1
-    // Going down the head leads, going up it follows: the body lies along the way it swims.
-    const tilt = speed + Math.abs(vy) > SWIM_STILL ? Math.max(-DIVE_TILT_MAX, Math.min(DIVE_TILT_MAX, -Math.atan2(vy, Math.max(speed, 0.4)))) : 0
-    this.diveTilt = chase(this.diveTilt, tilt * deep * stroke, DIVE_TILT_RATE, dt)
-  }
-
+  /** Whether its pose waits for a later frame, far from the camera (`animationFocus`): every second or fourth frame is posed, staggered by its id. */
   private skipsFrame() {
     const focus = animationFocus
     const distance = Math.hypot(this.position.x - focus.x, this.position.y - focus.y, this.position.z - focus.z) / focus.zoom
     if (distance < focus.radius) return false
     const every = distance < focus.radius * 2 ? 2 : 4
     return (focus.frame + this.stagger) % every !== 0
-  }
-
-  /** How the ground rises and how fast it is slowing, from how it moved: enough to choose a gait, and it needs nothing sent. */
-  private senseSlope(grounded: boolean, speed: number, dt: number) {
-    const last = this.skiLast
-    if (this.onSkis && last && dt > 0) {
-      const rise = grounded && speed > 0.5 ? Math.max(-1, Math.min(1, (this.position.y - last.y) / (speed * dt))) : this.skiRise * 0.9
-      this.skiRise = chase(this.skiRise, rise, SKI_SENSE_RATE, dt)
-      this.skiBraking = chase(this.skiBraking, (last.speed - speed) / dt, SKI_SENSE_RATE, dt)
-    }
-    this.skiLast = this.onSkis ? { y: this.position.y, speed } : null
-  }
-
-  /** The skiing clips' share of `ground` and `aloft`: the gait is told from the speed, the slope and the crouch. */
-  private skiTargets(targets: Map<string, number>, ground: number, aloft: number, speed: number) {
-    const tuck = this.crouch
-    // The legs do the same either way; what the arms hold is the share of each set of clips.
-    const gun = this.skiGun / (this.ski + this.skiGun)
-    const both = (poles: string, armed: string, weight: number) => {
-      targets.set(poles, weight * (1 - gun))
-      targets.set(this.clip(armed), weight * gun)
-    }
-    const plow = (1 - tuck) * smoothstep(SKI_PLOW_FROM, SKI_PLOW_FULL, this.skiBraking) * smoothstep(1, 3, speed)
-    const rest = ground * (1 - tuck) * (1 - plow)
-    const coasting = 1 - smoothstep(-0.08, -0.03, this.skiRise) * smoothstep(0.1, 0.8, speed)
-    const pushing = rest * (1 - coasting)
-    const climbing = smoothstep(HERRING_RISE - 0.05, HERRING_RISE, this.skiRise) * (1 - smoothstep(3, 5, speed))
-    this.herring = chase(this.herring, climbing * ground, BLEND_RATE, this.frameDt)
-    const poles = (1 - climbing) * smoothstep(SKI_POLE_FROM - 1, SKI_POLE_FROM + 1, speed)
-    both('ski_plow', 'armed_plow', ground * (1 - tuck) * plow)
-    both('ski_glide', 'armed_glide', rest * coasting)
-    both('ski_climb', 'armed_climb', pushing * climbing)
-    // Past the speed where poling gives anything, a skier stops throwing themselves at it.
-    this.poling = chase(this.poling, this.skiHard && speed < SKI_BOOST_TOP && climbing < 0.5 ? 1 : 0, BLEND_RATE, this.frameDt)
-    const stride = pushing * (1 - climbing) * (1 - poles)
-    const double = pushing * poles
-    targets.set('ski_pole', double * (1 - this.poling) * (1 - gun))
-    targets.set('ski_pole_hard', double * this.poling * (1 - gun))
-    targets.set('ski_stride', stride * (1 - this.poling) * (1 - gun))
-    targets.set('ski_stride_hard', stride * this.poling * (1 - gun))
-    targets.set(this.clip('armed_skate'), pushing * (1 - climbing) * gun)
-    // A tuck holds through the air.
-    both('ski_tuck', 'armed_tuck', ground * tuck + aloft * tuck)
-    both('ski_air', 'armed_air', aloft * (1 - tuck))
   }
 
   /** Lays each ski along the ground under its foot, whatever the foot is doing: only the heel lifts off. */
@@ -1750,10 +1026,7 @@ export class Character implements FarFigure {
     })
     // The snow holds a pole's tip through the push, so the hand coming down over it is what tips it back.
     // From there it swings on back and off the snow. The stride's and the climb's arms take turns.
-    const weight = (name: string) => this.weights.get(name) ?? 0
-    const double = weight('ski_pole') + weight('ski_pole_hard')
-    const stride = weight('ski_stride') + weight('ski_stride_hard')
-    const climb = weight('ski_climb')
+    const [double, stride, climb] = this.poleWeights
     const up = SCRATCH.axis.set(0, 1, 0).applyQuaternion(level)
     const [skiL, skiR] = gear.skis
     const snow = Math.min(skiL.getWorldPosition(SCRATCH.at).dot(up), skiR.getWorldPosition(SCRATCH.foot).dot(up)) - SOLE_DROP
@@ -1770,247 +1043,24 @@ export class Character implements FarFigure {
     })
   }
 
-  /** Just up from a ragdoll, eases each bone it drove out of where the ragdoll left it into the clip. */
-  private easeUp() {
-    if (this.rising) easeUp(this.object, this.bones, this.rising.from, this.rising.time)
-  }
-
-  /**
-   * The small things that keep it from standing like a statue: breathing hard after a run, and, once it
-   * has stood still a while, glancing about and shifting its weight. `idle` is how much it stands idle.
-   */
-  private live(dt: number, speed: number, idle: number) {
-    // Out of breath after a run, and getting it back slowly.
-    this.exertion = Math.min(1, Math.max(0, this.exertion + (speed > WALK_SPEED + 0.5 ? EXERT_UP : -EXERT_DOWN) * dt))
-    this.breath = (this.breath + dt * Math.PI * 2 * (0.3 + 0.6 * this.exertion)) % (Math.PI * 2)
-    const heave = Math.sin(this.breath) * BREATH_DEEP * this.exertion * (1 - this.air)
-    this.turn(this.chest, -heave, AXIS_X)
-    this.turn(this.neck, heave * 0.6, AXIS_X)
-
-    this.stillFor = idle > 0.5 ? this.stillFor + dt : 0
-    const settled = this.stillFor > SETTLE_TIME && !this.down
-    const pick = ([a, b]: readonly [number, number]) => a + (b - a) * this.random()
-    const glance = this.glance
-    glance.left -= dt
-    if (!settled) {
-      glance.on = false
-      glance.left = 0
-      glance.toYaw = glance.toPitch = 0
-    } else if (glance.left <= 0) {
-      // Look somewhere for a moment, then back ahead for a while.
-      glance.on = !glance.on
-      glance.left = pick(glance.on ? GLANCE_HOLD : GLANCE_GAP)
-      glance.toYaw = glance.on ? (this.random() * 2 - 1) * GLANCE_YAW : 0
-      glance.toPitch = glance.on ? (this.random() * 2 - 1) * GLANCE_PITCH : 0
-    }
-    glance.yaw = chase(glance.yaw, glance.toYaw, 5, dt)
-    glance.pitch = chase(glance.pitch, glance.toPitch, 5, dt)
-    this.turn(this.neck, glance.yaw * 0.5, AXIS_Y)
-    this.turn(this.head, glance.yaw * 0.5, AXIS_Y)
-    this.turn(this.head, glance.pitch, AXIS_X)
-
-    const shift = this.shift
-    shift.left -= dt
-    if (!settled) shift.to = 0
-    else if (shift.left <= 0) {
-      shift.left = pick(SHIFT_GAP)
-      shift.to = shift.to > 0 ? -SHIFT_ROLL : SHIFT_ROLL
-    }
-    shift.roll = chase(shift.roll, shift.to * idle, 1.5, dt)
-    // The hips roll onto one leg and the waist leans back over it, so the head stays level.
-    this.turn(this.hips, shift.roll, AXIS_Z)
-    this.turn(this.spine, -shift.roll * 1.4, AXIS_Z)
-  }
-
-  /** Leans the whole body into a turn and a change of speed, by `on` (on the ground, upright). */
-  private lean(dt: number, vx: number, vz: number, yaw: number, on: number) {
-    let roll = 0
-    let pitch = 0
-    if (this.lastVelocity && dt > 0) {
-      const yawRate = wrap(yaw - this.lastYaw) / dt
-      // Turning left (yaw growing) leans to its left, the model's +X: a negative roll about its +Z.
-      roll = -yawRate * Math.hypot(vx, vz) * TURN_LEAN
-      const ax = (vx - this.lastVelocity[0]) / dt
-      const az = (vz - this.lastVelocity[1]) / dt
-      pitch = -(ax * Math.sin(yaw) + az * Math.cos(yaw)) * SPEED_LEAN
-    }
-    this.lastVelocity = [vx, vz]
-    this.lastYaw = yaw
-    const clamp = (v: number) => Math.max(-LEAN_MAX, Math.min(LEAN_MAX, v)) * on
-    this.leanRoll = chase(this.leanRoll, clamp(roll), LEAN_RATE, dt)
-    this.leanPitch = chase(this.leanPitch, clamp(pitch), LEAN_RATE, dt)
-  }
-
   /**
    * Its last hit, as `struck` replicates it: a new one makes it flinch, and is told back. The first
    * word is not news: it may have been hit before it came into view.
    */
   setStruck(struck: { count: number; part: number; amount: number; yaw: number } | undefined): boolean {
-    if (!struck) {
-      // A new life starts counting again.
-      if (this.struckCount !== null) this.struckCount = 0
-      return false
-    }
-    const fresh = this.struckCount !== null && struck.count !== this.struckCount
-    this.struckCount = struck.count
-    if (fresh) this.flinch(struck.part, struck.yaw, struck.amount)
+    // Told only of a change: the same word again is never news.
+    if (struck ? struck.count === this.struckCount : this.struckCount === null || this.struckCount === 0) return false
+    const fresh = this.tell(Tell.Struck, struck?.count ?? NaN, struck?.part ?? 0, struck?.amount ?? 0, struck?.yaw ?? 0) === 1
+    this.struckCount = struck ? struck.count : 0
     return fresh
   }
 
   /**
-   * Kicks the springs for a hit on `part` (`PART_*`, a limb by its `LIMB_*` bit) that came from bearing
+   * Rocks it for a hit on `part` (`PART_*`, a limb by its `LIMB_*` bit) that came from bearing
    * `from` in the world and took `amount`.
    */
   flinch(part: number, from: number, amount: number) {
-    if (this.down || this.gibbed) return
-    const kick = Math.min(KICK_MAX, KICK_MIN + amount * KICK_PER_POINT)
-    // Where it came from, relative to the way the body faces: 0 ahead, + to its left.
-    const rel = wrap(from - (this.bodyYaw ?? 0))
-    const ahead = Math.cos(rel)
-    const side = Math.sin(rel)
-    const s = this.springs
-    // Every hit rocks the body away from the blow a little.
-    s.tiltX.v -= ahead * kick * 0.12
-    s.tiltZ.v += side * kick * 0.12
-    if (part === PART_HEAD) {
-      s.headX.v -= ahead * kick
-      s.headY.v -= side * kick * 0.8
-      s.chestX.v -= ahead * kick * 0.3
-    } else if (part === LIMB_ARM_L || part === LIMB_ARM_R) {
-      // The struck shoulder is knocked back, twisting the chest that way.
-      const left = part === LIMB_ARM_L
-      ;(left ? s.armL : s.armR).v += kick
-      s.chestY.v += (left ? -1 : 1) * kick * 0.4
-    } else if (part === LIMB_LEG_L || part === LIMB_LEG_R) {
-      // The knee buckles and the body drops onto it.
-      ;(part === LIMB_LEG_L ? s.legL : s.legR).v += kick
-      this.crouch = Math.max(this.crouch, Math.min(0.6, amount / 60))
-      s.chestX.v += kick * 0.3
-    } else {
-      s.chestX.v -= ahead * kick * 0.7
-      s.chestY.v -= side * kick * 0.4
-      s.chestZ.v += side * kick * 0.4
-    }
-  }
-
-  /** Steps the hit springs and bends the bones by them. */
-  private react(dt: number) {
-    for (const spring of Object.values(this.springs)) spring.step(dt)
-    const s = this.springs
-    this.turn(this.chest, s.chestX.x, AXIS_X)
-    this.turn(this.chest, s.chestY.x, AXIS_Y)
-    this.turn(this.chest, s.chestZ.x, AXIS_Z)
-    this.turn(this.neck, s.headX.x * 0.4, AXIS_X)
-    this.turn(this.head, s.headX.x * 0.6, AXIS_X)
-    this.turn(this.head, s.headY.x, AXIS_Y)
-    const [upperL, upperR, thighL, thighR] = this.limbBones
-    const [, , shinL, shinR] = this.lowerLimbs
-    this.turn(upperL ?? null, s.armL.x, AXIS_X)
-    this.turn(upperR ?? null, s.armR.x, AXIS_X)
-    // A buckled knee: the shin folds back and the thigh comes forward.
-    this.turn(thighL ?? null, -s.legL.x * 0.5, AXIS_X)
-    this.turn(shinL ?? null, s.legL.x, AXIS_X)
-    this.turn(thighR ?? null, -s.legR.x * 0.5, AXIS_X)
-    this.turn(shinR ?? null, s.legR.x, AXIS_X)
-  }
-
-  /**
-   * Sits the character in a vehicle seat: its head on `head` (world), the body turned with the
-   * vehicle's `rotation`, and the chest twisted towards `yaw` and leaning with `pitch`, where it aims.
-   */
-  seat(head: Vector3, rotation: Quaternion, yaw: number, pitch: number, dt: number, standing = false, door: DoorStep | null = null) {
-    this.position.copy(head)
-    const sat = this.seated
-    this.seated = true
-    this.pitch = pitch
-    this.fadeFlash(dt)
-    if (!this.shown || this.gibbed) return this.unlayer()
-
-    // Getting in or out by a door: how far through it, eased between the snapshots that say, and
-    // taken as it is when it starts (getting in starts outside, at 1).
-    const stepping = door !== null && door.step > 0
-    // Far off and sitting still in the seat, the pose waits for a later frame as it does on foot
-    // (`skipsFrame`); the body still goes where the vehicle takes it.
-    const posed = !(sat && this.placed && !stepping && this.skipsFrame())
-    if (posed) {
-      dt += this.unposed
-      this.unposed = 0
-    } else this.unposed += dt
-    if (posed) this.sit(rotation, yaw, dt, standing, stepping ? door : null)
-    const forward = SCRATCH.forward.set(0, 0, -1).applyQuaternion(rotation)
-
-    // The model faces +Z; the vehicle's nose is its -Z.
-    this.object.quaternion.copy(rotation).multiply(SCRATCH.turn.setFromAxisAngle(AXIS_Y, Math.PI))
-    const up = SCRATCH.axis.set(0, 1, 0).applyQuaternion(rotation)
-    this.object.position.copy(head).addScaledVector(up, -(standing && !stepping ? STAND_HEAD : SIT_HEAD)).addScaledVector(forward, SIT_HEAD_BACK)
-    if (stepping) {
-      // The clip rises from the seat itself; the body is moved out to the door's spot level with the
-      // seat, mostly while it ducks under the roof in the middle of the climb.
-      const out = SCRATCH.out.copy(door.spot).sub(this.object.position)
-      out.addScaledVector(up, -out.dot(up))
-      const t = Math.min(1, Math.max(0, (this.stepShown - STEP_ACROSS[0]) / (STEP_ACROSS[1] - STEP_ACROSS[0])))
-      this.object.position.addScaledVector(out, t * t * (3 - 2 * t))
-    }
-    this.placed = true
-    this.object.visible = this.shown && !this.gibbed
-    if (posed && this.layered) this.holdGrip()
-    if (posed) this.settle(!this.layered)
-  }
-
-  /**
-   * The seated pose itself: the clips blended to sitting, or to the climb in or out by `door`, and the
-   * body turned after the aim. `rotation` is the vehicle's.
-   */
-  private sit(rotation: Quaternion, yaw: number, dt: number, standing: boolean, door: DoorStep | null) {
-    const stepping = door !== null
-    this.stepShown = !stepping ? 0 : this.stepShown === 0 ? door.step : chase(this.stepShown, door.step, 1.5 / STEP_OUT_S, dt)
-    // Every other clip gives way to sitting, or standing still for a seat stood in, in the stance of the item in hand.
-    // Climbing in or out, the climb is all there is: it starts as sitting does and ends as standing does.
-    const pose = stepping ? (door.side < 0 ? 'car_out' : 'car_out_r') : standing ? 'idle' : 'sit'
-    const sit = this.clip(pose)
-    let sum = 0
-    this.playing.add(sit)
-    for (const name of this.playing) {
-      const next = stepping ? (name === sit ? 1 : 0) : chase(this.weights.get(name) ?? 0, name === sit ? 1 : 0, BLEND_RATE, dt)
-      this.weights.set(name, next)
-      sum += next
-    }
-    if (sum > 0) for (const name of this.playing) this.weights.set(name, this.weights.get(name)! / sum)
-    const clip = this.actions.get(sit)
-    if (clip && !stepping) this.idleTime = (this.idleTime + dt) % clip.clip.duration
-    for (const name of this.playing) {
-      const w = this.weights.get(name)!
-      if (w < FADED && name !== sit) {
-        this.fade(name)
-        continue
-      }
-      const action = this.actions.get(name)
-      if (!action) continue
-      action.enabled = w > 0.0005 || name === sit
-      action.weight = w
-      if (stepping && name === sit) action.time = this.stepShown * (action.clip.duration - 1e-4)
-      else if (name.endsWith(pose)) action.time = this.idleTime
-    }
-    this.overlay(0, dt)
-    this.animator.update(dt)
-    const near = this.nearCamera()
-    this.smooth(near, dt)
-    this.feet.reset()
-    this.head?.scale.setScalar(this.headless ? 0.001 : 1)
-    // From the neck down, so what was the head folds onto the top of the chest rather than up into the view.
-    this.neck?.scale.setScalar(this.eyesInside ? 0.001 : 1)
-    this.showArmsOnly(false)
-    this.hideLimbs()
-    this.stepKick(dt)
-    this.aim(dt)
-
-    // The legs stay with the seat; the waist and chest turn towards the aim, as far as a body turns.
-    const forward = SCRATCH.forward.set(0, 0, -1).applyQuaternion(rotation)
-    const facing = Math.atan2(-forward.x, -forward.z)
-    // Climbing out, the body turns as the climb has it, not after the aim.
-    const twist = stepping ? 0 : Math.max(-SIT_TWIST, Math.min(SIT_TWIST, Math.atan2(Math.sin(yaw - facing), Math.cos(yaw - facing))))
-    this.turn(this.spine, twist * SIT_SPINE, AXIS_Y)
-    this.turn(this.chest, twist * (1 - SIT_SPINE), AXIS_Y)
+    this.tell(Tell.Flinch, part, from, amount)
   }
 
   /** Fades a hit's whitening. */
@@ -2025,47 +1075,20 @@ export class Character implements FarFigure {
     }
   }
 
-  private place(yaw: number) {
-    // Lying down, the centre is already lower; the pivot goes back up to the ground the feet stand on,
-    // and back along the body, so it lies over the centre rather than ahead of it.
-    const back = LIE_BACK * this.lie
-    this.object.position.set(this.position.x + Math.sin(yaw) * back, this.position.y - FOOT_OFFSET + (STAND_CENTRE - PRONE_CENTRE) * this.lie, this.position.z + Math.cos(yaw) * back)
-    // The model faces +Z; the game's yaw 0 faces -Z.
-    // Set all three: a ragdoll leaves its pitch and roll in the Euler angles, and `rotation.y` alone
-    // would keep them, leaving a respawned player tilted.
-    this.object.rotation.set(0, yaw + Math.PI, 0, 'YXZ')
-    // Leaning into a turn or a change of speed, and rocked by a hit, about the feet: the model's +Z is
-    // ahead, so a turn about its +X tips it forward and one about its +Z to its right.
-    // On skis the body goes with the slope. Rising ground tips the model's nose (+Z ahead) up: a negative turn about +X.
-    const tipX = this.leanPitch + this.springs.tiltX.x * 0.5 - this.ski * (1 - this.herring) * Math.atan(this.skiRise)
-    const tipZ = this.leanRoll + this.springs.tiltZ.x * 0.5
-    if (tipX !== 0 || tipZ !== 0) {
-      this.object.quaternion.multiply(SCRATCH.turn.setFromAxisAngle(AXIS_X, tipX)).multiply(SCRATCH.q.setFromAxisAngle(AXIS_Z, tipZ))
-    }
-    if (this.diveTilt !== 0) {
-      // A diver tips about the middle of the body, where the diving clips hold it, not about the feet.
-      const middle = SCRATCH.axis.set(0, FOOT_OFFSET, 0).applyQuaternion(this.object.quaternion)
-      this.object.position.add(middle)
-      this.object.quaternion.multiply(SCRATCH.turn.setFromAxisAngle(AXIS_X, this.diveTilt))
-      this.object.position.sub(middle.set(0, FOOT_OFFSET, 0).applyQuaternion(this.object.quaternion))
-    }
-    this.placed = true
-    this.object.visible = this.shown && !this.gibbed
+  /**
+   * Killed in `style` (`DEATH_*`), the blow going towards `yaw` (0 faces -Z) at `power` m/s: its ragdoll
+   * is thrown by it as `looks::ragdolls` says, when it is made or at once if it already is.
+   */
+  killed(style: number, yaw: number, power: number) {
+    this.people.kill(this.key, style, yaw, power)
   }
 
   /**
-   * The killing blow throws the body at `velocity` (m/s), and its head `head` faster still: its ragdoll
-   * takes the throw when it is made, or at once if it already is (`takeThrow`).
+   * Seen this frame as far as ragdolls go (`People.fallen`): knocked `down` or `dead`, where the server
+   * has it, how it moves as that starts (`Motion`'s knock and vy, m/s) and the limbs it has lost.
    */
-  throwBody(velocity: [number, number, number], head: [number, number, number] = [0, 0, 0]) {
-    this.thrown = { velocity, head }
-  }
-
-  /** The killing blow's throw, if one is waiting for its ragdoll; it is taken only once. */
-  takeThrow(): { velocity: [number, number, number]; head: [number, number, number] } | null {
-    const thrown = this.thrown
-    this.thrown = null
-    return thrown
+  fallen(down: boolean, dead: boolean, at: readonly number[], velocity: readonly number[], lost: number) {
+    this.people.fallen(this.key, down, dead, at[0]!, at[1]!, at[2]!, velocity[0]!, velocity[1]!, velocity[2]!, lost)
   }
 
   /**
@@ -2075,10 +1098,10 @@ export class Character implements FarFigure {
    */
   setLimbs(wire: number): number {
     const lost = wire & LIMB_ALL
-    const gained = this.limbsKnown && !this.gibbed ? lost & ~this.lostLimbs : 0
+    if (this.limbsKnown && lost === this.lostLimbs) return 0
     this.lostLimbs = lost
     this.limbsKnown = true
-    return gained
+    return this.tell(Tell.Limbs, wire)
   }
 
   /** The limbs it has lost (`LIMB_*`). */
@@ -2091,6 +1114,7 @@ export class Character implements FarFigure {
    * gives where that spot is from then on, as the body moves, bends and falls, into `out`.
    */
   pin(point: Vector3): (out?: Vector3) => Vector3 {
+    this.materialize()
     this.object.updateWorldMatrix(true, true)
     let nearest: Node | null = null
     let best = Infinity
@@ -2113,6 +1137,7 @@ export class Character implements FarFigure {
     const bone = nearest
     const local = bone.worldToLocal(point.clone())
     return (out = new Vector3()) => {
+      this.materialize()
       this.object.updateWorldMatrix(true, true)
       return bone.localToWorld(out.copy(local))
     }
@@ -2120,89 +1145,45 @@ export class Character implements FarFigure {
 
   /** Whether a ragdoll is driving it. */
   get ragdolled() {
-    return this.ragdoll !== null
+    return this.people.held(this.key) === DOLL_MOVING
   }
 
-  /**
-   * What a ragdoll of it as it stands now is made of (`ClientSim.spawnRagdoll`): each part's segment,
-   * six numbers from one joint to the next, and its right in the world, the way elbows and knees bend.
-   */
-  ragdollSegments(): { segments: Float32Array; side: [number, number, number] } {
-    return ragdollSegments(this.object, this.bones, HEAD_LENGTH, this.position)
-  }
-
-  /**
-   * Hands it over to a ragdoll whose parts are at `pose` (`ClientSim.ragdollPose`), made from
-   * `ragdollSegments` a moment ago: from now on `driveRagdoll` poses it, until `endRagdoll`.
-   */
-  startRagdoll(pose: ArrayLike<number>) {
-    this.drawNear()
-    this.ragdoll = carry(this.object, this.bones, pose)
-    this.rising = null
-    this.still = false
-  }
-
-  /** Whether it lies dead as its ragdoll left it (`freezeRagdoll`). */
+  /** Whether it lies dead as its ragdoll left it, still: the bones keep that pose, costing nothing, until it respawns. */
   get frozen() {
-    return this.still
+    return this.people.held(this.key) === DOLL_LYING
   }
 
   /**
-   * Dead and lying still: the ragdoll lets go and the bones keep the pose it left, costing nothing,
-   * until it respawns.
+   * Poses it as its ragdoll has it now, after `People.ragdolls`: its bones, where its model stands and
+   * where it is (the pelvis). Nothing while no ragdoll moves it.
    */
-  freezeRagdoll() {
-    if (!this.ragdoll) return
-    this.ragdoll = null
-    this.still = true
-  }
-
-  /** Poses it as its ragdoll's parts are now (`ClientSim.ragdollPose`). */
-  driveRagdoll(pose: ArrayLike<number>) {
-    if (!this.ragdoll || pose.length < RAGDOLL_SEGMENTS.length * RAGDOLL_POSE) return
-    // The model's root goes along over the pelvis, so it is drawn where the body is.
-    this.object.position.set(pose[0]!, pose[1]! - STAND_CENTRE, pose[2]!)
-    this.position.set(pose[0]!, pose[1]!, pose[2]!)
+  driveRagdoll() {
+    const people = this.people
+    const state = people.doll(this.key)
+    if (state !== DOLL_MADE && state !== DOLL_MOVING) return
+    if (state === DOLL_MADE) this.drawNear()
+    const l = people.boneLocals()
+    const joints = this.farBones
+    for (let b = 0; b < joints.length; b++) {
+      const bone = joints[b]!
+      const o = b * LOCAL
+      bone.position.set(l[o]!, l[o + 1]!, l[o + 2]!)
+      bone.quaternion.set(l[o + 3]!, l[o + 4]!, l[o + 5]!, l[o + 6]!)
+      bone.scale.set(l[o + 7]!, l[o + 8]!, l[o + 9]!)
+    }
+    this.stale = false
+    const news = people.news()
+    this.object.position.set(news[NEWS_DOLL_AT]!, news[NEWS_DOLL_AT + 1]!, news[NEWS_DOLL_AT + 2]!)
+    this.object.quaternion.set(news[NEWS_DOLL_TURN]!, news[NEWS_DOLL_TURN + 1]!, news[NEWS_DOLL_TURN + 2]!, news[NEWS_DOLL_TURN + 3]!)
+    this.position.set(news[NEWS_DOLL_PELVIS]!, news[NEWS_DOLL_PELVIS + 1]!, news[NEWS_DOLL_PELVIS + 2]!)
     this.seated = false
-    this.object.updateWorldMatrix(true, true)
-    drive(this.ragdoll, pose)
-  }
-
-  /**
-   * The ragdoll lets go. Alive, it gets up: off its back or its belly, whichever it lies on, facing
-   * the way its body lies, easing out of the pose the ragdoll left. Otherwise (a respawn) it is simply
-   * let go.
-   */
-  endRagdoll(rise = true) {
-    const ragdoll = this.ragdoll
-    if (!ragdoll) return
-    this.ragdoll = null
-    if (!rise || this.down) return
-    const { from, faceUp } = letGo(this.object, this.bones, ragdoll)
-    const head = (this.bones.get('head') ?? this.object).getWorldPosition(new Vector3())
-    const hips = (this.bones.get('hips') ?? this.object).getWorldPosition(new Vector3())
-    // On its back the clip starts with the head behind it; on its belly, ahead.
-    const along = head.sub(hips).setY(0).multiplyScalar(faceUp ? -1 : 1)
-    if (along.lengthSq() > 1e-4) this.bodyYaw = Math.atan2(-along.x, -along.z)
-    const clip = faceUp ? 'getup_back' : 'getup_front'
-    if (!this.actions.has(clip)) return
-    this.rising = { clip, time: 0, from }
-  }
-
-  /** Gives `bone` the world transform `world`, keeping its scale, and carries it to its children. */
-  private setWorld(bone: Node, world: Matrix4) {
-    setWorld(bone, world)
-  }
-
-  /** `node`'s rotation in the world. */
-  private worldRotation(node: Node): Quaternion {
-    return worldRotation(node)
   }
 
   /** Where the stump of `limb` (a `LIMB_*` bit) is in the world: the elbow or the knee. */
   stump(limb: number, out = new Vector3()): Vector3 {
     const bone = this.lowerLimbs[Math.log2(limb)]
     if (!bone) return out.copy(this.position)
+    this.materialize()
     this.object.updateWorldMatrix(true, true)
     return bone.getWorldPosition(out)
   }
@@ -2219,31 +1200,10 @@ export class Character implements FarFigure {
     for (const mesh of this.skinned) mesh.hiddenBones = on ? armsOnlyMask(mesh) : null
   }
 
-  /**
-   * Cuts each lost limb short: its upper arm or thigh is squashed along its length (a bone runs along
-   * its own y) to the stub it keeps, what hung below folds to nothing into the stub's end, and the
-   * end, its bone, grows there, unsquashed. A lost head goes with its neck, at the neck's root. The gun is
-   * skinned to the right hand, so it goes with the right forearm, as the Quest has it.
-   */
-  private hideLimbs() {
-    for (let i = 0; i < 4; i++) {
-      const lost = (this.lostLimbs & (1 << i)) !== 0
-      const stub = lost ? this.stubs[i]! : 1
-      this.limbBones[i]?.scale.set(1, stub, 1)
-      this.lowerLimbs[i]?.scale.setScalar(lost ? 0.001 : 1)
-      const end = this.stumpEnds[i]
-      if (!end) continue
-      end.position.copy(this.endsAt[i]!).multiplyScalar(1 / stub)
-      if (lost) end.scale.set(1, 1 / stub, 1)
-      else end.scale.setScalar(0)
-    }
-    if (this.headless) this.neck?.scale.setScalar(0.001)
-    this.stumpEnds[4]?.scale.setScalar(this.headless ? 1 : 0)
-  }
-
   /** The head is gone (it is thrown separately, see `shatter`). */
   decapitate() {
     this.headless = true
+    this.tell(Tell.Decapitate)
   }
 
   /**
@@ -2252,6 +1212,7 @@ export class Character implements FarFigure {
    */
   shatter(only?: readonly string[]): { key: string; object: Group }[] {
     const pieces: { key: string; object: Group }[] = []
+    this.materialize()
     this.object.updateWorldMatrix(true, true)
     this.object.traverse((node) => {
       // Only the body worn breaks up: not the guns, nor the looks and the cap it does not wear.
@@ -2270,6 +1231,7 @@ export class Character implements FarFigure {
     if (!only) {
       this.gibbed = true
       this.object.visible = false
+      this.tell(Tell.Shatter)
     }
     return pieces
   }
@@ -2282,35 +1244,6 @@ export class Character implements FarFigure {
     return at === this.object
   }
 
-  /** Leans the torso (and the rifle it carries) with the camera pitch, followed a moment late, and the last shot's kick. */
-  private aim(dt: number) {
-    if (this.down) return
-    const pitch = this.aimPitch.step(this.pitch, dt)
-    // Falling flat or hanging in the harness, there is nothing to aim.
-    // A golfer's look is down at the ball, which the swing clip already has.
-    // A swimmer has nothing in hand, and the strokes hold the body as it swims.
-    const held = (1 - Math.max(this.fall, this.hang)) * (1 - this.golf) * (1 - this.wet)
-    // Up at the eye the head rides the stock, so the chest takes the whole pitch and the neck none.
-    const up = this.raised
-    const look = -pitch * held
-    const rock = -this.kicked.rock * this.kickScale * held
-    this.turn(this.spine, look * (AIM_SPINE + (RAISED_SPINE - AIM_SPINE) * up) + rock * AIM_SPINE, AXIS_X)
-    this.turn(this.chest, look * (AIM_CHEST + (RAISED_CHEST - AIM_CHEST) * up) + rock * AIM_CHEST, AXIS_X)
-    this.turn(this.neck, -pitch * AIM_NECK * (1 - up) * held, AXIS_X)
-  }
-
-  /** Rotates a bone about `axis` in model space: X bends it forward and back, Y turns it. */
-  private turn(bone: Node | null, angle: number, axis: Vector3) {
-    if (!bone || Math.abs(angle) < 1e-4) return
-    // The bone's parent frame relative to the model root, to carry the model-space axis down into it.
-    const parent = SCRATCH.parent.identity()
-    for (let node = bone.parent; node && node !== this.object; node = node.parent) {
-      parent.premultiply(SCRATCH.q.set(node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w))
-    }
-    SCRATCH.axis.copy(axis).applyQuaternion(parent.invert())
-    bone.quaternion.premultiply(SCRATCH.q.setFromAxisAngle(SCRATCH.axis, angle))
-  }
-
   /**
    * An ape's hand has `part` of it (a `LIMB_*`, or `PART_HEAD`) at `to` in the world (APE.md): after
    * `update` has posed it, the arm or leg is bent so its hand or foot is at `to`, and the head is
@@ -2319,12 +1252,16 @@ export class Character implements FarFigure {
    * the hand's to carry, and nothing is done for it.
    */
   pull(part: number, to: Vector3, stretch: boolean) {
-    if (!this.object.visible || this.ragdoll || this.still || this.down) return
+    if (!this.object.visible || this.down || this.ragdolled || this.frozen) return
+    this.materialize()
     if (part === PART_HEAD) {
       if (stretch) this.pullHead(to)
     } else this.pullLimb(part, to, stretch)
     // Far off it is drawn with the crowd, from the pose taken when it was posed: taken again.
-    if (this.far) this.crowd.far?.pose(this.farBones, this.farSkin)
+    if (this.far && this.crowd.far) {
+      this.crowd.far.pose(this.farBones, this.farSkin)
+      this.people.setSkinning(this.key, this.farSkin)
+    }
   }
 
   private pullLimb(part: number, to: Vector3, stretch: boolean) {
@@ -2390,18 +1327,19 @@ export class Character implements FarFigure {
     if (this.stretched.length === 0) return
     for (const bone of this.stretched) bone.scale.setScalar(1)
     this.stretched.length = 0
-    this.hideLimbs()
-    this.head?.scale.setScalar(this.headless ? 0.001 : 1)
+    // Far off its bones are put right when they are next read; near, as they were last posed.
+    if (this.far) this.stale = true
+    this.reshape()
   }
 
   /** Kicks the gun back and up (`KICKS`); call when this player fires. */
   fire() {
-    this.kicked = KICKS[this.item] ?? KICK_OTHER
-    this.kickSpeed = KICK_START
+    this.tell(Tell.Fire)
   }
 
   /** Whether aim is held: a gun is brought up to the eye (`AIM_CLIP`). */
   set aiming(on: boolean) {
+    if (on !== this.aimHeld) this.tell(Tell.Aiming, on ? 1 : 0)
     this.aimHeld = on
   }
 
@@ -2416,7 +1354,7 @@ export class Character implements FarFigure {
 
   /** How far through reloading the gun in hand, 0 to 1, or null when not reloading (`RELOAD_CLIP`). */
   set reload(progress: number | null) {
-    this.reloading = progress === null ? null : Math.min(Math.max(progress, 0), 1)
+    this.tell(Tell.Reload, progress ?? NaN)
   }
 
   /**
@@ -2426,22 +1364,9 @@ export class Character implements FarFigure {
    * as a flag, is played from when it began; a known progress far from it puts it right.
    */
   reloadOn(active: boolean, known: number | null = null) {
-    if (!active) this.reloading = null
-    else if (this.reloading === null) this.reloading = known ?? 0
-    else if (known !== null && Math.abs(known - this.reloading) > RELOAD_SLIP) this.reloading = known
-  }
-
-  /** Runs a reload on by `dt` seconds, over as long as the gun in hand takes. */
-  private runReload(dt: number) {
-    if (this.reloading === null) return
-    const ticks = itemDef(this.item)?.reloadTicks ?? 0
-    if (ticks <= 0) return
-    const seconds = (ticks * (this.lostLimbs & (LIMB_ARM_L | LIMB_ARM_R) ? ONE_ARM_RELOAD : 1)) / TICK_RATE
-    const before = this.reloading
-    // Held just short of the end until the server says it is done.
-    this.reloading = Math.min(this.reloading + dt / seconds, 1 - 1e-3)
-    const clip = RELOAD_CLIP[this.item]
-    for (const [phase, sound] of (clip && RELOAD_SOUNDS[clip]) || []) if (before < phase && this.reloading >= phase) this.handlings.push(sound)
+    // Nothing to tell it while it goes on as it is.
+    if (active ? this.reloading !== null && known === null : this.reloading === null) return
+    this.tell(Tell.ReloadOn, active ? 1 : 0, known ?? NaN)
   }
 
   /** The sounds of the gun being worked that have come due since this was last asked (`RELOAD_SOUNDS`). */
@@ -2459,76 +1384,26 @@ export class Character implements FarFigure {
    * the air): it is played from the top, with no wind-up.
    */
   swing(fromTop = false) {
-    if (this.swingTime >= 0 && this.swingTime < 0.3) return
-    this.swungFrom = this.clubHeld > 0 ? this.golfPhase : fromTop ? TOP_PHASE : 0
-    this.swingTime = 0
-    this.clubHeld = 0
+    this.tell(Tell.Swing, fromTop ? 1 : 0)
   }
 
   /** The `golf_swing` phase to hold the club at while the swing is being made (`golfclub.backswingPhase`, `downswingPhase`); 0 at the address. */
   set clubPose(phase: number) {
-    if (this.swingTime < 0) this.clubHeld = phase
+    this.tell(Tell.ClubPose, phase)
   }
 
-  /** Whether it holds a golf club or a disc as one: on its feet, not on skis. */
-  private get golfer() {
+  /** Makes the golf club or the disc in hand, the first time it holds that one. Whether it made one. */
+  private makeHeld(): boolean {
     const kind = itemDef(this.item)?.kind
-    return (kind === 'club' || kind === 'disc') && !this.onSkis && !this.handsUp
-  }
-
-  /** Whether what it would swing is a disc, to throw. */
-  private get thrower() {
-    return itemDef(this.item)?.kind === 'disc'
-  }
-
-  /** Moves the swing on: the clip's phase from the charge, or from how far the swing has got. */
-  private swingOn(dt: number) {
-    if (this.swingTime >= 0) {
-      this.swingTime += dt
-      if (this.swingTime >= swingLength(this.swungFrom)) {
-        // The clip ends at the address it starts from: go back to its start rather than easing there,
-        // which would play the whole swing backwards.
-        this.swingTime = -1
-        this.golfPhase = 0
-        return
-      }
-    }
-    this.golfPhase = this.swingTime >= 0 ? swingPhase(this.swingTime, this.swungFrom) : chase(this.golfPhase, this.clubHeld, 12, dt)
-  }
-
-  /** The clip for `base` in the stance being held. */
-  private clip(base: string) {
-    const known = CLIP_OF[this.stance]
-    let name = known.get(base)
-    if (name === undefined) known.set(base, (name = PREFIX[this.stance] + base))
-    return name
-  }
-
-  /** Shows the weapon in hand and hides the rest. */
-  private showWeapon() {
-    // Two items may share a mesh, so hide them all before showing the one in hand.
-    for (const mesh of this.weapons.values()) mesh.visible = false
-    for (const mag of this.mags.values()) {
-      mag.inGun.visible = false
-      if (mag.loose) mag.loose.visible = false
-    }
-    const mesh = this.weapons.get(this.item)
-    // The poles fill both hands: on skis the weapon shows only instead of them.
-    if (mesh) mesh.visible = !this.handsUp && (!this.onSkis || this.gunUp)
-    this.showMags()
-    const golf = itemDef(this.item)?.kind === 'club'
-    if (golf && this.clubItem !== this.item && this.gunHand) {
+    if (kind === 'club' && this.clubItem !== this.item && this.gunHand) {
       this.club?.removeFromParent()
       // Along the hand, as the swing clip lays the hand along the club.
       this.club = buildClub(this.item)
       this.gunHand.add(this.club)
       this.clubItem = this.item
-      this.swingTime = -1
-      this.clubHeld = 0
+      return true
     }
-    if (this.club) this.club.visible = golf && !this.handsUp && !this.onSkis
-    const throws = itemDef(this.item)?.kind === 'disc'
-    if (throws && this.discItem !== this.item && this.gunHand) {
+    if (kind === 'disc' && this.discItem !== this.item && this.gunHand) {
       this.disc?.removeFromParent()
       // Gripped by its rim: flat across the palm, its middle out past the fingers.
       this.disc = buildDisc(this.item)
@@ -2536,10 +1411,9 @@ export class Character implements FarFigure {
       this.disc.rotation.set(...DISC_TURNED)
       this.gunHand.add(this.disc)
       this.discItem = this.item
-      this.swingTime = -1
-      this.clubHeld = 0
+      return true
     }
-    if (this.disc) this.disc.visible = throws && !this.handsUp && !this.onSkis
+    return false
   }
 
   /** Drawn as a zombie (`KIND_ZOMBIE`): rags, grey-green skin, and its own clips standing and walking. */
@@ -2547,7 +1421,7 @@ export class Character implements FarFigure {
     if (on === this.undead) return
     this.undead = on
     this.dress()
-    if (!on) this.clawTime = -1
+    this.tell(Tell.Zombie, on ? 1 : 0)
   }
 
   get zombie() {
@@ -2559,55 +1433,25 @@ export class Character implements FarFigure {
    * starts saying so, and once it stops the zombie's own clips take over again.
    */
   set graveRise(on: boolean) {
-    if (on && this.graveTime < 0) this.graveTime = 0
-    else if (!on) this.graveTime = -1
+    if (on !== this.graveOn) this.tell(Tell.GraveRise, on ? 1 : 0)
+    this.graveOn = on
   }
 
   get graveRise() {
-    return this.graveTime >= 0
+    return this.graveOn
   }
 
   /** A zombie reaching back to claw (`FLAG_CLAWING`): each time the server starts saying so, the claw plays out once. */
   set clawing(on: boolean) {
-    if (on && !this.clawSaid) this.clawTime = 0
+    if (on !== this.clawSaid) this.tell(Tell.Clawing, on ? 1 : 0)
     this.clawSaid = on
-  }
-
-  /**
-   * A zombie's own share of `targets`: its standing and walking clips take over the stance's, and a
-   * claw takes over the standing body while it plays. Crawling, falling and dying stay the soldier's.
-   */
-  private zombieTargets(targets: Map<string, number>, standing: number, speed: number, dt: number) {
-    let idle = 0
-    let walk = 0
-    for (const [name, weight] of targets) {
-      const base = name.replace(STANCE_PREFIX, '')
-      if (base === 'idle') idle += weight
-      else if (base.startsWith('walk_') || base.startsWith('run_')) walk += weight
-      else continue
-      targets.set(name, 0)
-    }
-    if (this.clawTime >= 0) {
-      this.clawTime += dt
-      if (this.clawTime >= ZOMBIE_CLAW_TIME) this.clawTime = -1
-    }
-    const claw = this.clawTime >= 0 && !this.down ? standing : 0
-    targets.set('zombie_idle', idle * (1 - claw))
-    targets.set('zombie_walk', walk * (1 - claw))
-    targets.set('zombie_claw', claw)
-    const walkClip = this.actions.get('zombie_walk')
-    if (walkClip) {
-      const before = this.shamble
-      this.shamble = (this.shamble + (dt * speed) / (ZOMBIE_WALK_SPEED * walkClip.clip.duration)) % 1
-      // A zombie drags its feet down heavily, twice a shamble.
-      if (speed > PERSON.zombie.stepsFrom && (crossed(before, this.shamble, FOOTFALLS[0]) || crossed(before, this.shamble, FOOTFALLS[1]))) this.steps.push(PERSON.hard.zombie)
-    }
   }
 
   set surrendering(on: boolean) {
     if (on === this.handsUp) return
     this.handsUp = on
-    this.showWeapon()
+    this.tell(Tell.Surrendering, on ? 1 : 0)
+    this.showNews(this.people.news())
   }
 
   /** The item in hand (`ITEM_*`, 0 for none): picks the weapon drawn and how the arms hold it. */
@@ -2615,7 +1459,9 @@ export class Character implements FarFigure {
     if (item === this.item) return
     this.item = item
     this.stance = itemDef(item)?.stance ?? 'free'
-    this.showGear()
+    this.makeHeld()
+    this.tell(Tell.Held, item)
+    this.showNews(this.people.news())
   }
 
   get held() {
@@ -2646,6 +1492,7 @@ export class Character implements FarFigure {
   muzzle(out = new Vector3()): Vector3 | null {
     const bone = this.muzzleBones.get(this.item)
     if (!this.shown || !bone) return null
+    this.materialize()
     this.object.updateWorldMatrix(true, true)
     return bone.getWorldPosition(out)
   }
@@ -2667,7 +1514,8 @@ export class Character implements FarFigure {
       }
       this.gear = { skis: [ski('foot_L'), ski('foot_R')], poles: [pole('hand_L'), pole('hand_R')] }
     }
-    this.showGear()
+    this.tell(Tell.Skis, on ? 1 : 0)
+    this.showNews(this.people.news())
   }
 
   get skis() {
@@ -2676,27 +1524,16 @@ export class Character implements FarFigure {
 
   /** Whether it is poling hard. */
   set skiPoling(on: boolean) {
+    if (on !== this.skiHard) this.tell(Tell.SkiPoling, on ? 1 : 0)
     this.skiHard = on
-  }
-
-  /** Whether what is in hand is up instead of the poles: a gun always, anything else while aiming. */
-  private get gunUp() {
-    return this.skiAiming || fillsHands(this.item)
   }
 
   /** Whether aim is held on skis. */
   set skiAim(on: boolean) {
     if (on === this.skiAiming) return
     this.skiAiming = on
-    this.showGear()
-  }
-
-  private showGear() {
-    if (this.gear) {
-      for (const ski of this.gear.skis) ski.visible = this.onSkis
-      for (const pole of this.gear.poles) pole.visible = this.onSkis && !this.gunUp
-    }
-    this.showWeapon()
+    this.tell(Tell.SkiAim, on ? 1 : 0)
+    this.showNews(this.people.news())
   }
 
   /** Whether its headlamp is on. */
@@ -2716,6 +1553,7 @@ export class Character implements FarFigure {
   lampBeam(): { at: Vector3; direction: Vector3 } | null {
     const lamp = this.headlamp
     if (!lamp || !this.lampOn || this.headless || this.gibbed) return null
+    this.materialize()
     this.object.updateWorldMatrix(true, true)
     lamp.root.getWorldPosition(this.beam.at)
     lamp.root.getWorldQuaternion(SCRATCH.q)
@@ -2725,6 +1563,7 @@ export class Character implements FarFigure {
 
   /** Whether it carries the backpack on its back. */
   set pack(on: boolean) {
+    if (on !== this.carrying) this.tell(Tell.Pack, on ? 1 : 0)
     this.carrying = on
     if (on && !this.backpack) {
       this.backpack = buildBackpack()
@@ -2734,6 +1573,7 @@ export class Character implements FarFigure {
 
   /** Whether it carries a delivery's parcel on its back. */
   set parcel(on: boolean) {
+    if (on !== this.bagging) this.tell(Tell.Parcel, on ? 1 : 0)
     this.bagging = on
     if (on && !this.bag) {
       this.bag = buildParcel()
@@ -2745,39 +1585,67 @@ export class Character implements FarFigure {
     return this.down
   }
 
+  /** Swimming: 0 not, 1 at the surface, 2 under it (`STANCE_SWIM`, `STANCE_DIVE`). */
+  set swim(swim: 0 | 1 | 2) {
+    if (swim !== this.swimIn) this.tell(Tell.Swim, swim)
+    this.swimIn = swim
+  }
+
+  get swim(): 0 | 1 | 2 {
+    return this.swimIn
+  }
+
+  /** Held in an ape's hands (APE.md): the body is held as it stands, still, whatever else it is told. */
+  set limp(on: boolean) {
+    if (on !== this.limpHeld) this.tell(Tell.Limp, on ? 1 : 0)
+    this.limpHeld = on
+  }
+
+  get limp() {
+    return this.limpHeld
+  }
+
+  /**
+   * The camera is in its head (its own player looks in first person). Sitting, the head is not drawn and
+   * the rest is; on foot only the forearms, the hands and what they hold are (`ARMS_ONLY`), and the whole
+   * body still casts its shadow.
+   */
+  set eyesInside(on: boolean) {
+    if (on !== this.eyesIn) this.tell(Tell.EyesInside, on ? 1 : 0)
+    this.eyesIn = on
+  }
+
+  get eyesInside() {
+    return this.eyesIn
+  }
+
   /** Lying where it fell. */
   set dead(dead: boolean) {
     if (this.down === dead) return
     this.down = dead
+    this.tell(Tell.Dead, dead ? 1 : 0)
     if (!dead) {
       // Respawned: whole again, upright and drawn.
       this.gibbed = false
       this.headless = false
       this.lostLimbs = 0
       this.limbsKnown = false
-      this.hideLimbs()
-      this.ragdoll = null
-      this.still = false
-      this.thrown = null
-      this.rising = null
-      this.graveTime = -1
-      for (const spring of Object.values(this.springs)) spring.reset()
+      this.graveOn = false
       this.struckCount = null
-      this.bodyYaw = null
-      this.fall = this.hang = 0
-      this.head?.scale.setScalar(1)
       this.object.visible = this.shown && this.placed
     }
   }
 
   /** Hides the character: it sits inside armour, or its own scope is in the way. */
   set hidden(hidden: boolean) {
+    if (hidden === this.shown) this.tell(Tell.Hidden, hidden ? 1 : 0)
     this.shown = !hidden
     this.object.visible = this.shown && this.placed && !this.gibbed
   }
 
   dispose() {
     this.crowd.far?.leave(this)
+    this.people.release(this.key)
     this.canopy.dispose()
     this.object.removeFromParent()
     for (const material of [this.outfit, this.kit, this.skin]) {

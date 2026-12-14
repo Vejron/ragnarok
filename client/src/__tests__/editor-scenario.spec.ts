@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyScenario, renameName, squadsFromBots, usesName, validateScenario, type Scenario } from '@/editor/scenario'
+import { emptyScenario, renameName, usesName, validateScenario, type Scenario } from '@/editor/scenario'
 
 /** Every point is in the world, except where a test says otherwise. */
 const inside = () => true
@@ -123,35 +123,6 @@ describe('renaming and using names', () => {
     const s = sample()
     expect(renameName(s, 'squad', 'tankers', 'thieves')).toBe(s)
     expect(renameName(s, 'area', 'meadow', '  ')).toBe(s)
-  })
-})
-
-describe('squadsFromBots', () => {
-  const bot = (team: number, skill: number, lat: number, route: { lat: number; lon: number }[] = []) => ({ lat, lon: 20.3, team, skill, route })
-
-  it('makes a squad for each team and skill, spawned together at the start, and respawning', () => {
-    const next = squadsFromBots(sample(), [bot(2, 0.5, 63.81), bot(2, 0.5, 63.82), bot(3, 0.8, 63.83)])
-    expect(Object.keys(next.squads)).toEqual(['thieves', 'tankers', 'placed-team-2', 'placed-team-3'])
-    expect(next.squads['placed-team-2']).toMatchObject({ team: 2, skill: 0.5, respawn: true, tanks: [] })
-    expect(next.squads['placed-team-2']!.bots).toHaveLength(2)
-    expect(next.triggers[next.triggers.length - 1]).toEqual({ when: { start: true }, do: [{ spawn: 'placed-team-2' }, { spawn: 'placed-team-3' }] })
-    expect(messages(next)).toEqual([])
-  })
-
-  it('keeps routes, and names squads of one team with different skills apart', () => {
-    const route = [{ lat: 63.81, lon: 20.31 }]
-    const next = squadsFromBots(emptyScenario(), [bot(2, 0.2, 63.81, route), bot(2, 0.9, 63.82)])
-    expect(Object.keys(next.squads)).toEqual(['placed-team-2-skill-0.2', 'placed-team-2-skill-0.9'])
-    expect(next.squads['placed-team-2-skill-0.2']!.bots![0]!.route).toEqual(route)
-    expect(next.squads['placed-team-2-skill-0.9']!.bots![0]).not.toHaveProperty('route')
-  })
-
-  it('does not overwrite a squad that is already there, and does nothing with no bots', () => {
-    const s = squadsFromBots(sample(), [bot(2, 0.5, 63.81)])
-    const again = squadsFromBots(s, [bot(2, 0.5, 63.82)])
-    expect(Object.keys(again.squads).slice(-2)).toEqual(['placed-team-2', 'placed-team-2-2'])
-    const s2 = sample()
-    expect(squadsFromBots(s2, [])).toBe(s2)
   })
 })
 

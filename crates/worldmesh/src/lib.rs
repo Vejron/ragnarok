@@ -1,4 +1,4 @@
-//! What a streamed-in tile is drawn as, as plain arrays (QUEST.md, phase 2). Both clients mesh their
+//! What a streamed-in tile is drawn as, as plain arrays (QUEST.md, "`worldmesh`"). Both clients mesh their
 //! tiles with it: the browser through WASM in its tile worker (`crates/sim-wasm`), the Quest natively.
 //!
 //! - `terrain`: a tile's ground as a simplified mesh at a level of detail, with skirts.

@@ -27,7 +27,7 @@ const EYE_AHEAD = 0.35
 const FEET = 0.9
 
 /**
- * Ghosts (GHOSTS.md), drawn as smoke: a churning shadow with a violet rim and two dim eyes, and a ghost
+ * Ghosts (SOLDIER.md#ghosts), drawn as smoke: a churning shadow with a violet rim and two dim eyes, and a ghost
  * taking shape as a swirl closing in on the spot and rising into a column that the soldier stands up out
  * of. Nothing is kept between frames: each is a few short-lived particles laid where the ghost is now.
  */

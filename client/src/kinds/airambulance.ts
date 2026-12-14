@@ -11,7 +11,7 @@ import { DRIVE, PLAIN_CHOP, type VehicleKind } from './kind'
  * A passenger has nothing to aim, so they look round the whole helicopter as a driver does, rather
  * than over their own shoulder from inside its cabin.
  */
-const RIDER: SeatView = { rig: DRIVE, role: 'rider', board: 'E: ride along', enclosed: true }
+const RIDER: SeatView = { rig: DRIVE, role: 'rider', board: 'E: ride along' }
 
 export const AIR_AMBULANCE: VehicleKind = {
   kind: KIND_AIR_AMBULANCE,
@@ -22,7 +22,7 @@ export const AIR_AMBULANCE: VehicleKind = {
     // Nothing aboard fires, so there is no reload to show.
     reload: null,
     downwash: { reach: 20, radius: 7.5 },
-    seats: [{ rig: { name: 'pilot' }, role: 'airPilot', board: 'E: fly the air ambulance', lever: true, gauges: ['rotor'], enclosed: true }, RIDER, RIDER, RIDER],
+    seats: [{ rig: { name: 'pilot' }, role: 'airPilot', board: 'E: fly the air ambulance', lever: true, gauges: ['rotor'] }, RIDER, RIDER, RIDER],
   },
   sound: {
     chop: PLAIN_CHOP,

@@ -1354,7 +1354,7 @@ fn out_of_rounds_even_an_impatient_bot_reloads_in_cover() {
 
 /// Not a regression test: what the bots cost a tick, 64 of them round two people, one driving a tank
 /// and one a car, on `WORLD` with traffic. Prints the `Bots` mechanic's mean and worst a tick.
-/// `WORLD=$PWD/worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture bots_on_a_real_world`
+/// `WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture bots_on_a_real_world`
 #[test]
 #[ignore]
 fn bots_on_a_real_world() {

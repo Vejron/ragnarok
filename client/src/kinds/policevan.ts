@@ -6,7 +6,7 @@ import { DRIVING_DISTANCE } from '@/render/scene'
 import { POLICE_VAN_MAX_SPEED, POLICE_VAN_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { POLICE_VAN_WHEELS } from '@/sim/slip'
 import { BOXER_FOUR } from './engines'
-import { PLAIN_CHOP, DRIVE, RIDE_INSIDE, type VehicleKind } from './kind'
+import { PLAIN_CHOP, DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 
 export const POLICE_VAN: VehicleKind = {
   kind: KIND_POLICE_VAN,
@@ -15,7 +15,7 @@ export const POLICE_VAN: VehicleKind = {
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,
-    seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the police van', chase: true, gauges: ['boost'], enclosed: true }, ...Array.from({ length: POLICE_VAN_SEATS - 1 }, () => RIDE_INSIDE)],
+    seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the police van', chase: true, gauges: ['boost'] }, ...Array.from({ length: POLICE_VAN_SEATS - 1 }, () => RIDE_ALONG)],
   },
   sound: {
     chop: PLAIN_CHOP,

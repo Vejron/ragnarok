@@ -137,6 +137,9 @@ export class RenderStats {
   cpuMs = 0
   /** Bytes of geometry uploaded this frame: new meshes, changed vertices, collapsed ranges. */
   uploadBytes = 0
+  /** Bytes of skinning matrices sent this frame, and in how many writes. */
+  boneBytes = 0
+  boneUploads = 0
   pipelines = 0
   materials = 0
   geometryBytes = 0
@@ -679,6 +682,8 @@ export class Renderer {
     this.materials.flush()
     this.objects.flush()
     this.bones.flush()
+    stats.boneBytes = this.bones.uploadedBytes
+    stats.boneUploads = this.bones.uploads
     this.uploadDrawList()
     this.craters.upload(scene.craters)
     this.scars.upload(scene.scars)

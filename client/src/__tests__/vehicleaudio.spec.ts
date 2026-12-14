@@ -1,23 +1,41 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { airCut, echoImpulse, echoLevel, sirenTone, VehicleSounds } from '@/vehicleaudio'
-import type { SoundInput } from '@/sim/engine'
-import { KIND_HELI, KIND_JEEP, KIND_PLANE, KIND_TANK, KIND_WALKER } from '@/net/codec'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { airCut, Eased, echoImpulse, echoLevel, HEARD_AS, VehicleSounds } from '@/vehicleaudio'
+import { KIND_HELI, KIND_JEEP, KIND_PLANE, KIND_POLICE_CAR, KIND_TANK, KIND_WALKER } from '@/net/codec'
 import { assumeWorklet } from '@/sound/worklet'
-import { FakeContext, Param } from './fakeaudio'
+import init, { Audible } from '@/sim/wasm/sim'
+import { FakeContext, type Node, Param } from './fakeaudio'
+
+let memory: WebAssembly.Memory
+beforeAll(async () => {
+  memory = (await init()).memory
+})
 
 const sounds = () => {
   const ctx = new FakeContext()
-  return { ctx, sounds: new VehicleSounds(ctx as unknown as BaseAudioContext) }
+  const sounds = new VehicleSounds(ctx as unknown as BaseAudioContext)
+  sounds.attach(new Audible(), memory)
+  return { ctx, sounds }
 }
 
-const input = (over: Partial<SoundInput> = {}): SoundInput => ({
-  kind: KIND_JEEP, speed: 12, accel: 1, climb: 0, throttle: 0.5, powered: true, hp: 100, maxHp: 100, slip: 0, ground: 'tarmac', grounded: true, yawRate: 0, wheels: null, ...over,
-})
+/** How a car reported is moving and what state it is in. */
+interface Input {
+  kind: number
+  powered: boolean
+  hp: number
+  grounded: boolean
+  cut: boolean
+}
 
-const frame = (s: VehicleSounds, cars: { id: number; at: [number, number, number]; own?: boolean; input?: Partial<SoundInput> }[]) => {
-  s.begin()
-  for (const car of cars) s.engine(car.id, input(car.input), car.at, [10, 0, 0], car.own ?? false)
-  s.end(1 / 60)
+/** Reports vehicle `id` at `at`, going 12 m/s along +x, as `over` says otherwise. */
+const report = (s: VehicleSounds, id: number, at: [number, number, number], own = false, over: Partial<Input> = {}) => {
+  const { kind, powered, hp, grounded, cut } = { kind: KIND_JEEP, powered: true, hp: 100, grounded: true, cut: false, ...over }
+  const flags = (own ? HEARD_AS.OWN : 0) | (powered ? HEARD_AS.POWERED : 0) | HEARD_AS.WHEELED | (grounded ? HEARD_AS.TOUCHING : 0) | (cut ? HEARD_AS.CUT : 0)
+  s.vehicle(id, kind, at[0], at[1], at[2], 12, 0, 0, 12, 1, 0, 0, 0.5, 0, hp, 100, 0, flags, 0, NaN, 0, 0.3)
+}
+
+const frame = (s: VehicleSounds, cars: { id: number; at: [number, number, number]; own?: boolean; input?: Partial<Input> }[]) => {
+  for (const car of cars) report(s, car.id, car.at, car.own, car.input)
+  s.hear(1 / 60)
 }
 
 describe('VehicleSounds', () => {
@@ -66,6 +84,66 @@ describe('VehicleSounds', () => {
     s.dispose()
     expect(s.voiceCount).toBe(0)
     expect(ctx.log.sources.every((node) => node.started === 1 && node.stopped === 1)).toBe(true)
+  })
+
+  it('eases a param towards a new target only once it has moved half a percent from the one last written', () => {
+    const param = new Param()
+    const eased = new Eased(param as unknown as AudioParam)
+    for (let i = 0; i < 5; i++) eased.to(100, i, 0.1)
+    expect(param.targets).toEqual([100])
+    // A target creeping up by 0.2 a frame is written each time it is more than half a percent past the last written.
+    for (let i = 1; i <= 6; i++) eased.to(100 + 0.2 * i, i, 0.1)
+    expect(param.targets).toEqual([100, expect.closeTo(100.6, 9), expect.closeTo(101.2, 9)])
+    // Silence is always reached, once.
+    eased.to(0, 7, 0.1)
+    eased.to(0, 8, 0.1)
+    expect(param.targets.slice(3)).toEqual([0])
+    // Set some other way, it is written again whatever the target.
+    eased.forget()
+    eased.to(0, 9, 0.1)
+    expect(param.targets.slice(3)).toEqual([0, 0])
+  })
+
+  it('moves the listener and a vehicle’s sound only where they moved, and sets the listener’s up once', () => {
+    const { ctx, sounds: s } = sounds()
+    const panners: Node[] = []
+    const make = ctx.createPanner.bind(ctx)
+    ctx.createPanner = () => {
+      const panner = make()
+      panners.push(panner)
+      return panner
+    }
+    const l = ctx.listener
+    s.setListener([1, 2, 3], [0, 0, -1])
+    s.setListener([1, 2, 3], [0, 0, -1])
+    s.setListener([1, 2, 4], [1, 0, 0])
+    expect([l.positionX.writes, l.positionY.writes, l.positionZ.writes]).toEqual([1, 1, 2])
+    expect([l.forwardX.writes, l.forwardY.writes, l.forwardZ.writes]).toEqual([2, 1, 2])
+    expect([l.positionZ.value, l.forwardX.value, l.forwardZ.value]).toEqual([4, 1, 0])
+    expect([l.upX.writes, l.upY.writes, l.upZ.writes, l.upY.value]).toEqual([1, 1, 1, 1])
+    frame(s, [{ id: 1, at: [20, 0, 0] }])
+    frame(s, [{ id: 1, at: [20, 0, 0] }])
+    frame(s, [{ id: 1, at: [21, 0, 0] }])
+    const [panner] = panners
+    expect([panner!.positionX.writes, panner!.positionY.writes, panner!.positionZ.writes]).toEqual([2, 1, 1])
+    expect(panner!.positionX.value).toBe(21)
+  })
+
+  it('hears a still jeep unshifted from a camera swung round the player, and higher from a seat carrying them towards it', () => {
+    /** The jeep's revs as heard after a second from a camera at `ear(n)`, the listener going `velocity`. */
+    const rpm = (ear: (n: number) => [number, number, number], velocity: [number, number, number]) => {
+      const { sounds: s } = sounds()
+      for (let n = 0; n < 60; n++) {
+        s.setListener(ear(n), [0, 0, -1], velocity)
+        s.vehicle(1, KIND_JEEP, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0.5, 0, 100, 100, 0, HEARD_AS.POWERED | HEARD_AS.WHEELED | HEARD_AS.TOUCHING, 0, NaN, 0, 0.3)
+        s.hear(1 / 60)
+      }
+      return s.records().voices[6]!
+    }
+    const standing = rpm(() => [10, 0, 0], [0, 0, 0])
+    // Swung round at 10 rad/s, 100 m/s, as a third-person camera is under the mouse.
+    expect(rpm((n) => [10 * Math.cos(n / 6), 0, 10 * Math.sin(n / 6)], [0, 0, 0])).toBeCloseTo(standing, 6)
+    expect(rpm(() => [10, 0, 0], [-30, 0, 0]) / standing).toBeCloseTo(343 / (343 - 30), 3)
   })
 
   it('lets a wreck burn and a scraping empty car grind, and nothing else', () => {
@@ -212,44 +290,39 @@ describe('VehicleSounds', () => {
   describe('launches, flight, water and destruction', () => {
     it('hears projectiles in flight, the nearest four at most, and lets each go when it ends', () => {
       const { ctx, sounds: s } = sounds()
-      s.beginFlights()
-      for (let id = 1; id <= 6; id++) s.flight(id, 2, [id * 10, 0, 0], [-300, 0, 0])
+      for (let id = 1; id <= 6; id++) s.projectile(id, 2, id * 10, 0, 0, -300, 0, 0)
       // A grenade is silent in flight, and one far off is not heard.
-      s.flight(7, 1, [5, 0, 0], [0, 0, 0])
-      s.flight(8, 2, [900, 0, 0], [0, 0, 0])
-      s.endFlights()
+      s.projectile(7, 1, 5, 0, 0, 0, 0, 0)
+      s.projectile(8, 2, 900, 0, 0, 0, 0, 0)
+      s.hear(1 / 60)
       expect(s.flightCount).toBe(4)
-      s.dropFlight(1)
-      expect(s.flightCount).toBe(3)
-      s.beginFlights()
-      s.endFlights()
+      // The nearest ends: the next nearest is heard in its place.
+      for (let id = 2; id <= 6; id++) s.projectile(id, 2, id * 10, 0, 0, -300, 0, 0)
+      s.hear(1 / 60)
+      expect(s.flightCount).toBe(4)
+      s.hear(1 / 60)
       expect(s.flightCount).toBe(0)
       expect(ctx.log.sources.every((node) => node.started === 1 && node.stopped === 1)).toBe(true)
     })
 
     it('sounds a siren for each vehicle that reports one in earshot, the nearest three at most, and stops it when it is off', () => {
       const { ctx, sounds: s } = sounds()
-      s.beginSirens()
-      for (let id = 1; id <= 5; id++) s.siren(id, [id * 20, 0, 0], [10, 0, 0])
-      // One far off is not heard.
-      s.siren(6, [900, 0, 0], [0, 0, 0])
-      s.endSirens()
+      const cars = (sirens: boolean) => {
+        for (let id = 1; id <= 6; id++) {
+          // One far off is not heard.
+          report(s, id, [id === 6 ? 900 : id * 20, 0, 0], false, { kind: KIND_POLICE_CAR })
+          if (sirens) s.siren(id)
+        }
+        s.hear(1 / 60)
+      }
+      cars(true)
       expect(s.sirenCount).toBe(3)
       expect(ctx.log.sources.filter((node) => node.kind === 'osc' && node.type === 'square')).toHaveLength(3)
-      s.dropSiren(1)
-      expect(s.sirenCount).toBe(2)
       // Nobody reports one the next frame: they all stop.
-      s.beginSirens()
-      s.endSirens()
+      cars(false)
       expect(s.sirenCount).toBe(0)
+      s.dispose()
       expect(ctx.log.sources.every((node) => node.started === 1 && node.stopped === 1)).toBe(true)
-    })
-
-    it('alternates a siren between its low and its high tone by the audio clock', () => {
-      expect(sirenTone(0)).toBe(435)
-      expect(sirenTone(0.5)).toBe(435)
-      expect(sirenTone(0.6)).toBe(580)
-      expect(sirenTone(1.2)).toBe(435)
     })
 
     it('splashes, cracks, strikes and breaks only within earshot', () => {

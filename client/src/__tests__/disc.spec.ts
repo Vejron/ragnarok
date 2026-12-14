@@ -10,7 +10,7 @@ import { PROJECTILE_DISC_DRIVER, PROJECTILE_GOLF_BALL } from '@/net/codec'
 import { DISC_DRIVER_SPEED, DISC_RADIUS, GOLF_CURVE_FRAMES, GOLF_MISS_FRAMES, GOLF_PURE_FRAMES } from '@/sim/consts'
 import { calledThrow, discArc } from '@/sim/disc'
 import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, itemDef } from '@/sim/items'
-import { boxOf } from './helpers'
+import { boxOf, posed } from './helpers'
 import { flatMotor } from './worlds'
 
 describe('a disc golf disc', () => {
@@ -121,7 +121,7 @@ describe('a soldier with a disc', () => {
     copy.set(bytes)
     const c = new Crowd()
     c.asset = await parseCharacter(copy.buffer)
-    return c
+    return posed(c)
   }
 
   const stand = (person: Character, seconds: number) => {

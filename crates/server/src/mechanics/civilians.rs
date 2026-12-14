@@ -41,7 +41,7 @@ pub struct Civilian {
     /// Ticks on their feet, and ticks lain dead.
     pub afoot: u32,
     pub lain: u32,
-    /// Hurt so badly that they stay down where they fell (EMERGENCY.md), and the ticks they have
+    /// Hurt so badly that they stay down where they fell (TRAFFIC.md#emergency-services), and the ticks they have
     /// lain so, waiting for an ambulance.
     pub hurt: bool,
     pub waited: u32,

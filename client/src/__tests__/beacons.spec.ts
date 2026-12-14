@@ -36,15 +36,13 @@ const vehicle = (kind: number, x: number, flags = 0, hp = 100): Components => ({
 
 function harness() {
   const held: { x: number; y: number; color: number; intensity: number; radius: number }[] = []
-  /** The vehicles whose sirens were reported in the last frame, and those let go since the start. */
+  /** The vehicles whose sirens were reported in the last frame. */
   const wailing: number[] = []
-  const dropped: number[] = []
   const fx = { smoke: new Particles(50), glow: new Particles(10, true), skids: new Skidmarks(10), groundAt: () => 0, surfaceAt: () => 0, camera: new Vec3(0, 5, 10) }
   const world: VehicleWorld = {
     root: new Group(),
     sounds: {
-      begin() {}, end() {}, engine() {}, drop() {}, thud() {}, footstep() {},
-      beginSirens: () => { wailing.length = 0 }, siren: (id: number) => wailing.push(id), endSirens() {}, dropSiren: (id: number) => dropped.push(id),
+      vehicle() {}, drop() {}, thud() {}, footstep() {}, siren: (id: number) => wailing.push(id),
     } as never,
     effects: {} as never,
     rounds: {} as never,
@@ -63,6 +61,7 @@ function harness() {
   /** One frame at `tick` with the frame's clock at `now` milliseconds; the lights it holds. */
   const draw = (tick: number, now: number) => {
     held.length = 0
+    wailing.length = 0
     machines.run(store.sampleAll(tick), { tick, dt: 1 / 60, now, localId: null })
     return held.slice()
   }
@@ -71,7 +70,7 @@ function harness() {
     const lens = vehicles.model(id)!.root.getObjectByName(name)
     return lens instanceof Mesh && !lens.material.lit
   })
-  return { store, draw, lenses, wailing, dropped, vehicles }
+  return { store, draw, lenses, wailing, vehicles }
 }
 
 describe('the light bar of a police car, a police van or an ambulance', () => {
@@ -97,7 +96,7 @@ describe('the light bar of a police car, a police van or an ambulance', () => {
   })
 
   it('flashes and wails only while the siren flag is set, and is put out when it clears', () => {
-    const { store, draw, lenses, wailing, dropped } = harness()
+    const { store, draw, lenses, wailing } = harness()
     // Vehicle 2's lamps are on, which is another bit; the Volvo sets the siren's bit and has no bar.
     store.push(MIDNIGHT, new Map([[2, vehicle(KIND_POLICE_CAR, 0, FLAG_LAMP)], [4, vehicle(KIND_AMBULANCE, 30)], [6, vehicle(KIND_VOLVO_240, 60, FLAG_SIREN)]]))
     expect(draw(MIDNIGHT, 0)).toEqual([])
@@ -119,10 +118,10 @@ describe('the light bar of a police car, a police van or an ambulance', () => {
     expect(lenses(2)).toEqual([false, false])
     expect(wailing).toEqual([4])
 
-    // The ambulance goes out of view: its siren is let go with it.
+    // The ambulance goes out of view: its siren is no longer reported, and so is let go.
     store.push(MIDNIGHT + 3, new Map([[2, vehicle(KIND_POLICE_CAR, 0)]]))
     expect(draw(MIDNIGHT + 3, 0)).toEqual([])
-    expect(dropped).toContain(4)
+    expect(wailing).toEqual([])
   })
 
   it('lights its lenses in turn, a quarter second each by the frame\'s clock', () => {

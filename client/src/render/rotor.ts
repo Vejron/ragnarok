@@ -2,17 +2,10 @@ import { Group, type Node, type Vector3 } from '@ragnarok/engine'
 import type { Arms, Turret } from '@/entities/units'
 import type { VehicleModel } from './car'
 import { Cockpit, type CockpitView } from './cockpit'
+import { SPIN, followSpeed, rotorSpeed, type Rotor } from './looks'
 
-/** How a helicopter's rotors are drawn turning. */
-export interface RotorLook {
-  /** The main rotor's speed at its governed speed, rad/s. */
-  speed: number
-  /** The tail rotor's speed, as a share of the main rotor's. */
-  tail: number
-}
-
-/** How fast the drawn rotor's speed follows the real one, rad/s². */
-const ROTOR_ACCEL = 14
+/** How fast the drawn rotor's speed follows the real one, rad/s² (`looks::spin`). */
+const ROTOR_ACCEL = SPIN.rotorAccel
 
 /**
  * What every helicopter's model shares: a `rotor` and a `tail_rotor` that turn as fast as the physics
@@ -29,7 +22,7 @@ export abstract class RotorModel implements VehicleModel {
   /** The pilot's cockpit: the stick, the collective (its lift lever) and the dials. */
   readonly cockpit: Cockpit | null
 
-  constructor(model: Node, private readonly look: RotorLook) {
+  constructor(model: Node, private readonly look: Rotor) {
     this.root.add(model)
     this.cockpit = Cockpit.of(model)
     this.rotor = model.getObjectByName('rotor')!
@@ -58,12 +51,10 @@ export abstract class RotorModel implements VehicleModel {
     this.lastUpdate = now
     this.root.position.set(...position)
     this.root.quaternion.set(...rotation)
-    const { speed, tail } = this.look
-    const target = this.rotorShare !== null ? this.rotorShare * speed : (seats[0] ?? 0) !== 0 ? speed : 0
-    const step = ROTOR_ACCEL * dt
-    this.rotorSpeed += Math.max(-step, Math.min(step, target - this.rotorSpeed))
+    const target = rotorSpeed(this.look, this.rotorShare, (seats[0] ?? 0) !== 0)
+    this.rotorSpeed = followSpeed(this.rotorSpeed, target, ROTOR_ACCEL, ROTOR_ACCEL, dt)
     this.rotor.rotation.y += this.rotorSpeed * dt
-    this.tailRotor.rotation.x += this.rotorSpeed * tail * dt
+    this.tailRotor.rotation.x += this.rotorSpeed * this.look.tail * dt
   }
 
   /**

@@ -6,7 +6,7 @@ import { DRIVING_DISTANCE } from '@/render/scene'
 import { GTI_MAX_SPEED, GTI_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { GTI_WHEELS } from '@/sim/slip'
 import { PETROL_FOUR } from './engines'
-import { PLAIN_CHOP, DRIVE, RIDE_INSIDE, type VehicleKind } from './kind'
+import { PLAIN_CHOP, DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 
 export const GTI: VehicleKind = {
   kind: KIND_GTI,
@@ -15,7 +15,7 @@ export const GTI: VehicleKind = {
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,
-    seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the Golf GTI', chase: true, gauges: ['boost'], enclosed: true }, ...Array.from({ length: GTI_SEATS - 1 }, () => RIDE_INSIDE)],
+    seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the Golf GTI', chase: true, gauges: ['boost'] }, ...Array.from({ length: GTI_SEATS - 1 }, () => RIDE_ALONG)],
   },
   sound: {
     chop: PLAIN_CHOP,

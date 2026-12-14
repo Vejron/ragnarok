@@ -3,10 +3,11 @@ import { litMaterial } from './lit'
 import { ModelFile, parseModel, plainMaterial, swapMaterial } from './models'
 import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
+import { followSpeed, propOf, propSpeed } from './looks'
+import { KIND_LOITER } from '@/net/codec'
 
-/** The pusher prop spins this fast with someone at the controls, rad/s, and winds down over about two seconds without. */
-const PROP_SPIN = 60
-const PROP_SPIN_DOWN = 2
+/** How its pusher prop turns (`KindLook.prop`): at speed at once with someone at the controls, winding down over about two seconds without. */
+const PROP = propOf(KIND_LOITER)
 
 /**
  * `loiter.glb` (built by `tools/vehicles/build_drones.py`): the wing and body, the pusher `prop` at the tail
@@ -42,7 +43,7 @@ export class LoiterModel implements VehicleModel {
     const dt = Math.min(0.1, (now - this.last) / 1000)
     this.last = now
     const pilot = seats[0] ?? 0
-    this.speed = pilot !== 0 ? PROP_SPIN : Math.max(0, this.speed - (PROP_SPIN / PROP_SPIN_DOWN) * dt)
+    this.speed = followSpeed(this.speed, propSpeed(PROP, pilot !== 0, false, 0), PROP.up, PROP.down, dt)
     this.spin += this.speed * dt
     this.prop.rotation.z = this.spin
     if (pilot !== 0) this.light.color.setHex(colorFor(pilot))

@@ -1,22 +1,22 @@
 import { Matrix4, Vector3, type Node } from '@ragnarok/engine'
 import type { Turret } from '@/entities/units'
-import { POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_YAW_CENTRE, POLICE_HELI_LAMP, KIND_POLICE_HELI } from '@/sim/consts'
+import { POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_YAW_CENTRE, KIND_POLICE_HELI } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 import { LightBar, type Flasher } from './lightbar'
 import { parseModel } from './models'
-import { RotorModel, type RotorLook } from './rotor'
+import { RotorModel } from './rotor'
 import { litMaterial } from './lit'
-import { slideBack, slideOf } from './looks'
+import { rotorOf, searchlightOf, slideBack, slideOf } from './looks'
 
 export const POLICE_HELI_MODEL_URL = assetUrl('models/police_heli.glb')
 
-/** Two long blades turn slower than the gunship's five, and the tail rotor about five times as fast as them. */
-const ROTORS: RotorLook = { speed: 22, tail: 1.4 }
 const GLASS_OPACITY = 0.35
-/** How far the searchlight is dipped below the nose: a rise over a run of 1. */
-const LAMP_DIP = 0.3
-/** How far ahead of the lamp's middle the beam starts, metres, so it does not light the nose over it. */
-const LAMP_AHEAD = 0.3
+/** Where the searchlight fixed under the nose is, how far ahead of it its beam starts, and how far it is dipped (`looks`). */
+const LAMP = (() => {
+  const searchlight = searchlightOf(KIND_POLICE_HELI)
+  if (!('nose' in searchlight)) throw new Error('its searchlight is fixed under its nose')
+  return searchlight
+})()
 let asset: Node | null = null
 
 /**
@@ -57,7 +57,7 @@ export class PoliceHeliModel extends RotorModel implements Flasher {
   constructor() {
     if (!asset) throw new Error('loadPoliceHeliModel() must finish before police helicopters are created')
     const model = asset.clone()
-    super(model, ROTORS)
+    super(model, rotorOf(KIND_POLICE_HELI))
     this.turret = model.getObjectByName('turret')!
     this.gun = model.getObjectByName('gun')!
     this.gunRest = this.gun.position.z
@@ -103,12 +103,12 @@ export class PoliceHeliModel extends RotorModel implements Flasher {
   /** From just ahead of the lamp under the nose, along it and dipped towards the ground ahead. */
   searchlight() {
     const { position, quaternion } = this.root
-    const [x, y, z] = POLICE_HELI_LAMP
-    this.beam.at.set(x, y, z - LAMP_AHEAD).applyQuaternion(quaternion)
+    const [x, y, z] = LAMP.nose
+    this.beam.at.set(x, y, z - LAMP.ahead).applyQuaternion(quaternion)
     this.beam.at.x += position.x
     this.beam.at.y += position.y
     this.beam.at.z += position.z
-    this.beam.direction.set(0, -LAMP_DIP, -1).normalize().applyQuaternion(quaternion)
+    this.beam.direction.set(0, -LAMP.dip, -1).normalize().applyQuaternion(quaternion)
     return this.beam
   }
 

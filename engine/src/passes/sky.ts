@@ -740,6 +740,26 @@ function makeCloudMap(device: GPUDevice): GPUTexture {
     mipLevelCount: levels,
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   })
+  const texels = cloudMapTexels()
+  let width = size
+  let start = 0
+  for (let level = 0; level < levels; level++) {
+    const bytes = width * width * 4
+    device.queue.writeTexture({ texture, mipLevel: level }, texels, { offset: start, bytesPerRow: width * 4 }, [width, width])
+    start += bytes
+    width = Math.max(1, width / 2)
+  }
+  return texture
+}
+
+/**
+ * The cloud map's texels (`makeCloudMap`): `CLOUD_MAP_SIZE`² of four bytes, then each smaller level down
+ * to one texel. The Quest's engine makes the same (`vkengine::clouds::map`), held to it by the checks
+ * `quest-sky.spec.ts` writes.
+ */
+export function cloudMapTexels(): Uint8Array<ArrayBuffer> {
+  const size = CLOUD_MAP_SIZE
+  const levels = Math.log2(size) + 1
   const broad = fbm(size, 4, 4, 6, 0x5eed)
   const fine = fbm(size, 8, 8, 4, 0xc10d)
   const slow = fbm(size, 2, 2, 3, 0x51e7)
@@ -748,20 +768,23 @@ function makeCloudMap(device: GPUDevice): GPUTexture {
   stretch(fine)
   stretch(slow)
   stretch(streaks)
+  let total = 0
+  for (let width = size; width >= 1; width /= 2) total += width * width * 4
+  const out = new Uint8Array(total)
   let width = size
+  let start = 0
   let channels = [broad, fine, slow, streaks]
   for (let level = 0; level < levels; level++) {
-    const data = new Uint8Array(width * width * 4)
     for (let i = 0; i < width * width; i++) {
-      for (let c = 0; c < 4; c++) data[i * 4 + c] = Math.round(channels[c]![i]! * 255)
+      for (let c = 0; c < 4; c++) out[start + i * 4 + c] = Math.round(channels[c]![i]! * 255)
     }
-    device.queue.writeTexture({ texture, mipLevel: level }, data, { bytesPerRow: width * 4 }, [width, width])
+    start += width * width * 4
     if (width > 1) {
       channels = channels.map((values) => halve(values, width))
       width /= 2
     }
   }
-  return texture
+  return out
 }
 
 /**

@@ -51,6 +51,10 @@ pub const MARK_LIFE: f32 = 15.0;
 pub const MARK_STEP: f32 = 0.35;
 /// A wheel that jumps further than this between marks starts a new strip, metres: a respawn.
 pub const MARK_JUMP: f32 = 4.0;
+/// A vehicle drawn moving faster than this between two frames was put somewhere else (a respawn, a
+/// snapshot after a gap), m/s: what its wheels did between them means nothing, so its marks lift and
+/// its speed is measured afresh.
+pub const JUMP: f32 = 150.0;
 /// How far over the ground a mark lies, metres.
 pub const MARK_LIFT: f32 = 0.03;
 /// The pieces of marks kept at most: the oldest gives way. The Quest keeps half as many.

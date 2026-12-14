@@ -9,6 +9,8 @@ edition.workspace = true
 # Gameplay numbers stay in `shared`.
 
 [dependencies]
+# What the Quest's engine table names each kind of ground as (`ground::Ground`).
+serde.workspace = true
 # The kind ids and the vehicle table every kind here must have a row in.
 shared.workspace = true
 # The kinds of ground (`SURFACE_*`) a blast throws up the colour of.

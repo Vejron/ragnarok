@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { Matrix4, Quaternion, SkinnedMesh, Vector3 } from '@ragnarok/engine'
 import { describe, expect, it } from 'vitest'
 import { Character, Crowd, MAG_IN, parseCharacter } from '@/render/character'
-import { boxOf } from './helpers'
+import { boxOf, posed } from './helpers'
 import { colorFor } from '@/profile'
 import { LIMB_ARM_L } from '@/net/codec'
 import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, fillsHands, itemDef } from '@/sim/items'
@@ -20,7 +20,7 @@ async function crowd() {
   const data = copy.buffer
   const c = new Crowd()
   c.asset = await parseCharacter(data)
-  return c
+  return posed(c)
 }
 
 /** Runs the character for `seconds`, moving at (vx, vz) while facing `yaw`. */
@@ -791,10 +791,11 @@ describe('Character losing limbs', () => {
     expect(keys).not.toContain('forearm_R')
     expect(keys).toContain('thigh_L')
     expect(keys).toContain('shin_R')
-    // Respawned whole.
+    // Respawned whole, from its next pose on.
     person.dead = true
     person.dead = false
     expect(person.limbs).toBe(0)
+    run(person, 0, 0, 0, 1 / 60)
     expect(thigh.scale.y).toBe(1)
     expect(bone('stump_thigh_L').scale.x).toBe(0)
     person.dispose()

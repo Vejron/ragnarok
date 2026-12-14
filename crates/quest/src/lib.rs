@@ -1,5 +1,5 @@
 //! The Quest 3's native client ([docs/QUEST.md](../../../docs/QUEST.md)). For now it is two things: a
-//! world drawn by the engine and flown through ([`world`], phase 3), and phase 0's spike ([`spike`]),
+//! world drawn by the engine and flown through ([`world`]), and the spike ([`spike`]),
 //! which measures what a frame can afford.
 //!
 //! The Android runtime loads this library as a NativeActivity and calls `android_main`. The library
@@ -14,13 +14,11 @@ pub mod echo;
 pub mod engines;
 pub mod fire;
 pub mod flights;
-pub mod flinch;
 pub mod flying;
 pub mod gibs;
 pub mod grip;
 pub mod guns;
 pub mod handling;
-pub mod ragdoll;
 pub mod hull;
 pub mod loading;
 pub mod menu;
@@ -33,7 +31,6 @@ pub mod models;
 pub mod notice;
 pub mod rams;
 pub mod recoil;
-pub mod revs;
 pub mod scope;
 pub mod sound;
 pub mod turret;

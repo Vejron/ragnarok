@@ -39,7 +39,7 @@ export class SunShadow {
   step = 0
   /**
    * Whether shadows carry on past the near square, from the sun's horizon over the world's heights
-   * (`docs/SUN-HORIZON.md`): a top-down map of how high the casters that hold still stand, and from it,
+   * (`docs/RENDERING.md#far-shadows`): a top-down map of how high the casters that hold still stand, and from it,
    * for each of its texels, how high a point must be there to see the sun.
    */
   far = false
@@ -161,9 +161,9 @@ export class Scene extends Node {
   grade: Grade | null = null
   /** Short-lived point lights (blasts, flashes); call `lights.update(dt)` each frame. */
   readonly lights = new PointLights()
-  /** Craters the ground's materials (`craters: true`) are marked by: SCORCH.md. */
+  /** Craters the ground's materials (`craters: true`) are marked by: DESTRUCTION.md#scorch. */
   readonly craters = new Craters()
-  /** Damage drawn on meshes' surfaces (`Mesh.scars`): HULL-DAMAGE.md. */
+  /** Damage drawn on meshes' surfaces (`Mesh.scars`): VEHICLES.md#scars-and-the-blow. */
   readonly scars = new Scars()
   toneMapping: ToneMapping = 'none'
   exposure = 1

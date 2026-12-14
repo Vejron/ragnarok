@@ -1,6 +1,6 @@
 // What predicting the local player costs over the fixture world: the soldier's and a driven vehicle's
 // inputs stepped as they are made, and snapshots replayed over, best of seven runs. For comparing the
-// prediction before and after a change to it (PARITY.md, step 4). Skipped unless asked for:
+// prediction before and after a change to it. Skipped unless asked for:
 //
 //   npm run build:wasm -- --release && BENCH=1 npx vitest run predict.bench --silent=false
 import { readFileSync, readdirSync } from 'node:fs'

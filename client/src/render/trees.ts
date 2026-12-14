@@ -1369,7 +1369,7 @@ export function removeTreeInstance(group: Node, index: number): boolean {
 
 /**
  * Draws tree number `index` of a tile drawn in `group` again, at `scale` of its size about its foot:
- * a sapling or a young tree growing back, or 1 for whole (REGROWTH.md). Returns false if the tile
+ * a sapling or a young tree growing back, or 1 for whole (DESTRUCTION.md#regrowth). Returns false if the tile
  * does not draw it.
  */
 export function showTreeInstance(group: Node, index: number, scale: number): boolean {

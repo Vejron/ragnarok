@@ -24,7 +24,7 @@ use tokio::time::{MissedTickBehavior, interval};
 /// One bot in this many carries an anti-tank weapon in the standard loadout (BOTS.md).
 const ANTI_TANK_ONE_IN: u32 = 4;
 /// A police officer shoots as well as this (`Aim::skill`), and has at least this much courage
-/// (EMERGENCY.md).
+/// (TRAFFIC.md#emergency-services).
 const OFFICER_SKILL: f32 = 0.5;
 const OFFICER_COURAGE: f32 = 0.7;
 
@@ -180,13 +180,6 @@ impl Game {
         }
         for mechanic in &mut game.mechanics {
             mechanic.on_start(&mut game.world);
-        }
-        for bot in std::mem::take(&mut game.world.map.placed_bots) {
-            let route = bot.route.iter().map(|point| point.map(from_cm)).collect();
-            match game.add_bot(bot.at.map(from_cm), bot.team, route) {
-                Some(id) => game.world.entities.get_mut::<Bot>(id).expect("just added").aim.skill = bot.skill.clamp(0.0, 1.0),
-                None => tracing::warn!(MAX_BOTS, "too many bots, placed bot skipped"),
-            }
         }
         Ok(game)
     }
@@ -393,7 +386,7 @@ impl Game {
     }
 
     /// Raises a zombie at `at` (`[x, z]`, metres) on `TEAM_ZOMBIES`: a player with no connection and
-    /// empty hands, whose input `Zombies` writes (ZOMBIES.md). Each has a shambling pace of its own,
+    /// empty hands, whose input `Zombies` writes (GAME-MODES.md#zombies). Each has a shambling pace of its own,
     /// and one in `ZOMBIE_RUNNER_ONE_IN` runs. `None` when there are `MAX_ZOMBIES` up already.
     pub fn add_zombie(&mut self, at: [f32; 2]) -> Option<u32> {
         use crate::mechanics::Zombie;
@@ -761,15 +754,15 @@ impl Game {
         self.broadcast(encode(&Cratered { tag: S_CRATERED, live: true, craters }));
     }
 
-    /// Once every `HEAL_CHECK_TICKS`, heals the dug ground (CRATERS.md, "Healing") and grows back the
-    /// felled trees and mends the broken fences and walls (REGROWTH.md) that nobody can see and
+    /// Once every `HEAL_CHECK_TICKS`, heals the dug ground (DESTRUCTION.md#craters, "Healing") and grows back the
+    /// felled trees and mends the broken fences and walls (DESTRUCTION.md#regrowth) that nobody can see and
     /// nothing stands on, and tells everyone what changed.
     fn heal(&mut self) {
         if !self.world.tick.is_multiple_of(HEAL_CHECK_TICKS) {
             return;
         }
         let (eyes, things) = self.watchers();
-        // A vehicle left out of fuel goes home by the same rule: when nobody is near enough to see it go (FUEL.md).
+        // A vehicle left out of fuel goes home by the same rule: when nobody is near enough to see it go (VEHICLES.md#fuel).
         crate::mechanics::reclaim_stranded(&mut self.world, &eyes);
         if self.world.dug_tiles.is_empty() && !self.world.regrowing() {
             return;
@@ -1141,6 +1134,23 @@ mod tests {
         assert!(game.world.dig_crater([0.0, 3.0, -30.0], 5.6, 1.0, Strike::DOWN));
         assert_eq!(game.world.dug_tiles.keys().copied().collect::<Vec<_>>(), vec![(0, 0), (1, 0)]);
         assert_eq!(game.world.dug_ground().iter().map(|t| (t.col, t.row)).collect::<Vec<_>>(), vec![(0, 0), (1, 0)]);
+    }
+
+    #[test]
+    fn what_lies_on_the_ground_sinks_into_a_crater_dug_under_it_and_what_lies_on_a_roof_does_not() {
+        let mut game = four_tile_game();
+        let on_ground = game.world.add_pickup([1.0, 3.5, 0.0], 1, 1, false);
+        let on_roof = game.world.add_pickup([-1.0, 9.0, 0.0], 1, 1, false);
+        let out_of_reach = game.world.add_pickup([20.0, 3.5, 0.0], 1, 1, false);
+        assert!(game.world.dig_crater([0.0, 3.0, 0.0], 5.6, 1.0, Strike::DOWN));
+        let over = |game: &Game, id: u32| {
+            let [x, y, z] = game.world.pickup_position(id).unwrap();
+            (y, y - game.world.map.ground.height_at(x, z))
+        };
+        let (y, above) = over(&game, on_ground);
+        assert!(y < 3.4 && (above - 0.5).abs() < 1e-4, "it lies as high over the crater as it did over the ground: {y}, {above}");
+        assert_eq!(over(&game, on_roof).0, 9.0, "on a roof it stays");
+        assert_eq!(over(&game, out_of_reach).0, 3.5, "out of the crater it stays");
     }
 
     /// A 200 m square of ground 3 m up, samples 5 m apart, cut into four tiles 100 m a side.
@@ -1829,7 +1839,7 @@ mod tests {
     /// Not a regression test: what the first bite of each building costs, which cuts it into cells
     /// (`World::cut_building`: unpacking them, the anchors, the inside, how it is held up), and the
     /// dearest ones with their grids.
-    /// `RAGNAROK_WORLD=$PWD/worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture first_cut_cost`
+    /// `RAGNAROK_WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture first_cut_cost`
     #[test]
     #[ignore]
     fn first_cut_cost() {
@@ -1872,7 +1882,7 @@ mod tests {
     /// Not a regression test: what shelling one big house costs the server, shot by shot, to aim
     /// optimisation at. The house with the most look triangles takes 40 bites the size a tank's
     /// shell takes, 20 ticks of structure checks between them.
-    /// `RAGNAROK_WORLD=$PWD/worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture demolition_cost`
+    /// `RAGNAROK_WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture demolition_cost`
     /// (the path whole: tests run in the crate). `DEMOLITION_OUT=<file>` writes the cuts out for the client's `destruction.bench`.
     #[test]
     #[ignore]
@@ -1974,123 +1984,4 @@ mod tests {
         }
     }
 
-    /// Not a regression test: shells a stretch of real bridge (the viaduct by Backen in `home`) down
-    /// the middle of its deck and draws what is left of each section from above, to see what hangs on.
-    /// `RAGNAROK_WORLD=$PWD/worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture bridge_wreckage`
-    /// `SINGLE=1` fires one shell at each section's middle instead and says what it took;
-    /// `WRECKAGE_OUT=<file>` writes the cuts out for the client's `view.carved` to replay.
-    #[test]
-    #[ignore]
-    fn bridge_wreckage() {
-        let path = std::env::var_os("RAGNAROK_WORLD").map(std::path::PathBuf::from).expect("RAGNAROK_WORLD");
-        let (map, _) = crate::read_world(&path).expect("a world");
-        let mut game = Game::new(map, 0).unwrap();
-        let world = &mut game.world;
-        // The viaduct by Backen in `home`, over the river.
-        let near = |c: [f32; 2]| (-1120.0..-1040.0).contains(&c[0]) && (170.0..380.0).contains(&c[1]);
-        let sections: Vec<usize> = (0..world.map.buildings.len())
-            .filter(|&i| world.map.buildings[i].kind == shared::world::BUILDING_BRIDGE)
-            .filter(|&i| {
-                let f = &world.map.buildings[i].footprint;
-                let n = f.len() as f32;
-                near([f.iter().map(|p| p[0] as f32).sum::<f32>() / n / 100.0, f.iter().map(|p| p[1] as f32).sum::<f32>() / n / 100.0])
-            })
-            .collect();
-        let bite = shared::consts::EXPLOSION_RADIUS * crate::mechanics::CARVE_REACH;
-        println!("{} sections, bite {bite:.1} m", sections.len());
-        for &index in &sections {
-            let id = world.map.building_ids[index];
-            let b = world.map.buildings[index].clone();
-            let pts: Vec<[f32; 2]> = b.footprint.iter().map(|p| [p[0] as f32 / 100.0, p[1] as f32 / 100.0]).collect();
-            // The long way across the footprint: its two corners farthest apart.
-            let (mut a, mut c, mut best) = (pts[0], pts[0], 0.0);
-            for &p in &pts {
-                for &q in &pts {
-                    let d = (p[0] - q[0]).hypot(p[1] - q[1]);
-                    if d > best {
-                        (a, c, best) = (p, q, d);
-                    }
-                }
-            }
-            let top = (b.base + b.height) as f32 / 100.0;
-            if std::env::var_os("COLUMN").is_some() {
-                // A Carl Gustaf round's bite (`blast_bridge`: a rocket's 5 m, a fifth of it, full strength)
-                // into each column 3 m up its side, one then the other, the structure checks run after each.
-                let bite = shared::consts::ROCKET_BLAST_RADIUS * 0.2;
-                let Some(carving) = world.carving(id) else { continue };
-                let shell = &carving.shell;
-                let layer = 4usize;
-                let low: Vec<[i32; 3]> = shell.solid_cells().into_iter().filter(|&c| shell.coords(c)[1] == layer).map(|c| shell.centre(c)).collect();
-                let total = shell.solid_cells().len();
-                let _ = &carving;
-                // The two cells of that layer farthest apart: one on each column's outer side.
-                let (mut p, mut q, mut best) = (low[0], low[0], -1i64);
-                for &a in &low {
-                    for &b in &low {
-                        let d = ((a[0] - b[0]) as i64).pow(2) + ((a[2] - b[2]) as i64).pow(2);
-                        if d > best {
-                            (p, q, best) = (a, b, d);
-                        }
-                    }
-                }
-                let mut report = Vec::new();
-                println!("section {index}: dims {:?}, columns hit at {p:?} and {q:?}", shell.dims);
-                for at in [p, q] {
-                    let cut = world.carve(id, at.map(|v| v as f32 / 100.0), bite);
-                    println!("  hit: {} blasted, {} cut off at once", cut.as_ref().map_or(0, |c| c.blasted.len()), cut.as_ref().map_or(0, |c| c.fell.len()));
-                    world.flush_buildings();
-                    for _ in 0..600 {
-                        world.tick = world.tick.wrapping_add(1);
-                        world.settle();
-                        world.flush_buildings();
-                    }
-                    let gone = world.carves.get(&id).map_or(0, |c| c.removed.iter().filter(|&&g| g).count());
-                    report.push(gone);
-                }
-                println!("section {index}: {total} cells, {} low cells in layer {layer}; gone after one column hit {}, after both {}", low.len(), report[0], report[1]);
-                continue;
-            }
-            if std::env::var_os("SINGLE").is_some() {
-                let mid = [(a[0] + c[0]) / 2.0, top - 0.5, (a[1] + c[1]) / 2.0];
-                let cut = world.carve(id, mid, bite);
-                let (dims, cells) = world.carves.get(&id).map_or(([0; 3], 0), |c| (c.shell.dims, c.shell.solid_cells().len()));
-                println!("section {index}: one shell at its middle: {:?} of {cells}, dims {dims:?}, {:.0} m long", cut.map(|cut| (cut.blasted.len(), cut.fell.len())), best);
-                continue;
-            }
-            let steps = (best / 2.0) as i32;
-            for k in 1..steps {
-                let t = k as f32 / steps as f32;
-                world.carve(id, [a[0] + (c[0] - a[0]) * t, top - 0.5, a[1] + (c[1] - a[1]) * t], bite);
-                world.flush_buildings();
-            }
-            for _ in 0..600 {
-                world.tick = world.tick.wrapping_add(1);
-                world.settle();
-                world.flush_buildings();
-            }
-        }
-        // `WRECKAGE_OUT=<file>`: every cut in order, as the client's `carved` takes them.
-        if let Some(out) = std::env::var_os("WRECKAGE_OUT") {
-            let cuts: Vec<serde_json::Value> = world.fresh.carved.iter().map(|(id, point, cut)| serde_json::json!({ "col": id.col, "row": id.row, "index": id.index, "point": point, "blasted": cut.blasted, "fell": cut.fell })).collect();
-            std::fs::write(out, serde_json::to_string(&cuts).unwrap()).unwrap();
-        }
-        for &index in &sections {
-            let id = world.map.building_ids[index];
-            let Some(carving) = world.carves.get(&id) else { continue };
-            let shell = &carving.shell;
-            let standing: Vec<u32> = shell.solid_cells().into_iter().filter(|&id| !carving.removed[id as usize]).collect();
-            println!("section {index}: {} of {} cells standing, dims {:?}", standing.len(), shell.solid_cells().len(), shell.dims);
-            // From above: the highest standing layer in each column, as a digit (relative to the top layer), or '.'.
-            let [nx, ny, nz] = shell.dims;
-            for z in 0..nz {
-                let row: String = (0..nx)
-                    .map(|x| match (0..ny).rev().find(|&y| standing.contains(&shell.index(x, y, z))) {
-                        Some(y) => char::from_digit(((ny - 1 - y) % 10) as u32, 10).unwrap(),
-                        None => '.',
-                    })
-                    .collect();
-                println!("  {row}");
-            }
-        }
-    }
 }

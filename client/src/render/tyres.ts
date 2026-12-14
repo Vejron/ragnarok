@@ -76,6 +76,8 @@ const OUTBOARD_FULL_SPEED = 12
 const SLAP_SPEED = 2.5
 /** How quickly the smoothed slips and acceleration follow, per second. */
 const SMOOTHING = 12
+/** Keys a vehicle's wheels' marks are laid under: its id times this, plus the wheel's index. More than any vehicle has wheels. */
+const WHEEL_KEYS = 64
 
 /** How deep a rut is, and the smoke, dust, gravel, clods and spray off a wheel (`looks::tyres`). */
 const { rut: RUT, grassDust: GRASS_DUST, gravel: GRAVEL, clods: CLODS, spray: SPRAY } = TYRES
@@ -105,7 +107,10 @@ export class VehicleFx {
   wheelSlip = 0
   /** How hard its driver works the engine, -1..1 (`Steer.throttle`): against its travel, the brake locks every wheel, and otherwise only the handbrake's rear ones. Set before `update`. */
   throttle = 0
-  private lastPosition: Vector3 | null = null
+  /** Where it was drawn this frame, and last frame if `seen`. */
+  private readonly here = new Vector3()
+  private readonly lastPosition = new Vector3()
+  private seen = false
   private measured = false
   private speed = 0
   private accel = 0
@@ -127,6 +132,8 @@ export class VehicleFx {
   private heading: number | null = null
   private turning = 0
   private down = true
+  /** Its hull's underside over the ground under it, metres (`clearance`). */
+  private under = Infinity
   /** Whether a wheel was in water last frame. */
   private wet = false
   /** The lowest of its wheels' contacts in water this frame, metres up; null with none in water. */
@@ -147,6 +154,8 @@ export class VehicleFx {
   private readonly offset = new Vector3()
   private readonly side = new Vector3()
   private readonly forward = new Vector3()
+  /** Its up, worked out in place when asked whether it is upright. */
+  private readonly up = new Vector3()
   /** How fast it is going, m/s, as drawn. */
   readonly velocity = new Vector3()
   /**
@@ -198,6 +207,24 @@ export class VehicleFx {
     return this.down
   }
 
+  /** Whether it has wheels or tracks, which say whether it is on the ground (`grounded`). */
+  get hasWheels() {
+    return this.fx.wheels !== null
+  }
+
+  /** How fast it is going, m/s, smoothed: what it is heard going, for the Doppler shift. */
+  get smoothedVelocity(): Readonly<Vector3> {
+    return this.smoothed
+  }
+
+  /**
+   * How high its hull's underside is over the ground under it, metres, for a kind with no wheels to
+   * touch it with: whether it is down or flying. Infinite for one with wheels, or not yet seen.
+   */
+  get clearance() {
+    return this.under
+  }
+
   /** The highest speed it had over the last few tenths of a second, m/s: how hard a crash was. */
   get impactSpeed() {
     return this.peak
@@ -228,17 +255,26 @@ export class VehicleFx {
     if (dt <= 0 || dt > 0.1) {
       // After a stall, differences from the last frame mean nothing: start afresh.
       this.lift(world)
-      this.lastPosition = null
+      this.seen = false
       this.heading = null
       this.measured = false
       this.soaked = null
       return
     }
-    const here = new Vector3(...position)
+    const here = this.here.set(position[0], position[1], position[2])
+    if (this.seen && here.distanceTo(this.lastPosition) > TYRES.jump * dt) {
+      // Put somewhere else (a respawn, a snapshot after a gap): what its wheels did between means nothing.
+      this.lift(world)
+      this.lastPosition.copy(here)
+      this.heading = null
+      this.measured = false
+      this.soaked = null
+      return
+    }
     const distance = world.camera.distanceTo(here)
-    this.q.set(...rotation)
+    this.q.set(rotation[0], rotation[1], rotation[2], rotation[3])
     this.forward.set(0, 0, -1).applyQuaternion(this.q)
-    if (this.lastPosition) {
+    if (this.seen) {
       this.velocity.copy(here).sub(this.lastPosition).divideScalar(dt)
       const along = this.velocity.dot(this.forward)
       this.peak = Math.max(Math.hypot(this.velocity.x, this.velocity.z), this.peak * Math.max(0, 1 - dt * 4))
@@ -260,7 +296,9 @@ export class VehicleFx {
       this.heading = heading
       this.measured = true
     }
-    this.lastPosition = here
+    this.lastPosition.copy(here)
+    this.seen = true
+    if (!this.fx.wheels) this.under = here.y - halfExtentsOf(this.kind)[1] - world.groundAt(here.x, here.z)
     // A missile's motor trails fire and smoke while it burns, seen from further off than anything else's.
     if (this.fx.exhaust === 'rocket') {
       const v = this.velocity
@@ -290,6 +328,11 @@ export class VehicleFx {
     }
   }
 
+  /** How far its up points up, -1 upside down to 1 level: the height of its up vector. */
+  private upness() {
+    return this.up.set(0, 1, 0).applyQuaternion(this.q).y
+  }
+
   /** A rotary engine throws out burnt castor oil: a thin blue-grey trail from under the cowling. */
   private castorOil(world: FxWorld, here: Vector3, dt: number) {
     if (Math.random() > dt * 24) return
@@ -308,19 +351,21 @@ export class VehicleFx {
   }
 
   private wheels(world: FxWorld, layout: WheelLayout, steer: number, particles: boolean, dt: number) {
-    const upright = new Vector3(0, 1, 0).applyQuaternion(this.q).y > 0.5
+    const upright = this.upness() > 0.5
     let touching = !upright
-    const wet: Vector3[] = []
+    let wet = false
     this.wetBottom = null
     this.lowest = null
-    layout.contacts.forEach((local, wheel) => {
-      const contact = this.contact.set(local[0], local[1], local[2]).applyQuaternion(this.q).add(this.lastPosition!)
+    const contacts = layout.contacts
+    for (let wheel = 0; wheel < contacts.length; wheel++) {
+      const local = contacts[wheel]!
+      const contact = this.contact.set(local[0], local[1], local[2]).applyQuaternion(this.q).add(this.lastPosition)
       const steered = wheel < layout.steered
       this.side.set(1, 0, 0)
       if (steered) this.side.applyQuaternion(this.steerTurn.setFromAxisAngle(VehicleFx.UP, -steer * layout.maxSteer * (layout.shares?.[wheel] ?? 1)))
       this.side.applyQuaternion(this.q)
       // The contact patch moves with the body and swings round with its turning (+ is left, about up).
-      const offset = this.offset.copy(contact).sub(this.lastPosition!)
+      const offset = this.offset.copy(contact).sub(this.lastPosition)
       const sideways = (this.smoothed.x + this.turning * offset.z) * this.side.x + (this.smoothed.z - this.turning * offset.x) * this.side.z
       // Every wheel of a jeep and a tank is driven; a sports car pushes with its rear pair, and a plane with its propeller.
       const driven = this.fx.drivenFrom !== null && wheel >= this.fx.drivenFrom
@@ -331,11 +376,11 @@ export class VehicleFx {
 
       this.lowest = Math.min(this.lowest ?? Infinity, contact.y)
       const ground = world.groundAt(contact.x, contact.z)
-      const track = `${this.id}:${wheel}`
+      const track = this.id * WHEEL_KEYS + wheel
       if (contact.y - ground <= AIRBORNE) touching = true
       if (!upright || contact.y - ground > AIRBORNE) {
         world.skids.lift(track)
-        return
+        continue
       }
       contact.y = Math.max(contact.y, ground)
       const surface = world.surfaceAt(contact.x, contact.z)
@@ -346,15 +391,15 @@ export class VehicleFx {
       // In winter the marsh is frozen, and the lakes unless the world keeps its open water: ice takes no marks and throws nothing up.
       if ((iced && surface === SURFACE_WATER) || (winter && wetness > 0)) {
         world.skids.lift(track)
-        return
+        continue
       }
       // A marsh's pools splash as water does.
       if (surface === SURFACE_WATER || (wetness > 0 && inMarshPool(contact.x, contact.z, wetness))) {
         world.skids.lift(track)
-        wet.push(contact.clone())
+        wet = true
         this.wetBottom = Math.min(this.wetBottom ?? Infinity, contact.y)
         if (particles && moving > SPRAY.speed && Math.random() < dt * moving * SPRAY.rate) this.spray(world, contact)
-        return
+        continue
       }
       const soft = surface !== SURFACE_ASPHALT
       const look = markedOf(surface, winter)
@@ -364,24 +409,24 @@ export class VehicleFx {
       const strength = Math.max(slip, rut)
       if (strength > RUT.from) world.skids.mark(track, contact, this.side, layout.width, look.mark, look.alpha * Math.min(1, strength + RUT.boost))
       else world.skids.lift(track)
-      if (!particles) return
+      if (!particles) continue
 
       if (surface === SURFACE_ASPHALT) {
         if (slip > SMOKE.from && Math.random() < dt * SMOKE.rate * slip) this.cloud(world, contact, look.cloud, SMOKE.alpha, SMOKE.size, SMOKE.life)
-        return
+        continue
       }
       if (wetness > 0) {
         // Clods of mud off the tyres instead of dust: when they spin, and behind anything quick.
         const fling = slip + Math.max(0, moving - CLODS.speed) / CLODS.span
         if (Math.random() < dt * CLODS.rate * fling) this.gravel(world, contact, true)
-        return
+        continue
       }
       // Dust off the tyres only when they slide in a hard turn, lock or spin pulling away: none off a car
       // rolling along or standing still.
       if (slip > DUST.from && Math.random() < dt * DUST.rate * slip) this.cloud(world, contact, look.cloud, surface === SURFACE_GRASS ? GRASS_DUST : DUST.alpha, DUST.size, DUST.life)
       if (surface !== SURFACE_GRASS && !winter && slip > GRAVEL.from && Math.random() < dt * GRAVEL.rate * slip) this.gravel(world, contact)
-    })
-    this.wet = wet.length > 0
+    }
+    this.wet = wet
     // A landing is the first wheel touching after a real drop through the air.
     if (touching) {
       if (!this.down && this.airTime > 0.25 && this.fall > 3) this.landed = this.fall
@@ -399,7 +444,7 @@ export class VehicleFx {
    * goes quickly. Ploughed roads and lake ice give little; nothing comes off a track in the air.
    */
   private roost(world: FxWorld, snow: SnowRoost, roost: Roost, here: Vector3, distance: number, dt: number) {
-    if (new Vector3(0, 1, 0).applyQuaternion(this.q).y < 0.5) return
+    if (this.upness() < 0.5) return
     const [from, full] = roost.accel
     const pull = Math.min(1, Math.max(0, (this.accel - from) / (full - from)))
     const cruise = Math.min(0.3, Math.max(0, Math.abs(this.speed) - 8) / 30)
@@ -483,7 +528,7 @@ export class VehicleFx {
     // Wheels or tracks on the bed under the water drive through it, not over it.
     const skimming = afloat && this.wetBottom === null && Math.abs(meets - level) < SKIM_DRAFT && moving > SKIM_SPEED
     // A seaplane lying on its pontoons is down, moving or not.
-    if (this.fx.keel !== undefined && afloat && here.y - hy < level && new Vector3(0, 1, 0).applyQuaternion(this.q).y > 0.5) {
+    if (this.fx.keel !== undefined && afloat && here.y - hy < level && this.upness() > 0.5) {
       this.down = true
       this.airTime = 0
     }
@@ -670,7 +715,8 @@ export class VehicleFx {
 
   /** Ends every mark this vehicle is laying. */
   lift(world: Pick<FxWorld, 'skids'>) {
-    this.fx.wheels?.contacts.forEach((_, wheel) => world.skids.lift(`${this.id}:${wheel}`))
+    const wheels = this.fx.wheels?.contacts.length ?? 0
+    for (let wheel = 0; wheel < wheels; wheel++) world.skids.lift(this.id * WHEEL_KEYS + wheel)
   }
 }
 

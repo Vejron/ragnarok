@@ -1,4 +1,4 @@
-//! Rivers that OpenStreetMap draws as a line, laid out as water like any river (RIVER-CHANNELS.md).
+//! Rivers that OpenStreetMap draws as a line, laid out as water like any river (WATER.md#rivers-drawn-as-lines).
 //!
 //! A big river is a polygon from bank to bank. A smaller one is a centre line, here and there with a
 //! wider pool painted over it. Such a line is cut into channels, each the stretch of it outside the

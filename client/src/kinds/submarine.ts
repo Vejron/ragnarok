@@ -17,9 +17,9 @@ export const SUBMARINE: VehicleKind = {
     distance: SUB_DISTANCE,
     reload: null,
     seats: [
-      { rig: DRIVE, role: 'captain', board: 'E: take command of the submarine', enclosed: true },
+      { rig: DRIVE, role: 'captain', board: 'E: take command of the submarine' },
       // Holding aim zooms the periscope, as a gun's sight does.
-      { rig: { name: 'periscope' }, role: 'periscope', board: 'E: man the periscope', sight: true, enclosed: true },
+      { rig: { name: 'periscope' }, role: 'periscope', board: 'E: man the periscope', sight: true },
     ],
   },
   sound: {

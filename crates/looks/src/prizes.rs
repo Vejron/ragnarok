@@ -1,5 +1,5 @@
-//! The prizes a soldier carries on their back and drops when they die: the backpack (BACKPACK.md) and a
-//! delivery's parcel (DELIVERY.md). Their models (`backpack.glb`, `parcel.glb`, built by
+//! The prizes a soldier carries on their back and drops when they die: the backpack (GAME-MODES.md#the-backpack) and a
+//! delivery's parcel (GAME-MODES.md#deliveries). Their models (`backpack.glb`, `parcel.glb`, built by
 //! `tools/vehicles/build_prizes.py`) are at the size they are worn; lying on the ground to be picked up,
 //! each is drawn larger, so it catches the eye.
 

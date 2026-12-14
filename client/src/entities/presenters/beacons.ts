@@ -48,10 +48,9 @@ export class Beacons implements Presenter<Frame> {
 
   begin(frame: Frame) {
     this.night = nightAt(dayPhase(frame.tick, TICK_RATE))
-    this.world.sounds.beginSirens()
   }
 
-  update(id: number, { entity, velocity }: Sampled, frame: Frame) {
+  update(id: number, { entity }: Sampled, frame: Frame) {
     const model = this.vehicles.model(id)
     const placed = this.vehicles.placed.get(id)
     if (!flashes(model) || !model.hasBeacons || !placed) return
@@ -64,16 +63,12 @@ export class Beacons implements Presenter<Frame> {
     const side = (Math.floor(frame.now / BEACON_SIDE_MS) + id) % 2 === 0 ? 0 : 1
     const at = model.flash(side)!
     this.world.lights.hold(at.x, at.y + LIFT, at.z, { color: COLOR, intensity: INTENSITY * (BY_DAY + (1 - BY_DAY) * this.night), radius: REACH })
-    this.world.sounds.siren(id, [placed.x, placed.y, placed.z], [velocity[0], 0, velocity[1]])
-  }
-
-  end() {
-    this.world.sounds.endSirens()
+    // Heard from the vehicle as it was reported this frame, at its smoothed velocity.
+    this.world.sounds.siren(id)
   }
 
   // Its model goes with the vehicle (`Vehicles`), lenses and all.
   remove(id: number) {
     this.flashing.delete(id)
-    this.world.sounds.dropSiren(id)
   }
 }

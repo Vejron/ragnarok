@@ -1,4 +1,4 @@
-//! Getting in and out of a car by its doors, bailing out, and doors coming off (DOORS.md).
+//! Getting in and out of a car by its doors, bailing out, and doors coming off (VEHICLES.md#doors).
 
 use super::*;
 use shared::protocol::KIND_VOLVO_240;

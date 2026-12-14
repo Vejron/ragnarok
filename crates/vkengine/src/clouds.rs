@@ -498,6 +498,46 @@ mod tests {
         assert!(across < within * 2, "{across} across the edge, {within} within");
     }
 
+    /// FNV-1a over `bytes`, 32 bits, as the browser's check hashes a level.
+    fn fnv(bytes: &[u8]) -> u32 {
+        bytes.iter().fold(0x811c_9dc5u32, |h, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+    }
+
+    #[test]
+    fn the_cloud_map_and_its_drift_are_the_browsers() {
+        // Written by the browser's `quest-sky.spec.ts` from its own cloud map and `cloudDrift`.
+        let checks: serde_json::Value = serde_json::from_str(include_str!("clouds.checks.generated.json")).unwrap();
+        let numbers = |row: &serde_json::Value| row.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+        let map = map();
+        let mut starts = Vec::new();
+        let mut start = 0;
+        for (level, row) in checks["levels"].as_array().unwrap().iter().enumerate() {
+            let [side, hash] = numbers(row)[..] else { panic!("{row}") };
+            let bytes = (side * side * 4.0) as usize;
+            assert_eq!(f64::from(fnv(&map[start..start + bytes])), hash, "level {level}, {side} texels a side");
+            starts.push((start, side as usize));
+            start += bytes;
+        }
+        assert_eq!(start, map.len());
+        for row in checks["texels"].as_array().unwrap() {
+            let row = numbers(row);
+            let (start, side) = starts[row[0] as usize];
+            let at = start + (row[2] as usize * side + row[1] as usize) * 4;
+            assert_eq!(map[at..at + 4].iter().map(|&b| f64::from(b)).collect::<Vec<_>>(), row[3..], "{row:?}");
+        }
+        for row in checks["drift"].as_array().unwrap() {
+            let row = numbers(row);
+            let drift = drift(row[0]);
+            let got = [drift.cumulus[0], drift.cumulus[1], drift.cirrus[0], drift.cirrus[1], drift.clock].map(f64::from);
+            for (k, (got, want)) in got.iter().zip(&row[1..]).enumerate() {
+                // A whole number of tiles apart is the same place. The wind's loops add up the error
+                // of its numbers over the clock: half a metre after six weeks, on a tile 6 km wide.
+                let apart = (got - want).abs();
+                assert!(apart.min(REPEAT - apart) < 0.01 + row[0] * 2e-7, "{k} at {} s: {got} against {want}", row[0]);
+            }
+        }
+    }
+
     #[test]
     fn the_wind_carries_the_clouds_nine_metres_a_second_and_the_cirrus_faster() {
         let (a, b) = (drift(1000.0), drift(1001.0));

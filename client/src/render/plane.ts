@@ -7,17 +7,10 @@ import type { Arms, Turret } from '@/entities/units'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
 import { Cockpit, type CockpitView } from './cockpit'
-import { coatsOf, pick, slideBack, slideOf, type Slide } from './looks'
+import { coatsOf, followSpeed, lookOf, pick, propSpeed, slideBack, slideOf, type Prop, type Slide } from './looks'
 
 export const PLANE_MODEL_URL = assetUrl('models/plane.glb')
 
-/**
- * Propeller speed with the engine running, and windmilling with the blip switch in, rad/s, and how fast
- * it gets there, rad/s². A real rotary turns twenty times a second; drawn at that it strobes.
- */
-const PROP_SPEED = 45
-const PROP_CUT_SPEED = 14
-const PROP_ACCEL = 30
 /** How far the control surfaces swing at full deflection, radians, and the turn rates that give it, rad/s. */
 const SURFACE_THROW = 0.45
 const PITCH_FULL = 1.0
@@ -91,6 +84,8 @@ export class PlaneModel implements VehicleModel {
   private readonly ailerons: [Node, Node] | undefined
   private readonly bombs: Node[]
   private readonly paint: Material
+  /** How its propeller turns (`KindLook.prop`), or `null` for a kind drawn as a plane with none (the Ion, the Anvil). */
+  private readonly propLook: Prop | null
   private propSpeed = 0
   private lastUpdate = performance.now()
   /** `performance.now()` of each forward gun's last round, and the ring gun's. */
@@ -128,6 +123,7 @@ export class PlaneModel implements VehicleModel {
     this.ringLength = look.ringLength ?? PLANE_REAR_LENGTH
     this.blasters = look.blasters ?? false
     this.slide = slideOf(look.kind)
+    this.propLook = lookOf(look.kind).prop
     this.paint = litMaterial({ color: pick(coatsOf(look.kind), id), ...PAINTED })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
@@ -170,12 +166,14 @@ export class PlaneModel implements VehicleModel {
     this.root.quaternion.set(...rotation)
     this.measureRates(dt)
 
+    // Its propeller turns while someone flies it and windmills with the blip switch in (`looks::spin`).
     const running = (seats[0] ?? 0) !== 0
     const cut = ((arms?.flags ?? 0) & ARMS_CUT) !== 0
-    const target = !running ? 0 : cut ? PROP_CUT_SPEED : PROP_SPEED
-    const step = PROP_ACCEL * dt
-    this.propSpeed += Math.max(-step, Math.min(step, target - this.propSpeed))
-    if (this.prop) this.prop.rotation.z += this.propSpeed * dt
+    if (this.prop && this.propLook) {
+      const { up, down } = this.propLook
+      this.propSpeed = followSpeed(this.propSpeed, propSpeed(this.propLook, running, cut, 0), up, down, dt)
+      this.prop.rotation.z += this.propSpeed * dt
+    }
 
     // The surfaces hang behind their hinges (+Z), so a + turn about X drops a trailing edge and one about Y
     // swings it right. Elevator up to pitch up, rudder to the side of the turn, and to roll the right wing

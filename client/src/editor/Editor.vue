@@ -2,7 +2,6 @@
 import { onBeforeUnmount } from 'vue'
 import CachePanel from './CachePanel.vue'
 import EditorMap from './EditorMap.vue'
-import PlacedBotsNotice from './PlacedBotsNotice.vue'
 import ScenarioPanel from './ScenarioPanel.vue'
 import ToolPanel from './ToolPanel.vue'
 import WorldPanel from './WorldPanel.vue'
@@ -20,7 +19,6 @@ onBeforeUnmount(stopPolling)
           <UButton label="Placements" size="sm" :color="mode === 'placements' ? 'success' : 'neutral'" :variant="mode === 'placements' ? 'solid' : 'outline'" @click="mode = 'placements'" />
           <UButton label="Scenario" size="sm" :color="mode === 'scenario' ? 'success' : 'neutral'" :variant="mode === 'scenario' ? 'solid' : 'outline'" @click="mode = 'scenario'" />
         </div>
-        <PlacedBotsNotice />
         <WorldPanel />
         <ToolPanel v-if="mode === 'placements'" />
         <ScenarioPanel v-else />

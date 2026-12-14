@@ -323,7 +323,8 @@ class RefineGpu {
       if (buffer && buffer.size >= size) return buffer
       buffer?.destroy()
       this.group = null
-      return this.device.createBuffer({ label, size: Math.max(size, (buffer?.size ?? 0) * 1.5), usage: storage })
+      // Grown by half again, kept to whole 16 bytes: a storage buffer is bound whole, and its size must be a multiple of 4.
+      return this.device.createBuffer({ label, size: Math.max(size, Math.ceil(((buffer?.size ?? 0) * 1.5) / 16) * 16), usage: storage })
     }
     this.positions = fit(this.positions, vertices * 12, 'refine positions')
     this.custom = fit(this.custom, vertices * 16, 'refine custom')

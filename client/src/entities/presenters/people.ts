@@ -2,7 +2,7 @@ import type { GunHandling } from '@/vehicleaudio'
 import { Vector3 } from '@ragnarok/engine'
 import { lookOf, type Character } from '@/render/character'
 import type { Gripped } from '@/net/components.generated'
-import { FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE } from '@/net/codec'
+import { FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE, LIMB_LEGS } from '@/net/codec'
 import { CARRY_BACKPACK, CARRY_PARCEL, CARRY_LAMP, CARRY_POLING, CARRY_SKIS, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM } from '@/sim/consts'
 import type { Apes } from '../apes'
 import type { Avatars } from '../avatars'
@@ -139,8 +139,12 @@ export class Soldiers implements Presenter<Frame> {
     avatar.reloadOn((flags & FLAG_RELOADING) !== 0 && !dead)
     avatar.limp = entity.gripped !== undefined && !dead
     if (entity.gripped && !dead) this.held.push({ avatar, grip: entity.gripped })
+    // Knocked down, the server stands the capsule up unless the legs are gone (`Physics::knock_down`), and one
+    // who dies so stays so until they respawn: laid down dead, they lie on the feet under its middle, not under the prone ball.
+    const legless = ((entity.limbs?.lost ?? 0) & LIMB_LEGS) === LIMB_LEGS
+    const prone = stance === STANCE_PRONE || (stance === STANCE_DOWN && (!dead || legless))
     avatar.update([x, y, z], entity.heading?.yaw ?? 0, vx, vz, grounded, frame.dt, entity.look?.pitch ?? 0, crouching,
-      crouching && grounded && knock > SLIDE_MIN_SPEED, stance === STANCE_PRONE || stance === STANCE_DOWN, stance === STANCE_CHUTE, entity.motion?.vy ?? 0)
+      crouching && grounded && knock > SLIDE_MIN_SPEED, prone, stance === STANCE_CHUTE, entity.motion?.vy ?? 0)
     for (const weight of avatar.takeSteps()) if (!dead && !buried) this.world.footfall(x, y, z, weight)
     for (const sound of avatar.takeHandling()) this.world.handling(x, y, z, sound)
     if (!dead && !buried) this.world.wade(id, x, y, z, Math.hypot(vx, vz), frame.dt)

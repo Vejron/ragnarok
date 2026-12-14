@@ -1,4 +1,4 @@
-//! How a ghost flies (GHOSTS.md). The server and the client's prediction both run it, through
+//! How a ghost flies (SOLDIER.md#ghosts). The server and the client's prediction both run it, through
 //! `sim::Physics::step_character`; when a ghost may take shape again is the server's alone.
 
 use crate::consts::*;

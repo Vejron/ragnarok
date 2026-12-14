@@ -1,4 +1,4 @@
-//! The vehicle overview's numbers (`docs/VEHICLE-OVERVIEW.md`): every kind in `VEHICLES`, with its
+//! The vehicle overview's numbers (`docs/VEHICLES.md#the-vehicle-overview`): every kind in `VEHICLES`, with its
 //! archetype, health, crew, mobility, size, mass, armour and weapons, written to
 //! `docs/vehicles/vehicles.json` when the test runs under `VEHICLE_SHEET=1`. The page is built from that
 //! file by `tools/vehicles/build_overview.mjs`.

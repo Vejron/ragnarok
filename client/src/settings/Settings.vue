@@ -87,7 +87,7 @@ function mapFailed() {
   mapMissing.value = true
 }
 const playUrl = import.meta.env.BASE_URL
-/** The overview of every vehicle and its numbers (VEHICLE-OVERVIEW.md). */
+/** The overview of every vehicle and its numbers (VEHICLES.md#the-vehicle-overview). */
 const vehiclesUrl = `${import.meta.env.BASE_URL}vehicles/index.html`
 const displayName = computed(() => sanitizeName(profile.value.name) || 'Player')
 const outfit = computed(() => cssColor(PLAYER_COLORS[profile.value.color ?? 0]!.hex))

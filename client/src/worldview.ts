@@ -163,7 +163,7 @@ export class WorldView {
   private readonly loaded = new Map<number, { tile: TileData; salt: number }>()
   /**
    * Trees that fell, by tile then index, with the way they fell and how far they have grown back since
-   * (`GROWN_*`, REGROWTH.md): replayed onto tiles that stream in later.
+   * (`GROWN_*`, DESTRUCTION.md#regrowth): replayed onto tiles that stream in later.
    */
   private readonly fellTrees = new Map<number, Map<number, { yaw: number; stage: number }>>()
   /** The pieces of fences and walls that are broken (`linePieceIndex`), by tile. Kept like `fellTrees`. */
@@ -195,7 +195,7 @@ export class WorldView {
   /** The craters dug since this player joined, in order: replayed onto tiles that stream in later, after their `Dug`. */
   private readonly craters: CraterEntry[] = []
   /**
-   * The tiles whose ground has healed (CRATERS.md, "Healing"), with how many of `craters` had been dug
+   * The tiles whose ground has healed (DESTRUCTION.md#craters, "Healing"), with how many of `craters` had been dug
    * when it did: only the ones after are dug into the tile again when it streams in.
    */
   private readonly healedAt = new Map<number, number>()
@@ -558,7 +558,7 @@ export class WorldView {
   }
 
   /**
-   * The ground of these tiles as craters left it before this player joined (CRATERS.md, "Lasting
+   * The ground of these tiles as craters left it before this player joined (DESTRUCTION.md#craters, "Lasting
    * ground"). Laid on the tiles here now, which are given to the physics and drawn again, and on those
    * that stream in later.
    */
@@ -601,7 +601,7 @@ export class WorldView {
   }
 
   /**
-   * The ground of these tiles has healed back to their files' heights (CRATERS.md, "Healing"): nobody
+   * The ground of these tiles has healed back to their files' heights (DESTRUCTION.md#craters, "Healing"): nobody
    * was near enough to see it. The craters centred on them are forgotten, with their marks, and the
    * grass and the rest grow in them again; a crater dug later digs them anew.
    */
@@ -655,7 +655,7 @@ export class WorldView {
       this.stones?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
       this.forestFloor?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
       this.gardens?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
-      // Marked on the ground by its shader (SCORCH.md), fading with its age.
+      // Marked on the ground by its shader (DESTRUCTION.md#scorch), fading with its age.
       this.scene.craters.add(crater.x / 100, crater.z / 100, crater.radius / 100, crater.depth / 100, now - crater.age, crater)
       if (live) {
         this.craters.push(crater)
@@ -914,7 +914,7 @@ export class WorldView {
 
   /**
    * The server says these felled trees have grown back a stage and these broken pieces of fences and
-   * walls are mended (REGROWTH.md), where this player could not see it happen.
+   * walls are mended (DESTRUCTION.md#regrowth), where this player could not see it happen.
    */
   regrown(objects: readonly RegrownObject[]) {
     const redraw = new Set<number>()

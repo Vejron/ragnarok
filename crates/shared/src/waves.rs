@@ -3,7 +3,7 @@
 //! its surface with it and its effects splash on it (`client/src/sim/waves.ts` mirrors these numbers,
 //! and a test holds the two together).
 //!
-//! They are Gerstner waves (GERSTNER-SEA.md): the water itself goes round as a wave passes, forwards on
+//! They are Gerstner waves (WATER.md#open-water-gerstner-waves): the water itself goes round as a wave passes, forwards on
 //! a crest and back in a trough, so it gathers under the crests, which stand narrow and sharp, and
 //! spreads over the troughs, which lie broad and flat. A point of the water at rest at `p0` stands at
 //! `p0 - Σ Q·A·d·sin θ` across and `Σ A·cos θ` up, with `θ = k·d·p0 - ω·t + phase`.
@@ -214,7 +214,7 @@ pub fn wave(x: f32, z: f32, time: f32, reach: f32, share: f32) -> Wave {
 }
 
 /// White water: where a river runs fast its surface stands in waves, crests across the current. The
-/// waves themselves are part of the river's level (the importer shapes it, RIVER-SURFACE.md) and stay
+/// waves themselves are part of the river's level (the importer shapes it, WATER.md#a-rivers-surface) and stay
 /// where they are; this is how they surge, rising and falling in place. The surge is this high
 /// (metres, half crest to trough) where the current runs at the second speed, m/s, and there is none
 /// below the first, which is also where the standing waves start.

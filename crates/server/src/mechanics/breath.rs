@@ -1,4 +1,4 @@
-//! Holding the breath under water, and drowning once it runs out (SWIMMING.md).
+//! Holding the breath under water, and drowning once it runs out (SOLDIER.md#swimming).
 
 use super::Mechanic;
 use super::life::{Harm, damage_entity};

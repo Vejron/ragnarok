@@ -1,7 +1,6 @@
 import { Vector3, type Geometry, type Material, type Node } from '@ragnarok/engine'
 import { DEATH_BLAST, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD, PART_TORSO } from '@/net/codec'
 import type { Bloodstains } from './bloodstains'
-import { deathThrow } from './looks'
 import type { Character } from './character'
 import type { Debris } from './debris'
 import type { Effects } from './effects'
@@ -122,7 +121,7 @@ export class Gore {
 
   /**
    * `avatar` has been killed in `style` (`DEATH_*`), the blow going towards `yaw` (0 faces -Z) at `power`
-   * m/s. Its ragdoll is thrown by it (`Character.throwBody`): a round knocks the body back and a headshot
+   * m/s. Its ragdoll is thrown by it (`Character.killed`): a round knocks the body back and a headshot
    * snaps the head back harder. A blast or a car has thrown the body already, as it moves (`motion`), so
    * they add nothing; only overkill blows it apart.
    */
@@ -138,8 +137,7 @@ export class Gore {
     this.pool(() => avatar.position, 0.75 + Math.random() * 0.3, 7)
     // The body is thrown as `looks::ragdolls` says: a round knocks it back off its feet, the chest first,
     // and a headshot snaps the head back harder.
-    const thrown = deathThrow(style, dir.x, dir.z, power)
-    if (thrown) avatar.throwBody(thrown.body, thrown.head)
+    avatar.killed(style, yaw, power)
     if (style === DEATH_HEAD) {
       this.pop(avatar, dir, power)
     } else if (style === DEATH_BLAST || style === DEATH_ROADKILL) {

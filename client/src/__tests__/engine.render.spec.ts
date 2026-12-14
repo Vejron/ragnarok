@@ -2,17 +2,21 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { kindView } from '@/kinds'
-import { mixOf, Revs, type Motor, type SoundInput } from '@/sim/engine'
-import { rolling, type Ground } from '@/sim/groundsound'
+import type { Motor } from '@/kinds/engines'
+import { GROUNDS, GROUND_INDEX, type Ground } from '@/sim/groundsound'
+import { KIND_JEEP } from '@/net/codec'
 import { VEHICLES } from '@/sim/vehicles'
+import init, { Audible } from '@/sim/wasm/sim'
+import { HEARD, HEARD_AS, VOICE } from '@/vehicleaudio'
 import { EngineSynth } from '@/sound/enginesynth'
 import { GritSynth } from '@/sound/gritsynth'
 
 /**
  * Renders every engine through a run-up, and a car over every ground, as WAV files to listen to without
  * the game: `ENGINE_WAVS=<dir> npx vitest run src/__tests__/engine.render.spec.ts`. Each engine idles,
- * is blipped twice standing, pulls away flat out through its gears and is let go to coast. Skipped
- * unless `ENGINE_WAVS` names a folder.
+ * is blipped twice standing, pulls away flat out through its gears and is let go to coast, its revs and
+ * mix heard by the WASM's `client_core::audible` as the listener's own. Skipped unless `ENGINE_WAVS`
+ * names a folder.
  */
 
 const OUT = process.env.ENGINE_WAVS
@@ -83,59 +87,72 @@ function survey(x: Float32Array): string {
   return `peak ${peak.toFixed(2)} rms ${rms.map((r) => r.toFixed(2)).join(' ')} centroid@1,5,9,12s ${[1, 5, 9, 12].filter((s) => s < seconds).map((s) => centroid(s * RATE)).join(' ')}`
 }
 
-function run(kind: number, script: Script, seconds: number): Float32Array {
+/** Heard as the listener's own: vehicle 1 of `kind` at the ear, going `speed` m/s, and its voice record. */
+function heard(audible: Audible, memory: WebAssembly.Memory, kind: number, speed: number, throttle: number, flags: number, ground: Ground): Float64Array {
+  audible.vehicle(1, kind, 0, 0, 0, 0, 0, -speed, speed, 0, 0, 0, throttle, 0, 100, 100, 0, HEARD_AS.OWN | HEARD_AS.POWERED | flags, 0, NaN, GROUND_INDEX[ground], flags & HEARD_AS.TOUCHING ? 0.3 : 30)
+  audible.hear(0, 0, 0, 0, 0, 0, FRAME)
+  return new Float64Array(memory.buffer, audible.outPtr(), VOICE)
+}
+
+function run(memory: WebAssembly.Memory, kind: number, script: Script, seconds: number): Float32Array {
   const { engine } = kindView(kind).sound
   if (engine.name === 'none') return new Float32Array()
   const synth = new EngineSynth(engine.synth, engine.redline, RATE, kind)
-  const revs = new Revs()
+  const audible = new Audible()
   const out = new Float32Array(Math.round(seconds / FRAME) * (RATE / 60))
   const block = new Float32Array(RATE / 60)
   let speed = 0
   for (let frame = 0; frame * FRAME < seconds; frame++) {
     const now = script(frame * FRAME, speed, engine)
     speed = now.speed
-    const input: SoundInput = {
-      kind, speed, accel: 0, climb: 0, throttle: now.throttle, powered: true, hp: 100, maxHp: 100, slip: 0, ground: 'tarmac', grounded: now.grounded, yawRate: 0, wheels: null, cut: now.cut,
-    }
-    const mix = mixOf(input, engine, revs.step(engine, input, FRAME))
-    synth.render(block, mix.rpm, mix.load)
-    const level = (mix.cut ? 0.05 : 1) * mix.engine * 1.6
-    for (let i = 0; i < block.length; i++) out[frame * block.length + i] = block[i]! * level
+    const flags = HEARD_AS.WHEELED | (now.grounded ? HEARD_AS.TOUCHING : 0) | (now.cut ? HEARD_AS.CUT : 0)
+    const record = heard(audible, memory, kind, speed, now.throttle, flags, 'tarmac')
+    // The revs, the load, the engine's level and whether its blip switch is in.
+    const [rpm, load, level, cut] = [record[6]!, record[7]!, record[8]!, record[2]! & HEARD.CUT]
+    synth.render(block, rpm, load)
+    const gain = (cut ? 0.05 : 1) * level * 1.6
+    for (let i = 0; i < block.length; i++) out[frame * block.length + i] = block[i]! * gain
   }
+  audible.free()
   return out
 }
 
 describe.skipIf(!OUT)('engine renders', () => {
-  it('writes a run-up of every engine and a drive over every ground', () => {
+  it('writes a run-up of every engine and a drive over every ground', async () => {
+    const { memory } = await init()
     const dir = OUT!
     mkdirSync(dir, { recursive: true })
     for (const def of VEHICLES) {
       const { engine } = kindView(def.kind).sound
       if (engine.name === 'none') continue
       const script = engine.name === 'rotary' ? AIR : engine.name === 'rotor' || engine.name === 'props' ? HOVER : ROAD
-      const sound = run(def.kind, script, 14)
+      const sound = run(memory, def.kind, script, 14)
       console.log(def.name.padEnd(18), survey(sound))
       writeFileSync(join(dir, `${def.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.wav`), wav(sound))
     }
     // A car at 15 m/s over each ground in turn, two seconds each: the roll and the crunch, no engine.
-    const grounds: Ground[] = ['tarmac', 'gravel', 'grass', 'sand', 'mud', 'snow', 'ice', 'water']
+    const grounds = GROUNDS
+    const audible = new Audible()
     const grit = new GritSynth(RATE)
     const out = new Float32Array(grounds.length * 2 * RATE)
     const block = new Float32Array(RATE / 60)
     let low = 0
     let seed = 1
     grounds.forEach((ground, g) => {
-      const heard = rolling(ground, 15, 0, false)
       for (let frame = 0; frame < 120; frame++) {
-        grit.render(block, heard.grit)
-        const k = 1 - Math.exp((-2 * Math.PI * heard.rollHz) / RATE)
+        // The roll's level and pitch, and the grit's rate, level, Hz, ring and length.
+        const record = heard(audible, memory, KIND_JEEP, 15, 0, HEARD_AS.WHEELED | HEARD_AS.TOUCHING, ground)
+        const [roll, rollHz] = [record[15]!, record[16]!]
+        grit.render(block, { rate: record[17]!, level: record[18]!, hz: record[19]!, ring: record[20]!, length: record[21]! })
+        const k = 1 - Math.exp((-2 * Math.PI * rollHz) / RATE)
         for (let i = 0; i < block.length; i++) {
           seed = (seed * 1664525 + 1013904223) >>> 0
           low += (seed / 2147483648 - 1 - low) * k
-          out[(g * 120 + frame) * block.length + i] = block[i]! + low * heard.roll * 0.8
+          out[(g * 120 + frame) * block.length + i] = block[i]! + low * roll * 0.8
         }
       }
     })
+    audible.free()
     console.log('grounds'.padEnd(18), survey(out))
     writeFileSync(join(dir, 'grounds.wav'), wav(out))
     expect(true).toBe(true)

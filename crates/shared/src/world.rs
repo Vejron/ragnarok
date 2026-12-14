@@ -154,11 +154,11 @@ pub struct Manifest {
     /// and heals whatever goes through its wash, and the client draws them and marks them on the map.
     /// From OpenStreetMap's `amenity=fuel`.
     pub fuel_stations: Vec<FuelStation>,
-    /// The vehicle dealers (`shared::dealer`, DEALERS.md), whole for the same reason: each a carport
+    /// The vehicle dealers (`shared::dealer`, GAME-MODES.md#vehicle-dealers), whole for the same reason: each a carport
     /// against an OSM store's wall over its parking, where an ordered vehicle stands ready. The server
     /// sells from them and the client draws them and marks them on the map.
     pub dealers: Vec<Dealer>,
-    /// The disc golf holes (`crate::disc_golf`, DISC-GOLF.md), whole for the same reason: the server
+    /// The disc golf holes (`crate::disc_golf`, GAME-MODES.md#disc-golf), whole for the same reason: the server
     /// counts throws from their tees into their baskets, and the client lays a pad on every tee. Their
     /// baskets also stand in the tiles, as `TREE_BASKET`s. From OpenStreetMap's `disc_golf=*`.
     pub disc_golf: Vec<DiscHole>,
@@ -757,9 +757,6 @@ pub struct WorldFile {
     /// Items the map editor placed by hand. Empty means none: nothing lies about unless placed.
     #[serde(skip)]
     pub placed_items: Vec<PlacedItem>,
-    /// Bots the map editor placed by hand. Empty means none (bar `RAGNAROK_BOTS`).
-    #[serde(skip)]
-    pub placed_bots: Vec<PlacedBot>,
     /// Herds of wild animals the map editor placed by hand. Empty means none.
     #[serde(skip)]
     pub placed_animals: Vec<PlacedAnimal>,
@@ -774,17 +771,6 @@ pub struct PlacedVehicle {
     pub kind: u8,
     pub at: [i32; 2],
     pub yaw: f32,
-}
-
-/// A bot placed in the map editor: where it lives, its team (above zero; bots of one team never
-/// hurt each other), how good a shot it is (`skill`, 0 to 1) and the waypoints it walks round,
-/// `[x, z]` in centimetres. An empty route means it makes up a short loop around `at`.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct PlacedBot {
-    pub at: [i32; 2],
-    pub team: u8,
-    pub skill: f32,
-    pub route: Vec<[i32; 2]>,
 }
 
 /// A herd of `count` wild animals of `kind` (`KIND_DEER`, `KIND_STAG`) placed in the map editor,

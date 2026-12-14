@@ -1,4 +1,4 @@
-//! Protocol v2's entity state: what each replicated thing is, as components (design.md §2.1).
+//! The entity state: what each replicated thing is, as components (design.md §2.1).
 //!
 //! An entity on the wire is the components it has, not a row of its family. Every component is listed
 //! once, in the `replicated!` invocation below: its wire id, its fields, and whether it is sent as a
@@ -432,7 +432,7 @@ replicated! {
     /// `parts` is what is left of the head's health and each limb's (`LIMB_*` order), 0 for a limb lost.
     /// `down` is the ticks of knockdown left (`Character::down`) and `strain` how near skis are to catching
     /// an edge (`Character::ski_strain`), for their prediction. `breath` is the air they have left,
-    /// 0..=255 of `BREATH_FULL`. `ghost` is the whole seconds a ghost has left as one (GHOSTS.md), 0 for
+    /// 0..=255 of `BREATH_FULL`. `ghost` is the whole seconds a ghost has left as one (SOLDIER.md#ghosts), 0 for
     /// none, and `block` why it may not take shape here and now (`GHOST_BLOCK_*`).
     Vitals { hp: u8, progress: u8 as byte, spent: u16, winded: u8, parts: [u8; 5], down: u8, strain: u8, breath: u8 as byte, ghost: u8, block: u8, wanted: u8 }
 
@@ -500,13 +500,13 @@ replicated! {
     /// A player sitting in seat `seat` of vehicle `vehicle` (0 drives). They have no `place` of their
     /// own unless their body stays behind (a drone's pilot): they are where the kind's seat puts them.
     /// `step` is how far they are through
-    /// getting out by the seat's door, 0 in the seat and 1 standing outside it (DOORS.md): getting in
+    /// getting out by the seat's door, 0 in the seat and 1 standing outside it (VEHICLES.md#doors): getting in
     /// runs it back from 1 to 0.
     Seated { vehicle: u32, seat: u8, step: u8 as byte }
 
     set 21 fuel
     /// What is left in a vehicle's fuel tank, 0..=255 of full, rounded up: 0 is dry, and its engine
-    /// gives nothing (FUEL.md). Only on a kind that burns fuel (`Spec::fuel`).
+    /// gives nothing (VEHICLES.md#fuel). Only on a kind that burns fuel (`Spec::fuel`).
     Fuel { level: u8 as byte }
 
     set 22 damage
@@ -522,7 +522,7 @@ replicated! {
     Limbs { lost: u8 }
 
     set 24 carry
-    /// What a soldier carries and wears, a mask of `CARRY_*`: the backpack (BACKPACK.md), skis. Absent when nothing.
+    /// What a soldier carries and wears, a mask of `CARRY_*`: the backpack (GAME-MODES.md#the-backpack), skis. Absent when nothing.
     Carry { what: u8 }
 
     set 25 pintle
@@ -543,7 +543,7 @@ replicated! {
 
     set 28 lifted
     /// A soldier riding chair `chair` of ski lift `lift` (`Manifest::lifts`) in place `seat` (0 on the
-    /// left): the client puts them on the chair it draws, which is where their `place` is too (LIFTS.md).
+    /// left): the client puts them on the chair it draws, which is where their `place` is too (BUILDINGS.md#ski-lifts).
     Lifted { lift: u16, chair: u16, seat: u8 }
 
     set 29 held

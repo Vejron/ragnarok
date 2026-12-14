@@ -1,5 +1,5 @@
 /**
- * Disc golf on the client (DISC-GOLF.md). A disc is thrown on the golf swing's meter (`./golf`), and
+ * Disc golf on the client (GAME-MODES.md#disc-golf). A disc is thrown on the golf swing's meter (`./golf`), and
  * flies as `crates/shared/src/disc_golf.rs` says, which the client runs as it is, through the WASM
  * (`SimMotor.discPath`), for the aiming arc: nothing of the flight is written twice.
  */

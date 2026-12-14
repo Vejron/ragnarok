@@ -8,7 +8,7 @@
 //! engine's (`vkengine::ruts`) and the rest are particles (`vkengine::effects`).
 
 use looks::effects::SPRAY;
-use looks::tyres::{marked, tyre_slip, CLOD_RATE, CLOD_SPAN, CLOD_SPEED, DOWNWASH_HEIGHT, DUST, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, MARK_RANGE, RUT, SPRAY_RATE, SPRAY_SPEED, TYRE_PARTICLES, TYRE_SMOKE};
+use looks::tyres::{marked, tyre_slip, CLOD_RATE, CLOD_SPAN, CLOD_SPEED, DOWNWASH_HEIGHT, DUST, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, JUMP, MARK_RANGE, RUT, SPRAY_RATE, SPRAY_SPEED, TYRE_PARTICLES, TYRE_SMOKE};
 use shared::quat::{about_y, rotate};
 use shared::vehicles::{vehicle_def, Drive, Lift};
 use std::collections::HashMap;
@@ -22,8 +22,6 @@ use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_GRASS, SURFACE_WATER};
 const AIRBORNE: f32 = 0.15;
 /// How quickly the smoothed speed, acceleration, turn and slips follow, per second.
 const SMOOTHING: f32 = 12.0;
-/// A vehicle that moves faster than this between two frames was put somewhere else, m/s.
-const JUMP: f32 = 150.0;
 
 /// Where a kind's tyres or tracks meet the ground.
 #[derive(Clone, Debug, PartialEq)]
@@ -119,6 +117,8 @@ struct Followed {
     turning: f32,
     /// Each wheel's slip, 0..1, smoothed.
     slips: Vec<f32>,
+    /// None of its wheels touched the ground last time they were looked at, and it lies upright.
+    airborne: bool,
     /// The frame it was last seen in.
     frame: u64,
 }
@@ -143,6 +143,17 @@ impl Tyres {
     /// The worst of vehicle `id`'s tyres' slips, 0..1.
     pub fn slip(&self, id: u32) -> f32 {
         self.followed.get(&id).map_or(0.0, |followed| followed.slips.iter().copied().fold(0.0, f32::max))
+    }
+
+    /// Whether a vehicle of `kind` has wheels or tracks, once one of its kind has rolled.
+    pub fn wheeled(&self, kind: u8) -> bool {
+        self.wheels.get(&kind).is_some_and(Option::is_some)
+    }
+
+    /// Whether one of vehicle `id`'s wheels or tracks touches the ground, or it lies upturned (the
+    /// browser's `VehicleFx.grounded`): as it was last seen near enough to be marked.
+    pub fn touching(&self, id: u32) -> bool {
+        self.followed.get(&id).is_none_or(|followed| !followed.airborne)
     }
 
     /// The effects of `vehicle` for the `seconds` since the last frame: its marks into `ruts` and
@@ -213,6 +224,7 @@ impl Tyres {
         followed.slips.resize(wheels.contacts.len(), 0.0);
         let moving = followed.speed.abs();
         let velocity = followed.velocity;
+        followed.airborne = upright;
         for (wheel, &(local, share)) in wheels.contacts.iter().enumerate() {
             let track = (vehicle.id, wheel as u8);
             let offset = rotate(vehicle.orientation, local);
@@ -233,6 +245,9 @@ impl Tyres {
             // The ground under the wheel, found from the middle of the chassis's height so that a
             // wheel pressed into it still finds it.
             let ground = (land.ground)([at[0], here[1] as f32, at[2]]);
+            if ground.is_some_and(|ground| at[1] - ground <= AIRBORNE) {
+                followed.airborne = false;
+            }
             let Some(ground) = ground.filter(|ground| upright && at[1] - ground <= AIRBORNE) else {
                 ruts.lift(track);
                 continue;

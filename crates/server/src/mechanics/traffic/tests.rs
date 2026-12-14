@@ -375,7 +375,7 @@ fn a_road_whose_bridge_is_down_is_shut_and_the_traffic_keeps_off_it() {
 
 /// Not a regression test: a real world's traffic with nobody connected, to see that it keeps moving
 /// and what it costs. `WORLD` is the world, `PER_KM` how many cars a kilometre of driven lane (2) and `MINUTES` how long (20).
-/// `WORLD=$PWD/worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture traffic_on_a_real_world`
+/// `WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture traffic_on_a_real_world`
 #[test]
 #[ignore]
 fn traffic_on_a_real_world() {
@@ -393,7 +393,7 @@ fn traffic_on_a_real_world() {
 
 /// Not a regression test: what it costs to find the way by road on a real world. Plans `ROUTES`
 /// routes (200) between places picked at random on `WORLD`'s network, and prints how long one takes.
-/// `WORLD=$PWD/worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture routes_on_a_real_world`
+/// `WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture routes_on_a_real_world`
 #[test]
 #[ignore]
 fn routes_on_a_real_world() {
@@ -465,9 +465,9 @@ fn network_around_a_place() {
     }
 }
 
-/// Not a regression test: cuts the bridge under the longest bridge road of `WORLD` with shells, as
-/// `bridge_wreckage` does, and says whether the traffic shut its road.
-/// `WORLD=$PWD/worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture a_real_bridge_cut`
+/// Not a regression test: cuts the bridge under the longest bridge road of `WORLD` with shells down
+/// the middle of its deck, and says whether the traffic shut its road.
+/// `WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture a_real_bridge_cut`
 #[test]
 #[ignore]
 fn a_real_bridge_cut_across_is_shut() {
@@ -634,7 +634,7 @@ fn a_player_who_takes_a_traffic_car_has_it_and_its_driver_is_out_on_the_road_run
     }
     let vid = vid.expect("a car with a driver came by");
     assert!(crate::mechanics::seat(&mut game.world, id, vid, 0), "the wheel is free to take");
-    // The driver climbs out by their door (DOORS.md), which takes a second.
+    // The driver climbs out by their door (VEHICLES.md#doors), which takes a second.
     run(&mut game, 0.5);
     assert!(on_foot(&game).is_empty(), "the driver is still getting out");
     run(&mut game, 1.0);

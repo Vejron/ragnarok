@@ -1,5 +1,5 @@
 /**
- * The mouse (or a finger) on the held phone (PHONE.md). While the phone is up the pointer is free;
+ * The mouse (or a finger) on the held phone (GAME-MODES.md#the-phone). While the phone is up the pointer is free;
  * where it falls on the page is turned into the phone's own pixels through where its screen is drawn
  * (`HeldPhoneView.corners`), and handed to the screen as a press, a drag or the wheel. A press off the
  * phone puts it away and takes the pointer back to play.

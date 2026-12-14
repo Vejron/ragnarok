@@ -182,7 +182,7 @@ impl Patch {
 }
 
 /// What craters have done to the ground since the world's files were written, as a client hears of
-/// it (CRATERS.md): the tiles dug before it joined, the craters dug since, and the tiles that have
+/// it (DESTRUCTION.md#craters): the tiles dug before it joined, the craters dug since, and the tiles that have
 /// healed. From it and a tile's file comes the tile's ground as the server has it now, for a client
 /// that holds the world a tile at a time.
 #[derive(Clone, Debug, Default)]

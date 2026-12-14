@@ -3,7 +3,7 @@ import { SCAR_BLOOD, SCAR_COOL, SCAR_CRACK, SCAR_DENT, SCAR_GOUGE, SCAR_HOLE, SC
 const f = (n: number) => n.toFixed(1)
 
 /**
- * Damage drawn on a mesh's own surface (HULL-DAMAGE.md, scene/scars.ts): its slot's scars, each a point
+ * Damage drawn on a mesh's own surface (VEHICLES.md#scars-and-the-blow, scene/scars.ts): its slot's scars, each a point
  * in the mesh's frame with a reach, the way the round came and a style. `scarLook` is what a pixel shows: the dent's slope and shade, soot and
  * char, a hole with a tempered-steel ring, gouges to bare metal, cracked glass, blood, and the heat of a fresh hit. Analytic,
  * so it needs no texture and moves with the mesh. `scarDent` presses the vertices in too, where the

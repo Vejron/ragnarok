@@ -16,8 +16,8 @@ export const STRV122: VehicleKind = {
     distance: STRV122_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,
     seats: [
-      { rig: DRIVE, role: 'driver', board: 'E: drive the Strv 122', chase: true, standIn: 1, gauges: ['boost'], enclosed: true },
-      { rig: { name: 'gun', hull: [Math.PI, STRV122_BARREL_MIN, STRV122_BARREL_MAX] }, role: 'gunner', board: 'E: man the gun', sight: true, gauges: ['ammo'], enclosed: true },
+      { rig: DRIVE, role: 'driver', board: 'E: drive the Strv 122', chase: true, standIn: 1, gauges: ['boost'] },
+      { rig: { name: 'gun', hull: [Math.PI, STRV122_BARREL_MIN, STRV122_BARREL_MAX] }, role: 'gunner', board: 'E: man the gun', sight: true, gauges: ['ammo'] },
       { rig: { name: 'pintle', limit: STRV122_MG_YAW_LIMIT, pitch: [STRV122_MG_PITCH_MIN, STRV122_MG_PITCH_MAX] }, role: 'roofgunner', board: 'E: man the machine gun', gauges: ['pintle'] },
     ],
   },

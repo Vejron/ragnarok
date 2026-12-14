@@ -3,12 +3,17 @@
 use crate::blasts::{AFTERGLOW, BLASTS, Blast, BlastLight, FLASH, SIZE_BOUNDS, SIZE_RADIUS, WEAPON_BLASTS};
 use crate::figure::{FOOTFALLS, GAIT, HARD, LEVELS, PACES, PEOPLE, PICK_CASES, SALT_BODY, SALT_TONE, SALT_TOP, SIT_HEAD, SIT_HEAD_BACK, STAND_HEAD, STEP_AIR, STEP_FEET, SWIM, TONES, WEAPONS, WOMEN, ZOMBIE_DIRT, ZOMBIE_RAGS, ZOMBIE_SKIN, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED, CIVILIAN_TOPS, LIE_BACK, pick};
 use crate::effects::{BLOOD, BOLT_GREEN, BLOOD_THIN, CROWD, CROWD_SHARES, DUST, EARTH, GROUND_THROWN, HALO, HAZE_SHARE, MIST, SPLASH_DROPS, SPLASH_RANGE, SPRAY, THRUSTER_RATE, WATER_THROWN, WRECK_HAZE, WRECK_THROWN};
-use crate::kinds::{BODY_COLOURS, KINDS, Paint};
+use crate::ground::{Ground, STEP_FLOOR, STEP_WADE, SURFACES, ground_of, wetness};
+use crate::hull::{LOOKS as SCARS, SCAR_BLOOD, SCAR_CRACK, SCAR_DENT, SCAR_GOUGE, SCAR_HOLE, SCAR_HOT, SCAR_SOOT, SIZE_BOUNDS as HULL_SIZE_BOUNDS, SIZE_PER, SOOT_EDGE, SOOT_NEAR, SOOT_RADIUS, SOOT_STRENGTH, SOOT_WITHIN, STYLES, hit, soot};
+use crate::kinds::{BODY_COLOURS, KINDS, Paint, Searchlight};
+use crate::sounds::{Layer as SoundLayer, RECIPES, Tone};
+use crate::spin::{AT_ONCE, ROTOR_ACCEL, follow, prop_speed, rotor_speed};
+use crate::wear;
 use crate::muzzles::{MUZZLES, Muzzle, SMALL_ARMS};
 use crate::paint::{APRON_WIDTH, BED, BED_EDGE, BED_EDGE_WIDTH, FLOORS, FOOT_SHADE, FOOT_SHADE_REACH, GRASS as MEADOW_GRASS, GRAVEL, LITTER, LITTER_MIN, Layer, MEADOW, NOISE_CASES, OPEN, STRAW, TEXELS_PER_METRE, TREE_SHADE, TREE_SHADE_REACH, cover_colour, cover_layers, layer_salt, layer_tile};
 use crate::prizes::LYING;
-use crate::ragdolls::{APE_HEAD_LENGTH, CAP, DRIVEN, GETUP_BLEND, HEAD, HEAD_LENGTH, SEGMENTS, SPIN_PER_SPEED, THROW_CASES, THROWS, Throw, throw_of};
-use crate::tyres::{CLOD_RATE, CLOD_SPAN, CLOD_SPEED, CLODS, DOWNWASH_HEIGHT, DUST as TYRE_DUST, GRASS, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, Kick, MARK_JUMP, MARK_LIFE, MARK_LIFT, MARK_RANGE, MARK_STEP, MARKS, MARKS_KEPT, Marked, PLOUGHED, RUT, SLIP, SLIP_CASES, SNOW, SPRAY_RATE, SPRAY_SPEED, STONES, TYRE_PARTICLES, TYRE_SMOKE, tyre_slip};
+use crate::ragdolls::HEAD_LENGTH;
+use crate::tyres::{CLOD_RATE, CLOD_SPAN, CLOD_SPEED, CLODS, DOWNWASH_HEIGHT, DUST as TYRE_DUST, GRASS, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, JUMP, Kick, MARK_JUMP, MARK_LIFE, MARK_LIFT, MARK_RANGE, MARK_STEP, MARKS, MARKS_KEPT, Marked, PLOUGHED, RUT, SLIP, SLIP_CASES, SNOW, SPRAY_RATE, SPRAY_SPEED, STONES, TYRE_PARTICLES, TYRE_SMOKE, tyre_slip};
 use crate::trees::{BARK, BIRCH_BOW, BIRCH_LEADER, CARVINGS, FOOT, HASH_CASES, LEAFY, LEAVES, Part, ROCK_LEVELS, SINK, SPRUCE, STONE_SHADE, STONES as ROCK_STONES, TREE_FADE, TREE_LEVELS, TREES, TRUNK_BARK, TRUNK_BIRCH, TURN_CASES, hash_at, tree_turn};
 use crate::tracers::{DISC_DRIVER, DISC_PUTTER, Ribbon, SHEATH_GLOW, SHEATH_WIDTH, TRACER_OF, TRACERS};
 
@@ -121,24 +126,9 @@ fn trees_json() -> String {
     format!("{{\n    {}\n  }}", lines.join(",\n    "))
 }
 
-/// How a ragdoll carries a figure.
+/// How far a soldier's head runs along its joint, metres, where a wound is pinned to it.
 fn ragdolls_json() -> String {
-    let throw = |t: &Throw| format!("{{\"name\": \"{}\", \"along\": {}, \"lift\": {}, \"liftPerPower\": {}, \"headAlong\": {}, \"headLift\": {}}}", t.name, t.along, t.lift, t.lift_per_power, t.head_along, t.head_lift);
-    let vector = |[x, y, z]: [f32; 3]| format!("[{x}, {y}, {z}]");
-    let lines = [
-        format!("\"cap\": {CAP}, \"getupBlend\": {GETUP_BLEND}, \"spinPerSpeed\": {SPIN_PER_SPEED}, \"head\": {HEAD}, \"headLength\": {HEAD_LENGTH}, \"apeHeadLength\": {APE_HEAD_LENGTH}"),
-        format!("\"segments\": [{}]", list(SEGMENTS, |(from, to)| format!("[\"{from}\", {}]", to.map_or("null".into(), |to| format!("\"{to}\""))))),
-        format!("\"driven\": [{}]", list(DRIVEN, |(joint, part)| format!("[\"{joint}\", {part}]"))),
-        format!("\"throws\": [{}]", list(THROWS, |(style, t)| format!("[{style}, {}]", t.map_or("null".into(), |t| throw(&t))))),
-        format!(
-            "\"throwChecks\": [{}]",
-            list(THROW_CASES, |(style, way, power)| {
-                let (body, head) = throw_of(style).map_or(([0.0; 3], [0.0; 3]), |t| t.of(way, power));
-                format!("[{style}, [{}, {}], {power}, {}, {}]", way[0], way[1], vector(body), vector(head))
-            })
-        ),
-    ];
-    format!("{{\n    {}\n  }}", lines.join(",\n    "))
+    format!("{{\"headLength\": {HEAD_LENGTH}}}")
 }
 
 /// How someone on foot is drawn.
@@ -153,7 +143,7 @@ fn figure_json() -> String {
         format!("\"salts\": {{\"body\": {SALT_BODY}, \"top\": {SALT_TOP}, \"tone\": {SALT_TONE}}}"),
         format!("\"pickChecks\": [{}]", list(PICK_CASES, |(id, salt, n)| format!("[{id}, {salt}, {n}, {}]", pick(id, salt, n)))),
         format!("\"weapons\": [{}]", list(WEAPONS, |(item, node)| format!("[{item}, \"{node}\"]"))),
-        format!("\"paces\": {{{}}}", list(PACES, |(clip, pace)| format!("\"{clip}\": {}", pace.browser))),
+        format!("\"paces\": {{{}}}", list(PACES, |(clip, pace)| format!("\"{clip}\": {pace}"))),
         format!("\"hard\": {{\"walk\": {}, \"run\": {}, \"crouch\": {}, \"crawl\": {}, \"zombie\": {}}}", HARD.walk, HARD.run, HARD.crouch, HARD.crawl, HARD.zombie),
         format!("\"footfalls\": [{}, {}], \"stepFeet\": {STEP_FEET}, \"stepAir\": {STEP_AIR}", FOOTFALLS[0], FOOTFALLS[1]),
         format!(
@@ -174,6 +164,7 @@ fn tyres_json() -> String {
         format!("\"marks\": [{}]", list(MARKS, |(surface, m)| format!("[{surface}, {}]", marked(&m)))),
         format!("\"grass\": {}", marked(&GRASS)),
         format!("\"snow\": {}, \"ploughed\": {PLOUGHED}", marked(&SNOW)),
+        format!("\"jump\": {JUMP}"),
         format!("\"markLife\": {MARK_LIFE}, \"markStep\": {MARK_STEP}, \"markJump\": {MARK_JUMP}, \"markLift\": {MARK_LIFT}, \"marksKept\": {}, \"markRange\": {MARK_RANGE}, \"particleRange\": {TYRE_PARTICLES}", MARKS_KEPT.browser),
         format!(
             "\"slip\": {{\"grip\": {}, \"slide\": {}, \"lock\": {}, \"lockSpeed\": {}, \"lockSpan\": {}, \"lockFrom\": {}, \"spin\": {}, \"spinSpeed\": {}, \"spinMoving\": {}, \"spinSpan\": {}, \"spinFrom\": {}}}",
@@ -190,6 +181,95 @@ fn tyres_json() -> String {
         format!("\"spray\": {{\"speed\": {SPRAY_SPEED}, \"rate\": {SPRAY_RATE}}}, \"downwash\": {DOWNWASH_HEIGHT}"),
     ];
     format!("{{\n    {}\n  }}", lines.join(",\n    "))
+}
+
+/// What a round leaves on a vehicle's armour.
+fn hull_json() -> String {
+    let lines = [
+        format!("\"scarBits\": {{\"dent\": {SCAR_DENT}, \"hole\": {SCAR_HOLE}, \"gouge\": {SCAR_GOUGE}, \"soot\": {SCAR_SOOT}, \"hot\": {SCAR_HOT}, \"crack\": {SCAR_CRACK}, \"blood\": {SCAR_BLOOD}}}"),
+        format!("\"looks\": {{{}}}", list(SCARS, |l| format!("\"{}\": {{\"reach\": {}, \"depth\": {}, \"style\": {}}}", l.name, l.reach, l.depth, l.style))),
+        format!(
+            "\"hits\": [{}]",
+            list(STYLES, |style| {
+                let h = hit(style);
+                format!("\n      {{\"style\": {style}, \"met\": \"{}\", \"big\": {}, \"heavy\": {}, \"look\": \"{}\", \"calibre\": {}, \"strength\": {}, \"jolt\": {}}}", h.met.name(), h.big, h.heavy, h.look.name, h.calibre, h.strength, h.jolt)
+            })
+        ),
+        format!("\"size\": {{\"per\": {SIZE_PER}, \"bounds\": [{}, {}]}}", HULL_SIZE_BOUNDS[0], HULL_SIZE_BOUNDS[1]),
+        format!(
+            "\"soot\": {{\"within\": {SOOT_WITHIN}, \"strength\": {SOOT_STRENGTH}, \"radius\": {SOOT_RADIUS}, \"edge\": {SOOT_EDGE}, \"near\": {SOOT_NEAR}, \"checks\": [{}]}}",
+            list([(7.0, 0.0, 1.0), (7.0, 1.0, 1.0), (3.5, 0.4, 4.0), (12.0, 0.75, 0.3)], |(radius, share, size)| format!("[{radius}, {share}, {size}, {}]", soot(radius, share, size)))
+        ),
+    ];
+    format!("{{\n    {}\n  }}", lines.join(",\n    "))
+}
+
+/// How a car shows its crash damage.
+fn wear_json() -> String {
+    format!(
+        "{{\"lightsBreak\": {}, \"glassCracks\": {}, \"bumperFalls\": {}, \"doorFalls\": {}, \"maxDent\": {}, \"dentReach\": {}, \"maxCamber\": {}, \"doorFollow\": {}, \"tornKeeps\": {}, \"flungKeeps\": {}, \"fling\": [{}, {}], \"broken\": {}, \"cracked\": {}}}",
+        wear::LIGHTS_BREAK, wear::GLASS_CRACKS, wear::BUMPER_FALLS, wear::DOOR_FALLS, wear::MAX_DENT, wear::DENT_REACH, wear::MAX_CAMBER, wear::DOOR_FOLLOW, wear::TORN_KEEPS, wear::FLUNG_KEEPS, wear::FLING[0], wear::FLING[1], wear::BROKEN, wear::CRACKED
+    )
+}
+
+/// The ground as it is heard, and the cases the browser's `groundOf` and `surfaceWetness` are held to.
+fn ground_json() -> String {
+    let lines = [
+        format!("\"stepWade\": {STEP_WADE}, \"stepFloor\": {STEP_FLOOR}"),
+        format!("\"grounds\": [{}]", list(Ground::ALL, |ground| format!("\"{}\"", ground.name()))),
+        format!("\"wetChecks\": [{}]", list(SURFACES, |surface| format!("[{surface}, {}]", wetness(surface)))),
+        format!(
+            "\"groundChecks\": [{}]",
+            list(SURFACES.flat_map(|surface| [(false, false), (true, false), (false, true), (true, true)].map(|(winter, iced)| (surface, winter, iced))), |(surface, winter, iced)| format!(
+                "[{surface}, {winter}, {iced}, \"{}\"]",
+                ground_of(surface, winter, iced).name()
+            ))
+        ),
+    ];
+    format!("{{\n    {}\n  }}", lines.join(",\n    "))
+}
+
+/// How rotors, propellers and screws are drawn turning, and the cases the browser's `rotorSpeed`,
+/// `propSpeed` and `followSpeed` are held to: each helicopter told a share, flown and unflown, and each
+/// kind with a propeller or screw flown at a standstill, slow and past its fastest, cut and unflown.
+fn spin_json() -> String {
+    let rotors = KINDS.iter().filter_map(|look| look.rotor.map(|rotor| (look.kind, rotor)));
+    let rotor_cases = rotors.flat_map(|(kind, rotor)| [(Some(0.5), false), (Some(1.0), true), (None, true), (None, false)].map(|(air, piloted)| (kind, rotor, air, piloted)));
+    let props = KINDS.iter().filter_map(|look| look.prop.map(|prop| (look.kind, prop)));
+    let prop_cases = props.flat_map(|(kind, prop)| [(true, false, 0.0), (true, false, 4.5), (true, false, 35.0), (true, true, 12.0), (false, false, 12.0)].map(|(piloted, cut, ground)| (kind, prop, piloted, cut, ground)));
+    let follow_cases = [(0.0, 45.0, 30.0, 30.0, 0.25), (45.0, 0.0, 30.0, 30.0, 0.25), (0.0, 60.0, AT_ONCE, 30.0, 0.011), (60.0, 0.0, AT_ONCE, 30.0, 0.011), (20.0, 22.0, 14.0, 14.0, 0.5), (9.0, 0.0, AT_ONCE, AT_ONCE, 0.0)];
+    let lines = [
+        format!("\"rotorAccel\": {ROTOR_ACCEL}"),
+        format!(
+            "\"rotorChecks\": [{}]",
+            list(rotor_cases, |(kind, rotor, air, piloted)| format!("[{kind}, {}, {piloted}, {}]", air.map_or("null".into(), |air: f32| air.to_string()), rotor_speed(rotor, air, piloted)))
+        ),
+        format!(
+            "\"propChecks\": [{}]",
+            list(prop_cases, |(kind, prop, piloted, cut, ground)| format!("[{kind}, {piloted}, {cut}, {ground}, {}]", prop_speed(prop, piloted, cut, ground)))
+        ),
+        format!(
+            "\"followChecks\": [{}]",
+            list(follow_cases, |(drawn, told, up, down, seconds)| format!("[{drawn}, {told}, {up}, {down}, {seconds}, {}]", follow(drawn, told, up, down, seconds)))
+        ),
+    ];
+    format!("{{\n    {}\n  }}", lines.join(",\n    "))
+}
+
+/// The sounds made without a recording.
+fn sounds_json() -> String {
+    let range = |[least, most]: [f32; 2]| format!("[{least}, {most}]");
+    let sound_layer = |l: &SoundLayer| {
+        let tone = match l.tone {
+            Tone::Burst(pass) => format!("\"burst\": \"{}\"", pass.name()),
+            Tone::Ping(wave) => format!("\"ping\": \"{}\"", wave.name()),
+        };
+        format!(
+            "{{{tone}, \"from\": {}, \"to\": {}, \"length\": {}, \"level\": {}, \"delay\": {}, \"count\": {}, \"every\": {}}}",
+            range(l.from), l.to, range(l.length), range(l.level), range(l.delay), l.count, l.every
+        )
+    };
+    format!("{{\n    {}\n  }}", RECIPES.iter().map(|r| format!("\"{}\": {{\"seconds\": {}, \"layers\": [{}]}}", r.name, r.seconds, list(r.layers, sound_layer))).collect::<Vec<_>>().join(",\n    "))
 }
 
 /// What effects look like: blasts, muzzles, the ground thrown up, halos, splashes and what rounds
@@ -216,6 +296,11 @@ fn effects_json() -> String {
         format!("\"ragdolls\": {}", ragdolls_json()),
         format!("\"trees\": {}", trees_json()),
         format!("\"paint\": {}", paint_json()),
+        format!("\"hull\": {}", hull_json()),
+        format!("\"wear\": {}", wear_json()),
+        format!("\"spin\": {}", spin_json()),
+        format!("\"underfoot\": {}", ground_json()),
+        format!("\"sounds\": {}", sounds_json()),
         format!("\"tracerOf\": [{}]", list(TRACER_OF, |(projectile, t)| format!("{{\"projectile\": {projectile}, \"tracer\": \"{}\"}}", t.name))),
     ];
     lines.join(",\n  ")
@@ -231,14 +316,25 @@ fn looks_json() -> String {
             Paint::Pairs(pairs) => format!("{{\"pairs\": [{}]}}", list(pairs, |[a, b]| format!("[{a}, {b}]"))),
         };
         let slide = look.slide.map_or("null".into(), |s| format!("{{\"stroke\": {}, \"seconds\": {}, \"eased\": {}, \"along\": {}}}", s.stroke, s.seconds, s.eased, s.along));
+        let rotor = look.rotor.map_or("null".into(), |r| format!("{{\"speed\": {}, \"tail\": {}}}", r.speed, r.tail));
+        let prop = look.prop.map_or("null".into(), |p| {
+            let cut = p.cut.map_or("null".into(), |cut| cut.to_string());
+            format!("{{\"speed\": {}, \"perSpeed\": {}, \"fastest\": {}, \"cut\": {cut}, \"up\": {}, \"down\": {}}}", p.speed, p.per_speed, p.fastest, p.up, p.down)
+        });
+        let searchlight = match look.searchlight {
+            None => "null".into(),
+            Some(Searchlight::Nose { at, ahead, dip }) => format!("{{\"nose\": {}, \"ahead\": {ahead}, \"dip\": {dip}}}", point(Some(at))),
+            Some(Searchlight::Gun { past }) => format!("{{\"past\": {past}}}"),
+        };
         format!(
-            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"driverHead\": {}, \"gunnerHead\": {}, \"lamps\": {}, \"gun\": {}, \"marks\": {}}}",
+            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"driverHead\": {}, \"gunnerHead\": {}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}}}",
             look.kind,
             point(look.driver_head),
             point(look.gunner_head),
             look.lamps,
             look.gun.map_or("null".into(), |gun| format!("\"{}\"", gun.name)),
-            look.marks
+            look.marks,
+            look.enclosed
         )
     }).collect();
     let kinds = kinds.join(",");

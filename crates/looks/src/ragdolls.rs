@@ -1,5 +1,6 @@
-//! How a body knocked down or killed is carried by a ragdoll (the browser's `render/rigdoll.ts`,
-//! `sim/ragdoll.ts` and `render/gore.ts`; the Quest's `quest/ragdoll.rs`, [KNOCKDOWN.md](../../../docs/KNOCKDOWN.md)):
+//! How a body knocked down or killed is carried by a ragdoll (`client_core::figure::ragdoll`, which the
+//! browser runs through `sim-wasm`'s `People` and the Quest through `quest/figures.rs` and `quest/ape.rs`,
+//! [SOLDIER.md#knockdown](../../../docs/SOLDIER.md#knockdown)):
 //! which joints of the figure each of the sim's parts runs between and drives, how many move at once,
 //! how a killing blow throws the body and how getting up eases out of it. The ragdoll's physics is one
 //! copy already, `crates/sim/src/ragdoll.rs`; what is here is how a figure is laid on it.
@@ -98,8 +99,6 @@ impl Throw {
     }
 }
 
-/// Blows the browser's throw is checked against: the style, the way (x, z) and the power, m/s.
-pub const THROW_CASES: [(u8, [f32; 2], f32); 4] = [(DEATH_BODY, [0.6, -0.8], 8.0), (DEATH_HEAD, [-1.0, 0.0], 12.0), (DEATH_BODY, [0.0, 1.0], 0.0), (DEATH_BLAST, [1.0, 0.0], 20.0)];
 
 #[cfg(test)]
 mod tests {

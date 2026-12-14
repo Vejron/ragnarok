@@ -172,7 +172,7 @@ export class FallingTrees {
 
   /**
    * Takes away the log of tree number `index` lying in `group`: it has rotted, and a sapling stands
-   * where it grew (REGROWTH.md). Returns whether there was one.
+   * where it grew (DESTRUCTION.md#regrowth). Returns whether there was one.
    */
   lift(group: Node, index: number): boolean {
     const pivot = this.logs.get(group)?.get(index)

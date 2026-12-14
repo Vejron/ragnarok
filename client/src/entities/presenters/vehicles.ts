@@ -4,7 +4,7 @@ import { ARMS_CUT, DAMAGE_WHEELS, KIND_MISSILE, KIND_PLANE, KIND_SEAPLANE, KIND_
 import type { Debris } from '@/render/debris'
 import type { Effects } from '@/render/effects'
 import type { Rounds } from '@/render/rounds'
-import type { Flinch } from '@/render/flinch'
+import type { Rocking } from '@/render/rocking'
 import { HenModel } from '@/render/hen'
 import { PlaneModel } from '@/render/plane'
 import { RotorModel } from '@/render/rotor'
@@ -19,9 +19,10 @@ import { WalkerModel } from '@/render/walker'
 import { CarModel, type VehicleModel } from '@/render/car'
 import type { DrivenPose } from '@/sim/driver'
 import type { VehiclePose } from '@/sim/motor'
-import { SHIP_DECK_Y, SHIP_GUN_HALF_EXTENTS, SHIP_GUN_X, SHIP_GUN_Z, TITAN_RIDE_HEIGHT, TITAN_SLAM_FULL, TITAN_SLAM_RADIUS, TITAN_SLAM_RADIUS_FULL, TITAN_SLAM_SPEED, vehicleMaxHp } from '@/sim/consts'
+import { SHIP_DECK_Y, SHIP_GUN_HALF_EXTENTS, SHIP_GUN_X, SHIP_GUN_Z, TITAN_SLAM_FULL, TITAN_SLAM_RADIUS, TITAN_SLAM_RADIUS_FULL, TITAN_SLAM_SPEED, vehicleMaxHp } from '@/sim/consts'
 import { isRotorcraft, vehicleDef } from '@/sim/vehicles'
-import type { VehicleSounds } from '@/vehicleaudio'
+import { HEARD_AS, type VehicleSounds } from '@/vehicleaudio'
+import { GROUND_INDEX } from '@/sim/groundsound'
 import type { Frame, Presenter } from '../presenter'
 import type { Sampled } from '../others'
 import type { Arms, Entity, Pintle, Sub, Turret } from '../units'
@@ -78,13 +79,13 @@ export interface Placed {
   hp: number
   /** `VehicleState::damage`'s parts; all 0 while unhurt. */
   damage: readonly number[]
-  /** Its doors standing open and come off, by their index (`Doors`, DOORS.md). */
+  /** Its doors standing open and come off, by their index (`Doors`, VEHICLES.md#doors). */
   doors: { left: number; right: number; gone: number }
   /** `THRUST_*` nozzles firing, as drawn: the driver's own at once, from their prediction. */
   jets: number
   /** Air, stamina or battery left, 0..1, if it has any. */
   air: number | null
-  /** The fuel left in its tank, 0..1, 0 being dry (`Fuel`, FUEL.md); null for a kind that burns none. */
+  /** The fuel left in its tank, 0..1, 0 being dry (`Fuel`, VEHICLES.md#fuel); null for a kind that burns none. */
   fuel: number | null
   /** How hard its driver works the engine, -1..1 (`Steer.throttle`). */
   throttle: number
@@ -138,7 +139,7 @@ export interface VehicleWorld {
   /** Something heavy came down at `at`: shakes the view by up to `strength` if it is within a few `radius` of it. */
   shake?: (at: readonly [number, number, number], radius: number, strength: number) => void
   /** Vehicles rocking from the rounds that strike them, as drawn. */
-  flinch?: Flinch
+  flinch?: Rocking
 }
 
 /**
@@ -214,7 +215,6 @@ export class Vehicles implements Presenter<Frame> {
   begin() {
     this.placed.clear()
     this.world.listen()
-    this.world.sounds.begin()
   }
 
   update(id: number, sampled: Sampled, frame: Frame) {
@@ -341,7 +341,7 @@ export class Vehicles implements Presenter<Frame> {
     // where they stand. Not the Titan its own pilot looks out of: the visor would swing through the view.
     const drawnAt: [number, number, number] = [x, y, z]
     const drawnTurn: [number, number, number, number] = [rotation[0], rotation[1], rotation[2], rotation[3]]
-    if (!(mine && kind === KIND_TITAN)) this.world.flinch?.pose(id, drawnAt, drawnTurn, kind === KIND_TITAN ? TITAN_RIDE_HEIGHT : vehicleDef(kind).halfExtents[1], frame.dt)
+    if (!(mine && kind === KIND_TITAN)) this.world.flinch?.pose(id, drawnAt, drawnTurn, frame.dt)
     // A car's wheels spin where it stands, or stop dead under the brake, as its tyres slip.
     if (model instanceof CarModel) {
       model.setSlip(entity.steer?.slip ?? 0, throttle, frame.dt)
@@ -410,7 +410,6 @@ export class Vehicles implements Presenter<Frame> {
   end(frame: Frame) {
     for (const [id, sampled] of this.guns) this.draw(id, sampled, frame)
     this.guns.length = 0
-    this.world.sounds.end(frame.dt)
   }
 
   remove(id: number) {
@@ -420,6 +419,7 @@ export class Vehicles implements Presenter<Frame> {
     this.motion.get(id)?.lift(this.world.fx())
     this.motion.delete(id)
     this.soles.delete(id)
+    this.world.flinch?.forget(id)
     this.world.sounds.drop(id)
   }
 
@@ -440,34 +440,41 @@ export class Vehicles implements Presenter<Frame> {
     // The driver's own car is drawn from its prediction, so what is heard follows the wheel at once.
     const landing = fx.takeLanding()
     if (landing > 0) this.world.sounds.thud(position, landing)
-    const hurt = damage.some((wear) => wear > 0)
-    this.world.sounds.engine(
+    // Its wheels' wear, a byte each, the front left lowest.
+    const wheels = damage[DAMAGE_WHEELS]! | (damage[DAMAGE_WHEELS + 1]! << 8) | (damage[DAMAGE_WHEELS + 2]! << 16) | (damage[DAMAGE_WHEELS + 3]! * 0x1000000)
+    const flags =
+      (this.world.seated() === id ? HEARD_AS.OWN : 0) |
+      (powered ? HEARD_AS.POWERED : 0) |
+      (fx.hasWheels ? HEARD_AS.WHEELED : 0) |
+      (fx.grounded ? HEARD_AS.TOUCHING : 0) |
+      (fx.submerged ? HEARD_AS.SUBMERGED : 0) |
+      (cut ? HEARD_AS.CUT : 0)
+    const v = fx.smoothedVelocity
+    this.world.sounds.vehicle(
       id,
-      {
-        kind,
-        speed: fx.forwardSpeed,
-        accel: fx.acceleration,
-        climb: fx.velocity.y,
-        throttle: placed.throttle,
-        powered,
-        hp,
-        maxHp: vehicleMaxHp(kind),
-        // Locked wheels slide without running the revs away: the clutch is in.
-        slip: placed.slip < 0 ? 0 : fx.slip,
-        ground: fx.ground,
-        // Afloat is not flying: a plane down in the water hears the water, not the wind in its wires.
-        grounded: fx.grounded || fx.ground === 'water',
-        submerged: fx.submerged,
-        yawRate: fx.yawRate,
-        wheels: hurt ? damage.slice(DAMAGE_WHEELS, DAMAGE_WHEELS + 4) : null,
-        cut,
-        // A Titan in the air with its thrusters off is silent.
-        jets: kind === KIND_TITAN ? placed.jets & THRUST_LIFT : placed.jets,
-        rotor: isRotorcraft(kind) ? (placed.air ?? 0) : undefined,
-      },
-      position,
-      [fx.velocity.x, fx.velocity.y, fx.velocity.z],
-      this.world.seated() === id,
+      kind,
+      placed.x,
+      placed.y,
+      placed.z,
+      v.x,
+      v.y,
+      v.z,
+      fx.forwardSpeed,
+      fx.acceleration,
+      fx.velocity.y,
+      fx.yawRate,
+      placed.throttle,
+      // Locked wheels slide without running the revs away: the clutch is in.
+      placed.slip < 0 ? 0 : fx.slip,
+      hp,
+      vehicleMaxHp(kind),
+      wheels,
+      flags,
+      // A Titan in the air with its thrusters off is silent.
+      kind === KIND_TITAN ? placed.jets & THRUST_LIFT : placed.jets,
+      isRotorcraft(kind) ? (placed.air ?? 0) : NaN,
+      GROUND_INDEX[fx.ground],
+      fx.clearance,
     )
   }
 }

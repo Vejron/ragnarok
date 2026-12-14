@@ -164,6 +164,11 @@ impl Mechanic for Pickups {
     }
 }
 
+
+/// The items lying on the ground, taken or not: their ids and where they lie.
+pub(crate) fn lying(world: &World) -> Vec<(u32, [f32; 3])> {
+    world.entities.ids::<With<Pickup>>().into_iter().filter_map(|id| Some((id, world.entities.get::<Transform>(id)?.position))).collect()
+}
 #[cfg(test)]
 mod tests {
     use super::*;

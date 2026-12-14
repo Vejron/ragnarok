@@ -1,8 +1,8 @@
 // What shelling one big house costs the client's main thread, cut by cut. The cuts come from the
 // server's `demolition_cost` bench, which writes them out; skipped unless asked for:
 //
-//   DEMOLITION_OUT=/tmp/cuts.json RAGNAROK_WORLD=$PWD/worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture demolition_cost
-//   BENCH=1 BENCH_WORLD=../worlds/home BENCH_CUTS=/tmp/cuts.json npx vitest run destruction.bench --silent=false
+//   DEMOLITION_OUT=/tmp/cuts.json RAGNAROK_WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture demolition_cost
+//   BENCH=1 BENCH_WORLD=../worlds/umea BENCH_CUTS=/tmp/cuts.json npx vitest run destruction.bench --silent=false
 //
 // `BENCH_DUMP=/tmp/looks.json` also writes what the look worker was told and asked, for the Rust's own
 // bench of the redraw (`fracture_cost` in `crates/worldmesh/src/buildings/fracture_bench.rs`).

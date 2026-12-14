@@ -1,0 +1,597 @@
+# People
+
+Everyone on foot is drawn from one model, `client/public/models/player.glb`: twelve bodies of men and
+women on one skeleton, sharing every clip and every gun. Both clients pose them by the same Rust,
+`crates/client-core/src/figure` (the gait, the turns, the runtime layer, the far poses and the
+ragdolls), and draw them in their own renderers. The ape is the one body that is not in this file
+([APE.md](APE.md)); the deer and stags are drawn by their herds ([below](#herds)).
+
+What a soldier can do and what happens to them (hit zones, knockdown, swimming, ghosts, first person)
+is [SOLDIER.md](SOLDIER.md). This doc is how they look and move.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `tools/character/mpfb_bodies.py` | Makes the men and women with MPFB 2 (MakeHuman), dressed for each look, into `.cache/characters/mpfb/people.blend` |
+| `tools/character/people.py` | Reads that file, fits every body onto the game's skeleton, weights, textures and dresses it (`BODIES`, `STUMP_CUTS`, `LODS`) |
+| `tools/character/build_character.py` | The whole build: the source rig and its clips posed in code, the guns, the retargeting, the export |
+| `tools/character/dummy.py` | The game's skeleton (`PARENT`), its bone names and order |
+| `crates/looks/src/figure.rs` | One table for both clients: who wears which body, skin tones, colours, held weapons, paces, gait tuning, seat and lying offsets, detail levels |
+| `crates/rig` | The skeleton and clips read from the `.glb`, mixed by the animator's rules (`Mix`) |
+| `crates/client-core/src/figure/` | The gait (`gait.rs`), its turns (`turns.rs`), the runtime layer (`ik.rs`), the far poses (`far.rs`) and the ragdolls (`ragdoll.rs`, over `crates/sim/src/ragdoll.rs`) |
+| `crates/sim-wasm/src/people.rs` | The browser's door to all of the above (`People`) |
+| `client/src/render/character.ts`, `people.ts`, `far.ts` | The browser's `Character`, `Crowd` and `FarCrowd` |
+| `crates/quest/src/figures.rs`, `models.rs`, `gibs.rs` | The Quest's figures, the file's bodies and skins, lost limbs |
+
+## The bodies
+
+`people.BODIES` lists the twelve, each drawn as `body_<name>`:
+
+| Look (`looks::figure`) | Kind | Bodies (one picked by id) | Wears |
+|---|---|---|---|
+| `SOLDIER` | soldiers, bots | `soldier_man`, `soldier_woman` | An olive uniform and a helmet, with the player's colour on the outfit's patches |
+| `OFFICER` | `KIND_OFFICER` | `officer_man`, `officer_woman` | A navy uniform and peaked cap, a yellow high-visibility vest with grey reflective bands |
+| `MEDIC` | `KIND_MEDIC` | `medic_man`, `medic_woman` | A green uniform, a green-yellow high-visibility vest with bands and a white cross on the back |
+| `CIVILIAN` | `KIND_CIVILIAN`, zombies | `civilian_tee`, `_jacket`, `_shirt`, `_blouse`, `_sport`, `_jeans` | Their own clothes, the top tinted per person from `CIVILIAN_TOPS`; a zombie wears one in rags |
+
+Both clients pick the same way from `looks::figure`: the body (`body`), the skin tone (`tone`, one of
+`TONES`: light, medium, dark) and the colour tinted onto the outfit (`top`) all come from the entity's
+id through `pick`, so a person looks the same every time and to everyone. The browser's `pick` is held
+to `PICK_CASES`. The browser chooses the look in `lookOf` (`render/character.ts`); the Quest in
+`quest/src/models.rs`.
+
+### How a body is made
+
+`mpfb_bodies.py` is the only script that needs MPFB (the Blender extension, and MakeHuman's CC0
+system assets unzipped into its data directory). For each look in its `LOOKS` it makes a man or a
+woman of middling build near 1.70 m on MPFB's low-poly proxy, fits the clothes, eyes and hair, cuts
+away what the clothes hide, and saves it all, skins of every tone included, as plain Blender data. The
+build then needs no MPFB.
+
+`people.build` then, for each look:
+
+- **Stands it in the T-pose** the clips are retargeted by (`STRAIGHT`): arms out level, legs straight.
+  The woman is fitted onto the man's joints (`REFERENCE`, `soldier_man`), each bone moved, turned and
+  stretched to his, so every body shares one skeleton and every clip.
+- **Weights it to the game's 39 bones** (`WEIGHTS`), folding MPFB's 53 onto them, at most four to a
+  vertex (`INFLUENCES`), as both clients skin. The weights stay smooth, so a body bends at its joints.
+- **Textures it**: the skin by its tone (`skin_<tone>_<sex>`, put on per person by the client), the
+  rest from one atlas (`ATLAS`): clothes in greys under their vertex colours (`CLOTHES`), shoes, hair and
+  eyes in their own colours. Logos printed on MakeHuman's clothes are painted out (`LOGOS`).
+- **Dresses it**: a soldier's helmet and an officer's cap are lofted over the head. The
+  high-visibility vests are not geometry: the shirt carries a pattern in its picture's alpha (`VEST`:
+  the vest, the cross, the bands) and a role mark in its vertex colours' alpha (`ROLE`), and both
+  clients' shaders paint the role's vest colours there (`Material.vests` and `standard.wgsl.ts` in the
+  browser, `world.wgsl` on the Quest).
+
+People stand 1.70 m tall, as the capsule a soldier moves with. The skeleton is `dummy.PARENT`, the bone
+names the browser, the ragdoll, the gibs and the Quest find bones by.
+
+### Materials
+
+Three, so up to three draws a body, each a character's own copy:
+
+- `outfit`: greys tinted per person: a soldier's patches in the player's colour, a civilian's top,
+  white on a uniform, rags (`ZOMBIE_RAGS`) on a zombie.
+- `gear`: the final colours, dulled on a zombie (`ZOMBIE_DIRT`).
+- `skin`: the person's skin texture, tinted grey-green on a zombie (`ZOMBIE_SKIN`).
+
+A hit's flash whitens all three for `HIT_FLASH` (0.14 s).
+
+### Lost limbs and the head
+
+Each place a limb or the head comes off is a bone of its own (`stump_<bone>`, `people.STUMP_CUTS`),
+resting shrunk to nothing. An arm comes off just below the shoulder (`ARM_STUB`, 0.35 of the upper
+arm), a leg through the middle of the thigh (`LEG_STUB`), the head with its neck at the chest. Once a
+limb is lost the client squashes the cut bone to the stub's length, folds what hung below into its end
+and grows the end bone (`client_core::figure::turns` for the browser, `gibs::fold` on the Quest). The
+piece thrown off is cut out of the mesh as it was bound, with its own end (`splitLimbs` in
+`render/gibs.ts`, `gibs::cut` on the Quest).
+
+### Coarser copies
+
+Each body also comes as `body_<name>_lod1` and `_lod2` (`people.LODS`: at most 1,500 and 400
+vertices). `looks::figure::LEVELS` says where they are drawn: from 60 m and 120 m in the browser,
+dithered in over 6 and 10 m, and from 25 m and 70 m on the Quest, which switches at once. The browser
+takes them out of the model and gives them to the far crowd (`coarsen` in `character.ts`).
+
+### Adding a body or a look
+
+1. Add the look to `LOOKS` in `mpfb_bodies.py` and run it, then add the body to `people.BODIES` (and its
+   colours to `CLOTHES`).
+2. Add the body to the look's list in `looks::figure` (`SOLDIER`, `OFFICER`, `MEDIC`, `CIVILIAN`), and
+   to `WOMEN` if it is a woman's, then run `UPDATE_PARITY=1 cargo test -p looks`, which writes it into
+   `looks.generated.json` for the browser (`PERSON.people`); the Quest reads it as it is.
+3. Rebuild, and look at `--preview DIR --only <body>`.
+
+## Building the model
+
+```sh
+Blender -b -P tools/character/mpfb_bodies.py          # only when the bodies change
+Blender -b -P tools/character/build_character.py [-- --out x.glb --preview DIR --only soldier --strip walk_fwd --zoom --gun sniper]
+```
+
+The build also needs Quaternius' Universal Animation Library 1 and 2, the free Standard tier (CC0).
+itch.io will not hand them to a script, so download both zips by hand from
+[UAL 1](https://quaternius.itch.io/universal-animation-library) and
+[UAL 2](https://quaternius.itch.io/universal-animation-library-2) into `.cache/characters/ual/`, named
+as itch.io names them. `library.py` reads the clips straight out of the zips.
+
+`build_character.py` runs in three stages:
+
+1. **The source rig**: the game's own rig with its clips posed in code (the animate-soldier skill has
+   how). Its body (`bodies.py`) is not exported; it settles the lying clips on the ground.
+2. **The people** (`people.py`, above).
+3. **The clips onto the people** (`retarget.py`), below. Only the people, their skeleton and the guns
+   are exported.
+
+### Retargeting
+
+- Every source clip is moved onto the people's skeleton. A bone turns as its source turns away from a
+  pose both rigs share (the T-pose). The hips move as the source's, scaled by leg length.
+- Where the hands hold something, the arms are solved onto where the source's hands are, scaled by arm
+  length, so guns stay in both hands. A gun not aimed is then carried in the right hand alone
+  ([The hold](#the-hold)). What is held sits `GRIP_AHEAD` (3 cm) further out in front of the chest
+  than the source holds it.
+- The hands bend at the palm and again at the fingers where the source bends once: `CURL_SPLIT`
+  shares the curl, so the hand closes into a fist.
+- The guns are made where the source's hand holds them and moved with the wrist onto the people's right
+  hand, with their muzzle bones.
+
+### The animation library
+
+The library's hand-keyed clips replace ours where it has one (`FROM_LIBRARY`):
+
+| Ours | The library's | Notes |
+|---|---|---|
+| `idle` | `Idle_Loop` | |
+| `walk_fwd` (the game's walk) | `Jog_Fwd_Loop` | |
+| `run_fwd` | `Sprint_Loop` | |
+| `crouch_idle`, `crouch_fwd` | `Crouch_Idle_Loop`, `Crouch_Fwd_Loop` | A deep sneak, played about three times over at 2 m/s |
+| `zombie_idle`, `zombie_walk` | `Zombie_Idle_Loop`, `Zombie_Walk_Fwd_Loop` | |
+| `jump_air` | `Jump_Loop` | |
+| `jump_land` | `Jump_Land` | Played once when a fall faster than 3 m/s lands standing still; its held upper body is the stance's idle (`upper`) |
+| `swim_tread`, `swim_fwd` | `Swim_Idle_Loop`, `Swim_Fwd_Loop` | Fitted so the head rides where ours does (`fit`) |
+| `getup_back` | `LayToIdle` | Played once |
+
+The free tier has no strafes, backwards steps, crawl, zombie attack, getting up off the belly or diving,
+so those stay ours. With empty hands, and for a zombie, the clip is the library's whole. With something
+held, the library's hips and legs carry the stance's own upper body, turned in the world as the
+stance's clip turns it, so the gun stays level however far the library's trunk leans. Stepping cycles
+(`STEPPING`) are turned to start where ours do, so they blend in step with our strafes.
+
+### Fitting clips to the world
+
+- **Swimmers** are moved until the head rides where ours does, out of the water 1.3 m over the origin.
+  The build prints how far each moved.
+- **`sit` is ours.** The library's sits on a chair with its shins straight down, which put the feet
+  through car floors. Ours sits as in a car: knees up, shins slanting forward, the feet flat
+  `SIT_FEET_LIFT` (0.24 m) over the origin and `SIT_FEET_AHEAD` (0.6 m) ahead of the hips. The build
+  prints where the soles come (`FEET sit`). They clear the floor of every saloon, the jeep, the vans and
+  the aircraft; the sports car's back seat, the scanner and the roadster have higher floors, and the
+  soles touch or sink into them. `car_out` starts from the same legs.
+- **Clips lying on the ground** float over it or sink into it once retargeted, as the people's limbs
+  are not the source rig's. The build measures the soldier's posed body and puts them back
+  (`on_the_ground`, printed as `GROUND ...`): each crawl is moved as a whole, so the lowest point of its
+  cycle touches the ground; getting up and the slide are raised wherever they would go through it. A
+  new clip that lies on the ground goes in that list.
+
+### Stances
+
+The clips come in five stances: `rifle` (no prefix), `pistol_`, `hold_`, `shoulder_`, and `free_` for
+empty hands. With empty hands the arms hang and swing. Swimming, falling, the chute, the get-ups and the
+zombie's clips are shared by every stance.
+
+### Previews
+
+`--preview DIR` renders every body standing and in the clips that bend it furthest, a gun in hand;
+`--only BODY` keeps to one body. `--strip walk_fwd,zombie_walk` renders those clips at eight phases, from
+the side and at three-quarters, for judging a cycle. `--zoom` frames the hands, `--gun sniper,shotgun`
+shows the rifle's clips with each gun in turn, and `--preview-source DIR` renders the source rig's own.
+
+### Numbers the clients take from the build
+
+The build prints them; they are copied into `looks::figure`, which the browser reads as `PERSON` from
+`looks.generated.json`:
+
+- `SIT_HEAD` and `STAND_HEAD`: the head's middle over the origin in `sit` and `idle` (`HEAD sit`,
+  `HEAD idle`). A seated body is placed by its head, so in a car the head is at the window; on a chair
+  lift it sits on the seat (`HEAD_OVER_SEAT` in `render/lifts.ts`, from the build's `SEAT sit`).
+  `SIT_HEAD_BACK`: seated, the head sits 8 mm behind the origin.
+- `LIE_BACK`: lying in `crawl_idle`, how far the hips are ahead of the feet. The model is drawn that far
+  back so the hips are over the capsule's centre ([SOLDIER.md](SOLDIER.md#lying-down)).
+- `PACES`: the ground speed at which each stride's feet stop sliding. The library's are its root
+  motion scaled by leg length (`SPEED ... (the library's)`); the procedural strides are measured by how
+  far a foot goes from coming down to lifting (`SPEED ...`). The crouch's steps back and to the side
+  are shuffles played slower than their feet rather than many steps a second.
+- `ZOMBIE_WALK_SPEED` is `SPEED zombie_walk`, and `SWIM.stroke` is `STROKE swim_fwd`.
+
+**The procedural strides sweep a planted leg evenly** (`step_sweep`, `even_angle`): the foot goes under
+the body at one speed while it is down, then swings back through the air easing in and out. Swung as a
+sine it slid to and fro at any one speed.
+
+## Gun handling
+
+### The hold
+
+The arms are posed in `build_character.py` and retargeted onto the people.
+
+- **Hands are turned, not just placed.** Each stance in `STANCES` gives, for each hand, where the palm
+  closes on what is held, which way the fingers run and which way the palm faces. `hand_turn` builds
+  the hand's turn from those, and `wrist_of` puts the wrist back from the palm (`PALM_REACH`,
+  `PALM_DEPTH`), so the fist closes round the grip. Half the hand's twist about the forearm goes to the
+  forearm, so the wrist does not wring.
+- **The rifle is held at the hip**: the right hand round the pistol grip, the left under the handguard.
+  The pistol is held in two hands out in front, the grenade low in the palms, the launcher on the
+  shoulder.
+- **Both hands stay on the gun.** The people's shoulders are narrower than the source rig's, so the left
+  wrist is solved from the right wrist at the source's offset between the hands (`grips()`).
+- **A gun not aimed is carried in the right hand alone.** A left hand reaching round the chest to a gun
+  held low goes through the body. So the rifle's, the pistol's and the launcher's clips take their left
+  arm from the empty-handed twin (`ONE_HANDED`, `free_left_arm`), swinging as it walks, and the aim
+  overlays bring it back onto the gun. The grips the client lays the left hand on (`GRIPS`) are measured
+  before that swap, from the idles still holding the gun in both hands. The crawls and a grenade held
+  low keep both hands.
+
+### The guns
+
+Each gun is built from parts (`build_parts`): boxes, tilted boxes, tubes, rods and blobs: the AK5 with
+its red dot and curved magazine, the sniper with its thumbhole stock, folded bipod and long scope, the
+shotgun with its wooden pump and tube magazine, the AT rifle with its slotted brake and box magazine,
+and the revolver.
+
+Every gun has its own muzzle bone (`muzzle_<name>`), so the flash and smoke leave the right barrel. The
+AK5, sniper and AT rifle each have their magazine as a mesh of its own (`weapon_<name>_mag`) and a loose
+copy bound to the left hand (`mag_<name>`). The rifles share a magazine well (`MAG_WELL`), so one reload
+clip serves them all. `looks::figure::WEAPONS` says which mesh each item shows in the hand.
+
+### Overlays
+
+Two kinds of clip move only the upper body (`UPPER_BODY`, `OVERLAYS`):
+
+- `aim`, `pistol_aim` and `shoulder_aim`: the item up at the eye.
+- `reload`, `reload_shell` and `pistol_reload`: the reloads.
+
+The build strips every other track from them, and again from the exported file, since Blender writes
+every bone's tracks into every clip (`gltf_prune.prune(only=...)`); left in, an overlay's standing legs
+held a walk's legs nearly still. The animator lays them over whatever the legs do: an action with
+`layer: 'over'` is not summed with the others but takes the bones it drives its weight's share of the
+way to its own pose (`rig::Mix`). So a soldier walks, crouches or strafes with the gun up, or reloads
+on the run.
+
+The legs' clips turn the hips their own way (the rifle's idle stands bladed, a crouch leans forward),
+which pointed the aimed gun off. So as far as an overlay is in, the pelvis is turned back over the hips'
+rest (`turns::square`, the gait's `Op::Square`), and the aimed gun points the same way whatever the legs do.
+
+### Aiming
+
+While aim is held with a gun in hand, the gun comes up to the eye (`AIM` in the build): the rifle's
+butt into the right shoulder with the sight line at the right eye, the trunk bladed about 0.4 rad and
+the head down on the stock; the revolver out at arm's length; the launcher's sight to the eye.
+
+It comes up at `RAISE_RATE` and goes down at `LOWER_RATE` (`gait.rs`). A shot from the hip stays low.
+Up at the eye the chest takes the whole of the look's pitch and the neck none (`RAISED_SPINE`,
+`RAISED_CHEST`), so the barrel follows the look. It is not raised lying down, swimming, falling, under
+a canopy, golfing, poling on skis, getting up, as a zombie or with the hands up.
+
+Others see it: the server sets `FLAG_AIMING` while a soldier holds aim (`BUTTON_ALT`) with a gun, and a
+soldier on foot sends `look`, their pitch, so a raised gun points where they look.
+
+### Recoil
+
+A shot sets a spring going, a little under critical (`KICK_HZ` 6, `KICK_DAMPING` 0.55): back in about
+30 ms, settled by about 150 ms. The runtime layer's kick drives the right hand back along the barrel
+and tips the muzzle up about the hand, solving the arm to follow; the left hand is laid on the gun
+after it, so it goes too. The chest rocks back with it.
+
+| Gun | Back, m | Muzzle up, rad | Chest, rad |
+|---|---|---|---|
+| AK5 | 0.02 | 0.04 | 0.025 |
+| Revolver | 0.03 | 0.25 | 0.03 |
+| Sniper | 0.06 | 0.12 | 0.08 |
+| Shotgun | 0.07 | 0.18 | 0.10 |
+| AT rifle | 0.08 | 0.10 | 0.12 |
+| Carl Gustaf | 0.05 | 0.06 | 0.10 |
+
+Up at the eye a gun is braced and kicks `BRACED` (0.6) of that. It is all cosmetic: the shot leaves
+from the camera, and the aim's own climb is [EFFECTS.md](EFFECTS.md)'s. The arm's kick runs within the
+runtime layer's range; the chest's everywhere. The local shot kicks once, when fired
+(`Game.fireFeedback`), not again when the server's bullet comes back.
+
+### Reloading
+
+Each gun's reload is a clip played by the reload's progress. Its first and last frames are the
+stance's idle upper body, and it fades in and out over its first and last `RELOAD_FADE`.
+
+| Clip | Guns | What happens | Length |
+|---|---|---|---|
+| `reload` | AK5, sniper, AT rifle | The gun tips onto its side; the left hand takes the magazine out (`MAG_OUT`), drops it (`MAG_DROP`), takes a new one from the pouch (`MAG_NEW`), puts it in (`MAG_IN`), and racks the charging handle (`RACK_BACK`, `RACK_GO`) | 2.0 s |
+| `reload_shell` | shotgun | Four shells into the loading port (`SHELLS_IN`), then the pump | 2.4 s |
+| `pistol_reload` | revolver | The cylinder swings out (`CYLINDER_OUT`), the left hand goes to the pouch and back, the cylinder is flicked shut (`CYLINDER_IN`) | 1.6 s |
+
+The Carl Gustaf is not reloaded: its rounds are a stack.
+
+- **The reload times are the clips' lengths.** `RELOAD_MAG_TICKS`, `RELOAD_SHELL_TICKS` and
+  `RELOAD_REVOLVER_TICKS` in `crates/shared/src/items.rs` match `RELOAD_FRAMES` in the build, so the
+  clip runs at the speed it was keyed at. A spec in `character.spec.ts` keeps them equal.
+- **Where the reload is.** The figure runs a reload on by itself over the gun's reload time (twice with
+  an arm gone), held just short of the end until it is over: the local player's from `vitals.progress`,
+  another soldier's from when their `FLAG_RELOADING` comes on.
+- **The left hand turns the short way between keys.** Each reload keys the left hand by where it is and
+  which way the fingers and palm face (`left_keys`), and its turn runs along the curve as a quaternion,
+  so the wrist never flips between two keys far apart. No reload turns a bone more than 0.6 rad between
+  two frames.
+- **The magazine.** Between `MAG_OUT` and `MAG_IN` the gun's magazine is hidden and the loose copy shows
+  in the left hand, made where the gun's own is at `MAG_IN` so the swap does not jump. The grip lets the
+  left hand off the gun by the overlay's weight.
+- **Sounds.** The clips' phases are heard (`RELOAD_SOUNDS` in `gait.rs`; `VehicleSounds.handling` in the
+  browser, `quest/src/handling.rs` on the Quest): the magazine out and in, the handle back and let go,
+  each shell and the pump, the cylinder out and shut. They are synthesised, heard to 35 m. A trigger
+  pulled on an empty gun clicks ([AUDIO.md](AUDIO.md)).
+
+## The gait
+
+A figure's pose starts as a blend of the file's clips. Which clips play and how much, how far into
+each, and the procedural turns over them are the gait, `client_core::figure::gait`, which both clients
+run for every soldier: the browser through `sim-wasm`'s `People` (`client/src/render/people.ts`,
+`Character.update` and `seat` telling it what is seen of the soldier), the Quest through
+`quest/src/figures.rs`. It hands back the pose and what the scene needs (the news: what is held, where
+the doll is, how far the feet lowered the body).
+
+- **One distance-paced phase** keeps the stepping clips in step; each stride is played at the ground
+  speed over its pace in `PACES`.
+- **The procedural turns** are ops (`Op::Turn`, `Scale`, `Place`) laid on by `turns.rs`: the aim's
+  lean, the waist's twist towards the look, breathing, idle glances, weight shifts, leaning into turns,
+  the hit springs, lost limbs and a lost head. Both the bones' pose and the far one lay the same ops.
+- **The aim follows the look a moment late** (`Follow`, a critically damped spring with a 0.05 s
+  half-life), for the pitch the spine, chest and neck lean by and the twist. The gun's line is cosmetic,
+  so this costs no aim.
+- **Going fast to the side, the legs turn** (`leg_turn`). A sidestep covers half a metre a step, so at
+  4 m/s it would take seven a second. From 2.6 to 3.4 m/s the legs come round up to a quarter turn and
+  step in the forward clips, the waist and chest twisting back to the look. Going back past about 100°
+  from the look they backpedal straight along it. An aimed rifle's strafe (2.4 m/s) stays a sidestep. A
+  blend of a sidestep and a forward stride four times its length would slide at any pace.
+- **Tuning** is `looks::figure::GAIT` (blend rates, walk-to-run, freefall, turning on the spot), `SWIM`,
+  `HARD` and `FOOTFALLS` (how hard and where feet come down, for the steps heard).
+- **Far off, posed less often**: every frame within the quality's animation radius, every second frame
+  within twice it, every fourth beyond (`animationFocus`, `skipsFrame`).
+
+The engine's `Animator` still moves the animals, the rooster and the ape in the browser.
+
+## The runtime layer
+
+What makes the body sit on the world rather than play over it, in `crates/client-core/src/figure/ik.rs`,
+laid by both clients. It runs only within `LAYER_RANGE` (40 m) of the camera (the Quest: of the middle
+of the eyes), a scope's zoom counting as near. Nothing in it allocates once a figure is made.
+
+### Order in a frame
+
+1. The clips are mixed (`rig::Mix`), the trunk squared under an overlay.
+2. **Inertia** eases out any jump in that pose.
+3. The gait's ops turn bones (aim, twist, breathing, glances, hit springs) and scale and place those of
+   lost limbs and a lost head.
+4. The body is placed at its capsule and leaned.
+5. **Sway** nods and rolls the head.
+6. **Feet** stand the legs on the ground.
+7. A shot's **kick** drives the right hand back and the muzzle up.
+8. **Grip** lays the left hand on the gun.
+9. Getting up from a ragdoll eases out of its pose (`Dolls::ease`), and skis are laid on the snow
+   (`fitSkis`).
+
+A seated figure runs 1 to 3 and the grip. Past `LAYER_RANGE` a figure runs 1, 3 and 4 without touching
+its bones: it is posed into the far crowd's skin ([below](#posed-in-the-wasm)). Anything that reads a
+far soldier's bones calls `Character.materialize` first. The browser stands the feet on
+`Crowd.groundAt` through `People.setGround`, and gets back how far they lowered the model in the news's
+`LOWERED`. The Quest stands them on `client_core::World::ground_at`, held to the browser's
+`Terrain.sample` bit for bit by `ground.checks.generated.json`; it folds lost limbs itself
+(`gibs::fold`), so it leaves the gait's scales and places out (`Told::shape` false).
+
+### Feet on the ground
+
+`Feet::fit` takes the clip's pose and the terrain:
+
+- **The hips come down** by the shortfall of the lower planted foot, at most `REACH` (0.45 m). A foot
+  swinging out over lower ground does not pull the hips down.
+- **Each leg is solved onto its ground** by an analytic two-bone solver (`two_bone`) that keeps the
+  knee bending the way it already bends. The whole foot path is raised, so the swing keeps its shape.
+- **A planted foot tips to the slope**, up to `TIP_MAX` (0.5 rad). Planted is read from the clip: the
+  ankle within `PLANTED` to `LIFTED` (2.5 to 10 cm) of standing flat.
+- **A planted foot holds where it came down** until it lifts, so it does not skate when a blend or a
+  correction moves the body. It lets go once held `LOCK_SLIP` (22 cm) from where the clip has it, so a
+  respawn or a big correction never stretches a leg back.
+
+**Only the terrain is known.** Floors, decks, bridges and roofs are not, so the layer trusts the
+terrain only within `ON_GROUND` (35 cm) of where the clip stands the body; elsewhere it fades out. Where
+a tile is not loaded the ground is NaN, which fades the layer out under the body and is taken as level
+under a foot.
+
+It is off in the air, lying down, sliding, on skis, swimming, seated, getting up, climbing out of a
+grave, and with a leg lost.
+
+### The left hand on the gun
+
+The build puts a bone on the right hand for each stance: `grip`, `grip_pistol`, `grip_hold` and
+`grip_shoulder` (`GRIPS`), each where that stance's idle lays the left hand. The layer solves the left
+arm onto it by the same two-bone solver and gives the hand the bone's turn, so the hand stays on the
+gun through a blend, a flinch's spring, the aim and the twist.
+
+Its weight is the stance's clips' summed weight, less a reload's. A gun not aimed is carried in the
+right hand alone, so the grip comes in as the gun is raised, all of it by the first-person ready hold
+(`FIRST_PERSON_READY`). The crawls are left out (`grip_clips` in `gait.rs`; the build prints
+`GRIP <stance>: ...` with every clip whose left hand strays more than 3 cm). Free hands, the shared
+clips and a lost arm get no grip.
+
+### Jumps in the pose
+
+Some clips are snapped in rather than crossfaded: climbing out of a grave, getting in or out by a door,
+the weights forced while getting up. `Inertia` watches the pose from frame to frame; when a bone turns
+further than `SNAP_ANGLE` (0.5 rad) or the root or hips move further than `SNAP_MOVE` (12 cm) in one
+frame, it keeps the difference and eases it away by `(1 + kt)·e^(-kt)` (about 0.1 s to half). It
+forgets the pose whenever something else had the bones (a ragdoll), or the figure was not drawn or out
+of range, so coming back is never taken for a jump.
+
+### The head's sway
+
+`Sway` leaves the head a little behind when speeding up and nods it on when stopping; each footfall's
+bob dips it and a sideways shove rolls it. The spring is a little under critical. Accelerations past
+25 m/s² (a teleport) are cut off.
+
+## The far crowd
+
+Past `LAYER_RANGE`, a browser soldier is drawn with the far crowd (`client/src/render/far.ts`) instead
+of as a clone in the scene. Near, a clone costs the scene's walk over its nodes, its skinning matrices
+sent once per mesh (`BoneTable.sync`) and a draw for each mesh; far off, most of that went on drawing
+rather than posing.
+
+### Posed in the WASM
+
+- **Posed there, not on the bones.** Far off, `Character.update` tells the gait what is seen
+  (`People.update` with `bones` false), and the WASM mixes the clips, lays the turns
+  (`client_core::figure::far`, `FarPoses::pose_gait`) and keeps the skin by the soldier's key. Near the
+  camera it hands the pose back for the bones instead, with the runtime layer laid on.
+- **Placed when the crowd is drawn.** `FarCrowd.flush` asks each member to add itself by key and model
+  (`addPosed`), then the WASM writes every drawn soldier's matrices in the world (`People.frame`). The
+  far crowd's skin reads them there (`InstanceSkin.source`) through a view of that memory taken again
+  each time the renderer reads it: any call into the module can grow its memory, which empties every
+  view taken before. A soldier skipping frames keeps its skin there.
+- **On the bones when they are needed.** A pose on the bones (the first frame far off, a body lying
+  still, a pulled limb, getting up) is flattened by `FarCrowd.pose` and handed to the WASM
+  (`setSkinning`). Whatever reads a far soldier's bones (the muzzle, a wound's pin, a stump, a ragdoll
+  made from it, an ape's pull, the clone drawn near again) first puts the pose on them
+  (`Character.materialize`).
+- **Read before anyone is made.** The rig is read from `player.glb` in the WASM while the first tiles
+  are prepared (`Crowd.posed`), from only the skeleton, the clips and their numbers cut out of the file
+  (`rigOnly`). No `Character` can be made without it.
+
+### Drawn instanced
+
+The engine's `InstanceSkin` draws one `InstancedMesh` for each of the model's meshes, all following one
+skin. A character is an instance of each mesh it shows (its body, the gun in hand), and
+`InstancedMesh.skinSlots` says whose bones each instance follows. The outfit, gear and skin meshes get a
+white material of their own and each instance the character's colour. An instance's matrix only places
+its bounds: a sphere 2.2 m round the middle of the body, which holds it lying at full length, culled on
+its own. Further off the body is drawn from its coarser copies ([above](#coarser-copies)).
+
+What it does not draw: things made apart from the model (skis and poles, the backpack, a parcel, a golf
+club, a disc, a lit headlamp, an open canopy). A character with any of them stays a clone, as does one
+in a ragdoll. A hit's whitening is not shown far off. Past `FAR_CAPACITY` (512) the rest stay clones.
+
+On a 200-soldier crowd the far crowd and posing in the WASM each took about 1 ms off the median frame
+([PERFORMANCE.md](PERFORMANCE.md)).
+
+## Ragdolls
+
+Knocked down or dying, a soldier or an ape is a physics ragdoll, for show only: where they are stays the
+server's. When and why is [SOLDIER.md](SOLDIER.md#knockdown).
+
+### Physics
+
+`crates/sim/src/ragdoll.rs`, `sim::Ragdolls`, which `client_core::figure::ragdoll::Dolls` owns.
+
+- **Its own world.** Ragdolls run in a small Rapier world of their own, stepped once a frame in steady
+  `TICK_DT` substeps. The client's main world is stepped only by car prediction, sometimes many times a
+  frame, so it cannot host them.
+- **Scenery** within 15 m of a ragdoll (ground, buildings, trees, placed cubes) is copied in every 0.5 s,
+  the shapes shared, and dropped when no ragdoll is near. **Vehicles are left out**: a copy refreshed
+  every 0.5 s would be a car that is not there, so a ragdoll passes through vehicles.
+- **The body**: 11 capsules (`PARTS`): pelvis, torso, head and the two halves of each limb, about 75 kg
+  in all, placed along the bones of the pose last drawn (`Carriage`). Lost limbs get no part. Parts touch
+  only the scenery.
+- **Joints**: the waist and neck bend within 0.5 and 0.7 rad, shoulders and hips swing within 1.8 and
+  1.3 rad, elbows and knees are hinges opening 0 to 2.5 rad one way. They hold at `KNOCK_MAX_SPEED`
+  into a wall.
+- **Launch**: every part sets off at the soldier's throw, turning head over heels about the level axis
+  across it at 0.45 rad/s per m/s.
+- **Tether**: a damped spring pulls the pelvis horizontally towards where the server has the soldier,
+  so getting up does not jump. A dead body has none (`Ragdolls::clear_target`).
+
+### Driving it
+
+`client_core::figure::ragdoll`, run by the browser through `People` (`Bodies.knockdowns` tells it who is
+down or dead each frame, `People.ragdolls` steps it, `Character.driveRagdoll` and `Ape.driveRagdoll`
+put its pose on the model) and by the Quest through `figures::ragdolls`.
+
+- **Who gets one**: every drawn soldier and ape that goes `STANCE_DOWN`, up to
+  `looks::ragdolls::CAP` (8) moving at once, nearest the camera first; any more lie in the prone pose.
+  Every death gets one whatever the cap: the body dead longest is frozen as it lies to make room.
+- **Posing**: each frame the parts pose 13 bones (hips, spine, chest, neck, head, arms, legs) at the
+  offsets they had from their parts at the start. Hands, feet and the gun keep their pose. The pose
+  and the model's place come back to the browser as locals (`localsPtr`) and the news
+  (`NEWS_DOLL_AT`, `NEWS_DOLL_TURN`).
+- **Getting up**: when the stance leaves `DOWN` the ragdoll lets go and the soldier gets up with
+  `getup_back` or `getup_front`, whichever side they lie on, facing the way the body lies, in 1.1 s,
+  easing out of the ragdoll's pose over the first `GETUP_BLEND` (0.3 s) by `Dolls::ease`. An ape has no
+  get-up clip and eases into its clips the same way.
+- **The local player** sees their own ragdoll; the camera follows their capsule, with a jolt as hard as
+  they were thrown.
+
+### Dying
+
+There is no death clip.
+
+- A soldier who dies is made a ragdoll from the pose they died in (`Dolls::update`, `Gore.die` through
+  `Character.killed`). One who dies while down keeps theirs and is let go.
+- **The throw** is the body's `motion` (a blast or a car) plus the killing blow's (`Dolls::kill`): a
+  round knocks the body back at 0.7 × the `Kill`'s power; a headshot throws the body less but the head
+  1.2 × as hard, so it snaps back. The `Kill` and the dead flag arrive in either order, so a throw waits
+  for its ragdoll, or is pushed into one already made.
+- **Blood** from a dying body is pinned to its bones (`Character.pin`): the neck after a headshot, the
+  chest after a round or a blast, so it falls with the body.
+- A limb lost in flight comes off the ragdoll (`Ragdolls::sever`). Only overkill (a blow more than twice
+  the health left) bursts the body into pieces; a blast or a car that just kills throws it whole, less
+  the limb the blast used up.
+- **At rest**: once no part has strayed 4 cm in 0.5 s (`Ragdolls::asleep`), the ragdoll is removed and
+  the bones keep its pose until respawn. A body lying still costs nothing.
+- **Laid**: a body first seen already dead, one whose ragdoll cannot be made, and one dying past the cap
+  with none to freeze is laid in the crawl's pose at once (`Figure::lay`, `gait::LAIN` seconds into it)
+  and held there, lowered to the ground under its standing capsule.
+
+Eight ragdolls tumbling beside a building step and pose in about 0.25 ms a frame in the browser.
+
+## Herds
+
+Deer and stags (`crates/server/src/mechanics/wildlife.rs`) are drawn by their herd
+(`client/src/render/herd.ts`), every animal of a kind together, so a world can have herds of hundreds.
+
+- **Clips baked once.** An animal has five clips (`idle`, `graze`, `walk`, `gallop`, `death`) and nothing
+  laid over them. Each is baked when the model loads, 30 frames a second, into every bone's skinning
+  matrix and the place of each rigid part on a bone (the stag's antlers).
+- **A pose is a weighted sum.** `AnimalModel` (`render/animal.ts`) chooses its clips by the
+  interpolated speed and the server's grazing flag and keeps each clip's time, the walk and gallop paced
+  to the ground speed. Its pose is the nearest two baked frames of each clip, summed by weight.
+- **Cross-fades the slow way.** Summed matrices are not blended turns: between a walk and a gallop a leg
+  cuts the corner and shrinks. While no clip has `SOLE` (95 %) of the weight, the herd poses the animal on
+  the one model it keeps for that, with an `Animator`, and reads the pose off it. A cross-fade takes a
+  third of a second.
+- **Far off, posed less often**, as a soldier is (`animationFocus`), and placed every frame.
+- **Coarser further off** (`LEVELS` in `herd.ts`): from 25 m half the triangles, from 60 m a fifth, from
+  120 m about a twelfth, each moving the surface by about a pixel where it starts. They are made as the
+  model loads (`loadAnimalModels`) by the engine's `simplifyParts`, collapsing edges least change first,
+  so a copy keeps a subset of the model's own vertices and weights; a model's colour parts are
+  simplified together so they cannot part at their seams.
+- **Drawn in one go.** The herd is a `FarCrowd`: one instanced mesh for each skinned mesh and each rigid
+  part, every animal culled on its own by a 2.2 m sphere. The animals presenter flushes each herd once
+  its animals are updated (`Animals.end`). A herd draws up to `HERD_CAPACITY` (1,024) of a kind.
+
+What a herd costs the GPU is its skinned vertices, not its pixels, which is why the coarser copies
+matter: 2,000 animals drawn whole cost some 7 ms a frame at Retina size, and under 1 ms coarser.
+`client/scripts/herd-extra.mjs` puts a herd before the camera for `gpu-bench.mjs --extra`.
+
+## Not done
+
+- **Ground other than terrain** for the feet: floors, stairs and decks would need the sim's ray against
+  buildings exposed to the client.
+- **Springs on gear and hair**: they are skinned to the chest and head, with no bones of their own.
+- **Near soldiers are still on the browser's scene graph** (`updateWorld`, `BoneTable.sync`, the
+  attachments).
+- **More library clips**: `Jump_Start` (the game's jump leaves the ground at once, so a wind-up would lag
+  it), `Driving_Loop` (the client does not know each car's wheel), and the paid tiers' strafes and
+  crawl.
+- **The guns' parts do not move**: the bolt, the pump and the cylinder stay put; only the magazine comes
+  out. Shells are not drawn in the hand.
+- **A reload starts a round trip late** for the player who presses R: it waits for the server.
+- **The ragdoll** is the soldier's eleven capsules for the ape too, not shaped to its build.
+- **Herds**: every animal's bones are sent every frame, seen or not; the coarser copies swap with no
+  fade; the server sends each animal as an entity, so thousands would crowd the snapshots, and would
+  want the herd sent as one (where, how it moves, its seed).

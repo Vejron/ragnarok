@@ -6,13 +6,13 @@ import { DRIVING_DISTANCE } from '@/render/scene'
 import { SHELL_COOLDOWN_TICKS, SPORTS_MAX_SPEED, SPORTS_SEATS } from '@/sim/consts'
 import { SPORTS_WHEELS } from '@/sim/slip'
 import { PETROL_FOUR } from './engines'
-import { PLAIN_CHOP, DRIVE, RIDE_INSIDE, type VehicleKind } from './kind'
+import { PLAIN_CHOP, DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 
 export const SPORTS: VehicleKind = {
   kind: KIND_SPORTS,
   model: (id) => new CarModel('sports', id),
   load: loadCarModels,
-  ride: { distance: DRIVING_DISTANCE, reload: SHELL_COOLDOWN_TICKS, seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the Opel Manta', chase: true, gauges: ['boost'], enclosed: true }, ...Array.from({ length: SPORTS_SEATS - 1 }, () => RIDE_INSIDE)] },
+  ride: { distance: DRIVING_DISTANCE, reload: SHELL_COOLDOWN_TICKS, seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the Opel Manta', chase: true, gauges: ['boost'] }, ...Array.from({ length: SPORTS_SEATS - 1 }, () => RIDE_ALONG)] },
   sound: {
     chop: PLAIN_CHOP,
     // The GT/E's injected two-litre four, wound out hard: crackles off the throttle.

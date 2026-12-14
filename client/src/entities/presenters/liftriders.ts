@@ -11,7 +11,7 @@ import type { Nearby } from './people'
 /**
  * Everyone else riding a ski lift (`lifted`): their soldier sitting on the chair the lift view draws,
  * at the same clock, turned where they look (`heading`) and holding what they hold. The local player
- * is drawn from their own camera. LIFTS.md.
+ * is drawn from their own camera. BUILDINGS.md#ski-lifts.
  */
 export class LiftRiders implements Presenter<Frame> {
   /** Who rides where they can be heard this frame. */

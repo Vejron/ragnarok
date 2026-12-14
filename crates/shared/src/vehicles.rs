@@ -134,7 +134,7 @@ pub struct VehicleDef {
     pub exit: Option<[f32; 3]>,
     /// The vehicles fixed to it, which come and go with it: a ship's guns.
     pub fittings: &'static [Fitting],
-    /// The side doors its crew get in and out by, opening and shutting as they do (DOORS.md): a
+    /// The side doors its crew get in and out by, opening and shutting as they do (VEHICLES.md#doors): a
     /// saloon's two front doors. A seat with no door of its own is got in and out of at once.
     pub doors: &'static [DoorDef],
 }
@@ -149,7 +149,7 @@ pub enum Hang {
     Roof { x: f32, y: f32 },
 }
 
-/// A side door that whoever sits in `seat` gets in and out by (DOORS.md).
+/// A side door that whoever sits in `seat` gets in and out by (VEHICLES.md#doors).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DoorDef {
     /// The seat it is the door of.

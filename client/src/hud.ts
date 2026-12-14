@@ -45,12 +45,12 @@ export interface HudStats {
   boost: number | null
   /**
    * Anyone in a vehicle that burns fuel: what is left in its tank, 0..1, and whether a fuel station
-   * is filling it (FUEL.md); null elsewhere.
+   * is filling it (VEHICLES.md#fuel); null elsewhere.
    */
   fuel: { left: number; filling: boolean } | null
   /** The world's fuel stations, metres, for the map. */
   fuelStations: readonly (readonly [number, number])[]
-  /** The world's vehicle dealers, metres, for the map (DEALERS.md). */
+  /** The world's vehicle dealers, metres, for the map (GAME-MODES.md#vehicle-dealers). */
   dealers?: readonly (readonly [number, number])[]
   /**
    * A helicopter's pilot: where the collective lever is and how fast the rotor turns, each 0..1 of full, the
@@ -117,11 +117,11 @@ export interface HudStats {
   /** Seconds until the vehicle you sit in goes up, once its health is gone (`DOOM_TICKS`); null otherwise. */
   doomedIn: number | null
   /**
-   * A ghost (GHOSTS.md): whole seconds it has left as one, why it may not take shape here (`GHOST_BLOCK_*`)
+   * A ghost (SOLDIER.md#ghosts): whole seconds it has left as one, why it may not take shape here (`GHOST_BLOCK_*`)
    * and whether it is taking shape now; null while not one.
    */
   ghost: { left: number; block: number; forming: boolean } | null
-  /** Wanted by the police (EMERGENCY.md): the stars, 1 to 5, and whether no police see them now; null when not. */
+  /** Wanted by the police (TRAFFIC.md#emergency-services): the stars, 1 to 5, and whether no police see them now; null when not. */
   wanted: { stars: number; unseen: boolean } | null
   /** Looking down a gun sight: the reticle is drawn in the scene, and the on-screen aim marks are hidden. */
   sight: boolean

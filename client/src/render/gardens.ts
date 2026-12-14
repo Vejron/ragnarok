@@ -6,7 +6,7 @@ import { FLOWER_COLORS, GARDEN_FLOWERS, GARDEN_RHUBARB, ITEM_STRIDE, type Garden
 import { CraterGrid } from './cratergrid'
 
 /*
- * The gardens round houses (GARDENS.md): rhubarb and the flowers of a bed, where the tile's
+ * The gardens round houses (GROUND-COVER.md#gardens): rhubarb and the flowers of a bed, where the tile's
  * `gardenPlan` put them. All for show, as the forest's floor is: nothing here is solid and the server
  * knows none of it. Drawn in chunks about the camera by a `ChunkLayer`, the flowers thinning before
  * the rhubarb goes.

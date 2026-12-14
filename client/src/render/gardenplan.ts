@@ -2,7 +2,7 @@ import type { TileGround } from '@/sim/terrain'
 import { groundRasters, WANT_GARDENS, type RasterTile } from './groundrasters'
 
 /*
- * What grows in a house's garden (GARDENS.md): a flower bed along its sunniest wall and a rhubarb patch
+ * What grows in a house's garden (GROUND-COVER.md#gardens): a flower bed along its sunniest wall and a rhubarb patch
  * out at the back. Worked out from the tile alone, with the rest of the tile (`tileprep.ts`), so the
  * beds can be painted into the ground and kept clear of grass, and the main thread is handed where
  * everything stands (`gardens.ts` draws it). Made in Rust (`crates/worldmesh/src/ground/gardens.rs`).

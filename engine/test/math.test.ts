@@ -110,4 +110,17 @@ describe('RangeAllocator', () => {
     a.grow(30)
     expect(a.alloc(20)).toBe(10)
   })
+
+  it('hands out ranges from the top too, leaving the bottom to the small ones', () => {
+    const a = new RangeAllocator(100)
+    expect(a.allocHigh(30)).toBe(70)
+    expect(a.alloc(10)).toBe(0)
+    expect(a.allocHigh(60)).toBe(10)
+    expect(a.allocHigh(1)).toBe(-1)
+    a.release(70, 30)
+    a.release(0, 10)
+    expect(a.allocHigh(20)).toBe(80)
+    expect(a.allocHigh(10)).toBe(70)
+    expect(a.allocHigh(10)).toBe(0)
+  })
 })

@@ -12,9 +12,9 @@ export interface ScoreRow {
   id: number
   kills: number
   deaths: number
-  /** Seconds carrying the backpack (BACKPACK.md). */
+  /** Seconds carrying the backpack (GAME-MODES.md#the-backpack). */
   held: number
-  /** What they have earned delivering (DELIVERY.md). */
+  /** What they have earned delivering (GAME-MODES.md#deliveries). */
   cash: number
   you: boolean
 }
@@ -91,7 +91,7 @@ export class Scoreboard {
     return id === null ? 0 : (this.totals.get(id)?.kills ?? 0)
   }
 
-  /** What player `id` has earned delivering, in all (DELIVERY.md). */
+  /** What player `id` has earned delivering, in all (GAME-MODES.md#deliveries). */
   cashOf(id: number | null): number {
     return id === null ? 0 : (this.totals.get(id)?.cash ?? 0)
   }

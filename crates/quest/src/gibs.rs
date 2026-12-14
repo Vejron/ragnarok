@@ -636,6 +636,14 @@ impl Fates {
         Fated { lost, thrown, yaw, power, style, offset: [way[0] * reach, 0.0, way[2] * reach] }
     }
 
+    /// Soldier `id` was told its fate this frame but not drawn (the frame had no room for their
+    /// joints): what they lost in it, `thrown`, is thrown in the next frame they are drawn in.
+    pub fn spare(&mut self, id: u32, thrown: Lost) {
+        if let Some(fate) = self.fates.get_mut(&id) {
+            fate.lost &= !thrown;
+        }
+    }
+
     /// Forgets those not seen since the last sweep.
     pub fn sweep(&mut self) {
         self.fates.retain(|_, fate| std::mem::take(&mut fate.seen));
@@ -869,7 +877,7 @@ mod tests {
     }
 
     #[test]
-    fn a_soldier_seen_shot_through_the_head_loses_it_once_and_is_thrown_the_way_the_blow_went_and_stands_whole_again() {
+    fn a_soldier_seen_shot_through_the_head_loses_it_once_and_is_thrown_the_way_the_blow_went_and_stands_whole_again_and_a_limb_lost_undrawn_is_thrown_when_drawn() {
         let mut fates = Fates::default();
         let kill = |style| Kill { tag: shared::protocol::S_KILL, killer: 1, victim: 7, weapon: 0, killer_kills: 1, victim_deaths: 1, style, yaw: 0, power: 40 };
         assert_eq!(fates.soldier(7, false, 0, 0.1).lost, 0);
@@ -883,6 +891,12 @@ mod tests {
         assert_eq!(fates.soldier(7, true, LIMB_ARM_L, 0.1).thrown, limbs_lost(LIMB_ARM_L));
         let stood = fates.soldier(7, false, 0, 0.1);
         assert_eq!((stood.lost, stood.offset), (0, [0.0; 3]));
+        // An arm lost in a frame they are not drawn in is thrown in the next one they are.
+        let unseen = fates.soldier(7, false, LIMB_ARM_R, 0.1);
+        fates.spare(7, unseen.thrown);
+        assert_eq!(fates.soldier(7, false, LIMB_ARM_R, 0.1).thrown, limbs_lost(LIMB_ARM_R));
+        assert_eq!(fates.soldier(7, false, LIMB_ARM_R, 0.1).thrown, 0);
+        fates.soldier(7, false, 0, 0.1);
         // Someone first seen already dead without a head lies so, and nothing is thrown.
         fates.killed(&Kill { victim: 8, ..kill(DEATH_HEAD) });
         let found = fates.soldier(8, true, 0, 0.1);

@@ -1,9 +1,22 @@
 /** A stand-in for a Web Audio context in tests: every node accepts what the game does to it, and started sources are logged. */
 
 export class Param {
-  value = 0
+  /** The targets it was eased towards (`setTargetAtTime`), in order. */
+  readonly targets: number[] = []
+  /** How many times `value` was written. */
+  writes = 0
+  private held = 0
+  get value() {
+    return this.held
+  }
+  set value(value: number) {
+    this.held = value
+    this.writes++
+  }
   setValueAtTime() {}
-  setTargetAtTime() {}
+  setTargetAtTime(value: number) {
+    this.targets.push(value)
+  }
   linearRampToValueAtTime() {}
   exponentialRampToValueAtTime() {}
   cancelScheduledValues() {}

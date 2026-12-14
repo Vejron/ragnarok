@@ -2,7 +2,7 @@
 //! soldier on foot opens and shuts with USE, and which someone in a vehicle drawn up to a shut one
 //! opens with USE from their seat (a second press gets out, as ever). A gate is shut until someone opens it. Shut, it is wall
 //! in its building's collider (`World::set_gate`), so it stops rounds and vehicles, and a blast takes
-//! it with the cells it stands in; open, it is the hole a car drives in by. See BUILDING-STYLES.md.
+//! it with the cells it stands in; open, it is the hole a car drives in by. See BUILDINGS.md#kinds.
 
 use super::Mechanic;
 use crate::game::{Player, Vehicle, World};

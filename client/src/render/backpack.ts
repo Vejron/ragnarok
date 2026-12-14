@@ -3,7 +3,7 @@ import { ModelFile } from './models'
 import { lyingOf, type Lying } from './looks'
 import { KIND_BACKPACK } from '@/net/codec'
 
-/** The Intinor Compact Backpack (BACKPACK.md): a dark grey pack with an orange stripe and six modem antennas on top. */
+/** The Intinor Compact Backpack (GAME-MODES.md#the-backpack): a dark grey pack with an orange stripe and six modem antennas on top. */
 
 /** The pack's stripe, which the ring under it lying about wears too. */
 const STRIPE = 0xff8c00

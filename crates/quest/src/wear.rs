@@ -15,32 +15,19 @@ use vkengine::debris::{Debris, Reach};
 use vkengine::engine::{Body, Engine, Finish, MeshData, ShapeId};
 use vkengine::models::{GLASS, Model};
 
-/// Side damage at which the lamps on that end break, and the windscreen cracks.
-pub const LIGHTS_BREAK: u8 = 90;
-const GLASS_CRACKS: u8 = 120;
-/// Side damage at which a bumper, and a door of a car whose doors are not hung, comes off.
-const BUMPER_FALLS: u8 = 160;
-const DOOR_FALLS: u8 = 200;
-/// How deep a side's full damage dents it, metres, and how far round the hit a dent reaches.
-const MAX_DENT: f32 = 0.3;
-const DENT_REACH: f32 = 0.9;
-/// How far a wheel leans at full damage, radians.
-const MAX_CAMBER: f32 = 0.32;
-/// How fast a drawn door catches up with how far open the server last said it is, per second.
-const DOOR_FOLLOW: f32 = 25.0;
-/// A door that comes off standing open was snagged and torn off: it is left behind with this share
-/// of the car's velocity.
-const TORN_KEEPS: f32 = 0.15;
-/// How much of the car's velocity a piece thrown off keeps, and how hard it is thrown away from the
-/// car, m/s.
-const FLUNG_KEEPS: f32 = 0.7;
-const FLING: (f32, f32) = (2.5, 4.5);
+pub use looks::wear::LIGHTS_BREAK;
+use looks::wear::{BUMPER_FALLS, DENT_REACH, DOOR_FALLS, DOOR_FOLLOW, FLING, FLUNG_KEEPS, GLASS_CRACKS, MAX_CAMBER, MAX_DENT, TORN_KEEPS};
 /// The materials of the lamps at the front and the back.
 pub const LAMP: &str = "lamp";
 const RED: &str = "red";
-/// The colours of a broken lamp and of cracked glass, sRGB.
-const BROKEN: [u8; 3] = [0x26, 0x26, 0x26];
-const CRACKED: [u8; 3] = [0xd9, 0xe3, 0xe8];
+/// The colours of a broken lamp and of cracked glass, sRGB bytes.
+const BROKEN: [u8; 3] = bytes(looks::wear::BROKEN);
+const CRACKED: [u8; 3] = bytes(looks::wear::CRACKED);
+
+/// An sRGB colour (0xrrggbb) as its three bytes.
+const fn bytes(colour: u32) -> [u8; 3] {
+    [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8]
+}
 /// A saloon's front doors, by their index in `VehicleDef::doors`: the driver's on the left, then
 /// the passenger's.
 const DOORS: [&str; 2] = ["door_FL", "door_FR"];
@@ -346,7 +333,7 @@ impl Wears {
         };
         let flung = |wears: &mut Self, away: [f32; 3], keeps: f32| -> [f32; 3] {
             let way = rotate(car.orientation, away);
-            let speed = wears.roll(FLING.0, FLING.1);
+            let speed = wears.roll(FLING[0], FLING[1]);
             std::array::from_fn(|k| car.velocity[k] * keeps + way[k] * speed)
         };
         // Dents where a side's damage grew, about the middle of that side, scattered along it.

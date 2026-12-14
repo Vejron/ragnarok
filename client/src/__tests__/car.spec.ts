@@ -19,7 +19,7 @@ import { vehicleDef } from '@/sim/vehicles'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
 
-/** The period cars of the traffic (VEHICLES-XXIII.md) besides the jeep and the sports car. */
+/** The period cars of the traffic (VEHICLE-KINDS.md#period-cars) besides the jeep and the sports car. */
 const PERIOD = ['saab_900', 'saab_9000', 'volvo_240', 'volvo_740', 'gti', 'transporter', 'kadett', 'omega', 'sierra', 'escort', 'police_car', 'ambulance', 'police_van'] as const
 
 async function load(kind: 'jeep' | 'sports' | 'roadster' | 'scanner' | 'technical' | 'bus' | 'epa' | (typeof PERIOD)[number]) {

@@ -212,7 +212,7 @@ impl Physics {
     }
 
     /// Gives tree or fence-and-wall piece `object` of a tile here its collider back (`restore`): whole,
-    /// or for a young tree `scale` of its size (REGROWTH.md). False when its tile is not here or it has
+    /// or for a young tree `scale` of its size (DESTRUCTION.md#regrowth). False when its tile is not here or it has
     /// no collider to give.
     pub fn regrow(&mut self, object: Obj, scale: f32) -> bool {
         let (Obj::Tree(id) | Obj::Line(id)) = object else { return false };

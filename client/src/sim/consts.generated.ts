@@ -100,7 +100,7 @@ export const KIND_TECHNICAL = 23
 
 /**
  * A zombie: a soldier's body with no gun and no mind but hunger, that rises at night in a scenario's
- * zombie areas (ZOMBIES.md). Replicated like a soldier, drawn with the soldier's model in rags.
+ * zombie areas (GAME-MODES.md#zombies). Replicated like a soldier, drawn with the soldier's model in rags.
  */
 export const KIND_ZOMBIE = 24
 
@@ -168,7 +168,7 @@ export const KIND_CB90 = 34
 export const KIND_RAFT = 35
 
 /**
- * A delivery's parcel lying on the ground (DELIVERY.md), dropped by a courier who died. Replicated as
+ * A delivery's parcel lying on the ground (GAME-MODES.md#deliveries), dropped by a courier who died. Replicated as
  * a place and this kind.
  */
 export const KIND_PARCEL = 36
@@ -189,7 +189,7 @@ export const KIND_EPA = 38
 export const KIND_CIVILIAN = 39
 
 /**
- * The period cars of the traffic, 1980 to 1995 (VEHICLES-XXIII.md); the jeep and the sports car are two more.
+ * The period cars of the traffic, 1980 to 1995 (VEHICLE-KINDS.md#period-cars); the jeep and the sports car are two more.
  * The Saab 900 Turbo: a three-door hatchback with a wraparound windscreen, slow off the line and the
  * fastest of the everyday cars flat out.
  */
@@ -488,7 +488,7 @@ export const WHITE_WATER_SPEEDS = [1.5, 3.2] as const
 export const RIVER_TINT = [87, 82, 42] as const
 
 /**
- * Swimming (SWIMMING.md). Depths, the float height and whether the eyes are under all follow the
+ * Swimming (SOLDIER.md#swimming). Depths, the float height and whether the eyes are under all follow the
  * waves on the water (`shared::waves`). Water this deep over the feet, metres, floats a soldier off them: wading turns
  * into swimming. Swimming stops once it is no deeper than `SWIM_LEAVE_DEPTH`, so the change does not
  * flicker on a bank; a swimmer floating at `SWIM_FLOAT` has exactly `SWIM_DEPTH` over the feet.
@@ -584,7 +584,7 @@ export const STANCE_PRONE = 1
 /** Hanging under an open parachute. */
 export const STANCE_CHUTE = 2
 
-/** Knocked down by a blast: thrown, then lying helpless until `Character::down` runs out (KNOCKDOWN.md). */
+/** Knocked down by a blast: thrown, then lying helpless until `Character::down` runs out (SOLDIER.md#knockdown). */
 export const STANCE_DOWN = 3
 
 /** Hands up: a bot that has given in. */
@@ -600,7 +600,7 @@ export const STANCE_DIVE = 6
 export const STANCE_RISE = 7
 
 /**
- * A dead player come back as a ghost (GHOSTS.md): a shadowy cloud that flies through everything and
+ * A dead player come back as a ghost (SOLDIER.md#ghosts): a shadowy cloud that flies through everything and
  * can touch nothing, and nothing can touch it.
  */
 export const STANCE_GHOST = 8
@@ -731,7 +731,7 @@ export const MAX_VEHICLES = 512
 /** A player can enter a vehicle whose centre is within this distance of their capsule centre. */
 export const ENTER_RADIUS = 4.0
 
-/** How far a car's door swings open, radians, and the damage it takes before it comes off (DOORS.md). */
+/** How far a car's door swings open, radians, and the damage it takes before it comes off (VEHICLES.md#doors). */
 export const DOOR_SWING = 1.1
 export const DOOR_HP = 120
 
@@ -828,7 +828,7 @@ export const BOMB_DAMAGE = 110.0
 export const BOMB_KNOCK = 16.0
 
 /**
- * Craters (CRATERS.md): anything explosive that bursts on the ground dents it in a smooth bowl
+ * Craters (DESTRUCTION.md#craters): anything explosive that bursts on the ground dents it in a smooth bowl
  * `radius` metres across the way out and `depth` metres deep at the middle. The lighter blasts dig
  * about 0.8 of their blast radius, as the tank shell does.
  */
@@ -885,7 +885,7 @@ export const CRATER_MAX_KEPT = 2000
 export const CRATER_FADE_SECONDS = 30 * 60
 
 /**
- * Craters heal (CRATERS.md, "Healing"): ground a crater dug goes back to what the importer left this
+ * Craters heal (DESTRUCTION.md#craters, "Healing"): ground a crater dug goes back to what the importer left this
  * long after the last crater that dug it, seconds, once nobody can see it happen.
  */
 export const CRATER_HEAL_SECONDS = 7 * 60
@@ -906,7 +906,7 @@ export const CRATER_HEAL_MARGIN = 4.0
 export const HEAL_CHECK_TICKS = 60
 
 /**
- * Regrowth (REGROWTH.md): a felled tree grows back through stages, each taken only where nobody can
+ * Regrowth (DESTRUCTION.md#regrowth): a felled tree grows back through stages, each taken only where nobody can
  * see it. `GROWN_LOG`: it lies felled. `GROWN_SAPLING`: the log has rotted and a sapling stands, not
  * solid. `GROWN_YOUNG`: a young tree, solid, which can be felled again. `GROWN_WHOLE`: as it was.
  * A broken piece of fence or wall goes from `GROWN_LOG` (broken) straight to `GROWN_WHOLE`.
@@ -1070,7 +1070,7 @@ export const EXPLOSION_KNOCK = 18.0
 export const CANNON_KNOCK = EXPLOSION_KNOCK / 2.0
 
 /**
- * The backpack mode (BACKPACK.md): a world whose scenario places one Intinor Compact Backpack. Whoever
+ * The backpack mode (GAME-MODES.md#the-backpack): a world whose scenario places one Intinor Compact Backpack. Whoever
  * carries it walks `BACKPACK_SPEED` times as fast on foot and heals `BACKPACK_REGEN` health a second.
  * Its modems give it away: everyone's map shows a circle with it somewhere inside, `BACKPACK_WIDE`
  * metres across while it is new to its carrier (or lying about), narrowing to `BACKPACK_NARROW` over
@@ -1101,11 +1101,11 @@ export const CARRY_LAMP = 4
 /** Poling hard: on skis on the ground, pushing with run held. */
 export const CARRY_POLING = 8
 
-/** A delivery's parcel on the back (DELIVERY.md). */
+/** A delivery's parcel on the back (GAME-MODES.md#deliveries). */
 export const CARRY_PARCEL = 16
 
 /**
- * The delivery mode (DELIVERY.md): jobs on a phone to fetch a parcel at a shop's door and carry it to a
+ * The delivery mode (GAME-MODES.md#deliveries): jobs on a phone to fetch a parcel at a shop's door and carry it to a
  * house's. Whoever hands it in is paid `DELIVERY_BASE` plus `DELIVERY_PER_KM` for each kilometre from
  * the shop to the house, in full within the job's par time (`DELIVERY_PAR_GRACE` seconds plus the
  * distance at `DELIVERY_PAR_SPEED`), then less and less, down to `DELIVERY_FLOOR` of it once as long
@@ -1145,7 +1145,7 @@ export const PHONE_ACCEPT = 0
 export const PHONE_CANCEL = 1
 
 /**
- * A `Phone` message's action to buy a vehicle at the dealer the player stands by (DEALERS.md): its
+ * A `Phone` message's action to buy a vehicle at the dealer the player stands by (GAME-MODES.md#vehicle-dealers): its
  * `job` is then the kind (`DEALER_KINDS`).
  */
 export const PHONE_ORDER = 2
@@ -1289,7 +1289,7 @@ export const PLAYER_MAX_HP = 150
 export const RESPAWN_TICKS = 3 * TICK_RATE
 
 /**
- * Ghosts (GHOSTS.md). A killed player comes back as a ghost after `RESPAWN_TICKS`, and stays one at
+ * Ghosts (SOLDIER.md#ghosts). A killed player comes back as a ghost after `RESPAWN_TICKS`, and stays one at
  * most this many ticks (30 s): then it takes shape where it is, or drops at an entry point if it may not.
  */
 export const GHOST_TICKS = 1800
@@ -1773,7 +1773,7 @@ export const WASH_TAKE_ASIDE = 2.0
 export const WASH_STEER_AHEAD = 4.0
 
 /**
- * A vehicle dealer's carport (DEALERS.md, `shared::dealer`), built against a store's wall over its
+ * A vehicle dealer's carport (GAME-MODES.md#vehicle-dealers, `shared::dealer`), built against a store's wall over its
  * parking: its clear width across the mouth and its depth from the wall out to the mouth, metres. Room
  * for the bus and a tank with its gun.
  */
@@ -1815,7 +1815,7 @@ export const DEALER_RESALE_DIVISOR = 6
  */
 export const DEALER_SELL_REACH = 1.0
 
-/** The cash a player joins with, to spend at a dealer before their first delivery (DEALERS.md). */
+/** The cash a player joins with, to spend at a dealer before their first delivery (GAME-MODES.md#vehicle-dealers). */
 export const STARTING_CASH = 1000
 
 /** What each of `DEALER_KINDS` costs: a delivery pays about 20 to 110. */
@@ -1895,7 +1895,7 @@ export const STAG_CAPSULE_HALF_HEIGHT = 0.3
 export const STAG_CAPSULE_RADIUS = 0.6
 
 /**
- * Zombies (ZOMBIES.md): soldiers' bodies that rise in hordes at night and hunt the living by smell.
+ * Zombies (GAME-MODES.md#zombies): soldiers' bodies that rise in hordes at night and hunt the living by smell.
  * They walk as soldiers do, so they lose arms and legs as soldiers do, and crawl on with no legs;
  * only the head or the torso kills one.
  * How far a zombie smells the living, metres: it needs no line of sight.
@@ -2132,7 +2132,7 @@ export const DISC_PATH_TICKS = 15 * TICK_RATE
 
 /**
  * Speed of a ski lift's cable and its chairs, m/s: quicker than a real chair lift, so a ride up a
- * hill takes minutes, not a quarter of an hour (LIFTS.md).
+ * hill takes minutes, not a quarter of an hour (BUILDINGS.md#ski-lifts).
  */
 export const LIFT_SPEED = 4.0
 
@@ -3899,7 +3899,7 @@ export const POLICE_HELI_SEAT_HEADS = [[0.45, 0.65, -1.5], [1.2, 0.7, 0.75]] as 
 /**
  * The police van (`KIND_POLICE_VAN`): a Volkswagen Transporter T3 in police white with a blue
  * stripe and a light bar on its roof, which brings a squad of four armed officers for a suspect
- * with four stars or more (EMERGENCY.md). The same body, weight and springs as the Transporter
+ * with four stars or more (TRAFFIC.md#emergency-services). The same body, weight and springs as the Transporter
  * (`transporter.rs`) and its seven seats behind glass: the driver and a passenger over the front
  * wheels, then two by the sliding door and three at the back. As fast flat out as the ambulance.
  */

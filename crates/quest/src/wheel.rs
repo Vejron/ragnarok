@@ -1,4 +1,4 @@
-//! A car's steering wheel in the driver's hands ([docs/COCKPIT.md](../../../docs/COCKPIT.md#cars)).
+//! A car's steering wheel in the driver's hands ([docs/VEHICLES.md#cockpits](../../../docs/VEHICLES.md#steering-wheel-and-speedometer)).
 //!
 //! A grip that closes on the wheel's rim takes hold of it, and the wheel turns as far round its column
 //! as the hand goes round it. With both hands on it, it turns by what they do together. It steers

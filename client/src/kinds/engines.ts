@@ -1,5 +1,39 @@
 import type { SynthSpec } from '@/sound/enginesynth'
 
+/** How a kind's engine is heard (each kind's is in `kinds/`), revved by `client_core::audible` from the table generated from these. */
+export type Engine = { name: 'none' } | Motor
+
+/**
+ * An engine: how its revs follow the throttle and the wheels (`name`), and how it sounds (`synth`).
+ * - `gears`: pistons through an automatic gearbox, `shifts` being where each gear starts as a fraction of `top`.
+ * - `cvt`: a belt drive (snowmobile, sled): the revs leap to where it pulls and hold there as the speed builds.
+ * - `electric`: a motor on one gear, its revs in step with the wheels and silent at a standstill.
+ * - `marine`: a boat's engine or motor turning its propeller or waterjet: the throttle sets its revs, the
+ *   speed through the water barely, so a hull rocking on the waves does not wobble its note.
+ * - `rotary`: a plane's engine and propeller, the revs rising with the throttle and the airspeed.
+ * - `rotor`: a helicopter's governed turbine, at nearly the same speed whatever the collective asks.
+ * - `props`: a drone's four motors, working harder to climb and go.
+ * - `flat`: flat out all the time (a loitering drone's two-stroke, a missile's motor).
+ * - `ion`: an Ion's ion engines, idling while it hovers and rising with the throttle its pilot sets and its speed.
+ */
+export interface Motor {
+  name: 'gears' | 'cvt' | 'electric' | 'marine' | 'rotary' | 'rotor' | 'props' | 'flat' | 'ion'
+  synth: SynthSpec
+  /** Revs at idle and at the redline, rpm. */
+  idle: number
+  redline: number
+  /** Seconds the engine takes to rev from idle to the redline out of gear: a tank's heavy flywheel is slow, a two-stroke snaps. */
+  spin: number
+  /** Where each gear starts as a fraction of `top` (`gears` only; `[0]` for one). */
+  shifts: readonly number[]
+  /** Top speed, m/s. */
+  top: number
+  /** Loudness of the engine, 0..1. */
+  level: number
+  /** It runs on tracks, which clatter. */
+  tracks?: true
+}
+
 /**
  * The engines the vehicles carry, as `EngineSynth` builds their sound: how many cylinders fire and how
  * evenly, how long and lively the exhaust is, how hard a diesel knocks, and what whines or roars on top.

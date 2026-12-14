@@ -1,4 +1,4 @@
-//! A fuel station's buildings and its drive-through wash (FUEL.md). Every station has the same
+//! A fuel station's buildings and its drive-through wash (VEHICLES.md#fuel). Every station has the same
 //! layout in its own frame (`FuelStation`): X runs along the road it faces, Z back from that road. A
 //! paved lot, a tall round sign on the corner nearest the road, a canopy over a pump island, and
 //! behind it a wash bay whose lane runs along X, open at both ends, with the lot clear past either end.

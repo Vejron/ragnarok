@@ -1,5 +1,5 @@
 /**
- * The phone's map app (PHONE.md): the world's map tiles round the reader, with the marks every map
+ * The phone's map app (GAME-MODES.md#the-phone): the world's map tiles round the reader, with the marks every map
  * shows, a scale bar and north. It follows the reader until dragged; a drag pans, the wheel or the
  * buttons zoom, and the centre button follows the reader again.
  */

@@ -1,4 +1,4 @@
-//! Disc golf courses from OpenStreetMap (DISC-GOLF.md): the tees (`disc_golf=tee`), the baskets
+//! Disc golf courses from OpenStreetMap (GAME-MODES.md#disc-golf): the tees (`disc_golf=tee`), the baskets
 //! (`disc_golf=basket`) and the holes (`disc_golf=hole`, a line from a tee to a basket). A hole often
 //! has a long and a short tee, or two baskets, each drawn as a line of its own: lines that share a tee
 //! or a basket are one hole. `lay` stands the baskets in the finished world and puts the holes in its

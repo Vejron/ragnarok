@@ -1,4 +1,4 @@
-//! Finding the way by road (EMERGENCY.md): the road nearest a place, and the quickest way from one
+//! Finding the way by road (TRAFFIC.md#emergency-services): the road nearest a place, and the quickest way from one
 //! place on the network to another.
 //!
 //! Traffic wanders, and needs neither. A police car and an ambulance are sent somewhere, so they

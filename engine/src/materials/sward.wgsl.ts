@@ -1,6 +1,6 @@
 /**
  * Sward: grassy ground drawn as a mat of small blades, for where the turf's own blades are thin or gone
- * (GRASS-II.md). Four layers of strokes at different sizes, each in its own grid turned to the others:
+ * (GROUND-COVER.md#turf). Four layers of strokes at different sizes, each in its own grid turned to the others:
  * a stroke a cell, rooted dark in the ground's shade and bright and yellower at its tip, over darker
  * gaps. All in world space, so nothing on it moves.
  *

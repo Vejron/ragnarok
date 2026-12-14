@@ -8,7 +8,7 @@ import { winter } from './season'
 import { litMaterial } from './lit'
 
 /*
- * The world's vehicle dealers (`WorldData.dealers`, DEALERS.md), each a carport against its store's
+ * The world's vehicle dealers (`WorldData.dealers`, GAME-MODES.md#vehicle-dealers), each a carport against its store's
  * wall: a flat white roof on steel posts with a blue fascia round it, a lit sign with the dealer's name
  * standing on its front edge, and a roller door in the store's wall at its back. An ordered vehicle
  * comes out of that door: the server stands it in the carport, and the door rolls up as it does.

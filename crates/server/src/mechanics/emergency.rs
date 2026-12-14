@@ -1,4 +1,4 @@
-//! The emergency services (EMERGENCY.md): who is sent where, and what they do when they get there.
+//! The emergency services (TRAFFIC.md#emergency-services): who is sent where, and what they do when they get there.
 //!
 //! `Traffic` drives the police cars and ambulances (`traffic::fleet`); this gives them their orders
 //! through `World::fleet`, and is the people in them once they are out of the car.

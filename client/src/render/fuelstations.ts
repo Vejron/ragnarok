@@ -21,7 +21,7 @@ import { winter } from './season'
 import { litMaterial } from './lit'
 
 /*
- * The world's fuel stations (`WorldData.fuelStations`, FUEL.md), drawn as a 1960s roadside station:
+ * The world's fuel stations (`WorldData.fuelStations`, VEHICLES.md#fuel), drawn as a 1960s roadside station:
  * a tall round sign on the corner by the road, orange inside a navy ring, a white canopy with a navy
  * fascia and the name on it over a pump island, and behind it a drive-through wash with roll-up doors
  * at both ends and two tall brushes inside.

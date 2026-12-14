@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { Character, Crowd, animationFocus, parseCharacter } from '@/render/character'
 import { ITEM_AK5, ITEM_REVOLVER } from '@/sim/items'
 import { BACKPACK_MODEL } from '@/render/backpack'
-import { readModels } from './helpers'
+import { readModels, posed } from './helpers'
 
 beforeAll(() => readModels(BACKPACK_MODEL))
 
@@ -17,7 +17,7 @@ async function crowd() {
   copy.set(bytes)
   const c = new Crowd()
   c.use(await parseCharacter(copy.buffer))
-  return c
+  return posed(c)
 }
 
 /** Puts the camera `distance` metres from the origin, posing everyone every frame. */
@@ -66,8 +66,10 @@ describe('The far crowd', () => {
     run(c, person, 0.7, 2, -1, 1, 0.4)
     const mesh = farMeshes(c)[0]!
     const skin = mesh.skin!
-    // The engine's own way: each bone's world matrix by the scene graph, times its inverse bind.
+    // The engine's own way: each bone's world matrix by the scene graph, times its inverse bind, its
+    // bones given the pose the WASM drew it in.
     const clone = (person as unknown as { object: Node }).object
+    ;(person as unknown as { materialize(): void }).materialize()
     clone.updateWorldMatrix(true, true)
     let skinned: SkinnedMesh | null = null
     clone.traverse((node) => {
@@ -78,7 +80,7 @@ describe('The far crowd', () => {
     let worst = 0
     bones.forEach((bone, b) => {
       mat4.multiply(expected, bone.matrixWorld, inverseBind.subarray(b * 16, b * 16 + 16))
-      for (let k = 0; k < 16; k++) worst = Math.max(worst, Math.abs(expected[k]! - skin.matrices[b * 16 + k]!))
+      for (let k = 0; k < 16; k++) worst = Math.max(worst, Math.abs(expected[k]! - skin.current()[b * 16 + k]!))
     })
     expect(worst).toBeLessThan(1e-4)
     c.dispose()

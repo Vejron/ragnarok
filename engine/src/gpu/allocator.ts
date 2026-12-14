@@ -25,6 +25,23 @@ export class RangeAllocator {
     return -1
   }
 
+  /**
+   * As `alloc`, but last fit from the top: the end of the highest free range large enough. Big ranges
+   * taken from the top keep the small ones `alloc` hands out together at the bottom.
+   */
+  allocHigh(size: number): number {
+    if (size <= 0) return 0
+    for (let i = this.free.length - 1; i >= 0; i--) {
+      const range = this.free[i]!
+      if (range.size < size) continue
+      range.size -= size
+      const offset = range.offset + range.size
+      if (!range.size) this.free.splice(i, 1)
+      return offset
+    }
+    return -1
+  }
+
   release(offset: number, size: number) {
     if (size <= 0) return
     let i = 0

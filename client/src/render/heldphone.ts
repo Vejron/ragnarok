@@ -44,7 +44,7 @@ function quad(w: number, h: number): Geometry {
 }
 
 /**
- * The phone the soldier holds up (PHONE.md), seen in first person: a dark slab in two gloved hands,
+ * The phone the soldier holds up (GAME-MODES.md#the-phone), seen in first person: a dark slab in two gloved hands,
  * laid out in view space under a group that `follow` keeps on the camera, as the gun sight is. Its parts
  * are held meshes (`Mesh.held`), so the ground or a wall never cuts into it. The screen shows a canvas
  * the phone's apps draw on (`phone/screen.ts`), lit by itself; `follow` works out where its corners are

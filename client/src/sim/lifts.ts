@@ -5,7 +5,7 @@ import type { Lift } from '@/world'
  * Ski lifts, mirroring `crates/shared/src/lifts.rs`: where each chair of a lift is at a server tick,
  * so the chairs drawn are the ones the server carries riders on. `lifts.spec.ts` holds this copy to
  * the Rust one. The cable loops up the right of the lift's line, round the top station's bull wheel,
- * down the left and round the bottom's, straight from pylon to pylon. LIFTS.md.
+ * down the left and round the bottom's, straight from pylon to pylon. BUILDINGS.md#ski-lifts.
  */
 
 /** Which stretch of its loop a chair is on: going up, round the top wheel, coming down, round the bottom. */

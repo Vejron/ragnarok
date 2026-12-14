@@ -16,7 +16,7 @@ export const HELI: VehicleKind = {
     // The Pbv's 20 mm cannon.
     reload: PBV_CANNON_COOLDOWN_TICKS,
     downwash: { reach: 24, radius: HELI_ROTOR_RADIUS },
-    seats: [{ rig: { name: 'pilot' }, role: 'pilot', board: 'E: fly', eye: HELI_SEAT_HEADS[0], lever: true, gauges: ['rotor'], enclosed: true }, { rig: { name: 'gun', hull: [HELI_GUN_YAW_LIMIT, HELI_GUN_PITCH_MIN, HELI_GUN_PITCH_MAX], inside: HELI_GUNNER_EYE }, role: 'gunner', board: 'E: man the nose gun', gauges: ['heat'], enclosed: true }],
+    seats: [{ rig: { name: 'pilot' }, role: 'pilot', board: 'E: fly', eye: HELI_SEAT_HEADS[0], lever: true, gauges: ['rotor'] }, { rig: { name: 'gun', hull: [HELI_GUN_YAW_LIMIT, HELI_GUN_PITCH_MIN, HELI_GUN_PITCH_MAX], inside: HELI_GUNNER_EYE }, role: 'gunner', board: 'E: man the nose gun', gauges: ['heat'] }],
   },
   sound: {
     chop: PLAIN_CHOP,

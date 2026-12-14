@@ -19,7 +19,7 @@ export const ANVIL: VehicleKind = {
     // The torpedoes left, as pips over the guns' heat.
     rack: ANVIL_TORPEDOES,
     seats: [
-      { rig: { name: 'aviator' }, role: 'fighter', board: 'E: fly the Anvil', gauges: ['cockpit'], eye: ANVIL_SEAT_HEADS[0], enclosed: true },
+      { rig: { name: 'aviator' }, role: 'fighter', board: 'E: fly the Anvil', gauges: ['cockpit'], eye: ANVIL_SEAT_HEADS[0] },
       { rig: { name: 'gun', hull: [Math.PI, ANVIL_TURRET_PITCH_MIN, ANVIL_TURRET_PITCH_MAX] }, role: 'gunner', board: "E: man the Anvil's turret", gauges: ['cockpit'] },
     ],
   },

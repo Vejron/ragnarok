@@ -293,16 +293,20 @@ fn a_backpack_is_placed_where_the_file_says() {
     assert_eq!(start("{}").scenario.unwrap().backpack(), None);
 }
 
-/// The example under "Scenarios" in BOTS.md.
+/// The full example under "Scenarios" in GAME-MODES.md: the farm held against waves of raiders.
 fn documented_example() -> &'static str {
-    let doc = include_str!("../../../../docs/BOTS.md");
+    let doc = include_str!("../../../../docs/GAME-MODES.md");
     let from = doc.find("## Scenarios").expect("a Scenarios section");
-    let start = from + doc[from..].find("```json\n").expect("an example") + "```json\n".len();
-    &doc[start..start + doc[start..].find("```").unwrap()]
+    doc[from..]
+        .split("```json\n")
+        .skip(1)
+        .map(|block| &block[..block.find("```").unwrap()])
+        .find(|example| example.contains("\"waves\""))
+        .expect("the farm's example")
 }
 
 #[test]
-fn the_example_in_bots_md_plays_through_to_a_win() {
+fn the_example_in_game_modes_md_plays_through_to_a_win() {
     // A flat 600 m square round the example's farm, with people starting well away from it.
     let map = WorldFile { version: WORLD_VERSION, half_extent: 30_000, frame: shared::world::Frame::Equirect { origin: (63.8420, 20.3440) }, spawns: vec![[-25_000, 25_000]], ..Default::default() };
     let mut game = Game::new(map, 0).unwrap();

@@ -1,5 +1,5 @@
 /**
- * The phone's dealer app (DEALERS.md, PHONE.md): every vehicle a dealer sells (`DEALER_KINDS`), with
+ * The phone's dealer app (GAME-MODES.md#vehicle-dealers, GAME-MODES.md#the-phone): every vehicle a dealer sells (`DEALER_KINDS`), with
  * its price from your delivery cash. At a dealer, tapping a price buys it, and it stands ready in the
  * carport; away from one, the list says how far the nearest is. A drag or the wheel scrolls the list.
  */

@@ -972,7 +972,7 @@ fn at_five_stars_a_suspect_must_stay_out_of_sight_for_two_minutes() {
 
 /// What a tick costs on a real world with one player driving about for a minute in a jeep with
 /// traffic about: wanted by nobody, and with five stars.
-/// `WORLD=$PWD/worlds/home/world.msgpack cargo test --release -p server -- --ignored --nocapture police_on_a_real_world`
+/// `WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture police_on_a_real_world`
 #[test]
 #[ignore]
 fn police_on_a_real_world() {
@@ -1208,7 +1208,7 @@ fn police_cars_arriving_together_pull_over_where_they_are_and_their_officers_get
     }
     let waits: Vec<f32> = came.iter().filter_map(|&(near, out)| Some(out?.saturating_sub(near?) as f32 / TICK_RATE as f32)).collect();
     assert!(out_by.is_some_and(|seconds| seconds < 20), "twelve officers out within 20 s: {most} at the most, {out_by:?}");
-    // Stopped within about 3.5 s, and a second more to climb out by the doors (DOORS.md).
+    // Stopped within about 3.5 s, and a second more to climb out by the doors (VEHICLES.md#doors).
     assert!(waits.len() >= 6 && waits.iter().all(|&wait| wait < 5.5), "out within 5.5 s of coming within 60 m: {waits:?}");
     // Parked each where it pulled over, not queued for one spot.
     let parked: Vec<[f32; 3]> = game.world.fleet.units.iter().filter(|unit| unit.tag == soldier && unit.duty == Duty::OnScene).map(|unit| unit.at).collect();

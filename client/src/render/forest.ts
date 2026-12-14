@@ -5,7 +5,7 @@ import { TREE_BIRCH, TREE_BROADLEAF, TREE_COLUMNAR, TREE_LOWWIDE, TREE_ORNAMENTA
  * Which forest stands where on a tile, from the trees themselves. The importer has already given every
  * tree its species from Naturvårdsverket's layers (`crates/osm-import/src/species.rs`), so the stand
  * about a spot is the crowns about it: pine, spruce or broadleaf. The forest's floor follows it
- * (FOREST-FLOOR.md): what is painted (`paintCover`), what grass grows (`grassMask`) and what stands
+ * (GROUND-COVER.md#the-forests-floor): what is painted (`paintCover`), what grass grows (`grassMask`) and what stands
  * in it (`forestfloor.ts`). Nothing here touches the scene or the DOM, so it runs in the tile worker.
  */
 

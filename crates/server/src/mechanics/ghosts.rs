@@ -1,4 +1,4 @@
-//! Ghosts (GHOSTS.md). A player killed comes back, after `RESPAWN_TICKS`, as a ghost: a shadowy cloud
+//! Ghosts (SOLDIER.md#ghosts). A player killed comes back, after `RESPAWN_TICKS`, as a ghost: a shadowy cloud
 //! that rises out of the body and flies anywhere, through walls and roofs, as fast as a drone. It
 //! stays dead the while, so nothing can hurt it, and it can pick up, board or use nothing (every
 //! mechanic that does those asks whether the player is alive). Everyone sees it drifting about.

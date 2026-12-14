@@ -4,6 +4,7 @@ import { DAMAGE_FRONT, DAMAGE_LEFT, DAMAGE_REAR, DAMAGE_RIGHT, DAMAGE_WHEELS, WH
 import { DOOR_SWING } from '@/sim/consts.generated'
 import type { Door } from '@/sim/vehicles'
 import type { Debris } from './debris'
+import { WEAR } from './looks'
 
 /**
  * How a car shows the crash damage the server reports: dents pushed into the body where it was
@@ -12,32 +13,27 @@ import type { Debris } from './debris'
  * (see `DAMAGE_*`), so a player who joins late sees a wreck as battered as everyone else does.
  */
 
-/** Side damage at which the lights on that end break, and the windscreen cracks. */
-export const LIGHTS_BREAK = 90
-const GLASS_CRACKS = 120
-/** Side damage at which a bumper, and a door, comes off. */
-const BUMPER_FALLS = 160
-const DOOR_FALLS = 200
-/** How deep a side's full damage dents it, metres, and how far round the hit a dent reaches. */
-const MAX_DENT = 0.3
-const DENT_REACH = 0.9
-/** How far a wheel leans at full damage, radians. Rolling, the lean shows as a wobble. */
-const MAX_CAMBER = 0.32
+/**
+ * The damage to a side at which its lamps break, the windscreen cracks and a bumper and a door come off;
+ * how deep a side's full damage dents it and how far round the hit, metres; how far a wheel leans at full
+ * damage, radians; how fast a drawn door follows the server's, per second; and what share of the car's
+ * velocity a piece thrown off keeps, a door torn off standing open keeps, and how hard a piece is thrown
+ * away, m/s (`looks::wear`).
+ */
+export const LIGHTS_BREAK = WEAR.lightsBreak
+const { glassCracks: GLASS_CRACKS, bumperFalls: BUMPER_FALLS, doorFalls: DOOR_FALLS, maxDent: MAX_DENT, dentReach: DENT_REACH, maxCamber: MAX_CAMBER } = WEAR
+const { doorFollow: DOOR_FOLLOW, tornKeeps: TORN_KEEPS, flungKeeps: FLUNG_KEEPS, fling: FLING } = WEAR
 /** How long a damage increase waits for the crash event that says where it hit, ms. */
 const IMPACT_WAIT_MS = 150
 /** How long a crash event's point stays the place to dent, ms. */
 const IMPACT_KEEP_MS = 1500
 
-const BROKEN = litMaterial({ color: 0x262626, name: 'broken' })
-const CRACKED = litMaterial({ color: 0xd9e3e8, name: 'cracked' })
+const BROKEN = litMaterial({ color: WEAR.broken, name: 'broken' })
+const CRACKED = litMaterial({ color: WEAR.cracked, name: 'cracked' })
 const DULL = Color.hex(0x4a4744)
 const CHARRED = Color.hex(0x1a1817)
 
 const WHEELS = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'] as const
-/** How fast a drawn door catches up with how far open the server last said it is, per second: it smooths the steps between snapshots. */
-const DOOR_FOLLOW = 25
-/** A door that comes off standing open was snagged and torn off: it is left behind with this share of the car's velocity. */
-const TORN_KEEPS = 0.15
 
 /** A saloon's front doors, by their index in `VehicleDef.doors`: the driver's on the left, then the passenger's. */
 const DOORS = ['door_FL', 'door_FR'] as const
@@ -82,7 +78,7 @@ export class CarWear {
   private readonly impacts: { point: Vector3; at: number }[] = []
   private readonly gone = new Set<string>()
   private readonly wheelGone = [false, false, false, false]
-  /** The doors that swing on their hinges (DOORS.md), how far open each is, radians, and which have come off. */
+  /** The doors that swing on their hinges (VEHICLES.md#doors), how far open each is, radians, and which have come off. */
   private readonly doors: (Node | null)[]
   private readonly doorAngle = [0, 0]
   private readonly doorGone = [false, false]
@@ -374,7 +370,7 @@ export class CarWear {
     holder.position.set(at.x, at.y, at.z)
     holder.quaternion.copy(this.root.quaternion)
     const throwDir = away.clone().applyQuaternion(this.root.quaternion)
-    const fling = velocity.clone().multiplyScalar(0.7).addScaledVector(throwDir, 2.5 + Math.random() * 2)
+    const fling = velocity.clone().multiplyScalar(FLUNG_KEEPS).addScaledVector(throwDir, FLING[0]! + Math.random() * (FLING[1]! - FLING[0]!))
     const spin = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(10)
     debris.throw(holder, fling, spin, rest, 9, owned)
   }

@@ -19,7 +19,7 @@ from common import MATERIALS
 from gameframe import MODELS, Node, colour, export, fresh
 
 # --------------------------------------------------------------------------------------------------
-# The Intinor Compact Backpack (BACKPACK.md): a dark grey pack, 0.36 m wide, 0.46 m tall and 0.18 m deep,
+# The Intinor Compact Backpack (GAME-MODES.md#the-backpack): a dark grey pack, 0.36 m wide, 0.46 m tall and 0.18 m deep,
 # with an orange stripe and six modem antennas on top
 # --------------------------------------------------------------------------------------------------
 fresh()
@@ -34,7 +34,7 @@ for i in range(6):
 export([pack], os.path.join(MODELS, "backpack.glb"))
 
 # --------------------------------------------------------------------------------------------------
-# A delivery's parcel (DELIVERY.md): the courier's insulated cube of a bag, 0.42 m wide, 0.44 m tall and
+# A delivery's parcel (GAME-MODES.md#deliveries): the courier's insulated cube of a bag, 0.42 m wide, 0.44 m tall and
 # 0.34 m deep, teal with a white band and a strap over its lid
 # --------------------------------------------------------------------------------------------------
 fresh()

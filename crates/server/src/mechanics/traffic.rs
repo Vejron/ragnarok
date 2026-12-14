@@ -237,7 +237,7 @@ const OPEN_SIGHT: f32 = 700.0;
 /// between these.
 const PACE: [f32; 2] = [0.75, 1.15];
 /// The kinds traffic is made of, each as often as it is listed: the everyday cars of 1980 to 1995 twice
-/// each, and the Bronco, the Manta, the van and the EPA once (VEHICLES-XXIII.md).
+/// each, and the Bronco, the Manta, the van and the EPA once (VEHICLE-KINDS.md#period-cars).
 const KINDS: [u8; 22] = [
     KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT,
     KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT,

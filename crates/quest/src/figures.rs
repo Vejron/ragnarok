@@ -1,517 +1,525 @@
-//! Everyone on foot as they are drawn on the headset: which clips of the soldier's rig play, and how
-//! much of each, from what the server says of them. It is the middle of the browser's
-//! `client/src/render/character.ts`: the stride that keeps pace with the ground in four directions,
-//! standing, crouched and lying, the jump, the fall, the parachute, the strokes in the water, and the
-//! legs that stay put while the look turns, and getting up after a knockdown. What the browser lays
-//! over that (the item raised to the eye, a reload, the lean and sway, feet fitted to the ground) is
-//! not here yet; the ragdoll that knocks them down is `ragdoll.rs`.
+//! Everyone on foot or in a seat as they are drawn on the headset, posed by the gait both clients
+//! share (`client_core::figure::gait`, [PEOPLE.md](../../../docs/PEOPLE.md)): what is here is
+//! what the server says of each of them told to their gait as the browser's `Soldiers` and `Riders`
+//! presenters tell it (`entities/presenters/people.ts`, `riders.ts`), and the pose it gives drawn on
+//! the soldier's rig. The gait is the browser's `Character` in full: the stride in four directions
+//! and the legs turned into a fast sidestep, the item brought up to the eye and reloaded, the gun's
+//! kick, a hit's springs, the breath, the glances and the lean, the landing, the canopy, the swimmer
+//! and the diver, skis, golf, a zombie's claw and climb from the grave, the hands up, getting up after
+//! a knockdown and sitting, standing and getting out by a door in a vehicle. Near the camera
+//! (`ik::LAYER_RANGE`) the layer both clients share is laid on the gait's pose as the browser lays it
+//! (`client_core::figure::ik`): a jump in the pose eased out, the head swaying as the hips start and
+//! stop, the feet stood on the ground under them with the hips lowered onto the lower one, the right
+//! arm driven back as the gun kicks and the left hand kept on its grip. One knocked down or seen to
+//! die is a ragdoll, as the browser's are, by the copy both clients run
+//! (`client_core::figure::ragdoll`, SOLDIER.md#knockdown): what is here is drawing what it poses, and telling
+//! it who is seen (`ragdolls`). What they have lost of themselves is folded away by `gibs.rs`.
 
-use shared::consts::*;
-use shared::items::*;
-use shared::protocol::{FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED};
+use crate::ape::{self, Apes};
+use client_core::figure::far::mix_gait;
+use client_core::figure::gait::{self, Door, Figure, Op, Seat, Table};
+use client_core::figure::ik::{Ik, Layer, Posing, Told};
+use client_core::figure::ragdoll::{Bodies, Body, Carriage, Dolls, HEAD_LENGTH, Held};
+use client_core::figure::turns;
+use shared::consts::{CARRY_BACKPACK, CARRY_PARCEL, CARRY_POLING, CARRY_SKIS, KIND_CB90, KIND_TECHNICAL, KIND_ZOMBIE, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM};
+use shared::protocol::{FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, LIMB_LEGS};
 use shared::quant::{from_cm, from_mrad};
 use shared::replicated::Replicated;
+use sim::Physics;
 use std::collections::HashMap;
-use std::f32::consts::{PI, TAU};
-use looks::figure::{FOOTFALLS, GAIT, HARD, LIE_BACK, STEP_AIR, STEP_FEET, SWIM, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED};
-use vkengine::rig::{Affine, Mix, Rig};
+use vkengine::rig::{Affine, Local, Mix, Rig};
 
-/// How the arms hold what is in hand, each with its own set of clips; `Free` with nothing in them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Hold {
-    Rifle,
-    Pistol,
-    /// In one hand, at the side: a grenade, a bandage.
-    Carried,
-    Shoulder,
-    Free,
-}
-
-/// Each hold's prefix to a clip's name, as `build_character.py` bakes them.
-const PREFIXES: [&str; 5] = ["", "pistol_", "hold_", "shoulder_", "free_"];
-
-/// How `item` is held (`PRESENTATION` in the browser's `sim/items.ts`).
-fn hold_of(item: u8) -> Hold {
-    match item {
-        ITEM_NONE => Hold::Free,
-        ITEM_REVOLVER | ITEM_FLARE => Hold::Pistol,
-        ITEM_AK5 | ITEM_SNIPER | ITEM_SHOTGUN | ITEM_AT_RIFLE => Hold::Rifle,
-        ITEM_CARL_GUSTAF => Hold::Shoulder,
-        _ => Hold::Carried,
-    }
-}
-
-/// The prefix of the clips that hold `item` (`ITEM_*`).
+/// The prefix of the clips that hold `item` (`ITEM_*`), as the gait has it (`gait::stance_of`).
 pub fn hold_prefix(item: u8) -> &'static str {
-    PREFIXES[hold_of(item) as usize]
+    gait::stance_of(item).prefix()
 }
 
-/// The clips every hold has its own of, before its prefix. The four ways of a gait are forward, back,
-/// left and right, in that order.
-const HELD: [&str; 22] = [
-    "idle",
-    "walk_fwd",
-    "walk_back",
-    "walk_left",
-    "walk_right",
-    "run_fwd",
-    "run_back",
-    "run_left",
-    "run_right",
-    "crouch_idle",
-    "crouch_fwd",
-    "crouch_back",
-    "crouch_left",
-    "crouch_right",
-    "crawl_idle",
-    "crawl_fwd",
-    "crawl_back",
-    "crawl_left",
-    "crawl_right",
-    "jump_air",
-    "slide",
-    "sit",
-];
-const IDLE: usize = 0;
-const WALK: usize = 1;
-const RUN: usize = 5;
-const CROUCH_IDLE: usize = 9;
-const CROUCH: usize = 10;
-const CRAWL_IDLE: usize = 14;
-const CRAWL: usize = 15;
-const JUMP_AIR: usize = 19;
-const SLIDE: usize = 20;
-const SIT: usize = 21;
-
-/// The clips that are the same whatever is held.
-const BARE: [&str; 8] = ["freefall", "chute", "swim_tread", "swim_fwd", "dive_idle", "dive_fwd", "zombie_idle", "zombie_walk"];
-const FREEFALL: usize = 0;
-const CHUTE: usize = 1;
-const SWIM_TREAD: usize = 2;
-const SWIM_FWD: usize = 3;
-const DIVE_IDLE: usize = 4;
-const DIVE_FWD: usize = 5;
-const ZOMBIE_IDLE: usize = 6;
-const ZOMBIE_WALK: usize = 7;
-
-/// The clips of getting up off the back and off the belly, and how long it takes, seconds.
-const GETUP: [&str; 2] = ["getup_back", "getup_front"];
-const GETUP_TIME: f32 = GETUP_TICKS as f32 / TICK_RATE as f32;
-
-/// Whether a cycle going from `before` to `after` (0 to 1, wrapping) passed `at`.
-fn crossed(before: f32, after: f32, at: f32) -> bool {
-    if after >= before { before < at && at <= after } else { before < at || at <= after }
+/// Whether whoever sits in seat `seat` of a `kind` stands at its gun rather than sitting (the
+/// browser's `SeatView.stand`): a technical's gunner in the bed and a Stridsbåt 90's in the ring
+/// behind the cannon, each on its turning mount.
+pub fn stands(kind: u8, seat: u8) -> bool {
+    matches!(kind, KIND_TECHNICAL | KIND_CB90) && shared::vehicles::vehicle_def(kind).mount_seat.is_some_and(|mount| mount.seat == usize::from(seat))
 }
 
-/// A clip weighing less than this that is no longer wanted is dropped.
-const FADED: f32 = 1e-4;
-
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// `current` gone towards `target`, closing `rate` of the gap a second.
-fn chase(current: f32, target: f32, rate: f32, dt: f32) -> f32 {
-    current + (target - current) * (1.0 - (-rate * dt).exp())
-}
-
-/// An angle as the same one within half a turn of 0, radians.
-fn wrap(angle: f32) -> f32 {
-    (angle + PI).rem_euclid(TAU) - PI
-}
-
-/// What moves a clip on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Timing {
-    /// The stride, which keeps pace with the ground.
-    Stride,
-    /// The slow breathing of standing, crouching or lying still.
-    Idle,
-    /// As far through as the idle is, whatever its own length: the jump.
-    IdleShare,
-    /// Its own time, round and round: falling, hanging, treading water.
-    Clock,
-    /// The swimming stroke.
-    Stroke,
-    /// A zombie's shamble.
-    Shamble,
-    /// Once through over `GETUP_TIME`, as far as getting up has gone.
-    Getup,
-}
-
-/// A clip that plays in someone's pose.
-#[derive(Clone, Copy, Debug)]
-struct Playing {
-    clip: usize,
-    weight: f32,
-    timing: Timing,
-    /// A stride's pace, m/s; 0 otherwise.
-    pace: f32,
-    /// How hard a stride's feet come down, 0 a crawl's shuffle to 1 a run; 0 for the rest.
-    hard: f32,
-}
-
-/// What the server says of someone on foot, as their figure needs it.
+/// What the server says of someone on foot, as their gait is told it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Seen {
-    /// Where they look, radians about +y: 0 is north (-z).
+    /// Their capsule's centre, metres.
+    pub position: [f64; 3],
+    /// Where they look, radians about +y (0 is north, -z), and up.
     pub yaw: f32,
-    /// Over the ground, x and z, and upwards, m/s.
+    pub pitch: f32,
+    /// Over the ground, x and z, m/s, and upwards: a swimmer's through the water, its current taken off.
     pub velocity: [f32; 2],
     pub rising: f32,
     pub grounded: bool,
     pub crouching: bool,
     /// Sliding along crouched after a knock.
     pub sliding: bool,
+    /// Lying, or knocked down.
     pub prone: bool,
     pub chute: bool,
     /// 0 on land, 1 swimming, 2 dived under.
     pub swim: u8,
     /// `ITEM_*`: what is in hand.
     pub held: u8,
+    pub aiming: bool,
+    pub reloading: bool,
+    pub dead: bool,
+    /// A zombie, reaching back to claw, and climbing out of its grave.
     pub zombie: bool,
-    /// Sitting in a vehicle's seat, facing the way it does (`yaw`): the hold's `sit` clip alone.
-    pub sitting: bool,
+    pub clawing: bool,
+    pub buried: bool,
+    /// Hands up.
+    pub surrendering: bool,
+    /// Hanging in an ape's hands.
+    pub limp: bool,
+    /// Carrying the backpack, a parcel; wearing skis, and poling hard on them.
+    pub pack: bool,
+    pub parcel: bool,
+    pub skis: bool,
+    pub poling: bool,
+    /// The limbs they have lost (`LIMB_*`).
+    pub limbs: u8,
+    /// Their last hit as `struck` replicates it: its count, the part (`PART_*`), how much it took and
+    /// from where, radians.
+    pub struck: Option<(f64, u8, f64, f64)>,
 }
 
 impl Seen {
-    /// What `entity`, moving at `velocity` over the ground, shows of itself.
-    pub fn of(entity: &Replicated, velocity: [f32; 2], zombie: bool) -> Self {
+    /// What `entity`, whose capsule is drawn at `position` (metres) moving at `velocity` over the
+    /// ground (x and z, m/s), shows of itself, as the browser's `Soldiers.update` reads it; `current`
+    /// is the water's where it is (x and z, m/s), which carries a swimmer without their stroking.
+    pub fn of(entity: &Replicated, position: [f64; 3], velocity: [f32; 2], current: [f32; 2]) -> Self {
         let flags = entity.flags.clone().unwrap_or_default();
-        let dead = flags.flags & FLAG_DEAD != 0;
-        let grounded = flags.flags & FLAG_GROUNDED != 0;
-        let crouching = flags.flags & FLAG_CROUCHING != 0;
+        let on = |flag: u8| flags.flags & flag != 0;
+        let dead = on(FLAG_DEAD);
+        let grounded = on(FLAG_GROUNDED);
+        let crouching = on(FLAG_CROUCHING);
         let knock = entity.motion.as_ref().map_or(0.0, |motion| from_cm(i32::from(motion.knock_x)).hypot(from_cm(i32::from(motion.knock_z))));
+        let zombie = entity.kind.as_ref().is_some_and(|kind| kind.kind == KIND_ZOMBIE);
+        let swim = match flags.stance {
+            _ if dead => 0,
+            STANCE_SWIM => 1,
+            STANCE_DIVE => 2,
+            _ => 0,
+        };
+        let swimming = swim > 0;
+        let worn = entity.carry.as_ref().map_or(0, |carry| carry.what);
+        let limbs = entity.limbs.as_ref().map_or(0, |limbs| limbs.lost);
+        // Knocked down, the server stands the capsule up unless the legs are gone (`Physics::knock_down`),
+        // and one who dies so stays so until they respawn: laid down dead, they lie on the feet under its middle.
+        let down = flags.stance == STANCE_DOWN && (!dead || limbs & LIMB_LEGS == LIMB_LEGS);
         Self {
+            position,
             yaw: entity.heading.as_ref().map_or(0.0, |heading| from_mrad(heading.yaw)),
-            velocity,
+            pitch: entity.look.as_ref().map_or(0.0, |look| from_mrad(look.pitch)),
+            velocity: if swimming { [velocity[0] - current[0], velocity[1] - current[1]] } else { velocity },
             rising: entity.motion.as_ref().map_or(0.0, |motion| from_cm(i32::from(motion.vy))),
             grounded,
             crouching,
             sliding: crouching && grounded && knock > SLIDE_MIN_SPEED,
-            // The dead and the knocked down lie as their ragdoll has them, or else in the crawl's pose.
-            prone: dead || flags.stance == STANCE_PRONE || flags.stance == STANCE_DOWN,
+            prone: flags.stance == STANCE_PRONE || down,
             chute: flags.stance == STANCE_CHUTE,
-            swim: match flags.stance {
-                _ if dead => 0,
-                STANCE_SWIM => 1,
-                STANCE_DIVE => 2,
-                _ => 0,
-            },
-            held: if zombie { ITEM_NONE } else { flags.held },
+            swim,
+            held: flags.held,
+            aiming: on(FLAG_AIMING) && !dead,
+            reloading: on(FLAG_RELOADING) && !dead,
+            dead,
             zombie,
-            sitting: false,
+            clawing: zombie && on(FLAG_CLAWING),
+            buried: zombie && !dead && flags.stance == STANCE_RISE,
+            surrendering: flags.stance == STANCE_SURRENDER,
+            limp: entity.gripped.is_some() && !dead,
+            pack: worn & CARRY_BACKPACK != 0,
+            parcel: worn & CARRY_PARCEL != 0,
+            skis: worn & CARRY_SKIS != 0 && !swimming,
+            poling: worn & CARRY_POLING != 0,
+            limbs,
+            struck: entity.struck.as_ref().map(|struck| (f64::from(struck.count), struck.part, f64::from(struck.amount), f64::from(from_mrad(struck.yaw)))),
         }
     }
 }
 
-/// One person's pose as it carries over from frame to frame.
-#[derive(Clone, Debug, Default)]
-struct Gait {
-    playing: Vec<Playing>,
-    /// How far through the stride, the stroke and the shamble, 0 to 1, and the idle and the clock, seconds.
-    phase: f32,
-    stroke: f32,
-    shamble: f32,
-    idle: f32,
-    clock: f32,
-    /// How much in the air, crouched, lying, sliding, falling, hanging, in the water and under it, 0 to 1.
-    air: f32,
-    crouch: f32,
-    lie: f32,
-    slide: f32,
-    fall: f32,
-    hang: f32,
-    wet: f32,
-    under: f32,
-    /// Seconds off the ground.
-    aloft: f32,
-    /// Where the legs face, radians, and whether they are turning to the look.
-    body: Option<f32>,
-    turning: bool,
-    /// Getting up after a knockdown: the clip, and seconds since it started.
-    rising: Option<(usize, f32)>,
-    /// The frame they were last drawn in.
+/// Someone sitting in a seat, or standing in it, as their gait is told it.
+#[derive(Clone, Copy, Debug)]
+pub struct Sat {
+    /// Where the seat puts their head, in the world, metres.
+    pub head: [f64; 3],
+    /// How the vehicle is turned, a unit quaternion x, y, z, w.
+    pub rotation: [f32; 4],
+    /// Where they aim, radians.
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Standing at a gun in the seat (`stands`), not sitting.
+    pub standing: bool,
+    /// Getting in or out by the seat's door: how far through it, which way it opens and where they
+    /// stand once out.
+    pub door: Option<Door>,
+    /// `ITEM_*`: what is in hand.
+    pub held: u8,
+    /// The limbs they have lost (`LIMB_*`), and their last hit, as `Seen` has them: a hit taken in the
+    /// seat is flinched at there, and not again when they get out.
+    pub limbs: u8,
+    pub struck: Option<(f64, u8, f64, f64)>,
+}
+
+/// Something done with what is in hand, told by the server's shots: it went off, or a club was
+/// swung and a disc thrown (`from_top` for one first heard of as it strikes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kick {
+    Fired,
+    Swung { from_top: bool },
+}
+
+/// One person's gait, its layer near the camera, the pose last drawn of them and where it stood, and
+/// the frame they were last drawn in.
+#[derive(Clone)]
+struct Drawn {
+    figure: Figure,
+    layer: Layer,
+    /// The pose they were last drawn in, kept for a frame the gait does not pose them in (hidden,
+    /// lying placed, a ragdoll's), as the browser's bones keep theirs: what a ragdoll is made from.
+    locals: Vec<Local>,
+    /// Where their model last stood in the world, metres, turned by the unit quaternion `turn`, as
+    /// the browser's model is placed (`People`'s `Kept`); and how far that was from where they were,
+    /// which a frame the gait does not pose them in keeps.
+    at: [f64; 3],
+    turn: [f64; 4],
+    offset: [f64; 3],
     frame: u64,
-    /// A foot came down this frame, this hard, 0 to 1.
-    step: Option<f32>,
 }
 
-/// The clips of the rig by what they are for.
-struct Clips {
-    /// `HELD` for each hold.
-    held: [[Option<usize>; 22]; 5],
-    /// The pace of each of `HELD`, m/s, as the Quest keeps it (`looks::figure::PACES`); 0 for a clip
-    /// that is not a stride.
-    paces: [f32; 22],
-    bare: [Option<usize>; 8],
-    /// `GETUP`.
-    getup: [Option<usize>; 2],
-    /// How long the armed idle is, seconds: the idle's time wraps by it.
-    idle: f32,
-}
-
-/// Everyone on foot: the rig, and each one's pose from the frame before.
+/// Everyone on foot or in a seat: the rig, what the gait reads of it, and each one's gait.
+#[derive(Clone)]
 pub struct Figures {
     pub rig: Rig,
-    clips: Clips,
-    gaits: HashMap<u32, Gait>,
+    table: Table,
+    /// What is above the skeleton in the model turns it by this (`turns::turn_of`).
+    above: [f32; 4],
+    gaits: HashMap<u32, Drawn>,
     mix: Mix,
+    /// What the layer near the camera reads of the rig, and its scratch, shared by everyone and by the
+    /// ragdolls.
+    ik: Ik,
+    posing: Posing,
+    /// How a ragdoll carries the rig: none for a rig without every joint one needs, whose dead are
+    /// laid by their gaits instead.
+    pub carriage: Option<Carriage>,
+    /// The ops laid on a pose far off, kept from one figure to the next so posing does not allocate.
+    ops: Vec<Op>,
     frame: u64,
 }
 
-/// Where a figure is drawn, and how much it is lying down.
+/// Where a figure is drawn from where its soldier is (the capsule's centre on foot, the head in a
+/// seat), metres, and how it is turned, a unit quaternion x, y, z, w; or, when a ragdoll has them,
+/// where it puts them.
 #[derive(Clone, Copy, Debug)]
 pub struct Stood {
-    /// Where the model's origin, at its feet, is from the capsule's centre, metres.
     pub offset: [f32; 3],
-    /// How it is turned, a unit quaternion x, y, z, w.
     pub orientation: [f32; 4],
-    /// A foot came down this frame, this hard: 0 a crawl's shuffle to 1 a run.
-    pub step: Option<f32>,
+    pub ragdoll: Option<Ragdolled>,
 }
+
+/// Where a ragdoll has someone: their model stands at `at` in the world, metres, turned as `Stood`
+/// says, and their pelvis, the middle of their body, is at `pelvis`. `falling` while it still moves
+/// them; else they lie dead and still as it left them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ragdolled {
+    pub at: [f64; 3],
+    pub pelvis: [f64; 3],
+    pub falling: bool,
+}
+
+/// Where the middle of a standing body is over its feet, metres: a ragdoll's model is this far under
+/// its pelvis.
+const STAND_CENTRE: f64 = shared::consts::STAND_CENTRE as f64;
 
 impl Figures {
     pub fn new(rig: Rig) -> Self {
-        let held = std::array::from_fn(|hold| std::array::from_fn(|base| rig.clip(&format!("{}{}", PREFIXES[hold], HELD[base]))));
-        let bare = std::array::from_fn(|base| rig.clip(BARE[base]));
-        let getup = GETUP.map(|name| rig.clip(name));
-        let idle = rig.clip("idle").map_or(1.0, |clip| rig.clips[clip].duration.max(0.1));
-        let paces = HELD.map(|base| looks::figure::pace_of(base).map_or(0.0, |pace| pace.quest));
-        Self { rig, clips: Clips { held, bare, getup, paces, idle }, gaits: HashMap::new(), mix: Mix::default(), frame: 0 }
+        let table = Table::new(&rig);
+        let above = turns::turn_of(&rig.base);
+        let ik = Ik::new(&rig);
+        let posing = ik.posing();
+        let carriage = Carriage::of(&rig, HEAD_LENGTH);
+        Self { rig, table, above, gaits: HashMap::new(), mix: Mix::default(), ik, posing, carriage, ops: Vec::new(), frame: 0 }
     }
 
-    /// `id` gets up from lying where their ragdoll let them go: off their back or their belly,
-    /// facing `yaw` (radians about +y, 0 faces -z), from their next pose on (`endRagdoll` in the browser).
-    pub fn rise(&mut self, id: u32, back: bool, yaw: f32) {
-        let Some(clip) = self.clips.getup[usize::from(!back)] else { return };
-        let gait = self.gaits.entry(id).or_default();
-        gait.rising = Some((clip, 0.0));
-        gait.body = Some(yaw);
-        gait.turning = false;
-        // The clip lies on the ground itself, all of it at once.
-        gait.lie = 0.0;
-        gait.crouch = 0.0;
-        gait.slide = 0.0;
-        gait.playing = vec![Playing { clip, weight: 1.0, timing: Timing::Getup, pace: 0.0, hard: 0.0 }];
-    }
-
-    /// Starts a frame: those not posed in the one before are forgotten.
-    pub fn begin(&mut self) {
+    /// Starts a frame: those not posed in the one before are forgotten, and so are their ragdolls.
+    pub fn begin(&mut self, dolls: &mut Dolls) {
         let frame = self.frame;
-        self.gaits.retain(|_, gait| gait.frame == frame);
+        self.gaits.retain(|&id, drawn| {
+            let kept = drawn.frame == frame;
+            if !kept {
+                dolls.forget(id);
+            }
+            kept
+        });
         self.frame += 1;
     }
 
-    /// Moves `id`'s pose on by `dt` seconds to what is `seen` of them, adds its matrices to `joints`
-    /// and says where to stand it.
-    pub fn pose(&mut self, id: u32, seen: &Seen, dt: f32, joints: &mut Vec<Affine>) -> Stood {
-        let gait = self.gaits.entry(id).or_default();
-        gait.frame = self.frame;
-        let facing = gait.step(seen, &self.clips, &self.rig, dt);
-        self.mix.clear();
-        for playing in &gait.playing {
-            let length = self.rig.clips[playing.clip].duration;
-            let time = match playing.timing {
-                Timing::Stride => gait.phase * length,
-                Timing::Idle => gait.idle % length.max(1e-3),
-                Timing::IdleShare => gait.idle / self.clips.idle * length,
-                Timing::Clock => gait.clock % length.max(1e-3),
-                Timing::Stroke => gait.stroke * length,
-                Timing::Shamble => gait.shamble * length,
-                Timing::Getup => gait.rising.map_or(1.0, |(_, time)| (time / GETUP_TIME).min(1.0)) * length,
-            };
-            self.mix.add(&self.rig, playing.clip, time, playing.weight);
+    /// Whether `id` has been drawn lately: a killing blow is staged only on a body that is seen, as the
+    /// browser's `Gore.die` stages it.
+    pub fn drawn(&self, id: u32) -> bool {
+        self.gaits.contains_key(&id)
+    }
+
+    /// `id`'s gait, begun as they are first seen if they have none.
+    fn gait(&mut self, id: u32) -> (&Table, &mut Figure) {
+        let Self { table, gaits, frame, ik, .. } = self;
+        let drawn = gaits.entry(id).or_insert_with(|| Drawn { figure: Figure::new(table, id), layer: Layer::new(ik), locals: Vec::new(), at: [0.0; 3], turn: [0.0, 0.0, 0.0, 1.0], offset: [0.0; 3], frame: *frame });
+        drawn.frame = *frame;
+        (table, &mut drawn.figure)
+    }
+
+    /// `id` gets up from lying where their ragdoll let them go: off their back or their belly,
+    /// facing `yaw` (radians about +y, 0 faces -z; none keeps the way they face), from their next pose
+    /// on (`Figure::rise`, as `ragdolls` tells it).
+    pub fn rise(&mut self, id: u32, back: bool, yaw: Option<f64>) {
+        if let Some(drawn) = self.gaits.get_mut(&id) {
+            drawn.figure.rise(&self.table, back, yaw);
         }
-        self.rig.skin(&self.mix.pose(&self.rig), joints);
-        // Lying down, the capsule's centre is lower already: the feet's ground is as far under it as
-        // ever, and the model goes back along itself so it lies over the centre.
-        let back = LIE_BACK * gait.lie;
-        let offset = [facing.sin() * back, -STAND_CENTRE + (STAND_CENTRE - PRONE_CENTRE) * gait.lie, facing.cos() * back];
-        // The model faces +z, and a yaw of 0 looks along -z.
-        let half = (facing + PI) * 0.5;
-        Stood { offset, orientation: [0.0, half.sin(), 0.0, half.cos()], step: gait.step }
+    }
+
+    /// `id` is dead with no ragdoll to lay them down (first seen dead, past the cap, or one that could
+    /// not be made): their next pose lays them in the crawl's (`Figure::lay`). Told before they are
+    /// posed this frame, so their gait is told they are dead first.
+    pub fn lay(&mut self, id: u32) {
+        if let Some(drawn) = self.gaits.get_mut(&id) {
+            drawn.figure.set_dead(true);
+            drawn.figure.lay();
+        }
+    }
+
+    /// `id` as last drawn, for a ragdoll to be made of: none for one never drawn, or whose rig no
+    /// ragdoll can carry.
+    pub fn body(&mut self, id: u32) -> Option<Body<'_>> {
+        let drawn = self.gaits.get(&id).filter(|drawn| !drawn.locals.is_empty())?;
+        Some(Body { carriage: self.carriage.as_ref()?, posing: &mut self.posing, locals: &drawn.locals, at: drawn.at, turn: drawn.turn })
+    }
+
+    /// `id`'s gun went off, or they swung their club or threw their disc: their arm kicks, or the
+    /// swing plays. Nothing for someone not drawn.
+    pub fn kicked(&mut self, id: u32, kick: Kick) {
+        if let Some(drawn) = self.gaits.get_mut(&id) {
+            match kick {
+                Kick::Fired => drawn.figure.fire(),
+                Kick::Swung { from_top } => drawn.figure.swing(from_top),
+            }
+        }
+    }
+
+    /// Moves `id`'s gait on by `seconds` to what is `seen` of them on foot, adds their pose's matrices
+    /// to `joints` and says where to stand it. `near` the camera (`ik::LAYER_RANGE`), the layer is laid
+    /// on the pose, its feet stood on `ground`: the terrain's height under (x, z), metres, NaN where it
+    /// is not known. One a ragdoll of `dolls` has (after `ragdolls` this frame) is posed by it, and one
+    /// just up from it eases out of how it left them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pose(&mut self, id: u32, seen: &Seen, seconds: f32, near: bool, ground: &mut dyn FnMut(f64, f64) -> f64, dolls: &mut Dolls, joints: &mut Vec<Affine>) -> Stood {
+        let (table, figure) = self.gait(id);
+        // Up again, whole: their ragdoll, their body lying and a blow waiting are forgotten.
+        if figure.dead() && !seen.dead {
+            dolls.respawned(id);
+        }
+        figure.set_zombie(seen.zombie);
+        figure.set_clawing(seen.clawing);
+        figure.set_grave_rise(seen.buried);
+        figure.swim = seen.swim;
+        figure.set_dead(seen.dead);
+        figure.set_held(table, seen.held);
+        figure.set_pack(seen.pack);
+        figure.set_parcel(seen.parcel);
+        figure.set_skis(table, seen.skis);
+        figure.set_ski_poling(seen.poling);
+        figure.set_surrendering(table, seen.surrendering);
+        figure.set_aiming(seen.aiming);
+        figure.reload_on(seen.reloading, None);
+        figure.limp = seen.limp;
+        figure.set_struck(seen.struck);
+        figure.set_limbs(seen.limbs);
+        let told = gait::Seen {
+            position: seen.position,
+            yaw: f64::from(seen.yaw),
+            vx: f64::from(seen.velocity[0]),
+            vz: f64::from(seen.velocity[1]),
+            vy: f64::from(seen.rising),
+            grounded: seen.grounded,
+            pitch: f64::from(seen.pitch),
+            crouching: seen.crouching,
+            sliding: seen.sliding,
+            prone: seen.prone,
+            chute: seen.chute,
+            skip: false,
+            ragdolled: dolls.holds(id),
+        };
+        figure.news.steps.clear();
+        figure.news.handlings.clear();
+        let posed = figure.update(table, &told, f64::from(seconds));
+        self.draw(id, posed, near, ground, dolls, joints)
+    }
+
+    /// Moves `id`'s gait on by `seconds` sitting or standing in a seat as `sat` says, adds their pose's
+    /// matrices to `joints` and says where to stand it from their head. `near` the camera, the left
+    /// hand is kept on the grip of what is in hand.
+    pub fn seat(&mut self, id: u32, sat: &Sat, seconds: f32, near: bool, dolls: &mut Dolls, joints: &mut Vec<Affine>) -> Stood {
+        let (table, figure) = self.gait(id);
+        if figure.dead() {
+            dolls.respawned(id);
+        }
+        figure.set_dead(false);
+        figure.set_held(table, sat.held);
+        figure.set_struck(sat.struck);
+        figure.set_limbs(sat.limbs);
+        let seat = Seat {
+            head: sat.head,
+            rotation: sat.rotation.map(f64::from),
+            yaw: f64::from(sat.yaw),
+            pitch: f64::from(sat.pitch),
+            standing: sat.standing,
+            door: sat.door,
+            skip: false,
+        };
+        figure.news.steps.clear();
+        figure.news.handlings.clear();
+        let posed = figure.seat(table, &seat, f64::from(seconds));
+        // In a seat the feet are let go, and nothing asks for the ground.
+        self.draw(id, posed, near, &mut |_, _| f64::NAN, dolls, joints)
+    }
+
+    /// The feet of `id` that came down in their last pose, each by how hard: 0 a crawl's shuffle, 1 a
+    /// sprint.
+    pub fn steps(&self, id: u32) -> &[f64] {
+        self.gaits.get(&id).map_or(&[], |drawn| &drawn.figure.news.steps)
+    }
+
+    /// Whether the item in `id`'s hand is drawn as their last pose has it: not with the hands up, nor
+    /// on skis with the gun down (`News::weapon`, which the browser shows it by). Drawn for someone
+    /// not posed yet.
+    pub fn shows_weapon(&self, id: u32) -> bool {
+        self.gaits.get(&id).is_none_or(|drawn| drawn.figure.news.weapon)
+    }
+
+    /// What was heard of `id` working their gun in their last pose (a reload's clicks and clacks).
+    pub fn handlings(&self, id: u32) -> &[gait::Handling] {
+        self.gaits.get(&id).map_or(&[], |drawn| &drawn.figure.news.handlings)
+    }
+
+    /// `id`'s gait as last moved on, drawn into `joints`, and where it stands. `posed`, its clips are
+    /// mixed and turned, and `near` the camera, or getting up off a ragdoll, the layer is laid on them as
+    /// the browser's `layOn`, `update` and `seat` lay it, far off the ops alone (the browser's far crowd,
+    /// which has no layer); not posed, the pose last drawn is drawn again and the layer let go, as the
+    /// browser's `unlayer`, unless a ragdoll poses them. What the gait hides of lost limbs and a lost
+    /// head (its scales and places) is left out: the headset folds away what is lost itself, by its own
+    /// pieces (`gibs::fold`).
+    fn draw(&mut self, id: u32, posed: bool, near: bool, ground: &mut dyn FnMut(f64, f64) -> f64, dolls: &mut Dolls, joints: &mut Vec<Affine>) -> Stood {
+        let Self { rig, above, gaits, mix, ik, posing, carriage, ops, .. } = self;
+        let Some(drawn) = gaits.get_mut(&id) else { return Stood { offset: [0.0; 3], orientation: [0.0, 0.0, 0.0, 1.0], ragdoll: None } };
+        let Drawn { figure, layer, locals, at: kept_at, turn: kept_turn, offset: kept_offset, .. } = drawn;
+        let position = figure.position();
+        let mut lowered = 0.0;
+        if !posed {
+            layer.unlayer();
+        }
+        // Getting up, the layer is laid on far off too, to be eased out of how the ragdoll left them.
+        let rising = figure.rising().filter(|_| !figure.seated());
+        if posed && (near || rising.is_some()) {
+            // The trunk squared, then the layer: the inertia smooths what is between the two.
+            mix_gait(rig, *above, mix, &figure.clips, &figure.ops[..figure.squared()], locals);
+            lowered = ik.lay(layer, posing, &Told::of(figure, near, false), Some(ground), locals);
+            if let (Some(time), Some(carriage)) = (rising, carriage.as_ref()) {
+                let (at, turn) = posing.model_place();
+                dolls.ease(id, time, carriage, posing, at, turn, locals);
+            }
+        } else if posed || locals.is_empty() {
+            if posed {
+                layer.far(figure.seated());
+            }
+            ops.clear();
+            ops.extend(figure.ops.iter().filter(|op| matches!(op, Op::Turn { .. } | Op::Square { .. })));
+            mix_gait(rig, *above, mix, &figure.clips, ops, locals);
+        }
+        if figure.rising().is_none() {
+            dolls.up(id);
+        }
+        let held = match carriage.as_ref() {
+            Some(carriage) if dolls.holds(id) => dolls.drive(id, carriage, posing, locals),
+            _ => Held::None,
+        };
+        rig.skin(locals, joints);
+        let ragdolled = |at: [f64; 3], turn: [f64; 4], pelvis: [f64; 3], falling: bool| Stood {
+            offset: std::array::from_fn(|k| (at[k] - position[k]) as f32),
+            orientation: turn.map(|q| q as f32),
+            ragdoll: Some(Ragdolled { at, pelvis, falling }),
+        };
+        match held {
+            Held::Made { at, turn, pelvis } | Held::Moving { at, turn, pelvis } => return ragdolled(at, turn, pelvis, true),
+            Held::Lying { at, turn } => return ragdolled(at, turn, [at[0], at[1] + STAND_CENTRE, at[2]], false),
+            Held::None => {}
+        }
+        // Where the model stands, as the browser places it: from this pose, or where it was last posed
+        // from where they are now. What a ragdoll is made from.
+        let news = &figure.news;
+        let [x, y, z] = news.offset;
+        if figure.intact() {
+            if posed || figure.seated() {
+                *kept_at = [position[0] + x, position[1] + y + lowered, position[2] + z];
+                *kept_turn = news.orientation;
+                *kept_offset = std::array::from_fn(|k| kept_at[k] - position[k]);
+            } else {
+                *kept_at = std::array::from_fn(|k| position[k] + kept_offset[k]);
+            }
+        }
+        Stood { offset: [x as f32, (y + lowered) as f32, z as f32], orientation: news.orientation.map(|x| x as f32), ragdoll: None }
     }
 }
 
-impl Gait {
-    /// Moves everything on by `dt` seconds and leaves in `playing` the clips to mix. Returns where
-    /// the body faces, radians.
-    fn step(&mut self, seen: &Seen, clips: &Clips, rig: &Rig, dt: f32) -> f32 {
-        let [vx, vz] = seen.velocity;
-        let swimming = seen.swim > 0;
-        self.step = None;
-        self.clock += dt;
-        self.idle = (self.idle + dt) % clips.idle;
-        self.wet = chase(self.wet, if swimming { 1.0 } else { 0.0 }, GAIT.blend, dt);
-        self.under = chase(self.under, if seen.swim == 2 { 1.0 } else { 0.0 }, GAIT.blend, dt);
-        // In the water nothing falls or lands.
-        let grounded = seen.grounded || swimming;
-        self.aloft = if grounded { 0.0 } else { self.aloft + dt };
-        let falling = !grounded && !seen.chute && (seen.rising < -GAIT.freefall_vy || self.aloft > GAIT.freefall_after);
-        self.fall = chase(self.fall, if falling { 1.0 } else { 0.0 }, GAIT.fall, dt);
-        self.hang = chase(self.hang, if seen.chute && !grounded { 1.0 } else { 0.0 }, GAIT.fall, dt);
-        // In a seat they sit, and that alone, facing the way the seat does.
-        if seen.sitting
-            && let Some(clip) = clips.held[hold_of(seen.held) as usize][SIT]
-        {
-            self.playing = vec![Playing { clip, weight: 1.0, timing: Timing::Idle, pace: 0.0, hard: 0.0 }];
-            (self.air, self.crouch, self.lie, self.slide, self.fall, self.hang, self.wet, self.under) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-            self.rising = None;
-            self.body = Some(seen.yaw);
-            return seen.yaw;
-        }
-        // Getting up plays alone, facing as it started, until it is done or they are down again.
-        if let Some((clip, time)) = &mut self.rising {
-            *time += dt;
-            if *time < GETUP_TIME && !seen.prone {
-                let clip = *clip;
-                for playing in &mut self.playing {
-                    playing.weight = if playing.clip == clip { 1.0 } else { 0.0 };
-                }
-                self.playing.retain(|playing| playing.weight > 0.0);
-                return self.body.unwrap_or(seen.yaw);
-            }
-            self.rising = None;
-        }
+/// The figures a ragdoll can be made of on the headset: the soldiers as last drawn, and the apes,
+/// whose keys have `ape::DOLL` added.
+pub struct Drawable<'a> {
+    pub soldiers: Option<&'a mut Figures>,
+    pub apes: Option<&'a mut Apes>,
+}
 
-        // Where the legs face: standing still they stay put while the look turns, until it has turned
-        // too far; otherwise they face where it looks.
-        let speed_now = vx.hypot(vz);
-        let free = speed_now > GAIT.still || !grounded || seen.prone || self.lie > GAIT.lying || seen.sliding || seen.crouching;
-        let mut body = self.body.unwrap_or(seen.yaw);
-        let gap = wrap(seen.yaw - body);
-        if free || gap.abs() > GAIT.twist_limit {
-            self.turning = true;
-        } else if gap.abs() < GAIT.twist_settled {
-            self.turning = false;
+impl Bodies for Drawable<'_> {
+    fn body(&mut self, key: u32) -> Option<Body<'_>> {
+        if key & ape::DOLL != 0 {
+            return self.apes.as_deref_mut()?.body(key & !ape::DOLL);
         }
-        let before = body;
-        if self.turning {
-            body = wrap(body + gap * (1.0 - (-(if free { GAIT.blend * 2.0 } else { GAIT.turn_rate }) * dt).exp()));
-        }
-        self.body = Some(body);
-        // Turning on the spot steps the feet round, sideways the way it turns.
-        let turn_rate = if dt > 0.0 { wrap(body - before) / dt } else { 0.0 };
-        let stepping = if free { 0.0 } else { turn_rate.abs() * GAIT.step_per_turn };
-
-        // The velocity in the body's frame: forward is -z at a yaw of 0, right is +x.
-        let (sin, cos) = body.sin_cos();
-        let forward = if stepping > 0.0 { 0.0 } else { -(vx * sin + vz * cos) };
-        let right = if stepping > 0.0 { if turn_rate > 0.0 { -stepping } else { stepping } } else { vx * cos - vz * sin };
-        let speed = forward.hypot(right);
-
-        self.air = chase(self.air, if grounded { 0.0 } else { 1.0 }, GAIT.air, dt);
-        self.crouch = chase(self.crouch, if seen.crouching { 1.0 } else { 0.0 }, GAIT.crouch, dt);
-        self.lie = chase(self.lie, if seen.prone { 1.0 } else { 0.0 }, GAIT.lie, dt);
-        self.slide = chase(self.slide, if seen.sliding && seen.crouching { 1.0 } else { 0.0 }, GAIT.slide, dt);
-        let dry = 1.0 - self.wet;
-        let ground = (1.0 - self.air) * dry;
-        let standing = ground * (1.0 - self.crouch) * (1.0 - self.lie);
-        let low = ground * self.crouch * (1.0 - self.slide) * (1.0 - self.lie);
-        let crawl = ground * self.lie;
-        let sliding = ground * self.crouch * self.slide * (1.0 - self.lie);
-        // How much of the standing weight is stride, and how much of that is a run.
-        let moving = smoothstep(GAIT.still, GAIT.full_step, speed);
-        let running = smoothstep(WALK_SPEED + GAIT.walk, RUN_SPEED - GAIT.run, speed);
-
-        // What is wanted of each clip. Every other is pulled to nothing, so a change of hold crossfades.
-        let hold = hold_of(seen.held) as usize;
-        let mut wanted: Vec<Playing> = Vec::with_capacity(24);
-        let mut want = |clip: Option<usize>, weight: f32, timing: Timing, pace: f32, hard: f32| {
-            if let Some(clip) = clip.filter(|_| weight > 0.0) {
-                wanted.push(Playing { clip, weight, timing, pace, hard });
-            }
-        };
-        let along = [forward.max(0.0), (-forward).max(0.0), (-right).max(0.0), right.max(0.0)];
-        let total = along.iter().sum::<f32>().max(1e-6);
-        let (still, strode) = if seen.zombie { (clips.bare[ZOMBIE_IDLE], clips.bare[ZOMBIE_WALK]) } else { (clips.held[hold][IDLE], None) };
-        for (way, along) in along.into_iter().enumerate() {
-            let share = along / total;
-            if seen.zombie {
-                // A zombie shambles whichever way it goes.
-                want(strode, standing * moving * share, Timing::Shamble, 0.0, 0.0);
-            } else {
-                want(clips.held[hold][WALK + way], standing * moving * (1.0 - running) * share, Timing::Stride, clips.paces[WALK + way], HARD.walk);
-                want(clips.held[hold][RUN + way], standing * moving * running * share, Timing::Stride, clips.paces[RUN + way], HARD.run);
-            }
-            want(clips.held[hold][CROUCH + way], low * moving * share, Timing::Stride, clips.paces[CROUCH + way], HARD.crouch);
-            want(clips.held[hold][CRAWL + way], crawl * moving * share, Timing::Stride, clips.paces[CRAWL + way], HARD.crawl);
-        }
-        want(still, standing * (1.0 - moving), if seen.zombie { Timing::Clock } else { Timing::Idle }, 0.0, 0.0);
-        want(clips.held[hold][CROUCH_IDLE], low * (1.0 - moving), Timing::Idle, 0.0, 0.0);
-        want(clips.held[hold][CRAWL_IDLE], crawl * (1.0 - moving), Timing::Idle, 0.0, 0.0);
-        want(clips.held[hold][SLIDE], sliding, Timing::Idle, 0.0, 0.0);
-        // In the air: a jump, a freefall, or hanging under the canopy.
-        let aloft = self.air * dry;
-        want(clips.held[hold][JUMP_AIR], aloft * (1.0 - self.fall) * (1.0 - self.hang), Timing::IdleShare, 0.0, 0.0);
-        want(clips.bare[FREEFALL], aloft * self.fall * (1.0 - self.hang), Timing::Clock, 0.0, 0.0);
-        want(clips.bare[CHUTE], aloft * self.hang, Timing::Clock, 0.0, 0.0);
-        // In the water: treading it or stroking through it, at the surface or under.
-        let through = speed_now.hypot(seen.rising * self.under);
-        let stroke = smoothstep(SWIM.still, SWIM.full, through);
-        let (surface, deep) = (self.wet * (1.0 - self.under), self.wet * self.under);
-        want(clips.bare[SWIM_TREAD], surface * (1.0 - stroke), Timing::Clock, 0.0, 0.0);
-        want(clips.bare[SWIM_FWD], surface * stroke, Timing::Stroke, 0.0, 0.0);
-        want(clips.bare[DIVE_IDLE], deep * (1.0 - stroke), Timing::Clock, 0.0, 0.0);
-        want(clips.bare[DIVE_FWD], deep * stroke, Timing::Stroke, 0.0, 0.0);
-        self.stroke = (self.stroke + dt * through.max(SWIM.pace) / SWIM.stroke) % 1.0;
-        if let Some(walk) = clips.bare[ZOMBIE_WALK] {
-            let before = self.shamble;
-            self.shamble = (self.shamble + dt * speed / (ZOMBIE_WALK_SPEED * rig.clips[walk].duration.max(1e-3))) % 1.0;
-            // A zombie drags its feet down heavily, twice a shamble.
-            if seen.zombie && speed > ZOMBIE_STEPS_FROM && FOOTFALLS.iter().any(|&at| crossed(before, self.shamble, at)) {
-                self.step = Some(HARD.zombie);
-            }
-        }
-
-        // Weights chase what is wanted of them; both add up to one, so the mix stays a mix. Someone
-        // new is as wanted at once.
-        let fresh = self.playing.is_empty();
-        for playing in &mut self.playing {
-            let target = wanted.iter().find(|wanted| wanted.clip == playing.clip).map_or(0.0, |wanted| wanted.weight);
-            playing.weight = chase(playing.weight, target, GAIT.blend, dt);
-        }
-        for wanted in &wanted {
-            if !self.playing.iter().any(|playing| playing.clip == wanted.clip) {
-                self.playing.push(Playing { weight: if fresh { wanted.weight } else { 0.0 }, ..*wanted });
-            }
-        }
-        self.playing.retain(|playing| playing.weight >= FADED || wanted.iter().any(|wanted| wanted.clip == playing.clip));
-        let sum: f32 = self.playing.iter().map(|playing| playing.weight).sum();
-        if sum > 0.0 {
-            for playing in &mut self.playing {
-                playing.weight /= sum;
-            }
-        }
-
-        // The stride advances by the ground covered, so the feet keep up with it at any speed.
-        let (mut stride, mut striding) = (0.0, 0.0);
-        for playing in self.playing.iter().filter(|playing| playing.pace > 0.0) {
-            stride += playing.weight * playing.pace * rig.clips[playing.clip].duration;
-            striding += playing.weight;
-        }
-        let before = self.phase;
-        if striding > 0.0 && stride > 0.0 {
-            self.phase = (self.phase + dt * speed * striding / stride) % 1.0;
-        }
-        // A foot comes down where the stride passes one of `FOOTFALLS`, on foot: not swimming, in
-        // the air or getting up, and with most of the weight on the stride (the browser's `footfalls`).
-        if !swimming && self.air <= STEP_AIR && FOOTFALLS.iter().any(|&at| crossed(before, self.phase, at)) {
-            let feet: f32 = self.playing.iter().filter(|playing| playing.timing == Timing::Stride).map(|playing| playing.weight).sum();
-            let hard: f32 = self.playing.iter().filter(|playing| playing.timing == Timing::Stride).map(|playing| playing.weight * playing.hard).sum();
-            if feet >= STEP_FEET {
-                self.step = Some(hard / feet);
-            }
-        }
-        body
+        self.soldiers.as_deref_mut()?.body(key)
     }
+}
+
+/// Brings the ragdolls into line with the soldiers and apes seen this frame (`Dolls::see`, told for
+/// everyone in sight before anyone is drawn), runs them on by `seconds` among the scenery of `physics`
+/// and tells the soldiers' gaits who gets up off theirs and who, dead, is laid with none. Before the
+/// frame's figures are posed, as the browser's are after: a ragdoll is made from the pose drawn a
+/// frame before. How many ragdolls move.
+pub fn ragdolls(dolls: &mut Dolls, physics: &Physics, camera: [f64; 3], seconds: f32, soldiers: Option<&mut Figures>, apes: Option<&mut Apes>) -> usize {
+    let mut drawable = Drawable { soldiers, apes };
+    dolls.update(Some(physics), camera, seconds, &mut drawable);
+    let Drawable { soldiers, .. } = drawable;
+    if let Some(soldiers) = soldiers {
+        // An ape has no clip of getting up: the ease alone carries it out of the ragdoll's pose.
+        for rise in dolls.rises().filter(|rise| rise.key & ape::DOLL == 0) {
+            soldiers.rise(rise.key, rise.back, rise.yaw);
+        }
+        for key in dolls.laid() {
+            soldiers.lay(key);
+        }
+    } else {
+        dolls.rises().for_each(drop);
+        dolls.laid().for_each(drop);
+    }
+    dolls.moving()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::consts::{KIND_SOLDIER, RUN_SPEED, STAND_CENTRE, WALK_SPEED};
+    use shared::items::{ITEM_AK5, ITEM_NONE};
+    use shared::protocol::LIMB_ARM_L;
+    use shared::replicated::{Carry, Flags, Gripped, Kind, Limbs};
     use std::path::Path;
     use vkengine::models::Model;
 
@@ -520,153 +528,533 @@ mod tests {
         Figures::new(Model::read(&bytes).unwrap().rig().unwrap())
     }
 
-    /// Someone seen the same way for `seconds`, and the names of what then plays with its weight.
-    fn settled(figures: &mut Figures, seen: &Seen, seconds: f32) -> Vec<(String, f32)> {
+    const DT: f32 = 1.0 / 72.0;
+
+    /// Someone seen the same way for `seconds`, far from the camera: their last pose's joints, where
+    /// it stands, and the feet that came down.
+    fn settled(figures: &mut Figures, seen: &Seen, seconds: f32) -> (Vec<Affine>, Stood, usize) {
+        laid(figures, seen, seconds, false, &mut |_, _| panic!("far off, nothing asks for the ground"))
+    }
+
+    /// Someone seen the same way for `seconds`, `near` the camera or not, standing on `ground`.
+    fn laid(figures: &mut Figures, seen: &Seen, seconds: f32, near: bool, ground: &mut dyn FnMut(f64, f64) -> f64) -> (Vec<Affine>, Stood, usize) {
         let mut joints = Vec::new();
-        for _ in 0..(seconds * 90.0) as usize {
-            figures.begin();
+        let mut stood = None;
+        let mut steps = 0;
+        for _ in 0..(seconds / DT) as usize {
+            figures.begin(&mut Dolls::default());
             joints.clear();
-            figures.pose(1, seen, 1.0 / 90.0, &mut joints);
+            stood = Some(figures.pose(1, seen, DT, near, ground, &mut Dolls::default(), &mut joints));
+            steps += figures.steps(1).len();
         }
         assert_eq!(joints.len(), figures.rig.joints.len());
-        let mut playing: Vec<(String, f32)> = figures.gaits[&1].playing.iter().map(|playing| (figures.rig.clips[playing.clip].name.clone(), playing.weight)).collect();
+        (joints, stood.unwrap(), steps)
+    }
+
+    /// The clips `id` last mixed, by name, the heaviest first.
+    fn playing(figures: &Figures, id: u32) -> Vec<(String, f64)> {
+        let mut playing: Vec<(String, f64)> = figures.gaits[&id].figure.clips.iter().map(|drawn| (figures.rig.clips[drawn.clip].name.clone(), drawn.weight)).collect();
         playing.sort_by(|a, b| b.1.total_cmp(&a.1));
         playing
     }
 
-    const STOOD: Seen = Seen { yaw: 0.0, velocity: [0.0, 0.0], rising: 0.0, grounded: true, crouching: false, sliding: false, prone: false, chute: false, swim: 0, held: ITEM_AK5, zombie: false, sitting: false };
+    const STOOD: Seen = Seen {
+        position: [0.0; 3],
+        yaw: 0.0,
+        pitch: 0.0,
+        velocity: [0.0, 0.0],
+        rising: 0.0,
+        grounded: true,
+        crouching: false,
+        sliding: false,
+        prone: false,
+        chute: false,
+        swim: 0,
+        held: ITEM_AK5,
+        aiming: false,
+        reloading: false,
+        dead: false,
+        zombie: false,
+        clawing: false,
+        buried: false,
+        surrendering: false,
+        limp: false,
+        pack: false,
+        parcel: false,
+        skis: false,
+        poling: false,
+        limbs: 0,
+        struck: None,
+    };
+
+    /// Where joint `name` of a pose is from the model's origin, metres.
+    fn joint_at(figures: &Figures, joints: &[Affine], name: &str) -> [f32; 3] {
+        let joint = figures.rig.joint(name).unwrap_or_else(|| panic!("no {name}"));
+        let bound = crate::gibs::bound_at(&figures.rig.joints[joint].inverse_bind);
+        vkengine::rig::apply(&joints[joint], bound)
+    }
+
+    /// Where joint `name` of the pose of someone seen at `at` is in the world, drawn as the headset
+    /// draws it: from `at`, placed and turned as `stood` says.
+    fn world_at(figures: &Figures, joints: &[Affine], stood: &Stood, at: [f64; 3], name: &str) -> [f64; 3] {
+        let turned = shared::quat::rotate(stood.orientation, joint_at(figures, joints, name));
+        std::array::from_fn(|k| at[k] + f64::from(stood.offset[k] + turned[k]))
+    }
+
+    fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    }
+
+    /// The ground across the way a soldier facing north looks, rising 0.3 m a metre to the east.
+    fn slope(x: f64, _: f64) -> f64 {
+        0.3 * x
+    }
+
+    /// A soldier standing with the middle of their capsule over the origin, its foot on the ground there.
+    const AT: [f64; 3] = [0.0, STAND_CENTRE as f64, 0.0];
 
     #[test]
-    fn every_clip_a_figure_can_ask_for_is_in_the_soldiers_file() {
-        let figures = figures();
-        for (hold, held) in figures.clips.held.iter().enumerate() {
-            for (base, clip) in held.iter().enumerate() {
-                assert!(clip.is_some(), "no {}{}", PREFIXES[hold], HELD[base]);
+    fn near_the_camera_someone_on_a_slope_stands_each_foot_on_it_and_lowers_the_hips_onto_the_lower_one() {
+        let mut level = figures();
+        let stood = Seen { position: AT, ..STOOD };
+        let (flat, flat_stood, _) = laid(&mut level, &stood, 1.0, true, &mut |_, _| 0.0);
+        let mut figures = figures();
+        let (joints, on_slope, _) = laid(&mut figures, &stood, 1.0, true, &mut slope);
+        for foot in ["foot_L", "foot_R"] {
+            let before = world_at(&level, &flat, &flat_stood, AT, foot);
+            let after = world_at(&figures, &joints, &on_slope, AT, foot);
+            // As high over the ground under it as it stood over the flat.
+            assert!((after[1] - slope(after[0], after[2]) - before[1]).abs() < 0.02, "{foot}: {after:?} on the slope, {before:?} on the flat");
+        }
+        assert!(on_slope.offset[1] < flat_stood.offset[1] - 0.01, "the hips lowered from {} to {}", flat_stood.offset[1], on_slope.offset[1]);
+        // Far off, the feet stand as the clips stand them, one of them over the slope and the other in it.
+        let mut far = self::figures();
+        let (joints, far_stood, _) = laid(&mut far, &stood, 1.0, false, &mut |_, _| panic!("far off, nothing asks for the ground"));
+        let over = ["foot_L", "foot_R"].map(|foot| {
+            let at = world_at(&far, &joints, &far_stood, AT, foot);
+            at[1] - slope(at[0], at[2]) - world_at(&level, &flat, &flat_stood, AT, foot)[1]
+        });
+        assert!(over[0].abs().max(over[1].abs()) > 0.02, "the feet are {over:?} m off where they would stand");
+        assert_eq!(far_stood.offset, figures.gaits[&1].figure.news.offset.map(|x| x as f32));
+    }
+
+    #[test]
+    fn near_the_camera_someone_aiming_keeps_their_left_hand_on_the_rifles_grip() {
+        let mut figures = figures();
+        let aiming = Seen { position: AT, aiming: true, pitch: 0.7, ..STOOD };
+        let (joints, ..) = laid(&mut figures, &aiming, 1.0, true, &mut |_, _| 0.0);
+        let held = apart(joint_at(&figures, &joints, "hand_L"), joint_at(&figures, &joints, "grip"));
+        assert!(held < 0.005, "the left hand is {held} m off the grip");
+        // Without the arm, the hand is not laid on the gun.
+        let (joints, ..) = laid(&mut figures, &Seen { limbs: LIMB_ARM_L, ..aiming }, 0.5, true, &mut |_, _| 0.0);
+        let held = apart(joint_at(&figures, &joints, "hand_L"), joint_at(&figures, &joints, "grip"));
+        assert!(held > 0.01, "the lost hand is {held} m off the grip");
+    }
+
+    #[test]
+    fn far_from_the_camera_nothing_is_laid_on_the_gait_and_near_the_feet_ask_for_the_ground_as_the_browsers_do() {
+        let walking = Seen { position: AT, velocity: [0.0, -WALK_SPEED], ..STOOD };
+        // Far off the pose is the gait's own, whatever the ground: it is never asked.
+        let mut far = figures();
+        let (joints, stood, _) = settled(&mut far, &walking, 1.0);
+        let mut again = figures();
+        let mut asked = 0;
+        let (near, near_stood, _) = laid(&mut again, &walking, 1.0, true, &mut |_, _| {
+            asked += 1;
+            0.0
+        });
+        assert_ne!(joints, near, "near the camera the layer is laid on");
+        assert_eq!(asked, 11 * (1.0 / DT) as usize, "eleven heights a frame, as the browser's feet ask for");
+        assert!((stood.offset[1] - near_stood.offset[1]).abs() < 0.05);
+    }
+
+    /// A world of flat ground at height 0 and nothing on it, 200 m across, for ragdolls to fall in.
+    fn flat() -> Physics {
+        Physics::new(&shared::world::WorldFile { version: shared::world::WORLD_VERSION, half_extent: 10_000, ..Default::default() }).unwrap()
+    }
+
+    /// One soldier in a frame: their id, what is seen of them, whether they are knocked down
+    /// (`STANCE_DOWN`), and how the server throws them (`Motion`'s knock and rise), m/s.
+    #[derive(Clone, Copy)]
+    struct One {
+        id: u32,
+        seen: Seen,
+        down: bool,
+        thrown: [f64; 3],
+    }
+
+    /// Soldier `id` standing with the middle of their capsule `x` metres east of the origin, their feet
+    /// on the ground, facing `yaw`.
+    fn standing(id: u32, x: f64, yaw: f32) -> One {
+        One { id, seen: Seen { position: [x, f64::from(STAND_CENTRE), 0.0], yaw, ..STOOD }, down: false, thrown: [0.0; 3] }
+    }
+
+    /// A frame of `DT` as the headset has it (`world.rs`): begun, everyone told to the ragdolls, which
+    /// are brought into line and run on, and then each posed near the camera on the flat ground. Each
+    /// one's joints and where they stand.
+    fn frame(figures: &mut Figures, dolls: &mut Dolls, physics: &Physics, crowd: &[One]) -> Vec<(Vec<Affine>, Stood)> {
+        figures.begin(dolls);
+        for one in crowd {
+            dolls.see(client_core::figure::ragdoll::Fallen { key: one.id, intact: true, down: one.down, dead: one.seen.dead, at: one.seen.position, velocity: one.thrown, lost: 0 });
+        }
+        ragdolls(dolls, physics, [0.0; 3], DT, Some(figures), None);
+        let mut posed = Vec::new();
+        for one in crowd {
+            let mut joints = Vec::new();
+            let stood = figures.pose(one.id, &one.seen, DT, true, &mut |_, _| 0.0, dolls, &mut joints);
+            posed.push((joints, stood));
+        }
+        posed
+    }
+
+    /// Where joint `name` of a figure posed as `joints` and stood as `stood` is in the world, drawn as
+    /// the headset draws it: from where its ragdoll has it, or from `position`, where the server has them.
+    fn drawn_at(figures: &Figures, (joints, stood): &(Vec<Affine>, Stood), position: [f64; 3], name: &str) -> [f64; 3] {
+        let model = stood.ragdoll.map_or_else(|| std::array::from_fn(|k| position[k] + f64::from(stood.offset[k])), |ragdoll| ragdoll.at);
+        let turned = shared::quat::rotate(stood.orientation, joint_at(figures, joints, name));
+        std::array::from_fn(|k| model[k] + f64::from(turned[k]))
+    }
+
+    fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+        (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
+    }
+
+    #[test]
+    fn a_soldier_seen_to_die_falls_from_the_pose_last_drawn_thrown_by_the_blow_lies_frozen_and_stands_again_on_respawning() {
+        let physics = flat();
+        let mut figures = figures();
+        let mut dolls = Dolls::default();
+        // Away from the origin, turned, so a slip between the world and the model shows. The first is
+        // killed by a round going north (-z); the second dies with no blow told of.
+        let crowd = [standing(1, 40.0, 0.7), standing(2, 44.0, -2.0)];
+        let mut last = Vec::new();
+        for _ in 0..36 {
+            last = frame(&mut figures, &mut dolls, &physics, &crowd);
+        }
+        let stood: Vec<[f64; 3]> = crowd.iter().zip(&last).map(|(one, posed)| drawn_at(&figures, posed, one.seen.position, "hips")).collect();
+        // The Kill comes before the dead flag, a snapshot behind it.
+        dolls.kill(1, shared::protocol::DEATH_BODY, 0.0, 6.0);
+        let dead = crowd.map(|one| One { seen: Seen { dead: true, ..one.seen }, ..one });
+        let first = frame(&mut figures, &mut dolls, &physics, &dead);
+        for ((one, posed), was) in dead.iter().zip(&first).zip(&stood) {
+            let ragdoll = posed.1.ragdoll.expect("seen to die, a ragdoll has them");
+            assert!(ragdoll.falling);
+            let hips = drawn_at(&figures, posed, one.seen.position, "hips");
+            assert!(distance(hips, *was) < 0.05, "made from the pose last drawn: the hips at {hips:?}, drawn at {was:?}");
+        }
+        let mut lying = first;
+        let mut frames = 0;
+        while lying.iter().any(|(_, stood)| stood.ragdoll.is_some_and(|ragdoll| ragdoll.falling)) && frames < 1200 {
+            lying = frame(&mut figures, &mut dolls, &physics, &dead);
+            frames += 1;
+        }
+        assert!(dolls.frozen(1) && dolls.frozen(2) && dolls.moving() == 0, "both came to rest and were frozen, after {frames} frames");
+        let pelvis = lying.iter().map(|(_, stood)| stood.ragdoll.unwrap().pelvis).collect::<Vec<_>>();
+        for (pelvis, was) in pelvis.iter().zip(&stood) {
+            assert!(pelvis[1] > 0.0 && pelvis[1] < 0.4, "the pelvis lies on the ground: {pelvis:?}");
+            assert!(lying.iter().all(|(joints, _)| joints.iter().flatten().all(|c| c.is_finite())));
+            assert!((pelvis[0] - was[0]).hypot(pelvis[2] - was[2]) < 4.0, "near where they fell: {pelvis:?} from {was:?}");
+        }
+        let north = |k: usize| stood[k][2] - pelvis[k][2];
+        assert!(north(0) > 0.3 && north(0) > north(1) + 0.3, "the blow threw the first north: {} m against {} m", north(0), north(1));
+        // Lying still, they are drawn as they were left.
+        let still = frame(&mut figures, &mut dolls, &physics, &dead);
+        assert_eq!(still[0].0, lying[0].0);
+        // Up again: no ragdoll, and standing where the server has them.
+        let again = frame(&mut figures, &mut dolls, &physics, &crowd);
+        assert!(!dolls.holds(1) && !dolls.holds(2) && again.iter().all(|(_, stood)| stood.ragdoll.is_none()));
+        let hips = drawn_at(&figures, &again[0], crowd[0].seen.position, "hips");
+        assert!(hips[1] > 0.7, "standing: {hips:?}");
+    }
+
+    #[test]
+    fn a_kill_told_after_the_body_has_dropped_still_throws_it() {
+        let physics = flat();
+        let mut figures = figures();
+        let mut dolls = Dolls::default();
+        let crowd = [standing(1, 0.0, 0.0), standing(2, 6.0, 0.0)];
+        for _ in 0..36 {
+            frame(&mut figures, &mut dolls, &physics, &crowd);
+        }
+        let dead = crowd.map(|one| One { seen: Seen { dead: true, ..one.seen }, ..one });
+        let mut lying = Vec::new();
+        for step in 0..180 {
+            if step == 10 {
+                dolls.kill(1, shared::protocol::DEATH_BODY, 0.0, 6.0);
+            }
+            lying = frame(&mut figures, &mut dolls, &physics, &dead);
+        }
+        let north = |k: usize| -lying[k].1.ragdoll.expect("a ragdoll has them").pelvis[2];
+        assert!(north(0) > north(1) + 0.3, "the late blow threw the first north: {} m against {} m", north(0), north(1));
+    }
+
+    #[test]
+    fn someone_first_seen_dead_is_laid_in_the_crawls_pose_on_the_ground_under_their_feet_and_no_ragdoll_is_made() {
+        let physics = flat();
+        let mut figures = figures();
+        let mut dolls = Dolls::default();
+        let dead = One { seen: Seen { dead: true, ..standing(1, 0.0, 0.0).seen }, ..standing(1, 0.0, 0.0) };
+        let first = frame(&mut figures, &mut dolls, &physics, &[dead]);
+        assert!(first[0].1.ragdoll.is_none() && !dolls.holds(1) && dolls.moving() == 0, "a death not seen to happen is not thrown");
+        assert!(playing(&figures, 1)[0].0.starts_with("crawl"), "{:?}", playing(&figures, 1));
+        // Laid where they stood, the model's origin is at their feet under the capsule's middle.
+        assert!((first[0].1.offset[1] + STAND_CENTRE).abs() < 0.01, "{:?}", first[0].1.offset);
+        let hips = drawn_at(&figures, &first[0], dead.seen.position, "hips");
+        assert!(hips[1] > 0.0 && hips[1] < 0.4, "lying on the ground: {hips:?}");
+        for _ in 0..144 {
+            let later = frame(&mut figures, &mut dolls, &physics, &[dead]);
+            assert_eq!(later[0].0, first[0].0, "the dead lie still");
+        }
+    }
+
+    #[test]
+    fn a_soldier_whose_ragdoll_cannot_be_made_is_laid_in_the_crawl_rather_than_left_standing() {
+        let physics = flat();
+        let mut figures = figures();
+        // A rig no ragdoll can carry.
+        figures.carriage = None;
+        let mut dolls = Dolls::default();
+        let alive = standing(1, 0.0, 0.0);
+        for _ in 0..36 {
+            frame(&mut figures, &mut dolls, &physics, &[alive]);
+        }
+        let dead = One { seen: Seen { dead: true, ..alive.seen }, ..alive };
+        let first = frame(&mut figures, &mut dolls, &physics, &[dead]);
+        assert!(first[0].1.ragdoll.is_none() && !dolls.holds(1));
+        let hips = drawn_at(&figures, &first[0], dead.seen.position, "hips");
+        assert!(hips[1] < 0.4, "laid down, not frozen standing: {hips:?}");
+        let later = frame(&mut figures, &mut dolls, &physics, &[dead]);
+        assert_eq!(later[0].0, first[0].0, "and held so");
+    }
+
+    #[test]
+    fn someone_knocked_down_is_a_ragdoll_with_the_layer_let_go_and_up_again_eases_out_of_how_it_left_them() {
+        let physics = flat();
+        let mut figures = figures();
+        let mut dolls = Dolls::default();
+        let alive = standing(1, 0.0, 0.0);
+        for _ in 0..36 {
+            frame(&mut figures, &mut dolls, &physics, &[alive]);
+        }
+        // Thrown east and up, and lying a second and a half.
+        let mut down = One { seen: Seen { prone: true, ..alive.seen }, down: true, thrown: [3.0, 1.0, 0.0], ..alive };
+        let mut left = [0.0; 3];
+        for _ in 0..108 {
+            let posed = frame(&mut figures, &mut dolls, &physics, &[down]);
+            assert!(posed[0].1.ragdoll.is_some_and(|ragdoll| ragdoll.falling), "a knocked-down body is never frozen");
+            left = drawn_at(&figures, &posed[0], down.seen.position, "hips");
+            down.thrown = [0.0; 3];
+        }
+        assert!(!figures.gaits[&1].layer.easing() && figures.gaits[&1].layer.feet().0 == 0.0, "the layer let go");
+        assert!(left[1] < 0.5, "lying: {left:?}");
+        // Up: their clips play getting up, and at first they are drawn where the ragdoll left them,
+        // easing into the clips; the same figure with nothing to ease out of is drawn as the clips have it.
+        let mut clips = figures.clone();
+        let up = frame(&mut figures, &mut dolls, &physics, &[alive]);
+        let twin = frame(&mut clips, &mut Dolls::default(), &physics, &[alive]);
+        assert!(up[0].1.ragdoll.is_none() && playing(&figures, 1)[0].0.starts_with("getup"), "{:?}", playing(&figures, 1));
+        let (eased, unease) = (drawn_at(&figures, &up[0], alive.seen.position, "hips"), drawn_at(&clips, &twin[0], alive.seen.position, "hips"));
+        assert!(distance(eased, left) < 0.05 && distance(unease, left) > 0.1, "the hips at {eased:?}, left at {left:?}, the clip's at {unease:?}");
+        for _ in 0..(f64::from(looks::ragdolls::GETUP_BLEND) / f64::from(DT)) as usize + 1 {
+            clips = figures.clone();
+            let up = frame(&mut figures, &mut dolls, &physics, &[alive]);
+            let twin = frame(&mut clips, &mut Dolls::default(), &physics, &[alive]);
+            if figures.gaits[&1].figure.rising().is_some_and(|time| time >= f64::from(looks::ragdolls::GETUP_BLEND)) {
+                assert_eq!(up[0].0, twin[0].0, "eased all the way into the clips");
             }
         }
-        assert!(figures.clips.bare.iter().all(Option::is_some));
+        assert!(figures.gaits[&1].figure.rising().is_some_and(|time| time >= f64::from(looks::ragdolls::GETUP_BLEND)));
     }
 
     #[test]
-    fn someone_in_a_seat_sits_with_what_they_hold_and_their_head_where_the_seat_puts_it() {
+    fn someone_running_runs_forward_and_their_feet_come_down_as_the_browsers_do() {
         let mut figures = figures();
-        let playing = settled(&mut figures, &Seen { sitting: true, held: ITEM_NONE, ..STOOD }, 0.5);
-        assert_eq!(playing, vec![("free_sit".to_string(), 1.0)]);
-        let playing = settled(&mut figures, &Seen { sitting: true, ..STOOD }, 0.5);
-        assert_eq!(playing, vec![("sit".to_string(), 1.0)]);
-        // The head's middle, a few centimetres over its joint (`HEAD_MIDDLE` in people.py), is `SIT_HEAD`
-        // over the model's origin.
-        let rig = &figures.rig;
-        let mut mix = Mix::default();
-        mix.add(rig, rig.clip("sit").unwrap(), 0.0, 1.0);
-        let head = vkengine::rig::apply(&rig.placed(&mix.pose(rig))[rig.joint("head").expect("a head")], [0.0; 3]);
-        assert!((head[1] + 0.03 - looks::figure::SIT_HEAD).abs() < 0.05, "{head:?}");
-        // Out of the seat they stand again.
-        let playing = settled(&mut figures, &STOOD, 1.0);
-        assert!(playing[0].0 == "idle" && playing[0].1 > 0.99, "{playing:?}");
+        let (.., steps) = settled(&mut figures, &Seen { velocity: [0.0, -RUN_SPEED], ..STOOD }, 2.0);
+        let playing = playing(&figures, 1);
+        assert!(playing[0].0 == "run_fwd" && playing[0].1 > 0.9, "{playing:?}");
+        assert!(steps >= 4, "{steps} feet came down in two seconds of running");
+        let (.., steps) = settled(&mut figures, &STOOD, 2.0);
+        assert!(steps <= 1, "standing, the feet stay down: {steps}");
     }
 
     #[test]
-    fn someone_standing_with_a_rifle_idles_with_it_and_with_nothing_idles_with_free_hands() {
+    fn someone_aiming_brings_the_gun_up_to_the_eye_over_what_the_legs_do() {
         let mut figures = figures();
-        let playing = settled(&mut figures, &STOOD, 1.0);
-        assert!(playing[0].0 == "idle" && playing[0].1 > 0.99, "{playing:?}");
-        let playing = settled(&mut figures, &Seen { held: ITEM_NONE, ..STOOD }, 1.0);
-        assert!(playing[0].0 == "free_idle" && playing[0].1 > 0.99, "{playing:?}");
+        let (low, ..) = settled(&mut figures, &STOOD, 1.0);
+        let (up, ..) = settled(&mut figures, &Seen { aiming: true, ..STOOD }, 1.0);
+        assert!(playing(&figures, 1).iter().any(|(name, weight)| name == "aim" && *weight > 0.9), "{:?}", playing(&figures, 1));
+        // The right hand comes up towards the eye.
+        let (was, now) = (joint_at(&figures, &low, "hand_R"), joint_at(&figures, &up, "hand_R"));
+        assert!(now[1] > was[1] + 0.1, "the hand from {was:?} to {now:?}");
     }
 
     #[test]
-    fn someone_going_north_at_a_run_runs_forward_and_going_east_while_looking_north_steps_right() {
+    fn going_fast_to_the_side_turns_the_legs_into_the_way_they_go() {
         let mut figures = figures();
-        let playing = settled(&mut figures, &Seen { velocity: [0.0, -RUN_SPEED], ..STOOD }, 1.0);
-        assert!(playing[0].0 == "run_fwd" && playing[0].1 > 0.95, "{playing:?}");
-        // The stride has gone round: it keeps pace with the ground.
-        assert!(figures.gaits[&1].phase > 0.0);
-        let playing = settled(&mut figures, &Seen { velocity: [3.0, 0.0], ..STOOD }, 1.0);
-        assert!(playing[0].0 == "walk_right" && playing[0].1 > 0.95, "{playing:?}");
+        settled(&mut figures, &Seen { velocity: [RUN_SPEED, 0.0], ..STOOD }, 2.0);
+        // Not the sidestep the Quest's own gait played: a run, the legs turned to it.
+        let playing = playing(&figures, 1);
+        assert!(playing[0].0.starts_with("run_") && playing[0].1 > 0.5, "{playing:?}");
+        let facing = figures.gaits[&1].figure.news.facing;
+        assert!(facing.abs() > 0.5, "the legs face {facing} radians from the look");
     }
 
     #[test]
-    fn feet_come_down_twice_a_stride_harder_running_than_walking_heavily_for_a_zombie_and_not_at_all_standing_or_swimming() {
+    fn a_seated_soldier_sits_with_their_head_where_the_seat_puts_it_and_a_gunner_at_a_mount_stands() {
         let mut figures = figures();
-        // The feet that came down in `seconds` of being seen so, and how hard each.
-        let steps = |figures: &mut Figures, seen: Seen, seconds: f32| {
-            let mut joints = Vec::new();
-            let mut steps = Vec::new();
-            for _ in 0..(seconds * 90.0) as usize {
-                figures.begin();
-                joints.clear();
-                steps.extend(figures.pose(1, &seen, 1.0 / 90.0, &mut joints).step);
-            }
-            steps
-        };
-        steps(&mut figures, Seen { velocity: [0.0, -RUN_SPEED], ..STOOD }, 1.0);
-        let run = steps(&mut figures, Seen { velocity: [0.0, -RUN_SPEED], ..STOOD }, 2.0);
-        // A run's stride is its pace times its length a cycle, two feet a cycle.
-        let rig = &figures.rig;
-        let cycle = figures.clips.paces[RUN] * rig.clips[rig.clip("run_fwd").unwrap()].duration;
-        let expected = 2.0 * 2.0 * RUN_SPEED / cycle;
-        assert!((run.len() as f32 - expected).abs() <= 1.0, "{} steps, {expected} expected", run.len());
-        assert!(run.iter().all(|&hard| hard > 0.95), "{run:?}");
-        steps(&mut figures, Seen { velocity: [0.0, -WALK_SPEED], ..STOOD }, 1.0);
-        let walk = steps(&mut figures, Seen { velocity: [0.0, -WALK_SPEED], ..STOOD }, 2.0);
-        assert!(!walk.is_empty() && walk.iter().all(|&hard| (hard - HARD.walk).abs() < 0.1), "{walk:?}");
-        steps(&mut figures, STOOD, 1.0);
-        assert!(steps(&mut figures, STOOD, 2.0).is_empty());
-        assert!(steps(&mut figures, Seen { swim: 1, grounded: false, velocity: [0.0, -1.5], ..STOOD }, 2.0).is_empty());
-        // A zombie drags its feet down heavily as it shambles, and not standing.
-        let zombie = Seen { zombie: true, held: ITEM_NONE, velocity: [0.0, -1.0], ..STOOD };
-        steps(&mut figures, zombie, 1.0);
-        let shamble = steps(&mut figures, zombie, 2.0);
-        assert!(!shamble.is_empty() && shamble.iter().all(|&hard| hard == HARD.zombie), "{shamble:?}");
-        assert!(steps(&mut figures, Seen { velocity: [0.0, 0.0], ..zombie }, 2.0).is_empty());
+        let mut joints = Vec::new();
+        let sat = Sat { head: [10.0, 2.0, -4.0], rotation: [0.0, 0.0, 0.0, 1.0], yaw: 0.0, pitch: 0.0, standing: false, door: None, held: ITEM_AK5, limbs: 0, struck: None };
+        let mut stood = None;
+        for _ in 0..72 {
+            figures.begin(&mut Dolls::default());
+            joints.clear();
+            stood = Some(figures.seat(1, &sat, DT, false, &mut Dolls::default(), &mut joints));
+        }
+        assert_eq!(playing(&figures, 1)[0].0, "sit");
+        // The head's middle, a few centimetres over its joint, is where the seat puts it, turned as the
+        // model is drawn: facing the hull's nose.
+        let stood = stood.unwrap();
+        let head = shared::quat::rotate(stood.orientation, joint_at(&figures, &joints, "head"));
+        let drawn: [f32; 3] = std::array::from_fn(|k| stood.offset[k] + head[k]);
+        assert!(drawn[1].abs() < 0.06 && drawn[0].abs() < 0.08 && drawn[2].abs() < 0.12, "the head is {drawn:?} from the seat's");
+        for _ in 0..72 {
+            figures.begin(&mut Dolls::default());
+            figures.seat(1, &Sat { standing: true, ..sat }, DT, false, &mut Dolls::default(), &mut joints);
+        }
+        assert_eq!(playing(&figures, 1)[0].0, "idle", "standing at the gun");
+        assert!(stands(KIND_TECHNICAL, 2) && stands(KIND_CB90, 1) && !stands(KIND_TECHNICAL, 1));
     }
 
     #[test]
-    fn crouching_lying_falling_hanging_and_swimming_each_play_their_own_clips() {
-        let mut figures = figures();
-        let top = |figures: &mut Figures, seen: Seen| settled(figures, &seen, 2.0)[0].0.clone();
-        assert_eq!(top(&mut figures, Seen { crouching: true, ..STOOD }), "crouch_idle");
-        assert_eq!(top(&mut figures, Seen { prone: true, velocity: [0.0, -1.5], ..STOOD }), "crawl_fwd");
-        assert_eq!(top(&mut figures, Seen { grounded: false, rising: -20.0, ..STOOD }), "freefall");
-        assert_eq!(top(&mut figures, Seen { grounded: false, chute: true, rising: -5.0, ..STOOD }), "chute");
-        assert_eq!(top(&mut figures, Seen { swim: 1, grounded: false, velocity: [0.0, -1.5], ..STOOD }), "swim_fwd");
-        assert_eq!(top(&mut figures, Seen { zombie: true, held: ITEM_NONE, velocity: [0.0, -1.0], ..STOOD }), "zombie_walk");
-    }
-
-    #[test]
-    fn the_legs_stay_put_while_the_look_turns_a_little_and_follow_once_it_has_turned_far() {
+    fn someone_giving_up_puts_their_hands_up_empty_and_takes_their_gun_back_after() {
         let mut figures = figures();
         settled(&mut figures, &STOOD, 0.5);
-        settled(&mut figures, &Seen { yaw: 0.5, ..STOOD }, 1.0);
-        assert!(figures.gaits[&1].body.unwrap().abs() < 1e-3);
-        settled(&mut figures, &Seen { yaw: 1.5, ..STOOD }, 2.0);
-        assert!((figures.gaits[&1].body.unwrap() - 1.5).abs() < 0.1);
+        assert!(figures.shows_weapon(1), "the rifle in hand is drawn");
+        settled(&mut figures, &Seen { surrendering: true, ..STOOD }, 0.5);
+        assert!(!figures.shows_weapon(1), "with the hands up, as the browser draws them, nothing is held");
+        settled(&mut figures, &STOOD, 0.5);
+        assert!(figures.shows_weapon(1));
+        assert!(figures.shows_weapon(2), "someone not posed yet is drawn with what they hold");
     }
 
     #[test]
-    fn getting_up_plays_the_clip_off_the_side_they_lay_on_alone_facing_as_it_started_then_hands_back_to_standing() {
+    fn a_hit_taken_in_a_seat_is_flinched_at_there_and_not_again_on_getting_out() {
+        let mut figures = figures();
+        let hit = |count: f64| Some((count, shared::protocol::PART_HEAD, 30.0, 0.0));
+        settled(&mut figures, &Seen { struck: hit(4.0), ..STOOD }, 0.2);
+        let sat = Sat { head: [0.0, 1.5, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], yaw: 0.0, pitch: 0.0, standing: false, door: None, held: ITEM_AK5, limbs: 0, struck: hit(5.0) };
+        let mut joints = Vec::new();
+        figures.begin(&mut Dolls::default());
+        figures.seat(1, &sat, DT, false, &mut Dolls::default(), &mut joints);
+        // The gait knows the fifth hit already: told it again on foot, it is no news.
+        let figure = &mut figures.gaits.get_mut(&1).unwrap().figure;
+        assert!(!figure.set_struck(hit(5.0)), "the hit in the seat was flinched at in the seat");
+        assert!(figure.set_struck(hit(6.0)));
+    }
+
+    #[test]
+    fn the_seats_stood_in_are_the_browsers() {
+        // The browser's seat views say `stand: true` of a technical's gunner and a Stridsbåt's alone,
+        // each on its turning gun.
+        let kinds = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/src/kinds");
+        let mut standing = Vec::new();
+        for file in std::fs::read_dir(kinds).unwrap() {
+            let path = file.unwrap().path();
+            let source = std::fs::read_to_string(&path).unwrap();
+            for line in source.lines().filter(|line| line.contains("stand: true")) {
+                assert!(line.contains("name: 'gun'") && line.contains("role: 'gunner'"), "{line}");
+                standing.push(path.file_stem().unwrap().to_string_lossy().into_owned());
+            }
+        }
+        standing.sort();
+        assert_eq!(standing, ["cb90", "technical"]);
+    }
+
+    #[test]
+    fn a_lost_arm_is_left_to_the_headsets_own_folding() {
+        let mut figures = figures();
+        let (whole, ..) = settled(&mut figures, &STOOD, 1.0);
+        let mut other = self::figures();
+        let (armless, ..) = settled(&mut other, &Seen { limbs: LIMB_ARM_L, ..STOOD }, 1.0);
+        assert_eq!(whole, armless, "the gait's scales and places are not laid on");
+    }
+
+    #[test]
+    fn what_the_server_says_is_read_as_the_browser_reads_it_and_one_killed_knocked_down_lies_on_the_standing_capsule() {
+        let mut entity = Replicated {
+            kind: Some(Kind { kind: KIND_SOLDIER }),
+            flags: Some(Flags { flags: FLAG_AIMING | FLAG_RELOADING, stance: STANCE_SWIM, held: ITEM_AK5 }),
+            carry: Some(Carry { what: CARRY_SKIS | CARRY_BACKPACK }),
+            ..Replicated::default()
+        };
+        // A swimmer strokes against the water: the current that carries them is not theirs.
+        let seen = Seen::of(&entity, [0.0; 3], [1.0, -2.0], [0.5, 0.5]);
+        assert_eq!(seen.velocity, [0.5, -2.5]);
+        assert!(seen.swim == 1 && !seen.skis && seen.pack && seen.aiming && seen.reloading);
+        // The dead neither swim nor aim, and one in an ape's hands hangs limp.
+        entity.flags = Some(Flags { flags: FLAG_DEAD | FLAG_AIMING, stance: STANCE_SWIM, held: ITEM_NONE });
+        let seen = Seen::of(&entity, [0.0; 3], [1.0, -2.0], [0.5, 0.5]);
+        assert!(seen.swim == 0 && !seen.aiming && seen.velocity == [1.0, -2.0]);
+        // Knocked down and alive they lie; killed so, their capsule stands until they respawn, and
+        // only one with no legs lies on the prone ball.
+        let down = |flags| Some(Flags { flags, stance: STANCE_DOWN, held: ITEM_NONE });
+        entity.flags = down(0);
+        assert!(Seen::of(&entity, [0.0; 3], [0.0; 2], [0.0; 2]).prone);
+        entity.flags = down(FLAG_DEAD);
+        assert!(!Seen::of(&entity, [0.0; 3], [0.0; 2], [0.0; 2]).prone);
+        entity.limbs = Some(Limbs { lost: LIMB_LEGS });
+        assert!(Seen::of(&entity, [0.0; 3], [0.0; 2], [0.0; 2]).prone);
+        entity.limbs = None;
+        entity.flags = Some(Flags::default());
+        entity.gripped = Some(Gripped { ape: 7, left: 0, right: 0, anchor: 0 });
+        assert!(Seen::of(&entity, [0.0; 3], [0.0; 2], [0.0; 2]).limp);
+    }
+
+    #[test]
+    fn a_shot_kicks_the_arm_and_a_walk_is_a_walk() {
+        let mut figures = figures();
+        settled(&mut figures, &Seen { velocity: [0.0, -WALK_SPEED], ..STOOD }, 1.0);
+        assert!(playing(&figures, 1)[0].0 == "walk_fwd");
+        figures.kicked(1, Kick::Fired);
+        let mut joints = Vec::new();
+        figures.begin(&mut Dolls::default());
+        figures.pose(1, &STOOD, DT, false, &mut |_, _| 0.0, &mut Dolls::default(), &mut joints);
+        assert!(figures.gaits[&1].figure.news.kick[0] > 0.0, "the arm kicks back");
+        figures.kicked(9, Kick::Fired);
+    }
+
+    #[test]
+    fn a_reload_is_heard_as_it_is_drawn() {
+        let mut figures = figures();
+        let mut heard = Vec::new();
+        let mut joints = Vec::new();
+        for _ in 0..(3.0 / DT) as usize {
+            figures.begin(&mut Dolls::default());
+            joints.clear();
+            figures.pose(1, &Seen { reloading: true, ..STOOD }, DT, false, &mut |_, _| 0.0, &mut Dolls::default(), &mut joints);
+            heard.extend(figures.handlings(1).iter().map(|&sound| crate::handling::Handling::from(sound)));
+        }
+        use crate::handling::Handling::{MagIn, MagOut, Rack, Release};
+        assert_eq!(heard, [MagOut, MagIn, Rack, Release]);
+    }
+
+    #[test]
+    fn getting_up_plays_the_clip_off_the_side_they_lay_on() {
         let mut figures = figures();
         settled(&mut figures, &Seen { prone: true, ..STOOD }, 1.0);
-        figures.rise(1, true, 1.0);
-        let playing = settled(&mut figures, &STOOD, 0.5);
-        assert_eq!(playing.len(), 1);
-        assert_eq!(playing[0].0, "getup_back");
-        assert!((figures.gaits[&1].body.unwrap() - 1.0).abs() < 1e-4, "it faces as it started, whatever the look");
-        let playing = settled(&mut figures, &STOOD, 2.0);
-        assert!(playing[0].0 == "idle" && playing[0].1 > 0.99, "{playing:?}");
-        figures.rise(1, false, 0.0);
-        assert_eq!(settled(&mut figures, &STOOD, 0.2)[0].0, "getup_front");
-        let playing = settled(&mut figures, &Seen { prone: true, ..STOOD }, 0.2);
-        assert_ne!(playing[0].0, "getup_front", "knocked down again, it stops");
+        figures.rise(1, true, Some(1.0));
+        settled(&mut figures, &STOOD, 0.3);
+        assert_eq!(playing(&figures, 1)[0].0, "getup_back");
+        settled(&mut figures, &STOOD, 3.0);
+        assert_eq!(playing(&figures, 1)[0].0, "idle");
     }
 
     #[test]
     fn someone_not_posed_for_a_frame_is_forgotten() {
         let mut figures = figures();
         settled(&mut figures, &STOOD, 0.1);
-        figures.begin();
-        figures.begin();
+        figures.begin(&mut Dolls::default());
+        figures.begin(&mut Dolls::default());
         assert!(figures.gaits.is_empty());
     }
 }

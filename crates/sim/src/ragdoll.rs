@@ -1,4 +1,4 @@
-//! Ragdolls: soldiers knocked down by a blast (KNOCKDOWN.md), drawn as jointed bodies tumbling over the
+//! Ragdolls: soldiers knocked down by a blast (SOLDIER.md#knockdown), drawn as jointed bodies tumbling over the
 //! scenery. Only the client has them, and only for show: where a soldier is stays the server's
 //! (`Character`), and each ragdoll's pelvis is pulled towards it horizontally so the two agree.
 //!

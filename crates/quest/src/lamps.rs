@@ -1,15 +1,15 @@
-//! A vehicle's lamps, which its driver switches (`FLAG_LAMP`, HEADLIGHTS.md), as the browser's
+//! A vehicle's lamps, which its driver switches (`FLAG_LAMP`, VEHICLES.md#headlights), as the browser's
 //! `entities/presenters/headlights.ts` shows them: at full strength once the sun is down and a share
 //! of it by day, fading in and out, and gone once the vehicle is wrecked or a car's front lamps are
 //! smashed. Each is a beam of the engine's (`vkengine::lamps`):
 //!
 //! - a car's headlights, from the middle of the front `lamp` surfaces of its model, along its nose;
-//! - a gunship's searchlight, from the end of its nose gun, along the gun;
-//! - any other helicopter's searchlight, fixed under its nose;
+//! - a helicopter's searchlight, as its kind's `looks::Searchlight` says: from past the end of a
+//!   gunship's nose gun, along the gun, or fixed under another's nose;
 //! - a Titan's searchlight, from under its visor, the way its head faces;
 //! - anything else's headlights, from the middle of the front of its hull.
 
-use shared::consts::KIND_HELI;
+use looks::Searchlight;
 use shared::vehicles::heli::HELI_GUN_LENGTH;
 use shared::vehicles::vehicle_def;
 use std::collections::HashMap;
@@ -39,11 +39,8 @@ pub const TITAN_LIGHT: Style = Style { colour: 0xeef4ff, strength: 9.0, reach: 3
 const BY_DAY: f32 = 0.15;
 /// Seconds the lamps take to come on or go off.
 const FADE: f32 = 0.25;
-/// How far a beam is dipped below the nose, a rise over a run of 1: headlights, and a searchlight
-/// fixed under a helicopter's nose (the air ambulance's and the police helicopter's lie between
-/// 0.25 and 0.3).
+/// How far headlights are dipped below the nose, a rise over a run of 1.
 const DIP: f32 = 0.08;
-const SEARCH_DIP: f32 = 0.25;
 /// How far ahead of the front lamps' middle a car's beam starts, metres, so it does not light the
 /// bonnet over it (`BEAM_AHEAD` in `render/car.ts`).
 const BEAM_AHEAD: f32 = 0.15;
@@ -51,12 +48,6 @@ const BEAM_AHEAD: f32 = 0.15;
 /// its hull, this share of its half-height over its middle, this far ahead of it, metres.
 const HULL_RISE: f32 = 0.3;
 const HULL_AHEAD: f32 = 0.1;
-/// Where a searchlight fixed under a helicopter's nose is: this share of its half-height under its
-/// middle and of its half-length ahead of it.
-const NOSE_UNDER: f32 = 0.5;
-const NOSE_AHEAD: f32 = 0.9;
-/// A gunship's searchlight starts this far past the end of its gun, metres.
-const PAST_GUN: f32 = 0.2;
 /// How many times over its colour a car's lamp gives off as light when it is on: the white lamps
 /// burn white, the red ones glow.
 pub const LAMP_GLOW: f32 = 3.0;
@@ -79,12 +70,16 @@ pub fn mounted(kind: u8, centre: f32, headlight: Option<[f32; 3]>, gun: Option<(
         let length = (1.0 + dip * dip).sqrt();
         [0.0, -dip / length, -1.0 / length]
     };
-    if vehicle_def(kind).spec.rotor.is_some() {
-        if let (KIND_HELI, Some((from, along))) = (kind, gun) {
-            let past = HELI_GUN_LENGTH + PAST_GUN;
-            return (std::array::from_fn(|k| from[k] + along[k] * past), along, SEARCHLIGHT);
+    match looks::look(kind).and_then(|look| look.searchlight) {
+        Some(Searchlight::Gun { past }) => {
+            if let Some((from, along)) = gun {
+                let past = HELI_GUN_LENGTH + past;
+                return (std::array::from_fn(|k| from[k] + along[k] * past), along, SEARCHLIGHT);
+            }
         }
-        return ([0.0, centre - NOSE_UNDER * half_y, -NOSE_AHEAD * half_z], dipped(SEARCH_DIP), SEARCHLIGHT);
+        // The lamp's place is in the hull's frame, whose middle is `centre` over the model's origin.
+        Some(Searchlight::Nose { at: [x, y, z], ahead, dip }) => return ([x, y + centre, z - ahead], dipped(dip), SEARCHLIGHT),
+        None => {}
     }
     match headlight {
         Some(at) => (at, dipped(DIP), HEADLIGHTS),
@@ -161,7 +156,7 @@ impl Headlights {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::consts::{KIND_AIR_AMBULANCE, KIND_MORTAR, KIND_TANK, KIND_TITAN, KIND_VOLVO_240};
+    use shared::consts::{KIND_AIR_AMBULANCE, KIND_HELI, KIND_MORTAR, KIND_TANK, KIND_TITAN, KIND_VOLVO_240};
 
     fn near(a: [f32; 3], b: [f32; 3]) -> bool {
         (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)
@@ -213,7 +208,9 @@ mod tests {
         assert_eq!(style, HEADLIGHTS);
         let (from, way, style) = mounted(KIND_AIR_AMBULANCE, 1.0, None, None);
         assert_eq!(style, SEARCHLIGHT);
-        assert!(from[1] < 1.0 && from[2] < 0.0 && way[1] < -0.2, "under the nose, dipped: {from:?} {way:?}");
+        // Its lamp's middle in the hull's frame, 1 m over the model's origin, the beam 0.4 m ahead of it.
+        let [x, y, z] = shared::vehicles::air_ambulance::AIR_AMBULANCE_LAMP;
+        assert!(near(from, [x, y + 1.0, z - 0.4]) && way[1] < -0.2, "under the nose, dipped: {from:?} {way:?}");
         let along = [0.0, -0.6, -0.8];
         let (from, way, _) = mounted(KIND_HELI, 1.0, None, Some(([0.0, 0.5, -3.0], along)));
         assert_eq!(way, along);

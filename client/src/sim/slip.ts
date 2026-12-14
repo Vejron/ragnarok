@@ -60,7 +60,7 @@ export const AMV_WHEELS: WheelLayout = {
   width: marksOf(KIND_AMV),
 }
 export const EPA_WHEELS: WheelLayout = { contacts: corners(EPA_TRACK_HALF, -EPA_AXLE_Z, EPA_AXLE_Z, EPA_RIDE_HEIGHT), steered: 2, maxSteer: EPA_MAX_STEER, width: marksOf(KIND_EPA) }
-/** The period cars of the traffic (VEHICLES-XXIII.md). */
+/** The period cars of the traffic (VEHICLE-KINDS.md#period-cars). */
 export const SAAB_900_WHEELS: WheelLayout = { contacts: corners(SAAB_900_TRACK_HALF, -SAAB_900_AXLE_Z, SAAB_900_AXLE_Z, SAAB_900_RIDE_HEIGHT), steered: 2, maxSteer: SAAB_900_MAX_STEER, width: marksOf(KIND_SAAB_900) }
 export const SAAB_9000_WHEELS: WheelLayout = { contacts: corners(SAAB_9000_TRACK_HALF, -SAAB_9000_AXLE_Z, SAAB_9000_AXLE_Z, SAAB_9000_RIDE_HEIGHT), steered: 2, maxSteer: SAAB_9000_MAX_STEER, width: marksOf(KIND_SAAB_9000) }
 export const VOLVO_240_WHEELS: WheelLayout = { contacts: corners(VOLVO_240_TRACK_HALF, -VOLVO_240_AXLE_Z, VOLVO_240_AXLE_Z, VOLVO_240_RIDE_HEIGHT), steered: 2, maxSteer: VOLVO_240_MAX_STEER, width: marksOf(KIND_VOLVO_240) }

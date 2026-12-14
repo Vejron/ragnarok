@@ -1,4 +1,4 @@
-//! The medics of an ambulance, out of it (EMERGENCY.md). Each is a player with no connection, as a
+//! The medics of an ambulance, out of it (TRAFFIC.md#emergency-services). Each is a player with no connection, as a
 //! civilian is, with empty hands and a mind that walks to a casualty, kneels by them a moment,
 //! carries them back to the ambulance and goes for the next, until there are none left or the
 //! ambulance is full. Then they get back in.

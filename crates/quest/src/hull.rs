@@ -1,4 +1,4 @@
-//! Where rounds have struck vehicles (the browser's `hullmarks.ts`, HULL-DAMAGE.md): the server says
+//! Where rounds have struck vehicles (the browser's `hullmarks.ts`, VEHICLES.md#scars-and-the-blow): the server says
 //! where in a vehicle's own frame a round met it and which way it went (`S_MARKS`), and the mark is
 //! put on the model's own surface there, on the part it struck (the hull, the turret or the gun, so
 //! that it turns with the turret), as a scar its shader draws (`vkengine::engine::Scar`): a hole
@@ -9,10 +9,11 @@
 //! as new loses its marks.
 
 use crate::turret::Lay;
-use shared::protocol::{HullMark, MARK_GLANCE, MARK_HEAVY, MARK_PIERCED, MARK_SCUFF, MARK_VITAL};
+use looks::hull::{SOOT, hit};
+use shared::protocol::{HullMark, MARK_VITAL};
 use shared::quat::rotate;
 use std::collections::HashMap;
-use vkengine::engine::{MeshData, SCAR_DENT, SCAR_GOUGE, SCAR_HOLE, SCAR_HOT, SCAR_SOOT, Scar, Scars};
+use vkengine::engine::{MeshData, SCAR_DENT, Scar, Scars};
 
 /// The parts a mark can be on: the hull (all that does not move), the turret and the gun.
 pub const HULL: usize = 0;
@@ -29,26 +30,6 @@ const DENT_BEFORE: f32 = 1.0;
 /// wipes out a shell's dent: the oldest of each is forgotten.
 const HEAVY_MARKS: usize = 18;
 const LIGHT_MARKS: usize = 6;
-
-/// What one kind of mark is drawn as, for a round of calibre 1 on a vehicle of size 1: its reach and
-/// its dent's depth, metres, and its `SCAR_*` style.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Look {
-    pub reach: f32,
-    pub depth: f32,
-    pub style: u32,
-}
-
-/// A hole through the plate.
-pub const HOLE: Look = Look { reach: 0.3, depth: 0.12, style: SCAR_DENT | SCAR_HOLE | SCAR_SOOT | SCAR_HOT };
-/// A scorched dent where the plate stopped a shell.
-pub const SCUFF: Look = Look { reach: 0.34, depth: 0.16, style: SCAR_DENT | SCAR_SOOT | SCAR_HOT };
-/// A gouge where a round glanced off.
-pub const GLANCE: Look = Look { reach: 0.22, depth: 0.02, style: SCAR_GOUGE | SCAR_SOOT | SCAR_HOT };
-/// A blast's soot beside it.
-pub const SOOT: Look = Look { reach: 0.9, depth: 0.0, style: SCAR_SOOT };
-/// A bullet's chip in the paint.
-pub const CHIP: Look = Look { reach: 0.05, depth: 0.004, style: SCAR_GOUGE | SCAR_DENT };
 
 /// A part's triangles, in the model's frame, metres: what a round's path is followed into.
 #[derive(Clone, Debug, Default)]
@@ -140,7 +121,7 @@ impl Marked {
     }
 }
 
-/// A blow that landed on a vehicle, for its rocking (`flinch.rs`): where, in its model's frame, the
+/// A blow that landed on a vehicle, for its rocking (`client_core::flinch`): where, in its model's frame, the
 /// way it went, unit, and how hard, 1 for a shell through it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blow {
@@ -206,11 +187,11 @@ impl HullMarks {
         }
         let way = toward.map(|k| k / length);
         let Met { distance, on, point, normal, .. } = first(surfaces, lay, at, way, radius)?;
-        if distance > radius * 0.9 {
+        if distance > radius * looks::hull::SOOT_WITHIN {
             return None;
         }
         let share = 1.0 - distance / radius;
-        let scale = radius / 7.0 * (0.6 + 0.6 * share) * size.sqrt();
+        let scale = looks::hull::soot(radius, share, size);
         let marked = self.vehicles.entry(id).or_default();
         let scar = Scar {
             at: point,
@@ -226,7 +207,7 @@ impl HullMarks {
         let order = marked.made[0] + marked.made[1];
         marked.keep(Mark { on, scar, vital: false, hole: false, light: false, order });
         // It rocks the vehicle half as hard as a shell through it, at the nearest.
-        Some(Blow { at: std::array::from_fn(|k| at[k] + way[k] * distance), way, strength: 0.5 * share, heard: None })
+        Some(Blow { at: std::array::from_fn(|k| at[k] + way[k] * distance), way, strength: looks::hull::SOOT_STRENGTH * share, heard: None })
     }
 
     /// A crash pressed vehicle `id` in where its side meets a ray along `way` (unit, inwards, the
@@ -300,25 +281,14 @@ fn moved(part: crate::turret::Moved, at: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|k| turned[k] + part.offset[k])
 }
 
-/// How big a vehicle of half extents `half` is, as against a tank: its marks scale by it.
-pub fn size(half: [f32; 3]) -> f32 {
-    ((half[0] * half[0] + half[1] * half[1] + half[2] * half[2]).sqrt() / 4.2).clamp(0.5, 3.0)
-}
+pub use looks::hull::size;
 
 /// What `mark` left, put on the part of `surfaces` its path met first: a scar in that part's frame,
 /// and its blow in the model's, or none where it met no part.
 fn locate(mark: &HullMark, size: f32, centre: f32, surfaces: &Surfaces, lay: Trained) -> Option<(Mark, Blow)> {
-    let style = mark.style & !(MARK_VITAL | MARK_HEAVY);
-    let big = style == MARK_PIERCED;
-    let heavy = big || mark.style & MARK_HEAVY != 0;
-    let hole = style != MARK_GLANCE && style != MARK_SCUFF;
-    let calibre = if hole { if big { 1.2 } else { 0.4 } } else if heavy { 1.0 } else { 0.8 };
-    let look = match style {
-        MARK_GLANCE if heavy => GLANCE,
-        MARK_SCUFF if heavy => SCUFF,
-        MARK_GLANCE | MARK_SCUFF => CHIP,
-        _ => HOLE,
-    };
+    let seen = hit(mark.style);
+    let (look, calibre, heavy) = (seen.look, seen.calibre, seen.heavy);
+    let hole = seen.met == looks::hull::Met::Hole;
     // In the model's frame: the server's is the entity's, whose place is `centre` over the model's origin.
     let at = [f32::from(mark.x) / 100.0, f32::from(mark.y) / 100.0 + centre, f32::from(mark.z) / 100.0];
     let way = [mark.dx, mark.dy, mark.dz].map(f32::from);
@@ -329,7 +299,7 @@ fn locate(mark: &HullMark, size: f32, centre: f32, surfaces: &Surfaces, lay: Tra
     let way = way.map(|k| k / length);
     let from: [f32; 3] = std::array::from_fn(|k| at[k] - way[k] * BEFORE);
     let Met { distance, on, point: at, way: along, .. } = first(surfaces, lay, from, way, BEFORE + PAST)?;
-    let blow = Blow { at: std::array::from_fn(|k| from[k] + way[k] * distance), way, strength: crate::flinch::strength(hole, big, heavy, style == MARK_SCUFF), heard: Some(if hole { Struck::Pierce { big } } else { Struck::Glance }) };
+    let blow = Blow { at: std::array::from_fn(|k| from[k] + way[k] * distance), way, strength: seen.strength, heard: Some(if hole { Struck::Pierce { big: seen.big } } else { Struck::Glance }) };
     let way = along;
     let scale = calibre * size;
     let scar = Scar {
@@ -398,7 +368,8 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 mod tests {
     use super::*;
     use crate::turret::Moved;
-    use shared::protocol::MARK_HOLE;
+    use looks::hull::{HOLE, SCUFF};
+    use shared::protocol::{MARK_GLANCE, MARK_HEAVY, MARK_HOLE, MARK_PIERCED, MARK_SCUFF};
     use vkengine::arena::Vertex;
 
     /// A box of half extents `half` about `middle`, as a part's surface.

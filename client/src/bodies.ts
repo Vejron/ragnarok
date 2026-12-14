@@ -9,10 +9,11 @@ import type { ChaseCam } from './render/chase'
 import type { Gore } from './render/gore'
 import { bleedingOf, limbName, lostOf } from './sim/limbs'
 import type { CharacterState, Vec3 } from './sim/motor'
-import type { Knockable, Ragdolls } from './sim/ragdoll'
+import type { People } from './render/people'
+import type { Character } from './render/character'
+import type { Ape } from './render/ape'
+import type { ClientSim } from './sim/wasm/sim'
 
-/** Added to a player's id for their ape's ragdoll, so it is never the same doll as their soldier's. */
-const APE_KEY = 0x40000000
 /** A limb that comes off this soon after the local player hurt its owner is called out as theirs, ms. */
 const LIMB_CREDIT_MS = 1500
 /** A bleeding stump drips this often, ms. */
@@ -102,11 +103,13 @@ export class Bodies {
   }
 
   /**
-   * Hands every soldier and ape drawn this frame that is knocked down to a ragdoll, and back when they
-   * are up (`Ragdolls`). The local player's own knockdown also jolts the camera, as hard as they were thrown.
+   * Tells the ragdolls (`People.ragdolls`, SOLDIER.md#knockdown) of every soldier and ape drawn this frame,
+   * knocked down, dying or neither, runs them on among the scenery of `sim` (none before the physics is
+   * up) and poses those they move. The local player's own knockdown also jolts the camera, as hard as
+   * they were thrown.
    */
-  knockdowns(ragdolls: Ragdolls, sampled: ReadonlyMap<number, Sampled>, me: LocalBody, eye: Vec3, dt: number) {
-    const soldiers: Knockable[] = []
+  knockdowns(people: People, sim: ClientSim | null, sampled: ReadonlyMap<number, Sampled>, me: LocalBody, eye: Vec3, dt: number) {
+    const drawn: Character[] = []
     for (const key of this.avatars.drawn) {
       const id = key === 0 ? me.id : key
       const body = id === null ? undefined : this.avatars.of(id)
@@ -117,37 +120,29 @@ export class Bodies {
         const down = local.down > 0 && !me.seated
         if (down && !this.wasDown) this.chase.kick(Math.min(0.6, Math.hypot(local.knock[0], local.knock[1]) / 30))
         this.wasDown = down
-        const [x, y, z] = me.at
-        soldiers.push({ key, body, down, dead: me.dead, position: [x!, y!, z!], velocity: [local.knock[0], local.vy, local.knock[1]], lost: local.lost })
+        body.fallen(down, me.dead, me.at, [local.knock[0], local.vy, local.knock[1]], local.lost)
+        drawn.push(body)
         continue
       }
       const entity = sampled.get(id)?.entity
       if (!entity?.place) continue
       const { x, y, z } = entity.place
-      soldiers.push({
-        key, body,
-        down: entity.flags?.stance === STANCE_DOWN,
-        dead: ((entity.flags?.flags ?? 0) & FLAG_DEAD) !== 0,
-        position: [x, y, z],
-        velocity: [entity.motion?.knock_x ?? 0, entity.motion?.vy ?? 0, entity.motion?.knock_z ?? 0],
-        lost: (entity.limbs?.lost ?? 0) & LIMB_ALL,
-      })
+      const dead = ((entity.flags?.flags ?? 0) & FLAG_DEAD) !== 0
+      body.fallen(entity.flags?.stance === STANCE_DOWN, dead, [x, y, z], [entity.motion?.knock_x ?? 0, entity.motion?.vy ?? 0, entity.motion?.knock_z ?? 0], (entity.limbs?.lost ?? 0) & LIMB_ALL)
+      drawn.push(body)
     }
     // An ape loses no limbs, and is seen only as others see it: nobody in the browser is one.
+    const apes: Ape[] = []
     for (const [id, ape] of this.apes?.drawnNow() ?? []) {
       const entity = sampled.get(id)?.entity
       if (!entity?.place || entity.seated) continue
       const { x, y, z } = entity.place
-      soldiers.push({
-        key: APE_KEY + id,
-        body: ape,
-        down: entity.flags?.stance === STANCE_DOWN,
-        dead: ((entity.flags?.flags ?? 0) & FLAG_DEAD) !== 0,
-        position: [x, y, z],
-        velocity: [entity.motion?.knock_x ?? 0, entity.motion?.vy ?? 0, entity.motion?.knock_z ?? 0],
-        lost: 0,
-      })
+      const dead = ((entity.flags?.flags ?? 0) & FLAG_DEAD) !== 0
+      ape.fallen(entity.flags?.stance === STANCE_DOWN, dead, [x, y, z], [entity.motion?.knock_x ?? 0, entity.motion?.vy ?? 0, entity.motion?.knock_z ?? 0])
+      apes.push(ape)
     }
-    ragdolls.update(soldiers, eye, dt)
+    if (people.ragdolls(sim, eye, dt) === 0) return
+    for (const body of drawn) body.driveRagdoll()
+    for (const ape of apes) ape.driveRagdoll()
   }
 }

@@ -2,31 +2,32 @@ import { audioBus, audioContext } from './audio'
 import { SampleBank } from './sfx'
 import { kindView } from '@/kinds'
 import type { KindSound } from '@/kinds/kind'
-import { crashSize, landingThud, mixOf, Revs, type SoundInput, type SoundMix } from '@/sim/engine'
 import type { Footing } from '@/sim/groundsound'
-import { PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_TORPEDO } from '@/net/codec'
+import type { Audible } from '@/sim/wasm/sim'
 import type { EngineOptions } from '@/sound/engine.worklet'
 import { workletReady } from '@/sound/worklet'
+import { RECIPES, type Recipe, type RecipeName } from '@/render/looks'
 
 /**
  * Vehicle sound: each engine made firing by firing on the audio thread (`sound/enginesynth.ts`), the
  * crunch of the ground under it (`sound/gritsynth.ts`), noise run through filters for tyres, tracks,
  * blades, scrapes and fire, and one-shots for crashes, landings, footsteps, explosions and gunfire
- * (recorded where `sfx.ts` has a sample). `sim/engine.ts` says how fast the engine turns and how loud
- * and how high each layer is; this file only turns that into nodes.
+ * (recorded where `sfx.ts` has a sample). Which vehicles, projectiles and sirens are heard, how fast
+ * each engine turns and how loud and how high each layer is are `client_core::audible`'s, run in the
+ * WASM (`Audible`), as the Quest runs it: the presenters report what they draw, and `hear` turns what it
+ * says into nodes and writes.
  */
 
 export type Vec3 = readonly [number, number, number]
 /**
- * The sounds of working a gun (GUN-HANDLING.md): a magazine out and in, a charging handle or bolt
+ * The sounds of working a gun (PEOPLE.md#gun-handling): a magazine out and in, a charging handle or bolt
  * pulled back and let go, a shell into a tube, a pump worked, a revolver's cylinder out and shut, and
  * the click of a trigger on an empty gun.
  */
 export type GunHandling = 'mag_out' | 'mag_in' | 'rack' | 'release' | 'shell' | 'pump' | 'cylinder_out' | 'cylinder_in' | 'dry'
 
-/** Engines further than this are not heard, metres, and no more than this many play at once. */
+/** Sounds further than this are not heard, metres, but for the loud ones (`audible::HEARING`). */
 const HEARING = 160
-const MAX_VOICES = 6
 /** One-shots still sounding at once, at most. */
 const MAX_SHOTS = 14
 /** Footsteps further off than this are not heard, metres, and they never take the last few slots. */
@@ -35,23 +36,16 @@ const STEP_SPARE = 5
 /** A splash this big or bigger is a heavy one (any vehicle going in, a section of bridge), and one under `SPLASH_SMALL` gives way like a step. */
 const SPLASH_BIG = 0.8
 const SPLASH_SMALL = 0.35
+/** A collision's sound by how hard it was (`crashSize`): a bump, a crunch, and a smash with glass in it. */
+const CRASHES = ['crash_bump', 'crash_crunch', 'crash_smash'] as const
 /** Rounds striking something further than this are not heard, metres. */
 const IMPACT_HEARING = 60
 /** A piece landing this big or bigger, metres, crashes; big landings within `COLLAPSE_CELL` metres and `COLLAPSE_EVERY` ms of each other are one. */
 const DEBRIS_BIG = 2
 const COLLAPSE_CELL = 12
 const COLLAPSE_EVERY = 600
-/** Projectiles in flight further than this are not heard, metres, and no more than this many at once. */
-const FLIGHT_HEARING = 200
-const MAX_FLIGHTS = 4
-/** A siren further than this is not heard, metres (as far as `makePanner` carries), and no more than this many at once. */
-const SIREN_HEARING = 250
-const MAX_SIRENS = 3
-/** The two tones of a hi-lo siren, Hz, a fourth apart, and how long each is held, seconds. */
-const SIREN_TONES = [435, 580] as const
-const SIREN_TONE_TIME = 0.55
-/** How loud a siren is at the vehicle, where an engine's level is 0.4 or so: it carries over one without drowning it. */
-const SIREN_LEVEL = 0.3
+/** A siren's tone as it starts, Hz: the hi-lo's low one. */
+const SIREN_LOW = 435
 const SPEED_OF_SOUND = 343
 /**
  * How far the loud one-shots carry, metres: rifles and machine guns, a small blast, and a cannon or a
@@ -86,9 +80,32 @@ const ECHO_SLAPS: readonly { at: number; level: number; hz: number }[] = [
 const ECHO_ROLL = 0.22
 /** Seconds a voice takes to fade out before its nodes stop. */
 const FADE = 0.25
-/** What is left of a plane's engine with the blip switch in, and how often it fires through it, s. */
+/** What is left of a plane's engine with the blip switch in (`audible::CUT_LEVEL`). */
 const CUT_LEVEL = 0.05
-const BLIP_EVERY = 0.2
+
+/** How many numbers a voice record holds, and a held one (`VOICE` and `HELD` in `crates/sim-wasm/src/audible.rs`). */
+export const VOICE = 26
+export const HELD = 8
+/** The most records of each one `hear` writes (`MOST_VOICES` and `MOST_HELD` there). */
+const MOST_VOICES = 12
+const MOST_HELD = 14
+const NO_RECORDS = new Float64Array(0)
+/** What a record's flags say (`client_core::audible::heard`). */
+export const HEARD = { START: 1, STOP: 2, OWN: 4, CUT: 8, CUT_CHANGED: 16, BLIP: 32, DROP: 64, BURNING: 128, CRACKLE: 256 } as const
+/** What is known of a vehicle reported (`client_core::audible::flag`). */
+export const HEARD_AS = { OWN: 1, POWERED: 2, WHEELED: 4, TOUCHING: 8, SUBMERGED: 16, CUT: 32 } as const
+/** How a held record's sound is heard, by its number. */
+const HELD_SOUNDS = ['motor', 'whistle', 'bomb'] as const
+
+/** Whether a drop through the air of `fall` m/s is worth a thud, and how loud, 0..1. */
+export function landingThud(fall: number): number {
+  return fall < 3 ? 0 : Math.min(1, Math.max(0, (fall - 3) / 12)) * 0.8 + 0.2
+}
+
+/** 0 bump, 1 crunch, 2 smash: how a crash at `speed` m/s sounds. */
+export function crashSize(speed: number): 0 | 1 | 2 {
+  return speed < 8 ? 0 : speed < 16 ? 1 : 2
+}
 
 const noises = new WeakMap<BaseAudioContext, AudioBuffer>()
 
@@ -111,6 +128,66 @@ function place(node: PannerNode, at: Vec3) {
     node.positionZ.value = at[2]
   } else {
     node.setPosition(at[0], at[1], at[2])
+  }
+}
+
+/**
+ * How far a continuous sound's target must move before it is written again, as a share of the target
+ * last written. Each write is a Web Audio call on the main thread; half a percent is under what is heard
+ * of a level or a pitch, and the eased param closes on what was written anyway.
+ */
+const RETARGET = 0.005
+
+/**
+ * An `AudioParam` eased towards a target (`setTargetAtTime`), written only once the target has moved
+ * more than `RETARGET` from the one last written, so a target that drifts slowly is still written each
+ * time it has gone that far from it. A target of nought after anything else is always written.
+ */
+export class Eased {
+  private last = NaN
+
+  constructor(readonly param: AudioParam) {}
+
+  /** Eases towards `value` from `t`, the context's seconds, with time constant `tau` seconds. */
+  to(value: number, t: number, tau: number) {
+    if (Math.abs(value - this.last) <= RETARGET * Math.abs(this.last)) return
+    this.param.setTargetAtTime(value, t, tau)
+    this.last = value
+  }
+
+  /** The param was set some other way (a crackle, a blip): the next target is written whatever it is. */
+  forget() {
+    this.last = NaN
+  }
+}
+
+/** A panner's place, written only where it changed: a vehicle standing still costs no Web Audio calls. */
+class Placed {
+  private x = NaN
+  private y = NaN
+  private z = NaN
+
+  constructor(readonly node: PannerNode) {}
+
+  /** Puts it at `at`, metres. */
+  at(at: Vec3) {
+    this.xyz(at[0], at[1], at[2])
+  }
+
+  /** Puts it at `(x, y, z)`, metres. */
+  xyz(x: number, y: number, z: number) {
+    if (x === this.x && y === this.y && z === this.z) return
+    const node = this.node
+    if (node.positionX) {
+      if (x !== this.x) node.positionX.value = x
+      if (y !== this.y) node.positionY.value = y
+      if (z !== this.z) node.positionZ.value = z
+    } else {
+      node.setPosition(x, y, z)
+    }
+    this.x = x
+    this.y = y
+    this.z = z
   }
 }
 
@@ -201,25 +278,31 @@ function makePanner(ctx: BaseAudioContext): PannerNode {
 /** One vehicle's continuous sound: engine, tyres, ground, damage and fire, all through one panner. */
 class Voice {
   readonly panner: PannerNode
+  private readonly placed: Placed
   private readonly sources: AudioScheduledSourceNode[] = []
   private readonly fade: GainNode
   /** The engine (`EngineSynth`) and the crunch under it (`GritSynth`), once the worklet has loaded. */
   private engineNode: AudioWorkletNode | null = null
   private gritNode: AudioWorkletNode | null = null
-  private readonly engine: GainNode
+  /** The engine's revs and load, eased, once its worklet is made. */
+  private revs: { rpm: Eased; load: Eased } | null = null
+  /** The crunch's params (`GritSynth`), eased, once its worklet is made. */
+  private grit: { rate: Eased; level: Eased; hz: Eased; ring: Eased; length: Eased } | null = null
+  /** The engine's level: the gain its worklet plays into, and that gain eased. */
+  private readonly engineLevel: GainNode
+  private readonly engine: Eased
   private readonly stutter: GainNode
-  private readonly beat: OscillatorNode
-  private readonly beatLevel: GainNode
-  private readonly chopFilter: BiquadFilterNode
-  private readonly squeal: { filter: BiquadFilterNode; gain: GainNode }
-  private readonly ground: { filter: BiquadFilterNode; gain: GainNode }
-  private readonly hiss: GainNode
-  private readonly grind: GainNode
+  private readonly beat: Eased
+  private readonly beatLevel: Eased
+  private readonly chopFilter: Eased
+  private readonly squeal: { filter: Eased; gain: Eased }
+  private readonly ground: { filter: Eased; gain: Eased }
+  private readonly hiss: Eased
+  private readonly grind: Eased
   private readonly fire: GainNode
+  /** The fire's level as it dies down, written once a crackle has set it some other way. */
+  private readonly fireOut: Eased
   private stopped = false
-  /** A plane's ignition is cut, and when it next blips. */
-  private cut = false
-  private nextBlip = 0
 
   constructor(
     private readonly ctx: BaseAudioContext,
@@ -233,14 +316,16 @@ class Voice {
     this.fade = ctx.createGain()
     this.fade.connect(master)
     this.panner = makePanner(ctx)
+    this.placed = new Placed(this.panner)
     this.panner.connect(this.fade)
 
     // Engine: the worklet's engine → level → dropout gain → panner.
     this.stutter = ctx.createGain()
     this.stutter.connect(this.panner)
-    this.engine = ctx.createGain()
-    this.engine.gain.value = 0
-    this.engine.connect(this.stutter)
+    this.engineLevel = ctx.createGain()
+    this.engineLevel.gain.value = 0
+    this.engineLevel.connect(this.stutter)
+    this.engine = new Eased(this.engineLevel.gain)
 
     // Noise: one looping source split into the layers that use it.
     const noise = ctx.createBufferSource()
@@ -256,36 +341,41 @@ class Voice {
       gain.gain.value = 0
       noise.connect(filter)
       filter.connect(gain).connect(to)
-      return { filter, gain }
+      return { filter: new Eased(filter.frequency), gain: new Eased(gain.gain), node: gain }
     }
     this.squeal = filtered('bandpass', 1200, 9, this.panner)
     this.ground = filtered('lowpass', 600, 0.7, this.panner)
     this.hiss = filtered('highpass', 3200, 0.7, this.panner).gain
-    this.fire = filtered('highpass', 1800, 0.7, this.panner).gain
+    this.fire = filtered('highpass', 1800, 0.7, this.panner).node
+    this.fireOut = new Eased(this.fire.gain)
     // Blades and tracks: noise chopped by a low-frequency oscillator.
     const chopped = ctx.createGain()
     chopped.gain.value = 0
-    this.chopFilter = ctx.createBiquadFilter()
-    this.chopFilter.type = sound.chop.type
-    this.chopFilter.frequency.value = sound.chop.hz
-    noise.connect(this.chopFilter).connect(chopped).connect(this.panner)
-    this.beat = ctx.createOscillator()
-    this.beat.frequency.value = 10
-    this.beatLevel = ctx.createGain()
-    this.beatLevel.gain.value = 0
-    this.beat.connect(this.beatLevel).connect(chopped.gain)
-    this.sources.push(this.beat)
+    const chopFilter = ctx.createBiquadFilter()
+    chopFilter.type = sound.chop.type
+    chopFilter.frequency.value = sound.chop.hz
+    this.chopFilter = new Eased(chopFilter.frequency)
+    noise.connect(chopFilter).connect(chopped).connect(this.panner)
+    const beat = ctx.createOscillator()
+    beat.frequency.value = 10
+    this.beat = new Eased(beat.frequency)
+    const beatLevel = ctx.createGain()
+    beatLevel.gain.value = 0
+    this.beatLevel = new Eased(beatLevel.gain)
+    beat.connect(beatLevel).connect(chopped.gain)
+    this.sources.push(beat)
     // The grind of a scrape or a bad wheel: a rough low tone with some noise on it.
     const grind = ctx.createOscillator()
     grind.type = 'sawtooth'
     grind.frequency.value = 62
-    this.grind = ctx.createGain()
-    this.grind.gain.value = 0
+    const grindLevel = ctx.createGain()
+    grindLevel.gain.value = 0
+    this.grind = new Eased(grindLevel.gain)
     const grindTone = ctx.createBiquadFilter()
     grindTone.type = 'bandpass'
     grindTone.frequency.value = 900
     grindTone.Q.value = 2
-    grind.connect(grindTone).connect(this.grind).connect(this.panner)
+    grind.connect(grindTone).connect(grindLevel).connect(this.panner)
     this.sources.push(grind)
     noise.connect(grindTone)
 
@@ -300,71 +390,74 @@ class Voice {
     if (engine.name !== 'none') {
       const options: EngineOptions = { spec: engine.synth, redline: engine.redline, seed: this.seed }
       this.engineNode = new AudioWorkletNode(this.ctx, 'engine', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: options })
-      this.engineNode.connect(this.engine)
+      this.engineNode.connect(this.engineLevel)
+      const param = (name: string) => new Eased(this.engineNode!.parameters.get(name)!)
+      this.revs = { rpm: param('rpm'), load: param('load') }
     }
     this.gritNode = new AudioWorkletNode(this.ctx, 'grit', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { seed: this.seed + 1 } })
     this.gritNode.connect(this.panner)
+    const param = (name: string) => new Eased(this.gritNode!.parameters.get(name)!)
+    this.grit = { rate: param('rate'), level: param('level'), hz: param('hz'), ring: param('ring'), length: param('length') }
   }
 
-  /** Moves the sound to `at` (the listener's own place for a vehicle the listener is in). */
-  moveTo(at: Vec3) {
-    place(this.panner, at)
-  }
-
-  apply(mix: SoundMix, doppler: number, scraping: boolean, dt: number) {
+  /**
+   * Sounds as the voice record at `o` in `r` says (`client_core::audible`'s `Voice`): eases each layer
+   * towards it, and plays the blip switch's cut and blips, a hurt engine's dropouts and a fire's
+   * crackles it drew as envelopes of their own.
+   */
+  apply(r: Float64Array, o: number) {
     if (this.stopped) return
     this.worklets()
+    this.placed.xyz(r[o + 3]!, r[o + 4]!, r[o + 5]!)
     const t = this.ctx.currentTime
-    if (this.engineNode) {
-      this.engineNode.parameters.get('rpm')!.setTargetAtTime(mix.rpm * doppler, t, 0.03)
-      this.engineNode.parameters.get('load')!.setTargetAtTime(mix.load, t, 0.04)
+    const flags = r[o + 2]!
+    if (this.revs) {
+      this.revs.rpm.to(r[o + 6]!, t, 0.03)
+      this.revs.load.to(r[o + 7]!, t, 0.04)
     }
-    if (this.gritNode) {
-      const { grit } = mix
-      const param = (name: string) => this.gritNode!.parameters.get(name)!
-      param('rate').setTargetAtTime(grit.rate, t, 0.08)
-      param('level').setTargetAtTime(grit.level, t, 0.08)
-      param('hz').setTargetAtTime(grit.hz, t, 0.08)
-      param('ring').setTargetAtTime(grit.ring, t, 0.08)
-      param('length').setTargetAtTime(grit.length, t, 0.08)
+    if (this.grit) {
+      this.grit.rate.to(r[o + 17]!, t, 0.08)
+      this.grit.level.to(r[o + 18]!, t, 0.08)
+      this.grit.hz.to(r[o + 19]!, t, 0.08)
+      this.grit.ring.to(r[o + 20]!, t, 0.08)
+      this.grit.length.to(r[o + 21]!, t, 0.08)
     }
-    this.engine.gain.setTargetAtTime(mix.engine, t, 0.08)
-    this.beat.frequency.setTargetAtTime(Math.max(1, mix.chop * doppler), t, 0.1)
-    this.beatLevel.gain.setTargetAtTime(mix.chopLevel * 0.5, t, 0.1)
-    this.chopFilter.frequency.setTargetAtTime(this.sound.chop.hz * mix.chopTone, t, 0.2)
-    this.squeal.gain.gain.setTargetAtTime(mix.squeal * 0.35, t, 0.04)
-    this.squeal.filter.frequency.setTargetAtTime(mix.squealHz, t, 0.05)
+    this.engine.to(r[o + 8]!, t, 0.08)
+    this.beat.to(r[o + 10]!, t, 0.1)
+    this.beatLevel.to(r[o + 11]! * 0.5, t, 0.1)
+    this.chopFilter.to(this.sound.chop.hz * r[o + 12]!, t, 0.2)
+    this.squeal.gain.to(r[o + 13]! * 0.35, t, 0.04)
+    this.squeal.filter.to(r[o + 14]!, t, 0.05)
     // Across the edge of one ground and the next, the roll crossfades rather than jumps.
-    this.ground.gain.gain.setTargetAtTime(mix.ground * 0.25, t, 0.1)
-    this.ground.filter.frequency.setTargetAtTime(mix.groundHz, t, 0.1)
-    this.hiss.gain.setTargetAtTime(mix.hiss, t, 0.2)
-    this.grind.gain.setTargetAtTime(Math.max(mix.rattle * 0.25, scraping ? 0.35 : 0), t, 0.03)
-    if (mix.cut !== this.cut) {
+    this.ground.gain.to(r[o + 15]! * 0.25, t, 0.1)
+    this.ground.filter.to(r[o + 16]!, t, 0.1)
+    this.hiss.to(r[o + 22]!, t, 0.2)
+    this.grind.to(r[o + 23]!, t, 0.03)
+    if (flags & HEARD.CUT_CHANGED) {
       // The blip switch: the engine cuts out at once and catches again as quickly.
-      this.cut = mix.cut
+      const cut = (flags & HEARD.CUT) !== 0
       this.stutter.gain.cancelScheduledValues(t)
-      this.stutter.gain.setTargetAtTime(mix.cut ? CUT_LEVEL : 1, t, mix.cut ? 0.01 : 0.03)
-      this.nextBlip = t + BLIP_EVERY
-    } else if (mix.cut && t >= this.nextBlip) {
+      this.stutter.gain.setTargetAtTime(cut ? CUT_LEVEL : 1, t, cut ? 0.01 : 0.03)
+    } else if (flags & HEARD.BLIP) {
       // Held in, it still fires a cylinder or two now and then: the rotary's "brrp".
       this.stutter.gain.cancelScheduledValues(t)
       this.stutter.gain.setValueAtTime(0.75, t)
       this.stutter.gain.setTargetAtTime(CUT_LEVEL, t + 0.05, 0.012)
-      this.nextBlip = t + BLIP_EVERY + Math.random() * 0.12
-    } else if (!mix.cut && mix.stutter > 0 && Math.random() < mix.stutter * dt) {
+    } else if (flags & HEARD.DROP) {
       this.stutter.gain.cancelScheduledValues(t)
       this.stutter.gain.setValueAtTime(0.1, t)
       this.stutter.gain.linearRampToValueAtTime(1, t + 0.15)
     }
-    if (mix.fire) {
+    if (flags & HEARD.BURNING) {
       // A rumble with crackles on it.
-      if (Math.random() < dt * 26) {
+      if (flags & HEARD.CRACKLE) {
         this.fire.gain.cancelScheduledValues(t)
-        this.fire.gain.setValueAtTime(0.1 + Math.random() * 0.25, t)
+        this.fire.gain.setValueAtTime(r[o + 25]!, t)
         this.fire.gain.setTargetAtTime(0.03, t, 0.025)
+        this.fireOut.forget()
       }
     } else {
-      this.fire.gain.setTargetAtTime(0, t, 0.1)
+      this.fireOut.to(0, t, 0.1)
     }
   }
 
@@ -381,77 +474,42 @@ class Voice {
   }
 }
 
-/** How a projectile is heard in flight: a rocket's motor roars, a shell whistles past, a dropped bomb's whistle falls with it. */
-type FlightSound = 'motor' | 'whistle' | 'bomb'
-
-/** How a `PROJECTILE_*` is heard in flight, or null for one that is silent (a grenade, a golf ball). */
-function flightOf(kind: number): FlightSound | null {
-  switch (kind) {
-    case PROJECTILE_ROCKET:
-    case PROJECTILE_TORPEDO: return 'motor'
-    case PROJECTILE_BOMB: return 'bomb'
-    case PROJECTILE_SHELL:
-    case PROJECTILE_CANNON:
-    case PROJECTILE_CANNON_AP:
-    case PROJECTILE_HE:
-    case PROJECTILE_ROTARY:
-    case PROJECTILE_MORTAR:
-    case PROJECTILE_AMV_BOMB:
-    case PROJECTILE_BALL:
-      return 'whistle'
-    default:
-      return null
-  }
-}
-
 /** One projectile's sound in flight: noise through a band-pass, louder and higher as it closes on the listener. */
 class FlightVoice {
   private readonly source: AudioBufferSourceNode
-  private readonly filter: BiquadFilterNode
+  private readonly filter: Eased
   private readonly gain: GainNode
-  private readonly panner: PannerNode
+  private readonly level: Eased
+  private readonly placed: Placed
   private stopped = false
 
   constructor(
     ctx: BaseAudioContext,
     master: AudioNode,
-    private readonly sound: FlightSound,
+    sound: (typeof HELD_SOUNDS)[number],
   ) {
     this.source = ctx.createBufferSource()
     this.source.buffer = noiseBuffer(ctx)
     this.source.loop = true
-    this.filter = ctx.createBiquadFilter()
-    this.filter.type = 'bandpass'
-    this.filter.Q.value = sound === 'motor' ? 0.8 : 6
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.Q.value = sound === 'motor' ? 0.8 : 6
+    this.filter = new Eased(filter.frequency)
     this.gain = ctx.createGain()
     this.gain.gain.value = 0
-    this.panner = makePanner(ctx)
-    this.source.connect(this.filter).connect(this.gain).connect(this.panner).connect(master)
+    this.level = new Eased(this.gain.gain)
+    const panner = makePanner(ctx)
+    this.placed = new Placed(panner)
+    this.source.connect(filter).connect(this.gain).connect(panner).connect(master)
     this.source.start(ctx.currentTime, Math.random())
   }
 
-  /** Moves it to `at`, `distance` m off and `closing` m/s towards the listener, `above` metres over them. */
-  apply(t: number, at: Vec3, distance: number, closing: number, above: number) {
+  /** Sounds at `(x, y, z)`, metres, at `hz` and `level`, as its held record says. */
+  apply(t: number, x: number, y: number, z: number, hz: number, level: number) {
     if (this.stopped) return
-    place(this.panner, at)
-    const doppler = Math.min(1.6, Math.max(0.6, SPEED_OF_SOUND / (SPEED_OF_SOUND - Math.min(closing, 300))))
-    const near = Math.max(0, 1 - distance / FLIGHT_HEARING)
-    let hz: number
-    let level: number
-    if (this.sound === 'motor') {
-      hz = 1400 * doppler
-      level = 0.45 * near * (0.85 + 0.15 * Math.random())
-    } else if (this.sound === 'bomb') {
-      // The whistle falls as the bomb comes down.
-      hz = (500 + Math.min(Math.max(above, 0), 120) * 14) * doppler
-      level = 0.3 * near
-    } else {
-      // Heard mostly as it comes, little once past.
-      hz = 1100 * doppler
-      level = 0.28 * near * near * (closing > 0 ? 1 : 0.4)
-    }
-    this.filter.frequency.setTargetAtTime(hz, t, 0.03)
-    this.gain.gain.setTargetAtTime(level, t, 0.05)
+    this.placed.xyz(x, y, z)
+    this.filter.to(hz, t, 0.03)
+    this.level.to(level, t, 0.05)
   }
 
   stop(t: number) {
@@ -468,31 +526,35 @@ class FlightVoice {
  */
 class SirenVoice {
   private readonly source: OscillatorNode
+  private readonly tone: Eased
   private readonly gain: GainNode
-  private readonly panner: PannerNode
+  private readonly level: Eased
+  private readonly placed: Placed
   private stopped = false
 
   constructor(ctx: BaseAudioContext, master: AudioNode) {
     this.source = ctx.createOscillator()
     this.source.type = 'square'
-    this.source.frequency.value = SIREN_TONES[0]
+    this.source.frequency.value = SIREN_LOW
+    this.tone = new Eased(this.source.frequency)
     const filter = ctx.createBiquadFilter()
     filter.type = 'lowpass'
     filter.frequency.value = 1800
     this.gain = ctx.createGain()
     this.gain.gain.value = 0
-    this.panner = makePanner(ctx)
-    this.source.connect(filter).connect(this.gain).connect(this.panner).connect(master)
+    this.level = new Eased(this.gain.gain)
+    const panner = makePanner(ctx)
+    this.placed = new Placed(panner)
+    this.source.connect(filter).connect(this.gain).connect(panner).connect(master)
     this.source.start(ctx.currentTime)
   }
 
-  /** Moves it to `at`, closing on the listener at `closing` m/s, and sounds the tone that is due at `t`, the context's seconds. */
-  apply(t: number, at: Vec3, closing: number) {
+  /** Sounds at `(x, y, z)`, metres, at `hz` and `level`, as its held record says. */
+  apply(t: number, x: number, y: number, z: number, hz: number, level: number) {
     if (this.stopped) return
-    place(this.panner, at)
-    const doppler = Math.min(1.25, Math.max(0.8, SPEED_OF_SOUND / (SPEED_OF_SOUND - Math.min(closing, 250))))
-    this.source.frequency.setTargetAtTime(sirenTone(t) * doppler, t, 0.01)
-    this.gain.gain.setTargetAtTime(SIREN_LEVEL, t, 0.05)
+    this.placed.xyz(x, y, z)
+    this.tone.to(hz, t, 0.01)
+    this.level.to(level, t, 0.05)
   }
 
   stop(t: number) {
@@ -501,21 +563,6 @@ class SirenVoice {
     this.gain.gain.setTargetAtTime(0, t, 0.04)
     this.source.stop(t + 0.3)
   }
-}
-
-/** The tone a hi-lo siren sounds at `t` seconds, Hz: the low one first, each held `SIREN_TONE_TIME`. */
-export function sirenTone(t: number): number {
-  return SIREN_TONES[Math.floor(t / SIREN_TONE_TIME) % 2]!
-}
-
-interface Candidate {
-  id: number
-  kind: number
-  distance: number
-  own: boolean
-  input: SoundInput
-  position: Vec3
-  doppler: number
 }
 
 /**
@@ -532,22 +579,24 @@ export class VehicleSounds {
   /** The hiss of skis on snow, once somebody here has skied. */
   private skiHiss: { filter: BiquadFilterNode; gain: GainNode } | null = null
   private bank: SampleBank | null = null
+  /** Each vehicle's voice, each projectile's in flight and each siren, as `hear` was told to make them. */
   private readonly voices = new Map<number, Voice>()
-  /** The revs of each engine in earshot. */
-  private readonly revs = new Map<number, Revs>()
-  /** Projectiles in flight reported this frame, and the voices of the nearest few. */
-  private readonly flying: { id: number; sound: FlightSound; distance: number; at: Vec3; velocity: Vec3 }[] = []
   private readonly flights = new Map<number, FlightVoice>()
-  /** Vehicles whose sirens were reported on this frame, and the voices of the nearest few. */
-  private readonly wailing: { id: number; distance: number; at: Vec3; velocity: Vec3 }[] = []
   private readonly sirens = new Map<number, SirenVoice>()
+  /** What decides what is heard: the WASM's `Audible`, with the module's memory its records are read from, once attached. */
+  private wasm: { audible: Audible; memory: WebAssembly.Memory; voices: Float64Array; held: Float64Array } | null = null
+  /** How many records the last `hear` wrote, for tests to read them by (`records`). */
+  private heard = { voices: 0, held: 0 }
   /** Until when a big landing near each spot (`COLLAPSE_CELL`) is merged into the last one, ms. */
   private readonly collapses = new Map<string, number>()
-  private readonly candidates: Candidate[] = []
-  private readonly scrapes = new Map<number, number>()
   private readonly shots: number[] = []
   private listener: Vec3 = [0, 0, 0]
+  /** How the listener moves, m/s, for the Doppler shift: their seat's vehicle's velocity, or none on foot. */
   private listenerVelocity: Vec3 = [0, 0, 0]
+  /** The listener last written to, and where it was put and which way it was turned, so a still camera writes nothing. */
+  private ears: AudioListener | null = null
+  private readonly heardAt: [number, number, number] = [NaN, NaN, NaN]
+  private readonly heardFacing: [number, number, number] = [NaN, NaN, NaN]
 
   /** `context` replaces the shared one, for tests. */
   constructor(private readonly provided?: BaseAudioContext) {}
@@ -589,34 +638,51 @@ export class VehicleSounds {
     return ctx
   }
 
-  /** Where the camera is and which way it looks, and how fast the listener moves (for Doppler). */
+  /**
+   * Where the camera is, which way it looks and how the listener moves, m/s, for the Doppler shift: what
+   * carries them (their seat's vehicle), never how the camera swings round them, or every sound would
+   * rise and fall as the view turns.
+   */
   setListener(position: Vec3, forward: Vec3, velocity: Vec3 = [0, 0, 0]) {
     // An AudioParam throws on a value that is not finite, which would stop the frame: a camera that lost
     // its place for a frame keeps the ears where they were.
-    if (![...position, ...forward].every(Number.isFinite)) return
+    for (let i = 0; i < 3; i++) if (!Number.isFinite(position[i]!) || !Number.isFinite(forward[i]!)) return
     this.listener = position
-    this.listenerVelocity = velocity
+    this.listenerVelocity = velocity.every(Number.isFinite) ? velocity : [0, 0, 0]
     // The listener is shared with voice chat, so it must move even before any vehicle has sounded.
     const l = (this.ctx ?? this.provided ?? audioContext())?.listener
     if (!l) return
-    if (l.positionX) {
-      l.positionX.value = position[0]
-      l.positionY.value = position[1]
-      l.positionZ.value = position[2]
-      l.forwardX.value = forward[0]
-      l.forwardY.value = forward[1]
-      l.forwardZ.value = forward[2]
-      l.upX.value = 0
-      l.upY.value = 1
-      l.upZ.value = 0
-    } else {
-      l.setPosition(position[0], position[1], position[2])
-      l.setOrientation(forward[0], forward[1], forward[2], 0, 1, 0)
+    const at = this.heardAt
+    const facing = this.heardFacing
+    if (l !== this.ears) {
+      // A listener not written to yet: everything is written, the up vector once and for all.
+      this.ears = l
+      at.fill(NaN)
+      facing.fill(NaN)
+      if (l.upX) {
+        l.upX.value = 0
+        l.upY.value = 1
+        l.upZ.value = 0
+      }
     }
-  }
-
-  begin() {
-    this.candidates.length = 0
+    if (l.positionX) {
+      // Only what changed is written: each is a Web Audio call.
+      if (position[0] !== at[0]) l.positionX.value = position[0]
+      if (position[1] !== at[1]) l.positionY.value = position[1]
+      if (position[2] !== at[2]) l.positionZ.value = position[2]
+      if (forward[0] !== facing[0]) l.forwardX.value = forward[0]
+      if (forward[1] !== facing[1]) l.forwardY.value = forward[1]
+      if (forward[2] !== facing[2]) l.forwardZ.value = forward[2]
+    } else {
+      if (position[0] !== at[0] || position[1] !== at[1] || position[2] !== at[2]) l.setPosition(position[0], position[1], position[2])
+      if (forward[0] !== facing[0] || forward[1] !== facing[1] || forward[2] !== facing[2]) l.setOrientation(forward[0], forward[1], forward[2], 0, 1, 0)
+    }
+    at[0] = position[0]
+    at[1] = position[1]
+    at[2] = position[2]
+    facing[0] = forward[0]
+    facing[1] = forward[1]
+    facing[2] = forward[2]
   }
 
   /** Metres from the listener. */
@@ -624,65 +690,116 @@ export class VehicleSounds {
     return Math.hypot(at[0] - this.listener[0], at[1] - this.listener[1], at[2] - this.listener[2])
   }
 
-  /**
-   * Reports vehicle `id` for this frame. `own` is the one the listener sits in: heard without
-   * distance or Doppler. Vehicles that are neither running nor wrecked, nor scraping, make no sound.
-   */
-  engine(id: number, input: SoundInput, position: Vec3, velocity: Vec3, own: boolean, now = performance.now()) {
-    const scraping = (this.scrapes.get(id) ?? 0) > now
-    if (!input.powered && input.hp > 0 && !scraping) return
-    const distance = own ? 0 : this.distanceTo(position)
-    if (distance > HEARING) return
-    let doppler = 1
-    if (!own && distance > 1) {
-      const away = [(this.listener[0] - position[0]) / distance, (this.listener[1] - position[1]) / distance, (this.listener[2] - position[2]) / distance] as const
-      const closing =
-        (velocity[0] - this.listenerVelocity[0]) * away[0] + (velocity[1] - this.listenerVelocity[1]) * away[1] + (velocity[2] - this.listenerVelocity[2]) * away[2]
-      doppler = Math.min(1.25, Math.max(0.8, SPEED_OF_SOUND / (SPEED_OF_SOUND - Math.min(closing, 250))))
-    }
-    this.candidates.push({ id, kind: input.kind, distance, own, input, position, doppler })
+  /** Hears with `audible`, its records read from the module's `memory`. Until then nothing is heard of the vehicles or of what flies. */
+  attach(audible: Audible, memory: WebAssembly.Memory) {
+    this.wasm?.audible.free()
+    this.wasm = { audible, memory, voices: new Float64Array(memory.buffer, audible.outPtr(), VOICE * MOST_VOICES), held: new Float64Array(memory.buffer, audible.heldPtr(), HELD * MOST_HELD) }
   }
 
-  /** Starts, updates and stops voices for what was reported since `begin`. */
-  end(dt: number, now = performance.now()) {
-    if (this.candidates.length === 0 && this.voices.size === 0) return
+  /** What decides what is heard: null until it is attached. */
+  private hearing(): Audible | null {
+    return this.wasm?.audible ?? null
+  }
+
+  /**
+   * Reports vehicle `id` of `kind` for this frame, as its tracker measured it (`VehicleFx`): drawn at
+   * `(x, y, z)`, going `(vx, vy, vz)` m/s smoothed, `speed` along its nose, `accel`, `climb`, `yawRate`;
+   * its driver's `throttle`, its tyres' `slip`, `hp` of `maxHp`, its wheels' wear packed a byte each
+   * (front left lowest, 0 all whole), what is known of it (`HEARD_AS`), its nozzles (`jets`), a
+   * helicopter's `rotor` (NaN for none), what it rolls on (`GROUND_INDEX`) and its hull's `clearance`
+   * over the ground, metres.
+   */
+  vehicle(id: number, kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, speed: number, accel: number, climb: number, yawRate: number, throttle: number, slip: number, hp: number, maxHp: number, wheels: number, flags: number, jets: number, rotor: number, ground: number, clearance: number) {
+    this.hearing()?.vehicle(id, kind, x, y, z, vx, vy, vz, speed, accel, climb, yawRate, throttle, slip, hp, maxHp, wheels, flags, jets, rotor, ground, clearance)
+  }
+
+  /** Projectile `id` of `kind` (`PROJECTILE_*`) is at `(x, y, z)` going `(vx, vy, vz)` m/s this frame. */
+  projectile(id: number, kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number) {
+    this.hearing()?.projectile(id, kind, x, y, z, vx, vy, vz)
+  }
+
+  /** Vehicle `id`, reported this frame, has its siren on. */
+  siren(id: number) {
+    this.hearing()?.siren(id)
+  }
+
+  /** Vehicle `id` is scraping something: a grind plays for the next fraction of a second. */
+  scrape(id: number) {
+    this.hearing()?.scrape(id)
+  }
+
+  /** The records the last `hear` wrote, and how many of each. */
+  records(): { voices: Float64Array; held: Float64Array; voiceCount: number; heldCount: number } {
+    const { voices: voiceCount, held: heldCount } = this.heard
+    const wasm = this.wasm
+    if (!wasm) return { voices: NO_RECORDS, held: NO_RECORDS, voiceCount: 0, heldCount: 0 }
+    // Made again once the module's memory has grown, which leaves the old views empty.
+    if (wasm.voices.buffer !== wasm.memory.buffer) {
+      wasm.voices = new Float64Array(wasm.memory.buffer, wasm.audible.outPtr(), VOICE * MOST_VOICES)
+      wasm.held = new Float64Array(wasm.memory.buffer, wasm.audible.heldPtr(), HELD * MOST_HELD)
+    }
+    return { voices: wasm.voices, held: wasm.held, voiceCount, heldCount }
+  }
+
+  /**
+   * Hears what was reported since the last `hear`, `dt` seconds on: starts, tunes and stops each
+   * vehicle's voice, each projectile's in flight and each siren as `client_core::audible` says.
+   */
+  hear(dt: number) {
+    const hearing = this.hearing()
+    if (!hearing) return
+    const l = this.listener
+    const v = this.listenerVelocity
+    const voiceCount = hearing.hear(l[0], l[1], l[2], v[0], v[1], v[2], dt)
+    const heldCount = hearing.held()
+    this.heard.voices = voiceCount
+    this.heard.held = heldCount
+    if (voiceCount === 0 && heldCount === 0) return
     const ctx = this.ready()
     const master = this.master
     const dry = this.dry
     if (!ctx || !master || !dry) return
-    this.candidates.sort((a, b) => Number(b.own) - Number(a.own) || a.distance - b.distance)
-    // Every engine in earshot keeps its revs turning over, so one coming into the nearest few is heard where it is.
-    const heard = new Set<number>()
-    for (const candidate of this.candidates) heard.add(candidate.id)
-    for (const id of this.revs.keys()) if (!heard.has(id)) this.revs.delete(id)
-    const chosen = new Set<number>()
-    this.candidates.forEach((candidate, index) => {
-      const { engine } = kindView(candidate.kind).sound
-      let revs = this.revs.get(candidate.id)
-      if (!revs) {
-        revs = new Revs()
-        this.revs.set(candidate.id, revs)
+    const { voices: r, held: h } = this.records()
+    for (let i = 0; i < voiceCount; i++) {
+      const o = i * VOICE
+      const id = r[o]!
+      const flags = r[o + 2]!
+      let voice = this.voices.get(id)
+      if (flags & HEARD.STOP) {
+        voice?.stop()
+        this.voices.delete(id)
+        continue
       }
-      const state = engine.name === 'none' ? { rpm: 0, load: 0, gear: 0 } : revs.step(engine, candidate.input, dt)
-      if (index >= MAX_VOICES) return
-      chosen.add(candidate.id)
-      let voice = this.voices.get(candidate.id)
       // The listener's own vehicle is heard in their seat, past the cabin's muffle; one they get into or out of is made again.
-      if (voice && voice.own !== candidate.own) {
+      if (voice && flags & HEARD.START) {
         voice.stop()
         voice = undefined
       }
       if (!voice) {
-        voice = new Voice(ctx, kindView(candidate.kind).sound, candidate.own ? dry : master, candidate.id, candidate.own)
-        this.voices.set(candidate.id, voice)
+        const own = (flags & HEARD.OWN) !== 0
+        voice = new Voice(ctx, kindView(r[o + 1]!).sound, own ? dry : master, id, own)
+        this.voices.set(id, voice)
       }
-      voice.moveTo(candidate.own ? this.listener : candidate.position)
-      voice.apply(mixOf(candidate.input, engine, state), candidate.doppler, (this.scrapes.get(candidate.id) ?? 0) > now, dt)
-    })
-    for (const [id, voice] of this.voices) {
-      if (chosen.has(id)) continue
-      voice.stop()
-      this.voices.delete(id)
+      voice.apply(r, o)
+    }
+    const t = ctx.currentTime
+    for (let i = 0; i < heldCount; i++) {
+      const o = i * HELD
+      const id = h[o]!
+      const sound = h[o + 1]!
+      const flags = h[o + 2]!
+      const voices: Map<number, FlightVoice | SirenVoice> = sound === 3 ? this.sirens : this.flights
+      let voice = voices.get(id)
+      if (flags & HEARD.STOP) {
+        voice?.stop(t)
+        voices.delete(id)
+        continue
+      }
+      if (!voice) {
+        voice = sound === 3 ? new SirenVoice(ctx, master) : new FlightVoice(ctx, master, HELD_SOUNDS[sound]!)
+        voices.set(id, voice)
+      }
+      voice.apply(t, h[o + 3]!, h[o + 4]!, h[o + 5]!, h[o + 6]!, h[o + 7]!)
     }
   }
 
@@ -690,13 +807,7 @@ export class VehicleSounds {
   drop(id: number) {
     this.voices.get(id)?.stop()
     this.voices.delete(id)
-    this.revs.delete(id)
-    this.scrapes.delete(id)
-  }
-
-  /** Vehicle `id` is scraping something: a grind plays for the next fraction of a second. */
-  scrape(id: number, now = performance.now()) {
-    this.scrapes.set(id, now + 220)
+    this.hearing()?.forget(id)
   }
 
   // One-shots.
@@ -771,6 +882,31 @@ export class VehicleSounds {
     osc.stop(t + delay + length + 0.05)
   }
 
+  /** A number drawn evenly between the two ends of `range`, or its one number where both are the same. */
+  private static draw([least, most]: readonly [number, number]) {
+    return most > least ? least + Math.random() * (most - least) : least
+  }
+
+  /** The layers of `recipe` (`looks::sounds`) into `out` from `t`, each at `level` of its loudest, what it draws at chance drawn afresh. */
+  private static recipe(ctx: BaseAudioContext, out: AudioNode, t: number, recipe: Recipe, level = 1) {
+    for (const layer of recipe.layers) {
+      for (let n = 0; n < layer.count; n++) {
+        const from = VehicleSounds.draw(layer.from)
+        const length = VehicleSounds.draw(layer.length)
+        const gain = VehicleSounds.draw(layer.level) * level
+        const delay = VehicleSounds.draw(layer.delay) + n * layer.every
+        if (layer.burst) VehicleSounds.burst(ctx, out, t, layer.burst, from, layer.to, length, gain, delay)
+        else VehicleSounds.ping(ctx, out, t, layer.ping!, from, layer.to, length, gain, delay)
+      }
+    }
+  }
+
+  /** Plays the sound made without a recording called `name` at `at` (null: in the listener's head), at `level` of its loudest, as `emit` places it. */
+  private sound(name: RecipeName, at: Vec3 | null, level = 1, spare = 0, reach = HEARING) {
+    const recipe = RECIPES[name]
+    this.emit(at, recipe.seconds, (ctx, out, t) => VehicleSounds.recipe(ctx, out, t, recipe, level), spare, reach)
+  }
+
   /**
    * Plays a recording of `name` at `at` (null: in the listener's head), if one has loaded, as `emit` places
    * it. Returns false when there is none, so the caller can play its synthesised sound instead.
@@ -798,19 +934,7 @@ export class VehicleSounds {
    * its rack with a clunk (`bomb`), or a grenade's pin and the swish of the throw (`grenade`).
    */
   launch(at: Vec3, what: 'rocket' | 'bomb' | 'grenade') {
-    this.emit(at, 0.6, (ctx, out, t) => {
-      if (what === 'rocket') {
-        VehicleSounds.burst(ctx, out, t, 'bandpass', 500, 2600, 0.45, 0.6)
-        VehicleSounds.burst(ctx, out, t, 'lowpass', 900, 150, 0.25, 0.5)
-        VehicleSounds.ping(ctx, out, t, 'sine', 110, 45, 0.2, 0.45)
-      } else if (what === 'bomb') {
-        VehicleSounds.ping(ctx, out, t, 'square', 420, 300, 0.07, 0.18)
-        VehicleSounds.ping(ctx, out, t, 'sine', 95, 45, 0.15, 0.35)
-      } else {
-        VehicleSounds.ping(ctx, out, t, 'triangle', 3200, 2600, 0.02, 0.12)
-        VehicleSounds.burst(ctx, out, t, 'bandpass', 1600, 600, 0.18, 0.2, 0.08)
-      }
-    })
+    this.sound(`launch_${what}`, at)
   }
 
   /**
@@ -839,7 +963,7 @@ export class VehicleSounds {
 
   /** A round passing close by the listener at `at`: the snap of something going faster than sound. */
   crack(at: Vec3) {
-    this.emit(at, 0.08, (ctx, out, t) => VehicleSounds.burst(ctx, out, t, 'highpass', 5500, 3000, 0.035, 0.45), STEP_SPARE)
+    this.sound('crack', at, 1, STEP_SPARE)
   }
 
   /** A round striking `what` at `at`: a thud of earth, a knock of wood, a crack off stone or brick. */
@@ -902,99 +1026,6 @@ export class VehicleSounds {
     )
   }
 
-  // Projectiles in flight: a rocket's motor, a shell's whistle, a falling bomb's.
-
-  beginFlights() {
-    this.flying.length = 0
-  }
-
-  /** Projectile `id` of `kind` (`PROJECTILE_*`) is at `at` going `velocity` this frame. */
-  flight(id: number, kind: number, at: Vec3, velocity: Vec3) {
-    const sound = flightOf(kind)
-    if (!sound) return
-    const distance = this.distanceTo(at)
-    if (distance > FLIGHT_HEARING) return
-    this.flying.push({ id, sound, distance, at, velocity })
-  }
-
-  /** Starts, moves and stops the in-flight voices for the nearest few reported since `beginFlights`. */
-  endFlights() {
-    const ctx = this.ready()
-    const master = this.master
-    if (!ctx || !master) return
-    this.flying.sort((a, b) => a.distance - b.distance)
-    const kept = new Set<number>()
-    for (const flight of this.flying.slice(0, MAX_FLIGHTS)) {
-      kept.add(flight.id)
-      let voice = this.flights.get(flight.id)
-      if (!voice) {
-        voice = new FlightVoice(ctx, master, flight.sound)
-        this.flights.set(flight.id, voice)
-      }
-      const away = flight.distance > 0.5 ? flight.at.map((v, i) => (this.listener[i]! - v) / flight.distance) : [0, 0, 0]
-      const closing = (flight.velocity[0] - this.listenerVelocity[0]) * away[0]! + (flight.velocity[1] - this.listenerVelocity[1]) * away[1]! + (flight.velocity[2] - this.listenerVelocity[2]) * away[2]!
-      voice.apply(ctx.currentTime, flight.at, flight.distance, closing, flight.at[1] - this.listener[1])
-    }
-    for (const [id, voice] of this.flights) {
-      if (kept.has(id)) continue
-      voice.stop(ctx.currentTime)
-      this.flights.delete(id)
-    }
-  }
-
-  /** Projectile `id` has ended (burst, landed, gone out of view). */
-  dropFlight(id: number) {
-    const ctx = this.ctx
-    const voice = this.flights.get(id)
-    if (ctx && voice) voice.stop(ctx.currentTime)
-    this.flights.delete(id)
-  }
-
-  beginSirens() {
-    this.wailing.length = 0
-  }
-
-  /** Vehicle `id`, at `at` going `velocity`, has its siren on this frame. */
-  siren(id: number, at: Vec3, velocity: Vec3) {
-    const distance = this.distanceTo(at)
-    if (distance > SIREN_HEARING) return
-    this.wailing.push({ id, distance, at, velocity })
-  }
-
-  /** Starts, moves and stops the sirens of the nearest few vehicles reported since `beginSirens`. */
-  endSirens() {
-    if (this.wailing.length === 0 && this.sirens.size === 0) return
-    const ctx = this.ready()
-    const master = this.master
-    if (!ctx || !master) return
-    this.wailing.sort((a, b) => a.distance - b.distance)
-    const kept = new Set<number>()
-    for (const siren of this.wailing.slice(0, MAX_SIRENS)) {
-      kept.add(siren.id)
-      let voice = this.sirens.get(siren.id)
-      if (!voice) {
-        voice = new SirenVoice(ctx, master)
-        this.sirens.set(siren.id, voice)
-      }
-      const away = siren.distance > 0.5 ? siren.at.map((v, i) => (this.listener[i]! - v) / siren.distance) : [0, 0, 0]
-      const closing = (siren.velocity[0] - this.listenerVelocity[0]) * away[0]! + (siren.velocity[1] - this.listenerVelocity[1]) * away[1]! + (siren.velocity[2] - this.listenerVelocity[2]) * away[2]!
-      voice.apply(ctx.currentTime, siren.at, closing)
-    }
-    for (const [id, voice] of this.sirens) {
-      if (kept.has(id)) continue
-      voice.stop(ctx.currentTime)
-      this.sirens.delete(id)
-    }
-  }
-
-  /** Vehicle `id` is gone, or its siren is off. */
-  dropSiren(id: number) {
-    const ctx = this.ctx
-    const voice = this.sirens.get(id)
-    if (ctx && voice) voice.stop(ctx.currentTime)
-    this.sirens.delete(id)
-  }
-
   /** A rifle (`kind` 'rifle'), revolver, sniper rifle or shotgun fired from `at`. The shotgun has no sample yet, so it is always synthesised. */
   gunshot(at: Vec3, kind: 'rifle' | 'revolver' | 'sniper' | 'shotgun') {
     if (kind !== 'shotgun' && this.play(kind, at, kind === 'sniper' ? 1 : 0.85, 1, 0, GUN_REACH)) return
@@ -1002,7 +1033,7 @@ export class VehicleSounds {
       at,
       0.6,
       (ctx, out, t) => {
-        if (kind === 'shotgun') VehicleSounds.burst(ctx, out, t, 'lowpass', 2200, 200, 0.28, 0.9)
+        if (kind === 'shotgun') return VehicleSounds.recipe(ctx, out, t, RECIPES.shotgun)
         VehicleSounds.burst(ctx, out, t, 'lowpass', kind === 'sniper' ? 4500 : 3200, 300, kind === 'sniper' ? 0.3 : 0.14, 0.7)
         VehicleSounds.ping(ctx, out, t, 'sine', kind === 'revolver' ? 200 : 140, 50, 0.08, 0.5)
       },
@@ -1017,52 +1048,7 @@ export class VehicleSounds {
    */
   handling(at: Vec3 | null, kind: GunHandling) {
     if (this.play(`gun_${kind}`, at, 0.7, 1, 2, HANDLING_REACH)) return
-    this.emit(
-      at,
-      0.3,
-      (ctx, out, t) => {
-        const burst = VehicleSounds.burst
-        const ping = VehicleSounds.ping
-        switch (kind) {
-          case 'mag_out':
-            ping(ctx, out, t, 'square', 950, 620, 0.03, 0.05)
-            burst(ctx, out, t, 'bandpass', 2600, 1400, 0.09, 0.22)
-            break
-          case 'mag_in':
-            burst(ctx, out, t, 'lowpass', 2400, 700, 0.05, 0.35)
-            ping(ctx, out, t, 'square', 640, 420, 0.035, 0.07)
-            burst(ctx, out, t, 'highpass', 4200, 2600, 0.03, 0.12, 0.06)
-            break
-          case 'rack':
-            burst(ctx, out, t, 'highpass', 3600, 1500, 0.1, 0.22)
-            ping(ctx, out, t, 'square', 1250, 900, 0.02, 0.05)
-            break
-          case 'release':
-            burst(ctx, out, t, 'lowpass', 2800, 600, 0.06, 0.4)
-            ping(ctx, out, t, 'sine', 320, 150, 0.05, 0.25)
-            break
-          case 'shell':
-            ping(ctx, out, t, 'triangle', 1500, 1000, 0.025, 0.08)
-            burst(ctx, out, t, 'highpass', 4000, 2500, 0.035, 0.12)
-            break
-          case 'pump':
-            burst(ctx, out, t, 'bandpass', 1800, 900, 0.07, 0.3)
-            ping(ctx, out, t, 'square', 700, 500, 0.03, 0.06)
-            break
-          case 'cylinder_out':
-          case 'cylinder_in':
-            ping(ctx, out, t, 'square', kind === 'cylinder_in' ? 1100 : 900, 700, 0.03, 0.06)
-            burst(ctx, out, t, 'highpass', 3800, 2200, 0.05, 0.18)
-            break
-          case 'dry':
-            ping(ctx, out, t, 'square', 1800, 1400, 0.015, 0.06)
-            burst(ctx, out, t, 'highpass', 5200, 3500, 0.02, 0.12)
-            break
-        }
-      },
-      2,
-      HANDLING_REACH,
-    )
+    this.sound(`gun_${kind}`, at, 1, 2, HANDLING_REACH)
   }
 
   /** A blast at `at`: 'big' for a wreck or bomb, 'small' for a grenade, rocket or round. */
@@ -1083,61 +1069,28 @@ export class VehicleSounds {
 
   /** A collision at `at` that took `speed` m/s out of the vehicle: a bump, a crunch or a smash with glass. */
   crash(at: Vec3, speed: number) {
-    const size = crashSize(speed)
-    const level = [0.5, 0.8, 1][size]!
-    const length = [0.16, 0.32, 0.6][size]!
-    this.emit(at, length + 0.6, (ctx, out, t) => {
-      VehicleSounds.burst(ctx, out, t, 'lowpass', [1000, 1600, 2600][size]!, 200, length, level)
-      VehicleSounds.ping(ctx, out, t, 'sine', 120, 42, length * 0.8, level * 0.8)
-      if (size >= 1) {
-        VehicleSounds.ping(ctx, out, t, 'square', 190, 140, 0.2, 0.1 * level)
-        VehicleSounds.ping(ctx, out, t, 'square', 251, 170, 0.18, 0.08 * level, 0.02)
-      }
-      if (size === 2) {
-        VehicleSounds.burst(ctx, out, t, 'highpass', 4500, 3000, 0.45, 0.3)
-        for (let i = 0; i < 5; i++) VehicleSounds.ping(ctx, out, t, 'sine', 2500 + Math.random() * 4000, 2000, 0.09, 0.06, 0.03 + Math.random() * 0.3)
-      }
-    })
+    this.sound(CRASHES[crashSize(speed)]!, at)
   }
 
   /** A vehicle striking a tree: a dull wooden whump, a shiver of leaves, louder for a harder blow. */
   treeHit(at: Vec3, size: number) {
-    const level = Math.min(1, 0.3 + size / 25)
-    this.emit(at, 1.0, (ctx, out, t) => {
-      VehicleSounds.ping(ctx, out, t, 'sine', 140, 50, 0.25, 0.9 * level)
-      VehicleSounds.burst(ctx, out, t, 'lowpass', 900, 200, 0.22, 0.8 * level)
-      VehicleSounds.burst(ctx, out, t, 'highpass', 3000, 2000, 0.5, 0.2 * level, 0.03)
-    })
+    this.sound('tree_hit', at, Math.min(1, 0.3 + size / 25))
   }
 
   /** A tree of `size` metres splitting at its foot. */
   treeCrack(at: Vec3, size: number) {
-    const level = Math.min(1, 0.4 + size / 25)
-    this.emit(at, 1.0, (ctx, out, t) => {
-      VehicleSounds.burst(ctx, out, t, 'bandpass', 1800, 500, 0.35, 0.8 * level)
-      VehicleSounds.ping(ctx, out, t, 'square', 320, 90, 0.15, 0.3 * level)
-      for (let i = 0; i < 4; i++) VehicleSounds.ping(ctx, out, t, 'square', 600 + Math.random() * 900, 200, 0.05, 0.15 * level, i * 0.07 + Math.random() * 0.05)
-    })
+    this.sound('tree_crack', at, Math.min(1, 0.4 + size / 25))
   }
 
   /** A felled tree of `size` metres hitting the ground: a heavy thump and a rustle of leaves. */
   treeThud(at: Vec3, size: number) {
-    const level = Math.min(1, 0.4 + size / 25)
-    this.emit(at, 1.2, (ctx, out, t) => {
-      VehicleSounds.ping(ctx, out, t, 'sine', 90, 35, 0.35, 0.9 * level)
-      VehicleSounds.burst(ctx, out, t, 'lowpass', 700, 150, 0.3, 0.6 * level)
-      VehicleSounds.burst(ctx, out, t, 'highpass', 3500, 2500, 0.6, 0.15 * level, 0.05)
-    })
+    this.sound('tree_thud', at, Math.min(1, 0.4 + size / 25))
   }
 
   /** A hard landing after a drop of `fall` m/s. */
   thud(at: Vec3, fall: number) {
     const level = landingThud(fall)
-    if (level <= 0) return
-    this.emit(at, 0.4, (ctx, out, t) => {
-      VehicleSounds.ping(ctx, out, t, 'sine', 110, 45, 0.2, 0.7 * level)
-      VehicleSounds.burst(ctx, out, t, 'lowpass', 500, 120, 0.18, 0.5 * level)
-    })
+    if (level > 0) this.sound('thud', at, level)
   }
 
   /** A vehicle blowing up. */
@@ -1176,32 +1129,19 @@ export class VehicleSounds {
     )
   }
 
-  /** A shell glancing off armor: a ringing metallic ping with a short scrape of sparks under it. */
+  /** A shell glancing off armour: a ringing metallic ping with a short scrape of sparks under it. */
   ricochet(at: Vec3) {
-    this.emit(at, 0.9, (ctx, out, t) => {
-      VehicleSounds.ping(ctx, out, t, 'triangle', 2400, 1500, 0.5, 0.5)
-      VehicleSounds.ping(ctx, out, t, 'sine', 3700, 3000, 0.35, 0.3, 0.01)
-      VehicleSounds.burst(ctx, out, t, 'highpass', 3500, 2500, 0.12, 0.35)
-    })
+    this.sound('ricochet', at)
   }
 
   /** A round punching through armour: a hard clang with a dull thump behind it, deeper for a shell. */
   pierce(at: Vec3, big: boolean) {
-    this.emit(at, big ? 1.2 : 0.7, (ctx, out, t) => {
-      VehicleSounds.ping(ctx, out, t, 'square', big ? 520 : 1400, big ? 180 : 700, big ? 0.35 : 0.25, big ? 0.35 : 0.15)
-      VehicleSounds.ping(ctx, out, t, 'sine', big ? 90 : 220, big ? 40 : 120, big ? 0.6 : 0.3, big ? 0.4 : 0.15, 0.005)
-      VehicleSounds.burst(ctx, out, t, 'lowpass', big ? 1800 : 3200, big ? 300 : 900, big ? 0.3 : 0.12, big ? 0.6 : 0.3)
-    })
+    this.sound(big ? 'pierce_big' : 'pierce', at)
   }
 
   /** A turret ripped off its ring: a deep metallic bang and a long groan as it comes away. */
   turretOff(at: Vec3) {
-    this.emit(at, 1.4, (ctx, out, t) => {
-      VehicleSounds.ping(ctx, out, t, 'sine', 70, 28, 0.7, 1.0)
-      VehicleSounds.burst(ctx, out, t, 'lowpass', 900, 120, 0.5, 0.9)
-      VehicleSounds.ping(ctx, out, t, 'sawtooth', 220, 90, 0.6, 0.3, 0.05)
-      VehicleSounds.ping(ctx, out, t, 'square', 1300, 600, 0.2, 0.2, 0.03)
-    })
+    this.sound('turret_off', at)
   }
 
   /** A ski pole going into the snow: a dry little crunch. */
@@ -1244,44 +1184,14 @@ export class VehicleSounds {
   step(at: Vec3 | null, footing: Footing, weight: number) {
     if (at && this.distanceTo(at) > STEP_HEARING) return
     const level = 0.12 + 0.3 * weight
-    const jitter = () => 0.85 + Math.random() * 0.3
+    const step = RECIPES[`step_${footing}`]
     this.emit(
       at,
-      0.25,
+      step.seconds,
       (ctx, out, t) => {
-        const burst = (type: BiquadFilterType, from: number, to: number, length: number, gain: number, delay = 0) =>
-          VehicleSounds.burst(ctx, out, t, type, from * jitter(), to, length * jitter(), gain * level * jitter(), delay)
-        const crunch = (hz: number, count: number, spread: number, gain: number) => {
-          for (let i = 0; i < count; i++) burst('bandpass', hz, hz * 0.7, 0.014, gain, Math.random() * spread)
-        }
-        // The heel.
-        if (footing !== 'wade' && footing !== 'snow') burst('lowpass', 420, 110, 0.06, 0.7)
-        switch (footing) {
-          case 'tarmac': burst('bandpass', 2600, 1800, 0.035, 0.35); break
-          case 'gravel': crunch(3000, 5, 0.09, 0.45); break
-          case 'grass': burst('highpass', 3200, 2200, 0.09, 0.18); break
-          case 'sand': burst('highpass', 4200, 3000, 0.07, 0.25); break
-          case 'mud':
-            burst('lowpass', 750, 200, 0.14, 0.6)
-            VehicleSounds.ping(ctx, out, t, 'sine', 200 * jitter(), 90, 0.07, 0.25 * level, 0.03)
-            break
-          case 'snow':
-            burst('lowpass', 300, 120, 0.08, 0.5)
-            crunch(1400, 6, 0.12, 0.4)
-            break
-          case 'ice': VehicleSounds.ping(ctx, out, t, 'triangle', 2100 * jitter(), 1700, 0.03, 0.12 * level); break
-          case 'water':
-          case 'wade':
-            burst('bandpass', 950, 380, 0.24, 0.8)
-            burst('highpass', 3200, 2400, 0.16, 0.25, 0.02)
-            break
-          case 'floor':
-            VehicleSounds.ping(ctx, out, t, 'sine', 150 * jitter(), 105, 0.09, 0.45 * level)
-            burst('bandpass', 850, 600, 0.04, 0.35)
-            break
-        }
+        VehicleSounds.recipe(ctx, out, t, step, level)
         // At a sprint the kit on them rattles.
-        if (weight > 0.8) burst('bandpass', 5200, 4200, 0.025, 0.12, 0.02 + Math.random() * 0.04)
+        if (weight > 0.8) VehicleSounds.recipe(ctx, out, t, RECIPES.step_kit, level)
       },
       STEP_SPARE,
     )
@@ -1417,19 +1327,7 @@ export class VehicleSounds {
    * octave down chasing it, with a crack at the front and a low thrum under it.
    */
   blaster(at: Vec3) {
-    this.emit(
-      at,
-      0.35,
-      (ctx, out, t) => {
-        VehicleSounds.ping(ctx, out, t, 'sawtooth', 1900, 170, 0.2, 0.5)
-        VehicleSounds.ping(ctx, out, t, 'square', 950, 95, 0.22, 0.25, 0.008)
-        VehicleSounds.ping(ctx, out, t, 'sine', 3800, 600, 0.08, 0.3)
-        VehicleSounds.burst(ctx, out, t, 'highpass', 5000, 3000, 0.03, 0.45)
-        VehicleSounds.ping(ctx, out, t, 'sine', 110, 55, 0.18, 0.5)
-      },
-      0,
-      GUN_REACH,
-    )
+    this.sound('blaster', at, 1, 0, GUN_REACH)
   }
 
   /** A sound that can be cut off: `stop` fades it out in a moment. */
@@ -1567,13 +1465,7 @@ export class VehicleSounds {
   }
 
   laser(at: Vec3) {
-    this.emit(at, 0.8, (ctx, out, t) => {
-      VehicleSounds.ping(ctx, out, t, 'sawtooth', 2600, 260, 0.22, 0.4)
-      VehicleSounds.ping(ctx, out, t, 'square', 1300, 140, 0.26, 0.3, 0.005)
-      VehicleSounds.ping(ctx, out, t, 'sine', 5200, 900, 0.1, 0.25)
-      VehicleSounds.burst(ctx, out, t, 'highpass', 4000, 2000, 0.05, 0.3)
-      VehicleSounds.ping(ctx, out, t, 'sine', 120, 50, 0.3, 0.5, 0.02)
-    })
+    this.sound('laser', at)
   }
 
   /**
@@ -1606,31 +1498,17 @@ export class VehicleSounds {
 
   /** A door closing, heard in the listener's own head. */
   door() {
-    this.emit(null, 0.4, (ctx, out, t) => {
-      VehicleSounds.ping(ctx, out, t, 'sine', 140, 60, 0.12, 0.5)
-      VehicleSounds.burst(ctx, out, t, 'bandpass', 1800, 900, 0.05, 0.3, 0.02)
-    })
+    this.sound('door', null)
   }
 
   /** A hit you landed, heard in your own head: a bright tick, and a low thump under it if it finished them. */
   hit(kill: boolean) {
-    this.emit(null, 0.5, (ctx, out, t) => {
-      VehicleSounds.ping(ctx, out, t, 'square', 1900, 1500, 0.05, 0.16)
-      VehicleSounds.burst(ctx, out, t, 'highpass', 3500, 2500, 0.04, 0.18)
-      if (kill) {
-        VehicleSounds.ping(ctx, out, t, 'sine', 160, 60, 0.28, 0.6, 0.03)
-        VehicleSounds.ping(ctx, out, t, 'square', 1300, 1000, 0.08, 0.14, 0.07)
-      }
-    })
+    this.sound(kill ? 'kill' : 'hit', null)
   }
 
   /** `amount` hp of harm taken, heard in your own head: a dull thump, harder the more it hurt. */
   hurt(amount: number) {
-    const level = Math.min(1, 0.35 + amount / 50)
-    this.emit(null, 0.5, (ctx, out, t) => {
-      VehicleSounds.ping(ctx, out, t, 'sine', 130, 50, 0.22, 0.8 * level)
-      VehicleSounds.burst(ctx, out, t, 'lowpass', 1100, 250, 0.16, 0.55 * level)
-    })
+    this.sound('hurt', null, Math.min(1, 0.35 + amount / 50))
   }
 
   dispose() {
@@ -1640,6 +1518,6 @@ export class VehicleSounds {
     this.flights.clear()
     if (this.ctx) for (const voice of this.sirens.values()) voice.stop(this.ctx.currentTime)
     this.sirens.clear()
-    this.candidates.length = 0
+    this.hearing()?.clear()
   }
 }

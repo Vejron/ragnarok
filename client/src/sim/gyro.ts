@@ -1,5 +1,5 @@
 /**
- * Gyro aim: turning the phone turns the view (GYRO-AIM.md). The sums are kept apart from the input
+ * Gyro aim: turning the phone turns the view (SOLDIER.md#gyro-aim). The sums are kept apart from the input
  * so they can be tested without a phone.
  */
 

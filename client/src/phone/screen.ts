@@ -1,5 +1,5 @@
 /**
- * The phone's screen (PHONE.md), drawn on the canvas the held phone shows: a status bar, the app in
+ * The phone's screen (GAME-MODES.md#the-phone), drawn on the canvas the held phone shows: a status bar, the app in
  * front (the map or the deliveries), and the tabs to switch between them. It is told where on it the
  * pointer goes, in its own pixels (`phone/pointer.ts`): a press and a release in about the same place
  * is a tap on what was drawn there; a press that moves is a drag, which pans the map or scrolls the list.
@@ -25,7 +25,7 @@ export interface PhoneView {
   tiles: MapTiles
   marks: MapMarks
   delivery: DeliveryView | null
-  /** The dealer app's cash and nearest dealer (DEALERS.md). */
+  /** The dealer app's cash and nearest dealer (GAME-MODES.md#vehicle-dealers). */
   dealer: DealerView
   /** The time of day shown in the status bar. */
   clock: string

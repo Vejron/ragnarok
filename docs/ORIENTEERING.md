@@ -33,7 +33,7 @@ under the blue lines. A white-green stripe pattern means the going is better in 
 | 403, 404 | Rough open land, with scattered trees | Rough: heath, felled areas, long grass | Open | `COVER_PARK` |
 
 Good visibility means the growth is low, brambles or heather, so it slows you but hides nobody. Shrubs
-hide a soldier in the game but **do not slow one down**: terrain has no effect on movement yet. The trees
+hide a soldier in the game but **do not slow one down**: vegetation has no effect on movement yet (stony ground does, below). The trees
 themselves come from the laser, so an open area on the map still has whatever trees stand there now.
 
 Open land clears the laser's trees: 401, 403, 412 and sand keep none, 402 and 404 keep 15%, and 404.001
@@ -115,7 +115,7 @@ these.
 | 507 | Less distinct small path | 0.7 m, `ROAD_FAINT`: barely worn |
 | 508 | Narrow ride, a line through the forest | 0.6 m faint trace in a 3 m strip cleared of trees |
 
-All but 502 and 503 are dirt underfoot (`surface.ts`): tyres leave marks and throw dust.
+All but 502 and 503 are dirt underfoot (`client/src/sim/surface.ts`): tyres leave marks and throw dust.
 
 ## Fences and power lines
 
@@ -128,7 +128,7 @@ All but 502 and 503 are dirt underfoot (`surface.ts`): tyres leave marks and thr
 | 518 | Impassable fence | A game fence: posts every 4 m and wire netting 2 m high, its mesh fine at the foot and wider toward the top |
 
 A fence stops a soldier, who cannot climb either kind, and bots go round it; vehicles drive through it,
-breaking the pieces they cross, and bullets pass it ([BARRIERS.md](BARRIERS.md)). The map's wall
+breaking the pieces they cross, and bullets pass it ([BUILDINGS.md](BUILDINGS.md)). The map's wall
 symbols are not read yet: walls come from OpenStreetMap only, and only outside the map's outline. A
 pole or pylon stops everything, bullets too. The wires stop nothing. A wire is
 never drawn thinner than about a pixel; further off it is drawn that wide and fainter, so it fades instead

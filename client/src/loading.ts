@@ -1,5 +1,5 @@
 /*
- * What the game is doing between the page opening and its first frame (LOAD-TIME.md): the stages of
+ * What the game is doing between the page opening and its first frame (PERFORMANCE.md#cold-start-load-benchmjs): the stages of
  * `Game.start`, for the loading screen to list and to fill its bar by, and the time each took, left
  * in the page's performance timeline as `load.<stage>` measures for `scripts/load-bench.mjs`.
  */
@@ -29,7 +29,7 @@ export interface LoadProgress {
 
 /**
  * Each stage's share of the bar: roughly its share of a cold start over a home connection, as
- * `scripts/load-bench.mjs --down 20 --latency 40` measured it on the umea world (LOAD-TIME.md). The
+ * `scripts/load-bench.mjs --down 20 --latency 40` measured it on the umea world (PERFORMANCE.md#cold-start-load-benchmjs). The
  * stages overlap, so the shares are of the work, not of the wait.
  */
 export const STAGE_WEIGHTS: Record<StageKey, number> = {

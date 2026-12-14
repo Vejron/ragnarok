@@ -1,5 +1,5 @@
 /**
- * Where on the phone's screen a point of the page is (PHONE.md). The screen is a rectangle held in
+ * Where on the phone's screen a point of the page is (GAME-MODES.md#the-phone). The screen is a rectangle held in
  * view, so on the page it is a quadrilateral, its corners projected each frame; a point inside maps
  * to the screen's own `(u, v)` by the projective map that takes the unit square onto those corners,
  * inverted (Heckbert's square-to-quad).

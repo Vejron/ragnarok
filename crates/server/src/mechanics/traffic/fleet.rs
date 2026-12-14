@@ -1,4 +1,4 @@
-//! The emergency fleet (EMERGENCY.md): the police cars and ambulances, which are cars of the traffic
+//! The emergency fleet (TRAFFIC.md#emergency-services): the police cars and ambulances, which are cars of the traffic
 //! with somewhere to be.
 //!
 //! A world with emergency services (`Fleet::on`) has `FLEET` rows ahead of its traffic's, one a

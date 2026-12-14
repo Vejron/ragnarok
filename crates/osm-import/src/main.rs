@@ -11,7 +11,7 @@
 //!     cargo run -p osm-import -- --cell 0                      # flat ground, no elevation
 //!     cargo run -p osm-import -- --no-water                    # skip lakes, rivers and streams
 //!     cargo run -p osm-import -- --no-minimap                  # skip the pre-rendered map and its tiles
-//!     cargo run -p osm-import -- --maptiles worlds/home/world.msgpack  # only redraw a world's map tiles
+//!     cargo run -p osm-import -- --maptiles worlds/umea/world.msgpack  # only redraw a world's map tiles
 //!     cargo run -p osm-import -- --no-trees                    # skip Umeå's tree register
 //!     cargo run -p osm-import -- --refresh                     # download everything again
 //!     cargo run -p osm-import -- --clear-cache                 # delete .cache/osm-import

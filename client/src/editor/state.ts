@@ -6,7 +6,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { api, type Job, type WorldSummary } from './api'
 import { blockKey, blockOf, rectBounds, tileAt, tileKey, type BlockStatus, type GridInfo, type Region, type TileId } from './grid'
 import { ANIMAL_KINDS, emptyPlacements, ITEM_KINDS, VEHICLE_KINDS, type Placements } from './placements'
-import { emptyScenario, renameName, squadsFromBots, usesName, validateScenario, type NameKind, type Scenario, type ScenarioSquad, type Spot, type Trigger } from './scenario'
+import { emptyScenario, renameName, usesName, validateScenario, type NameKind, type Scenario, type ScenarioSquad, type Spot, type Trigger } from './scenario'
 
 export type Tool = 'pan' | 'paint' | 'erase' | 'spawn' | 'vehicle' | 'item' | 'animal'
 
@@ -255,30 +255,6 @@ export async function saveScenario(): Promise<boolean> {
   }
 }
 
-/**
- * Turns the world's loose bots into squads of its scenario, and saves both: the scenario first, so
- * the bots are never in neither.
- */
-export async function convertPlacedBots() {
-  const before = placements.value
-  const bots = before.bots
-  if (!bots.length) return
-  if (!name.value) return (message.value = 'Save the world first, then convert its bots.')
-  const was = scenario.value
-  const next = squadsFromBots(was, bots)
-  const found = validateScenario(next, paintedAt)
-  if (found.length) return (message.value = `Cannot convert yet: ${found[0]!.path} ${found[0]!.message}`)
-  scenario.value = next
-  placements.value = { ...before, bots: [] }
-  if (!(await saveScenario())) {
-    scenario.value = was
-    placements.value = before
-    return
-  }
-  if (await save()) message.value = `Moved ${bots.length} bots into squads. They are spawned by a trigger at the start of the scenario.`
-  else message.value = 'The scenario is saved, but the world is not: save the world to finish, or the bots are placed twice.'
-}
-
 export async function loadWorlds() {
   worlds.value = await api.worlds()
 }
@@ -296,7 +272,7 @@ export async function openWorld(world: string) {
   riverTint.value = loaded.river_tint ?? null
   tintAll.value = !!loaded.tint_all_water
   buses.value = !!loaded.buses
-  placements.value = { spawns: loaded.spawns ?? [], vehicles: loaded.vehicles ?? [], items: loaded.items ?? [], bots: loaded.bots ?? [], animals: loaded.animals ?? [] }
+  placements.value = { spawns: loaded.spawns ?? [], vehicles: loaded.vehicles ?? [], items: loaded.items ?? [], animals: loaded.animals ?? [] }
   setTiles(new Map(tiles.map((t) => [tileKey(t.gx, t.gy), t])))
   dirty.value = false
   // Show the whole world: the bounds around every painted tile.

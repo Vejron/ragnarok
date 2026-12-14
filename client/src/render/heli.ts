@@ -3,14 +3,19 @@ import { parseModel } from './models'
 import { PAINTED, litMaterial } from './lit'
 import { HELI_GUN_LENGTH, KIND_HELI } from '@/sim/consts'
 import type { Turret } from '@/entities/units'
-import { RotorModel, type RotorLook } from './rotor'
+import { RotorModel } from './rotor'
 import { assetUrl } from '@/assets'
-import { coatsOf, pick, slideBack, slideOf } from './looks'
+import { coatsOf, pick, rotorOf, searchlightOf, slideBack, slideOf } from './looks'
 
 export const HELI_MODEL_URL = assetUrl('models/heli.glb')
 
-const ROTORS: RotorLook = { speed: 28, tail: 1.6 }
 const GLASS_OPACITY = 0.45
+/** How far past the muzzle the searchlight's beam starts, metres (`looks`). */
+const SEARCHLIGHT_PAST = (() => {
+  const searchlight = searchlightOf(KIND_HELI)
+  if (!('past' in searchlight)) throw new Error('the gunship has its searchlight under its gun')
+  return searchlight.past
+})()
 let asset: Node | null = null
 
 /**
@@ -53,7 +58,7 @@ export class HeliModel extends RotorModel {
   constructor(id: number) {
     if (!asset) throw new Error('loadHeliModel() must finish before helicopters are created')
     const model = asset.clone()
-    super(model, ROTORS)
+    super(model, rotorOf(KIND_HELI))
     this.paint = litMaterial({ color: pick(coatsOf(KIND_HELI), id), ...PAINTED })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
@@ -100,7 +105,7 @@ export class HeliModel extends RotorModel {
     this.root.updateMatrixWorld(true)
     this.gun.getWorldPosition(this.beam.at)
     this.beam.direction.set(0, 0, -1).transformDirection(this.matrix.fromArray(this.gun.matrixWorld))
-    this.beam.at.addScaledVector(this.beam.direction, HELI_GUN_LENGTH + 0.2)
+    this.beam.at.addScaledVector(this.beam.direction, HELI_GUN_LENGTH + SEARCHLIGHT_PAST)
     return this.beam
   }
 

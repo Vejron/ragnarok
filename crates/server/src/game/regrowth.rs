@@ -1,4 +1,4 @@
-//! Regrowth (REGROWTH.md): felled trees grow back, a stage at a time, and broken pieces of fences and
+//! Regrowth (DESTRUCTION.md#regrowth): felled trees grow back, a stage at a time, and broken pieces of fences and
 //! walls are mended, each only where no player can see it happen and nothing stands in the way. The
 //! physics gets the colliders back, and everyone is told (`Regrown`).
 
@@ -24,7 +24,7 @@ impl World {
         self.destroyed.iter().any(|felled| next_stage(felled.object, felled.stage).is_some())
     }
 
-    /// Takes every felled tree and broken piece that is due a step further (REGROWTH.md): one stage
+    /// Takes every felled tree and broken piece that is due a step further (DESTRUCTION.md#regrowth): one stage
     /// each, and only where no eye in `eyes` (`(x, z)`, metres: the players) is within `HEAL_CLEAR`
     /// of it and, for a step that makes it solid, nothing (`things`, `(x, z)`, metres, and the placed
     /// cubes) is within `REGROW_CLEARANCE` of it. A tree also waits for dug ground under it to heal.

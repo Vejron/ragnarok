@@ -1,4 +1,4 @@
-// How long a cold start takes, and where it goes (docs/LOAD-TIME.md).
+// How long a cold start takes, and where it goes (docs/PERFORMANCE.md#cold-start-load-benchmjs).
 //
 // Builds the client as a deploy does (the release WASM, `vite build`), serves it over HTTP/2 with
 // brotli as the game's server does, and loads it in headless Chrome with an empty cache and no

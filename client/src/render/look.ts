@@ -18,7 +18,7 @@ export interface Look {
   reflect: boolean
   /** Grass that sways and parts around whoever goes through it; thinner on phones and tablets. */
   grass: boolean
-  /** Craters marked on the ground: char, rays and the rim's shadow (SCORCH.md). The dent is there either way. */
+  /** Craters marked on the ground: char, rays and the rim's shadow (DESTRUCTION.md#scorch). The dent is there either way. */
   scorch: boolean
   /** Draw at a lower resolution while frames are slow, and sharpen again when they are not. */
   adaptive: boolean

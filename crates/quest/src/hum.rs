@@ -2,67 +2,18 @@
 //! under it (`synth::GritSynth`) and the layers of noise round them, as the browser's `Voice` in
 //! `vehicleaudio.ts` wires them: the blades' or the tracks' beat, the tyres' squeal, the ground's roll,
 //! a dying engine's hiss, a burning wreck's crackle and a bad wheel's grind. The game tunes it each
-//! frame (`Tune`) and the mixer eases it there, so nothing steps. Made on the game thread and handed
-//! over whole, so the audio thread never allocates.
+//! frame (`audible::Tune`, decided in `client_core::audible`) and the mixer eases it there, so
+//! nothing steps. Made on the game thread and handed over whole, so the audio thread never allocates.
 
-use crate::revs::{ChopFilter, KindSound};
-use crate::synth::{EngineSynth, Grit, GritSynth};
+pub use client_core::audible::Tune;
+use client_core::audible::revs::ChopFilter;
+use client_core::audible::KindSound;
+use crate::synth::{EngineSynth, GritSynth};
 
 /// The samples rendered at once; the mixer's longer bursts are made in pieces this long.
 pub const BLOCK: usize = 256;
 /// How long a voice takes to fade out once it is no longer heard, seconds (`FADE`).
 const FADE: f32 = 0.25;
-
-/// How a running voice should sound now, from the game: what `revs::mix_of` gave, with the Doppler
-/// shift on its revs and beat, and where it is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tune {
-    /// The engine's revs, rpm, how hard it pulls, 0..1, and its layer's level.
-    pub rpm: f32,
-    pub load: f32,
-    pub engine: f32,
-    /// What of the engine is let through: 1, or less while it cuts out or stutters.
-    pub stutter: f32,
-    /// Beats a second of the blades or the tracks, how loud, and their tone as a share of the kind's.
-    pub chop: f32,
-    pub chop_level: f32,
-    pub chop_tone: f32,
-    /// Tyre squeal, level and Hz; the ground's roll, level and cut-off, Hz.
-    pub squeal: f32,
-    pub squeal_hz: f32,
-    pub ground: f32,
-    pub ground_hz: f32,
-    /// The crunch under it.
-    pub grit: Grit,
-    /// A dying engine's hiss, a bad wheel's grind and a fire's crackle, levels.
-    pub hiss: f32,
-    pub grind: f32,
-    pub fire: f32,
-    /// Where it is, metres, or nothing for the listener's own, heard in their seat.
-    pub at: Option<[f64; 3]>,
-}
-
-impl Tune {
-    /// Silent, as a voice starts before its first tune.
-    pub const QUIET: Tune = Tune {
-        rpm: 0.0,
-        load: 0.0,
-        engine: 0.0,
-        stutter: 1.0,
-        chop: 0.0,
-        chop_level: 0.0,
-        chop_tone: 1.0,
-        squeal: 0.0,
-        squeal_hz: 1200.0,
-        ground: 0.0,
-        ground_hz: 600.0,
-        grit: Grit::SILENT,
-        hiss: 0.0,
-        grind: 0.0,
-        fire: 0.0,
-        at: None,
-    };
-}
 
 /// A state-variable filter (Chamberlin's), its low, band and high outputs.
 #[derive(Clone, Copy, Default)]
@@ -249,7 +200,7 @@ impl Running {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::revs::Table;
+    use client_core::audible::sound_of;
     use shared::consts::{KIND_HELI, KIND_JEEP};
 
     fn heard(running: &mut Running, frames: usize) -> f32 {
@@ -260,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_running_engine_is_heard_louder_as_it_revs_and_eases_there_without_a_step() {
-        let mut jeep = Running::new(4, Table::get().of(KIND_JEEP).unwrap(), 48_000.0);
+        let mut jeep = Running::new(4, sound_of(KIND_JEEP), 48_000.0);
         jeep.aim = [1.0; 2];
         assert_eq!(heard(&mut jeep, 4800), 0.0, "silent until it is told how it runs");
         jeep.told = Tune { rpm: 800.0, load: 0.1, engine: 0.4, ..Tune::QUIET };
@@ -278,7 +229,7 @@ mod tests {
 
     #[test]
     fn a_helicopters_blades_beat_as_fast_as_they_are_told() {
-        let mut heli = Running::new(9, Table::get().of(KIND_HELI).unwrap(), 48_000.0);
+        let mut heli = Running::new(9, sound_of(KIND_HELI), 48_000.0);
         heli.aim = [1.0; 2];
         heli.told = Tune { chop: 12.0, chop_level: 1.0, ..Tune::QUIET };
         heard(&mut heli, 48_000);

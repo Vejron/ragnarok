@@ -1,4 +1,4 @@
-//! The scopes of the guns held in the headset's hands ([QUEST-SCOPES.md](../../../docs/QUEST-SCOPES.md)):
+//! The scopes of the guns held in the headset's hands ([QUEST.md#scopes](../../../docs/QUEST.md#scopes)):
 //! the sniper rifle's, the AK5's red dot and the Carl Gustaf's sight. A scope is a lens at the back of the gun's own sight that
 //! shows a picture of the world along the barrel, larger than the bare eye sees it, with a crosshair
 //! over it; the world round the lens stays as it is. The picture is drawn by the engine's scope pass

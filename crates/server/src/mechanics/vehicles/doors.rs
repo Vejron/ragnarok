@@ -1,4 +1,4 @@
-//! Getting in and out of a car by its doors (DOORS.md).
+//! Getting in and out of a car by its doors (VEHICLES.md#doors).
 //!
 //! A seat with a door (`VehicleDef::doors`) is got out of in steps: its door swings open, the one
 //! in it climbs out over `STEP_OUT_S`, and the door is pulled shut behind them, or left standing open
@@ -9,7 +9,7 @@
 //!
 //! A car going faster than `BAIL_SPEED` is not got out of by its door but bailed out of: whoever
 //! leaves it falls out onto the road at its speed and lies there a moment, as a car would knock
-//! them down (KNOCKDOWN.md).
+//! them down (SOLDIER.md#knockdown).
 //!
 //! The doors themselves come off when they have taken their `DoorDef::hp`: from rounds that meet them,
 //! from blasts beside them and from crashes on their side, and much sooner when they stand open.

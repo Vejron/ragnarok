@@ -1,6 +1,6 @@
 /**
  * The sun's horizon over the heights round the camera: the far shadows (`SunShadow.far`,
- * `docs/SUN-HORIZON.md`). The renderer draws the casters that hold still into `heights`, a top-down
+ * `docs/RENDERING.md#far-shadows`). The renderer draws the casters that hold still into `heights`, a top-down
  * depth map of how high the tallest thing stands at each texel; this pass then works out, for each
  * texel, how high a point there must stand to see the sun past everything between it and the sun, and
  * how far off the thing that would hide it is. A shaded point compares its own height with the first,

@@ -5,7 +5,7 @@ Builds the player character and exports it to client/public/models/player.glb.
         [--out client/public/models/player.glb] [--preview DIR [--only BODY] [--strip CLIPS] [--zoom] [--gun NAMES]] \
         [--preview-source DIR]
 
-It runs in three stages (CHARACTER-LOOKS.md in docs/ has the whole pipeline):
+It runs in three stages (PEOPLE.md in docs/ has the whole pipeline):
   1. The source rig: the game's own 27 bone rig, its clips posed in code below, one baked action per
      movement clip per stance. Its body (`bodies.py`) is not exported; it settles the lying clips.
   2. The people (`people.py`): men and women made by MPFB 2 (MakeHuman, `mpfb_bodies.py`), stood in
@@ -37,7 +37,7 @@ clips in `FROM_LIBRARY` are the library's, the source's of that name giving only
     `hold` (hands low, in front), `shoulder` (a launcher tube on the right shoulder) and `free` (empty
     hands, swinging). Clips are baked per stance: the rifle's are named plainly (`idle`, `walk_fwd`,
     ...), the others carry a `pistol_` / `hold_` / `shoulder_` / `free_` prefix. `freefall`, `chute` and the get-ups are shared. There is no death clip: a body
-    killed is a ragdoll (KNOCKDOWN.md).
+    killed is a ragdoll (SOLDIER.md#knockdown).
   * Clips: idle, walk_fwd/back/left/right, run_fwd/back/left/right, crouch_idle, crouch_fwd/back/left/
     right, crawl_idle, crawl_fwd/back/left/right, slide, jump_air, sit, freefall (a skydiver's box,
     belly down about `FALL_PIVOT`), chute (hanging under the canopy), and getup_back and getup_front
@@ -50,7 +50,7 @@ clips in `FROM_LIBRARY` are the library's, the source's of that name giving only
     `sit`, swivel towards the door, the outer leg out to the ground, duck under a roof line `CAR_ROOF` over
     the ground, and stand into `idle`. The root stays put (the client carries the body out of the seat);
     the hips rise by `SIT_DROP` within the clip. Played backwards it gets in. Clips loop with a duplicated last key so the mixer wraps without a hitch.
-  * Gun handling (GUN-HANDLING.md), upper body only (`OVERLAYS`), which the client lays over the legs:
+  * Gun handling (PEOPLE.md#gun-handling), upper body only (`OVERLAYS`), which the client lays over the legs:
     aim, pistol_aim and shoulder_aim (the item up at the eye, `AIM`), and reload (a rifle's magazine
     change and charging handle), reload_shell (the shotgun's shells and pump) and pistol_reload (the
     revolver's cylinder), each played once by the reload's progress and as long as the gun's reload
@@ -1959,7 +1959,7 @@ def dive_fwd(t):
 
 
 # --------------------------------------------------------------------------------------------------
-# Zombies (docs/ZOMBIES.md): the soldier's rig with empty hands, arms out after whoever it smells.
+# Zombies (docs/GAME-MODES.md#zombies): the soldier's rig with empty hands, arms out after whoever it smells.
 # --------------------------------------------------------------------------------------------------
 # One zombie cycle: the left leg steps, the right drags behind it.
 ZOMBIE_SHAMBLE = [
@@ -2122,7 +2122,7 @@ def zombie_rise(t):
 
 
 # --------------------------------------------------------------------------------------------------
-# Gun handling (GUN-HANDLING.md): the aim and the reloads. These clips are overlays: only the upper body
+# Gun handling (PEOPLE.md#gun-handling): the aim and the reloads. These clips are overlays: only the upper body
 # is exported (`OVERLAYS`), and the client lays them over whatever the legs are doing.
 # --------------------------------------------------------------------------------------------------
 def smooth(t, a, b):
@@ -2430,7 +2430,7 @@ def build_actions():
         if stance in AIM:
             bake(f"{prefix}aim", 240, aim)
     CURRENT = "rifle"
-    # Reloads, played by progress through however long the gun takes (GUN-HANDLING.md).
+    # Reloads, played by progress through however long the gun takes (PEOPLE.md#gun-handling).
     bake("reload", RELOAD_FRAMES["reload"], reload_rifle, loop=False)
     bake("reload_shell", RELOAD_FRAMES["reload_shell"], reload_shell, loop=False)
     CURRENT = "pistol"
@@ -2618,7 +2618,7 @@ STEPPING = {"walk_fwd", "run_fwd", "crouch_fwd", "zombie_walk"}
 # What the stance's clip turns when something is held: everything over the hips.
 UPPER_BODY = ["pelvis", "spine", "chest", "neck", "head"] + [f"{p}_{s}" for s in ("L", "R") for p in ("clavicle", "upper_arm", "forearm", "hand", "palm", "fingers", "thumb", "thumb2")]
 if not library.available():
-    sys.exit(f"The Universal Animation Library is not in {library.UAL}: see docs/CHARACTER-LOOKS.md.")
+    sys.exit(f"The Universal Animation Library is not in {library.UAL}: see docs/PEOPLE.md.")
 LIBRARY = library.Library()
 lib_arm = LIBRARY.armature
 LIB_SCALE = JOINTS["thigh_L"].z / LIBRARY.thigh
@@ -2732,7 +2732,7 @@ LIBRARY.remove()
 for act in [a for a in bpy.data.actions if "|" in a.name]:
     bpy.data.actions.remove(act)
 
-# The overlays (GUN-HANDLING.md) keep only the upper body: the client lays them over the legs' clips,
+# The overlays (PEOPLE.md#gun-handling) keep only the upper body: the client lays them over the legs' clips,
 # bone by bone, so a track of theirs for the hips or a leg would hold the legs still under a walk.
 # Blender exports every bone's tracks whatever the action keys, so `export` prunes them again.
 OVERLAYS = ["aim", "pistol_aim", "shoulder_aim", "reload", "reload_shell", "pistol_reload"]

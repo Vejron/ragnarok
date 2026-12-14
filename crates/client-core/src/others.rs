@@ -5,6 +5,7 @@
 use crate::entities::{EntityStore, Sampled};
 use crate::titan::Limbs;
 use shared::consts::{BULLET_GRAVITY_SCALE, BULLET_SPEED, GRAVITY, KIND_SUBMARINE, KIND_TITAN, TICK_RATE, TITAN_EYE};
+use shared::quant::from_mrad;
 use shared::quat::{about_y, rotate};
 use shared::protocol::is_drone;
 use shared::replicated::{Heading, Orientation, Pintle, Place, Replicated, Turret};
@@ -89,6 +90,16 @@ pub struct Rider {
     pub vehicle: u32,
     pub seat: u8,
     pub held: u8,
+    /// Where they look, radians about +y (none said: the way the vehicle heads), and up.
+    pub yaw: Option<f32>,
+    pub pitch: f32,
+    /// How far through getting in or out by their seat's door, 0 to 1; 0 sitting still.
+    pub step: f32,
+    /// The limbs they have lost (`LIMB_*`).
+    pub limbs: u8,
+    /// Their last hit as `struck` replicates it: its count, the part (`PART_*`), how much it took and
+    /// from where, radians.
+    pub struck: Option<(f64, u8, f64, f64)>,
 }
 
 /// Everyone but `own` who rides in something as the store's last `sample` drew them, as the snapshot
@@ -100,7 +111,18 @@ pub fn riders(store: &EntityStore, own: Option<u32>) -> Vec<Rider> {
         .filter_map(|drawn| {
             let entity = drawn.entity;
             let seated = entity.seated.as_ref()?;
-            Some(Rider { id: drawn.id, kind: entity.kind.as_ref()?.kind, vehicle: seated.vehicle, seat: seated.seat, held: entity.flags.as_ref().map_or(0, |flags| flags.held) })
+            Some(Rider {
+                id: drawn.id,
+                kind: entity.kind.as_ref()?.kind,
+                vehicle: seated.vehicle,
+                seat: seated.seat,
+                held: entity.flags.as_ref().map_or(0, |flags| flags.held),
+                yaw: entity.heading.as_ref().map(|heading| from_mrad(heading.yaw)),
+                pitch: entity.look.as_ref().map_or(0.0, |look| from_mrad(look.pitch)),
+                step: f32::from(seated.step) / 255.0,
+                limbs: entity.limbs.as_ref().map_or(0, |limbs| limbs.lost),
+                struck: entity.struck.as_ref().map(|struck| (f64::from(struck.count), struck.part, f64::from(struck.amount), f64::from(from_mrad(struck.yaw)))),
+            })
         })
         .collect()
 }
@@ -424,7 +446,7 @@ mod tests {
         let jeep = Replicated { place: Some(Place { x: 500, y: 0, z: 0 }), orientation: Some(Orientation { qx: 0, qy: 0, qz: 0 }), kind: Some(Kind { kind: KIND_JEEP }), ..Default::default() };
         let rider = |seat: u8| Replicated { place: None, seated: Some(Seated { vehicle: 4, seat, ..Default::default() }), ..soldier(0, 0) };
         let replica = replica(&[(10, vec![(1, rider(0)), (2, rider(1)), (4, jeep.clone())]), (12, vec![(1, rider(0)), (2, rider(1)), (4, jeep), (7, soldier(0, 0))])]);
-        assert_eq!(riders(&replica, Some(1)), vec![Rider { id: 2, kind: KIND_SOLDIER, vehicle: 4, seat: 1, held: 0 }]);
+        assert_eq!(riders(&replica, Some(1)), vec![Rider { id: 2, kind: KIND_SOLDIER, vehicle: 4, seat: 1, held: 0, yaw: Some(0.0), pitch: 0.0, step: 0.0, limbs: 0, struck: None }]);
     }
 
     #[test]

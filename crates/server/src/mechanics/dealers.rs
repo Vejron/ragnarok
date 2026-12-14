@@ -1,4 +1,4 @@
-//! Vehicle dealers (DEALERS.md): a soldier on foot by a dealer's carport (`shared::dealer`) taps a
+//! Vehicle dealers (GAME-MODES.md#vehicle-dealers): a soldier on foot by a dealer's carport (`shared::dealer`) taps a
 //! vehicle on their phone's Dealer app, and pays for it from their delivery cash. It stands ready under
 //! the carport's roof facing out onto the lot, or, a helicopter, out on the lot in front; and everyone
 //! is told (`S_ORDERED`), so the buyer's cash shows and the carport's door rolls up.

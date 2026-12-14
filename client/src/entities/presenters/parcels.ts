@@ -4,7 +4,7 @@ import type { Presenter, Frame } from '../presenter'
 import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
-/** Delivery parcels lying on the ground (DELIVERY.md). Carried, a parcel is drawn on its carrier's back by `Soldiers`. */
+/** Delivery parcels lying on the ground (GAME-MODES.md#deliveries). Carried, a parcel is drawn on its carrier's back by `Soldiers`. */
 export class Parcels implements Presenter<Frame> {
   private readonly lying: { id: number; x: number; y: number; z: number }[] = []
 

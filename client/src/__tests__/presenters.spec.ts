@@ -3,12 +3,12 @@ import { Presenters, type Frame } from '@/entities/presenter'
 import { Pickups } from '@/entities/presenters/pickups'
 import { Soldiers } from '@/entities/presenters/people'
 import { Ghosts } from '@/entities/presenters/ghosts'
-import { GHOST_BLOCK_ENEMY, GHOST_FORM_TICKS, STANCE_FORM, STANCE_GHOST, STANCE_SWIM, TICK_MS } from '@/sim/consts'
+import { GHOST_BLOCK_ENEMY, GHOST_FORM_TICKS, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STANCE_SWIM, TICK_MS } from '@/sim/consts'
 import { Projectiles, type ProjectileWorld } from '@/entities/presenters/projectiles'
 import { PROJECTILE_SMOKE } from '@/net/codec'
 import { SceneFeed } from './snapshots'
 import type { Components } from '@/net/components.generated'
-import { FLAG_GROUNDED, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, LIMB_ARM_R, PART_HEAD, PART_TORSO } from '@/net/codec'
+import { FLAG_DEAD, FLAG_GROUNDED, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, LIMB_ARM_R, LIMB_LEGS, PART_HEAD, PART_TORSO } from '@/net/codec'
 
 const frame = (tick: number): Frame => ({ tick, dt: 1 / 60, now: tick * 16, localId: null })
 const rocket = (x: number): Components => ({ projectile: { kind: 1 }, place: { x: x * 100, y: 500, z: 0 }, velocity: { vx: 3000, vy: 0, vz: 0 } })
@@ -22,10 +22,7 @@ function projectileWorld() {
   const world = {
     sounds: {
       launch: (_at: unknown, what: string) => heard.push(`launch ${what}`),
-      beginFlights() {},
-      flight: (id: number) => heard.push(`flight ${id}`),
-      endFlights() {},
-      dropFlight: (id: number) => heard.push(`drop ${id}`),
+      projectile: (id: number) => heard.push(`flight ${id}`),
     },
     models: { place: (id: number, _kind: number, [x]: readonly number[]) => log.push(`place ${id} ${x}`), remove: (id: number) => log.push(`remove ${id}`) },
     trails: { follow: (_: string, id: number) => log.push(`trail ${id}`), end: (_: string, id: number) => log.push(`end trail ${id}`) },
@@ -39,7 +36,7 @@ function projectileWorld() {
 }
 
 describe('the projectile presenter', () => {
-  it('hears a new one leave once, hears it in flight each frame, and lets its sound go when it ends', () => {
+  it('hears a new one leave once, reports it in flight each frame, and no longer once it ends', () => {
     const store = new SceneFeed()
     const presenters = new Presenters<Frame>()
     const { heard, world } = projectileWorld()
@@ -47,11 +44,13 @@ describe('the projectile presenter', () => {
     store.push(10, new Map([[9, rocket(0)]]))
     store.push(12, new Map([[9, rocket(2)]]))
     store.push(14, new Map())
-    for (const tick of [10, 11, 12, 15]) presenters.run(store.sampleAll(tick), frame(tick))
-    // Kind 1 is a grenade: thrown, then heard (or not) in flight, then gone.
+    for (const tick of [10, 11, 12]) presenters.run(store.sampleAll(tick), frame(tick))
+    // Kind 1 is a grenade: thrown, then reported (silent, as `client_core::audible` has it) in flight, then gone.
     expect(heard.filter((h) => h.startsWith('launch'))).toEqual(['launch grenade'])
-    expect(heard.filter((h) => h.startsWith('flight')).length).toBeGreaterThanOrEqual(2)
-    expect(heard[heard.length - 1]).toBe('drop 9')
+    const flying = heard.filter((h) => h.startsWith('flight')).length
+    expect(flying).toBeGreaterThanOrEqual(2)
+    presenters.run(store.sampleAll(15), frame(15))
+    expect(heard.filter((h) => h.startsWith('flight')).length).toBe(flying)
   })
 
   it('keeps a smoke canister\'s cloud stocked each frame it is listed, and leaves it to thin once it is gone', () => {
@@ -125,6 +124,22 @@ describe('the soldiers presenter', () => {
     expect(bodies.get(3)!.pose).toEqual([[1, 0.9, 0], 0.5, 0, 0, true, 1 / 60, 0, true, true, true, false, 0])
     expect(bodies.get(4)!.dead).toBe(true)
     expect(shadows).toEqual([[1, 0.9, 0]])
+  })
+
+  it('tells one killed while knocked down that it lies on its standing capsule, and one with no legs that it lies prone', () => {
+    const bodies = new Map<number, ReturnType<typeof body>>()
+    const avatars = { draw: (id: number) => bodies.get(id) ?? bodies.set(id, body()).get(id)! }
+    const presenters = new Presenters<Frame>()
+    presenters.add(new Soldiers({ apes: { draw: () => null } as never, avatars: avatars as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
+    const down = (flags: number, lost: number): Components => ({ kind: { kind: 0 }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags, stance: STANCE_DOWN, held: 0 }, motion: { vy: 0, knock_x: 0, knock_z: 0 }, limbs: { lost } })
+    const store = new SceneFeed()
+    store.push(10, new Map([[3, down(FLAG_DEAD, 0)], [4, down(FLAG_DEAD, LIMB_LEGS)], [5, down(0, 0)]]))
+    presenters.run(store.sampleAll(10), frame(10))
+    const prone = (id: number) => bodies.get(id)!.pose[9]
+    expect(prone(3)).toBe(false)
+    expect(prone(4)).toBe(true)
+    // Alive and knocked down, its ragdoll has it, and the gait is told it lies as before.
+    expect(prone(5)).toBe(true)
   })
 
   it('gives someone who plays from a headset to the apes, with its hands, and not to the soldiers', () => {

@@ -3,14 +3,10 @@
 //! Someone on foot's feet come down where their stride says (`figures.rs`); an ape goes on its
 //! hands, and each hand put down is heard as a step.
 
-use crate::revs::Ground;
+use client_core::audible::Ground;
+pub use looks::ground::{ground_of, wetness};
+use looks::ground::{STEP_FLOOR, STEP_WADE};
 use std::collections::HashMap;
-use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, SURFACE_SAND, SURFACE_WATER};
-
-/// Water deeper than this over the feet is waded through, metres (`STEP_WADE`).
-const STEP_WADE: f32 = 0.08;
-/// Feet this far over the bare ground are on a floor (a house's, a deck's), metres (`STEP_FLOOR`).
-const STEP_FLOOR: f32 = 0.35;
 /// How soon one of an ape's hands is heard coming down again after it last was, seconds: a hand
 /// that brushes the ground and lifts again is one step.
 const HAND_AGAIN: f32 = 0.18;
@@ -36,41 +32,10 @@ impl Footing {
             Footing::Ground(Ground::Mud) => "step_mud",
             Footing::Ground(Ground::Snow) => "step_snow",
             Footing::Ground(Ground::Ice) => "step_ice",
-            Footing::Ground(Ground::Water) | Footing::Wade => "step_water",
+            Footing::Ground(Ground::Water) => "step_water",
+            Footing::Wade => "step_wade",
             Footing::Floor => "step_floor",
         }
-    }
-}
-
-/// How wet `surface` (`SURFACE_*`) is, 0 to 1 (`surfaceWetness`): 0 for anything but marsh.
-pub fn wetness(surface: u8) -> f32 {
-    match surface {
-        SURFACE_MUD_DEEP => 1.0,
-        SURFACE_MUD => 0.65,
-        SURFACE_MUD_FAINT => 0.35,
-        _ => 0.0,
-    }
-}
-
-/// How `surface` (`SURFACE_*`) is heard underfoot or under a wheel (`groundOf`): in a `winter`
-/// world everything off the ploughed roads is snow and the marsh is frozen, and so is the water
-/// where it is `iced`.
-pub fn ground_of(surface: u8, winter: bool, iced: bool) -> Ground {
-    match surface {
-        SURFACE_WATER if iced => Ground::Ice,
-        SURFACE_WATER => Ground::Water,
-        SURFACE_ASPHALT => Ground::Tarmac,
-        _ if winter => {
-            if wetness(surface) > 0.0 {
-                Ground::Ice
-            } else {
-                Ground::Snow
-            }
-        }
-        _ if wetness(surface) > 0.0 => Ground::Mud,
-        SURFACE_DIRT => Ground::Gravel,
-        SURFACE_SAND => Ground::Sand,
-        _ => Ground::Grass,
     }
 }
 
@@ -146,6 +111,7 @@ impl Apes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_MUD, SURFACE_MUD_FAINT, SURFACE_WATER};
 
     #[test]
     fn the_footing_is_the_ground_as_heard_a_wade_in_water_or_a_floor_above_the_ground() {

@@ -1,5 +1,5 @@
 """
-Moves clips from one armature to another in Blender (docs/CHARACTER-LOOKS.md): the game's own
+Moves clips from one armature to another in Blender (docs/PEOPLE.md): the game's own
 procedural clips from the rig `build_character.py` poses, and the Universal Animation Library's
 hand-keyed clips (`library.py`), both onto the dummies' skeleton from `dummy.py`.
 

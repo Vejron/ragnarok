@@ -72,7 +72,7 @@ describe('craters', () => {
     expect(view.terrain!.heightAt(x - 0.01, z)).toBeCloseTo(view.terrain!.heightAt(x + 0.01, z), 1)
     // Far away it is as it was; the tile files are untouched (craters are measured from them).
     for (const [tile, heights] of fileHeights) expect(tile.ground).toEqual(heights)
-    // And it is handed to the ground's shader to be marked (SCORCH.md), in metres.
+    // And it is handed to the ground's shader to be marked (DESTRUCTION.md#scorch), in metres.
     expect(scene.craters.count).toBe(1)
     expect([...scene.craters.data.subarray(0, 4)]).toEqual([x, z, 6, 1.5])
   })

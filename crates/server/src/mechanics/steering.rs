@@ -1,5 +1,5 @@
 //! Driving round what is in the way, for a vehicle steered by the server off the road: a police car
-//! after someone across a field, a tank on its route (EMERGENCY.md, BOTS.md).
+//! after someone across a field, a tank on its route (TRAFFIC.md#emergency-services, BOTS.md).
 //!
 //! It feels ahead with a fan of rays at the height of its bumper, each as wide as the vehicle, and
 //! takes the way nearest the one it wants that is clear for as far as it needs to stop. Water deeper

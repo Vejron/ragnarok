@@ -166,7 +166,7 @@ fn build_game(first_id: u32, stats_writer: Option<mpsc::UnboundedSender<accounts
     Ok(game)
 }
 
-/// Has `SIGUSR1` put the world back as it was when the server started (LOAD-TEST.md): only someone
+/// Has `SIGUSR1` put the world back as it was when the server started (SERVER-PERFORMANCE.md#the-load-test): only someone
 /// on the server's own machine can send it, so it needs no password and no route of its own.
 /// `scripts/reset-world.sh` sends it.
 fn reset_on_signal(commands: mpsc::Sender<game::Command>) -> Result<()> {

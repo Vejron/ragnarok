@@ -4,67 +4,8 @@
 //! (`engines.checks.generated.json`). Nothing here allocates once it is made, so the mixer runs it on
 //! the audio thread.
 
-use serde::Deserialize;
+pub use client_core::audible::revs::{Grit, SynthSpec};
 use std::f64::consts::PI;
-
-/// How an engine is built, for the sound it makes (`SynthSpec` in the browser, each kind's in
-/// `kinds/engines.ts`).
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SynthSpec {
-    /// Cylinders that fire, 0 for an engine with no pistons (a turbine, a motor, a rocket).
-    pub cylinders: f64,
-    /// A four-stroke fires each cylinder every other turn of the crank; a two-stroke every turn.
-    pub stroke: u8,
-    /// Where in its cycle each cylinder fires, as fractions 0..1 of the cycle; evenly spaced when
-    /// left out.
-    #[serde(default)]
-    pub firing: Option<Vec<f64>>,
-    /// How unevenly the cylinders burn, 0..1, and how much each firing differs from the last.
-    pub imbalance: f64,
-    pub jitter: f64,
-    /// How long a firing's pulse rings in the pipe, milliseconds.
-    pub pulse: f64,
-    /// A diesel's hard knock on top of each firing, 0..1.
-    pub knock: f64,
-    /// The exhaust pipe's length, metres, and how strongly it rings, 0..0.95.
-    pub pipe: f64,
-    pub resonance: f64,
-    /// Cutoff of the exhaust's muffling at idle, Hz.
-    pub body: f64,
-    /// The roar of air drawn in, the valve train's ticking, and pops off the throttle, 0..1.
-    pub intake: f64,
-    pub mech: f64,
-    pub crackle: f64,
-    /// A whine at `whine_ratio` times the crank's turns a second, 0..1.
-    pub whine: f64,
-    pub whine_ratio: f64,
-    /// Broadband roar, 0..1, low-passed at `roar_hz` at full power.
-    pub roar: f64,
-    pub roar_hz: f64,
-    /// Overall loudness before the voice's own level.
-    pub gain: f64,
-    /// A howl over everything else: an Ion's scream.
-    #[serde(default)]
-    pub howl: Option<Howl>,
-}
-
-/// Two sawtooth voices a little apart in pitch, with a breath of noise, sung through two resonant
-/// formants, their pitch wavering and following the revs (`Howl` in the browser).
-#[derive(Clone, Debug, Deserialize)]
-pub struct Howl {
-    pub level: f64,
-    /// Its pitch, as times the crank's turns a second, and the second voice's above the first.
-    pub ratio: f64,
-    pub detune: f64,
-    /// The two formants' middles at the redline, Hz, and how sharply they ring.
-    pub formants: [f64; 2],
-    pub q: f64,
-    pub breath: f64,
-    /// How fast its pitch wavers, Hz, and how far, as a share of its pitch.
-    pub waver: f64,
-    pub depth: f64,
-}
 
 /// The speed of sound in an exhaust pipe's hot gas, m/s.
 const EXHAUST_SOUND: f64 = 480.0;
@@ -165,12 +106,12 @@ impl EngineSynth {
     pub fn new(spec: &SynthSpec, redline: f64, rate: f64, seed: u32) -> Self {
         let mut noise = Noise::new(seed);
         let cylinders = spec.cylinders.round().max(0.0) as usize;
-        let mut firing = spec.firing.clone().unwrap_or_else(|| (0..cylinders).map(|i| i as f64 / cylinders.max(1) as f64).collect());
+        let mut firing = spec.firing.map(<[f64]>::to_vec).unwrap_or_else(|| (0..cylinders).map(|i| i as f64 / cylinders.max(1) as f64).collect());
         firing.sort_by(f64::total_cmp);
         let strength = firing.iter().map(|_| 1.0 + spec.imbalance * 0.6 * noise.next()).collect();
         let samples = ((2.0 * spec.pipe / EXHAUST_SOUND) * rate).round().max(2.0) as usize;
         Self {
-            spec: spec.clone(),
+            spec: *spec,
             redline,
             rate,
             noise,
@@ -325,22 +266,6 @@ impl EngineSynth {
     }
 }
 
-/// The crunch under a wheel, a track or a hull (`Grit` in the browser): grains a second, how loud,
-/// where their tone sits, Hz, how sharp it is and how long each lasts, milliseconds.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-pub struct Grit {
-    pub rate: f64,
-    pub level: f64,
-    pub hz: f64,
-    pub ring: f64,
-    pub length: f64,
-}
-
-impl Grit {
-    /// None at all (`SILENT_GRIT`).
-    pub const SILENT: Grit = Grit { rate: 0.0, level: 0.0, hz: 1000.0, ring: 0.6, length: 4.0 };
-}
-
 /// Short grains of filtered noise at random moments (`GritSynth`).
 pub struct GritSynth {
     rate: f64,
@@ -387,7 +312,7 @@ impl GritSynth {
     }
 }
 
-/// What the browser's synths, revs and mix give for the inputs `quest-engines.spec.ts` chose.
+/// What the browser's synths give for the inputs `quest-engines.spec.ts` chose.
 #[cfg(test)]
 pub(crate) fn tests_checks() -> serde_json::Value {
     serde_json::from_str(include_str!("engines.checks.generated.json")).expect("the browser's checks")
@@ -411,10 +336,9 @@ mod tests {
 
     #[test]
     fn every_engine_sounds_as_the_browsers_does_sample_for_sample() {
-        let table = crate::revs::Table::read();
         for check in checks()["synths"].as_array().unwrap() {
             let kind = check["kind"].as_u64().unwrap() as u8;
-            let motor = table.motor(kind).expect("an engine");
+            let motor = client_core::audible::motor_of(kind).expect("an engine");
             let mut synth = EngineSynth::new(&motor.synth, motor.redline, 48_000.0, check["seed"].as_u64().unwrap() as u32);
             let block = check["block"].as_u64().unwrap() as usize;
             let mut made = Vec::new();

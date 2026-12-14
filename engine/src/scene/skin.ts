@@ -24,7 +24,15 @@ export class Skeleton {
  * `Geometry.bounds` by hand.
  */
 export class InstanceSkin {
+  /** The matrices, `boneCount × 16` numbers an instance, unless `source` gives them. */
   readonly matrices: Float32Array
+  /**
+   * Where the matrices are read from instead of `matrices`, or null: asked each time they are read, so
+   * it can hand out a view of memory something else writes them into and may move (the far crowd's
+   * poses in the WASM, whose memory growing empties every view taken of it before,
+   * `client/src/render/people.ts`).
+   */
+  source: (() => Float32Array) | null = null
   /** How many instances are posed: the bones of the first `count` are uploaded. */
   count = 0
   /** Bumped by `needsUpdate`, so the renderer uploads the bones again. */
@@ -32,6 +40,11 @@ export class InstanceSkin {
 
   constructor(readonly boneCount: number, readonly capacity: number) {
     this.matrices = new Float32Array(boneCount * capacity * 16)
+  }
+
+  /** The matrices as they are now: `source`'s, or `matrices`. */
+  current(): Float32Array {
+    return this.source ? this.source() : this.matrices
   }
 
   /** Call after changing `matrices`. */

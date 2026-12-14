@@ -1,6 +1,6 @@
 """
 Quaternius' Universal Animation Library 1 and 2, the free "Standard" tier (CC0): hand-keyed clips on
-a mannequin, which `build_character.py` retargets onto the game's people (docs/CHARACTER-LOOKS.md).
+a mannequin, which `build_character.py` retargets onto the game's people (docs/PEOPLE.md).
 
 itch.io will not hand the zips to a script, so they are downloaded by hand into
 `.cache/characters/ual/` as itch.io names them:

@@ -34,7 +34,7 @@ function harness() {
   const fx = { smoke: new Particles(50), glow: new Particles(10, true), skids: new Skidmarks(10), groundAt: () => 0, surfaceAt: () => 0, camera: new Vec3(0, 5, 10) }
   const world: VehicleWorld = {
     root: new Group(),
-    sounds: { begin() {}, end() {}, engine() {}, drop() {}, thud() {}, footstep() {} } as never,
+    sounds: { vehicle() {}, drop() {}, thud() {}, footstep() {} } as never,
     effects: {} as never,
     rounds: {} as never,
     debris: {} as never,

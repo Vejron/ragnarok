@@ -1,4 +1,5 @@
-import { InstancedMesh, Mesh, SCAR_BLOOD, SCAR_CRACK, SCAR_DENT, SCAR_GOUGE, SCAR_HOLE, SCAR_HOT, SCAR_SOOT, Scars, Vec3, type Material, type Node } from '@ragnarok/engine'
+import { InstancedMesh, Mesh, Scars, Vec3, type Material, type Node } from '@ragnarok/engine'
+import { HULL } from './looks'
 import { vehicleDef } from '@/sim/vehicles'
 import { nearestSurface, raySurface } from './surface'
 
@@ -35,19 +36,10 @@ interface Mark {
 
 /**
  * What each kind of mark is drawn as (scene/scars.ts), for a round of calibre 1 on a vehicle of size 1:
- * its reach and its dent's depth, metres, and its `SCAR_*` style. A bullet's (`light`) is a chip.
+ * its reach and its dent's depth, metres, and its `SCAR_*` style (`looks::hull`). A bullet's (`light`) is
+ * a chip, and a bullet through glass a crack, the same size whatever the round, metres in the mesh's frame.
  */
-const LOOKS: Record<MarkKind | 'chip' | 'crack', { radius: number; depth: number; style: number }> = {
-  hole: { radius: 0.3, depth: 0.12, style: SCAR_DENT | SCAR_HOLE | SCAR_SOOT | SCAR_HOT },
-  scuff: { radius: 0.34, depth: 0.16, style: SCAR_DENT | SCAR_SOOT | SCAR_HOT },
-  glance: { radius: 0.22, depth: 0.02, style: SCAR_GOUGE | SCAR_SOOT | SCAR_HOT },
-  blast: { radius: 0.9, depth: 0, style: SCAR_SOOT },
-  // Blood thrown onto the inside of a car from someone shot in it: its middle a hand's breadth across at `calibre` 1, spikes and runs well beyond.
-  blood: { radius: 0.2, depth: 0, style: SCAR_BLOOD },
-  chip: { radius: 0.05, depth: 0.004, style: SCAR_GOUGE | SCAR_DENT },
-  // A bullet through glass: the same size whatever the round, metres in the mesh's frame.
-  crack: { radius: 0.24, depth: 0, style: SCAR_CRACK },
-}
+const LOOKS = HULL.looks
 
 /** Whether a round `struck` glass (a car's, a cracked windscreen's): its hole is drawn as broken glass. */
 export function onGlass(struck: Pick<Struck, 'parent'>) {
@@ -155,7 +147,7 @@ export function splashed(root: Node, from: V, dir: V, max: number): Struck | nul
 }
 
 /**
- * Where rounds have struck armoured vehicles (HULL-DAMAGE.md): each mark is a scar on the mesh it struck
+ * Where rounds have struck armoured vehicles (VEHICLES.md#scars-and-the-blow): each mark is a scar on the mesh it struck
  * (scene/scars.ts), drawn by that mesh's own shader, so it slopes with the glacis and turns with the turret
  * or a Titan's arm. A hole is pressed in, black at its middle, ringed with blued steel and glowing as it
  * cools; a scuff is a scorched dent; a glance a gouge to bare metal; a blast beside it soot. A bullet's is
@@ -191,7 +183,7 @@ export class HullMarks {
         parent.scars = slot
       }
       const look = LOOKS[glass ? 'crack' : light && kind !== 'hole' && kind !== 'blast' ? 'chip' : kind]
-      const reach = glass ? look.radius * unit : look.radius * calibre * size * unit
+      const reach = glass ? look.reach * unit : look.reach * calibre * size * unit
       // A blast's soot has no way it came; it spreads round the nearest face.
       const dir = kind === 'blast' ? new Vec3(-normal.x, -normal.y, -normal.z) : way
       this.scars.add(slot, { x: local.x, y: local.y, z: local.z, radius: reach, dx: dir.x, dy: dir.y, dz: dir.z, style: look.style, depth: look.depth * calibre * size * unit, birth: now }, light)

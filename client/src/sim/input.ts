@@ -16,7 +16,7 @@ const FOLLOW_RATE = 2
 export type Stance = 'stand' | 'crouch' | 'prone'
 const NEXT_STANCE: Record<Stance, Stance> = { stand: 'crouch', crouch: 'prone', prone: 'stand' }
 
-/** The phone's apps (PHONE.md). */
+/** The phone's apps (GAME-MODES.md#the-phone). */
 export type PhoneApp = 'map' | 'jobs' | 'dealer'
 
 export interface InputSample {
@@ -83,7 +83,7 @@ export class InputController {
    */
   bombsight = false
   /**
-   * The phone held up in both hands (PHONE.md), and the app it shows: M brings it up on the map, T on
+   * The phone held up in both hands (GAME-MODES.md#the-phone), and the app it shows: M brings it up on the map, T on
    * the deliveries, the same key again puts it away and the other switches app. It frees the mouse to
    * tap it with while the keys still move the soldier, so the game counts as `locked` and does not pause.
    */
@@ -95,7 +95,7 @@ export class InputController {
   firstPerson = false
   /** F3 was pressed since last asked (`takeStatsToggle`): show or hide the HUD's network numbers. */
   private statsToggle = false
-  /** When turning the phone turns the view (GYRO-AIM.md). Off until the player picks a mode. */
+  /** When turning the phone turns the view (SOLDIER.md#gyro-aim). Off until the player picks a mode. */
   gyroMode: GyroMode = 'off'
   /** The player's gyro sensitivity, a multiple of `GYRO_GAIN`. */
   gyroSensitivity = 1

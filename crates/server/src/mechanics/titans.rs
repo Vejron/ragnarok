@@ -1,4 +1,4 @@
-//! What a Titan's fists and feet do (VEHICLES-XIV.md). The physics moves them (`sim`'s `limbs`): this
+//! What a Titan's fists and feet do (TITAN.md). The physics moves them (`sim`'s `limbs`): this
 //! passes its pilot's hands on to it, and makes what they meet feel it.
 //!
 //! - **A punch.** A closed fist moving at `TITAN_PUNCH_SPEED` or more throws the soldiers it meets, hurting

@@ -6,7 +6,7 @@ import { DRIVING_DISTANCE } from '@/render/scene'
 import { TRANSPORTER_MAX_SPEED, TRANSPORTER_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { TRANSPORTER_WHEELS } from '@/sim/slip'
 import { BOXER_FOUR } from './engines'
-import { PLAIN_CHOP, DRIVE, RIDE_INSIDE, type VehicleKind } from './kind'
+import { PLAIN_CHOP, DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 
 export const TRANSPORTER: VehicleKind = {
   kind: KIND_TRANSPORTER,
@@ -15,7 +15,7 @@ export const TRANSPORTER: VehicleKind = {
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,
-    seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the VW Transporter', chase: true, gauges: ['boost'], enclosed: true }, ...Array.from({ length: TRANSPORTER_SEATS - 1 }, () => RIDE_INSIDE)],
+    seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the VW Transporter', chase: true, gauges: ['boost'] }, ...Array.from({ length: TRANSPORTER_SEATS - 1 }, () => RIDE_ALONG)],
   },
   sound: {
     chop: PLAIN_CHOP,

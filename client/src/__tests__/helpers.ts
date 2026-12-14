@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Mesh, SkinnedMesh, type Node, type XYZ, Matrix4, Vector3 } from '@ragnarok/engine'
 import type { ModelFile } from '@/render/models'
+import type { Crowd } from '@/render/character'
+import init, { People } from '@/sim/wasm/sim'
 
 /** An axis-aligned box, empty until a point is put in it. */
 export class Box {
@@ -37,6 +39,8 @@ export function boxOf(root: Node): Box {
     const { positions, joints, weights } = node.geometry
     const count = positions.length / 3
     if (node instanceof SkinnedMesh && joints && weights) {
+      // The bones need not be under `root`: brought up to date as the renderer does before it draws.
+      for (const bone of node.skeleton.bones) bone.updateWorldMatrix(true, false)
       for (let i = 0; i < count; i++) {
         sum.set(0, 0, 0)
         for (let k = 0; k < 4; k++) {
@@ -80,4 +84,14 @@ export function readModels(...models: ModelFile[]) {
     copy.set(bytes)
     model.read(copy.buffer)
   }
+}
+
+/**
+ * Gives `crowd` the people in the WASM (`Crowd.posed`), which every character moves and is posed by:
+ * call once its model is in (`asset` or `use`), before any character is made.
+ */
+export async function posed(crowd: Crowd): Promise<Crowd> {
+  const { memory } = await init()
+  crowd.posed(People, memory)
+  return crowd
 }

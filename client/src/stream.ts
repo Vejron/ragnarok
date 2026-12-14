@@ -13,7 +13,7 @@ const PRIME_TIMEOUT_MS = 20000
 /**
  * The first frame waits for the tiles within this many metres of the player, not for all in range: the
  * ground to stand on and what is close enough to make out. The rest arrive behind the pause screen
- * over the next second or two, as they do when walking (LOAD-TIME.md).
+ * over the next second or two, as they do when walking (PERFORMANCE.md#cold-start-load-benchmjs).
  */
 export const PRIME_RADIUS = 150
 /** Wanted tiles are recomputed once the player has moved this far, metres. */

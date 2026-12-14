@@ -27,7 +27,7 @@ export interface CharacterState {
   winded: boolean
   /** The limbs lost (`LIMB_*`): one leg hops, none crawls. The server's to change. */
   lost: number
-  /** Ticks of knockdown left: thrown by a blast and lying helpless, counted on the ground (KNOCKDOWN.md). */
+  /** Ticks of knockdown left: thrown by a blast and lying helpless, counted on the ground (SOLDIER.md#knockdown). */
   down: number
   /** On skis: `knock` is all the speed, and walking is off. */
   skis: boolean
@@ -35,7 +35,7 @@ export interface CharacterState {
   skiStrain: number
   /** Swimming in deep water: no gravity, no gun, and `vy` is the stroke's. */
   swimming: boolean
-  /** A ghost (GHOSTS.md): flies through everything, `knock` and `vy` its velocity. The server's to change. */
+  /** A ghost (SOLDIER.md#ghosts): flies through everything, `knock` and `vy` its velocity. The server's to change. */
   ghost: boolean
 }
 
@@ -392,53 +392,6 @@ export class SimMotor {
   /** Writes where the points of basket `key`'s chains are into `out`. False when they hang still or are not hung: nothing new to draw. */
   chainPoints(key: number, out: Float32Array): boolean {
     return this.sim.chainPoints(key, out)
-  }
-
-  /**
-   * Makes ragdoll `key` (`crates/sim/src/ragdoll.rs`) from `segments`, thrown at `velocity` turning at
-   * `spin`, without the limbs in `lost`. Whether it was made.
-   */
-  spawnRagdoll(key: number, segments: Float32Array, side: Vec3, velocity: Vec3, spin: Vec3, lost: number): boolean {
-    return timed(() => this.sim.spawnRagdoll(key, segments, side[0], side[1], side[2], velocity[0], velocity[1], velocity[2], spin[0], spin[1], spin[2], lost))
-  }
-
-  /** Where ragdoll `key`'s soldier really is: its pelvis is pulled there. */
-  setRagdollTarget(key: number, at: Vec3) {
-    this.sim.setRagdollTarget(key, at[0], at[1], at[2])
-  }
-
-  stepRagdolls(dt: number) {
-    timed(() => this.sim.stepRagdolls(dt))
-  }
-
-  /** Ragdoll `key`'s parts (position and rotation each), or null when there is no such ragdoll. */
-  ragdollPose(key: number): Float32Array | null {
-    const pose = this.sim.ragdollPose(key)
-    return pose.length ? pose : null
-  }
-
-  removeRagdoll(key: number) {
-    this.sim.removeRagdoll(key)
-  }
-
-  /** Lets ragdoll `key`'s pelvis go: a dead body flies free. */
-  clearRagdollTarget(key: number) {
-    this.sim.clearRagdollTarget(key)
-  }
-
-  /** Adds `velocity` (m/s) to every part of ragdoll `key`, or to `part` alone (`RAGDOLL_HEAD` and so on). */
-  pushRagdoll(key: number, velocity: Vec3, part = -1) {
-    this.sim.pushRagdoll(key, velocity[0], velocity[1], velocity[2], part < 0 ? 0xffffffff : part)
-  }
-
-  /** Takes the limbs in `limbs` (`LIMB_*`) off ragdoll `key`. */
-  severRagdoll(key: number, limbs: number) {
-    this.sim.severRagdoll(key, limbs)
-  }
-
-  /** Whether every part of ragdoll `key` lies still. */
-  ragdollAsleep(key: number): boolean {
-    return this.sim.ragdollAsleep(key)
   }
 
   /**

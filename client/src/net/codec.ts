@@ -47,7 +47,7 @@ export const FLAG_DEAD = 1 << 1
 export const FLAG_CROUCHING = 1 << 2
 /** A soldier holds aim with a gun in hand: drawn brought up to the eye. */
 export const FLAG_AIMING = 1 << 3
-/** A soldier is reloading the gun in hand: played from when the bit comes on (GUN-HANDLING.md). */
+/** A soldier is reloading the gun in hand: played from when the bit comes on (PEOPLE.md#gun-handling). */
 export const FLAG_RELOADING = 1 << 4
 /** A rooster is mid-crow. */
 export const FLAG_CROWING = 1 << 7
@@ -300,7 +300,7 @@ export function encodeRtc(peer: number, kind: number, json: string): Uint8Array 
   return encode(writeRtc({ peer, kind, json }))
 }
 
-/** A tap on the delivery phone (`PHONE_*`, DELIVERY.md). Goes down the signaling stream, not as a datagram. */
+/** A tap on the delivery phone (`PHONE_*`, GAME-MODES.md#deliveries). Goes down the signaling stream, not as a datagram. */
 export function encodePhone(action: number, job: number): Uint8Array {
   return encode(writePhone({ action, job }))
 }

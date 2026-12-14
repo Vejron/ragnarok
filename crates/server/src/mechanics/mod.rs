@@ -72,6 +72,7 @@ pub use movement::Movement;
 pub use tearing::Tearing;
 pub use npcs::{Npcs, calling};
 pub use pickups::Pickups;
+pub(crate) use pickups::lying as pickups_lying;
 pub use scores::Scores;
 pub use stats::{Account, Statistics};
 pub use spawn::{Spawn, usable as spawn_usable};
@@ -178,7 +179,7 @@ pub fn default_mechanics() -> Vec<Box<dyn Mechanic>> {
 }
 
 /// What a tap on player `id`'s phone asks: to buy a vehicle at the dealer they stand by
-/// (`PHONE_ORDER`, DEALERS.md), or something of the delivery board.
+/// (`PHONE_ORDER`, GAME-MODES.md#vehicle-dealers), or something of the delivery board.
 pub(crate) fn phone(world: &mut crate::game::World, id: u32, phone: shared::protocol::Phone) {
     if phone.action == shared::consts::PHONE_ORDER {
         if let Ok(kind) = u8::try_from(phone.job) {

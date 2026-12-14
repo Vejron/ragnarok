@@ -1,6 +1,6 @@
 """
 The game's people: men and women made by MPFB 2 (MakeHuman), fitted onto the game's own skeleton
-(docs/CHARACTER-LOOKS.md). `mpfb_bodies.py` makes them, dressed for each look, into
+(docs/PEOPLE.md). `mpfb_bodies.py` makes them, dressed for each look, into
 `.cache/characters/mpfb/people.blend`; this reads that file, so the build needs no MPFB.
 
 `build(groups, materials)` builds the target armature (the game's bone names, `dummy.PARENT`, standing in
@@ -672,7 +672,7 @@ def gear(look, frame, groups):
 def load():
     """Brings the looks and the skins in from `SOURCE`."""
     if not os.path.exists(SOURCE):
-        raise SystemExit(f"The people's source is not at {SOURCE}: run tools/character/mpfb_bodies.py (docs/CHARACTER-LOOKS.md).")
+        raise SystemExit(f"The people's source is not at {SOURCE}: run tools/character/mpfb_bodies.py (docs/PEOPLE.md).")
     with bpy.data.libraries.load(SOURCE, link=False) as (src, dst):
         dst.collections = [c for c in src.collections if c.startswith("look_")]
         dst.images = [i for i in src.images if i.startswith("skin_")]

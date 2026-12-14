@@ -1,23 +1,21 @@
 import { Vector3, type Node } from '@ragnarok/engine'
-import { AIR_AMBULANCE_LAMP } from '@/sim/consts'
+import { KIND_AIR_AMBULANCE } from '@/sim/consts'
 import { parseModel } from './models'
-import { RotorModel, type RotorLook } from './rotor'
+import { RotorModel } from './rotor'
 import { litMaterial } from './lit'
+import { rotorOf, searchlightOf } from './looks'
 import { assetUrl } from '@/assets'
 
 export const AIR_AMBULANCE_MODEL_URL = assetUrl('models/air_ambulance.glb')
 
-/**
- * The fan's ten blades turn slower than the main rotor here, where a real one's turn nine times as
- * fast: at that speed they would seem to stand still or run backwards at sixty frames a second.
- */
-const ROTORS: RotorLook = { speed: 28, tail: 0.55 }
 /** Clearer than the gunship's, so that those aboard show through it. */
 const GLASS_OPACITY = 0.3
-/** How far the searchlight is dipped below the nose: a rise over a run of 1. */
-const LAMP_DIP = 0.25
-/** How far ahead of the lamp's middle the beam starts, metres, so it does not light the nose over it. */
-const LAMP_AHEAD = 0.4
+/** Where the searchlight fixed under the nose is, how far ahead of it its beam starts, and how far it is dipped (`looks`). */
+const LAMP = (() => {
+  const searchlight = searchlightOf(KIND_AIR_AMBULANCE)
+  if (!('nose' in searchlight)) throw new Error('its searchlight is fixed under its nose')
+  return searchlight
+})()
 let asset: Node | null = null
 
 /**
@@ -47,18 +45,18 @@ export class AirAmbulanceModel extends RotorModel {
 
   constructor() {
     if (!asset) throw new Error('loadAirAmbulanceModel() must finish before air ambulances are created')
-    super(asset.clone(), ROTORS)
+    super(asset.clone(), rotorOf(KIND_AIR_AMBULANCE))
   }
 
   /** From just ahead of the lamp under the nose, along it and dipped towards the ground ahead. */
   searchlight() {
     const { position, quaternion } = this.root
-    const [x, y, z] = AIR_AMBULANCE_LAMP
-    this.beam.at.set(x, y, z - LAMP_AHEAD).applyQuaternion(quaternion)
+    const [x, y, z] = LAMP.nose
+    this.beam.at.set(x, y, z - LAMP.ahead).applyQuaternion(quaternion)
     this.beam.at.x += position.x
     this.beam.at.y += position.y
     this.beam.at.z += position.z
-    this.beam.direction.set(0, -LAMP_DIP, -1).normalize().applyQuaternion(quaternion)
+    this.beam.direction.set(0, -LAMP.dip, -1).normalize().applyQuaternion(quaternion)
     return this.beam
   }
 }

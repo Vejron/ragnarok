@@ -10,12 +10,14 @@
 //                                       [--every 0.4] [--label <name>] [--quality high] [--scale 1]
 //                                       [--url <url>] [--out <dir>] [--probe <js>]
 //                                       [--craters 0] [--people 0] [--cars 0] [--deer 0] [--reach 150]
+//                                       [--deaths 0]
 //
 // `chaos` is the end of a long fight: `--craters` already dug within `--reach` metres, `--people` on
 // foot and `--cars` driving round with their crews (fed to the game as the bytes of whole snapshots,
 // encoded before the walk, as there is no server), and the player walking a circle for `--seconds` while another crater lands
 // every `--every` seconds. `--deer` adds herds of 25 deer and stags within `--reach`, each herd grazing,
-// walking and galloping by turns, eight seconds of each, the herds out of step.
+// walking and galloping by turns, eight seconds of each, the herds out of step. `--deaths` kills that
+// many of the living people a minute, each thrown by a blow, and has them get up again 12 seconds later.
 //
 // `--shoot` saves pictures of a demolition to `--out`: just after the first cut, half way, and at the end;
 // of `chaos`, one at the end.
@@ -247,7 +249,7 @@ await evaluate(`(() => {
      * encoded before the walk starts: that stands in for the server, and is no part of what a client
      * spends.
      */
-    async chaos(kinds, craters, people, cars, seconds, every, reach, shoot, deer = 0) {
+    async chaos(kinds, craters, people, cars, seconds, every, reach, shoot, deer = 0, deaths = 0) {
       const { snapshotBytes } = await import('/src/__tests__/snapshots.ts')
       const p = state().position
       const [x0, z0] = [p[0], p[2]]
@@ -271,6 +273,10 @@ await evaluate(`(() => {
         const a = next() * Math.PI * 2, d = 5 + Math.sqrt(next()) * (reach - 5)
         return { id: FIRST + i, cx: x0 + Math.sin(a) * d, cz: z0 + Math.cos(a) * d, r: 3 + next() * 8, w: (next() < 0.5 ? -1 : 1) * (0.15 + next() * 0.3), phase: next() * 6.28, dead: i % 6 === 5, kind: i % 3 === 0 ? kinds.officer : kinds.civilian, wire: null }
       })
+      // When each of the living dies, seconds into the walk, taken in turn; each lies dead for 12 seconds.
+      const living = walkers.filter((w) => !w.dead)
+      for (const w of living) w.dies = []
+      for (let k = 0; deaths > 0 && living.length > 0 && (k + 0.5) * (60 / deaths) < seconds; k++) living[k % living.length].dies.push((k + 0.5) * (60 / deaths))
       const drivers = []
       const driving = Array.from({ length: cars }, (_, i) => {
         const police = i % 3 === 0
@@ -307,6 +313,13 @@ await evaluate(`(() => {
         }
         for (const w of walkers) {
           if (w.dead && w.wire) { out.set(w.id, w.wire); continue }
+          const died = w.dies?.find((t) => t <= seconds && seconds < t + 12)
+          if (died !== undefined && w.wire) {
+            // Where it fell, dead, with the blow that killed it at first.
+            const knock = seconds - died < 0.2 ? 600 : 0
+            out.set(w.id, { ...w.wire, motion: { vy: 0, knock_x: knock, knock_z: 0 }, flags: { flags: kinds.grounded | kinds.dead, stance: 0 } })
+            continue
+          }
           const a = w.phase + seconds * w.w
           const [x, z] = [w.cx + Math.sin(a) * w.r, w.cz + Math.cos(a) * w.r]
           const yaw = Math.atan2(-Math.cos(a) * Math.sign(w.w), Math.sin(a) * Math.sign(w.w))
@@ -402,7 +415,7 @@ if (scenario === 'drive') {
   const done = await evaluate(`(async () => {
     const c = await import('/src/net/codec.ts')
     const kinds = { civilian: c.KIND_CIVILIAN, officer: c.KIND_OFFICER, police: c.KIND_POLICE_CAR, car: c.KIND_VOLVO_240, grounded: c.FLAG_GROUNDED, dead: c.FLAG_DEAD, lamp: c.FLAG_LAMP, siren: c.FLAG_SIREN, deer: c.KIND_DEER, stag: c.KIND_STAG, grazing: c.FLAG_GRAZING }
-    return await window.__bench.chaos(kinds, ${craters}, ${people}, ${cars}, ${seconds}, ${every}, ${Number(option('reach', 150))}, ${args.includes('--shoot')}, ${deer})
+    return await window.__bench.chaos(kinds, ${craters}, ${people}, ${cars}, ${seconds}, ${every}, ${Number(option('reach', 150))}, ${args.includes('--shoot')}, ${deer}, ${Number(option('deaths', 0))})
   })()`)
   what = `walked a circle for ${seconds} s among ${done?.craters} craters (one more every ${every} s), ${done?.people} people on foot, ${done?.cars} cars with ${done?.crews} aboard and ${done?.deer} deer; drawn at the end: ${JSON.stringify(done?.drawn)}`
 } else {

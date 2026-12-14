@@ -1,6 +1,6 @@
 //! A pilot's cockpit in the headset (`shared::cockpit`): the stick and the throttle lever the
 //! player's hands close on and move, and how the stick, the lever and the dials' needles are drawn
-//! for what they show ([docs/COCKPIT.md](../../../docs/COCKPIT.md)).
+//! for what they show ([docs/VEHICLES.md#cockpits](../../../docs/VEHICLES.md#cockpits)).
 //!
 //! - **The stick** is taken by a grip that closes round its handle. Moved ahead the nose goes down,
 //!   to the side it turns that way: the same as the right thumbstick pushed as far

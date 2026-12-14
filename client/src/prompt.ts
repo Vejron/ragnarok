@@ -29,7 +29,7 @@ export interface Where {
   seat: { kind: number; index: number } | null
   /** Riding a ski lift's chair (`off`), or beside one they can sit on (`ride`), as the server judges it. */
   lift?: 'ride' | 'off' | null
-  /** Standing within reach of a vehicle dealer's carport (DEALERS.md). */
+  /** Standing within reach of a vehicle dealer's carport (GAME-MODES.md#vehicle-dealers). */
   dealer?: boolean
 }
 

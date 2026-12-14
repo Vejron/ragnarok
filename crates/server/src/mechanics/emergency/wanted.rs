@@ -1,4 +1,4 @@
-//! Who the police are after (EMERGENCY.md). A player who hurts a civilian, attacks the emergency
+//! Who the police are after (TRAFFIC.md#emergency-services). A player who hurts a civilian, attacks the emergency
 //! services, takes a car in front of the police or fires a gun near them is *wanted*: they carry
 //! heat, shown to them as one to five stars, faint while no police see them. The more stars, the more police cars come, and from
 //! three the police shoot to kill where before they only arrest.

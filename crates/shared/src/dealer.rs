@@ -1,4 +1,4 @@
-//! A vehicle dealer's carport (DEALERS.md): a flat roof on steel posts against an OSM store's wall,
+//! A vehicle dealer's carport (GAME-MODES.md#vehicle-dealers): a flat roof on steel posts against an OSM store's wall,
 //! open on the side facing the store's parking. Every carport has the same layout in its own frame
 //! (`Dealer`): X runs across its mouth, Z out of the mouth onto the lot, and the carport fills
 //! `-DEALER_PORT[1]..0` along Z, its back against the store's wall.

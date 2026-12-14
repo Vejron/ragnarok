@@ -4,7 +4,7 @@ import type { GyroMode } from './sim/gyro'
 export interface Controls {
   /** The view is from the player's eyes rather than from behind (B switches it in the game). */
   firstPerson: boolean
-  /** When turning the phone turns the view (GYRO-AIM.md). */
+  /** When turning the phone turns the view (SOLDIER.md#gyro-aim). */
   gyro: GyroMode
   /** Gyro sensitivity, a multiple of the standard gain, `GYRO_SENSITIVITY_MIN..MAX`. */
   gyroSensitivity: number

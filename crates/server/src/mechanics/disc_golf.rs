@@ -1,4 +1,4 @@
-//! Disc golf, on a world with baskets (`WorldFile::disc_golf`, DISC-GOLF.md). A player with a disc
+//! Disc golf, on a world with baskets (`WorldFile::disc_golf`, GAME-MODES.md#disc-golf). A player with a disc
 //! (`ITEM_DISC_DRIVER`, `ITEM_DISC_PUTTER`) throws it on golf's swing meter (`shared::golf::Meter`,
 //! stepped by `Combat`'s item use): fire held for the power, let go, and pressed again on the line,
 //! early for a hyzer and late for an anhyzer. The disc flies as a projectile (`projectiles::Glides`)
@@ -7,7 +7,7 @@
 //! into a basket's chains drops into the tray: everyone is told who holed out, and in how many throws.
 //!
 //! A disc that hits someone on the way hurts them by how hard it was going, a revolver round's worth at
-//! most, and a hard one knocks them down (KNOCKDOWN.md). It drops where it hit them.
+//! most, and a hard one knocks them down (SOLDIER.md#knockdown). It drops where it hit them.
 
 use super::Mechanic;
 use super::projectiles::{Flying, Glides, Projectile, Velocity};

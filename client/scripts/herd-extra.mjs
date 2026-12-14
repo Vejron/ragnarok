@@ -2,7 +2,7 @@
 // 150 m ahead of the camera within its view, half of them grazing. `static` poses them once, so only
 // drawing them is timed; `noshadow` also stops them casting shadows; `nolod` draws every one with all
 // its triangles, however far; `live` poses them and sends their bones again every frame, as the game
-// does (docs/HERDS.md).
+// does (docs/PEOPLE.md#herds).
 //
 //   node client/scripts/gpu-bench.mjs --world umea --views forest \
 //     --extra "h2000=$(node client/scripts/herd-extra.mjs 2000)" --extra "live=$(node client/scripts/herd-extra.mjs 2000 live)"

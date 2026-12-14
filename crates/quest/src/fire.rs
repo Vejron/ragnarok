@@ -10,6 +10,7 @@ use client_core::mounted::Mounted;
 use client_core::others::InFlight;
 use client_core::rounds::{Leaving, Rounds};
 use shared::protocol::*;
+use crate::figures::Kick;
 use crate::sound::Launch;
 use std::collections::{HashMap, HashSet};
 use vkengine::arena::Vertex;
@@ -64,6 +65,8 @@ pub enum Heard {
     Ricochet { at: [f64; 3] },
     /// Vehicle `vehicle` collided with something.
     Crash { at: [f64; 3], vehicle: u32 },
+    /// Vehicle `vehicle` scrapes along something: it grinds (`WEAPON_SCRAPE`).
+    Scrape { vehicle: u32 },
     /// Something was launched: a rocket, a bomb or a grenade new in the air.
     Launch { at: [f64; 3], what: Launch },
     /// A round came down in open water: a tall column where it went in (`WEAPON_SPLASH`).
@@ -177,6 +180,14 @@ pub struct Fire {
     /// The ends of rounds this client never flew (its spawn was lost, or it had already run out of
     /// range) that the picture has not reached yet: the tick each is seen on, and where, metres.
     loose: Vec<(u32, [f64; 3])>,
+    /// What was done with something in hand that the picture has not reached yet, told by a shot of
+    /// its own (a shotgun's, a flare's, a Carl Gustaf's, a swing, a throw): the tick each is seen on,
+    /// and who did what.
+    kicks: Vec<(u32, u32, Kick)>,
+    /// Who fired, swung or threw that the picture has reached since the caller last took them, the
+    /// rounds that left their guns among them: their arm kicks, or the swing plays (the browser's
+    /// `Character.fire` and `swing`).
+    pub kicked: Vec<(u32, Kick)>,
     /// What is heard of the server's shots that the picture has not reached yet (a glance off
     /// armour, a crash), each with the tick it is seen on.
     told: Vec<(u32, Heard)>,
@@ -207,7 +218,7 @@ pub struct Ended {
 
 impl Fire {
     pub fn new(engine: &mut Engine) -> Result<Self> {
-        Ok(Self { light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, mounted: Mounted::default(), hits: Vec::new(), behind: HashMap::new(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), loose: Vec::new(), told: Vec::new(), launched: HashSet::new(), ear: None, ended: Vec::new() })
+        Ok(Self { light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, mounted: Mounted::default(), hits: Vec::new(), behind: HashMap::new(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), loose: Vec::new(), kicks: Vec::new(), kicked: Vec::new(), told: Vec::new(), launched: HashSet::new(), ear: None, ended: Vec::new() })
     }
 
     /// A mark of light at `position`, reaching `size` metres from its middle: yellow, or red.
@@ -234,9 +245,22 @@ impl Fire {
         if shot.weapon == WEAPON_BULLET && self.loose.len() < MOST_PANES {
             self.loose.push((tick, at));
         }
+        // A gun whose round is not flown went off; a club was swung or a disc thrown.
+        let kick = match shot.weapon {
+            WEAPON_SHOTGUN | WEAPON_FLARE | WEAPON_LAUNCHER => Some(Kick::Fired),
+            WEAPON_GOLF => Some(Kick::Swung { from_top: false }),
+            WEAPON_DISC => Some(Kick::Swung { from_top: true }),
+            _ => None,
+        };
+        if let Some(kick) = kick
+            && self.kicks.len() < MOST_WAITING
+        {
+            self.kicks.push((tick, shot.shooter, kick));
+        }
         let heard = match shot.weapon {
             WEAPON_RICOCHET => Some(Heard::Ricochet { at }),
             WEAPON_CRASH => Some(Heard::Crash { at, vehicle: shot.shooter }),
+            WEAPON_SCRAPE => Some(Heard::Scrape { vehicle: shot.shooter }),
             WEAPON_SPLASH => Some(Heard::Splash { at }),
             _ => None,
         };
@@ -277,6 +301,13 @@ impl Fire {
             self.heard.push(Heard::Blast { at, weapon });
             self.blasted.push((at, radius));
             effects::blast(particles, at, radius, &profile, effects::Under::of(surface(at[0], at[2])));
+            false
+        });
+        self.kicks.retain(|&(seen_on, shooter, kick)| {
+            if f64::from(seen_on) > tick {
+                return true;
+            }
+            self.kicked.push((shooter, kick));
             false
         });
         self.told.retain(|&(seen_on, heard)| {
@@ -336,6 +367,7 @@ impl Fire {
                 rounds.drawn_from(id, muzzle);
             }
             let at = muzzle.unwrap_or(from);
+            self.kicked.push((shooter, Kick::Fired));
             self.heard.push(Heard::Shot { at, item });
             effects::muzzle(particles, at, heading, looks::muzzles::small_arms_of(item));
         }

@@ -25,8 +25,9 @@ use shared::protocol::*;
 pub const RATE: u32 = 48_000;
 /// The sounds heard at once at most; one more is not played.
 const VOICES: usize = 24;
-/// The vehicles heard at once at most, and room for as many more fading out.
-pub const RUNNING: usize = 6;
+/// The vehicles heard at once at most, as `client_core::audible` decides them for both clients, and
+/// room for as many more fading out.
+pub const RUNNING: usize = client_core::audible::MAX_VOICES;
 /// How much of the mix reaches the speakers.
 const MASTER: f32 = 0.6;
 /// How loud others' voices on the voice channel are, before `MASTER`: about as loud as the
@@ -88,14 +89,10 @@ impl Muffle {
     }
 
     /// What a listener hears the world through: water once their head is under it; a cabin while
-    /// they are alive in seat `seat` of a `kind`, unless its crew sit in the open or the seat is on
-    /// its turning mount (a tank's roof gunner, a technical's) or it is a drone flown from afar;
+    /// they are alive in seat `seat` of a `kind` that is closed in (`looks::KindLook::enclosed`);
     /// otherwise nothing.
     pub fn of(seat: Option<(u8, u8)>, alive: bool, underwater: bool) -> Muffle {
-        let shut = |(kind, seat): (u8, u8)| {
-            let def = shared::vehicles::vehicle_def(kind);
-            def.crew != shared::vehicles::Exposure::Open && def.drone.is_none() && def.mount_seat.is_none_or(|mount| mount.seat != usize::from(seat))
-        };
+        let shut = |(kind, seat): (u8, u8)| looks::look(kind).is_some_and(|look| look.enclosed(seat));
         if underwater {
             Muffle::Water
         } else if alive && seat.is_some_and(shut) {
@@ -223,7 +220,7 @@ enum Message {
     /// What the world outside is heard through now.
     Muffle(Muffle),
     /// A sound that lasts while its source does starts, or is told how it sounds now; or is let go.
-    Hold(u32, crate::flights::Kind, crate::flights::Told),
+    Hold(u32, client_core::audible::Sound, client_core::audible::Told),
     Release(u32),
     /// What the ambience's beds should be now.
     Ambience(crate::ambience::Told),
@@ -463,22 +460,7 @@ fn pole(hz: f32) -> f32 {
     1.0 - (-std::f32::consts::TAU * hz / RATE as f32).exp()
 }
 
-/// What a filter of a synthesised sound lets through.
-#[derive(Clone, Copy)]
-enum Pass {
-    Low,
-    High,
-    Band,
-}
-
-/// The shape of a tone.
-#[derive(Clone, Copy)]
-enum Wave {
-    Sine,
-    Square,
-    Saw,
-    Triangle,
-}
+use looks::sounds::{Pass, Recipe, Tone, Wave};
 
 /// A sound being made, at `RATE`, and the chance its noise draws from.
 struct Synth {
@@ -499,11 +481,6 @@ impl Synth {
     /// The next of the chance, 0 to 1.
     fn chance(&mut self) -> f32 {
         self.noise() * 0.5 + 0.5
-    }
-
-    /// A share to vary a pitch, a length or a level by, 0.85 to 1.15, so no two steps are the same.
-    fn jitter(&mut self) -> f32 {
-        0.85 + self.chance() * 0.3
     }
 
     /// The next of the noise, -1 to 1.
@@ -700,248 +677,46 @@ fn calls() -> Vec<(&'static str, Clip)> {
     made
 }
 
-/// The sounds the browser makes without a recording, by name: a hit landed (`hit`), one that
-/// killed (`kill`), harm taken at its hardest (`hurt`), a shotgun, a tree struck, splitting and
-/// landing at their loudest (`tree_hit`, `tree_crack` and `tree_thud`), and something heavy landing
-/// at its loudest (`thud`, the browser's `VehicleSounds.thud`).
+/// How many ways a recipe with chance in it is rendered: one is drawn at chance each time it is
+/// played, so no two steps sound the same.
+const WAYS: u32 = 4;
+
+/// A number drawn evenly between the least and the most of `range` from `synth`'s chance, or the
+/// one number where both are the same.
+fn draw(synth: &mut Synth, [least, most]: [f32; 2]) -> f32 {
+    if most > least { least + synth.chance() * (most - least) } else { least }
+}
+
+/// `recipe` (`looks::sounds`) rendered once, what it draws at chance drawn from `seed`.
+fn rendered(recipe: &Recipe, seed: u32) -> Clip {
+    let mut made = Synth::seeded(recipe.end(), seed);
+    for layer in recipe.layers {
+        for n in 0..layer.count {
+            let from = draw(&mut made, layer.from);
+            let length = draw(&mut made, layer.length);
+            let level = draw(&mut made, layer.level);
+            let delay = draw(&mut made, layer.delay) + layer.every * f32::from(n);
+            match layer.tone {
+                Tone::Burst(pass) => made.burst(pass, from, layer.to, length, level, delay),
+                Tone::Ping(wave) => made.ping(wave, from, layer.to, length, level, delay),
+            }
+        }
+    }
+    made.clip()
+}
+
+/// The sounds the browser makes without a recording, by name: every recipe of `looks::sounds` (a
+/// hit landed, harm taken, a shotgun, a tree struck, a thud, the guns' and machines' sounds, the
+/// crashes, a gun being worked and the steps on each footing), each at its loudest and one with
+/// chance in it `WAYS` ways; and the Quest's own heartbeat and calls of the ambience.
 fn synthesised() -> Vec<(&'static str, Clip)> {
-    let mut hit = Synth::new(0.1);
-    hit.ping(Wave::Square, 1900.0, 1500.0, 0.05, 0.16, 0.0);
-    hit.burst(Pass::High, 3500.0, 2500.0, 0.04, 0.18, 0.0);
-    let mut kill = Synth::new(0.35);
-    kill.ping(Wave::Square, 1900.0, 1500.0, 0.05, 0.16, 0.0);
-    kill.burst(Pass::High, 3500.0, 2500.0, 0.04, 0.18, 0.0);
-    kill.ping(Wave::Sine, 160.0, 60.0, 0.28, 0.6, 0.03);
-    kill.ping(Wave::Square, 1300.0, 1000.0, 0.08, 0.14, 0.07);
-    let mut hurt = Synth::new(0.25);
-    hurt.ping(Wave::Sine, 130.0, 50.0, 0.22, 0.8, 0.0);
-    hurt.burst(Pass::Low, 1100.0, 250.0, 0.16, 0.55, 0.0);
-    let mut shotgun = Synth::new(0.3);
-    shotgun.burst(Pass::Low, 2200.0, 200.0, 0.28, 0.9, 0.0);
-    shotgun.burst(Pass::Low, 3200.0, 300.0, 0.14, 0.7, 0.0);
-    shotgun.ping(Wave::Sine, 140.0, 50.0, 0.08, 0.5, 0.0);
-    let mut tree_hit = Synth::new(0.55);
-    tree_hit.ping(Wave::Sine, 140.0, 50.0, 0.25, 0.9, 0.0);
-    tree_hit.burst(Pass::Low, 900.0, 200.0, 0.22, 0.8, 0.0);
-    tree_hit.burst(Pass::High, 3000.0, 2000.0, 0.5, 0.2, 0.03);
-    let mut tree_crack = Synth::new(0.5);
-    tree_crack.burst(Pass::Band, 1800.0, 500.0, 0.35, 0.8, 0.0);
-    tree_crack.ping(Wave::Square, 320.0, 90.0, 0.15, 0.3, 0.0);
-    // The browser's four splinters fall at chance; here at fixed moments, the same each time.
-    for (i, (hz, late)) in [(900.0, 0.02), (1250.0, 0.04), (700.0, 0.03), (1450.0, 0.01)].into_iter().enumerate() {
-        tree_crack.ping(Wave::Square, hz, 200.0, 0.05, 0.15, i as f32 * 0.07 + late);
-    }
-    let mut tree_thud = Synth::new(0.7);
-    tree_thud.ping(Wave::Sine, 90.0, 35.0, 0.35, 0.9, 0.0);
-    tree_thud.burst(Pass::Low, 700.0, 150.0, 0.3, 0.6, 0.0);
-    tree_thud.burst(Pass::High, 3500.0, 2500.0, 0.6, 0.15, 0.05);
-    let mut thud = Synth::new(0.4);
-    thud.ping(Wave::Sine, 110.0, 45.0, 0.2, 0.7, 0.0);
-    thud.burst(Pass::Low, 500.0, 120.0, 0.18, 0.5, 0.0);
-    let mut made = vec![("hit", hit.clip()), ("kill", kill.clip()), ("hurt", hurt.clip()), ("shotgun", shotgun.clip()), ("tree_hit", tree_hit.clip()), ("tree_crack", tree_crack.clip()), ("tree_thud", tree_thud.clip()), ("thud", thud.clip())];
-    made.extend(machines());
-    made.extend(steps());
-    made.extend(calls());
-    made.extend(crate::handling::Handling::ALL.into_iter().map(|sound| (sound.name(), handling(sound).clip())));
-    made
-}
-
-/// How many ways each footing's step is made: one is drawn at chance each time.
-const STEP_WAYS: u32 = 4;
-
-/// A foot coming down at its loudest, each footing a few ways (the browser's `step`, which is made
-/// anew each time at chance): the heel's thump and what it lands on, a scuff on tarmac, gravel's
-/// crunch, snow's squeak, a squelch, a splash, a hollow floor; and the kit rattling on a sprint
-/// (`step_kit`). How hard the foot came down is how loud it is played.
-fn steps() -> Vec<(&'static str, Clip)> {
-    use crate::revs::Ground;
-    use crate::steps::Footing;
-    let footings = [Ground::Tarmac, Ground::Gravel, Ground::Grass, Ground::Sand, Ground::Mud, Ground::Snow, Ground::Ice, Ground::Water].map(Footing::Ground).into_iter().chain([Footing::Floor]);
     let mut made = Vec::new();
-    for (k, footing) in footings.enumerate() {
-        for way in 0..STEP_WAYS {
-            let mut step = Synth::seeded(0.25, k as u32 * STEP_WAYS + way + 1);
-            let burst = |step: &mut Synth, pass: Pass, from: f32, to: f32, length: f32, gain: f32, delay: f32| {
-                let (from, length, gain) = (from * step.jitter(), length * step.jitter(), gain * step.jitter());
-                step.burst(pass, from, to, length, gain, delay);
-            };
-            // The heel.
-            if !matches!(footing, Footing::Ground(Ground::Water | Ground::Snow)) {
-                burst(&mut step, Pass::Low, 420.0, 110.0, 0.06, 0.7, 0.0);
-            }
-            let crunch = |step: &mut Synth, hz: f32, count: usize, spread: f32, gain: f32| {
-                for _ in 0..count {
-                    let late = step.chance() * spread;
-                    let (from, length, level) = (hz * step.jitter(), 0.014 * step.jitter(), gain * step.jitter());
-                    step.burst(Pass::Band, from, hz * 0.7, length, level, late);
-                }
-            };
-            match footing {
-                Footing::Ground(Ground::Tarmac) => burst(&mut step, Pass::Band, 2600.0, 1800.0, 0.035, 0.35, 0.0),
-                Footing::Ground(Ground::Gravel) => crunch(&mut step, 3000.0, 5, 0.09, 0.45),
-                Footing::Ground(Ground::Grass) => burst(&mut step, Pass::High, 3200.0, 2200.0, 0.09, 0.18, 0.0),
-                Footing::Ground(Ground::Sand) => burst(&mut step, Pass::High, 4200.0, 3000.0, 0.07, 0.25, 0.0),
-                Footing::Ground(Ground::Mud) => {
-                    burst(&mut step, Pass::Low, 750.0, 200.0, 0.14, 0.6, 0.0);
-                    let from = 200.0 * step.jitter();
-                    step.ping(Wave::Sine, from, 90.0, 0.07, 0.25, 0.03);
-                }
-                Footing::Ground(Ground::Snow) => {
-                    burst(&mut step, Pass::Low, 300.0, 120.0, 0.08, 0.5, 0.0);
-                    crunch(&mut step, 1400.0, 6, 0.12, 0.4);
-                }
-                Footing::Ground(Ground::Ice) => {
-                    let from = 2100.0 * step.jitter();
-                    step.ping(Wave::Triangle, from, 1700.0, 0.03, 0.12, 0.0);
-                }
-                Footing::Ground(Ground::Water) | Footing::Wade => {
-                    burst(&mut step, Pass::Band, 950.0, 380.0, 0.24, 0.8, 0.0);
-                    burst(&mut step, Pass::High, 3200.0, 2400.0, 0.16, 0.25, 0.02);
-                }
-                Footing::Floor => {
-                    let from = 150.0 * step.jitter();
-                    step.ping(Wave::Sine, from, 105.0, 0.09, 0.45, 0.0);
-                    burst(&mut step, Pass::Band, 850.0, 600.0, 0.04, 0.35, 0.0);
-                }
-            }
-            made.push((footing.name(), step.clip()));
-        }
+    for (index, recipe) in looks::sounds::RECIPES.iter().enumerate() {
+        let ways = if recipe.chance() { WAYS } else { 1 };
+        made.extend((0..ways).map(|way| (recipe.name, rendered(recipe, index as u32 * WAYS + way + 1))));
     }
-    for way in 0..STEP_WAYS {
-        let mut kit = Synth::seeded(0.06, 100 + way);
-        let (from, length, level) = (5200.0 * kit.jitter(), 0.025 * kit.jitter(), 0.12 * kit.jitter());
-        kit.burst(Pass::Band, from, 4200.0, length, level, 0.0);
-        made.push(("step_kit", kit.clip()));
-    }
-    made
-}
-
-/// A gun being worked (the browser's `handling`): the dry clicks and clacks of metal on metal and
-/// polymer, quiet and short.
-fn handling(sound: crate::handling::Handling) -> Synth {
-    use crate::handling::Handling;
-    let mut made = Synth::new(0.3);
-    match sound {
-        Handling::MagOut => {
-            made.ping(Wave::Square, 950.0, 620.0, 0.03, 0.05, 0.0);
-            made.burst(Pass::Band, 2600.0, 1400.0, 0.09, 0.22, 0.0);
-        }
-        Handling::MagIn => {
-            made.burst(Pass::Low, 2400.0, 700.0, 0.05, 0.35, 0.0);
-            made.ping(Wave::Square, 640.0, 420.0, 0.035, 0.07, 0.0);
-            made.burst(Pass::High, 4200.0, 2600.0, 0.03, 0.12, 0.06);
-        }
-        Handling::Rack => {
-            made.burst(Pass::High, 3600.0, 1500.0, 0.1, 0.22, 0.0);
-            made.ping(Wave::Square, 1250.0, 900.0, 0.02, 0.05, 0.0);
-        }
-        Handling::Release => {
-            made.burst(Pass::Low, 2800.0, 600.0, 0.06, 0.4, 0.0);
-            made.ping(Wave::Sine, 320.0, 150.0, 0.05, 0.25, 0.0);
-        }
-        Handling::Shell => {
-            made.ping(Wave::Triangle, 1500.0, 1000.0, 0.025, 0.08, 0.0);
-            made.burst(Pass::High, 4000.0, 2500.0, 0.035, 0.12, 0.0);
-        }
-        Handling::Pump => {
-            made.burst(Pass::Band, 1800.0, 900.0, 0.07, 0.3, 0.0);
-            made.ping(Wave::Square, 700.0, 500.0, 0.03, 0.06, 0.0);
-        }
-        Handling::CylinderOut | Handling::CylinderIn => {
-            made.ping(Wave::Square, if sound == Handling::CylinderIn { 1100.0 } else { 900.0 }, 700.0, 0.03, 0.06, 0.0);
-            made.burst(Pass::High, 3800.0, 2200.0, 0.05, 0.18, 0.0);
-        }
-        Handling::Dry => {
-            made.ping(Wave::Square, 1800.0, 1400.0, 0.015, 0.06, 0.0);
-            made.burst(Pass::High, 5200.0, 3500.0, 0.02, 0.12, 0.0);
-        }
-    }
-    made
-}
-
-/// The browser's synthesised sounds of guns and machines: an Ion's or an Anvil's blaster bolt
-/// (`blaster`), a walker's laser (`laser`), a rocket's motor lighting, a bomb let go and a grenade
-/// thrown (`launch_*`), the snap of a round going by (`crack`), a round glancing off armour
-/// (`ricochet`), one punching through it, a bullet or a shell (`pierce`, `pierce_big`), a turret
-/// torn off its ring (`turret_off`), a door closing (`door`), and a collision that bumps, crunches
-/// or smashes (`crash_*`, the browser's `crash` at each of its three sizes).
-fn machines() -> Vec<(&'static str, Clip)> {
-    let mut blaster = Synth::new(0.25);
-    blaster.ping(Wave::Saw, 1900.0, 170.0, 0.2, 0.5, 0.0);
-    blaster.ping(Wave::Square, 950.0, 95.0, 0.22, 0.25, 0.008);
-    blaster.ping(Wave::Sine, 3800.0, 600.0, 0.08, 0.3, 0.0);
-    blaster.burst(Pass::High, 5000.0, 3000.0, 0.03, 0.45, 0.0);
-    blaster.ping(Wave::Sine, 110.0, 55.0, 0.18, 0.5, 0.0);
-    let mut laser = Synth::new(0.33);
-    laser.ping(Wave::Saw, 2600.0, 260.0, 0.22, 0.4, 0.0);
-    laser.ping(Wave::Square, 1300.0, 140.0, 0.26, 0.3, 0.005);
-    laser.ping(Wave::Sine, 5200.0, 900.0, 0.1, 0.25, 0.0);
-    laser.burst(Pass::High, 4000.0, 2000.0, 0.05, 0.3, 0.0);
-    laser.ping(Wave::Sine, 120.0, 50.0, 0.3, 0.5, 0.02);
-    let mut rocket = Synth::new(0.45);
-    rocket.burst(Pass::Band, 500.0, 2600.0, 0.45, 0.6, 0.0);
-    rocket.burst(Pass::Low, 900.0, 150.0, 0.25, 0.5, 0.0);
-    rocket.ping(Wave::Sine, 110.0, 45.0, 0.2, 0.45, 0.0);
-    let mut bomb = Synth::new(0.15);
-    bomb.ping(Wave::Square, 420.0, 300.0, 0.07, 0.18, 0.0);
-    bomb.ping(Wave::Sine, 95.0, 45.0, 0.15, 0.35, 0.0);
-    let mut grenade = Synth::new(0.26);
-    grenade.ping(Wave::Triangle, 3200.0, 2600.0, 0.02, 0.12, 0.0);
-    grenade.burst(Pass::Band, 1600.0, 600.0, 0.18, 0.2, 0.08);
-    let mut crack = Synth::new(0.04);
-    crack.burst(Pass::High, 5500.0, 3000.0, 0.035, 0.45, 0.0);
-    let mut ricochet = Synth::new(0.5);
-    ricochet.ping(Wave::Triangle, 2400.0, 1500.0, 0.5, 0.5, 0.0);
-    ricochet.ping(Wave::Sine, 3700.0, 3000.0, 0.35, 0.3, 0.01);
-    ricochet.burst(Pass::High, 3500.0, 2500.0, 0.12, 0.35, 0.0);
-    let mut pierce = Synth::new(0.31);
-    pierce.ping(Wave::Square, 1400.0, 700.0, 0.25, 0.15, 0.0);
-    pierce.ping(Wave::Sine, 220.0, 120.0, 0.3, 0.15, 0.005);
-    pierce.burst(Pass::Low, 3200.0, 900.0, 0.12, 0.3, 0.0);
-    let mut pierce_big = Synth::new(0.61);
-    pierce_big.ping(Wave::Square, 520.0, 180.0, 0.35, 0.35, 0.0);
-    pierce_big.ping(Wave::Sine, 90.0, 40.0, 0.6, 0.4, 0.005);
-    pierce_big.burst(Pass::Low, 1800.0, 300.0, 0.3, 0.6, 0.0);
-    let mut turret_off = Synth::new(0.7);
-    turret_off.ping(Wave::Sine, 70.0, 28.0, 0.7, 1.0, 0.0);
-    turret_off.burst(Pass::Low, 900.0, 120.0, 0.5, 0.9, 0.0);
-    turret_off.ping(Wave::Saw, 220.0, 90.0, 0.6, 0.3, 0.05);
-    turret_off.ping(Wave::Square, 1300.0, 600.0, 0.2, 0.2, 0.03);
-    let mut door = Synth::new(0.12);
-    door.ping(Wave::Sine, 140.0, 60.0, 0.12, 0.5, 0.0);
-    door.burst(Pass::Band, 1800.0, 900.0, 0.05, 0.3, 0.02);
-    let mut made = vec![
-        ("blaster", blaster.clip()),
-        ("laser", laser.clip()),
-        ("launch_rocket", rocket.clip()),
-        ("launch_bomb", bomb.clip()),
-        ("launch_grenade", grenade.clip()),
-        ("crack", crack.clip()),
-        ("ricochet", ricochet.clip()),
-        ("pierce", pierce.clip()),
-        ("pierce_big", pierce_big.clip()),
-        ("turret_off", turret_off.clip()),
-        ("door", door.clip()),
-        ("heartbeat", heartbeat().clip()),
-    ];
-    for (size, name) in CRASHES.into_iter().enumerate() {
-        let (level, length) = ([0.5, 0.8, 1.0][size], [0.16, 0.32, 0.6][size]);
-        let mut crash = Synth::new(if size == 2 { 0.6 } else { length });
-        crash.burst(Pass::Low, [1000.0, 1600.0, 2600.0][size], 200.0, length, level, 0.0);
-        crash.ping(Wave::Sine, 120.0, 42.0, length * 0.8, level * 0.8, 0.0);
-        if size >= 1 {
-            crash.ping(Wave::Square, 190.0, 140.0, 0.2, 0.1 * level, 0.0);
-            crash.ping(Wave::Square, 251.0, 170.0, 0.18, 0.08 * level, 0.02);
-        }
-        if size == 2 {
-            crash.burst(Pass::High, 4500.0, 3000.0, 0.45, 0.3, 0.0);
-            // The browser's five shards of glass ring at chance; here at fixed pitches and moments.
-            for (hz, late) in [(3100.0, 0.05), (5900.0, 0.12), (4300.0, 0.19), (2700.0, 0.26), (6200.0, 0.31)] {
-                crash.ping(Wave::Sine, hz, 2000.0, 0.09, 0.06, late);
-            }
-        }
-        made.push((name, crash.clip()));
-    }
+    made.push(("heartbeat", heartbeat().clip()));
+    made.extend(calls());
     made
 }
 
@@ -960,10 +735,17 @@ fn heartbeat() -> Synth {
 const SPLASH_BIG: f32 = 0.8;
 
 /// A collision's sound at each of its sizes: a bump, a crunch, and a smash with glass in it.
-const CRASHES: [&str; 3] = ["crash_bump", "crash_crunch", "crash_smash"];
+use looks::sounds::CRASHES;
 /// How hard a collision is, by the speed it had just before, m/s: under the first a bump, under
 /// the second a crunch, and above it a smash (the browser's `crashSize`).
 const CRASH_SPEEDS: [f32; 2] = [8.0, 16.0];
+/// Something landing slower than this makes no thud, m/s (the browser's `landingThud`).
+const THUD_FROM: f32 = 3.0;
+/// How much faster than `THUD_FROM` a landing is at its loudest, m/s.
+const THUD_SPAN: f32 = 12.0;
+/// How loud the softest thud is, and how much louder the loudest is than that.
+const THUD_LEAST: f32 = 0.2;
+const THUD_RISE: f32 = 0.8;
 /// How far apart a machine gun's rounds are heard, seconds.
 const MG_SPACING: f32 = 1.0 / 12.0;
 
@@ -1135,7 +917,7 @@ impl Sound {
     }
 
     /// Holds sound `id` of `kind` as `told`, starting it if it is not yet heard.
-    pub fn hold(&mut self, id: u32, kind: crate::flights::Kind, told: crate::flights::Told) {
+    pub fn hold(&mut self, id: u32, kind: client_core::audible::Sound, told: client_core::audible::Told) {
         if !self.hushed.load(Ordering::Relaxed) {
             let _ = self.send.try_send(Message::Hold(id, kind, told));
         }
@@ -1159,7 +941,7 @@ impl Sound {
     }
 
     /// Starts vehicle `id`'s sound running, as `tune` says; one of its kind heard as `kind` says.
-    pub fn run(&mut self, id: u32, kind: &crate::revs::KindSound, tune: Tune) {
+    pub fn run(&mut self, id: u32, kind: &client_core::audible::KindSound, tune: Tune) {
         let mut running = Running::new(id, kind, RATE as f32);
         running.told = tune;
         let _ = self.send.try_send(Message::Run(running));
@@ -1290,8 +1072,8 @@ impl Sound {
     /// Something heavy landed at `at` after falling at `fall` m/s: nothing under 3 m/s, and louder
     /// up to 15 (the browser's `landingThud`). A Titan's foot comes down as from 12 m/s.
     pub fn thud(&mut self, at: [f64; 3], fall: f32) {
-        if fall >= 3.0 {
-            self.play("thud", Some(at), ((fall - 3.0) / 12.0).clamp(0.0, 1.0) * 0.8 + 0.2, 1.0, HEARING);
+        if fall >= THUD_FROM {
+            self.play("thud", Some(at), ((fall - THUD_FROM) / THUD_SPAN).clamp(0.0, 1.0) * THUD_RISE + THUD_LEAST, 1.0, HEARING);
         }
     }
 
@@ -1405,9 +1187,9 @@ impl Sound {
     pub fn step(&mut self, at: Option<[f64; 3]>, footing: crate::steps::Footing, weight: f32) {
         let level = 0.12 + 0.3 * weight;
         self.start(footing.name(), at, level, 1.0, STEP_HEARING, 0.0, STEP_SPARE);
+        // The kit rattles a moment after the foot, the moment drawn at chance into each of its clips.
         if weight > 0.8 {
-            let late = 0.02 + self.chance() * 0.04;
-            self.start("step_kit", at, level, 1.0, STEP_HEARING, late, STEP_SPARE);
+            self.start("step_kit", at, level, 1.0, STEP_HEARING, 0.0, STEP_SPARE);
         }
     }
 
@@ -1448,6 +1230,16 @@ impl Sound {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_crash_and_a_landing_are_sized_as_the_browser_sizes_them() {
+        let browser = include_str!("../../../client/src/vehicleaudio.ts");
+        let [crunch, smash] = CRASH_SPEEDS;
+        let crash = format!("return speed < {crunch} ? 0 : speed < {smash} ? 1 : 2\n");
+        assert!(browser.contains(&crash), "the browser's crashSize is not {crash}");
+        let thud = format!("return fall < {THUD_FROM} ? 0 : Math.min(1, Math.max(0, (fall - {THUD_FROM}) / {THUD_SPAN})) * {THUD_RISE} + {THUD_LEAST}\n");
+        assert!(browser.contains(&thud), "the browser's landingThud is not {thud}");
+    }
+
+    #[test]
     fn every_sound_of_a_gun_or_a_machine_is_made_and_a_crash_is_heard_harder_the_faster_it_was() {
         let (sound, _) = Sound::new(std::path::Path::new("/nowhere"));
         let bank = sound.bank.lock().unwrap();
@@ -1458,8 +1250,8 @@ mod tests {
         }
         assert!(loudest("crash_bump") < loudest("crash_crunch") && loudest("crash_crunch") < loudest("crash_smash"));
         // Each footing's step is made a few ways, and each sound of a gun worked once.
-        for name in ["step_tarmac", "step_gravel", "step_grass", "step_sand", "step_mud", "step_snow", "step_ice", "step_water", "step_floor", "step_kit"] {
-            assert_eq!(bank[name].len(), STEP_WAYS as usize, "{name}");
+        for name in ["step_tarmac", "step_gravel", "step_grass", "step_sand", "step_mud", "step_snow", "step_ice", "step_water", "step_wade", "step_floor", "step_kit"] {
+            assert_eq!(bank[name].len(), WAYS as usize, "{name}");
             assert!(bank[name][0].samples != bank[name][1].samples, "{name}'s ways differ");
             let peak = loudest(name);
             assert!(peak > 0.01 && peak < 2.0, "{name} peaks at {peak}");

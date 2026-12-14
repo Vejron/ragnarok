@@ -1,4 +1,4 @@
-//! The officers of a police car or a police van, out of it (EMERGENCY.md). Each is a player with
+//! The officers of a police car or a police van, out of it (TRAFFIC.md#emergency-services). Each is a player with
 //! no connection, armed, with a mind that knows one person: the suspect their car was sent for. A
 //! car's two carry a revolver each; a van's four, who come from four stars, a rifle too, and two of
 //! them a Carl Gustaf. While the suspect has fewer than `LETHAL_STARS` stars they run them down

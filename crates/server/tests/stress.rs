@@ -1,4 +1,4 @@
-//! The server under synthetic players (LOAD-TEST.md): real WebTransport sessions from `loadtest`
+//! The server under synthetic players (SERVER-PERFORMANCE.md#the-load-test): real WebTransport sessions from `loadtest`
 //! that shoot, throw, launch and drive, against the server binary as it is built.
 //!
 //! The first two run with every `cargo test`. The third is the stress test itself, fifty players for

@@ -1,5 +1,5 @@
-//! The Vulkan renderer of the native client ([docs/QUEST.md](../../../docs/QUEST.md), phase 3), built to
-//! what phase 0's spike measured a Quest 3 can afford: one pass for both eyes at 4× MSAA resolved in
+//! The Vulkan renderer of the native client ([docs/QUEST.md](../../../docs/QUEST.md#the-engine)), built to
+//! what the spike measured a Quest 3 can afford: one pass for both eyes at 4× MSAA resolved in
 //! the tile, the colour tone mapped as it is shaded, and one shadow cascade.
 //!
 //! - [`gpu`]: the device, and the buffers and images made on it.
@@ -17,7 +17,8 @@
 //! - [`map`]: the world's map tiles round the player, read for the HUD's map.
 //! - [`ruts`]: the marks tyres and tracks leave on the ground, which fade away.
 //! - [`streaks`]: the light a round in the air draws behind it, a tracer.
-//! - [`rig`]: a skinned model's skeleton and clips, mixed into a pose.
+//! - [`rig`]: a skinned model's skeleton and clips, mixed into a pose: the `rig` crate, which the
+//!   browser poses its people with too, re-exported.
 //! - [`world`]: a world's tiles meshed by `worldmesh` on a worker thread and kept round the player.
 //! - [`light`]: the sun, the sky's fill and the haze.
 //!
@@ -41,7 +42,7 @@ pub mod models;
 pub mod particles;
 pub mod passes;
 pub mod resolution;
-pub mod rig;
+pub use rig;
 pub mod ruts;
 pub mod streaks;
 pub mod trees;

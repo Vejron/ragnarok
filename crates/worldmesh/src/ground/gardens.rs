@@ -1,4 +1,4 @@
-//! What grows in a house's garden (`gardenplan.ts`, GARDENS.md): a flower bed along its sunniest wall
+//! What grows in a house's garden (`gardenplan.ts`, GROUND-COVER.md#gardens): a flower bed along its sunniest wall
 //! and a rhubarb patch out at the back, on open grass clear of buildings and trees.
 
 use super::forest::WOOD_STRIDE;

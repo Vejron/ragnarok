@@ -7,7 +7,7 @@
 //! They are laid out from the pilot's eye (`seat_heads[0]`), so one layout fits every craft that has
 //! them. The Blender scripts build them from the same numbers (`tools/vehicles/common.py`,
 //! `cockpit`), and the headset's player reaches for them where these say they are
-//! ([docs/COCKPIT.md](../../../docs/COCKPIT.md)). Positions are in the hull frame (+x right, +y up,
+//! ([docs/VEHICLES.md#cockpits](../../../docs/VEHICLES.md#cockpits)). Positions are in the hull frame (+x right, +y up,
 //! -z ahead), metres.
 
 use crate::consts::{KIND_AIR_AMBULANCE, KIND_ANVIL, KIND_HELI, KIND_ION, KIND_PLANE, KIND_POLICE_HELI, KIND_SEAPLANE};

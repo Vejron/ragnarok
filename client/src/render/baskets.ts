@@ -6,7 +6,7 @@ import { winter } from './season'
 import { litMaterial } from './lit'
 
 /*
- * Disc golf baskets and tees (DISC-GOLF.md). A basket stands in the tiles as a tree of kind
+ * Disc golf baskets and tees (GAME-MODES.md#disc-golf). A basket stands in the tiles as a tree of kind
  * `TREE_BASKET`, which makes it solid on the server and in the prediction, but it is no tree to look
  * at: it is drawn here, one instanced mesh a tile, to the sizes the server catches discs by
  * (`BASKET_*`). Its chains are drawn apart (`render/chains.ts`), as they move. The tees are the

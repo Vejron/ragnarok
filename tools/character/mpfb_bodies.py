@@ -1,6 +1,6 @@
 """
 The people's source: men and women made by MPFB 2 (MakeHuman for Blender), dressed for each look, and
-saved for `build_character.py` to fit onto the game's skeleton (docs/CHARACTER-LOOKS.md).
+saved for `build_character.py` to fit onto the game's skeleton (docs/PEOPLE.md).
 
     Blender -b -P tools/character/mpfb_bodies.py [-- --out .cache/characters/mpfb/people.blend]
 
@@ -77,7 +77,7 @@ EYES = ("low-poly", "brown")
 def path(*parts):
     p = os.path.join(DATA, *parts)
     if not os.path.exists(p):
-        sys.exit(f"Not in MPFB's data ({DATA}): {os.path.join(*parts)}. See docs/CHARACTER-LOOKS.md.")
+        sys.exit(f"Not in MPFB's data ({DATA}): {os.path.join(*parts)}. See docs/PEOPLE.md.")
     return p
 
 

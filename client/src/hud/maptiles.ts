@@ -1,5 +1,5 @@
 /**
- * The world's map as tiles (the importer's `maptiles/`, PHONE.md), the way a web map serves it: level
+ * The world's map as tiles (the importer's `maptiles/`, GAME-MODES.md#the-phone), the way a web map serves it: level
  * 0 is one square over the whole world, and each level below splits every square in four, down to one
  * per world tile at 2 pixels a metre. A map asks for the few squares it shows, at the level its zoom
  * wants; a square not yet loaded is drawn from the nearest coarser one that is, stretched.

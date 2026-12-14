@@ -1,9 +1,13 @@
 import { Group, Material as Plain, Mesh, Quat, Vec3, boxGeometry, cylinderGeometry, quadGeometry, type Node, type XYZ } from '@ragnarok/engine'
 import type { VehicleModel } from './car'
 import { ModelFile, parseModel, plainMaterial, unlitMaterial } from './models'
+import { followSpeed, propOf, propSpeed } from './looks'
 import type { Sub } from '@/entities/units'
-import { SUB_MAST_UP } from '@/net/codec'
+import { KIND_SUBMARINE, SUB_MAST_UP } from '@/net/codec'
 import { SUB_HALF_EXTENTS, SUB_MAST_HEIGHT, SUB_SAIL_HALF, SUB_SAIL_Z, SUB_TUBE_AT } from '@/sim/consts'
+
+/** How its screw turns (`KindLook.prop`). */
+const SCREW = propOf(KIND_SUBMARINE)
 
 const [, HY] = SUB_HALF_EXTENTS
 /** The sail's top, in the hull frame. */
@@ -11,8 +15,6 @@ const SAIL_TOP = HY + 2 * SUB_SAIL_HALF[1]
 /** How far the periscope stands out of the sail when it is raised, metres, and how quickly it rises or sinks, per second. */
 const MAST_OUT = SUB_MAST_HEIGHT - SAIL_TOP
 const MAST_RATE = 2.5
-/** The screw spins this fast with a captain at the helm, rad/s. */
-const SCREW_SPIN = 9
 /** How far a tube's round lid swings up from shut when the tube is empty, radians. */
 const LID_OPEN = 1.7
 /** How quickly a lid swings, per second. */
@@ -94,6 +96,8 @@ export class SubmarineModel implements VehicleModel {
   private raised = 0
   private readonly open = SUB_TUBE_AT.map(() => 0)
   private manned = false
+  /** How fast its screw is drawn turning, rad/s. */
+  private screwSpeed = 0
   private last = performance.now()
   /** The lens's glint, turned to the camera each frame; unfogged, so it shows as far as the submarine is sent. */
   readonly glint: Mesh
@@ -238,7 +242,10 @@ export class SubmarineModel implements VehicleModel {
     const now = performance.now()
     const dt = Math.min(0.1, (now - this.last) / 1000)
     this.last = now
-    if (this.manned) this.screw.rotation.z += SCREW_SPIN * dt
+    // Its screw turns steadily while a captain is at the helm (`looks::spin`).
+    const { up, down } = SCREW
+    this.screwSpeed = followSpeed(this.screwSpeed, propSpeed(SCREW, this.manned, false, 0), up, down, dt)
+    this.screw.rotation.z += this.screwSpeed * dt
   }
 
   /** Frees what this submarine owns; the model's shared parts stay. */

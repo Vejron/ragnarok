@@ -60,8 +60,6 @@ export interface SeatView {
    * stays where it is let go. The input carries it as `collective`.
    */
   lever?: true
-  /** It is inside a closed hull, cabin or cockpit: the world outside is heard muffled from it (`setMuffle`). */
-  enclosed?: true
   /** The gauges the HUD shows from it. */
   gauges?: readonly ('air' | 'boost' | 'eggs' | 'cockpit' | 'range' | 'ammo' | 'pintle' | 'heat' | 'wind' | 'tubes' | 'rotor')[]
   /**

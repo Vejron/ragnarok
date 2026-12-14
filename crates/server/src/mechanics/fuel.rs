@@ -1,4 +1,4 @@
-//! Fuel (FUEL.md): a vehicle with an engine burns its tank down while a player drives it, leaks it
+//! Fuel (VEHICLES.md#fuel): a vehicle with an engine burns its tank down while a player drives it, leaks it
 //! through a holed fuel tank, fills it at a fuel station, and stops when it is dry.
 
 use crate::game::Vehicle;

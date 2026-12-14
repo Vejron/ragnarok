@@ -1,4 +1,4 @@
-//! Synthetic players for the game server, and what a run of them finds (LOAD-TEST.md).
+//! Synthetic players for the game server, and what a run of them finds (SERVER-PERFORMANCE.md#the-load-test).
 //!
 //! Each player is a real WebTransport session (`client_core::Session`) that rebuilds its snapshots
 //! and sends a tick of input sixty times a second, as a client does, and goes by what the snapshots

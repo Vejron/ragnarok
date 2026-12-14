@@ -489,7 +489,7 @@ enum Mode {
 }
 
 /// A Titan's fists under mouse and keyboard: what its pilot's look and buttons ask of them each tick,
-/// as the `ClientHands` the server takes (VEHICLES-XIV.md). A pilot in a headset sends the same
+/// as the `ClientHands` the server takes (TITAN.md). A pilot in a headset sends the same
 /// message from their own hands (`fists_from_hands`).
 ///
 /// Both fists are held up in a guard towards what the middle of the screen is on. A click throws that

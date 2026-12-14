@@ -79,7 +79,7 @@ pub struct Character {
     pub ski_strain: u8,
     /// Swimming in deep water (`shared::swim::swims`): no gravity, no gun, and `vy` is the stroke's.
     pub swimming: bool,
-    /// A ghost (GHOSTS.md): it flies where it looks through everything, `knock` and `vy` its velocity,
+    /// A ghost (SOLDIER.md#ghosts): it flies where it looks through everything, `knock` and `vy` its velocity,
     /// kept between `GHOST_FLOOR` and `GHOST_CEILING` over the ground. The server sets it.
     pub ghost: bool,
     /// An ape (APE.md), with what its hands were doing as its last tick ended: it moves by its hands
@@ -427,7 +427,7 @@ pub(crate) fn static_object_colliders(world: &WorldFile) -> Result<Vec<(Collider
 }
 
 /// A tree's collider, solid up to the crown and standing on the ground at its foot, its height and radius
-/// times `scale` (a young tree growing back, REGROWTH.md, is smaller).
+/// times `scale` (a young tree growing back, DESTRUCTION.md#regrowth, is smaller).
 ///
 /// A trunk is a capsule whose ends round off below the ground and up in the crown, so it is its full
 /// width over the whole of its height, as a cylinder would be: a ray meets a capsule for half what it
@@ -856,7 +856,7 @@ impl Physics {
     }
 
     /// Puts `object` back in the world with `collider` (`regrown_collider`), in place of any it has:
-    /// a tree growing back or a piece of a fence or wall mended (REGROWTH.md). Like `destroy`, it
+    /// a tree growing back or a piece of a fence or wall mended (DESTRUCTION.md#regrowth). Like `destroy`, it
     /// takes effect at the start of the next `step_cars`.
     pub fn restore(&mut self, object: Obj, collider: Collider) {
         self.removals.retain(|&queued| queued != object);

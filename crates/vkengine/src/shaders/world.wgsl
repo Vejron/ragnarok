@@ -2300,7 +2300,7 @@ fn hud_fs(in: Penned) -> @location(0) vec4<f32> {
     return vec4(in.colour.rgb, in.colour.a * cover);
 }
 
-// Damage drawn on a body's own surface (the browser's `scars.wgsl.ts`, HULL-DAMAGE.md): each of its
+// Damage drawn on a body's own surface (the browser's `scars.wgsl.ts`, VEHICLES.md#scars-and-the-blow): each of its
 // scars is a point in its shape's frame with a reach, the way the round came and a style, and what a
 // pixel shows is worked out from them here, so the marks move with the part and bend its light. The
 // dents are in the shading alone: the vertices are not pressed in.

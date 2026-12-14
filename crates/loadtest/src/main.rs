@@ -1,4 +1,4 @@
-//! Fills a game server with synthetic players and says how it held up (LOAD-TEST.md).
+//! Fills a game server with synthetic players and says how it held up (SERVER-PERFORMANCE.md#the-load-test).
 //!
 //! ```sh
 //! cargo build --release -p server -p loadtest

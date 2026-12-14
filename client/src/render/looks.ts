@@ -44,7 +44,43 @@ export interface KindLook {
   gun: MuzzleName | null
   /** How wide a mark each of its tyres or tracks leaves on the ground, metres. */
   marks: number
+  /** How its rotors turn, for a helicopter: the main rotor's governed speed, rad/s, and the tail rotor's share of it. */
+  rotor: Rotor | null
+  /** How its propeller or screw turns, for a kind whose model has one (`prop`). */
+  prop: Prop | null
+  /** Its searchlight, for a helicopter: fixed under its nose, or under its nose gun. */
+  searchlight: Searchlight | null
+  /** Its seats inside a closed hull, cabin or cockpit, a bit each by index (`enclosedSeat`). */
+  enclosed: number
 }
+
+/** How a helicopter's rotors are drawn turning: the main rotor's speed at its governed speed, rad/s, and the tail rotor's, as a share of it. */
+export interface Rotor {
+  speed: number
+  tail: number
+}
+
+/**
+ * How a propeller or screw is drawn turning while its pilot's seat is taken: `speed` at a standstill,
+ * rad/s, and `perSpeed` more for each m/s over the ground up to `fastest` m/s; `cut` windmilling with its
+ * engine cut (`ARMS_CUT`), or `null` for a kind with no such switch; and how fast its drawn speed runs
+ * `up` and winds `down`, rad/s².
+ */
+export interface Prop {
+  speed: number
+  perSpeed: number
+  fastest: number
+  cut: number | null
+  up: number
+  down: number
+}
+
+/**
+ * Where a helicopter's searchlight shines from: a lamp fixed under the nose, its middle at `nose` in the
+ * hull's frame, metres, the beam starting `ahead` metres before it and dipped `dip` below the nose (a rise
+ * over a run of 1); or a lamp under the nose gun, the beam starting `past` metres beyond the muzzle.
+ */
+export type Searchlight = { nose: Point; ahead: number; dip: number } | { past: number }
 
 const BY_KIND = new Map((looks.kinds as unknown as KindLook[]).map((look) => [look.kind, look]))
 
@@ -94,6 +130,60 @@ export function slideOf(kind: number): Slide {
   return slide
 }
 
+/** Whether seat `seat` of a vehicle of kind `kind` is inside a closed hull, cabin or cockpit, so the world outside is heard muffled from it. */
+export function enclosedSeat(kind: number, seat: number): boolean {
+  return seat >= 0 && seat < 32 && ((lookOf(kind).enclosed >>> seat) & 1) === 1
+}
+
+/** How the rotors of helicopter kind `kind` turn. */
+export function rotorOf(kind: number): Rotor {
+  const rotor = lookOf(kind).rotor
+  if (!rotor) throw new Error(`kind ${kind} has no rotor`)
+  return rotor
+}
+
+/** How the propeller or screw of kind `kind` turns. */
+export function propOf(kind: number): Prop {
+  const prop = lookOf(kind).prop
+  if (!prop) throw new Error(`kind ${kind} has no propeller`)
+  return prop
+}
+
+/** How the rotors and propellers are drawn turning (`looks::spin`): how fast a rotor's drawn speed follows, rad/s², and the cases `rotorSpeed`, `propSpeed` and `followSpeed` are held to. */
+export const SPIN = looks.spin
+
+/**
+ * The speed a helicopter's main rotor of `rotor` is drawn turning towards, rad/s: `share` of its governed
+ * speed where the server tells it (`Thrust.air`), else its governed speed while `piloted` and still while
+ * not (`looks::spin::rotor_speed`).
+ */
+export function rotorSpeed(rotor: Rotor, share: number | null, piloted: boolean): number {
+  return share !== null ? share * rotor.speed : piloted ? rotor.speed : 0
+}
+
+/**
+ * The speed a propeller or screw of `prop` is drawn turning towards, rad/s: still while nobody pilots it,
+ * windmilling while its engine is `cut`, and else its own speed and more for `ground`, how fast the vehicle
+ * goes over the ground, m/s (`looks::spin::prop_speed`).
+ */
+export function propSpeed(prop: Prop, piloted: boolean, cut: boolean, ground: number): number {
+  if (!piloted) return 0
+  if (cut && prop.cut !== null) return prop.cut
+  return prop.speed + prop.perSpeed * Math.min(Math.max(ground, 0), prop.fastest)
+}
+
+/** A drawn speed `drawn`, rad/s, moved on by `dt` seconds towards `told`, running up at `up` and winding down at `down`, rad/s² (`looks::spin::follow`). */
+export function followSpeed(drawn: number, told: number, up: number, down: number, dt: number): number {
+  return drawn + Math.max(-down * dt, Math.min(up * dt, told - drawn))
+}
+
+/** The searchlight of helicopter kind `kind`. */
+export function searchlightOf(kind: number): Searchlight {
+  const searchlight = lookOf(kind).searchlight as Searchlight | null
+  if (!searchlight) throw new Error(`kind ${kind} has no searchlight`)
+  return searchlight
+}
+
 /** Whether vehicles of kind `kind` have lamps their driver can switch on: not the towed and fixed guns, munitions in flight or the hen. */
 export function hasLamps(kind: number): boolean {
   return BY_KIND.get(kind)?.lamps ?? true
@@ -133,7 +223,7 @@ export function lyingOf(kind: number): Lying {
  * How a gun's shot looks at its muzzle, by the kind of gun: how big the flash and the flame, how much
  * smoke it blows out and how long that hangs, what a muzzle brake throws sideways, the burning grains,
  * the dust it lifts, and how long the barrel goes on smoking afterwards. `Effects.gunfire` draws a shot
- * from one and `Effects.barrelSmoke` the smoke after it; `docs/GUNSMOKE.md` has the whole of it.
+ * from one and `Effects.barrelSmoke` the smoke after it; `docs/EFFECTS.md#gunfire` has the whole of it.
  */
 export interface MuzzleProfile {
   /** How wide the flash at the muzzle is, metres. */
@@ -347,36 +437,10 @@ export function pickPerson(id: number, salt: number, n: number): number {
 }
 
 /**
- * How a ragdoll carries a figure (`looks::ragdolls`, KNOCKDOWN.md): the joints each of the sim's parts
- * runs between and drives, how many move at once, how getting up eases out, and how a killing blow
- * throws the body (`deathThrow`).
+ * How far a soldier's head runs along its joint, metres (`looks::ragdolls::HEAD_LENGTH`), where a wound
+ * on it is pinned. The ragdolls themselves are `client_core::figure::ragdoll`'s (SOLDIER.md#knockdown).
  */
 export const RAGDOLLS = looks.ragdolls
-
-type Vec3 = [number, number, number]
-
-/**
- * What a death of `style` (`DEATH_*`) throws the body by, the blow going along (`x`, `z`) at `power`
- * m/s: the body's velocity on top of how it moved, and the head's on top of that, or `null` where a
- * blast or a car has thrown it already. Held to `RAGDOLLS.throwChecks`.
- */
-export function deathThrow(style: number, x: number, z: number, power: number): { body: Vec3; head: Vec3 } | null {
-  const row = RAGDOLLS.throws.find(([listed]) => listed === style)
-  const throws = row ? (row[1] as ThrowRow | null) : (RAGDOLLS.throws[0]![1] as ThrowRow)
-  if (!throws) return null
-  return {
-    body: [x * power * throws.along, throws.lift + power * throws.liftPerPower, z * power * throws.along],
-    head: [x * power * throws.headAlong, throws.headLift, z * power * throws.headAlong],
-  }
-}
-
-interface ThrowRow {
-  along: number
-  lift: number
-  liftPerPower: number
-  headAlong: number
-  headLift: number
-}
 
 /**
  * How trees and rocks are drawn (`looks::trees`): each kind's parts, how its near crown is made leafy
@@ -397,3 +461,89 @@ export function treeTurn(x: number, z: number): number {
  * and under lone trees, texels a metre, and noise to hold `layerNoise` to (`noiseChecks`).
  */
 export const PAINT = looks.paint
+
+/** What one kind of mark on a vehicle's armour is drawn as, for a round of calibre 1 on a vehicle of size 1: its reach and its dent's depth, metres, and its `SCAR_*` style. */
+export interface ScarLook {
+  reach: number
+  depth: number
+  style: number
+}
+
+/**
+ * What a round leaves on a vehicle's armour (`looks::hull`): the scar bits both clients' shaders read, how
+ * each kind of mark is drawn, how big a vehicle is against a tank, and a blast's soot.
+ */
+export const HULL = looks.hull as unknown as {
+  scarBits: Record<'dent' | 'hole' | 'gouge' | 'soot' | 'hot' | 'crack' | 'blood', number>
+  looks: Record<'hole' | 'scuff' | 'glance' | 'blast' | 'chip' | 'blood' | 'crack', ScarLook>
+  hits: HullHit[]
+  size: { per: number; bounds: [number, number] }
+  soot: { within: number; strength: number; radius: number; edge: number; near: number; checks: [number, number, number, number][] }
+}
+
+/**
+ * How big the soot of a blast of `radius` metres is (`HULL.looks.blast`'s calibre), when the face it soots is
+ * `share` of the way in from the blast's edge (1 at the blast, 0 at its edge), on a vehicle of size 1; the
+ * mark is drawn by the root of the vehicle's size besides (`looks::hull::soot`).
+ */
+export function sootCalibre(radius: number, share: number): number {
+  return (radius / HULL.soot.radius) * (HULL.soot.edge + HULL.soot.near * share)
+}
+
+/** What a mark the server told of is seen as (`looks::hull::hit`). */
+export interface HullHit {
+  style: number
+  /** How the round met the plate. */
+  met: 'hole' | 'scuff' | 'glance'
+  /** A shell through the plate, as against a bullet through a slit. */
+  big: boolean
+  /** A shell's or a cannon's round, as against a bullet's. */
+  heavy: boolean
+  /** The scar it leaves (`HULL.looks`). */
+  look: 'hole' | 'scuff' | 'glance' | 'chip'
+  /** How big that scar is, against an ordinary shell's (1). */
+  calibre: number
+  /** How hard the blow rocks the vehicle, 1 for a shell through it. */
+  strength: number
+  /** How hard it jolts the chase camera of someone aboard. */
+  jolt: number
+}
+
+const HITS = new Map(HULL.hits.map((hit) => [hit.style, hit]))
+
+/** What a mark of `style` (`HullMark.style`, `MARK_VITAL` or not) is seen as. */
+export function hullHit(style: number): HullHit {
+  const hit = HITS.get(style & 0x7f)
+  if (!hit) throw new Error(`no hull mark of style ${style}`)
+  return hit
+}
+
+/** How a car shows its crash damage (`looks::wear`). */
+export const WEAR = looks.wear
+
+/** The ground as it is heard (`looks::ground`): how deep water is waded, how high a floor is, metres, and the cases `groundOf` and `surfaceWetness` are held to. */
+export const UNDERFOOT = looks.underfoot
+
+/** One layer of a sound made without a recording (`looks::sounds`): a burst of noise through a filter, or a ping of a tone, sweeping from `from` to `to` Hz and dying away over `length` seconds, starting `delay` seconds in, sounded `count` times `every` seconds apart. Each range is drawn evenly between its two ends. */
+export interface SoundLayer {
+  burst?: BiquadFilterType
+  ping?: OscillatorType
+  from: readonly [number, number]
+  to: number
+  length: readonly [number, number]
+  level: readonly [number, number]
+  delay: readonly [number, number]
+  count: number
+  every: number
+}
+
+/** A sound made without a recording: how long a voice is held for it, seconds, and its layers. */
+export interface Recipe {
+  seconds: number
+  layers: readonly SoundLayer[]
+}
+
+export type RecipeName = keyof typeof looks.sounds
+
+/** The sounds made without a recording, by name, each at its loudest. */
+export const RECIPES = looks.sounds as unknown as Record<RecipeName, Recipe>

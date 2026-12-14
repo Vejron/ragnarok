@@ -2587,7 +2587,7 @@ const LIFT_STATION_CLEAR: f64 = 8.0;
 
 /// Puts the ski lifts (`(LIFT_*, seats, line)`) in the manifest: the ones wholly in the world, each
 /// from its lower end, with pylons put in where a span is longer than `LIFT_SPAN` and every pylon tall
-/// enough that a chair clears the ground (LIFTS.md).
+/// enough that a chair clears the ground (BUILDINGS.md#ski-lifts).
 fn lay_lifts(built: &mut Built, lifts: &[(u8, u8, Vec<P>)], half: f64, ground: &Ground) {
     use shared::consts::{LIFT_CHAIR_DROP, LIFT_CLEARANCE, LIFT_GAUGE, LIFT_PYLON_CABLE, LIFT_PYLON_MAX, LIFT_SPAN, LIFT_STATION_CABLE};
     let inner = half - EDGE_MARGIN;

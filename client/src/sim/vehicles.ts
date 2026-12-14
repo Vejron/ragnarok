@@ -54,7 +54,7 @@ export interface VehicleDef {
   rotor: Rotor | null
   /** Its vision slits, which a round goes straight through (`Armor::slits`). */
   slits: readonly Slit[]
-  /** The side doors its crew get in and out by, which the model has as `door_FL` and `door_FR` (`VehicleDef::doors`, DOORS.md). */
+  /** The side doors its crew get in and out by, which the model has as `door_FL` and `door_FR` (`VehicleDef::doors`, VEHICLES.md#doors). */
   doors: readonly Door[]
   /** Which of its wheels the engine turns (`Spec::drive`): `all`, the `front` pair or the `rear`. */
   drive: 'all' | 'front' | 'rear'

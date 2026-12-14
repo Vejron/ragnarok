@@ -1,15 +1,19 @@
 import { Group, InstanceSkin, InstancedMesh, SkinnedMesh, mat4, type Color, type DetailLevel, type Geometry, type Material, type Node } from '@ragnarok/engine'
+import type { People } from './people'
 import { litMaterial } from './lit'
 
 /**
- * The soldiers far from the camera, drawn together (docs/FAR-CROWD.md). Near the camera a `Character`
+ * The soldiers far from the camera, drawn together (docs/PEOPLE.md#the-far-crowd). Near the camera a `Character`
  * is its own skinned clone of the model, placed by the scene's walk over its fifty-odd nodes, its
  * bones sent to the GPU once for each of its meshes and each mesh drawn on its own. Past the runtime
  * layer's range (`LAYER_RANGE`) nothing is fitted to the ground or the gun, so the clone is taken out
- * of the scene and drawn here instead. The character still blends its clips onto its own bones as
- * before; this works out their skinning matrices in one flat pass over the skeleton (`pose`), and
- * every far soldier is an instance of each of the model's meshes it shows, all following one
- * `InstanceSkin`: a draw a mesh for the whole crowd, and the bones sent once a soldier.
+ * of the scene and drawn here instead. A soldier's gait in the WASM (`poses`, people.ts) poses it
+ * there and writes its bones' matrices in the world straight into the skin (`addPosed`); one whose
+ * bones were posed here (a body lying still, or the first frame far off) has this work out their
+ * skinning matrices in one flat pass over the skeleton (`pose`) and hands them to the WASM, and a
+ * herd's are placed here (`add`). Every far soldier is an instance of each of
+ * the model's meshes it shows, all following one `InstanceSkin`: a draw a mesh for the whole crowd,
+ * and the bones sent once a soldier.
  */
 
 /** The most soldiers drawn far at once; past it the rest are drawn as near ones are. */
@@ -58,6 +62,24 @@ export class FarCrowd {
   private readonly tints: number[] = []
   private rigged: Rig | null = null
   private readonly members = new Set<FarFigure>()
+  /**
+   * The soldiers' poses in the WASM, whose memory the skin's matrices are then read from (its
+   * `source`, a view taken again whenever it is read), written by it for those added by `addPosed` and
+   * here for those added by `add`; null for a herd.
+   */
+  get poses(): People | null {
+    return this.posed
+  }
+
+  set poses(poses: People | null) {
+    this.posed = poses
+    // Read where they are written, as late as the renderer reads them: the module's memory may grow at
+    // any call into it between the flush and the frame being drawn, which empties a view taken sooner.
+    // Without them the matrices go back to the skin's own array, not the memory of poses let go of.
+    this.skin.source = poses ? () => poses.out() : null
+  }
+
+  private posed: People | null = null
   /** Each bone's transform from the model this pose, for `pose`. */
   private readonly world: Float32Array
   private readonly local = mat4.create()
@@ -120,7 +142,7 @@ export class FarCrowd {
 
   /**
    * Works out the skinning matrices of a model's `bones` relative to the model, from each bone's own
-   * position, rotation and scale as its animator and the character's turns left them, into `out`
+   * position, rotation and scale as they were last posed, into `out`
    * (bone × inverse bind, 16 floats a bone).
    */
   pose(bones: readonly Node[], out: Float32Array) {
@@ -148,8 +170,30 @@ export class FarCrowd {
     if (skin.count >= skin.capacity) return false
     const slot = skin.count++
     const bones = skin.boneCount
-    const out = skin.matrices
+    const out = skin.current()
     for (let b = 0; b < bones; b++) multiplyAt(out, (slot * bones + b) * 16, model, 0, skinning, b * 16)
+    this.poses?.place(slot, -1, null)
+    this.instance(slot, model, shown, colours)
+    return true
+  }
+
+  /**
+   * Adds a soldier posed in the WASM (`poses`) for this frame, its bones already worked out there by
+   * its `key`: `model` is its model's matrix in the world, `shown` and `colours` as `add` takes them.
+   * The WASM writes its matrices in the world when the crowd is flushed. Returns false once the crowd
+   * is full, or without poses.
+   */
+  addPosed(key: number, model: Float32Array, shown: readonly number[], colours: readonly [Color, Color, Color]): boolean {
+    const skin = this.skin
+    if (!this.poses || skin.count >= skin.capacity) return false
+    const slot = skin.count++
+    this.poses.place(slot, key, model)
+    this.instance(slot, model, shown, colours)
+    return true
+  }
+
+  /** Slot `slot`'s instance of each mesh in `shown`: its bounds, placed by `model`, its skin slot and its colour. */
+  private instance(slot: number, model: Float32Array, shown: readonly number[], colours: readonly [Color, Color, Color]) {
     // Its bounds: a sphere about the middle of the body, whichever way it is turned.
     const { boundsUp, boundsRadius } = this.options
     const cx = model[12]! + model[4]! * boundsUp
@@ -182,7 +226,6 @@ export class FarCrowd {
         c[i * 4 + 3] = 1
       }
     }
-    return true
   }
 
   /** How the skeleton hangs together, read the first time a pose is worked out from bones (`pose`). */
@@ -219,9 +262,12 @@ export class FarCrowd {
 
   /** Draws this frame's far soldiers: asks every member to add itself. Call once a frame, before rendering. */
   flush() {
+    const poses = this.poses
+    // With poses in the WASM, the matrices are written into its memory: `add` there, `addPosed` by it.
     this.skin.count = 0
     for (const mesh of this.meshes) mesh.count = 0
     for (const figure of this.members) figure.drawFar(this)
+    poses?.frame(this.skin.count)
     this.drawn = this.skin.count
     this.skin.needsUpdate()
     for (const mesh of this.meshes) {

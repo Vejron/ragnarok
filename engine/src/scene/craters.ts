@@ -23,7 +23,7 @@ export const CRATER_DRY = 150
 /** How far from a crater's heart its embers glow, in radii: only the very middle. */
 export const CRATER_EMBER_REACH = 0.3
 
-/** How the shell that dug a crater struck the ground: what its marks are painted from (SCORCH.md, "Strike"). */
+/** How the shell that dug a crater struck the ground: what its marks are painted from (DESTRUCTION.md#scorch, "Strike"). */
 export interface CraterStrike {
   /** The heading it flew along over the ground, radians: 0 faces -Z, a quarter turn faces -X. */
   yaw: number
@@ -44,7 +44,7 @@ export function craterBucket(cx: number, cz: number): number {
 }
 
 /**
- * The craters the shaders mark the ground with (SCORCH.md): a ring of `CRATER_CAPACITY` records and a
+ * The craters the shaders mark the ground with (DESTRUCTION.md#scorch): a ring of `CRATER_CAPACITY` records and a
  * hash grid of the cells their marks reach. Kept by the scene, so it outlives a renderer; the renderer
  * uploads what changed (`takeDirty`), or everything when it has not seen this list before.
  */
@@ -126,7 +126,7 @@ export class Craters {
 
   /**
    * Takes out of the grid every crater kept whose middle and radius (metres) `gone` picks: their
-   * ground has healed (CRATERS.md, "Healing"). Each is left with no radius, so it is picked only once.
+   * ground has healed (DESTRUCTION.md#craters, "Healing"). Each is left with no radius, so it is picked only once.
    */
   forget(gone: (x: number, z: number, radius: number) => boolean) {
     for (let order = Math.max(this.first, this.added - CRATER_CAPACITY); order < this.added; order++) {

@@ -74,8 +74,8 @@ const BOT: u32 = 0xe63946;
 const UNKNOWN: u32 = 0xff9f1c;
 const POLICE: u32 = 0x2456c8;
 const AMBULANCE: u32 = 0xd62839;
-/// The players' outfit colours, by the index a profile gives (`PLAYER_COLORS` in `profile.ts`).
-const OUTFITS: [u32; 12] = [0xff5a5f, 0x2ec4b6, 0xffbe0b, 0x8338ec, 0x3a86ff, 0xfb5607, 0x06d6a0, 0xff006e, 0x8ac926, 0xff99c8, 0x7f5539, 0xf1faee];
+/// The players' outfit colours, by the index a profile gives.
+const OUTFITS: [u32; shared::consts::PLAYER_COLOR_COUNT as usize] = crate::menu::PLAYER_COLORS;
 
 /// How the player is, as the wrist tells it.
 #[derive(Clone, Copy, Debug, PartialEq)]

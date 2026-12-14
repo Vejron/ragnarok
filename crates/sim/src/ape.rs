@@ -52,7 +52,7 @@ impl Physics {
     ///
     /// Knocked down (`Character::down`), it is limp: its hands hang at its sides and hold nothing,
     /// it flies as it was thrown and slides to a stop as a soldier does, and the knockdown wears off
-    /// on the ground (KNOCKDOWN.md).
+    /// on the ground (SOLDIER.md#knockdown).
     pub(crate) fn swing(&self, character: &mut Character, input: &InputFrame, dt: f32) {
         let Some(ape) = character.ape else { return };
         if character.down > 0 {

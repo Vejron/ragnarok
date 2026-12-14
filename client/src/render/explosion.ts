@@ -33,7 +33,7 @@ const TRAIL_EVERY = 0.015
  * it all trailing smoke, smoke that stands after the fire is gone and a haze of dust that hangs low after that.
  * Everything is particles or `debris`, so there is nothing to clean up.
  *
- * The fireball and the smoke are a few big billboards that play the engine's books (EXPLOSIONS.md).
+ * The fireball and the smoke are a few big billboards that play the engine's books (EFFECTS.md#blasts).
  * A fireball (`shape: 'flipbook'`) is the whole of a ball of fire swelling, darkening and breaking
  * up, and a smoke (`shape: 'smokebook'`) a cloud that rolls over as it rises and trails a tail, so a
  * handful of them, leaning, mirrored, paced and swirled differently, is a blast. A small round's are

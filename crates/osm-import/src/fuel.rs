@@ -1,4 +1,4 @@
-//! The fuel stations of a world (FUEL.md): where OpenStreetMap maps an `amenity=fuel`, as a point
+//! The fuel stations of a world (VEHICLES.md#fuel): where OpenStreetMap maps an `amenity=fuel`, as a point
 //! or as the outline of the station or of its building. Each becomes a whole station of the game's
 //! own (`shared::station`): a lot turned to run along the nearest road and kept back from it
 //! (`lots`), cleared of OpenStreetMap's own buildings (`clear`), levelled as a building's pad is

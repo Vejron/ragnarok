@@ -76,7 +76,7 @@ const NOON = 0.5
 const SHADOW_NEAR = { span: 100, depth: 200 }
 /**
  * With far shadows on, the sun's horizon over the heights in a square this many metres to a side round
- * the camera carries the shadows on past the near one (`docs/SUN-HORIZON.md`): past the tiles a preset
+ * the camera carries the shadows on past the near one (`docs/RENDERING.md#far-shadows`): past the tiles a preset
  * loads (`loadRadius`). Its resolution is the quality preset's.
  */
 const SHADOW_FAR = { span: 1024 }
@@ -140,7 +140,7 @@ export class Scene {
   renderer: Renderer | null = null
   /** A tank gunner's reticle, drawn over the finished frame. */
   readonly gunsight = new GunSightView()
-  /** The phone in the soldier's hands, in first person (PHONE.md). */
+  /** The phone in the soldier's hands, in first person (GAME-MODES.md#the-phone). */
   readonly heldPhone = new HeldPhoneView()
   private readonly resizeObserver: ResizeObserver
   /** Blob shadows; the game fills them in each frame. */

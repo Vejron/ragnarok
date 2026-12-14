@@ -6,7 +6,7 @@ import { DRIVING_DISTANCE } from '@/render/scene'
 import { AMBULANCE_MAX_SPEED, AMBULANCE_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { AMBULANCE_WHEELS } from '@/sim/slip'
 import { BOXER_FOUR } from './engines'
-import { PLAIN_CHOP, DRIVE, RIDE_INSIDE, type VehicleKind } from './kind'
+import { PLAIN_CHOP, DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 
 export const AMBULANCE: VehicleKind = {
   kind: KIND_AMBULANCE,
@@ -15,7 +15,7 @@ export const AMBULANCE: VehicleKind = {
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,
-    seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the ambulance', chase: true, gauges: ['boost'], enclosed: true }, ...Array.from({ length: AMBULANCE_SEATS - 1 }, () => RIDE_INSIDE)],
+    seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the ambulance', chase: true, gauges: ['boost'] }, ...Array.from({ length: AMBULANCE_SEATS - 1 }, () => RIDE_ALONG)],
   },
   sound: {
     chop: PLAIN_CHOP,

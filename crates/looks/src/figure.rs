@@ -11,7 +11,7 @@ use crate::ByClient;
 use shared::consts::{KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE};
 use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_GRENADE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 
-/// What a kind of person wears (`Look` in the browser, CHARACTER-LOOKS.md): its name, and the bodies of
+/// What a kind of person wears (`Look` in the browser, PEOPLE.md): its name, and the bodies of
 /// the file one of them is drawn in, picked by their id (`SALT_BODY`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct People {
@@ -122,52 +122,46 @@ pub fn weapon_of(item: u8) -> Option<&'static str> {
     WEAPONS.iter().find(|(held, _)| *held == item).map(|(_, node)| *node)
 }
 
-/// A pace both clients keep.
-const fn both(pace: f32) -> ByClient<f32> {
-    ByClient { browser: pace, quest: pace }
-}
-
 /// The ground speed at which each stride clip's feet stop sliding, m/s, by the clip's name before its
 /// hold's prefix: the stride keeps pace with the ground at that speed. `walk_fwd` (a jog), `run_fwd` (a
 /// sprint) and `crouch_fwd` are the animation library's, and the build measures the others (`SPEED ...`)
 /// by how far a foot goes from coming down to lifting.
 ///
-/// A sidestep is short, half a metre a step. Going fast to the side the browser turns the legs to step
-/// forward, the waist twisting back to the look (`legTurn`); the Quest has no twist, so its figure
-/// sidesteps at any speed, played slower than its feet, which slide, rather than seven steps a second.
-/// The crouch's own steps back and to the side are shuffles of 0.15 m (the build measures 0.57 and
-/// 0.51 m/s), played slower in both. Lying flat a crawl's slide hardly shows, and one cycling at the
-/// knees' 0.4 m/s looks frantic, so it keeps a steady pull at prone speed. A ski's is the ground one
-/// cycle of the arms covers, the ski just sliding (the browser's alone: the Quest has no skis).
-pub const PACES: [(&str, ByClient<f32>); 23] = [
-    ("walk_fwd", both(5.18)),
-    ("walk_back", both(3.55)),
-    ("walk_left", ByClient { browser: 1.93, quest: 2.97 }),
-    ("walk_right", ByClient { browser: 1.93, quest: 2.97 }),
-    ("run_fwd", both(7.98)),
-    ("run_back", both(6.06)),
-    ("run_left", ByClient { browser: 3.74, quest: 5.6 }),
-    ("run_right", ByClient { browser: 3.74, quest: 5.6 }),
-    ("ski_stride", both(4.2)),
-    ("ski_pole", both(9.0)),
-    ("ski_climb", both(1.5)),
-    ("ski_stride_hard", both(3.4)),
-    ("ski_pole_hard", both(7.0)),
-    ("armed_skate", both(3.0)),
-    ("armed_climb", both(1.5)),
-    ("crouch_fwd", both(0.7)),
-    ("crouch_back", both(1.71)),
-    ("crouch_left", both(1.49)),
-    ("crouch_right", both(1.49)),
-    ("crawl_fwd", both(0.7)),
-    ("crawl_back", both(0.7)),
-    ("crawl_left", both(0.7)),
-    ("crawl_right", both(0.7)),
+/// A sidestep is short, half a metre a step: going fast to the side, the gait turns the legs to step
+/// forward, the waist twisting back to the look (`client_core::figure::gait::leg_turn`). The crouch's
+/// own steps back and to the side are shuffles of 0.15 m (the build measures 0.57 and 0.51 m/s), played
+/// slower. Lying flat a crawl's slide hardly shows, and one cycling at the knees' 0.4 m/s looks frantic,
+/// so it keeps a steady pull at prone speed. A ski's is the ground one cycle of the arms covers, the ski
+/// just sliding.
+pub const PACES: [(&str, f32); 23] = [
+    ("walk_fwd", 5.18),
+    ("walk_back", 3.55),
+    ("walk_left", 1.93),
+    ("walk_right", 1.93),
+    ("run_fwd", 7.98),
+    ("run_back", 6.06),
+    ("run_left", 3.74),
+    ("run_right", 3.74),
+    ("ski_stride", 4.2),
+    ("ski_pole", 9.0),
+    ("ski_climb", 1.5),
+    ("ski_stride_hard", 3.4),
+    ("ski_pole_hard", 7.0),
+    ("armed_skate", 3.0),
+    ("armed_climb", 1.5),
+    ("crouch_fwd", 0.7),
+    ("crouch_back", 1.71),
+    ("crouch_left", 1.49),
+    ("crouch_right", 1.49),
+    ("crawl_fwd", 0.7),
+    ("crawl_back", 0.7),
+    ("crawl_left", 0.7),
+    ("crawl_right", 0.7),
 ];
 
 /// The pace of stride clip `clip` (its name before the hold's prefix), or `None` for a clip that is not
 /// a stride.
-pub fn pace_of(clip: &str) -> Option<ByClient<f32>> {
+pub fn pace_of(clip: &str) -> Option<f32> {
     PACES.iter().find(|(name, _)| *name == clip).map(|(_, pace)| *pace)
 }
 
@@ -314,13 +308,11 @@ mod tests {
     }
 
     #[test]
-    fn a_stride_runs_faster_than_it_walks_and_only_the_quests_sidesteps_are_its_own() {
+    fn a_stride_runs_faster_than_it_walks() {
         for way in ["fwd", "back", "left", "right"] {
             let (walk, run) = (pace_of(&format!("walk_{way}")).unwrap(), pace_of(&format!("run_{way}")).unwrap());
-            assert!(run.browser > walk.browser && run.quest > walk.quest, "{way}");
+            assert!(run > walk, "{way}");
         }
-        let own: Vec<&str> = PACES.iter().filter(|(_, pace)| pace.browser != pace.quest).map(|(clip, _)| *clip).collect();
-        assert_eq!(own, ["walk_left", "walk_right", "run_left", "run_right"]);
         assert_eq!(pace_of("idle"), None);
     }
 

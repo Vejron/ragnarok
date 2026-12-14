@@ -1,4 +1,4 @@
-//! The vehicle dealers of a world (DEALERS.md): about one or two stores (`BUILDING_SHOP`) to a square
+//! The vehicle dealers of a world (GAME-MODES.md#vehicle-dealers): about one or two stores (`BUILDING_SHOP`) to a square
 //! kilometre, those with the biggest car parks first, each given a carport of the game's own
 //! (`shared::dealer`) against a wall: the one facing its car park, or its front where it has none.
 //!

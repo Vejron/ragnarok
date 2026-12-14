@@ -1,4 +1,4 @@
-//! The chains of disc golf baskets (DISC-GOLF.md): ropes of a soft body hanging from each basket's band
+//! The chains of disc golf baskets (GAME-MODES.md#disc-golf): ropes of a soft body hanging from each basket's band
 //! to its tray, pushed aside by a disc flying into them and set swinging when the server says one was
 //! caught. Only the client has them, and only for show: whether a disc is caught is the server's
 //! (`shared::disc_golf::chains_meet`).

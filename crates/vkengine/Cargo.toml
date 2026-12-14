@@ -3,7 +3,7 @@ name = "vkengine"
 version.workspace = true
 edition.workspace = true
 
-# The Vulkan renderer of the native client (QUEST.md, phase 3), through `ash`: it knows nothing of
+# The Vulkan renderer of the native client (QUEST.md, "The engine"), through `ash`: it knows nothing of
 # OpenXR. The headset app (`crates/quest`) hands it a device and its swapchain's images; on a desktop
 # it makes a device of its own (MoltenVK on the Mac) and draws into an image (`examples/shot.rs`).
 
@@ -18,6 +18,8 @@ png = "0.18"
 serde_json = "1"
 shared.workspace = true
 looks.workspace = true
+# The people's skeletons and clips, and their posing, which the browser shares (`vkengine::rig`).
+rig.workspace = true
 worldmesh.workspace = true
 
 [dev-dependencies]

@@ -1,5 +1,5 @@
 /**
- * A scenario as `worlds/<name>/scenario.json` holds it (BOTS.md, SCENARIOS.md), and the checks the
+ * A scenario as `worlds/<name>/scenario.json` holds it (BOTS.md, GAME-MODES.md#scenarios), and the checks the
  * server makes when it loads one, so the editor can point at a mistake before it is saved.
  */
 
@@ -61,7 +61,7 @@ export interface Trigger {
   do: Action[]
 }
 
-/** Zombies that rise in hordes at night (ZOMBIES.md). Mirrors `ZombiesSpec` in scenario.rs. */
+/** Zombies that rise in hordes at night (GAME-MODES.md#zombies). Mirrors `ZombiesSpec` in scenario.rs. */
 export interface ScenarioZombies {
   /** The areas they rise in, by name. */
   areas: string[]
@@ -79,7 +79,7 @@ export interface ScenarioTraffic {
   per_km: number
 }
 
-/** Police and ambulances on those roads (EMERGENCY.md). Mirrors `EmergencySpec` in scenario.rs. */
+/** Police and ambulances on those roads (TRAFFIC.md#emergency-services). Mirrors `EmergencySpec` in scenario.rs. */
 export interface ScenarioEmergency {
   /** Police cars out on patrol when nothing is going on, 20 at the most. */
   patrols: number
@@ -87,7 +87,7 @@ export interface ScenarioEmergency {
   ambulance: boolean
 }
 
-/** The delivery mode's board (DELIVERY.md). Mirrors `DeliveriesSpec` in scenario.rs. */
+/** The delivery mode's board (GAME-MODES.md#deliveries). Mirrors `DeliveriesSpec` in scenario.rs. */
 export interface ScenarioDeliveries {
   /** Jobs on the board at once (6). */
   jobs?: number
@@ -274,43 +274,3 @@ export function renameName(scenario: Scenario, kind: NameKind, from: string, to:
   return next
 }
 
-/** A bot as the map editor used to place it: always there, with its own team and skill. */
-export interface LooseBot {
-  lat: number
-  lon: number
-  team: number
-  skill: number
-  route: { lat: number; lon: number }[]
-}
-
-/**
- * The scenario with `bots` as squads, a squad for each team and skill, and one trigger that spawns
- * them all when the scenario starts. They respawn at home, as placed bots always did.
- */
-export function squadsFromBots(scenario: Scenario, bots: LooseBot[]): Scenario {
-  if (!bots.length) return scenario
-  const groups = new Map<string, LooseBot[]>()
-  for (const bot of bots) {
-    const key = `${bot.team}/${bot.skill}`
-    groups.set(key, [...(groups.get(key) ?? []), bot])
-  }
-  const skillsOf = (team: number) => new Set(bots.filter((b) => b.team === team).map((b) => b.skill)).size
-  const squads = { ...scenario.squads }
-  const spawned: string[] = []
-  for (const group of groups.values()) {
-    const { team, skill } = group[0]!
-    const base = skillsOf(team) > 1 ? `placed-team-${team}-skill-${skill}` : `placed-team-${team}`
-    let name = base
-    for (let n = 2; name in squads; n++) name = `${base}-${n}`
-    squads[name] = {
-      team,
-      skill,
-      respawn: true,
-      bots: group.map((b) => ({ lat: b.lat, lon: b.lon, ...(b.route.length ? { route: b.route } : {}) })),
-      tanks: [],
-    }
-    spawned.push(name)
-  }
-  const trigger: Trigger = { when: { start: true }, do: spawned.map((spawn) => ({ spawn })) }
-  return { ...scenario, squads, triggers: [...scenario.triggers, trigger] }
-}

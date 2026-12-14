@@ -1,4 +1,4 @@
-//! The Roadster: everything the game knows about it.
+//! The Gullwing (`KIND_ROADSTER`): everything the game knows about it.
 
 use super::*;
 

@@ -4,7 +4,7 @@ use super::*;
 
 /// The police van (`KIND_POLICE_VAN`): a Volkswagen Transporter T3 in police white with a blue
 /// stripe and a light bar on its roof, which brings a squad of four armed officers for a suspect
-/// with four stars or more (EMERGENCY.md). The same body, weight and springs as the Transporter
+/// with four stars or more (TRAFFIC.md#emergency-services). The same body, weight and springs as the Transporter
 /// (`transporter.rs`) and its seven seats behind glass: the driver and a passenger over the front
 /// wheels, then two by the sliding door and three at the back. As fast flat out as the ambulance.
 pub const POLICE_VAN_SEATS: usize = 7;

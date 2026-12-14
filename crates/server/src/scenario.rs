@@ -39,19 +39,19 @@ struct FileSpec {
     /// Seconds from the end until it starts again.
     #[serde(default = "restart")]
     restart: f32,
-    /// Where the backpack starts, in a world with the backpack mode (BACKPACK.md).
+    /// Where the backpack starts, in a world with the backpack mode (GAME-MODES.md#the-backpack).
     #[serde(default)]
     backpack: Option<SpotSpec>,
-    /// The delivery mode's board (DELIVERY.md).
+    /// The delivery mode's board (GAME-MODES.md#deliveries).
     #[serde(default)]
     deliveries: Option<DeliveriesSpec>,
-    /// Zombies that rise in hordes at night (ZOMBIES.md).
+    /// Zombies that rise in hordes at night (GAME-MODES.md#zombies).
     #[serde(default)]
     zombies: Option<ZombiesSpec>,
     /// Cars that drive the world's roads (TRAFFIC.md).
     #[serde(default)]
     traffic: Option<TrafficSpec>,
-    /// Police and ambulances on those roads (EMERGENCY.md).
+    /// Police and ambulances on those roads (TRAFFIC.md#emergency-services).
     #[serde(default)]
     emergency: Option<EmergencySpec>,
 }
@@ -59,7 +59,7 @@ struct FileSpec {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EmergencySpec {
-    /// How many police cars are out on patrol when nothing is going on, 20 at the most (`fleet::POLICE`).
+    /// How many police cars are out on patrol when nothing is going on, `fleet::CARS` at the most.
     patrols: usize,
     /// Whether the world has police, who come for a player who hurts people, and ambulances, which
     /// come for the casualties.
@@ -491,12 +491,12 @@ impl Scenario {
         Progress { fired: vec![0; t], held: vec![false; t], waiting: vec![None; t], members: vec![Vec::new(); s], tanks: vec![Vec::new(); s], spawned: vec![false; s], ..Default::default() }
     }
 
-    /// Where the backpack starts, metres `[x, z]`, if the world has one (BACKPACK.md).
+    /// Where the backpack starts, metres `[x, z]`, if the world has one (GAME-MODES.md#the-backpack).
     pub fn backpack(&self) -> Option<[f32; 2]> {
         self.backpack
     }
 
-    /// How many jobs the delivery board holds, if the world has the delivery mode (DELIVERY.md).
+    /// How many jobs the delivery board holds, if the world has the delivery mode (GAME-MODES.md#deliveries).
     pub fn deliveries(&self) -> Option<u32> {
         self.deliveries
     }
@@ -507,7 +507,7 @@ impl Scenario {
         self.traffic
     }
 
-    /// The world's emergency services (EMERGENCY.md): how many police cars patrol, and whether it
+    /// The world's emergency services (TRAFFIC.md#emergency-services): how many police cars patrol, and whether it
     /// has police and ambulances.
     pub fn emergency(&self) -> (usize, bool, bool) {
         self.emergency

@@ -1,4 +1,4 @@
-//! The delivery mode (DELIVERY.md): a board of jobs on everyone's phone, each a parcel to fetch at a
+//! The delivery mode (GAME-MODES.md#deliveries): a board of jobs on everyone's phone, each a parcel to fetch at a
 //! shop's door and carry to a house's. A player takes a job off the board (`Phone`), walks to the shop
 //! to fetch the parcel, and carries it on their back to the house. Whoever hands it in there is paid,
 //! in full within the job's par time and less after it, and that need not be who took the job: a

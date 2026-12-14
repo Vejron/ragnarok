@@ -1,4 +1,4 @@
-//! The fuel stations' drive-through washes (FUEL.md). The wash drives a car through itself, in the
+//! The fuel stations' drive-through washes (VEHICLES.md#fuel). The wash drives a car through itself, in the
 //! shared physics (`sim`'s `drive_car`, `shared::station::pull`); this is what it does to what comes
 //! out. A vehicle that goes in at one door and comes out of the other is made whole as if new (its
 //! hull, wheels, doors, parts and turret, its fire put out, its tank full), everyone aboard is wanted

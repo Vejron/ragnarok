@@ -681,7 +681,7 @@ fn roadkill_damage(speed: f32) -> u8 {
 
 /// How a car at `car` going at `velocity` throws someone at `at` it hits: their knock (`[x, z]`, m/s),
 /// how fast up, and the ticks they are knocked down. The direction leans on the car's heading with a
-/// little outward push; hit by a car that is going at all, they are knocked down, as a blast would (KNOCKDOWN.md).
+/// little outward push; hit by a car that is going at all, they are knocked down, as a blast would (SOLDIER.md#knockdown).
 fn car_throw(car: [f32; 3], velocity: [f32; 3], at: [f32; 3]) -> ([f32; 2], f32, u8) {
     let speed = velocity[0].hypot(velocity[2]);
     let unit = |v: [f32; 2]| {

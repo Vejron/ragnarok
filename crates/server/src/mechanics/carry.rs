@@ -1,5 +1,5 @@
-//! What the modes that have soldiers carry something about share (the backpack, BACKPACK.md, and a
-//! delivery's parcel, DELIVERY.md): where it falls when its carrier dies or leaves, and who walks onto
+//! What the modes that have soldiers carry something about share (the backpack, GAME-MODES.md#the-backpack, and a
+//! delivery's parcel, GAME-MODES.md#deliveries): where it falls when its carrier dies or leaves, and who walks onto
 //! it where it lies.
 
 use super::combat::position_of;

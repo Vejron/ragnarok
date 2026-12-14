@@ -1,13 +1,11 @@
 import { Animator, Group, Mesh, SkinnedMesh, Matrix4, Quaternion, Vector3, parseGlb, type Action, type AnimationClip, type Node } from '@ragnarok/engine'
-import { RAGDOLLS } from './looks'
 import { APE_CENTRE, APE_EASE, APE_ELBOW, APE_LAID, REACH_LEFT, REACH_RIGHT, STAND_CENTRE } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 import { weaponOf, type CharacterAsset } from './character'
 import { turnWorld } from './ik'
 import { FIGURE, litMaterial } from './lit'
 import { bend } from './bend'
-import type { RagdollBody } from '@/sim/ragdoll'
-import { GETUP_BLEND, carry, drive, easeUp, letGo, ragdollSegments, type Carried } from './rigdoll'
+import { APE_KEY, DOLL_LYING, DOLL_MADE, DOLL_MOVING, LOCAL, NEWS_DOLL_AT, NEWS_DOLL_PELVIS, NEWS_DOLL_TURN, type People } from './people'
 
 const MODEL_URL = assetUrl('models/ape.glb')
 
@@ -45,8 +43,6 @@ export function parseApe(data: ArrayBuffer): ApeAsset {
 const CLIPS = ['idle', 'air', 'hang', 'sit'] as const
 /** How far the middle of an ape's head is from its joint, along the head, metres: what goes on a seat's head point. */
 const HEAD_MIDDLE = 0.1
-/** How far the head's ragdoll segment runs along the head, metres: to the top of its crest. */
-const HEAD_LENGTH = RAGDOLLS.apeHeadLength
 const SIDES = [
   { name: 'L', sign: 1, bit: REACH_LEFT },
   { name: 'R', sign: -1, bit: REACH_RIGHT },
@@ -59,6 +55,7 @@ const NO_TURN = new Quaternion()
 const S = {
   shoulder: new Vector3(), elbow: new Vector3(), palm: new Vector3(), target: new Vector3(), pole: new Vector3(), joint: new Vector3(), end: new Vector3(),
   from: new Vector3(), to: new Vector3(), turn: new Quaternion(), q: new Quaternion(), m: new Matrix4(),
+  at: new Vector3(), upright: new Quaternion(),
 }
 
 /**
@@ -81,11 +78,40 @@ export class Troop {
   private readonly pieces = new Map<number, Piece | null>()
   /** The soldier's model, whose weapons an ape holds. */
   soldier: CharacterAsset | null = null
+  /** The people in the WASM (`Crowd.people`), whose ragdolls the apes' are (SOLDIER.md#knockdown): null until they are there. */
+  people: () => People | null = () => null
+  /** The model's bytes, until the people have read the apes' rig from them (`rig`). */
+  private bytes: Uint8Array | null = null
+  /** The names of the apes' joints in the WASM's order, once it has their rig; null before. */
+  private joints: string[] | null = null
+  private keys = 0
 
   async load(url = MODEL_URL) {
     const response = await fetch(url)
     if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
-    this.asset = parseApe(await response.arrayBuffer())
+    this.use(await response.arrayBuffer())
+  }
+
+  /** Takes the model every ape is a clone of, as it came. */
+  use(data: ArrayBuffer) {
+    this.bytes = new Uint8Array(data.slice(0))
+    this.asset = parseApe(data)
+  }
+
+  /** A key for a new ape's ragdoll, never another's. */
+  key(): number {
+    return this.keys++
+  }
+
+  /** The people with the apes' rig read into them, and the names of its joints in order: null before they can be. */
+  rig(): { people: People; joints: readonly string[] } | null {
+    const people = this.people()
+    if (!people) return null
+    if (!this.joints && this.bytes) {
+      this.joints = people.setApe(this.bytes)
+      this.bytes = null
+    }
+    return this.joints ? { people, joints: this.joints } : null
   }
 
   /** The weapon item `item` is drawn as, cut from the soldier's model once; null if it has none. */
@@ -136,22 +162,16 @@ export class Troop {
  * One ape (APE.md): a headset's player, as everyone else sees them. Its body is in one of three
  * clips, stood on the ground, in the air, or held up by its arms, and each arm is bent from where
  * the clip has its shoulder to where the server says its hand is. Off its hands (under a canopy, in
- * water, in a seat, dead) the arms are the clip's. Knocked down or dying it is a ragdoll (`Ragdolls`,
- * KNOCKDOWN.md), as a soldier is, and once up it eases out of how the ragdoll left it into its clips.
+ * water, in a seat, dead) the arms are the clip's. Knocked down or dying it is a ragdoll (`People.ragdolls`,
+ * SOLDIER.md#knockdown), as a soldier is, and once up it eases out of how the ragdoll left it into its clips.
  */
-export class Ape implements RagdollBody {
+export class Ape {
   readonly object: Node
   /** The middle of its body, as last placed or as its ragdoll has it. */
   readonly position = new Vector3()
   private isDead = false
   /** Bones by name, for its ragdoll. */
   private readonly bones = new Map<string, Node>()
-  /** Knocked down or dying: the ragdoll's parts drive these bones. */
-  private doll: Carried | null = null
-  /** Dead and lying still as its ragdoll left it, until it respawns. */
-  private still = false
-  /** Just up from a ragdoll: how long since, seconds, and where each bone it drove was left. */
-  private rising: { time: number; from: Matrix4[] } | null = null
   /** What it holds (`ITEM_*`), drawn in its right hand along the way it looks. */
   held = 0
   private readonly animator: Animator
@@ -164,8 +184,15 @@ export class Ape implements RagdollBody {
   private weapon: Mesh | null = null
   private weaponOf = 0
   private piece: Piece | null = null
+  /** Its key for its ragdoll in the WASM (`APE_KEY` added), and its bones in the order of the WASM's rig, once it has it. */
+  private readonly key: number
+  private joints: Node[] | null = null
+  private locals: Float32Array | null = null
+  /** What a ragdoll did with it last it was asked (`DOLL_*`). */
+  private dollState = 0
 
   constructor(private readonly troop: Troop) {
+    this.key = APE_KEY + troop.key()
     const asset = troop.asset
     if (!asset) throw new Error('Troop.load() must finish before apes are created')
     this.object = asset.scene.clone()
@@ -198,9 +225,8 @@ export class Ape implements RagdollBody {
     this.isDead = dead
     // Respawned: no longer lying where it fell.
     if (!dead) {
-      this.doll = null
-      this.still = false
-      this.rising = null
+      this.dollState = 0
+      this.troop.rig()?.people.apeRespawned(this.key - APE_KEY)
     }
   }
 
@@ -211,50 +237,66 @@ export class Ape implements RagdollBody {
 
   /** Whether it lies dead as its ragdoll left it. */
   get frozen() {
-    return this.still
+    return (this.troop.rig()?.people.held(this.key) ?? 0) === DOLL_LYING
   }
 
   /** Whether a ragdoll is driving it. */
   get ragdolled() {
-    return this.doll !== null
+    const held = this.troop.rig()?.people.held(this.key) ?? 0
+    return held === DOLL_MOVING
   }
 
-  ragdollSegments() {
-    return ragdollSegments(this.object, this.bones, HEAD_LENGTH, this.position)
+  /** The people with the apes' rig, its bones in their order, and a buffer of its pose: null before they are there. */
+  private rigged(): { people: People; joints: Node[]; locals: Float32Array } | null {
+    const rig = this.troop.rig()
+    if (!rig) return null
+    if (!this.joints) {
+      this.joints = rig.joints.map((name) => this.bones.get(name)!)
+      this.locals = new Float32Array(rig.joints.length * LOCAL)
+    }
+    return { people: rig.people, joints: this.joints, locals: this.locals! }
   }
 
-  startRagdoll(pose: ArrayLike<number>) {
-    this.doll = carry(this.object, this.bones, pose)
-    this.rising = null
-    this.still = false
+  /** Its bones' places in their parents, in the WASM's order, into `out`. */
+  private readLocals(joints: readonly Node[], out: Float32Array) {
+    joints.forEach((bone, b) => {
+      const o = b * LOCAL
+      out[o] = bone.position.x; out[o + 1] = bone.position.y; out[o + 2] = bone.position.z
+      out[o + 3] = bone.quaternion.x; out[o + 4] = bone.quaternion.y; out[o + 5] = bone.quaternion.z; out[o + 6] = bone.quaternion.w
+      out[o + 7] = bone.scale.x; out[o + 8] = bone.scale.y; out[o + 9] = bone.scale.z
+    })
   }
 
-  driveRagdoll(pose: ArrayLike<number>) {
-    if (!this.doll || pose.length < 3) return
-    // The model's root goes along over the pelvis, so it is where the body is.
-    this.object.position.set(pose[0]!, pose[1]! - STAND_CENTRE, pose[2]!)
-    this.position.set(pose[0]!, pose[1]!, pose[2]!)
-    this.object.updateWorldMatrix(true, true)
-    drive(this.doll, pose)
+  /** Puts `locals` (`LOCAL` numbers a joint in the WASM's order) on its bones. */
+  private writeLocals(joints: readonly Node[], l: ArrayLike<number>) {
+    joints.forEach((bone, b) => {
+      const o = b * LOCAL
+      bone.position.set(l[o]!, l[o + 1]!, l[o + 2]!)
+      bone.quaternion.set(l[o + 3]!, l[o + 4]!, l[o + 5]!, l[o + 6]!)
+      bone.scale.set(l[o + 7]!, l[o + 8]!, l[o + 9]!)
+    })
   }
 
-  freezeRagdoll() {
-    if (!this.doll) return
-    this.doll = null
-    this.still = true
+  /**
+   * Seen this frame as far as ragdolls go (`People.apeFallen`): knocked `down` or `dead`, where the
+   * server has it and how it moves as that starts (`Motion`'s knock and vy, m/s).
+   */
+  fallen(down: boolean, dead: boolean, at: readonly number[], velocity: readonly number[]) {
+    this.rigged()?.people.apeFallen(this.key - APE_KEY, this.object.visible, down, dead, at[0]!, at[1]!, at[2]!, velocity[0]!, velocity[1]!, velocity[2]!)
   }
 
-  /** The ragdoll lets go. Alive, it eases out of how the ragdoll left it into its clips: an ape has no clip of getting up. */
-  endRagdoll(rise = true) {
-    const doll = this.doll
-    if (!doll) return
-    this.doll = null
-    if (rise && !this.isDead) this.rising = { time: 0, from: letGo(this.object, this.bones, doll).from }
-  }
-
-  /** An ape has no gore, so no killing blow's throw: it falls as it was moving. */
-  takeThrow() {
-    return null
+  /** Poses it as its ragdoll has it now, after `People.ragdolls`; nothing while none moves it. */
+  driveRagdoll() {
+    const rigged = this.rigged()
+    if (!rigged) return
+    const { people, joints } = rigged
+    this.dollState = people.doll(this.key)
+    if (this.dollState !== DOLL_MADE && this.dollState !== DOLL_MOVING) return
+    this.writeLocals(joints, people.apeLocals())
+    const news = people.news()
+    this.object.position.set(news[NEWS_DOLL_AT]!, news[NEWS_DOLL_AT + 1]!, news[NEWS_DOLL_AT + 2]!)
+    this.object.quaternion.set(news[NEWS_DOLL_TURN]!, news[NEWS_DOLL_TURN + 1]!, news[NEWS_DOLL_TURN + 2]!, news[NEWS_DOLL_TURN + 3]!)
+    this.position.set(news[NEWS_DOLL_PELVIS]!, news[NEWS_DOLL_PELVIS + 1]!, news[NEWS_DOLL_PELVIS + 2]!)
   }
 
   /** Moves the body's clips on by `dt` seconds towards clip `wanted` of `CLIPS`, and poses it. */
@@ -278,8 +320,10 @@ export class Ape implements RagdollBody {
    */
   update(place: readonly [number, number, number], yaw: number, pitch: number, reach: Reach | undefined, grounded: boolean, hung: boolean, dt: number) {
     this.object.visible = true
+    const rigged = this.rigged()
+    if (rigged) this.dollState = rigged.people.held(this.key)
     // A ragdoll poses it (`driveRagdoll`), or it lies as its ragdoll left it; nothing here does.
-    if (this.doll || this.still) {
+    if (this.dollState !== 0) {
       this.hold(yaw, pitch)
       return
     }
@@ -290,6 +334,9 @@ export class Ape implements RagdollBody {
     // The model faces +Z; the game's yaw 0 faces -Z.
     this.object.quaternion.setFromAxisAngle(AXIS_Y, yaw + Math.PI)
     this.object.position.set(place[0], place[1] - stood, place[2])
+    // Where it stands upright, which a ragdoll is made from, dead or not.
+    const uprightAt = S.at.copy(this.object.position)
+    const uprightTurn = S.upright.copy(this.object.quaternion)
     if (this.dead) {
       // Rolled over about the way it faces, and laid on the ground.
       this.object.quaternion.multiply(S.q.setFromAxisAngle(AXIS_Z, Math.PI / 2))
@@ -301,10 +348,13 @@ export class Ape implements RagdollBody {
       this.bendArm(0, place[0] + reach.lx, place[1] + reach.ly, place[2] + reach.lz)
       this.bendArm(1, place[0] + reach.rx, place[1] + reach.ry, place[2] + reach.rz)
     }
-    if (this.rising) {
-      easeUp(this.object, this.bones, this.rising.from, this.rising.time)
-      this.rising.time += dt
-      if (this.rising.time >= GETUP_BLEND) this.rising = null
+    if (rigged) {
+      // Just up from a ragdoll it eases out of how the ragdoll left it; and it offers the pose it is in
+      // now, upright, for a ragdoll to be made of.
+      const { people, joints, locals } = rigged
+      this.readLocals(joints, locals)
+      if (!this.dead && people.apeEase(this.key - APE_KEY, this.object.position, this.object.quaternion, locals)) this.writeLocals(joints, locals)
+      people.apePose(this.key - APE_KEY, uprightAt, uprightTurn, locals)
     }
     this.hold(yaw, pitch)
   }
@@ -314,7 +364,6 @@ export class Ape implements RagdollBody {
    * middle of its own head on it, looking `yaw` and `pitch`.
    */
   seat(head: Vector3, rotation: Quaternion, yaw: number, pitch: number, dt: number) {
-    this.rising = null
     this.pose(3, dt)
     // The model faces +Z; the vehicle's nose is its -Z.
     this.object.quaternion.copy(rotation).multiply(S.q.setFromAxisAngle(AXIS_Y, Math.PI))
@@ -350,7 +399,7 @@ export class Ape implements RagdollBody {
 
   /** Puts what it holds at its right palm, its barrel along `yaw` and `pitch`. */
   private hold(yaw: number, pitch: number) {
-    const item = this.isDead || this.doll || this.still ? 0 : this.held
+    const item = this.isDead || this.dollState !== 0 ? 0 : this.held
     if (item !== this.weaponOf) {
       this.weaponOf = item
       this.weapon?.removeFromParent()
@@ -392,5 +441,6 @@ export class Ape implements RagdollBody {
   dispose() {
     this.object.removeFromParent()
     this.weapon?.removeFromParent()
+    this.troop.people()?.forgetApe(this.key - APE_KEY)
   }
 }

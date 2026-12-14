@@ -1,7 +1,7 @@
 // Builds the vehicle overview page, client/public/vehicles/index.html (served at /vehicles/ and linked
 // from the settings page), from docs/vehicles/vehicles.json (written by
 // `VEHICLE_SHEET=1 cargo test -p server -- writes_the_vehicle_sheet`) and the pictures in
-// client/public/vehicles/img/ (rendered by tools/vehicles/render_overview.py). See docs/VEHICLE-OVERVIEW.md.
+// client/public/vehicles/img/ (rendered by tools/vehicles/render_overview.py). See docs/VEHICLES.md#the-vehicle-overview.
 //
 //   node tools/vehicles/build_overview.mjs
 

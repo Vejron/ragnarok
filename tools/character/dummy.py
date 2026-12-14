@@ -1,5 +1,5 @@
 """
-The game's people: classic crash-test dummies, made here from nothing (docs/CHARACTER-LOOKS.md). A
+The game's people: classic crash-test dummies, made here from nothing (docs/PEOPLE.md). A
 yellow shell in rigid segments with black joints between them, black-and-yellow targets on the head,
 the chest, the hips and the knees, and a blank face, built onto the game's own skeleton with a
 person's proportions, so every clip, the ragdoll, the gibs and the IK work on them.
@@ -480,7 +480,7 @@ def helmet(b):
 def soldier(b):
     dummy(b)
     helmet(b)
-    # The vest with its pouches. A backpack is the game's own, worn when one is carried (BACKPACK.md).
+    # The vest with its pouches. A backpack is the game's own, worn when one is carried (GAME-MODES.md#the-backpack).
     over_chest(b, 1.03, 1.37, 0.012, OLIVE)
     for x in (-0.07, 0.0, 0.07):
         b.box((x, chest_front(1.12, 0.012) - 0.012, 1.12), (0.06, 0.028, 0.08), "chest", *gear(STRAP))

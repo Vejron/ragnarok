@@ -1,7 +1,7 @@
 //! The map as tiles, the way a web map serves it: a pyramid of squares `TILE_PX` pixels across, level
 //! 0 one square over the whole world and each level below it splitting every square in four, down to
 //! one square per world tile (`Manifest::tile_size`, `TILE_PX / 256 m` = 2 pixels a metre). The client's
-//! minimap and the phone's map fetch the few squares they show, at the level their zoom wants (PHONE.md).
+//! minimap and the phone's map fetch the few squares they show, at the level their zoom wants (GAME-MODES.md#the-phone).
 //!
 //! Written as `maptiles/{z}/{x}_{y}.webp` next to `world.msgpack`, with `maptiles/index.json` saying
 //! how the levels lie (`Index`). A square with no world tile under it is left out: the client draws

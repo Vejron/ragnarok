@@ -4,7 +4,7 @@ import type { Frame, Presenter } from '../presenter'
 import type { Sampled } from '../others'
 import type { Entity } from '../units'
 
-/** Whether a soldier's `stance` makes them a ghost, flying or taking shape (GHOSTS.md), and not a body. */
+/** Whether a soldier's `stance` makes them a ghost, flying or taking shape (SOLDIER.md#ghosts), and not a body. */
 export const ghostly = (stance: number) => stance === STANCE_GHOST || stance === STANCE_FORM
 
 /** How a ghost is drawn (`render/ghost.ts`). */

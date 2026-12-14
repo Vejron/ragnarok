@@ -34,11 +34,8 @@ export class SkiTracks {
       return
     }
     SIDE.set(vz / speed, 0, -vx / speed)
-    for (const [track, offset] of [[`${key}L`, -STANCE / 2], [`${key}R`, STANCE / 2]] as const) {
-      const [px, pz] = [x + SIDE.x * offset, z + SIDE.z * offset]
-      AT.set(px, this.groundAt(px, pz), pz)
-      this.marks.mark(track, AT, SIDE, GROOVE, TINT, ALPHA)
-    }
+    this.groove(key * 2, x - SIDE.x * (STANCE / 2), z - SIDE.z * (STANCE / 2))
+    this.groove(key * 2 + 1, x + SIDE.x * (STANCE / 2), z + SIDE.z * (STANCE / 2))
     if (speed < SPRAY_FROM) return
     const owed = (this.spray.get(key) ?? 0) + SPRAY_RATE * dt
     this.spray.set(key, owed % 1)
@@ -49,11 +46,17 @@ export class SkiTracks {
     }
   }
 
+  /** Lays groove `track` (two to each skier, the left one first) on the ground at `x, z`, across `SIDE`. */
+  private groove(track: number, x: number, z: number) {
+    AT.set(x, this.groundAt(x, z), z)
+    this.marks.mark(track, AT, SIDE, GROOVE, TINT, ALPHA)
+  }
+
   /** Skier `key` left the ground, or is gone: their next groove starts afresh. */
   lift(key: number) {
     this.spray.delete(key)
-    this.marks.lift(`${key}L`)
-    this.marks.lift(`${key}R`)
+    this.marks.lift(key * 2)
+    this.marks.lift(key * 2 + 1)
   }
 
   update(dt: number) {

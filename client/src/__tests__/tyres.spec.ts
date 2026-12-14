@@ -130,23 +130,39 @@ describe('Skidmarks', () => {
 
   it('joins a wheel’s marks into a strip and starts over after a lift', () => {
     const skids = new Skidmarks(10)
-    skids.mark('a', new Vector3(0, 0, 0), side, 0.3, 0, 1)
+    skids.mark(1, new Vector3(0, 0, 0), side, 0.3, 0, 1)
     expect(skids.laid).toBe(0)
-    skids.mark('a', new Vector3(0, 0, -0.1), side, 0.3, 0, 1)
+    skids.mark(1, new Vector3(0, 0, -0.1), side, 0.3, 0, 1)
     expect(skids.laid).toBe(0)
-    skids.mark('a', new Vector3(0, 0, -1), side, 0.3, 0, 1)
+    skids.mark(1, new Vector3(0, 0, -1), side, 0.3, 0, 1)
     expect(skids.laid).toBe(1)
-    skids.lift('a')
-    skids.mark('a', new Vector3(0, 0, -2), side, 0.3, 0, 1)
+    skids.lift(1)
+    skids.mark(1, new Vector3(0, 0, -2), side, 0.3, 0, 1)
     expect(skids.laid).toBe(1)
     // A jump is not drawn as a long smear.
-    skids.mark('a', new Vector3(0, 0, -20), side, 0.3, 0, 1)
+    skids.mark(1, new Vector3(0, 0, -20), side, 0.3, 0, 1)
     expect(skids.laid).toBe(1)
+  })
+
+  it('keeps each wheel’s strip to itself, laid where it was marked, after its track is lifted and used again', () => {
+    const skids = new Skidmarks(10)
+    const positions = skids.root.geometry.positions
+    // The corners of quad `quad`, as x and z of its four vertices.
+    const corners = (quad: number) => Array.from({ length: 4 }, (_, k) => [positions[(quad * 4 + k) * 3]!, positions[(quad * 4 + k) * 3 + 2]!])
+    skids.mark(1, new Vector3(0, 0, 0), side, 0.4, 0, 1)
+    skids.mark(2, new Vector3(5, 0, 0), side, 0.4, 0, 1)
+    skids.lift(1)
+    skids.mark(3, new Vector3(9, 0, 0), side, 0.4, 0, 1)
+    skids.mark(2, new Vector3(5, 0, -1), side, 0.4, 0, 1)
+    skids.mark(3, new Vector3(9, 0, -1), side, 0.4, 0, 1)
+    expect(skids.laid).toBe(2)
+    expect(corners(0)).toEqual([[4.8, 0], [5.2, 0], [4.8, -1], [5.2, -1]].map(([x, z]) => [expect.closeTo(x!, 5), expect.closeTo(z!, 5)]))
+    expect(corners(1)).toEqual([[8.8, 0], [9.2, 0], [8.8, -1], [9.2, -1]].map(([x, z]) => [expect.closeTo(x!, 5), expect.closeTo(z!, 5)]))
   })
 
   it('reuses its oldest quads and fades them out', () => {
     const skids = new Skidmarks(3)
-    for (let i = 0; i <= 5; i++) skids.mark('a', new Vector3(0, 0, -i), side, 0.3, 0, 1)
+    for (let i = 0; i <= 5; i++) skids.mark(1, new Vector3(0, 0, -i), side, 0.3, 0, 1)
     expect(skids.laid).toBe(5)
     expect(skids.ageOf(0)).toBe(0)
     skids.update(SKID_LIFE / 2)

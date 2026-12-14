@@ -6,7 +6,7 @@
  * and 1 in the light.
  *
  * The near map is sharp and covers the square around the player; towards its edge the shadow blends
- * into the horizon's (passes/horizon.ts, docs/SUN-HORIZON.md), which covers a wider square round the
+ * into the horizon's (passes/horizon.ts, docs/RENDERING.md#far-shadows), which covers a wider square round the
  * camera and fades to light towards its own edge. Neither ends in a line. Inside the near square the
  * horizon is not looked at: every pixel there would pay for it, and it added little.
  */

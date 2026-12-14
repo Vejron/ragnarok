@@ -1,4 +1,4 @@
-import { Color, Geometry, Mesh, ShaderMaterial, type Vector3 } from '@ragnarok/engine'
+import { Color, Geometry, Mesh, ShaderMaterial, Vector3 } from '@ragnarok/engine'
 import { GROUND_LIGHT_WGSL } from './groundlight'
 import { TYRES } from './looks'
 
@@ -23,11 +23,16 @@ fn surface(s: Surface) -> vec4f {
 }
 `
 
+/** Where a wheel's mark last ended: the two corners of its last edge and the point between them on the ground. */
 interface Track {
   left: Vector3
   right: Vector3
   centre: Vector3
 }
+
+/** The corners of the edge being laid, worked out in place each call. */
+const LEFT = new Vector3()
+const RIGHT = new Vector3()
 
 /**
  * Tyre marks on the ground: strips of quads, one strip per wheel, in a ring buffer of `capacity`
@@ -41,7 +46,9 @@ export class Skidmarks {
   private readonly positions: Float32Array
   private readonly tints: Float32Array
   private readonly births: Float32Array
-  private readonly tracks = new Map<string, Track>()
+  /** Each wheel's track by its key, and tracks lifted, kept to be used again so marking makes no garbage. */
+  private readonly tracks = new Map<number, Track>()
+  private readonly spare: Track[] = []
   private readonly color = new Color()
   private next = 0
   private written = 0
@@ -82,26 +89,35 @@ export class Skidmarks {
   }
 
   /**
-   * Wheel `track` is marking the ground at `centre`, `width` metres across along `side` (a unit
-   * vector), with `color` at `alpha`. Joins on to the wheel's last mark if it has one.
+   * Wheel `track` (a key of the caller's, one for each wheel) is marking the ground at `centre`, `width`
+   * metres across along `side` (a unit vector), with `color` at `alpha`. Joins on to the wheel's last
+   * mark if it has one.
    */
-  mark(track: string, centre: Vector3, side: Vector3, width: number, color: number, alpha: number) {
-    const left = centre.clone().addScaledVector(side, -width / 2)
-    const right = centre.clone().addScaledVector(side, width / 2)
+  mark(track: number, centre: Vector3, side: Vector3, width: number, color: number, alpha: number) {
+    const left = LEFT.copy(centre).addScaledVector(side, -width / 2)
+    const right = RIGHT.copy(centre).addScaledVector(side, width / 2)
     left.y += LIFT
     right.y += LIFT
-    const last = this.tracks.get(track)
+    let last = this.tracks.get(track)
     if (last) {
       const step = last.centre.distanceTo(centre)
       if (step < MIN_STEP) return
       if (step <= MAX_STEP) this.quad(last.left, last.right, left, right, color, alpha)
+    } else {
+      last = this.spare.pop() ?? { left: new Vector3(), right: new Vector3(), centre: new Vector3() }
+      this.tracks.set(track, last)
     }
-    this.tracks.set(track, { left, right, centre: centre.clone() })
+    last.left.copy(left)
+    last.right.copy(right)
+    last.centre.copy(centre)
   }
 
   /** Wheel `track` stopped marking; its next mark starts a new strip. */
-  lift(track: string) {
+  lift(track: number) {
+    const last = this.tracks.get(track)
+    if (!last) return
     this.tracks.delete(track)
+    this.spare.push(last)
   }
 
   private quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: number, alpha: number) {
@@ -109,17 +125,26 @@ export class Skidmarks {
     this.next = (this.next + 1) % this.capacity
     this.written++
     this.color.setHex(color)
-    const corners = [a, b, c, d]
-    const custom = this.geometry.custom!
-    for (let k = 0; k < 4; k++) {
-      const v = quad * 4 + k
-      this.positions.set([corners[k]!.x, corners[k]!.y, corners[k]!.z], v * 3)
-      this.tints.set([this.color.r, this.color.g, this.color.b, alpha], v * 4)
-      this.births[v] = this.time
-      custom[v * 4] = this.time
-    }
+    this.corner(quad * 4, a, alpha)
+    this.corner(quad * 4 + 1, b, alpha)
+    this.corner(quad * 4 + 2, c, alpha)
+    this.corner(quad * 4 + 3, d, alpha)
     // Only this quad's four vertices go to the GPU.
     this.geometry.needsUpdateRange(quad * 4, 4)
+  }
+
+  /** Writes vertex `v` at `at`, tinted the colour last set at `alpha`, born now. */
+  private corner(v: number, at: Vector3, alpha: number) {
+    const { positions, tints, color } = this
+    positions[v * 3] = at.x
+    positions[v * 3 + 1] = at.y
+    positions[v * 3 + 2] = at.z
+    tints[v * 4] = color.r
+    tints[v * 4 + 1] = color.g
+    tints[v * 4 + 2] = color.b
+    tints[v * 4 + 3] = alpha
+    this.births[v] = this.time
+    this.geometry.custom![v * 4] = this.time
   }
 
   /** How faded quad `index` is now, 0 fresh to 1 gone, for tests. */

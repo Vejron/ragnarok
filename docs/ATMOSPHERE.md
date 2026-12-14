@@ -16,7 +16,7 @@ when it is worked out again, which is a frame in six or so.
 | Part | Where | What |
 |---|---|---|
 | Physical model | `engine/src/scene/atmosphere.ts` | `ATMOSPHERE`: Rayleigh, Mie and ozone coefficients, km. A small CPU model of the same: `transmittance`, single-scattering `skyRadiance` |
-| Settings | `engine/src/scene/sky.ts` | `Sky`, set on `Scene.sky`: the sun, the moon and its phase, stars, cloud cover, drift and clock, the cirrus's drift and the wind aloft, cloud shadows, the tint, the night glow, the mist. `null` leaves the old flat background and fog |
+| Settings | `engine/src/scene/sky.ts` | `Sky`, set on `Scene.sky`: the sun, the moon and its phase, stars, cloud cover, drift and clock, the cirrus's drift and the wind aloft, cloud shadows, the tint, the night glow, the mist. `null` leaves a flat background and fog |
 | GPU tables and draw | `engine/src/passes/sky.ts` | `SkyPass`: the lookup tables, the cloud map, the cloud field, and the sky's draw |
 | Shared WGSL | `engine/src/materials/sky.wgsl.ts` | `SKY_WGSL`, in every scene shader through `COMMON_WGSL`: `skyColor`, `skyHaze`, `cloudShade`, `fogAmount`, `fogTint` |
 | Time of day | `client/src/render/daynight.ts` | `skyAt` (the light for an hour), `drawnSky` (fills the engine's `Sky`), `cloudDrift` and `cloudTime`, `moonPhaseAt`, `gradeAt` |
@@ -43,7 +43,7 @@ Technique"). It uses three tables, all `rgba16float`, made by compute shaders in
 
 **Tint.** The table's radiance is scaled by `Sky.tint`, which the client sets per palette in
 `balanceFor`: the CPU model's horizon at noon, averaged round the compass, is made to equal the
-palette's sky colour. Noon looks as it always did. Every other hour is the atmosphere's own colour.
+palette's sky colour. Noon is the palette's; every other hour is the atmosphere's own colour.
 
 **Twilight gain.** After sunset the real sky darkens about a hundredfold within minutes, far faster
 than the ground's light, which is lit as an adapted eye sees it. `twilightGain` brightens the
@@ -69,7 +69,7 @@ pixels nothing else covered. `skyColor(dir, lod)` builds the pixel, back to fron
      2° under the horizon (`Sky.stars`), and dim behind cloud.
 3. **Moon** (`moonDisc`):
    - It is where the night's light comes from (`Sky.moonDir`): opposite the sun and held at least 25°
-     up, as before, so its shadows match it.
+     up, so its shadows match it.
    - It is drawn five times the real size, so it reads.
    - It is lit from the side its phase says (`Sky.moonPhase`, a radian angle: 0 full, π new). The phase
      runs over 8 game days of the server's clock (`moonPhaseAt`) and starts full.
@@ -155,11 +155,11 @@ at read time: the clouds glide smoothly between rebuilds. It takes three passes 
 
 ## Fog and mist
 
-`applyFog(rgb, flags, viewDepth, world)` (`vertex.wgsl.ts`) now takes the world position:
+`applyFog(rgb, flags, viewDepth, world)` (`vertex.wgsl.ts`) takes the world position:
 
 - **Colour** (`fogTint`): `skyHaze` along the view, so fogged terrain matches the sky behind it at
   the world's edge. It glows toward a low sun and is blue-grey away from it.
-- **Amount** (`fogAmount`): the old smoothstep distance fog (150 to 600 m on high), which still hides
+- **Amount** (`fogAmount`): a smoothstep distance fog (150 to 600 m on high), which hides
   the edge of what is loaded, combined with exponential **height mist** integrated along the view.
   - The density at the base is `MIST_DENSITY` (0.004 per m), times `mistAt` (thickest at sunrise and
     sunset).
@@ -170,8 +170,8 @@ Particles, ribbons and flashes still fog to the flat `Fog.color`. The client set
 horizon's colour all round (`Sky.sky` in `daynight.ts`), and the background clear colour takes the
 same value.
 
-Under water the client sets `scene.sky` to null for that frame, so the murk is the old flat fog and
-nothing of the sky draws.
+Under water the client sets `scene.sky` to null for that frame, so the murk is a flat fog and nothing
+of the sky draws.
 
 ## Cloud shadows
 
@@ -227,7 +227,7 @@ change in SOLO, call `__game.scene.setClock(seconds)` over the console.
 
 ## The light it gives
 
-`skyAt` still sets the sun, the hemisphere and the ground's tint, but now from the atmosphere:
+`skyAt` sets the sun, the hemisphere and the ground's tint from the atmosphere:
 
 - **Sunlight colour:** the palette's sun, shifted by how the sunlight's hue through the air differs
   from noon's, 75% of the way (`SUN_SHIFT`). It reddens toward the horizon.

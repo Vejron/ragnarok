@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts a running server's world back as it was when the server started: buildings whole, craters
-# gone, vehicles where they were parked, scores at nought (docs/LOAD-TEST.md). The server builds its
+# gone, vehicles where they were parked, scores at nought (docs/SERVER-PERFORMANCE.md#the-load-test). The server builds its
 # world again from its files, without restarting; whoever is playing is dropped and joins again by
 # themselves. A page left open keeps showing the damage it knew of until it is reloaded.
 #

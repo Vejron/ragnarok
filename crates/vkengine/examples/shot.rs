@@ -417,7 +417,7 @@ fn main() -> Result<()> {
         let (clip, seconds) = clip.split_once(':').map_or((clip, "0"), |(clip, seconds)| (clip, seconds));
         let rig = model.rig()?;
         let mut mix = Mix::default();
-        mix.add(&rig, rig.clip(clip).with_context(|| format!("no clip {clip} in {path}"))?, seconds.parse()?, 1.0);
+        mix.add(rig.clip(clip).with_context(|| format!("no clip {clip} in {path}"))?, seconds.parse()?, 1.0);
         figures.push(Figure { parts, position: [bx, ground, bz], orientation, pose: joints.len() as u32, outfit: args.outfit.map(|c| [16, 8, 0].map(|shift| (((c >> shift) & 0xff) as f32 / 255.0).powf(2.2))), skin });
         rig.skin(&mix.pose(&rig), &mut joints);
     }

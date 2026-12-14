@@ -19,12 +19,12 @@ export { grassMask, type GrassMask, type PackedGrassMask }
  * Blades that stand apart: a marsh's sedge, reeds and cottongrass (`SEDGE`), which lean with the wind,
  * part around whoever walks or drives through them, and are flattened by a blast's shock and spring
  * back. They are all for show: nothing on the server knows they are there, and they hide nothing. Dry
- * ground's grass is the turf's (turf.ts, GRASS-II.md), which grows by this class's mask (`growsAt`)
+ * ground's grass is the turf's (turf.ts, GROUND-COVER.md#turf), which grows by this class's mask (`growsAt`)
  * and is told when the ground changes (`onChange`).
  *
  * Crops are grown the same way (`WHEAT`), by a second `Grass` over the fields of `TileData.crops`.
  * Those the server does know: wheat stands `CROP_HEIGHT` high and hides whoever is low in it, from
- * the eye here and from the bots there (CROPS.md). What tells the two apart is their `Growth`.
+ * the eye here and from the bots there (GROUND-COVER.md#crops). What tells the two apart is their `Growth`.
  *
  * The blades are built on the CPU in square chunks around the camera, one merged mesh a chunk, and
  * all the movement is in the vertex shader, from a handful of uniforms: the wind, the nearest few
@@ -505,7 +505,7 @@ fn displace(world: vec3f, custom: vec4f, color: vec4f) -> vec3f {
   let wide = clamp(eye / params.fade.z, 1.0, 3.5);
   let side = vec2f(world.x - root.x, world.z - root.y) * wide * grow;
   var p = base + vec3f(side.x, along * grow, side.y);
-  // Craters (the scene's, SCORCH.md) lay the blades round their rims flat, away from the middle, and
+  // Craters (the scene's, DESTRUCTION.md#scorch) lay the blades round their rims flat, away from the middle, and
   // char the ground: the same for every vertex of a blade, so the fragment is handed how burnt it is.
   let crater = craterGrass(root);
   vertexExtra[0] = vec4f(crater.z, 0.0, 0.0, 0.0);

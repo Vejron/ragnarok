@@ -1,7 +1,7 @@
 //! Public transport: the bus lines of a world that asks for them (`"buses": true` in its
 //! `area.json`). The major roads of the finished world are joined into one network, and a few long
 //! lines are found on it, each on road no other line uses. Stops are the bus stops OpenStreetMap has
-//! beside a line (`highway=bus_stop`), with more put in wherever those leave a long gap. BUSES.md.
+//! beside a line (`highway=bus_stop`), with more put in wherever those leave a long gap. TRAFFIC.md#buses.
 
 use crate::assemble::Built;
 use crate::osm::{Data, LatLon};

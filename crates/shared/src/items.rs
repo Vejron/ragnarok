@@ -217,7 +217,7 @@ impl Recoil {
 }
 
 /// How long a magazine change takes, ticks: the AK5's, the sniper's and the AT rifle's. The length of the
-/// soldier's `reload` clip, which plays over it (GUN-HANDLING.md; `character.spec.ts` keeps them equal).
+/// soldier's `reload` clip, which plays over it (PEOPLE.md#gun-handling; `character.spec.ts` keeps them equal).
 pub const RELOAD_MAG_TICKS: u32 = 2 * TICK_RATE;
 /// How long the shotgun takes to reload, ticks: four shells into the tube and the pump worked, as long
 /// as the `reload_shell` clip.
@@ -270,7 +270,7 @@ const REVOLVER: ItemDef = ItemDef {
     damage: 35,
     cooldown_ticks: 30,
     mag: 6,
-    // As long as the revolver's reload clip: the cylinder out, rounds in and shut (GUN-HANDLING.md).
+    // As long as the revolver's reload clip: the cylinder out, rounds in and shut (PEOPLE.md#gun-handling).
     reload_ticks: RELOAD_REVOLVER_TICKS,
     range: 150.0,
     // A little wild from the hip; aiming tightens it.
@@ -295,7 +295,7 @@ const AK5: ItemDef = ItemDef {
     damage: 12,
     cooldown_ticks: 6,
     mag: 30,
-    // As long as the magazine change clip (GUN-HANDLING.md).
+    // As long as the magazine change clip (PEOPLE.md#gun-handling).
     reload_ticks: RELOAD_MAG_TICKS,
     range: 200.0,
     spread: 0.02,
@@ -319,7 +319,7 @@ const SNIPER: ItemDef = ItemDef {
     damage: 90,
     cooldown_ticks: 2 * TICK_RATE,
     mag: 5,
-    // As long as the magazine change clip (GUN-HANDLING.md).
+    // As long as the magazine change clip (PEOPLE.md#gun-handling).
     reload_ticks: RELOAD_MAG_TICKS,
     range: 400.0,
     // Wild from the hip; scoping removes it.
@@ -345,7 +345,7 @@ const SHOTGUN: ItemDef = ItemDef {
     damage: 12,
     cooldown_ticks: TICK_RATE,
     mag: 5,
-    // As long as the shotgun's reload clip: four shells into the tube and the pump (GUN-HANDLING.md).
+    // As long as the shotgun's reload clip: four shells into the tube and the pump (PEOPLE.md#gun-handling).
     reload_ticks: RELOAD_SHELL_TICKS,
     range: 40.0,
     // A wide cone from the hip; aiming tightens it.
@@ -557,7 +557,7 @@ const AT_RIFLE: ItemDef = ItemDef {
     cooldown_ticks: 3 * TICK_RATE / 2,
     // A round at a time, loaded by hand.
     mag: 1,
-    // As long as the magazine change clip (GUN-HANDLING.md).
+    // As long as the magazine change clip (PEOPLE.md#gun-handling).
     reload_ticks: RELOAD_MAG_TICKS,
     range: 400.0,
     // Long and heavy: wild from the hip, true once braced (aim held).

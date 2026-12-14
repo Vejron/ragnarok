@@ -51,7 +51,7 @@ export interface Scar {
 }
 
 /**
- * Damage drawn on meshes' own surfaces (HULL-DAMAGE.md): each mesh given a slot (`Mesh.scars`) is dented,
+ * Damage drawn on meshes' own surfaces (VEHICLES.md#scars-and-the-blow): each mesh given a slot (`Mesh.scars`) is dented,
  * scorched, holed and gouged where its scars are, worked out in its shader from this list, so the marks
  * move with it (a turret, a Titan's arm) and bend its lighting. Kept by the scene; the renderer uploads
  * the slots that changed.

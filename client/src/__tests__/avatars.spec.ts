@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Avatars } from '@/entities/avatars'
 import { Crowd, parseCharacter } from '@/render/character'
+import { posed } from './helpers'
 
 async function crowd() {
   const bytes = readFileSync(resolve(process.cwd(), 'public/models/player.glb'))
@@ -10,7 +11,7 @@ async function crowd() {
   copy.set(bytes)
   const c = new Crowd()
   c.asset = await parseCharacter(copy.buffer)
-  return c
+  return posed(c)
 }
 
 describe('Avatars', () => {

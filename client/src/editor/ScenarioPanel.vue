@@ -47,7 +47,7 @@ function patchZombies(patch: Partial<ScenarioZombies>) {
   if (zombies.value) patchScenario({ zombies: { ...zombies.value, ...patch } })
 }
 
-/** Street life's defaults: the density and patrols a new world gets (TRAFFIC.md, EMERGENCY.md, DELIVERY.md). */
+/** Street life's defaults: the density and patrols a new world gets (TRAFFIC.md, TRAFFIC.md#emergency-services, GAME-MODES.md#deliveries). */
 const TRAFFIC_DEFAULT = 2
 const EMERGENCY_DEFAULT: ScenarioEmergency = { patrols: 2, police: true, ambulance: true }
 
@@ -205,7 +205,7 @@ function removeSquadNow() {
       <UCheckbox
         :model-value="!!scenario.emergency"
         label="Police and ambulances"
-        title="A wanted level for hurting civilians, police who come for the player, ambulances for the casualties (EMERGENCY.md)"
+        title="A wanted level for hurting civilians, police who come for the player, ambulances for the casualties (TRAFFIC.md#emergency-services)"
         @update:model-value="(v: boolean | 'indeterminate') => patchScenario({ emergency: checked(v) ? { ...EMERGENCY_DEFAULT } : undefined })"
       />
       <div v-if="scenario.emergency" class="space-y-2 pl-6 text-xs">
@@ -220,7 +220,7 @@ function removeSquadNow() {
     <UCheckbox
       :model-value="!!scenario.deliveries"
       label="Delivery jobs"
-      title="A board of delivery jobs (DELIVERY.md)"
+      title="A board of delivery jobs (GAME-MODES.md#deliveries)"
       @update:model-value="(v: boolean | 'indeterminate') => patchScenario({ deliveries: checked(v) ? {} : undefined })"
     />
     <label v-if="scenario.deliveries" class="flex items-center gap-2 rounded bg-elevated p-2 text-xs" title="Jobs on the board at once">

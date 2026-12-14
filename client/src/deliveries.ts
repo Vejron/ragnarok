@@ -1,5 +1,5 @@
 /**
- * The delivery mode (DELIVERY.md), as the client hears of it: the board of jobs on the phone, the
+ * The delivery mode (GAME-MODES.md#deliveries), as the client hears of it: the board of jobs on the phone, the
  * player's own jobs, and who delivered what. The world names no shops or houses, so each job is given
  * a made-up restaurant and household from its id, the same on every client.
  */

@@ -6,7 +6,7 @@ import { DRIVING_DISTANCE } from '@/render/scene'
 import { VOLVO_240_MAX_SPEED, VOLVO_240_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { VOLVO_240_WHEELS } from '@/sim/slip'
 import { PETROL_FOUR } from './engines'
-import { PLAIN_CHOP, DRIVE, RIDE_INSIDE, type VehicleKind } from './kind'
+import { PLAIN_CHOP, DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 
 export const VOLVO_240: VehicleKind = {
   kind: KIND_VOLVO_240,
@@ -15,7 +15,7 @@ export const VOLVO_240: VehicleKind = {
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,
-    seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the Volvo 240', chase: true, gauges: ['boost'], enclosed: true }, ...Array.from({ length: VOLVO_240_SEATS - 1 }, () => RIDE_INSIDE)],
+    seats: [{ rig: DRIVE, role: 'driver', board: 'E: drive the Volvo 240', chase: true, gauges: ['boost'] }, ...Array.from({ length: VOLVO_240_SEATS - 1 }, () => RIDE_ALONG)],
   },
   sound: {
     chop: PLAIN_CHOP,

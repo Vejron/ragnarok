@@ -1,5 +1,5 @@
 """Renders one three-quarter picture of each vehicle model for the vehicle overview
-(docs/VEHICLE-OVERVIEW.md): every model named in docs/vehicles/vehicles.json, from
+(docs/VEHICLES.md#the-vehicle-overview): every model named in docs/vehicles/vehicles.json, from
 client/public/models/<model>.glb to client/public/vehicles/img/<slug>.webp, on a transparent background.
 
     Blender -b -P tools/vehicles/render_overview.py [-- --only <slug>]

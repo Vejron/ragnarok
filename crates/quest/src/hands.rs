@@ -144,7 +144,7 @@ impl Hands {
         let mut mix = Mix::default();
         for prefix in ["", "pistol_", "hold_", "shoulder_", "free_"] {
             mix.clear();
-            mix.add(rig, rig.clip(&format!("{prefix}idle"))?, 0.0, 1.0);
+            mix.add(rig.clip(&format!("{prefix}idle"))?, 0.0, 1.0);
             poses.push((prefix, rig.placed(&mix.pose(rig))));
         }
         Some(Self {

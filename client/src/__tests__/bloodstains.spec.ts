@@ -59,7 +59,7 @@ describe('Gore on the ground', () => {
       pinned.push(point.clone())
       return (out = new Vector3()) => out.copy(point)
     }
-    const avatar = { position, stump: (_: number, out = new Vector3()) => out.copy(position), throwBody: () => {}, pin } as unknown as Character
+    const avatar = { position, stump: (_: number, out = new Vector3()) => out.copy(position), killed: () => {}, pin } as unknown as Character
     return { stains, gore, avatar, pinned }
   }
 
@@ -114,7 +114,7 @@ describe('Gore on the ground', () => {
       const offset = point.clone().sub(position)
       return (out = new Vector3()) => out.copy(position).add(offset).add(fallen)
     }
-    const avatar = { position, pin, decapitate: () => {}, shatter: () => [], throwBody: () => {} } as unknown as Character
+    const avatar = { position, pin, decapitate: () => {}, shatter: () => [], killed: () => {} } as unknown as Character
     gore.die(avatar, DEATH_HEAD, 0, 5)
     fallen.set(0.5, -0.8, 0)
     spawned.length = 0

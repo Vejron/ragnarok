@@ -1,5 +1,5 @@
 //! The far shadows: the sun's horizon over a height map of the world round the eyes, the browser's
-//! far shadows ([docs/SUN-HORIZON.md](../../../docs/SUN-HORIZON.md)) made on the CPU.
+//! far shadows ([docs/RENDERING.md#far-shadows](../../../docs/RENDERING.md#far-shadows)) made on the CPU.
 //!
 //! The browser draws what holds still from straight above into a depth map once a second and marches
 //! it toward the sun on the GPU. Here each tile's tops (the height of the highest thing at each texel:

@@ -23,7 +23,7 @@ interface Smoulder {
 const rand = (min: number, max: number) => min + Math.random() * (max - min)
 
 /**
- * Smoke rising from fresh craters (SCORCH.md): a column of puffs leaning downwind, thick and quick at
+ * Smoke rising from fresh craters (DESTRUCTION.md#scorch): a column of puffs leaning downwind, thick and quick at
  * first, thin and seldom as the crater cools, gone after `SMOULDER_SECONDS`. The embers glowing with it
  * are drawn by the ground's shader from the crater's birth time.
  */

@@ -215,7 +215,7 @@ fn burst(world: &mut World, blast: Blast, direct: Option<Direct>, spare: Option<
         c.vy = BLAST_HOP_MIN + (BLAST_HOP - BLAST_HOP_MIN) * falloff;
         c.grounded = false;
         c.ride = 0;
-        // Hard enough, it knocks them down: thrown, then lying there a moment (KNOCKDOWN.md).
+        // Hard enough, it knocks them down: thrown, then lying there a moment (SOLDIER.md#knockdown).
         let down = shared::movement::knockdown_ticks(power);
         if down > 0 {
             world.physics.knock_down(c, down);
@@ -419,7 +419,7 @@ const FORCE_PER_HEALTH: f32 = 64.0;
 /// building never comes down: its health stops at 1, the worst damage stage, which it shows by colour.
 /// Returns whether this destroyed it.
 pub fn damage_object(world: &mut World, object: Obj, amount: u16, from: [f32; 3], by: Option<u32>) -> bool {
-    // A young tree growing back (REGROWTH.md) stands, and can be felled again.
+    // A young tree growing back (DESTRUCTION.md#regrowth) stands, and can be felled again.
     let young = world.felled.contains(&object) && world.destroyed.iter().any(|felled| felled.object == object && felled.stage == GROWN_YOUNG);
     if amount == 0 || (world.felled.contains(&object) && !young) {
         return false;

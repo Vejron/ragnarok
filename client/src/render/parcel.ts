@@ -4,7 +4,7 @@ import { ModelFile } from './models'
 import { lyingOf } from './looks'
 import { KIND_PARCEL } from '@/net/codec'
 
-/** A delivery's parcel (DELIVERY.md): the courier's insulated cube of a bag, teal with a white band and a lid strap. */
+/** A delivery's parcel (GAME-MODES.md#deliveries): the courier's insulated cube of a bag, teal with a white band and a lid strap. */
 
 /** The bag's band, which the ring under it lying about wears too. */
 export const PARCEL_TRIM = 0xf4f1e8

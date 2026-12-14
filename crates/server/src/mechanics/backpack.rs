@@ -1,4 +1,4 @@
-//! The backpack mode (BACKPACK.md): one Intinor Compact Backpack in a world whose scenario places it.
+//! The backpack mode (GAME-MODES.md#the-backpack): one Intinor Compact Backpack in a world whose scenario places it.
 //! A soldier on foot who walks onto it takes it; while they carry it they heal, walk twice as fast
 //! (`Movement` reads `Carry`) and earn a point a second (`Player::held`). It falls where they die or
 //! leave, and goes back where the scenario put it when it lands where nobody can reach it or lies

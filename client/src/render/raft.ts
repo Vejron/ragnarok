@@ -3,7 +3,7 @@ import type { VehicleModel } from './car'
 import { litMaterial } from './lit'
 import { ModelFile, swapMaterial } from './models'
 import { RAFT_MOTOR_SWING, RAFT_TURN_RATE, KIND_RAFT } from '@/sim/consts'
-import { coatsOf, pick } from './looks'
+import { coatsOf, followSpeed, pick, propOf, propSpeed } from './looks'
 
 /**
  * `raft.glb` (built by `tools/vehicles/build_raft.py`): the boat, its tubes in the material `paint`, and
@@ -11,10 +11,10 @@ import { coatsOf, pick } from './looks'
  */
 export const RAFT_MODEL = new ModelFile('raft')
 
-/** How quickly the drawn tiller follows the helm, per second; how fast the propeller spins, turns a second at a standstill and for each m/s. */
+/** How quickly the drawn tiller follows the helm, per second. */
 const HELM_EASE = 6
-const PROP_IDLE = 6
-const PROP_PER_SPEED = 3
+/** How its outboard's propeller turns (`KindLook.prop`). */
+const PROP = propOf(KIND_RAFT)
 
 const ease = (from: number, to: number, rate: number) => from + (to - from) * Math.min(1, rate)
 
@@ -35,6 +35,8 @@ export class RaftModel implements VehicleModel {
   private readonly turn = new Quaternion()
   private helm = 0
   private spin = 0
+  /** How fast its propeller is drawn turning, rad/s. */
+  private propSpeed = 0
   private lastYaw: number | null = null
   private lastAt = 0
   private lastPosition: [number, number, number] | null = null
@@ -76,7 +78,8 @@ export class RaftModel implements VehicleModel {
     let speed = 0
     if (this.lastPosition && dt > 0) speed = Math.hypot(position[0] - this.lastPosition[0], position[2] - this.lastPosition[2]) / dt
     this.lastPosition = [position[0], position[1], position[2]]
-    if (manned) this.spin += (PROP_IDLE + PROP_PER_SPEED * Math.min(speed, 20)) * 2 * Math.PI * dt
+    this.propSpeed = followSpeed(this.propSpeed, propSpeed(PROP, manned, false, speed), PROP.up, PROP.down, dt)
+    this.spin += this.propSpeed * dt
     this.prop.rotation.z = this.spin % (2 * Math.PI)
   }
 

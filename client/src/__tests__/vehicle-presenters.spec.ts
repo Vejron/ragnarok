@@ -42,7 +42,7 @@ function harness(driven: Driven | null = null) {
   const fx = { smoke: new Particles(500), glow: new Particles(100, true), halo: new Particles(64, true, true), blast: new Particles(64, false, true, true), skids: new Skidmarks(100), groundAt: () => 0, surfaceAt: () => 0, camera: new Vec3(0, 5, 10) }
   const world: VehicleWorld = {
     root: new Group(),
-    sounds: { begin() {}, end() {}, engine() {}, drop: (id: number) => log.push(`drop ${id}`), thud() {}, footstep() {}, cannon: () => log.push('cannon'), laser() {}, machineGun() {} } as never,
+    sounds: { vehicle() {}, drop: (id: number) => log.push(`drop ${id}`), thud() {}, footstep() {}, cannon: () => log.push('cannon'), laser() {}, machineGun() {} } as never,
     effects: { gunfire: (_m: unknown, _d: unknown, _g: unknown, fired: number) => log.push(fired === 1 ? 'flash' : `flash of ${fired}`), barrelSmoke: (_m: unknown, _d: unknown, heat: number) => smoking.push(heat), muzzle() {} } as never,
     rounds: { fire() {} } as never,
     debris: { throw: () => log.push('turret thrown') } as never,

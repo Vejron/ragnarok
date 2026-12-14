@@ -4,7 +4,7 @@ import { FLOOR_GRASS, GRASS_LEAN_WGSL, PALETTE, PALETTE_WET, leanUniforms, patch
 import { GARDEN_SHADE, SHADE_FLOORS } from './grassmask'
 
 /**
- * Turf: the dense carpet of grass on lawns, parks, meadows and forest floors (GRASS-II.md). Hundreds
+ * Turf: the dense carpet of grass on lawns, parks, meadows and forest floors (GROUND-COVER.md#turf). Hundreds
  * of blades a square metre near the eye, thinning to none some tens of metres off, where the painted
  * ground carries on alone.
  *

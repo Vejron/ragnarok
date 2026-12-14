@@ -1,4 +1,4 @@
-/** What the phone's apps draw with (PHONE.md): its size, colours, text and the places a tap lands. */
+/** What the phone's apps draw with (GAME-MODES.md#the-phone): its size, colours, text and the places a tap lands. */
 
 import { FONT } from '@/hud/paint'
 
