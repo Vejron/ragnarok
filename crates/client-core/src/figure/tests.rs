@@ -161,7 +161,7 @@ fn a_soldier_given_its_skin_is_placed_by_it_until_it_is_posed_again() {
 // The gait (`gait`), held to the browser's `Character` it is the port of, and to what
 // character.spec.ts asks of it.
 
-use super::gait::{Door, Figure, Figures, Handling, Op, Seat, Seen, Table};
+use super::gait::{Door, Figure, Figures, Handling, Op, Seat, Seen, Table, way_and_warp};
 use rig::Layer;
 use shared::items::*;
 use shared::protocol::{LIMB_ARM_R, LIMB_LEG_L, PART_HEAD};
@@ -357,28 +357,110 @@ fn the_gait_plays_the_strafe_clip_for_sideways_movement_and_the_walk_clip_for_fo
 /// A quarter turn, radians, in doubles as the gait works in.
 const FRAC_PI_2_64: f64 = std::f64::consts::FRAC_PI_2;
 
+/// Going at `speed` m/s `angle` radians right of where it looks, which is -z.
+fn going(s: &mut Soldier, angle: f64, speed: f64, seconds: f64) {
+    s.run(0.0, speed * angle.sin(), -speed * angle.cos(), seconds);
+}
+
 #[test]
-fn the_gait_turns_its_legs_to_run_where_it_goes_fast_to_the_side() {
+fn the_gait_steps_in_the_way_nearest_where_it_goes_and_turns_the_legs_by_what_is_left() {
     let mut s = Soldier::new();
     s.figure.set_held(&s.table, ITEM_AK5);
-    // Aimed at the rifle's aimed pace to the right, a sidestep.
-    s.figure.set_aiming(true);
-    s.run(0.0, 2.4, 0.0, 2.0);
-    assert!(s.legs().abs() < 0.05, "{}", s.legs());
-    assert!(s.weight("walk_right") > 0.9);
-    // Walking to the right, looking ahead: the legs turn a quarter right, and step forward.
-    s.figure.set_aiming(false);
-    s.run(0.0, 4.0, 0.0, 2.0);
-    assert!((s.legs() + FRAC_PI_2_64).abs() < 0.05, "{}", s.legs());
+    // Straight along one of its eight ways, the legs face the look.
+    for (angle, clip) in [(FRAC_PI_2_64, "walk_right"), (3.0 * std::f64::consts::FRAC_PI_4, "walk_back_right"), (-std::f64::consts::FRAC_PI_4, "walk_fwd_left")] {
+        going(&mut s, angle, 4.0, 1.0);
+        assert!(s.weight(clip) > 0.9, "{clip} at {}", s.weight(clip));
+        assert!(s.legs().abs() < 0.02, "{clip}: {}", s.legs());
+    }
+    // Between two, the nearer steps, and the legs turn the rest of the way.
+    going(&mut s, 0.0, 4.0, 1.0);
+    going(&mut s, 0.35, 4.0, 1.0);
     assert!(s.weight("walk_fwd") > 0.9);
-    // Going back and to the right, they turn left instead, to backpedal straight along it.
-    let r = 4.0 * std::f64::consts::FRAC_1_SQRT_2;
-    s.run(0.0, r, r, 2.0);
-    assert!((s.legs() - std::f64::consts::FRAC_PI_4).abs() < 0.05, "{}", s.legs());
-    assert!(s.weight("walk_back") > 0.9);
-    // Straight back, they backpedal facing the look.
-    s.run(0.0, 0.0, 4.0, 2.0);
-    assert!(s.legs().abs() < 0.05, "{}", s.legs());
+    assert!((s.legs() + 0.35).abs() < 0.02, "{}", s.legs());
+    going(&mut s, 0.55, 4.0, 1.0);
+    assert!(s.weight("walk_fwd_right") > 0.9);
+    assert!((s.legs() - (std::f64::consts::FRAC_PI_4 - 0.55)).abs() < 0.02, "{}", s.legs());
+    // Sprinting and crouching step the same ways.
+    going(&mut s, -FRAC_PI_2_64, 7.5, 1.0);
+    assert!(s.weight("run_left") > 0.9);
+    s.go(Seen { crouching: true, ..afoot(0.0, 2.0 * 0.7, 2.0 * 0.7) }, 1.0);
+    assert!(s.weight("crouch_back_right") > 0.9);
+}
+
+#[test]
+fn the_gait_keeps_its_clip_through_a_wobble_on_a_direction_boundary() {
+    let mut s = Soldier::new();
+    let half = std::f64::consts::FRAC_PI_8;
+    going(&mut s, half - 0.05, 4.0, 1.0);
+    assert!(s.weight("walk_fwd") > 0.9);
+    for i in 0..60 {
+        going(&mut s, half + if i % 2 == 0 { 0.06 } else { -0.06 }, 4.0, 0.05);
+    }
+    assert!(s.weight("walk_fwd") > 0.9, "{}", s.weight("walk_fwd"));
+    going(&mut s, half + 0.3, 4.0, 1.0);
+    assert!(s.weight("walk_fwd_right") > 0.9);
+}
+
+#[test]
+fn the_legs_turn_to_the_nearest_way_a_gait_has_a_clip_for() {
+    let only_ahead_and_back = [true, false, false, false, true, false, false, false];
+    let (way, warp) = way_and_warp(only_ahead_and_back, 0.0, 4.0, None);
+    assert_eq!(way, 0);
+    assert!((warp - FRAC_PI_2_64).abs() < 1e-9);
+    let (way, warp) = way_and_warp(only_ahead_and_back, -1.0, 4.0, None);
+    assert_eq!(way, 4);
+    assert!((warp + (std::f64::consts::PI - 4.0f64.atan2(-1.0))).abs() < 1e-9, "{warp}");
+    let every = [true; 8];
+    assert_eq!(way_and_warp(every, -3.0, -3.0, None).0, 5);
+    assert_eq!(way_and_warp([false; 8], 1.0, 0.0, None), (0, 0.0));
+}
+
+#[test]
+fn the_gait_switches_clips_at_once_near_the_camera_and_asks_for_them_to_be_eased() {
+    for near in [true, false] {
+        let mut s = Soldier::new();
+        s.go(Seen { near, ..afoot(0.0, 0.0, -4.0) }, 1.0);
+        assert!(s.weight("walk_fwd") > 0.9);
+        s.go(Seen { near, ..afoot(0.0, 4.0, 0.0) }, 1.0 / 60.0);
+        assert_eq!(s.figure.news.ease, near);
+        if near {
+            assert!(s.weight("walk_right") > 0.99, "{}", s.weight("walk_right"));
+        } else {
+            assert!(s.weight("walk_right") < 0.5, "{}", s.weight("walk_right"));
+        }
+        s.go(Seen { near, ..afoot(0.0, 4.0, 0.0) }, 1.0 / 60.0);
+        assert!(!s.figure.news.ease);
+    }
+}
+
+#[test]
+fn the_gait_switches_at_once_near_the_camera_on_starting_stopping_and_crouching() {
+    let mut s = Soldier::new();
+    let near = |seen: Seen| Seen { near: true, ..seen };
+    s.go(near(afoot(0.0, 0.0, 0.0)), 1.0);
+    assert!(s.weight("idle") > 0.99);
+    // Starting off: walking at once.
+    s.go(near(afoot(0.0, 0.0, -4.0)), 1.0 / 60.0);
+    assert!(s.figure.news.ease && s.weight("walk_fwd") > 0.99, "{}", s.weight("walk_fwd"));
+    // Crouching on the move: crouched at once.
+    s.go(Seen { crouching: true, ..near(afoot(0.0, 0.0, -1.5)) }, 1.0 / 60.0);
+    assert!(s.figure.news.ease && s.weight("crouch_fwd") > 0.99, "{}", s.weight("crouch_fwd"));
+    s.go(Seen { crouching: true, ..near(afoot(0.0, 0.0, -1.5)) }, 1.0 / 60.0);
+    assert!(!s.figure.news.ease);
+    // Stopping: crouched still at once.
+    s.go(Seen { crouching: true, ..near(afoot(0.0, 0.0, 0.0)) }, 1.0 / 60.0);
+    assert!(s.figure.news.ease && s.weight("crouch_idle") > 0.99, "{}", s.weight("crouch_idle"));
+}
+
+#[test]
+fn far_from_the_camera_a_switch_blends_quicker_than_a_drift() {
+    let mut s = Soldier::new();
+    s.go(afoot(0.0, 0.0, 0.0), 1.0);
+    s.go(afoot(0.0, 0.0, -4.0), 0.1);
+    assert!(!s.figure.news.ease);
+    // A tenth of a second at `GAIT.switch` (25 a second) closes nine tenths of the gap; at `GAIT.blend`
+    // (12) it would have closed under three quarters.
+    assert!(s.weight("walk_fwd") > 0.85, "{}", s.weight("walk_fwd"));
 }
 
 #[test]
@@ -503,6 +585,32 @@ fn the_gait_hangs_in_the_harness_under_the_canopy_falls_flat_with_it_shut_and_ju
 }
 
 #[test]
+fn the_gait_springs_off_rises_and_falls_through_a_jump_by_its_vertical_speed() {
+    let mut s = Soldier::new();
+    s.figure.set_held(&s.table, ITEM_AK5);
+    let jump = |s: &mut Soldier, vy: f64, seconds: f64| s.go(Seen { position: [0.0, 1.5, 0.0], grounded: false, vy, near: true, ..afoot(0.0, 0.0, 0.0) }, seconds);
+    s.go(Seen { near: true, ..afoot(0.0, 0.0, 0.0) }, 0.5);
+    jump(&mut s, 8.0, 0.05);
+    assert!(s.weight("jump_start") > 0.9, "{}", s.weight("jump_start"));
+    jump(&mut s, 3.0, 0.45);
+    assert!(s.weight("jump_air") > 0.9, "{}", s.weight("jump_air"));
+    jump(&mut s, -5.0, 0.2);
+    assert!(s.weight("jump_fall") > 0.9, "{}", s.weight("jump_fall"));
+    assert!(s.weight("jump_start") < 0.01);
+}
+
+#[test]
+fn the_gait_walks_off_a_ledge_into_the_fall_without_springing() {
+    let mut s = Soldier::new();
+    s.go(Seen { near: true, ..afoot(0.0, 0.0, -4.0) }, 0.5);
+    for vy in [0.0, -1.0, -3.0] {
+        s.go(Seen { position: [0.0, 1.5, 0.0], grounded: false, vy, near: true, ..afoot(0.0, 0.0, -4.0) }, 0.1);
+        assert_eq!(s.weight("jump_start"), 0.0);
+    }
+    assert!(s.weight("jump_fall") > 0.5, "{}", s.weight("jump_fall"));
+}
+
+#[test]
 fn the_gait_twists_the_trunk_to_a_small_look_round_and_steps_round_for_a_big_one() {
     let mut s = Soldier::new();
     s.run(0.0, 0.0, 0.0, 0.5);
@@ -622,7 +730,7 @@ fn fall(s: &mut Soldier, vx: f64, vz: f64, after: f64) {
 }
 
 #[test]
-fn the_gait_squats_under_a_fall_it_lands_standing_and_runs_on_through_one_on_the_move() {
+fn the_gait_lands_standing_in_the_landing_and_on_the_move_lays_it_over_the_stride() {
     let mut s = Soldier::new();
     s.figure.set_held(&s.table, ITEM_AK5);
     fall(&mut s, 0.0, 0.0, 0.2);
@@ -632,16 +740,21 @@ fn the_gait_squats_under_a_fall_it_lands_standing_and_runs_on_through_one_on_the
     assert!(s.weight("idle") > 0.9);
     let mut moving = Soldier::new();
     moving.figure.set_held(&moving.table, ITEM_AK5);
-    fall(&mut moving, 0.0, -4.0, 0.2);
+    fall(&mut moving, 0.0, -4.0, 0.1);
     assert!(moving.weight("jump_land") < 0.05);
+    let land = moving.rig.clip("jump_land").unwrap();
+    let added = moving.figure.clips.iter().find(|c| c.clip == land && c.layer == Layer::Add).expect("the landing laid over the stride");
+    assert!(added.weight > 0.5, "{}", added.weight);
+    moving.run(0.0, 0.0, -4.0, 1.0);
+    assert!(!moving.figure.clips.iter().any(|c| c.layer == Layer::Add));
 }
 
 #[test]
-fn the_gait_brings_the_rifle_up_while_aim_is_held_and_lays_the_left_hand_on_it() {
+fn the_gait_brings_the_rifle_up_while_aim_is_held_and_keeps_the_left_hand_on_it() {
     let mut s = Soldier::new();
     s.figure.set_held(&s.table, ITEM_AK5);
     s.run(0.0, 0.0, 0.0, 1.0);
-    assert_eq!(s.figure.news.grip, 0.0, "a rifle not aimed is carried in the right hand alone");
+    assert!(s.figure.news.grip > 0.99, "a rifle is held in both hands, aimed or not: {}", s.figure.news.grip);
     s.figure.set_aiming(true);
     s.run(0.0, 0.0, 0.0, 0.6);
     assert!(s.figure.news.raised > 0.95);
@@ -649,6 +762,23 @@ fn the_gait_brings_the_rifle_up_while_aim_is_held_and_lays_the_left_hand_on_it()
     assert!(s.figure.clips.iter().any(|c| c.layer == Layer::Over && s.rig.clips[c.clip].name == "aim" && c.weight > 0.95));
     s.figure.set_aiming(false);
     s.run(0.0, 0.0, 0.0, 0.8);
+    assert!(s.figure.news.raised < 0.05);
+}
+
+#[test]
+fn lying_down_aim_raises_the_rifle_the_crawl_holds_at_the_face_without_the_standing_aim() {
+    let mut s = Soldier::new();
+    s.figure.set_held(&s.table, ITEM_AK5);
+    let lying = Seen { position: [0.0, 0.3, 0.0], prone: true, ..afoot(0.0, 0.0, 0.0) };
+    s.go(lying, 1.0);
+    s.figure.set_aiming(true);
+    s.go(lying, 0.6);
+    // The client brings the view in behind the scope as far as this says the gun is up.
+    assert!(s.figure.news.raised > 0.95, "{}", s.figure.news.raised);
+    assert!(s.weight("crawl_idle") > 0.9);
+    assert!(!s.figure.clips.iter().any(|c| c.layer == Layer::Over && s.rig.clips[c.clip].name == "aim" && c.weight > 0.05));
+    s.figure.set_aiming(false);
+    s.go(lying, 0.8);
     assert!(s.figure.news.raised < 0.05);
 }
 

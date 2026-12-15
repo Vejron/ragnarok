@@ -109,7 +109,7 @@ const slotTaps = computed(() => (stats.value?.touch && stats.value.hands ? hotba
 const KEYS: [string, string][] = [
   ['WASD', 'move'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch, then lie down, then stand'], ['Z', 'lie down or stand'],
   ['E', 'take, drive, ride, man a gun or work a gate'], ['1–5 / wheel', 'pick an item'], ['Click', 'fire'],
-  ['Right mouse', 'aim (scope with the sniper or Carl Gustaf)'], ['R', 'reload'], ['X', 'holster, or in a tank throw smoke'],
+  ['Right mouse', 'aim (through the scope of the sniper, AK5 or Carl Gustaf)'], ['R', 'reload'], ['X', 'holster, or in a tank throw smoke'],
   ['G', 'parachute'], ['K', 'skis (winter)'], ['L', 'headlamp'], ['V', 'voice chat microphone on/off'], ['M', 'the phone: map'], ['T', 'the phone: deliveries'], ['B', 'first person: from your eyes, the driver\'s seat or a gun\'s sight'], ['Space', 'a Titan: leap, hold to fly'],
   ['Tab', 'scores'], ['F2', 'screenshot'], ['F3', 'network stats'], ['Esc', 'release the mouse'],
 ]

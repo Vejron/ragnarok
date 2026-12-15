@@ -138,6 +138,32 @@ fn the_inertia_eases_a_bone_out_of_a_snap_instead_of_jumping_and_settles_on_the_
 }
 
 #[test]
+fn the_inertia_eases_out_of_a_change_it_is_told_of_even_a_small_one() {
+    let (_, mut posing) = chain(&[("bone", None)]);
+    let mut inertia = Inertia::default();
+    for _ in 0..5 {
+        posing.set_q(0, NONE);
+        inertia.apply(&mut posing, &[0], &[], 1.0 / 60.0);
+    }
+    // Too small a change to be taken for a jump, but the clips were switched at once.
+    let after = about([0.0, 1.0, 0.0], 0.3);
+    posing.set_q(0, after);
+    inertia.trigger();
+    inertia.apply(&mut posing, &[0], &[], 1.0 / 60.0);
+    assert!(inertia.easing());
+    assert!(angle(posing.bones[0].q, NONE) < 0.02);
+    for _ in 0..30 {
+        posing.set_q(0, after);
+        inertia.apply(&mut posing, &[0], &[], 1.0 / 60.0);
+    }
+    assert!(angle(posing.bones[0].q, after) < 0.01);
+    // Told once, it is not told again.
+    posing.set_q(0, NONE);
+    inertia.apply(&mut posing, &[0], &[], 1.0 / 60.0);
+    assert!(angle(posing.bones[0].q, NONE) < 1e-6);
+}
+
+#[test]
 fn the_inertia_leaves_a_pose_that_moves_smoothly_alone() {
     let (_, mut posing) = chain(&[("bone", None)]);
     let mut inertia = Inertia::default();
@@ -320,6 +346,32 @@ fn the_layer_holds_a_planted_foot_still_when_the_body_shifts_a_little_under_it()
     s.stand([0.06, 0.85, 0.0], 0.1, 0.0, &mut flat);
     let after = s.at("foot_L");
     assert!((after[0] - before[0]).hypot(after[2] - before[2]) < 0.01, "{after:?} from {before:?}");
+}
+
+#[test]
+fn a_crouched_stride_swings_its_low_foot_through_smoothly_rather_than_held_in_steps() {
+    let mut s = Near::new();
+    let mut flat = |_: f64, _: f64| 0.0;
+    // Crouched, walking ahead (-z) at the crouch's speed: its foot swings forward a few centimetres off
+    // the ground, low enough to pass for planted by its height alone.
+    let speed = f64::from(shared::consts::CROUCH_SPEED);
+    let (mut z, mut was, mut worst, mut held) = (0.0, None, 0.0f64, 0);
+    for frame in 0..180 {
+        z -= speed / 60.0;
+        let seen = Seen { position: [0.0, 0.85, z], vz: -speed, grounded: true, crouching: true, ..Seen::default() };
+        s.frame(&seen, true, Some(&mut flat));
+        let foot = s.at("foot_L");
+        if frame >= 60 {
+            let step = was.map_or(0.0, |w: V3| (foot[0] - w[0]).hypot(foot[2] - w[2]));
+            worst = worst.max(step);
+            held += usize::from(step < 0.002);
+        }
+        was = Some(foot);
+    }
+    // The swing peaks at about three times the body's step a frame, never a hop to catch up; and standing still
+    // while down, for about half of each stride.
+    assert!(worst < 4.0 * speed / 60.0, "the foot jumped {worst} m in a frame");
+    assert!(held > 40, "held still for {held} of 120 frames");
 }
 
 #[test]

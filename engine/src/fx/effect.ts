@@ -41,6 +41,29 @@ export interface EffectContext {
   flipbook: { colour: GPUTextureView; motion: GPUTextureView; sampler: GPUSampler; swirl: GPUTextureView; swirlSampler: GPUSampler }
   /** The view and projection this frame is drawn with, as the scene shaders have it (`frame.viewProj`): sixteen numbers, a column after another. */
   viewProj: ArrayLike<number>
+  /**
+   * Which view is being drawn: 0 the screen's, 1 a scope's picture (`Renderer.scopeView`). `prepare` is
+   * called for the screen's alone; `draw` once for each, with that view's `sceneGroup` and `depthView`.
+   */
+  view: number
+}
+
+/**
+ * The bind groups of an effect that hold a view's depth, for the views other than the screen's: made
+ * when first drawn there, and again when that view's depth or the screen's group is another.
+ */
+export class ViewGroups<T> {
+  private readonly made = new Map<number, { depth: GPUTextureView; screen: T; group: T }>()
+
+  /** The group to draw `ctx`'s view with: `screen` in the screen's, else one `make` binds to `ctx.depthView`. */
+  of(ctx: EffectContext, screen: T, make: () => T): T {
+    if (ctx.view === 0) return screen
+    const had = this.made.get(ctx.view)
+    if (had && had.depth === ctx.depthView && had.screen === screen) return had.group
+    const group = make()
+    this.made.set(ctx.view, { depth: ctx.depthView, screen, group })
+    return group
+  }
 }
 
 /** Bytes of the bounds an effect writes with `Effect.bounds`: four whole numbers of four bytes. */

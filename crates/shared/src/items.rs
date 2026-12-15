@@ -306,7 +306,8 @@ const AK5: ItemDef = ItemDef {
     falloff: Falloff { start: 25.0, end: 200.0, min: 0.5 },
     pen: Pen::ball(8.0, 5.0, 300.0, 5.56),
     aim_speed: 0.6,
-    scope: false,
+    // Its scope is a low one, of twice (`looks::sights`).
+    scope: true,
     stack: 1,
     stance: Stance::Rifle,
     sound: GunSound::Rifle,

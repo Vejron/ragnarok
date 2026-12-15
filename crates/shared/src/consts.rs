@@ -437,8 +437,9 @@ pub const KNOCKDOWN_POWER: f32 = 7.0;
 pub const KNOCKDOWN_MIN_TICKS: u8 = 48;
 pub const KNOCKDOWN_MAX_TICKS: u8 = 150;
 /// Ticks getting up off the ground takes once a knockdown is over (the `getup_back` and
-/// `getup_front` clips): a mind that drives a soldier keeps them where they are meanwhile.
-pub const GETUP_TICKS: u32 = 66;
+/// `getup_front` clips, the second at about twice the pace of Mixamo's): a mind that drives a soldier
+/// keeps them where they are meanwhile.
+pub const GETUP_TICKS: u32 = 120;
 /// A round that hits above this height over the capsule centre hit the head: above the dummy's neck,
 /// 1.42 m over its feet.
 pub const HEAD_ZONE_Y: f32 = 0.57;

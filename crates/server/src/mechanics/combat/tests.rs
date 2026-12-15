@@ -104,12 +104,12 @@ fn the_ak5_hurts_what_it_points_at_and_credits_the_shooter() {
     assert_eq!(hp, PLAYER_MAX_HP - ak5().damage, "one shot while held for three ticks");
     assert_eq!(game.world.entities.of::<crate::entities::Health>(shooter).hp, PLAYER_MAX_HP);
 
-    // Tapped with aim held, every round is a first shot and goes true; let the bloom settle between.
+    // Tapped, every round is a first shot and goes true; let the bloom settle between.
     let shots_needed = PLAYER_MAX_HP.div_ceil(ak5().damage) as u32;
-    hold(&mut game, shooter, &mut seq, 0.0, BUTTON_ALT, TICK_RATE / 2);
+    hold(&mut game, shooter, &mut seq, 0.0, 0, TICK_RATE / 2);
     for _ in 0..shots_needed {
-        hold(&mut game, shooter, &mut seq, 0.0, BUTTON_ALT | BUTTON_FIRE, 1);
-        hold(&mut game, shooter, &mut seq, 0.0, BUTTON_ALT, TICK_RATE / 4);
+        hold(&mut game, shooter, &mut seq, 0.0, BUTTON_FIRE, 1);
+        hold(&mut game, shooter, &mut seq, 0.0, 0, TICK_RATE / 4);
     }
     settle(&mut game, shooter, &mut seq);
     assert!(!game.world.entities.alive(target));
@@ -151,7 +151,7 @@ fn a_shot_goes_where_the_shoulder_camera_crosshair_is() {
 }
 
 /// Puts `target` 4 m off with the crosshair `beside` metres to the right of their middle, chest high, and
-/// fires four aimed rounds at them.
+/// fires four rounds at them from the hip.
 fn fire_beside(beside: f32) -> (Game, u32) {
     let (mut game, shooter, target, mut seq, _) = duel();
     game.world.entities.get_mut::<Player>(target).unwrap().character.position = [100.0 + ON_FOOT_SHOULDER - beside, STANDING_Y, -4.0];
@@ -160,7 +160,7 @@ fn fire_beside(beside: f32) -> (Game, u32) {
     }
     let pitch = -((ON_FOOT_HEIGHT - 0.3) / 4.0).atan();
     for _ in 0..4 {
-        press(&mut game, shooter, &mut seq, BUTTON_FIRE | BUTTON_ALT, 0, pitch);
+        press(&mut game, shooter, &mut seq, BUTTON_FIRE, 0, pitch);
         hold_slot(&mut game, shooter, &mut seq, 0, 0, 8);
     }
     (game, target)
@@ -685,6 +685,27 @@ fn a_scoped_sniper_shot_goes_true_along_the_look_direction() {
 }
 
 #[test]
+fn an_aimed_ak5_shot_leaves_the_eye_along_the_look_as_its_scope_shows() {
+    // Straight ahead of the eye, where the lens of its scope looks: hit.
+    let (mut game, shooter, target, mut seq, _) = duel();
+    game.world.entities.get_mut::<Player>(target).unwrap().character.position = [100.0, STANDING_Y, -20.0];
+    hold(&mut game, shooter, &mut seq, 0.0, 0, MAX_REWIND_TICKS + 1);
+    press(&mut game, shooter, &mut seq, BUTTON_ALT | BUTTON_FIRE, 0, 0.0);
+    for _ in 0..12 {
+        press(&mut game, shooter, &mut seq, BUTTON_ALT, 0, 0.0);
+    }
+    assert!(wounds_of(&game, target).taken.iter().any(|&taken| taken > 0), "straight ahead of the eye");
+    // Where the over-the-shoulder crosshair would find one, off to the side: missed.
+    let (mut game, shooter, target, mut seq, _) = duel();
+    press(&mut game, shooter, &mut seq, BUTTON_ALT | BUTTON_FIRE, 0, AIM_20M);
+    for _ in 0..12 {
+        press(&mut game, shooter, &mut seq, BUTTON_ALT, 0, AIM_20M);
+    }
+    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "on the shoulder's line");
+    assert!(wounds_of(&game, target).taken.iter().all(|&taken| taken == 0), "on the shoulder's line");
+}
+
+#[test]
 fn aiming_tightens_a_bots_or_a_shotguns_spread_and_one_arm_widens_it() {
     let shotgun = def(ITEM_SHOTGUN).unwrap();
     assert_eq!(effective_spread(shotgun, 0, false), shotgun.spread);
@@ -716,8 +737,9 @@ fn a_players_held_fire_goes_true_along_the_look_from_the_hip() {
 #[test]
 fn aim_without_a_scoped_gun_changes_nothing() {
     let (mut game, shooter, target, mut seq, _) = duel();
-    // The AK5 has no scope: aim held leaves the over-the-shoulder crosshair, which finds the
+    // The revolver has no scope: aim held leaves the over-the-shoulder crosshair, which finds the
     // target the duel sets up to the side.
+    give(&mut game, shooter, 0, ITEM_REVOLVER, 1);
     let pitch = aim_for(&game, shooter, 0);
     press(&mut game, shooter, &mut seq, BUTTON_ALT | BUTTON_FIRE, 0, pitch);
     settle(&mut game, shooter, &mut seq);

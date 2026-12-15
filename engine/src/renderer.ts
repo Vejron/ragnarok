@@ -57,6 +57,15 @@ export interface MirrorPlane {
   slopeZ: number
 }
 /**
+ * A scope's view of the scene (`Renderer.scopeView`): where it looks from and how narrowly, as a camera
+ * whose picture is square.
+ */
+export interface ScopeView {
+  camera: PerspectiveCamera
+}
+/** A scope's picture is this many pixels a side, whatever the screen's size. */
+export const SCOPE_SIZE = 512
+/**
  * Casters smaller than this, metres of bounding radius, are left out of the far shadows' height map: what
  * they shade is far off, and there they would cost draws and show as nothing.
  */
@@ -240,7 +249,8 @@ export class Renderer {
   private readonly hudPass: HudPass
   private readonly lightGrid = new LightGrid()
   private readonly lightVisible = (x: number, y: number, z: number, radius: number) =>
-    this.frustum.intersectsSphere(x, y, z, radius) || (this.reflectionOn && this.reflectionFrustum.intersectsSphere(x, y, z, radius))
+    this.frustum.intersectsSphere(x, y, z, radius) || (this.reflectionOn && this.reflectionFrustum.intersectsSphere(x, y, z, radius)) ||
+    (this.scopeOn && this.scopeFrustum.intersectsSphere(x, y, z, radius))
   private readonly outputData = new Float32Array(40)
   private readonly beams: LampBeams
   private beamsDrawn = false
@@ -399,6 +409,27 @@ export class Renderer {
   private readonly mirror = mat4.create()
   private readonly reflected: DrawItem[] = []
   private readonly reflectionBatches: Batch[] = []
+  /**
+   * The scene as a scope shows it, for the lens of a gun's sight to sample (RENDERING.md#the-scope):
+   * `SCOPE_SIZE` pixels square, drawn from `scopeView`'s camera only while that is set, before the
+   * main pass. It holds the world (the meshes of the `world` layer that are `inScope`), the sky, and
+   * the effects that draw at full resolution (rounds in flight, sparks, flashes); not the smoke drawn
+   * at half resolution, the lamps' beams, the sun's shafts or the ink. Levels of detail are the
+   * screen's: each instance is drawn at the level its distance from the screen's camera picks.
+   */
+  readonly scopePicture = new Texture({ data: new Uint8Array(4), width: 1, height: 1 }, { srgb: false, wrap: 'clamp', mipmaps: false })
+  scopeView: ScopeView | null = null
+  private scopeOn = false
+  private scopeTarget: { color: GPUTexture | null; depth: GPUTexture; depthView: GPUTextureView; sceneDepth: GPUTexture; sceneDepthView: GPUTextureView; resolve: GPUTexture; copyGroup: GPUBindGroup | null } | null = null
+  private readonly scopeFrame = new Float32Array(FRAME_FLOATS)
+  private readonly scopeFrameBuffer: GPUBuffer
+  private scopeGroup: GPUBindGroup | null = null
+  private readonly scopeFrustum = new Frustum()
+  private readonly scoped: DrawItem[] = []
+  private readonly scopedTransparent: DrawItem[] = []
+  private readonly scopeBatches: Batch[] = []
+  /** Where in `scopeBatches` the translucent draws start. */
+  private scopeTranslucentFrom = 0
   private readonly casters: DrawItem[] = []
   private readonly heightCasters: DrawItem[] = []
   private readonly effects: Effect[] = []
@@ -454,6 +485,7 @@ export class Renderer {
     this.timer = new GpuTimer(device, 12)
     this.frameBuffer = device.createBuffer({ label: 'frame', size: FRAME_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.reflectionFrameBuffer = device.createBuffer({ label: 'reflection frame', size: FRAME_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.scopeFrameBuffer = device.createBuffer({ label: 'scope frame', size: FRAME_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.objects = new ObjectTable(device)
     this.bones = new BoneTable(device)
     this.craters = new CraterBuffers(device, new Craters())
@@ -637,11 +669,14 @@ export class Renderer {
     this.camZ = camera.matrixWorld[14]!
     this.setupShadow(scene)
     this.setupReflection(camera)
+    this.setupScope()
 
     this.poolUsed = 0
     this.batchesUsed = 0
     this.scratchUsed = 0
     this.reflected.length = 0
+    this.scoped.length = 0
+    this.scopedTransparent.length = 0
     this.opaque.length = 0
     this.prepass.length = 0
     this.transparent.length = 0
@@ -661,10 +696,13 @@ export class Renderer {
     this.casters.sort(byStateThenGeometry)
     this.heightCasters.sort(byStateThenGeometry)
     this.reflected.sort(byStateThenGeometry)
+    this.scoped.sort(byStateThenGeometry)
+    this.scopedTransparent.sort(byOrderThenFarToNear)
 
     this.drawCount = 0
     this.mainBatches.length = 0
     this.reflectionBatches.length = 0
+    this.scopeBatches.length = 0
     this.shadowBatches.length = 0
     this.heightBatches.length = 0
     this.writeBatches(this.prepass, this.mainBatches, true)
@@ -677,6 +715,9 @@ export class Renderer {
     this.writeBatches(this.casters, this.shadowBatches, true)
     this.writeBatches(this.heightCasters, this.heightBatches, true)
     this.writeBatches(this.reflected, this.reflectionBatches, true)
+    this.writeBatches(this.scoped, this.scopeBatches, true)
+    this.scopeTranslucentFrom = this.scopeBatches.length
+    this.writeBatches(this.scopedTransparent, this.scopeBatches, false)
 
     this.writeFrame(scene, camera)
     this.materials.flush()
@@ -702,12 +743,14 @@ export class Renderer {
     const inverted = (scene.sky || scene.beams || scene.ink) && mat4.invert(this.inverseViewProj, camera.viewProjection) !== null
     if (scene.sky) {
       this.sky.update(encoder, scene.sky)
-      if (inverted) this.sky.setView(this.inverseViewProj)
+      this.sky.setView(camera)
+      if (this.scopeOn) this.sky.setView(this.scopeView!.camera, 1)
       // The panorama is for what mirrors the sky (water): with none of it in view it is not drawn.
       if (this.resources.watchSeen) this.sky.drawPanorama(encoder, this.sceneGroup!)
     }
     if (this.shadowsOn) this.shadowPass(encoder)
     if (this.reflectionOn) this.reflectionPass(encoder, scene)
+    if (this.scopeOn) this.scopePasses(encoder, scene, effects)
     this.mainPass(encoder, scene)
     if (this.depthCopyPipeline) this.depthCopyPass(encoder)
     this.smokeDrawn = false
@@ -822,17 +865,19 @@ export class Renderer {
       mn[0]! * cx + mn[1]! * cy + mn[2]! * cz - this.mirrorOffset + radius > 0 && distance2 < this.reflectionRange * this.reflectionRange &&
       radius * radius > distance2 * (REFLECT_MIN_SIZE * REFLECT_MIN_SIZE) &&
       (!mesh.frustumCulled || this.reflectionFrustum.intersectsSphere(cx, cy, cz, radius))
-    if (!inView && !inShadow && !inHeights && !inReflection) return
+    // What a scope shows: the world in its narrow view, but for what the one looking through it holds.
+    const inScope = this.scopeOn && layer === 'world' && mesh.inScope && (!mesh.frustumCulled || this.scopeFrustum.intersectsSphere(cx, cy, cz, radius))
+    if (!inView && !inShadow && !inHeights && !inReflection && !inScope) return
     const bones =
       mesh instanceof SkinnedMesh ? this.bones.sync(mesh, this.frameNumber) + 1
       : mesh instanceof InstancedMesh && mesh.skin ? this.bones.syncSkin(mesh.skin, mesh.skin.count, this.frameNumber) + 1
       : 0
     const record = this.objects.sync(mesh, this.materials.sync(material), this.frameNumber, bones)
     if (mesh instanceof InstancedMesh && mesh.levels) {
-      return this.considerLevels(mesh, mesh.levels, slot, record, layer, inView, inShadow, inHeights, inReflection, Math.max(0, Math.sqrt(distance2) - radius), distance2)
+      return this.considerLevels(mesh, mesh.levels, slot, record, layer, inView, inShadow, inHeights, inReflection, inScope, Math.max(0, Math.sqrt(distance2) - radius), distance2)
     }
     const count = mesh instanceof InstancedMesh ? mesh.count : 1
-    if (inView || inReflection) {
+    if (inView || inReflection || inScope) {
       const group = material instanceof ShaderMaterial ? this.resources.custom(material) : this.resources.standard(material)
       const pipeline = this.pipelineFor(material, layer)
       if (inView) {
@@ -841,6 +886,7 @@ export class Renderer {
         this.place(item, material, layer)
       }
       if (inReflection) this.reflected.push(this.item(mesh, slot, record, count, this.pipelineFor(material, layer, 3), group))
+      if (inScope) this.placeScoped(this.item(mesh, slot, record, count, pipeline, group), material, distance2)
     }
     if (inShadow) this.casters.push(this.item(mesh, slot, record, count, material.side === 'front' ? 0 : 1, 0))
     // An instanced mesh's bounds are all of its instances, so only a lone mesh is judged by its size.
@@ -857,7 +903,7 @@ export class Renderer {
    */
   private considerLevels(
     mesh: InstancedMesh, levels: NonNullable<InstancedMesh['levels']>, slot: GeometrySlot, record: number, layer: Layer,
-    inView: boolean, inShadow: boolean, inHeights: boolean, inReflection: boolean, nearest: number, distance2: number,
+    inView: boolean, inShadow: boolean, inHeights: boolean, inReflection: boolean, inScope: boolean, nearest: number, distance2: number,
   ) {
     const material = mesh.material
     const last = levels.length
@@ -878,13 +924,13 @@ export class Renderer {
     const shadowPipeline = material.side === 'front' ? 0 : 1
     const shadowLevel = Math.min(mesh.shadowLevel, last)
     let pipeline = 0, group = 0
-    if (inView || inReflection) {
+    if (inView || inReflection || inScope) {
       group = material instanceof ShaderMaterial ? this.resources.custom(material) : this.resources.standard(material)
       pipeline = this.pipelineFor(material, layer)
       // The mirror image is small and blurred by the water: all of the mesh at its coarsest.
       if (inReflection) this.reflected.push(this.item(mesh, slots[last]!, record, mesh.count, this.pipelineFor(material, layer, 3), group))
     }
-    if (!inView && !inShadow && !inHeights) return
+    if (!inView && !inShadow && !inHeights && !inScope) return
     // All of it past the last change of level (and the fade into it): one draw of the whole mesh, with no instance looked at.
     const lastFade = last > 0 && levels[last - 1]!.fade ? FADE_MARGIN : 0
     if (last > 0 && levelAt(nearest * nearest, levels, this.detail) === last && nearest >= levels[last - 1]!.from * this.detail + lastFade) {
@@ -893,18 +939,22 @@ export class Renderer {
         item.depth = distance2
         this.place(item, material, layer)
       }
+      if (inScope) this.placeScoped(this.item(mesh, slots[last]!, record, mesh.count, pipeline, group), material, distance2)
       if (inShadow) this.casters.push(this.item(mesh, shadowSlots[last]!, record, mesh.count, shadowPipeline, 0))
       if (inHeights) this.heightCasters.push(this.item(mesh, shadowSlots[last]!, record, mesh.count, shadowPipeline, 0))
       return
     }
     const count = mesh.count
     const spheres = instanceSpheres(mesh)
-    // Room for every instance in every level's list, for the view and then for the sun, and in the height map's one list.
+    // Room for every instance in every level's list, for the view and then for the sun, in the height map's
+    // one list, and then in every level's list for a scope.
     const lists = last + 1
     const farList = lists * 2
-    const first = this.reserve((farList + 1) * count)
+    const scopeLists = farList + 1
+    const all = scopeLists + (inScope ? lists : 0)
+    const first = this.reserve(all * count)
     const scratch = this.scratch
-    if (this.levelCounts.length < farList + 1) this.levelCounts = new Uint32Array(farList + 1)
+    if (this.levelCounts.length < all) this.levelCounts = new Uint32Array(all)
     const counts = this.levelCounts
     counts.fill(0)
     // Each level's distance, squared, so an instance's level is a compare or two.
@@ -924,7 +974,7 @@ export class Renderer {
       fadeTo2[i] = level.fade ? (level.from * this.detail + FADE_MARGIN) ** 2 : -1
       if (level.fade) fades = true
     }
-    const frustum = this.frustum, shadowFrustum = this.shadowFrustum, heightFrustum = this.heightFrustum
+    const frustum = this.frustum, shadowFrustum = this.shadowFrustum, heightFrustum = this.heightFrustum, scopeFrustum = this.scopeFrustum
     const culled = mesh.frustumCulled
     for (let i = 0; i < count; i++) {
       const o = i * 4
@@ -943,6 +993,15 @@ export class Renderer {
           if (also >= 0) scratch[first + also * count + counts[also]!++] = i
         }
       }
+      // A scope's picture has it at the level the screen would, and at both through a fade: the materials
+      // dither by the distance from the screen's camera, which the scope's is beside.
+      if (inScope && (!culled || scopeFrustum.intersectsSphere(x, y, z, r))) {
+        scratch[first + (scopeLists + level) * count + counts[scopeLists + level]!++] = i
+        if (fades) {
+          const also = level < last && d2 >= fadeFrom2[level]! ? level + 1 : level > 0 && d2 < fadeTo2[level - 1]! ? level - 1 : -1
+          if (also >= 0) scratch[first + (scopeLists + also) * count + counts[scopeLists + also]!++] = i
+        }
+      }
       if (inShadow && (!culled || shadowFrustum.intersectsSphere(x, y, z, r))) {
         const cast = lists + Math.max(level, shadowLevel)
         scratch[first + cast * count + counts[cast]!++] = i
@@ -959,6 +1018,13 @@ export class Renderer {
         item.list = scratch
         item.listFirst = first + level * count
         this.place(item, material, layer)
+      }
+      const through = inScope ? counts[scopeLists + level]! : 0
+      if (through) {
+        const item = this.item(mesh, slots[level]!, record, through, pipeline, group)
+        item.list = scratch
+        item.listFirst = first + (scopeLists + level) * count
+        this.placeScoped(item, material, distance2)
       }
       const cast = counts[lists + level]!
       if (cast) {
@@ -994,6 +1060,13 @@ export class Renderer {
       item.pipeline = this.pipelineFor(material, layer, 2)
     }
     this.opaque.push(item)
+  }
+
+  /** Lists a draw in a scope's picture: with the opaque ones, or far to near with the translucent. */
+  private placeScoped(item: DrawItem, material: Material, distance2: number) {
+    item.depth = distance2
+    if (material.transparent) this.scopedTransparent.push(item)
+    else this.scoped.push(item)
   }
 
   /** `entries` of `scratch` for this frame, as the index of the first. Lists handed out before a growth keep the old array. */
@@ -1326,6 +1399,23 @@ export class Renderer {
       r[148] = n[0]!; r[149] = n[1]!; r[150] = n[2]!; r[151] = this.mirrorOffset - 0.05
       this.device.queue.writeBuffer(this.reflectionFrameBuffer, 0, r)
     }
+    if (this.scopeOn) {
+      const r = this.scopeFrame
+      const scope = this.scopeView!.camera
+      r.set(f)
+      r.set(scope.viewProjection, 0)
+      r.set(scope.view, 16)
+      r[32] = scope.matrixWorld[12]!
+      r[33] = scope.matrixWorld[13]!
+      r[34] = scope.matrixWorld[14]!
+      r[60] = SCOPE_SIZE
+      r[61] = SCOPE_SIZE
+      r[62] = 1 / SCOPE_SIZE
+      r[63] = 1 / SCOPE_SIZE
+      r[84] = scope.near
+      r[85] = scope.far
+      this.device.queue.writeBuffer(this.scopeFrameBuffer, 0, r)
+    }
   }
 
   /** The sky's part of the frame block (see `Frame` in common.wgsl): all zero when there is none. */
@@ -1434,6 +1524,7 @@ export class Renderer {
       this.sceneGroupKey = key
       this.sceneGroup = this.makeSceneGroup(this.frameBuffer)
       this.reflectionGroup = this.makeSceneGroup(this.reflectionFrameBuffer)
+      this.scopeGroup = this.makeSceneGroup(this.scopeFrameBuffer)
     }
     if (!this.lightingGroup) {
       this.lightingGroup = this.device.createBindGroup({
@@ -1505,6 +1596,7 @@ export class Renderer {
       },
       flipbook: this.flipbook,
       viewProj: camera.viewProjection,
+      view: 0,
     }
   }
 
@@ -1581,6 +1673,90 @@ export class Renderer {
     })
     this.drawBatches(pass, this.reflectionBatches, this.reflectionGroup!, 0, this.reflectionBatches.length)
     pass.end()
+  }
+
+  /** Readies the scope's camera and its target, or turns its picture off. */
+  private setupScope() {
+    const scope = this.scopeView
+    this.scopeOn = scope !== null
+    if (!scope) return
+    const camera = scope.camera
+    camera.aspect = 1
+    if (!camera.parent) camera.updateWorld()
+    camera.updateMatrices()
+    this.scopeFrustum.setFromMatrix(camera.viewProjection)
+    if (this.scopeTarget) return
+    const size = [SCOPE_SIZE, SCOPE_SIZE]
+    const msaa = this.sampleCount > 1
+    const resolve = this.device.createTexture({ label: 'scope', size, format: HDR_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING })
+    // The depth is kept for the effects drawn over the picture, as the screen's is: copied to one sample a pixel.
+    const depth = this.device.createTexture({ label: 'scope depth', size, format: DEPTH_FORMAT, sampleCount: this.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING })
+    const sceneDepth = msaa ? this.device.createTexture({ label: 'scope scene depth', size, format: DEPTH_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }) : depth
+    const depthView = depth.createView()
+    this.scopeTarget = {
+      color: msaa ? this.device.createTexture({ label: 'scope msaa', size, format: HDR_FORMAT, sampleCount: this.sampleCount, usage: passOnly() }) : null,
+      depth,
+      depthView,
+      sceneDepth,
+      sceneDepthView: msaa ? sceneDepth.createView() : depthView,
+      resolve,
+      copyGroup: this.depthCopyPipeline ? this.device.createBindGroup({ layout: this.depthCopyPipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: depthView }] }) : null,
+    }
+    this.scopePicture.version++
+    this.scopePicture.gpu = { texture: resolve, view: resolve.createView(), version: this.scopePicture.version, device: this.device } satisfies TextureSlot
+  }
+
+  /**
+   * A scope's picture: the world and the sky, multisampled and resolved as the pass ends, and then the
+   * full-resolution effects over the resolved picture against its depth at one sample a pixel, as the
+   * screen's are drawn. With no effect alive the depth is not kept and only the first pass runs.
+   */
+  private scopePasses(encoder: GPUCommandEncoder, scene: Scene, ctx: EffectContext) {
+    const t = this.scopeTarget!
+    const group = this.scopeGroup!
+    let effects = false
+    for (const effect of this.effects) if (!effect.idle && !effect.halfResolution) effects = true
+    const bg = scene.background
+    const pass = encoder.beginRenderPass({
+      label: 'scope',
+      colorAttachments: [{
+        view: (t.color ?? t.resolve).createView(),
+        resolveTarget: t.color ? t.resolve.createView() : undefined,
+        clearValue: { r: bg.r, g: bg.g, b: bg.b, a: 1 },
+        loadOp: 'clear',
+        storeOp: t.color ? 'discard' : 'store',
+      }],
+      depthStencilAttachment: { view: t.depthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: effects ? 'store' : 'discard' },
+      timestampWrites: this.timer.pass('scope'),
+    })
+    this.drawBatches(pass, this.scopeBatches, group, 0, this.scopeTranslucentFrom)
+    if (scene.sky) {
+      this.sky.draw(pass, group, 1)
+      this.stats.drawCalls++
+    }
+    this.drawBatches(pass, this.scopeBatches, group, this.scopeTranslucentFrom, this.scopeBatches.length)
+    pass.end()
+    if (!effects) return
+    if (t.copyGroup) {
+      const copy = encoder.beginRenderPass({
+        label: 'scope depth copy',
+        colorAttachments: [],
+        depthStencilAttachment: { view: t.sceneDepthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+      })
+      copy.setPipeline(this.depthCopyPipeline!)
+      copy.setBindGroup(0, t.copyGroup)
+      copy.draw(3)
+      copy.end()
+    }
+    const over = encoder.beginRenderPass({
+      label: 'scope effects',
+      colorAttachments: [{ view: t.resolve.createView(), loadOp: 'load', storeOp: 'store' }],
+      depthStencilAttachment: { view: t.sceneDepthView, depthReadOnly: true },
+      timestampWrites: this.timer.pass('scopeEffects'),
+    })
+    const through: EffectContext = { ...ctx, sceneGroup: group, depthView: t.sceneDepthView, viewProj: this.scopeView!.camera.viewProjection, view: 1 }
+    for (const effect of this.effects) if (!effect.halfResolution) this.stats.drawCalls += effect.draw(through, over)
+    over.end()
   }
 
   /**

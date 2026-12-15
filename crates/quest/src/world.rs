@@ -1226,6 +1226,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             // A gun with a scope has its lens, and the eye nearest the scope's line looks through
             // it: what it sees along the barrel is drawn into the lens, larger, with a crosshair.
             let through = gun.zip(scope::sight_of(in_hand)).and_then(|(gun, sight)| {
+                use scope::Mounted;
                 let through = (0..2).filter_map(|eye| sight.through(&gun, eye_from(eye))).min_by(|a, b| a.off.total_cmp(&b.off));
                 let (middle, turned) = sight.lens(&gun);
                 lens_at = Some((std::array::from_fn(|k| seen_from[k] + middle[k]), turned));

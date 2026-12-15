@@ -358,10 +358,10 @@ height over its bore:
 
 | Gun | Back from the muzzle (m) | Over the bore (m) | Where |
 |---|---|---|---|
-| Ak 5 | 0.78 | 0.10 | Over the top of the red dot, which is a solid tube in the model |
 | Shotgun | 0.85 | 0.07 | Down the rib to the bead, clear of the stock |
 | Revolver | 0.78 | 0.03 | At arm's length |
-| Psg 90, AT rifle | 1.02, 1.25 | 0.08, 0.09 | Rarely used: aiming with them looks down the scope |
+| Ak 5, Psg 90 | 0.78, 1.02 | 0.125, 0.115 | Over the top of the scope: aiming with them goes on in behind its lens ([PEOPLE.md](PEOPLE.md#scopes)) |
+| AT rifle | 1.25 | 0.09 | Over the barrel |
 
 The Carl Gustaf has no sight eye: its shoulder pose does not hold the tube level, so the eye stays in the
 head.

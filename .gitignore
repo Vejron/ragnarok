@@ -39,6 +39,8 @@ __pycache__/
 
 # GPU benchmark screenshots and timings (client/scripts/gpu-bench.mjs)
 client/bench-out/
+# The gun pack as downloaded; the models used are in tools/character/guns/.
+/Ultimate Gun Pack by Quaternius.zip
 
 # the game's F2 debug screenshots, saved by the dev server
 shots/

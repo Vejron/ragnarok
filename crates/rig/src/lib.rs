@@ -89,6 +89,21 @@ fn dot(a: &[f32; 4], b: &[f32; 4]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
 }
 
+/// The turn that turns nothing.
+const REST_TURN: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+
+/// Turn `a` after turn `b`: their product, quaternions x, y, z, w.
+fn times(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let [ax, ay, az, aw] = a;
+    let [bx, by, bz, bw] = b;
+    [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz]
+}
+
+/// The turn back of unit turn `q`.
+fn conjugate([x, y, z, w]: [f32; 4]) -> [f32; 4] {
+    [-x, -y, -z, w]
+}
+
 /// `q` of unit length, or as it is when it has no length at all, as the browser's `normalize4`.
 fn normalised(q: [f32; 4]) -> [f32; 4] {
     let length = dot(&q, &q).sqrt();
@@ -262,6 +277,10 @@ pub enum Layer {
     /// Summed with the others by weight: each property becomes the weighted sum of the clips that
     /// move it, topped up with its rest where their weights come to less than one.
     Base,
+    /// Added to what the base makes: each joint it moves is turned and moved on by as much as the
+    /// clip has turned and moved it since its start, its weight (up to one) the share of that: a
+    /// landing's sink laid over whatever stride the legs are in.
+    Add,
     /// Laid over what the base makes, on the properties it moves only, its weight (up to one) how
     /// far it takes them there: an upper body's aim over whatever the legs do.
     Over,
@@ -304,6 +323,11 @@ impl Mix {
     /// Lays clip `clip` over the others as it is `time` seconds into it, `weight` of the way.
     pub fn over(&mut self, clip: usize, time: f32, weight: f32) {
         self.layer(clip, time, weight, Layer::Over);
+    }
+
+    /// Adds what clip `clip` has done by `time` seconds into it since its start to the others, by `weight`.
+    pub fn add_on(&mut self, clip: usize, time: f32, weight: f32) {
+        self.layer(clip, time, weight, Layer::Add);
     }
 
     /// Mixes clip `clip` in, in `layer`, as it is `time` seconds into it, by `weight`. A clip of no
@@ -361,6 +385,24 @@ impl Mix {
             mean(&mut local.translation, sum.translation, total[0]);
             turned(&mut local.rotation, sum.rotation, total[1]);
             mean(&mut local.scale, sum.scale, total[2]);
+        }
+        for added in added.iter().filter(|added| added.layer == Layer::Add) {
+            let Some(clip) = rig.clips.get(added.clip) else { continue };
+            let weight = added.weight.min(1.0);
+            for (local, track) in locals.iter_mut().zip(&clip.tracks) {
+                if let Some(keys) = &track.translation
+                    && let (Some(value), Some(start)) = (keys.at(added.time), keys.at(0.0))
+                {
+                    (0..3).for_each(|k| local.translation[k] += (value[k] - start[k]) * weight);
+                }
+                if let Some(keys) = &track.rotation
+                    && let (Some(turn), Some(start)) = (keys.at(added.time), keys.at(0.0))
+                {
+                    // The turn from the clip's start to now, in the parent, put before the pose's own.
+                    let by = slerp(REST_TURN, times(turn, conjugate(start)), weight);
+                    local.rotation = normalised(times(by, local.rotation));
+                }
+            }
         }
         for added in added.iter().filter(|added| added.layer == Layer::Over) {
             let Some(clip) = rig.clips.get(added.clip) else { continue };

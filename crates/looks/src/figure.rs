@@ -123,25 +123,33 @@ pub fn weapon_of(item: u8) -> Option<&'static str> {
 }
 
 /// The ground speed at which each stride clip's feet stop sliding, m/s, by the clip's name before its
-/// hold's prefix: the stride keeps pace with the ground at that speed. `walk_fwd` (a jog), `run_fwd` (a
-/// sprint) and `crouch_fwd` are the animation library's, and the build measures the others (`SPEED ...`)
-/// by how far a foot goes from coming down to lifting.
-///
-/// A sidestep is short, half a metre a step: going fast to the side, the gait turns the legs to step
-/// forward, the waist twisting back to the look (`client_core::figure::gait::leg_turn`). The crouch's
-/// own steps back and to the side are shuffles of 0.15 m (the build measures 0.57 and 0.51 m/s), played
-/// slower. Lying flat a crawl's slide hardly shows, and one cycling at the knees' 0.4 m/s looks frantic,
-/// so it keeps a steady pull at prone speed. A ski's is the ground one cycle of the arms covers, the ski
-/// just sliding.
-pub const PACES: [(&str, f32); 23] = [
-    ("walk_fwd", 5.18),
-    ("walk_back", 3.55),
-    ("walk_left", 1.93),
-    ("walk_right", 1.93),
-    ("run_fwd", 7.98),
-    ("run_back", 6.06),
-    ("run_left", 3.74),
-    ("run_right", 3.74),
+/// hold's prefix, or by its whole name where the empty-handed stance steps in a clip of its own: the
+/// stride keeps pace with the ground at that speed. The walk (a jog), the run (a sprint) and the crouch
+/// are Mixamo's, in eight ways each, and step at one pace whichever way they go; the build prints them
+/// (`SPEED ...`) from how far Mixamo's hips go over a cycle, scaled to our legs. The crawl is our own:
+/// lying flat its slide hardly shows, and one cycling at the knees' 0.4 m/s looks frantic, so it keeps a
+/// steady pull at prone speed. A ski's is the ground one cycle of the arms covers, the ski just sliding.
+pub const PACES: [(&str, f32); 39] = [
+    ("walk_fwd", 4.47),
+    ("walk_fwd_right", 4.47),
+    ("walk_right", 4.47),
+    ("walk_back_right", 4.47),
+    ("walk_back", 4.47),
+    ("walk_back_left", 4.47),
+    ("walk_left", 4.47),
+    ("walk_fwd_left", 4.47),
+    ("free_walk_fwd", 4.04),
+    ("free_walk_right", 4.2),
+    ("free_walk_back", 1.96),
+    ("free_walk_left", 4.18),
+    ("run_fwd", 6.71),
+    ("run_fwd_right", 6.71),
+    ("run_right", 6.71),
+    ("run_back_right", 6.71),
+    ("run_back", 6.71),
+    ("run_back_left", 6.71),
+    ("run_left", 6.71),
+    ("run_fwd_left", 6.71),
     ("ski_stride", 4.2),
     ("ski_pole", 9.0),
     ("ski_climb", 1.5),
@@ -149,20 +157,25 @@ pub const PACES: [(&str, f32); 23] = [
     ("ski_pole_hard", 7.0),
     ("armed_skate", 3.0),
     ("armed_climb", 1.5),
-    ("crouch_fwd", 0.7),
-    ("crouch_back", 1.71),
-    ("crouch_left", 1.49),
-    ("crouch_right", 1.49),
+    ("crouch_fwd", 1.9),
+    ("crouch_fwd_right", 1.9),
+    ("crouch_right", 1.9),
+    ("crouch_back_right", 1.9),
+    ("crouch_back", 1.9),
+    ("crouch_back_left", 1.9),
+    ("crouch_left", 1.84),
+    ("crouch_fwd_left", 1.9),
     ("crawl_fwd", 0.7),
     ("crawl_back", 0.7),
     ("crawl_left", 0.7),
     ("crawl_right", 0.7),
 ];
 
-/// The pace of stride clip `clip` (its name before the hold's prefix), or `None` for a clip that is not
-/// a stride.
-pub fn pace_of(clip: &str) -> Option<f32> {
-    PACES.iter().find(|(name, _)| *name == clip).map(|(_, pace)| *pace)
+/// The pace of stride clip `clip` by its whole name, or else by its name before `prefix`, its hold's;
+/// or `None` for a clip that is not a stride.
+pub fn pace_of(clip: &str, prefix: &str) -> Option<f32> {
+    let pace = |wanted: &str| PACES.iter().find(|(name, _)| *name == wanted).map(|(_, pace)| *pace);
+    pace(clip).or_else(|| clip.strip_prefix(prefix).and_then(pace))
 }
 
 /// How hard someone's feet come down, 0 to 1: walking, running, crouched and crawling, by the share of
@@ -206,6 +219,16 @@ pub struct Gait {
     pub lie: f32,
     pub slide: f32,
     pub fall: f32,
+    /// A clip switched for another far from the camera (a new way to step in, a stance, a jump, the
+    /// crouch, starting or stopping) is blended in at `switch` a second rather than `blend`, for as long
+    /// as that takes. Near the camera it switches at once and the inertia eases it out.
+    pub switch: f32,
+    /// A stride keeps to the way it steps in until where it goes is `way_hold` radians past halfway to
+    /// another way, so going along the line between two it does not flick from one to the other.
+    pub way_hold: f32,
+    /// Leaving the ground faster than this upwards, m/s, springs off in `jump_start`; walking off a
+    /// ledge does not.
+    pub takeoff_vy: f32,
     /// Falling faster than this, m/s, or off the ground for longer than `freefall_after` seconds, is a
     /// freefall and no jump.
     pub freefall_vy: f32,
@@ -232,6 +255,9 @@ pub const GAIT: Gait = Gait {
     lie: 5.0,
     slide: 14.0,
     fall: 4.0,
+    switch: 25.0,
+    way_hold: 0.14,
+    takeoff_vy: 2.0,
     freefall_vy: 9.0,
     freefall_after: 0.9,
     twist_limit: 1.0,
@@ -269,7 +295,7 @@ pub const SIT_HEAD: f32 = 1.162;
 pub const SIT_HEAD_BACK: f32 = 0.008;
 /// How far over the model's origin the head's middle is standing, metres (`HEAD idle`): one standing in
 /// a seat, at a roof gun, is placed by it.
-pub const STAND_HEAD: f32 = 1.544;
+pub const STAND_HEAD: f32 = 1.521;
 
 /// Where a body is drawn coarser (`<body>_lod1`, then `_lod2`, people.py's `LODS`), metres from the eye,
 /// and over how many metres the browser dithers one into the next; the Quest switches at once.
@@ -309,11 +335,14 @@ mod tests {
 
     #[test]
     fn a_stride_runs_faster_than_it_walks() {
-        for way in ["fwd", "back", "left", "right"] {
-            let (walk, run) = (pace_of(&format!("walk_{way}")).unwrap(), pace_of(&format!("run_{way}")).unwrap());
+        for way in ["fwd", "fwd_right", "right", "back_right", "back", "back_left", "left", "fwd_left"] {
+            let (walk, run) = (pace_of(&format!("walk_{way}"), "").unwrap(), pace_of(&format!("run_{way}"), "").unwrap());
             assert!(run > walk, "{way}");
+            assert_eq!(pace_of(&format!("pistol_walk_{way}"), "pistol_"), Some(walk), "{way}");
         }
-        assert_eq!(pace_of("idle"), None);
+        assert_eq!(pace_of("free_walk_back", "free_"), Some(1.96));
+        assert_eq!(pace_of("free_walk_fwd_left", "free_"), pace_of("walk_fwd_left", ""));
+        assert_eq!(pace_of("idle", ""), None);
     }
 
     #[test]

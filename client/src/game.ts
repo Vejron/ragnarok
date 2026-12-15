@@ -72,7 +72,8 @@ import { CropLid } from './render/croplid'
 import { FLOOR_FULL, FLOOR_LITE, ForestFloor } from './render/forestfloor'
 import { GARDENS_FULL, GARDENS_LITE, Gardens } from './render/gardens'
 import { Stones } from './render/stones'
-import { AIM_DISTANCE_SCALE, DEFAULT_FOV, ON_FOOT_DISTANCE, ON_FOOT_HEIGHT, ON_FOOT_SHOULDER, Scene } from './render/scene'
+import { AIM_DISTANCE_SCALE, CAMERA_NEAR, DEFAULT_FOV, ON_FOOT_DISTANCE, ON_FOOT_HEIGHT, ON_FOOT_SHOULDER, SCOPE_SHAKE, Scene } from './render/scene'
+import { ScopeLens, eyeRelief, sightOf } from './render/scopelens'
 import { BallCam } from './render/ballcam'
 import { discColor } from './render/disc'
 import { ChaseCam } from './render/chase'
@@ -120,6 +121,7 @@ import { Projectiles } from './entities/presenters/projectiles'
 import { Pickups as LyingItems } from './entities/presenters/pickups'
 import { Backpacks } from './entities/presenters/backpacks'
 import { BACKPACK_MODEL, LyingBackpacks } from './render/backpack'
+import { loadGunModels } from './render/items'
 import { PARCEL_MODEL, lyingParcels } from './render/parcel'
 import { Parcels } from './entities/presenters/parcels'
 import { Soldiers } from './entities/presenters/people'
@@ -184,6 +186,8 @@ const riders = (cars: ReadonlyMap<number, Placed>, seen: ReadonlySet<number>, lo
 /** Fixed ticks run per animation frame at most, so a backgrounded tab does not spiral. */
 const MAX_TICKS_PER_FRAME = 8
 /** Scratch for `behindSights`: the look, its up, and the eye behind the sights. */
+/** No recoil thrown into the view. */
+const NO_RECOIL = { yaw: 0, pitch: 0 }
 const SIGHT_FORWARD = new Vector3()
 const SIGHT_UP = new Vector3()
 const SIGHT_EYE = new Vector3()
@@ -194,6 +198,15 @@ const PING_INTERVAL_MS = 1000
 const BUILD = __BUILD_ID__ ? worldHash(new TextEncoder().encode(__BUILD_ID__)) : 0
 /** Mouse-look is this much slower down a scope, to match the narrower view. */
 const SCOPE_LOOK_SCALE = 0.3
+/** On foot it is that slow down a scope of four times, and as much quicker as a scope magnifies less. */
+const SCOPE_LOOK_ZOOM = 4
+/** How fast the view moves in behind a scope's lens and back out over the shoulder, a second. */
+const SCOPE_IN_RATE = 9
+/** The share of the way in behind a scope at which the body gives way to its forearms and the gun. */
+const SCOPE_ARMS_FROM = 0.75
+/** How near the camera draws with a scope at the eye, metres: the eyepiece is a hand's breadth off. */
+const SCOPE_NEAR = 0.02
+const SCOPE_LENS_AT = new Vector3()
 /** Down a scope, a shot leaves this far ahead of the eye and this far below it, metres: the soldier holding the gun is not drawn. */
 const SCOPED_MUZZLE_REACH = 1
 const SCOPED_MUZZLE_DROP = 0.08
@@ -454,6 +467,14 @@ export class Game {
   private crouching = false
   /** Looking down a scope this frame. */
   private scoped = false
+  /** On foot, how far the view is in behind the lens of the scope on the gun in hand, 0 to 1 (`aimScope`). */
+  private scopeBlend = 0
+  /** How far the view was in behind the lens last frame, eased, 0 to 1: no further than the gun is up at the eye. */
+  private scopeIn = 0
+  /** The lens of that scope and the camera its picture is taken with, once there is a renderer. */
+  private scopeLens: ScopeLens | null = null
+  /** The magnification of the scope looked through this frame, 1 with none: far people are posed as if that much nearer. */
+  private scopeZoom = 1
   /** The scope's view thrown up by the last shot down it, settling back. */
   private readonly scopeRecoil = new ScopeRecoil()
   /** Whether first person was on when the controls were last saved, so B's switch is remembered for next time. */
@@ -818,7 +839,7 @@ export class Game {
     // Vehicles and animals are only seen once the server sends them, so the first frame does not wait
     // for their models, and on a slow line they do not take its share: they are asked for once what
     // the first frame needs has arrived.
-    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), this.troop.load()])))
+    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), loadGunModels(), this.troop.load()])))
     this.models.catch(() => {})
     await sim
     this.backoff = new Backoff(1000, 30_000, Math.random())
@@ -1659,6 +1680,9 @@ export class Game {
     this.scoped = scoped
     this.aiming = aiming
     this.aimBlend += ((aiming ? 1 : 0) - this.aimBlend) * Math.min(1, dt * 14)
+    // On foot a scope is looked through on the gun itself: the view moves in behind its lens.
+    const towards = scoped && !seated ? 1 : 0
+    this.scopeBlend = Math.max(0, Math.min(1, this.scopeBlend + Math.sign(towards - this.scopeBlend) * dt * SCOPE_IN_RATE))
     // Out of breath, a gun in hand on foot wanders. The look sent with each input carries it, so shots go where it is shown.
     const steadying = !seated && able && (item?.kind === 'gun' || item?.kind === 'launcher')
     // Seated it stops at once: a vehicle's aim must not pick up a fading wobble.
@@ -1692,10 +1716,12 @@ export class Game {
     // Reading the map the view is at the eyes, inside the head.
     // A missile is flown from a submarine's seat: the body stays sealed in its hull, not kneeling anywhere.
     // A ghost, or one taking shape, is a cloud (`Ghosts`), not a body.
-    me.hidden = (seated && !flying && !sitting) || (flying && view !== null && this.seat?.kind === KIND_MISSILE) || scoped || reading > 0.4 || this.player.ghost || this.player.forming
+    // Down a scope from a seat the whole view is the scope's, and the body is not drawn.
+    me.hidden = (seated && !flying && !sitting) || (flying && view !== null && this.seat?.kind === KIND_MISSILE) || (scoped && seated) || reading > 0.4 || this.player.ghost || this.player.forming
     me.dead = !this.player.alive
     // In first person the camera is in the head: the rest of the body, and what it holds, stay in view.
-    me.eyesInside = firstPerson
+    // Behind a scope it is as well: the forearms and the gun are left round the lens.
+    me.eyesInside = firstPerson || this.scopeIn > SCOPE_ARMS_FROM
     me.held = local.swimming && !seated ? ITEM_NONE : this.player.slot(this.input.heldSlot).item
     me.swim = !local.swimming || seated || !this.player.alive ? 0 : this.submerged(local) ? 2 : 1
     me.pack = this.player.carrying
@@ -1787,14 +1813,17 @@ export class Game {
     const climbed = this.climb.step(dt)
     if (this.player.alive) this.input.climb(climbed.yaw, climbed.pitch)
     else this.climb.reset()
-    this.input.lookScale = sighted ? SIGHT_LOOK_SCALE : scoped ? SCOPE_LOOK_SCALE : aiming ? AIM_LOOK_SCALE : 1
+    const lensed = scoped && !seat ? sightOf(this.held().item) : undefined
+    this.input.lookScale = sighted ? SIGHT_LOOK_SCALE : lensed ? Math.min(AIM_LOOK_SCALE, (SCOPE_LOOK_SCALE * SCOPE_LOOK_ZOOM) / lensed.zoom) : scoped ? SCOPE_LOOK_SCALE : aiming ? AIM_LOOK_SCALE : 1
     const chase = ride && view?.chase ? this.chase.update([ride.x, ride.y, ride.z], ride.yaw, dt, distance) : null
     if (!chase) this.chase.reset()
     // A kick shakes the on-foot view too; a car's chase camera shakes with its own.
     const shake = chase ? undefined : this.chase.tremble(dt)
     const skiing = !seat && this.predictor?.state.skis ? Math.hypot(this.predictor.state.knock[0], this.predictor.state.knock[1]) : 0
-    this.scene.zoomTo(this.cameras.zoom(view, this.input.aimHeld, sighted, scoped, aiming), dt, chase?.fovBoost ?? Math.max(0, skiing - SKI_FOV_FROM) * SKI_FOV_PER_SPEED)
+    // On foot the scope magnifies in its lens alone: the view round it narrows as for any aimed gun.
+    this.scene.zoomTo(this.cameras.zoom(view, this.input.aimHeld, sighted, scoped && !lensed, aiming || lensed !== undefined), dt, chase?.fovBoost ?? Math.max(0, skiing - SKI_FOV_FROM) * SKI_FOV_PER_SPEED)
     if (seat && ride && view) {
+      this.aimScope(null, 0, 0, NO_RECOIL)
       this.cameras.seated({
         now, dt, vehicle: seat.vehicle, seat: view, ride, model: this.vehicles.model(seat.vehicle), motion: this.vehicles.fx(seat.vehicle),
         distance, sighted, scoped, aimBlend: this.aimBlend, chase, aimHeld: this.input.aimHeld, head: sitting ? this.seatAt : null, firstPerson,
@@ -1804,22 +1833,64 @@ export class Game {
       return
     }
     this.cameras.leave(now)
-    if (scoped || firstPerson) {
-      // Down a scope, or in first person: the eye is the camera, and the shot leaves it along the look.
-      const recoil = this.scopeRecoil.step(dt)
-      const eye = this.eyeAt(position)
-      const view = scoped ? { eye, yaw: lookYaw, pitch: lookPitch } : this.behindSights(eye, lookYaw, lookPitch)
+    const recoil = scoped || firstPerson ? this.scopeRecoil.step(dt) : NO_RECOIL
+    if (firstPerson) {
+      // In first person the eye is the camera, and the shot leaves it along the look.
+      const view = this.behindSights(this.eyeAt(position), lookYaw, lookPitch)
       this.scene.scopeFrom(view.eye, view.yaw + recoil.yaw, view.pitch + recoil.pitch, shake)
       if (!scoped) this.followBall(lookYaw, lookPitch, dt)
     } else {
-      this.scopeRecoil.reset()
+      if (!scoped) this.scopeRecoil.reset()
       // Only the distance changes: the pivot is what the server's crosshair ray is built from.
       // Indoors both come in to keep the view in the room; the crosshair is then a little off the server's ray.
       const { arm, shoulder } = this.roomArm(position, lookYaw, lookPitch, ON_FOOT_DISTANCE * (1 - (1 - AIM_DISTANCE_SCALE) * this.aimBlend), dt)
       this.scene.overShoulder(position, lookYaw, lookPitch, arm, shoulder, ON_FOOT_HEIGHT, shake)
       if (reading > 0) this.toEyes(this.eyeAt(position), reading)
-      else this.followBall(lookYaw, lookPitch, dt)
+      else if (this.scopeBlend === 0) this.followBall(lookYaw, lookPitch, dt)
     }
+    this.aimScope(this.eyeAt(position), lookYaw, lookPitch, recoil, shake)
+  }
+
+  /**
+   * On foot, moves the view `scopeBlend` of the way in behind the lens of the scope on the gun in
+   * hand, as far as the gun is up at the eye, and has the lens show the world along the look from
+   * `eye`: the line the server fires a scoped shot on, so the crosshair's middle is where the round
+   * leaves for. The view looks along the same line, the lens in its middle. With `eye` null, or no
+   * scope in hand, there is no lens and no picture.
+   */
+  private aimScope(eye: Vec3 | null, yaw: number, pitch: number, recoil: { yaw: number; pitch: number }, shake?: readonly number[]) {
+    const renderer = this.scene.renderer
+    if (!renderer) return
+    const lens = (this.scopeLens ??= new ScopeLens(renderer.scopePicture))
+    const me = this.avatars.local()
+    const sight = eye ? sightOf(me.held) : undefined
+    lens.mount(sight ? me.muzzleBone() : null, sight)
+    const camera = this.scene.camera
+    const share = Math.min(this.scopeBlend, me.raisedShown)
+    const t = share * share * (3 - 2 * share)
+    const through = eye !== null && sight !== undefined && t > 0 && lens.centre(SCOPE_LENS_AT)
+    this.scopeIn = through ? t : 0
+    lens.through(through ? t : 0)
+    renderer.scopeView = through ? lens : null
+    this.scopeZoom = through && t > 0.5 ? sight.zoom : 1
+    camera.near = through ? CAMERA_NEAR + (SCOPE_NEAR - CAMERA_NEAR) * Math.min(1, t * 4) : CAMERA_NEAR
+    if (!through) return
+    me.leaveOutOfScope()
+    // A shake swings the views rather than moving the eye, as down any scope (`Scene.scopeFrom`).
+    const [lookYaw, lookPitch] = [yaw + recoil.yaw, pitch + recoil.pitch]
+    const look = lookDir(lookYaw, lookPitch)
+    const relief = eyeRelief(sight)
+    // The body turns after the look a little behind it: the gun is laid along the look, about its lens, so it is still under the eye.
+    me.layGunAlong({ x: look[0], y: look[1], z: look[2] }, SCOPE_LENS_AT, t)
+    lens.centre(SCOPE_LENS_AT)
+    const at = camera.position
+    const behind: Vec3 = [
+      at.x + (SCOPE_LENS_AT.x - look[0] * relief - at.x) * t,
+      at.y + (SCOPE_LENS_AT.y - look[1] * relief - at.y) * t,
+      at.z + (SCOPE_LENS_AT.z - look[2] * relief - at.z) * t,
+    ]
+    this.scene.scopeFrom(behind, yaw + recoil.yaw * t, pitch + recoil.pitch * t, shake)
+    lens.look(eye, lookYaw, lookPitch, shake?.map((s) => s * SCOPE_SHAKE))
   }
 
   /**
@@ -2039,6 +2110,7 @@ export class Game {
       wanted: player.wanted > 0 ? { stars: player.wanted, unseen: player.unseen } : null,
       sight: sighted,
       scoped: this.scoped,
+      scopeMask: this.scoped && seated,
       periscope: view?.rig.name === 'periscope' && player.alive,
       depth: ride?.kind === KIND_SUBMARINE ? this.depthOf(ride) : null,
       tubes: view?.rig.name === 'periscope' && ride?.sub
@@ -2339,7 +2411,8 @@ export class Game {
     focus.y = camera.position.y
     focus.z = camera.position.z
     focus.radius = this.scene.quality.animateRadius
-    focus.zoom = Math.tan((DEFAULT_FOV * Math.PI) / 360) / Math.tan((camera.fov * Math.PI) / 360)
+    // Through a scope's lens they are seen larger still than the view round it has them.
+    focus.zoom = Math.max(this.scopeZoom, Math.tan((DEFAULT_FOV * Math.PI) / 360) / Math.tan((camera.fov * Math.PI) / 360))
     focus.frame++
   }
 

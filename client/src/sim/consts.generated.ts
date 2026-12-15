@@ -623,9 +623,10 @@ export const KNOCKDOWN_MAX_TICKS = 150
 
 /**
  * Ticks getting up off the ground takes once a knockdown is over (the `getup_back` and
- * `getup_front` clips): a mind that drives a soldier keeps them where they are meanwhile.
+ * `getup_front` clips, the second at about twice the pace of Mixamo's): a mind that drives a soldier
+ * keeps them where they are meanwhile.
  */
-export const GETUP_TICKS = 66
+export const GETUP_TICKS = 120
 
 /**
  * A round that hits above this height over the capsule centre hit the head: above the dummy's neck,

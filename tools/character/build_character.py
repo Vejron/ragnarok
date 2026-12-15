@@ -28,7 +28,8 @@ clips in `FROM_LIBRARY` are the library's, the source's of that name giving only
     civilian's top), `gear` (the atlas under the final colours) and `skin` (the body's skin texture,
     `skin_light_man`; the client puts on each person's own, `skin_<tone>_<sex>`, held by the `skins`
     mesh's materials). Each weapon is its own
-    mesh, `weapon_<name>`, skinned to the right hand and made in the pose it is held in.
+    mesh, `weapon_<name>`, skinned to the right hand and made in the pose it is held in; the AK5,
+    sniper, shotgun and revolver are models fitted to the hand by `guns.py`, the others built from parts.
   * Hands and feet: `fingers_*` curls the four fingers together and `thumb_*` the thumb; `toes_*` bends
     at the ball of the foot. No clip keys them itself: `bake` closes the hands on what the stance holds
     (`GRIP_CURL`) unless the clip is `empty_handed`, and `roll_toes` bends the toes up wherever a pose
@@ -38,8 +39,9 @@ clips in `FROM_LIBRARY` are the library's, the source's of that name giving only
     hands, swinging). Clips are baked per stance: the rifle's are named plainly (`idle`, `walk_fwd`,
     ...), the others carry a `pistol_` / `hold_` / `shoulder_` / `free_` prefix. `freefall`, `chute` and the get-ups are shared. There is no death clip: a body
     killed is a ragdoll (SOLDIER.md#knockdown).
-  * Clips: idle, walk_fwd/back/left/right, run_fwd/back/left/right, crouch_idle, crouch_fwd/back/left/
-    right, crawl_idle, crawl_fwd/back/left/right, slide, jump_air, sit, freefall (a skydiver's box,
+  * Clips: idle, walk_, run_ and crouch_ in eight ways (fwd, fwd_right, right, back_right, back,
+    back_left, left, fwd_left; Mixamo's, retargeted), crouch_idle, the jump's jump_start, jump_air,
+    jump_fall and jump_land, crawl_idle, crawl_fwd/back/left/right, slide, sit, freefall (a skydiver's box,
     belly down about `FALL_PIVOT`), chute (hanging under the canopy), and getup_back and getup_front
     (up off the ground after a knockdown, through a squat). The crawl is an army
     crawl lying face down along -Y, resting on the ground at the origin's height. `sit` is a seat in a
@@ -81,7 +83,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 import bodies  # noqa: E402
 import library  # noqa: E402
+import mixamo  # noqa: E402
 import dummy  # noqa: E402
+import guns  # noqa: E402
 import people  # noqa: E402
 import retarget  # noqa: E402
 from parts import MAT_GEAR, MAT_OUTFIT, MAT_SKIN, Builder, grey, sharpen, srgb  # noqa: E402
@@ -217,7 +221,6 @@ STANCE_PREFIX = {"rifle": "", "pistol": "pistol_", "hold": "hold_", "shoulder": 
 DARK = srgb(0x2A2C31)
 GUN_BODY = srgb(0x3B3F47)
 GUN_TRIM = srgb(0xF2A33A)
-WOOD = srgb(0x7A4A2A)
 OLIVE = srgb(0x4F5D2E)
 TUBE = srgb(0x55613A)
 # The AK5's and the sniper's furniture: a dark green polymer. Blued steel for barrels and bolts.
@@ -432,12 +435,15 @@ def build_parts(parts, g, transform, bone="hand_R"):
     - ("tube", centre, (radius at the back, radius at the front, length), colour[, sides]): a tube along
       the barrel;
     - ("rod", from, to, radius, colour): a thin rod between two points (a bolt handle, a bipod's leg);
-    - ("blob", centre, radii, colour).
+    - ("blob", centre, radii, colour);
+    - ("gun", offset, name, part): an imported gun's `body` or `mag` (`guns.fitted`).
     Offsets are from `g`: x is the gun's left, -y its muzzle end, z up."""
     for part in parts:
         kind, off = part[0], part[1]
         c = g + Vector(off)
-        if kind == "box":
+        if kind == "gun":
+            B.faces(guns.fitted(part[2])[part[3]], bone, MAT_GEAR, transform=transform @ Matrix.Translation(c))
+        elif kind == "box":
             box(c, part[2], bone, MAT_GEAR, part[3], transform=transform)
         elif kind == "tilt":
             box((0, 0, 0), part[2], bone, MAT_GEAR, part[3], transform=transform @ Matrix.Translation(c) @ Matrix.Rotation(part[4], 4, "X"))
@@ -471,85 +477,28 @@ MAG_WELL = Vector((0.0, -0.135, -0.005))
 # the left hand through a reload (`mag_<name>`).
 WEAPONS = [
     (
-        # Ak 5: a receiver with its carrying handle's rear sight drum, a ribbed handguard, the gas block
-        # and front sight post, a flash hider, a red dot on top, a curved magazine and the skeleton stock.
+        # Ak 5, drawn as an AR-15: the pack's rifle with its rear sight block off and a scope on the rail.
         "ak5",
         "rifle",
-        [
-            ("box", (0, -0.035, 0.035), (0.05, 0.27, 0.07), GUN_BODY),  # receiver
-            ("box", (0, -0.05, 0.08), (0.034, 0.22, 0.022), GUN_BODY),  # top of the receiver
-            ("box", (0, 0.07, 0.094), (0.02, 0.05, 0.012), STEEL),  # rear sight, low: it is under the red dot's glass from behind
-            ("box", (-0.03, -0.10, 0.05), (0.012, 0.03, 0.012), STEEL),  # charging handle
-            ("box", (0, -0.28, 0.035), (0.058, 0.22, 0.062), POLYMER),  # handguard
-            ("box", (0, -0.22, 0.035), (0.062, 0.012, 0.066), STEEL),  # handguard ribs
-            ("box", (0, -0.28, 0.035), (0.062, 0.012, 0.066), STEEL),
-            ("box", (0, -0.34, 0.035), (0.062, 0.012, 0.066), STEEL),
-            ("box", (0, -0.41, 0.05), (0.03, 0.04, 0.04), STEEL),  # gas block
-            ("box", (0, -0.41, 0.09), (0.008, 0.012, 0.045), STEEL),  # front sight post
-            ("tube", (0, -0.50, 0.045), (0.011, 0.011, 0.18), STEEL),  # barrel
-            ("tube", (0, -0.615, 0.045), (0.016, 0.016, 0.05), STEEL, 6),  # flash hider
-            ("tube", (0, -0.06, 0.13), (0.027, 0.027, 0.10), STEEL),  # red dot, wide enough to find with an eye in a headset
-            ("box", (0, -0.06, 0.097), (0.02, 0.05, 0.014), STEEL),  # its mount
-            ("rod", (0, 0.10, 0.065), (0, 0.33, 0.05), 0.009, STEEL),  # stock, upper strut
-            ("rod", (0, 0.10, 0.0), (0, 0.33, -0.03), 0.009, STEEL),  # stock, lower strut
-            ("box", (0, 0.345, 0.005), (0.04, 0.03, 0.13), POLYMER),  # butt plate
-        ] + RIFLE_GRIP,
-        (0, -0.645, 0.045),
-        [
-            ("tilt", (0, -0.135, -0.03), (0.028, 0.072, 0.07), POLYMER, -0.12),
-            ("tilt", (0, -0.148, -0.09), (0.028, 0.07, 0.06), POLYMER, -0.3),
-            ("tilt", (0, -0.168, -0.142), (0.028, 0.068, 0.05), POLYMER, -0.48),
-        ],
+        [("gun", (0, 0, 0), "ak5", "body")],
+        guns.fitted("ak5")["muzzle"],
+        [("gun", (0, 0, 0), "ak5", "mag")],
     ),
     (
-        # Psg 90: a thumbhole stock with a cheek rest, a long forend with a bipod folded under it, a heavy
-        # barrel and muzzle brake, a bolt handle, and a long scope in rings.
+        # A bolt-action sniper rifle in a black stock, a long scope in rings on its rail. Its magazine is a
+        # steel box under the receiver.
         "sniper",
         "rifle",
-        [
-            ("box", (0, -0.06, 0.035), (0.046, 0.28, 0.062), GUN_BODY),  # receiver
-            ("box", (0, -0.33, 0.025), (0.056, 0.30, 0.06), POLYMER),  # forend
-            ("box", (0, 0.16, 0.025), (0.05, 0.24, 0.06), POLYMER),  # stock
-            ("box", (0, 0.2, 0.072), (0.04, 0.16, 0.03), POLYMER),  # cheek rest
-            ("box", (0, 0.31, -0.01), (0.05, 0.05, 0.15), POLYMER),  # butt
-            ("box", (0, 0.24, -0.055), (0.04, 0.12, 0.03), POLYMER),  # under the stock, closing the thumbhole
-            ("tube", (0, -0.62, 0.045), (0.014, 0.012, 0.3), STEEL),  # barrel
-            ("box", (0, -0.79, 0.045), (0.04, 0.06, 0.03), STEEL),  # muzzle brake
-            ("rod", (-0.025, 0.04, 0.055), (-0.07, 0.06, 0.03), 0.006, STEEL),  # bolt handle
-            ("blob", (-0.072, 0.06, 0.03), (0.012, 0.012, 0.012), STEEL),
-            ("tube", (0, -0.08, 0.135), (0.026, 0.026, 0.26), STEEL),  # scope, a heavy one
-            ("tube", (0, -0.25, 0.135), (0.028, 0.042, 0.08), STEEL),  # objective bell
-            ("tube", (0, 0.075, 0.135), (0.040, 0.028, 0.07), STEEL),  # eyepiece, wide enough to find with an eye in a headset
-            ("box", (0, -0.08, 0.166), (0.018, 0.025, 0.02), STEEL),  # turret
-            ("box", (0, -0.13, 0.095), (0.03, 0.02, 0.04), STEEL),  # rings
-            ("box", (0, 0.0, 0.095), (0.03, 0.02, 0.04), STEEL),
-            ("rod", (0.015, -0.44, -0.005), (0.015, -0.22, -0.015), 0.006, STEEL),  # bipod, folded
-            ("rod", (-0.015, -0.44, -0.005), (-0.015, -0.22, -0.015), 0.006, STEEL),
-        ] + RIFLE_GRIP,
-        (0, -0.83, 0.045),
+        [("gun", (0, 0, 0), "sniper", "body")],
+        guns.fitted("sniper")["muzzle"],
         [("box", (0, -0.135, -0.035), (0.03, 0.07, 0.07), STEEL)],
     ),
     (
-        # A pump shotgun: a wooden stock and pump, the barrel over its tube magazine, a bead at the muzzle.
+        # A pump shotgun: a wooden stock and pump, the barrel over its tube magazine.
         "shotgun",
         "rifle",
-        [
-            ("box", (0, -0.03, 0.035), (0.046, 0.17, 0.072), GUN_BODY),  # receiver
-            ("tube", (0, -0.47, 0.058), (0.015, 0.015, 0.52), STEEL),  # barrel
-            ("tube", (0, -0.42, 0.022), (0.013, 0.013, 0.42), STEEL),  # magazine tube
-            ("box", (0, -0.21, 0.024), (0.052, 0.18, 0.05), WOOD),  # pump, where the left hand holds
-            ("box", (0, -0.15, 0.024), (0.056, 0.01, 0.054), DARK),  # its grooves
-            ("box", (0, -0.21, 0.024), (0.056, 0.01, 0.054), DARK),
-            ("box", (0, -0.27, 0.024), (0.056, 0.01, 0.054), DARK),
-            ("blob", (0, -0.72, 0.078), (0.006, 0.006, 0.006), GUN_TRIM),  # bead
-            ("tilt", (0, 0.2, 0.012), (0.046, 0.3, 0.075), WOOD, -0.1),  # stock
-            ("box", (0, 0.355, -0.005), (0.048, 0.02, 0.12), DARK),  # recoil pad
-            ("tilt", (0, 0.012, -0.058), (0.034, 0.046, 0.11), WOOD, 0.3),  # pistol grip
-            ("box", (0, -0.045, -0.018), (0.012, 0.06, 0.01), STEEL),  # trigger guard
-            ("box", (0, -0.072, -0.008), (0.012, 0.01, 0.03), STEEL),
-            ("box", (0.026, -0.04, 0.04), (0.006, 0.07, 0.03), STEEL),  # ejection port
-        ],
-        (0, -0.74, 0.058),
+        [("gun", (0, 0, 0), "shotgun", "body")],
+        guns.fitted("shotgun")["muzzle"],
         None,
     ),
     (
@@ -580,21 +529,11 @@ WEAPONS = [
         [("box", (0, -0.135, -0.05), (0.04, 0.085, 0.1), STEEL)],
     ),
     (
-        # A revolver: the barrel with its rib and ejector lug, the cylinder, the hammer and a wooden grip.
+        # A snub-nosed revolver with a wooden grip.
         "revolver",
         "pistol",
-        [
-            ("tube", (0, -0.14, 0.038), (0.01, 0.01, 0.17), STEEL),  # barrel
-            ("box", (0, -0.14, 0.05), (0.012, 0.17, 0.01), STEEL),  # rib
-            ("box", (0, -0.11, 0.022), (0.014, 0.1, 0.014), STEEL),  # ejector lug
-            ("box", (0, -0.222, 0.06), (0.006, 0.012, 0.016), STEEL),  # front sight
-            ("tube", (0, -0.03, 0.03), (0.022, 0.022, 0.05), GUN_BODY, 8),  # cylinder
-            ("box", (0, 0.0, 0.028), (0.028, 0.09, 0.05), GUN_BODY),  # frame
-            ("box", (0, 0.035, 0.06), (0.01, 0.02, 0.02), STEEL),  # hammer
-            ("box", (0, -0.015, -0.012), (0.01, 0.045, 0.01), STEEL),  # trigger guard
-            ("tilt", (0, 0.045, -0.04), (0.03, 0.04, 0.1), WOOD, 0.35),  # grip
-        ],
-        (0, -0.23, 0.038),
+        [("gun", (0, 0, 0), "revolver", "body")],
+        guns.fitted("revolver")["muzzle"],
         None,
     ),
     (
@@ -2587,34 +2526,25 @@ for act in source_actions:
         mover.key(f)
     # Read: the source's action is no longer needed.
 arm_obj.animation_data.action = None
-# Quaternius' Universal Animation Library takes over the clips it has (library.py): standing,
-# jogging (the game's 4 m/s walk), sprinting, crouching, and a zombie's standing and walking. With
+# Quaternius' Universal Animation Library takes over the clips it has (library.py) that Mixamo has not
+# (below): a zombie's standing and walking, the strokes in the water and getting up off the back. With
 # empty hands, and for a zombie, the clip is the library's whole. With something held, the library's
 # hips and legs carry the stance's own upper body, turned in the world as the stance's clip turns it,
 # so the gun stays level and in both hands however far the library's trunk leans. Cycles are turned
-# to start where ours do, so the clips still blend in step with the strafes, which stay ours.
+# to start where ours do.
 # (our clip, the library's, whether every stance has one, how it is fitted). How:
 # - `once`: played once through by progress (getting up), not looped;
 # - `fit`: a bone whose average place over the clip is moved onto where our own clip has it: the
 #   head for the water line. The client places those bodies by our clips' numbers.
-# - `upper`: the clip of ours whose upper body holds the item, where we have none of that name (a
-#   landing has the stance's idle arms);
 FROM_LIBRARY = [
-    ("idle", "Idle_Loop", True, {}),
-    ("walk_fwd", "Jog_Fwd_Loop", True, {}),
-    ("run_fwd", "Sprint_Loop", True, {}),
-    ("crouch_idle", "Crouch_Idle_Loop", True, {}),
-    ("crouch_fwd", "Crouch_Fwd_Loop", True, {}),
     ("zombie_idle", "Zombie_Idle_Loop", False, {}),
     ("zombie_walk", "Zombie_Walk_Fwd_Loop", False, {}),
-    ("jump_air", "Jump_Loop", True, {}),
     ("swim_tread", "Swim_Idle_Loop", False, {"fit": "head"}),
     ("swim_fwd", "Swim_Fwd_Loop", False, {"fit": "head"}),
     ("getup_back", "LayToIdle", False, {"once": True}),
-    ("jump_land", "Jump_Land", True, {"once": True, "upper": "idle"}),
 ]
 # Cycles whose feet are lined up with ours.
-STEPPING = {"walk_fwd", "run_fwd", "crouch_fwd", "zombie_walk"}
+STEPPING = {"zombie_walk"}
 # What the stance's clip turns when something is held: everything over the hips.
 UPPER_BODY = ["pelvis", "spine", "chest", "neck", "head"] + [f"{p}_{s}" for s in ("L", "R") for p in ("clavicle", "upper_arm", "forearm", "hand", "palm", "fingers", "thumb", "thumb2")]
 if not library.available():
@@ -2662,6 +2592,13 @@ def mean_place(act, bone):
         scene.frame_set(f)
         total += (target.matrix_world @ target.pose.bones[bone].matrix).to_translation()
     return total / (end - start + 1)
+
+
+def end_place(act, bone):
+    """Where `bone` of the target is at the last frame of clip `act`, in the world."""
+    target.animation_data.action = act
+    scene.frame_set(int(act.frame_range[1]))
+    return (target.matrix_world @ target.pose.bones[bone].matrix).to_translation()
 
 
 def move_hips(act, by):
@@ -2714,6 +2651,149 @@ for ours, theirs, stanced, how in FROM_LIBRARY:
             fitted = f", its {how['fit']} moved by ({by.y:+.2f}, {by.z:+.2f}) m, off by ({after.y:+.2f}, {after.z:+.2f})"
         print(f"{name}: from the library's {theirs}, {seconds:.2f} s, shifted {shift:+.2f}{fitted}")
 arm_obj.animation_data.action = None
+
+# Mixamo's motion capture (mixamo.py) takes over standing, stepping in eight ways at the walk (a 4 m/s
+# jog), the run (a sprint) and the crouch, and the jump: the rifle pack's legs under every stance, so
+# every way steps alike. With something held they carry the stance's own upper body, as the library's
+# do; with empty hands the unarmed pack's clip is taken whole where it has one, and elsewhere the rifle
+# pack's legs carry our empty-handed upper body. Every stride is turned so the left foot is halfway
+# through being down halfway through it, as our own strides and the build's `ground_speed` have it.
+# (our clip, the rifle pack's, how). How:
+# - `upper`: the clip of ours whose upper body holds the item, where we have none of that name;
+# - `free`: the unarmed clip the empty-handed stance takes whole;
+# - `frames`: the stretch of Mixamo's clip played once through (a stage of the jump), not looped;
+# - `alone`: one clip every stance shares, taken whole (freefall, getting up), rather than one a stance;
+# - `fit`: the hips moved so their average place over the clip, or with `fit` "end" their place at its
+#   end, is where our own clip of that name has it: the client places those bodies by our clips' numbers.
+FROM_MIXAMO = [("idle", "rifle/idle", {"free": "free/idle"}), ("crouch_idle", "rifle/crouch_idle", {})]
+for _way, _ in mixamo.WAYS:
+    for _gait in ("walk", "run", "crouch"):
+        _name = f"{_gait}_{_way}"
+        _how = {"stride": True}
+        if "_" in _way:
+            _how["upper"] = f"{_gait}_{_way.split('_')[0]}"
+        if f"free/{_name}" in mixamo.FILES:
+            _how["free"] = f"free/{_name}"
+        FROM_MIXAMO.append((_name, f"rifle/{_name}", _how))
+# The jump in its stages: the rifle pack's leaves the ground at its 12th frame, after a wind-up the game
+# does not wait for, tucks the legs up, hangs, reaches down for the ground (to the 10th frame of its
+# landing) and sinks into the landing.
+FROM_MIXAMO += [
+    ("jump_start", "rifle/jump_up", {"frames": (11, 17), "upper": "jump_air"}),
+    ("jump_air", "rifle/jump_loop", {}),
+    ("jump_fall", "rifle/jump_down", {"frames": (1, 10), "upper": "jump_air"}),
+    ("jump_land", "rifle/jump_down", {"frames": (10, 21), "upper": "idle"}),
+]
+# Getting up off the belly, from its 40th frame, where the arms start to push, to standing at its 150th;
+# and a skydiver's box falling.
+FROM_MIXAMO += [
+    ("getup_front", "getup_front", {"frames": (40, 150), "alone": True, "fit": "end"}),
+    ("freefall", "freefall", {"alone": True, "fit": "hips"}),
+]
+missing = mixamo.available()
+if missing:
+    sys.exit(f"Mixamo's clips are not all in {mixamo.MIXAMO} (missing {missing}): see docs/PEOPLE.md.")
+MIXAMO = mixamo.Mixamo()
+mx_arm = MIXAMO.armature
+MX_SCALE = JOINTS["thigh_L"].z / MIXAMO.thigh
+# How far the clip being sampled has carried the hips by now, taken away again: they step on the spot.
+mx_drift = [Vector()]
+mx_mover = retarget.Retarget(
+    mx_arm,
+    target,
+    {t: s for s, t in mixamo.BONE_MAP.items()},
+    place=lambda name, p: JOINTS["hips"] + (p - mx_drift[0] - MIXAMO.hips) * MX_SCALE,
+    moved=("root", "hips"),
+)
+
+
+def mx_at(clip, t, frames=None):
+    """Poses Mixamo's armature by `clip` at phase `t` of its cycle, or of the stretch `frames` once
+    through, the hips' travel so far taken away."""
+    act = MIXAMO.clips[clip]
+    retarget.play(mx_arm, act)
+    if frames:
+        t = min(max(t, 0.0), 1.0)
+        x = frames[0] + t * (frames[1] - frames[0])
+        mx_drift[0] = Vector()
+    else:
+        start, end = act.frame_range
+        t %= 1.0
+        x = start + t * (end - start)
+        mx_drift[0] = MIXAMO.travel[clip] * t
+    scene.frame_set(int(x), subframe=x - int(x))
+
+
+def left_foot_planted(clip):
+    """The phase at which the left foot of Mixamo's `clip` is halfway through being down: the middle of
+    the longest stretch over which, carried by the hips' travel, it is all but still."""
+    act = MIXAMO.clips[clip]
+    retarget.play(mx_arm, act)
+    start, end = act.frame_range
+    n = 60
+    at = []
+    for i in range(n + 1):
+        x = start + i / n * (end - start)
+        scene.frame_set(int(x), subframe=x - int(x))
+        at.append((mx_arm.matrix_world @ mx_arm.pose.bones[mixamo.LEFT_FOOT].head).copy())
+    speed = [(at[i + 1] - at[i]).length for i in range(n)]
+    low, high = min(speed), max(speed)
+    still = [v < low + 0.25 * (high - low) for v in speed]
+    best, middle = 0, 0.0
+    for first in range(n):
+        if still[first] and not still[first - 1]:
+            length = next((k for k in range(n) if not still[(first + k) % n]), n)
+            if length > best:
+                best, middle = length, (first + length / 2) / n
+    return middle % 1.0
+
+
+# How fast each of Mixamo's strides goes, m/s, by our clip's name: its travel, scaled to our legs.
+MX_SPEED = {}
+for ours, theirs, how in FROM_MIXAMO:
+    frames_of = how.get("frames")
+    once = frames_of is not None
+    for prefix in ("",) if how.get("alone") else STANCE_PREFIX.values():
+        name = prefix + ours
+        whole = how.get("alone") or (prefix == "free_" and "free" in how)
+        clip = how.get("free", theirs) if whole else theirs
+        if frames_of:
+            seconds = (frames_of[1] - frames_of[0]) / mixamo.FPS
+        else:
+            seconds = MIXAMO.seconds(clip)
+        frames = max(2, round(seconds * FPS))
+        shift = 0.0
+        if how.get("stride"):
+            shift = left_foot_planted(clip) - 0.5
+        if how.get("stride") and (whole or prefix == ""):
+            MX_SPEED[name] = MIXAMO.travel[clip].length * MX_SCALE / seconds
+        source = bpy.data.actions[prefix + how.get("upper", ours)]
+        out = retarget.new_action(target, "P:" + name)
+        for f in range(frames + 1):
+            t = (f if once else f % frames) / frames
+            upper = None
+            if not whole:
+                at_phase(arm_obj, source, t, once)
+                # Empty hands are retargeted as they are, not solved onto a grip.
+                mats = mover.pose(None if prefix == "free_" else grips())
+                upper = {n: retarget.rot3(mats[n]) for n in UPPER_BODY}
+            mx_at(clip, t + shift, frames_of)
+            mx_mover.pose(None, fixed=upper)
+            mx_mover.key(f)
+        fitted = ""
+        if "fit" in how:
+            ours_act = bpy.data.actions["T:" + name]
+            if how["fit"] == "end":
+                by = end_place(ours_act, "hips") - end_place(out, "hips")
+                by.z = 0.0
+            else:
+                by = mean_place(ours_act, "hips") - mean_place(out, "hips")
+                by.x = 0.0
+            move_hips(out, by)
+            fitted = f", its hips moved by ({by.x:+.2f}, {by.y:+.2f}, {by.z:+.2f}) m"
+        if prefix in ("", "free_"):
+            print(f"{name}: from Mixamo's {clip}, {seconds:.2f} s, shifted {shift:+.2f}{fitted}")
+arm_obj.animation_data.action = None
 # The source's clips give their names up to the retargeted ones, and the library's take over theirs.
 for act in source_actions:
     name = act.name
@@ -2727,8 +2807,9 @@ for act in source_actions:
 # The library's clips that are none of ours (a landing) keep their names.
 for act in [a for a in bpy.data.actions if a.name.startswith("P:")]:
     act.name = act.name[2:]
-# The library's clips are not exported.
+# The library's and Mixamo's clips are not exported.
 LIBRARY.remove()
+MIXAMO.remove()
 for act in [a for a in bpy.data.actions if "|" in a.name]:
     bpy.data.actions.remove(act)
 
@@ -2744,9 +2825,7 @@ for name in OVERLAYS:
 
 # Where the left hand holds what the right one does, per stance: a bone on the right hand that the left
 # hand lies on in the stance's idle (`grip`, `grip_pistol`, ...). The client pulls the left hand onto it
-# (ik.ts), so it stays on the gun whatever bends the arms apart: a blend, a flinch, the aim. It is
-# measured before a gun not aimed is carried in the right hand alone (below), while the idle's left hand
-# is still on the gun rather than hanging at the hip.
+# (ik.ts), so it stays on the gun whatever bends the arms apart: a blend, a flinch, the aim.
 GRIPS = {}
 for stance in STANCES:
     target.animation_data.action = bpy.data.actions[STANCE_PREFIX[stance] + "idle"]
@@ -2780,48 +2859,6 @@ for stance in STANCES:
             offs.append((grip_off(act.name, stance), act.name))
     print(f"GRIP {stance}: " + ", ".join(f"{name} {off * 100:.0f} cm" for off, name in sorted(offs, reverse=True) if off > 0.03))
 target.animation_data.action = None
-
-
-# A gun not aimed is carried in the right hand alone, and the left arm moves as an empty-handed one
-# does: a left hand reaching round the chest to a gun held low goes through it, under a vest the
-# more. Brought up to aim (the overlays), the left hand is on the gun again, and the client lays it on
-# the gun's grip as far as the gun is up. The crawls keep both hands, propped on the elbows over it,
-# and so does what is held low in both hands (`hold`).
-ONE_HANDED = ("rifle", "pistol", "shoulder")
-LEFT_ARM = [f"{p}_L" for p in ("clavicle", "upper_arm", "forearm", "hand", "palm", "fingers", "thumb", "thumb2")]
-
-
-def bone_of(fc):
-    return fc.data_path.split('"')[1] if fc.data_path.startswith("pose.bones[") else None
-
-
-def free_left_arm(act, free):
-    """Gives `act` the left arm of `free`, its empty-handed twin, stretched over its own length."""
-    bag = anim_utils.action_get_channelbag_for_slot(act, act.slots[0])
-    free_bag = anim_utils.action_get_channelbag_for_slot(free, free.slots[0])
-    (a0, a1), (b0, b1) = act.frame_range, free.frame_range
-    stretch = (a1 - a0) / (b1 - b0)
-    for fc in [fc for fc in bag.fcurves if bone_of(fc) in LEFT_ARM]:
-        bag.fcurves.remove(fc)
-    for src in [fc for fc in free_bag.fcurves if bone_of(fc) in LEFT_ARM]:
-        fc = bag.fcurves.new(src.data_path, index=src.array_index, group_name=bone_of(src))
-        fc.keyframe_points.add(len(src.keyframe_points))
-        for kp, sp in zip(fc.keyframe_points, src.keyframe_points):
-            kp.co = (a0 + (sp.co.x - b0) * stretch, sp.co.y)
-            kp.interpolation = sp.interpolation
-        fc.update()
-
-
-for stance in ONE_HANDED:
-    prefix = STANCE_PREFIX[stance]
-    for act in [a for a in bpy.data.actions if a.name.startswith(prefix)]:
-        base = act.name[len(prefix):]
-        free = bpy.data.actions.get("free_" + base)
-        if free is None or base.startswith("crawl_") or act.name in OVERLAYS or act.name.startswith("free_"):
-            continue
-        if stance == "rifle" and any(act.name.startswith(p) for p in STANCE_PREFIX.values() if p):
-            continue
-        free_left_arm(act, free)
 
 
 # The people's limbs are not the source rig's, so a body the source laid on the ground floats over it
@@ -2901,11 +2938,12 @@ def ground_speed(name):
     return sum(gone) / len(gone) / (0.5 * span / FPS)
 
 
-for name in ("walk_fwd", "walk_back", "walk_left", "walk_right", "run_fwd", "run_back", "run_left", "run_right", "crouch_fwd", "crouch_back", "crouch_left", "crouch_right", "zombie_walk"):
-    if name in LIB_SPEED:
-        print(f"SPEED {name}: {LIB_SPEED[name]:.2f} m/s (the library's)")
-    else:
-        print(f"SPEED {name}: {ground_speed(name):.2f} m/s")
+# Mixamo's travel says how fast a stride goes; how far its feet go while down says whether it was
+# turned to put them down where the client has them (a run's feet are down for less than half of it,
+# so they read a little slower).
+for name, speed in MX_SPEED.items():
+    print(f"SPEED {name}: {speed:.2f} m/s (Mixamo's; its feet {ground_speed(name):.2f})")
+print(f"SPEED zombie_walk: {LIB_SPEED['zombie_walk']:.2f} m/s (the library's)")
 for clip in ("sit", "idle"):
     target.animation_data.action = bpy.data.actions[clip]
     scene.frame_set(0)
@@ -2960,7 +2998,9 @@ for wname, wstance, wparts, muzzle, mag in WEAPONS:
         obj, _ = make_object(name, B, target, TGROUPS)
         target_weapons.append(obj)
     if muzzle is not None:
-        TMUZZLES[f"muzzle_{wname}"] = to_rest @ (g + Vector(muzzle))
+        # The muzzle's bone lies as the gun does: its x the gun's left, its y back along the barrel and
+        # its z up, so what is hung on it (a scope's lens) is placed in the gun's own terms.
+        TMUZZLES[f"muzzle_{wname}"] = to_rest @ Matrix.Translation(g + Vector(muzzle))
     if mag:
         # The loose magazine in the left hand through a reload: made where the gun's own is at the moment
         # it goes in (`MAG_IN`), when the left hand holds it there, and bound to the left hand.
@@ -2981,10 +3021,11 @@ for wname, wstance, wparts, muzzle, mag in WEAPONS:
 target.animation_data.action = None
 bpy.context.view_layer.objects.active = target
 bpy.ops.object.mode_set(mode="EDIT")
-for bname, tip in TMUZZLES.items():
+for bname, m in TMUZZLES.items():
     eb = target.data.edit_bones.new(bname)
-    eb.head = tip
-    eb.tail = tip + Vector((0, 0, -0.05))
+    eb.head = (0, 0, 0)
+    eb.tail = (0, 0.05, 0)
+    eb.matrix = m
     eb.parent = target.data.edit_bones["hand_R"]
 for bname, (stance, m) in GRIPS.items():
     eb = target.data.edit_bones.new(bname)
@@ -3316,6 +3357,9 @@ def preview_people(directory):
         "lie": (Vector((-3.5, -4.0, 2.4)), Vector((0, -0.85, 0.2))),
         # Straight down, forward (-Y) to the bottom of the picture: where the arms reach shows only here.
         "top": (Vector((0, 0.01, 7.0)), Vector((0, 0, 0.9))),
+        # Lying down, the body runs along -Y from the feet; getting up spans it and the standing figure.
+        "lie_side": (Vector((6, -0.6, 0.5)), Vector((0, -0.6, 0.5))),
+        "lie_top": (Vector((0, -0.59, 7.0)), Vector((0, -0.6, 0.0))),
     }
     target.animation_data_create()
     # The water's surface for the swimming clips (`SWIM_DEPTH`, 1.3 m over the origin), seen edge on
@@ -3342,7 +3386,13 @@ def preview_people(directory):
         ("reload", 0.25, "three"),
     ]
     if STRIP:
-        shots = [(clip, i / 8, view) for clip in STRIP for view in ("side", "three", "front", "top") for i in range(8)]
+        lying = ("crawl", "getup")
+        shots = [
+            (clip, i / 8, view)
+            for clip in STRIP
+            for view in (("lie_side", "lie", "lie_top") if any(w in clip for w in lying) else ("side", "three", "front", "top"))
+            for i in range(8)
+        ]
     for body_obj in people_objects:
         name = body_obj.name[len("body_"):]
         # The coarser copies are previewed only when asked for by name (`--only soldier_man_lod1`).
@@ -3373,7 +3423,7 @@ def preview_people(directory):
             scene.frame_set(int(x), subframe=x - int(x))
             pos, look_at = views[view]
             # A swimmer lies along the water: a wider view.
-            cam_data.ortho_scale = 3.4 if clip in ("swim_fwd", "dive_fwd", "dive_idle") else 2.1
+            cam_data.ortho_scale = 3.4 if clip in ("swim_fwd", "dive_fwd", "dive_idle") or view.startswith("lie_") else 2.1
             if ZOOM:
                 hands = sum(((target.matrix_world @ target.pose.bones[f"hand_{s}"].matrix).to_translation() for s in "LR"), Vector()) / 2
                 pos, look_at = pos - views[view][1] + hands, hands

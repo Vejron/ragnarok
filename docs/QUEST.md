@@ -363,20 +363,22 @@ the aim pose.
 
 The sniper rifle, the AK5 and the Carl Gustaf are aimed through their own sights: a lens on the gun
 shows the world along the barrel, larger, with a crosshair, while the world round it stays life-size.
-The browser's scope narrows the whole view (`SCOPE_FOV`) instead.
+The browser draws the same lenses for a player on foot, with the view moved in behind them
+([PEOPLE.md](PEOPLE.md#scopes)).
 
 ### The scope in the hand
 
-`crates/quest/src/scope.rs` has a `Sight` for each:
+`looks::sights` has a `Sight` for each, which both clients read, and `crates/quest/src/scope.rs` has
+what the headset does with one (`Mounted`):
 
 | Gun | Lens | Magnifies | Zeroed at | Crosshair |
 |---|---|---|---|---|
-| Sniper rifle | The eyepiece, 0.94 m behind the muzzle, 9 cm over the barrel, 37 mm radius | 4× | 100 m | Hair lines, three posts, marks for 200, 300 and 400 m |
-| AK5 | The back of its red dot, 0.635 m behind, 8.5 cm over, 25 mm radius | 2× | 50 m | A red dot |
+| Sniper rifle | The eyepiece, 0.895 m behind the muzzle, 7 cm over the barrel, 25 mm radius | 4× | 100 m | Hair lines, three posts, marks for 200, 300 and 400 m |
+| AK5 | The eyepiece of its low scope, 0.706 m behind, 8.1 cm over, 24 mm radius | 2× | 50 m | Hair lines and three posts |
 | Carl Gustaf | The back of its side sight, 0.37 m behind, 5 cm over, 11.5 cm left, 28 mm radius | 2× | 100 m | A red dot turned in to where the rocket is at 100 m |
 
-The sights are modelled wider than real ones in `build_character.py` (half as wide again), since an
-eye in a headset has to find them. The places are measured from `muzzle_<gun>`, and a test holds each
+The sights are modelled wider than real ones (half as wide again: `guns.py`'s `SCOPE_WIDER`, and the
+Carl Gustaf's in `build_character.py`), since an eye in a headset has to find them. The places are measured from `muzzle_<gun>`, and a test holds each
 lens to its tube in `player.glb`. The crosshair's lines are a tenth of a millimetre (`HAIR`), about a
 pixel.
 

@@ -1,6 +1,6 @@
 import { COMMON_WGSL } from '../materials/common.wgsl'
 import { Color } from '../math/vec'
-import { Effect, type EffectContext } from './effect'
+import { Effect, type EffectContext, ViewGroups } from './effect'
 
 type Vec3Like = readonly [number, number, number] | { x: number; y: number; z: number }
 
@@ -315,12 +315,14 @@ export class FlashEffects extends Effect {
     return !this.live
   }
 
+  private readonly views = new ViewGroups<GPUBindGroup>()
+
   draw(ctx: EffectContext, pass: GPURenderPassEncoder): number {
     const gpu = this.gpu
     if (!gpu || !this.live) return 0
     pass.setPipeline(gpu.pipeline)
     pass.setBindGroup(0, ctx.sceneGroup)
-    pass.setBindGroup(1, gpu.group)
+    pass.setBindGroup(1, this.views.of(ctx, gpu.group, () => this.bound(ctx, gpu.layout, gpu.buffer, gpu.clock)))
     const end = this.tail + this.live
     if (end <= this.capacity) {
       pass.draw(6, this.live, 0, this.tail)
@@ -331,14 +333,9 @@ export class FlashEffects extends Effect {
     return 2
   }
 
-  private ensure(ctx: EffectContext) {
-    // A new device (the old one was lost) needs everything made again, records included.
-    if (this.gpu && this.gpu.device !== ctx.device) this.gpu = null
-    const device = ctx.device
-    const multisampled = ctx.depthSamples > 1
-    const key = `${ctx.sampleCount}|${multisampled}`
-    // The scene's depth is another texture after a resize: the same pipeline, bound to the new one.
-    const bound = (layout: GPUBindGroupLayout, buffer: GPUBuffer, clock: GPUBuffer) => device.createBindGroup({
+  /** The records and the clock, with the depth of the view `ctx` draws. */
+  private bound(ctx: EffectContext, layout: GPUBindGroupLayout, buffer: GPUBuffer, clock: GPUBuffer): GPUBindGroup {
+    return ctx.device.createBindGroup({
       layout,
       entries: [
         { binding: 0, resource: { buffer } },
@@ -346,6 +343,16 @@ export class FlashEffects extends Effect {
         { binding: 2, resource: ctx.depthView },
       ],
     })
+  }
+
+  private ensure(ctx: EffectContext) {
+    // A new device (the old one was lost) needs everything made again, records included.
+    if (this.gpu && this.gpu.device !== ctx.device) this.gpu = null
+    const device = ctx.device
+    const multisampled = ctx.depthSamples > 1
+    const key = `${ctx.sampleCount}|${multisampled}`
+    // The scene's depth is another texture after a resize: the same pipeline, bound to the new one.
+    const bound = (layout: GPUBindGroupLayout, buffer: GPUBuffer, clock: GPUBuffer) => this.bound(ctx, layout, buffer, clock)
     if (this.gpu && this.gpu.key === key) {
       if (this.gpu.targets !== ctx.targetsVersion) {
         this.gpu.group = bound(this.gpu.layout, this.gpu.buffer, this.gpu.clock)

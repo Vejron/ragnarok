@@ -121,6 +121,18 @@ itch.io will not hand them to a script, so download both zips by hand from
 [UAL 2](https://quaternius.itch.io/universal-animation-library-2) into `.cache/characters/ual/`, named
 as itch.io names them. `library.py` reads the clips straight out of the zips.
 
+It also needs Mixamo's clips (Adobe; free to use in a game, not to hand out on their own), which
+`mixamo.py` lists. Mixamo will not hand them to a script either: signed in at
+[mixamo.com](https://www.mixamo.com), on X Bot, download as FBX Binary, 30 frames a second, T-pose, no
+keyframe reduction, and unzip into `.cache/characters/mixamo/`:
+
+| Folder | What |
+|---|---|
+| `rifle/` | The Rifle 8-Way Locomotion Pack |
+| `locomotion/` | The Locomotion Pack (unarmed) |
+| `unarmed/` | Unarmed Run Back, downloaded on its own, Without Skin |
+| `single/` | Clips downloaded on their own, Without Skin, named in lower case: Getting Up (*Standing From A Lying Prone*) and Falling (*Falling In The Air Idle*) |
+
 `build_character.py` runs in three stages:
 
 1. **The source rig**: the game's own rig with its clips posed in code (the animate-soldier skill has
@@ -134,35 +146,50 @@ as itch.io names them. `library.py` reads the clips straight out of the zips.
 - Every source clip is moved onto the people's skeleton. A bone turns as its source turns away from a
   pose both rigs share (the T-pose). The hips move as the source's, scaled by leg length.
 - Where the hands hold something, the arms are solved onto where the source's hands are, scaled by arm
-  length, so guns stay in both hands. A gun not aimed is then carried in the right hand alone
-  ([The hold](#the-hold)). What is held sits `GRIP_AHEAD` (3 cm) further out in front of the chest
+  length, so guns stay in both hands. What is held sits `GRIP_AHEAD` (3 cm) further out in front of the chest
   than the source holds it.
 - The hands bend at the palm and again at the fingers where the source bends once: `CURL_SPLIT`
   shares the curl, so the hand closes into a fist.
 - The guns are made where the source's hand holds them and moved with the wrist onto the people's right
   hand, with their muzzle bones.
 
-### The animation library
+### The clips from Mixamo and the animation library
 
-The library's hand-keyed clips replace ours where it has one (`FROM_LIBRARY`):
+Standing, stepping, jumping, getting up off the belly and the freefall are Mixamo's motion
+capture (`FROM_MIXAMO`), the rifle pack's legs under every stance so that every way steps alike:
+
+| Ours | Mixamo's | Notes |
+|---|---|---|
+| `idle`, `crouch_idle` | `idle`, `idle crouching` | The empty-handed `free_idle` is the unarmed pack's |
+| `walk_<way>` (the game's 4 m/s walk) | `run <way>` | Eight ways: `fwd`, `fwd_right`, `right`, `back_right`, `back`, `back_left`, `left`, `fwd_left` |
+| `run_<way>` | `sprint <way>` | |
+| `crouch_<way>` | `walk crouching <way>` | |
+| `jump_start`, `jump_air`, `jump_fall`, `jump_land` | `jump up`, `jump loop`, `jump down` | Sliced: springing off without the wind-up, hanging, reaching for the ground, sinking into the landing |
+| `getup_front` | `getting up`, frames 40 to 150 | Played once, from pushing up to standing; fitted so it stands where ours does |
+| `freefall` | `falling` | A skydiver's box, fitted so the hips are where ours are |
+
+The packs keep their root motion; the build takes the hips' travel away as it samples them, so they step
+on the spot, and the travel is the stride's pace. The capture stalls for a frame here and there and
+flicks the feet at toe-off, which shows as a jerk at every step in a slow stride, so every looping clip
+is smoothed round its cycle as it is read (`mixamo.smooth_loop`), harder for the crouch and the idles
+than for the jog and sprint, and eased between its frames rather than joined in straight lines. Every stride is turned so the left foot is halfway
+through being down halfway through it (`left_foot_planted`). With something held, Mixamo's hips and legs
+carry the stance's own upper body, turned in the world as the stance's clip turns it, so the gun stays
+level however far the capture's trunk leans; diagonals and the jump's stages take theirs from the
+nearest clip of ours (`upper`). With empty hands the unarmed pack's clip is taken whole where it has one
+(standing, the walk ahead, to the sides and back), and elsewhere the rifle pack's legs carry our
+empty-handed upper body.
+
+Quaternius' library (`FROM_LIBRARY`) has the rest that is not ours:
 
 | Ours | The library's | Notes |
 |---|---|---|
-| `idle` | `Idle_Loop` | |
-| `walk_fwd` (the game's walk) | `Jog_Fwd_Loop` | |
-| `run_fwd` | `Sprint_Loop` | |
-| `crouch_idle`, `crouch_fwd` | `Crouch_Idle_Loop`, `Crouch_Fwd_Loop` | A deep sneak, played about three times over at 2 m/s |
 | `zombie_idle`, `zombie_walk` | `Zombie_Idle_Loop`, `Zombie_Walk_Fwd_Loop` | |
-| `jump_air` | `Jump_Loop` | |
-| `jump_land` | `Jump_Land` | Played once when a fall faster than 3 m/s lands standing still; its held upper body is the stance's idle (`upper`) |
 | `swim_tread`, `swim_fwd` | `Swim_Idle_Loop`, `Swim_Fwd_Loop` | Fitted so the head rides where ours does (`fit`) |
 | `getup_back` | `LayToIdle` | Played once |
 
-The free tier has no strafes, backwards steps, crawl, zombie attack, getting up off the belly or diving,
-so those stay ours. With empty hands, and for a zombie, the clip is the library's whole. With something
-held, the library's hips and legs carry the stance's own upper body, turned in the world as the
-stance's clip turns it, so the gun stays level however far the library's trunk leans. Stepping cycles
-(`STEPPING`) are turned to start where ours do, so they blend in step with our strafes.
+Crawling, sliding, sitting, the skis, the zombie's claw and rise, the chute and diving stay
+ours.
 
 ### Fitting clips to the world
 
@@ -190,7 +217,7 @@ zombie's clips are shared by every stance.
 
 `--preview DIR` renders every body standing and in the clips that bend it furthest, a gun in hand;
 `--only BODY` keeps to one body. `--strip walk_fwd,zombie_walk` renders those clips at eight phases, from
-the side and at three-quarters, for judging a cycle. `--zoom` frames the hands, `--gun sniper,shotgun`
+the side and at three-quarters, for judging a cycle (a crawl or a get-up framed lying down). `--zoom` frames the hands, `--gun sniper,shotgun`
 shows the rifle's clips with each gun in turn, and `--preview-source DIR` renders the source rig's own.
 
 ### Numbers the clients take from the build
@@ -204,15 +231,12 @@ The build prints them; they are copied into `looks::figure`, which the browser r
   `SIT_HEAD_BACK`: seated, the head sits 8 mm behind the origin.
 - `LIE_BACK`: lying in `crawl_idle`, how far the hips are ahead of the feet. The model is drawn that far
   back so the hips are over the capsule's centre ([SOLDIER.md](SOLDIER.md#lying-down)).
-- `PACES`: the ground speed at which each stride's feet stop sliding. The library's are its root
-  motion scaled by leg length (`SPEED ... (the library's)`); the procedural strides are measured by how
-  far a foot goes from coming down to lifting (`SPEED ...`). The crouch's steps back and to the side
-  are shuffles played slower than their feet rather than many steps a second.
+- `PACES`: the ground speed at which each stride's feet stop sliding: Mixamo's root motion scaled by
+  leg length (`SPEED ... (Mixamo's)`, next to how far its feet go while down, a check on the turning
+  above; a run's feet are down for less than half of it, so they read slower). An empty-handed clip of
+  the unarmed pack's has an entry of its own (`free_walk_back`). The crawl is ours, and keeps a steady
+  pull at `PRONE_SPEED` rather than its knees' pace.
 - `ZOMBIE_WALK_SPEED` is `SPEED zombie_walk`, and `SWIM.stroke` is `STROKE swim_fwd`.
-
-**The procedural strides sweep a planted leg evenly** (`step_sweep`, `even_angle`): the foot goes under
-the body at one speed while it is down, then swings back through the air easing in and out. Swung as a
-sine it slid to and fro at any one speed.
 
 ## Gun handling
 
@@ -229,23 +253,27 @@ The arms are posed in `build_character.py` and retargeted onto the people.
   The pistol is held in two hands out in front, the grenade low in the palms, the launcher on the
   shoulder.
 - **Both hands stay on the gun.** The people's shoulders are narrower than the source rig's, so the left
-  wrist is solved from the right wrist at the source's offset between the hands (`grips()`).
-- **A gun not aimed is carried in the right hand alone.** A left hand reaching round the chest to a gun
-  held low goes through the body. So the rifle's, the pistol's and the launcher's clips take their left
-  arm from the empty-handed twin (`ONE_HANDED`, `free_left_arm`), swinging as it walks, and the aim
-  overlays bring it back onto the gun. The grips the client lays the left hand on (`GRIPS`) are measured
-  before that swap, from the idles still holding the gun in both hands. The crawls and a grenade held
-  low keep both hands.
+  wrist is solved from the right wrist at the source's offset between the hands (`grips()`), and the
+  client lays the left hand on the gun's grip whether it is aimed or not.
 
 ### The guns
 
-Each gun is built from parts (`build_parts`): boxes, tilted boxes, tubes, rods and blobs: the AK5 with
-its red dot and curved magazine, the sniper with its thumbhole stock, folded bipod and long scope, the
-shotgun with its wooden pump and tube magazine, the AT rifle with its slotted brake and box magazine,
-and the revolver.
+The AK5 (drawn as an AR-15 with a low scope), the sniper rifle, the pump shotgun and the revolver are
+models from Quaternius' Ultimate Gun Pack, kept as `.obj` files in `tools/character/guns/`.
+`tools/character/guns.py` reads them and fits each to the hand (`GUNS`: its scale, where its grip is,
+which loose pieces are dropped or added, and which are its scope and its magazine), turned into the
+build's gun space: x the gun's left, -y the muzzle, z up, the grip at the stance's hand. A scope's
+pieces are widened by half (`SCOPE_WIDER`), since an eye in a headset has to find them, and its glass at
+the eye's end is left out: each client draws the lens there. `python3 tools/character/guns.py` prints
+each muzzle and lens, which `WEAPONS` and `looks::sights` are written from. The AT rifle and the Carl
+Gustaf are built from parts (`build_parts`): boxes, tilted boxes, tubes, rods and blobs.
+
+`tools/vehicles/build_pickups.py` writes the same four guns as `gun_<name>.glb`, which the browser shows
+for one lying on the ground (`render/items.ts`).
 
 Every gun has its own muzzle bone (`muzzle_<name>`), so the flash and smoke leave the right barrel. The
-AK5, sniper and AT rifle each have their magazine as a mesh of its own (`weapon_<name>_mag`) and a loose
+bone lies as the gun does (x its left, y back along the barrel, z up), so a scope's lens is placed in
+its frame. The AK5, sniper and AT rifle each have their magazine as a mesh of its own (`weapon_<name>_mag`) and a loose
 copy bound to the left hand (`mag_<name>`). The rifles share a magazine well (`MAG_WELL`), so one reload
 clip serves them all. `looks::figure::WEAPONS` says which mesh each item shows in the hand.
 
@@ -280,6 +308,36 @@ a canopy, golfing, poling on skis, getting up, as a zombie or with the hands up.
 
 Others see it: the server sets `FLAG_AIMING` while a soldier holds aim (`BUTTON_ALT`) with a gun, and a
 soldier on foot sends `look`, their pitch, so a raised gun points where they look.
+
+### Scopes
+
+The sniper rifle, the AK5 and the Carl Gustaf have a scope (`ItemDef::scope`), and `looks::sights` has a
+`Sight` for each: where its lens is from the muzzle bone, its radius, its magnification, and its
+crosshair with the range marks under it. Both clients read it; [QUEST.md](QUEST.md#scopes) has the
+table and the headset's side. A scoped shot with aim held leaves the eye along the look
+(`combat::aim`), not the gun or the shoulder camera's crosshair.
+
+In the browser, holding aim with one of them on foot moves the view in behind the scope
+(`Game.aimScope`): from over the shoulder (or the eyes, in first person) to `eyeRelief` behind the
+lens on the look's line, eased over `SCOPE_IN_RATE` and no further than the gun is up. The world
+round the gun stays near life-size and the lens (`render/scopelens.ts`, `ScopeLens`) shows the engine's
+second view ([RENDERING.md](RENDERING.md#the-scope)) taken from the eye along the look, the line the
+server fires on, so the crosshair's middle is where the round leaves for.
+
+- **The lens spans `LENS_ANGLE`** each way from the eye, and its picture that over the magnification
+  (`pictureFov`), so a thing in the lens is that many times the size it is beside it.
+- **The crosshair stands upright** however the gun is canted in the hands: the lens is turned in its
+  tube each frame.
+- **The gun lies along the look.** The body turns and leans after the look a little behind it, so the
+  whole figure is turned about the lens each frame until the barrel points along the look
+  (`Character.layGunAlong`): the gun is still under the eye however the view turns.
+- **Past `SCOPE_ARMS_FROM` of the way in** the body is drawn as in first person, the arms and the gun
+  only, and the near plane comes in to `SCOPE_NEAR` so the eyepiece is not cut.
+- **The mouse turns slower** by the magnification, and far people are posed as if that much nearer.
+- **The lens is dark glass** on anyone else's gun and while nobody looks through.
+
+Seated with a scoped gun, the whole view narrows instead and a mask with a round hole is drawn over it
+(`AimMarks`, `scopeMask`).
 
 ### Recoil
 
@@ -350,12 +408,26 @@ the doll is, how far the feet lowered the body).
 - **The aim follows the look a moment late** (`Follow`, a critically damped spring with a 0.05 s
   half-life), for the pitch the spine, chest and neck lean by and the twist. The gun's line is cosmetic,
   so this costs no aim.
-- **Going fast to the side, the legs turn** (`leg_turn`). A sidestep covers half a metre a step, so at
-  4 m/s it would take seven a second. From 2.6 to 3.4 m/s the legs come round up to a quarter turn and
-  step in the forward clips, the waist and chest twisting back to the look. Going back past about 100°
-  from the look they backpedal straight along it. An aimed rifle's strafe (2.4 m/s) stays a sidestep. A
-  blend of a sidestep and a forward stride four times its length would slide at any pace.
-- **Tuning** is `looks::figure::GAIT` (blend rates, walk-to-run, freefall, turning on the spot), `SWIM`,
+- **Eight ways, the legs turned by the rest** (`way_and_warp`). Walking, running and crouching each
+  have a clip for every eighth of a turn round (`WAYS`). One plays at a time: the way nearest where the
+  body goes, kept until it goes `GAIT.way_hold` (8°) past halfway to another, so a soldier going along the
+  line between two does not flick between them. The legs turn by what is left, at most 22.5°, so the
+  clip goes exactly where the body does, and the waist and chest twist back to the look. A gait that
+  lacks a way steps in the nearest it has and turns the legs further, up to a quarter turn
+  (`WARP_MAX`). A crawl blends its four ways by how much of each it goes.
+- **The jump in stages.** Leaving the ground faster than `GAIT.takeoff_vy` (2 m/s) springs off in
+  `jump_start`; it hangs in `jump_air` and, coming down from 0.5 m/s, reaches for the ground in
+  `jump_fall`, played further through the faster it falls. Walking off a ledge goes straight to the
+  fall. A landing harder than `LAND_FROM` plays `jump_land`: standing, as it is; on the move it is
+  added to the stride (`Layer::Add`, each bone moved on by as much as the landing has moved it since
+  its start), so the body sinks into it without the legs stopping.
+- **Switched at once near the camera.** A change of way, springing off, coming down, starting or
+  stopping, crouching or standing, lying down or getting up, and a change of what is held switch the
+  clips at once within `LAYER_RANGE` (`Seen::near`), and the news asks the layer's inertia to ease the
+  pose out of the last one drawn (`News::ease`). The crouch itself goes down at once too; lying down
+  keeps its own slower rate, as it reads as a movement. Further off, the clips fade into each other at
+  `GAIT.switch` for a moment after a switch, and at `GAIT.blend` otherwise.
+- **Tuning** is `looks::figure::GAIT` (blend rates, walk-to-run, the ways and the take-off, freefall, turning on the spot), `SWIM`,
   `HARD` and `FOOTFALLS` (how hard and where feet come down, for the steps heard).
 - **Far off, posed less often**: every frame within the quality's animation radius, every second frame
   within twice it, every fourth beyond (`animationFocus`, `skipsFrame`).
@@ -371,7 +443,7 @@ of the eyes), a scope's zoom counting as near. Nothing in it allocates once a fi
 ### Order in a frame
 
 1. The clips are mixed (`rig::Mix`), the trunk squared under an overlay.
-2. **Inertia** eases out any jump in that pose.
+2. **Inertia** eases out any jump in that pose, and any switch the gait asks it to (`News::ease`).
 3. The gait's ops turn bones (aim, twist, breathing, glances, hit springs) and scale and place those of
    lost limbs and a lost head.
 4. The body is placed at its capsule and leaned.
@@ -399,7 +471,10 @@ far soldier's bones calls `Character.materialize` first. The browser stands the 
 - **Each leg is solved onto its ground** by an analytic two-bone solver (`two_bone`) that keeps the
   knee bending the way it already bends. The whole foot path is raised, so the swing keeps its shape.
 - **A planted foot tips to the slope**, up to `TIP_MAX` (0.5 rad). Planted is read from the clip: the
-  ankle within `PLANTED` to `LIFTED` (2.5 to 10 cm) of standing flat.
+  ankle within `PLANTED` to `LIFTED` (2.5 to 10 cm) of standing flat, and carried over the ground
+  slower than `FOOT_STILL` to `FOOT_SWINGING` (0.6 to 1.2 m/s): its speed under the body plus the
+  body's own (`News::velocity`). A crouched stride swings the foot forward only a few centimetres up,
+  and by height alone would be held and let go again and again through the swing, in steps.
 - **A planted foot holds where it came down** until it lifts, so it does not skate when a blend or a
   correction moves the body. It lets go once held `LOCK_SLIP` (22 cm) from where the clip has it, so a
   respawn or a big correction never stretches a leg back.
@@ -419,9 +494,7 @@ The build puts a bone on the right hand for each stance: `grip`, `grip_pistol`, 
 arm onto it by the same two-bone solver and gives the hand the bone's turn, so the hand stays on the
 gun through a blend, a flinch's spring, the aim and the twist.
 
-Its weight is the stance's clips' summed weight, less a reload's. A gun not aimed is carried in the
-right hand alone, so the grip comes in as the gun is raised, all of it by the first-person ready hold
-(`FIRST_PERSON_READY`). The crawls are left out (`grip_clips` in `gait.rs`; the build prints
+Its weight is the stance's clips' summed weight, less a reload's. The crawls are left out (`grip_clips` in `gait.rs`; the build prints
 `GRIP <stance>: ...` with every clip whose left hand strays more than 3 cm). Free hands, the shared
 clips and a lost arm get no grip.
 
@@ -523,7 +596,7 @@ put its pose on the model) and by the Quest through `figures::ragdolls`.
   and the model's place come back to the browser as locals (`localsPtr`) and the news
   (`NEWS_DOLL_AT`, `NEWS_DOLL_TURN`).
 - **Getting up**: when the stance leaves `DOWN` the ragdoll lets go and the soldier gets up with
-  `getup_back` or `getup_front`, whichever side they lie on, facing the way the body lies, in 1.1 s,
+  `getup_back` or `getup_front`, whichever side they lie on, facing the way the body lies, in 2 s,
   easing out of the ragdoll's pose over the first `GETUP_BLEND` (0.3 s) by `Dolls::ease`. An ape has no
   get-up clip and eases into its clips the same way.
 - **The local player** sees their own ragdoll; the camera follows their capsule, with a jolt as hard as
@@ -588,9 +661,13 @@ matter: 2,000 animals drawn whole cost some 7 ms a frame at Retina size, and und
 - **Springs on gear and hair**: they are skinned to the chest and head, with no bones of their own.
 - **Near soldiers are still on the browser's scene graph** (`updateWorld`, `BoneTable.sync`, the
   attachments).
-- **More library clips**: `Jump_Start` (the game's jump leaves the ground at once, so a wind-up would lag
-  it), `Driving_Loop` (the client does not know each car's wheel), and the paid tiers' strafes and
-  crawl.
+- **Starts, stops and turning on the spot from Mixamo**: the packs have them, but a stop needs to know
+  where the body will stop, which the client does not.
+- **The crawl from Mixamo**: its prone crawl is a slow belly crawl pulled by the elbows, in which a
+  body with a gun in both hands hardly moves, and it has no sideways crawl, so ours stays.
+- **Stride warping**: a stride played faster or slower than its pace, not longer or shorter. The legs
+  of a run played at a walk take short quick steps.
+- **The driving clip**: the client does not know each car's wheel.
 - **The guns' parts do not move**: the bolt, the pump and the cylinder stay put; only the magazine comes
   out. Shells are not drawn in the hand.
 - **A reload starts a round trip late** for the player who presses R: it waits for the server.

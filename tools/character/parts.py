@@ -140,6 +140,20 @@ class Builder:
                     loop[self.colors] = c
         return verts
 
+    def faces(self, faces, bone, material, transform=None):
+        """Ready-made faces, each its corners' places and its colour (an imported model's, `guns.py`)."""
+        at, colours = {}, {}
+        for corners, colour in faces:
+            verts = [at.get(c) or at.setdefault(c, self.bm.verts.new(c)) for c in corners]
+            if len(set(verts)) < 3:
+                continue
+            try:
+                colours[self.bm.faces.new(verts)] = colour
+            except ValueError:
+                # The same face twice: the model's own doubled face.
+                continue
+        return self.finish(list(at.values()), bone, material, lambda f: colours[f], transform)
+
     def box(self, center, size, bone, material, color, taper=None, transform=None):
         """Axis-aligned box. `taper` = (sx, sy) scales the top face's cross-section."""
         verts = bmesh.ops.create_cube(self.bm, size=1.0)["verts"]

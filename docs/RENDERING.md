@@ -587,6 +587,27 @@ not grass or trees, which have their own lighting. It costs about 0.15 ms where 
 [Far shadows](#far-shadows) above; the shafts, lens flare and lamp beams are in
 [ATMOSPHERE.md](ATMOSPHERE.md#light-shafts-glare-the-eye-and-the-grade).
 
+## The scope
+
+`Renderer.scopeView` is a second view of the scene, drawn while it is set: what the lens of a gun's
+scope shows ([PEOPLE.md](PEOPLE.md#scopes)). It is modelled on the water's reflection.
+
+- **One view, 512 pixels square** (`SCOPE_SIZE`), multisampled and resolved in its pass into
+  `Renderer.scopePicture`, which the lens's material samples. The pass runs between the reflection and
+  the main pass, with its own frame block and scene group, and is left out whole while no view is set.
+- **Its own draw lists.** `consider` tests each `'world'` mesh against the scope's frustum too
+  (`Mesh.inScope` leaves one out: the lens, and the body and gun of the one looking through). Level of
+  detail is the screen's for that mesh, since materials fade between levels by distance from the
+  screen's camera. The scope's frustum also counts for which lights are kept.
+- **The sky** is drawn with a second draw block (`SkyPass.setView`, `draw(…, view)`).
+- **Effects** that draw at full resolution (tracers, flashes, sparks) are drawn again over the
+  resolved picture against the scope's depth, with `EffectContext.view` 1; an effect keeps what it
+  binds to a view's depth for each view (`ViewGroups`). Half-resolution smoke, beams, shafts and the
+  flare are not in the picture.
+
+The pass costs by its triangles more than its pixels: time it with `gpu-bench.mjs --extra` setting
+`scopeView`.
+
 ## The gunsight
 
 `GunSightView` (`gunsight.ts`) is a tank gunner's reticle: a crosshair along the barrel with a ladder of

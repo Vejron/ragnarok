@@ -125,8 +125,10 @@ export interface HudStats {
   wanted: { stars: number; unseen: boolean } | null
   /** Looking down a gun sight: the reticle is drawn in the scene, and the on-screen aim marks are hidden. */
   sight: boolean
-  /** Looking down a scope: the scope overlay replaces the crosshair. */
+  /** Looking down a scope: the crosshair is the scope's own. */
   scoped: boolean
+  /** Looking down a scope from a seat, where the whole view is the scope's: its round mask is drawn over the screen. */
+  scopeMask: boolean
   /** At a submarine's periscope: its round view and crosshair fill the screen. */
   periscope: boolean
   /** In a submarine: how deep its middle is under the surface, metres; null elsewhere. */

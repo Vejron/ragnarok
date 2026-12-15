@@ -1,5 +1,6 @@
 //! The scopes of the guns held in the headset's hands ([QUEST.md#scopes](../../../docs/QUEST.md#scopes)):
-//! the sniper rifle's, the AK5's red dot and the Carl Gustaf's sight. A scope is a lens at the back of the gun's own sight that
+//! the sniper rifle's, the AK5's and the Carl Gustaf's sight (`looks::sights`, which the browser draws
+//! its own lenses by). A scope is a lens at the back of the gun's own sight that
 //! shows a picture of the world along the barrel, larger than the bare eye sees it, with a crosshair
 //! over it; the world round the lens stays as it is. The picture is drawn by the engine's scope pass
 //! (`vkengine::engine::Scene::scope`) from a camera at the gun's muzzle, only while an eye is behind
@@ -9,52 +10,10 @@
 //! leaves the muzzle below the scope and then drops, at the range the scope is zeroed to.
 
 use crate::hands::Gun;
-use shared::consts::{BULLET_GRAVITY_SCALE, BULLET_SPEED, GRAVITY};
-use shared::items::{ITEM_AK5, ITEM_CARL_GUSTAF, ITEM_SNIPER};
+pub use looks::sights::{Sight, sight_of};
 use shared::quat::from_axes;
 use vkengine::engine::{Eye, Scope};
 use vkengine::hud::Sheet;
-
-/// A gun's scope: where its lens is and what it shows.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Sight {
-    /// Where the back of the sight is from the muzzle, as `build_character.py` models the gun: metres
-    /// back along the barrel, over its line, and to the gun's left of it.
-    pub back: f32,
-    pub up: f32,
-    pub left: f32,
-    /// The lens's radius, metres: the inside of the sight's tube.
-    pub radius: f32,
-    /// How many times larger than the bare eye sees it the lens shows a thing.
-    pub zoom: f32,
-    /// How far off the crosshair's middle and the round meet, metres.
-    pub zero: f32,
-    /// Whether what it fires drops as a bullet does; a rocket flies straight.
-    pub drops: bool,
-    /// The ranges the crosshair has a mark under its middle for, metres: where a round has dropped to
-    /// by then.
-    pub marks: &'static [f32],
-    /// Whether the crosshair is a lit dot alone, as a red dot's is.
-    pub dot: bool,
-}
-
-/// The sniper rifle's scope: four times, zeroed at 100 m.
-const SNIPER: Sight = Sight { back: 0.94, up: 0.09, left: 0.0, radius: 0.037, zoom: 4.0, zero: 100.0, drops: true, marks: &[200.0, 300.0, 400.0], dot: false };
-/// The AK5's red dot: twice, zeroed at 50 m.
-const AK5: Sight = Sight { back: 0.635, up: 0.085, left: 0.0, radius: 0.025, zoom: 2.0, zero: 50.0, drops: true, marks: &[], dot: true };
-/// The Carl Gustaf's sight, on the left of its tube: twice, with a dot, laid on where the rocket is
-/// 100 m out.
-const CARL_GUSTAF: Sight = Sight { back: 0.37, up: 0.05, left: 0.115, radius: 0.028, zoom: 2.0, zero: 100.0, drops: false, marks: &[], dot: true };
-
-/// The scope of item `item` (`ITEM_*`), if it has one.
-pub fn sight_of(item: u8) -> Option<&'static Sight> {
-    match item {
-        ITEM_SNIPER => Some(&SNIPER),
-        ITEM_AK5 => Some(&AK5),
-        ITEM_CARL_GUSTAF => Some(&CARL_GUSTAF),
-        _ => None,
-    }
-}
 
 /// How far behind the lens an eye looks through it, metres, at the nearest and the furthest.
 const EYE_BACK: [f32; 2] = [0.02, 0.5];
@@ -75,12 +34,6 @@ const HAIR: f32 = 0.0001;
 /// How wide a red dot's dot is, metres.
 const DOT: f32 = 0.0016;
 
-/// How far a round has dropped `far` metres from the muzzle, metres.
-fn drop(far: f32) -> f32 {
-    let flight = far / BULLET_SPEED;
-    0.5 * GRAVITY * BULLET_GRAVITY_SCALE * flight * flight
-}
-
 /// What an eye sees through a scope: the engine's camera for it (its place from the figure's origin,
 /// as the gun's is), the tangent of half the angle its picture spans, and how far off the scope's
 /// line the eye is, metres.
@@ -95,23 +48,15 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-impl Sight {
-    /// How far what the gun fires has dropped `far` metres from the muzzle, metres.
-    fn fallen(&self, far: f32) -> f32 {
-        if self.drops { drop(far) } else { 0.0 }
-    }
+/// A sight on a gun in the hand: where its lens is, what an eye sees through it, and its drawing.
+pub trait Mounted {
+    fn beside(&self, gun: &Gun) -> [f32; 3];
+    fn lens(&self, gun: &Gun) -> ([f32; 3], [f32; 4]);
+    fn through(&self, gun: &Gun, eye: [f32; 3]) -> Option<Through>;
+    fn draw(&self, half: Option<f32>, sheet: &mut Sheet);
+}
 
-    /// How far under the barrel's line the crosshair's is tipped, radians.
-    pub fn tip(&self) -> f32 {
-        ((self.fallen(self.zero) + self.up) / self.zero).atan()
-    }
-
-    /// How far under the crosshair's middle a round is `far` metres out, radians: nothing at the
-    /// range it is zeroed to.
-    pub fn under(&self, far: f32) -> f32 {
-        ((self.fallen(far) + self.up) / far).atan() - self.tip()
-    }
-
+impl Mounted for Sight {
     /// Where the scope's own line is over the muzzle, from the figure's origin: over the barrel and
     /// to its left.
     fn beside(&self, gun: &Gun) -> [f32; 3] {
@@ -122,7 +67,7 @@ impl Sight {
     /// Where the middle of the lens on `gun` is, from the figure's origin as the gun is, and how it
     /// is turned: a unit quaternion that takes +x to its right as the shooter sees it, +y to its top
     /// and +z out of its face, back towards the eye.
-    pub fn lens(&self, gun: &Gun) -> ([f32; 3], [f32; 4]) {
+    fn lens(&self, gun: &Gun) -> ([f32; 3], [f32; 4]) {
         let (right, beside) = (cross(gun.along, gun.up), self.beside(gun));
         let middle = std::array::from_fn(|k| beside[k] - gun.along[k] * (self.back + PROUD));
         (middle, from_axes(right, gun.up, gun.along.map(|c| -c)))
@@ -132,7 +77,7 @@ impl Sight {
     /// behind the lens and near enough its line to look into it. The picture spans the angle the
     /// lens does from the eye, divided by the magnification, so what is in it is that many times
     /// its size beside the lens however far back the eye is.
-    pub fn through(&self, gun: &Gun, eye: [f32; 3]) -> Option<Through> {
+    fn through(&self, gun: &Gun, eye: [f32; 3]) -> Option<Through> {
         let (middle, _) = self.lens(gun);
         let from: [f32; 3] = std::array::from_fn(|k| eye[k] - middle[k]);
         let back = -dot(from, gun.along);
@@ -157,7 +102,7 @@ impl Sight {
 
     /// Draws the lens on `sheet`, a panel hung at `lens`: the glass, and over it the crosshair for a
     /// picture that spans `half` (`Through::half`) when an eye looks through it, and its rim.
-    pub fn draw(&self, half: Option<f32>, sheet: &mut Sheet) {
+    fn draw(&self, half: Option<f32>, sheet: &mut Sheet) {
         let r = self.radius;
         sheet.lens([0.0, 0.0], r * 2.0, [1.0; 4]);
         if let Some(half) = half {
@@ -193,7 +138,8 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::items::ITEM_SHOTGUN;
+    use looks::sights::drop;
+    use shared::items::{ITEM_AK5, ITEM_CARL_GUSTAF, ITEM_SNIPER};
     use shared::quat::rotate;
     use vkengine::hud::Fill;
 
@@ -203,17 +149,10 @@ mod tests {
     }
 
     #[test]
-    fn the_sniper_has_a_scope_of_four_times_and_the_ak_one_of_two() {
-        assert_eq!(sight_of(ITEM_SNIPER).map(|sight| sight.zoom), Some(4.0));
-        assert_eq!(sight_of(ITEM_AK5).map(|sight| sight.zoom), Some(2.0));
-        assert!(sight_of(ITEM_SHOTGUN).is_none());
-    }
-
-    #[test]
     fn the_lens_is_behind_the_muzzle_over_the_barrel_and_faces_back_along_it() {
         let (gun, sight) = (level(), sight_of(ITEM_SNIPER).unwrap());
         let (middle, turned) = sight.lens(&gun);
-        assert!((middle[2] - (-0.8 + 0.94 + PROUD)).abs() < 1e-5 && (middle[1] - 1.59).abs() < 1e-5 && middle[0].abs() < 1e-6, "{middle:?}");
+        assert!((middle[2] - (-0.8 + sight.back + PROUD)).abs() < 1e-5 && (middle[1] - 1.5 - sight.up).abs() < 1e-5 && middle[0].abs() < 1e-6, "{middle:?}");
         let face = rotate(turned, [0.0, 0.0, 1.0]);
         assert!((face[2] - 1.0).abs() < 1e-5, "towards the eye: {face:?}");
         // To the shooter behind it, its right is their right and its top is up.
@@ -295,9 +234,9 @@ mod tests {
         assert!(seen.lines.len() >= 2 + 5 + 2, "{}", seen.lines.len());
         let marks: Vec<f32> = seen.lines.iter().filter(|line| line.from[1] == line.to[1] && line.from[1] < 0.0).map(|line| line.from[1]).collect();
         assert!(marks.windows(2).all(|pair| pair[1] < pair[0]), "each further range lower: {marks:?}");
-        // The red dot's is a dot alone.
+        // A red dot's is a dot alone.
         let mut dotted = Sheet::default();
-        sight_of(ITEM_AK5).unwrap().draw(Some(0.05), &mut dotted);
+        sight_of(ITEM_CARL_GUSTAF).unwrap().draw(Some(0.05), &mut dotted);
         assert_eq!(dotted.lines.len(), 3);
     }
 }

@@ -1,4 +1,4 @@
-export { Renderer, RenderStats, type MirrorPlane, type RendererOptions } from './renderer'
+export { Renderer, RenderStats, SCOPE_SIZE, type MirrorPlane, type RendererOptions, type ScopeView } from './renderer'
 export { Node, Group } from './scene/node'
 export { Mesh, InstancedMesh, levelAt, fadingAt, FADE_MARGIN, type DetailLevel } from './scene/mesh'
 export { Geometry, type GeometryData, type Sphere } from './scene/geometry'

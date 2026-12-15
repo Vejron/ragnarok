@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn each_scopes_lens_sits_in_the_back_of_the_sight_its_gun_is_modelled_with() {
-        use crate::scope::sight_of;
+        use crate::scope::{Mounted, sight_of};
         use shared::items::{ITEM_CARL_GUSTAF, ITEM_SNIPER};
         let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models/player.glb")).expect("the soldier");
         let model = Model::read(&bytes).unwrap();

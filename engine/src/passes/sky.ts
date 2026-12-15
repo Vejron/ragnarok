@@ -1,6 +1,8 @@
 import { COMMON_WGSL } from '../materials/common.wgsl'
 import { CLOUD_CYCLE, CLOUD_FIELD_SIZE, CLOUD_MAP_SIZE, CLOUD_TILE } from '../materials/sky.wgsl'
 import { ATMOSPHERE_WGSL } from '../scene/atmosphere'
+import * as mat4 from '../math/mat4'
+import type { Mat4 } from '../math/mat4'
 import type { Sky } from '../scene/sky'
 
 const TRANSMITTANCE_SIZE = [256, 64] as const
@@ -432,7 +434,8 @@ const DRAW_WGSL = /* wgsl */ `
 ${COMMON_WGSL}
 
 struct SkyDraw {
-  inverseViewProj: mat4x4f,
+  // From clip space to a direction out of the camera, in the world's axes.
+  outward: mat4x4f,
 }
 @group(1) @binding(0) var<uniform> draw: SkyDraw;
 
@@ -453,8 +456,8 @@ fn vs(@builtin(vertex_index) i: u32) -> SkyOut {
 
 @fragment
 fn fs(in: SkyOut) -> @location(0) vec4f {
-  let near = draw.inverseViewProj * vec4f(in.ndc, 1.0, 1.0);
-  let dir = normalize(near.xyz / near.w - frame.cameraPos.xyz);
+  let near = draw.outward * vec4f(in.ndc, 1.0, 1.0);
+  let dir = normalize(near.xyz / near.w);
   // The cloud map's mip level, from how many of its texels a pixel spans there: before any branch.
   let texel = cloudTexel(dir);
   let span = max(length(dpdx(texel)), length(dpdy(texel)));
@@ -509,9 +512,11 @@ export class SkyPass {
   private readonly params: GPUBuffer
   private readonly paramsData = new Float32Array(4)
   private readonly drawPipeline: GPURenderPipeline
-  private readonly drawUniform: GPUBuffer
+  /** The way out of the camera through each pixel (`setView`), for each view the sky is drawn in: the screen's, and a scope's picture. */
+  private readonly drawUniforms: GPUBuffer[]
   private readonly drawData = new Float32Array(16)
-  private readonly drawGroup: GPUBindGroup
+  private readonly turned = mat4.create()
+  private readonly drawGroups: GPUBindGroup[]
   private built = false
   private sunHeight = NaN
 
@@ -567,7 +572,7 @@ export class SkyPass {
       depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'greater-equal' },
       multisample: { count: sampleCount },
     })
-    this.drawUniform = device.createBuffer({ label: 'sky draw', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.drawUniforms = [0, 1].map(() => device.createBuffer({ label: 'sky draw', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }))
     this.panorama = device.createTexture({ label: 'sky panorama', size: [PANORAMA_SIZE, PANORAMA_SIZE], format: 'rgba16float', usage })
     const panoramaLayout = device.createBindGroupLayout({
       label: 'sky panorama',
@@ -579,7 +584,7 @@ export class SkyPass {
       compute: { module: device.createShaderModule({ label: 'sky panorama', code: PANORAMA_WGSL }), entryPoint: 'main' },
     })
     this.panoramaGroup = device.createBindGroup({ layout: panoramaLayout, entries: [{ binding: 0, resource: this.panorama.createView() }] })
-    this.drawGroup = device.createBindGroup({ layout: drawLayout, entries: [{ binding: 0, resource: { buffer: this.drawUniform } }] })
+    this.drawGroups = this.drawUniforms.map((buffer) => device.createBindGroup({ layout: drawLayout, entries: [{ binding: 0, resource: { buffer } }] }))
 
     const levels = Math.log2(CLOUD_FIELD_SIZE) + 1
     this.cloudDensity = device.createTexture({ label: 'cloud density', size: [CLOUD_FIELD_SIZE, CLOUD_FIELD_SIZE], format: 'r32float', usage })
@@ -685,10 +690,17 @@ export class SkyPass {
     pass.end()
   }
 
-  /** Sets the camera's inverse view-projection for this frame's draw. */
-  setView(inverseViewProj: ArrayLike<number>) {
-    this.drawData.set(inverseViewProj)
-    this.device.queue.writeBuffer(this.drawUniform, 0, this.drawData)
+  /**
+   * Sets the camera for this frame's draw of `view`: 0 the screen's, 1 a scope's. The sky is drawn by the
+   * way each pixel looks, which is worked out with the camera at the origin: taking where the camera is
+   * from a point on its near plane, both far from the world's origin, leaves too little of a direction
+   * for a near plane close by or a narrow view, and the sky shakes.
+   */
+  setView(camera: { view: Mat4; projection: Mat4 }, view = 0) {
+    const turned = mat4.copy(this.turned, camera.view)
+    turned[12] = turned[13] = turned[14] = 0
+    if (mat4.invert(this.drawData, mat4.multiply(turned, camera.projection, turned)) === null) return
+    this.device.queue.writeBuffer(this.drawUniforms[view]!, 0, this.drawData)
   }
 
   /** Redraws the sky panorama for this frame's sky (the scene group holds the frame's uniforms). */
@@ -702,10 +714,10 @@ export class SkyPass {
   }
 
   /** Draws the sky into `pass` (after the opaque world, before anything translucent). */
-  draw(pass: GPURenderPassEncoder, sceneGroup: GPUBindGroup) {
+  draw(pass: GPURenderPassEncoder, sceneGroup: GPUBindGroup, view = 0) {
     pass.setPipeline(this.drawPipeline)
     pass.setBindGroup(0, sceneGroup)
-    pass.setBindGroup(1, this.drawGroup)
+    pass.setBindGroup(1, this.drawGroups[view]!)
     pass.draw(3)
   }
 

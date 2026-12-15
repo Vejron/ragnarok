@@ -19,6 +19,7 @@ pub mod muzzles;
 pub mod paint;
 pub mod prizes;
 pub mod ragdolls;
+pub mod sights;
 pub mod sounds;
 pub mod spin;
 pub mod tracers;

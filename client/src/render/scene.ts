@@ -82,7 +82,9 @@ const SHADOW_NEAR = { span: 100, depth: 200 }
 const SHADOW_FAR = { span: 1024 }
 
 /** Radians a scoped view swings per metre of camera shake: the zoomed view magnifies it, so a little goes a long way. */
-const SCOPE_SHAKE = 0.25
+export const SCOPE_SHAKE = 0.25
+/** How near the camera draws, metres. */
+export const CAMERA_NEAR = 0.25
 /** Vertical field of view, degrees: normal, aiming a gun, and looking down a scope. */
 export const DEFAULT_FOV = 65
 /** An FPV camera's wide lens. */
@@ -135,7 +137,7 @@ const ZOOM_RATE = 14
  */
 export class Scene {
   readonly scene = new EngineScene()
-  readonly camera = new PerspectiveCamera(DEFAULT_FOV, 1, 0.25, 2000)
+  readonly camera = new PerspectiveCamera(DEFAULT_FOV, 1, CAMERA_NEAR, 2000)
   readonly canvas = document.createElement('canvas')
   renderer: Renderer | null = null
   /** A tank gunner's reticle, drawn over the finished frame. */

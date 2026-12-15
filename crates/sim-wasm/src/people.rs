@@ -465,6 +465,7 @@ impl People {
                 chute: on(seen::CHUTE),
                 skip: on(seen::SKIP),
                 ragdolled,
+                near,
             };
             figure.update(table, &what, dt)
         } else {
@@ -569,12 +570,12 @@ impl People {
     }
 
     /// Soldier `key`'s clips as it last mixed them into `out`, four numbers each: the clip, how far into
-    /// it, seconds, how much it counts, and 1 for an overlay. How many there are (only as many as fit
-    /// are written).
+    /// it, seconds, how much it counts, and its layer: 0 mixed in, 1 an overlay, 2 added on. How many
+    /// there are (only as many as fit are written).
     pub fn drawn(&self, key: u32, out: &mut [f64]) -> usize {
         let Some(figure) = self.figures.get(key as usize).and_then(Option::as_ref) else { return 0 };
         for (clip, out) in figure.clips.iter().zip(out.chunks_exact_mut(4)) {
-            out.copy_from_slice(&[clip.clip as f64, clip.time, clip.weight, if clip.layer == Layer::Over { 1.0 } else { 0.0 }]);
+            out.copy_from_slice(&[clip.clip as f64, clip.time, clip.weight, match clip.layer { Layer::Base => 0.0, Layer::Over => 1.0, Layer::Add => 2.0 }]);
         }
         figure.clips.len()
     }

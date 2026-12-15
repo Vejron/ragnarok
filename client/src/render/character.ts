@@ -1,4 +1,4 @@
-import { Geometry, Group, Mesh, SkinnedMesh, loadTextures, mat4, parseGlb, type AnimationClip, type DetailLevel, type Material, type Node, type Texture, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
+import { Geometry, Group, Mesh, SkinnedMesh, loadTextures, mat4, parseGlb, type AnimationClip, type DetailLevel, type Material, type Node, type Texture, type XYZ, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { FAR_CAPACITY, FarCrowd, type FarFigure } from './far'
 import { DOLL_LYING, DOLL_MADE, DOLL_MOVING, HANDLINGS, LOCAL, NEWS_ARMS_ONLY, NEWS_BONES, NEWS_DOLL_AT, NEWS_DOLL_PELVIS, NEWS_DOLL_TURN, NEWS_HELD, NEWS_CROUCH, NEWS_DT, NEWS_HANDLING, NEWS_HANDLINGS, NEWS_HERRING, NEWS_LOWERED, NEWS_OFFSET, NEWS_OPS, NEWS_ORIENTATION, NEWS_PACK_Y, NEWS_PARCEL_Z, NEWS_PHASE, NEWS_POLES, NEWS_RAISED, NEWS_READY, NEWS_RELOAD, NEWS_SHOWN, NEWS_SKI_RISE, NEWS_STEP, NEWS_STEPS, OP, OP_PLACE, OP_SCALE, People } from './people'
 import { Tell, type People as WasmPeople } from '@/sim/wasm/sim'
@@ -70,9 +70,9 @@ export function weaponOf(item: number): { mesh: string; idle: string } | null {
  * gun's left (the Carl Gustaf's sight is on its left side). First person looks from here while aiming.
  */
 const SIGHTS: Record<string, { back: number; up: number; left: number }> = {
-  // Over the top of the red dot, a hand's breadth behind it: the sight is a solid tube.
+  // Over the top of the scope, a hand's breadth behind it: from here the view goes in behind its lens (`ScopeLens`).
   weapon_ak5: { back: 0.78, up: 0.125, left: 0 },
-  weapon_sniper: { back: 1.02, up: 0.09, left: 0 },
+  weapon_sniper: { back: 1.02, up: 0.115, left: 0 },
   // Down the rib to the bead, high enough that the stock, dipping a little to the shoulder, stays under the eye.
   weapon_shotgun: { back: 0.85, up: 0.07, left: 0 },
   weapon_at_rifle: { back: 1.25, up: 0.09, left: 0 },
@@ -1486,6 +1486,46 @@ export class Character implements FarFigure {
     const left = SCRATCH.axis.crossVectors(up, forward)
     out.addScaledVector(forward, -sights.back).addScaledVector(up, sights.up).addScaledVector(left, sights.left)
     return { at: out, share }
+  }
+
+  /**
+   * The muzzle's bone of the gun in hand, posed for this frame: it lies as the gun does, its x the gun's
+   * left, its y back along the barrel and its z up (`build_character.py`), so a scope's lens hangs on it
+   * (`ScopeLens`). Null while hidden or when nothing is held that shoots.
+   */
+  muzzleBone(): Node | null {
+    const bone = this.muzzleBones.get(this.item)
+    if (!this.shown || !bone) return null
+    this.materialize()
+    this.object.updateWorldMatrix(true, true)
+    return bone
+  }
+
+  /**
+   * Turns the whole figure about `pivot` (world) so the gun in hand points `share` of the way from where
+   * the pose has it to along `look`, a unit vector: for the one looking through its scope, whose view
+   * is fixed to the look while the body follows it a little behind. The gun then lies still under the
+   * eye however the view turns. The pose puts the figure back the next frame.
+   */
+  layGunAlong(look: XYZ, pivot: XYZ, share: number) {
+    const bone = this.muzzleBone()
+    if (!bone) return
+    // The muzzle's bone has the barrel along its -y.
+    const m = bone.matrixWorld
+    const barrel = SCRATCH.axis.set(-m[4]!, -m[5]!, -m[6]!).normalize()
+    const towards = SCRATCH.forward.copy(barrel).lerp(look, share).normalize()
+    const turn = SCRATCH.q.setFromUnitVectors(barrel, towards)
+    const o = this.object
+    o.quaternion.premultiply(turn)
+    o.position.sub(pivot).applyQuaternion(turn).add(pivot)
+    o.updateWorldMatrix(true, true)
+  }
+
+  /** Leaves all of it out of a scope's picture (`Mesh.inScope`): for the one looking through the scope. */
+  leaveOutOfScope() {
+    this.object.traverse((node) => {
+      if (node instanceof Mesh) node.inScope = false
+    })
   }
 
   /** Where the gun in hand ends, in the world; null while hidden or when nothing is held that shoots. */

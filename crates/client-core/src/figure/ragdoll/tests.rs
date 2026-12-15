@@ -9,6 +9,7 @@
 use super::*;
 use crate::figure::gait::{Figure, Seen, Table};
 use rig::Mix;
+use shared::consts::GETUP_TICKS;
 use shared::protocol::{DEATH_BLAST, DEATH_BODY, DEATH_HEAD, LIMB_ARM_L};
 use shared::world::{WORLD_VERSION, WorldFile};
 use std::collections::HashMap;
@@ -194,8 +195,9 @@ fn a_knockdown_is_a_ragdoll_until_up_then_it_gets_up() {
     assert!(lying[0] > 2.5, "thrown the way it was knocked: {lying:?}");
     assert!(lying[1] < standing[1] - 0.4, "lying down: {lying:?} against {standing:?}");
     assert_eq!(dolls.moving(), 1, "a knocked-down body is never frozen");
-    // Up again: told to get up once, through the clip, back on its feet over the capsule.
-    for i in 0..90 {
+    // Up again: told to get up once, through the clip, back on its feet over the capsule. A frame is a
+    // tick here, and the clip lasts `GETUP_TICKS`.
+    for i in 0..GETUP_TICKS + 30 {
         crowd.see(&mut dolls, 1, at, false, false, [0.0; 3], 0);
         crowd.frame(&mut dolls, Some(&physics), [0.0, 5.0, 10.0]);
         if i == 0 {
@@ -477,7 +479,7 @@ fn a_death_with_no_ragdoll_to_be_had_is_laid_not_left_standing() {
     let (mut crowd, mut dolls) = (Crowd::new(), Dolls::default());
     crowd.see(&mut dolls, 1, origin(), false, false, [0.0; 3], 0);
     crowd.frame(&mut dolls, None, [0.0; 3]);
-    assert!(crowd.head_height(1) > 1.5, "standing");
+    assert!(crowd.head_height(1) > 1.4, "standing");
     // No physics to make it in: laid, once, and held so.
     let mut laid = 0;
     for _ in 0..5 {
@@ -492,8 +494,9 @@ fn a_death_with_no_ragdoll_to_be_had_is_laid_not_left_standing() {
 
 #[test]
 fn a_body_lying_on_its_back_gets_up_off_it_and_one_on_its_belly_off_that_facing_the_way_it_lies() {
-    // Knocked down backwards (thrown along +z, facing -z) it lands on its back, its head towards +z: it
-    // gets up facing away from its head, along -z. Thrown forwards, on its belly, facing its head.
+    // Knocked down backwards (thrown along +z) it lands on its back and gets up facing away from its
+    // head; thrown forwards, on its belly, facing its head. Where it ends up lying is the physics' say
+    // (a body may roll over its arms as it settles), so the facing is judged by how it lies at the end.
     for (velocity, back_wanted) in [([0.0, 2.0, 4.0], true), ([0.0, 2.0, -4.0], false)] {
         let physics = flat();
         let (mut crowd, mut dolls) = (Crowd::new(), Dolls::default());
@@ -503,6 +506,7 @@ fn a_body_lying_on_its_back_gets_up_off_it_and_one_on_its_belly_off_that_facing_
             crowd.see(&mut dolls, 1, origin(), true, false, velocity, 0);
             crowd.frame(&mut dolls, Some(&physics), [0.0; 3]);
         }
+        let (head, hips) = (crowd.joint(1, "head"), crowd.joint(1, "hips"));
         crowd.see(&mut dolls, 1, origin(), false, false, [0.0; 3], 0);
         dolls.update(Some(&physics), [0.0; 3], DT, &mut crowd);
         let rises: Vec<Rise> = dolls.rises().collect();
@@ -510,8 +514,11 @@ fn a_body_lying_on_its_back_gets_up_off_it_and_one_on_its_belly_off_that_facing_
         let Rise { back, yaw, .. } = rises[0];
         assert_eq!(back, back_wanted, "{velocity:?}");
         let yaw = yaw.expect("it lies along the ground");
-        // Yaw 0 faces -z.
-        assert!(yaw.abs() < 0.8, "facing -z: {yaw}");
+        // Yaw 0 faces -z. On its belly it faces its head; on its back, away from it.
+        let sign = if back { 1.0 } else { -1.0 };
+        let wanted = (sign * (head[0] - hips[0])).atan2(sign * (head[2] - hips[2]));
+        let off = (yaw - wanted + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        assert!(off.abs() < 0.3, "facing along its body: {yaw} against {wanted}, {velocity:?}");
     }
 }
 

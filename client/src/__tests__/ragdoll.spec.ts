@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Vector3 } from '@ragnarok/engine'
 import { Character, Crowd, parseCharacter } from '@/render/character'
-import { STANDING_Y } from '@/sim/consts'
+import { GETUP_TICKS, STANDING_Y } from '@/sim/consts'
 import { DEATH_BODY } from '@/net/codec'
 import { flatMotor } from './worlds'
 import { posed } from './helpers'
@@ -49,7 +49,8 @@ describe('A ragdolled soldier', () => {
     expect(lying.x).toBeGreaterThan(2.5)
     expect(lying.y).toBeLessThan(standing.y - 0.4)
     // Up again: through the get-up clip and back on its feet over the capsule.
-    for (let i = 0; i < 90; i++) frame(false)
+    // A frame is a tick, and getting up takes `GETUP_TICKS`.
+    for (let i = 0; i < GETUP_TICKS + 30; i++) frame(false)
     expect(person.ragdolled).toBe(false)
     const up = hips()
     expect(up.y).toBeCloseTo(standing.y, 1)

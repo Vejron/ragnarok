@@ -3,7 +3,7 @@ export const HOTBAR_ICONS: Record<number, string> = {
   // Revolver
   1: '<path d="M3 8h13l2 2v2h-6l-1 5H8l1-5H3z" fill="currentColor"/><circle cx="12" cy="9" r="1.4" fill="#fff" opacity=".6"/>',
   // AK5
-  2: '<path d="M1 11h10l2-2h6l1 2h3v2h-5l-1 2h-3l-1-2H11l-2 5H6l1-5H1z" fill="currentColor"/>',
+  2: '<path d="M1 11h10l2-2h6l1 2h3v2h-5l-1 2h-3l-1-2H11l-2 5H6l1-5H1z" fill="currentColor"/><rect x="11" y="6" width="7" height="2.2" rx="1" fill="#4a90d9"/>',
   // Grenade
   3: '<rect x="9" y="2" width="6" height="3" rx="1" fill="currentColor"/><path d="M15 3l4-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><ellipse cx="12" cy="14" rx="6.5" ry="7.5" fill="#5b7a3a"/><path d="M7 11h10M7 15h10M12 7v14" stroke="#2f4320" stroke-width="1"/>',
   // Bandage

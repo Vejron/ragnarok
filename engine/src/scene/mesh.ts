@@ -22,6 +22,11 @@ export class Mesh extends Node {
    * the ink outlines it. Held meshes sort by `renderOrder`, then far to near, and are not shadowed.
    */
   held = false
+  /**
+   * Whether a scope's picture shows it (`Renderer.scopeView`): false for what the one looking through
+   * the scope holds and wears, which the scope's own view would otherwise be inside.
+   */
+  inScope = true
   /** Multiplies the material colour and opacity for this mesh alone: per-object tint without a new material. */
   readonly tint = new Float32Array([1, 1, 1, 1])
   /**
@@ -48,6 +53,7 @@ export class Mesh extends Node {
     copy.frustumCulled = this.frustumCulled
     copy.overlay = this.overlay
     copy.held = this.held
+    copy.inScope = this.inScope
     copy.tint.set(this.tint)
     return copy
   }

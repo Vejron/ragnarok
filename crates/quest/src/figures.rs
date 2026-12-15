@@ -351,6 +351,7 @@ impl Figures {
             chute: seen.chute,
             skip: false,
             ragdolled: dolls.holds(id),
+            near,
         };
         figure.news.steps.clear();
         figure.news.handlings.clear();
@@ -889,14 +890,13 @@ mod tests {
     }
 
     #[test]
-    fn going_fast_to_the_side_turns_the_legs_into_the_way_they_go() {
+    fn going_fast_to_the_side_runs_sideways_facing_the_look() {
         let mut figures = figures();
         settled(&mut figures, &Seen { velocity: [RUN_SPEED, 0.0], ..STOOD }, 2.0);
-        // Not the sidestep the Quest's own gait played: a run, the legs turned to it.
         let playing = playing(&figures, 1);
-        assert!(playing[0].0.starts_with("run_") && playing[0].1 > 0.5, "{playing:?}");
+        assert!(playing[0].0 == "run_right" && playing[0].1 > 0.9, "{playing:?}");
         let facing = figures.gaits[&1].figure.news.facing;
-        assert!(facing.abs() > 0.5, "the legs face {facing} radians from the look");
+        assert!(facing.abs() < 0.05, "the legs face {facing} radians from the look");
     }
 
     #[test]

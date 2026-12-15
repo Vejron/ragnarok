@@ -27,7 +27,7 @@
 //! `News::ski_rise` and the poles' clips' weights).
 
 use looks::figure::{
-    FOOTFALLS, GAIT, HARD, LIE_BACK, PACES, SIT_HEAD, SIT_HEAD_BACK, STAND_HEAD, STEP_AIR, STEP_FEET, SWIM, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED, weapon_of,
+    pace_of, FOOTFALLS, GAIT, HARD, LIE_BACK, SIT_HEAD, SIT_HEAD_BACK, STAND_HEAD, STEP_AIR, STEP_FEET, SWIM, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED, weapon_of,
 };
 use rig::{Layer, Rig};
 use shared::consts::{
@@ -37,7 +37,7 @@ use shared::consts::{
 use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemKind};
 use shared::protocol::{LIMB_ALL, LIMB_ARM_L, LIMB_ARM_R, LIMB_ARMS, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD};
 use std::collections::HashMap;
-use std::f64::consts::{LN_2, PI};
+use std::f64::consts::{FRAC_PI_4, LN_2, PI};
 
 /// A number of the shared tables as the browser has it: the shortest decimal that is the single (as
 /// the generated JSON and TypeScript write it), read as a double, rather than the single widened.
@@ -124,8 +124,10 @@ pub fn stance_of(item: u8) -> Stance {
     }
 }
 
-/// The ways a body steps, in the order the browser's `DIRECTIONS` had them.
-const WAYS: [&str; 4] = ["fwd", "back", "left", "right"];
+/// The ways a body steps on its feet, turning right from straight ahead an eighth of a turn at a time.
+pub const WAYS: [&str; 8] = ["fwd", "fwd_right", "right", "back_right", "back", "back_left", "left", "fwd_left"];
+/// The ways a body crawls, in the order the browser's `DIRECTIONS` had them.
+const CRAWL_WAYS: [&str; 4] = ["fwd", "back", "left", "right"];
 
 /// How long someone dead whom no ragdoll lays down (first seen dead, or with no ragdoll to be had) is
 /// taken to have been lying down, seconds: long enough for the crawl's pose to have all of them, which
@@ -267,14 +269,9 @@ const AIM_NECK: f64 = 0.3;
 const AIM_LAG: f64 = 0.05;
 /// Of the waist's twist after the look, the share the spine takes; the chest takes the rest.
 const TWIST_SPINE: f64 = 0.4;
-/// Going fast to the side the legs turn to where they go, up to a quarter turn, from `LEG_TURN_FROM`
-/// m/s to all of it at `LEG_TURN_FULL`; going this far back from the look, radians, they turn to
-/// backpedal along it instead, all the way by `BACKPEDAL_FULL`.
-const LEG_TURN_MAX: f64 = PI / 2.0;
-const LEG_TURN_FROM: f64 = 2.6;
-const LEG_TURN_FULL: f64 = 3.4;
-const BACKPEDAL_FROM: f64 = 1.75;
-const BACKPEDAL_FULL: f64 = 2.2;
+/// The furthest the legs turn off the look to step in a way's clip, radians: a quarter turn, where a
+/// gait has only some of the ways.
+const WARP_MAX: f64 = PI / 2.0;
 /// How far a skier's body takes the gun off the way the skis go, radians.
 const SKI_TWIST: f64 = 1.2;
 /// Idle glances: how far the head turns and nods, radians, and how long one holds and the gaps between, seconds.
@@ -296,11 +293,18 @@ const TURN_LEAN: f64 = 0.025;
 const SPEED_LEAN: f64 = 0.02;
 const LEAN_MAX: f64 = 0.22;
 const LEAN_RATE: f64 = 6.0;
-/// A landing on the move sinks into a crouch this much per m/s of fall, at most `LAND_MAX`.
-const LAND_DIP: f64 = 0.07;
-const LAND_MAX: f64 = 0.85;
-/// Standing, a landing plays `jump_land` from `LAND_FROM` m/s of fall, in full from `LAND_FULL`, fading
-/// out over the last `LAND_FADE` of the clip.
+/// A jump coming down from `REACH_FROM` m/s reaches for the ground in `jump_fall`, which has all of the
+/// jump by `REACH_SHARE` and is played through by how fast the fall is, to its end at `REACH_FULL`.
+/// Stepping (`moving`, 0 to 1) has started once it is past `1 - MOVING_HOLD` and stopped once it is
+/// back under `MOVING_HOLD`.
+const MOVING_HOLD: f64 = 0.3;
+/// The quicker blend after a switch lasts this many of its time constants, closing all but 5% of the gap.
+const SWITCH_FOR: f64 = 3.0;
+const REACH_FROM: f64 = -0.5;
+const REACH_SHARE: f64 = -2.0;
+const REACH_FULL: f64 = -6.0;
+/// A landing plays `jump_land` from `LAND_FROM` m/s of fall, in full from `LAND_FULL`, fading out over
+/// the last `LAND_FADE` of the clip: standing, as it is; on the move, added to the stride.
 const LAND_FROM: f64 = 3.0;
 const LAND_FULL: f64 = 7.0;
 const LAND_FADE: f64 = 0.45;
@@ -390,18 +394,28 @@ pub mod swing {
     }
 }
 
-/// How far the legs turn to the right of the look, radians, going `forward` and `right` of it, m/s
-/// (as the browser's `legTurn` had them).
-pub fn leg_turn(forward: f64, right: f64) -> f64 {
-    let speed = forward.hypot(right);
-    if speed < 1e-3 {
-        return 0.0;
+/// The way of the eight (`WAYS`) to step in, going `forward` and `right` of the look, m/s, of the ways
+/// that `have` a clip, keeping to `last` until going is `GAIT.way_hold` past halfway to another; and how
+/// far the legs turn right of the look so that the way's clip goes exactly where the body goes,
+/// radians, at most `WARP_MAX`.
+pub fn way_and_warp(have: [bool; 8], forward: f64, right: f64, last: Option<usize>) -> (usize, f64) {
+    let going = right.atan2(forward);
+    let off = |way: usize| wrap(going - way as f64 * FRAC_PI_4);
+    let Some(mut way) = (0..8).filter(|&way| have[way]).min_by(|&a, &b| off(a).abs().total_cmp(&off(b).abs())) else {
+        return (0, 0.0);
+    };
+    if let Some(last) = last
+        && have[last]
+        && off(last).abs() < off(way).abs() + js(GAIT.way_hold)
+    {
+        way = last;
     }
-    let way = right.atan2(forward);
-    let clamp = |angle: f64| angle.clamp(-LEG_TURN_MAX, LEG_TURN_MAX);
-    let ahead = clamp(way);
-    let back = clamp(wrap(way - PI));
-    (ahead + (back - ahead) * smoothstep(BACKPEDAL_FROM, BACKPEDAL_FULL, way.abs())) * smoothstep(LEG_TURN_FROM, LEG_TURN_FULL, speed)
+    (way, off(way).clamp(-WARP_MAX, WARP_MAX))
+}
+
+/// The clip of `ways` (by `WAYS`) for way `way`, or of the way nearest it that has one.
+fn nearest(ways: &[Option<usize>; 8], way: usize) -> Option<usize> {
+    (0..5).find_map(|apart| ways[(way + apart) % 8].or(ways[(way + 8 - apart) % 8]))
 }
 
 /// A small seeded source of numbers in 0 to 1, as the browser's `seeded` in `character.ts` was, bit for bit.
@@ -514,8 +528,10 @@ enum Timing {
     Idle,
     /// Its own clock, round and round: falling, hanging, in the air on skis, treading water, a zombie standing.
     Clock,
-    /// As far through as the idle is, whatever its own length: the jump.
-    IdleShare,
+    /// The seconds since springing off, held short of its end.
+    Takeoff,
+    /// How far into the fall the legs reach for the ground.
+    Reach,
     /// The landing's seconds, held short of its end.
     Land,
     /// Getting up's seconds, once through.
@@ -536,9 +552,10 @@ enum Timing {
 fn timing_of(base: &str) -> Timing {
     match base {
         "idle" | "crouch_idle" | "crawl_idle" | "slide" | "ski_glide" | "ski_tuck" | "ski_plow" | "armed_glide" | "armed_tuck" | "armed_plow" => Timing::Idle,
-        "ski_air" | "armed_air" | "freefall" | "chute" | "swim_tread" | "dive_idle" | "zombie_idle" => Timing::Clock,
+        "ski_air" | "armed_air" | "freefall" | "chute" | "swim_tread" | "dive_idle" | "zombie_idle" | "jump_air" => Timing::Clock,
+        "jump_start" => Timing::Takeoff,
+        "jump_fall" => Timing::Reach,
         "jump_land" => Timing::Land,
-        "jump_air" => Timing::IdleShare,
         "getup_back" | "getup_front" => Timing::Getup,
         "golf_swing" | "disc_throw" => Timing::Golf,
         "swim_fwd" | "dive_fwd" => Timing::Stroke,
@@ -590,14 +607,16 @@ struct ClipInfo {
 #[derive(Clone, Copy, Debug, Default)]
 struct Stanced {
     idle: Option<usize>,
-    walk: [Option<usize>; 4],
-    run: [Option<usize>; 4],
-    crouch: [Option<usize>; 4],
+    walk: [Option<usize>; 8],
+    run: [Option<usize>; 8],
+    crouch: [Option<usize>; 8],
     crawl: [Option<usize>; 4],
     crouch_idle: Option<usize>,
     crawl_idle: Option<usize>,
     slide: Option<usize>,
+    jump_start: Option<usize>,
     jump_air: Option<usize>,
+    jump_fall: Option<usize>,
     jump_land: Option<usize>,
     sit: Option<usize>,
     car_out: Option<usize>,
@@ -670,6 +689,8 @@ struct Numbers {
     lie: f64,
     slide: f64,
     fall: f64,
+    switch: f64,
+    takeoff_vy: f64,
     freefall_vy: f64,
     freefall_after: f64,
     twist_limit: f64,
@@ -721,6 +742,8 @@ impl Numbers {
             lie: js(GAIT.lie),
             slide: js(GAIT.slide),
             fall: js(GAIT.fall),
+            switch: js(GAIT.switch),
+            takeoff_vy: js(GAIT.takeoff_vy),
             freefall_vy: js(GAIT.freefall_vy),
             freefall_after: js(GAIT.freefall_after),
             twist_limit: js(GAIT.twist_limit),
@@ -802,16 +825,19 @@ impl Table {
             let p = stance.prefix();
             let of = |base: &str| clip(&format!("{p}{base}"));
             let ways = |gait: &str| WAYS.map(|way| of(&format!("{gait}_{way}")));
+            let crawl_ways = CRAWL_WAYS.map(|way| of(&format!("crawl_{way}")));
             Stanced {
                 idle: of("idle"),
                 walk: ways("walk"),
                 run: ways("run"),
                 crouch: ways("crouch"),
-                crawl: ways("crawl"),
+                crawl: crawl_ways,
                 crouch_idle: of("crouch_idle"),
                 crawl_idle: of("crawl_idle"),
                 slide: of("slide"),
+                jump_start: of("jump_start"),
                 jump_air: of("jump_air"),
+                jump_fall: of("jump_fall"),
                 jump_land: of("jump_land"),
                 sit: of("sit"),
                 car_out: of("car_out"),
@@ -851,10 +877,13 @@ impl Table {
             getup_back: clip("getup_back"),
             getup_front: clip("getup_front"),
         };
-        let strides = stances
+        let strides = rig
+            .clips
             .iter()
-            .flat_map(|stance| PACES.iter().map(move |(base, pace)| (stance.prefix(), *base, *pace)))
-            .filter_map(|(prefix, base, pace)| {
+            .enumerate()
+            .filter_map(|(clip, c)| {
+                let base = base_of(&c.name);
+                let prefix = &c.name[..c.name.len() - base.len()];
                 let feet = if base.starts_with("walk_") {
                     Feet::Walk
                 } else if base.starts_with("run_") {
@@ -866,7 +895,7 @@ impl Table {
                 } else {
                     Feet::None
                 };
-                clip(&format!("{prefix}{base}")).map(|clip| Stride { clip, pace: js(pace), feet })
+                pace_of(&c.name, prefix).map(|pace| Stride { clip, pace: js(pace), feet })
             })
             .collect();
         let grip_names = ["grip", "grip_pistol", "grip_hold", "grip_shoulder"];
@@ -1004,6 +1033,11 @@ pub struct News {
     pub ski_rise: f64,
     pub crouch: f64,
     pub phase: f64,
+    /// How fast it goes over the ground along x and z, m/s, as seen: what carries a planted foot back
+    /// under the body.
+    pub velocity: [f64; 2],
+    /// The clips switched at once this frame, for the layer's inertia to ease (`Seen::near`).
+    pub ease: bool,
     /// Seconds the last pose moved it on by: the frame's and those skipped before it (`Seen::skip`).
     pub dt: f64,
 }
@@ -1032,6 +1066,10 @@ pub struct Seen {
     pub skip: bool,
     /// A ragdoll has its bones, or it lies dead as one left it: nothing here poses it.
     pub ragdolled: bool,
+    /// Near the camera, where the layer's inertia (`ik`) eases a change of clips: a change of the way
+    /// it steps, springing off, coming down and a change of what is held switch clips at once, and the
+    /// news asks the inertia to ease them (`News::ease`). Further off they fade into each other.
+    pub near: bool,
 }
 
 /// A door being got in or out by (`DoorStep`): how far through it, 0 to 1, which way it opens (-1
@@ -1140,6 +1178,23 @@ pub struct Figure {
     was_grounded: bool,
     land_time: f64,
     land_hard: f64,
+    /// The landing added to the stride on the move: its clip, seconds into it and weight.
+    land_on: Option<(usize, f64, f64)>,
+    /// Seconds since springing off, or -1 when not jumping.
+    jump_time: f64,
+    /// How far into the fall the legs reach for the ground, 0 to 1.
+    reach: f64,
+    /// The way of `WAYS` it last stepped in.
+    way: Option<usize>,
+    /// Something switched since the last pose that the clips switch at once for, near the camera.
+    switched: bool,
+    /// Seconds since something switched, for the quicker blend of `GAIT.switch` far from the camera.
+    since_switch: f64,
+    /// Whether it was stepping (with some give, so it does not flick about the line), crouching and
+    /// lying down when last posed, to see it start or stop.
+    was_moving: bool,
+    was_crouching: bool,
+    was_prone: bool,
     body_yaw: Option<f64>,
     turning: bool,
     still_for: f64,
@@ -1266,6 +1321,15 @@ impl Figure {
             was_grounded: true,
             land_time: -1.0,
             land_hard: 0.0,
+            land_on: None,
+            jump_time: -1.0,
+            reach: 0.0,
+            way: None,
+            since_switch: f64::INFINITY,
+            was_moving: false,
+            was_crouching: false,
+            was_prone: false,
+            switched: false,
             body_yaw: None,
             turning: false,
             still_for: 0.0,
@@ -1344,7 +1408,9 @@ impl Figure {
             return;
         }
         self.item = item;
-        self.stance = stance_of(item);
+        let stance = stance_of(item);
+        self.switched |= stance != self.stance;
+        self.stance = stance;
         self.show_gear(table);
     }
 
@@ -1690,7 +1756,10 @@ impl Figure {
         self.news.dt = dt;
         self.clips.clear();
         self.ops.clear();
+        self.land_on = None;
+        self.news.ease = false;
         let Seen { yaw, vx, vz, vy, crouching, sliding, prone, chute, .. } = s;
+        self.news.velocity = [vx, vz];
         let mut grounded = s.grounded;
 
         self.clock += dt;
@@ -1710,8 +1779,7 @@ impl Figure {
         self.fall = chase(self.fall, b(falling), k.fall, dt);
         self.hang = chase(self.hang, b(((chute && !grounded) || self.hands_up) && !self.down), k.fall, dt);
         if grounded && !self.was_grounded && !self.down {
-            let on_the_move = smoothstep(k.still, k.full_step, vx.hypot(vz));
-            self.crouch = self.crouch.max((-self.fall_speed * LAND_DIP).min(LAND_MAX) * on_the_move);
+            self.switched = true;
             if -self.fall_speed > LAND_FROM && !swimming {
                 self.land_time = 0.0;
                 self.land_hard = 0.5 + 0.5 * smoothstep(LAND_FROM, LAND_FULL, -self.fall_speed);
@@ -1733,15 +1801,39 @@ impl Figure {
         };
         if grounded {
             self.fall_speed = 0.0;
+            self.jump_time = -1.0;
+        } else if self.was_grounded && vy > k.takeoff_vy && !self.down && !swimming {
+            self.jump_time = 0.0;
+            self.switched = true;
+        } else if self.jump_time >= 0.0 {
+            self.jump_time += dt;
         }
         self.was_grounded = grounded;
 
         // Where the legs face.
         let speed_now = vx.hypot(vz);
         let free = speed_now > k.still || !grounded || prone || self.lie > k.lying || self.down || sliding || crouching || self.golf > 0.01;
-        let on_feet = grounded && !prone && !crouching && !sliding && !swimming && !self.on_skis && !self.down && self.golf <= 0.01;
+        let on_feet = grounded && !prone && !sliding && !swimming && !self.on_skis && !self.down && self.golf <= 0.01;
         let (y_sin, y_cos) = (yaw.sin(), yaw.cos());
-        let legs = if on_feet { wrap(yaw - leg_turn(-(vx * y_sin + vz * y_cos), vx * y_cos - vz * y_sin)) } else { yaw };
+        let st = *table.stance(self.stance);
+        // The way to step in is the nearest the gait leading has a clip for, and the legs turn by what is
+        // left, so that clip goes exactly where the body does.
+        let leading = if crouching {
+            &st.crouch
+        } else if smoothstep(k.walk_from, k.run_from, speed_now) > 0.5 {
+            &st.run
+        } else {
+            &st.walk
+        };
+        let warp = if on_feet && speed_now > k.still {
+            let (way, warp) = way_and_warp(leading.map(|clip| clip.is_some()), -(vx * y_sin + vz * y_cos), vx * y_cos - vz * y_sin, self.way);
+            self.switched |= self.way.is_some_and(|last| last != way);
+            self.way = Some(way);
+            warp * smoothstep(k.still, k.full_step, speed_now)
+        } else {
+            0.0
+        };
+        let legs = if on_feet { wrap(yaw - warp) } else { yaw };
         let mut body = self.body_yaw.unwrap_or(legs);
         let gap = wrap(legs - body);
         if self.rising.is_some() || self.grave_time >= 0.0 {
@@ -1764,9 +1856,18 @@ impl Figure {
         let forward = if stepping > 0.0 { 0.0 } else { -(vx * sin + vz * cos) };
         let right = if stepping > 0.0 { if turn_rate > 0.0 { -stepping } else { stepping } } else { vx * cos - vz * sin };
         let speed = forward.hypot(right);
+        let moving = if self.on_skis { 0.0 } else { smoothstep(k.still, k.full_step, speed) };
 
-        self.air = chase(self.air, b(!grounded && !self.down), k.air, dt);
-        self.crouch = chase(self.crouch, b(crouching), k.crouch, dt);
+        // Starting or stopping, crouching or standing, and lying down or getting up switch the clips.
+        // Lying down is a movement of its own (`GAIT.lie`), so only the clips' weights switch for it.
+        let now_moving = if self.was_moving { moving > MOVING_HOLD } else { moving > 1.0 - MOVING_HOLD };
+        if !self.down {
+            self.switched |= now_moving != self.was_moving || crouching != self.was_crouching || prone != self.was_prone;
+        }
+        (self.was_moving, self.was_crouching, self.was_prone) = (now_moving, crouching, prone);
+        let snap = self.switched && s.near;
+        self.air = if snap { b(!grounded && !self.down) } else { chase(self.air, b(!grounded && !self.down), k.air, dt) };
+        self.crouch = if snap { b(crouching) } else { chase(self.crouch, b(crouching), k.crouch, dt) };
         self.lie = chase(self.lie, b(prone), k.lie, dt);
         if self.pack_made {
             self.news.pack = self.carrying && !self.down && self.lie < 0.5 && self.fall < 0.5;
@@ -1790,21 +1891,24 @@ impl Figure {
         let crawl = ground * self.lie;
         let sliding_ = ground * walking * self.crouch * self.slide * (1.0 - self.lie);
 
-        let moving = if self.on_skis { 0.0 } else { smoothstep(k.still, k.full_step, speed) };
         let running = smoothstep(k.walk_from, k.run_from, speed);
         for &clip in &self.playing {
             self.targets[clip] = 0.0;
         }
+        // On the feet one way's clip steps at a time; turning on the spot it sidesteps.
+        let way = if stepping > 0.0 {
+            if turn_rate > 0.0 { 6 } else { 2 }
+        } else {
+            self.way.unwrap_or(0)
+        };
+        self.set(nearest(&st.walk, way), standing * moving * (1.0 - running));
+        self.set(nearest(&st.run, way), standing * moving * running);
+        self.set(nearest(&st.crouch, way), low * moving);
         let along = [forward.max(0.0), (-forward).max(0.0), (-right).max(0.0), right.max(0.0)];
         let total = along[0] + along[1] + along[3] + along[2];
         let total = if total == 0.0 { 1.0 } else { total };
-        let st = *table.stance(self.stance);
         for (way, along) in along.iter().enumerate() {
-            let share = along / total;
-            self.set(st.walk[way], standing * moving * (1.0 - running) * share);
-            self.set(st.run[way], standing * moving * running * share);
-            self.set(st.crouch[way], low * moving * share);
-            self.set(st.crawl[way], crawl * moving * share);
+            self.set(st.crawl[way], crawl * moving * along / total);
         }
         self.swing_on(dt);
         let golfing = self.golfer() && !crouching && !prone;
@@ -1828,11 +1932,22 @@ impl Figure {
         self.golf = chase(self.golf, standing * addressing, k.blend, dt);
         self.set(st.idle, standing * (1.0 - moving) * (1.0 - addressing) * (1.0 - landing));
         self.set(st.jump_land, standing * (1.0 - moving) * (1.0 - addressing) * landing);
+        let landing_on = ground * walking * (1.0 - self.lie) * moving * landing;
+        self.land_on = st.jump_land.filter(|_| landing_on > ENABLED).map(|clip| (clip, self.land_time.max(0.0).min(table.duration(clip) - 1e-4), landing_on));
         self.set(st.crouch_idle, low * (1.0 - moving));
         self.set(st.crawl_idle, crawl * (1.0 - moving));
         self.set(st.slide, sliding_);
         let aloft = self.air * dry;
-        self.set(st.jump_air, aloft * walking * (1.0 - self.fall) * (1.0 - self.hang));
+        let jumping = aloft * walking * (1.0 - self.fall) * (1.0 - self.hang);
+        let springing = match st.jump_start {
+            Some(clip) if self.jump_time >= 0.0 => 1.0 - smoothstep(0.5 * table.duration(clip), table.duration(clip), self.jump_time),
+            _ => 0.0,
+        };
+        let reaching = smoothstep(REACH_FROM, REACH_SHARE, vy);
+        self.reach = smoothstep(REACH_FROM, REACH_FULL, vy);
+        self.set(st.jump_start, jumping * springing);
+        self.set(st.jump_air, jumping * (1.0 - springing) * (1.0 - reaching));
+        self.set(st.jump_fall, jumping * (1.0 - springing) * reaching);
         let skiing = self.ski + self.ski_gun;
         if skiing > 0.0 {
             self.ski_targets(table, ground * skiing * (1.0 - self.lie), aloft * skiing * (1.0 - self.fall) * (1.0 - self.hang), speed_now);
@@ -1859,10 +1974,15 @@ impl Figure {
             }
         }
 
-        // Weights chase their targets, and add up to one.
+        // Weights chase their targets, and add up to one; switched near the camera, they are there at once,
+        // and far from it they chase quicker for a while.
+        self.news.ease = snap;
+        self.since_switch = if self.switched { 0.0 } else { self.since_switch + dt };
+        self.switched = false;
+        let rate = if self.since_switch < SWITCH_FOR / k.switch { k.switch } else { k.blend };
         let mut sum = 0.0;
         for &clip in &self.playing {
-            let next = chase(self.weights[clip], self.targets[clip], k.blend, dt);
+            let next = if snap { self.targets[clip] } else { chase(self.weights[clip], self.targets[clip], rate, dt) };
             self.weights[clip] = next;
             sum += next;
         }
@@ -1908,8 +2028,9 @@ impl Figure {
             self.times[clip] = match table.clips[clip].timing {
                 Timing::Idle => self.idle_time % d,
                 Timing::Clock => self.clock % d,
+                Timing::Takeoff => self.jump_time.max(0.0).min(d - 1e-4),
+                Timing::Reach => self.reach * (d - 1e-4),
                 Timing::Land => self.land_time.max(0.0).min(d - 1e-4),
-                Timing::IdleShare => (self.idle_time / table.bare.idle.map_or(1.0, |idle| table.duration(idle))) * d,
                 Timing::Getup => (self.rising.map_or(k.getup_time, |rising| rising.time) / k.getup_time).min(1.0) * d,
                 Timing::Golf => self.golf_phase * d,
                 Timing::Stroke => self.swim_phase * d,
@@ -1921,7 +2042,8 @@ impl Figure {
         }
         // The item up at the eye, and a reload, over whatever the legs do.
         let settled = if self.rising.is_some() || self.grave_time >= 0.0 || self.undead || self.hands_up { 0.0 } else { 1.0 };
-        self.overlay(table, dry * (1.0 - self.lie) * (1.0 - self.fall.max(self.hang)) * (1.0 - self.golf) * (1.0 - self.ski) * settled, dt);
+        let able = dry * (1.0 - self.lie) * (1.0 - self.fall.max(self.hang)) * (1.0 - self.golf) * (1.0 - self.ski) * settled;
+        self.overlay(table, able, dry * self.lie * settled, dt);
 
         // The clips are mixed here, and then laid over them:
         self.square_trunk(table);
@@ -1971,6 +2093,7 @@ impl Figure {
             dt += self.unposed;
             self.unposed = 0.0;
             self.news.dt = dt;
+            self.land_on = None;
             self.clips.clear();
             self.ops.clear();
             self.sit(table, seat, dt, door);
@@ -2057,7 +2180,7 @@ impl Figure {
                 self.times[clip] = self.idle_time;
             }
         }
-        self.overlay(table, 0.0, dt);
+        self.overlay(table, 0.0, 0.0, dt);
         let head = if self.headless { 0.001 } else { 1.0 };
         self.scale(table.body.head, [head; 3]);
         // From the neck down, so what was the head folds onto the top of the chest.
@@ -2083,6 +2206,9 @@ impl Figure {
                 self.clips.push(Drawn { clip, time: self.times[clip], weight: w, layer: Layer::Base });
             }
         }
+        if let Some((clip, time, weight)) = self.land_on {
+            self.clips.push(Drawn { clip, time, weight, layer: Layer::Add });
+        }
         for (overlay, &(weight, time)) in self.over.iter().enumerate() {
             if let Some(clip) = table.overlays[overlay]
                 && weight > ENABLED
@@ -2106,8 +2232,7 @@ impl Figure {
         n.grip = 0.0;
         if table.grips[self.stance as usize].is_some() && self.lost_limbs & LIMB_ARMS == 0 && self.visible {
             let weight: f64 = table.grip_clips[self.stance as usize].iter().map(|&clip| self.weights[clip]).sum();
-            let up = if aim_clip(self.stance).is_some() { (self.raised / FIRST_PERSON_READY).min(1.0) } else { 1.0 };
-            n.grip = weight.min(1.0) * up * (1.0 - self.reload_shown);
+            n.grip = weight.min(1.0) * (1.0 - self.reload_shown);
         }
     }
 
@@ -2208,11 +2333,13 @@ impl Figure {
     }
 
     /// Weighs the overlays: the stance's aim as far as the item is up at the eye, and the gun's reload
-    /// by its progress, faded in and out at its ends; `able` of the way, as the body allows.
-    fn overlay(&mut self, table: &Table, able: f64, dt: f64) {
+    /// by its progress, faded in and out at its ends; `able` of the way, as the body allows. Lying down
+    /// (`lying`), the crawl's own pose holds the gun ahead at the face: aim raises it there with no
+    /// overlay, so the view can go in behind its sights or scope.
+    fn overlay(&mut self, table: &Table, able: f64, lying: f64, dt: f64) {
         self.run_reload(table, dt);
         let aim = aim_clip(self.stance).filter(|&aim| table.overlays[aim].is_some());
-        let can_raise = items::fills_hands(self.item) && aim.is_some() && able > 0.5;
+        let can_raise = items::fills_hands(self.item) && aim.is_some() && (able > 0.5 || lying > 0.5);
         let up_wanted = self.aim_held && can_raise;
         let sights =
             weapon_of(self.item).is_some_and(|mesh| matches!(mesh, "weapon_ak5" | "weapon_sniper" | "weapon_shotgun" | "weapon_at_rifle" | "weapon_revolver"));

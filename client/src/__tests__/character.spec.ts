@@ -273,7 +273,7 @@ describe('Character', () => {
     c.dispose()
   })
 
-  it('turns its legs to run where it goes fast to the side, the gun still pointing where it looks', async () => {
+  it('steps the way nearest where it goes, the legs turned the rest of the way, the gun still pointing where it looks', async () => {
     const c = await crowd()
     const person = new Character(c, 1)
     person.held = ITEM_AK5
@@ -287,25 +287,20 @@ describe('Character', () => {
       c.root.updateWorldMatrix(true, true)
       return object.getObjectByName(name)!.getWorldPosition(new Vector3())
     }
-    // Aimed at the rifle's aimed pace to the right, a sidestep.
-    person.aiming = true
-    run(person, 0, 2.4, 0, 2)
+    // Straight to the right, looking ahead: the sideways run, the legs facing the look.
+    run(person, 0, 4, 0, 2)
     expect(Math.abs(legs())).toBeLessThan(0.05)
     expect(person.blend.get('walk_right')!).toBeGreaterThan(0.9)
-    // Walking to the right, looking ahead: the legs turn a quarter right, and step forward.
-    person.aiming = false
-    run(person, 0, 4, 0, 2)
-    expect(legs()).toBeCloseTo(-Math.PI / 2, 1)
-    expect(person.blend.get('walk_fwd')!).toBeGreaterThan(0.9)
     const gun = bone('muzzle_ak5').sub(bone('hand_R'))
     expect(Math.abs(Math.atan2(-gun.x, -gun.z))).toBeLessThan(0.25)
-    // Going back and to the right, they turn left instead, to backpedal straight along it.
+    // Back and to the right, the diagonal back.
     run(person, 0, 4 * Math.SQRT1_2, 4 * Math.SQRT1_2, 2)
-    expect(legs()).toBeCloseTo(Math.PI / 4, 1)
-    expect(person.blend.get('walk_back')!).toBeGreaterThan(0.9)
-    // Straight back, they backpedal facing the look.
-    run(person, 0, 0, 4, 2)
     expect(Math.abs(legs())).toBeLessThan(0.05)
+    expect(person.blend.get('walk_back_right')!).toBeGreaterThan(0.9)
+    // A little right of ahead, the run ahead, the legs turned right by as much.
+    run(person, 0, 4 * Math.sin(0.35), -4 * Math.cos(0.35), 2)
+    expect(person.blend.get('walk_fwd')!).toBeGreaterThan(0.9)
+    expect(legs()).toBeCloseTo(-0.35, 1)
     c.dispose()
   })
 
@@ -946,27 +941,18 @@ describe('Character’s runtime layer', () => {
     c.dispose()
   })
 
-  it('carries a rifle not aimed in the right hand alone, the left arm swinging as it walks', async () => {
+  it('carries a rifle in both hands as it walks, aimed or not', async () => {
     const c = await crowd()
     c.groundAt = () => 0
     const person = new Character(c, 1)
     person.held = ITEM_AK5
-    // Walking on, the left hand off the gun and swinging back and forth against the hips.
-    let nearest = Infinity
-    let back = Infinity
-    let ahead = -Infinity
+    let furthest = 0
     for (let t = 0; t < 2; t += 1 / 60) {
       person.update([0, 0.85, -3 * t], 0, 0, -3, true, 1 / 60)
       if (t < 1) continue
-      nearest = Math.min(nearest, where(c, 'hand_L').distanceTo(where(c, 'grip')))
-      // The game's yaw 0 faces -Z: how far ahead of the hips the hand is.
-      const along = where(c, 'hips').z - where(c, 'hand_L').z
-      back = Math.min(back, along)
-      ahead = Math.max(ahead, along)
+      furthest = Math.max(furthest, where(c, 'hand_L').distanceTo(where(c, 'grip')))
     }
-    expect(nearest).toBeGreaterThan(0.1)
-    expect(ahead - back).toBeGreaterThan(0.08)
-    // Brought up to aim, the left hand is on the gun again.
+    expect(furthest).toBeLessThan(0.005)
     person.aiming = true
     stand(person, [0, 0.85, -6], 0.5)
     expect(where(c, 'hand_L').distanceTo(where(c, 'grip'))).toBeLessThan(0.005)

@@ -1,6 +1,7 @@
 import { Group, Material, Mesh, boxGeometry, sphereGeometry, type Geometry } from '@ragnarok/engine'
 import { buildDisc } from './disc'
 import { litMaterial } from './lit'
+import { ModelFile } from './models'
 import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_LOITER, ITEM_GRENADE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER } from '@/sim/items'
 
 const GUN_METAL = 0x3b3f47
@@ -39,31 +40,32 @@ const box = (group: Group, size: [number, number, number], at: [number, number, 
 }
 
 /**
- * A low-poly model of `item`, about as long as it is in the player's hands, lying along -Z with
+ * The guns drawn from the models the soldiers hold (`gun_<name>.glb`, built by
+ * `tools/vehicles/build_pickups.py` from the pack `tools/character/guns.py` fits): each lies along -Z,
+ * the top of its grip at the origin, at its size in the hands.
+ */
+export const GUN_MODELS = new Map<number, ModelFile>([
+  [ITEM_REVOLVER, new ModelFile('gun_revolver')],
+  [ITEM_AK5, new ModelFile('gun_ak5')],
+  [ITEM_SNIPER, new ModelFile('gun_sniper')],
+  [ITEM_SHOTGUN, new ModelFile('gun_shotgun')],
+])
+
+/** Fetches the guns' models: before the first of them is drawn. */
+export const loadGunModels = () => Promise.all([...GUN_MODELS.values()].map((model) => model.load()))
+
+/**
+ * A model of `item`, about as long as it is in the player's hands, lying along -Z with
  * its grip at the origin: the same pose whether it sits on the ground or sits in a hand.
  */
 export function buildItem(item: number): Group {
   const group = new Group()
+  const gun = GUN_MODELS.get(item)
+  if (gun) {
+    group.add(gun.clone())
+    return group
+  }
   switch (item) {
-    case ITEM_REVOLVER:
-      box(group, [0.04, 0.05, 0.2], [0, 0.04, -0.1], GUN_METAL)
-      box(group, [0.05, 0.065, 0.07], [0, 0.035, -0.02], GUN_METAL)
-      box(group, [0.04, 0.11, 0.05], [0, -0.03, 0.04], WOOD).rotation.x = -0.25
-      break
-    case ITEM_AK5:
-      box(group, [0.05, 0.07, 0.62], [0, 0.04, -0.2], GUN_METAL)
-      box(group, [0.045, 0.045, 0.3], [0, 0.04, -0.66], GUN_METAL)
-      box(group, [0.05, 0.14, 0.05], [0, -0.07, -0.18], GUN_TRIM).rotation.x = 0.2
-      box(group, [0.05, 0.11, 0.05], [0, -0.05, 0.05], WOOD).rotation.x = -0.3
-      box(group, [0.045, 0.1, 0.22], [0, 0.0, 0.3], WOOD)
-      break
-    case ITEM_SNIPER:
-      box(group, [0.045, 0.065, 0.7], [0, 0.04, -0.22], GUN_METAL)
-      box(group, [0.03, 0.03, 0.4], [0, 0.04, -0.8], GUN_METAL)
-      box(group, [0.05, 0.05, 0.3], [0, 0.12, -0.22], GUN_TRIM)
-      box(group, [0.05, 0.11, 0.05], [0, -0.05, 0.05], WOOD).rotation.x = -0.3
-      box(group, [0.05, 0.1, 0.24], [0, 0.0, 0.32], WOOD)
-      break
     case ITEM_AT_RIFLE:
       // A long heavy barrel with a muzzle brake, a bipod folded under it and a plain wooden stock.
       box(group, [0.05, 0.07, 0.55], [0, 0.04, -0.2], GUN_METAL)
@@ -72,13 +74,6 @@ export function buildItem(item: number): Group {
       box(group, [0.08, 0.02, 0.3], [0, -0.01, -0.7], GUN_TRIM)
       box(group, [0.05, 0.11, 0.05], [0, -0.05, 0.05], WOOD).rotation.x = -0.3
       box(group, [0.05, 0.1, 0.26], [0, 0.0, 0.33], WOOD)
-      break
-    case ITEM_SHOTGUN:
-      // A fat double barrel and a long wooden fore-end under it.
-      box(group, [0.06, 0.06, 0.62], [0, 0.04, -0.28], GUN_METAL)
-      box(group, [0.07, 0.05, 0.3], [0, -0.02, -0.34], WOOD)
-      box(group, [0.05, 0.11, 0.05], [0, -0.05, 0.05], WOOD).rotation.x = -0.3
-      box(group, [0.045, 0.1, 0.26], [0, 0.0, 0.3], WOOD)
       break
     case ITEM_GRENADE: {
       sphere ??= sphereGeometry(0.06, 10, 8)

@@ -303,6 +303,34 @@ fn an_overlay_is_laid_over_the_mix_on_the_bones_it_drives_only_by_its_weight() {
 }
 
 #[test]
+fn an_added_clip_turns_and_moves_the_mix_on_by_what_it_has_done_since_its_start() {
+    let keys = |a: f32, b: f32| Some(Keys { times: vec![0.0, 1.0], values: vec![about_z(a), about_z(b)], step: false });
+    let mut rig = chain(0, &mut random(1));
+    let legs = Clip { name: "legs".into(), duration: 1.0, tracks: vec![Track { rotation: keys(0.4, 0.4), ..Track::default() }, Track::default(), Track::default(), Track::default()] };
+    let sink = Clip {
+        name: "sink".into(),
+        duration: 1.0,
+        tracks: vec![
+            Track { rotation: keys(1.0, 1.3), translation: Some(Keys { times: vec![0.0, 1.0], values: vec![[0.0, 2.0, 0.0], [0.0, 1.8, 0.0]], step: false }), ..Track::default() },
+            Track::default(),
+            Track::default(),
+            Track::default(),
+        ],
+    };
+    rig = Rig::new(rig.joints, IDENTITY, vec![legs, sink]);
+    let mut mix = Mix::default();
+    for (time, weight, turned, lowered) in [(0.0, 1.0, 0.4, 0.0), (1.0, 1.0, 0.7, 0.2), (1.0, 0.5, 0.55, 0.1), (0.5, 3.0, 0.55, 0.1)] {
+        mix.clear();
+        mix.add_on(1, time, weight);
+        mix.add(0, 0.5, 1.0);
+        let pose = mix.pose(&rig);
+        assert!((angle_of(pose[0].rotation) - turned).abs() < 1e-4, "{time} {weight}: {}", angle_of(pose[0].rotation));
+        assert!((rig.joints[0].rest.translation[1] - pose[0].translation[1] - lowered).abs() < 1e-5, "{time} {weight}");
+        assert_eq!(pose[1], rig.joints[1].rest);
+    }
+}
+
+#[test]
 fn the_soldiers_rig_is_read_from_its_file_with_a_skeleton_from_the_hips_out_and_every_clip_the_game_plays() {
     let path = format!("{}/../../client/public/models/player.glb", env!("CARGO_MANIFEST_DIR"));
     let rig = Rig::from_glb(&std::fs::read(&path).expect("the soldier")).unwrap();

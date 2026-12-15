@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { GeometryArena, packVertices } from '../src/gpu/arena'
+import { GeometryArena, packVertices, VERTEX_STRIDE } from '../src/gpu/arena'
 import { Geometry } from '../src/scene/geometry'
 
 vi.stubGlobal('GPUBufferUsage', { VERTEX: 1, INDEX: 2, COPY_DST: 4, COPY_SRC: 8, MAP_WRITE: 16 })
@@ -255,5 +255,19 @@ describe('packed vertices', () => {
     const bytes = uploaded(packed)
     expect(Array.from(bytes.slice(64, 128)).every((b) => b === 0)).toBe(true)
     expect(Array.from(bytes.slice(0, 64)).some((b) => b !== 0)).toBe(true)
+  })
+})
+
+describe('packed skin weights', () => {
+  it('add up to exactly one, so a skinned vertex far from the origin is lit where it is drawn', () => {
+    // Rounded one by one, 0.3 + 0.3 + 0.2 + 0.2 comes to 77 + 77 + 51 + 51 = 256.
+    const weights = new Float32Array([0.3, 0.3, 0.2, 0.2, 0.5, 0.5, 0, 0, 0.334, 0.333, 0.333, 0, 0, 0, 0, 0])
+    const packed = new Uint8Array(packVertices({ positions: new Float32Array(12), joints: new Uint8Array(16), weights }))
+    for (let i = 0; i < 4; i++) {
+      const bytes = packed.subarray(i * VERTEX_STRIDE + 60, i * VERTEX_STRIDE + 64)
+      expect(bytes.reduce((a, b) => a + b, 0)).toBe(255)
+    }
+    // A vertex with no weight at all follows its first bone.
+    expect(Array.from(packed.subarray(3 * VERTEX_STRIDE + 60, 3 * VERTEX_STRIDE + 64))).toEqual([255, 0, 0, 0])
   })
 })

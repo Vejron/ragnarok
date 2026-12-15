@@ -165,5 +165,6 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 
 - Holding things by hand: the steering wheel gripped (`quest/wheel.rs`), the cockpit's stick and levers worked by the hands (`quest/cockpit.rs`).
 - A grenade thrown by the hand's own swing (`quest/throw.rs`), and a soldier held and torn in the ape's own hands without waiting for the server (`quest/grip.rs`).
-- The scopes looked through (`quest/scope.rs`, [QUEST.md](QUEST.md)).
+- A scope found by putting an eye behind it (`quest/scope.rs`, [QUEST.md](QUEST.md#scopes)); the browser moves the view in behind the lens while aim is held ([PEOPLE.md](PEOPLE.md#scopes)). The sights are one table (`looks::sights`); the lens and its crosshair are drawn twice (`render/scopelens.ts`, `hud_fs`).
+- A scope looked through from a vehicle's seat: the browser narrows the whole view under a mask there.
 - The wrist (`quest/wrist.rs`), for the browser's HUD and minimap.

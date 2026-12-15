@@ -145,12 +145,19 @@ fn figure_json() -> String {
         format!("\"salts\": {{\"body\": {SALT_BODY}, \"top\": {SALT_TOP}, \"tone\": {SALT_TONE}}}"),
         format!("\"pickChecks\": [{}]", list(PICK_CASES, |(id, salt, n)| format!("[{id}, {salt}, {n}, {}]", pick(id, salt, n)))),
         format!("\"weapons\": [{}]", list(WEAPONS, |(item, node)| format!("[{item}, \"{node}\"]"))),
+        format!(
+            "\"sights\": [{}]",
+            list(crate::sights::SIGHTS, |(item, s)| format!(
+                "{{\"item\": {item}, \"back\": {}, \"up\": {}, \"left\": {}, \"radius\": {}, \"zoom\": {}, \"dot\": {}, \"marks\": [{}]}}",
+                s.back, s.up, s.left, s.radius, s.zoom, s.dot, list(s.marks, |far| s.sunk(*far).to_string())
+            ))
+        ),
         format!("\"paces\": {{{}}}", list(PACES, |(clip, pace)| format!("\"{clip}\": {pace}"))),
         format!("\"hard\": {{\"walk\": {}, \"run\": {}, \"crouch\": {}, \"crawl\": {}, \"zombie\": {}}}", HARD.walk, HARD.run, HARD.crouch, HARD.crawl, HARD.zombie),
         format!("\"footfalls\": [{}, {}], \"stepFeet\": {STEP_FEET}, \"stepAir\": {STEP_AIR}", FOOTFALLS[0], FOOTFALLS[1]),
         format!(
-            "\"gait\": {{\"still\": {}, \"fullStep\": {}, \"walk\": {}, \"run\": {}, \"blend\": {}, \"air\": {}, \"crouch\": {}, \"lie\": {}, \"slide\": {}, \"fall\": {}, \"freefallVy\": {}, \"freefallAfter\": {}, \"twistLimit\": {}, \"twistSettled\": {}, \"turnRate\": {}, \"stepPerTurn\": {}, \"lying\": {}}}",
-            g.still, g.full_step, g.walk, g.run, g.blend, g.air, g.crouch, g.lie, g.slide, g.fall, g.freefall_vy, g.freefall_after, g.twist_limit, g.twist_settled, g.turn_rate, g.step_per_turn, g.lying
+            "\"gait\": {{\"still\": {}, \"fullStep\": {}, \"walk\": {}, \"run\": {}, \"blend\": {}, \"air\": {}, \"crouch\": {}, \"lie\": {}, \"slide\": {}, \"fall\": {}, \"switch\": {}, \"wayHold\": {}, \"takeoffVy\": {}, \"freefallVy\": {}, \"freefallAfter\": {}, \"twistLimit\": {}, \"twistSettled\": {}, \"turnRate\": {}, \"stepPerTurn\": {}, \"lying\": {}}}",
+            g.still, g.full_step, g.walk, g.run, g.blend, g.air, g.crouch, g.lie, g.slide, g.fall, g.switch, g.way_hold, g.takeoff_vy, g.freefall_vy, g.freefall_after, g.twist_limit, g.twist_settled, g.turn_rate, g.step_per_turn, g.lying
         ),
         format!("\"swim\": {{\"still\": {}, \"full\": {}, \"stroke\": {}, \"pace\": {}}}", SWIM.still, SWIM.full, SWIM.stroke, SWIM.pace),
         format!("\"lieBack\": {LIE_BACK}, \"sitHead\": {SIT_HEAD}, \"sitHeadBack\": {SIT_HEAD_BACK}, \"standHead\": {STAND_HEAD}"),

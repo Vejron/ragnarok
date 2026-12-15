@@ -1,5 +1,5 @@
 import { Color } from '../math/vec'
-import { BOUNDS_BYTES, Effect, type EffectContext } from './effect'
+import { BOUNDS_BYTES, Effect, type EffectContext, ViewGroups } from './effect'
 import { PARTICLE_COMPUTE_WGSL, particleRenderWgsl } from './particles.wgsl'
 
 type Vec3Like = readonly [number, number, number] | { x: number; y: number; z: number }
@@ -314,14 +314,14 @@ export class ParticleSystem extends Effect {
   draw(ctx: EffectContext, pass: GPURenderPassEncoder): number {
     const gpu = this.gpu
     if (!gpu || this.empty) return 0
-    gpu.ensureRender(ctx, this.stableOrder)
+    const groups = gpu.ensureRender(ctx, this.stableOrder)
     let draws = 0
     for (let blend = 0; blend < 2; blend++) {
       // Drawn in slot order, a class costs a vertex shader run for every slot, whether it holds any or not.
       if (!(this.classes & (1 << blend))) continue
       pass.setPipeline(gpu.renderPipelines[blend]!)
       pass.setBindGroup(0, ctx.sceneGroup)
-      pass.setBindGroup(1, gpu.renderGroups[blend]!)
+      pass.setBindGroup(1, groups[blend]!)
       if (this.stableOrder) pass.draw(6, this.capacity)
       else pass.drawIndirect(gpu.argsBuffer, blend * 16)
       draws++
@@ -426,10 +426,19 @@ class ParticleGpu {
     this.groundVersion = ground.version
   }
 
-  ensureRender(ctx: EffectContext, stable: boolean) {
+  /** The pipelines for `ctx`'s target, and the groups that bind its view's depth: the screen's, or a scope's. */
+  ensureRender(ctx: EffectContext, stable: boolean): GPUBindGroup[] {
     const key = `${ctx.targetsVersion}|${ctx.sampleCount}|${ctx.depthSamples}|${ctx.half}|${stable}`
-    if (key === this.renderKey) return
-    this.renderKey = key
+    if (key !== this.renderKey) {
+      this.renderKey = key
+      this.makeRender(ctx, stable)
+    }
+    return this.views.of(ctx, this.renderGroups, () => this.renderGroupsFor(ctx))
+  }
+
+  private readonly views = new ViewGroups<GPUBindGroup[]>()
+
+  private makeRender(ctx: EffectContext, stable: boolean) {
     const device = this.device
     const multisampled = ctx.depthSamples > 1
     const modeKey = `${multisampled}|${ctx.half}|${ctx.sampleCount}|${stable}`
@@ -475,7 +484,11 @@ class ParticleGpu {
       this.renderMode = modeKey
       this.renderLayout = layout
     }
-    this.renderGroups = [0, 1].map((blend) => device.createBindGroup({
+    this.renderGroups = this.renderGroupsFor(ctx)
+  }
+
+  private renderGroupsFor(ctx: EffectContext): GPUBindGroup[] {
+    return [0, 1].map((blend) => this.device.createBindGroup({
       label: 'particles render',
       layout: this.renderLayout!,
       entries: [

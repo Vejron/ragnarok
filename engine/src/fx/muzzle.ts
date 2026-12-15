@@ -1,5 +1,5 @@
 import { Color } from '../math/vec'
-import { Effect, type EffectContext } from './effect'
+import { Effect, type EffectContext, ViewGroups } from './effect'
 import { flipbookShrinkWgsl } from './flipbook.wgsl'
 import { MUZZLE_BAKE_WGSL, MUZZLE_BOOK_SIZE, MUZZLE_CARD_FLOATS, MUZZLE_LAYERS, muzzleDrawWgsl } from './muzzle.wgsl'
 
@@ -132,7 +132,7 @@ export class MuzzleFlashes extends Effect {
     const gpu = this.gpu
     if (!gpu || !(this.cards + this.glows)) return 0
     pass.setBindGroup(0, ctx.sceneGroup)
-    pass.setBindGroup(1, gpu.group)
+    pass.setBindGroup(1, this.views.of(ctx, gpu.group, () => this.bound(ctx, gpu.layout, gpu.buffer, gpu.book)))
     let calls = 0
     if (this.cards) {
       pass.setPipeline(gpu.cards)
@@ -202,13 +202,12 @@ export class MuzzleFlashes extends Effect {
     pass.end()
   }
 
-  private ensure(ctx: EffectContext) {
-    // A new device (the old one was lost) needs everything made again, the book included.
-    if (this.gpu && this.gpu.device !== ctx.device) this.gpu = null
+  private readonly views = new ViewGroups<GPUBindGroup>()
+
+  /** The cards and the book, with the depth of the view `ctx` draws. */
+  private bound(ctx: EffectContext, layout: GPUBindGroupLayout, buffer: GPUBuffer, book: GPUTexture): GPUBindGroup {
     const device = ctx.device
-    const multisampled = ctx.depthSamples > 1
-    const key = `${ctx.sampleCount}|${multisampled}`
-    const bound = (layout: GPUBindGroupLayout, buffer: GPUBuffer, book: GPUTexture) => device.createBindGroup({
+    return device.createBindGroup({
       layout,
       entries: [
         { binding: 0, resource: { buffer } },
@@ -217,6 +216,15 @@ export class MuzzleFlashes extends Effect {
         { binding: 3, resource: ctx.depthView },
       ],
     })
+  }
+
+  private ensure(ctx: EffectContext) {
+    // A new device (the old one was lost) needs everything made again, the book included.
+    if (this.gpu && this.gpu.device !== ctx.device) this.gpu = null
+    const device = ctx.device
+    const multisampled = ctx.depthSamples > 1
+    const key = `${ctx.sampleCount}|${multisampled}`
+    const bound = (layout: GPUBindGroupLayout, buffer: GPUBuffer, book: GPUTexture) => this.bound(ctx, layout, buffer, book)
     if (this.gpu && this.gpu.key === key) {
       if (this.gpu.targets !== ctx.targetsVersion) {
         this.gpu.group = bound(this.gpu.layout, this.gpu.buffer, this.gpu.book)

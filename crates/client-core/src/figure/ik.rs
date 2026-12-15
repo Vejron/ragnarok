@@ -650,6 +650,8 @@ struct Inertia {
     last_at: [f32; MOVED * 3],
     offset_at: [f32; MOVED * 3],
     has: bool,
+    /// Told to ease the next pose out of the last, however little it jumps (`trigger`).
+    forced: bool,
     /// Seconds since the last jump.
     age: f64,
 }
@@ -664,6 +666,7 @@ impl Default for Inertia {
             last_at: [0.0; MOVED * 3],
             offset_at: [0.0; MOVED * 3],
             has: false,
+            forced: false,
             age: f64::INFINITY,
         }
     }
@@ -673,6 +676,11 @@ impl Inertia {
     /// Whether it is easing out of a jump now.
     fn easing(&self) -> bool {
         self.age < 4.0 / EASE_RATE
+    }
+
+    /// The clips switched at once: the next pose is eased out of the last drawn, however little it jumps.
+    fn trigger(&mut self) {
+        self.forced = true;
     }
 
     /// Forgets the last pose: the next one is not a jump from it (a ragdoll had the bones, or it was not drawn).
@@ -702,7 +710,7 @@ impl Inertia {
                 let s = &self.sampled_at[i * 3..i * 3 + 3];
                 most = jmax(most, hypot(&[p[0] - f(s[0]), p[1] - f(s[1]), p[2] - f(s[2])]));
             }
-            if worst > jmax(SNAP_ANGLE, SNAP_SPEED * dt) || most > jmax(SNAP_MOVE, 2.0 * dt) {
+            if self.forced || worst > jmax(SNAP_ANGLE, SNAP_SPEED * dt) || most > jmax(SNAP_MOVE, 2.0 * dt) {
                 // A jump: keep what it jumped by, the drawn pose against the new one, to ease out.
                 for (i, &b) in bones.iter().enumerate() {
                     let q = back(posing.bones[b].q);
@@ -751,6 +759,7 @@ impl Inertia {
             kept(&mut self.last_at[i * 3..], &posing.bones[b].t);
         }
         self.has = true;
+        self.forced = false;
     }
 }
 
@@ -860,6 +869,12 @@ const TIP_MAX: f64 = 0.5;
 const SLOPE_STEP: f64 = 0.15;
 /// A planted foot held this far from where the clip has it lets go, metres.
 const LOCK_SLIP: f64 = 0.22;
+/// How fast the clip carries a foot over the ground, m/s (its speed under the body and the body's own),
+/// below which it may be planted and above which it is swinging however low it goes: a crouched stride
+/// swings the foot forward a few centimetres off the ground, which by its height alone would be held and
+/// let go again and again, in steps.
+const FOOT_STILL: f64 = 0.6;
+const FOOT_SWINGING: f64 = 1.2;
 /// How fast a foot takes hold and lets go of where it was planted, and the hips follow the ground,
 /// and the layer comes on and goes off, per second.
 const LOCK_RATE: f64 = 30.0;
@@ -876,6 +891,8 @@ struct Leg {
     hold: f64,
     /// How much higher the ground is under the foot than where the clip stands it, metres.
     rise: f64,
+    /// Where the clip had the foot last frame from the model's origin, metres, for how fast it goes.
+    was: Option<V3>,
 }
 
 /// Stands the feet on the ground under them. The clips stand the body on the
@@ -903,6 +920,7 @@ impl Feet {
         for leg in &mut self.legs {
             leg.locked = false;
             leg.hold = 0.0;
+            leg.was = None;
         }
     }
 
@@ -910,7 +928,7 @@ impl Feet {
     /// to `ground`. `wanted` is how much it should (0 off: in the air, lying, swimming, on skis), and
     /// `forward` the way the body faces in the world. How far it lowered the model, metres (what it
     /// added to its y).
-    fn fit(&mut self, posing: &mut Posing, ground: &mut dyn FnMut(f64, f64) -> f64, wanted: f64, forward: V3, dt: f64) -> f64 {
+    fn fit(&mut self, posing: &mut Posing, ground: &mut dyn FnMut(f64, f64) -> f64, wanted: f64, forward: V3, velocity: [f64; 2], dt: f64) -> f64 {
         let Some(bones) = self.bones else { return 0.0 };
         let [x, floor, z] = posing.model_t;
         // Off the terrain (a floor, a deck, a roof) nothing here knows where the ground is.
@@ -941,12 +959,13 @@ impl Feet {
         posing.raise(lowered);
         self.forward = forward;
         for (side, leg) in bones.into_iter().enumerate() {
-            self.fit_leg(side, leg, floor, posing, ground, dt);
+            self.fit_leg(side, leg, floor, posing, ground, velocity, dt);
         }
         lowered
     }
 
-    fn fit_leg(&mut self, side: usize, [thigh, shin, foot]: [usize; 3], floor: f64, posing: &mut Posing, ground: &mut dyn FnMut(f64, f64) -> f64, dt: f64) {
+    #[allow(clippy::too_many_arguments)]
+    fn fit_leg(&mut self, side: usize, [thigh, shin, foot]: [usize; 3], floor: f64, posing: &mut Posing, ground: &mut dyn FnMut(f64, f64) -> f64, velocity: [f64; 2], dt: f64) {
         let w = self.on;
         let raise = self.legs[side].rise - self.drop;
         let hip = posing.world_position(thigh);
@@ -958,8 +977,17 @@ impl Feet {
         let planted = 1.0 - smoothstep(PLANTED, LIFTED, lift);
         let mut target = add_scaled(ankle, UP, raise * w);
 
-        // A planted foot holds where it came down until it lifts, or until the body has gone on without it.
+        // A planted foot holds where it came down until it lifts or swings on, or until the body has gone
+        // on without it.
         let leg = &mut self.legs[side];
+        // Under the body, so a correction that moves the body at once is not taken for a swing.
+        let under = sub(target, posing.model_t);
+        let speed = match leg.was {
+            Some(was) if dt > 0.0 => hypot(&[(under[0] - was[0]) / dt + velocity[0], (under[2] - was[2]) / dt + velocity[1]]),
+            _ => 0.0,
+        };
+        leg.was = Some(under);
+        let planted = planted * (1.0 - smoothstep(FOOT_STILL, FOOT_SWINGING, speed));
         if planted > 0.7 && !leg.locked {
             leg.locked = true;
             leg.lock = target;
@@ -1132,6 +1160,9 @@ impl Ik {
         }
         layer.layered = told.near;
         if told.near {
+            if news.ease {
+                layer.inertia.trigger();
+            }
             layer.inertia.apply(posing, &self.inertia, &self.moved, dt);
         }
         let joints = self.parents.len();
@@ -1167,7 +1198,7 @@ impl Ik {
             match ground {
                 Some(ground) if told.lost & (LIMB_LEG_L | LIMB_LEG_R) == 0 => {
                     // The game's yaw 0 faces -z.
-                    lowered = layer.feet.fit(posing, ground, news.feet, [-facing.sin(), 0.0, -facing.cos()], dt);
+                    lowered = layer.feet.fit(posing, ground, news.feet, [-facing.sin(), 0.0, -facing.cos()], news.velocity, dt);
                 }
                 _ => layer.feet.reset(),
             }

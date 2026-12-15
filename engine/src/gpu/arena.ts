@@ -343,6 +343,30 @@ export class GeometryArena {
   }
 }
 
+/**
+ * Vertex `i`'s four weights as bytes at `out[at..]` that add up to exactly 255, as the Quest's
+ * `models::weights` has them. Rounded one by one they can miss by 2/255: the blended bone matrix's w
+ * is then not 1, so the vertex lands in place on the screen (the projection divides by it) but its
+ * world position, which lighting, fog and the rim go by, is scaled about the world's origin, metres
+ * off a few kilometres out, in patches round the vertices it happens to.
+ */
+function weightBytes(weights: ArrayLike<number>, i: number, out: Uint8Array, at: number) {
+  let total = 0
+  for (let j = 0; j < 4; j++) total += Math.max(0, weights[i * 4 + j]!)
+  if (total <= 0) {
+    out.set([255, 0, 0, 0], at)
+    return
+  }
+  let most = 0
+  let others = 0
+  for (let j = 0; j < 4; j++) {
+    out[at + j] = Math.round((Math.max(0, weights[i * 4 + j]!) / total) * 255)
+    if (out[at + j]! > out[at + most]!) most = j
+  }
+  for (let j = 0; j < 4; j++) if (j !== most) others += out[at + j]!
+  out[at + most] = 255 - others
+}
+
 function unorm16(v: number) {
   return Math.round(Math.min(1, Math.max(0, v)) * 65535)
 }
@@ -412,10 +436,8 @@ function interleave(arrays: VertexArrays, vertexCount: number, first: number, co
     }
     if (joints && weights) {
       const b = k * 64 + 56
-      for (let j = 0; j < 4; j++) {
-        u8[b + j] = joints[i * 4 + j]!
-        u8[b + 4 + j] = Math.round(Math.min(1, Math.max(0, weights[i * 4 + j]!)) * 255)
-      }
+      for (let j = 0; j < 4; j++) u8[b + j] = joints[i * 4 + j]!
+      weightBytes(weights, i, u8, b + 4)
     }
     const c = k * 32 + 16
     if (colors) {
