@@ -143,6 +143,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 - **On foot:** what the gait says is shown that the Quest does not draw (the magazine leaving the gun and a loose one in the left hand, skis and poles, a golf club and a disc, a pack and a parcel, a parachute's canopy); the looks' own colours.
 - **Vehicles:**
   - A car's paint is its file's, not the server's colour.
+  - Military vehicles are drawn clean: the browser's weathering (chipped and rusted edges, streaks, dirt in creases; `looks::weathering`, `weathered.wgsl.ts`) is not drawn.
   - The towed guns' barrels do not run back: the Quest draws their `gun` node as one shape, though their files name what runs back `recoil` (`build_guns.py`).
   - A towed gun does not fold for towing, the submarine's periscope does not rise and its lids do not open: the Quest draws each as its file stands.
   - A backpack or parcel lying about does not bob and spin.

@@ -381,8 +381,9 @@ fn looks_json() -> String {
             Some(Searchlight::Nose { at, ahead, dip }) => format!("{{\"nose\": {}, \"ahead\": {ahead}, \"dip\": {dip}}}", point(Some(at))),
             Some(Searchlight::Gun { past }) => format!("{{\"past\": {past}}}"),
         };
+        let weathering = look.weathering.map_or("null".into(), |w| format!("{{\"wear\": [{}, {}]}}", w.wear[0], w.wear[1]));
         format!(
-            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"driverHead\": {}, \"gunnerHead\": {}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}}}",
+            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"driverHead\": {}, \"gunnerHead\": {}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}, \"weathering\": {weathering}}}",
             look.kind,
             point(look.driver_head),
             point(look.gunner_head),

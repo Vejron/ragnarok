@@ -4,6 +4,12 @@ import type { Texture } from './texture'
 let nextId = 1
 
 export type Blend = 'opaque' | 'alpha' | 'additive'
+
+/** How a vehicle is worn (`MaterialParams.weathering`). */
+export interface Weathering {
+  wear: number
+  seed: number
+}
 export type Side = 'front' | 'back' | 'double'
 
 export interface MaterialParams {
@@ -88,6 +94,12 @@ export interface MaterialParams {
    * (tools/character/people.py, `ROLE` and `VEST`).
    */
   vests?: boolean
+  /**
+   * Worn by the field (weathered.wgsl): chipped and rusted edges, streaks, dirt in the creases and dust.
+   * `wear` is how much, 0 to 1; `seed`, 0 to 1, places the chips and streaks. Needs the geometry's custom attribute to say where its creases are (as the
+   * client's `creaseData` writes it); `null` for none.
+   */
+  weathering?: Weathering | null
   blend?: Blend
   side?: Side
   depthTest?: boolean
@@ -129,6 +141,7 @@ export class Material {
   gloss: number
   terrain: boolean
   vests: boolean
+  weathering: Weathering | null
   blend: Blend
   side: Side
   depthTest: boolean
@@ -166,6 +179,7 @@ export class Material {
     this.gloss = params.gloss ?? 0
     this.terrain = params.terrain ?? false
     this.vests = params.vests ?? false
+    this.weathering = params.weathering ? { ...params.weathering } : null
     this.blend = params.blend ?? 'opaque'
     this.side = params.side ?? 'front'
     this.depthTest = params.depthTest ?? true
@@ -207,6 +221,7 @@ export class Material {
       gloss: this.gloss,
       terrain: this.terrain,
       vests: this.vests,
+      weathering: this.weathering,
       blend: this.blend,
       side: this.side,
       depthTest: this.depthTest,

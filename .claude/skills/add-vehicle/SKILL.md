@@ -108,6 +108,7 @@ For a car, add a `SPECS` entry and a `build_<kind>()` to `tools/vehicles/build_c
 - **Doors.** A closed car built with `build_saloon` has its front doors split off as `door_FL` and `door_FR`, hinged on their front seams (VEHICLES.md#doors). The build prints a `doors <kind>: hinge_L (game) ...` line: copy its hinge, length and height into a `<KIND>_DOOR: DoorDef = DoorDef::front(...)` and set `doors: &[<KIND>_DOOR, <KIND>_DOOR.mirrored()]`. Every other kind sets `doors: NO_DOORS`. Raise the count in `every_door_hangs_on_its_cars_side…` in `crates/shared/src/vehicles.rs`; `car.spec.ts` checks the door nodes against the hinges.
 - **A turning gun** is a separate `Part("turret", location=pivot, parent=body_obj)` with a `Part("gun", parent=turret_obj)` child, both with their origins on the gun pivot.
 - **Size.** Keep it under about 2,500 triangles; `car.spec.ts` checks this.
+- **No two faces in one plane.** Two faces that lie in the same plane, facing the same way, flicker (z-fighting). Within one part `build()` cuts the earlier face away where the later one lies on it (`bury_covered` in `common.py`; after a `join`, call `common.bury_object`), and a door is cut where it lies on the body it closes into. Between parts that move against each other (a turret, a gun, a wheel) nothing can cut, so keep their faces a centimetre apart: a gun's cradle a little narrower than its slot, a wheel's face inside its guard.
 
 Build it and look at the previews:
 

@@ -85,7 +85,7 @@ describe('IonModel', () => {
 
   it('stays low-poly, its pilot’s cockpit and all', () => {
     const ion = new IonModel(1)
-    expect(triangleCount(ion.root)).toBeLessThan(2600)
+    expect(triangleCount(ion.root)).toBeLessThan(2700)
     ion.dispose()
   })
 

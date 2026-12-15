@@ -1,7 +1,7 @@
 import { RangeAllocator } from './allocator'
 import type { Material } from '../scene/material'
 
-/** Floats per material record: colour vec4, emissive vec4 (w the rim light), params vec4u (z the gloss, a float's bits). Matches `Material` in common.wgsl. */
+/** Floats per material record: colour vec4, emissive vec4 (w the rim light), params vec4u (y the wear, z the gloss and w the weathering's seed, each a float's bits). Matches `Material` in common.wgsl. */
 export const MATERIAL_FLOATS = 12
 const MAT_LIT = 1
 const MAT_VERTEX_COLORS = 2
@@ -20,6 +20,7 @@ const MAT_ROCK = 8192
 const MAT_GLOW = 16384
 const MAT_TERRAIN = 32768
 const MAT_VESTS = 65536
+const MAT_WEATHERED = 131072
 
 interface MaterialSlot {
   index: number
@@ -109,11 +110,12 @@ export class MaterialTable {
     this.data[f + 5] = m.emissive.g
     this.data[f + 6] = m.emissive.b
     this.data[f + 7] = m.rim
-    this.words[f + 8] = (m.lit ? MAT_LIT : 0) | (m.vertexColors ? MAT_VERTEX_COLORS : 0) | (m.fog ? MAT_FOG : 0) | (m.normalMap ? MAT_NORMAL_MAP : 0) | (m.normalMap && m.normalMapTone ? MAT_NORMAL_TONE : 0) | (m.craters ? MAT_CRATERS : 0) | (m.snow ? MAT_SNOW : 0) | (m.normalMap && m.marsh ? MAT_MARSH : 0) | (m.stones ? MAT_STONES : 0) | (m.worn ? MAT_WORN : 0) | (m.walls ? MAT_WALLS : 0) | (m.asphalt ? MAT_ASPHALT : 0) | (m.ground ? MAT_GROUND : 0) | (m.stones && m.rock ? MAT_ROCK : 0) | (m.glow ? MAT_GLOW : 0) | (m.terrain ? MAT_TERRAIN : 0) | (m.vests ? MAT_VESTS : 0)
-    this.words[f + 9] = 0
+    this.words[f + 8] = (m.lit ? MAT_LIT : 0) | (m.vertexColors ? MAT_VERTEX_COLORS : 0) | (m.fog ? MAT_FOG : 0) | (m.normalMap ? MAT_NORMAL_MAP : 0) | (m.normalMap && m.normalMapTone ? MAT_NORMAL_TONE : 0) | (m.craters ? MAT_CRATERS : 0) | (m.snow ? MAT_SNOW : 0) | (m.normalMap && m.marsh ? MAT_MARSH : 0) | (m.stones ? MAT_STONES : 0) | (m.worn ? MAT_WORN : 0) | (m.walls ? MAT_WALLS : 0) | (m.asphalt ? MAT_ASPHALT : 0) | (m.ground ? MAT_GROUND : 0) | (m.stones && m.rock ? MAT_ROCK : 0) | (m.glow ? MAT_GLOW : 0) | (m.terrain ? MAT_TERRAIN : 0) | (m.vests ? MAT_VESTS : 0) | (m.weathering ? MAT_WEATHERED : 0)
+    const w = m.weathering
+    this.data[f + 9] = w ? w.wear : 0
     // A float in a word of the params: the shader takes it back with `bitcast`.
     this.data[f + 10] = m.gloss
-    this.words[f + 11] = 0
+    this.data[f + 11] = w ? w.seed : 0
     this.dirtyMin = Math.min(this.dirtyMin, index)
     this.dirtyMax = Math.max(this.dirtyMax, index)
   }

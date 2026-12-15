@@ -101,23 +101,6 @@ class Part(common.Part):
         m = Matrix.Translation(centre) @ turn @ Matrix.Diagonal((*size, 1.0))
         self._tag(bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)["verts"], mat)
 
-    def cylinder(self, centre, radius, depth, mat, axis="Z", segments=10, radius2=None, squash=(1.0, 1.0)):
-        """A cylinder or frustum (`radius2` is the far end's, towards +axis). `squash` stretches the cross-section."""
-        turn = {"Z": Matrix.Identity(4), "X": Matrix.Rotation(math.pi / 2, 4, "Y"), "Y": Matrix.Rotation(-math.pi / 2, 4, "X")}[axis]
-        flat = Matrix.Diagonal((squash[0], squash[1], 1.0, 1.0))
-        m = Matrix.Translation(centre) @ turn @ flat
-        verts = bmesh.ops.create_cone(
-            self.bm,
-            cap_ends=True,
-            cap_tris=False,
-            segments=segments,
-            radius1=radius,
-            radius2=radius if radius2 is None else radius2,
-            depth=depth,
-            matrix=m,
-        )["verts"]
-        self._tag(verts, mat)
-
     def dome(self, centre, scale, mat, floor=0.0, u=12, v=7):
         """The part of an ellipsoid above the horizontal plane `floor` (relative to its centre)."""
         m = Matrix.Translation(centre) @ Matrix.Diagonal((*scale, 1.0))
@@ -132,14 +115,14 @@ class Part(common.Part):
 # boom, the two stepped cockpits, the engines side by side on its back, the stub wings with their pods,
 # the swept fin and the landing gear.
 # --------------------------------------------------------------------------------------------------
-def body(part, stations, mat, segments=14, power=2.4, x=0.0):
+def body(part, stations, mat, segments=14, power=2.4, x=0.0, smooth=True):
     """A loft through `(px, top py, bottom py, half width)` stations of the side view."""
     rings = []
     for px, top, bottom, half in stations:
         y, high = side(px, top)
         _, low = side(px, bottom)
         rings.append((y, x, (high + low) / 2, half, (high - low) / 2))
-    part.loft(rings, mat, segments=segments, power=power)
+    part.loft(rings, mat, segments=segments, power=power, smooth=smooth)
 
 
 hull = Part("hull")
@@ -188,12 +171,12 @@ for flank in (-1, 1):
     for x in (flank * 1.8, flank * 2.5):
         z = wing_z(x) - 0.4  # the pod's axis
         hull.box((x, WING_Y, z + 0.24), (0.1, 0.7, 0.3), METAL)  # pylon
-        hull.cylinder((x, WING_Y, z), 0.23, 1.7, METAL, axis="Y", segments=8)  # rocket pod
+        hull.cylinder((x, WING_Y, z), 0.23, 1.7, METAL, axis="Y", segments=8, smooth=True)  # rocket pod
         hull.cylinder((x, WING_Y + 0.87, z), 0.23, 0.05, DARK, axis="Y", segments=8)  # the tubes' mouths
         hull.cylinder((x, WING_Y - 0.95, z), 0.23, 0.2, STEEL, axis="Y", segments=8, radius2=0.12)
     mx, mz = flank * 3.18, wing_z(3.18) - 0.15
     hull.box((flank * 3.3, WING_Y, wing_z(3.3)), (0.07, 0.9, 0.2), PAINT)  # wing-tip rail
-    hull.cylinder((mx, WING_Y, mz - 0.05), 0.12, 1.5, PAINT, axis="Y", segments=8)
+    hull.cylinder((mx, WING_Y, mz - 0.05), 0.12, 1.5, PAINT, axis="Y", segments=8, smooth=True)
     hull.cylinder((mx, WING_Y + 0.8, mz - 0.05), 0.12, 0.12, DARK, axis="Y", segments=8, radius2=0.04)
 
 # Tail: the swept fin with the tail rotor on its left, the tailplane across the boom and an infra-red
@@ -238,6 +221,7 @@ for obj in (fuselage_obj, hull_obj):
     obj.select_set(True)
 bpy.context.view_layer.objects.active = hull_obj
 bpy.ops.object.join()
+common.bury_object(hull_obj)
 
 
 # The two stepped cockpits: the gunner's in the nose, the pilot's raised behind. Their glass stands on the
@@ -274,7 +258,7 @@ cockpit_objs = common.cockpit(Part, hull_obj, EYE, {"dark": DARK, "metal": METAL
 gear = Part("gear")
 for x, y, radius, width in ((-0.16, nose_y, 0.26, 0.14), (0.16, nose_y, 0.26, 0.14), (-1.5, main_y, 0.36, 0.26), (1.5, main_y, 0.36, 0.26)):
     z = GROUND + radius
-    gear.cylinder((x, y, z), radius, width, DARK, axis="X", segments=10)
+    gear.cylinder((x, y, z), radius, width, DARK, axis="X", segments=16, smooth=True)
     gear.cylinder((x, y, z), radius * 0.55, width + 0.04, STEEL, axis="X", segments=8)
 gear_obj = gear.build()
 gear_obj.parent = hull_obj
@@ -320,10 +304,10 @@ turret_obj = turret.build()
 
 gun = Part("gun", parent=turret_obj)
 gun.box((0.0, 0.25, 0.0), (0.34, 0.65, 0.3), METAL)  # breech and gearbox
-gun.cylinder((0.0, 0.8, 0.0), 0.14, 0.5, METAL, axis="Y", segments=8)  # barrel shroud
+gun.cylinder((0.0, 0.8, 0.0), 0.14, 0.5, METAL, axis="Y", segments=8, smooth=True)  # barrel shroud
 for dx, dz in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
     gun.cylinder((dx * 0.065, (1.0 + GUN_LENGTH) / 2, dz * 0.065), 0.034, GUN_LENGTH - 1.0, DARK, axis="Y", segments=6)
-gun.cylinder((0.0, GUN_LENGTH - 0.06, 0.0), 0.13, 0.08, METAL, axis="Y", segments=8)  # muzzle clamp
+gun.cylinder((0.0, GUN_LENGTH - 0.06, 0.0), 0.13, 0.08, METAL, axis="Y", segments=16, smooth=True)  # muzzle clamp
 gun_obj = gun.build()
 
 # --------------------------------------------------------------------------------------------------

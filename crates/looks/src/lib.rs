@@ -26,6 +26,7 @@ pub mod tracers;
 pub mod trees;
 pub mod tyres;
 pub mod wear;
+pub mod weathering;
 
 pub use kinds::{KindLook, Paint, Searchlight, Slide, look};
 

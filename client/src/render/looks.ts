@@ -54,6 +54,13 @@ export interface KindLook {
   searchlight: Searchlight | null
   /** Its seats inside a closed hull, cabin or cockpit, a bit each by index (`enclosedSeat`). */
   enclosed: number
+  /** How worn its armour looks, or `null` for one drawn clean (`weatherOf`). */
+  weathering: Weathering | null
+}
+
+/** How weathered a kind's vehicles are (`looks::weathering`): how worn the cleanest and the most worn are, 0 to 1. */
+export interface Weathering {
+  wear: readonly [number, number]
 }
 
 /** How a helicopter's rotors are drawn turning: the main rotor's speed at its governed speed, rad/s, and the tail rotor's, as a share of it. */
@@ -112,6 +119,23 @@ export function pairsOf(kind: number): readonly (readonly [Rgb, Rgb])[] {
   const paint = lookOf(kind).paint
   if (!paint || !('pairs' in paint)) throw new Error(`kind ${kind} is not painted in pairs`)
   return paint.pairs
+}
+
+/**
+ * How weathered vehicle `id` of kind `kind` is: its wear, 0 to 1, picked by a hash of its id from the
+ * kind's range so two side by side differ, and a seed, 0 to 1, that places its chips and streaks.
+ * `null` for a kind drawn clean.
+ */
+export function weatherOf(kind: number, id: number): { wear: number; seed: number } | null {
+  const weathering = lookOf(kind).weathering
+  if (!weathering) return null
+  let h = Math.imul(id | 0, 0x9e3779b1)
+  h ^= h >>> 15
+  h = Math.imul(h, 0x85ebca6b)
+  h ^= h >>> 13
+  const unit = (h & 0xffff) / 0xffff
+  const [least, most] = weathering.wear
+  return { wear: least + (most - least) * unit, seed: ((h >>> 16) & 0xffff) / 0xffff }
 }
 
 /** Of `palette`, the one vehicle `id` wears. */

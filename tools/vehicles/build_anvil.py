@@ -199,8 +199,9 @@ hull.box(game(0.0, 0.0, reactor_mid - 0.2), (REACTOR_HALF[0] * 2, reactor_len - 
 hull.cylinder(game(0.0, 0.0, REACTOR_Z[1] - 0.2), 0.48, 0.4, PAINT, axis="Y", segments=8, radius2=0.36)
 hull.cylinder(game(0.0, 0.0, REACTOR_Z[1] + 0.01), 0.3, 0.04, DARK, axis="Y", segments=8)
 
-# The crossbar's middle, through the spine.
-hull.box(game(0.0, 0.0, STUB_Z), (SPINE_HALF[0] * 2 + 0.02, STUB_CHORD, STUB_THICK), PAINT)
+# The crossbar's middle, through the spine: a little deeper than the halves that run into it, so that
+# their top and bottom do not lie on its own.
+hull.box(game(0.0, 0.0, STUB_Z), (SPINE_HALF[0] * 2 + 0.02, STUB_CHORD, STUB_THICK + 0.02), PAINT)
 
 
 def swept(x):
@@ -228,6 +229,7 @@ head_obj.select_set(True)
 hull_obj.select_set(True)
 bpy.context.view_layer.objects.active = hull_obj
 bpy.ops.object.join()
+common.bury_object(hull_obj)
 
 # The pilot's cockpit (`common.cockpit`), seen only from the seat: the pilot's eye is ANVIL_SEAT_HEADS[0].
 cockpit_objs = common.cockpit(Part, hull_obj, (0.0, 0.75, -4.1), {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE}, lift=True)

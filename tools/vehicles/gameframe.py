@@ -23,7 +23,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-from common import MATERIALS, material
+from common import MATERIALS, bury_covered, material
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = os.path.normpath(os.path.join(HERE, "../../client/public/models"))
@@ -210,6 +210,7 @@ class Node:
     def build(self):
         """Makes this node and everything under it into Blender objects, parented as given."""
         if self.bm.faces:
+            bury_covered(self.bm)
             self.bm.transform(TO_BLENDER)
             mesh = bpy.data.meshes.new(self.name)
             self.bm.to_mesh(mesh)

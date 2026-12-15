@@ -124,23 +124,6 @@ class Part(common.Part):
         m = Matrix.Translation((a + b) / 2) @ turn @ Matrix.Diagonal((width, width, along.length, 1.0))
         self._tag(bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)["verts"], mat)
 
-    def cylinder(self, centre, radius, depth, mat, axis="Z", segments=10, radius2=None, squash=(1.0, 1.0)):
-        """A cylinder or frustum (`radius2` is the far end's, towards +axis). `squash` stretches the cross-section."""
-        turn = {"Z": Matrix.Identity(4), "X": Matrix.Rotation(math.pi / 2, 4, "Y"), "Y": Matrix.Rotation(-math.pi / 2, 4, "X")}[axis]
-        flat = Matrix.Diagonal((squash[0], squash[1], 1.0, 1.0))
-        m = Matrix.Translation(centre) @ turn @ flat
-        verts = bmesh.ops.create_cone(
-            self.bm,
-            cap_ends=True,
-            cap_tris=False,
-            segments=segments,
-            radius1=radius,
-            radius2=radius if radius2 is None else radius2,
-            depth=depth,
-            matrix=m,
-        )["verts"]
-        self._tag(verts, mat)
-
     def dome(self, centre, scale, mat, floor=0.0, u=12, v=7):
         """The part of an ellipsoid above the horizontal plane `floor` (relative to its centre)."""
         m = Matrix.Translation(centre) @ Matrix.Diagonal((*scale, 1.0))
@@ -204,6 +187,7 @@ body.loft(
     PAINT,
     segments=12,
     power=4.0,
+    smooth=True,
 )
 # Cockpits: openings in the decking with a wooden rim, the pilot's with a little windscreen and a headrest
 # fairing behind; the gunner's rim carries the ring (see `turret`).
@@ -214,7 +198,7 @@ hull.box((0.0, 0.0, 0.7), (0.16, 0.5, 0.12), PAINT)  # decking hump between the 
 
 # The cowling: a round, open-bottomed shroud over the rotary engine, with the cylinders showing through the
 # opening, and the engine's crankcase in front behind the propeller.
-hull.cylinder((0.0, 2.55, PROP_HUB.z), 0.5, 0.4, METAL, axis="Y", segments=14)
+hull.cylinder((0.0, 2.55, PROP_HUB.z), 0.5, 0.4, METAL, axis="Y", segments=14, smooth=True)
 hull.cylinder((0.0, 2.76, PROP_HUB.z), 0.36, 0.04, DARK, axis="Y", segments=14)
 for k in range(9):
     a = 2 * math.pi * k / 9
@@ -307,6 +291,7 @@ for obj in (trim_obj, *cut, hull_obj):
     obj.select_set(True)
 bpy.context.view_layer.objects.active = hull_obj
 bpy.ops.object.join()
+common.bury_object(hull_obj)
 cockpit_objs = common.cockpit(Part, hull_obj, EYE, {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE})
 
 # Each side's panels turn about, and fly off from, their own middle: halfway out from the root to the wing
@@ -322,7 +307,7 @@ for side, part in panels.items():
 # --------------------------------------------------------------------------------------------------
 gear = Part("gear", parent=hull_obj)
 for side in (-1, 1):
-    gear.cylinder((side * TRACK, AXLE_Y, GROUND + WHEEL), WHEEL, 0.12, DARK, axis="X", segments=14)
+    gear.cylinder((side * TRACK, AXLE_Y, GROUND + WHEEL), WHEEL, 0.12, DARK, axis="X", segments=16, smooth=True)
     gear.cylinder((side * TRACK, AXLE_Y, GROUND + WHEEL), WHEEL * 0.8, 0.14, WHITE, axis="X", segments=12)
     gear.cylinder((side * TRACK, AXLE_Y, GROUND + WHEEL), 0.06, 0.18, STEEL, axis="X", segments=6)
 gear_obj = gear.build()
@@ -350,7 +335,7 @@ for name, pivot in (("gun_L", GUN_PIVOTS[0]), ("gun_R", GUN_PIVOTS[1])):
     g = Part(name, location=pivot)
     # The breeches stop short of the windscreen, clear of the pilot's dials.
     g.box((0.0, -0.71, -0.03), (0.1, 0.42, 0.14), DARK)  # receiver and breech
-    g.cylinder((0.0, -0.25, 0.0), 0.05, 0.5, DARK, axis="Y", segments=8)  # cooling jacket
+    g.cylinder((0.0, -0.25, 0.0), 0.05, 0.5, DARK, axis="Y", segments=8, smooth=True)  # cooling jacket
     for y in (-0.42, -0.25):
         g.cylinder((0.0, y, 0.0), 0.054, 0.05, METAL, axis="Y", segments=8)  # its ribs
     g.cylinder((0.0, -0.02, 0.0), 0.025, 0.06, METAL, axis="Y", segments=6)  # muzzle
@@ -370,7 +355,7 @@ turret_obj = turret.build()
 
 ring_gun = Part("gun", parent=turret_obj)
 ring_gun.box((0.0, -0.15, 0.0), (0.09, 0.45, 0.12), DARK)  # receiver
-ring_gun.cylinder((0.0, 0.25, 0.0), 0.04, 0.5, DARK, axis="Y", segments=8)  # jacket
+ring_gun.cylinder((0.0, 0.25, 0.0), 0.04, 0.5, DARK, axis="Y", segments=8, smooth=True)  # jacket
 ring_gun.cylinder((0.0, REAR_LENGTH - 0.07, 0.0), 0.018, 0.14, METAL, axis="Y", segments=6)  # muzzle
 ring_gun.cylinder((0.1, -0.05, -0.02), 0.08, 0.06, METAL, axis="X", segments=8)  # ammunition drum
 ring_gun.box((0.0, -0.4, -0.04), (0.04, 0.16, 0.1), WOOD)  # grip

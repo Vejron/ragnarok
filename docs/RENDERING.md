@@ -138,6 +138,20 @@ The style is flat and bright, not physically based.
   Terrain, buildings and trees have neither. Both are a material's numbers (`emissive.w` and `params.z`
   of its record), so they cost nothing where they are 0; `parseModel` gives every model's materials the
   rim.
+- **Weathered vehicles** (`Material.weathering`, `MAT_WEATHERED`, `engine/src/materials/weathered.wgsl.ts`).
+  The military kinds (the camouflaged `TankModel` family, the AMV and the gunship) wear the field: paint
+  chipped to primer and to steel in stretches along their outward edges, the steel rusting, grime and rust
+  streaked down upright faces, dirt and shut-out light in inward creases, rust pooled where a crease looks
+  up, and dust on what faces up. It needs no texture or uvs. `markCreases`
+  (`render/creases.ts`) gives each part's triangles, in their custom attribute, the distance from each of
+  their three edges, divided by how sharp the crease is (an edge on a flat face is put 100 m off), which
+  is exact across the triangle. Its w holds which edges are inward and the corner's height over the
+  model's lowest point, which the streaks run down (a wheel's is its hub's, so they do not turn with it).
+  An edge where a face looks down counts as inward, so a part's seam on the hull gathers dirt instead of
+  wearing bright. How worn a kind is is a `looks::weathering` row on its `KindLook`; `weatherOf` picks each
+  vehicle's wear and seed from its id, and `weatherVehicle` gives it its own weathered materials. A piece
+  `CarWear` cuts off keeps its creases. Bands thinner than a few pixels fade out as
+  they recede, so nothing shimmers far off. The scars are drawn over it.
 - **Sky shut out at a wall's foot.** The ground is darkened along the foot of every house, by
   `FOOT_SHADE` (0.45) at the wall, fading out over `FOOT_SHADE_REACH` (2.8 m), painted into the cover
   texture (`paintOcclusion` in `terrainmesh.ts`) house by house, so a narrow gap between two houses is

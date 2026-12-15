@@ -4,6 +4,7 @@
 
 use crate::muzzles::{self, Muzzle};
 use crate::spin::{LOITER_PROP, PLANE_PROP, Prop, RAFT_PROP, Rotor, SUBMARINE_SCREW};
+use crate::weathering::{self, Weathering};
 use shared::consts::*;
 use shared::vehicles::air_ambulance::AIR_AMBULANCE_LAMP;
 use shared::vehicles::police_heli::POLICE_HELI_LAMP;
@@ -115,6 +116,8 @@ pub struct KindLook {
     /// Its seats inside a closed hull, cabin or cockpit, a bit each by the seat's index: from them the
     /// world outside is heard muffled.
     pub enclosed: u32,
+    /// How worn its armour looks (`looks::weathering`), or `None` for one drawn clean.
+    pub weathering: Option<Weathering>,
 }
 
 /// None of a kind's seats is closed in.
@@ -140,6 +143,11 @@ impl KindLook {
     /// As it is, with the seats `enclosed` closed in.
     const fn closed(self, enclosed: u32) -> Self {
         Self { enclosed, ..self }
+    }
+
+    /// As it is, worn by its service in the field (`looks::weathering`).
+    const fn weathered(self) -> Self {
+        Self { weathering: Some(weathering::IN_SERVICE), ..self }
     }
 
     /// As it is, a helicopter whose rotors turn as `rotor` says, with `searchlight`.
@@ -172,7 +180,7 @@ const CAR_MARKS: f32 = 0.2;
 
 /// A kind with no gun that slides, no hatches, lamps, and a car's tyres.
 const fn plain(kind: u8, paint: Paint) -> KindLook {
-    KindLook { kind, paint, slide: None, driver_head: None, gunner_head: None, lamps: true, gun: None, marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN }
+    KindLook { kind, paint, slide: None, driver_head: None, gunner_head: None, lamps: true, gun: None, marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: None }
 }
 
 /// A kind with lamps and a gun that slides.
@@ -185,9 +193,9 @@ const fn unlit(kind: u8, paint: Paint) -> KindLook {
     KindLook { lamps: false, ..plain(kind, paint) }
 }
 
-/// A tank: camouflaged, its cannon on a slide, and its crew's heads in their hatches.
+/// A tank: camouflaged and weathered, its cannon on a slide, and its crew's heads in their hatches.
 const fn tank(kind: u8, camo: &'static [[u32; 3]], stroke: f32, driver_head: Option<[f32; 3]>, gunner_head: Option<[f32; 3]>) -> KindLook {
-    KindLook { kind, paint: Paint::Camo(camo), slide: Slide::cannon(stroke), driver_head, gunner_head, lamps: true, gun: Some(&muzzles::CANNON), marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN }
+    KindLook { kind, paint: Paint::Camo(camo), slide: Slide::cannon(stroke), driver_head, gunner_head, lamps: true, gun: Some(&muzzles::CANNON), marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: Some(weathering::IN_SERVICE) }
 }
 
 /// Every vehicle kind, in `VEHICLES`'s order.
@@ -198,7 +206,7 @@ pub const KINDS: &[KindLook] = &[
     // loader's hatch on the turret's left.
     tank(KIND_TANK, WAR_CAMO, 0.5, Some([-0.7, 0.75, -2.25]), Some([-0.5, 0.62, 0.35])).marking(0.6).closed(CREW),
     // Its searchlight is under the nose gun and turns with it.
-    gunned(KIND_HELI, Paint::Coats(&[0x6b7a4f, 0x8a8456, 0x5d6b52, 0x7a7048]), Slide::gun(0.08, 0.06)).firing(&muzzles::AUTOCANNON).closed(EVERY).flying(Rotor { speed: 28.0, tail: 1.6 }, Searchlight::Gun { past: 0.2 }),
+    gunned(KIND_HELI, Paint::Coats(&[0x6b7a4f, 0x8a8456, 0x5d6b52, 0x7a7048]), Slide::gun(0.08, 0.06)).firing(&muzzles::AUTOCANNON).closed(EVERY).weathered().flying(Rotor { speed: 28.0, tail: 1.6 }, Searchlight::Gun { past: 0.2 }),
     // Signal yellow, red, white, black and silver, as the Mantas came.
     plain(KIND_SPORTS, Paint::Coats(&[0xf0c419, 0xb3161c, 0xf0eee8, 0x151517, 0xa4a8ab])).marking(0.26).closed(EVERY),
     // Richthofen's red, then a Jasta's yellow, so the two planes are told apart.
@@ -232,7 +240,7 @@ pub const KINDS: &[KindLook] = &[
     // turret's roof. The 20 mm barrel kicks back a short way.
     tank(KIND_PBV, SWEDISH_CAMO, 0.1, Some([0.0, 0.85, -1.4]), Some([0.0, 0.37, 0.12])).firing(&muzzles::AUTOCANNON).marking(0.38).closed(EVERY),
     // Army green, whoever drives it. Its mortars run back along their barrels, at one speed.
-    gunned(KIND_AMV, Paint::Coats(&[0x5b6440]), Some(Slide { stroke: 0.25, seconds: 0.35, eased: false, along: true })).firing(&muzzles::MORTAR).marking(0.4).closed(0b101),
+    gunned(KIND_AMV, Paint::Coats(&[0x5b6440]), Some(Slide { stroke: 0.25, seconds: 0.35, eased: false, along: true })).firing(&muzzles::MORTAR).marking(0.4).closed(0b101).weathered(),
     // The boat's crew are soldiers, drawn where they are (the driver behind the cockpit's glass, the
     // gunner standing in the ring, the riders on the after deck), so no heads show in hatches. The 25 mm
     // barrel kicks back a short way.
@@ -324,6 +332,17 @@ mod tests {
         assert_eq!(look(KIND_TITAN).unwrap().paint.coat(1), Some(0xb8402a));
         assert_eq!(look(KIND_TANK).unwrap().paint.coat(1), None, "camouflage is drawn as modelled where it is not drawn");
         assert_eq!(look(KIND_DRONE).unwrap().paint.coat(1), None);
+    }
+
+    #[test]
+    fn the_camouflaged_kinds_the_gunship_and_the_amv_are_weathered_and_the_cars_are_not() {
+        for kind in KINDS {
+            let military = matches!(kind.paint, Paint::Camo(_)) || kind.kind == KIND_HELI || kind.kind == KIND_AMV;
+            assert_eq!(kind.weathering.is_some(), military, "kind {} is weathered where it should not be, or the other way round", kind.kind);
+            if let Some(w) = kind.weathering {
+                assert!(0.0 <= w.wear[0] && w.wear[0] <= w.wear[1] && w.wear[1] <= 1.0, "kind {}'s wear is {:?}", kind.kind, w.wear);
+            }
+        }
     }
 
     #[test]

@@ -337,6 +337,9 @@ export class CarWear {
       const colours = geometry.colors
       const colourSize = colours ? colours.length / geometry.vertexCount : 0
       const cutColours: number[] = []
+      // So are a weathered part's creases (`creases.ts`): without them its piece would be all edge.
+      const custom = geometry.custom
+      const cutCustom: number[] = []
       for (let t = 0; t + 2 < index.length; t += 3) {
         const [i, j, k] = [index[t]!, index[t + 1]!, index[t + 2]!]
         a.fromArray(positions, i * 3).applyMatrix4(part.toRoot)
@@ -346,12 +349,13 @@ export class CarWear {
         if (panel.inside(centroid)) {
           cut.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
           for (const v of [i, j, k]) for (let n = 0; n < colourSize; n++) cutColours.push(colours![v * colourSize + n]!)
+          if (custom) for (const v of [i, j, k]) for (let n = 0; n < 4; n++) cutCustom.push(custom[v * 4 + n]!)
         } else kept.push(i, j, k)
       }
       if (cut.length === 0) continue
       geometry.indices = Uint32Array.from(kept)
       geometry.needsUpdate()
-      const loose = new Geometry({ positions: Float32Array.from(cut), colors: colourSize ? Float32Array.from(cutColours) : undefined })
+      const loose = new Geometry({ positions: Float32Array.from(cut), colors: colourSize ? Float32Array.from(cutColours) : undefined, custom: custom ? Float32Array.from(cutCustom) : undefined })
       loose.computeNormals()
       owned.push(loose)
       // The car's own paint goes when the car does; the piece keeps a copy.

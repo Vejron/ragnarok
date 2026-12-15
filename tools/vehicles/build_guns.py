@@ -161,7 +161,7 @@ for side in (-1, 1):
         eye=lambda tip: tip.cylinder(0.08, 0.08, 0.05, 10, STEEL, at=(0.06, 0, 0.04)),
     )
 turret = Node("turret", pak, at=PIVOT)
-turret.box((0.34, 0.2, 0.4), PAINT, at=(0, -0.3, 0.05))
+turret.box((0.34, 0.2, 0.38), PAINT, at=(0, -0.3, 0.04))  # its back short of the carriage's
 # Two plates either side of the barrel's slot, the top plate across, and the spaced plate ahead.
 for side in (-1, 1):
     turret.box((0.62, 0.78, 0.02), PAINT, at=(side * 0.43, -0.05, -0.22), turned=(-0.18, side * -0.12, 0))
@@ -176,5 +176,5 @@ barrel.cylinder(0.03, 0.05, BARREL, 12, PAINT, shape=rot("X", -PI / 2, (0, 0, -B
 # The double-baffle muzzle brake.
 for back in (0.05, 0.17):
     barrel.cylinder(0.07, 0.07, 0.08, 10, STEEL, at=(0, 0, -BARREL + back), shape=rot("X", -PI / 2))
-barrel.box((0.2, 0.2, 0.32), STEEL, at=(0, 0, 0.4))
+barrel.box((0.18, 0.2, 0.32), STEEL, at=(0, 0, 0.4))  # the breech, narrower than the cradle it recoils along
 export([pak], os.path.join(MODELS, "pak.glb"))

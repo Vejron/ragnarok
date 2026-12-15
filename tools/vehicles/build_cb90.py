@@ -272,7 +272,7 @@ turret_obj = turret.build()
 
 gun = Part("gun", parent=turret_obj)
 gun.box((0.0, 0.05, 0.0), (0.22, 0.9, 0.24), METAL)
-gun.box((-0.22, -0.05, -0.02), (0.2, 0.35, 0.28), PAINT)  # the ammunition box
+gun.box((-0.22, -0.045, -0.02), (0.2, 0.34, 0.28), PAINT)  # the ammunition box, its back clear of the turret's
 gun.cylinder((0.0, 0.7, 0.0), 0.07, 0.4, METAL, axis="Y", segments=6)
 gun.cylinder((0.0, (0.9 + CANNON_LENGTH) / 2, 0.0), 0.04, CANNON_LENGTH - 0.9, METAL, axis="Y", segments=6, radius2=0.035)
 gun.cylinder((0.0, CANNON_LENGTH - 0.1, 0.0), 0.055, 0.2, METAL, axis="Y", segments=6)
@@ -293,7 +293,7 @@ for side in (-1, 1):
     mg_gun.box((x, 0.0, 0.0), (0.09, 0.7, 0.14), METAL)
     mg_gun.cylinder((x, (0.35 + MG_LENGTH) / 2, 0.0), 0.022, MG_LENGTH - 0.35, METAL, axis="Y", segments=5)
     mg_gun.cylinder((x, MG_LENGTH - 0.05, 0.0), 0.035, 0.1, METAL, axis="Y", segments=5)
-    mg_gun.box((x + side * 0.12, -0.05, -0.05), (0.14, 0.25, 0.18), PAINT)
+    mg_gun.box((x + side * 0.12, -0.045, -0.05), (0.14, 0.24, 0.18), PAINT)  # its back clear of the mount's
 mg_gun_obj = mg_gun.build()
 
 # --------------------------------------------------------------------------------------------------

@@ -1,0 +1,186 @@
+import { Geometry, Mesh, Vector3, type Material, type Node } from '@ragnarok/engine'
+import { weatherOf } from './looks'
+
+/**
+ * Where a model's creases are, for the engine's weathering (`Material.weathering`, weathered.wgsl) to
+ * chip paint along its outward edges and gather dirt in its inward ones.
+ */
+
+/** How far an edge on a flat face is put, metres: further than any wear band reaches. */
+const FLAT = 100
+/** The bend between two faces below which the edge between them is no crease, and at which it is a full one, radians. */
+const GENTLE = (20 * Math.PI) / 180
+const SHARP = (70 * Math.PI) / 180
+/** How finely corners are matched to find the faces that share an edge, metres. */
+const WELD = 1e-4
+/** The face under an edge looks down more than this (as its normal's y): the edge is where the part sits on something, or an underside, and gathers dirt. */
+const UNDERSIDE = -0.6
+
+/**
+ * `geometry`'s triangles, each corner its own vertex, with the custom attribute weathered.wgsl reads:
+ * in x, y and z each corner's distance from the triangle's three edges (the edge opposite corner 0, 1
+ * and 2), metres, divided by how sharp the crease there is, and `FLAT` metres further for an edge on a
+ * flat face; in w, 16 × a bit for each of those that is an inward crease, plus the corner's height
+ * `heightOf(vertex)` (0 to 16 m). The triangles come back indexed, each corner its own vertex. An edge that no other face shares (a plate's) is an outward crease, and
+ * so is a face folded back on itself; an edge on a face that looks down gathers dirt as an inward one.
+ */
+export function creaseData(geometry: Geometry, heightOf: (vertex: number) => number): Geometry {
+  const flat = geometry.toNonIndexed()
+  const p = flat.positions
+  const triangles = Math.floor(p.length / 9)
+  const normals = new Float32Array(triangles * 3)
+  const corner = (t: number, c: number, axis: number) => p[t * 9 + c * 3 + axis]!
+  for (let t = 0; t < triangles; t++) {
+    const ax = corner(t, 1, 0) - corner(t, 0, 0), ay = corner(t, 1, 1) - corner(t, 0, 1), az = corner(t, 1, 2) - corner(t, 0, 2)
+    const bx = corner(t, 2, 0) - corner(t, 0, 0), by = corner(t, 2, 1) - corner(t, 0, 1), bz = corner(t, 2, 2) - corner(t, 0, 2)
+    const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx
+    const length = Math.hypot(nx, ny, nz) || 1
+    normals[t * 3] = nx / length
+    normals[t * 3 + 1] = ny / length
+    normals[t * 3 + 2] = nz / length
+  }
+
+  // Every edge, by its two corners matched in either order, to the triangles and their edge number on it.
+  const key = (t: number, c: number) => `${Math.round(corner(t, c, 0) / WELD)},${Math.round(corner(t, c, 1) / WELD)},${Math.round(corner(t, c, 2) / WELD)}`
+  const edges = new Map<string, number[]>()
+  const edgeKey = (t: number, j: number) => {
+    const a = key(t, (j + 1) % 3), b = key(t, (j + 2) % 3)
+    return a < b ? `${a}|${b}` : `${b}|${a}`
+  }
+  for (let t = 0; t < triangles; t++) {
+    for (let j = 0; j < 3; j++) {
+      const k = edgeKey(t, j)
+      const list = edges.get(k)
+      if (list) list.push(t * 3 + j)
+      else edges.set(k, [t * 3 + j])
+    }
+  }
+
+  const custom = new Float32Array(triangles * 12)
+  for (let t = 0; t < triangles; t++) {
+    const nx = normals[t * 3]!, ny = normals[t * 3 + 1]!, nz = normals[t * 3 + 2]!
+    let mask = 0
+    for (let j = 0; j < 3; j++) {
+      const a = (j + 1) % 3, b = (j + 2) % 3
+      // The other faces on this edge: of several, the one that bends least from this.
+      let other = -1
+      let best = -Infinity
+      for (const entry of edges.get(edgeKey(t, j))!) {
+        const u = Math.floor(entry / 3)
+        if (u === t) continue
+        const along = nx * normals[u * 3]! + ny * normals[u * 3 + 1]! + nz * normals[u * 3 + 2]!
+        if (along > best) {
+          best = along
+          other = entry
+        }
+      }
+      let sharpness = 1
+      let inward = false
+      if (other >= 0) {
+        const u = Math.floor(other / 3)
+        const bend = Math.acos(Math.min(Math.max(best, -1), 1))
+        sharpness = smoothstep(GENTLE, SHARP, bend)
+        // The other face's far corner behind this face's plane: the edge stands out.
+        const far = other % 3
+        const behind = nx * (corner(u, far, 0) - corner(t, a, 0)) + ny * (corner(u, far, 1) - corner(t, a, 1)) + nz * (corner(u, far, 2) - corner(t, a, 2))
+        inward = behind > 1e-5 && bend < 0.95 * Math.PI
+        if (ny < UNDERSIDE || normals[u * 3 + 1]! < UNDERSIDE) inward = true
+      } else if (ny < UNDERSIDE) {
+        inward = true
+      }
+      // The triangle's height over this edge: the distance from it of the corner opposite.
+      const ex = corner(t, b, 0) - corner(t, a, 0), ey = corner(t, b, 1) - corner(t, a, 1), ez = corner(t, b, 2) - corner(t, a, 2)
+      const ox = corner(t, j, 0) - corner(t, a, 0), oy = corner(t, j, 1) - corner(t, a, 1), oz = corner(t, j, 2) - corner(t, a, 2)
+      const cx = ey * oz - ez * oy, cy = ez * ox - ex * oz, cz = ex * oy - ey * ox
+      const height = Math.hypot(cx, cy, cz) / (Math.hypot(ex, ey, ez) || 1)
+      for (let c = 0; c < 3; c++) {
+        const own = c === j ? height : 0
+        custom[t * 12 + c * 4 + j] = sharpness < 0.05 ? own + FLAT : own / sharpness
+      }
+      if (inward && sharpness >= 0.05) mask |= 1 << j
+    }
+    for (let c = 0; c < 3; c++) {
+      const h = Math.min(Math.max(heightOf(t * 3 + c), 0), 15.99)
+      custom[t * 12 + c * 4 + 3] = mask * 16 + h
+    }
+  }
+  flat.custom = custom
+  if (!flat.normals) flat.computeNormals()
+  // Indexed, each corner its own vertex still, for what cuts a model up by its triangles (`CarWear`).
+  flat.indices = Uint32Array.from({ length: triangles * 3 }, (_, i) => i)
+  return flat
+}
+
+/**
+ * Gives every lit mesh under `root` the crease data `creaseData` writes, with each corner's height
+ * over the lowest point of the whole model as it stands at rest. A wheel's (a node named `wheel_*`
+ * or under one) is the height of its hub at every corner, so its streaks do not turn with it.
+ * Meshes that share a geometry share the result, as they did the geometry.
+ */
+export function markCreases(root: Node) {
+  root.updateMatrixWorld(true)
+  const meshes: Mesh[] = []
+  root.traverse((node) => {
+    if (node instanceof Mesh && node.material.lit && node.geometry.positions.length >= 9) meshes.push(node)
+  })
+  const point = new Vector3()
+  let lowest = Infinity
+  for (const mesh of meshes) {
+    const p = mesh.geometry.positions
+    for (let i = 0; i < p.length; i += 3) lowest = Math.min(lowest, mesh.localToWorld(point.set(p[i]!, p[i + 1]!, p[i + 2]!)).y)
+  }
+  const done = new Map<Geometry, Geometry>()
+  for (const mesh of meshes) {
+    let geometry = done.get(mesh.geometry)
+    if (!geometry) {
+      const hub = wheelOf(mesh)
+      const hubHeight = hub ? hub.localToWorld(point.set(0, 0, 0)).y - lowest : 0
+      const source = mesh.geometry
+      const flat = source.indices ? source.toNonIndexed() : source
+      const p = flat.positions
+      geometry = creaseData(flat, (vertex) => (hub ? hubHeight : mesh.localToWorld(point.set(p[vertex * 3]!, p[vertex * 3 + 1]!, p[vertex * 3 + 2]!)).y - lowest))
+      done.set(source, geometry)
+    }
+    mesh.geometry = geometry
+  }
+}
+
+/**
+ * Weathers vehicle `id` of kind `kind` as its look says (`weatherOf`), if it is weathered at all: each
+ * of the materials in `own` (its own paint) in place, and every other lit, opaque material under `root`
+ * on a part whose creases are marked (`markCreases`) swapped for a copy of its own. Glass stays clean.
+ * Returns the copies, which the vehicle owns and frees.
+ */
+export function weatherVehicle(root: Node, kind: number, id: number, own: readonly Material[]): Material[] {
+  const weathering = weatherOf(kind, id)
+  if (!weathering) return []
+  for (const material of own) {
+    material.weathering = { ...weathering }
+    material.needsUpdate()
+  }
+  const copies = new Map<Material, Material>()
+  root.traverse((node) => {
+    if (!(node instanceof Mesh) || !node.geometry.custom || own.includes(node.material)) return
+    const source = node.material
+    if (!source.lit || source.transparent || source.name === 'glass') return
+    let copy = copies.get(source)
+    if (!copy) {
+      copy = source.clone()
+      copy.weathering = { ...weathering }
+      copies.set(source, copy)
+    }
+    node.material = copy
+  })
+  return [...copies.values()]
+}
+
+/** The wheel `node` is or is part of, if any. */
+function wheelOf(node: Node): Node | null {
+  for (let at: Node | null = node; at; at = at.parent) if (at.name.startsWith('wheel_')) return at
+  return null
+}
+
+function smoothstep(from: number, to: number, x: number) {
+  const t = Math.min(Math.max((x - from) / (to - from), 0), 1)
+  return t * t * (3 - 2 * t)
+}

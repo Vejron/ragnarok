@@ -234,10 +234,10 @@ for side, label in ((-1, "L"), (1, "R")):
 # barrel past it, origin on the trunnion.
 # --------------------------------------------------------------------------------------------------
 gun = Part("gun", location=GUN_PIVOT)
-gun.cylinder((0.0, 0.1, 0.0), 0.22, 1.2, PAINT, axis="Y", segments=8, radius2=0.17)  # collar
-gun.cylinder((0.0, (0.5 + BARREL_LENGTH) / 2, 0.0), 0.12, BARREL_LENGTH - 0.5, METAL, axis="Y", segments=10, radius2=0.09)
-gun.cylinder((0.0, 1.55, 0.0), 0.175, 0.85, METAL, axis="Y", segments=8)  # fume extractor
-gun.cylinder((0.0, BARREL_LENGTH - 0.08, 0.0), 0.11, 0.16, METAL, axis="Y", segments=8)  # muzzle ring
+gun.cylinder((0.0, 0.1, 0.0), 0.22, 1.2, PAINT, axis="Y", segments=16, radius2=0.17, smooth=True)  # collar
+gun.cylinder((0.0, (0.5 + BARREL_LENGTH) / 2, 0.0), 0.12, BARREL_LENGTH - 0.5, METAL, axis="Y", segments=16, radius2=0.09, smooth=True)
+gun.cylinder((0.0, 1.55, 0.0), 0.175, 0.85, METAL, axis="Y", segments=16, smooth=True)  # fume extractor
+gun.cylinder((0.0, BARREL_LENGTH - 0.08, 0.0), 0.11, 0.16, METAL, axis="Y", segments=16, smooth=True)  # muzzle ring
 gun_obj = gun.build()
 
 # --------------------------------------------------------------------------------------------------

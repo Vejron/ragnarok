@@ -202,10 +202,10 @@ turret_obj = turret.build()
 
 gun = Part("gun", parent=turret_obj)
 gun.box((0.0, 1.0, -0.02), (0.6, 0.34, 0.46), PAINT)  # mantlet
-gun.cylinder((0.0, 1.5, -0.02), 0.1, 0.8, PAINT, axis="Y", segments=8, radius2=0.075)  # the barrel's jacket
+gun.cylinder((0.0, 1.5, -0.02), 0.1, 0.8, PAINT, axis="Y", segments=16, radius2=0.075, smooth=True)  # the barrel's jacket
 gun.cylinder((-0.22, 1.2, 0.02), 0.03, 0.2, DARK, axis="Y", segments=5)  # the coaxial machine gun
-gun.cylinder((0.0, (1.15 + BARREL_LENGTH) / 2, -0.02), 0.055, BARREL_LENGTH - 1.15, METAL, axis="Y", segments=8, radius2=0.045)
-gun.cylinder((0.0, BARREL_LENGTH - 0.16, -0.02), 0.05, 0.32, METAL, axis="Y", segments=8, radius2=0.11)  # the muzzle's cone
+gun.cylinder((0.0, (1.15 + BARREL_LENGTH) / 2, -0.02), 0.055, BARREL_LENGTH - 1.15, METAL, axis="Y", segments=16, radius2=0.045, smooth=True)
+gun.cylinder((0.0, BARREL_LENGTH - 0.16, -0.02), 0.05, 0.32, METAL, axis="Y", segments=16, radius2=0.11, smooth=True)  # the muzzle's cone
 gun_obj = gun.build()
 
 # --------------------------------------------------------------------------------------------------

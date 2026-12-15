@@ -74,7 +74,8 @@ struct Material {
   color: vec4f,
   // linear rgb, and in w the rim light (Material.rim).
   emissive: vec4f,
-  // params: flags (MAT_*), unused, the gloss (Material.gloss) as a float's bits, unused.
+  // params: flags (MAT_*), the wear (Material.weathering) as a float's bits, the gloss (Material.gloss) as a
+  // float's bits, and the weathering's seed (weathered.wgsl) as a float's bits.
   params: vec4u,
 }
 
@@ -95,6 +96,7 @@ const MAT_ROCK = 8192u;
 const MAT_GLOW = 16384u;
 const MAT_TERRAIN = 32768u;
 const MAT_VESTS = 65536u;
+const MAT_WEATHERED = 131072u;
 
 // How much of the sun's light falls on a surface by the half-Lambert coordinate \`w\` (N·L × 0.5 + 0.5,
 // 0 facing away, 1 facing it): from 0.38 in deep shade, rising straight to full light.

@@ -209,10 +209,10 @@ turret_obj = turret.build()
 
 gun = Part("gun", parent=turret_obj)
 gun.box((0.0, 1.14, 0.02), (1.0, 0.3, 0.62), PAINT)  # mantlet
-gun.cylinder((0.0, 1.45, 0.02), 0.2, 0.5, PAINT, axis="Y", segments=8, radius2=0.15)  # the barrel's sleeve
-gun.cylinder((0.0, (1.25 + BARREL_LENGTH) / 2, 0.02), 0.115, BARREL_LENGTH - 1.25, METAL, axis="Y", segments=10, radius2=0.09)
-gun.cylinder((0.0, 3.6, 0.02), 0.17, 0.8, METAL, axis="Y", segments=8)  # fume extractor
-gun.cylinder((0.0, BARREL_LENGTH - 0.07, 0.02), 0.105, 0.14, METAL, axis="Y", segments=8)  # muzzle ring
+gun.cylinder((0.0, 1.45, 0.02), 0.2, 0.5, PAINT, axis="Y", segments=16, radius2=0.15, smooth=True)  # the barrel's sleeve
+gun.cylinder((0.0, (1.25 + BARREL_LENGTH) / 2, 0.02), 0.115, BARREL_LENGTH - 1.25, METAL, axis="Y", segments=16, radius2=0.09, smooth=True)
+gun.cylinder((0.0, 3.6, 0.02), 0.17, 0.8, METAL, axis="Y", segments=16, smooth=True)  # fume extractor
+gun.cylinder((0.0, BARREL_LENGTH - 0.07, 0.02), 0.105, 0.14, METAL, axis="Y", segments=16, smooth=True)  # muzzle ring
 gun_obj = gun.build()
 
 # The roof machine gun on its pintle ahead of the cupola: the post turns, the gun on it nods.

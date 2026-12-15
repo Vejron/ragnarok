@@ -2,6 +2,7 @@ import { Group, Mesh, sphereGeometry, type Geometry, type Material, type Node, M
 import { parseModel } from './models'
 import { MATTE, litMaterial } from './lit'
 import { boxUvs, camoTexture } from './camo'
+import { markCreases, weatherVehicle } from './creases'
 import { CAR_SEATS, KIND_TANK, TANK_MG_SEAT, TANK_TRACK_HALF } from '@/sim/consts'
 import { wrapAngle } from '@/net/codec'
 import type { Pintle, Turret } from '@/entities/units'
@@ -37,7 +38,10 @@ export async function parseTankModel(data: ArrayBuffer) {
   asset = await parseTankAsset(data)
 }
 
-/** Parses a tank-family `.glb` into lit materials, for `TankModel` and its kin to share. */
+/**
+ * Parses a tank-family `.glb` into lit materials, for `TankModel` and its kin to share, with every lit
+ * part's creases marked for its weathering (`creases.ts`).
+ */
 export async function parseTankAsset(data: ArrayBuffer): Promise<Node> {
   const model = parseModel(data, undefined, { merge: true })
   // The model has no uvs: the paint gets them boxed round it, for the camo to lie on.
@@ -48,6 +52,7 @@ export async function parseTankAsset(data: ArrayBuffer): Promise<Node> {
     if (!geometry) boxed.set(node.geometry, (geometry = boxUvs(node.geometry)))
     node.geometry = geometry
   })
+  markCreases(model)
   return model
 }
 
@@ -76,6 +81,8 @@ export class TankModel implements VehicleModel {
   private readonly spinners: { node: Node; side: number }[] = []
   private readonly heads: Mesh[] = []
   private readonly paint: Material
+  /** This tank's own copies of the model's other lit materials, weathered as it is. */
+  private readonly worn: Material[]
   private roll = { left: 0, right: 0 }
   private placed = false
   /** `performance.now()` of the last shot, for the barrel's recoil stroke. */
@@ -98,6 +105,8 @@ export class TankModel implements VehicleModel {
       const wheel = /^wheel_([LR])_/.exec(node.name)
       if (wheel) this.spinners.push({ node, side: wheel[1] === 'L' ? -1 : 1 })
     })
+    // Its paint and the rest of its armour are worn by the field, each tank as much as its id says.
+    this.worn = weatherVehicle(model, layout.kind, id, [this.paint])
     this.turret = model.getObjectByName('turret') ?? null
     this.gun = model.getObjectByName('gun')!
     this.gunRest = this.gun.position.z
@@ -226,6 +235,7 @@ export class TankModel implements VehicleModel {
   /** Frees what this tank owns; the model's geometry and other materials are shared by every tank. */
   dispose() {
     this.paint.dispose()
+    for (const material of this.worn) material.dispose()
     for (const head of this.heads) head.material.dispose()
     this.heads[0]?.geometry.dispose()
     this.root.removeFromParent()

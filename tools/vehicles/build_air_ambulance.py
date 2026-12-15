@@ -109,6 +109,7 @@ class Skin(common.Part):
         self.bm.faces.new([self.bm.verts.new(point) for point in corners]).material_index = mat
 
     def build(self):
+        common.bury_covered(self.bm)
         mesh = bpy.data.meshes.new(self.name)
         self.bm.to_mesh(mesh)
         self.bm.free()
@@ -302,7 +303,7 @@ hull.loft(
         (-1.25, 0.0, 1.43, 0.58, 0.32),
         (-2.2, 0.0, 1.3, 0.52, 0.3),
         (-2.95, 0.0, 1.04, 0.3, 0.22),
-        (-3.3, 0.0, 0.86, 0.14, 0.08),
+        (-3.28, 0.0, 0.86, 0.14, 0.08),  # its end just inside the cabin's, not on it
     ],
     LIVERY,
     segments=10,

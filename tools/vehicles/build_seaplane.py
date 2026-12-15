@@ -285,6 +285,7 @@ for obj in (trim_obj, *cut, hull_obj):
     obj.select_set(True)
 bpy.context.view_layer.objects.active = hull_obj
 bpy.ops.object.join()
+common.bury_object(hull_obj)
 cockpit_objs = common.cockpit(Part, hull_obj, EYE, {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE})
 
 # Each side's panels turn about, and fly off from, their own middle: halfway out from the root to the wing

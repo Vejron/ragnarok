@@ -1,5 +1,6 @@
 import { Mesh, type Material, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
 import { parseModel } from './models'
+import { markCreases, weatherVehicle } from './creases'
 import { PAINTED, litMaterial } from './lit'
 import { HELI_GUN_LENGTH, KIND_HELI } from '@/sim/consts'
 import type { Turret } from '@/entities/units'
@@ -27,6 +28,7 @@ export async function parseHeliModel(data: ArrayBuffer) {
     if (source.name !== 'glass') return null
     return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
   }, { merge: true })
+  markCreases(asset)
 }
 
 export async function loadHeliModel(url = HELI_MODEL_URL) {
@@ -46,6 +48,8 @@ export class HeliModel extends RotorModel {
   private readonly gun: Node
   private readonly gunRest: number
   private readonly paint: Material
+  /** This helicopter's own copies of the model's other lit materials, weathered as it is. */
+  private readonly worn: Material[]
   /** `performance.now()` of the last round, for the barrels' kick. */
   private firedAt = -Infinity
   /** Whoever sits at the gun, 0 for nobody. */
@@ -63,6 +67,7 @@ export class HeliModel extends RotorModel {
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })
+    this.worn = weatherVehicle(model, KIND_HELI, id, [this.paint])
     this.turret = model.getObjectByName('turret')!
     this.gun = model.getObjectByName('gun')!
     this.gunRest = this.gun.position.z
@@ -118,6 +123,7 @@ export class HeliModel extends RotorModel {
   /** Frees what this helicopter owns; the model's geometry and other materials are shared by every one. */
   override dispose() {
     this.paint.dispose()
+    for (const material of this.worn) material.dispose()
     super.dispose()
   }
 }

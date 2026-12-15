@@ -47,7 +47,7 @@ describe('HeliModel', () => {
   it('stays low-poly, its pilot’s cockpit and all', () => {
     const heli = new HeliModel(1)
     const triangles = triangleCount(heli.root)
-    expect(triangles).toBeLessThan(3500)
+    expect(triangles).toBeLessThan(3700)
     heli.dispose()
   })
 

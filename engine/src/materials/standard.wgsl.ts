@@ -9,6 +9,7 @@ import { WORN_WGSL } from './worn.wgsl'
 import { ASPHALT_WGSL } from './asphalt.wgsl'
 import { SWARD_WGSL } from './sward.wgsl'
 import { WET_WGSL } from './wet.wgsl'
+import { WEATHERED_WGSL } from './weathered.wgsl'
 
 /**
  * The shader for every ordinary mesh, lit as base / π × (sun × sunShare(N·L) × shadow + hemisphere),
@@ -46,6 +47,7 @@ ${SWARD_WGSL}
 ${ROCK_WGSL}
 ${WALLS_WGSL}
 ${WET_WGSL}
+${WEATHERED_WGSL}
 
 // The craters' marks (linear colours): bare earth in the bowl, char, and the soil thrown out round the rim.
 const CRATER_EARTH = vec3f(0.22, 0.14, 0.075);
@@ -259,6 +261,16 @@ ${edges ? `    if (!asphalt.keep) {
     wet = (1.0 - smoothstep(0.2, 0.36, above)) * (1.0 - marks.earth);
     rgb *= mix(1.0, 0.6, wet);
   }
+  // A vehicle worn by the field (weathered.wgsl), in the mesh's own frame, under its scars.
+  var weatherBare = 0.0;
+  if ((flags & MAT_WEATHERED) != 0u) {
+    let m = objects[in.ids.z].model;
+    let worldNormal = normalize(in.normal) * select(-1.0, 1.0, front);
+    let localNormal = normalize(vec3f(dot(m[0].xyz, worldNormal), dot(m[1].xyz, worldNormal), dot(m[2].xyz, worldNormal)));
+    let weather = weatheredLook(rgb, toObject(m, in.world), localNormal, in.custom, bitcast<f32>(material.params.y), bitcast<f32>(material.params.w), facePixel);
+    rgb = weather.rgb;
+    weatherBare = weather.bare;
+  }
   // Scars (scars.wgsl): a damaged mesh's dents, soot, holes and gouges, worked out in its own frame.
   let scarObject = objects[in.ids.z];
   let scarred = scarObject.misc.w != 0u && scarObject.misc.z == 0u;
@@ -358,11 +370,12 @@ ${edges ? `    if (!asphalt.keep) {
     if (wet > 0.0) {
       rgb += marshShine(n, in.world, 0.0, wet * 0.8, shadow);
     }
-    if (scar.bare > 0.0) {
-      // Bare metal glints in the sun where paint is torn off it.
+    let bare = max(scar.bare, weatherBare * (1.0 - scar.soot));
+    if (bare > 0.0) {
+      // Bare metal glints in the sun where paint is torn or worn off it.
       let toEye = normalize(frame.cameraPos.xyz - in.world);
       let half = normalize(frame.sunDir.xyz + toEye);
-      rgb += frame.sunColor.rgb * pow(max(dot(n, half), 0.0), 48.0) * scar.bare * shadow * 0.3;
+      rgb += frame.sunColor.rgb * pow(max(dot(n, half), 0.0), 48.0) * bare * shadow * 0.3;
     }
     if (rain.x + rain.y > 0.0) {
       rgb += wetSheen(n, in.world, rain);

@@ -156,6 +156,176 @@ def export(out):
     bpy.ops.export_scene.gltf(**{k: v for k, v in kwargs.items() if k in valid})
 
 
+def _cut_by(poly, by):
+    """The pieces of the convex polygon `poly` outside the convex polygon `by` (both 2D, `by`
+    anticlockwise), each a convex polygon, or `poly` itself where the two only touch."""
+
+    def side(a, b, p):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+    def split(poly, a, b):
+        inside, outside = [], []
+        for i, p in enumerate(poly):
+            q = poly[(i + 1) % len(poly)]
+            sp, sq = side(a, b, p), side(a, b, q)
+            (inside if sp >= 0 else outside).append(p)
+            if (sp >= 0) != (sq >= 0):
+                t = sp / (sp - sq)
+                cut = (p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]))
+                inside.append(cut)
+                outside.append(cut)
+        return inside, outside
+
+    pieces, rest = [], poly
+    for i in range(len(by)):
+        rest, out = split(rest, by[i], by[(i + 1) % len(by)])
+        if len(out) >= 3 and abs(_area(out)) > 1e-9:
+            pieces.append(out)
+        if len(rest) < 3:
+            break
+    if len(rest) < 3 or abs(_area(rest)) < 1e-9:
+        return [poly]
+    return pieces
+
+
+def _area(poly):
+    return 0.5 * sum(poly[i - 1][0] * poly[i][1] - poly[i][0] * poly[i - 1][1] for i in range(len(poly)))
+
+
+def bury_covered(bm, over=()):
+    """Cuts away every part of a face that another face of the mesh lies on, facing the same way in the
+    same plane, where the two would fight for the same pixels (z-fighting): a solid built flush into
+    another, or a plate laid on a surface. The face added later wins, as a detail over what it is laid
+    on, so the one added first loses what is under the other; what is left of it stays. Only what lies
+    in one plane is touched, so the model looks the same but for the flicker. `over` are faces of
+    another part, each a list of points wound to face its way, that win over all of this one's and
+    are not kept: a body for the door that closes into it."""
+    foreign = bm.faces.layers.int.new("foreign")
+    for points in over:
+        f = bm.faces.new([bm.verts.new(p) for p in points])
+        f[foreign] = 1
+    # Each face's rank in the order it was added, which the triangles it is split into keep.
+    order = bm.faces.layers.int.new("order")
+    for i, f in enumerate(bm.faces):
+        f[order] = i
+    # A face whose corners are not in one plane is split as the exporter would split it, so that the
+    # triangle of it that lies on another face is found.
+    bent = []
+    for f in bm.faces:
+        f.normal_update()
+        if len(f.verts) > 3 and any(abs(f.normal.dot(v.co - f.verts[0].co)) > 1e-5 for v in f.verts):
+            bent.append(f)
+    if bent:
+        bmesh.ops.triangulate(bm, faces=bent)
+    for f in bm.faces:
+        f.normal_update()
+
+    def plane(f):
+        n = f.normal
+        return n, n.dot(f.verts[0].co)
+
+    # Faces that share a plane and a facing with another, where their bounds meet. The key's grid is
+    # offset by an odd amount so that the round numbers models are built with do not fall on its lines.
+    groups = {}
+    for f in bm.faces:
+        n, d = plane(f)
+        if n.length < 0.5:
+            continue
+        key = tuple(math.floor(x * 10 + 0.3183) for x in n) + (math.floor(d * 100 + 0.3183),)
+        groups.setdefault(key, []).append(f)
+
+    def bounds(f):
+        return [min(v.co[k] for v in f.verts) for k in range(3)], [max(v.co[k] for v in f.verts) for k in range(3)]
+
+    involved = set()
+    for faces in groups.values():
+        boxes = [bounds(f) for f in faces]
+        for a in range(len(faces)):
+            for b in range(a + 1, len(faces)):
+                fa, fb = faces[a], faces[b]
+                if fa.normal.dot(fb.normal) < 0.9999 or abs(plane(fa)[1] - plane(fb)[1]) > 1e-4:
+                    continue
+                (lo_a, hi_a), (lo_b, hi_b) = boxes[a], boxes[b]
+                if all(lo_b[k] < hi_a[k] - 1e-5 and lo_a[k] < hi_b[k] - 1e-5 for k in range(3) if abs(fa.normal[k]) < 0.999):
+                    involved.update((fa, fb))
+    if not involved:
+        _drop_foreign(bm, foreign, order)
+        return
+    def frame(n):
+        u = (Vector((0, 0, 1)).cross(n) if abs(n.z) < 0.9 else Vector((1, 0, 0)).cross(n)).normalized()
+        return u, n.cross(u)
+
+    def convex(f):
+        u, v = frame(f.normal)
+        p = [(c.co.dot(u), c.co.dot(v)) for c in f.verts]
+        turns = [(p[i][0] - p[i - 1][0]) * (p[(i + 1) % len(p)][1] - p[i][1]) - (p[i][1] - p[i - 1][1]) * (p[(i + 1) % len(p)][0] - p[i][0]) for i in range(len(p))]
+        return all(t > -1e-12 for t in turns) or all(t < 1e-12 for t in turns)
+
+    # Faces are cut as they are, whole, where they are convex (a quad cut by a quad leaves fewer pieces
+    # than its triangles cut by triangles would); the others are split into triangles first.
+    concave = [f for f in involved if not convex(f)]
+    split = bmesh.ops.triangulate(bm, faces=concave)["faces"] if concave else []
+    for f in split:
+        f.normal_update()
+
+    # Settle each face against those added after it, newest first, cutting it into what they leave.
+    alive = [f for f in dict.fromkeys((*involved, *split)) if f.is_valid]  # a split face lives on as one of its triangles
+    alive.sort(key=lambda f: -f[order])
+    settled = []
+    for f in alive:
+        n, d = plane(f)
+        u, v = frame(n)
+        flat = [(c.co.dot(u), c.co.dot(v)) for c in f.verts]
+        if _area(flat) < 0:
+            flat = flat[::-1]
+        pieces = [flat]
+        for g in settled:
+            if g.normal.dot(n) < 0.9999 or abs(plane(g)[1] - d) > 1e-4:
+                continue
+            by = [(c.co.dot(u), c.co.dot(v)) for c in g.verts]
+            if _area(by) < 0:
+                by = by[::-1]
+            if abs(_area(by)) < 1e-12:
+                continue
+            pieces = [p for piece in pieces for p in _cut_by(piece, by)]
+        if pieces == [flat]:
+            settled.append(f)
+            continue
+        # Rebuild the face as the pieces left of it, on its own plane and facing its own way.
+        mat, rank, lent, smooth = f.material_index, f[order], f[foreign], f.smooth
+        for piece in pieces:
+            piece = [q for i, q in enumerate(piece) if abs(q[0] - piece[i - 1][0]) + abs(q[1] - piece[i - 1][1]) > 1e-7]
+            if len(piece) < 3:
+                continue
+            new = bm.faces.new([bm.verts.new(u * x + v * y + n * d) for x, y in piece])
+            new.material_index, new[order], new[foreign], new.smooth = mat, rank, lent, smooth
+            new.normal_update()
+            if new.normal.dot(n) < 0:
+                new.normal_flip()
+            settled.append(new)
+        bm.faces.remove(f)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    _drop_foreign(bm, foreign, order)
+
+
+def _drop_foreign(bm, foreign, order):
+    """Removes the faces `bury_covered` was lent, and the corners nothing else uses, and its layers."""
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[foreign]], context="FACES_ONLY")
+    bmesh.ops.delete(bm, geom=[e for e in bm.edges if not e.link_faces], context="EDGES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.faces.layers.int.remove(order)
+    bm.faces.layers.int.remove(foreign)
+
+
+def bury_object(obj):
+    """`bury_covered` on a built object's mesh, for one made of parts joined after they were built."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bury_covered(bm)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
 class Part:
     """A mesh under construction: primitives are added in the part's own frame, each with a material."""
 
@@ -181,8 +351,9 @@ class Part:
         m = Matrix.Translation((a + b) / 2) @ turn @ Matrix.Diagonal((width, depth, along.length, 1.0))
         self._tag(bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)["verts"], mat)
 
-    def cylinder(self, centre, radius, depth, mat, axis="Z", segments=10, radius2=None, squash=(1.0, 1.0)):
-        """A cylinder or frustum. `squash` stretches the two cross-section axes (a slot or an ellipse)."""
+    def cylinder(self, centre, radius, depth, mat, axis="Z", segments=10, radius2=None, squash=(1.0, 1.0), smooth=False):
+        """A cylinder or frustum. `squash` stretches the two cross-section axes (a slot or an ellipse).
+        With `smooth` its sides are shaded round, a barrel or a roller, while its end caps stay flat and crisp."""
         turn = {"Z": Matrix.Identity(4), "X": Matrix.Rotation(math.pi / 2, 4, "Y"), "Y": Matrix.Rotation(-math.pi / 2, 4, "X")}[axis]
         flat = Matrix.Diagonal((squash[0], squash[1], 1.0, 1.0))
         m = Matrix.Translation(centre) @ turn @ flat
@@ -197,6 +368,9 @@ class Part:
             matrix=m,
         )["verts"]
         self._tag(verts, mat)
+        if smooth:
+            for face in {f for v in verts for f in v.link_faces if len(f.verts) <= 4}:
+                face.smooth = True
 
     def prism(self, profile, x0, x1, mat):
         """Extrudes a closed (y, z) outline along X, from x0 to x1."""
@@ -212,6 +386,7 @@ class Part:
     def build(self):
         bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=1e-4)
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+        bury_covered(self.bm)
         mesh = bpy.data.meshes.new(self.name)
         self.bm.to_mesh(mesh)
         self.bm.free()
@@ -232,9 +407,10 @@ class Part:
         bmesh.ops.delete(self.bm, geom=below, context="VERTS")
         self._tag([vert for vert in verts if vert.is_valid], mat)
 
-    def loft(self, stations, mat, segments=12, power=2.0):
+    def loft(self, stations, mat, segments=12, power=2.0, smooth=False):
         """A body along Y through elliptical cross-sections `(y, centre_x, centre_z, radius_x, radius_z)`.
-        `power` squares them off: 2 is an ellipse, higher is boxier."""
+        `power` squares them off: 2 is an ellipse, higher is boxier. With `smooth` its skin is shaded
+        as one round surface, while its two end caps stay flat."""
         rings = []
         for y, cx, cz, rx, rz in stations:
             ring = []
@@ -252,6 +428,7 @@ class Part:
                 faces.append(self.bm.faces.new((a[i], a[j], b[j], b[i])))
         for face in faces:
             face.material_index = mat
+            face.smooth = smooth and len(face.verts) == 4
 
     def ring(self, outer, inner, x0, x1, mat):
         """Extrudes the band between two (y, z) loops along X."""

@@ -17,7 +17,8 @@ import { AMV_STEER_SHARES } from '@/sim/slip'
 import { assetUrl } from '@/assets'
 import { notSurface } from './hullmarks'
 import { LightBar, lensOf } from './lightbar'
-import { coatsOf, pick } from './looks'
+import { coatsOf, lookOf, pick } from './looks'
+import { markCreases, weatherVehicle } from './creases'
 
 /** What `Game` needs from a vehicle's model, whatever the kind. */
 export interface VehicleModel {
@@ -112,14 +113,14 @@ const CAR_KEEP = ['red', 'glass'] as const
  */
 export async function parseCarModel(kind: CarKind, data: ArrayBuffer) {
   const { glass } = KINDS[kind]
-  assets.set(
-    kind,
-    parseModel(data, (source) => {
-      if (source.name === 'lamp') return unlitMaterial(source)
-      if (source.name === 'glass' && glass !== undefined) return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: glass, depthWrite: false, ...GLASSY })
-      return null
-    }, { merge: true, keep: CAR_KEEP }),
-  )
+  const model = parseModel(data, (source) => {
+    if (source.name === 'lamp') return unlitMaterial(source)
+    if (source.name === 'glass' && glass !== undefined) return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: glass, depthWrite: false, ...GLASSY })
+    return null
+  }, { merge: true, keep: CAR_KEEP })
+  // A kind worn by the field (the AMV) has its creases marked for its weathering (`creases.ts`).
+  if (lookOf(KINDS[kind].kind).weathering) markCreases(model)
+  assets.set(kind, model)
 }
 
 export async function loadCarModels() {
@@ -212,6 +213,8 @@ export class CarModel implements VehicleModel {
   /** Each seat's head point in the car's frame, from the model's `seat_N` markers. */
   readonly seatMarkers: Vector3[] = []
   private readonly paint: Material
+  /** Its own copies of the model's other lit materials, for a kind worn by the field (`weatherVehicle`). */
+  private readonly worn: Material[]
   private readonly wheelRadius: number
   private readonly maxSteer: number
   private placed = false
@@ -265,6 +268,8 @@ export class CarModel implements VehicleModel {
       const nozzle = /^nozzle_(rear|lift)_\d+$/.exec(node.name)
       if (nozzle) this.nozzles.push({ at: new Vector3(node.position.x, node.position.y, node.position.z), lift: nozzle[1] === 'lift' })
     })
+
+    this.worn = weatherVehicle(model, kind, id, [paint])
 
     model.getObjectByName('body')?.traverse((node) => {
       if (node instanceof Mesh && (node.material === paint || node.material.name === 'merged')) this.skins.push(node)
@@ -490,6 +495,7 @@ export class CarModel implements VehicleModel {
   dispose() {
     this.damage.dispose()
     this.paint.dispose()
+    for (const material of this.worn) material.dispose()
     this.root.removeFromParent()
   }
 }

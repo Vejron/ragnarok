@@ -199,9 +199,9 @@ turret_obj = turret.build()
 gun = Part("gun", parent=turret_obj)
 gun.box((0.0, 0.42, 0.0), (0.26, 0.4, 0.24), PAINT)  # the cradle in the turret's face
 gun.box((-0.19, 0.3, 0.0), (0.12, 0.3, 0.2), METAL)  # the magazine on its left
-gun.cylinder((0.0, 0.85, 0.0), 0.06, 0.5, METAL, axis="Y", segments=6)  # the recoil spring's jacket
-gun.cylinder((0.0, (1.1 + BARREL_LENGTH) / 2, 0.0), 0.035, BARREL_LENGTH - 1.1, METAL, axis="Y", segments=6, radius2=0.03)
-gun.cylinder((0.0, BARREL_LENGTH - 0.09, 0.0), 0.05, 0.18, METAL, axis="Y", segments=6)  # the muzzle brake
+gun.cylinder((0.0, 0.85, 0.0), 0.06, 0.5, METAL, axis="Y", segments=12, smooth=True)  # the recoil spring's jacket
+gun.cylinder((0.0, (1.1 + BARREL_LENGTH) / 2, 0.0), 0.035, BARREL_LENGTH - 1.1, METAL, axis="Y", segments=12, radius2=0.03, smooth=True)
+gun.cylinder((0.0, BARREL_LENGTH - 0.09, 0.0), 0.05, 0.18, METAL, axis="Y", segments=12, smooth=True)  # the muzzle brake
 gun_obj = gun.build()
 
 # --------------------------------------------------------------------------------------------------

@@ -123,6 +123,7 @@ class Skin(common.Part):
         self.bm.faces.new([self.bm.verts.new(point) for point in corners]).material_index = mat
 
     def build(self):
+        common.bury_covered(self.bm)
         mesh = bpy.data.meshes.new(self.name)
         self.bm.to_mesh(mesh)
         self.bm.free()
@@ -406,7 +407,7 @@ gun = Part("gun", parent=turret_obj)
 gun.box((0.0, -0.05, 0.03), (0.11, 0.6, 0.13), GUN)  # receiver
 gun.tube((0.0, 0.24, 0.03), (0.0, GUN_LENGTH - 0.08, 0.03), 0.03, GUN, segments=6)  # barrel
 gun.tube((0.0, 0.24, 0.03), (0.0, 0.5, 0.03), 0.045, GUN, segments=6)  # its jacket
-gun.tube((0.0, GUN_LENGTH - 0.1, 0.03), (0.0, GUN_LENGTH, 0.03), 0.04, GUN, segments=6)  # muzzle brake
+gun.tube((0.0, GUN_LENGTH - 0.09, 0.03), (0.0, GUN_LENGTH, 0.03), 0.04, GUN, segments=6)  # muzzle brake, its back clear of the door's frame
 gun.box((-0.15, -0.05, -0.02), (0.18, 0.26, 0.2), DARK)  # ammunition box
 for sx in (-1, 1):
     gun.tube((sx * 0.07, -0.38, -0.03), (sx * 0.07, -0.38, 0.12), 0.022, DARK)  # spade grips

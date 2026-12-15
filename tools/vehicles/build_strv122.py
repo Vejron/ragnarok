@@ -190,11 +190,13 @@ for side, label in ((-1, "L"), (1, "R")):
         wheel_objects.append(wheel.build())
     # The sprocket is a toothed ring, and the idler a plain small wheel.
     y, z, radius = SPROCKET
+    # A little narrower than the road wheels, which it overlaps, so that their sides do not lie in one plane;
+    # its bars end inside the mud flap behind it.
     wheel = Part(f"wheel_{label}_7", location=(side * TRACK_X, y, z))
-    wheel.cylinder((0, 0, 0), radius, 0.46, METAL, axis="X", segments=9)
+    wheel.cylinder((0, 0, 0), radius, 0.44, METAL, axis="X", segments=9)
     wheel.cylinder((0, 0, 0), radius * 0.55, 0.54, PAINT, axis="X", segments=8)
     for k in range(2):
-        m = Matrix.Rotation(k * math.pi / 2, 4, "X") @ Matrix.Diagonal((0.5, radius * 2.1, 0.07, 1.0))
+        m = Matrix.Rotation(k * math.pi / 2, 4, "X") @ Matrix.Diagonal((0.5, radius * 2.04, 0.07, 1.0))
         wheel._tag(bmesh.ops.create_cube(wheel.bm, size=1.0, matrix=m)["verts"], METAL)
     wheel_objects.append(wheel.build())
     y, z, radius = IDLER
@@ -248,12 +250,12 @@ turret_obj = turret.build()
 
 gun = Part("gun", parent=turret_obj)
 gun.box((0.0, 1.52, 0.0), (0.75, 0.26, 0.55), PAINT)  # the mantlet
-gun.cylinder((0.0, 1.68, 0.0), 0.26, 0.12, DARK, axis="Y", segments=10)  # the rubber cover round the barrel
+gun.cylinder((0.0, 1.68, 0.0), 0.26, 0.12, DARK, axis="Y", segments=16, smooth=True)  # the rubber cover round the barrel
 sleeve_end = 4.7
-gun.cylinder((0.0, (1.74 + sleeve_end) / 2, 0.0), 0.13, sleeve_end - 1.74, PAINT, axis="Y", segments=10, radius2=0.115)  # the thermal sleeve
-gun.cylinder((0.0, 3.4, 0.0), 0.17, 0.7, METAL, axis="Y", segments=10)  # the fume extractor
-gun.cylinder((0.0, (sleeve_end + BARREL_LENGTH) / 2, 0.0), 0.09, BARREL_LENGTH - sleeve_end, METAL, axis="Y", segments=8, radius2=0.085)
-gun.cylinder((0.0, BARREL_LENGTH - 0.06, 0.0), 0.1, 0.12, METAL, axis="Y", segments=8)  # the muzzle
+gun.cylinder((0.0, (1.74 + sleeve_end) / 2, 0.0), 0.13, sleeve_end - 1.74, PAINT, axis="Y", segments=16, radius2=0.115, smooth=True)  # the thermal sleeve
+gun.cylinder((0.0, 3.4, 0.0), 0.17, 0.7, METAL, axis="Y", segments=16, smooth=True)  # the fume extractor
+gun.cylinder((0.0, (sleeve_end + BARREL_LENGTH) / 2, 0.0), 0.09, BARREL_LENGTH - sleeve_end, METAL, axis="Y", segments=16, radius2=0.085, smooth=True)
+gun.cylinder((0.0, BARREL_LENGTH - 0.06, 0.0), 0.1, 0.12, METAL, axis="Y", segments=16, smooth=True)  # the muzzle
 gun.box((0.0, BARREL_LENGTH - 0.3, 0.11), (0.1, 0.22, 0.1), DARK)  # the muzzle reference sensor
 gun_obj = gun.build()
 

@@ -128,6 +128,21 @@ def reset_scene():
         MATERIALS.append(m)
 
 
+def faces_near(body, bm):
+    """The faces of the built object `body` (none if it is None) that reach within a centimetre of the
+    mesh `bm`, each as its points in the frame they share."""
+    if body is None:
+        return []
+    lo = [min(v.co[k] for v in bm.verts) - 0.01 for k in range(3)]
+    hi = [max(v.co[k] for v in bm.verts) + 0.01 for k in range(3)]
+    near = []
+    for polygon in body.data.polygons:
+        points = [body.location + body.data.vertices[i].co for i in polygon.vertices]
+        if all(min(p[k] for p in points) < hi[k] and max(p[k] for p in points) > lo[k] for k in range(3)):
+            near.append(points)
+    return near
+
+
 class Part(common.Part):
 
     def __init__(self, name, location=(0.0, 0.0, 0.0), parent=None):
@@ -161,7 +176,8 @@ class Part(common.Part):
             points = [c + (across * math.cos(2 * math.pi * k / sides) + up * math.sin(2 * math.pi * k / sides)) * size[0] / 2 for k in range(sides)]
         self.flat.append(([tuple(p) for p in points], mat, tuple(n)))
 
-    def build(self):
+    def build(self, body=None):
+        """The part's object. Where it lies on the built `body` (a door closed into it), the body's face is kept."""
         bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=1e-4)
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
         for points, mat, normal in self.flat:
@@ -170,6 +186,7 @@ class Part(common.Part):
             face.normal_update()
             if face.normal.dot(Vector(normal)) < 0:
                 face.normal_flip()
+        common.bury_covered(self.bm, faces_near(body, self.bm))
         mesh = bpy.data.meshes.new(self.name)
         self.bm.to_mesh(mesh)
         self.bm.free()
@@ -181,21 +198,6 @@ class Part(common.Part):
         if self.parent:
             obj.parent = self.parent
         return obj
-
-    def cylinder(self, centre, radius, depth, mat, axis="Z", segments=10, radius2=None):
-        turn = {"Z": Matrix.Identity(4), "X": Matrix.Rotation(math.pi / 2, 4, "Y"), "Y": Matrix.Rotation(-math.pi / 2, 4, "X")}[axis]
-        m = Matrix.Translation(centre) @ turn
-        verts = bmesh.ops.create_cone(
-            self.bm,
-            cap_ends=True,
-            cap_tris=False,
-            segments=segments,
-            radius1=radius,
-            radius2=radius if radius2 is None else radius2,
-            depth=depth,
-            matrix=m,
-        )["verts"]
-        self._tag(verts, mat)
 
 
 class Door(Part):
@@ -244,8 +246,9 @@ class Door(Part):
                 rim.normal_flip()
         self.panel = set(bm.faces)
 
-    def build(self, hinge):
-        """The door's object, its origin at `hinge` (the car's frame) and its mesh about it."""
+    def build(self, hinge, body=None):
+        """The door's object, its origin at `hinge` (the car's frame) and its mesh about it. Where the
+        closed door lies on the built `body`, the body's face is kept."""
         bm = self.bm
         bmesh.ops.recalc_face_normals(bm, faces=[f for f in bm.faces if f not in self.panel])
         for points, mat, normal in self.flat:
@@ -254,6 +257,7 @@ class Door(Part):
             face.normal_update()
             if face.normal.dot(Vector(normal)) < 0:
                 face.normal_flip()
+        common.bury_covered(bm, faces_near(body, bm))
         bmesh.ops.translate(bm, vec=-Vector(hinge), verts=bm.verts)
         mesh = bpy.data.meshes.new(self.name)
         bm.to_mesh(mesh)
@@ -295,7 +299,7 @@ def add_wheels(spec, lugs, rim_ratio):
             tag = fore + side
             pivot = empty(f"pivot_{tag}", (x, y, z))
             wheel = Part(f"wheel_{tag}", parent=pivot)
-            wheel.cylinder((0, 0, 0), radius, width, DARK, axis="X", segments=14 if lugs else 12)
+            wheel.cylinder((0, 0, 0), radius, width, DARK, axis="X", segments=14 if lugs else 16, smooth=not lugs)
             wheel.cylinder((0, 0, 0), radius * rim_ratio, width + 0.04, STEEL, axis="X", segments=10)
             # A bar across the rim, so that rolling can be seen.
             wheel.box((0, 0, 0), (width + 0.07, radius * 1.15, 0.07), DARK)
@@ -332,10 +336,10 @@ GULL_FOOT, GULL_WAIST, GULL_ROOF, GULL_HINGE_X = -0.12, 0.37, 0.68, 0.2
 GULL_SIDE, GULL_TOP_X = 0.9, 0.66
 
 
-def gull_door(side):
-    """One gull wing (`door_FL` for side -1): the lower skin from the sill to the waist, the side glass
-    leaning in to the roof, and the roof panel up to the hinge on the car's middle. Dark inside, so an
-    opened door shows its lining. Its origin is the roof hinge's front end."""
+def gull_door(side, body):
+    """One gull wing (`door_FL` for side -1) of the built `body`: the lower skin from the sill to the
+    waist, the side glass leaning in to the roof, and the roof panel up to the hinge on the car's middle.
+    Dark inside, so an opened door shows its lining. Its origin is the roof hinge's front end."""
     name = "door_FL" if side < 0 else "door_FR"
     door = Part(name)
     x, inward = side * GULL_SIDE, (-side * 0.03, 0.0, 0.0)
@@ -352,7 +356,7 @@ def gull_door(side):
     # The roof panel from the glass's edge in to the hinge, and its lining.
     door.slab([(top, 0.02, GULL_ROOF), (top, GULL_REAR, GULL_ROOF), (side * GULL_HINGE_X, GULL_REAR, GULL_ROOF + 0.01), (side * GULL_HINGE_X, -0.02, GULL_ROOF + 0.01)], (0.0, 0.0, 0.025), PAINT)
     door.slab([(top - side * 0.02, -0.02, GULL_ROOF - 0.02), (top - side * 0.02, GULL_REAR + 0.03, GULL_ROOF - 0.02), (side * (GULL_HINGE_X + 0.02), GULL_REAR + 0.03, GULL_ROOF - 0.01), (side * (GULL_HINGE_X + 0.02), 0.0, GULL_ROOF - 0.01)], (0.0, 0.0, 0.015), DARK)
-    obj = door.build()
+    obj = door.build(body)
     common.rebase(obj, (side * GULL_HINGE_X, GULL_FRONT, GULL_ROOF))
     return obj
 
@@ -431,7 +435,7 @@ def build_roadster():
     for x, y, z in LIFT_NOZZLES:
         body.cylinder((x, y, z), 0.07, 0.06, STEEL, axis="Z", segments=8)
     body_obj = body.build()
-    doors = [gull_door(-1), gull_door(1)]
+    doors = [gull_door(-1, body_obj), gull_door(1, body_obj)]
     # The door as the game knows it: its foot's front outer corner, how long and tall it is, and the roof hinge.
     print(f"doors roadster: hinge_L (game) [{-w:.3f}, {GULL_FOOT:.3f}, {-GULL_FRONT:.3f}] length {GULL_FRONT - GULL_REAR:.3f} height {GULL_ROOF - GULL_FOOT:.3f} roof [{-GULL_HINGE_X:.3f}, {GULL_ROOF:.3f}]")
     wheels = add_turbine_wheels(spec)
@@ -453,8 +457,8 @@ def add_turbine_wheels(spec):
             tag = fore + side
             pivot = empty(f"pivot_{tag}", (x, y, z))
             wheel = Part(f"wheel_{tag}", parent=pivot)
-            wheel.cylinder((0, 0, 0), radius, width, DARK, axis="X", segments=14)
-            wheel.cylinder((0, 0, 0), radius * 0.7, width + 0.02, STEEL, axis="X", segments=14)
+            wheel.cylinder((0, 0, 0), radius, width, DARK, axis="X", segments=16, smooth=True)
+            wheel.cylinder((0, 0, 0), radius * 0.7, width + 0.02, STEEL, axis="X", segments=14, smooth=True)
             # The fins on the outer face, dark slots drawn flat on the disc, and the hub.
             s = 1 if x > 0 else -1
             outer = (width + 0.02) / 2 + 0.003
@@ -552,7 +556,7 @@ def build_snowmobile():
     for side, x in (("L", -0.22), ("R", 0.22)):
         pivot = empty(f"pivot_R{side}", (x, -spec["axle"], z))
         wheel = Part(f"wheel_R{side}", parent=pivot)
-        wheel.cylinder((0, 0, 0), 0.19, 0.05, STEEL, axis="X", segments=12)
+        wheel.cylinder((0, 0, 0), 0.19, 0.04, STEEL, axis="X", segments=12)  # its outer face inside the tunnel's side
         wheel.box((0, 0, 0), (0.06, 0.3, 0.05), DARK)
         built.append(wheel.build())
     add_seats([(0.0, -0.1, 1.05), (0.0, -0.8, 1.15)])
@@ -679,8 +683,8 @@ def build_technical():
     # The gun pitches in the cradle: receiver, a long barrel with a muzzle brake, spade grips and the box.
     gun = Part("gun", parent=turret_obj)
     gun.box((0.0, -0.12, 0.02), (0.13, 0.55, 0.15), DARK)
-    gun.cylinder((0.0, 0.62, 0.03), 0.032, 1.1, DARK, axis="Y", segments=8)
-    gun.cylinder((0.0, 1.15, 0.03), 0.05, 0.1, DARK, axis="Y", segments=8)
+    gun.cylinder((0.0, 0.62, 0.03), 0.032, 1.1, DARK, axis="Y", segments=8, smooth=True)
+    gun.cylinder((0.0, 1.15, 0.03), 0.05, 0.1, DARK, axis="Y", segments=8, smooth=True)
     gun.box((0.0, -0.44, 0.0), (0.18, 0.04, 0.12), STEEL)
     gun.box((0.14, -0.08, -0.03), (0.13, 0.22, 0.16), STEEL)
     gun_obj = gun.build()
@@ -868,8 +872,8 @@ def amv_wheels(spec):
             tag = name[0] + side + name[1:]
             pivot = empty(f"pivot_{tag}", (x, -game_z, z))
             wheel = Part(f"wheel_{tag}", parent=pivot)
-            wheel.cylinder((0, 0, 0), radius, width, DARK, axis="X", segments=14)
-            wheel.cylinder((0, 0, 0), radius * 0.55, width + 0.04, PAINT, axis="X", segments=8)
+            wheel.cylinder((0, 0, 0), radius, width, DARK, axis="X", segments=16, smooth=True)
+            wheel.cylinder((0, 0, 0), radius * 0.55, width + 0.04, PAINT, axis="X", segments=8, smooth=True)
             wheel.cylinder((0, 0, 0), radius * 0.2, width + 0.08, STEEL, axis="X", segments=6)
             # Chunky tread blocks round the tyre, so that rolling can be seen.
             for k in range(6):
@@ -938,12 +942,12 @@ def build_amv():
 
     # The two tubes pitch about the pivot, each in an armoured sleeve near the breech, behind one mantlet.
     gun = Part("gun", parent=turret_obj)
-    gun.box((0.0, 0.85, 0.0), (1.0, 0.25, 0.42), PAINT)
+    gun.box((0.0, 0.85, 0.0), (0.96, 0.25, 0.42), PAINT)  # a little narrower than the slot, so their sides do not meet
     for side in (-1, 1):
         x = side * AMV_TUBE_X
         gun.box((x, 0.6, 0.0), (0.3, 1.4, 0.3), PAINT)
-        gun.cylinder((x, 1.4 + (AMV_BARREL - 1.4) / 2, 0.0), 0.085, AMV_BARREL - 1.4, DARK, axis="Y", segments=10)
-        gun.cylinder((x, AMV_BARREL - 0.08, 0.0), 0.105, 0.16, DARK, axis="Y", segments=10)
+        gun.cylinder((x, 1.4 + (AMV_BARREL - 1.4) / 2, 0.0), 0.085, AMV_BARREL - 1.4, DARK, axis="Y", segments=16, smooth=True)
+        gun.cylinder((x, AMV_BARREL - 0.08, 0.0), 0.105, 0.16, DARK, axis="Y", segments=16, smooth=True)
     gun_obj = gun.build()
     wheels = amv_wheels(spec)
     # Head points for the seats (the crew is sealed in and never drawn): driver, operator, rider.
@@ -1303,7 +1307,7 @@ def styled_wheels(spec, style, rim_ratio=0.62):
             tag, out = fore + side, (-1 if side == "L" else 1)
             pivot = empty(f"pivot_{tag}", (x, y, z))
             wheel = Part(f"wheel_{tag}", parent=pivot)
-            wheel.cylinder((0, 0, 0), radius, width, DARK, axis="X", segments=12)
+            wheel.cylinder((0, 0, 0), radius, width, DARK, axis="X", segments=16, smooth=True)
             face = out * (width / 2 + 0.004)
             if style == "steel":
                 wheel_face(wheel, face, out, (rim * 0.78, rim), 12, lambda r, k: (DARK if k % 3 == 0 else STEEL) if r == 0 else DARK)
@@ -1649,7 +1653,7 @@ def build_saloon(name, c, heads, details=None):
 
     body_obj = body.build()
     # Each door's hinge: on its front seam, on the outer skin and at the foot of the door.
-    door_objs = [doors[sx].build((sx * width(d0), y_of(d0), door_foot)) for sx in (-1, 1)]
+    door_objs = [doors[sx].build((sx * width(d0), y_of(d0), door_foot), body_obj) for sx in (-1, 1)]
     print(f"doors {name}: hinge_L (game) [{-width(d0):.3f}, {door_foot:.3f}, {d0 - hz:.3f}] length {d1 - d0:.3f} height {door_top - door_foot:.3f}")
     wheels = styled_wheels(spec, c.get("wheels", "steel"), c.get("rim", 0.62))
     add_seats(to_blender(heads))
