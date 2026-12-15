@@ -58,7 +58,10 @@ build then needs no MPFB.
   vertex (`INFLUENCES`), as both clients skin. The weights stay smooth, so a body bends at its joints.
 - **Textures it**: the skin by its tone (`skin_<tone>_<sex>`, put on per person by the client), the
   rest from one atlas (`ATLAS`): clothes in greys under their vertex colours (`CLOTHES`), shoes, hair and
-  eyes in their own colours. Logos printed on MakeHuman's clothes are painted out (`LOGOS`).
+  eyes in their own colours. Logos printed on MakeHuman's clothes are painted out (`LOGOS`). Each
+  suit's ambient-occlusion map (`ao_<item>`) is baked into its picture before it is greyed
+  (`OCCLUSION`), shading the armpits, collars and the edges of one layer over another; there are no
+  normal maps.
 - **Dresses it**: a soldier's helmet and an officer's cap are lofted over the head. The
   high-visibility vests are not geometry: the shirt carries a pattern in its picture's alpha (`VEST`:
   the vest, the cross, the bands) and a role mark in its vertex colours' alpha (`ROLE`), and both

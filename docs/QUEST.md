@@ -350,8 +350,8 @@ the aim pose.
   barrel's heading and climb in tenths of a milliradian (whole milliradians put a shot 20 cm off at
   400 m). The server fires from there (`held_barrel` in `mechanics/combat.rs`), no further than 2 m
   from the eye. The look is still the head's, so others see the body face the way the head does.
-- **A shot from the hands is not scattered** (`combat::aim`): the hands are unsteady enough. A
-  shotgun's pellets still spread.
+- **A shot from the hands is not scattered** (`combat::aim`), as no player's is. A shotgun's pellets
+  still spread.
 - **A gun brought to the eye is aimed**: an eye behind the sights holds `BUTTON_ALT`.
 - **A grenade is thrown by the swing** (`throw.rs`): letting go of the trigger throws it at the
   controller's velocity at the fastest of the last `SWING_WINDOW` (0.15 s), not the last frames,
@@ -607,7 +607,8 @@ Most of it is the browser's look ported to the engine; each module's header name
 ### Gunfire
 
 - **Rounds** are flown by the shared `client_core::rounds` and `mounted`, and leave from the
-  shooter's muzzle as drawn (`Fire`'s `muzzles`), closing on their true line over 25 m (`CLOSES`).
+  shooter's muzzle as drawn (`Fire`'s `muzzles`), closing on their true line by where they end, so
+  each is drawn on one straight line from the muzzle.
 - **A streak** (`vkengine::streaks`) is one quad from the round back to the end of its light, turned
   once to face the point between the eyes (turned per eye, a shell's streak twisted), added through
   `tone` so a bright core burns white with no bloom, and never thinner than a few pixels, which keeps a

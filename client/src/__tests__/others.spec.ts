@@ -31,7 +31,7 @@ describe('a snapshot read from the WASM', () => {
     // Its round is new, and is flown all the same; its shots are lost with it.
     expect(view.receive(new Uint8Array(messages.snapshot), 1)).toEqual({
       tick: 1234, ack: 42, ride: 9, rebuilt: false, latest: false, own: null, shots: [], vehicles: [],
-      bullets: [{ id: 77, shooter: 7, item: 2, x: 1.2, y: 1.65, z: -30, vx: 15, vy: -0.2, vz: -270, tick: 1233 }],
+      bullets: [{ id: 77, shooter: 7, item: 2, x: 1.2, y: 1.65, z: -30, vx: 15, vy: -0.2, vz: -270, tick: 1233, reach: 400 }],
     })
     expect(view.baseline).toBe(0)
   })
@@ -45,7 +45,7 @@ describe('a snapshot read from the WASM', () => {
       { shooter: 7, weapon: 0, x: 15, y: 1.6, z: -42, yaw: 0.785, dip: 0.2 },
       { shooter: 1, weapon: 0, x: -0.2, y: 0.9, z: 310, yaw: 0, dip: 1 },
     ])
-    expect(news.bullets).toEqual([{ id: 77, shooter: 7, item: 2, x: 1.2, y: 1.65, z: -30, vx: 15, vy: -0.2, vz: -270, tick: 1233 }])
+    expect(news.bullets).toEqual([{ id: 77, shooter: 7, item: 2, x: 1.2, y: 1.65, z: -30, vx: 15, vy: -0.2, vz: -270, tick: 1233, reach: 400 }])
     // The receiver, sent as differences, which on no baseline are the values themselves; with what only they are told.
     expect(news.own).toMatchObject({
       place: { x: 0.25, y: 0, z: 0 }, heading: { yaw: -0.12 }, motion: { vy: 6.5 },

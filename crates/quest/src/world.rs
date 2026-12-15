@@ -1835,7 +1835,23 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 let eyes: [f64; 3] = std::array::from_fn(|k| floor[k] + f64::from((pose(0).1[k] + pose(1).1[k]) * 0.5));
                 let zoom = scoped.as_ref().map_or(1.0, |scope| f64::from(scope.zoom));
                 let near = |at: [f64; 3]| ((at[0] - eyes[0]).powi(2) + (at[1] - eyes[1]).powi(2) + (at[2] - eyes[2]).powi(2)).sqrt() / zoom < client_core::figure::ik::LAYER_RANGE;
-                let in_flight = others::in_flight(&link.client.entities.store);
+                let mut in_flight = others::in_flight(&link.client.entities.store);
+                // A shot from the vehicle one drives leaves its barrel as drawn, as the browser's `Projectiles` draws it.
+                {
+                    let entities = &mut link.client.entities;
+                    let hull = driven.and_then(|(id, position, rotation)| {
+                        let sampled = entities.store.sampled_one(id)?;
+                        let (place, turn) = (sampled.component::<shared::replicated::Place>()?, sampled.component::<shared::replicated::Orientation>()?);
+                        Some(client_core::shells::Hull {
+                            sampled: client_core::shells::Pose { position: [place[0], place[1], place[2]], rotation: [turn[0], turn[1], turn[2], turn[3]].map(|c| c as f32) },
+                            drawn: client_core::shells::Pose { position: position.map(f64::from), rotation },
+                        })
+                    });
+                    entities.shells.retain(|id| in_flight.iter().any(|shot| shot.id == id));
+                    for shot in &mut in_flight {
+                        shot.position = entities.shells.drawn(shot.id, shot.position, hull);
+                    }
+                }
                 tally.flying = tally.flying.max(gunfire.draw(tick, seconds, &mut link.client.entities.rounds, &in_flight, &mut bodies, &mut engine.streaks, &mut engine.particles, |x, z| streamer.surface_at(x, z), |at| {
                     // At or under the water's surface, waves and all, or its still level, as the browser's `Surroundings.watery`.
                     let physics = &link.client.world.physics;

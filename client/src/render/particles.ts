@@ -40,8 +40,9 @@ export interface ParticleSpec {
    * is light with no edge at all; `flipbook` plays the engine's book of a blast once over its life, fire
    * and then smoke: `glow` is how bright its fire burns and `color` the colour of its smoke; `smokebook`
    * plays the book of the smoke that stands after a blast, a cloud that rolls over and trails a tail.
+   * `spark` is a hot grain as a line of light as thin as it is, blurred out behind it by its motion.
    */
-  shape?: 'round' | 'puff' | 'drop' | 'glare' | 'flipbook' | 'smokebook'
+  shape?: 'round' | 'puff' | 'drop' | 'glare' | 'flipbook' | 'smokebook' | 'spark'
   /** Water: glows with the sun behind it and its drops glint (spray, mist). */
   scatter?: boolean
 }

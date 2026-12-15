@@ -96,9 +96,6 @@ export class Rockets {
   private readonly slugMaterial = new Material({ color: 0xffb020, lit: false, fog: false })
   /** An autocannon round: the same slug, a third the size. */
   private readonly smallSlug = cylinderGeometry(0.15, 0.15, 1, 8)
-  /** A gun's round: a thin white-hot core; its streak is a ribbon (`trails.ts`). */
-  private readonly bullet = cylinderGeometry(0.014, 0.014, 1.2, 5)
-  private readonly bulletMaterial = new Material({ color: 0xfff6dc, lit: false, fog: false })
   /** An Ion's blaster bolt: a rod of green light a couple of metres long; its glow is a ribbon (`trails.ts`). */
   private readonly bolt = cylinderGeometry(0.07, 0.07, 2.2, 6)
   private readonly boltMaterial = new Material({ color: 0x9cff9c, lit: false, fog: false })
@@ -136,6 +133,9 @@ export class Rockets {
 
   /** Places projectile `id`, creating it on first sight. `velocity` only gives a rocket's or a shell's heading. */
   place(id: number, kind: number, position: readonly [number, number, number], velocity: readonly [number, number, number]) {
+    // A gun's round is its tracer alone (`trails.ts`), as shooters draw one: a body round its head would
+    // be a second, fatter streak on the thin line.
+    if (kind === BULLET) return
     let mesh = this.meshes.get(id)
     if (!mesh) {
       if (kind === GRENADE) mesh = new Mesh(this.ball, this.ballMaterial)
@@ -165,8 +165,6 @@ export class Rockets {
           fin.rotation.y = turn
           mesh.add(fin)
         }
-      } else if (kind === BULLET) {
-        mesh = new Mesh(this.bullet, this.bulletMaterial)
       } else if (kind === BOLT) {
         mesh = new Mesh(this.bolt, this.boltMaterial)
       } else if (kind === TORPEDO) {
@@ -319,8 +317,6 @@ export class Rockets {
     this.slug.dispose()
     this.slugMaterial.dispose()
     this.smallSlug.dispose()
-    this.bullet.dispose()
-    this.bulletMaterial.dispose()
     this.ball.dispose()
     this.roundShot.dispose()
     this.ironMaterial.dispose()

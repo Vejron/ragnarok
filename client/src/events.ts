@@ -26,7 +26,7 @@ import type { Rocking } from '@/render/rocking'
 import { locate, onGlass, type HullMarks, type MarkKind } from '@/render/hullmarks'
 import { explosion } from '@/render/explosion'
 import { HULL, blastLights, blastOf, hullHit, sootCalibre, type ExplosionProfile } from '@/render/looks'
-import { LAUNCHER, PISTOL, RIFLE, SHOTGUN, smallArmsOf, type MuzzleProfile } from '@/render/gunfire'
+import { LAUNCHER, PISTOL, smallArmsOf, type MuzzleProfile } from '@/render/gunfire'
 import type { Rockets } from '@/render/rockets'
 import { BOLT, type Rounds } from '@/render/rounds'
 import type { Scene } from '@/render/scene'
@@ -36,7 +36,7 @@ import type { ProjectileTrails } from '@/render/trails'
 import { crashBurst, scrapeSparks, type FxWorld } from '@/render/tyres'
 import { vehicleDef } from '@/sim/vehicles'
 import { EYE_HEIGHT, TITAN_RIDE_HEIGHT, TUPP_LASER_DAMAGE, TUPP_LASER_RANGE } from '@/sim/consts'
-import { hitscanGunFor, ITEM_SNIPER, itemDef } from '@/sim/items'
+import { hitscanGunFor, hitscanItemFor, ITEM_SNIPER, itemDef } from '@/sim/items'
 import type { Surroundings } from '@/surroundings'
 import type { VehicleSounds } from '@/vehicleaudio'
 import type { WorldView } from '@/worldview'
@@ -511,7 +511,7 @@ export class Events {
         this.world.blips.fired(shot.shooter, from.x, from.z, performance.now())
         const landed = from.distanceTo(to) < gun.range - 1
         // The local player's own shot went off when they fired it (`Game.fireFeedback`).
-        if (shot.shooter !== local) this.soldierFired(shot.shooter, from, this.aim(from, to), gun.pellets > 1 ? SHOTGUN : RIFLE)
+        if (shot.shooter !== local) this.soldierFired(shot.shooter, from, this.aim(from, to), smallArmsOf(hitscanItemFor(shot.weapon) ?? -1))
         if (gun.pellets > 1) {
           // No rays for a spread: each pellet is drawn where it landed.
           if (landed && !surroundings.watery(to, 0.2)) {

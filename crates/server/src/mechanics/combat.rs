@@ -744,17 +744,16 @@ fn crosshair_muzzle(world: &World, pivot: [f32; 3], eye: [f32; 3], look_dir: [f3
     (len < 1e-3 || world.physics.cast_ray(eye, to.map(|v| v / len), len, ignore).is_none()).then_some(muzzle)
 }
 
-/// The cone a shot of `item` is scattered over, `bloom` wider from held fire if it blooms: aim held
-/// (`BUTTON_ALT`) tightens it, and makes the first shot of a gun that blooms dead true, unless the gun
-/// is held in `one_arm`, which widens it by `ONE_ARM_SPREAD` and can steady it no more.
-pub(crate) fn effective_spread(item: &ItemDef, buttons: u32, one_arm: bool, bloom: f32) -> f32 {
-    let bloom = if item.bloom.any() { bloom } else { 0.0 };
+/// The cone a bot's shot of `item`, or a shotgun's further pellets, are scattered over: aim held
+/// (`BUTTON_ALT`) tightens it, unless the gun is held in `one_arm`, which widens it by `ONE_ARM_SPREAD`
+/// and can steady it no more.
+pub(crate) fn effective_spread(item: &ItemDef, buttons: u32, one_arm: bool) -> f32 {
     if one_arm {
-        item.spread + bloom + ONE_ARM_SPREAD
+        item.spread + ONE_ARM_SPREAD
     } else if buttons & BUTTON_ALT != 0 {
-        if item.bloom.any() && bloom <= 0.0 { 0.0 } else { item.spread * AIM_SPREAD_SCALE + bloom * AIM_BLOOM_SCALE }
+        item.spread * AIM_SPREAD_SCALE
     } else {
-        item.spread + bloom
+        item.spread
     }
 }
 
@@ -809,6 +808,8 @@ struct Aim {
     dir: [f32; 3],
     vehicle: u32,
     back: u32,
+    /// How far along it the first wall or soldier stands, metres, if anything does within range.
+    reach: Option<f32>,
 }
 
 /// A gun held in the player's own hands is believed no further from their eye than this, metres: an
@@ -836,16 +837,16 @@ fn held_barrel(world: &World, centre: [f32; 3], eye: [f32; 3], barrel: &ClientAi
 }
 
 /// How player `id` aims `item`: along the crosshair's own line, or from their eye (their head, in a seat)
-/// towards what it is on if a wall is in the way of that, scattered over the item's cone; or, looking
-/// down its scope, straight along the look. In first person the camera is the eye, so the crosshair's
-/// line is the eye's: the shot goes along the look from there, scattered. On foot with the gun in their
-/// own hands (`Player::barrel`) the shot leaves its muzzle along its barrel and is not scattered at
-/// all, from the hip, under held fire or in one arm: the hands that hold it are the player's own, and
-/// are unsteady enough.
+/// towards what it is on if a wall is in the way of that; or, looking down its scope, straight along
+/// the look. In first person the camera is the eye, so the crosshair's line is the eye's: the shot goes
+/// along the look from there. On foot with the gun in their own hands (`Player::barrel`, in a headset)
+/// the shot leaves its muzzle along its barrel. A player's shot goes true, its recoil climbing the aim
+/// for the next, and the clients draw it from the gun towards where it ends (`Aim::reach`). A bot has
+/// no camera: it aims its look from the eye itself, scattered over the item's cone
+/// (`effective_spread`), its hands being unsteady.
 fn aim(world: &mut World, id: u32, item: &ItemDef) -> Option<Aim> {
     let player = world.entities.get::<Player>(id)?;
     let input = player.input;
-    let bloom = player.hands.bloom;
     let pitch = from_mrad(input.pitch()).clamp(-MAX_PITCH, MAX_PITCH);
     let yaw = from_mrad(input.yaw);
     let look_dir = look(yaw, pitch);
@@ -855,18 +856,12 @@ fn aim(world: &mut World, id: u32, item: &ItemDef) -> Option<Aim> {
     let right = [yaw.cos(), 0.0, -yaw.sin()];
     let (origin, pivot, vehicle) = match world.seated_head(id) {
         Some((vehicle, head)) => (head, [head[0] + right[0] * PASSENGER_SHOULDER, head[1] + PASSENGER_HEIGHT, head[2] + right[2] * PASSENGER_SHOULDER], vehicle),
-        None => (
-            player.eye(),
-            player.pivot(),
-            0,
-        ),
+        None => (player.eye(), player.pivot(), 0),
     };
-    // Looking down a scope the camera is the eye, so the shot goes straight along the look
-    // direction, true; held in one hand, not even then.
     let scoped = item.scope && input.buttons() & BUTTON_ALT != 0;
-    let one_arm = one_armed(world, id);
+    let bot = world.entities.has::<Bot>(id);
     // A bot has no camera: it aims its look from the eye itself. In first person the camera is the eye.
-    let eye_line = scoped || player.first_person() || world.entities.has::<Bot>(id);
+    let eye_line = scoped || player.first_person() || bot;
     let barrel = player.barrel.filter(|_| vehicle == 0);
     let centre = player.character.position;
     let (origin, aim) = match (barrel, crosshair_muzzle(world, pivot, origin, look_dir, vehicle).filter(|_| !eye_line)) {
@@ -875,26 +870,35 @@ fn aim(world: &mut World, id: u32, item: &ItemDef) -> Option<Aim> {
         (None, None) if eye_line => (origin, look_dir),
         (None, None) => (origin, crosshair_dir(world, id, back, pivot, origin, look_dir, item.range, vehicle)),
     };
-    let true_line = barrel.is_some() || scoped && !one_arm;
-    let dir = if true_line { aim } else { scatter(world, aim, effective_spread(item, input.buttons(), one_arm, bloom)) };
-    Some(Aim { origin, dir, vehicle, back })
+    let dir = if bot { scatter(world, aim, effective_spread(item, input.buttons(), one_armed(world, id))) } else { aim };
+    let reach = sight(world, id, back, origin, dir, item.range, vehicle);
+    Some(Aim { origin, dir, vehicle, back, reach })
 }
 
-/// Fires gun `item` from player `id`'s eye (their head, in a seat), towards what the crosshair is on.
+/// How far along the unit `dir` from `origin` the first wall or soldier is (as they stood `back` ticks
+/// ago, `shooter` and vehicle `ignore` not in the way), within `range` metres: where a round fired
+/// there now is likely to end. `None` when nothing is.
+fn sight(world: &World, shooter: u32, back: u32, origin: [f32; 3], dir: [f32; 3], range: f32, ignore: u32) -> Option<f32> {
+    let wall = world.physics.cast_ray(origin, dir, range, ignore);
+    let met = first_hurtbox_hit(world, origin, dir, wall.unwrap_or(range), Some(shooter), back, None).map(|(_, t)| t);
+    met.or(wall)
+}
+
+/// Fires gun `item` from player `id`'s gun (their head, in a seat), towards what the crosshair is on.
 fn fire_gun(world: &mut World, id: u32, item: &ItemDef) {
-    let Some(Aim { origin, dir, vehicle, back }) = aim(world, id, item) else { return };
-    let (buttons, bloom) = world.entities.get::<Player>(id).map_or((0, 0.0), |player| (player.input.buttons(), player.hands.bloom));
+    let Some(Aim { origin, dir, vehicle, back, reach }) = aim(world, id, item) else { return };
+    let buttons = world.entities.get::<Player>(id).map_or(0, |player| player.input.buttons());
     make_shot(world, origin, Some(id), dir);
 
     if item.projectile {
-        // The round leaves the eye and flies on its own, so it takes time to arrive and drops a little.
+        // The round leaves the gun and flies on its own, so it takes time to arrive and drops a little.
         let velocity = dir.map(|v| v * BULLET_SPEED);
         let gun = gun_for_weapon(item.weapon);
         let bullet_id = world.launch(Flying::new(PROJECTILE_BULLET, id, origin, velocity, (item.range / BULLET_SPEED * TICK_RATE as f32).ceil() as u32).aboard(vehicle).of(gun).rewound(back));
         // Clients fly it themselves from this: where, which way, how fast, and when.
         let [x, y, z] = origin.map(to_cm);
         let [vx, vy, vz] = velocity.map(to_cm_i16);
-        world.bullets.push(BulletSpawn { id: bullet_id, shooter: id, item: gun, x, y, z, vx, vy, vz, tick: world.tick });
+        world.bullets.push(BulletSpawn { id: bullet_id, shooter: id, item: gun, x, y, z, vx, vy, vz, tick: world.tick, reach: reach.map_or(0, |reach| (reach * 10.0).round().clamp(1.0, f32::from(u16::MAX)) as u16) });
         return;
     }
     // A nuisance to a vehicle, not a way to kill one.
@@ -903,7 +907,7 @@ fn fire_gun(world: &mut World, id: u32, item: &ItemDef) {
     // Every pellet is its own ray through the same rewound world. The first goes along the aim as it
     // is (scattered once, above), the rest are scattered around it. Each is announced where it ended,
     // so a client can show where a spread landed; only the first carries the gun's own weapon id.
-    let spread = effective_spread(item, buttons, one_armed(world, id), bloom);
+    let spread = effective_spread(item, buttons, one_armed(world, id));
     for pellet in 0..item.pellets {
         let ray = if pellet == 0 { dir } else { scatter(world, dir, spread) };
         let (end, _) = hitscan(world, id, origin, ray, &round, vehicle, back);
@@ -1278,9 +1282,6 @@ fn use_item(world: &mut World, id: u32) {
                 player.hands.fire_cooldown = item.cooldown_ticks;
                 player.hands.hotbar[slot].ammo -= 1;
                 fire_gun(world, id, &item);
-                // The shot went at the cone as it was; the next one goes wider.
-                let mut player = world.entities.of_mut::<Player>(id);
-                player.hands.bloom = item.bloom.fired(player.hands.bloom);
             }
         }
         ItemKind::Grenade | ItemKind::Launcher | ItemKind::Flare => {
@@ -1361,7 +1362,6 @@ fn spoil_bandage(world: &mut World, damaged: &Damaged) {
 fn let_go(world: &mut World, died: &Died) {
     if let Some(mut player) = world.entities.get_mut::<Player>(died.victim) {
         player.hands.fire_cooldown = 0;
-        player.hands.bloom = 0.0;
         player.interrupt();
     }
 }
@@ -1389,10 +1389,6 @@ impl Mechanic for Combat {
             player.barrel_age += 1;
             if player.barrel_age > BARREL_STALE_TICKS {
                 player.barrel = None;
-            }
-            // Held fire keeps a gun's bloom; let go, the cone closes again.
-            if !player.hands.trigger_held {
-                player.hands.bloom = (player.hands.bloom - BLOOM_RECOVER * dt).max(0.0);
             }
             if !alive {
                 if due {

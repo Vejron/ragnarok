@@ -51,9 +51,12 @@ export interface ParticleSpec {
    * smoke, which the sun and lamps light. `smokebook` plays the book of the smoke that stands after a
    * blast instead: a cloud that rolls over and trails a tail, in `color` to `colorEnd`, with no fire.
    * Both are alpha-blended whatever `blend` says, and one under `BOOK_DETAIL` metres across is read
-   * from a smaller size of its book, so a small blast is not as finely wrought as a big one.
+   * from a smaller size of its book, so a small blast is not as finely wrought as a big one. `spark` is
+   * a hot grain as a line of light: as thin as `size` (fainter where that is under a pixel), its head
+   * where it is and its streak behind it as far as it crosses the view in a sixtieth of a second, hot
+   * at birth and cooling fast. It ignores `stretch`.
    */
-  shape?: 'round' | 'puff' | 'drop' | 'glare' | 'flipbook' | 'smokebook'
+  shape?: 'round' | 'puff' | 'drop' | 'glare' | 'flipbook' | 'smokebook' | 'spark'
   /**
    * Water rather than smoke: it scatters sunlight forward, so it glows when the sun is behind it and
    * its drops glint, as spray and mist do against the light.
@@ -93,6 +96,7 @@ const PF_SCATTER = 128
 const PF_EMISSIVE = 256
 const PF_FLIPBOOK = 512
 const PF_SMOKEBOOK = 1024
+const PF_SPARK = 2048
 /** Frames between reads of the live count. */
 const COUNT_EVERY = 10
 
@@ -215,7 +219,7 @@ export class ParticleSystem extends Effect {
     const book = spec.shape === 'flipbook' || spec.shape === 'smokebook'
     const additive = spec.blend === 'additive' && !book
     this.classes |= additive ? 2 : 1
-    w[o + 23] = (spec.bounce ? PF_BOUNCE : 0) | (additive ? PF_ADDITIVE : 0) | (spec.fog === false ? PF_NO_FOG : 0) | (spec.shape === 'puff' ? PF_PUFF : 0) | (spec.shape === 'drop' ? PF_DROP : 0) | (spec.shape === 'glare' ? PF_GLARE : 0) | (spec.hold ? PF_HOLD : 0) | (spec.scatter ? PF_SCATTER : 0) | (spec.emissive ? PF_EMISSIVE : 0) | (book ? PF_FLIPBOOK : 0) | (spec.shape === 'smokebook' ? PF_SMOKEBOOK : 0)
+    w[o + 23] = (spec.bounce ? PF_BOUNCE : 0) | (additive ? PF_ADDITIVE : 0) | (spec.fog === false ? PF_NO_FOG : 0) | (spec.shape === 'puff' ? PF_PUFF : 0) | (spec.shape === 'drop' ? PF_DROP : 0) | (spec.shape === 'glare' ? PF_GLARE : 0) | (spec.hold ? PF_HOLD : 0) | (spec.scatter ? PF_SCATTER : 0) | (spec.emissive ? PF_EMISSIVE : 0) | (book ? PF_FLIPBOOK : 0) | (spec.shape === 'smokebook' ? PF_SMOKEBOOK : 0) | (spec.shape === 'spark' ? PF_SPARK : 0)
     const a = toLinear(spec.color, this.color)
     const b = toLinear(color2, this.color2)
     c[o + 24] = a.r; c[o + 25] = a.g; c[o + 26] = a.b

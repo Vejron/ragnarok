@@ -13,11 +13,6 @@ use std::collections::VecDeque;
 /// How fast a round's fall grows, m/s².
 const FALL: f32 = GRAVITY * BULLET_GRAVITY_SCALE;
 
-/// How far a round flies before it is drawn on the line it really takes, metres: it leaves the gun
-/// as the shooter is drawn, which is not where the server fired it (from the eye, of a soldier drawn
-/// a little in the past, or one's own a little ahead), and the difference closes over this distance.
-const CLOSES: f32 = 25.0;
-
 /// The rounds flown at once at most. A round past its gun's range is dropped, so this is only
 /// reached in a fight far bigger than a frame has bodies to draw.
 const MOST: usize = 512;
@@ -55,12 +50,38 @@ struct Round {
     item: u8,
     /// Whether `leaving` has reached its firing.
     left: bool,
-    /// From where it left to the muzzle it is drawn leaving, metres; closed over `CLOSES`.
+    /// From where it left to the muzzle it is drawn leaving, metres. The round leaves the gun as the
+    /// shooter is drawn, which is not where the server fired it (from the eye, of a soldier drawn a
+    /// little in the past, or one's own a little ahead), and the difference closes over its whole
+    /// flight, so it is drawn on one straight line from the muzzle to where it ends (`Closing`).
     offset: [f64; 3],
+    /// How `offset` closes as it flies.
+    closing: Closing,
+    /// How far it had flown by the frame before, metres.
+    flew: f32,
     /// Where it truly was in the frame before, metres, once it has been flown a frame.
     last: Option<[f64; 3]>,
     /// Whether it has been heard going by the listener.
     cracked: bool,
+}
+
+/// How much of a round's `offset` is left as it flies: all of `kept` at `from` metres flown, closing
+/// linearly to none at `to`, where it ends: where it struck, once the server has said, or before that
+/// where the server saw its line meet something (`BulletSpawn::reach`), or else where its gun's range
+/// runs out.
+#[derive(Clone, Copy, Debug)]
+struct Closing {
+    from: f32,
+    kept: f32,
+    to: f32,
+}
+
+impl Closing {
+    /// How much of the offset is left `flew` metres out.
+    fn at(&self, flew: f32) -> f32 {
+        let span = self.to - self.from;
+        if span <= 0.0 { 0.0 } else { (self.kept * (1.0 - (flew - self.from) / span)).clamp(0.0, self.kept) }
+    }
 }
 
 /// A round as a frame draws it.
@@ -194,13 +215,18 @@ impl Rounds {
         let range = items::def(spawn.item).map_or(0.0, |item| item.range);
         if speed > 0.0 && self.live.len() < MOST {
             let from = [spawn.x, spawn.y, spawn.z].map(|c| f64::from(c) / 100.0);
-            self.live.push(Round { id: spawn.id, shooter: spawn.shooter, from, velocity, tick: spawn.tick, life: (range / speed * TICK_RATE as f32).ceil(), end: None, item: spawn.item, left: false, offset: [0.0; 3], last: None, cracked: false });
+            let life = (range / speed * TICK_RATE as f32).ceil();
+            // It closes on where the server saw its line meet something, or else where its range runs out.
+            let to = if spawn.reach > 0 { f32::from(spawn.reach) / 10.0 } else { life * TICK_DT * speed };
+            let closing = Closing { from: 0.0, kept: 1.0, to };
+            self.live.push(Round { id: spawn.id, shooter: spawn.shooter, from, velocity, tick: spawn.tick, life, end: None, item: spawn.item, left: false, offset: [0.0; 3], closing, flew: 0.0, last: None, cracked: false });
         }
         true
     }
 
-    /// Something went off. A round's end names the round, which is then flown only as far as there:
-    /// true when it was the end of a round held.
+    /// Something went off. A round's end names the round, which is then flown only as far as there, and
+    /// drawn closing on it from where it is drawn now, so it does not jump: true when it was the end of
+    /// a round held.
     pub fn shot(&mut self, shot: &ShotEvent) -> bool {
         if shot.weapon != WEAPON_BULLET {
             return false;
@@ -209,6 +235,7 @@ impl Rounds {
         let at = [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0);
         let gone = (0..3).map(|k| (at[k] - round.from[k]).powi(2)).sum::<f64>().sqrt() as f32;
         round.end = Some((gone / (speed_of(round.velocity) * TICK_DT), at));
+        round.closing = Closing { from: round.flew, kept: round.closing.at(round.flew), to: gone };
         true
     }
 
@@ -238,7 +265,7 @@ impl Rounds {
     }
 
     /// Round `id` is drawn leaving from `muzzle`, metres, where its shooter's gun is drawn: it closes
-    /// on its true line over its first `CLOSES` metres.
+    /// on its true line by where it ends.
     pub fn drawn_from(&mut self, id: u32, muzzle: [f64; 3]) {
         if let Some(round) = self.live.iter_mut().find(|round| round.id == id) {
             round.offset = std::array::from_fn(|k| muzzle[k] - round.from[k]);
@@ -286,7 +313,8 @@ impl Rounds {
             let [vx, vy, vz] = [round.velocity[0], round.velocity[1] - FALL * TICK_DT * n, round.velocity[2]];
             let speed = (vx * vx + vy * vy + vz * vz).sqrt();
             let flew = n * TICK_DT * speed_of(round.velocity);
-            let keep = f64::from((1.0 - flew / CLOSES).max(0.0));
+            round.flew = flew;
+            let keep = f64::from(round.closing.at(flew));
             flown.flying.push(Flying { id: round.id, shooter: round.shooter, position: std::array::from_fn(|k| on[k] + round.offset[k] * keep), heading: [vx / speed, vy / speed, vz / speed], flown: flew, speed });
             true
         });

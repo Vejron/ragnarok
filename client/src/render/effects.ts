@@ -1,4 +1,4 @@
-import { Color, FlashEffects } from '@ragnarok/engine'
+import { Color, FlashEffects, MuzzleFlashes } from '@ragnarok/engine'
 import type { MuzzleProfile } from './gunfire'
 import { tinted } from './groundlight'
 import { dustCloud, halo, type ParticleSpec, type Particles } from './particles'
@@ -53,11 +53,24 @@ const FLARE = new Color().set(2.5, 0.5, 0.3)
 const TRACER_CORE = new Color().set(6, 5.2, 3.6)
 const TRACER_HOT = new Color().set(3, 1.1, 0.25)
 const TRACER_GLOW = new Color().set(1.6, 0.5, 0.1)
-/** A muzzle flare's fire, HDR so that it burns: the white-hot core and the orange of its tongue and petals. */
+/** A backblast's fire, HDR so that it burns: the white-hot core and the orange of its tongue. */
 const FLARE_CORE = new Color().set(6, 5, 3.4)
 const FLARE_FIRE = new Color().set(4, 1.9, 0.6)
-/** Petals of fire round a muzzle flare: a flash hider's star. */
-const PETALS = 4
+/**
+ * A muzzle flash's light at its hottest, linear and far past white: the book's heat is turned to colour
+ * by it, white-hot at the heart through yellow and orange to red at the rim (`MuzzleFlashes`).
+ */
+const FLASH_HEAT = [6, 4.5, 3.5] as const
+/** The glow round a muzzle flash, linear: warmer than the flash's heart, as its rim is. */
+const FLASH_GLOW = [1.5, 0.75, 0.28] as const
+/** How long a flash lasts, seconds: so long, and so much more for each metre of its width. */
+const FLASH_LIFE = [0.035, 0.015] as const
+/** The share of shots whose flash is a weak one, as a gun's is now and then, and how weak. */
+const WEAK_FLASHES = 0.2
+const WEAK = 0.55
+/** The fast grains' colours, white-hot to yellow, and the red they cool to. */
+const GRAINS = [0xffffff, 0xfff0c0, 0xffd27a] as const
+const GRAIN_COOL = 0xff5a14
 /** A gun whose puffs of smoke swell this wide or wider, metres, blows every third of them as a billow from the blast's book. */
 const BILLOW_PUFF = 3
 /** How much wider than the puff it stands for a billow is drawn: the book's ball does not fill its square. */
@@ -69,7 +82,8 @@ type Pool = Pick<Particles, 'spawn'>
 const RING_NIGHT = 0.08
 
 /**
- * Short-lived shot effects in world space. Flashes, sparks, fire and smoke are particles, the same GPU
+ * Short-lived shot effects in world space. A gun's flash at its muzzle is `MuzzleFlashes`, cards cut from
+ * a baked book of flames. Other flashes, sparks, fire and smoke are particles, the same GPU
  * pools a vehicle's plume and a blast use: `glow` for light, `halo` for the glow round it, `smoke` for
  * what blocks it, `blast` for the billows of a big gun's smoke and `blood` for what comes out of a body. Spawning one writes a record and the GPU does the rest. Tracers, a laser's
  * beam, its lens flares and rings on the ground are records of `FlashEffects`, a formula of their age,
@@ -77,6 +91,8 @@ const RING_NIGHT = 0.08
  */
 export class Effects {
   readonly root: FlashEffects
+  /** Guns' flashes at their muzzles. */
+  readonly flashes = new MuzzleFlashes()
   /** The light on the ground against noon's (`Sky.tint`), which a blast's rings over the ground are dimmed by as they are born. */
   readonly light = new Color(1, 1, 1)
   private readonly smoke: Pool
@@ -106,7 +122,7 @@ export class Effects {
    */
   gunfire(muzzle: V, direction: V, gun: MuzzleProfile, fired: number, scene: GunScene, scoped = false) {
     const d = norm(direction)
-    if (!scoped) this.muzzleFlare(muzzle, d, gun)
+    this.muzzleFlare(muzzle, d, gun, scoped)
     const far = len(sub(muzzle, scene.camera))
     if (far > GUN_RANGE) return
     const alive = scene.smoke.alive
@@ -137,19 +153,23 @@ export class Effects {
     const side = beside(d)
     for (const way of gun.brake > 0 ? [-1, 1] : []) {
       const port = add(add(muzzle, d, -0.25), side, way * 0.3)
-      this.flash(add(port, side, way * 0.5), gun.flash * 0.5, 0.1, 0xffd890, 7)
       this.flame(port, [side.x * way * 9, 1, side.z * way * 9], rand(0.15, 0.25), [0.3, gun.flash * 0.3], 0xffc060)
       for (let i = some(gun.brake); i > 0; i--) {
         const speed = rand(4, 11)
         smoke(port, [side.x * way * speed + d.x * 1.5 + rand(-1, 1), rand(-0.6, 1.4), side.z * way * speed + d.z * 1.5 + rand(-1, 1)], gun.hang * rand(0.4, 0.7), gun.puff * rand(0.5, 0.75))
       }
     }
+    // Burning grains of powder: most fast and hot in a narrow cone ahead, streaks of light gone in a
+    // fifth of a second; a few slow ones that go on burning, arc down and bounce.
     for (let i = some(gun.sparks); i > 0; i--) {
-      const v = add(d, spread(), 0.55)
-      const speed = rand(9, 26)
-      // One in five is an ember: slow, and carried about by the air instead of falling.
-      if (i % 5 === 0) this.glow.spawn({ position: muzzle, velocity: [v.x * 5, v.y * 5 + 1, v.z * 5], life: rand(0.9, 1.8), size: [0.06, 0.02], color: 0xffb04a, colorEnd: 0xff3a05, glow: 5, alpha: 1, gravity: 1.2, drag: 2, turbulence: 1.6, wind: 1 })
-      else this.glow.spawn({ position: add(muzzle, d, 0.4), velocity: [v.x * speed, v.y * speed + 1.5, v.z * speed], life: rand(0.3, 0.9), size: [rand(0.06, 0.1), 0.03], color: pick(SPARK), colorEnd: 0xff3a05, glow: 6, stretch: 0.03, alpha: 1, gravity: 9.8, drag: 1.4, bounce: true })
+      const v = norm(add(d, spread(), 0.25))
+      const speed = rand(40, 90)
+      this.glow.spawn({ position: add(muzzle, d, 0.05), velocity: [v.x * speed, v.y * speed, v.z * speed], life: rand(0.06, 0.2), size: [rand(0.004, 0.008), 0.003], color: pick(GRAINS), colorEnd: GRAIN_COOL, glow: 14, alpha: 1, gravity: 9.8, drag: 3, shape: 'spark' })
+    }
+    for (let i = some(gun.embers); i > 0; i--) {
+      const v = norm(add(d, spread(), 0.8))
+      const speed = rand(5, 15)
+      this.glow.spawn({ position: add(muzzle, d, 0.05), velocity: [v.x * speed, v.y * speed + 1, v.z * speed], life: rand(0.5, 1.2), size: [0.01, 0.006], color: 0xffb04a, colorEnd: 0xff3a05, glow: 6, alpha: 1, gravity: 9.8, drag: 1.2, turbulence: 0.6, wind: 1, bounce: true, shape: 'spark' })
     }
     if (gun.dust > 0) {
       const under = add(muzzle, d, Math.min(2, gun.flame))
@@ -160,31 +180,34 @@ export class Effects {
   }
 
   /**
-   * The flash of a shot at `muzzle` along `d`, sized by the gun's `flash` and `flame`: a white-hot core in
-   * a warm glare, a cone of fire shooting out along the bore, and a star of petals round it at a roll
-   * of its own each shot, so no two flashes look alike. Gone in a few hundredths of a second.
+   * The flash of a shot at `muzzle` along `d`, sized by the gun's `flash`, `flame` and `star`: cards of
+   * flame from the muzzle's book, seen from the side and down the bore, a new picture and roll each
+   * shot and now and then a weak one, the jets out of a muzzle brake, and a glow round it all. Gone in a
+   * few hundredths of a second, though always drawn for a frame. Down a scope it is the glow alone, and
+   * faint, as the flash would fill the eye.
    */
-  private muzzleFlare(muzzle: V, d: V, gun: MuzzleProfile) {
-    const size = gun.flash
-    this.flash(add(muzzle, d, size * 0.08), size * 0.45, 0.035, 0xffffff, 10, true)
-    this.flash(add(muzzle, d, size * 0.2), size, 0.05 + 0.015 * size, 0xffc070, 6)
-    // The cone: a wide tongue and a hot core down the middle of it, both shooting a little further out as they go.
-    const reach = Math.max(gun.flame * 1.6, size * 0.8)
-    const jitter = rand(0.8, 1.2)
-    for (const [length, width, color, life] of [[reach * jitter, size * 0.13, FLARE_FIRE, 0.05], [reach * 0.6 * jitter, size * 0.05, FLARE_CORE, 0.035]] as const) {
-      this.root.spawn({ at: add(muzzle, d, length / 2), direction: d, along: length * 0.3, length, size: width, life, color, bright: true, soft: true, fade: 'late' })
-    }
-    // The petals, swept a little forward, each a long thin streak over a short wide one so it tapers.
-    const across = beside(d)
-    const up = { x: d.y * across.z - d.z * across.y, y: d.z * across.x - d.x * across.z, z: d.x * across.y - d.y * across.x }
-    const roll = rand(0, Math.PI * 2)
-    for (let k = 0; k < PETALS; k++) {
-      const angle = roll + (k * Math.PI * 2) / PETALS
-      const out = norm(add(add({ x: across.x * Math.cos(angle), y: across.y * Math.cos(angle), z: across.z * Math.cos(angle) }, up, Math.sin(angle)), d, 0.7))
-      const length = size * rand(0.4, 0.65)
-      this.root.spawn({ at: add(muzzle, out, length / 2), direction: out, length, size: size * 0.035, life: 0.04, color: FLARE_FIRE, bright: true, soft: true, fade: 'late' })
-      this.root.spawn({ at: add(muzzle, out, length / 4), direction: out, length: length / 2, size: size * 0.07, life: 0.035, color: FLARE_FIRE, opacity: 0.8, bright: true, soft: true, fade: 'late' })
-    }
+  private muzzleFlare(muzzle: V, d: V, gun: MuzzleProfile, scoped: boolean) {
+    // A gun that fires light has no flame: its glow alone.
+    const light = gun.flame === 0 && gun.smoke === 0
+    const bare = scoped || light
+    const scale = rand(0.85, 1.15)
+    const strength = Math.random() < WEAK_FLASHES ? WEAK : rand(0.85, 1.1)
+    const glow = (scoped ? 0.15 : 1) * strength
+    const [r, g, b] = FLASH_HEAT
+    this.flashes.spawn({
+      at: muzzle, direction: d,
+      reach: bare ? 0 : Math.max(gun.flame * 1.6, gun.flash * 0.8) * scale,
+      width: bare ? 0 : gun.flash * 0.25 * scale,
+      star: bare ? 0 : gun.star * scale,
+      brake: bare || gun.brake <= 0 ? 0 : gun.flash * 0.4 * scale,
+      brakeAt: gun.flash * 0.05,
+      glow: gun.flash * 0.7,
+      color: new Color().set(r * strength, g * strength, b * strength),
+      glowColor: new Color().set(FLASH_GLOW[0] * glow, FLASH_GLOW[1] * glow, FLASH_GLOW[2] * glow),
+      life: FLASH_LIFE[0] + FLASH_LIFE[1] * gun.flash,
+      variant: Math.floor(Math.random() * 4),
+      roll: rand(0, Math.PI * 2),
+    })
   }
 
   /**
@@ -364,9 +387,12 @@ export class Effects {
     this.smoke.spawn({ position: at, velocity, life, size, color, alpha, gravity: -0.6, drag: 1.2, turbulence: 0.6, wind: 1, spin: [-0.6, 0.6], shape: 'puff', ...more })
   }
 
-  /** One hot speck on an arc, stretched along its flight; `i` picks its colour. */
+  /**
+   * One hot speck on an arc, a line of light blurred along its flight; `size` is how big a spark it
+   * stands for (a few centimetres), of which the speck itself is an eighth. `i` picks its colour.
+   */
   private spark(at: V, velocity: readonly [number, number, number], life: number, size: number, i: number) {
-    this.glow.spawn({ position: at, velocity, life, size: [size, size * 0.3], color: SPARK[i % SPARK.length]!, colorEnd: 0xff3a05, glow: 6, stretch: 0.03, alpha: 1, gravity: 9.8, drag: 0.5 })
+    this.glow.spawn({ position: at, velocity, life, size: [size * 0.125, size * 0.06], color: SPARK[i % SPARK.length]!, colorEnd: 0xff3a05, glow: 8, alpha: 1, gravity: 9.8, drag: 0.5, shape: 'spark' })
   }
 
   /** A flash and a spray of `count` bright specks thrown from `at`, drawn for `reach` of the usual reach. */
@@ -516,9 +542,11 @@ export class Effects {
 
   update(dt: number) {
     this.root.update(dt)
+    this.flashes.update(dt)
   }
 
   dispose() {
     this.root.removeFromParent()
+    this.flashes.removeFromParent()
   }
 }

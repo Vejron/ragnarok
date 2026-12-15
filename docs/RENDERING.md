@@ -265,8 +265,16 @@ What the game spawns with them (blasts, gunfire, smoke screens) is in [EFFECTS.m
 
 - **`Effects`** (`effects.ts`) is every muzzle flash, tracer, spark and puff of a shot. Whatever is round
   in the air goes to the particle pools in `game.ts`: light to `glow` (`shape: 'glare'`, which has no
-  edge), fire and smoke to `smoke` (`shape: 'puff'`), a blast and a big gun's billows to `blast`, halos to
-  `halo`, blood to `blood`.
+  edge; `shape: 'spark'` for a hot grain), fire and smoke to `smoke` (`shape: 'puff'`), a blast and a big
+  gun's billows to `blast`, halos to `halo`, blood to `blood`.
+- **`MuzzleFlashes`** (the engine's, `engine/src/fx/muzzle.ts`) is guns' flashes: cards of a book of
+  flames the GPU bakes once, crossed by the way the eye looks along the bore, and a glow round each laid
+  on the screen with no depth test, in place of bloom ([EFFECTS.md](EFFECTS.md#the-flash)). A frame's
+  flashes are written afresh, a few dozen 64-byte records, and drawn in two calls; a flash's life counts
+  from the first frame that draws it.
+- **Sparks** (`shape: 'spark'`) are lines of light at least 2 pixels across, fainter by as much as they
+  are thinner, their streak the blur of a sixtieth of a second's flight across the view (no longer than
+  they have been flying), so they read as sparks at any range and do not break into dashes.
 - **`Particles`** (`particles.ts`, over the engine's `ParticleSystem`). A particle can change colour
   (`colorEnd`), spin, stretch along its velocity (`stretch`), be multiplied past 1 (`glow`), be `emissive`
   (fire: not shaded by the sun or dimmed by night), have a billowy edge (`shape: 'puff'`), churn
@@ -280,7 +288,7 @@ What the game spawns with them (blasts, gunfire, smoke screens) is in [EFFECTS.m
 - **`FlashEffects`** (the engine's, `engine/src/fx/analytic.ts`) is tracers, a laser's beam, flares and
   rings on the ground. Each is one 80-byte record written when it is spawned, a formula of its age that
   the vertex shader evaluates, so nothing is touched per frame. A streak is a camera-facing strip, `soft`
-  ones falling away to nothing at their edges; `bright` pieces ignore fog. A ring (`ring: true`) is laid
+  ones falling away to nothing at their edges and rounded off at their ends; `bright` pieces ignore fog. A ring (`ring: true`) is laid
   on whatever the scene's depth shows near its height ([EFFECTS.md](EFFECTS.md#the-rest-of-a-blast)).
 - **`ProjectileTrails`** (`trails.ts`, over the engine's `Ribbons`): camera-facing ribbons behind rockets,
   shells, bombs and bullets, a `RibbonStyle` per kind from `looks::tracers` (`TRACERS` in `looks.ts`). The
@@ -289,7 +297,9 @@ What the game spawns with them (blasts, gunfire, smoke screens) is in [EFFECTS.m
 - **Shells are sized by the view** (`Rockets.view`, `rockets.ts`): a shell, mortar bomb or cannon round is
   drawn at its real size but never shorter on screen than its `SlugSize.pixels`, and no bigger than a slug
   that can be followed a kilometre off; the sizing uses the field of view, so a scope draws a far shell
-  smaller. Its hot streak follows the same rule in the ribbon's vertex shader (`trueWidth`, `minPixels`).
+  smaller. Its hot streak follows the same rule in the ribbon's vertex shader (`trueWidth`, `minPixels`), as
+  a round's tracer does. A ribbon with a `nearFade` fades out nearer the eye than that, so a shooter's own
+  tracer is not a bar beside their gun.
 - **Lights:** `scene.lights` takes short-lived point lights (a blast flashes one), [below](#point-and-spot-lights).
 - **Skidmarks** are an ordinary `Geometry` and WGSL `ShaderMaterial` with a ring of quads; a new quad is
   written with `needsUpdateRange` and fades by `now − birth` in the fragment shader.
@@ -335,10 +345,12 @@ pays nothing (bloom cost about a tenth of a 3 ms frame, every frame).
   a burning flare and the lamps under a fuel station's canopy or a dealer's carport spawn a halo every frame
   that lives two frames (`lampHalo`), so they are as bright at any frame rate; lamps within
   `LAMP_HALO_RANGE` (160 m), by night.
-- **Sheaths** (`sheath` in `render/trails.ts`). Each hot ribbon behind a rocket, shell, round or flare has a
+- **Sheaths** (`sheath` in `render/trails.ts`). Each hot ribbon behind a rocket, shell or flare (`Ribbon::sheath`; a round's thin tracer has none) has a
   second, `soft` ribbon `SHEATH.width` (5) times as wide and `SHEATH.glow` (0.12) as bright
   (`looks::tracers::SHEATH_WIDTH` and `SHEATH_GLOW`, the Quest's streaks' too), in the colour the streak
-  cools to. A rifle's tracer (`Effects.tracer`) has a soft streak round an HDR core the same way.
+  cools to; it is narrowed and faded near the eye as its streak is. `Effects.tracer`, the streak of a hitscan
+  gun with a single round, has a soft streak round an HDR core the same way; every gun firing one round
+  today fires a round that flies.
 - **A glare is light, not a body** (`engine/src/fx/particles.wgsl.ts`). A soft particle fades where it
   nears the surface behind it, which would wipe out the halo of a round striking a wall, so a `glare`
   shows whole on the surface it is cast from and is hidden only by what stands `GLARE_REACH` (0.5 m) in

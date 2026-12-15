@@ -59,6 +59,7 @@ pub mod replica;
 pub mod rounds;
 #[cfg(feature = "native")]
 pub mod session;
+pub mod shells;
 pub mod titan;
 pub mod world;
 

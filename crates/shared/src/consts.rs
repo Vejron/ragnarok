@@ -52,7 +52,7 @@ pub use crate::vehicles::ion::*;
 pub use crate::vehicles::anvil::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 122;
+pub const PROTOCOL_VERSION: u8 = 123;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -467,7 +467,7 @@ pub const HOP_SCALE: f32 = 0.55;
 pub const HOP_JUMP_SPEED: f32 = 4.5;
 /// No legs: always lying down, crawling at this share of `PRONE_SPEED`.
 pub const LEGLESS_CRAWL_SCALE: f32 = 0.7;
-/// One arm: a gun's spread grows by this, radians (aiming no longer steadies it), and a reload takes this many times as long.
+/// One arm: a gun's spread (a bot's, a shotgun's pellets) grows by this, radians (aiming no longer steadies it), and a reload takes this many times as long.
 pub const ONE_ARM_SPREAD: f32 = 0.035;
 pub const ONE_ARM_RELOAD: u32 = 2;
 /// One arm: how far the aim wanders, radians, as the client sways the look it sends.
@@ -710,12 +710,8 @@ pub const MOUNT_AIM_EASE: f32 = 0.25;
 pub const MOUNT_ZERO_RANGE: f32 = 100.0;
 /// The reticle camera is lifted to stay this far above the ground, metres, still looking along the look.
 pub const MOUNT_EYE_CLEARANCE: f32 = 0.3;
-/// A gun fired with aim held scatters over this fraction of its hip-fire cone.
+/// A gun fired with aim held scatters over this fraction of its hip-fire cone (a bot's shot, a shotgun's pellets).
 pub const AIM_SPREAD_SCALE: f32 = 0.25;
-/// ...and over this fraction of the bloom held fire has added to it (`items::Bloom`).
-pub const AIM_BLOOM_SCALE: f32 = 0.6;
-/// How fast that bloom shrinks again once the trigger is let go, radians a second.
-pub const BLOOM_RECOVER: f32 = 0.12;
 /// How long a shell flies before it bursts where it is.
 pub const SHELL_TTL_TICKS: u32 = 6 * TICK_RATE;
 /// Speed a fired shell takes from the tank, m/s, backwards along the barrel.

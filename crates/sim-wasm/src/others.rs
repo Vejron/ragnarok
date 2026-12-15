@@ -164,6 +164,23 @@ impl Others {
         self.rounds_out.len()
     }
 
+    /// Where to draw shot `id` (a rocket, shell or bomb the server flies), which the picture has at
+    /// `x`, `y`, `z`, metres, written to `out` (`Shells::drawn`). `hull` is the vehicle the player
+    /// drives, as sampled with everyone else and as drawn now, each its centre and its turn
+    /// (`[x, y, z, qx, qy, qz, qw]` twice), or empty while not driving.
+    #[wasm_bindgen(js_name = carryShell)]
+    pub fn carry_shell(&mut self, id: u32, x: f64, y: f64, z: f64, hull: &[f64], out: &mut [f64]) {
+        let pose = |v: &[f64]| client_core::shells::Pose { position: [v[0], v[1], v[2]], rotation: [v[3], v[4], v[5], v[6]].map(|c| c as f32) };
+        let hull = (hull.len() >= 14).then(|| client_core::shells::Hull { sampled: pose(&hull[..7]), drawn: pose(&hull[7..14]) });
+        out[..3].copy_from_slice(&self.entities.shells.drawn(id, [x, y, z], hull));
+    }
+
+    /// Forgets shot `id`, no longer drawn.
+    #[wasm_bindgen(js_name = shellGone)]
+    pub fn shell_gone(&mut self, id: u32) {
+        self.entities.shells.gone(id);
+    }
+
     /// Forgets the baselines and the rounds in flight, for a new session's first snapshot, which names none.
     #[wasm_bindgen(js_name = forgetBaselines)]
     pub fn forget_baselines(&mut self) {
@@ -222,7 +239,7 @@ mod tests {
         let mut others = Others::new();
         // Two rounds along -z at 300 m/s from 1.5 m up, fired on tick 100: a rifle's that strikes 15 m
         // out, and a sniper's with its shooter drawn half a metre to the right of where it left.
-        let rifle = BulletSpawn { id: 4, shooter: 3, item: ITEM_AK5, x: 0, y: 150, z: 0, vx: 0, vy: 0, vz: -30000, tick: 100 };
+        let rifle = BulletSpawn { id: 4, shooter: 3, item: ITEM_AK5, x: 0, y: 150, z: 0, vx: 0, vy: 0, vz: -30000, tick: 100, reach: 0 };
         let sniper = BulletSpawn { id: 5, shooter: 9, item: ITEM_SNIPER, ..rifle };
         let end = ShotEvent { shooter: 4, weapon: WEAPON_BULLET, x: 0, y: 150, z: -1500, yaw: 0, dip: 0 };
         assert_eq!(others.receive(&with_rounds(100, 0, vec![rifle, sniper], vec![end]), Some(7)), 1);

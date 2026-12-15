@@ -25,9 +25,19 @@ export interface RibbonStyle {
   trueWidth?: number
   /** The least width on screen, in the picture's pixels, a trail with a `trueWidth` is narrowed to. */
   minPixels?: number
+  /**
+   * Metres from the eye at which it is whole; nearer it fades away, to nothing at the eye. A round's tracer is then a
+   * line drawn out towards what was fired at, not a bar of light beside the shooter's own gun. Unset, it never fades so.
+   */
+  nearFade?: number
   blend?: 'alpha' | 'additive'
   /** Light with no edge, brightest along its middle and gone by its sides: the glow round a hot streak. */
   soft?: boolean
+  /**
+   * Rounded at its head: it swells from nothing to its width over the first `ROUND_HEAD` of its life, so a round's
+   * tracer ends in a rounded point of light rather than a square edge.
+   */
+  round?: boolean
   /** Metres the head must move before a new point is laid down (default 0.5). */
   step?: number
   /** Fogged with distance; off for things that should glow through haze. */
@@ -43,6 +53,8 @@ const SEGMENT_FLOATS = 24
 const F_NO_FOG = 2
 /** The ribbon is light with no edge: brightest along its middle and falling away to nothing at its sides. */
 const F_SOFT = 4
+/** The ribbon is rounded at its head (`RibbonStyle.round`). */
+const F_ROUND = 8
 
 interface Trail {
   style: RibbonStyle
@@ -67,7 +79,7 @@ struct Segment {
   d: vec4f,
   // life, width, taper, flags.
   e: vec4f,
-  // wander (metres strayed by the end of its life), width up close (0: always the full width), least width in pixels, unused.
+  // wander (metres strayed by the end of its life), width up close (0: always the full width), least width in pixels, metres from the eye it is whole at (0: never fades near it).
   f: vec4f,
 }
 
@@ -86,6 +98,12 @@ struct Out {
   @location(2) viewDepth: f32,
   @location(3) @interpolate(flat) flags: u32,
 }
+
+// The share of its life over which a rounded trail swells from nothing at its head to its full width.
+const ROUND_HEAD = 0.05;
+
+// How near the eye a trail with a near fade is gone altogether, metres.
+const NEAR_GONE = 0.3;
 
 @vertex
 fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> Out {
@@ -107,6 +125,11 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
     let perMetre = abs((frame.viewProj * vec4f(up, 0.0)).y) / depth * frame.viewport.y * 0.5;
     width = min(width, max(s.f.y * taper, s.f.z / max(perMetre, 1e-3)));
   }
+  if ((u32(s.e.w) & ${F_ROUND}u) != 0u) {
+    // A quarter of an ellipse from its tip to its full width.
+    let k = 1.0 - clamp(t / ROUND_HEAD, 0.0, 1.0);
+    width *= sqrt(1.0 - k * k);
+  }
   var dir = s.b.xyz - s.a.xyz;
   let toCamera = frame.cameraPos.xyz - pos;
   var across = cross(dir, toCamera);
@@ -117,10 +140,13 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   var out: Out;
   out.clip = frame.viewProj * vec4f(world, 1.0);
   let rgb = mix(s.c.rgb, s.d.rgb, t) * s.c.w;
-  let fade = (1.0 - t) * (1.0 - t);
+  var fade = (1.0 - t) * (1.0 - t);
+  out.viewDepth = -(frame.view * vec4f(pos, 1.0)).z;
+  if (s.f.w > 0.0) {
+    fade *= smoothstep(NEAR_GONE, s.f.w, out.viewDepth);
+  }
   out.color = vec4f(rgb, s.d.w * fade);
   out.across = side;
-  out.viewDepth = -(frame.view * vec4f(pos, 1.0)).z;
   out.flags = u32(s.e.w);
   return out;
 }
@@ -248,7 +274,7 @@ export class Ribbons extends Effect {
         const c = toLinear(style.color, this.color)
         const e = toLinear(style.colorEnd ?? style.color, this.colorEnd)
         const glow = style.glow ?? 1
-        const flags = (style.fog === false ? F_NO_FOG : 0) | (style.soft ? F_SOFT : 0)
+        const flags = (style.fog === false ? F_NO_FOG : 0) | (style.soft ? F_SOFT : 0) | (style.round ? F_ROUND : 0)
         for (let i = 0; i + 1 < points && n < this.capacity; i++) {
           const o = n * SEGMENT_FLOATS
           const a = i * 4
@@ -262,7 +288,7 @@ export class Ribbons extends Effect {
           data[o + 8] = c.r; data[o + 9] = c.g; data[o + 10] = c.b; data[o + 11] = glow
           data[o + 12] = e.r; data[o + 13] = e.g; data[o + 14] = e.b; data[o + 15] = style.alpha ?? 1
           data[o + 16] = style.life; data[o + 17] = style.width; data[o + 18] = style.taper ?? 0; data[o + 19] = flags
-          data[o + 20] = style.wander ?? 0; data[o + 21] = style.trueWidth ?? 0; data[o + 22] = style.minPixels ?? 0
+          data[o + 20] = style.wander ?? 0; data[o + 21] = style.trueWidth ?? 0; data[o + 22] = style.minPixels ?? 0; data[o + 23] = style.nearFade ?? 0
           n++
         }
       }

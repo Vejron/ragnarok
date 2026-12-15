@@ -178,29 +178,6 @@ impl Falloff {
     }
 }
 
-/// How a gun's cone grows as it keeps firing: each shot adds `per_shot` radians, up to `max`; once
-/// the trigger is let go it shrinks again by `BLOOM_RECOVER` radians a second. A gun that blooms
-/// fires its first shot with aim held dead true.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Bloom {
-    pub per_shot: f32,
-    pub max: f32,
-}
-
-impl Bloom {
-    pub const NONE: Bloom = Bloom { per_shot: 0.0, max: 0.0 };
-
-    /// Whether the gun blooms at all.
-    pub fn any(&self) -> bool {
-        self.per_shot > 0.0
-    }
-
-    /// `bloom` after one more shot.
-    pub fn fired(&self, bloom: f32) -> f32 {
-        (bloom + self.per_shot).min(self.max)
-    }
-}
-
 /// How a gun climbs in its shooter's hands: each shot lifts their aim `rise` radians and turns it
 /// `left` radians to the left, give or take `jitter` radians either way. The client moves its own aim
 /// by it, so the next round goes where the gun was pushed; down a scope most of it only throws the
@@ -239,10 +216,9 @@ pub struct ItemDef {
     pub mag: u8,
     pub reload_ticks: u32,
     pub range: f32,
-    /// Random half-angle of the cone a shot is fired in, radians.
+    /// Half-angle of the cone a bot's shot is scattered over, and a shotgun's further pellets, radians.
+    /// A player's shot goes true, from the gun towards the crosshair.
     pub spread: f32,
-    /// How held fire widens that cone, shot after shot.
-    pub bloom: Bloom,
     /// How each shot climbs the shooter's aim.
     pub recoil: Recoil,
     /// Fires a round that flies (`PROJECTILE_BULLET`: speed `BULLET_SPEED`, a little drop) and hits when it arrives, instead of a hitscan.
@@ -255,7 +231,7 @@ pub struct ItemDef {
     pub pen: Pen,
     /// Walking speed multiplier while aim is held (`BUTTON_ALT`) with this gun in hand.
     pub aim_speed: f32,
-    /// Can be scoped (aim held): the shot then leaves the eye along the look direction, with no spread.
+    /// Can be scoped (aim held): the shot then leaves the eye along the look direction.
     pub scope: bool,
     /// Most that fit in one slot.
     pub stack: u8,
@@ -298,7 +274,6 @@ const REVOLVER: ItemDef = ItemDef {
     range: 150.0,
     // A little wild from the hip; aiming tightens it.
     spread: 0.015,
-    bloom: Bloom::NONE,
     // A heavy kick up and a little to the left: the next shot wants pulling back down.
     recoil: Recoil { rise: 0.014, left: 0.003, jitter: 0.002 },
     projectile: true,
@@ -324,7 +299,6 @@ const AK5: ItemDef = ItemDef {
     reload_ticks: RELOAD_MAG_TICKS,
     range: 200.0,
     spread: 0.02,
-    bloom: Bloom { per_shot: 0.0035, max: 0.035 },
     // A burst walks up and drifts left unless held down.
     recoil: Recoil { rise: 0.004, left: 0.0012, jitter: 0.0008 },
     projectile: true,
@@ -351,7 +325,6 @@ const SNIPER: ItemDef = ItemDef {
     range: 400.0,
     // Wild from the hip; scoping removes it.
     spread: 0.05,
-    bloom: Bloom::NONE,
     recoil: Recoil { rise: 0.035, left: 0.0, jitter: 0.008 },
     projectile: true,
     pellets: 1,
@@ -379,7 +352,6 @@ const SHOTGUN: ItemDef = ItemDef {
     range: 40.0,
     // A wide cone from the hip; aiming tightens it.
     spread: 0.06,
-    bloom: Bloom::NONE,
     recoil: Recoil::NONE,
     projectile: false,
     pellets: 10,
@@ -403,7 +375,6 @@ const GRENADE: ItemDef = ItemDef {
     reload_ticks: 0,
     range: 0.0,
     spread: 0.0,
-    bloom: Bloom::NONE,
     recoil: Recoil::NONE,
     projectile: false,
     pellets: 1,
@@ -427,7 +398,6 @@ const BANDAGE: ItemDef = ItemDef {
     reload_ticks: 0,
     range: 0.0,
     spread: 0.0,
-    bloom: Bloom::NONE,
     recoil: Recoil::NONE,
     projectile: false,
     pellets: 1,
@@ -452,7 +422,6 @@ const GOLDEN_EGG: ItemDef = ItemDef {
     reload_ticks: 0,
     range: 0.0,
     spread: 0.0,
-    bloom: Bloom::NONE,
     recoil: Recoil::NONE,
     projectile: false,
     pellets: 1,
@@ -477,7 +446,6 @@ const DRONE: ItemDef = ItemDef {
     reload_ticks: 0,
     range: 0.0,
     spread: 0.0,
-    bloom: Bloom::NONE,
     recoil: Recoil::NONE,
     projectile: false,
     pellets: 1,
@@ -502,7 +470,6 @@ const LOITER: ItemDef = ItemDef {
     reload_ticks: 0,
     range: 0.0,
     spread: 0.0,
-    bloom: Bloom::NONE,
     recoil: Recoil::NONE,
     projectile: false,
     pellets: 1,
@@ -526,7 +493,6 @@ const FLARE: ItemDef = ItemDef {
     reload_ticks: 0,
     range: 0.0,
     spread: 0.0,
-    bloom: Bloom::NONE,
     recoil: Recoil::NONE,
     projectile: false,
     pellets: 1,
@@ -552,7 +518,6 @@ const BRICKS: ItemDef = ItemDef {
     reload_ticks: 0,
     range: crate::consts::BUILD_REACH,
     spread: 0.0,
-    bloom: Bloom::NONE,
     recoil: Recoil::NONE,
     projectile: false,
     pellets: 1,
@@ -580,7 +545,6 @@ const CARL_GUSTAF: ItemDef = ItemDef {
     range: 400.0,
     // Off the shoulder from the hip it wanders; down the sight it goes true.
     spread: 0.03,
-    bloom: Bloom::NONE,
     recoil: Recoil::NONE,
     projectile: false,
     pellets: 1,
@@ -609,7 +573,6 @@ const AT_RIFLE: ItemDef = ItemDef {
     range: 400.0,
     // Long and heavy: wild from the hip, true once braced (aim held).
     spread: 0.06,
-    bloom: Bloom::NONE,
     recoil: Recoil::NONE,
     projectile: true,
     pellets: 1,
@@ -636,7 +599,6 @@ const fn golf_club(name: &'static str) -> ItemDef {
         reload_ticks: 0,
         range: crate::consts::GOLF_REACH,
         spread: 0.0,
-        bloom: Bloom::NONE,
         recoil: Recoil::NONE,
         projectile: false,
         pellets: 1,
@@ -842,8 +804,8 @@ mod tests {
                     GunSound::Shotgun => "shotgun",
                 };
                 format!(
-                    "    {{\"id\": {id}, \"name\": \"{}\", \"kind\": \"{kind}\", \"stance\": \"{stance}\", \"sound\": \"{sound}\", \"auto\": {}, \"damage\": {}, \"cooldownTicks\": {}, \"mag\": {}, \"reloadTicks\": {}, \"range\": {}, \"aimSpeed\": {}, \"scope\": {}, \"stack\": {}, \"weapon\": {}, \"projectile\": {}, \"pellets\": {}, \"falloffStart\": {}, \"falloffEnd\": {}, \"falloffMin\": {}, \"spread\": {}, \"bloomPerShot\": {}, \"bloomMax\": {}, \"recoilRise\": {}, \"recoilLeft\": {}, \"recoilJitter\": {}}}",
-                    d.name, d.auto, d.damage, d.cooldown_ticks, d.mag, d.reload_ticks, d.range, d.aim_speed, d.scope, d.stack, d.weapon, d.projectile, d.pellets, d.falloff.start, d.falloff.end, d.falloff.min, d.spread, d.bloom.per_shot, d.bloom.max, d.recoil.rise, d.recoil.left, d.recoil.jitter
+                    "    {{\"id\": {id}, \"name\": \"{}\", \"kind\": \"{kind}\", \"stance\": \"{stance}\", \"sound\": \"{sound}\", \"auto\": {}, \"damage\": {}, \"cooldownTicks\": {}, \"mag\": {}, \"reloadTicks\": {}, \"range\": {}, \"aimSpeed\": {}, \"scope\": {}, \"stack\": {}, \"weapon\": {}, \"projectile\": {}, \"pellets\": {}, \"falloffStart\": {}, \"falloffEnd\": {}, \"falloffMin\": {}, \"spread\": {}, \"recoilRise\": {}, \"recoilLeft\": {}, \"recoilJitter\": {}}}",
+                    d.name, d.auto, d.damage, d.cooldown_ticks, d.mag, d.reload_ticks, d.range, d.aim_speed, d.scope, d.stack, d.weapon, d.projectile, d.pellets, d.falloff.start, d.falloff.end, d.falloff.min, d.spread, d.recoil.rise, d.recoil.left, d.recoil.jitter
                 )
             })
             .collect();

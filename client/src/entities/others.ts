@@ -33,7 +33,7 @@ const HEAD = 7
 /** How many numbers lead a snapshot's news, a shot and a bullet. As `NEWS_HEAD`, `SHOT` and `BULLET` there. */
 const NEWS_HEAD = 9
 const SHOT = 7
-const BULLET = 10
+const BULLET = 11
 /**
  * How many numbers a round leaving its gun is, how many lead a frame of rounds flown, and how many a
  * round in the air and one that struck are. As `LEAVING`, `ROUNDS_HEAD`, `FLYING` and `STRUCK` in
@@ -113,6 +113,9 @@ interface Slot {
   seen: number
 }
 
+/** No hull to carry a shot from: the player drives nothing. */
+const NO_HULL = new Float64Array(0)
+
 export class OthersView {
   /** `sampleAll`'s answer, refilled by each call: every entity drawn this frame, by id. */
   readonly sampled = new Map<number, Sampled>()
@@ -123,6 +126,8 @@ export class OthersView {
   private muzzles = new Float64Array(3 * 16)
   /** `flyRounds`' answer, copied out of the WASM, so that nothing done while it is read can move it. */
   private readonly rounds: RoundsFrame = { v: new Float64Array(64), flying: 0, struck: 0, gone: 0, cracks: 0 }
+  /** `carryShell`'s answer. */
+  private readonly carried = new Float64Array(3)
 
   constructor(
     private readonly others: Others,
@@ -143,7 +148,7 @@ export class OthersView {
       news.shots.push({ shooter: v[at]!, weapon: v[at + 1]!, x: v[at + 2]!, y: v[at + 3]!, z: v[at + 4]!, yaw: v[at + 5]!, dip: v[at + 6]! })
     }
     for (let n = v[6]!; n > 0; n--, at += BULLET) {
-      news.bullets.push({ id: v[at]!, shooter: v[at + 1]!, item: v[at + 2]!, x: v[at + 3]!, y: v[at + 4]!, z: v[at + 5]!, vx: v[at + 6]!, vy: v[at + 7]!, vz: v[at + 8]!, tick: v[at + 9]! })
+      news.bullets.push({ id: v[at]!, shooter: v[at + 1]!, item: v[at + 2]!, x: v[at + 3]!, y: v[at + 4]!, z: v[at + 5]!, vx: v[at + 6]!, vy: v[at + 7]!, vz: v[at + 8]!, tick: v[at + 9]!, reach: v[at + 10]! })
     }
     if (v[7] === 1) {
       news.own = readEntity(v, at + HEAD, v[at + 1]!, v[at + 2]!)
@@ -155,6 +160,21 @@ export class OthersView {
       at += HEAD + v[at + 6]!
     }
     return news
+  }
+
+  /**
+   * Where to draw shot `id` (a rocket, shell or bomb), which the picture has at `x`, `y`, `z`: leaving
+   * the drawn barrel of the vehicle the player drives, `hull` (as sampled and as drawn, each `[x, y, z,
+   * qx, qy, qz, qw]`), or where it is. The answer is written over by the next call.
+   */
+  carryShell(id: number, x: number, y: number, z: number, hull: Float64Array | null): Float64Array {
+    this.others.carryShell(id, x, y, z, hull ?? NO_HULL, this.carried)
+    return this.carried
+  }
+
+  /** Forgets shot `id`, no longer drawn. */
+  shellGone(id: number) {
+    this.others.shellGone(id)
   }
 
   /** The WASM's own `Others`, for what is read of an entity inside it: a Titan's limbs (`TitanModel.setLimbs`). */

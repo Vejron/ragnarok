@@ -7,7 +7,7 @@ use shared::protocol::{S_SNAPSHOT, WEAPON_GRENADE};
 
 /// A rifle round fired level along -z from 1.5 m up at 300 m/s, on tick 100.
 fn spawn(id: u32) -> BulletSpawn {
-    BulletSpawn { id, shooter: 7, item: ITEM_AK5, x: 0, y: 150, z: 0, vx: 0, vy: 0, vz: -30000, tick: 100 }
+    BulletSpawn { id, shooter: 7, item: ITEM_AK5, x: 0, y: 150, z: 0, vx: 0, vy: 0, vz: -30000, tick: 100, reach: 0 }
 }
 
 /// Round `id`'s end at `z` metres along its line, as the server tells it.
@@ -37,7 +37,7 @@ fn at(rounds: &mut Rounds, tick: f64) -> Vec<Flying> {
 
 #[test]
 fn a_round_is_where_the_server_steps_it_tick_by_tick() {
-    let spawn = BulletSpawn { id: 9, shooter: 1, item: ITEM_AK5, x: 1000, y: 170, z: -400, vx: 300, vy: 150, vz: -27900, tick: 0 };
+    let spawn = BulletSpawn { id: 9, shooter: 1, item: ITEM_AK5, x: 1000, y: 170, z: -400, vx: 300, vy: 150, vz: -27900, tick: 0, reach: 0 };
     let mut rounds = heard(&[spawn]);
     for n in [0, 1, 5, 20, 43] {
         // The server's step: a little gravity on the velocity, then the move.
@@ -55,7 +55,7 @@ fn a_round_is_where_the_server_steps_it_tick_by_tick() {
 
 #[test]
 fn a_level_round_drops_half_a_metre_to_two_and_a_half_over_43_ticks_and_heads_down() {
-    let mut rounds = heard(&[BulletSpawn { id: 9, shooter: 1, item: ITEM_AK5, x: 1000, y: 170, z: -400, vx: 300, vy: 0, vz: -27900, tick: 0 }]);
+    let mut rounds = heard(&[BulletSpawn { id: 9, shooter: 1, item: ITEM_AK5, x: 1000, y: 170, z: -400, vx: 300, vy: 0, vz: -27900, tick: 0, reach: 0 }]);
     let flying = at(&mut rounds, 43.0);
     let drop = 1.7 - flying[0].position[1];
     assert!(drop > 0.5 && drop < 2.5, "it fell {drop} m");
@@ -64,7 +64,7 @@ fn a_level_round_drops_half_a_metre_to_two_and_a_half_over_43_ticks_and_heads_do
 
 #[test]
 fn a_round_lives_its_guns_range_and_one_struck_at_its_twelfth_tick_ends_there() {
-    let spawn = BulletSpawn { id: 9, shooter: 1, item: ITEM_AK5, x: 1000, y: 170, z: -400, vx: 300, vy: 150, vz: -27900, tick: 0 };
+    let spawn = BulletSpawn { id: 9, shooter: 1, item: ITEM_AK5, x: 1000, y: 170, z: -400, vx: 300, vy: 150, vz: -27900, tick: 0, reach: 0 };
     let mut rounds = heard(&[spawn]);
     assert_eq!(at(&mut rounds, 30.0).len(), 1, "it flies on for more than 30 ticks");
     let mut rounds = heard(&[spawn]);
@@ -149,18 +149,56 @@ fn a_round_is_said_to_leave_its_gun_once_when_its_firing_is_reached() {
 }
 
 #[test]
-fn a_round_leaves_the_muzzle_its_shooter_is_drawn_with_and_closes_on_its_true_line_over_its_first_metres() {
+fn a_round_is_drawn_on_one_straight_line_from_the_muzzle_to_where_it_strikes() {
     let mut rounds = heard(&[spawn(1)]);
-    // The shooter is drawn half a metre to the right of where the server fired from.
+    // It strikes 60 m out, and its shooter is drawn half a metre to the right of where the server fired from.
+    assert!(rounds.shot(&end(1, -60.0)));
     assert_eq!(rounds.leaving(100.0).len(), 1);
     rounds.drawn_from(1, [0.5, 1.5, 0.0]);
     let first = rounds.fly(100.0, None).flying[0];
     assert!((first.position[0] - 0.5).abs() < 1e-6, "it leaves the drawn muzzle: {:?}", first.position);
-    // 2.5 ticks at 300 m/s is 12.5 m, half of the way to closing.
-    let halfway = rounds.fly(102.5, None).flying[0];
-    assert!((halfway.position[0] - 0.25).abs() < 1e-3, "half the difference is left halfway: {:?}", halfway.position);
-    let past = rounds.fly(106.0, None).flying[0];
-    assert!(past.position[0].abs() < 1e-9, "past 25 m it is on its true line: {:?}", past.position);
+    // 2 ticks at 300 m/s is 10 m of the 60, so five sixths of the difference is left.
+    let early = rounds.fly(102.0, None).flying[0];
+    assert!((early.position[0] - 0.5 * 5.0 / 6.0).abs() < 1e-3, "{:?}", early.position);
+    // 9 ticks is 45 m, a quarter left: still on the line from the muzzle to the end.
+    let late = rounds.fly(109.0, None).flying[0];
+    assert!((late.position[0] - 0.125).abs() < 1e-3, "{:?}", late.position);
+}
+
+#[test]
+fn a_round_whose_end_is_not_known_closes_by_where_its_range_runs_out() {
+    let mut rounds = heard(&[spawn(1)]);
+    rounds.leaving(100.0);
+    rounds.drawn_from(1, [0.5, 1.5, 0.0]);
+    let range = rounds.live[0].closing.to;
+    let n = range / 2.0 / (300.0 * TICK_DT);
+    let halfway = rounds.fly(100.0 + f64::from(n), None).flying[0];
+    assert!((halfway.position[0] - 0.25).abs() < 1e-3, "half the difference is left halfway along its range: {:?}", halfway.position);
+}
+
+#[test]
+fn a_round_closes_by_where_the_server_saw_its_line_meet_something_before_its_end_is_heard() {
+    // The server saw a wall 40 m along its line.
+    let mut rounds = heard(&[BulletSpawn { reach: 400, ..spawn(1) }]);
+    rounds.leaving(100.0);
+    rounds.drawn_from(1, [0.5, 1.5, 0.0]);
+    // 4 ticks is 20 m, halfway there.
+    let halfway = rounds.fly(104.0, None).flying[0];
+    assert!((halfway.position[0] - 0.25).abs() < 1e-3, "{:?}", halfway.position);
+}
+
+#[test]
+fn a_round_whose_end_is_heard_in_flight_turns_for_it_without_jumping() {
+    let mut rounds = heard(&[spawn(1)]);
+    rounds.leaving(100.0);
+    rounds.drawn_from(1, [0.5, 1.5, 0.0]);
+    let before = rounds.fly(102.0, None).flying[0];
+    assert!(rounds.shot(&end(1, -30.0)));
+    let after = rounds.fly(102.0, None).flying[0];
+    assert!((after.position[0] - before.position[0]).abs() < 1e-9, "no jump: {:?} then {:?}", before.position, after.position);
+    // Then it closes on the end: 20 m flown is halfway from the 10 m it had flown when it was heard.
+    let near = rounds.fly(104.0, None).flying[0];
+    assert!((near.position[0] - before.position[0] * 0.5).abs() < 1e-3, "{:?}", near.position);
 }
 
 #[test]
@@ -213,7 +251,7 @@ fn a_round_going_by_within_six_metres_cracks_once_where_it_passes_nearest_never_
     assert_eq!(passing([-50.0, 1.6, 2.0], [-20.0, 1.6, 2.0], ear), None, "it has not reached the head yet");
 
     // Along +x, 2 m in front of the head, from 3 m to its left: within reach on its first frame.
-    let by = BulletSpawn { id: 1, shooter: 7, item: ITEM_AK5, x: -300, y: 160, z: -200, vx: 30000, vy: 0, vz: 0, tick: 100 };
+    let by = BulletSpawn { id: 1, shooter: 7, item: ITEM_AK5, x: -300, y: 160, z: -200, vx: 30000, vy: 0, vz: 0, tick: 100, reach: 0 };
     let mut rounds = heard(&[by]);
     rounds.leaving(100.0);
     assert!(rounds.fly(100.0, Some((ear, None))).cracks.is_empty(), "not on its first frame");

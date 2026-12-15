@@ -19,6 +19,7 @@
 use crate::messages::{ServerMessage, decode_server};
 use crate::replica::{Rebuilt, Replica};
 use crate::rounds::Rounds;
+use crate::shells::Shells;
 use crate::titan::Limbs;
 use shared::consts::TICK_RATE;
 use shared::protocol::{BulletSpawn, ShotEvent, Snapshot};
@@ -591,8 +592,8 @@ fn write_blend(out: &mut Vec<f64>, plans: &[Option<Plan>], id: u32, a: &Sample, 
 pub const NEWS_HEAD: usize = 9;
 /// How many numbers a shot is in `Entities::news`: `[shooter, weapon, x, y, z, yaw, dip]`.
 pub const SHOT: usize = 7;
-/// How many numbers a bullet is in `Entities::news`: `[id, shooter, item, x, y, z, vx, vy, vz, tick]`.
-pub const BULLET: usize = 10;
+/// How many numbers a bullet is in `Entities::news`: `[id, shooter, item, x, y, z, vx, vy, vz, tick, reach]`, its reach in decimetres.
+pub const BULLET: usize = 11;
 
 /// What `Entities::receive` made of a datagram.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -617,6 +618,8 @@ pub struct Entities {
     pub store: EntityStore,
     /// The hand guns' rounds in flight, flown from where each left.
     pub rounds: Rounds,
+    /// The shots the server flies, drawn leaving the barrel of the vehicle one drives.
+    pub shells: Shells,
     news: Vec<f64>,
     /// The rounds new in the snapshot `receive` last took, and its shots that ended no round held.
     spawns: Vec<BulletSpawn>,
@@ -708,16 +711,18 @@ impl Entities {
         self.replica.reset();
         self.store.clear();
         self.rounds.clear();
+        self.shells.clear();
     }
 }
 
 /// Writes `spawns` to `news` as `Entities::receive` lists bullets.
 fn write_bullets(news: &mut Vec<f64>, spawns: &[BulletSpawn]) {
-    for BulletSpawn { id, shooter, item, x, y, z, vx, vy, vz, tick } in spawns {
+    for BulletSpawn { id, shooter, item, x, y, z, vx, vy, vz, tick, reach } in spawns {
         news.extend_from_slice(&[f64::from(*id), f64::from(*shooter), f64::from(*item)]);
         news.extend([*x, *y, *z].map(|c| f64::from(c) / 100.0));
         news.extend([*vx, *vy, *vz].map(|c| f64::from(c) / 100.0));
         news.push(f64::from(*tick));
+        news.push(f64::from(*reach));
     }
 }
 

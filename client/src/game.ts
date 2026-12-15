@@ -8,14 +8,14 @@ import { Transport } from './net/transport'
 import {
   BUTTON_CROUCH, BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, BYE_LEAVING, BYE_REJOINING, CROUCH_EYE_DROP, PRONE_EYE_AHEAD, PRONE_EYE_HEIGHT, SLIDE_MIN_SPEED, EYE_HEIGHT, INPUT_REDUNDANCY, PLAYER_MAX_HP, PROTOCOL_VERSION,
   SHELL_COOLDOWN_TICKS, STANDING_Y, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_SWIM, STANCE_GHOST,
-  DOOM_TICKS, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, BLOOM_RECOVER, STAMINA_FULL, ONE_ARM_SWAY, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH } from './sim/consts'
+  DOOM_TICKS, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, STAMINA_FULL, ONE_ARM_SWAY, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH } from './sim/consts'
 import { easeSway, sway, swayAmplitude } from './sway'
 import { mayPlace } from './sim/bricks'
 import { crewGun, vehicleDef } from './sim/vehicles'
 import { blockedAt, lookDir, spreadPixels } from './aimline'
 import { Meter, called } from './sim/golf'
 import { calledThrow } from './sim/disc'
-import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_NONE, effectiveSpread, fillsHands, itemDef, type ItemDef, type ItemSlot } from './sim/items'
+import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_NONE, fillsHands, pelletSpread, itemDef, type ItemDef, type ItemSlot } from './sim/items'
 import { backswingPhase, downswingPhase } from './render/golfclub'
 import { InputController, type PhoneApp } from './sim/input'
 import type { Character } from './render/character'
@@ -329,6 +329,9 @@ export class Game {
   private readonly wear: Wear
   /** The vehicle the local player drives, as predicted this frame. */
   private driven: DrivenPose | null = null
+  /** The vehicle the player drives as sampled and as drawn this frame, for shots leaving its barrel (`OthersView.carryShell`); null while not driving. */
+  private shellHull: Float64Array | null = null
+  private readonly hullScratch = new Float64Array(14)
   private tiles: TileStreamer | null = null
   /** The streamed tiles, what is solid in them, and what the server has brought down. */
   private readonly view: WorldView
@@ -480,8 +483,6 @@ export class Game {
   /** Hits dealt and taken, for the crosshair marker, the screen flash and the direction arcs. */
   /** What is shown of hits dealt and taken (`client_core::feedback`), made once the WASM is up. */
   private hits!: HitFeedback
-  /** The held gun's bloom as the crosshair shows it, and what it was worked out from (`bloomOf`). */
-  private readonly bloom = { value: 0, item: 0, ammo: 0, at: 0, shot: 0 }
   /** The HUD, drawn by the renderer over each frame. */
   private readonly hudLayer = new HudLayer()
   private readonly hud = new InGameHud(this.hudLayer)
@@ -621,7 +622,7 @@ export class Game {
     this.scene.scene.add(this.troop.root)
     // The apes' ragdolls are the people's, as the soldiers' are.
     this.troop.people = () => this.crowd.people
-    this.scene.scene.add(this.effects.root, this.view.damage.root, this.view.cubes.root, this.damageNumbers.root)
+    this.scene.scene.add(this.effects.root, this.effects.flashes, this.view.damage.root, this.view.cubes.root, this.damageNumbers.root)
     this.scene.scene.add(this.rocketModels.root, this.trails.root)
     this.scene.scene.add(this.pickupModels.root, this.backpackModels.root, this.parcelModels.root)
     this.scene.scene.add(this.trajectory.root, this.mortarArc.root)
@@ -698,6 +699,7 @@ export class Game {
     this.machines.add(new RoofGuns(world, this.vehicles))
     this.flying.add(new Projectiles({
       models: this.rocketModels, trails: this.trails, glow: this.glow, screens: this.screens, lights: this.scene.scene.lights, fx: () => this.fxWorld, blips: this.blips, sounds: this.sounds,
+      carry: (id, x, y, z) => this.others.carryShell(id, x, y, z, this.shellHull), gone: (id) => this.others.shellGone(id),
     }))
     this.flying.add(this.lying)
     this.flying.add(new Backpacks(this.backpackModels))
@@ -1446,6 +1448,7 @@ export class Game {
     this.driven = this.driver?.pose(this.accumulator / TICK_MS, dt) ?? null
     // Everything replicated, sampled once at the render tick; each group of presenters draws its part.
     const sampled = this.others.sampleAll(renderTick)
+    this.shellHull = this.hullFor(sampled)
     const entityFrame: Frame = { tick: renderTick, dt, now, localId: this.localId }
     this.machines.run(sampled, entityFrame)
 
@@ -1570,6 +1573,25 @@ export class Game {
   }
 
   /** The time of day runs on the server's clock, so every player sees the same sky. */
+  /**
+   * The vehicle the player drives as `sampled` has it, with everyone else at the picture's moment, and
+   * as their own prediction draws it now: what a shot leaving its barrel is carried between. Null while
+   * not driving or while it is not drawn.
+   */
+  private hullFor(sampled: ReadonlyMap<number, Sampled>): Float64Array | null {
+    const id = this.driver?.driving
+    const drawn = this.driven
+    const entity = id ? sampled.get(id)?.entity : undefined
+    if (!drawn || !entity?.place || !entity.orientation) return null
+    const { x, y, z } = entity.place
+    const { qx, qy, qz, qw } = entity.orientation
+    const hull = this.hullScratch
+    hull.set([x, y, z, qx, qy, qz, qw])
+    hull.set(drawn.position, 7)
+    hull.set(drawn.rotation, 10)
+    return hull
+  }
+
   private followClock(renderTick: number) {
     if (!this.clock.synced) return
     this.scene.setClock(renderTick / TICK_RATE)
@@ -2024,7 +2046,7 @@ export class Game {
         : gauges?.includes('tubes') && ride?.arms ? { loaded: ride.arms.bombs, clear: true } : null,
       aiming: this.aiming,
       armed: handy && gun !== undefined && !reading,
-      crossGap: gun ? Math.max(MIN_CROSS_GAP, spreadPixels(effectiveSpread(gun, this.input.aimHeld, (local.lost & LIMB_ARMS) !== 0, this.bloomOf(gun, now)), this.scene.camera.fov, window.innerHeight)) : MIN_CROSS_GAP,
+      crossGap: gun ? Math.max(MIN_CROSS_GAP, spreadPixels(pelletSpread(gun, this.input.aimHeld, (local.lost & LIMB_ARMS) !== 0), this.scene.camera.fov, window.innerHeight)) : MIN_CROSS_GAP,
       blocked,
       hands: this.localId !== null && hands && player.alive,
       hotbar: player.hotbar,
@@ -2099,26 +2121,6 @@ export class Game {
   /** The slot in hand. */
   private held(): ItemSlot {
     return this.player.slot(this.input.heldSlot)
-  }
-
-  /**
-   * How far held fire has widened `gun`'s cone, as the server keeps it (`Hands::bloom`), for the
-   * crosshair: each round the magazine loses blooms it, and once no round has gone for a little longer
-   * than the gun's cadence the cone closes again at `BLOOM_RECOVER`.
-   */
-  private bloomOf(gun: ItemDef, now: number): number {
-    const { ammo, item } = this.held()
-    const dt = Math.max(0, now - this.bloom.at) / 1000
-    this.bloom.at = now
-    if (item === this.bloom.item && ammo < this.bloom.ammo) {
-      this.bloom.value = Math.min(gun.bloomMax, this.bloom.value + gun.bloomPerShot * (this.bloom.ammo - ammo))
-      this.bloom.shot = now
-    } else if (now - this.bloom.shot > (gun.cooldownTicks * 2 * 1000) / TICK_RATE) {
-      this.bloom.value = Math.max(0, this.bloom.value - BLOOM_RECOVER * dt)
-    }
-    this.bloom.item = item
-    this.bloom.ammo = ammo
-    return this.bloom.value
   }
 
   /** The local player's own muzzle flash, at once, instead of after the server's reply. */

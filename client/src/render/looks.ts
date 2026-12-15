@@ -230,6 +230,8 @@ export function lyingOf(kind: number): Lying {
 export interface MuzzleProfile {
   /** How wide the flash at the muzzle is, metres. */
   flash: number
+  /** Half the width of the star of petals seen straight down the bore, metres; 0 for none. */
+  star: number
   /** How far the tongue of flame reaches along the bore, metres; 0 for none. */
   flame: number
   /** Puffs of smoke blown out ahead of the muzzle. */
@@ -244,8 +246,10 @@ export interface MuzzleProfile {
   hang: number
   /** Puffs thrown out of each side of a muzzle brake; 0 for a bare muzzle. */
   brake: number
-  /** Burning grains of propellant thrown out ahead. */
+  /** Burning grains of propellant thrown out ahead: fast, hot and gone in a fifth of a second. */
   sparks: number
+  /** Slower grains that go on burning, arc down and bounce. */
+  embers: number
   /** How wide a cloud of dust the blast lifts off ground near the muzzle, metres; 0 for none. */
   dust: number
   /** Seconds the barrel goes on smoking after its last shot; 0 for a gun that does not. */

@@ -62,7 +62,7 @@ An ape's two hands pull a limb or the head off whole ([APE.md](APE.md#tearing)).
 |---|---|
 | one leg | No running, sliding or crouching. Walking is a string of hops (`HOP_SPEED` up, at `HOP_SCALE` of walking speed), and a jump is a small one (`HOP_JUMP_SPEED`). Hopping costs no stamina. |
 | both legs | Lies down for good, crawling at `LEGLESS_CRAWL_SCALE` of crawling speed. No jumping. |
-| one arm | Guns still fire, but the spread grows by `ONE_ARM_SPREAD`, aiming and the scope no longer steady it, the view sways (`ONE_ARM_SWAY`, carried in the look the client sends) and a reload takes `ONE_ARM_RELOAD` (2) times as long. Losing an arm drops a reload or a bandage half done. |
+| one arm | Guns still fire, but a shotgun's pellets spread wider by `ONE_ARM_SPREAD` and aiming no longer tightens them, the view sways (`ONE_ARM_SWAY`, carried in the look the client sends) and a reload takes `ONE_ARM_RELOAD` (2) times as long. Losing an arm drops a reload or a bandage half done. |
 | both arms | Nothing can be used but a bandage. Driving still works. |
 
 The legs' effects are `legged()` in `crates/sim/src/lib.rs`. The server copies the lost limbs into
@@ -423,7 +423,7 @@ which from the eye would put shots 0.6 m right of the crosshair up close. So the
 `BUTTON_FIRST_PERSON` in its input while in first person, and the server acts on it:
 
 - `combat::aim` treats it as it does a scope: the shot leaves the eye (the head, in a seat) along the
-  look, still scattered over the gun's cone.
+  look.
 - `building::aim` follows the ray from the eye, and the client's `Bricklayer` does the same from the
   frame's buttons, so the ghost cube and the predicted brick match.
 - `gunnery::wanted` lays a reticle mount from its sight's eye, so a gunner in first person hits what the

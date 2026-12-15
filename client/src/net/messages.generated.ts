@@ -49,6 +49,7 @@ export interface BulletSpawn {
   vy: number
   vz: number
   tick: number
+  reach: number
 }
 
 export interface InputFrame {

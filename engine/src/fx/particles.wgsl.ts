@@ -36,6 +36,9 @@ const PF_EMISSIVE = 256u;
 const PF_FLIPBOOK = 512u;
 // With PF_FLIPBOOK: the smoke's book and not the blast's.
 const PF_SMOKEBOOK = 1024u;
+// A spark: a line of light as thin as it is (but never under a pixel), drawn out behind it by how far
+// it crosses the view in a shutter's time.
+const PF_SPARK = 2048u;
 `
 
 /**
@@ -413,6 +416,12 @@ const DROP_PIXELS = 1.5;
 const DROP_WIDEN = 8.0;
 // Half the width of a drop's head, in its billboard's widths: a little inside the quad's edge, so the edge is smoothed and not cut.
 const DROP_RADIUS = 0.45;
+// The fewest pixels across a spark is drawn, so a thin streak is not broken into dashes where it
+// crosses the pixels at a slant; a thinner one is fainter by as much, down to SPARK_FAINTEST.
+const SPARK_PIXELS = 2.0;
+const SPARK_FAINTEST = 0.3;
+// The shutter a spark's streak is the blur of, seconds: what a camera at 60 frames a second sees.
+const SPARK_SHUTTER = 1.0 / 60.0;
 
 @vertex
 fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> Out {
@@ -437,15 +446,30 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   let cover = abs(top.y - centre.y) / max(centre.w, 0.01);
   let bead = (p.state.y & PF_DROP) != 0u;
   // The width it is drawn at, metres: a drop's is never under DROP_PIXELS on the screen.
+  let spark = (p.state.y & PF_SPARK) != 0u;
   var width = size;
   if (bead) {
     width = size * clamp(DROP_PIXELS / max(cover * frame.viewport.y, 1e-3), 1.0, DROP_WIDEN);
+  }
+  if (spark) {
+    width = size * max(SPARK_PIXELS / max(cover * frame.viewport.y, 1e-3), 1.0);
   }
   var local = corner * width;
   var rot = vec2f(cos(angle), sin(angle));
   var aspect = 1.0;
   let stretch = p.look.x;
-  if (stretch > 0.0) {
+  if (spark) {
+    // Its head where it is, and its streak behind it as far as it crossed the view in a shutter's time,
+    // or since it was born if that is sooner: it was not there before. One flying at the eye is a point.
+    let vv = (frame.view * vec4f(p.velLife.xyz, 0.0)).xy;
+    let l = length(vv);
+    let axis = select(vec2f(1.0, 0.0), vv / max(l, 1e-4), l > 1e-4);
+    let side = vec2f(-axis.y, axis.x);
+    let len = width + l * min(SPARK_SHUTTER, p.posAge.w);
+    local = axis * (corner.x * len - (len - width) * 0.5) + side * (corner.y * width);
+    rot = axis;
+    aspect = len / width;
+  } else if (stretch > 0.0) {
     // Velocity-aligned: long along the particle's motion across the screen, size wide.
     let vv = (frame.view * vec4f(p.velLife.xyz, 0.0)).xy;
     let speed = length(p.velLife.xyz);
@@ -487,6 +511,10 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
     // One drawn wider than it is, to be seen at all, is fainter, though by less than it is widened:
     // a hit must still show its blood from across a field.
     fade = (1.0 - smoothstep(0.92, 1.0, t)) * sqrt(size / width);
+  }
+  if (spark) {
+    // Hottest as it leaves, and dimming fast; one drawn wider than it is, to be seen, is fainter by as much.
+    fade = (1.0 - t) * (1.0 - t) * max(size / width, SPARK_FAINTEST);
   }
   if (flip) {
     // The book has its own beginning and end: it is there at once, and its last frames are already wisps.
@@ -656,6 +684,17 @@ fn fs(in: Out) -> @location(0) vec4f {
     shade = vec3f(mix(1.0, 0.5 + 0.6 * max(dot(normal, in.sun.xyz), 0.0), in.sun.w) * (0.8 + 0.6 * rim * rim));
     let halfway = normalize(in.sun.xyz + vec3f(0.0, 0.0, 1.001));
     shine = pow(max(dot(normal, halfway), 0.0), 40.0) * in.sun.w;
+  }
+  if ((in.flags & PF_SPARK) != 0u) {
+    // A line with rounded ends, measured in its widths: x along its streak (the head at the far end),
+    // y across it. It is brightest at its head and cools toward its tail.
+    let streak = in.drop.x;
+    let x = (in.uv.x - 0.5) * streak;
+    let y = in.uv.y - 0.5;
+    let h = max(streak * 0.5 - 0.5, 0.0);
+    let d = length(vec2f(max(abs(x) - h, 0.0), y)) * 2.0;
+    let along = clamp((x + streak * 0.5) / max(streak, 1e-3), 0.0, 1.0);
+    edge = max(1.0 - d, 0.0) * max(1.0 - d, 0.0) * mix(0.35, 1.0, along * along) * 2.0;
   }
   if ((in.flags & PF_GLARE) != 0u) {
     // Light: the cube of the distance from its edge, so no edge is ever seen.

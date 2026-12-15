@@ -485,7 +485,7 @@ fn a_snapshot_on_a_baseline_not_held_is_dropped_but_says_what_it_acknowledges() 
     let mut entities = Entities::default();
     assert_eq!(entities.receive(&encode(&fixture_snapshot()), Some(1)), Received::Dropped);
     // Its round is new, and flown all the same; its shots, told once, are lost with it.
-    assert_eq!(entities.news(), [1234.0, 42.0, 9.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 77.0, 7.0, 2.0, 1.2, 1.65, -30.0, 15.0, -0.2, -270.0, 1233.0]);
+    assert_eq!(entities.news(), [1234.0, 42.0, 9.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 77.0, 7.0, 2.0, 1.2, 1.65, -30.0, 15.0, -0.2, -270.0, 1233.0, 400.0]);
     assert_eq!(entities.replica.baseline(), 0);
     let snapshot = Snapshot { baseline: 0, ..fixture_snapshot() };
     assert_eq!(entities.receive(&encode(&snapshot), Some(1)), Received::Rebuilt);
@@ -494,7 +494,7 @@ fn a_snapshot_on_a_baseline_not_held_is_dropped_but_says_what_it_acknowledges() 
 
 /// Rifle round `id`, fired level along -z from 1.5 m up at 270 m/s on tick `tick`.
 fn round(id: u32, tick: u32) -> BulletSpawn {
-    BulletSpawn { id, shooter: 7, item: shared::items::ITEM_AK5, x: 0, y: 150, z: 0, vx: 0, vy: 0, vz: -27000, tick }
+    BulletSpawn { id, shooter: 7, item: shared::items::ITEM_AK5, x: 0, y: 150, z: 0, vx: 0, vy: 0, vz: -27000, tick, reach: 0 }
 }
 
 /// A snapshot on no baseline of nobody, with `bullets` and `shots`, as bytes.
@@ -556,7 +556,7 @@ fn the_fixtures_snapshot_gives_its_shots_bullets_own_entity_and_vehicles_in_the_
     let shots = &news[NEWS_HEAD..NEWS_HEAD + 2 * SHOT];
     assert_eq!(shots, [7.0, 0.0, 15.0, 1.6, -42.0, 0.785, 0.2, 1.0, 0.0, -0.2, 0.9, 310.0, 0.0, 1.0]);
     let bullet = &news[NEWS_HEAD + 2 * SHOT..NEWS_HEAD + 2 * SHOT + BULLET];
-    assert_eq!(bullet, [77.0, 7.0, 2.0, 1.2, 1.65, -30.0, 15.0, -0.2, -270.0, 1233.0]);
+    assert_eq!(bullet, [77.0, 7.0, 2.0, 1.2, 1.65, -30.0, 15.0, -0.2, -270.0, 1233.0, 400.0]);
     let (own, vehicles) = news_entities(news);
     let own = own.expect("the receiver is listed");
     assert_eq!((own.id, own.serial), (1, 0));

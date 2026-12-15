@@ -45,7 +45,7 @@ function events(local: number | null = null, drawn?: { id: number; muzzle: Vecto
 }
 
 /** A rifle round fired level along -z from 1.5 m up at 300 m/s, on tick 100. */
-const spawn: BulletSpawn = { id: 4, shooter: 3, item: ITEM_AK5, x: 0, y: 1.5, z: 0, vx: 0, vy: 0, vz: -300, tick: 100 }
+const spawn: BulletSpawn = { id: 4, shooter: 3, item: ITEM_AK5, x: 0, y: 1.5, z: 0, vx: 0, vy: 0, vz: -300, tick: 100, reach: 0 }
 /** Round `id`'s end `z` metres along its line. */
 const end = (id: number, z: number): ShotEvent => ({ shooter: id, weapon: WEAPON_BULLET, x: 0, y: 1.5, z, yaw: 0, dip: 1 })
 
@@ -65,13 +65,13 @@ describe('the hand guns’ rounds', () => {
 
   it('leave the muzzle their shooter is drawn with, armed, flashed and heard once, the ribbon growing out of the barrel', () => {
     const { log, events: e, receive } = events(null, { id: 3, muzzle: new Vector3(0.5, 1.5, 0) })
-    receive(100, [spawn])
+    receive(100, [spawn], [end(4, -25)])
     e.drawBullets(100)
     e.drawBullets(100.5)
     expect(log).toEqual([
       'blip 3', 'arm 3', 'flash 0.5,1.5,0 along 0,0,-1', 'ribbon 4 0.5,1.5,0', 'bang rifle 0.5,1.5,0',
       'place 4 0.5,1.5,0', 'ribbon 4 0.5,1.5,0',
-      // 2.5 m on, a tenth of the way to closing on its true line.
+      // 2.5 m on, a tenth of the way to where it strikes, on the straight line from the muzzle to there.
       'place 4 0.45,1.5,-2.5', 'ribbon 4 0.45,1.5,-2.5',
     ])
   })

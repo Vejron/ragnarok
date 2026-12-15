@@ -16,8 +16,10 @@ const sheath = (hot: RibbonStyle): RibbonStyle => ({
   glow: (hot.glow ?? 1) * SHEATH.glow,
   soft: true,
 })
-/** A list of ribbons with a sheath added for each additive one. */
-const glowing = (styles: RibbonStyle[]): RibbonStyle[] => [...styles, ...styles.filter((style) => style.blend === 'additive').map(sheath)]
+/** A ribbon as `looks::tracers` lays it: whether a hot one has a sheath round it. */
+type LaidStyle = RibbonStyle & { sheath?: boolean }
+/** A list of ribbons with a sheath added for each additive one that wants one. */
+const glowing = (styles: LaidStyle[]): RibbonStyle[] => [...styles, ...styles.filter((style) => style.blend === 'additive' && style.sheath).map(sheath)]
 
 /** Each tracer's ribbons as they are laid (`crates/looks/src/tracers.rs`), sheaths and all. */
 const LAID = new Map((Object.keys(TRACERS) as TracerName[]).map((name) => [TRACERS[name], glowing(TRACERS[name])]))

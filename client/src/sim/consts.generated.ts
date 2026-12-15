@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 122
+export const PROTOCOL_VERSION = 123
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -672,7 +672,7 @@ export const HOP_JUMP_SPEED = 4.5
 /** No legs: always lying down, crawling at this share of `PRONE_SPEED`. */
 export const LEGLESS_CRAWL_SCALE = 0.7
 
-/** One arm: a gun's spread grows by this, radians (aiming no longer steadies it), and a reload takes this many times as long. */
+/** One arm: a gun's spread (a bot's, a shotgun's pellets) grows by this, radians (aiming no longer steadies it), and a reload takes this many times as long. */
 export const ONE_ARM_SPREAD = 0.035
 export const ONE_ARM_RELOAD = 2
 
@@ -1037,14 +1037,8 @@ export const MOUNT_ZERO_RANGE = 100.0
 /** The reticle camera is lifted to stay this far above the ground, metres, still looking along the look. */
 export const MOUNT_EYE_CLEARANCE = 0.3
 
-/** A gun fired with aim held scatters over this fraction of its hip-fire cone. */
+/** A gun fired with aim held scatters over this fraction of its hip-fire cone (a bot's shot, a shotgun's pellets). */
 export const AIM_SPREAD_SCALE = 0.25
-
-/** ...and over this fraction of the bloom held fire has added to it (`items::Bloom`). */
-export const AIM_BLOOM_SCALE = 0.6
-
-/** How fast that bloom shrinks again once the trigger is let go, radians a second. */
-export const BLOOM_RECOVER = 0.12
 
 /** How long a shell flies before it bursts where it is. */
 export const SHELL_TTL_TICKS = 6 * TICK_RATE

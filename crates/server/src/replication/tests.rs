@@ -201,7 +201,7 @@ fn a_bullet_goes_to_whoever_its_line_crosses() {
     use shared::items::ITEM_AK5;
     let mut replica = Replica::default();
     // Fired from the origin along -Z, out to the AK5's 200 m.
-    let bullet = BulletSpawn { id: 9, shooter: 3, item: ITEM_AK5, x: 0, y: 165, z: 0, vx: 0, vy: 0, vz: -27_900, tick: 10 };
+    let bullet = BulletSpawn { id: 9, shooter: 3, item: ITEM_AK5, x: 0, y: 165, z: 0, vx: 0, vy: 0, vz: -27_900, tick: 10, reach: 0 };
     let nothing = Vec::new();
     let nothing = ready(nothing);
     let world = Everything { scene: &nothing, shots: &[], bullets: &[bullet] };

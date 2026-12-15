@@ -28,8 +28,8 @@ fn point(at: Option<[f32; 3]>) -> String {
 
 fn muzzle(m: &Muzzle) -> String {
     format!(
-        "\"{}\": {{\"flash\": {}, \"flame\": {}, \"smoke\": {}, \"puff\": {}, \"tone\": [{}], \"alpha\": {}, \"hang\": {}, \"brake\": {}, \"sparks\": {}, \"dust\": {}, \"linger\": {}, \"wisps\": {}, \"heat\": {}, \"light\": {{\"color\": {}, \"intensity\": {}, \"radius\": {}, \"life\": {}}}}}",
-        m.name, m.flash, m.flame, m.smoke, m.puff, list(m.tone.iter(), u32::to_string), m.alpha, m.hang, m.brake, m.sparks, m.dust, m.linger, m.wisps, m.heat, m.light.colour, m.light.strength, m.light.reach, m.light.life
+        "\"{}\": {{\"flash\": {}, \"star\": {}, \"flame\": {}, \"smoke\": {}, \"puff\": {}, \"tone\": [{}], \"alpha\": {}, \"hang\": {}, \"brake\": {}, \"sparks\": {}, \"embers\": {}, \"dust\": {}, \"linger\": {}, \"wisps\": {}, \"heat\": {}, \"light\": {{\"color\": {}, \"intensity\": {}, \"radius\": {}, \"life\": {}}}}}",
+        m.name, m.flash, m.star, m.flame, m.smoke, m.puff, list(m.tone.iter(), u32::to_string), m.alpha, m.hang, m.brake, m.sparks, m.embers, m.dust, m.linger, m.wisps, m.heat, m.light.colour, m.light.strength, m.light.reach, m.light.life
     )
 }
 
@@ -43,9 +43,10 @@ fn blast_light(l: &BlastLight) -> String {
 
 fn ribbon(r: &Ribbon) -> String {
     let narrowed = r.true_width.map_or(String::new(), |near| format!(", \"trueWidth\": {near}, \"minPixels\": {}", r.least.unwrap_or(0.0)));
+    let near = r.near_fade.map_or(String::new(), |near| format!(", \"nearFade\": {near}"));
     format!(
-        "{{\"color\": {}, \"colorEnd\": {}, \"glow\": {}, \"alpha\": {}, \"life\": {}, \"width\": {}, \"taper\": {}{narrowed}, \"blend\": \"{}\", \"fog\": {}, \"step\": {}, \"wander\": {}, \"drift\": {}}}",
-        r.colour, r.colour_end, r.glow, r.alpha, r.life, r.width, r.taper, if r.added { "additive" } else { "alpha" }, r.fog, r.step, r.wander, r.drift
+        "{{\"color\": {}, \"colorEnd\": {}, \"glow\": {}, \"alpha\": {}, \"life\": {}, \"width\": {}, \"taper\": {}{narrowed}{near}, \"blend\": \"{}\", \"sheath\": {}, \"soft\": {}, \"round\": {}, \"fog\": {}, \"step\": {}, \"wander\": {}, \"drift\": {}}}",
+        r.colour, r.colour_end, r.glow, r.alpha, r.life, r.width, r.taper, if r.added { "additive" } else { "alpha" }, r.added && r.sheath, r.soft, r.round, r.fog, r.step, r.wander, r.drift
     )
 }
 

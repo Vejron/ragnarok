@@ -4,7 +4,7 @@
  * ids and constants are generated (`items-consts.generated.ts`).
  */
 
-import { AIM_BLOOM_SCALE, AIM_SPREAD_SCALE, BUTTON_ALT, ONE_ARM_SPREAD, TICK_RATE } from './consts'
+import { AIM_SPREAD_SCALE, BUTTON_ALT, ONE_ARM_SPREAD, TICK_RATE } from './consts'
 import tables from './tables.generated.json'
 import {
   HOTBAR_SLOTS, ITEM_NONE, ITEM_REVOLVER, ITEM_AK5, ITEM_GRENADE, ITEM_BANDAGE, ITEM_SNIPER, ITEM_GOLDEN_EGG,
@@ -46,11 +46,8 @@ export interface ItemDef {
   falloffStart: number
   falloffEnd: number
   falloffMin: number
-  /** The cone its shots scatter over, radians. Mirrors `spread`. */
+  /** The cone a bot's shots, or a shotgun's further pellets, scatter over, radians. Mirrors `spread`. */
   spread: number
-  /** How much wider each shot of held fire makes that cone, and the most it can, radians. Mirrors `Bloom`. */
-  bloomPerShot: number
-  bloomMax: number
   /** How each shot climbs the shooter's aim: up, to the left, and give or take either way, radians. Mirrors `Recoil`. */
   recoilRise: number
   recoilLeft: number
@@ -77,6 +74,14 @@ export const itemDef = (item: number): ItemDef | undefined => DEFS[item]
 export const hitscanGunFor = (weapon: number): ItemDef | undefined =>
   Object.values(DEFS).find((d) => d.kind === 'gun' && !d.projectile && d.weapon === weapon)
 
+/** The item of the hitscan gun that fires `weapon`, for how its shot looks; undefined if none does. */
+export const hitscanItemFor = (weapon: number): number | undefined => {
+  const gun = hitscanGunFor(weapon)
+  if (!gun) return undefined
+  const found = Object.entries(DEFS).find(([, d]) => d === gun)
+  return found ? Number(found[0]) : undefined
+}
+
 /** The damage of one round of `def` after it flew `distance` metres. Mirrors `Falloff::apply`: never under 1. */
 export const falloffDamage = (def: ItemDef, distance: number): number => {
   if (def.damage === 0) return 0
@@ -98,13 +103,14 @@ export const fillsHands = (item: number): boolean => {
 }
 
 /** Ticks a bandage takes to apply. */
-/** The cone a shot of `def` scatters over, `bloom` wider from held fire. Mirrors the server's `effective_spread`. */
-export const effectiveSpread = (def: ItemDef, aimHeld: boolean, oneArm: boolean, bloom = 0): number => {
-  const blooms = def.bloomPerShot > 0
-  const extra = blooms ? bloom : 0
-  if (oneArm) return def.spread + extra + ONE_ARM_SPREAD
-  if (aimHeld) return blooms && extra <= 0 ? 0 : def.spread * AIM_SPREAD_SCALE + extra * AIM_BLOOM_SCALE
-  return def.spread + extra
+/**
+ * The cone a shotgun's further pellets scatter over, as the crosshair shows it; 0 for a gun of one round,
+ * which a player fires true. Mirrors the server's `effective_spread`.
+ */
+export const pelletSpread = (def: ItemDef, aimHeld: boolean, oneArm: boolean): number => {
+  if (def.pellets <= 1) return 0
+  if (oneArm) return def.spread + ONE_ARM_SPREAD
+  return aimHeld ? def.spread * AIM_SPREAD_SCALE : def.spread
 }
 
 export const BANDAGE_TICKS = 2 * TICK_RATE

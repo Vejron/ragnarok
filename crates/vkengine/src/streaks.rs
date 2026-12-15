@@ -103,10 +103,10 @@ mod tests {
         assert_eq!(streaks.count(), 2, "a round that has not left its gun draws nothing");
         let mut out = Vec::new();
         streaks.written([10.0, 0.0, 0.0], &mut out);
-        assert_eq!(out[0][0], [0.0, 2.0, -50.0, hot.width], "the round, about the origin, as wide as a bullet's ribbon");
-        assert!((out[0][1][2] - (-50.0 + 280.0 * hot.life)).abs() < 1e-4, "a tenth of a second's flight behind it: {:?}", out[0][1]);
+        assert_eq!(out[0][0], [0.0, 2.0, -50.0, hot.near()], "the round, about the origin, its true width up close");
+        assert!((out[0][1][2] - (-50.0 + 280.0 * hot.life)).abs() < 1e-4, "its ribbon's life of flight behind it: {:?}", out[0][1]);
         assert!(out[1][1][2].abs() < 1e-4, "the second ends at its muzzle: {:?}", out[1][1]);
-        assert_eq!(out[0][1][3], LEAST_PIXELS.quest, "a bullet's has no least of its own, and the Quest keeps it visible");
+        assert_eq!([out[0][1][3], out[0][2][3]], [hot.least.unwrap(), hot.width], "never under its least pixels, and no wider than its ribbon far off");
     }
 
     #[test]

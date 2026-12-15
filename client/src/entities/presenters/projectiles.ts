@@ -29,6 +29,10 @@ export interface ProjectileWorld {
   blips: Blips
   /** Launches and the sound of things in flight. */
   sounds: Pick<VehicleSounds, 'launch' | 'projectile'>
+  /** Where to draw shot `id`, which the picture has at `x`, `y`, `z`: one fired from the vehicle the player drives leaves its drawn barrel. */
+  carry: (id: number, x: number, y: number, z: number) => ArrayLike<number>
+  /** Forgets shot `id`, no longer drawn. */
+  gone: (id: number) => void
 }
 
 /** How a projectile first seen is heard leaving: a rocket or a torpedo lighting, a bomb off its rack, a grenade thrown. */
@@ -57,7 +61,11 @@ export class Projectiles implements Presenter<Frame> {
   }
 
   update(id: number, { entity }: Sampled, frame: Frame) {
-    const { x, y, z } = entity.place!
+    const at = entity.place!
+    const carried = this.world.carry(id, at.x, at.y, at.z)
+    const x = carried[0]!
+    const y = carried[1]!
+    const z = carried[2]!
     const { vx, vy, vz } = entity.velocity!
     const kind = entity.projectile!.kind
     // Nobody is named as a rocket's shooter: the map marks it as gunfire from where it was first seen.
@@ -86,6 +94,7 @@ export class Projectiles implements Presenter<Frame> {
     this.world.screens.end(id)
     this.owed.delete(id)
     this.seen.delete(id)
+    this.world.gone(id)
   }
 
   /**

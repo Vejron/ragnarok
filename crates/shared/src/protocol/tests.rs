@@ -65,7 +65,7 @@ fn sample_snapshot() -> Snapshot {
         updates,
         removed: vec![3, 11],
         shots: vec![ShotEvent { shooter: 7, weapon: WEAPON_RIFLE, x: 1500, y: 160, z: -4200, yaw: 785, dip: 51 }, ShotEvent { shooter: 1, weapon: WEAPON_RIFLE, x: -20, y: 90, z: 31_000, yaw: SHOT_NO_YAW, dip: SHOT_NO_DIP }],
-        bullets: vec![BulletSpawn { id: 77, shooter: 7, item: ITEM_AK5, x: 120, y: 165, z: -3000, vx: 1500, vy: -20, vz: -27000, tick: 1233 }],
+        bullets: vec![BulletSpawn { id: 77, shooter: 7, item: ITEM_AK5, x: 120, y: 165, z: -3000, vx: 1500, vy: -20, vz: -27000, tick: 1233, reach: 400 }],
     }
 }
 

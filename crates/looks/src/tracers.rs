@@ -48,8 +48,21 @@ pub struct Ribbon {
     pub true_width: Option<f32>,
     /// The least it is narrowed to on screen, pixels, if it has a `true_width`.
     pub least: Option<f32>,
+    /// How far from the eye it is whole, metres, if it fades out nearer: a round's tracer is then a line
+    /// drawn out towards what it was fired at, and no bar of light beside the shooter's own gun.
+    pub near_fade: Option<f32>,
     /// Light added to what is behind it (a hot streak), not paint laid over it (smoke).
     pub added: bool,
+    /// Whether a hot streak has a sheath laid round it in the browser (`SHEATH_WIDTH`). A round's thin
+    /// tracer has none: round so fine a line the sheath would show as a second, fatter streak.
+    pub sheath: bool,
+    /// Whether it is drawn as light with no edge, brightest along its middle and fading to nothing at
+    /// its sides, rather than as a solid line (the browser's `soft`; the Quest draws its streak as it
+    /// draws any).
+    pub soft: bool,
+    /// Whether it swells from a rounded point at its head to its full width, rather than ending square
+    /// (the browser's `round`; the Quest draws its streak as it draws any).
+    pub round: bool,
     /// Whether the haze of distance falls over it; a hot streak glows through.
     pub fog: bool,
     /// How far the round goes before another piece is laid, metres.
@@ -72,14 +85,18 @@ impl Ribbon {
         taper: 0.0,
         true_width: None,
         least: None,
+        near_fade: None,
         added: false,
+        sheath: false,
+        soft: false,
+        round: false,
         fog: true,
         step: 0.5,
         wander: 0.0,
         drift: 0.0,
     };
     /// A hot streak: light added, glowing through the haze, narrowing to a tenth at its tail.
-    const HOT: Ribbon = Ribbon { added: true, fog: false, taper: 0.1, ..Ribbon::PLAIN };
+    const HOT: Ribbon = Ribbon { added: true, sheath: true, fog: false, taper: 0.1, ..Ribbon::PLAIN };
 
     /// How wide its core is drawn up close, metres.
     pub fn near(&self) -> f32 {
@@ -144,10 +161,29 @@ pub const TORPEDO: Tracer = Tracer {
     name: "torpedo",
     ribbons: &[Ribbon { colour: 0xffd0a0, colour_end: 0xff3a18, glow: 7.0, life: 0.5, width: 0.7, taper: 0.2, step: 0.4, ..Ribbon::HOT }],
 };
-/// A gun's round: a rifle's, a machine gun's.
+/// A gun's round: a rifle's, a machine gun's. A soft streak of light that hangs a moment where the
+/// round flew and fades out behind it, brightest along its middle with no edge to its sides and rounded
+/// at its head: 4 cm wide up close and never under four pixels far off, orange at its head as the other
+/// tracers are and cooling to a dim red-brown, so its tail is faint long before it is gone, and faded
+/// out within a step of the eye.
 pub const BULLET: Tracer = Tracer {
     name: "bullet",
-    ribbons: &[Ribbon { colour: 0xfff6d0, colour_end: 0xff8a20, glow: 7.0, life: 0.1, width: 0.07, taper: 0.2, step: 0.6, ..Ribbon::HOT }],
+    ribbons: &[Ribbon {
+        colour: 0xffb060,
+        colour_end: 0x3c1004,
+        glow: 6.0,
+        life: 0.1,
+        width: 0.14,
+        taper: 0.3,
+        true_width: Some(0.04),
+        least: Some(4.0),
+        near_fade: Some(1.5),
+        sheath: false,
+        soft: true,
+        round: true,
+        step: 0.6,
+        ..Ribbon::HOT
+    }],
 };
 /// Round shot: no tracer, only a thin grey smudge of powder smoke behind the iron.
 pub const BALL: Tracer = Tracer {
@@ -254,6 +290,15 @@ mod tests {
     fn a_streak_drawn_wider_far_off_is_its_true_width_up_close() {
         let hot = SHELL.hot().unwrap();
         assert_eq!(hot.near(), 0.12);
-        assert_eq!(BULLET.hot().unwrap().near(), BULLET.hot().unwrap().width);
+        assert_eq!(BULLET.hot().unwrap().near(), 0.04, "a bullet's is a few centimetres of light up close");
+        assert_eq!(ROCKET.hot().unwrap().near(), ROCKET.hot().unwrap().width, "a rocket's flame is as wide near as far");
+    }
+
+    #[test]
+    fn only_a_rounds_tracer_fades_near_the_eye_and_is_soft_light_without_a_sheath() {
+        assert!(BULLET.hot().unwrap().near_fade.is_some());
+        assert!(!BULLET.hot().unwrap().sheath && SHELL.hot().unwrap().sheath);
+        assert!(TRACERS.iter().filter(|tracer| **tracer != &BULLET).flat_map(|tracer| tracer.ribbons).all(|ribbon| ribbon.near_fade.is_none() && !ribbon.soft && !ribbon.round));
+        assert!(BULLET.hot().unwrap().soft && BULLET.hot().unwrap().round, "it is a soft streak of light in its own right, rounded at its head");
     }
 }

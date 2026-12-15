@@ -372,9 +372,11 @@ messages! {
     /// dt`, so after `n` ticks it is at `p + v * n * dt - (0, g * dt^2 * n * (n + 1) / 2, 0)` with `g =
     /// GRAVITY * BULLET_GRAVITY_SCALE`. It ends with a `ShotEvent` of `WEAPON_BULLET` carrying `id`, or
     /// when `item`'s range runs out. `item` is the gun, so a client knows its range and look. `tick` is
-    /// the server tick it was fired on.
+    /// the server tick it was fired on. `reach` is how far along its line the first wall or soldier stood
+    /// when it was fired, decimetres, or 0 for nothing within range: where it is likely to end, which a
+    /// client draws it leaving the gun straight towards before the server has said.
     #[derive(Copy, Eq)]
-    [] BulletSpawn { id: u32, shooter: u32, item: u8, x: i32 as cm, y: i32 as cm, z: i32 as cm, vx: i16 as cm, vy: i16 as cm, vz: i16 as cm, tick: u32 }
+    [] BulletSpawn { id: u32, shooter: u32, item: u8, x: i32 as cm, y: i32 as cm, z: i32 as cm, vx: i16 as cm, vy: i16 as cm, vz: i16 as cm, tick: u32, reach: u16 }
 
     /// One simulation tick of player intent. The client predicts with exactly these quantized values,
     /// so client and server feed the simulation identical inputs.

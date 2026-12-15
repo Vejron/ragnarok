@@ -197,16 +197,21 @@ smoking.
 `Effects.gunfire(muzzle, direction, profile, fired, scene, scoped)` (`client/src/render/effects.ts`)
 draws, in order:
 
-1. **The flare** (`muzzleFlare`): a white-hot core glare inside a warm one, a cone of fire along the bore
-   (two `FlashEffects` streaks), and a star of four tapering petals at a new roll every shot, all gone in
-   0.04 to 0.06 s (a cannon's outer glare in 0.12 s). This is all a gun further than 200 m gets.
+1. **The flash** (`muzzleFlare`), drawn by `MuzzleFlashes` (below): a side card and a star, the jets of
+   a muzzle brake when the gun has one, and a glow round them. Each shot picks one of four pictures of
+   each, at a roll of its own, 0.85 to 1.15 times its size, and one shot in five is a weak flash at half
+   strength, as a real gun's are, so automatic fire flickers rather than strobes. It lasts 0.035 s and
+   0.015 s more for each metre of the flash's width, and is always drawn for one frame at full strength.
+   This is all a gun further than 200 m gets.
 2. **Fire**: puffs of flame along the bore that cool to a dark ember red.
 3. **The blast's smoke**: puffs blown out ahead, the first furthest and fastest (up to 14 m/s), with heavy
    drag, so they stall a few metres out and swell into a bank. They leave a third of their full width and
    `hold` their opacity.
-4. **Brake jets** (a cannon only): a flash, a flame and smoke thrown out level from both sides.
-5. **Sparks**: burning grains of propellant in a cone ahead, stretched along their flight, falling and
-   bouncing; one in five is a slow ember carried about by the air.
+4. **Brake jets** (a cannon, sniper or AT rifle): a flame and smoke thrown out level from both sides; the
+   fire of the jets is the flash's brake card.
+5. **Sparks**: burning grains of powder (`sparks`), thin lines of light (`shape: 'spark'`) thrown at 40
+   to 90 m/s in a cone of about 7°, white-hot and gone in 0.06 to 0.2 s; and slower `embers` that go on
+   burning for up to 1.2 s, arc down and bounce.
 6. **Dust** when the muzzle is within 4 m of the ground.
 
 The light on the world (`scene.lights.flash`) comes from the profile's `light`. `fired` is how far the
@@ -215,8 +220,38 @@ smoke and sparks of up to three shots. **Budget**, as a blast's: past 80 m a sho
 sparks, past 200 m none, and all of it is scaled by 0.65 when more than 800 smoke particles are alive and
 by 0.4 past 1500.
 
-**Down the scope** (`scoped`): no flare, which would fill the eye, a third of the smoke from just ahead
-of and below the eye, and no light.
+**Down the scope** (`scoped`): no flame, which would fill the eye, only a faint glow; a third of the
+smoke from just ahead of and below the eye; and no light.
+
+### The flash
+
+`MuzzleFlashes` (`engine/src/fx/muzzle.ts`) draws a flash as shooters do, from cards of a book of flames
+that the GPU bakes once when the device is made (`MUZZLE_BAKE_WGSL`): three layers of 256² texels, each
+holding four pictures, one to a channel, of heat from 0 to 1.
+
+- **The side**: a white-hot neck out of the muzzle, the bright knot of the first shock, and a plume
+  warped and torn by the air into licks and gaps, with the star's petals seen edge on as thin spikes
+  swept forward. The card stands along the bore and turns about it to face the eye. It is the flame's
+  reach (`max(1.6 × flame, 0.8 × flash)`) long and half the flash wide.
+- **The front**: a white-hot heart and a star of four, five, six or eight petals tapering to points,
+  with shorter ones between them. The card faces down the bore, `star` metres from the middle to a tip.
+- **The brake**: two fans of fire out of the ports, either side of the bore. The card lies level through
+  the bore, as a brake blows, and fades as it turns edge on to the eye.
+
+The two are crossed by the way the eye looks: down the bore the star shows and the side card all but
+goes; across it the side card shows alone. A card is coloured by its heat through a ramp, white-hot at
+its heart, through yellow and orange, to red at the rim, as HDR light that the output burns white
+where it is far past white. It is tested 0.15 m nearer the eye than it stands, and fades as the
+scene's surface nears it, so the gun that fires it and a wall at the muzzle do not cut it.
+
+**The glow** stands in for bloom, which the renderer does not have: a disc of light laid on the screen
+round the flash, its radius 0.7 × the flash's width in the world, but never under 10 pixels nor over an eighth
+of the screen's height, so a flash at the far end of a field still shows and one in first person does
+not fill the view. It has no depth test; it is hidden as much as the scene's depth at five points round
+the flash's centre stands in front of it.
+
+`engine/examples/muzzle` shows four rifles firing across the view, at 45°, at the eye and away from it:
+`?freeze` holds a flash for stills, `?at=k&d=1.6` looks closely at one, `?day` lights it by day.
 
 The Carl Gustaf's `Effects.backblast` is drawn apart: a 4.5 m cone of fire with a white-hot core,
 fourteen fireballs rolling back in it, burning grains, and a bank of smoke 1 to 3.5 m behind the venturi.
@@ -224,8 +259,8 @@ fourteen fireballs rolling back in it, burning grains, and a bank of smoke 1 to 
 ### The muzzle profiles
 
 A muzzle profile (`Muzzle` in `crates/looks/src/muzzles.rs`, `MuzzleProfile` in the browser) is plain
-data: the flash's width, the flame's reach, how many puffs, how wide and dark, how long they hang, the
-brake's puffs, the sparks, the dust, how the barrel smokes afterwards (`linger`, `wisps`, `heat`) and
+data: the flash's width, the star's, the flame's reach, how many puffs, how wide and dark, how long
+they hang, the brake's puffs, the sparks and embers, the dust, how the barrel smokes afterwards (`linger`, `wisps`, `heat`) and
 the flash's light. The browser reads them from `looks.generated.json` (`render/gunfire.ts` names each).
 A vehicle kind's turret gun goes off as its `gun` (`looks::KindLook`, read by `turretGunOf`), and a
 hand-held gun as `smallArmsOf(item)` (`SMALL_ARMS`; any gun not named is a rifle). The Quest draws the
@@ -244,7 +279,7 @@ flash at its size against a rifle's, its sparks and a wisp of smoke, and throws 
 | `BLASTER` | Ion, Anvil | none: a green flash alone | | no |
 | `PISTOL` | revolver, flare gun | 2, 0.8 m | 1.2 s | no |
 | `RIFLE` | AK5, and any hand gun not named | 2, 0.9 m | 1.5 s | 2.5 s, only after a long burst |
-| `SNIPER` | sniper, AT rifle | 5, 1.4 m, dust when fired low | 2.2 s | 2 s |
+| `SNIPER` | sniper, AT rifle | 5, 1.4 m, and some from each side of the brake; dust when fired low | 2.2 s | 2 s |
 | `SHOTGUN` | shotgun | 4, 1.2 m, a long tongue of fire | 1.6 s | 1.5 s |
 | `MACHINE_GUN` | a vehicle's MGs: technical, planes, police helicopter | 1 a round | 1.4 s | no |
 
@@ -284,9 +319,27 @@ held down, a 30-round AK5 burst about 7°. Down a scope four fifths of the kick 
 (`CLIMB_SHARE`) goes into the aim. The arms' and gun's kick on a spring is drawn only
 ([PEOPLE.md](PEOPLE.md)).
 
-### Shells in flight
+### Rounds and shells in flight
 
 From `crates/looks/src/tracers.rs`, laid by `client/src/render/trails.ts`:
+
+- A round's tracer (`BULLET`: the revolver's, the AK5's, the sniper's, the AT rifle's and every vehicle's
+  machine gun) is a soft streak of light that hangs a moment where the round flew and fades out behind
+  it: brightest along its middle with no edge to its sides (`Ribbon::soft`) and swelling from a rounded point at its head (`Ribbon::round`), 4 cm wide up close and
+  widened far off to stay four pixels across (to 14 cm at most). Each piece lasts 0.22 s, so at 280 m/s
+  some 60 m of it hangs behind the round, orange at its head as the other tracers are, cooling to a dim red-brown, so its tail is faint long before it is gone. It has no
+  sheath and no body at its head (`Rockets.place` draws none for a bullet): the streak is the round. It
+  fades out within `near_fade` (1.5 m) of the eye.
+- A round is drawn leaving its shooter's gun as drawn, which is not where the server fired it (from the
+  eye), and closes on its true line by where it ends (`client_core::rounds`): where it struck, once the
+  server has said, before that where the server saw its line meet something (`BulletSpawn::reach`), or
+  else where its range runs out. A player's shot goes true, along the crosshair's ray, so it flies one
+  straight line from the muzzle to what the crosshair was on, and the recoil's climb of the aim moves
+  the next.
+- A rocket, shell or bomb the server flies is drawn at the picture's moment, a few ticks back, but the
+  vehicle one drives is drawn where one's own prediction has it now. So a shot first seen within 20 m
+  of that vehicle is drawn as though carried in its frame, from the hull as sampled to the hull as
+  drawn, leaving the barrel one sees, and that offset closes over its first 80 m (`client_core::shells`).
 
 - A tank's, a Pak's or a mortar's shell leaves a smoke wake that lasts 3 s, laid in 1.5 m steps.
 - An autocannon's and a rotary cannon's rounds leave a thin wisp for 0.9 s, laid in 2.5 m steps.

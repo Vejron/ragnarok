@@ -27,7 +27,7 @@ export const BLASTER = muzzleNamed('blaster')
 export const PISTOL = muzzleNamed('pistol')
 /** An assault rifle: a star of a flash, a puff of haze each round, and a barrel that wisps after a long burst. */
 export const RIFLE = muzzleNamed('rifle')
-/** A sniper's or an anti-tank rifle: a big flash, a cloud of haze that hangs, dust off the ground when fired low, and a smoking barrel. */
+/** A sniper's or an anti-tank rifle: a big flash with jets out of its muzzle brake, a cloud of haze that hangs, dust off the ground when fired low, and a smoking barrel. */
 export const SNIPER = muzzleNamed('sniper')
 /** A shotgun: a fat flash, a long tongue of fire and a puff of grey smoke. */
 export const SHOTGUN = muzzleNamed('shotgun')

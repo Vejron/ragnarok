@@ -48,7 +48,7 @@ export function snapshotBytes(tick: number, scene: ReadonlyMap<number, Component
   return encode([
     S_SNAPSHOT, tick, 0, ack, ride, updates, [],
     shots.map((s) => [s.shooter, s.weapon, cm(s.x), cm(s.y), cm(s.z), Math.round(s.yaw * 1000), Math.round(s.dip * 255)]),
-    bullets.map((b) => [b.id, b.shooter, b.item, cm(b.x), cm(b.y), cm(b.z), cm(b.vx), cm(b.vy), cm(b.vz), b.tick]),
+    bullets.map((b) => [b.id, b.shooter, b.item, cm(b.x), cm(b.y), cm(b.z), cm(b.vx), cm(b.vy), cm(b.vz), b.tick, b.reach]),
   ])
 }
 

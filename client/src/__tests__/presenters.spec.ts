@@ -31,6 +31,8 @@ function projectileWorld() {
     lights: { hold: () => {} },
     fx: () => ({ halo: { spawn: () => {} } }),
     blips: { fired: (shooter: number, x: number) => log.push(`fired ${shooter} ${x}`) },
+    carry: (_id: number, x: number, y: number, z: number) => [x, y, z],
+    gone: () => {},
   } as unknown as ProjectileWorld
   return { log, heard, world }
 }

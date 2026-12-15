@@ -91,33 +91,81 @@ describe('shot effects', () => {
     expect(effects.root.count).toBe(0)
   })
 
-  it('a muzzle flare is a glare with a cone of fire and a star of petals round it, at a new roll each shot', () => {
-    const { effects, glow } = pools()
+  it('a muzzle flash is a card from the side, a star down the bore and a glow, a new picture and roll each shot', () => {
+    const { effects, glow, halo } = pools()
     effects.gunfire(at, ahead, RIFLE, 1, scene())
-    expect(glow.filter((s) => s.shape === 'glare').length).toBeGreaterThanOrEqual(2)
-    // Two streaks down the bore and two to each of four petals.
-    expect(effects.root.count).toBe(10)
+    effects.gunfire(at, ahead, RIFLE, 1, scene())
+    const [first, second] = effects.flashes.flashes
+    expect(effects.flashes.count).toBe(2)
+    expect(first!.reach).toBeGreaterThan(RIFLE.flash * 0.6)
+    expect(first!.width).toBeGreaterThan(0)
+    expect(first!.star).toBeGreaterThan(0)
+    expect(first!.glow).toBeGreaterThan(0)
+    // A rifle has no brake; its flash is gone in a few hundredths of a second.
+    expect(first!.brake).toBe(0)
+    expect(first!.life).toBeLessThan(0.06)
+    expect(first!.roll).not.toBe(second!.roll)
+    // Nothing of it is a streak, a glare or a halo.
+    expect(effects.root.count).toBe(0)
+    expect(glow.some((s) => s.shape === 'glare')).toBe(false)
+    expect(halo).toEqual([])
   })
 
-  it('a flash brings a wider, fainter halo of its fire’s colour, its white heart none, and fire is its own light', () => {
-    const { effects, smoke, glow, halo } = pools()
+  it('a flash burns white-hot at its heart and its glow is warmer, and a sniper’s brake throws jets of its own', () => {
+    const { effects } = pools()
+    effects.gunfire(at, ahead, SNIPER, 1, scene())
+    const flash = effects.flashes.flashes[0]!
+    expect(flash.color.r).toBeGreaterThan(2)
+    expect(flash.glowColor.r / flash.glowColor.b).toBeGreaterThan(flash.color.r / flash.color.b)
+    expect(flash.brake).toBeGreaterThan(0)
+  })
+
+  it('a flash lasts at least the frame it is first drawn in, however short its life', () => {
+    const { effects } = pools()
     effects.gunfire(at, ahead, RIFLE, 1, scene())
-    effects.strike(at)
-    effects.burst(at, 4)
-    const flashes = glow.filter((s) => s.shape === 'glare')
-    // The gun's flash and the blast's each have a white-hot heart inside them, which has no halo.
-    expect(halo.length).toBe(flashes.length - 2)
-    for (const h of halo) {
-      const flash = flashes.find((f) => f.color === h.color && f.life < h.life)!
-      expect(flash).toBeDefined()
-      expect(h.shape).toBe('glare')
-      expect(h.size[1]).toBeGreaterThan(flash.size[1] * 1.5)
-      expect(h.glow!).toBeLessThan(flash.glow! / 2)
+    effects.update(1)
+    expect(effects.flashes.count).toBe(1)
+  })
+
+  it('a gun’s burning grains are thin lines of light, fast and short-lived, and its embers slow and bouncing', () => {
+    const { effects, glow } = pools()
+    effects.gunfire(at, ahead, RIFLE, 1, scene())
+    const lines = glow.filter((s) => s.shape === 'spark')
+    const grains = lines.filter((s) => !s.bounce)
+    const embers = lines.filter((s) => s.bounce)
+    expect(grains.length).toBe(RIFLE.sparks)
+    expect(embers.length).toBe(RIFLE.embers)
+    for (const grain of grains) {
+      expect(grain.size[0]).toBeLessThan(0.01)
+      expect(grain.life).toBeLessThanOrEqual(0.2)
+      expect(Math.hypot(...grain.velocity)).toBeGreaterThanOrEqual(40)
+      // Ahead, in a narrow cone.
+      expect(grain.velocity[2] / Math.hypot(...grain.velocity)).toBeGreaterThan(0.95)
     }
-    expect(halo.some((h) => h.color === 0xffffff)).toBe(false)
+    expect(embers.every((s) => s.life > 0.4 && Math.hypot(...s.velocity) < 20)).toBe(true)
+  })
+
+  it('fire is its own light', () => {
+    const { effects, smoke } = pools()
+    effects.gunfire(at, ahead, RIFLE, 1, scene())
     const flames = smoke.filter((s) => (s.glow ?? 0) > 1)
     expect(flames.length).toBeGreaterThan(0)
     expect(flames.every((s) => s.emissive)).toBe(true)
+  })
+
+  it('a struck round’s flash brings a wider, fainter halo of its colour', () => {
+    const { effects, glow, halo } = pools()
+    effects.strike(at)
+    effects.burst(at, 4)
+    const flashes = glow.filter((s) => s.shape === 'glare')
+    // The blast's white-hot heart has no halo.
+    expect(halo.length).toBe(flashes.length - 1)
+    for (const h of halo) {
+      const flash = flashes.find((f) => f.color === h.color && f.life < h.life)!
+      expect(flash).toBeDefined()
+      expect(h.size[1]).toBeGreaterThan(flash.size[1] * 1.5)
+      expect(h.glow!).toBeLessThan(flash.glow! / 2)
+    }
   })
 
   it('a launcher’s backblast is a cone of fire with fireballs in it, and leaves smoke', () => {
@@ -129,17 +177,17 @@ describe('shot effects', () => {
     expect(glow.some((s) => s.shape === 'glare')).toBe(true)
   })
 
-  it('a shot down its own scope has no flare and only a wisp of its smoke', () => {
+  it('a shot down its own scope has no flame, a faint glow and only a wisp of its smoke', () => {
     const open = pools(), scoped = pools()
     open.effects.gunfire(at, ahead, SNIPER, 1, scene())
     scoped.effects.gunfire(at, ahead, SNIPER, 1, scene(), true)
-    expect(scoped.effects.root.count).toBe(0)
-    expect(scoped.glow.some((s) => s.shape === 'glare')).toBe(false)
-    expect(scoped.halo.length).toBe(0)
-    expect(open.halo.length).toBeGreaterThan(0)
+    // Its glow alone, and faint: no flame to fill the eye.
+    const [seen] = scoped.effects.flashes.flashes
+    expect(seen!.reach + seen!.width + seen!.star + (seen!.brake ?? 0)).toBe(0)
+    expect(seen!.glowColor.r).toBeLessThan(open.effects.flashes.flashes[0]!.glowColor.r / 3)
     const puffs = (smoke: ParticleSpec[]) => smoke.filter((s) => s.hold).length
     expect(puffs(scoped.smoke)).toBeGreaterThan(0)
-    expect(puffs(scoped.smoke)).toBeLessThan(puffs(open.smoke) / 2)
+    expect(puffs(scoped.smoke)).toBeLessThan(puffs(open.smoke) * 0.6)
   })
 
   it('small arms smoke too, a sniper more than a rifle and a rifle a little against a cannon', () => {
@@ -162,7 +210,7 @@ describe('shot effects', () => {
     auto.effects.gunfire(at, ahead, AUTOCANNON, 1, scene())
     const puffs = (smoke: ParticleSpec[]) => smoke.filter((s) => s.hold).length
     expect(puffs(tank.smoke)).toBeGreaterThan(puffs(auto.smoke) * 3)
-    expect(tank.glow.some((s) => s.bounce && s.stretch)).toBe(true)
+    expect(tank.glow.some((s) => s.bounce && s.shape === 'spark')).toBe(true)
     // The muzzle is 2 m up: the cannon's blast reaches the ground, and dust has no hold on it.
     expect(tank.smoke.some((s) => !s.hold && s.color === 0xcbc2b0)).toBe(true)
     expect(auto.smoke.some((s) => s.color === 0xcbc2b0)).toBe(false)
@@ -202,8 +250,8 @@ describe('shot effects', () => {
     effects.gunfire(at, ahead, CANNON, 1, scene(300))
     expect(smoke).toEqual([])
     expect(blast).toEqual([])
-    expect(glow.length).toBeGreaterThan(0)
-    expect(glow.every((s) => s.shape === 'glare')).toBe(true)
+    expect(glow).toEqual([])
+    expect(effects.flashes.count).toBe(1)
   })
 
   it('a gun makes less smoke at a distance, and when the air is already full of it', () => {

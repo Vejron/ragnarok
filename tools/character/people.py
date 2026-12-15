@@ -306,6 +306,17 @@ PATCHES = [("white", (1.0, 1.0, 1.0))]
 PATCH = 32
 #: What a greyed image's median is brought to: light, so a tint over it keeps its colour.
 GREY_MEDIAN = 0.82
+#: The pictures (by the item they dress) greyed by the median of their cloth alone. The jacket's is
+#: mostly black round its pieces, which brought its median near nothing and blew the cloth out white,
+#: losing its pockets and seams. The shirt the uniforms are made of has black round it too, but measured
+#: so its stripes come out dark pinstripes; it is left faint.
+UNBLACK = ("male_casualsuit05",)
+#: How much of a suit's ambient occlusion (MakeHuman's `ao_<item>`) is baked into its picture: 1 is
+#: all of it, the shade under a jacket's edge, in the armpits and round the collar.
+OCCLUSION = 1.0
+#: The size, pixels, an occlusion map is read at before it is scaled to its slot: its black outside
+#: the cloth is lifted to white there, finely enough that the cloth's edges keep no dark rim.
+OCCLUSION_READ = 2048
 
 
 def pixels(img, size):
@@ -317,11 +328,32 @@ def pixels(img, size):
     return px
 
 
-def greyed(px):
+def occlusion(img, size):
+    """`img`, an ambient-occlusion map, as a (size, size) array of how much light reaches each pixel,
+    rows from the bottom. MakeHuman's maps are black outside the cloth; that is made white, so a
+    mip or a filtered edge does not darken the cloth's seams."""
+    read = min(OCCLUSION_READ, img.size[0])
+    copy = img.copy()
+    copy.scale(read, read)
+    ao = np.array(copy.pixels[:], np.float32).reshape(read, read, 4)[..., 0]
+    bpy.data.images.remove(copy)
+    ao = np.where(ao < 0.02, 1.0, ao)
+    out = bpy.data.images.new("occlusion", read, read, alpha=False, float_buffer=True)
+    out.pixels.foreach_set(np.repeat(ao[..., None], 4, axis=2).ravel())
+    out.scale(size, size)
+    ao = np.array(out.pixels[:], np.float32).reshape(size, size, 4)[..., 0]
+    bpy.data.images.remove(out)
+    return 1.0 - OCCLUSION * (1.0 - ao)
+
+
+def greyed(px, unblack=False):
     """`px` in greys, its median brought to `GREY_MEDIAN`: the folds and seams kept, the colour taken
-    away for vertex colours (or a tint) to put back."""
+    away for vertex colours (or a tint) to put back. With `unblack`, the median is of the cloth alone,
+    not the black round its pieces (`UNBLACK`)."""
     lum = px[..., 0] * 0.2126 + px[..., 1] * 0.7152 + px[..., 2] * 0.0722
     covered = px[..., 3] > 0.5
+    if unblack:
+        covered &= lum > 0.02
     median = float(np.median(lum[covered])) if covered.any() else 0.5
     lum = np.clip(lum * (GREY_MEDIAN / max(median, 1e-3)), 0.0, 1.0)
     out = px.copy()
@@ -369,15 +401,18 @@ class Atlas:
             self.free += [(x + s, y, s), (x, y + s, s), (x + s, y + s, s)]
         return x, y
 
-    def add(self, key, img, size, grey_it):
-        """Puts `img` in at `size`² pixels (greyed if `grey_it`) and returns its place."""
+    def add(self, key, img, size, grey_it, ao=None):
+        """Puts `img` in at `size`² pixels (darkened by the occlusion map `ao`, if any, then greyed if
+        `grey_it`) and returns its place."""
         if key in self.places:
             return self.places[key]
         x, y = self.place(size)
         inner = size - 2 * MARGIN
         px = pixels(img, inner)
+        if ao is not None:
+            px[..., :3] *= occlusion(ao, inner)[..., None]
         if grey_it:
-            px = greyed(px)
+            px = greyed(px, key.startswith(UNBLACK))
         for u0, v0, u1, v1 in LOGOS.get(key, ()):
             unlogo(px, inner, u0, v0, u1, v1)
         px[..., 3] = 1.0
@@ -675,7 +710,7 @@ def load():
         raise SystemExit(f"The people's source is not at {SOURCE}: run tools/character/mpfb_bodies.py (docs/PEOPLE.md).")
     with bpy.data.libraries.load(SOURCE, link=False) as (src, dst):
         dst.collections = [c for c in src.collections if c.startswith("look_")]
-        dst.images = [i for i in src.images if i.startswith("skin_")]
+        dst.images = [i for i in src.images if i.startswith(("skin_", "ao_"))]
     for col in dst.collections:
         bpy.context.scene.collection.children.link(col)
     return {c.name[len("look_") :]: c for c in dst.collections}
@@ -712,9 +747,9 @@ def build(groups, materials):
                 img = diffuse_of(src)
                 if img:
                     kind_slot = "shoes" if src["item"].startswith("shoes") else src["piece"]
-                    wanted[img.name] = (img, SLOT[kind_slot], suit(src))
-    for key, (img, size, grey_it) in sorted(wanted.items(), key=lambda kv: -kv[1][1]):
-        atlas.add(key, img, size, grey_it)
+                    wanted[img.name] = (img, SLOT[kind_slot], suit(src), bpy.data.images.get(f"ao_{src['item']}"))
+    for key, (img, size, grey_it, ao) in sorted(wanted.items(), key=lambda kv: -kv[1][1]):
+        atlas.add(key, img, size, grey_it, ao)
     for name, colour in PATCHES:
         atlas.patch(name, colour)
     global WHITE

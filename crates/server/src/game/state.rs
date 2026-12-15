@@ -159,8 +159,6 @@ pub struct Hands {
     pub selected: Option<usize>,
     /// Ticks until the item in hand can be used again.
     pub fire_cooldown: u32,
-    /// How far held fire has widened the gun in hand's cone, radians (`items::Bloom`).
-    pub bloom: f32,
     /// Ticks left of a reload, or of a bandage being applied (`channel_left`). Zero when idle.
     pub reload_left: u32,
     pub channel_left: u32,
@@ -493,7 +491,7 @@ impl Player {
             surrendered: false,
             breath: BREATH_FULL,
             drowning: 0,
-            hands: Hands { hotbar: loadout, loadout, selected: Some(0), fire_cooldown: 0, bloom: 0.0, reload_left: 0, channel_left: 0, trigger_held: false, golf: Default::default(), golf_seen: 0 },
+            hands: Hands { hotbar: loadout, loadout, selected: Some(0), fire_cooldown: 0, reload_left: 0, channel_left: 0, trigger_held: false, golf: Default::default(), golf_seen: 0 },
             score: Tally::default(),
             name,
             color,

@@ -260,7 +260,6 @@ fn a_gun_held_in_the_hands_is_not_scattered_from_the_hip_or_under_held_fire() {
         }
     }
     assert!(rounds.len() >= 8, "a burst was fired: {}", rounds.len());
-    assert!(game.world.entities.of::<Player>(shooter).hands.bloom > 0.0, "which would have bloomed");
     // Every round left along the barrel, to the centimetre a second its velocity is told in: the
     // gun's cone would have put them hundreds of those apart.
     let along = look(yaw, 0.0).map(|v| v * BULLET_SPEED * 100.0);
@@ -686,37 +685,32 @@ fn a_scoped_sniper_shot_goes_true_along_the_look_direction() {
 }
 
 #[test]
-fn aiming_tightens_any_guns_spread() {
-    let ak = ak5();
-    assert_eq!(effective_spread(ak, 0, false, 0.0), ak.spread);
-    let bloom = ak.bloom.per_shot;
-    assert_eq!(effective_spread(ak, BUTTON_ALT | BUTTON_FIRE, false, bloom), ak.spread * AIM_SPREAD_SCALE + bloom * AIM_BLOOM_SCALE);
-    assert!(effective_spread(ak, BUTTON_ALT, false, bloom) < effective_spread(ak, 0, false, bloom));
+fn aiming_tightens_a_bots_or_a_shotguns_spread_and_one_arm_widens_it() {
+    let shotgun = def(ITEM_SHOTGUN).unwrap();
+    assert_eq!(effective_spread(shotgun, 0, false), shotgun.spread);
+    assert_eq!(effective_spread(shotgun, BUTTON_ALT | BUTTON_FIRE, false), shotgun.spread * AIM_SPREAD_SCALE);
     // Held in one hand it wanders wider, and aiming does not steady it.
-    assert_eq!(effective_spread(ak, BUTTON_ALT, true, 0.0), ak.spread + ONE_ARM_SPREAD);
-    // A gun that does not bloom is not widened by it.
-    let revolver = def(ITEM_REVOLVER).unwrap();
-    assert_eq!(effective_spread(revolver, 0, false, 0.05), revolver.spread);
+    assert_eq!(effective_spread(shotgun, BUTTON_ALT, true), shotgun.spread + ONE_ARM_SPREAD);
 }
 
 #[test]
-fn the_ak5_blooms_under_held_fire_and_settles_when_let_go() {
-    let ak = ak5();
-    // Aimed, the first round goes dead true; the cone opens shot by shot, up to its limit.
-    assert_eq!(effective_spread(ak, BUTTON_ALT, false, 0.0), 0.0);
-    let mut bloom = 0.0;
-    for _ in 0..ak.mag {
-        bloom = ak.bloom.fired(bloom);
+fn a_players_held_fire_goes_true_along_the_look_from_the_hip() {
+    let (mut game, shooter, _, mut seq, _) = duel();
+    // First person, so the crosshair's line is the eye's and every round goes along the look.
+    let mut rounds = std::collections::BTreeMap::new();
+    for _ in 0..ak5().cooldown_ticks * 12 {
+        press(&mut game, shooter, &mut seq, BUTTON_FIRE | BUTTON_FIRST_PERSON, 0, 0.0);
+        for spawn in &game.world.bullets {
+            rounds.insert(spawn.id, [spawn.vx, spawn.vy, spawn.vz]);
+        }
     }
-    assert_eq!(bloom, ak.bloom.max);
-    assert!(effective_spread(ak, 0, false, bloom) > ak.spread * 2.0);
-
-    let (mut game, id, _, mut seq, _) = duel();
-    hold(&mut game, id, &mut seq, 0.0, BUTTON_FIRE, ak.cooldown_ticks * 5);
-    let held = game.world.entities.of::<Player>(id).hands.bloom;
-    assert!(held >= ak.bloom.per_shot * 4.0, "held fire blooms: {held}");
-    hold(&mut game, id, &mut seq, 0.0, 0, TICK_RATE);
-    assert_eq!(game.world.entities.of::<Player>(id).hands.bloom, 0.0, "a second's rest settles it");
+    assert!(rounds.len() >= 8, "a burst was fired: {}", rounds.len());
+    let along = look(0.0, 0.0).map(|v| v * BULLET_SPEED * 100.0);
+    for velocity in rounds.values() {
+        for axis in 0..3 {
+            assert!((f32::from(velocity[axis]) - along[axis]).abs() <= 2.0, "{velocity:?} along {along:?}");
+        }
+    }
 }
 
 #[test]

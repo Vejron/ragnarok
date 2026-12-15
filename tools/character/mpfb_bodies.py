@@ -16,7 +16,8 @@ The file holds, for each look in `LOOKS`, a collection `look_<name>` with:
 
 each mesh skinned to the rig by MPFB's weights and carrying `role` (which of the game's materials it
 goes to: `skin`, `outfit` or `gear`) and `piece` (`body`, `clothes`, `eyes`, `hair`) as custom
-properties. The skins of each tone (`TONES`) are kept as images named `skin_<tone>_<sex>`, all packed
+properties. The skins of each tone (`TONES`) are kept as images named `skin_<tone>_<sex>`, and each
+suit's ambient occlusion (MakeHuman's `<item>_ao.png`, where it has one) as `ao_<item>`, all packed
 into the file.
 """
 
@@ -148,10 +149,25 @@ def load_skins():
             print(f"SKIN {img.name}: {tuple(img.size)} from {os.path.basename(img.filepath)}")
 
 
+def load_occlusion():
+    """Each suit's ambient-occlusion map, `ao_<item>`, for the build to darken its picture in the atlas by."""
+    items = sorted({item for _, wear, _ in LOOKS.values() for item, _ in wear})
+    for item in items:
+        ao = os.path.join(path("clothes", item), item + "_ao.png")
+        if not os.path.exists(ao):
+            continue
+        img = bpy.data.images.load(ao)
+        img.name = f"ao_{item}"
+        img.colorspace_settings.name = "Non-Color"
+        img.use_fake_user = True
+        print(f"AO {img.name}: {tuple(img.size)}")
+
+
 clear()
 for name, (sex, wear, hair) in LOOKS.items():
     make_look(name, sex, wear, hair)
 load_skins()
+load_occlusion()
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=OUT, compress=True)

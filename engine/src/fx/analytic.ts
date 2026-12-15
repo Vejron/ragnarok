@@ -85,6 +85,7 @@ struct Out {
   @location(1) color: vec4f,
   @location(2) viewDepth: f32,
   @location(3) @interpolate(flat) flags: u32,
+  // A ring's band against its radius; a streak's half length in its own widths.
   @location(4) thick: f32,
   // A ring's: the way from the eye through this pixel, as long as takes it one metre into the view.
   @location(5) ray: vec3f,
@@ -162,12 +163,16 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
     out.flags = flags;
     return out;
   } else {
-    // A streak: long along its direction, as wide as its radius across the view.
+    // A streak: long along its direction, as wide as its radius across the view. Seen end on it has
+    // no side to face, and lies across the view.
     let toCamera = normalize(frame.cameraPos.xyz - centre);
     var side = cross(f.dir.xyz, toCamera);
-    side = select(normalize(side), vec3f(1.0, 0.0, 0.0), length(side) < 1e-4);
+    let right = vec3f(frame.view[0].x, frame.view[1].x, frame.view[2].x);
+    side = select(normalize(side), right, length(side) < 1e-4);
     world = centre + f.dir.xyz * corner.y * f.shape.z * 0.5 + side * corner.x * radius;
-    out.uv = vec2f(corner.x, 0.0);
+    // Across it, and along it in its widths from either end: a soft streak's ends are rounded off.
+    out.uv = vec2f(corner.x, corner.y * 0.5 * f.shape.z / max(radius, 1e-4));
+    out.thick = 0.5 * f.shape.z / max(radius, 1e-4);
   }
   let fade = select(1.0 - p, 1.0 - p * p * p, (flags & 1u) != 0u);
   out.clip = frame.viewProj * vec4f(world, 1.0);
@@ -198,7 +203,9 @@ fn fs(in: Out) -> @location(0) vec4f {
       discard;
     }
   } else if ((in.flags & 16u) != 0u) {
-    let r = length(in.uv);
+    // Within a width of either end it rounds off as a capsule does; between them it falls off across.
+    let past = max(abs(in.uv.y) - max(in.thick - 1.0, 0.0), 0.0);
+    let r = min(length(vec2f(in.uv.x, past)), 1.0);
     edge = (1.0 - r) * (1.0 - r);
   }
   var rgb = in.color.rgb;
