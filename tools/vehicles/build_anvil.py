@@ -127,12 +127,19 @@ class Part(common.Part):
         m = Matrix.Translation((a + b) / 2) @ turn @ Matrix.Diagonal((width, depth, along.length, 1.0))
         self._tag(bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)["verts"], mat)
 
-    def prism(self, bottom, top, mat):
+    def prism(self, bottom, top, mat, fan=False):
         """A closed solid between two outlines of as many points, `bottom` and `top` (Blender vectors) in the
-        same order round: a slab with sloped sides."""
+        same order round: a slab with sloped sides. With `fan` its top, which need not be flat, is cut into
+        triangles from its middle, so an outline that is the same on both sides is the same height on both:
+        left to the exporter, an uneven top is cut one way and is lower on one side than the other."""
         a = [self.bm.verts.new(p) for p in bottom]
         b = [self.bm.verts.new(p) for p in top]
-        faces = [self.bm.faces.new(a), self.bm.faces.new(b[::-1])]
+        faces = [self.bm.faces.new(a)]
+        if fan:
+            middle = self.bm.verts.new(sum((v.co for v in b), Vector()) / len(b))
+            faces += [self.bm.faces.new((middle, b[(i + 1) % len(b)], b[i])) for i in range(len(b))]
+        else:
+            faces.append(self.bm.faces.new(b[::-1]))
         for i in range(len(a)):
             j = (i + 1) % len(a)
             faces.append(self.bm.faces.new((a[i], a[j], b[j], b[i])))
@@ -157,13 +164,14 @@ bottom = [game(x, -HALF[1], z) for x, z, _ in loop]
 top = [game(x - CHAMFER * (1 if x > 0 else -1 if x < 0 else 0), height, z + (CHAMFER if z < -6.0 else 0.0)) for x, z, height in loop]
 # The head is a solid of its own until the pilot's well is cut out of it (below), then joins the hull.
 head = Part("head")
-head.prism(bottom, top, PAINT)
+head.prism(bottom, top, PAINT, fan=True)
 # A plinth on the head's back for the dome to turn on.
 hull.box(game(0.0, 0.5, TURRET_PIVOT[2]), (1.1, 1.1, 0.12), PAINT)
 
 # The canopy: a glazed block over the pilot, sloped at the front, its glass dark from outside and its thin frame
 # standing proud of it. From inside, the glass vanishes.
-CANOPY = [(-0.6, -4.9, 0.3), (0.6, -4.9, 0.3), (0.6, -3.2, 0.42), (-0.6, -3.2, 0.42)]
+# Its foot is sunk into the head, below its top everywhere and above the well's floor, so no gap shows round it.
+CANOPY = [(-0.6, -4.9, 0.15), (0.6, -4.9, 0.15), (0.6, -3.2, 0.25), (-0.6, -3.2, 0.25)]
 glass_bottom = [game(x, y, z) for x, z, y in CANOPY]
 glass_top = [game(x * 0.8, 1.05, -4.3 if z < -4.0 else -3.35) for x, z, _ in CANOPY]
 hull.prism(glass_bottom, glass_top, DARK)

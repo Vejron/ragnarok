@@ -76,7 +76,6 @@ const SIZE_ONE: f32 = 0.8;
 
 const GREY: &[u32] = &[0xa8a6a2, 0x8a8885, 0x74726f];
 const PALE: &[u32] = &[0x9a9895, 0x858380, 0xa8a6a2];
-const POWDER: &[u32] = &[0x2a2826, 0x3a3734, 0x1e1d1c, 0x4a4743];
 /// Thin, pale smoke off smokeless powder.
 const HAZE: &[u32] = &[0xc4c2be, 0xb2b0ac, 0xa09e9a];
 
@@ -110,13 +109,6 @@ pub const ROTARY: Muzzle = Muzzle {
 pub const MORTAR: Muzzle = Muzzle {
     name: "mortar", flash: 2.6, star: 0.8, flame: 1.5, smoke: 10.0, puff: 3.4, tone: PALE, alpha: 0.5, hang: 3.5, brake: 0.0, sparks: 10.0, embers: 4.0, dust: 4.0,
     linger: 3.5, wisps: 10.0, heat: 1.0, light: light(0xffc060, 5.0, 16.0, 0.1),
-};
-
-/// A black-powder gun: a long tongue of fire and a great bank of thick, dark smoke that hangs as the
-/// wind takes it.
-pub const BLACK_POWDER: Muzzle = Muzzle {
-    name: "blackPowder", flash: 4.5, star: 1.5, flame: 2.8, smoke: 18.0, puff: 6.5, tone: POWDER, alpha: 0.75, hang: 7.0, brake: 0.0, sparks: 20.0, embers: 10.0, dust: 0.0,
-    linger: 6.0, wisps: 12.0, heat: 1.0, light: light(0xffa040, 6.0, 20.0, 0.15),
 };
 
 /// A recoilless launcher's muzzle: a flash and a little smoke ahead (its backblast is drawn apart).
@@ -171,7 +163,7 @@ pub const MACHINE_GUN: Muzzle = Muzzle {
 };
 
 /// Every kind of gun's muzzle.
-pub const MUZZLES: [&Muzzle; 13] = [&CANNON, &AUTOCANNON, &ROTARY, &MORTAR, &BLACK_POWDER, &LAUNCHER, &BEAM, &BLASTER, &PISTOL, &RIFLE, &SNIPER, &SHOTGUN, &MACHINE_GUN];
+pub const MUZZLES: [&Muzzle; 12] = [&CANNON, &AUTOCANNON, &ROTARY, &MORTAR, &LAUNCHER, &BEAM, &BLASTER, &PISTOL, &RIFLE, &SNIPER, &SHOTGUN, &MACHINE_GUN];
 
 /// How each hand-held gun goes off, by its item; any not named goes off as a rifle.
 pub const SMALL_ARMS: [(u8, &Muzzle); 6] = [(ITEM_REVOLVER, &PISTOL), (ITEM_FLARE, &PISTOL), (ITEM_AK5, &RIFLE), (ITEM_SNIPER, &SNIPER), (ITEM_AT_RIFLE, &SNIPER), (ITEM_SHOTGUN, &SHOTGUN)];

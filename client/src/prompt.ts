@@ -82,7 +82,7 @@ const turn = new Quaternion()
 
 /**
  * Where a vehicle is boarded from, as the server judges it (`boarding_point`): its middle, a walker's or
- * a hen's from between its feet, and a ship's at her helm or a ship's gun's behind its breech.
+ * a hen's from between its feet, and a gun's behind its breech.
  */
 export function boardingPoint(car: Pick<Placed, 'kind' | 'x' | 'y' | 'z' | 'rotation'>): [number, number, number] {
   const board = vehicleDef(car.kind).board

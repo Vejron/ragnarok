@@ -209,9 +209,6 @@ export const WEAPON_AP = 27
 /** A tupp's laser eyes: sent for every burn, hit or miss, from `shooter`, the vehicle, ending at `x, y, z`. */
 export const WEAPON_LASER = 28
 
-/** A ship's gun's round shot bursting where it lands (`PROJECTILE_BALL`). */
-export const WEAPON_BALL = 29
-
 /** Shot events only: a round ended in open water at `x, y, z`, the surface there: a splash. */
 export const WEAPON_SPLASH = 30
 
@@ -366,12 +363,6 @@ export const PROJECTILE_FLARE = 8
  * bursts much bigger, but goes through little armour.
  */
 export const PROJECTILE_HE = 9
-
-/**
- * A ship's gun's round shot: slower than a shell, so it arcs, hurting what it hits hard and bursting
- * small. On open water it ends in a splash.
- */
-export const PROJECTILE_BALL = 10
 
 /**
  * A golf ball: it flies, bounces and rolls, rests where it stops, and is struck by a club

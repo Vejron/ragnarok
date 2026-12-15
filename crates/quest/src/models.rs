@@ -112,9 +112,7 @@ const MODELS: &[Named] = &[
     thing(KIND_MISSILE, "missile"),
     armoured(KIND_MORTAR, "mortar"),
     armoured(KIND_PAK, "pak"),
-    armoured(KIND_SHIP_GUN, "ship_gun"),
     armoured(KIND_SUBMARINE, "submarine"),
-    thing(KIND_SHIP, "ship"),
     thing(KIND_RAFT, "raft"),
     thing(KIND_PARCEL, "parcel"),
     thing(KIND_BACKPACK, "backpack"),
@@ -271,6 +269,71 @@ pub struct Spinner {
     pub sprung: Option<usize>,
     /// How far it reaches about its point, for a wheel that comes off and rolls away.
     pub reach: std::sync::Arc<vkengine::debris::Reach>,
+    /// Which of `looks::wear::WRECK_PIECES` it is, if it comes off when its vehicle goes up: a car's
+    /// wheel, a rotor or a propeller.
+    pub piece: Option<usize>,
+    /// The part slot (`shared::armor::Part::slot`) whose loss tears it off by itself: a tail rotor, or a
+    /// plane's propeller with its engine (`shed_by`).
+    pub shed_by: Option<usize>,
+}
+
+/// A piece of a vehicle drawn apart from its body, so that it can come off: a wing (an Anvil's half of
+/// its crossbar with its nacelle), a walker's leg from the hip, or the whole turret with its gun as it
+/// is thrown. Its shape is about its own middle.
+#[derive(Clone, Debug)]
+pub struct Loose {
+    /// Which of `looks::wear::WRECK_PIECES` it is.
+    pub piece: usize,
+    pub shape: ShapeId,
+    /// Its middle on the model, metres, which its shape is about.
+    pub at: [f32; 3],
+    /// How far it reaches about its middle, to come down on the ground right.
+    pub reach: std::sync::Arc<vkengine::debris::Reach>,
+    /// The part slot whose loss tears it off by itself, if any (`shed_by`).
+    pub shed_by: Option<usize>,
+}
+
+/// The pieces drawn apart from the body only so that they can come off (`Loose`): a turret, a car's
+/// doors and the spinning parts are drawn apart already.
+const LOOSE: [&str; 4] = ["wing_L", "wing_R", "hip_L", "hip_R"];
+
+/// Which of `looks::wear::WRECK_PIECES` the node named `name` is.
+fn piece_of(name: &str) -> Option<usize> {
+    looks::wear::WRECK_PIECES.iter().position(|piece| *piece == name)
+}
+
+/// The part slot whose loss tears the node named `name` off a vehicle of `kind` by itself, as the
+/// browser's `sheddable` has it: a wing, a leg, a tail rotor, or a plane's propeller with its engine.
+fn shed_by(kind: u8, name: &str) -> Option<usize> {
+    use shared::armor::Part as Armour;
+    let modules = shared::vehicles::vehicle_def(kind).armor.modules;
+    let has = |part: Armour| modules.iter().any(|module| module.part == part);
+    let part = match name {
+        "wing_L" => Armour::WingLeft,
+        "wing_R" => Armour::WingRight,
+        "hip_L" => Armour::LegLeft,
+        "hip_R" => Armour::LegRight,
+        "tail_rotor" => Armour::TailRotor,
+        "prop" if has(Armour::WingLeft) => Armour::Engine,
+        _ => return None,
+    };
+    if has(part) { part.slot() } else { None }
+}
+
+/// The piece of `model` under the node named `name` (glass and all), recentred on its own middle,
+/// as `piece` of `WRECK_PIECES`; `keep` says which of its parts belong to it.
+fn loose(engine: &mut Engine, model: &Model, kind: u8, name: &'static str, keep: &dyn Fn(&[&str]) -> bool) -> Result<Option<Loose>> {
+    if model.origin(name).is_none() {
+        return Ok(None);
+    }
+    let mut mesh = model.part(keep, |_| true)?;
+    let at = mesh.centre;
+    for vertex in &mut mesh.vertices {
+        vertex.position = std::array::from_fn(|k| vertex.position[k] - at[k]);
+    }
+    mesh.centre = [0.0; 3];
+    let reach = std::sync::Arc::new(vkengine::debris::Reach::of(&mesh.vertices.iter().map(|vertex| vertex.position).collect::<Vec<_>>()));
+    Ok(Some(Loose { piece: piece_of(name).context("not a wreck piece")?, shape: engine.add_shape(&mesh)?, at, reach, shed_by: shed_by(kind, name) }))
 }
 
 /// Whether the node named `name` is a car's wheel hung on a spring (`wheel_FL`, an eight-wheeler's
@@ -342,6 +405,10 @@ pub struct Parts {
     pub giant: Option<Giant>,
     /// Its wheels, rotors and propeller.
     pub spinners: Vec<Spinner>,
+    /// Its wings or legs, drawn on it until they come off (`Loose`).
+    pub loose: Vec<Loose>,
+    /// Its turret with the gun in it, as one piece to throw when it comes off.
+    pub whole_turret: Option<Loose>,
     /// Its pilot's cockpit, if it has one.
     pub cockpit: Option<Cockpit>,
     /// A car's steering wheel, as its driver's hands find it, and its speedometer's needle.
@@ -505,7 +572,7 @@ fn spinners(engine: &mut Engine, model: &Model, kind: u8) -> Result<Vec<Spinner>
             springs += 1;
             springs - 1
         });
-        out.push(Spinner { shape, at, spin, slot: wheel_slot(name), sprung: on_spring, reach });
+        out.push(Spinner { shape, at, spin, slot: wheel_slot(name), sprung: on_spring, reach, piece: piece_of(name), shed_by: shed_by(kind, name) });
     }
     Ok(out)
 }
@@ -566,7 +633,7 @@ impl Models {
                 let path = dir.join(format!("{}.glb", named.file));
                 let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
                 let model = Model::read(&bytes)?;
-                let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&NEEDLES[0]) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some());
+                let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&NEEDLES[0]) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some() || LOOSE.contains(name));
                 // A car's lamps, bumpers and doors are drawn apart from its body, to show its wear.
                 let (body, panes, wear) = if shared::vehicles::vehicle_def(named.kind).car_wheels {
                     let apart = crate::wear::apart(engine, &model, named.kind, named.centre, &|path| !moves(path))?;
@@ -608,6 +675,11 @@ impl Models {
                     part
                 });
                 let spinners = spinners(engine, &model, named.kind)?;
+                let mut pieces = Vec::new();
+                for name in LOOSE {
+                    pieces.extend(loose(engine, &model, named.kind, name, &|path| path.contains(&name))?);
+                }
+                let whole_turret = loose(engine, &model, named.kind, TURRET, &|path| path.contains(&TURRET) && !path.contains(&COCKPIT) && !path.iter().any(|name| spins(name).is_some()))?;
                 let headlight = model.part(|path| !moves(path), |material| material == crate::wear::LAMP).ok().and_then(|lamps| crate::lamps::front_lamps(&lamps.vertices.iter().map(|vertex| vertex.position).collect::<Vec<_>>()));
                 let cockpit = match model.origin(COCKPIT) {
                     Some(_) => {
@@ -631,7 +703,7 @@ impl Models {
                 };
                 let steering = steering_of(&model)?;
                 if named.kind != KIND_TITAN {
-                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, spinners, cockpit, steering, speedo, surfaces, wear, headlight, paint: paint_of(named.kind), gloss: named.gloss });
+                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, spinners, loose: pieces, whole_turret, cockpit, steering, speedo, surfaces, wear, headlight, paint: paint_of(named.kind), gloss: named.gloss });
                 }
                 // A Titan's nodes are named in `tools/vehicles/build_titan.py`: its torso, its head
                 // and each bone of its limbs, with the fingers and the gun under the fists.
@@ -658,7 +730,7 @@ impl Models {
                     closed: [node("fist_L", &["closed_L"])?, node("fist_R", &["closed_R"])?],
                 };
                 let torso = engine.add_shape(&model.part(|path| path == ["torso"], |_| true)?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), spinners: Vec::new(), cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), spinners: Vec::new(), loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -864,10 +936,24 @@ mod tests {
     }
 
     #[test]
+    fn every_piece_a_wreck_throws_is_in_some_model_and_wings_legs_and_tail_rotors_come_off_by_their_parts() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        let files: Vec<Vec<u8>> = MODELS.iter().filter(|named| named.node.is_none()).filter_map(|named| std::fs::read(dir.join(format!("{}.glb", named.file))).ok()).collect();
+        for piece in looks::wear::WRECK_PIECES {
+            assert!(files.iter().any(|bytes| Model::read(bytes).unwrap().origin(piece).is_some()), "no model has {piece}");
+        }
+        assert_eq!((shed_by(KIND_PLANE, "wing_L"), shed_by(KIND_PLANE, "wing_R"), shed_by(KIND_PLANE, "prop")), (Some(2), Some(3), Some(0)));
+        assert_eq!((shed_by(KIND_ANVIL, "wing_L"), shed_by(KIND_ION, "wing_R")), (Some(2), Some(3)), "an Anvil's halves and an Ion's wings");
+        assert_eq!((shed_by(KIND_HELI, "tail_rotor"), shed_by(KIND_HELI, "rotor")), (Some(2), None));
+        assert_eq!((shed_by(KIND_WALKER, "hip_L"), shed_by(KIND_HEN, "wing_L"), shed_by(KIND_LOITER, "prop")), (Some(2), None, None), "a hen's wings and a drone's propeller go only with a wreck");
+        assert_eq!(piece_of("turret"), Some(0));
+    }
+
+    #[test]
     fn the_kinds_the_browser_builds_in_code_train_their_guns_and_spin_their_screws_as_modelled() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
         let read = |file: &str| std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
-        for file in ["mortar", "pak", "ship_gun"] {
+        for file in ["mortar", "pak"] {
             let bytes = read(file);
             let model = Model::read(&bytes).unwrap();
             let (turret, gun) = (model.origin(TURRET).unwrap_or_else(|| panic!("{file}: no turret")), model.origin(GUN).unwrap_or_else(|| panic!("{file}: no gun")));
@@ -1005,7 +1091,7 @@ mod tests {
 
     #[test]
     fn a_hurt_cars_paint_dulls_and_a_wrecks_chars_even_one_modelled_in_its_own_colours() {
-        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, spinners: Vec::new(), cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
+        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, spinners: Vec::new(), loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
         let car = parts(&[0xb3161c]);
         assert_eq!(car.worn(1, None, false).paint, car.finish(1).paint);
         let red = |finish: Finish| finish.paint.unwrap()[0];

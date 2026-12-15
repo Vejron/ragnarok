@@ -15,7 +15,7 @@
 //! hard as it pushes (`Boat::thrust_steer`), and off the crest of a wave whose back falls away faster
 //! than it can, it flies and slams back down.
 //!
-//! Like `sail` it changes the body's velocities directly, from the body's state, the controls and the
+//! Like `dive` it changes the body's velocities directly, from the body's state, the controls and the
 //! tick alone, so the client predicts its own boat with the same.
 
 use super::water::Water;

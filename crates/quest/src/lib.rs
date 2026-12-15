@@ -32,6 +32,7 @@ pub mod notice;
 pub mod rams;
 pub mod recoil;
 pub mod scope;
+pub mod shed;
 pub mod sound;
 pub mod turret;
 pub mod tyres;

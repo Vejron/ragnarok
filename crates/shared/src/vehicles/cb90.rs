@@ -252,7 +252,6 @@ pub(super) const CB90: VehicleDef = VehicleDef {
     mount_seat: Some(MountSeat { seat: 1, pivot: CB90_CANNON_PIVOT, head: CB90_GUNNER_HEAD }),
     board: Some(CB90_BOARD),
     exit: Some(CB90_EXIT),
-    fittings: &[],
     doors: NO_DOORS,
 };
 

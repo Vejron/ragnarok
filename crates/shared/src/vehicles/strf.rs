@@ -153,7 +153,6 @@ pub(super) const STRF: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: Some(STRF_RAMP_EXIT),
-    fittings: &[],
     doors: NO_DOORS,
 };
 

@@ -42,7 +42,7 @@ const UNARMED = new Set<Seat>(['airPilot', 'policePilot', 'rider'])
 const PILOTS = new Set<Seat>(['pilot', 'airPilot', 'policePilot', 'fighter'])
 
 const jumpLabel = (seat: Seat) =>
-  seat === 'driver' || seat === 'tankDriver' || seat === 'sled' || seat === 'stunt' ? 'BRAKE' : seat === 'helm' ? 'ANCHOR' : seat === 'hen' || seat === 'tupp' ? 'FLAP' : seat === 'titan' ? 'THRUST' : seat === 'aviator' ? 'FASTER' : PILOTS.has(seat) || seat === 'drone' || seat === 'captain' ? 'UP' : 'JUMP'
+  seat === 'driver' || seat === 'tankDriver' || seat === 'sled' || seat === 'stunt' ? 'BRAKE' : seat === 'hen' || seat === 'tupp' ? 'FLAP' : seat === 'titan' ? 'THRUST' : seat === 'aviator' ? 'FASTER' : PILOTS.has(seat) || seat === 'drone' || seat === 'captain' ? 'UP' : 'JUMP'
 const fireLabel = (seat: Seat) => (seat === 'drone' || seat === 'loiter' || seat === 'missile' ? 'BOOM' : seat === 'periscope' ? 'LAUNCH' : seat === 'hen' ? 'EGG' : seat === 'tupp' ? 'LASER' : 'FIRE')
 
 /** The buttons for `seat` (null on foot), each in a cell of its own. */

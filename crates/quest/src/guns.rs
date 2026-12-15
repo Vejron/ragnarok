@@ -10,7 +10,7 @@ use shared::mounts::{Fire, Show};
 use shared::protocol::*;
 use shared::vehicles::vehicle_def;
 use shared::vehicles::{amv::AMV_BARREL_LENGTH, cb90::CB90_CANNON_LENGTH, cb90::CB90_MG_LENGTH, heli::HELI_GUN_LENGTH, mortar::MORTAR_BARREL_LENGTH, pak::PAK_BARREL_LENGTH, pbv::PBV_BARREL_LENGTH};
-use shared::vehicles::{police_heli::POLICE_HELI_GUN_LENGTH, ship_gun::SHIP_GUN_BARREL_LENGTH, strf::STRF_BARREL_LENGTH, strv::STRV_BARREL_LENGTH, strv122::STRV122_BARREL_LENGTH, strv122::STRV122_MG_LENGTH};
+use shared::vehicles::{police_heli::POLICE_HELI_GUN_LENGTH, strf::STRF_BARREL_LENGTH, strv::STRV_BARREL_LENGTH, strv122::STRV122_BARREL_LENGTH, strv122::STRV122_MG_LENGTH};
 use shared::vehicles::{tank::TANK_BARREL_LENGTH, tank::TANK_MG_LENGTH, technical::TECHNICAL_MG_LENGTH, titan::TITAN_GUN_LENGTH, walker::WALKER_GUN_LENGTH};
 use std::collections::HashMap;
 
@@ -67,7 +67,6 @@ pub fn turret_gun(kind: u8) -> Option<(Bang, f32)> {
         KIND_AMV => (light, AMV_BARREL_LENGTH),
         KIND_MORTAR => (light, MORTAR_BARREL_LENGTH),
         KIND_PAK => (light, PAK_BARREL_LENGTH),
-        KIND_SHIP_GUN => (light, SHIP_GUN_BARREL_LENGTH),
         // A plane's rear ring gun, which on an Ion or an Anvil is a blaster.
         KIND_PLANE | KIND_SEAPLANE => (Bang::MachineGun { rear: true }, 0.0),
         KIND_ION | KIND_ANVIL => (Bang::Blaster, 0.0),

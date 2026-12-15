@@ -99,6 +99,5 @@ pub(super) const ROADSTER: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: None,
-    fittings: &[],
     doors: &[ROADSTER_DOOR, ROADSTER_DOOR.mirrored()],
 };

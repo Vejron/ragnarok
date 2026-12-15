@@ -316,7 +316,7 @@ the way the shell flew, as long as the share of its flight that lay along the gr
 - **Contact.** A shell that went into the ground bares the earth, throws a ring of soil and has an inked
   rim and a small black heart. One that burst above the ground, or on a vehicle, leaves a wide thin
   patch of soot with no soil ring and no rim line.
-- **Solid shot** (`Burst::solid`: AP shells, round shot) burns nothing: bare earth, streaks of soil
+- **Solid shot** (`Burst::solid`: AP shells and autocannon AP rounds) burns nothing: bare earth, streaks of soil
   for char, the furrow, and no embers or smoke.
 - **Variety.** Four numbers from the crater's position set the size of its heart, how many rays it
   throws, how wide its soil lies and how ragged its edge is.

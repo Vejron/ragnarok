@@ -48,7 +48,7 @@ export interface VehicleDef {
   fists: boolean
   /** It carries smoke dischargers (`Fire::Salvo`), thrown with `BUTTON_SMOKE`. */
   smoke: boolean
-  /** Where it is boarded from in the hull frame, when not its middle: a ship's helm, a ship's gun's breech (`VehicleDef::board`). */
+  /** Where it is boarded from in the hull frame, when not its middle: a gun's breech, a submarine's hatch (`VehicleDef::board`). */
   board: Triple | null
   /** For a helicopter: where its lever hovers it, how fast the lever moves and where translational lift is (`Rotorcraft`). Null for anything else. */
   rotor: Rotor | null
@@ -154,8 +154,7 @@ export const isRotorcraft = (kind: number | undefined): boolean => kind !== unde
 export const isLegged = (kind: number | undefined): boolean => kind !== undefined && vehicleDef(kind).legged
 
 /**
- * A tracked tank: the tank or the Strv S, which turn on the spot, rut soft ground and rumble alike. A
- * ship is as heavy, but has no tracks under her.
+ * A tracked tank: the tank or the Strv S, which turn on the spot, rut soft ground and rumble alike.
  */
 export const isTracked = (kind: number | undefined): boolean => kind !== undefined && vehicleDef(kind).heavy && vehicleDef(kind).trackHalf > 0
 

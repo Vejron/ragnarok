@@ -245,8 +245,8 @@ fn a_dry_car_someone_sits_in_is_not_counted_as_stranded() {
 }
 
 #[test]
-fn every_engine_burns_fuel_but_the_pirate_ship_the_snow_racer_and_what_has_none() {
-    let without = [KIND_SHIP, KIND_SNOWRACER, KIND_MORTAR, KIND_PAK, KIND_SHIP_GUN, KIND_HEN, KIND_TUPP, KIND_DRONE, KIND_LOITER, KIND_MISSILE];
+fn every_engine_burns_fuel_but_the_snow_racer_and_what_has_none() {
+    let without = [KIND_SNOWRACER, KIND_MORTAR, KIND_PAK, KIND_HEN, KIND_TUPP, KIND_DRONE, KIND_LOITER, KIND_MISSILE];
     for def in shared::vehicles::VEHICLES {
         let burns = def.spec.fuel.is_some();
         assert_eq!(burns, !without.contains(&def.kind), "{}", def.name);

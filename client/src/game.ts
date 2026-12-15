@@ -109,8 +109,7 @@ import { freezeWater, setWaterRiver, setWaterTime } from './render/water'
 import { WaterWaves } from './render/waterwaves'
 import { WaterRefine } from './render/waterrefine'
 import { waveTime } from './sim/waves'
-import { pointOfSail, wind } from './sim/wind'
-import { seaWind } from './render/ship'
+import { sceneWind, wind } from './sim/wind'
 import { buildGround, snowOnBuildings } from './render/world'
 import { OthersView, type Sampled } from './entities/others'
 import { Presenters, type Frame } from './entities/presenter'
@@ -258,7 +257,7 @@ const ROOM_ARM_MIN = 0.35
 const ROOM_ARM_EASE = 4
 
 /** Seats that steer something along, which get a speedometer. */
-const MOVERS: ReadonlySet<SeatView['role']> = new Set(['driver', 'tankDriver', 'stunt', 'sled', 'helm', 'pilot', 'airPilot', 'policePilot', 'aviator', 'fighter', 'walker', 'titan', 'hen', 'tupp', 'strv', 'drone', 'loiter', 'captain', 'missile', 'coxswain'] as const)
+const MOVERS: ReadonlySet<SeatView['role']> = new Set(['driver', 'tankDriver', 'stunt', 'sled', 'pilot', 'airPilot', 'policePilot', 'aviator', 'fighter', 'walker', 'titan', 'hen', 'tupp', 'strv', 'drone', 'loiter', 'captain', 'missile', 'coxswain'] as const)
 
 /** What the local player is up to this frame: worked out once, read by the stages of the frame. */
 interface Moment {
@@ -1431,19 +1430,19 @@ export class Game {
     // The waves run on the server's clock, as the sim the vehicles ride them in does.
     if (this.clock.synced) {
       this.waveClock = waveTime(this.clock.tickAt(now))
-      seaWind.blowing = wind(this.clock.tickAt(now))
-      this.smoke.blowing(seaWind.blowing)
-      this.glow.blowing(seaWind.blowing)
-      this.blast.blowing(seaWind.blowing)
-      this.jetSpray.blowing(seaWind.blowing)
-      this.trails.blowing(seaWind.blowing)
-      setTreeWind(seaWind.blowing)
-      this.grass?.blowing(seaWind.blowing)
-      this.turf?.blowing(seaWind.blowing)
-      this.forestFloor?.blowing(seaWind.blowing)
-      this.gardens?.blowing(seaWind.blowing)
-      this.crops?.blowing(seaWind.blowing)
-      this.cropLid?.blowing(seaWind.blowing)
+      sceneWind.blowing = wind(this.clock.tickAt(now))
+      this.smoke.blowing(sceneWind.blowing)
+      this.glow.blowing(sceneWind.blowing)
+      this.blast.blowing(sceneWind.blowing)
+      this.jetSpray.blowing(sceneWind.blowing)
+      this.trails.blowing(sceneWind.blowing)
+      setTreeWind(sceneWind.blowing)
+      this.grass?.blowing(sceneWind.blowing)
+      this.turf?.blowing(sceneWind.blowing)
+      this.forestFloor?.blowing(sceneWind.blowing)
+      this.gardens?.blowing(sceneWind.blowing)
+      this.crops?.blowing(sceneWind.blowing)
+      this.cropLid?.blowing(sceneWind.blowing)
       setWaterTime(this.waveClock)
     }
     const eye = this.scene.camera.position
@@ -1964,8 +1963,8 @@ export class Game {
     this.snowfall?.update(eye, dt)
     if (this.rainfall) {
       this.rainfall.light.copy(this.scene.groundLight)
-      this.rainWind[0] = seaWind.blowing[0] * RAIN_WIND
-      this.rainWind[1] = seaWind.blowing[1] * RAIN_WIND
+      this.rainWind[0] = sceneWind.blowing[0] * RAIN_WIND
+      this.rainWind[1] = sceneWind.blowing[1] * RAIN_WIND
       this.rainfall.update(eye, this.scene.rain, this.rainWind, dt)
     }
     this.snowRoost?.update(eye, dt)
@@ -2076,7 +2075,7 @@ export class Game {
       // A Titan's missile tubes, as pips over its gun's heat.
       ...(gauges?.includes('tubes') ? { bombs: ride?.arms?.bombs ?? null } : {}),
       ...(ride && rideView(ride.kind).rack !== undefined ? { rack: rideView(ride.kind).rack } : {}),
-      air: gauges?.includes('air') ? (this.driver?.thrust?.air ?? null) : gauges?.includes('wind') && seat ? this.sailing(seat.vehicle, now) : null,
+      air: gauges?.includes('air') ? (this.driver?.thrust?.air ?? null) : null,
       boost: gauges?.includes('boost') ? (this.driver?.thrust?.air ?? null) : null,
       fuel: ride?.fuel != null ? fuelGauge(ride.fuel, this.fuelStations?.points ?? [], ride.x, ride.z) : null,
       fuelStations: this.fuelStations?.points ?? [],
@@ -2163,15 +2162,6 @@ export class Game {
   /** A tap on the delivery phone (`PHONE_*`, GAME-MODES.md#deliveries): sent reliably, as it must not be lost. */
   phone(action: number, job: number) {
     this.transport.sendReliable(encodePhone(action, job))
-  }
-
-  /** How well ship `vehicle`'s sail draws in the wind now, 0..1, as drawn: her heading against it. */
-  private sailing(vehicle: number, now: number): number | null {
-    const model = this.vehicles.model(vehicle)
-    if (!model) return null
-    const nose = new Vector3(0, 0, -1).applyQuaternion(model.root.quaternion)
-    const flat = Math.hypot(nose.x, nose.z)
-    return flat > 1e-3 ? pointOfSail([nose.x / flat, nose.z / flat], wind(this.clock.tickAt(now))) : null
   }
 
   /** How far the gun the local player last fired has reloaded, 0..1, for one taking `ticks` (null: never reloads). */

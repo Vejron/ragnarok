@@ -7,7 +7,7 @@
 use crate::ByClient;
 use crate::effects::BOLT_GREEN;
 use shared::protocol::{
-    PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_BOMB, PROJECTILE_BULLET, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_EGG, PROJECTILE_FLARE,
+    PROJECTILE_AMV_BOMB, PROJECTILE_BOMB, PROJECTILE_BULLET, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_EGG, PROJECTILE_FLARE,
     PROJECTILE_GOLF_BALL, PROJECTILE_GRENADE, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, PROJECTILE_TORPEDO,
 };
 
@@ -185,11 +185,6 @@ pub const BULLET: Tracer = Tracer {
         ..Ribbon::HOT
     }],
 };
-/// Round shot: no tracer, only a thin grey smudge of powder smoke behind the iron.
-pub const BALL: Tracer = Tracer {
-    name: "ball",
-    ribbons: &[Ribbon { colour: 0x8a8a86, colour_end: 0xb4b4ae, alpha: 0.28, life: 0.9, width: 0.3, taper: 2.5, step: 0.6, wander: 0.4, drift: 1.0, ..Ribbon::PLAIN }],
-};
 /// A bomb falling: a faint grey line.
 pub const BOMB: Tracer = Tracer {
     name: "bomb",
@@ -229,10 +224,10 @@ pub const FLARE: Tracer = Tracer {
 };
 
 /// Every tracer, for the browser's copy.
-pub const TRACERS: [&Tracer; 14] = [&ROCKET, &SHELL, &CANNON, &BOLT, &TORPEDO, &BULLET, &BALL, &BOMB, &GOLF, &DISC_DRIVER_WAKE, &DISC_PUTTER_WAKE, &GRENADE, &SMOKE, &FLARE];
+pub const TRACERS: [&Tracer; 13] = [&ROCKET, &SHELL, &CANNON, &BOLT, &TORPEDO, &BULLET, &BOMB, &GOLF, &DISC_DRIVER_WAKE, &DISC_PUTTER_WAKE, &GRENADE, &SMOKE, &FLARE];
 
 /// Which tracer each kind of projectile (`PROJECTILE_*`) leaves. One not listed leaves a rocket's.
-pub const TRACER_OF: [(u8, &Tracer); 19] = [
+pub const TRACER_OF: [(u8, &Tracer); 18] = [
     (PROJECTILE_ROCKET, &ROCKET),
     (PROJECTILE_TORPEDO, &TORPEDO),
     (PROJECTILE_SHELL, &SHELL),
@@ -244,7 +239,6 @@ pub const TRACER_OF: [(u8, &Tracer); 19] = [
     (PROJECTILE_ROTARY, &CANNON),
     (PROJECTILE_BULLET, &BULLET),
     (PROJECTILE_BOMB, &BOMB),
-    (PROJECTILE_BALL, &BALL),
     (PROJECTILE_GOLF_BALL, &GOLF),
     (PROJECTILE_DISC_DRIVER, &DISC_DRIVER_WAKE),
     (PROJECTILE_DISC_PUTTER, &DISC_PUTTER_WAKE),

@@ -428,15 +428,8 @@ impl Physics {
             if heavy(kind) {
                 shape = shape.collision_groups(plows_trees());
             }
-            // A ship's gun touches nothing, as on the server, so it never fights the ship this client
-            // sails under it; it is still in the way of a soldier.
-            let groups = (spec(kind).lift == Lift::Mounted).then(InteractionGroups::none);
-            let fit = |collider: ColliderBuilder| match groups {
-                Some(groups) => collider.collision_groups(groups),
-                None => collider,
-            };
-            self.colliders.insert_with_parent(fit(shape).build(), body, &mut self.bodies);
-            let extra = extra_solids(kind).into_iter().map(|solid| self.colliders.insert_with_parent(fit(solid).build(), body, &mut self.bodies)).collect();
+            self.colliders.insert_with_parent(shape.build(), body, &mut self.bodies);
+            let extra = extra_solids(kind).into_iter().map(|solid| self.colliders.insert_with_parent(solid.build(), body, &mut self.bodies)).collect();
             self.obstacles.insert(id, Obstacle { kind, body, extra, velocity });
         }
         let obstacle = self.obstacles.get_mut(&id).expect("just made");

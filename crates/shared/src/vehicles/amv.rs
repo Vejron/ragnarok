@@ -172,7 +172,6 @@ pub(super) const AMV: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: Some(AMV_DOOR_EXIT),
-    fittings: &[],
     doors: NO_DOORS,
 };
 

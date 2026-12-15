@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tank_is_size_one_and_a_jeep_or_a_ship_is_kept_within_bounds() {
+    fn a_tank_is_size_one_and_a_jeep_or_a_titan_is_kept_within_bounds() {
         assert!((size([1.0, 1.0, 3.8]) - 0.97).abs() < 0.01);
         assert_eq!(size([0.1, 0.1, 0.1]), SIZE_BOUNDS[0]);
         assert_eq!(size([10.0, 10.0, 40.0]), SIZE_BOUNDS[1]);

@@ -64,7 +64,7 @@ pub const GRAB_REACH: f32 = 0.12;
 pub const CAR_DIAL_TOP: f32 = 44.44444;
 /// How far a hand closing its grip may be from a car's steering wheel's rim, out of its plane or in
 /// it, and still take hold of the wheel, metres.
-pub const WHEEL_REACH: f32 = 0.08;
+pub const WHEEL_REACH: f32 = 0.12;
 
 /// A cockpit as it sits in one kind's hull.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -104,6 +104,5 @@ pub(super) const POLICE_VAN: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: None,
-    fittings: &[],
     doors: &[POLICE_VAN_DOOR, POLICE_VAN_DOOR.mirrored()],
 };

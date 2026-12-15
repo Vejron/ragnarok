@@ -398,13 +398,11 @@ impl ClientSim {
         vec![chair.seat[0], chair.seat[1], chair.seat[2], chair.yaw, chair.along, stretch, place[0], place[1], place[2], path.chairs as f32]
     }
 
-    /// Which way the wind blows at `tick` (`[x, z]`), and the share of a full sail a ship heading along
-    /// `(fx, fz)` gets from it and how far its boom swings out (`shared::wind`), for checking the
-    /// client's copy against.
+    /// Which way the wind blows at `tick` (`[x, z]`, `shared::wind`), for checking the client's copy
+    /// against.
     #[wasm_bindgen(js_name = windAt)]
-    pub fn wind_at(tick: u32, fx: f32, fz: f32) -> Vec<f32> {
-        let wind = shared::wind::wind(tick);
-        vec![wind[0], wind[1], shared::wind::point_of_sail([fx, fz], wind), shared::wind::boom([fx, fz], wind)]
+    pub fn wind_at(tick: u32) -> Vec<f32> {
+        shared::wind::wind(tick).to_vec()
     }
 
     /// Vehicle `id`'s state (`CAR_STATE_LEN` numbers), or nothing when it is not simulated here.

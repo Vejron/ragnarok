@@ -808,6 +808,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut measuring = crate::notice::Measuring::default();
     // What cars have lost: the wear of each, and the pieces thrown off them.
     let mut wears = wear::Wears::default();
+    let mut shed = crate::shed::Shed::default();
     let mut wreckage = vkengine::debris::Debris::default();
     // Where rounds have marked vehicles.
     let mut hull_marks = hull::HullMarks::default();
@@ -1177,8 +1178,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 if let Some(palm) = palm {
                     let p = palm.pose.position;
                     // The ape's arm is longer than the player's: its hand is further out from the neck, the same way.
+                    // In a seat the hand is where the controller is, so that it lands on the wheel or the
+                    // stick where the grip takes them.
                     let neck = [between[0], between[1] - APE_NECK, between[2]];
-                    let hand: [f32; 3] = std::array::from_fn(|k| neck[k] + ([p.x, p.y, p.z][k] - neck[k]) * APE_ARM);
+                    let arm = if seated { 1.0 } else { APE_ARM };
+                    let hand: [f32; 3] = std::array::from_fn(|k| neck[k] + ([p.x, p.y, p.z][k] - neck[k]) * arm);
                     reach[side] = maths::rotate(facing, [hand[0] - anchor[0], hand[1] - anchor[1], hand[2] - anchor[2]]);
                     let q = palm.pose.orientation;
                     palms[side] = Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|axis| maths::rotate(facing, maths::rotate([q.x, q.y, q.z, q.w], axis))));
@@ -2337,9 +2341,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         }
                         let mut finish = parts.worn(shown.id, damage, wrecked);
                         // Its turret and gun, trained between the two snapshots round the moment drawn.
-                        // A tank whose turret has been shot off has neither.
+                        // A tank whose turret has been shot off has neither, nor has a wreck: it is
+                        // thrown clear the frame it comes off (below, once the ground is known).
                         let (yaw, pitch) = shown.turret();
-                        let off = !vehicle_def(shown.kind).car_wheels && shown.entity.damage.as_ref().is_some_and(|damage| damage.parts[DAMAGE_TURRET] == TURRET_GONE);
+                        let shot_off = !vehicle_def(shown.kind).car_wheels && shown.entity.damage.as_ref().is_some_and(|damage| damage.parts[DAMAGE_TURRET] == TURRET_GONE);
+                        let off = shot_off || (wrecked && parts.turret.is_some());
+                        let turret_thrown = parts.whole_turret.as_ref().filter(|whole| shed.piece(shown.id, whole.piece, off) == crate::shed::Off::Thrown).map(|whole| (whole, Lay::of(parts.turret.map(|turret| turret.pivot), parts.gun.map(|gun| gun.pivot), yaw, pitch).turret, wrecked));
                         let lay = (!off && (parts.turret.is_some() || parts.gun.is_some())).then(|| Lay::of(parts.turret.map(|turret| turret.pivot), parts.gun.map(|gun| gun.pivot), yaw, pitch));
                         hulls.insert(shown.id, (std::array::from_fn(|k| position[k] + if k == 1 { f64::from(parts.centre) } else { 0.0 }), orientation, shown.kind, yaw));
                         // Where rounds have marked it, and how grimy its hurt has made it all over.
@@ -2385,9 +2392,34 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         // A car's wear: its lamps, panes, bumpers and doors, what came off thrown, and
                         // the dents its sides took.
                         let ground = link.client.world.physics.cast_ray_static([x as f32, y as f32, z as f32], [0.0, -1.0, 0.0], 6.0).map_or(position[1], |reach| y - f64::from(reach));
+                        // What comes off it by itself or as it goes up (`shed`): its turret, thrown from
+                        // where it was trained, and its wings or legs, drawn on it until then.
+                        let moving = [shown.velocity[0], 0.0, shown.velocity[1]];
+                        let middle = [0.0, parts.centre, 0.0];
+                        let mut throw = |shed: &mut crate::shed::Shed, piece: &models::Loose, at: [f64; 3], turn: [f32; 4], blown: bool| {
+                            let out = maths::rotate(orientation, std::array::from_fn(|k| piece.at[k] - middle[k]));
+                            let velocity = if blown { shed.blown(out, moving) } else { shed.torn(moving) };
+                            wreckage.toss(piece.shape, piece.reach.clone(), at, turn, velocity, ground, plain);
+                        };
+                        if let Some((whole, trained, blown)) = turret_thrown {
+                            let (origin, turn) = trained.on(position, orientation);
+                            let centre = maths::rotate(turn, whole.at);
+                            throw(&mut shed, whole, std::array::from_fn(|k| origin[k] + f64::from(centre[k])), turn, blown);
+                        }
+                        let states = damage.map(|damage| shared::armor::unpack([damage[DAMAGE_PARTS], damage[DAMAGE_PARTS + 1]]));
+                        let part_gone = |slot: Option<usize>| slot.zip(states).is_some_and(|(slot, states)| states[slot] == shared::armor::State::Gone);
+                        for piece in &parts.loose {
+                            let at = maths::rotate(orientation, piece.at);
+                            let at: [f64; 3] = std::array::from_fn(|k| position[k] + f64::from(at[k]));
+                            match shed.piece(shown.id, piece.piece, wrecked || part_gone(piece.shed_by)) {
+                                crate::shed::Off::On => bodies.push(Body { shape: piece.shape, position: at, orientation, scale: 1.0, glow: 0.0, finish }),
+                                crate::shed::Off::Thrown => throw(&mut shed, piece, at, orientation, wrecked),
+                                crate::shed::Off::Gone => {}
+                            }
+                        }
                         if let Some(kit) = &parts.wear {
                             let doors = shown.entity.doors.as_ref().map_or((0.0, 0.0, 0), |doors| (f32::from(doors.left) / 255.0, f32::from(doors.right) / 255.0, doors.gone));
-                            let car = wear::Car { id: shown.id, kind: shown.kind, position, orientation, velocity: [shown.velocity[0], 0.0, shown.velocity[1]], ground, damage, doors, ridden: ridden == Some(shown.id), lit, clear: models::seen_through(shown.kind) };
+                            let car = wear::Car { id: shown.id, kind: shown.kind, position, orientation, velocity: [shown.velocity[0], 0.0, shown.velocity[1]], ground, damage, doors, ridden: ridden == Some(shown.id), lit, clear: models::seen_through(shown.kind), wrecked };
                             // Each door wears the body's marks about its hinge.
                             let door_finish = [0, 1].map(|n| kit.hinge(n).map_or(plain, |hinge| Finish { scars: hull_marks.scars_about(shown.id, hull::HULL, grime, hinge, &mut scars), ..plain }));
                             for dent in wears.car(&car, kit, parts.centre, (finish, door_finish), parts.panes, seconds, &mut wreckage, &mut bodies) {
@@ -2439,14 +2471,15 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             turned.push(shown.id);
                             let car = vehicle_def(shown.kind).car_wheels;
                             for spinner in &parts.spinners {
-                                // A car's hurt wheel leans out, and one shot or torn off rolls away.
+                                // A car's hurt wheel leans out, and one shot or torn off rolls away; a
+                                // wreck's are all blown off.
                                 let mut moved = turning.moved(spinner, &going);
                                 if let (true, Some(slot)) = (car, spinner.slot) {
-                                    if damage.is_some_and(|damage| damage[DAMAGE_WHEELS + slot] == WHEEL_GONE) {
+                                    if wrecked || damage.is_some_and(|damage| damage[DAMAGE_WHEELS + slot] == WHEEL_GONE) {
                                         if wears.wheel_gone(shown.id, slot) {
                                             let (at, turn) = moved.on(position, orientation);
                                             let out = maths::rotate(orientation, [if slot % 2 == 0 { -1.0 } else { 1.0 }, 0.6, 0.0]);
-                                            let velocity = std::array::from_fn(|k| [shown.velocity[0], 0.0, shown.velocity[1]][k] * 0.7 + out[k] * 3.0);
+                                            let velocity = if wrecked { shed.blown(out, moving) } else { std::array::from_fn(|k| moving[k] * 0.7 + out[k] * 3.0) };
                                             wreckage.toss(spinner.shape, spinner.reach.clone(), at, turn, velocity, ground, plain);
                                         }
                                         continue;
@@ -2454,6 +2487,20 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                     wears.wheel_on(shown.id, slot);
                                     let lean = wear::camber(damage, slot);
                                     moved.turn = shared::quat::times([0.0, 0.0, (lean * 0.5).sin(), (lean * 0.5).cos()], moved.turn);
+                                }
+                                // A rotor or a propeller torn off by itself or blown off a wreck.
+                                if let (false, Some(piece)) = (car, spinner.piece) {
+                                    match shed.piece(shown.id, piece, wrecked || part_gone(spinner.shed_by)) {
+                                        crate::shed::Off::On => {}
+                                        crate::shed::Off::Thrown => {
+                                            let (at, turn) = moved.on(position, orientation);
+                                            let out = maths::rotate(orientation, std::array::from_fn(|k| spinner.at[k] - middle[k]));
+                                            let velocity = if wrecked { shed.blown(out, moving) } else { shed.torn(moving) };
+                                            wreckage.toss(spinner.shape, spinner.reach.clone(), at, turn, velocity, ground, plain);
+                                            continue;
+                                        }
+                                        crate::shed::Off::Gone => continue,
+                                    }
                                 }
                                 let (position, orientation) = moved.on(position, orientation);
                                 bodies.push(Body { shape: spinner.shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
@@ -2779,6 +2826,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 fates.sweep();
                 bleeds.sweep();
                 wears.sweep();
+                shed.sweep();
                 for landed in bled {
                     let turn = engine.particles.roll(0.0, TAU);
                     harm.stain(landed.at, landed.size, turn, now);

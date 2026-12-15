@@ -144,7 +144,6 @@ pub(super) const TECHNICAL: VehicleDef = VehicleDef {
     mount_seat: Some(MountSeat { seat: TECHNICAL_MG_SEAT, pivot: TECHNICAL_MG_PIVOT, head: TECHNICAL_MG_HEAD }),
     board: None,
     exit: None,
-    fittings: &[],
     doors: NO_DOORS,
 };
 

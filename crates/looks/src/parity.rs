@@ -216,8 +216,9 @@ fn hull_json() -> String {
 /// How a car shows its crash damage.
 fn wear_json() -> String {
     format!(
-        "{{\"lightsBreak\": {}, \"glassCracks\": {}, \"bumperFalls\": {}, \"doorFalls\": {}, \"maxDent\": {}, \"dentReach\": {}, \"maxCamber\": {}, \"doorFollow\": {}, \"tornKeeps\": {}, \"flungKeeps\": {}, \"fling\": [{}, {}], \"broken\": {}, \"cracked\": {}}}",
-        wear::LIGHTS_BREAK, wear::GLASS_CRACKS, wear::BUMPER_FALLS, wear::DOOR_FALLS, wear::MAX_DENT, wear::DENT_REACH, wear::MAX_CAMBER, wear::DOOR_FOLLOW, wear::TORN_KEEPS, wear::FLUNG_KEEPS, wear::FLING[0], wear::FLING[1], wear::BROKEN, wear::CRACKED
+        "{{\"lightsBreak\": {}, \"glassCracks\": {}, \"bumperFalls\": {}, \"doorFalls\": {}, \"maxDent\": {}, \"dentReach\": {}, \"maxCamber\": {}, \"doorFollow\": {}, \"tornKeeps\": {}, \"flungKeeps\": {}, \"fling\": [{}, {}], \"broken\": {}, \"cracked\": {}, \"wreckPieces\": [{}], \"wreckOut\": [{}, {}], \"wreckUp\": [{}, {}], \"wreckSpin\": {}}}",
+        wear::LIGHTS_BREAK, wear::GLASS_CRACKS, wear::BUMPER_FALLS, wear::DOOR_FALLS, wear::MAX_DENT, wear::DENT_REACH, wear::MAX_CAMBER, wear::DOOR_FOLLOW, wear::TORN_KEEPS, wear::FLUNG_KEEPS, wear::FLING[0], wear::FLING[1], wear::BROKEN, wear::CRACKED,
+        list(wear::WRECK_PIECES, |name| format!("\"{name}\"")), wear::WRECK_OUT[0], wear::WRECK_OUT[1], wear::WRECK_UP[0], wear::WRECK_UP[1], wear::WRECK_SPIN
     )
 }
 

@@ -75,7 +75,7 @@ pub const OBJ_BUILDING: u8 = 1;
 /// A piece of a fence or wall (`shared::world::line_pieces`).
 pub const OBJ_LINE: u8 = 2;
 
-pub use crate::consts::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_MEDIC, KIND_OFFICER, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DEER, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_ROOSTER, KIND_SEAPLANE, KIND_SHIP, KIND_SHIP_GUN, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SOLDIER, KIND_SPORTS, KIND_STAG, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, KIND_ZOMBIE};
+pub use crate::consts::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_MEDIC, KIND_OFFICER, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DEER, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_ROOSTER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SOLDIER, KIND_SPORTS, KIND_STAG, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, KIND_ZOMBIE};
 
 /// Whether `kind` is a drone: flown from a remote seat by whoever launched it (see the `Drones` mechanic).
 pub fn is_drone(kind: u8) -> bool {
@@ -176,8 +176,6 @@ pub const WEAPON_DROWN: u8 = 25;
 pub const WEAPON_AP: u8 = 27;
 /// A tupp's laser eyes: sent for every burn, hit or miss, from `shooter`, the vehicle, ending at `x, y, z`.
 pub const WEAPON_LASER: u8 = 28;
-/// A ship's gun's round shot bursting where it lands (`PROJECTILE_BALL`).
-pub const WEAPON_BALL: u8 = 29;
 /// Shot events only: a round ended in open water at `x, y, z`, the surface there: a splash.
 pub const WEAPON_SPLASH: u8 = 30;
 /// Shot events only: `shooter` swung a golf club, its head at `x, y, z`; at a ball, it is struck.
@@ -285,9 +283,6 @@ pub const PROJECTILE_FLARE: u8 = 8;
 /// A tank gun's high-explosive shell: flies as `PROJECTILE_SHELL` does (which is armour-piercing), and
 /// bursts much bigger, but goes through little armour.
 pub const PROJECTILE_HE: u8 = 9;
-/// A ship's gun's round shot: slower than a shell, so it arcs, hurting what it hits hard and bursting
-/// small. On open water it ends in a splash.
-pub const PROJECTILE_BALL: u8 = 10;
 /// A golf ball: it flies, bounces and rolls, rests where it stops, and is struck by a club
 /// (`Golf`). It hurts nobody and never bursts.
 pub const PROJECTILE_GOLF_BALL: u8 = 11;

@@ -100,6 +100,5 @@ pub(super) const VOLVO_740: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: None,
-    fittings: &[],
     doors: &[VOLVO_740_DOOR, VOLVO_740_DOOR.mirrored()],
 };

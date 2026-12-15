@@ -100,6 +100,5 @@ pub(super) const KADETT: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: None,
-    fittings: &[],
     doors: &[KADETT_DOOR, KADETT_DOOR.mirrored()],
 };

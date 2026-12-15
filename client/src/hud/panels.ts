@@ -1,7 +1,7 @@
 import type { HudStats } from '@/hud'
 import { BACKPACK_NAME, type BackpackView } from '@/backpack'
 import { clockOf, houseName, money, shopName, type DeliveryView } from '@/deliveries'
-import { WEAPON_AP, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BALL, WEAPON_BOMB, WEAPON_DROWN, WEAPON_EGG, WEAPON_GRENADE, WEAPON_REVOLVER, WEAPON_ROCKET, WEAPON_SHELL, WEAPON_WRECK } from '@/net/codec'
+import { WEAPON_AP, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_DROWN, WEAPON_EGG, WEAPON_GRENADE, WEAPON_REVOLVER, WEAPON_ROCKET, WEAPON_SHELL, WEAPON_WRECK } from '@/net/codec'
 import { colorFor, isBot, isZombie, nameFor } from '@/profile'
 import { seatHint } from '@/seathints'
 import { GHOST_BLOCK_ENEMY, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH } from '@/sim/consts'
@@ -48,7 +48,7 @@ export const touchPrompt = (prompt: string) => prompt.replace(/^([A-Z]):/, (whol
 const sideName = (team: number) => (team === 0 ? 'People' : `Team ${team}`)
 /** What the kill feed shows between killer and victim. */
 const mark = (weapon: number) =>
-  weapon === WEAPON_SHELL || weapon === WEAPON_AP || weapon === WEAPON_AUTOCANNON || weapon === WEAPON_ROTARY || weapon === WEAPON_ROCKET || weapon === WEAPON_GRENADE || weapon === WEAPON_WRECK || weapon === WEAPON_BOMB || weapon === WEAPON_EGG || weapon === WEAPON_BALL
+  weapon === WEAPON_SHELL || weapon === WEAPON_AP || weapon === WEAPON_AUTOCANNON || weapon === WEAPON_ROTARY || weapon === WEAPON_ROCKET || weapon === WEAPON_GRENADE || weapon === WEAPON_WRECK || weapon === WEAPON_BOMB || weapon === WEAPON_EGG
     ? '💥'
     : weapon === WEAPON_REVOLVER ? '›‹' : '›'
 

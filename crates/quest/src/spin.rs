@@ -144,7 +144,7 @@ mod tests {
     }
 
     fn wheel(side: f32, steer: f32) -> Spinner {
-        Spinner { shape: ShapeId::default(), at: [side, 0.4, -1.2], spin: Spin::Wheel { side, out: 0.8, steer }, slot: None, sprung: None, reach: std::sync::Arc::new(vkengine::debris::Reach::of(&[])) }
+        Spinner { shape: ShapeId::default(), at: [side, 0.4, -1.2], spin: Spin::Wheel { side, out: 0.8, steer }, slot: None, sprung: None, reach: std::sync::Arc::new(vkengine::debris::Reach::of(&[])), piece: None, shed_by: None }
     }
 
     #[test]

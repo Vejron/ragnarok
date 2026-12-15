@@ -619,30 +619,12 @@ pub(crate) fn wreck(world: &mut World, vid: u32) {
     }
     let [x, y, z] = pose.position.map(to_cm);
     world.shots.push(ShotEvent { shooter: attacker.unwrap_or(0), weapon: WEAPON_WRECK, x, y, z, yaw: SHOT_NO_YAW, dip: SHOT_NO_DIP });
-    // A ship's guns go down with her, whoever fired the shot.
-    for fitting in world.physics.fittings_of(vid) {
-        let alive = world.entities.get_mut::<Health>(fitting).is_some_and(|mut health| {
-            let alive = health.alive();
-            health.hp = 0;
-            alive
-        });
-        if alive {
-            if let Some(id) = attacker {
-                world.entities.insert(fitting, HurtBy(id));
-            }
-            wreck(world, fitting);
-        }
-    }
-    // A ship, a submarine or a boat is not thrown: it fills and goes down where it is (`sim`'s `sail`,
-    // `dive` and `boat`). A gun fixed to a ship's deck has nothing in it to go up.
+    // A submarine or a boat is not thrown: it fills and goes down where it is (`sim`'s `dive` and
+    // `boat`).
     let lift = world.entities.get::<Vehicle>(vid).map(|vehicle| shared::vehicles::vehicle_def(vehicle.kind).spec.lift);
-    if lift == Some(shared::vehicles::Lift::Mounted) {
-        tracing::debug!(vid, "gun wrecked");
-        return;
-    }
     if lift.is_some_and(shared::vehicles::Lift::afloat) {
         blast(world, Blast { point: pose.position, radius: WRECK_BLAST_RADIUS, damage: WRECK_BLAST_DAMAGE, knock: WRECK_BLAST_KNOCK, dir: [0.0, 1.0, 0.0], attacker, weapon: WEAPON_WRECK });
-        tracing::debug!(vid, "ship wrecked");
+        tracing::debug!(vid, "hull wrecked");
         return;
     }
     let fall = world.entities.get::<Vehicle>(vid).map_or(Fall::Thrown, |vehicle| vehicle_def(vehicle.kind).body.fall);

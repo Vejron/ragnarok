@@ -5,7 +5,7 @@
 //! heading, and coming down too hard costs it its speed and digs its nose in. One that goes in so deep
 //! that its fuselage is under, lies on its side or is a wreck has filled: it sinks to the bed.
 //!
-//! Like `sail` and `wade` it changes the body's velocities directly, from the body's state, the
+//! Like `boat` and `wade` it changes the body's velocities directly, from the body's state, the
 //! controls and the tick alone, so the client predicts its own seaplane with the same. The wings
 //! (`wing`) work on top of it, and where the water is shallow its wheels meet the bed, so it taxis up a
 //! beach.

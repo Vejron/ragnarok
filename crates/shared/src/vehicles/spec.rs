@@ -18,9 +18,6 @@ pub enum Lift {
     Drone,
     /// A loitering drone's motor and wings: always cruising forward, turning towards the look.
     Loiter,
-    /// A hull that floats on open water and a sail the wind fills (`crate::wind`), steered by its
-    /// rudder. Aground, nothing drives it.
-    Sail,
     /// A pressure hull that floats on the surface or holds any depth below it, driven by its motor,
     /// steered by its rudder, and taken up or down by its captain.
     Dive,
@@ -34,8 +31,6 @@ pub enum Lift {
     /// speed, hovering included, and drive it along its nose at the throttle its pilot has set, while
     /// its nose turns to where the pilot looks. It never stalls.
     Fighter(&'static Fighter),
-    /// Nothing of its own: it is fixed to another vehicle (`Fitting`) and carried with it.
-    Mounted,
 }
 
 impl Lift {
@@ -44,10 +39,10 @@ impl Lift {
         matches!(self, Lift::Wheels | Lift::Wing)
     }
 
-    /// Whether the kind is a hull that only floats: a ship, a submarine or a boat. It starts on the
+    /// Whether the kind is a hull that only floats: a submarine or a boat. It starts on the
     /// water, and a wreck fills and goes down where it is rather than being thrown.
     pub fn afloat(self) -> bool {
-        matches!(self, Lift::Sail | Lift::Dive | Lift::Boat(_))
+        matches!(self, Lift::Dive | Lift::Boat(_))
     }
 }
 

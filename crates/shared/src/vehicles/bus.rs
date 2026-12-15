@@ -123,6 +123,5 @@ pub(super) const BUS: VehicleDef = VehicleDef {
     mount_seat: None,
     board: Some(BUS_DOOR),
     exit: Some(BUS_DOOR_EXIT),
-    fittings: &[],
     doors: NO_DOORS,
 };

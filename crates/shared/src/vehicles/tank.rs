@@ -171,7 +171,6 @@ pub(super) const TANK: VehicleDef = VehicleDef {
     mount_seat: Some(MountSeat { seat: TANK_MG_SEAT, pivot: TANK_TURRET_PIVOT, head: TANK_MG_HEAD }),
     board: None,
     exit: None,
-    fittings: &[],
     doors: NO_DOORS,
 };
 

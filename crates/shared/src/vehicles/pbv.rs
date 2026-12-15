@@ -169,7 +169,6 @@ pub(super) const PBV: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: Some(PBV_DOOR_EXIT),
-    fittings: &[],
     doors: NO_DOORS,
 };
 

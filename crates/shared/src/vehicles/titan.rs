@@ -42,7 +42,7 @@ pub const TITAN_FIST_SPEED: f32 = 45.0;
 pub const TITAN_FIST_ACCEL: f32 = 140.0;
 /// Where the right fist hangs when nobody asks anything of it, in the hull frame.
 pub const TITAN_FIST_REST: [f32; 3] = [10.5, -21.0, -3.0];
-/// The heaviest vehicle a closed fist picks up, kilograms: a tank, but not a ship.
+/// The heaviest vehicle a closed fist picks up, kilograms: a tank, but not a submarine.
 pub const TITAN_LIFT_MASS: f32 = 60_000.0;
 /// Half extents of a shin's column, metres, which stands where the foot is planted.
 pub const TITAN_SHIN_HALF: [f32; 3] = [2.2, 6.0, 3.2];
@@ -433,7 +433,6 @@ pub(super) const TITAN: VehicleDef = VehicleDef {
     mount_seat: None,
     board: Some(TITAN_BOARD),
     exit: Some(TITAN_EXIT),
-    fittings: &[],
     doors: NO_DOORS,
 };
 

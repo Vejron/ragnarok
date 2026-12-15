@@ -107,7 +107,6 @@ pub(super) const PAK: VehicleDef = VehicleDef {
     mount_seat: Some(MountSeat { seat: 0, pivot: PAK_GUN_PIVOT, head: PAK_SEAT_HEAD }),
     board: None,
     exit: None,
-    fittings: &[],
     doors: NO_DOORS,
 };
 

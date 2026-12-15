@@ -6,7 +6,7 @@
 //! and its keel holds it to its heading. Its bow dips as it dives and lifts as it rises. A wreck floods
 //! and goes down.
 //!
-//! Like `sail` it changes the body's velocities directly, from the body's state, the controls and the
+//! Like `boat` it changes the body's velocities directly, from the body's state, the controls and the
 //! tick alone, so the client predicts its own submarine with the same.
 
 use super::water::Water;

@@ -15,8 +15,6 @@ export const AUTOCANNON = muzzleNamed('autocannon')
 export const ROTARY = muzzleNamed('rotary')
 /** A mortar: a flash and a column of smoke up out of the tube, and dust off the ground round its baseplate. */
 export const MORTAR = muzzleNamed('mortar')
-/** A black-powder gun: a long tongue of fire and a great bank of thick, dark smoke that hangs as the wind takes it. */
-export const BLACK_POWDER = muzzleNamed('blackPowder')
 /** A recoilless launcher's muzzle: a flash and a little smoke ahead (its backblast is drawn apart). */
 export const LAUNCHER = muzzleNamed('launcher')
 /** A walker's gun, which fires light and not powder: the flash alone. */

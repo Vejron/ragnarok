@@ -645,24 +645,8 @@ bird shapes are in `tools/vehicles/common.py`.
 
 ## Boats
 
-Hulls that only float (`Lift::afloat`: sail, dive and boat) start on open water and are skipped on land
+Hulls that only float (`Lift::afloat`: dive and boat) start on open water and are skipped on land
 or ice; a wreck fills and sinks rather than being thrown.
-
-### Pirate ship
-
-`ship.rs`, `KIND_SHIP`. A single-masted brig of about 10 m, sailed from the helm at the stern by the
-wind in its sail (`Lift::Sail`, `crate::wind`), with a small motor below decks that still pushes it
-slowly into the wind. Its deck is walked on inside waist-high bulwarks. Six guns stand on the
-broadsides, each a vehicle of its own. Its planks let a rifle bullet in and a shell through; a shot
-into the powder room sends the whole ship up. Aground, nothing drives it. Model:
-`tools/vehicles/build_ship.py`, whose yard braces round to the wind.
-
-### Ship's gun
-
-`ship_gun.rs`, `KIND_SHIP_GUN`. A long gun on a wooden truck carriage, fixed to its ship's deck
-(`Fitting`, `SHIP_GUN_SLOTS`) and carried with it (`Lift::Mounted`). One gunner lays it a little
-either way along the broadside and fires round shot (`PROJECTILE_BALL`), slower than a shell, so it
-arcs and bursts small. Model: `build_guns.py`.
 
 ### CB90
 

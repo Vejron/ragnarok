@@ -39,7 +39,7 @@ A part moves up this list when it is touched: see [Moving a part](#moving-a-part
 `crates/looks` holds how things look and sound, read by the Quest as it is and generated into `client/src/render/looks.generated.json` (`UPDATE_PARITY=1 cargo test -p looks`), which the browser reads through `render/looks.ts`. Every kind in `VEHICLES` must have a row.
 
 - `looks::kinds`: each kind's paint, gun slide, turret gun's shot, hatch heads, lamps, closed seats (`enclosed`), rotor, propeller or screw, searchlight and tyre mark width.
-- `looks::spin`, `hull`, `wear`: how fast rotors and propellers turn; the marks on a hull and a blast's soot; a car's wear.
+- `looks::spin`, `hull`, `wear`: how fast rotors and propellers turn; the marks on a hull and a blast's soot; a car's wear, and the pieces a wreck throws (`WRECK_PIECES`) and how hard.
 - `looks::ground`, `sounds`: the ground as heard; the synthesised one-shots as recipes (the browser plays one when asked, the Quest renders each once at the start).
 - `looks::blasts`, `muzzles`, `effects`, `tracers`, `tyres`: each blast's layers and lights, each gun's muzzle, thrown colours, halos, splashes, blood, the particle budgets each client keeps (`ByClient`), each round's streak and smoke, and what tyres leave.
 - `looks::figure`, `ragdolls`: who wears what, held weapons, stride paces, where a figure is drawn coarser; a ragdoll's parts and a killing blow's throw.
@@ -80,6 +80,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | Turret, wheels and rotors | `render/tank.ts`, `car.ts`, `rotor.ts` and the rest | `quest/turret.rs`, `spin.rs`, `recoil.rs`, `hatch.rs` | Hand; the slide, hatch heads and spin are `looks` |
 | Lamps | `presenters/headlights.ts` | `quest/lamps.rs` | Hand; which kinds have them and a helicopter's searchlight are `looks`, a Titan's is `client_core::titan::searchlight` |
 | Hull marks, wear | `render/hullmarks.ts`, `carwear.ts` | `quest/hull.rs`, `wear.rs` | The numbers from `looks::hull` and `looks::wear`; the drawing by hand |
+| Pieces shot off or blown off a wreck | `presenters/wear.ts`, `render/carwear.ts` | `quest/shed.rs`, `wear.rs`, `models.rs` (`Loose`) | The pieces and speeds from `looks::wear`; which part sheds which node by hand (`sheddable`, `models::shed_by`) |
 | Tyre marks, dust, spray | `render/tyres.ts`, `skidmarks.ts`, `sim/slip.ts` | `quest/tyres.rs`, `vkengine/src/ruts.rs`, `effects.rs` | The numbers from `looks::tyres`; where the wheels are and the spreads by hand |
 | Blasts, muzzles, splashes: the particles laid out | `render/explosion.ts`, `effects.ts`, `splash.ts` | `vkengine/src/effects.rs` | The data from `looks`; the layouts by hand, the Quest's with fewer layers |
 | Tracers: how they are laid | `render/trails.ts` over the engine's `ribbons.ts` | `vkengine/src/streaks.rs`, `effects.rs`, `quest/fire.rs` | The ribbons from `looks::tracers` |
@@ -143,7 +144,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 - **Vehicles:**
   - A car's paint is its file's, not the server's colour.
   - The towed guns' barrels do not run back: the Quest draws their `gun` node as one shape, though their files name what runs back `recoil` (`build_guns.py`).
-  - A towed gun does not fold for towing, the ship's sail is never set nor her flag streamed, the submarine's periscope does not rise and its lids do not open: the Quest draws each as its file stands.
+  - A towed gun does not fold for towing, the submarine's periscope does not rise and its lids do not open: the Quest draws each as its file stands.
   - A backpack or parcel lying about does not bob and spin.
   - A bullet through a pane does not mark what is behind it.
   - No blood in cars.

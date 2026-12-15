@@ -263,7 +263,7 @@ Some stores sell vehicles. A dealer is an OpenStreetMap store, those with the bi
   | 1200–1500 | Strf 90, T-55, Strv |
 
 - A price button is grey away from a dealer and when the cash falls short. Away from a dealer, the app says how far the nearest is. The map and the minimap mark each dealer with a white car on blue.
-- A dealer sells no planes, no walkers (the walker, the hen and Tupp), no boats or submarine, and not the Titan. Drones, missiles and the ship's gun are not for sale either.
+- A dealer sells no planes, no walkers (the walker, the hen and Tupp), no boats or submarine, and not the Titan. Drones and missiles are not for sale either.
 - Tapping a price sends `Phone { action: PHONE_ORDER, job: kind }`. When the server takes the order, it sends `Ordered` to everyone: the buyer's cash goes down on the scoreboard, the buyer is told that the vehicle is ready, and that carport's roller door rolls up for a few seconds.
 - There is no limit for each player. An order is refused, and nothing is paid, when the buyer is dead, seated, on a lift, or not within reach of a dealer; the kind is not sold, or the cash is short; the world already has `MAX_VEHICLES`; another vehicle still stands within 7 m of where the new one would go; or the new one would not fit there (`Physics::car_fits`). A carport holds one vehicle at a time, so drive the last one out first.
 - A bought vehicle is like any other while it lasts, but it is `Bought`. Once it has burnt out, fallen out of the world, or stood stranded with an empty tank, it is gone for good, not put back as new as a placed vehicle is at its home (`mechanics::vehicles`, `reclaim_stranded`).

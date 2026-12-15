@@ -22,8 +22,6 @@ pub use crate::vehicles::plane::*;
 pub use crate::vehicles::roadster::*;
 pub use crate::vehicles::scanner::*;
 pub use crate::vehicles::seaplane::*;
-pub use crate::vehicles::ship::*;
-pub use crate::vehicles::ship_gun::*;
 pub use crate::vehicles::snowmobile::*;
 pub use crate::vehicles::snowracer::*;
 pub use crate::vehicles::sports::*;
@@ -52,7 +50,7 @@ pub use crate::vehicles::ion::*;
 pub use crate::vehicles::anvil::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 123;
+pub const PROTOCOL_VERSION: u8 = 124;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -104,10 +102,6 @@ pub const KIND_BACKPACK: u8 = 15;
 pub const KIND_TUPP: u8 = 16;
 /// The snowmobile: a mountain sled for two that tows a Pak or a mortar up slopes no car can climb.
 pub const KIND_SNOWMOBILE: u8 = 17;
-/// The pirate ship: sailed by the wind on open water from its helm, its deck walked, with six guns.
-pub const KIND_SHIP: u8 = 18;
-/// One of a pirate ship's guns, fixed to its deck and manned by one gunner.
-pub const KIND_SHIP_GUN: u8 = 19;
 /// Wildlife: a deer (a hind) and a stag, NPCs that graze in herds and bolt from people and gunfire.
 /// Replicated like the rooster, with their own models.
 pub const KIND_DEER: u8 = 20;
@@ -685,7 +679,7 @@ pub const SMOKE_CANISTER_RADIUS: f32 = 0.08;
 /// Where the camera behind a mounted gun sits: this far back from the gun's pivot along the look, and
 /// this far above that, looking along the look. The middle of the screen is that ray, and the server
 /// points the gun at what the ray meets (`MountDef::eye`), so a round goes where the reticle is.
-/// A gunner's: a tank's, a technical's, a helicopter's nose gun, a plane's rear gun, a Pak's, a ship's gun.
+/// A gunner's: a tank's, a technical's, a helicopter's nose gun, a plane's rear gun, a Pak's.
 pub const GUNNER_BACK: f32 = 6.5;
 pub const GUNNER_UP: f32 = 2.6;
 /// Over the shoulder of the gunner on a tank's roof.
@@ -1069,10 +1063,9 @@ pub const CRATER_AP_DEPTH: f32 = 0.3;
 /// The knock a round gives the vehicle it strikes, where it strikes it (`Physics::strike_car`): the
 /// change in the whole vehicle's speed, m/s, pushed at the point it met, so a hit high on a tall hull
 /// rocks it. On top of what its burst does (the blast pushes from the middle). An armour-piercing
-/// shell's is the hardest, solid steel at speed; then a cannonball's and a bomb's, a high-explosive
+/// shell's is the hardest, solid steel at speed; then a bomb's, a high-explosive
 /// shell's, a rocket's and a mortar bomb's, and an autocannon's rounds'. Bullets give none.
 pub const AP_HIT_KNOCK: f32 = 0.6;
-pub const BALL_HIT_KNOCK: f32 = 0.5;
 pub const BOMB_HIT_KNOCK: f32 = 0.5;
 pub const SHELL_HIT_KNOCK: f32 = 0.4;
 pub const ROCKET_HIT_KNOCK: f32 = 0.3;

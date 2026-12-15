@@ -173,7 +173,6 @@ pub(super) const STRV122: VehicleDef = VehicleDef {
     mount_seat: Some(MountSeat { seat: STRV122_MG_SEAT, pivot: STRV122_TURRET_PIVOT, head: STRV122_MG_HEAD }),
     board: None,
     exit: None,
-    fittings: &[],
     doors: NO_DOORS,
 };
 

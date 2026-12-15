@@ -13,7 +13,7 @@ use crate::consts::*;
 use crate::mounts::{Aim, Ammo, Dial, Eye, Fire, MountDef, Muzzle, Need, Refill, Show};
 use crate::items::*;
 use crate::protocol::{
-    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SHIP, KIND_SHIP_GUN, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BALL, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
+    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
     PROJECTILE_EGG, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, PROJECTILE_TORPEDO, WEAPON_AUTOCANNON, WEAPON_BLASTER, WEAPON_DRONE, WEAPON_LASER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_ROCKET, WEAPON_SHELL,
 };
 
@@ -40,8 +40,6 @@ pub mod raft;
 pub mod roadster;
 pub mod scanner;
 pub mod seaplane;
-pub mod ship;
-pub mod ship_gun;
 pub mod snowmobile;
 pub mod snowracer;
 mod spec;
@@ -126,14 +124,12 @@ pub struct VehicleDef {
     /// A seat on its turning mount rather than in the hull, and out in the open whatever `crew` says:
     /// the mortar's and the Pak's only one, a tank's machine gunner on the turret roof.
     pub mount_seat: Option<MountSeat>,
-    /// Where it is boarded from, in the hull frame, when that is not its middle: a ship's helm, at its
-    /// stern, or behind a gun's breech. `None` boards it from anywhere near its hull.
+    /// Where it is boarded from, in the hull frame, when that is not its middle: behind a gun's breech, or a
+    /// boat's stern. `None` boards it from anywhere near its hull.
     pub board: Option<[f32; 3]>,
     /// Where whoever leaves it stands, in the hull frame (the middle of a standing soldier), tried before
-    /// anywhere beside it: on a ship's deck, rather than over the side. `None` sets them down beside it.
+    /// anywhere beside it: on a boat's deck, rather than over the side. `None` sets them down beside it.
     pub exit: Option<[f32; 3]>,
-    /// The vehicles fixed to it, which come and go with it: a ship's guns.
-    pub fittings: &'static [Fitting],
     /// The side doors its crew get in and out by, opening and shutting as they do (VEHICLES.md#doors): a
     /// saloon's two front doors. A seat with no door of its own is got in and out of at once.
     pub doors: &'static [DoorDef],
@@ -226,16 +222,6 @@ impl DoorDef {
 /// The door of `kind` whose seat is `seat`, with its index among the kind's doors.
 pub fn door_of(kind: u8, seat: usize) -> Option<(usize, &'static DoorDef)> {
     vehicle_def(kind).doors.iter().enumerate().find(|(_, door)| door.seat == seat)
-}
-
-/// A vehicle of `kind` fixed to another one at `at` (its middle, in the other's hull frame), facing
-/// `yaw` there (in the soldier convention, + turns left). It is its own vehicle, with its own seat and
-/// health, but carried where it is fixed: nothing moves it but what it is fixed to.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Fitting {
-    pub kind: u8,
-    pub at: [f32; 3],
-    pub yaw: f32,
 }
 
 /// A seat on a mount that turns with the gun.
@@ -447,8 +433,6 @@ pub static VEHICLES: &[VehicleDef] = &[
     pak::PAK,
     tupp::TUPP,
     snowmobile::SNOWMOBILE,
-    ship::SHIP,
-    ship_gun::SHIP_GUN,
     golf_cart::GOLF_CART,
     technical::TECHNICAL,
     submarine::SUBMARINE,
@@ -605,7 +589,6 @@ mod tests {
         assert!(vehicle_def(KIND_TUPP).gun() && !vehicle_def(KIND_TUPP).arms());
         assert!(vehicle_def(KIND_MORTAR).gun() && vehicle_def(KIND_PAK).gun());
         assert!(!vehicle_def(KIND_AIR_AMBULANCE).gun() && !vehicle_def(KIND_AIR_AMBULANCE).arms());
-        assert!(!vehicle_def(KIND_SHIP).gun() && vehicle_def(KIND_SHIP_GUN).gun());
         assert!(vehicle_def(KIND_TECHNICAL).gun() && !vehicle_def(KIND_TECHNICAL).arms());
     }
 
@@ -625,30 +608,6 @@ mod tests {
                 assert!(rotor.hover_lever > 0.0 && rotor.hover_lever < 1.0, "{}", def.name);
             }
         }
-    }
-
-    #[test]
-    fn a_ships_guns_stand_on_its_deck_inside_its_bulwarks_and_clear_of_each_other() {
-        let ship = vehicle_def(KIND_SHIP);
-        let [hx, hy, hz] = ship.half_extents();
-        let gun = vehicle_def(KIND_SHIP_GUN).half_extents();
-        assert_eq!(ship.fittings.len(), 6);
-        for (index, fitting) in ship.fittings.iter().enumerate() {
-            assert_eq!(fitting.kind, KIND_SHIP_GUN);
-            let [x, y, z] = fitting.at;
-            assert!((y - gun[1] - hy).abs() < 1e-5, "gun {index} stands on the deck");
-            // Turned square to the side, its length lies across the ship.
-            assert!(x.abs() + gun[2] < hx - ship::SHIP_BULWARK_THICK && z.abs() + gun[0] < hz - ship::SHIP_BOW * 0.5, "gun {index} is inside the bulwarks");
-            // It faces out over its own side.
-            assert!(-fitting.yaw.sin() * x > 0.0, "gun {index} points out");
-            for other in &ship.fittings[index + 1..] {
-                let gap = (x - other.at[0]).abs().max((z - other.at[2]).abs() - 2.0 * gun[0]);
-                assert!(gap > 1.0, "gun {index} leaves room to walk past it");
-            }
-        }
-        // Down the middle there is a gangway between the two broadsides.
-        assert!(ship.fittings.iter().all(|fitting| fitting.at[0].abs() - gun[2] > 0.6));
-        assert!(ship.board.is_some() && ship.exit.is_some() && ship.spec.lift == Lift::Sail);
     }
 
     /// The outward normal and the middle of each face of a hull's outline, in order, in the hull frame.

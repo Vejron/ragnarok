@@ -18,8 +18,6 @@ const EGG = 7
 const FLARE = 8
 /** `PROJECTILE_HE`: a high-explosive tank shell, drawn as the armour-piercing one. */
 const HE = 9
-/** `PROJECTILE_BALL`: a ship's gun's round shot. */
-const ROUND_SHOT = 10
 /** `PROJECTILE_GOLF_BALL`. */
 const GOLF_BALL = 11
 /** `PROJECTILE_CANNON_AP`: an autocannon's armour-piercing round, drawn as the high-explosive one. */
@@ -105,9 +103,6 @@ export class Rockets {
   private readonly fins = boxGeometry(0.2, 0.1, 0.02)
   private readonly bombMaterial = litMaterial({ color: 0x2b2b26 })
   private readonly ballMaterial = litMaterial({ color: 0x4f5d2e })
-  /** Round shot: a black iron ball, as big as the real thing would be hard to follow, a little bigger. */
-  private readonly roundShot = sphereGeometry(0.16, 10, 8)
-  private readonly ironMaterial = litMaterial({ color: 0x1e1f20 })
   /** A golf ball, drawn a little over its real size so it can be found in the grass. */
   private readonly golfBall = sphereGeometry(0.07, 10, 8)
   private readonly golfMaterial = litMaterial({ color: 0xfafaf6 })
@@ -140,7 +135,6 @@ export class Rockets {
     if (!mesh) {
       if (kind === GRENADE) mesh = new Mesh(this.ball, this.ballMaterial)
       else if (kind === SMOKE) mesh = new Mesh(this.canister, this.ballMaterial)
-      else if (kind === ROUND_SHOT) mesh = new Mesh(this.roundShot, this.ironMaterial)
       else if (kind === GOLF_BALL) mesh = new Mesh(this.golfBall, this.golfMaterial)
       else if (isDisc(kind)) {
         // The disc spins inside a frame that follows its flight.
@@ -318,8 +312,6 @@ export class Rockets {
     this.slugMaterial.dispose()
     this.smallSlug.dispose()
     this.ball.dispose()
-    this.roundShot.dispose()
-    this.ironMaterial.dispose()
     this.golfBall.dispose()
     this.golfMaterial.dispose()
     this.ballMaterial.dispose()

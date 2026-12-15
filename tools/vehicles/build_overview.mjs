@@ -154,7 +154,6 @@ function crew(v) {
   if (v.doors.length) rows.push(['Doors', v.doors.map((d) => `seat ${d.seat}: ${d.hp} hp`).join(', ')])
   if (v.carWheels) rows.push(['Wheels', 'can be bent and shot off'])
   if (v.crewGuns) rows.push(['Passengers', 'fire their own guns'])
-  if (v.fittings.length) rows.push(['Fittings', v.fittings.map(esc).join(', ')])
   return dl(rows)
 }
 

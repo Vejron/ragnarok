@@ -1050,7 +1050,7 @@ impl Sound {
     /// What `weapon` fired went off at `at`: a small blast, or an explosion (the browser's
     /// `BLAST_OF`).
     pub fn blast(&mut self, at: [f64; 3], weapon: u8) {
-        if matches!(weapon, WEAPON_ROCKET | WEAPON_GRENADE | WEAPON_AP | WEAPON_BALL | WEAPON_DRONE | WEAPON_AUTOCANNON) {
+        if matches!(weapon, WEAPON_ROCKET | WEAPON_GRENADE | WEAPON_AP | WEAPON_DRONE | WEAPON_AUTOCANNON) {
             self.play("blast", Some(at), 0.9, 1.0, BLAST_REACH);
         } else {
             self.play("boom", Some(at), 1.0, 1.0, BOOM_REACH);

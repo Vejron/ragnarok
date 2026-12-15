@@ -104,7 +104,6 @@ pub(super) const MORTAR: VehicleDef = VehicleDef {
     mount_seat: Some(MountSeat { seat: 0, pivot: MORTAR_GUN_PIVOT, head: MORTAR_SEAT_HEAD }),
     board: None,
     exit: None,
-    fittings: &[],
     doors: NO_DOORS,
 };
 

@@ -273,7 +273,6 @@ flash at its size against a rifle's, its sparks and a wisp of smoke, and throws 
 | `AUTOCANNON` | Strf, helicopter, Pbv, CB90 | 4 | 2 s | 3 s, building over a burst |
 | `ROTARY` | Titan | 5 | 2.5 s | 4 s, building over a burst |
 | `MORTAR` | mortar, AMV | 10, up out of the tube | 3.5 s | 3.5 s |
-| `BLACK_POWDER` | ship's gun | 18, dark, 6.5 m wide | 7 s | 6 s |
 | `LAUNCHER` | Carl Gustaf (its backblast apart) | 4 | 1.8 s | no |
 | `BEAM` | walker | none: the flash alone | | no |
 | `BLASTER` | Ion, Anvil | none: a green flash alone | | no |

@@ -9,17 +9,24 @@ import { Seating } from '@/entities/presenters/seating'
 import { Vehicles, type Driven, type VehicleWorld } from '@/entities/presenters/vehicles'
 import { Wear } from '@/entities/presenters/wear'
 import { SceneFeed } from './snapshots'
-import { DAMAGE_TURRET, KIND_TANK, TURRET_GONE } from '@/net/codec'
+import { DAMAGE_PARTS, DAMAGE_TURRET, FLAG_WRECKED, KIND_PLANE, KIND_TANK, TURRET_GONE } from '@/net/codec'
 import type { Components } from '@/net/components.generated'
 import { Particles } from '@/render/particles'
 import { Skidmarks } from '@/render/skidmarks'
+import { parsePlaneModel } from '@/render/plane'
 import { parseTankModel, TankModel } from '@/render/tank'
 
-beforeAll(async () => {
-  const bytes = readFileSync(resolve(process.cwd(), 'public/models/tank.glb'))
+/** A model file's bytes, from `client/public/models`. */
+function modelFile(name: string): ArrayBuffer {
+  const bytes = readFileSync(resolve(process.cwd(), `public/models/${name}.glb`))
   const copy = new Uint8Array(bytes.length)
   copy.set(bytes)
-  await parseTankModel(copy.buffer)
+  return copy.buffer
+}
+
+beforeAll(async () => {
+  await parseTankModel(modelFile('tank'))
+  await parsePlaneModel(modelFile('plane'))
 })
 
 /** A tank as the wire has it: its gun fired `shots` times, `hp` left. */
@@ -28,6 +35,18 @@ function tank(x: number, { shots = 0, hp = 250, damage }: { shots?: number; hp?:
     kind: { kind: KIND_TANK }, place: { x: x * 100, y: 120, z: 0 }, orientation: { qx: 0, qy: 0, qz: 0 }, steer: { steer: 0, throttle: 0, slip: 0 },
     turret: { yaw: 0, pitch: 0, shots, range: 0, heat: 0, flags: 0 }, health: { hp },
     ...(damage ? { damage: { parts: damage } } : {}),
+  }
+}
+
+/** A triplane as the wire has it, gone up (`FLAG_WRECKED`) or not, its parts' states packed in `parts`. */
+function plane(x: number, { wrecked = false, parts = 0 }: { wrecked?: boolean; parts?: number } = {}): Components {
+  const damage = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  damage[DAMAGE_PARTS] = parts & 0xff
+  damage[DAMAGE_PARTS + 1] = parts >> 8
+  return {
+    kind: { kind: KIND_PLANE }, place: { x: x * 100, y: 120, z: 0 }, orientation: { qx: 0, qy: 0, qz: 0 }, steer: { steer: 0, throttle: 0, slip: 0 },
+    health: { hp: wrecked ? 0 : 100 }, damage: { parts: damage },
+    ...(wrecked ? { flags: { flags: FLAG_WRECKED, stance: 0, held: 0 } } : {}),
   }
 }
 
@@ -42,7 +61,7 @@ function harness(driven: Driven | null = null) {
   const fx = { smoke: new Particles(500), glow: new Particles(100, true), halo: new Particles(64, true, true), blast: new Particles(64, false, true, true), skids: new Skidmarks(100), groundAt: () => 0, surfaceAt: () => 0, camera: new Vec3(0, 5, 10) }
   const world: VehicleWorld = {
     root: new Group(),
-    sounds: { vehicle() {}, drop: (id: number) => log.push(`drop ${id}`), thud() {}, footstep() {}, cannon: () => log.push('cannon'), laser() {}, machineGun() {} } as never,
+    sounds: { vehicle() {}, drop: (id: number) => log.push(`drop ${id}`), thud() {}, footstep() {}, cannon: () => log.push('cannon'), laser() {}, machineGun() {}, turretOff() {} } as never,
     effects: { gunfire: (_m: unknown, _d: unknown, _g: unknown, fired: number) => log.push(fired === 1 ? 'flash' : `flash of ${fired}`), barrelSmoke: (_m: unknown, _d: unknown, heat: number) => smoking.push(heat), muzzle() {} } as never,
     rounds: { fire() {} } as never,
     debris: { throw: () => log.push('turret thrown') } as never,
@@ -123,6 +142,36 @@ describe('the vehicle presenters', () => {
     wear.shedTurret(3)
     expect(log.filter((line) => line === 'turret thrown')).toHaveLength(1)
     expect(log.filter((line) => line === 'fire')).toHaveLength(2)
+  })
+
+  it('blow a tank’s turret clear once as it goes up, and put it back when it is renewed', () => {
+    const { log, store, draw, vehicles } = harness()
+    store.push(10, new Map([[3, { ...tank(1, { hp: 0 }), flags: { flags: FLAG_WRECKED, stance: 0, held: 0 } }]]))
+    draw(10)
+    draw(10.5)
+    expect(log.filter((line) => line === 'turret thrown')).toHaveLength(1)
+    expect((vehicles.model(3) as TankModel).turretOn).toBe(false)
+    store.push(12, new Map([[3, tank(1)]]))
+    draw(12)
+    expect((vehicles.model(3) as TankModel).turretOn).toBe(true)
+  })
+
+  it('blow every piece still on a plane clear as it goes up, but not a wing already shot off', () => {
+    const { log, store, draw, vehicles } = harness()
+    // Its left wing (slot 2) is gone already, and was thrown when it went.
+    store.push(10, new Map([[3, plane(1, { parts: 2 << 4 })]]))
+    draw(10)
+    expect(log.filter((line) => line === 'turret thrown')).toHaveLength(1)
+    store.push(12, new Map([[3, plane(1, { wrecked: true, parts: 2 << 4 })]]))
+    draw(12)
+    draw(12.5)
+    const root = vehicles.model(3)!.root
+    // The right wing, the propeller and the rear gun's ring.
+    expect(log.filter((line) => line === 'turret thrown')).toHaveLength(4)
+    for (const name of ['wing_L', 'wing_R', 'prop', 'turret']) expect(root.getObjectByName(name)!.visible, name).toBe(false)
+    store.push(14, new Map([[3, plane(1)]]))
+    draw(14)
+    for (const name of ['wing_L', 'wing_R', 'prop', 'turret']) expect(root.getObjectByName(name)!.visible, name).toBe(true)
   })
 
   it('let go of a vehicle and all it carried when it goes', () => {

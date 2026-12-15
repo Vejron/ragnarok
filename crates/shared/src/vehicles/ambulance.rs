@@ -104,6 +104,5 @@ pub(super) const AMBULANCE: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: None,
-    fittings: &[],
     doors: &[AMBULANCE_DOOR, AMBULANCE_DOOR.mirrored()],
 };

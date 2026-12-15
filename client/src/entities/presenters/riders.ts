@@ -23,7 +23,7 @@ const SERVICES_TEAM = 254
  * does not show, who are not drawn.
  */
 export function seatFrame(model: VehicleModel, kind: number, index: number, head: Vector3, rotation: Quaternion, gunYaw = 0): boolean {
-  // A gun's crew are on its turning mount: a mortar's, a Pak's or a ship's gun's.
+  // A gun's crew are on its turning mount: a mortar's or a Pak's.
   if (model instanceof TowedGun) {
     if (index !== 0) return false
     model.seatFrame(head, rotation)

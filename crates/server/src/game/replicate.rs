@@ -279,8 +279,7 @@ impl Game {
                 let swing = |n: usize| shared::vehicles::vehicle_def(vehicle.kind).doors.get(n).map_or(0, |door| vehicle.doors.share(n, door.swing));
                 wire::Doors { left: swing(0), right: swing(1), gone: vehicle.doors.gone }
             }),
-            // A gun fixed to a ship goes where the ship takes it: its gunner has nothing to predict.
-            drive: driver.filter(|&driver| entities.has::<Player>(driver) && self.world.physics.mounted_on(id).is_none()).and_then(|_| self.drive(id)),
+            drive: driver.filter(|&driver| entities.has::<Player>(driver)).and_then(|_| self.drive(id)),
             ..Default::default()
         })
     }

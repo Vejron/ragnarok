@@ -1,6 +1,6 @@
 """
-Builds the guns on carriages of their own: the field mortar (`mortar.glb`), the Pak 38 anti-tank gun
-(`pak.glb`) and a pirate ship's long gun (`ship_gun.glb`).
+Builds the guns on carriages of their own: the field mortar (`mortar.glb`) and the Pak 38 anti-tank gun
+(`pak.glb`).
 
     /Applications/Blender.app/Contents/MacOS/Blender -b -P tools/vehicles/build_guns.py
 
@@ -8,9 +8,8 @@ Shapes are given in the game's frame (`gameframe.py`), the origin at the middle 
 each gun as it stands set up to fire, laid straight ahead and level. Nodes the game looks up by name:
   `turret`   what turns with the gun's traverse, its origin on the pivot (`*_GUN_PIVOT`)
   `gun`      what lifts with its elevation, under `turret`, its origin on the trunnions
-  `recoil`   what runs back along the barrel's line when it fires: the barrel (under `gun`), or the
-             ship's gun's whole carriage with the gun in it (under `turret`, `gun` under it)
-  `wheel_*`  the carriages' wheels, and the ship's gun's trucks `truck_*`, which the browser rolls
+  `recoil`   what runs back along the barrel's line when it fires: the barrel (under `gun`)
+  `wheel_*`  the carriages' wheels, which the browser rolls
   `trail_L`, `trail_R`  the split trails' hinges, which swing them in and out; under each `pitch_*`,
              which raises and lowers it, `tip_*` at its end and `spade_*` on that, which folds
   `pad`      the mortar's firing pad, which the browser lifts as it folds
@@ -179,41 +178,3 @@ for back in (0.05, 0.17):
     barrel.cylinder(0.07, 0.07, 0.08, 10, STEEL, at=(0, 0, -BARREL + back), shape=rot("X", -PI / 2))
 barrel.box((0.2, 0.2, 0.32), STEEL, at=(0, 0, 0.4))
 export([pak], os.path.join(MODELS, "pak.glb"))
-
-# --------------------------------------------------------------------------------------------------
-# A ship's long gun on its truck carriage: two oak cheeks on four small wheels, an iron barrel resting in
-# them on its trunnions. The whole carriage traverses on the deck, and runs back on its trucks when fired
-# --------------------------------------------------------------------------------------------------
-fresh()
-MATERIALS[:] = [colour("paint", 0x6B4A2B), colour("steel", 0x26282A), colour("rope", 0xB89D6C)]
-OAK, IRON, ROPE = range(3)
-PIVOT = C["SHIP_GUN_PIVOT"]
-BARREL = C["SHIP_GUN_BARREL_LENGTH"]
-FLOOR = -PIVOT[1] - C["SHIP_GUN_HALF_EXTENTS"][1]  # the carriage's floor, from the trunnions
-TRUCK = 0.15  # the trucks' radius
-CHEEK = 0.95  # the cheeks' length
-
-ship_gun = Node("ship_gun")
-turret = Node("turret", ship_gun, at=PIVOT)
-# Everything runs back together: the carriage under the gun and the gun in it.
-carriage = Node("recoil", turret)
-z = 0.18
-for side in (-1, 1):
-    carriage.box((0.08, 0.4, CHEEK), OAK, at=(side * 0.19, FLOOR + TRUCK + 0.2, z))
-    for end, label in ((-0.33, "F"), (0.33, "R")):
-        Node(f"truck_{label}{'L' if side < 0 else 'R'}", carriage, at=(side * 0.25, FLOOR + TRUCK, z + end)).cylinder(TRUCK, TRUCK, 0.08, 12, OAK, shape=rot("Z", PI / 2))
-carriage.box((0.34, 0.08, CHEEK), OAK, at=(0, FLOOR + TRUCK + 0.04, z))
-for end in (-0.33, 0.33):
-    carriage.box((0.56, 0.1, 0.12), OAK, at=(0, FLOOR + TRUCK, z + end))
-# The quoin under the breech, and the breeching rope across behind it.
-carriage.box((0.18, 0.08, 0.3), OAK, at=(0, -0.14, 0.4))
-carriage.cylinder(0.02, 0.02, 1.0, 6, ROPE, at=(0, -0.05, 0.38), shape=rot("Z", PI / 2))
-gun = Node("gun", carriage)
-# A long gun: thick at the breech, tapering to the muzzle, with a swell at the mouth and a knob behind.
-gun.cylinder(0.08, 0.13, BARREL, 14, IRON, shape=rot("X", -PI / 2, (0, 0, -BARREL / 2 + 0.25)))
-gun.cylinder(0.11, 0.11, 0.1, 14, IRON, at=(0, 0, -BARREL + 0.3), shape=rot("X", -PI / 2))
-for at in (0.15, -0.25):
-    gun.cylinder(0.14, 0.14, 0.08, 14, IRON, at=(0, 0, at), shape=rot("X", -PI / 2))
-gun.sphere(0.07, 10, 8, IRON, at=(0, 0, 0.3))
-gun.cylinder(0.05, 0.05, 0.36, 8, IRON, shape=rot("Z", PI / 2))
-export([ship_gun], os.path.join(MODELS, "ship_gun.glb"))

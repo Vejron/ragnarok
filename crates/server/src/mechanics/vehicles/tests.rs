@@ -1022,7 +1022,6 @@ fn a_hen_driver_leaps_on_jump_and_the_snapshot_carries_its_stamina() {
 }
 
 mod doors;
-mod ship;
 
 #[test]
 fn troops_in_a_strf_leave_by_the_rear_ramp() {

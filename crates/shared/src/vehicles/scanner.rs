@@ -127,6 +127,5 @@ pub(super) const SCANNER: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: None,
-    fittings: &[],
     doors: &[SCANNER_DOOR, SCANNER_DOOR.mirrored()],
 };

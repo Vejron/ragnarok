@@ -54,8 +54,6 @@ const KINDS: &[(u8, &str, &str, Option<&str>)] = &[
     (KIND_ANVIL, "anvil", "Aircraft", Some("anvil")),
     (KIND_CB90, "cb90", "Boats", Some("cb90")),
     (KIND_RAFT, "raft", "Boats", None),
-    (KIND_SHIP, "ship", "Boats", None),
-    (KIND_SHIP_GUN, "ship_gun", "Boats", None),
     (KIND_SUBMARINE, "submarine", "Boats", None),
     (KIND_WALKER, "walker", "Walkers", Some("walker")),
     (KIND_HEN, "hen", "Walkers", Some("hen")),
@@ -88,7 +86,6 @@ fn projectile_name(kind: u8) -> &'static str {
         PROJECTILE_MORTAR => "Mortar bomb",
         PROJECTILE_AMV_BOMB => "120 mm mortar bomb",
         PROJECTILE_EGG => "Egg",
-        PROJECTILE_BALL => "Round shot",
         PROJECTILE_ROTARY => "Rotary cannon round",
         PROJECTILE_SMOKE => "Smoke canister",
         PROJECTILE_TORPEDO => "Torpedo",
@@ -127,7 +124,7 @@ fn round(kind: u8) -> Value {
 fn fire(fire: Fire) -> Value {
     match fire {
         Fire::Shell { kind, alt, speed, ttl, .. } => json!({
-            "type": "shell", "name": if kind == PROJECTILE_MORTAR || kind == PROJECTILE_AMV_BOMB { "Mortar" } else if kind == PROJECTILE_CANNON || kind == PROJECTILE_CANNON_AP { "Autocannon" } else if kind == PROJECTILE_ROTARY { "Rotary cannon" } else if kind == PROJECTILE_BALL { "Cannon" } else { "Main gun" },
+            "type": "shell", "name": if kind == PROJECTILE_MORTAR || kind == PROJECTILE_AMV_BOMB { "Mortar" } else if kind == PROJECTILE_CANNON || kind == PROJECTILE_CANNON_AP { "Autocannon" } else if kind == PROJECTILE_ROTARY { "Rotary cannon" } else { "Main gun" },
             "speed": speed, "rangeS": seconds(ttl),
             "rounds": if alt == kind { vec![round(kind)] } else { vec![round(kind), round(alt)] },
         }),
@@ -247,12 +244,10 @@ fn lift(def: &VehicleDef) -> &'static str {
         Lift::Walker => "Legs",
         Lift::Drone => "Quadcopter",
         Lift::Loiter => "Delta wing",
-        Lift::Sail => "Sail",
         Lift::Dive => "Submarine",
         Lift::Boat(_) => "Hull (boat)",
         Lift::Missile => "Missile",
         Lift::Fighter(_) => "Ion engines",
-        Lift::Mounted => "Fixed to a ship",
     }
 }
 
@@ -329,7 +324,6 @@ fn vehicle(def: &VehicleDef, slug: &str, archetype: &str, model: Option<&str>) -
         },
         "mounts": def.mounts.iter().map(mount).collect::<Vec<_>>(),
         "drone": def.drone.map(|d| json!({ "flightS": seconds(d.energy_ticks), "range": d.range, "blastRadius": d.blast_radius, "damage": d.damage })),
-        "fittings": def.fittings.iter().map(|f| vehicle_def(f.kind).name).collect::<Vec<_>>(),
     })
 }
 

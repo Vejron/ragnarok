@@ -143,6 +143,23 @@ describe('CarWear', () => {
     expect(debris.count).toBe(0)
   })
 
+  it('blows off every wheel still on as it goes up, once, and has them back when renewed', () => {
+    const { car, wear } = model()
+    const debris = new Debris()
+    // One wheel shot off before, then the car goes up.
+    wear.update(damage([0, 0, 0, 0], [0, 0, 0, 255]), false, debris, still, 0)
+    expect(debris.count).toBe(1)
+    wear.update(damage([0, 0, 0, 0], [0, 0, 0, 255]), true, debris, still, 0)
+    wear.update(damage([0, 0, 0, 0], [0, 0, 0, 255]), true, debris, still, 100)
+    expect(debris.count).toBe(4)
+    expect(wear.state.wheelsGone).toEqual([true, true, true, true])
+    for (const name of ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']) expect(car.getObjectByName(name)!.visible).toBe(false)
+    // Renewed after it burnt out.
+    wear.update(damage([0, 0, 0, 0]), false, debris, still, 9000)
+    expect(wear.state.wheelsGone).toEqual([false, false, false, false])
+    for (const name of ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']) expect(car.getObjectByName(name)!.visible).toBe(true)
+  })
+
   it('leans a bent wheel out and dulls the paint', () => {
     const { car, paint, wear } = model()
     const fresh = paint.color.clone()

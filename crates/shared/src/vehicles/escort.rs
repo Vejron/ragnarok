@@ -100,6 +100,5 @@ pub(super) const ESCORT: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: None,
-    fittings: &[],
     doors: &[ESCORT_DOOR, ESCORT_DOOR.mirrored()],
 };

@@ -15,7 +15,7 @@ client also predicts it with the same physics. Its definition is `const` data in
 | `crates/shared/src/vehicles.rs`, `vehicles/<kind>.rs`, `vehicles/spec.rs` | `VehicleDef` per kind, with its `Body`, `Spec`, `Armor`, doors and mounts; `Spec`, `Lift`, `Boost`, `Drive`, `Rotorcraft` |
 | `crates/shared/src/mounts.rs`, `armor.rs`, `cockpit.rs`, `station.rs` | Weapon mounts, plates and parts, the cockpit layout, the fuel station |
 | `crates/sim/src/vehicle.rs` | Wheels, tracks, the slip, `CarCondition`, rams, armour strikes, springs as drawn |
-| `crates/sim/src/vehicle/flight.rs` | The rotor, wings, drones, the Ion, legs, the boost. Water is `boat.rs`, `sail.rs`, `dive.rs`, `floats.rs`, `water.rs` |
+| `crates/sim/src/vehicle/flight.rs` | The rotor, wings, drones, the Ion, legs, the boost. Water is `boat.rs`, `dive.rs`, `floats.rs`, `water.rs` |
 | `crates/server/src/mechanics/vehicles.rs`, `vehicles/doors.rs` | Placing, boarding, leaving, controls, riders, knockback, crashes, rams, wrecks; doors |
 | `crates/server/src/mechanics/gunnery.rs`, `armor.rs`, `combat.rs`, `projectiles.rs` | Guns on vehicles, armour, damage, shells in flight |
 | `crates/server/src/mechanics/drones.rs`, `fuel.rs`, `carwash.rs` | Drones, fuel, the car wash |
@@ -38,7 +38,7 @@ skill is the checklist for a new kind.
   handling (`slide`, `roll`), and the table for any other way of moving (`airframe`, `rotor`, `runners`,
   `gait`, `arms`, `skim`, `swim`).
 - **`Lift`** is how it moves: `Wheels` (tracks too), `Rotor`, `Wing`, `Walker`, `Drone`, `Loiter`,
-  `Missile`, `Fighter`, `Boat`, `Sail`, `Dive`, or `Mounted` on another vehicle.
+  `Missile`, `Fighter`, `Boat` or `Dive`.
 - **`Body`** is how it meets the world: `ram` (how hard it rams a building, a car's being 1), `crash` (its
   share of crash damage), `belly` (a blow from below it shrugs off, m/s), `heavy` (goes through trunks),
   `tough` (its share of all harm), `fall` (how its [wreck](#wrecks) goes), `drop_y`, `legs`, `flies`, `towed`.
@@ -499,7 +499,7 @@ levers at `Steer.throttle`, the notch or the predicted collective, and turns the
 A car's driver has the `steering` wheel and `needle_speed` of [the kit](#inside-a-car). On the Quest
 (`crates/quest/src/wheel.rs`):
 
-- A grip within `WHEEL_REACH` (8 cm) of the rim takes it, with either hand or both (`models::steering_of`
+- A grip within `WHEEL_REACH` (12 cm) of the rim takes it, with either hand or both (`models::steering_of`
   measures the rim). It turns as far round its column as the hands go, at most `STEERING_RATIO` times the
   front wheels' lock, and that is the steer axis, so the drawn wheel is where the hands are. Let go, it
   springs back and the thumbstick steers.
@@ -540,7 +540,7 @@ presenter (`entities/presenters/headlights.ts`) and `crates/quest/src/lamps.rs` 
 dark (`nightAt`), 15 % by day, out while a car's front lamps are smashed (`LIGHTS_BREAK`). A car shines from its
 `lamp` meshes (40 m), the gunship from the searchlight under its gun (80 m), the air ambulance from one under
 its nose, a Titan from its visor ([TITAN.md](TITAN.md)), anything else from its hull's front
-(`Headlights.hullLamp`). Towed and ship's guns, missiles and the hen have none.
+(`Headlights.hullLamp`). Towed guns, missiles and the hen have none.
 
 ## Damage
 
@@ -689,8 +689,9 @@ the hull (`armor::struck_outside`), and a turret strike goes to `damage_turret` 
 (`combat::part_struck`) for the hit marker. A shell's direct hit says what it struck (`combat::Struck`); the
 part takes the direct share and the hull only the splash. `Armor::sheds` names the role whose solids go
 (`Role::Wings`, a walker's `Role::Part`), switched by `Physics::set_car_condition`; a `Role::Hit` shape inside a
-gone part's box is no longer met (`HitSolid::side`). The client's `Wear` hides the node (`wing_L`/`wing_R`,
-`prop`, `hip_L`/`hip_R`, `tail_rotor`) and throws a copy.
+gone part's box is no longer met (`HitSolid::side`). The browser's `Wear` hides the node (`wing_L`/`wing_R`,
+`prop`, `hip_L`/`hip_R`, `tail_rotor`) and throws a copy; the Quest draws those nodes apart from the body
+(`models::Loose`, the spinners) and `quest/src/shed.rs` hides and throws them the same way.
 
 **Gaps:** a neighbour in the prediction keeps its wings and legs; a seaplane's strut outlives its wing; a lost
 Ion wing's blasters still fire.
@@ -722,14 +723,21 @@ A vehicle whose health is gone burns for `DOOM_TICKS` (3 s) before it goes up. `
 `doom`, which adds `Doomed`, and `Vehicles` counts it down (`doomed`). Its health is 0, so it is already a
 wreck: controls cut, nobody boards, no more harm, but anyone can get out (by a door in about 1 s, leaving 2 s
 to clear the 8 m blast). Bots get out too. A seated player sees GET OUT with a countdown (`doomedIn` in
-`client/src/game.ts`). Then `WEAPON_WRECK` goes off and whoever is aboard dies. Ammunition cooking off, a
-drone, and a ship's guns going with their ship skip the grace.
+`client/src/game.ts`). Then `WEAPON_WRECK` goes off and whoever is aboard dies. Ammunition cooking off and a
+drone skip the grace.
 
 | `Body::fall` | Kinds | Health gone | Goes up |
 |---|---|---|---|
 | `Fall::Thrown` | cars, helicopters, planes, guns | burns | kicked up 9 m/s, tumbling (`WRECK_SPIN`), thrown by its own blast |
 | `Fall::Settles` | tanks and other heavy kinds, the bus | burns | jolted `WRECK_JOLT`, stays, spared its own blast |
 | `Fall::Topples` | Titan, walker, hen, tupp | legs let go, pushed over along the blow (`WRECK_TOPPLE_SPIN`) | where it lies (`WRECK_LIES_UP`, or `WRECK_TOPPLE_TICKS` at the latest) |
+
+When it goes up every piece still on it is blown clear, once: a turret with its gun, the wings (an Anvil's
+halves of its crossbar with their nacelles), a propeller, the rotors, a walker's or a hen's legs, a car's doors
+and wheels (`looks::wear::WRECK_PIECES`), out from its middle and up (`WRECK_OUT`, `WRECK_UP`) on top of its own
+velocity. They are drawn and thrown by each client alone (the browser's `Wear` and `CarWear`, the Quest's
+`shed.rs` and `wear.rs`), with nothing on the wire but `FLAG_WRECKED`; a wreck first seen already gone up has
+them off and throws nothing. They come back with it when it is renewed.
 
 Floating kinds fill and sink after the same grace. A toppling kind falls on its back struck from the front, on
 its face from behind. `Physics::blast_cars` takes a vehicle to spare, which a heavy wreck's blast and a Titan's
@@ -742,7 +750,7 @@ the engine's power. A wreck comes back as new at home once burnt out.
 
 `Spec::fuel` is the seconds a full tank lasts flat out, or `Spec::NO_FUEL`: 600 s for an ordinary car
 (`Spec::FUEL`), 480–540 s for quicker and heavier kinds, 720 s for the submarine, 840 s for the bus. The
-pirate ship, snow racer, towed and ship's guns, hen, tupp, drones and missile burn none. The server keeps
+snow racer, towed guns, hen, tupp, drones and missile burn none. The server keeps
 `Vehicle::fuel` as a share of full and steps it in `fuel::step` (`crates/server/src/mechanics/fuel.rs`):
 
 - **Burn**, only with a player driving: the throttle or collective, at least `FUEL_IDLE_BURN` (0.05), times
@@ -849,8 +857,8 @@ node tools/vehicles/build_overview.mjs                                    # clie
   to 255 heat from cold, a shell's range its speed times its life. Plates are listed in the order matched.
 - **Pictures** (`tools/vehicles/render_overview.py`) render each model from ahead, right and above in
   Workbench at 720×405, transparent, in the paint the clients give it (`crates/looks` through
-  `client/src/render/looks.generated.json`). Kinds drawn in code (drones, missile, mortar, Pak, raft, ship,
-  its guns, submarine) get their side outline to scale.
+  `client/src/render/looks.generated.json`). Kinds drawn in code (drones, missile, mortar, Pak, raft,
+  submarine) get their side outline to scale.
 
 ## Not done
 

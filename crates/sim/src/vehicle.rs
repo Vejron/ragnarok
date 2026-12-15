@@ -12,8 +12,6 @@
 //! nose, and its wings hold it up once it is fast enough (see [`wing`]).
 //! A walker stands on two spring legs and is kept upright by a torque (see [`walk`]); a hen is a walker
 //! with wings, which leap, flap and glide (see [`flap`]).
-//! A ship floats on open water and sails by the wind, steered by its rudder (see [`sail`]); its guns
-//! are vehicles of their own, fixed to its deck and carried there each step (see [`Physics::mount_car`]).
 //! "Car" in the names below means any of these vehicles; [`Spec`] says which one.
 
 use shared::vec3;
@@ -30,7 +28,6 @@ mod dive;
 mod flight;
 mod floats;
 mod limbs;
-mod sail;
 mod spec;
 mod water;
 
@@ -38,7 +35,6 @@ use flight::{LOITER_GLIDE, MISSILE_GLIDE, assist, boost, flap, fly, fly_drone, f
 use boat::boat;
 use dive::dive;
 use floats::float;
-use sail::sail;
 use water::{wade, water_under};
 pub use spec::half_extents;
 pub use limbs::{Contact, Hand, LIMB_GROUP, LimbsPose};
@@ -439,8 +435,6 @@ pub(super) struct Car {
     blocked: f32,
     /// Its speed along its nose when it was last driven, m/s: how fast it gathers pace.
     last_speed: f32,
-    /// Where a ship's gun is fixed (`mount_car`): it is carried there after every step.
-    mounted: Option<Mounted>,
     /// On rails (`set_car_rails`): put where it is told every step, with no wheels or engine of its own.
     rails: bool,
     /// A giant's fists and feet: kinematic bodies of their own (`limbs`).
@@ -497,13 +491,6 @@ fn rocking(body: &RigidBody, half: Vector, planted: bool, point: [f32; 3], impul
     }
     let up = *body.rotation() * Vector::Y;
     turn - up * turn.dot(up)
-}
-
-/// A vehicle fixed to another one, `on`, at `at` (its own frame), turned `yaw` there.
-#[derive(Clone, Copy, Debug)]
-struct Mounted {
-    on: u32,
-    at: Pose,
 }
 
 impl Car {
@@ -909,7 +896,7 @@ impl Physics {
                 }
             }
         }
-        self.cars.insert(id, Car { spec, body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, hold: None, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, mounted: None, rails: false, limbs: None, hits, shots });
+        self.cars.insert(id, Car { spec, body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, hold: None, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, rails: false, limbs: None, hits, shots });
         self.add_limbs(id);
     }
 
@@ -1195,7 +1182,7 @@ impl Physics {
         if car.rails {
             return;
         }
-        if matches!(car.spec.lift, Lift::Rotor | Lift::Walker | Lift::Drone | Lift::Loiter | Lift::Missile | Lift::Fighter(_) | Lift::Sail | Lift::Dive | Lift::Boat(_) | Lift::Mounted) {
+        if matches!(car.spec.lift, Lift::Rotor | Lift::Walker | Lift::Drone | Lift::Loiter | Lift::Missile | Lift::Fighter(_) | Lift::Dive | Lift::Boat(_)) {
             car.flight = controls;
             return;
         }
@@ -1496,12 +1483,6 @@ impl Physics {
                 };
             }
         }
-        // A ship floats on whatever water it is on, and sails if there is enough of it under her keel.
-        for car in self.cars.values().filter(|car| car.spec.lift == Lift::Sail) {
-            let Some(body) = self.bodies.get_mut(car.body) else { continue };
-            let water = water_under(&self.waters, waves, body, car.spec);
-            sail(body, car.spec, car.flight, car.condition, water.as_ref(), wind, dt);
-        }
         // A submarine floats on the surface or holds whatever depth its captain takes it to.
         for car in self.cars.values().filter(|car| car.spec.lift == Lift::Dive) {
             let Some(body) = self.bodies.get_mut(car.body) else { continue };
@@ -1594,53 +1575,6 @@ impl Physics {
         }
         self.step_limbs(dt);
         self.step_pipeline();
-        self.carry_mounted();
-    }
-
-    /// Fixes vehicle `id` (a ship's gun) to vehicle `on` (its ship) at `at` in `on`'s frame, turned
-    /// `yaw` there, and puts it there. From now on it goes wherever that spot goes, after every step,
-    /// and nothing else moves it; it touches nothing, but what moves is still stopped by it, and shots
-    /// still meet it. Whatever kicks it kicks what it is fixed to.
-    pub fn mount_car(&mut self, id: u32, on: u32, at: [f32; 3], yaw: f32) {
-        let Some(car) = self.cars.get_mut(&id) else { return };
-        car.mounted = Some(Mounted { on, at: pose_of(at, yaw) });
-        if let Some(body) = self.bodies.get_mut(car.body) {
-            body.set_body_type(RigidBodyType::KinematicPositionBased, true);
-        }
-        for &handle in std::iter::once(&car.collider).chain(&car.extra) {
-            if let Some(collider) = self.colliders.get_mut(handle) {
-                collider.set_collision_groups(InteractionGroups::none());
-            }
-        }
-        self.carry_mounted();
-    }
-
-    /// The vehicle `id` is fixed to, if it is.
-    pub fn mounted_on(&self, id: u32) -> Option<u32> {
-        self.cars.get(&id)?.mounted.map(|mounted| mounted.on)
-    }
-
-    /// The vehicles fixed to vehicle `id`, in id order.
-    pub fn fittings_of(&self, id: u32) -> Vec<u32> {
-        self.cars.iter().filter(|(_, car)| car.mounted.is_some_and(|mounted| mounted.on == id)).map(|(&fitting, _)| fitting).collect()
-    }
-
-    /// Puts every fixed vehicle where it is fixed, on what it is fixed to as that is now.
-    fn carry_mounted(&mut self) {
-        let placed: Vec<(RigidBodyHandle, Pose)> = self
-            .cars
-            .values()
-            .filter_map(|car| {
-                let mounted = car.mounted?;
-                let on = self.bodies.get(self.cars.get(&mounted.on)?.body)?;
-                Some((car.body, *on.position() * mounted.at))
-            })
-            .collect();
-        for (handle, pose) in placed {
-            if let Some(body) = self.bodies.get_mut(handle) {
-                body.set_position(pose, true);
-            }
-        }
     }
 
     /// Every `(car, tree)` and `(car, piece of wall)` pair in contact after the last step: what a car
@@ -1770,8 +1704,6 @@ impl Physics {
     /// drawn, and not at its hull or its other solids.
     pub fn cast_ray_hit(&self, origin: [f32; 3], dir: [f32; 3], max: f32, ignore: u32) -> Option<(f32, Option<u32>)> {
         let mut filter = QueryFilter::default().groups(super::past_fences());
-        // A ship's gun fires over its own ship's side, and its shot never hits it.
-        let host = self.cars.get(&ignore).and_then(|car| car.mounted).and_then(|mounted| self.cars.get(&mounted.on)).map(|on| on.body);
         // The hulls whose own colliders rays pass through, for their hit shapes to be met instead.
         let shot_at_hits: Vec<RigidBodyHandle> = self.cars.values().filter(|car| car.shot_at_hits()).map(|car| car.body).collect();
         // A vehicle's own fists and feet are bodies of their own: a round from the gun in its fist leaves
@@ -1779,14 +1711,14 @@ impl Physics {
         let limbs = self.cars.get(&ignore).and_then(|car| car.limbs.as_ref());
         let passable = |handle: ColliderHandle, collider: &Collider| {
             let parent = collider.parent();
-            (host.is_none() || parent.is_none() || parent != host) && parent.is_none_or(|parent| !shot_at_hits.contains(&parent)) && limbs.is_none_or(|limbs| !limbs.owns(handle))
+            parent.is_none_or(|parent| !shot_at_hits.contains(&parent)) && limbs.is_none_or(|limbs| !limbs.owns(handle))
         };
         // The vehicle left out is the one simulated here, or one this client only holds where the
         // server has it, as an obstacle: the one its player rides and does not drive.
         if let Some(body) = self.cars.get(&ignore).map(|car| car.body).or_else(|| self.obstacles.get(&ignore).map(|obstacle| obstacle.body)) {
             filter = filter.exclude_rigid_body(body);
         }
-        if host.is_some() || !shot_at_hits.is_empty() || limbs.is_some() {
+        if !shot_at_hits.is_empty() || limbs.is_some() {
             filter = filter.predicate(&passable);
         }
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
@@ -1937,16 +1869,6 @@ impl Physics {
     /// Changes vehicle `id`'s velocity by `delta` m/s at once, as a gun's recoil does.
     pub fn kick_car(&mut self, id: u32, delta: [f32; 3]) {
         let Some(car) = self.cars.get(&id) else { return };
-        // A fixed gun cannot move: what it is fixed to takes the kick, where the gun stands.
-        if let Some(mounted) = car.mounted {
-            let [hx, hy, hz] = car.spec.half_extents;
-            let mass = car.spec.density * 8.0 * hx * hy * hz;
-            let at = self.bodies.get(car.body).map(|body| body.translation());
-            if let (Some(at), Some(on)) = (at, self.cars.get(&mounted.on)) && let Some(body) = self.bodies.get_mut(on.body) {
-                body.apply_impulse_at_point(Vector::from(delta) * mass, at, true);
-            }
-            return;
-        }
         if let Some(body) = self.bodies.get_mut(car.body) {
             body.apply_impulse(Vector::from(delta) * body.mass(), true);
         }
@@ -2105,11 +2027,7 @@ impl Physics {
         let body = self.bodies.get(car.body)?;
         let rotation = *body.rotation();
         let forward = rotation * Vector::new(0.0, 0.0, -1.0);
-        // A fixed gun goes as fast as the spot it is fixed to.
-        let velocity = match car.mounted.and_then(|mounted| self.cars.get(&mounted.on)).and_then(|on| self.bodies.get(on.body)) {
-            Some(on) => on.velocity_at_point(body.translation()),
-            None => body.linvel(),
-        };
+        let velocity = body.linvel();
         Some(CarPose {
             position: body.translation().into(),
             rotation: [rotation.x, rotation.y, rotation.z, rotation.w],

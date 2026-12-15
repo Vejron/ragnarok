@@ -61,7 +61,7 @@ export interface SeatView {
    */
   lever?: true
   /** The gauges the HUD shows from it. */
-  gauges?: readonly ('air' | 'boost' | 'eggs' | 'cockpit' | 'range' | 'ammo' | 'pintle' | 'heat' | 'wind' | 'tubes' | 'rotor')[]
+  gauges?: readonly ('air' | 'boost' | 'eggs' | 'cockpit' | 'range' | 'ammo' | 'pintle' | 'heat' | 'tubes' | 'rotor')[]
   /**
    * With this seat empty, its occupant works that seat's gun: a driver alone in a turreted hull aims and
    * fires the turret, and sees and is told what its gunner would be (`MountDef::stand_in`).

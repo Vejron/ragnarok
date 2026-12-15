@@ -184,7 +184,6 @@ pub(super) const POLICE_HELI: VehicleDef = VehicleDef {
     mount_seat: Some(MountSeat { seat: POLICE_HELI_GUN_SEAT, pivot: POLICE_HELI_GUN_PIVOT, head: POLICE_HELI_GUN_HEAD }),
     board: None,
     exit: None,
-    fittings: &[],
     doors: NO_DOORS,
 };
 

@@ -16,7 +16,7 @@ use vkengine::engine::{Body, Engine, Finish, MeshData, ShapeId};
 use vkengine::models::{GLASS, Model};
 
 pub use looks::wear::LIGHTS_BREAK;
-use looks::wear::{BUMPER_FALLS, DENT_REACH, DOOR_FALLS, DOOR_FOLLOW, FLING, FLUNG_KEEPS, GLASS_CRACKS, MAX_CAMBER, MAX_DENT, TORN_KEEPS};
+use looks::wear::{BUMPER_FALLS, DENT_REACH, DOOR_FALLS, DOOR_FOLLOW, FLING, FLUNG_KEEPS, GLASS_CRACKS, MAX_CAMBER, MAX_DENT, TORN_KEEPS, WRECK_OUT, WRECK_UP};
 /// The materials of the lamps at the front and the back.
 pub const LAMP: &str = "lamp";
 const RED: &str = "red";
@@ -281,6 +281,8 @@ pub struct Car<'a> {
     pub lit: f32,
     /// How much is seen through its panes (`models::seen_through`).
     pub clear: f32,
+    /// Whether it has gone up (`FLAG_WRECKED`): its doors are blown off.
+    pub wrecked: bool,
 }
 
 /// A dent to press into a car: where on its model and which way in, its reach and its depth, metres.
@@ -323,7 +325,7 @@ impl Wears {
         let damage = car.damage.unwrap_or(&[]);
         let at = |slot: usize| damage.get(slot).copied().unwrap_or(0);
         let total: u32 = (0..4).chain(DAMAGE_WHEELS..DAMAGE_WHEELS + 4).map(|slot| u32::from(at(slot))).sum();
-        if total == 0 && car.doors.2 == 0 {
+        if total == 0 && car.doors.2 == 0 && !car.wrecked {
             // Put back as new, or never hurt.
             worn = Worn { door_angle: worn.door_angle, fresh: worn.fresh, seen: true, ..Worn::default() };
         }
@@ -335,6 +337,11 @@ impl Wears {
             let way = rotate(car.orientation, away);
             let speed = wears.roll(FLING[0], FLING[1]);
             std::array::from_fn(|k| car.velocity[k] * keeps + way[k] * speed)
+        };
+        let blown = |wears: &mut Self, away: [f32; 3]| -> [f32; 3] {
+            let way = rotate(car.orientation, away);
+            let (speed, up) = (wears.roll(WRECK_OUT[0], WRECK_OUT[1]), wears.roll(WRECK_UP[0], WRECK_UP[1]));
+            std::array::from_fn(|k| car.velocity[k] + way[k] * speed + if k == 1 { up } else { 0.0 })
         };
         // Dents where a side's damage grew, about the middle of that side, scattered along it.
         let [hx, hy, hz] = vehicle_def(car.kind).half_extents();
@@ -373,15 +380,16 @@ impl Wears {
         for (n, door) in kit.doors.iter().enumerate() {
             let Some(door) = door else { continue };
             let bit = 1 << n;
-            if car.doors.2 & bit == 0 {
+            if car.doors.2 & bit == 0 && !car.wrecked {
                 worn.doors &= !bit;
             } else if worn.doors & bit == 0 {
                 worn.doors |= bit;
                 if known {
                     // One that was standing open was torn off by what it snagged on, and stays there;
-                    // a shut one is thrown off with the car.
+                    // a shut one is thrown off with the car; a wreck's are blown off, out and up.
                     let torn = worn.door_angle[n] > 0.2 * door.swing;
-                    let velocity = flung(self, [if n == 0 { -1.0 } else { 1.0 }, 0.4, 0.0], if torn { TORN_KEEPS } else { FLUNG_KEEPS });
+                    let away = [if n == 0 { -1.0 } else { 1.0 }, 0.4, 0.0];
+                    let velocity = if car.wrecked { blown(self, away) } else { flung(self, away, if torn { TORN_KEEPS } else { FLUNG_KEEPS }) };
                     let (position, turn) = swung(door, n, worn.door_angle[n]).on(car.position, car.orientation);
                     debris.toss(door.piece.shape, door.piece.reach.clone(), position, turn, velocity, car.ground, clean);
                 }
@@ -525,7 +533,7 @@ mod tests {
         let mut damage = [0u8; 11];
         damage[DAMAGE_FRONT] = 170;
         let frame = |wears: &mut Wears, debris: &mut Debris, damage: &[u8], doors: (f32, f32, u8)| {
-            let car = Car { id: 5, kind: KIND_VOLVO_240, position: [0.0; 3], orientation: NO_TURN, velocity: [10.0, 0.0, 0.0], ground: 0.0, damage: Some(damage), doors, ridden: false, lit: 0.0, clear: 0.0 };
+            let car = Car { id: 5, kind: KIND_VOLVO_240, position: [0.0; 3], orientation: NO_TURN, velocity: [10.0, 0.0, 0.0], ground: 0.0, damage: Some(damage), doors, ridden: false, lit: 0.0, clear: 0.0, wrecked: false };
             let mut bodies = Vec::new();
             let dents = wears.car(&car, &kit, 0.0, (Finish::PLAIN, [Finish::PLAIN; 2]), None, 0.1, debris, &mut bodies);
             (dents, bodies.len())
@@ -565,11 +573,29 @@ mod tests {
         assert!(camber(Some(&damage), 0) > 0.15 && camber(Some(&damage), 1) == 0.0);
         assert!((camber(Some(&damage), 3) + MAX_CAMBER).abs() < 1e-6, "the right rear leans the other way, fully");
         let (kit, mut wears, mut debris) = (kit(), Wears::default(), Debris::default());
-        let car = Car { id: 9, kind: KIND_VOLVO_240, position: [0.0; 3], orientation: NO_TURN, velocity: [0.0; 3], ground: 0.0, damage: Some(&damage), doors: (0.0, 0.0, 0), ridden: false, lit: 0.0, clear: 0.0 };
+        let car = Car { id: 9, kind: KIND_VOLVO_240, position: [0.0; 3], orientation: NO_TURN, velocity: [0.0; 3], ground: 0.0, damage: Some(&damage), doors: (0.0, 0.0, 0), ridden: false, lit: 0.0, clear: 0.0, wrecked: false };
         wears.car(&car, &kit, 0.0, (Finish::PLAIN, [Finish::PLAIN; 2]), None, 0.1, &mut debris, &mut Vec::new());
         assert!(!wears.wheel_gone(9, 3), "gone before it was seen");
         wears.car(&car, &kit, 0.0, (Finish::PLAIN, [Finish::PLAIN; 2]), None, 0.1, &mut debris, &mut Vec::new());
         assert!(wears.wheel_gone(9, 2), "lost while seen");
         assert!(!wears.wheel_gone(9, 2), "thrown once");
+    }
+
+    #[test]
+    fn a_car_that_goes_up_has_its_doors_blown_off_once_and_back_when_it_is_renewed() {
+        let (kit, mut wears, mut debris) = (kit(), Wears::default(), Debris::default());
+        let damage = [60u8, 60, 60, 60, 0, 0, 0, 0, 0, 0, 0];
+        let frame = |wears: &mut Wears, debris: &mut Debris, damage: &[u8], wrecked: bool| {
+            let car = Car { id: 7, kind: KIND_VOLVO_240, position: [0.0; 3], orientation: NO_TURN, velocity: [0.0; 3], ground: 0.0, damage: Some(damage), doors: (0.0, 0.0, 0), ridden: false, lit: 0.0, clear: 0.0, wrecked };
+            let mut bodies = Vec::new();
+            wears.car(&car, &kit, 0.0, (Finish::PLAIN, [Finish::PLAIN; 2]), None, 0.1, debris, &mut bodies);
+            bodies.len()
+        };
+        assert_eq!(frame(&mut wears, &mut debris, &damage, false), 3, "both bumpers and the door");
+        assert_eq!(frame(&mut wears, &mut debris, &damage, true), 2, "the door is off");
+        assert_eq!(thrown(&debris), 1);
+        frame(&mut wears, &mut debris, &damage, true);
+        assert_eq!(thrown(&debris), 1, "thrown once");
+        assert_eq!(frame(&mut wears, &mut debris, &[0; 11], false), 3, "renewed, it hangs again");
     }
 }

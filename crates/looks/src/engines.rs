@@ -155,7 +155,7 @@ const NONE: SynthSpec = SynthSpec {
 /// The chopped noise's filter for a kind with no blades or tracks to speak of.
 const PLAIN_CHOP: Chop = Chop { kind: ChopFilter::Lowpass, hz: 260.0 };
 
-/// The sound of a kind with no engine: legs, a towed gun, a ship heard by her guns.
+/// The sound of a kind with no engine: legs or a towed gun.
 const SILENT: KindSound = KindSound { kind: 0, chop: PLAIN_CHOP, engine: None };
 
 /// The Centurion's Rolls-Royce Meteor: a 27-litre petrol V12 off a Spitfire, deep, smooth and slow to
@@ -323,8 +323,6 @@ pub const KINDS: &[KindSound] = &[
         engine: Some(Motor { name: Drive::Cvt, synth: TWO_STROKE_TWIN, idle: 1500.0, redline: 8200.0, spin: 0.35, shifts: &[0.0], top: snowmobile::SNOWMOBILE_MAX_SPEED, level: 0.4, tracks: true }),
     },
     // No wheels: she floats, and carves a wake.
-    KindSound { kind: KIND_SHIP, ..SILENT },
-    KindSound { kind: KIND_SHIP_GUN, ..SILENT },
     // A small DC motor and its reduction gear: a thin whine that climbs with the speed, and soft.
     KindSound {
         kind: KIND_GOLF_CART,

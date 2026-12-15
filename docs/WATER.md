@@ -298,7 +298,7 @@ The editor's world panel sets both.
 - **Swimmers drift downstream.** `Physics::swim` adds the current to their strokes. A fast swimmer (3.2 m/s)
   gains up a gentle stretch and loses ground in a 4 m/s rapid. A soldier swims only from 1.3 m deep, so much
   of a small river's rapid can be waded.
-- **Hulls drift.** Boats, ships, submarines, amphibious vehicles and seaplanes are carried while crewed and
+- **Hulls drift.** Boats, submarines, amphibious vehicles and seaplanes are carried while crewed and
   nothing holds them, their water physics running on their speed through the water. A hull aground is not
   carried, and wheeled cars wading on the bed are held by their tyres.
 - **Mooring.** The handbrake is the anchor, and the server holds it on every empty vehicle, so a boat left in
@@ -343,7 +343,7 @@ before breaking (`k·A` 0.1), the short ones half that, and together they swing 
   Gerstner surface averages under its level, `Q·k·A²/2`, is added back.
 - **Riding it.** The swing (`Wave::orbit`, `Surface::sway`) is added to the current that carries a hull
   (`water_under`) and a swimmer, so they surge to and fro and drift slowly with the swell (Stokes drift, about
-  0.2 m/s for a ship left alone). An anchored hull holds.
+  0.2 m/s for a boat left alone). An anchored hull holds.
 
 `client/src/sim/waves.ts` is the client's copy (`wave`, `particle`, `churnWaves`), held to the Rust by
 `waves.spec.ts`.

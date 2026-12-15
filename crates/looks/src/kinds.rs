@@ -216,8 +216,6 @@ pub const KINDS: &[KindLook] = &[
     unlit(KIND_PAK, Paint::Modelled).firing(&muzzles::CANNON),
     plain(KIND_TUPP, Paint::Modelled),
     plain(KIND_SNOWMOBILE, Paint::Coats(BODY_COLOURS)),
-    plain(KIND_SHIP, Paint::Modelled),
-    unlit(KIND_SHIP_GUN, Paint::Modelled).firing(&muzzles::BLACK_POWDER),
     plain(KIND_GOLF_CART, Paint::Coats(BODY_COLOURS)).marking(0.18),
     gunned(KIND_TECHNICAL, Paint::Coats(BODY_COLOURS), Slide::gun(0.09, 0.12)).firing(&muzzles::MACHINE_GUN).marking(0.36),
     plain(KIND_SUBMARINE, Paint::Modelled).closed(EVERY).propelled(SUBMARINE_SCREW),
@@ -394,6 +392,6 @@ mod tests {
     #[test]
     fn guns_munitions_and_the_hen_have_no_lamps() {
         let unlit: Vec<u8> = KINDS.iter().filter(|look| !look.lamps).map(|look| look.kind).collect();
-        assert_eq!(unlit, [KIND_MORTAR, KIND_HEN, KIND_LOITER, KIND_PAK, KIND_SHIP_GUN, KIND_MISSILE]);
+        assert_eq!(unlit, [KIND_MORTAR, KIND_HEN, KIND_LOITER, KIND_PAK, KIND_MISSILE]);
     }
 }
