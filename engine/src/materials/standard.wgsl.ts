@@ -156,6 +156,22 @@ fn vested(cloth: vec3f, role: f32, level: f32) -> vec3f {
 }
 
 // The highlight (Material.gloss): how tight the spot is, and how bright at full gloss.
+// The face normal \`n\` (world, unit) bent by \`mapped\`, a tangent-space normal (x along the uv's u, y along
+// its v, z out of the face), in a frame worked out from how the world position and the uv change across
+// the pixel (a cotangent frame), so the geometry needs no tangents.
+fn tangentNormal(n: vec3f, mapped: vec3f, dWorldX: vec3f, dWorldY: vec3f, dUvX: vec2f, dUvY: vec2f) -> vec3f {
+  let acrossY = cross(dWorldY, n);
+  let acrossX = cross(n, dWorldX);
+  let t = acrossY * dUvX.x + acrossX * dUvY.x;
+  let b = acrossY * dUvX.y + acrossX * dUvY.y;
+  let size = max(dot(t, t), dot(b, b));
+  if (size < 1e-20) {
+    return n;
+  }
+  let scale = inverseSqrt(size);
+  return normalize(t * (scale * mapped.x) + b * (scale * mapped.y) + n * mapped.z);
+}
+
 const GLOSS_POWER = 48.0;
 const GLOSS_STRENGTH = 0.45;
 
@@ -169,7 +185,12 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let groundSpan = fwidth(in.world.xz);
   let pixel = length(groundSpan) * 0.7071;
   // The same on any face, upright ones too, for walls' patterns.
-  let facePixel = length(fwidth(in.world)) * 0.6;
+  // How the surface and its uv run across the pixel, for that and a tangent-space normal map's frame.
+  let dWorldX = dpdx(in.world);
+  let dWorldY = dpdy(in.world);
+  let dUvX = dpdx(in.uv);
+  let dUvY = dpdy(in.uv);
+  let facePixel = length(abs(dWorldX) + abs(dWorldY)) * 0.6;
   let material = materials[in.ids.x];
   let flags = material.params.x;
   let marshy = (flags & MAT_MARSH) != 0u;
@@ -299,7 +320,11 @@ ${edges ? `    if (!asphalt.keep) {
   if ((flags & MAT_LIT) != 0u) {
     var n = normalize(in.normal);
     if ((flags & MAT_NORMAL_MAP) != 0u) {
-      n = normalize(normalMatrix(objects[in.ids.z].model) * mapped);
+      if ((flags & MAT_TANGENT_NORMALS) != 0u) {
+        n = tangentNormal(n, mapped, dWorldX, dWorldY, dUvX, dUvY);
+      } else {
+        n = normalize(normalMatrix(objects[in.ids.z].model) * mapped);
+      }
     }
     // The dents' slope tips the normal.
     n = normalize(n - scarSlope);

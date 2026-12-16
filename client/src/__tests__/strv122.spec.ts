@@ -37,7 +37,9 @@ describe('Strv122Model', () => {
     tank.update([0, 0, 0], IDENTITY, 0, [0, 0, 0, 0], { yaw: 0, pitch: 0, shots: 0, range: 0, heat: 0, flags: 0 })
     const hull = boxOf(named(tank, 'hull'))
     expect(hull.max.x - hull.min.x).toBeCloseTo(2 * STRV122_HALF_EXTENTS[0], 1)
-    expect(hull.min.y).toBeCloseTo(-STRV122_RIDE_HEIGHT, 1)
+    // It stands on its tracks, which are parts of their own.
+    const ground = Math.min(hull.min.y, boxOf(named(tank, 'track_L')).min.y, boxOf(named(tank, 'track_R')).min.y)
+    expect(ground).toBeCloseTo(-STRV122_RIDE_HEIGHT, 1)
     tank.dispose()
   })
 

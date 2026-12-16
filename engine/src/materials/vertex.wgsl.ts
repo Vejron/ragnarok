@@ -69,7 +69,7 @@ ${scars ? `  // A scarred mesh is pressed in where its scars dent it (scars.wgsl
   out.world = world.xyz;
   out.normal = normalMatrix(model) * in.normal;
   out.color = color;
-  out.uv = in.uv;
+  out.uv = in.uv + material.uvOffset.xy;
   out.viewDepth = -(frame.view * world).z;
   out.custom = in.custom;
   out.ids = vec3u(object.misc.x, object.misc.y, record);

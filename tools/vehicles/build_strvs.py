@@ -19,7 +19,9 @@ Conventions
   * `PROFILE` is the hull's side outline the game drives on and shoots at (`PROFILE` in
     crates/shared/src/vehicles/strv.rs): the middle of the hull is drawn to it exactly.
   * Nodes the game looks up by name:
-      `hull`            everything fixed to the hull, tracks included
+      `hull`            everything fixed to the hull
+      `track_L`, `track_R`  each side's track, its uv's u round the loop in links: the game scrolls its
+                        texture as the side rolls (`track` in common.py)
       `wheel_L_<n>`     the left track's four road wheels (0 to 3, front first), sprocket (4) and idler (5),
                         origin on the axle: the game rolls them about X
       `wheel_R_<n>`     the same on the right
@@ -39,7 +41,7 @@ from mathutils import Matrix, Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import MATERIALS, Part, arg, export, material, track_loops, tracked_preview
+from common import MATERIALS, Part, arg, export, material, track, track_loops, tracked_preview
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/strvs.glb")))
@@ -62,6 +64,7 @@ BODY_HALF = 1.38  # the middle of the hull, between the sponsons
 SPONSON_DROP = 0.12  # the sponsons over the tracks are this much lower than the middle
 TRACK_X = 1.36  # centre line of each track
 TRACK_WIDTH = 0.62
+TRACK_PITCH = 0.16  # how far apart the pins of the Strv S's cast links are, metres
 WHEEL_RADIUS = 0.4
 TRACK_THICKNESS = 0.08
 TRACK_Z = WHEEL_RADIUS + TRACK_THICKNESS - RIDE  # height of the road wheels' axles
@@ -135,6 +138,7 @@ def sponson_z(y):
     return ROOF_Z - SPONSON_DROP - (y - SPONSON_FRONT_Y) * SPONSON_SLOPE
 
 
+track_objects = []
 track_outer, track_inner = track_loops([SPROCKET, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), IDLER], TRACK_THICKNESS)
 for side in (-1, 1):
     # The sponson over the track, flush with the track's outer edge, and the flotation screen's lip along its top.
@@ -144,7 +148,7 @@ for side in (-1, 1):
     strip(SPONSON_TOP, x0, x1, 0.08, PAINT)
     # The track, tight round the sprocket, the road wheels and the idler.
     x = side * TRACK_X
-    hull.ring(track_outer, track_inner, x - TRACK_WIDTH / 2, x + TRACK_WIDTH / 2, DARK)
+    track_objects.append(track(f"track_{'L' if side < 0 else 'R'}", track_outer, track_inner, x, TRACK_WIDTH, DARK, TRACK_PITCH))
     # Nine jerrycans hang from the sponson as a skirt over the track's top run.
     for n in range(9):
         hull.box((side * (HALF_WIDTH + 0.07), 1.65 - n * 0.46, -0.3), (0.16, 0.38, 0.47), PAINT)
@@ -244,7 +248,7 @@ gun_obj = gun.build()
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, gun_obj, *wheel_objects]
+everything = [hull_obj, *track_objects, gun_obj, *wheel_objects]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 

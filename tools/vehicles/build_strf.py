@@ -20,7 +20,9 @@ Conventions (as build_tank.py)
   * `PROFILE` is the hull's side outline the game drives on and shoots at (`PROFILE` in
     crates/shared/src/vehicles/strf.rs): the hull is drawn to it exactly.
   * Nodes the game looks up by name:
-      `hull`            everything fixed to the hull, tracks included
+      `hull`            everything fixed to the hull
+      `track_L`, `track_R`  each side's track, its uv's u round the loop in links: the game scrolls its
+                        texture as the side rolls (`track` in common.py)
       `wheel_L_<n>`     the left track's seven road wheels (0 to 6, front first), sprocket (7) and idler (8),
                         origin on the axle: the game rolls them about X
       `wheel_R_<n>`     the same on the right
@@ -42,7 +44,7 @@ from mathutils import Matrix, Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import MATERIALS, Part, arg, export, material, track_loops, tracked_preview
+from common import MATERIALS, Part, arg, export, material, track, track_loops, tracked_preview
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/strf.glb")))
@@ -63,6 +65,7 @@ TAIL_Y = PROFILE[2][0]
 HALF_WIDTH = 1.6  # over the tracks: the collider's
 TRACK_X = 1.33  # centre line of each track
 TRACK_WIDTH = 0.5
+TRACK_PITCH = 0.15  # how far apart the pins of the Strf 90's padded links are, metres
 WHEEL_RADIUS = 0.3
 TRACK_THICKNESS = 0.08
 TRACK_Z = WHEEL_RADIUS + TRACK_THICKNESS - RIDE  # height of the road wheels' axles
@@ -135,10 +138,11 @@ for side in (-1, 1):
     hull.box((side * 1.12, TAIL_Y - 0.16, 0.2), (0.8, 0.32, 0.75), PAINT)
     hull.box((side * 1.12, TAIL_Y - 0.33, -0.25), (0.16, 0.03, 0.09), STEEL)
 
+track_objects = []
 track_outer, track_inner = track_loops([SPROCKET, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), IDLER], TRACK_THICKNESS)
 for side in (-1, 1):
     x = side * TRACK_X
-    hull.ring(track_outer, track_inner, x - TRACK_WIDTH / 2, x + TRACK_WIDTH / 2, DARK)
+    track_objects.append(track(f"track_{'L' if side < 0 else 'R'}", track_outer, track_inner, x, TRACK_WIDTH, DARK, TRACK_PITCH))
     # A rail along the roof's edge, and a long stowage box on the side under it.
     hull.box((side * (HALF_WIDTH - 0.06), -0.95, ROOF_Z + 0.03), (0.1, 4.6, 0.06), PAINT)
     hull.box((side * (HALF_WIDTH + 0.06), -1.3, 0.36), (0.14, 2.6, 0.4), PAINT)
@@ -212,7 +216,7 @@ gun_obj = gun.build()
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, turret_obj, gun_obj, *wheel_objects]
+everything = [hull_obj, *track_objects, turret_obj, gun_obj, *wheel_objects]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 

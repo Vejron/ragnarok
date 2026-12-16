@@ -152,6 +152,17 @@ The style is flat and bright, not physically based.
   vehicle's wear and seed from its id, and `weatherVehicle` gives it its own weathered materials. A piece
   `CarWear` cuts off keeps its creases. Bands thinner than a few pixels fade out as
   they recede, so nothing shimmers far off. The scars are drawn over it.
+- **Tracks of linked shoes** (`render/tracks.ts`). Each side's track is a part of its own in the model
+  (`track_L`, `track_R`, made by `track` in `tools/vehicles/common.py`). Its uv's u counts links round
+  the loop, a whole number of them so the texture meets itself where the loop closes. Its v picks one of
+  three bands of the texture: the links' ends on the sides, the inside with its guide horns, and the
+  tread. `trackPixels` draws one link from the kind's `looks::tracks` row as a height field: the shoe,
+  its grouser or rubber pads, the pins and the guide horns. The colour (steel worn bright on top, mud in
+  the gaps) and a tangent-space normal map both come from that height field, made once per look.
+  `TankModel` gives each side its own material and sets its `uvOffset` from how far that side has rolled,
+  so the ground run stays put under a moving tank and turning on the spot runs the two sides apart. The
+  engine finds the normal map's frame per pixel from how the uv runs over the face (`tangentNormals`, a
+  cotangent frame), so the models need no tangents. Tracks are left out of the creases' weathering.
 - **Sky shut out at a wall's foot.** The ground is darkened along the foot of every house, by
   `FOOT_SHADE` (0.45) at the wall, fading out over `FOOT_SHADE_REACH` (2.8 m), painted into the cover
   texture (`paintOcclusion` in `terrainmesh.ts`) house by house, so a narrow gap between two houses is

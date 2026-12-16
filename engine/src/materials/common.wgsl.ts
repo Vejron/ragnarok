@@ -77,6 +77,8 @@ struct Material {
   // params: flags (MAT_*), the wear (Material.weathering) as a float's bits, the gloss (Material.gloss) as a
   // float's bits, and the weathering's seed (weathered.wgsl) as a float's bits.
   params: vec4u,
+  // xy: added to the geometry's uv (Material.uvOffset), so a texture scrolls; zw spare.
+  uvOffset: vec4f,
 }
 
 const MAT_LIT = 1u;
@@ -97,6 +99,7 @@ const MAT_GLOW = 16384u;
 const MAT_TERRAIN = 32768u;
 const MAT_VESTS = 65536u;
 const MAT_WEATHERED = 131072u;
+const MAT_TANGENT_NORMALS = 262144u;
 
 // How much of the sun's light falls on a surface by the half-Lambert coordinate \`w\` (N·L × 0.5 + 0.5,
 // 0 facing away, 1 facing it): from 0.38 in deep shade, rising straight to full light.

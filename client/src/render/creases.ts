@@ -6,6 +6,8 @@ import { weatherOf } from './looks'
  * chip paint along its outward edges and gather dirt in its inward ones.
  */
 
+/** A track part's name: not weathered, as its links are drawn moving (`tracks.ts`). */
+const TRACK = /^track_[LR]$/
 /** How far an edge on a flat face is put, metres: further than any wear band reaches. */
 const FLAT = 100
 /** The bend between two faces below which the edge between them is no crease, and at which it is a full one, radians. */
@@ -115,13 +117,14 @@ export function creaseData(geometry: Geometry, heightOf: (vertex: number) => num
  * Gives every lit mesh under `root` the crease data `creaseData` writes, with each corner's height
  * over the lowest point of the whole model as it stands at rest. A wheel's (a node named `wheel_*`
  * or under one) is the height of its hub at every corner, so its streaks do not turn with it.
- * Meshes that share a geometry share the result, as they did the geometry.
+ * Meshes that share a geometry share the result, as they did the geometry. A track (`track_L`,
+ * `track_R`) is left as it is: it is drawn as moving links instead (`tracks.ts`).
  */
 export function markCreases(root: Node) {
   root.updateMatrixWorld(true)
   const meshes: Mesh[] = []
   root.traverse((node) => {
-    if (node instanceof Mesh && node.material.lit && node.geometry.positions.length >= 9) meshes.push(node)
+    if (node instanceof Mesh && node.material.lit && node.geometry.positions.length >= 9 && !TRACK.test(node.name)) meshes.push(node)
   })
   const point = new Vector3()
   let lowest = Infinity

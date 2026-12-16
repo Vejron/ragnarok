@@ -80,6 +80,52 @@ def track_loops(circles, thickness=0.08, steps=16):
     return [(p[0], p[1]) for p in around], [(p[2], p[3]) for p in around]
 
 
+# Where a track's faces lie across the link texture (`render/tracks.ts` in the client), as its v: the tread
+# across the width, the inside across the width, and the links' ends from the tread to the inside.
+TRACK_TREAD_V = (0.0, 0.5)
+TRACK_INSIDE_V = (0.5, 0.875)
+TRACK_ENDS_V = (0.875, 1.0)
+
+
+def track(name, outer, inner, x, width, mat, pitch, parent=None):
+    """One side's track as its own part, `name` (the client finds `track_L` and `track_R`): the band between
+    the loops `outer` and `inner` (as `track_loops` gives them), `width` wide about x = `x`. Its uv's u is
+    how far round the loop a point is, in links of about `pitch` metres (a whole number of them, so the
+    texture meets itself where the loop closes), and its v where the face lies across the link texture
+    (`TRACK_TREAD_V` and the others). The inside runs as far round in links as the outside, so a link
+    moves round both as one."""
+    part = Part(name, parent=parent)
+    bm = part.bm
+    uv = bm.loops.layers.uv.verify()
+    n = len(outer)
+    lengths = [math.dist(outer[i], outer[(i + 1) % n]) for i in range(n)]
+    links = max(1, round(sum(lengths) / pitch))
+    around = [0.0]
+    for length in lengths:
+        around.append(around[-1] + length * links / sum(lengths))
+    x0, x1 = x - width / 2, x + width / 2
+    verts = {(name_, at, i): bm.verts.new((at, *loop[i])) for name_, loop in (("o", outer), ("i", inner)) for at in (x0, x1) for i in range(n)}
+
+    def face(corners, uvs):
+        f = bm.faces.new(corners)
+        f.material_index = mat
+        for loop_, coords in zip(f.loops, uvs):
+            loop_[uv].uv = coords
+
+    for i in range(n):
+        j = (i + 1) % n
+        u0, u1 = around[i], around[i + 1]
+        (t0, t1), (s0, s1), (e0, e1) = TRACK_TREAD_V, TRACK_INSIDE_V, TRACK_ENDS_V
+        # The tread, x0 to x1 across it.
+        face((verts["o", x0, i], verts["o", x0, j], verts["o", x1, j], verts["o", x1, i]), ((u0, t0), (u1, t0), (u1, t1), (u0, t1)))
+        # The inside, x0 to x1 across it.
+        face((verts["i", x0, i], verts["i", x0, j], verts["i", x1, j], verts["i", x1, i]), ((u0, s0), (u1, s0), (u1, s1), (u0, s1)))
+        # The links' ends on either side, from the tread to the inside.
+        for at in (x0, x1):
+            face((verts["o", at, i], verts["o", at, j], verts["i", at, j], verts["i", at, i]), ((u0, e0), (u1, e0), (u1, e1), (u0, e1)))
+    return part.build()
+
+
 def clip_x(outline, lo, hi):
     """The part of a closed (x, y) outline between x = `lo` and x = `hi`, metres, as an outline again; empty
     when none of it is. Used to cut a wing into its centre section and the panels either side."""

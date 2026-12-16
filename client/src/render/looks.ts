@@ -56,6 +56,20 @@ export interface KindLook {
   enclosed: number
   /** How worn its armour looks, or `null` for one drawn clean (`weatherOf`). */
   weathering: Weathering | null
+  /** What its tracks' links look like (`tracks.ts`), or `null` for a kind that runs on none. */
+  tracks: Tracks | null
+}
+
+/**
+ * How a kind's track links look (`looks::tracks`): rubber pads on the shoes or a bare steel grouser,
+ * one or two guide horns inside, and the steel's, the rubber's and the caked mud's colours as sRGB.
+ */
+export interface Tracks {
+  pads: boolean
+  guides: number
+  steel: number
+  rubber: number
+  mud: number
 }
 
 /** How weathered a kind's vehicles are (`looks::weathering`): how worn the cleanest and the most worn are, 0 to 1. */

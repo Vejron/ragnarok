@@ -22,7 +22,9 @@ Conventions (as build_tank.py)
   * `PROFILE` is the hull's side outline the game drives on and shoots at (`PROFILE` in
     crates/shared/src/vehicles/strv122.rs): the hull is drawn to it exactly.
   * Nodes the game looks up by name:
-      `hull`            everything fixed to the hull, tracks included
+      `hull`            everything fixed to the hull
+      `track_L`, `track_R`  each side's track, its uv's u round the loop in links: the game scrolls its
+                        texture as the side rolls (`track` in common.py)
       `wheel_L_<n>`     the left track's seven road wheels (0 to 6, front first), sprocket (7) and idler (8),
                         origin on the axle: the game rolls them about X
       `wheel_R_<n>`     the same on the right
@@ -44,7 +46,7 @@ from mathutils import Matrix, Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import MATERIALS, Part, arg, export, material, track_loops, tracked_preview
+from common import MATERIALS, Part, arg, export, material, track, track_loops, tracked_preview
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/strv122.glb")))
@@ -69,6 +71,7 @@ BODY_HALF = 1.69  # the upper hull, which overhangs the tracks
 SKIRT_X = 1.73  # centre line of the side skirts
 TRACK_X = 1.38  # centre line of each track
 TRACK_WIDTH = 0.62
+TRACK_PITCH = 0.18  # how far apart the pins of the Strv 122's padded links are, metres
 WHEEL_RADIUS = 0.4
 TRACK_THICKNESS = 0.08
 TRACK_Z = WHEEL_RADIUS + TRACK_THICKNESS - RIDE  # height of the road wheels' axles
@@ -157,10 +160,11 @@ for x in (-1.3, 1.3):
     hull.box((x, TAIL_Y - 0.02, 0.05), (0.18, 0.05, 0.1), STEEL)
 hull.box((0.0, -3.7, 0.37), (2.4, 0.26, 0.14), DARK, rx=0.55)
 
+track_objects = []
 track_outer, track_inner = track_loops([IDLER, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), SPROCKET], TRACK_THICKNESS)
 for side in (-1, 1):
     x = side * TRACK_X
-    hull.ring(track_outer, track_inner, x - TRACK_WIDTH / 2, x + TRACK_WIDTH / 2, DARK)
+    track_objects.append(track(f"track_{'L' if side < 0 else 'R'}", track_outer, track_inner, x, TRACK_WIDTH, DARK, TRACK_PITCH))
     # Four return rollers carrying the top run of the track.
     for y in (1.8, 0.4, -1.0, -2.2):
         hull.cylinder((x, y, -0.3), 0.1, 0.36, METAL, axis="X", segments=6)
@@ -277,7 +281,7 @@ mg_gun_obj = mg_gun.build()
 # Export
 # --------------------------------------------------------------------------------------------------
 export(OUT)
-everything = [hull_obj, turret_obj, gun_obj, mg_obj, mg_gun_obj, *wheel_objects]
+everything = [hull_obj, *track_objects, turret_obj, gun_obj, mg_obj, mg_gun_obj, *wheel_objects]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 

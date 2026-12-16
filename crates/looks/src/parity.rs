@@ -382,8 +382,9 @@ fn looks_json() -> String {
             Some(Searchlight::Gun { past }) => format!("{{\"past\": {past}}}"),
         };
         let weathering = look.weathering.map_or("null".into(), |w| format!("{{\"wear\": [{}, {}]}}", w.wear[0], w.wear[1]));
+        let tracks = look.tracks.map_or("null".into(), |t| format!("{{\"pads\": {}, \"guides\": {}, \"steel\": {}, \"rubber\": {}, \"mud\": {}}}", t.pads, t.guides, t.steel, t.rubber, t.mud));
         format!(
-            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"driverHead\": {}, \"gunnerHead\": {}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}, \"weathering\": {weathering}}}",
+            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"driverHead\": {}, \"gunnerHead\": {}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}, \"weathering\": {weathering}, \"tracks\": {tracks}}}",
             look.kind,
             point(look.driver_head),
             point(look.gunner_head),

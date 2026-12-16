@@ -23,6 +23,7 @@ pub mod sights;
 pub mod sounds;
 pub mod spin;
 pub mod tracers;
+pub mod tracks;
 pub mod trees;
 pub mod tyres;
 pub mod wear;

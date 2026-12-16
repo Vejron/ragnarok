@@ -35,7 +35,7 @@ const mergedMaterial = litMaterial({ vertexColors: true, name: 'merged', ...FIGU
 /**
  * Cuts a model's draws down. Under every node that holds several meshes (a glTF node with several
  * materials), the plain lit ones are joined into one mesh whose vertices carry each piece's colour.
- * Left alone: the `paint` (every vehicle recolours it) and the materials in `keep`, unlit lamps and anything textured, double
+ * Left alone: the `paint` (every vehicle recolours it) and the materials in `keep`, unlit lamps, anything textured or with uvs for a texture (a tank's tracks), double
  * sided or transparent, and the nodes themselves, so every part the game moves by name still moves.
  */
 function mergeParts(root: Node, keep: readonly string[]) {
@@ -52,6 +52,7 @@ function mergeParts(root: Node, keep: readonly string[]) {
       !keep.includes(mesh.name) &&
       !m.map &&
       !m.normalMap &&
+      !mesh.geometry.uvs &&
       m.side === 'front' &&
       m.blend === 'opaque' &&
       m.opacity === 1 &&

@@ -144,6 +144,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 - **Vehicles:**
   - A car's paint is its file's, not the server's colour.
   - Military vehicles are drawn clean: the browser's weathering (chipped and rusted edges, streaks, dirt in creases; `looks::weathering`, `weathered.wgsl.ts`) is not drawn.
+  - A tracked vehicle's tracks are a plain band: the browser's moving links (`looks::tracks`, `render/tracks.ts`) need uvs, which the Quest's vertices do not carry.
   - The towed guns' barrels do not run back: the Quest draws their `gun` node as one shape, though their files name what runs back `recoil` (`build_guns.py`).
   - A towed gun does not fold for towing, the submarine's periscope does not rise and its lids do not open: the Quest draws each as its file stands.
   - A backpack or parcel lying about does not bob and spin.

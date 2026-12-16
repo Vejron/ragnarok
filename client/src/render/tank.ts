@@ -3,6 +3,7 @@ import { parseModel } from './models'
 import { MATTE, litMaterial } from './lit'
 import { boxUvs, camoTexture } from './camo'
 import { markCreases, weatherVehicle } from './creases'
+import { linksPerMetre, trackMaterial } from './tracks'
 import { CAR_SEATS, KIND_TANK, TANK_MG_SEAT, TANK_TRACK_HALF } from '@/sim/consts'
 import { wrapAngle } from '@/net/codec'
 import type { Pintle, Turret } from '@/entities/units'
@@ -67,7 +68,7 @@ export async function loadTankModel(url = TANK_MODEL_URL) {
  * on the hull with a barrel that nods, and a heavy machine gun that turns and nods on its roof. The
  * driver's head shows in a hatch, the gunner's in the turret's cupola; the machine gunner is a soldier
  * in the roof hatch (`Riders`). Wheels roll with the movement of each track (so turning on the spot rolls them
- * in opposite directions).
+ * in opposite directions), and each track's links run round with them (`tracks.ts`).
  */
 export class TankModel implements VehicleModel {
   readonly root = new Group()
@@ -79,6 +80,8 @@ export class TankModel implements VehicleModel {
   private readonly roofMount: Node | null
   private readonly roofGun: Node | null
   private readonly spinners: { node: Node; side: number }[] = []
+  /** Each side's track, its own material scrolled by how far that side has rolled (`tracks.ts`). */
+  private readonly tracks: { material: Material; side: number; perMetre: number }[] = []
   private readonly heads: Mesh[] = []
   private readonly paint: Material
   /** This tank's own copies of the model's other lit materials, weathered as it is. */
@@ -104,6 +107,11 @@ export class TankModel implements VehicleModel {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
       const wheel = /^wheel_([LR])_/.exec(node.name)
       if (wheel) this.spinners.push({ node, side: wheel[1] === 'L' ? -1 : 1 })
+      const track = /^track_([LR])$/.exec(node.name)
+      if (track && node instanceof Mesh && look.tracks) {
+        node.material = trackMaterial(look.tracks)
+        this.tracks.push({ material: node.material, side: track[1] === 'L' ? -1 : 1, perMetre: linksPerMetre(node.geometry) })
+      }
     })
     // Its paint and the rest of its armour are worn by the field, each tank as much as its id says.
     this.worn = weatherVehicle(model, layout.kind, id, [this.paint])
@@ -160,6 +168,15 @@ export class TankModel implements VehicleModel {
     this.lastYaw = yaw
     this.placed = true
     for (const { node, side } of this.spinners) node.rotation.x = side < 0 ? this.roll.left : this.roll.right
+    // The links run round each loop as far as its wheels' rims do: the ground run back as the tank goes on.
+    for (const { material, side, perMetre } of this.tracks) {
+      const ahead = -(side < 0 ? this.roll.left : this.roll.right) * this.layout.wheelRadius * perMetre
+      // Kept within one turn of the texture, where a float's steps are fine.
+      const offset = ahead - Math.floor(ahead)
+      if (offset === material.uvOffset[0]) continue
+      material.uvOffset[0] = offset
+      material.needsUpdate()
+    }
 
     // A turretless tank's gun is fixed in the hull, whatever yaw it is sent.
     if (this.turret) this.turret.rotation.y = turret?.yaw ?? 0
@@ -236,6 +253,7 @@ export class TankModel implements VehicleModel {
   dispose() {
     this.paint.dispose()
     for (const material of this.worn) material.dispose()
+    for (const { material } of this.tracks) material.dispose()
     for (const head of this.heads) head.material.dispose()
     this.heads[0]?.geometry.dispose()
     this.root.removeFromParent()

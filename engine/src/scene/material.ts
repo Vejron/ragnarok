@@ -24,6 +24,14 @@ export interface MaterialParams {
   map?: Texture | null
   /** An object-space normal map (as three's ObjectSpaceNormalMap): the texel is the normal in the mesh's own space. */
   normalMap?: Texture | null
+  /**
+   * The normal map is in tangent space, as most are: red along the uv's u, green along its v and blue out
+   * of the face. The frame is worked out per pixel from how the uv runs over the surface, so the geometry
+   * needs no tangents.
+   */
+  tangentNormals?: boolean
+  /** Added to the geometry's uv before the maps are sampled, in uv units: change it each frame to scroll them. */
+  uvOffset?: [number, number]
   /** The normal map's alpha scales the colour: alpha × 2, so 0.5 leaves it as it is (baked shading, say). */
   normalMapTone?: boolean
   /** Marked by the scene's craters (`Scene.craters`): their slope, char and rims drawn on it. For the ground. */
@@ -127,6 +135,8 @@ export class Material {
   map: Texture | null
   normalMap: Texture | null
   normalMapTone: boolean
+  tangentNormals: boolean
+  readonly uvOffset: [number, number]
   craters: boolean
   snow: boolean
   marsh: boolean
@@ -165,6 +175,8 @@ export class Material {
     this.map = params.map ?? null
     this.normalMap = params.normalMap ?? null
     this.normalMapTone = params.normalMapTone ?? false
+    this.tangentNormals = params.tangentNormals ?? false
+    this.uvOffset = params.uvOffset ? [params.uvOffset[0], params.uvOffset[1]] : [0, 0]
     this.craters = params.craters ?? false
     this.snow = params.snow ?? false
     this.marsh = params.marsh ?? false
@@ -207,6 +219,8 @@ export class Material {
       map: this.map,
       normalMap: this.normalMap,
       normalMapTone: this.normalMapTone,
+      tangentNormals: this.tangentNormals,
+      uvOffset: this.uvOffset,
       craters: this.craters,
       snow: this.snow,
       marsh: this.marsh,

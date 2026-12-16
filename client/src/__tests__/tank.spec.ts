@@ -72,6 +72,27 @@ describe('TankModel', () => {
     spun.dispose()
   })
 
+  it('runs both tracks\' links round as far as their wheels roll, the same way driving and opposite ways pivoting', () => {
+    const tank = new TankModel(1)
+    const offset = (side: string) => (named(tank, `track_${side}`) as Mesh).material.uvOffset[0]
+    tank.update([0, 1, 0], IDENTITY, 0, [0, 0])
+    tank.update([0, 1, -1], IDENTITY, 0, [0, 0])
+    // A metre on: the ground run goes a metre back under the hull, so the links move on round the loop.
+    expect(offset('L')).toBeCloseTo(offset('R'), 6)
+    expect(offset('L')).toBeGreaterThan(0.01)
+
+    const spun = new TankModel(2)
+    const yawed = (angle: number): [number, number, number, number] => [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)]
+    const turned = (side: string) => (spun.root.getObjectByName(`track_${side}`) as Mesh).material.uvOffset[0]
+    spun.update([0, 1, 0], yawed(0), 0, [0, 0])
+    spun.update([0, 1, 0], yawed(0.2), 0, [0, 0])
+    // Each is kept within one turn of the texture, so as far one way as the other is the other's rest of a turn.
+    expect((turned('L') + turned('R')) % 1).toBeCloseTo(0, 5)
+    expect(turned('L')).not.toBeCloseTo(0, 2)
+    tank.dispose()
+    spun.dispose()
+  })
+
   it('shows a head for each occupied seat, tinted by player', () => {
     const tank = new TankModel(1)
     const visible = () => tank.root.children.filter((c) => c instanceof Mesh && c.visible).length
