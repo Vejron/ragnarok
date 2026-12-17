@@ -177,11 +177,9 @@ impl KindLook {
 /// The paints of a car whose own kind names none: bright colours handed out by id.
 pub const BODY_COLOURS: &[u32] = &[0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5, 0xffd23f, 0x9d4edd];
 
-/// WW2 camouflage, base coat first: dark yellow with olive green and red-brown (twice, the second
-/// faded), olive green with the same two, and olive drab with black and earth brown.
-const WAR_CAMO: &[[u32; 3]] = &[[0xc2a868, 0x4e5a38, 0x6e3b2a], [0xb3a06e, 0x5d6443, 0x7a4834], [0x55603f, 0xc2a868, 0x6e3b2a], [0x4f5528, 0x2b2b25, 0x6b5a3a]];
-/// Swedish green, black and the dark between them, and a winter-faded one.
-const SWEDISH_CAMO: &[[u32; 3]] = &[[0x6b7a4a, 0x2f3b24, 0x1c1d1a], [0x4e5a35, 0x7c8a58, 0x1c1d1a], [0x8a8f6a, 0x3d4a2c, 0x23241f]];
+/// Every tank's camouflage: Swedish green, a darker green and a weathered black-green, sun-washed so
+/// that the patches sit close to the base coat, and a winter-faded one.
+const TANK_CAMO: &[[u32; 3]] = &[[0x737e5a, 0x56603f, 0x41463a], [0x5f6849, 0x7b8463, 0x43473b], [0x878b70, 0x646c52, 0x52554a]];
 
 /// How wide the mark of a car's tyre is, metres, unless its row says otherwise.
 const CAR_MARKS: f32 = 0.2;
@@ -212,7 +210,7 @@ pub const KINDS: &[KindLook] = &[
     plain(KIND_JEEP, Paint::Coats(&[0xc79a5b, 0x9b2a22, 0x2d4a78, 0x5a3b26, 0xe8e2d2])).marking(0.32),
     // The driver's head shows in the hatch at the front left of the hull's roof; the gunner's in the
     // loader's hatch on the turret's left.
-    tank(KIND_TANK, WAR_CAMO, 0.5, Some([-0.7, 0.75, -2.25]), Some([-0.5, 0.62, 0.35])).marking(0.6).closed(CREW).tracked(&tracks::CAST_STEEL),
+    tank(KIND_TANK, TANK_CAMO, 0.5, Some([-0.7, 0.75, -2.25]), Some([-0.5, 0.62, 0.35])).marking(0.6).closed(CREW).tracked(&tracks::CAST_STEEL),
     // Its searchlight is under the nose gun and turns with it.
     gunned(KIND_HELI, Paint::Coats(&[0x6b7a4f, 0x8a8456, 0x5d6b52, 0x7a7048]), Slide::gun(0.08, 0.06)).firing(&muzzles::AUTOCANNON).closed(EVERY).weathered().flying(Rotor { speed: 28.0, tail: 1.6 }, Searchlight::Gun { past: 0.2 }),
     // Signal yellow, red, white, black and silver, as the Mantas came.
@@ -222,7 +220,7 @@ pub const KINDS: &[KindLook] = &[
     plain(KIND_WALKER, Paint::Coats(&[0x7d8a8f, 0x8f8a7d, 0x6e7a73, 0x857c72])).firing(&muzzles::BEAM),
     // The Strv S has no turret: its driver aims the hull and fires, sitting on the left under a round
     // hatch in the roof (the cupola on the right is the absent commander's).
-    tank(KIND_STRV, WAR_CAMO, 0.5, Some([-0.6, 0.85, 0.45]), None).marking(0.62).closed(EVERY).tracked(&tracks::CAST_STEEL),
+    tank(KIND_STRV, TANK_CAMO, 0.5, Some([-0.6, 0.85, 0.45]), None).marking(0.62).closed(EVERY).tracked(&tracks::CAST_STEEL),
     unlit(KIND_MORTAR, Paint::Modelled).firing(&muzzles::MORTAR),
     // Bare brushed steel, whoever drives it.
     plain(KIND_ROADSTER, Paint::Coats(&[0xb9bdc1])).marking(0.26),
@@ -238,15 +236,15 @@ pub const KINDS: &[KindLook] = &[
     unlit(KIND_MISSILE, Paint::Modelled),
     // Naval greys and blues, a rescue orange and a mail plane's cream.
     gunned(KIND_SEAPLANE, Paint::Coats(&[0x5f7786, 0xc8672a, 0x2f4d7a, 0xd8cfae]), Slide::gun(0.05, 0.05)).firing(&muzzles::MACHINE_GUN).marking(0.12).propelled(PLANE_PROP),
-    // The driver's head shows in the hatch at the front left, beside the engine's louvres; the gunner's
-    // in the hatch on the turret's left. The 40 mm barrel kicks back a short way.
-    tank(KIND_STRF, SWEDISH_CAMO, 0.18, Some([-0.8, 0.7, -1.9]), Some([-0.4, 0.5, 0.3])).firing(&muzzles::AUTOCANNON).marking(0.5).closed(EVERY).tracked(&tracks::PADDED),
+    // The driver's head shows in the hatch at the front left of the glacis; the gunner's in the flat
+    // hatch on the turret's right, behind his sight. The 40 mm barrel kicks back a short way.
+    tank(KIND_STRF, TANK_CAMO, 0.18, Some([-0.75, 0.58, -1.6]), Some([0.59, 0.52, 0.38])).firing(&muzzles::AUTOCANNON).marking(0.5).closed(EVERY).tracked(&tracks::PADDED),
     plain(KIND_SNOWRACER, Paint::Coats(BODY_COLOURS)).marking(0.1),
     plain(KIND_TITAN, Paint::Pairs(&[[0xd99a1c, 0x1c3a78], [0xb8402a, 0x2c3138], [0xd8d4c8, 0x2f5d3a], [0x8a9aa8, 0x7a2f2a]])).firing(&muzzles::ROTARY).closed(EVERY),
     plain(KIND_BUS, Paint::Coats(BODY_COLOURS)).marking(0.3).closed(EVERY),
     // The driver's head shows in the hatch in the middle of the front; the gunner's in the hatch on the
     // turret's roof. The 20 mm barrel kicks back a short way.
-    tank(KIND_PBV, SWEDISH_CAMO, 0.1, Some([0.0, 0.85, -1.4]), Some([0.0, 0.37, 0.12])).firing(&muzzles::AUTOCANNON).marking(0.38).closed(EVERY).tracked(&tracks::LIGHT_STEEL),
+    tank(KIND_PBV, TANK_CAMO, 0.1, Some([0.0, 0.85, -1.4]), Some([0.0, 0.37, 0.12])).firing(&muzzles::AUTOCANNON).marking(0.38).closed(EVERY).tracked(&tracks::LIGHT_STEEL),
     // Army green, whoever drives it. Its mortars run back along their barrels, at one speed.
     gunned(KIND_AMV, Paint::Coats(&[0x5b6440]), Some(Slide { stroke: 0.25, seconds: 0.35, eased: false, along: true })).firing(&muzzles::MORTAR).marking(0.4).closed(0b101).weathered(),
     // The boat's crew are soldiers, drawn where they are (the driver behind the cockpit's glass, the
@@ -286,10 +284,10 @@ pub const KINDS: &[KindLook] = &[
     // Signal yellow below its white top and red stripe.
     plain(KIND_AMBULANCE, Paint::Coats(&[0xf2c81e])).marking(0.21).closed(EVERY),
     plain(KIND_POLICE_VAN, Paint::Coats(&[0xf1f0ea])).marking(0.21).closed(EVERY),
-    // The driver's head shows in the hatch at the front right of the hull's roof; the commander's gun is
-    // worked by a soldier, so the gunner's head is the loader's, in the hatch on the turret's left. The
-    // 120 mm barrel kicks back a good way.
-    tank(KIND_STRV122, &[[0x6e8a4a, 0x4a5a30, 0x1f2220], [0x55683a, 0x7c8a58, 0x1f2220], [0x8a9070, 0x4a5a30, 0x2a2c28]], 0.4, Some([0.5, 0.82, -2.25]), Some([-0.55, 0.6, 0.1])).marking(0.62).closed(CREW).tracked(&tracks::PADDED),
+    // The driver's head shows in the hatch at the front right of the hull's roof; the roof gun on the
+    // loader's hatch on the turret's left is worked by a soldier, so the gunner's head shows in the
+    // commander's hatch on the right. The 120 mm barrel kicks back a good way.
+    tank(KIND_STRV122, TANK_CAMO, 0.4, Some([0.5, 0.74, -2.6]), Some([0.6, 0.96, 0.52])).marking(0.62).closed(CREW).tracked(&tracks::PADDED),
     // Gloss black, whoever drives it.
     plain(KIND_SCANNER, Paint::Coats(&[0x0e0f12])).marking(0.25),
     // Its two long blades turn slower than the gunship's five, and its tail rotor about five times as

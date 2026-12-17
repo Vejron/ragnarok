@@ -44,6 +44,7 @@ interface GltfJson {
   scene?: number
   scenes?: { nodes?: number[] }[]
   nodes: {
+    extras?: Record<string, unknown>
     name?: string
     mesh?: number
     skin?: number
@@ -228,6 +229,8 @@ function build(json: GltfJson, bin: ArrayBuffer): Gltf {
       }
     }
     node.name = name
+    // What the model's builder wrote on the node (a tracked vehicle's wheel has its `gearing`).
+    if (n.extras) Object.assign(node.userData, n.extras)
     if (n.matrix) node.setMatrix(n.matrix)
     else {
       if (n.translation) node.position.set(n.translation[0]!, n.translation[1]!, n.translation[2]!)

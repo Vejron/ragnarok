@@ -10,7 +10,7 @@ import type { Pintle, Turret } from '@/entities/units'
 import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
-import { camoOf, lookOf, pick, slideBack, slideOf } from './looks'
+import { camoOf, FAR_WHEELS, lookOf, pick, slideBack, slideOf } from './looks'
 
 export const TANK_MODEL_URL = assetUrl('models/tank.glb')
 
@@ -44,7 +44,9 @@ export async function parseTankModel(data: ArrayBuffer) {
  * part's creases marked for its weathering (`creases.ts`).
  */
 export async function parseTankAsset(data: ArrayBuffer): Promise<Node> {
-  const model = parseModel(data, undefined, { merge: true })
+  // The gun is kept by name: a gun of one material (the Strv 122's bare barrel) would otherwise be joined
+  // into its turret's other parts, and could not be pitched.
+  const model = parseModel(data, undefined, { merge: true, keep: ['gun'] })
   // The model has no uvs: the paint gets them boxed round it, for the camo to lie on.
   const boxed = new Map<Geometry, Geometry>()
   model.traverse((node) => {
@@ -68,7 +70,8 @@ export async function loadTankModel(url = TANK_MODEL_URL) {
  * on the hull with a barrel that nods, and a heavy machine gun that turns and nods on its roof. The
  * driver's head shows in a hatch, the gunner's in the turret's cupola; the machine gunner is a soldier
  * in the roof hatch (`Riders`). Wheels roll with the movement of each track (so turning on the spot rolls them
- * in opposite directions), and each track's links run round with them (`tracks.ts`).
+ * in opposite directions), and each track's links run round with them (`tracks.ts`), the sprocket's teeth
+ * staying between the links.
  */
 export class TankModel implements VehicleModel {
   readonly root = new Group()
@@ -79,7 +82,14 @@ export class TankModel implements VehicleModel {
   /** The roof gun: what turns and what nods; a tank without one (the Strv S) has neither. */
   private readonly roofMount: Node | null
   private readonly roofGun: Node | null
-  private readonly spinners: { node: Node; side: number }[] = []
+  /**
+   * The wheels of each side, and how far each turns for a turn of a road wheel (its `gearing` in the
+   * model, written by `tracked_wheels` in tools/vehicles/common.py): the track goes round the sprocket
+   * and the idler on its own thickness, and the sprocket turns a tooth for each link that goes by.
+   */
+  private readonly spinners: { node: Node; side: number; gearing: number }[] = []
+  /** Its wheels as drawn from further off than `FAR_WHEELS`: plain discs that do not turn (`wheel_far`). */
+  private readonly farWheels: Node | null
   /** Each side's track, its own material scrolled by how far that side has rolled (`tracks.ts`). */
   private readonly tracks: { material: Material; side: number; perMetre: number }[] = []
   private readonly heads: Mesh[] = []
@@ -106,7 +116,7 @@ export class TankModel implements VehicleModel {
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
       const wheel = /^wheel_([LR])_/.exec(node.name)
-      if (wheel) this.spinners.push({ node, side: wheel[1] === 'L' ? -1 : 1 })
+      if (wheel) this.spinners.push({ node, side: wheel[1] === 'L' ? -1 : 1, gearing: typeof node.userData.gearing === 'number' ? node.userData.gearing : 1 })
       const track = /^track_([LR])$/.exec(node.name)
       if (track && node instanceof Mesh && look.tracks) {
         node.material = trackMaterial(look.tracks)
@@ -120,6 +130,8 @@ export class TankModel implements VehicleModel {
     this.gunRest = this.gun.position.z
     this.roofMount = model.getObjectByName('mg') ?? null
     this.roofGun = model.getObjectByName('mg_gun') ?? null
+    this.farWheels = model.getObjectByName('wheel_far') ?? null
+    this.setDistance(0)
 
     const headGeometry = sphereGeometry(0.2, 12, 10)
     for (let seat = 0; seat < CAR_SEATS; seat++) {
@@ -167,7 +179,7 @@ export class TankModel implements VehicleModel {
     this.last.set(position[0], position[1], position[2])
     this.lastYaw = yaw
     this.placed = true
-    for (const { node, side } of this.spinners) node.rotation.x = side < 0 ? this.roll.left : this.roll.right
+    for (const { node, side, gearing } of this.spinners) node.rotation.x = (side < 0 ? this.roll.left : this.roll.right) * gearing
     // The links run round each loop as far as its wheels' rims do: the ground run back as the tank goes on.
     for (const { material, side, perMetre } of this.tracks) {
       const ahead = -(side < 0 ? this.roll.left : this.roll.right) * this.layout.wheelRadius * perMetre
@@ -192,6 +204,17 @@ export class TankModel implements VehicleModel {
         head.material.needsUpdate()
       }
     })
+  }
+
+  /**
+   * Draws its wheels for an eye `metres` off: the turning wheels near, and from further than
+   * `FAR_WHEELS` the model's coarse ones in their place, which stand still.
+   */
+  setDistance(metres: number) {
+    if (!this.farWheels) return
+    const far = metres > FAR_WHEELS
+    this.farWheels.visible = far
+    for (const { node } of this.spinners) node.visible = !far
   }
 
   /** Points the roof gun: its angles are from the turret. */

@@ -38,14 +38,13 @@ import math
 import os
 import sys
 
-import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import MATERIALS, Part, arg, export, material, track, track_loops, tracked_preview
+from common import MATERIALS, Part, arg, export, fit_sprocket, material, track, track_loops, tracked_preview, tracked_wheels
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/pbv.glb")))
@@ -97,8 +96,10 @@ MATERIALS[:] = [
     material("dark", (0.1, 0.1, 0.1)),
     material("metal", (0.2, 0.22, 0.19)),
     material("steel", (0.6, 0.6, 0.56)),
+    # The running gear is plain olive, never camouflaged.
+    material("wheel", (0.24, 0.28, 0.2)),
 ]
-PAINT, DARK, METAL, STEEL = range(4)
+PAINT, DARK, METAL, STEEL, WHEEL = range(5)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -147,10 +148,13 @@ for side in (-1, 1):
     hull.box((side * 1.2, TAIL_Y - 0.02, 0.2), (0.14, 0.03, 0.08), STEEL)
 
 track_objects = []
-track_outer, track_inner = track_loops([SPROCKET, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), IDLER], TRACK_THICKNESS)
+# The sprocket is made the size at which a whole number of links lie round it, so that its teeth stay between them.
+track_wheels, SPROCKET_TEETH, TRACK_LINKS = fit_sprocket([SPROCKET, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), IDLER], 0, TRACK_THICKNESS, TRACK_PITCH)
+SPROCKET = track_wheels[0]
+track_outer, track_inner = track_loops(track_wheels, TRACK_THICKNESS)
 for side in (-1, 1):
     x = side * TRACK_X
-    track_objects.append(track(f"track_{'L' if side < 0 else 'R'}", track_outer, track_inner, x, TRACK_WIDTH, DARK, TRACK_PITCH))
+    track_objects.append(track(f"track_{'L' if side < 0 else 'R'}", track_outer, track_inner, x, TRACK_WIDTH, DARK, TRACK_LINKS))
     # The hull's side: a rail along the roof's edge, the outer skin's seam, and a row of tools on it.
     hull.box((side * (HALF_WIDTH - 0.05), -0.5, ROOF_Z + 0.025), (0.08, 4.0, 0.05), PAINT)
     hull.box((side * (HALF_WIDTH + 0.015), -0.4, 0.3), (0.03, 4.4, 0.04), METAL)
@@ -161,31 +165,10 @@ for side in (-1, 1):
 hull_obj = hull.build()
 
 # --------------------------------------------------------------------------------------------------
-# Wheels: a tyre, a painted dish and a bar across the hub, so that rolling can be seen.
+# Wheels: road wheels with a tyre on a dished wheel, a toothed sprocket and a spoked idler (`tracked_wheels`).
 # --------------------------------------------------------------------------------------------------
-wheel_objects = []
-for side, label in ((-1, "L"), (1, "R")):
-    for index, y in enumerate(ROAD_WHEELS):
-        wheel = Part(f"wheel_{label}_{index}", location=(side * TRACK_X, y, TRACK_Z))
-        wheel.cylinder((0, 0, 0), WHEEL_RADIUS, 0.3, DARK, axis="X", segments=10)
-        wheel.cylinder((0, 0, 0), WHEEL_RADIUS * 0.78, 0.35, PAINT, axis="X", segments=8)
-        wheel.box((0, 0, 0), (0.38, WHEEL_RADIUS * 1.2, 0.06), METAL)
-        wheel_objects.append(wheel.build())
-    # The sprocket is a toothed ring, and the idler a plain small wheel.
-    y, z, radius = SPROCKET
-    wheel = Part(f"wheel_{label}_{len(ROAD_WHEELS)}", location=(side * TRACK_X, y, z))
-    wheel.cylinder((0, 0, 0), radius, 0.3, METAL, axis="X", segments=8)
-    wheel.cylinder((0, 0, 0), radius * 0.55, 0.36, PAINT, axis="X", segments=8)
-    for k in range(2):
-        m = Matrix.Rotation(k * math.pi / 2, 4, "X") @ Matrix.Diagonal((0.34, radius * 2.1, 0.06, 1.0))
-        wheel._tag(bmesh.ops.create_cube(wheel.bm, size=1.0, matrix=m)["verts"], METAL)
-    wheel_objects.append(wheel.build())
-    y, z, radius = IDLER
-    wheel = Part(f"wheel_{label}_{len(ROAD_WHEELS) + 1}", location=(side * TRACK_X, y, z))
-    wheel.cylinder((0, 0, 0), radius, 0.3, METAL, axis="X", segments=10)
-    wheel.cylinder((0, 0, 0), radius * 0.6, 0.35, PAINT, axis="X", segments=8)
-    wheel.box((0, 0, 0), (0.38, radius * 1.3, 0.06), METAL)
-    wheel_objects.append(wheel.build())
+WHEEL_DEPTH = 0.3  # how wide a road wheel is, metres
+wheel_objects = tracked_wheels(TRACK_X, TRACK_Z, WHEEL_RADIUS, WHEEL_DEPTH, ROAD_WHEELS, SPROCKET, IDLER, track_outer, TRACK_LINKS, TRACK_THICKNESS, SPROCKET_TEETH, DARK, WHEEL, METAL)
 
 # --------------------------------------------------------------------------------------------------
 # Turret and gun. The turret is a small drum that leans in to a flat roof, with a hatch, a ring of vision

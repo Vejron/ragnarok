@@ -189,6 +189,9 @@ export function propOf(kind: number): Prop {
   return prop
 }
 
+/** How far from the eye a tracked vehicle's wheels are drawn as its model's coarse `wheel_far`, metres (`looks::tracks::FAR_WHEELS`). */
+export const FAR_WHEELS: number = looks.farWheels
+
 /** How the rotors and propellers are drawn turning (`looks::spin`): how fast a rotor's drawn speed follows, rad/s², and the cases `rotorSpeed`, `propSpeed` and `followSpeed` are held to. */
 export const SPIN = looks.spin
 

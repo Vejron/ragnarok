@@ -2470,7 +2470,17 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             turning.ride(&lifts, seconds);
                             turned.push(shown.id);
                             let car = vehicle_def(shown.kind).car_wheels;
+                            // From far off a tracked vehicle's wheels are its plain ones, which stand still,
+                            // as the browser's `TankModel.setDistance` draws them.
+                            let off = (0..3).map(|k| [x, y, z][k] - (floor[k] + f64::from(head[k]))).map(|d| d * d).sum::<f64>().sqrt();
+                            let far = parts.far_wheels.filter(|_| off > f64::from(looks::tracks::FAR_WHEELS));
+                            if let Some(shape) = far {
+                                bodies.push(Body { shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
+                            }
                             for spinner in &parts.spinners {
+                                if far.is_some() && matches!(spinner.spin, models::Spin::Wheel { .. }) {
+                                    continue;
+                                }
                                 // A car's hurt wheel leans out, and one shot or torn off rolls away; a
                                 // wreck's are all blown off.
                                 let mut moved = turning.moved(spinner, &going);

@@ -55,9 +55,13 @@ def stadium(front, rear, z, radius, steps=8):
     return [p for i, p in enumerate(loop) if i == 0 or p != loop[i - 1]]
 
 
-def track_loops(circles, thickness=0.08, steps=16):
+# How many straight pieces a track goes round a whole wheel in.
+TRACK_STEPS = 32
+
+
+def track_loops(circles, thickness=0.08, steps=TRACK_STEPS):
     """The (y, z) outline of a track drawn tight round `circles` (y, z, radius): the outer loop and the
-    inner one, point for point, for `Part.ring`."""
+    inner one, point for point, for `Part.ring`. They go round anticlockwise seen from +x."""
     samples = []
     for y, z, r in circles:
         for k in range(steps):
@@ -87,28 +91,58 @@ TRACK_INSIDE_V = (0.5, 0.875)
 TRACK_ENDS_V = (0.875, 1.0)
 
 
-def track(name, outer, inner, x, width, mat, pitch, parent=None):
+def track_links(outer, links):
+    """How far round a track's outer loop `outer` each of its points is, in links, when `links` of them
+    lie round it end to end, with the first point again at the end."""
+    n = len(outer)
+    lengths = [math.dist(outer[i], outer[(i + 1) % n]) for i in range(n)]
+    around = [0.0]
+    for length in lengths:
+        around.append(around[-1] + length * links / sum(lengths))
+    return around
+
+
+def fit_sprocket(circles, index, thickness, pitch, steps=TRACK_STEPS):
+    """The wheels a track runs round, `circles` (y, z, radius), with the sprocket, the one at `index`,
+    resized by a centimetre or so to where a whole number of links lie round a full turn of it; that
+    number, its teeth, which then stay between the same links all the way round; and how many links the
+    track is, each about `pitch` metres."""
+    # How long the track's straight pieces round a whole wheel are together, for each metre of its radius.
+    turn = steps * 2 * math.sin(math.pi / steps)
+
+    def length(wheels):
+        outer, _ = track_loops(wheels, thickness, steps)
+        return sum(math.dist(outer[i], outer[(i + 1) % len(outer)]) for i in range(len(outer)))
+
+    y, z, radius = circles[index]
+    links = max(1, round(length(circles) / pitch))
+    teeth = round((radius + thickness) * turn * links / length(circles))
+    fitted = list(circles)
+    for _ in range(16):
+        fitted[index] = (y, z, teeth * length(fitted) / (turn * links) - thickness)
+    return fitted, teeth, links
+
+
+def track(name, outer, inner, x, width, mat, links, parent=None):
     """One side's track as its own part, `name` (the client finds `track_L` and `track_R`): the band between
     the loops `outer` and `inner` (as `track_loops` gives them), `width` wide about x = `x`. Its uv's u is
-    how far round the loop a point is, in links of about `pitch` metres (a whole number of them, so the
-    texture meets itself where the loop closes), and its v where the face lies across the link texture
+    how far round the loop a point is, in links (`links` of them in all, a whole number, so the texture
+    meets itself where the loop closes), and its v where the face lies across the link texture
     (`TRACK_TREAD_V` and the others). The inside runs as far round in links as the outside, so a link
     moves round both as one."""
     part = Part(name, parent=parent)
     bm = part.bm
     uv = bm.loops.layers.uv.verify()
     n = len(outer)
-    lengths = [math.dist(outer[i], outer[(i + 1) % n]) for i in range(n)]
-    links = max(1, round(sum(lengths) / pitch))
-    around = [0.0]
-    for length in lengths:
-        around.append(around[-1] + length * links / sum(lengths))
+    around = track_links(outer, links)
     x0, x1 = x - width / 2, x + width / 2
     verts = {(name_, at, i): bm.verts.new((at, *loop[i])) for name_, loop in (("o", outer), ("i", inner)) for at in (x0, x1) for i in range(n)}
 
-    def face(corners, uvs):
+    def face(corners, uvs, smooth=True):
         f = bm.faces.new(corners)
         f.material_index = mat
+        # The tread and the inside bend round the wheels as one surface; the links' ends stay flat.
+        f.smooth = smooth
         for loop_, coords in zip(f.loops, uvs):
             loop_[uv].uv = coords
 
@@ -122,7 +156,7 @@ def track(name, outer, inner, x, width, mat, pitch, parent=None):
         face((verts["i", x0, i], verts["i", x0, j], verts["i", x1, j], verts["i", x1, i]), ((u0, s0), (u1, s0), (u1, s1), (u0, s1)))
         # The links' ends on either side, from the tread to the inside.
         for at in (x0, x1):
-            face((verts["o", at, i], verts["o", at, j], verts["i", at, j], verts["i", at, i]), ((u0, e0), (u1, e0), (u1, e1), (u0, e1)))
+            face((verts["o", at, i], verts["o", at, j], verts["i", at, j], verts["i", at, i]), ((u0, e0), (u1, e0), (u1, e1), (u0, e1)), smooth=False)
     return part.build()
 
 
@@ -195,7 +229,8 @@ def export(out):
         export_skins=False,
         export_cameras=False,
         export_lights=False,
-        export_extras=False,
+        # A wheel's `gearing` and `teeth` (`tracked_wheels`), which both clients read.
+        export_extras=True,
         export_materials="EXPORT",
     )
     valid = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()
@@ -372,6 +407,41 @@ def bury_object(obj):
     bm.free()
 
 
+def convex(part, points, mat):
+    """The smallest convex solid round `points`, its flat sides each one face."""
+    verts = [part.bm.verts.new(p) for p in dict.fromkeys(tuple(round(c, 6) + 0.0 for c in p) for p in points)]
+    made = bmesh.ops.convex_hull(part.bm, input=verts)
+    unused = list({v for v in made["geom_interior"] + made["geom_unused"] if isinstance(v, bmesh.types.BMVert)})
+    bmesh.ops.delete(part.bm, geom=unused, context="VERTS")
+    faces = [f for f in made["geom"] if isinstance(f, bmesh.types.BMFace) and f.is_valid]
+    edges = list({e for f in faces for e in f.edges})
+    bmesh.ops.dissolve_limit(part.bm, angle_limit=math.radians(1), verts=[], edges=edges)
+    for face in {f for e in edges if e.is_valid for f in e.link_faces}:
+        face.material_index = mat
+
+
+def clipped(points, *keep):
+    """The corners of the convex solid round `points`, cut by half-spaces: each of `keep` is a
+    (normal, offset) pair, and keeps where normal · p <= offset. Pieces cut from one solid by the same
+    plane have the same section on it, so they meet without a seam (`convex` them each)."""
+    points = [Vector(p) for p in dict.fromkeys(tuple(round(c, 6) + 0.0 for c in p) for p in points)]
+    for normal, offset in keep:
+        normal = Vector(normal)
+        bm = bmesh.new()
+        verts = [bm.verts.new(p) for p in points]
+        made = bmesh.ops.convex_hull(bm, input=verts)
+        edges = {e for f in made["geom"] if isinstance(f, bmesh.types.BMFace) for e in f.edges}
+        side = {v: normal.dot(v.co) - offset for v in bm.verts}
+        kept = [v.co.copy() for v in bm.verts if v.link_faces and side[v] <= 1e-6]
+        for e in edges:
+            a, b = e.verts
+            if (side[a] < -1e-6 and side[b] > 1e-6) or (side[a] > 1e-6 and side[b] < -1e-6):
+                kept.append(a.co.lerp(b.co, side[a] / (side[a] - side[b])))
+        bm.free()
+        points = [Vector(p) for p in dict.fromkeys(tuple(round(c, 6) + 0.0 for c in p) for p in kept)]
+    return [tuple(p) for p in points]
+
+
 class Part:
     """A mesh under construction: primitives are added in the part's own frame, each with a material."""
 
@@ -491,6 +561,268 @@ class Part:
                 self.bm.faces.new((verts["o", x, i], verts["o", x, j], verts["i", x, j], verts["i", x, i])).material_index = mat
             self.bm.faces.new((verts["o", x0, i], verts["o", x0, j], verts["o", x1, j], verts["o", x1, i])).material_index = mat
             self.bm.faces.new((verts["i", x0, i], verts["i", x0, j], verts["i", x1, j], verts["i", x1, i])).material_index = mat
+
+    def lathe(self, profile, segments=24, closed=False, crease=math.radians(35), at=(0.0, 0.0), smooth=True):
+        """A shape turned about the part's X axis, or one parallel to it through `at` (y, z): `profile`
+        is its outline as (x, radius, material) points, each naming the material of the band from it to
+        the next. An outline that starts or ends on the axis (radius 0) is closed there, by a flat disc
+        where the next point is at the same x, and one that ends off it is left open there; `closed`
+        joins the last point to the first instead, for a ring. With `smooth` the bands are shaded
+        round, and a ring where the outline bends by more than `crease` stays a crisp edge."""
+        count = len(profile)
+        rings = []
+        for x, radius, _ in profile:
+            if radius < 1e-6:
+                rings.append(None)
+                continue
+            rings.append([self.bm.verts.new((x, at[0] + radius * math.cos(2 * math.pi * k / segments), at[1] + radius * math.sin(2 * math.pi * k / segments))) for k in range(segments)])
+        apex = {}
+        for j in range(count if closed else count - 1):
+            i = (j + 1) % count
+            a, b, mat = rings[j], rings[i], profile[j][2]
+            if a is None and b is None:
+                continue
+            faces = []
+            if a is None or b is None:
+                ring, tip = (b, j) if a is None else (a, i)
+                if abs(profile[j][0] - profile[i][0]) < 1e-6:
+                    # A flat end: one face, left flat.
+                    self.bm.faces.new(ring).material_index = mat
+                    continue
+                if tip not in apex:
+                    apex[tip] = self.bm.verts.new((profile[tip][0], at[0], at[1]))
+                faces = [self.bm.faces.new((ring[k], ring[(k + 1) % segments], apex[tip])) for k in range(segments)]
+            else:
+                faces = [self.bm.faces.new((a[k], a[(k + 1) % segments], b[(k + 1) % segments], b[k])) for k in range(segments)]
+            for face in faces:
+                face.material_index = mat
+                face.smooth = smooth
+        # The rings where the outline turns a corner are edges to see, not to shade over.
+        for j in range(count):
+            before, after = (j - 1) % count, (j + 1) % count
+            if rings[j] is None or (not closed and j in (0, count - 1)):
+                continue
+            ax, ar = profile[j][0] - profile[before][0], profile[j][1] - profile[before][1]
+            bx, br = profile[after][0] - profile[j][0], profile[after][1] - profile[j][1]
+            bend = abs(math.atan2(ax * br - ar * bx, ax * bx + ar * br))
+            if bend > crease:
+                for k in range(segments):
+                    edge = self.bm.edges.get((rings[j][k], rings[j][(k + 1) % segments]))
+                    if edge:
+                        edge.smooth = False
+
+    def toothed(self, x0, x1, inner, root, tip, teeth, phase, mat):
+        """A sprocket's ring of teeth, a plate from x0 to x1 about the part's X axis: from `inner` out
+        to the bottom of the gaps at `root`, with `teeth` teeth standing to `tip`, each narrowing to
+        its end, the first pointing along `phase` (radians from +y towards +z)."""
+        pitch = 2 * math.pi / teeth
+
+        def at(x, radius, angle):
+            return self.bm.verts.new((x, radius * math.cos(angle), radius * math.sin(angle)))
+
+        # Round each side of the plate: either flank of every tooth at the root and at the tip, and the
+        # inner edge under the flanks.
+        sides = []
+        for x in (x0, x1):
+            low, foot, top = [], [], []
+            for k in range(teeth):
+                a = phase + k * pitch
+                for flank in (-1, 1):
+                    low.append(at(x, inner, a + flank * 0.27 * pitch))
+                    foot.append(at(x, root, a + flank * 0.27 * pitch))
+                    top.append(at(x, tip, a + flank * 0.11 * pitch))
+            sides.append((low, foot, top))
+        faces = []
+        n = 2 * teeth
+        for low, foot, top in sides:
+            for i in range(n):
+                j = (i + 1) % n
+                faces.append(self.bm.faces.new((low[i], low[j], foot[j], foot[i])))
+                if i % 2 == 0:
+                    faces.append(self.bm.faces.new((foot[i], foot[j], top[j], top[i])))
+        (_, foot0, top0), (_, foot1, top1) = sides
+        for i in range(n):
+            j = (i + 1) % n
+            if i % 2 == 0:
+                # A tooth: its two flanks and its end.
+                faces.append(self.bm.faces.new((foot0[i], top0[i], top1[i], foot1[i])))
+                faces.append(self.bm.faces.new((top0[i], top0[j], top1[j], top1[i])))
+                faces.append(self.bm.faces.new((top0[j], foot0[j], foot1[j], top1[j])))
+            else:
+                # The bottom of the gap to the next tooth.
+                faces.append(self.bm.faces.new((foot0[i], foot0[j], foot1[j], foot1[i])))
+        for face in faces:
+            face.material_index = mat
+
+
+def bolts(part, x, out, ring, size, mat, count=5):
+    """A ring of `count` six-sided bolt heads `ring` metres from the part's X axis, standing `out` (-1 or 1)
+    from the face at `x`, each `size` metres across its corners."""
+    for k in range(count):
+        a = 2 * math.pi * k / count
+        part.lathe([(x + out * 0.016, 0.0, mat), (x + out * 0.016, size / 2, mat), (x, size / 2, mat)], 6, at=(ring * math.cos(a), ring * math.sin(a)), smooth=False)
+
+
+def road_wheel(part, radius, depth, out, tyre, paint, metal):
+    """A tracked vehicle's road wheel in `part`, turning about its X axis: a rubber tyre on a dished steel
+    wheel, with a hub cap, a ring of bolts and five ribs across the dish, which show it rolling. The
+    dish is on the side `out` (-1 or 1, the side away from the hull); the side nobody sees is plain.
+    The tyre, whose outline is what is seen, is turned finer than the dish inside it."""
+    h = depth / 2
+    part.lathe(
+        [
+            (out * h, 0.78 * radius, tyre),
+            (out * h, 0.94 * radius, tyre),
+            (out * (h - 0.025), radius, tyre),
+            (-out * h, radius, tyre),
+            (-out * h, 0.0, tyre),
+        ],
+        24,
+    )
+    # The dish's rim ends under the tyre's wall.
+    part.lathe(
+        [
+            (out * (h + 0.035), 0.0, metal),
+            (out * (h + 0.035), 0.13 * radius, metal),
+            (out * h, 0.22 * radius, paint),
+            (out * h, 0.36 * radius, paint),
+            (out * (h - 0.05), 0.48 * radius, paint),
+            (out * (h - 0.012), 0.84 * radius, paint),
+        ],
+        12,
+    )
+    bolts(part, out * h, out, 0.29 * radius, 0.09 * radius, metal)
+    for k in range(5):
+        a = 2 * math.pi * (k + 0.5) / 5
+        m = Matrix.Rotation(a, 4, "X") @ Matrix.Translation((out * (h - 0.02), 0.6 * radius, 0.0)) @ Matrix.Diagonal((0.04, 0.26 * radius, 0.022, 1.0))
+        verts = bmesh.ops.create_cube(part.bm, size=1.0, matrix=m)["verts"]
+        part._tag(verts, paint)
+        # The face of a rib that lies in the dish is never seen.
+        hidden = [f for f in {f for v in verts for f in v.link_faces} if all(abs(v.co.x - out * (h - 0.04)) < 1e-6 for v in f.verts)]
+        bmesh.ops.delete(part.bm, geom=hidden, context="FACES_ONLY")
+
+
+def idler_wheel(part, radius, depth, paint, metal):
+    """A tracked vehicle's idler in `part`, turning about its X axis: a steel rim the track runs on, on six
+    spokes from its hub. The same from either side."""
+    h = depth / 2
+    part.lathe([(h, radius, metal), (-h, radius, paint), (-h, 0.8 * radius, paint), (h, 0.8 * radius, paint)], 24, closed=True)
+    part.lathe(
+        [
+            (h + 0.03, 0.0, metal),
+            (h + 0.03, 0.15 * radius, metal),
+            (h, 0.3 * radius, paint),
+            (-h, 0.3 * radius, metal),
+            (-(h + 0.03), 0.15 * radius, metal),
+            (-(h + 0.03), 0.0, metal),
+        ],
+        12,
+    )
+    for k in range(6):
+        m = Matrix.Rotation(2 * math.pi * k / 6, 4, "X") @ Matrix.Translation((0.0, 0.56 * radius, 0.0)) @ Matrix.Diagonal((depth * 0.55, 0.52 * radius, 0.3 * radius, 1.0))
+        part._tag(bmesh.ops.create_cube(part.bm, size=1.0, matrix=m)["verts"], paint)
+
+
+def sprocket_wheel(part, radius, depth, out, teeth, phase, paint, metal):
+    """A tracked vehicle's sprocket in `part`, turning about its X axis: a drum with a ring of `teeth` teeth
+    at its end on the side `out` (-1 or 1, the side away from the hull), which stand up through the
+    track that lies at `radius`, the first pointing along `phase` (radians from +y towards +z)."""
+    h = depth / 2
+    part.lathe(
+        [
+            (out * (h + 0.03), 0.0, metal),
+            (out * (h + 0.03), 0.16 * radius, metal),
+            (out * h, 0.26 * radius, paint),
+            (out * h, 0.52 * radius, paint),
+            (-out * h, 0.52 * radius, paint),
+            (-out * h, 0.0, paint),
+        ],
+        16,
+    )
+    bolts(part, out * h, out, 0.39 * radius, 0.1 * radius, metal, count=6)
+    x0, x1 = sorted((out * (h - 0.05), out * (h - 0.015)))
+    part.toothed(x0, x1, 0.45 * radius, radius - 0.05, radius + 0.02, teeth, phase, metal)
+
+
+def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links, thickness, teeth, tyre, paint, metal):
+    """The wheels of both tracks of a tracked vehicle, as the clients find them: `wheel_L_<n>` and
+    `wheel_R_<n>`, the road wheels first (at the y's `road`, front first, `radius` across and `depth`
+    wide, their axles `axle_z` high), then the sprocket and the idler (each y, z, radius), `x` out from
+    the middle. `outer` is the track's outer loop (`track_loops`) round wheels fitted by `fit_sprocket`,
+    which gave `teeth` and the track's `links`.
+
+    The sprocket's teeth stand in the middle of the track's links (`track`), and stay there as both
+    turn: the sprocket and the idler carry how far they turn for each turn of a road wheel as `gearing`,
+    since the track goes round them on its own thickness, and the sprocket its `teeth`."""
+    around = track_links(outer, links)
+    per_metre = links / sum(math.dist(outer[i], outer[(i + 1) % len(outer)]) for i in range(len(outer)))
+    # A point of the loop on the sprocket with the next one on it too: the links run on round it from there.
+    sy, sz, sr = sprocket
+    on = [abs(math.dist(p, (sy, sz)) - (sr + thickness)) < 1e-6 for p in outer]
+    first = next(i for i in range(len(outer)) if on[i] and on[(i + 1) % len(outer)])
+    angle = math.atan2(outer[first][1] - sz, outer[first][0] - sy)
+    # The middle of a link is half a link on from where two meet (where its u is whole).
+    phase = angle + (0.5 - around[first] % 1.0) * 2 * math.pi / teeth
+    objects = []
+
+    def again(name, mesh, location):
+        """Another wheel of a mesh already built, which the file then holds once."""
+        obj = bpy.data.objects.new(name, mesh)
+        obj.location = location
+        bpy.context.scene.collection.objects.link(obj)
+        return obj
+
+    iy, iz, ir = idler
+    spoked = None
+    for side, label in ((-1, "L"), (1, "R")):
+        first = None
+        for index, y in enumerate(road):
+            if first is None:
+                wheel = Part(f"wheel_{label}_{index}", location=(side * x, y, axle_z))
+                road_wheel(wheel, radius, depth, side, tyre, paint, metal)
+                first = wheel.build()
+                objects.append(first)
+            else:
+                objects.append(again(f"wheel_{label}_{index}", first.data, (side * x, y, axle_z)))
+        wheel = Part(f"wheel_{label}_{len(road)}", location=(side * x, sy, sz))
+        sprocket_wheel(wheel, sr, depth, side, teeth, phase, paint, metal)
+        obj = wheel.build()
+        # One tooth for each link that goes by.
+        obj["gearing"] = radius * per_metre * 2 * math.pi / teeth
+        obj["teeth"] = teeth
+        objects.append(obj)
+        # The idler is the same from either side, so both sides have the one mesh of it.
+        name, location = f"wheel_{label}_{len(road) + 1}", (side * x, iy, iz)
+        if spoked is None:
+            wheel = Part(name, location=location)
+            idler_wheel(wheel, ir, depth, paint, metal)
+            spoked = wheel.build()
+            obj = spoked
+        else:
+            obj = again(name, spoked.data, location)
+        obj["gearing"] = radius / (ir + thickness)
+        objects.append(obj)
+    objects.append(far_wheels(x, axle_z, radius, depth, road, sprocket, idler, tyre, paint, metal))
+    return objects
+
+
+def far_wheels(x, axle_z, radius, depth, road, sprocket, idler, tyre, paint, metal):
+    """Every wheel of both tracks as the clients draw them from far off (`looks::tracks::FAR_WHEELS`
+    metres), in place of `wheel_L_<n>` and `wheel_R_<n>`: one part, `wheel_far`, of plain twelve-sided
+    discs where the wheels are, which does not turn, as a round wheel looks the same turned. A road
+    wheel is its tyre round a flat dish, the sprocket a drum rimmed in steel where its teeth are, and
+    the idler its steel rim round a flat middle."""
+    part = Part("wheel_far")
+    h = depth / 2
+    sy, sz, sr = sprocket
+    iy, iz, ir = idler
+    wheels = [(y, axle_z, radius, paint, tyre) for y in road] + [(sy, sz, sr, paint, metal), (iy, iz, ir, paint, metal)]
+    for side in (-1, 1):
+        for y, z, r, middle, rim in wheels:
+            out, inside = side * (x + h), side * (x - h)
+            part.lathe([(out, 0.0, middle), (out, 0.8 * r, rim), (out, r, rim), (inside, r, rim), (inside, 0.0, rim)], 12, at=(y, z))
+    return part.build()
+
 
 
 class Bird(Part):

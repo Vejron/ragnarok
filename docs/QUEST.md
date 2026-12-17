@@ -597,7 +597,9 @@ Most of it is the browser's look ported to the engine; each module's header name
   same red Volvo. Vehicles' panes are as see-through as the browser's (`models::seen_through`), a list
   of their own (`PANES`) after the glass, writing no depth.
 - **Moving parts** (`spin.rs`): `wheel_*`, `rotor`, `tail_rotor`, `prop`, `steering` and `ski_F*` nodes
-  are shapes about their own points, turned by `KindLook::rotor`, `KindLook::prop` and `looks::spin`;
+  are shapes about their own points, turned by `KindLook::rotor`, `KindLook::prop` and `looks::spin`,
+  a tracked vehicle's sprocket and idler by the `gearing` their nodes carry in the model; from further
+  than `looks::tracks::FAR_WHEELS` a tracked vehicle's wheels are its model's still `wheel_far` instead;
   a gun runs back by its kind's stroke (`recoil::Slide`).
 - **Tyres** (`tyres.rs`, `looks::tyres`): marks are `vkengine::ruts`, quads kept on the CPU in the
   world's metres and written into each frame's own buffer, so nothing is shared between frames.

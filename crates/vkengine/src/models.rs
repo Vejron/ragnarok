@@ -311,6 +311,13 @@ impl<'a> Model<'a> {
         false
     }
 
+    /// A number the model's builder wrote on the node named `name` under `key` (a glTF node's
+    /// `extras`): a tracked vehicle's wheel has its `gearing`. Nothing for a node without it.
+    pub fn extra(&self, name: &str, key: &str) -> Option<f32> {
+        let node = self.file.json["nodes"].as_array()?.iter().find(|node| node["name"].as_str() == Some(name))?;
+        node["extras"][key].as_f64().map(|value| value as f32)
+    }
+
     /// Where the node named `name` is at rest, in the model, metres: the point that what hangs
     /// under it turns about. Nothing for a model without such a node.
     pub fn origin(&self, name: &str) -> Option<[f32; 3]> {

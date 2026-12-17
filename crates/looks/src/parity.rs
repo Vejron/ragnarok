@@ -309,6 +309,7 @@ fn effects_json() -> String {
         format!("\"hull\": {}", hull_json()),
         format!("\"wear\": {}", wear_json()),
         format!("\"spin\": {}", spin_json()),
+        format!("\"farWheels\": {}", crate::tracks::FAR_WHEELS),
         format!("\"underfoot\": {}", ground_json()),
         format!("\"sounds\": {}", sounds_json()),
         format!("\"engines\": [{}\n  ]", list(SOUNDS, |sound| format!("\n    {}", kind_sound(sound)))),

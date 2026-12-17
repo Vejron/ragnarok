@@ -5,11 +5,11 @@ use super::*;
 /// The Strv 122 (`KIND_STRV122`): the Swedish Leopard 2 with a wedge of add-on armour on its turret,
 /// the heaviest tank in the game. A driver (seat 0) in the hull front, a gunner (seat 1) who aims the
 /// turret and fires the 120 mm gun, and a commander (seat 2) out of the roof hatch on a 7.62 mm
-/// machine gun. Its size and shape are the real tank's. Same body axes as the car.
+/// machine gun on the loader's hatch. Its size and shape are the real tank's. Same body axes as the car.
 pub const STRV122_SEATS: usize = 3;
-/// Half the hull's bounding box, metres: 7.72 m long, 3.54 m wide over the tracks and their skirts and
-/// 1.35 m deep from the belly, which is 0.5 m off the ground, to the hull roof, 1.85 m off it.
-pub const STRV122_HALF_EXTENTS: [f32; 3] = [1.77, 0.675, 3.86];
+/// Half the hull's bounding box, metres: 7.72 m long, 3.94 m wide over the add-on armour on the front of
+/// its skirts and 1.35 m deep from the belly, which is 0.5 m off the ground, to the hull roof, 1.85 m off it.
+pub const STRV122_HALF_EXTENTS: [f32; 3] = [1.97, 0.675, 3.86];
 /// Road wheel radius, metres: the real wheels are 0.79 m across.
 pub const STRV122_WHEEL_RADIUS: f32 = 0.4;
 /// How far each track runs from the middle, metres.
@@ -24,15 +24,17 @@ pub const STRV122_SUSPENSION_REST: f32 = 0.54;
 pub const STRV122_MAX_SPEED: f32 = 17.0;
 /// Yaw rate at full stick, rad/s: a slower pivot than the lighter tanks.
 pub const STRV122_TURN_RATE: f32 = 1.0;
-/// Where the turret ring sits in the hull frame (the middle of the turret's solid), a little ahead of
-/// the hull's middle.
-pub const STRV122_TURRET_PIVOT: [f32; 3] = [0.0, 1.075, -0.3];
-/// How far the muzzle is from the ring, metres: the 120 mm gun reaches 2.25 m past the nose, which makes
-/// the tank 9.97 m long with the gun forward.
-pub const STRV122_BARREL_LENGTH: f32 = 5.8;
-/// The turret is solid: a cylinder on the ring, its base the hull's roof and its top 2.6 m off the ground.
+/// Where the turret ring sits in the hull frame, a little ahead of the hull's middle, at the height of
+/// the gun's bore, which is low in the turret: the turret turns about it and the gun nods about it.
+pub const STRV122_TURRET_PIVOT: [f32; 3] = [0.0, 0.81, -0.3];
+/// How far the muzzle is from the ring, metres: the 120 mm gun reaches 1.9 m past the nose, which makes
+/// the tank 9.6 m long with the gun forward.
+pub const STRV122_BARREL_LENGTH: f32 = 5.45;
+/// The turret is solid: a cylinder over the ring, its base the hull's roof and its top 2.72 m off the
+/// ground, so its middle is above the gun.
+pub const STRV122_TURRET_CENTRE: [f32; 3] = [0.0, 1.065, -0.3];
 pub const STRV122_TURRET_RADIUS: f32 = 1.3;
-pub const STRV122_TURRET_HALF_HEIGHT: f32 = 0.4;
+pub const STRV122_TURRET_HALF_HEIGHT: f32 = 0.475;
 /// How fast the turret and barrel follow the gunner's aim, rad/s.
 pub const STRV122_TURRET_SLEW: f32 = 1.5;
 pub const STRV122_BARREL_SLEW: f32 = 1.0;
@@ -46,13 +48,13 @@ pub const STRV122_TURRET_HP: u8 = 110;
 
 /// The seat that works the roof machine gun.
 pub const STRV122_MG_SEAT: usize = 2;
-/// Where the roof gun turns, from the turret ring in the turret's frame, over the commander's hatch on
-/// the right at the back of the roof.
-pub const STRV122_MG_AT: [f32; 3] = [0.55, 0.55, 0.45];
-/// The commander's head from the ring, with the turret ahead: out of the hatch, behind the gun, and
-/// clear over the turret's solid.
-pub const STRV122_MG_HEAD: [f32; 3] = [0.55, 0.95, 0.9];
-pub const STRV122_MG_LENGTH: f32 = 1.0;
+/// Where the roof gun turns, from the turret ring in the turret's frame: on the ring of the loader's
+/// hatch on the left of the roof, at its outer edge.
+pub const STRV122_MG_AT: [f32; 3] = [-0.95, 0.94, 0.365];
+/// The commander's head from the ring, with the turret ahead: out of the loader's hatch, beside the gun,
+/// and clear over the turret's solid.
+pub const STRV122_MG_HEAD: [f32; 3] = [-0.58, 1.34, 0.52];
+pub const STRV122_MG_LENGTH: f32 = 0.68;
 /// How far the roof gun turns either side of where the cannon points, and its elevation, radians (+ is up).
 pub const STRV122_MG_YAW_LIMIT: f32 = 1.57;
 pub const STRV122_MG_PITCH_MIN: f32 = -0.2;
@@ -74,13 +76,10 @@ const PROFILE: &[[f32; 2]] = &[[-3.86, 0.0], [-2.7, 0.675], [3.55, 0.675], [3.86
 
 /// A modern tank's armour: the thickest on the turret's wedge and its mantlet, a glacis that lies so
 /// flat that a level shot has four times its thickness to get through, and thin plates over the engine
-/// and under the hull. The driver looks out through a periscope in the glacis and the gunner through a
-/// sight beside the gun; a well-aimed round can go in through either.
+/// and under the hull. It has no slit a round can go in through.
 const ARMOR: Armor = Armor {
     plates: &[
-        Plate::slit("driver's periscope", Zone::Top, Box3::new([0.45, 0.384, -3.2], [0.16, 0.06, 0.1])).looks(Zone::Front),
-        Plate::slit("gunner's sight", Zone::Front, Box3::new([0.55, 1.25, -1.55], [0.07, 0.04, 0.1])).on(0),
-        Plate::hull("mantlet", Zone::Front, 100.0).on(0).within(Box3::new([0.0, 1.075, -1.62], [0.4, 0.3, 0.15])).glances(72.0),
+        Plate::hull("mantlet", Zone::Front, 100.0).on(0).within(Box3::new([0.0, 0.81, -1.85], [0.4, 0.3, 0.15])).glances(72.0),
         Plate::hull("turret front", Zone::Front, 120.0).on(0).sloped(20.0).glances(68.0),
         Plate::hull("turret roof", Zone::Top, 15.0).on(0).glances(80.0),
         Plate::hull("turret side", Zone::Side, 45.0).on(0).all_round().glances(70.0),
@@ -102,7 +101,7 @@ const ARMOR: Armor = Armor {
         Module::new(Part::Fuel, [0.0, -0.35, 1.3], [1.2, 0.25, 0.4], 70),
         Module::new(Part::Ammo, [-0.95, 0.0, -2.5], [0.45, 0.35, 0.6], 90),
         Module::crew(0, [0.5, 0.0, -2.7], [0.4, 0.5, 0.5]),
-        Module::new(Part::Breech, [0.0, 1.075, -0.95], [0.18, 0.16, 0.35], 80).in_turret(),
+        Module::new(Part::Breech, [0.0, 0.81, -0.95], [0.18, 0.16, 0.35], 80).in_turret(),
         Module::crew(1, [0.0, 1.05, 0.0], [0.6, 0.45, 0.6]).in_turret(),
     ],
     canvas: false,
@@ -149,7 +148,7 @@ pub(super) const STRV122: VehicleDef = VehicleDef {
         buttons: Buttons::Boost,
         boost: Some(Boost::HEAVY),
         aims: false,
-        solids: &[Solid { shape: Shape::Cylinder { half_height: STRV122_TURRET_HALF_HEIGHT, radius: STRV122_TURRET_RADIUS }, at: STRV122_TURRET_PIVOT, role: Role::Turret }],
+        solids: &[Solid { shape: Shape::Cylinder { half_height: STRV122_TURRET_HALF_HEIGHT, radius: STRV122_TURRET_RADIUS }, at: STRV122_TURRET_CENTRE, role: Role::Turret }],
         tongue: 0.0,
         slide: 0.0,
         roll: 0.0,

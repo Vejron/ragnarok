@@ -34,14 +34,13 @@ import math
 import os
 import sys
 
-import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import MATERIALS, Part, arg, export, material, track, track_loops, tracked_preview
+from common import MATERIALS, Part, arg, export, fit_sprocket, material, track, track_loops, tracked_preview, tracked_wheels
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/strvs.glb")))
@@ -100,8 +99,10 @@ MATERIALS[:] = [
     material("dark", (0.1, 0.1, 0.1)),
     material("metal", (0.2, 0.22, 0.19)),
     material("steel", (0.6, 0.6, 0.56)),
+    # The running gear is plain olive, never camouflaged.
+    material("wheel", (0.24, 0.28, 0.2)),
 ]
-PAINT, DARK, METAL, STEEL = range(4)
+PAINT, DARK, METAL, STEEL, WHEEL = range(5)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -139,7 +140,10 @@ def sponson_z(y):
 
 
 track_objects = []
-track_outer, track_inner = track_loops([SPROCKET, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), IDLER], TRACK_THICKNESS)
+# The sprocket is made the size at which a whole number of links lie round it, so that its teeth stay between them.
+track_wheels, SPROCKET_TEETH, TRACK_LINKS = fit_sprocket([SPROCKET, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), IDLER], 0, TRACK_THICKNESS, TRACK_PITCH)
+SPROCKET = track_wheels[0]
+track_outer, track_inner = track_loops(track_wheels, TRACK_THICKNESS)
 for side in (-1, 1):
     # The sponson over the track, flush with the track's outer edge, and the flotation screen's lip along its top.
     x0, x1 = sorted((side * (BODY_HALF - 0.08), side * HALF_WIDTH))
@@ -148,7 +152,7 @@ for side in (-1, 1):
     strip(SPONSON_TOP, x0, x1, 0.08, PAINT)
     # The track, tight round the sprocket, the road wheels and the idler.
     x = side * TRACK_X
-    track_objects.append(track(f"track_{'L' if side < 0 else 'R'}", track_outer, track_inner, x, TRACK_WIDTH, DARK, TRACK_PITCH))
+    track_objects.append(track(f"track_{'L' if side < 0 else 'R'}", track_outer, track_inner, x, TRACK_WIDTH, DARK, TRACK_LINKS))
     # Nine jerrycans hang from the sponson as a skirt over the track's top run.
     for n in range(9):
         hull.box((side * (HALF_WIDTH + 0.07), 1.65 - n * 0.46, -0.3), (0.16, 0.38, 0.47), PAINT)
@@ -206,32 +210,10 @@ for x, y in ((-1.15, -1.5), (1.15, -1.9)):
 hull_obj = hull.build()
 
 # --------------------------------------------------------------------------------------------------
-# Wheels: a tyre, a painted dish and a bar across the hub, so that rolling can be seen.
+# Wheels: road wheels with a tyre on a dished wheel, a toothed sprocket and a spoked idler (`tracked_wheels`).
 # --------------------------------------------------------------------------------------------------
-wheel_objects = []
-for side, label in ((-1, "L"), (1, "R")):
-    for index, y in enumerate(ROAD_WHEELS):
-        wheel = Part(f"wheel_{label}_{index}", location=(side * TRACK_X, y, TRACK_Z))
-        wheel.cylinder((0, 0, 0), WHEEL_RADIUS, 0.42, DARK, axis="X", segments=12)
-        wheel.cylinder((0, 0, 0), WHEEL_RADIUS * 0.8, 0.48, PAINT, axis="X", segments=8)
-        wheel.cylinder((0, 0, 0), WHEEL_RADIUS * 0.3, 0.54, METAL, axis="X", segments=6)
-        wheel.box((0, 0, 0), (0.51, WHEEL_RADIUS * 1.2, 0.07), METAL)
-        wheel_objects.append(wheel.build())
-    # The sprocket is a toothed ring, and the idler a plain small wheel.
-    y, z, radius = SPROCKET
-    wheel = Part(f"wheel_{label}_4", location=(side * TRACK_X, y, z))
-    wheel.cylinder((0, 0, 0), radius, 0.46, METAL, axis="X", segments=8)
-    wheel.cylinder((0, 0, 0), radius * 0.55, 0.54, PAINT, axis="X", segments=8)
-    for k in range(2):
-        m = Matrix.Rotation(k * math.pi / 2, 4, "X") @ Matrix.Diagonal((0.5, radius * 2.1, 0.07, 1.0))
-        wheel._tag(bmesh.ops.create_cube(wheel.bm, size=1.0, matrix=m)["verts"], METAL)
-    wheel_objects.append(wheel.build())
-    y, z, radius = IDLER
-    wheel = Part(f"wheel_{label}_5", location=(side * TRACK_X, y, z))
-    wheel.cylinder((0, 0, 0), radius, 0.42, METAL, axis="X", segments=10)
-    wheel.cylinder((0, 0, 0), radius * 0.6, 0.48, PAINT, axis="X", segments=8)
-    wheel.box((0, 0, 0), (0.51, radius * 1.3, 0.07), METAL)
-    wheel_objects.append(wheel.build())
+WHEEL_DEPTH = 0.42  # how wide a road wheel is, metres
+wheel_objects = tracked_wheels(TRACK_X, TRACK_Z, WHEEL_RADIUS, WHEEL_DEPTH, ROAD_WHEELS, SPROCKET, IDLER, track_outer, TRACK_LINKS, TRACK_THICKNESS, SPROCKET_TEETH, DARK, WHEEL, METAL)
 
 # --------------------------------------------------------------------------------------------------
 # The gun: an armoured collar where it leaves the glacis, the fume extractor over the nose and a very long

@@ -3,6 +3,13 @@
 //! wheels as the vehicle drives; its model's track parts carry how far along the loop each point is, in
 //! links (`track` in `tools/vehicles/common.py`). The Quest draws a plain band.
 
+/// How far from the eye a tracked vehicle's wheels are drawn as its model's coarse `wheel_far`, metres:
+/// plain twelve-sided discs that do not turn, rather than the turning wheels with their tyres, bolts,
+/// ribs and the sprocket's teeth, which are less than a pixel across from there
+/// (`far_wheels` in `tools/vehicles/common.py`). The browser's `TankModel` and the Quest swap them
+/// at this distance.
+pub const FAR_WHEELS: f32 = 40.0;
+
 /// How a kind's track links look.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tracks {

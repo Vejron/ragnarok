@@ -25,8 +25,11 @@ const UNDERSIDE = -0.6
  * flat face; in w, 16 × a bit for each of those that is an inward crease, plus the corner's height
  * `heightOf(vertex)` (0 to 16 m). The triangles come back indexed, each corner its own vertex. An edge that no other face shares (a plate's) is an outward crease, and
  * so is a face folded back on itself; an edge on a face that looks down gathers dirt as an inward one.
+ * An edge the model shades smoothly across (both faces have the same normals at its two ends) is part
+ * of a curved surface, and no crease however coarsely it is cut. Without `creased` no edge is one:
+ * the part is only dusted and streaked.
  */
-export function creaseData(geometry: Geometry, heightOf: (vertex: number) => number): Geometry {
+export function creaseData(geometry: Geometry, heightOf: (vertex: number) => number, creased = true): Geometry {
   const flat = geometry.toNonIndexed()
   const p = flat.positions
   const triangles = Math.floor(p.length / 9)
@@ -58,6 +61,18 @@ export function creaseData(geometry: Geometry, heightOf: (vertex: number) => num
     }
   }
 
+  // Whether the corners `a` and `b` of triangle `t` have the same normals in triangle `u`, which shares that edge.
+  const shading = flat.normals
+  const smoothAcross = (t: number, a: number, b: number, u: number) => {
+    if (!shading) return false
+    return [a, b].every((c) => {
+      const there = [0, 1, 2].find((d) => key(u, d) === key(t, c))
+      if (there === undefined) return false
+      const i = (t * 3 + c) * 3, k = (u * 3 + there) * 3
+      return shading[i]! * shading[k]! + shading[i + 1]! * shading[k + 1]! + shading[i + 2]! * shading[k + 2]! > 0.999
+    })
+  }
+
   const custom = new Float32Array(triangles * 12)
   for (let t = 0; t < triangles; t++) {
     const nx = normals[t * 3]!, ny = normals[t * 3 + 1]!, nz = normals[t * 3 + 2]!
@@ -78,7 +93,9 @@ export function creaseData(geometry: Geometry, heightOf: (vertex: number) => num
       }
       let sharpness = 1
       let inward = false
-      if (other >= 0) {
+      if (!creased || (other >= 0 && smoothAcross(t, a, b, Math.floor(other / 3)))) {
+        sharpness = 0
+      } else if (other >= 0) {
         const u = Math.floor(other / 3)
         const bend = Math.acos(Math.min(Math.max(best, -1), 1))
         sharpness = smoothstep(GENTLE, SHARP, bend)
@@ -116,7 +133,9 @@ export function creaseData(geometry: Geometry, heightOf: (vertex: number) => num
 /**
  * Gives every lit mesh under `root` the crease data `creaseData` writes, with each corner's height
  * over the lowest point of the whole model as it stands at rest. A wheel's (a node named `wheel_*`
- * or under one) is the height of its hub at every corner, so its streaks do not turn with it.
+ * or under one) is the height of its hub at every corner, so its streaks do not turn with it, and it
+ * has no creases: its rings are cut coarsely round, and a crease along a ring falls on only every other
+ * triangle of the band beside it, which chips and dirties the wheel in a sawtooth.
  * Meshes that share a geometry share the result, as they did the geometry. A track (`track_L`,
  * `track_R`) is left as it is: it is drawn as moving links instead (`tracks.ts`).
  */
@@ -141,7 +160,7 @@ export function markCreases(root: Node) {
       const source = mesh.geometry
       const flat = source.indices ? source.toNonIndexed() : source
       const p = flat.positions
-      geometry = creaseData(flat, (vertex) => (hub ? hubHeight : mesh.localToWorld(point.set(p[vertex * 3]!, p[vertex * 3 + 1]!, p[vertex * 3 + 2]!)).y - lowest))
+      geometry = creaseData(flat, (vertex) => (hub ? hubHeight : mesh.localToWorld(point.set(p[vertex * 3]!, p[vertex * 3 + 1]!, p[vertex * 3 + 2]!)).y - lowest), !hub)
       done.set(source, geometry)
     }
     mesh.geometry = geometry

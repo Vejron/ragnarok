@@ -309,7 +309,12 @@ export class Vehicles implements Presenter<Frame> {
       if (model.hubPoints.length > 0) model.setHeights(this.heights(kind, model.hubPoints, drawnAt, drawnTurn), frame.dt)
     }
     model.update(drawnAt, drawnTurn, steer, seats, turret, arms)
-    if (model instanceof TankModel) model.setPintle(pintle)
+    if (model instanceof TankModel) {
+      model.setPintle(pintle)
+      // Its wheels are drawn plain from far off.
+      const camera = this.world.fx().camera
+      model.setDistance(Math.hypot(x - camera.x, y - camera.y, z - camera.z))
+    }
     if ((model instanceof PlaneModel || model instanceof RotorModel) && model.cockpit) {
       const pilot = this.world.piloting?.() === id
       const helicopter = model instanceof RotorModel

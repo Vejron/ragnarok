@@ -274,8 +274,8 @@ diesel, Swedish splinter camouflage in schemes picked by id. Not at the dealers.
 
 ### Strf 90
 
-`strf.rs`. A CV90 infantry fighting vehicle: a driver, a gunner on a 40 mm autocannon in a turret set
-forward of the middle, and two troops sealed in the back. Quicker than the tank and stays upright at
+`strf.rs`. A CV90 infantry fighting vehicle: a driver, a gunner on a 40 mm autocannon in a turret a
+little left of the middle, and two troops sealed in the back. Quicker than the tank and stays upright at
 full stick flat out; thinner armour all round.
 
 - **The cannon** turns all the way round and lifts steep enough for aircraft, fires five rounds a
@@ -286,7 +286,8 @@ full stick flat out; thinner armour all round.
 - **The ramp.** Everyone who leaves stands behind it (`exit: Some(STRF_RAMP_EXIT)`), or beside it if
   the ramp is blocked.
 
-Model: `tools/vehicles/build_strf.py`; `StrfModel` is a `TankModel` in Swedish camouflage.
+Model: `tools/vehicles/build_strf.py`, its outlines measured from a detailed model of the CV9040C (the
+low-poly-model skill); `StrfModel` is a `TankModel` in Swedish camouflage.
 
 ### Pbv 302
 

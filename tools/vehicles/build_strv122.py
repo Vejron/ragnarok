@@ -7,20 +7,25 @@ and exports it to client/public/models/strv122.glb.
 
 Everything is procedural and flat-shaded, a few thousand triangles in all.
 
+Its outlines are traced from a detailed model, "Stridsvagn 122B+ (War Thunder)" by KojfDiscord, CC-BY-4.0
+(https://sketchfab.com/3d-models/stridsvagn-122b-war-thunder-c3d0b95cb14441188690b0d6b74d2431), credited
+in client/public/models/CREDITS.md: its hull's side and plan, its turret's sections and roof heights,
+the two planes of the wedge, the bustle and its stowage, the gun's profile, and where its hatches, grilles and smoke
+dischargers are. That model is not needed to build this one; keep it in tools/vehicles/sources/strv122/,
+which git ignores, to trace it again.
+
 Conventions (as build_tank.py)
   * Blender: Z up, the gun points along +Y, the tank's right hand side is +X. The glTF exporter turns
     that into Y up, gun along -Z, which is the game's vehicle frame, so a game point (x, y, z) is
     Blender (x, -z, y).
-  * Origin is the centre of the hull's bounding box (3.54 x 1.35 x 7.72 m, the real tank's size,
-    STRV122_HALF_EXTENTS). The ground is STRV122_RIDE_HEIGHT (1.18 m) below it.
-  * The shape is the real one's: a long flat glacis from a low nose, a full-width hull with the side
-    skirts hung over seven road wheels a side (sprocket at the back where the engine is, idler at the
-    front, four return rollers), and a wedge turret: a narrow front flaring through angled add-on cheeks
-    to the full width, a deep bustle behind with a stowage bin, the commander's cupola and machine gun on
-    the right at the back of the roof, a periscope block behind the gunner's sight, and a 120 mm
-    smoothbore with a thermal sleeve, a fume extractor and a muzzle reference sensor.
-  * `PROFILE` is the hull's side outline the game drives on and shoots at (`PROFILE` in
-    crates/shared/src/vehicles/strv122.rs): the hull is drawn to it exactly.
+  * Origin is the centre of the hull's bounding box (STRV122_HALF_EXTENTS). The ground is
+    STRV122_RIDE_HEIGHT (1.18 m) below it.
+  * The shape is the real one's: a long, shallow glacis to a low nose; a flat deck; side skirts hung over
+    seven road wheels a side (the sprocket at the back where the engine is, the idler at the front, both
+    high), thick add-on armour on the skirts' front two thirds; and a turret low over the gun, its front a
+    wedge of add-on armour split by the barrel's slot, a bustle with two stowage blocks behind, a smoke
+    discharger box on each flank, the commander's hatch and sight on the right and the loader's hatch with
+    the machine gun on the left.
   * Nodes the game looks up by name:
       `hull`            everything fixed to the hull
       `track_L`, `track_R`  each side's track, its uv's u round the loop in links: the game scrolls its
@@ -28,11 +33,15 @@ Conventions (as build_tank.py)
       `wheel_L_<n>`     the left track's seven road wheels (0 to 6, front first), sprocket (7) and idler (8),
                         origin on the axle: the game rolls them about X
       `wheel_R_<n>`     the same on the right
-      `turret`          origin on the turret ring (the game's STRV122_TURRET_PIVOT); the game yaws it
+      `wheel_far`       every wheel, plain, for far off (`far_wheels` in common.py)
+      `turret`          origin on the turret ring (the game's STRV122_TURRET_PIVOT), level with the gun's
+                        bore; the game yaws it
       `gun`             child of `turret`, origin on the ring too; the game pitches it and slides it back in recoil
-      `mg`, `mg_gun`    the roof machine gun on its pintle (STRV122_MG_AT): the post turns, the gun on it nods
-  * Materials: `paint` is camouflaged per tank at runtime; `dark` (tracks, tyres, glass, grilles),
-    `metal` (barrel, fittings) and `steel` (lamps, shackles) keep their colours.
+      `mg`, `mg_gun`    the roof machine gun on the loader's hatch (STRV122_MG_AT): the post turns, the gun on it
+                        nods. Each is one material, so the client draws each as one mesh and never merges the
+                        gun into its post (`mergeParts` in models.ts).
+  * Materials: `paint` is camouflaged per tank at runtime; `dark` (tracks, grilles, glass, rubber),
+    `metal` (fittings, the muzzle), `steel` (lamps, shackles) and `wheel` (the running gear) keep their colours.
 """
 
 import math
@@ -41,12 +50,12 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import MATERIALS, Part, arg, export, material, track, track_loops, tracked_preview
+from common import MATERIALS, Part, arg, convex, export, fit_sprocket, material, track, track_loops, tracked_preview, tracked_wheels
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/strv122.glb")))
@@ -56,38 +65,38 @@ PREVIEW = arg("--preview")
 # Dimensions (metres). Keep in step with STRV122_* in crates/shared/src/vehicles/strv122.rs.
 # --------------------------------------------------------------------------------------------------
 RIDE = 1.18  # the ground below the origin
-TURRET_PIVOT = Vector((0.0, 0.3, 1.075))  # game [0, 1.075, -0.3]: +Z in the game is backwards
-BARREL_LENGTH = 5.8
-MG_AT = Vector((0.55, -0.45, 0.55))  # game turret frame [0.55, 0.55, 0.45]
-MG_LENGTH = 1.0
-# The hull's side outline as (y, z): the game's `[z, y]` corners with the nose turned to +Y.
-PROFILE = [(3.86, 0.0), (2.7, 0.675), (-3.55, 0.675), (-3.86, 0.2), (-3.86, -0.2), (-3.45, -0.675), (3.4, -0.675)]
-NOSE_Y, NOSE_Z = PROFILE[0]
-GLACIS_TOP_Y, ROOF_Z = PROFILE[1]
-DECK_END_Y = PROFILE[2][0]
-TAIL_Y = PROFILE[3][0]
-HALF_WIDTH = 1.77  # over the skirts: the collider's
-BODY_HALF = 1.69  # the upper hull, which overhangs the tracks
-SKIRT_X = 1.73  # centre line of the side skirts
+TURRET_PIVOT = Vector((0.0, 0.3, 0.81))  # game [0, 0.81, -0.3]: +Z in the game is backwards
+BARREL_LENGTH = 5.45
+MG_AT = Vector((-0.95, -0.365, 0.94))  # game turret frame [-0.95, 0.94, 0.365]
+MG_LENGTH = 0.68
+BODY_HALF = 1.56  # the upper hull, over the tracks
+TUB_HALF = 1.0  # the lower hull, between the tracks
+# The upper hull's side outline as (y, z): the glacis from the fenders up to the deck, the deck, the
+# engine deck a step higher behind the turret, and the upright tail. Ahead of the fenders only the tub's
+# nose goes on.
+UPPER = [(3.45, 0.2), (2.3, 0.5), (-1.3, 0.5), (-1.42, 0.62), (-3.9, 0.62), (-3.92, 0.1), (3.45, 0.1)]
+# The lower hull's: the nose, the lower front plate down to the belly, the belly, and the rear plate up.
+TUB = [(3.86, 0.1), (3.81, -0.14), (2.4, -0.71), (-3.25, -0.71), (-3.8, -0.45), (-3.92, 0.1), (2.3, 0.5)]
+GLACIS_SLOPE = (0.5 - 0.1) / (3.86 - 2.3)  # fall per metre forward
+GLACIS = math.atan(GLACIS_SLOPE)
 TRACK_X = 1.38  # centre line of each track
 TRACK_WIDTH = 0.62
 TRACK_PITCH = 0.18  # how far apart the pins of the Strv 122's padded links are, metres
-WHEEL_RADIUS = 0.4
+WHEEL_RADIUS = 0.4  # as the physics' and both clients' (`STRV122_WHEEL_RADIUS`), which roll them
 TRACK_THICKNESS = 0.08
 TRACK_Z = WHEEL_RADIUS + TRACK_THICKNESS - RIDE  # height of the road wheels' axles
-ROAD_WHEELS = tuple(2.45 - 0.82 * k for k in range(7))  # front first, close together as the real tank's are
-# The idler is at the front and the sprocket drives from the back, where the engine is; both sit higher than the road wheels.
-IDLER = (3.25, -0.55, 0.34)  # y, z, radius
-SPROCKET = (-3.2, -0.5, 0.4)
-TUB_HALF = TRACK_X - TRACK_WIDTH / 2  # the lower hull's side plates meet the inner faces of the tracks
-
-GLACIS_SLOPE = (ROOF_Z - NOSE_Z) / (NOSE_Y - GLACIS_TOP_Y)  # rise per metre going back
-GLACIS = math.atan(GLACIS_SLOPE)
+WHEEL_DEPTH = 0.4  # how wide a road wheel is, metres
+# The real road wheels are staggered a fifth of a metre from one side to the other, on torsion bars; both
+# sides are drawn alike, halfway between. Front first.
+ROAD_WHEELS = (2.43, 1.58, 0.78, 0.01, -0.83, -1.68, -2.52)
+# The idler at the front and the sprocket at the back, where the engine is, both high: y, z, radius.
+IDLER = (3.2, -0.29, 0.29)
+SPROCKET = (-3.18, -0.29, 0.3)
 
 
 def glacis_z(y):
     """Height of the glacis at `y`."""
-    return NOSE_Z + (NOSE_Y - y) * GLACIS_SLOPE
+    return 0.5 - (y - 2.3) * GLACIS_SLOPE
 
 
 # --------------------------------------------------------------------------------------------------
@@ -101,180 +110,174 @@ MATERIALS[:] = [
     material("dark", (0.1, 0.1, 0.1)),
     material("metal", (0.2, 0.22, 0.19)),
     material("steel", (0.6, 0.6, 0.56)),
+    # The running gear is plain olive, never camouflaged.
+    material("wheel", (0.24, 0.28, 0.2)),
 ]
-PAINT, DARK, METAL, STEEL = range(4)
-
-
-def plan(part, bottom, top, z0, z1, mat):
-    """A solid with the plan outline `bottom` (x, y) at height z0 and `top` at z1, point for point: a
-    leaning side where they differ."""
-    a = [part.bm.verts.new((x, y, z0)) for x, y in bottom]
-    b = [part.bm.verts.new((x, y, z1)) for x, y in top]
-    faces = [part.bm.faces.new(a), part.bm.faces.new(b[::-1])]
-    for i in range(len(a)):
-        j = (i + 1) % len(a)
-        faces.append(part.bm.faces.new((a[i], a[j], b[j], b[i])))
-    for face in faces:
-        face.material_index = mat
+PAINT, DARK, METAL, STEEL, WHEEL = range(5)
 
 
 # --------------------------------------------------------------------------------------------------
 # Hull
 # --------------------------------------------------------------------------------------------------
 hull = Part("hull")
-# The lower hull between the tracks, to the game's outline.
-hull.prism(PROFILE, -TUB_HALF, TUB_HALF, PAINT)
-# The upper hull over the tracks: the glacis, the long flat roof and the bevel down to the tail.
-hull.prism([PROFILE[0], PROFILE[1], PROFILE[2], PROFILE[3], (TAIL_Y, NOSE_Z)], -BODY_HALF, BODY_HALF, PAINT)
-# On the glacis: the add-on armour's rail, a bundle of tow cables, two headlamps and the driver's periscopes.
-hull.box((0.0, 3.5, glacis_z(3.5) + 0.04), (2.9, 0.12, 0.08), PAINT, rx=-GLACIS)
-for x in (-0.7, 0.7):
-    hull.box((x, 3.0, glacis_z(3.0) + 0.05), (1.0, 0.07, 0.06), DARK, rx=-GLACIS)
-for x in (-1.3, 1.3):
-    hull.box((x, 3.3, glacis_z(3.3) + 0.1), (0.3, 0.22, 0.22), PAINT)
-    hull.cylinder((x, 3.42, glacis_z(3.3) + 0.11), 0.08, 0.04, STEEL, axis="Y", segments=8)
+hull.prism(UPPER, -BODY_HALF, BODY_HALF, PAINT)
+hull.prism(TUB, -TUB_HALF, TUB_HALF, PAINT)
+# On the glacis: the driver's hatch front right with his three periscopes ahead of it, two headlamps in
+# their guards at the corners, and the towing shackles on the nose.
+hull.box((0.55, 2.62, glacis_z(2.62) + 0.02), (0.6, 0.55, 0.04), PAINT, rx=-GLACIS)
 for dx in (-0.2, 0.0, 0.2):
-    hull.box((0.5 + dx * 1.2, 3.12, glacis_z(3.12) + 0.05), (0.16, 0.12, 0.1), PAINT, rx=-GLACIS)
-    hull.box((0.5 + dx * 1.2, 3.19, glacis_z(3.19) + 0.06), (0.12, 0.02, 0.06), DARK, rx=-GLACIS)
-# Towing shackles and the lamp guard on the nose.
-for x in (-0.9, 0.9):
-    hull.box((x, NOSE_Y + 0.02, NOSE_Z - 0.1), (0.14, 0.07, 0.24), STEEL)
-# The driver's hatch front right of the roof, its lid open a crack, and the left hatch of the hull's ammunition.
-hull.cylinder((0.5, 2.25, ROOF_Z + 0.04), 0.3, 0.08, PAINT, segments=8)
-hull.cylinder((0.5, 2.25, ROOF_Z + 0.09), 0.22, 0.03, DARK, segments=8)
-hull.box((-0.9, 2.2, ROOF_Z + 0.02), (0.5, 0.5, 0.04), PAINT)
-# The turret ring.
-hull.cylinder((TURRET_PIVOT.x, TURRET_PIVOT.y, ROOF_Z + 0.02), 1.38, 0.04, METAL, segments=16)
-# The engine deck: two round grilles over the cooling fans at the back, and louvred panels between them
-# and the turret.
-for x in (-0.62, 0.62):
-    hull.cylinder((x, -2.85, ROOF_Z + 0.025), 0.56, 0.05, PAINT, segments=12)
-    hull.cylinder((x, -2.85, ROOF_Z + 0.055), 0.47, 0.02, DARK, segments=12)
-    for k in range(3):
-        hull.box((x, -2.85 + (k - 1) * 0.22, ROOF_Z + 0.07), (0.86, 0.04, 0.02), METAL)
-    hull.box((x, -1.85, ROOF_Z + 0.03), (0.95, 0.9, 0.03), DARK)
-hull.box((0.0, -3.5, ROOF_Z + 0.02), (1.8, 0.2, 0.05), PAINT)
-# The rear plate: a towing hook, the tail lamps and the exhaust grille across the bevel.
-hull.box((0.0, TAIL_Y - 0.06, -0.15), (0.24, 0.14, 0.14), STEEL)
+    hull.box((0.55 + dx, 2.98, glacis_z(2.98) + 0.04), (0.14, 0.08, 0.08), DARK, rx=-GLACIS)
+for x in (-1.22, 1.22):
+    hull.box((x, 3.25, glacis_z(3.25) + 0.08), (0.26, 0.2, 0.16), PAINT)
+    hull.cylinder((x, 3.36, glacis_z(3.25) + 0.08), 0.07, 0.03, STEEL, axis="Y", segments=8)
+for x in (-0.6, 0.6):
+    hull.box((x, 3.86, -0.05), (0.14, 0.08, 0.2), STEEL)
+# The engine deck: two big round fan grilles at the back, the two smaller air intakes ahead of them, and
+# the louvred exhaust grille across the tail.
+for x in (-0.51, 0.51):
+    hull.cylinder((x, -3.17, 0.64), 0.51, 0.04, PAINT, segments=16)
+    hull.cylinder((x, -3.17, 0.665), 0.45, 0.01, DARK, segments=16)
+for x in (-0.77, 0.77):
+    hull.cylinder((x, -1.65, 0.53), 0.3, 0.06, PAINT, segments=12)
+    hull.cylinder((x, -1.65, 0.565), 0.25, 0.01, DARK, segments=12)
+hull.box((0.0, -2.4, 0.63), (1.6, 0.5, 0.02), DARK)
+hull.box((0.0, -3.93, 0.35), (2.7, 0.04, 0.4), DARK)
 for x in (-1.3, 1.3):
-    hull.box((x, TAIL_Y - 0.02, 0.05), (0.18, 0.05, 0.1), STEEL)
-hull.box((0.0, -3.7, 0.37), (2.4, 0.26, 0.14), DARK, rx=0.55)
+    hull.box((x, -3.95, 0.0), (0.18, 0.05, 0.1), STEEL)
+hull.box((0.0, -3.95, -0.3), (0.24, 0.12, 0.14), STEEL)
+# The turret ring.
+hull.cylinder((TURRET_PIVOT.x, TURRET_PIVOT.y, 0.51), 1.25, 0.02, METAL, segments=16)
 
 track_objects = []
-track_outer, track_inner = track_loops([IDLER, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), SPROCKET], TRACK_THICKNESS)
+# The sprocket is made the size at which a whole number of links lie round it, so that its teeth stay between them.
+track_wheels, SPROCKET_TEETH, TRACK_LINKS = fit_sprocket([IDLER, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), SPROCKET], len(ROAD_WHEELS) + 1, TRACK_THICKNESS, TRACK_PITCH)
+SPROCKET = track_wheels[len(ROAD_WHEELS) + 1]
+track_outer, track_inner = track_loops(track_wheels, TRACK_THICKNESS)
+top_run = max(z for _, z in track_inner)
 for side in (-1, 1):
     x = side * TRACK_X
-    track_objects.append(track(f"track_{'L' if side < 0 else 'R'}", track_outer, track_inner, x, TRACK_WIDTH, DARK, TRACK_PITCH))
+    track_objects.append(track(f"track_{'L' if side < 0 else 'R'}", track_outer, track_inner, x, TRACK_WIDTH, DARK, TRACK_LINKS))
     # Four return rollers carrying the top run of the track.
-    for y in (1.8, 0.4, -1.0, -2.2):
-        hull.cylinder((x, y, -0.3), 0.1, 0.36, METAL, axis="X", segments=6)
-    # The side skirt in six hinged panels, each with its hinge along the top, and the angled one at the front.
-    for k, y in enumerate((2.55, 1.55, 0.55, -0.45, -1.45, -2.45)):
-        hull.box((side * SKIRT_X, y, -0.1), (0.08, 0.98, 0.84), PAINT)
-        hull.box((side * (SKIRT_X + 0.045), y, 0.3), (0.03, 0.9, 0.06), DARK)
-        hull.box((side * (SKIRT_X + 0.045), y - 0.38, -0.12), (0.03, 0.05, 0.05), STEEL)
-    hull.box((side * SKIRT_X, 3.4, -0.18), (0.08, 0.7, 0.7), PAINT, rx=-0.35)
-    # The mud flap behind the last panel and the sprocket's guard.
-    hull.box((side * TRACK_X, -3.6, -0.55), (TRACK_WIDTH + 0.1, 0.04, 0.6), DARK)
-    # The fender over the front of each track and a stowage box on the rear deck beside the fan grilles.
-    hull.box((side * (BODY_HALF + 0.02), 3.35, 0.33), (0.14, 1.0, 0.04), PAINT, rx=-0.3)
-    hull.box((side * 1.46, -2.9, ROOF_Z + 0.16), (0.46, 0.9, 0.3), PAINT)
+    for y in (1.9, 0.6, -0.7, -2.0):
+        hull.cylinder((x, y, top_run - 0.11), 0.1, 0.3, WHEEL, axis="X", segments=10, smooth=True)
+    # The skirt: thin plates over the back third, and over the front two thirds the thick add-on armour,
+    # its top stepped in and its front sloping down to the nose, in panels.
+    hull.prism([(-1.2, 0.47), (-3.83, 0.58), (-3.9, 0.12), (-3.5, -0.47), (-3.3, -0.64), (-1.2, -0.64)], *sorted((side * BODY_HALF, side * 1.73)), PAINT)
+    hull.prism([(-1.2, 0.47), (1.5, 0.47), (2.0, 0.38), (2.5, 0.31), (3.1, 0.21), (3.6, 0.1), (3.75, -0.02), (3.61, -0.12), (3.41, -0.3), (3.21, -0.42), (3.0, -0.54), (2.49, -0.64), (-1.2, -0.64)], *sorted((side * BODY_HALF, side * 1.82)), PAINT)
+    # Its outer layer stops short of the nose, so the front corner is rounded off seen from above.
+    hull.prism([(-0.75, 0.36), (1.5, 0.36), (2.0, 0.27), (2.5, 0.2), (3.1, 0.1), (3.45, 0.02), (3.45, -0.3), (3.21, -0.42), (3.0, -0.52), (-0.75, -0.52)], *sorted((side * 1.8, side * 1.97)), PAINT)
+    for y in (-0.15, 0.85, 1.85, 2.8):
+        hull.box((side * 1.975, y, -0.1 if y < 2 else -0.18), (0.02, 0.03, 0.75 if y < 2 else 0.55), DARK)
+    hull.box((side * 1.74, -2.5, 0.0), (0.02, 0.03, 1.0), DARK)
+    # The mud flap at the back of each track.
+    hull.box((side * 1.4, -3.98, -0.3), (0.5, 0.03, 0.6), DARK)
 hull_obj = hull.build()
 
 # --------------------------------------------------------------------------------------------------
-# Wheels: a tyre, a painted dish and a bar across the hub, so that rolling can be seen.
+# Wheels: road wheels with a tyre on a dished wheel, a toothed sprocket and a spoked idler (`tracked_wheels`).
 # --------------------------------------------------------------------------------------------------
-wheel_objects = []
-for side, label in ((-1, "L"), (1, "R")):
-    for index, y in enumerate(ROAD_WHEELS):
-        wheel = Part(f"wheel_{label}_{index}", location=(side * TRACK_X, y, TRACK_Z))
-        wheel.cylinder((0, 0, 0), WHEEL_RADIUS, 0.46, DARK, axis="X", segments=10)
-        wheel.cylinder((0, 0, 0), WHEEL_RADIUS * 0.78, 0.52, PAINT, axis="X", segments=6)
-        wheel.box((0, 0, 0), (0.55, WHEEL_RADIUS * 1.2, 0.07), METAL)
-        wheel_objects.append(wheel.build())
-    # The sprocket is a toothed ring, and the idler a plain small wheel.
-    y, z, radius = SPROCKET
-    # A little narrower than the road wheels, which it overlaps, so that their sides do not lie in one plane;
-    # its bars end inside the mud flap behind it.
-    wheel = Part(f"wheel_{label}_7", location=(side * TRACK_X, y, z))
-    wheel.cylinder((0, 0, 0), radius, 0.44, METAL, axis="X", segments=9)
-    wheel.cylinder((0, 0, 0), radius * 0.55, 0.54, PAINT, axis="X", segments=8)
-    for k in range(2):
-        m = Matrix.Rotation(k * math.pi / 2, 4, "X") @ Matrix.Diagonal((0.5, radius * 2.04, 0.07, 1.0))
-        wheel._tag(bmesh.ops.create_cube(wheel.bm, size=1.0, matrix=m)["verts"], METAL)
-    wheel_objects.append(wheel.build())
-    y, z, radius = IDLER
-    wheel = Part(f"wheel_{label}_8", location=(side * TRACK_X, y, z))
-    wheel.cylinder((0, 0, 0), radius, 0.46, METAL, axis="X", segments=10)
-    wheel.cylinder((0, 0, 0), radius * 0.6, 0.52, PAINT, axis="X", segments=8)
-    wheel.box((0, 0, 0), (0.55, radius * 1.3, 0.07), METAL)
-    wheel_objects.append(wheel.build())
+wheel_objects = tracked_wheels(TRACK_X, TRACK_Z, WHEEL_RADIUS, WHEEL_DEPTH, ROAD_WHEELS, SPROCKET, IDLER, track_outer, TRACK_LINKS, TRACK_THICKNESS, SPROCKET_TEETH, DARK, WHEEL, METAL)
 
 # --------------------------------------------------------------------------------------------------
-# Turret and gun. A wedge: a narrow front, add-on cheeks angled out to the full width, vertical sides,
-# a sloping roof at the front and a deep bustle behind.
+# Turret and gun, drawn in the hull's frame and moved onto the ring: `T` turns a hull point into the turret's.
 # --------------------------------------------------------------------------------------------------
 turret = Part("turret", location=TURRET_PIVOT)
-BASE, ROOF = -0.4, 0.37
-base = [(-0.55, 1.42), (0.55, 1.42), (1.28, 0.62), (1.30, -0.9), (-1.30, -0.9), (-1.28, 0.62)]
-top = [(-0.48, 1.12), (0.48, 1.12), (1.14, 0.5), (1.16, -0.85), (-1.16, -0.85), (-1.14, 0.5)]
-plan(turret, base, top, BASE, ROOF, PAINT)
-for side in (-1, 1):
-    # The add-on armour: a slab laid over each of the front cheeks, stepped out from them.
-    slab_base = [(side * 0.5, 1.5), (side * 0.7, 1.5), (side * 1.46, 0.64), (side * 1.3, 0.54)]
-    slab_top = [(side * 0.46, 1.26), (side * 0.62, 1.26), (side * 1.26, 0.56), (side * 1.14, 0.48)]
-    plan(turret, slab_base[::side], slab_top[::side], BASE + 0.03, ROOF - 0.06, PAINT)
-    # The bank of four smoke dischargers on each flank, angled out.
-    for k in range(4):
-        turret.cylinder((side * (1.35 + 0.015 * k), 0.12 - 0.14 * k, 0.12), 0.035, 0.22, METAL, axis="X", segments=5)
-    turret.box((side * 1.34, -0.15, 0.05), (0.08, 0.7, 0.22), PAINT)
-# The bustle: a deep box behind the turret with a sloping top, and the stowage bin on its back.
-turret.prism([(-0.85, 0.26), (-1.8, 0.2), (-1.85, -0.3), (-0.85, -0.35)], -1.08, 1.08, PAINT)
-turret.box((0.0, -2.0, -0.08), (1.9, 0.2, 0.46), METAL)
-turret.box((0.0, -2.12, 0.18), (1.9, 0.05, 0.05), DARK)
-# The commander's cupola on the right at the back: a ring of periscopes, a hatch lid, and a ring mount
-# for the roof machine gun ahead of it. The loader's hatch on the left.
-turret.cylinder((0.55, -0.95, ROOF + 0.08), 0.36, 0.16, PAINT, segments=10)
-turret.cylinder((0.55, -0.95, ROOF + 0.14), 0.37, 0.05, DARK, segments=10)
-turret.cylinder((0.55, -0.95, ROOF + 0.19), 0.26, 0.03, METAL, segments=10)
-turret.cylinder((MG_AT.x, MG_AT.y, ROOF + 0.025), 0.2, 0.05, DARK, segments=8)
-turret.box((-0.55, -0.1, ROOF + 0.02), (0.6, 0.6, 0.04), PAINT)
-turret.box((-0.55, -0.1, ROOF + 0.05), (0.5, 0.5, 0.02), DARK)
-# The gunner's sight in its box on the front of the roof, and the commander's tall periscope block behind
-# it on the left.
-turret.box((0.55, 0.95, ROOF + 0.02), (0.36, 0.36, 0.2), PAINT)
-turret.box((0.55, 1.13, ROOF + 0.05), (0.26, 0.02, 0.1), DARK)
-turret.box((-0.45, -0.75, ROOF + 0.18), (0.5, 0.5, 0.4), PAINT)
-turret.box((-0.45, -0.5, ROOF + 0.2), (0.4, 0.02, 0.18), DARK)
-# The meteorological mast base and two whip aerials at the back of the roof.
-for x in (-0.85, 0.9):
-    turret.cylinder((x, -1.55, ROOF + 0.03), 0.04, 0.1, METAL, segments=5)
-    turret.cylinder((x, -1.55, ROOF + 0.9), 0.012, 1.6, METAL, segments=4)
+
+
+def T(x, y, z):
+    return (x - TURRET_PIVOT.x, y - TURRET_PIVOT.y, z - TURRET_PIVOT.z)
+
+
+BASE = 0.49  # the turret's floor, on the hull's roof
+CHANNEL = 0.27  # half the width of the slot the gun lies in between the two halves of the wedge
+MANTLET = 1.45  # the slot's back, where the gun leaves the turret
+
+
+def roof(y):
+    """The roof's height at y: it falls gently from the bustle to the front, where the wedge takes over."""
+    return 1.30 + (1.188 - 1.30) * (y + 0.9) / 3.19
+
+
+# The turret is one solid from the bustle to the wedge's point: a half on each side of the gun's slot, and
+# the block between them behind it. Each half has a side that bulges out to a crease at the bore's height,
+# leaning in above and below it, and its front is the wedge of add-on armour: its top one plane falling
+# forward and outward from the roof, its underside one rising from the floor, meeting at a point over the gun.
+for s in (-1, 1):
+    points = [
+        (CHANNEL, -0.9, BASE), (1.52, -0.9, BASE), (1.58, -0.9, 0.85), (1.58, -0.9, 1.1), (1.53, -0.9, 1.22), (1.3, -0.9, 1.27), (CHANNEL, -0.9, roof(-0.9)),
+        (1.53, 0.0, BASE), (1.58, 0.0, 0.85), (1.57, 0.0, 1.1), (1.5, 0.0, 1.23),
+        (1.35, 1.0, BASE), (1.47, 1.0, 0.85), (1.38, 1.0, 1.1), (1.32, 1.0, 1.21),
+        (1.27, 1.5, BASE), (1.4, 1.5, 0.85), (1.29, 1.5, 1.1), (1.22, 1.5, roof(1.5) - 0.03),
+        (1.3, 2.0, 0.85), (1.22, 2.27, 0.85),
+        (CHANNEL, 2.29, roof(2.29)), (CHANNEL, 2.28, BASE), (CHANNEL, 2.93, 0.89), (CHANNEL, 2.93, 0.81),
+    ]
+    convex(turret, [T(s * x, y, z) for x, y, z in points], PAINT)
+convex(turret, [T(x, y, z) for x in (-CHANNEL, CHANNEL) for y in (-0.9, MANTLET) for z in (BASE, roof(y))], PAINT)
+# The raised plate over the middle of the roof that the hatches stand on, sloping down to the roof at its
+# front and sides.
+convex(turret, [T(s * x, y, z) for s in (-1, 1) for x, y, z in ((0.9, -1.25, 1.5), (0.9, 0.2, 1.5), (0.9, 0.95, 1.2), (1.3, -1.25, 1.25), (1.3, 0.3, 1.25), (0.9, -1.25, 1.2))], PAINT)
+# The bustle, higher off the deck, carrying on the turret's sides and roof, and its two stowage blocks
+# reaching back over the engine deck.
+convex(turret, [T(s * x, y, z) for s in (-1, 1) for y, w, top in ((-0.9, 1.0, 1.3), (-2.05, 1.0, 1.29), (-2.45, 0.73, 1.24)) for x, z in ((1.5 * w, 0.68), (1.58 * w, 0.85), (1.58 * w, 1.1), (1.53 * w, 1.22), (1.3 * w, 1.27), (0.0, top))], PAINT)
+for x0, x1 in ((0.08, 1.3), (-1.45, -0.08)):
+    turret.box(T((x0 + x1) / 2, -2.85, 1.08), (x1 - x0, 1.0, 0.44), PAINT)
+    turret.box(T((x0 + x1) / 2, -3.36, 1.0), (x1 - x0 - 0.2, 0.02, 0.2), DARK)
+for s in (-1, 1):
+    # The smoke dischargers: a box on each flank with two pairs of tubes looking out.
+    turret.box(T(s * 1.73, -1.0, 1.02), (0.3, 0.55, 0.4), PAINT)
+    for y in (-1.12, -0.88):
+        for z in (0.93, 1.11):
+            turret.cylinder(T(s * 1.9, y, z), 0.065, 0.06, DARK, axis="X", segments=8)
+# The commander's hatch on the right, with his sight's drum behind it and its head on top; the loader's
+# on the left, its ring carrying the machine gun at its outer edge.
+for x in (-0.6, 0.6):
+    turret.cylinder(T(x, -0.22, 1.53), 0.4, 0.14, PAINT, segments=12)
+    turret.cylinder(T(x, -0.22, 1.61), 0.32, 0.04, PAINT, segments=12)
+    turret.cylinder(T(x, -0.22, 1.635), 0.18, 0.01, METAL, segments=8)
+for k in range(5):
+    a = math.pi * (0.15 + 0.175 * k)
+    turret.box(T(0.6 + 0.37 * math.cos(a), -0.22 + 0.37 * math.sin(a), 1.62), (0.1, 0.1, 0.06), DARK)
+turret.cylinder(T(0.24, -0.66, 1.67), 0.18, 0.38, PAINT, segments=10)
+turret.box(T(0.24, -0.66, 1.9), (0.32, 0.3, 0.12), PAINT)
+turret.box(T(0.24, -0.5, 1.9), (0.24, 0.02, 0.07), DARK)
+turret.cylinder(T(MG_AT.x + TURRET_PIVOT.x, MG_AT.y + TURRET_PIVOT.y, 1.6), 0.12, 0.06, METAL, segments=8)
+# The gunner's sight in its box at the front right of the roof.
+turret.box(T(0.71, 1.4, 1.31), (0.46, 0.55, 0.24), PAINT)
+turret.box(T(0.71, 1.68, 1.35), (0.32, 0.02, 0.09), DARK)
+# Two whip aerials at the back of the roof.
+for x in (-1.0, 0.95):
+    turret.cylinder(T(x, -1.7, 1.31), 0.05, 0.06, METAL, segments=6)
+    turret.cylinder(T(x, -1.7, 2.12), 0.012, 1.6, METAL, segments=4)
 turret_obj = turret.build()
 
+# The gun, its bore on the ring's middle line: the shroud where it leaves the turret, the barrel, the fume
+# extractor and the muzzle.
 gun = Part("gun", parent=turret_obj)
-gun.box((0.0, 1.52, 0.0), (0.75, 0.26, 0.55), PAINT)  # the mantlet
-gun.cylinder((0.0, 1.68, 0.0), 0.26, 0.12, DARK, axis="Y", segments=16, smooth=True)  # the rubber cover round the barrel
-sleeve_end = 4.7
-gun.cylinder((0.0, (1.74 + sleeve_end) / 2, 0.0), 0.13, sleeve_end - 1.74, PAINT, axis="Y", segments=16, radius2=0.115, smooth=True)  # the thermal sleeve
-gun.cylinder((0.0, 3.4, 0.0), 0.17, 0.7, METAL, axis="Y", segments=16, smooth=True)  # the fume extractor
-gun.cylinder((0.0, (sleeve_end + BARREL_LENGTH) / 2, 0.0), 0.09, BARREL_LENGTH - sleeve_end, METAL, axis="Y", segments=16, radius2=0.085, smooth=True)
-gun.cylinder((0.0, BARREL_LENGTH - 0.06, 0.0), 0.1, 0.12, METAL, axis="Y", segments=16, smooth=True)  # the muzzle
-gun.box((0.0, BARREL_LENGTH - 0.3, 0.11), (0.1, 0.22, 0.1), DARK)  # the muzzle reference sensor
+
+
+def bore(y, r, rz=None, lift=0.0):
+    """A station of the gun at hull y: its section, `r` across (and `rz` up and down), `lift` above the bore."""
+    return (y - TURRET_PIVOT.y, 0.0, lift, r, r if rz is None else rz)
+
+
+gun.loft([bore(1.6, 0.26, 0.32, 0.08), bore(2.3, 0.22, 0.27, 0.05), bore(2.75, 0.15)], METAL, segments=12, smooth=True)
+# The fume extractor sits a little high on the barrel.
+gun.loft([bore(2.74, 0.145), bore(3.17, 0.145), bore(3.18, 0.17, lift=0.035), bore(3.62, 0.17, lift=0.035), bore(3.8, 0.11), bore(5.47, 0.105)], METAL, segments=12, smooth=True)
+gun.loft([bore(5.46, 0.09), bore(TURRET_PIVOT.y + BARREL_LENGTH, 0.09)], METAL, segments=12, smooth=True)
 gun_obj = gun.build()
 
-# The roof machine gun on its pintle ahead of the cupola: the post turns, the gun on it nods.
+# The roof machine gun on its pintle on the loader's hatch: the post turns, the gun on it nods.
 mg = Part("mg", location=MG_AT, parent=turret_obj)
 mg.cylinder((0.0, 0.0, -0.1), 0.04, 0.2, METAL, segments=6)
 mg.box((0.0, 0.0, -0.01), (0.13, 0.13, 0.05), METAL)
 mg_obj = mg.build()
 
 mg_gun = Part("mg_gun", parent=mg_obj)
-mg_gun.box((0.0, 0.06, 0.05), (0.1, 0.5, 0.11), DARK)  # receiver
-mg_gun.box((-0.13, 0.06, 0.04), (0.15, 0.26, 0.18), METAL)  # ammunition box
-mg_gun.box((0.0, -0.22, 0.04), (0.18, 0.05, 0.05), DARK)  # spade grips
-mg_gun.cylinder((0.0, (0.31 + MG_LENGTH) / 2, 0.05), 0.026, MG_LENGTH - 0.31, DARK, axis="Y", segments=6)
-mg_gun.cylinder((0.0, MG_LENGTH - 0.05, 0.05), 0.04, 0.1, METAL, axis="Y", segments=6)  # flash hider
+mg_gun.box((0.0, 0.0, 0.05), (0.1, 0.5, 0.11), DARK)  # receiver
+mg_gun.box((-0.13, 0.0, 0.04), (0.15, 0.24, 0.18), DARK)  # ammunition box
+mg_gun.box((0.0, -0.35, 0.03), (0.06, 0.25, 0.09), DARK)  # stock
+mg_gun.cylinder((0.0, (0.25 + MG_LENGTH) / 2, 0.05), 0.026, MG_LENGTH - 0.25, DARK, axis="Y", segments=6)
+mg_gun.cylinder((0.0, MG_LENGTH - 0.04, 0.05), 0.035, 0.08, DARK, axis="Y", segments=6)  # flash hider
 mg_gun_obj = mg_gun.build()
 
 # --------------------------------------------------------------------------------------------------
@@ -283,7 +286,8 @@ mg_gun_obj = mg_gun.build()
 export(OUT)
 everything = [hull_obj, *track_objects, turret_obj, gun_obj, mg_obj, mg_gun_obj, *wheel_objects]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
+print("body tris:", sum(len(p.vertices) - 2 for o in (hull_obj, turret_obj, gun_obj, mg_obj, mg_gun_obj) for p in o.data.polygons))
 print("wrote", OUT)
 
 if PREVIEW:
-    tracked_preview(PREVIEW, 9.97, RIDE)
+    tracked_preview(PREVIEW, 9.6, RIDE)

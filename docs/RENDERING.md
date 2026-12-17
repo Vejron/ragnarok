@@ -145,8 +145,10 @@ The style is flat and bright, not physically based.
   up, and dust on what faces up. It needs no texture or uvs. `markCreases`
   (`render/creases.ts`) gives each part's triangles, in their custom attribute, the distance from each of
   their three edges, divided by how sharp the crease is (an edge on a flat face is put 100 m off), which
-  is exact across the triangle. Its w holds which edges are inward and the corner's height over the
-  model's lowest point, which the streaks run down (a wheel's is its hub's, so they do not turn with it).
+  is exact across the triangle. An edge the model shades smoothly across is no crease. Its w holds which
+  edges are inward and the corner's height over the model's lowest point, which the streaks run down (a
+  wheel's is its hub's, so they do not turn with it). A wheel has no creases at all: a crease along one of
+  its coarse rings would fall on every other triangle beside it, a sawtooth.
   An edge where a face looks down counts as inward, so a part's seam on the hull gathers dirt instead of
   wearing bright. How worn a kind is is a `looks::weathering` row on its `KindLook`; `weatherOf` picks each
   vehicle's wear and seed from its id, and `weatherVehicle` gives it its own weathered materials. A piece
@@ -163,6 +165,17 @@ The style is flat and bright, not physically based.
   so the ground run stays put under a moving tank and turning on the spot runs the two sides apart. The
   engine finds the normal map's frame per pixel from how the uv runs over the face (`tangentNormals`, a
   cotangent frame), so the models need no tangents. Tracks are left out of the creases' weathering.
+- **A tracked vehicle's wheels** are made by `tracked_wheels` in `tools/vehicles/common.py`, turned on a
+  lathe (`Part.lathe`) and shaded round: road wheels with a tyre on a dished wheel, a spoked idler, and a
+  sprocket with a ring of teeth. The builder fits the sprocket's size to the track (`fit_sprocket`) so
+  that a whole number of links lie round it, one to a tooth, and stands each tooth in the middle of a
+  link. The track goes round the sprocket and the idler on its own thickness, so they turn at another
+  rate than the road wheels: each carries that rate as `gearing` in its node's extras, which
+  `parseGlb` puts in the node's `userData` and `TankModel` turns it by, and the teeth stay between the
+  same links as the tank drives and turns. A side's road wheels are one mesh in the file, and so are the
+  two idlers. From further than `looks::tracks::FAR_WHEELS` (40 m) they are drawn as the model's
+  `wheel_far` instead (`far_wheels`, `TankModel.setDistance`): every wheel of both sides as a plain
+  twelve-sided disc in one mesh that does not turn, about a sixth of their triangles in one draw.
 - **Sky shut out at a wall's foot.** The ground is darkened along the foot of every house, by
   `FOOT_SHADE` (0.45) at the wall, fading out over `FOOT_SHADE_REACH` (2.8 m), painted into the cover
   texture (`paintOcclusion` in `terrainmesh.ts`) house by house, so a narrow gap between two houses is

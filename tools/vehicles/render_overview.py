@@ -63,6 +63,10 @@ def render(slug, model, kind):
     reset()
     scene = bpy.context.scene
     bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, f"{model}.glb"))
+    # A tracked vehicle's coarse wheels stand where its wheels are, for the clients to draw from far off.
+    for obj in list(scene.objects):
+        if obj.name.startswith("wheel_far"):
+            bpy.data.objects.remove(obj)
     bpy.context.view_layer.update()
     # The clients paint a vehicle's `paint` material per vehicle; its model's own colour is a stand-in.
     if kind in PAINTS:

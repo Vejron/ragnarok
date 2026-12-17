@@ -72,6 +72,28 @@ describe('the creases a weathered model wears', () => {
     expect(heights.map((h, v) => h - positions[v * 3 + 1]!).every((d) => Math.abs(d) < 1e-6)).toBe(true)
   })
 
+  it('a coarse cylinder shaded round has no creases along its sides, and one shaded flat has them all', () => {
+    // A tube of 12 sides, 1 m round and 1 m long, each side two triangles, its normals round or each side's own.
+    const sides = 12
+    const tube = (round: boolean) => {
+      const positions: number[] = [], normals: number[] = []
+      for (let k = 0; k < sides; k++) {
+        const a = (2 * Math.PI * k) / sides, b = (2 * Math.PI * (k + 1)) / sides, mid = (a + b) / 2
+        const corner = (angle: number, y: number) => {
+          positions.push(Math.cos(angle), y, Math.sin(angle))
+          const n = round ? angle : mid
+          normals.push(Math.cos(n), 0, Math.sin(n))
+        }
+        for (const [angle, y] of [[a, 0], [b, 1], [b, 0], [a, 0], [a, 1], [b, 1]] as const) corner(angle, y)
+      }
+      return edgesOf(creaseData(new Geometry({ positions: new Float32Array(positions), normals: new Float32Array(normals) }), () => 1)).flat()
+    }
+    // Every side's two triangles meet on a diagonal, which is no crease either way; the open ends are.
+    const ends = 2 * sides
+    expect(tube(true).filter((e) => e.crease)).toHaveLength(ends)
+    expect(tube(false).filter((e) => e.crease)).toHaveLength(ends + 2 * sides)
+  })
+
   it('every tank part is marked, and each tank is worn as its own id says', async () => {
     await parseTankModel(glb('tank'))
     const one = new TankModel(1), two = new TankModel(2)
@@ -85,6 +107,21 @@ describe('the creases a weathered model wears', () => {
       }
     })
     expect(marked).toBeGreaterThan(3)
+  })
+
+  it('a tank’s wheels are weathered without creases, so their coarse rings chip in no sawtooth', async () => {
+    await parseTankModel(glb('tank'))
+    const tank = new TankModel(1)
+    let wheels = 0
+    tank.root.traverse((node) => {
+      if (!(node instanceof Mesh) || !node.geometry.custom) return
+      let at: typeof node.parent = node
+      while (at && !at.name.startsWith('wheel_')) at = at.parent
+      if (!at) return
+      wheels++
+      expect(edgesOf(node.geometry).flat().some((e) => e.crease || e.inward)).toBe(false)
+    })
+    expect(wheels).toBeGreaterThan(10)
   })
 
   it('the AMV and the gunship are weathered and a jeep is not, and the weathered parts of the AMV stay indexed for its damage to cut', async () => {

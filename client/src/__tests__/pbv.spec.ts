@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Mesh } from '@ragnarok/engine'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { boxOf, triangleCount } from './helpers'
+import { boxOf, drawnTriangleCount } from './helpers'
+import { FAR_WHEELS } from '@/render/looks'
 import { kindView } from '@/kinds'
 import { KIND_PBV, KIND_STRF } from '@/net/codec'
 import { parsePbvModel, PbvModel } from '@/render/pbv'
@@ -30,9 +31,15 @@ describe('PbvModel', () => {
     pbv.dispose()
   })
 
-  it('stays low-poly', () => {
+  it('stays low-poly, and from far off draws its wheels plain for under half of it', () => {
+    // Most of it is its running gear: the road wheels, sprockets and idlers are round and detailed for a close look.
     const pbv = new PbvModel(1)
-    expect(triangleCount(pbv.root)).toBeLessThan(3000)
+    const near = drawnTriangleCount(pbv.root)
+    expect(near).toBeLessThan(8500)
+    pbv.setDistance(FAR_WHEELS + 1)
+    expect(drawnTriangleCount(pbv.root)).toBeLessThan(near / 2)
+    pbv.setDistance(FAR_WHEELS - 1)
+    expect(drawnTriangleCount(pbv.root)).toBe(near)
     pbv.dispose()
   })
 

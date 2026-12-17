@@ -4377,17 +4377,18 @@ export const SPORTS_SEAT_HEADS = [[-0.37, 0.72, 0.1], [0.37, 0.72, 0.1], [-0.38,
 
 /**
  * The Strf 90 (`KIND_STRF`): a tracked infantry fighting vehicle. The driver (seat 0) sits front left
- * beside the engine; the gunner (seat 1) works a 40 mm autocannon in a turret set forward of the
+ * beside the engine; the gunner (seat 1) works a 40 mm autocannon in a turret a little left of the
  * middle; two troops (seats 2 and 3) ride sealed in the back and get out by the rear ramp. Lighter
  * and quicker than the tank, and thinner-skinned. Same body axes as the tank.
  */
 export const STRF_SEATS = 4
 
 /**
- * Half the hull's bounding box, metres: 6.55 m long, 3.2 m wide over the tracks and 1.3 m deep from the
- * belly to the hull roof, which is 1.75 m off the ground. The size of a CV90.
+ * Half the hull's bounding box, metres: 6.55 m long without its beak, 3.42 m wide over the side armour
+ * and 1.3 m deep from the belly to the back of the roof, which is 1.75 m off the ground. The size of a
+ * CV90.
  */
-export const STRF_HALF_EXTENTS = [1.6, 0.65, 3.275] as const
+export const STRF_HALF_EXTENTS = [1.71, 0.65, 3.275] as const
 
 /** Road wheel radius, metres. */
 export const STRF_WHEEL_RADIUS = 0.42
@@ -4410,20 +4411,20 @@ export const STRF_MAX_SPEED = 19.0
 export const STRF_TURN_RATE = 1.4
 
 /**
- * Where the turret ring sits in the hull frame (the middle of the turret's solid), forward of the
- * middle with the troop bay behind it.
+ * Where the turret ring sits in the hull frame, level with the gun's bore (the middle of the turret's
+ * solid): a little left of the middle and behind it, with the troop bay behind.
  */
-export const STRF_TURRET_PIVOT = [0.0, 1.025, -0.4] as const
+export const STRF_TURRET_PIVOT = [-0.22, 0.835, 0.15] as const
 
 /**
- * The turret's solid: a cylinder on the ring, its base on the hull's roof and its top 2.5 m off the
- * ground, metres.
+ * The turret's solid: a cylinder on the ring, its base on the hull's roof and its top, the roof, 2.3 m
+ * off the ground, metres.
  */
-export const STRF_TURRET_RADIUS = 1.0
+export const STRF_TURRET_RADIUS = 1.4
 export const STRF_TURRET_HALF_HEIGHT = 0.375
 
-/** How far the muzzle is from the ring, metres: it reaches a little past the nose. */
-export const STRF_BARREL_LENGTH = 3.1
+/** How far the muzzle is from the ring, metres: it reaches to the beak. */
+export const STRF_BARREL_LENGTH = 3.7
 
 /** How fast the turret and barrel follow the gunner's aim, rad/s: quicker than the tank's. */
 export const STRF_TURRET_SLEW = 2.0
@@ -4496,15 +4497,15 @@ export const STRV_BARREL_MAX = 0.3
  * The Strv 122 (`KIND_STRV122`): the Swedish Leopard 2 with a wedge of add-on armour on its turret,
  * the heaviest tank in the game. A driver (seat 0) in the hull front, a gunner (seat 1) who aims the
  * turret and fires the 120 mm gun, and a commander (seat 2) out of the roof hatch on a 7.62 mm
- * machine gun. Its size and shape are the real tank's. Same body axes as the car.
+ * machine gun on the loader's hatch. Its size and shape are the real tank's. Same body axes as the car.
  */
 export const STRV122_SEATS = 3
 
 /**
- * Half the hull's bounding box, metres: 7.72 m long, 3.54 m wide over the tracks and their skirts and
- * 1.35 m deep from the belly, which is 0.5 m off the ground, to the hull roof, 1.85 m off it.
+ * Half the hull's bounding box, metres: 7.72 m long, 3.94 m wide over the add-on armour on the front of
+ * its skirts and 1.35 m deep from the belly, which is 0.5 m off the ground, to the hull roof, 1.85 m off it.
  */
-export const STRV122_HALF_EXTENTS = [1.77, 0.675, 3.86] as const
+export const STRV122_HALF_EXTENTS = [1.97, 0.675, 3.86] as const
 
 /** Road wheel radius, metres: the real wheels are 0.79 m across. */
 export const STRV122_WHEEL_RADIUS = 0.4
@@ -4527,20 +4528,24 @@ export const STRV122_MAX_SPEED = 17.0
 export const STRV122_TURN_RATE = 1.0
 
 /**
- * Where the turret ring sits in the hull frame (the middle of the turret's solid), a little ahead of
- * the hull's middle.
+ * Where the turret ring sits in the hull frame, a little ahead of the hull's middle, at the height of
+ * the gun's bore, which is low in the turret: the turret turns about it and the gun nods about it.
  */
-export const STRV122_TURRET_PIVOT = [0.0, 1.075, -0.3] as const
+export const STRV122_TURRET_PIVOT = [0.0, 0.81, -0.3] as const
 
 /**
- * How far the muzzle is from the ring, metres: the 120 mm gun reaches 2.25 m past the nose, which makes
- * the tank 9.97 m long with the gun forward.
+ * How far the muzzle is from the ring, metres: the 120 mm gun reaches 1.9 m past the nose, which makes
+ * the tank 9.6 m long with the gun forward.
  */
-export const STRV122_BARREL_LENGTH = 5.8
+export const STRV122_BARREL_LENGTH = 5.45
 
-/** The turret is solid: a cylinder on the ring, its base the hull's roof and its top 2.6 m off the ground. */
+/**
+ * The turret is solid: a cylinder over the ring, its base the hull's roof and its top 2.72 m off the
+ * ground, so its middle is above the gun.
+ */
+export const STRV122_TURRET_CENTRE = [0.0, 1.065, -0.3] as const
 export const STRV122_TURRET_RADIUS = 1.3
-export const STRV122_TURRET_HALF_HEIGHT = 0.4
+export const STRV122_TURRET_HALF_HEIGHT = 0.475
 
 /** How fast the turret and barrel follow the gunner's aim, rad/s. */
 export const STRV122_TURRET_SLEW = 1.5
@@ -4561,17 +4566,17 @@ export const STRV122_TURRET_HP = 110
 export const STRV122_MG_SEAT = 2
 
 /**
- * Where the roof gun turns, from the turret ring in the turret's frame, over the commander's hatch on
- * the right at the back of the roof.
+ * Where the roof gun turns, from the turret ring in the turret's frame: on the ring of the loader's
+ * hatch on the left of the roof, at its outer edge.
  */
-export const STRV122_MG_AT = [0.55, 0.55, 0.45] as const
+export const STRV122_MG_AT = [-0.95, 0.94, 0.365] as const
 
 /**
- * The commander's head from the ring, with the turret ahead: out of the hatch, behind the gun, and
- * clear over the turret's solid.
+ * The commander's head from the ring, with the turret ahead: out of the loader's hatch, beside the gun,
+ * and clear over the turret's solid.
  */
-export const STRV122_MG_HEAD = [0.55, 0.95, 0.9] as const
-export const STRV122_MG_LENGTH = 1.0
+export const STRV122_MG_HEAD = [-0.58, 1.34, 0.52] as const
+export const STRV122_MG_LENGTH = 0.68
 
 /** How far the roof gun turns either side of where the cannon points, and its elevation, radians (+ is up). */
 export const STRV122_MG_YAW_LIMIT = 1.57

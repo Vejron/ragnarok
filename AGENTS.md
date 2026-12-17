@@ -93,6 +93,7 @@ cd client && npm run build:wasm && npm run type-check && npm run lint && npx vit
 ## Skills
 
 - `.claude/skills/add-vehicle`: adding a vehicle kind, end to end.
+- `.claude/skills/low-poly-model`: building a low-poly model to a detailed reference, measured with its Blender scripts.
 - `.claude/skills/animate-soldier`: adding or reworking a clip of the soldier.
 - `.claude/skills/add-orienteering-map`: putting an OCAD map into a world.
 - `.claude/skills/ship-quest`: shipping a Quest build to the ALPHA channel.

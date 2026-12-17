@@ -27,8 +27,10 @@ const MOST_TURN: f32 = 0.5;
 /// What one vehicle's turning parts have turned through since it was first seen.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Turning {
-    /// How far the wheels on the left and the right have rolled, radians.
-    roll: [f32; 2],
+    /// How far the wheels on the left and the right have rolled since it was first seen, radians,
+    /// never wrapped to a turn: a geared wheel (`Spin::Wheel`'s `gearing`) turns by its share of
+    /// all of it.
+    roll: [f64; 2],
     /// The hull's heading at the last frame, radians, if there was one.
     heading: Option<f32>,
     /// How far its rotor or propeller has turned, radians, and how fast it turns now, rad/s.
@@ -89,7 +91,7 @@ impl Turning {
             for (side, sign) in [(0, -1.0), (1, 1.0)] {
                 // On a turn to the left the left side goes less far than the middle.
                 let went = forward * seconds + sign * turned * half;
-                self.roll[side] = (self.roll[side] - went / going.radius).rem_euclid(TAU);
+                self.roll[side] -= f64::from(went / going.radius);
             }
         }
         self.speed = follow(self.speed, going.rotor, going.up, going.down, seconds);
@@ -110,8 +112,8 @@ impl Turning {
     /// a rotor turned.
     pub fn moved(&self, spinner: &Spinner, going: &Going) -> Moved {
         let turn = match spinner.spin {
-            Spin::Wheel { side, steer, .. } => {
-                let rolled = about(0, self.roll[usize::from(side > 0.0)]);
+            Spin::Wheel { side, steer, gearing, .. } => {
+                let rolled = about(0, (self.roll[usize::from(side > 0.0)] * f64::from(gearing)).rem_euclid(f64::from(TAU)) as f32);
                 if steer > 0.0 { times(about(1, -going.steer * going.lock * steer), rolled) } else { rolled }
             }
             Spin::Rotor { axis, share } => about(axis, self.rotor * share),
@@ -144,7 +146,7 @@ mod tests {
     }
 
     fn wheel(side: f32, steer: f32) -> Spinner {
-        Spinner { shape: ShapeId::default(), at: [side, 0.4, -1.2], spin: Spin::Wheel { side, out: 0.8, steer }, slot: None, sprung: None, reach: std::sync::Arc::new(vkengine::debris::Reach::of(&[])), piece: None, shed_by: None }
+        Spinner { shape: ShapeId::default(), at: [side, 0.4, -1.2], spin: Spin::Wheel { side, out: 0.8, steer, gearing: 1.0 }, slot: None, sprung: None, reach: std::sync::Arc::new(vkengine::debris::Reach::of(&[])), piece: None, shed_by: None }
     }
 
     #[test]
@@ -154,7 +156,7 @@ mod tests {
         for _ in 0..90 {
             turning.advance(&going([0.0, -1.0], NO_TURN), 0.8, 1.0 / 90.0);
         }
-        let rolled = TAU - turning.roll[0];
+        let rolled = -turning.roll[0];
         assert!((rolled - 2.5).abs() < 0.01, "{rolled}");
         assert_eq!(turning.roll[0], turning.roll[1], "both sides alike going straight");
         // Forward rolls the top of the wheel ahead, which is a turn about -x.
@@ -163,7 +165,7 @@ mod tests {
         for _ in 0..90 {
             turning.advance(&going([0.0, 1.0], NO_TURN), 0.8, 1.0 / 90.0);
         }
-        assert!(turning.roll[0] < 0.01 || turning.roll[0] > TAU - 0.01, "back where it was: {}", turning.roll[0]);
+        assert!(turning.roll[0].abs() < 0.01, "back where it was: {}", turning.roll[0]);
     }
 
     #[test]
@@ -185,13 +187,32 @@ mod tests {
     }
 
     #[test]
+    fn a_sprocket_turns_by_its_gearing_of_what_the_road_wheels_roll_and_never_jumps_as_they_pass_a_whole_turn() {
+        let mut turning = Turning::default();
+        let forward = going([0.0, -1.0], NO_TURN);
+        let sprocket = Spinner { spin: Spin::Wheel { side: -1.0, out: 0.8, steer: 0.0, gearing: 0.8 }, ..wheel(-0.8, 0.0) };
+        // How far a turn is about -x, which is the way a wheel rolls going forward, radians.
+        let angle = |turn: [f32; 4]| (2.0 * (-turn[0]).atan2(turn[3])).rem_euclid(TAU);
+        let mut last = 0.0;
+        // Four seconds at 1 m/s: the 0.4 m road wheels roll 10 radians, past a whole turn.
+        for _ in 0..360 {
+            turning.advance(&forward, 0.8, 1.0 / 90.0);
+            let now = angle(turning.moved(&sprocket, &forward).turn);
+            let step = (now - last).rem_euclid(TAU);
+            assert!((step - 0.8 / 0.4 / 90.0).abs() < 1e-3, "a step of {step}");
+            last = now;
+        }
+        let road = angle(turning.moved(&wheel(-0.8, 0.0), &forward).turn);
+        assert!((road - 10.0_f32.rem_euclid(TAU)).abs() < 0.01 && (last - 8.0_f32.rem_euclid(TAU)).abs() < 0.01, "{road} {last}");
+    }
+
+    #[test]
     fn a_tank_turning_on_the_spot_rolls_its_tracks_against_each_other() {
         let mut turning = Turning::default();
         for step in 0..30 {
             turning.advance(&going([0.0, 0.0], shared::quat::about_y(step as f32 * 0.01)), 1.5, 1.0 / 90.0);
         }
-        let side = |angle: f32| (angle + PI).rem_euclid(TAU) - PI;
-        let (left, right) = (side(turning.roll[0]), side(turning.roll[1]));
+        let (left, right) = (turning.roll[0] as f32, turning.roll[1] as f32);
         // Turned 0.29 rad to the left: the left track back and the right forward, 1.5 × 0.29 m.
         assert!((left - 1.5 * 0.29 / 0.4).abs() < 0.01 && (right + 1.5 * 0.29 / 0.4).abs() < 0.01, "{left} {right}");
     }

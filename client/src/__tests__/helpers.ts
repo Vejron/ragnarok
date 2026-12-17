@@ -75,6 +75,14 @@ export function triangleCount(root: Node): number {
   return count
 }
 
+/** The triangles under `root` that are drawn: none under a node that is hidden. */
+export function drawnTriangleCount(root: Node): number {
+  if (!root.visible) return 0
+  let count = root instanceof Mesh ? root.geometry.indexCount / 3 : 0
+  for (const child of root.children) count += drawnTriangleCount(child)
+  return count
+}
+
 /** Reads each of `models` from `public/models`, as the game loads them before it draws anything. */
 export function readModels(...models: ModelFile[]) {
   for (const model of models) {

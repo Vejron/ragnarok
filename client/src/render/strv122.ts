@@ -25,7 +25,7 @@ export async function loadStrv122Model(url = STRV122_MODEL_URL) {
 
 /**
  * The Strv 122: a Leopard 2 with the Swedish wedge of add-on armour on its turret, a `TankModel` with seven
- * road wheels a side, a long 120 mm smoothbore and a machine gun on the commander's hatch.
+ * road wheels a side, a long 120 mm smoothbore and a machine gun on the loader's hatch.
  */
 export class Strv122Model extends TankModel {
   constructor(id: number) {

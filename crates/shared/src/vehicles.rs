@@ -661,7 +661,7 @@ mod tests {
             (KIND_TANK, &["glacis", "hull roof", "hull rear", "hull rear", "hull rear", "belly", "lower front"]),
             (KIND_STRV122, &["glacis", "hull roof", "hull rear", "hull rear", "hull rear", "belly", "lower front"]),
             (KIND_STRV, &["glacis", "hull roof", "engine deck", "hull rear", "hull rear", "belly", "lower front"]),
-            (KIND_STRF, &["engine cover", "hull roof", "rear ramp", "rear ramp", "belly", "lower front"]),
+            (KIND_STRF, &["engine cover", "hull roof", "rear ramp", "rear ramp", "belly", "belly", "lower front"]),
             (KIND_PBV, &["glacis", "hull roof", "rear doors", "rear doors", "belly", "lower front", "lower front"]),
         ];
         for (kind, plates) in cases {
@@ -681,8 +681,9 @@ mod tests {
         };
         assert!((level(KIND_TANK) - 57.0).abs() < 1.0, "the tank's glacis leans back {}", level(KIND_TANK));
         assert!(level(KIND_STRV) > 75.0 && level(KIND_STRF) > 75.0);
-        // Each slit is in the face it is struck on, close enough to the outline to be met.
-        for kind in [KIND_TANK, KIND_STRV, KIND_STRV122, KIND_STRF, KIND_PBV] {
+        // Each slit is in the face it is struck on, close enough to the outline to be met. The Strv 122 has none.
+        assert!(!vehicle_def(KIND_STRV122).armor.plates.iter().any(|plate| plate.slit));
+        for kind in [KIND_TANK, KIND_STRV, KIND_STRF, KIND_PBV] {
             let def = vehicle_def(kind);
             let slit = def.armor.plates.iter().find(|plate| plate.slit && plate.on == crate::armor::On::Hull).unwrap();
             let [x, _, z] = slit.region.unwrap().centre;
