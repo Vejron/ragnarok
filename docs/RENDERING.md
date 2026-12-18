@@ -219,14 +219,36 @@ nothing in place.
 
 ### Crowns
 
-- **Leafy crowns** (`leafyCrown`, the deciduous kinds, `LEAFY`): about 1,600 triangles, a dark core, 7 to 12
-  lumpy clumps and small tufts on their outward sides whose points break the outline as leaves do. A
-  point's normal is mostly its clump's (`CLUMP_SHADING`) and its colour darkens toward the middle and
-  underside, so the clumps read as soft balls. All opaque: triangles, not discarded pixels. A crown's make
-  is a `CrownStyle`: a **birch**'s is 16 smaller clumps, so its white branches show, with twigs hanging and a
-  bowed trunk (`BIRCH_BOW`); a **pine** has two flat crowns; a **bush** is one mound with no trunk.
-- **Spruce** (`spruceShape`, about 530 triangles): six tiers of drooping branch skirts, each hem cut into
-  tips and notches, with normals leaning outward so it shades as one skirt.
+- **Leafy crowns** (`leafyCrown`, the deciduous kinds and the pine, `LEAFY`): 7 to 16 clumps round the
+  crown's middle, laid out by a `CrownStyle`: a **birch**'s is 16 smaller clumps, so its white branches
+  show, with twigs hanging and a bowed trunk (`BIRCH_BOW`); a **pine** has two flat crowns; a **bush**
+  is one mound with no trunk. A point's normal is mostly its clump's (`CLUMP_SHADING`) and its colour
+  darkens toward the middle and underside, so a clump reads as a soft ball. Every one of these kinds wears leaf cards
+  where its clumps would be.
+- **Leaf cards** (a `CrownStyle` with `cards`; `looks::trees::LEAF_SPRAY`): the whole crown is
+  flat cards cut to the outlines of leaves, with no core and no solid clumps, so between them are the
+  branches and the sky. About fourteen lie round where each clump would be as shingles do, lifted off
+  it with their tips drooping, and under a birch's four more hang. A columnar tree's tall crown has
+  `more` such clumps besides, of cards alone, and so has each of a pine's two. A **pine**'s cards show
+  a bough of needles (`PINE_SPRAY`): brushes of long needles on a forked twig, turned up at their
+  ends, and fewer to a clump, as pines are most of a forest. A card is seen from both sides and lit by that
+  clump's round normals, so the cards shade as one soft ball. It shows one of three sprays of leaves,
+  each a twig with leaves down its sides, from a picture drawn in code once (`leafspray.ts`): the
+  colour is what the crown's own is multiplied by, averaging 1 over the leaves, and the alpha is a
+  distance to the nearest outline, as an impostor's is. The foliage shader counts a pixel's samples
+  out by it in the depth pre-pass (a vertex marked `LEAF_CARD` in `custom.w`), so the colour pass
+  shades only what is in front. A card seen along its edge is left out, since its leaves would be
+  streaks, and one far off is cut at the outline of the smaller picture read there, drawn out a little
+  with each smaller copy so that needles thinner than a pixel still cover. In the impostor's pictures a leaf is smaller than a pixel, so a card
+  is drawn there as the rough shape of its spray (`sprayShows`, the `CutOut` `bakeImpostor` takes).
+  The shadow is the coarse shape's, as every tree's is.
+- **Spruce** (`spruceShape`): six tiers of drooping boughs, each a leaf card showing a bough from above
+  (`SPRUCE_SPRAY`): a fan of twigs, widest a third of the way out, every twig a thick cord of short
+  needles lying forward along it. The cards lie from the trunk to past where the tier's hem is, in two
+  rows, rolled a little one way and the other, with normals leaning outward so a tier shades as one
+  skirt. A bough is as long as its tier is wide, and toward the top more rings of the smaller ones are
+  stacked between two tiers. There is no solid inside: the boughs are dense enough to close the tree.
+  The Quest draws each tier as a solid skirt, its hem cut into tips and notches.
 
 Trees have their own shader (`FOLIAGE_WGSL` in `trees.ts`): lit by `sunShare` and the hemisphere, and
 on leaves (told by their colour) more contrast between light and shade, a cool shadow side and a warm

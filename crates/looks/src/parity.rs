@@ -15,7 +15,7 @@ use crate::paint::{APRON_WIDTH, BED, BED_EDGE, BED_EDGE_WIDTH, FLOORS, FOOT_SHAD
 use crate::prizes::LYING;
 use crate::ragdolls::HEAD_LENGTH;
 use crate::tyres::{CLOD_RATE, CLOD_SPAN, CLOD_SPEED, CLODS, DOWNWASH_HEIGHT, DUST as TYRE_DUST, GRASS, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, JUMP, Kick, MARK_JUMP, MARK_LIFE, MARK_LIFT, MARK_RANGE, MARK_STEP, MARKS, MARKS_KEPT, Marked, PLOUGHED, RUT, SLIP, SLIP_CASES, SNOW, SPRAY_RATE, SPRAY_SPEED, STONES, TYRE_PARTICLES, TYRE_SMOKE, tyre_slip};
-use crate::trees::{BIRCH_BARK, BIRCH_BOW, BIRCH_LEADER, CARVINGS, FOOT, HASH_CASES, LEAFY, LEAVES, PINE_BARK, Part, ROCK_LEVELS, SINK, SPRUCE, STONE_SHADE, STONES as ROCK_STONES, TREE_FADE, TREE_LEVELS, TREES, TRUNK_BARK, TRUNK_BIRCH, TURN_CASES, hash_at, tree_turn};
+use crate::trees::{BIRCH_BARK, BIRCH_BOW, LEAF_SPRAY, BIRCH_LEADER, CARVINGS, FOOT, HASH_CASES, LEAFY, LEAVES, PINE_BARK, PINE_SPRAY, Part, ROCK_LEVELS, SINK, SPRUCE, SPRUCE_SPRAY, STONE_SHADE, STONES as ROCK_STONES, TREE_FADE, TREE_LEVELS, TREES, TRUNK_BARK, TRUNK_BIRCH, TURN_CASES, hash_at, tree_turn};
 use crate::tracers::{DISC_DRIVER, DISC_PUTTER, Ribbon, SHEATH_GLOW, SHEATH_WIDTH, TRACER_OF, TRACERS};
 
 fn list<T>(items: impl IntoIterator<Item = T>, each: impl Fn(T) -> String) -> String {
@@ -91,17 +91,35 @@ fn trees_json() -> String {
         Part::Crown { colour, x, y, z, rx, ry } => format!("{{\"shape\": \"ellipsoid\", \"color\": {colour}, \"y0\": {y}, \"rx\": {rx}, \"ry\": {ry}, \"x\": {x}, \"z\": {z}}}"),
         Part::Cone { colour, y0, y1, radius } => format!("{{\"shape\": \"cone\", \"color\": {colour}, \"y0\": {y0}, \"y1\": {y1}, \"rx\": {radius}}}"),
     };
-    let (l, s, b, p) = (LEAVES, SPRUCE, BIRCH_BARK, PINE_BARK);
+    let (l, s, b, p, y) = (LEAVES, SPRUCE, BIRCH_BARK, PINE_BARK, LEAF_SPRAY);
     let lines = [
         format!("\"trunks\": {{\"bark\": {TRUNK_BARK}, \"birch\": {TRUNK_BIRCH}}}"),
         format!("\"kinds\": [{}]", list(TREES, |(kind, parts)| format!("\n      [{kind}, [{}]]", list(parts, part)))),
         format!(
             "\"leafy\": [{}]",
             list(LEAFY, |(kind, y)| format!(
-                "[{kind}, {{\"aspect\": {}, \"every\": {}, \"clump\": {}, \"most\": {}, \"tufts\": {}, \"core\": {}, \"limbs\": {}, \"hang\": {}}}]",
-                y.aspect, y.every, y.clump, y.most, y.tufts, y.core, y.limbs, y.hang
+                "[{kind}, {{\"aspect\": {}, \"every\": {}, \"clump\": {}, \"most\": {}, \"tufts\": {}, \"core\": {}, \"limbs\": {}, \"hang\": {}, \"cards\": {}, \"more\": {}, \"needles\": {}}}]",
+                y.aspect, y.every, y.clump, y.most, y.tufts, y.core, y.limbs, y.hang, y.cards, y.more, y.needles
             ))
         ),
+        format!(
+            "\"leafSpray\": {{\"px\": {}, \"spread\": {}, \"leaves\": {:?}, \"length\": {}, \"sizes\": {:?}, \"width\": {}, \"blade\": {:?}, \"tone\": {}, \"fold\": {}, \"yellowed\": {}, \"card\": {}, \"strand\": {:?}, \"lift\": {:?}, \"droop\": {}}}",
+            y.px, y.spread, y.leaves, y.length, y.sizes, y.width, y.blade, y.tone, y.fold, y.yellowed, y.card, y.strand, y.lift, y.droop
+        ),
+        {
+            let n = SPRUCE_SPRAY;
+            format!(
+                "\"spruceSpray\": {{\"twigs\": {}, \"needles\": {}, \"length\": {}, \"width\": {}, \"lean\": {}, \"tone\": {}, \"boughs\": {}, \"rows\": {}, \"smallest\": {}, \"inner\": {}, \"wide\": {}, \"roll\": {}}}",
+                n.twigs, n.needles, n.length, n.width, n.lean, n.tone, n.boughs, n.rows, n.smallest, n.inner, n.wide, n.roll
+            )
+        },
+        {
+            let n = PINE_SPRAY;
+            format!(
+                "\"pineSpray\": {{\"brushes\": {}, \"needles\": {}, \"length\": {}, \"shortest\": {}, \"width\": {}, \"fan\": {}, \"tone\": {}, \"card\": {}, \"lift\": {:?}, \"droop\": {}}}",
+                n.brushes, n.needles, n.length, n.shortest, n.width, n.fan, n.tone, n.card, n.lift, n.droop
+            )
+        },
         format!(
             "\"leaves\": {{\"inner\": {}, \"from\": {}, \"over\": {}, \"below\": {}, \"warm\": {}, \"core\": {}, \"clump\": [{}, {}], \"lumps\": {}, \"own\": {}, \"inset\": {}, \"lean\": {}, \"tuft\": {}}}",
             l.inner, l.from, l.over, l.below, l.warm, l.core, l.clump[0], l.clump[1], l.lumps, l.own, l.inset, l.lean, l.tuft

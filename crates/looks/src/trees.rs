@@ -83,24 +83,109 @@ pub struct Leafy {
     /// as a birch's twigs do.
     pub limbs: u32,
     pub hang: u32,
+    /// Leaf cards tried over each clump in place of its tufts (`LEAF_SPRAY`), those facing inward left
+    /// out; with them the strands are cards too. None: tufts and strands are solid.
+    pub cards: u32,
+    /// Further clumps of leaf cards alone, where `most` clumps leave a crown of cards thin.
+    pub more: u32,
+    /// Whether its cards show a pine's bough of needles (`PINE_SPRAY`), not leaves.
+    pub needles: bool,
 }
 
-/// The usual crown: clumps about a fifth of its width, a full core, tufts all over, no hanging strands.
-pub const CROWN: Leafy = Leafy { aspect: 1.0, every: false, clump: 0.42, most: 12, tufts: 14, core: 1.0, limbs: 4, hang: 0 };
+/// The usual crown: clumps about a fifth of its width, a full core, tufts all over, no hanging strands;
+/// in the browser, leaf cards in their place.
+pub const CROWN: Leafy = Leafy { aspect: 1.0, every: false, clump: 0.42, most: 12, tufts: 14, core: 1.0, limbs: 4, hang: 0, cards: 22, more: 0, needles: false };
 
 /// The kinds whose crowns are leafy near. A birch's crown is airy: smaller clumps, gaps to its white
 /// branches, strands of twigs hanging down. A pine's two flat crowns both turn leafy, a layered umbrella
-/// of clumps on its tall trunk, each with fewer clumps, as pines are many in a forest. A bush is a dense
+/// of clumps on its tall trunk, each with fewer clumps and fewer cards, as pines are many in a forest, and
+/// its cards show boughs of needles. A columnar tree's crown is tall, so it has more clumps of cards. A bush is a dense
 /// mound of big clumps with no trunk or branches, and takes about as few as a pine's crown.
 pub const LEAFY: [(u8, Leafy); 7] = [
     (TREE_BROADLEAF, Leafy { aspect: 2.8, ..CROWN }),
     (TREE_ORNAMENTAL, Leafy { aspect: 3.0, ..CROWN }),
     (TREE_LOWWIDE, Leafy { aspect: 2.3, ..CROWN }),
     (TREE_BIRCH, Leafy { aspect: 5.5, clump: 0.32, most: 16, tufts: 6, core: 0.65, limbs: 9, hang: 4, ..CROWN }),
-    (TREE_COLUMNAR, Leafy { aspect: 10.7, ..CROWN }),
-    (TREE_PINE, Leafy { aspect: 6.4, every: true, most: 7, ..CROWN }),
+    (TREE_COLUMNAR, Leafy { aspect: 10.7, more: 20, ..CROWN }),
+    (TREE_PINE, Leafy { aspect: 6.4, every: true, most: 7, cards: 10, more: 4, needles: true, ..CROWN }),
     (TREE_BUSH, Leafy { aspect: 1.0, clump: 0.6, most: 9, tufts: 10, limbs: 0, ..CROWN }),
 ];
+
+/// A crown's leaf cards, which the browser draws in place of its clumps and core: flat cards round where
+/// each clump would be and hanging under it, each cut to the outlines of a spray of leaves, a twig with
+/// leaves down both its sides. The sprays are drawn once into a picture (`leafspray.ts`): a cluster of
+/// five twigs on a square, and two strands each half as wide as long.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeafSpray {
+    /// The side of the cluster's square in the picture, texels, and how many texels either side of an
+    /// outline its coverage runs from none to whole.
+    pub px: u32,
+    pub spread: f32,
+    /// The leaves on each of the cluster's three twigs, and on a strand.
+    pub leaves: [u32; 2],
+    /// A leaf's length over the square's side, how much smaller and larger one may be, and its width
+    /// over its length.
+    pub length: f32,
+    pub sizes: [f32; 2],
+    pub width: f32,
+    /// The powers its outline is drawn with: half its width `u` of the way from stalk to tip goes as
+    /// `u^a (1 - u)^b`, widest `a / (a + b)` of the way and drawn out to a point.
+    pub blade: [f32; 2],
+    /// How much lighter or darker one leaf is than the next, how much its two halves differ about the
+    /// midrib, and the share of yellowed leaves.
+    pub tone: f32,
+    pub fold: f32,
+    pub yellowed: f32,
+    /// A cluster card's side and a strand card's length, least and most, over the clump's radius.
+    pub card: f32,
+    pub strand: [f32; 2],
+    /// How far a cluster card lifts off the clump's surface, least and most, radians, and how far its
+    /// tip is drawn toward the ground as it lies (up, below 0).
+    pub lift: [f32; 2],
+    pub droop: f32,
+}
+
+pub const LEAF_SPRAY: LeafSpray = LeafSpray {
+    px: 256,
+    spread: 4.0,
+    leaves: [6, 12],
+    length: 0.21,
+    sizes: [0.8, 1.1],
+    width: 0.72,
+    blade: [0.5, 1.2],
+    tone: 0.16,
+    fold: 0.09,
+    yellowed: 0.05,
+    card: 1.5,
+    strand: [1.2, 1.9],
+    lift: [0.2, 0.9],
+    droop: 0.6,
+};
+
+/// A pine's bough in the same picture, which its crowns' cards show: a forked twig with a brush of long
+/// needles at each end and along it, thick enough in its middle to still show from far off.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PineSpray {
+    /// The brushes on a bough and the needles in each.
+    pub brushes: u32,
+    pub needles: u32,
+    /// A needle's length over the square's side, how much shorter one may be, and its width over the
+    /// square's side.
+    pub length: f32,
+    pub shortest: f32,
+    pub width: f32,
+    /// How far either side of its twig's way a brush's needles fan, radians.
+    pub fan: f32,
+    /// How much lighter or darker one needle is than the next.
+    pub tone: f32,
+    /// A card's side over the clump's radius, how far it lifts off the clump's surface, least and most,
+    /// radians, and how far its tip is drawn toward the ground (below 0: a pine's boughs turn up).
+    pub card: f32,
+    pub lift: [f32; 2],
+    pub droop: f32,
+}
+
+pub const PINE_SPRAY: PineSpray = PineSpray { brushes: 7, needles: 46, length: 0.23, shortest: 0.55, width: 0.024, fan: 1.9, tone: 0.2, card: 1.7, lift: [0.2, 0.8], droop: -0.35 };
 
 /// How kind `kind`'s crown is drawn near, if it is leafy.
 pub fn leafy(kind: u8) -> Option<Leafy> {
@@ -170,6 +255,36 @@ pub struct Spruce {
 }
 
 pub const SPRUCE: Spruce = Spruce { aspect: 6.4, tiers: 6, tips: 14, tier: [0.78, 0.22], jitter: [0.94, 0.12], tip: 1.0, notch: 0.8, ring: 0.95, apex: 1.0, under: 0.5, under_point: 0.4 };
+
+/// A spruce's bough in the leaves' picture, and the cards of it the browser hangs in place of each tier's
+/// skirt: a flat frond, side twigs down both sides of its middle twig, shorter toward its tip, all of
+/// them combed with short needles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpruceSpray {
+    /// The side twigs down each side of the bough, and the needles down each side of a twig per 0.3 of
+    /// the square's side.
+    pub twigs: u32,
+    pub needles: u32,
+    /// A needle's length and width over the square's side, how far it leans off its twig (radians), and
+    /// how much lighter or darker one is than the next.
+    pub length: f32,
+    pub width: f32,
+    pub lean: f32,
+    pub tone: f32,
+    /// The boughs round a tier in each of its rows, how many rows (the first to the hem's tips, a second
+    /// shorter and from higher up), the inner row's length of the outer's, and a bough's width over its
+    /// length.
+    pub boughs: u32,
+    pub rows: u32,
+    /// The least a bough at the top is as long as one at the foot: boughs shrink with their tier's width.
+    pub smallest: f32,
+    pub inner: f32,
+    pub wide: f32,
+    /// How far a bough is rolled about its own length, one way and the next the other, radians.
+    pub roll: f32,
+}
+
+pub const SPRUCE_SPRAY: SpruceSpray = SpruceSpray { twigs: 9, needles: 12, length: 0.05, width: 0.016, lean: 0.45, tone: 0.2, boughs: 10, rows: 2, smallest: 0.4, inner: 0.7, wide: 0.8, roll: 0.3 };
 
 /// How far a birch's trunk bows off its axis at half its height, in crown radii, and how high its leader
 /// reaches up into its crown, of the tree's height.

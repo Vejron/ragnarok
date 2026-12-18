@@ -1,6 +1,7 @@
 import { Color, Geometry, Group, InstancedMesh, Mesh, ShaderMaterial, Texture, type DetailLevel, type Node, cylinderGeometry, icosphereGeometry, mat4 } from '@ragnarok/engine'
 import { TREE_BIRCH, TREE_BASKET, TREE_SPRUCE, type Tree } from '@/world'
-import { IMPOSTOR_ATLAS_PX, IMPOSTOR_FRAMES, IMPOSTOR_FRAME_PX, IMPOSTOR_MARGIN, IMPOSTOR_SPREAD, IMPOSTOR_TILES, bakeImpostor, emptyAtlas, type ImpostorAtlas, type ImpostorFrame } from './impostors'
+import { LEAF_SPRAY_PX, LEAF_SPRAY_SPREAD, LEAF_SPRAY_WIDTH, SPRAY_CLUSTER, SPRAY_PINE, SPRAY_SPRUCE, SPRAY_STRANDS, leafSpray, sprayShows, type SprayRegion } from './leafspray'
+import { IMPOSTOR_ATLAS_PX, IMPOSTOR_FRAMES, IMPOSTOR_FRAME_PX, IMPOSTOR_MARGIN, IMPOSTOR_SPREAD, IMPOSTOR_TILES, bakeImpostor, emptyAtlas, type CutOut, type ImpostorAtlas, type ImpostorFrame } from './impostors'
 import { buildRocks, isRock } from './rocks'
 import type { Shore } from './shore'
 import { winter } from './season'
@@ -194,7 +195,25 @@ interface CrownStyle {
   limbs: number
   /** Strands of leaves hanging under each clump, as a birch's twigs do. */
   hang: number
+  /** Leaf cards tried over each clump in place of its tufts, the strands then cards too (`LEAF_SPRAY`). */
+  cards: number
+  /** Further clumps of leaf cards alone, where `most` clumps leave a crown of cards thin. */
+  more: number
+  /** Whether its cards show a pine's bough of needles (`PINE_SPRAY`), not leaves. */
+  needles: boolean
 }
+
+/** A crown's leaf cards (`looks::trees::LEAF_SPRAY`): their sizes over a clump's radius, and how far they lift off it. */
+const SPRAY = TREES.leafSpray
+const PINE_SPRAY = TREES.pineSpray
+const SPRUCE_SPRAY = TREES.spruceSpray
+/** How edge-on a leaf card is seen (a pixel's length over its width on the card) where it starts to go, and is gone. */
+const EDGE_ON = [4, 8] as const
+/**
+ * A leaf card far off: the most texels its outline is cut over, so it stays an outline in the picture's
+ * smaller copies, and how much of the alpha each smaller copy draws the outline out by.
+ */
+const FAR_CUT = { wide: 1.5, thin: 0.03 }
 
 /** How a leafy crown's leaves are lit and laid out (`looks::trees::LEAVES`). */
 const LEAVES = TREES.leaves
@@ -240,6 +259,24 @@ class Builder {
   normals: number[] = []
   colors: number[] = []
   indices: number[] = []
+  /** Each leaf card's corners' places in the leaves' picture, by the corner's number. */
+  uvs = new Map<number, [number, number]>()
+
+  /**
+   * Adds a leaf card: `corners` are its four, the two at its root and then the two at its tip, showing
+   * `region` of the leaves' picture. It is seen from both sides, each lit by the same normals.
+   */
+  addCard(corners: readonly Vec3[], region: SprayRegion, vertex: (p: Vec3) => { normal: Vec3; color: Vec3 }) {
+    const first = this.positions.length / 3
+    corners.forEach((p, i) => {
+      const { normal, color } = vertex(p)
+      this.positions.push(...p)
+      this.normals.push(...normal)
+      this.colors.push(...color)
+      this.uvs.set(first + i, [region.u + (i % 2) * region.width, i < 2 ? 0 : 1])
+    })
+    this.indices.push(first, first + 1, first + 2, first + 2, first + 1, first + 3, first, first + 2, first + 1, first + 2, first + 3, first + 1)
+  }
 
   /** Adds a shape's triangles; `vertex` gives each of its points its normal and colour. */
   add(points: ArrayLike<number>, indices: ArrayLike<number>, vertex: (p: [number, number, number]) => { normal: [number, number, number]; color: [number, number, number] }) {
@@ -275,17 +312,26 @@ class Builder {
   }
 
   geometry(): Geometry {
-    return new Geometry({
+    const geometry = new Geometry({
       positions: new Float32Array(this.positions),
       normals: new Float32Array(this.normals),
       colors: new Float32Array(this.colors),
       indices: new Uint16Array(this.indices),
     })
+    if (this.uvs.size) {
+      // A card's corner is told from every other point by its `v`, which is a whole one more (`CARD_V`).
+      geometry.uvs = new Float32Array(geometry.vertexCount * 2)
+      for (const [i, [u, v]] of this.uvs) geometry.uvs.set([u, v + CARD_V], i * 2)
+    }
+    return geometry
   }
 }
 
 /** A point in a tree's space. */
 type Vec3 = [number, number, number]
+
+/** What a leaf card's corner's `v` is raised by as its crown is built, until `treeGeometries` marks it. */
+const CARD_V = 2
 
 /**
  * A tube of bark along `path` (at least two points), `radii[i]` wide at each, with closed ends: a trunk
@@ -360,6 +406,11 @@ const LIMB_SIDES = 5
 type TrunkLine = (t: number) => [number, number]
 const STRAIGHT: TrunkLine = () => [0, 0]
 
+/** How thick a trunk drawn up to `top` is `t` of the way up, of its foot: it narrows, a leader reaching on into the crown more than the rest. */
+function trunkTaper(part: Part, top: number, t: number): number {
+  return 1 - t * (top > part.y1! ? 0.6 : 0.2)
+}
+
 /** A near tree's trunk from `part`, along `line`, reaching up to `top` (unit space) if that is above its own. */
 function trunkTube(part: Part, line: TrunkLine, top = part.y1!): Geometry {
   const segments = line === STRAIGHT ? 1 : 6
@@ -369,8 +420,7 @@ function trunkTube(part: Part, line: TrunkLine, top = part.y1!): Geometry {
     const t = i / segments
     const [x, z] = line(t)
     path.push([x, part.y0 + (top - part.y0) * t, z])
-    // It narrows toward the top, a leader reaching on into the crown more than the rest.
-    radii.push(part.rx! * (1 - t * (top > part.y1! ? 0.6 : 0.2)))
+    radii.push(part.rx! * trunkTaper(part, top, t))
   }
   return barkTube(path, radii, TRUNK_TUBE_SIDES, part.color)
 }
@@ -391,7 +441,8 @@ interface Trunk {
   top: number
   radius: number
   color: number
-  line: TrunkLine
+  /** Where the trunk as drawn is at height `y` (unit space), x and z, and how thick it is there. */
+  at: (y: number) => [number, number, number]
 }
 
 function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: number, style: CrownStyle): Geometry {
@@ -423,15 +474,55 @@ function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: numbe
     return normalise([own[0] * CLUMP_SHADING + crown[0] * (1 - CLUMP_SHADING), own[1] * CLUMP_SHADING + crown[1] * (1 - CLUMP_SHADING), own[2] * CLUMP_SHADING + crown[2] * (1 - CLUMP_SHADING)])
   }
 
-  // The core fills the gaps between the clumps, deep inside and dark; a smaller one leaves some open.
-  const core = icosphereGeometry(1, 1)
-  const corePoints = core.positions.slice()
-  for (let i = 0; i < corePoints.length; i += 3) {
-    corePoints[i] = corePoints[i]! * (rx - clump * 0.7) * style.core + centre[0]
-    corePoints[i + 1] = corePoints[i + 1]! * (ry - clump * 0.7) * style.core + centre[1]
-    corePoints[i + 2] = corePoints[i + 2]! * (rx - clump * 0.7) * style.core + centre[2]
+  /**
+   * A leaf card rooted at `root`, growing `long` along `grow` and `wide` across, half to either side
+   * along `side`, showing `region` of the leaves' picture. It is lit as its clump (round `middle`) is.
+   */
+  const card = (root: Vec3, grow: Vec3, side: Vec3, wide: number, long: number, region: SprayRegion, middle: Vec3, shade: number) => {
+    const corners: Vec3[] = []
+    for (const along of [0, long]) for (const off of [-0.5 * wide, 0.5 * wide]) corners.push([root[0] + grow[0] * along + side[0] * off, root[1] + grow[1] * along + side[1] * off, root[2] + grow[2] * along + side[2] * off])
+    build.addCard(corners, region, (p) => ({ normal: blended(p, middle), color: leaf(p, shade) }))
   }
-  build.add(corePoints, core.indices!, (p) => ({ normal: crownAt(p).normal, color: leaf(p, LEAVES.core) }))
+
+  /**
+   * A clump's leaf cards: each rooted in the clump (round `middle`, `r` wide), lying over it as a shingle
+   * does and lifted off it, its tip toward the ground more often than not, as a birch's twigs droop, or
+   * toward the sky, as a pine's boughs turn up.
+   * Those on the side toward the crown's middle are left out.
+   */
+  const cluster = (middle: Vec3, r: number, shade: number, chance: () => number) => {
+    const outward = crownAt(middle).normal
+    const [spray, region] = style.needles ? [PINE_SPRAY, SPRAY_PINE] : [SPRAY, SPRAY_CLUSTER]
+    for (const t of spread(style.cards)) {
+      if (t[0] * outward[0] + t[1] * outward[1] + t[2] * outward[2] < -0.3) continue
+      const across = normalise(Math.abs(t[1]) < 0.9 ? [t[2], 0, -t[0]] : [1, 0, 0])
+      const other: Vec3 = [t[1] * across[2] - t[2] * across[1], t[2] * across[0] - t[0] * across[2], t[0] * across[1] - t[1] * across[0]]
+      const spin = chance() * Math.PI * 2
+      const lift = spray.lift[0]! + (spray.lift[1]! - spray.lift[0]!) * chance()
+      const flat: Vec3 = [across[0] * Math.cos(spin) + other[0] * Math.sin(spin), across[1] * Math.cos(spin) + other[1] * Math.sin(spin) - spray.droop, across[2] * Math.cos(spin) + other[2] * Math.sin(spin)]
+      // Along the clump's surface, then lifted off it.
+      const along = flat[0] * t[0] + flat[1] * t[1] + flat[2] * t[2]
+      const lying = normalise([flat[0] - t[0] * along, flat[1] - t[1] * along, flat[2] - t[2] * along])
+      const grow = normalise([lying[0] * Math.cos(lift) + t[0] * Math.sin(lift), lying[1] * Math.cos(lift) + t[1] * Math.sin(lift), lying[2] * Math.cos(lift) + t[2] * Math.sin(lift)])
+      const wide = normalise([t[1] * grow[2] - t[2] * grow[1], t[2] * grow[0] - t[0] * grow[2], t[0] * grow[1] - t[1] * grow[0]])
+      const side = r * spray.card * (0.8 + 0.4 * chance())
+      const root: Vec3 = [middle[0] + t[0] * r * 0.45, middle[1] + t[1] * r * 0.45, middle[2] + t[2] * r * 0.45]
+      card(root, grow, wide, side, side, region, middle, shade * 1.04)
+    }
+  }
+
+  // The core fills the gaps between the clumps, deep inside and dark; a smaller one leaves some open.
+  // A crown of leaf cards has none: between its cards are the branches and the sky.
+  if (!style.cards) {
+    const core = icosphereGeometry(1, 1)
+    const corePoints = core.positions.slice()
+    for (let i = 0; i < corePoints.length; i += 3) {
+      corePoints[i] = corePoints[i]! * (rx - clump * 0.7) * style.core + centre[0]
+      corePoints[i + 1] = corePoints[i + 1]! * (ry - clump * 0.7) * style.core + centre[1]
+      corePoints[i + 2] = corePoints[i + 2]! * (rx - clump * 0.7) * style.core + centre[2]
+    }
+    build.add(corePoints, core.indices!, (p) => ({ normal: crownAt(p).normal, color: leaf(p, LEAVES.core) }))
+  }
 
   // As many clumps as cover the crown's surface about once, the bottom left to the core.
   const area = 4 * Math.PI * Math.pow((rx * rx * rx * rx + 2 * rx * rx * ry * ry) / 3, 0.5)
@@ -452,13 +543,16 @@ function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: numbe
     const shade = LEAVES.clump[0]! + LEAVES.clump[1]! * random()
     // The clump: a sphere pushed in and out at each of its corners.
     const points = ball.positions.slice()
+    // Under cards there is no solid clump, only where one would be: the cards are the crown. They have
+    // their own chances, so the clumps are in the same places with and without them.
+    const chance = seeded(seed + 7907 * middles.length)
     for (let i = 0; i < points.length; i += 3) {
       const lump = r * (1 + CLUMP_LUMPS * (random() * 2 - 1))
       points[i] = points[i]! * lump + middle[0]
       points[i + 1] = points[i + 1]! * lump + middle[1]
       points[i + 2] = points[i + 2]! * lump + middle[2]
     }
-    build.add(points, ball.indices!, (p) => ({ normal: blended(p, middle), color: leaf(p, shade) }))
+    if (!style.cards) build.add(points, ball.indices!, (p) => ({ normal: blended(p, middle), color: leaf(p, shade) }))
     // Its tufts, on the side away from the crown's middle: the rest are hidden.
     const outward = crownAt(middle).normal
     for (const t of spread(style.tufts)) {
@@ -484,8 +578,9 @@ function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: numbe
         placed[i + 1] = at[1] + u[1] * x + t[1] * y + v[1] * z
         placed[i + 2] = at[2] + u[2] * x + t[2] * y + v[2] * z
       }
-      build.add(placed, tuft.indices!, (p) => ({ normal: blended(p, middle), color: leaf(p, shade * 1.04) }))
+      if (!style.cards) build.add(placed, tuft.indices!, (p) => ({ normal: blended(p, middle), color: leaf(p, shade * 1.04) }))
     }
+    if (style.cards) cluster(middle, r, shade, chance)
     // Strands hanging from the clump's underside: long thin tufts, straight down.
     for (let k = 0; k < style.hang; k++) {
       const a = random() * Math.PI * 2
@@ -500,8 +595,29 @@ function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: numbe
         placed[i + 1] = top[1] - long * 0.5 + tp[i + 1]! * long * 0.5
         placed[i + 2] = top[2] + tp[i + 2]! * thin
       }
-      build.add(placed, tuft.indices!, (p) => ({ normal: blended(p, middle), color: leaf(p, shade) }))
+      if (!style.cards) build.add(placed, tuft.indices!, (p) => ({ normal: blended(p, middle), color: leaf(p, shade) }))
+      else {
+        // A strand's card hangs from where the strand did, turned its own way and a little off plumb.
+        const turn = chance() * Math.PI * 2
+        const grow = normalise([(chance() - 0.5) * 0.3, -1, (chance() - 0.5) * 0.3])
+        const length = r * (SPRAY.strand[0]! + (SPRAY.strand[1]! - SPRAY.strand[0]!) * chance())
+        const hung: Vec3 = [top[0], top[1] + r * 0.25, top[2]]
+        card(hung, grow, [Math.cos(turn), 0, Math.sin(turn)], length * 0.5, length, SPRAY_STRANDS[k % SPRAY_STRANDS.length]!, middle, shade)
+      }
     }
+  }
+
+  // Where that many clumps leave a crown of cards thin, more of them, of cards alone and with their own
+  // chances.
+  if (style.cards) {
+    spread(style.more).forEach((dir, k) => {
+      if (dir[1] < -0.7) return
+      const chance = seeded(seed + 104729 * (k + 1))
+      const r = clump * (0.85 + 0.3 * chance())
+      const lean = normalise([dir[0] + (chance() - 0.5) * LEAVES.lean, dir[1] + (chance() - 0.5) * LEAVES.lean, dir[2] + (chance() - 0.5) * LEAVES.lean])
+      const middle: Vec3 = [centre[0] + lean[0] * (rx - r * LEAVES.inset), centre[1] + lean[1] * (ry - r * LEAVES.inset), centre[2] + lean[2] * (rx - r * LEAVES.inset)]
+      cluster(middle, r, LEAVES.clump[0]! + LEAVES.clump[1]! * chance(), chance)
+    })
   }
 
   const parts: Geometry[] = [build.geometry()]
@@ -513,8 +629,9 @@ function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: numbe
     for (const m of low) {
       const end: Vec3 = [centre[0] + (m[0] - centre[0]) * 0.8, centre[1] + (m[1] - centre[1]) * 0.8, centre[2] + (m[2] - centre[2]) * 0.8]
       const y = Math.min(top - trunk.radius * 2, Math.max(top * 0.4, end[1] - Math.hypot(end[0], end[2]) * 0.6))
-      const [x, z] = trunk.line(y / top)
-      parts.push(barkTube([[x, y, z], end], [trunk.radius * 0.6, trunk.radius * 0.25], LIMB_SIDES, trunk.color))
+      // It leaves the trunk where the trunk is at that height, and is thinner than it there.
+      const [x, z, thick] = trunk.at(y / aspect)
+      parts.push(barkTube([[x, y, z], end], [Math.min(trunk.radius * 0.6, thick * 0.7), Math.min(trunk.radius * 0.25, thick * 0.4)], LIMB_SIDES, trunk.color))
     }
   }
   return Geometry.merge(parts).scale(1, 1 / aspect, 1)
@@ -537,9 +654,20 @@ function fullShape(kind: number, parts: readonly Part[]): Geometry {
   // A birch's trunk bows a little to one side, and its leader runs on up into the crown.
   const birch = kind === TREE_BIRCH
   const line: TrunkLine = birch ? (t) => [Math.sin(t * Math.PI) * BIRCH_BOW, Math.sin(t * Math.PI) * BIRCH_BOW * 0.4] : STRAIGHT
-  const trunk: Trunk | null = trunkPart ? { top: trunkPart.y1!, radius: trunkPart.rx!, color: trunkPart.color, line } : null
+  const reach = birch ? BIRCH_LEADER : (trunkPart?.y1 ?? 0)
+  const trunk: Trunk | null = trunkPart
+    ? {
+        top: trunkPart.y1!,
+        radius: trunkPart.rx!,
+        color: trunkPart.color,
+        at: (y) => {
+          const t = Math.min(1, Math.max(0, (y - trunkPart.y0) / (reach - trunkPart.y0)))
+          return [...line(t), trunkPart.rx! * trunkTaper(trunkPart, reach, t)]
+        },
+      }
+    : null
   return Geometry.merge([
-    ...(trunkPart ? [trunkTube(trunkPart, line, birch ? BIRCH_LEADER : trunkPart.y1!)] : []),
+    ...(trunkPart ? [trunkTube(trunkPart, line, reach)] : []),
     ...others,
     ...crowns.map((crown, i) => leafyCrown(crown, crown === widest ? trunk : null, aspect, kind * 7919 + 104729 + i * 31337, style)),
   ])
@@ -559,6 +687,9 @@ const BIRCH_LEADER = TREES.birch.leader
  * Its light is painted as the leafy crown's: a tier's normals lean outward more than its slope does, so
  * it shades as one soft skirt, and its colour darkens up under the hem, toward the notches between the
  * tips and on the lower tiers, so each tier stands out from the shade of the one above.
+ *
+ * With rows of boughs (`SPRUCE_SPRAY`), each tier is leaf cards of a spruce's bough in place of its skirt,
+ * lying from the trunk to past where its hem would be, close enough that nothing shows between them.
  */
 function spruceShape(parts: readonly Part[]): Geometry {
   const random = seeded(TREE_SPRUCE * 7919 + 104729)
@@ -619,7 +750,46 @@ function spruceShape(parts: readonly Part[]): Geometry {
       indices.push(mid, notch, tip, midNext, notch, mid, midNext, next, notch, apexAt, midNext, mid)
       indices.push(under, belowAt + tip, belowAt + notch, under, belowAt + notch, belowAt + next)
     }
-    build.addFaced(points, normals, colors, indices)
+    // The skirt is the tier with no rows of boughs, and what the Quest draws. Boughs take its place, with
+    // their own chances, so the tiers are the same with and without them.
+    if (!SPRUCE_SPRAY.rows) build.addFaced(points, normals, colors, indices)
+    const chance = seeded(TREE_SPRUCE * 7919 + 15485863 * (tier + 1))
+    const boughs = Math.max(5, Math.round(SPRUCE_SPRAY.boughs * (1 - up * 0.5)))
+    // A bough is as long as its tier is wide, so the boughs are smaller up the tree, and where they are
+    // too short to reach the tier below, more rings of them are stacked between this tier and the next.
+    const small = Math.max(SPRUCE_SPRAY.smallest, 1 - up * 0.82)
+    const rings = Math.round(1 / small)
+    for (let ring = 0; ring < SPRUCE_SPRAY.rows * rings; ring++) {
+      const row = ring % SPRUCE_SPRAY.rows
+      const higher = Math.floor(ring / SPRUCE_SPRAY.rows) / rings / SPRUCE_TIERS
+      const foot = hem + tall * 0.86 * higher
+      const out1 = reach * Math.max(0.2, (1 - (up + higher) * 0.82) / (1 - up * 0.82))
+      for (let k = 0; k < boughs; k++) {
+        const a = turn + ((k + ring * 0.5 + (chance() - 0.5) * 0.3) / boughs) * Math.PI * 2
+        const out: Vec3 = [Math.cos(a), 0, Math.sin(a)]
+        // The outer row runs from the trunk to a tip of the hem, the inner one shorter and from higher up.
+        const far = out1 * (row === 0 ? 0.95 + 0.15 * chance() : SPRUCE_SPRAY.inner)
+        const from = foot + rise * small * (row === 0 ? 0.8 : 1) * (0.9 + 0.2 * chance())
+        const to = row === 0 ? foot - droop * small * (0.5 + chance()) : foot + rise * small * 0.22
+        const root: Vec3 = [0, Math.min(from, top), 0]
+        const long = Math.hypot(far, to - root[1])
+        const grow: Vec3 = [(out[0] * far) / long, (to - root[1]) / long, (out[2] * far) / long]
+        // Flat across the tier, then rolled about its length, one way and the next the other.
+        const roll = SPRUCE_SPRAY.roll * (k % 2 === 0 ? 1 : -1) * (0.6 + 0.8 * chance())
+        const across: Vec3 = [-out[2], 0, out[0]]
+        const lifted: Vec3 = [grow[1] * across[2] - grow[2] * across[1], grow[2] * across[0] - grow[0] * across[2], grow[0] * across[1] - grow[1] * across[0]]
+        const side: Vec3 = [across[0] * Math.cos(roll) + lifted[0] * Math.sin(roll), across[1] * Math.cos(roll) + lifted[1] * Math.sin(roll), across[2] * Math.cos(roll) + lifted[2] * Math.sin(roll)]
+        const wide = long * SPRUCE_SPRAY.wide
+        const corners: Vec3[] = []
+        for (const along of [0, long]) for (const off of [-0.5 * wide, 0.5 * wide]) corners.push([root[0] + grow[0] * along + side[0] * off, root[1] + grow[1] * along + side[1] * off, root[2] + grow[2] * along + side[2] * off])
+        build.addCard(corners, SPRAY_SPRUCE, (p) => {
+          // Lit as the skirt was: leaning outward, lighter toward the tips, the inner row in the outer's shade.
+          const r = Math.hypot(p[0], p[2])
+          const tip = Math.min(1, r / reach)
+          return { normal: normalise([p[0] / Math.max(r, 1e-6), 0.9 - 0.35 * tip, p[2] / Math.max(r, 1e-6)]), color: color((SPRUCE.ring + (SPRUCE.tip - SPRUCE.ring) * tip) * (row === 0 ? 1 : SPRUCE.notch)) }
+        })
+      }
+    }
   }
   const crown = build.geometry().scale(1, 1 / aspect, 1)
   return Geometry.merge([...parts.filter((part) => part.shape === 'trunk').map((part) => trunkTube(part, STRAIGHT)), crown])
@@ -709,18 +879,23 @@ export function treeGeometries(kind: number): TreeShapes {
   // The colours are kept as 32-bit floats, so they are compared to within a hair.
   const same = (i: number, c: Color) => Math.abs(colors[i * 3]! - c.r) + Math.abs(colors[i * 3 + 1]! - c.g) + Math.abs(colors[i * 3 + 2]! - c.b) < 1e-5
   for (let i = 0; i < full.vertexCount; i++) {
-    const wood = same(i, brown) ? BARK_PINE : same(i, white) ? BARK_BIRCH : 0
+    // A leaf card's corner is marked, and its `v` put back to its place in the leaves' picture.
+    const card = full.uvs !== undefined && full.uvs[i * 2 + 1]! >= CARD_V
+    if (card) full.uvs![i * 2 + 1]! -= CARD_V
+    const wood = same(i, brown) ? BARK_PINE : same(i, white) ? BARK_BIRCH : card ? LEAF_CARD : 0
     full.custom.set([bounds.x, bounds.y, bounds.z, wood], i * 4)
   }
   return { full, impostor: impostorGeometry(frame, tile), coarse, shadow, frame }
 }
 
 /**
- * What a solid's `custom.w` says of its surface: 0 leaves and everything else, or one of the barks the
- * foliage shader draws a pattern on (`pineBark`, `birchBark`). An impostor's is above 0.
+ * What a solid's `custom.w` says of its surface: 0 leaves and everything else, one of the barks the
+ * foliage shader draws a pattern on (`pineBark`, `birchBark`), or a leaf card, which it cuts to the
+ * leaves' outlines. An impostor's is above 0.
  */
 export const BARK_PINE = -1
 export const BARK_BIRCH = -2
+export const LEAF_CARD = -3
 /** Pine bark (\`looks::trees::PINE_BARK\`). */
 const PINE = TREES.pineBark
 /** A birch's bark (\`looks::trees::BIRCH_BARK\`). */
@@ -771,6 +946,10 @@ const MARGIN = ${IMPOSTOR_MARGIN.toFixed(6)};
 const SPREAD = ${IMPOSTOR_SPREAD.toFixed(1)};
 // How much of a pixel must lie inside an impostor's outline for each of its four samples to be the tree's.
 const EDGE_AT = array<f32, 4>(0.375, 0.125, 0.875, 0.625);
+// The leaves' picture a crown's cards are cut from (leafspray.ts): its size, texels, and how many of
+// them either side of an outline its alpha runs from none to whole.
+const SPRAY_PX = vec2f(${LEAF_SPRAY_WIDTH.toFixed(1)}, ${LEAF_SPRAY_PX.toFixed(1)});
+const SPRAY_SPREAD = ${LEAF_SPRAY_SPREAD.toFixed(1)};
 
 // The barks, after Acurati's Procedural Materials (Bark Lit and BirchBark Lit, MIT licence, © 2026
 // Acurati): a pine's on every brown trunk (\`looks::trees::PINE_BARK\`), a birch's on a white one
@@ -1298,6 +1477,13 @@ fn surface(given: Surface) -> vec4f {
   // Before anything is discarded: how many texels of a picture a pixel spans, for the mip level.
   let texels = fwidth(given.uv) * (FRAME_PX * 0.5);
   let lod = clamp(log2(max(max(texels.x, texels.y), 1e-4)), 0.0, 3.0);
+  // The same of the leaves' picture, for a leaf card.
+  let sprayTexels = fwidth(given.uv) * SPRAY_PX;
+  let sprayLod = clamp(log2(max(max(sprayTexels.x, sprayTexels.y), 1e-4)), 0.0, 6.0);
+  // How much longer than wide a pixel is on the card: 1 seen face on, large seen along its edge.
+  let sprayX = dpdx(given.uv) * SPRAY_PX;
+  let sprayY = dpdy(given.uv) * SPRAY_PX;
+  let sprayEdgeOn = max(dot(sprayX, sprayX), dot(sprayY, sprayY)) / max(abs(sprayX.x * sprayY.y - sprayX.y * sprayY.x), 1e-6);
   var s = given;
   let fade = s.extra[0].w;
   let pixel = vec2u(given.pixel);
@@ -1357,8 +1543,33 @@ fn surface(given: Surface) -> vec4f {
     s.world = given.world + treeToWorld(p.hit / weight - q, e);
     s.color = vec4f(s.color.rgb * p.albedo.rgb / weight, s.color.a);
   } else {
+    var mine = ~theirs & ((1u << SAMPLES) - 1u);
+    if (s.custom.w < -2.5) {
+      // A leaf card: only what is inside a leaf's outline is drawn. The picture's alpha is a distance to
+      // the outline, as an impostor's is, and counts out the pixel's samples the same way.
+      let spray = textureSampleLevel(leafSpray, materialSampler, given.uv, sprayLod);
+      // The smaller pictures lose what is thinner than their texels, so the outline is drawn out a little
+      // with each: a crown keeps its cover far off.
+      let inside = spray.a + ${FAR_CUT.thin.toFixed(3)} * sprayLod;
+      if (SAMPLES == 1u) {
+        mine = select(mine, 0u, inside < 0.5 || sprayEdgeOn > ${EDGE_ON[1].toFixed(1)});
+      } else {
+        // A pixel wider than the distance reaches still cuts at the outline, of the smaller picture read
+        // there, rather than leaving half its samples all over the card. A card seen along its edge is
+        // left out: its leaves would be streaks.
+        let wide = clamp(0.5 * (sprayTexels.x + sprayTexels.y), 1e-3, ${FAR_CUT.wide.toFixed(1)});
+        let within = (inside - 0.5) * (2.0 * SPRAY_SPREAD) / wide + 0.5 - smoothstep(${EDGE_ON[0].toFixed(1)}, ${EDGE_ON[1].toFixed(1)}, sprayEdgeOn);
+        var edges = EDGE_AT;
+        for (var i = 0u; i < 4u; i++) {
+          if (edges[i] >= within) {
+            mine &= ~(1u << i);
+          }
+        }
+      }
+      // The crown's colour there, times the leaf's own.
+      s.color = vec4f(s.color.rgb * spray.rgb * 2.0, s.color.a);
+    }
     if (!keep) {
-      let mine = ~theirs & ((1u << SAMPLES) - 1u);
       if (mine == 0u) {
         discard;
       }
@@ -1374,12 +1585,13 @@ fn surface(given: Surface) -> vec4f {
   if (PREPASS == 1u) {
     return vec4f(0.0);
   }
-  // A trunk's bark, before the light: its relief bends the normal.
-  if (!impostor && s.custom.w < -1.5) {
+  // A trunk's bark, before the light: its relief bends the normal. A leaf card (under -2.5) has none.
+  let bark = !impostor && s.custom.w > -2.5;
+  if (bark && s.custom.w < -1.5) {
     let birch = birchBark(s.color.rgb, given.uv.x, s.extra[0].y, s.extra[2].x, s.extra[2].y, s.normal, s.world);
     s.color = vec4f(birch.color, s.color.a);
     s.normal = birch.normal;
-  } else if (!impostor && s.custom.w < -0.5) {
+  } else if (bark && s.custom.w < -0.5) {
     let pine = pineBark(s.color.rgb, given.uv.x, s.extra[0].y, s.extra[2].x, s.extra[2].y, s.normal, s.world);
     s.color = vec4f(pine.color, s.color.a);
     s.normal = pine.normal;
@@ -1544,23 +1756,28 @@ interface Shapes {
   levels: DetailLevel[]
 }
 
-let shared: { geometries: Map<number, Shapes>; frames: Map<number, ImpostorFrame>; atlas: { albedo: Texture; normalDepth: Texture }; material: ShaderMaterial; standalone: ShaderMaterial } | undefined
+let shared: { geometries: Map<number, Shapes>; frames: Map<number, ImpostorFrame>; atlas: { albedo: Texture; normalDepth: Texture; spray: Texture }; material: ShaderMaterial; standalone: ShaderMaterial } | undefined
 /** The quality's `treeDetail`, for the fade's distances. */
 let treeDetail = 1
 
-function foliage(atlas: { albedo: Texture; normalDepth: Texture }, fadeFrom: number, fadeBand: number, sways = true) {
+function foliage(atlas: { albedo: Texture; normalDepth: Texture; spray: Texture }, fadeFrom: number, fadeBand: number, sways = true) {
   return new ShaderMaterial({
     wgsl: FOLIAGE_WGSL + (winter ? WINTER_WGSL : SUMMER_WGSL),
     vertex: IMPOSTOR_WGSL,
     vertexColors: true,
     uniforms: { fadeFrom, fadeBand, wind: [Math.cos(WIND_HEADING), Math.sin(WIND_HEADING), sways ? TREE_SWAY : 0, 0] },
-    textures: { impostorAlbedo: atlas.albedo, impostorNormalDepth: atlas.normalDepth },
+    textures: { impostorAlbedo: atlas.albedo, impostorNormalDepth: atlas.normalDepth, leafSpray: atlas.spray },
     // Impostors stack many deep in a forest, each pixel three pictures' reads: settle what is in front
     // first, then shade only that.
     depthPrepass: true,
     // The fade and the impostor's outline are counted out in samples.
     coverage: true,
   })
+}
+
+/** A solid's leaf cards, for its impostor's pictures: each drawn as the rough shape of its spray. */
+function cutOut(solid: Geometry): CutOut {
+  return { card: (vertex) => solid.custom![vertex * 4 + 3] === LEAF_CARD, shows: sprayShows }
 }
 
 /** The atlas a worker baked before the first tree was built, until `prototypes` takes it. */
@@ -1571,7 +1788,7 @@ export function bakeTreeAtlas(): ImpostorAtlas {
   const pixels = emptyAtlas()
   for (const kind of KIND_TILES) {
     const { full, frame } = treeGeometries(kind)
-    bakeImpostor(full, frame, KIND_TILES.indexOf(kind), pixels)
+    bakeImpostor(full, frame, KIND_TILES.indexOf(kind), pixels, true, cutOut(full))
   }
   return pixels
 }
@@ -1592,7 +1809,7 @@ function prototypes() {
     for (const kind of KIND_TILES) {
       const { full, impostor, coarse, shadow, frame } = treeGeometries(kind)
       frames.set(kind, frame)
-      if (!baked) bakeImpostor(full, frame, KIND_TILES.indexOf(kind), pixels)
+      if (!baked) bakeImpostor(full, frame, KIND_TILES.indexOf(kind), pixels, true, cutOut(full))
       // The impostor is turned in the vertex shader, which the shadow pass does not run: it casts from solids.
       const levels: DetailLevel[] = [
         { geometry: impostor, from: TREE_LEVELS_FROM[0]!, fade: TREE_FADE, shadow: coarse },
@@ -1603,7 +1820,9 @@ function prototypes() {
     // Nine megabytes each, baked once: only the GPU keeps them (`rebakeTreeImpostors` bakes them again for a new one).
     const texture = (data: Uint8Array, srgb: boolean) =>
       new Texture({ data, width: IMPOSTOR_ATLAS_PX, height: IMPOSTOR_ATLAS_PX }, { srgb, wrap: 'clamp', mipmaps: true, uploadOnce: true })
-    const atlas = { albedo: texture(pixels.albedo, true), normalDepth: texture(pixels.normalDepth, false) }
+    // The leaves' picture is small and kept, so a new device is given it again with nothing baked.
+    const spray = new Texture({ data: leafSpray(), width: LEAF_SPRAY_WIDTH, height: LEAF_SPRAY_PX }, { srgb: false, wrap: 'clamp', mipmaps: true })
+    const atlas = { albedo: texture(pixels.albedo, true), normalDepth: texture(pixels.normalDepth, false), spray }
     shared = {
       geometries,
       frames,
@@ -1625,7 +1844,7 @@ function prototypes() {
 export function rebakeTreeImpostors() {
   if (!shared) return
   const pixels = emptyAtlas()
-  for (const kind of KIND_TILES) bakeImpostor(shared.geometries.get(kind)!.full, shared.frames.get(kind)!, KIND_TILES.indexOf(kind), pixels)
+  for (const kind of KIND_TILES) bakeImpostor(shared.geometries.get(kind)!.full, shared.frames.get(kind)!, KIND_TILES.indexOf(kind), pixels, true, cutOut(shared.geometries.get(kind)!.full))
   for (const [texture, data] of [[shared.atlas.albedo, pixels.albedo], [shared.atlas.normalDepth, pixels.normalDepth]] as const) {
     texture.source = { data, width: IMPOSTOR_ATLAS_PX, height: IMPOSTOR_ATLAS_PX }
     texture.needsUpdate()

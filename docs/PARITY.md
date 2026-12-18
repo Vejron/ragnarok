@@ -162,6 +162,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 - **The ground:** road dust; turf blades and sedge; the forest floor's plants and timber; the gardens' plants and flower beds; wheat stalks and the crop lid; rock detail near the eye.
 - **Water:** a river's look (its current, foam, stir and stain), the wave field and wakes, the refined water near the eye, and spray.
 - **People:** a zombie's green skin and dirt.
+- **Trees:** the leaf cards of the deciduous kinds, the pine and the spruce (`looks::trees::LEAF_SPRAY`, `PINE_SPRAY` and `SPRUCE_SPRAY`, `leafspray.ts`): the Quest's crowns are solid clumps with tufts and strands, and its spruce solid skirts.
 - **Trees and rocks:** a rock tipped and stretched by its place, and its moss, lichen and winter snow; trees swaying in the wind and leaves shivering.
 - **Not yet heard or tried on the headset:** sound's second pass, and voice chat (which has no TURN server).
 

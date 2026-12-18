@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { InstancedMesh } from '@ragnarok/engine'
-import { TREE_FADE, TREE_LEVELS, TREE_LEVELS_FROM, buildTrees, treeGeometries } from '@/render/trees'
+import { LEAF_CARD, TREE_FADE, TREE_LEVELS, TREE_LEVELS_FROM, buildTrees, treeGeometries } from '@/render/trees'
+import { SPRAY_PINE, SPRAY_SPRUCE } from '@/render/leafspray'
 import { TREE_BIRCH, TREE_BROADLEAF, TREE_BUSH, TREE_COLUMNAR, TREE_FLAG, TREE_LOWWIDE, TREE_ORNAMENTAL, TREE_PINE, TREE_SPRUCE, type Tree } from '@/world'
 
 const KINDS = [TREE_BIRCH, TREE_PINE, TREE_SPRUCE, TREE_ORNAMENTAL, TREE_BROADLEAF, TREE_COLUMNAR, TREE_LOWWIDE, TREE_BUSH, TREE_FLAG]
@@ -36,12 +37,51 @@ describe('tree levels of detail', () => {
     for (const kind of KINDS) {
       const { full } = treeGeometries(kind)
       for (let i = 0; i < full.vertexCount; i++) {
-        // 0, or below it for bark: never an impostor's.
+        // 0, or below it for bark and leaf cards: never an impostor's.
         expect(full.custom![i * 4 + 3], `kind ${kind}`).toBeLessThanOrEqual(0)
         expect(full.custom![i * 4], `kind ${kind}`).toBeCloseTo(full.bounds.x)
         expect(full.custom![i * 4 + 1], `kind ${kind}`).toBeCloseTo(full.bounds.y)
         expect(full.custom![i * 4 + 2], `kind ${kind}`).toBeCloseTo(full.bounds.z)
       }
+    }
+  })
+
+  it('hangs a birch with leaf cards seen from both sides, each inside the leaves\' picture, a pine and a spruce with cards of their boughs', () => {
+    const { full } = treeGeometries(TREE_BIRCH)
+    const cards: number[] = []
+    for (let i = 0; i < full.vertexCount; i++) if (full.custom![i * 4 + 3] === LEAF_CARD) cards.push(i)
+    // Four corners a card, and well over a hundred cards.
+    expect(cards.length % 4).toBe(0)
+    expect(cards.length / 4).toBeGreaterThan(100)
+    for (const i of cards) {
+      const [u, v] = [full.uvs![i * 2]!, full.uvs![i * 2 + 1]!]
+      expect(u >= 0 && u <= 1 && (v === 0 || v === 1), `corner ${i}`).toBe(true)
+    }
+    // Every triangle of a card has its mirror, wound the other way.
+    const wound = new Set<string>()
+    const marked = new Set(cards)
+    const indices = full.indices!
+    for (let t = 0; t < indices.length; t += 3) {
+      const [a, b, c] = [indices[t]!, indices[t + 1]!, indices[t + 2]!]
+      if (marked.has(a)) wound.add([a, b, c].join())
+    }
+    expect(wound.size).toBe(cards.length)
+    for (const key of wound) {
+      const [a, b, c] = key.split(',').map(Number) as [number, number, number]
+      expect(wound.has([a, c, b].join()) || wound.has([c, b, a].join()) || wound.has([b, a, c].join()), key).toBe(true)
+    }
+    // Leaves are in the picture's first half, and the pine's bough is the square after them.
+    for (const i of cards) expect(full.uvs![i * 2]!, `corner ${i}`).toBeLessThanOrEqual(SPRAY_PINE.u)
+    for (const [kind, region] of [[TREE_PINE, SPRAY_PINE], [TREE_SPRUCE, SPRAY_SPRUCE]] as const) {
+      const solid = treeGeometries(kind).full
+      let boughs = 0
+      for (let i = 0; i < solid.vertexCount; i++) {
+        if (solid.custom![i * 4 + 3] !== LEAF_CARD) continue
+        boughs++
+        const u = solid.uvs![i * 2]!
+        expect(Math.min(Math.abs(u - region.u), Math.abs(u - region.u - region.width)), `kind ${kind}, corner ${i}`).toBeLessThan(1e-6)
+      }
+      expect(boughs / 4, `kind ${kind}`).toBeGreaterThan(50)
     }
   })
 

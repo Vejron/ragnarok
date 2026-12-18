@@ -152,12 +152,20 @@ function edgesOf(triangles: number, vertex: (n: number) => number) {
   return { a, b, left, right }
 }
 
+/** The triangles of a solid that are cut out by a picture, as a crown's leaf cards are. */
+export interface CutOut {
+  /** Whether the vertex is such a triangle's corner. */
+  card: (vertex: number) => boolean
+  /** Whether the triangle shows at `u`, `v` of its picture, seen from as far off as an impostor is. */
+  shows: (u: number, v: number) => boolean
+}
+
 /**
  * Takes kind tile `tile`'s pictures of `solid` into `atlas`, by drawing its own triangles, vertex colours
  * and smoothed normals, so the impostor shows just what the solid would and the fade between them is
- * hard to see.
+ * hard to see. Triangles `cut` names are drawn only where they show.
  */
-export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number, atlas: ImpostorAtlas, cull = true) {
+export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number, atlas: ImpostorAtlas, cull = true, cut?: CutOut) {
   const size = IMPOSTOR_ATLAS_PX
   const px = IMPOSTOR_FRAME_PX
   const [cx, cy, cz] = frame.center
@@ -169,6 +177,15 @@ export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number
   const vertex = (n: number) => (indices ? indices[n]! : n)
   const count = solid.vertexCount
   const edges = edgesOf(triangles, vertex)
+  const uvs = solid.uvs
+  // Which triangles are cut out, and whether one shows where its corners weigh `wa`, `wb` and the rest.
+  const carded = new Uint8Array(triangles)
+  if (cut && uvs) for (let t = 0; t < triangles; t++) carded[t] = cut.card(vertex(t * 3)) ? 1 : 0
+  const shows = (t: number, wa: number, wb: number) => {
+    const a = vertex(t * 3) * 2, b = vertex(t * 3 + 1) * 2, c = vertex(t * 3 + 2) * 2
+    const wc = 1 - wa - wb
+    return cut!.shows(wa * uvs![a]! + wb * uvs![b]! + wc * uvs![c]!, wa * uvs![a + 1]! + wb * uvs![b + 1]! + wc * uvs![c + 1]!)
+  }
   // Each vertex in the picture: pixel column and row, and how far toward the viewer it is.
   const sx = new Float32Array(count), sy = new Float32Array(count), sz = new Float32Array(count)
   const depth = new Float32Array(px * px)
@@ -198,7 +215,7 @@ export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number
       const area = (bx - ax) * (qy - ay) - (qx - ax) * (by - ay)
       const wa = ((bx - x) * (qy - y) - (qx - x) * (by - y)) / area
       const wb = ((qx - x) * (ay - y) - (ax - x) * (qy - y)) / area
-      if (wa >= 0 && wb >= 0 && wa + wb <= 1) return true
+      if (wa >= 0 && wb >= 0 && wa + wb <= 1 && (!carded[t] || shows(t, wa, wb))) return true
     }
     return false
   }
@@ -236,6 +253,7 @@ export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number
             const wb = ((qx - x) * (ay - y) - (ax - x) * (qy - y)) / area
             const wc = 1 - wa - wb
             if (wa < 0 || wb < 0 || wc < 0) continue
+            if (carded[t] && !shows(t, wa, wb)) continue
             const z = wa * sz[a]! + wb * sz[b]! + wc * sz[c]!
             const at = row * px + col
             if (z <= depth[at]!) continue
@@ -302,6 +320,28 @@ export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number
               const d = Math.hypot(qx - dx * t, qy - dy * t)
               const at = row * px + col
               if (d < apart[at]!) apart[at] = d
+            }
+          }
+        }
+      }
+      // A cut-out triangle's outline is not along its edges: where a pixel of one is beside a pixel of
+      // nothing, the outline is the side between the two.
+      const reach = Math.ceil(IMPOSTOR_SPREAD)
+      for (let at = 0; cut && at < px * px; at++) {
+        if (!inside[at] || !carded[nearest[at]!]) continue
+        const col = at % px, row = (at / px) | 0
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const c = col + dc, r = row + dr
+          if (c >= 0 && r >= 0 && c < px && r < px && inside[r * px + c]) continue
+          // The side's two ends.
+          const x0 = col + 0.5 + dc * 0.5 - Math.abs(dr) * 0.5, y0 = row + 0.5 + dr * 0.5 - Math.abs(dc) * 0.5
+          const dx = Math.abs(dr), dy = Math.abs(dc)
+          for (let rr = Math.max(0, row - reach); rr <= Math.min(px - 1, row + reach); rr++) {
+            for (let cc = Math.max(0, col - reach); cc <= Math.min(px - 1, col + reach); cc++) {
+              const qx = cc + 0.5 - x0, qy = rr + 0.5 - y0
+              const t = Math.min(1, Math.max(0, qx * dx + qy * dy))
+              const d = Math.hypot(qx - dx * t, qy - dy * t)
+              if (d < apart[rr * px + cc]!) apart[rr * px + cc] = d
             }
           }
         }
