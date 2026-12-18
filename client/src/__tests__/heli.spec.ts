@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { boxOf, triangleCount } from './helpers'
 import { HeliModel, parseHeliModel } from '@/render/heli'
 import { Vector3 } from '@ragnarok/engine'
-import { HELI_GUN_LENGTH, HELI_GUN_PIVOT } from '@/sim/consts'
+import { HELI_HALF_EXTENTS, HELI_POD_PIVOTS, HELI_ROTOR_HUB, HELI_ROTOR_RADIUS } from '@/sim/consts'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
 
@@ -21,18 +21,33 @@ function named(heli: HeliModel, name: string) {
 }
 
 describe('HeliModel', () => {
-  it('has a rotor, a tail rotor and a gun mount on the game’s pivot', () => {
-    const heli = new HeliModel(1)
-    expect(named(heli, 'rotor')).toBeTruthy()
+  it('has a rotor on the game’s hub as wide as the game’s, a tail rotor, and no gun', () => {
+    const heli = new HeliModel()
+    const rotor = named(heli, 'rotor')
+    expect(rotor.position.y).toBeCloseTo(HELI_ROTOR_HUB, 2)
+    const blades = boxOf(rotor)
+    expect(Math.max(blades.max.x, -blades.min.x, blades.max.z, -blades.min.z)).toBeCloseTo(HELI_ROTOR_RADIUS, 1)
     expect(named(heli, 'tail_rotor')).toBeTruthy()
-    const turret = named(heli, 'turret')
-    HELI_GUN_PIVOT.forEach((v, i) => expect(turret.position.toArray()[i]).toBeCloseTo(v, 4))
-    expect(named(heli, 'gun').parent).toBe(turret)
+    expect(heli.root.getObjectByName('turret')).toBeFalsy()
+    expect(heli.root.getObjectByName('gun')).toBeFalsy()
+    heli.dispose()
+  })
+
+  it('stands its skids on the bottom of the game’s box and its pods’ mouths where the rockets leave', () => {
+    const heli = new HeliModel()
+    const hull = boxOf(named(heli, 'hull'))
+    expect(hull.min.y).toBeCloseTo(-HELI_HALF_EXTENTS[1], 2)
+    // Each pod's front is level with its mouth, and round it.
+    for (const [x, y, z] of HELI_POD_PIVOTS) {
+      expect(Math.abs(x)).toBeLessThan(hull.max.x)
+      expect(Math.abs(y)).toBeLessThan(HELI_HALF_EXTENTS[1])
+      expect(z).toBeGreaterThan(hull.min.z)
+    }
     heli.dispose()
   })
 
   it('has a cockpit for its pilot with a collective and no throttle, hidden until they look out of it', () => {
-    const heli = new HeliModel(1)
+    const heli = new HeliModel()
     expect(named(heli, 'cockpit').visible).toBe(false)
     expect(heli.root.getObjectByName('throttle')).toBeFalsy()
     heli.showCockpit({ throttle: 0, lift: 0, speed: 0, height: 0 })
@@ -45,45 +60,16 @@ describe('HeliModel', () => {
   })
 
   it('stays low-poly, its pilot’s cockpit and all', () => {
-    const heli = new HeliModel(1)
+    const heli = new HeliModel()
     const triangles = triangleCount(heli.root)
-    expect(triangles).toBeLessThan(3700)
-    heli.dispose()
-  })
-
-  it('swings the gun with the turret angles and ends the barrel at the muzzle', () => {
-    const heli = new HeliModel(1)
-    heli.update([10, 2, 5], IDENTITY, 0, [0, 0], { yaw: 0, pitch: 0, shots: 0, range: 0, heat: 0, flags: 0 })
-    const level = heli.barrel()
-    expect(level.direction.z).toBeCloseTo(-1, 3)
-    expect(level.origin.y).toBeCloseTo(2 + HELI_GUN_PIVOT[1], 3)
-    const bounds = boxOf(named(heli, 'gun'))
-    expect(bounds.min.z).toBeCloseTo(5 + HELI_GUN_PIVOT[2] - HELI_GUN_LENGTH, 1)
-    expect(heli.muzzle().z).toBeCloseTo(5 + HELI_GUN_PIVOT[2] - HELI_GUN_LENGTH, 3)
-
-    heli.update([10, 2, 5], IDENTITY, 0, [0, 0], { yaw: Math.PI / 4, pitch: -0.4, shots: 0, range: 0, heat: 0, flags: 0 })
-    const turned = heli.barrel().direction
-    // A turn to the left points towards -X, and the nod lowers it.
-    expect(turned.x).toBeLessThan(-0.5)
-    expect(turned.y).toBeLessThan(-0.2)
-    heli.dispose()
-  })
-
-  it('tells who is at the gun once there is a pilot', () => {
-    const heli = new HeliModel(1)
-    const rotor = named(heli, 'rotor')
-    heli.update([0, 0, 0], IDENTITY, 0, [0, 0], null)
-    expect(rotor.rotation.y).toBe(0)
-    expect(heli.gunner).toBe(0)
-    heli.update([0, 0, 0], IDENTITY, 0, [3, 7], null)
-    expect(heli.gunner).toBe(7)
+    expect(triangles).toBeLessThan(2500)
     heli.dispose()
   })
 
   it('turns its rotor as fast as the physics says, whoever sits in it', () => {
     let now = 1000
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const heli = new HeliModel(1)
+    const heli = new HeliModel()
     const rotor = named(heli, 'rotor')
     // A pilot aboard, but the rotor not yet turning: it stays still.
     heli.setRotor(0)

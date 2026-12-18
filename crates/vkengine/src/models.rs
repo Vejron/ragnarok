@@ -1,9 +1,9 @@
 //! The game's models read from their `.glb` files (`client/public/models/`, built by the Blender
 //! scripts in `tools/`), into shapes the engine draws bodies as. A surface's colour is its material's,
 //! times its vertices' own where they have one, so it becomes a colour a vertex and needs no material
-//! at draw time. Only the people are painted by pictures as well (`tools/character/people.py`): their
-//! clothes' atlas and their skins, cut into square layers (`Model::pictures`) that a figure's vertex
-//! names with where it is in one.
+//! at draw time. Only the people (`tools/character/people.py`: their clothes' atlas and their skins)
+//! and the gunship (`tools/vehicles/build_heli.py`: its airframe) are painted by pictures as well, cut
+//! into square layers (`Model::pictures`) that a vertex names with where it is in one.
 //!
 //! A vehicle is read as shapes by its nodes (`part`): its body, and the parts the app moves on it, a
 //! turret, a gun, wheels and rotors, each about where its node turns (`origin`). A skinned model (the
@@ -119,6 +119,9 @@ pub const BARE: u16 = u16::MAX;
 /// Anything less is the layer of `Model::pictures` it is painted from, with where in it in
 /// `extra[0]` and `extra[1]`, 0 to 1 across as 0 to 65535.
 pub const SKINNED: u16 = u16::MAX - 1;
+/// What a vehicle's vertex holds in `Vertex::extra[3]` where it is painted by a picture, which
+/// `extra` then names as a figure's does; 0 everywhere else, where the rest of `extra` is unused.
+pub const PICTURED: u16 = 1;
 
 /// Where a picture went in the layers: its size, texels, and for each tile of `PICTURE_SIDE` cut from
 /// it, by column and row, the layer it went to and where its corner is in it.
@@ -149,6 +152,8 @@ struct Layout {
 pub struct Model<'a> {
     file: Glb<'a>,
     layout: Layout,
+    /// The first of the engine's layers its own pictures go to (`painted_from`).
+    first: u16,
 }
 
 /// The four weights of a vertex as bytes that add up to 255, so a vertex is moved by all of itself.
@@ -218,7 +223,13 @@ impl<'a> Model<'a> {
     pub fn read(glb: &'a [u8]) -> Result<Self> {
         let file = Glb::read(glb)?;
         let layout = file.layout()?;
-        Ok(Self { file, layout })
+        Ok(Self { file, layout, first: 0 })
+    }
+
+    /// The model, its vertices naming the layers of its pictures as from `first` on: where the
+    /// engine is given them (`Engine::put_pictures`), after another model's.
+    pub fn painted_from(self, first: u16) -> Self {
+        Self { first, ..self }
     }
 
     /// The pictures its materials are painted with, cut into layers of `PICTURE_SIDE` square: each
@@ -256,7 +267,7 @@ impl<'a> Model<'a> {
     pub fn picture_of(&self, name: &str) -> Option<u16> {
         let material = self.file.json["materials"].as_array()?.iter().position(|material| material["name"].as_str() == Some(name))?;
         let placed = self.layout.placed.get(&self.file.image_of(material)?)?;
-        (placed.size == [PICTURE_SIDE; 2]).then(|| placed.tiles[&[0, 0]].0)
+        (placed.size == [PICTURE_SIDE; 2]).then(|| placed.tiles[&[0, 0]].0 + self.first)
     }
 
     /// One shape, about the model's own origin: the meshes of the nodes `keep` says yes to by name,
@@ -377,10 +388,11 @@ impl<'a> Model<'a> {
                 let colours = if attributes["COLOR_0"].is_null() { Vec::new() } else { file.rows(&attributes["COLOR_0"])? };
                 let factor = &material["pbrMetallicRoughness"]["baseColorFactor"];
                 let base: [f32; 3] = std::array::from_fn(|k| factor[k].as_f64().unwrap_or(1.0) as f32);
-                // A figure's vertex names the picture it is painted from, and where in it.
-                let uvs = if !skinned || attributes["TEXCOORD_0"].is_null() { Vec::new() } else { file.rows(&attributes["TEXCOORD_0"])? };
+                // A figure's vertex names the picture it is painted from, and where in it, and so does
+                // a vehicle's painted by one.
                 let skin_of = material["name"].as_str() == Some(SKIN);
                 let placed = primitive["material"].as_u64().and_then(|material| file.image_of(material as usize)).and_then(|image| self.layout.placed.get(&image));
+                let uvs = if !(skinned || placed.is_some()) || attributes["TEXCOORD_0"].is_null() { Vec::new() } else { file.rows(&attributes["TEXCOORD_0"])? };
                 let painted = matches!(material["name"].as_str(), Some(PAINT | OUTFIT));
                 let first = data.vertices.len() as u32;
                 for (at, p) in positions.iter().enumerate() {
@@ -391,7 +403,13 @@ impl<'a> Model<'a> {
                     // The fourth says whether the surface is the model's paint, which a body may be given its own colour of.
                     let normal = [0, 1, 2, 3].map(|k| if k < 3 { (turned[k] / length * 127.0).round() as i8 } else if painted { 127 } else { 0 });
                     let own = colours.get(at).map_or([1.0; 3], |c| [c[0], c[1], c[2]]);
-                    let extra = if skinned { pictured(uvs.get(at), skin_of, placed) } else { [0; 4] };
+                    let [u, v, layer, _] = pictured(uvs.get(at), skinned && skin_of, placed);
+                    let layer = if layer < SKINNED { layer + self.first } else { layer };
+                    let extra = match (skinned, layer) {
+                        (true, _) => [u, v, layer, 0],
+                        (false, BARE) => [0; 4],
+                        (false, _) => [u, v, layer, PICTURED],
+                    };
                     // A figure's alpha is the role its shirt is marked with, for the vest painted over it
                     // (`figure_fs`); anything else's is whole.
                     let mark = if skinned { colours.get(at).and_then(|c| c.get(3)).map_or(255, |a| (a.clamp(0.0, 1.0) * 255.0).round() as u8) } else { 255 };
@@ -475,6 +493,47 @@ mod tests {
             let painted = model.vertices.iter().filter(|v| v.normal[3] == 127).count();
             assert!(painted > model.vertices.len() / 20 && painted < model.vertices.len(), "{file}: {painted} of {}", model.vertices.len());
             assert!(model.vertices.iter().all(|v| v.normal[3] == 127 || v.normal[3] == 0));
+        }
+    }
+
+    #[test]
+    fn the_gunship_is_painted_from_its_pictures_in_the_layers_it_is_given_and_its_panes_and_a_car_are_not() {
+        let path = format!("{}/../../client/public/models/heli.glb", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(&path).unwrap();
+        let first = crate::engine::PEOPLE_PICTURES as u16;
+        let heli = Model::read(&bytes).unwrap().painted_from(first);
+        // Two pictures of a layer's size: the airframe's and the cabin's.
+        assert_eq!(heli.pictures().unwrap().len(), 2);
+        let body = heli.shape_of(|_| true, |material| material != GLASS).unwrap();
+        let pictured: Vec<&Vertex> = body.vertices.iter().filter(|v| v.extra[3] == PICTURED).collect();
+        assert!(pictured.len() > body.vertices.len() / 2, "{} of {}", pictured.len(), body.vertices.len());
+        assert!(pictured.iter().all(|v| v.extra[2] == first || v.extra[2] == first + 1));
+        assert!(pictured.iter().any(|v| v.extra[2] == first) && pictured.iter().any(|v| v.extra[2] == first + 1));
+        // Spread over the picture, not all at one spot of it.
+        let (low, high) = pictured.iter().fold((u16::MAX, 0), |(low, high), v| (low.min(v.extra[0]), high.max(v.extra[0])));
+        assert!(high - low > 40000, "{low}..{high}");
+        // The pilot's controls are in colours of their own, with nothing in `extra`.
+        assert!(body.vertices.iter().all(|v| v.extra[3] == PICTURED || v.extra == [0; 4]));
+        assert!(heli.shape_of(|_| true, |material| material == GLASS).unwrap().vertices.iter().all(|v| v.extra == [0; 4]));
+        assert!(model("volvo_240").vertices.iter().all(|v| v.extra == [0; 4]));
+    }
+
+    #[test]
+    fn the_technical_is_painted_from_two_layers_its_small_pictures_shelved_into_one_and_its_lamps_and_panes_are_not() {
+        let read = |file: &str| std::fs::read(format!("{}/../../client/public/models/{file}.glb", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let (heli, technical) = (read("heli"), read("technical"));
+        let first = crate::engine::PEOPLE_PICTURES as u16 + 2;
+        let technical = Model::read(&technical).unwrap().painted_from(first);
+        // The body's picture is a layer of its own; the cab's, the gun's, the fittings' and the tyres' share one.
+        assert_eq!(technical.pictures().unwrap().len(), 2);
+        let painted = Model::read(&heli).unwrap().pictures().unwrap().len() + technical.pictures().unwrap().len();
+        assert_eq!(painted, crate::engine::VEHICLE_PICTURES as usize, "the layers kept for the vehicles painted by pictures");
+        let body = technical.shape_of(|_| true, |material| !matches!(material, GLASS | "lamp" | "red")).unwrap();
+        let pictured = body.vertices.iter().filter(|v| v.extra[3] == PICTURED).count();
+        assert!(pictured > body.vertices.len() * 9 / 10, "{pictured} of {}", body.vertices.len());
+        assert!(body.vertices.iter().filter(|v| v.extra[3] == PICTURED).all(|v| v.extra[2] == first || v.extra[2] == first + 1));
+        for made in [GLASS, "lamp", "red"] {
+            assert!(technical.shape_of(|_| true, |material| material == made).unwrap().vertices.iter().all(|v| v.extra == [0; 4]), "{made}");
         }
     }
 
@@ -590,7 +649,7 @@ mod tests {
         let model = Model::read(&bytes).unwrap();
         let pictures = model.pictures().unwrap();
         // The clothes' atlas of 2048 × 1280 in three, and six skins.
-        assert_eq!(pictures.len(), crate::engine::PICTURE_LAYERS as usize);
+        assert_eq!(pictures.len(), crate::engine::PEOPLE_PICTURES as usize);
         assert!(pictures.iter().all(|layer| layer.len() == (PICTURE_SIDE * PICTURE_SIDE * 4) as usize));
         let mut skins: Vec<u16> = ["light", "medium", "dark"].iter().flat_map(|tone| ["man", "woman"].map(|sex| model.picture_of(&format!("skin_{tone}_{sex}")).unwrap_or_else(|| panic!("no {tone} {sex}")))).collect();
         skins.sort_unstable();

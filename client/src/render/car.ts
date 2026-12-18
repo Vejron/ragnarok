@@ -1,5 +1,5 @@
 import { Color, Group, Material, Mesh, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
-import { parseModel, unlitMaterial } from './models'
+import { parsePaintedModel, unlitMaterial } from './models'
 import { GLASSY, PAINTED, litMaterial } from './lit'
 import {
   AMV_MAX_STEER, AMV_SEATS, AMV_WHEEL_RADIUS, BUS_MAX_STEER, BUS_SEATS, BUS_WHEEL_RADIUS, EPA_MAX_STEER, EPA_SEATS, EPA_WHEEL_RADIUS, GOLF_CART_MAX_STEER, GOLF_CART_SEATS, GOLF_CART_WHEEL_RADIUS, TECHNICAL_MAX_STEER, TECHNICAL_SEATS, TECHNICAL_WHEEL_RADIUS, JEEP_MAX_STEER, JEEP_WHEEL_RADIUS, ROADSTER_MAX_STEER, ROADSTER_SEATS, ROADSTER_WHEEL_RADIUS, SCANNER_MAX_STEER, SCANNER_SEATS, SCANNER_WHEEL_RADIUS, SNOWMOBILE_MAX_STEER, SNOWMOBILE_SEATS, SNOWMOBILE_WHEEL_RADIUS, SNOWRACER_MAX_STEER, SNOWRACER_SEATS, SNOWRACER_WHEEL_RADIUS, SPORTS_MAX_STEER, SPORTS_SEATS,
@@ -109,11 +109,13 @@ const CAR_KEEP = ['red', 'glass'] as const
  * that kind to share. Materials become flat lit ones to match the rest of the scene (`lamp` ones are
  * unlit, like a headlight); `paint` is replaced per car, and `glass` is see-through where the kind gives it an opacity.
  * Its plain parts are merged, a wheel's tyre and rim into one mesh and the body's trim into another, and
- * the wheels share one geometry a side, so a car is some ten meshes rather than twenty-five.
+ * the wheels share one geometry a side, so a car is some ten meshes rather than twenty-five. A car painted by
+ * its model's own pictures (the technical's) is drawn in them, decoded first.
  */
 export async function parseCarModel(kind: CarKind, data: ArrayBuffer) {
   const { glass } = KINDS[kind]
-  const model = parseModel(data, (source) => {
+  // A car painted by pictures (the technical) keeps them: its parts are left unmerged, as textured ones are.
+  const model = await parsePaintedModel(data, (source) => {
     if (source.name === 'lamp') return unlitMaterial(source)
     if (source.name === 'glass' && glass !== undefined) return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: glass, depthWrite: false, ...GLASSY })
     return null
@@ -238,6 +240,8 @@ export class CarModel implements VehicleModel {
   private readonly steering: Node | null
   /** The speedometer's needle (`needle_speed`), which turns about the dial's face, the node's own Z; null without one. */
   private readonly speedo: Node | null
+  /** Where the speedometer's needle turns, in the car's frame (its panel hangs there, `speedoMarks`); null without one. */
+  readonly speedoPivot: readonly [number, number, number] | null
   /** The body's opaque meshes, whose backs are its lining. */
   private readonly skins: Mesh[] = []
   /** The lining over each of `skins`, once the camera has first come close; null until then. */
@@ -255,7 +259,9 @@ export class CarModel implements VehicleModel {
     this.maxSteer = maxSteer
     const model = asset.clone()
     this.root.add(model)
-    const paint = (this.paint = litMaterial({ color: pick(coatsOf(kind), id), ...PAINTED }))
+    // A car painted by its model's own pictures (the technical) wears no coat: its `paint` goes on nothing.
+    const coats = lookOf(kind).paint ? coatsOf(kind) : null
+    const paint = (this.paint = litMaterial({ color: coats ? pick(coats, id) : new Color(1, 1, 1), ...PAINTED }))
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = paint
       // An eight-wheeler's middle axles are `wheel_FL2` and so on.
@@ -276,6 +282,14 @@ export class CarModel implements VehicleModel {
     })
     this.steering = model.getObjectByName('steering') ?? null
     this.speedo = model.getObjectByName('needle_speed') ?? null
+    if (this.speedo) {
+      // The root stands at the origin until it is first placed, so the world is the car's frame here.
+      this.root.updateMatrixWorld(true)
+      const m = this.speedo.matrixWorld
+      this.speedoPivot = [m[12]!, m[13]!, m[14]!]
+    } else {
+      this.speedoPivot = null
+    }
     const points: number[] = []
     if (!RIGID.has(name)) {
       // The root stands at the origin until it is first placed, so the world is the car's frame here.

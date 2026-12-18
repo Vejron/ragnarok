@@ -1,22 +1,29 @@
-/** The helicopter: a pilot with rocket pods, and a gunner on the nose gun. */
+/** The helicopter: a pilot with rocket pods, and one other aboard beside them. */
 
 import { KIND_HELI } from '@/net/codec'
 import { HeliModel, loadHeliModel } from '@/render/heli'
 import { HELI_DISTANCE } from '@/render/scene'
-import { HELI_GUN_PITCH_MAX, HELI_GUN_PITCH_MIN, HELI_GUN_YAW_LIMIT, HELI_GUNNER_EYE, HELI_ROTOR_RADIUS, HELI_SEAT_HEADS, PBV_CANNON_COOLDOWN_TICKS } from '@/sim/consts'
-import { type VehicleKind } from './kind'
+import { HELI_ROTOR_RADIUS, HELI_SEAT_HEADS } from '@/sim/consts'
+import type { SeatView } from '@/seats'
+import { DRIVE, type VehicleKind } from './kind'
+
+/**
+ * The other aboard has nothing to aim, so they look round the whole helicopter as a driver does, rather
+ * than over their own shoulder from inside its cabin.
+ */
+const RIDER: SeatView = { rig: DRIVE, role: 'rider', board: 'E: ride along' }
 
 export const HELI: VehicleKind = {
   kind: KIND_HELI,
-  model: (id) => new HeliModel(id),
+  model: () => new HeliModel(),
   load: loadHeliModel,
   ride: {
     distance: HELI_DISTANCE,
-    // The Pbv's 20 mm cannon.
-    reload: PBV_CANNON_COOLDOWN_TICKS,
-    downwash: { reach: 24, radius: HELI_ROTOR_RADIUS },
-    seats: [{ rig: { name: 'pilot' }, role: 'pilot', board: 'E: fly', eye: HELI_SEAT_HEADS[0], lever: true, gauges: ['rotor'] }, { rig: { name: 'gun', hull: [HELI_GUN_YAW_LIMIT, HELI_GUN_PITCH_MIN, HELI_GUN_PITCH_MAX], inside: HELI_GUNNER_EYE }, role: 'gunner', board: 'E: man the nose gun', gauges: ['heat'] }],
+    // Only the pilot fires, and the rockets have no reload to show.
+    reload: null,
+    downwash: { reach: 18, radius: HELI_ROTOR_RADIUS },
+    seats: [{ rig: { name: 'pilot' }, role: 'pilot', board: 'E: fly', eye: HELI_SEAT_HEADS[0], lever: true, gauges: ['rotor'] }, RIDER],
   },
   // No wheels: its rotor blows the dust up when it is low.
-  fx: { wheels: null, drivenFrom: null, exhaust: null, bay: [0, 2.4, 0.4] },
+  fx: { wheels: null, drivenFrom: null, exhaust: null, bay: [0, 0.9, 1.0] },
 }

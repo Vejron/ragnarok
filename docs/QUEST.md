@@ -86,7 +86,7 @@ Left out on purpose: the weather (rain, snow, lightning, rainbows, the overcast)
 | `debris.rs`, `falling.rs` | Pieces a blast throws off a building; trees falling |
 | `streaks.rs`, `ruts.rs`, `lamps.rs` | Tracers, tyre marks, the eight lamps a frame |
 | `clouds.rs`, `horizon.rs` | The clouds by compute; the far shadows marched on a thread |
-| `hud.rs`, `hud/`, `map.rs` | Panels: shapes, letters and icons from an atlas, and the map tiles round the player |
+| `hud.rs`, `map.rs` | Panels (`looks::panel`, which the browser draws too): shapes, letters and icons from an atlas, and the map tiles round the player |
 | `resolution.rs` | Dynamic resolution's ladder |
 | `shaders/world.wgsl` | Every shader |
 
@@ -515,7 +515,7 @@ left on the map is left in the world.
 
 The panel is one instanced draw of the engine's `hud`, its plates, bars and strokes worked out per
 pixel from their distance to a segment. Letters and icons come from an atlas
-(`crates/vkengine/src/hud/atlas.generated.png`, `glyphs.generated.bin`) made by
+(`crates/looks/src/panel/atlas.generated.png`, `glyphs.generated.bin`) made by
 `cargo run -p vkengine --example atlas` from Nunito at weight 750 (`tools/hud/`, the nearest free face
 to the browser's SF Pro Rounded) and the browser's icons: a letter as each texel's distance from its
 edge, so it is sharp at any size, each cell on whole eight texels so the levels never blend two cells.
@@ -587,7 +587,10 @@ Most of it is the browser's look ported to the engine; each module's header name
   which node of the soldier's file, is the table in `crates/quest/src/models.rs`. Each is kept once
   (`add_shape`); a frame hands the engine its bodies (shape, place, quaternion, `Finish`), culled on
   the CPU, all the bodies of one shape one instanced draw (`body_vs`, `body_fs` with the browser's rim
-  light). `Body::scale` rides in the length of the quaternion, so a row stays eight floats.
+  light). `Body::scale` rides in the length of the quaternion, so a row stays eight floats. A vehicle
+  painted by pictures (the gunship's airframe and cabin, the technical's body and the rest of its own) has them in the layers of `pictures` after the people's
+  (`VEHICLE_PICTURES`), and its vertices name where in it they are (`models::PICTURED`), which
+  `hull_fs` reads.
 - **Someone on foot is a figure** skinned by `crates/rig` (`add_figure`, `figure_vs`), posed by the
   shared gait and its near layer ([PEOPLE.md](PEOPLE.md)), which `figures.rs` tells what the browser's
   presenters tell. Each part is culled where its pose carries it, by the joint most of its weight
@@ -748,7 +751,8 @@ are a grove, culled and levelled as one, but within 30 m each tree takes its own
 - **All the trees of a kind at a level are one draw**, through an `order` buffer written each frame:
   at most 27 draws for the eyes and 9 for the shadow map. A draw per grove cost ten times as much.
 - **A tree takes no shadow**, as in the browser (`tree_fs`); rocks do, in a list of their own. A tree
-  casts by its far side. **Trunks wear the browser's bark** (`bark`), arithmetic with no texture.
+  casts by its far side. **Trunks wear the browser's bark** (`pine_bark`, `birch_bark`), arithmetic with no
+  texture; a trunk's vertex carries its girth in `extra`, and `tree_vs` hands it on in `wear.w`.
 
 **The day is the browser's, baked.** `quest-sky.spec.ts` runs the browser's day and night
 (`daynight.ts`) at every quarter hour and writes into `light/` a table of the light (sun and moon,

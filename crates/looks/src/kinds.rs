@@ -8,6 +8,7 @@ use crate::tracks::{self, Tracks};
 use crate::weathering::{self, Weathering};
 use shared::consts::*;
 use shared::vehicles::air_ambulance::AIR_AMBULANCE_LAMP;
+use shared::vehicles::heli::HELI_LAMP;
 use shared::vehicles::police_heli::POLICE_HELI_LAMP;
 
 /// What a kind's paint is. Which of its colours a vehicle wears goes by its entity id, so two of a kind
@@ -18,9 +19,10 @@ pub enum Paint {
     Modelled,
     /// One coat over the model's `paint` material, sRGB (0xrrggbb).
     Coats(&'static [u32]),
-    /// Camouflage: a base coat and two colours laid over it in patches, sRGB. The browser draws the
-    /// patches (`render/camo.ts`); the Quest has no camouflage yet and draws these as modelled.
-    Camo(&'static [[u32; 3]]),
+    /// Camouflage: a base coat and three colours laid over it in hard-edged splinters, as the Swedish
+    /// M90, sRGB. The browser draws the splinters (`render/camo.ts`); the Quest has no camouflage yet
+    /// and draws these as modelled.
+    Camo(&'static [[u32; 4]]),
     /// A Titan's armour colour and the colour of what shows under it, sRGB. The Quest paints the armour
     /// alone.
     Pairs(&'static [[u32; 2]]),
@@ -79,9 +81,6 @@ pub enum Searchlight {
     /// `ahead` metres before it, so it does not light the nose over it, dipped `dip` below the nose
     /// (a rise over a run of 1).
     Nose { at: [f32; 3], ahead: f32, dip: f32 },
-    /// A lamp under the nose gun, turning with it: the beam starts `past` metres beyond the muzzle, so
-    /// it does not light the gun, and runs along the barrel.
-    Gun { past: f32 },
 }
 
 /// How a vehicle kind is drawn, beyond its model.
@@ -177,9 +176,13 @@ impl KindLook {
 /// The paints of a car whose own kind names none: bright colours handed out by id.
 pub const BODY_COLOURS: &[u32] = &[0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5, 0xffd23f, 0x9d4edd];
 
-/// Every tank's camouflage: Swedish green, a darker green and a weathered black-green, sun-washed so
-/// that the patches sit close to the base coat, and a winter-faded one.
-const TANK_CAMO: &[[u32; 3]] = &[[0x737e5a, 0x56603f, 0x41463a], [0x5f6849, 0x7b8463, 0x43473b], [0x878b70, 0x646c52, 0x52554a]];
+/// Every tank's camouflage, the Swedish M90: a light olive base under khaki, dark green and a violet
+/// black, laid on in that order. One fresh, one sun-faded and one dusty.
+const TANK_CAMO: &[[u32; 4]] = &[
+    [0x7b7b3a, 0x9a9278, 0x4e5034, 0x3b3640],
+    [0x82814f, 0xa29b84, 0x575a3e, 0x433f48],
+    [0x88855d, 0xa9a189, 0x5e5f46, 0x4a464d],
+];
 
 /// How wide the mark of a car's tyre is, metres, unless its row says otherwise.
 const CAR_MARKS: f32 = 0.2;
@@ -200,7 +203,7 @@ const fn unlit(kind: u8, paint: Paint) -> KindLook {
 }
 
 /// A tank: camouflaged and weathered, its cannon on a slide, and its crew's heads in their hatches.
-const fn tank(kind: u8, camo: &'static [[u32; 3]], stroke: f32, driver_head: Option<[f32; 3]>, gunner_head: Option<[f32; 3]>) -> KindLook {
+const fn tank(kind: u8, camo: &'static [[u32; 4]], stroke: f32, driver_head: Option<[f32; 3]>, gunner_head: Option<[f32; 3]>) -> KindLook {
     KindLook { kind, paint: Paint::Camo(camo), slide: Slide::cannon(stroke), driver_head, gunner_head, lamps: true, gun: Some(&muzzles::CANNON), marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: Some(weathering::IN_SERVICE), tracks: None }
 }
 
@@ -211,8 +214,8 @@ pub const KINDS: &[KindLook] = &[
     // The driver's head shows in the hatch at the front left of the hull's roof; the gunner's in the
     // loader's hatch on the turret's left.
     tank(KIND_TANK, TANK_CAMO, 0.5, Some([-0.7, 0.75, -2.25]), Some([-0.5, 0.62, 0.35])).marking(0.6).closed(CREW).tracked(&tracks::CAST_STEEL),
-    // Its searchlight is under the nose gun and turns with it.
-    gunned(KIND_HELI, Paint::Coats(&[0x6b7a4f, 0x8a8456, 0x5d6b52, 0x7a7048]), Slide::gun(0.08, 0.06)).firing(&muzzles::AUTOCANNON).closed(EVERY).weathered().flying(Rotor { speed: 28.0, tail: 1.6 }, Searchlight::Gun { past: 0.2 }),
+    // Its searchlight is the lamp fixed under its nose.
+    plain(KIND_HELI, Paint::Modelled).closed(EVERY).flying(Rotor { speed: 28.0, tail: 1.6 }, Searchlight::Nose { at: HELI_LAMP, ahead: 0.3, dip: 0.25 }),
     // Signal yellow, red, white, black and silver, as the Mantas came.
     plain(KIND_SPORTS, Paint::Coats(&[0xf0c419, 0xb3161c, 0xf0eee8, 0x151517, 0xa4a8ab])).marking(0.26).closed(EVERY),
     // Richthofen's red, then a Jasta's yellow, so the two planes are told apart.
@@ -231,7 +234,8 @@ pub const KINDS: &[KindLook] = &[
     plain(KIND_TUPP, Paint::Modelled),
     plain(KIND_SNOWMOBILE, Paint::Coats(BODY_COLOURS)),
     plain(KIND_GOLF_CART, Paint::Coats(BODY_COLOURS)).marking(0.18),
-    gunned(KIND_TECHNICAL, Paint::Coats(BODY_COLOURS), Slide::gun(0.09, 0.12)).firing(&muzzles::MACHINE_GUN).marking(0.36),
+    // Painted by its model's own pictures, olive drab and dirty.
+    gunned(KIND_TECHNICAL, Paint::Modelled, Slide::gun(0.09, 0.12)).firing(&muzzles::MACHINE_GUN).marking(0.36),
     plain(KIND_SUBMARINE, Paint::Modelled).closed(EVERY).propelled(SUBMARINE_SCREW),
     unlit(KIND_MISSILE, Paint::Modelled),
     // Naval greys and blues, a rescue orange and a mail plane's cream.
@@ -250,7 +254,7 @@ pub const KINDS: &[KindLook] = &[
     // The boat's crew are soldiers, drawn where they are (the driver behind the cockpit's glass, the
     // gunner standing in the ring, the riders on the after deck), so no heads show in hatches. The 25 mm
     // barrel kicks back a short way.
-    tank(KIND_CB90, &[[0x6f7a68, 0x3e4a3a, 0x4f5a62], [0x55604f, 0x7b8676, 0x3a434a], [0x858c80, 0x4b5648, 0x5c666c]], 0.12, None, None).firing(&muzzles::AUTOCANNON),
+    tank(KIND_CB90, &[[0x6f7a68, 0x939a8e, 0x3e4a3a, 0x4f5a62], [0x5c6756, 0x8a9286, 0x3a4536, 0x3a434a], [0x858c80, 0xa3a99e, 0x4b5648, 0x5c666c]], 0.12, None, None).firing(&muzzles::AUTOCANNON),
     // Rafting colours: red, yellow, blue and grey.
     plain(KIND_RAFT, Paint::Coats(&[0xd8432b, 0xf2b134, 0x2f6fb5, 0x4a5056])).propelled(RAFT_PROP),
     // Its searchlight is the lamp fixed under its nose. The fan's ten blades in the fin turn slower than
@@ -352,9 +356,9 @@ mod tests {
     }
 
     #[test]
-    fn the_camouflaged_kinds_the_gunship_and_the_amv_are_weathered_and_the_cars_are_not() {
+    fn the_camouflaged_kinds_and_the_amv_are_weathered_and_the_cars_and_the_gunship_in_its_own_worn_picture_are_not() {
         for kind in KINDS {
-            let military = matches!(kind.paint, Paint::Camo(_)) || kind.kind == KIND_HELI || kind.kind == KIND_AMV;
+            let military = matches!(kind.paint, Paint::Camo(_)) || kind.kind == KIND_AMV;
             assert_eq!(kind.weathering.is_some(), military, "kind {} is weathered where it should not be, or the other way round", kind.kind);
             if let Some(w) = kind.weathering {
                 assert!(0.0 <= w.wear[0] && w.wear[0] <= w.wear[1] && w.wear[1] <= 1.0, "kind {}'s wear is {:?}", kind.kind, w.wear);

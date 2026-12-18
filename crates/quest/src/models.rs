@@ -635,11 +635,19 @@ impl Models {
     /// said in the log and left undrawn.
     pub fn load(engine: &mut Engine, dir: &Path) -> Self {
         let mut shapes = HashMap::new();
+        // The layers of pictures the vehicles painted by one are given, after the people's.
+        let mut painted = vkengine::engine::PEOPLE_PICTURES;
         for named in MODELS.iter().filter(|named| named.node.is_none()) {
             let mut read = || -> Result<Parts> {
                 let path = dir.join(format!("{}.glb", named.file));
                 let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-                let model = Model::read(&bytes)?;
+                let mut model = Model::read(&bytes)?;
+                let pictures = model.pictures()?;
+                if !pictures.is_empty() {
+                    engine.put_pictures(painted, &pictures)?;
+                    model = model.painted_from(u16::try_from(painted)?);
+                    painted += pictures.len() as u32;
+                }
                 let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&NEEDLES[0]) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some() || LOOSE.contains(name)) || path.contains(&FAR_WHEELS);
                 // A car's lamps, bumpers and doors are drawn apart from its body, to show its wear.
                 let (body, panes, wear) = if shared::vehicles::vehicle_def(named.kind).car_wheels {
@@ -773,7 +781,7 @@ impl Models {
         let model = Model::read(&bytes)?;
         let figures = Figures::new(model.rig()?);
         let pictures = model.pictures()?;
-        engine.put_pictures(&pictures)?;
+        engine.put_pictures(0, &pictures)?;
         let skins = figure::TONES.map(|tone| ["man", "woman"].map(|sex| model.picture_of(&format!("skin_{tone}_{sex}"))));
         if skins.iter().flatten().any(Option::is_none) {
             log::warn!("{} lacks a skin: those who wear it are painted from the wrong picture", path.display());

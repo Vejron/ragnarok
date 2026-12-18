@@ -49,6 +49,7 @@ pub mod files;
 pub mod flinch;
 pub mod frames;
 pub mod health;
+pub mod instruments;
 #[cfg(feature = "native")]
 pub mod link;
 pub mod messages;

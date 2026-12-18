@@ -6,7 +6,7 @@
 //! ```
 //!
 //! It reads the font in `tools/hud/` (Nunito, under the SIL Open Font License beside it) and the
-//! browser's icons (`client/src/hotbarIcons.ts`), and writes `crates/vkengine/src/hud/atlas.generated.png`
+//! browser's icons (`client/src/hotbarIcons.ts`), and writes `crates/looks/src/panel/atlas.generated.png`
 //! and `glyphs.generated.bin`. Run it again after changing either, or the characters below.
 //!
 //! A letter's texel holds, in its alpha, how far the texel is from the letter's edge: 0.5 on it, more
@@ -267,7 +267,7 @@ fn main() -> Result<()> {
         }
     }
 
-    let out = root.join("crates/vkengine/src/hud");
+    let out = root.join("crates/looks/src/panel");
     std::fs::create_dir_all(&out)?;
     let file = std::fs::File::create(out.join("atlas.generated.png"))?;
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), WIDTH, height);

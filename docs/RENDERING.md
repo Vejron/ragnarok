@@ -139,7 +139,7 @@ The style is flat and bright, not physically based.
   of its record), so they cost nothing where they are 0; `parseModel` gives every model's materials the
   rim.
 - **Weathered vehicles** (`Material.weathering`, `MAT_WEATHERED`, `engine/src/materials/weathered.wgsl.ts`).
-  The military kinds (the camouflaged `TankModel` family, the AMV and the gunship) wear the field: paint
+  The military kinds (the camouflaged `TankModel` family and the AMV) wear the field: paint
   chipped to primer and to steel in stretches along their outward edges, the steel rusting, grime and rust
   streaked down upright faces, dirt and shut-out light in inward creases, rust pooled where a crease looks
   up, and dust on what faces up. It needs no texture or uvs. `markCreases`
@@ -243,11 +243,31 @@ same, so the fade holds. Felled trees and shadows do not sway: the shadow pass r
 
 ### Bark
 
-The foliage shader draws bark (`bark`) on a near solid's trunk and branches, marked in `custom.w`
-(`BARK_FURROWED`, `BARK_BIRCH`) by `treeGeometries`. They are `barkTube`s whose `uv.x` runs round the
+The foliage shader draws bark on a near solid's trunk and branches, marked in `custom.w`
+(`BARK_PINE`, `BARK_BIRCH`) by `treeGeometries`. They are `barkTube`s whose `uv.x` runs round the
 tube, and up them the pattern follows height in the tree's own frame, so it stays on a bent or felled
-trunk: furrowed ridges broken into plates, or birch's white with lenticels and dark bark near the foot. It
-fades out from 18 to 40 m (`BARK_NEAR`, `BARK_FAR`).
+trunk.
+
+Both barks follow Acurati's Procedural Materials (MIT licence), worked out in every pixel with no
+texture read. Everything is as soft as a pixel is wide, and the bark's height in millimetres bends the
+normal the light falls on (`barkNormal`), found from its slope across the screen with no tangents. They
+are laid in metres: `uv.y` carries the tube's radius at its foot, which the vertex stage makes a girth
+(`extra[2].x`) with a number of the tree's own (`extra[2].y`) that turns their hashes. Their cells are
+rounded to a whole number round the girth, so they close with no seam, and up the trunk they repeat
+every 2.4 m. Past a few centimetres a pixel (their `fade`, some 15 to 40 m off) the pattern is gone.
+
+- **Pine bark** (`pineBark`, from `Bark Lit`'s plates, simplified, with its numbers in
+  `looks::trees::PINE_BARK`) is on every brown trunk, spruce and broadleaf too. Plates cut from a warped
+  Voronoi sheet (`barkVoronoi`), longer up the trunk than round it and parted by dark furrows that are
+  deeper up the trunk than across it, with thin layers flaked off them in steps to the redder bark under
+  and their lower edges lifting. The brown trunks' colour (`TRUNK_BARK`) is the original's mean, and the
+  bark's colours multiply it, so they are the original's and a far trunk, its impostor included, is its
+  mean. The original's lichen, fibres and speckle are left out.
+- **A birch's bark** (`birchBark`, from `BirchBark Lit`, simplified, with its numbers in
+  `looks::trees::BIRCH_BARK`). White paper with lenticels at two sizes, strips peeled to the orange-brown
+  bark under it, curling at their edges, and drooping branch scars; at the foot, dark grey bark split by
+  black fissures running up, to between 0.3 and 1.0 m (`BIRCH_BARK.foot`) with tongues reaching higher.
+  Far off it is plain white over a dark foot.
 
 ### Impostors
 
@@ -725,6 +745,26 @@ touch controls and invisible tap targets over the drawn hotbar.
   outlines the phone. It is built at life size and drawn 2.6 times as large and as far off, beyond the
   near plane. Its screen is a 540 × 1080 canvas texture the phone's apps draw on (`client/src/phone/`),
   redrawn when something changes or 8 times a second.
+
+## Panels
+
+A panel (`looks::panel`) is flat writing hung in the world: a cockpit's dial faces and screen and a car's
+speedometer ([VEHICLES.md](VEHICLES.md#instruments)). The Quest draws the same marks in its eyes' pass
+([QUEST.md](QUEST.md#the-wrist)); here `Renderer.panels`, a `PanelLayer` filled before each frame and emptied
+after it, is drawn by `PanelPass` (`engine/src/passes/panels.ts`) first in the effects pass.
+
+- **Marks.** Each is 24 floats (`MARK_FLOATS`) as `looks::panel::marks` writes them: a line's middle and half
+  length, the unit vectors along and across it with its radius and breadth, its colour, its hollow band and what
+  it shows, and its atlas cell. One instanced draw of six vertices a mark, from a storage buffer.
+- **Edges** are worked out in the pixel from the distance to the line (`fwidth`), and letters from the
+  distance kept in the atlas's alpha, so they are sharp however near; the atlas is the Quest's
+  (`looks::panel::ATLAS_PICTURE`), handed over by the WASM (`panelAtlas`) and decoded as it is, linear.
+- **Depth.** Tested against the scene's single-sample depth, not written: what is nearer hides a panel, and a
+  panel is never inked.
+- **Colour.** The Quest draws panels after its tone mapping, so their colours are what reaches the eye. Here
+  they are divided by the frame's exposure (and the eye's adaptation's, when it adapts), which the output pass
+  multiplies back, so a dial's ink and a screen's glow look the same by day and by night.
+- The map and the lens fills are the Quest's alone: here they show as plain paper and dark glass.
 
 ## Adding to the pipeline
 

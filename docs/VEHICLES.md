@@ -345,14 +345,13 @@ hold the heading. From flat out it flares and glides 250–300 m before settling
 and lowers the lever. On the ground it idles; with everyone out its engine stops. So a pilot who moves to
 another seat (R) leaves it hovering. Fuel burns at idle while a player is aboard.
 
-### Armour and the nose gun
+### The gunship's armour
 
-The gunship (a Mi-24) is armoured: each `Role::Hit` solid (nose, canopies, cabin, engines, tail, fin, stub
-wings) carries its own plate (`Strike::solid`), 16 mm glass on the canopies and 10 mm titanium elsewhere.
-Rifle rounds stop on it; a heavy machine gun close in, 14.5 mm and 20 mm get through. The crew are
-`Exposure::Armoured`: seen behind the glass, reached only through a canopy. The tail rotor has no plate. The
-nose gunner fires the Pbv 302's 20 mm (`pbv::CANNON`) and in first person looks from their own head
-(`HELI_GUNNER_EYE`, `Eye::inside`), from which the server also lays the gun.
+The gunship is armoured: each `Role::Hit` solid (the nose, the glass, the cabin, the boom, the tailplane, the
+pods) carries its own plate (`Strike::solid`), 16 mm on the glass and 10 mm elsewhere. Rifle rounds stop on
+it; a heavy machine gun close in, 14.5 mm and 20 mm get through. The crew are `Exposure::Armoured`: seen
+behind the glass, reached only through it. The tail rotor has no plate. Its only weapons are the pilot's
+rocket pods.
 
 ## Drones
 
@@ -473,8 +472,9 @@ grips and moves them; in the browser they move with the flying and show only to 
 
 **Layout.** `crates/shared/src/cockpit.rs` lays it out from the pilot's eye (`seat_heads[0]`), so one layout
 fits all; `cockpit(kind)` names the craft and levers. `common.cockpit` in `tools/vehicles/common.py` builds the
-models from the same numbers: nodes `cockpit`, `dial_marks`, `stick`, `throttle`, `lift_lever`,
-`needle_speed`, `needle_height`, each with its origin on its pivot, which `crates/quest/src/models.rs` checks.
+models from the same numbers: nodes `cockpit` (the dash, the dials' plain faces and the screen's bezel),
+`stick`, `throttle`, `lift_lever`, `needle_speed`, `needle_height`, each with its origin on its pivot, which
+`crates/quest/src/models.rs` checks.
 Where the hull's top was above the controls a well is cut (`common.cut_well`, `WELL` in `build_anvil.py`).
 
 **On the Quest** (`crates/quest/src/cockpit.rs`, wired in `world.rs`): a grip closing within `GRAB_REACH`
@@ -489,10 +489,32 @@ Where the hull's top was above the controls a well is cut (`common.cut_well`, `W
 - **Lift lever.** Sent as the left-grip lever is (`flying::Sticks::lever`): the Ion and the Anvil climb or sink
   while it is held 5 cm off (`flying::PUSHED`); a helicopter's is the collective (`flying::Lever`) over
   `LEVER_TRAVEL`, staying where let go.
-- **Dials** read the predicted speed and the height over ground or water, with figures under them.
+- **Dials** read the predicted speed and the height over ground or water.
 
 **In the browser** `client/src/render/cockpit.ts` (`Cockpit.of`) leans the stick by the turn rates, stands the
 levers at `Steer.throttle`, the notch or the predicted collective, and turns the needles.
+
+### Instruments
+
+What is printed on the dials and shown between them is a panel (`looks::panel`): flat lines, rings, plates and
+letters worked out in the pixel from their distance to the edge, so they stay sharp however near they are seen.
+`crates/client-core/src/instruments.rs` lays them out once for both clients from `Readings` (speed, height,
+climb, heading, pitch, bank and the lever the kind flies with, `Readings::of`), and `dash_placed` hangs the panel
+5 mm proud of the dials' middles, in front of their faces and behind the needles.
+
+- **The dials** carry their scales (speed every 10 km/h, its last 50 in red; height every 20 m), their units and
+  the reading in figures in a dark window under the hub. The scale is `shared::cockpit::needle`'s, which the
+  needles turn by.
+- **The screen** between them (`SCREEN_SIZE`, 15 × 13 cm, on a bezel the Blender script builds to the same size)
+  shows the attitude (the horizon and a pitch ladder every 10° turned by the bank, a bank scale with its pointer
+  and the craft's symbol), a heading tape (a mark every 5°, a name every 30°), the climb as a bar from the middle
+  of the right edge (±10 m/s) and the lever as a bar up the left edge.
+- **A car's speedometer** (`instruments::speedo`, at `speedo_placed` on its needle's pivot) has its scale to
+  160 km/h every 10 and the speed in figures under it.
+
+The Quest hangs the sheet in `world.rs` among its other panels. The browser asks the WASM for the marks
+(`dashMarks`, `speedoMarks` in `crates/sim-wasm/src/instruments.rs`, through `client/src/render/panels.ts` as
+`VehicleWorld.instruments`) and the engine's panel pass draws them ([RENDERING.md](RENDERING.md#panels)).
 
 ### Steering wheel and speedometer
 
@@ -505,8 +527,8 @@ A car's driver has the `steering` wheel and `needle_speed` of [the kit](#inside-
   springs back and the thumbstick steers.
 - In a driver's seat with no gun of its own the triggers are pedals: right accelerates, left brakes then
   reverses, the brake winning. Otherwise the right trigger fires.
-- The speedometer reads to `CAR_DIAL_TOP` (160 km/h), with the figure under it, for everyone in the car. In the
-  browser the needle follows the drawn speed (`CarModel.setSpeed`).
+- The speedometer reads to `CAR_DIAL_TOP` (160 km/h), with [its face and the figure](#instruments) printed on
+  its panel, for everyone in the car. In the browser the needle follows the drawn speed (`CarModel.setSpeed`).
 
 ### Adding a cockpit
 
@@ -515,7 +537,8 @@ A car's driver has the `steering` wheel and `needle_speed` of [the kit](#inside-
 2. Name the kind and its levers in `shared::cockpit::cockpit`.
 3. If it flies as none of `Lift::Fighter`, `Lift::Wing` and `Lift::Rotor`, map the controls where `world.rs`
    builds the cockpit's intent.
-4. Its browser model calls `Cockpit.of` and shows it from the presenter, as `RotorModel` does.
+4. Its browser model calls `Cockpit.of` and shows it from the presenter, as `RotorModel` does; the presenter
+   hangs its dash through `VehicleWorld.instruments`.
 
 ## Wheels on their springs
 
@@ -538,8 +561,7 @@ not the soldier's own headlamp. `Vehicle::lamp` toggles on a fresh press (`Vehic
 with seat 0 empty or the vehicle wrecked; a vehicle sends `FLAG_LAMP` in `flags` while lit. The `Headlights`
 presenter (`entities/presenters/headlights.ts`) and `crates/quest/src/lamps.rs` light a spot each: full after
 dark (`nightAt`), 15 % by day, out while a car's front lamps are smashed (`LIGHTS_BREAK`). A car shines from its
-`lamp` meshes (40 m), the gunship from the searchlight under its gun (80 m), the air ambulance from one under
-its nose, a Titan from its visor ([TITAN.md](TITAN.md)), anything else from its hull's front
+`lamp` meshes (40 m), the helicopters from a searchlight under the nose (80 m), a Titan from its visor ([TITAN.md](TITAN.md)), anything else from its hull's front
 (`Headlights.hullLamp`). Towed guns, missiles and the hen have none.
 
 ## Damage

@@ -50,8 +50,7 @@ const HULL_LAMP_DIP = 0.08
  * A vehicle's lamps, which its driver switches (L, `FLAG_LAMP`), at full strength in the dark and
  * `BY_DAY` of it by day (`nightAt`), fading in and out over `FADE`:
  * - a car's headlights, from the front lamps in its model along the nose, until the lamps are smashed;
- * - a helicopter's searchlight: under the gunship's nose gun and turning with it, or fixed under an
- *   air ambulance's nose;
+ * - a helicopter's searchlight, fixed under its nose;
  * - a Titan's searchlight, from its visor the way its head faces;
  * - anything else's headlights, from the middle of the front of its hull along the nose.
  *

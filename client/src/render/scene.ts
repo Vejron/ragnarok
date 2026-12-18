@@ -23,8 +23,9 @@ export { ON_FOOT_HEIGHT, ON_FOOT_SHOULDER }
 export const ON_FOOT_DISTANCE = 3.2
 export const DRIVING_DISTANCE = 9
 export const TANK_DISTANCE = 16
-export const HELI_DISTANCE = 28
-/** Behind an air ambulance, metres: it is a third longer than the gunship, under a wider rotor. */
+/** Behind the gunship, metres: a small helicopter, about 7 m long under an 8 m rotor. */
+export const HELI_DISTANCE = 15
+/** Behind an air ambulance, metres: it is longer than the gunship, under a wider rotor. */
 export const AIR_AMBULANCE_DISTANCE = 18
 /** Behind the police helicopter, metres: longer again, under the widest rotor. */
 export const POLICE_HELI_DISTANCE = 21

@@ -150,6 +150,7 @@ import { PRIME_RADIUS, TileStreamer } from './stream'
 import { frozen, loadManifest, NO_WATER, THEME_WINTER, WORLD_BASE, worldHash, type TileData, type TileRef, type WorldData } from './world'
 import { updateNow } from './pwa'
 import { HudLayer } from '@ragnarok/engine'
+import { Panels } from './render/panels'
 import { InGameHud } from './hud/index'
 import { MapTiles } from './hud/maptiles'
 import { PhoneScreen } from './phone/screen'
@@ -505,6 +506,8 @@ export class Game {
   private hits!: HitFeedback
   /** The HUD, drawn by the renderer over each frame. */
   private readonly hudLayer = new HudLayer()
+  /** The panels printed on the cockpit's dials and the car's speedometer, drawn by the renderer over each frame. */
+  private readonly panels = new Panels()
   private readonly hud = new InGameHud(this.hudLayer)
   /** The world's map tiles, which the minimap and the phone's map draw from (GAME-MODES.md#the-phone). */
   private readonly mapTiles = new MapTiles()
@@ -676,6 +679,7 @@ export class Game {
       driven: () => (this.driven && this.driver?.driving ? { id: this.driver.driving, pose: this.driven, jets: this.driver.thrust?.flags ?? 0, throttle: this.driver.throttle, lift: this.driver.lift } : null),
       seated: () => this.seat?.vehicle ?? null,
       piloting: () => (this.input.firstPerson && this.player.alive && this.seat?.index === 0 ? this.seat.vehicle : null),
+      instruments: this.panels,
       listen: () => this.listen(),
       ownShot: () => (this.lastShotAt = performance.now()),
       flinch: this.flinch,
@@ -847,6 +851,7 @@ export class Game {
     this.health = new ConnectionHealth()
     this.hits = new HitFeedback()
     const { memory } = await init()
+    void this.panels.load().catch((error: unknown) => console.warn('the panels\' atlas did not load', error))
     this.others = new OthersView(new Others(), memory)
     // The people's gaits and poses in the WASM (PEOPLE.md, PEOPLE.md#the-far-crowd), read from the model the
     // soldier came as, a few tens of milliseconds: every soldier moves by them, the local one from the
@@ -1566,6 +1571,7 @@ export class Game {
     if (!renderer) return
     // A new renderer (after a lost device) gets the same layer.
     renderer.hud = this.hudLayer
+    renderer.panels = this.panels.layer
     const scale = renderer.pixelRatio
     this.hud.draw(stats, now, renderer.width / scale, renderer.height / scale, scale)
   }

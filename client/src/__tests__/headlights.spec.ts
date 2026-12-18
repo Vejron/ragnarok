@@ -123,26 +123,15 @@ describe('headlights', () => {
     expect(draw(MIDNIGHT)[0]!.intensity).toBe(5)
   })
 
-  it('shine a helicopter\'s searchlight twice as far, along its nose gun', () => {
+  it('shine a helicopter\'s searchlight twice as far, fixed under its nose', () => {
     const { store, settle } = harness()
-    // The gun's angles go over the wire in milliradians.
-    const heli = (yaw: number, lit = true): Components => ({
-      kind: { kind: KIND_HELI }, place: { x: 0, y: 3000, z: 0 }, orientation: { qx: 0, qy: 0, qz: 0 }, steer: { steer: 0, throttle: 0, slip: 0 }, health: { hp: 100 },
-      turret: { yaw: yaw * 1000, pitch: -300, shots: 0, range: 0, heat: 0, flags: 0 },
-      ...(lit ? { flags: { flags: FLAG_LAMP, stance: 0, held: 0 } } : {}),
-    })
-    store.push(MIDNIGHT, new Map([[1, heli(0)], [2, { ...heli(0, false), place: { x: 5000, y: 3000, z: 0 } }], [11, rider(1, 0)]]))
-    const ahead = settle(MIDNIGHT)
-    expect(ahead).toHaveLength(1)
-    expect(ahead[0]).toMatchObject({ radius: 80, intensity: 5 })
-    // Along the nose (-z) and dipped with the gun.
-    expect(ahead[0]!.direction!.z).toBeLessThan(-0.9)
-    expect(ahead[0]!.direction!.y).toBeLessThan(-0.2)
-
-    // The gunner swings the gun to the left: the beam turns with it.
-    store.push(MIDNIGHT + 1, new Map([[1, heli(0.6)], [11, rider(1, 0)]]))
-    const turned = settle(MIDNIGHT + 1)
-    expect(turned[0]!.direction!.x).toBeCloseTo(-Math.sin(0.6) * Math.cos(0.3), 2)
+    store.push(MIDNIGHT, new Map([[1, vehicle(KIND_HELI, 0)], [11, rider(1, 0)]]))
+    const lights = settle(MIDNIGHT)
+    expect(lights).toHaveLength(1)
+    expect(lights[0]).toMatchObject({ radius: 80, intensity: 5 })
+    // Along the nose (-z), dipped towards the ground ahead.
+    expect(lights[0]!.direction!.z).toBeLessThan(-0.9)
+    expect(lights[0]!.direction!.y).toBeLessThan(-0.2)
   })
 
   it('shine an air ambulance\'s searchlight as far, fixed under its nose', () => {

@@ -9,7 +9,7 @@
 use shared::mounts::{Fire, Show};
 use shared::protocol::*;
 use shared::vehicles::vehicle_def;
-use shared::vehicles::{amv::AMV_BARREL_LENGTH, cb90::CB90_CANNON_LENGTH, cb90::CB90_MG_LENGTH, heli::HELI_GUN_LENGTH, mortar::MORTAR_BARREL_LENGTH, pak::PAK_BARREL_LENGTH, pbv::PBV_BARREL_LENGTH};
+use shared::vehicles::{amv::AMV_BARREL_LENGTH, cb90::CB90_CANNON_LENGTH, cb90::CB90_MG_LENGTH, mortar::MORTAR_BARREL_LENGTH, pak::PAK_BARREL_LENGTH, pbv::PBV_BARREL_LENGTH};
 use shared::vehicles::{police_heli::POLICE_HELI_GUN_LENGTH, strf::STRF_BARREL_LENGTH, strv::STRV_BARREL_LENGTH, strv122::STRV122_BARREL_LENGTH, strv122::STRV122_MG_LENGTH};
 use shared::vehicles::{tank::TANK_BARREL_LENGTH, tank::TANK_MG_LENGTH, technical::TECHNICAL_MG_LENGTH, titan::TITAN_GUN_LENGTH, walker::WALKER_GUN_LENGTH};
 use std::collections::HashMap;
@@ -55,8 +55,6 @@ pub fn turret_gun(kind: u8) -> Option<(Bang, f32)> {
     let light = Bang::Cannon { heavy: false };
     Some(match kind {
         KIND_TITAN => (heavy, TITAN_GUN_LENGTH),
-        // The Hind's nose gun fires the Pbv's 20 mm rounds.
-        KIND_HELI => (light, HELI_GUN_LENGTH),
         KIND_WALKER => (Bang::Laser, WALKER_GUN_LENGTH),
         KIND_STRV => (heavy, STRV_BARREL_LENGTH),
         KIND_STRV122 => (heavy, STRV122_BARREL_LENGTH),
@@ -159,7 +157,7 @@ mod tests {
     fn the_guns_whose_rounds_the_server_does_not_send_are_the_ones_that_fire_bullets() {
         use shared::vehicles::pbv::PBV_CANNON_RANGE;
         assert_eq!(bullets(KIND_PBV, Counter::Turret), Some((PBV_CANNON_RANGE, WEAPON_AUTOCANNON)), "a Pbv's 20 mm rounds are bullets");
-        assert_eq!(bullets(KIND_HELI, Counter::Turret), Some((PBV_CANNON_RANGE, WEAPON_AUTOCANNON)), "and so are a Hind's nose gun's");
+        assert_eq!(bullets(KIND_HELI, Counter::Turret), None, "the gunship has only its rockets, which are sent");
         assert!(bullets(KIND_PLANE, Counter::Forward).is_some() && bullets(KIND_PLANE, Counter::Turret).is_some(), "a plane's forward guns and its ring gun");
         assert!(bullets(KIND_TANK, Counter::Roof).is_some_and(|(range, weapon)| range > 100.0 && weapon == WEAPON_MG), "a tank's roof gun");
         assert_eq!(bullets(KIND_TANK, Counter::Turret), None, "its main gun's shells are sent");

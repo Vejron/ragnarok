@@ -504,21 +504,21 @@ fn a_helicopter_with_its_engine_shot_dead_has_no_power_to_fly() {
         if part(&game, vid, Part::Engine) == 0 {
             break;
         }
-        cannon_at(&mut game, vid, [0.0, 1.55, -1.2], [-1.0, 0.0, 0.0]);
+        cannon_at(&mut game, vid, [0.0, 0.75, 1.0], [-1.0, 0.0, 0.0]);
     }
     assert_eq!(part(&game, vid, Part::Engine), 0, "the engine is shot out");
     assert_eq!(condition(&game, vid).power, 0.0);
 }
 
 #[test]
-fn an_ak_does_the_hind_no_harm() {
+fn an_ak_does_the_gunship_no_harm() {
     let mut game = game();
     let vid = of_kind(&game, KIND_HELI);
-    let (pilot, gunner) = (seat(&mut game, vid, 0), seat(&mut game, vid, 1));
+    let (pilot, beside) = (seat(&mut game, vid, 0), seat(&mut game, vid, 1));
     let full = game.world.entities.of::<Health>(vid).hp;
-    let crew = [pilot, gunner].map(|id| game.world.entities.of::<Health>(id).hp);
-    // The cabin, the engines, the fuel, and both canopies with the crew behind them, from either side.
-    let aims = [[0.0, 0.2, -1.5], [0.0, 1.55, -1.2], [0.0, -0.6, 0.4], [0.0, 0.72, -3.3], [0.0, 0.35, -4.4]];
+    let crew = [pilot, beside].map(|id| game.world.entities.of::<Health>(id).hp);
+    // The cabin, the engine, the fuel, and the glass with the crew behind it, from either side.
+    let aims = [[0.0, 0.2, 0.9], [0.0, 0.75, 1.0], [0.0, -0.45, 0.6], [0.0, 0.5, -0.7], [0.0, 0.3, -0.6]];
     for at in aims {
         for side in [-1.0, 1.0] {
             for _ in 0..5 {
@@ -530,11 +530,11 @@ fn an_ak_does_the_hind_no_harm() {
     assert_eq!(part(&game, vid, Part::Engine), vehicle_def(KIND_HELI).armor.module(Part::Engine.slot().unwrap()).unwrap().hp);
     assert_eq!(part(&game, vid, Part::Fuel), vehicle_def(KIND_HELI).armor.module(Part::Fuel.slot().unwrap()).unwrap().hp);
     assert!(!game.world.entities.has::<Burning>(vid), "nothing burns");
-    assert_eq!([pilot, gunner].map(|id| game.world.entities.of::<Health>(id).hp), crew, "the crew behind the armoured glass are unhurt");
+    assert_eq!([pilot, beside].map(|id| game.world.entities.of::<Health>(id).hp), crew, "the crew behind the armoured glass are unhurt");
 }
 
 #[test]
-fn an_ak_still_shoots_the_hinds_tail_rotor_off() {
+fn an_ak_still_shoots_the_gunships_tail_rotor_off() {
     let mut game = game();
     let vid = of_kind(&game, KIND_HELI);
     let full = game.world.entities.of::<Health>(vid).hp;
@@ -550,16 +550,17 @@ fn an_ak_still_shoots_the_hinds_tail_rotor_off() {
 }
 
 #[test]
-fn a_20mm_round_goes_through_the_hinds_armour() {
+fn a_20mm_round_goes_through_the_gunships_armour() {
     let mut game = game();
     let vid = of_kind(&game, KIND_HELI);
-    let gunner = seat(&mut game, vid, 1);
+    let beside = seat(&mut game, vid, 1);
     let full = game.world.entities.of::<Health>(vid).hp;
-    cannon_at(&mut game, vid, [0.0, 0.2, -1.5], [-1.0, 0.0, 0.0]);
+    cannon_at(&mut game, vid, [0.0, 0.2, 0.9], [-1.0, 0.0, 0.0]);
     assert!(game.world.entities.of::<Health>(vid).hp < full, "through the cabin's side");
-    let before = game.world.entities.of::<Health>(gunner).hp;
-    cannon_at(&mut game, vid, [0.0, 0.35, -4.4], [-1.0, 0.0, 0.0]);
-    assert!(game.world.entities.get::<Health>(gunner).is_none_or(|health| health.hp < before), "through the armoured glass to the gunner");
+    let before = game.world.entities.of::<Health>(beside).hp;
+    // From the left, so the round meets the one beside the pilot first.
+    cannon_at(&mut game, vid, [0.0, 0.4, -0.7], [-1.0, 0.0, 0.0]);
+    assert!(game.world.entities.get::<Health>(beside).is_none_or(|health| health.hp < before), "through the armoured glass to the one beside the pilot");
 }
 
 #[test]
@@ -572,10 +573,11 @@ fn rounds_meet_the_helicopters_own_outline_not_its_physics_box() {
         let from = pose.world_point(local);
         game.world.physics.cast_ray_hit(from, pose.world_dir(dir), 30.0, 0).is_some_and(|(_, hit)| hit == Some(vid))
     };
-    assert!(!meets([-15.0, 1.3, -4.3], [1.0, 0.0, 0.0]), "over the gunner's canopy, inside the box, it passes");
-    assert!(meets([-15.0, 0.3, -4.3], [1.0, 0.0, 0.0]), "through the gunner's canopy it hits");
-    assert!(meets([2.8, -0.3, -20.0], [0.0, 0.0, 1.0]), "from ahead, the stub wing and its pods");
-    assert!(meets([-15.0, 2.0, 9.6], [1.0, 0.0, 0.0]), "the fin");
+    assert!(!meets([-15.0, 1.15, -1.5], [1.0, 0.0, 0.0]), "over the glass at the nose, inside the box, it passes");
+    assert!(meets([-15.0, 0.5, -1.0], [1.0, 0.0, 0.0]), "through the glass it hits");
+    assert!(meets([1.4, -0.55, -20.0], [0.0, 0.0, 1.0]), "from ahead, a pod");
+    assert!(!meets([1.4, 0.5, -20.0], [0.0, 0.0, 1.0]), "but not over it, beside the cabin");
+    assert!(meets([-15.0, 1.7, 4.85], [1.0, 0.0, 0.0]), "the tailplane");
 }
 
 #[test]

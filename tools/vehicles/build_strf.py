@@ -286,11 +286,13 @@ cheek = [
 convex(turret, [T(*p) for p in cheek], PAINT)
 # The cupola on the left, with its ring of periscopes; the gunner's flat hatch on the right, with his
 # sight's head in front of it.
-turret.cylinder(T(-0.73, -0.47, ROOF + 0.1), 0.34, 0.2, PAINT, segments=10)
-turret.cylinder(T(-0.73, -0.47, ROOF + 0.17), 0.35, 0.05, DARK, segments=10)
-turret.cylinder(T(-0.73, -0.47, ROOF + 0.25), 0.27, 0.1, PAINT, segments=10)
-turret.cylinder(T(0.37, -0.53, ROOF + 0.02), 0.3, 0.04, PAINT, segments=10)
-turret.cylinder(T(0.37, -0.53, ROOF + 0.045), 0.18, 0.01, METAL, segments=8)
+# The cupola is a low drum, 0.12 m tall, with its ring of periscopes on top and the lid above that: 0.22 m
+# over the roof in all, shaded round.
+turret.cylinder(T(-0.73, -0.47, ROOF + 0.06), 0.34, 0.12, PAINT, segments=16, smooth=True)
+turret.cylinder(T(-0.73, -0.47, ROOF + 0.14), 0.35, 0.04, DARK, segments=16, smooth=True)
+turret.cylinder(T(-0.73, -0.47, ROOF + 0.19), 0.29, 0.06, PAINT, segments=16, smooth=True)
+turret.cylinder(T(0.37, -0.53, ROOF + 0.02), 0.3, 0.04, PAINT, segments=12, smooth=True)
+turret.cylinder(T(0.37, -0.53, ROOF + 0.045), 0.18, 0.01, METAL, segments=8, smooth=True)
 # The sight's head tapers to its top, its front leaning back with the window in it.
 SIGHT_TOP = 1.54
 convex(turret, [T(x, y, ROOF) for x in (0.07, 0.53) for y in (-0.24, 0.2)] + [T(x, y, SIGHT_TOP) for x in (0.12, 0.48) for y in (-0.2, 0.06)], PAINT)

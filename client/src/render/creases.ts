@@ -22,7 +22,8 @@ const UNDERSIDE = -0.6
  * `geometry`'s triangles, each corner its own vertex, with the custom attribute weathered.wgsl reads:
  * in x, y and z each corner's distance from the triangle's three edges (the edge opposite corner 0, 1
  * and 2), metres, divided by how sharp the crease there is, and `FLAT` metres further for an edge on a
- * flat face; in w, 16 × a bit for each of those that is an inward crease, plus the corner's height
+ * flat face, unless the face across that edge has a crease of its own, when it is the distance from
+ * that crease's line instead; in w, 16 × a bit for each of those that is an inward crease, plus the corner's height
  * `heightOf(vertex)` (0 to 16 m). The triangles come back indexed, each corner its own vertex. An edge that no other face shares (a plate's) is an outward crease, and
  * so is a face folded back on itself; an edge on a face that looks down gathers dirt as an inward one.
  * An edge the model shades smoothly across (both faces have the same normals at its two ends) is part
@@ -73,10 +74,13 @@ export function creaseData(geometry: Geometry, heightOf: (vertex: number) => num
     })
   }
 
-  const custom = new Float32Array(triangles * 12)
+  // Each edge's crease: how sharp (0 for none), whether inward, and the neighbour across it (an entry
+  // as `edges` holds them, or -1).
+  const sharpOf = new Float32Array(triangles * 3)
+  const inwardOf = new Uint8Array(triangles * 3)
+  const across = new Int32Array(triangles * 3).fill(-1)
   for (let t = 0; t < triangles; t++) {
     const nx = normals[t * 3]!, ny = normals[t * 3 + 1]!, nz = normals[t * 3 + 2]!
-    let mask = 0
     for (let j = 0; j < 3; j++) {
       const a = (j + 1) % 3, b = (j + 2) % 3
       // The other faces on this edge: of several, the one that bends least from this.
@@ -107,16 +111,57 @@ export function creaseData(geometry: Geometry, heightOf: (vertex: number) => num
       } else if (ny < UNDERSIDE) {
         inward = true
       }
-      // The triangle's height over this edge: the distance from it of the corner opposite.
-      const ex = corner(t, b, 0) - corner(t, a, 0), ey = corner(t, b, 1) - corner(t, a, 1), ez = corner(t, b, 2) - corner(t, a, 2)
-      const ox = corner(t, j, 0) - corner(t, a, 0), oy = corner(t, j, 1) - corner(t, a, 1), oz = corner(t, j, 2) - corner(t, a, 2)
-      const cx = ey * oz - ez * oy, cy = ez * ox - ex * oz, cz = ex * oy - ey * ox
-      const height = Math.hypot(cx, cy, cz) / (Math.hypot(ex, ey, ez) || 1)
-      for (let c = 0; c < 3; c++) {
-        const own = c === j ? height : 0
-        custom[t * 12 + c * 4 + j] = sharpness < 0.05 ? own + FLAT : own / sharpness
+      sharpOf[t * 3 + j] = sharpness < 0.05 ? 0 : sharpness
+      inwardOf[t * 3 + j] = inward ? 1 : 0
+      across[t * 3 + j] = other
+    }
+  }
+
+  // Corner `c` of triangle `t`'s distance from the line through edge `k` of triangle `u`, measured in
+  // `u`'s plane toward its inside, metres, and none behind it.
+  const fromEdge = (t: number, c: number, u: number, k: number) => {
+    const a = (k + 1) % 3, b = (k + 2) % 3
+    const ex = corner(u, b, 0) - corner(u, a, 0), ey = corner(u, b, 1) - corner(u, a, 1), ez = corner(u, b, 2) - corner(u, a, 2)
+    const el = Math.hypot(ex, ey, ez) || 1
+    const ox = corner(u, k, 0) - corner(u, a, 0), oy = corner(u, k, 1) - corner(u, a, 1), oz = corner(u, k, 2) - corner(u, a, 2)
+    const along = (ox * ex + oy * ey + oz * ez) / (el * el)
+    const mx = ox - ex * along, my = oy - ey * along, mz = oz - ez * along
+    const ml = Math.hypot(mx, my, mz) || 1
+    const px = corner(t, c, 0) - corner(u, a, 0), py = corner(t, c, 1) - corner(u, a, 1), pz = corner(t, c, 2) - corner(u, a, 2)
+    return Math.max(0, (px * mx + py * my + pz * mz) / ml)
+  }
+
+  // The custom attribute: each edge that is a crease measures the distance from itself. An edge that is
+  // none (a smooth seam, or the diagonal across a flat quad) measures instead the distance from the
+  // nearest crease of the face across it, so that a band along a quad's edge carries on across the
+  // other triangle of the quad rather than stopping at the diagonal in a sawtooth.
+  const custom = new Float32Array(triangles * 12)
+  for (let t = 0; t < triangles; t++) {
+    let mask = 0
+    for (let j = 0; j < 3; j++) {
+      const sharpness = sharpOf[t * 3 + j]!
+      if (sharpness > 0) {
+        for (let c = 0; c < 3; c++) custom[t * 12 + c * 4 + j] = fromEdge(t, c, t, j) / sharpness
+        if (inwardOf[t * 3 + j]) mask |= 1 << j
+        continue
       }
-      if (inward && sharpness >= 0.05) mask |= 1 << j
+      // The neighbour's crease nearest this triangle, if it has one.
+      const other = across[t * 3 + j]!
+      let bestSum = Infinity
+      if (other >= 0) {
+        const u = Math.floor(other / 3)
+        for (let k = 0; k < 3; k++) {
+          const s = sharpOf[u * 3 + k]!
+          if (k === other % 3 || s === 0) continue
+          const d = [0, 1, 2].map((c) => fromEdge(t, c, u, k) / s)
+          const sum = d[0]! + d[1]! + d[2]!
+          if (sum >= bestSum) continue
+          bestSum = sum
+          for (let c = 0; c < 3; c++) custom[t * 12 + c * 4 + j] = d[c]!
+          mask = inwardOf[u * 3 + k] ? mask | (1 << j) : mask & ~(1 << j)
+        }
+      }
+      if (bestSum === Infinity) for (let c = 0; c < 3; c++) custom[t * 12 + c * 4 + j] = fromEdge(t, c, t, j) + FLAT
     }
     for (let c = 0; c < 3; c++) {
       const h = Math.min(Math.max(heightOf(t * 3 + c), 0), 15.99)

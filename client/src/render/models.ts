@@ -1,4 +1,4 @@
-import { Geometry, Material, Mesh, parseGlb, type Node } from '@ragnarok/engine'
+import { Geometry, Material, Mesh, loadTextures, parseGlb, type Gltf, type Node } from '@ragnarok/engine'
 import { FIGURE, GLASSY, litMaterial } from './lit'
 import { assetUrl } from '@/assets'
 
@@ -15,11 +15,30 @@ export function parseModel(
   convert?: (source: Material) => Material | null,
   options: { merge?: boolean; keep?: readonly string[] } = {},
 ): Node {
-  const { scene } = parseGlb(data)
+  return modelOf(parseGlb(data), convert, options)
+}
+
+/**
+ * As `parseModel`, for a model painted by a picture (the gunship's): each material keeps the picture it
+ * is painted by as its `map`, decoded first. Where the browser cannot decode pictures (a spec), it is
+ * drawn without them.
+ */
+export async function parsePaintedModel(
+  data: ArrayBuffer,
+  convert?: (source: Material) => Material | null,
+  options: { merge?: boolean; keep?: readonly string[] } = {},
+): Promise<Node> {
+  const gltf = parseGlb(data)
+  if (typeof createImageBitmap === 'function') await loadTextures(gltf)
+  return modelOf(gltf, convert, options)
+}
+
+function modelOf(gltf: Gltf, convert: ((source: Material) => Material | null) | undefined, options: { merge?: boolean; keep?: readonly string[] }): Node {
+  const { scene } = gltf
   scene.traverse((node) => {
     if (!(node instanceof Mesh)) return
     const source = node.material
-    node.material = convert?.(source) ?? litMaterial({ color: source.color, name: source.name, ...FIGURE, ...(source.name === 'glass' ? GLASSY : {}) })
+    node.material = convert?.(source) ?? litMaterial({ color: source.color, name: source.name, map: source.map, ...FIGURE, ...(source.name === 'glass' ? GLASSY : {}) })
     node.castShadow = true
   })
   if (options.merge) {

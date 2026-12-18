@@ -185,6 +185,56 @@ def rebase(obj, at):
     obj.location = obj.location + at
 
 
+# An imported model's own normals (the gunship's, the technical's) are kept as they are. Blender stores
+# them relative to the faces round each corner, which deleting faces, moving points and joining meshes
+# scramble, so each corner's is held as a plain vector until the parts are final (`restore_normals`).
+def keep_normals(target):
+    import numpy as np
+
+    m = target.data
+    values = np.zeros(len(m.loops) * 3, dtype=np.float32)
+    m.corner_normals.foreach_get("vector", values)
+    m.attributes.new("shade", "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", values)
+
+
+def restore_normals(target):
+    import numpy as np
+
+    m = target.data
+    values = np.zeros(len(m.loops) * 3, dtype=np.float32)
+    m.attributes["shade"].data.foreach_get("vector", values)
+    m.attributes.remove(m.attributes["shade"])
+    vectors = values.reshape(-1, 3)
+    vectors /= np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-6)
+    m.normals_split_custom_set(vectors.tolist())
+
+
+def islands(mesh):
+    """The faces of `mesh` in groups joined by their corners, and the bounds (low, high) of each."""
+    parent = list(range(len(mesh.vertices)))
+
+    def find(v):
+        while parent[v] != v:
+            parent[v] = parent[parent[v]]
+            v = parent[v]
+        return v
+
+    for face in mesh.polygons:
+        first = find(face.vertices[0])
+        for v in face.vertices[1:]:
+            parent[find(v)] = first
+    groups = {}
+    for face in mesh.polygons:
+        groups.setdefault(find(face.vertices[0]), []).append(face.index)
+    out = []
+    for faces in groups.values():
+        points = [mesh.vertices[v].co for f in faces for v in mesh.polygons[f].vertices]
+        low = Vector([min(p[i] for p in points) for i in range(3)])
+        high = Vector([max(p[i] for p in points) for i in range(3)])
+        out.append((faces, low, high))
+    return out
+
+
 def tracked_preview(directory, length, ride):
     """Renders a tracked vehicle `length` m long, whose ground is `ride` m below its origin, from the
     side, the top, the front, the front left and the rear right into `directory`."""
@@ -232,6 +282,9 @@ def export(out):
         # A wheel's `gearing` and `teeth` (`tracked_wheels`), which both clients read.
         export_extras=True,
         export_materials="EXPORT",
+        # A model painted by a picture (the gunship's) carries it as WebP, which the Quest reads.
+        export_image_format="WEBP",
+        export_image_quality=90,
     )
     valid = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()
     bpy.ops.export_scene.gltf(**{k: v for k, v in kwargs.items() if k in valid})
@@ -917,7 +970,8 @@ LIFT_LENGTH = 0.34
 LIFT_REST = 0.45
 DIALS_FROM_EYE = ((-0.16, -0.36, -0.48), (0.16, -0.36, -0.48))
 DIAL_RADIUS = 0.065
-DIAL_SWEEP = 3 * math.pi / 2
+# The screen between the dials, wide and high (client_core::instruments::SCREEN_SIZE).
+SCREEN_SIZE = (0.15, 0.13)
 
 
 def cockpit(part_class, parent, eye, mats, throttle=True, lift=False):
@@ -930,7 +984,9 @@ def cockpit(part_class, parent, eye, mats, throttle=True, lift=False):
                       raised LIFT_REST, the middle of its travel, origin at the hinge: the game swings it about +x
       `needle_speed`, `needle_height`  the dials' needles, pointing straight up the dash, origin on the dial's
                       middle: the game turns them about the dash's face
-      `dial_marks`    the dials' marks, which sit still with the dash
+    The dials' faces are plain: their scales, figures and the screen between them are a panel both clients hang
+    over the dash (`client_core::instruments`), just proud of the faces and behind the needles. The screen's
+    bezel is a dark block between the dials whose face stands just behind that panel.
     The game hides them all but in first person from the pilot's seat. `mats` names the materials by role:
     `dark` (the dash and the grips), `metal` (the stick and the lever), `dial` (the dials' faces) and `needle`
     (the needles and the stick's button). Every part is a closed solid seen from outside, from the seat. `throttle`
@@ -948,7 +1004,6 @@ def cockpit(part_class, parent, eye, mats, throttle=True, lift=False):
     length = math.hypot(down, ahead)
     normal = game(0.0, -down / length, -ahead / length)
     up = game(0.0, -ahead / length, down / length)
-    right = Vector((1.0, 0.0, 0.0))
     lean = math.atan2(-down, -ahead)
 
     frame = part_class("cockpit", parent=parent)
@@ -962,26 +1017,14 @@ def cockpit(part_class, parent, eye, mats, throttle=True, lift=False):
         verts = bmesh.ops.create_cone(frame.bm, cap_ends=True, cap_tris=False, segments=segments, radius1=radius, radius2=radius, depth=depth, matrix=m)["verts"]
         frame._tag(verts, mat)
 
+    # The screen's bezel between the dials: its face 3 mm proud of the dials' middles, behind the panel's 5 mm.
+    frame.box(at((0.0, DIALS_FROM_EYE[0][1], DIALS_FROM_EYE[0][2])) - normal * 0.003, (SCREEN_SIZE[0] + 0.01, 0.012, SCREEN_SIZE[1] + 0.01), mats["dark"], rx=-lean)
     needles = []
-    # The dials' marks, flat faces that a part's build would turn about: a mesh of their own.
-    marks = bmesh.new()
     for name, offset in zip(("needle_speed", "needle_height"), DIALS_FROM_EYE):
         centre = at(offset)
-        # The face, a disc standing just proud of the dash, its rim and eleven ticks round its scale.
+        # The face, a disc standing just proud of the dash, and its rim.
         disc(centre - normal * 0.008, DIAL_RADIUS + 0.008, 0.012, mats["metal"])
         disc(centre - normal * 0.001, DIAL_RADIUS, 0.01, mats["dial"])
-        for k in range(11):
-            angle = (k / 10 - 0.5) * DIAL_SWEEP
-            way = up * math.cos(angle) + right * math.sin(angle)
-            # A flat mark on the face, seen only from the seat.
-            across = normal.cross(way) * 0.003
-            tick = centre + normal * 0.0045
-            a, b = tick + way * DIAL_RADIUS * 0.72, tick + way * DIAL_RADIUS * 0.95
-            face = marks.faces.new([marks.verts.new(p) for p in (a - across, b - across, b + across, a + across)])
-            face.normal_update()
-            if face.normal.dot(normal) < 0:
-                face.normal_flip()
-            face.material_index = mats["dark"]
         needle = part_class(name, location=centre + normal * 0.01)
         needle.bar(-up * 0.012, up * DIAL_RADIUS * 0.85, 0.008, 0.004, mats["needle"])
         needle.bar(-normal * 0.003, normal * 0.004, 0.014, 0.014, mats["dark"])
@@ -1020,16 +1063,7 @@ def cockpit(part_class, parent, eye, mats, throttle=True, lift=False):
         lever.bar(way * (LIFT_LENGTH - 0.07), way * (LIFT_LENGTH + 0.05), 0.044, 0.044, mats["dark"])
         lever.bar(way * (LIFT_LENGTH + 0.05), way * (LIFT_LENGTH + 0.062), 0.02, 0.02, mats["needle"])
         levers.append(lever)
-    marks_mesh = bpy.data.meshes.new("dial_marks")
-    marks.to_mesh(marks_mesh)
-    marks.free()
-    for m in MATERIALS:
-        marks_mesh.materials.append(m)
-    marks_obj = bpy.data.objects.new("dial_marks", marks_mesh)
-    bpy.context.scene.collection.objects.link(marks_obj)
-    marks_obj.parent = cockpit_obj
-    marks_obj.location = -cockpit_obj.location
-    built = [cockpit_obj, marks_obj]
+    built = [cockpit_obj]
     for part in (stick, *levers, *needles):
         obj = part.build()
         obj.location = obj.location - cockpit_obj.location

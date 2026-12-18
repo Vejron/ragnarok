@@ -2,30 +2,33 @@
 
 use super::*;
 
-/// The technical (`KIND_TECHNICAL`): a long-bonnet pickup with a heavy machine gun on a post in its open
-/// bed. A driver and a passenger sit in the cab (seats 0 and 1, the passenger firing their own guns) and
-/// the gunner (seat 2) stands in the bed behind the gun, turning with it all the way round. It is tall,
-/// on big tyres and long soft springs: it wallows through corners but rides over rough ground.
+/// The technical (`KIND_TECHNICAL`): a pickup with a DShK heavy machine gun on a post in its open bed, at
+/// the size of the real one. A driver and a passenger sit in the cab (seats 0 and 1, the passenger firing
+/// their own guns) and the gunner (seat 2) stands in the bed behind the gun, turning with it all the way
+/// round. On long soft springs it wallows through corners but rides over rough ground.
 pub const TECHNICAL_SEATS: usize = 3;
-pub const TECHNICAL_HALF_EXTENTS: [f32; 3] = [0.95, 0.4, 2.45];
-pub const TECHNICAL_WHEEL_RADIUS: f32 = 0.58;
-pub const TECHNICAL_TRACK_HALF: f32 = 0.85;
-pub const TECHNICAL_AXLE_Z: f32 = 1.6;
+pub const TECHNICAL_HALF_EXTENTS: [f32; 3] = [0.9, 0.4, 2.54];
+pub const TECHNICAL_WHEEL_RADIUS: f32 = 0.405;
+pub const TECHNICAL_TRACK_HALF: f32 = 0.75;
+/// Where its front and rear axles are along it, front first: the bonnet overhangs the front wheels by
+/// less than the bed does the rear ones, so the front axle is further from the middle.
+pub const TECHNICAL_AXLES_Z: [f32; 2] = [-1.771, 1.331];
 pub const TECHNICAL_HARD_POINT_Y: f32 = -0.1;
 pub const TECHNICAL_SUSPENSION_REST: f32 = 0.6;
 /// Measured by `ride_heights_differ_between_cars` in vehicle.rs.
-pub const TECHNICAL_RIDE_HEIGHT: f32 = 1.08;
+pub const TECHNICAL_RIDE_HEIGHT: f32 = 0.9;
 pub const TECHNICAL_MAX_STEER: f32 = 0.5;
 /// About 108 km/h, a little slower than the jeep.
 pub const TECHNICAL_MAX_SPEED: f32 = 30.0;
 /// The seat that works the machine gun.
 pub const TECHNICAL_MG_SEAT: usize = 2;
-/// Where the gun turns on top of its post, over the bed and above the cab's roof, so it fires over it.
-pub const TECHNICAL_MG_PIVOT: [f32; 3] = [0.0, 1.45, 0.9];
+/// Where the gun turns on top of its post, on the barrel's line, over the bed and above the cab's roof,
+/// so it fires over it.
+pub const TECHNICAL_MG_PIVOT: [f32; 3] = [0.0, 1.043, 1.363];
 /// The gunner's head from the pivot, with the gun pointing ahead: standing in the bed behind it, their
-/// feet on its floor (0.15 m over the hull's middle) and their head 1.64 m above them.
-pub const TECHNICAL_MG_HEAD: [f32; 3] = [0.0, 0.34, 0.75];
-pub const TECHNICAL_MG_LENGTH: f32 = 1.2;
+/// feet on its floor (0.1 m under the hull's middle) and their head 1.64 m above them.
+pub const TECHNICAL_MG_HEAD: [f32; 3] = [0.0, 0.51, 0.75];
+pub const TECHNICAL_MG_LENGTH: f32 = 1.155;
 /// Its elevation, radians (+ is up): steep enough for aircraft. It turns all the way round.
 pub const TECHNICAL_MG_PITCH_MIN: f32 = -0.3;
 pub const TECHNICAL_MG_PITCH_MAX: f32 = 0.9;
@@ -43,7 +46,7 @@ pub const TECHNICAL_MG_VEHICLE_DAMAGE: u8 = 10;
 pub const TECHNICAL_MG_HEAT: f32 = 31.0;
 /// The driver on the left and the passenger in the cab, then the gunner as they stand with the gun ahead
 /// (`TECHNICAL_MG_PIVOT` plus `TECHNICAL_MG_HEAD`).
-pub const TECHNICAL_SEAT_HEADS: [[f32; 3]; 3] = [[-0.42, 1.0, -0.35], [0.42, 1.0, -0.35], [0.0, 1.79, 1.65]];
+pub const TECHNICAL_SEAT_HEADS: [[f32; 3]; 3] = [[-0.425, 0.63, -0.45], [0.425, 0.63, -0.45], [0.0, 1.553, 2.113]];
 
 /// How far round its pivot the gun's receiver reaches, and half its height, metres: it turns all the
 /// way round, so a round meets it in a drum that holds it at any bearing.
@@ -62,8 +65,8 @@ const RECEIVER: Solid = Solid {
 const ARMOR: Armor = Armor {
     plates: &[Plate::hull("receiver", Zone::Front, 6.0).on(0).all_round(), SHEET.plates[0]],
     modules: &[
-        Module::new(Part::Engine, [0.0, 0.2, -1.75], [0.45, 0.3, 0.5], 130),
-        Module::new(Part::Fuel, [0.0, -0.25, 1.2], [0.45, 0.15, 0.35], 100),
+        Module::new(Part::Engine, [0.0, 0.1, -1.95], [0.45, 0.25, 0.45], 130),
+        Module::new(Part::Fuel, [0.0, -0.25, 1.4], [0.45, 0.1, 0.35], 100),
         Module::new(Part::Breech, TECHNICAL_MG_PIVOT, [0.25, 0.12, 0.25], 60),
     ],
     canvas: false,
@@ -93,11 +96,11 @@ pub(super) const TECHNICAL: VehicleDef = VehicleDef {
     body: CAR,
     spec: Spec {
         half_extents: TECHNICAL_HALF_EXTENTS,
-        // 7.4 m³ of box is about two tonnes.
+        // 7.3 m³ of box is about two tonnes.
         density: 270.0,
         wheel_radius: TECHNICAL_WHEEL_RADIUS,
         track_half: TECHNICAL_TRACK_HALF,
-        axles: &[-TECHNICAL_AXLE_Z, TECHNICAL_AXLE_Z],
+        axles: &TECHNICAL_AXLES_Z,
         hard_point_y: TECHNICAL_HARD_POINT_Y,
         suspension_rest: TECHNICAL_SUSPENSION_REST,
         max_suspension_force: 90_000.0,

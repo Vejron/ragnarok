@@ -108,15 +108,15 @@ fn tube(top: f32, bottom: f32, y0: f32, y1: f32, sides: u32) -> Shape {
     (points, triangles)
 }
 
-/// The barks the shader draws a pattern on (`BARK_FURROWED` and `BARK_BIRCH` in `trees.ts`), as a
+/// The barks the shader draws a pattern on (`BARK_PINE` and `BARK_BIRCH` in `trees.ts`), as a
 /// trunk's corners carry them in their normal's spare byte; 0 is no bark.
-pub const BARK_FURROWED: i8 = 1;
+pub const BARK_PINE: i8 = 1;
 pub const BARK_BIRCH: i8 = 2;
 
 /// The bark a trunk of `colour` wears: it is told by its colour, as in the browser.
 fn bark_of(colour: u32) -> Option<i8> {
     match colour {
-        TRUNK_BARK => Some(BARK_FURROWED),
+        TRUNK_BARK => Some(BARK_PINE),
         TRUNK_BIRCH => Some(BARK_BIRCH),
         _ => None,
     }
@@ -124,16 +124,19 @@ fn bark_of(colour: u32) -> Option<i8> {
 
 /// Adds a trunk in `bark` (`barkTube` in `trees.ts`): a tube as `tube` makes, whose rings have their
 /// first corner twice, so that how far round the trunk a corner is, kept in its colour's spare byte,
-/// runs from 0 to 1 with no seam. Its normals point straight out, and the far shape, which is never
-/// near enough to show bark, has none of it.
+/// runs from 0 to 1 with no seam. Every corner keeps the trunk's radius at its foot, ten thousandths of
+/// the crown's radius, in its first extra number: a birch's bark is laid round it by that girth all the
+/// way up. Its normals point straight out, and the far shape, which is never near enough to show bark,
+/// has none of it.
 #[allow(clippy::too_many_arguments)]
 fn bark_tube(mesh: &mut MeshData, top: f32, bottom: f32, y0: f32, y1: f32, sides: u32, colour: u32, bark: i8) {
     let first = mesh.vertices.len() as u32;
+    let girth = (bottom * 1e4).round() as u16;
     for (radius, y) in [(bottom, y0), (top, y1)] {
         for i in 0..=sides {
             let (sin, cos) = (i as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
             let around = (i as f32 / sides as f32 * 255.0).round() as u8;
-            mesh.vertices.push(Vertex { position: [radius * sin, y, radius * cos], normal: [(sin * 127.0).round() as i8, 0, (cos * 127.0).round() as i8, bark], colour: [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8, around], extra: [0; 4] });
+            mesh.vertices.push(Vertex { position: [radius * sin, y, radius * cos], normal: [(sin * 127.0).round() as i8, 0, (cos * 127.0).round() as i8, bark], colour: [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8, around], extra: [girth, 0, 0, 0] });
         }
     }
     let ring = sides + 1;
@@ -526,8 +529,27 @@ mod tests {
             let line = shader.lines().find(|line| line.starts_with(&format!("const {name}: f32 = "))).unwrap_or_else(|| panic!("{name} is in world.wgsl"));
             line.rsplit("= ").next().unwrap().trim_end_matches(';').parse().unwrap()
         };
-        let bark = looks::trees::BARK;
-        assert_eq!([constant("BARK_RIDGES"), constant("BARK_PLATES"), constant("BARK_NEAR"), constant("BARK_FAR")], [bark.ridges, bark.plates, bark.near, bark.far]);
+        // A vector's numbers, as `const NAME: vec3<f32> = vec3(a, b, c);`.
+        let vector = |name: &str| -> Vec<f32> {
+            let line = shader.lines().find(|line| line.starts_with(&format!("const {name}: vec"))).unwrap_or_else(|| panic!("{name} is in world.wgsl"));
+            let inside = line.split_once("(").unwrap().1.trim_end_matches(");");
+            inside.split(", ").map(|n| n.parse().unwrap()).collect()
+        };
+        let pine = looks::trees::PINE_BARK;
+        assert_eq!(vector("PINE_OUTER"), pine.outer);
+        assert_eq!(vector("PINE_INNER"), pine.inner);
+        assert_eq!(vector("PINE_FURROW"), pine.furrow);
+        assert_eq!(vector("PINE_LOOK"), [pine.width, pine.stretch, pine.furrows, pine.flaking]);
+        assert_eq!(constant("PINE_CURL"), pine.curl);
+        assert_eq!(constant("PINE_REPEAT"), pine.repeat);
+        assert_eq!(vector("PINE_FADE"), pine.fade);
+        let birch = looks::trees::BIRCH_BARK;
+        assert_eq!(vector("BIRCH_UNDER"), birch.under);
+        assert_eq!(vector("BIRCH_DARK"), birch.dark);
+        assert_eq!(vector("BIRCH_LOOK"), [birch.lenticels, birch.peeling, birch.scars]);
+        assert_eq!(vector("BIRCH_FOOT"), birch.foot);
+        assert_eq!(constant("BIRCH_REPEAT"), birch.repeat);
+        assert_eq!(vector("BIRCH_FADE"), birch.fade);
     }
 
     #[test]

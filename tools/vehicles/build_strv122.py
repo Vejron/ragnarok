@@ -24,7 +24,7 @@ Conventions (as build_tank.py)
     seven road wheels a side (the sprocket at the back where the engine is, the idler at the front, both
     high), thick add-on armour on the skirts' front two thirds; and a turret low over the gun, its front a
     wedge of add-on armour split by the barrel's slot, a bustle with two stowage blocks behind, a smoke
-    discharger box on each flank, the commander's hatch and sight on the right and the loader's hatch with
+    discharger box on each flank, the commander's hatch on the right and the loader's hatch with
     the machine gun on the left.
   * Nodes the game looks up by name:
       `hull`            everything fixed to the hull
@@ -228,18 +228,12 @@ for s in (-1, 1):
     for y in (-1.12, -0.88):
         for z in (0.93, 1.11):
             turret.cylinder(T(s * 1.9, y, z), 0.065, 0.06, DARK, axis="X", segments=8)
-# The commander's hatch on the right, with his sight's drum behind it and its head on top; the loader's
-# on the left, its ring carrying the machine gun at its outer edge.
+# The commander's hatch on the right and the loader's on the left, its ring carrying the machine gun at
+# its outer edge, shaded round.
 for x in (-0.6, 0.6):
-    turret.cylinder(T(x, -0.22, 1.53), 0.4, 0.14, PAINT, segments=12)
-    turret.cylinder(T(x, -0.22, 1.61), 0.32, 0.04, PAINT, segments=12)
-    turret.cylinder(T(x, -0.22, 1.635), 0.18, 0.01, METAL, segments=8)
-for k in range(5):
-    a = math.pi * (0.15 + 0.175 * k)
-    turret.box(T(0.6 + 0.37 * math.cos(a), -0.22 + 0.37 * math.sin(a), 1.62), (0.1, 0.1, 0.06), DARK)
-turret.cylinder(T(0.24, -0.66, 1.67), 0.18, 0.38, PAINT, segments=10)
-turret.box(T(0.24, -0.66, 1.9), (0.32, 0.3, 0.12), PAINT)
-turret.box(T(0.24, -0.5, 1.9), (0.24, 0.02, 0.07), DARK)
+    turret.cylinder(T(x, -0.22, 1.53), 0.4, 0.14, PAINT, segments=12, smooth=True)
+    turret.cylinder(T(x, -0.22, 1.61), 0.32, 0.04, PAINT, segments=12, smooth=True)
+    turret.cylinder(T(x, -0.22, 1.635), 0.18, 0.01, METAL, segments=8, smooth=True)
 turret.cylinder(T(MG_AT.x + TURRET_PIVOT.x, MG_AT.y + TURRET_PIVOT.y, 1.6), 0.12, 0.06, METAL, segments=8)
 # The gunner's sight in its box at the front right of the roof.
 turret.box(T(0.71, 1.4, 1.31), (0.46, 0.55, 0.24), PAINT)

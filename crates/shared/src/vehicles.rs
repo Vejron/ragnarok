@@ -581,7 +581,7 @@ mod tests {
     #[test]
     fn only_armed_kinds_have_a_gun_and_only_the_planes_and_the_hen_have_pilot_arms() {
         assert!(vehicle_def(KIND_PLANE).arms() && vehicle_def(KIND_SEAPLANE).arms() && vehicle_def(KIND_HEN).arms() && !vehicle_def(KIND_TANK).arms());
-        assert!(vehicle_def(KIND_TANK).gun() && vehicle_def(KIND_HELI).gun() && vehicle_def(KIND_PLANE).gun() && vehicle_def(KIND_SEAPLANE).gun() && vehicle_def(KIND_WALKER).gun() && vehicle_def(KIND_STRV).gun() && vehicle_def(KIND_STRV122).gun() && vehicle_def(KIND_STRF).gun() && vehicle_def(KIND_PBV).gun() && vehicle_def(KIND_AMV).gun() && vehicle_def(KIND_CB90).gun() && vehicle_def(KIND_POLICE_HELI).gun());
+        assert!(vehicle_def(KIND_TANK).gun() && vehicle_def(KIND_PLANE).gun() && vehicle_def(KIND_SEAPLANE).gun() && vehicle_def(KIND_WALKER).gun() && vehicle_def(KIND_STRV).gun() && vehicle_def(KIND_STRV122).gun() && vehicle_def(KIND_STRF).gun() && vehicle_def(KIND_PBV).gun() && vehicle_def(KIND_AMV).gun() && vehicle_def(KIND_CB90).gun() && vehicle_def(KIND_POLICE_HELI).gun());
         assert!(!vehicle_def(KIND_POLICE_HELI).arms());
         assert!(vehicle_def(KIND_ION).arms() && !vehicle_def(KIND_ION).gun());
         assert!(vehicle_def(KIND_ANVIL).arms() && vehicle_def(KIND_ANVIL).gun());
@@ -589,6 +589,8 @@ mod tests {
         assert!(vehicle_def(KIND_TUPP).gun() && !vehicle_def(KIND_TUPP).arms());
         assert!(vehicle_def(KIND_MORTAR).gun() && vehicle_def(KIND_PAK).gun());
         assert!(!vehicle_def(KIND_AIR_AMBULANCE).gun() && !vehicle_def(KIND_AIR_AMBULANCE).arms());
+        // The gunship's rockets are its pilot's alone, and show nothing of their own.
+        assert!(!vehicle_def(KIND_HELI).gun() && !vehicle_def(KIND_HELI).arms() && !vehicle_def(KIND_HELI).mounts.is_empty());
         assert!(vehicle_def(KIND_TECHNICAL).gun() && !vehicle_def(KIND_TECHNICAL).arms());
     }
 

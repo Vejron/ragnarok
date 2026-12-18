@@ -81,7 +81,8 @@ def render(slug, model, kind):
 
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
-    scene.display.shading.color_type = "MATERIAL"
+    # A model painted by a picture (the gunship's) is shown in it, as the clients draw it.
+    scene.display.shading.color_type = "TEXTURE" if any(image.size[0] > 0 for image in bpy.data.images) else "MATERIAL"
     scene.display.shading.show_cavity = True
     scene.display.shading.show_shadows = True
     scene.render.film_transparent = True

@@ -63,7 +63,12 @@ const FIGURE_VERTICES: usize = 1 << 17;
 const FIGURE_INDICES: usize = 1 << 19;
 /// The layers of the pictures the people are painted from (`models::Model::pictures`), each
 /// `models::PICTURE_SIDE` square: the clothes' atlas cut into three and six skins.
-pub const PICTURE_LAYERS: u32 = 9;
+pub const PEOPLE_PICTURES: u32 = 9;
+/// The layers after the people's for the vehicles painted by pictures: the gunship's airframe and its
+/// cabin's inside, and the technical's body and its smaller pictures shelved into one.
+pub const VEHICLE_PICTURES: u32 = 4;
+/// Every layer of pictures.
+pub const PICTURE_LAYERS: u32 = PEOPLE_PICTURES + VEHICLE_PICTURES;
 /// How much further than its shape as it was bound a figure's pose may reach, metres.
 const FIGURE_REACH: f32 = 1.0;
 /// The most trees the scene holds.
@@ -779,16 +784,18 @@ impl Looks {
             // The ruts make their own corners and lie on the ground, which hides them from below
             // and from behind, and hide nothing themselves.
             ruts: Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("rut_vs"), shader!("rut_fs")) }.make(d)?,
-            trees: lit(shader!("tree_vs"), shader!("tree_fs")).make(d)?,
+            // A trunk's vertex has its girth (`trees::bark_tube`).
+            trees: Pipeline { extra: true, ..lit(shader!("tree_vs"), shader!("tree_fs")) }.make(d)?,
             // A rock is placed as a tree is, and takes shadows as a building does.
-            rocks: lit(shader!("tree_vs"), shader!("building_fs")).make(d)?,
+            rocks: Pipeline { extra: true, ..lit(shader!("tree_vs"), shader!("building_fs")) }.make(d)?,
             // A tracer makes its own corners, faces the eye and adds its light.
             streaks: Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("streak_vs"), shader!("streak_fs")) }.make(d)?,
             // The particles make their own corners, face the eye whichever side that is, and hide nothing.
             particles: Pipeline { meshes: false, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Multiplied, ..lit(shader!("particle_vs"), shader!("particle_fs")) }.make(d)?,
-            bodies: lit(shader!("body_vs"), shader!("hull_fs")).make(d)?,
+            // A body's vertex may name the picture it is painted from (`models::PICTURED`).
+            bodies: Pipeline { extra: true, ..lit(shader!("body_vs"), shader!("hull_fs")) }.make(d)?,
             // Panes are seen from either side, through the vehicle, and hide nothing.
-            panes: Pipeline { cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("body_vs"), shader!("hull_fs")) }.make(d)?,
+            panes: Pipeline { extra: true, cull: vk::CullModeFlags::NONE, depth_write: false, blend: Blend::Over, ..lit(shader!("body_vs"), shader!("hull_fs")) }.make(d)?,
             figures: Pipeline { skinned: true, ..lit(shader!("figure_vs"), shader!("figure_fs")) }.make(d)?,
         })
     }
@@ -897,7 +904,7 @@ pub struct Engine {
     /// The HUD's atlas of letters and icons (`hud::atlas`), and the map's nine tiles round the player.
     atlas: Image,
     map_tiles: Image,
-    /// The pictures the people are painted from, `PICTURE_LAYERS` of them.
+    /// The pictures the people and the painted vehicles are painted from, `PICTURE_LAYERS` of them.
     pictures: Image,
     /// The far shadows (`horizon`), and where the one it holds lies: its middle in the world, metres
     /// x and z, and the height its red channel counts up from, metres; `None` until one is handed over.
@@ -1557,15 +1564,15 @@ impl Engine {
         Ok(())
     }
 
-    /// Fills the layers of the people's pictures with `layers` (`models::Model::pictures`), each
+    /// Fills the layers of pictures from `first` on with `layers` (`models::Model::pictures`), each
     /// `models::PICTURE_SIDE` square, RGBA in sRGB; their smaller levels are made from them.
     ///
     /// # Errors
     ///
-    /// Fails when there are more than `PICTURE_LAYERS`, or one is not a layer's size.
-    pub fn put_pictures(&mut self, layers: &[Vec<u8>]) -> Result<()> {
+    /// Fails when they run past `PICTURE_LAYERS`, or one is not a layer's size.
+    pub fn put_pictures(&mut self, first: u32, layers: &[Vec<u8>]) -> Result<()> {
         let side = models::PICTURE_SIDE;
-        ensure!(layers.len() <= PICTURE_LAYERS as usize, "{} layers of pictures, room for {PICTURE_LAYERS}", layers.len());
+        ensure!(first as usize + layers.len() <= PICTURE_LAYERS as usize, "{} layers of pictures from {first}, room for {PICTURE_LAYERS}", layers.len());
         for (layer, texels) in layers.iter().enumerate() {
             ensure!(texels.len() == (side * side * 4) as usize, "a layer of pictures is {side} texels square");
             let texels = crate::hud::levels(texels.clone(), side, side, mip_sizes(side).len() as u32);
@@ -1573,7 +1580,7 @@ impl Engine {
             unsafe {
                 let staging = self.gpu.buffer(texels.len() as u64, vk::BufferUsageFlags::TRANSFER_SRC)?;
                 std::ptr::copy_nonoverlapping(texels.as_ptr(), staging.mapped, texels.len());
-                self.uploads.push((Upload::Picture(layer as u32), staging));
+                self.uploads.push((Upload::Picture(first + layer as u32), staging));
             }
         }
         Ok(())

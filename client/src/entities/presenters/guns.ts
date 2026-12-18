@@ -1,8 +1,7 @@
 import { Vector3 } from '@ragnarok/engine'
-import { WEAPON_AUTOCANNON, WEAPON_BLASTER, KIND_AMV, KIND_CB90, KIND_HELI, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TITAN, KIND_WALKER } from '@/net/codec'
+import { WEAPON_AUTOCANNON, WEAPON_BLASTER, KIND_AMV, KIND_CB90, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TITAN, KIND_WALKER } from '@/net/codec'
 import { AmvModel } from '@/render/amv'
 import { Cb90Model } from '@/render/cb90'
-import { HeliModel } from '@/render/heli'
 import { AUTOCANNON, BLASTER, MACHINE_GUN, turretGunOf, type MuzzleProfile } from '@/render/gunfire'
 import { LaserEyes } from '@/render/lasereyes'
 import { MortarModel } from '@/render/mortar'
@@ -18,7 +17,7 @@ import { TechnicalModel } from '@/render/technical'
 import { TitanModel } from '@/render/titan'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
-import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, HELI_GUN_LENGTH, ION_GUN_RANGE, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
+import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, ION_GUN_RANGE, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
 import type { VehicleWorld, Vehicles } from './vehicles'
@@ -40,13 +39,11 @@ interface Cannon {
   range?: number
 }
 
-type CannonModel = AmvModel | TankModel | HeliModel | WalkerModel | MortarModel | PakModel | TitanModel
+type CannonModel = AmvModel | TankModel | WalkerModel | MortarModel | PakModel | TitanModel
 
 /** Who fires it: the driver of a walker, a Titan, a Strv S or a gun on a carriage, the gunner of the rest. */
 function cannonOf(model: unknown): Cannon | null {
   if (model instanceof TitanModel) return { length: TITAN_GUN_LENGTH, profile: turretGunOf(KIND_TITAN), gunner: 0, heavy: true }
-  // The Hind's nose gun fires the Pbv's 20 mm rounds.
-  if (model instanceof HeliModel) return { length: HELI_GUN_LENGTH, profile: turretGunOf(KIND_HELI), gunner: 1, heavy: false, range: PBV_CANNON_RANGE }
   if (model instanceof WalkerModel) return { length: WALKER_GUN_LENGTH, profile: turretGunOf(KIND_WALKER), gunner: 0, heavy: false }
   if (model instanceof StrvModel) return { length: STRV_BARREL_LENGTH, profile: turretGunOf(KIND_STRV), gunner: 0, heavy: true }
   if (model instanceof Strv122Model) return { length: STRV122_BARREL_LENGTH, profile: turretGunOf(KIND_STRV122), gunner: 1, heavy: true }

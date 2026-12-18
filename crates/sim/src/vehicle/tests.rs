@@ -178,8 +178,8 @@ fn ride_heights_differ_between_cars() {
     }
     // Ground clearance under the chassis: the jeep clears at least four times what the sports car does.
     assert!(heights[0] > 0.4 && heights[1] < 0.15 && heights[0] > 3.0 * heights[1], "{heights:?}");
-    // The technical clears more than the jeep, and the AMV nearly as much as the technical.
-    assert!(heights[3] > heights[0] + 0.1, "{heights:?}");
+    // The technical, a pickup on its own wheels, clears more than the jeep, and the AMV nearly as much.
+    assert!(heights[3] > heights[0] + 0.05, "{heights:?}");
     assert!(heights[6] > 0.4, "{heights:?}");
     // The Gullwing stands clear of the ground by more than the sports car does.
     assert!(heights[21] > heights[1] + 0.06, "{heights:?}");
@@ -898,10 +898,10 @@ fn scripted_flight(tick: u32) -> CarControls {
 
 /// `(tick, position)` of a helicopter started at `[0, 3, 0]` in the wind, mirrored in `vehicle.spec.ts`.
 const FLIGHT_CHECKPOINTS: [(u32, [f32; 3]); 4] = [
-    (90, [0.0373, 1.4999, 0.0019]),
-    (210, [0.8683, 3.7941, 0.0244]),
-    (330, [6.7326, 16.5446, -0.7398]),
-    (480, [18.5172, 25.6481, -9.5362]),
+    (90, [0.0472, 1.1999, 0.0017]),
+    (210, [0.8752, 3.3770, 0.0271]),
+    (330, [6.6837, 15.5198, -0.7322]),
+    (480, [18.4024, 24.3514, -9.4628]),
 ];
 
 #[test]

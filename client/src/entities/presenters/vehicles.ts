@@ -101,6 +101,17 @@ export interface Driven {
   lift: number
 }
 
+/** Hangs the panels printed on a cockpit's dials and a car's speedometer, for the frame about to be drawn. */
+export interface Instruments {
+  /**
+   * The dash of a `kind`'s cockpit, its hull at `at` turned by `turn`, going at `speed`, m/s, rising at
+   * `climb`, m/s, `height` metres over what is under it, the lever it flies with at `power` (0..1).
+   */
+  dash(kind: number, at: readonly [number, number, number], turn: readonly [number, number, number, number], speed: number, climb: number, height: number, power: number): void
+  /** A car's speedometer, its needle turning at `pivot` in the car's frame, the car at `at` turned by `turn` and going at `speed`, m/s. */
+  speedo(pivot: readonly [number, number, number], at: readonly [number, number, number], turn: readonly [number, number, number, number], speed: number): void
+}
+
 /** What vehicles are drawn into, and the local player's part in them. */
 export interface VehicleWorld {
   root: Node
@@ -125,6 +136,8 @@ export interface VehicleWorld {
   seated: () => number | null
   /** The vehicle whose pilot's seat the local player looks out of in first person, if any: its cockpit is drawn. */
   piloting?: () => number | null
+  /** Hangs the instruments' panels (`client_core::instruments`) for this frame: without it, none are drawn. */
+  instruments?: Instruments
   /** Puts the ears where the camera is, before the engines are heard. */
   listen: () => void
   /** The local player's gun went off. */
@@ -303,8 +316,11 @@ export class Vehicles implements Presenter<Frame> {
     // A car's wheels spin where it stands, or stop dead under the brake, as its tyres slip.
     if (model instanceof CarModel) {
       model.setSlip(entity.steer?.slip ?? 0, throttle, frame.dt)
-      // Its speedometer reads what the car is drawn going, which its riders see in first person.
-      model.setSpeed(this.motion.get(id)?.velocity.length() ?? 0)
+      // Its speedometer reads what the car is drawn going, which its riders see in first person, with
+      // its face and the speed in figures printed on its panel.
+      const speed = this.motion.get(id)?.velocity.length() ?? 0
+      model.setSpeed(speed)
+      if (model.speedoPivot && this.world.seated() === id) this.world.instruments?.speedo(model.speedoPivot, drawnAt, drawnTurn, speed)
       // Its wheels ride their springs on the ground under the pose it is drawn at, near enough to see.
       if (model.hubPoints.length > 0) model.setHeights(this.heights(kind, model.hubPoints, drawnAt, drawnTurn), frame.dt)
     }
@@ -322,7 +338,11 @@ export class Vehicles implements Presenter<Frame> {
       const lever = kind === KIND_PLANE || kind === KIND_SEAPLANE ? ((mine?.lift ?? 0) + 1) / 2 : (entity.steer?.throttle ?? 0)
       // The lift lever: a helicopter's collective where its pilot left it, the Ion's held up to climb or down to sink.
       const lift = helicopter ? (mine?.lift ?? 0) : ((mine?.lift ?? 0) + 1) / 2
-      model.showCockpit(pilot ? this.cockpitView(id, kind, drawnAt, lever, lift) : null)
+      const view = pilot ? this.cockpitView(id, kind, drawnAt, lever, lift) : null
+      model.showCockpit(view)
+      // The dash's panel: its dials' printed faces and figures, and the screen between them. The lever
+      // it shows is the one the kind flies with: a helicopter's collective, else the throttle.
+      if (view) this.world.instruments?.dash(kind, drawnAt, drawnTurn, view.speed, this.motion.get(id)?.velocity.y ?? 0, view.height, helicopter ? lift : lever)
     }
     if (model instanceof SubmarineModel) {
       model.setSub(entity.sub ?? null, frame.dt, this.subView())

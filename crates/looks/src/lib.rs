@@ -17,6 +17,7 @@ pub mod hull;
 pub mod kinds;
 pub mod muzzles;
 pub mod paint;
+pub mod panel;
 pub mod prizes;
 pub mod ragdolls;
 pub mod sights;

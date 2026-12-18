@@ -20,7 +20,7 @@
 //!
 //! Positions here are in the hull's frame, metres (+x right, +y up, -z ahead).
 
-use shared::cockpit::{Cockpit, DIALS_FROM_EYE, GRAB_REACH, HEIGHT_DIAL_TOP, LIFT_LENGTH, LIFT_SWEEP, SPEED_DIAL_TOP, STICK_TILT, STICK_TRAVEL, THROTTLE_LENGTH, THROTTLE_SWEEP, needle, throttle_lean};
+use shared::cockpit::{Cockpit, GRAB_REACH, HEIGHT_DIAL_TOP, LIFT_LENGTH, LIFT_SWEEP, SPEED_DIAL_TOP, STICK_TILT, STICK_TRAVEL, THROTTLE_LENGTH, THROTTLE_SWEEP, needle, throttle_lean};
 use shared::consts::{BUTTON_JUMP, BUTTON_RUN, TICK_DT};
 use shared::quat::{rotate, times};
 
@@ -218,25 +218,7 @@ pub fn forward(lever: f32, throttle: f32, rate: f32) -> f32 {
     ((lever - throttle) / (rate * TICK_DT).max(1e-6)).clamp(-1.0, 1.0)
 }
 
-/// What the dials read: the craft's speed, m/s, and its height over the ground or the water, metres.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Readings {
-    pub speed: f32,
-    pub height: f32,
-}
-
-/// The way out of the dash's face, towards the pilot's eye.
-pub fn dash_normal() -> [f32; 3] {
-    let [_, down, ahead] = DIALS_FROM_EYE[0];
-    let length = down.hypot(ahead);
-    [0.0, -down / length, -ahead / length]
-}
-
-/// The way up the dash's face.
-pub fn dash_up() -> [f32; 3] {
-    let [_, y, z] = dash_normal();
-    [0.0, z, -y]
-}
+pub use client_core::instruments::{Readings, dash_normal, dash_up};
 
 /// A turn of `angle` radians about the unit `axis`.
 fn about(axis: [f32; 3], angle: f32) -> [f32; 4] {
@@ -278,11 +260,6 @@ pub fn needle_turns(readings: Readings) -> [[f32; 4]; 2] {
 /// driver, back along the car (+z), and the needle turns clockwise as they look at it.
 pub fn speedo_turn(speed: f32) -> [f32; 4] {
     about([0.0, 0.0, 1.0], -needle(speed / shared::cockpit::CAR_DIAL_TOP))
-}
-
-/// What the dials say in figures, under each needle: "212 km/h" and "84 m".
-pub fn figures(readings: Readings) -> [String; 2] {
-    [format!("{:.0} km/h", readings.speed * 3.6), format!("{:.0} m", readings.height.max(0.0))]
 }
 
 #[cfg(test)]
@@ -409,11 +386,11 @@ mod tests {
 
     #[test]
     fn a_needle_at_the_middle_of_its_scale_points_straight_up_the_dash() {
-        let [speed, height] = needle_turns(Readings { speed: SPEED_DIAL_TOP / 2.0, height: 0.0 });
+        let [speed, height] = needle_turns(Readings { speed: SPEED_DIAL_TOP / 2.0, ..Readings::default() });
         let up = rotate(speed, dash_up());
         assert!((0..3).all(|k| (up[k] - dash_up()[k]).abs() < 1e-5), "{up:?}");
         // Faster, or higher, it turns clockwise as the pilot sees it: towards the right.
-        assert!(rotate(needle_turns(Readings { speed: SPEED_DIAL_TOP, height: 0.0 })[0], dash_up())[0] > 0.5);
+        assert!(rotate(needle_turns(Readings { speed: SPEED_DIAL_TOP, ..Readings::default() })[0], dash_up())[0] > 0.5);
         assert!(rotate(height, dash_up())[0] < -0.5, "on the ground the height needle is at the bottom left");
     }
 

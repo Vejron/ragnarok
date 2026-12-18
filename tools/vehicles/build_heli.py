@@ -1,28 +1,37 @@
 """
-Builds the helicopter (a Mil Mi-24 "Hind" in silhouette) and exports it to client/public/models/heli.glb.
+Builds the helicopter (an MD 500 Defender) from a ready-made low-poly model and exports it to
+client/public/models/heli.glb.
 
     /Applications/Blender.app/Contents/MacOS/Blender -b -P tools/vehicles/build_heli.py -- \
         [--out client/public/models/heli.glb] [--preview DIR]
 
-Everything is procedural and flat-shaded, a few thousand triangles in all, like the tank.
+The source, in tools/vehicles/md500/, is "MD-500 Defender Helicopter"
+(https://sketchfab.com/3d-models/md-500-defender-helicopter-da5daae0fe354269895b58c2ed72e2b8) by Duane's Mind
+(https://sketchfab.com/duanesmind), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/): about
+1,900 triangles in five meshes (the airframe with its skids and rocket pods, the main rotor, the tail rotor, the
+cabin's inside and the glass), painted by two pictures. Its meshes, their own normals and its pictures are used as
+they are; what this script changes is:
+  * Frame: ours = (-x, -y, z) + OFFSET, from the source as Blender imports it (nose along -y, skids on z = 0), at
+    its own size, which is the real one's. OFFSET puts the middle of the hull's box at the origin.
+  * Colours: the airframe and the rotors are `camo` and the cabin's inside `cabin`, each painted by its picture
+    (exported as WebP); both clients draw them as they are, with no coat of the game's own and no weathering. The
+    source's glass is ours, drawn translucent; the picture of its lit instruments is left out.
+  * The main rotor's blades are stretched to ROTOR_RADIUS, the real one's.
+  * The pilot's stick in the source is taken out: the game's own (`common.cockpit`) stands in its place and moves.
 
 Conventions
   * Blender: Z up, the nose points along +Y, the helicopter's right hand side is +X. The glTF exporter turns
     that into Y up, nose along -Z, which is the game's vehicle frame (body axes +X right, +Y up, -Z forward).
-  * Origin is the centre of the hull collider (a 2.2 x 3.0 x 11.2 m box). The wheels touch the ground 1.5 m
-    below it. The tail boom, the wings and the rotor stick out of that box. Its size is the real one's: a
-    17.5 m fuselage, a 17.2 m rotor and 6.66 m across the stub wings.
+  * Origin is the centre of the hull collider (a 1.9 x 2.4 x 3.7 m box round the cabin), close under the rotor's
+    mast. The skids stand on the ground 1.2 m below it. The tail boom, the pods and the rotor stick out of that box.
   * Nodes the game looks up by name:
-      `hull`        everything fixed to the airframe, wings, pods and landing gear included, the `canopy` (the cockpits' glass) and
-                    its `frames` are its children
+      `hull`        everything fixed to the airframe, pods and skids included; the `canopy` (the glass) is its child
       `cockpit`     the pilot's stick, collective (`lift_lever`) and dials (`common.cockpit`), drawn only from the
                     pilot's seat in first person
       `rotor`       origin on the rotor head: the game spins it about Y
       `tail_rotor`  origin on the tail rotor's hub: the game spins it about X
-      `turret`      the chin gun's mount, origin on its pivot (HELI_GUN_PIVOT): the game yaws it
-      `gun`         child of `turret`, origin on the pivot too; the game pitches it and slides it back in recoil
-  * Materials: `paint` is tinted per helicopter at runtime; `glass` is drawn translucent; `dark` (blades,
-    tyres, intakes), `metal` (pods, barrels, fittings) and `steel` (hubs, rims) keep their colours.
+  * Materials: `camo` and `cabin` are the source's pictures; `glass` is drawn translucent; `dark`, `metal`, `dial`
+    and `needle` (the pilot's controls) keep their colours.
 """
 
 import math
@@ -37,31 +46,27 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import common
-from common import MATERIALS, about_x, about_y, about_z, arg, export
+from common import MATERIALS, arg, export, islands, keep_normals, rebase, restore_normals
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/heli.glb")))
 PREVIEW = arg("--preview")
+SOURCE = os.path.join(HERE, "md500", "scene.gltf")
 
 # --------------------------------------------------------------------------------------------------
-# Dimensions (metres). Keep in step with HELI_* in crates/shared/src/vehicles/.
+# Dimensions (metres). Keep in step with HELI_* in crates/shared/src/vehicles/heli.rs.
 # --------------------------------------------------------------------------------------------------
-GUN_PIVOT = Vector((0.0, 5.3, -0.75))  # game [0, -0.75, -5.3]: +Z in the game is backwards
-GUN_LENGTH = 1.3  # pivot to muzzle
-ROTOR_HEAD = Vector((0.0, 0.0, 2.6))
-ROTOR_RADIUS = 8.6
-ROTOR_BLADES = 5
-TAIL_ROTOR_HUB = Vector((-0.4, -10.2, 2.2))
-TAIL_ROTOR_RADIUS = 1.95
-GROUND = -1.5
-# The side view of the three-view drawing the shape is read from: pixels per metre, the pixel column of
-# the rotor's mast and the pixel row of the ground.
-SCALE, MAST, FLOOR = 41.8, 323.0, 247.0
-
-
-def side(px, py):
-    """A point (y, z) read off the drawing's side view, whose nose points left."""
-    return ((MAST - px) / SCALE, (FLOOR - py) / SCALE + GROUND)
+OFFSET = Vector((0.0, 0.05, -1.2))
+GROUND = -1.2
+ROTOR_RADIUS = 4.0
+# The rotor head (HELI_ROTOR_HUB over the origin) and the tail rotor's hub, game (x, y, z), as measured off the
+# source's own nodes.
+ROTOR_HEAD = (0.0, 1.61, 0.02)
+TAIL_ROTOR_HUB = (-0.31, 0.59, 4.45)
+# The pilot's eye (HELI_SEAT_HEADS[0]), front right, game (x, y, z).
+EYE = (0.31, 0.75, -0.7)
+# The rocket pods' mouths (HELI_POD_PIVOTS), game (x, y, z).
+PODS = [(-1.4, -0.55, 0.09), (1.4, -0.55, 0.09)]
 
 # --------------------------------------------------------------------------------------------------
 # Scene and materials
@@ -82,239 +87,140 @@ def material(name, rgb, alpha=1.0):
 
 
 MATERIALS[:] = [
-    material("paint", (0.42, 0.48, 0.34)),
+    material("camo", (1.0, 1.0, 1.0)),
+    material("cabin", (1.0, 1.0, 1.0)),
     material("dark", (0.1, 0.1, 0.1)),
     material("metal", (0.24, 0.26, 0.23)),
-    material("steel", (0.55, 0.56, 0.55)),
     material("glass", (0.62, 0.84, 0.92), 0.5),
     material("dial", (0.86, 0.85, 0.8)),
     material("needle", (0.95, 0.42, 0.08)),
 ]
-PAINT, DARK, METAL, STEEL, GLASS, DIAL, NEEDLE = range(7)
+CAMO, CABIN, DARK, METAL, GLASS, DIAL, NEEDLE = range(7)
 
 
-class Part(common.Part):
+def game_to_blender(p):
+    return Vector((p[0], -p[2], p[1]))
 
-    def box(self, centre, size, mat, rx=0.0, rot=None):
-        """A box. `rot` is a 4x4 rotation about its own centre; `rx` is the shorthand for one about X."""
-        turn = rot if rot is not None else Matrix.Rotation(rx, 4, "X")
-        m = Matrix.Translation(centre) @ turn @ Matrix.Diagonal((*size, 1.0))
-        self._tag(bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)["verts"], mat)
 
-    def dome(self, centre, scale, mat, floor=0.0, u=12, v=7):
-        """The part of an ellipsoid above the horizontal plane `floor` (relative to its centre)."""
-        m = Matrix.Translation(centre) @ Matrix.Diagonal((*scale, 1.0))
-        verts = bmesh.ops.create_uvsphere(self.bm, u_segments=u, v_segments=v, radius=1.0, matrix=m)["verts"]
-        below = [vert for vert in verts if vert.co.z < centre[2] + floor * scale[2] - 1e-4]
-        bmesh.ops.delete(self.bm, geom=below, context="VERTS")
-        self._tag([vert for vert in verts if vert.is_valid], mat)
+def blender_to_game(p):
+    return Vector((p.x, p.z, -p.y))
 
 
 # --------------------------------------------------------------------------------------------------
-# Hull: the airframe. A slim fuselage lofted from the nose to the tail
-# boom, the two stepped cockpits, the engines side by side on its back, the stub wings with their pods,
-# the swept fin and the landing gear.
+# The source, in our frame
 # --------------------------------------------------------------------------------------------------
-def body(part, stations, mat, segments=14, power=2.4, x=0.0, smooth=True):
-    """A loft through `(px, top py, bottom py, half width)` stations of the side view."""
-    rings = []
-    for px, top, bottom, half in stations:
-        y, high = side(px, top)
-        _, low = side(px, bottom)
-        rings.append((y, x, (high + low) / 2, half, (high - low) / 2))
-    part.loft(rings, mat, segments=segments, power=power, smooth=smooth)
+bpy.ops.import_scene.gltf(filepath=SOURCE)
+source = {o.name.split("_")[0]: o for o in scene.objects if o.type == "MESH"}
+assert set(source) == {"Helicopter", "Top", "Tail", "Cockpit", "Glass"}, f"the source's meshes: {sorted(source)}"
 
 
-hull = Part("hull")
-# The fuselage is a solid of its own until the pilot's well is cut into it: a cut goes wrong through
-# solids run into each other.
-fuselage = Part("fuselage")
-body(fuselage, [
-    (92, 193, 212, 0.14),
-    (108, 188, 218, 0.45),
-    (135, 183, 221, 0.62),
-    (150, 178, 222, 0.68),
-    (195, 167, 222, 0.8),
-    (215, 134, 222, 0.88),
-    (300, 130, 222, 0.88),
-    (390, 131, 215, 0.82),
-    (450, 133, 196, 0.55),
-    (560, 139, 180, 0.34),
-    (690, 142, 167, 0.2),
-    (738, 143, 158, 0.1),
-], PAINT, segments=16)
-
-# Engines side by side over the cabin, their intakes behind domed dust filters, the exhausts turned out,
-# and the gearbox fairing between them running back into the boom.
-for flank in (-1, 1):
-    x = flank * 0.6
-    body(hull, [(212, 108, 134, 0.3), (225, 100, 138, 0.42), (305, 100, 138, 0.42), (330, 108, 138, 0.3)], PAINT, segments=10, x=x)
-    body(hull, [(196, 113, 129, 0.12), (204, 107, 135, 0.28), (213, 107, 135, 0.28)], METAL, segments=10, x=x)
-    y, z = side(300, 120)
-    hull.cylinder((flank * 1.05, y, z), 0.24, 0.4, DARK, axis="X", segments=8)
-body(hull, [(240, 96, 130, 0.35), (290, 90, 132, 0.55), (370, 104, 134, 0.45), (450, 128, 142, 0.2)], PAINT, segments=10)
-mast_y, mast_z = side(323, 85)
-hull.cylinder((0.0, mast_y, mast_z), 0.18, 0.6, METAL, segments=8)
-
-# Stub wings with anhedral, 6.66 m across: two stores' pylons under each and a missile pod on the tip.
-WING_ROOT = side(360, 168)[1]
-WING_DROOP = 0.2  # how much lower the wing is, per metre out from the root
-WING_Y = side(358, 180)[0]
+def paint_with(index, stem):
+    """Paints our material `index` with the source's picture whose file's name starts with `stem`."""
+    picture = next(image for image in bpy.data.images if os.path.basename(image.filepath).startswith(stem) or image.name.startswith(stem))
+    tree = MATERIALS[index].node_tree
+    texture = tree.nodes.new("ShaderNodeTexImage")
+    texture.image = picture
+    tree.links.new(texture.outputs["Color"], tree.nodes["Principled BSDF"].inputs["Base Color"])
 
 
-def wing_z(x):
-    return WING_ROOT - (abs(x) - 0.8) * WING_DROOP
+paint_with(CAMO, "Helicopter_Material_baseColor")
+paint_with(CABIN, "Cockpit_Material_baseColor")
 
-
-for flank in (-1, 1):
-    hull.box((flank * 2.05, WING_Y, wing_z(2.05)), (2.55, 1.05, 0.14), PAINT, rot=about_y(flank * WING_DROOP))
-    for x in (flank * 1.8, flank * 2.5):
-        z = wing_z(x) - 0.4  # the pod's axis
-        hull.box((x, WING_Y, z + 0.24), (0.1, 0.7, 0.3), METAL)  # pylon
-        hull.cylinder((x, WING_Y, z), 0.23, 1.7, METAL, axis="Y", segments=8, smooth=True)  # rocket pod
-        hull.cylinder((x, WING_Y + 0.87, z), 0.23, 0.05, DARK, axis="Y", segments=8)  # the tubes' mouths
-        hull.cylinder((x, WING_Y - 0.95, z), 0.23, 0.2, STEEL, axis="Y", segments=8, radius2=0.12)
-    mx, mz = flank * 3.18, wing_z(3.18) - 0.15
-    hull.box((flank * 3.3, WING_Y, wing_z(3.3)), (0.07, 0.9, 0.2), PAINT)  # wing-tip rail
-    hull.cylinder((mx, WING_Y, mz - 0.05), 0.12, 1.5, PAINT, axis="Y", segments=8, smooth=True)
-    hull.cylinder((mx, WING_Y + 0.8, mz - 0.05), 0.12, 0.12, DARK, axis="Y", segments=8, radius2=0.04)
-
-# Tail: the swept fin with the tail rotor on its left, the tailplane across the boom and an infra-red
-# jammer on the boom's back.
-hull.prism([side(660, 150), side(742, 82), side(766, 82), side(738, 158)], -0.1, 0.1, PAINT)
-plane_y, plane_z = side(668, 158)
-hull.box((0.0, plane_y, plane_z), (2.9, 0.65, 0.08), PAINT)
-y, z = side(448, 128)
-hull.box((0.0, y, z), (0.3, 0.7, 0.22), METAL)
-
-# Cabin windows, small and square, and the door between them and the nose.
-for flank in (-1, 1):
-    for px in (262, 285, 308):
-        y, z = side(px, 171)
-        hull.box((flank * 0.875, y, z), (0.04, 0.3, 0.26), DARK)
-    y, z = side(237, 180)
-    hull.box((flank * 0.872, y, z), (0.03, 0.6, 1.1), METAL)
-
-# The sensor ball and the sight under the chin.
-y, z = side(124, 224)
-hull.dome((0.0, y, z), (0.22, 0.24, 0.24), METAL, floor=-1.0, u=8, v=6)
-hull.box((0.35, side(140, 220)[0], side(140, 220)[1]), (0.22, 0.35, 0.22), DARK)
-
-# Landing gear: twin nose wheels on one leg and a main wheel splayed out on each side of the cabin.
-nose_y = side(187, 236)[0]
-main_y = side(366, 232)[0]
-hull.box((0.0, nose_y, -1.0), (0.1, 0.14, 0.6), METAL)
-for flank in (-1, 1):
-    for start, end in (((flank * 0.7, main_y + 0.1, -0.35), (flank * 1.36, main_y, GROUND + 0.36)), ((flank * 0.6, main_y - 0.9, -0.5), (flank * 1.36, main_y, GROUND + 0.36))):
-        p, q = Vector(start), Vector(end)
-        hull.box((p + q) / 2, (0.11, (q - p).length, 0.11), METAL, rot=(q - p).to_track_quat("Y", "Z").to_matrix().to_4x4())
-hull_obj = hull.build()
-
-# The pilot's well: cut down into the deck under the pilot's glass, its walls and floor dark, so the stick and the
-# collective stand in it below the eye (HELI_SEAT_HEADS[0]).
-EYE = (0.0, 0.7, -3.5)
-WELL_BACK, WELL_FRONT, WELL_HALF = EYE[2] + 0.35, EYE[2] - 0.6, 0.55
-fuselage_obj = fuselage.build()
-common.cut_well(fuselage_obj, Part, (0.0, 0.3, (WELL_BACK + WELL_FRONT) / 2), (WELL_HALF * 2, 1.2, WELL_BACK - WELL_FRONT), DARK)
+FRAME = Matrix.Translation(OFFSET) @ Matrix.Diagonal((-1.0, -1.0, 1.0, 1.0))
+for name, wanted in (("Top", ROTOR_HEAD), ("Tail", TAIL_ROTOR_HUB)):
+    measured = blender_to_game(FRAME @ source[name].matrix_world.translation)
+    assert (measured - Vector(wanted)).length < 0.02, f"{name}'s hub is at {measured}, not {wanted}"
+for obj in source.values():
+    # The source's mast stands straight up, as the game spins the rotor about the hull's up.
+    assert (obj.matrix_world.to_3x3().normalized() @ Vector((0.0, 0.0, 1.0))).z > 0.9999, f"{obj.name} is tilted"
+    world = obj.matrix_world.copy()
+    obj.parent = None
+    obj.matrix_world = FRAME @ world
+for obj in [o for o in scene.objects if o.type != "MESH"]:
+    bpy.data.objects.remove(obj, do_unlink=True)
 bpy.ops.object.select_all(action="DESELECT")
-for obj in (fuselage_obj, hull_obj):
+for obj in source.values():
     obj.select_set(True)
+bpy.context.view_layer.objects.active = source["Helicopter"]
+bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+
+for part in source.values():
+    keep_normals(part)
+    # Ours in place of the source's materials: clearing them gives every face the first, `camo`.
+    part.data.materials.clear()
+    for m in MATERIALS:
+        part.data.materials.append(m)
+for name, index in (("Cockpit", CABIN), ("Glass", GLASS)):
+    for face in source[name].data.polygons:
+        face.material_index = index
+
+
+# The pilot's stick in the source, its column and its grip, before the right hand seat (Blender's frame).
+STICK = (Vector((0.25, 0.85, -0.42)), Vector((0.4, 1.2, 0.3)))
+cabin = source["Cockpit"].data
+stick = [f for faces, low, high in islands(cabin) if all(STICK[0][i] <= low[i] and high[i] <= STICK[1][i] for i in range(3)) for f in faces]
+assert len(stick) == 68, f"the pilot's stick is {len(stick)} faces, not its column's 40 and its grip's 28"
+bm = bmesh.new()
+bm.from_mesh(cabin)
+bm.faces.ensure_lookup_table()
+bmesh.ops.delete(bm, geom=[bm.faces[f] for f in stick], context="FACES")
+bm.to_mesh(cabin)
+bm.free()
+
+rotor = source["Top"]
+tail = source["Tail"]
+
+
+def stretch(obj, centre, axes, reach, root):
+    """Moves the blades' points of `obj` outwards from `centre` in the plane of `axes`, so that what is past
+    `root` reaches `reach` at its farthest."""
+    far = max(math.hypot(*((v.co - centre)[a] for a in axes)) for v in obj.data.vertices)
+    k = (reach - root) / (far - root)
+    for v in obj.data.vertices:
+        d = v.co - centre
+        r = math.hypot(*(d[a] for a in axes))
+        if r > root:
+            for a in axes:
+                v.co[a] = centre[a] + d[a] * (root + (r - root) * k) / r
+
+
+stretch(rotor, game_to_blender(ROTOR_HEAD), (0, 1), ROTOR_RADIUS, 0.5)
+
+# --------------------------------------------------------------------------------------------------
+# The parts the game names
+# --------------------------------------------------------------------------------------------------
+rotor.name = rotor.data.name = "rotor"
+rebase(rotor, game_to_blender(ROTOR_HEAD))
+tail.name = tail.data.name = "tail_rotor"
+rebase(tail, game_to_blender(TAIL_ROTOR_HUB))
+for part in source.values():
+    restore_normals(part)
+
+hull_obj = source["Helicopter"]
+bpy.ops.object.select_all(action="DESELECT")
+for part in (hull_obj, source["Cockpit"]):
+    part.select_set(True)
 bpy.context.view_layer.objects.active = hull_obj
 bpy.ops.object.join()
-common.bury_object(hull_obj)
+hull_obj.name = hull_obj.data.name = "hull"
+canopy_obj = source["Glass"]
+canopy_obj.name = canopy_obj.data.name = "canopy"
+canopy_obj.parent = hull_obj
 
+# The game launches its rockets from the pods' mouths and stands the skids on the ground.
+for pod in PODS:
+    mouth = game_to_blender(pod)
+    assert any((v.co.xz - mouth.xz).length < 0.3 and abs(v.co.y - mouth.y) < 0.02 for v in hull_obj.data.vertices), f"no pod's mouth at {pod}"
+assert abs(min(v.co.z for v in hull_obj.data.vertices) - GROUND) < 0.01, "the skids stand on GROUND"
 
-# The two stepped cockpits: the gunner's in the nose, the pilot's raised behind. Their glass stands on the
-# deck, with frames along it; the gunner's eye is at game [0, 0.3, -4.65] (HELI_GUNNER_EYE), and only the
-# frames show from inside, since glass faces out.
-GUNNER_GLASS = [(100, 187, 196, 0.2), (116, 165, 196, 0.42), (135, 159, 196, 0.5), (150, 166, 196, 0.48)]
-PILOT_GLASS = [(150, 166, 190, 0.45), (168, 146, 190, 0.52), (192, 137, 190, 0.55), (215, 134, 190, 0.55)]
-canopy = Part("canopy", parent=hull_obj)
-for glass in (GUNNER_GLASS, PILOT_GLASS):
-    body(canopy, glass, GLASS, segments=10)
-canopy_obj = canopy.build()
-
-frames = Part("frames", parent=hull_obj)
-for glass in (GUNNER_GLASS, PILOT_GLASS):
-    # Where a bar runs round each station: its crown and either shoulder.
-    lines = []
-    for px, top, bottom, half in glass:
-        y, high = side(px, top)
-        middle = (high + side(px, bottom)[1]) / 2
-        lines.append([Vector((-half, y, middle)), Vector((-half * 0.75, y, middle + (high - middle) * 0.84)), Vector((0.0, y, high)), Vector((half * 0.75, y, middle + (high - middle) * 0.84)), Vector((half, y, middle))])
-    bars = [(a[k], b[k]) for a, b in zip(lines, lines[1:]) for k in (1, 3)]
-    bars += [(ring[k], ring[k + 1]) for ring in (lines[1], lines[-1]) for k in range(4)]
-    for p, q in bars:
-        frames.box((p + q) / 2, (0.018, (q - p).length + 0.01, 0.018), METAL, rot=(q - p).to_track_quat("Y", "Z").to_matrix().to_4x4())
-frames_obj = frames.build()
-
-# The pilot's cockpit (`common.cockpit`), seen only from the seat: the pilot's eye is HELI_SEAT_HEADS[0]. A
-# helicopter has no throttle (its rotor is governed), and its lift lever is the collective.
-cockpit_objs = common.cockpit(Part, hull_obj, EYE, {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE}, throttle=False, lift=True)
-
-# --------------------------------------------------------------------------------------------------
-# Wheels (fixed, so part of the hull's own mesh would do, but a tyre and a rim make the gear read).
-# --------------------------------------------------------------------------------------------------
-gear = Part("gear")
-for x, y, radius, width in ((-0.16, nose_y, 0.26, 0.14), (0.16, nose_y, 0.26, 0.14), (-1.5, main_y, 0.36, 0.26), (1.5, main_y, 0.36, 0.26)):
-    z = GROUND + radius
-    gear.cylinder((x, y, z), radius, width, DARK, axis="X", segments=16, smooth=True)
-    gear.cylinder((x, y, z), radius * 0.55, width + 0.04, STEEL, axis="X", segments=8)
-gear_obj = gear.build()
-gear_obj.parent = hull_obj
-
-# --------------------------------------------------------------------------------------------------
-# Main rotor: a hub with a swashplate and five blades that cone a little.
-# --------------------------------------------------------------------------------------------------
-rotor = Part("rotor", location=ROTOR_HEAD)
-rotor.cylinder((0, 0, 0), 0.42, 0.4, METAL, segments=10)
-rotor.cylinder((0, 0, -0.28), 0.6, 0.1, STEEL, segments=10)
-for k in range(ROTOR_BLADES):
-    a = 2 * math.pi * k / ROTOR_BLADES
-    # Root sleeve, then the blade itself, raised a little at its tip.
-    reach = ROTOR_RADIUS
-    cone = about_y(-0.03)
-    turn = about_z(a)
-    for start, end, width, mat in ((0.3, 1.4, 0.3, METAL), (1.3, reach, 0.55, DARK)):
-        c = Vector(((start + end) / 2, 0, 0))
-        position = turn @ (cone @ c)
-        rotor.box(position, (end - start, width, 0.07), mat, rot=turn @ cone)
-    tip = turn @ (cone @ Vector((reach - 0.4, 0, 0)))
-    rotor.box(tip, (0.8, 0.56, 0.08), STEEL, rot=turn @ cone)
-rotor_obj = rotor.build()
-
-# Tail rotor on the fin's left side: three blades in the plane of the fin's side, turning about X.
-tail_rotor = Part("tail_rotor", location=TAIL_ROTOR_HUB)
-tail_rotor.cylinder((0, 0, 0), 0.2, 0.4, METAL, axis="X", segments=8)
-for k in range(3):
-    a = 2 * math.pi * k / 3
-    c = Vector((0.0, 0.0, (TAIL_ROTOR_RADIUS + 0.15) / 2))
-    tail_rotor.box(about_x(a) @ c, (0.05, 0.28, TAIL_ROTOR_RADIUS - 0.15), DARK, rot=about_x(a))
-tail_rotor_obj = tail_rotor.build()
-
-# --------------------------------------------------------------------------------------------------
-# Chin gun: a four-barrel machine gun on a ball mount under the nose. The mount (`turret`) yaws, the
-# barrels (`gun`) nod and recoil along their own axis.
-# --------------------------------------------------------------------------------------------------
-turret = Part("turret", location=GUN_PIVOT)
-turret.cylinder((0, 0, 0.14), 0.3, 0.2, METAL, segments=10)  # the ring under the belly
-turret.dome((0, 0, 0), (0.26, 0.3, 0.24), PAINT, floor=-1.0, u=10, v=6)  # ball housing
-turret.box((0.3, -0.08, 0.0), (0.22, 0.45, 0.24), PAINT)  # ammunition feed
-turret_obj = turret.build()
-
-gun = Part("gun", parent=turret_obj)
-gun.box((0.0, 0.25, 0.0), (0.34, 0.65, 0.3), METAL)  # breech and gearbox
-gun.cylinder((0.0, 0.8, 0.0), 0.14, 0.5, METAL, axis="Y", segments=8, smooth=True)  # barrel shroud
-for dx, dz in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
-    gun.cylinder((dx * 0.065, (1.0 + GUN_LENGTH) / 2, dz * 0.065), 0.034, GUN_LENGTH - 1.0, DARK, axis="Y", segments=6)
-gun.cylinder((0.0, GUN_LENGTH - 0.06, 0.0), 0.13, 0.08, METAL, axis="Y", segments=16, smooth=True)  # muzzle clamp
-gun_obj = gun.build()
+cockpit_objs = common.cockpit(common.Part, hull_obj, EYE, {"dark": DARK, "metal": METAL, "dial": DIAL, "needle": NEEDLE}, throttle=False, lift=True)
 
 # --------------------------------------------------------------------------------------------------
 # Export
 # --------------------------------------------------------------------------------------------------
+everything = [hull_obj, canopy_obj, rotor, tail, *cockpit_objs]
 export(OUT)
-everything = [hull_obj, canopy_obj, frames_obj, gear_obj, rotor_obj, tail_rotor_obj, turret_obj, gun_obj, *cockpit_objs]
 print("tris:", sum(len(p.vertices) - 2 for o in everything for p in o.data.polygons))
 print("wrote", OUT)
 
@@ -326,20 +232,21 @@ def preview(directory):
     os.makedirs(directory, exist_ok=True)
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
-    scene.display.shading.color_type = "MATERIAL"
+    scene.display.shading.color_type = "TEXTURE"
+    scene.display.shading.show_backface_culling = True
     scene.render.resolution_x, scene.render.resolution_y = 900, 520
     cam_data = bpy.data.cameras.new("cam")
     cam = bpy.data.objects.new("cam", cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
-    mid = Vector((0, -2.5, 0.8))
+    mid = Vector((0, -1.5, 0.3))
     views = {
-        "side": ("ORTHO", Vector((30, -2.5, 0.8)), mid, 23.0),
-        "top": ("ORTHO", Vector((0, -2.5, 30)), mid, 23.0),
-        "front": ("ORTHO", Vector((0, 30, 0.8)), mid, 19.0),
-        "three": ("PERSP", Vector((18, 18, 9)), mid, 0),
-        "rear": ("PERSP", Vector((-17, -24, 8)), mid, 0),
-        "nose": ("PERSP", Vector((6.0, 11.0, 1.0)), Vector((0, 4.0, -0.2)), 0),
+        "side": ("ORTHO", Vector((30, -1.5, 0.3)), mid, 11.0),
+        "top": ("ORTHO", Vector((0, -1.5, 30)), mid, 11.0),
+        "front": ("ORTHO", Vector((0, 30, 0.3)), mid, 9.0),
+        "three": ("PERSP", Vector((9, 9, 4.5)), mid, 0),
+        "rear": ("PERSP", Vector((-8, -11, 4)), mid, 0),
+        "nose": ("PERSP", Vector((3.0, 5.5, 0.5)), Vector((0, 1.0, 0.0)), 0),
     }
     for name, (kind, pos, target, scale) in views.items():
         cam_data.type = kind

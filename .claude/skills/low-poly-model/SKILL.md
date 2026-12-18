@@ -9,6 +9,8 @@ The game's models are procedural Blender scripts (`tools/vehicles/build_<kind>.p
 
 **Never import, decimate or retopologise the detailed model.** That was tried for the Strv 122 and thrown away: the result is lumpy, keeps the source's mistakes and textures, and can't be adjusted. Measure it and build simple solids to its numbers.
 
+The exception is a source that is already at game size, a few thousand triangles. Its meshes can be imported as they are, with their texture: `tools/vehicles/build_heli.py` does this with a 1,900-triangle MD 500 (its source committed in `tools/vehicles/md500/`, its two 1024 px pictures each one layer of the Quest's pictures). Baking such a texture into our flat named materials was tried first and looked worse: its painted panels and grime came out as stray patches of colour.
+
 The steps:
 1. Take the source in.
 2. Put it in our frame.

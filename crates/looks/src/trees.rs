@@ -12,7 +12,7 @@ use shared::world::{TREE_BIRCH, TREE_BROADLEAF, TREE_BUSH, TREE_COLUMNAR, TREE_F
 
 /// The trunks that wear bark, sRGB: a trunk is told to have it by its colour, so no other part may
 /// take these.
-pub const TRUNK_BARK: u32 = 0x8a5a3c;
+pub const TRUNK_BARK: u32 = 0x6e5745;
 pub const TRUNK_BIRCH: u32 = 0xe9e5d9;
 
 /// One piece of a tree, in its unit space (its foot at the origin, `y` 0 to 1 over its height, its
@@ -176,17 +176,76 @@ pub const SPRUCE: Spruce = Spruce { aspect: 6.4, tiers: 6, tips: 14, tier: [0.78
 pub const BIRCH_BOW: f32 = 0.12;
 pub const BIRCH_LEADER: f32 = 0.9;
 
-/// The pattern the shader draws on bark: ridges round a trunk of furrowed bark and the plates they break
-/// into a metre up it, and the metres from the eye over which it fades out before it is too fine to draw.
+/// Pine bark, on every trunk but a birch's, worked out in every pixel after Acurati's Procedural Materials
+/// (MIT), simplified: plates parted by furrows, flaked off in thin layers to the redder bark under them, its
+/// relief bending the light.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Bark {
-    pub ridges: f32,
-    pub plates: f32,
-    pub near: f32,
-    pub far: f32,
+pub struct PineBark {
+    /// The plates' outer bark, the bark under a flake and the furrows, each a multiplier on the trunk's own
+    /// linear colour, which is the bark's mean: `TRUNK_BARK` is the original's, so these are its colours.
+    pub outer: [f32; 3],
+    pub inner: [f32; 3],
+    pub furrow: [f32; 3],
+    /// How wide a plate is round the trunk, metres, and how many times that it is long up it.
+    pub width: f32,
+    pub stretch: f32,
+    /// How deep the furrows are, how much has flaked and how far a plate's lower edge lifts off the trunk,
+    /// each 0 to 1.
+    pub furrows: f32,
+    pub flaking: f32,
+    pub curl: f32,
+    /// Metres up the trunk over which the pattern repeats; round it, it repeats once a trunk's girth.
+    pub repeat: f32,
+    /// Metres across a pixel over which the pattern fades to the trunk's own colour, too fine to draw past that.
+    pub fade: [f32; 2],
 }
 
-pub const BARK: Bark = Bark { ridges: 9.0, plates: 1.6, near: 18.0, far: 40.0 };
+pub const PINE_BARK: PineBark = PineBark {
+    outer: [0.858, 0.94, 1.075],
+    inner: [1.7, 1.126, 0.67],
+    furrow: [0.158, 0.142, 0.144],
+    width: 0.06,
+    stretch: 2.6,
+    furrows: 0.8,
+    flaking: 0.7,
+    curl: 0.1,
+    repeat: 2.4,
+    fade: [0.02, 0.06],
+};
+
+/// A birch's bark, worked out in every pixel after Acurati's Procedural Materials (MIT): white paper with
+/// lenticels across it, strips peeled off it with their edges curling, the black scars of old branches,
+/// and black fissured bark at its foot, its relief bending the light.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BirchBark {
+    /// The orange-brown bark under the paper where it has peeled, and the lenticels and scars, each a
+    /// multiplier on the trunk's own linear colour, which is the paper's.
+    pub under: [f32; 3],
+    pub dark: [f32; 3],
+    /// How many lenticels there are, how much of the paper has peeled and how many scars there are, each
+    /// 0 to 1.
+    pub lenticels: f32,
+    pub peeling: f32,
+    pub scars: f32,
+    /// Metres up the trunk the black bark at its foot reaches, least and most, round the trunk; it runs
+    /// up in tongues about a third of a metre past that.
+    pub foot: [f32; 2],
+    /// Metres up the trunk over which the pattern repeats; round it, it repeats once a trunk's girth.
+    pub repeat: f32,
+    /// Metres across a pixel over which the pattern fades to its mean colour, too fine to draw past that.
+    pub fade: [f32; 2],
+}
+
+pub const BIRCH_BARK: BirchBark = BirchBark {
+    under: [0.747, 0.458, 0.271],
+    dark: [0.0307, 0.0247, 0.0235],
+    lenticels: 0.7,
+    peeling: 0.35,
+    scars: 0.5,
+    foot: [0.3, 1.0],
+    repeat: 2.4,
+    fade: [0.02, 0.06],
+};
 
 /// Metres from the eye at which a tree is drawn coarser: the browser's solid gives way to its impostor
 /// and then to the impostor casting a cruder shadow, over `TREE_FADE` metres; the Quest's to its

@@ -23,6 +23,7 @@ import { HorizonPass } from './passes/horizon'
 import { CLOUD_HEIGHT } from './materials/sky.wgsl'
 import { transmittance } from './scene/atmosphere'
 import { HudLayer, HudPass } from './hud/layer'
+import { PanelLayer, PanelPass } from './passes/panels'
 import { BOUNDS_SLOTS, HalfResolution } from './passes/halfres'
 import { LIGHT_CELL, LightGrid } from './scene/lightgrid'
 import { outputWgsl } from './passes/output.wgsl'
@@ -247,6 +248,9 @@ export class Renderer {
   /** Flat sprites drawn over the finished frame: fill it before each `render`, which draws and empties it. */
   hud = new HudLayer()
   private readonly hudPass: HudPass
+  /** Panels hung in the world, a cockpit's dash: fill it before each `render`, which draws and empties it. */
+  panels = new PanelLayer()
+  private readonly panelPass: PanelPass
   private readonly lightGrid = new LightGrid()
   private readonly lightVisible = (x: number, y: number, z: number, radius: number) =>
     this.frustum.intersectsSphere(x, y, z, radius) || (this.reflectionOn && this.reflectionFrustum.intersectsSphere(x, y, z, radius)) ||
@@ -590,6 +594,7 @@ export class Renderer {
     this.flare = new LensFlarePass(device, this.format, false)
     this.beams = new LampBeams(device, false)
     this.hudPass = new HudPass(device, this.format, this.textures)
+    this.panelPass = new PanelPass(device, HDR_FORMAT, DEPTH_FORMAT, this.textures, this.adaptation.state)
     this.setSize(canvas.clientWidth || 1, canvas.clientHeight || 1, 1)
   }
 
@@ -757,7 +762,7 @@ export class Renderer {
     // An effect with nothing alive draws nothing, and a pass with nothing to draw is left out: the
     // effects pass would reload and store the whole image for it.
     let half = false
-    let full = this.overlayFrom < this.mainBatches.length
+    let full = this.overlayFrom < this.mainBatches.length || this.panels.drawn
     for (const effect of this.effects) {
       if (effect.idle) continue
       if (effect.halfResolution) half = true
@@ -766,8 +771,9 @@ export class Renderer {
     if (half || full) {
       this.smokeDrawn = half
       if (half) this.halfResolutionPass(encoder, effects)
-      this.effectsPass(encoder, effects, half)
+      this.effectsPass(encoder, effects, half, scene)
     }
+    this.panels.begin()
     const dt = this.lastRender ? (start - this.lastRender) / 1000 : 0
     this.lastRender = start
     this.adaptation.encode(encoder, scene.adaptation, dt, this.timer.pass('adaptation'))
@@ -1848,7 +1854,7 @@ export class Renderer {
    * Particles and other effects, over everything else, at one sample a pixel onto the resolved image, with
    * the scene's single-sample depth bound read-only; then the overlay, which ignores depth.
    */
-  private effectsPass(encoder: GPUCommandEncoder, ctx: EffectContext, composite: boolean) {
+  private effectsPass(encoder: GPUCommandEncoder, ctx: EffectContext, composite: boolean, scene: Scene) {
     const pass = encoder.beginRenderPass({
       label: 'effects',
       colorAttachments: [{ view: this.hdrTarget!.createView(), loadOp: 'load', storeOp: 'store' }],
@@ -1858,6 +1864,10 @@ export class Renderer {
     if (composite) {
       this.halfResolution.composite(pass, 1, DEPTH_FORMAT)
       this.stats.drawCalls++
+    }
+    if (this.panels.drawn) {
+      this.cameraAt[0] = this.camX; this.cameraAt[1] = this.camY; this.cameraAt[2] = this.camZ
+      this.stats.drawCalls += this.panelPass.draw(pass, this.panels, ctx.viewProj, this.cameraAt, scene.exposure, scene.adaptation !== null)
     }
     for (const effect of this.effects) if (!effect.halfResolution) this.stats.drawCalls += effect.draw(ctx, pass)
     if (this.overlayFrom < this.mainBatches.length) this.drawBatches(pass, this.mainBatches, this.sceneGroup!, this.overlayFrom, this.mainBatches.length)

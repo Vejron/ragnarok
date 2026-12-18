@@ -290,7 +290,10 @@ type Vec3 = [number, number, number]
 /**
  * A tube of bark along `path` (at least two points), `radii[i]` wide at each, with closed ends: a trunk
  * or a branch. Each ring has its first point twice, so its `uv.x` runs 0 to 1 round the tube without a
- * seam between, and the shader draws bark round the tube's own line however it leans or bends.
+ * seam between, and the shader draws bark round the tube's own line however it leans or bends. Its
+ * `uv.y` is its radius at its foot, the same all along it, from which the shader lays a birch's bark
+ * round it in metres: one girth all the way up, so the pattern stretches as the tube tapers and never
+ * breaks where a girth would round to another number of its cells.
  */
 function barkTube(path: readonly Vec3[], radii: readonly number[], sides: number, color: number): Geometry {
   const positions: number[] = []
@@ -311,7 +314,7 @@ function barkTube(path: readonly Vec3[], radii: readonly number[], sides: number
       const n: Vec3 = [side[0] * Math.cos(t) + other[0] * Math.sin(t), side[1] * Math.cos(t) + other[1] * Math.sin(t), side[2] * Math.cos(t) + other[2] * Math.sin(t)]
       positions.push(p[0] + n[0] * radii[i]!, p[1] + n[1] * radii[i]!, p[2] + n[2] * radii[i]!)
       normals.push(...n)
-      uvs.push(k / sides, 0)
+      uvs.push(k / sides, radii[0]!)
     }
   })
   for (let i = 0; i + 1 < path.length; i++) {
@@ -326,7 +329,7 @@ function barkTube(path: readonly Vec3[], radii: readonly number[], sides: number
     const p = path[i]!, axis = tangents[i]!
     positions.push(...p)
     normals.push(axis[0] * sign, axis[1] * sign, axis[2] * sign)
-    uvs.push(0, 0)
+    uvs.push(0, radii[0]!)
     for (let k = 0; k < sides; k++) indices.push(middle, i * ring + k, i * ring + k + 1)
   }
   // Each triangle wound to face the way its points' normals do.
@@ -706,7 +709,7 @@ export function treeGeometries(kind: number): TreeShapes {
   // The colours are kept as 32-bit floats, so they are compared to within a hair.
   const same = (i: number, c: Color) => Math.abs(colors[i * 3]! - c.r) + Math.abs(colors[i * 3 + 1]! - c.g) + Math.abs(colors[i * 3 + 2]! - c.b) < 1e-5
   for (let i = 0; i < full.vertexCount; i++) {
-    const wood = same(i, brown) ? BARK_FURROWED : same(i, white) ? BARK_BIRCH : 0
+    const wood = same(i, brown) ? BARK_PINE : same(i, white) ? BARK_BIRCH : 0
     full.custom.set([bounds.x, bounds.y, bounds.z, wood], i * 4)
   }
   return { full, impostor: impostorGeometry(frame, tile), coarse, shadow, frame }
@@ -714,13 +717,16 @@ export function treeGeometries(kind: number): TreeShapes {
 
 /**
  * What a solid's `custom.w` says of its surface: 0 leaves and everything else, or one of the barks the
- * foliage shader draws a pattern on (`bark`). An impostor's is above 0.
+ * foliage shader draws a pattern on (`pineBark`, `birchBark`). An impostor's is above 0.
  */
-export const BARK_FURROWED = -1
+export const BARK_PINE = -1
 export const BARK_BIRCH = -2
-/** Metres from the eye over which the bark's pattern fades out, before it is too fine to draw cleanly. */
-const BARK_NEAR = TREES.bark.near
-const BARK_FAR = TREES.bark.far
+/** Pine bark (\`looks::trees::PINE_BARK\`). */
+const PINE = TREES.pineBark
+/** A birch's bark (\`looks::trees::BIRCH_BARK\`). */
+const BIRCH = TREES.birchBark
+/** Three numbers as a WGSL vector. */
+const vec3 = (v: readonly number[]): string => `vec3f(${v.map((x) => x.toFixed(4)).join(', ')})`
 
 /** How far the wind leans a treetop, metres per metre of the tree's height, at a middling gust. */
 const TREE_SWAY = 0.014
@@ -756,9 +762,6 @@ const FOLIAGE_WGSL = /* wgsl */ `
 const THROUGH = 0.45;
 // The power the sun's share is raised to on leaves, for more between a crown's lit and shaded sides.
 const LEAF_CONTRAST = 1.8;
-// Ridges round a trunk of furrowed bark, and the plates they break into a metre up it.
-const BARK_RIDGES = ${TREES.bark.ridges.toFixed(1)};
-const BARK_PLATES = ${TREES.bark.plates.toFixed(1)};
 const BAYER_AT = array<u32, 16>(0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u);
 const FRAMES = ${IMPOSTOR_FRAMES.toFixed(1)};
 const FRAME_PX = ${IMPOSTOR_FRAME_PX.toFixed(1)};
@@ -769,74 +772,397 @@ const SPREAD = ${IMPOSTOR_SPREAD.toFixed(1)};
 // How much of a pixel must lie inside an impostor's outline for each of its four samples to be the tree's.
 const EDGE_AT = array<f32, 4>(0.375, 0.125, 0.875, 0.625);
 
-/** A value 0 to 1 that changes at random from one cell of a grid to the next. */
-fn cellHash(p: vec2f) -> f32 {
-  return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453);
+// The barks, after Acurati's Procedural Materials (Bark Lit and BirchBark Lit, MIT licence, © 2026
+// Acurati): a pine's on every brown trunk (\`looks::trees::PINE_BARK\`), a birch's on a white one
+// (\`BIRCH_BARK\`). Each is laid round a trunk in metres, its girth one tile of it round and its repeat
+// one tile up, every size of its cells rounded to a whole number to a tile so it closes on itself round
+// the trunk. Their noise is value noise on those cells, hashed on floats.
+const PINE_OUTER = ${vec3(PINE.outer)};
+const PINE_INNER = ${vec3(PINE.inner)};
+const PINE_FURROW = ${vec3(PINE.furrow)};
+// A plate's width round the trunk in metres, how many times that it is long up it, how deep its
+// furrows are and how much has flaked; how far a plate's lower edge lifts.
+const PINE_LOOK = vec4f(${[PINE.width, PINE.stretch, PINE.furrows, PINE.flaking].map((x) => x.toFixed(3)).join(', ')});
+const PINE_CURL = ${PINE.curl.toFixed(3)};
+const PINE_REPEAT = ${PINE.repeat.toFixed(3)};
+const PINE_FADE = vec2f(${PINE.fade.map((x) => x.toFixed(4)).join(', ')});
+const BIRCH_UNDER = ${vec3(BIRCH.under)};
+const BIRCH_DARK = ${vec3(BIRCH.dark)};
+// How many lenticels, how much has peeled, how many scars.
+const BIRCH_LOOK = vec3f(${[BIRCH.lenticels, BIRCH.peeling, BIRCH.scars].map((x) => x.toFixed(3)).join(', ')});
+const BIRCH_FOOT = vec2f(${BIRCH.foot.map((x) => x.toFixed(3)).join(', ')});
+const BIRCH_REPEAT = ${BIRCH.repeat.toFixed(3)};
+const BIRCH_FADE = vec2f(${BIRCH.fade.map((x) => x.toFixed(4)).join(', ')});
+
+// The tile the bark is laid in, metres round and up the trunk, and the tree's own number, which turns
+// its hashes so no two trees wear one pattern.
+var<private> barkTile: vec2f;
+var<private> barkSeed: f32;
+
+/** A cell at most one count outside 0 to \`count\`, wrapped into it. */
+fn barkWrap(cell: vec2i, count: vec2i) -> vec2i {
+  return select(select(cell, cell - count, cell >= count), cell + count, cell < vec2i(0));
 }
 
 /**
- * Bark drawn over \`color\` at \`around\` (0 to 1 round its tube, \`barkTube\`) and \`up\` (metres up the tree
- * from its foot), for bark \`kind\` (\`BARK_FURROWED\` or \`BARK_BIRCH\`), fading out \`far\` metres from the eye.
- * Hard-edged. The colour is linear, so a mark meant to read as dark is mixed nearly
- * all the way to black.
- *
- * Furrowed bark is ridges up the trunk, wandering side to side and broken across into plates of their
- * own shade, with dark furrows between.
- *
- * Birch is white, faintly banded where its bark peels, with dark lenticels across it: short dashes of
- * many lengths in uneven rows, each row turned its own way round. Here and there a dark scar droops either
- * side of where a branch was, and toward the foot dark, deeply fissured bark breaks through in patches,
- * closing over it at the ground.
+ * A number for a cell and a salt, whose fraction is the hash: the cell, salt and seed make one number
+ * which two squarings spread over 0 to about 2400. Even for lattices up to about 640 cells across.
  */
-fn bark(color: vec3f, around: f32, up: f32, kind: f32, far: f32) -> vec3f {
-  let near = 1.0 - smoothstep(${BARK_NEAR.toFixed(1)}, ${BARK_FAR.toFixed(1)}, far);
-  if (near <= 0.0) {
-    return color;
+fn barkChain(cell: vec2i, salt: f32) -> f32 {
+  let phase = fract(salt * 0.3183099 + barkSeed);
+  var n = fract(dot(vec2f(cell), vec2f(0.7548777, 0.5698403)) + phase);
+  n *= n + 33.33;
+  return 2.0 * n * n;
+}
+
+/** Two and three values 0 to 1 for a cell, unrelated to one another. */
+fn barkHash2(cell: vec2i, salt: f32) -> vec2f {
+  return fract(barkChain(cell, salt) * vec2f(1.0, 0.6180339));
+}
+
+fn barkHash3(cell: vec2i, salt: f32) -> vec3f {
+  return fract(barkChain(cell, salt) * vec3f(1.0, 0.6180339, 0.4142136));
+}
+
+/** The cells about \`uv\` (0 to 1 over the tile) of a lattice of \`count\`, wrapped, and where in them it is, eased. */
+struct BarkLattice {
+  i0: vec2i,
+  i1: vec2i,
+  f: vec2f,
+}
+
+fn barkLattice(uv: vec2f, count: vec2i) -> BarkLattice {
+  let x = uv * vec2f(count);
+  let whole = floor(x);
+  let f = x - whole;
+  var l: BarkLattice;
+  l.f = f * f * (3.0 - 2.0 * f);
+  l.i0 = barkWrap(vec2i(whole), count);
+  l.i1 = select(l.i0 + vec2i(1), vec2i(0), l.i0 + vec2i(1) >= count);
+  return l;
+}
+
+/** Value noise, -1 to 1, repeating over the tile with \`count\` cells. */
+fn barkNoise(uv: vec2f, count: vec2i, salt: f32) -> f32 {
+  let l = barkLattice(uv, count);
+  let a = fract(barkChain(l.i0, salt));
+  let b = fract(barkChain(vec2i(l.i1.x, l.i0.y), salt));
+  let c = fract(barkChain(vec2i(l.i0.x, l.i1.y), salt));
+  let d = fract(barkChain(l.i1, salt));
+  return mix(mix(a, b, l.f.x), mix(c, d, l.f.x), l.f.y) * 2.0 - 1.0;
+}
+
+/** Two noises on the same cells, each -1 to 1, for little more than one. */
+fn barkNoise2(uv: vec2f, count: vec2i, salt: f32) -> vec2f {
+  let l = barkLattice(uv, count);
+  let a = barkHash2(l.i0, salt);
+  let b = barkHash2(vec2i(l.i1.x, l.i0.y), salt);
+  let c = barkHash2(vec2i(l.i0.x, l.i1.y), salt);
+  let d = barkHash2(l.i1, salt);
+  return mix(mix(a, b, l.f.x), mix(c, d, l.f.x), l.f.y) * 2.0 - 1.0;
+}
+
+/** How many cells of \`x\` by \`y\` metres the tile holds, a whole number each way. */
+fn barkCells(x: f32, y: f32) -> vec2i {
+  return max(vec2i(round(barkTile / vec2f(x, y))), vec2i(1));
+}
+
+/** 1 where a pixel \`reach\` metres across can show a thing \`size\` metres wide, 0 where it cannot. */
+fn barkShows(size: f32, reach: f32) -> f32 {
+  return 1.0 - smoothstep(0.35 * size, 0.8 * size, reach);
+}
+
+/**
+ * A line \`halfWidth\` either side of its middle, \`off\` from it and \`soft\` at its edges: its profile
+ * there, 0 to 1, and how much of it a pixel sees. A line thinner than a pixel is spread over about one
+ * and keeps its area, not its contrast.
+ */
+fn barkLine(off: f32, halfWidth: f32, soft: f32, reach: f32) -> vec2f {
+  let blur = 0.8 * reach;
+  let seen = sqrt(halfWidth * halfWidth + blur * blur);
+  let width = max(soft, blur);
+  return vec2f(1.0 - smoothstep(seen - width, seen + width, off), halfWidth / seen);
+}
+
+/**
+ * The cell of a scatter of points, one in each cell of a lattice of \`count\`, that \`uv\` lies in:
+ * metres to its nearest border, where its point and the point across that border are (in uv), and its
+ * own value 0 to 1. \`jitter\` 0 is a grid, 1 scatters each point over its whole cell.
+ */
+struct BarkCell {
+  edge: f32,
+  centre: vec2f,
+  across: vec2f,
+  value: f32,
+}
+
+fn barkVoronoi(uv: vec2f, count: vec2i, jitter: f32, salt: f32) -> BarkCell {
+  let x = uv * vec2f(count);
+  let home = vec2i(floor(x));
+  let f = x - vec2f(home);
+  let cell = barkTile / vec2f(count);
+  // Each point's place from the pixel in cells, its value and its squared distance.
+  var points: array<vec2f, 9>;
+  var values: array<f32, 9>;
+  var distances: array<f32, 9>;
+  var best = 1e9;
+  var nearest = 0;
+  for (var k = 0; k < 9; k++) {
+    let offset = vec2i(k % 3 - 1, k / 3 - 1);
+    let h = barkHash3(barkWrap(home + offset, count), salt);
+    let r = vec2f(offset) + 0.5 + (h.xy - 0.5) * jitter - f;
+    points[k] = r;
+    values[k] = h.z;
+    distances[k] = dot(r, r);
+    if (distances[k] < best) {
+      best = distances[k];
+      nearest = k;
+    }
   }
-  if (kind > -1.5) {
-    let u = around * BARK_RIDGES + 0.25 * sin(up * 1.3 + around * 6.2832) + 0.12 * sin(up * 3.7);
-    let ridge = floor(u);
-    // 0 in the middle of a ridge, 1 at the furrow either side of it.
-    let across = abs(fract(u) - 0.5) * 2.0;
-    let furrow = smoothstep(0.6, 0.78, across);
-    let v = up * BARK_PLATES + cellHash(vec2f(ridge, 3.0)) * 7.0;
-    let crack = smoothstep(0.86, 0.93, fract(v)) * (1.0 - furrow);
-    let plate = 0.9 + 0.2 * cellHash(vec2f(ridge, floor(v)));
-    let shade = plate * mix(1.0, 0.45, furrow) * (1.0 - 0.4 * crack);
-    return mix(color, color * shade, near);
+  // The border to another point lies where the pixel is as far from both: (|r|² − |nearest|²) / 2 cells
+  // along the line between them, whose length in metres is its length in cells over the cell's size.
+  let mine = points[nearest];
+  var edge2 = 1e9;
+  var other = mine;
+  for (var k = 0; k < 9; k++) {
+    let away = (points[k] - mine) / cell;
+    let gap = distances[k] - best;
+    let border2 = gap * gap / (4.0 * max(dot(away, away), 1e-12));
+    if (k != nearest && border2 < edge2) {
+      edge2 = border2;
+      other = points[k];
+    }
   }
-  // Lenticels: rows a fifth of a metre apart, each at its own height in its row and its own thickness.
-  let rows = up * 5.5;
-  let row = floor(rows);
-  let inRow = fract(rows);
-  let seed = cellHash(vec2f(row, 1.0));
-  let middle = 0.25 + 0.5 * cellHash(vec2f(row, 2.0));
-  let thick = 0.05 + 0.07 * seed;
-  let across = 1.0 - smoothstep(thick, thick + 0.05, abs(inRow - middle));
-  // Round the trunk a whole number of places for dashes, so the row meets itself where it closes.
-  let places = 5.0 + floor(seed * 4.0);
-  let along = around * places + cellHash(vec2f(row, 3.0));
-  let place = floor(along);
-  let h = cellHash(vec2f(place, row));
-  let start = 0.5 * cellHash(vec2f(row, place + 7.0));
-  let dash = across * step(0.3, h) * step(start, fract(along)) * step(fract(along), start + 0.15 + 0.45 * h);
-  // Scars: a few cells up the trunk hold one, a dark brow drooping either side of a middle point.
-  let scarCell = vec2f(floor(around * 3.0), floor(up * 0.9));
-  let scarAt = fract(vec2f(around * 3.0, up * 0.9)) - 0.5;
-  let brow = abs(scarAt.y + 0.18 - 0.45 * abs(scarAt.x) * 2.0 + 0.35 * scarAt.x * scarAt.x * 4.0);
-  let scar = step(0.72, cellHash(scarCell + vec2f(5.0, 9.0))) * (1.0 - smoothstep(0.03, 0.06, brow)) * step(abs(scarAt.x), 0.42) * step(1.0, up);
-  // The foot: patches of dark bark, more of them lower, all of it at the ground.
-  let foot = 1.0 - smoothstep(0.4, 2.4, up + 0.35 * sin(around * 25.1327 + up * 3.0));
-  let broken = cellHash(vec2f(floor(around * 6.0), floor(up * 3.0 + 0.6 * sin(around * 12.5664))));
-  let darkBark = step(1.0 - foot, broken * 0.8 + 0.1) * step(0.12, foot);
-  // In the dark bark, grey ridges between its deep fissures, running up.
-  let fissure = abs(fract(around * 14.0 + 0.2 * sin(up * 4.1 + around * 31.4159)) - 0.5) * 2.0;
-  let footColor = mix(vec3f(0.03, 0.028, 0.025), vec3f(0.16, 0.15, 0.13), smoothstep(0.55, 0.8, fissure));
-  // Faint bands where the bark peels: some a touch warmer, some greyer.
-  let band = cellHash(vec2f(floor(up * 2.2 + 0.3 * sin(around * 6.2832)), 4.0));
-  var white = color * vec3f(0.94 + 0.08 * band, 0.94 + 0.06 * band, 0.92 + 0.04 * band);
-  white = mix(white, vec3f(0.04, 0.035, 0.03), max(dash, scar));
-  return mix(color, mix(white, footColor, darkBark), near);
+  var o: BarkCell;
+  o.edge = sqrt(edge2);
+  o.centre = uv + mine / vec2f(count);
+  o.across = uv + other / vec2f(count);
+  o.value = values[nearest];
+  return o;
+}
+
+/**
+ * Short lines round the trunk that thin to their ends, at most one in each cell of \`cell\` metres and
+ * inside it: 1 on one. \`p\` is in metres.
+ */
+fn birchDash(p: vec2f, cell: vec2f, lengths: vec2f, widths: vec2f, amount: f32, salt: f32, reach: f32) -> f32 {
+  let count = barkCells(cell.x, cell.y);
+  let size = barkTile / vec2f(count);
+  let at = p / size;
+  let id = barkWrap(vec2i(floor(at)), count);
+  let h = barkHash3(id, salt);
+  let k = barkHash2(id, salt + 1.0);
+  let halfLength = 0.5 * mix(lengths.x, lengths.y, k.x * k.x);
+  let centre = vec2f(mix(halfLength, size.x - halfLength, h.x), (0.3 + 0.4 * h.y) * size.y);
+  let d = fract(at) * size - centre;
+  let t = saturate(abs(d.x) / halfLength);
+  let width = mix(widths.x, widths.y, k.y) * (1.0 - t * t);
+  let stroke = barkLine(abs(d.y), width, 0.0008, reach);
+  return stroke.x * stroke.y * step(t, 0.999) * step(h.z, amount);
+}
+
+/** Where a branch was: a rough knot with wings that droop and thin from it, at most one in each cell. */
+fn birchScar(p: vec2f, torn: vec2f, amount: f32, reach: f32) -> f32 {
+  let count = barkCells(0.4, 0.4);
+  let size = barkTile / vec2f(count);
+  let at = p / size;
+  let id = barkWrap(vec2i(floor(at)), count);
+  let h = barkHash3(id, 71.0);
+  let k = barkHash3(id, 72.0);
+  if (h.z > amount) {
+    return 0.0;
+  }
+  let halfLength = 0.022 + 0.1 * k.x * k.x;
+  let d = (fract(at) - 0.36 - 0.28 * h.xy) * size + torn * halfLength * 0.3;
+  let t = saturate(abs(d.x) / halfLength);
+  let droop = d.y + halfLength * 0.5 * pow(max(t, 1e-4), 1.4);
+  let thick = halfLength * (0.2 + 0.14 * k.y) * (1.0 - t) * (1.0 - t) + 0.003 * (1.0 - t);
+  // The edges run high to low, so each is the low to high step taken from 1.
+  let wings = (1.0 - smoothstep(0.7 * thick - reach, 1.3 * thick + reach, abs(droop))) * step(t, 0.999);
+  let r = length(d / (halfLength * vec2f(0.24, 0.2 + 0.1 * k.z)));
+  let soft = reach / (halfLength * 0.25);
+  return max(wings, 1.0 - smoothstep(0.85 - soft, 1.2 + soft, r));
+}
+
+/** Bark at a pixel: its colour, linear, and its normal bent by the bark's relief. */
+struct Bark {
+  color: vec3f,
+  normal: vec3f,
+}
+
+/**
+ * A birch's bark over \`paper\` (the trunk's own colour, linear) at \`around\` (0 to 1 round its tube) and
+ * \`up\` (metres up the tree from its foot), on a trunk \`girth\` metres round, for the tree numbered
+ * \`seed\` (0 to 1), at \`world\` facing along \`normal\`. White paper with lenticels across it at two sizes,
+ * strips peeled off to the bark under it with their edges curling and the black scars of old branches,
+ * everything as soft as a pixel is wide; and at the foot black bark, split by fissures running up, that
+ * reaches up the trunk in tongues to between \`BIRCH_FOOT\` metres. Where a pixel is too wide for the
+ * paper's marks (\`BIRCH_FADE\`, metres) it is the paper's mean colour, and the foot still black.
+ * Its relief is a height in metres, which bends the normal (\`barkNormal\`).
+ */
+@diagnostic(off, derivative_uniformity)
+fn birchBark(paper: vec3f, around: f32, up: f32, girth: f32, seed: f32, normal: vec3f, world: vec3f) -> Bark {
+  barkTile = vec2f(max(girth, 0.05), BIRCH_REPEAT);
+  barkSeed = seed;
+  let m = vec2f(around * barkTile.x, up);
+  let dmx = dpdx(m);
+  let dmy = dpdy(m);
+  // Metres across a pixel.
+  let reach = max(length(dmx), length(dmy));
+  let far = smoothstep(BIRCH_FADE.x, BIRCH_FADE.y, reach);
+  let uv = fract(m / barkTile);
+  let p = uv * barkTile;
+  let dark = paper * BIRCH_DARK;
+
+  // The black foot, up to a line that wanders round the trunk and runs up in tongues along the fissures.
+  var foot = 0.0;
+  var fissure = 0.0;
+  if (up < BIRCH_FOOT.y + 0.4) {
+    let top = mix(BIRCH_FOOT.x, BIRCH_FOOT.y, 0.5 + 0.5 * barkNoise(uv, barkCells(0.25, BIRCH_REPEAT), 21.0))
+      + 0.3 * barkNoise(uv, barkCells(0.05, 0.4), 22.0);
+    foot = 1.0 - smoothstep(top - 0.02 - reach, top + 0.02 + reach, up);
+    let ridge = barkNoise(uv, barkCells(0.03, 0.2), 23.0);
+    fissure = 1.0 - smoothstep(0.0, 0.25 + 40.0 * reach, abs(ridge));
+  }
+  // The foot's grey plates between the black of its fissures, and its mean colour.
+  let footColor = dark * mix(7.0, 1.2, fissure);
+  let mean = mix(mix(paper, dark, 0.13), dark * 5.0, foot);
+  var out: Bark;
+  out.color = mean;
+  out.normal = normal;
+  if (far >= 1.0) {
+    return out;
+  }
+
+  let fine = barkNoise2(uv, barkCells(0.012, 0.012), 55.0) * barkShows(0.012, reach);
+  let lenticel = max(
+    birchDash(p, vec2f(0.055, 0.02), vec2f(0.006, 0.024), vec2f(0.0006, 0.0015), 0.7 * BIRCH_LOOK.x, 100.0, reach),
+    birchDash(p + vec2f(0.031, 0.0), vec2f(0.17, 0.08), vec2f(0.04, 0.14), vec2f(0.0017, 0.0042), 0.75 * BIRCH_LOOK.x, 200.0, reach));
+
+  // Peeled strips, long round the trunk, their torn edges curling out.
+  let sag = 0.022 * barkNoise(uv, barkCells(0.18, 0.07), 31.0);
+  let sagging = uv + vec2f(0.0, sag / barkTile.y);
+  let band = 0.6 * barkNoise(sagging, barkCells(0.4, 0.024), 33.0) + 0.3 * barkNoise(sagging, barkCells(0.2, 0.012), 34.0)
+    + 0.22 * barkNoise(sagging, barkCells(0.05, 0.012), 37.0) + 0.06 * fine.x;
+  let edge = mix(0.62, 0.16, BIRCH_LOOK.y);
+  let peel = smoothstep(edge - reach, edge + 0.03 + reach, band);
+  let curl = smoothstep(edge - 0.08, edge, band) * (1.0 - peel);
+
+  let scar = birchScar(p, barkNoise2(uv, barkCells(0.035, 0.035), 61.0), 0.8 * BIRCH_LOOK.z, reach);
+  let dash = lenticel * (1.0 - scar);
+  let peeled = peel * (1.0 - scar);
+
+  let swell = barkNoise(uv, barkCells(0.18, 0.05), 11.0);
+  var height = 0.0007 * swell + 0.0005 * dash - 0.0008 * smoothstep(edge - 0.03, edge + 0.06 + reach, band) * (1.0 - scar) + 0.0011 * curl;
+  height = mix(height, 0.0022 + 0.0015 * fine.y, scar);
+  height = mix(height, 0.004 - 0.006 * fissure + 0.001 * fine.y, foot);
+
+  // The paper lighter and darker, and pinker, in stretches, with faint streaks round the trunk.
+  let tone = barkNoise2(uv, barkCells(0.35, 0.2), 81.0);
+  var color = mix(paper * (1.0 + 0.12 * tone.x), paper * vec3f(0.98, 0.86, 0.76), saturate(1.2 * tone.y - 0.2));
+  color *= 1.0 + 0.14 * barkNoise(uv, barkCells(0.12, 0.004), 85.0) * barkShows(0.004, reach);
+  let beneath = paper * BIRCH_UNDER;
+  color = mix(color, beneath, peeled);
+  color = mix(color, mix(dark, beneath, 0.18), dash * 0.94);
+  color = mix(color, dark * (0.75 + 1.6 * saturate(fine.x + 0.25)), scar);
+  color = mix(color, footColor * (1.0 + 0.5 * fine.x), foot);
+  out.color = mix(color, mean, far);
+
+  // Relief that a pixel cannot show flattens, as a normal map's does in its mipmaps.
+  out.normal = barkNormal(height, dmx, dmy, normal, world, (1.0 - far) / (1.0 + 150.0 * max(reach - 0.002, 0.0)));
+  return out;
+}
+
+/**
+ * Pine bark over \`trunk\` (the trunk's own colour, linear, which is the bark's mean) at \`around\`,
+ * \`up\`, \`girth\`, \`seed\`, \`normal\` and \`world\` as \`birchBark\`'s: plates cut from a warped sheet,
+ * longer up the trunk than round it and parted by dark furrows, flaked off in thin layers that step down
+ * to the redder bark under them, their lower edges lifting. Where a pixel is too wide for any of it
+ * (\`PINE_FADE\`, metres) it is the trunk's own colour.
+ */
+@diagnostic(off, derivative_uniformity)
+fn pineBark(trunk: vec3f, around: f32, up: f32, girth: f32, seed: f32, normal: vec3f, world: vec3f) -> Bark {
+  barkTile = vec2f(max(girth, 0.05), PINE_REPEAT);
+  barkSeed = seed;
+  let m = vec2f(around * barkTile.x, up);
+  let dmx = dpdx(m);
+  let dmy = dpdy(m);
+  // Metres across a pixel.
+  let reach = max(length(dmx), length(dmy));
+  let far = smoothstep(PINE_FADE.x, PINE_FADE.y, reach);
+  var out: Bark;
+  out.color = trunk;
+  out.normal = normal;
+  if (far >= 1.0) {
+    return out;
+  }
+  let uv = fract(m / barkTile);
+  let width = PINE_LOOK.x;
+  let stretch = PINE_LOOK.y;
+  let grit = barkNoise2(uv, barkCells(0.012, 0.012), 25.0) * barkShows(0.012, reach);
+
+  // The plates, cut from a warped sheet.
+  let w = uv + 0.6 * barkNoise2(uv, barkCells(width, width * 1.5), 11.0) * width * vec2f(0.8, 0.5) / barkTile;
+  let plate = barkVoronoi(w, barkCells(width, width * stretch), 0.9, 21.0);
+  // Which way the nearest border runs, in the sheet squeezed along the trunk: the breaks across a plate
+  // are thinner and shallower than the furrows up it.
+  let towards = (plate.across - plate.centre) * barkTile / vec2f(1.0, stretch);
+  let upright = abs(towards.x) * inverseSqrt(max(dot(towards, towards), 1e-12));
+  let gap = width * (0.035 + 0.07 * fract(plate.value * 7.31)) * mix(0.5, 1.0, upright) * mix(0.3, 1.1, PINE_LOOK.z);
+  let d = plate.edge + 0.065 * grit.x * width;
+  let crack = barkLine(d, gap, 0.7 * gap + 0.00075, reach);
+  // Nothing of a plate's own height is left at its border, where the next one's begins.
+  let rise = smoothstep(0.0, gap * 2.5 + 0.004 + reach, d) * smoothstep(0.0, 0.003 + reach, plate.edge);
+  let shade = fract(plate.value * 13.7);
+  // The layers flaked off it, in steps.
+  let layers = 6.3 * barkNoise(w, barkCells(width * 0.7, width * 1.4), 31.0) + plate.value * 3.0;
+  let terrace = floor(layers) + smoothstep(0.7 - min(reach * 150.0, 0.6), 1.0, fract(layers));
+  // A plate's lower edge lifts away from the trunk.
+  let lower = saturate(-(w.y - plate.centre.y) * barkTile.y / stretch / (0.5 * width)) * rise;
+  let height = -0.007 + (0.003 + 0.007 * PINE_LOOK.z) * rise * mix(0.75, 1.0, mix(upright, 1.0, rise))
+    + 0.00065 * PINE_LOOK.w * terrace * rise * barkShows(0.008, reach) + 0.0035 * PINE_CURL * lower + 0.0009 * grit.x;
+  let furrow = crack.x * crack.y * mix(0.6, 1.0, upright) * mix(0.55, 1.0, saturate(PINE_LOOK.z * 1.3));
+
+  // Which layers show the bark under the outer one.
+  let inner = step(0.66, fract(floor(layers) * 0.381 + shade * 0.6)) * PINE_LOOK.w;
+  var color = mix(trunk * PINE_OUTER, trunk * PINE_INNER, inner * 0.85) * (0.78 + 0.44 * shade);
+  color *= 1.0 + 0.4 * barkNoise(uv, barkCells(0.03, 0.03), 47.0) + 0.3 * grit.y;
+  color = mix(color, trunk * PINE_FURROW, furrow);
+  // Deep in a furrow the sky's light is shut out.
+  color *= 1.0 - 0.45 * furrow;
+  out.color = mix(color, trunk, far);
+  out.normal = barkNormal(height, dmx, dmy, normal, world, (1.0 - far) / (1.0 + 80.0 * max(reach - 0.003, 0.0)));
+  return out;
+}
+
+/**
+ * \`normal\` bent by the slope of the bark's \`height\` (metres) round and up the trunk, worked out from how
+ * the height and the bark's place on the trunk (\`dmx\`, \`dmy\`, metres) change to the next pixel across
+ * and down, the slope scaled by \`flatten\`. \`world\` is the pixel's place. A quad of pixels is one triangle
+ * of one trunk, so the slope is taken by all four though this is called where the GPU cannot prove it:
+ * hence the diagnostic.
+ */
+@diagnostic(off, derivative_uniformity)
+fn barkNormal(height: f32, dmx: vec2f, dmy: vec2f, normal: vec3f, world: vec3f, flatten: f32) -> vec3f {
+  let change = vec2f(dpdx(height), dpdy(height));
+  let det = dmx.x * dmy.y - dmx.y * dmy.x;
+  if (abs(det) < 1e-12) {
+    return normal;
+  }
+  let slope = clamp(vec2f(change.x * dmy.y - change.y * dmx.y, change.y * dmx.x - change.x * dmy.x) / det, vec2f(-2.0), vec2f(2.0)) * flatten;
+  // Which ways round and up the trunk are in the world, from how the surface and the bark's place on it
+  // change across the screen, flattened onto the surface.
+  let dpx = dpdx(world);
+  let dpy = dpdy(world);
+  let aroundWay = (dpx * dmy.y - dpy * dmx.y) / det;
+  let upWay = (dpy * dmx.x - dpx * dmy.x) / det;
+  let roundOn = aroundWay - normal * dot(aroundWay, normal);
+  let alongOn = upWay - normal * dot(upWay, normal);
+  let tangents = vec2f(dot(roundOn, roundOn), dot(alongOn, alongOn));
+  if (min(tangents.x, tangents.y) < 1e-12) {
+    return normal;
+  }
+  return normalize(normal - slope.x * roundOn * inverseSqrt(tangents.x) - slope.y * alongOn * inverseSqrt(tangents.y));
 }
 
 /** The dither's place (0 to 15) at \`pixel\`. */
@@ -1048,12 +1374,19 @@ fn surface(given: Surface) -> vec4f {
   if (PREPASS == 1u) {
     return vec4f(0.0);
   }
+  // A trunk's bark, before the light: its relief bends the normal.
+  if (!impostor && s.custom.w < -1.5) {
+    let birch = birchBark(s.color.rgb, given.uv.x, s.extra[0].y, s.extra[2].x, s.extra[2].y, s.normal, s.world);
+    s.color = vec4f(birch.color, s.color.a);
+    s.normal = birch.normal;
+  } else if (!impostor && s.custom.w < -0.5) {
+    let pine = pineBark(s.color.rgb, given.uv.x, s.extra[0].y, s.extra[2].x, s.extra[2].y, s.normal, s.world);
+    s.color = vec4f(pine.color, s.color.a);
+    s.normal = pine.normal;
+  }
   let wrap = clamp(dot(s.normal, frame.sunDir.xyz) * 0.5 + 0.5, 0.0, 1.0);
   let sun = sunShare(wrap);
   let hemi = mix(frame.hemiGround.rgb, frame.hemiSky.rgb, 0.5 * s.normal.y + 0.5);
-  if (!impostor && s.custom.w < -0.5) {
-    s.color = vec4f(bark(s.color.rgb, given.uv.x, s.extra[0].y, s.custom.w, distance(s.world, frame.cameraPos.xyz)), s.color.a);
-  }
   let albedo = under(s.color.rgb, s);
   // How much of a leaf this is, by its colour: green, not bark, snow or a flag.
   let leaf = smoothstep(0.0, 0.03, albedo.g - max(albedo.r, albedo.b));
@@ -1130,6 +1463,9 @@ fn displace(world: vec3f, custom: vec4f, color: vec4f) -> vec3f {
   let foot = vertexModel[3].xyz;
   let height = length(c1);
   if (!impostor) {
+    // A trunk's girth, metres (\`barkTube\` gives its radius at its foot in the tree's unit space, whose
+    // crown is 1 wide), and a number 0 to 1 of the tree's own: a birch's bark is laid round it by them.
+    vertexExtra[2] = vec4f(vertexUv.y * length(c0) * 6.2831853, fract(dot(foot.xz, vec2f(0.6180339, 0.4142136))), 0.0, 0.0);
     // Swayed first, the bark's pattern above taken where the point stands still, so it stays on the trunk.
     // A leaf is told by its colour, as the fragment tells it.
     let leaf = smoothstep(0.0, 0.03, color.g - max(color.r, color.b));

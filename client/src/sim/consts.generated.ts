@@ -2933,23 +2933,26 @@ export const GTI_MAX_SPEED = 44.0
 export const GTI_SEAT_HEADS = [[-0.38, 0.73, -0.05], [0.38, 0.73, -0.05], [-0.4, 0.71, 0.75], [0.4, 0.71, 0.75]] as const
 
 /**
- * The helicopter: a hull flown by a pilot (seat 0) with a gunner (seat 1) on the nose gun. There are no
- * wheels; the rotor is a thrust along the hull's up axis, the cyclic leans the hull to go anywhere,
- * the pedals turn it towards where the pilot looks and the collective lever sets the lift. Same body
- * axes as the car.
+ * The helicopter, an MD 500 Defender: a light gunship on skids with a rocket pod on each side, flown by a
+ * pilot (seat 0) beside one other aboard (seat 1), who has nothing to fire. There are no wheels; the rotor
+ * is a thrust along the hull's up axis, the cyclic leans the hull to go anywhere, the pedals turn it
+ * towards where the pilot looks and the collective lever sets the lift. Same body axes as the car.
  */
 export const HELI_SEATS = 2
 
-/** It is the real one's size: a 17.5 m fuselage under a 17.2 m rotor. */
-export const HELI_HALF_EXTENTS = [1.1, 1.5, 5.6] as const
+/**
+ * The box round the cabin, from the skids' soles to its roof, metres: it is the real one's size, a
+ * 7 m airframe under an 8 m rotor.
+ */
+export const HELI_HALF_EXTENTS = [0.95, 1.2, 1.85] as const
 
 /** The main rotor's radius, metres, and how high its hub is over the middle of the hull. */
-export const HELI_ROTOR_RADIUS = 8.6
-export const HELI_ROTOR_HUB = 2.6
+export const HELI_ROTOR_RADIUS = 4.0
+export const HELI_ROTOR_HUB = 1.61
 
 /** The tail boom behind the hull box: half its size and its middle in the hull frame, metres. */
-export const HELI_BOOM_HALF = [0.35, 0.45, 1.7] as const
-export const HELI_BOOM_CENTRE = [0.0, 0.55, 7.3] as const
+export const HELI_BOOM_HALF = [0.16, 0.25, 1.15] as const
+export const HELI_BOOM_CENTRE = [0.0, 0.45, 3.0] as const
 
 /** How fast jump and run move the pilot's collective lever, share of its travel per second. */
 export const HELI_LEVER_RATE = 0.6
@@ -2977,36 +2980,26 @@ export const HELI_LOW_ROTOR = 0.9
 export const HELI_ETL_SPEED = 10.0
 
 /**
- * The nose gun on its chin mount, which fires the Pbv 302's 20 mm rounds as fast as the Pbv does and
- * heats as it does (`pbv::CANNON`). `HELI_GUN_PIVOT` is the mount in the hull frame and `HELI_GUN_LENGTH`
- * how far the muzzle is from it. The gunner's look direction aims it, within `HELI_GUN_YAW_LIMIT` either
- * side of the nose and `HELI_GUN_PITCH_MIN..=HELI_GUN_PITCH_MAX` (radians, the hull's frame), at
- * `HELI_GUN_SLEW` rad/s.
- */
-export const HELI_GUN_PIVOT = [0.0, -0.75, -5.3] as const
-export const HELI_GUN_LENGTH = 1.3
-export const HELI_GUN_YAW_LIMIT = 1.0
-export const HELI_GUN_PITCH_MIN = -0.75
-export const HELI_GUN_PITCH_MAX = 0.2
-export const HELI_GUN_SLEW = 3.0
-
-/**
- * The rocket pods under the stub wings, fired by the pilot (seat 0) on the fire button. `HELI_POD_PIVOTS`
- * are the four tube mouths in the hull frame, used in turn, one rocket every `HELI_ROCKET_COOLDOWN_TICKS`.
+ * The rocket pods on either side, its only weapons, fired by the pilot (seat 0) on the fire button.
+ * `HELI_POD_PIVOTS` are the pods' mouths in the hull frame, used in turn, one rocket every
+ * `HELI_ROCKET_COOLDOWN_TICKS`.
  * A rocket leaves at `HELI_ROCKET_LAUNCH_SPEED` over the helicopter's own velocity, along the nose, and
  * is driven at `ROCKET_ACCEL` m/s² up to `ROCKET_MAX_SPEED`: it flies straight, no gravity.
  */
-export const HELI_POD_PIVOTS = [[-1.8, -0.31, 0.0], [1.8, -0.31, 0.0], [-2.5, -0.45, 0.0], [2.5, -0.45, 0.0]] as const
+export const HELI_POD_PIVOTS = [[-1.4, -0.55, 0.09], [1.4, -0.55, 0.09]] as const
 export const HELI_ROCKET_COOLDOWN_TICKS = Math.trunc(TICK_RATE / 5)
 export const HELI_ROCKET_LAUNCH_SPEED = 20.0
+
+/** The tail rotor's hub, on the left of the fin, in the hull frame, metres. */
+export const HELI_TAIL_ROTOR_HUB = [-0.31, 0.59, 4.45] as const
 
 /**
  * The tail rotor and the fin it turns beside, at the end of the boom behind the hull box: its middle and
  * half its size in the hull frame, metres, and what it takes before it is shot away. Unarmoured, unlike
  * the rest: four 20 mm rounds (10 each), or a dozen rifle rounds.
  */
-export const HELI_TAIL_CENTRE = [-0.2, 2.0, 10.2] as const
-export const HELI_TAIL_HALF_EXTENTS = [0.4, 2.0, 1.6] as const
+export const HELI_TAIL_CENTRE = [-0.1, 0.6, 4.4] as const
+export const HELI_TAIL_HALF_EXTENTS = [0.3, 0.85, 0.75] as const
 export const HELI_TAIL_ROTOR_HP = 36
 
 /**
@@ -3017,11 +3010,11 @@ export const HELI_TAIL_ROTOR_HP = 36
  */
 export const HELI_TAILLESS_TORQUE = 3.0
 
-/** The pilot raised behind and above the gunner in the nose. */
-export const HELI_SEAT_HEADS = [[0.0, 0.7, -3.5], [0.0, 0.3, -4.65]] as const
+/** The pilot front right, as helicopter pilots sit, and the other aboard beside them. */
+export const HELI_SEAT_HEADS = [[0.31, 0.75, -0.7], [-0.31, 0.75, -0.7]] as const
 
-/** Where the nose gunner looks from in first person, in the hull frame: their own head in the bubble. */
-export const HELI_GUNNER_EYE = HELI_SEAT_HEADS[1]
+/** The lamp under the nose that is its searchlight, in the hull frame, metres. */
+export const HELI_LAMP = [0.0, -0.5, -1.6] as const
 
 /**
  * The hen (`KIND_HEN`): a giant robot hen on the walker's legs, one driver in a cockpit on its back. It
@@ -4753,21 +4746,26 @@ export const TANK_MG_VEHICLE_DAMAGE = 4
 export const TANK_MG_HEAT = 10.5
 
 /**
- * The technical (`KIND_TECHNICAL`): a long-bonnet pickup with a heavy machine gun on a post in its open
- * bed. A driver and a passenger sit in the cab (seats 0 and 1, the passenger firing their own guns) and
- * the gunner (seat 2) stands in the bed behind the gun, turning with it all the way round. It is tall,
- * on big tyres and long soft springs: it wallows through corners but rides over rough ground.
+ * The technical (`KIND_TECHNICAL`): a pickup with a DShK heavy machine gun on a post in its open bed, at
+ * the size of the real one. A driver and a passenger sit in the cab (seats 0 and 1, the passenger firing
+ * their own guns) and the gunner (seat 2) stands in the bed behind the gun, turning with it all the way
+ * round. On long soft springs it wallows through corners but rides over rough ground.
  */
 export const TECHNICAL_SEATS = 3
-export const TECHNICAL_HALF_EXTENTS = [0.95, 0.4, 2.45] as const
-export const TECHNICAL_WHEEL_RADIUS = 0.58
-export const TECHNICAL_TRACK_HALF = 0.85
-export const TECHNICAL_AXLE_Z = 1.6
+export const TECHNICAL_HALF_EXTENTS = [0.9, 0.4, 2.54] as const
+export const TECHNICAL_WHEEL_RADIUS = 0.405
+export const TECHNICAL_TRACK_HALF = 0.75
+
+/**
+ * Where its front and rear axles are along it, front first: the bonnet overhangs the front wheels by
+ * less than the bed does the rear ones, so the front axle is further from the middle.
+ */
+export const TECHNICAL_AXLES_Z = [-1.771, 1.331] as const
 export const TECHNICAL_HARD_POINT_Y = -0.1
 export const TECHNICAL_SUSPENSION_REST = 0.6
 
 /** Measured by `ride_heights_differ_between_cars` in vehicle.rs. */
-export const TECHNICAL_RIDE_HEIGHT = 1.08
+export const TECHNICAL_RIDE_HEIGHT = 0.9
 export const TECHNICAL_MAX_STEER = 0.5
 
 /** About 108 km/h, a little slower than the jeep. */
@@ -4776,15 +4774,18 @@ export const TECHNICAL_MAX_SPEED = 30.0
 /** The seat that works the machine gun. */
 export const TECHNICAL_MG_SEAT = 2
 
-/** Where the gun turns on top of its post, over the bed and above the cab's roof, so it fires over it. */
-export const TECHNICAL_MG_PIVOT = [0.0, 1.45, 0.9] as const
+/**
+ * Where the gun turns on top of its post, on the barrel's line, over the bed and above the cab's roof,
+ * so it fires over it.
+ */
+export const TECHNICAL_MG_PIVOT = [0.0, 1.043, 1.363] as const
 
 /**
  * The gunner's head from the pivot, with the gun pointing ahead: standing in the bed behind it, their
- * feet on its floor (0.15 m over the hull's middle) and their head 1.64 m above them.
+ * feet on its floor (0.1 m under the hull's middle) and their head 1.64 m above them.
  */
-export const TECHNICAL_MG_HEAD = [0.0, 0.34, 0.75] as const
-export const TECHNICAL_MG_LENGTH = 1.2
+export const TECHNICAL_MG_HEAD = [0.0, 0.51, 0.75] as const
+export const TECHNICAL_MG_LENGTH = 1.155
 
 /** Its elevation, radians (+ is up): steep enough for aircraft. It turns all the way round. */
 export const TECHNICAL_MG_PITCH_MIN = -0.3
@@ -4812,7 +4813,7 @@ export const TECHNICAL_MG_HEAT = 31.0
  * The driver on the left and the passenger in the cab, then the gunner as they stand with the gun ahead
  * (`TECHNICAL_MG_PIVOT` plus `TECHNICAL_MG_HEAD`).
  */
-export const TECHNICAL_SEAT_HEADS = [[-0.42, 1.0, -0.35], [0.42, 1.0, -0.35], [0.0, 1.79, 1.65]] as const
+export const TECHNICAL_SEAT_HEADS = [[-0.425, 0.63, -0.45], [0.425, 0.63, -0.45], [0.0, 1.553, 2.113]] as const
 
 /**
  * How far round its pivot the gun's receiver reaches, and half its height, metres: it turns all the

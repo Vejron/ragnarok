@@ -222,7 +222,7 @@ mod tests {
         assert!(matches!(Way::of(KIND_HELI, 0), Some(Way::Rotor(_))));
         assert!(matches!(Way::of(KIND_PLANE, 0), Some(Way::Wing)));
         assert!(matches!(Way::of(KIND_ION, 0), Some(Way::Fighter { .. })));
-        assert!(Way::of(KIND_HELI, 1).is_none(), "the gunner trains the chin gun by looking");
+        assert!(Way::of(KIND_HELI, 1).is_none(), "the gunship's other seat has nothing to fly");
         assert!(matches!(Way::of(KIND_SUBMARINE, 0), Some(Way::Dive)));
         assert!(Way::of(KIND_SUBMARINE, 1).is_none(), "the officer turns the periscope by looking");
         assert!(Way::of(shared::consts::KIND_JEEP, 0).is_none());

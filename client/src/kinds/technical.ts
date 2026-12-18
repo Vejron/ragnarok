@@ -22,5 +22,5 @@ export const TECHNICAL: VehicleKind = {
       { rig: { name: 'gun', hull: [Math.PI, TECHNICAL_MG_PITCH_MIN, TECHNICAL_MG_PITCH_MAX] }, role: 'gunner', board: 'E: man the machine gun', gauges: ['heat'], stand: true },
     ],
   },
-  fx: { wheels: TECHNICAL_WHEELS, drivenFrom: 0, exhaust: 'pipe', bay: [0, 0.4, -1.75] },
+  fx: { wheels: TECHNICAL_WHEELS, drivenFrom: 0, exhaust: 'pipe', bay: [0, 0.1, -1.95] },
 }

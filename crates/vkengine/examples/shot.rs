@@ -374,6 +374,14 @@ fn main() -> Result<()> {
         let turn = yaw + 0.9;
         let orientation = [0.0, (turn * 0.5).sin(), 0.0, (turn * 0.5).cos()];
         let Some(clip) = clip else {
+            // A vehicle painted by a picture (the gunship) has it in the layers after the people's.
+            let pictures = model.pictures()?;
+            let model = if pictures.is_empty() {
+                model
+            } else {
+                engine.put_pictures(vkengine::engine::PEOPLE_PICTURES, &pictures)?;
+                model.painted_from(vkengine::engine::PEOPLE_PICTURES as u16)
+            };
             let named = |name: &str| node.is_none_or(|node| node == name);
             let mesh = match args.glass {
                 Some(_) => model.shape_of(named, |material| material != vkengine::models::GLASS)?,
@@ -403,7 +411,7 @@ fn main() -> Result<()> {
         // The pictures the people are painted from, once.
         let pictures = model.pictures()?;
         if !pictures.is_empty() && !pictured {
-            engine.put_pictures(&pictures)?;
+            engine.put_pictures(0, &pictures)?;
             pictured = true;
         }
         let skin = model.picture_of(&args.skin).unwrap_or(0);

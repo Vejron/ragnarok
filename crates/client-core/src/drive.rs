@@ -183,6 +183,11 @@ impl Driver {
         self.current.filter(|_| self.id != 0).map_or(0.0, |pose| pose.velocity.iter().map(|v| v * v).sum::<f32>().sqrt())
     }
 
+    /// How fast the predicted vehicle goes, m/s along each of the world's axes; `None` when none is.
+    pub fn velocity(&self) -> Option<[f32; 3]> {
+        self.current.filter(|_| self.id != 0).map(|pose| pose.velocity)
+    }
+
     /// The predicted vehicle's air tank or stamina, a share of full, and its `THRUST_*` flags; `None`
     /// for a kind without a tank, or when none is predicted.
     pub fn thrust(&self) -> Option<(f32, u8)> {

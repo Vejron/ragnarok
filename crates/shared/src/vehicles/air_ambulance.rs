@@ -99,7 +99,7 @@ pub(super) const AIR_AMBULANCE: VehicleDef = VehicleDef {
     seat_heads: &AIR_AMBULANCE_SEAT_HEADS,
     // Nobody shoots from it: it has no guns, and those it carries keep theirs put away.
     crew_guns: false,
-    // Its box is taller than the gunship's, so it starts higher to be clear of the ground.
+    // Its box is tall, so it starts higher to be clear of the ground.
     body: Body { drop_y: 1.3, ..ROTOR },
     spec: Spec {
         half_extents: AIR_AMBULANCE_HALF_EXTENTS,

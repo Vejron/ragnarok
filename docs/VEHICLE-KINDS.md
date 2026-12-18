@@ -177,8 +177,9 @@ a weightless solid (`BUS_BODY_HALF`). `MAX_SEATS` bounds a vehicle's seat list f
 
 ### Technical
 
-`technical.rs`. A long-bonnet pickup in the style of a Land Cruiser 70 with a 14.5 mm heavy machine
-gun on a post in its open bed. Three seats, all in the open and all shootable: the driver, a passenger
+`technical.rs`. An olive pickup with a DShK, a 14.5 mm heavy machine gun, on a post in its open bed, at
+the size of the real one: its front axle is further from its middle than its rear one
+(`TECHNICAL_AXLES_Z`). Three seats, all in the open and all shootable: the driver, a passenger
 who fires their own guns, and a gunner standing in the bed (`stand` on the seat's view) whose hands
 are on the gun.
 
@@ -190,8 +191,11 @@ are on the gun.
   but leans and pitches. Its centre of mass is dropped well below the box to keep it on its wheels at
   full lock.
 
-Built by `build_technical`, with `turret` and `gun` nodes; `TechnicalModel` (`client/src/render/technical.ts`)
-turns and elevates them.
+Imported by `build_technical` (`tools/vehicles/build_car.py`) from a ready-made model in
+`tools/vehicles/dshk/`, with the load in its bed, its undercarriage and the slogans on its paint left out. It
+is painted by the source's pictures (`Paint::Modelled`: no coat), the body's a layer of its own on the Quest
+and the rest shelved into one; its lamps and windows are the game's own, so they break as any car's do. It has
+`turret` and `gun` nodes; `TechnicalModel` (`client/src/render/technical.ts`) turns and elevates them.
 
 ## Emergency services
 
@@ -473,11 +477,16 @@ Model: `tools/vehicles/build_seaplane.py`, with the triplane's node names; `Seap
 
 ### Helicopter
 
-`heli.rs`, `KIND_HELI`. The gunship, at its real size: a pilot behind and above a gunner in the nose,
-both armoured in. The pilot flies it on the rotor model with the collective lever (`Buttons::Collective`)
-and fires the rocket pods under the stub wings in turn; the gunner aims the nose gun, which fires the
-Pbv's 20 mm rounds within an arc about the nose and heats as the Pbv's does. Flight, the searchlight
-and leaving the controls are in [VEHICLES.md](VEHICLES.md). Model: `tools/vehicles/build_heli.py`.
+`heli.rs`, `KIND_HELI`. The gunship, an MD 500 Defender at its real size: skids, a five-blade rotor and
+a rocket pod on each side, its only weapons. Two sit side by side behind armoured glass: the pilot on the
+right, who flies it on the rotor model with the collective lever (`Buttons::Collective`) and fires the
+pods in turn, and one beside them with nothing to fire, who looks round as a passenger does. Flight, the
+searchlight under its nose and leaving the controls are in [VEHICLES.md](VEHICLES.md). Model:
+`tools/vehicles/build_heli.py` imports a ready-made low-poly MD 500 (`tools/vehicles/md500/`, CC-BY,
+credited in `client/public/models/CREDITS.md`). Its meshes, its glass, its cabin's inside and both its
+pictures (the camouflaged airframe and the cabin) are kept as they are; only the pilot's stick is taken
+out, for the game's own. Every gunship wears those pictures as they are, with no coat of its own and no
+weathering over them; both clients draw them.
 
 ### Air ambulance
 
@@ -485,7 +494,7 @@ and leaving the controls are in [VEHICLES.md](VEHICLES.md). Model: `tools/vehicl
 in its fin, a pilot (front right) and three passengers behind glass. It has no guns, and its
 passengers' own are put away (`crew_guns: false`). It does not heal: it fetches people quickly.
 
-On the gunship's rotor model with its own tuning: lighter and faster in level flight, climbing less
+On the gunship's rotor model with its own tuning: faster in level flight, climbing less
 hard, with its blades losing their bite sooner as the air comes down through them (`pitch_flow`).
 Autorotation needs the lever all the way down. It is drawn at its real size, so its engine housing,
 tail boom and fin are solids beside the hull box and its tail meets houses and rounds; the rotor is

@@ -6,7 +6,7 @@ const SIZE = 64
 const rgb = (data: Uint8Array, i: number) => (data[i * 4]! << 16) | (data[i * 4 + 1]! << 8) | data[i * 4 + 2]!
 
 describe('camoPixels', () => {
-  const scheme = [0xc2a868, 0x4e5a38, 0x6e3b2a]
+  const scheme = [0x7b7b3a, 0x9a9278, 0x4e5034, 0x3b3640]
   const { data } = camoPixels(scheme, 1, SIZE)
   const distance = (a: number, b: number) =>
     Math.abs(((a >> 16) & 0xff) - ((b >> 16) & 0xff)) + Math.abs(((a >> 8) & 0xff) - ((b >> 8) & 0xff)) + Math.abs((a & 0xff) - (b & 0xff))
@@ -21,16 +21,20 @@ describe('camoPixels', () => {
     expect(camoPixels(scheme, 2, SIZE).data).not.toEqual(data)
   })
 
-  it('shows every colour, the base coat most, with soft edges between them', () => {
-    const counts = [0, 0, 0]
+  it('shows every colour in shares near the M90 and keeps the splinters hard-edged', () => {
+    const counts = [0, 0, 0, 0]
     let blended = 0
     for (let i = 0; i < SIZE * SIZE; i++) {
       counts[nearest(i)]!++
       if (!scheme.includes(rgb(data, i))) blended++
     }
-    expect(counts.every((n) => n > 0)).toBe(true)
-    expect(Math.max(...counts)).toBe(counts[0])
-    expect(blended).toBeGreaterThan(SIZE * SIZE * 0.05)
+    for (const count of counts) {
+      expect(count).toBeGreaterThan(SIZE * SIZE * 0.12)
+      expect(count).toBeLessThan(SIZE * SIZE * 0.45)
+    }
+    // Only the pixels an edge runs through are mixed.
+    expect(blended).toBeGreaterThan(0)
+    expect(blended).toBeLessThan(SIZE * SIZE * 0.3)
   })
 
   it('tiles: the colours across the wrap are as close as those between neighbours', () => {

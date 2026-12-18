@@ -4,13 +4,11 @@
 //! smashed. Each is a beam of the engine's (`vkengine::lamps`):
 //!
 //! - a car's headlights, from the middle of the front `lamp` surfaces of its model, along its nose;
-//! - a helicopter's searchlight, as its kind's `looks::Searchlight` says: from past the end of a
-//!   gunship's nose gun, along the gun, or fixed under another's nose;
+//! - a helicopter's searchlight, as its kind's `looks::Searchlight` says: fixed under its nose;
 //! - a Titan's searchlight, from under its visor, the way its head faces;
 //! - anything else's headlights, from the middle of the front of its hull.
 
 use looks::Searchlight;
-use shared::vehicles::heli::HELI_GUN_LENGTH;
 use shared::vehicles::vehicle_def;
 use std::collections::HashMap;
 use vkengine::lamps::{Beam, Lamp};
@@ -62,24 +60,16 @@ pub fn has_lamps(kind: u8) -> bool {
 /// Where the lamps of a vehicle of `kind` shine from and the way they point, in its model's frame
 /// (metres about the model's origin, the nose towards -z), and how. `centre` is how far over the
 /// model's origin its middle is, metres; `headlight` the middle of the front lamps of its model, if
-/// it has them (`front_lamps`); `gun` where its gun nods about and the way it points, as trained
-/// (`turret::Lay`). A Titan's is its head's (`client_core::titan::Frame::lamp`).
-pub fn mounted(kind: u8, centre: f32, headlight: Option<[f32; 3]>, gun: Option<([f32; 3], [f32; 3])>) -> ([f32; 3], [f32; 3], Style) {
+/// it has them (`front_lamps`). A Titan's is its head's (`client_core::titan::Frame::lamp`).
+pub fn mounted(kind: u8, centre: f32, headlight: Option<[f32; 3]>) -> ([f32; 3], [f32; 3], Style) {
     let [_, half_y, half_z] = vehicle_def(kind).half_extents();
     let dipped = |dip: f32| {
         let length = (1.0 + dip * dip).sqrt();
         [0.0, -dip / length, -1.0 / length]
     };
-    match looks::look(kind).and_then(|look| look.searchlight) {
-        Some(Searchlight::Gun { past }) => {
-            if let Some((from, along)) = gun {
-                let past = HELI_GUN_LENGTH + past;
-                return (std::array::from_fn(|k| from[k] + along[k] * past), along, SEARCHLIGHT);
-            }
-        }
-        // The lamp's place is in the hull's frame, whose middle is `centre` over the model's origin.
-        Some(Searchlight::Nose { at: [x, y, z], ahead, dip }) => return ([x, y + centre, z - ahead], dipped(dip), SEARCHLIGHT),
-        None => {}
+    // The lamp's place is in the hull's frame, whose middle is `centre` over the model's origin.
+    if let Some(Searchlight::Nose { at: [x, y, z], ahead, dip }) = looks::look(kind).and_then(|look| look.searchlight) {
+        return ([x, y + centre, z - ahead], dipped(dip), SEARCHLIGHT);
     }
     match headlight {
         Some(at) => (at, dipped(DIP), HEADLIGHTS),
@@ -182,7 +172,7 @@ mod tests {
         let at = front_lamps(&[[-0.6, 0.7, -2.0], [0.6, 0.7, -2.1], [0.0, 0.8, 2.0]]).unwrap();
         assert!(near(at, [0.0, 0.7, -2.1 - BEAM_AHEAD]), "{at:?}");
         assert_eq!(front_lamps(&[[0.0, 0.8, 2.0]]), None);
-        let (from, way, style) = mounted(KIND_VOLVO_240, 0.5, Some(at), None);
+        let (from, way, style) = mounted(KIND_VOLVO_240, 0.5, Some(at));
         assert_eq!((from, style), (at, HEADLIGHTS));
         assert!(way[1] < 0.0 && way[2] < 0.0 && (way[1] / way[2] - DIP).abs() < 1e-5, "{way:?}");
     }
@@ -201,20 +191,20 @@ mod tests {
     }
 
     #[test]
-    fn a_tank_shines_from_the_front_of_its_hull_and_a_helicopter_from_under_its_nose_or_its_gun() {
+    fn a_tank_shines_from_the_front_of_its_hull_and_a_helicopter_from_under_its_nose() {
         let [_, half_y, half_z] = vehicle_def(KIND_TANK).half_extents();
-        let (from, _, style) = mounted(KIND_TANK, 1.0, None, None);
+        let (from, _, style) = mounted(KIND_TANK, 1.0, None);
         assert!(near(from, [0.0, 1.0 + HULL_RISE * half_y, -half_z - HULL_AHEAD]), "{from:?}");
         assert_eq!(style, HEADLIGHTS);
-        let (from, way, style) = mounted(KIND_AIR_AMBULANCE, 1.0, None, None);
+        let (from, way, style) = mounted(KIND_AIR_AMBULANCE, 1.0, None);
         assert_eq!(style, SEARCHLIGHT);
         // Its lamp's middle in the hull's frame, 1 m over the model's origin, the beam 0.4 m ahead of it.
         let [x, y, z] = shared::vehicles::air_ambulance::AIR_AMBULANCE_LAMP;
         assert!(near(from, [x, y + 1.0, z - 0.4]) && way[1] < -0.2, "under the nose, dipped: {from:?} {way:?}");
-        let along = [0.0, -0.6, -0.8];
-        let (from, way, _) = mounted(KIND_HELI, 1.0, None, Some(([0.0, 0.5, -3.0], along)));
-        assert_eq!(way, along);
-        assert!(near(from, [0.0, 0.5 - 0.6 * 1.5, -3.0 - 0.8 * 1.5]), "past the end of the gun: {from:?}");
+        // The gunship's too, 0.3 m ahead of it.
+        let (from, way, style) = mounted(KIND_HELI, 1.0, None);
+        let [x, y, z] = shared::vehicles::heli::HELI_LAMP;
+        assert!(style == SEARCHLIGHT && near(from, [x, y + 1.0, z - 0.3]) && way[1] < -0.2, "under its nose, dipped: {from:?} {way:?}");
     }
 
     #[test]

@@ -15,7 +15,7 @@ use crate::paint::{APRON_WIDTH, BED, BED_EDGE, BED_EDGE_WIDTH, FLOORS, FOOT_SHAD
 use crate::prizes::LYING;
 use crate::ragdolls::HEAD_LENGTH;
 use crate::tyres::{CLOD_RATE, CLOD_SPAN, CLOD_SPEED, CLODS, DOWNWASH_HEIGHT, DUST as TYRE_DUST, GRASS, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, JUMP, Kick, MARK_JUMP, MARK_LIFE, MARK_LIFT, MARK_RANGE, MARK_STEP, MARKS, MARKS_KEPT, Marked, PLOUGHED, RUT, SLIP, SLIP_CASES, SNOW, SPRAY_RATE, SPRAY_SPEED, STONES, TYRE_PARTICLES, TYRE_SMOKE, tyre_slip};
-use crate::trees::{BARK, BIRCH_BOW, BIRCH_LEADER, CARVINGS, FOOT, HASH_CASES, LEAFY, LEAVES, Part, ROCK_LEVELS, SINK, SPRUCE, STONE_SHADE, STONES as ROCK_STONES, TREE_FADE, TREE_LEVELS, TREES, TRUNK_BARK, TRUNK_BIRCH, TURN_CASES, hash_at, tree_turn};
+use crate::trees::{BIRCH_BARK, BIRCH_BOW, BIRCH_LEADER, CARVINGS, FOOT, HASH_CASES, LEAFY, LEAVES, PINE_BARK, Part, ROCK_LEVELS, SINK, SPRUCE, STONE_SHADE, STONES as ROCK_STONES, TREE_FADE, TREE_LEVELS, TREES, TRUNK_BARK, TRUNK_BIRCH, TURN_CASES, hash_at, tree_turn};
 use crate::tracers::{DISC_DRIVER, DISC_PUTTER, Ribbon, SHEATH_GLOW, SHEATH_WIDTH, TRACER_OF, TRACERS};
 
 fn list<T>(items: impl IntoIterator<Item = T>, each: impl Fn(T) -> String) -> String {
@@ -91,7 +91,7 @@ fn trees_json() -> String {
         Part::Crown { colour, x, y, z, rx, ry } => format!("{{\"shape\": \"ellipsoid\", \"color\": {colour}, \"y0\": {y}, \"rx\": {rx}, \"ry\": {ry}, \"x\": {x}, \"z\": {z}}}"),
         Part::Cone { colour, y0, y1, radius } => format!("{{\"shape\": \"cone\", \"color\": {colour}, \"y0\": {y0}, \"y1\": {y1}, \"rx\": {radius}}}"),
     };
-    let (l, s) = (LEAVES, SPRUCE);
+    let (l, s, b, p) = (LEAVES, SPRUCE, BIRCH_BARK, PINE_BARK);
     let lines = [
         format!("\"trunks\": {{\"bark\": {TRUNK_BARK}, \"birch\": {TRUNK_BIRCH}}}"),
         format!("\"kinds\": [{}]", list(TREES, |(kind, parts)| format!("\n      [{kind}, [{}]]", list(parts, part)))),
@@ -111,7 +111,14 @@ fn trees_json() -> String {
             s.aspect, s.tiers, s.tips, s.tier[0], s.tier[1], s.jitter[0], s.jitter[1], s.tip, s.notch, s.ring, s.apex, s.under, s.under_point
         ),
         format!("\"birch\": {{\"bow\": {BIRCH_BOW}, \"leader\": {BIRCH_LEADER}}}"),
-        format!("\"bark\": {{\"ridges\": {}, \"plates\": {}, \"near\": {}, \"far\": {}}}", BARK.ridges, BARK.plates, BARK.near, BARK.far),
+        format!(
+            "\"pineBark\": {{\"outer\": {:?}, \"inner\": {:?}, \"furrow\": {:?}, \"width\": {}, \"stretch\": {}, \"furrows\": {}, \"flaking\": {}, \"curl\": {}, \"repeat\": {}, \"fade\": {:?}}}",
+            p.outer, p.inner, p.furrow, p.width, p.stretch, p.furrows, p.flaking, p.curl, p.repeat, p.fade
+        ),
+        format!(
+            "\"birchBark\": {{\"under\": [{}, {}, {}], \"dark\": [{}, {}, {}], \"lenticels\": {}, \"peeling\": {}, \"scars\": {}, \"foot\": [{}, {}], \"repeat\": {}, \"fade\": [{}, {}]}}",
+            b.under[0], b.under[1], b.under[2], b.dark[0], b.dark[1], b.dark[2], b.lenticels, b.peeling, b.scars, b.foot[0], b.foot[1], b.repeat, b.fade[0], b.fade[1]
+        ),
         format!("\"levels\": [{}, {}], \"fade\": {TREE_FADE}, \"rockLevels\": [{}, {}]", TREE_LEVELS.browser[0], TREE_LEVELS.browser[1], ROCK_LEVELS.browser[0], ROCK_LEVELS.browser[1]),
         format!("\"turnChecks\": [{}]", list(TURN_CASES, |(x, z)| format!("[{x}, {z}, {}]", tree_turn(x, z)))),
         format!(
@@ -368,7 +375,7 @@ fn looks_json() -> String {
         let paint = match look.paint {
             Paint::Modelled => "null".into(),
             Paint::Coats(coats) => format!("{{\"coats\": [{}]}}", list(coats, u32::to_string)),
-            Paint::Camo(camo) => format!("{{\"camo\": [{}]}}", list(camo, |[a, b, c]| format!("[{a}, {b}, {c}]"))),
+            Paint::Camo(camo) => format!("{{\"camo\": [{}]}}", list(camo, |[a, b, c, d]| format!("[{a}, {b}, {c}, {d}]"))),
             Paint::Pairs(pairs) => format!("{{\"pairs\": [{}]}}", list(pairs, |[a, b]| format!("[{a}, {b}]"))),
         };
         let slide = look.slide.map_or("null".into(), |s| format!("{{\"stroke\": {}, \"seconds\": {}, \"eased\": {}, \"along\": {}}}", s.stroke, s.seconds, s.eased, s.along));
@@ -380,7 +387,6 @@ fn looks_json() -> String {
         let searchlight = match look.searchlight {
             None => "null".into(),
             Some(Searchlight::Nose { at, ahead, dip }) => format!("{{\"nose\": {}, \"ahead\": {ahead}, \"dip\": {dip}}}", point(Some(at))),
-            Some(Searchlight::Gun { past }) => format!("{{\"past\": {past}}}"),
         };
         let weathering = look.weathering.map_or("null".into(), |w| format!("{{\"wear\": [{}, {}]}}", w.wear[0], w.wear[1]));
         let tracks = look.tracks.map_or("null".into(), |t| format!("{{\"pads\": {}, \"guides\": {}, \"steel\": {}, \"rubber\": {}, \"mud\": {}}}", t.pads, t.guides, t.steel, t.rubber, t.mud));

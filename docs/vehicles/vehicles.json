@@ -1717,9 +1717,9 @@
       "height": 0.800000011920929,
       "hp": 130,
       "kind": 23,
-      "length": 4.900000095367432,
+      "length": 5.079999923706055,
       "lift": "Wheels",
-      "mass": 2010.9599609375,
+      "mass": 1975.10400390625,
       "maxSpeed": 30.0,
       "model": "technical",
       "mountSeat": 2,
@@ -1772,7 +1772,7 @@
       "topSpeed": 30.0,
       "turnRateDeg": 0.0,
       "turretHp": null,
-      "width": 1.899999976158142
+      "width": 1.7999999523162842
     },
     {
       "airframe": null,
@@ -3642,26 +3642,6 @@
           {
             "face": null,
             "glass": false,
-            "mm": 16.0,
-            "name": "armoured glass",
-            "on": "solid 3",
-            "ricochet": 75.0,
-            "slit": false,
-            "slope": 0.0
-          },
-          {
-            "face": null,
-            "glass": false,
-            "mm": 16.0,
-            "name": "armoured glass",
-            "on": "solid 4",
-            "ricochet": 75.0,
-            "slit": false,
-            "slope": 0.0
-          },
-          {
-            "face": null,
-            "glass": false,
             "mm": 10.0,
             "name": "nose",
             "on": "solid 2",
@@ -3672,29 +3652,19 @@
           {
             "face": null,
             "glass": false,
+            "mm": 16.0,
+            "name": "armoured glass",
+            "on": "solid 3",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
             "mm": 10.0,
             "name": "cabin",
-            "on": "solid 5",
-            "ricochet": 75.0,
-            "slit": false,
-            "slope": 0.0
-          },
-          {
-            "face": null,
-            "glass": false,
-            "mm": 10.0,
-            "name": "engine cowling",
-            "on": "solid 6",
-            "ricochet": 75.0,
-            "slit": false,
-            "slope": 0.0
-          },
-          {
-            "face": null,
-            "glass": false,
-            "mm": 10.0,
-            "name": "rear fuselage",
-            "on": "solid 7",
+            "on": "solid 4",
             "ricochet": 75.0,
             "slit": false,
             "slope": 0.0
@@ -3704,6 +3674,26 @@
             "glass": false,
             "mm": 10.0,
             "name": "tail boom",
+            "on": "solid 5",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 10.0,
+            "name": "tail",
+            "on": "solid 7",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 10.0,
+            "name": "rocket pod",
             "on": "solid 8",
             "ricochet": 75.0,
             "slit": false,
@@ -3713,28 +3703,8 @@
             "face": null,
             "glass": false,
             "mm": 10.0,
-            "name": "fin",
+            "name": "rocket pod",
             "on": "solid 9",
-            "ricochet": 75.0,
-            "slit": false,
-            "slope": 0.0
-          },
-          {
-            "face": null,
-            "glass": false,
-            "mm": 10.0,
-            "name": "stub wing",
-            "on": "solid 11",
-            "ricochet": 75.0,
-            "slit": false,
-            "slope": 0.0
-          },
-          {
-            "face": null,
-            "glass": false,
-            "mm": 10.0,
-            "name": "stub wing",
-            "on": "solid 12",
             "ricochet": 75.0,
             "slit": false,
             "slope": 0.0
@@ -3745,60 +3715,23 @@
       "carWheels": false,
       "crew": "Behind armoured glass",
       "crewGuns": false,
-      "density": 108.0,
+      "density": 95.0,
       "doors": [],
       "drive": "All",
       "drone": null,
       "engineForce": 0.0,
       "fuel": 480.0,
       "gait": null,
-      "height": 3.0,
+      "height": 2.4000000953674316,
       "hp": 150,
       "kind": 3,
-      "length": 11.199999809265137,
+      "length": 3.700000047683716,
       "lift": "Rotor",
-      "mass": 7983.36083984375,
+      "mass": 1602.8399658203125,
       "maxSpeed": 0.0,
       "model": "heli",
       "mountSeat": null,
       "mounts": [
-        {
-          "aim": {
-            "centre": 0.0,
-            "pitch": [
-              -42.97183609008789,
-              11.459156036376953
-            ],
-            "slew": 171.88734436035156,
-            "type": "mount",
-            "yawLimit": 57.295780181884766
-          },
-          "ammo": null,
-          "cooldownS": 0.10000000149011612,
-          "fire": {
-            "damage": 45,
-            "name": "Autocannon",
-            "pen": {
-              "calibre": 20.0,
-              "far": 16.0,
-              "farM": 400.0,
-              "kind": "Ball",
-              "near": 28.0
-            },
-            "planeDamage": 20,
-            "range": 400.0,
-            "speed": 280.0,
-            "type": "bullet",
-            "vehicleDamage": 10
-          },
-          "jamRounds": 22.0,
-          "needs": [],
-          "rpm": 600.0,
-          "seat": 1,
-          "sight": false,
-          "spreadDeg": 0.343774676322937,
-          "standIn": null
-        },
         {
           "aim": {
             "type": "fixed"
@@ -3837,7 +3770,7 @@
       "name": "Helicopter",
       "rotor": {
         "ceiling": 120.0,
-        "radius": 8.600000381469727
+        "radius": 4.0
       },
       "seats": 2,
       "slug": "heli",
@@ -3845,7 +3778,7 @@
       "topSpeed": 50.0,
       "turnRateDeg": 0.0,
       "turretHp": null,
-      "width": 2.200000047683716
+      "width": 1.899999976158142
     },
     {
       "airframe": null,

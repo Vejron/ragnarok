@@ -51,7 +51,7 @@ fn main() -> Result<()> {
         }
         "voice" => Seen { voice: Some(Voice { channel: "AB12", heard: 2, talking: false, speaking: &[2], deaf: None }), ..whole },
         "driving" => Seen { vehicle: Some(("Volvo 240", 0.55)), selected: 4, ..whole },
-        "pilot" => Seen { vehicle: Some(("Mi-24", 0.9)), rotor: Some(Rotor { lever: 0.53, speed: 0.97, low: false }), selected: 4, ..whole },
+        "pilot" => Seen { vehicle: Some(("Helicopter", 0.9)), rotor: Some(Rotor { lever: 0.53, speed: 0.97, low: false }), selected: 4, ..whole },
         "captain" => Seen { vehicle: Some(("Submarine", 1.0)), depth: Some(3.8), selected: 4, ..whole },
         "gunner" => Seen { vehicle: Some(("T-55", 0.8)), gun: Some(Gun { round: Some("HE"), range: Some(415.0), loaded: Some(0.4), ..Gun::default() }), selected: 4, ..whole },
         "dead" => Seen { hp: 0, life: Life::Dead { rising: Some(2) }, ..whole },

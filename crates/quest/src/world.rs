@@ -144,8 +144,6 @@ const LEVER_FELT: (f32, f32) = (0.015, 0.3);
 /// How far a trigger is pulled, of its travel, before it works a car's pedal: a resting finger
 /// does not creep the car along.
 const PEDAL_SLACK: f32 = 0.05;
-/// The colour of the figures printed on a cockpit's dials, linear RGBA: near black on their pale faces.
-const DASH_FIGURES: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
 /// How high over the ground the floor of the play area starts, metres.
 const START_HEIGHT: f64 = 0.0;
 
@@ -2432,8 +2430,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         }
                         // Its lamps' beam: a Titan's is its head's, below.
                         if lit > 0.0 && parts.giant.is_none() {
-                            let gun = lay.as_ref().filter(|_| parts.gun.is_some()).map(|lay| (lay.from, lay.along));
-                            shining.push(crate::lamps::lamp(position, orientation, crate::lamps::mounted(shown.kind, parts.centre, parts.headlight, gun), lit));
+                            shining.push(crate::lamps::lamp(position, orientation, crate::lamps::mounted(shown.kind, parts.centre, parts.headlight), lit));
                         }
                         // Its wheels rolled and steered, and its rotors and propeller turned.
                         if !parts.spinners.is_empty() {
@@ -2517,17 +2514,18 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             }
                         }
                         // The cockpit of the one the player pilots: its stick and lever where the hands
-                        // have them, and its dials reading how fast it goes and how high, with the
-                        // figures under the needles. Nobody else sees into it.
+                        // have them, its dials' needles reading how fast it goes and how high, and the
+                        // dash's panel (`client_core::instruments`) printed on their faces and the screen
+                        // between them. Nobody else sees into it.
                         if let (Some(shapes), true, Some(layout)) = (parts.cockpit, own_seat == Some((shown.id, 0)), shared::cockpit::cockpit(shown.kind)) {
                             let physics = &link.client.world.physics;
-                            let speed = match link.client.driver.driving() {
-                                Some(id) if id == shown.id => link.client.driver.speed(),
-                                _ => shown.velocity[0].hypot(shown.velocity[1]),
-                            };
+                            let predicted = link.client.driver.driving().filter(|&id| id == shown.id).and(link.client.driver.velocity());
+                            let speed = predicted.map_or(shown.velocity[0].hypot(shown.velocity[1]), |v| v.iter().map(|k| k * k).sum::<f32>().sqrt());
                             let below = [x as f32, y as f32, z as f32];
                             let ground = physics.ground_under(below).into_iter().chain(physics.water_surface(below[0], below[2])).fold(f32::MIN, f32::max);
-                            let readings = cockpit::Readings { speed, height: (y as f32 - vehicle_def(shown.kind).half_extents()[1] - ground).max(0.0) };
+                            let height = y as f32 - vehicle_def(shown.kind).half_extents()[1] - ground;
+                            let power = if layout.throttle.is_some() { pilot_hands.lever } else { pilot_hands.lift };
+                            let readings = cockpit::Readings::of(orientation, speed, predicted.map_or(0.0, |v| v[1]), height, power);
                             bodies.push(Body { shape: shapes.dash, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
                             let needles = cockpit::needle_turns(readings);
                             let moved = [
@@ -2543,20 +2541,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 let (position, orientation) = moved.on(position, orientation);
                                 bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
                             }
-                            // The figures, on a panel over the dash's face between the dials, a little proud.
-                            dash_sheet.clear();
-                            let up = cockpit::dash_up();
-                            let normal = cockpit::dash_normal();
-                            let middle: [f32; 3] = std::array::from_fn(|k| (layout.dials[0][k] + layout.dials[1][k]) * 0.5 + normal[k] * 0.012);
-                            for (dial, figure) in layout.dials.iter().zip(cockpit::figures(readings)) {
-                                dash_sheet.text([dial[0] - middle[0], -0.04], 0.013, DASH_FIGURES, &figure, vkengine::hud::Align::Centre);
-                            }
-                            let face = times(orientation, shared::quat::from_axes([1.0, 0.0, 0.0], up, normal));
-                            let at = maths::rotate(orientation, middle);
-                            dash_at = Some((std::array::from_fn(|k| position[k] + f64::from(at[k])), face));
+                            client_core::instruments::dash(&mut dash_sheet, readings);
+                            dash_at = Some(client_core::instruments::dash_placed(&layout).on(position, orientation));
                         }
-                        // A car's speedometer, for whoever rides in it: its needle at the speed, and the
-                        // figure under it.
+                        // A car's speedometer, for whoever rides in it: its needle at the speed, and its
+                        // face and the figure under it printed on its panel.
                         if let (Some(needle), true) = (parts.speedo, own_seat.is_some_and(|(vehicle, _)| vehicle == shown.id)) {
                             let speed = match link.client.driver.driving() {
                                 Some(id) if id == shown.id => link.client.driver.speed(),
@@ -2564,13 +2553,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             };
                             let (at, turned) = cockpit::turned(needle.pivot, cockpit::speedo_turn(speed)).on(position, orientation);
                             bodies.push(Body { shape: needle.shape, position: at, orientation: turned, scale: 1.0, glow: 0.0, finish: plain });
-                            dash_sheet.clear();
-                            dash_sheet.text([0.0, -0.043], 0.009, DASH_FIGURES, &cockpit::figures(cockpit::Readings { speed, height: 0.0 })[0], vkengine::hud::Align::Centre);
-                            // The panel lies on the dial's face, a little proud, facing back along the car.
-                            let middle = [needle.pivot[0], needle.pivot[1], needle.pivot[2] + 0.006];
-                            let face = times(orientation, shared::quat::from_axes([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]));
-                            let at = maths::rotate(orientation, middle);
-                            dash_at = Some((std::array::from_fn(|k| position[k] + f64::from(at[k])), face));
+                            client_core::instruments::speedo(&mut dash_sheet, speed);
+                            dash_at = Some(client_core::instruments::speedo_placed(needle.pivot).on(position, orientation));
                         }
                         // A hurt one smokes, black as it dies, and a wreck or one whose fuel is alight burns
                         // (the browser's `smoke.ts`), from over the middle of its body.

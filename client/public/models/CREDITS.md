@@ -10,5 +10,21 @@ Every model in this folder is built by a script in `tools/` (Blender, headless) 
 
 - `strv122.glb`: built by `tools/vehicles/build_strv122.py`, its outlines traced from "Stridsvagn 122B+ (War Thunder)" (https://sketchfab.com/3d-models/stridsvagn-122b-war-thunder-c3d0b95cb14441188690b0d6b74d2431) by KojfDiscord (https://sketchfab.com/KojfDiscord), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). None of its meshes or textures are in the file.
 - `strf.glb`: built by `tools/vehicles/build_strf.py`, its outlines traced from "Stridsfordon 9040C (War Thunder)" (https://sketchfab.com/3d-models/stridsfordon-9040c-war-thunder-52e8cf1e08b54088b74ed92bebff48a9) by KojfDiscord (https://sketchfab.com/KojfDiscord), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). None of its meshes or textures are in the file.
+- `heli.glb`: built by `tools/vehicles/build_heli.py` from "MD-500 Defender Helicopter" (https://sketchfab.com/3d-models/md-500-defender-helicopter-da5daae0fe354269895b58c2ed72e2b8) by Duane's Mind (https://sketchfab.com/duanesmind), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). Its meshes and its two pictures are in the file, the meshes split into the parts the game moves.
+- `technical.glb`: built by `tools/vehicles/build_car.py` (`build_technical`) from "Russian DShK technical" (https://sketchfab.com/3d-models/russian-dshk-technical-a59bb08a4e0f4cfeb2f90ef21cbb15d4) by 42manako (https://sketchfab.com/42manako), licensed under CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/). Its meshes and pictures are in the file, without the load in its bed, its undercarriage and the slogans painted on it, and split into the parts the game moves.
 
-All but Mixamo's clips and the sources of the Strv 122 and the Strf 90 are CC0 1.0 (public domain); no attribution is required for those, it is given as a courtesy. Those two sources are CC-BY-4.0, which requires the credits above.
+All but Mixamo's clips and the sources of the Strv 122, the Strf 90, the helicopter and the technical are CC0 1.0 (public domain); no attribution is required for those, it is given as a courtesy. The first three sources are CC-BY-4.0, which requires the credits above; the technical's is CC-BY-NC-4.0, which requires the credit and allows no commercial use.
+
+## Shaders
+
+- The trees' bark (`pineBark` and `birchBark` in `client/src/render/trees.ts`, `pine_bark` and `birch_bark` in `crates/vkengine/src/shaders/world.wgsl`) is ported from the bark and birch bark of Acurati's Procedural Materials (https://github.com/fresolina/unity-starter-kit/tree/main/packages/procedural-materials, `ProceduralMaterialsBarkSurface.hlsl`, `ProceduralMaterialsBirchBarkSurface.hlsl` and the noise and shapes they use), under the MIT licence:
+
+  > MIT License
+  >
+  > Copyright (c) 2026 Acurati
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

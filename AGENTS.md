@@ -35,7 +35,7 @@ Never edit a `*.generated.*` file by hand. `cd client && npm run regen` rewrites
 | The day and night (`render/daynight.ts`, a palette in `look.ts`, the engine's atmosphere) or the clouds (`engine/src/passes/sky.ts`) | `cd client && UPDATE_QUEST_SKY=1 npx vitest run src/__tests__/quest-sky.spec.ts` | The Quest's baked day and its cloud checks in `crates/vkengine/src/` |
 | The browser's synths (`sound/enginesynth.ts`, `gritsynth.ts`) | `cd client && UPDATE_QUEST_ENGINES=1 npx vitest run src/__tests__/quest-engines.spec.ts` | `crates/quest/src/engines.checks.generated.json` |
 | The browser's ground sampling (`client/src/sim/terrain.ts`) | `cd client && UPDATE_QUEST_GROUND=1 npx vitest run src/__tests__/quest-ground.spec.ts` | `crates/client-core/src/ground.checks.generated.json` |
-| The Quest's HUD font (`tools/hud/`) or the item icons (`client/src/hotbarIcons.ts`) | `cargo run -p vkengine --example atlas` | `crates/vkengine/src/hud/atlas.generated.png` and `glyphs.generated.bin` |
+| The Quest's HUD font (`tools/hud/`) or the item icons (`client/src/hotbarIcons.ts`) | `cargo run -p vkengine --example atlas` | `crates/looks/src/panel/atlas.generated.png` and `glyphs.generated.bin` |
 | A vehicle's numbers, weapons, armour or model | `VEHICLE_SHEET=1 cargo test -p server -- writes_the_vehicle_sheet`, then `node tools/vehicles/build_overview.mjs` (after a model change, `Blender -b -P tools/vehicles/render_overview.py -- --only <slug>` between them) | `docs/vehicles/vehicles.json` and `client/public/vehicles/` |
 
 - **The struct field order is the wire format.** After adding, removing or reordering a field of a message or component, bump `PROTOCOL_VERSION` in `consts.rs`.

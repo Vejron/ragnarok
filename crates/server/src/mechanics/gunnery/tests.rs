@@ -519,55 +519,6 @@ fn a_shell_in_flight_is_in_the_snapshot_and_falls() {
     assert!(after[1] < before[1] - 1.0, "gravity pulls it down: {before:?} to {after:?}");
 }
 
-/// A helicopter with a gunner in seat 1, settled on the ground, with the gunner's first frames queued.
-fn heli_crewed() -> (Game, u32, u32, u32) {
-    let mut game = game();
-    let (gunner, _inbox) = join(&mut game);
-    let vid = heli(&game);
-    seat(&mut game, gunner, vid, 1);
-    let mut seq = 0;
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, 0, 90);
-    (game, gunner, vid, seq)
-}
-
-#[test]
-fn the_nose_gun_follows_the_gunner_within_its_travel() {
-    let (mut game, gunner, vid, mut seq) = heli_crewed();
-    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, gunner, &mut seq, hull + 0.5, -0.3, 0, 60);
-    let gun = turret(&game, vid);
-    let (yaw, pitch) = wanted_angles(&game, vid, 0, gunner);
-    assert!((yaw - 0.5).abs() < 0.1 && pitch < 0.0, "near the look, at the ground it is on: {yaw} {pitch}");
-    assert!((gun.yaw - yaw).abs() < 0.03 && (gun.pitch - pitch).abs() < 0.03, "{gun:?}");
-    // Looking behind or high above asks for more than the mount can do.
-    aim_and_hold(&mut game, gunner, &mut seq, hull + 2.5, 1.0, 0, 120);
-    let gun = turret(&game, vid);
-    assert!((gun.yaw - HELI_GUN_YAW_LIMIT).abs() < 0.01, "{gun:?}");
-    assert!((gun.pitch - HELI_GUN_PITCH_MAX).abs() < 0.01, "{gun:?}");
-}
-
-#[test]
-fn the_nose_gun_fires_a_burst_at_its_rate_and_only_for_the_gunner() {
-    let (mut game, gunner, vid, mut seq) = heli_crewed();
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_FIRE, 60);
-    let fired = turret(&game, vid).shots;
-    let expected = (60 / PBV_CANNON_COOLDOWN_TICKS) as u8;
-    assert!(fired.abs_diff(expected) <= 1, "{fired} rounds in a second, the Pbv's ten: expected about {expected}");
-    // The Pbv's 20 mm rounds fly as bullets, which the client draws from the gun's counter: no shell.
-    assert!(game.seen_projectiles().is_empty());
-
-    // The pilot holding fire works nothing: only seat 1 has the gun.
-    let mut alone = self::game();
-    let (pilot, _inbox) = join(&mut alone);
-    let vid = heli(&alone);
-    seat(&mut alone, pilot, vid, 0);
-    let mut seq = 0;
-    aim_and_hold(&mut alone, pilot, &mut seq, 0.0, 0.0, BUTTON_FIRE, 30);
-    assert_eq!(turret(&alone, vid).shots, 0);
-}
-
 #[test]
 fn the_pilot_fires_rockets_that_accelerate_straight_ahead() {
     let mut game = game();
@@ -578,7 +529,6 @@ fn the_pilot_fires_rockets_that_accelerate_straight_ahead() {
     aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, BUTTON_FIRE, 6);
     let fired = shown(&game, vid, Show::Hidden).shots;
     assert!(fired >= 1, "the pilot's trigger fires the pods");
-    assert_eq!(turret(&game, vid).shots, 0, "the nose gun is the gunner's");
     let speed = |game: &Game| {
         game.world.in_flight().values().filter(|r| r.kind == PROJECTILE_ROCKET).map(|r| vec3::length(r.velocity)).fold(0.0, f32::max)
     };
@@ -589,6 +539,18 @@ fn the_pilot_fires_rockets_that_accelerate_straight_ahead() {
     for rocket in game.world.in_flight().values().filter(|r| r.kind == PROJECTILE_ROCKET) {
         assert!(rocket.velocity[1].abs() < rocket.velocity[0].abs().max(rocket.velocity[2].abs()), "no arc: {rocket:?}");
     }
+}
+
+#[test]
+fn the_gunships_other_seat_fires_nothing() {
+    let mut game = game();
+    let (rider, _inbox) = join(&mut game);
+    let vid = heli(&game);
+    seat(&mut game, rider, vid, 1);
+    let mut seq = 0;
+    aim_and_hold(&mut game, rider, &mut seq, 0.0, 0.0, BUTTON_FIRE, 30);
+    assert_eq!(shown(&game, vid, Show::Hidden).shots, 0, "the pods are the pilot's");
+    assert!(game.world.in_flight().values().all(|r| r.kind != PROJECTILE_ROCKET));
 }
 
 #[test]
@@ -1191,10 +1153,13 @@ fn technical_crewed() -> (Game, u32, u32, u32) {
 fn a_technicals_gun_turns_all_the_way_round_and_only_its_gunner_fires_it() {
     let (mut game, gunner, vid, mut seq) = technical_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
-    // Over the tailgate, then round over the cab.
+    // Over the tailgate, then round over the cab. The gun is laid from the hull, which sits a little
+    // tail down on its rear springs, which carry more of it.
     aim_and_hold(&mut game, gunner, &mut seq, hull + 3.0, 0.2, 0, 120);
     let gun = turret(&game, vid);
-    assert!(wrap_angle(gun.yaw - 3.0).abs() < 0.02 && (gun.pitch - 0.2).abs() < 0.02, "{gun:?}");
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    let tail_down = -shared::quat::rotate(pose.rotation, [0.0, 0.0, 1.0])[1].asin();
+    assert!(wrap_angle(gun.yaw - 3.0).abs() < 0.02 && (gun.pitch - 0.2 - tail_down).abs() < 0.02, "{gun:?} with the tail {tail_down} down");
     aim_and_hold(&mut game, gunner, &mut seq, hull - 0.5, 0.0, BUTTON_FIRE, 120);
     let gun = turret(&game, vid);
     assert!(wrap_angle(gun.yaw + 0.5).abs() < 0.02, "{gun:?}");
@@ -1325,17 +1290,6 @@ fn in_first_person_a_gunner_lays_the_gun_from_its_sights_eye() {
     aim_and_hold(&mut game, gunner, &mut seq, hull + 0.4, -0.12, BUTTON_FIRST_PERSON, 240);
     let (miss, range) = reticle_miss(&game, vid, 1, gunner, Eye { back: 0.0, up: SIGHT_EYE_UP, inside: None });
     assert!(range < 200.0, "the crosshair is on the ground ahead: {range} m");
-    assert!(miss < 0.1, "the round meets it: {miss} m off at {range} m");
-}
-
-#[test]
-fn the_nose_gunners_first_person_reticle_is_where_the_round_lands() {
-    let (mut game, gunner, vid, mut seq) = heli_crewed();
-    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, gunner, &mut seq, hull + 0.3, -0.15, BUTTON_FIRST_PERSON, 240);
-    let eye = Eye { back: 0.0, up: 0.0, inside: Some(HELI_GUNNER_EYE) };
-    let (miss, range) = reticle_miss(&game, vid, 0, gunner, eye);
-    assert!(range < 100.0, "the crosshair is on the ground ahead: {range} m");
     assert!(miss < 0.1, "the round meets it: {miss} m off at {range} m");
 }
 

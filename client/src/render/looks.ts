@@ -13,10 +13,10 @@ type Rgb = number
 type Point = readonly [number, number, number]
 
 /**
- * What a kind's paint is: one coat, camouflage (a base coat and two colours laid over it), or a Titan's
+ * What a kind's paint is: one coat, camouflage (a base coat and three colours laid over it), or a Titan's
  * armour and the colour under it. Which a vehicle wears goes by its id. `null` is drawn as modelled.
  */
-export type Paint = { coats: readonly Rgb[] } | { camo: readonly (readonly [Rgb, Rgb, Rgb])[] } | { pairs: readonly (readonly [Rgb, Rgb])[] } | null
+export type Paint = { coats: readonly Rgb[] } | { camo: readonly (readonly [Rgb, Rgb, Rgb, Rgb])[] } | { pairs: readonly (readonly [Rgb, Rgb])[] } | null
 
 /** How a kind's main gun runs back on its slide when it fires and is pushed home again. */
 export interface Slide {
@@ -50,7 +50,7 @@ export interface KindLook {
   rotor: Rotor | null
   /** How its propeller or screw turns, for a kind whose model has one (`prop`). */
   prop: Prop | null
-  /** Its searchlight, for a helicopter: fixed under its nose, or under its nose gun. */
+  /** Its searchlight, for a helicopter: fixed under its nose. */
   searchlight: Searchlight | null
   /** Its seats inside a closed hull, cabin or cockpit, a bit each by index (`enclosedSeat`). */
   enclosed: number
@@ -101,9 +101,9 @@ export interface Prop {
 /**
  * Where a helicopter's searchlight shines from: a lamp fixed under the nose, its middle at `nose` in the
  * hull's frame, metres, the beam starting `ahead` metres before it and dipped `dip` below the nose (a rise
- * over a run of 1); or a lamp under the nose gun, the beam starting `past` metres beyond the muzzle.
+ * over a run of 1).
  */
-export type Searchlight = { nose: Point; ahead: number; dip: number } | { past: number }
+export type Searchlight = { nose: Point; ahead: number; dip: number }
 
 const BY_KIND = new Map((looks.kinds as unknown as KindLook[]).map((look) => [look.kind, look]))
 
@@ -122,7 +122,7 @@ export function coatsOf(kind: number): readonly Rgb[] {
 }
 
 /** The camouflage schemes of kind `kind`, base coat first. */
-export function camoOf(kind: number): readonly (readonly [Rgb, Rgb, Rgb])[] {
+export function camoOf(kind: number): readonly (readonly [Rgb, Rgb, Rgb, Rgb])[] {
   const paint = lookOf(kind).paint
   if (!paint || !('camo' in paint)) throw new Error(`kind ${kind} is not camouflaged`)
   return paint.camo

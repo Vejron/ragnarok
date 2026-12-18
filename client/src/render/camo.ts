@@ -1,13 +1,20 @@
 import { Geometry, Texture, type PixelData } from '@ragnarok/engine'
-import { smoothstep } from '@/math'
 
-/** Lattice cells across the tile for the patches' coarsest octave, along and up: wider than tall, so they run in bands. */
-const CELLS_U = 3
-const CELLS_V = 5
-/** How much of the tile each sprayed colour covers, the first under the second. */
-const COVERAGE = [0.34, 0.24] as const
-/** How soft a patch's edge is: the share of the tile over which it fades in, as from a spray gun. */
-const FEATHER = 0.09
+/**
+ * The lattice of each splinter colour's coarsest octave across a tile: cells along, cells up, and how
+ * many cells a row is slid along per tile up, which leans the splinters diagonally and still wraps.
+ */
+const LATTICES = [
+  [7, 7, 3],
+  [5, 6, 2],
+  [6, 6, 3],
+] as const
+/** How much of the tile each splinter colour covers where it is laid, in order: khaki, dark green, black. */
+const COVERAGE = [0.34, 0.375, 0.2] as const
+/** How strongly the finer octave breaks a splinter's straight edges into jags. */
+const JAG = 0.45
+/** Samples a pixel is split into along each side, so the hard edges are smoothed over one pixel. */
+const SUPERSAMPLE = 3
 
 /** An integer hash of a lattice point, 0..1. */
 function hash(x: number, y: number, seed: number) {
@@ -16,67 +23,76 @@ function hash(x: number, y: number, seed: number) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
-/** Value noise on a lattice of `pu` × `pv` cells that wraps, at (u, v) in cells. */
-function noise(u: number, v: number, pu: number, pv: number, seed: number) {
-  const x0 = Math.floor(u), y0 = Math.floor(v)
-  const fx = u - x0, fy = v - y0
-  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy)
-  const xa = ((x0 % pu) + pu) % pu, xb = (xa + 1) % pu, ya = ((y0 % pv) + pv) % pv, yb = (ya + 1) % pv
-  const top = hash(xa, ya, seed) + (hash(xb, ya, seed) - hash(xa, ya, seed)) * sx
-  const bottom = hash(xa, yb, seed) + (hash(xb, yb, seed) - hash(xa, yb, seed)) * sx
-  return top + (bottom - top) * sy
+/**
+ * Noise that is linear over each triangle of a lattice of `pu` × `pv` cells, at (a, b) in cells: each
+ * cell is cut along one diagonal or the other by chance, so the field's contours are straight lines
+ * that turn at the triangles' edges, the splinters of a Swedish M90. The lattice wraps along after `pu`
+ * cells and up after `pv`, slid `slide` cells along with each wrap up, so a sheared tile still tiles.
+ */
+function splinter(a: number, b: number, pu: number, pv: number, slide: number, seed: number) {
+  const x0 = Math.floor(a), y0 = Math.floor(b)
+  const fx = a - x0, fy = b - y0
+  const at = (x: number, y: number, salt = 0) => {
+    const wraps = Math.floor(y / pv)
+    return hash((((x - wraps * slide) % pu) + pu) % pu, y - wraps * pv, seed + salt)
+  }
+  const h00 = at(x0, y0), h10 = at(x0 + 1, y0), h01 = at(x0, y0 + 1), h11 = at(x0 + 1, y0 + 1)
+  if (at(x0, y0, 17) < 0.5) {
+    // Cut from the cell's top left to its bottom right.
+    return fx + fy < 1 ? h00 + (h10 - h00) * fx + (h01 - h00) * fy : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fy)
+  }
+  // Cut from the cell's bottom left to its top right.
+  return fx > fy ? h00 + (h10 - h00) * fx + (h11 - h10) * fy : h00 + (h01 - h00) * fy + (h11 - h01) * fx
 }
 
-/** Three octaves of wrapping noise at (x, y) in tiles (0..1 is one tile): broad bands with wavy edges. */
-function fbm(x: number, y: number, seed: number) {
-  let sum = 0, amp = 1, total = 0
-  for (let octave = 0, scale = 1; octave < 3; octave++, scale *= 2, amp *= 0.4) {
-    sum += noise(x * CELLS_U * scale, y * CELLS_V * scale, CELLS_U * scale, CELLS_V * scale, seed + octave * 101) * amp
-    total += amp
-  }
-  return sum / total
+/** Two octaves of splinter noise at (u, v) in tiles on lattice `lattice`, the cells slid along as `v` rises. */
+function shards(u: number, v: number, lattice: readonly [number, number, number], seed: number) {
+  const [nu, nv, slide] = lattice
+  const coarse = splinter(u * nu + v * slide, v * nv, nu, nv, slide, seed)
+  const fine = splinter(u * nu * 2 + v * slide * 2, v * nv * 2, nu * 2, nv * 2, slide * 2, seed + 101)
+  return coarse + fine * JAG
 }
 
 /**
- * A tiling WW2 camouflage, `size` pixels square: `scheme[0]` as the base coat, with each later colour
- * sprayed over it in wavy patches of warped noise whose edges fade, as from a spray gun.
+ * A tiling M90 splinter camouflage, `size` pixels square: `scheme[0]` as the base coat, with each later
+ * colour laid over it in hard-edged angular shards that lean one way, as the Swedish army paints them.
  */
 export function camoPixels(scheme: readonly number[], seed = 1, size = 256): PixelData {
-  const rgb = new Float32Array(size * size * 3)
   const unpack = (c: number) => [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff] as const
-  const [r0, g0, b0] = unpack(scheme[0]!)
-  for (let i = 0; i < size * size; i++) rgb.set([r0, g0, b0], i * 3)
-  const field = new Float32Array(size * size)
-  scheme.slice(1).forEach((color, index) => {
+  const samples = size * SUPERSAMPLE
+  // Which colour each sample is, by the last layer that covers it.
+  const colour = new Uint8Array(samples * samples)
+  const field = new Float32Array(samples * samples)
+  scheme.slice(1).forEach((_, index) => {
     const s = seed * 7919 + index * 31
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const u = x / size, v = y / size
-        // A warp of the domain by more noise bends the bands into waves and fingers.
-        const wu = u + (fbm(u, v, s + 1000) - 0.5) * 0.25
-        const wv = v + (fbm(u, v, s + 2000) - 0.5) * 0.15
-        field[y * size + x] = fbm(wu, wv, s)
-      }
+    const lattice = LATTICES[index % LATTICES.length]!
+    for (let y = 0; y < samples; y++) {
+      for (let x = 0; x < samples; x++) field[y * samples + x] = shards((x + 0.5) / samples, (y + 0.5) / samples, lattice, s)
     }
-    // The edge fades between two quantiles, so its softness is a share of the tile whatever the noise's range.
+    // The edge sits at the quantile that leaves the layer's coverage above it, whatever the noise's range.
     const sorted = Float32Array.from(field).sort()
-    const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * q)))]!
     const cover = COVERAGE[index] ?? COVERAGE[COVERAGE.length - 1]!
-    const lo = at(1 - cover - FEATHER / 2), hi = at(1 - cover + FEATHER / 2)
-    const [r, g, b] = unpack(color)
-    for (let i = 0; i < field.length; i++) {
-      const t = smoothstep(lo, hi, field[i]!)
-      rgb[i * 3] = rgb[i * 3]! + (r - rgb[i * 3]!) * t
-      rgb[i * 3 + 1] = rgb[i * 3 + 1]! + (g - rgb[i * 3 + 1]!) * t
-      rgb[i * 3 + 2] = rgb[i * 3 + 2]! + (b - rgb[i * 3 + 2]!) * t
-    }
+    const edge = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * (1 - cover)))]!
+    for (let i = 0; i < field.length; i++) if (field[i]! >= edge) colour[i] = index + 1
   })
+  const colours = scheme.map(unpack)
   const data = new Uint8Array(size * size * 4)
-  for (let i = 0; i < size * size; i++) {
-    data[i * 4] = Math.round(rgb[i * 3]!)
-    data[i * 4 + 1] = Math.round(rgb[i * 3 + 1]!)
-    data[i * 4 + 2] = Math.round(rgb[i * 3 + 2]!)
-    data[i * 4 + 3] = 255
+  const n = SUPERSAMPLE * SUPERSAMPLE
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let r = 0, g = 0, b = 0
+      for (let sy = 0; sy < SUPERSAMPLE; sy++) {
+        for (let sx = 0; sx < SUPERSAMPLE; sx++) {
+          const c = colours[colour[(y * SUPERSAMPLE + sy) * samples + x * SUPERSAMPLE + sx]!]!
+          r += c[0]; g += c[1]; b += c[2]
+        }
+      }
+      const i = (y * size + x) * 4
+      data[i] = Math.round(r / n)
+      data[i + 1] = Math.round(g / n)
+      data[i + 2] = Math.round(b / n)
+      data[i + 3] = 255
+    }
   }
   return { data, width: size, height: size }
 }
