@@ -624,10 +624,15 @@ Most of it is the browser's look ported to the engine; each module's header name
 - **Rounds** are flown by the shared `client_core::rounds` and `mounted`, and leave from the
   shooter's muzzle as drawn (`Fire`'s `muzzles`), closing on their true line by where they end, so
   each is drawn on one straight line from the muzzle.
-- **A streak** (`vkengine::streaks`) is one quad from the round back to the end of its light, turned
-  once to face the point between the eyes (turned per eye, a shell's streak twisted), added through
-  `tone` so a bright core burns white with no bloom, and never thinner than a few pixels, which keeps a
-  far round from flickering away. A frame's streaks are one draw with no `discard` and no depth.
+- **A streak** (`vkengine::streaks`) is one quad round the line from the round back to the end of
+  its light. The line is laid on each eye's own screen and widened there, and the fragment shader
+  works out the ribbon at each pixel as the browser's `ribbons.ts` does at each point: how old the
+  light is there, so how far it has cooled, narrowed and faded, its width up close and its least
+  pixels far off, a bullet's soft light, rounded head and fading near the eye, a shell's hard core
+  and sheath. The ends are round, so a shell seen from behind its gun is a round spot of light and
+  not a square that turns as it flies. It is added through `tone`, so a bright core burns white with
+  no bloom. A round that stops leaves its streak hanging (`Fire`'s `hung`), going out from its tail
+  over the ribbon's life. A frame's streaks are one draw with no `discard` and no depth.
 - **Particles** (`vkengine::particles`) are made for the tiled GPU. Nothing is simulated: a particle
   is written once at birth, 128 bytes, and the vertex shader works out where it is from its age (drag,
   gravity and wind as one exponential, bounces as three hops), the same sums as `particles::place`,

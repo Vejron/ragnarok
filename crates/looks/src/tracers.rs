@@ -1,8 +1,9 @@
 //! What a round leaves behind it in the air (the browser's `trails.ts`): a hot streak of light, a
 //! tracer, and a line of smoke that hangs, widens and drifts, each a ribbon laid where the round went
 //! and fading as it ages. The browser lays them as ribbons (its engine's `ribbons.ts`). The Quest
-//! draws the hot one as a streak from the round back as far as it flew in the ribbon's life
-//! (`vkengine::streaks`), and the smoke as puffs left along the way (`vkengine::effects::wake`).
+//! draws the hot one as a streak from the round back as far as it flew in the ribbon's life, shaped
+//! and aged along its length as the ribbon is (`vkengine::streaks`), and the smoke as puffs left
+//! along the way (`vkengine::effects::wake`).
 
 use crate::ByClient;
 use crate::effects::BOLT_GREEN;
@@ -53,15 +54,14 @@ pub struct Ribbon {
     pub near_fade: Option<f32>,
     /// Light added to what is behind it (a hot streak), not paint laid over it (smoke).
     pub added: bool,
-    /// Whether a hot streak has a sheath laid round it in the browser (`SHEATH_WIDTH`). A round's thin
+    /// Whether a hot streak has a sheath laid round it (`SHEATH_WIDTH`). A round's thin
     /// tracer has none: round so fine a line the sheath would show as a second, fatter streak.
     pub sheath: bool,
     /// Whether it is drawn as light with no edge, brightest along its middle and fading to nothing at
-    /// its sides, rather than as a solid line (the browser's `soft`; the Quest draws its streak as it
-    /// draws any).
+    /// its sides, rather than as a solid line (the browser's `soft`).
     pub soft: bool,
     /// Whether it swells from a rounded point at its head to its full width, rather than ending square
-    /// (the browser's `round`; the Quest draws its streak as it draws any).
+    /// (the browser's `round`).
     pub round: bool,
     /// Whether the haze of distance falls over it; a hot streak glows through.
     pub fog: bool,

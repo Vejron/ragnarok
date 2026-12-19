@@ -162,6 +162,12 @@ pub struct Fire {
     /// Where each shot in flight was in the frame before, metres, how far it has flown since it
     /// was first seen, metres, and the smoke of its wake it has yet to leave, by its entity.
     behind: HashMap<u32, ([f64; 3], f32, f32)>,
+    /// The shots with a streak that were in the air in the frame before, as `hung` keeps them, by
+    /// their entity, and the hand guns' rounds that were, by their ids.
+    streaked: HashMap<u32, Hung>,
+    aloft: HashMap<u32, Hung>,
+    /// The streaks of rounds that have stopped, hanging where they were laid until they fade.
+    hung: Vec<Hung>,
     /// The blasts the picture has not reached yet: the tick each is seen on, where it is, metres,
     /// how far it harms, metres, how much of each layer it has, and the `WEAPON_*` it was.
     waiting: Vec<(u32, [f64; 3], f32, Blast, u8)>,
@@ -202,6 +208,30 @@ pub struct Fire {
     pub ended: Vec<Ended>,
 }
 
+/// The streak a round laid, as it stops: its light hangs in the air and fades (`Streaks::hanging`),
+/// as the browser's ribbon stays where it was laid.
+#[derive(Clone, Copy, Debug)]
+struct Hung {
+    /// Where the round was, or stopped, metres, the way it was going, how fast, m/s, and how far it
+    /// had flown, metres.
+    at: [f64; 3],
+    heading: [f32; 3],
+    speed: f32,
+    flown: f32,
+    /// Its tracer's hot ribbon.
+    hot: &'static tracers::Ribbon,
+    /// How long ago it stopped, seconds.
+    since: f32,
+}
+
+/// The streaks hanging at most: more are left out.
+const MOST_HUNG: usize = 256;
+
+/// How far it is from `a` to `b`, metres.
+fn apart(a: [f64; 3], b: [f64; 3]) -> f32 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt() as f32
+}
+
 /// A gun round that ended, or flew on through a window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ended {
@@ -218,7 +248,7 @@ pub struct Ended {
 
 impl Fire {
     pub fn new(engine: &mut Engine) -> Result<Self> {
-        Ok(Self { light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, mounted: Mounted::default(), hits: Vec::new(), behind: HashMap::new(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), loose: Vec::new(), kicks: Vec::new(), kicked: Vec::new(), told: Vec::new(), launched: HashSet::new(), ear: None, ended: Vec::new() })
+        Ok(Self { light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, mounted: Mounted::default(), hits: Vec::new(), behind: HashMap::new(), streaked: HashMap::new(), aloft: HashMap::new(), hung: Vec::new(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), loose: Vec::new(), kicks: Vec::new(), kicked: Vec::new(), told: Vec::new(), launched: HashSet::new(), ear: None, ended: Vec::new() })
     }
 
     /// A mark of light at `position`, reaching `size` metres from its middle: yellow, or red.
@@ -337,11 +367,21 @@ impl Fire {
             }
             false
         });
+        // The light of the rounds that stopped before this frame hangs on, older.
+        self.hung.retain_mut(|hung| {
+            hung.since += seconds;
+            hung.since < hung.hot.life
+        });
         let (mounted, stopped) = self.mounted.fly(seconds);
+        let hot_of = |bolt: bool| if bolt { &tracers::BOLT } else { &tracers::BULLET }.hot();
         for round in mounted {
-            let tracer = if round.bolt { &tracers::BOLT } else { &tracers::BULLET };
-            if let Some(hot) = tracer.hot() {
+            if let Some(hot) = hot_of(round.bolt) {
                 streaks.behind(round.position, round.heading, round.speed, round.flown, hot);
+            }
+        }
+        for round in stopped {
+            if let Some(hot) = hot_of(round.bolt) {
+                self.hung.push(Hung { at: round.position, heading: round.heading, speed: round.speed, flown: round.flown, hot, since: 0.0 });
             }
         }
         // Where one stopped on something it sparks, unheard: what is heard is the server's word of it.
@@ -377,11 +417,30 @@ impl Fire {
         self.ended.extend(flown.struck.iter().map(|round| Ended { at: round.at, from: Some(round.at), through: false, fired: Some((round.shooter, round.item)) }));
         self.heard.extend(flown.cracks.iter().map(|&at| Heard::Crack { at }));
         if let Some(hot) = tracers::BULLET.hot() {
+            // One that struck leaves its streak up to where it struck, and one out of range where it
+            // was last drawn.
+            for (id, at) in flown.struck.iter().map(|round| (round.id, Some(round.at))).chain(flown.gone.iter().map(|&id| (id, None))) {
+                if let Some(last) = self.aloft.get(&id) {
+                    let at = at.unwrap_or(last.at);
+                    self.hung.push(Hung { at, flown: last.flown + apart(last.at, at), ..*last });
+                }
+            }
+            self.aloft.clear();
             for round in &flown.flying {
                 streaks.behind(round.position, round.heading, round.speed, round.flown, hot);
+                self.aloft.insert(round.id, Hung { at: round.position, heading: round.heading, speed: round.speed, flown: round.flown, hot, since: 0.0 });
             }
         }
         let in_air = flown.flying.len();
+        // A shot that is gone leaves its streak where it was last drawn.
+        let hung = &mut self.hung;
+        self.streaked.retain(|id, last| {
+            let flies = flying.iter().any(|shot| shot.id == *id);
+            if !flies {
+                hung.push(*last);
+            }
+            flies
+        });
         self.behind.retain(|id, _| flying.iter().any(|shot| shot.id == *id));
         self.owed.retain(|id, _| flying.iter().any(|shot| shot.id == *id));
         self.launched.retain(|id| flying.iter().any(|shot| shot.id == *id));
@@ -398,9 +457,10 @@ impl Fire {
             if let Some(heading) = shot.heading {
                 // Its light reaches back no further than it has come since it was first seen.
                 let (last, flown, owed) = self.behind.entry(shot.id).or_insert((shot.position, 0.0, 0.0));
-                *flown += (0..3).map(|k| (shot.position[k] - last[k]).powi(2)).sum::<f64>().sqrt() as f32;
+                *flown += apart(shot.position, *last);
                 if let Some(hot) = tracer.hot() {
                     streaks.behind(shot.position, heading, shot.speed, *flown, hot);
+                    self.streaked.insert(shot.id, Hung { at: shot.position, heading, speed: shot.speed, flown: *flown, hot, since: 0.0 });
                 }
                 if let Some(smoke) = tracer.smoke().filter(|_| shot.kind != PROJECTILE_ROCKET) {
                     effects::wake(particles, *last, shot.position, smoke, owed);
@@ -424,6 +484,12 @@ impl Fire {
             {
                 effects::trail(particles, shot.position, seconds, smoke, self.owed.entry(shot.id).or_default());
             }
+        }
+        // What hangs of the streaks of the rounds that have stopped, the newest if there are too many.
+        let over = self.hung.len().saturating_sub(MOST_HUNG);
+        self.hung.drain(..over);
+        for hung in &self.hung {
+            streaks.hanging(hung.at, hung.heading, hung.speed, hung.flown, hung.since, hung.hot);
         }
         in_air + mounted
     }

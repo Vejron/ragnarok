@@ -8,25 +8,38 @@
 // (`looks::tracers::SHEATH_WIDTH` and `SHEATH_GLOW`, which `streaks.rs`'s test holds these to).
 static const float SHEATH_WIDTH = 5.0;
 static const float SHEATH_GLOW = 0.12;
-// How wide a streak's core is at its tail, as a share of its width at the round.
-static const float STREAK_TAPER = 0.3;
+// The share of its life over which a rounded streak swells from nothing at its head to its full
+// width, and how near the eye one that fades there is gone altogether, metres (the browser's
+// `ribbons.ts`, which `streaks.rs`'s test holds these to).
+static const float ROUND_HEAD = 0.05;
+static const float NEAR_GONE = 0.3;
+// How near an eye a streak is cut short, metres of depth: nearer, it has no place on the screen.
+static const float STREAK_NEAR = 0.05;
+// What `Streak::shape.w` is the sum of (`streaks.rs`).
+static const uint STREAK_SHEATH = 1u;
+static const uint STREAK_SOFT = 2u;
+static const uint STREAK_ROUND = 4u;
 
 struct Traced {
     float4 clip : SV_Position;
-    // x: how far across the streak this is from its middle line, metres; y: along it, 0 at the
-    // round to 1 at its tail; z: half the sheath's width here, metres.
-    [[vk::location(0)]] float3 uv;
-    // Its light at the round and at the tail, linear.
-    [[vk::location(1)]] nointerpolation float3 hot;
-    [[vk::location(2)]] nointerpolation float3 cool;
-    // How much of its light gets through the haze, times what is left of it.
-    [[vk::location(3)]] nointerpolation float left;
+    // Where this is on the eye's screen, pixels: x along the streak as it is seen, 0 at the end
+    // nearer the round, and y across it from its middle line.
+    [[vk::location(0)]] float2 at;
+    // How much of its light gets through the haze.
+    [[vk::location(1)]] float clear;
+    // x: how long the streak is on this eye's screen, pixels; y and z: how deep into the view its two
+    // ends are, metres; w: how many pixels a metre is one metre off.
+    [[vk::location(2)]] nointerpolation float4 span;
+    // How old the light at its two ends is, as shares of its life.
+    [[vk::location(3)]] nointerpolation float2 ages;
+    [[vk::location(4)]] nointerpolation uint index;
 }
 
-// A tracer: a flat strip from the round to the end of its light, two triangles, as wide as its
-// sheath. The whole strip is turned one way, to face the point between the eyes from where it
-// passes them nearest, so it is flat, straight and the same thing to both eyes. Far off it is kept
-// a few pixels wide, so it does not flicker away.
+// A tracer: the line from the round to the end of its light, laid on each eye's own screen and
+// given its width there, so it is the same line of light whichever way it is looked along and never
+// turns about itself. The four corners hold the whole of it, the round ends past its two points
+// among them, and `streak_fs` works out how wide it is at each pixel. Its corners are already
+// places on the screen (a `w` of 1), so everything between them is spread evenly over the screen.
 [shader("vertex")]
 Traced streak_vs(uint vertex : SV_VulkanVertexID, uint index : SV_VulkanInstanceID, uint view : SV_ViewID) {
     let s = streaks[index];
@@ -34,54 +47,100 @@ Traced streak_vs(uint vertex : SV_VulkanVertexID, uint index : SV_VulkanInstance
     // round's right and the tail's right.
     let at_tail = vertex == 2u || vertex == 3u || vertex == 5u;
     let side = select(vertex == 1u || vertex == 4u || vertex == 5u, 1.0, -1.0);
-    let end = select(at_tail, s.tail.xyz, s.head.xyz);
-    let eyes = (frame.eye[0].xyz + frame.eye[1].xyz) * 0.5;
-    let run = s.tail.xyz - s.head.xyz;
-    let nearest = s.head.xyz + run * clamp(dot(eyes - s.head.xyz, run) / max(dot(run, run), 1e-8), 0.0, 1.0);
-    let facing = normalize(nearest - eyes + float3(0.0, 0.0, 1e-6));
-    // Across the strip: square to the way it runs and to the way it is looked at. One seen dead end
-    // on has no such way, and any will do.
-    var across = cross(run, facing);
-    let level = cross(facing, float3(0.0, 1.0, 0.0));
-    across = select(dot(across, across) > 1e-8 * dot(run, run), across, select(dot(level, level) > 1e-6, level, float3(1.0, 0.0, 0.0)));
-    across = normalize(across);
-    // Each end reaches half its width past its point, the way the strip runs as it is seen, so a
-    // streak seen end on is still a spot of light.
-    var past = cross(across, facing);
-    past *= select(dot(past, run) >= 0.0, 1.0, -1.0);
-    // How many pixels a metre is at the end's distance: the projection's second row is as long as
-    // the cotangent of half the view's height.
-    let per_metre = clip_rise(view) / max(seen(view, end).w, 1e-3) * frame.eye[view].w * 0.5;
-    // As wide as the round up close, never under its least pixels, and never over its widest, as
-    // the browser's ribbon is narrowed.
-    let half_width = min(s.hot.w, max(s.head.w, s.tail.w / max(per_metre, 1e-3))) * SHEATH_WIDTH * 0.5;
-    let world = end + across * (side * half_width) + past * (select(at_tail, 1.0, -1.0) * half_width);
-
+    var head = seen(view, s.head.xyz);
+    var tail = seen(view, s.tail.xyz);
+    var ages = s.shape.xy;
     var output: Traced;
-    output.clip = seen(view, world);
-    output.uv = float3(side * half_width, select(at_tail, 1.0, 0.0), half_width);
-    output.hot = s.hot.rgb;
-    output.cool = s.cool.rgb;
+    output.index = index;
+    if (head.w < STREAK_NEAR && tail.w < STREAK_NEAR) {
+        // All of it is behind the eye: nothing is drawn.
+        output.clip = float4(0.0, 0.0, 0.0, 1.0);
+        output.at = float2(0.0, 0.0);
+        output.clear = 0.0;
+        output.span = float4(0.0, 1.0, 1.0, 1.0);
+        output.ages = float2(1.0, 1.0);
+        return output;
+    }
+    // An end behind the eye is brought forward along the streak to just before it.
+    if (head.w < STREAK_NEAR) {
+        let f = (STREAK_NEAR - head.w) / (tail.w - head.w);
+        head = lerp(head, tail, f);
+        ages.x = lerp(ages.x, ages.y, f);
+    } else if (tail.w < STREAK_NEAR) {
+        let f = (STREAK_NEAR - tail.w) / (head.w - tail.w);
+        tail = lerp(tail, head, f);
+        ages.y = lerp(ages.y, ages.x, f);
+    }
+    // How many pixels a metre is one metre off, and a step of clip space each way: the projection's
+    // rows are as long as the cotangents of half the view's width and height, and a pixel is square.
+    let c = view * 4u;
+    let rise = clip_rise(view);
+    let run = length(float3(frame.view_proj[c].x, frame.view_proj[c + 1u].x, frame.view_proj[c + 2u].x));
+    let per_metre = rise * frame.eye[view].w * 0.5;
+    let pixels = float2(per_metre / run, per_metre / rise);
+    let from = head.xy / head.w * pixels;
+    let to = tail.xy / tail.w * pixels;
+    let length_seen = length(to - from);
+    // One seen dead end on runs no way over the screen, and any will do: it is a round spot.
+    let along = select(length_seen > 1e-3, (to - from) / max(length_seen, 1e-3), float2(1.0, 0.0));
+    // Half the most it can be wide at each end, pixels: its core never under its least, and its
+    // sheath round that.
+    let widest = select((uint(s.shape.w) & STREAK_SHEATH) != 0u, SHEATH_WIDTH, 1.0) * 0.5;
+    let half_head = max(s.head.w * lerp(1.0, s.cool.w, ages.x) * per_metre / head.w, s.tail.w) * widest;
+    let half_tail = max(s.head.w * lerp(1.0, s.cool.w, ages.y) * per_metre / tail.w, s.tail.w) * widest;
+    // The corners stand the wider end's half width past each point, and as far out to the sides as
+    // holds the round end there and the straight sides between.
+    let reach = max(half_head, half_tail);
+    let spread = abs(half_head - half_tail) * reach / max(length_seen, 1e-3);
+    let out_by = min(select(at_tail, half_tail, half_head) + spread, reach);
+    let lie = float2(select(at_tail, length_seen + reach, -reach), side * out_by);
+    let end = select(at_tail, tail, head);
+    let place = from + along * lie.x + float2(-along.y, along.x) * lie.y;
+    output.clip = float4(place / pixels, end.z / end.w, 1.0);
+    output.at = lie;
     // Light that is added fades into the haze, to nothing.
-    output.left = s.cool.w * exp(-length(end - eyes) * frame.tint.w);
+    output.clear = exp(-length(select(at_tail, s.tail.xyz, s.head.xyz) - frame.eye[view].xyz) * frame.tint.w);
+    output.span = float4(length_seen, head.w, tail.w, per_metre);
+    output.ages = ages;
     return output;
 }
 
-// A pixel of a tracer: a hot core that narrows, cools and dies away towards the tail, in a soft
-// sheath of the tail's colour. Its light is added to what is behind it (`Blend::Multiplied`, hiding
+// A pixel of a tracer, as the browser's ribbon has it: a core that narrows by its taper, cools and
+// dies away as its light ages towards the tail, as wide as the round up close and never under its
+// least pixels far off; a hard core has a soft sheath of the tail's colour round it, and a soft one
+// is light with no edge. Its light is added to what is behind it (`Blend::Multiplied`, hiding
 // nothing), and a core bright enough burns white in `tone`, as the browser's does.
 [shader("fragment")]
 float4 streak_fs(Traced input) : SV_Target {
-    // The strip's two ends differ in width, so how far across a pixel is comes from its metres
-    // and the width where it is: a share worked out at the corners would bend along the strip's
-    // diagonal.
-    let off = min(abs(input.uv.x) / max(input.uv.z, 1e-6), 1.0);
-    let core = smoothstep(1.0, 0.25, off * SHEATH_WIDTH / lerp(1.0, STREAK_TAPER, input.uv.y));
-    let sheath = (1.0 - off) * (1.0 - off) * SHEATH_GLOW;
-    // The round's own end is rounded off over the first of its length.
-    let fade = (1.0 - input.uv.y) * (1.0 - input.uv.y) * smoothstep(0.0, 0.04, input.uv.y);
-    let light = half3(lerp(input.hot, input.cool, input.uv.y) * core + input.cool * sheath);
-    return float4(half4(tone(light) * half(fade * input.left), 0.0h));
+    let s = streaks[input.index];
+    let flags = uint(s.shape.w);
+    // How far along the streak this pixel is in the world: what is even over the screen is not
+    // even along a line that draws away.
+    let share = clamp(input.at.x / max(input.span.x, 1e-3), 0.0, 1.0);
+    let along = share * input.span.y / lerp(input.span.z, input.span.y, share);
+    let age = lerp(input.ages.x, input.ages.y, along);
+    let depth = lerp(input.span.y, input.span.z, along);
+    let per_metre = input.span.w / depth;
+    let taper = lerp(1.0, s.cool.w, age);
+    var width = min(s.hot.w * taper, max(s.head.w * taper, s.tail.w / per_metre));
+    if ((flags & STREAK_ROUND) != 0u) {
+        // A quarter of an ellipse from its tip to its full width.
+        let k = 1.0 - clamp(age / ROUND_HEAD, 0.0, 1.0);
+        width *= sqrt(1.0 - k * k);
+    }
+    // How far this pixel is from the streak's middle line, round its two ends, in half widths.
+    let past = input.at.x - clamp(input.at.x, 0.0, input.span.x);
+    let off = length(float2(past, input.at.y)) / max(width * per_metre * 0.5, 1e-4);
+    let soft = saturate(1.0 - off);
+    let core = select((flags & STREAK_SOFT) != 0u, soft * soft, smoothstep(1.0, 0.25, off));
+    let glow = saturate(1.0 - off / SHEATH_WIDTH);
+    let sheath = select((flags & STREAK_SHEATH) != 0u, glow * glow * SHEATH_GLOW, 0.0);
+    var fade = (1.0 - age) * (1.0 - age) * input.clear;
+    if (s.shape.z > 0.0) {
+        fade *= smoothstep(NEAR_GONE, s.shape.z, depth);
+    }
+    let light = half3(lerp(s.hot.rgb, s.cool.rgb, age) * core + s.cool.rgb * sheath);
+    return float4(half4(tone(light) * half(fade), 0.0h));
 }
 
 // How far the air's churning has carried a particle of `seed` at `age` seconds, for each m/s of its

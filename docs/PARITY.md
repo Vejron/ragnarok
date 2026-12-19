@@ -114,7 +114,8 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | A blast's particles | Flipbook fireball and smoke, 32 sparks, a ring of 12 | Billows, 22 sparks, a ring of 9 | On purpose: two thirds of each layer; the weights, colours and lights are one copy |
 | A hot streak with no least width of its own | Thinner than a pixel far off | Never under 2 pixels | On purpose: one that thin flickers in the headset (`looks::tracers::LEAST_PIXELS`) |
 | A tracer's smoke | A ribbon that kinks and spreads by its `wander` | Puffs every 2 m | The Quest has no ribbons; the colours, opacity, life, width and drift are the ribbon's |
-| A hot streak's taper | To a tenth of its width (a bullet's and a torpedo's a fifth) | To three tenths, in `effects.slang` | The Quest's core is shaped by a smoothstep |
+| A hot streak's line | The points the round was at, so a shell's bends with its arc | Straight back from the round along the way it is going | The Quest keeps no points; the ribbon's life is too short for the bend to show |
+| A hot streak's ends | Square, but for a bullet's rounded head | Round | A square end seen end on is a square of light in the headset |
 | Where a wheel meets the ground | Each kind's `WheelLayout` (`slip.ts`); the walkers, drones, guns and the Titan take the jeep's | The physics' own axles and springs (`Wheels::of`) | The browser's for those kinds are a stand-in |
 | A wheel in the air | Its contact over 0.3 m above the ground | Hanging over 0.15 m above it | The browser's contact is at ride height, the Quest's at the spring's full stretch |
 | A colour taken to linear light | The sRGB curve | A power of 2.2 | The Quest's shader; darks come out a little darker |
@@ -156,7 +157,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
   - A Titan's arm is not knocked by the rounds striking it (`Animated::knock`): the Quest's hull marks do not say which part was struck.
 - **Blasts:** the tumbling chunks and the fragments that trail smoke (`Blast::chunks`), the shockwave over the ground, and the earth, sparks and fire thrown ahead the way the shell flew (`lean`).
 - **In the air:** a golf ball's and a disc's flight and their faint streaks.
-- **Guns:** the flash's cards from the baked book, its star and the glow on the screen (`MuzzleFlashes`, `Muzzle::star`), sparks as lines of light and the embers (`embers`), a muzzle's tongue of flame, the brake's jets, the dust it lifts, and the barrel smoking after (`Muzzle::flame`, `brake`, `dust`, `linger`); a blaster's green flash is its light and glow alone. A round's tracer as a soft streak fading near the eye (`Ribbon::soft`, `round`, `near_fade`): the Quest draws it whole to the muzzle, as its other streaks, with the faint glow they have inside their quad.
+- **Guns:** the flash's cards from the baked book, its star and the glow on the screen (`MuzzleFlashes`, `Muzzle::star`), sparks as lines of light and the embers (`embers`), a muzzle's tongue of flame, the brake's jets, the dust it lifts, and the barrel smoking after (`Muzzle::flame`, `brake`, `dust`, `linger`); a blaster's green flash is its light and glow alone.
 - **Destruction:**
   - Placed cubes are not drawn.
   - A crater has no scorch, and what stands by it stays at the old ground.

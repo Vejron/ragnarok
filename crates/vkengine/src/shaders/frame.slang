@@ -248,8 +248,12 @@ struct Streak {
     // Its light at the round, linear, as bright as its glow; w: the most the core is drawn wide
     // however far off, metres.
     float4 hot;
-    // Its light at the tail; w: how much of its light is left, 0 to 1.
+    // Its light at the tail; w: how wide it is at its tail against at the round.
     float4 cool;
+    // x and y: how old the light at the round's end and at the tail's is, as shares of its life;
+    // z: how far from the eye it is whole, metres, or 0 for one that does not fade near it; w: the
+    // sum of 1 for a sheath round it, 2 for soft light with no edge and 4 for a rounded head.
+    float4 shape;
 }
 [[vk::binding(23, 0)]] StructuredBuffer<Streak> streaks;
 // The pictures the people are painted from: their clothes' atlas cut into layers, and their skins
