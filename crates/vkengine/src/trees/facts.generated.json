@@ -1,17 +1,17 @@
 {
   "frames": 8,
-  "framePx": 64,
+  "framePx": 128,
   "tiles": 3,
-  "atlasPx": 1536,
+  "atlasPx": 3072,
   "margin": 1.0666666666666667,
-  "spread": 3,
+  "spread": 6,
   "sprayWidth": 1024,
   "sprayPx": 256,
   "spraySpread": 4,
   "sums": {
     "shapes": "1f2f819c",
     "spray": "7cc413cd",
-    "albedo": "abeee633",
-    "depth": "db441d63"
+    "albedo": "dcb1bb27",
+    "depth": "97c105af"
   }
 }

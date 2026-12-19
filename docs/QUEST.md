@@ -770,7 +770,10 @@ read at the vertices, a lake-wide quad showed streaks.
 **Trees are the browser's own**, instanced within 500 m. `quest-trees.spec.ts` runs the browser's
 code (`trees.ts`, `leafspray.ts`, `impostors.ts`) and writes into `trees/` each kind's solid, the
 picture of sprays its leaf cards show, and the impostors' atlas: 64 pictures of each kind from round
-it, colour and normal. `trees.rs` makes each kind's shapes of them, once in the arena.
+it, colour and normal. The atlas is twice as fine each way as the browser's own (`QUEST_IMPOSTOR_SHEET`:
+128 texels a picture, 3072² in all), and its leaf cards carry their sprays' light and dark, since a
+tree here is its impostor from 30 m and not from 80. Four times as fine is sharper still but is 150 MB
+a picture uncompressed. `trees.rs` makes each kind's shapes of them, once in the arena.
 
 **A leaf card and an impostor are each drawn in two parts**, since a shader that discards, or writes
 its coverage, is depth tested after it is shaded on this GPU, and a crown is thirty layers of cards

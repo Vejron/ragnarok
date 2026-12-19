@@ -302,26 +302,47 @@ export function leafSpray(): Uint8Array {
   return (drawn ??= bakeLeafSpray())
 }
 
-/** How many texels a side the squares are that `sprayShows` counts leaves in. */
-const BLOCK = 16
 /** The share of a square that must be leaf for a card to show there from far off. */
 const SHOWS_FROM = 0.3
-let shares: Float32Array | undefined
+/** For each size of square, the share of each that is leaf, and after them the leaves' mean red, green and blue in each. */
+const counted = new Map<number, Float32Array>()
+
+/** What `sprayCut` has counted in the picture's squares of `block` texels a side. */
+function squares(block: number): Float32Array {
+  let found = counted.get(block)
+  if (!found) {
+    const [wide, high] = [LEAF_SPRAY_WIDTH / block, LEAF_SPRAY_PX / block]
+    const pixels = leafSpray()
+    found = new Float32Array(wide * high * 4)
+    for (let y = 0; y < LEAF_SPRAY_PX; y++) {
+      for (let x = 0; x < LEAF_SPRAY_WIDTH; x++) {
+        const from = (y * LEAF_SPRAY_WIDTH + x) * 4
+        if (pixels[from + 3]! < 128) continue
+        const square = Math.floor(y / block) * wide + Math.floor(x / block)
+        found[square]! += 1
+        for (let channel = 0; channel < 3; channel++) found[wide * high * (1 + channel) + square]! += pixels[from + channel]! * 2 / 255
+      }
+    }
+    for (let square = 0; square < wide * high; square++) {
+      for (let channel = 0; channel < 3; channel++) found[wide * high * (1 + channel) + square] = found[square]! > 0 ? found[wide * high * (1 + channel) + square]! / found[square]! : 1
+      found[square]! /= block * block
+    }
+    counted.set(block, found)
+  }
+  return found
+}
 
 /**
- * Whether a leaf card shows at `u`, `v` of the picture from as far off as a tree's impostor is seen,
- * where a leaf is smaller than a pixel: where enough of the picture round there is leaf. A card is then
- * the rough shape of its spray, not its square.
+ * A leaf card as a tree's impostor pictures it, where a texel of the picture spans about `block` texels
+ * a side of the leaves' own and a leaf may be smaller than it. The card `shows` at `u`, `v` of the
+ * leaves' picture where enough of the square round there is leaf: it is then the rough shape of its
+ * spray, not its square. Its `tint` is what the leaves in that square multiply the crown's colour by.
  */
-export function sprayShows(u: number, v: number): boolean {
-  const [wide, high] = [LEAF_SPRAY_WIDTH / BLOCK, LEAF_SPRAY_PX / BLOCK]
-  if (!shares) {
-    const pixels = leafSpray()
-    shares = new Float32Array(wide * high)
-    for (let y = 0; y < LEAF_SPRAY_PX; y++) for (let x = 0; x < LEAF_SPRAY_WIDTH; x++) if (pixels[(y * LEAF_SPRAY_WIDTH + x) * 4 + 3]! >= 128) shares[Math.floor(y / BLOCK) * wide + Math.floor(x / BLOCK)]! += 1 / (BLOCK * BLOCK)
-  }
-  const x = Math.min(wide - 1, Math.max(0, Math.floor(u * wide))), y = Math.min(high - 1, Math.max(0, Math.floor(v * high)))
-  return shares[y * wide + x]! >= SHOWS_FROM
+export function sprayCut(block: number): { shows: (u: number, v: number) => boolean; tint: (u: number, v: number, channel: number) => number } {
+  const [wide, high] = [LEAF_SPRAY_WIDTH / block, LEAF_SPRAY_PX / block]
+  const found = squares(block)
+  const square = (u: number, v: number) => Math.min(high - 1, Math.max(0, Math.floor(v * high))) * wide + Math.min(wide - 1, Math.max(0, Math.floor(u * wide)))
+  return { shows: (u, v) => found[square(u, v)]! >= SHOWS_FROM, tint: (u, v, channel) => found[wide * high * (1 + channel) + square(u, v)]! }
 }
 
 /** The picture: `LEAF_SPRAY_WIDTH` by `LEAF_SPRAY_PX` texels of red, green, blue and alpha. */

@@ -240,7 +240,7 @@ nothing in place.
   shades only what is in front. A card seen along its edge is left out, since its leaves would be
   streaks, and one far off is cut at the outline of the smaller picture read there, drawn out a little
   with each smaller copy so that needles thinner than a pixel still cover. In the impostor's pictures a leaf is smaller than a pixel, so a card
-  is drawn there as the rough shape of its spray (`sprayShows`, the `CutOut` `bakeImpostor` takes).
+  is drawn there as the rough shape of its spray (`sprayCut`, the `CutOut` `bakeImpostor` takes).
   The shadow is the coarse shape's, as every tree's is.
 - **Spruce** (`spruceShape`): six tiers of drooping boughs, each a leaf card showing a bough from above
   (`SPRUCE_SPRAY`): a fan of twigs, widest a third of the way out, every twig a thick cord of short
@@ -300,6 +300,8 @@ An impostor is one quad showing pictures of the solid (`impostors.ts`). When the
 arrives, each kind's full mesh is drawn on the CPU (in a worker, `render/treebake.ts`) from 64 directions
 over the upper half of the sky (a hemi-octahedral grid of 8 × 8, its edge the horizon), 64 pixels a
 picture, into one atlas of all nine kinds (1536² colour and coverage, and 1536² normal and depth).
+The bake takes how fine to draw as an `ImpostorSheet`; the browser's is `IMPOSTOR_SHEET`, and the
+Quest's files are baked on a finer one ([QUEST.md](QUEST.md#the-engine)).
 
 - **A picture frames the upright cylinder that holds the tree** (`frameExtent`), not its bounding sphere.
 - **Coverage is a signed distance to the true outline** (the mesh's edges between faces toward and away

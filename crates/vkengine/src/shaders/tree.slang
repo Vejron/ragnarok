@@ -49,13 +49,13 @@ float3 bark_normal(float height, float2 dmx, float2 dmy, float3 normal, float3 w
 // each way, the texels a side of one, the kinds' tiles each way, the atlas's side, and how much wider
 // than the tree's cylinder a picture is.
 static const float FRAMES = 8.0;
-static const float FRAME_PX = 64.0;
+static const float FRAME_PX = 128.0;
 static const float TILES = 3.0;
-static const float ATLAS_PX = 1536.0;
+static const float ATLAS_PX = 3072.0;
 static const float MARGIN = 1.066667;
 // The texels over which a picture's coverage runs from none to whole either side of its outline: the
 // impostors' and the leaves' (`facts.generated.json`).
-static const float SPREAD = 3.0;
+static const float SPREAD = 6.0;
 static const float SPRAY_SPREAD = 4.0;
 static const float2 SPRAY_PX = float2(1024.0, 256.0);
 // The triangles the inside of an impostor's picture has, and the whole of it (`trees::OUTLINE`).

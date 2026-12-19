@@ -31,6 +31,32 @@ export const IMPOSTOR_PAD = 2
 /** How much wider a picture is than the cylinder it frames, for that margin. */
 export const IMPOSTOR_MARGIN = IMPOSTOR_FRAME_PX / (IMPOSTOR_FRAME_PX - 2 * IMPOSTOR_PAD)
 
+/**
+ * How finely an atlas is drawn: the texels across a picture and across the atlas, and the spread and
+ * the pad in those texels. A finer sheet has more of each alike, so a picture frames the same of its
+ * tree (`IMPOSTOR_MARGIN`) and its coverage runs over the same stretch of it.
+ */
+export interface ImpostorSheet {
+  framePx: number
+  atlasPx: number
+  spread: number
+  pad: number
+  /** How many texels of the leaves' picture a side a texel of a card spans, about (`sprayCut`). */
+  leafBlock: number
+}
+
+/** The sheet with `times` the browser's texels each way across a picture. */
+export function impostorSheet(times: number): ImpostorSheet {
+  return { framePx: IMPOSTOR_FRAME_PX * times, atlasPx: IMPOSTOR_ATLAS_PX * times, spread: IMPOSTOR_SPREAD * times, pad: IMPOSTOR_PAD * times, leafBlock: 16 / times }
+}
+/** The browser's sheet, baked as the game starts and shown from 80 m. */
+export const IMPOSTOR_SHEET = impostorSheet(1)
+/**
+ * The Quest's sheet, baked into its files (`quest-trees.spec.ts`): its trees are their impostors from
+ * 30 m, where a picture of the browser's fineness is a blur.
+ */
+export const QUEST_IMPOSTOR_SHEET = impostorSheet(2)
+
 type V3 = [number, number, number]
 
 /**
@@ -105,16 +131,16 @@ export function frameExtent(v: V3, frame: ImpostorFrame): [number, number] {
   return [frame.across * IMPOSTOR_MARGIN, (frame.across * v[1] + frame.half * Math.hypot(v[0], v[2])) * IMPOSTOR_MARGIN]
 }
 
-/** The atlas: colour and coverage (sRGB), and normal and depth (linear), each `IMPOSTOR_ATLAS_PX` square, RGBA8. */
+/** The atlas: colour and coverage (sRGB), and normal and depth (linear), each its sheet's `atlasPx` square, RGBA8. */
 export interface ImpostorAtlas {
   albedo: Uint8Array
   normalDepth: Uint8Array
 }
 
 /** The pixel at which kind tile `tile`'s picture `(i, j)` starts, column and row. */
-export function frameOrigin(tile: number, i: number, j: number): [number, number] {
-  const kindPx = IMPOSTOR_FRAMES * IMPOSTOR_FRAME_PX
-  return [(tile % IMPOSTOR_TILES) * kindPx + i * IMPOSTOR_FRAME_PX, Math.floor(tile / IMPOSTOR_TILES) * kindPx + j * IMPOSTOR_FRAME_PX]
+export function frameOrigin(tile: number, i: number, j: number, framePx = IMPOSTOR_FRAME_PX): [number, number] {
+  const kindPx = IMPOSTOR_FRAMES * framePx
+  return [(tile % IMPOSTOR_TILES) * kindPx + i * framePx, Math.floor(tile / IMPOSTOR_TILES) * kindPx + j * framePx]
 }
 
 /** A linear colour channel (0 to 1) as an sRGB byte: the inverse of the engine's `Color.hex`. */
@@ -158,16 +184,19 @@ export interface CutOut {
   card: (vertex: number) => boolean
   /** Whether the triangle shows at `u`, `v` of its picture, seen from as far off as an impostor is. */
   shows: (u: number, v: number) => boolean
+  /** What the triangle's colour is multiplied by there, linear, for red, green or blue (`channel` 0 to 2); nothing if it is its own colour all over. */
+  tint?: (u: number, v: number, channel: number) => number
 }
 
 /**
  * Takes kind tile `tile`'s pictures of `solid` into `atlas`, by drawing its own triangles, vertex colours
  * and smoothed normals, so the impostor shows just what the solid would and the fade between them is
- * hard to see. Triangles `cut` names are drawn only where they show.
+ * hard to see. Triangles `cut` names are drawn only where they show. `atlas` is of `sheet`'s fineness.
  */
-export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number, atlas: ImpostorAtlas, cull = true, cut?: CutOut) {
-  const size = IMPOSTOR_ATLAS_PX
-  const px = IMPOSTOR_FRAME_PX
+export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number, atlas: ImpostorAtlas, cull = true, cut?: CutOut, sheet = IMPOSTOR_SHEET) {
+  const size = sheet.atlasPx
+  const px = sheet.framePx
+  const spread = sheet.spread
   const [cx, cy, cz] = frame.center
   const positions = solid.positions
   const normals = solid.normals!
@@ -284,7 +313,7 @@ export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number
         const [c0, c1, r0, r1] = cells(t)
         for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) binList[fill[row * px + col]!++] = t
       }
-      const [ox, oy] = frameOrigin(tile, i, j)
+      const [ox, oy] = frameOrigin(tile, i, j, px)
       const albedo = atlas.albedo, nd = atlas.normalDepth
       for (let at = 0; at < px * px; at++) inside[at] = nearest[at]! >= 0 ? 1 : 0
       nearestOf(inside, 1, px, toInside)
@@ -293,7 +322,7 @@ export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number
       // to the nearest pixel across it (which stepped along a slanting edge and had to be blurred, rounding
       // every corner): the outline is the edges between a face toward the viewer and one turned away, where
       // nothing else of the tree lies over them, walked a pixel at a time.
-      apart.fill(IMPOSTOR_SPREAD)
+      apart.fill(spread)
       for (let e = 0; e < edges.a.length; e++) {
         const other = edges.right[e]!
         if ((other >= 0 ? facing[other]! : 0) === facing[edges.left[e]!]!) continue
@@ -309,7 +338,7 @@ export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number
           const mx = (x0 + x1) / 2, my = (y0 + y1) / 2
           // On the outline one side is tree and the other is not.
           if (covered(mx + nx, my + ny) === covered(mx - nx, my - ny)) continue
-          const reach = IMPOSTOR_SPREAD + 0.5
+          const reach = spread + 0.5
           const c0 = Math.max(0, Math.floor(Math.min(x0, x1) - reach)), c1 = Math.min(px - 1, Math.floor(Math.max(x0, x1) + reach))
           const r0 = Math.max(0, Math.floor(Math.min(y0, y1) - reach)), r1 = Math.min(px - 1, Math.floor(Math.max(y0, y1) + reach))
           const dx = x1 - x0, dy = y1 - y0, along = dx * dx + dy * dy
@@ -326,7 +355,7 @@ export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number
       }
       // A cut-out triangle's outline is not along its edges: where a pixel of one is beside a pixel of
       // nothing, the outline is the side between the two.
-      const reach = Math.ceil(IMPOSTOR_SPREAD)
+      const reach = Math.ceil(spread)
       for (let at = 0; cut && at < px * px; at++) {
         if (!inside[at] || !carded[nearest[at]!]) continue
         const col = at % px, row = (at / px) | 0
@@ -349,7 +378,7 @@ export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number
       for (let at = 0; at < px * px; at++) {
         const out = ((oy + ((at / px) | 0)) * size + ox + (at % px)) * 4
         const on = inside[at] === 1
-        albedo[out + 3] = Math.round((0.5 + (on ? apart[at]! : -apart[at]!) / (2 * IMPOSTOR_SPREAD)) * 255)
+        albedo[out + 3] = Math.round((0.5 + (on ? apart[at]! : -apart[at]!) / (2 * spread)) * 255)
         // A pixel off the tree takes the colour, normal and depth of the nearest on it, so filtering at the
         // edge does not mix in something else.
         const from = on ? at : toInside[at]!
@@ -368,10 +397,16 @@ export function bakeImpostor(solid: Geometry, frame: ImpostorFrame, tile: number
         const ny = wa * normals[a + 1]! + wb * normals[b + 1]! + wc * normals[c + 1]!
         const nz = wa * normals[a + 2]! + wb * normals[b + 2]! + wc * normals[c + 2]!
         const scale = 0.5 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1)
-        // A triangle is all one part, so one colour.
-        albedo[out] = srgbByte(colors[a]!, 0)
-        albedo[out + 1] = srgbByte(colors[a + 1]!, 1)
-        albedo[out + 2] = srgbByte(colors[a + 2]!, 2)
+        // A triangle is all one part, so one colour, but for what its picture makes of it.
+        if (cut?.tint && carded[t]) {
+          const u = wa * uvs![a / 3 * 2]! + wb * uvs![b / 3 * 2]! + wc * uvs![c / 3 * 2]!
+          const down = wa * uvs![a / 3 * 2 + 1]! + wb * uvs![b / 3 * 2 + 1]! + wc * uvs![c / 3 * 2 + 1]!
+          for (let channel = 0; channel < 3; channel++) albedo[out + channel] = srgbByte(colors[a + channel]! * cut.tint(u, down, channel), channel)
+        } else {
+          albedo[out] = srgbByte(colors[a]!, 0)
+          albedo[out + 1] = srgbByte(colors[a + 1]!, 1)
+          albedo[out + 2] = srgbByte(colors[a + 2]!, 2)
+        }
         nd[out] = Math.round((nx * scale + 0.5) * 255)
         nd[out + 1] = Math.round((ny * scale + 0.5) * 255)
         nd[out + 2] = Math.round((nz * scale + 0.5) * 255)
@@ -416,8 +451,8 @@ function nearestOf(mask: Uint8Array, want: number, px: number, out: Int32Array) 
   }
 }
 
-/** An empty atlas, to bake kinds into. */
-export function emptyAtlas(): ImpostorAtlas {
-  const bytes = IMPOSTOR_ATLAS_PX * IMPOSTOR_ATLAS_PX * 4
+/** An empty atlas of `sheet`'s fineness, to bake kinds into. */
+export function emptyAtlas(sheet = IMPOSTOR_SHEET): ImpostorAtlas {
+  const bytes = sheet.atlasPx * sheet.atlasPx * 4
   return { albedo: new Uint8Array(bytes), normalDepth: new Uint8Array(bytes) }
 }

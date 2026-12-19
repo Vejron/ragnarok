@@ -1,7 +1,7 @@
 import { Color, Geometry, Group, InstancedMesh, Mesh, ShaderMaterial, Texture, type DetailLevel, type Node, cylinderGeometry, icosphereGeometry, mat4 } from '@ragnarok/engine'
 import { TREE_BIRCH, TREE_BASKET, TREE_SPRUCE, type Tree } from '@/world'
-import { LEAF_SPRAY_PX, LEAF_SPRAY_SPREAD, LEAF_SPRAY_WIDTH, SPRAY_CLUSTER, SPRAY_PINE, SPRAY_SPRUCE, SPRAY_STRANDS, leafSpray, sprayShows, type SprayRegion } from './leafspray'
-import { IMPOSTOR_ATLAS_PX, IMPOSTOR_FRAMES, IMPOSTOR_FRAME_PX, IMPOSTOR_MARGIN, IMPOSTOR_SPREAD, IMPOSTOR_TILES, bakeImpostor, emptyAtlas, type CutOut, type ImpostorAtlas, type ImpostorFrame } from './impostors'
+import { LEAF_SPRAY_PX, LEAF_SPRAY_SPREAD, LEAF_SPRAY_WIDTH, SPRAY_CLUSTER, SPRAY_PINE, SPRAY_SPRUCE, SPRAY_STRANDS, leafSpray, sprayCut, type SprayRegion } from './leafspray'
+import { IMPOSTOR_ATLAS_PX, IMPOSTOR_FRAMES, IMPOSTOR_FRAME_PX, IMPOSTOR_MARGIN, IMPOSTOR_SHEET, IMPOSTOR_SPREAD, IMPOSTOR_TILES, bakeImpostor, emptyAtlas, type CutOut, type ImpostorAtlas, type ImpostorFrame } from './impostors'
 import { buildRocks, isRock } from './rocks'
 import type { Shore } from './shore'
 import { winter } from './season'
@@ -1793,20 +1793,25 @@ function foliage(atlas: { albedo: Texture; normalDepth: Texture; spray: Texture 
   })
 }
 
-/** A solid's leaf cards, for its impostor's pictures: each drawn as the rough shape of its spray. */
-function cutOut(solid: Geometry): CutOut {
-  return { card: (vertex) => solid.custom![vertex * 4 + 3] === LEAF_CARD, shows: sprayShows }
+/**
+ * A solid's leaf cards, for its impostor's pictures on `sheet`: each drawn as the rough shape of its
+ * spray. On a sheet finer than the browser's the shape is fine enough to have the leaves' own light
+ * and dark in it, as the solid's cards have near.
+ */
+function cutOut(solid: Geometry, sheet = IMPOSTOR_SHEET): CutOut {
+  const { shows, tint } = sprayCut(sheet.leafBlock)
+  return { card: (vertex) => solid.custom![vertex * 4 + 3] === LEAF_CARD, shows, tint: sheet.leafBlock < IMPOSTOR_SHEET.leafBlock ? tint : undefined }
 }
 
 /** The atlas a worker baked before the first tree was built, until `prototypes` takes it. */
 let ahead: ImpostorAtlas | null = null
 
-/** Every kind's impostor pictures, baked from its solid: half a second of work, with no scene or DOM in it. */
-export function bakeTreeAtlas(): ImpostorAtlas {
-  const pixels = emptyAtlas()
+/** Every kind's impostor pictures, baked from its solid: half a second of work on the browser's sheet, with no scene or DOM in it. */
+export function bakeTreeAtlas(sheet = IMPOSTOR_SHEET): ImpostorAtlas {
+  const pixels = emptyAtlas(sheet)
   for (const kind of KIND_TILES) {
     const { full, frame } = treeGeometries(kind)
-    bakeImpostor(full, frame, KIND_TILES.indexOf(kind), pixels, true, cutOut(full))
+    bakeImpostor(full, frame, KIND_TILES.indexOf(kind), pixels, true, cutOut(full, sheet), sheet)
   }
   return pixels
 }

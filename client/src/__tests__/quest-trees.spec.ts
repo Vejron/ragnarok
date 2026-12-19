@@ -2,14 +2,15 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { IMPOSTOR_ATLAS_PX, IMPOSTOR_FRAMES, IMPOSTOR_FRAME_PX, IMPOSTOR_MARGIN, IMPOSTOR_SPREAD, IMPOSTOR_TILES } from '@/render/impostors'
+import { IMPOSTOR_FRAMES, IMPOSTOR_MARGIN, IMPOSTOR_TILES, QUEST_IMPOSTOR_SHEET } from '@/render/impostors'
 import { LEAF_SPRAY_PX, LEAF_SPRAY_SPREAD, LEAF_SPRAY_WIDTH, leafSpray } from '@/render/leafspray'
 import { TREES } from '@/render/looks'
 import { bakeTreeAtlas, treeGeometries } from '@/render/trees'
 
 // The Quest's engine (`crates/vkengine`) draws the browser's own trees: every kind's solid with its
-// leaf cards, the picture the cards are cut from, and the atlas of pictures its impostors show, all
-// made here by the browser's code and read by `vkengine::trees`. This spec fails when the files no
+// leaf cards, the picture the cards are cut from, and the atlas of pictures its impostors show (on a
+// finer sheet than the browser's own, `QUEST_IMPOSTOR_SHEET`), all made here by the browser's code and
+// read by `vkengine::trees`. This spec fails when the files no
 // longer say what the browser's trees are;
 // `UPDATE_QUEST_TREES=1 npx vitest run src/__tests__/quest-trees.spec.ts` writes them again.
 
@@ -96,14 +97,15 @@ describe("the Quest's trees", () => {
   it("are the browser's: its solids, its leaves' picture and its impostors' atlas", () => {
     const solids = shapes()
     const spray = leafSpray()
-    const atlas = bakeTreeAtlas()
+    const sheet = QUEST_IMPOSTOR_SHEET
+    const atlas = bakeTreeAtlas(sheet)
     const facts = JSON.stringify({
       frames: IMPOSTOR_FRAMES,
-      framePx: IMPOSTOR_FRAME_PX,
+      framePx: sheet.framePx,
       tiles: IMPOSTOR_TILES,
-      atlasPx: IMPOSTOR_ATLAS_PX,
+      atlasPx: sheet.atlasPx,
       margin: IMPOSTOR_MARGIN,
-      spread: IMPOSTOR_SPREAD,
+      spread: sheet.spread,
       sprayWidth: LEAF_SPRAY_WIDTH,
       sprayPx: LEAF_SPRAY_PX,
       spraySpread: LEAF_SPRAY_SPREAD,
@@ -112,13 +114,14 @@ describe("the Quest's trees", () => {
     if (process.env.UPDATE_QUEST_TREES) {
       writeFileSync(SHAPES, solids)
       writeFileSync(SPRAY, png(spray, LEAF_SPRAY_WIDTH, LEAF_SPRAY_PX))
-      writeFileSync(ALBEDO, png(atlas.albedo, IMPOSTOR_ATLAS_PX, IMPOSTOR_ATLAS_PX))
-      writeFileSync(DEPTH, png(atlas.normalDepth, IMPOSTOR_ATLAS_PX, IMPOSTOR_ATLAS_PX))
+      writeFileSync(ALBEDO, png(atlas.albedo, sheet.atlasPx, sheet.atlasPx))
+      writeFileSync(DEPTH, png(atlas.normalDepth, sheet.atlasPx, sheet.atlasPx))
       writeFileSync(FACTS, facts)
     }
     const stale = 'run UPDATE_QUEST_TREES=1 npx vitest run src/__tests__/quest-trees.spec.ts'
     expect(existsSync(FACTS), stale).toBe(true)
     expect(readFileSync(FACTS, 'utf8'), stale).toBe(facts)
     expect(sum(new Uint8Array(readFileSync(SHAPES))), stale).toBe(sum(solids))
-  })
+    // The finer atlas is several seconds of baking.
+  }, 60_000)
 })

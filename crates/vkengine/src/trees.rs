@@ -52,13 +52,15 @@ const ALBEDO: &[u8] = include_bytes!("trees/albedo.generated.png");
 const DEPTH: &[u8] = include_bytes!("trees/depth.generated.png");
 
 /// The impostors' atlas (`impostors.ts`): a kind's pictures are `FRAMES` each way, `FRAME_PX` texels a
-/// side, and the kinds' tiles `TILES` each way.
+/// side, and the kinds' tiles `TILES` each way. It is `FINER` times as fine as the browser's each way
+/// (`QUEST_IMPOSTOR_SHEET`), since a tree is its impostor from much nearer here.
 pub const FRAMES: u32 = 8;
-pub const FRAME_PX: u32 = 64;
+pub const FINER: u32 = 2;
+pub const FRAME_PX: u32 = 64 * FINER;
 pub const TILES: u32 = 3;
 pub const ATLAS_PX: u32 = FRAMES * FRAME_PX * TILES;
-/// The atlas's levels: a pixel never spans more than eight texels of a picture.
-pub const ATLAS_LEVELS: u32 = 4;
+/// The atlas's levels: a pixel never spans more than a picture's texels down to eight a side.
+pub const ATLAS_LEVELS: u32 = FRAME_PX.ilog2() - 2;
 /// The leaves' picture, texels wide and high, and its levels.
 pub const SPRAY_WIDTH: u32 = 1024;
 pub const SPRAY_PX: u32 = 256;
@@ -152,29 +154,35 @@ pub fn impostor(frame: &Frame, tile: u32, far: bool) -> MeshData {
 /// triangles have no size.
 pub fn outlines(colours: &[u8]) -> Vec<[f32; 2]> {
     let (px, atlas) = (FRAME_PX as usize, ATLAS_PX as usize);
-    let mut corners = Vec::with_capacity(TILE_COUNT * VIEWS * 3 * (OUTLINE + OUTLINE_FAR));
-    // The coverage is a distance to the outline, a half on it and a sixth of it a texel: the inside is
-    // taken half a texel in, and the whole a texel and a half out.
-    for (most, covers) in [(OUTLINE, 150), (OUTLINE_FAR, 64)] {
-        for at in 0..TILE_COUNT * VIEWS {
-            let (tile, view) = (at / VIEWS, at % VIEWS);
-            let (x0, y0) = ((tile % TILES as usize * FRAMES as usize + view % FRAMES as usize) * px, (tile / TILES as usize * FRAMES as usize + view / FRAMES as usize) * px);
-            let covered = |x: usize, y: usize| colours[((y0 + y) * atlas + x0 + x) * 4 + 3] >= covers;
-            let mut slack = 0.5;
-            let triangles = loop {
-                let triangles = outline(px, px, covered, slack, 6.0);
-                if triangles.len() <= most {
-                    break triangles;
-                }
-                slack *= 1.25;
-            };
-            let half = px as f32 / 2.0;
-            let placed: Vec<[f32; 2]> = triangles.iter().flatten().map(|p| [p[0] / half - 1.0, 1.0 - p[1] / half]).collect();
-            let last = placed.last().copied().unwrap_or([0.0; 2]);
-            corners.extend((0..3 * most).map(|k| placed.get(k).copied().unwrap_or(last)));
-        }
-    }
-    corners
+    // The coverage is a distance to the outline, a half on it and a sixth of it a texel of the browser's
+    // sheet (`FINER` of this one's): the inside is taken half of one in, and the whole one and a half
+    // out. The slack and the specks dropped are measured in those texels too.
+    let outlined = |(most, covers): (usize, u8), at: usize| -> Vec<[f32; 2]> {
+        let (tile, view) = (at / VIEWS, at % VIEWS);
+        let (x0, y0) = ((tile % TILES as usize * FRAMES as usize + view % FRAMES as usize) * px, (tile / TILES as usize * FRAMES as usize + view / FRAMES as usize) * px);
+        let covered = |x: usize, y: usize| colours[((y0 + y) * atlas + x0 + x) * 4 + 3] >= covers;
+        let mut slack = 0.5 * FINER as f32;
+        let triangles = loop {
+            let triangles = outline(px, px, covered, slack, 6.0 * (FINER * FINER) as f32);
+            if triangles.len() <= most {
+                break triangles;
+            }
+            slack *= 1.25;
+        };
+        let half = px as f32 / 2.0;
+        let placed: Vec<[f32; 2]> = triangles.iter().flatten().map(|p| [p[0] / half - 1.0, 1.0 - p[1] / half]).collect();
+        let last = placed.last().copied().unwrap_or([0.0; 2]);
+        (0..3 * most).map(|k| placed.get(k).copied().unwrap_or(last)).collect()
+    };
+    // Every picture is traced by itself, so they are shared out among the cores: it is a second of
+    // work on one as the engine starts.
+    let pictures: Vec<((usize, u8), usize)> = [(OUTLINE, 150), (OUTLINE_FAR, 64)].into_iter().flat_map(|cut| (0..TILE_COUNT * VIEWS).map(move |at| (cut, at))).collect();
+    let workers = std::thread::available_parallelism().map_or(1, |cores| cores.get());
+    let outlined = &outlined;
+    std::thread::scope(|scope| {
+        let shares: Vec<_> = pictures.chunks(pictures.len().div_ceil(workers)).map(|share| scope.spawn(move || share.iter().flat_map(|&(cut, at)| outlined(cut, at)).collect::<Vec<_>>())).collect();
+        shares.into_iter().flat_map(|share| share.join().expect("a picture is outlined")).collect()
+    })
 }
 
 /// The sprays the leaves' picture holds, each where it starts across the picture and how wide it is, as
