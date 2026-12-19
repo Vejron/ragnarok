@@ -9,7 +9,7 @@
 //! frame, and the eyes' sky reads the panorama once a pixel. The clouds are so far off that both eyes
 //! see the same picture of them, and they move so slowly that a picture a fifth of a second old is
 //! the same picture. All of this is compute work before the frame's passes (`Engine::record`), and
-//! its shaders are in `world.wgsl`.
+//! its shaders are in `shaders/clouds.slang`.
 //!
 //! The weather is left out on the headset, so the cover never changes: `COVER`, a fair day's.
 
@@ -47,10 +47,10 @@ const ALOFT: f64 = 0.25;
 /// offsets wrap unseen.
 const REPEAT: f64 = 60000.0;
 
-/// The SPIR-V of the clouds' compute shader `$name` in `world.wgsl`, and its name.
+/// The SPIR-V of the clouds' compute shader `$name` (`shaders/clouds.slang`), and its name.
 macro_rules! shader {
     ($name:literal) => {
-        (include_bytes!(concat!(env!("OUT_DIR"), "/world-", $name, ".spv")).as_slice(), concat!($name, "\0"))
+        (include_bytes!(concat!("shaders/", $name, ".generated.spv")).as_slice(), concat!($name, "\0"))
     };
 }
 
@@ -170,12 +170,6 @@ impl Gear {
     /// The first row of the panorama that frame `frame` draws.
     pub fn first_row(&self, frame: u64) -> u32 {
         if self.made { (frame % ROUND) as u32 * STRIP } else { 0 }
-    }
-
-    /// Has the next frame make the field and the whole panorama afresh: after frames that drew no
-    /// clouds, what it holds is of another moment.
-    pub fn forget(&mut self) {
-        self.made = false;
     }
 
     /// Records the layouts its images start in: the ones only compute work touches stay in one

@@ -4,7 +4,7 @@
 //!
 //! - **Nothing is simulated.** A particle is written once, when it is born, as where and how fast it
 //!   started and how it looks over its life ([`Record`]). Where it is at any moment is worked out
-//!   from its age in the vertex shader (`particle_vs` in `world.wgsl`): drag, gravity, the wind,
+//!   from its age in the vertex shader (`particle_vs` in `shaders/effects.slang`): drag, gravity, the wind,
 //!   bounces off a floor and the air's churning all have a closed form. A frame uploads only the
 //!   records born since the last one, and never touches the others.
 //! - **A frame's work is a list of four bytes a particle**: the live ones in sight, furthest first,
@@ -27,7 +27,7 @@ use crate::engine::IN_FLIGHT;
 /// The particles alive at once at most. When the pool is full new ones are dropped.
 pub const CAPACITY: usize = 4096;
 
-/// A particle as the GPU reads it (`Particle` in `world.wgsl`), eight rows of four floats:
+/// A particle as the GPU reads it (`Particle` in `shaders/frame.slang`), eight rows of four floats:
 ///
 /// 0. Where it was born, metres about the pool's anchor; when, seconds by the pool's clock.
 /// 1. How fast it was going, m/s; how long it lives, seconds.
@@ -148,7 +148,7 @@ fn churn(seed: f32, age: f32) -> [f32; 3] {
 }
 
 /// Where the particle of `record` is `age` seconds after its birth, metres about the pool's anchor,
-/// in a `wind` of m/s. `particle_at` in `world.wgsl` is this, line for line.
+/// in a `wind` of m/s. `particle_at` in `shaders/effects.slang` is this, line for line.
 pub fn place(record: &Record, age: f32, wind: [f32; 3]) -> [f32; 3] {
     let [px, py, pz, _] = record[0];
     let [vx, vy, vz, _] = record[1];

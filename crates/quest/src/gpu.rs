@@ -19,11 +19,11 @@ pub const IN_FLIGHT: usize = 2;
 pub const MOTION_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 /// Timestamps a frame writes: before the eyes' pass, between it and Space Warp's, and after.
 const STAMPS: u32 = 3;
-/// The SPIR-V of `src/shaders/scene.wgsl`'s entry point `name`, compiled by the build script.
+/// The SPIR-V of the entry point `name` of `src/shaders/scene.slang`, as `scripts/gen-slang.sh` compiled it.
 fn shader(name: &CStr) -> Result<&'static [u8]> {
     macro_rules! entry {
         ($name:literal) => {
-            include_bytes!(concat!(env!("OUT_DIR"), "/scene-", $name, ".spv")).as_slice()
+            include_bytes!(concat!("shaders/", $name, ".generated.spv")).as_slice()
         };
     }
     Ok(match name.to_bytes() {
@@ -35,7 +35,7 @@ fn shader(name: &CStr) -> Result<&'static [u8]> {
     })
 }
 
-/// What the shaders read each frame: `Frame` in `scene.wgsl`.
+/// What the shaders read each frame: `Frame` in `scene.slang`.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct FrameUniform {

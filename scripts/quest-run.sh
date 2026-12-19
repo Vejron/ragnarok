@@ -18,14 +18,14 @@
 #   scripts/quest-run.sh --sweep    build, install, and measure every setting from a fixed place
 #                                   (about 4 minutes) with the headset left on the desk
 #   scripts/quest-run.sh --sweep-warp   the same for Space Warp off and on (about 1 minute)
-#   scripts/quest-run.sh --world worlds/umea | --server host[:port] [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--ride] [--ape] [--samples 4] [--subsampled] [--own-views]
+#   scripts/quest-run.sh --world worlds/umea | --server host[:port] [--at x,z] [--still] [--time 0.5] [--compare kinds] [--budget 9] [--ride] [--ape] [--samples 4] [--foveation low] [--subsampled] [--own-views]
 #                                   build, install, and with --world copy the world to the headset and
 #                                   fly through it alone, drawn by the engine; with --server join that
 #                                   server instead, whose world, models and sounds the app fetches
 #                                   from it (docs/QUEST.md's "Fetching the world"); --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
 #                                   --time pins the time of day, 0 to 1 from midnight (without it the server's, or noon alone);
-#                                   --compare trees (or ground, buildings, draped, water, roads for the asphalt's look, grass for the strokes of grass, far for the far shadows, clouds for the clouds, cloudshade for their shadows on the ground, lamps for the
+#                                   --compare trees (or ground, buildings, draped, water, roads for the asphalt's look, grass for the strokes of grass, far for the far shadows, clouds for the clouds, bark for the trunks' bark, impostors for the trees' impostors, edges for the alpha edges of their leaves, soft for the shadow map's soft edges, cloudshade for their shadows on the ground, parts to draw every mesh whole in place of by its parts, lamps for the
 #                                   light of lamps and flashes, panes for vehicles' panes drawn solid, or patterns for
 #                                   those on walls and roofs, several with commas) leaves those out every other second, and the log says
 #                                   which a line is ("full" or "bare"), to measure what they cost;
@@ -40,7 +40,8 @@
 #                                   the app paddles along on its hands itself
 #                                   (worn, holding the left trigger half a second does it);
 #                                   --samples is the samples a pixel of the eyes is drawn with (2 or 4,
-#                                   2 without it); --subsampled asks the runtime to keep the eyes' images
+#                                   2 without it); --foveation is how much coarser the eyes' edges are drawn
+#                                   (off, low, medium or high, high without it); --subsampled asks the runtime to keep the eyes' images
 #                                   at the foveation's density (measured no faster, so off without it);
 #                                   --own-views draws each eye with its own field of view and not the one
 #                                   both share, to measure what sharing saves
@@ -79,6 +80,7 @@ SERVER=-
 RIDE=0
 APE=0
 SAMPLES=2
+FOVEATION=high
 SUBSAMPLED=0
 SYMMETRIC=1
 STORE=0
@@ -104,6 +106,7 @@ while [[ $# -gt 0 ]]; do
         --ride) RIDE=1 ;;
         --ape) APE=1 ;;
         --samples) SAMPLES="$2"; shift ;;
+        --foveation) FOVEATION="$2"; shift ;;
         --subsampled) SUBSAMPLED=1 ;;
         --own-views) SYMMETRIC=0 ;;
         *) echo "Unknown option $1" >&2; exit 1 ;;
@@ -162,6 +165,7 @@ server=$SERVER
 ride=$RIDE
 ape=$APE
 samples=$SAMPLES
+foveation=$FOVEATION
 subsampled=$SUBSAMPLED
 symmetric=$SYMMETRIC
 SETTINGS

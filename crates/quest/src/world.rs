@@ -101,8 +101,8 @@ const LANDINGS_HEARD: usize = 3;
 /// How long a vehicle that has caught fire throws embers hard before it settles to a steady burn,
 /// seconds (`BURST_SECONDS` in the browser's `vehiclesmoke.ts`).
 const PLUME_BURST: f32 = 6.0;
-/// The foveation (an index into `FOVEATIONS`, high).
-const FOVEATION: usize = 3;
+/// The foveation unless a run names another (an index into `FOVEATIONS`, high).
+pub const FOVEATION: usize = 3;
 /// The vertices and indices the arena holds: 80 MB and 48 MB.
 const VERTICES: u32 = 4 << 20;
 const INDICES: u32 = 12 << 20;
@@ -188,6 +188,8 @@ pub struct Options {
     pub choices: Option<PathBuf>,
     /// The samples a pixel of the eyes is drawn with: 4, or 2 to measure what the other two cost.
     pub samples: u32,
+    /// How much coarser the eyes' edges are drawn, an index into `FOVEATIONS`.
+    pub foveation: usize,
     /// Whether the eyes' images are subsampled where the runtime and the GPU allow it: kept at the
     /// foveation map's density, so less of each is written out of the tile.
     pub subsampled: bool,
@@ -598,9 +600,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let system = instance.system(oxr::FormFactor::HEAD_MOUNTED_DISPLAY)?;
     let blend = instance.enumerate_environment_blend_modes(system, VIEW_TYPE)?[0];
     let requirements = instance.graphics_requirements::<oxr::Vulkan>(system)?;
-    if requirements.min_api_version_supported > oxr::Version::new(1, 1, 0) {
-        bail!("the runtime wants Vulkan {}", requirements.min_api_version_supported);
+    // The newest Vulkan a runtime names is the newest it was tried with, not a limit (the headset's
+    // names 1.2 and takes 1.3), so only its oldest can rule the app's out.
+    if requirements.min_api_version_supported > oxr::Version::new(1, 3, 0) {
+        bail!("the runtime wants Vulkan {}, and the app is made for 1.3", requirements.min_api_version_supported);
     }
+    log::info!("the runtime was tried with Vulkan up to {}", requirements.max_api_version_supported);
     let made = unsafe { xr::device(&instance, system, foveation)? };
     // The engine leaves a device it did not make standing: these are destroyed last.
     let (vk_instance, device) = (made.instance.clone(), made.device.clone());
@@ -701,10 +706,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     }
     if foveated {
         for eyes in &swapchains {
-            foveate(&session, &eyes.swapchain, FOVEATIONS[FOVEATION])?;
+            foveate(&session, &eyes.swapchain, FOVEATIONS[options.foveation])?;
         }
     }
-    log::info!("eyes {} to {}×{}{}, foveation {}", own[0].width, own[EYE_SCALES.len() - 1].width, own[EYE_SCALES.len() - 1].height, if symmetric { format!(" in an image {} wide they share a field of view in", extents[EYE_SCALES.len() - 1].width) } else { String::new() }, if foveated { FOVEATIONS[FOVEATION].2 } else { "off" });
+    log::info!("eyes {} to {}×{}{}, foveation {}", own[0].width, own[EYE_SCALES.len() - 1].width, own[EYE_SCALES.len() - 1].height, if symmetric { format!(" in an image {} wide they share a field of view in", extents[EYE_SCALES.len() - 1].width) } else { String::new() }, if foveated { FOVEATIONS[options.foveation].2 } else { "off" });
 
     let samples = if options.samples == 2 { vk::SampleCountFlags::TYPE_2 } else { vk::SampleCountFlags::TYPE_4 };
     log::info!("{} samples a pixel, images {}", samples.as_raw(), if subsampled { "subsampled" } else { "whole" });

@@ -19,9 +19,9 @@ Every choice is made for the fastest frame on the Quest 3's Adreno 740:
 |---|---|---|
 | Language | Rust, all of it | `crates/shared` and `crates/sim` run natively, with no bridge |
 | XR | OpenXR (`openxr` crate, Meta's loader) | The Quest's native runtime: direct swapchains, late-latched poses, the `XR_FB_*` extensions |
-| GPU | Vulkan through `ash` | `wgpu` hides subpasses, transient attachments, multiview, fragment density maps and Space Warp |
+| GPU | Vulkan 1.3 through `ash` | `wgpu` hides subpasses, transient attachments, multiview, fragment density maps and Space Warp |
 | App | `android-activity` (NativeActivity), built by `cargo-ndk`, packaged by `scripts/quest-run.sh` with the SDK's `aapt2`, `zipalign` and `apksigner` | No Java and no Gradle |
-| Shaders | WGSL compiled to SPIR-V by `naga` in the build script | One shader language for the desktop tool and the headset |
+| Shaders | Slang, compiled to SPIR-V 1.6 by `scripts/gen-slang.sh` and checked in | Real 16-bit floats, optimised SPIR-V, code shared between shaders, and a build that needs no shader compiler |
 | Network | `wtransport` on tokio, decoded straight into `shared::protocol` | No generated codec |
 | Audio | AAudio through `oboe`, our own mixer | |
 
@@ -78,17 +78,18 @@ Left out on purpose: the weather (rain, snow, lightning, rainbows, the overcast)
 | `gpu.rs` | The device and its memory: mapped buffers, images, the desktop's device with validation |
 | `arena.rs` | One vertex and one index buffer for every mesh; a range is given back two frames after its mesh goes. A vertex is 28 bytes: place from its tile's corner, normal, sRGB colour, and four 16-bit numbers that walls, roofs, roads and nets use |
 | `passes.rs` | The eyes' pass, the shadow map's and the scope's, and the pipelines |
-| `engine.rs` | The frame: meshes, culling, the ground's texture array, recording, timing, the overlay |
+| `engine.rs`, `parts.rs` | The frame: meshes, culling, the ground's texture array, recording, timing, the overlay; a big mesh cut into parts culled on their own |
 | `world.rs` | Streaming: a worker thread makes the tiles round the eyes with `worldmesh`, and `Streamer` keeps by tile what the server breaks |
 | `light/` | The browser's day baked per quarter hour (`table.generated.rs`, `sky.generated.bin`) |
-| `trees.rs`, `models.rs` | Tree and rock shapes at three levels; the game's `.glb` models as shapes and figures |
+| `trees.rs`, `trees/`, `models.rs` | Tree and rock shapes at their levels, from the browser's solids and pictures; the game's `.glb` models as shapes and figures |
 | `particles.rs`, `effects.rs` | Particles written once and moved by age in the vertex shader; what a blast, muzzle, strike, blood or tyre throws out |
 | `debris.rs`, `falling.rs` | Pieces a blast throws off a building; trees falling |
 | `streaks.rs`, `ruts.rs`, `lamps.rs` | Tracers, tyre marks, the eight lamps a frame |
 | `clouds.rs`, `horizon.rs` | The clouds by compute; the far shadows marched on a thread |
 | `hud.rs`, `map.rs` | Panels (`looks::panel`, which the browser draws too): shapes, letters and icons from an atlas, and the map tiles round the player |
 | `resolution.rs` | Dynamic resolution's ladder |
-| `shaders/world.wgsl` | Every shader |
+| `shaders/*.slang` | The shaders, a file a family: `frame.slang` is what all share (the frame's numbers, the buffers and textures, the light), then `terrain`, `tree` and `bark`, `walls`, `roads`, `bodies`, `sky`, `effects`, `hud` and `clouds` |
+| `sward.rs`, `bark.rs` | The textures the grass's strokes and the trunks' barks are worked out into |
 
 ## Building and running it
 
@@ -124,9 +125,9 @@ lists every flag:
 | `--at x,z` | Where to start, metres; on a server, asked for as the spawn |
 | `--still` | Draw from that place, level and 1.6 m up, whatever the head does, to measure on the desk |
 | `--time 0.5` | Pin the time of day, 0 to 1 from midnight (else the server's, or noon alone) |
-| `--compare kinds` | Leave out `ground`, `buildings`, `draped`, `water`, `trees`, `patterns`, `roads`, `grass`, `far`, `lamps`, `panes`, `clouds` or `cloudshade` every other second; the log says which a line is |
+| `--compare kinds` | Leave out `ground`, `buildings`, `draped`, `water`, `trees`, `patterns`, `roads`, `grass`, `far`, `lamps`, `panes`, `clouds`, `cloudshade`, `bark`, `impostors`, `edges` (the trees' alpha edges) or `soft` (the shadow map's soft edges) every other second (`parts` draws every mesh whole those seconds); the log says which a line is |
 | `--budget ms` | What a frame may cost on the GPU before the eyes shrink (`world::BUDGET`, 9) |
-| `--samples 4`, `--subsampled`, `--own-views` | Undo a GPU choice, to measure it ([the tiled GPU](#getting-more-out-of-the-tiled-gpu)) |
+| `--samples 4`, `--foveation low`, `--subsampled`, `--own-views` | Undo a GPU choice, to measure it ([the tiled GPU](#getting-more-out-of-the-tiled-gpu)) |
 | `--ride`, `--ape` | Play by itself on a desk ([Helpers](#helpers-for-a-headset-on-a-desk)) |
 | `--sweep`, `--sweep-warp` | The spike's measurements |
 | `--bundle`, `--store`, `--upload` | An APK to give away, or for the store ([Shipping to the store](#shipping-to-the-store)) |
@@ -251,13 +252,20 @@ to 30 % longer as the GPU's clock falls, so Space Warp buys less than twice the 
 
 - **Ask for OpenXR 1.1.** Under 1.0 the runtime makes the foveated swapchain but never fills in the
   density maps chained onto its images. With no map the app draws unfoveated and logs a warning.
-- **Draw with +y up.** `naga` flips clip space when writing SPIR-V (`ADJUST_COORDINATE_SPACE`), so a
-  WGSL shader works in WebGPU's clip space. `maths::projection` keeps +y up; a shader that turns clip
-  space into a texture coordinate (the shadow map's) flips y there, as in the browser.
+- **Draw with +y up.** The shaders work in a clip space with +y up, and `gen-slang.sh` has the
+  compiler turn it over for Vulkan (`-fvk-invert-y`). `maths::projection` keeps +y up; a shader that
+  turns clip space into a texture coordinate (the shadow map's) flips y there, as in the browser.
 - **No dynamically indexed local tables in a shader.** One array indexing another drew nothing on the
   Adreno 740, with no error. Use arithmetic.
 - **One SPIR-V module for each entry point.** With several in one module the driver failed to build a
-  pipeline (`VK_ERROR_UNKNOWN`, nothing in the log). The build scripts write `<file>-<entry>.spv`.
+  pipeline (`VK_ERROR_UNKNOWN`, nothing in the log). `gen-slang.sh` writes `<entry>.generated.spv`.
+- **The runtime names Vulkan 1.2 as the newest it was tried with** (`XrGraphicsRequirementsVulkanKHR`)
+  and takes 1.3, which the GPU has: the name is not a limit, and the app only checks the oldest.
+- **A vertex attribute a shader does not read is left out of its SPIR-V**, and the validation layers
+  complain of a pipeline that feeds one. `passes::inputs` reads which a shader takes, and the pipeline
+  is given those.
+- **A texture of whole numbers needs its format named** (`[[vk::image_format("rg16ui")]]` on the far
+  shadows' map): Slang otherwise writes a 32-bit one, which is not what is bound.
 
 ## Shipping to the store
 
@@ -411,7 +419,7 @@ frame whose `Scene::scope` is set:
 (about 1 to 1.3 ms in a wood). Dynamic resolution counts it, so the eyes step down while a scope is up
 where the frame was at its budget.
 
-Limits: far buildings are the shells chosen by where the player stands; the shadow map ends 50 m out;
+Limits: far buildings are the shells chosen by where the player stands; the shadow map ends 28 m out;
 the lamps are picked for the eyes; the left hand does not steady the gun; the AT rifle has no lens.
 
 ## In a seat
@@ -702,11 +710,15 @@ the eyes into: the runtime's (`Gpu::adopt`), or one it makes on MoltenVK (`Gpu::
 passes, shaders and culling run on both, so a shader's fault is found on the Mac with validation on.
 
 **A frame** is two passes in one command buffer, with the [scope pass](#the-scope-pass) between them
-while a scope is up. The shadow map first: one 2048² 16-bit cascade 50 m round a point 25 m ahead,
-snapped to its texels so it does not crawl, carried on by the [far shadows](#far-shadows). Then both
+while a scope is up. The shadow map first: one 512² 16-bit cascade 28 m round a point 14 m ahead,
+snapped to its texels so it does not crawl, carried on by the [far shadows](#far-shadows). A pixel
+reads it four times, nine texels weighted as a tent (`near_shadow`, the browser's `shadowFilter3`), so
+a shadow's edge is soft over about 30 cm. Then both
 eyes: the opaque lists, the sky as one triangle at the far end of depth, then water, glass, panes,
 particles, streaks, panels and the overlay. Depth is reversed with no far plane. The fragment shaders
-light, haze and tone map (the browser's neutral curve) and write sRGB.
+light, haze and tone map (the browser's neutral curve) and write sRGB. How far the haze has faded a
+surface is worked out at its corners (`hazed` in `frame.slang`), and per pixel only for eyes under
+the water, where it closes in within a triangle's width.
 
 **Culling is on the CPU, drawing is indirect.** Every mesh's ball is tested against both eyes and the
 shadow's box, and what passes goes into lists of `VkDrawIndexedIndirectCommand` by kind, each one
@@ -714,6 +726,14 @@ call, opaque ones nearest first. A draw's place is a storage buffer's row read b
 the frame's origin is the eyes' place as `f64`, so shaders see small numbers. Culling is not in
 compute: there are tens of meshes and hundreds of groves, and compute would need
 `vkCmdDrawIndexedIndirectCount` over a list of every possible draw, which this GPU finds dear.
+
+**A big mesh is culled by its parts** (`parts.rs`). A tile's ground, roads and water of 2048 triangles
+or more have their triangles put in the order of the 32 m cells their middles lie in, and each cell's
+stretch of the index buffer is a `Part` with a ball of its own. `cull` tests the parts against the
+eyes, the scope and the shadow's box, and parts that are seen and follow on from each other in the
+buffer go out as one draw (`parts::runs`), so a tile half in view costs a draw or two and half its
+triangles. What is draped on the ground is laid in layers, so its triangles go by layer first
+(`cut_by`, a part's `rank`) and a lower layer's draws always come before a higher one's.
 
 **There is no material table.** Colour is in the vertices or the ground's array, and what a material
 would say fits the vertex's spare bytes, so a table would hold nothing and every vertex would pay for
@@ -742,17 +762,50 @@ ride (`shared::waves::SWELLS`) and three ripples. Its surface is the engine's ow
 per ground cell at the shore and one for a stretch of deep, level water. The sky is read per fragment;
 read at the vertices, a lake-wide quad showed streaks.
 
-**Trees** are instanced within 500 m, each kind's shape in the arena once at three levels
-(`trees.rs`, from `looks::trees`): leafy crowns and tiered spruces within 30 m, the browser's plain
-shapes to 120 m, one 12-triangle crown or cone past that, which is also what casts. Rocks are among
-them, cut as `rocks.ts` cuts them (`looks::trees::hash_at`). A tile's trees of a kind in a 64 m square
-are a grove, culled and levelled as one, but within 30 m each tree takes its own level.
+**Trees are the browser's own**, instanced within 500 m. `quest-trees.spec.ts` runs the browser's
+code (`trees.ts`, `leafspray.ts`, `impostors.ts`) and writes into `trees/` each kind's solid, the
+picture of sprays its leaf cards show, and the impostors' atlas: 64 pictures of each kind from round
+it, colour and normal. `trees.rs` makes each kind's shapes of them, once in the arena.
 
-- **All the trees of a kind at a level are one draw**, through an `order` buffer written each frame:
-  at most 27 draws for the eyes and 9 for the shadow map. A draw per grove cost ten times as much.
-- **A tree takes no shadow**, as in the browser (`tree_fs`); rocks do, in a list of their own. A tree
-  casts by its far side. **Trunks wear the browser's bark** (`pine_bark`, `birch_bark`), arithmetic with no
-  texture; a trunk's vertex carries its girth in `extra`, and `tree_vs` hands it on in `wear.w`.
+**A leaf card and an impostor are each drawn in two parts**, since a shader that discards, or writes
+its coverage, is depth tested after it is shaded on this GPU, and a crown is thirty layers of cards
+(cut pixel by pixel as the browser cuts them, the trees alone took several frames' time):
+
+- **The inside, solid.** What is well inside a spray's leaves, or where its needles are dense, is cut
+  out in triangles traced from the picture (`trees::outline`, `leafed`), and so is the inside of the
+  tree in each impostor picture (`outlines`). It is opaque, in the lists `TREES` and `IMPOSTORS`, and
+  hides what is behind it before any of that is shaded.
+- **The edges, over it.** The whole spray, and the whole picture, drawn after the sky and the water
+  (`LEAF_EDGES`, `IMPOSTOR_EDGES`; `tree_edge_fs`, `impostor_edge_fs`): the picture's distance to its
+  outline is the alpha, the pipeline counts it out in the pixel's samples (`Blend::Covered`), and
+  nothing is discarded. So the edges too are only shaded where nothing solid is in front, and they
+  are the leaves' own outlines, smoothed by the samples. They write their depth: without it, which
+  of two trees' leaves were in front went by the order of the draws, and flickered.
+
+| A tree | Is drawn as |
+|---|---|
+| Within 10 m | Its solid, the inside of each card in up to 16 triangles, and the cards' edges |
+| To 30 m | Its solid, the inside of each card in up to 5 triangles, and the cards' edges |
+| To 90 m | Its impostor: the picture taken from nearest the way to the eyes, stood through the tree's middle as it was taken, its inside in 24 triangles and its edge over that |
+| Past that | Its impostor's picture alone, 12 triangles round the tree in it, cut to the tree as an edge is and with no inside under it |
+| In the shadow map | A 12 or 18-triangle crown or cone on a trunk, built from `looks::trees` |
+
+The distances are `looks::trees::TREE_LEVELS` and `TREE_ROUGH` in `engine.rs`. Rocks are among the
+trees, cut as `rocks.ts` cuts them (`looks::trees::hash_at`), at three levels of their own. A tile's
+trees of a kind in a 64 m square are a grove, culled as one; a grove past 30 m is levelled as one, and
+of a nearer grove each tree takes its own level.
+
+- **An impostor's outlines are in a buffer** (`outlines` in `frame.slang`), three corners a triangle
+  for every picture; its mesh's corners only say which they are, and `impostor_vs` picks the picture
+  from where the levels are measured, the same for both eyes, and puts each corner on it. A felled
+  tree is never its impostor.
+- **A leaf card's light is worked out at its corners** (`foliage_light` in `tree_vs`), and a trunk's
+  and an impostor's in every pixel.
+- **All the trees of a kind at a level are one draw**, through an `order` buffer written each frame.
+  A draw per grove cost ten times as much.
+- **A tree takes no shadow**, as in the browser; rocks do, in a list of their own. **Trunks wear the
+  baked bark** (`bark.rs`); a trunk's vertex carries its girth in `extra`, and `tree_vs` hands it on
+  in `wear.w`.
 
 **The day is the browser's, baked.** `quest-sky.spec.ts` runs the browser's day and night
 (`daynight.ts`) at every quarter hour and writes into `light/` a table of the light (sun and moon,
@@ -855,7 +908,7 @@ traces elsewhere:
 
 ### Far shadows
 
-The shadow map ends 50 m out while the ground is drawn to 1200 m. The browser's far shadows
+The shadow map ends 28 m out while the ground is drawn to 1200 m. The browser's far shadows
 ([RENDERING.md](RENDERING.md)) carry the sun's shadow on with the sun's horizon over a height map; the
 Quest makes them differently (`horizon.rs`):
 
@@ -897,13 +950,20 @@ practices, the Vulkan guide's page on tiled GPUs and the profiler:
   edge) is blended, drawn after the opaque lists, or made of geometry. The overlay, drawn last, is the
   only discard.
 - **No texture reads in a vertex shader.** They run twice, in binning and drawing, and many tip the
-  driver into direct rendering. `particle_vs` reads the shadow map once a corner, and the pass is still
-  binned with it, so it stays.
+  driver into direct rendering. So the sky at the horizon, which every surface's haze fades to, is 16
+  colours in the frame's uniform (`Light::horizon`) and not a read of the baked sky. `particle_vs`
+  reads the shadow map once a corner, and the pass is still binned with it, so it stays.
 - **Binning goes by triangles**, not pixels or bytes: about a third of the eyes' pass and the same at
   any eye size. So cut the triangles nobody sees (nearer ground levels, buildings whole only by block,
   roads stepped at 4 m, water in big quads) and keep triangles at least 4 pixels.
 - **Hundreds of draws are dear, triangles are cheap.** Merge what shares a pipeline into one indirect
   draw.
+- **Triangles off screen are not free**: they are fetched, moved and binned before they are thrown
+  away, in the eyes' pass and again in the shadow map's. Hence the [parts](#the-engine) a ground
+  tile is culled by: the shadow map, which sees little of each tile, costs less than half of what it
+  did with whole tiles.
+- **The order of a mesh's vertices is not worth tending**: put in the order the triangles use them,
+  the profiler's vertex fetch stalls stayed where they were.
 - **The fragments are bound by arithmetic, not textures**: the profiler shows few fetch stalls and the
   ALUs the limit. Hence half floats, and hence no ASTC for the ground's texture, which would save
   memory and no time and need an encoder on the headset.
@@ -923,15 +983,31 @@ practices, the Vulkan guide's page on tiled GPUs and the profiler:
   `VK_QCOM_multiview_per_view_render_areas` gives the pass each eye's part and the rest is not drawn;
   the compositor is given each part with the eye's own field of view. The runtime's foveation map
   follows the part submitted. It saves a few per cent; `--own-views` goes back.
-- **Half floats in the fragment shaders.** naga writes no `RelaxedPrecision`, so
-  `crates/vkengine/build.rs` adds it (`relaxed`) to every 32-bit float a fragment shader works out,
-  except those from which something needing every bit is made, however far back: a place in a texture,
-  a depth compared, a float cut to its whole or fraction or made an integer (hashes), an angle, an
-  exponent, a length, a dot product and a slope across the screen. Metres, texture coordinates and
-  hashes stay whole; the arithmetic of colour and light, about 45 % of the floats, is half. Every float
-  half breaks the picture (black walls, no grass, blocky shadow edges). `VK_PRECISE=1` at build time
-  leaves them all whole: try it first when a fault shows in scars, close wall patterns or lamps at
-  night. MoltenVK ignores the mark.
+- **Half floats where they pay.** Slang has real 16-bit floats (`half`), which the device must have
+  (`gpu::core`, `shaderFloat16`). The light every surface takes (`shade` and what it calls in
+  `frame.slang`), the sky, the water, the bodies' rim and gloss, the particles and the worn paths are
+  worked out in them. A half holds three digits and nothing past 65,504, so metres, places in
+  textures, hashes, angles, exponents, lengths and depths stay 32-bit, and with them the patterns of
+  walls and asphalt, which are built on metres and measured at a few hundredths of a millisecond.
+  Whether a shader gains is measured, not assumed: the path's did (0.1 ms of a forest's frame), and a
+  vertex shader loses, so the sky at the horizon that every vertex hands on is 32-bit (`horizon`).
+  16-bit numbers cannot be handed from the vertices to the pixels on this GPU
+  (`storageInputOutput16` is off). MoltenVK works halves out in 32 bits.
+- **Vulkan 1.3 and SPIR-V 1.6.** `gpu::core` is what of it the engine turns on: multiview, 16-bit
+  floats, and a thrown-away pixel that still gives its neighbours their slopes (what SPIR-V 1.6 makes
+  of `discard`). The passes are render passes still: the density map and each eye's own area are
+  proven on them, and dynamic rendering gains a tiled GPU nothing. The log lists once what the GPU
+  offers (`device extensions`, `device features`).
+- **Detail worked out once, not for every pixel.** The strokes of grass and the trunks' barks are
+  the browser's, but as arithmetic for every pixel they cost a quarter of a forest's frame, the bark
+  nearly all of it on trunks too far off to show it. So the grass's two layers are worked out on
+  the CPU into a texture of distances (`sward.rs`), from which the shader makes each stroke's edge,
+  sharp at any range; and the barks are worked out by a compute shader when the engine starts
+  (`bark.rs`, `bark_bake.slang`) into a texture with its levels, from the same code the trees'
+  shader runs for a trunk seen from close by (`BARK_NEAR`), the two crossfaded. For that every
+  bark is laid in one tile (`BARK_TILE`) a whole number of times round its trunk, a tree's own
+  number shifting where it starts, so its marks are a little wider or narrower by the girth than
+  the browser's. `--compare grass` and `--compare bark` leave them plain, to measure.
 - **The tiles' size** is read for each rung with `VK_QCOM_tile_properties`, logged, and given to the
   runtime with `XR_META_tile_properties_hint`.
 
@@ -967,7 +1043,10 @@ the Quest's own side:
   cone in the air.
 - **Effects**: particles have no soft edge against the ground; the wind is a fixed light air; wires
   and netting cast no shadow, and a broken fence piece only vanishes.
-- **Trees**: no wind, no fade between levels, no disc golf baskets, and a winter world's trees are
-  summer's.
+- **Trees**: no wind, no fade between levels (a tree changes between two frames, and an impostor
+  from one picture to the next), no disc golf baskets, and a winter world's trees are summer's.
+- **Coarser shading for the sky and the water** (`VK_KHR_fragment_shading_rate`): the headset takes a
+  pipeline's shading rate beside the density map, and the sky shaded once for four pixels is a little
+  cheaper. Whether it shows on the clouds and the sun's disc has not been judged through the lenses.
 - **The scope's picture** could be drawn every other frame, or smaller, if the eyes stepping down while
   a scope is up is noticed.

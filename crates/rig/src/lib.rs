@@ -13,7 +13,7 @@ use anyhow::Result;
 use std::collections::HashMap;
 
 /// A 3 × 4 matrix, a row after the other: a turn, a scale and a move, with the last row of the 4 × 4
-/// it stands for left out. `Joint` in `world.wgsl` is the same.
+/// it stands for left out. `Joint` in `vkengine`'s `shaders/frame.slang` is the same.
 pub type Affine = [f32; 12];
 
 pub const IDENTITY: Affine = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];

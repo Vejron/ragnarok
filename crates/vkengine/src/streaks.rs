@@ -9,14 +9,14 @@
 //! Nothing is kept between frames: the list is drawn once and emptied.
 //!
 //! They are drawn in the eyes' pass after the particles, their light added to what is behind them,
-//! hidden by what is in front and writing no depth (`streak_vs` and `streak_fs` in `world.wgsl`).
+//! hidden by what is in front and writing no depth (`streak_vs` and `streak_fs` in `shaders/effects.slang`).
 
 use looks::tracers::{LEAST_PIXELS, Ribbon};
 
 /// The streaks a frame draws at most: more are left out.
 pub const CAPACITY: usize = 1024;
 
-/// A streak as the GPU reads it (`Streak` in `world.wgsl`), four rows of four floats: the round's
+/// A streak as the GPU reads it (`Streak` in `shaders/frame.slang`), four rows of four floats: the round's
 /// end, metres about the frame's origin, and the core's width there up close, metres; the tail's end
 /// and the least width the core is drawn, pixels; the light at the round, linear and as bright as
 /// its glow, and the most the core is drawn wide however far off, metres; the light at the tail,
@@ -137,10 +137,10 @@ mod tests {
 
     #[test]
     fn the_shaders_sheath_is_the_browsers() {
-        let shader = include_str!("shaders/world.wgsl");
+        let shader = include_str!("shaders/effects.slang");
         let value = |name: &str| -> f32 {
-            let line = shader.lines().find(|line| line.starts_with(&format!("const {name} = "))).unwrap_or_else(|| panic!("{name} in world.wgsl"));
-            line.trim_start_matches(&format!("const {name} = ")).trim_end_matches(';').parse().unwrap()
+            let line = shader.lines().find(|line| line.starts_with(&format!("static const float {name} = "))).unwrap_or_else(|| panic!("{name} in effects.slang"));
+            line.trim_start_matches(&format!("static const float {name} = ")).trim_end_matches(';').parse().unwrap()
         };
         assert_eq!(value("SHEATH_WIDTH"), SHEATH_WIDTH);
         assert_eq!(value("SHEATH_GLOW"), SHEATH_GLOW);

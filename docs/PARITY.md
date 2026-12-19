@@ -88,11 +88,12 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | Gibs, blood | `render/gibs.ts`, `gore.ts` | `quest/gibs.rs`, `harm.rs` | Hand |
 | What a figure is told, and its drawing | `presenters/people.ts`, `riders.ts`, `bodies.ts`, `events.ts`, `render/character.ts` | `quest/figures.rs`, `world.rs`, `fire.rs` | The gait is one copy; what each client tells it is by hand, the seats stood in read from `kinds/*.ts` by a Quest test |
 | The ape | `render/ape.ts` | `quest/ape.rs` | Hand |
-| Trees and rocks | `render/trees.ts`, `rocks.ts` | `vkengine/src/trees.rs` | The numbers from `looks::trees`; the shapes by hand to the same recipe and seeds |
+| Trees | `render/trees.ts`, `leafspray.ts`, `impostors.ts` | `vkengine/src/trees.rs`, `trees/` | Generated from the browser: `quest-trees.spec.ts` writes its solids, leaf sprays and impostor atlas, and a test holds the Quest's files to them |
+| Rocks, and what casts a tree's shadow | `render/rocks.ts`, `trees.ts` | `vkengine/src/trees.rs` | The numbers from `looks::trees`; the shapes by hand to the same recipe and seeds |
 | The ground's painted cover | `render/terrainmesh.ts` (`paintCover`) | `worldmesh/src/ground/paint.rs` | The colours and layers from `looks::paint`; the painting by hand. The browser paints on a canvas: the Rust painter, single-threaded in WASM, took several times as long a tile |
 | The ground's height under a place | `sim/terrain.ts` (`Terrain.sample`, `heightIn`) | `client-core/src/world.rs` (`World::ground_at`) | Checks generated from the browser's, bit for bit |
 | Clouds | `engine/src/passes/sky.ts` | `vkengine/src/clouds.rs` | Checks generated from the browser's: the cloud map byte for byte, the drift within a centimetre |
-| Shaders | `engine/src/**/*.wgsl.ts`, inline WGSL | `vkengine/src/shaders/world.wgsl` | Hand, and meant to differ (one pass on a tiled GPU) |
+| Shaders | `engine/src/**/*.wgsl.ts`, inline WGSL | `vkengine/src/shaders/*.slang` | Hand, and meant to differ (one pass on a tiled GPU; grass and bark read from textures worked out once) |
 | HUD, minimap | `hud/`, `blips.ts` | `quest/wrist.rs` | Hand |
 | Settings | `profile.ts`, `settings/` | `quest/menu.rs` | The player colours are checked, and the wrist's outfits are the same list |
 | Engine sound | `sound/enginesynth.ts`, `gritsynth.ts` | `quest/synth.rs` | The kinds' engines are one table, `looks::engines`; the synths held by checks generated from the browser's |
@@ -113,14 +114,15 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | A blast's particles | Flipbook fireball and smoke, 32 sparks, a ring of 12 | Billows, 22 sparks, a ring of 9 | On purpose: two thirds of each layer; the weights, colours and lights are one copy |
 | A hot streak with no least width of its own | Thinner than a pixel far off | Never under 2 pixels | On purpose: one that thin flickers in the headset (`looks::tracers::LEAST_PIXELS`) |
 | A tracer's smoke | A ribbon that kinks and spreads by its `wander` | Puffs every 2 m | The Quest has no ribbons; the colours, opacity, life, width and drift are the ribbon's |
-| A hot streak's taper | To a tenth of its width (a bullet's and a torpedo's a fifth) | To three tenths, in `world.wgsl` | The Quest's core is shaped by a smoothstep |
+| A hot streak's taper | To a tenth of its width (a bullet's and a torpedo's a fifth) | To three tenths, in `effects.slang` | The Quest's core is shaped by a smoothstep |
 | Where a wheel meets the ground | Each kind's `WheelLayout` (`slip.ts`); the walkers, drones, guns and the Titan take the jeep's | The physics' own axles and springs (`Wheels::of`) | The browser's for those kinds are a stand-in |
 | A wheel in the air | Its contact over 0.3 m above the ground | Hanging over 0.15 m above it | The browser's contact is at ride height, the Quest's at the spring's full stretch |
 | A colour taken to linear light | The sRGB curve | A power of 2.2 | The Quest's shader; darks come out a little darker |
 | Where a figure is drawn coarser; a far soldier | 60 m and 120 m; posed every few frames past a distance | 25 m and 70 m; every frame | For the Quest's GPU (`looks::figure::LEVELS`); its figures are cheap enough to pose every frame |
 | A lost limb or head | Hidden by the gait's scales and places on the bones | Folded away by `gibs::fold` on the joints' matrices | The Quest's pieces are finer (a hand, a foot) and its gibs are thrown from them |
-| Where a tree and a rock are drawn coarser | Trees 80 m and 160 m, rocks 60 m and 150 m | 30 m and 120 m | On purpose: a grove of near trees cost the Quest 1.6 ms (`looks::trees::TREE_LEVELS`, `ROCK_LEVELS`) |
-| A tree's and a rock's light | The foliage's own shader | One ramp for both | Each renderer's own |
+| Where a tree and a rock are drawn coarser | Trees 80 m and 160 m, rocks 60 m and 150 m | Trees 10 m and 30 m, rocks 30 m and 120 m | On purpose, for the Quest's GPU (`looks::trees::TREE_LEVELS`, `ROCK_LEVELS`) |
+| How a leaf card and an impostor are cut | In every pixel, with a fade between levels | The inside in triangles traced from the same pictures, the edges by the pictures' own outlines over it, with no fade | On purpose: a shader that discards is shaded in every layer on the Quest's GPU |
+| A rock's light | The foliage's own shader | The buildings' | Each renderer's own |
 | Texels a metre of the ground's cover; a cover's edge; the shade at a wall's foot | 4; blended; nine bands | 2; a texel's step; a smooth fall | On purpose: a quarter of the memory (`looks::paint::TEXELS_PER_METRE`) |
 | A killing blow told after the body is seen dead, for its gibs | Staged as it arrives (`Gore.die`) | Taken only as the body is first seen dead (`gibs::Fates`) | Drifted: the ragdoll's throw is one copy, the gibs' style each client's own |
 | Blood pooling under a body; a gib's life; a wound on the head; `gore.ts`'s spatter | After 1.2 s; 9 s; 0.15 m up the head bone; three reds | After 4 s; its flight and 10 s; 0.24 m; blood's one | Drifted |
@@ -162,7 +164,6 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 - **The ground:** road dust; turf blades and sedge; the forest floor's plants and timber; the gardens' plants and flower beds; wheat stalks and the crop lid; rock detail near the eye.
 - **Water:** a river's look (its current, foam, stir and stain), the wave field and wakes, the refined water near the eye, and spray.
 - **People:** a zombie's green skin and dirt.
-- **Trees:** the leaf cards of the deciduous kinds, the pine and the spruce (`looks::trees::LEAF_SPRAY`, `PINE_SPRAY` and `SPRUCE_SPRAY`, `leafspray.ts`): the Quest's crowns are solid clumps with tufts and strands, and its spruce solid skirts.
 - **Trees and rocks:** a rock tipped and stretched by its place, and its moss, lichen and winter snow; trees swaying in the wind and leaves shivering.
 - **Not yet heard or tried on the headset:** sound's second pass, and voice chat (which has no TURN server).
 

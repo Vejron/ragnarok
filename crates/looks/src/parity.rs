@@ -109,8 +109,8 @@ fn trees_json() -> String {
         {
             let n = SPRUCE_SPRAY;
             format!(
-                "\"spruceSpray\": {{\"twigs\": {}, \"needles\": {}, \"length\": {}, \"width\": {}, \"lean\": {}, \"tone\": {}, \"boughs\": {}, \"rows\": {}, \"smallest\": {}, \"inner\": {}, \"wide\": {}, \"roll\": {}}}",
-                n.twigs, n.needles, n.length, n.width, n.lean, n.tone, n.boughs, n.rows, n.smallest, n.inner, n.wide, n.roll
+                "\"spruceSpray\": {{\"twigs\": {}, \"needles\": {}, \"length\": {}, \"width\": {}, \"lean\": {}, \"tone\": {}, \"boughs\": {}, \"rows\": {}, \"smallest\": {}, \"inner\": {}, \"wide\": {}, \"roll\": {}, \"trunk\": {}, \"point\": {}, \"leader\": [{}, {}, {}]}}",
+                n.twigs, n.needles, n.length, n.width, n.lean, n.tone, n.boughs, n.rows, n.smallest, n.inner, n.wide, n.roll, n.trunk, n.point, n.leader[0], n.leader[1], n.leader[2]
             )
         },
         {

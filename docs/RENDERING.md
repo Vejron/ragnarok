@@ -247,8 +247,11 @@ nothing in place.
   needles lying forward along it. The cards lie from the trunk to past where the tier's hem is, in two
   rows, rolled a little one way and the other, with normals leaning outward so a tier shades as one
   skirt. A bough is as long as its tier is wide, and toward the top more rings of the smaller ones are
-  stacked between two tiers. There is no solid inside: the boughs are dense enough to close the tree.
-  The Quest draws each tier as a solid skirt, its hem cut into tips and notches.
+  stacked between two tiers. Over the last of its height the boughs shorten to nothing under a leader, three narrow boughs
+  standing on end through the top, so the tree ends in a point. There is no solid inside: the boughs
+  are dense enough to close the tree, and the trunk goes on up among them, since it is seen from under.
+  The Quest draws the same trees, their cards cut to the sprays' outlines in triangles
+  ([QUEST.md](QUEST.md)).
 
 Trees have their own shader (`FOLIAGE_WGSL` in `trees.ts`): lit by `sunShare` and the hemisphere, and
 on leaves (told by their colour) more contrast between light and shade, a cool shadow side and a warm

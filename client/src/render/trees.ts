@@ -763,7 +763,8 @@ function spruceShape(parts: readonly Part[]): Geometry {
       const row = ring % SPRUCE_SPRAY.rows
       const higher = Math.floor(ring / SPRUCE_SPRAY.rows) / rings / SPRUCE_TIERS
       const foot = hem + tall * 0.86 * higher
-      const out1 = reach * Math.max(0.2, (1 - (up + higher) * 0.82) / (1 - up * 0.82))
+      // Narrower still over the last of the height, so the crown closes to a point under its leader.
+      const out1 = reach * Math.max(0.2, (1 - (up + higher) * 0.82) / (1 - up * 0.82)) * Math.min(1, (1 - up - higher) / SPRUCE_SPRAY.point)
       for (let k = 0; k < boughs; k++) {
         const a = turn + ((k + ring * 0.5 + (chance() - 0.5) * 0.3) / boughs) * Math.PI * 2
         const out: Vec3 = [Math.cos(a), 0, Math.sin(a)]
@@ -791,8 +792,25 @@ function spruceShape(parts: readonly Part[]): Geometry {
       }
     }
   }
+  // The leader: narrow boughs standing on end through the top, crossed, so the tree ends in a point.
+  if (SPRUCE_SPRAY.rows) {
+    const [foot, tip] = [top - tall * SPRUCE_SPRAY.leader[0]!, top + tall * SPRUCE_SPRAY.leader[1]!]
+    const wide = (tip - foot) * SPRUCE_SPRAY.leader[2]!
+    const shade = SPRUCE.tier[0]! + SPRUCE.tier[1]!
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI
+      const corners: Vec3[] = []
+      for (const y of [foot, tip]) for (const off of [-0.5 * wide, 0.5 * wide]) corners.push([Math.cos(a) * off, y, Math.sin(a) * off])
+      build.addCard(corners, SPRAY_SPRUCE, (p) => {
+        const r = Math.hypot(p[0], p[2])
+        return { normal: normalise([p[0] / Math.max(r, 1e-6), 0.9, p[2] / Math.max(r, 1e-6)]), color: [base.r * shade, base.g * shade, base.b * shade] }
+      })
+    }
+  }
   const crown = build.geometry().scale(1, 1 / aspect, 1)
-  return Geometry.merge([...parts.filter((part) => part.shape === 'trunk').map((part) => trunkTube(part, STRAIGHT)), crown])
+  // Under boughs the trunk is seen from below, so it goes on up into them, where a skirt hides its end.
+  const reach = SPRUCE_SPRAY.rows ? (bottom + tall * SPRUCE_SPRAY.trunk) / aspect : undefined
+  return Geometry.merge([...parts.filter((part) => part.shape === 'trunk').map((part) => trunkTube(part, STRAIGHT, reach)), crown])
 }
 
 /** The archetypes in the order of their tiles in the impostor atlas. */

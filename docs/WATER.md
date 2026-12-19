@@ -534,7 +534,7 @@ arcs, since the particle shader already binds all the storage buffers a default 
 ## On the Quest
 
 The Quest draws lakes and rivers flat as quads over the water's cells, lit by the swells' slope and mirroring
-its baked sky (`water_fs` in `crates/vkengine/src/shaders/world.wgsl`), and the streams from `worldmesh`'s
+its baked sky (`water_fs` in `crates/vkengine/src/shaders/sky.slang`), and the streams from `worldmesh`'s
 `stream_mesh`; past `WATER_RADIUS` the water is painted into the ground ([QUEST.md](QUEST.md)). It rides the
 same waves, currents and levels, which are the sim's. It has no river look (current, foam, stir, stain), wave
 field, refined water or spray.

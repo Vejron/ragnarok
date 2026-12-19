@@ -26,7 +26,7 @@ use ash::vk::{self, Handle};
 use openxr as oxr;
 use std::time::{Duration, Instant};
 
-/// The ground's slabs, `GROUND` squared in `scene.wgsl`.
+/// The ground's slabs, `GROUND` squared in `scene.slang`.
 const GROUND_SLABS: u32 = 50 * 50;
 /// The field's sizes B steps through, boxes along a side.
 const FIELDS: [u32; 5] = [16, 32, 64, 128, 256];
@@ -250,9 +250,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, sweep: Option<Sweeping>, mut aliv
     let blend = instance.enumerate_environment_blend_modes(system, VIEW_TYPE)?[0];
 
     let requirements = instance.graphics_requirements::<oxr::Vulkan>(system)?;
-    if requirements.min_api_version_supported > oxr::Version::new(1, 1, 0) {
-        bail!("the runtime wants Vulkan {}", requirements.min_api_version_supported);
+    // The newest Vulkan a runtime names is the newest it was tried with, not a limit (the headset's
+    // names 1.2 and takes 1.3), so only its oldest can rule the app's out.
+    if requirements.min_api_version_supported > oxr::Version::new(1, 3, 0) {
+        bail!("the runtime wants Vulkan {}, and the app is made for 1.3", requirements.min_api_version_supported);
     }
+    log::info!("the runtime was tried with Vulkan up to {}", requirements.max_api_version_supported);
     let made = unsafe { xr::device(&instance, system, foveation)? };
     let mut gpu = unsafe { Gpu::new(made.instance, made.physical, made.device, made.queue_family, made.foveated)? };
 

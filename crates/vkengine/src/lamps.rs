@@ -58,7 +58,7 @@ impl Lamp {
         Self { colour: self.colour.map(|c| c * share), ..self }
     }
 
-    /// Its three records as the shader reads them (`lamplight` in `world.wgsl`), about `origin`:
+    /// Its three records as the shader reads them (`lamplight` in `shaders/frame.slang`), about `origin`:
     /// where it is and its reach; its colour and the cosine of its beam's outer half-angle (-2 for
     /// one that shines every way); the way its beam points and the cosine of its inner half-angle.
     pub fn records(&self, origin: [f64; 3]) -> [[f32; 4]; 3] {
@@ -159,7 +159,7 @@ mod tests {
 
     #[test]
     fn the_shader_holds_as_many_lamps_as_a_frame_keeps() {
-        assert!(include_str!("shaders/world.wgsl").contains(&format!("lamps: array<vec4<f32>, {}>,", 3 * LAMPS)));
+        assert!(include_str!("shaders/frame.slang").contains(&format!("float4 lamps[{}];", 3 * LAMPS)));
     }
 
     #[test]

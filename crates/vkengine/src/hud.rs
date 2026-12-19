@@ -1,6 +1,6 @@
 //! What the player reads in the world: the panels of `looks::panel`, which both clients draw, and how
 //! this engine keeps the atlas of letters and icons they are written from. The marks are drawn after
-//! everything else in the eyes' pass, all in one draw (`world.wgsl`'s `hud_*`).
+//! everything else in the eyes' pass, all in one draw (`hud_*` in `shaders/hud.slang`).
 
 pub use looks::panel::*;
 

@@ -26,6 +26,3 @@ worldmesh.workspace = true
 # What `examples/atlas.rs` makes the HUD's atlas from: the font's outlines and the item icons' SVGs.
 resvg = { version = "0.51", default-features = false }
 ttf-parser = "0.25"
-
-[build-dependencies]
-naga = { version = "30", features = ["wgsl-in", "spv-out"] }

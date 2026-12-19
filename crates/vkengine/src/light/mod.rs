@@ -112,11 +112,72 @@ impl Light {
     pub fn noon() -> Self {
         Self::at(0.5, Season::Summer)
     }
+
+    /// The sky along the horizon at this moment, a colour for each of `SKY`'s columns from the sun's
+    /// bearing to opposite it, linear: the lowest row of the two pictures the moment lies between,
+    /// with the light's tint and the night's glow. The vertex shaders fade the haze to it.
+    pub fn horizon(&self) -> [[f32; 3]; SKY_COLUMNS as usize] {
+        let at = self.phase.rem_euclid(1.0) * STEPS as f32;
+        let (step, t) = (at as usize % STEPS, at.fract());
+        let texel = |step: usize, column: usize, channel: usize| {
+            let byte = ((step % STEPS) * (SKY_ROWS * SKY_COLUMNS) as usize + column) * 8 + channel * 2;
+            half(u16::from_le_bytes([SKY[byte], SKY[byte + 1]]))
+        };
+        std::array::from_fn(|column| {
+            std::array::from_fn(|channel| {
+                let (a, b) = (texel(step, column, channel), texel(step + 1, column, channel));
+                (a + (b - a) * t) * self.tint[channel] + self.night[channel]
+            })
+        })
+    }
+}
+
+/// The number a half float's 16 bits stand for.
+fn half(bits: u16) -> f32 {
+    let sign = if bits >> 15 == 1 { -1.0 } else { 1.0 };
+    let (exponent, fraction) = (i32::from(bits >> 10 & 31), f32::from(bits & 1023));
+    sign * match exponent {
+        0 => fraction * 2f32.powi(-24),
+        31 if fraction == 0.0 => f32::INFINITY,
+        31 => f32::NAN,
+        _ => (1.0 + fraction / 1024.0) * 2f32.powi(exponent - 15),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_half_floats_bits_are_read_as_its_number() {
+        for (bits, number) in [(0x0000, 0.0), (0x3c00, 1.0), (0xc000, -2.0), (0x3555, 0.333_251_95), (0x0001, 5.960_464_5e-8), (0x7bff, 65504.0)] {
+            assert_eq!(half(bits), number, "{bits:#06x}");
+        }
+    }
+
+    #[test]
+    fn the_horizon_is_the_skys_lowest_row_tinted_and_brighter_towards_a_low_sun() {
+        // On a step of the day the horizon is that step's picture alone.
+        let light = Light::at(30.0 / STEPS as f32, Season::Summer);
+        let first = half(u16::from_le_bytes([SKY[30 * (SKY_ROWS * SKY_COLUMNS) as usize * 8], SKY[30 * (SKY_ROWS * SKY_COLUMNS) as usize * 8 + 1]]));
+        let horizon = light.horizon();
+        assert!((horizon[0][0] - (first * light.tint[0] + light.night[0])).abs() < 1e-5);
+        assert!(horizon.iter().flatten().all(|c| c.is_finite() && *c >= 0.0));
+        // With the sun just up the sky is brightest under it.
+        let brightness = |c: [f32; 3]| c[0] + c[1] + c[2];
+        assert!(brightness(horizon[0]) > brightness(horizon[SKY_COLUMNS as usize - 1]), "{horizon:?}");
+        // The last step of the day runs into the first.
+        let late = Light::at(1.0 - 1e-4, Season::Summer).horizon();
+        let early = Light::at(0.0, Season::Summer).horizon();
+        assert!(late.iter().flatten().zip(early.iter().flatten()).all(|(a, b)| (a - b).abs() < 0.01 * (a + b) + 1e-4));
+    }
+
+    #[test]
+    fn the_shader_holds_a_horizon_colour_for_every_column_of_the_sky() {
+        let shader = include_str!("../shaders/frame.slang");
+        assert!(shader.contains(&format!("float4 behind[{SKY_COLUMNS}];")));
+        assert!(shader.contains(&format!("static const float2 SKY_SIZE = float2({SKY_COLUMNS}.0, {SKY_ROWS}.0);")));
+    }
 
     #[test]
     fn the_baked_sky_has_a_picture_for_every_step() {

@@ -1,6 +1,6 @@
 //! What the player reads in the world: panels of lines, words, icons and a map that hang where a
 //! client puts them (the Quest's wrist, a cockpit's dash), each client drawing every panel of a frame
-//! in one draw, after everything else, from the same `Mark`s: the Quest in `world.wgsl`'s `hud_*`,
+//! in one draw, after everything else, from the same `Mark`s: the Quest in `hud.slang`'s `hud_*`,
 //! the browser in `engine/src/passes/panels.ts`.
 //!
 //! A panel is a flat sheet of `Line`s. Most are shapes: the points within a distance of a box round a
@@ -323,7 +323,7 @@ pub struct Panel<'a> {
     pub lines: &'a [Line],
 }
 
-/// A line as the shaders read it (`Mark` in `world.wgsl`), 96 bytes: its middle about the frame's
+/// A line as the shaders read it (`Mark` in `vkengine`'s `shaders/frame.slang`), 96 bytes: its middle about the frame's
 /// origin and half its length; the unit vector along it and its radius; the unit vector across it in
 /// the panel's plane and its breadth; its colour; how wide its hollow band is and in w what it shows
 /// (`Fill::packed`); and the four numbers its fill carries.

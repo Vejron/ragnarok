@@ -57,6 +57,55 @@ pub fn features() -> vk::PhysicalDeviceFeatures {
     vk::PhysicalDeviceFeatures::default().multi_draw_indirect(true).draw_indirect_first_instance(true)
 }
 
+/// The Vulkan the engine is written for, 1.3: every instance and device is made for it, and the
+/// shaders are SPIR-V 1.6, which it reads.
+pub const VULKAN: u32 = vk::make_api_version(0, 1, 3, 0);
+
+/// The parts of Vulkan 1.1 to 1.3 the engine draws with, for whoever makes the device to chain onto
+/// what it asks for: both eyes in one pass (multiview), real 16-bit floats, in which the shaders
+/// work out colour and light, and a pixel thrown away still giving its neighbours their slopes
+/// (what SPIR-V 1.6 makes of `discard`).
+pub struct Core {
+    pub v11: vk::PhysicalDeviceVulkan11Features<'static>,
+    pub v12: vk::PhysicalDeviceVulkan12Features<'static>,
+    pub v13: vk::PhysicalDeviceVulkan13Features<'static>,
+}
+
+/// What of `Core` to turn on when making a device of `physical`.
+///
+/// # Errors
+///
+/// Fails if the device is older than `VULKAN` or lacks a part the engine cannot draw without.
+///
+/// # Safety
+///
+/// The handles must be valid.
+pub unsafe fn core(instance: &ash::Instance, physical: vk::PhysicalDevice) -> Result<Core> {
+    unsafe {
+        let has = instance.get_physical_device_properties(physical).api_version;
+        if has < VULKAN {
+            bail!("the device has Vulkan {}.{}, and the engine needs 1.3", vk::api_version_major(has), vk::api_version_minor(has));
+        }
+        let (mut v11, mut v12, mut v13) = (vk::PhysicalDeviceVulkan11Features::default(), vk::PhysicalDeviceVulkan12Features::default(), vk::PhysicalDeviceVulkan13Features::default());
+        let mut offered = vk::PhysicalDeviceFeatures2::default().push_next(&mut v11).push_next(&mut v12).push_next(&mut v13);
+        instance.get_physical_device_features2(physical, &mut offered);
+        if v11.multiview != vk::TRUE {
+            bail!("the device cannot draw both eyes in one pass (multiview)");
+        }
+        if v12.shader_float16 != vk::TRUE {
+            bail!("the device has no 16-bit floats (`shaderFloat16`), which the shaders work out colour and light in");
+        }
+        if v13.shader_demote_to_helper_invocation != vk::TRUE {
+            bail!("the device cannot throw a pixel away as the shaders do (`shaderDemoteToHelperInvocation`)");
+        }
+        Ok(Core {
+            v11: vk::PhysicalDeviceVulkan11Features::default().multiview(true),
+            v12: vk::PhysicalDeviceVulkan12Features::default().shader_float16(true),
+            v13: vk::PhysicalDeviceVulkan13Features::default().shader_demote_to_helper_invocation(true),
+        })
+    }
+}
+
 /// Prints what the validation layers say, and counts it.
 unsafe extern "system" fn complain(severity: vk::DebugUtilsMessageSeverityFlagsEXT, _: vk::DebugUtilsMessageTypeFlagsEXT, data: *const vk::DebugUtilsMessengerCallbackDataEXT<'_>, _: *mut c_void) -> vk::Bool32 {
     let message = unsafe { CStr::from_ptr((*data).p_message) }.to_string_lossy();
@@ -68,8 +117,8 @@ unsafe extern "system" fn complain(severity: vk::DebugUtilsMessageSeverityFlagsE
 }
 
 impl Gpu {
-    /// Takes over a device someone else made (the OpenXR runtime), with multiview and `features()`
-    /// turned on. `destroy` then leaves the device and the instance standing.
+    /// Takes over a device someone else made (the OpenXR runtime) for `VULKAN`, with `core` and
+    /// `features()` turned on. `destroy` then leaves the device and the instance standing.
     ///
     /// # Safety
     ///
@@ -108,7 +157,7 @@ impl Gpu {
                 extensions.push(vk::EXT_DEBUG_UTILS_NAME.as_ptr());
                 layers.push(c"VK_LAYER_KHRONOS_validation".as_ptr());
             }
-            let app = vk::ApplicationInfo::default().api_version(vk::make_api_version(0, 1, 1, 0));
+            let app = vk::ApplicationInfo::default().api_version(VULKAN);
             let instance = entry.create_instance(&vk::InstanceCreateInfo::default().application_info(&app).enabled_extension_names(&extensions).enabled_layer_names(&layers).flags(flags), None)?;
             let messenger = if validate {
                 let debug = ash::ext::debug_utils::Instance::new(&entry, &instance);
@@ -141,8 +190,8 @@ impl Gpu {
             let priorities = [1.0];
             let queues = [vk::DeviceQueueCreateInfo::default().queue_family_index(queue_family).queue_priorities(&priorities)];
             let wanted = features();
-            let mut multiview = vk::PhysicalDeviceMultiviewFeatures::default().multiview(true);
-            let mut info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_extension_names(&extensions).enabled_features(&wanted).push_next(&mut multiview);
+            let mut core = core(&instance, physical)?;
+            let mut info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_extension_names(&extensions).enabled_features(&wanted).push_next(&mut core.v11).push_next(&mut core.v12).push_next(&mut core.v13);
             if portable {
                 info = info.push_next(&mut subset);
             }

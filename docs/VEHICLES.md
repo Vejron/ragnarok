@@ -721,7 +721,7 @@ Ion wing's blasters still fire.
 ### Scars and the blow
 
 - **Scars.** Each `HullMark` is a scar on the mesh it struck, worked out by the mesh's own shader rather than a
-  decal (`engine/src/scene/scars.ts`, `materials/scars.wgsl.ts`; `crates/vkengine/src/shaders/world.wgsl` on the
+  decal (`engine/src/scene/scars.ts`, `materials/scars.wgsl.ts`; `crates/vkengine/src/shaders/bodies.slang` on the
   Quest; the looks in `crates/looks/src/hull.rs`): a hole pressed in, black, ringed with tempered steel that
   glows and cools over 7 s; a stopped shell's scorched dent; a glance's gouge to bare metal; a bullet's chip;
   broken glass; soot from a nearby HE burst. Size goes with the mark, the round and the vehicle (`vehicleSize`

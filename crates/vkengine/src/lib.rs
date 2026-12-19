@@ -26,6 +26,7 @@
 //! desktop it makes a device of its own and draws into an image (`examples/shot.rs`).
 
 pub mod arena;
+pub mod bark;
 pub mod clouds;
 pub mod debris;
 pub mod effects;
@@ -40,11 +41,13 @@ pub mod map;
 pub mod maths;
 pub mod models;
 pub mod particles;
+pub mod parts;
 pub mod passes;
 pub mod resolution;
 pub use rig;
 pub mod ruts;
 pub mod streaks;
+pub mod sward;
 pub mod trees;
 pub mod world;
 

@@ -221,11 +221,34 @@ pub struct Pipeline<'a> {
 pub enum Blend {
     /// It replaces it.
     Solid,
+    /// It replaces as much of each pixel as its alpha says, counted out in the pixel's samples, and
+    /// leaves the alpha that is there: the edges of the trees' leaves.
+    Covered,
     /// It is laid over it by its alpha, as water is.
     Over,
     /// Its colour comes multiplied by its alpha already and is added to what its alpha leaves of
     /// what is there: the particles, where smoke (some alpha) and light (none) are one draw.
     Multiplied,
+}
+
+/// Which vertex attributes the SPIR-V module `code` reads, a bit for each location: its variables
+/// that are inputs and have a location.
+fn inputs(code: &[u8]) -> u32 {
+    let words: Vec<u32> = code.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let (mut places, mut read) = (std::collections::HashMap::new(), 0);
+    let mut at = 5;
+    while at < words.len() {
+        let (count, op) = ((words[at] >> 16) as usize, words[at] & 0xffff);
+        let w = &words[at..at + count.max(1)];
+        match op {
+            // OpDecorate with Location, and OpVariable of the storage class Input.
+            71 if w[2] == 30 => drop(places.insert(w[1], w[3])),
+            59 if w[3] == 1 => read |= places.get(&w[2]).map_or(0, |location| 1 << location),
+            _ => {}
+        }
+        at += count.max(1);
+    }
+    read
 }
 
 impl Pipeline<'_> {
@@ -258,14 +281,16 @@ impl Pipeline<'_> {
         // A mesh's vertex ends in four numbers of 16 bits (`Vertex::extra`), where a figure's has
         // the joints it follows and their weights.
         let extra = [attributes[0], attributes[1], attributes[2], vk::VertexInputAttributeDescription { location: 3, binding: 0, format: vk::Format::R16G16B16A16_UINT, offset: 20 }];
-        let attributes = if self.skinned { &attributes[..] } else { &extra[..if self.extra { 4 } else { 3 }] };
+        // Only what the vertex shader reads: the compiler leaves out what a shader does not use.
+        let read = inputs(self.vertex.0);
+        let attributes: Vec<_> = if self.skinned { &attributes[..] } else { &extra[..if self.extra { 4 } else { 3 }] }.iter().filter(|a| read & (1 << a.location) != 0).copied().collect();
         let mut vertices = vk::PipelineVertexInputStateCreateInfo::default();
         if self.meshes {
-            vertices = vertices.vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(attributes);
+            vertices = vertices.vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(&attributes);
         }
         let blend = [vk::PipelineColorBlendAttachmentState::default()
-            .color_write_mask(vk::ColorComponentFlags::RGBA)
-            .blend_enable(self.blend != Blend::Solid)
+            .color_write_mask(if self.blend == Blend::Covered { vk::ColorComponentFlags::R | vk::ColorComponentFlags::G | vk::ColorComponentFlags::B } else { vk::ColorComponentFlags::RGBA })
+            .blend_enable(matches!(self.blend, Blend::Over | Blend::Multiplied))
             .src_color_blend_factor(if self.blend == Blend::Multiplied { vk::BlendFactor::ONE } else { vk::BlendFactor::SRC_ALPHA })
             .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
             .color_blend_op(vk::BlendOp::ADD)
@@ -284,7 +309,7 @@ impl Pipeline<'_> {
             .depth_bias_constant_factor(constant)
             .depth_bias_slope_factor(slope)
             .line_width(1.0);
-        let multisample = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(self.samples);
+        let multisample = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(self.samples).alpha_to_coverage_enable(self.blend == Blend::Covered);
         let depth = vk::PipelineDepthStencilStateCreateInfo::default().depth_test_enable(true).depth_write_enable(self.depth_write).depth_compare_op(self.depth_compare);
         let mut blending = vk::PipelineColorBlendStateCreateInfo::default();
         if self.fragment.is_some() {
@@ -312,5 +337,66 @@ impl Pipeline<'_> {
             }
         }
         made(pipeline, "pipeline")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// The sum POSIX `cksum` prints for `bytes`.
+    fn cksum(bytes: &[u8]) -> u32 {
+        let mut crc = 0u32;
+        let mut feed = |byte: u8| {
+            crc ^= u32::from(byte) << 24;
+            for _ in 0..8 {
+                crc = if crc & 0x8000_0000 != 0 { (crc << 1) ^ 0x04c1_1db7 } else { crc << 1 };
+            }
+        };
+        bytes.iter().copied().for_each(&mut feed);
+        let mut length = bytes.len();
+        while length > 0 {
+            feed(length as u8);
+            length >>= 8;
+        }
+        !crc
+    }
+
+    #[test]
+    fn the_compiled_shaders_are_made_from_the_sources_as_they_stand() {
+        assert_eq!(cksum(b"123456789"), 930_766_865, "as `cksum` has it");
+        for shaders in ["src/shaders", "../quest/src/shaders"] {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(shaders);
+            let mut sources = Vec::new();
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_none_or(|e| e != "slang") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                sources.push(format!("{} {} {}", cksum(text.as_bytes()), text.len(), path.file_name().unwrap().to_str().unwrap()));
+                // Every entry point, the function after a `[shader("...")]`, has its module.
+                let mut lines = text.lines();
+                while let Some(line) = lines.next() {
+                    if line.starts_with("[shader(\"") {
+                        let named = lines.find(|line| !line.starts_with('[')).unwrap();
+                        let name = named.split_whitespace().nth(1).unwrap().split('(').next().unwrap();
+                        assert!(dir.join(format!("{name}.generated.spv")).exists(), "{name} of {shaders} is not compiled: run scripts/gen-slang.sh");
+                    }
+                }
+            }
+            sources.sort_by(|a, b| a.rsplit(' ').next().cmp(&b.rsplit(' ').next()));
+            let listed = std::fs::read_to_string(dir.join("sources.generated.txt")).unwrap();
+            assert_eq!(listed.lines().collect::<Vec<_>>(), sources, "a shader of {shaders} has changed since it was compiled: run scripts/gen-slang.sh");
+        }
+    }
+
+    #[test]
+    fn a_pipeline_is_fed_only_what_its_vertex_shader_reads() {
+        assert_eq!(inputs(include_bytes!("shaders/sky_vs.generated.spv")), 0, "the sky's triangle is made from its corners' numbers");
+        assert_eq!(inputs(include_bytes!("shaders/shadow_vs.generated.spv")), 0b1, "a caster's place alone");
+        assert_eq!(inputs(include_bytes!("shaders/terrain_vs.generated.spv")), 0b11, "the ground's place and normal: its colour is a texture's");
+        assert_eq!(inputs(include_bytes!("shaders/figure_vs.generated.spv")), 0b111_1111, "all of a figure's vertex");
     }
 }

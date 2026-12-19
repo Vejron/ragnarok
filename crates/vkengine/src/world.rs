@@ -5,6 +5,7 @@
 use crate::arena::Vertex;
 use crate::light::Season;
 use crate::falling;
+use crate::parts;
 use crate::horizon::{Horizon, SPAN, Tops};
 use crate::engine::{self, Engine, GroveId, Kind, MeshData, MeshId, Role, WATER_DEPTH, mip_sizes};
 use anyhow::{Context, Result};
@@ -283,7 +284,7 @@ struct Trees {
 /// What the worker made.
 struct Prepared {
     key: (u16, u16),
-    terrain: Option<(usize, MeshData)>,
+    terrain: Option<(usize, parts::Cut)>,
     /// The ground texture's levels, one after another.
     ground: Option<Vec<u8>>,
     /// The buildings as shells and whole, each if it was asked for, by block; the whole ones with each
@@ -291,8 +292,8 @@ struct Prepared {
     shells: Option<Vec<(Block, MeshData)>>,
     whole: Option<(Vec<WholeBlock>, Vec<Block>, Arc<Tile>)>,
     /// The same for what is draped on the ground and for the water.
-    ribbons: Option<Option<MeshData>>,
-    water: Option<Option<MeshData>>,
+    ribbons: Option<Option<parts::Cut>>,
+    water: Option<Option<parts::Cut>>,
     /// Its trees in groves, each of one kind (`TREE_*`).
     trees: Option<Trees>,
     /// Each building asked for with its holes, and the heap of what it lost at its foot: `None` for
@@ -795,11 +796,11 @@ impl Houses {
     }
 }
 
-/// The first of the patterns (`walls_look` in `world.wgsl`) that a building's own tint is not laid on:
+/// The first of the patterns (`walls_look` in `shaders/walls.slang`) that a building's own tint is not laid on:
 /// the asphalt roofs, the planks and the ballast of bridges.
 const ROOF_ASPHALT: u8 = 10;
 
-/// A number from 0 to 1 for each whole point: `hash` in `world.wgsl`, in the same floats.
+/// A number from 0 to 1 for each whole point: `hash` in `shaders/frame.slang`, in the same floats.
 fn shader_hash(x: i32, y: i32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841);
     h = (h ^ (h >> 13)).wrapping_mul(0x5bd1_e995);
@@ -1044,14 +1045,14 @@ fn paint_of(ribbon: &worldmesh::ribbons::Ribbon, custom: &[f32], corner: [f64; 2
     }
 }
 
-/// How far along its road an asphalt vertex is, in steps of this, metres (`ROAD_ALONG` in `world.wgsl`).
+/// How far along its road an asphalt vertex is, in steps of this, metres (`ROAD_ALONG` in `shaders/roads.slang`).
 pub const ROAD_ALONG: f32 = 0.1;
 /// The length a road's distance along starts again after, metres: a whole number of the stretches the
 /// shader lays its mended patches by (`ASPHALT_PATCH_STRETCH`, 11 m), so they lie the same after it.
 /// The one triangle that spans the start is drawn wrong.
 pub const ROAD_AGAIN: f32 = 6490.0;
 /// What is added to how far right of its road's middle an asphalt vertex is, metres, so that it is
-/// never under nought (`ROAD_ASIDE` in `world.wgsl`).
+/// never under nought (`ROAD_ASIDE` in `shaders/roads.slang`).
 pub const ROAD_ASIDE: f32 = 300.0;
 
 /// What an asphalt vertex carries beside its colour, from `worldmesh`'s four numbers for it (how far
@@ -1372,7 +1373,7 @@ impl Worker {
             Some(dug) => Arc::new(Loaded { tile: loaded.tile.clone(), heights: dug.iter().map(|&h| h as f32 / 100.0).collect() }),
             None => loaded,
         };
-        let terrain = job.level.map(|level| (level, terrain_of(&grid, corner, &loaded.heights, level)));
+        let terrain = job.level.map(|level| (level, parts::cut(terrain_of(&grid, corner, &loaded.heights, level))));
         // The ground's tone and what lies on it look past the tile's edge, into the tiles round it.
         let mut round = Vec::new();
         if job.ground || job.ribbons || job.water {
@@ -1392,8 +1393,9 @@ impl Worker {
             .collect();
         let around = Around { half_extent: grid.half, tile_size: grid.size, grounds };
         let ground = job.ground.then(|| ground_of(&grid, corner, &loaded, &around, &job.dents.scars(key.0, key.1, &grid.patch(key.0, key.1))));
-        let ribbons = job.ribbons.then(|| draped_of(&grid, corner, &loaded, &around));
-        let water = job.water.then(|| water_of(&grid, corner, &loaded, &around));
+        // A layer's place in the order is in the low five bits of its vertices' fourth normal byte.
+        let ribbons = job.ribbons.then(|| draped_of(&grid, corner, &loaded, &around).map(|mesh| parts::cut_by(mesh, |v| (v.normal[3] & 31) as u32)));
+        let water = job.water.then(|| water_of(&grid, corner, &loaded, &around).map(parts::cut));
         let surface = job.ground.then(|| (made_of_tile(&grid, corner, &loaded), woods_of(&loaded.tile)));
         // The salt the browser picks a tile's colours with (`tileSalt`), so both clients paint a house alike.
         let salt = i32::from(key.0) * 31 + i32::from(key.1) * 17;
@@ -2271,7 +2273,7 @@ impl Streamer {
             if let Some((_, old)) = tile.terrain.take() {
                 engine.remove(old);
             }
-            tile.terrain = Some((level, engine.add(Kind::Terrain { layer }, Role::BOTH, &mesh, origin)?));
+            tile.terrain = Some((level, engine.add_cut(Kind::Terrain { layer }, Role::BOTH, &mesh, origin)?));
         }
         // Roles are given each frame by `blocks`: until then, shells as from afar and nothing whole.
         if let Some(shells) = prepared.shells {
@@ -2391,7 +2393,7 @@ impl Streamer {
                     engine.remove(old);
                 }
                 *held = Some(match made {
-                    Some(mesh) => Some(engine.add(kind, Role::EYES, &mesh, origin)?),
+                    Some(mesh) => Some(engine.add_cut(kind, Role::EYES, &mesh, origin)?),
                     None => None,
                 });
             }

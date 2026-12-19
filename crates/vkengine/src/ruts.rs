@@ -8,7 +8,7 @@
 //! lives on the GPU between frames, so there is nothing to retire: a frame's list is its own.
 //!
 //! They are drawn in the eyes' pass after the ground and the roads, laid over them by their alpha,
-//! lit as the ground under them is, and write no depth (`rut_vs` and `rut_fs` in `world.wgsl`).
+//! lit as the ground under them is, and write no depth (`rut_vs` and `rut_fs` in `shaders/roads.slang`).
 
 use looks::tyres::{MARK_JUMP, MARK_LIFE, MARK_LIFT, MARK_RANGE, MARK_STEP, MARKS_KEPT};
 use std::collections::{HashMap, VecDeque};
@@ -26,7 +26,7 @@ const LIFT: f64 = MARK_LIFT as f64;
 /// Marks further from the eye than this are not drawn, metres.
 const RANGE: f64 = MARK_RANGE as f64;
 
-/// A quad as the GPU reads it (`Rut` in `world.wgsl`), four rows of four floats: a corner each,
+/// A quad as the GPU reads it (`Rut` in `shaders/frame.slang`), four rows of four floats: a corner each,
 /// metres about the frame's origin, with its colour, linear, in the first three rows' fourth float
 /// and how much it hides in the last's.
 pub type Record = [[f32; 4]; 4];

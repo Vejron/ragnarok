@@ -66,7 +66,7 @@ build then needs no MPFB.
   high-visibility vests are not geometry: the shirt carries a pattern in its picture's alpha (`VEST`:
   the vest, the cross, the bands) and a role mark in its vertex colours' alpha (`ROLE`), and both
   clients' shaders paint the role's vest colours there (`Material.vests` and `standard.wgsl.ts` in the
-  browser, `world.wgsl` on the Quest).
+  browser, `bodies.slang` on the Quest).
 
 People stand 1.70 m tall, as the capsule a soldier moves with. The skeleton is `dummy.PARENT`, the bone
 names the browser, the ragdoll, the gibs and the Quest find bones by.

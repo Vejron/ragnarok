@@ -282,9 +282,16 @@ pub struct SpruceSpray {
     pub wide: f32,
     /// How far a bough is rolled about its own length, one way and the next the other, radians.
     pub roll: f32,
+    /// How far up the crown the trunk goes on under the boughs, of the crown's height.
+    pub trunk: f32,
+    /// The share of the crown's height, at its top, over which the boughs shorten to nothing.
+    pub point: f32,
+    /// The leader, boughs standing on end through the top: how far under the top they start and how far
+    /// over it they end, of the crown's height, and their width over their length.
+    pub leader: [f32; 3],
 }
 
-pub const SPRUCE_SPRAY: SpruceSpray = SpruceSpray { twigs: 9, needles: 12, length: 0.05, width: 0.016, lean: 0.45, tone: 0.2, boughs: 10, rows: 2, smallest: 0.4, inner: 0.7, wide: 0.8, roll: 0.3 };
+pub const SPRUCE_SPRAY: SpruceSpray = SpruceSpray { twigs: 9, needles: 12, length: 0.05, width: 0.016, lean: 0.45, tone: 0.2, boughs: 10, rows: 2, smallest: 0.4, inner: 0.7, wide: 0.8, roll: 0.3, trunk: 0.85, point: 0.25, leader: [0.26, 0.08, 0.2] };
 
 /// How far a birch's trunk bows off its axis at half its height, in crown radii, and how high its leader
 /// reaches up into its crown, of the tree's height.
@@ -362,11 +369,11 @@ pub const BIRCH_BARK: BirchBark = BirchBark {
     fade: [0.02, 0.06],
 };
 
-/// Metres from the eye at which a tree is drawn coarser: the browser's solid gives way to its impostor
-/// and then to the impostor casting a cruder shadow, over `TREE_FADE` metres; the Quest's to its
-/// coarse shape, then to the coarsest, which casts the shadow. The Quest's are nearer, for its GPU: a
-/// grove of near trees cost it 1.6 ms.
-pub const TREE_LEVELS: ByClient<[f32; 2]> = ByClient { browser: [80.0, 160.0], quest: [30.0, 120.0] };
+/// Metres from the eye at which a tree is drawn coarser. The browser's solid gives way to its impostor
+/// and then to the impostor casting a cruder shadow, over `TREE_FADE` metres. The Quest's solid has the
+/// insides of its leaf cards cut closely up to the first and roughly up to the second, and past that
+/// the tree is its impostor; they are nearer than the browser's, for its GPU.
+pub const TREE_LEVELS: ByClient<[f32; 2]> = ByClient { browser: [80.0, 160.0], quest: [10.0, 30.0] };
 pub const TREE_FADE: f32 = 20.0;
 /// Metres from the eye past which a rock is carved from a coarser ball, 80 triangles then 20 (320 near);
 /// on the Quest as near as its trees.

@@ -223,8 +223,8 @@ pub struct Device {
     pub areas: bool,
 }
 
-/// The Vulkan instance and device, made through the runtime so they carry what it needs, with multiview
-/// and, when `foveation`, the fragment density map, and what the engine draws with (`vkengine::gpu::features`).
+/// The Vulkan instance and device, made through the runtime so they carry what it needs, for
+/// `vkengine::gpu::VULKAN` with its `core` and, when `foveation`, the fragment density map, and what the engine draws with (`vkengine::gpu::features`).
 ///
 /// # Safety
 ///
@@ -234,7 +234,7 @@ pub unsafe fn device(instance: &xr::Instance, system: xr::SystemId, foveation: b
         let entry = ash::Entry::load()?;
         let get_proc = entry.static_fn().get_instance_proc_addr;
         let get_proc = std::mem::transmute::<vk::PFN_vkGetInstanceProcAddr, xr::sys::platform::VkGetInstanceProcAddr>(get_proc);
-        let app = vk::ApplicationInfo::default().api_version(vk::make_api_version(0, 1, 1, 0));
+        let app = vk::ApplicationInfo::default().api_version(vkengine::gpu::VULKAN);
         let create = vk::InstanceCreateInfo::default().application_info(&app);
         let raw = instance
             .create_vulkan_instance(system, get_proc, (&raw const create).cast())?
@@ -243,6 +243,19 @@ pub unsafe fn device(instance: &xr::Instance, system: xr::SystemId, foveation: b
         let physical = vk::PhysicalDevice::from_raw(instance.vulkan_graphics_device(system, vk_instance.handle().as_raw() as _)? as _);
         let properties = vk_instance.get_physical_device_properties(physical);
         log::info!("GPU {:?}, Vulkan {}.{}", properties.device_name_as_c_str().unwrap_or(c"?"), vk::api_version_major(properties.api_version), vk::api_version_minor(properties.api_version));
+        // What the GPU offers, once in the log, for whoever wonders what more could be turned on.
+        let offered = vk_instance.enumerate_device_extension_properties(physical)?;
+        let names: Vec<_> = offered.iter().filter_map(|e| e.extension_name_as_c_str().ok()?.to_str().ok()).collect();
+        for names in names.chunks(24) {
+            log::info!("device extensions: {}", names.join(" "));
+        }
+        let (mut v11, mut v12, mut v13) = (vk::PhysicalDeviceVulkan11Features::default(), vk::PhysicalDeviceVulkan12Features::default(), vk::PhysicalDeviceVulkan13Features::default());
+        let mut asked = vk::PhysicalDeviceFeatures2::default().push_next(&mut v11).push_next(&mut v12).push_next(&mut v13);
+        vk_instance.get_physical_device_features2(physical, &mut asked);
+        log::info!("device features: {:?}", asked.features);
+        log::info!("device features: {v11:?}");
+        log::info!("device features: {v12:?}");
+        log::info!("device features: {v13:?}");
         let queue_family = vk_instance
             .get_physical_device_queue_family_properties(physical)
             .iter()
@@ -276,11 +289,11 @@ pub unsafe fn device(instance: &xr::Instance, system: xr::SystemId, foveation: b
         let mut areas_features = vk::PhysicalDeviceMultiviewPerViewRenderAreasFeaturesQCOM::default().multiview_per_view_render_areas(true);
         let priorities = [1.0];
         let queues = [vk::DeviceQueueCreateInfo::default().queue_family_index(queue_family).queue_priorities(&priorities)];
-        let mut multiview = vk::PhysicalDeviceMultiviewFeatures::default().multiview(true);
+        let mut core = vkengine::gpu::core(&vk_instance, physical)?;
         let mut density_features = vk::PhysicalDeviceFragmentDensityMapFeaturesEXT::default().fragment_density_map(true);
         let mut tile_features = vk::PhysicalDeviceTilePropertiesFeaturesQCOM::default().tile_properties(true);
         let wanted = vkengine::gpu::features();
-        let mut info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_extension_names(&extensions).enabled_features(&wanted).push_next(&mut multiview);
+        let mut info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_extension_names(&extensions).enabled_features(&wanted).push_next(&mut core.v11).push_next(&mut core.v12).push_next(&mut core.v13);
         if foveated {
             info = info.push_next(&mut density_features);
         }
