@@ -70,6 +70,13 @@ static const uint OUTLINE_FAR = 12u;
 // leaf's light and shade than a trunk's.
 static const half THROUGH = 0.45h;
 static const half LEAF_CONTRAST = 1.8h;
+// The spray a spruce's cards show, as `trees::SPRAYS` counts them. Its needles are too thin to cut round,
+// so the solid inside of a bough holds the gaps between them, and near the eye a gap is drawn as the dark
+// inside the bough: what its colour is multiplied by, and how far off, metres, the dark starts to go and
+// is gone, since a far pixel holds needles and gaps together in the crown's own colour.
+static const uint SPRUCE_SPRAY = 4u;
+static const half GAP_SHADE = 0.3h;
+static const float2 GAP_FADE = float2(8.0, 20.0);
 
 // The share of the sun's light on a tree by how far it faces it, 0 to 1 (the browser's `sunShare`).
 half sun_share(half wrap) {
@@ -117,8 +124,10 @@ struct Wood {
     // 0 to 1, y how far up the tree, metres, z's fraction the tree's own number, w its girth, metres.
     [[vk::location(5)]] float4 wear;
     // What a leaf card's colour is multiplied by in the light (`foliage_light`), worked out at its
-    // corners: a crown's light changes slowly across a card, and its pixels are many layers deep.
-    [[vk::location(6)]] float3 lit;
+    // corners: a crown's light changes slowly across a card, and its pixels are many layers deep. In w,
+    // how much of `GAP_SHADE` the gaps between the card's needles take, 0 to 1: none but on a spruce's
+    // bough near the eye.
+    [[vk::location(6)]] float4 lit;
 }
 
 // Nothing of a tree is thrown away pixel by pixel: the headset's GPU shades every layer of whatever
@@ -151,7 +160,7 @@ float4 tree_edge_fs(Wood input) : SV_Target {
     let edge_on = max(dot(across, across), dot(down, down)) / max(abs(across.x * down.y - across.y * down.x), 1e-6);
     let wide = float2(min(0.5 * (texels.x + texels.y), FAR_CUT.x));
     let within = covered(leaves.a + FAR_CUT.y * level, SPRAY_SPREAD, wide) - smoothstep(EDGE_ON.x, EDGE_ON.y, edge_on);
-    return float4(float3(tone(lerp(paint * half3(input.lit), half3(input.horizon.rgb), haze))), saturate(within));
+    return float4(float3(tone(lerp(paint * half3(input.lit.rgb), half3(input.horizon.rgb), haze))), saturate(within));
 }
 
 // A tree's solid.
@@ -161,9 +170,14 @@ float4 tree_fs(Wood input) : SV_Target {
     float3 n = normalize(input.normal);
     if (input.wear.z > 2.5) {
         // A leaf card: the crown's colour there, times the leaf's own.
-        paint *= half3(leaf_spray.Sample(ground_sampler, input.card).rgb) * 2.0h;
+        let leaves = leaf_spray.Sample(ground_sampler, input.card);
+        paint *= half3(leaves.rgb) * 2.0h;
+        // How much of the pixel is needle, by the picture's distance to a needle's outline over how fast
+        // it changes across the pixel; the rest is a gap, dark.
+        half needle = half(saturate((leaves.a - 0.5) / max(fwidth(leaves.a), 1e-4) + 0.5));
+        paint *= 1.0h - half(input.lit.w) * (1.0h - GAP_SHADE) * (1.0h - needle);
         half haze = haze(input.reach, input.horizon);
-        return float4(float3(tone(lerp(paint * half3(input.lit), half3(input.horizon.rgb), haze))), 1.0);
+        return float4(float3(tone(lerp(paint * half3(input.lit.rgb), half3(input.horizon.rgb), haze))), 1.0);
     }
     // A trunk's bark, before the light: its relief bends the normal. `wear` is how far round the
     // trunk, how far up the tree, which bark with the tree's own number as its fraction, and the girth.
@@ -249,9 +263,10 @@ Wood tree_vs(TreeVertex v, uint index : SV_VulkanInstanceID, uint view : SV_View
     let girth = float(v.extra.x) * 1e-4 * tree.size.x * 6.2831853;
     output.wear = float4(v.colour.a, v.position.y * tree.size.y, which + select(which > 0.5 && which < 2.5, 0.45 * seed, 0.0), girth);
     output.card = float2(v.extra.yz) / 65535.0;
-    output.lit = float3(0.0);
+    output.lit = float4(0.0);
     if (which > 2.5) {
-        output.lit = float3(foliage_light(half3(output.paint), output.normal, output.reach));
+        let gaps = v.extra.w == SPRUCE_SPRAY ? 1.0 - smoothstep(GAP_FADE.x, GAP_FADE.y, length(output.reach)) : 0.0;
+        output.lit = float4(float3(foliage_light(half3(output.paint), output.normal, output.reach)), gaps);
     }
     return output;
 }

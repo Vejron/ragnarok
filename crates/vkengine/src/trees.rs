@@ -293,8 +293,9 @@ fn straightest(mut ring: Vec<[f32; 2]>, most: usize) -> Vec<[f32; 2]> {
 
 /// `solid` with every leaf card cut as `cut` says from the spray it shows (`sprays`): a card is two
 /// triangles over a whole spray, and each of the cut's corners is put where it falls between the
-/// card's four, with their normals and colours mixed the same way. Cut whole, it is the cards alone,
-/// without the trunk and boughs.
+/// card's four, with their normals and colours mixed the same way, and says which spray it is of in
+/// its last extra number (`SPRUCE_SPRAY` in `tree.slang`). Cut whole, it is the cards alone, without
+/// the trunk and boughs.
 fn leafed(solid: &MeshData, cut: Cut) -> MeshData {
     let sprays = sprays(cut);
     let mut mesh = MeshData { vertices: Vec::new(), indices: Vec::new(), centre: solid.centre, radius: solid.radius };
@@ -348,7 +349,7 @@ fn leafed(solid: &MeshData, cut: Cut) -> MeshData {
                     position: std::array::from_fn(|k| mixed(&|v| v.position[k])),
                     normal: [(normal[0] / length * 127.0).round() as i8, (normal[1] / length * 127.0).round() as i8, (normal[2] / length * 127.0).round() as i8, LEAF_CARD],
                     colour: std::array::from_fn(|k| mixed(&|v| f32::from(v.colour[k])).round() as u8),
-                    extra: [0, (((from + s * share).clamp(0.0, 1.0)) * 65535.0).round() as u16, (t.clamp(0.0, 1.0) * 65535.0).round() as u16, 0],
+                    extra: [0, (((from + s * share).clamp(0.0, 1.0)) * 65535.0).round() as u16, (t.clamp(0.0, 1.0) * 65535.0).round() as u16, which as u16],
                 });
             }
         }

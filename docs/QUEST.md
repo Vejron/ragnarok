@@ -783,6 +783,8 @@ its coverage, is depth tested after it is shaded on this GPU, and a crown is thi
   out in triangles traced from the picture (`trees::outline`, `leafed`), and so is the inside of the
   tree in each impostor picture (`outlines`). It is opaque, in the lists `TREES` and `IMPOSTORS`, and
   hides what is behind it before any of that is shaded.
+  A spruce's bough is solid over the gaps between its needles too, so within 20 m `tree_fs` draws a
+  gap as the dark inside the bough (`GAP_SHADE`), by the same picture's distance to a needle's outline.
 - **The edges, over it.** The whole spray, and the whole picture, drawn after the sky and the water
   (`LEAF_EDGES`, `IMPOSTOR_EDGES`; `tree_edge_fs`, `impostor_edge_fs`): the picture's distance to its
   outline is the alpha, the pipeline counts it out in the pixel's samples (`Blend::Covered`), and
