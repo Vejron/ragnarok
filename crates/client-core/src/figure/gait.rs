@@ -1007,6 +1007,11 @@ pub struct News {
     /// How far the item is up at the eye, and held ready in first person, 0 to 1 (`sightEye`).
     pub raised: f64,
     pub ready: f64,
+    /// How much the gun in hand is laid along the look (`ik`'s `level`), 0 to 1, and the way it looks, a
+    /// unit vector in the world: held ready in first person, the clips point it off to the right of
+    /// where its rounds go.
+    pub level: f64,
+    pub look: [f64; 3],
     /// How much the left hand is laid on what the right holds (`ik`'s `hold`), 0 to 1.
     pub grip: f64,
     /// The kick on the arm (`ik`'s `kick`): how far back, metres, and how far the muzzle flips up, radians.
@@ -1734,6 +1739,8 @@ impl Figure {
             s.grounded = true;
         }
         self.pitch = s.pitch;
+        // The game's yaw 0 faces -z.
+        self.news.look = [-s.yaw.sin() * s.pitch.cos(), s.pitch.sin(), -s.yaw.cos() * s.pitch.cos()];
         if !self.shown || self.gibbed || s.ragdolled {
             return false;
         }
@@ -2365,6 +2372,8 @@ impl Figure {
             self.over[overlay].0 = weight;
         }
         self.overlaid = (self.raised * able * (1.0 - self.reload_shown) + self.reload_shown).min(1.0);
+        // Held ready before its own eyes the gun lies along the look, but for a reload, which turns it over.
+        self.news.level = if self.ready > 0.0 { able * (1.0 - self.reload_shown) } else { 0.0 };
         self.show_mags();
     }
 

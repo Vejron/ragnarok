@@ -351,7 +351,9 @@ The camera is at the eye (`EYE_HEIGHT` over the capsule, lower crouched or lying
 the camera still follows a golf ball or a thrown disc.
 
 A gun with sights (`SIGHTS` in `render/character.ts`) is held low and ready at the bottom of the view,
-`FIRST_PERSON_READY` of the way up to the eye. Holding aim brings it the rest of the way with the same
+`FIRST_PERSON_READY` of the way up to the eye. Part of the way up, the clips' blend points the barrel
+off to the right, so the pose layer turns the gun hand to lay it along the look (`ik`'s `level`, by
+`News::level`): a shot from the hip leaves the way the gun points. A reload lets go of it. Holding aim brings it the rest of the way with the same
 aim overlay as behind the shoulder, and the eye moves from the head to behind the sights
 (`Character.sightEye`, `Game.behindSights`). Each gun's eye is a distance back from its muzzle and a
 height over its bore:

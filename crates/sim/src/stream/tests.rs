@@ -281,6 +281,18 @@ fn vehicles_are_solid_where_the_snapshot_puts_them_and_a_tank_loses_its_turret()
 }
 
 #[test]
+fn the_bare_ground_under_a_vehicles_stand_in_is_the_ground_not_its_roof() {
+    let manifest = Manifest { half_extent: 5_000, tile_size: 10_000, ..Default::default() };
+    let mut physics = Physics::streamed(&manifest);
+    let bare = physics.ground_under([0.0, 0.0, 0.0]).expect("the slab");
+    physics.set_obstacle(7, KIND_JEEP, [0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0; 3], true);
+    physics.set_obstacle(8, KIND_TANK, [20.0, 1.2, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0; 3], true);
+    physics.refresh();
+    assert_eq!(physics.ground_under([0.0, 0.0, 0.0]), Some(bare), "under the jeep");
+    assert_eq!(physics.ground_under([20.0 + TANK_TURRET_PIVOT[0], 0.0, TANK_TURRET_PIVOT[2]]), Some(bare), "under the tank's turret");
+}
+
+#[test]
 fn a_predicted_vehicle_is_not_moved_on_by_a_refresh_and_has_no_stand_in() {
     let manifest = Manifest { half_extent: 5_000, tile_size: 10_000, ..Default::default() };
     let mut physics = Physics::streamed(&manifest);

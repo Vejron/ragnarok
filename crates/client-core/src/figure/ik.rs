@@ -6,6 +6,7 @@
 //! - `Sway` is the head nodding as the hips start, stop and bob.
 //! - `Feet` stands the feet on the ground under them, lowering the hips onto the lower planted foot,
 //!   tips each planted foot to the slope, and holds a planted foot still until it lifts.
+//! - The level (`level`) lays a gun held ready before its own eyes along the look.
 //! - The kick (`kick`) drives the right hand back along the gun as it fires.
 //! - The grip (`hold`) keeps the left hand on what the right one holds.
 //!
@@ -1049,6 +1050,22 @@ fn hold(posing: &mut Posing, arm: Option<[usize; 3]>, grip: usize, weight: f64) 
     posing.set_world_rotation(hand, slerp(hand_world, want, weight));
 }
 
+/// Turns the right hand, and the gun in it, so the barrel lies `weight` of the way from where the clips
+/// point it to along `look`, a unit vector in the world: a gun held low and ready before its own eyes
+/// then points where its rounds go. `muzzle` is the gun's muzzle joint, which has the barrel along its
+/// -y (`build_character.py`). The left hand is laid on the gun again after it (`hold`).
+fn level(posing: &mut Posing, arm: Option<[usize; 3]>, muzzle: usize, look: V3, weight: f64) {
+    let Some([_, _, hand]) = arm else { return };
+    let m = posing.world(muzzle);
+    let barrel = [-f64::from(m[4]), -f64::from(m[5]), -f64::from(m[6])];
+    if weight < 0.01 || length_sq(barrel) < 1e-6 {
+        return;
+    }
+    let turn = slerp(NONE, between(normalize(barrel), look), jmin(weight, 1.0));
+    let hand_world = posing.world_rotation(hand);
+    posing.set_world_rotation(hand, times(turn, hand_world));
+}
+
 /// A shot's kick on the right arm, which holds the gun (PEOPLE.md#gun-handling): the hand driven `back` metres from `muzzle` (a joint) and the muzzle tipped up
 /// `flip` radians about the hand, the upper arm and forearm solved to follow. `arm` is the right upper
 /// arm, forearm and hand. The left hand is laid on the gun again after it (`hold`), so it goes with it.
@@ -1201,6 +1218,12 @@ impl Ik {
                     lowered = layer.feet.fit(posing, ground, news.feet, [-facing.sin(), 0.0, -facing.cos()], news.velocity, dt);
                 }
                 _ => layer.feet.reset(),
+            }
+            if let Some(muzzle) = self.muzzles[usize::from(told.item)]
+                && news.level > 0.0
+                && told.lost & LIMB_ARM_R == 0
+            {
+                level(posing, self.right_arm, muzzle, news.look, news.level);
             }
             let [back, flip] = news.kick;
             if let Some(muzzle) = self.muzzles[usize::from(told.item)]

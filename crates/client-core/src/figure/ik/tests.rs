@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::figure::far::mix_gait;
-use crate::figure::gait::{Seen, Table};
+use crate::figure::gait::{News, Seen, Table};
 use crate::figure::turns;
 use rig::{Joint, Mix};
 use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
@@ -525,4 +525,50 @@ fn the_inertia_is_forgotten_on_coming_near_and_eases_a_pose_that_jumps_near_the_
     s.frame(&crouched, true, Some(&mut flat));
     s.frame(&crouched, true, Some(&mut flat));
     assert!(s.layer.easing());
+}
+
+/// How far the barrel of the gun whose muzzle is joint `muzzle` is off a look `pitch` up along -z, radians.
+fn off_the_look(s: &mut Near, muzzle: &str, pitch: f64) -> f64 {
+    let m = s.posing.world(s.rig.joint(muzzle).unwrap());
+    let barrel = normalize([-f64::from(m[4]), -f64::from(m[5]), -f64::from(m[6])]);
+    dot(barrel, [0.0, pitch.sin(), -pitch.cos()]).clamp(-1.0, 1.0).acos()
+}
+
+#[test]
+fn a_gun_held_ready_before_its_own_eyes_lies_along_the_look_with_the_left_hand_on_it() {
+    let mut flat = |_: f64, _: f64| 0.0;
+    for (item, muzzle, grip) in [
+        (ITEM_AK5, "muzzle_ak5", Some("grip")),
+        (ITEM_SNIPER, "muzzle_sniper", Some("grip")),
+        (ITEM_SHOTGUN, "muzzle_shotgun", Some("grip")),
+        (ITEM_AT_RIFLE, "muzzle_at_rifle", Some("grip")),
+        (ITEM_REVOLVER, "muzzle_revolver", None),
+    ] {
+        for pitch in [0.0, 0.5, -0.5] {
+            let mut s = Near::new();
+            s.figure.set_held(&s.table, item);
+            // Seen from behind it is carried at the hip as the clips have it.
+            s.stand([0.0, 0.85, 0.0], 1.0, pitch, &mut flat);
+            assert_eq!(s.figure.news.level, 0.0);
+            // Part of the way up to the eye, the clips' blend alone points it well off to the right.
+            s.figure.eyes_inside = true;
+            s.stand([0.0, 0.85, 0.0], 1.0, pitch, &mut flat);
+            assert!(off_the_look(&mut s, muzzle, pitch) < 0.002, "{muzzle} at {pitch}: {} rad off", off_the_look(&mut s, muzzle, pitch));
+            let unlevelled = News { level: 0.0, ..s.figure.news.clone() };
+            let (mut layer, mut posing, mut pose) = (s.layer.clone(), s.posing.clone(), s.pose.clone());
+            let square = s.figure.squared();
+            mix_gait(&s.rig, s.above, &mut s.mix, &s.figure.clips, &s.figure.ops[..square], &mut pose);
+            s.ik.lay(&mut layer, &mut posing, &Told { news: &unlevelled, ..Told::of(&s.figure, true, true) }, Some(&mut flat), &mut pose);
+            std::mem::swap(&mut s.posing, &mut posing);
+            assert!(off_the_look(&mut s, muzzle, pitch) > 0.15, "{muzzle} at {pitch}");
+            std::mem::swap(&mut s.posing, &mut posing);
+            if let Some(grip) = grip {
+                assert!(distance(s.at("hand_L"), s.at(grip)) < 0.005, "{muzzle} at {pitch}");
+            }
+            // A reload turns the gun over in the hands: it is not held to the look through it.
+            s.figure.reload_on(true, Some(0.5));
+            s.stand([0.0, 0.85, 0.0], 0.1, pitch, &mut flat);
+            assert_eq!(s.figure.news.level, 0.0);
+        }
+    }
 }

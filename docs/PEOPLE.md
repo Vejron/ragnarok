@@ -449,10 +449,12 @@ of the eyes), a scope's zoom counting as near. Nothing in it allocates once a fi
 4. The body is placed at its capsule and leaned.
 5. **Sway** nods and rolls the head.
 6. **Feet** stand the legs on the ground.
-7. A shot's **kick** drives the right hand back and the muzzle up.
-8. **Grip** lays the left hand on the gun.
-9. Getting up from a ragdoll eases out of its pose (`Dolls::ease`), and skis are laid on the snow
-   (`fitSkis`).
+7. The **level** turns the right hand so a gun held ready before its own eyes lies along the look
+   ([SOLDIER.md](SOLDIER.md#on-foot)).
+8. A shot's **kick** drives the right hand back and the muzzle up.
+9. **Grip** lays the left hand on the gun.
+10. Getting up from a ragdoll eases out of its pose (`Dolls::ease`), and skis are laid on the snow
+    (`fitSkis`).
 
 A seated figure runs 1 to 3 and the grip. Past `LAYER_RANGE` a figure runs 1, 3 and 4 without touching
 its bones: it is posed into the far crowd's skin ([below](#posed-in-the-wasm)). Anything that reads a
