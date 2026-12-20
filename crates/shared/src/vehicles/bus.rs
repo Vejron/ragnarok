@@ -124,4 +124,5 @@ pub(super) const BUS: VehicleDef = VehicleDef {
     board: Some(BUS_DOOR),
     exit: Some(BUS_DOOR_EXIT),
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };

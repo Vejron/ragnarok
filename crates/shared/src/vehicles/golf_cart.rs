@@ -91,4 +91,5 @@ pub(super) const GOLF_CART: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };

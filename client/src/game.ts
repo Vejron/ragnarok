@@ -30,6 +30,7 @@ import { smallArmsOf } from './render/gunfire'
 import { CLIMB_SHARE, GunClimb, ScopeRecoil } from './render/recoil'
 import { GhostClouds } from './render/ghost'
 import { Ghosts } from './entities/presenters/ghosts'
+import { SkuaModel } from './render/skua'
 import { TitanModel } from './render/titan'
 import { dayPhase, nightAt } from './render/daynight'
 import { DamageNumbers } from './render/damagenumbers'
@@ -2034,7 +2035,7 @@ export class Game {
     const titan = view?.role === 'titan' && seat ? this.vehicles.model(seat.vehicle) : undefined
     const bombsight = this.cameras.bombsighting && ride ? { bombs: ride.arms?.bombs ?? 0, height: ride.y - this.scene.groundAt(ride.x, ride.z) } : null
     // Through the bomb sight the guns and the mouse fly nothing: their marks would point at nothing in view.
-    const sights = plane instanceof PlaneModel && !bombsight
+    const sights = (plane instanceof PlaneModel || plane instanceof SkuaModel) && !bombsight
       ? pilotSights(this.scene.camera, plane, this.input.yaw, this.input.pitch)
       : titan instanceof TitanModel ? { nose: titanSight(this.scene.camera, titan, (origin, direction, max) => this.motor?.castRay(origin, direction, max)?.t ?? null), aim: null } : { nose: null, aim: null }
     const hitView = this.hits.view(now, this.input.yaw)
@@ -2073,6 +2074,7 @@ export class Game {
       callouts: this.callouts.view(now),
       limbs: player.body(),
       ammo: gauges?.includes('ammo') ? ((ride?.turret?.flags ?? 0) & TURRET_ALT ? 'HE' : 'AP') : null,
+      folds: (def?.folds ?? false) && seat?.index === 0,
       // The dischargers are the turret's: its gunner throws them, or its driver alone in it (`stand_in`).
       smoke: (def?.smoke ?? false) && (view?.role === 'gunner' || view?.role === 'tankDriver' || view?.role === 'strv'),
       // A gun loaded all at once that has fired its last round takes its whole reload, counted from that round.

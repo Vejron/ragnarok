@@ -107,4 +107,5 @@ pub(super) const DRONE: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };

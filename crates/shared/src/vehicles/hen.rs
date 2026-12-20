@@ -132,6 +132,7 @@ pub(super) const HEN: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The clutch: an egg from under the tail, with the hull's velocity and a little backwards.

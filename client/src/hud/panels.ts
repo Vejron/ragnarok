@@ -151,7 +151,7 @@ export class Panels {
   /** A seat's keys at the bottom: in full when the seat is new, then faded; above the hotbar when it is shown. */
   private hint(p: Painter, s: HudStats, now: number) {
     const hint = !s.touch ? seatHint(s.seat, s) : null
-    const key = `${s.seat}|${s.canSwitchSeat}`
+    const key = `${s.seat}|${s.canSwitchSeat}|${s.folds}`
     if (key !== this.seatKey) {
       this.seatKey = key
       this.seatSince = now

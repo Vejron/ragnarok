@@ -49,10 +49,12 @@ const PANES: usize = 13;
 const ROCKS: usize = 14;
 /// The trees an eye sees as their impostors (`trees::impostor`).
 const IMPOSTORS: usize = 15;
-/// The edges of the leaves of the trees an eye sees as their solids, and the edges of the impostors'
-/// trees: drawn after all that is solid (`trees::EDGES`).
+/// The edges of the leaves of the trees an eye sees as their solids: drawn after all that is solid
+/// (`trees::EDGES`).
 const LEAF_EDGES: usize = 16;
-const IMPOSTOR_EDGES: usize = 17;
+/// The trees an eye sees as their impostors from near enough for their outlines to show
+/// (`TREE_CUT`): cut to their trees pixel by pixel, and drawn after all that is solid.
+const CUT_IMPOSTORS: usize = 17;
 /// Where the lists of what a scope sees start (`Scene::scope`): each of the lists an eye sees has
 /// one for the scope too, this many after it.
 const SCOPED: usize = LISTS;
@@ -86,13 +88,18 @@ const MAX_TREES: u32 = 1 << 17;
 /// scope, and it casts once.
 const ORDERED: usize = 5;
 /// Metres from the eyes within which the insides of a tree's cards are cut closely, and past which the
-/// tree is its impostor; between them the insides are cut roughly. A grove wholly past the
-/// second is taken as one; of a nearer grove each tree goes by its own foot. A tree changes from one
-/// to the next between two frames.
+/// tree is its impostor; between them the insides are cut roughly. A grove wholly past `TREE_CUT` is
+/// taken as one; of a nearer grove each tree goes by its own foot. A tree changes from one to the next
+/// between two frames.
 const TREE_NEAR: f32 = looks::trees::TREE_LEVELS.quest[0];
 const TREE_FAR: f32 = looks::trees::TREE_LEVELS.quest[1];
-/// Metres from the eyes past which an impostor has no solid inside and is its picture alone, cut to
-/// the tree by the picture: there a tree is too small for an inside to save more than it costs.
+/// Metres from the eyes within which an impostor is cut to its tree pixel by pixel, the tree's own
+/// outline with the sky between its limbs, and past which it is solid to an outline of strips. The
+/// GPU shades every pixel of an impostor cut so, whatever stands before it, so it is only the nearest:
+/// cut so to 90 m, a forest's impostors cost over twice what they do.
+const TREE_CUT: f32 = 50.0;
+/// Metres from the eyes past which an impostor's tree is outlined roughly (`trees::OUTLINE_FAR`):
+/// there a tree is too small to show a closer outline.
 const TREE_ROUGH: f32 = 90.0;
 /// Within these distances of the eyes rocks are drawn at levels 0 and 1 of `trees::LEVELS`, metres;
 /// past them at the last, which is also what casts their shadows and the trees'. A grove of rocks
@@ -693,8 +700,9 @@ enum Upload {
 
 /// How many things `Engine::hidden` can leave out or plain: five kinds, three looks, the far shadows,
 /// the lamps, the panes seen through, the clouds and their shadows, the trunks' bark, the meshes' parts,
-/// the trees' impostors and their edges, and the shadow map's filter.
-pub const HIDDEN: usize = 18;
+/// the trees' impostors and their leaves' edges, the shadow map's filter, and the nearest impostors'
+/// cut.
+pub const HIDDEN: usize = 19;
 /// Which of `Engine::hidden` leaves out the far shadows.
 pub const NO_FAR: usize = 8;
 /// Which of `Engine::hidden` leaves out the lamps' light.
@@ -714,11 +722,14 @@ const LAYER_APART: f32 = 1e5;
 pub const WHOLE: usize = 14;
 /// Which of `Engine::hidden` leaves out the trees' impostors, so no tree is drawn past where its solid ends.
 pub const NO_IMPOSTORS: usize = 15;
-/// Which of `Engine::hidden` leaves out the edges of the trees' leaves and of their impostors, so only
-/// what is solid of a tree is drawn.
+/// Which of `Engine::hidden` leaves out the edges of the trees' leaves, so only what is solid of a
+/// tree is drawn.
 pub const NO_EDGES: usize = 16;
 /// Which of `Engine::hidden` reads the shadow map once a pixel, its edges a texel wide.
 pub const SHARP_SHADOWS: usize = 17;
+/// Which of `Engine::hidden` draws the nearest impostors solid to their outlines, as those further
+/// off are, and not cut to their trees pixel by pixel.
+pub const NO_CUT: usize = 18;
 
 /// What one frame in flight owns.
 struct FrameSlot {
@@ -805,9 +816,10 @@ struct Looks {
     ruts: vk::Pipeline,
     trees: vk::Pipeline,
     impostors: vk::Pipeline,
-    /// The edges of the trees' leaves and of their impostors, over what is solid.
+    /// The nearest impostors, cut to their trees pixel by pixel.
+    cut_impostors: vk::Pipeline,
+    /// The edges of the trees' leaves, over what is solid.
     leaf_edges: vk::Pipeline,
-    impostor_edges: vk::Pipeline,
     rocks: vk::Pipeline,
     streaks: vk::Pipeline,
     particles: vk::Pipeline,
@@ -840,13 +852,17 @@ impl Looks {
             // (`trees::solid`); a card is seen from both its sides. Nothing of a tree is discarded: its
             // cards and its impostor are cut to their outlines in triangles.
             trees: Pipeline { extra: true, cull: vk::CullModeFlags::NONE, ..lit(shader!("tree_vs"), shader!("tree_fs")) }.make(d)?,
-            // An impostor's corners say which of its outline's they are (`trees::impostor`).
+            // An impostor's corners say which of its outline's they are (`trees::impostor`). It is solid
+            // to its outline, which the pass's samples smooth, so the GPU drops what is behind a
+            // nearer tree before shading it.
             impostors: Pipeline { extra: true, cull: vk::CullModeFlags::NONE, ..lit(shader!("impostor_vs"), shader!("impostor_fs")) }.make(d)?,
-            // The edges cover as much of a pixel as the pictures' outlines say and discard nothing: so
+            // One of the nearest impostors covers as much of a pixel as its picture's outline says, as
+            // a leaf's edge does, and writes its depth.
+            cut_impostors: Pipeline { extra: true, cull: vk::CullModeFlags::NONE, blend: Blend::Covered, ..lit(shader!("impostor_vs"), shader!("impostor_cut_fs")) }.make(d)?,
+            // The edges cover as much of a pixel as the picture's outlines say and discard nothing: so
             // the GPU still drops them behind what is solid before shading them. They write their depth,
             // or which of two trees' leaves were in front would go by the order they are drawn in.
             leaf_edges: Pipeline { extra: true, cull: vk::CullModeFlags::NONE, blend: Blend::Covered, ..lit(shader!("tree_vs"), shader!("tree_edge_fs")) }.make(d)?,
-            impostor_edges: Pipeline { extra: true, cull: vk::CullModeFlags::NONE, blend: Blend::Covered, ..lit(shader!("impostor_vs"), shader!("impostor_edge_fs")) }.make(d)?,
             // A rock is placed as a tree is, and takes shadows as a building does.
             rocks: Pipeline { extra: true, ..lit(shader!("rock_vs"), shader!("building_fs")) }.make(d)?,
             // A tracer makes its own corners, faces the eye and adds its light.
@@ -863,7 +879,7 @@ impl Looks {
 
     /// Every one of them, to be destroyed.
     fn all(&self) -> [vk::Pipeline; 18] {
-        [self.leaf_edges, self.impostor_edges, self.terrain, self.buildings, self.ribbons, self.strung, self.water, self.glass, self.sky, self.ruts, self.trees, self.impostors, self.rocks, self.streaks, self.particles, self.bodies, self.panes, self.figures]
+        [self.cut_impostors, self.leaf_edges, self.terrain, self.buildings, self.ribbons, self.strung, self.water, self.glass, self.sky, self.ruts, self.trees, self.impostors, self.rocks, self.streaks, self.particles, self.bodies, self.panes, self.figures]
     }
 }
 
@@ -2035,7 +2051,7 @@ impl Engine {
                 d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, looks.sky);
                 d.cmd_draw(command, 3, 1, 0, 0);
                 // The trees' edges after all that is solid, which hides most of them, and the sky and the water.
-                for (which, pipeline) in [(WATER, looks.water), (LEAF_EDGES, looks.leaf_edges), (IMPOSTOR_EDGES, looks.impostor_edges), (GLASS, looks.glass), (PANES, looks.panes), (STRUNG, looks.strung)] {
+                for (which, pipeline) in [(WATER, looks.water), (CUT_IMPOSTORS, looks.cut_impostors), (LEAF_EDGES, looks.leaf_edges), (GLASS, looks.glass), (PANES, looks.panes), (STRUNG, looks.strung)] {
                     if counts[base + which] > 0 {
                         d.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
                         d.cmd_draw_indexed_indirect(command, slot.indirect.buffer, list(base + which), counts[base + which], stride);
@@ -2331,22 +2347,18 @@ impl Engine {
         // than what a scope sees, and all of it drawn was most of the scope's triangles.
         let levelled = |mut seen: Vec<(f32, &Grove)>, from: [f32; 3], zoom: f32, narrow: Option<&[[f32; 4]; 5]>| {
             seen.sort_by(|a, b| a.0.total_cmp(&b.0));
-            // After the levels, the impostors whose edges are drawn.
-            let mut eyed: Vec<Vec<(u32, u32)>> = vec![Vec::new(); trees::SHAPES * (trees::LEVELS + 1)];
+            let mut eyed: Vec<Vec<(u32, u32)>> = vec![Vec::new(); trees::SHAPES * trees::LEVELS];
             for (distance, grove) in seen {
                 let rock = trees::is_rock(grove.kind);
-                let level = if rock { ROCK_LEVELS.iter().position(|&within| distance < within).unwrap_or(ROCK_LEVELS.len()) } else if distance >= TREE_ROUGH { trees::IMPOSTOR + 1 } else if distance >= TREE_FAR { trees::IMPOSTOR } else { 0 };
+                let level = if rock { ROCK_LEVELS.iter().position(|&within| distance < within).unwrap_or(ROCK_LEVELS.len()) } else if distance >= TREE_ROUGH { trees::IMPOSTOR + 2 } else if distance >= TREE_CUT { trees::IMPOSTOR + 1 } else { 0 };
                 if level > 0 && narrow.is_none() && grove.leant.is_empty() {
                     eyed[level * trees::SHAPES + grove.kind].push((grove.first, grove.count));
-                    if !rock && level == trees::IMPOSTOR {
-                        eyed[trees::LEVELS * trees::SHAPES + grove.kind].push((grove.first, grove.count));
-                    }
                     continue;
                 }
                 // A grove that reaches near: each tree by how far its own foot is.
                 let from: [f32; 3] = std::array::from_fn(|k| (scene.origin[k] - grove.centre[k]) as f32 + from[k]);
                 let within = ROCK_LEVELS.map(|within| (within * zoom).powi(2));
-                let (leafy, solid, rough) = ((TREE_NEAR * zoom).powi(2), (TREE_FAR * zoom).powi(2), (TREE_ROUGH * zoom).powi(2));
+                let (leafy, solid, cut, rough) = ((TREE_NEAR * zoom).powi(2), (TREE_FAR * zoom).powi(2), (TREE_CUT * zoom).powi(2), (TREE_ROUGH * zoom).powi(2));
                 for (at, (tree, place)) in (grove.first..).zip(&grove.places).enumerate() {
                     if let Some(planes) = narrow {
                         let middle = [(grove.centre[0] - scene.origin[0]) as f32 + place[0], (grove.centre[1] - scene.origin[1]) as f32 + place[1] + TREE_REACH * 0.6, (grove.centre[2] - scene.origin[2]) as f32 + place[2]];
@@ -2361,11 +2373,11 @@ impl Engine {
                         continue;
                     }
                     // A felled tree is never its impostor, whose pictures are of one standing.
-                    let level = if far < leafy { 0 } else if far < solid || grove.leant.get(at).is_some_and(|&leant| leant) { 1 } else if far < rough { trees::IMPOSTOR } else { trees::IMPOSTOR + 1 };
+                    let level = if far < leafy { 0 } else if far < solid || grove.leant.get(at).is_some_and(|&leant| leant) { 1 } else if far < cut { trees::IMPOSTOR } else if far < rough { trees::IMPOSTOR + 1 } else { trees::IMPOSTOR + 2 };
                     eyed[level * trees::SHAPES + grove.kind].push((tree, 1));
-                    // What is solid of a tree nearer than that has its edges laid over it.
-                    if level <= trees::IMPOSTOR {
-                        eyed[if level < trees::IMPOSTOR { trees::EDGES } else { trees::LEVELS } * trees::SHAPES + grove.kind].push((tree, 1));
+                    // What is solid of a tree's cards has their edges laid over it.
+                    if level < trees::IMPOSTOR {
+                        eyed[trees::EDGES * trees::SHAPES + grove.kind].push((tree, 1));
                     }
                 }
             }
@@ -2383,22 +2395,22 @@ impl Engine {
             match level {
                 _ if trees::is_rock(kind) => (ROCKS, level, kind),
                 trees::EDGES => (LEAF_EDGES, level, kind),
-                // A far impostor is drawn as the edges of a nearer one are, with no inside under it.
-                trees::LEVELS => (IMPOSTOR_EDGES, trees::IMPOSTOR + 1, kind),
-                _ if level > trees::IMPOSTOR => (IMPOSTOR_EDGES, level, kind),
-                trees::IMPOSTOR => (IMPOSTORS, level, kind),
+                // An impostor: cut pixel by pixel within the outline that reaches past it, or solid to one.
+                trees::IMPOSTOR if self.hidden[NO_CUT] => (IMPOSTORS, level + 1, kind),
+                trees::IMPOSTOR => (CUT_IMPOSTORS, level, kind),
+                _ if level > trees::IMPOSTOR => (IMPOSTORS, level, kind),
                 _ => (TREES, level, kind),
             }
         };
         let eyes = eyed.iter().enumerate().map(|(at, groves)| (listed(at).0, listed(at).1, listed(at).2, groves));
         let scopes = through.iter().enumerate().map(|(at, groves)| (SCOPED + listed(at).0, listed(at).1, listed(at).2, groves));
-        // Whether a stretch is edges laid over a solid, which `NO_EDGES` leaves out: a far impostor is not.
-        let over = |at: usize| matches!(at / trees::SHAPES, trees::EDGES | trees::LEVELS) && !trees::is_rock(at % trees::SHAPES);
+        // Whether a stretch is edges laid over a solid, which `NO_EDGES` leaves out.
+        let over = |at: usize| at / trees::SHAPES == trees::EDGES && !trees::is_rock(at % trees::SHAPES);
         let eyes = eyes.zip((0..).map(over));
         let scopes = scopes.zip((0..).map(over));
         let draws = eyes.chain(scopes).chain(casting.iter().enumerate().map(|(kind, groves)| ((TREE_CASTERS, trees::CAST, kind, groves), false)));
         for ((list, level, kind, groves), edges) in draws {
-            let Some(shapes) = self.tree_shapes[kind].filter(|_| !groves.is_empty() && !(matches!(list % LISTS, IMPOSTORS | IMPOSTOR_EDGES) && self.hidden[NO_IMPOSTORS])) else { continue };
+            let Some(shapes) = self.tree_shapes[kind].filter(|_| !groves.is_empty() && !([IMPOSTORS, CUT_IMPOSTORS].contains(&(list % LISTS)) && self.hidden[NO_IMPOSTORS])) else { continue };
             if edges && self.hidden[NO_EDGES] {
                 continue;
             }

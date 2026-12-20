@@ -101,4 +101,5 @@ pub(super) const ESCORT: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: &[ESCORT_DOOR, ESCORT_DOOR.mirrored()],
+    folds: NO_FOLD,
 };

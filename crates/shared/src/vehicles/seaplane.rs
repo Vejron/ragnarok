@@ -161,6 +161,7 @@ pub(super) const SEAPLANE: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The triplane's weapons on the seaplane's pivots: the gunner's ring-mounted machine gun behind the

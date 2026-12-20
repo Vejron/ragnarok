@@ -106,6 +106,7 @@ pub(super) const TUPP: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The laser eyes: the head turns to the driver's look.

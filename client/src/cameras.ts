@@ -17,13 +17,14 @@ import { isLobGun } from '@/render/mortar'
 import { CAMERA_HEIGHT, PLANE_CAMERA_HEIGHT, PLANE_DISTANCE, AIM_DISTANCE_SCALE, TITAN_AIM_UP, TITAN_PIVOT_UP, type Scene } from '@/render/scene'
 import { StrvModel } from '@/render/strvs'
 import { Cb90Model } from '@/render/cb90'
+import { SkuaModel } from '@/render/skua'
 import { cockpitEye, TitanModel } from '@/render/titan'
 import { titanHeadTurn } from '@/sim/wasm/sim'
 import { TankModel } from '@/render/tank'
 import type { VehicleFx } from '@/render/tyres'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
-import { PASSENGER_DISTANCE, ROOF_AIM_BACK, ROOF_AIM_UP, STRV_AIM_BACK, STRV_AIM_UP, WALKER_AIM_BACK, WALKER_AIM_UP, PASSENGER_HEIGHT, PASSENGER_SHOULDER, GRAVITY, PLANE_CRUISE_SPEED, SIGHT_EYE_UP, STRV_BARREL_MAX, STRV_BARREL_MIN, SUB_MAST_HEIGHT, SUB_SAIL_Z, TITAN_HEAD_TURN, TITAN_HEAD_UP, TUPP_HEAD_LIMIT, TUPP_HEAD_PITCH_MAX, TUPP_HEAD_PITCH_MIN, WALKER_GUN_PITCH_MAX, WALKER_GUN_PITCH_MIN, WALKER_TORSO_LIMIT } from '@/sim/consts'
+import { PASSENGER_DISTANCE, ROOF_AIM_BACK, ROOF_AIM_UP, STRV_AIM_BACK, STRV_AIM_UP, WALKER_AIM_BACK, WALKER_AIM_UP, SKUA_TORSO_LIMIT, SKUA_ARM_PITCH_MIN, SKUA_ARM_PITCH_MAX, PASSENGER_HEIGHT, PASSENGER_SHOULDER, GRAVITY, PLANE_CRUISE_SPEED, SIGHT_EYE_UP, STRV_BARREL_MAX, STRV_BARREL_MIN, SUB_MAST_HEIGHT, SUB_SAIL_Z, TITAN_HEAD_TURN, TITAN_HEAD_UP, TUPP_HEAD_LIMIT, TUPP_HEAD_PITCH_MAX, TUPP_HEAD_PITCH_MIN, WALKER_GUN_PITCH_MAX, WALKER_GUN_PITCH_MIN, WALKER_TORSO_LIMIT } from '@/sim/consts'
 import type { InputController } from '@/sim/input'
 import { vehicleDef } from '@/sim/vehicles'
 import { layTube } from '@/sim/lob'
@@ -516,7 +517,13 @@ export class Cameras {
       },
       frame: (c) => {
         const { ride, model, distance } = c
-        if (model instanceof WalkerModel || model instanceof TuppModel) {
+        if (model instanceof SkuaModel) {
+          // Behind and above its shoulders, twice as far back as a walker's eye, as the server lays its cannon.
+          this.limitGun(model, SKUA_TORSO_LIMIT, SKUA_ARM_PITCH_MIN, SKUA_ARM_PITCH_MAX)
+          const { origin } = model.barrel()
+          if (c.firstPerson) this.overSight(origin)
+          else this.scene.aimFrom([origin.x, origin.y, origin.z], this.input.yaw, this.input.pitch, 2 * WALKER_AIM_BACK, WALKER_AIM_UP)
+        } else if (model instanceof WalkerModel || model instanceof TuppModel) {
           if (model instanceof WalkerModel) this.limitGun(model, WALKER_TORSO_LIMIT, WALKER_GUN_PITCH_MIN, WALKER_GUN_PITCH_MAX)
           else this.limitGun(model, TUPP_HEAD_LIMIT, TUPP_HEAD_PITCH_MIN, TUPP_HEAD_PITCH_MAX)
           // Behind and above the guns, looking along their line, so the middle of the screen is where they point.

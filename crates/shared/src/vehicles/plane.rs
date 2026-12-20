@@ -206,6 +206,7 @@ pub(super) const PLANE: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The gunner's ring-mounted machine gun behind the cockpit, the pilot's two forward 20 mm cannon,

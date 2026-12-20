@@ -174,6 +174,7 @@ pub(super) const WALKER: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The driver's chin guns: the upper body turns within `WALKER_TORSO_LIMIT` of the legs.

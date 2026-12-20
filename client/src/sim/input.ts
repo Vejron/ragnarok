@@ -1,5 +1,5 @@
 import { wrapAngle } from '@/net/codec'
-import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_HITCH, BUTTON_JUMP, BUTTON_LAMP, BUTTON_PRONE, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SIREN, BUTTON_SKIS, BUTTON_SLIDE, BUTTON_SMOKE, BUTTON_USE } from './consts'
+import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_FOLD, BUTTON_HITCH, BUTTON_JUMP, BUTTON_LAMP, BUTTON_PRONE, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SIREN, BUTTON_SKIS, BUTTON_SLIDE, BUTTON_SMOKE, BUTTON_USE } from './consts'
 import { followGravity, GYRO_GAIN, gyroTurn, type DeviceVector, type GyroMode } from './gyro'
 import { HOTBAR_SLOTS, SLOT_NONE } from './items'
 
@@ -372,6 +372,8 @@ export class InputController {
       // N the siren and beacons of a police car, van, ambulance or helicopter, from its wheel.
       if (event.code === 'KeyN' && this.seated) this.latched |= BUTTON_SIREN
       if (event.code === 'KeyK') this.latched |= BUTTON_SKIS
+      // Y folds a machine with two forms into its other one, from its pilot's seat.
+      if (event.code === 'KeyY' && this.seated) this.latched |= BUTTON_FOLD
       // X puts the hands away on foot, and in a tank throws its smoke.
       if (event.code === 'KeyX') {
         if (this.seated) this.latched |= BUTTON_SMOKE

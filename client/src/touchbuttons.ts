@@ -1,4 +1,4 @@
-import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SIREN, BUTTON_SKIS, BUTTON_SMOKE, BUTTON_USE } from './sim/consts'
+import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_FOLD, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SIREN, BUTTON_SKIS, BUTTON_SMOKE, BUTTON_USE } from './sim/consts'
 import type { HudStats } from './hud'
 
 type Seat = HudStats['seat']
@@ -31,6 +31,8 @@ export interface TouchContext {
   smoke?: boolean
   /** The seat fires torpedoes on aim (an Anvil's pilot). */
   torpedoes?: boolean
+  /** The seat pilots a machine with two forms (a Skua's). */
+  folds?: boolean
 }
 
 /** Seats that aim down the middle of the screen with a sight or over the shoulder, as right mouse does. */
@@ -46,7 +48,7 @@ const jumpLabel = (seat: Seat) =>
 const fireLabel = (seat: Seat) => (seat === 'drone' || seat === 'loiter' || seat === 'missile' ? 'BOOM' : seat === 'periscope' ? 'LAUNCH' : seat === 'hen' ? 'EGG' : seat === 'tupp' ? 'LASER' : 'FIRE')
 
 /** The buttons for `seat` (null on foot), each in a cell of its own. */
-export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = false, smoke = false, torpedoes = false }: TouchContext): TouchButton[] {
+export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = false, smoke = false, torpedoes = false, folds = false }: TouchContext): TouchButton[] {
   const buttons: TouchButton[] = []
   if (!UNARMED.has(seat)) buttons.push({ id: 'fire', label: fireLabel(seat), mode: 'hold', mask: BUTTON_FIRE, col: 0, row: 0, tone: 'fire', big: true })
   // A rider has nothing for jump to work.
@@ -81,6 +83,8 @@ export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = fals
   if (torpedoes) buttons.push({ id: 'torpedo', label: 'TORP', mode: 'hold', mask: BUTTON_ALT, col: 1, row: 0 })
   if (ammo) buttons.push({ id: 'ammo', label: 'AMMO', mode: 'tap', mask: BUTTON_AMMO, col: 1, row: 2 })
   if (smoke) buttons.push({ id: 'smoke', label: 'SMOKE', mode: 'tap', mask: BUTTON_SMOKE, col: 2, row: 2 })
+  // A Skua's pilot: its missiles, and its other form.
+  if (folds) buttons.push({ id: 'missile', label: 'MISSILE', mode: 'tap', mask: BUTTON_CHUTE, col: 2, row: 1 }, { id: 'fold', label: 'FOLD', mode: 'tap', mask: BUTTON_FOLD, col: 2, row: 2 })
   if (seat === 'policePilot') buttons.push({ id: 'siren', label: 'SIREN', mode: 'tap', mask: BUTTON_SIREN, col: 1, row: 2 })
   return buttons
 }

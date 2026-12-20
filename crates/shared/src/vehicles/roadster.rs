@@ -100,4 +100,5 @@ pub(super) const ROADSTER: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: &[ROADSTER_DOOR, ROADSTER_DOOR.mirrored()],
+    folds: NO_FOLD,
 };

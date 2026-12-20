@@ -158,6 +158,7 @@ pub(super) const STRF: VehicleDef = VehicleDef {
     board: None,
     exit: Some(STRF_RAMP_EXIT),
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The gunner's autocannon in the turret.

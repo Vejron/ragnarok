@@ -102,4 +102,5 @@ pub(super) const SAAB_900: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: &[SAAB_900_DOOR, SAAB_900_DOOR.mirrored()],
+    folds: NO_FOLD,
 };

@@ -13,6 +13,7 @@
 pub mod audible;
 pub mod client;
 pub mod flinch;
+pub mod fold;
 pub mod instruments;
 pub mod mounted;
 pub mod others;

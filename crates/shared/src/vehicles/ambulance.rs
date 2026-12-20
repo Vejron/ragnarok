@@ -105,4 +105,5 @@ pub(super) const AMBULANCE: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: &[AMBULANCE_DOOR, AMBULANCE_DOOR.mirrored()],
+    folds: NO_FOLD,
 };

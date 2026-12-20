@@ -218,6 +218,7 @@ pub(super) const ANVIL: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The gunner's twin blasters in the dome, the pilot's two nose blasters, which take turns and cross

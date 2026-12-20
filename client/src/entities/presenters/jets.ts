@@ -1,6 +1,7 @@
 import { Vector3 } from '@ragnarok/engine'
 import { CarModel } from '@/render/car'
 import { coldGas, thrusterFlame } from '@/render/tyres'
+import { SkuaModel } from '@/render/skua'
 import { TitanModel } from '@/render/titan'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
@@ -9,7 +10,7 @@ import type { VehicleWorld, Vehicles } from './vehicles'
 /** A vehicle with no motion on record. */
 const STILL = new Vector3()
 
-/** A vehicle's thrusters (`thrust`): cold gas from each of a car's nozzles firing, flame from a Titan's feet; the driver's own as predicted. */
+/** A vehicle's thrusters (`thrust`): cold gas from each of a car's nozzles firing and from a Skua's feet, flame from a Titan's feet; the driver's own as predicted. */
 export class Jets implements Presenter<Frame> {
   constructor(private readonly world: VehicleWorld, private readonly vehicles: Vehicles) {}
 
@@ -21,6 +22,8 @@ export class Jets implements Presenter<Frame> {
     const car = this.vehicles.model(id)
     const jets = this.vehicles.placed.get(id)?.jets ?? 0
     if (car instanceof CarModel && jets) coldGas(this.world.fx(), car.jets(jets), this.vehicles.fx(id)?.velocity ?? STILL, frame.dt)
+    // The thrusters in a Skua's feet, on its legs.
+    if (car instanceof SkuaModel && jets) coldGas(this.world.fx(), car.jets(jets), this.vehicles.fx(id)?.velocity ?? STILL, frame.dt)
     // A Titan's burn, and light what is under them.
     if (car instanceof TitanModel && jets) {
       const flames = car.jets(jets)

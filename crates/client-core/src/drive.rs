@@ -178,6 +178,12 @@ impl Driver {
         (self.id != 0).then_some(self.id)
     }
 
+    /// The kind of the vehicle being predicted, if one is: the form a folding machine is predicted in,
+    /// which is the newest snapshot's.
+    pub fn kind(&self) -> Option<u8> {
+        (self.id != 0).then_some(self.kind)
+    }
+
     /// How fast the predicted vehicle goes, m/s; 0 when none is.
     pub fn speed(&self) -> f32 {
         self.current.filter(|_| self.id != 0).map_or(0.0, |pose| pose.velocity.iter().map(|v| v * v).sum::<f32>().sqrt())
@@ -359,12 +365,17 @@ impl Driver {
     /// gives way as it does on the server.
     pub fn reconcile(&mut self, physics: &mut Physics, ack: u32, vehicle: &Driven, tick: Option<u32>, others: &[Neighbour]) {
         self.acknowledge(physics, ack);
-        if self.id != vehicle.id || self.kind != vehicle.kind {
+        if self.id != vehicle.id {
             // Leaving takes every neighbour away, so none holds the new vehicle's id.
             self.leave(physics);
             physics.remove_obstacle(vehicle.id);
             physics.add_car(vehicle.id, vehicle.kind, vehicle.position, 0.0);
             self.id = vehicle.id;
+            self.kind = vehicle.kind;
+        } else if self.kind != vehicle.kind {
+            // The same vehicle in its other form (`VehicleDef::folds`): its body is swapped where it
+            // is, and what is drawn eases onto the new form's pose as onto any other correction.
+            physics.replace_car(self.id, vehicle.kind);
             self.kind = vehicle.kind;
         }
         let before = self.current;
@@ -508,6 +519,12 @@ mod tests {
         (world, [x, ground + 1.0, z])
     }
 
+    /// A whole vehicle of `kind` at the origin, for a snapshot to fill in.
+    fn snapshot_of(kind: u8) -> Driven {
+        let motion = CarMotion { linvel: [0.0; 3], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
+        Driven { id: 9, kind, position: [0.0; 3], rotation: NO_TURN, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None }
+    }
+
     /// The server's jeep as a snapshot would have it.
     fn snapshot(server: &Physics) -> Driven {
         let (pose, motion) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap());
@@ -546,6 +563,46 @@ mod tests {
         }
         assert!(driver.speed() > 5.0, "it got up to {} m/s", driver.speed());
         assert!(worst < 0.1, "put right by {worst} m");
+    }
+
+    #[test]
+    fn a_driven_vehicle_that_changes_kind_is_eased_not_snapped() {
+        use shared::consts::{SKUA_LEG_LENGTH, SKUA_RIDE_HEIGHT};
+        use shared::protocol::{KIND_SKUA, KIND_SKUA_ROBOT};
+        let (mut server, at) = world();
+        let (mut client, _) = world();
+        server.physics.add_car(9, KIND_SKUA, [at[0], at[1] + SKUA_RIDE_HEIGHT, at[2]], 0.0);
+        let told = |server: &Physics, kind: u8| {
+            let (pose, motion) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap());
+            Driven { kind, tank: server.car_thrust(9).map(|(tank, _)| tank), ..Driven { id: 9, position: pose.position, rotation: pose.rotation, motion, ..snapshot_of(KIND_SKUA) } }
+        };
+        let mut driver = Driver::default();
+        let idle = |seq: u32| InputFrame { seq, ..Default::default() };
+        let mut kind = KIND_SKUA;
+        for seq in 1..=240u32 {
+            driver.apply(&mut client.physics, idle(seq));
+            let heard = seq.saturating_sub(BEHIND);
+            // Two seconds in, settled on its skids, the server folds it; the client hears of it late.
+            if seq == 120 {
+                assert!(server.physics.shift_car(9, KIND_SKUA_ROBOT));
+                kind = KIND_SKUA_ROBOT;
+            }
+            server.physics.drive_car(9, CarControls::driven(kind, &idle(heard.max(1))), TICK_DT);
+            server.physics.step_cars(TICK_DT);
+            if seq % 3 == 0 {
+                driver.reconcile(&mut client.physics, heard, &told(&server.physics, kind), Some(seq), &[]);
+                if seq == 120 {
+                    assert_eq!(driver.kind(), Some(KIND_SKUA_ROBOT), "it is predicted in its new form from the snapshot that says so");
+                    assert_eq!(driver.driving(), Some(9), "and is still the vehicle driven");
+                }
+                if seq >= 120 {
+                    assert!(driver.last_correction < 0.5, "put right by {} m at input {seq}", driver.last_correction);
+                }
+            }
+        }
+        let (ours, theirs) = (driver.pose(1.0, 0.0).unwrap(), server.physics.car_pose(9).unwrap());
+        assert!(theirs.position[1] - at[1] > SKUA_LEG_LENGTH - 1.0, "the server's stood up: {theirs:?}");
+        assert!((0..3).all(|k| (ours.position[k] - theirs.position[k]).abs() < 0.3), "and the prediction with it: {:?} against {:?}", ours.position, theirs.position);
     }
 
     #[test]

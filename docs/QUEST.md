@@ -125,7 +125,7 @@ lists every flag:
 | `--at x,z` | Where to start, metres; on a server, asked for as the spawn |
 | `--still` | Draw from that place, level and 1.6 m up, whatever the head does, to measure on the desk |
 | `--time 0.5` | Pin the time of day, 0 to 1 from midnight (else the server's, or noon alone) |
-| `--compare kinds` | Leave out `ground`, `buildings`, `draped`, `water`, `trees`, `patterns`, `roads`, `grass`, `far`, `lamps`, `panes`, `clouds`, `cloudshade`, `bark`, `impostors`, `edges` (the trees' alpha edges) or `soft` (the shadow map's soft edges) every other second (`parts` draws every mesh whole those seconds); the log says which a line is |
+| `--compare kinds` | Leave out `ground`, `buildings`, `draped`, `water`, `trees`, `patterns`, `roads`, `grass`, `far`, `lamps`, `panes`, `clouds`, `cloudshade`, `bark`, `impostors`, `edges` (the alpha edges of the trees' leaves), `soft` (the shadow map's soft edges) or `cut` (the nearest impostors cut pixel by pixel) every other second (`parts` draws every mesh whole those seconds); the log says which a line is |
 | `--budget ms` | What a frame may cost on the GPU before the eyes shrink (`world::BUDGET`, 9) |
 | `--samples 4`, `--foveation low`, `--subsampled`, `--own-views` | Undo a GPU choice, to measure it ([the tiled GPU](#getting-more-out-of-the-tiled-gpu)) |
 | `--ride`, `--ape` | Play by itself on a desk ([Helpers](#helpers-for-a-headset-on-a-desk)) |
@@ -767,7 +767,7 @@ ride (`shared::waves::SWELLS`) and three ripples. Its surface is the engine's ow
 per ground cell at the shore and one for a stretch of deep, level water. The sky is read per fragment;
 read at the vertices, a lake-wide quad showed streaks.
 
-**Trees are the browser's own**, instanced within 500 m. `quest-trees.spec.ts` runs the browser's
+**Trees are the browser's own**, instanced within 350 m. `quest-trees.spec.ts` runs the browser's
 code (`trees.ts`, `leafspray.ts`, `impostors.ts`) and writes into `trees/` each kind's solid, the
 picture of sprays its leaf cards show, and the impostors' atlas: 64 pictures of each kind from round
 it, colour and normal. The atlas is twice as fine each way as the browser's own (`QUEST_IMPOSTOR_SHEET`:
@@ -775,47 +775,65 @@ it, colour and normal. The atlas is twice as fine each way as the browser's own 
 tree here is its impostor from 30 m and not from 80. Four times as fine is sharper still but is 150 MB
 a picture uncompressed. `trees.rs` makes each kind's shapes of them, once in the arena.
 
-**A leaf card and an impostor are each drawn in two parts**, since a shader that discards, or writes
-its coverage, is depth tested after it is shaded on this GPU, and a crown is thirty layers of cards
-(cut pixel by pixel as the browser cuts them, the trees alone took several frames' time):
+**A leaf card is drawn in two parts**, since a shader that discards, or writes its coverage, is depth
+tested after it is shaded on this GPU, and a crown is thirty layers of cards (cut pixel by pixel as
+the browser cuts them, the trees alone took several frames' time):
 
 - **The inside, solid.** What is well inside a spray's leaves, or where its needles are dense, is cut
-  out in triangles traced from the picture (`trees::outline`, `leafed`), and so is the inside of the
-  tree in each impostor picture (`outlines`). It is opaque, in the lists `TREES` and `IMPOSTORS`, and
-  hides what is behind it before any of that is shaded.
+  out in triangles traced from the picture (`trees::outline`, `leafed`). It is opaque, in the list
+  `TREES`, and hides what is behind it before any of that is shaded. A card is drawn once and seen
+  from both its sides; the browser's solid has it twice, once to face each way.
   A spruce's bough is solid over the gaps between its needles too, so within 20 m `tree_fs` draws a
   gap as the dark inside the bough (`GAP_SHADE`), by the same picture's distance to a needle's outline.
-- **The edges, over it.** The whole spray, and the whole picture, drawn after the sky and the water
-  (`LEAF_EDGES`, `IMPOSTOR_EDGES`; `tree_edge_fs`, `impostor_edge_fs`): the picture's distance to its
-  outline is the alpha, the pipeline counts it out in the pixel's samples (`Blend::Covered`), and
-  nothing is discarded. So the edges too are only shaded where nothing solid is in front, and they
-  are the leaves' own outlines, smoothed by the samples. They write their depth: without it, which
-  of two trees' leaves were in front went by the order of the draws, and flickered.
+- **The edges, over it.** The whole spray, drawn after the sky and the water (`LEAF_EDGES`,
+  `tree_edge_fs`): the picture's distance to its outline is the alpha, the pipeline counts it out in
+  the pixel's samples (`Blend::Covered`), and nothing is discarded. So the edges too are only shaded
+  where nothing solid is in front, and they are the leaves' own outlines, smoothed by the samples.
+  They write their depth: without it, which of two trees' leaves were in front went by the order of
+  the draws, and flickered.
+
+**An impostor is one part, solid**: its picture, cut to the tree in it (`trees::outlines`, `lines`)
+in strips one above another, each from the tree's left side to its right. The strips' ends are the
+tree's outline, which the pass's samples smooth, and no edge is laid over it: that drew every far
+tree of a forest twice. A hole in the tree, and the gap between two limbs side by side, show the
+colour of the nearest of the tree, as the atlas holds it there. What an impostor costs goes by what
+it covers and by how many triangles it is, and hardly by its shader, so the strips are few and their
+lines are put where they hold the tree most closely.
+
+**The nearest impostors are cut pixel by pixel.** Within 50 m (`TREE_CUT`) the strips' corners would
+show against the sky, so there an impostor is drawn after all that is solid (`CUT_IMPOSTORS`,
+`impostor_cut_fs`), in strips that reach a little out of its tree, with the picture's distance to
+the tree's outline as how much of each pixel it covers, as a leaf card's edges are. That is the
+tree's own outline, with the sky between its limbs. The GPU shades every pixel of such an impostor,
+whatever stands before it, so what it costs goes by how many pixels are cut so, and only the nearest
+are.
 
 | A tree | Is drawn as |
 |---|---|
 | Within 10 m | Its solid, the inside of each card in up to 16 triangles, and the cards' edges |
 | To 30 m | Its solid, the inside of each card in up to 5 triangles, and the cards' edges |
-| To 90 m | Its impostor: the picture taken from nearest the way to the eyes, stood through the tree's middle as it was taken, its inside in 24 triangles and its edge over that |
-| Past that | Its impostor's picture alone, 12 triangles round the tree in it, cut to the tree as an edge is and with no inside under it |
+| To 50 m | Its impostor: the picture taken from nearest the way to the eyes, stood through the tree's middle as it was taken, cut to the tree pixel by pixel |
+| To 90 m | Its impostor, solid, cut to the tree in 24 strips |
+| Past that | Its impostor in 6 strips |
 | In the shadow map | A 12 or 18-triangle crown or cone on a trunk, built from `looks::trees` |
 
-The distances are `looks::trees::TREE_LEVELS` and `TREE_ROUGH` in `engine.rs`. Rocks are among the
-trees, cut as `rocks.ts` cuts them (`looks::trees::hash_at`), at three levels of their own. A tile's
-trees of a kind in a 64 m square are a grove, culled as one; a grove past 30 m is levelled as one, and
-of a nearer grove each tree takes its own level.
+The distances are `looks::trees::TREE_LEVELS`, and `TREE_CUT` and `TREE_ROUGH` in `engine.rs`. Rocks
+are among the trees, cut as `rocks.ts` cuts them (`looks::trees::hash_at`), at three levels of their
+own. A tile's trees of a kind in a 64 m square are a grove, culled as one; a grove past 50 m is
+levelled as one, and of a nearer grove each tree takes its own level.
 
-- **An impostor's outlines are in a buffer** (`outlines` in `frame.slang`), three corners a triangle
-  for every picture; its mesh's corners only say which they are, and `impostor_vs` picks the picture
-  from where the levels are measured, the same for both eyes, and puts each corner on it. A felled
-  tree is never its impostor.
+- **An impostor's outlines are in a buffer** (`outlines` in `frame.slang`), the lines between the
+  strips of every picture, each its two ends and its height; its mesh's corners only say which they
+  are, and `impostor_vs` picks the picture from where the levels are measured, the same for both
+  eyes, and puts each corner on it. A felled tree is never its impostor.
 - **A leaf card's light is worked out at its corners** (`foliage_light` in `tree_vs`), and a trunk's
-  and an impostor's in every pixel.
+  in every pixel. An impostor takes the sun's in every pixel, by its picture's normal, and the lamps'
+  at its corners.
 - **All the trees of a kind at a level are one draw**, through an `order` buffer written each frame.
   A draw per grove cost ten times as much.
 - **A tree takes no shadow**, as in the browser; rocks do, in a list of their own. **Trunks wear the
-  baked bark** (`bark.rs`); a trunk's vertex carries its girth in `extra`, and `tree_vs` hands it on
-  in `wear.w`.
+  baked bark** (`bark.rs`) at every distance; a trunk's vertex carries its girth in `extra`, and
+  `tree_vs` hands it on in `wear.w`.
 
 **The day is the browser's, baked.** `quest-sky.spec.ts` runs the browser's day and night
 (`daynight.ts`) at every quarter hour and writes into `light/` a table of the light (sun and moon,
@@ -1013,8 +1031,9 @@ practices, the Vulkan guide's page on tiled GPUs and the profiler:
   nearly all of it on trunks too far off to show it. So the grass's two layers are worked out on
   the CPU into a texture of distances (`sward.rs`), from which the shader makes each stroke's edge,
   sharp at any range; and the barks are worked out by a compute shader when the engine starts
-  (`bark.rs`, `bark_bake.slang`) into a texture with its levels, from the same code the trees'
-  shader runs for a trunk seen from close by (`BARK_NEAR`), the two crossfaded. For that every
+  (`bark.rs`, `bark_bake.slang`) into a texture with its levels, which is all a trunk shows: the
+  leaves' insides share the trunks' shader, and with the bark's arithmetic in it for a trunk close
+  by, every pixel of a crown paid for it. For that every
   bark is laid in one tile (`BARK_TILE`) a whole number of times round its trunk, a tree's own
   number shifting where it starts, so its marks are a little wider or narrower by the girth than
   the browser's. `--compare grass` and `--compare bark` leave them plain, to measure.
@@ -1029,6 +1048,22 @@ practices, the Vulkan guide's page on tiled GPUs and the profiler:
 - **Coarser ground levels**: what the ground costs in a flat town is not its levels.
 - **A position-only vertex stream for binning**: binning stayed the same.
 - **Culling in compute** ([The engine](#the-engine)).
+- **An impostor cut closer to its tree**, the holes in it cut out too, in six times the triangles:
+  slower than the strips.
+- **Every impostor to 90 m cut pixel by pixel**: over twice what the impostors cost in strips, and
+  no less with the cut drawn first as depth alone and the colour only where it passed. The price is
+  the pixels cut, not what shades them.
+- **A fringe laid over each solid impostor**: the solid drawn in to inside its tree, and round it a
+  few triangles that hold the whole tree, blended by the picture's outline, which leaves the depth
+  test early. Every far tree has its own outline so, at what cutting them all pixel by pixel costs;
+  writing depth or not made no odds.
+- **The close outline's 24 strips out to 150 m**: a third of what the impostors cost again, for trees
+  still cut in straight lines.
+- **Leaf cards cut to their leaves with no edges over them**, from 10 m to 30 m: no faster than their
+  rough insides under their edges, and coarser to look at.
+- **A near crown as a solid shell under a fringe of its cards**: the browser's clumps as balls wearing
+  the leaves' picture, and only the cards that face out of the crown. A quarter fewer triangles and
+  little faster, and the crown is a lump beside the browser's.
 
 ## Not done
 

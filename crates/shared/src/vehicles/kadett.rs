@@ -101,4 +101,5 @@ pub(super) const KADETT: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: &[KADETT_DOOR, KADETT_DOOR.mirrored()],
+    folds: NO_FOLD,
 };

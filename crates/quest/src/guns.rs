@@ -11,7 +11,7 @@ use shared::protocol::*;
 use shared::vehicles::vehicle_def;
 use shared::vehicles::{amv::AMV_BARREL_LENGTH, cb90::CB90_CANNON_LENGTH, cb90::CB90_MG_LENGTH, mortar::MORTAR_BARREL_LENGTH, pak::PAK_BARREL_LENGTH, pbv::PBV_BARREL_LENGTH};
 use shared::vehicles::{police_heli::POLICE_HELI_GUN_LENGTH, strf::STRF_BARREL_LENGTH, strv::STRV_BARREL_LENGTH, strv122::STRV122_BARREL_LENGTH, strv122::STRV122_MG_LENGTH};
-use shared::vehicles::{tank::TANK_BARREL_LENGTH, tank::TANK_MG_LENGTH, technical::TECHNICAL_MG_LENGTH, titan::TITAN_GUN_LENGTH, walker::WALKER_GUN_LENGTH};
+use shared::vehicles::{skua::SKUA_ARM_LENGTH, tank::TANK_BARREL_LENGTH, tank::TANK_MG_LENGTH, technical::TECHNICAL_MG_LENGTH, titan::TITAN_GUN_LENGTH, walker::WALKER_GUN_LENGTH};
 use std::collections::HashMap;
 
 pub use client_core::mounted::MOST_ROUNDS;
@@ -56,6 +56,7 @@ pub fn turret_gun(kind: u8) -> Option<(Bang, f32)> {
     Some(match kind {
         KIND_TITAN => (heavy, TITAN_GUN_LENGTH),
         KIND_WALKER => (Bang::Laser, WALKER_GUN_LENGTH),
+        KIND_SKUA_ROBOT => (light, SKUA_ARM_LENGTH),
         KIND_STRV => (heavy, STRV_BARREL_LENGTH),
         KIND_STRV122 => (heavy, STRV122_BARREL_LENGTH),
         KIND_TANK => (heavy, TANK_BARREL_LENGTH),
@@ -86,7 +87,7 @@ pub fn roof_gun(kind: u8) -> (Bang, f32) {
 
 /// Whether a kind's `arms` count a plane's forward guns.
 pub fn has_forward_guns(kind: u8) -> bool {
-    matches!(kind, KIND_PLANE | KIND_SEAPLANE | KIND_ION | KIND_ANVIL)
+    matches!(kind, KIND_PLANE | KIND_SEAPLANE | KIND_ION | KIND_ANVIL | KIND_SKUA)
 }
 
 /// How a plane's forward guns are heard: an Ion's and an Anvil's are blasters, the rest

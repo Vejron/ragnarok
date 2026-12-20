@@ -865,6 +865,10 @@ pub(crate) fn walk(body: &mut RigidBody, spec: &Spec, gait: &Gait, controls: Car
     if standing_on {
         let throttle = if driven { controls.throttle.clamp(-1.0, 1.0) } else { 0.0 };
         let mut top = if throttle >= 0.0 { gait.max_speed } else { gait.max_speed * gait.reverse_share };
+        // It runs only forwards, and not crouched.
+        if controls.boost && throttle > 0.0 && crouch == 0.0 {
+            top *= gait.run;
+        }
         // On feet of its own it is slower crouched, and goes slowest as it passes over a foot.
         if let Some((_, shape)) = stood {
             top *= (1.0 - crouch * (1.0 - shape.crouch_pace)) * (1.0 + shape.pulse * (0.65 - over / carried));
@@ -896,7 +900,10 @@ pub(crate) fn walk(body: &mut RigidBody, spec: &Spec, gait: &Gait, controls: Car
         // that it does not drop again the moment its legs take over.
         let risen = if gait.getup_share > 1.0 { 1.0 + (gait.getup_share - 1.0) * (1.0 - upright) } else { 1.0 };
         let share = if fallen { gait.getup_share } else if footing > 0.0 { risen } else { 0.0 };
-        let cruise = (velocity.dot(heading) / gait.max_speed).clamp(-1.0, 1.0) * gait.cruise_lean + crouch * gait.crouch_lean;
+        // How far from its walking pace to its running pace it goes, 0..1: it leans further into a run.
+        let pace = velocity.dot(heading) / gait.max_speed;
+        let running = if gait.run > 1.0 { ((pace - 1.0) / (gait.run - 1.0)).clamp(0.0, 1.0) } else { 0.0 };
+        let cruise = pace.clamp(-1.0, 1.0) * gait.cruise_lean + running * gait.run_lean + crouch * gait.crouch_lean;
         // On feet of its own it leans to the one that carries it.
         let tilt = stood.map_or(0.0, |(planted, shape)| (planted.weight[1] - planted.weight[0]) * shape.tilt * footing);
         let target = (Vector::Y + push * gait.accel_lean / CAR_GRAVITY + heading * cruise + right * tilt).normalize();

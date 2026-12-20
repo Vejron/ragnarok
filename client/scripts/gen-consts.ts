@@ -38,7 +38,7 @@ export const GROUPS: Group[] = [
   { out: 'sim/wind-consts.generated.ts', sources: files('shared/src/wind.rs') },
   { out: 'sim/world-consts.generated.ts', sources: files('shared/src/world.rs') },
   // What the WASM writes and reads in its buffers, number by number.
-  ...['lib', 'audible', 'flinch', 'mounted', 'others', 'people', 'titan'].map((name) => ({ out: `sim/layout/${name}.generated.ts`, sources: files(`sim-wasm/src/${name}.rs`) })),
+  ...['lib', 'audible', 'flinch', 'fold', 'mounted', 'others', 'people', 'titan'].map((name) => ({ out: `sim/layout/${name}.generated.ts`, sources: files(`sim-wasm/src/${name}.rs`) })),
 ]
 
 /** A group's Rust files, as one text. */

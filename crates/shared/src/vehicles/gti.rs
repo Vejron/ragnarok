@@ -102,4 +102,5 @@ pub(super) const GTI: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: &[GTI_DOOR, GTI_DOOR.mirrored()],
+    folds: NO_FOLD,
 };

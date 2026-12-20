@@ -13,7 +13,7 @@ use crate::consts::*;
 use crate::mounts::{Aim, Ammo, Dial, Eye, Fire, MountDef, Muzzle, Need, Refill, Show};
 use crate::items::*;
 use crate::protocol::{
-    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
+    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
     PROJECTILE_EGG, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, PROJECTILE_TORPEDO, WEAPON_AUTOCANNON, WEAPON_BLASTER, WEAPON_DRONE, WEAPON_LASER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_ROCKET, WEAPON_SHELL,
 };
 
@@ -40,6 +40,7 @@ pub mod raft;
 pub mod roadster;
 pub mod scanner;
 pub mod seaplane;
+pub mod skua;
 pub mod snowmobile;
 pub mod snowracer;
 mod spec;
@@ -133,7 +134,26 @@ pub struct VehicleDef {
     /// The side doors its crew get in and out by, opening and shutting as they do (VEHICLES.md#doors): a
     /// saloon's two front doors. A seat with no door of its own is got in and out of at once.
     pub doors: &'static [DoorDef],
+    /// The other form it folds into on `BUTTON_FOLD`, for a kind that has two (VEHICLES.md#folding).
+    pub folds: Option<Fold>,
 }
+
+/// A kind that is one of a machine's two forms: its driver's `BUTTON_FOLD` swaps it for the other,
+/// where it stands or flies, and both clients draw the change over `seconds`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fold {
+    /// The kind it becomes, whose own `folds` names this one.
+    pub into: u8,
+    /// How long the change is drawn for, seconds; it cannot fold again until it is done.
+    pub seconds: f32,
+    /// The fastest it can be going when it folds, m/s.
+    pub max_speed: f32,
+    /// Which end of the model's fold this form is: 0 the pose the model is built in, 1 the other.
+    pub pose: u8,
+}
+
+/// A kind with one form only.
+pub const NO_FOLD: Option<Fold> = None;
 
 /// What a door turns on.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -466,6 +486,8 @@ pub static VEHICLES: &[VehicleDef] = &[
     police_heli::POLICE_HELI,
     ion::ION,
     anvil::ANVIL,
+    skua::SKUA,
+    skua::SKUA_ROBOT,
 ];
 
 /// Where each kind id's definition is in `VEHICLES`: 0, the jeep's, for ids that are not a vehicle.
@@ -585,6 +607,8 @@ mod tests {
         assert!(!vehicle_def(KIND_POLICE_HELI).arms());
         assert!(vehicle_def(KIND_ION).arms() && !vehicle_def(KIND_ION).gun());
         assert!(vehicle_def(KIND_ANVIL).arms() && vehicle_def(KIND_ANVIL).gun());
+        assert!(vehicle_def(KIND_SKUA).arms() && !vehicle_def(KIND_SKUA).gun());
+        assert!(vehicle_def(KIND_SKUA_ROBOT).gun());
         assert!(!vehicle_def(KIND_JEEP).gun() && !vehicle_def(KIND_SPORTS).gun() && !vehicle_def(KIND_ROADSTER).gun() && !vehicle_def(KIND_SCANNER).gun() && !vehicle_def(KIND_HEN).gun());
         assert!(vehicle_def(KIND_TUPP).gun() && !vehicle_def(KIND_TUPP).arms());
         assert!(vehicle_def(KIND_MORTAR).gun() && vehicle_def(KIND_PAK).gun());
@@ -592,6 +616,27 @@ mod tests {
         // The gunship's rockets are its pilot's alone, and show nothing of their own.
         assert!(!vehicle_def(KIND_HELI).gun() && !vehicle_def(KIND_HELI).arms() && !vehicle_def(KIND_HELI).mounts.is_empty());
         assert!(vehicle_def(KIND_TECHNICAL).gun() && !vehicle_def(KIND_TECHNICAL).arms());
+    }
+
+    #[test]
+    fn every_folding_kind_folds_into_one_that_folds_back_with_the_same_seats_health_fuel_and_parts() {
+        let folding: Vec<&VehicleDef> = VEHICLES.iter().filter(|def| def.folds.is_some()).collect();
+        assert_eq!(folding.len(), 2, "the Skua's two forms");
+        for def in folding {
+            let fold = def.folds.unwrap();
+            let other = vehicle_def(fold.into);
+            let back = other.folds.unwrap_or_else(|| panic!("{} folds into a kind that folds back", def.name));
+            assert_eq!(back.into, def.kind, "{}", def.name);
+            assert_eq!((back.seconds, back.max_speed), (fold.seconds, fold.max_speed), "{}: a fold takes as long either way", def.name);
+            assert_eq!(back.pose + fold.pose, 1, "{}: the two forms are the two ends of the model's fold", def.name);
+            assert_eq!((other.seats, other.hp, other.spec.fuel), (def.seats, def.hp, def.spec.fuel), "{}: the fold keeps who is aboard, its health and its fuel", def.name);
+            // Each damage slot is the same sort of part in both forms, so what is hurt stays hurt.
+            let slots = |def: &VehicleDef| -> Vec<(usize, u8)> { def.armor.modules.iter().filter_map(|module| Some((module.part.slot()?, module.hp))).collect() };
+            assert_eq!(slots(def), slots(other), "{}: the same parts in the same slots", def.name);
+            // The hull's middle is the same point of the machine in both forms, so one fits where the other is.
+            let mass = |def: &VehicleDef| def.spec.half_extents.iter().product::<f32>() * 8.0 * def.spec.density;
+            assert!((mass(def) / mass(other) - 1.0).abs() < 0.05, "{}: it weighs the same folded", def.name);
+        }
     }
 
     #[test]

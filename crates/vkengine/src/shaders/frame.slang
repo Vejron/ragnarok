@@ -277,10 +277,12 @@ struct Streak {
 // the tree's unit space with, in alpha, how deep the surface is in the ball the pictures frame.
 [[vk::binding(29, 0)]] Texture2D<float4> impostor_albedo;
 [[vk::binding(30, 0)]] Texture2D<float4> impostor_depth;
-// The outline of the tree in each of the impostors' pictures, in triangles (`trees::outlines`): for
-// each tile and each of its pictures, three corners for each of `OUTLINE` triangles, across and up the
-// picture from its middle, -1 to 1.
-[[vk::binding(31, 0)]] StructuredBuffer<float2> outlines;
+// The outline of the tree in each of the impostors' pictures, as the lines between the strips it is
+// cut into (`trees::outlines`): for each tile and each of its pictures `OUTLINE + 1` lines from the top
+// down, each where its left and right ends are across the picture and how far up it is, from the
+// picture's middle, -1 to 1; then the far outlines' `OUTLINE_FAR + 1` a picture; then `OUTLINE + 1` a
+// picture again, of the outlines that reach past the tree.
+[[vk::binding(31, 0)]] StructuredBuffer<float4> outlines;
 [[vk::binding(0, 1)]] Texture2D<float4> cloud_map;
 // The cover's density over the tile at this moment, the same smoothed along x, and smoothed both ways.
 [[vk::binding(1, 1)]] [[vk::image_format("r32f")]] RWTexture2D<float> cloud_density;

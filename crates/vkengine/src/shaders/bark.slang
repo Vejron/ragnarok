@@ -26,7 +26,7 @@ static const float2 BIRCH_FADE = float2(0.02, 0.06);
 // The tile every bark is laid in, metres round and up the trunk: a trunk wears it a whole number of
 // times round (`bark_wraps`), so its marks are a little wider or narrower than here by its girth, and
 // one tree's differs from the next's by where on the tile it starts (`bark_shift`). So the tile can be
-// worked out once into a texture (`bark_bake_cs`), which is what a trunk shows but from close by.
+// worked out once into a texture (`bark_bake_cs`), which is what a trunk shows.
 static const float2 BARK_TILE = float2(0.48, 2.4);
 
 // A cell at most one count outside 0 to `count`, wrapped into it.

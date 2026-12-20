@@ -123,4 +123,5 @@ pub(super) const SNOWRACER: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };

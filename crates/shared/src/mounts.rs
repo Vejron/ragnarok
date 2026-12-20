@@ -134,6 +134,9 @@ pub enum Muzzle {
     /// Two barrels hung `drop` under a mount at `pivot`, `x` either side, which take turns and turn
     /// with it: the walker's chin guns.
     Twin { pivot: [f32; 3], x: f32, drop: f32 },
+    /// One barrel hung as the right-hand one of a `Twin`: a gun along the forearm of a machine whose
+    /// body turns to aim it (the Skua on its legs).
+    Arm { pivot: [f32; 3], x: f32, drop: f32 },
     /// One barrel at `at` in the turret's frame, on a turret ring at `ring`: it goes round with the turret.
     Pintle { ring: [f32; 3], at: [f32; 3] },
     /// A gun held in fist `hand` of a vehicle with arms (`Spec::arms`, 0 the left and 1 the right): its

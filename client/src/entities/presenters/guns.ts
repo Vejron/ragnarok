@@ -1,5 +1,5 @@
 import { Vector3 } from '@ragnarok/engine'
-import { WEAPON_AUTOCANNON, WEAPON_BLASTER, KIND_AMV, KIND_CB90, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TITAN, KIND_WALKER } from '@/net/codec'
+import { WEAPON_AUTOCANNON, WEAPON_BLASTER, KIND_AMV, KIND_CB90, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_SKUA_ROBOT, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TITAN, KIND_WALKER } from '@/net/codec'
 import { AmvModel } from '@/render/amv'
 import { Cb90Model } from '@/render/cb90'
 import { AUTOCANNON, BLASTER, MACHINE_GUN, turretGunOf, type MuzzleProfile } from '@/render/gunfire'
@@ -9,6 +9,7 @@ import { PakModel } from '@/render/pak'
 import { PbvModel } from '@/render/pbv'
 import { PlaneModel } from '@/render/plane'
 import { PoliceHeliModel } from '@/render/policeheli'
+import { SkuaModel } from '@/render/skua'
 import { StrfModel } from '@/render/strf'
 import { Strv122Model } from '@/render/strv122'
 import { StrvModel } from '@/render/strvs'
@@ -17,7 +18,7 @@ import { TechnicalModel } from '@/render/technical'
 import { TitanModel } from '@/render/titan'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
-import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, ION_GUN_RANGE, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, PLANE_GUN_RANGE, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
+import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, ION_GUN_RANGE, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, PLANE_GUN_RANGE, SKUA_ARM_LENGTH, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, TECHNICAL_MG_LENGTH, TECHNICAL_MG_RANGE, TECHNICAL_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
 import type { VehicleWorld, Vehicles } from './vehicles'
@@ -39,10 +40,11 @@ interface Cannon {
   range?: number
 }
 
-type CannonModel = AmvModel | TankModel | WalkerModel | MortarModel | PakModel | TitanModel
+type CannonModel = AmvModel | TankModel | WalkerModel | MortarModel | PakModel | TitanModel | SkuaModel
 
-/** Who fires it: the driver of a walker, a Titan, a Strv S or a gun on a carriage, the gunner of the rest. */
+/** Who fires it: the driver of a walker, a Titan, a Skua, a Strv S or a gun on a carriage, the gunner of the rest. */
 function cannonOf(model: unknown): Cannon | null {
+  if (model instanceof SkuaModel) return { length: SKUA_ARM_LENGTH, profile: turretGunOf(KIND_SKUA_ROBOT), gunner: 0, heavy: false, range: PBV_CANNON_RANGE }
   if (model instanceof TitanModel) return { length: TITAN_GUN_LENGTH, profile: turretGunOf(KIND_TITAN), gunner: 0, heavy: true }
   if (model instanceof WalkerModel) return { length: WALKER_GUN_LENGTH, profile: turretGunOf(KIND_WALKER), gunner: 0, heavy: false }
   if (model instanceof StrvModel) return { length: STRV_BARREL_LENGTH, profile: turretGunOf(KIND_STRV), gunner: 0, heavy: true }
@@ -116,9 +118,10 @@ export class Turrets implements Presenter<Frame> {
   private cannon(id: number, gun: CannonModel, cannon: Cannon, shots: number, fired: number, seats: readonly number[], frame: Frame) {
     let heat = this.heat.get(id) ?? 0
     if (!fired && heat <= 0) return
-    // A walker's barrels and a mortar carrier's tubes fire in turn: the counter has already gone up for this shot.
-    const side = (shots - 1) % 2 === 0 ? -1 : 1
-    const { origin, direction } = gun instanceof WalkerModel || gun instanceof AmvModel ? gun.barrel(side) : gun.barrel()
+    // A walker's barrels and a mortar carrier's tubes fire in turn: the counter has already gone up for
+    // this shot. A Skua's cannon is on its right forearm.
+    const side = gun instanceof SkuaModel || (shots - 1) % 2 !== 0 ? 1 : -1
+    const { origin, direction } = gun instanceof WalkerModel || gun instanceof AmvModel || gun instanceof SkuaModel ? gun.barrel(side) : gun.barrel()
     const muzzle = origin.clone().addScaledVector(direction, cannon.length)
     const { profile } = cannon
     const { effects, sounds } = this.world
@@ -179,7 +182,8 @@ export class Turrets implements Presenter<Frame> {
  * A plane's forward guns (`arms`), the PBV's 20 mm cannon: every new round on their counter is drawn as
  * a round from its muzzle, out to the first wall or the end of the cannon's range, with an autocannon's
  * flash, a kick and its bark. An Ion's or an Anvil's blasters are drawn the same way, as green bolts with a green flash
- * and a zap. Only rounds that hit something come back from the server, and spark where they land.
+ * and a zap. A Skua's cannon are drawn so while it is a jet. Only rounds that hit something come back from the
+ * server, and spark where they land.
  */
 export class PlaneGuns implements Presenter<Frame> {
   /** The forward guns' counter as last drawn, per plane. */
@@ -194,7 +198,10 @@ export class PlaneGuns implements Presenter<Frame> {
   update(id: number) {
     const plane = this.vehicles.model(id)
     const shots = this.vehicles.placed.get(id)?.arms?.shots
-    if (!(plane instanceof PlaneModel) || shots === undefined) return
+    // On its legs a Skua has no forward guns, and its counter starts afresh when it is a jet again:
+    // the first sight of it then is not a burst.
+    if (plane instanceof SkuaModel && plane.walking) return void this.shots.delete(id)
+    if (!(plane instanceof PlaneModel || plane instanceof SkuaModel) || shots === undefined) return
     const before = this.shots.get(id)
     this.shots.set(id, shots)
     if (before === undefined || before === shots) return
@@ -204,7 +211,7 @@ export class PlaneGuns implements Presenter<Frame> {
       const round = before + k - 1
       const { origin, direction } = plane.forwardGun(round)
       plane.recoil(round)
-      if (plane.blasters) {
+      if (plane instanceof PlaneModel && plane.blasters) {
         // Its blasters fire green bolts of light: a flash, its light, the bolt and the zap.
         this.world.effects.blasterFlash(origin, direction)
         this.world.lights.flash(origin.x, origin.y, origin.z, BLASTER.light)

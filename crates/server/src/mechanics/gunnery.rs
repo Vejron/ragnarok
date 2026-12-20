@@ -225,7 +225,7 @@ fn can_fire(world: &World, vid: u32, need: Need, mount: &Mount, pose: &CarPose) 
 /// rounds leave from before the barrel's length, and the one its reticle camera sits behind.
 pub(super) fn pivot(muzzle: Muzzle, mount: &Mount, turret_yaw: f32) -> [f32; 3] {
     match muzzle {
-        Muzzle::One(pivot) | Muzzle::Twin { pivot, .. } => pivot,
+        Muzzle::One(pivot) | Muzzle::Twin { pivot, .. } | Muzzle::Arm { pivot, .. } => pivot,
         Muzzle::Turns(pivots) => pivots[usize::from(mount.shots) % pivots.len()],
         Muzzle::Pintle { ring, at } => on_turret(ring, at, turret_yaw),
         // A fist's gun is aimed by its arm (`Aim::Fixed`), never from here.
@@ -378,11 +378,11 @@ fn shoot(world: &mut World, vid: u32, def: &MountDef, mount: &Mount, occupant: u
                 _ => aim_from(pose, at, mount.yaw, mount.pitch),
             }
         }
-        Muzzle::Twin { pivot, x, drop } => {
+        Muzzle::Twin { pivot, x, drop } | Muzzle::Arm { pivot, x, drop } => {
             let (_, dir) = aim_from(pose, pivot, mount.yaw, mount.pitch);
-            // One barrel either side, taking turns: the offset turns with the mount (yaw) and the
-            // barrels (pitch).
-            let side = if mount.shots.is_multiple_of(2) { -1.0 } else { 1.0 };
+            // One barrel either side, taking turns, or only the right-hand one: the offset turns with
+            // the mount (yaw) and the barrels (pitch).
+            let side = if matches!(def.muzzle, Muzzle::Twin { .. }) && mount.shots.is_multiple_of(2) { -1.0 } else { 1.0 };
             let (sp, cp) = mount.pitch.sin_cos();
             let (sy, cy) = mount.yaw.sin_cos();
             let (bx, by) = (side * x, -drop);

@@ -2,9 +2,9 @@
 
 // The trees and the rocks among them: a trunk in its bark, and its light the sun's by how it faces it, with
 // no shadow of the ground's things or the clouds on it, as the browser's trees take none. A crown's
-// own far side is dark by the ramp already. From close by a trunk's bark is worked out for the
-// pixel; further off it is read from the texture the same bark was worked out into once (`bark.rs`),
-// which costs a fraction of it.
+// own far side is dark by the ramp already. A trunk's bark is read from the texture it was worked out
+// into once (`bark.rs`): worked out for a pixel it cost many times that, on the trunks that fill most
+// of the view.
 
 #include "frame.slang"
 #include "bark.slang"
@@ -12,10 +12,6 @@
 // The barks (`bark.rs`), a layer each, repeating: what the trunk's colour is multiplied by, and in
 // alpha the relief, metres. Read with `cloud_sampler`.
 [[vk::binding(27, 0)]] Texture2DArray<float4> barks;
-
-// How wide a pixel is, metres, where the bark worked out gives way to the bark read: the texture's
-// texels are 2 mm, so where it is read alone a pixel is two or more of them wide.
-static const float2 BARK_NEAR = float2(0.005, 0.008);
 
 static const uint PLAIN_BARK = 8u;
 
@@ -53,19 +49,19 @@ static const float FRAME_PX = 128.0;
 static const float TILES = 3.0;
 static const float ATLAS_PX = 3072.0;
 static const float MARGIN = 1.066667;
-// The texels over which a picture's coverage runs from none to whole either side of its outline: the
-// impostors' and the leaves' (`facts.generated.json`).
+// The texels over which an impostor's picture's coverage runs from none to whole either side of the
+// tree's outline, and the leaves' picture's either side of a leaf's (`facts.generated.json`).
 static const float SPREAD = 6.0;
 static const float SPRAY_SPREAD = 4.0;
 static const float2 SPRAY_PX = float2(1024.0, 256.0);
-// The triangles the inside of an impostor's picture has, and the whole of it (`trees::OUTLINE`).
 // A leaf card far off: the most texels its outline is cut over and how much of the alpha each smaller
 // copy of the picture draws the outline out by; and how much longer than wide a pixel is on a card
 // where the card starts to go and is gone. They are the browser's `FAR_CUT` and `EDGE_ON`.
 static const float2 FAR_CUT = float2(1.5, 0.03);
 static const float2 EDGE_ON = float2(4.0, 8.0);
+// The strips the tree in an impostor's picture is cut into, near and far off (`trees::OUTLINE`).
 static const uint OUTLINE = 24u;
-static const uint OUTLINE_FAR = 12u;
+static const uint OUTLINE_FAR = 6u;
 // How much of the sun behind a crown comes through its leaves, and how much more there is between a
 // leaf's light and shade than a trunk's.
 static const half THROUGH = 0.45h;
@@ -86,8 +82,8 @@ half sun_share(half wrap) {
 // What a tree's surface of colour `paint`, linear, is multiplied by in the light, facing `n` and
 // `reach` from the eye: the browser's foliage. Leaves, told by their green, take the light with more
 // between lit and shade, cool in the shade and warm in the sun, and glow at a crown's edges toward a
-// sun behind it.
-half3 foliage_light(half3 paint, float3 n, float3 reach) {
+// sun behind it. `lamps` is the lamps' light on it (`lamplight`).
+half3 foliage_light(half3 paint, float3 n, float3 reach, half3 lamps) {
     half3 facing = half3(n);
     half wrap = saturate(dot(facing, half3(frame.towards.xyz)) * 0.5h + 0.5h);
     half sun = sun_share(wrap);
@@ -99,13 +95,12 @@ half3 foliage_light(half3 paint, float3 n, float3 reach) {
     half edge = 1.0h - max(-dot(facing, away), 0.0h);
     half through = behind * behind * behind * (0.35h + 0.65h * edge) * THROUGH;
     half shaded = lerp(sun, pow(sun, LEAF_CONTRAST), leaf);
-    half3 lamps = lamplight(reach + frame.eye[0].xyz, n);
     return lerp(half3(1.0h), tint, leaf) * (half3(frame.light.rgb) * (shaded + through * leaf) + fill + lamps);
 }
 
-// A tree's surface of colour `paint` in the light.
+// A tree's surface of colour `paint` in the light, the lamps' worked out there.
 half3 foliage(half3 paint, float3 n, float3 reach) {
-    return paint * foliage_light(paint, n, reach);
+    return paint * foliage_light(paint, n, reach, lamplight(reach + frame.eye[0].xyz, n));
 }
 
 // A tree's corner as its solid: a mesh's lit corner, and where on the leaves' picture it is.
@@ -131,10 +126,10 @@ struct Wood {
 }
 
 // Nothing of a tree is thrown away pixel by pixel: the headset's GPU shades every layer of whatever
-// discards, and a crown is thirty layers of leaves. What is inside a card's leaves and inside an
-// impostor's tree is cut out in triangles and drawn solid (`trees::leafed`, `trees::outlines`). Their
-// edges are drawn after, the whole card or picture, by shaders that give as alpha how much of the
-// pixel the outline covers; the pipeline counts that out in the pixel's samples.
+// discards, and a crown is thirty layers of leaves. What is inside a card's leaves is cut out in
+// triangles and drawn solid (`trees::leafed`), and so is the whole tree of an impostor's picture
+// (`trees::outlines`). A card's edges are drawn after, the whole card, by a shader that gives as alpha
+// how much of the pixel the leaves' outline covers; the pipeline counts that out in the pixel's samples.
 
 // How much of a pixel is inside an outline, 0 to 1: `inside` is the picture's distance to it, a half on
 // it and whole `spread` texels in, and `texels` how many of them the pixel spans each way.
@@ -200,20 +195,11 @@ float4 tree_fs(Wood input) : SV_Target {
         let far = smoothstep(fade.x, fade.y, reach);
         let layer = birch ? (input.wear.y < BARK_TILE.y ? BARK_BIRCH_FOOT : BARK_BIRCH) : BARK_PINE;
         let read = barks.SampleGrad(cloud_sampler, float3(m / BARK_TILE, float(layer)), dmx / BARK_TILE, dmy / BARK_TILE);
-        BarkLook look;
-        look.colour = read.rgb;
-        look.height = read.a;
-        let near = 1.0 - smoothstep(BARK_NEAR.x, BARK_NEAR.y, reach);
-        if (near > 0.0) {
-            let worked = bark_look(layer, m, reach);
-            look.colour = lerp(look.colour, worked.colour, near);
-            look.height = lerp(look.height, worked.height, near);
-        }
-        paint *= half3(look.colour);
+        paint *= half3(read.rgb);
         if (far < 1.0) {
             // Relief that a pixel cannot show flattens, as a normal map's does in its mipmaps.
             let flatten = (1.0 - far) / (1.0 + (birch ? 150.0 : 80.0) * max(reach - (birch ? 0.002 : 0.003), 0.0));
-            n = bark_normal(look.height, dmx * float2(widened, 1.0), dmy * float2(widened, 1.0), n, input.reach, flatten);
+            n = bark_normal(read.a, dmx * float2(widened, 1.0), dmy * float2(widened, 1.0), n, input.reach, flatten);
         }
     }
     half3 surface = foliage(paint, n, input.reach);
@@ -266,7 +252,7 @@ Wood tree_vs(TreeVertex v, uint index : SV_VulkanInstanceID, uint view : SV_View
     output.lit = float4(0.0);
     if (which > 2.5) {
         let gaps = v.extra.w == SPRUCE_SPRAY ? 1.0 - smoothstep(GAP_FADE.x, GAP_FADE.y, length(output.reach)) : 0.0;
-        output.lit = float4(float3(foliage_light(half3(output.paint), output.normal, output.reach)), gaps);
+        output.lit = float4(float3(foliage_light(half3(output.paint), output.normal, output.reach, lamplight(world, output.normal))), gaps);
     }
     return output;
 }
@@ -303,7 +289,7 @@ float3 tree_to_world(float3 u, float4 e) {
 
 // A corner of a tree's impostor: the picture of the tree taken from nearest the way to where the levels
 // are measured from, the same picture for both eyes, stood through the tree's middle as it was taken
-// and cut to the tree's outline in it.
+// and cut to the tree's outline in it, in triangles.
 struct Flat {
     float4 clip : SV_Position;
     // From the eye to the corner, metres.
@@ -316,6 +302,8 @@ struct Flat {
     [[vk::location(3)]] nointerpolation float3 at;
     // The tree's unit space in the world (`tree_to_world`).
     [[vk::location(4)]] nointerpolation float4 space;
+    // The lamps' light at the corner, facing the eye: a tree this far off takes it as one flat thing.
+    [[vk::location(5)]] float3 lamps;
 }
 
 [shader("vertex")]
@@ -341,10 +329,15 @@ Flat impostor_vs(TreeVertex v, uint index : SV_VulkanInstanceID, uint view : SV_
     // The corner of the tree's outline in that picture, and the picture's reach each way in unit space.
     let tile = uint(round(v.colour.a * 255.0));
     let picture = tile * uint(FRAMES * FRAMES) + uint(cell.y) * uint(FRAMES) + uint(cell.x);
-    // The far outlines come after all the nearer ones; a corner of one is marked by its top bit.
+    // The corner is at the left or the right end of one of the lines between the outline's strips. Its
+    // top two bits say which outline: the close one, the one that reaches past the tree (1), which
+    // comes after all the others, or the rough one (2), which comes between them.
     let pictures = uint(TILES * TILES * FRAMES * FRAMES);
-    let which = v.extra.w & 32767u;
-    let corner = outlines[v.extra.w > 32767u ? pictures * (3u * OUTLINE) + picture * (3u * OUTLINE_FAR) + which : picture * (3u * OUTLINE) + which];
+    let which = v.extra.w & 16383u;
+    let outline = v.extra.w >> 14u;
+    let first = outline == 2u ? pictures * (OUTLINE + 1u) + picture * (OUTLINE_FAR + 1u) : (outline == 1u ? pictures * (OUTLINE + OUTLINE_FAR + 2u) : 0u) + picture * (OUTLINE + 1u);
+    let line = outlines[first + which / 2u];
+    let corner = float2((which & 1u) == 0u ? line.x : line.y, line.z);
     let span = float2(across, across * taken.y + half_height * length(taken.xz)) * MARGIN;
     let world = middle + tree_to_world(right * (corner.x * span.x) + up * (corner.y * span.y), space);
     Flat output;
@@ -354,12 +347,13 @@ Flat impostor_vs(TreeVertex v, uint index : SV_VulkanInstanceID, uint view : SV_
     output.on = float2(corner.x, -corner.y) * 0.5 + 0.5;
     output.at = float3(float2(float(tile % uint(TILES)), float(tile / uint(TILES))) * FRAMES + cell, tree.size.z);
     output.space = space;
+    output.lamps = float3(lamplight(world, normalize(-output.reach)));
     return output;
 }
 
-// A tree's impostor at `input`: its picture's colour and normal, lit as the solid is, and in alpha the
-// picture's distance to the tree's outline. A texel off the tree holds the colour and normal of the
-// nearest on it.
+// A pixel of a tree's impostor: its picture's colour and normal, lit as the solid is, and in alpha
+// the picture's distance to the tree's outline, a half on it. A texel off the tree holds the colour
+// and normal of the nearest on it.
 float4 impostor_lit(Flat input) {
     let uv = (input.at.xy + clamp(input.on, float2(0.5 / FRAME_PX), float2(1.0 - 0.5 / FRAME_PX))) * (FRAME_PX / ATLAS_PX);
     let read = impostor_albedo.Sample(ground_sampler, uv);
@@ -369,20 +363,24 @@ float4 impostor_lit(Flat input) {
     let n = tree_to_world(unit / float3(e.w * e.w, e.z * e.z, e.w * e.w), e);
     // A normal that comes to nothing faces the eye rather than nowhere.
     let normal = dot(n, n) > 1e-12 ? normalize(n) : normalize(-input.reach);
-    half3 surface = foliage(half3(colour * input.at.z), normal, input.reach);
+    half3 paint = half3(colour * input.at.z);
+    half3 surface = paint * foliage_light(paint, normal, input.reach, half3(input.lamps));
     half haze = haze(input.reach, input.horizon);
     return float4(float3(tone(lerp(surface, half3(input.horizon.rgb), haze))), read.a);
 }
 
-// What is solid of a tree's impostor.
+// A tree's impostor further off: solid to the outline it is cut to in triangles (`trees::outlines`).
 [shader("fragment")]
 float4 impostor_fs(Flat input) : SV_Target {
     return float4(impostor_lit(input).rgb, 1.0);
 }
 
-// The edge of a tree's impostor: its picture whole, each pixel as far as it is inside the tree's outline.
+// A tree's impostor near enough for its outline to show: each pixel covered as far as it is inside
+// the tree's own outline in the picture, as a leaf's edge is, so the outline is the tree's and not its
+// strips', and the sky shows between its limbs. The GPU shades every one of these whatever is before
+// it, so only the nearest impostors are drawn so (`TREE_CUT` in `engine.rs`).
 [shader("fragment")]
-float4 impostor_edge_fs(Flat input) : SV_Target {
+float4 impostor_cut_fs(Flat input) : SV_Target {
     let lit = impostor_lit(input);
     return float4(lit.rgb, covered(lit.a, SPREAD, fwidth(input.on) * FRAME_PX));
 }

@@ -234,6 +234,8 @@ pub struct Heard<'a> {
 #[derive(Clone, Copy, Debug)]
 struct Running {
     own: bool,
+    /// The kind it was made as: a machine that folds into another kind has that kind's engine.
+    kind: u8,
     /// The blip switch's state, and when it next fires through.
     cut: bool,
     next_blip: f64,
@@ -245,8 +247,8 @@ struct Running {
 }
 
 impl Running {
-    fn new(own: bool) -> Self {
-        Self { own, cut: false, next_blip: 0.0, dropped: None, stutter: 1.0, fire: 0.0 }
+    fn new(own: bool, kind: u8) -> Self {
+        Self { own, kind, cut: false, next_blip: 0.0, dropped: None, stutter: 1.0, fire: 0.0 }
     }
 }
 

@@ -158,4 +158,5 @@ pub(super) const AIR_AMBULANCE: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };

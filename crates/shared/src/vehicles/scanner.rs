@@ -128,4 +128,5 @@ pub(super) const SCANNER: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: &[SCANNER_DOOR, SCANNER_DOOR.mirrored()],
+    folds: NO_FOLD,
 };

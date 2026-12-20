@@ -185,6 +185,7 @@ pub(super) const POLICE_HELI: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// A 12.7 mm heavy machine gun: the tank's roof gun.

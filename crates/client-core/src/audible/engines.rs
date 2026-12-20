@@ -52,12 +52,13 @@ impl Audible {
             let mix = mix_of(&input, motor, state);
             let scraping = self.scrapes.get(&vehicle.id).is_some_and(|&until| until > self.clock);
             let mut flags = if own { heard::OWN } else { 0 };
-            // One got into or out of is made again: heard in the seat, or where it is.
+            // One got into or out of is made again: heard in the seat, or where it is. So is one that
+            // has folded into its other kind, which has another engine.
             let mut running = match self.running.get(&vehicle.id) {
-                Some(running) if running.own == own => *running,
+                Some(running) if running.own == own && running.kind == vehicle.kind => *running,
                 _ => {
                     flags |= heard::START;
-                    Running::new(own)
+                    Running::new(own, vehicle.kind)
                 }
             };
             // The blip switch cuts the engine at once and it catches as quickly; held in, it still

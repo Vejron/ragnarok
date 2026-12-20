@@ -107,6 +107,9 @@ const MODELS: &[Named] = &[
     painted(KIND_POLICE_HELI, "police_heli"),
     painted(KIND_ION, "ion"),
     painted(KIND_ANVIL, "anvil"),
+    // One file for both its forms: it is drawn folding from one to the other.
+    armoured(KIND_SKUA, "skua"),
+    armoured(KIND_SKUA_ROBOT, "skua"),
     thing(KIND_DRONE, "drone"),
     thing(KIND_LOITER, "loiter"),
     thing(KIND_MISSILE, "missile"),
@@ -407,6 +410,8 @@ pub struct Parts {
     pub roof: Option<Roof>,
     /// The limbs of a Titan, which `solid` is then the torso of alone.
     pub giant: Option<Giant>,
+    /// The parts of a machine with two forms, which `solid` is then the hull of alone.
+    pub fold: Option<Folding>,
     /// Its wheels, rotors and propeller.
     pub spinners: Vec<Spinner>,
     /// A tracked vehicle's wheels as drawn from further off than `looks::tracks::FAR_WHEELS`, in
@@ -584,6 +589,14 @@ fn spinners(engine: &mut Engine, model: &Model, kind: u8) -> Result<Vec<Spinner>
     Ok(out)
 }
 
+/// The parts of a folding machine's model that are placed by themselves (`client_core::fold`): what
+/// says where each is in both forms, and each one's shape as the model is built, in `rig`'s order.
+#[derive(Clone)]
+pub struct Folding {
+    pub rig: client_core::fold::Rig,
+    pub shapes: Vec<ShapeId>,
+}
+
 /// The parts of a Titan's model that are placed by themselves (`client_core::titan::posed`), each
 /// with the point of the model its node is at. The left of a pair is first.
 #[derive(Clone, Copy)]
@@ -642,6 +655,16 @@ impl Models {
                 let path = dir.join(format!("{}.glb", named.file));
                 let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
                 let mut model = Model::read(&bytes)?;
+                // A machine with two forms: its hull, and each folding node by itself, its glass
+                // with it (`tools/vehicles/build_skua.py` names them).
+                if let Ok(rig) = client_core::fold::Rig::read(&bytes) {
+                    let folds = |path: &[&str]| rig.nodes.iter().any(|node| path.first() == Some(&node.name.as_str()));
+                    let hull = model.part(|path| !folds(path), |_| true)?;
+                    let vent = vent(&hull);
+                    let solid = engine.add_shape(&hull)?;
+                    let shapes = rig.nodes.iter().map(|node| engine.add_shape(&model.part(|path| path.first() == Some(&node.name.as_str()), |_| true)?)).collect::<Result<Vec<_>>>()?;
+                    return Ok(Parts { solid, panes: None, centre: named.centre, vent, turret: None, gun: None, roof: None, giant: None, fold: Some(Folding { rig, shapes }), spinners: Vec::new(), far_wheels: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss });
+                }
                 let pictures = model.pictures()?;
                 if !pictures.is_empty() {
                     engine.put_pictures(painted, &pictures)?;
@@ -719,7 +742,7 @@ impl Models {
                 };
                 let steering = steering_of(&model)?;
                 if named.kind != KIND_TITAN {
-                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, spinners, far_wheels, loose: pieces, whole_turret, cockpit, steering, speedo, surfaces, wear, headlight, paint: paint_of(named.kind), gloss: named.gloss });
+                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, roof, giant: None, fold: None, spinners, far_wheels, loose: pieces, whole_turret, cockpit, steering, speedo, surfaces, wear, headlight, paint: paint_of(named.kind), gloss: named.gloss });
                 }
                 // A Titan's nodes are named in `tools/vehicles/build_titan.py`: its torso, its head
                 // and each bone of its limbs, with the fingers and the gun under the fists.
@@ -746,7 +769,7 @@ impl Models {
                     closed: [node("fist_L", &["closed_L"])?, node("fist_R", &["closed_R"])?],
                 };
                 let torso = engine.add_shape(&model.part(|path| path == ["torso"], |_| true)?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), spinners: Vec::new(), far_wheels: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: Some(giant), fold: None, spinners: Vec::new(), far_wheels: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -1115,7 +1138,7 @@ mod tests {
 
     #[test]
     fn a_hurt_cars_paint_dulls_and_a_wrecks_chars_even_one_modelled_in_its_own_colours() {
-        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, spinners: Vec::new(), far_wheels: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
+        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, roof: None, giant: None, fold: None, spinners: Vec::new(), far_wheels: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
         let car = parts(&[0xb3161c]);
         assert_eq!(car.worn(1, None, false).paint, car.finish(1).paint);
         let red = |finish: Finish| finish.paint.unwrap()[0];

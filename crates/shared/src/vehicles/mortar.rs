@@ -105,6 +105,7 @@ pub(super) const MORTAR: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// Its range dial, out to the longest lob of its bomb.

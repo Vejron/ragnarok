@@ -14,6 +14,7 @@ import { missileLaunch, tubeSmoke } from '@/render/launch'
 import { splash } from '@/render/splash'
 import { SubmarineModel, TUBE_SMOKES, type SubView } from '@/render/submarine'
 import { TankModel } from '@/render/tank'
+import { SkuaModel } from '@/render/skua'
 import { TitanModel } from '@/render/titan'
 import { WalkerModel } from '@/render/walker'
 import { CarModel, type VehicleModel } from '@/render/car'
@@ -35,6 +36,11 @@ const TITAN_FOOTFALL = 12
 const TITAN_SOLE = 3.5
 /** How fast a Titan's foot comes down into the water, m/s, for the height of its splash. */
 const TITAN_STOMP = 12
+/** How hard a Skua's footfall is heard, and the clank of its fold beginning: as a landing at this many m/s. */
+const SKUA_FOOTFALL = 5
+const SKUA_FOLD_CLANK = 7
+/** How far round a Skua's foot is in the water, metres. */
+const SKUA_FOOT = 1.2
 /** How far round a walker's foot and a hen's are in the water, metres. */
 const WALKER_FOOT = 0.7
 const HEN_FOOT = 0.4
@@ -308,6 +314,8 @@ export class Vehicles implements Presenter<Frame> {
     if (model instanceof RotorModel) model.setRotor(entity.thrust?.air ?? null)
     // A Titan's limbs are where the server has them, read from everyone else as sampled this frame.
     if (model instanceof TitanModel) model.setLimbs(this.world.others?.() ?? null)
+    // A Skua is drawn folding to the kind it now is, its legs reaching the ground under it.
+    if (model instanceof SkuaModel) model.setForm(kind, y - this.world.fx().groundAt(x, z))
     // Rocked by the rounds striking it, about the ground under it; a Titan's legs bend to keep its feet
     // where they stand. Not the Titan its own pilot looks out of: the visor would swing through the view.
     const drawnAt: [number, number, number] = [x, y, z]
@@ -355,6 +363,13 @@ export class Vehicles implements Presenter<Frame> {
         this.world.sounds.footstep(step.at, step.weight)
         this.stepIn(step.at, model instanceof WalkerModel ? WALKER_FOOT : HEN_FOOT, 2 + 3 * step.weight)
       }
+    }
+    if (model instanceof SkuaModel) {
+      for (const step of model.takeSteps()) {
+        this.world.sounds.thud(step.at, SKUA_FOOTFALL)
+        this.stepIn(step.at, SKUA_FOOT, 4)
+      }
+      if (model.takeFold()) this.world.sounds.thud([x, y, z], SKUA_FOLD_CLANK)
     }
     // A Titan's foot comes down like something dropped from a height.
     if (model instanceof TitanModel) {

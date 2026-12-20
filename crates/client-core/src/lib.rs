@@ -47,6 +47,7 @@ pub mod figure;
 #[cfg(feature = "native")]
 pub mod files;
 pub mod flinch;
+pub mod fold;
 pub mod frames;
 pub mod health;
 pub mod instruments;

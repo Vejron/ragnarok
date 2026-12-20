@@ -172,6 +172,7 @@ pub(super) const TANK: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The cannon, then the roof gun, which reads the turret's yaw as of this tick, then the smoke

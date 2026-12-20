@@ -110,7 +110,7 @@ const KEYS: [string, string][] = [
   ['WASD', 'move'], ['Shift', 'run'], ['Space', 'jump'], ['C', 'crouch, then lie down, then stand'], ['Z', 'lie down or stand'],
   ['E', 'take, drive, ride, man a gun or work a gate'], ['1–5 / wheel', 'pick an item'], ['Click', 'fire'],
   ['Right mouse', 'aim (through the scope of the sniper, AK5 or Carl Gustaf)'], ['R', 'reload'], ['X', 'holster, or in a tank throw smoke'],
-  ['G', 'parachute'], ['K', 'skis (winter)'], ['L', 'headlamp'], ['V', 'voice chat microphone on/off'], ['M', 'the phone: map'], ['T', 'the phone: deliveries'], ['B', 'first person: from your eyes, the driver\'s seat or a gun\'s sight'], ['Space', 'a Titan: leap, hold to fly'],
+  ['G', 'parachute'], ['K', 'skis (winter)'], ['Y', 'a Skua: fold into the robot, or back into the jet'], ['L', 'headlamp'], ['V', 'voice chat microphone on/off'], ['M', 'the phone: map'], ['T', 'the phone: deliveries'], ['B', 'first person: from your eyes, the driver\'s seat or a gun\'s sight'], ['Space', 'a Titan: leap, hold to fly'],
   ['Tab', 'scores'], ['F2', 'screenshot'], ['F3', 'network stats'], ['Esc', 'release the mouse'],
 ]
 </script>
@@ -124,6 +124,7 @@ const KEYS: [string, string][] = [
     :can-switch="stats.canSwitchSeat"
     :ammo="stats.ammo !== null"
     :smoke="stats.smoke"
+    :folds="stats.folds"
     :torpedoes="stats.seat === 'fighter' && stats.rack !== undefined"
     :boost="stats.boost !== null"
     :voice="stats.status === 'CONNECTED' && stats.voice.channel !== null && stats.voice.mic !== 'unavailable'"

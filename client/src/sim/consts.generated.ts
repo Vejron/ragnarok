@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 124
+export const PROTOCOL_VERSION = 125
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -274,6 +274,19 @@ export const KIND_ION = 59
  */
 export const KIND_ANVIL = 60
 
+/**
+ * The Skua: a one-seat delta-winged jet that hovers and flies as the Ion does, and folds into
+ * `KIND_SKUA_ROBOT` where it stands or flies (`BUTTON_FOLD`).
+ */
+export const KIND_SKUA = 62
+
+/**
+ * The Skua on its legs: the jet's nose stood upright over two bird legs that its tail splits into, its
+ * wings folded back as a cape and its engine pods swung out as arms. It walks, leaps on its thrusters
+ * and folds back into `KIND_SKUA`.
+ */
+export const KIND_SKUA_ROBOT = 63
+
 /** An ape (APE.md): a player in a headset who has become one, and swings along on their hands. */
 export const KIND_APE = 61
 
@@ -390,11 +403,23 @@ export const BUTTON_SMOKE = 1 << 17
 export const BUTTON_SIREN = 1 << 18
 
 /**
+ * One press: a kind with two forms (`VehicleDef::folds`) folds into its other one (Y). The server
+ * acts on the press alone, so holding it folds once.
+ */
+export const BUTTON_FOLD = 1 << 19
+
+/**
  * Held, an ape's left hand grips what it is on or within `APE_GRAB` of and does not come off it
  * however it is pulled: how a wall or a trunk is climbed. `BUTTON_GRAB_RIGHT` is its right hand's.
  */
 export const BUTTON_GRAB_LEFT = 1 << 20
 export const BUTTON_GRAB_RIGHT = 1 << 21
+
+/**
+ * A machine with two forms folds only while it is this upright (the Y of its up axis): not on its
+ * side, on its back or mid-roll.
+ */
+export const FOLD_UPRIGHT = 0.8
 
 /** Soldier movement, in metres and seconds. */
 export const WALK_SPEED = 4.0
@@ -4239,6 +4264,193 @@ export const SIERRA_MAX_SPEED = 40.0
 
 /** The driver on the left, then the passengers, front to back. */
 export const SIERRA_SEAT_HEADS = [[-0.38, 0.71, 0.0], [0.38, 0.71, 0.0], [-0.4, 0.69, 0.88], [0.4, 0.69, 0.88], [0.0, 0.69, 0.88]] as const
+
+/**
+ * The Skua is one machine with two forms, each a kind of its own, and its pilot's `BUTTON_FOLD` swaps
+ * one for the other where it stands or flies (`VehicleDef::folds`, VEHICLES.md#folding).
+ *
+ * As a jet (`KIND_SKUA`) it has a long chined nose with the cockpit, a flat back with two wings swept
+ * forward, a tail deck with two canted fins, and two engine nacelles side by side under them with
+ * its arms stowed between. It flies as the Ion does (`Lift::Fighter`), heavier and faster: it hovers,
+ * strafes, climbs straight up and never stalls, and landed it sits on its nacelles.
+ *
+ * On its legs (`KIND_SKUA_ROBOT`) it is a man-shaped machine about 12.9 m tall. The nose stands on
+ * its tip as its chest, canopy forward, and the back stands up behind it; its head, the hump behind
+ * the jet's canopy, sits on top; the nacelles hang down as its legs, their nozzles its feet; the
+ * arms come out to its shoulders, a cannon along each forearm; the wings fold down its back and the tail
+ * deck stands off it as a pack. It walks as the walker does, leaps and hovers on the thrusters in
+ * its feet, and turns its body to where its pilot looks.
+ *
+ * The two forms share one hull frame: the robot's hull is its pelvis, a box in the middle of the jet's
+ * fuselage, so a fold leaves the body where it was and the robot stands up from there on its legs.
+ */
+export const SKUA_SEATS = 1
+
+/** The jet's fuselage as a box, metres: the physics' hull, which sets its mass and what it bumps. */
+export const SKUA_HALF_EXTENTS = [1.0, 0.75, 3.5] as const
+
+/**
+ * The skids under its belly as one box: its middle below the hull's, metres, and its half extents.
+ * Landed, the hull's middle stands `SKUA_RIDE_HEIGHT` over the ground.
+ */
+export const SKUA_SKID_DROP = 1.1
+export const SKUA_SKID_HALF = [0.9, 0.35, 2.4] as const
+export const SKUA_RIDE_HEIGHT = 1.45
+
+/**
+ * The nose ahead of the hull box, as a box rounds meet: its middle and its half extents, metres. The
+ * jet is 13.0 m from the tip of its nose to its nozzles.
+ */
+export const SKUA_NOSE_AT = [0.0, 0.0, -4.6] as const
+export const SKUA_NOSE_HALF = [0.9, 0.7, 2.6] as const
+
+/**
+ * The wing as a box: its middle, its half extents (a 10 m span), and how far out from the middle each
+ * side's panel, which can be shot off, starts.
+ */
+export const SKUA_WING_CENTRE = [0.0, 0.3, 0.2] as const
+export const SKUA_WING_HALF = [5.0, 0.15, 1.7] as const
+export const SKUA_WING_ROOT = 1.6
+export const SKUA_WING_HP = 80
+
+/**
+ * Its top speed with the throttle wide open, m/s (about 340 km/h), and what strafing and climbing
+ * ask for, m/s.
+ */
+export const SKUA_TOP_SPEED = 95.0
+export const SKUA_STRAFE_SPEED = 12.0
+export const SKUA_CLIMB_SPEED = 14.0
+
+/**
+ * How quickly its velocity closes on what is asked of it, per second, and the hardest its engines
+ * push, m/s².
+ */
+export const SKUA_GRIP = 1.2
+export const SKUA_MAX_ACCEL = 26.0
+
+/** How fast W and S move the throttle, a share of full a second. */
+export const SKUA_THROTTLE_RATE = 0.4
+
+/** Its turn rates, rad/s, and how quickly its spin follows them, per second. */
+export const SKUA_PITCH_RATE = 1.5
+export const SKUA_YAW_RATE = 1.4
+export const SKUA_ROLL_RATE = 3.0
+export const SKUA_RESPONSE = 6.0
+
+/**
+ * The two cannon in its forearms, which lie under its belly, fire in turn along the nose and cross
+ * `SKUA_GUN_CONVERGE` metres ahead: their muzzles in the hull frame.
+ */
+export const SKUA_GUN_PIVOTS = [[-1.12, -0.95, -2.0], [1.12, -0.95, -2.0]] as const
+export const SKUA_GUN_CONVERGE = 120.0
+
+/**
+ * The missile tubes in its back, which fire in turn, and what they hold: one regrows every
+ * `SKUA_MISSILE_RELOAD` ticks.
+ */
+export const SKUA_TUBE_AT = [[-1.3, 0.55, -0.25], [1.3, 0.55, -0.25]] as const
+export const SKUA_MISSILES = 4
+export const SKUA_MISSILE_COOLDOWN = TICK_RATE
+export const SKUA_MISSILE_RELOAD = 20 * TICK_RATE
+
+/** The pilot's head under the canopy, in the hull frame. */
+export const SKUA_SEAT_HEADS = [[0.0, 0.6, -4.6]] as const
+
+/** How long a fold is drawn for, seconds, and the fastest it can be going when it folds, m/s. */
+export const SKUA_FOLD_SECONDS = 2.2
+export const SKUA_FOLD_MAX_SPEED = 14.0
+
+/** The robot's pelvis as a box, metres: its physics' hull, in the middle of the jet's fuselage. */
+export const SKUA_ROBOT_HALF_EXTENTS = [1.2, 0.75, 1.2] as const
+
+/**
+ * Distance of each foot from the middle of the hull, sideways, metres, and how long a leg is from
+ * the bottom of the pelvis to the ground when it stands.
+ */
+export const SKUA_FOOT_HALF = 1.5
+export const SKUA_LEG_LENGTH = 6.5
+
+/**
+ * How much shorter its legs are crouched, metres, and how fast they straighten, m/s: after a fold on
+ * the ground it rises onto them at this.
+ */
+export const SKUA_CROUCH = 3.2
+export const SKUA_RISE = 2.6
+
+/**
+ * Each leg as a box rounds meet: its half width and depth, metres. It hangs from the pelvis to
+ * `SKUA_LEG_CLEARANCE` over the ground.
+ */
+export const SKUA_LEG_HALF_WIDTH = 0.45
+export const SKUA_LEG_HALF_DEPTH = 0.55
+export const SKUA_LEG_CLEARANCE = 0.4
+export const SKUA_LEG_HP = 80
+
+/**
+ * Its chest and head over the pelvis, as a box: its middle and its half extents, metres. Standing,
+ * the top of its head is about 12.9 m over the ground.
+ */
+export const SKUA_BODY_AT = [0.0, 2.95, 0.0] as const
+export const SKUA_BODY_HALF = [1.3, 2.2, 0.8] as const
+
+/**
+ * How its legs are drawn (`client_core::fold`): the hip each hangs from in the robot's hull frame
+ * (the right one; the left is its mirror), and the lengths of its thigh and its shin, metres. Together
+ * with its foot they are a little longer than the leg stands, so its knees are always a little bent.
+ */
+export const SKUA_HIP = [1.5, -0.75, 0.0] as const
+export const SKUA_THIGH = 2.4
+export const SKUA_SHIN = 3.3
+
+/** How long a stride is, heel to heel, and how high a foot is lifted in it, metres. */
+export const SKUA_STRIDE = 5.0
+export const SKUA_STEP_LIFT = 0.9
+
+/** Its top speed on its legs, m/s, and how fast it turns, rad/s. */
+export const SKUA_WALK_SPEED = 8.0
+
+/**
+ * How fast it runs while its pilot holds run, m/s, and how long its stride is then, metres: longer
+ * than its legs reach, so both its feet are off the ground between one footfall and the next.
+ */
+export const SKUA_RUN_SPEED = 14.0
+export const SKUA_RUN_STRIDE = 7.0
+export const SKUA_TURN_RATE = 1.3
+
+/**
+ * Its pod cannon on their arms: the body turns to point them, up to `SKUA_TORSO_LIMIT` either side of
+ * the way the legs face, at `SKUA_ARM_SLEW` rad/s, and they tip between these pitches, radians.
+ * `SKUA_ARM_PIVOT` is where the body turns, in the hull frame; the barrels are `SKUA_ARM_X` either
+ * side of it and `SKUA_ARM_DROP` below, and `SKUA_ARM_LENGTH` long.
+ */
+export const SKUA_TORSO_LIMIT = 0.9
+export const SKUA_ARM_PITCH_MIN = -0.6
+export const SKUA_ARM_PITCH_MAX = 0.6
+export const SKUA_ARM_SLEW = 2.2
+export const SKUA_ARM_PIVOT = [0.0, 1.85, 0.0] as const
+export const SKUA_ARM_X = 2.5
+export const SKUA_ARM_DROP = 0.4
+export const SKUA_ARM_LENGTH = 2.6
+
+/** Where the robot's missiles leave it: a box on each shoulder. */
+export const SKUA_ROBOT_TUBE_AT = [[-1.0, 4.0, 0.7], [1.0, 4.0, 0.7]] as const
+
+/**
+ * The thrusters in its feet: the fuel they hold, a leap's speed, the climb they hold, how fast they
+ * carry it along and how high, m/s and metres.
+ */
+export const SKUA_JET_FUEL = 1.0
+export const SKUA_LEAP_SPEED = 11.0
+export const SKUA_JET_CLIMB = 7.0
+export const SKUA_JET_SPEED = 18.0
+export const SKUA_JET_CEILING = 80.0
+
+/**
+ * Where it is boarded from and where its pilot is set down, in the robot's hull frame: between its
+ * feet, and a few metres ahead of them.
+ */
+export const SKUA_ROBOT_BOARD = [0.0, -6.8, 0.0] as const
+export const SKUA_ROBOT_EXIT = [0.0, -6.8, -3.5] as const
 
 /**
  * The snowmobile (`KIND_SNOWMOBILE`): a modern mountain sled, light and very powerful, for two

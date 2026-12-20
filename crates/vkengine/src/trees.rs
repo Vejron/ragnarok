@@ -13,8 +13,13 @@
 //! `leafed`), and drawn solid: that hides what is behind it before any of it is shaded. The leaves'
 //! edges are then drawn over it, the whole spray with its picture's own outline as how much of each
 //! pixel it covers and discarding nothing, so that too is only shaded where nothing solid is in
-//! front. An impostor is the same two parts, by the outlines of the tree in the picture it
-//! shows (`outlines`); a far one is small enough to be its edge alone.
+//! front.
+//!
+//! An impostor is one part, solid: its picture cut to the tree in it, in strips one above another
+//! (`outlines`, `lines`), whose ends the pass's samples smooth. Edges laid over it as over a card
+//! would draw every far tree of a forest twice. Only the nearest impostors, where the strips' corners
+//! would show, are cut to their trees pixel by pixel instead, within strips that reach a little out
+//! of the tree (`Outline::Reaching`).
 //!
 //! What casts a tree's shadow is its far shape, built here from `looks::trees` as the browser builds
 //! its own. A rock is a ball cut by a few planes, after `rocks.ts`, at three levels.
@@ -25,21 +30,48 @@ use looks::trees::{Carving, Part, carvings, foot_light, parts, rock_seed};
 use shared::world::{TREE_KINDS, TREE_ROCK_BOULDER, TREE_ROCK_SLAB};
 
 /// The levels a kind is built at. A tree's: the inside of its solid cut closely, the inside cut
-/// roughly, its impostor's inside, its impostor's whole (the edges of a near one, all of a far one),
-/// what casts its shadow, and its cards' edges. A rock's: as seen near, further off and far off, which
+/// roughly, its impostor in each of its outlines (`Outline`), what casts its shadow, and its cards'
+/// edges. A rock's: as seen near, further off and far off, which
 /// last is also what casts.
-pub const LEVELS: usize = 6;
-/// The first level of a tree that is its impostor; the next is its impostor's whole.
+pub const LEVELS: usize = 7;
+/// The first level of a tree that is its impostor, which the shader cuts to its tree pixel by pixel;
+/// the next two are solid to their outlines, the close one and the rough.
 pub const IMPOSTOR: usize = 2;
 /// The level that casts, and the level of a tree that is its leaf cards' edges.
-pub const CAST: usize = 4;
-pub const EDGES: usize = 5;
-/// The most triangles the inside of an impostor's picture is cut into, and the whole of it; its mesh
-/// is three corners for each.
+pub const CAST: usize = 5;
+pub const EDGES: usize = 6;
+/// The strips an impostor's tree is cut into across its picture, one above another, near and far off:
+/// its mesh is a corner at either end of each line between them and above and below them all.
 pub const OUTLINE: usize = 24;
-pub const OUTLINE_FAR: usize = 12;
-/// What marks a corner of an impostor's mesh as one of the far outline's.
-const FAR_CORNER: u16 = 1 << 15;
+pub const OUTLINE_FAR: usize = 6;
+/// The least coverage (`albedo`'s alpha, 128 on the tree's outline) a texel inside an outline has: it
+/// is cut a little outside the tree, so that thin tops are not lost. A texel off the tree holds the
+/// colour of the nearest on it, so the tree is only that much stouter.
+const OUTLINE_COVERS: u8 = 118;
+/// The least coverage a texel inside the outline that reaches has: that one is cut well outside the
+/// tree, since the shader cuts such an impostor to its tree pixel by pixel, and the tree's edge must
+/// come to nothing before the outline does.
+const OUTLINE_REACHES: u8 = 64;
+/// Which of a picture's outlines an impostor's mesh is of: one that reaches past the tree, for the
+/// shader to cut the tree out of pixel by pixel; one close to the tree, solid; and a rough one, solid,
+/// for a tree far off. A corner of the mesh says which in the top two bits of its last number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outline {
+    Reaching,
+    Close,
+    Rough,
+}
+
+impl Outline {
+    /// Its strips, the least coverage a texel inside it has, and what marks a corner as its.
+    fn cut(self) -> (usize, u8, u16) {
+        match self {
+            Outline::Reaching => (OUTLINE, OUTLINE_REACHES, 1 << 14),
+            Outline::Close => (OUTLINE, OUTLINE_COVERS, 0),
+            Outline::Rough => (OUTLINE_FAR, OUTLINE_COVERS, 2 << 14),
+        }
+    }
+}
 /// The pictures a kind has in the atlas, and the tiles the atlas has room for.
 pub const VIEWS: usize = (FRAMES * FRAMES) as usize;
 pub const TILE_COUNT: usize = (TILES * TILES) as usize;
@@ -134,55 +166,121 @@ pub fn solid(kind: u8) -> Option<Solid> {
     None
 }
 
-/// An impostor's mesh for a kind whose pictures frame `frame` in tile `tile` of the atlas, the whole
-/// of its tree (`far`) or the inside of it: three corners for each of the triangles its outline may have, all at the
-/// middle. A corner's last extra number says which it is and of which outline, and the shader puts it
-/// where `outlines` has that corner of the picture it shows. Its colour's spare byte is the tile, and
-/// its other extra numbers the frame's radius, the cylinder's and half its height, ten thousandths each.
-pub fn impostor(frame: &Frame, tile: u32, far: bool) -> MeshData {
+/// An impostor's mesh for a kind whose pictures frame `frame` in tile `tile` of the atlas, its tree
+/// outlined as `outline` says: strips one above another, a corner at the left and the right end
+/// of each line between them, all at the middle. A corner's last extra number says which it is and of
+/// which outline, and the shader puts it where `outlines` has that line of the picture it shows. Its
+/// colour's spare byte is the tile, and its other extra numbers the frame's radius, the cylinder's and
+/// half its height, ten thousandths each.
+///
+/// What an impostor costs the headset's GPU goes by what it covers and by how many triangles it is,
+/// and hardly by its shader: so the strips are few, and their lines are put where they hold the tree
+/// most closely (`lines`).
+pub fn impostor(frame: &Frame, tile: u32, outline: Outline) -> MeshData {
     let small = |c: f32| (c * 1e4).round().clamp(0.0, 65535.0) as u16;
-    let (corners, mark) = if far { (3 * OUTLINE_FAR, FAR_CORNER) } else { (3 * OUTLINE, 0) };
-    let corner = |which: u16| Vertex { position: frame.centre, normal: [0, 127, 0, 0], colour: [255, 255, 255, tile as u8], extra: [small(frame.radius), small(frame.across), small(frame.half), which | mark] };
-    MeshData { vertices: (0..corners as u16).map(corner).collect(), indices: (0..corners as u32).collect(), centre: frame.centre, radius: frame.radius }
+    let (strips, _, mark) = outline.cut();
+    let strips = strips as u32;
+    let corner = |which: u32| Vertex { position: frame.centre, normal: [0, 127, 0, 0], colour: [255, 255, 255, tile as u8], extra: [small(frame.radius), small(frame.across), small(frame.half), which as u16 | mark] };
+    let indices = (0..strips).flat_map(|strip| [2 * strip, 2 * strip + 1, 2 * strip + 2, 2 * strip + 1, 2 * strip + 3, 2 * strip + 2]).collect();
+    MeshData { vertices: (0..2 * (strips + 1)).map(corner).collect(), indices, centre: frame.centre, radius: frame.radius }
 }
 
-/// The outline of the tree in every picture of the atlas (`colours`, as `albedo` gives them), cut into
-/// triangles: for each tile and each of its pictures, `3 * OUTLINE` corners, each across and up the
-/// picture from its middle, -1 to 1, of what is well inside the tree; and after them all the same again
-/// as `3 * OUTLINE_FAR` corners a picture, of what holds the whole tree and its edge. A picture is
-/// outlined as closely as that many triangles can; the corners it does not need are its last, so their
-/// triangles have no size.
-pub fn outlines(colours: &[u8]) -> Vec<[f32; 2]> {
+/// The outline of the tree in every picture of the atlas (`colours`, as `albedo` gives them), as the
+/// lines between its strips: for each tile and each of its pictures `OUTLINE + 1` lines from the top of
+/// the tree down, each where its left and right ends are across the picture and how far up it is, all
+/// from the picture's middle, -1 to 1, of the close outline; after them all the same again as
+/// `OUTLINE_FAR + 1` lines a picture, of the rough one; and then as `OUTLINE + 1` again, of the one
+/// that reaches past the tree.
+pub fn outlines(colours: &[u8]) -> Vec<[f32; 4]> {
     let (px, atlas) = (FRAME_PX as usize, ATLAS_PX as usize);
-    // The coverage is a distance to the outline, a half on it and a sixth of it a texel of the browser's
-    // sheet (`FINER` of this one's): the inside is taken half of one in, and the whole one and a half
-    // out. The slack and the specks dropped are measured in those texels too.
-    let outlined = |(most, covers): (usize, u8), at: usize| -> Vec<[f32; 2]> {
+    let outlined = |outline: Outline, at: usize| -> Vec<[f32; 4]> {
+        let (strips, least, _) = outline.cut();
         let (tile, view) = (at / VIEWS, at % VIEWS);
         let (x0, y0) = ((tile % TILES as usize * FRAMES as usize + view % FRAMES as usize) * px, (tile / TILES as usize * FRAMES as usize + view / FRAMES as usize) * px);
-        let covered = |x: usize, y: usize| colours[((y0 + y) * atlas + x0 + x) * 4 + 3] >= covers;
-        let mut slack = 0.5 * FINER as f32;
-        let triangles = loop {
-            let triangles = outline(px, px, covered, slack, 6.0 * (FINER * FINER) as f32);
-            if triangles.len() <= most {
-                break triangles;
-            }
-            slack *= 1.25;
-        };
         let half = px as f32 / 2.0;
-        let placed: Vec<[f32; 2]> = triangles.iter().flatten().map(|p| [p[0] / half - 1.0, 1.0 - p[1] / half]).collect();
-        let last = placed.last().copied().unwrap_or([0.0; 2]);
-        (0..3 * most).map(|k| placed.get(k).copied().unwrap_or(last)).collect()
+        lines(px, px, |x, y| colours[((y0 + y) * atlas + x0 + x) * 4 + 3] >= least, strips).into_iter().map(|[left, right, down]| [left / half - 1.0, right / half - 1.0, 1.0 - down / half, 0.0]).collect()
     };
-    // Every picture is traced by itself, so they are shared out among the cores: it is a second of
+    // Every picture is outlined by itself, so they are shared out among the cores: it is a second of
     // work on one as the engine starts.
-    let pictures: Vec<((usize, u8), usize)> = [(OUTLINE, 150), (OUTLINE_FAR, 64)].into_iter().flat_map(|cut| (0..TILE_COUNT * VIEWS).map(move |at| (cut, at))).collect();
+    let pictures: Vec<(Outline, usize)> = [Outline::Close, Outline::Rough, Outline::Reaching].into_iter().flat_map(|outline| (0..TILE_COUNT * VIEWS).map(move |at| (outline, at))).collect();
     let workers = std::thread::available_parallelism().map_or(1, |cores| cores.get());
     let outlined = &outlined;
     std::thread::scope(|scope| {
-        let shares: Vec<_> = pictures.chunks(pictures.len().div_ceil(workers)).map(|share| scope.spawn(move || share.iter().flat_map(|&(cut, at)| outlined(cut, at)).collect::<Vec<_>>())).collect();
+        let shares: Vec<_> = pictures.chunks(pictures.len().div_ceil(workers)).map(|share| scope.spawn(move || share.iter().flat_map(|&(outline, at)| outlined(outline, at)).collect::<Vec<_>>())).collect();
         shares.into_iter().flat_map(|share| share.join().expect("a picture is outlined")).collect()
     })
+}
+
+/// The rows of texels an outline's lines are chosen among.
+const FINE_LINES: usize = 49;
+
+/// What a picture `wide` by `high` texels holds, as `strips` strips one above another: the `strips + 1`
+/// lines between them and above and below them all, from the top down, each its left end, its right
+/// end and how far down the picture it is, in texels. `inside(x, y)` says which texels the picture
+/// holds. A strip runs straight from one line's ends to the next's, so the lines are put where what
+/// the picture holds is furthest from that, and then widened to hold as much as the rows of texels do.
+/// A hole is filled, and so is the gap between two things side by side. A picture that holds nothing
+/// has every line at its middle.
+pub fn lines(wide: usize, high: usize, inside: impl Fn(usize, usize) -> bool, strips: usize) -> Vec<[f32; 3]> {
+    // Each row's ends: its leftmost texel's left edge and its rightmost's right.
+    let ends: Vec<Option<[f32; 2]>> = (0..high).map(|y| (0..wide).find(|&x| inside(x, y)).map(|left| [left as f32, (0..wide).rev().find(|&x| inside(x, y)).expect("a row with a left end has a right") as f32 + 1.0])).collect();
+    let Some(top) = ends.iter().position(Option::is_some) else { return vec![[wide as f32 / 2.0, wide as f32 / 2.0, high as f32 / 2.0]; strips + 1] };
+    let bottom = ends.iter().rposition(Option::is_some).expect("a picture with a top has a bottom");
+    // A row holds what is at its texels' middles, so the tree runs from the top edge of its first row
+    // to the bottom edge of its last, as wide there as those rows are. A row that holds nothing between
+    // two that do is as wide as nothing, midway between its neighbours' middles.
+    let mut rows: Vec<[f32; 3]> = Vec::with_capacity(bottom - top + 3);
+    let mut last = ends[top].expect("the top row holds something");
+    rows.push([last[0], last[1], top as f32]);
+    for (y, row) in ends.iter().enumerate().take(bottom + 1).skip(top) {
+        let middle = (last[0] + last[1]) / 2.0;
+        let [left, right] = row.unwrap_or([middle, middle]);
+        rows.push([left, right, y as f32 + 0.5]);
+        if let Some(held) = row {
+            last = *held;
+        }
+    }
+    rows.push([last[0], last[1], bottom as f32 + 1.0]);
+    // How far a strip between two of `rows` misses row `at` by: at its left end and its right together.
+    let missed = |rows: &[[f32; 3]], from: usize, to: usize, at: usize| {
+        let along = (rows[at][2] - rows[from][2]) / (rows[to][2] - rows[from][2]).max(1e-6);
+        (0..2).map(|end| (rows[from][end] + (rows[to][end] - rows[from][end]) * along - rows[at][end]).abs()).sum::<f32>()
+    };
+    // First the rows that matter, `FINE_LINES` at most: the top and the bottom, then one at a time the
+    // row the strips so far miss by most.
+    let mut kept = vec![0, rows.len() - 1];
+    while kept.len() < FINE_LINES.max(strips + 1) {
+        let worst = kept.windows(2).enumerate().flat_map(|(place, pair)| (pair[0] + 1..pair[1]).map(move |at| (place, pair[0], pair[1], at))).map(|(place, from, to, at)| (missed(&rows, from, to, at), place + 1, at)).max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, place, at)) = worst else { break };
+        kept.insert(place, at);
+    }
+    let rows: Vec<[f32; 3]> = kept.into_iter().map(|row| rows[row]).collect();
+    // Then of those the lines themselves: the top and the bottom, then one at a time the row that takes
+    // most from the texels the strips miss by, over or under, between the lines it goes between. That
+    // puts a line where a crown ends and its trunk begins, which the widest miss alone does not.
+    let high_of = |at: usize| (rows[(at + 1).min(rows.len() - 1)][2] - rows[at.saturating_sub(1)][2]) / 2.0;
+    let amiss = |from: usize, to: usize| (from + 1..to).map(|at| missed(&rows, from, to, at) * high_of(at)).sum::<f32>();
+    let mut kept = vec![0, rows.len() - 1];
+    while kept.len() < strips + 1 {
+        let best = kept.windows(2).enumerate().flat_map(|(place, pair)| (pair[0] + 1..pair[1]).map(move |at| (place, pair[0], pair[1], at))).map(|(place, from, to, at)| (amiss(from, to) - amiss(from, at) - amiss(at, to), place + 1, at)).max_by(|a, b| a.0.total_cmp(&b.0));
+        match best {
+            Some((_, place, at)) => kept.insert(place, at),
+            // Fewer rows than lines: the rest are the bottom's again, strips of no height.
+            None => kept.push(rows.len() - 1),
+        }
+    }
+    let mut lines: Vec<[f32; 3]> = kept.into_iter().map(|row| rows[row]).collect();
+    // Few strips cut the corners off a round crown. Each line is widened about its middle by as much
+    // as makes the strips hold as many texels as the rows do, so a tree is as much of the view in few
+    // strips as in many.
+    let held: f32 = rows.windows(2).map(|pair| 0.5 * ((pair[0][1] - pair[0][0]) + (pair[1][1] - pair[1][0])) * (pair[1][2] - pair[0][2])).sum();
+    let covered: f32 = lines.windows(2).map(|pair| 0.5 * ((pair[0][1] - pair[0][0]) + (pair[1][1] - pair[1][0])) * (pair[1][2] - pair[0][2])).sum();
+    let wider = (held / covered.max(1e-6)).clamp(1.0, 1.5);
+    for line in &mut lines {
+        let (middle, reach) = ((line[0] + line[1]) / 2.0, (line[1] - line[0]) / 2.0 * wider);
+        (line[0], line[1]) = ((middle - reach).max(0.0), (middle + reach).min(wide as f32));
+    }
+    lines
 }
 
 /// The sprays the leaves' picture holds, each where it starts across the picture and how wide it is, as
@@ -303,6 +401,7 @@ fn leafed(solid: &MeshData, cut: Cut) -> MeshData {
     let mut place = vec![u32::MAX; solid.vertices.len()];
     let card = |index: u32| solid.vertices[index as usize].normal[3] == LEAF_CARD;
     let across = |v: &Vertex| [f32::from(v.extra[1]) / 65535.0, f32::from(v.extra[2]) / 65535.0];
+    let mut cards = std::collections::HashSet::new();
     let mut triangles = solid.indices.chunks_exact(3).peekable();
     while let Some(triangle) = triangles.next() {
         if !card(triangle[0]) {
@@ -321,6 +420,11 @@ fn leafed(solid: &MeshData, cut: Cut) -> MeshData {
         four.sort_unstable();
         four.dedup();
         assert_eq!(four.len(), 4, "a card has four corners");
+        // The browser's card is its two triangles twice over, once to face each way. Here one pipeline
+        // draws both sides of a triangle, so the second pair would only be drawn over the first.
+        if !cards.insert([four[0], four[1], four[2], four[3]]) {
+            continue;
+        }
         let middle = four.iter().map(|&i| across(&solid.vertices[i as usize])[0]).sum::<f32>() / 4.0;
         let (which, &(from, share)) = SPRAYS.iter().enumerate().find(|(_, (from, share))| middle > *from && middle < from + share).expect("a card shows a spray");
         // Its corner at each corner of the spray: across first, then down.
@@ -406,6 +510,7 @@ pub fn outline(wide: usize, high: usize, inside: impl Fn(usize, usize) -> bool, 
     let mut starts: Vec<(i32, i32)> = edges.keys().copied().collect();
     starts.sort_unstable();
     let mut triangles = Vec::new();
+    let covered = |t: &[[f32; 2]; 3]| 0.5 * ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])).abs();
     for start in starts {
         while let Some(first) = edges.get_mut(&start).and_then(Vec::pop) {
             let mut ring = vec![start];
@@ -422,11 +527,23 @@ pub fn outline(wide: usize, high: usize, inside: impl Fn(usize, usize) -> bool, 
                 (before, at) = (at, next.swap_remove(pick));
             }
             let ring: Vec<[f32; 2]> = ring.iter().map(|&(x, y)| [x as f32, y as f32]).collect();
-            // Twice the area it goes round, over nought for a blob and under for a hole in one.
-            if area(&ring) < least {
+            // The area it goes round, over nought for a blob and under for a hole in one.
+            let whole = area(&ring);
+            if whole < least {
                 continue;
             }
-            triangles.extend(ears(straightened(&ring, slack)));
+            // Straightening can cross a ring over itself, and then its ears do not add up to what it
+            // goes round: it is straightened by half as much until they do. Barely straightened it is
+            // the texels' own edges, which cross nothing.
+            let mut slack = slack;
+            triangles.extend(loop {
+                let straight = straightened(&ring, slack);
+                let (whole, cut) = (area(&straight), ears(straight));
+                if (cut.iter().map(covered).sum::<f32>() - whole).abs() <= 0.02 * whole || slack < 0.2 {
+                    break cut;
+                }
+                slack *= 0.5;
+            });
         }
     }
     triangles
@@ -633,7 +750,7 @@ pub fn shape(kind: u8, level: usize) -> Option<MeshData> {
             0 => leafed(&solid.mesh, NEAR_CUT),
             1 => leafed(&solid.mesh, FAR_CUT),
             EDGES => leafed(&solid.mesh, Cut::Whole),
-            _ => impostor(&solid.frame, solid.tile, level > IMPOSTOR),
+            _ => impostor(&solid.frame, solid.tile, [Outline::Reaching, Outline::Close, Outline::Rough][level - IMPOSTOR]),
         }));
     }
     // What casts: one crown round all of a tree's crowns, one cone for its cones, and its trunks.
@@ -885,9 +1002,8 @@ mod tests {
     fn a_tree_is_its_solids_inside_cut_two_ways_its_cards_edges_its_impostor_and_what_casts_for_it() {
         for kind in [TREE_BIRCH, TREE_PINE, TREE_SPRUCE, TREE_BROADLEAF, TREE_BUSH, TREE_COLUMNAR] {
             let counts: Vec<usize> = (0..LEVELS).map(|level| shape(kind, level).unwrap().indices.len() / 3).collect();
-            eprintln!("{kind}: {counts:?}");
             assert!(counts[0] > counts[1] && counts[0] < 26_000 && counts[1] > 300, "{kind}: {counts:?}");
-            assert!(counts[IMPOSTOR] == OUTLINE && counts[IMPOSTOR + 1] == OUTLINE_FAR && (4..=24).contains(&counts[CAST]) && (500..5000).contains(&counts[EDGES]), "{kind}: {counts:?}");
+            assert!(counts[IMPOSTOR] == 2 * OUTLINE && counts[IMPOSTOR + 1] == 2 * OUTLINE && counts[IMPOSTOR + 2] == 2 * OUTLINE_FAR && (4..=24).contains(&counts[CAST]) && (500..5000).contains(&counts[EDGES]), "{kind}: {counts:?}");
             let solid = solid(kind).unwrap();
             let high = solid.mesh.vertices.iter().map(|v| v.position[1]).fold(f32::MIN, f32::max);
             let wide = solid.mesh.vertices.iter().map(|v| v.position[0].hypot(v.position[2])).fold(f32::MIN, f32::max);
@@ -927,30 +1043,63 @@ mod tests {
     }
 
     #[test]
-    fn every_picture_of_the_atlas_has_its_trees_inside_and_its_whole_outlined() {
+    fn a_pictures_lines_follow_both_sides_of_what_it_holds_and_fill_what_is_between() {
+        // A spire over a disc on a stem, with a hole in the disc: a tree of sorts, 40 texels high.
+        let inside = |x: usize, y: usize| {
+            let (across, down) = (x as f32 + 0.5 - 16.0, y as f32 + 0.5);
+            let disc = across.hypot(down - 20.0);
+            (down < 10.0 && across.abs() < down * 0.2) || (disc < 10.0 && disc > 3.0) || ((30.0..40.0).contains(&down) && across.abs() < 1.5)
+        };
+        let lines = lines(32, 48, inside, 16);
+        assert_eq!(lines.len(), 17);
+        // From its top to its bottom, each line no higher than the last, and left of right.
+        assert_eq!((lines[0][2], lines[16][2]), (3.0, 40.0));
+        assert!(lines.windows(2).all(|pair| pair[1][2] >= pair[0][2]) && lines.iter().all(|line| line[0] <= line[1]));
+        // The strips cover the texels held and the hole, and little else.
+        let held = (0..32 * 48).filter(|at| inside(at % 32, at / 32)).count() as f32 + std::f32::consts::PI * 9.0;
+        let covered: f32 = lines.windows(2).map(|pair| 0.5 * ((pair[0][1] - pair[0][0]) + (pair[1][1] - pair[1][0])) * (pair[1][2] - pair[0][2])).sum();
+        assert!((covered / held - 1.0).abs() < 0.08, "{covered} of {held}");
+        // Nothing held is a picture's middle, in lines of no width.
+        assert!(super::lines(32, 48, |_, _| false, 4).iter().all(|line| *line == [16.0, 16.0, 24.0]));
+        // Fewer rows than lines leaves strips of no height at the bottom.
+        let few = super::lines(8, 8, |x, y| y == 3 && x > 1 && x < 6, 6);
+        assert_eq!(few.len(), 7);
+        assert!(few.iter().all(|line| line[0] == 2.0 && line[1] == 6.0 && (3.0..=4.0).contains(&line[2])));
+    }
+
+    #[test]
+    fn every_picture_of_the_atlas_has_its_tree_outlined_closely_and_roughly() {
         let colours = albedo();
-        let corners = outlines(&colours);
-        assert_eq!(corners.len(), TILE_COUNT * VIEWS * 3 * (OUTLINE + OUTLINE_FAR));
-        let covered = |corners: &[[f32; 2]]| corners.chunks_exact(3).map(|t| 0.5 * ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])).abs()).sum::<f32>();
-        let (near, far) = corners.split_at(TILE_COUNT * VIEWS * 3 * OUTLINE);
+        let lines = outlines(&colours);
+        assert_eq!(lines.len(), TILE_COUNT * VIEWS * (2 * (OUTLINE + 1) + OUTLINE_FAR + 1));
+        let covered = |lines: &[[f32; 4]]| lines.windows(2).map(|pair| 0.5 * ((pair[0][1] - pair[0][0]) + (pair[1][1] - pair[1][0])) * (pair[0][2] - pair[1][2])).sum::<f32>();
+        let (near, rest) = lines.split_at(TILE_COUNT * VIEWS * (OUTLINE + 1));
+        let (far, reaching) = rest.split_at(TILE_COUNT * VIEWS * (OUTLINE_FAR + 1));
+        let flag = solid(shared::world::TREE_FLAG).unwrap().tile as usize;
         for picture in 0..TILE_COUNT * VIEWS {
-            let near = &near[picture * 3 * OUTLINE..(picture + 1) * 3 * OUTLINE];
-            let far = &far[picture * 3 * OUTLINE_FAR..(picture + 1) * 3 * OUTLINE_FAR];
-            assert!(near.iter().chain(far).flatten().all(|c| (-1.0..=1.0).contains(c)));
-            // Of the picture's four square units the tree's inside holds a fair share, and the whole
-            // more, never all.
+            let near = &near[picture * (OUTLINE + 1)..(picture + 1) * (OUTLINE + 1)];
+            let far = &far[picture * (OUTLINE_FAR + 1)..(picture + 1) * (OUTLINE_FAR + 1)];
+            let reaching = &reaching[picture * (OUTLINE + 1)..(picture + 1) * (OUTLINE + 1)];
+            assert!(near.iter().chain(far).chain(reaching).all(|line| line[..3].iter().all(|c| (-1.0..=1.0).contains(c)) && line[0] <= line[1]));
+            // Of the picture's four square units the tree holds a fair share, never all, and its far
+            // outline about as much as its near one. A flag is a pole a texel or two wide under a
+            // pennant, which few strips take less closely.
             let shares = [covered(near) / 4.0, covered(far) / 4.0];
-            assert!(shares[0] > 0.02 && shares[1] > shares[0] && shares[1] < 0.9, "picture {picture}: {shares:?}");
+            let off = if picture / VIEWS == flag { 0.5 } else { 0.15 };
+            assert!(shares[0] > 0.04 && shares[1] < 0.9 && (shares[1] / shares[0] - 1.0).abs() < off, "picture {picture}: {shares:?}");
+            // The outline that reaches holds more than the close one, and not the whole picture.
+            assert!(covered(reaching) > covered(near) && covered(reaching) / 4.0 < 0.95, "picture {picture}: {} past {}", covered(reaching), covered(near));
         }
     }
 
     #[test]
-    fn an_impostors_mesh_is_a_corner_for_each_of_its_outlines() {
+    fn an_impostors_mesh_is_a_corner_at_each_end_of_each_line_of_its_outline() {
         let solid = solid(TREE_SPRUCE).unwrap();
-        for (far, corners, mark) in [(false, 3 * OUTLINE, 0), (true, 3 * OUTLINE_FAR, FAR_CORNER)] {
-            let mesh = impostor(&solid.frame, solid.tile, far);
-            assert_eq!((mesh.vertices.len(), mesh.indices.len()), (corners, corners));
+        for (outline, strips, mark) in [(Outline::Close, OUTLINE, 0), (Outline::Reaching, OUTLINE, 1 << 14), (Outline::Rough, OUTLINE_FAR, 2 << 14)] {
+            let mesh = impostor(&solid.frame, solid.tile, outline);
+            assert_eq!((mesh.vertices.len(), mesh.indices.len()), (2 * (strips + 1), 6 * strips));
             assert!(mesh.vertices.iter().enumerate().all(|(k, v)| v.position == solid.frame.centre && u32::from(v.colour[3]) == solid.tile && v.extra[3] == k as u16 | mark));
+            assert!(mesh.indices.iter().all(|&index| (index as usize) < mesh.vertices.len()));
             assert!((f32::from(mesh.vertices[0].extra[1]) * 1e-4 - solid.frame.across).abs() < 1e-4);
         }
     }

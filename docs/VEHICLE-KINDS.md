@@ -653,6 +653,32 @@ bird shapes are in `tools/vehicles/common.py`.
 
 `titan.rs`. A robot about fifty metres tall with its pilot in its head. See [TITAN.md](TITAN.md).
 
+### Skua
+
+`skua.rs`. A one-seat machine of our own design with two forms, each a kind of its own
+(`KIND_SKUA`, `KIND_SKUA_ROBOT`), which its pilot swaps with Y where it stands or flies
+([folding](VEHICLES.md#folding)). Only the jet is placed in a world.
+
+- **The jet** is 13 m long: a chined nose with the cockpit, two wings swept forward, twin canted fins
+  and two engine nacelles under the body with its arms stowed between them. It flies as the
+  [Ion](#ion) does, heavier and a good deal faster, and lands on its nacelles. Two cannon fire in turn
+  along the nose and cross ahead of it; G sends a guided missile from its back.
+- **The robot** stands about 13 m tall. The nose stands on its tip as the chest with the head on top,
+  the nacelles hang down as legs, the arms come out to the shoulders with a cannon along each forearm,
+  and the wings fold down its back. It walks upright at a giant's pace on the [walker](#walker)'s
+  physics, its arms swinging, and runs while Shift is held: nearly twice as fast, leaning into it,
+  on a longer stride with both feet off the ground between footfalls and its forearms up and pumping.
+  It leaps and flies a while on the thrusters in its feet, which are faster still. Its body turns to where its pilot looks, and its cannon is the one on its
+  right forearm: a shot brings that arm up to the aim, and it hangs again a while after the last. G
+  sends a missile from its shoulders. Fallen over it fires nothing.
+
+Each form keeps its own guns' heat and its own missiles, so folding is no reload; health, fuel and
+damage are the machine's. A wing shot off the jet is that leg of the robot.
+
+Model: `tools/vehicles/build_skua.py` builds one `skua.glb` for both kinds, as the jet, each moving
+part a node that carries where it is as the robot. Both clients draw it folding through
+`client_core::fold`.
+
 ## Boats
 
 Hulls that only float (`Lift::afloat`: dive and boat) start on open water and are skipped on land

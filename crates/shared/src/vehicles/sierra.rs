@@ -101,4 +101,5 @@ pub(super) const SIERRA: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: &[SIERRA_DOOR, SIERRA_DOOR.mirrored()],
+    folds: NO_FOLD,
 };

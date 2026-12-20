@@ -101,4 +101,5 @@ pub(super) const OMEGA: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: &[OMEGA_DOOR, OMEGA_DOOR.mirrored()],
+    folds: NO_FOLD,
 };

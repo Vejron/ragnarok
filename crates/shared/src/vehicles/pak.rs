@@ -108,6 +108,7 @@ pub(super) const PAK: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The gun, laid by the look within its traverse, which a towed Pak cannot fire.

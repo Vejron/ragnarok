@@ -25,7 +25,7 @@
 #                                   from it (docs/QUEST.md's "Fetching the world"); --at is where to start, metres, and --still
 #                                   draws from that place whatever the head does, to measure on the desk;
 #                                   --time pins the time of day, 0 to 1 from midnight (without it the server's, or noon alone);
-#                                   --compare trees (or ground, buildings, draped, water, roads for the asphalt's look, grass for the strokes of grass, far for the far shadows, clouds for the clouds, bark for the trunks' bark, impostors for the trees' impostors, edges for the alpha edges of their leaves, soft for the shadow map's soft edges, cloudshade for their shadows on the ground, parts to draw every mesh whole in place of by its parts, lamps for the
+#                                   --compare trees (or ground, buildings, draped, water, roads for the asphalt's look, grass for the strokes of grass, far for the far shadows, clouds for the clouds, bark for the trunks' bark, impostors for the trees' impostors, edges for the alpha edges of their leaves, soft for the shadow map's soft edges, cut for the nearest impostors cut to their trees pixel by pixel, cloudshade for their shadows on the ground, parts to draw every mesh whole in place of by its parts, lamps for the
 #                                   light of lamps and flashes, panes for vehicles' panes drawn solid, or patterns for
 #                                   those on walls and roofs, several with commas) leaves those out every other second, and the log says
 #                                   which a line is ("full" or "bare"), to measure what they cost;

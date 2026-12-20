@@ -93,6 +93,8 @@ export interface HudStats {
   callouts: CalloutView[]
   /** A gun with two kinds of round: which is loaded (Q loads the other); null elsewhere. */
   ammo: 'AP' | 'HE' | null
+  /** The seat pilots a machine with two forms, which Y folds into its other one. */
+  folds: boolean
   /** The seat throws the vehicle's smoke (X): a tank's gunner, or its driver alone in it. */
   smoke: boolean
   /** In a plane: the heat of the guns in hand, 0..1 (they jam at 1), and whether they have; null elsewhere. */

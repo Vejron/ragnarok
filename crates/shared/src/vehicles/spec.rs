@@ -484,6 +484,10 @@ pub struct Gait {
     /// Top speed forwards, m/s, and the share of it backwards.
     pub max_speed: f32,
     pub reverse_share: f32,
+    /// How many times its top speed it goes forwards while its driver holds run, and how much further
+    /// it leans into its heading at that speed, as a tilt. 1 and 0 for a kind that only walks.
+    pub run: f32,
+    pub run_lean: f32,
     /// Acceleration towards the speed asked for, and deceleration when it slows or reverses, m/s².
     pub accel: f32,
     pub brake: f32,
@@ -543,6 +547,8 @@ impl Gait {
         crouch_lean: 0.0,
         max_speed: WALKER_MAX_SPEED,
         reverse_share: WALKER_REVERSE_SHARE,
+        run: 1.0,
+        run_lean: 0.0,
         accel: WALKER_ACCEL,
         brake: WALKER_BRAKE,
         grip_gain: WALKER_GRIP_GAIN,
@@ -802,7 +808,7 @@ pub enum Buttons {
     /// it lasts, and jump is the handbrake (a boat's anchor).
     Boost,
     /// A Titan's: crouch bends its legs, which brings its fists down to the ground, and jump leaps, then
-    /// fires the thrusters in its feet.
+    /// fires the thrusters in its feet. Run makes a kind whose `Gait::run` is more than 1 run.
     Stride,
 }
 

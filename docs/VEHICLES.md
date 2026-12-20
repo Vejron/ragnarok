@@ -45,6 +45,32 @@ skill is the checklist for a new kind.
 
 Vehicles fall at 9.81 m/s², soldiers at 20: the suspension is tuned round the real value.
 
+## Folding
+
+A kind with two forms names the other in `VehicleDef::folds` (`Fold`: the kind it becomes, how long the
+fold is drawn for, the fastest it may be going, and which of the model's two poses it is). The two are
+ordinary kinds, each with its own physics, weapons, seats' views and sound, and their hull frames
+coincide, so a fold leaves the body where it is.
+
+- **The server** (`mechanics/folding.rs`, `Folding`) folds on the driver's fresh press of `BUTTON_FOLD`:
+  it swaps the physics body for the other kind's with the same pose and velocity (`Physics::shift_car`),
+  changes the entity's `kind`, and swaps its mounts with the other form's, kept aside. It refuses while
+  the machine is wrecked, still folding, faster than `Fold::max_speed`, not upright, or where the other
+  form does not fit. A wreck comes back as the kind it was placed as.
+- **The driver's prediction** (`client_core::drive`) is not told ahead: it learns of the fold from the
+  snapshot, swaps its own body and eases the correction.
+- **Drawing it** is `client_core::fold`. A `Rig` reads the model's folding nodes and their second pose
+  from the file's extras, and a `Folder` for each machine drawn ramps from one pose to the other when
+  its kind changes (each node over its own part of the fold) and turns the body to the guns. It walks
+  the robot too: each foot stands where it was put down in the world and steps in its turn to where it
+  will next be wanted, the legs are bent to the feet with the Titan's `bend`, the hull is drawn as much
+  lower as the legs need to reach (`Told::lift`), the arms swing against the legs, above its walking
+  speed (`Gait::run`, held on run) the stride lengthens until a foot leaves the ground before the other
+  is down, and a shot (the
+  turret's count going up) brings the gun arm up to the aim. One first seen stands in its kind's pose
+  outright. The browser reaches it through `FoldFrames` (`crates/sim-wasm/src/fold.rs`)
+  and `render/skua.ts`; the Quest calls it from `world.rs`.
+
 ## Seats, boarding and riding
 
 - **Boarding.** E (`BUTTON_USE`) boards the nearest vehicle with a free seat within `ENTER_RADIUS` (4 m) of

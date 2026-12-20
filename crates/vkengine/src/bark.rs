@@ -1,8 +1,8 @@
 //! The trunks' barks, worked out once into a texture the trees' shader reads (`shaders/tree.slang`):
 //! worked out for every pixel of every trunk in sight, the bark cost the headset's GPU a fifth of a
 //! frame in a forest, nearly all of it on trunks too far off to show much of it. A compute shader
-//! (`shaders/bark_bake.slang`) runs the same bark the trees' shader works out from close by, a layer
-//! for each bark, and the smaller levels are made by halving.
+//! (`shaders/bark_bake.slang`) runs the browser's bark (`shaders/bark.slang`), a layer for each bark,
+//! and the smaller levels are made by halving.
 
 use crate::gpu::{Gpu, Image, made};
 use anyhow::Result;

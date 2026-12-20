@@ -101,4 +101,5 @@ pub(super) const SPORTS: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: &[SPORTS_DOOR, SPORTS_DOOR.mirrored()],
+    folds: NO_FOLD,
 };

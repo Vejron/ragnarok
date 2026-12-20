@@ -8,6 +8,7 @@ client/public/models/<model>.glb to client/public/vehicles/img/<slug>.webp, on a
 import json
 import math
 import os
+import re
 import sys
 
 import bpy
@@ -59,6 +60,39 @@ def points(objects):
     return found
 
 
+def skua_numbers():
+    """The Skua's hip (the right one) and the lengths of its thigh and shin, metres in the game's frame,
+    read from its definition."""
+    with open(os.path.join(ROOT, "crates", "shared", "src", "vehicles", "skua.rs")) as f:
+        source = f.read()
+    value = lambda name: re.search(rf"pub const {name}: [^=]+= ([^;]+);", source).group(1)
+    return json.loads(value("SKUA_HIP")), float(value("SKUA_THIGH")), float(value("SKUA_SHIN"))
+
+
+def stood(objects):
+    """Puts a folding model (`build_skua.py`) in its other form: each node where its extras have it, and
+    its legs straight down from its hips, as it stands. The extras are in the game's frame (+Y up, the
+    nose -Z), which Blender has as (x, -z, y)."""
+    hip, thigh, shin = skua_numbers()
+    for obj in objects:
+        if "fold_from" not in obj.keys():
+            continue
+        side = -1.0 if obj.name.endswith("_L") else 1.0
+        bone = next((index for index, prefix in enumerate(("thigh_", "shin_", "foot_")) if obj.name.startswith(prefix)), None)
+        if bone is not None:
+            # A bone runs back along +Z as built: a quarter turn about X hangs it straight down.
+            at = (side * hip[0], hip[1] - (0.0, thigh, thigh + shin)[bone], hip[2])
+            turn = (0.5 ** 0.5, 0.0, 0.0, 0.5 ** 0.5)
+        elif "fold_tx" in obj.keys():
+            at = (obj["fold_tx"], obj["fold_ty"], obj["fold_tz"])
+            turn = (obj["fold_qx"], obj["fold_qy"], obj["fold_qz"], obj["fold_qw"])
+        else:
+            continue
+        obj.rotation_mode = "QUATERNION"
+        obj.location = (at[0], -at[2], at[1])
+        obj.rotation_quaternion = (turn[3], turn[0], -turn[2], turn[1])
+
+
 def render(slug, model, kind):
     reset()
     scene = bpy.context.scene
@@ -67,6 +101,9 @@ def render(slug, model, kind):
     for obj in list(scene.objects):
         if obj.name.startswith("wheel_far"):
             bpy.data.objects.remove(obj)
+    # A machine with two forms has one model: its second kind is shown in its second form.
+    if slug == "skua_robot":
+        stood(list(scene.objects))
     bpy.context.view_layer.update()
     # The clients paint a vehicle's `paint` material per vehicle; its model's own colour is a stand-in.
     if kind in PAINTS:

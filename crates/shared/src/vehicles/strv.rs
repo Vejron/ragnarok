@@ -128,6 +128,7 @@ pub(super) const STRV: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The driver's main gun, fixed in the hull, and the smoke dischargers beside it.

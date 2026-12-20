@@ -101,4 +101,5 @@ pub(super) const EPA: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };

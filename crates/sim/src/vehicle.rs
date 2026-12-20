@@ -174,7 +174,8 @@ pub struct CarControls {
     /// A plane's pilot holds the bomb sight (right mouse): the plane flies itself level, and the steer
     /// works the rudder alone, a gentle turn without a bank. The aim is `None` meanwhile.
     pub bombsight: bool,
-    /// Run is held: a Sentinel's rear nozzles open, and anything with a `Spec::boost` boosts its engine.
+    /// Run is held: a Sentinel's rear nozzles open, anything with a `Spec::boost` boosts its engine, and
+    /// a walker with a `Gait::run` runs.
     pub boost: bool,
     /// A Sentinel hops off the ground, then holds itself up in the air. Only a Sentinel has it.
     pub hop: bool,
@@ -310,7 +311,7 @@ impl CarControls {
             Buttons::Stunt => CarControls { handbrake: held(BUTTON_JUMP), hop: held(BUTTON_RUN), ..stick },
             Buttons::Leap => CarControls { hop: held(BUTTON_JUMP), ..stick },
             Buttons::Boost => CarControls { handbrake: held(BUTTON_JUMP), boost: held(BUTTON_RUN), ..pedal(stick, held(BUTTON_RUN)) },
-            Buttons::Stride => CarControls { lift: -f32::from(held(BUTTON_CROUCH)), hop: held(BUTTON_JUMP), ..stick },
+            Buttons::Stride => CarControls { lift: -f32::from(held(BUTTON_CROUCH)), hop: held(BUTTON_JUMP), boost: held(BUTTON_RUN), ..stick },
         }
     }
 }
@@ -911,6 +912,29 @@ impl Physics {
             self.remove_limbs(limbs);
         }
         self.bodies.remove(car.body, &mut self.islands, &mut self.colliders, &mut self.impulse_joints, &mut self.multibody_joints, &mut self.soft_bodies, true);
+    }
+
+    /// Makes vehicle `id` one of `kind` where it is, as it turns and moves: a machine with two forms
+    /// folding into its other one (`VehicleDef::folds`). Its tank starts as a fresh one's of that kind,
+    /// and whatever was hitched to it lets go.
+    pub fn replace_car(&mut self, id: u32, kind: u8) {
+        let (Some(pose), Some(motion)) = (self.car_pose(id), self.car_motion(id)) else { return };
+        self.remove_car(id);
+        self.add_car(id, kind, pose.position, 0.0);
+        self.set_car_state(id, pose.position, pose.rotation, CarMotion { steer: 0.0, spin: 0.0, ..motion }, None);
+    }
+
+    /// Folds vehicle `id` into `kind` ([`Physics::replace_car`]) if a vehicle of that kind is clear of
+    /// buildings and walls where it is, and says whether it did.
+    pub fn shift_car(&mut self, id: u32, kind: u8) -> bool {
+        let Some(pose) = self.car_pose(id) else { return false };
+        let [x, y, z, w] = pose.rotation;
+        let nose = Rotation::from_xyzw(x, y, z, w) * Vector::new(0.0, 0.0, -1.0);
+        if !self.car_fits(kind, pose.position, (-nose.x).atan2(-nose.z)) {
+            return false;
+        }
+        self.replace_car(id, kind);
+        true
     }
 
     /// Where a car's tow hitch is, in its own frame: just behind its rear face.

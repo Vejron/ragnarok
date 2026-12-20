@@ -51,6 +51,8 @@ export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   // It stands on its panels' lower edges: give it room either side.
   { kind: 59, name: 'Ion', icon: '◎' },
   { kind: 60, name: 'Anvil', icon: '◆' },
+  // It is placed as the jet; its pilot folds it.
+  { kind: 62, name: 'Skua', icon: '✈' },
   { kind: 7, name: 'Walker', icon: 'W' },
   { kind: 12, name: 'Hen', icon: 'E' },
   { kind: 16, name: 'Tupp', icon: 'U' },

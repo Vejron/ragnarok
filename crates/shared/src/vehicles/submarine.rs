@@ -126,4 +126,5 @@ pub(super) const SUBMARINE: VehicleDef = VehicleDef {
     board: Some(SUB_HATCH),
     exit: Some(SUB_EXIT),
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };

@@ -202,7 +202,7 @@ fn arc(fire: Fire) -> Option<(f32, f32)> {
 /// looking.
 pub fn trained(kind: u8) -> Option<Trained> {
     vehicle_def(kind).mounts.iter().filter(|mount| mount.show == Show::Turret).find_map(|mount| match (mount.aim, mount.muzzle) {
-        (Aim::Turret { .. } | Aim::Mount { .. } | Aim::Lob { .. }, Muzzle::One(pivot) | Muzzle::Twin { pivot, .. }) => {
+        (Aim::Turret { .. } | Aim::Mount { .. } | Aim::Lob { .. }, Muzzle::One(pivot) | Muzzle::Twin { pivot, .. } | Muzzle::Arm { pivot, .. }) => {
             Some(Trained { seat: mount.seat, stand_in: mount.stand_in, pivot, arc: arc(mount.fire), sighted: matches!(mount.aim, Aim::Turret { .. }) })
         }
         _ => None,
@@ -215,7 +215,7 @@ pub fn roof_gun(kind: u8) -> Option<Trained> {
     vehicle_def(kind).mounts.iter().find(|mount| mount.show == Show::Pintle).map(|mount| {
         let pivot = match mount.muzzle {
             Muzzle::Pintle { ring, .. } => ring,
-            Muzzle::One(pivot) | Muzzle::Twin { pivot, .. } => pivot,
+            Muzzle::One(pivot) | Muzzle::Twin { pivot, .. } | Muzzle::Arm { pivot, .. } => pivot,
             _ => [0.0; 3],
         };
         Trained { seat: mount.seat, stand_in: mount.stand_in, pivot, arc: arc(mount.fire), sighted: false }

@@ -406,6 +406,16 @@ fn getting_in_makes_the_voice_again_heard_in_the_seat_and_getting_out_again_wher
 }
 
 #[test]
+fn a_vehicle_that_changes_kind_is_heard_with_its_new_engine() {
+    let mut audible = Audible::new();
+    let jet = Vehicle { kind: KIND_SKUA, ..jeep(1, [5.0, 0.0, 0.0]) };
+    hear(&mut audible, &[jet]);
+    assert_eq!(hear(&mut audible, &[jet]), [(1, 0)]);
+    assert_eq!(hear(&mut audible, &[Vehicle { kind: KIND_SKUA_ROBOT, ..jet }]), [(1, heard::START)]);
+    assert_eq!(hear(&mut audible, &[Vehicle { kind: KIND_SKUA_ROBOT, ..jet }]), [(1, 0)]);
+}
+
+#[test]
 fn a_wreck_burns_and_a_scraping_empty_car_grinds_and_nothing_else_is_heard() {
     let mut audible = Audible::new();
     let wreck = Vehicle { hp: 0.0, flags: flag::WHEELED, ..jeep(1, [20.0, 0.0, 0.0]) };

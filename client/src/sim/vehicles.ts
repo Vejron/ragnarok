@@ -46,6 +46,8 @@ export interface VehicleDef {
   drone: boolean
   /** A giant with two arms, whose pilot moves its fists (a Titan). */
   fists: boolean
+  /** A machine with two forms: its pilot's `BUTTON_FOLD` swaps it for its other kind (`VehicleDef::folds`). */
+  folds: boolean
   /** It carries smoke dischargers (`Fire::Salvo`), thrown with `BUTTON_SMOKE`. */
   smoke: boolean
   /** Where it is boarded from in the hull frame, when not its middle: a gun's breech, a submarine's hatch (`VehicleDef::board`). */

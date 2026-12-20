@@ -1,7 +1,7 @@
 use shared::vec3;
 use super::*;
 use shared::consts::TICK_DT;
-use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
+use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_SKUA, KIND_SKUA_ROBOT, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 
 fn flat() -> WorldFile {
@@ -4469,4 +4469,157 @@ fn a_resting_cars_wheel_heights_match_its_springs_and_a_kerb_lifts_its_front_whe
         assert_eq!(height, spec.hard_point_y - spec.suspension_rest);
         assert!(height < was - 0.01, "{height} hangs below {was}");
     }
+}
+
+/// A Skua landed on its skids, settled.
+fn landed_skua() -> Physics {
+    let mut physics = Physics::new(&flat()).unwrap();
+    physics.add_car(1, KIND_SKUA, [0.0, SKUA_RIDE_HEIGHT + 0.2, 0.0], 0.0);
+    run(&mut physics, COAST, 120);
+    physics
+}
+
+/// How high the robot's pelvis rides when it stands.
+const SKUA_STAND: f32 = SKUA_LEG_LENGTH + SKUA_ROBOT_HALF_EXTENTS[1];
+
+#[test]
+fn a_skua_rests_on_its_skids_and_hovers_off_them_under_a_pilot() {
+    let mut physics = landed_skua();
+    let pose = physics.car_pose(1).unwrap();
+    assert!((pose.position[1] - SKUA_RIDE_HEIGHT).abs() < 0.05, "it sits {SKUA_RIDE_HEIGHT} m up on its skids: {pose:?}");
+    assert!(pose.up_y > 0.999, "level: {pose:?}");
+    let pose = run(&mut physics, CarControls { lift: 1.0, ..DRIVEN }, 180);
+    assert!(pose.position[1] > SKUA_RIDE_HEIGHT + 0.5 * SKUA_CLIMB_SPEED, "it climbs straight up: {pose:?}");
+}
+
+#[test]
+fn a_skua_reaches_its_top_speed_and_no_faster() {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.add_car(1, KIND_SKUA, [0.0, 60.0, 0.0], 0.0);
+    let pose = run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60 * 12);
+    assert!((speed(&pose) - SKUA_TOP_SPEED).abs() < 1.5, "flat out: {}", speed(&pose));
+}
+
+#[test]
+fn a_robot_born_where_the_jet_stands_rises_onto_its_legs_without_leaving_the_ground() {
+    let mut physics = landed_skua();
+    assert!(physics.shift_car(1, KIND_SKUA_ROBOT));
+    let mut fastest: f32 = 0.0;
+    let mut highest: f32 = 0.0;
+    for _ in 0..360 {
+        let pose = run(&mut physics, COAST, 1);
+        fastest = fastest.max(pose.velocity[1]);
+        highest = highest.max(pose.position[1]);
+        assert!(pose.up_y > 0.97, "it stays upright as it stands up: {pose:?}");
+    }
+    let pose = physics.car_pose(1).unwrap();
+    assert!(fastest < SKUA_RISE + 0.5, "its legs straighten at their own pace, not as a spring let go: {fastest} m/s");
+    assert!(highest < SKUA_STAND + 0.1, "it is never thrown off the ground: {highest} m");
+    assert!((pose.position[1] - SKUA_STAND).abs() < 0.4, "it stands about {SKUA_STAND} m up: {pose:?}");
+    assert!(pose.velocity.iter().all(|v| v.abs() < 0.2), "at rest: {pose:?}");
+}
+
+#[test]
+fn a_skua_walks_and_turns_on_its_legs() {
+    let mut physics = landed_skua();
+    assert!(physics.shift_car(1, KIND_SKUA_ROBOT));
+    run(&mut physics, COAST, 240);
+    let pose = run(&mut physics, CarControls { throttle: 1.0, ..DRIVEN }, 420);
+    assert!(pose.forward_speed > 0.8 * SKUA_WALK_SPEED, "up to speed: {pose:?}");
+    assert!(pose.up_y > 0.95, "stays upright walking: {pose:?}");
+    let before = pose.yaw();
+    let turned = run(&mut physics, CarControls { steer: -1.0, ..DRIVEN }, 120);
+    assert!((turned.yaw() - before).abs() > 0.4, "turns: {before} -> {}", turned.yaw());
+    assert!(turned.up_y > 0.95, "and stays upright turning: {turned:?}");
+}
+
+#[test]
+fn a_skua_speeding_up_and_stopping_leans_no_more_than_a_few_degrees() {
+    let mut physics = landed_skua();
+    assert!(physics.shift_car(1, KIND_SKUA_ROBOT));
+    run(&mut physics, COAST, 300);
+    // Flat out from a stand, then let go of at top speed, then backed up: the furthest its top goes off
+    // straight up in each.
+    let mut lean = |controls: CarControls, ticks: u32| {
+        let mut furthest: f32 = 0.0;
+        for _ in 0..ticks {
+            furthest = furthest.max(run(&mut physics, controls, 1).up_y.clamp(-1.0, 1.0).acos());
+        }
+        furthest.to_degrees()
+    };
+    let leans = [lean(CarControls { throttle: 1.0, ..DRIVEN }, 300), lean(DRIVEN, 180), lean(CarControls { throttle: -1.0, ..DRIVEN }, 180)];
+    assert!(leans.iter().all(|&degrees| degrees < 4.0), "speeding up, stopping and backing, it leans {leans:?} degrees");
+}
+
+#[test]
+fn a_skua_runs_while_run_is_held_leaning_into_it_and_walks_again_when_it_is_let_go() {
+    let mut physics = landed_skua();
+    assert!(physics.shift_car(1, KIND_SKUA_ROBOT));
+    run(&mut physics, COAST, 300);
+    let walking = run(&mut physics, CarControls { throttle: 1.0, ..DRIVEN }, 240);
+    let mut furthest: f32 = 0.0;
+    let mut running = walking;
+    for _ in 0..300 {
+        running = run(&mut physics, CarControls { throttle: 1.0, boost: true, ..DRIVEN }, 1);
+        furthest = furthest.max(running.up_y.clamp(-1.0, 1.0).acos().to_degrees());
+    }
+    assert!((running.forward_speed - SKUA_RUN_SPEED).abs() < 0.1 * SKUA_RUN_SPEED, "it runs at {SKUA_RUN_SPEED} m/s: {running:?}");
+    let lean = running.up_y.clamp(-1.0, 1.0).acos().to_degrees();
+    assert!(lean > 4.0 && furthest < 12.0, "it leans into its run and no further: {lean} degrees, at most {furthest}");
+    let walking = run(&mut physics, CarControls { throttle: 1.0, ..DRIVEN }, 240);
+    assert!((walking.forward_speed - SKUA_WALK_SPEED).abs() < 0.1 * SKUA_WALK_SPEED && walking.up_y > 0.997, "and walks upright again: {walking:?}");
+    // Run does nothing for it backing up, and nothing without the stick.
+    let backing = run(&mut physics, CarControls { throttle: -1.0, boost: true, ..DRIVEN }, 300);
+    assert!(backing.forward_speed > -0.6 * SKUA_WALK_SPEED, "it backs at a walk: {backing:?}");
+    let stood = run(&mut physics, CarControls { boost: true, ..DRIVEN }, 240);
+    assert!(stood.forward_speed.abs() < 0.3, "it stands: {stood:?}");
+}
+
+#[test]
+fn a_jet_born_at_the_robots_height_hovers_hands_off() {
+    let mut physics = landed_skua();
+    assert!(physics.shift_car(1, KIND_SKUA_ROBOT));
+    let stood = run(&mut physics, COAST, 300);
+    assert!(physics.shift_car(1, KIND_SKUA));
+    let pose = run(&mut physics, DRIVEN, 180);
+    assert!((pose.position[1] - stood.position[1]).abs() < 0.3, "it hovers where the robot stood, {} m up: {pose:?}", stood.position[1]);
+    assert!(pose.up_y > 0.99 && pose.velocity.iter().all(|v| v.abs() < 0.3), "level and still: {pose:?}");
+}
+
+#[test]
+fn a_car_shifted_in_the_air_keeps_its_pose_and_velocity() {
+    let mut physics = Physics::new(&flat()).unwrap();
+    physics.add_car(1, KIND_SKUA, [0.0, 60.0, 0.0], 0.7);
+    let rotation = physics.car_pose(1).unwrap().rotation;
+    let motion = CarMotion { linvel: [3.0, -1.0, -9.0], angvel: [0.0, 0.2, 0.0], steer: 0.0, spin: 0.0 };
+    physics.set_car_state(1, [0.0, 60.0, 0.0], rotation, motion, None);
+    assert!(physics.shift_car(1, KIND_SKUA_ROBOT));
+    let pose = physics.car_pose(1).unwrap();
+    assert_eq!((pose.position, pose.rotation), ([0.0, 60.0, 0.0], rotation));
+    assert_eq!(physics.car_motion(1).unwrap(), motion);
+    // It falls level on its thrusters' trim, and a pilot who fires them whenever it falls fast brings
+    // it down onto its feet.
+    let mut hardest: f32 = 0.0;
+    let mut falling = 0.0;
+    for _ in 0..900 {
+        let pose = run(&mut physics, CarControls { hop: falling < -12.0, ..DRIVEN }, 1);
+        falling = pose.velocity[1];
+        if pose.position[1] < SKUA_STAND + 1.0 {
+            hardest = hardest.max(-falling);
+        }
+    }
+    let pose = physics.car_pose(1).unwrap();
+    assert!(pose.up_y > 0.97 && (pose.position[1] - SKUA_STAND).abs() < 0.5, "it comes down on its feet and stands: {pose:?}");
+    assert!(hardest < 14.0, "its thrusters slow the fall: it meets the ground at {hardest} m/s");
+}
+
+#[test]
+fn a_car_does_not_shift_where_the_other_form_does_not_fit() {
+    // The robot is low before a wall that the jet's longer hull would reach into.
+    let mut physics = Physics::new(&world_with_wall()).unwrap();
+    physics.add_car(1, KIND_SKUA_ROBOT, [0.0, 2.0, -55.5], 0.0);
+    let before = physics.car_pose(1).unwrap();
+    assert!(!physics.shift_car(1, KIND_SKUA), "the jet's nose would be in the wall");
+    assert_eq!(physics.car_pose(1).unwrap().position, before.position, "and it is left as it was");
+    assert!(physics.shift_car(1, KIND_SKUA_ROBOT), "its own form fits where it is");
 }

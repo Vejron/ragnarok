@@ -206,6 +206,7 @@ pub(super) const ION: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The pilot's four wing-point blasters, which take turns and cross `ION_GUN_CONVERGE` ahead.

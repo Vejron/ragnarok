@@ -508,4 +508,12 @@ pub const KINDS: &[KindSound] = &[
         chop: PLAIN_CHOP,
         engine: Some(Motor { name: Drive::Ion, synth: ANVIL_ENGINES, idle: 700.0, redline: 2000.0, spin: 1.0, shifts: &[0.0], top: anvil::ANVIL_TOP_SPEED, level: 0.7, tracks: false }),
     },
+    // The Anvil's howl, wound higher: two engines in its nacelles.
+    KindSound {
+        kind: KIND_SKUA,
+        chop: PLAIN_CHOP,
+        engine: Some(Motor { name: Drive::Ion, synth: ANVIL_ENGINES, idle: 800.0, redline: 2400.0, spin: 1.0, shifts: &[0.0], top: skua::SKUA_TOP_SPEED, level: 0.7, tracks: false }),
+    },
+    // On its legs its engines are shut: it is heard by its footfalls and its thrusters.
+    KindSound { kind: KIND_SKUA_ROBOT, ..SILENT },
 ];

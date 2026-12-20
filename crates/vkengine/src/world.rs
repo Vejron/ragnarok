@@ -57,7 +57,7 @@ pub const WATER_RADIUS: f64 = 500.0;
 /// How near for its fences, walls and power lines.
 pub const LINES_RADIUS: f64 = 300.0;
 /// How near for its trees; further off a wood is its colour on the ground.
-pub const TREES_RADIUS: f64 = 500.0;
+pub const TREES_RADIUS: f64 = 350.0;
 /// The side of the squares a tile's trees are gathered into groves by, metres: the engine gives a
 /// whole grove one level of detail, so a grove is small beside the distances the levels change at.
 const GROVE: f64 = 64.0;

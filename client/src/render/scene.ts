@@ -35,6 +35,8 @@ export const TITAN_DISTANCE = 60
 export const TITAN_AIM_UP = 14
 /** The point the Titan's camera swings about, above its hull's centre: between its shoulders. */
 export const TITAN_PIVOT_UP = 6
+/** Behind a Skua on its legs, far enough to see all 13 m of it. */
+export const SKUA_ROBOT_DISTANCE = 30
 /** The hen is as big as the walker, and its leaps and glides want room to see where it lands. */
 export const HEN_DISTANCE = 17
 /** Behind the field mortar, which is low and wide. */

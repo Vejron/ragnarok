@@ -63,6 +63,8 @@ pub(super) fn restore(world: &mut World, vid: u32, burnt: bool) {
     if let Some(mut mounts) = world.entities.get_mut::<Mounts>(vid) {
         mounts.restock();
     }
+    // A machine with two forms comes back in the one it was placed in.
+    super::folding::unfold(world, vid);
 }
 
 pub(super) fn add_vehicle(world: &mut World, kind: u8, position: [f32; 3], yaw: f32) -> u32 {

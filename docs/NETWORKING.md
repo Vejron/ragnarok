@@ -46,7 +46,7 @@ Every message is a MessagePack array whose first element is a tag. The client→
 | `seq` | per-connection counter, one per client tick | starts at 1 |
 | `strafe`, `forward` | axes, + is right and forward | −127..127 |
 | `yaw` | milliradians, 0 faces −Z | [−3142, 3141] |
-| `buttons` | `BUTTON_*` bits in `consts.rs`: jump, run, use, fire, alt (aim held), crouch, slide, reload, and on to the skis, `BUTTON_FIRST_PERSON` (held while the player looks in first person: shots and bricks then leave the eye along the look, and a gunner's gun is laid from its sight), `BUTTON_SMOKE`, `BUTTON_SIREN` and an ape's `BUTTON_GRAB_LEFT` and `_RIGHT` | |
+| `buttons` | `BUTTON_*` bits in `consts.rs`: jump, run, use, fire, alt (aim held), crouch, slide, reload, and on to the skis, `BUTTON_FIRST_PERSON` (held while the player looks in first person: shots and bricks then leave the eye along the look, and a gunner's gun is laid from its sight), `BUTTON_SMOKE`, `BUTTON_SIREN`, `BUTTON_FOLD` (one press folds a machine with two forms, which its `kind` component then says: [VEHICLES.md](VEHICLES.md#folding)) and an ape's `BUTTON_GRAB_LEFT` and `_RIGHT` | |
 | `pitch` | milliradians, + looks up. Aims a gunner's barrel and a held gun or grenade. A field mortar's gunner holding alt sends the tube's elevation here instead | about [−1200, 600] |
 | `view` | the server tick the picture on screen showed, modulo 65536. The server rewinds other players to it to resolve a shot, at most 15 ticks and never forwards | |
 | `slot` | the hotbar slot in hand. Fire, reload and use-item act on it | 0..4, or `SLOT_NONE` |

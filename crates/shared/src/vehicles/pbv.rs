@@ -170,6 +170,7 @@ pub(super) const PBV: VehicleDef = VehicleDef {
     board: None,
     exit: Some(PBV_DOOR_EXIT),
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The gunner's automatic cannon in the turret.

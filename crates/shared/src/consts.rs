@@ -48,9 +48,10 @@ pub use crate::vehicles::police_van::*;
 pub use crate::vehicles::police_heli::*;
 pub use crate::vehicles::ion::*;
 pub use crate::vehicles::anvil::*;
+pub use crate::vehicles::skua::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 124;
+pub const PROTOCOL_VERSION: u8 = 125;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -208,6 +209,13 @@ pub const KIND_ION: u8 = 59;
 /// the Ion does but heavier, with a blaster on each pod, a blaster turret on its back and slow torpedoes
 /// that go through any armour.
 pub const KIND_ANVIL: u8 = 60;
+/// The Skua: a one-seat delta-winged jet that hovers and flies as the Ion does, and folds into
+/// `KIND_SKUA_ROBOT` where it stands or flies (`BUTTON_FOLD`).
+pub const KIND_SKUA: u8 = 62;
+/// The Skua on its legs: the jet's nose stood upright over two bird legs that its tail splits into, its
+/// wings folded back as a cape and its engine pods swung out as arms. It walks, leaps on its thrusters
+/// and folds back into `KIND_SKUA`.
+pub const KIND_SKUA_ROBOT: u8 = 63;
 /// An ape (APE.md): a player in a headset who has become one, and swings along on their hands.
 pub const KIND_APE: u8 = 61;
 
@@ -284,10 +292,17 @@ pub const BUTTON_SMOKE: u32 = 1 << 17;
 /// One press: the siren and the beacons on or off, for whoever is at the wheel of a vehicle that has
 /// them (`vehicles::has_siren`), N. Like a jump it is not repeated.
 pub const BUTTON_SIREN: u32 = 1 << 18;
+/// One press: a kind with two forms (`VehicleDef::folds`) folds into its other one (Y). The server
+/// acts on the press alone, so holding it folds once.
+pub const BUTTON_FOLD: u32 = 1 << 19;
 /// Held, an ape's left hand grips what it is on or within `APE_GRAB` of and does not come off it
 /// however it is pulled: how a wall or a trunk is climbed. `BUTTON_GRAB_RIGHT` is its right hand's.
 pub const BUTTON_GRAB_LEFT: u32 = 1 << 20;
 pub const BUTTON_GRAB_RIGHT: u32 = 1 << 21;
+
+/// A machine with two forms folds only while it is this upright (the Y of its up axis): not on its
+/// side, on its back or mid-roll.
+pub const FOLD_UPRIGHT: f32 = 0.8;
 
 /// Soldier movement, in metres and seconds.
 pub const WALK_SPEED: f32 = 4.0;

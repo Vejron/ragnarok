@@ -52,7 +52,7 @@ use crate::{cockpit, flying, gibs, hull, rams, recoil, scope, throw, wear, wrist
 use crate::sound::{Ear, Muffle, Sound};
 use crate::hands::Held;
 use crate::harm::Harm;
-use shared::consts::{BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT, APE_CENTRE, APE_EYE_HEIGHT, GRAVITY, KIND_APE, KIND_SUBMARINE, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_LAMP, BUTTON_JUMP, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_ZOMBIE, STANCE_CHUTE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
+use shared::consts::{BUTTON_FOLD, KIND_SKUA_ROBOT, SKUA_ARM_DROP, SKUA_ARM_LENGTH, SKUA_ARM_PIVOT, SKUA_ARM_X, BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT, APE_CENTRE, APE_EYE_HEIGHT, GRAVITY, KIND_APE, KIND_SUBMARINE, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_LAMP, BUTTON_JUMP, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_ZOMBIE, STANCE_CHUTE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
 use shared::items::{HOTBAR_SLOTS, ItemKind, SLOT_NONE, def};
 use client_core::messages::ServerMessage;
 use shared::protocol::{is_drone, DAMAGE_FRONT, LIMB_ALL, FLAG_LAMP, FLAG_RELOADING, LIMB_ARM_L, LIMB_ARM_R, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
@@ -133,6 +133,11 @@ const DYING: f32 = 1.2;
 /// the least, seconds and how strong: up to full strength for the hardest landing.
 const FOOTFALL: (f32, f32) = (0.05, 0.25);
 const SLAM: (f32, f32) = (0.3, 0.5);
+/// How hard a Skua's foot comes down and its fold begins, each heard as something landing at this
+/// speed, m/s (the browser's `SKUA_FOOTFALL` and `SKUA_FOLD_CLANK`).
+const SKUA_FOOTFALL: f32 = 5.0;
+const SKUA_FOLD_CLANK: f32 = 7.0;
+
 /// How hard a Titan's foot comes down, heard as something landing at this speed, m/s (the browser's
 /// `TITAN_FOOTFALL`).
 const TITAN_FOOTFALL: f32 = 12.0;
@@ -929,6 +934,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     // barrels, the way its feet point and its walk), its thrusters' flames not yet made, and whether
     // it was drawn this frame: one not drawn for a frame is forgotten.
     let mut titans: HashMap<u32, (Animated, f32, bool)> = HashMap::new();
+    // Each folding machine drawn as it is from frame to frame (how far it has folded, its walk), and
+    // whether it was drawn in the frame; and the parts of the one being drawn.
+    let mut folders: HashMap<u32, (client_core::fold::Folder, bool)> = HashMap::new();
+    let mut folded: Vec<client_core::fold::Placed> = Vec::new();
     // Where the player looks, yaw and pitch in the world, radians, as last sent: a Titan's pilot's
     // head follows it.
     let mut look = (0.0f32, 0.0f32);
@@ -1117,6 +1126,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
         // Where a Titan's foot came down this frame, and how fast it was falling if it landed out of
         // the air, to be heard.
         let mut stomped: Vec<([f64; 3], Option<f32>)> = Vec::new();
+        // Where a Skua's foot came down this frame, or its fold began.
+        let mut trod: Vec<([f64; 3], f32)> = Vec::new();
         if let Some(link) = &mut link {
             // On foot: the soldier walks the way the head faces, a tick at a time, and the floor of the
             // play area goes with their feet.
@@ -1258,8 +1269,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             }
             // In a seat the button that reloads moves to the next free seat, a seat a press.
             let reloading = reload.state(&session, oxr::Path::NULL).ok().filter(|_| !idle);
+            // A machine with two forms has one seat, and there the button folds it (the browser's Y).
+            let folding = riding.as_ref().is_some_and(|sat| sat.seat == 0 && vehicle_def(sat.kind).folds.is_some());
             if seated && !piloting && reloading.is_some_and(|state| state.changed_since_last_sync && state.current_state) {
-                taps |= BUTTON_RELOAD;
+                taps |= if folding { BUTTON_FOLD } else { BUTTON_RELOAD };
             }
             if options.ride && !seated && link.client.predictor.state.grounded && now - asked >= 2.0 {
                 taps |= BUTTON_USE;
@@ -1293,7 +1306,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             // in any other seat it loads a gun's other kind of round (the browser's Q).
             // The left trigger of a hand on a cockpit's stick fires instead.
             if seated && !idle && launch.pressed(&session) && pilot_hands.holds(0) != Some(cockpit::Control::Stick) {
-                taps |= if piloting { BUTTON_CHUTE } else { BUTTON_AMMO };
+                taps |= if piloting || folding { BUTTON_CHUTE } else { BUTTON_AMMO };
             }
             let buttons = if piloting {
                 // The cannon in its fist is the mount's own trigger, which running would hold back.
@@ -2034,6 +2047,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 let mut fired_guns: Vec<([f64; 3], crate::guns::Bang, u8)> = Vec::new();
                 gun_counts.begin();
                 titans.retain(|_, (.., drawn)| std::mem::take(drawn));
+                folders.retain(|_, (_, drawn)| std::mem::take(drawn));
                 slides.step(seconds);
                 tyres.begin(&mut engine.ruts);
                 // How dark it is, for how strongly lamps shine.
@@ -2391,7 +2405,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         if shown.entity.orientation.is_some() && nearest.is_none_or(further) {
                             nearest = Some([x, z]);
                         }
-                        bodies.push(Body { shape: parts.solid, position, orientation, scale: 1.0, glow: 0.0, finish });
+                        // A folding machine's hull rides its legs, as its parts do below.
+                        let riding = folders.get(&shown.id).filter(|_| parts.fold.is_some()).map_or(0.0, |(folder, _)| f64::from(folder.lift()));
+                        bodies.push(Body { shape: parts.solid, position: [position[0], position[1] + riding, position[2]], orientation, scale: 1.0, glow: 0.0, finish });
                         // A car's wear: its lamps, panes, bumpers and doors, what came off thrown, and
                         // the dents its sides took.
                         let ground = link.client.world.physics.cast_ray_static([x as f32, y as f32, z as f32], [0.0, -1.0, 0.0], 6.0).map_or(position[1], |reach| y - f64::from(reach));
@@ -2674,6 +2690,44 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             titan_muzzle = Some((muzzle, maths::rotate(orientation, along)));
                             if inside {
                                 cannon = Some((muzzle.map(|c| c as f32), maths::rotate(orientation, along)));
+                            }
+                        }
+                        // A machine with two forms: each part where its fold, its walk and its guns
+                        // have it (`client_core::fold`), as the browser's `SkuaModel` places them.
+                        if let Some(fold) = &parts.fold {
+                            let (folder, drawn) = folders.entry(shown.id).or_default();
+                            *drawn = true;
+                            let drop = link.client.world.physics.cast_ray_static([x as f32, y as f32, z as f32], [0.0, -1.0, 0.0], 60.0).unwrap_or(f32::INFINITY);
+                            let walking = shown.kind == KIND_SKUA_ROBOT;
+                            let aim = if walking { shown.turret() } else { (0.0, 0.0) };
+                            let shots = shown.entity.turret.as_ref().map_or(0, |turret| u32::from(turret.shots));
+                            let seen = client_core::fold::Seen { kind: shown.kind, position, rotation: orientation, drop, aim: [aim.0, aim.1], shots };
+                            let told = folder.frame(&fold.rig, &seen, seconds, &mut folded);
+                            // It rides its legs: lower as its feet spread in a stride.
+                            let riding = [position[0], position[1] + f64::from(told.lift), position[2]];
+                            for ((node, &shape), placed) in fold.rig.nodes.iter().zip(&fold.shapes).zip(&folded) {
+                                // Its shape is as the model is built: turned from there to where it is.
+                                let turn = times(placed.turn, undone(node.rest.turn));
+                                let pivot = maths::rotate(turn, node.rest.at);
+                                let moved = turret::Moved { turn, offset: std::array::from_fn(|k| placed.at[k] - pivot[k]) };
+                                let (position, orientation) = moved.on(riding, orientation);
+                                bodies.push(Body { shape, position, orientation, scale: 1.0, glow: 0.0, finish });
+                                if let Some((side, client_core::fold::Bone::Foot)) = node.leg
+                                    && told.feet[side]
+                                {
+                                    trod.push(([position[0], y - f64::from(drop), position[2]], SKUA_FOOTFALL));
+                                }
+                            }
+                            if told.began {
+                                trod.push(([x, y, z], SKUA_FOLD_CLANK));
+                            }
+                            // The robot's cannon is on its right forearm, out from where its body
+                            // turns, as the server has it (`Muzzle::Arm`).
+                            if walking {
+                                let turn = times(about_y(aim.0), [(aim.1 * 0.5).sin(), 0.0, 0.0, (aim.1 * 0.5).cos()]);
+                                let from = maths::rotate(turn, [SKUA_ARM_X, -SKUA_ARM_DROP, -SKUA_ARM_LENGTH]);
+                                let from = maths::rotate(orientation, std::array::from_fn(|k| SKUA_ARM_PIVOT[k] + from[k]));
+                                titan_muzzle = Some((std::array::from_fn(|k| position[k] + f64::from(from[k])), maths::rotate(orientation, maths::rotate(turn, [0.0, 0.0, -1.0]))));
                             }
                         }
                         // Its roof gun, trained on what it sits on: on the turret it goes round with it,
@@ -2980,6 +3034,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             }
             // A Titan's foot comes down like something dropped from a height, and come down hard out of
             // the air it booms.
+            for (at, fall) in trod {
+                sound.thud(at, fall);
+            }
             for (at, landed) in stomped {
                 match landed {
                     None => sound.thud(at, TITAN_FOOTFALL),

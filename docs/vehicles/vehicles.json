@@ -4631,6 +4631,146 @@
     },
     {
       "airframe": null,
+      "archetype": "Aircraft",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 90,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Left wing",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Right wing",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "skin",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Behind armoured glass",
+      "crewGuns": false,
+      "density": 450.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fuel": 480.0,
+      "gait": null,
+      "height": 1.5,
+      "hp": 140,
+      "kind": 62,
+      "length": 7.0,
+      "lift": "Ion engines",
+      "mass": 9450.0,
+      "maxSpeed": 0.0,
+      "model": "skua",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "at": 120.0,
+            "type": "converge"
+          },
+          "ammo": null,
+          "cooldownS": 0.10000000149011612,
+          "fire": {
+            "damage": 45,
+            "name": "Autocannon",
+            "pen": {
+              "calibre": 20.0,
+              "far": 16.0,
+              "farM": 400.0,
+              "kind": "Ball",
+              "near": 28.0
+            },
+            "planeDamage": 20,
+            "range": 400.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 10
+          },
+          "jamRounds": 22.0,
+          "needs": [],
+          "rpm": 600.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.343774676322937,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 4,
+            "refill": "regrow",
+            "refillS": 20.0
+          },
+          "cooldownS": 1.0,
+          "fire": {
+            "name": "Guided missile",
+            "rounds": [
+              {
+                "blastDamage": 250.0,
+                "blastRadius": 8.0,
+                "flightS": 20.0,
+                "name": "Guided missile",
+                "range": 1500.0
+              }
+            ],
+            "speed": 12.0,
+            "type": "guided"
+          },
+          "jamRounds": null,
+          "needs": [],
+          "rpm": 60.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Skua",
+      "rotor": null,
+      "seats": 1,
+      "slug": "skua",
+      "swim": null,
+      "topSpeed": 95.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 2.0
+    },
+    {
+      "airframe": null,
       "archetype": "Boats",
       "armor": {
         "canvas": false,
@@ -5429,6 +5569,160 @@
       "turnRateDeg": 34.37746810913086,
       "turretHp": null,
       "width": 12.0
+    },
+    {
+      "airframe": null,
+      "archetype": "Walkers",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 90,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Left leg",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Right leg",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 3.0,
+            "name": "skin",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 1094.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fuel": 480.0,
+      "gait": {
+        "jets": true,
+        "maxSpeed": 8.0,
+        "turnRateDeg": 74.48451232910156
+      },
+      "height": 1.5,
+      "hp": 140,
+      "kind": 63,
+      "length": 2.4000000953674316,
+      "lift": "Legs",
+      "mass": 9452.16015625,
+      "maxSpeed": 8.0,
+      "model": "skua",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "centre": 0.0,
+            "pitch": [
+              -34.37746810913086,
+              34.37746810913086
+            ],
+            "slew": 126.05072021484375,
+            "type": "mount",
+            "yawLimit": 51.566200256347656
+          },
+          "ammo": null,
+          "cooldownS": 0.10000000149011612,
+          "fire": {
+            "damage": 45,
+            "name": "Autocannon",
+            "pen": {
+              "calibre": 20.0,
+              "far": 16.0,
+              "farM": 400.0,
+              "kind": "Ball",
+              "near": 28.0
+            },
+            "planeDamage": 20,
+            "range": 400.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 10
+          },
+          "jamRounds": 22.0,
+          "needs": [
+            "upright"
+          ],
+          "rpm": 600.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.343774676322937,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 4,
+            "refill": "regrow",
+            "refillS": 20.0
+          },
+          "cooldownS": 1.0,
+          "fire": {
+            "name": "Guided missile",
+            "rounds": [
+              {
+                "blastDamage": 250.0,
+                "blastRadius": 8.0,
+                "flightS": 20.0,
+                "name": "Guided missile",
+                "range": 1500.0
+              }
+            ],
+            "speed": 12.0,
+            "type": "guided"
+          },
+          "jamRounds": null,
+          "needs": [
+            "upright"
+          ],
+          "rpm": 60.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Skua (walking)",
+      "rotor": null,
+      "seats": 1,
+      "slug": "skua_robot",
+      "swim": null,
+      "topSpeed": 8.0,
+      "turnRateDeg": 74.48451232910156,
+      "turretHp": null,
+      "width": 2.4000000953674316
     },
     {
       "airframe": null,

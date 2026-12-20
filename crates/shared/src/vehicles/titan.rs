@@ -285,6 +285,8 @@ pub const TITAN_GAIT: Gait = Gait {
     crouch_lean: TITAN_CROUCH_LEAN,
     max_speed: TITAN_MAX_SPEED,
     reverse_share: 0.5,
+    run: 1.0,
+    run_lean: 0.0,
     accel: 3.0,
     brake: 4.0,
     grip_gain: 4.0,
@@ -434,6 +436,7 @@ pub(super) const TITAN: VehicleDef = VehicleDef {
     board: Some(TITAN_BOARD),
     exit: Some(TITAN_EXIT),
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// Two-bone IK, as both clients bend the Titan's limbs to draw them (`client_core::titan::posed`), and

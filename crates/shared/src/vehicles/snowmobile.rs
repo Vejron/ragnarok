@@ -109,4 +109,5 @@ pub(super) const SNOWMOBILE: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };

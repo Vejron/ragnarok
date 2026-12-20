@@ -38,7 +38,7 @@ export function mountGun(turret: Turret | null): Pick<HudStats, 'heat' | 'jammed
  * which is where the guns point a little way out, and the aim, the heading the mouse asks for (`yaw`,
  * `pitch`). Given every frame, apart from the HUD stats, which are throttled, so they move smoothly.
  */
-export function pilotSights(camera: { project(point: Vector3): unknown }, plane: PlaneModel, yaw: number, pitch: number): { nose: [number, number] | null; aim: [number, number] | null } {
+export function pilotSights(camera: { project(point: Vector3): unknown }, plane: Pick<PlaneModel, 'gunsPoint' | 'root'>, yaw: number, pitch: number): { nose: [number, number] | null; aim: [number, number] | null } {
   const toScreen = (point: Vector3): [number, number] | null => {
     // Kept on the screen: the view may be a way behind the aim.
     if (!camera.project(point)) return null

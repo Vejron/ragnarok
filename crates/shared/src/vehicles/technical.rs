@@ -148,6 +148,7 @@ pub(super) const TECHNICAL: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
+    folds: NO_FOLD,
 };
 
 /// The machine gun on its post, turned all the way round by the gunner's look.
