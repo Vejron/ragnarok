@@ -488,6 +488,9 @@ export const THRUST_AIR = 1 << 4
  */
 export const THRUST_LOW_ROTOR = 1 << 5
 
+/** A Skua robot's: the thrusters in its feet are slowing it from flying speed (`Jets::brake`). */
+export const THRUST_BRAKE = 1 << 6
+
 /**
  * `Notice` kinds: what a scenario is telling everyone.
  * A message, shown for a few seconds.

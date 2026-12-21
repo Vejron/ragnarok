@@ -657,7 +657,10 @@ bird shapes are in `tools/vehicles/common.py`.
 
 `skua.rs`. A one-seat machine of our own design with two forms, each a kind of its own
 (`KIND_SKUA`, `KIND_SKUA_ROBOT`), which its pilot swaps with Y where it stands or flies
-([folding](VEHICLES.md#folding)). Only the jet is placed in a world.
+([folding](VEHICLES.md#folding)). The robot folds into the jet at any speed and flies on at it. The jet
+folds into the robot at any speed from 20 m over the ground, and lower only when it is slow; folded
+fast, the robot throws its legs out ahead and the thrusters in its feet slow it to their own speed in
+a few seconds, holding it up, before it comes down onto its feet. Only the jet is placed in a world.
 
 - **The jet** is 12.5 m long: a chined nose with the cockpit, two wings swept back, twin canted fins
   and two engine nacelles under the body with its arms stowed between them. It flies as the

@@ -146,8 +146,11 @@ pub struct Fold {
     pub into: u8,
     /// How long the change is drawn for, seconds; it cannot fold again until it is done.
     pub seconds: f32,
-    /// The fastest it can be going when it folds, m/s.
+    /// The fastest it can be going when it folds lower over the ground than `clear`, m/s.
     pub max_speed: f32,
+    /// How high over the ground it folds at any speed, metres: 0 for a form that folds at any speed
+    /// wherever it is.
+    pub clear: f32,
     /// Which end of the model's fold this form is: 0 the pose the model is built in, 1 the other.
     pub pose: u8,
 }
@@ -627,7 +630,7 @@ mod tests {
             let other = vehicle_def(fold.into);
             let back = other.folds.unwrap_or_else(|| panic!("{} folds into a kind that folds back", def.name));
             assert_eq!(back.into, def.kind, "{}", def.name);
-            assert_eq!((back.seconds, back.max_speed), (fold.seconds, fold.max_speed), "{}: a fold takes as long either way", def.name);
+            assert_eq!(back.seconds, fold.seconds, "{}: a fold takes as long either way", def.name);
             assert_eq!(back.pose + fold.pose, 1, "{}: the two forms are the two ends of the model's fold", def.name);
             assert_eq!((other.seats, other.hp, other.spec.fuel), (def.seats, def.hp, def.spec.fuel), "{}: the fold keeps who is aboard, its health and its fuel", def.name);
             // Each damage slot is the same sort of part in both forms, so what is hurt stays hurt.

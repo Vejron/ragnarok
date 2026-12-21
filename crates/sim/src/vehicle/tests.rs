@@ -4649,6 +4649,8 @@ fn a_car_shifted_in_the_air_keeps_its_pose_and_velocity() {
     let pose = physics.car_pose(1).unwrap();
     assert_eq!((pose.position, pose.rotation), ([0.0, 60.0, 0.0], rotation));
     assert_eq!(physics.car_motion(1).unwrap(), motion);
+    run(&mut physics, DRIVEN, 1);
+    assert_eq!(physics.car_thrust(1).unwrap().1 & THRUST_BRAKE, 0, "slower than its thrusters carry it, they do not brake");
     // It falls level on its thrusters' trim, and a pilot who fires them whenever it falls fast brings
     // it down onto its feet.
     let mut hardest: f32 = 0.0;
@@ -4663,6 +4665,53 @@ fn a_car_shifted_in_the_air_keeps_its_pose_and_velocity() {
     let pose = physics.car_pose(1).unwrap();
     assert!(pose.up_y > 0.97 && (pose.position[1] - SKUA_STAND).abs() < 0.5, "it comes down on its feet and stands: {pose:?}");
     assert!(hardest < 14.0, "its thrusters slow the fall: it meets the ground at {hardest} m/s");
+}
+
+#[test]
+fn a_skua_folded_onto_its_legs_at_flying_speed_brakes_on_its_feet_and_lands_standing() {
+    // The jet flat out, as low as it may fold at that speed, with the pilot's hands off afterwards.
+    let mut physics = Physics::new(&flat()).unwrap();
+    let from = [0.0, SKUA_FOLD_CLEAR, 150.0];
+    physics.add_car(1, KIND_SKUA, from, 0.0);
+    let rotation = physics.car_pose(1).unwrap().rotation;
+    physics.set_car_state(1, from, rotation, CarMotion { linvel: [0.0, 0.0, -SKUA_TOP_SPEED], angvel: [0.0; 3], steer: 0.0, spin: 0.0 }, Some(1.0));
+    assert!(physics.shift_car(1, KIND_SKUA_ROBOT));
+    let pose = run(&mut physics, DRIVEN, 1);
+    assert_ne!(physics.car_thrust(1).unwrap().1 & THRUST_BRAKE, 0, "its feet fire ahead of it");
+    assert!(pose.forward_speed < SKUA_TOP_SPEED - 0.4, "and slow it: {pose:?}");
+    // They shed the speed before it is down, holding it up meanwhile.
+    let mut braked = 0;
+    let mut lowest = f32::MAX;
+    while physics.car_thrust(1).unwrap().1 & THRUST_BRAKE != 0 && braked < 600 {
+        lowest = lowest.min(run(&mut physics, DRIVEN, 1).position[1]);
+        braked += 1;
+    }
+    let slowed = physics.car_pose(1).unwrap();
+    println!("skua braked for {braked} ticks, lowest {lowest}: {slowed:?}");
+    assert!(braked < 240 && slowed.forward_speed <= SKUA_JET_SPEED + 0.1 && slowed.forward_speed > SKUA_JET_SPEED - 1.0, "down to its thrusters' own speed in a few seconds: {slowed:?}");
+    assert!(lowest > SKUA_FOLD_CLEAR - 3.0 && slowed.up_y > 0.97, "level, and still up where it folded: {lowest}, {slowed:?}");
+    assert!(from[2] - slowed.position[2] < 170.0, "within a couple of hundred metres: {slowed:?}");
+    // Then it comes down as from any leap, and stands.
+    let mut upright: f32 = 1.0;
+    for _ in 0..600 {
+        upright = upright.min(run(&mut physics, DRIVEN, 1).up_y);
+    }
+    let stood = physics.car_pose(1).unwrap();
+    println!("skua landed, least upright {upright}: {stood:?}");
+    assert!(upright > 0.9, "it never tips far: {upright}");
+    assert!(stood.up_y > 0.97 && (stood.position[1] - SKUA_STAND).abs() < 0.5 && stood.velocity.iter().all(|v| v.abs() < 0.5), "it stands still on its feet: {stood:?}");
+}
+
+#[test]
+fn a_skua_folded_into_the_jet_at_speed_flies_on() {
+    let mut physics = Physics::new(&flat()).unwrap();
+    let from = [0.0, 40.0, 100.0];
+    physics.add_car(1, KIND_SKUA_ROBOT, from, 0.0);
+    let rotation = physics.car_pose(1).unwrap().rotation;
+    physics.set_car_state(1, from, rotation, CarMotion { linvel: [0.0, 0.0, -SKUA_JET_SPEED], angvel: [0.0; 3], steer: 0.0, spin: 0.0 }, None);
+    assert!(physics.shift_car(1, KIND_SKUA));
+    let pose = run(&mut physics, DRIVEN, 120);
+    assert!((pose.forward_speed - SKUA_JET_SPEED).abs() < 1.5, "its throttle is where its speed was: {pose:?}");
 }
 
 #[test]

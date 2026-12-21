@@ -321,7 +321,7 @@ export class Vehicles implements Presenter<Frame> {
     // A Titan's limbs are where the server has them, read from everyone else as sampled this frame.
     if (model instanceof TitanModel) model.setLimbs(this.world.others?.() ?? null)
     // A Skua is drawn folding to the kind it now is, its legs reaching the ground or the roof under it.
-    if (model instanceof SkuaModel) model.setForm(kind, this.world.dropBelow?.(x, y, z) ?? y - this.world.fx().groundAt(x, z))
+    if (model instanceof SkuaModel) model.setForm(kind, this.world.dropBelow?.(x, y, z) ?? y - this.world.fx().groundAt(x, z), jets)
     // Rocked by the rounds striking it, about the ground under it; a Titan's legs bend to keep its feet
     // where they stand. Not the Titan its own pilot looks out of: the visor would swing through the view.
     const drawnAt: [number, number, number] = [x, y, z]

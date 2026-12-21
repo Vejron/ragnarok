@@ -166,7 +166,7 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 8 | `vitals` | set, owner | The player's own health, the progress of a reload or bandage, stamina, the head's and limbs' health, knockdown and ski state, breath, ghost time, and how wanted by the police they are |
 | 9 | `velocity` | diff | A projectile's velocity, cm/s |
 | 10 | `turret` | set | A gun on a mount: its yaw from the hull and pitch, the shots fired modulo 256 (a client sees a shot as a change in it), how far the last shell flew, heat and `TURRET_*` flags (stowed, jammed, empty) |
-| 11 | `thrust` | set | Air, fuel, battery or a rotor's speed as `air`, and what is firing or flying as `THRUST_*` bits; the driver's prediction resumes from it |
+| 11 | `thrust` | set | Air, fuel, battery or a rotor's speed as `air`, and what is firing, flying or slowing it as `THRUST_*` bits; the driver's prediction resumes from it |
 | 12 | `titan` | set | A Titan's fists and feet, its hands' state, where it is in its walk and its head's turn ([TITAN.md](TITAN.md)) |
 | 13 | `hotbar` | set, owner | The player's five slots, `[item, count, ammo]` |
 | 14 | `arms` | set | A plane's forward guns, heat, bombs and blip switch, or a hen's eggs |

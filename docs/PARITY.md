@@ -155,7 +155,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
   - A backpack or parcel lying about does not bob and spin.
   - A bullet through a pane does not mark what is behind it.
   - No blood in cars.
-  - A Skua's thrusters blow nothing from its feet, and a round leaves no mark on it (its parts have no `hull::Surfaces`).
+  - A Skua's thrusters blow nothing from its feet, lifting it or slowing it, and a round leaves no mark on it (its parts have no `hull::Surfaces`).
   - A Titan's arm is not knocked by the rounds striking it (`Animated::knock`): the Quest's hull marks do not say which part was struck.
 - **Blasts:** the tumbling chunks and the fragments that trail smoke (`Blast::chunks`), the shockwave over the ground, and the earth, sparks and fire thrown ahead the way the shell flew (`lean`).
 - **In the air:** a golf ball's and a disc's flight and their faint streaks.

@@ -6,7 +6,7 @@ import { triangleCount } from './helpers'
 import { kindView } from '@/kinds'
 import { seatHint } from '@/seathints'
 import { touchButtons } from '@/touchbuttons'
-import { KIND_SKUA, KIND_SKUA_ROBOT } from '@/net/codec'
+import { KIND_SKUA, KIND_SKUA_ROBOT, THRUST_BRAKE, THRUST_LIFT } from '@/net/codec'
 import { parseSkuaModel, SkuaModel } from '@/render/skua'
 import { BUTTON_FOLD, SKUA_ARM_DROP, SKUA_ARM_PIVOT, SKUA_ARM_X, SKUA_FOLD_SECONDS, SKUA_GUN_CONVERGE, SKUA_GUN_PIVOTS, SKUA_HIP, SKUA_LEG_LENGTH, SKUA_ROBOT_HALF_EXTENTS } from '@/sim/consts'
 import { vehicleDef } from '@/sim/vehicles'
@@ -25,9 +25,9 @@ beforeAll(async () => {
   await parseSkuaModel(copy.buffer)
 })
 
-/** Draws `skua` for `seconds`, a sixtieth of a second at a time, as `kind` with the ground `drop` under it. */
-function run(skua: SkuaModel, now: { ms: number }, kind: number, drop: number, seconds: number) {
-  skua.setForm(kind, drop)
+/** Draws `skua` for `seconds`, a sixtieth of a second at a time, as `kind` with the ground `drop` under it and its thrusters' `flags`. */
+function run(skua: SkuaModel, now: { ms: number }, kind: number, drop: number, seconds: number, flags = 0) {
+  skua.setForm(kind, drop, flags)
   for (let frame = 0; frame < Math.ceil(seconds * 60); frame++) {
     now.ms += 1000 / 60
     skua.update([0, drop, 0], IDENTITY, 0, [1], kind === KIND_SKUA_ROBOT ? { yaw: 0, pitch: 0, shots: 0, range: 0, heat: 0, flags: 0 } : null)
@@ -102,6 +102,31 @@ describe('SkuaModel', () => {
     expect(skua.walking).toBe(false)
     run(skua, now, KIND_SKUA_ROBOT, STANDING, 0.1)
     expect(skua.walking).toBe(true)
+    skua.dispose()
+  })
+
+  it('blows gas down from its feet as its thrusters lift it, and ahead of it from feet thrown forward as they slow it', () => {
+    const now = { ms: 1000 }
+    vi.spyOn(performance, 'now').mockImplementation(() => now.ms)
+    const skua = new SkuaModel()
+    // High over the ground, its legs hanging.
+    run(skua, now, KIND_SKUA_ROBOT, 40, 1)
+    expect(skua.jets(0)).toEqual([])
+    const lifting = skua.jets(THRUST_LIFT)
+    expect(lifting).toHaveLength(2)
+    for (const jet of lifting) expect(jet.direction.toArray()).toEqual([0, -1, 0])
+    const hung = lifting.map((jet) => jet.at.z)
+    run(skua, now, KIND_SKUA_ROBOT, 40, 1, THRUST_BRAKE)
+    const slowing = skua.jets(THRUST_BRAKE)
+    expect(slowing).toHaveLength(2)
+    slowing.forEach((jet, side) => {
+      expect(jet.at.z).toBeLessThan(hung[side]! - 3)
+      expect(jet.direction.z).toBeLessThan(-0.6)
+      expect(jet.direction.y).toBeLessThan(0)
+    })
+    // The jet has no feet to fire.
+    run(skua, now, KIND_SKUA, 40, 0.1, THRUST_BRAKE)
+    expect(skua.jets(THRUST_BRAKE)).toEqual([])
     skua.dispose()
   })
 

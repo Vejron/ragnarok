@@ -15,7 +15,7 @@ use sim::CarControls;
 /// keeps its own weapons' rounds and heat for when it is folded back.
 ///
 /// A fold is refused while the last one is still being drawn, while it goes faster than the kind's
-/// `Fold::max_speed`, while it is not upright, once it is wrecked or has a wing or a leg shot away,
+/// `Fold::max_speed` lower over the ground than its `Fold::clear`, while it is not upright, once it is wrecked or has a wing or a leg shot away,
 /// and where the other form would not be clear of buildings.
 ///
 /// It runs before `Vehicles`, so the new form is driven by the same tick's input.
@@ -62,7 +62,11 @@ fn fold(world: &mut World, vid: u32) -> bool {
     // A wing or a leg that is gone is gone in both forms.
     let sides = [Part::WingLeft, Part::WingRight].map(|part| part.slot().map_or(1, |slot| parts[slot]));
     let Some(pose) = world.physics.car_pose(vid) else { return false };
-    if sides.contains(&0) || pose.up_y < FOLD_UPRIGHT || vec3::length(pose.velocity) > fold.max_speed {
+    if sides.contains(&0) || pose.up_y < FOLD_UPRIGHT {
+        return false;
+    }
+    // Fast, it folds only with the room under it that the other form needs to slow down in.
+    if vec3::length(pose.velocity) > fold.max_speed && world.physics.car_height(vid).is_none_or(|height| height < fold.clear) {
         return false;
     }
     if !world.physics.shift_car(vid, fold.into) {

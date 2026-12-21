@@ -11,6 +11,7 @@
 use anyhow::{Context, Result};
 use rig::glb::Glb;
 use shared::consts::*;
+use shared::protocol::THRUST_BRAKE;
 use shared::quat::{NO_TURN, about_y, from_axes, rotate, times, undone};
 use shared::vec3::{along as reached_from, dot, length, sub};
 use shared::vehicles::titan::bend;
@@ -38,6 +39,13 @@ const AIR_REACH_FALLING: f32 = 0.95;
 const AIR_SPLAY: f32 = 0.12;
 const AIR_TRAIL: f32 = 0.35;
 const AIR_SWAY: f32 = 0.15;
+/// While its thrusters slow it from flying speed (`THRUST_BRAKE`) it throws its legs out ahead, eased in
+/// over `BRAKE_SECONDS[0]` and back over `[1]`: each `BRAKE_SWING` radians up from hanging towards the
+/// way it flies and `BRAKE_REACH` of its length from hip to ankle, the right `AIR_STAGGER` less, with
+/// its soles turned the way its legs point, as far as its ankles allow.
+const BRAKE_SECONDS: [f32; 2] = [0.4, 0.5];
+const BRAKE_SWING: f32 = 1.15;
+const BRAKE_REACH: f32 = 0.9;
 /// What its joints allow, radians: a thigh swings forward of straight down at most `HIP_FORWARD` and
 /// back `HIP_BACK`, out from its side `HIP_OUT` and in under the body `HIP_IN`; a knee bends only
 /// forwards, as a man's, between `KNEE_BEND`; and a foot tips from its shin at most `ANKLE`.
@@ -256,6 +264,8 @@ pub struct Seen {
     /// The count of rounds its cannon has fired (the `turret` component's), which only needs to change
     /// with each.
     pub shots: u32,
+    /// Its thrusters' `THRUST_*` flags (the `thrust` component's, or its driver's own as predicted).
+    pub flags: u8,
 }
 
 /// One of its feet as it walks: a place on the world's ground that it stands on, or is stepping to.
@@ -295,6 +305,8 @@ pub struct Folder {
     air: f32,
     slump: f32,
     held: [Option<[f32; 3]>; 2],
+    /// How far its legs are thrown out ahead of it, its thrusters slowing it, 0..1, eased.
+    brake: f32,
     /// How far each leg is straightened along the ground, its knee having come down to it, 0..1, eased.
     straight: [f32; 2],
     /// How the hull was turned when last drawn, and how fast it turns, in its own frame, rad/s, eased.
@@ -556,11 +568,13 @@ impl Folder {
         let bracing = if pose == 1 { 1.0 - smooth(fallen_up, BRACE_FROM, up_y) } else { 0.0 };
         let aloft = if standing { 0.0 } else { 1.0 };
         let toward_at = |from: f32, to: f32, rate: f32| if to > from { (from + rate).min(to) } else { (from - rate).max(to) };
+        let slowing = if pose == 1 && seen.flags & THRUST_BRAKE != 0 { 1.0 } else { 0.0 };
         if first {
-            (self.air, self.slump) = (aloft, lying);
+            (self.air, self.slump, self.brake) = (aloft, lying, slowing);
         } else {
             self.air = toward_at(self.air, aloft, dt / if aloft > self.air { AIR_SECONDS } else { LAND_SECONDS });
             self.slump = toward_at(self.slump, lying, dt / SLUMP_SECONDS);
+            self.brake = toward_at(self.brake, slowing, dt / BRAKE_SECONDS[usize::from(slowing < self.brake)]);
         }
         // Its limbs trail the hull's turn: what it starts turning by is taken off how fast they turn with
         // it, and a spring brings them back after it. When it stops dead, landing, they swing on.
@@ -683,7 +697,8 @@ impl Folder {
         self.swing += (astride - self.swing) * (dt * 10.0).min(1.0);
         let pace = if self.feet.is_some() { pace } else { 0.0 };
         self.run += (pace - self.run) * (dt * 6.0).min(1.0);
-        let spread = if self.feet.is_some() { (speed / SKUA_WALK_SPEED).min(1.0) } else { 0.0 };
+        // Slowing on its thrusters it holds them out too.
+        let spread = if self.feet.is_some() { (speed / SKUA_WALK_SPEED).min(1.0) } else { slowing };
         self.spread += (spread - self.spread) * (dt * 6.0).min(1.0);
         if self.shots.is_some_and(|shots| shots != seen.shots) {
             self.armed = RAISED_SECONDS;
@@ -704,6 +719,13 @@ impl Folder {
         let sway = AIR_SWAY * (flying[0] / SKUA_JET_SPEED).clamp(-1.0, 1.0);
         let falling = smooth(AIR_FALL_SPEED[0], AIR_FALL_SPEED[1], -self.climb);
         let (air, slump) = (smooth(0.0, 1.0, self.air), smooth(0.0, 1.0, self.slump));
+        // Slowing on its thrusters its legs are thrown out the way it flies, in the hull's frame: ahead,
+        // unless it is hardly moving over the ground.
+        let brake = smooth(0.0, 1.0, self.brake) * (1.0 - slump);
+        let ahead = if length(flying) > 1.0 { unit(flying) } else { [0.0, 0.0, -1.0] };
+        let kick = unit(std::array::from_fn(|k| down_way[k] * BRAKE_SWING.cos() + ahead[k] * BRAKE_SWING.sin()));
+        // Its soles face the ground, and the way its legs point as it slows.
+        let sole_way = unit(mix(down_way, kick, brake));
         // Only the robot's limbs give: the jet's, and those of one folding, are locked.
         let hung = smooth(0.85, 1.0, amount);
         let trailing = turn_of(self.lag.map(|c| c * air.max(slump) * hung));
@@ -727,6 +749,8 @@ impl Folder {
                 self.held[side] = stood;
             }
             let ankle = mix(stood.or(self.held[side]).unwrap_or(aloft), aloft, air);
+            let thrown: [f32; 3] = std::array::from_fn(|k| hip[k] + (kick[k] + if k == 0 { out * AIR_SPLAY } else { 0.0 }) * reach * (BRAKE_REACH - AIR_STAGGER * side as f32));
+            let ankle = mix(ankle, thrown, brake);
             let ankle = mix(ankle, limp(side, hip, down_way), slump);
             // Off its feet they trail the hull's turn and swing on after it.
             let ankle = reached_from(hip, rotate(trailing, sub(ankle, hip)), 1.0);
@@ -801,9 +825,10 @@ impl Folder {
                 return match bone {
                     Bone::Thigh => Placed { at: root, turn: thigh },
                     Bone::Shin => Placed { at: joint, turn: shin },
-                    // The foot's sole faces the world's ground, but for its toes' tip as it steps.
+                    // The foot's sole faces the world's ground, but for its toes' tip as it steps, and the
+                    // way its leg is thrown as its thrusters slow it.
                     Bone::Foot => {
-                        let sole = slerp(NO_TURN, times(about_x(toes[side]), along(down_way)), soled);
+                        let sole = slerp(NO_TURN, times(about_x(toes[side]), along(sole_way)), soled);
                         Placed { at: reached(joint, shin, shin_length), turn: slerp(sole, ankle_limited(shin, sole), allowed) }
                     }
                 };
@@ -864,7 +889,7 @@ mod tests {
     }
 
     fn seen(kind: u8) -> Seen {
-        Seen { kind, position: [0.0, 6.0, 0.0], rotation: NO_TURN, drop: stand(), aim: [0.0; 2], shots: 0 }
+        Seen { kind, position: [0.0, 6.0, 0.0], rotation: NO_TURN, drop: stand(), aim: [0.0; 2], shots: 0, flags: 0 }
     }
 
     fn part<'a>(rig: &Rig, out: &'a [Placed], name: &str) -> &'a Placed {
@@ -1236,6 +1261,53 @@ mod tests {
     }
 
     #[test]
+    fn slowing_on_its_thrusters_it_throws_its_legs_out_ahead_soles_first_and_trails_them_again_after() {
+        let (rig, mut folder, mut at) = standing();
+        let feet = |out: &[Placed]| [part(&rig, out, "foot_L").at, part(&rig, out, "foot_R").at];
+        let mut out = Vec::new();
+        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+        // In the air and flying fast, its thrusters not yet lit: its legs trail.
+        at.drop = f32::INFINITY;
+        walk(&rig, &mut folder, &mut at, 60.0, 40, |_, _, _, _| {});
+        let (mut was, mut fastest) = (feet(&out), 0.0_f32);
+        walk(&rig, &mut folder, &mut at, 60.0, 1, |_, _, out, _| was = feet(out));
+        assert!(was.iter().all(|foot| foot[2] > SKUA_HIP[2] + 0.5), "trailing: {was:?}");
+        // They light: its legs swing out ahead without a jump, and stay there.
+        at.flags = THRUST_BRAKE;
+        walk(&rig, &mut folder, &mut at, 60.0, 40, |_, _, out, _| {
+            let now = feet(out);
+            fastest = fastest.max((0..2).map(|side| length(sub(now[side], was[side]))).fold(0.0, f32::max));
+            was = now;
+        });
+        assert!(fastest < 0.6, "its feet move at most {fastest} m a frame");
+        walk(&rig, &mut folder, &mut at, 60.0, 1, |_, _, out, _| {
+            for (side, label) in ["L", "R"].into_iter().enumerate() {
+                let [thigh, shin, foot] = ["thigh", "shin", "foot"].map(|bone| *part(&rig, out, &format!("{bone}_{label}")));
+                assert!(foot.at[2] < thigh.at[2] - 3.0 && foot.at[1] < thigh.at[1] - 1.0, "its {label} foot is out ahead of its hip and below it: {foot:?} {thigh:?}");
+                let sole = rotate(foot.turn, [0.0, 0.0, 1.0]);
+                assert!(sole[2] < -0.6 && sole[1] < 0.0, "its {label} sole faces the way it flies: {sole:?}");
+                let (upper, lower) = (rotate(thigh.turn, [0.0, 0.0, 1.0]), rotate(shin.turn, [0.0, 0.0, 1.0]));
+                assert!(near(hip_limited(side, upper), upper, 1e-3), "its {label} hip goes where it cannot: {upper:?}");
+                let bent = knee_bend(upper, lower);
+                assert!((KNEE_BEND[0] - 0.01..KNEE_BEND[1] + 0.01).contains(&bent), "its {label} knee is bent {bent}");
+                let tipped = 2.0 * (0..4).map(|k| shin.turn[k] * foot.turn[k]).sum::<f32>().abs().min(1.0).acos();
+                assert!(tipped < ANKLE + 0.01, "its {label} foot is tipped {tipped} from its shin");
+            }
+        });
+        // Slowed, they go out, and its legs trail it again.
+        at.flags = 0;
+        walk(&rig, &mut folder, &mut at, 15.0, 60, |_, _, _, _| {});
+        walk(&rig, &mut folder, &mut at, 15.0, 1, |_, _, out, _| assert!(feet(out).iter().all(|foot| foot[2] > SKUA_HIP[2] + 0.5), "trailing again: {:?}", feet(out)));
+        // The jet's legs lie locked whatever its flags say.
+        let mut jet = Folder::default();
+        let flying = Seen { kind: KIND_SKUA, drop: f32::INFINITY, ..at };
+        jet.frame(&rig, &flying, 1.0 / 60.0, &mut out);
+        let locked = out.clone();
+        jet.frame(&rig, &Seen { flags: THRUST_BRAKE, ..flying }, 1.0 / 60.0, &mut out);
+        assert_eq!(out, locked);
+    }
+
+    #[test]
     fn its_joints_stay_within_their_limits_however_it_lies() {
         let quarter = std::f32::consts::FRAC_PI_2;
         let about_x = |angle: f32| [(angle * 0.5).sin(), 0.0, 0.0, (angle * 0.5).cos()];
@@ -1441,7 +1513,7 @@ mod tests {
         let rig = rig();
         let mut folder = Folder::default();
         let mut out = Vec::new();
-        let mut at = Seen { kind: KIND_SKUA, position: [0.0, 30.0, 0.0], rotation: NO_TURN, drop: f32::INFINITY, aim: [0.0; 2], shots: 0 };
+        let mut at = Seen { kind: KIND_SKUA, position: [0.0, 30.0, 0.0], rotation: NO_TURN, drop: f32::INFINITY, aim: [0.0; 2], shots: 0, flags: 0 };
         folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
         let first = out.clone();
         // Rolling and pitching hard, high and then a few metres over the ground.

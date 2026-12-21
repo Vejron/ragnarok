@@ -20,7 +20,7 @@ use rapier3d::control::{DynamicRayCastVehicleController, WheelTuning};
 use rapier3d::prelude::*;
 use shared::consts::*;
 use shared::armor::{Part, State, unpack};
-use shared::protocol::{DAMAGE_PARTS, DAMAGE_SLOTS, DAMAGE_WHEELS, THRUST_AIR, THRUST_BOOST, THRUST_GLIDE, THRUST_LIFT, THRUST_LOW_ROTOR, WHEEL_GONE, is_drone, vehicle_hp};
+use shared::protocol::{DAMAGE_PARTS, DAMAGE_SLOTS, DAMAGE_WHEELS, THRUST_AIR, THRUST_BOOST, THRUST_BRAKE, THRUST_GLIDE, THRUST_LIFT, THRUST_LOW_ROTOR, WHEEL_GONE, is_drone, vehicle_hp};
 
 
 mod boat;
@@ -916,12 +916,17 @@ impl Physics {
 
     /// Makes vehicle `id` one of `kind` where it is, as it turns and moves: a machine with two forms
     /// folding into its other one (`VehicleDef::folds`). Its tank starts as a fresh one's of that kind,
-    /// and whatever was hitched to it lets go.
+    /// but for a space fighter's throttle, which starts at the share of its top speed it is making
+    /// along its nose, so one that folds at speed flies on. Whatever was hitched to it lets go.
     pub fn replace_car(&mut self, id: u32, kind: u8) {
         let (Some(pose), Some(motion)) = (self.car_pose(id), self.car_motion(id)) else { return };
         self.remove_car(id);
         self.add_car(id, kind, pose.position, 0.0);
-        self.set_car_state(id, pose.position, pose.rotation, CarMotion { steer: 0.0, spin: 0.0, ..motion }, None);
+        let throttle = match shared::vehicles::vehicle_def(kind).spec.lift {
+            Lift::Fighter(fighter) => Some((pose.forward_speed / fighter.top_speed).clamp(0.0, 1.0)),
+            _ => None,
+        };
+        self.set_car_state(id, pose.position, pose.rotation, CarMotion { steer: 0.0, spin: 0.0, ..motion }, throttle);
     }
 
     /// Folds vehicle `id` into `kind` ([`Physics::replace_car`]) if a vehicle of that kind is clear of
@@ -1702,6 +1707,12 @@ impl Physics {
         let (hit, _) = queries.intersect_shape(Pose::from_translation(Vector::from(position)), shape).next()?;
         let (&car, body) = self.cars.iter().find(|(_, car)| car.owns(hit)).and_then(|(id, car)| Some((id, self.bodies.get(car.body)?)))?;
         Some(CarHit { car, position: body.translation().into(), velocity: body.linvel().into() })
+    }
+
+    /// How high vehicle `id`'s middle is over the terrain under it, metres.
+    pub fn car_height(&self, id: u32) -> Option<f32> {
+        let at = self.bodies.get(self.cars.get(&id)?.body)?.translation();
+        Some(at.y - self.terrain_below(at))
     }
 
     /// Height of the terrain under `at`, metres: what fliers' ceilings are measured from. Buildings

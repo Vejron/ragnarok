@@ -351,6 +351,7 @@ pub const TITAN_JETS: Jets = Jets {
     refill: 0.1,
     speed: TITAN_JET_SPEED,
     push: 5.0,
+    brake: 0.0,
     tilt: 0.15,
     level: 3.0,
     response: 4.0,

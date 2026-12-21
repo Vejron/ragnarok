@@ -1,7 +1,7 @@
 import { Group, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { parsePaintedModel, unlitMaterial } from './models'
 import { GLASSY, MATTE, litMaterial } from './lit'
-import { THRUST_LIFT } from '@/net/codec'
+import { THRUST_BRAKE, THRUST_LIFT } from '@/net/codec'
 import { KIND_SKUA, KIND_SKUA_ROBOT, SKUA_ARM_DROP, SKUA_ARM_PIVOT, SKUA_ARM_X, SKUA_GUN_CONVERGE, SKUA_GUN_PIVOTS } from '@/sim/consts'
 import type { Arms, Turret } from '@/entities/units'
 import { initSync, FoldFrames } from '@/sim/wasm/sim'
@@ -64,6 +64,8 @@ export class SkuaModel implements VehicleModel {
   /** The kind it is drawn as, and how far the ground is under its hull's middle, metres (infinite over none). */
   private kind = KIND_SKUA
   private drop = Infinity
+  /** Its thrusters' `THRUST_*` flags, which its legs are drawn by. */
+  private flags = 0
   /** How its guns are turned from the hull as drawn, radians: the robot's, which its body and arms follow. */
   private aim: [number, number] = [0, 0]
   /** How far into its robot form it is drawn, 0 the jet to 1. */
@@ -86,10 +88,11 @@ export class SkuaModel implements VehicleModel {
     this.feet = ['foot_L', 'foot_R'].map((name) => model.getObjectByName(name)!)
   }
 
-  /** The kind it is drawn as from the next `update` on, and how far under its hull's middle the ground is, metres. */
-  setForm(kind: number, drop: number) {
+  /** The kind it is drawn as from the next `update` on, how far under its hull's middle the ground is, metres, and its thrusters' `THRUST_*` flags. */
+  setForm(kind: number, drop: number, flags = 0) {
     this.kind = kind
     this.drop = drop
+    this.flags = flags
   }
 
   /** Its folding parts, each placed by itself: all of them come off when it goes up. */
@@ -152,12 +155,15 @@ export class SkuaModel implements VehicleModel {
     return began
   }
 
-  /** The thrusters firing for `flags` (`THRUST_*`), where it was last placed: one under each of the robot's feet, blowing down. */
+  /** The thrusters firing for `flags` (`THRUST_*`), where it was last placed: one under each of the robot's feet, blowing the way its sole faces, which is down but while they slow it from flying speed. */
   jets(flags: number): { at: Vector3; direction: Vector3 }[] {
-    if (!(flags & THRUST_LIFT) || !this.walking) return []
+    if (!(flags & (THRUST_LIFT | THRUST_BRAKE)) || !this.walking) return []
     this.root.updateWorldMatrix(true, false)
     const world = new Matrix4().fromArray(this.root.matrixWorld)
-    return this.feet.map((foot) => ({ at: new Vector3(foot.position.x, foot.position.y, foot.position.z).applyMatrix4(world), direction: new Vector3(0, -1, 0) }))
+    return this.feet.map((foot) => ({
+      at: new Vector3(foot.position.x, foot.position.y, foot.position.z).applyMatrix4(world),
+      direction: flags & THRUST_BRAKE ? new Vector3(0, 0, 1).applyQuaternion(foot.quaternion).applyQuaternion(this.root.quaternion) : new Vector3(0, -1, 0),
+    }))
   }
 
   /** The numbers the last frame wrote, read where they are in the module's memory. */
@@ -178,7 +184,7 @@ export class SkuaModel implements VehicleModel {
     this.stamp = now
     // The robot's body and arms follow its guns; the jet's are fixed along its nose.
     this.aim = this.walking && turret ? [turret.yaw, turret.pitch] : [0, 0]
-    this.frames.frame(this.kind, x, y, z, qx, qy, qz, qw, this.drop, this.aim[0], this.aim[1], this.walking && turret ? turret.shots : 0, seconds)
+    this.frames.frame(this.kind, x, y, z, qx, qy, qz, qw, this.drop, this.aim[0], this.aim[1], this.walking && turret ? turret.shots : 0, this.flags, seconds)
     const v = this.frameValues()
     // It rides its legs: lower as its feet spread in a stride.
     this.root.position.y = y + v[LIFT]!

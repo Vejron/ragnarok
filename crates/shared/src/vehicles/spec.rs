@@ -411,6 +411,10 @@ pub struct Jets {
     /// How fast they carry it along its heading with the stick, m/s, and how hard they push to, m/s².
     pub speed: f32,
     pub push: f32,
+    /// How hard they slow it, unasked and at no cost of the tank, while it is in the air and going
+    /// faster over the ground than `speed`, m/s²: a machine folded onto its legs at flying speed sheds
+    /// it before it comes down. 0 for thrusters that do not.
+    pub brake: f32,
     /// In the air: how far it leans with the stick, radians; how hard it is brought level, 1/s; how
     /// quickly its turning follows, 1/s; and how fast it turns, rad/s.
     pub tilt: f32,

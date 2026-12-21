@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 125
+export const PROTOCOL_VERSION = 126
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -4366,9 +4366,14 @@ export const SKUA_ARMOUR_MM = 50.0
 export const SKUA_CANOPY_MM = 4.0
 export const SKUA_CANOPY_WEAK = 3.0
 
-/** How long a fold is drawn for, seconds, and the fastest it can be going when it folds, m/s. */
+/**
+ * How long a fold is drawn for, seconds; the fastest the jet can be going when it folds onto its legs
+ * near the ground, m/s; and how high over the ground it folds at any speed, metres, which is the
+ * room the robot's feet need to slow it from flying speed.
+ */
 export const SKUA_FOLD_SECONDS = 2.2
 export const SKUA_FOLD_MAX_SPEED = 14.0
+export const SKUA_FOLD_CLEAR = 20.0
 
 /** The robot's pelvis as a box, metres: its physics' hull, in the middle of the jet's fuselage. */
 export const SKUA_ROBOT_HALF_EXTENTS = [1.2, 0.75, 1.2] as const
@@ -4455,6 +4460,9 @@ export const SKUA_LEAP_SPEED = 11.0
 export const SKUA_JET_CLIMB = 7.0
 export const SKUA_JET_SPEED = 18.0
 export const SKUA_JET_CEILING = 80.0
+
+/** How hard they slow it when it is folded onto its legs faster than they carry it, m/s². */
+export const SKUA_JET_BRAKE = 30.0
 
 /**
  * Where it is boarded from and where its pilot is set down, in the robot's hull frame: between its

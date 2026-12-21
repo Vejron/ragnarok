@@ -776,6 +776,8 @@ pub const THRUST_AIR: u8 = 1 << 4;
 /// A helicopter's (which sends its rotor's speed as `air`): the rotor is turning slower than
 /// `HELI_LOW_ROTOR` of its governed speed with a pilot aboard, and its lift is going.
 pub const THRUST_LOW_ROTOR: u8 = 1 << 5;
+/// A Skua robot's: the thrusters in its feet are slowing it from flying speed (`Jets::brake`).
+pub const THRUST_BRAKE: u8 = 1 << 6;
 
 /// One hotbar slot: `[item, count, ammo]`. `item` is `ITEM_NONE` for an empty slot; `ammo` is the
 /// rounds left in the magazine of a gun.

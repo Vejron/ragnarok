@@ -48,15 +48,24 @@ Vehicles fall at 9.81 m/s², soldiers at 20: the suspension is tuned round the r
 ## Folding
 
 A kind with two forms names the other in `VehicleDef::folds` (`Fold`: the kind it becomes, how long the
-fold is drawn for, the fastest it may be going, and which of the model's two poses it is). The two are
+fold is drawn for, the fastest it may be going near the ground, the height over the ground from which
+it folds at any speed, and which of the model's two poses it is). The two are
 ordinary kinds, each with its own physics, weapons, seats' views and sound, and their hull frames
 coincide, so a fold leaves the body where it is.
 
 - **The server** (`mechanics/folding.rs`, `Folding`) folds on the driver's fresh press of `BUTTON_FOLD`:
   it swaps the physics body for the other kind's with the same pose and velocity (`Physics::shift_car`),
   changes the entity's `kind`, and swaps its mounts with the other form's, kept aside. It refuses while
-  the machine is wrecked, still folding, faster than `Fold::max_speed`, not upright, or where the other
-  form does not fit. A wreck comes back as the kind it was placed as.
+  the machine is wrecked, still folding, not upright, where the other form does not fit, or faster than
+  `Fold::max_speed` with its middle lower over the terrain than `Fold::clear`: the Skua's robot folds
+  at any speed anywhere, and its jet at any speed from `SKUA_FOLD_CLEAR` up. A wreck comes back as the
+  kind it was placed as.
+- **Speed is kept across a fold.** A space fighter's throttle starts at the share of its top speed it is
+  making along its nose, so a robot that folds at speed flies on as the jet. A robot in the air going
+  faster over the ground than its thrusters carry it (`Jets::speed`) is slowed by them at `Jets::brake`,
+  unasked and at no cost of fuel, while they hold it up (`jet` in `crates/sim`, which says so with
+  `THRUST_BRAKE`): a jet folded flat out sheds its speed in a few seconds before it comes down. It
+  follows from the body's state alone, so the driver's prediction replays it.
 - **The driver's prediction** (`client_core::drive`) is not told ahead: it learns of the fold from the
   snapshot, swaps its own body and eases the correction.
 - **Drawing it** is `client_core::fold`. A `Rig` reads the model's folding nodes and each one's way from
@@ -75,7 +84,9 @@ coincide, so a fold leaves the body where it is.
   only forwards, about one hinge; the foot tips only so far from its shin; and no foot goes into the
   ground, while a knee that comes down to it straightens the leg along it over a quarter of a second.
   Off the ground the legs ease from where they stood into a bent pose that trails the way it
-  flies and reaches for the ground as it falls, and back onto the feet as it lands. Going over, its
+  flies and reaches for the ground as it falls, and back onto the feet as it lands. While its thrusters
+  slow it (`THRUST_BRAKE`, in `Seen::flags`) its legs are thrown out ahead the way it flies, soles
+  first, and its arms held out. Going over, its
   arms reach out for the ground, as far as keeps its hands off it, and the gun arm drops; past its
   gait's `fallen_up` it stops walking and its legs go limp along its body, straight when it lies face
   down. Its arms, and its legs off the ground, trail the hull as it starts to turn and swing on when it

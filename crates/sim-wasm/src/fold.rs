@@ -53,8 +53,8 @@ impl FoldFrames {
     /// turned `yaw` and `pitch` from the hull and `shots` rounds fired from them (`Folder::frame`). What
     /// it says is at `outPtr`.
     #[allow(clippy::too_many_arguments)]
-    pub fn frame(&mut self, kind: u8, x: f64, y: f64, z: f64, qx: f32, qy: f32, qz: f32, qw: f32, drop: f32, yaw: f32, pitch: f32, shots: u32, seconds: f32) {
-        let seen = Seen { kind, position: [x, y, z], rotation: [qx, qy, qz, qw], drop, aim: [yaw, pitch], shots };
+    pub fn frame(&mut self, kind: u8, x: f64, y: f64, z: f64, qx: f32, qy: f32, qz: f32, qw: f32, drop: f32, yaw: f32, pitch: f32, shots: u32, flags: u8, seconds: f32) {
+        let seen = Seen { kind, position: [x, y, z], rotation: [qx, qy, qz, qw], drop, aim: [yaw, pitch], shots, flags };
         let told = self.folder.frame(&self.rig, &seen, seconds, &mut self.placed);
         self.out[AMOUNT] = told.amount;
         self.out[BEGAN] = f32::from(u8::from(told.began));
@@ -95,14 +95,14 @@ mod tests {
         let mut frames = FoldFrames::read(&glb).unwrap();
         let names = frames.names();
         assert_eq!(frames.out.len(), PARTS + names.len() * PART);
-        frames.frame(KIND_SKUA, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 1.0, 6.8, 0.0, 0.0, 0, 0.016);
+        frames.frame(KIND_SKUA, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 1.0, 6.8, 0.0, 0.0, 0, 0, 0.016);
         assert_eq!(frames.out[AMOUNT..PARTS], [0.0; 5]);
         // Folded, it is drawn part of the way there, and the fold is said to have begun.
-        frames.frame(KIND_SKUA_ROBOT, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 1.0, 6.8, 0.0, 0.0, 0, 0.5);
+        frames.frame(KIND_SKUA_ROBOT, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 1.0, 6.8, 0.0, 0.0, 0, 0, 0.5);
         assert!(frames.out[AMOUNT] > 0.1 && frames.out[AMOUNT] < 0.5 && frames.out[BEGAN] == 1.0, "{:?}", &frames.out[..PARTS]);
         // Seen first as the robot, its right thigh hangs from its hip.
         let mut robot = FoldFrames::read(&glb).unwrap();
-        robot.frame(KIND_SKUA_ROBOT, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 1.0, 6.8, 0.0, 0.0, 0, 0.016);
+        robot.frame(KIND_SKUA_ROBOT, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 1.0, 6.8, 0.0, 0.0, 0, 0, 0.016);
         let at = PARTS + names.iter().position(|name| name == "thigh_R").unwrap() * PART;
         assert_eq!(robot.out[at..at + 3], SKUA_HIP);
         assert_eq!(robot.out_ptr(), robot.out.as_ptr() as usize);

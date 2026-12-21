@@ -232,7 +232,9 @@ pub(crate) fn flap(body: &mut RigidBody, controls: CarControls, stamina: &mut f3
 /// legs' balance cannot, lean it with the stick and turn it with the steering. Jump held in the air
 /// fires them: they hold a climb that fades out below the ceiling over `floor` (so held on the way
 /// down they break the fall), and carry it along its heading with the stick. Leaping and thrust drain
-/// `fuel`, which comes back on the ground with jump let go; with none left it falls. A fallen or
+/// `fuel`, which comes back on the ground with jump let go; with none left it falls. In the air and
+/// faster over the ground than `jets.speed`, thrusters with a `brake` slow it to that, holding it up
+/// meanwhile, whatever its pilot holds and at no cost of fuel. A fallen or
 /// wrecked one does none of it. Everything is a function of the body's state, the fuel and the
 /// controls, so the client can replay it.
 #[allow(clippy::too_many_arguments)]
@@ -267,6 +269,16 @@ pub(crate) fn jet(body: &mut RigidBody, gait: &Gait, jets: &shared::vehicles::Je
     wanted.y = -steer * jets.yaw;
     let current = body.angvel();
     body.set_angvel(current + (wanted - current) * (jets.response * dt).min(1.0), true);
+    // Going faster over the ground than they carry it (folded onto its legs at flying speed), they fire
+    // ahead of it unasked: they slow it to their own speed, hold its weight and stop its sink.
+    let over = Vector::new(body.linvel().x, 0.0, body.linvel().z);
+    let pace = over.length();
+    if jets.brake > 0.0 && pace > jets.speed {
+        let mut push = over * (-((pace - jets.speed) / dt).min(jets.brake) / pace);
+        push.y = CAR_GRAVITY + (-rising * jets.gain).clamp(-jets.accel, jets.accel);
+        body.add_force(push * mass, true);
+        return flags | THRUST_BRAKE;
+    }
     if !controls.hop || *fuel <= 0.0 {
         return flags;
     }

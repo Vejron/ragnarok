@@ -106,15 +106,36 @@ fn a_fold_keeps_the_pilot_health_damage_and_fuel_and_stands_it_up_where_it_was()
 }
 
 #[test]
-fn no_fold_while_too_fast_rolled_over_or_wrecked() {
+fn a_fast_jet_folds_only_high_up_and_the_robot_folds_at_any_speed() {
     let (mut game, pilot, vid, mut seq) = piloted();
-    // Flying faster than a fold allows.
     let pose = game.world.physics.car_pose(vid).unwrap();
-    let fast = sim::CarMotion { linvel: [0.0, 0.0, -(SKUA_FOLD_MAX_SPEED + 6.0)], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
-    game.world.physics.set_car_state(vid, [0.0, 40.0, 0.0], pose.rotation, fast, Some(1.0));
+    let fast = sim::CarMotion { linvel: [0.0, 0.0, -SKUA_TOP_SPEED], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
+    // Flat out with too little room under it for the robot to slow down in.
+    game.world.physics.set_car_state(vid, [0.0, SKUA_FOLD_CLEAR - 5.0, 150.0], pose.rotation, fast, Some(1.0));
     hold(&mut game, pilot, &mut seq, BUTTON_FOLD, 2);
-    assert_eq!(kind(&game, vid), KIND_SKUA, "too fast");
+    assert_eq!(kind(&game, vid), KIND_SKUA, "too fast so low");
     hold(&mut game, pilot, &mut seq, 0, 2);
+    // Higher, it folds at that speed, and the robot's feet slow it.
+    game.world.physics.set_car_state(vid, [0.0, SKUA_FOLD_CLEAR + 20.0, 150.0], pose.rotation, fast, Some(1.0));
+    hold(&mut game, pilot, &mut seq, BUTTON_FOLD, 2);
+    assert_eq!(kind(&game, vid), KIND_SKUA_ROBOT, "fast, with room under it");
+    hold(&mut game, pilot, &mut seq, 0, FOLD_TICKS);
+    let slowed = game.world.physics.car_pose(vid).unwrap();
+    assert!(slowed.forward_speed < SKUA_TOP_SPEED - 40.0 && slowed.up_y > 0.97, "braking on its feet: {slowed:?}");
+    // The robot folds back however fast and low it is, and the jet flies on at that speed.
+    let quick = sim::CarMotion { linvel: [0.0, 0.0, -40.0], ..fast };
+    game.world.physics.set_car_state(vid, [0.0, 10.0, 100.0], pose.rotation, quick, None);
+    hold(&mut game, pilot, &mut seq, BUTTON_FOLD, 2);
+    assert_eq!(kind(&game, vid), KIND_SKUA, "the robot at any speed");
+    let flying = game.world.physics.car_pose(vid).unwrap();
+    assert!(flying.forward_speed > 35.0, "it keeps its speed: {flying:?}");
+}
+
+#[test]
+fn no_fold_while_rolled_over_or_wrecked() {
+    let (mut game, pilot, vid, mut seq) = piloted();
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    let fast = sim::CarMotion { linvel: [0.0; 3], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
     // On its side.
     let still = sim::CarMotion { linvel: [0.0; 3], ..fast };
     let side = std::f32::consts::FRAC_1_SQRT_2;

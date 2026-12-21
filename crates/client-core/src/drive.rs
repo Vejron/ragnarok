@@ -606,6 +606,54 @@ mod tests {
     }
 
     #[test]
+    fn a_jet_folded_at_speed_is_predicted_slowing_on_its_feet_as_the_server_has_it() {
+        use shared::consts::SKUA_JET_SPEED;
+        use shared::protocol::{KIND_SKUA, KIND_SKUA_ROBOT, THRUST_BRAKE};
+        let (mut server, at) = world();
+        let (mut client, _) = world();
+        // High up and fast, its throttle where its speed is.
+        let high = [at[0], at[1] + 60.0, at[2]];
+        server.physics.add_car(9, KIND_SKUA, high, 0.0);
+        let rotation = server.physics.car_pose(9).unwrap().rotation;
+        let nose = shared::quat::rotate(rotation, [0.0, 0.0, -1.0]);
+        let fast = CarMotion { linvel: nose.map(|c| c * 60.0), angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
+        server.physics.set_car_state(9, high, rotation, fast, Some(60.0 / shared::consts::SKUA_TOP_SPEED));
+        let told = |server: &Physics, kind: u8| {
+            let (pose, motion) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap());
+            Driven { kind, tank: server.car_thrust(9).map(|(tank, _)| tank), ..Driven { id: 9, position: pose.position, rotation: pose.rotation, motion, ..snapshot_of(KIND_SKUA) } }
+        };
+        let mut driver = Driver::default();
+        let idle = |seq: u32| InputFrame { seq, ..Default::default() };
+        driver.reconcile(&mut client.physics, 0, &told(&server.physics, KIND_SKUA), Some(0), &[]);
+        let mut kind = KIND_SKUA;
+        let (mut braked, mut worst) = (false, 0.0f32);
+        for seq in 1..=180u32 {
+            driver.apply(&mut client.physics, idle(seq));
+            let heard = seq.saturating_sub(BEHIND);
+            if seq == 30 {
+                assert!(server.physics.shift_car(9, KIND_SKUA_ROBOT));
+                kind = KIND_SKUA_ROBOT;
+            }
+            server.physics.drive_car(9, CarControls::driven(kind, &idle(heard.max(1))), TICK_DT);
+            server.physics.step_cars(TICK_DT);
+            braked |= client.physics.car_thrust(9).is_some_and(|(_, flags)| flags & THRUST_BRAKE != 0);
+            if seq % 3 == 0 {
+                driver.reconcile(&mut client.physics, heard, &told(&server.physics, kind), Some(seq), &[]);
+                // The fold itself comes as a surprise; after it the prediction brakes as the server does.
+                if seq > 36 {
+                    worst = worst.max(driver.last_correction);
+                }
+            }
+        }
+        // The body predicted, rather than what is drawn, which is still easing the fold's surprise in.
+        let (ours, theirs) = (client.physics.car_pose(9).unwrap(), server.physics.car_pose(9).unwrap());
+        assert!(braked, "the prediction's own thrusters slowed it");
+        assert!(theirs.forward_speed < SKUA_JET_SPEED + 0.5, "the server's has slowed: {theirs:?}");
+        assert!(worst < 0.3, "put right by {worst} m");
+        assert!((0..3).all(|k| (ours.position[k] - theirs.position[k]).abs() < 2.0), "the prediction is where the server's is, a few inputs ahead: {:?} against {:?}", ours.position, theirs.position);
+    }
+
+    #[test]
     fn a_driver_who_gets_out_predicts_nothing_and_the_inputs_made_meanwhile_are_kept() {
         let (mut client, at) = world();
         let (mut server, _) = world();

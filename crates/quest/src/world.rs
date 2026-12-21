@@ -2704,7 +2704,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             let walking = shown.kind == KIND_SKUA_ROBOT;
                             let aim = if walking { shown.turret() } else { (0.0, 0.0) };
                             let shots = shown.entity.turret.as_ref().map_or(0, |turret| u32::from(turret.shots));
-                            let seen = client_core::fold::Seen { kind: shown.kind, position, rotation: orientation, drop, aim: [aim.0, aim.1], shots };
+                            let flags = shown.entity.thrust.as_ref().map_or(0, |thrust| thrust.flags);
+                            let seen = client_core::fold::Seen { kind: shown.kind, position, rotation: orientation, drop, aim: [aim.0, aim.1], shots, flags };
                             let told = folder.frame(&fold.rig, &seen, seconds, &mut folded);
                             // It rides its legs: lower as its feet spread in a stride.
                             let riding = [position[0], position[1] + f64::from(told.lift), position[2]];

@@ -73,9 +73,12 @@ pub const SKUA_ARMOUR_MM: f32 = 50.0;
 pub const SKUA_CANOPY_MM: f32 = 4.0;
 pub const SKUA_CANOPY_WEAK: f32 = 3.0;
 
-/// How long a fold is drawn for, seconds, and the fastest it can be going when it folds, m/s.
+/// How long a fold is drawn for, seconds; the fastest the jet can be going when it folds onto its legs
+/// near the ground, m/s; and how high over the ground it folds at any speed, metres, which is the
+/// room the robot's feet need to slow it from flying speed.
 pub const SKUA_FOLD_SECONDS: f32 = 2.2;
 pub const SKUA_FOLD_MAX_SPEED: f32 = 14.0;
+pub const SKUA_FOLD_CLEAR: f32 = 20.0;
 
 /// The robot's pelvis as a box, metres: its physics' hull, in the middle of the jet's fuselage.
 pub const SKUA_ROBOT_HALF_EXTENTS: [f32; 3] = [1.2, 0.75, 1.2];
@@ -135,6 +138,8 @@ pub const SKUA_LEAP_SPEED: f32 = 11.0;
 pub const SKUA_JET_CLIMB: f32 = 7.0;
 pub const SKUA_JET_SPEED: f32 = 18.0;
 pub const SKUA_JET_CEILING: f32 = 80.0;
+/// How hard they slow it when it is folded onto its legs faster than they carry it, m/s².
+pub const SKUA_JET_BRAKE: f32 = 30.0;
 /// Where it is boarded from and where its pilot is set down, in the robot's hull frame: between its
 /// feet, and a few metres ahead of them.
 pub const SKUA_ROBOT_BOARD: [f32; 3] = [0.0, -6.8, 0.0];
@@ -287,6 +292,7 @@ const SKUA_JETS: Jets = Jets {
     refill: 0.15,
     speed: SKUA_JET_SPEED,
     push: 6.0,
+    brake: SKUA_JET_BRAKE,
     tilt: 0.2,
     level: 4.0,
     response: 5.0,
@@ -357,7 +363,7 @@ pub(super) const SKUA: VehicleDef = VehicleDef {
     board: None,
     exit: None,
     doors: NO_DOORS,
-    folds: Some(Fold { into: KIND_SKUA_ROBOT, seconds: SKUA_FOLD_SECONDS, max_speed: SKUA_FOLD_MAX_SPEED, pose: 0 }),
+    folds: Some(Fold { into: KIND_SKUA_ROBOT, seconds: SKUA_FOLD_SECONDS, max_speed: SKUA_FOLD_MAX_SPEED, clear: SKUA_FOLD_CLEAR, pose: 0 }),
 };
 
 pub(super) const SKUA_ROBOT: VehicleDef = VehicleDef {
@@ -422,7 +428,7 @@ pub(super) const SKUA_ROBOT: VehicleDef = VehicleDef {
     board: Some(SKUA_ROBOT_BOARD),
     exit: Some(SKUA_ROBOT_EXIT),
     doors: NO_DOORS,
-    folds: Some(Fold { into: KIND_SKUA, seconds: SKUA_FOLD_SECONDS, max_speed: SKUA_FOLD_MAX_SPEED, pose: 1 }),
+    folds: Some(Fold { into: KIND_SKUA, seconds: SKUA_FOLD_SECONDS, max_speed: SKUA_FOLD_MAX_SPEED, clear: 0.0, pose: 1 }),
 };
 
 /// The missiles either form fires with G, from `tubes`.
