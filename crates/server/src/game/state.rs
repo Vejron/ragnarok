@@ -185,7 +185,7 @@ pub const TEAM_NONE: u8 = 0;
 /// The team bots are on unless placed on another.
 pub const TEAM_BOTS: u8 = 1;
 /// Bots a room holds, on top of the `MAX_PLAYERS` people: bots never take a person's place.
-pub const MAX_BOTS: usize = 64;
+pub const MAX_BOTS: usize = 128;
 /// How good a shot a bot is unless placed with another skill: 0 is a raw recruit, 1 a marksman.
 pub const DEFAULT_SKILL: f32 = 0.5;
 

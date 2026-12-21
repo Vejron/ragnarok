@@ -197,3 +197,53 @@ fn it_goes_through_a_wall_where_a_piece_has_been_broken() {
     let through = length(from, &grid.find_path(&physics, &map, feet(from), feet(to), &mut plenty()).expect("a way through"));
     assert!(through < 30.0, "walked {through} m, not through the gap");
 }
+
+#[test]
+fn ground_prepared_beforehand_is_not_built_again_by_a_search_across_it() {
+    let (map, physics) = world(&[[-20, 0, 20, 2]]);
+    let mut grid = NavGrid::default();
+    grid.prepare(&physics, &map, [0.0, 0.0], 60.0);
+    let built = grid.fresh;
+    assert!(grid.find_path(&physics, &map, feet([0.0, -10.0]), feet([0.0, 12.0]), &mut plenty()).is_some());
+    assert_eq!(grid.fresh, built);
+}
+
+/// Not a regression test: what building a chunk takes against looking at a cell, for `CHUNK_COST`.
+/// `RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo test --release -p server -- --ignored --nocapture chunk_cost`
+#[test]
+#[ignore]
+fn chunk_cost_in_cells() {
+    use std::time::{Duration, Instant};
+    let path = std::env::var_os("RAGNAROK_WORLD")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/world/world.msgpack"));
+    let (map, _) = crate::read_world(&path).expect("a world");
+    let game = crate::game::Game::new(map, 0).unwrap();
+    let (physics, map) = (&game.world.physics, &game.world.map);
+    let (mut building, mut chunks, mut looking, mut cells) = (Duration::ZERO, 0u32, Duration::ZERO, 0usize);
+    for spawn in &map.spawns {
+        let [x, z] = [spawn[0] as f32 / 100.0, spawn[1] as f32 / 100.0];
+        let mut grid = NavGrid::default();
+        let (ci, cj) = cell_of([x, z]);
+        let started = Instant::now();
+        for (di, dj) in (-3..=3).flat_map(|di| (-3..=3).map(move |dj| (di, dj))) {
+            let key = (ci.div_euclid(CHUNK) + di, cj.div_euclid(CHUNK) + dj);
+            grid.chunks.insert(key, build_chunk(physics, map, key));
+            chunks += 1;
+        }
+        building += started.elapsed();
+        for (dx, dz) in [(35.0, 10.0), (-35.0, 20.0), (15.0, -35.0)] {
+            let height = |x, z| map.ground.height_at(x, z);
+            let mut budget = 1_000_000;
+            grid.fresh = 0;
+            let started = Instant::now();
+            grid.search(physics, map, [x, height(x, z), z], [x + dx, height(x + dx, z + dz), z + dz], &mut budget);
+            if grid.fresh == 0 {
+                looking += started.elapsed();
+                cells += 1_000_000 - budget;
+            }
+        }
+    }
+    let (chunk, cell) = (building / chunks, looking.as_secs_f64() / cells.max(1) as f64);
+    println!("a chunk {chunk:?}, a cell {:.0} ns: a chunk is {:.0} cells", cell * 1e9, chunk.as_secs_f64() / cell);
+}

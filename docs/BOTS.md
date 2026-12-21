@@ -181,7 +181,7 @@ Each tick a bot listens to the noises made since it last listened (`Noise` event
 - When someone stands against a wall, their own cell is blocked. The search then starts or ends at the nearest open cell within 2 m whose floor is at their height, and still finishes at their feet.
 - Before searching, it floods the ground round each end, up to 400 cells. An end on a small island, such as a roof, a walled yard or the inside of a building, is found out this way, without searching thousands of cells for a way that is not there.
 
-**When a bot looks for a way.** It looks when it has none, when its goal has moved more than 2 m, and every 2 s on the way. Fighting needs no way: it walks straight at someone it can see. All the bots together look at no more than 8,000 cells a tick, and building a chunk counts as 200, so the grid built round every bot in the first ticks is spread over a few ticks. One search stops at 6,000 cells (about an 80 m square). A bot whose turn has not come yet, or whose search found nothing, heads straight for its goal.
+**When a bot looks for a way.** It looks when it has none, when its goal has moved more than 2 m, and every 2 s on the way. Fighting needs no way: it walks straight at someone it can see. All the bots together look at no more than 8,000 cells a tick, and building a chunk counts as 1,000, so the grid built round every bot in the first ticks is spread over a few ticks. One search stops at 6,000 cells (about an 80 m square). A bot whose turn has not come yet, or whose search found nothing, heads straight for its goal.
 
 ## Keeping apart
 

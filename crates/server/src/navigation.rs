@@ -17,7 +17,7 @@ use sim::Physics;
 use shared::consts::CAPSULE_RADIUS;
 use shared::world::WorldFile;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
 /// The side of a cell, metres.
 pub const CELL: f32 = 1.0;
@@ -42,8 +42,8 @@ const ISLAND: usize = 400;
 /// How far round an end that is not open (someone standing against a wall) a search looks for an
 /// open cell to start or finish at, cells.
 const NEAR_OPEN: i32 = 2;
-/// What building a chunk costs, counted in the cells a search looks at: about as long.
-const CHUNK_COST: usize = 200;
+/// What building a chunk costs, counted in the cells a search looks at: about as long (`chunk_cost_in_cells`).
+const CHUNK_COST: usize = 1_000;
 /// A cell is shut when a fence or wall passes this near its middle, metres: over half a cell's
 /// diagonal, so no step from cell to cell, straight or slanting, crosses one however thin it is.
 const FENCE_REACH: f32 = 0.75;
@@ -60,7 +60,7 @@ const AROUND: [Cell; 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-
 pub struct NavGrid {
     /// Built chunks by chunk coordinates: each cell's floor height, row by row, NaN if blocked.
     chunks: HashMap<Cell, Box<[f32]>>,
-    /// Chunks built since `take_built` was last called.
+    /// Chunks built so far.
     fresh: usize,
 }
 
@@ -158,10 +158,11 @@ impl NavGrid {
     }
 
     /// The cells joined to `cell`, if there are fewer than `ISLAND` of them; `None` if there are more.
+    /// It spreads evenly, nearest first, so that it looks at (and builds) only the ground close by.
     fn island(&mut self, physics: &Physics, map: &WorldFile, cell: Cell) -> Option<HashSet<Cell>> {
         let mut seen = HashSet::from([cell]);
-        let mut todo = vec![cell];
-        while let Some(at) = todo.pop() {
+        let mut todo = VecDeque::from([cell]);
+        while let Some(at) = todo.pop_front() {
             for (di, dj) in SIDES {
                 let next = (at.0 + di, at.1 + dj);
                 if !seen.contains(&next) && self.joins(physics, map, at, next) {
@@ -169,7 +170,7 @@ impl NavGrid {
                         return None;
                     }
                     seen.insert(next);
-                    todo.push(next);
+                    todo.push_back(next);
                 }
             }
         }
@@ -245,6 +246,17 @@ impl NavGrid {
         };
         *budget = budget.saturating_sub(searched);
         found.then(|| self.smooth(physics, map, from, to, trace(&came, start, goal)))
+    }
+
+    /// Builds the grid within `radius` metres of `at` now, where many are about to walk, so that no
+    /// search has to: a chunk takes about a third of a millisecond.
+    pub fn prepare(&mut self, physics: &Physics, map: &WorldFile, at: [f32; 2], radius: f32) {
+        let (from, to) = (cell_of(at.map(|v| v - radius)), cell_of(at.map(|v| v + radius)));
+        for ci in from.0.div_euclid(CHUNK)..=to.0.div_euclid(CHUNK) {
+            for cj in from.1.div_euclid(CHUNK)..=to.1.div_euclid(CHUNK) {
+                self.floor(physics, map, (ci * CHUNK, cj * CHUNK));
+            }
+        }
     }
 
     /// The cells of a found way cut down to its corners: from each corner, on to the furthest

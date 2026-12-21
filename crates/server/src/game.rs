@@ -1711,11 +1711,14 @@ mod tests {
             let (x, z) = (player.character.position[0], player.character.position[2]);
             player.character.position[1] = game.world.map.ground.height_at(x, z) + sim::STANDING_Y + 0.5;
         }
+        // `ARMIES=1`: the bots and crews are dealt to two sides that fight each other.
+        let armies = std::env::var_os("ARMIES").is_some();
+        let side = |n: usize| if armies { TEAM_BOTS + (n % 2) as u8 } else { TEAM_BOTS };
         // `BOTS=n`: that many bots as well, spread over the spawn points among the players, on made-up loops.
         let bots: usize = std::env::var("BOTS").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
         for n in 0..bots {
             let at = if spawns.is_empty() { [(n % 8) as f32 * 70.0 - 245.0, (n / 8) as f32 * 70.0 - 245.0] } else { spawns[n * spawns.len() / bots.max(1) % spawns.len()] };
-            game.add_bot(at, TEAM_BOTS, Vec::new()).expect("BOTS is at most MAX_BOTS");
+            game.add_bot(at, side(n), Vec::new()).expect("BOTS is at most MAX_BOTS");
         }
         // `TANKS=n`: that many tank crews as well, at the spawn points from the last back, driving along the roads.
         // `VEHICLES=n`: top the room up to n parked jeeps in a grid on the open ground, past `MAX_VEHICLES`
@@ -1735,7 +1738,7 @@ mod tests {
             if crews.len() == tanks {
                 break;
             }
-            if let Some((vid, _)) = game.add_crew(["Driver".into(), "Gunner".into()], at, TEAM_BOTS, Vec::new()) {
+            if let Some((vid, _)) = game.add_crew(["Driver".into(), "Gunner".into()], at, side(crews.len()), Vec::new()) {
                 crews.push((vid, game.world.physics.car_pose(vid).map(|pose| pose.position)));
             }
         }
@@ -1755,6 +1758,7 @@ mod tests {
         }
         let (mut step_total, mut step_max, mut snap_total) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
         let mut after_total = Duration::ZERO;
+        let mut took_each: Vec<Duration> = Vec::new();
         let (mut datagram_bytes, mut datagrams) = (0usize, 0usize);
         let ticks = 600u32;
         let mut per_mechanic = vec![Duration::ZERO; game.mechanics.len()];
@@ -1794,6 +1798,7 @@ mod tests {
             after_total += at.elapsed();
             let took = started.elapsed();
             step_total += took;
+            took_each.push(took);
             if took > step_max {
                 (step_max, worst_tick) = (took, this_tick.clone());
             }
@@ -1823,6 +1828,8 @@ mod tests {
         println!("the worst tick's three dearest mechanics: {:?}", &worst[..3.min(worst.len())]);
         println!("after the mechanics (reactions, feedback, events, trails): {:?}", after_total / ticks);
         println!("tick: avg {:?}, worst {:?}; snapshots for the room: avg {:?} per call (every {SNAPSHOT_EVERY} ticks); budget {budget:?}", step_total / ticks, step_max, snap_total / (ticks / SNAPSHOT_EVERY));
+        took_each.sort();
+        println!("tick p99 without snapshots: {:?}", took_each[took_each.len() * 99 / 100]);
         println!("snapshot bytes: {} a player a snapshot, over {datagrams}", datagram_bytes / datagrams.max(1));
         if game.world.traffic > 0.0 {
             println!("{}", game.mechanic::<crate::mechanics::Traffic>().map(crate::mechanics::Traffic::report).unwrap_or_default());
@@ -1834,6 +1841,114 @@ mod tests {
             std::hint::black_box(game.replicated());
         }
         println!("reading the world as components: {:?}", started.elapsed() / runs);
+    }
+
+    /// Not a regression test: what a tick costs while two armies of fifty fight, each of `CREWS` tank
+    /// crews (18) and the rest on foot, starting `APART` metres (160) from each other and making for the
+    /// other's ground, watched by `PEOPLE` players (8). `PREPARED=0` leaves the walking grid
+    /// to be built as they go. Nobody starts inside anything, which would cost
+    /// more than the battle does. Runs `SECONDS` (30) of it.
+    /// `RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo test --release -p server -- --ignored --nocapture two_armies_tick_cost`
+    #[test]
+    #[ignore]
+    fn two_armies_tick_cost() {
+        use std::time::Instant;
+        let setting = |name: &str, usual: usize| std::env::var(name).ok().map_or(usual, |n| n.parse().expect("a whole number"));
+        let (crews, people, apart, seconds) = (setting("CREWS", 18), setting("PEOPLE", 8), setting("APART", 160) as f32, setting("SECONDS", 30));
+        let path = std::env::var_os("RAGNAROK_WORLD")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/world/world.msgpack"));
+        let (map, _) = crate::read_world(&path).expect("a world");
+        let mut game = Game::new(map, 0).unwrap();
+        let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let spawns: Vec<[f32; 2]> = game.world.map.spawns.iter().map(|s| [s[0] as f32 / 100.0, s[1] as f32 / 100.0]).collect();
+        // The two spawn points whose distance is nearest the one asked for.
+        let (a, b) = (0..spawns.len())
+            .flat_map(|a| (0..a).map(move |b| (a, b)))
+            .min_by(|&(a, b), &(c, d)| (far(spawns[a], spawns[b]) - apart).abs().total_cmp(&(far(spawns[c], spawns[d]) - apart).abs()))
+            .expect("two spawn points");
+        let bases = [spawns[a], spawns[b]];
+        // Open spots round a point, nearest first, a grid of `step` metres.
+        let spots = |game: &Game, at: [f32; 2], step: f32| -> Vec<[f32; 2]> {
+            let mut found: Vec<[f32; 2]> = (-15..=15).flat_map(|x| (-15..=15).map(move |z| [at[0] + x as f32 * step, at[1] + z as f32 * step])).collect();
+            found.retain(|&spot| crate::mechanics::spawn_usable(&game.world.map, spot.map(to_cm)));
+            found.sort_by(|&p, &q| far(p, at).total_cmp(&far(q, at)));
+            found
+        };
+        let mut tanks: Vec<(u32, [f32; 2])> = Vec::new();
+        for (side, &base) in bases.iter().enumerate() {
+            let team = TEAM_BOTS + side as u8;
+            let route = vec![bases[1 - side], base];
+            let mut placed = 0;
+            for spot in spots(&game, base, 12.0) {
+                if placed == crews {
+                    break;
+                }
+                if tanks.iter().all(|&(_, tank)| far(tank, spot) > 11.0) && let Some((vid, _)) = game.add_crew(["Driver".into(), "Gunner".into()], spot, team, route.clone()) {
+                    tanks.push((vid, spot));
+                    placed += 1;
+                }
+            }
+            assert_eq!(placed, crews, "room for every crew");
+        }
+        for (side, &base) in bases.iter().enumerate() {
+            let clear: Vec<[f32; 2]> = spots(&game, base, 5.0).into_iter().filter(|&spot| tanks.iter().all(|&(_, tank)| far(tank, spot) > 8.0)).collect();
+            for &spot in clear.iter().take(50 - 2 * crews) {
+                game.add_bot(spot, TEAM_BOTS + side as u8, vec![bases[1 - side], base]).expect("room for every soldier");
+            }
+        }
+        let middle = [(bases[0][0] + bases[1][0]) / 2.0, (bases[0][1] + bases[1][1]) / 2.0];
+        let mut inboxes = Vec::new();
+        for spot in spots(&game, middle, 7.0).into_iter().filter(|&spot| tanks.iter().all(|&(_, tank)| far(tank, spot) > 8.0)).take(people) {
+            let (outbox, inbox) = mpsc::channel(4096);
+            let (reply, mut response) = oneshot::channel();
+            game.handle(Command::Join { outbox, reply, profile: Default::default() });
+            let id = response.try_recv().unwrap().unwrap();
+            let ground = game.world.map.ground.height_at(spot[0], spot[1]);
+            game.world.entities.of_mut::<Player>(id).character = sim::Character { position: [spot[0], ground + sim::STANDING_Y + 0.1, spot[1]], ..Default::default() };
+            inboxes.push(inbox);
+        }
+        // As a battle does before it starts: the ground they will walk on.
+        let started = Instant::now();
+        if setting("PREPARED", 1) == 1 {
+            game.world.nav.prepare(&game.world.physics, &game.world.map, middle, far(bases[0], bases[1]) / 2.0 + 120.0);
+            println!("grid prepared in {:?}", started.elapsed());
+        }
+        println!("{} bots, {} tanks, {} people, bases {:.0} m apart", game.bots(), tanks.len(), inboxes.len(), far(bases[0], bases[1]));
+        let ticks = seconds * TICK_RATE as usize;
+        let mut took = Vec::new();
+        // Each mechanic, then what comes after them, then the snapshots.
+        let mut total = vec![Duration::ZERO; game.mechanics.len() + 2];
+        let mut slow = total.clone();
+        let mut slow_ticks = 0u32;
+        for _ in 0..ticks {
+            let mut each = vec![Duration::ZERO; total.len()];
+            let started = Instant::now();
+            game.step_timed(Some(&mut each));
+            let whole = started.elapsed();
+            took.push(whole);
+            total.iter_mut().zip(&each).for_each(|(sum, &one)| *sum += one);
+            if whole > Duration::from_millis(10) {
+                slow_ticks += 1;
+                slow.iter_mut().zip(&each).for_each(|(sum, &one)| *sum += one);
+            }
+            for inbox in &mut inboxes {
+                while inbox.try_recv().is_ok() {}
+            }
+        }
+        let deaths = game.world.entities.all::<Player>().map(|(_, player)| player.score.deaths as u32).sum::<u32>();
+        let dearest = |sums: &[Duration], over: u32| {
+            let mut named: Vec<(&str, Duration)> = game.mechanics.iter().map(|mechanic| mechanic.name()).chain(["after them", "snapshots"]).zip(sums.iter().map(|&sum| sum / over.max(1))).collect();
+            named.sort_by_key(|&(_, took)| std::cmp::Reverse(took));
+            named.truncate(5);
+            named
+        };
+        println!("dearest mechanics a tick: {:?}", dearest(&total, ticks as u32));
+        println!("{slow_ticks} ticks over 10 ms, their dearest: {:?}", dearest(&slow, slow_ticks));
+        println!("first second's worst {:?}", took[..TICK_RATE as usize].iter().max().unwrap());
+        let mean = took.iter().sum::<Duration>() / ticks as u32;
+        took.sort();
+        println!("whole tick, snapshots and all: mean {mean:?}, p99 {:?}, worst {:?}; {deaths} deaths", took[ticks * 99 / 100], took[ticks - 1]);
     }
 
     /// Not a regression test: what the first bite of each building costs, which cuts it into cells
