@@ -285,11 +285,12 @@ pub struct Spinner {
 }
 
 /// A piece of a vehicle drawn apart from its body, so that it can come off: a wing (an Anvil's half of
-/// its crossbar with its nacelle), a walker's leg from the hip, or the whole turret with its gun as it
-/// is thrown. Its shape is about its own middle.
+/// its crossbar with its nacelle), a walker's leg from the hip, the whole turret with its gun as it is
+/// thrown, or a folding machine's part. Its shape is about its own middle.
 #[derive(Clone, Debug)]
 pub struct Loose {
-    /// Which of `looks::wear::WRECK_PIECES` it is.
+    /// Which of `looks::wear::WRECK_PIECES` it is, or which folding part after them
+    /// (`crate::shed::FOLDED`).
     pub piece: usize,
     pub shape: ShapeId,
     /// Its middle on the model, metres, which its shape is about.
@@ -327,20 +328,34 @@ fn shed_by(kind: u8, name: &str) -> Option<usize> {
     if has(part) { part.slot() } else { None }
 }
 
-/// The piece of `model` under the node named `name` (glass and all), recentred on its own middle,
-/// as `piece` of `WRECK_PIECES`; `keep` says which of its parts belong to it.
-fn loose(engine: &mut Engine, model: &Model, kind: u8, name: &'static str, keep: &dyn Fn(&[&str]) -> bool) -> Result<Option<Loose>> {
-    if model.origin(name).is_none() {
-        return Ok(None);
-    }
-    let mut mesh = model.part(keep, |_| true)?;
+/// Folding node `index` of `rig` on `model` (glass and all), recentred on its own middle, as it is
+/// thrown when its machine goes up.
+fn folded(engine: &mut Engine, model: &Model, rig: &client_core::fold::Rig, index: usize) -> Result<Loose> {
+    let name = rig.nodes[index].name.as_str();
+    let (shape, at, reach) = recentred(engine, model.part(|path| path.first() == Some(&name), |_| true)?)?;
+    Ok(Loose { piece: crate::shed::FOLDED + index, shape, at, reach, shed_by: None })
+}
+
+/// `mesh` about its own middle, as a shape: and that middle on the model, and how far it reaches.
+fn recentred(engine: &mut Engine, mut mesh: MeshData) -> Result<(ShapeId, [f32; 3], std::sync::Arc<vkengine::debris::Reach>)> {
     let at = mesh.centre;
     for vertex in &mut mesh.vertices {
         vertex.position = std::array::from_fn(|k| vertex.position[k] - at[k]);
     }
     mesh.centre = [0.0; 3];
     let reach = std::sync::Arc::new(vkengine::debris::Reach::of(&mesh.vertices.iter().map(|vertex| vertex.position).collect::<Vec<_>>()));
-    Ok(Some(Loose { piece: piece_of(name).context("not a wreck piece")?, shape: engine.add_shape(&mesh)?, at, reach, shed_by: shed_by(kind, name) }))
+    Ok((engine.add_shape(&mesh)?, at, reach))
+}
+
+/// The piece of `model` under the node named `name` (glass and all), recentred on its own middle,
+/// as `piece` of `WRECK_PIECES`; `keep` says which of its parts belong to it.
+fn loose(engine: &mut Engine, model: &Model, kind: u8, name: &'static str, keep: &dyn Fn(&[&str]) -> bool) -> Result<Option<Loose>> {
+    if model.origin(name).is_none() {
+        return Ok(None);
+    }
+    let piece = piece_of(name).context("not a wreck piece")?;
+    let (shape, at, reach) = recentred(engine, model.part(keep, |_| true)?)?;
+    Ok(Some(Loose { piece, shape, at, reach, shed_by: shed_by(kind, name) }))
 }
 
 /// Whether the node named `name` is a car's wheel hung on a spring (`wheel_FL`, an eight-wheeler's
@@ -468,11 +483,12 @@ impl Parts {
 /// How much of what is behind a vehicle of `kind`'s window panes is seen through them, as the
 /// browser draws them: most cars' are 0.4 solid (`glass` in `render/car.ts`), the jeep's, the
 /// snowmobile's, the golf cart's, the snow racer's and the AMV's as modelled, and the aircraft's as
-/// their own files have them. 0 for panes as solid as the rest.
+/// their own files have them (the Skua's canopy as `render/skua.ts`'s `GLASS_OPACITY`). 0 for panes
+/// as solid as the rest.
 pub fn seen_through(kind: u8) -> f32 {
     let solid = match kind {
         KIND_JEEP | KIND_SNOWMOBILE | KIND_GOLF_CART | KIND_SNOWRACER | KIND_AMV => return 0.0,
-        KIND_HELI | KIND_PLANE => 0.45,
+        KIND_HELI | KIND_PLANE | KIND_SKUA | KIND_SKUA_ROBOT => 0.45,
         KIND_AIR_AMBULANCE => 0.3,
         KIND_POLICE_HELI => 0.35,
         _ if shared::vehicles::vehicle_def(kind).car_wheels => 0.4,
@@ -595,6 +611,11 @@ fn spinners(engine: &mut Engine, model: &Model, kind: u8) -> Result<Vec<Spinner>
 pub struct Folding {
     pub rig: client_core::fold::Rig,
     pub shapes: Vec<ShapeId>,
+    /// The glass of each node, if it has any, drawn seen through.
+    pub panes: Vec<Option<ShapeId>>,
+    /// Each node again, glass and all, about its own middle: what is thrown as it goes up
+    /// (`crate::shed::FOLDED`).
+    pub loose: Vec<Loose>,
 }
 
 /// The parts of a Titan's model that are placed by themselves (`client_core::titan::posed`), each
@@ -655,6 +676,12 @@ impl Models {
                 let path = dir.join(format!("{}.glb", named.file));
                 let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
                 let mut model = Model::read(&bytes)?;
+                let pictures = model.pictures()?;
+                if !pictures.is_empty() {
+                    engine.put_pictures(painted, &pictures)?;
+                    model = model.painted_from(u16::try_from(painted)?);
+                    painted += pictures.len() as u32;
+                }
                 // A machine with two forms: its hull, and each folding node by itself, its glass
                 // with it (`tools/vehicles/build_skua.py` names them).
                 if let Ok(rig) = client_core::fold::Rig::read(&bytes) {
@@ -662,14 +689,11 @@ impl Models {
                     let hull = model.part(|path| !folds(path), |_| true)?;
                     let vent = vent(&hull);
                     let solid = engine.add_shape(&hull)?;
-                    let shapes = rig.nodes.iter().map(|node| engine.add_shape(&model.part(|path| path.first() == Some(&node.name.as_str()), |_| true)?)).collect::<Result<Vec<_>>>()?;
-                    return Ok(Parts { solid, panes: None, centre: named.centre, vent, turret: None, gun: None, roof: None, giant: None, fold: Some(Folding { rig, shapes }), spinners: Vec::new(), far_wheels: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss });
-                }
-                let pictures = model.pictures()?;
-                if !pictures.is_empty() {
-                    engine.put_pictures(painted, &pictures)?;
-                    model = model.painted_from(u16::try_from(painted)?);
-                    painted += pictures.len() as u32;
+                    let shapes = rig.nodes.iter().map(|node| engine.add_shape(&model.part(|path| path.first() == Some(&node.name.as_str()), |material| material != GLASS)?)).collect::<Result<Vec<_>>>()?;
+                    // Its glass, the canopy, a shape of its own on the node it is part of, to be seen through.
+                    let panes = rig.nodes.iter().map(|node| model.part(|path| path.first() == Some(&node.name.as_str()), |material| material == GLASS).ok().map(|pane| engine.add_shape(&pane)).transpose()).collect::<Result<Vec<_>>>()?;
+                    let loose = (0..rig.nodes.len()).map(|index| folded(engine, &model, &rig, index)).collect::<Result<Vec<_>>>()?;
+                    return Ok(Parts { solid, panes: None, centre: named.centre, vent, turret: None, gun: None, roof: None, giant: None, fold: Some(Folding { rig, shapes, panes, loose }), spinners: Vec::new(), far_wheels: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss });
                 }
                 let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&NEEDLES[0]) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some() || LOOSE.contains(name)) || path.contains(&FAR_WHEELS);
                 // A car's lamps, bumpers and doors are drawn apart from its body, to show its wear.

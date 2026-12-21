@@ -659,25 +659,54 @@ bird shapes are in `tools/vehicles/common.py`.
 (`KIND_SKUA`, `KIND_SKUA_ROBOT`), which its pilot swaps with Y where it stands or flies
 ([folding](VEHICLES.md#folding)). Only the jet is placed in a world.
 
-- **The jet** is 13 m long: a chined nose with the cockpit, two wings swept forward, twin canted fins
+- **The jet** is 12.5 m long: a chined nose with the cockpit, two wings swept back, twin canted fins
   and two engine nacelles under the body with its arms stowed between them. It flies as the
   [Ion](#ion) does, heavier and a good deal faster, and lands on its nacelles. Two cannon fire in turn
   along the nose and cross ahead of it; G sends a guided missile from its back.
 - **The robot** stands about 13 m tall. The nose stands on its tip as the chest with the head on top,
   the nacelles hang down as legs, the arms come out to the shoulders with a cannon along each forearm,
-  and the wings fold down its back. It walks upright at a giant's pace on the [walker](#walker)'s
-  physics, its arms swinging, and runs while Shift is held: nearly twice as fast, leaning into it,
+  and the wings fold up its back, their tips raised behind its shoulders. It stands with its feet wider
+  than its hips and walks upright at a giant's pace on the [walker](#walker)'s physics, on stiffer legs
+that give little under it and take a blast beside it without falling, its arms
+  swinging and held out from its sides, and runs while Shift is held: nearly twice as fast, leaning into it,
   on a longer stride with both feet off the ground between footfalls and its forearms up and pumping.
-  It leaps and flies a while on the thrusters in its feet, which are faster still. Its body turns to where its pilot looks, and its cannon is the one on its
+  It leaps and flies a while on the thrusters in its feet, which are faster still, its knees bent and its
+  feet trailing. Its body turns to where its pilot looks, and its cannon is the one on its
   right forearm: a shot brings that arm up to the aim, and it hangs again a while after the last. G
-  sends a missile from its shoulders. Fallen over it fires nothing.
+  sends a missile from its shoulders. Going over, it reaches out for the ground and its limbs swing on
+  as it lands. Fallen over it fires nothing, and its legs lie limp along it. It walks on roofs as on
+  the ground.
 
 Each form keeps its own guns' heat and its own missiles, so folding is no reload; health, fuel and
 damage are the machine's. A wing shot off the jet is that leg of the robot.
 
+Both forms are plated all round with `SKUA_ARMOUR_MM` (50 mm): rifles, machine guns, autocannon (its own
+included), the AT rifle and 40 mm rounds do nothing, splash does a fifth, and a tank's shell, a Carl
+Gustaf or a bomb gets through. Its canopy is the weak spot: 4 mm that a rifle round goes through, on
+into the pilot behind it, and a round through it does `SKUA_CANOPY_WEAK` (three) times its harm. On the
+jet it is the bubble on top of the nose and its sides down to the sill; on the robot, the front of the
+chest from its crotch up to its breast, placed for the body facing ahead of its legs. When it goes up,
+every part of it is blown clear, leaving the burnt middle of the hull.
+
 Model: `tools/vehicles/build_skua.py` builds one `skua.glb` for both kinds, as the jet, each moving
-part a node that carries where it is as the robot. Both clients draw it folding through
-`client_core::fold`.
+part a node that carries its way to where it is as the robot. Both clients draw it folding through
+`client_core::fold`. The parts take turns and go round one another: the arms drop out from between the
+nacelles as the hull rises, go out and forward under the wings, fold their forearms back beside them,
+climb in front of the wings and come over to the shoulders turning down, and unfold at the elbow; the
+legs swing down under the body, their feet sliding along the ground into place; the back slides aft
+off the head and lifts, the chest stands on its tip with the head riding it, the pack slides up the
+back, and the wings stand early. `build_skua.py --check` measures what
+passes through what, frame by frame, from the poses the game draws. As the jet it reads as one airframe: the nacelles lie against the fuselage, their
+intakes red-lipped beside the nose and raked back from the top lip, each nozzle slid
+`FOOT_RETRACT` up into its shin so the two skins meet as one (it slides out as the legs unfold,
+an ankle collar showing between them), the arms are stowed out of sight between them with only the
+cannon showing, and the head lies on its back sunk into the back, under the spine. The canopy is seen
+through (as the gunship's glass is), with a seat inside and two frame bows over it; the pilot does
+not see their own. It is painted by one 2048 picture (`Paint::Modelled`: every Skua the same), baked
+by `tools/vehicles/skin.py` from the colours it is built in: grey armour with red trim, panel seams,
+rubbed edges, ambient occlusion and grime in its corners, slatted vents, hazard stripes on its knees,
+and CAUTION and INTAKE markings. Its parts are packed into the picture's four quarters, none
+crossing into another, so the Quest draws it from four layers of its own.
 
 ## Boats
 

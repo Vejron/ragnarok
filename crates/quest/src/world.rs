@@ -133,6 +133,9 @@ const DYING: f32 = 1.2;
 /// the least, seconds and how strong: up to full strength for the hardest landing.
 const FOOTFALL: (f32, f32) = (0.05, 0.25);
 const SLAM: (f32, f32) = (0.3, 0.5);
+/// How far below a folding machine that goes up the ground its parts come down on is looked for,
+/// metres: as far as it can fly.
+const WRECK_FALL: f32 = 1000.0;
 /// How hard a Skua's foot comes down and its fold begins, each heard as something landing at this
 /// speed, m/s (the browser's `SKUA_FOOTFALL` and `SKUA_FOLD_CLANK`).
 const SKUA_FOOTFALL: f32 = 5.0;
@@ -2705,13 +2708,33 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             let told = folder.frame(&fold.rig, &seen, seconds, &mut folded);
                             // It rides its legs: lower as its feet spread in a stride.
                             let riding = [position[0], position[1] + f64::from(told.lift), position[2]];
-                            for ((node, &shape), placed) in fold.rig.nodes.iter().zip(&fold.shapes).zip(&folded) {
+                            for ((((node, &shape), pane), placed), piece) in fold.rig.nodes.iter().zip(&fold.shapes).zip(&fold.panes).zip(&folded).zip(&fold.loose) {
                                 // Its shape is as the model is built: turned from there to where it is.
                                 let turn = times(placed.turn, undone(node.rest.turn));
                                 let pivot = maths::rotate(turn, node.rest.at);
                                 let moved = turret::Moved { turn, offset: std::array::from_fn(|k| placed.at[k] - pivot[k]) };
                                 let (position, orientation) = moved.on(riding, orientation);
+                                // As it goes up, every part is blown clear from where it is drawn, as the
+                                // browser's `wreckPieces`.
+                                match shed.piece(shown.id, piece.piece, wrecked) {
+                                    crate::shed::Off::On => {}
+                                    crate::shed::Off::Thrown => {
+                                        let centre = maths::rotate(orientation, piece.at);
+                                        let at: [f64; 3] = std::array::from_fn(|k| position[k] + f64::from(centre[k]));
+                                        let out = [(at[0] - x) as f32, 0.0, (at[2] - z) as f32];
+                                        let velocity = shed.blown(out, moving);
+                                        // It stands or flies far higher than a car: the ground under it, however far down.
+                                        let floor = link.client.world.physics.cast_ray_static([x as f32, y as f32, z as f32], [0.0, -1.0, 0.0], WRECK_FALL).map_or(ground, |reach| y - f64::from(reach));
+                                        wreckage.toss(piece.shape, piece.reach.clone(), at, orientation, velocity, floor, plain);
+                                        continue;
+                                    }
+                                    crate::shed::Off::Gone => continue,
+                                }
                                 bodies.push(Body { shape, position, orientation, scale: 1.0, glow: 0.0, finish });
+                                // Its canopy, seen through, but not by its pilot, who sees out.
+                                if let Some(pane) = pane.filter(|_| ridden != Some(shown.id)) {
+                                    bodies.push(Body { shape: pane, position, orientation, scale: 1.0, glow: 0.0, finish: plain.seen_through(models::seen_through(shown.kind)) });
+                                }
                                 if let Some((side, client_core::fold::Bone::Foot)) = node.leg
                                     && told.feet[side]
                                 {

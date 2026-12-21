@@ -521,12 +521,12 @@ mod tests {
     #[test]
     fn the_technical_is_painted_from_two_layers_its_small_pictures_shelved_into_one_and_its_lamps_and_panes_are_not() {
         let read = |file: &str| std::fs::read(format!("{}/../../client/public/models/{file}.glb", env!("CARGO_MANIFEST_DIR"))).unwrap();
-        let (heli, technical) = (read("heli"), read("technical"));
+        let (heli, technical, skua) = (read("heli"), read("technical"), read("skua"));
         let first = crate::engine::PEOPLE_PICTURES as u16 + 2;
         let technical = Model::read(&technical).unwrap().painted_from(first);
         // The body's picture is a layer of its own; the cab's, the gun's, the fittings' and the tyres' share one.
         assert_eq!(technical.pictures().unwrap().len(), 2);
-        let painted = Model::read(&heli).unwrap().pictures().unwrap().len() + technical.pictures().unwrap().len();
+        let painted = [heli, skua].iter().map(|bytes| Model::read(bytes).unwrap().pictures().unwrap().len()).sum::<usize>() + technical.pictures().unwrap().len();
         assert_eq!(painted, crate::engine::VEHICLE_PICTURES as usize, "the layers kept for the vehicles painted by pictures");
         let body = technical.shape_of(|_| true, |material| !matches!(material, GLASS | "lamp" | "red")).unwrap();
         let pictured = body.vertices.iter().filter(|v| v.extra[3] == PICTURED).count();
@@ -534,6 +534,24 @@ mod tests {
         assert!(body.vertices.iter().filter(|v| v.extra[3] == PICTURED).all(|v| v.extra[2] == first || v.extra[2] == first + 1));
         for made in [GLASS, "lamp", "red"] {
             assert!(technical.shape_of(|_| true, |material| material == made).unwrap().vertices.iter().all(|v| v.extra == [0; 4]), "{made}");
+        }
+    }
+
+    #[test]
+    fn the_skuas_armour_is_painted_from_its_skin_cut_into_four_layers_and_its_glass_and_lamps_are_not() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../client/public/models/skua.glb")).unwrap();
+        let first = crate::engine::PEOPLE_PICTURES as u16 + 4;
+        let skua = Model::read(&bytes).unwrap().painted_from(first);
+        // One picture twice a layer's side.
+        assert_eq!(skua.pictures().unwrap().len(), 4);
+        let armour = skua.shape_of(|_| true, |material| material == "armour").unwrap();
+        assert!(armour.vertices.iter().all(|v| v.extra[3] == PICTURED && (first..first + 4).contains(&v.extra[2])));
+        // Every quarter of the picture is drawn from.
+        for layer in first..first + 4 {
+            assert!(armour.vertices.iter().any(|v| v.extra[2] == layer), "layer {layer}");
+        }
+        for made in [GLASS, "lamp"] {
+            assert!(skua.shape_of(|_| true, |material| material == made).unwrap().vertices.iter().all(|v| v.extra == [0; 4]), "{made}");
         }
     }
 

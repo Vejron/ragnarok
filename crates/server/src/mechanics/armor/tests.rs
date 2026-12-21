@@ -1033,3 +1033,74 @@ fn a_few_rifle_rounds_through_an_ions_window_hurt_its_pilot() {
     gun_at(&mut game, shared::items::ITEM_SNIPER, vid, [0.0, 0.1, -0.2], [0.0, 0.0, -1.0]);
     assert!(game.world.entities.get::<Health>(pilot).is_none_or(|health| health.hp < full), "its thin skin stops nothing");
 }
+
+#[test]
+fn the_skuas_plating_turns_everything_short_of_a_tank_shell_but_its_canopy_lets_a_rifle_round_in_for_three_times_the_harm() {
+    use shared::protocol::{KIND_SKUA, KIND_SKUA_ROBOT, PROJECTILE_CANNON_AP};
+    use shared::consts::{SKUA_CANOPY_MM, SKUA_CANOPY_WEAK};
+    let item = |item: u8| shared::items::def(item).unwrap().pen.near;
+    let pbv = match vehicle_def(shared::protocol::KIND_PBV).mounts[0].fire {
+        shared::mounts::Fire::Bullet { pen, .. } => pen.near,
+        _ => panic!("the Pbv's cannon fires bullets"),
+    };
+    let rounds = [("a rifle", item(shared::items::ITEM_AK5)), ("a sniper", item(shared::items::ITEM_SNIPER)), ("an autocannon", pbv), ("the AT rifle", item(shared::items::ITEM_AT_RIFLE)), ("40 mm", super::super::projectiles::pen_of(PROJECTILE_CANNON_AP).near)];
+    let on = |solid: u8, normal: [f32; 3], point: [f32; 3]| Strike { solid: Some(solid), ..strike(normal, point) };
+    // Square on: the jet's nose beside the canopy, its belly and its wing; the robot's chest beside the
+    // canopy, its side and a leg.
+    let plating = [
+        (KIND_SKUA, on(5, [1.0, 0.0, 0.0], [0.9, -0.2, -5.0])),
+        (KIND_SKUA, on(4, [0.0, -1.0, 0.0], [0.0, -0.75, 0.0])),
+        (KIND_SKUA, on(6, [0.0, 1.0, 0.0], [4.0, 0.45, 0.2])),
+        (KIND_SKUA_ROBOT, on(2, [0.0, 0.0, -1.0], [0.9, 3.5, -0.8])),
+        (KIND_SKUA_ROBOT, on(2, [1.0, 0.0, 0.0], [1.3, 3.0, 0.0])),
+        (KIND_SKUA_ROBOT, on(4, [1.0, 0.0, 0.0], [2.0, -4.0, 0.0])),
+    ];
+    for (kind, struck) in plating {
+        let into = struck.normal.map(|c| -c);
+        for (name, pen) in rounds {
+            assert!(matches!(judge(kind, &struck, into, pen, 0.0), Outcome::Blocked { plate: "plating", .. }), "{name} at {struck:?}");
+        }
+        assert!(pierced(judge(kind, &struck, into, SHOT, 0.0)) > 0.5, "a tank's shell at {struck:?}");
+    }
+    assert!(vehicle_def(KIND_SKUA).armor.armoured() && vehicle_def(KIND_SKUA_ROBOT).armor.armoured(), "and splash does little");
+    // The canopy: on the jet's nose from above and from the side, and on the robot's chest from ahead,
+    // down to its crotch.
+    let canopy = [
+        (KIND_SKUA, on(5, [0.0, 1.0, 0.0], [0.0, 0.7, -4.8])),
+        (KIND_SKUA, on(5, [1.0, 0.0, 0.0], [0.9, 0.6, -4.5])),
+        (KIND_SKUA_ROBOT, on(2, [0.0, 0.0, -1.0], [0.0, 1.5, -0.8])),
+        (KIND_SKUA_ROBOT, on(1, [0.0, 0.0, -1.0], [0.2, 0.2, -1.2])),
+    ];
+    let rifle = item(shared::items::ITEM_AK5);
+    for (kind, struck) in canopy {
+        let outcome = judge(kind, &struck, struck.normal.map(|c| -c), rifle, 0.0);
+        assert!(matches!(outcome, Outcome::Pierced { plate: "canopy", .. }), "{struck:?}: {outcome:?}");
+        let through = 0.5 + 0.5 * (rifle - SKUA_CANOPY_MM) / rifle;
+        assert!((pierced(outcome) - through * SKUA_CANOPY_WEAK).abs() < 1e-4, "{outcome:?}");
+    }
+}
+
+#[test]
+fn rifle_rounds_into_a_skuas_canopy_hurt_it_and_its_pilot_and_into_its_back_do_nothing() {
+    let spawns: Vec<[i32; 2]> = [[-25_000, 0], [25_000, 0]].into_iter().chain((0..11).map(|i| [i * 2700 - 12_000, 0])).collect();
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 30_000, placed_vehicles: crate::mechanics::for_tests::parked(&spawns, &[shared::protocol::KIND_SKUA]), spawns, ..Default::default() };
+    let mut game = Game::new(map, 0).unwrap();
+    for _ in 0..90 {
+        game.step();
+    }
+    let vid = of_kind(&game, shared::protocol::KIND_SKUA);
+    let pilot = seat(&mut game, vid, 0);
+    // Into its seat from where it joined, which is where the jet stands.
+    game.step();
+    let (full, well) = (game.world.entities.of::<Health>(vid).hp, game.world.entities.of::<Health>(pilot).hp);
+    for _ in 0..5 {
+        rifle_at(&mut game, vid, [0.0, 0.5, 1.5], [0.0, 1.0, 0.0]);
+    }
+    assert_eq!(game.world.entities.of::<Health>(vid).hp, full, "its back turns them");
+    // Aimed inside the nose, they come down on its top.
+    rifle_at(&mut game, vid, [0.0, 0.5, -4.8], [0.0, 1.0, 0.0]);
+    let hurt = full - game.world.entities.of::<Health>(vid).hp;
+    let chip = shared::items::def(shared::items::ITEM_AK5).unwrap().damage / 4;
+    assert!(hurt > 2 * chip, "through the canopy a round does it more than twice a rifle's harm: {hurt}");
+    assert!(game.world.entities.of::<Health>(pilot).hp < well, "and goes on into its pilot");
+}

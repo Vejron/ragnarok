@@ -1,12 +1,17 @@
 //! The pieces that come off a vehicle other than a car's own wear (`wear.rs`): a turret, a wing (an
 //! Anvil's half of its crossbar with its nacelle), a walker's leg, a rotor or a propeller, shot off by
 //! itself or blown clear as the vehicle goes up (`looks::wear::WRECK_PIECES`), as the browser's
-//! `entities/presenters/wear.ts` throws them. Each is thrown once, the first frame it is off, and drawn
-//! again once it is back; a vehicle first seen with a piece off throws nothing.
+//! `entities/presenters/wear.ts` throws them, and every part of a folding machine as it goes up. Each is
+//! thrown once, the first frame it is off, and drawn again once it is back; a vehicle first seen with a
+//! piece off throws nothing.
 
 use std::collections::HashMap;
 
-use looks::wear::{WRECK_OUT, WRECK_UP};
+use looks::wear::{WRECK_OUT, WRECK_PIECES, WRECK_UP};
+
+/// A folding machine's parts (`client_core::fold::Rig::nodes`) are pieces counted on from after
+/// `WRECK_PIECES`: part `n` is piece `FOLDED + n`.
+pub const FOLDED: usize = WRECK_PIECES.len();
 
 /// What became of a piece this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,8 +27,8 @@ pub enum Off {
 /// The pieces off one vehicle.
 #[derive(Default)]
 struct Vehicle {
-    /// Which of `WRECK_PIECES` are off, a bit each.
-    off: u32,
+    /// Which pieces are off, a bit each: those of `WRECK_PIECES`, then a folding machine's parts.
+    off: u64,
     /// Seen since the last sweep.
     seen: bool,
     /// First seen this frame: what is off already is not thrown.
@@ -44,11 +49,12 @@ impl Shed {
         low + (self.dice >> 8) as f32 / 16_777_216.0 * (high - low)
     }
 
-    /// Piece `piece` (of `WRECK_PIECES`) of vehicle `id` is `off` or on this frame: what becomes of it.
+    /// Piece `piece` (of `WRECK_PIECES`, or after them a folding machine's part, `FOLDED`) of vehicle
+    /// `id` is `off` or on this frame: what becomes of it.
     pub fn piece(&mut self, id: u32, piece: usize, off: bool) -> Off {
         let vehicle = self.vehicles.entry(id).or_insert_with(|| Vehicle { fresh: true, ..Vehicle::default() });
         vehicle.seen = true;
-        let bit = 1 << piece;
+        let bit = 1_u64 << piece;
         if !off {
             vehicle.off &= !bit;
             return Off::On;
@@ -101,6 +107,21 @@ mod tests {
         shed.sweep();
         assert_eq!(shed.piece(1, 0, true), Off::Gone);
         assert_eq!(shed.piece(1, 0, false), Off::On, "renewed");
+    }
+
+    #[test]
+    fn every_part_of_a_folding_machine_is_a_piece_of_its_own() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../client/public/models/skua.glb");
+        let rig = client_core::fold::Rig::read(&std::fs::read(path).unwrap()).unwrap();
+        assert!(FOLDED + rig.nodes.len() <= 64, "{} parts", rig.nodes.len());
+        let mut shed = Shed::default();
+        shed.sweep();
+        assert_eq!(shed.piece(1, 1, false), Off::On);
+        shed.sweep();
+        for part in 0..rig.nodes.len() {
+            assert_eq!(shed.piece(1, FOLDED + part, true), Off::Thrown, "part {part}");
+        }
+        assert_eq!(shed.piece(1, 1, false), Off::On, "apart from a wing of `WRECK_PIECES`");
     }
 
     #[test]

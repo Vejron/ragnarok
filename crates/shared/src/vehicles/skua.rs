@@ -28,7 +28,7 @@ pub const SKUA_SKID_DROP: f32 = 1.1;
 pub const SKUA_SKID_HALF: [f32; 3] = [0.9, 0.35, 2.4];
 pub const SKUA_RIDE_HEIGHT: f32 = 1.45;
 /// The nose ahead of the hull box, as a box rounds meet: its middle and its half extents, metres. The
-/// jet is 13.0 m from the tip of its nose to its nozzles.
+/// jet is 12.5 m from the tip of its nose to its nozzles.
 pub const SKUA_NOSE_AT: [f32; 3] = [0.0, 0.0, -4.6];
 pub const SKUA_NOSE_HALF: [f32; 3] = [0.9, 0.7, 2.6];
 /// The wing as a box: its middle, its half extents (a 10 m span), and how far out from the middle each
@@ -55,7 +55,7 @@ pub const SKUA_ROLL_RATE: f32 = 3.0;
 pub const SKUA_RESPONSE: f32 = 6.0;
 /// The two cannon in its forearms, which lie under its belly, fire in turn along the nose and cross
 /// `SKUA_GUN_CONVERGE` metres ahead: their muzzles in the hull frame.
-pub const SKUA_GUN_PIVOTS: [[f32; 3]; 2] = [[-1.12, -0.95, -2.0], [1.12, -0.95, -2.0]];
+pub const SKUA_GUN_PIVOTS: [[f32; 3]; 2] = [[-1.12, -0.5, -2.0], [1.12, -0.5, -2.0]];
 pub const SKUA_GUN_CONVERGE: f32 = 120.0;
 /// The missile tubes in its back, which fire in turn, and what they hold: one regrows every
 /// `SKUA_MISSILE_RELOAD` ticks.
@@ -65,6 +65,13 @@ pub const SKUA_MISSILE_COOLDOWN: u32 = TICK_RATE;
 pub const SKUA_MISSILE_RELOAD: u32 = 20 * TICK_RATE;
 /// The pilot's head under the canopy, in the hull frame.
 pub const SKUA_SEAT_HEADS: [[f32; 3]; 1] = [[0.0, 0.6, -4.6]];
+/// Its armour all round, millimetres, at which a rifle, a machine gun, an autocannon (its own
+/// included), the AT rifle and a 40 mm round all do nothing; a tank's shell, a Carl Gustaf and a bomb
+/// get through. The canopy is its weak spot: thin enough for a rifle round, which goes on into the
+/// pilot, and a round through it does `SKUA_CANOPY_WEAK` times the harm.
+pub const SKUA_ARMOUR_MM: f32 = 50.0;
+pub const SKUA_CANOPY_MM: f32 = 4.0;
+pub const SKUA_CANOPY_WEAK: f32 = 3.0;
 
 /// How long a fold is drawn for, seconds, and the fastest it can be going when it folds, m/s.
 pub const SKUA_FOLD_SECONDS: f32 = 2.2;
@@ -73,9 +80,10 @@ pub const SKUA_FOLD_MAX_SPEED: f32 = 14.0;
 /// The robot's pelvis as a box, metres: its physics' hull, in the middle of the jet's fuselage.
 pub const SKUA_ROBOT_HALF_EXTENTS: [f32; 3] = [1.2, 0.75, 1.2];
 /// Distance of each foot from the middle of the hull, sideways, metres, and how long a leg is from
-/// the bottom of the pelvis to the ground when it stands.
-pub const SKUA_FOOT_HALF: f32 = 1.5;
-pub const SKUA_LEG_LENGTH: f32 = 6.5;
+/// the bottom of the pelvis to the ground unloaded: standing, its springs give about a tenth of a metre
+/// under its weight. Its feet stand wider than its hips (`SKUA_HIP`), its legs splayed a little.
+pub const SKUA_FOOT_HALF: f32 = 1.9;
+pub const SKUA_LEG_LENGTH: f32 = 6.35;
 /// How much shorter its legs are crouched, metres, and how fast they straighten, m/s: after a fold on
 /// the ground it rises onto them at this.
 pub const SKUA_CROUCH: f32 = 3.2;
@@ -93,7 +101,7 @@ pub const SKUA_BODY_HALF: [f32; 3] = [1.3, 2.2, 0.8];
 /// How its legs are drawn (`client_core::fold`): the hip each hangs from in the robot's hull frame
 /// (the right one; the left is its mirror), and the lengths of its thigh and its shin, metres. Together
 /// with its foot they are a little longer than the leg stands, so its knees are always a little bent.
-pub const SKUA_HIP: [f32; 3] = [1.5, -0.75, 0.0];
+pub const SKUA_HIP: [f32; 3] = [1.1, -0.75, 0.0];
 pub const SKUA_THIGH: f32 = 2.4;
 pub const SKUA_SHIN: f32 = 3.3;
 /// How long a stride is, heel to heel, and how high a foot is lifted in it, metres.
@@ -168,10 +176,19 @@ const JET_SOLIDS: [Solid; 7] = [
     Solid { shape: Shape::Cuboid(SKUA_WING_HALF), at: SKUA_WING_CENTRE, role: Role::Hit },
 ];
 
-/// Light alloy that a rifle round goes through. The engines are in the tail, the fuel is behind the
-/// cockpit, and each wing can be shot off.
+/// Its plating all round, on every solid rounds meet, and glancing off when struck at a slant.
+const PLATING: Plate = Plate::hull("plating", Zone::Front, SKUA_ARMOUR_MM).anywhere().all_round().glances(72.0);
+
+/// The jet's canopy, on top of the nose and down its sides to the sill, as rounds meet the nose's box.
+const JET_CANOPY: [Plate; 2] = [
+    Plate::hull("canopy", Zone::Top, SKUA_CANOPY_MM).anywhere().glances(85.0).weak(SKUA_CANOPY_WEAK).within(Box3::new([0.0, 0.7, -4.8], [0.5, 0.3, 1.3])),
+    Plate::hull("canopy", Zone::Side, SKUA_CANOPY_MM).anywhere().glances(85.0).weak(SKUA_CANOPY_WEAK).within(Box3::new([0.0, 0.6, -4.8], [0.95, 0.1, 1.3])),
+];
+
+/// Heavy plate but for its canopy. The engines are in the tail, the fuel is behind the cockpit, and
+/// each wing can be shot off.
 const JET_ARMOR: Armor = Armor {
-    plates: ALLOY.plates,
+    plates: &[JET_CANOPY[0], JET_CANOPY[1], PLATING],
     modules: &[
         Module::new(Part::Engine, [0.0, -0.1, 2.4], [0.8, 0.5, 0.9], 90),
         Module::new(Part::Fuel, [0.0, 0.1, -0.6], [0.6, 0.45, 0.9], 70),
@@ -189,6 +206,8 @@ const JET_BODY: Body = Body { drop_y: SKUA_RIDE_HEIGHT + 0.2, crash: 2.0, belly:
 const LEG_HALF: f32 = (SKUA_LEG_LENGTH - SKUA_LEG_CLEARANCE) / 2.0;
 const LEG_SHAPE: Shape = Shape::Cuboid([SKUA_LEG_HALF_WIDTH, LEG_HALF, SKUA_LEG_HALF_DEPTH]);
 const LEG_Y: f32 = -SKUA_ROBOT_HALF_EXTENTS[1] - LEG_HALF;
+/// How far out from the middle of the hull a leg's box is: halfway from its hip to its foot.
+const LEG_X: f32 = (SKUA_HIP[0] + SKUA_FOOT_HALF) / 2.0;
 
 /// The robot's solids. Its body over the pelvis meets the world. Its legs are only what rounds meet:
 /// the springs carry it, and a fold on the ground starts it with them bent double.
@@ -196,20 +215,25 @@ const ROBOT_SOLIDS: [Solid; 5] = [
     Solid { shape: Shape::Cuboid(SKUA_BODY_HALF), at: SKUA_BODY_AT, role: Role::Part },
     Solid { shape: Shape::Cuboid(SKUA_ROBOT_HALF_EXTENTS), at: [0.0; 3], role: Role::Hit },
     Solid { shape: Shape::Cuboid(SKUA_BODY_HALF), at: SKUA_BODY_AT, role: Role::Hit },
-    Solid { shape: LEG_SHAPE, at: [-SKUA_FOOT_HALF, LEG_Y, 0.0], role: Role::Hit },
-    Solid { shape: LEG_SHAPE, at: [SKUA_FOOT_HALF, LEG_Y, 0.0], role: Role::Hit },
+    Solid { shape: LEG_SHAPE, at: [-LEG_X, LEG_Y, 0.0], role: Role::Hit },
+    Solid { shape: LEG_SHAPE, at: [LEG_X, LEG_Y, 0.0], role: Role::Hit },
 ];
 
-/// The same machine stood up: the engines are in its pelvis now, the fuel and the pilot in its body,
-/// and its legs can be shot away as its wings could.
+/// The robot's canopy: the nose stood on its tip is its chest, canopy forward, from its crotch up to
+/// its breast, as the fold places it (`client_core::fold`, with its body turned straight ahead).
+const ROBOT_CANOPY: Plate = Plate::hull("canopy", Zone::Front, SKUA_CANOPY_MM).anywhere().glances(85.0).weak(SKUA_CANOPY_WEAK).within(Box3::new([0.0, 0.9, -1.0], [0.5, 1.3, 0.6]));
+
+/// The same machine stood up, as heavily plated but for its canopy: the engines are in its pelvis
+/// now, the fuel and the pilot in its body behind the canopy, and its legs can be shot away as its
+/// wings could.
 const ROBOT_ARMOR: Armor = Armor {
-    plates: ALLOY.plates,
+    plates: &[ROBOT_CANOPY, PLATING],
     modules: &[
         Module::new(Part::Engine, [0.0, 0.0, 0.2], [0.8, 0.5, 0.8], 90),
         Module::new(Part::Fuel, [0.0, 3.2, 0.2], [0.6, 0.7, 0.45], 70),
         Module::crew(0, [0.0, 1.5, -0.35], [0.4, 0.6, 0.4]),
-        Module::new(Part::LegLeft, [-SKUA_FOOT_HALF, LEG_Y, 0.0], [SKUA_LEG_HALF_WIDTH, LEG_HALF, SKUA_LEG_HALF_DEPTH], SKUA_LEG_HP),
-        Module::new(Part::LegRight, [SKUA_FOOT_HALF, LEG_Y, 0.0], [SKUA_LEG_HALF_WIDTH, LEG_HALF, SKUA_LEG_HALF_DEPTH], SKUA_LEG_HP),
+        Module::new(Part::LegLeft, [-LEG_X, LEG_Y, 0.0], [SKUA_LEG_HALF_WIDTH, LEG_HALF, SKUA_LEG_HALF_DEPTH], SKUA_LEG_HP),
+        Module::new(Part::LegRight, [LEG_X, LEG_Y, 0.0], [SKUA_LEG_HALF_WIDTH, LEG_HALF, SKUA_LEG_HALF_DEPTH], SKUA_LEG_HP),
     ],
     canvas: false,
 };
@@ -217,7 +241,8 @@ const ROBOT_ARMOR: Armor = Armor {
 /// It stands as high as its legs hold it, and falls over when its health is gone.
 const ROBOT_BODY: Body = Body { drop_y: SKUA_LEG_LENGTH + SKUA_ROBOT_HALF_EXTENTS[1], legs: SKUA_LEG_LENGTH, crash: 0.5, fall: Fall::Topples, ..CAR };
 
-/// How it walks: the walker's way on longer legs, which bend to crouch and straighten at a set pace.
+/// How it walks: the walker's way on longer, stiffer legs, which bend to crouch and straighten at a set
+/// pace.
 const SKUA_GAIT: Gait = Gait {
     foot_half: SKUA_FOOT_HALF,
     leg_length: SKUA_LEG_LENGTH,
@@ -233,12 +258,18 @@ const SKUA_GAIT: Gait = Gait {
     brake: 7.0,
     turn_rate: SKUA_TURN_RATE,
     turn_accel: 6.0,
-    spring: 40.0,
-    damping: 10.0,
+    // Stiff legs, damped short of a bounce: standing they give about 0.11 m under its 9.5 tonnes, and
+    // landing from a leap about a third of a metre.
+    spring: 90.0,
+    damping: 18.0,
     // It walks upright, as a man does: it leans into its stride by a degree or two, not the walker's stoop.
     cruise_lean: 0.02,
     accel_lean: 0.06,
     rise: SKUA_RISE,
+    // A blast or a round shoves it a little less than the walker: one bursting 3 m off rocks it, one
+    // against it knocks it down.
+    blast_share: 0.85,
+    hit_share: 0.85,
     jets: Some(SKUA_JETS),
     ..Gait::WALKER
 };

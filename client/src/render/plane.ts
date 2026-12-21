@@ -1,6 +1,6 @@
 import { Group, Mesh, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { parseModel } from './models'
-import { PAINTED, litMaterial } from './lit'
+import { GLASSY, PAINTED, litMaterial } from './lit'
 import { PLANE_BOMB_PIVOT, PLANE_BOMBS, PLANE_REAR_LENGTH, KIND_PLANE } from '@/sim/consts'
 import { ARMS_CUT } from '@/net/codec'
 import type { Arms, Turret } from '@/entities/units'
@@ -37,7 +37,7 @@ export async function parsePlaneModel(data: ArrayBuffer) {
 export function parsePlaneAsset(data: ArrayBuffer): Node {
   return parseModel(data, (source) => {
     if (source.name !== 'glass') return null
-    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
+    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false, ...GLASSY })
   }, { merge: true })
 }
 

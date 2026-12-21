@@ -526,7 +526,7 @@ impl Debris {
             let velocity = [normal[0] * towards * speed + self.roll(-0.4, 0.4), self.roll(0.5, 1.5), normal[2] * towards * speed + self.roll(-0.4, 0.4)];
             let spin = [self.roll(-6.0, 6.0), self.roll(-6.0, 6.0), self.roll(-6.0, 6.0)];
             let turn = self.any_turn();
-            let finish = Finish { paint: None, rim: true, gloss: GLASS_GLOSS, scars: crate::engine::Scars::NONE, clear: 0.0 };
+            let finish = Finish { paint: None, rim: true, gloss: GLASS_GLOSS, scars: crate::engine::Scars::NONE, clear: None };
             self.pieces.push(Piece { shape, own: false, reach, position: at, turn, scale: size, velocity, spin, age: 0.0, ground, follows: false, wet: false, section: false, state: State::Flying, finish, heard: false });
         }
         Ok(())

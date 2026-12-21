@@ -100,6 +100,7 @@ const MAT_TERRAIN = 32768u;
 const MAT_VESTS = 65536u;
 const MAT_WEATHERED = 131072u;
 const MAT_TANGENT_NORMALS = 262144u;
+const MAT_GLASS = 524288u;
 
 // How much of the sun's light falls on a surface by the half-Lambert coordinate \`w\` (N·L × 0.5 + 0.5,
 // 0 facing away, 1 facing it): from 0.38 in deep shade, rising straight to full light.

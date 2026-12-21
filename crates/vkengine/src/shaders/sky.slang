@@ -17,25 +17,18 @@ Lit glass_vs(Vertex v, uint draw : SV_VulkanInstanceID, uint view : SV_ViewID) {
 }
 
 // A window's glass: a tinted sheet, lit as any surface is, seen through by as much as it is clear,
-// and mirroring the sky, most where it is seen along the wall. After dark the lamp behind it glows,
-// and a lit pane is as solid as it is bright.
+// and mirroring the sky, most where it is seen along the wall (`glazed`). After dark the lamp behind
+// it glows, and a lit pane is as solid as it is bright.
 [shader("fragment")]
 float4 glass_fs(Lit input) : SV_Target {
     let lamp = half(input.wear.y * frame.disc.w);
     let n = normalize(input.normal);
-    var lit = shade_glowing(half3(input.paint), n, input, LAMP * lamp);
-    var solid = max(half(input.wear.x), min(lamp * 0.95h, 1.0h));
-    if ((plain() & PLAIN_WALLS) == 0u) {
-        let seen = normalize(input.reach);
-        // The pane is seen from either side, and mirrors what is on the eye's.
-        let facing = abs(dot(n, seen));
-        let ray = seen - 2.0 * dot(n, seen) * n;
-        let mirror = half(0.08 + 0.6 * pow(1.0 - facing, 4.0));
-        let above = clouded_sky(float3(ray.x, abs(ray.y), ray.z));
-        lit = half4(lerp(lit.rgb, tone(lerp(above, half3(input.horizon.rgb), haze(input.reach, input.horizon))), mirror), 1.0h);
-        solid = max(solid, mirror);
+    let solid = max(half(input.wear.x), min(lamp * 0.95h, 1.0h));
+    if ((plain() & PLAIN_WALLS) != 0u) {
+        return float4(half4(shade_glowing(half3(input.paint), n, input, LAMP * lamp).rgb, solid));
     }
-    return float4(half4(lit.rgb, solid));
+    let lit = shade_glowing(half3(input.paint) * GLASS_BODY, n, input, LAMP * lamp);
+    return float4(glazed(lit.rgb, solid, half3(input.paint), n, input));
 }
 
 struct Wet {

@@ -1,6 +1,6 @@
 import { winter } from './season'
 import { Geometry, Group, Material, Mesh, planeGeometry, type Node, type Texture } from '@ragnarok/engine'
-import { litMaterial } from './lit'
+import { GLASSY, litMaterial } from './lit'
 import type { Terrain, TileGround } from '@/sim/terrain'
 import type { TileData } from '@/world'
 import { buildingBuffers, type BuildingBuffers } from './buildingmesh'
@@ -85,11 +85,11 @@ export function replaceRibbons(group: Group, ribbons: readonly Ribbon[]) {
 /** Every tile's buildings share this one; each vertex carries its colour. */
 export const buildingMaterial = litMaterial({ vertexColors: true, walls: true })
 /**
- * Window glass: a pale translucent sheet, lit, drawn after everything solid and after water. Each
+ * Window glass: a pale translucent sheet, lit and mirroring the sky, drawn after everything solid and after water. Each
  * pane's colour and opacity are its vertices' (clear, or a drawn curtain's, `glass.ts`), and so is
  * the lamp behind it, which `lightWindows` lights after dark.
  */
-export const glassMaterial = litMaterial({ vertexColors: true, blend: 'alpha', depthWrite: false, side: 'double', glow: true })
+export const glassMaterial = litMaterial({ vertexColors: true, blend: 'alpha', depthWrite: false, side: 'double', glow: true, ...GLASSY })
 /** The light of a lamp behind a window after dark: warm, and bright enough to show across a field (linear). */
 const LAMP_RGB = [0.95, 0.5, 0.17] as const
 /** Lamps are lit as `Scene.night` passes the first of these and all on by the second. */

@@ -496,6 +496,15 @@ impl ClientSim {
     pub fn cast_ray(&self, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, max: f32) -> Vec<f32> {
         self.physics.cast_ray_normal([ox, oy, oz], [dx, dy, dz], max).map_or_else(Vec::new, |(t, [nx, ny, nz])| vec![t, nx, ny, nz])
     }
+
+    /// How far a ray goes before it meets the static world (ground, buildings, rocks), within `max`,
+    /// past vehicles and fences; infinite when it meets nothing. What a Skua's legs reach for, as the
+    /// Quest measures it.
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(js_name = castRayStatic)]
+    pub fn cast_ray_static(&self, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, max: f32) -> f32 {
+        self.physics.cast_ray_static([ox, oy, oz], [dx, dy, dz], max).unwrap_or(f32::INFINITY)
+    }
 }
 
 /// Where the points of the chains of a disc golf basket standing on `(x, y, z)` hang at rest, as

@@ -1,13 +1,12 @@
-import { Group, Mesh, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
-import { parseModel, unlitMaterial } from './models'
-import { MATTE, litMaterial } from './lit'
+import { Group, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
+import { parsePaintedModel, unlitMaterial } from './models'
+import { GLASSY, MATTE, litMaterial } from './lit'
 import { THRUST_LIFT } from '@/net/codec'
 import { KIND_SKUA, KIND_SKUA_ROBOT, SKUA_ARM_DROP, SKUA_ARM_PIVOT, SKUA_ARM_X, SKUA_GUN_CONVERGE, SKUA_GUN_PIVOTS } from '@/sim/consts'
 import type { Arms, Turret } from '@/entities/units'
 import { initSync, FoldFrames } from '@/sim/wasm/sim'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
-import { pairsOf, pick } from './looks'
 import { AMOUNT, BEGAN, FEET_DOWN, LIFT, PART, PARTS } from '@/sim/layout/fold.generated'
 
 export const SKUA_MODEL_URL = assetUrl('models/skua.glb')
@@ -15,14 +14,22 @@ let asset: Node | null = null
 /** The model's file, which each Skua's `FoldFrames` reads its folding nodes from. */
 let file: Uint8Array | null = null
 
+/** How solid the canopy is: what is behind it shows through the rest, as the Quest's `models::seen_through`. */
+const GLASS_OPACITY = 0.45
+
 /**
- * Parses `skua.glb` (built by `tools/vehicles/build_skua.py`) for every `SkuaModel` to share. Its `lamp`
- * material is unlit; `paint` and `trim` are replaced per Skua. Its parts are not merged: each is placed
- * by itself as it folds.
+ * Parses `skua.glb` (built by `tools/vehicles/build_skua.py`) for every `SkuaModel` to share. Its
+ * `armour` is painted from the model's picture, matt; its `lamp` material is unlit, and its `glass`
+ * (the canopy) seen through. Its parts are not merged: each is placed by itself as it folds.
  */
 export async function parseSkuaModel(data: ArrayBuffer) {
   file = new Uint8Array(data.slice(0))
-  asset = parseModel(data, (source) => (source.name === 'lamp' ? unlitMaterial(source) : null))
+  asset = await parsePaintedModel(data, (source) => {
+    if (source.name === 'lamp') return unlitMaterial(source)
+    if (source.name === 'glass') return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false, ...GLASSY })
+    if (source.name === 'armour') return litMaterial({ color: source.color, name: source.name, map: source.map, ...MATTE })
+    return null
+  })
 }
 
 export async function loadSkuaModel(url = SKUA_MODEL_URL) {
@@ -48,8 +55,6 @@ const turned = (yaw: number, pitch: number) => new Quaternion().setFromAxisAngle
  */
 export class SkuaModel implements VehicleModel {
   readonly root = new Group()
-  private readonly paint: Material
-  private readonly trim: Material
   /** Its folding nodes in the order a frame has them. */
   private readonly nodes: Node[]
   private readonly feet: Node[]
@@ -68,18 +73,10 @@ export class SkuaModel implements VehicleModel {
   private steps: { at: [number, number, number]; weight: number }[] = []
   private began = false
 
-  constructor(id: number) {
+  constructor() {
     if (!asset || !file) throw new Error('loadSkuaModel() must finish before Skuas are created')
     const model = asset.clone()
     this.root.add(model)
-    const [armour, under] = pick(pairsOf(KIND_SKUA), id)
-    this.paint = litMaterial({ color: armour, ...MATTE })
-    this.trim = litMaterial({ color: under })
-    model.traverse((node) => {
-      if (!(node instanceof Mesh)) return
-      if (node.material.name === 'paint') node.material = this.paint
-      else if (node.material.name === 'trim') node.material = this.trim
-    })
     this.frames = new FoldFrames(file)
     this.nodes = this.frames.names().map((name) => {
       const node = model.getObjectByName(name)
@@ -93,6 +90,11 @@ export class SkuaModel implements VehicleModel {
   setForm(kind: number, drop: number) {
     this.kind = kind
     this.drop = drop
+  }
+
+  /** Its folding parts, each placed by itself: all of them come off when it goes up. */
+  get parts(): readonly Node[] {
+    return this.nodes
   }
 
   /** Whether it is drawn as the robot, or on its way to it. */
@@ -196,8 +198,6 @@ export class SkuaModel implements VehicleModel {
   }
 
   dispose() {
-    this.paint.dispose()
-    this.trim.dispose()
     this.frames.free()
     this.root.removeFromParent()
   }

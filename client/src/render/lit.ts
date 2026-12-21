@@ -17,5 +17,5 @@ export const PAINTED = { rim: 0.8, gloss: 0.7 } as const
 /** Paint gone matte for camouflage: barely a highlight. */
 export const MATTE = { rim: 0.8, gloss: 0.15 } as const
 
-/** Glass: the brightest, tightest highlight. */
-export const GLASSY = { gloss: 1 } as const
+/** Glass: it mirrors the sky and the ground, most seen along it, and glints with the sun (`Material.glass`). */
+export const GLASSY = { glass: true } as const

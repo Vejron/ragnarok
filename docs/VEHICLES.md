@@ -59,16 +59,31 @@ coincide, so a fold leaves the body where it is.
   form does not fit. A wreck comes back as the kind it was placed as.
 - **The driver's prediction** (`client_core::drive`) is not told ahead: it learns of the fold from the
   snapshot, swaps its own body and eases the correction.
-- **Drawing it** is `client_core::fold`. A `Rig` reads the model's folding nodes and their second pose
-  from the file's extras, and a `Folder` for each machine drawn ramps from one pose to the other when
-  its kind changes (each node over its own part of the fold) and turns the body to the guns. It walks
+- **Drawing it** is `client_core::fold`. A `Rig` reads the model's folding nodes and each one's way from
+  the one pose to the other, poses evenly spaced over its part of the fold (`fold_keys`, which the
+  model's script chooses so that the parts go round one another), and a `Folder` for each machine drawn
+  goes along them when its kind changes and turns the body to the guns. The legs have no way of their
+  own: they swing down under the body to where they are bent, a foot that would go into the ground
+  standing on it. It walks
   the robot too: each foot stands where it was put down in the world and steps in its turn to where it
-  will next be wanted, the legs are bent to the feet with the Titan's `bend`, the hull is drawn as much
-  lower as the legs need to reach (`Told::lift`), the arms swing against the legs, above its walking
+  will next be wanted (`foot_half` out from the middle, wider than the hips), the legs are bent to the feet with the Titan's `bend`, the hull is drawn as much
+  lower as the legs need to reach (`Told::lift`), the arms swing against the legs and are held out from the sides as it goes, above its walking
   speed (`Gait::run`, held on run) the stride lengthens until a foot leaves the ground before the other
   is down, and a shot (the
-  turret's count going up) brings the gun arm up to the aim. One first seen stands in its kind's pose
-  outright. The browser reaches it through `FoldFrames` (`crates/sim-wasm/src/fold.rs`)
+  turret's count going up) brings the gun arm up to the aim. Every leg is bent within what its joints
+  allow: the hip swings forward and back and a little out, never under the other leg; the knee bends
+  only forwards, about one hinge; the foot tips only so far from its shin; and no foot goes into the
+  ground, while a knee that comes down to it straightens the leg along it over a quarter of a second.
+  Off the ground the legs ease from where they stood into a bent pose that trails the way it
+  flies and reaches for the ground as it falls, and back onto the feet as it lands. Going over, its
+  arms reach out for the ground, as far as keeps its hands off it, and the gun arm drops; past its
+  gait's `fallen_up` it stops walking and its legs go limp along its body, straight when it lies face
+  down. Its arms, and its legs off the ground, trail the hull as it starts to turn and swing on when it
+  stops, as on a spring, so that it lands with a swing that dies away rather than dead still; only the
+  robot's limbs give, and the jet's lie locked along it however it flies, low over the ground or not. Its
+  ground is the static world straight under its hull (`Physics::cast_ray_static`, roofs included), in
+  both clients. One first seen stands in
+  its kind's pose outright. The browser reaches it through `FoldFrames` (`crates/sim-wasm/src/fold.rs`)
   and `render/skua.ts`; the Quest calls it from `world.rs`.
 
 ## Seats, boarding and riding
@@ -641,7 +656,10 @@ turret's plates turn with it. `Plate::looks` says which way a slit lying on top 
 - **Blocked** if it cannot get through `mm / cos(incidence)` (`MARK_SCUFF`); an HE blast still does 15 %.
 - **Pierced:** solid shot does half to all its damage by the penetration to spare, HE all of it.
 - **A slit** (`Plate::slit`) is a gap: the round harms nothing and hits whoever is behind it.
-- **Splash** does `SPLASH_ARMOURED` (a fifth) to a vehicle whose every plate is at least `ARMOURED_MM` (8 mm).
+- **A weak spot** (`Plate::weak`) is a plate a round that gets through does that many times its harm,
+  HE and shaped charges too: the Skua's canopy.
+- **Splash** does `SPLASH_ARMOURED` (a fifth) to a vehicle whose every plate is at least `ARMOURED_MM` (8 mm),
+  slits and weak spots aside.
 
 The soft kinds share `SHEET` (1.5 mm), `GLAZED` (the same with a glass cabin), `ALLOY` (3 mm) and `SOFT`
 (canvas, the planes); the armoured kinds list their own in their files, and the overview shows every kind's in
@@ -782,10 +800,12 @@ drone skip the grace.
 
 When it goes up every piece still on it is blown clear, once: a turret with its gun, the wings (an Anvil's
 halves of its crossbar with their nacelles), a propeller, the rotors, a walker's or a hen's legs, a car's doors
-and wheels (`looks::wear::WRECK_PIECES`), out from its middle and up (`WRECK_OUT`, `WRECK_UP`) on top of its own
-velocity. They are drawn and thrown by each client alone (the browser's `Wear` and `CarWear`, the Quest's
-`shed.rs` and `wear.rs`), with nothing on the wire but `FLAG_WRECKED`; a wreck first seen already gone up has
-them off and throws nothing. They come back with it when it is renewed.
+and wheels (`looks::wear::WRECK_PIECES`), and every part of a [folding](#folding) machine, out from its middle
+and up (`WRECK_OUT`, `WRECK_UP`) on top of its own velocity. They are drawn and thrown by each client alone (the
+browser's `Wear` and `CarWear`, the Quest's `shed.rs` and `wear.rs`), with nothing on the wire but
+`FLAG_WRECKED`; a wreck first seen already gone up has them off and throws nothing. They come back with it when
+it is renewed. The Quest throws a folding part as a copy of it about its own middle (`Folding::loose`), each
+counted after `WRECK_PIECES` (`shed::FOLDED`).
 
 Floating kinds fill and sink after the same grace. A toppling kind falls on its back struck from the front, on
 its face from behind. `Physics::blast_cars` takes a vehicle to spare, which a heavy wreck's blast and a Titan's

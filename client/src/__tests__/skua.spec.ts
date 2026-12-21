@@ -12,8 +12,10 @@ import { BUTTON_FOLD, SKUA_ARM_DROP, SKUA_ARM_PIVOT, SKUA_ARM_X, SKUA_FOLD_SECON
 import { vehicleDef } from '@/sim/vehicles'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
-/** How far the ground is under the robot's hull when it stands. */
-const STANDING = SKUA_LEG_LENGTH + SKUA_ROBOT_HALF_EXTENTS[1]
+/** How far the ground is under the robot's hull when it stands: its legs settled about a tenth of a
+ * metre on their springs (`CAR_GRAVITY` over its gait's spring), as the physics stands it and as
+ * `client_core::fold`'s tests do. */
+const STANDING = SKUA_LEG_LENGTH + SKUA_ROBOT_HALF_EXTENTS[1] - 0.11
 
 beforeAll(async () => {
   const bytes = readFileSync(resolve(process.cwd(), 'public/models/skua.glb'))
@@ -47,12 +49,12 @@ describe('SkuaModel', () => {
   it('first seen as a jet lies as it is built, and first seen on its legs stands on them', () => {
     const now = { ms: 1000 }
     vi.spyOn(performance, 'now').mockImplementation(() => now.ms)
-    const jet = new SkuaModel(1)
+    const jet = new SkuaModel()
     run(jet, now, KIND_SKUA, 1.45, 0.1)
     expect(jet.amount).toBe(0)
     // Its nose points ahead.
     expect(new Vector3(0, 0, -1).applyQuaternion(jet.root.getObjectByName('nose')!.quaternion).z).toBeCloseTo(-1)
-    const robot = new SkuaModel(2)
+    const robot = new SkuaModel()
     run(robot, now, KIND_SKUA_ROBOT, STANDING, 0.1)
     expect(robot.amount).toBe(1)
     expect(robot.takeFold()).toBe(false)
@@ -69,7 +71,7 @@ describe('SkuaModel', () => {
   it('folds over its fold’s seconds when its kind changes, says so once, and folds back from where it had got to', () => {
     const now = { ms: 1000 }
     vi.spyOn(performance, 'now').mockImplementation(() => now.ms)
-    const skua = new SkuaModel(1)
+    const skua = new SkuaModel()
     run(skua, now, KIND_SKUA, 1.45, 0.1)
     run(skua, now, KIND_SKUA_ROBOT, 1.45, SKUA_FOLD_SECONDS / 2)
     expect(skua.takeFold()).toBe(true)
@@ -87,7 +89,7 @@ describe('SkuaModel', () => {
   it('toes the jet’s cannon in, as the server lays them, and fires none of them on its legs', () => {
     const now = { ms: 1000 }
     vi.spyOn(performance, 'now').mockImplementation(() => now.ms)
-    const skua = new SkuaModel(1)
+    const skua = new SkuaModel()
     run(skua, now, KIND_SKUA, 1.45, 0.1)
     skua.root.position.set(0, 0, 0)
     SKUA_GUN_PIVOTS.forEach((pivot, round) => {
@@ -106,7 +108,7 @@ describe('SkuaModel', () => {
   it('puts the robot’s cannon on its right forearm, out from where its body turns, turned and tipped with its guns', () => {
     const now = { ms: 1000 }
     vi.spyOn(performance, 'now').mockImplementation(() => now.ms)
-    const skua = new SkuaModel(1)
+    const skua = new SkuaModel()
     skua.setForm(KIND_SKUA_ROBOT, STANDING)
     skua.update([0, 0, 0], IDENTITY, 0, [1], { yaw: Math.PI / 2, pitch: 0, shots: 0, range: 0, heat: 0, flags: 0 })
     const middle = skua.barrel()

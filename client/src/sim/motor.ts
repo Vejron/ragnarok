@@ -357,6 +357,14 @@ export class SimMotor {
   }
 
   /**
+   * How far below `position` the static world is (ground, a roof, a rock), straight down within
+   * `max` metres, past vehicles; Infinity when it is further.
+   */
+  dropBelow(position: Vec3, max: number): number {
+    return this.sim.castRayStatic(position[0], position[1], position[2], 0, -1, 0, max)
+  }
+
+  /**
    * The flight of a full, pure throw of the disc `item` from `eye`, looking along `yaw` and `pitch`,
    * thrown high with `high` (`shared::disc_golf::path`, the server's own): `[flying, x0, y0, z0, …]`,
    * a point every `every` ticks and where it comes to lie. Empty for an item that is no disc.

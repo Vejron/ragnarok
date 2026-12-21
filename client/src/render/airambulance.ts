@@ -2,7 +2,7 @@ import { Vector3, type Node } from '@ragnarok/engine'
 import { KIND_AIR_AMBULANCE } from '@/sim/consts'
 import { parseModel } from './models'
 import { RotorModel } from './rotor'
-import { litMaterial } from './lit'
+import { GLASSY, litMaterial } from './lit'
 import { rotorOf, searchlightOf } from './looks'
 import { assetUrl } from '@/assets'
 
@@ -25,7 +25,7 @@ let asset: Node | null = null
 export async function parseAirAmbulanceModel(data: ArrayBuffer) {
   asset = parseModel(data, (source) => {
     if (source.name !== 'glass') return null
-    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
+    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false, ...GLASSY })
   }, { merge: true })
 }
 

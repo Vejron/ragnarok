@@ -9,11 +9,12 @@ import { Seating } from '@/entities/presenters/seating'
 import { Vehicles, type Driven, type VehicleWorld } from '@/entities/presenters/vehicles'
 import { Wear } from '@/entities/presenters/wear'
 import { SceneFeed } from './snapshots'
-import { DAMAGE_PARTS, DAMAGE_TURRET, FLAG_WRECKED, KIND_PLANE, KIND_TANK, TURRET_GONE } from '@/net/codec'
+import { DAMAGE_PARTS, DAMAGE_TURRET, FLAG_WRECKED, KIND_PLANE, KIND_SKUA, KIND_TANK, TURRET_GONE } from '@/net/codec'
 import type { Components } from '@/net/components.generated'
 import { Particles } from '@/render/particles'
 import { Skidmarks } from '@/render/skidmarks'
 import { parsePlaneModel } from '@/render/plane'
+import { parseSkuaModel, SkuaModel } from '@/render/skua'
 import { parseTankModel, TankModel } from '@/render/tank'
 
 /** A model file's bytes, from `client/public/models`. */
@@ -27,6 +28,7 @@ function modelFile(name: string): ArrayBuffer {
 beforeAll(async () => {
   await parseTankModel(modelFile('tank'))
   await parsePlaneModel(modelFile('plane'))
+  await parseSkuaModel(modelFile('skua'))
 })
 
 /** A tank as the wire has it: its gun fired `shots` times, `hp` left. */
@@ -172,6 +174,30 @@ describe('the vehicle presenters', () => {
     store.push(14, new Map([[3, plane(1)]]))
     draw(14)
     for (const name of ['wing_L', 'wing_R', 'prop', 'turret']) expect(root.getObjectByName(name)!.visible, name).toBe(true)
+  })
+
+  it('blow every part of a Skua clear as it goes up, and put them back when it is renewed', () => {
+    const { log, store, draw, vehicles } = harness()
+    const skua = (wrecked: boolean): Components => ({
+      kind: { kind: KIND_SKUA }, place: { x: 100, y: 145, z: 0 }, orientation: { qx: 0, qy: 0, qz: 0 }, steer: { steer: 0, throttle: 0, slip: 0 },
+      health: { hp: wrecked ? 0 : 140 },
+      ...(wrecked ? { flags: { flags: FLAG_WRECKED, stance: 0, held: 0 } } : {}),
+    })
+    store.push(10, new Map([[3, skua(false)]]))
+    draw(10)
+    expect(log.filter((line) => line === 'turret thrown')).toHaveLength(0)
+    const model = vehicles.model(3) as SkuaModel
+    expect(model).toBeInstanceOf(SkuaModel)
+    store.push(12, new Map([[3, skua(true)]]))
+    draw(12)
+    draw(12.5)
+    // Its nose, head, back, pack, wings, arms, pods and both legs' three bones, each once.
+    expect(model.parts).toHaveLength(16)
+    expect(log.filter((line) => line === 'turret thrown')).toHaveLength(model.parts.length)
+    for (const part of model.parts) expect(part.visible, part.name).toBe(false)
+    store.push(14, new Map([[3, skua(false)]]))
+    draw(14)
+    for (const part of model.parts) expect(part.visible, part.name).toBe(true)
   })
 
   it('let go of a vehicle and all it carried when it goes', () => {

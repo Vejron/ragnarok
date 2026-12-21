@@ -13,7 +13,7 @@ import { type VehicleKind } from './kind'
 
 export const SKUA: VehicleKind = {
   kind: KIND_SKUA,
-  model: (id) => new SkuaModel(id),
+  model: () => new SkuaModel(),
   load: loadSkuaModel,
   ride: {
     // Twice the triplane's length: further back to take in its wings.
@@ -28,7 +28,7 @@ export const SKUA: VehicleKind = {
 
 export const SKUA_ROBOT: VehicleKind = {
   kind: KIND_SKUA_ROBOT,
-  model: (id) => new SkuaModel(id),
+  model: () => new SkuaModel(),
   load: loadSkuaModel,
   ride: { distance: SKUA_ROBOT_DISTANCE, reload: PBV_CANNON_COOLDOWN_TICKS, seats: [{ rig: { name: 'walker' }, role: 'walker', board: 'E: pilot the Skua', gauges: ['air', 'heat', 'tubes'] }] },
   // No engine to hum: its feet are heard by the footfalls.

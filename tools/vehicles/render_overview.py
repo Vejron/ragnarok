@@ -61,31 +61,37 @@ def points(objects):
 
 
 def skua_numbers():
-    """The Skua's hip (the right one) and the lengths of its thigh and shin, metres in the game's frame,
-    read from its definition."""
+    """The Skua's hip (the right one), how far out its feet stand, and the lengths of its thigh and shin,
+    metres in the game's frame, read from its definition."""
     with open(os.path.join(ROOT, "crates", "shared", "src", "vehicles", "skua.rs")) as f:
         source = f.read()
     value = lambda name: re.search(rf"pub const {name}: [^=]+= ([^;]+);", source).group(1)
-    return json.loads(value("SKUA_HIP")), float(value("SKUA_THIGH")), float(value("SKUA_SHIN"))
+    return json.loads(value("SKUA_HIP")), float(value("SKUA_FOOT_HALF")), float(value("SKUA_THIGH")), float(value("SKUA_SHIN"))
 
 
 def stood(objects):
     """Puts a folding model (`build_skua.py`) in its other form: each node where its extras have it, and
-    its legs straight down from its hips, as it stands. The extras are in the game's frame (+Y up, the
+    its legs straight from its hips out to where its feet stand. The extras are in the game's frame (+Y up, the
     nose -Z), which Blender has as (x, -z, y)."""
-    hip, thigh, shin = skua_numbers()
+    hip, foot, thigh, shin = skua_numbers()
+    splay = math.atan2(foot - hip[0], thigh + shin)
     for obj in objects:
         if "fold_from" not in obj.keys():
             continue
         side = -1.0 if obj.name.endswith("_L") else 1.0
         bone = next((index for index, prefix in enumerate(("thigh_", "shin_", "foot_")) if obj.name.startswith(prefix)), None)
         if bone is not None:
-            # A bone runs back along +Z as built: a quarter turn about X hangs it straight down.
-            at = (side * hip[0], hip[1] - (0.0, thigh, thigh + shin)[bone], hip[2])
-            turn = (0.5 ** 0.5, 0.0, 0.0, 0.5 ** 0.5)
-        elif "fold_tx" in obj.keys():
-            at = (obj["fold_tx"], obj["fold_ty"], obj["fold_tz"])
-            turn = (obj["fold_qx"], obj["fold_qy"], obj["fold_qz"], obj["fold_qw"])
+            # A bone runs back along +Z as built: a quarter turn about X hangs it straight down, and a
+            # turn about Z leans it out to its foot.
+            down = (0.0, thigh, thigh + shin)[bone]
+            lean = side * splay
+            at = (side * hip[0] + down * math.sin(lean), hip[1] - down * math.cos(lean), hip[2])
+            c, s = math.cos(lean / 2), math.sin(lean / 2)
+            turn = (c * 0.5 ** 0.5, s * 0.5 ** 0.5, s * 0.5 ** 0.5, c * 0.5 ** 0.5)
+        elif "fold_keys" in obj.keys():
+            # The last of its poses along the fold is the other form's.
+            keys = list(obj["fold_keys"])
+            at, turn = tuple(keys[-7:-4]), tuple(keys[-4:])
         else:
             continue
         obj.rotation_mode = "QUATERNION"

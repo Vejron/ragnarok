@@ -5,7 +5,7 @@ import { assetUrl } from '@/assets'
 import { LightBar, type Flasher } from './lightbar'
 import { parseModel } from './models'
 import { RotorModel } from './rotor'
-import { litMaterial } from './lit'
+import { GLASSY, litMaterial } from './lit'
 import { rotorOf, searchlightOf, slideBack, slideOf } from './looks'
 
 export const POLICE_HELI_MODEL_URL = assetUrl('models/police_heli.glb')
@@ -26,7 +26,7 @@ let asset: Node | null = null
 export async function parsePoliceHeliModel(data: ArrayBuffer) {
   asset = parseModel(data, (source) => {
     if (source.name !== 'glass') return null
-    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false })
+    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false, ...GLASSY })
   }, { merge: true })
 }
 

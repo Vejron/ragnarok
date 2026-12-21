@@ -151,7 +151,8 @@ struct Body {
     // rim light.
     float4 finish;
     // Its scars: the first of them in `scars`, how many, and how grimy it is all over, 0 to 1; and
-    // how much of what is behind it is seen through it (`Finish::clear`).
+    // for glass, how much of what is behind it is seen through it, under nought for what is not
+    // glass (`Finish::clear`).
     float4 scarred;
 }
 // The bodies this frame draws: a draw's instances are a stretch of them.
@@ -665,6 +666,60 @@ half4 shade_glowing(half3 albedo, float3 n, Lit input, half3 glow) {
     half3 lamps = lamplight(input.reach + frame.eye[0].xyz, n);
     half3 surface = albedo * (half3(frame.light.rgb) * lit + fill + lamps) + glow;
     return half4(tone(lerp(surface, half3(input.horizon.rgb), haze(input.reach, input.horizon))), 1.0h);
+}
+
+// Glass: the share of what is round it that it mirrors seen square on and seen along it; how much of
+// the light on it the glass itself sends back, as its colour lit (little: it tints what is seen
+// through it rather than covering it); how much its colour tints what it mirrors; how much of the
+// light on them the ground and the far woods it mirrors send back, and how high those woods stand
+// over the horizon on average, as the rise of a ray over its run; and its glint of the sun, how tight
+// and how bright as a share of the sun's light here. The browser's (`GLASS_*` in
+// `engine/src/materials/standard.wgsl.ts`), the glint π times its, as this light is the browser's
+// over π.
+static const half GLASS_FACE = 0.12h;
+static const half GLASS_EDGE = 0.9h;
+static const half GLASS_BODY = 0.3h;
+static const half GLASS_TINT = 0.7h;
+static const half GLASS_GROUND = 0.18h;
+static const float GLASS_WOODS = 0.05;
+static const half GLASS_WOODS_ALBEDO = 0.08h;
+static const float GLINT_POWER = 900.0;
+static const half GLINT_STRENGTH = 9.42h;
+
+// What glass mirrors along the unit vector `ray`, linear (the browser's `glassMirror`): the sky and
+// its clouds, over a far line of woods along the horizon, ragged as it goes round, and under it the
+// ground, dark close by and paler toward the horizon in the haze. Woods and ground are lit as the
+// world is, by the sun and the sky.
+half3 glass_mirror(float3 ray) {
+    let light = half3(frame.light.rgb) * half(max(frame.towards.y, 0.0)) + half3(frame.sky_fill.rgb);
+    let haze = sky(normalize(float3(ray.x, 0.0, ray.z) + float3(1e-5, 0.0, 0.0)));
+    let ground = lerp(light * GLASS_GROUND, haze, half(0.35 * smoothstep(-0.35, 0.0, ray.y)));
+    let round = atan2(ray.z, ray.x);
+    let woods = max(GLASS_WOODS + 0.03 * sin(round * 7.0) + 0.018 * sin(round * 19.0 + 1.3) + 0.01 * sin(round * 43.0 + 2.1), 0.004);
+    if (ray.y < woods - 0.01) {
+        return ground;
+    }
+    let far = lerp(ground, lerp(light * GLASS_WOODS_ALBEDO, haze, 0.5h), half(smoothstep(-0.004, 0.004, ray.y)));
+    return lerp(far, clouded_sky(ray), half(smoothstep(woods - 0.004, woods + 0.004, ray.y)));
+}
+
+// Glass of colour `paint`, linear, facing `n` one way or the other, drawn as `seen` (toned) over what
+// is behind it by `solid`: what it mirrors is laid over that, a tinted pane mirroring in its own
+// colour, and the sun's glint over both, whole however clear the pane. A colour drawn toned can be no
+// brighter than white, so the glint is as solid as it is bright. Toned, and how solid it is drawn.
+half4 glazed(half3 seen, half solid, half3 paint, float3 n, Lit input) {
+    let to_eye = -normalize(input.reach);
+    let facing = dot(n, to_eye);
+    let towards_eye = facing < 0.0 ? -n : n;
+    let share = GLASS_FACE + (GLASS_EDGE - GLASS_FACE) * pow(1.0h - half(abs(facing)), 3.0h);
+    let tint = lerp(half3(1.0h), paint / max(max(paint.r, max(paint.g, paint.b)), 1e-3h), GLASS_TINT);
+    let spot = pow(max(dot(towards_eye, normalize(frame.towards.xyz + to_eye)), 0.0), GLINT_POWER);
+    let glint = half(smoothstep(0.3, 0.7, spot)) * sunlit(towards_eye, input) * GLINT_STRENGTH;
+    let mirrored = glass_mirror(reflect(-to_eye, towards_eye)) * tint + half3(frame.light.rgb) * glint;
+    let toned = tone(lerp(mirrored, half3(input.horizon.rgb), haze(input.reach, input.horizon)));
+    let covers = max(share, min(glint, 1.0h));
+    let over = solid + covers - solid * covers;
+    return half4((seen * solid * (1.0h - covers) + toned * covers) / max(over, 0.05h), over);
 }
 
 // What `frame.wind.w` leaves plain, as bits: the patterns on walls and roofs and the glass's mirror,

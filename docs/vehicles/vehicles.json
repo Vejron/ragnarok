@@ -39,7 +39,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -49,7 +50,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -119,7 +121,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -129,7 +132,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -199,7 +203,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -209,7 +214,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -279,7 +285,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -289,7 +296,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -359,7 +367,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -369,7 +378,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -439,7 +449,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -449,7 +460,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -519,7 +531,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -529,7 +542,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -599,7 +613,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -609,7 +624,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -679,7 +695,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -689,7 +706,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -759,7 +777,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -769,7 +788,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -839,7 +859,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -849,7 +870,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -919,7 +941,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -929,7 +952,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -999,7 +1023,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -1009,7 +1034,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1070,7 +1096,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -1080,7 +1107,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1150,7 +1178,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1211,7 +1240,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -1221,7 +1251,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1291,7 +1322,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -1301,7 +1333,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1371,7 +1404,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -1381,7 +1415,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1451,7 +1486,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1512,7 +1548,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1562,7 +1599,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1623,7 +1661,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1689,7 +1728,8 @@
             "on": "solid 0",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -1699,7 +1739,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -1835,7 +1876,8 @@
             "on": "hull",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -1845,7 +1887,8 @@
             "on": "turret",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -1855,7 +1898,8 @@
             "on": "turret",
             "ricochet": 72.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -1865,7 +1909,8 @@
             "on": "turret",
             "ricochet": 68.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -1875,7 +1920,8 @@
             "on": "turret",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -1885,7 +1931,8 @@
             "on": "turret",
             "ricochet": 68.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -1895,7 +1942,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -1905,7 +1953,8 @@
             "on": "hull",
             "ricochet": 70.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -1915,7 +1964,8 @@
             "on": "hull",
             "ricochet": 70.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Side",
@@ -1925,7 +1975,8 @@
             "on": "hull",
             "ricochet": 74.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Back",
@@ -1935,7 +1986,8 @@
             "on": "hull",
             "ricochet": 78.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -1945,7 +1997,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Belly",
@@ -1955,7 +2008,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -2176,7 +2230,8 @@
             "on": "turret",
             "ricochet": 72.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -2186,7 +2241,8 @@
             "on": "turret",
             "ricochet": 68.0,
             "slit": false,
-            "slope": 20.0
+            "slope": 20.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -2196,7 +2252,8 @@
             "on": "turret",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -2206,7 +2263,8 @@
             "on": "turret",
             "ricochet": 70.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -2216,7 +2274,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -2226,7 +2285,8 @@
             "on": "hull",
             "ricochet": 76.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -2236,7 +2296,8 @@
             "on": "hull",
             "ricochet": 70.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Side",
@@ -2246,7 +2307,8 @@
             "on": "hull",
             "ricochet": 74.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Back",
@@ -2256,7 +2318,8 @@
             "on": "hull",
             "ricochet": 78.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -2266,7 +2329,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Belly",
@@ -2276,7 +2340,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -2492,7 +2557,8 @@
             "on": "hull",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -2502,7 +2568,8 @@
             "on": "hull",
             "ricochet": 68.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -2512,7 +2579,8 @@
             "on": "hull",
             "ricochet": 78.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Belly",
@@ -2522,7 +2590,8 @@
             "on": "hull",
             "ricochet": 54.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Side",
@@ -2532,7 +2601,8 @@
             "on": "hull",
             "ricochet": 72.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Back",
@@ -2542,7 +2612,8 @@
             "on": "hull",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -2552,7 +2623,8 @@
             "on": "hull",
             "ricochet": 78.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Belly",
@@ -2562,7 +2634,8 @@
             "on": "hull",
             "ricochet": 78.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -2751,7 +2824,8 @@
             "on": "hull",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -2761,7 +2835,8 @@
             "on": "turret",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -2771,7 +2846,8 @@
             "on": "turret",
             "ricochet": 68.0,
             "slit": false,
-            "slope": 15.0
+            "slope": 15.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -2781,7 +2857,8 @@
             "on": "turret",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -2791,7 +2868,8 @@
             "on": "turret",
             "ricochet": 70.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -2801,7 +2879,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -2811,7 +2890,8 @@
             "on": "hull",
             "ricochet": 64.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Side",
@@ -2821,7 +2901,8 @@
             "on": "hull",
             "ricochet": 74.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Back",
@@ -2831,7 +2912,8 @@
             "on": "hull",
             "ricochet": 78.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -2841,7 +2923,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Belly",
@@ -2851,7 +2934,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -3013,7 +3097,8 @@
             "on": "hull",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -3023,7 +3108,8 @@
             "on": "turret",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -3033,7 +3119,8 @@
             "on": "turret",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -3043,7 +3130,8 @@
             "on": "turret",
             "ricochet": 70.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -3053,7 +3141,8 @@
             "on": "hull",
             "ricochet": 74.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -3063,7 +3152,8 @@
             "on": "hull",
             "ricochet": 66.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Side",
@@ -3073,7 +3163,8 @@
             "on": "hull",
             "ricochet": 74.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Back",
@@ -3083,7 +3174,8 @@
             "on": "hull",
             "ricochet": 78.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -3093,7 +3185,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Belly",
@@ -3103,7 +3196,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -3234,7 +3328,8 @@
             "on": "hull",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -3244,7 +3339,8 @@
             "on": "solid 0",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -3254,7 +3350,8 @@
             "on": "solid 0",
             "ricochet": 72.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Front",
@@ -3264,7 +3361,8 @@
             "on": "hull",
             "ricochet": 70.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Side",
@@ -3274,7 +3372,8 @@
             "on": "hull",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Back",
@@ -3284,7 +3383,8 @@
             "on": "hull",
             "ricochet": 78.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -3294,7 +3394,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Belly",
@@ -3304,7 +3405,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -3398,7 +3500,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -3494,7 +3597,8 @@
             "on": "solid 0",
             "ricochet": 91.0,
             "slit": true,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -3504,7 +3608,8 @@
             "on": "solid 0",
             "ricochet": 70.0,
             "slit": false,
-            "slope": 11.0
+            "slope": 11.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -3514,7 +3619,8 @@
             "on": "hull",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -3647,7 +3753,8 @@
             "on": "solid 2",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -3657,7 +3764,8 @@
             "on": "solid 3",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -3667,7 +3775,8 @@
             "on": "solid 4",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -3677,7 +3786,8 @@
             "on": "solid 5",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -3687,7 +3797,8 @@
             "on": "solid 7",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -3697,7 +3808,8 @@
             "on": "solid 8",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -3707,7 +3819,8 @@
             "on": "solid 9",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -3811,7 +3924,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -3885,7 +3999,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -4004,7 +4119,8 @@
             "on": "any",
             "ricochet": 91.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -4188,7 +4304,8 @@
             "on": "any",
             "ricochet": 91.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -4372,7 +4489,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -4485,7 +4603,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -4663,14 +4782,37 @@
         ],
         "plates": [
           {
+            "face": "Top",
+            "glass": false,
+            "mm": 4.0,
+            "name": "canopy",
+            "on": "any",
+            "ricochet": 85.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 3.0
+          },
+          {
+            "face": "Side",
+            "glass": false,
+            "mm": 4.0,
+            "name": "canopy",
+            "on": "any",
+            "ricochet": 85.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 3.0
+          },
+          {
             "face": null,
             "glass": false,
-            "mm": 3.0,
-            "name": "skin",
+            "mm": 50.0,
+            "name": "plating",
             "on": "any",
-            "ricochet": 82.0,
+            "ricochet": 72.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -4805,7 +4947,8 @@
             "on": "solid 0",
             "ricochet": 70.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -4815,7 +4958,8 @@
             "on": "solid 1",
             "ricochet": 75.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -4825,7 +4969,8 @@
             "on": "solid 2",
             "ricochet": 78.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": null,
@@ -4835,7 +4980,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -4971,7 +5117,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -5032,7 +5179,8 @@
             "on": "hull",
             "ricochet": 80.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -5103,7 +5251,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -5212,7 +5361,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -5316,7 +5466,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -5419,7 +5570,8 @@
             "on": "any",
             "ricochet": 70.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Side",
@@ -5429,7 +5581,8 @@
             "on": "any",
             "ricochet": 72.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Back",
@@ -5439,7 +5592,8 @@
             "on": "any",
             "ricochet": 74.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Top",
@@ -5449,7 +5603,8 @@
             "on": "any",
             "ricochet": 76.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           },
           {
             "face": "Belly",
@@ -5459,7 +5614,8 @@
             "on": "any",
             "ricochet": 76.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -5604,14 +5760,26 @@
         ],
         "plates": [
           {
+            "face": "Front",
+            "glass": false,
+            "mm": 4.0,
+            "name": "canopy",
+            "on": "any",
+            "ricochet": 85.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 3.0
+          },
+          {
             "face": null,
             "glass": false,
-            "mm": 3.0,
-            "name": "skin",
+            "mm": 50.0,
+            "name": "plating",
             "on": "any",
-            "ricochet": 82.0,
+            "ricochet": 72.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -5739,7 +5907,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -5794,7 +5963,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },
@@ -5849,7 +6019,8 @@
             "on": "any",
             "ricochet": 82.0,
             "slit": false,
-            "slope": 0.0
+            "slope": 0.0,
+            "weak": 1.0
           }
         ]
       },

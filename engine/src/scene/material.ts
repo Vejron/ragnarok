@@ -92,6 +92,12 @@ export interface MaterialParams {
    */
   gloss?: number
   /**
+   * Glass: it mirrors the sky, and the ground under the horizon, by a share that grows from little seen
+   * square on to most of it seen along the surface, and the sun in one small, blinding glint. What is
+   * mirrored is laid over what is seen through, so a pane is clearest looked straight through.
+   */
+  glass?: boolean
+  /**
    * Lit as the ground is: deeper in shade where it turns from the sun, so slopes read as hills. For the
    * terrain and what lies on it (`groundLight` in the client lights grass and water the same way).
    */
@@ -149,6 +155,7 @@ export class Material {
   glow: boolean
   rim: number
   gloss: number
+  glass: boolean
   terrain: boolean
   vests: boolean
   weathering: Weathering | null
@@ -189,6 +196,7 @@ export class Material {
     this.glow = params.glow ?? false
     this.rim = params.rim ?? 0
     this.gloss = params.gloss ?? 0
+    this.glass = params.glass ?? false
     this.terrain = params.terrain ?? false
     this.vests = params.vests ?? false
     this.weathering = params.weathering ? { ...params.weathering } : null
@@ -233,6 +241,7 @@ export class Material {
       glow: this.glow,
       rim: this.rim,
       gloss: this.gloss,
+      glass: this.glass,
       terrain: this.terrain,
       vests: this.vests,
       weathering: this.weathering,

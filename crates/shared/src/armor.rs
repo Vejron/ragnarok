@@ -85,12 +85,15 @@ pub struct Plate {
     /// Glass, a slit as far as a round goes: it goes straight through and the glass breaks, but the
     /// vehicle itself takes no harm and is not told of it as a slit.
     pub glass: bool,
+    /// How many times over a round that gets through it hurts the vehicle: 1 for a plate, more for a
+    /// weak spot, such as the Skua's canopy, behind which it is open to harm.
+    pub weak: f32,
 }
 
 impl Plate {
     /// A plain plate of `mm` on a whole `face` of the hull.
     pub const fn hull(name: &'static str, face: Zone, mm: f32) -> Plate {
-        Plate { name, on: On::Hull, face: Some(face), region: None, mm, slope: 0.0, ricochet: 75.0, slit: false, towards: face, glass: false }
+        Plate { name, on: On::Hull, face: Some(face), region: None, mm, slope: 0.0, ricochet: 75.0, slit: false, towards: face, glass: false, weak: 1.0 }
     }
 
     /// The same plate on solid `index` instead.
@@ -121,15 +124,20 @@ impl Plate {
         Plate { region: Some(region), ..self }
     }
 
+    /// The same plate as a weak spot: a round that gets through it does `times` the harm.
+    pub const fn weak(self, times: f32) -> Plate {
+        Plate { weak: times, ..self }
+    }
+
     /// A slit in `face` of the hull at `region`.
     pub const fn slit(name: &'static str, face: Zone, region: Box3) -> Plate {
-        Plate { name, on: On::Hull, face: Some(face), region: Some(region), mm: 0.0, slope: 0.0, ricochet: 91.0, slit: true, towards: face, glass: false }
+        Plate { name, on: On::Hull, face: Some(face), region: Some(region), mm: 0.0, slope: 0.0, ricochet: 91.0, slit: true, towards: face, glass: false, weak: 1.0 }
     }
 
     /// Glass all round solid `index` (a car's cabin, its roof included): a round goes straight through
     /// it to whoever sits behind, breaking it, and does the car no harm.
     pub const fn glass(index: u8) -> Plate {
-        Plate { name: "glass", on: On::Solid(index), face: None, region: None, mm: 0.0, slope: 0.0, ricochet: 91.0, slit: true, towards: Zone::Front, glass: true }
+        Plate { name: "glass", on: On::Solid(index), face: None, region: None, mm: 0.0, slope: 0.0, ricochet: 91.0, slit: true, towards: Zone::Front, glass: true, weak: 1.0 }
     }
 
     /// The same plate looking out `towards` rather than square to its face: a visor in a sloping glacis,
@@ -345,7 +353,7 @@ pub struct Armor {
 
 /// Unarmoured: a sheet of something everywhere, which any round goes through.
 const fn skin(name: &'static str, mm: f32, ricochet: f32) -> Plate {
-    Plate { name, on: On::Any, face: None, region: None, mm, slope: 0.0, ricochet, slit: false, towards: Zone::Front, glass: false }
+    Plate { name, on: On::Any, face: None, region: None, mm, slope: 0.0, ricochet, slit: false, towards: Zone::Front, glass: false, weak: 1.0 }
 }
 
 /// A slit as the client draws it: a dark gap on the model, and a glint behind it while someone looks out.
@@ -416,10 +424,10 @@ impl Armor {
         })
     }
 
-    /// Whether it is proof against small arms and splash: its thinnest plate (slits aside) is at least
-    /// `ARMOURED_MM` thick.
+    /// Whether it is proof against small arms and splash: its thinnest plate (slits and weak spots aside)
+    /// is at least `ARMOURED_MM` thick.
     pub fn armoured(&self) -> bool {
-        self.plates.iter().filter(|plate| !plate.slit).all(|plate| plate.mm >= ARMOURED_MM) && !self.plates.is_empty()
+        self.plates.iter().filter(|plate| !plate.slit && plate.weak <= 1.0).all(|plate| plate.mm >= ARMOURED_MM) && !self.plates.is_empty()
     }
 }
 

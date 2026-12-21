@@ -4299,7 +4299,7 @@ export const SKUA_RIDE_HEIGHT = 1.45
 
 /**
  * The nose ahead of the hull box, as a box rounds meet: its middle and its half extents, metres. The
- * jet is 13.0 m from the tip of its nose to its nozzles.
+ * jet is 12.5 m from the tip of its nose to its nozzles.
  */
 export const SKUA_NOSE_AT = [0.0, 0.0, -4.6] as const
 export const SKUA_NOSE_HALF = [0.9, 0.7, 2.6] as const
@@ -4341,7 +4341,7 @@ export const SKUA_RESPONSE = 6.0
  * The two cannon in its forearms, which lie under its belly, fire in turn along the nose and cross
  * `SKUA_GUN_CONVERGE` metres ahead: their muzzles in the hull frame.
  */
-export const SKUA_GUN_PIVOTS = [[-1.12, -0.95, -2.0], [1.12, -0.95, -2.0]] as const
+export const SKUA_GUN_PIVOTS = [[-1.12, -0.5, -2.0], [1.12, -0.5, -2.0]] as const
 export const SKUA_GUN_CONVERGE = 120.0
 
 /**
@@ -4356,6 +4356,16 @@ export const SKUA_MISSILE_RELOAD = 20 * TICK_RATE
 /** The pilot's head under the canopy, in the hull frame. */
 export const SKUA_SEAT_HEADS = [[0.0, 0.6, -4.6]] as const
 
+/**
+ * Its armour all round, millimetres, at which a rifle, a machine gun, an autocannon (its own
+ * included), the AT rifle and a 40 mm round all do nothing; a tank's shell, a Carl Gustaf and a bomb
+ * get through. The canopy is its weak spot: thin enough for a rifle round, which goes on into the
+ * pilot, and a round through it does `SKUA_CANOPY_WEAK` times the harm.
+ */
+export const SKUA_ARMOUR_MM = 50.0
+export const SKUA_CANOPY_MM = 4.0
+export const SKUA_CANOPY_WEAK = 3.0
+
 /** How long a fold is drawn for, seconds, and the fastest it can be going when it folds, m/s. */
 export const SKUA_FOLD_SECONDS = 2.2
 export const SKUA_FOLD_MAX_SPEED = 14.0
@@ -4365,10 +4375,11 @@ export const SKUA_ROBOT_HALF_EXTENTS = [1.2, 0.75, 1.2] as const
 
 /**
  * Distance of each foot from the middle of the hull, sideways, metres, and how long a leg is from
- * the bottom of the pelvis to the ground when it stands.
+ * the bottom of the pelvis to the ground unloaded: standing, its springs give about a tenth of a metre
+ * under its weight. Its feet stand wider than its hips (`SKUA_HIP`), its legs splayed a little.
  */
-export const SKUA_FOOT_HALF = 1.5
-export const SKUA_LEG_LENGTH = 6.5
+export const SKUA_FOOT_HALF = 1.9
+export const SKUA_LEG_LENGTH = 6.35
 
 /**
  * How much shorter its legs are crouched, metres, and how fast they straighten, m/s: after a fold on
@@ -4398,7 +4409,7 @@ export const SKUA_BODY_HALF = [1.3, 2.2, 0.8] as const
  * (the right one; the left is its mirror), and the lengths of its thigh and its shin, metres. Together
  * with its foot they are a little longer than the leg stands, so its knees are always a little bent.
  */
-export const SKUA_HIP = [1.5, -0.75, 0.0] as const
+export const SKUA_HIP = [1.1, -0.75, 0.0] as const
 export const SKUA_THIGH = 2.4
 export const SKUA_SHIN = 3.3
 

@@ -129,15 +129,22 @@ The style is flat and bright, not physically based.
 - **Fixed palettes.** Building colours (falu red, ochre, white, render greys, dark wood), roof colours,
   cover colours (`cover.ts`) and player outfits (`character.ts`) are fixed lists, picked by index so they
   are stable between reloads.
-- **Rim light and gloss** (`Material.rim`, `Material.gloss`; `FIGURE`, `PAINTED`, `MATTE` and `GLASSY`
-  in `lit.ts`). What moves through the world (soldiers, vehicles, animals) has a rim light: a hard band
+- **Rim light and gloss** (`Material.rim`, `Material.gloss`; `FIGURE`, `PAINTED` and `MATTE` in
+  `lit.ts`). What moves through the world (soldiers, vehicles, animals) has a rim light: a hard band
   of the sky's light round its outline, where the surface turns away from the eye (past 0.62 of
   edge-on), and of the sun's on the side toward it. It goes by the normal, so a far figure keeps it, and
-  it lifts a green soldier off a green lawn. A vehicle's paint and glass also have one hard-edged spot
-  of sunlight (N·H to the 48th, cut at 0.5), none in shadow; camouflage paint (`MATTE`) barely any.
-  Terrain, buildings and trees have neither. Both are a material's numbers (`emissive.w` and `params.z`
-  of its record), so they cost nothing where they are 0; `parseModel` gives every model's materials the
-  rim.
+  it lifts a green soldier off a green lawn. A vehicle's paint also has one hard-edged spot of sunlight
+  (N·H to the 48th, cut at 0.5), none in shadow; camouflage paint (`MATTE`) barely any. Terrain,
+  buildings and trees have neither. Both are a material's numbers (`emissive.w` and `params.z` of its
+  record), so they cost nothing where they are 0; `parseModel` gives every model's materials the rim.
+- **Glass** (`Material.glass`, `MAT_GLASS`; `GLASSY` in `lit.ts`): every vehicle's `glass` and the
+  windows of buildings. A pane's own colour is lit at 0.3 of a surface's, so it tints what is seen
+  through it rather than covering it, and over that it mirrors what is round it by a share that grows
+  from 0.12 seen square on to 0.9 seen along it (`glassMirror`): the sky and its clouds, a far line of
+  woods ragged along the horizon, and the ground under it, dark close by and paler into the haze. A
+  tinted pane, as the Skua's gold canopy, mirrors in its own colour. The sun glints off it in one small,
+  hard spot, whole however clear the pane. A cracked or holed part mirrors nothing, and a lit window's
+  lamp shows under the mirror. The Quest draws glass alike (`glazed` in `shaders/frame.slang`).
 - **Weathered vehicles** (`Material.weathering`, `MAT_WEATHERED`, `engine/src/materials/weathered.wgsl.ts`).
   The military kinds (the camouflaged `TankModel` family and the AMV) wear the field: paint
   chipped to primer and to steel in stretches along their outward edges, the steel rusting, grime and rust

@@ -184,9 +184,6 @@ const TANK_CAMO: &[[u32; 4]] = &[
     [0x88855d, 0xa9a189, 0x5e5f46, 0x4a464d],
 ];
 
-/// The Skua's armour and trim, the same on the jet and on the robot it folds into.
-const SKUA_PAINT: Paint = Paint::Pairs(&[[0x454d59, 0xa3231c], [0x2f3640, 0xc8861a], [0xcfc9b8, 0x1d1f24], [0x4d5540, 0x8a3a1e]]);
-
 /// How wide the mark of a car's tyre is, metres, unless its row says otherwise.
 const CAR_MARKS: f32 = 0.2;
 
@@ -306,8 +303,10 @@ pub const KINDS: &[KindLook] = &[
     gunned(KIND_ANVIL, Paint::Coats(&[0x7d8086, 0x5c636b, 0x9a9890, 0x5f6650]), Slide::gun(0.05, 0.05)).firing(&muzzles::BLASTER).closed(DRIVER),
     // Its armour and its trim: gunmetal with red, slate with amber, bone with black and olive with rust.
     // Both its forms wear the same, so a fold changes no colour.
-    plain(KIND_SKUA, SKUA_PAINT).firing(&muzzles::AUTOCANNON).closed(EVERY),
-    plain(KIND_SKUA_ROBOT, SKUA_PAINT).firing(&muzzles::AUTOCANNON).closed(EVERY),
+    // Painted by its model's picture, worn grey armour with red trim, on the jet and on the robot it
+    // folds into alike.
+    plain(KIND_SKUA, Paint::Modelled).firing(&muzzles::AUTOCANNON).closed(EVERY),
+    plain(KIND_SKUA_ROBOT, Paint::Modelled).firing(&muzzles::AUTOCANNON).closed(EVERY),
 ];
 
 /// Where each kind id's row is in `KINDS`, or `u8::MAX` for an id that is not a vehicle.

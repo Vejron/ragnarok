@@ -98,10 +98,14 @@ float4 hull_fs(Hull input) : SV_Target {
     lit.horizon = input.horizon;
     lit.wear = input.wear;
     var n = normalize(input.normal);
-    // A pane is laid over what is behind it by as much as it is not seen through.
-    let solid = 1.0 - input.wear.w;
+    // Glass (a vehicle's window panes) is laid over what is behind it by as much as it is not seen
+    // through, and mirrors what is round it (`glazed`); its own colour is little of what is seen.
+    let glass = input.wear.w >= 0.0;
+    let solid = half(1.0 - max(input.wear.w, 0.0));
+    let body = glass ? GLASS_BODY : 1.0h;
     if (input.scarred.y + input.scarred.z <= 0.0) {
-        return float4(half4(body_shade(half3(paint), n, lit, half3(0.0h), 1.0h).rgb, half(solid)));
+        let shaded = body_shade(half3(paint) * body, n, lit, half3(0.0h), 1.0h).rgb;
+        return float4(glass ? glazed(shaded, solid, half3(paint), n, lit) : half4(shaded, solid));
     }
     let look = scar_look(uint(input.scarred.x), uint(input.scarred.y), input.scarred.z, input.local, normalize(input.local_normal), input.up);
     // The dent's slope, from the shape's frame into the world's, along the face.
@@ -117,7 +121,8 @@ float4 hull_fs(Hull input) : SV_Target {
     n = normalize(n - slope);
     // Soot, char and holes take the shine off the paint.
     let shine = 1.0 - max(max(look.soot, look.char), max(look.hole, look.blood));
-    return float4(half4(body_shade(half3(paint), n, lit, half3(look.heat), half(shine)).rgb, half(solid)));
+    let shaded = body_shade(half3(paint) * body, n, lit, half3(look.heat), half(shine)).rgb;
+    return float4(glass ? glazed(shaded, solid, half3(paint), n, lit) : half4(shaded, solid));
 }
 
 [shader("vertex")]

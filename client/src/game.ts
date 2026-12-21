@@ -677,6 +677,8 @@ export class Game {
       root: this.scene.scene, sounds: this.sounds, effects: this.effects, rounds: this.rounds, debris: this.debris, lights: this.scene.scene.lights, fx: () => this.fxWorld,
       others: () => this.others.wasm,
       wheelHeights: (kind, position, rotation, hubs, out) => this.motor?.wheelHeights(kind, position, rotation, hubs, out),
+      // As far down as the Quest looks under a Skua.
+      dropBelow: (x, y, z) => this.motor?.dropBelow([x, y, z], 60) ?? y - this.fxWorld.groundAt(x, z),
       driven: () => (this.driven && this.driver?.driving ? { id: this.driver.driving, pose: this.driven, jets: this.driver.thrust?.flags ?? 0, throttle: this.driver.throttle, lift: this.driver.lift } : null),
       seated: () => this.seat?.vehicle ?? null,
       piloting: () => (this.input.firstPerson && this.player.alive && this.seat?.index === 0 ? this.seat.vehicle : null),

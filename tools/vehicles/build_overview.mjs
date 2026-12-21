@@ -117,7 +117,8 @@ function armour(v) {
   const plates = v.armor.plates.map((p) => {
     const what = p.glass ? 'glass' : p.slit ? 'slit' : `${num(p.mm)} mm`
     const slope = p.slope ? `, ${num(p.slope)}° slope` : ''
-    return `<tr><th scope="row">${esc(p.name)}</th><td>${esc(p.on)}</td><td>${p.face ?? 'all'}</td><td class="num">${what}</td><td class="dim">ricochet &gt; ${num(p.ricochet)}°${slope}</td></tr>`
+    const weak = p.weak > 1 ? `, weak spot: ${num(p.weak)}× harm` : ''
+    return `<tr><th scope="row">${esc(p.name)}</th><td>${esc(p.on)}</td><td>${p.face ?? 'all'}</td><td class="num">${what}</td><td class="dim">ricochet &gt; ${num(p.ricochet)}°${slope}${weak}</td></tr>`
   })
   const modules = v.armor.modules.length
     ? `<h4>Internal modules</h4><ul class="chips">${v.armor.modules.map((m) => `<li>${esc(m.part)}${m.turret ? ' <span class="dim">(turret)</span>' : ''} <b>${m.hp ? `${m.hp} hp` : ''}</b></li>`).join('')}</ul>`

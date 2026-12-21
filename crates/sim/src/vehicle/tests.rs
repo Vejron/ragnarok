@@ -4533,6 +4533,58 @@ fn a_skua_walks_and_turns_on_its_legs() {
     assert!(turned.up_y > 0.95, "and stays upright turning: {turned:?}");
 }
 
+/// The Skua robot folded where the jet landed, stood up and settled.
+fn stood_skua() -> Physics {
+    let mut physics = landed_skua();
+    assert!(physics.shift_car(1, KIND_SKUA_ROBOT));
+    run(&mut physics, COAST, 400);
+    physics
+}
+
+#[test]
+fn a_skua_robot_stands_within_a_hand_of_its_leg_length() {
+    let mut physics = stood_skua();
+    let pose = run(&mut physics, COAST, 60);
+    assert!(SKUA_STAND - pose.position[1] < 0.12, "its legs hold it up near {SKUA_STAND} m: {pose:?}");
+}
+
+#[test]
+fn a_skua_robot_lands_from_a_leap_without_buckling_or_bouncing() {
+    let mut physics = stood_skua();
+    let rest = physics.car_pose(1).unwrap().position[1];
+    run(&mut physics, CarControls { hop: true, ..DRIVEN }, 2);
+    let (mut peak, mut lowest, mut landed, mut rebound) = (0.0_f32, f32::MAX, false, f32::MIN);
+    for _ in 0..360 {
+        let pose = run(&mut physics, DRIVEN, 1);
+        peak = peak.max(pose.position[1] - rest);
+        landed |= pose.velocity[1] < -1.0 && pose.position[1] < rest + 0.5;
+        if landed {
+            lowest = lowest.min(pose.position[1]);
+            if lowest < rest - 0.05 {
+                rebound = rebound.max(pose.position[1] - rest);
+            }
+        }
+    }
+    assert!(peak > 4.0, "it leapt: {peak} m");
+    assert!(rest - lowest < 0.45, "its legs give {} m as it lands", rest - lowest);
+    assert!(rebound < 0.05, "and it does not spring back up over its stand: {rebound} m");
+}
+
+#[test]
+fn a_blast_beside_the_skua_robot_rocks_it_and_one_against_it_knocks_it_down() {
+    let blasted = |distance: f32| {
+        let mut physics = stood_skua();
+        let at = physics.car_pose(1).unwrap().position;
+        physics.blast_cars([at[0] - distance, at[1] - 1.0, at[2]], 12.0, None);
+        let lowest = (0..300).map(|_| run(&mut physics, COAST, 1).up_y).fold(1.0, f32::min);
+        (lowest, run(&mut physics, COAST, 120).up_y)
+    };
+    let (rocked, after) = blasted(3.0);
+    assert!(rocked > 0.7 && after > 0.99, "a blast 3 m off rocks it to {rocked} and it stands again: {after}");
+    let (lowest, _) = blasted(1.5);
+    assert!(lowest < WALKER_FALLEN_UP, "one against it knocks it down: {lowest}");
+}
+
 #[test]
 fn a_skua_speeding_up_and_stopping_leans_no_more_than_a_few_degrees() {
     let mut physics = landed_skua();

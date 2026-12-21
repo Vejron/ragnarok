@@ -136,6 +136,12 @@ export interface VehicleWorld {
    * at `(x, z)` in `hubs` (`Motor.wheelHeights`). Without it, wheels stay where the model has them.
    */
   wheelHeights?: (kind: number, position: readonly [number, number, number], rotation: readonly [number, number, number, number], hubs: Float32Array, out: Float32Array) => void
+  /**
+   * How far below `(x, y, z)` the static world is (ground, a roof), straight down, metres: Infinity
+   * when it is further than a Skua's legs could ever reach (`Motor.dropBelow`). Without it, the
+   * ground's height is used, under any building.
+   */
+  dropBelow?: (x: number, y: number, z: number) => number
   /** The vehicle the local player drives this frame, if any. */
   driven: () => Driven | null
   /** The vehicle the local player sits in, if any. */
@@ -314,8 +320,8 @@ export class Vehicles implements Presenter<Frame> {
     if (model instanceof RotorModel) model.setRotor(entity.thrust?.air ?? null)
     // A Titan's limbs are where the server has them, read from everyone else as sampled this frame.
     if (model instanceof TitanModel) model.setLimbs(this.world.others?.() ?? null)
-    // A Skua is drawn folding to the kind it now is, its legs reaching the ground under it.
-    if (model instanceof SkuaModel) model.setForm(kind, y - this.world.fx().groundAt(x, z))
+    // A Skua is drawn folding to the kind it now is, its legs reaching the ground or the roof under it.
+    if (model instanceof SkuaModel) model.setForm(kind, this.world.dropBelow?.(x, y, z) ?? y - this.world.fx().groundAt(x, z))
     // Rocked by the rounds striking it, about the ground under it; a Titan's legs bend to keep its feet
     // where they stand. Not the Titan its own pilot looks out of: the visor would swing through the view.
     const drawnAt: [number, number, number] = [x, y, z]

@@ -155,7 +155,6 @@ fn vested(cloth: vec3f, role: f32, level: f32) -> vec3f {
   return select(mix(lower, upper, t - below), cloth, t > 4.999);
 }
 
-// The highlight (Material.gloss): how tight the spot is, and how bright at full gloss.
 // The face normal \`n\` (world, unit) bent by \`mapped\`, a tangent-space normal (x along the uv's u, y along
 // its v, z out of the face), in a frame worked out from how the world position and the uv change across
 // the pixel (a cotangent frame), so the geometry needs no tangents.
@@ -172,8 +171,42 @@ fn tangentNormal(n: vec3f, mapped: vec3f, dWorldX: vec3f, dWorldY: vec3f, dUvX: 
   return normalize(t * (scale * mapped.x) + b * (scale * mapped.y) + n * mapped.z);
 }
 
+// The highlight (Material.gloss): how tight the spot is, and how bright at full gloss.
 const GLOSS_POWER = 48.0;
 const GLOSS_STRENGTH = 0.45;
+
+// Glass (Material.glass): the share of what is round it that it mirrors seen square on and seen along
+// it (Schlick's curve, steeper than real glass's so a pane reads as glass from across a field); how
+// much of the light on it the glass itself sends back, as its colour lit (little: it tints what is
+// seen through it rather than covering it); how much its colour tints what it mirrors; how much light the ground it mirrors under the horizon
+// sends back; how high the far woods it mirrors stand over the horizon on average, as the rise of a
+// ray over its run, and how much of the light on them they send back; and its glint of the sun, how
+// tight and how bright. These are the Quest's too (\`GLASS_*\` in \`crates/vkengine/src/shaders/bodies.slang\`).
+const GLASS_FACE = 0.12;
+const GLASS_EDGE = 0.9;
+const GLASS_BODY = 0.3;
+const GLASS_TINT = 0.7;
+const GLASS_GROUND = 0.18;
+const GLASS_WOODS = 0.05;
+const GLASS_WOODS_ALBEDO = 0.08;
+const GLINT_POWER = 900.0;
+const GLINT_STRENGTH = 3.0;
+
+// What glass mirrors along the unit \`ray\`: the sky and its clouds, over a far line of woods along the
+// horizon, ragged as it goes round, and under it the ground, dark close by and paler toward the
+// horizon in the haze. Woods and ground are lit as the world is, by the sun and the sky.
+fn glassMirror(ray: vec3f) -> vec3f {
+  let light = (frame.sunColor.rgb * max(frame.sunDir.y, 0.0) + frame.hemiSky.rgb) / PI;
+  let haze = skyHaze(vec3f(ray.x, 0.0, ray.z));
+  let ground = mix(light * GLASS_GROUND, haze, 0.35 * smoothstep(-0.35, 0.0, ray.y));
+  let round = atan2(ray.z, ray.x);
+  let woods = max(GLASS_WOODS + 0.03 * sin(round * 7.0) + 0.018 * sin(round * 19.0 + 1.3) + 0.01 * sin(round * 43.0 + 2.1), 0.004);
+  if (ray.y < woods - 0.01) {
+    return ground;
+  }
+  let far = mix(ground, mix(light * GLASS_WOODS_ALBEDO, haze, 0.5), smoothstep(-0.004, 0.004, ray.y));
+  return mix(far, skyColor(ray, 3.0), smoothstep(woods - 0.004, woods + 0.004, ray.y));
+}
 
 @fragment
 fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
@@ -317,6 +350,9 @@ ${edges ? `    if (!asphalt.keep) {
     // The dent's relief: the side of it turned to the sun lit, the far side in shade, more than the light's fall-off alone.
     rgb *= scar.shade * clamp(1.0 - SCAR_RELIEF * dot(scarSlope, frame.sunDir.xyz), 0.35, 1.8);
   }
+  // Glass's mirror (its colour, and in w how much of the pane it covers) and its glint of the sun.
+  var mirrored = vec4f(0.0);
+  var glint = vec3f(0.0);
   if ((flags & MAT_LIT) != 0u) {
     var n = normalize(in.normal);
     if ((flags & MAT_NORMAL_MAP) != 0u) {
@@ -378,6 +414,17 @@ ${edges ? `    if (!asphalt.keep) {
         rgb += frame.sunColor.rgb * smoothstep(0.45, 0.6, mirror) * gloss * shadow * GLOSS_STRENGTH;
       }
     }
+    if ((flags & MAT_GLASS) != 0u) {
+      let toEye = normalize(frame.cameraPos.xyz - in.world);
+      let facing = clamp(dot(n, toEye), 0.0, 1.0);
+      let share = GLASS_FACE + (GLASS_EDGE - GLASS_FACE) * pow(1.0 - facing, 3.0);
+      rgb *= GLASS_BODY;
+      // A tinted pane, as a gold canopy, mirrors in its own colour.
+      let tint = mix(vec3f(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 1e-3), GLASS_TINT);
+      mirrored = vec4f(glassMirror(reflect(-toEye, n)) * tint, share);
+      let half = normalize(frame.sunDir.xyz + toEye);
+      glint = frame.sunColor.rgb * smoothstep(0.3, 0.7, pow(max(dot(n, half), 0.0), GLINT_POWER)) * shadow * GLINT_STRENGTH;
+    }
     if (frame.clip.w > 0.0) {
       // Hatching: what is in shadow, or turned from the light, is shaded with a pen's strokes too, by
       // day; the moon's light is too faint to draw by.
@@ -419,6 +466,14 @@ ${edges ? `    if (!asphalt.keep) {
   // A lit pane is as opaque as it is bright: the lamp is seen, not the dark room through it.
   if ((flags & MAT_GLOW) != 0u) {
     alpha = max(alpha, min(lamp * max(material.emissive.r, max(material.emissive.g, material.emissive.b)), 1.0));
+  }
+  // Glass: what it mirrors is laid over what is seen through it, and the glint over both, whole
+  // however clear the pane. Where it is cracked or holed it mirrors nothing.
+  if (mirrored.w > 0.0) {
+    let share = mirrored.w * (1.0 - max(scar.crack, scar.hole));
+    let over = alpha + share - alpha * share;
+    rgb = (rgb * alpha * (1.0 - share) + mirrored.rgb * share + glint) / max(over, 0.05);
+    alpha = over;
   }
   return vec4f(applyFog(rgb, flags, in.viewDepth, in.world), alpha);
 }

@@ -4,7 +4,7 @@ import { assetUrl } from '@/assets'
 
 /**
  * Parses a `.glb` into a node tree whose materials are the game's flat lit ones with a figure's rim
- * light (`FIGURE`, glass a highlight too), keeping each one's name and base colour (so `paint`, `lamp` and the rest can be found and replaced). Every mesh casts a
+ * light (`FIGURE`, glass mirroring the sky, `GLASSY`), keeping each one's name and base colour (so `paint`, `lamp` and the rest can be found and replaced). Every mesh casts a
  * shadow. `convert` can swap a material for something else (a headlight is unlit). `merge` joins plain
  * parts into fewer draws, except those whose material is `paint` or named in `keep`, so they can still be
  * recoloured, and the nodes named in `keep`, so they can still be found and moved: a node of one material

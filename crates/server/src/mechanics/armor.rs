@@ -11,8 +11,8 @@
 //!   much bigger than the plate that it bites in anyway (`OVERMATCH`),
 //! - otherwise it has to get through `mm / cos(incidence)` of steel. A round that does not is stopped
 //!   (an HE shell's blast still does a little, `HE_BLOCKED_SHARE`); one that does lands for between
-//!   half and all of its damage, the more the more it had to spare, and goes on inside with what is
-//!   left over.
+//!   half and all of its damage, the more the more it had to spare (times over through a weak spot,
+//!   `Plate::weak`), and goes on inside with what is left over.
 //!
 //! No dice: the same shot at the same place always does the same thing, so the client and the tests
 //! can tell what will happen.
@@ -60,8 +60,9 @@ pub enum Outcome {
     Blocked { turret: bool, plate: &'static str, mm: f32, at: [f32; 3] },
     /// It goes through at `at` (the hull frame), for `scale` of its damage, with `residual` mm of
     /// penetration left over. `slit`: through a gap rather than a plate; `glass`: that gap was glass, which
-    /// it broke.
-    Pierced { turret: bool, plate: &'static str, scale: f32, residual: f32, slit: bool, glass: bool, at: [f32; 3] },
+    /// it broke. `weak`: how many times over the plate lets it hurt the vehicle (`Plate::weak`), which
+    /// `scale` already counts.
+    Pierced { turret: bool, plate: &'static str, scale: f32, residual: f32, slit: bool, glass: bool, weak: f32, at: [f32; 3] },
 }
 
 impl Outcome {
@@ -72,7 +73,7 @@ impl Outcome {
             Outcome::Blocked { .. } if kind == PenKind::He => HE_BLOCKED_SHARE,
             Outcome::Blocked { .. } => 0.0,
             // High explosive that gets through bursts in full; a solid shot does the more, the more it had to spare.
-            Outcome::Pierced { .. } if kind == PenKind::He => 1.0,
+            Outcome::Pierced { weak, .. } if kind == PenKind::He => weak,
             Outcome::Pierced { scale, .. } => scale,
         }
     }
@@ -97,7 +98,7 @@ impl Outcome {
 pub fn shaped_share(outcome: &Outcome, pen: f32) -> f32 {
     match *outcome {
         Outcome::Ricochet { .. } | Outcome::Blocked { .. } => SHAPED_LEAST,
-        Outcome::Pierced { residual, .. } => (residual / pen.max(1.0)).max(SHAPED_LEAST),
+        Outcome::Pierced { residual, weak, .. } => (residual / pen.max(1.0)).max(SHAPED_LEAST) * weak,
     }
 }
 
@@ -125,7 +126,7 @@ pub fn judge(kind: u8, strike: &Strike, dir: [f32; 3], pen: f32, turret_yaw: f32
     let len = dot(strike.normal, strike.normal).sqrt();
     // A shot that began inside a solid has no surface to glance off, and nothing to get through.
     if len < 0.5 {
-        return Outcome::Pierced { turret, plate: "inside", scale: 1.0, residual: pen, slit: false, glass: false, at: strike.point };
+        return Outcome::Pierced { turret, plate: "inside", scale: 1.0, residual: pen, slit: false, glass: false, weak: 1.0, at: strike.point };
     }
     let at = strike.point;
     let (mut normal, mut point, mut dir) = (strike.normal.map(|v| v / len), strike.point, dir);
@@ -138,10 +139,10 @@ pub fn judge(kind: u8, strike: &Strike, dir: [f32; 3], pen: f32, turret_yaw: f32
         dir = yawed(dir, -turret_yaw);
     }
     let Some(plate) = def.armor.plate(strike.solid, Zone::of(normal), point) else {
-        return Outcome::Pierced { turret, plate: "bare", scale: 1.0, residual: pen, slit: false, glass: false, at };
+        return Outcome::Pierced { turret, plate: "bare", scale: 1.0, residual: pen, slit: false, glass: false, weak: 1.0, at };
     };
     if plate.slit {
-        return Outcome::Pierced { turret, plate: plate.name, scale: 1.0, residual: pen, slit: true, glass: plate.glass, at };
+        return Outcome::Pierced { turret, plate: plate.name, scale: 1.0, residual: pen, slit: true, glass: plate.glass, weak: 1.0, at };
     }
     // A sloped plate leans back from its face: its normal is turned up by the slope.
     let mut effective = normal;
@@ -162,7 +163,7 @@ pub fn judge(kind: u8, strike: &Strike, dir: [f32; 3], pen: f32, turret_yaw: f32
         return Outcome::Blocked { turret, plate: plate.name, mm, at };
     }
     let residual = pen - mm;
-    Outcome::Pierced { turret, plate: plate.name, scale: 0.5 + 0.5 * residual / pen.max(1e-3), residual, slit: false, glass: false, at }
+    Outcome::Pierced { turret, plate: plate.name, scale: (0.5 + 0.5 * residual / pen.max(1e-3)) * plate.weak, residual, slit: false, glass: false, weak: plate.weak, at }
 }
 
 /// What vehicle `vid`'s armor makes of a shot from `origin` along the unit `dir` that reaches it within

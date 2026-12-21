@@ -6,6 +6,7 @@ import { WEAR } from '@/render/looks'
 import { CarModel, type VehicleModel } from '@/render/car'
 import { PlaneModel } from '@/render/plane'
 import { RotorModel } from '@/render/rotor'
+import { SkuaModel } from '@/render/skua'
 import { TankModel } from '@/render/tank'
 import { WalkerModel } from '@/render/walker'
 import type { Frame, Presenter } from '../presenter'
@@ -34,11 +35,21 @@ function sheddable(model: unknown): readonly (readonly [slot: number, node: stri
 }
 
 /**
+ * The nodes of `model` that are blown clear when it goes up: every part of a folding machine (the
+ * Skua), or else those of `WRECK_PIECES` it has. A car's doors and wheels are its own wear's, and a
+ * tank's turret `shedTurret`'s.
+ */
+function wreckPieces(model: VehicleModel): Node[] {
+  if (model instanceof SkuaModel) return [...model.parts]
+  return WRECK_PIECES.filter((name) => !(model instanceof CarModel && CAR_PIECES.has(name)) && !(model instanceof TankModel && name === 'turret')).flatMap((name) => model.root.getObjectByName(name) ?? [])
+}
+
+/**
  * What a vehicle's hurts look like (`damage`, and `flags` once it is a wreck): a car's dents, cracks, parts coming off and burnt paint,
  * a tank's turret thrown clear when it is shot off, and a plane's wing, a walker's leg or a helicopter's
  * tail rotor torn away when it is gone, each put back when it is repaired. When it goes up, every piece
- * still on it (`WRECK_PIECES`: turrets, wings, propellers, rotors, legs, doors and wheels) is blown clear
- * at once, and put back when it is renewed.
+ * still on it (`WRECK_PIECES`: turrets, wings, propellers, rotors, legs, doors and wheels; every part of a
+ * Skua) is blown clear at once, and put back when it is renewed.
  */
 export class Wear implements Presenter<Frame> {
   /** Tanks whose turret has already been sent flying, so it is thrown once. */
@@ -94,11 +105,7 @@ export class Wear implements Presenter<Frame> {
     this.blown.delete(id)
   }
 
-  /**
-   * Blows vehicle `id` apart as it goes up, once: every piece of `WRECK_PIECES` still on its model is
-   * thrown clear, out from its middle and up. A car's doors and wheels are its own wear's, and a tank's
-   * turret `shedTurret`'s.
-   */
+  /** Blows vehicle `id` apart as it goes up, once: each of its `wreckPieces` still on it is thrown clear, out from its middle and up. */
   private blowApart(id: number, model: VehicleModel) {
     if (this.blown.has(id)) return
     const blown = new Set<string>()
@@ -106,11 +113,9 @@ export class Wear implements Presenter<Frame> {
     const velocity = this.vehicles.fx(id)?.velocity ?? STILL
     model.root.updateMatrixWorld(true)
     const middle = model.root.getWorldPosition(new Vector3())
-    for (const name of WRECK_PIECES) {
-      if ((model instanceof CarModel && CAR_PIECES.has(name)) || (model instanceof TankModel && name === 'turret')) continue
-      const node = model.root.getObjectByName(name)
-      if (!node?.visible) continue
-      blown.add(name)
+    for (const node of wreckPieces(model)) {
+      if (!node.visible) continue
+      blown.add(node.name)
       const out = node.getWorldPosition(new Vector3()).sub(middle).setY(0)
       if (out.lengthSq() < 0.25) out.set(Math.random() - 0.5, 0, Math.random() - 0.5)
       out.normalize().multiplyScalar(between(WRECK_OUT))

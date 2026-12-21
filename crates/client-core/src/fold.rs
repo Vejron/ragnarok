@@ -1,23 +1,89 @@
 //! A machine with two forms as it is drawn (`VehicleDef::folds`, VEHICLES.md#folding): the Skua, a
 //! jet that folds into a walking robot. Both of its kinds are drawn from one model, whose moving
-//! parts each say where they are in the other form (`Rig`, read from the model's file). A `Folder`
+//! parts each say the way they go from the one form to the other, as poses along it (`Rig`, read from
+//! the model's file, which chooses each part's path so that it goes round the others). A `Folder`
 //! for each one drawn runs the fold over the kind's `Fold::seconds` whenever its kind changes, walks
-//! it (its feet stand on the world's ground and step in turn, its hull rides its legs, its arms swing,
-//! and its gun arm comes up to fire), turns its body to its guns, and says where every part is in the
-//! hull's frame.
+//! it (its feet stand on the world's ground a little wider than its hips and step in turn, its hull
+//! rides its legs, its arms swing and are held out from its body as it goes, and its gun arm comes up
+//! to fire), turns its body to its guns, and says where every part is in the hull's frame.
 //! Both clients place the model's nodes from that and decide nothing themselves.
 
 use anyhow::{Context, Result};
 use rig::glb::Glb;
 use shared::consts::*;
 use shared::quat::{NO_TURN, about_y, from_axes, rotate, times, undone};
+use shared::vec3::{along as reached_from, dot, length, sub};
 use shared::vehicles::titan::bend;
 use shared::vehicles::vehicle_def;
 
 /// How far over the ground a foot's ankle is when it stands: the thickness of the model's foot.
 pub const FOOT_PAD: f32 = 0.9;
-/// The share of its legs' reach they hang at with nothing under them.
-const HANG: f32 = 0.86;
+/// How far the model's foot reaches out from its middle across its sole, metres.
+const FOOT_HALF_WIDTH: f32 = 0.8;
+/// How far each foot is slid up into its shin as the jet, metres: the model's `RETRACT`. It slides out
+/// as the leg unfolds, to a whole `SKUA_SHIN` below the knee.
+pub const FOOT_RETRACT: f32 = 0.5;
+/// With nothing under it its legs are held bent, eased into that from where they stood over
+/// `AIR_SECONDS` and back down onto its feet over `LAND_SECONDS`. Each reaches `AIR_REACH` of its length
+/// from hip to ankle, the right `AIR_STAGGER` less than the left, and as it falls faster (from
+/// `AIR_FALL_SPEED[0]` to `[1]`, m/s) they reach for the ground, to `AIR_REACH_FALLING`. Its feet are held
+/// `AIR_SPLAY` (a tilt) wider than its hips, swung back by up to `AIR_TRAIL` radians as it flies forward
+/// and out of the way it slides by up to `AIR_SWAY`, at `SKUA_JET_SPEED`.
+const AIR_SECONDS: f32 = 0.35;
+const LAND_SECONDS: f32 = 0.12;
+const AIR_REACH: f32 = 0.8;
+const AIR_STAGGER: f32 = 0.05;
+const AIR_FALL_SPEED: [f32; 2] = [2.0, 10.0];
+const AIR_REACH_FALLING: f32 = 0.95;
+const AIR_SPLAY: f32 = 0.12;
+const AIR_TRAIL: f32 = 0.35;
+const AIR_SWAY: f32 = 0.15;
+/// What its joints allow, radians: a thigh swings forward of straight down at most `HIP_FORWARD` and
+/// back `HIP_BACK`, out from its side `HIP_OUT` and in under the body `HIP_IN`; a knee bends only
+/// forwards, as a man's, between `KNEE_BEND`; and a foot tips from its shin at most `ANKLE`.
+const HIP_FORWARD: f32 = 1.7;
+const HIP_BACK: f32 = 0.8;
+const HIP_OUT: f32 = 0.6;
+const HIP_IN: f32 = 0.1;
+const KNEE_BEND: [f32; 2] = [0.05, 2.3];
+const ANKLE: f32 = 0.9;
+/// Tipped over, its legs go limp: from `SLUMP_FROM` of `up_y` down to where its gait has it fallen, eased
+/// over `SLUMP_SECONDS`. Limp, each thigh hangs `LIMP_HIP` forward and `LIMP_SPLAY` out, its knee bent
+/// `LIMP_KNEE`, and the leg sags towards the ground by at most `LIMP_SAG`, radians. A knee is kept
+/// `KNEE_PAD` metres off the ground.
+const SLUMP_FROM: f32 = 0.85;
+const SLUMP_SECONDS: f32 = 0.4;
+const LIMP_HIP: f32 = 0.3;
+const LIMP_SPLAY: f32 = 0.1;
+const LIMP_KNEE: f32 = 0.5;
+const LIMP_SAG: f32 = 0.4;
+const KNEE_PAD: f32 = 0.5;
+/// How long a leg takes to straighten along the ground once its knee comes down to it, and to bend
+/// again once it is clear, seconds.
+const STRAIGHTEN_SECONDS: f32 = 0.25;
+/// Its limbs trail the hull as it starts to turn and swing on when it stops, as on a spring of
+/// `LAG_SPRING` rad/s² a radian, damped by `LAG_DAMP` a second (about one swing a second, which dies away
+/// in two or three), at most `LAG_MOST` radians behind. A turn of more than `SPIN_JUMP` radians in one
+/// frame is the hull put somewhere else, which they do not swing from.
+const LAG_SPRING: f32 = 40.0;
+const LAG_DAMP: f32 = 4.5;
+const LAG_MOST: f32 = 0.9;
+const SPIN_JUMP: f32 = 0.5;
+/// Going over, from `BRACE_FROM` of `up_y` down to where its gait has it fallen, its arms reach for the
+/// ground: each turns from hanging towards the world's down by at most `BRACE` radians, its elbow straightening to `BRACE_ELBOW` forward of straight. A shoulder swings
+/// an arm forward at most `SHOULDER_FORWARD` and back `SHOULDER_BACK`, out from its side `SHOULDER_OUT`
+/// and in across the body `SHOULDER_IN`, and keeps its hand `HAND_PAD` metres off the ground.
+const BRACE_FROM: f32 = 0.95;
+const BRACE: f32 = 1.2;
+const BRACE_ELBOW: f32 = 0.15;
+const SHOULDER_FORWARD: f32 = 1.6;
+const SHOULDER_BACK: f32 = 1.0;
+const SHOULDER_OUT: f32 = 1.4;
+const SHOULDER_IN: f32 = 0.15;
+const HAND_PAD: f32 = 0.5;
+/// A bone laid along the ground whose own way along it is shorter than this share of its length leans
+/// the way it is meant to lie.
+const LEVEL_LEAN: f32 = 0.3;
 /// The speed over the ground at which its feet take their full stride, m/s: slower, they step shorter
 /// and lower, and standing still they are under its hips.
 const STRIDE_SPEED: f32 = 6.0;
@@ -47,6 +113,10 @@ const SINK_MOST: f32 = 1.5;
 const ARM_SWING: f32 = 0.5;
 const FOREARM_HANG: f32 = 0.35;
 const ELBOW_SWING: f32 = 0.5;
+/// How far its arms are held out from its sides at its walking speed and running, radians: standing
+/// still they hang straight.
+const ARM_OUT: f32 = 0.25;
+const RUN_ARM_OUT: f32 = 0.4;
 /// How far its shoulders turn against its hips at the two ends of a full stride, radians.
 const TWIST: f32 = 0.08;
 /// The arm its cannon is on (the right), how long a shot keeps it raised, and how long it takes to
@@ -85,9 +155,10 @@ pub struct Node {
     pub name: String,
     /// As the model is built: the form whose `Fold::pose` is 0.
     pub rest: Placed,
-    /// As the other form, for a part that goes from the one to the other. A leg's bones have none:
-    /// they are bent to where its foot is.
-    pub other: Option<Placed>,
+    /// Its way from the one form to the other, for a part that goes along one: poses evenly spaced over
+    /// its window, the first as the model is built and the last as the other form. A leg's bones have
+    /// none: they are bent to where its foot is.
+    pub keys: Vec<Placed>,
     /// The part of the fold it moves during, 0..1.
     pub window: [f32; 2],
     /// It turns with the body as the other form aims, and tips with its guns.
@@ -124,14 +195,13 @@ impl Rig {
             let list = |key: &str, default: &[f32]| -> Vec<f32> { node[key].as_array().map_or(default.to_vec(), |values| values.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect()) };
             let (at, turn) = (list("translation", &[0.0; 3]), list("rotation", &NO_TURN));
             let rest = Placed { at: [at[0], at[1], at[2]], turn: [turn[0], turn[1], turn[2], turn[3]] };
-            let other = number("fold_tx").map(|x| Placed {
-                at: [x, number("fold_ty").unwrap_or(0.0), number("fold_tz").unwrap_or(0.0)],
-                turn: [number("fold_qx").unwrap_or(0.0), number("fold_qy").unwrap_or(0.0), number("fold_qz").unwrap_or(0.0), number("fold_qw").unwrap_or(1.0)],
-            });
+            let values: Vec<f32> = extras["fold_keys"].as_array().map_or(Vec::new(), |values| values.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect());
+            let keys: Vec<Placed> = values.chunks_exact(7).map(|key| Placed { at: [key[0], key[1], key[2]], turn: [key[3], key[4], key[5], key[6]] }).collect();
+            anyhow::ensure!(keys.len() != 1, "{name} has one pose along its fold, where it needs two or more");
             let side = if name.ends_with("_L") { 0 } else { 1 };
             let leg = [("thigh_", Bone::Thigh), ("shin_", Bone::Shin), ("foot_", Bone::Foot)].into_iter().find(|(prefix, _)| name.starts_with(prefix)).map(|(_, bone)| (side, bone));
             let arm = [("arm_", Limb::Upper), ("pod_", Limb::Fore)].into_iter().find(|(prefix, _)| name.starts_with(prefix)).map(|(_, limb)| (side, limb));
-            rig.nodes.push(Node { name, rest, other, window: [from, number("fold_to").unwrap_or(1.0)], upper: number("fold_upper").is_some(), pitch: number("fold_pitch").is_some(), leg, arm });
+            rig.nodes.push(Node { name, rest, keys, window: [from, number("fold_to").unwrap_or(1.0)], upper: number("fold_upper").is_some(), pitch: number("fold_pitch").is_some(), leg, arm });
         }
         anyhow::ensure!(!rig.nodes.is_empty(), "a model none of whose nodes folds");
         Ok(rig)
@@ -144,7 +214,16 @@ impl Rig {
 
     /// Where arm `side`'s shoulder is in the other form, before its body turns.
     fn shoulder(&self, side: usize) -> [f32; 3] {
-        self.nodes.iter().find(|node| node.arm == Some((side, Limb::Upper))).and_then(|node| node.other).map_or([0.0; 3], |other| other.at)
+        self.arm_joint(side, Limb::Upper)
+    }
+
+    /// Where arm `side`'s elbow is in the other form, before its body turns.
+    fn elbow(&self, side: usize) -> [f32; 3] {
+        self.arm_joint(side, Limb::Fore)
+    }
+
+    fn arm_joint(&self, side: usize, limb: Limb) -> [f32; 3] {
+        self.nodes.iter().find(|node| node.arm == Some((side, limb))).and_then(|node| node.keys.last()).map_or([0.0; 3], |other| other.at)
     }
 }
 
@@ -209,8 +288,26 @@ pub struct Folder {
     sink: f32,
     /// How far its left foot is ahead of its right, in strides (-1..1), eased: what its arms swing by.
     swing: f32,
+    /// How fast it climbs, m/s, eased.
+    climb: f32,
+    /// How far from standing on its feet to its legs held in the air it is drawn, and from standing to
+    /// lying limp, 0..1, eased; and where each ankle was last drawn standing, in the hull's frame.
+    air: f32,
+    slump: f32,
+    held: [Option<[f32; 3]>; 2],
+    /// How far each leg is straightened along the ground, its knee having come down to it, 0..1, eased.
+    straight: [f32; 2],
+    /// How the hull was turned when last drawn, and how fast it turns, in its own frame, rad/s, eased.
+    turned: Option<[f32; 4]>,
+    spin: [f32; 3],
+    /// The turn its limbs trail the hull by, in its frame (about the axis it points along, by its length
+    /// in radians), and how fast that changes.
+    lag: [f32; 3],
+    lag_rate: [f32; 3],
     /// How far from a walk to a run it goes on its feet, 0..1, eased.
     run: f32,
+    /// How far its arms are held out from its sides, 0 (hanging) to 1 (its walking speed), eased.
+    spread: f32,
     /// The count of rounds it had fired when last drawn, how long its gun arm stays up yet, seconds,
     /// and how far up it is, 0..1.
     shots: Option<u32>,
@@ -237,6 +334,164 @@ fn slerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     let q: [f32; 4] = std::array::from_fn(|k| a[k] * wa + b[k] * wb);
     let length = q.iter().map(|c| c * c).sum::<f32>().sqrt().max(1e-6);
     q.map(|c| c / length)
+}
+
+/// Where a part is `t` (0..1) of the way along its poses `keys`, evenly spaced: between the two either
+/// side, its place mixed and its turn the short way round.
+fn along_keys(keys: &[Placed], t: f32) -> Placed {
+    let last = keys.len() - 1;
+    let at = t.clamp(0.0, 1.0) * last as f32;
+    let index = (at.floor() as usize).min(last.saturating_sub(1));
+    let (a, b, share) = (keys[index], keys[(index + 1).min(last)], at - index as f32);
+    Placed { at: mix(a.at, b.at, share), turn: slerp(a.turn, b.turn, share) }
+}
+
+/// The way a leg bone reaches `t` (0..1) of the way from lying aft along the jet (+Z) to `direction`:
+/// swung about the hull's X down under the body, through straight down, however far forward it ends,
+/// and leaned out as it goes. The short way round would take a bone that ends ahead of its hip, as a
+/// thigh does with its knee up while the hull is low, up through the body.
+fn swung(direction: [f32; 3], t: f32) -> [f32; 3] {
+    let length = direction.iter().map(|c| c * c).sum::<f32>().sqrt().max(1e-6);
+    let [x, y, z] = direction.map(|c| c / length);
+    // How far it is turned down from aft: a quarter turn is straight down, a half turn forward.
+    let down = (-y).atan2(z);
+    let down = if down < -std::f32::consts::FRAC_PI_2 { down + std::f32::consts::TAU } else { down };
+    let out = x * t;
+    let flat = (1.0 - out * out).max(0.0).sqrt();
+    let turned = down * t;
+    [out, -turned.sin() * flat, turned.cos() * flat]
+}
+
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let length = length(v).max(1e-6);
+    v.map(|c| c / length)
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// The turn of `angle` radians about the unit `axis`.
+fn turning(axis: [f32; 3], angle: f32) -> [f32; 4] {
+    let half = (0.5 * angle).sin();
+    [axis[0] * half, axis[1] * half, axis[2] * half, (0.5 * angle).cos()]
+}
+
+/// Direction `v` turned `angle` radians about the unit `axis`.
+fn about(axis: [f32; 3], angle: f32, v: [f32; 3]) -> [f32; 3] {
+    rotate(turning(axis, angle), v)
+}
+
+/// The turn about the axis `v` points along by its length, radians.
+fn turn_of(v: [f32; 3]) -> [f32; 4] {
+    let angle = length(v);
+    if angle < 1e-6 { NO_TURN } else { turning(v.map(|c| c / angle), angle) }
+}
+
+/// The turn `turn` as an axis as long as the angle it turns by, radians, the short way round.
+fn angle_of(turn: [f32; 4]) -> [f32; 3] {
+    let turn = if turn[3] < 0.0 { turn.map(|c| -c) } else { turn };
+    let sine = length([turn[0], turn[1], turn[2]]);
+    if sine < 1e-6 { [2.0 * turn[0], 2.0 * turn[1], 2.0 * turn[2]] } else { std::array::from_fn(|k| turn[k] / sine * 2.0 * sine.atan2(turn[3])) }
+}
+
+/// The turn that swings arm `side` (0 left, 1 right) from hanging straight down to `target`, a
+/// direction in the hull's frame, as far as its shoulder allows.
+fn braced(side: usize, target: [f32; 3]) -> [f32; 4] {
+    let out = if side == 0 { -1.0 } else { 1.0 };
+    let swing = (-target[2]).clamp(-1.0, 1.0).asin().clamp(-SHOULDER_BACK, SHOULDER_FORWARD);
+    let splay = (out * target[0]).atan2(-target[1]).clamp(-SHOULDER_IN, SHOULDER_OUT);
+    times(turning([0.0, 0.0, 1.0], out * splay), turning([1.0, 0.0, 0.0], swing))
+}
+
+/// Direction `from` turned towards direction `to` by at most `most` radians.
+fn toward(from: [f32; 3], to: [f32; 3], most: f32) -> [f32; 3] {
+    let cos = dot(from, to).clamp(-1.0, 1.0);
+    let across: [f32; 3] = std::array::from_fn(|k| to[k] - from[k] * cos);
+    if cos.acos() <= most {
+        to
+    } else if dot(across, across) < 1e-8 {
+        from
+    } else {
+        let across = unit(across);
+        std::array::from_fn(|k| from[k] * most.cos() + across[k] * most.sin())
+    }
+}
+
+/// Direction `way` tipped up, about the level, until no more than `most` of it points along `down`: a
+/// bone that would reach into the ground lies along it instead. One pointing nearly straight down
+/// lies the way `prefer` leans, so that it does not flip from one side to the other as it passes under.
+fn kept_up(way: [f32; 3], down: [f32; 3], most: f32, prefer: [f32; 3]) -> [f32; 3] {
+    if dot(way, down) <= most + 1e-4 {
+        return way;
+    }
+    let flat = |v: [f32; 3]| -> [f32; 3] { std::array::from_fn(|k| v[k] - dot(v, down) * down[k]) };
+    let (level, preferred) = (flat(way), flat(prefer));
+    let lean = (LEVEL_LEAN - length(level)).max(0.0);
+    let level: [f32; 3] = std::array::from_fn(|k| level[k] + preferred[k] * lean);
+    let level = if dot(level, level) > 1e-8 { unit(level) } else { [0.0, 0.0, 1.0] };
+    let most = most.clamp(-1.0, 1.0);
+    std::array::from_fn(|k| most * down[k] + (1.0 - most * most).sqrt() * level[k])
+}
+
+/// The axis a knee bends about, below a thigh along direction `thigh`: square to the thigh and to the
+/// hull's Z, so that it bends in the plane `bend` bends a leg in, with its knee forward. A thigh swung
+/// up near level ahead has no such plane: its knee bends about the hull's X, square to the thigh, so
+/// that it keeps bending the same way as the thigh goes on up.
+fn hinge(thigh: [f32; 3]) -> [f32; 3] {
+    let axis = if thigh[1] > 0.0 { [thigh[1], -thigh[0], 0.0] } else { [-thigh[1], thigh[0], 0.0] };
+    let across = [1.0 - thigh[0] * thigh[0], -thigh[0] * thigh[1], -thigh[0] * thigh[2]];
+    let lean = 2.0 * (LEVEL_LEAN - axis[0]).max(0.0);
+    unit(std::array::from_fn(|k| axis[k] + across[k] * lean))
+}
+
+/// Thigh direction `thigh` of leg `side` (0 left, 1 right) within what its hip allows.
+fn hip_limited(side: usize, thigh: [f32; 3]) -> [f32; 3] {
+    let out = if side == 0 { -1.0 } else { 1.0 };
+    let splay = (thigh[0] * out).clamp(-1.0, 1.0).asin().clamp(-HIP_IN, HIP_OUT);
+    let swing = (-thigh[2]).atan2(-thigh[1]).clamp(-HIP_BACK, HIP_FORWARD);
+    [out * splay.sin(), -splay.cos() * swing.cos(), -splay.cos() * swing.sin()]
+}
+
+/// How far a knee is bent: the turn of the shin along direction `shin` back from the line of the thigh
+/// along `thigh`, about the knee's hinge, radians; forward of that line it is less than nothing.
+fn knee_bend(thigh: [f32; 3], shin: [f32; 3]) -> f32 {
+    (-dot(cross(thigh, shin), hinge(thigh))).atan2(dot(thigh, shin))
+}
+
+/// Shin direction `shin` within what its knee allows below a thigh along `thigh`: swung about the
+/// knee's hinge only, as far as it bends.
+fn knee_limited(thigh: [f32; 3], shin: [f32; 3]) -> [f32; 3] {
+    about(hinge(thigh), -knee_bend(thigh, shin).clamp(KNEE_BEND[0], KNEE_BEND[1]), thigh)
+}
+
+/// Leg `side`'s knee and ankle, bent from its `hip` to `knee` and `ankle`, put within what its joints
+/// allow, each bone as long as it was.
+fn limited(side: usize, hip: [f32; 3], knee: [f32; 3], ankle: [f32; 3]) -> [[f32; 3]; 2] {
+    let thigh = hip_limited(side, unit(sub(knee, hip)));
+    let shin = knee_limited(thigh, unit(sub(ankle, knee)));
+    let (thigh_length, shin_length) = (length(sub(knee, hip)), length(sub(ankle, knee)));
+    let bent: [f32; 3] = std::array::from_fn(|k| hip[k] + thigh[k] * thigh_length);
+    [bent, std::array::from_fn(|k| bent[k] + shin[k] * shin_length)]
+}
+
+/// A foot turned `foot` below a shin turned `shin`, tipped back towards the shin until its ankle allows it.
+fn ankle_limited(shin: [f32; 4], foot: [f32; 4]) -> [f32; 4] {
+    let angle = 2.0 * (0..4).map(|k| shin[k] * foot[k]).sum::<f32>().abs().min(1.0).acos();
+    if angle <= ANKLE { foot } else { slerp(shin, foot, ANKLE / angle) }
+}
+
+/// Where leg `side`'s ankle lies limp, below its `hip`, with the world's down `down` in the hull's frame.
+/// Face down its knees would bend into the ground: the more its front is to the ground, the straighter
+/// it lies.
+fn limp(side: usize, hip: [f32; 3], down: [f32; 3]) -> [f32; 3] {
+    let out = if side == 0 { -1.0 } else { 1.0 };
+    let thigh = [out * LIMP_SPLAY.sin(), -LIMP_SPLAY.cos() * LIMP_HIP.cos(), -LIMP_SPLAY.cos() * LIMP_HIP.sin()];
+    let knee = LIMP_KNEE + (KNEE_BEND[0] - LIMP_KNEE) * smooth(0.0, 0.7, -down[2]);
+    let shin = about(hinge(thigh), -knee, thigh);
+    let end: [f32; 3] = std::array::from_fn(|k| thigh[k] * SKUA_THIGH + shin[k] * SKUA_SHIN);
+    let sagged = toward(unit(end), down, LIMP_SAG);
+    std::array::from_fn(|k| hip[k] + sagged[k] * length(end))
 }
 
 /// A leg bone's turn: its own +Z, the way it reaches as the model is built, laid along `direction`,
@@ -269,6 +524,7 @@ impl Folder {
     pub fn frame(&mut self, rig: &Rig, seen: &Seen, seconds: f32, out: &mut Vec<Placed>) -> Told {
         let fold = vehicle_def(seen.kind).folds;
         let pose = fold.map_or(0, |fold| fold.pose);
+        let first = self.state.is_none();
         let (was, mut amount) = self.state.unwrap_or((pose, f32::from(pose)));
         let rate = fold.map_or(0.0, |fold| seconds.max(0.0) / fold.seconds.max(1e-3));
         amount = if pose == 0 { (amount - rate).max(0.0) } else { (amount + rate).min(1.0) };
@@ -284,6 +540,7 @@ impl Folder {
         if dt > 1e-4 {
             let ease = (dt * 8.0).min(1.0);
             self.velocity = std::array::from_fn(|k| self.velocity[k] + (moved[2 * k] / dt - self.velocity[k]) * ease);
+            self.climb += (moved[1] / dt - self.climb) * ease;
         }
         let speed = self.velocity[0].hypot(self.velocity[1]);
         let nose = rotate(seen.rotation, [0.0, 0.0, -1.0]);
@@ -291,17 +548,58 @@ impl Folder {
         let heading = [nose[0] / flat, nose[2] / flat];
         let reach = SKUA_THIGH + SKUA_SHIN;
         let standing = seen.drop.is_finite() && seen.drop + SKUA_HIP[1] - FOOT_PAD < reach;
+        // Its legs ease from standing into how they are held in the air and back, and go limp as it
+        // tips over, from the first frame it is drawn.
+        let up_y = rotate(seen.rotation, [0.0, 1.0, 0.0])[1];
+        let fallen_up = vehicle_def(seen.kind).spec.gait.map_or(0.0, |gait| gait.fallen_up);
+        let lying = if pose == 1 { 1.0 - smooth(fallen_up, SLUMP_FROM, up_y) } else { 0.0 };
+        let bracing = if pose == 1 { 1.0 - smooth(fallen_up, BRACE_FROM, up_y) } else { 0.0 };
+        let aloft = if standing { 0.0 } else { 1.0 };
+        let toward_at = |from: f32, to: f32, rate: f32| if to > from { (from + rate).min(to) } else { (from - rate).max(to) };
+        if first {
+            (self.air, self.slump) = (aloft, lying);
+        } else {
+            self.air = toward_at(self.air, aloft, dt / if aloft > self.air { AIR_SECONDS } else { LAND_SECONDS });
+            self.slump = toward_at(self.slump, lying, dt / SLUMP_SECONDS);
+        }
+        // Its limbs trail the hull's turn: what it starts turning by is taken off how fast they turn with
+        // it, and a spring brings them back after it. When it stops dead, landing, they swing on.
+        let turned = self.turned.map(|before| angle_of(times(undone(before), seen.rotation)));
+        self.turned = Some(seen.rotation);
+        match turned {
+            Some(turned) if dt > 1e-4 && length(turned) <= SPIN_JUMP => {
+                let raw = turned.map(|c| c / dt);
+                let spin: [f32; 3] = std::array::from_fn(|k| self.spin[k] + (raw[k] - self.spin[k]) * (dt * 20.0).min(1.0));
+                let step = dt.min(0.05);
+                self.lag_rate = std::array::from_fn(|k| self.lag_rate[k] - (LAG_SPRING * self.lag[k] + LAG_DAMP * self.lag_rate[k]) * step - (spin[k] - self.spin[k]));
+                self.spin = spin;
+                self.lag = std::array::from_fn(|k| self.lag[k] + self.lag_rate[k] * step);
+                let behind = length(self.lag);
+                if behind > LAG_MOST {
+                    let way = self.lag.map(|c| c / behind);
+                    let outward = dot(self.lag_rate, way).max(0.0);
+                    self.lag = way.map(|c| c * LAG_MOST);
+                    self.lag_rate = std::array::from_fn(|k| self.lag_rate[k] - way[k] * outward);
+                }
+            }
+            Some(_) if dt <= 1e-4 => {}
+            _ => (self.spin, self.lag, self.lag_rate) = ([0.0; 3], [0.0; 3], [0.0; 3]),
+        }
         let hip = |side: usize| [if side == 0 { -SKUA_HIP[0] } else { SKUA_HIP[0] }, SKUA_HIP[1], SKUA_HIP[2]];
-        // The ground under each hip, in the world.
-        let hips: [[f64; 2]; 2] = std::array::from_fn(|side| {
-            let under = rotate(seen.rotation, hip(side));
+        // The ground under each hip, in the world, and where its foot best stands: further out, its
+        // legs splayed.
+        let under = |at: [f32; 3]| -> [f64; 2] {
+            let under = rotate(seen.rotation, at);
             [seen.position[0] + f64::from(under[0]), seen.position[2] + f64::from(under[2])]
-        });
+        };
+        let hips: [[f64; 2]; 2] = std::array::from_fn(|side| under(hip(side)));
+        let stances: [[f64; 2]; 2] = std::array::from_fn(|side| under([if side == 0 { -SKUA_FOOT_HALF } else { SKUA_FOOT_HALF }, 0.0, SKUA_HIP[2]]));
         let apart = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) as f32;
         let mut down = [false; 2];
         let pace = ((speed - SKUA_WALK_SPEED) / (SKUA_RUN_SPEED - SKUA_WALK_SPEED)).clamp(0.0, 1.0);
-        if standing && amount > 0.5 {
-            let feet = self.feet.get_or_insert_with(|| hips.map(|at| Foot { at, from: at, ..Foot::default() }));
+        // It walks while it stands on its feet, not once it has gone limp.
+        if standing && amount > 0.5 && self.slump < 0.5 {
+            let feet = self.feet.get_or_insert_with(|| stances.map(|at| Foot { at, from: at, ..Foot::default() }));
             // A stride as long as its speed asks for, the time a foot is in the air for in it, and how far
             // ahead of its hip a foot is put down so that it is as far behind when it is next lifted.
             // Running, the stride is longer and a foot is in the air for more than half of it.
@@ -310,13 +608,13 @@ impl Folder {
             let stance = (stride_seconds - swing).max(0.0);
             let way = if speed > 0.2 { self.velocity.map(|v| v / speed) } else { [0.0; 2] };
             let lead = 0.5 * speed * stance;
-            let ahead = |side: usize, seconds: f32| -> [f64; 2] { std::array::from_fn(|k| hips[side][k] + f64::from(self.velocity[k] * seconds + way[k] * lead)) };
+            let ahead = |side: usize, seconds: f32| -> [f64; 2] { std::array::from_fn(|k| stances[side][k] + f64::from(self.velocity[k] * seconds + way[k] * lead)) };
             for (side, foot) in feet.iter_mut().enumerate() {
                 let Some(progress) = foot.step else {
                     foot.planted += dt;
                     // A foot left out of its leg's reach (the hull was put somewhere else) is under it again.
-                    if apart(foot.at, hips[side]) > 1.5 * SKUA_STRIDE {
-                        foot.at = hips[side];
+                    if apart(foot.at, stances[side]) > 1.5 * SKUA_STRIDE {
+                        foot.at = stances[side];
                     }
                     continue;
                 };
@@ -345,7 +643,7 @@ impl Folder {
                 let side = usize::from(off[1] > off[0]);
                 let both = if speed > 0.2 { (0.5 * stride_seconds - swing).max(0.0) } else { 0.0 };
                 let other = 1 - side;
-                let behind = (0..2).map(|k| (hips[other][k] - feet[other].at[k]) as f32 * way[k]).sum::<f32>();
+                let behind = (0..2).map(|k| (stances[other][k] - feet[other].at[k]) as f32 * way[k]).sum::<f32>();
                 let due = off[side] > (speed * stance).max(SHUFFLE) || (off[side] > SHUFFLE && behind + speed * swing > lead);
                 if due && feet[other].planted >= both {
                     feet[side].from = feet[side].at;
@@ -385,6 +683,8 @@ impl Folder {
         self.swing += (astride - self.swing) * (dt * 10.0).min(1.0);
         let pace = if self.feet.is_some() { pace } else { 0.0 };
         self.run += (pace - self.run) * (dt * 6.0).min(1.0);
+        let spread = if self.feet.is_some() { (speed / SKUA_WALK_SPEED).min(1.0) } else { 0.0 };
+        self.spread += (spread - self.spread) * (dt * 6.0).min(1.0);
         if self.shots.is_some_and(|shots| shots != seen.shots) {
             self.armed = RAISED_SECONDS;
         }
@@ -392,59 +692,138 @@ impl Folder {
         self.raise = if self.armed > 0.0 { (self.raise + dt / RAISE_SECONDS).min(1.0) } else { (self.raise - dt / LOWER_SECONDS).max(0.0) };
         self.armed = (self.armed - dt).max(0.0);
 
-        // Each leg's joints in the other form: the hip, and the knee and ankle bent to where its foot is.
+        // Each leg's joints in the other form: the hip, and the knee and ankle bent to where its foot is,
+        // within what its joints allow.
         let down_way = rotate(unturn, [0.0, -1.0, 0.0]);
         let toes: [f32; 2] = std::array::from_fn(|side| self.feet.map_or(0.0, |feet| feet[side].toe));
-        let legs: [[[f32; 3]; 3]; 2] = std::array::from_fn(|side| {
+        // How far below the middle of the hull, along the world's down, the ground is where it is drawn.
+        let floor = if standing { seen.drop + self.sink } else { f32::INFINITY };
+        // In the air its legs trail the way it flies, and reach for the ground as it falls.
+        let flying = rotate(unturn, [self.velocity[0], 0.0, self.velocity[1]]);
+        let trail = AIR_TRAIL * (-flying[2] / SKUA_JET_SPEED).clamp(-1.0, 1.0);
+        let sway = AIR_SWAY * (flying[0] / SKUA_JET_SPEED).clamp(-1.0, 1.0);
+        let falling = smooth(AIR_FALL_SPEED[0], AIR_FALL_SPEED[1], -self.climb);
+        let (air, slump) = (smooth(0.0, 1.0, self.air), smooth(0.0, 1.0, self.slump));
+        // Only the robot's limbs give: the jet's, and those of one folding, are locked.
+        let hung = smooth(0.85, 1.0, amount);
+        let trailing = turn_of(self.lag.map(|c| c * air.max(slump) * hung));
+        let mut legs = [[[0.0_f32; 3]; 3]; 2];
+        for (side, leg) in legs.iter_mut().enumerate() {
             let hip = hip(side);
-            let ankle = if standing {
-                // Where its foot stands on the world's ground, or under the hip before it walks.
-                let (at, lift) = self.feet.map_or((hips[side], 0.0), |feet| (feet[side].at, feet[side].lift));
-                rotate(unturn, [(at[0] - seen.position[0]) as f32, -seen.drop - self.sink + FOOT_PAD + lift, (at[1] - seen.position[2]) as f32])
-            } else {
-                std::array::from_fn(|k| hip[k] + down_way[k] * reach * HANG)
+            let out = if side == 0 { -1.0 } else { 1.0 };
+            let aloft = {
+                let share = AIR_REACH - AIR_STAGGER * side as f32 + (AIR_REACH_FALLING - AIR_REACH) * falling;
+                let hang = unit(std::array::from_fn(|k| down_way[k] + if k == 0 { out * AIR_SPLAY } else { 0.0 }));
+                let hang = about([0.0, 0.0, 1.0], -sway, about([1.0, 0.0, 0.0], -trail, hang));
+                std::array::from_fn(|k| hip[k] + hang[k] * reach * share)
             };
-            let (knee, ankle) = bend(hip, ankle, SKUA_THIGH, SKUA_SHIN, [0.0, 0.0, -1.0]);
-            [hip, knee, ankle]
-        });
+            // Where its foot stands on the world's ground, or where it best stands before it walks; in the
+            // air, where it last stood.
+            let stood = standing.then(|| {
+                let (at, lift) = self.feet.map_or((stances[side], 0.0), |feet| (feet[side].at, feet[side].lift));
+                rotate(unturn, [(at[0] - seen.position[0]) as f32, -seen.drop - self.sink + FOOT_PAD + lift, (at[1] - seen.position[2]) as f32])
+            });
+            if stood.is_some() {
+                self.held[side] = stood;
+            }
+            let ankle = mix(stood.or(self.held[side]).unwrap_or(aloft), aloft, air);
+            let ankle = mix(ankle, limp(side, hip, down_way), slump);
+            // Off its feet they trail the hull's turn and swing on after it.
+            let ankle = reached_from(hip, rotate(trailing, sub(ankle, hip)), 1.0);
+            // A foot is never put into the ground: it comes straight up out of it.
+            let below = dot(ankle, down_way) - (floor - FOOT_PAD);
+            let ankle = if below > 0.0 { std::array::from_fn(|k| ankle[k] - down_way[k] * below) } else { ankle };
+            let bent = |ankle: [f32; 3]| {
+                let (knee, ankle) = bend(hip, ankle, SKUA_THIGH, SKUA_SHIN, [0.0, 0.0, -1.0]);
+                limited(side, hip, knee, ankle)
+            };
+            let [mut knee, mut ankle] = bent(ankle);
+            // A knee bent down to the ground straightens as it comes to it, the leg lying along the ground
+            // the way it lies limp.
+            let into = dot(knee, down_way) - (floor - KNEE_PAD);
+            let wanted = smooth(-KNEE_PAD, KNEE_PAD, into);
+            self.straight[side] = if first { wanted } else { toward_at(self.straight[side], wanted, dt / STRAIGHTEN_SECONDS) };
+            if self.straight[side] > 0.0 {
+                let lies = unit(sub(limp(side, hip, down_way), hip));
+                let way = kept_up(lies, down_way, (floor - FOOT_PAD - dot(hip, down_way)) / (STRAIGHT * reach), lies);
+                let [straight_knee, straight_ankle] = bent(std::array::from_fn(|k| hip[k] + way[k] * STRAIGHT * reach));
+                let share = smooth(0.0, 1.0, self.straight[side]);
+                [knee, ankle] = limited(side, hip, mix(knee, straight_knee, share), mix(ankle, straight_ankle, share));
+            }
+            *leg = [hip, knee, ankle];
+        }
         let about_x = |angle: f32| [(angle * 0.5).sin(), 0.0, 0.0, (angle * 0.5).cos()];
+        let about_z = |angle: f32| [0.0, 0.0, (angle * 0.5).sin(), (angle * 0.5).cos()];
 
         let [yaw, pitch] = seen.aim.map(|angle| angle * amount);
         let yaw = yaw + TWIST * self.swing * amount;
-        let hung = smooth(0.85, 1.0, amount);
+        // Its arms trail the hull's turn too, and going over they reach for the ground, no further than
+        // keeps its hands off it.
+        let gave = turn_of(self.lag.map(|c| c * hung));
+        let braces: [[f32; 4]; 2] = std::array::from_fn(|side| {
+            let shoulder = rig.shoulder(side);
+            let reach = length(sub(rig.elbow(side), shoulder)) + SKUA_ARM_LENGTH;
+            let target = kept_up(toward([0.0, -1.0, 0.0], down_way, BRACE), down_way, (floor - HAND_PAD - dot(shoulder, down_way)) / reach, [0.0, -1.0, 0.0]);
+            slerp(NO_TURN, braced(side, target), bracing * hung)
+        });
         out.clear();
         out.extend(rig.nodes.iter().map(|node| {
             let t = smooth(node.window[0], node.window[1], amount);
             if let Some((side, bone)) = node.leg {
                 let [hip, knee, ankle] = legs[side];
-                // Jointed all the way: each bone is turned part of the way to where it is bent to, and
-                // hangs from the end of the one before.
-                let thigh = slerp(NO_TURN, along(std::array::from_fn(|k| knee[k] - hip[k])), t);
-                let shin = slerp(NO_TURN, along(std::array::from_fn(|k| ankle[k] - knee[k])), t);
+                // Jointed all the way: each bone swings down part of the way to where it is bent to, under
+                // the body, and hangs from the end of the one before.
+                let thigh = along(swung(std::array::from_fn(|k| knee[k] - hip[k]), t));
                 let root = mix(rig.joint(side, Bone::Thigh), hip, t);
                 let reached = |from: [f32; 3], turn: [f32; 4], length: f32| -> [f32; 3] {
                     let way = rotate(turn, [0.0, 0.0, 1.0]);
                     std::array::from_fn(|k| from[k] + way[k] * length)
                 };
                 let joint = reached(root, thigh, SKUA_THIGH);
+                // A foot its shin would swing down into the ground stands on it instead, and slides
+                // along it to where it is put down.
+                let mut way = swung(sub(ankle, knee), t);
+                let shin_length = SKUA_SHIN - FOOT_RETRACT * (1.0 - t);
+                // It turns its sole to the ground over the first half of the legs' swing; tilted, its
+                // corner reaches lower than its sole.
+                let soled = (2.0 * t).min(1.0);
+                let reach_down = FOOT_PAD + FOOT_HALF_WIDTH * ((1.0 - soled) * std::f32::consts::FRAC_PI_2).sin();
+                // Not as the jet: its legs lie locked along it, however low it flies or banks.
+                let kept = kept_up(way, down_way, (floor - reach_down - dot(joint, down_way)) / shin_length, rotate(thigh, [0.0, 0.0, 1.0]));
+                way = unit(mix(way, kept, smooth(0.0, 0.25, t)));
+                // Its knee and ankle bend no further than they can once its legs are down; before that they
+                // lie along the jet, well past what they allow standing.
+                let allowed = smooth(0.8, 1.0, t);
+                if allowed > 0.0 {
+                    way = unit(mix(way, knee_limited(rotate(thigh, [0.0, 0.0, 1.0]), way), allowed));
+                }
+                let shin = along(way);
                 return match bone {
                     Bone::Thigh => Placed { at: root, turn: thigh },
                     Bone::Shin => Placed { at: joint, turn: shin },
                     // The foot's sole faces the world's ground, but for its toes' tip as it steps.
-                    Bone::Foot => Placed { at: reached(joint, shin, SKUA_SHIN), turn: slerp(NO_TURN, times(about_x(toes[side]), along(down_way)), t) },
+                    Bone::Foot => {
+                        let sole = slerp(NO_TURN, times(about_x(toes[side]), along(down_way)), soled);
+                        Placed { at: reached(joint, shin, shin_length), turn: slerp(sole, ankle_limited(shin, sole), allowed) }
+                    }
                 };
             }
-            let Some(other) = node.other else { return node.rest };
-            let mut placed = Placed { at: mix(node.rest.at, other.at, t), turn: slerp(node.rest.turn, other.turn, t) };
+            let Some(&other) = node.keys.last() else { return node.rest };
+            // The model eases each part along its way itself: it goes evenly through its poses.
+            let through = ((amount - node.window[0]) / (node.window[1] - node.window[0]).max(1e-6)).clamp(0.0, 1.0);
+            let mut placed = along_keys(&node.keys, through);
             if let Some((side, limb)) = node.arm {
                 // An arm hangs from its shoulder and swings against the leg under it; the gun arm's
                 // forearm comes up level and tips to where its cannon aims.
-                let raised = if side == GUN_ARM { self.raise } else { 0.0 };
+                let raised = if side == GUN_ARM { self.raise * (1.0 - bracing) } else { 0.0 };
                 let hang = hung * (1.0 - raised);
                 // Running, it pumps them further, its forearms held up.
                 let swing = ARM_SWING * (1.0 + (RUN_ARM_SWING - 1.0) * self.run) * self.swing * if side == GUN_ARM { 1.0 } else { -1.0 };
                 let held = FOREARM_HANG + (RUN_FOREARM - FOREARM_HANG) * self.run;
-                let swung = about_x(swing * hang);
+                let held = held + (BRACE_ELBOW - held) * bracing;
+                // Going, it holds them out from its sides, each its own way.
+                let out = (ARM_OUT + (RUN_ARM_OUT - ARM_OUT) * self.run) * self.spread * hang * if side == GUN_ARM { 1.0 } else { -1.0 };
+                let swung = times(gave, times(braces[side], times(about_z(out), about_x(swing * hang))));
                 match limb {
                     Limb::Upper => placed.turn = times(swung, placed.turn),
                     Limb::Fore => {
@@ -453,7 +832,7 @@ impl Folder {
                         let now = rotate(swung, arm);
                         placed.at = std::array::from_fn(|k| placed.at[k] + now[k] - arm[k]);
                         let droop = held - std::f32::consts::FRAC_PI_2 + swing * (1.0 + ELBOW_SWING * f32::from(u8::from(swing > 0.0)));
-                        placed.turn = times(about_x(droop * hang), times(placed.turn, about_x(pitch * raised)));
+                        placed.turn = times(about_z(out), times(about_x(droop * hang), times(placed.turn, about_x(pitch * raised))));
                     }
                 }
             } else if node.pitch {
@@ -478,8 +857,14 @@ mod tests {
         Rig::read(&std::fs::read(path).unwrap()).unwrap()
     }
 
+    /// How far over the ground the robot's hull stands, on its legs' springs as the server has it.
+    fn stand() -> f32 {
+        let gait = vehicle_def(KIND_SKUA_ROBOT).spec.gait.unwrap();
+        SKUA_LEG_LENGTH + SKUA_ROBOT_HALF_EXTENTS[1] - CAR_GRAVITY / gait.spring
+    }
+
     fn seen(kind: u8) -> Seen {
-        Seen { kind, position: [0.0, 6.0, 0.0], rotation: NO_TURN, drop: SKUA_LEG_LENGTH + SKUA_ROBOT_HALF_EXTENTS[1] - 0.25, aim: [0.0; 2], shots: 0 }
+        Seen { kind, position: [0.0, 6.0, 0.0], rotation: NO_TURN, drop: stand(), aim: [0.0; 2], shots: 0 }
     }
 
     fn part<'a>(rig: &Rig, out: &'a [Placed], name: &str) -> &'a Placed {
@@ -496,15 +881,15 @@ mod tests {
         let mut names: Vec<&str> = rig.nodes.iter().map(|node| node.name.as_str()).collect();
         names.sort_unstable();
         assert_eq!(names, ["arm_L", "arm_R", "back", "foot_L", "foot_R", "head", "nose", "pack", "pod_L", "pod_R", "shin_L", "shin_R", "thigh_L", "thigh_R", "wing_L", "wing_R"]);
-        // The legs' bones are as long as the game bends them.
+        // The legs' bones are as long as the game bends them, but for the feet slid up into the shins.
         for side in 0..2 {
             let [hip, knee, ankle] = [Bone::Thigh, Bone::Shin, Bone::Foot].map(|bone| rig.joint(side, bone));
-            assert!((knee[2] - hip[2] - SKUA_THIGH).abs() < 1e-3 && (ankle[2] - knee[2] - SKUA_SHIN).abs() < 1e-3, "{hip:?} {knee:?} {ankle:?}");
+            assert!((knee[2] - hip[2] - SKUA_THIGH).abs() < 1e-3 && (ankle[2] - knee[2] - (SKUA_SHIN - FOOT_RETRACT)).abs() < 1e-3, "{hip:?} {knee:?} {ankle:?}");
         }
         // The forearms are where each form's guns fire from.
         let pod = rig.nodes.iter().find(|node| node.name == "pod_R").unwrap();
         assert!(near([pod.rest.at[0], pod.rest.at[1], pod.rest.at[2] - SKUA_ARM_LENGTH], SKUA_GUN_PIVOTS[1], 1e-3), "the jet's muzzle: {:?}", pod.rest.at);
-        let up = pod.other.unwrap().at;
+        let up = pod.keys.last().unwrap().at;
         assert!(near(up, [SKUA_ARM_PIVOT[0] + SKUA_ARM_X, SKUA_ARM_PIVOT[1] - SKUA_ARM_DROP, SKUA_ARM_PIVOT[2]], 1e-3), "the robot's shoulder: {up:?}");
     }
 
@@ -516,7 +901,8 @@ mod tests {
         let told = Folder::default().frame(&rig, &seen(KIND_SKUA), 0.016, &mut out);
         assert_eq!((told.amount, told.began), (0.0, false));
         for (node, placed) in rig.nodes.iter().zip(&out) {
-            assert!(near(placed.at, node.rest.at, 1e-4) && near([placed.turn[0], placed.turn[1], placed.turn[2]], [0.0; 3], 1e-4), "{}: {placed:?}", node.name);
+            let same = (0..4).all(|k| (placed.turn[k] - node.rest.turn[k]).abs() < 1e-4);
+            assert!(near(placed.at, node.rest.at, 1e-4) && same, "{}: {placed:?}", node.name);
         }
         // The robot, first seen: on its feet at once.
         let mut folder = Folder::default();
@@ -536,7 +922,8 @@ mod tests {
             let knee = part(&rig, &out, &format!("shin_{label}"));
             let x = if side == 0 { -SKUA_HIP[0] } else { SKUA_HIP[0] };
             assert!(near(hip.at, [x, SKUA_HIP[1], SKUA_HIP[2]], 1e-3), "the hip: {hip:?}");
-            assert!(near(foot.at, [x, -seen(KIND_SKUA_ROBOT).drop + FOOT_PAD, 0.0], 0.02), "its ankle is over the ground under its hip: {foot:?}");
+            let wide = if side == 0 { -SKUA_FOOT_HALF } else { SKUA_FOOT_HALF };
+            assert!(near(foot.at, [wide, -seen(KIND_SKUA_ROBOT).drop + FOOT_PAD, 0.0], 0.02), "its ankle is over the ground wider than its hip: {foot:?}");
             assert!(knee.at[2] < -0.3, "its knee is bent forwards, as a man's: {knee:?}");
             let sole = rotate(foot.turn, [0.0, 0.0, 1.0]);
             assert!(near(sole, [0.0, -1.0, 0.0], 1e-3), "its sole faces the ground: {sole:?}");
@@ -552,20 +939,26 @@ mod tests {
         let told = folder.frame(&rig, &seen(KIND_SKUA_ROBOT), 0.0, &mut out);
         assert!(told.began && told.amount == 0.0, "the kind changed: {told:?}");
         let step = SKUA_FOLD_SECONDS / 10.0;
-        for _ in 0..5 {
+        let lean = |name: &str, out: &[Placed]| 2.0 * part(&rig, out, name).turn[3].abs().min(1.0).acos();
+        for tenth in 1..=5 {
             let told = folder.frame(&rig, &seen(KIND_SKUA_ROBOT), step, &mut out);
             assert!(!told.began);
-            // Each shin hangs from the end of its thigh, and each foot from the end of its shin.
+            // The parts take turns: its arms are out from between its nacelles before its legs swing down.
+            if tenth == 3 {
+                let (pod, thigh) = (part(&rig, &out, "pod_R").at, lean("thigh_R", &out));
+                assert!(pod[0] > 2.5 && pod[1] < -1.5 && thigh < 0.05, "its forearm is out under the nacelle at {pod:?}, its thigh turned {thigh}");
+            }
+            // Each shin hangs from the end of its thigh, and each foot slides out of the end of its shin.
             for label in ["L", "R"] {
                 let [thigh, shin, foot] = ["thigh", "shin", "foot"].map(|bone| *part(&rig, &out, &format!("{bone}_{label}")));
                 let length = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt();
-                assert!((length(thigh.at, shin.at) - SKUA_THIGH).abs() < 1e-3 && (length(shin.at, foot.at) - SKUA_SHIN).abs() < 1e-3);
+                let slid = length(shin.at, foot.at);
+                assert!((length(thigh.at, shin.at) - SKUA_THIGH).abs() < 1e-3 && (SKUA_SHIN - FOOT_RETRACT - 1e-3..SKUA_SHIN + 1e-3).contains(&slid), "{slid}");
             }
         }
         assert!((folder.amount().unwrap() - 0.5).abs() < 1e-3, "half way after half its seconds");
-        // Its legs are nearly down before its chest has begun to stand: the parts take turns.
-        let lean = |name: &str, out: &[Placed]| 2.0 * part(&rig, out, name).turn[3].abs().min(1.0).acos();
-        assert!(lean("thigh_R", &out) > 1.0 && lean("nose", &out) < 0.1, "{} {}", lean("thigh_R", &out), lean("nose", &out));
+        // Half way its legs are swinging down under it, and its chest has barely begun to stand.
+        assert!(lean("thigh_R", &out) > 0.5 && lean("nose", &out) < 0.3, "{} {}", lean("thigh_R", &out), lean("nose", &out));
         // Folded back from there, it takes as long to undo what it had done.
         let told = folder.frame(&rig, &seen(KIND_SKUA), step, &mut out);
         assert!(told.began && (told.amount - 0.4).abs() < 1e-3, "{told:?}");
@@ -573,6 +966,67 @@ mod tests {
             folder.frame(&rig, &seen(KIND_SKUA), step, &mut out);
         }
         assert_eq!(folder.amount(), Some(0.0));
+    }
+
+    /// Every frame of a fold from the jet on the ground, as `writes_the_skua_poses_for_the_model_check`
+    /// has the hull rise on its legs, each given to `each` with how far into the fold it is.
+    fn folding(rig: &Rig, mut each: impl FnMut(f32, &[Placed])) {
+        let (mut folder, mut out) = (Folder::default(), Vec::new());
+        let mut at = Seen { drop: 1.65, ..seen(KIND_SKUA) };
+        folder.frame(rig, &at, 1.0 / 60.0, &mut out);
+        at.kind = KIND_SKUA_ROBOT;
+        while folder.amount().is_none_or(|amount| amount < 1.0) {
+            at.drop = (1.45 + (stand() - 1.45) * folder.amount().unwrap_or(0.0)).clamp(1.65, stand());
+            let told = folder.frame(rig, &at, 1.0 / 60.0, &mut out);
+            each(told.amount, &out);
+        }
+    }
+
+    #[test]
+    fn the_forearms_stay_on_their_elbows_through_the_fold() {
+        let rig = rig();
+        // Where a part is in the frame of the one it hangs from.
+        let held = |out: &[Placed], parent: &str, child: &str| {
+            let (parent, child) = (part(&rig, out, parent), part(&rig, out, child));
+            rotate(undone(parent.turn), std::array::from_fn(|k| child.at[k] - parent.at[k]))
+        };
+        let pairs = [("arm_L", "pod_L"), ("arm_R", "pod_R")];
+        let built: Vec<[f32; 3]> = {
+            let mut out = Vec::new();
+            Folder::default().frame(&rig, &seen(KIND_SKUA), 0.016, &mut out);
+            pairs.iter().map(|&(parent, child)| held(&out, parent, child)).collect()
+        };
+        let mut frames = 0;
+        folding(&rig, |amount, out| {
+            for (&(parent, child), built) in pairs.iter().zip(&built) {
+                let now = held(out, parent, child);
+                assert!(near(now, *built, 0.03), "{child} came off {parent} at {amount}: {now:?} against {built:?}");
+            }
+            frames += 1;
+        });
+        assert!(frames > 100, "{frames}");
+    }
+
+    #[test]
+    fn its_arms_drop_out_from_between_its_legs_and_climb_round_the_outside_of_its_body() {
+        let rig = rig();
+        let shoulder_up = rig.shoulder(1)[1];
+        let (mut lowest, mut climbed) = (f32::MAX, 0);
+        folding(&rig, |_, out| {
+            let (shoulder, elbow) = (part(&rig, out, "arm_R").at, part(&rig, out, "pod_R").at);
+            // While it is still between the nacelles it only goes down, out of them.
+            if shoulder[0] < 1.0 {
+                assert!(shoulder[2] > 2.7, "it goes straight down first: {shoulder:?}");
+            }
+            lowest = lowest.min(shoulder[1]);
+            // On its way up from under the hull to its shoulder it is out beyond the jet's back, 2.5 m
+            // either side of the middle, and ahead of its wings.
+            if (-0.5..shoulder_up - 0.5).contains(&shoulder[1]) && lowest < -1.5 {
+                assert!(shoulder[0] > 2.5 && elbow[0] > 2.5 && shoulder[2] < -1.5, "{shoulder:?} {elbow:?}");
+                climbed += 1;
+            }
+        });
+        assert!(lowest < -1.5 && climbed > 5, "{lowest} {climbed}");
     }
 
     /// The robot drawn for `frames` sixtieths of a second going `speed` m/s along its nose (-Z), each
@@ -696,7 +1150,7 @@ mod tests {
     fn it_steps_round_when_it_turns_on_the_spot_and_draws_its_feet_together_when_it_stops() {
         let (rig, mut folder, mut at) = standing();
         let hips = |at: &Seen| [-1.0_f32, 1.0].map(|side| {
-            let under = rotate(at.rotation, [side * SKUA_HIP[0], 0.0, 0.0]);
+            let under = rotate(at.rotation, [side * SKUA_FOOT_HALF, 0.0, 0.0]);
             [at.position[0] + f64::from(under[0]), at.position[2] + f64::from(under[2])]
         });
         let strays = |folder: &Folder, at: &Seen| {
@@ -710,7 +1164,8 @@ mod tests {
             folder.frame(&rig, &at, 1.0 / 60.0, &mut Vec::new());
             furthest = furthest.max(strays(&folder, &at)[1]);
         }
-        assert!(furthest < 2.0, "neither foot is left behind: {furthest}");
+        // A foot further out sweeps further round, so how far it lags is measured against that.
+        assert!(furthest < SKUA_FOOT_HALF, "neither foot is left behind: {furthest}");
         walk(&rig, &mut folder, &mut at, 0.0, 120, |_, _, _, _| {});
         assert!(strays(&folder, &at).iter().all(|&off| off <= SHUFFLE + 0.01), "{:?}", strays(&folder, &at));
         // Walked and stopped, they come back under it.
@@ -737,15 +1192,144 @@ mod tests {
         });
         assert!((-0.9..-0.2).contains(&lowest), "it sinks into each stride: {lowest}");
         assert!(highest > lowest + 0.15, "and rises over the foot it stands on: {highest} over {lowest}");
-        // In the air its legs hang under it, short of straight, and it is drawn where it is again.
+        // In the air it is drawn where it is again.
         at.drop = f32::INFINITY;
         let mut told = Told::default();
         for _ in 0..60 {
             told = folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
         }
-        let foot = part(&rig, &out, "foot_R");
-        assert!((foot.at[1] - (SKUA_HIP[1] - HANG * (SKUA_THIGH + SKUA_SHIN))).abs() < 0.05 && foot.at[0] > 1.0, "{foot:?}");
         assert!(told.lift.abs() < 0.01 && told.feet == [false; 2], "{told:?}");
+    }
+
+    #[test]
+    fn its_legs_ease_into_the_jet_pose_and_back_onto_its_feet() {
+        let (rig, mut folder, mut at) = standing();
+        let feet = |out: &[Placed]| [part(&rig, out, "foot_L").at, part(&rig, out, "foot_R").at];
+        let mut out = Vec::new();
+        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+        let (mut was, mut fastest) = (feet(&out), 0.0_f32);
+        // Off the ground and flying forward at 15 m/s: no foot jumps from one frame to the next.
+        at.drop = f32::INFINITY;
+        walk(&rig, &mut folder, &mut at, 15.0, 40, |_, _, out, _| {
+            let now = feet(out);
+            fastest = fastest.max((0..2).map(|side| length(sub(now[side], was[side]))).fold(0.0, f32::max));
+            was = now;
+        });
+        assert!(fastest < 0.2, "its feet move at most {fastest} m a frame");
+        walk(&rig, &mut folder, &mut at, 15.0, 1, |_, _, out, _| {
+            for label in ["L", "R"] {
+                let [thigh, shin, foot] = ["thigh", "shin", "foot"].map(|bone| *part(&rig, out, &format!("{bone}_{label}")));
+                let bent = knee_bend(rotate(thigh.turn, [0.0, 0.0, 1.0]), rotate(shin.turn, [0.0, 0.0, 1.0]));
+                assert!(bent > 0.4, "its {label} knee is bent {bent}");
+                assert!(foot.at[2] > thigh.at[2] + 0.5, "and its foot trails its hip: {foot:?} {thigh:?}");
+            }
+        });
+        // Down again, within a fifth of a second its legs reach the feet it walks on.
+        at.drop = stand();
+        walk(&rig, &mut folder, &mut at, 0.0, 12, |_, _, _, _| {});
+        walk(&rig, &mut folder, &mut at, 0.0, 1, |folder, at, out, _| {
+            let walking = folder.feet.unwrap();
+            for (side, foot) in feet(out).into_iter().enumerate() {
+                assert!((foot[1] - (-at.drop - folder.sink + FOOT_PAD + walking[side].lift)).abs() < 0.05, "on its feet: {foot:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn its_joints_stay_within_their_limits_however_it_lies() {
+        let quarter = std::f32::consts::FRAC_PI_2;
+        let about_x = |angle: f32| [(angle * 0.5).sin(), 0.0, 0.0, (angle * 0.5).cos()];
+        let about_z = |angle: f32| [0.0, 0.0, (angle * 0.5).sin(), (angle * 0.5).cos()];
+        for (lies, lying) in [("on its front", about_x(-quarter)), ("on its back", about_x(quarter)), ("on its left", about_z(quarter)), ("on its right", about_z(-quarter))] {
+            let (rig, mut folder, mut at) = standing();
+            let mut out = Vec::new();
+            folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+            let mut was = out.clone();
+            // It tips over through a second and lies there another, its limbs swinging on as it lands, and
+            // none of its parts flips from one way to another on the way.
+            for frame in 1..=120 {
+                let share = (frame as f32 / 60.0).min(1.0);
+                at.rotation = slerp(NO_TURN, lying, share);
+                at.drop = stand() + (1.2 - stand()) * share;
+                folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+                for (now, before) in out.iter().zip(&was) {
+                    assert!(length(sub(now.at, before.at)) < 0.6, "{lies}, frame {frame}, no part jumps: {now:?} from {before:?}");
+                }
+                was.clone_from(&out);
+                for (side, label) in ["L", "R"].into_iter().enumerate() {
+                    let [thigh, shin, foot] = ["thigh", "shin", "foot"].map(|bone| *part(&rig, &out, &format!("{bone}_{label}")));
+                    let (upper, lower) = (rotate(thigh.turn, [0.0, 0.0, 1.0]), rotate(shin.turn, [0.0, 0.0, 1.0]));
+                    assert!(near(hip_limited(side, upper), upper, 1e-3), "{lies}, its {label} hip goes where it cannot: {upper:?}");
+                    let bent = knee_bend(upper, lower);
+                    assert!((KNEE_BEND[0] - 0.01..KNEE_BEND[1] + 0.01).contains(&bent), "{lies}, its {label} knee is bent {bent}");
+                    let tipped = 2.0 * (0..4).map(|k| shin.turn[k] * foot.turn[k]).sum::<f32>().abs().min(1.0).acos();
+                    assert!(tipped < ANKLE + 0.01, "{lies}, its {label} foot is tipped {tipped} from its shin");
+                    if frame > 90 {
+                        let down = rotate(undone(at.rotation), [0.0, -1.0, 0.0]);
+                        for (joint, pad) in [(shin.at, KNEE_PAD), (foot.at, FOOT_PAD)] {
+                            let below = dot(joint, down) + pad - (at.drop + folder.sink);
+                            assert!(below < 0.3, "{lies}, its {label} leg is {below} m into the ground: {joint:?}");
+                        }
+                    }
+                }
+            }
+            assert!(folder.feet.is_none(), "{lies}, it has stopped walking");
+        }
+    }
+
+    #[test]
+    fn its_arms_reach_for_the_ground_as_it_falls_and_swing_on_when_it_lands() {
+        let (rig, mut folder, mut at) = standing();
+        let mut out = Vec::new();
+        let lying = [0.0, 0.0, (std::f32::consts::FRAC_PI_4).sin(), (std::f32::consts::FRAC_PI_4).cos()];
+        // Its left upper arm's way from its shoulder, in the hull's frame.
+        let arm = |out: &[Placed]| unit(sub(part(&rig, out, "pod_L").at, part(&rig, out, "arm_L").at));
+        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+        let hanging = arm(&out);
+        let mut was = out.clone();
+        let mut ways = Vec::new();
+        // It goes over to its left through a second, pivoting on its feet, lands and lies there three more.
+        for frame in 1..=240 {
+            let share = (frame as f32 / 60.0).min(1.0);
+            at.rotation = slerp(NO_TURN, lying, share);
+            at.drop = (stand() * (share * std::f32::consts::FRAC_PI_2).cos()).max(1.2);
+            folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+            for (now, before) in out.iter().zip(&was) {
+                // Turning with the hull a leg's foot goes about 0.2 m a frame; one flipping over goes metres.
+                assert!(length(sub(now.at, before.at)) < 0.6, "frame {frame}, no part jumps: {now:?} from {before:?}");
+            }
+            was.clone_from(&out);
+            ways.push(arm(&out));
+            if frame == 30 {
+                // Its left arm, on the side it falls to, swings out that way to meet the ground.
+                let reaching = arm(&out);
+                assert!(reaching[0] < hanging[0] - 0.3, "going over, its arm reaches out for the ground: {reaching:?}, hanging {hanging:?}");
+            }
+        }
+        let settled = ways[239];
+        let off = |way: [f32; 3]| dot(way, settled).clamp(-1.0, 1.0).acos();
+        let swung = ways[60..85].iter().map(|&way| off(way)).fold(0.0, f32::max);
+        assert!(swung > 0.1, "landing, its arm swings on: {swung} rad");
+        assert!(off(ways[180]) < 0.02, "and comes to rest: {} rad off", off(ways[180]));
+    }
+
+    #[test]
+    fn its_arms_come_out_from_its_body_as_it_walks_and_hang_in_again_when_it_stops() {
+        let (rig, mut folder, mut at) = standing();
+        let mut out = Vec::new();
+        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+        let still = [part(&rig, &out, "pod_L").at[0], part(&rig, &out, "pod_R").at[0]];
+        walk(&rig, &mut folder, &mut at, 8.0, 240, |_, _, _, _| {});
+        let (mut left, mut right) = (0.0_f32, 0.0_f32);
+        walk(&rig, &mut folder, &mut at, 8.0, 120, |_, _, out, _| {
+            left = left.max(still[0] - part(&rig, out, "pod_L").at[0]);
+            right = right.max(part(&rig, out, "pod_R").at[0] - still[1]);
+        });
+        assert!(left > 0.4 && right > 0.4, "each elbow is out from its side: left {left} m, right {right} m");
+        walk(&rig, &mut folder, &mut at, 0.0, 300, |_, _, _, _| {});
+        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+        let now = [part(&rig, &out, "pod_L").at[0], part(&rig, &out, "pod_R").at[0]];
+        assert!((now[0] - still[0]).abs() < 0.1 && (now[1] - still[1]).abs() < 0.1, "and in again: {now:?} against {still:?}");
     }
 
     /// Which way a forearm's cannon points.
@@ -809,5 +1393,69 @@ mod tests {
             folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
         }
         assert!(bore(&rig, &out, "pod_R")[1] < -0.9, "down again: {:?}", bore(&rig, &out, "pod_R"));
+    }
+
+    /// With `SKUA_POSES=<file>`, writes every part of the model as this draws it through a fold from the
+    /// ground and through a run, for `tools/vehicles/build_skua.py --check` to find parts that pass through
+    /// one another. The hull rises through the fold on its legs' springs as the server has it: from
+    /// landed, 1.65 m over the ground, nearly evenly to where it stands.
+    #[test]
+    fn writes_the_skua_poses_for_the_model_check() {
+        let Ok(path) = std::env::var("SKUA_POSES") else { return };
+        let rig = rig();
+        let names: Vec<&str> = rig.nodes.iter().map(|node| node.name.as_str()).collect();
+        let mut frames = Vec::new();
+        let mut keep = |label: String, at: &Seen, told: Told, out: &[Placed], shoot: bool| {
+            let parts: Vec<[f32; 7]> = out.iter().map(|placed| [placed.at[0], placed.at[1], placed.at[2], placed.turn[0], placed.turn[1], placed.turn[2], placed.turn[3]]).collect();
+            frames.push(serde_json::json!({ "label": label, "ground": -at.drop - told.lift, "parts": parts, "shoot": shoot }));
+        };
+        let (mut folder, mut out) = (Folder::default(), Vec::new());
+        let mut at = Seen { drop: 1.65, ..seen(KIND_SKUA) };
+        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+        at.kind = KIND_SKUA_ROBOT;
+        let frames_long = (SKUA_FOLD_SECONDS * 60.0).ceil() as usize + 1;
+        for frame in 0..=frames_long {
+            let amount = folder.amount().unwrap_or(0.0);
+            at.drop = (1.45 + (stand() - 1.45) * amount).clamp(1.65, stand());
+            let told = folder.frame(&rig, &at, if frame == 0 { 0.0 } else { 1.0 / 60.0 }, &mut out);
+            if frame % 2 == 0 {
+                keep(format!("fold {:.2}", told.amount), &at, told, &out, frame % 12 == 0);
+            }
+        }
+        let (rig, mut folder, mut at) = striding();
+        for step in 1..=6 {
+            walk(&rig, &mut folder, &mut at, 8.0 + f64::from(step), 10, |_, _, _, _| {});
+        }
+        let mut frame = 0;
+        walk(&rig, &mut folder, &mut at, 14.0, 90, |folder, at, out, told| {
+            if frame % 3 == 0 {
+                keep(format!("run {:+.2}", folder.swing), at, told, out, frame % 15 == 0);
+            }
+            frame += 1;
+        });
+        std::fs::write(path, serde_json::json!({ "names": names, "frames": frames }).to_string()).unwrap();
+    }
+
+    #[test]
+    fn the_jets_limbs_lie_locked_however_it_flies() {
+        let rig = rig();
+        let mut folder = Folder::default();
+        let mut out = Vec::new();
+        let mut at = Seen { kind: KIND_SKUA, position: [0.0, 30.0, 0.0], rotation: NO_TURN, drop: f32::INFINITY, aim: [0.0; 2], shots: 0 };
+        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+        let first = out.clone();
+        // Rolling and pitching hard, high and then a few metres over the ground.
+        for frame in 0..600 {
+            let t = frame as f32 / 60.0;
+            let (roll, pitch) = ((t * 2.0).sin() * 1.2, (t * 1.3).sin() * 0.6);
+            at.rotation = times(turning([0.0, 0.0, 1.0], roll), turning([1.0, 0.0, 0.0], pitch));
+            at.position[2] -= 100.0 / 60.0;
+            at.drop = if frame < 300 { f32::INFINITY } else { 2.0 + (t * 3.0).sin().abs() * 4.0 };
+            folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
+            for ((node, now), was) in rig.nodes.iter().zip(&out).zip(&first) {
+                let turned = length(angle_of(times(undone(was.turn), now.turn)));
+                assert!(length(sub(now.at, was.at)) < 1e-4 && turned < 1e-4, "frame {frame}: its {} moved: {now:?} from {was:?}", node.name);
+            }
+        }
     }
 }

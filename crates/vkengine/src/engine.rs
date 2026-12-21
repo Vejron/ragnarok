@@ -76,8 +76,9 @@ const FIGURE_INDICES: usize = 1 << 19;
 /// `models::PICTURE_SIDE` square: the clothes' atlas cut into three and six skins.
 pub const PEOPLE_PICTURES: u32 = 9;
 /// The layers after the people's for the vehicles painted by pictures: the gunship's airframe and its
-/// cabin's inside, and the technical's body and its smaller pictures shelved into one.
-pub const VEHICLE_PICTURES: u32 = 4;
+/// cabin's inside, the technical's body and its smaller pictures shelved into one, and the Skua's
+/// skin, cut into four.
+pub const VEHICLE_PICTURES: u32 = 8;
 /// Every layer of pictures.
 pub const PICTURE_LAYERS: u32 = PEOPLE_PICTURES + VEHICLE_PICTURES;
 /// How much further than its shape as it was bound a figure's pose may reach, metres.
@@ -341,9 +342,10 @@ pub struct Finish {
     pub gloss: f32,
     /// The marks rounds have left on it (`Moving::scars`), in its shape's frame.
     pub scars: Scars,
-    /// How much of what is behind it is seen through it, 0 for something solid: a vehicle's window
-    /// panes. One seen through is laid over the rest after the water, and casts no shadow.
-    pub clear: f32,
+    /// For a vehicle's window glass, how much of what is behind it is seen through it, 0 for panes
+    /// as solid as the rest; `None` for what is not glass. Glass mirrors the sky, and a pane seen
+    /// through is laid over the rest after the water and casts no shadow.
+    pub clear: Option<f32>,
 }
 
 /// A stretch of the frame's scars (`Moving::scars`) that one body wears, and how grimy it is all
@@ -384,9 +386,9 @@ pub struct Scar {
 
 impl Finish {
     /// A thing that is no figure of the world: a tracer, a stain.
-    pub const PLAIN: Finish = Finish { paint: None, rim: false, gloss: 0.0, scars: Scars::NONE, clear: 0.0 };
+    pub const PLAIN: Finish = Finish { paint: None, rim: false, gloss: 0.0, scars: Scars::NONE, clear: None };
     /// What walks or flies with no paint to shine: an animal.
-    pub const FIGURE: Finish = Finish { paint: None, rim: true, gloss: 0.0, scars: Scars::NONE, clear: 0.0 };
+    pub const FIGURE: Finish = Finish { paint: None, rim: true, gloss: 0.0, scars: Scars::NONE, clear: None };
     /// A vehicle's paint: a hard spot of sunlight on its curves.
     pub const GLOSS: f32 = 0.7;
     /// An armoured vehicle's matt paint.
@@ -394,12 +396,12 @@ impl Finish {
 
     /// A vehicle painted `colour` (sRGB, 0xrrggbb), or as modelled, its paint as glossy as `gloss`.
     pub fn painted(colour: Option<u32>, gloss: f32) -> Finish {
-        Finish { paint: colour.map(|colour| std::array::from_fn(|k| (((colour >> (16 - 8 * k)) & 0xff) as f32 / 255.0).powf(2.2))), rim: true, gloss, scars: Scars::NONE, clear: 0.0 }
+        Finish { paint: colour.map(|colour| std::array::from_fn(|k| (((colour >> (16 - 8 * k)) & 0xff) as f32 / 255.0).powf(2.2))), rim: true, gloss, scars: Scars::NONE, clear: None }
     }
 
-    /// As it is, with `share` of what is behind it seen through it.
+    /// As it is, but glass, with `share` of what is behind it seen through it.
     pub fn seen_through(self, share: f32) -> Finish {
-        Finish { clear: share.clamp(0.0, 1.0), ..self }
+        Finish { clear: Some(share.clamp(0.0, 1.0)), ..self }
     }
 
     /// The row of four the shader reads: the paint, with a red under nought for none, and the
@@ -2459,7 +2461,8 @@ impl Engine {
             // Only the scars this frame has, and none at all on a body of no colour of its own.
             let Scars { first, count, grime } = body.finish.scars;
             let count = count.min((scarred as u32).saturating_sub(first));
-            let clear = if self.hidden[SOLID_PANES] { 0.0 } else { body.finish.clear };
+            // How clear a pane is, under nought for what is not glass (`hull_fs`).
+            let clear = body.finish.clear.map_or(-1.0, |clear| if self.hidden[SOLID_PANES] { 0.0 } else { clear });
             let row = (body.shape, [offset[0], offset[1], offset[2], body.glow, x, y, z, w, r, g, b, gloss, first as f32, count as f32, grime, clear]);
             // What is seen through is a list of its own; the solid bodies' and it share the room.
             let seen = if clear > 0.0 { 2 } else { 0 };

@@ -606,7 +606,8 @@ Most of it is the browser's look ported to the engine; each module's header name
 - **Paint**: the `outfit` and `paint` materials are marked so a player's colour or a vehicle's paint,
   picked by id with the browser's lists and hash (`models::pick`), tints them, and both clients see the
   same red Volvo. Vehicles' panes are as see-through as the browser's (`models::seen_through`), a list
-  of their own (`PANES`) after the glass, writing no depth.
+  of their own (`PANES`) after the glass, writing no depth, and they and the windows' glass mirror the
+  sky and glint as the browser's glass does (`glazed`; `Finish::clear` marks what is glass).
 - **Moving parts** (`spin.rs`): `wheel_*`, `rotor`, `tail_rotor`, `prop`, `steering` and `ski_F*` nodes
   are shapes about their own points, turned by `KindLook::rotor`, `KindLook::prop` and `looks::spin`,
   a tracked vehicle's sprocket and idler by the `gearing` their nodes carry in the model; from further

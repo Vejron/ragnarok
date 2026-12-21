@@ -215,7 +215,7 @@ fn plate(def: &VehicleDef, plate: &Plate) -> Value {
     };
     json!({
         "name": plate.name, "on": on, "face": plate.face.map(|f| format!("{f:?}")), "mm": plate.mm,
-        "slope": plate.slope, "ricochet": plate.ricochet, "slit": plate.slit, "glass": plate.glass,
+        "slope": plate.slope, "ricochet": plate.ricochet, "slit": plate.slit, "glass": plate.glass, "weak": plate.weak,
     })
 }
 
