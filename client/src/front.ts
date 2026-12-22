@@ -1,0 +1,26 @@
+/**
+ * A battle (GAME-MODES.md#the-battle), as the client hears of it: the bases and the points between them, who
+ * holds each, the clock, and where the player's own side has its vehicles. The server says it all in
+ * one `front` message; nothing is worked out here.
+ */
+
+import type { ServerMessage } from '@/net/codec'
+import { TEAM_BLUE, TEAM_RED } from '@/sim/consts'
+
+export type Front = Extract<ServerMessage, { type: 'front' }>
+
+/** What the HUD and the maps show of it: the message, and the side the player is on. */
+export interface FrontView extends Front {
+  side: number
+}
+
+/** A side a player may ask for as they join, as the server's `side=` takes it. */
+export type SideName = 'blue' | 'red'
+
+/** The colours the sides are drawn in, on the bar and the maps: their outfits'. */
+export const SIDE_COLORS: Record<number, number> = { [TEAM_BLUE]: 0x3a86ff, [TEAM_RED]: 0xff5a5f }
+/** What nobody holds. */
+export const NOBODY = 0x9aa5ad
+
+export const sideColor = (team: number) => SIDE_COLORS[team] ?? NOBODY
+export const sideOf = (team: number): SideName | null => (team === TEAM_BLUE ? 'blue' : team === TEAM_RED ? 'red' : null)

@@ -1,6 +1,6 @@
 # Game modes
 
-What a world can be played as, beyond everyone against everyone: scenarios told with bots, the backpack to fight over, food deliveries, vehicle dealers, golf and disc golf, zombies at night, and winter on skis. Each is turned on per world, in its `scenario.json` or `area.json`, and several can run at once. The phone the soldier carries is here too, since deliveries and dealers are played on it.
+What a world can be played as, beyond everyone against everyone: scenarios told with bots, a battle between two armies, the backpack to fight over, food deliveries, vehicle dealers, golf and disc golf, zombies at night, and winter on skis. Each is turned on per world, in its `scenario.json` or `area.json`, and several can run at once. The phone the soldier carries is here too, since deliveries and dealers are played on it.
 
 ## Turning a mode on
 
@@ -9,6 +9,7 @@ A world's `worlds/<name>/scenario.json`, next to its `area.json`, holds the scen
 | Key | Mode |
 |---|---|
 | `areas`, `squads`, `triggers`, `restart` | A scenario ([Scenarios](#scenarios)) |
+| `"battle": { … }` | [The battle](#the-battle) |
 | `"backpack": { "lat", "lon" }` | [The backpack](#the-backpack) |
 | `"deliveries": {}` or `{ "jobs": 10 }` | [Deliveries](#deliveries) |
 | `"zombies": { … }` | [Zombies](#zombies) |
@@ -141,6 +142,72 @@ The scenario speaks to clients with one reliable message, `notice` ([NETWORKING.
 - The minimap does not show a scenario's areas or objectives.
 - A restart does not reset people, vehicles, items or the world, only the scenario's own squads and tanks.
 - There is no script language: triggers are declarative, with no variables or counting beyond `times`.
+
+## The battle
+
+Two armies of bots, Blue and Red, fight along a line of points from one's base to the other's, and people join a side and fight in it. `worlds/holmsund` is set up for it:
+
+```sh
+RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo run --release -p server
+```
+
+### Rules
+
+- **The armies.** Fifty fighters and 22 vehicles a side: six tanks and eight technicals with a crew of two each, four PBV 302 with a crew of two and two riflemen each, three triplanes, three riflemen on foot, and a triplane standing in the base for people. Each person takes the place of one bot, who comes back when they leave, so the sides stay even.
+- **Joining.** The pause screen, and the Quest's menu, has **Your side**. Without a choice you get the side with fewer people. Picking the other side rejoins there.
+- **The points** all start as nobody's, and only the next one in line can be taken: the first one the side does not hold, counted from its own base. Where the lines meet that is the enemy's foremost. The side with more living fighters in the circle takes it, in 20 s for one more, down to 8 s for seven or more. Equal numbers freeze it, and left alone it slips back. Aircraft do not count.
+- **Winning.** A side that holds every point can take the enemy's base, in 60 s. When the time is out (20 minutes) the side with more points wins, then the one with more kills, and otherwise it is a draw.
+- **Coming back.** A person comes back as a ghost, who takes shape only in their own base or at a point their side holds with no enemy in it.
+- **Seats.** A person may take a seat a bot of their side sits in: the bot moves to a free one or gets out. A vehicle with an enemy in it cannot be boarded, and an army's empty vehicle is not shot at by its own side.
+- **Afterwards.** The result stands for 20 s. Then the world is built again, undamaged, and everyone rejoins on the side they had. A battle also starts over once everyone has left.
+
+### On screen
+
+A bar at the top has the clock, the points in their owners' colours with how far the next is taken, and the kills. The minimap and the full map draw the points and your side's vehicles, however far off, and friends are marked. On the Quest the same is on the wrist.
+
+### Setting it up
+
+`"battle"` in `scenario.json`. It goes with no squads, triggers, `zombies`, `traffic`, `emergency`, `deliveries` or `backpack`.
+
+```json
+{
+  "battle": {
+    "minutes": 20,
+    "army": { "tanks": 6, "pbvs": 4, "technicals": 8, "planes": 3, "infantry": 3 },
+    "blue": { "name": "Holmsund", "lat": 63.704552, "lon": 20.374241, "radius": 85 },
+    "points": [ { "name": "Junction", "lat": 63.71026, "lon": 20.394726, "radius": 45 } ],
+    "red": { "name": "Fishing village", "lat": 63.703529, "lon": 20.41855, "radius": 85 }
+  }
+}
+```
+
+`points` run from blue's base to red's. `army` and `minutes` may be left out, for the numbers above. The points want to be on roads, as far apart as each other, and the middle one as far by road from both bases; a base wants open ground for all the vehicles. The editor keeps the key but has no tools for it.
+
+### How the armies fight
+
+`Director` (`crates/server/src/battle/director.rs`) gives each bot a post, with a vehicle and a seat or on foot, and tells it where to go. How a crew drives and a pilot flies is in [BOTS.md](BOTS.md#in-a-battle).
+
+- **Orders.** About two thirds of the vehicles go for the next point and the rest hold the last one taken; all of them go on an offensive, and half against one. A side with only its base left holds that with everyone, and is slow to get its losses back, until its own offensive, when it breaks out. They go by road, on the roads the traffic uses.
+- **The rally.** What is lost comes back at the side's foremost point that has no enemy near, or else its base; a crewman comes back by the vehicle, wherever it stands, if no enemy is near it. A crew gets back in its vehicle there and waits for the next wave to set out, so an army attacks in strength instead of one by one. Planes come back in the air over the base.
+- **Offensives.** Two even armies would stand still at the middle for the whole match, so from a few minutes in they take turns, by chance, to go on the offensive, which everyone is told. The side on the offensive sends everyone, shoots a little better and gets its losses back sooner; the other gets them back later, one place further back, where they make ready until the offensive is over or has moved on. So a point under attack wears down and falls, and the next one is stronger. A point taken keeps an offensive going.
+
+### How it works
+
+- **Server.** `Battle` (`crates/server/src/battle.rs`) is the rules alone: who holds what, the clock and the outcome. `Game::start_battle` puts it in `World::battle` with a `Director`, and `Game::step` runs both. A soldier's side is their team, `TEAM_BLUE` or `TEAM_RED`, so friendly fire and whom a bot shoots at need nothing of their own; an army's vehicle carries `Enlisted`. `ghosts` asks `Battle::may_return`.
+- **Wire.** `front` holds the points, the clock, the kills, the outcome and one's own side's vehicles, once a second and when a point changes hands. The side asked for is `side=` when joining ([NETWORKING.md](NETWORKING.md)).
+- **Client.** The browser's `client/src/front.ts` keeps the last `front`, and `hud/panels.ts` (`frontBar`) and `hud/map.ts` draw it. The Quest's is in `quest/wrist.rs`, and the side in `quest/menu.rs`.
+
+### Trying the balance
+
+`a_battle_of_the_armies_alone`, ignored, plays a whole battle with no people in it, many times faster than real time, and prints when the points changed hands, who won and what a tick took. `SEED` and `MINUTES` set which and how long:
+
+```sh
+SEED=1 RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo test --release -p server -- --ignored --nocapture a_battle_of_the_armies_alone
+```
+
+### Not done
+
+People cannot give the bots orders or choose what is in an army, and there is nothing to earn between matches.
 
 ## The backpack
 

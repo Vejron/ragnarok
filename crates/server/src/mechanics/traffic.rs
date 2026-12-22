@@ -451,6 +451,43 @@ fn deck_at(world: &World, x: f32, z: f32) -> f32 {
     world.physics.cast_ray_static([x, from, z], [0.0, -1.0, 0.0], from - ground).map_or(ground, |fall| from - fall)
 }
 
+/// The network of `world`'s roads.
+pub(crate) fn road_graph(world: &World) -> Graph {
+    let map = &world.map;
+    Graph::build(&map.roads, |p| map.is_inside((p[0] * 100.0) as i32, (p[1] * 100.0) as i32), |x, z, carried| if carried { deck_at(world, x, z) } else { map.ground.height_at(x, z) })
+}
+
+/// The quickest way by road from `from` to `to` (`[x, y, z]`, metres): points `[x, z]` on the lanes
+/// driven, at most `apart` metres from each other, from the road nearest the one to the road nearest the
+/// other. `None` when either is too far from a road or there is no way.
+pub(crate) fn road_way(graph: &Graph, from: [f32; 3], to: [f32; 3], apart: f32) -> Option<Vec<[f32; 2]>> {
+    const REACH: f32 = 250.0;
+    const LONGEST: f32 = 3_600.0;
+    let (start, end) = (graph.locate(from, REACH)?, graph.locate(to, REACH)?);
+    // Either way along the road it stands by: whichever gets there first.
+    let ways = [(start.way, start.along), (start.way.reversed(), graph.length(start.way) - start.along)];
+    let (way, along, route) = ways
+        .into_iter()
+        .filter(|(way, _)| graph.live[way.index()])
+        .filter_map(|(way, along)| Some((way, along, graph.route(way, along, end, LONGEST)?)))
+        .min_by(|a, b| a.2.cost.total_cmp(&b.2.cost))?;
+    let mut points = Vec::new();
+    let all: Vec<Way> = std::iter::once(way).chain(route.ways).collect();
+    for (n, &way) in all.iter().enumerate() {
+        let first = if n == 0 { along } else { 0.0 };
+        let last = if n + 1 == all.len() { route.stop } else { graph.length(way) };
+        let steps = ((last - first) / apart).ceil().max(1.0) as usize;
+        for step in 0..=steps {
+            let (p, _) = graph.pose(n.checked_sub(1).map(|n| all[n]), way, all.get(n + 1).copied(), first + (last - first) * step as f32 / steps as f32);
+            // Where two ways meet, the end of the one is the start of the other.
+            if points.last().is_none_or(|q: &[f32; 2]| (q[0] - p[0]).hypot(q[1] - p[2]) > apart * 0.3) {
+                points.push([p[0], p[2]]);
+            }
+        }
+    }
+    Some(points)
+}
+
 /// The players traffic is real for: people, not bots, zombies or bus drivers.
 pub(super) fn viewers(world: &World) -> Vec<[f32; 3]> {
     world.entities.all::<Player>().filter(|&(id, _)| super::human(world, id)).map(|(_, player)| player.character.position).collect()
@@ -491,9 +528,7 @@ impl Traffic {
     fn lay_out(&mut self, world: &mut World) {
         if !self.built {
             self.built = true;
-            let map = &world.map;
-            let surface = |x: f32, z: f32, carried: bool| if carried { deck_at(world, x, z) } else { map.ground.height_at(x, z) };
-            self.graph = Graph::build(&map.roads, |p| map.is_inside((p[0] * 100.0) as i32, (p[1] * 100.0) as i32), surface);
+            self.graph = road_graph(world);
             self.lanes = vec![VecDeque::new(); self.graph.edges.len() * 2];
             self.met = vec![u32::MAX; self.graph.edges.len() * 2];
             self.junctions = vec![None; self.graph.nodes.len()];

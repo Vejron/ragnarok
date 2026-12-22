@@ -48,7 +48,7 @@ pub use carwash::Carwash;
 pub use dealers::Dealers;
 pub use civilians::{CIVILIAN_SLANT, Civilian, Civilians, is_noncombatant};
 pub use buses::{Bus, BusCall, BusDriver, Buses};
-pub use bots::{Bots, DRIVER, GUNNER, nearest_waypoint, road_route};
+pub use bots::{Bots, DRIVER, GUNNER, Sortie, gunner_seat, nearest_waypoint, road_route};
 pub use combat::{Combat, armoured, bearing, position_of};
 #[cfg(test)]
 pub use combat::{cook_off, damage_object, damage_vehicle};
@@ -82,7 +82,8 @@ pub use submarines::{Sub, Submarines};
 pub use titans::{Head as TitanHead, Titans, held_in as held_in_fist};
 pub use emergency::{Emergency, EmergencyCall, MEDIC_KIND, Medic, OFFICER_KIND, Officer, TEAM_SERVICES, officer_loadout, wanted_byte};
 pub use traffic::{Driver, Fleet, Traffic, TrafficCall, seat_crew};
-pub use vehicles::{Vehicles, add_tank, park, remove_vehicle, seat, step_byte};
+pub(crate) use traffic::{Graph, road_graph, road_way};
+pub use vehicles::{Vehicles, add_tank, alight, park, take_home, remove_vehicle, seat, step_byte};
 pub(crate) use vehicles::reclaim_stranded;
 pub(crate) use fuel::byte as fuel_byte;
 pub use wildlife::{Wildlife, fell, grazing};
@@ -146,6 +147,7 @@ pub fn register_components(ecs: &mut bevy_ecs::world::World) {
     ecs.register_component::<traffic::TrafficCar>();
     ecs.register_component::<traffic::Abandoned>();
     ecs.register_component::<dealers::Bought>();
+    ecs.register_component::<crate::battle::Enlisted>();
     ecs.register_component::<traffic::Driver>();
     ecs.register_component::<vehicles::Stepping>();
     ecs.register_component::<crate::game::Player>();
@@ -195,6 +197,8 @@ pub(crate) fn phone(world: &mut crate::game::World, id: u32, phone: shared::prot
 #[cfg(test)]
 pub(crate) mod for_tests {
     pub use super::life::{Harm, damage_entity};
+    pub use super::combat::spares;
+    pub use super::vehicles::board;
     pub use super::drones::launch as launch_drone;
     pub use super::projectiles::Flying;
 

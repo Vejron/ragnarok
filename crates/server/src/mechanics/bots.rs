@@ -16,14 +16,17 @@
 mod cover;
 mod crew;
 mod evade;
+mod march;
+mod pilot;
 mod nerve;
 mod senses;
 mod tokens;
 mod wounded;
 
 pub use crew::road_route;
+pub use pilot::Sortie;
 pub(crate) use senses::darkness;
-pub use crew::{DRIVER, GUNNER, nearest_waypoint};
+pub use crew::{DRIVER, GUNNER, gunner_seat, nearest_waypoint};
 
 use shared::vec3;
 use super::Mechanic;
@@ -145,6 +148,8 @@ const SHIFT_BY: f32 = 8.0;
 const SHIFT_FOR: f32 = 4.0;
 /// How far it stands off for its gun, as a share of `hold_distance`: from no aggression to full.
 const HOLD_SCALE: [f32; 2] = [1.4, 0.5];
+/// Under orders it goes on its way again once it has not seen its enemy for this many ticks.
+const ORDERS_FIRST: u32 = 3 * TICK_RATE;
 /// Caught on patrol, at skill 0 it can take this much longer to react, seconds.
 const STARTLED: f32 = 0.6;
 /// At a waypoint: the chance it stops to look about, for how long, seconds, the chance it cuts out
@@ -734,6 +739,10 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         bot.sight.last_seen = from;
     }
     let heard = hit.or_else(|| {
+        // Under orders in a battle there is always firing somewhere, and it has somewhere to be.
+        if bot.march {
+            return None;
+        }
         let busy = bot.mode == BotMode::Pursue;
         hear(world, id, bot, at, noises).map(|from| senses::roughly(id, at, from)).filter(|&from| !busy || distance_2d(at, from) + NEARER_NOISE < distance_2d(at, bot.sight.last_seen))
     });
@@ -862,6 +871,16 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                 return InputFrame { yaw: to_mrad(bot.yaw), ..idle };
             }
             if distance_2d(at, goal) < REACHED {
+                // Under orders it goes on at once, and at the end of its way it stays about there.
+                if bot.march {
+                    let ends = bot.next + 1 >= bot.route.len();
+                    bot.next += usize::from(!ends);
+                    if ends {
+                        bot.pause_left = TICK_RATE;
+                    }
+                    new_goal(bot);
+                    return idle;
+                }
                 let skip = if bot.route.len() > 2 && world.rng.next_f64() < SKIP_CHANCE { 2 } else { 1 };
                 bot.next = (bot.next + skip) % bot.route.len();
                 // A sentry keeps its eyes front.
@@ -872,12 +891,13 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                 new_goal(bot);
                 return idle;
             }
-            (goal, false)
+            (goal, bot.march)
         }
         BotMode::Pursue => {
             let goal = bot.sight.last_seen;
             let distance = distance_2d(at, goal);
-            if off_route(bot, at) > LEASH {
+            let lost = bot.march && !bot.sight.sees && world.tick.wrapping_sub(bot.sight.seen_tick) > ORDERS_FIRST;
+            if lost || off_route(bot, at) > LEASH {
                 resume_patrol(bot, at);
                 return idle;
             }
@@ -1010,7 +1030,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         bot.walk.path.clear();
         new_goal(bot);
         if bot.mode == BotMode::Patrol {
-            bot.next = (bot.next + 1) % bot.route.len();
+            bot.next = if bot.march { (bot.next + 1).min(bot.route.len() - 1) } else { (bot.next + 1) % bot.route.len() };
         } else {
             bot.mode = BotMode::Search;
             bot.mode_left = SEARCH_TICKS;

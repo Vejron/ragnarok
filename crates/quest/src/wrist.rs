@@ -3,21 +3,23 @@
 //! and is gone when it is not. On it are the body and what is left of each part of it, the health,
 //! what is in hand with its rounds or how many, the hotbar with the slot in hand framed, the kills
 //! and deaths, and, dead, the count to rising and, a ghost, why it may not take shape. Over it stand
-//! the last kills and anything wrong with the link to the server. Beside it, towards the elbow, is
+//! the last kills and news, and anything wrong with the link to the server; under it, in a battle, its
+//! front. Beside it, towards the elbow, is
 //! the map round the player (the browser's minimap), turned to the world as a map held to the
 //! ground is, with the player's arrow, their allies, where others have just fired, and the police
 //! and ambulances about.
 //!
 //! It is all shapes, letters, icons and the map of `vkengine::hud`, laid out here afresh each frame.
 
-use shared::consts::{GHOST_BLOCK_ENEMY, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, HEAD_HP, KIND_AMBULANCE, KIND_APE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, LIMB_HP, PLAYER_MAX_HP};
+use shared::consts::{BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, HEAD_HP, KIND_AMBULANCE, KIND_APE, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, LIMB_HP, PLAYER_MAX_HP, TEAM_BLUE, TEAM_RED};
 use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_GRENADE, ITEM_LOITER, ITEM_NONE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use client_core::messages::ServerMessage;
 use shared::consts::TICK_DT;
 use shared::vehicles::submarine::SUB_LAUNCH_DEPTH;
 use shared::mounts::{Aim, Fire, Refill, Show};
-use shared::protocol::{ItemSlot, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, PINTLE_JAMMED, TURRET_ALT, TURRET_EMPTY, TURRET_JAMMED};
+use shared::protocol::{Front, ItemSlot, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_WON, PINTLE_JAMMED, TURRET_ALT, TURRET_EMPTY, TURRET_JAMMED};
 use shared::replicated::Replicated;
+use shared::quant::from_cm;
 use shared::quat::{rotate, times};
 use std::collections::{HashMap, VecDeque};
 use vkengine::hud::{Align, Line, Sheet, rgb};
@@ -74,6 +76,8 @@ const BOT: u32 = 0xe63946;
 const UNKNOWN: u32 = 0xff9f1c;
 const POLICE: u32 = 0x2456c8;
 const AMBULANCE: u32 = 0xd62839;
+/// A battle not heard of for this long is over, seconds: the server tells of one every second.
+const FRONT_STALE: f64 = 5.0;
 /// The players' outfit colours, by the index a profile gives.
 const OUTFITS: [u32; shared::consts::PLAYER_COLOR_COUNT as usize] = crate::menu::PLAYER_COLORS;
 
@@ -261,6 +265,8 @@ pub struct Wrist {
     tallies: HashMap<u32, (u16, u16)>,
     feed: VecDeque<Told>,
     shots: VecDeque<Shot>,
+    /// How the battle stands, and when the server last said.
+    front: Option<(Front, f64)>,
     sheet: Sheet,
 }
 
@@ -294,10 +300,17 @@ impl Wrist {
                 let name = |id: u32| self.profiles.get(&id).map_or_else(|| "?".into(), |profile| profile.name.clone());
                 let line = if kill.killer == 0 || kill.killer == kill.victim { format!("{} died", name(kill.victim)) } else { format!("{} > {}", name(kill.killer), name(kill.victim)) };
                 let mine = me.is_some_and(|me| me == kill.killer || me == kill.victim);
-                if self.feed.len() == FEED_LINES {
-                    self.feed.pop_front();
-                }
-                self.feed.push_back(Told { line, mine, at: now });
+                self.tell(line, mine, now);
+            }
+            ServerMessage::Front(front) => self.front = Some((front.clone(), now)),
+            // What the server says to everyone, or to the player alone, stands among the kills.
+            ServerMessage::Notice(notice) if notice.kind != NOTICE_OBJECTIVE && !notice.text.is_empty() => {
+                let text = match notice.kind {
+                    NOTICE_WON => format!("VICTORY: {}", notice.text),
+                    NOTICE_LOST => format!("DEFEAT: {}", notice.text),
+                    _ => notice.text.clone(),
+                };
+                self.tell(text, true, now);
             }
             ServerMessage::Leave(leave) => {
                 self.profiles.remove(&leave.id);
@@ -305,6 +318,19 @@ impl Wrist {
             }
             _ => {}
         }
+    }
+
+    /// Adds `line` to the feed, in the colour of the player's own news if `mine`.
+    fn tell(&mut self, line: String, mine: bool, now: f64) {
+        if self.feed.len() == FEED_LINES {
+            self.feed.pop_front();
+        }
+        self.feed.push_back(Told { line, mine, at: now });
+    }
+
+    /// The side the server put player `me` on, as their profile says.
+    pub fn side_of(&self, me: u32) -> crate::menu::Side {
+        self.profiles.get(&me).map_or(crate::menu::Side::Either, |profile| crate::menu::Side::of(profile.team))
     }
 
     /// A round or a shell that `shooter` (0 for nobody known) fired from `at` (x, z, metres) at
@@ -366,6 +392,8 @@ impl Wrist {
             told(sheet, &kill.line, if kill.mine { AMBER } else { TEXT }, ((FEED_SECONDS - (now - kill.at)) as f32).min(1.0));
         }
 
+        self.front = self.front.take().filter(|(_, heard)| now - heard < FRONT_STALE);
+        self.draw_front();
         if let Some(around) = &seen.map {
             self.draw_map(around, me, now);
         }
@@ -409,6 +437,7 @@ impl Wrist {
                     GHOST_BLOCK_SOON => ("Not yet", AMBER),
                     GHOST_BLOCK_ENEMY => ("An enemy is near", RED),
                     GHOST_BLOCK_GROUND => ("No ground to stand on", RED),
+                    GHOST_BLOCK_FRONT => ("Not your side's ground", RED),
                     _ => ("", DIM),
                 };
                 sheet.text([left, 0.005], 0.0045, rgb(colour, 1.0), why, Align::Left);
@@ -547,6 +576,25 @@ impl Wrist {
         };
         let inside = |p: [f32; 2], margin: f32| (p[0] - centre[0]).hypot(p[1] - centre[1]) < radius - margin;
 
+        // The battle's places, each a ring as wide as it is in the colour of who holds it, or is taking
+        // it, and the side's own vehicles.
+        if let Some((front, _)) = &self.front {
+            for place in &front.places {
+                let p = on_map(f64::from(from_cm(place.x)) - around.at[0], f64::from(from_cm(place.z)) - around.at[1]);
+                let across = (2.0 * f32::from(place.radius) / 100.0 * scale).max(0.004);
+                if inside(p, across * 0.5) {
+                    let of = if place.taker == 0 { place.owner } else { place.taker };
+                    sheet.ring(p, across, 0.0009, rgb(side_colour(of), 1.0));
+                }
+            }
+            for vehicle in &front.vehicles {
+                let p = on_map(f64::from(from_cm(vehicle.x)) - around.at[0], f64::from(from_cm(vehicle.z)) - around.at[1]);
+                if inside(p, 0.002) {
+                    sheet.plate(p, [0.0036, 0.0028], 0.0006, 0.0, rgb(ALLY, 1.0));
+                }
+            }
+        }
+
         // The police and ambulances about, allies, and where others have just fired.
         for &(id, kind, at) in around.others {
             let p = on_map(at[0] - around.at[0], at[1] - around.at[1]);
@@ -596,6 +644,51 @@ impl Wrist {
                 sheet.line(a, b, width, colour);
             }
         }
+    }
+}
+
+/// The colour of side `team` in a battle (`SIDE_COLORS` in `front.ts`), or of ground nobody holds.
+fn side_colour(team: u8) -> u32 {
+    match team {
+        TEAM_BLUE => 0x3a86ff,
+        TEAM_RED => 0xff5a5f,
+        _ => 0x9aa5ad,
+    }
+}
+
+impl Wrist {
+    /// Under the panel, in a battle: its places from blue's base to red's in the colours of who holds
+    /// them, those being fought over ringed, with each side's kills at its end; and under them the
+    /// clock and what is being fought over, or who won.
+    fn draw_front(&mut self) {
+        let Some((front, _)) = &self.front else { return };
+        let sheet = &mut self.sheet;
+        let foot = -SIZE[1] * 0.5 - 0.009;
+        let step = 0.0095;
+        let half = (front.places.len().saturating_sub(1)) as f32 * step * 0.5;
+        sheet.plate([0.0, foot - 0.0035], [half * 2.0 + 0.036, 0.0175], 0.004, 0.0, rgb(PLATE, 0.78));
+        for (n, place) in front.places.iter().enumerate() {
+            let p = [n as f32 * step - half, foot];
+            let colour = rgb(side_colour(place.owner), 1.0);
+            if n == 0 || n + 1 == front.places.len() { sheet.plate(p, [0.005, 0.005], 0.0008, 0.0, colour) } else { sheet.dot(p, 0.005, colour) }
+            if place.contested || place.taker != 0 {
+                sheet.ring(p, 0.0072, 0.0008, rgb(if place.taker == 0 { AMBER } else { side_colour(place.taker) }, 1.0));
+            }
+        }
+        sheet.text([-half - 0.006, foot - 0.0017], 0.0042, rgb(TEXT, 1.0), &front.blue_kills.to_string(), Align::Right);
+        sheet.text([half + 0.006, foot - 0.0017], 0.0042, rgb(TEXT, 1.0), &front.red_kills.to_string(), Align::Left);
+        let line = match front.outcome {
+            0 => {
+                let fought = front.places.iter().filter(|place| place.contested || place.taker != 0).map(|place| place.name.as_str());
+                let clock = format!("{}:{:02}", front.left / 60, front.left % 60);
+                std::iter::once(clock.as_str()).chain(fought).collect::<Vec<_>>().join("  ")
+            }
+            BATTLE_DRAW => "Draw".into(),
+            TEAM_BLUE => "Blue won".into(),
+            _ => "Red won".into(),
+        };
+        let shown: String = line.chars().take(LINK_LONGEST).collect();
+        sheet.text([0.0, foot - 0.0095], 0.0036, rgb(TEXT, 1.0), &shown, Align::Centre);
     }
 }
 
@@ -899,6 +992,35 @@ mod tests {
         assert!(tip > centre[1] + 0.003, "the arrow points north, the way the player faces");
         let later = wrist.sheet(&Seen { map: Some(around), ..seen(&slots) }, Some(1), 1.5 + SHOT_SECONDS).to_vec();
         assert!(!later.iter().any(|line| line.hollow > 0.0 && line.breadth == 0.0 && line.from[1] > centre[1] + 0.01 && line.from[0] < -SIZE[0] * 0.5), "the shot has been marked long enough");
+    }
+
+    #[test]
+    fn a_battle_is_told_under_the_panel_and_its_places_and_vehicles_marked_on_the_map_until_it_is_not_heard_of() {
+        let mut wrist = Wrist::default();
+        let place = |name: &str, x: i32, owner: u8, taker: u8| shared::protocol::FrontPlace { name: name.into(), x, z: 0, radius: 4_000, owner, taker, progress: 100, contested: false };
+        let front = Front {
+            tag: shared::protocol::S_FRONT,
+            places: vec![place("West", -100_000, TEAM_BLUE, 0), place("Bridge", 0, 0, TEAM_RED), place("East", 100_000, TEAM_RED, 0)],
+            left: 754,
+            blue_kills: 12,
+            red_kills: 9,
+            outcome: 0,
+            vehicles: vec![shared::protocol::FrontVehicle { id: 5, kind: 2, x: 5_000, z: 0 }],
+        };
+        wrist.heard(&ServerMessage::Front(front), Some(1), 10.0);
+        wrist.heard(&ServerMessage::Notice(shared::protocol::Notice { tag: shared::protocol::S_NOTICE, kind: NOTICE_WON, text: "Blue has taken East".into() }), Some(1), 10.0);
+        let slots = armed();
+        let around = Around { at: [0.0, 0.0], facing: [0.0, -1.0], north: [0.0, 1.0], others: &[] };
+        let marked = |wrist: &mut Wrist, now: f64| {
+            let lines = wrist.sheet(&Seen { map: Some(around), ..seen(&slots) }, Some(1), now).to_vec();
+            let on_map = |colour: u32| lines.iter().filter(|line| line.colour == rgb(colour, 1.0) && line.from[0] < -SIZE[0] * 0.5).count();
+            (on_map(side_colour(TEAM_RED)), on_map(ALLY), wrist.sheet.said().to_owned())
+        };
+        let (rings, vehicles, said) = marked(&mut wrist, 10.5);
+        assert!(rings >= 1 && vehicles >= 1, "{rings} {vehicles}");
+        assert!(said.contains("12:34  Bridge") && said.contains("VICTORY: Blue has taken East"), "{said}");
+        let (_, vehicles, said) = marked(&mut wrist, 16.0);
+        assert!(vehicles == 0 && !said.contains("Bridge"), "{said}");
     }
 
     #[test]

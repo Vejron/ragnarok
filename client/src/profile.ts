@@ -1,3 +1,4 @@
+import type { SideName } from '@/front'
 import { MAX_NAME_CHARS, MAX_SPAWNS, PLAYER_COLOR_COUNT, TEAM_ZOMBIES } from '@/sim/consts'
 import { HOTBAR_SLOTS, ITEM_NONE, LOADOUT_ITEMS } from '@/sim/items'
 
@@ -152,8 +153,8 @@ export function saveProfile(profile: Profile) {
 /** The key spawn points are kept under: the world they were placed in. */
 export const worldKey = (worldHash: number) => (worldHash >>> 0).toString(16)
 
-/** The query string the game connects with, for the world with `worldHash`. */
-export function profileQuery(profile: Profile, worldHash: number): string {
+/** The query string the game connects with, for the world with `worldHash`, and in a battle on `side`, if one was chosen. */
+export function profileQuery(profile: Profile, worldHash: number, side: SideName | null = null): string {
   const params = new URLSearchParams()
   const name = sanitizeName(profile.name)
   if (name) params.set('name', name)
@@ -162,5 +163,6 @@ export function profileQuery(profile: Profile, worldHash: number): string {
   if (profile.loadout) params.set('loadout', profile.loadout.join(','))
   if (profile.voice) params.set('voice', profile.voice)
   if (profile.account) params.set('account', profile.account)
+  if (side) params.set('side', side)
   return params.toString()
 }

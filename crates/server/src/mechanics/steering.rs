@@ -25,6 +25,8 @@ const ROOM: f32 = 0.6;
 const STEP: f32 = 4.0;
 const WADE: f32 = 0.6;
 const STEEP: f32 = 1.6;
+/// Ground this much lower than what it drives on may have a bridge over it, metres.
+const DROP: f32 = 0.5;
 /// How much a metre of clear road is worth against a radian off the way it wants, and how much the
 /// side it went round last time is worth: so that it does not dither between two.
 const PER_RADIAN: f32 = 8.0;
@@ -58,13 +60,21 @@ pub(crate) fn clear(world: &World, own: u32, kind: u8, pose: &CarPose, yaw: f32,
             free = free.min(hit);
         }
     }
-    // Water too deep and banks too steep, every `STEP` along the middle.
-    let ground = |x: f32, z: f32| world.map.ground.height_at(x, z);
-    let mut last = ground(p[0], p[2]);
+    // Water too deep and banks too steep, every `STEP` along the middle. Where the ground falls away
+    // there may be a bridge over it, whose deck is what it drives on.
+    let surface = |x: f32, z: f32, last: f32| {
+        let ground = world.map.ground.height_at(x, z);
+        let from = p[1] + BUMPER;
+        if last - ground < DROP || from <= ground {
+            return ground;
+        }
+        world.physics.cast_ray_static([x, from, z], [0.0, -1.0, 0.0], from - ground).map_or(ground, |fall| from - fall)
+    };
+    let mut last = surface(p[0], p[2], f32::MAX);
     let mut along = hz.max(STEP);
     while along < free {
         let (x, z) = (p[0] + dir[0] * along, p[2] + dir[2] * along);
-        let here = ground(x, z);
+        let here = surface(x, z, last);
         let deep = world.physics.water_level(x, z).is_some_and(|level| level - here > WADE);
         if deep || here - last > STEEP {
             return (along - STEP).max(0.0);
@@ -170,5 +180,26 @@ mod tests {
         // Along the shore, away from it, the way is clear.
         let (yaw, cap) = avoid(&game.world, vid, KIND_VOLVO_240, &pose, std::f32::consts::FRAC_PI_2, 15.0, &mut lean);
         assert_eq!((yaw, cap), (std::f32::consts::FRAC_PI_2, f32::MAX));
+    }
+
+    #[test]
+    fn a_car_on_a_bridge_keeps_to_its_deck_and_one_beside_it_turns_off_the_ditch() {
+        // Flat ground in 5 m cells with a ditch 3 m deep from 15 to 25 m ahead (-Z), its far bank too steep to
+        // climb, and a deck 8 m wide over it.
+        let side = 81u32;
+        let heights = (0..side * side).map(|n| if (-25.0..=-15.0).contains(&((n / side) as f32 * 5.0 - 200.0)) { -300 } else { 0 }).collect();
+        let v = |x: i32, z: i32| [x * 100, 0, z * 100];
+        let collision = CollisionMesh { vertices: vec![v(-4, -32), v(4, -32), v(4, -8), v(-4, -8)], triangles: vec![[0, 2, 1], [0, 3, 2]] };
+        let map = WorldFile { version: WORLD_VERSION, half_extent: 20_000, ground: shared::terrain::Ground { origin: -20_000, cell: 500, side, heights }, collision, spawns: vec![[-15_000, 0]], ..Default::default() };
+        let mut game = Game::new(map, 0).unwrap();
+        for (x, over) in [(0.0, true), (40.0, false)] {
+            let vid = crate::mechanics::for_tests::add_vehicle(&mut game.world, KIND_VOLVO_240, [x, 0.7, 0.0], 0.0);
+            for _ in 0..30 {
+                game.step();
+            }
+            let pose = game.world.physics.car_pose(vid).unwrap();
+            let (_, cap) = avoid(&game.world, vid, KIND_VOLVO_240, &pose, 0.0, 15.0, &mut 0.0);
+            assert_eq!(cap == f32::MAX, over, "at x = {x}: {cap}");
+        }
     }
 }

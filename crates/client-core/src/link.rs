@@ -145,6 +145,12 @@ impl Link {
         self.attempt = Attempt::Waiting(now);
     }
 
+    /// Joins with `query` from the next session on, leaving the one there is alone: the side a battle put
+    /// the player on, which they keep when its world is put back.
+    pub fn join_next(&mut self, query: String) {
+        self.query = query;
+    }
+
     /// The player's profile the link joins with, as the URL's query.
     pub fn query(&self) -> &str {
         &self.query

@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 126
+export const PROTOCOL_VERSION = 127
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -304,6 +304,15 @@ export const SNAPSHOT_EVERY = 2
  * keep a snapshot within one datagram however many of them are in view.
  */
 export const MAX_PLAYERS = 64
+
+/** The two sides of a battle (GAME-MODES.md#the-battle), as `ProfileEntry::team`, and the outfits they wear. */
+export const TEAM_BLUE = 10
+export const TEAM_RED = 11
+
+/** A battle nobody won, where a side's team would stand for who did. */
+export const BATTLE_DRAW = 1
+export const BLUE_COLOR = 4
+export const RED_COLOR = 0
 
 /** Outfit colours a player can pick from (`client/src/profile.ts` holds the colours themselves). */
 export const PLAYER_COLOR_COUNT = 12
@@ -1459,6 +1468,9 @@ export const GHOST_BLOCK_NONE = 0
 export const GHOST_BLOCK_SOON = 1
 export const GHOST_BLOCK_ENEMY = 2
 export const GHOST_BLOCK_GROUND = 3
+
+/** In a battle, not in the ghost's own base nor on a point its side holds. */
+export const GHOST_BLOCK_FRONT = 4
 
 /**
  * Guns are hitscans fired from the eye along the look direction; their stats are in `items`.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { encode } from '@msgpack/msgpack'
 import { decodeServer, tagOf, NOTICE_OBJECTIVE, encodeBye, encodeInput, encodeHands, encodePhone, encodePing, HANDS_GRIP_RIGHT, HANDS_REACH_RIGHT, encodeRtc, RTC_ICE, toMrad, DEATH_ROADKILL, WEAPON_ROADKILL, WEAPON_SNIPER } from '@/net/codec'
 import { S_SNAPSHOT } from '@/net/messages.generated'
-import { BUTTON_FIRE, BUTTON_JUMP, BUTTON_RUN, BYE_REJOINING, JOB_CARRY, PHONE_CANCEL, PROTOCOL_VERSION, WHY_SNAPPED } from '@/sim/consts'
+import { BUTTON_FIRE, BUTTON_JUMP, BUTTON_RUN, BYE_REJOINING, JOB_CARRY, PHONE_CANCEL, PROTOCOL_VERSION, TEAM_BLUE, TEAM_RED, WHY_SNAPPED } from '@/sim/consts'
 import fixture from './messages.fixture.json'
 
 // `messages.fixture.json` holds every message as the Rust tests encode it (`crates/shared/src/protocol/tests.rs`).
@@ -46,6 +46,15 @@ describe('codec', () => {
       mine: [{ id: 2, stage: JOB_CARRY, x: 40, z: -700, pay: 51, left: -30 }],
     })
     expect(decodeServer(bytes('delivered'))).toEqual({ type: 'delivered', by: 4, courier: 9, job: 70000, pay: 87, cash: 1000 })
+    expect(decodeServer(bytes('front'))).toEqual({
+      type: 'front',
+      places: [{ name: 'Åkern', x: -123.45, z: 678.9, radius: 45, owner: TEAM_BLUE, taker: TEAM_RED, progress: 0.2, contested: true }],
+      left: 754,
+      blueKills: 12,
+      redKills: 9,
+      outcome: 0,
+      vehicles: [{ id: 70_000, kind: 2, x: 40, z: -700 }],
+    })
     expect(decodeServer(encode([12, 1]))).toBeNull()
     expect(decodeServer(encode([12, 1, 5]))).toBeNull()
   })

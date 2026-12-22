@@ -6,7 +6,7 @@
 //! [`Choices::written`]).
 
 use crate::loading::Board;
-use shared::consts::{MAX_NAME_CHARS, PLAYER_COLOR_COUNT};
+use shared::consts::{MAX_NAME_CHARS, PLAYER_COLOR_COUNT, TEAM_BLUE, TEAM_RED};
 use shared::items::{HOTBAR_SLOTS, ITEM_COUNT, ITEM_NONE, STANDARD_LOADOUT, can_start_with};
 use vkengine::hud::{Align, Line, Sheet, rgb};
 use vkengine::maths::rotate;
@@ -111,6 +111,43 @@ impl Sticks {
     }
 }
 
+/// The side a player asks for in a battle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Side {
+    #[default]
+    Either,
+    Blue,
+    Red,
+}
+
+impl Side {
+    fn label(self) -> &'static str {
+        match self {
+            Side::Either => "Either",
+            Side::Blue => "Blue",
+            Side::Red => "Red",
+        }
+    }
+
+    /// The word for it in the choices' file, and in the query's `side`.
+    fn word(self) -> &'static str {
+        match self {
+            Side::Either => "either",
+            Side::Blue => "blue",
+            Side::Red => "red",
+        }
+    }
+
+    /// The side of team `team`, `Either` for one that is no side's.
+    pub fn of(team: u8) -> Self {
+        match team {
+            TEAM_BLUE => Side::Blue,
+            TEAM_RED => Side::Red,
+            _ => Side::Either,
+        }
+    }
+}
+
 /// What the player chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choices {
@@ -126,6 +163,8 @@ pub struct Choices {
     pub voice: Option<String>,
     pub talk: Talk,
     pub sticks: Sticks,
+    /// The side they want in a battle (GAME-MODES.md#the-battle); the server puts them on the one with fewer people for `Either`.
+    pub side: Side,
 }
 
 /// Characters in a voice channel code: the server's `VOICE_CODE_CHARS` (`server/src/profile.rs`).
@@ -140,7 +179,7 @@ pub fn voice_code(text: &str) -> Option<String> {
 
 impl Default for Choices {
     fn default() -> Self {
-        Self { name: String::new(), color: None, loadout: STANDARD_LOADOUT, turning: Turning::default(), voice: None, talk: Talk::default(), sticks: Sticks::default() }
+        Self { name: String::new(), color: None, loadout: STANDARD_LOADOUT, turning: Turning::default(), voice: None, talk: Talk::default(), sticks: Sticks::default(), side: Side::default() }
     }
 }
 
@@ -173,6 +212,11 @@ impl Choices {
                         choices.sticks = sticks;
                     }
                 }
+                "side" => {
+                    if let Some(side) = [Side::Either, Side::Blue, Side::Red].into_iter().find(|side| side.word() == value.trim()) {
+                        choices.side = side;
+                    }
+                }
                 "turning" => {
                     if let Some(turning) = [Turning::Snap30, Turning::Snap45, Turning::Smooth].into_iter().find(|turning| turning.word() == value.trim()) {
                         choices.turning = turning;
@@ -187,7 +231,7 @@ impl Choices {
     /// The text [`Choices::read`] reads back.
     pub fn written(&self) -> String {
         let loadout: Vec<String> = self.loadout.iter().map(u8::to_string).collect();
-        let mut text = format!("name={}\nloadout={}\nturning={}\ntalk={}\nsticks={}\n", self.name, loadout.join(","), self.turning.word(), self.talk.word(), self.sticks.word());
+        let mut text = format!("name={}\nloadout={}\nturning={}\ntalk={}\nsticks={}\nside={}\n", self.name, loadout.join(","), self.turning.word(), self.talk.word(), self.sticks.word(), self.side.word());
         if let Some(color) = self.color {
             text += &format!("color={color}\n");
         }
@@ -215,13 +259,16 @@ impl Choices {
         if let Some(voice) = &self.voice {
             query += &format!("&voice={voice}");
         }
+        if self.side != Side::Either {
+            query += &format!("&side={}", self.side.word());
+        }
         query
     }
 
-    /// Whether `other` is the same player to the server: the same name, colour, loadout and voice
-    /// channel, all of which it takes only as a player joins.
+    /// Whether `other` is the same player to the server: the same name, colour, loadout, voice
+    /// channel and side, all of which it takes only as a player joins.
     fn same_player(&self, other: &Self) -> bool {
-        (&self.name, self.color, self.loadout, &self.voice) == (&other.name, other.color, other.loadout, &other.voice)
+        (&self.name, self.color, self.loadout, &self.voice, self.side) == (&other.name, other.color, other.loadout, &other.voice, other.side)
     }
 }
 
@@ -252,6 +299,7 @@ enum Act {
     Voice,
     Talk(Talk),
     Sticks(Sticks),
+    Side(Side),
     /// No voice channel.
     Silent,
     Join,
@@ -287,7 +335,7 @@ enum Page {
 
 /// How wide and tall the panel is, metres.
 const WIDTH: f32 = 0.9;
-const HEIGHT: f32 = 0.92;
+const HEIGHT: f32 = 1.02;
 /// How tall its title's letters are and the rest's, metres.
 const TITLE: f32 = 0.04;
 const LETTER: f32 = 0.026;
@@ -405,6 +453,7 @@ impl Menu {
             Act::Silent => {}
             Act::Talk(talk) => self.choices.talk = talk,
             Act::Sticks(sticks) => self.choices.sticks = sticks,
+            Act::Side(side) => self.choices.side = side,
             Act::Colour(color) => self.choices.color = Some(color),
             Act::Slot(slot) => self.choices.loadout[slot] = next_item(&self.choices.loadout, slot),
             Act::Turning(turning) => self.choices.turning = turning,
@@ -544,6 +593,12 @@ impl Menu {
             self.button(Act::Sticks(sticks), [middle, row(6.1)], [width, 0.06], sticks.label(), chosen);
         }
 
+        label(&mut self.sheet, 7.1, "Side");
+        for (i, side) in [Side::Either, Side::Blue, Side::Red].into_iter().enumerate() {
+            let chosen = self.choices.side == side;
+            self.button(Act::Side(side), [-0.12 + i as f32 * 0.19, row(7.1)], [0.175, 0.06], side.label(), chosen);
+        }
+
         let bottom = -HEIGHT * 0.5 + 0.065;
         match self.joined.as_ref().map(|joined| joined.same_player(&self.choices)) {
             None => self.go(Act::Join, [0.0, bottom], "Play"),
@@ -665,7 +720,7 @@ mod tests {
 
     #[test]
     fn choices_are_kept_and_read_back_and_junk_is_left_out() {
-        let choices = Choices { name: "Åsa Ek".into(), color: Some(3), loadout: [ITEM_AK5, ITEM_NONE, ITEM_GRENADE, ITEM_DRONE, ITEM_BRICKS], turning: Turning::Smooth, voice: Some("AB12".into()), talk: Talk::Open, sticks: Sticks::Right };
+        let choices = Choices { name: "Åsa Ek".into(), color: Some(3), loadout: [ITEM_AK5, ITEM_NONE, ITEM_GRENADE, ITEM_DRONE, ITEM_BRICKS], turning: Turning::Smooth, voice: Some("AB12".into()), talk: Talk::Open, sticks: Sticks::Right, side: Side::Blue };
         assert_eq!(Choices::read(&choices.written()), choices);
         assert_eq!(Choices::read(""), Choices::default());
         let junk = Choices::read("color=12\nloadout=2,2,0,0,0\nturning=sideways\nname=abcdefghijklmnopqrstu\nvoice=AB-1");
@@ -676,8 +731,8 @@ mod tests {
 
     #[test]
     fn the_query_joins_as_an_ape_with_the_name_escaped_the_colour_loadout_spawn_and_voice_channel() {
-        let choices = Choices { name: "Åsa Ek".into(), color: Some(3), loadout: [ITEM_AK5, ITEM_NONE, ITEM_GRENADE, ITEM_DRONE, ITEM_BRICKS], turning: Turning::Snap45, voice: Some("AB12".into()), talk: Talk::Hand, sticks: Sticks::Both };
-        assert_eq!(choices.query(Some([300.0, -520.0])), "ape=1&name=%C3%85sa%20Ek&color=3&loadout=2,0,3,8,11&spawn=30000,-52000&voice=AB12");
+        let choices = Choices { name: "Åsa Ek".into(), color: Some(3), loadout: [ITEM_AK5, ITEM_NONE, ITEM_GRENADE, ITEM_DRONE, ITEM_BRICKS], turning: Turning::Snap45, voice: Some("AB12".into()), talk: Talk::Hand, sticks: Sticks::Both, side: Side::Red };
+        assert_eq!(choices.query(Some([300.0, -520.0])), "ape=1&name=%C3%85sa%20Ek&color=3&loadout=2,0,3,8,11&spawn=30000,-52000&voice=AB12&side=red");
         assert_eq!(Choices::default().query(None), format!("ape=1&loadout={}", STANDARD_LOADOUT.map(|item| item.to_string()).join(",")));
     }
 

@@ -203,7 +203,15 @@ fn boarding_point(kind: u8, pose: &CarPose) -> [f32; 3] {
     [x, y - def.body.legs, z]
 }
 
-fn board(world: &mut World, id: u32) {
+/// The last seat of `seats` with a bot in it that gives it up for player `id`, one of its own side.
+fn yielding(world: &World, seats: &Seats, id: u32) -> Option<usize> {
+    if world.entities.has::<Bot>(id) {
+        return None;
+    }
+    (0..seats.len()).rev().find(|&index| seats[index].is_some_and(|rider| world.entities.has::<Bot>(rider) && super::combat::same_team(world, id, rider)))
+}
+
+pub fn board(world: &mut World, id: u32) {
     let Some(player) = world.entities.get::<Player>(id) else { return };
     // Knocked down, they cannot climb aboard until they are up.
     if player.character.down > 0 {
@@ -216,7 +224,11 @@ fn board(world: &mut World, id: u32) {
         if world.entities.dead(vid) || world.physics.towed_by(vid).is_some() || is_drone(vehicle.kind) {
             continue;
         }
-        let Some(free) = world.entities.get::<Seats>(vid).and_then(Seats::free) else { continue };
+        // In a battle nobody climbs in with an enemy crew.
+        if world.battle.is_some() && world.entities.get::<Seats>(vid).is_some_and(|seats| seats.riders().any(|rider| !super::combat::same_team(world, id, rider))) {
+            continue;
+        }
+        let Some(free) = world.entities.get::<Seats>(vid).and_then(|seats| seats.free().or_else(|| yielding(world, seats, id))) else { continue };
         let Some(pose) = world.physics.car_pose(vid) else { continue };
         // A car of the traffic has its driver in it, who is dragged out: not while it is driving.
         if world.entities.has::<super::traffic::TrafficCar>(vid) && pose.forward_speed.abs() > super::traffic::DRAG_SPEED {
@@ -232,6 +244,10 @@ fn board(world: &mut World, id: u32) {
         }
     }
     let Some((_, vehicle, free)) = nearest else { return };
+    // Full, but for a bot who gets out for them.
+    if let Some(bot) = world.entities.of::<Seats>(vehicle).rider(free) {
+        alight(world, bot);
+    }
     // By the door of a free seat, they take that one.
     let index = doors::door_within(world, vehicle, here, DOOR_REACH).map_or(free, |(seat, _)| seat);
     // The driver of a car of the traffic still at its wheel gets out by the same door first.
@@ -328,15 +344,25 @@ fn vacate(world: &mut World, id: u32) -> Option<Seat> {
     Some(seat)
 }
 
-/// Moves a seated player to the nearest free seat of the same vehicle, if there is one. Seat 0
+/// Moves a seated player to the next seat of the same vehicle that is free or has a bot of their own
+/// side in it, who takes theirs, if there is one. Seat 0
 /// drives and a tank's seat 1 works the gun, so a lone crewman can take either job.
 fn switch_seat(world: &mut World, id: u32) {
     let Some(seat) = world.entities.get::<Player>(id).and_then(|player| player.seat) else { return };
-    let Some(mut seats) = world.entities.get_mut::<Seats>(seat.vehicle) else { return };
+    let Some(seats) = world.entities.get::<Seats>(seat.vehicle) else { return };
     let count = seats.len();
-    let Some(free) = (1..count).map(|step| (seat.index + step) % count).find(|&index| seats[index].is_none()) else { return };
-    seats[seat.index] = None;
-    seats[free] = Some(id);
+    let person = !world.entities.has::<Bot>(id);
+    let gives_up = |rider: u32| person && world.entities.has::<Bot>(rider) && !world.entities.has::<Stepping>(rider) && super::combat::same_team(world, id, rider);
+    let Some(free) = (1..count).map(|step| (seat.index + step) % count).find(|&index| seats[index].is_none_or(gives_up)) else { return };
+    let swapped = seats[free];
+    {
+        let mut seats = world.entities.of_mut::<Seats>(seat.vehicle);
+        seats[seat.index] = swapped;
+        seats[free] = Some(id);
+    }
+    if let Some(mut bot) = swapped.and_then(|bot| world.entities.get_mut::<Player>(bot)) {
+        bot.seat = Some(Seat { vehicle: seat.vehicle, index: seat.index, remote: false, from: None });
+    }
     if let Some(mut player) = world.entities.get_mut::<Player>(id) {
         player.seat = Some(Seat { vehicle: seat.vehicle, index: free, remote: false, from: None });
     }
@@ -984,15 +1010,20 @@ pub(crate) fn reclaim_stranded(world: &mut World, eyes: &[[f32; 2]]) {
             remove_vehicle(world, vid);
             continue;
         }
-        world.physics.detach(vid);
-        let home = {
-            let mut vehicle = world.entities.of_mut::<Vehicle>(vid);
-            vehicle.renew();
-            vehicle.home
-        };
-        world.physics.reset_car(vid, home.0, home.1);
-        restore(world, vid, false);
+        take_home(world, vid);
     }
+}
+
+/// Puts vehicle `vid`, which nobody is in, back where it started, whole and with a full tank.
+pub fn take_home(world: &mut World, vid: u32) {
+    world.physics.detach(vid);
+    let home = {
+        let mut vehicle = world.entities.of_mut::<Vehicle>(vid);
+        vehicle.renew();
+        vehicle.home
+    };
+    world.physics.reset_car(vid, home.0, home.1);
+    restore(world, vid, false);
 }
 
 /// One tick of the vehicles whose health is gone: the bots aboard get out, as a player would, and

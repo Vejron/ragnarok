@@ -1630,8 +1630,15 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     chat.reset();
                 }
             }
+            let mut side = None;
             for event in link.client.events.drain(..) {
                 wrist.heard(&event, link.client.local_id, now);
+                // The side a battle put the player on is theirs when its world is put back, too.
+                if let (ServerMessage::Profiles(_), Some(me)) = (&event, link.client.local_id)
+                    && wrist.side_of(me) != crate::menu::Side::Either
+                {
+                    side = Some(wrist.side_of(me));
+                }
                 match event {
                     // A hit taken shakes both hands, and a shot of one's own that landed ticks
                     // in the hand that fired it.
@@ -1724,6 +1731,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     }
                     _ => {}
                 }
+            }
+            if let Some(side) = side {
+                link.join_next(crate::menu::Choices { side, ..menu.choices.clone() }.query(options.at));
             }
             // The holes the prediction broke and gave up on are put back, after the server's `Carved`
             // of this frame have confirmed theirs (a stalled line brings a ram's `Carved` and the

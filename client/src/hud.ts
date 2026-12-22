@@ -6,6 +6,7 @@ import type { NoticeView } from './notices'
 import type { Blip } from './blips'
 import type { BackpackView } from './backpack'
 import type { DeliveryView } from './deliveries'
+import type { FrontView } from './front'
 import type { FeedEntry, Side } from './scoreboard'
 import type { VoiceStatus } from './voice'
 
@@ -181,6 +182,10 @@ export interface HudStats {
   backpack: BackpackView | null
   /** In a world with deliveries: the board, the player's jobs, and where the job in hand sends them; else null. */
   delivery: DeliveryView | null
+  /** In a battle: how it stands; else null (GAME-MODES.md#the-battle). */
+  front?: FrontView | null
+  /** Friends in view in a battle: where to mark them, as fractions of the screen, and how strongly, 0..1. */
+  friends?: readonly { x: number; y: number; alpha: number }[]
   /** The delivery phone is up, with the mouse free to tap it. */
   phoneUp: boolean
 }

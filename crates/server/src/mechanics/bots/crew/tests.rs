@@ -158,9 +158,9 @@ fn with_no_route_it_drives_along_the_nearest_road() {
 #[test]
 fn the_shell_laid_for_a_mark_lands_on_it() {
     for (from, to) in [([0.0, 2.0, 0.0], [80.0, 0.0, 0.0]), ([0.0, 2.0, 0.0], [0.0, 10.0, -110.0]), ([0.0, 20.0, 0.0], [30.0, 0.0, 30.0])] {
-        let pitch = lay(from, to);
+        let way = lay(vec3::sub(to, from), SHELL_SPEED, GRAVITY).expect("within reach");
         let d = distance_2d(from, to);
-        let (vh, vy) = (SHELL_SPEED * pitch.cos(), SHELL_SPEED * pitch.sin());
+        let (vh, vy) = (SHELL_SPEED * way[0].hypot(way[2]), SHELL_SPEED * way[1]);
         let t = d / vh;
         let height = from[1] + vy * t - 0.5 * GRAVITY * t * t;
         assert!((height - to[1]).abs() < 0.05, "{from:?} to {to:?}: at {height}");

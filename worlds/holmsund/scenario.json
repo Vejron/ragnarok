@@ -1,0 +1,15 @@
+{
+  "battle": {
+    "minutes": 20,
+    "army": {"tanks": 6, "pbvs": 4, "technicals": 8, "planes": 3, "infantry": 3},
+    "blue": {"name": "Holmsund", "lat": 63.704552, "lon": 20.374241, "radius": 85},
+    "points": [
+      {"name": "Town edge", "lat": 63.70628, "lon": 20.382223, "radius": 45},
+      {"name": "The strait", "lat": 63.710106, "lon": 20.388108, "radius": 45},
+      {"name": "Junction", "lat": 63.71026, "lon": 20.394726, "radius": 45},
+      {"name": "Golf course", "lat": 63.709066, "lon": 20.404907, "radius": 45},
+      {"name": "Lake road", "lat": 63.707401, "lon": 20.414172, "radius": 45}
+    ],
+    "red": {"name": "Fishing village", "lat": 63.703529, "lon": 20.41855, "radius": 85}
+  }
+}

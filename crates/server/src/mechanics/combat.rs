@@ -540,8 +540,10 @@ pub fn damage_vehicle_at(world: &mut World, vid: u32, amount: u8, attacker: Opti
 /// foot, and an officer's fire is for the vehicle their suspect is in alone.
 pub fn spares(world: &World, vid: u32, attacker: Option<u32>) -> bool {
     let Some(by) = attacker else { return false };
+    // An army's own vehicle with nobody in it is spared too.
+    let ours = world.entities.get::<crate::battle::Enlisted>(vid).is_some_and(|enlisted| world.entities.get::<Player>(by).is_some_and(|player| player.team == enlisted.0)) && world.entities.get::<Seats>(vid).is_some_and(Seats::vacant);
     let crewed_by_friends = world.entities.get::<Seats>(vid).is_some_and(|seats| seats.riders().any(|rider| rider != by && same_team(world, by, rider)));
-    crewed_by_friends || super::emergency::misses(world, by, vid)
+    ours || crewed_by_friends || super::emergency::misses(world, by, vid)
 }
 
 /// A part of vehicle `vid` (a wing, a leg, a tail rotor, a turret) lost `lost` to a strike at world

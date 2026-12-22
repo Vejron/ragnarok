@@ -8,6 +8,8 @@ import type { LoadProgress } from './loading'
 import type { InputController } from './sim/input'
 import { LOOK_OPTIONS, type Look } from './render/look'
 import { QUALITIES, resolveQuality, type Quality } from './render/quality'
+import type { SideName } from './front'
+import { TEAM_BLUE, TEAM_RED } from './sim/consts'
 import { applyUpdate, updateReady } from './pwa'
 import { defaultControls, GYRO_SENSITIVITY_MAX, GYRO_SENSITIVITY_MIN, type Controls } from './controls'
 import { GYRO_MODES, type GyroMode } from './sim/gyro'
@@ -101,6 +103,8 @@ onBeforeUnmount(() => {
   game?.dispose()
 })
 
+const SIDES: { name: SideName; team: number; label: string }[] = [{ name: 'blue', team: TEAM_BLUE, label: 'Blue' }, { name: 'red', team: TEAM_RED, label: 'Red' }]
+
 const settingsUrl = `${import.meta.env.BASE_URL}settings.html`
 /** On a touch screen, where the drawn hotbar's slots are, to be tapped. */
 const slotTaps = computed(() => (stats.value?.touch && stats.value.hands ? hotbarRectsCss(viewport.value.width, viewport.value.height, true) : []))
@@ -150,6 +154,10 @@ const KEYS: [string, string][] = [
     <h1>RAGNAROK</h1>
     <p class="play">{{ stats.touch ? 'Tap to play' : 'Click to play' }}</p>
     <p v-if="load?.background" class="behind">{{ load.background }}…</p>
+    <div v-if="stats.front" class="sides" role="radiogroup" aria-label="Your side" @click.stop>
+      <span>Your side</span>
+      <button v-for="side in SIDES" :key="side.name" type="button" role="radio" :aria-checked="stats.front.side === side.team" :class="[side.name, { on: stats.front.side === side.team }]" @click="game?.chooseSide(side.name)">{{ side.label }}</button>
+    </div>
     <div class="actions" @click.stop>
       <a class="chip" :href="settingsUrl" title="Leaves the match: you join again when you come back">Settings · name, colour, loadout, spawns</a>
       <button type="button" class="chip" :aria-expanded="lookOpen" @click="lookOpen = !lookOpen">Graphics {{ lookOpen ? '▴' : '▾' }}</button>
@@ -229,6 +237,11 @@ body { font-family: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif; }
 .overlay .play { margin: 0; font-size: 22px; font-weight: 800; }
 .overlay .behind { margin: -4px 0 0; font-size: 14px; font-weight: 700; opacity: 0.8; }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: auto; }
+.sides { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; pointer-events: auto; }
+.sides button { padding: 8px 28px; border: 3px solid white; border-radius: 12px; font: inherit; color: white; opacity: 0.55; cursor: pointer; }
+.sides button.on { opacity: 1; }
+.sides .blue { background: #3a86ff; }
+.sides .red { background: #ff5a5f; }
 .chip {
   display: inline-block; padding: 8px 16px; border: 0; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 700;
   background: rgba(255, 255, 255, 0.92); color: #1d2b36; text-decoration: none; text-shadow: none; cursor: pointer;

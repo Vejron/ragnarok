@@ -22,6 +22,8 @@ use std::path::Path;
 
 mod horde;
 
+use crate::battle::{Army, Battle, Place};
+
 /// Longest text a notice may carry, characters.
 const MAX_TEXT: usize = 200;
 
@@ -54,6 +56,52 @@ struct FileSpec {
     /// Police and ambulances on those roads (TRAFFIC.md#emergency-services).
     #[serde(default)]
     emergency: Option<EmergencySpec>,
+    /// Two armies fighting for each other's base (GAME-MODES.md#the-battle).
+    #[serde(default)]
+    battle: Option<BattleSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BattleSpec {
+    blue: PlaceSpec,
+    red: PlaceSpec,
+    /// The points between them, from blue's base to red's.
+    points: Vec<PlaceSpec>,
+    #[serde(default)]
+    army: ArmySpec,
+    #[serde(default = "battle_minutes")]
+    minutes: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceSpec {
+    name: String,
+    lat: f64,
+    lon: f64,
+    radius: f32,
+}
+
+/// What each side has.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct ArmySpec {
+    tanks: usize,
+    pbvs: usize,
+    technicals: usize,
+    planes: usize,
+    infantry: usize,
+}
+
+impl Default for ArmySpec {
+    fn default() -> Self {
+        Self { tanks: 6, pbvs: 4, technicals: 8, planes: 3, infantry: 3 }
+    }
+}
+
+fn battle_minutes() -> f32 {
+    20.0
 }
 
 #[derive(Deserialize)]
@@ -329,6 +377,8 @@ pub struct Scenario {
     traffic: f32,
     /// The world's emergency services: its patrols, and whether it has police and ambulances.
     emergency: (usize, bool, bool),
+    /// The battle fought in the world, until the game takes it.
+    battle: Option<(Battle, Army)>,
 }
 
 fn ticks(seconds: f32) -> u32 {
@@ -396,6 +446,30 @@ impl Scenario {
             }
         }
 
+        let battle = file.battle.as_ref().map(|b| {
+            // It has the world to itself: its armies would fight whatever else is about.
+            if !file.squads.is_empty() || !file.triggers.is_empty() || file.zombies.is_some() || file.traffic.is_some() || file.emergency.is_some() || file.deliveries.is_some() || file.backpack.is_some() {
+                bail!("a battle goes with none of squads, triggers, zombies, traffic, emergency, deliveries and backpack");
+            }
+            let spot = |p: &PlaceSpec| {
+                if !(15.0..=200.0).contains(&p.radius) {
+                    bail!("{:?} has a radius of {} m, not 15 to 200", p.name, p.radius);
+                }
+                Ok(Place { name: short(p.name.clone())?, at: place(&format!("{:?}", p.name), p.lat, p.lon)?, radius: p.radius })
+            };
+            if b.points.is_empty() || b.points.len() > 9 {
+                bail!("a battle has 1 to 9 points between its bases, not {}", b.points.len());
+            }
+            if !(b.minutes > 0.0 && b.minutes <= 120.0) {
+                bail!("a battle lasts up to 120 minutes, not {}", b.minutes);
+            }
+            let a = &b.army;
+            let army = Army { tanks: a.tanks, pbvs: a.pbvs, technicals: a.technicals, planes: a.planes, infantry: a.infantry };
+            if army.soldiers() == 0 || 2 * army.soldiers() > crate::game::MAX_BOTS {
+                bail!("an army of {} soldiers: there is room for 1 to {} a side", army.soldiers(), crate::game::MAX_BOTS / 2);
+            }
+            Ok((Battle::new([spot(&b.blue)?, spot(&b.red)?], b.points.iter().map(spot).collect::<Result<_>>()?, b.minutes), army))
+        }).transpose().context("battle")?;
         let areas = file
             .areas
             .iter()
@@ -481,7 +555,7 @@ impl Scenario {
                 Ok(horde::Horde { areas, max: z.max, size: z.horde.max(1), every: ticks(z.every).max(1), day: z.day })
             })
             .transpose()?;
-        let mut scenario = Self { areas, zombies, squads, triggers, restart: ticks(file.restart), progress: Progress::default(), backpack, deliveries: file.deliveries.map(|d| d.jobs.max(1)), traffic: file.traffic.map_or(0.0, |t| t.per_km.max(0.0)), emergency: file.emergency.map_or((0, false, false), |e| (e.patrols, e.police, e.ambulance)) };
+        let mut scenario = Self { areas, zombies, squads, triggers, restart: ticks(file.restart), progress: Progress::default(), backpack, deliveries: file.deliveries.map(|d| d.jobs.max(1)), traffic: file.traffic.map_or(0.0, |t| t.per_km.max(0.0)), emergency: file.emergency.map_or((0, false, false), |e| (e.patrols, e.police, e.ambulance)), battle };
         scenario.progress = scenario.fresh();
         Ok(scenario)
     }
@@ -511,6 +585,11 @@ impl Scenario {
     /// has police and ambulances.
     pub fn emergency(&self) -> (usize, bool, bool) {
         self.emergency
+    }
+
+    /// The battle and what each side has, if the world has one, for the game to start: it is given once.
+    pub fn take_battle(&mut self) -> Option<(Battle, Army)> {
+        self.battle.take()
     }
 
     /// What everyone is meant to be doing now; empty when nothing.

@@ -13,6 +13,7 @@ Every message is one entry of the `messages!` list in `protocol.rs`. `UPDATE_PAR
    - `color` indexes the 12 outfit colours (`PLAYER_COLORS` in `client/src/profile.ts`).
    - Each `spawn` is a point in centimetres in the world's local frame. The server keeps up to 5, drops any outside the world, in water or within 1 m of a building, and uses the rest in turn.
    - `loadout` is the item id in each of the 5 hotbar slots, 0 for an empty one. Anything but all five, a golden egg or an item twice is dropped whole, which leaves the standard loadout.
+   - `side=blue` or `side=red` asks for a side in a [battle](GAME-MODES.md#the-battle). Without it the server gives the side with fewer people.
    - `ape=1`, which a headset's client sends, makes the player an ape for good ([APE.md](APE.md#being-one)).
    - `account` is the session token of a player signed in with Google ([ACCOUNTS.md](ACCOUNTS.md)); one the server did not sign, or that has expired, is ignored.
    - Development: `https://127.0.0.1:8698/transport`. The browser pins the self-signed certificate through `serverCertificateHashes`, fetching the hash from `/local-certificate-hash`, which Vite proxies to the server's `:8699/certificate-hash`. `RAGNAROK_PORT` moves the WebTransport port (the hash is on the next port up).
@@ -92,6 +93,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 24 | `washed` | reliable | These vehicles came out of a car wash mended, so every client takes the marks off them |
 | 25 | `ordered` | reliable | Someone bought a vehicle at a dealer |
 | 26 | `sold` | reliable | Someone sold a vehicle at a dealer |
+| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): each place from blue's base to red's with its owner and how far it is taken, the seconds left, the kills, the outcome, and the vehicles of the player's own side with where they are. To each player once a second, and when a point changes hands or the battle ends |
 
 ### The snapshot
 

@@ -95,6 +95,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | The ground's height under a place | `sim/terrain.ts` (`Terrain.sample`, `heightIn`) | `client-core/src/world.rs` (`World::ground_at`) | Checks generated from the browser's, bit for bit |
 | Clouds | `engine/src/passes/sky.ts` | `vkengine/src/clouds.rs` | Checks generated from the browser's: the cloud map byte for byte, the drift within a centimetre |
 | Shaders | `engine/src/**/*.wgsl.ts`, inline WGSL | `vkengine/src/shaders/*.slang` | Hand, and meant to differ (one pass on a tiled GPU; grass and bark read from textures worked out once) |
+| A battle's front: the bar, the maps' points and vehicles, the side picked | `front.ts`, `hud/panels.ts`, `hud/map.ts`, `App.vue` | `quest/wrist.rs`, `menu.rs` | Hand; what they draw is the `front` message |
 | HUD, minimap | `hud/`, `blips.ts` | `quest/wrist.rs` | Hand |
 | Settings | `profile.ts`, `settings/` | `quest/menu.rs` | The player colours are checked, and the wrist's outfits are the same list |
 | Engine sound | `sound/enginesynth.ts`, `gritsynth.ts` | `quest/synth.rs` | The kinds' engines are one table, `looks::engines`; the synths held by checks generated from the browser's |

@@ -37,6 +37,7 @@ export const S_REGROWN = 23
 export const S_WASHED = 24
 export const S_ORDERED = 25
 export const S_SOLD = 26
+export const S_FRONT = 27
 
 export interface BulletSpawn {
   id: number
@@ -361,6 +362,34 @@ export interface Jobs {
   mine: JobState[]
 }
 
+export interface FrontPlace {
+  name: string
+  x: number
+  z: number
+  radius: number
+  owner: number
+  taker: number
+  progress: number
+  contested: boolean
+}
+
+export interface FrontVehicle {
+  id: number
+  kind: number
+  x: number
+  z: number
+}
+
+export interface Front {
+  type: 'front'
+  places: FrontPlace[]
+  left: number
+  blueKills: number
+  redKills: number
+  outcome: number
+  vehicles: FrontVehicle[]
+}
+
 export interface Washed {
   type: 'washed'
   vehicles: number[]
@@ -427,7 +456,7 @@ export interface Rtc {
   json: string
 }
 
-export type ServerMessage = Welcome | Pong | Leave | Kill | Scores | Profiles | Notice | Destroyed | Damaged | Carved | Built | Gates | Cratered | Dug | Regrown | Healed | Marks | Backpack | Jobs | Washed | Ordered | Sold | Delivered | Armor | Hit | Rtc
+export type ServerMessage = Welcome | Pong | Leave | Kill | Scores | Profiles | Notice | Destroyed | Damaged | Carved | Built | Gates | Cratered | Dug | Regrown | Healed | Marks | Backpack | Jobs | Front | Washed | Ordered | Sold | Delivered | Armor | Hit | Rtc
 
 function decodeHullMark(r: unknown): HullMark | undefined {
   if (!Array.isArray(r) || r.length !== 8) return undefined
@@ -600,6 +629,30 @@ function decodeJobState(r: unknown): JobState | undefined {
   return { id, stage, x: x / 100, z: z / 100, pay, left }
 }
 
+function decodeFrontPlace(r: unknown): FrontPlace | undefined {
+  if (!Array.isArray(r) || r.length !== 8) return undefined
+  const name = w.text(r[0])
+  const x = w.int(r[1])
+  const z = w.int(r[2])
+  const radius = w.int(r[3])
+  const owner = w.int(r[4])
+  const taker = w.int(r[5])
+  const progress = w.int(r[6])
+  const contested = w.bool(r[7])
+  if (name === undefined || x === undefined || z === undefined || radius === undefined || owner === undefined || taker === undefined || progress === undefined || contested === undefined) return undefined
+  return { name, x: x / 100, z: z / 100, radius: radius / 100, owner, taker, progress: progress / 255, contested }
+}
+
+function decodeFrontVehicle(r: unknown): FrontVehicle | undefined {
+  if (!Array.isArray(r) || r.length !== 4) return undefined
+  const id = w.int(r[0])
+  const kind = w.int(r[1])
+  const x = w.int(r[2])
+  const z = w.int(r[3])
+  if (id === undefined || kind === undefined || x === undefined || z === undefined) return undefined
+  return { id, kind, x: x / 100, z: z / 100 }
+}
+
 function decodeWelcome(r: readonly unknown[]): Welcome | undefined {
   if (r.length !== 8) return undefined
   const version = w.int(r[1])
@@ -759,6 +812,18 @@ function decodeJobs(r: readonly unknown[]): Jobs | undefined {
   return { type: 'jobs', offers, mine }
 }
 
+function decodeFront(r: readonly unknown[]): Front | undefined {
+  if (r.length !== 7) return undefined
+  const places = w.list(r[1], decodeFrontPlace)
+  const left = w.int(r[2])
+  const blueKills = w.int(r[3])
+  const redKills = w.int(r[4])
+  const outcome = w.int(r[5])
+  const vehicles = w.list(r[6], decodeFrontVehicle)
+  if (places === undefined || left === undefined || blueKills === undefined || redKills === undefined || outcome === undefined || vehicles === undefined) return undefined
+  return { type: 'front', places, left, blueKills, redKills, outcome, vehicles }
+}
+
 function decodeWashed(r: readonly unknown[]): Washed | undefined {
   if (r.length !== 2) return undefined
   const vehicles = w.ints(r[1])
@@ -880,6 +945,8 @@ export function decodeMessage(r: readonly unknown[]): ServerMessage | undefined 
       return decodeBackpack(r)
     case S_JOBS:
       return decodeJobs(r)
+    case S_FRONT:
+      return decodeFront(r)
     case S_WASHED:
       return decodeWashed(r)
     case S_ORDERED:

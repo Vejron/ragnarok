@@ -285,7 +285,11 @@ pub struct Bot {
     /// Where the last hit it took came from (the attacker, or a blast's centre), until it has
     /// turned that way.
     pub hit_from: Option<[f32; 3]>,
-    /// The vehicle it crews and its seat there, when it is one of a tank's crew.
+    /// Under orders in a battle: it goes down its route once, without dawdling, and stays at its end.
+    pub march: bool,
+    /// At the stick of a plane: whom it is after, and for how long yet.
+    pub sortie: crate::mechanics::Sortie,
+    /// The vehicle it crews and its seat there, when it is one of a crew.
     pub crew: Option<Crew>,
     /// What kind of soldier it is.
     pub temper: Temper,
@@ -429,6 +433,8 @@ impl Bot {
             strafe_left: 0,
             strafe_last: 0,
             hit_from: None,
+            march: false,
+            sortie: Default::default(),
             crew: None,
             temper: Temper::EVEN,
             nerve: 1.0,
@@ -921,6 +927,8 @@ pub struct World {
     pub construct_dirty: std::collections::BTreeSet<shared::construct::Pos>,
     /// The backpack, in a world whose scenario places one (`mechanics::backpack`).
     pub backpack: Option<crate::mechanics::BackpackState>,
+    /// The battle and how it stands, in a world whose scenario has one (`battle`).
+    pub battle: Option<crate::battle::Battle>,
     /// The delivery board and its jobs, in a world whose scenario has deliveries (`mechanics::deliveries`).
     pub deliveries: Option<crate::mechanics::DeliveryState>,
     /// What `Buses` asks of the room: drivers to add and to take away. Drained every tick.

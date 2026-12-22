@@ -100,6 +100,8 @@ pub struct Game {
     pub build: u32,
     /// The world's scenario, if it has one (see `scenario`).
     pub scenario: Option<Scenario>,
+    /// Who runs the armies of the world's battle, if it has one (see `battle`).
+    director: Option<crate::battle::Director>,
     /// Where signed-in players' statistics go to be written down (`accounts::Accounts::writer`), when
     /// accounts are kept.
     pub stats_writer: Option<mpsc::UnboundedSender<crate::accounts::Save>>,
@@ -144,6 +146,7 @@ impl Game {
                 construct: Default::default(),
                 construct_dirty: Default::default(),
                 backpack: None,
+                battle: None,
                 deliveries: None,
                 bus_calls: Vec::new(),
                 traffic_calls: Vec::new(),
@@ -171,6 +174,7 @@ impl Game {
             world_hash,
             build: 0,
             scenario: None,
+            director: None,
             stats_writer: None,
         };
         let names: Vec<&str> = game.mechanics.iter().map(|mechanic| mechanic.name()).collect();
@@ -246,9 +250,15 @@ impl Game {
         let account = profile.account;
         let loadout = profile.loadout.map_or_else(starting_hotbar, hotbar_of);
         let name = if profile.name.is_empty() { format!("Player {id}") } else { profile.name };
-        let color = profile.color.unwrap_or((id % PLAYER_COLOR_COUNT as u32) as u8);
-        let spawns = profile.spawns.into_iter().filter(|&point| crate::mechanics::spawn_usable(&self.world.map, point)).collect();
-        let mut player = Player::new(name, color, TEAM_NONE, spawns, loadout);
+        // In a battle they are on a side, wear its outfit and come on in its base.
+        let side = self.world.battle.as_ref().map(|_| self.side_for(profile.side));
+        let color = side.map(crate::battle::outfit).or(profile.color).unwrap_or((id % PLAYER_COLOR_COUNT as u32) as u8);
+        let spawns: Vec<[i32; 2]> = profile.spawns.into_iter().filter(|&point| crate::mechanics::spawn_usable(&self.world.map, point)).collect();
+        let spawns = match (side, &self.world.battle) {
+            (Some(side), Some(battle)) => crate::battle::entries(&self.world, &battle.bases[side]),
+            _ => spawns,
+        };
+        let mut player = Player::new(name, color, side.map_or(TEAM_NONE, |side| crate::battle::SIDES[side]), spawns, loadout);
         player.ape = profile.ape;
         // Something to spend at a dealer before the first delivery.
         player.score.cash = STARTING_CASH;
@@ -342,6 +352,97 @@ impl Game {
         with(mechanic, &mut self.world)
     }
 
+    /// Which side of the battle someone who asked for `wanted` is on: that one, or the one with fewer people.
+    fn side_for(&self, wanted: Option<u8>) -> usize {
+        let people = |side: usize| self.outboxes.keys().filter(|&&id| self.world.entities.get::<Player>(id).is_some_and(|player| player.team == crate::battle::SIDES[side])).count();
+        wanted.and_then(crate::battle::side_of).unwrap_or_else(|| usize::from(people(1) < people(0)))
+    }
+
+    /// Starts `battle` between two armies like `army`.
+    pub fn start_battle(&mut self, battle: crate::battle::Battle, army: crate::battle::Army) {
+        self.world.battle = Some(battle.clone());
+        self.director = Some(crate::battle::Director::muster(self, &battle, army));
+    }
+
+    /// Tells everyone what has just changed in `battle`, where the sides `held` as many points as this: who
+    /// took what, or who won, to each side in its own words.
+    pub fn battle_news(&mut self, battle: &crate::battle::Battle, held: [usize; 2]) {
+        use crate::battle::{Outcome, SIDES};
+        const NAMES: [&str; 2] = ["Blue", "Red"];
+        if let Some(side) = [0, 1].into_iter().find(|&side| battle.held[side] > held[side]) {
+            self.notice(NOTICE_SAY, &format!("{} has taken {}", NAMES[side], battle.front(side).name));
+        }
+        let Some((outcome, _)) = battle.ended else { return self.send_front(battle) };
+        let why = |winner: usize| {
+            if battle.taking[winner] >= 1.0 { format!("{} has taken {}", NAMES[winner], battle.bases[1 - winner].name) } else { format!("Time is up: {} holds more of the line", NAMES[winner]) }
+        };
+        for (&id, outbox) in &self.outboxes {
+            let side = self.world.entities.get::<Player>(id).and_then(|player| crate::battle::side_of(player.team));
+            let (kind, text) = match outcome {
+                Outcome::Draw => (NOTICE_SAY, "Time is up: a draw".to_owned()),
+                Outcome::Won(winner) => (if side.is_some_and(|side| SIDES[side] == SIDES[winner]) { NOTICE_WON } else { NOTICE_LOST }, why(winner)),
+            };
+            send_reliable(outbox, id, &Bytes::from(encode(&Notice { tag: S_NOTICE, kind, text })), &mut self.stalled);
+        }
+        self.send_front(battle);
+    }
+
+    /// Tells everyone how `battle` stands, each side with where its own vehicles are.
+    pub fn send_front(&mut self, battle: &crate::battle::Battle) {
+        use crate::battle::{Enlisted, Outcome, SIDES, side_of};
+        let last = battle.points.len() + 1;
+        let place = |n: usize| {
+            let (place, owner) = match n {
+                0 => (&battle.bases[0], Some(0)),
+                _ if n == last => (&battle.bases[1], Some(1)),
+                _ => (&battle.points[n - 1], battle.owner(n - 1)),
+            };
+            let taker = [0, 1].into_iter().filter(|&side| battle.target(side) == place && battle.taking[side] > 0.0).max_by(|&a, &b| battle.taking[a].total_cmp(&battle.taking[b]));
+            FrontPlace {
+                name: place.name.clone(),
+                x: to_cm(place.at[0]),
+                z: to_cm(place.at[1]),
+                radius: (place.radius * 100.0) as u16,
+                owner: owner.map_or(0, |side| SIDES[side]),
+                taker: taker.map_or(0, |side| SIDES[side]),
+                progress: taker.map_or(0, |side| (battle.taking[side] * 255.0) as u8),
+                contested: [0, 1].into_iter().any(|side| battle.target(side) == place && battle.contested[side]),
+            }
+        };
+        let places: Vec<FrontPlace> = (0..=last).map(place).collect();
+        let fronts = [0, 1].map(|side| {
+            let vehicles = self.world.entities.all::<Enlisted>().filter(|&(vid, enlisted)| enlisted.0 == SIDES[side] && !self.world.entities.dead(vid));
+            let vehicles = vehicles.filter_map(|(id, _)| {
+                let [x, _, z] = self.world.physics.car_pose(id)?.position;
+                Some(FrontVehicle { id, kind: self.world.entities.get::<Vehicle>(id)?.kind, x: to_cm(x), z: to_cm(z) })
+            });
+            let front = Front {
+                tag: S_FRONT,
+                places: places.clone(),
+                left: battle.left.div_ceil(TICK_RATE) as u16,
+                blue_kills: battle.kills[0] as u16,
+                red_kills: battle.kills[1] as u16,
+                outcome: match battle.ended {
+                    Some((Outcome::Won(winner), _)) => SIDES[winner],
+                    Some((Outcome::Draw, _)) => BATTLE_DRAW,
+                    None => 0,
+                },
+                vehicles: vehicles.collect(),
+            };
+            Bytes::from(encode(&front))
+        });
+        for (&id, outbox) in &self.outboxes {
+            if let Some(side) = self.world.entities.get::<Player>(id).and_then(|player| side_of(player.team)) {
+                send_reliable(outbox, id, &fronts[side], &mut self.stalled);
+            }
+        }
+    }
+
+    /// Whether the battle is over and its result has been shown, so that the world is to be put back.
+    fn battle_over(&self) -> bool {
+        self.world.battle.as_ref().is_some_and(crate::battle::Battle::over)
+    }
+
     /// Adds a bot living at `home` on `team` (`TEAM_BOTS` or above) that walks round `route`
     /// (`[x, z]`, metres; empty makes one up). It is a player with no connection: `Bots` writes its
     /// input, and everything else treats it as anyone else. `None` when there are `MAX_BOTS` already.
@@ -364,7 +465,7 @@ impl Game {
         let id = self.world.alloc_id();
         let team = team.max(TEAM_BOTS);
         // One outfit per team, so a squad reads as one.
-        let color = team.wrapping_mul(5) % PLAYER_COLOR_COUNT;
+        let color = crate::battle::side_of(team).map_or(team.wrapping_mul(5) % PLAYER_COLOR_COUNT, crate::battle::outfit);
         // One in `ANTI_TANK_ONE_IN` carries a Carl Gustaf in place of the flare, for the tanks: by its
         // id, so a squad's are spread through it and nothing else's dice change.
         let mut hotbar = starting_hotbar();
@@ -657,6 +758,10 @@ impl Game {
             scenario.tick(self);
             self.scenario = Some(scenario);
         }
+        if let Some(mut director) = self.director.take() {
+            director.tick(self);
+            self.director = Some(director);
+        }
         for mechanic in &mut self.mechanics {
             mechanic.react(&mut self.world);
         }
@@ -918,6 +1023,10 @@ pub async fn run(mut game: Game, mut commands: mpsc::Receiver<Command>, rebuild:
         // physics cost nothing while no one is there to see them.
         if game.outboxes.is_empty() {
             tracing::info!(tick = game.world.tick, "room empty, paused");
+            // Whoever comes next finds a battle at its start, not one half fought with nobody there.
+            if game.world.battle.is_some() && game.world.tick > 0 {
+                game = reset(game, &rebuild);
+            }
             while game.outboxes.is_empty() {
                 match commands.recv().await {
                     Some(Command::Reset) => game = reset(game, &rebuild),
@@ -947,6 +1056,9 @@ pub async fn run(mut game: Game, mut commands: mpsc::Receiver<Command>, rebuild:
         game.step();
         if let Some(report) = load.took(started.elapsed()) {
             report.log(game.outboxes.len());
+        }
+        if game.battle_over() {
+            game = reset(game, &rebuild);
         }
     }
 }

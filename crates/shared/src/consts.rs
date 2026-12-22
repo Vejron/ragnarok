@@ -51,7 +51,7 @@ pub use crate::vehicles::anvil::*;
 pub use crate::vehicles::skua::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 126;
+pub const PROTOCOL_VERSION: u8 = 127;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -229,6 +229,13 @@ pub const SNAPSHOT_EVERY: u32 = 2;
 /// Players admitted to the single room. Interest management and the packet budget (`MAX_PACKET`)
 /// keep a snapshot within one datagram however many of them are in view.
 pub const MAX_PLAYERS: usize = 64;
+/// The two sides of a battle (GAME-MODES.md#the-battle), as `ProfileEntry::team`, and the outfits they wear.
+pub const TEAM_BLUE: u8 = 10;
+pub const TEAM_RED: u8 = 11;
+/// A battle nobody won, where a side's team would stand for who did.
+pub const BATTLE_DRAW: u8 = 1;
+pub const BLUE_COLOR: u8 = 4;
+pub const RED_COLOR: u8 = 0;
 /// Outfit colours a player can pick from (`client/src/profile.ts` holds the colours themselves).
 pub const PLAYER_COLOR_COUNT: u8 = 12;
 /// Spawn points a player may choose, used in turn each time they spawn.
@@ -985,6 +992,8 @@ pub const GHOST_BLOCK_NONE: u8 = 0;
 pub const GHOST_BLOCK_SOON: u8 = 1;
 pub const GHOST_BLOCK_ENEMY: u8 = 2;
 pub const GHOST_BLOCK_GROUND: u8 = 3;
+/// In a battle, not in the ghost's own base nor on a point its side holds.
+pub const GHOST_BLOCK_FRONT: u8 = 4;
 /// Guns are hitscans fired from the eye along the look direction; their stats are in `items`.
 /// Height of a soldier's eye above its capsule centre, where a rifle shot leaves.
 pub const EYE_HEIGHT: f32 = 0.6;

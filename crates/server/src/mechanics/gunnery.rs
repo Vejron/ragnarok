@@ -32,13 +32,8 @@ fn follow(yaw: f32, target: f32, step: f32) -> f32 {
     wrap_angle(step_toward(yaw, yaw + wrap_angle(target - yaw), step))
 }
 
-/// Where the shell leaves the turret ring, and its unit direction, for a gun at `yaw` / `pitch`
-/// (hull frame) on a hull at `pose`. The client draws the barrel and the tracer from the same maths.
-pub fn aim(pose: &CarPose, yaw: f32, pitch: f32) -> ([f32; 3], [f32; 3]) {
-    aim_from(pose, TANK_TURRET_PIVOT, yaw, pitch)
-}
-
-/// The same for a gun whose mount is at `pivot` in the hull frame.
+/// Where a round leaves the mount at `pivot` (hull frame), and its unit direction, for a gun at `yaw` /
+/// `pitch` (hull frame) on a hull at `pose`. The client draws the barrel and the tracer from the same maths.
 fn aim_from(pose: &CarPose, pivot: [f32; 3], yaw: f32, pitch: f32) -> ([f32; 3], [f32; 3]) {
     let local = [-yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos()];
     (pose.world_point(pivot), pose.world_dir(local))

@@ -1,4 +1,5 @@
 mod accounts;
+mod battle;
 mod entities;
 mod events;
 mod files;
@@ -158,6 +159,10 @@ fn build_game(first_id: u32, stats_writer: Option<mpsc::UnboundedSender<accounts
         let state = mechanics::DeliveryState::from_map(&game.world.map, jobs as usize).map_err(|error| anyhow::anyhow!("{}: {error}", scenario_path.display()))?;
         tracing::info!(shops = state.shops.len(), houses = state.houses.len(), jobs, "delivery mode");
         game.world.deliveries = Some(state);
+    }
+    if let Some((battle, army)) = game.scenario.as_mut().and_then(scenario::Scenario::take_battle) {
+        tracing::info!(points = battle.points.len(), ?army, minutes = battle.left / shared::consts::TICK_RATE / 60, "battle");
+        game.start_battle(battle, army);
     }
     add_test_bots(&mut game);
     add_test_tanks(&mut game);

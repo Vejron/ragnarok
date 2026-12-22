@@ -317,7 +317,7 @@ fn an_armour_piercing_shot_kills_whoever_it_strikes_but_bursts_small() {
     let (near, _inbox2) = join(&mut game);
     let pose = game.world.physics.car_pose(vid).unwrap();
     let gun = turret(&game, vid);
-    let (origin, dir) = aim(&pose, gun.yaw, gun.pitch);
+    let (origin, dir) = aim_from(&pose, TANK_TURRET_PIVOT, gun.yaw, gun.pitch);
     let at = |metres: f32, side: f32| std::array::from_fn::<f32, 3, _>(|i| origin[i] + dir[i] * metres + if i == 0 { side } else { 0.0 });
     game.world.entities.get_mut::<Player>(victim).unwrap().character.position = at(25.0, 0.0);
     game.world.entities.get_mut::<Player>(near).unwrap().character.position = at(25.0, 5.0);
@@ -333,7 +333,7 @@ fn firing_hits_and_throws_a_soldier_in_the_line_of_fire() {
     let (victim, _inbox) = join(&mut game);
     let pose = game.world.physics.car_pose(vid).unwrap();
     let gun = turret(&game, vid);
-    let (origin, dir) = aim(&pose, gun.yaw, gun.pitch);
+    let (origin, dir) = aim_from(&pose, TANK_TURRET_PIVOT, gun.yaw, gun.pitch);
     game.world.entities.get_mut::<Player>(victim).unwrap().character.position = vec3::along(origin, dir, 25.0);
 
     aim_and_hold(&mut game, gunner, &mut seq, pose.yaw(), 0.0, BUTTON_FIRE, 3);
@@ -361,7 +361,7 @@ fn a_direct_hit_kills_someone_wounded_and_the_gunner_gets_the_credit() {
     let (near, _inbox2) = join(&mut game);
     let pose = game.world.physics.car_pose(vid).unwrap();
     let gun = turret(&game, vid);
-    let (origin, dir) = aim(&pose, gun.yaw, gun.pitch);
+    let (origin, dir) = aim_from(&pose, TANK_TURRET_PIVOT, gun.yaw, gun.pitch);
     let at = |metres: f32, side: f32| std::array::from_fn::<f32, 3, _>(|i| origin[i] + dir[i] * metres + if i == 0 { side } else { 0.0 });
     game.world.entities.get_mut::<Player>(victim).unwrap().character.position = at(25.0, 0.0);
     // Caught at the edge of the blast: hurt, not dead.

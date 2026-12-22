@@ -36,6 +36,7 @@ describe('profile', () => {
   it('sends a chosen loadout, and nothing for the standard one', () => {
     expect(profileQuery({ ...emptyProfile(), loadout: [2, 0, 13, 0, 11] }, 7)).toBe('loadout=2%2C0%2C13%2C0%2C11')
     expect(profileQuery(emptyProfile(), 7)).toBe('')
+    expect(profileQuery(emptyProfile(), 7, 'red')).toBe('side=red')
   })
 
   it('takes a voice code of four letters or digits in upper case, as the server does, and sends it', () => {

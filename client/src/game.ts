@@ -163,6 +163,7 @@ import { Scoreboard, sides } from './scoreboard'
 import { Blips, DISC_CLAIM_RADIUS, emergencyBlips, type Blip } from './blips'
 import { BackpackTracker } from './backpack'
 import { DeliveryTracker, money } from './deliveries'
+import { sideOf, type Front, type SideName } from './front'
 import { Bodies } from './bodies'
 import { Bricklayer } from './bricklayer'
 import { LocalPlayer } from './localplayer'
@@ -175,6 +176,11 @@ export type { FeedEntry, ScoreRow, Side } from './scoreboard'
 export type { Blip } from './blips'
 
 /** How the minimap tells sides apart. */
+/** How far off a friend's vehicle is marked in a battle, metres (a soldier, half that), and how far over its middle and a soldier's feet the marks are. */
+const FRIENDS_SEEN = 300
+const VEHICLE_MARK = 3.4
+const SOLDIER_MARK = 2.3
+
 const MAP_SIDES = { colorOf: (id: number) => cssColor(colorFor(id)), isBot, allies }
 
 /** Players sitting in vehicles who are not already counted in `seen` (drawn sitting), nor `local`. */
@@ -442,6 +448,10 @@ export class Game {
   private readonly backpack = new BackpackTracker()
   /** The delivery board and the player's own jobs (GAME-MODES.md#deliveries). */
   private readonly deliveries = new DeliveryTracker()
+  /** How the battle stands, in a world with one (GAME-MODES.md#the-battle). */
+  private front: Front | null = null
+  /** The side the player is on in it, asked for again whenever they join, so that they keep it from one battle to the next. */
+  private side: SideName | null = null
   private readonly chase = new ChaseCam()
   /** Follows a driven golf ball away. */
   private readonly ballCam = new BallCam()
@@ -928,7 +938,7 @@ export class Game {
     try {
       const profile = loadProfile()
       this.voice.channel = profile.voice
-      await this.transport.connect(profileQuery(profile, this.worldHash))
+      await this.transport.connect(profileQuery(profile, this.worldHash, this.side))
     } catch (error) {
       console.warn('connect failed', error)
       this.transport.close()
@@ -991,6 +1001,7 @@ export class Game {
     this.notices.clear()
     this.backpack.clear()
     this.deliveries.clear()
+    this.front = null
     forgetAllPlayers()
     this.hits.clear()
     this.driverSnapshot = null
@@ -1098,6 +1109,7 @@ export class Game {
       case 'profiles':
         for (const { id, name, color, team, bot } of message.players) {
           setPlayer(id, name, color, team, bot)
+          if (id === this.localId) this.side = sideOf(team) ?? this.side
           // Snapshots come by datagram and can overtake this, so a soldier may already be drawn.
           this.avatars.of(id)?.setColor(colorFor(id))
         }
@@ -1115,6 +1127,9 @@ export class Game {
         }
         break
       }
+      case 'front':
+        this.front = message
+        break
       case 'armor':
         this.callouts.receive(message, now, this.vehicles.placed.get(message.vehicle)?.kind)
         break
@@ -1554,7 +1569,7 @@ export class Game {
 
   /** Raises or lowers the phone and redraws its screen when something changed, or every so often. */
   private holdPhone(stats: HudStats, { now, dt, velocity, lookYaw, lookPitch }: Moment) {
-    const marks = { x: stats.x, z: stats.z, yaw: stats.yaw, blips: stats.blips, circle: stats.backpack, target: stats.delivery?.target, stations: stats.fuelStations, dealers: stats.dealers, pulse: (now % 1600) / 1600 }
+    const marks = { x: stats.x, z: stats.z, yaw: stats.yaw, blips: stats.blips, circle: stats.backpack, target: stats.delivery?.target, stations: stats.fuelStations, dealers: stats.dealers, front: stats.front, pulse: (now % 1600) / 1600 }
     // E by a dealer's carport, with nothing else to hand, brings the phone up on its app.
     if (this.input.takeUse() && stats.prompt === DEALER_PROMPT && this.input.phone !== 'dealer') this.input.togglePhone('dealer')
     if (this.localId !== null) this.scene.heldPhone.dress(colorFor(this.localId))
@@ -2150,6 +2165,8 @@ export class Game {
       blips: [...this.blips.view(now, this.localId, ride?.x ?? position[0]!, ride?.z ?? position[2]!, this.alliesInView(), MAP_SIDES), ...emergencyBlips(this.vehicles.placed.values()), ...this.golfBlip(), ...this.discBlip()],
       backpack: this.backpack.view(this.localId),
       delivery: this.deliveries.view(this.board.cashOf(this.localId)),
+      front: this.front && { ...this.front, side: teamFor(this.localId ?? 0) },
+      friends: this.front ? this.friendsMarked() : [],
       phoneUp: this.input.phone !== null,
       netStats: this.scene.look.netStats,
     }
@@ -2188,6 +2205,38 @@ export class Game {
       if (avatar?.visible && allies(this.localId, id)) found.push({ id, x: avatar.position.x, z: avatar.position.z })
     }
     return found
+  }
+
+  /** Joins the battle on `side`: at once, as a player who comes anew. */
+  chooseSide(side: SideName) {
+    if (this.side === side) return
+    this.side = side
+    this.rejoining = `Joining ${side}…`
+    void this.transport.leave(BYE_REJOINING)
+  }
+
+  /** Where the friends in view are marked over their heads, as fractions of the screen: fainter further off, to `FRIENDS_SEEN`. */
+  private friendsMarked(): { x: number; y: number; alpha: number }[] {
+    const eye = this.scene.camera.position
+    const marks: { x: number; y: number; alpha: number }[] = []
+    const mark = (x: number, y: number, z: number, reach: number) => {
+      const far = Math.hypot(x - eye.x, y - eye.y, z - eye.z)
+      if (far > reach) return
+      const point = new Vector3(x, y, z)
+      if (this.scene.camera.project(point)) marks.push({ x: (point.x + 1) / 2, y: (1 - point.y) / 2, alpha: 1 - 0.7 * (far / reach) })
+    }
+    const own = this.seat?.vehicle
+    for (const { id } of this.front?.vehicles ?? []) {
+      const car = this.vehicles.placed.get(id)
+      if (car && id !== own) mark(car.x, car.y + VEHICLE_MARK, car.z, FRIENDS_SEEN)
+    }
+    // Those aboard are marked by their vehicle.
+    const aboard = new Set([...this.vehicles.placed.values()].flatMap((car) => car.seats))
+    for (const id of this.soldiers.inView) {
+      const avatar = this.avatars.of(id)
+      if (avatar?.visible && !aboard.has(id) && allies(this.localId ?? 0, id)) mark(avatar.position.x, avatar.position.y + SOLDIER_MARK, avatar.position.z, FRIENDS_SEEN / 2)
+    }
+    return marks
   }
 
   /** The slot in hand. */

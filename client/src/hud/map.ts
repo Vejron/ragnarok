@@ -1,7 +1,9 @@
-import type { Blip } from '@/blips'
 import { circleOnMap } from '@/sim/minimap'
 import type { MapTiles } from './maptiles'
 import { INK_CSS } from './paint'
+import { sideColor, type FrontView } from '@/front'
+import { ALLY_COLOR, type Blip } from '@/blips'
+import { cssColor } from '@/profile'
 
 /** The paper colour of the map picture, the importer's `LAND`. */
 export const PAPER = '#e9e5d9'
@@ -32,6 +34,8 @@ export interface MapMarks {
   stations?: readonly (readonly [number, number])[]
   /** The world's vehicle dealers, metres (GAME-MODES.md#vehicle-dealers). */
   dealers?: readonly (readonly [number, number])[]
+  /** The battle, if there is one (GAME-MODES.md#the-battle). */
+  front?: FrontView | null
   /** 0..1, for the pulse of the backpack's circle. */
   pulse: number
 }
@@ -99,6 +103,38 @@ export function paintMap(g: CanvasRenderingContext2D, tiles: MapTiles, cx: numbe
     const edge = 6 * scale
     if (sx < edge || sy < edge || sx > width - edge || sy > height - edge) continue
     car(g, sx, sy, scale)
+  }
+
+  if (marks.front) {
+    for (const place of marks.front.places) {
+      const { left, top, r, pip } = circleOnMap(place.x, place.z, place.radius, cx, cz, perMetre, width, height)
+      const color = cssColor(sideColor(place.owner))
+      const fought = place.taker !== 0 || place.contested
+      if (pip) {
+        // Off the map, only the one being fought over is pointed to.
+        if (fought) disc(g, pip.left, pip.top, 5 * scale, cssColor(sideColor(place.taker || place.owner)), 1.5 * scale)
+        continue
+      }
+      g.beginPath()
+      g.arc(left, top, Math.max(4 * scale, r), 0, Math.PI * 2)
+      g.globalAlpha = 0.25
+      g.fillStyle = color
+      g.fill()
+      g.globalAlpha = fought ? glow : 1
+      g.lineWidth = 2.5 * scale
+      g.strokeStyle = fought && place.taker ? cssColor(sideColor(place.taker)) : color
+      g.stroke()
+      g.globalAlpha = 1
+    }
+    for (const vehicle of marks.front.vehicles) {
+      const [vx, vy] = at(vehicle.x, vehicle.z)
+      const edge = 5 * scale
+      if (vx < edge || vy < edge || vx > width - edge || vy > height - edge) continue
+      g.fillStyle = '#fff'
+      g.fillRect(vx - 5 * scale, vy - 3.5 * scale, 10 * scale, 7 * scale)
+      g.fillStyle = ALLY_COLOR
+      g.fillRect(vx - 3.8 * scale, vy - 2.3 * scale, 7.6 * scale, 4.6 * scale)
+    }
   }
 
   for (const blip of marks.blips) {

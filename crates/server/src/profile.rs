@@ -1,7 +1,7 @@
 //! The player's own settings, sent as query parameters on the `/transport` URL when they connect:
 //! `name=Åsa&color=3&spawn=1200,-4500&spawn=...&loadout=2,5,0,8,11&voice=AB12`. Set on the client's `/settings.html` page.
 
-use shared::consts::{MAX_NAME_CHARS, MAX_SPAWNS, PLAYER_COLOR_COUNT};
+use shared::consts::{MAX_NAME_CHARS, MAX_SPAWNS, PLAYER_COLOR_COUNT, TEAM_BLUE, TEAM_RED};
 use shared::items::{HOTBAR_SLOTS, ITEM_NONE, can_start_with};
 
 /// What a player chose, cleaned up. Spawns are not checked against the world here; `Game::join`
@@ -17,6 +17,8 @@ pub struct Profile {
     /// The item in each hotbar slot at the start of a life, `ITEM_NONE` for an empty one; each item at
     /// most once. `None` for the standard loadout.
     pub loadout: Option<[u8; HOTBAR_SLOTS]>,
+    /// The side they want in a battle, one of `battle::SIDES`; `None` for whichever has fewer people.
+    pub side: Option<u8>,
     /// The voice channel: `VOICE_CODE_CHARS` ASCII letters and digits, upper case. Everyone on the same
     /// code hears each other; `None` is no voice.
     pub voice: Option<[u8; VOICE_CODE_CHARS]>,
@@ -72,6 +74,11 @@ impl Profile {
                 "color" => profile.color = value.parse::<u8>().ok().filter(|&color| color < PLAYER_COLOR_COUNT),
                 "loadout" => profile.loadout = parse_loadout(value),
                 "voice" => profile.voice = parse_voice(value),
+                "side" => profile.side = match value {
+                    "blue" => Some(TEAM_BLUE),
+                    "red" => Some(TEAM_RED),
+                    _ => None,
+                },
                 "ape" => profile.ape = value == "1",
                 "spawn" if profile.spawns.len() < MAX_SPAWNS => {
                     if let Some((x, z)) = value.split_once(',')
@@ -93,8 +100,8 @@ mod tests {
 
     #[test]
     fn a_full_profile_is_read() {
-        let profile = Profile::from_query([("name", "Åsa"), ("color", "3"), ("spawn", "1200,-4500"), ("spawn", "0,7"), ("loadout", "2,0,13,8,11"), ("voice", "ab12"), ("ape", "1"), ("class", "medic")]);
-        assert_eq!(profile, Profile { name: "Åsa".into(), color: Some(3), spawns: vec![[1200, -4500], [0, 7]], loadout: Some([2, 0, 13, 8, 11]), voice: Some(*b"AB12"), ape: true, account: None });
+        let profile = Profile::from_query([("name", "Åsa"), ("color", "3"), ("spawn", "1200,-4500"), ("spawn", "0,7"), ("loadout", "2,0,13,8,11"), ("voice", "ab12"), ("ape", "1"), ("side", "red"), ("class", "medic")]);
+        assert_eq!(profile, Profile { name: "Åsa".into(), color: Some(3), spawns: vec![[1200, -4500], [0, 7]], loadout: Some([2, 0, 13, 8, 11]), voice: Some(*b"AB12"), side: Some(TEAM_RED), ape: true, account: None });
     }
 
     #[test]

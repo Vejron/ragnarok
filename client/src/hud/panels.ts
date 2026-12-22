@@ -2,11 +2,12 @@ import type { HudStats } from '@/hud'
 import { BACKPACK_NAME, type BackpackView } from '@/backpack'
 import { clockOf, houseName, money, shopName, type DeliveryView } from '@/deliveries'
 import { WEAPON_AP, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_DROWN, WEAPON_EGG, WEAPON_GRENADE, WEAPON_REVOLVER, WEAPON_ROCKET, WEAPON_SHELL, WEAPON_WRECK } from '@/net/codec'
+import { NOBODY, sideColor, type FrontView } from '@/front'
 import { colorFor, isBot, isZombie, nameFor } from '@/profile'
 import { seatHint } from '@/seathints'
-import { GHOST_BLOCK_ENEMY, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH } from '@/sim/consts'
+import { BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH, TEAM_BLUE, TEAM_RED } from '@/sim/consts'
 import { miniBottom, miniSize } from './map'
-import { GREEN_CSS, INK_CSS as INK, MARGIN, RED, TEAL, TEXT, type Painter, type TextStyle } from './paint'
+import { GREEN_CSS, INK as INK_LINE, INK_CSS as INK, MARGIN, RED, TEAL, TEXT, type Painter, type TextStyle } from './paint'
 
 const ORANGE = 0xff8c00
 /** How long a seat's keys, the objective and the backpack's news are shown in full before they shrink or fade, ms. */
@@ -45,7 +46,7 @@ const backpackShort = (b: BackpackView) => (b.yours ? `You carry the ${BACKPACK_
 /** A prompt with its key renamed for the touch buttons ("E: take" → "USE: take"). */
 export const touchPrompt = (prompt: string) => prompt.replace(/^([A-Z]):/, (whole, key: string) => (TOUCH_KEYS[key] ? `${TOUCH_KEYS[key]}:` : whole))
 /** A side's heading on the scoreboard. */
-const sideName = (team: number) => (team === 0 ? 'People' : `Team ${team}`)
+const sideName = (team: number) => (team === 0 ? 'People' : team === TEAM_BLUE ? 'Blue' : team === TEAM_RED ? 'Red' : `Team ${team}`)
 /** What the kill feed shows between killer and victim. */
 const mark = (weapon: number) =>
   weapon === WEAPON_SHELL || weapon === WEAPON_AP || weapon === WEAPON_AUTOCANNON || weapon === WEAPON_ROTARY || weapon === WEAPON_ROCKET || weapon === WEAPON_GRENADE || weapon === WEAPON_WRECK || weapon === WEAPON_BOMB || weapon === WEAPON_EGG
@@ -117,7 +118,14 @@ export class Panels {
   private backpackSince = 0
 
   draw(p: Painter, s: HudStats, now: number) {
-    const pillsBottom = status(p, s)
+    let pillsBottom = status(p, s)
+    for (const friend of s.friends ?? []) {
+      const [x, y] = [friend.x * p.width, friend.y * p.height]
+      p.dot(x, y, 4.5, 0xffffff, friend.alpha)
+      p.dot(x, y, 3.2, TEAL, friend.alpha)
+    }
+    // On a wide screen the front has the top to itself, between the pills and the map.
+    if (s.front) pillsBottom = Math.max(pillsBottom, frontBar(p, s.front, p.width > WIDE ? 12 : pillsBottom + 10))
     if (s.prompt) {
       const text = s.touch ? touchPrompt(s.prompt) : s.prompt
       const style: TextStyle = { size: 16, weight: 800, color: INK }
@@ -198,6 +206,42 @@ export class Panels {
   }
 }
 
+/** A screen this wide has room for the front between the pills and the minimap, layout pixels. */
+const WIDE = 900
+
+/**
+ * The front along the top: the bases as squares and the points between them as discs in the colours of who
+ * holds them, with a bar under each being taken, each side's kills at its end, the clock, and the name
+ * of what is being fought over. Returns where it ends, downwards.
+ */
+function frontBar(p: Painter, front: FrontView, top: number): number {
+  const step = 34
+  const inner = (front.places.length - 1) * step
+  const [w, h] = [inner + 150, 58]
+  const x = p.width / 2 - inner / 2
+  const y = top + 22
+  p.box(p.width / 2 - w / 2, top, w, h, 12, 0xffffff, 0.88, 2, sideColor(front.side), 0.9)
+  p.line(x, y, x + inner, y, 2, INK_LINE, 0.25)
+  front.places.forEach((place, n) => {
+    const at = x + n * step
+    const color = sideColor(place.owner)
+    if (n === 0 || n === front.places.length - 1) p.round(at - 9, y - 9, 18, 18, 4, color)
+    else p.dot(at, y, 9, color)
+    if (place.contested) p.ring(at, y, 12, 2, 0xf3a712)
+    if (place.taker) {
+      p.rect(at - 12, y + 13, 24, 4, NOBODY, 0.5)
+      p.rect(at - 12, y + 13, 24 * place.progress, 4, sideColor(place.taker))
+    }
+  })
+  const kills: TextStyle = { size: TEXT.md, weight: 800, color: INK }
+  p.label(String(front.blueKills), x - 20, y, kills, 'right')
+  p.label(String(front.redKills), x + inner + 20, y, kills)
+  const fought = front.places.filter((place) => place.taker || place.contested).map((place) => place.name)
+  const over = front.outcome === BATTLE_DRAW ? 'Draw' : front.outcome ? `${sideName(front.outcome)} won` : null
+  p.label(over ?? [clock(front.left), ...fought].join(' · '), p.width / 2, top + h - 10, { size: TEXT.xs, weight: 700, color: INK }, 'center')
+  return top + h
+}
+
 /**
  * A ghost's title, high on the screen so the world shows under it: the seconds it has left, and the
  * keys, with why it may not take shape here when it may not. Taking shape, only that.
@@ -220,6 +264,7 @@ const GHOST_WHY: Record<number, string> = {
   [GHOST_BLOCK_SOON]: 'Gathering yourself…',
   [GHOST_BLOCK_ENEMY]: `An enemy is within ${GHOST_KEEPOUT} m`,
   [GHOST_BLOCK_GROUND]: 'No ground to stand on here',
+  [GHOST_BLOCK_FRONT]: 'Only in your base, or on a point your side holds with no enemy on it',
 }
 
 function title(p: Painter, heading: string, line: string) {

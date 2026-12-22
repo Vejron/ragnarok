@@ -1,4 +1,4 @@
-//! Tank crews: two bots in one tank. The driver (seat 0) drives it round its route, which is a
+//! Crews: two bots in one vehicle with a gun, most often a tank. The driver (seat 0) drives it round its route, which is a
 //! stretch of the nearest road unless it was given one. The gunner (seat 1) looks out all round
 //! from the turret, and when it sees someone it lays the gun on them, allowing for the shell's fall
 //! and their speed, and fires. What the gunner is doing decides where the driver goes: it halts
@@ -13,7 +13,9 @@ use shared::vec3;
 use super::*;
 use crate::game::{Crew, Mounts, Player, Seats, Vehicle};
 use crate::mechanics::combat::position_of;
-use crate::mechanics::gunnery::aim;
+use crate::mechanics::gunnery::{lay, pivot};
+use shared::mounts::{Aim as Turning, Fire, MountDef, Show};
+use shared::vec3::along;
 use crate::mechanics::vehicles::seat;
 use sim::CarPose;
 use shared::protocol::{DAMAGE_TURRET, TURRET_GONE};
@@ -21,13 +23,22 @@ use shared::quant::wrap_angle;
 use shared::world::WorldFile;
 use std::collections::HashMap;
 
-/// The seat that drives, and the one that works the gun.
+/// The seat that drives, and the one that works a tank's gun (see [`gunner_seat`] for any vehicle's).
 pub const DRIVER: usize = 0;
 pub const GUNNER: usize = 1;
 /// How far the gunner sees, metres. It sees all round, and people in vehicles too.
 const TANK_SIGHT: f32 = 120.0;
-/// Where the gunner looks from, in the hull's frame: just above the turret.
-const TURRET_EYE: [f32; 3] = [0.0, TANK_TURRET_PIVOT[1] + 0.6, TANK_TURRET_PIVOT[2]];
+/// The same in a battle (GAME-MODES.md#the-battle), where the ground is open and everyone is looking.
+const BATTLE_SIGHT: f32 = 250.0;
+/// The share of how far its rounds fly that a gunner opens fire within.
+const WITHIN_REACH: f32 = 0.8;
+/// A machine gun's heat, of 255, at which its gunner lets it cool, and to which.
+const HOT: f32 = 215.0;
+const COOLED: f32 = 90.0;
+/// How far over the gun's pivot the gunner looks from, metres: just above the turret.
+const EYE_OVER: f32 = 0.6;
+/// How far out along the barrel it checks the way is clear from, metres.
+const BARREL: f32 = 2.0;
 /// How long it takes to fire on someone just seen, seconds, at skill 0 and at skill 1.
 const TANK_REACT_POOR: f32 = 1.2;
 const TANK_REACT_GOOD: f32 = 0.4;
@@ -73,6 +84,50 @@ const BOARD_RANGE: f32 = 60.0;
 /// waypoints at least `ROAD_SPACING` apart.
 const ROAD_REACH: f32 = 300.0;
 const ROAD_SPACING: f32 = 8.0;
+
+/// The gun a crew works: the mount shown as its vehicle's turret, and how its rounds fly.
+struct Gun {
+    def: &'static MountDef,
+    /// m/s, and what they fall at, m/s².
+    speed: f32,
+    gravity: f32,
+    /// How far they fly, metres.
+    reach: f32,
+    /// The nearest it fires at anyone, metres.
+    nearest: f32,
+    /// How far down and up the barrel goes, radians.
+    pitch: (f32, f32),
+}
+
+fn gun_def(kind: u8) -> Option<&'static MountDef> {
+    vehicle_def(kind).mounts.iter().find(|def| def.show == Show::Turret)
+}
+
+/// The seat that works the gun of a vehicle of `kind`, if it has one.
+pub fn gunner_seat(kind: u8) -> Option<usize> {
+    gun_def(kind).map(|def| def.seat)
+}
+
+impl Gun {
+    fn of(kind: u8) -> Option<Self> {
+        let def = gun_def(kind)?;
+        let (speed, gravity, reach, nearest) = match def.fire {
+            Fire::Shell { speed, .. } => (speed, GRAVITY, f32::MAX, MIN_RANGE),
+            Fire::Bullet { range, .. } => (BULLET_SPEED, GRAVITY * BULLET_GRAVITY_SCALE, range, 0.0),
+            _ => return None,
+        };
+        let pitch = match def.aim {
+            Turning::Turret { pitch, .. } | Turning::Mount { pitch, .. } | Turning::Bore { pitch, .. } | Turning::Pintle { pitch, .. } => pitch,
+            _ => return None,
+        };
+        Some(Gun { def, speed, gravity, reach, nearest, pitch })
+    }
+
+    /// The elevation, radians, that puts a round from `from` on `to`; out of reach, the 45° that goes furthest.
+    fn elevation(&self, from: [f32; 3], to: [f32; 3]) -> f32 {
+        lay(vec3::sub(to, from), self.speed, self.gravity).map_or(PI / 4.0, |dir| dir[1].clamp(-1.0, 1.0).asin())
+    }
+}
 
 /// A route along the road nearest `at`: from `ROAD_REACH` metres one way along it to as far the
 /// other, and back, as a loop. Roads that meet end to end, or share a point, are one network, and
@@ -197,15 +252,21 @@ pub(super) fn board(world: &mut World, id: u32, crew: Crew, at: [f32; 3]) -> Boa
 pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: usize, noises: &[Noise], dt: f32) -> InputFrame {
     let idle = InputFrame { view: world.tick as u16, slot: bot.slot, ..Default::default() };
     let Some(pose) = world.physics.car_pose(vid) else { return idle };
-    match index {
-        DRIVER => drive(world, bot, vid, &pose, idle),
-        GUNNER => gun(world, id, bot, vid, &pose, noises, dt, idle),
+    let Some(kind) = world.entities.get::<Vehicle>(vid).map(|vehicle| vehicle.kind) else { return idle };
+    if index == DRIVER {
+        if bot.march && vehicle_def(kind).body.flies {
+            return super::pilot::fly(world, id, bot, vid, &pose, idle);
+        }
+        return if bot.march { super::march::drive(world, bot, vid, kind, &pose, idle) } else { drive(world, bot, vid, &pose, idle) };
+    }
+    match Gun::of(kind) {
+        Some(weapon) if weapon.def.seat == index => gun(world, id, bot, vid, &weapon, &pose, noises, dt, idle),
         _ => idle,
     }
 }
 
 /// Throttle and steering as a driver's axes, with the handbrake on when `halt`.
-fn controls(throttle: f32, steer: f32, halt: bool, idle: InputFrame) -> InputFrame {
+pub(super) fn controls(throttle: f32, steer: f32, halt: bool, idle: InputFrame) -> InputFrame {
     let axis = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8;
     InputFrame { forward: axis(throttle), strafe: axis(steer), buttons: if halt { BUTTON_JUMP } else { 0 }, ..idle }
 }
@@ -304,23 +365,26 @@ fn next_waypoint(bot: &mut Bot) {
     new_goal(bot);
 }
 
-/// The nearest living enemy the gunner can see from `eye`, all round and out to `TANK_SIGHT`: on
+/// The nearest living enemy the gunner can see from `eye`, all round and out to `sight` metres: on
 /// foot, or in a vehicle (but not its own). With where to lay the gun on them.
-fn spot_from_turret(world: &World, id: u32, vid: u32, eye: [f32; 3]) -> Option<(u32, [f32; 3])> {
+fn spot_from_turret(world: &World, id: u32, vid: u32, eye: [f32; 3], sight: f32, slow: bool) -> Option<(u32, [f32; 3])> {
     let mut best: Option<(u32, [f32; 3], f32)> = None;
     for (other, player) in world.entities.all::<Player>() {
-        // Nobody's enemy, or given in: not to be shelled.
-        if other == id || !world.entities.alive(other) || same_team(world, id, other) || player.surrendered || super::super::is_noncombatant(world, other) {
+        if !enemy_of(world, id, other, player) {
             continue;
         }
         let riding = player.seat.filter(|seat| !seat.remote).map(|seat| seat.vehicle);
         if riding == Some(vid) {
             continue;
         }
+        // A cannon that takes seconds to load is no use against aircraft.
+        if slow && riding.and_then(|ridden| world.entities.get::<Vehicle>(ridden)).is_some_and(|vehicle| vehicle_def(vehicle.kind).body.flies) {
+            continue;
+        }
         let Some(at) = position_of(world, other) else { continue };
         let mark = if riding.is_some() { at } else { [at[0], at[1] + CHEST, at[2]] };
         let distance = vec3::distance(mark, eye);
-        if distance > TANK_SIGHT || best.is_some_and(|(.., nearest)| distance >= nearest) {
+        if distance > sight || best.is_some_and(|(.., nearest)| distance >= nearest) {
             continue;
         }
         // Someone a crop hides is not seen from a turret either, unless they are under its tracks.
@@ -338,6 +402,12 @@ fn spot_from_turret(world: &World, id: u32, vid: u32, eye: [f32; 3]) -> Option<(
     best.map(|(other, at, _)| (other, at))
 }
 
+/// Whether bot `id` fires on `other`, who is `player`: anyone living who is on another side, but for those
+/// who are nobody's enemy or have given in.
+pub(super) fn enemy_of(world: &World, id: u32, other: u32, player: &Player) -> bool {
+    other != id && world.entities.alive(other) && !same_team(world, id, other) && !player.surrendered && !super::super::is_noncombatant(world, other)
+}
+
 /// Whether nothing stands between `from` and `to` but `own` (the tank looking) and `target` (the
 /// vehicle at `to`, if it is one).
 fn clear_shot(world: &World, from: [f32; 3], to: [f32; 3], own: u32, target: Option<u32>) -> bool {
@@ -352,30 +422,17 @@ fn clear_shot(world: &World, from: [f32; 3], to: [f32; 3], own: u32, target: Opt
     }
 }
 
-/// The world elevation, radians, that lands a shell from `from` on `to`: the low one of the two.
-/// Out of reach, the 45° that goes furthest.
-pub fn lay(from: [f32; 3], to: [f32; 3]) -> f32 {
-    let (d, h) = (distance_2d(from, to), to[1] - from[1]);
-    let (v2, g) = (SHELL_SPEED * SHELL_SPEED, GRAVITY);
-    let disc = v2 * v2 - g * (g * d * d + 2.0 * h * v2);
-    if d < 0.01 {
-        return h.signum() * PI / 2.0;
-    }
-    if disc < 0.0 {
-        return PI / 4.0;
-    }
-    ((v2 - disc.sqrt()) / (g * d)).atan()
-}
-
 /// The gunner's tick: hearing, looking, then laying the gun and firing, or turning it to where it
 /// is going to look, or sweeping it round.
 #[allow(clippy::too_many_arguments)]
-fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPose, noises: &[Noise], dt: f32, idle: InputFrame) -> InputFrame {
+fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: &CarPose, noises: &[Noise], dt: f32, idle: InputFrame) -> InputFrame {
     let at = pose.position;
-    let eye = pose.world_point(TURRET_EYE);
     let chase = (CHASE * TICK_RATE as f32) as u32;
     let Some(vehicle) = world.entities.get::<Vehicle>(vid) else { return idle };
     let turret = world.entities.get::<Mounts>(vid).and_then(Mounts::turret).copied().unwrap_or_default();
+    let on = pivot(weapon.def.muzzle, &turret, turret.yaw);
+    let eye = pose.world_point([on[0], on[1] + EYE_OVER, on[2]]);
+    let sight = if world.battle.is_some() { BATTLE_SIGHT } else { TANK_SIGHT }.min(weapon.reach * WITHIN_REACH);
     let turret_on = vehicle.damage[DAMAGE_TURRET] != TURRET_GONE;
 
     // A hit on the tank, or a fight heard, sends it after where that came from.
@@ -390,7 +447,7 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPose, nois
     }
 
     if (world.tick + id).is_multiple_of(LOOK_EVERY) {
-        match spot_from_turret(world, id, vid, eye) {
+        match spot_from_turret(world, id, vid, eye, sight, matches!(weapon.def.fire, Fire::Shell { .. })) {
             Some((other, seen_at)) => {
                 let same = bot.mode == BotMode::Pursue && bot.sight.target == Some(other);
                 let since = world.tick.wrapping_sub(bot.sight.seen_tick) as f32 / TICK_RATE as f32;
@@ -423,11 +480,11 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPose, nois
             bot.aim.react = bot.aim.react.saturating_sub(1);
             let since = world.tick.wrapping_sub(bot.sight.seen_tick) as f32 / TICK_RATE as f32;
             let now: [f32; 3] = vec3::along(bot.sight.last_seen, bot.sight.velocity, since);
-            let flight = vec3::distance(now, eye) / SHELL_SPEED;
+            let flight = vec3::distance(now, eye) / weapon.speed;
             let lead = lerp(LEAD_POOR, 1.0, bot.aim.skill);
             let mark: [f32; 3] = vec3::along(now, bot.sight.velocity, flight * lead);
-            let far_enough = distance_2d(at, mark) >= MIN_RANGE;
-            (heading(eye, mark) + bot.aim.error[0], lay(eye, mark) + bot.aim.error[1], bot.aim.react == 0 && far_enough)
+            let far_enough = distance_2d(at, mark) >= weapon.nearest;
+            (heading(eye, mark) + bot.aim.error[0], weapon.elevation(eye, mark) + bot.aim.error[1], bot.aim.react == 0 && far_enough)
         }
         BotMode::Pursue => {
             bot.mode_left = bot.mode_left.saturating_sub(1);
@@ -459,11 +516,18 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPose, nois
     let local = pose.local_dir([-sin * pitch.cos(), pitch.sin(), -cos * pitch.cos()]);
     let local_yaw = (-local[0]).atan2(-local[2]);
     let local_pitch = local[1].clamp(-1.0, 1.0).asin();
-    let laid = wrap_angle(turret.yaw - local_yaw).abs() < LAID_WITHIN && (turret.pitch - local_pitch.clamp(TANK_BARREL_MIN, TANK_BARREL_MAX)).abs() < LAID_WITHIN;
-    let in_reach = (TANK_BARREL_MIN..=TANK_BARREL_MAX).contains(&local_pitch);
+    let laid = wrap_angle(turret.yaw - local_yaw).abs() < LAID_WITHIN && (turret.pitch - local_pitch.clamp(weapon.pitch.0, weapon.pitch.1)).abs() < LAID_WITHIN;
+    let in_reach = (weapon.pitch.0..=weapon.pitch.1).contains(&local_pitch);
+    // A gun that heats is let cool before it jams.
+    if turret.heat > HOT {
+        bot.aim.pause = 1;
+    } else if turret.heat < COOLED {
+        bot.aim.pause = 0;
+    }
     let mut buttons = 0;
-    if fire && laid && in_reach && turret_on && turret.cooldown == 0 {
-        let (muzzle, _) = aim(pose, turret.yaw, turret.pitch);
+    if fire && laid && in_reach && turret_on && turret.cooldown == 0 && bot.aim.pause == 0 {
+        let (sin, cos) = turret.yaw.sin_cos();
+        let muzzle = pose.world_point(along(on, [-sin * turret.pitch.cos(), turret.pitch.sin(), -cos * turret.pitch.cos()], BARREL));
         let target = bot.sight.target.and_then(|t| world.entities.get::<Player>(t)).and_then(|p| p.seat).filter(|s| !s.remote).map(|s| s.vehicle);
         if clear_shot(world, muzzle, bot.sight.last_seen, vid, target) {
             buttons |= BUTTON_FIRE;

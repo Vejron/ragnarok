@@ -77,6 +77,9 @@ fn spot(world: &World, id: u32) -> u8 {
     if !spawn::usable(&world.map, [to_cm(x), to_cm(z)]) {
         return GHOST_BLOCK_GROUND;
     }
+    if !crate::battle::may_return(world, id, [x, z]) {
+        return GHOST_BLOCK_FRONT;
+    }
     let enemy = world.entities.all::<Player>().any(|(other, body)| {
         let [ox, _, oz] = super::position_of(world, other).unwrap_or(body.character.position);
         other != id && world.entities.alive(other) && !super::is_noncombatant(world, other) && !same_team(world, id, other) && (ox - x).hypot(oz - z) < GHOST_KEEPOUT

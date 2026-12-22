@@ -35,13 +35,14 @@ pub enum ServerMessage {
     Washed(Washed),
     Ordered(Ordered),
     Sold(Sold),
+    Front(Front),
 }
 
 /// Whether `decode_server` knows the server message tagged `tag`.
 pub fn handles(tag: u8) -> bool {
     matches!(
         tag,
-        S_WELCOME | S_SNAPSHOT | S_PONG | S_LEAVE | S_KILL | S_SCORES | S_DESTROYED | S_DAMAGED | S_HIT | S_RTC | S_CARVED | S_PROFILES | S_NOTICE | S_BUILT | S_CRATERED | S_DUG | S_ARMOR | S_MARKS | S_BACKPACK | S_GATES | S_JOBS | S_DELIVERED | S_HEALED | S_REGROWN | S_WASHED | S_ORDERED | S_SOLD
+        S_WELCOME | S_SNAPSHOT | S_PONG | S_LEAVE | S_KILL | S_SCORES | S_DESTROYED | S_DAMAGED | S_HIT | S_RTC | S_CARVED | S_PROFILES | S_NOTICE | S_BUILT | S_CRATERED | S_DUG | S_ARMOR | S_MARKS | S_BACKPACK | S_GATES | S_JOBS | S_DELIVERED | S_HEALED | S_REGROWN | S_WASHED | S_ORDERED | S_SOLD | S_FRONT
     )
 }
 
@@ -76,6 +77,7 @@ pub fn decode_server(bytes: &[u8]) -> Option<ServerMessage> {
         S_WASHED => M::Washed(decode(bytes)?),
         S_ORDERED => M::Ordered(decode(bytes)?),
         S_SOLD => M::Sold(decode(bytes)?),
+        S_FRONT => M::Front(decode(bytes)?),
         _ => return None,
     })
 }
