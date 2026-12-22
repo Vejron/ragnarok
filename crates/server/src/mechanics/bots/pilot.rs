@@ -28,6 +28,9 @@ const LOW: f32 = 55.0;
 const HUNTS: f32 = 200.0;
 const RUN_FROM: f32 = 220.0;
 const RUN_WITHIN: f32 = 1.0;
+/// The same for armour to bomb, which it turns in on from its circle, with the fighting out to its side.
+const BOMB_HUNTS: f32 = 280.0;
+const BOMB_RUN_WITHIN: f32 = 1.7;
 /// It breaks off this near its target, or this low over the ground, metres, and climbs away this steep
 /// for this long, radians and seconds.
 const BREAK_NEAR: f32 = 110.0;
@@ -38,9 +41,10 @@ const CLIMB_FOR: f32 = 4.0;
 /// How far its cannon are fired from, metres, and how near the nose must be to the mark, radians.
 const FIRES_WITHIN: f32 = 380.0;
 const ON_THE_MARK: f32 = 0.045;
-/// A bomb is let go when it would land within this of the target, metres, and a run over armour is over
-/// this near above it.
-const BOMB_NEAR: f32 = 4.0;
+/// A bomb is let go as the place it would land passes the target, within this of it to the side and along the way, metres,
+/// and a run over armour is over this near above it.
+const BOMB_ASIDE: f32 = 6.0;
+const BOMB_ALONG: f32 = 2.0;
 const PASSED: f32 = 14.0;
 /// It flies over armour this high to bomb it, metres, a little lower or higher as it can.
 const BOMBS_FROM: f32 = 50.0;
@@ -51,8 +55,11 @@ const CLEARANCE: f32 = 25.0;
 /// nearer to the edge than the second it turns back.
 const EDGE: f32 = CIRCLE + 80.0;
 const TURNS_BACK: f32 = 190.0;
-/// How long it goes after one target at most, seconds.
+/// How long it goes after one target at most, seconds, and after armour, which it has to line up on.
 const RUN_FOR: f32 = 12.0;
+const BOMB_RUN_FOR: f32 = 20.0;
+/// How long after one bomb it goes in with the next, seconds: with four on the rack it could drop them all in a row.
+const NEXT_BOMB: f32 = 30.0;
 
 /// What a pilot is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -63,6 +70,8 @@ pub struct Sortie {
     pub left: u32,
     /// Which way round it circles: +1 or -1, set as it breaks off.
     pub turn: f32,
+    /// Ticks until it bombs again.
+    pub spares: u32,
 }
 
 /// The angle between two directions, radians.
@@ -124,6 +133,7 @@ pub(super) fn fly(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPos
         sortie.turn = if id.is_multiple_of(2) { 1.0 } else { -1.0 };
     }
     sortie.left = sortie.left.saturating_sub(1);
+    sortie.spares = sortie.spares.saturating_sub(1);
     let mark = |target: u32| {
         let seat = world.entities.get::<Player>(target).filter(|_| world.entities.alive(target))?.seat;
         let to = position_of(world, target)?;
@@ -132,7 +142,7 @@ pub(super) fn fly(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPos
     };
 
     // A cannon does nothing to a shut vehicle: only a bomb does.
-    let loaded = world.entities.get::<Mounts>(vid).is_some_and(|mounts| mounts.state.iter().any(|mount| mount.ammo > 0));
+    let loaded = sortie.spares == 0 && world.entities.get::<Mounts>(vid).is_some_and(|mounts| mounts.state.iter().any(|mount| mount.ammo > 0));
     let shut = |target: u32| {
         let seat = world.entities.get::<Player>(target).and_then(|player| player.seat);
         seat.and_then(|seat| world.entities.get::<Vehicle>(seat.vehicle)).is_some_and(|vehicle| vehicle_def(vehicle.kind).crew.shut())
@@ -140,21 +150,25 @@ pub(super) fn fly(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPos
 
     let safe = pulls_up(world, vid, pose);
     if let Some(target) = sortie.target {
-        let spent = sortie.left == 0 || safe.is_some();
-        let near = mark(target).is_none_or(|(to, _)| away(to) > 1.6 || if shut(target) { !loaded || distance_2d(to, at) < PASSED } else { vec3::distance(to, at) < BREAK_NEAR });
+        // Over armour it clears a hill and goes on.
+        let spent = sortie.left == 0 || (safe.is_some() && !shut(target));
+        let near = mark(target).is_none_or(|(to, _)| away(to) > if shut(target) { 2.0 } else { 1.6 } || if shut(target) { !loaded || distance_2d(to, at) < PASSED } else { vec3::distance(to, at) < BREAK_NEAR });
         if spent || near || at[1] - world.map.ground.height_at(at[0], at[2]) < BREAK_LOW {
             (sortie.target, sortie.left, sortie.turn) = (None, (CLIMB_FOR * TICK_RATE as f32) as u32, -sortie.turn);
         }
     } else if sortie.left == 0 && (world.tick + id).is_multiple_of(LOOK_EVERY) {
-        // Whoever is nearest the nose of those worth it: far enough off to come down on.
+        // Whoever is nearest the nose of those worth it, armour first while it has a bomb: far enough off to come down on.
         let prey = world.entities.all::<Player>().filter(|&(other, player)| enemy_of(world, id, other, player));
         let best = prey
             .filter(|&(other, _)| loaded || !shut(other))
             .filter_map(|(other, _)| Some((other, position_of(world, other)?)))
-            .filter(|&(_, to)| distance_2d([over[0], 0.0, over[1]], to) < HUNTS && vec3::distance(to, at) > RUN_FROM && away(to) < RUN_WITHIN)
-            .min_by(|a, b| away(a.1).total_cmp(&away(b.1)));
+            .filter(|&(other, to)| {
+                let (hunts, within) = if shut(other) { (BOMB_HUNTS, BOMB_RUN_WITHIN) } else { (HUNTS, RUN_WITHIN) };
+                distance_2d([over[0], 0.0, over[1]], to) < hunts && vec3::distance(to, at) > RUN_FROM && away(to) < within
+            })
+            .min_by(|a, b| shut(b.0).cmp(&shut(a.0)).then(away(a.1).total_cmp(&away(b.1))));
         if let Some((other, _)) = best {
-            (sortie.target, sortie.left) = (Some(other), (RUN_FOR * TICK_RATE as f32) as u32);
+            (sortie.target, sortie.left) = (Some(other), (if shut(other) { BOMB_RUN_FOR } else { RUN_FOR } * TICK_RATE as f32) as u32);
         }
     }
 
@@ -168,15 +182,20 @@ pub(super) fn fly(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPos
     };
     let level = |yaw: f32, pitch: f32, throttle: f32| look(yaw, pitch, throttle, 0);
     let along = (-pose.velocity[0]).atan2(-pose.velocity[2]);
-    if let Some(pitch) = safe {
-        return level(along, pitch, 1.0);
+    let prey = sortie.target.and_then(mark);
+    let bombs = loaded && prey.and_then(|(to, velocity)| Some((to, velocity, lands(pose, to[1])?))).is_some_and(|(to, velocity, (spot, time))| {
+        let off = vec3::sub(vec3::along(to, velocity, time), spot);
+        let (sin, cos) = along.sin_cos();
+        (off[0] * cos - off[2] * sin).abs() < BOMB_ASIDE && (off[0] * sin + off[2] * cos).abs() < BOMB_ALONG
+    });
+    if bombs {
+        sortie.spares = (NEXT_BOMB * TICK_RATE as f32) as u32;
     }
-    if let Some(pitch) = gives_way(world, vid, pose) {
-        return level(along, pitch, 1.0);
+    let drops = if bombs { BUTTON_CROUCH } else { 0 };
+    if let Some(pitch) = safe.or_else(|| gives_way(world, vid, pose)) {
+        return look(along, pitch, 1.0, drops);
     }
-    if let Some((to, velocity)) = sortie.target.and_then(mark) {
-        let bombs = loaded && lands(world, pose).is_some_and(|(spot, time)| distance_2d(spot, vec3::along(to, velocity, time)) < BOMB_NEAR);
-        let drops = if bombs { BUTTON_CROUCH } else { 0 };
+    if let Some((to, velocity)) = prey {
         if sortie.target.is_some_and(shut) {
             // Level over where it will be, so that what falls from the plane falls on it.
             let there = vec3::along(to, velocity, distance_2d(at, to) / vec3::length(pose.velocity).max(1.0));
@@ -207,11 +226,11 @@ pub(super) fn fly(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPos
     level((-hx).atan2(-hz), ((high - at[1]) / 90.0).clamp(-0.3, 0.45), if at[1] < high - 15.0 { 1.0 } else { 0.0 })
 }
 
-/// Where a bomb let go now would land, on ground as high as that below, and how many seconds it falls.
-fn lands(world: &World, pose: &CarPose) -> Option<([f32; 3], f32)> {
+/// Where a bomb let go now would land, at the height `floor`, and how many seconds it falls.
+fn lands(pose: &CarPose, floor: f32) -> Option<([f32; 3], f32)> {
     let [x, y, z] = pose.position;
     let v = pose.velocity;
-    let drop = y - world.map.ground.height_at(x, z);
+    let drop = y - floor;
     let time = (v[1] + (v[1] * v[1] + 2.0 * GRAVITY * drop.max(0.0)).sqrt()) / GRAVITY;
-    (drop > 0.0).then(|| ([x + v[0] * time, y - drop, z + v[2] * time], time))
+    (drop > 0.0).then(|| ([x + v[0] * time, floor, z + v[2] * time], time))
 }

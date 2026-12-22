@@ -384,6 +384,31 @@ fn planes_are_sent_up_over_the_base_and_fly_for_minutes_without_meeting_the_grou
     }
 }
 
+#[test]
+fn a_pilot_lets_its_bombs_go_over_the_enemys_armour_and_not_all_at_once() {
+    use shared::consts::KIND_TANK;
+    use shared::protocol::PROJECTILE_BOMB;
+    let mut game = field_of(Army { platoons: vec![vec![KIND_TANK, KIND_TANK]], planes: 2, infantry: 0 }, 600);
+    let mut falling = std::collections::BTreeMap::new();
+    let mut fell = Vec::new();
+    for _ in 0..240 * TICK_RATE {
+        let now: std::collections::BTreeMap<u32, _> = game.world.in_flight().into_iter().filter(|(_, round)| round.kind == PROJECTILE_BOMB).collect();
+        for (id, round) in &falling {
+            let round: &crate::mechanics::for_tests::Flying = round;
+            if !now.contains_key(id) {
+                let near = game.world.entities.all::<Enlisted>().filter(|(vid, _)| vehicle_def(game.world.entities.of::<Vehicle>(*vid).kind).crew.shut()).filter_map(|(vid, _)| game.world.physics.car_pose(vid)).map(|pose| (pose.position[0] - round.position[0]).hypot(pose.position[2] - round.position[2])).fold(f32::MAX, f32::min);
+                fell.push(near);
+            }
+        }
+        falling = now;
+        game.step();
+    }
+    let near = fell.iter().filter(|&&off| off < 12.0).count();
+    // Four planes, for four minutes.
+    assert!((8..=32).contains(&fell.len()), "{fell:?}");
+    assert!(near * 3 >= fell.len() * 2, "most fall by a tank: {fell:?}");
+}
+
 /// Blue's vehicles on the ground, with where they are.
 fn blues(game: &crate::game::Game) -> Vec<(u32, [f32; 2])> {
     let mut all: Vec<(u32, [f32; 2])> = game.world.entities.all::<Enlisted>().filter(|&(vid, side)| side.0 == TEAM_BLUE && !vehicle_def(game.world.entities.of::<Vehicle>(vid).kind).body.flies).map(|(vid, _)| vid).filter_map(|vid| game.world.physics.car_pose(vid).map(|pose| (vid, [pose.position[0], pose.position[2]]))).collect();
