@@ -149,7 +149,10 @@ Two armies of bots, Blue and Red, fight along a line of points from one's base t
 
 ```sh
 RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo run --release -p server
+cd client && VITE_WORLD_BASE=/worlds/holmsund/ npm run dev   # in another terminal
 ```
+
+The page has to load the same world as the server: without `VITE_WORLD_BASE` it takes the one the map editor activated, and is refused.
 
 ### Rules
 
