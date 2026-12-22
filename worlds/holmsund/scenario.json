@@ -6,7 +6,7 @@
     "points": [
       {"name": "Town edge", "lat": 63.70628, "lon": 20.382223, "radius": 45},
       {"name": "The strait", "lat": 63.710106, "lon": 20.388108, "radius": 45},
-      {"name": "Junction", "lat": 63.71026, "lon": 20.394726, "radius": 45},
+      {"name": "Junction", "lat": 63.71018, "lon": 20.395314, "radius": 45},
       {"name": "Golf course", "lat": 63.709066, "lon": 20.404907, "radius": 45},
       {"name": "Lake road", "lat": 63.707401, "lon": 20.414172, "radius": 45}
     ],
