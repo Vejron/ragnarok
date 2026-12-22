@@ -461,6 +461,34 @@ fn a_lost_vehicle_waits_at_the_rally_until_a_platoon_leaves_from_there() {
 }
 
 #[test]
+fn the_last_of_a_platoon_finds_its_way_back_though_its_driver_has_lost_it() {
+    use shared::consts::KIND_TANK;
+    let mut game = field_of(army_of(&[&[KIND_TANK, KIND_TANK]]), 600);
+    no_enemy(&mut game);
+    let doing = |game: &crate::game::Game| game.director.as_ref().unwrap().platoons(0);
+    steps(&mut game, 17.0);
+    let start = game.world.battle.as_ref().unwrap().bases[0].clone();
+    let (lost, left) = (blues(&game)[1].0, blues(&game)[0].0);
+    let away = |game: &crate::game::Game| {
+        let at = game.world.physics.car_pose(left).unwrap().position;
+        (at[0] - start.at[0]).hypot(at[2] - start.at[1]) - start.radius
+    };
+    crate::mechanics::cook_off(&mut game.world, lost, None);
+    steps(&mut game, 1.0);
+    assert!(doing(&game).starts_with("back") && away(&game) > 40.0, "{} {}", doing(&game), away(&game));
+    // As when the driver falls and another takes the wheel.
+    let bots: Vec<u32> = game.world.entities.all::<crate::game::Bot>().map(|(id, _)| id).collect();
+    for id in bots {
+        game.world.entities.of_mut::<crate::game::Bot>(id).route.clear();
+    }
+    let back = (0..60).any(|_| {
+        steps(&mut game, 1.0);
+        !doing(&game).starts_with("back")
+    });
+    assert!(back && away(&game) < 30.0, "{} {}", doing(&game), away(&game));
+}
+
+#[test]
 fn a_carriers_troops_ride_until_the_platoon_spreads_out_and_then_fight_on_foot() {
     use shared::consts::{KIND_STRF, KIND_TANK};
     let mut game = field_of(army_of(&[&[KIND_TANK, KIND_STRF]]), 600);

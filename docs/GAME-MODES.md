@@ -156,7 +156,7 @@ The page has to load the same world as the server: without `VITE_WORLD_BASE` it 
 
 ### Rules
 
-- **The armies.** Fifty fighters and 22 vehicles a side: six tanks and eight technicals with a crew of two each, four PBV 302 with a crew of two and two riflemen each, three triplanes, three riflemen on foot, and a triplane standing in the base for people. Each person takes the place of one bot, who comes back when they leave, so the sides stay even.
+- **The armies.** Fifty fighters a side, in five platoons of three vehicles, three triplanes and three riflemen on foot, and a triplane standing in the base for people. Two platoons are two tanks and a Strf 90, one is two tanks and a PBV 302, and two are a Strf 90, a PBV 302 and a technical. Every vehicle has a crew of two, and a Strf 90 or PBV 302 carries two riflemen as well. Each person takes the place of one bot, who comes back when they leave, so the sides stay even.
 - **Joining.** The pause screen, and the Quest's menu, has **Your side**. Without a choice you get the side with fewer people. Picking the other side rejoins there.
 - **The points** all start as nobody's, and only the next one in line can be taken: the first one the side does not hold, counted from its own base. Where the lines meet that is the enemy's foremost. The side with more living fighters in the circle takes it, in 20 s for one more, down to 8 s for seven or more. Equal numbers freeze it, and left alone it slips back. Aircraft do not count.
 - **Winning.** A side that holds every point can take the enemy's base, in 60 s. When the time is out (20 minutes) the side with more points wins, then the one with more kills, and otherwise it is a draw.
@@ -176,7 +176,14 @@ A bar at the top has the clock, the points in their owners' colours with how far
 {
   "battle": {
     "minutes": 20,
-    "army": { "tanks": 6, "pbvs": 4, "technicals": 8, "planes": 3, "infantry": 3 },
+    "army": {
+      "platoons": [
+        ["tank", "tank", "strf"], ["tank", "tank", "pbv"], ["tank", "tank", "strf"],
+        ["strf", "pbv", "technical"], ["strf", "pbv", "technical"]
+      ],
+      "planes": 3,
+      "infantry": 3
+    },
     "blue": { "name": "Holmsund", "lat": 63.704552, "lon": 20.374241, "radius": 85 },
     "points": [ { "name": "Junction", "lat": 63.71026, "lon": 20.394726, "radius": 45 } ],
     "red": { "name": "Fishing village", "lat": 63.703529, "lon": 20.41855, "radius": 85 }
@@ -184,14 +191,16 @@ A bar at the top has the clock, the points in their owners' colours with how far
 }
 ```
 
-`points` run from blue's base to red's. `army` and `minutes` may be left out, for the numbers above. The points want to be on roads, as far apart as each other, and the middle one as far by road from both bases; a base wants open ground for all the vehicles. The editor keeps the key but has no tools for it.
+`points` run from blue's base to red's. `army` and `minutes` may be left out, for the numbers above. An army has up to eight platoons of one to five vehicles, each a `tank`, `strf`, `pbv` or `technical`; they park, and first set out, in the order they are listed. The points want to be on roads, as far apart as each other, and the middle one as far by road from both bases; a base wants open ground for all the vehicles. The editor keeps the key but has no tools for it.
 
 ### How the armies fight
 
-`Director` (`crates/server/src/battle/director.rs`) gives each bot a post, with a vehicle and a seat or on foot, and tells it where to go. How a crew drives and a pilot flies is in [BOTS.md](BOTS.md#in-a-battle).
+`Director` (`crates/server/src/battle/director.rs`) gives each bot a post, with a vehicle and a seat or on foot, and tells it where to go; the platoons are in `director/platoon.rs`. How a crew drives and a pilot flies is in [BOTS.md](BOTS.md#in-a-battle).
 
-- **Orders.** About two thirds of the vehicles go for the next point and the rest hold the last one taken; all of them go on an offensive, and half against one. A side with only its base left holds that with everyone, and is slow to get its losses back, until its own offensive, when it breaks out. They go by road, on the roads the traffic uses.
-- **The rally.** What is lost comes back at the side's foremost point that has no enemy near, or else its base; a crewman comes back by the vehicle, wherever it stands, if no enemy is near it. A crew gets back in its vehicle there and waits for the next wave to set out, so an army attacks in strength instead of one by one. Planes come back in the air over the base.
+- **Platoons.** A platoon makes ready together at the rally, and one at a time they set out, 20 s apart. It drives in a column, 20 m between vehicles, and the first waits for the last. 150 m from where it is going, or 300 m once a gunner sees the enemy, it leaves the road for a line with 27 m between vehicles, and the troops get out and go on beside their carrier. With the enemy in sight half the platoon stands and fires while the other half drives, turn and turn about. When one vehicle is left it goes back, or stays where it stands if it cannot get there, and the platoon makes ready again. What was lost waits for the next platoon to leave, and never drives out alone.
+- **Flanks.** The first platoon sent to a point comes at it from the front, the next from one side and the third from the other; which side is first is by chance. They go in together if they are near enough each other. Where water, a steep bank or houses are in the way round, the platoon takes the front instead.
+- **Orders.** Most of the platoons go for the next point and the rest hold the last one taken; all of them go on an offensive, and about half against one. A side with only its base left holds that with everyone, and is slow to get its losses back, until its own offensive, when it breaks out. They go by road, on the roads the traffic uses.
+- **The rally.** What is lost comes back at the side's foremost point that has no enemy near, or else its base; a crewman comes back by the vehicle, wherever it stands, if no enemy is near it. Soldiers on foot who have come back set out in waves, so an army attacks in strength instead of one by one. Planes come back in the air over the base.
 - **Offensives.** Two even armies would stand still at the middle for the whole match, so from a few minutes in they take turns, by chance, to go on the offensive, which everyone is told. The side on the offensive sends everyone, shoots a little better and gets its losses back sooner; the other gets them back later, one place further back, where they make ready until the offensive is over or has moved on. So a point under attack wears down and falls, and the next one is stronger. A point taken keeps an offensive going.
 
 ### How it works

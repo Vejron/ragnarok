@@ -64,6 +64,8 @@ const NEXT_PRESSED: u32 = 12;
 /// A column this long waits for its last, metres, and a vehicle that has stood still this long is not waited for, seconds.
 const STRAGGLES: f32 = 75.0;
 const STUCK: u32 = 8;
+/// What is left of a platoon makes ready where it stands if it is not back by then, seconds.
+const BACK_BY: u32 = 75;
 /// How long a carrier waits for its troops to climb in or out, seconds, and from how near they come, metres.
 const BOARDING: u32 = 14;
 const UNLOADING: u32 = 5;
@@ -228,14 +230,19 @@ impl Director {
             State::Forming => return self.form(world, battle, side, p),
             State::FallingBack => {
                 let rally = self.rally[side].clone();
-                let there = out.iter().all(|&u| flat(world, self.units[side][u].vid).is_none_or(|at| far(at, rally.at) < rally.radius));
-                if there {
+                let there = out.iter().all(|&u| flat(world, self.units[side][u].vid).is_none_or(|at| far(at, rally.at) < rally.radius + HOME));
+                // A new driver has to be told the way, and one that has got stuck or stopped short tries again.
+                let lost = out.iter().any(|&u| {
+                    let (driver, unit) = (self.driver(world, side, u), &self.units[side][u]);
+                    driver.is_some() && (driver != unit.wheel || (unit.still > 0 && unit.still.is_multiple_of(STUCK * TICK_RATE)))
+                });
+                if there || self.platoons[side][p].since > BACK_BY * TICK_RATE {
                     for u in out {
                         (self.units[side][u].out, self.units[side][u].spot) = (false, None);
                         self.drill(world, side, u, Drill::default());
                     }
                     self.platoons[side][p].begin(State::Forming);
-                } else if self.platoons[side][p].place.as_ref().map(|(place, _)| &place.name) != Some(&rally.name) {
+                } else if lost || self.platoons[side][p].place.as_ref().map(|(place, _)| &place.name) != Some(&rally.name) {
                     self.fall_back(world, side, p);
                 }
                 return;
@@ -402,6 +409,7 @@ impl Director {
             }
             let Some(from) = world.physics.car_pose(self.units[side][u].vid).map(|pose| pose.position) else { continue };
             let way = self.route(world, from, to, LEG);
+            self.units[side][u].wheel = self.driver(world, side, u);
             self.drive(world, side, u, way);
             self.drill(world, side, u, Drill::default());
         }
