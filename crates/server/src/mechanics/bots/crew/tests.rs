@@ -361,3 +361,124 @@ fn a_tank_on_its_route_goes_round_a_house_in_its_way_instead_of_into_it() {
     }
     panic!("never got past the house: at {:?}", tank(&game, vid).position);
 }
+
+/// Makes `game` a battle, as far as its gunners know, for whoever is in it already.
+fn at_war(game: &mut Game) {
+    let place = |name: &str, x: f32| crate::battle::Place { name: name.into(), at: [x, 250.0], radius: 20.0 };
+    game.world.battle = Some(crate::battle::Battle::new([place("a", -200.0), place("b", 200.0)], vec![place("c", 0.0)], 60.0));
+}
+
+/// A vehicle of `kind` at the origin that stands still, with a gunner as good as those of an army.
+fn manned(game: &mut Game, kind: u8) -> (u32, u32) {
+    let vid = crate::mechanics::park(&mut game.world, kind, [0.0, 0.0], 0.0).unwrap();
+    let id = game.add_bot([4.0, 0.0], TEAM_BOTS, vec![[4.0, 0.0]]).unwrap();
+    let seat_of_gun = gunner_seat(kind).unwrap();
+    assert!(seat(&mut game.world, id, vid, seat_of_gun));
+    let mut bot = game.world.entities.get_mut::<Bot>(id).unwrap();
+    (bot.crew, bot.aim.skill, bot.march) = (Some(Crew { vehicle: vid, seat: seat_of_gun }), 0.45, true);
+    (vid, id)
+}
+
+/// How many of 15 times a person lives through `seconds` in the open `off` metres in front of a gun of `kind`, in a
+/// battle or not, going to and fro over 40 m at `pace` m/s.
+fn lives_through(kind: u8, battle: bool, off: f32, seconds: f32, pace: f32) -> u32 {
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 30_000, spawns: vec![[-25_000, -25_000]], ..Default::default() };
+    let lives = |n: u32| {
+        // A world of its own each time, with its own chances.
+        let mut game = Game::starting_at(map.clone(), 0, 1 + 1000 * n).unwrap();
+        manned(&mut game, kind);
+        let person = join(&mut game);
+        if battle {
+            at_war(&mut game);
+        }
+        let way = if n.is_multiple_of(2) { 1.0 } else { -1.0 };
+        (0..(seconds * TICK_RATE as f32) as u32).all(|tick| {
+            let along = (tick as f32 / TICK_RATE as f32 * pace) % 80.0;
+            put(&mut game, person, [way * (along.min(80.0 - along) - 20.0), -off]);
+            game.step();
+            // Shot dead, they are a ghost at once.
+            game.world.entities.alive(person) && !game.world.entities.has::<crate::mechanics::Ghost>(person)
+        })
+    };
+    (0..15).filter(|&n| lives(n)).count() as u32
+}
+
+#[test]
+fn in_a_battle_a_dash_past_a_gun_mostly_comes_off_and_standing_in_its_sight_mostly_does_not() {
+    let kinds = [KIND_TANK, KIND_STRF, KIND_PBV];
+    let (dash, stand) = (kinds.map(|kind| lives_through(kind, true, 80.0, 7.3, 5.5)), kinds.map(|kind| lives_through(kind, true, 60.0, 40.0, 0.0)));
+    println!("of 15 lived: a dash {dash:?}, standing {stand:?}");
+    assert!(dash.iter().all(|&lived| lived >= 11), "{dash:?} of 15 each lived through a dash");
+    assert!(stand.iter().all(|&lived| lived <= 5), "{stand:?} of 15 each lived though they stood there");
+    // Outside a battle a tank fires as fast as it loads.
+    assert!(lives_through(KIND_TANK, false, 80.0, 7.3, 5.5) < dash[0]);
+}
+
+#[test]
+fn in_a_battle_a_gun_pauses_between_shots_and_between_bursts() {
+    for (kind, burst, pause) in [(KIND_TANK, 1, 5.9), (KIND_STRF, 6, 2.4), (KIND_PBV, 6, 2.4)] {
+        let mut game = game(false, vec![]);
+        let (vid, _) = manned(&mut game, kind);
+        let person = join(&mut game);
+        at_war(&mut game);
+        let mut shots: Vec<f32> = Vec::new();
+        for tick in 0..30 * TICK_RATE {
+            // On the move, so that it takes a while to hit them.
+            put(&mut game, person, [(tick as f32 / 60.0).sin() * 15.0, -70.0]);
+            game.world.entities.of_mut::<crate::entities::Health>(person).hp = 100;
+            let before = shells_fired(&game, vid);
+            game.step();
+            if shells_fired(&game, vid) != before {
+                shots.push(tick as f32 / TICK_RATE as f32);
+            }
+        }
+        let mut bursts = vec![1];
+        for pair in shots.windows(2) {
+            if pair[1] - pair[0] >= pause { bursts.push(1) } else { *bursts.last_mut().unwrap() += 1 }
+        }
+        assert!(bursts.len() >= 3 && bursts.iter().all(|&rounds| rounds <= burst), "kind {kind} fired {bursts:?} at {shots:?}");
+    }
+}
+
+#[test]
+fn in_a_battle_a_gunner_takes_a_vehicle_before_someone_nearer_on_foot_and_loads_for_it() {
+    let mut game = game(false, vec![]);
+    let (vid, gunner) = manned(&mut game, KIND_STRF);
+    let (walker, rider) = (join(&mut game), join(&mut game));
+    at_war(&mut game);
+    let loaded = |game: &Game| game.world.entities.of::<crate::game::Mounts>(vid).turret().unwrap().alt;
+    for _ in 0..4 * TICK_RATE {
+        put(&mut game, walker, [0.0, -60.0]);
+        put(&mut game, rider, [-250.0, 250.0]);
+        game.world.entities.of_mut::<crate::entities::Health>(walker).hp = 100;
+        game.step();
+    }
+    assert_eq!(game.world.entities.of::<Bot>(gunner).sight.target, Some(walker));
+    assert!(loaded(&game), "high explosive for someone on foot");
+    let tank = crate::mechanics::park(&mut game.world, KIND_TANK, [30.0, -120.0], 0.0).unwrap();
+    assert!(seat(&mut game.world, rider, tank, 0));
+    for _ in 0..TICK_RATE {
+        put(&mut game, walker, [0.0, -60.0]);
+        game.world.entities.of_mut::<crate::entities::Health>(walker).hp = 100;
+        game.step();
+    }
+    assert_eq!(game.world.entities.of::<Bot>(gunner).sight.target, Some(rider));
+    assert!(!loaded(&game), "armour-piercing for a tank");
+}
+
+#[test]
+fn a_strfs_gunner_fires_at_an_aircraft_and_a_tanks_does_not() {
+    for (kind, fires) in [(KIND_STRF, true), (KIND_TANK, false)] {
+        let mut game = game(false, vec![]);
+        let (vid, _) = manned(&mut game, kind);
+        let pilot = join(&mut game);
+        let plane = crate::mechanics::park(&mut game.world, KIND_PLANE, [0.0, -200.0], 0.0).unwrap();
+        assert!(seat(&mut game.world, pilot, plane, 0));
+        at_war(&mut game);
+        for _ in 0..8 * TICK_RATE {
+            game.world.physics.reset_car(plane, [0.0, 45.0, -110.0], 0.0);
+            game.step();
+        }
+        assert_eq!(shells_fired(&game, vid) > 0, fires, "kind {kind}");
+    }
+}

@@ -424,6 +424,9 @@ pub struct Aim {
     /// Ticks left of holding the trigger down, then of letting it go, for a gun that fires in bursts.
     pub burst: u32,
     pub pause: u32,
+    /// Bursts, or shells, a vehicle's gunner in a battle has fired at its target since it came in sight: the
+    /// first go wide of someone on foot.
+    pub walked: u32,
 }
 
 /// A bot's place in a crew: its vehicle, and the seat it works (0 drives, 1 is the gun).
@@ -445,7 +448,7 @@ impl Bot {
             pitch: 0.0,
             sight: Sight::default(),
             walk: Walk::new(),
-            aim: Aim { skill: DEFAULT_SKILL, react: 0, tracked: 0, error: [0.0; 2], side: [0.0; 2], burst: 0, pause: 0 },
+            aim: Aim { skill: DEFAULT_SKILL, react: 0, tracked: 0, error: [0.0; 2], side: [0.0; 2], burst: 0, pause: 0, walked: 0 },
             slot: 0,
             strafe: 0,
             strafe_left: 0,

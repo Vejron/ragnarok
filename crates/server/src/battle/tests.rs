@@ -322,13 +322,19 @@ fn a_joiner_gets_the_side_asked_for_or_the_smaller_one_and_takes_a_bots_place_un
 fn both_armies_leave_their_bases_and_fight_over_the_point() {
     let mut game = field();
     // How long they contest it is up to them.
-    let taken = (0..240).any(|_| {
+    let (mut taken, mut fallen) = (false, false);
+    for _ in 0..240 {
         steps(&mut game, 1.0);
-        game.world.battle.as_ref().unwrap().held != [0, 0]
-    });
+        let battle = game.world.battle.as_ref().unwrap();
+        taken |= battle.held != [0, 0];
+        fallen |= battle.kills != [0, 0];
+        if taken && fallen {
+            break;
+        }
+    }
     let battle = game.world.battle.as_ref().unwrap();
     assert!(taken, "nobody took the point: {battle:?}");
-    assert!(battle.kills[0] + battle.kills[1] > 0, "{battle:?}");
+    assert!(fallen, "nobody fell: {battle:?}");
 }
 
 #[test]
