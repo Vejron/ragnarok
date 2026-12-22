@@ -41,6 +41,9 @@ COPY client/dist/tiles /app/tiles
 # course (golf.json), when it has them: scripts/deploy.sh fills .deploy/, and the server reads them next
 # to world.msgpack.
 COPY .deploy/ /app/
+# One heap for all threads: with one each, the world that a match starting over frees on one thread is not used again
+# for the next, built on another, and the server grows to twice its size.
+ENV MALLOC_ARENA_MAX=1
 ENV RAGNAROK_DIST=/app/dist \
     RAGNAROK_WORLD=/app/world.msgpack \
     RAGNAROK_ACME_CACHE=/acme \
