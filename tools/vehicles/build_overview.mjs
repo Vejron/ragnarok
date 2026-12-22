@@ -73,7 +73,7 @@ function rangeText(f) {
 
 function ammoText(m) {
   if (!m.ammo) return '∞'
-  const how = { parked: 'refills parked', regrow: 'regrows', reload: 'reloads' }[m.ammo.refill]
+  const how = { regrow: 'regrows', reload: 'reloads' }[m.ammo.refill]
   return `${m.ammo.full} <span class="dim">${how} ${secs(m.ammo.refillS)}</span>`
 }
 

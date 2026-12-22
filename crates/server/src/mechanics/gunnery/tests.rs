@@ -713,7 +713,7 @@ fn a_bomb_leaves_with_the_planes_speed_and_bursts_where_it_lands() {
 }
 
 #[test]
-fn the_rack_holds_four_bombs_and_fills_again_on_the_ground() {
+fn the_rack_holds_four_bombs_and_gets_one_back_every_thirty_seconds_in_the_air_or_on_the_ground() {
     let (mut game, pilot, vid, mut seq) = plane_crewed(0);
     let pose = game.world.physics.car_pose(vid).unwrap();
     // On the ground the rack holds on to them.
@@ -728,9 +728,22 @@ fn the_rack_holds_four_bombs_and_fills_again_on_the_ground() {
         dropped += game.world.in_flight().iter().filter(|(id, r)| r.kind == PROJECTILE_BOMB && !before.contains(id)).count();
     }
     assert_eq!((dropped, shown(&game, vid, Show::Rack).ammo), (PLANE_BOMBS as usize, 0));
-    // Back home and standing still, the ground crew loads it again.
+    // One comes back for every thirty seconds since the first went, though it is still flying.
+    let flying = |game: &mut Game, seq: &mut u32, ticks: u32| {
+        for _ in 0..ticks / 60 {
+            game.world.physics.reset_car(vid, [pose.position[0], 120.0, 60.0], pose.yaw());
+            aim_and_hold(game, pilot, seq, pose.yaw(), 0.0, 0, 60);
+        }
+    };
+    flying(&mut game, &mut seq, PLANE_BOMB_REGROW_TICKS - 240);
+    assert_eq!(shown(&game, vid, Show::Rack).ammo, 0);
+    flying(&mut game, &mut seq, 240);
+    assert_eq!(shown(&game, vid, Show::Rack).ammo, 1);
+    // On the ground it is no quicker, and it never holds more than four.
     game.world.physics.reset_car(vid, pose.position, pose.yaw());
-    aim_and_hold(&mut game, pilot, &mut seq, pose.yaw(), 0.0, 0, PLANE_REARM_TICKS + 90);
+    aim_and_hold(&mut game, pilot, &mut seq, pose.yaw(), 0.0, 0, PLANE_BOMB_REGROW_TICKS);
+    assert_eq!(shown(&game, vid, Show::Rack).ammo, 2);
+    aim_and_hold(&mut game, pilot, &mut seq, pose.yaw(), 0.0, 0, PLANE_BOMB_REGROW_TICKS * 3);
     assert_eq!(shown(&game, vid, Show::Rack).ammo, PLANE_BOMBS);
 }
 
@@ -1448,7 +1461,7 @@ fn a_seaplanes_guns_fire_from_both_seats() {
 }
 
 #[test]
-fn a_seaplanes_rack_holds_its_bombs_afloat_and_fills_again_there() {
+fn a_seaplanes_rack_holds_its_bombs_afloat_and_gets_them_back_one_by_one() {
     let (mut game, pilot, vid, mut seq) = seaplane_crewed(0);
     let pose = game.world.physics.car_pose(vid).unwrap();
     // Afloat it is down, however deep the lake: the rack holds on to them.
@@ -1458,10 +1471,10 @@ fn a_seaplanes_rack_holds_its_bombs_afloat_and_fills_again_there() {
     game.world.physics.reset_car(vid, [0.0, 120.0, 150.0], 0.0);
     aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, BUTTON_CROUCH, PLANE_BOMB_COOLDOWN_TICKS * 5 + 5);
     assert_eq!(shown(&game, vid, Show::Rack).ammo, 0);
-    // Back on the water and lying still, it is loaded again.
+    // Back on the water, one is there again after thirty seconds.
     game.world.physics.reset_car(vid, pose.position, 0.0);
-    aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, 0, PLANE_REARM_TICKS + 240);
-    assert_eq!(shown(&game, vid, Show::Rack).ammo, PLANE_BOMBS, "{:?}", game.world.physics.car_pose(vid));
+    aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, 0, PLANE_BOMB_REGROW_TICKS);
+    assert_eq!(shown(&game, vid, Show::Rack).ammo, 1, "{:?}", game.world.physics.car_pose(vid));
 }
 
 /// A Strf 90 off the road with a gunner in its turret, settled and looking where the hull points.

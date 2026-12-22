@@ -187,8 +187,6 @@ pub struct Ammo {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Refill {
-    /// Full again once the vehicle has stood still on the ground for this many ticks.
-    Parked(u32),
     /// One more every this many ticks while not full.
     Regrow(u32),
     /// Full again this many ticks after the last round fired: a crew loading every tube at once, which

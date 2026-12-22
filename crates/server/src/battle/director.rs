@@ -3,7 +3,7 @@
 
 use super::{Battle, Enlisted, Place, SIDES, count, side_of};
 use crate::entities::{Respawn, With};
-use crate::game::{Bot, Crew, Died, Game, Mounts, Player, Seats, Vehicle, World};
+use crate::game::{Bot, Crew, Died, Game, Player, Seats, Vehicle, World};
 use crate::mechanics::{DRIVER, Graph, alight, gunner_seat, human, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
 use shared::consts::{BLUE_COLOR, KIND_PBV, KIND_PLANE, KIND_TANK, KIND_TECHNICAL, RED_COLOR, TICK_RATE};
 use shared::protocol::NOTICE_SAY;
@@ -126,9 +126,7 @@ const TURNS: f64 = 0.65;
 /// Those who have come back form up where they did and set out together, for this long at a time, seconds:
 /// one by one they would be shot one by one.
 const SETS_OUT: f32 = 8.0;
-/// Racks are filled within this of the base's edge, metres, and planes start this high over the ground
-/// at this speed, metres and m/s.
-const REARMS: f32 = 250.0;
+/// Planes start this high over the ground at this speed, metres and m/s.
 const SENT_UP_AT: (f32, f32) = (80.0, 42.0);
 /// The ground made ready for walking round each place before it starts, metres past its edge.
 const PREPARED: f32 = 50.0;
@@ -369,7 +367,7 @@ impl Director {
         }
     }
 
-    /// The planes: racks filled over the base, and a pilot with a plane whole and on the ground there
+    /// The planes: a pilot with a plane whole and on the ground there
     /// started in the air over it. None of them lands, and one that has come down whole is fetched home.
     fn air(&mut self, world: &mut World, battle: &Battle, side: usize) {
         let base = &battle.bases[side];
@@ -380,17 +378,6 @@ impl Director {
                 continue;
             }
             let Some(pose) = world.physics.car_pose(unit.vid) else { continue };
-            let at = [pose.position[0], pose.position[2]];
-            if far(at, base.at) < base.radius + REARMS
-                && let Some(mut mounts) = world.entities.get_mut::<Mounts>(unit.vid)
-            {
-                let defs = mounts.defs;
-                for (mount, def) in mounts.state.iter_mut().zip(defs) {
-                    if let Some(ammo) = def.ammo {
-                        mount.ammo = ammo.full;
-                    }
-                }
-            }
             let Some(n) = self.posts[side].iter().position(|post| post.unit == Some((u, DRIVER))) else { continue };
             let Some(id) = self.posts[side][n].bot.filter(|&id| world.entities.alive(id)) else { continue };
             let aboard = world.entities.get::<Player>(id).is_some_and(|player| player.seat.is_some_and(|seat| seat.vehicle == unit.vid));
@@ -398,11 +385,8 @@ impl Director {
             let down = aboard && vec3::length(pose.velocity) < 4.0;
             if aboard && !down {
                 unit.waited = 0;
-                // With no bombs left it goes by way of the base.
-                let empty = world.entities.get::<Mounts>(unit.vid).is_some_and(|mounts| mounts.state.iter().zip(mounts.defs).any(|(mount, def)| def.ammo.is_some() && mount.ammo == 0));
-                let over = if empty { base.at } else { ahead };
-                if let Some(mut bot) = world.entities.get_mut::<Bot>(id).filter(|bot| bot.route.last() != Some(&over)) {
-                    bot.route = vec![over];
+                if let Some(mut bot) = world.entities.get_mut::<Bot>(id).filter(|bot| bot.route.last() != Some(&ahead)) {
+                    bot.route = vec![ahead];
                 }
                 continue;
             }

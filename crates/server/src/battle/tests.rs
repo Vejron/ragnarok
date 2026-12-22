@@ -104,6 +104,87 @@ fn a_soldier_comes_back_only_in_the_base_or_on_a_point_its_side_holds_with_no_en
     assert!(!battle.may_return(0, [100.0, 5.0], |_: &Place| [4, 1]), "contested");
 }
 
+/// How a battle looks, gathered once a second: whether the vehicles stand in heaps, whether those who
+/// attack come from more than one side, and how long someone on foot lasts near an enemy's vehicle.
+#[derive(Default)]
+struct Looks {
+    /// Crewed vehicles seen on the ground, and those with another vehicle's middle within 8 m, and within 5 m.
+    vehicles: [u32; 3],
+    /// How far it is from a vehicle near the point its side goes for to the nearest friend there, metres.
+    apart: Vec<f32>,
+    /// How far apart the ways are that those vehicles have come from, 0 all one way to 1 all round, and how often it was looked at.
+    round: (f32, u32),
+    /// Seconds soldiers have spent on foot within 120 m of an enemy's crewed vehicle, and how many died of it.
+    exposed: u32,
+    fell: u32,
+    near: std::collections::HashSet<u32>,
+}
+
+impl Looks {
+    fn at(&mut self, world: &World) {
+        use crate::game::Seats;
+        let Some(battle) = world.battle.as_ref().filter(|battle| battle.ended.is_none()) else { return };
+        let flat = |vid: u32| world.physics.car_pose(vid).map(|pose| [pose.position[0], pose.position[2]]);
+        let ground = |vid: u32| world.entities.get::<Vehicle>(vid).is_some_and(|vehicle| !vehicle_def(vehicle.kind).body.flies);
+        let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let all: Vec<(u32, [f32; 2])> = world.entities.all::<Vehicle>().filter(|&(vid, _)| ground(vid)).filter_map(|(vid, _)| Some((vid, flat(vid)?))).collect();
+        let crewed: Vec<(u32, u8, [f32; 2])> = world.entities.all::<Enlisted>().filter(|&(vid, _)| ground(vid) && !world.entities.dead(vid) && world.entities.get::<Seats>(vid).is_some_and(|seats| !seats.vacant())).filter_map(|(vid, side)| Some((vid, side.0, flat(vid)?))).collect();
+        for &(vid, side, at) in &crewed {
+            // Those still parked in their base are not in a heap.
+            if battle.bases[side_of(side).unwrap()].holds(at) {
+                continue;
+            }
+            let nearest = all.iter().filter(|other| other.0 != vid).map(|other| far(at, other.1)).fold(f32::MAX, f32::min);
+            self.vehicles[0] += 1;
+            self.vehicles[1] += u32::from(nearest < 8.0);
+            self.vehicles[2] += u32::from(nearest < 5.0);
+        }
+        for side in [0, 1] {
+            let target = battle.target(side).at;
+            let there: Vec<[f32; 2]> = crewed.iter().filter(|c| c.1 == SIDES[side] && far(c.2, target) < 250.0).map(|c| c.2).collect();
+            if there.len() < 3 {
+                continue;
+            }
+            for (n, &at) in there.iter().enumerate() {
+                self.apart.push(there.iter().enumerate().filter(|other| other.0 != n).map(|other| far(at, *other.1)).fold(f32::MAX, f32::min));
+            }
+            let sum = there.iter().fold([0.0, 0.0], |sum, &at| {
+                let d = far(at, target).max(1.0);
+                [sum[0] + (at[0] - target[0]) / d, sum[1] + (at[1] - target[1]) / d]
+            });
+            self.round.0 += 1.0 - sum[0].hypot(sum[1]) / there.len() as f32;
+            self.round.1 += 1;
+        }
+        self.fell += self.near.iter().filter(|&&id| world.entities.get::<Player>(id).is_some() && !world.entities.alive(id)).count() as u32;
+        self.near = world
+            .entities
+            .all::<Player>()
+            .filter(|(id, player)| player.seat.is_none() && world.entities.alive(*id))
+            .filter(|(_, player)| {
+                let at = [player.character.position[0], player.character.position[2]];
+                crewed.iter().any(|c| c.1 != player.team && far(c.2, at) < 120.0)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        self.exposed += self.near.len() as u32;
+    }
+
+    fn print(&mut self) {
+        self.apart.sort_by(f32::total_cmp);
+        let share = |n: u32| 100.0 * n as f32 / self.vehicles[0].max(1) as f32;
+        println!(
+            "LOOKS within 8 m {:.1}% within 5 m {:.1}% | at the target: {:.1} m to the nearest friend (p10 {:.1}), spread round it {:.2} | on foot near vehicles: {:.0} s a death ({} deaths)",
+            share(self.vehicles[1]),
+            share(self.vehicles[2]),
+            self.apart.get(self.apart.len() / 2).unwrap_or(&0.0),
+            self.apart.get(self.apart.len() / 10).unwrap_or(&0.0),
+            self.round.0 / self.round.1.max(1) as f32,
+            self.exposed as f32 / self.fell.max(1) as f32,
+            self.fell
+        );
+    }
+}
+
 /// Not a regression test: a whole battle of the armies alone, minute by minute, on world
 /// `RAGNAROK_WORLD` with the scenario beside it. `SEED` numbers its first entity, which makes it
 /// another battle, and `MINUTES` cuts it short.
@@ -124,6 +205,7 @@ fn a_battle_of_the_armies_alone() {
     let mut took = Vec::new();
     let mut seconds = 0;
     let mut held = [0; 2];
+    let mut looks = Looks::default();
     while seconds < setting("MINUTES", 21) * 60 {
         for _ in 0..TICK_RATE {
             let started = std::time::Instant::now();
@@ -136,6 +218,7 @@ fn a_battle_of_the_armies_alone() {
             }
         }
         seconds += 1;
+        looks.at(&game.world);
         let battle = game.world.battle.as_ref().unwrap();
         if seconds % 60 != 0 && battle.ended.is_none() {
             continue;
@@ -165,6 +248,7 @@ fn a_battle_of_the_armies_alone() {
             break;
         }
     }
+    looks.print();
     took.sort();
     println!("a tick: p50 {:?} p99 {:?} worst {:?}", took[took.len() / 2], took[took.len() * 99 / 100], took[took.len() - 1]);
 }

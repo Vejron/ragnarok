@@ -167,7 +167,6 @@ fn aim(aim: Aim) -> Value {
 fn ammo(ammo: Option<Ammo>) -> Value {
     ammo.map_or(Value::Null, |Ammo { full, refill }| {
         let (how, ticks) = match refill {
-            Refill::Parked(t) => ("parked", t),
             Refill::Regrow(t) => ("regrow", t),
             Refill::Reload(t) => ("reload", t),
         };

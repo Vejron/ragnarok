@@ -4220,8 +4220,8 @@
           },
           "ammo": {
             "full": 4,
-            "refill": "parked",
-            "refillS": 3.0
+            "refill": "regrow",
+            "refillS": 30.0
           },
           "cooldownS": 0.5,
           "fire": {
@@ -4405,8 +4405,8 @@
           },
           "ammo": {
             "full": 4,
-            "refill": "parked",
-            "refillS": 3.0
+            "refill": "regrow",
+            "refillS": 30.0
           },
           "cooldownS": 0.5,
           "fire": {

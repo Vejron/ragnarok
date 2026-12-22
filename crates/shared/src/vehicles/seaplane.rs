@@ -211,7 +211,7 @@ const MOUNTS: &[MountDef] = &[
         spread: 0.0,
         recoil: 0.0,
         heat: 0.0,
-        ammo: Some(Ammo { full: PLANE_BOMBS, refill: Refill::Parked(PLANE_REARM_TICKS) }),
+        ammo: Some(Ammo { full: PLANE_BOMBS, refill: Refill::Regrow(PLANE_BOMB_REGROW_TICKS) }),
         // The rack only lets go in the air, where the bomb has room to fall clear.
         needs: &[Need::Height(PLANE_BOMB_MIN_HEIGHT)],
         show: Show::Rack,

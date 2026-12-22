@@ -74,7 +74,7 @@ fn work(world: &mut World, vid: u32, def: &MountDef, mut mount: Mount, pose: &Ca
     mount.cooldown = mount.cooldown.saturating_sub(1);
     cool(&mut mount.heat, &mut mount.jammed);
     if let Some(ammo) = def.ammo {
-        refill(world, &mut mount, ammo, pose);
+        refill(&mut mount, ammo);
     }
     if let Aim::Bore { .. } = def.aim {
         mount.yaw = 0.0;
@@ -158,17 +158,8 @@ fn work(world: &mut World, vid: u32, def: &MountDef, mut mount: Mount, pose: &Ca
 }
 
 /// A mount that can run out getting more, whoever is in its seat.
-fn refill(world: &World, mount: &mut Mount, ammo: Ammo, pose: &CarPose) {
+fn refill(mount: &mut Mount, ammo: Ammo) {
     match ammo.refill {
-        Refill::Parked(ticks) => {
-            // Over the ground or the water: afloat, it still heaves with the swell.
-            let speed = pose.velocity[0].hypot(pose.velocity[2]);
-            let parked = speed < 0.5 && height(world, pose) < 2.0;
-            mount.refill = if parked { mount.refill + 1 } else { 0 };
-            if mount.refill >= ticks {
-                mount.ammo = ammo.full;
-            }
-        }
         Refill::Reload(ticks) => {
             // Firing starts the count over (`work`).
             mount.refill = if mount.ammo < ammo.full { mount.refill + 1 } else { 0 };

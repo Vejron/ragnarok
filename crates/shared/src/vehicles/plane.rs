@@ -101,13 +101,13 @@ pub const PLANE_REAR_COOLDOWN_TICKS: u32 = 8;
 pub const PLANE_REAR_HEAT: f32 = 16.5;
 /// Bombs on the rack under the fuselage, one dropped at most every `PLANE_BOMB_COOLDOWN_TICKS`. A
 /// bomb leaves with the plane's velocity and falls; it bursts on the first thing it meets. The
-/// rack fills again on the ground once the plane has stood still for `PLANE_REARM_TICKS`.
+/// rack gets one more every `PLANE_BOMB_REGROW_TICKS`, in the air or on the ground.
 pub const PLANE_BOMBS: u8 = 4;
 pub const PLANE_BOMB_PIVOT: [f32; 3] = [0.0, -0.85, -0.3];
 pub const PLANE_BOMB_COOLDOWN_TICKS: u32 = 30;
 /// The rack holds on to its bombs below this height above the ground, metres.
 pub const PLANE_BOMB_MIN_HEIGHT: f32 = 4.0;
-pub const PLANE_REARM_TICKS: u32 = 3 * TICK_RATE;
+pub const PLANE_BOMB_REGROW_TICKS: u32 = 30 * TICK_RATE;
 /// The pilot behind the wings, the gunner standing in the ring.
 pub const PLANE_SEAT_HEADS: [[f32; 3]; 2] = [[0.0, 0.98, -0.45], [0.0, 1.15, 0.7]];
 
@@ -256,7 +256,7 @@ const MOUNTS: &[MountDef] = &[
         spread: 0.0,
         recoil: 0.0,
         heat: 0.0,
-        ammo: Some(Ammo { full: PLANE_BOMBS, refill: Refill::Parked(PLANE_REARM_TICKS) }),
+        ammo: Some(Ammo { full: PLANE_BOMBS, refill: Refill::Regrow(PLANE_BOMB_REGROW_TICKS) }),
         // The rack only lets go in the air, where the bomb has room to fall clear.
         needs: &[Need::Height(PLANE_BOMB_MIN_HEIGHT)],
         show: Show::Rack,

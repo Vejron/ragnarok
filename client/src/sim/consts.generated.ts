@@ -3790,7 +3790,7 @@ export const PLANE_REAR_HEAT = 16.5
 /**
  * Bombs on the rack under the fuselage, one dropped at most every `PLANE_BOMB_COOLDOWN_TICKS`. A
  * bomb leaves with the plane's velocity and falls; it bursts on the first thing it meets. The
- * rack fills again on the ground once the plane has stood still for `PLANE_REARM_TICKS`.
+ * rack gets one more every `PLANE_BOMB_REGROW_TICKS`, in the air or on the ground.
  */
 export const PLANE_BOMBS = 4
 export const PLANE_BOMB_PIVOT = [0.0, -0.85, -0.3] as const
@@ -3798,7 +3798,7 @@ export const PLANE_BOMB_COOLDOWN_TICKS = 30
 
 /** The rack holds on to its bombs below this height above the ground, metres. */
 export const PLANE_BOMB_MIN_HEIGHT = 4.0
-export const PLANE_REARM_TICKS = 3 * TICK_RATE
+export const PLANE_BOMB_REGROW_TICKS = 30 * TICK_RATE
 
 /** The pilot behind the wings, the gunner standing in the ring. */
 export const PLANE_SEAT_HEADS = [[0.0, 0.98, -0.45], [0.0, 1.15, 0.7]] as const

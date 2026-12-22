@@ -409,8 +409,8 @@ take off along.
   along the nose (`Aim::Fixed`, `Muzzle::Turns`), heat and jam.
 - **Bombs.** C drops one from the belly rack (`Fire::Drop`), only above a minimum height
   (`Need::Height`). A bomb leaves with the plane's speed and bursts on what it meets. The pilot sees
-  its fall as a ribbon ([VEHICLES.md](VEHICLES.md), the bomb sight). The rack refills after the plane
-  has stood still on the ground for a few seconds (`Refill::Parked`).
+  its fall as a ribbon ([VEHICLES.md](VEHICLES.md), the bomb sight). The rack holds four
+  and gets one back every 30 s, in the air or on the ground (`Refill::Regrow`).
 - **Rear gun.** A 7.92 mm machine gun on a ring that turns all the way round but holds fire near the
   nose, where the pilot's head is (`Need::Clear`).
 - **Sound.** A buzzy rotary whose note follows airspeed and throttle, a propeller beat, the wind in the
