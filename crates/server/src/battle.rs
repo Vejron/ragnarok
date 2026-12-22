@@ -12,7 +12,7 @@ use shared::vehicles::vehicle_def;
 
 mod director;
 
-pub use director::{Army, Director, outfit};
+pub use director::{Army, Director, KINDS, outfit};
 
 /// How long one more fighter than the enemy takes over a point, and how long `CROWD` more or above
 /// take, seconds.

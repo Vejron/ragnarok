@@ -13,6 +13,12 @@ use sim::CarPose;
 const TOP: f32 = 13.0;
 /// The share of that it goes at while its gunner has someone in sight.
 const FIGHTING: f32 = 0.75;
+/// The share of it the head of a column goes at while the rest catch up.
+const WAITING: f32 = 0.4;
+/// How far behind the one before a vehicle in a column keeps, metres from middle to middle, and how much
+/// faster it goes for every metre it is further back, m/s.
+const COLUMN: f32 = 20.0;
+const CATCHES_UP: f32 = 0.35;
 /// Close enough to a point of the route to head for the next, metres, and this much more a m/s.
 const REACHED: f32 = 5.0;
 const REACHED_PER_SPEED: f32 = 0.4;
@@ -46,6 +52,11 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
         new_goal(bot);
     }
     let Some(&goal) = bot.route.get(bot.next) else { return halt };
+    if bot.drill.halt {
+        // Told to stand, it is not stuck.
+        new_goal(bot);
+        return halt;
+    }
     let spec = &vehicle_def(kind).spec;
     let wheeled = spec.steer_lock > 0.0;
     let mut limit = TOP.min(spec.cruise_speed());
@@ -53,7 +64,21 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
     if fights {
         limit *= FIGHTING;
     }
+    if bot.drill.slow {
+        limit *= WAITING;
+    }
     let to = [goal[0], at[1], goal[1]];
+    // Behind another in a column it keeps its distance, and stops when that one does.
+    if let Some(ahead) = bot.drill.behind.and_then(|other| world.physics.car_pose(other)) {
+        let gap = distance_2d(at, ahead.position);
+        if gap < COLUMN * 2.5 && wrap_angle(heading(at, ahead.position) - pose.yaw()).abs() < PI / 2.0 {
+            limit = limit.min((ahead.forward_speed.max(0.0) + (gap - COLUMN) * CATCHES_UP).max(0.0));
+            if limit < 0.5 {
+                new_goal(bot);
+                return halt;
+            }
+        }
+    }
     let turn = bot.route.get(bot.next + 1).map_or(0.0, |&[x, z]| wrap_angle(heading(to, [x, at[1], z]) - heading(at, to)).abs());
     if turn > SHARP {
         let corner = (2.0 * CORNER * (1.0 - turn / PI)).max(1.5);

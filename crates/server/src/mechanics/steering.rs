@@ -85,6 +85,13 @@ pub(crate) fn clear(world: &World, own: u32, kind: u8, pose: &CarPose, yaw: f32,
     free
 }
 
+/// Whether a vehicle can get over the ground at `[x, z]`, `rise` metres above that a few metres before: no
+/// water it cannot wade there, and no bank too steep.
+pub(crate) fn passable(world: &World, [x, z]: [f32; 2], rise: f32) -> bool {
+    let deep = world.physics.water_level(x, z).is_some_and(|level| level - world.map.ground.height_at(x, z) > WADE);
+    !deep && rise <= STEEP && world.map.is_inside((x * 100.0) as i32, (z * 100.0) as i32)
+}
+
 /// Which way vehicle `vid` of `kind`, at `pose` doing `speed` m/s, should head when it wants to go
 /// along `want` (radians), and the fastest it may go to stop short of what is ahead that way, m/s.
 /// `lean` is the side it went round last (+1, -1 or 0), kept for next time.

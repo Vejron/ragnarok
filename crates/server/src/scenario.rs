@@ -22,7 +22,7 @@ use std::path::Path;
 
 mod horde;
 
-use crate::battle::{Army, Battle, Place};
+use crate::battle::{Army, Battle, KINDS, Place};
 
 /// Longest text a notice may carry, characters.
 const MAX_TEXT: usize = 200;
@@ -87,16 +87,16 @@ struct PlaceSpec {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct ArmySpec {
-    tanks: usize,
-    pbvs: usize,
-    technicals: usize,
+    /// The vehicles of each platoon, by the names in `battle::KINDS`.
+    platoons: Vec<Vec<String>>,
     planes: usize,
     infantry: usize,
 }
 
 impl Default for ArmySpec {
     fn default() -> Self {
-        Self { tanks: 6, pbvs: 4, technicals: 8, planes: 3, infantry: 3 }
+        let platoons = [["tank", "tank", "strf"], ["tank", "tank", "pbv"], ["tank", "tank", "strf"], ["strf", "pbv", "technical"], ["strf", "pbv", "technical"]];
+        Self { platoons: platoons.map(|platoon| platoon.map(str::to_owned).to_vec()).to_vec(), planes: 3, infantry: 3 }
     }
 }
 
@@ -464,7 +464,12 @@ impl Scenario {
                 bail!("a battle lasts up to 120 minutes, not {}", b.minutes);
             }
             let a = &b.army;
-            let army = Army { tanks: a.tanks, pbvs: a.pbvs, technicals: a.technicals, planes: a.planes, infantry: a.infantry };
+            let kind = |name: &String| KINDS.iter().find(|(known, _)| known == name).map(|&(_, kind)| kind).with_context(|| format!("no vehicle {name:?} for a platoon: {}", KINDS.map(|(known, _)| known).join(", ")));
+            let platoons = a.platoons.iter().map(|names| names.iter().map(kind).collect::<Result<Vec<u8>>>()).collect::<Result<Vec<_>>>()?;
+            if platoons.len() > 8 || platoons.iter().any(|platoon| platoon.is_empty() || platoon.len() > 5) {
+                bail!("an army has up to 8 platoons, of 1 to 5 vehicles");
+            }
+            let army = Army { platoons, planes: a.planes, infantry: a.infantry };
             if army.soldiers() == 0 || 2 * army.soldiers() > crate::game::MAX_BOTS {
                 bail!("an army of {} soldiers: there is room for 1 to {} a side", army.soldiers(), crate::game::MAX_BOTS / 2);
             }

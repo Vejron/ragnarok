@@ -287,6 +287,8 @@ pub struct Bot {
     pub hit_from: Option<[f32; 3]>,
     /// Under orders in a battle: it goes down its route once, without dawdling, and stays at its end.
     pub march: bool,
+    /// Under orders at the wheel: how to go down the route.
+    pub drill: Drill,
     /// At the stick of a plane: whom it is after, and for how long yet.
     pub sortie: crate::mechanics::Sortie,
     /// The vehicle it crews and its seat there, when it is one of a crew.
@@ -390,6 +392,22 @@ impl Default for Walk {
     }
 }
 
+/// How a driver in a platoon goes down its route (GAME-MODES.md#how-the-armies-fight).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Drill {
+    /// It stands where it is.
+    pub halt: bool,
+    /// The vehicle it keeps behind in the column.
+    pub behind: Option<u32>,
+    /// It goes slowly, for those behind to catch up.
+    pub slow: bool,
+}
+
+impl Drill {
+    /// Waiting to set out.
+    pub const STAY: Drill = Drill { halt: true, behind: None, slow: false };
+}
+
 /// How a bot shoots.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Aim {
@@ -434,6 +452,7 @@ impl Bot {
             strafe_last: 0,
             hit_from: None,
             march: false,
+            drill: Drill::default(),
             sortie: Default::default(),
             crew: None,
             temper: Temper::EVEN,

@@ -101,7 +101,7 @@ pub struct Game {
     /// The world's scenario, if it has one (see `scenario`).
     pub scenario: Option<Scenario>,
     /// Who runs the armies of the world's battle, if it has one (see `battle`).
-    director: Option<crate::battle::Director>,
+    pub(crate) director: Option<crate::battle::Director>,
     /// Where signed-in players' statistics go to be written down (`accounts::Accounts::writer`), when
     /// accounts are kept.
     pub stats_writer: Option<mpsc::UnboundedSender<crate::accounts::Save>>,

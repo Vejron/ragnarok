@@ -1,0 +1,515 @@
+//! The platoons an army fights in: two or three vehicles, and the troops in the back of one of them, that
+//! make ready together, drive to the front in a column, spread out in a line when they meet the enemy and
+//! come at a point from a side of their own. One that has been shot to pieces falls back and makes ready again.
+
+use super::*;
+use crate::mechanics::passable;
+
+/// What a platoon is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum State {
+    /// At the rally, waiting for all its vehicles.
+    Forming,
+    /// On the road, in a column.
+    Marching,
+    /// Spread out where it is going, or on its way in.
+    Fighting,
+    /// What is left of it on its way back to the rally.
+    FallingBack,
+}
+
+/// The side a platoon comes at a place from, seen from where its army does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Wing {
+    Front,
+    Left,
+    Right,
+}
+
+impl Wing {
+    /// How far round the place that is from straight on, radians.
+    fn turn(self) -> f32 {
+        match self {
+            Wing::Front => 0.0,
+            Wing::Left => -ROUND,
+            Wing::Right => ROUND,
+        }
+    }
+}
+
+/// How far round a place a flanking platoon goes, radians.
+const ROUND: f32 = 1.35;
+/// A platoon leaves the road and spreads out this near where it is going, metres, or this near once it has
+/// met the enemy.
+const SPREADS_FROM: f32 = 150.0;
+const MET_FROM: f32 = 300.0;
+/// It lines up this far outside the edge of the place before it goes in, metres, with this much between
+/// two vehicles.
+const LINES_UP: f32 = 70.0;
+const APART: f32 = 27.0;
+/// The line is never nearer another vehicle of the army than this, metres.
+const ROOM: f32 = 13.0;
+/// It goes in once the most of it is within this of its line, metres, or after this long, seconds. For as long as
+/// `TOGETHER` it waits, firing, for the other platoons on their way to the same place that are this near it, metres,
+/// so that they go in from all their sides at once.
+const IN_LINE: f32 = 25.0;
+const LINED_UP_BY: u32 = 55;
+const TOGETHER: u32 = 40;
+const ON_THEIR_WAY: f32 = 550.0;
+/// With the enemy in sight half the platoon stands and fires while the other half drives, this long at a time, seconds.
+const BOUND: u32 = 6;
+/// The next platoon leaves this long after the last, seconds, and on the offensive.
+const NEXT: u32 = 20;
+const NEXT_PRESSED: u32 = 12;
+/// A column this long waits for its last, metres, and a vehicle that has stood still this long is not waited for, seconds.
+const STRAGGLES: f32 = 75.0;
+const STUCK: u32 = 8;
+/// How long a carrier waits for its troops to climb in or out, seconds, and from how near they come, metres.
+const BOARDING: u32 = 14;
+const UNLOADING: u32 = 5;
+const RIDES_ON: f32 = 60.0;
+/// Further than this it goes by road, metres, unless it is going round a place. Across country there is a point every `STRIDE` metres,
+/// and the ground is looked at every `PACE`.
+const BY_ROAD: f32 = 260.0;
+const ROUND_FROM: f32 = 480.0;
+const STRIDE: f32 = 30.0;
+const PACE: f32 = 4.0;
+/// Ground that rises more than this from one look to the next stops any vehicle, metres; a lesser bank it finds a way round.
+const CLIFF: f32 = 2.8;
+
+pub(super) struct Platoon {
+    pub units: Vec<usize>,
+    pub state: State,
+    /// Ticks it has been doing that.
+    pub since: u32,
+    /// Where it is sent, and whether to hold it rather than take it.
+    pub place: Option<(Place, bool)>,
+    pub wing: Wing,
+    /// Whether it has lined up and is going in.
+    pub inside: bool,
+    /// How many vehicles it set out with.
+    strength: usize,
+    /// Whether it was shot to pieces in the enemy's offensive that is on: it waits that out.
+    pub fell: bool,
+}
+
+impl Platoon {
+    pub fn new(units: Vec<usize>) -> Self {
+        Self { units, state: State::Forming, since: 0, place: None, wing: Wing::Front, inside: false, strength: 0, fell: false }
+    }
+
+    fn begin(&mut self, state: State) {
+        (self.state, self.since, self.inside) = (state, 0, false);
+    }
+}
+
+/// The direction from `a` to `b`, one metre long.
+fn towards(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+    let d = far(a, b).max(1e-3);
+    [(b[0] - a[0]) / d, (b[1] - a[1]) / d]
+}
+
+fn turned([x, z]: [f32; 2], by: f32) -> [f32; 2] {
+    let (sin, cos) = by.sin_cos();
+    [x * cos - z * sin, x * sin + z * cos]
+}
+
+/// Where the `n`-th of `count` vehicles stands in a line across `out` (the way it looks from the place), `back`
+/// metres from the middle of `place`.
+fn in_line(place: &Place, out: [f32; 2], back: f32, apart: f32, n: usize, count: usize) -> [f32; 2] {
+    let along = (n as f32 - (count as f32 - 1.0) / 2.0) * apart;
+    [place.at[0] + out[0] * back - out[1] * along, place.at[1] + out[1] * back + out[0] * along]
+}
+
+/// The way straight across country from `from` to `to`, if a vehicle can drive it: no water, no bank too steep, and
+/// not mostly houses. What little stands in the way it steers round.
+pub(super) fn across(world: &World, from: [f32; 2], to: [f32; 2]) -> Option<Vec<[f32; 2]>> {
+    let (length, dir) = (far(from, to), towards(from, to));
+    let on = |out: f32| [from[0] + dir[0] * out, from[1] + dir[1] * out];
+    let steps = (length / PACE).ceil().max(1.0) as usize;
+    let mut last = world.map.ground.height_at(from[0], from[1]);
+    let mut blocked = 0;
+    for step in 1..=steps {
+        let [x, z] = on(length * step as f32 / steps as f32);
+        let ground = world.map.ground.height_at(x, z);
+        let rise = ground - last;
+        if rise > CLIFF || !passable(world, [x, z], 0.0) {
+            return None;
+        }
+        blocked += usize::from(!passable(world, [x, z], rise) || !spawn_usable(&world.map, [x, z].map(to_cm)));
+        last = ground;
+    }
+    if blocked * 4 > steps {
+        return None;
+    }
+    let mut way: Vec<[f32; 2]> = (1..(length / STRIDE) as usize).map(|n| on(n as f32 * STRIDE)).filter(|&at| spawn_usable(&world.map, at.map(to_cm))).collect();
+    way.push(to);
+    Some(way)
+}
+
+impl Director {
+    /// What each platoon of `side` is doing, in a few letters, for a test to print.
+    #[cfg(test)]
+    pub fn platoons(&self, side: usize) -> String {
+        let one = |platoon: &Platoon| {
+            let doing = match (platoon.state, platoon.inside) {
+                (State::Forming, _) => "form",
+                (State::Marching, _) => "march",
+                (State::Fighting, false) => "line",
+                (State::Fighting, true) => "in",
+                (State::FallingBack, _) => "back",
+            };
+            let out = platoon.units.iter().filter(|&&u| self.units[side][u].out).count();
+            format!("{doing}{out}{}", ["F", "L", "R"][platoon.wing as usize])
+        };
+        self.platoons[side].iter().map(one).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The bot at the wheel of unit `u`, if one is and the vehicle is whole.
+    fn driver(&self, world: &World, side: usize, u: usize) -> Option<u32> {
+        let vid = self.units[side][u].vid;
+        let id = world.entities.get::<Seats>(vid)?.rider(DRIVER)?;
+        (!world.entities.dead(vid) && world.entities.alive(id) && world.entities.has::<Bot>(id)).then_some(id)
+    }
+
+    /// Whether the gunner of unit `u` has an enemy on the ground in sight.
+    fn sees(&self, world: &World, side: usize, u: usize) -> bool {
+        let unit = &self.units[side][u];
+        let gunner = gunner_seat(unit.kind).and_then(|index| world.entities.get::<Seats>(unit.vid)?.rider(index));
+        let Some(target) = gunner.and_then(|id| world.entities.get::<Bot>(id).filter(|bot| bot.sight.sees)?.sight.target) else { return false };
+        let ridden = world.entities.get::<Player>(target).and_then(|player| player.seat);
+        !ridden.and_then(|seat| world.entities.get::<Vehicle>(seat.vehicle)).is_some_and(|vehicle| shared::vehicles::vehicle_def(vehicle.kind).body.flies)
+    }
+
+    /// Sends unit `u` down `way`.
+    fn drive(&mut self, world: &mut World, side: usize, u: usize, way: Vec<[f32; 2]>) {
+        if let Some(id) = self.driver(world, side, u) {
+            send(world, id, way);
+        }
+    }
+
+    /// Where platoon `p` of `side` waits in the rally: each in a part of its own.
+    pub(super) fn assembly(&self, side: usize, p: usize) -> [f32; 2] {
+        let (rally, turn) = (&self.rally[side], p as f32 * std::f32::consts::TAU / self.platoons[side].len().max(1) as f32);
+        [rally.at[0] + rally.radius * 0.6 * turn.cos(), rally.at[1] + rally.radius * 0.6 * turn.sin()]
+    }
+
+    /// The platoon unit `u` of `side` belongs to.
+    pub(super) fn platoon_of(&self, side: usize, u: usize) -> Option<usize> {
+        self.platoons[side].iter().position(|platoon| platoon.units.contains(&u))
+    }
+
+    /// Where platoon `p` is wanted now, and whether to hold it.
+    pub(super) fn task(&self, battle: &Battle, side: usize, p: usize) -> (Place, bool) {
+        let holds = match self.posture(side) {
+            Posture::Even => p % 3 == 1,
+            Posture::Offensive => false,
+            Posture::Defensive => p.is_multiple_of(2),
+            Posture::AtBay => return (battle.bases[side].clone(), true),
+        };
+        if holds && battle.held[side] > 0 { (battle.front(side).clone(), true) } else { (battle.target(side).clone(), false) }
+    }
+
+    /// Half a second of platoon `p` of `side`.
+    pub(super) fn lead(&mut self, world: &mut World, battle: &Battle, side: usize, p: usize) {
+        self.platoons[side][p].since += EVERY;
+        let units = self.platoons[side][p].units.clone();
+        for &u in &units {
+            let here = flat(world, self.units[side][u].vid);
+            let unit = &mut self.units[side][u];
+            unit.still = if here.is_none_or(|at| far(at, unit.was) < 1.0) { unit.still + EVERY } else { 0 };
+            unit.was = here.unwrap_or(unit.was);
+            unit.boards = unit.boards.saturating_sub(EVERY);
+            unit.unloads = unit.unloads.saturating_sub(EVERY);
+        }
+        // Those that set out and are still in it.
+        let out: Vec<usize> = units.iter().copied().filter(|&u| self.units[side][u].out && !world.entities.dead(self.units[side][u].vid)).collect();
+        match self.platoons[side][p].state {
+            State::Forming => return self.form(world, battle, side, p),
+            State::FallingBack => {
+                let rally = self.rally[side].clone();
+                let there = out.iter().all(|&u| flat(world, self.units[side][u].vid).is_none_or(|at| far(at, rally.at) < rally.radius));
+                if there {
+                    for u in out {
+                        (self.units[side][u].out, self.units[side][u].spot) = (false, None);
+                        self.drill(world, side, u, Drill::default());
+                    }
+                    self.platoons[side][p].begin(State::Forming);
+                } else if self.platoons[side][p].place.as_ref().map(|(place, _)| &place.name) != Some(&rally.name) {
+                    self.fall_back(world, side, p);
+                }
+                return;
+            }
+            State::Marching | State::Fighting => {}
+        }
+        if out.is_empty() {
+            let fell = self.posture(side) == Posture::Defensive;
+            let platoon = &mut self.platoons[side][p];
+            (platoon.place, platoon.fell) = (None, fell);
+            platoon.begin(State::Forming);
+            return;
+        }
+        let task = self.task(battle, side, p);
+        // The last of a platoon goes back for the others, unless it is holding or has the place already.
+        let there = flat(world, self.units[side][out[0]].vid).is_some_and(|at| task.0.holds(at));
+        if out.len() == 1 && self.platoons[side][p].strength > 1 && !task.1 && !there {
+            self.platoons[side][p].fell = self.posture(side) == Posture::Defensive;
+            return self.fall_back(world, side, p);
+        }
+        if self.platoons[side][p].place.as_ref() != Some(&task) {
+            self.set_task(world, battle, side, p, task.clone(), &out);
+        }
+        // Whoever has just taken the wheel has to be told the way.
+        for &u in &out {
+            let driver = self.driver(world, side, u);
+            if driver.is_some() && driver != self.units[side][u].wheel {
+                (self.units[side][u].wheel, self.units[side][u].spot) = (driver, None);
+                if self.platoons[side][p].state == State::Marching {
+                    self.set_off(world, battle, side, p, &[u]);
+                }
+            }
+        }
+        let met = out.iter().any(|&u| self.sees(world, side, u));
+        if self.platoons[side][p].state == State::Marching {
+            let nearest = out.iter().filter_map(|&u| flat(world, self.units[side][u].vid)).map(|at| far(at, task.0.at)).fold(f32::MAX, f32::min);
+            if nearest - task.0.radius > if met { MET_FROM } else { SPREADS_FROM } - 45.0 {
+                return self.march(world, side, &out);
+            }
+            self.platoons[side][p].begin(State::Fighting);
+            tracing::debug!(side, platoon = p, place = task.0.name, wing = ?self.platoons[side][p].wing, met, "platoon spreads out");
+            for &u in &out {
+                let unit = &mut self.units[side][u];
+                (unit.spot, unit.unloads) = (None, UNLOADING * TICK_RATE);
+            }
+        }
+        self.fight(world, battle, side, p, &out, met);
+    }
+
+    /// Tells the driver of unit `u` how to drive its way.
+    fn drill(&self, world: &mut World, side: usize, u: usize, drill: Drill) {
+        if let Some(id) = self.driver(world, side, u)
+            && let Some(mut bot) = world.entities.get_mut::<Bot>(id)
+        {
+            bot.drill = drill;
+        }
+    }
+
+    /// Making ready: whole and crewed they wait for each other, and go when the one before has got clear.
+    fn form(&mut self, world: &mut World, battle: &Battle, side: usize, p: usize) {
+        let units = self.platoons[side][p].units.clone();
+        let rally = self.rally[side].clone();
+        let mut ready = Vec::new();
+        for &u in &units {
+            let Some(id) = self.driver(world, side, u) else { continue };
+            let unit = &mut self.units[side][u];
+            if let Some(mut bot) = world.entities.get_mut::<Bot>(id)
+                && !bot.route.is_empty()
+                && bot.drill != Drill::STAY
+            {
+                bot.route.clear();
+                bot.drill = Drill::STAY;
+            }
+            let gunner = gunner_seat(unit.kind).is_none_or(|index| world.entities.get::<Seats>(unit.vid).is_some_and(|seats| seats.rider(index).is_some()));
+            unit.waited = if gunner { 0 } else { unit.waited + EVERY };
+            if unit.held == 0 && (gunner || unit.waited >= WAIT_FOR_GUNNER * TICK_RATE) {
+                ready.push(u);
+            }
+        }
+        let (all, since) = (units.len(), self.platoons[side][p].since);
+        let patience = self.posture(side).makes_ready() * TICK_RATE;
+        let whole = ready.len() == all || (since > patience && ready.len() + 1 >= all) || since > 2 * patience;
+        if ready.is_empty() || !whole || self.gate[side] > 0 || self.platoons[side][p].fell {
+            return;
+        }
+        // Whoever else waits at the rally for a platoon that is out goes along, rather than alone.
+        let late: Vec<usize> = (0..self.platoons[side].len())
+            .filter(|&other| matches!(self.platoons[side][other].state, State::Marching | State::Fighting))
+            .flat_map(|other| self.platoons[side][other].units.clone())
+            .filter(|&u| {
+                let unit = &self.units[side][u];
+                !unit.out && unit.held == 0 && self.driver(world, side, u).is_some() && flat(world, unit.vid).is_some_and(|at| far(at, rally.at) < rally.radius + HOME)
+            })
+            .collect();
+        for &u in ready.iter().chain(&late) {
+            let unit = &mut self.units[side][u];
+            (unit.out, unit.spot, unit.still, unit.wheel) = (true, None, 0, None);
+        }
+        for u in late {
+            if let Some(platoon) = self.platoon_of(side, u) {
+                self.platoons[side][platoon].strength += 1;
+                self.set_off(world, battle, side, platoon, &[u]);
+            }
+        }
+        self.gate[side] = TICK_RATE * if self.posture(side) == Posture::Offensive { NEXT_PRESSED } else { NEXT };
+        self.platoons[side][p].strength = ready.len();
+        let task = self.task(battle, side, p);
+        tracing::debug!(side, platoon = p, vehicles = ready.len(), place = task.0.name, "platoon sets out");
+        self.set_task(world, battle, side, p, task, &ready);
+    }
+
+    /// Gives platoon `p`, of which `out` are in the field, a new place to take or hold, and sets it off there.
+    fn set_task(&mut self, world: &mut World, battle: &Battle, side: usize, p: usize, task: (Place, bool), out: &[usize]) {
+        // The front is the first one's, then a wing each.
+        let taken: Vec<Wing> = self.platoons[side].iter().enumerate().filter(|&(other, platoon)| other != p && matches!(platoon.state, State::Marching | State::Fighting) && platoon.place.as_ref() == Some(&task)).map(|(_, platoon)| platoon.wing).collect();
+        let first = self.first_wing[side];
+        let wing = if task.1 { Wing::Front } else { [Wing::Front, first, if first == Wing::Left { Wing::Right } else { Wing::Left }].into_iter().find(|wing| !taken.contains(wing)).unwrap_or(Wing::Front) };
+        let platoon = &mut self.platoons[side][p];
+        (platoon.place, platoon.wing) = (Some(task), wing);
+        platoon.begin(State::Marching);
+        for &u in out {
+            (self.units[side][u].spot, self.units[side][u].unloads) = (None, 0);
+        }
+        // The troops come along, if they are near enough and still there.
+        for &u in out {
+            let Some(at) = flat(world, self.units[side][u].vid) else { continue };
+            let mut waits = false;
+            for post in self.posts[side].iter_mut().filter(|post| post.unit.is_some_and(|(unit, index)| unit == u && index >= 2)) {
+                let Some(id) = post.bot.filter(|&id| world.entities.alive(id)) else { continue };
+                let on_foot = world.entities.get::<Player>(id).is_some_and(|player| player.seat.is_none());
+                if on_foot && flat(world, id).is_some_and(|there| far(there, at) < RIDES_ON) {
+                    (post.rides, post.sent, post.waited, waits) = (true, None, 0, true);
+                }
+            }
+            if waits {
+                self.units[side][u].boards = BOARDING * TICK_RATE;
+            }
+        }
+        self.set_off(world, battle, side, p, out);
+    }
+
+    /// Sends `out` of platoon `p` to its place, by road when that is far.
+    fn set_off(&mut self, world: &mut World, battle: &Battle, side: usize, p: usize, out: &[usize]) {
+        let to = self.platoons[side][p].place.as_ref().map_or(battle.target(side).at, |(place, _)| place.at);
+        for &u in out {
+            let Some(from) = world.physics.car_pose(self.units[side][u].vid).map(|pose| pose.position) else { continue };
+            let way = self.route(world, from, to, LEG);
+            self.drive(world, side, u, way);
+        }
+    }
+
+    /// What is left of platoon `p` goes back to the rally.
+    fn fall_back(&mut self, world: &mut World, side: usize, p: usize) {
+        let (rally, to) = (self.rally[side].clone(), self.assembly(side, p));
+        let platoon = &mut self.platoons[side][p];
+        if platoon.state != State::FallingBack {
+            tracing::debug!(side, platoon = p, "platoon falls back");
+            platoon.begin(State::FallingBack);
+        }
+        platoon.place = Some((rally, true));
+        for u in platoon.units.clone() {
+            if !self.units[side][u].out {
+                continue;
+            }
+            let Some(from) = world.physics.car_pose(self.units[side][u].vid).map(|pose| pose.position) else { continue };
+            let way = self.route(world, from, to, LEG);
+            self.drive(world, side, u, way);
+            self.drill(world, side, u, Drill::default());
+        }
+    }
+
+    /// In a column: each behind the one before, and the first no faster than the last can keep up.
+    fn march(&mut self, world: &mut World, side: usize, out: &[usize]) {
+        // One that has got stuck, or has nobody at the wheel, is not waited for.
+        let rolls = |u: usize| self.units[side][u].still < STUCK * TICK_RATE && self.driver(world, side, u).is_some();
+        let at = |u: usize| flat(world, self.units[side][u].vid);
+        let column: Vec<usize> = out.iter().copied().filter(|&u| rolls(u)).collect();
+        let long = column.windows(2).any(|pair| at(pair[0]).zip(at(pair[1])).is_some_and(|(a, b)| far(a, b) > STRAGGLES));
+        let boarding = out.iter().any(|&u| self.units[side][u].boards > 0 && self.troops_out(world, side, u));
+        for &u in out {
+            let ahead = column.iter().position(|&other| other == u).and_then(|n| n.checked_sub(1)).map(|n| self.units[side][column[n]].vid);
+            let first = column.first() == Some(&u);
+            self.drill(world, side, u, Drill { halt: boarding, behind: ahead, slow: first && long });
+        }
+    }
+
+    /// Whether any of the troops of unit `u` who mean to ride in it are not in it yet.
+    fn troops_out(&self, world: &World, side: usize, u: usize) -> bool {
+        self.posts[side].iter().filter(|post| post.rides && post.unit.is_some_and(|(unit, index)| unit == u && index >= 2)).filter_map(|post| post.bot).any(|id| world.entities.alive(id) && world.entities.get::<Player>(id).is_some_and(|player| player.seat.is_none()))
+    }
+
+    /// Whether any troops are still in the back of unit `u`.
+    fn troops_in(&self, world: &World, side: usize, u: usize) -> bool {
+        carries(self.units[side][u].kind) && world.entities.get::<Seats>(self.units[side][u].vid).is_some_and(|seats| (2..seats.len()).any(|index| seats.rider(index).is_some_and(|id| world.entities.has::<Bot>(id))))
+    }
+
+    /// Spread out: into a line outside the place, on the platoon's own side of it, and from there in.
+    fn fight(&mut self, world: &mut World, battle: &Battle, side: usize, p: usize, out: &[usize], met: bool) {
+        let Some((place, holds)) = self.platoons[side][p].place.clone() else { return };
+        let since = self.platoons[side][p].since;
+        if !self.platoons[side][p].inside {
+            let lined_up = out.iter().filter(|&&u| self.units[side][u].spot.zip(flat(world, self.units[side][u].vid)).is_some_and(|(spot, at)| far(spot, at) < IN_LINE)).count();
+            let near = Place { radius: place.radius + LINES_UP, ..place.clone() };
+            let nobody = count(world, &near)[1 - side] == 0;
+            let others_come = since < TOGETHER * TICK_RATE
+                && self.platoons[side].iter().enumerate().any(|(other, platoon)| {
+                    let same = other != p && platoon.place.as_ref().is_some_and(|(there, holds)| *there == place && !holds);
+                    let nears = || platoon.units.iter().filter(|&&u| self.units[side][u].out).filter_map(|&u| flat(world, self.units[side][u].vid)).any(|at| far(at, place.at) < ON_THEIR_WAY);
+                    let lined_up = || platoon.units.iter().all(|&u| !self.units[side][u].out || self.units[side][u].spot.zip(flat(world, self.units[side][u].vid)).is_some_and(|(spot, at)| far(spot, at) < IN_LINE));
+                    same && match platoon.state {
+                        State::Marching => nears(),
+                        State::Fighting => !platoon.inside && !lined_up(),
+                        _ => false,
+                    }
+                });
+            if holds || nobody || since > LINED_UP_BY * TICK_RATE || (lined_up * 2 > out.len() && !others_come) {
+                self.platoons[side][p].inside = true;
+                for &u in out {
+                    self.units[side][u].spot = None;
+                }
+            }
+        }
+        let inside = self.platoons[side][p].inside;
+        // Out from the place the way this platoon comes: from its own side, or towards the enemy when it holds.
+        let home = if battle.front(side).name == place.name { battle.bases[side].at } else { battle.front(side).at };
+        let out_from = if holds { towards(place.at, battle.target(side).at) } else { towards(place.at, home) };
+        for (n, &u) in out.iter().enumerate() {
+            let Some(here) = flat(world, self.units[side][u].vid) else { continue };
+            if self.units[side][u].spot.is_none() && self.driver(world, side, u).is_some() {
+                let mut turn = if holds { 0.0 } else { self.platoons[side][p].wing.turn() };
+                let line = |turn: f32| {
+                    let out_from = turned(out_from, turn);
+                    if holds {
+                        in_line(&place, out_from, place.radius * 0.55, APART.min(1.2 * place.radius / out.len() as f32), n, out.len())
+                    } else if inside {
+                        in_line(&place, out_from, place.radius * 0.35, APART.min(1.4 * place.radius / out.len() as f32), n, out.len())
+                    } else {
+                        in_line(&place, out_from, place.radius + LINES_UP, APART, n, out.len())
+                    }
+                };
+                let mut spot = self.free_spot(world, side, u, line(turn), inside.then_some(&place));
+                let round = turn != 0.0 && !inside;
+                let mut way = (far(here, spot) < if round { ROUND_FROM } else { BY_ROAD }).then(|| across(world, here, spot)).flatten();
+                // One that is far behind, or in an awkward spot, comes to the others by road as best it can.
+                let first = out.iter().all(|&other| self.units[side][other].spot.is_none());
+                if way.is_none() && round && first && far(here, spot) < ROUND_FROM {
+                    // There is no getting round that side: it comes from the front like the others.
+                    tracing::debug!(side, platoon = p, "no way round there");
+                    (self.platoons[side][p].wing, turn) = (Wing::Front, 0.0);
+                    spot = self.free_spot(world, side, u, line(turn), None);
+                    way = across(world, here, spot);
+                }
+                let way = way.unwrap_or_else(|| {
+                    let from = [here[0], world.map.ground.height_at(here[0], here[1]), here[1]];
+                    self.route(world, from, spot, LEG)
+                });
+                self.units[side][u].spot = Some(spot);
+                self.drive(world, side, u, way);
+            }
+            // By bounds, once the enemy is in sight: half of them stand and fire.
+            let turn = (since / (BOUND * TICK_RATE)) as usize % 2;
+            let bounds = met && out.len() > 1 && n % 2 != turn;
+            let unloads = self.units[side][u].unloads > 0 && self.troops_in(world, side, u);
+            self.drill(world, side, u, Drill { halt: bounds || unloads, behind: None, slow: false });
+        }
+    }
+
+    /// The ground nearest `wanted` where nothing of the army stands or is on its way to, inside `within` if that is given.
+    fn free_spot(&self, world: &World, side: usize, u: usize, wanted: [f32; 2], within: Option<&Place>) -> [f32; 2] {
+        let taken: Vec<[f32; 2]> = self.units[side].iter().enumerate().filter(|&(other, unit)| other != u && !unit.flies()).filter_map(|(_, unit)| unit.spot.filter(|_| unit.out).or_else(|| flat(world, unit.vid))).collect();
+        let around = (1..=4).flat_map(|ring| (0..8).map(move |k| (ring as f32 * 9.0, k as f32 * std::f32::consts::FRAC_PI_4)));
+        std::iter::once(wanted)
+            .chain(around.map(|(out, turn)| [wanted[0] + out * turn.cos(), wanted[1] + out * turn.sin()]))
+            .find(|&spot| within.is_none_or(|place| place.holds(spot)) && taken.iter().all(|&at| far(at, spot) > ROOM) && spawn_usable(&world.map, spot.map(to_cm)))
+            .unwrap_or(wanted)
+    }
+}

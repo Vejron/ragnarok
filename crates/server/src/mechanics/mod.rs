@@ -83,6 +83,7 @@ pub use titans::{Head as TitanHead, Titans, held_in as held_in_fist};
 pub use emergency::{Emergency, EmergencyCall, MEDIC_KIND, Medic, OFFICER_KIND, Officer, TEAM_SERVICES, officer_loadout, wanted_byte};
 pub use traffic::{Driver, Fleet, Traffic, TrafficCall, seat_crew};
 pub(crate) use traffic::{Graph, road_graph, road_way};
+pub(crate) use steering::passable;
 pub use vehicles::{Vehicles, add_tank, alight, park, take_home, remove_vehicle, seat, step_byte};
 pub(crate) use vehicles::reclaim_stranded;
 pub(crate) use fuel::byte as fuel_byte;

@@ -112,8 +112,9 @@ struct Looks {
     vehicles: [u32; 3],
     /// How far it is from a vehicle near the point its side goes for to the nearest friend there, metres.
     apart: Vec<f32>,
-    /// How far apart the ways are that those vehicles have come from, 0 all one way to 1 all round, and how often it was looked at.
-    round: (f32, u32),
+    /// How often two or more of those were on the ground there with an enemy, and how often some of them
+    /// were more than 50 degrees round the place from others.
+    round: (u32, u32),
     /// Seconds soldiers have spent on foot within 120 m of an enemy's crewed vehicle, and how many died of it.
     exposed: u32,
     fell: u32,
@@ -142,18 +143,19 @@ impl Looks {
         for side in [0, 1] {
             let target = battle.target(side).at;
             let there: Vec<[f32; 2]> = crewed.iter().filter(|c| c.1 == SIDES[side] && far(c.2, target) < 250.0).map(|c| c.2).collect();
-            if there.len() < 3 {
+            // Only where there is an enemy to come at.
+            if there.len() < 3 || count(world, &Place { radius: 150.0, ..battle.target(side).clone() })[1 - side] == 0 {
                 continue;
             }
             for (n, &at) in there.iter().enumerate() {
                 self.apart.push(there.iter().enumerate().filter(|other| other.0 != n).map(|other| far(at, *other.1)).fold(f32::MAX, f32::min));
             }
-            let sum = there.iter().fold([0.0, 0.0], |sum, &at| {
-                let d = far(at, target).max(1.0);
-                [sum[0] + (at[0] - target[0]) / d, sum[1] + (at[1] - target[1]) / d]
-            });
-            self.round.0 += 1.0 - sum[0].hypot(sum[1]) / there.len() as f32;
-            self.round.1 += 1;
+            let ways: Vec<f32> = there.iter().filter(|&&at| (20.0..200.0).contains(&far(at, target))).map(|at| (at[1] - target[1]).atan2(at[0] - target[0])).collect();
+            if ways.len() >= 2 {
+                self.round.0 += 1;
+                let wide = |a: f32, b: f32| (a - b).cos() < 50f32.to_radians().cos();
+                self.round.1 += u32::from(ways.iter().any(|&a| ways.iter().filter(|&&b| wide(a, b)).count() >= 2));
+            }
         }
         self.fell += self.near.iter().filter(|&&id| world.entities.get::<Player>(id).is_some() && !world.entities.alive(id)).count() as u32;
         self.near = world
@@ -173,12 +175,12 @@ impl Looks {
         self.apart.sort_by(f32::total_cmp);
         let share = |n: u32| 100.0 * n as f32 / self.vehicles[0].max(1) as f32;
         println!(
-            "LOOKS within 8 m {:.1}% within 5 m {:.1}% | at the target: {:.1} m to the nearest friend (p10 {:.1}), spread round it {:.2} | on foot near vehicles: {:.0} s a death ({} deaths)",
+            "LOOKS within 8 m {:.1}% within 5 m {:.1}% | at the target: {:.1} m to the nearest friend (p10 {:.1}), from two sides {:.0}% of the time | on foot near vehicles: {:.0} s a death ({} deaths)",
             share(self.vehicles[1]),
             share(self.vehicles[2]),
             self.apart.get(self.apart.len() / 2).unwrap_or(&0.0),
             self.apart.get(self.apart.len() / 10).unwrap_or(&0.0),
-            self.round.0 / self.round.1.max(1) as f32,
+            100.0 * self.round.1 as f32 / self.round.0.max(1) as f32,
             self.exposed as f32 / self.fell.max(1) as f32,
             self.fell
         );
@@ -240,7 +242,8 @@ fn a_battle_of_the_armies_alone() {
                     rolling += usize::from(game.world.entities.get::<Seats>(vid).is_some_and(|seats| !seats.vacant()));
                 }
             }
-            line += &format!(" | {alive} alive {home} home {far:4.0} m out, {rolling} crewed {wrecks} wrecks");
+            let platoons = game.director.as_ref().unwrap().platoons(side);
+            line += &format!(" | {alive} alive {home} home {far:4.0} m out, {rolling} crewed {wrecks} wrecks, {platoons}");
         }
         println!("{:2}:{:02} held {:?} taking {:.1?} kills {:?}{line}", seconds / 60, seconds % 60, battle.held, battle.taking, battle.kills);
         if let Some((outcome, _)) = battle.ended {
@@ -256,15 +259,20 @@ fn a_battle_of_the_armies_alone() {
 /// A flat world 600 m across with a battle for the point in the middle, two technicals and four
 /// soldiers a side.
 fn field() -> crate::game::Game {
-    field_of(Army { tanks: 0, pbvs: 0, technicals: 2, planes: 0, infantry: 4 }, 300)
+    field_of(Army { platoons: vec![vec![shared::consts::KIND_TECHNICAL; 2]], planes: 0, infantry: 4 }, 300)
 }
 
 /// The same with such armies, in a world that reaches `half` metres from its middle.
 fn field_of(army: Army, half: i32) -> crate::game::Game {
+    field_with(army, half, |_, _| 0)
+}
+
+/// The same on ground as high as `height` says, centimetres, for a point `[x, z]` in metres.
+fn field_with(army: Army, half: i32, height: impl Fn(i32, i32) -> i32) -> crate::game::Game {
     use shared::world::{WORLD_VERSION, WorldFile};
     let side = 121u32;
     let half = half * 100;
-    let ground = shared::terrain::Ground { origin: -half, cell: half / 60, side, heights: vec![0; (side * side) as usize] };
+    let ground = shared::terrain::Ground { origin: -half, cell: half / 60, side, heights: (0..side * side).map(|n| height(((n % side) as i32 * (half / 60) - half) / 100, ((n / side) as i32 * (half / 60) - half) / 100) as _).collect() };
     let map = WorldFile { version: WORLD_VERSION, half_extent: half, ground, spawns: vec![[0, 20_000]], ..Default::default() };
     let mut game = crate::game::Game::new(map, 0).unwrap();
     let place = |name: &str, x: f32, radius: f32| Place { name: name.into(), at: [x, 0.0], radius };
@@ -355,7 +363,7 @@ fn an_armys_empty_vehicle_is_spared_by_its_own_side_only() {
 fn planes_are_sent_up_over_the_base_and_fly_for_minutes_without_meeting_the_ground() {
     use crate::game::{Seats, Vehicle};
     // No guns on the ground, so that all there is to fly into is the ground.
-    let mut game = field_of(Army { tanks: 0, pbvs: 0, technicals: 0, planes: 2, infantry: 0 }, 1200);
+    let mut game = field_of(Army { platoons: vec![], planes: 2, infantry: 0 }, 1200);
     let planes: Vec<u32> = game.world.entities.all::<Vehicle>().filter(|(_, vehicle)| vehicle.kind == shared::consts::KIND_PLANE).map(|(id, _)| id).collect();
     assert_eq!(planes.len(), 6, "two a side with a pilot, and one each for people");
     steps(&mut game, 2.0);
@@ -368,4 +376,146 @@ fn planes_are_sent_up_over_the_base_and_fly_for_minutes_without_meeting_the_grou
             assert!(!game.world.entities.dead(vid) && pose.position[1] > 8.0, "{vid} at {:?} after {second} s", pose.position);
         }
     }
+}
+
+/// Blue's vehicles on the ground, with where they are.
+fn blues(game: &crate::game::Game) -> Vec<(u32, [f32; 2])> {
+    let mut all: Vec<(u32, [f32; 2])> = game.world.entities.all::<Enlisted>().filter(|&(vid, side)| side.0 == TEAM_BLUE && !vehicle_def(game.world.entities.of::<Vehicle>(vid).kind).body.flies).map(|(vid, _)| vid).filter_map(|vid| game.world.physics.car_pose(vid).map(|pose| (vid, [pose.position[0], pose.position[2]]))).collect();
+    all.sort_by_key(|&(vid, _)| vid);
+    all
+}
+
+/// Takes red's bots and vehicles out of the fight, so that blue does as it is told undisturbed.
+fn no_enemy(game: &mut crate::game::Game) {
+    let vehicles: Vec<u32> = game.world.entities.all::<Enlisted>().filter(|(_, side)| side.0 == TEAM_RED).map(|(vid, _)| vid).collect();
+    for vid in vehicles {
+        crate::mechanics::remove_vehicle(&mut game.world, vid);
+    }
+    let bots: Vec<u32> = game.world.entities.all::<Player>().filter(|(_, player)| player.team == TEAM_RED).map(|(id, _)| id).collect();
+    for id in bots {
+        if let Some(mut bot) = game.world.entities.get_mut::<crate::game::Bot>(id) {
+            bot.aim.skill = 0.0;
+        }
+        let mut player = game.world.entities.of_mut::<Player>(id);
+        player.surrendered = true;
+    }
+}
+
+fn army_of(platoons: &[&[u8]]) -> Army {
+    Army { platoons: platoons.iter().map(|kinds| kinds.to_vec()).collect(), planes: 0, infantry: 0 }
+}
+
+#[test]
+fn platoons_stand_apart_in_the_base_and_set_out_one_after_the_other() {
+    use shared::consts::{KIND_STRF, KIND_TANK};
+    let mut game = field_of(army_of(&[&[KIND_TANK, KIND_STRF], &[KIND_TANK, KIND_STRF], &[KIND_TANK, KIND_STRF]]), 600);
+    no_enemy(&mut game);
+    let start = blues(&game);
+    let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    for pair in start.chunks(2) {
+        assert!(far(pair[0].1, pair[1].1) < 20.0, "a platoon stands together: {start:?}");
+    }
+    let mut left = [f32::MAX; 6];
+    for half in 0..160 {
+        steps(&mut game, 0.5);
+        for (n, &(_, at)) in blues(&game).iter().enumerate() {
+            if left[n] == f32::MAX && far(at, start[n].1) > 8.0 {
+                left[n] = half as f32 / 2.0;
+            }
+        }
+    }
+    for n in [1, 2] {
+        assert!(left[2 * n] - left[2 * n - 2] > 15.0, "the next platoon waits until the one before is clear: {left:?}");
+        assert!((left[2 * n + 1] - left[2 * n]).abs() < 10.0, "and leaves together: {left:?}");
+    }
+}
+
+#[test]
+fn a_lost_vehicle_waits_at_the_rally_until_a_platoon_leaves_from_there() {
+    use shared::consts::{KIND_STRF, KIND_TANK};
+    let mut game = field_of(army_of(&[&[KIND_TANK, KIND_TANK, KIND_STRF]]), 600);
+    no_enemy(&mut game);
+    steps(&mut game, 25.0);
+    let lost = blues(&game)[1].0;
+    crate::mechanics::cook_off(&mut game.world, lost, None);
+    assert!(game.world.entities.dead(lost));
+    // Wrecked, burnt out and back whole with its crew, it stands by for the other two, who fight on.
+    let mut back = 0;
+    for _ in 0..150 {
+        steps(&mut game, 1.0);
+        let whole = !game.world.entities.dead(lost) && !game.world.entities.of::<crate::game::Seats>(lost).vacant();
+        let at = game.world.physics.car_pose(lost).unwrap();
+        if whole {
+            back += 1;
+            let battle = game.world.battle.as_ref().unwrap();
+            assert!(battle.bases[0].at[0] + 60.0 > at.position[0] || battle.held[0] > 0, "it went out by itself, to {:?}", at.position);
+        }
+    }
+    assert!(back > 20, "its crew never got back in it");
+}
+
+#[test]
+fn a_carriers_troops_ride_until_the_platoon_spreads_out_and_then_fight_on_foot() {
+    use shared::consts::{KIND_STRF, KIND_TANK};
+    let mut game = field_of(army_of(&[&[KIND_TANK, KIND_STRF]]), 600);
+    no_enemy(&mut game);
+    let (carrier, _) = blues(&game)[1];
+    let troops = |game: &crate::game::Game| [2, 3].iter().filter(|&&seat| game.world.entities.of::<crate::game::Seats>(carrier).rider(seat).is_some()).count();
+    steps(&mut game, 1.0);
+    assert_eq!(troops(&game), 2);
+    let mut out_at = None;
+    for _ in 0..120 {
+        steps(&mut game, 0.5);
+        if troops(&game) == 0 {
+            out_at = Some(game.world.physics.car_pose(carrier).unwrap().position);
+            break;
+        }
+    }
+    let at = out_at.expect("they never got out");
+    assert!(at[0] > -170.0 && at[0] < -20.0, "on the way in, short of the point: {at:?}");
+    steps(&mut game, 5.0);
+    assert_eq!(troops(&game), 0, "and they stay out");
+}
+
+/// How the platoons of blue that spread out by the point come at it, over two minutes against an enemy
+/// standing on it: the wings named, and how far round it from each other any two vehicles got, radians.
+fn comes_at(game: &mut crate::game::Game) -> (String, f32) {
+    let red = join(game, "red");
+    let (mut wings, mut widest) = (String::new(), 0.0f32);
+    for _ in 0..120 {
+        game.world.entities.of_mut::<Player>(red).character.position = [0.0, sim::STANDING_Y, 0.0];
+        game.world.entities.of_mut::<crate::entities::Health>(red).hp = 100;
+        // Nobody gets to take it.
+        game.world.battle.as_mut().unwrap().taking = [0.0; 2];
+        steps(game, 1.0);
+        let doing = game.director.as_ref().unwrap().platoons(0);
+        wings.extend(doing.split(' ').filter(|platoon| platoon.starts_with("line") || platoon.starts_with("in")).filter_map(|platoon| platoon.chars().last()));
+        let ways: Vec<[f32; 2]> = blues(game).into_iter().map(|(_, at)| at).filter(|at| (15.0..150.0).contains(&at[0].hypot(at[1]))).collect();
+        for a in &ways {
+            for b in &ways {
+                widest = widest.max(((a[0] * b[0] + a[1] * b[1]) / (a[0].hypot(a[1]) * b[0].hypot(b[1]))).clamp(-1.0, 1.0).acos());
+            }
+        }
+    }
+    (wings, widest)
+}
+
+#[test]
+fn the_second_platoon_at_a_point_goes_round_its_side() {
+    use shared::consts::KIND_TANK;
+    let mut game = field_of(army_of(&[&[KIND_TANK, KIND_TANK], &[KIND_TANK, KIND_TANK], &[KIND_TANK], &[KIND_TANK, KIND_TANK]]), 600);
+    no_enemy(&mut game);
+    let (wings, widest) = comes_at(&mut game);
+    assert!(wings.contains('F') && (wings.contains('L') || wings.contains('R')), "{wings}");
+    assert!(widest > 0.9, "they all came from the same side: {widest}");
+}
+
+#[test]
+fn with_no_way_round_every_platoon_comes_from_the_front() {
+    use shared::consts::KIND_TANK;
+    // A valley along the line, between walls of rock.
+    let mut game = field_with(army_of(&[&[KIND_TANK, KIND_TANK], &[KIND_TANK, KIND_TANK], &[KIND_TANK], &[KIND_TANK, KIND_TANK]]), 600, |_, z| if z.abs() > 60 { 4_000 } else { 0 });
+    no_enemy(&mut game);
+    let (wings, _) = comes_at(&mut game);
+    assert!(wings.contains('F') && !wings.contains(['L', 'R']), "{wings}");
 }

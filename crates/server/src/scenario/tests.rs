@@ -430,20 +430,22 @@ fn zombies_must_name_areas_that_exist() {
 fn a_battle_is_read_once_and_goes_with_no_traffic_and_no_army_too_big() {
     let map = WorldFile { version: shared::world::WORLD_VERSION, half_extent: 100_000, ..Default::default() };
     let place = |name: &str, lon: f64| format!(r#"{{ "name": "{name}", "lat": 0.0, "lon": {lon}, "radius": 40 }}"#);
-    let file = |more: &str, infantry: usize| {
+    let army = |more: &str, lead: &str, infantry: usize| {
         format!(
-            r#"{{ "battle": {{ "blue": {}, "red": {}, "points": [{}], "army": {{ "tanks": 1, "infantry": {infantry} }} }} {more} }}"#,
+            r#"{{ "battle": {{ "blue": {}, "red": {}, "points": [{}], "army": {{ "platoons": [["{lead}", "strf"]], "planes": 0, "infantry": {infantry} }} }} {more} }}"#,
             place("West", -0.004),
             place("East", 0.004),
             place("Middle", 0.0)
         )
     };
+    let file = |more: &str, infantry: usize| army(more, "tank", infantry);
     let mut scenario = read(&file("", 5), &map).unwrap();
-    let (battle, army) = scenario.take_battle().expect("a battle");
+    let (battle, sides) = scenario.take_battle().expect("a battle");
     assert_eq!((battle.points[0].name.as_str(), battle.left), ("Middle", 20 * 60 * shared::consts::TICK_RATE));
     assert!(battle.bases[0].at[0] < -100.0 && battle.bases[1].at[0] > 100.0);
-    assert_eq!((army.tanks, army.infantry), (1, 5));
+    assert_eq!((sides.platoons, sides.infantry), (vec![vec![shared::consts::KIND_TANK, shared::consts::KIND_STRF]], 5));
     assert!(scenario.take_battle().is_none());
     assert!(read(&file(r#", "traffic": { "per_km": 2 }"#, 5), &map).is_err());
     assert!(read(&file("", 500), &map).is_err());
+    assert!(read(&army("", "bicycle", 5), &map).is_err_and(|error| format!("{error:#}").contains("bicycle")));
 }

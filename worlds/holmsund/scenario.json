@@ -1,7 +1,17 @@
 {
   "battle": {
     "minutes": 20,
-    "army": {"tanks": 6, "pbvs": 4, "technicals": 8, "planes": 3, "infantry": 3},
+    "army": {
+      "platoons": [
+        ["tank", "tank", "strf"],
+        ["tank", "tank", "pbv"],
+        ["tank", "tank", "strf"],
+        ["strf", "pbv", "technical"],
+        ["strf", "pbv", "technical"]
+      ],
+      "planes": 3,
+      "infantry": 3
+    },
     "blue": {"name": "Holmsund", "lat": 63.704552, "lon": 20.374241, "radius": 85},
     "points": [
       {"name": "Town edge", "lat": 63.70628, "lon": 20.382223, "radius": 45},
