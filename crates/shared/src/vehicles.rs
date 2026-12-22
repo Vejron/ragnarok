@@ -433,8 +433,7 @@ const fn wing_panel(centre: [f32; 3], half: [f32; 3], root: f32, side: f32) -> B
 const LEGS: Body = Body { drop_y: WALKER_LEG_LENGTH + WALKER_HALF_EXTENTS[1], legs: WALKER_LEG_LENGTH, fall: Fall::Topples, ..CAR };
 const TOWED: Body = Body { towed: true, ..CAR };
 /// A Titan stands as high as its legs hold it, rams a building as nothing else does and is not hurt by
-/// walking into things. A tenth of any hit is what it feels. It is not `heavy`, which is a tracked
-/// hull's shape and wheels: its torso is far above the trees, and its limbs go through them.
+/// walking into things. A tenth of any hit is what it feels. It is not `heavy`: its torso is far above the trees, and its limbs go through them.
 const GIANT: Body = Body { drop_y: titan::TITAN_LEG_LENGTH + titan::TITAN_HALF_EXTENTS[1], legs: titan::TITAN_LEG_LENGTH, ram: 40.0, crash: 0.0, tough: 0.1, fall: Fall::Topples, ..CAR };
 /// A sled is bent steel tube on runners, built to be slammed about: crashes do it no harm at all.
 const SLED: Body = Body { crash: 0.0, ..CAR };

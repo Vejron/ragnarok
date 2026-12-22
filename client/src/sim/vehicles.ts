@@ -36,8 +36,8 @@ export interface VehicleDef {
   gunners: readonly number[]
   /** A hull on two spring legs, boarded from between its feet: a walker or a hen. */
   legged: boolean
-  /** Tracked and heavy: turns on the spot, ruts soft ground, rumbles, and plows through trees. */
-  heavy: boolean
+  /** On tracks: turns on the spot, ruts soft ground and rumbles. */
+  tracked: boolean
   /** Nobody drives it: it is towed, and has no engine. */
   towed: boolean
   /** Its turret can be shot off. */
@@ -158,7 +158,7 @@ export const isLegged = (kind: number | undefined): boolean => kind !== undefine
 /**
  * A tracked tank: the tank or the Strv S, which turn on the spot, rut soft ground and rumble alike.
  */
-export const isTracked = (kind: number | undefined): boolean => kind !== undefined && vehicleDef(kind).heavy && vehicleDef(kind).trackHalf > 0
+export const isTracked = (kind: number | undefined): boolean => kind !== undefined && vehicleDef(kind).tracked
 
 /** Whether `kind` is a drone, flown from a remote seat by whoever launched it. Mirrors `is_drone`. */
 export const isDrone = (kind: number | undefined): boolean => kind !== undefined && vehicleDef(kind).drone

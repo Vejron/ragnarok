@@ -60,7 +60,8 @@ impl World {
     /// burst on the terrain: within `CRATER_REACH` of the ground, and not over water. What lies on the
     /// ground there (an item, a parcel, the backpack) is lowered with it; vehicles and people fall into
     /// it by their physics. `strike` is how it arrived, for the crater's
-    /// marks only. Returns whether the ground changed.
+    /// marks only. Returns whether it struck the ground: where earlier craters are as deep already it leaves
+    /// its marks and moves nothing.
     pub fn dig_crater(&mut self, point: [f32; 3], radius: f32, depth: f32, strike: Strike) -> bool {
         let ground = &self.map.ground;
         let above = point[1] - ground.height_at(point[0], point[2]);
@@ -84,9 +85,7 @@ impl World {
             age: 0,
         };
         let lying = self.lying_in(point, radius);
-        if !self.apply_crater(crater) {
-            return false;
-        }
+        self.apply_crater(crater);
         self.lower_onto_ground(&lying);
         self.craters.push_back((self.tick, crater));
         if self.craters.len() > CRATER_MAX_KEPT {
@@ -293,17 +292,15 @@ impl World {
         self.dug_tiles.remove(&(col, row));
     }
 
-    /// Digs `crater` into the world's ground and queues the new heightfield. False when nothing moved.
-    fn apply_crater(&mut self, crater: CraterEntry) -> bool {
+    /// Digs `crater` into the world's ground and queues the new heightfield, if any of it moved.
+    fn apply_crater(&mut self, crater: CraterEntry) {
         // However many land, no sample goes more than `CRATER_MAX_DEPTH` under what the importer left.
         if self.pristine.is_empty() {
             self.pristine = self.map.ground.heights.clone();
         }
-        let (pristine, cap) = (&self.pristine, to_cm(CRATER_MAX_DEPTH));
-        let Some(changed) = self.map.ground.dig(crater.x, crater.z, crater.radius, crater.depth, &|at| (pristine[at] - cap).max(0)) else { return false };
+        let Some(changed) = self.map.ground.dig(crater.x, crater.z, crater.radius, crater.depth, &self.pristine, to_cm(CRATER_MAX_DEPTH)) else { return };
         self.physics.dig_ground(&self.map.ground, changed);
         self.note_dug(changed);
-        true
     }
 
     /// What lies on the ground within `radius` metres of `point` across: each item, parcel and backpack

@@ -198,10 +198,10 @@ describe('craters', () => {
       return count
     }
     const top = view.terrain!.heightAt(x, z)
-    const before = below(top - 2)
-    view.cratered([crater(x, z, 600, 300)], true)
+    const before = below(top - 1)
+    view.cratered([crater(x, z, 600, 150)], true)
     // The bowl is in the mesh.
-    expect(below(top - 2)).toBeGreaterThan(before)
+    expect(below(top - 1)).toBeGreaterThan(before)
   })
 
   it('clear the grass from the bowl, and grow the rest on the new ground', () => {

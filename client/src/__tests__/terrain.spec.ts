@@ -22,19 +22,19 @@ const fixture: [number, number, number][] = [
 
 /** `CRATERS` and `CRATER_FIXTURE` in crates/shared/src/terrain.rs, on 9 × 9 samples 1 m apart, 5 m up. */
 describe('craters', () => {
-  const craters: [number, number, number, number][] = [[400, 400, 300, 100], [450, 380, 250, 60], [-50, 800, 400, 90]]
-  const fixture: [number, number][] = [[0, 500], [40, 345], [41, 366], [31, 377], [72, 413], [63, 424], [73, 434], [50, 408]]
+  const craters: [number, number, number, number][] = [[400, 400, 300, 100], [450, 380, 250, 60], [-50, 800, 400, 90], [420, 400, 300, 100]]
+  const fixture: [number, number][] = [[0, 500], [40, 368], [41, 387], [31, 396], [72, 413], [63, 424], [73, 434], [50, 413]]
 
   it('digs the same samples as the server', () => {
     const ground: TileGround = { x0: 0, z0: 0, cell: 1, side: 9, heights: new Float32Array(81).fill(5) }
-    for (const [x, z, radius, depth] of craters) digCrater(ground, x, z, radius, depth, () => 0)
+    for (const [x, z, radius, depth] of craters) digCrater(ground, x, z, radius, depth, new Float32Array(81).fill(5), 500)
     for (const [at, cm] of fixture) expect(Math.round(ground.heights[at]! * 100), `sample ${at}`).toBe(cm)
   })
 
   it('does nothing outside its radius or under the floor', () => {
     const ground: TileGround = { x0: 0, z0: 0, cell: 1, side: 9, heights: new Float32Array(81).fill(5) }
-    expect(digCrater(ground, 4000, 4000, 300, 100, () => 0)).toBe(false)
-    digCrater(ground, 400, 400, 300, 1000, () => 450)
+    expect(digCrater(ground, 4000, 4000, 300, 100, ground.heights.slice(), 500)).toBe(false)
+    digCrater(ground, 400, 400, 300, 1000, ground.heights.slice(), 50)
     expect(ground.heights[40]).toBeCloseTo(4.5, 5)
   })
 })

@@ -151,6 +151,11 @@ pub fn gunner_seat(kind: u8) -> Option<usize> {
     gun_def(kind).map(|def| def.seat)
 }
 
+/// Whether the gun of a vehicle of `kind` is a mortar, whose crew fights from far behind the others.
+pub fn lobs(kind: u8) -> bool {
+    gun_def(kind).is_some_and(|def| matches!(def.aim, Turning::Lob { .. }))
+}
+
 impl Gun {
     fn of(kind: u8) -> Option<Self> {
         let def = gun_def(kind)?;
@@ -301,6 +306,12 @@ pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: u
             return super::pilot::fly(world, id, bot, vid, &pose, idle);
         }
         return if bot.march { super::march::drive(world, bot, vid, kind, &pose, idle) } else { drive(world, bot, vid, &pose, idle) };
+    }
+    if lobs(kind) {
+        return match gun_def(kind) {
+            Some(def) if def.seat == index => super::lob::lob(world, id, bot, vid, def, &pose, idle),
+            _ => idle,
+        };
     }
     match Gun::of(kind) {
         Some(weapon) if weapon.def.seat == index => gun(world, id, bot, vid, &weapon, &pose, noises, dt, idle),

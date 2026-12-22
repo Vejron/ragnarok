@@ -95,8 +95,8 @@ struct ArmySpec {
 
 impl Default for ArmySpec {
     fn default() -> Self {
-        let platoons = [["tank", "tank", "strf"], ["tank", "tank", "pbv"], ["tank", "tank", "strf"], ["strf", "pbv", "technical"], ["strf", "pbv", "technical"]];
-        Self { platoons: platoons.map(|platoon| platoon.map(str::to_owned).to_vec()).to_vec(), planes: 3, infantry: 3 }
+        let platoons: [&[&str]; 6] = [&["tank", "tank", "strf"], &["tank", "tank", "pbv"], &["tank", "tank", "strf"], &["strf", "pbv", "technical"], &["strf", "pbv", "technical"], &["amv", "amv"]];
+        Self { platoons: platoons.map(|platoon| platoon.iter().map(|&name| name.to_owned()).collect()).to_vec(), planes: 3, infantry: 3 }
     }
 }
 
@@ -468,6 +468,10 @@ impl Scenario {
             let platoons = a.platoons.iter().map(|names| names.iter().map(kind).collect::<Result<Vec<u8>>>()).collect::<Result<Vec<_>>>()?;
             if platoons.len() > 8 || platoons.iter().any(|platoon| platoon.is_empty() || platoon.len() > 5) {
                 bail!("an army has up to 8 platoons, of 1 to 5 vehicles");
+            }
+            // They stay far behind, where the others of a platoon would not go.
+            if platoons.iter().any(|platoon| platoon.iter().any(|&kind| crate::mechanics::lobs(kind)) && !platoon.iter().all(|&kind| crate::mechanics::lobs(kind))) {
+                bail!("mortar carriers go in a platoon of their own");
             }
             let army = Army { platoons, planes: a.planes, infantry: a.infantry };
             if army.soldiers() == 0 || 2 * army.soldiers() > crate::game::MAX_BOTS {

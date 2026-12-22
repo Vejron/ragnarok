@@ -1643,7 +1643,7 @@ fn an_empty_amv_shows_it_is_loading_and_a_round_left_in_the_tubes_is_kept() {
 }
 
 #[test]
-fn an_amvs_bombs_land_on_the_dialled_range_well_short_of_a_field_mortars_reach() {
+fn an_amvs_bombs_land_on_the_dialled_range_as_far_out_as_a_field_mortars_reach() {
     let (mut game, operator, vid, mut seq) = amv_crewed();
     let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
     let start = game.world.physics.car_pose(vid).unwrap().position;
@@ -1665,7 +1665,7 @@ fn an_amvs_bombs_land_on_the_dialled_range_well_short_of_a_field_mortars_reach()
     assert!(y < 4.0, "they burst on the ground: {y} m up");
     let range = (x - start[0]).hypot(z - start[2]);
     assert!((range - AMV_RANGE_MAX).abs() < 15.0, "dialled to {AMV_RANGE_MAX} m, landed {range} m out");
-    assert!(range < MORTAR_RANGE_MAX - 50.0, "well short of the field mortar's reach");
+    assert_eq!(AMV_RANGE_MAX, MORTAR_RANGE_MAX);
 }
 
 #[test]

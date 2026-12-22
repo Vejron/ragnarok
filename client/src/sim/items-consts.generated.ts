@@ -123,8 +123,8 @@ export const DRONE_DAMAGE = 120.0
 export const DRONE_KNOCK = 10.0
 
 /** The crater (radius, depth, metres) its charge digs on the ground, and its pop's. */
-export const DRONE_CRATER = [3.2, 0.5] as const
-export const DRONE_POP_CRATER = [1.2, 0.2] as const
+export const DRONE_CRATER = [3.2, 0.3] as const
+export const DRONE_POP_CRATER = [1.2, 0.15] as const
 
 /** Shot down, it only pops. */
 export const DRONE_POP_RADIUS = 1.5
@@ -145,8 +145,8 @@ export const LOITER_DAMAGE = 300.0
 export const LOITER_KNOCK = 25.0
 
 /** The crater (radius, depth, metres) its warhead digs on the ground, and its pop's. */
-export const LOITER_CRATER = [9.6, 1.8] as const
-export const LOITER_POP_CRATER = [3.2, 0.5] as const
+export const LOITER_CRATER = [9.6, 0.8] as const
+export const LOITER_POP_CRATER = [3.2, 0.3] as const
 
 /** Shot down, its warhead only partly goes off. */
 export const LOITER_POP_RADIUS = 4.0

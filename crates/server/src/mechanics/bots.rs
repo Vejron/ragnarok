@@ -16,6 +16,7 @@
 mod cover;
 mod crew;
 mod evade;
+mod lob;
 mod march;
 mod pilot;
 mod nerve;
@@ -26,7 +27,7 @@ mod wounded;
 pub use crew::road_route;
 pub use pilot::Sortie;
 pub(crate) use senses::darkness;
-pub use crew::{DRIVER, GUNNER, gunner_seat, nearest_waypoint};
+pub use crew::{DRIVER, GUNNER, gunner_seat, lobs, nearest_waypoint};
 
 use shared::vec3;
 use super::Mechanic;

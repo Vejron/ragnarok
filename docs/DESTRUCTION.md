@@ -222,8 +222,11 @@ the Rust by a fixture).
 - A shell digs only when it burst within `CRATER_REACH` (1.5 m) of the ground, not on a roof or in the
   air, and not over water (`World::dig_crater`). One that burst on a vehicle standing there digs, marked
   as from above (`CRATER_DIRECT_CONTACT`).
-- Craters stack, but no sample goes more than `CRATER_MAX_DEPTH` (4 m) under what the importer left, so
-  a barrage makes a pit and not a hole, and never below y = 0.
+- Where the ground is dug already, a crater goes as deep as it alone would and a third of what was dug
+  there before, if that is deeper than it is (`dented`). So however many of a size land on one place, it is
+  at most half as deep again as one of them, and shelled ground can still be driven over. No sample goes
+  more than `CRATER_MAX_DEPTH` (1.5 m) under what the importer left, and never below y = 0. A burst that
+  moves no ground still leaves its marks, so everyone is told of it.
 - The server's terrain is one heightfield per tile (`sim::terrain_colliders`), so a crater rebuilds only
   the few it reaches (`Physics::dig_ground`).
 

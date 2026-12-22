@@ -728,8 +728,8 @@ pub const DRONE_BLAST_RADIUS: f32 = 4.0;
 pub const DRONE_DAMAGE: f32 = 120.0;
 pub const DRONE_KNOCK: f32 = 10.0;
 /// The crater (radius, depth, metres) its charge digs on the ground, and its pop's.
-pub const DRONE_CRATER: [f32; 2] = [3.2, 0.5];
-pub const DRONE_POP_CRATER: [f32; 2] = [1.2, 0.2];
+pub const DRONE_CRATER: [f32; 2] = [3.2, 0.3];
+pub const DRONE_POP_CRATER: [f32; 2] = [1.2, 0.15];
 /// Shot down, it only pops.
 pub const DRONE_POP_RADIUS: f32 = 1.5;
 pub const DRONE_POP_DAMAGE: f32 = 20.0;
@@ -753,8 +753,8 @@ pub const LOITER_BLAST_RADIUS: f32 = 12.0;
 pub const LOITER_DAMAGE: f32 = 300.0;
 pub const LOITER_KNOCK: f32 = 25.0;
 /// The crater (radius, depth, metres) its warhead digs on the ground, and its pop's.
-pub const LOITER_CRATER: [f32; 2] = [9.6, 1.8];
-pub const LOITER_POP_CRATER: [f32; 2] = [3.2, 0.5];
+pub const LOITER_CRATER: [f32; 2] = [9.6, 0.8];
+pub const LOITER_POP_CRATER: [f32; 2] = [3.2, 0.3];
 /// Shot down, its warhead only partly goes off.
 pub const LOITER_POP_RADIUS: f32 = 4.0;
 pub const LOITER_POP_DAMAGE: f32 = 60.0;
@@ -842,8 +842,8 @@ mod tests {
                     crate::vehicles::Drive::Rear => "rear",
                 };
                 format!(
-                    "    {{\"kind\": {}, \"name\": \"{}\", \"hp\": {}, \"seats\": {}, \"halfExtents\": [{hx}, {hy}, {hz}], \"gun\": {}, \"arms\": {}, \"carWheels\": {}, \"trackHalf\": {}, \"axleZ\": {}, \"crew\": \"{}\", \"crewGuns\": {}, \"gunners\": [{gunners}], \"seatHeads\": [{}], \"mountSeat\": {mount_seat}, \"legged\": {}, \"heavy\": {}, \"towed\": {}, \"shedsTurret\": {}, \"drone\": {}, \"fists\": {}, \"folds\": {}, \"smoke\": {}, \"board\": {board}, \"rotor\": {rotor}, \"slits\": [{slits}], \"doors\": [{doors}], \"drive\": \"{drive}\"}}",
-                    d.kind, d.name, d.hp, d.seats, d.gun(), d.arms(), d.car_wheels, d.track_half(), d.axle_z(), d.crew.name(), d.crew_guns, heads, d.body.legs > 0.0, d.body.heavy, d.body.towed, d.sheds_turret(), d.drone.is_some(), d.spec.arms.is_some(), d.folds.is_some(), d.mounts.iter().any(|mount| matches!(mount.fire, crate::mounts::Fire::Salvo { .. }))
+                    "    {{\"kind\": {}, \"name\": \"{}\", \"hp\": {}, \"seats\": {}, \"halfExtents\": [{hx}, {hy}, {hz}], \"gun\": {}, \"arms\": {}, \"carWheels\": {}, \"trackHalf\": {}, \"axleZ\": {}, \"crew\": \"{}\", \"crewGuns\": {}, \"gunners\": [{gunners}], \"seatHeads\": [{}], \"mountSeat\": {mount_seat}, \"legged\": {}, \"tracked\": {}, \"towed\": {}, \"shedsTurret\": {}, \"drone\": {}, \"fists\": {}, \"folds\": {}, \"smoke\": {}, \"board\": {board}, \"rotor\": {rotor}, \"slits\": [{slits}], \"doors\": [{doors}], \"drive\": \"{drive}\"}}",
+                    d.kind, d.name, d.hp, d.seats, d.gun(), d.arms(), d.car_wheels, d.track_half(), d.axle_z(), d.crew.name(), d.crew_guns, heads, d.body.legs > 0.0, d.spec.tracked(), d.body.towed, d.sheds_turret(), d.drone.is_some(), d.spec.arms.is_some(), d.folds.is_some(), d.mounts.iter().any(|mount| matches!(mount.fire, crate::mounts::Fire::Salvo { .. }))
                 )
             })
             .collect();

@@ -4,8 +4,8 @@ use super::*;
 
 /// The AMV XA-361 (`KIND_AMV`): an eight-wheeled armoured vehicle with a turret on its back carrying
 /// two 120 mm mortar tubes side by side, which lob their bombs as the field mortar does: the range dial
-/// sets how far, and the tubes rise to the high lob that lands them there. They are shorter-ranged than
-/// the field mortar's (200 m against 300) and burst a little smaller, but fire two in quick succession,
+/// sets how far, and the tubes rise to the high lob that lands them there. They reach as far as
+/// the field mortar's (300 m) and burst a little smaller, but fire two in quick succession,
 /// after which the turret takes three seconds to load both tubes again. The driver (seat 0) sits at the
 /// front left beside the engine, the mortar operator (seat 1) under the turret, and one rider (seat 2)
 /// in the back, all sealed in; they get out by the rear door. It floats, and two water jets at the
@@ -50,14 +50,14 @@ pub const AMV_GUN_PIVOT: [f32; 3] = [0.0, 1.45, 0.7];
 /// How far apart the two tubes are either side of the middle, metres, and how long they are.
 pub const AMV_TUBE_X: f32 = 0.3;
 pub const AMV_BARREL_LENGTH: f32 = 3.0;
-/// The range dial, metres: the longest lob is 200 m (`GRAVITY` and the muzzle speed at 45 degrees),
-/// and the steepest the tubes stand reaches about 35 m, so the dial stops at 40.
-pub const AMV_RANGE_MIN: f32 = 40.0;
-pub const AMV_RANGE_MAX: f32 = 200.0;
+/// The range dial, metres: the longest lob is 300 m (`GRAVITY` and the muzzle speed at 45 degrees),
+/// and the steepest the tubes stand reaches about 52 m, so the dial stops at 55.
+pub const AMV_RANGE_MIN: f32 = 55.0;
+pub const AMV_RANGE_MAX: f32 = 300.0;
 pub const AMV_RANGE_START: f32 = 100.0;
 pub const AMV_RANGE_RATE: f32 = 50.0;
-/// Muzzle speed of its bomb, m/s: under `GRAVITY` it reaches 200 m at 45 degrees.
-pub const AMV_SHELL_SPEED: f32 = 63.25;
+/// Muzzle speed of its bomb, m/s: under `GRAVITY` it reaches 300 m at 45 degrees.
+pub const AMV_SHELL_SPEED: f32 = 77.46;
 /// How fast the turret follows the operator's look, rad/s, and the tubes the range, rad/s: powered,
 /// so far quicker than the field mortar's crank.
 pub const AMV_TRAVERSE_SLEW: f32 = 1.0;
@@ -75,7 +75,7 @@ pub const AMV_RECOIL: f32 = 0.3;
 pub const AMV_BOMB_RADIUS: f32 = 9.5;
 pub const AMV_BOMB_DAMAGE: f32 = 210.0;
 pub const AMV_BOMB_KNOCK: f32 = 25.0;
-pub const AMV_BOMB_CRATER: [f32; 2] = [7.5, 1.3];
+pub const AMV_BOMB_CRATER: [f32; 2] = [7.5, 0.6];
 /// Where a rider who gets out stands, in the hull frame (the middle of a standing soldier): behind the
 /// rear door.
 pub const AMV_DOOR_EXIT: [f32; 3] = [0.0, -0.4, 4.6];
@@ -120,7 +120,7 @@ pub(super) const AMV: VehicleDef = VehicleDef {
     crew: Exposure::Sealed,
     seat_heads: &[],
     crew_guns: false,
-    body: Body { drop_y: 1.6, ram: 2.5, crash: 0.3, fall: Fall::Settles, ..CAR },
+    body: Body { drop_y: 1.6, heavy: true, ram: 2.5, crash: 0.3, fall: Fall::Settles, ..CAR },
     spec: Spec {
         half_extents: AMV_HALF_EXTENTS,
         // The hull's 40 m³ of box at 600 kg/m³ is 24 tonnes.
@@ -132,8 +132,9 @@ pub(super) const AMV: VehicleDef = VehicleDef {
         suspension_rest: AMV_SUSPENSION_REST,
         // A tonne and a half on each of eight wheels, with room for landing off a crest.
         max_suspension_force: 400_000.0,
-        // About 5 m/s² from a standstill: a big diesel, slower off the line than a car.
-        engine_force: 120_000.0,
+        // About 6.5 m/s² from a standstill: a big diesel, slower off the line than a car, that pulls it out
+        // of a crater and up a bank.
+        engine_force: 155_000.0,
         drive: Drive::All,
         max_speed: AMV_MAX_SPEED,
         steer_lock: AMV_MAX_STEER,

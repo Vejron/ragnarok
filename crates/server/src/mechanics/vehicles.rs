@@ -412,7 +412,7 @@ const FENCE_KEEP: f32 = 0.95;
 /// A piece of a wall or guard rail is broken by the blow it takes instead: the speed it took out of
 /// the car this tick. A car scraping along one, or leaning on it as it turns, loses little to it and
 /// slides on, where its own speed would knock the piece out and catch its nose on the next.
-/// (A tank never touches a tree: see `plow_trees`.)
+/// (A heavy vehicle never touches a tree: see `plow_trees`.)
 fn run_down_trees(world: &mut World, before: &BTreeMap<u32, CarPose>) {
     let mut blows: std::collections::HashMap<(u32, Obj), f32> = std::collections::HashMap::new();
     for impact in world.physics.car_impacts() {
@@ -444,7 +444,7 @@ fn run_down_trees(world: &mut World, before: &BTreeMap<u32, CarPose>) {
     }
 }
 
-/// A heavy vehicle (a tank or a Strv) drives through destructible trunks and walls without being slowed (they are not in
+/// A heavy vehicle (a tank, a Strv or an AMV) drives through destructible trunks and walls without being slowed (they are not in
 /// what its hull touches, and the client's prediction leaves them out the same way), and fells every
 /// one its hull overlaps, hard, in proportion to its speed.
 ///

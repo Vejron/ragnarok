@@ -49,7 +49,7 @@ impl Wheels {
         if !spec.lift.wheeled() || spec.axles.is_empty() || spec.track_half <= 0.0 {
             return None;
         }
-        let tracked = def.body.heavy;
+        let tracked = spec.tracked();
         let down = spec.hard_point_y - spec.suspension_rest - spec.wheel_radius;
         let axles: Vec<usize> = if tracked { vec![0, spec.axles.len() - 1] } else { (0..spec.axles.len()).collect() };
         let contacts: Vec<([f32; 3], f32)> = axles.iter().flat_map(|&axle| [-1.0, 1.0].map(|side| ([side * spec.track_half, down, spec.axles[axle]], spec.steer_share(axle)))).collect();
@@ -361,6 +361,7 @@ mod tests {
         assert!(!sports.tracked);
         let tank = Wheels::of(KIND_TANK).unwrap();
         assert_eq!(tank.contacts.len(), 4, "a track's two ends stand in for it");
+        assert!(!Wheels::of(shared::consts::KIND_AMV).unwrap().tracked, "eight wheels, however heavy");
         assert!(tank.tracked && tank.driven == (0, 4) && tank.width > sports.width);
         assert_eq!(Wheels::of(KIND_HELI), None);
     }

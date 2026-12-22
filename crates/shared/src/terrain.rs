@@ -21,6 +21,19 @@ pub struct Ground {
     pub heights: Vec<i32>,
 }
 
+/// Of the depth ground has been dug to already, one part in this many goes on top of a new crater's own.
+const CRATER_KEEPS: i32 = 3;
+
+/// How high a sample is, centimetres, that stood at `old`, was `pristine` before any crater and is dug
+/// `delta` by a new one: as deep as that crater alone and a third of what was dug there before, or as deep
+/// as it was if that is deeper. So craters of a size on one place come to no more than one and a half
+/// times one of them, and a barrage leaves ground that can be driven over. Never more than `cap` under
+/// `pristine`, nor under 0, and never higher than `old`.
+fn dented(old: i32, pristine: i32, delta: i32, cap: i32) -> i32 {
+    let dug = (pristine - old).max(0);
+    (pristine - delta - dug / CRATER_KEEPS).max((pristine - cap).max(0)).min(old)
+}
+
 impl Ground {
     pub fn is_flat(&self) -> bool {
         self.cell <= 0 || self.heights.is_empty()
@@ -58,12 +71,12 @@ impl Ground {
     }
 
     /// Lowers the samples within `radius` cm of `(x, z)` (cm, local) in a smooth bowl, `depth` cm at
-    /// the middle, never taking sample `at` (`j * side + i`) under `floor(at)` cm (one already lower stays
-    /// as it is). Returns
+    /// the middle, in ground that was `pristine` (centimetres, sample for sample) before any crater; where
+    /// it is dug already, by the rule of [`dented`]. Returns
     /// the range `(i0, j0, i1, j1)` of sample indices that changed (inclusive), or `None` if none did.
     /// `client/src/sim/terrain.ts` mirrors this exactly (`digCrater`).
-    pub fn dig(&mut self, x: i32, z: i32, radius: i32, depth: i32, floor: &dyn Fn(usize) -> i32) -> Option<(u32, u32, u32, u32)> {
-        if self.is_flat() || radius <= 0 || depth <= 0 {
+    pub fn dig(&mut self, x: i32, z: i32, radius: i32, depth: i32, pristine: &[i32], cap: i32) -> Option<(u32, u32, u32, u32)> {
+        if self.is_flat() || radius <= 0 || depth <= 0 || pristine.len() != self.heights.len() {
             return None;
         }
         let last = self.side as i64 - 1;
@@ -87,7 +100,7 @@ impl Ground {
                 let delta = (f64::from(depth) * t * t).round() as i32;
                 let at = (j * i64::from(self.side) + i) as usize;
                 let old = self.heights[at];
-                let lowered = (old - delta).max(floor(at).min(old));
+                let lowered = dented(old, pristine[at], delta, cap);
                 if lowered == old {
                     continue;
                 }
@@ -143,8 +156,8 @@ impl Patch {
         bowl.x + bowl.radius > self.x0 && bowl.x - bowl.radius < self.x0 + far && bowl.z + bowl.radius > self.z0 && bowl.z - bowl.radius < self.z0 + far
     }
 
-    /// Digs `bowl` into the patch's `heights` (row-major, centimetres), no sample going more than
-    /// `cap` centimetres under what `pristine` has for it, nor under 0. It is `Ground::dig` sample
+    /// Digs `bowl` into the patch's `heights` (row-major, centimetres), whose file has `pristine`, no
+    /// sample going more than `cap` centimetres under that, nor under 0. It is `Ground::dig` sample
     /// for sample, on one tile's samples alone: a crater over a seam is dug in each tile it reaches,
     /// as a client that holds the world a tile at a time must. Returns whether any sample moved.
     pub fn dig(&self, heights: &mut [i32], pristine: &[i32], bowl: &Bowl, cap: i32) -> bool {
@@ -172,7 +185,7 @@ impl Patch {
                 let delta = (f64::from(bowl.depth) * t * t).round() as i32;
                 let at = (j * self.side as i64 + i) as usize;
                 let old = heights[at];
-                let lowered = (old - delta).max((pristine[at] - cap).max(0).min(old));
+                let lowered = dented(old, pristine[at], delta, cap);
                 changed |= lowered != old;
                 heights[at] = lowered;
             }
@@ -265,7 +278,7 @@ mod tests {
         let cap = 500;
         let mut dug = whole.clone();
         let pristine = whole.heights.clone();
-        assert!(dug.dig(bowl.x, bowl.z, bowl.radius, bowl.depth, &|at| (pristine[at] - cap).max(0)).is_some());
+        assert!(dug.dig(bowl.x, bowl.z, bowl.radius, bowl.depth, &pristine, cap).is_some());
         let mut dents = Dents::default();
         dents.crater(bowl);
         for col in 0..2u16 {
@@ -357,7 +370,7 @@ mod tests {
     #[test]
     fn a_crater_is_deepest_in_the_middle_and_smooth_at_the_rim() {
         let mut g = flat_500();
-        let changed = g.dig(400, 400, 300, 100, &|_| 0).unwrap();
+        let changed = g.dig(400, 400, 300, 100, &[500; 81], 500).unwrap();
         assert_eq!(changed, (2, 2, 6, 6));
         assert_eq!(g.heights[4 * 9 + 4], 400);
         // One cell out: t = (1 - 1/9)^2 = 0.790..., so 79 cm.
@@ -370,37 +383,53 @@ mod tests {
     #[test]
     fn a_crater_stops_at_the_floor_and_leaves_lower_ground_alone() {
         let mut g = flat_500();
-        g.dig(400, 400, 300, 1000, &|_| 450);
+        g.dig(400, 400, 300, 1000, &[500; 81], 50);
         assert_eq!(g.heights[4 * 9 + 4], 450);
         g.heights[0] = 100;
-        g.dig(0, 0, 150, 100, &|_| 450);
+        g.dig(0, 0, 150, 100, &[500; 81], 50);
         assert_eq!(g.heights[0], 100);
     }
 
     #[test]
     fn a_crater_with_nothing_to_dig_changes_nothing() {
-        assert_eq!(Ground::default().dig(0, 0, 300, 100, &|_| 0), None);
+        assert_eq!(Ground::default().dig(0, 0, 300, 100, &[], 500), None);
         let mut g = flat_500();
-        assert_eq!(g.dig(400, 400, 0, 100, &|_| 0), None);
-        assert_eq!(g.dig(400, 400, 300, 0, &|_| 0), None);
+        assert_eq!(g.dig(400, 400, 0, 100, &[500; 81], 500), None);
+        assert_eq!(g.dig(400, 400, 300, 0, &[500; 81], 500), None);
     }
 
     /// `(x, z, radius, depth)` craters dug in order into `flat_500()`; `terrain.spec.ts` digs the same
     /// ones and checks the samples in `CRATER_FIXTURE`.
-    pub const CRATERS: [(i32, i32, i32, i32); 3] = [(400, 400, 300, 100), (450, 380, 250, 60), (-50, 800, 400, 90)];
+    pub const CRATERS: [(i32, i32, i32, i32); 4] = [(400, 400, 300, 100), (450, 380, 250, 60), (-50, 800, 400, 90), (420, 400, 300, 100)];
 
     /// `(index, centimetres)` of `flat_500()` after `CRATERS`; mirrored in `terrain.spec.ts`.
-    pub const CRATER_FIXTURE: [(usize, i32); 8] = [(0, 500), (40, 345), (41, 366), (31, 377), (72, 413), (63, 424), (73, 434), (50, 408)];
+    pub const CRATER_FIXTURE: [(usize, i32); 8] = [(0, 500), (40, 368), (41, 387), (31, 396), (72, 413), (63, 424), (73, 434), (50, 413)];
 
     #[test]
     fn stacked_craters_match_the_fixture_the_client_checks() {
         let mut g = flat_500();
         for (x, z, radius, depth) in CRATERS {
-            g.dig(x, z, radius, depth, &|_| 0);
+            g.dig(x, z, radius, depth, &[500; 81], 500);
         }
         for (at, expected) in CRATER_FIXTURE {
             assert_eq!(g.heights[at], expected, "sample {at}");
         }
+    }
+
+    #[test]
+    fn craters_on_one_place_come_to_half_as_deep_again_as_one_and_leave_no_steep_sides() {
+        let mut g = Ground { origin: 0, cell: 100, side: 21, heights: vec![500; 441] };
+        let pristine = g.heights.clone();
+        let steepest = |g: &Ground| (0..441usize).filter(|at| at % 21 > 0).map(|at| (g.heights[at] - g.heights[at - 1]).abs()).max().unwrap();
+        g.dig(1000, 1000, 880, 70, &pristine, 150);
+        let one = steepest(&g);
+        for _ in 0..20 {
+            g.dig(1000, 1000, 880, 70, &pristine, 150);
+        }
+        assert!((500 - 105..=500 - 100).contains(&g.heights[10 * 21 + 10]), "{}", g.heights[10 * 21 + 10]);
+        assert!(steepest(&g) <= one * 3 / 2 + 2, "{} against {one}", steepest(&g));
+        // A smaller one in the bottom of it moves nothing.
+        assert_eq!(g.dig(1000, 1000, 200, 20, &pristine, 150), None);
     }
 
     #[test]

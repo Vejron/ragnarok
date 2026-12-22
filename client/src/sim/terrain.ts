@@ -48,13 +48,18 @@ export function heightIn(ground: TileGround, x: number, z: number): number {
   return f32(h11 + f32(f32(1 - fx) * f32(h10 - h11)) + f32(f32(1 - fz) * f32(h01 - h11)))
 }
 
+/** `CRATER_KEEPS` in `crates/shared/src/terrain.rs`. */
+const CRATER_KEEPS = 3
+
 /**
  * Lowers `ground`'s samples within `radius` cm of `(x, z)` (cm, in the world's frame) in a smooth bowl,
- * `depth` cm at the middle, never sample `at` (`j * side + i`) under `floor(at)` cm. Mirrors `Ground::dig` in `crates/shared` sample for
+ * `depth` cm at the middle, in ground whose tile file has `pristine` (metres). Where it is dug already it goes as deep as
+ * this crater alone and a third of what was dug before, if that is deeper, and never more than `cap` cm under the file's
+ * (`dented` in `crates/shared`). Mirrors `Ground::dig` there sample for
  * sample (the heights are whole centimetres), but on this tile alone: a crater over a seam is dug in
  * each tile it touches. Returns whether any sample changed.
  */
-export function digCrater(ground: TileGround, x: number, z: number, radius: number, depth: number, floor: (at: number) => number): boolean {
+export function digCrater(ground: TileGround, x: number, z: number, radius: number, depth: number, pristine: Float32Array, cap: number): boolean {
   if (radius <= 0 || depth <= 0) return false
   const cell = Math.round(ground.cell * 100)
   const x0 = Math.round(ground.x0 * 100)
@@ -77,7 +82,9 @@ export function digCrater(ground: TileGround, x: number, z: number, radius: numb
       const delta = Math.round(depth * t * t)
       const at = j * ground.side + i
       const old = Math.round(ground.heights[at]! * 100)
-      const lowered = Math.max(old - delta, Math.min(floor(at), old))
+      const was = Math.round(pristine[at]! * 100)
+      const before = Math.floor(Math.max(was - old, 0) / CRATER_KEEPS)
+      const lowered = Math.min(Math.max(was - delta - before, was - cap, 0), old)
       if (lowered === old) continue
       ground.heights[at] = f32(lowered / 100)
       changed = true

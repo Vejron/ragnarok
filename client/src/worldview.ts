@@ -64,7 +64,7 @@ const CRATER_CAP = Math.round(CRATER_MAX_DEPTH * 100)
 
 /** Digs `crater` into `ground`, whose tile file has `pristine`: the server's `Ground::dig`. Whether anything moved. */
 function digInto(ground: TileGround, pristine: Float32Array, crater: CraterEntry): boolean {
-  return digCrater(ground, crater.x, crater.z, crater.radius, crater.depth, (at) => Math.max(Math.round(pristine[at]! * 100) - CRATER_CAP, 0))
+  return digCrater(ground, crater.x, crater.z, crater.radius, crater.depth, pristine, CRATER_CAP)
 }
 
 /**

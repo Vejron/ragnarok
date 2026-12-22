@@ -59,12 +59,23 @@ pub const PLANE_LOPSIDED_YAW: f32 = 0.9;
 pub const PLANE_LOPSIDED_PITCH: f32 = 0.7;
 /// Where a plane with nobody at the stick points its nose, radians below the horizon: it glides down.
 pub const PLANE_GLIDE_PITCH: f32 = -0.2;
-/// Off-target angle (radians) beyond which the plane banks into the turn instead of levelling its wings.
+/// Flying itself, the off-target angle (radians) beyond which the plane banks into the turn instead of
+/// levelling its wings.
 pub const PLANE_BANK_ANGLE: f32 = 0.2;
 /// The steepest bank the plane rolls into by itself, radians (about 75°): past it the pull does the turning.
 pub const PLANE_MAX_BANK: f32 = 1.3;
 /// Rate asked for per radian the target is off the nose, as a share of the full rate.
 pub const PLANE_AIM_GAIN: f32 = 2.0;
+/// The pilot's mouse close to the nose: the plane points its guns at it with pitch and rudder, turning at
+/// this many rad/s for each radian it is off, as far as its rates go.
+pub const PLANE_POINT_GAIN: f32 = 3.5;
+/// How far it banks while it points, radians for each radian the mouse is off to the side, and at most
+/// (about 34°).
+pub const PLANE_POINT_BANK: f32 = 1.2;
+pub const PLANE_POINT_MAX_BANK: f32 = 0.6;
+/// Up to the first of these angles off the nose (radians, about 11°) it only points; from there it goes
+/// over to a banked turn, wholly by the second (about 34°).
+pub const PLANE_POINT_ANGLES: [f32; 2] = [0.2, 0.6];
 /// With the stick centred the nose settles back to the horizon at this share of full pitch per radian off it.
 pub const PLANE_LEVEL_GAIN: f32 = 1.5;
 /// Looking down the bomb sight, the share of the full yaw rate that A or D asks of the rudder: the

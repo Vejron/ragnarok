@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 127
+export const PROTOCOL_VERSION = 128
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -862,19 +862,19 @@ export const BOMB_KNOCK = 16.0
  * about 0.8 of their blast radius, as the tank shell does.
  */
 export const CRATER_SHELL_RADIUS = 5.6
-export const CRATER_SHELL_DEPTH = 1.0
+export const CRATER_SHELL_DEPTH = 0.55
 export const CRATER_MORTAR_RADIUS = 8.8
-export const CRATER_MORTAR_DEPTH = 1.6
+export const CRATER_MORTAR_DEPTH = 0.7
 export const CRATER_BOMB_RADIUS = 7.0
-export const CRATER_BOMB_DEPTH = 2.2
+export const CRATER_BOMB_DEPTH = 0.9
 export const CRATER_ROCKET_RADIUS = 4.0
-export const CRATER_ROCKET_DEPTH = 0.7
+export const CRATER_ROCKET_DEPTH = 0.4
 export const CRATER_GRENADE_RADIUS = 3.5
-export const CRATER_GRENADE_DEPTH = 0.5
+export const CRATER_GRENADE_DEPTH = 0.3
 export const CRATER_CANNON_RADIUS = 2.0
-export const CRATER_CANNON_DEPTH = 0.3
+export const CRATER_CANNON_DEPTH = 0.2
 export const CRATER_EGG_RADIUS = 5.0
-export const CRATER_EGG_DEPTH = 0.9
+export const CRATER_EGG_DEPTH = 0.5
 
 /** A shell digs only if it bursts within this far above the terrain, metres: not on a roof or in the air. */
 export const CRATER_REACH = 1.5
@@ -905,7 +905,7 @@ export const SHELL_WATER_DEPTH = 3.5
 export const SHELL_WATER_PATH = 12.0
 
 /** However many craters land on a place, the ground goes no lower than this under what it was, metres. */
-export const CRATER_MAX_DEPTH = 4.0
+export const CRATER_MAX_DEPTH = 1.5
 
 /** The most craters whose marks a joiner is sent (the oldest are dropped first). Their heights are sent whole, in `Dug`. */
 export const CRATER_MAX_KEPT = 2000
@@ -1582,7 +1582,7 @@ export const AP_BLAST_RADIUS = 3.0
 export const AP_BLAST_DAMAGE = 70.0
 export const AP_BLAST_KNOCK = 8.0
 export const CRATER_AP_RADIUS = 1.6
-export const CRATER_AP_DEPTH = 0.3
+export const CRATER_AP_DEPTH = 0.2
 
 /**
  * The knock a round gives the vehicle it strikes, where it strikes it (`Physics::strike_car`): the
@@ -1656,7 +1656,7 @@ export const TORPEDO_HIT_KNOCK = 0.6
 
 /** The crater it leaves, metres across and deep. */
 export const CRATER_TORPEDO_RADIUS = 4.5
-export const CRATER_TORPEDO_DEPTH = 0.9
+export const CRATER_TORPEDO_DEPTH = 0.5
 
 /**
  * It goes off as a shaped charge on the plate it meets, through this many millimetres, and is this
@@ -2366,8 +2366,8 @@ export const AMBULANCE_SEAT_HEADS = [[-0.45, 0.87, -1.25], [0.45, 0.87, -1.25], 
 /**
  * The AMV XA-361 (`KIND_AMV`): an eight-wheeled armoured vehicle with a turret on its back carrying
  * two 120 mm mortar tubes side by side, which lob their bombs as the field mortar does: the range dial
- * sets how far, and the tubes rise to the high lob that lands them there. They are shorter-ranged than
- * the field mortar's (200 m against 300) and burst a little smaller, but fire two in quick succession,
+ * sets how far, and the tubes rise to the high lob that lands them there. They reach as far as
+ * the field mortar's (300 m) and burst a little smaller, but fire two in quick succession,
  * after which the turret takes three seconds to load both tubes again. The driver (seat 0) sits at the
  * front left beside the engine, the mortar operator (seat 1) under the turret, and one rider (seat 2)
  * in the back, all sealed in; they get out by the rear door. It floats, and two water jets at the
@@ -2438,16 +2438,16 @@ export const AMV_TUBE_X = 0.3
 export const AMV_BARREL_LENGTH = 3.0
 
 /**
- * The range dial, metres: the longest lob is 200 m (`GRAVITY` and the muzzle speed at 45 degrees),
- * and the steepest the tubes stand reaches about 35 m, so the dial stops at 40.
+ * The range dial, metres: the longest lob is 300 m (`GRAVITY` and the muzzle speed at 45 degrees),
+ * and the steepest the tubes stand reaches about 52 m, so the dial stops at 55.
  */
-export const AMV_RANGE_MIN = 40.0
-export const AMV_RANGE_MAX = 200.0
+export const AMV_RANGE_MIN = 55.0
+export const AMV_RANGE_MAX = 300.0
 export const AMV_RANGE_START = 100.0
 export const AMV_RANGE_RATE = 50.0
 
-/** Muzzle speed of its bomb, m/s: under `GRAVITY` it reaches 200 m at 45 degrees. */
-export const AMV_SHELL_SPEED = 63.25
+/** Muzzle speed of its bomb, m/s: under `GRAVITY` it reaches 300 m at 45 degrees. */
+export const AMV_SHELL_SPEED = 77.46
 
 /**
  * How fast the turret follows the operator's look, rad/s, and the tubes the range, rad/s: powered,
@@ -2475,7 +2475,7 @@ export const AMV_RECOIL = 0.3
 export const AMV_BOMB_RADIUS = 9.5
 export const AMV_BOMB_DAMAGE = 210.0
 export const AMV_BOMB_KNOCK = 25.0
-export const AMV_BOMB_CRATER = [7.5, 1.3] as const
+export const AMV_BOMB_CRATER = [7.5, 0.6] as const
 
 /**
  * Where a rider who gets out stands, in the hull frame (the middle of a standing soldier): behind the
@@ -3398,12 +3398,12 @@ export const MISSILE_RANGE = 1500.0
 export const MISSILE_BLAST_RADIUS = 8.0
 export const MISSILE_DAMAGE = 250.0
 export const MISSILE_KNOCK = 20.0
-export const MISSILE_CRATER = [6.0, 1.2] as const
+export const MISSILE_CRATER = [6.0, 0.6] as const
 
 /** Shot down, its warhead only partly goes off. */
 export const MISSILE_POP_RADIUS = 3.0
 export const MISSILE_POP_DAMAGE = 40.0
-export const MISSILE_POP_CRATER = [2.4, 0.4] as const
+export const MISSILE_POP_CRATER = [2.4, 0.25] as const
 
 /**
  * A contact that takes this much speed (m/s) out of it sets it off, as does coming this close to a
@@ -3723,7 +3723,10 @@ export const PLANE_LOPSIDED_PITCH = 0.7
 /** Where a plane with nobody at the stick points its nose, radians below the horizon: it glides down. */
 export const PLANE_GLIDE_PITCH = -0.2
 
-/** Off-target angle (radians) beyond which the plane banks into the turn instead of levelling its wings. */
+/**
+ * Flying itself, the off-target angle (radians) beyond which the plane banks into the turn instead of
+ * levelling its wings.
+ */
 export const PLANE_BANK_ANGLE = 0.2
 
 /** The steepest bank the plane rolls into by itself, radians (about 75°): past it the pull does the turning. */
@@ -3731,6 +3734,25 @@ export const PLANE_MAX_BANK = 1.3
 
 /** Rate asked for per radian the target is off the nose, as a share of the full rate. */
 export const PLANE_AIM_GAIN = 2.0
+
+/**
+ * The pilot's mouse close to the nose: the plane points its guns at it with pitch and rudder, turning at
+ * this many rad/s for each radian it is off, as far as its rates go.
+ */
+export const PLANE_POINT_GAIN = 3.5
+
+/**
+ * How far it banks while it points, radians for each radian the mouse is off to the side, and at most
+ * (about 34°).
+ */
+export const PLANE_POINT_BANK = 1.2
+export const PLANE_POINT_MAX_BANK = 0.6
+
+/**
+ * Up to the first of these angles off the nose (radians, about 11°) it only points; from there it goes
+ * over to a banked turn, wholly by the second (about 34°).
+ */
+export const PLANE_POINT_ANGLES = [0.2, 0.6] as const
 
 /** With the stick centred the nose settles back to the horizon at this share of full pitch per radian off it. */
 export const PLANE_LEVEL_GAIN = 1.5
@@ -5306,7 +5328,7 @@ export const TITAN_ROUND_DAMAGE = 110.0
 export const TITAN_ROUND_KNOCK = 14.0
 
 /** The crater it digs, radius and depth, metres, and how hard it knocks a vehicle it strikes, m/s. */
-export const TITAN_ROUND_CRATER = [3.0, 0.5] as const
+export const TITAN_ROUND_CRATER = [3.0, 0.3] as const
 export const TITAN_ROUND_HIT_KNOCK = 0.35
 
 /**

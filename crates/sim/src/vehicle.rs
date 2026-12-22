@@ -131,8 +131,8 @@ const FRICTION_SLIP: f32 = 12.0;
 /// How high a track's end wheels ride over flat ground, metres: ground rising more than this under the
 /// nose or the tail lifts it.
 const TRACK_END_CLEAR: f32 = 0.25;
-/// Friction of a tracked hull's belly or a rubber boat's floor, against 0.4 for anything else's.
-const TRACKED_HULL_FRICTION: f32 = 0.1;
+/// Friction of a heavy vehicle's belly or a rubber boat's floor, against 0.4 for anything else's.
+const HEAVY_HULL_FRICTION: f32 = 0.1;
 /// Gravity, m/s², for the sag of a vehicle's springs under its own weight.
 const GRAVITY_SAG: f32 = 9.81;
 /// How far a wrecked wheel points off straight, radians: a left wheel turns left, a right one right.
@@ -400,6 +400,8 @@ pub struct CarHit {
 
 pub(super) struct Car {
     spec: &'static Spec,
+    /// `Body::heavy`: it goes through trees.
+    heavy: bool,
     body: RigidBodyHandle,
     collider: ColliderHandle,
     /// A tank's turret, a plane's wings or a walker's legs: more solids on the same body. They have no mass of their own.
@@ -556,11 +558,6 @@ impl CarPose {
 
 /// How many wheels a vehicle stands on: two to an axle. A tracked one has a track's end wheels
 /// besides, which the engine's pull is not shared out over.
-/// Whether a vehicle turns on the spot on tracks rather than steering its wheels.
-fn tracked(spec: &Spec) -> bool {
-    spec.turn_rate > 0.0 && spec.steer_lock == 0.0 && spec.lift.wheeled()
-}
-
 fn road_wheels(spec: &Spec) -> usize {
     2 * spec.axles.len()
 }
@@ -621,7 +618,7 @@ pub fn breach_velocity(before: [f32; 3], now: [f32; 3], keep: f32) -> [f32; 3] {
     if now[0].hypot(now[2]) < kept[0].hypot(kept[2]) { kept } else { now }
 }
 
-/// Whether a vehicle of `kind` is too heavy to be stopped by a tree (a tank, a Strv): it goes through
+/// Whether a vehicle of `kind` is too heavy to be stopped by a tree (a tank, a Strv, an AMV): it goes through
 /// the trunk, felling it.
 pub(crate) fn heavy(kind: u8) -> bool {
     shared::vehicles::vehicle_def(kind).body.heavy
@@ -826,10 +823,10 @@ impl Physics {
             .ccd_enabled(is_drone(kind))
             .build();
         let body = self.bodies.insert(body);
-        // A tracked hull's belly slides over what it rests on rather than dragging on it, as a rubber
+        // A heavy vehicle's belly slides over what it rests on rather than dragging on it, as a rubber
         // boat's wet floor slides over the rocks it scrapes across.
         let slides = heavy(kind) || matches!(spec.lift, Lift::Boat(boat) if boat.scrape > 0.0);
-        let mut chassis = hull(kind).friction(if slides { TRACKED_HULL_FRICTION } else { 0.4 });
+        let mut chassis = hull(kind).friction(if slides { HEAVY_HULL_FRICTION } else { 0.4 });
         // A tracked hull or a swept one keeps the mass and balance of its whole box, whatever its
         // outline cuts away.
         chassis = if spec.com_drop > 0.0 || heavy(kind) || spec.sweep > 0.0 {
@@ -886,7 +883,7 @@ impl Physics {
         // A track's run up round its sprocket and idler: a wheel at each end of each track, hung from
         // the hull's top and riding clear of flat ground, that only bites where the ground rises under
         // the nose or the tail. It lifts that end and pulls it on, over a bump or up a step.
-        if heavy(kind) {
+        if heavy(kind) && spec.steer_lock == 0.0 {
             let [_, hy, hz] = spec.half_extents;
             let ride = ride_height(spec);
             let rest = (hy + ride - TRACK_END_CLEAR - spec.wheel_radius).max(0.0);
@@ -897,7 +894,7 @@ impl Physics {
                 }
             }
         }
-        self.cars.insert(id, Car { spec, body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, hold: None, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, rails: false, limbs: None, hits, shots });
+        self.cars.insert(id, Car { spec, heavy: heavy(kind), body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, hold: None, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, rails: false, limbs: None, hits, shots });
         self.add_limbs(id);
     }
 
@@ -1530,8 +1527,8 @@ impl Physics {
         }
         for car in self.cars.values_mut().filter(|car| car.spec.lift.wheeled() && !car.rails) {
             // Wheel rays must not hit their own chassis, nor a fence, which the hull goes through, nor a
-            // tracked hull's the trees and walls it goes through.
-            let filter = QueryFilter::default().exclude_rigid_body(car.body).groups(if tracked(car.spec) { super::plows_trees() } else { super::past_fences() });
+            // heavy one's the trees and walls it goes through.
+            let filter = QueryFilter::default().exclude_rigid_body(car.body).groups(if car.heavy { super::plows_trees() } else { super::past_fences() });
             let queries = self.broad_phase.as_query_pipeline_mut(
                 self.narrow_phase.query_dispatcher(),
                 &mut self.bodies,
@@ -1592,7 +1589,7 @@ impl Physics {
             // A tracked hull on the ground holds whatever turn its driver asks for, none included: its
             // tracks keep it from swinging round downhill on a side slope. Anything else is left alone
             // when not turned.
-            if !grounded || (car.turn == 0.0 && !tracked(car.spec)) {
+            if !grounded || (car.turn == 0.0 && !car.spec.tracked()) {
                 car.spin = 0.0;
                 continue;
             }

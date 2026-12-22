@@ -89,6 +89,11 @@ pub fn starting_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
     hotbar_of(STANDARD_LOADOUT)
 }
 
+/// The same for a bot that is to fight tanks: a Carl Gustaf in place of the flare gun.
+pub fn anti_tank_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
+    hotbar_of(STANDARD_LOADOUT.map(|item| if item == shared::items::ITEM_FLARE { shared::items::ITEM_CARL_GUSTAF } else { item }))
+}
+
 /// A soldier, a connected player's or a bot's: a component on the player's entity. Passes over players
 /// go by `Entities::ids::<With<Player>>()`, in id order as the map they were kept in gave them.
 #[derive(crate::entities::Component)]

@@ -56,8 +56,8 @@ describe.each([
 })
 
 describe('the AMV against the field mortar', () => {
-  it('reaches two thirds as far, with a smaller burst', () => {
-    expect(AMV_LOB.max).toBeLessThan(MORTAR_LOB.max * 0.7)
+  it('reaches as far, with a smaller burst', () => {
+    expect(AMV_LOB.max).toBe(MORTAR_LOB.max)
     expect(AMV_LOB.radius).toBeLessThan(MORTAR_LOB.radius)
   })
 })

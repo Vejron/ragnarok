@@ -51,7 +51,7 @@ pub use crate::vehicles::anvil::*;
 pub use crate::vehicles::skua::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 127;
+pub const PROTOCOL_VERSION: u8 = 128;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -594,19 +594,19 @@ pub const BOMB_KNOCK: f32 = 16.0;
 /// `radius` metres across the way out and `depth` metres deep at the middle. The lighter blasts dig
 /// about 0.8 of their blast radius, as the tank shell does.
 pub const CRATER_SHELL_RADIUS: f32 = 5.6;
-pub const CRATER_SHELL_DEPTH: f32 = 1.0;
+pub const CRATER_SHELL_DEPTH: f32 = 0.55;
 pub const CRATER_MORTAR_RADIUS: f32 = 8.8;
-pub const CRATER_MORTAR_DEPTH: f32 = 1.6;
+pub const CRATER_MORTAR_DEPTH: f32 = 0.7;
 pub const CRATER_BOMB_RADIUS: f32 = 7.0;
-pub const CRATER_BOMB_DEPTH: f32 = 2.2;
+pub const CRATER_BOMB_DEPTH: f32 = 0.9;
 pub const CRATER_ROCKET_RADIUS: f32 = 4.0;
-pub const CRATER_ROCKET_DEPTH: f32 = 0.7;
+pub const CRATER_ROCKET_DEPTH: f32 = 0.4;
 pub const CRATER_GRENADE_RADIUS: f32 = 3.5;
-pub const CRATER_GRENADE_DEPTH: f32 = 0.5;
+pub const CRATER_GRENADE_DEPTH: f32 = 0.3;
 pub const CRATER_CANNON_RADIUS: f32 = 2.0;
-pub const CRATER_CANNON_DEPTH: f32 = 0.3;
+pub const CRATER_CANNON_DEPTH: f32 = 0.2;
 pub const CRATER_EGG_RADIUS: f32 = 5.0;
-pub const CRATER_EGG_DEPTH: f32 = 0.9;
+pub const CRATER_EGG_DEPTH: f32 = 0.5;
 /// A shell digs only if it bursts within this far above the terrain, metres: not on a roof or in the air.
 pub const CRATER_REACH: f32 = 1.5;
 /// A `ShotEvent`'s `yaw` and `dip` when what went off had no heading: straight down.
@@ -625,7 +625,7 @@ pub const ROUND_WATER_PATH: f32 = 4.0;
 pub const SHELL_WATER_DEPTH: f32 = 3.5;
 pub const SHELL_WATER_PATH: f32 = 12.0;
 /// However many craters land on a place, the ground goes no lower than this under what it was, metres.
-pub const CRATER_MAX_DEPTH: f32 = 4.0;
+pub const CRATER_MAX_DEPTH: f32 = 1.5;
 /// The most craters whose marks a joiner is sent (the oldest are dropped first). Their heights are sent whole, in `Dug`.
 pub const CRATER_MAX_KEPT: usize = 2000;
 /// A crater's scorch fades out over this long, seconds; then it is forgotten. Its hole stays.
@@ -1083,7 +1083,7 @@ pub const AP_BLAST_RADIUS: f32 = 3.0;
 pub const AP_BLAST_DAMAGE: f32 = 70.0;
 pub const AP_BLAST_KNOCK: f32 = 8.0;
 pub const CRATER_AP_RADIUS: f32 = 1.6;
-pub const CRATER_AP_DEPTH: f32 = 0.3;
+pub const CRATER_AP_DEPTH: f32 = 0.2;
 /// The knock a round gives the vehicle it strikes, where it strikes it (`Physics::strike_car`): the
 /// change in the whole vehicle's speed, m/s, pushed at the point it met, so a hit high on a tall hull
 /// rocks it. On top of what its burst does (the blast pushes from the middle). An armour-piercing
@@ -1137,7 +1137,7 @@ pub const TORPEDO_KNOCK: f32 = 18.0;
 pub const TORPEDO_HIT_KNOCK: f32 = 0.6;
 /// The crater it leaves, metres across and deep.
 pub const CRATER_TORPEDO_RADIUS: f32 = 4.5;
-pub const CRATER_TORPEDO_DEPTH: f32 = 0.9;
+pub const CRATER_TORPEDO_DEPTH: f32 = 0.5;
 /// It goes off as a shaped charge on the plate it meets, through this many millimetres, and is this
 /// many millimetres across: through any tank's front, and a Titan's chest takes about ten of them
 /// before it is badly hurt.

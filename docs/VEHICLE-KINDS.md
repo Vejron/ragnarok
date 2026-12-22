@@ -325,14 +325,15 @@ turret, true to size. A driver, a mortar operator and a rider, sealed in, leavin
 
 - **Driving.** Its first two axles steer (`Spec::steer_axles`), the second by its share of the lock
   (`Spec::steer_share`) so that every wheel rolls round one point, which turns it tighter than its
-  length suggests. Heavy, quick to 50 km/h and flat at full lock. Its run-flat wheels cannot be shot
+  length suggests. Heavy, quick to 50 km/h and flat at full lock. It pushes over the trees
+  and garden walls in its way, as the tanks do. Its run-flat wheels cannot be shot
   off and it does not tow (`car_wheels: false`); its turret is a `Role::Part`, so it stays on.
 - **Swimming** as the Pbv does, on water jets, swinging round more slowly for its length.
 - **Twin mortar.** The operator lays two 120 mm tubes exactly as the [field mortar's](#field-mortar)
   gunner does (`Aim::Lob` with its own `Dial`), turning the turret faster. Holding the trigger fires
   one tube, then the other a third of a second later (`Muzzle::Twin`); both reload three seconds after
   the last round (`Refill::Reload`), showing `TURRET_EMPTY` meanwhile. The bomb
-  (`PROJECTILE_AMV_BOMB`) reaches two thirds as far as the field mortar's and bursts a little smaller.
+  (`PROJECTILE_AMV_BOMB`) reaches as far as the field mortar's, 300 m, and bursts a little smaller.
 
 Model: `build_amv` in `build_car.py`, with eight wheels (`pivot_FL2`/`FR2` steer). `AmvModel`
 (`client/src/render/amv.ts`) is a `CarModel` that is a `LobGun`, sharing the mortar's camera rig and
@@ -402,9 +403,10 @@ speed is the end of it, though a normal landing is not. Give it a straight, flat
 take off along.
 
 - **Controls.** Space and Shift are the throttle (Shift is the blip switch, which cuts the engine and
-  brakes on the ground). The mouse steers: the plane turns towards where the look points, banking into
-  the turn. W and S push the nose down and pull it up, A and D roll; each takes its axis over from the
-  mouse while held. A "STALL" warning blinks near the stall speed.
+  brakes on the ground). The mouse steers: the plane points its nose, and so its guns, at a look close
+  by with a gentle bank, and banks hard into a turn towards one further off. W and S push the nose
+  down and pull it up, A and D roll; each takes its axis over from the mouse while held. A "STALL"
+  warning blinks near the stall speed.
 - **Forward guns.** Two 20 mm cannon on the cowling, the Pbv's round (`pbv::CANNON`), fire in turn
   along the nose (`Aim::Fixed`, `Muzzle::Turns`), heat and jam.
 - **Bombs.** C drops one from the belly rack (`Fire::Drop`), only above a minimum height
@@ -433,8 +435,12 @@ constants: the autopilot, the throttle settings, the ceiling and the turn back f
   the plane is going. Diving out of it recovers.
 - **The fin** kills sideslip; **drag** goes with the square of the speed.
 - **Controls** set a wanted angular velocity that the body follows, scaled by the square of the
-  airspeed. The mouse's look is turned into a direction for `autopilot`, which banks into a turn and
-  pulls once banked, and the keys override an axis while held.
+  airspeed. The mouse's look is turned into a direction for `point`, and the keys override an axis
+  while held.
+- **Pointing and turning.** Close to the nose `point` turns it straight at the look with pitch and
+  rudder, as quickly either way, and banks only in proportion (`PLANE_POINT_*`), so a small correction
+  does not roll the sights off a target. Further off it goes over to `autopilot`, which banks into a
+  turn and pulls once banked.
 - **Nobody aboard**: no thrust, and the autopilot holds it in a gentle glide down.
 - **The edge**: near the world's edge the autopilot takes the controls and turns it back towards the
   middle (`PLANE_EDGE_MARGIN`).
@@ -447,9 +453,9 @@ The triplane, the seaplane and the [Ion](#ion) loop, by mouse or (the planes) by
   the screen's own axes, so pulled back far enough it goes over the top, and its top leans after the
   aircraft's roll. What is sent is still the look's world yaw and pitch (the input's pitch is freed
   from a view's usual tilt, `InputController.setFreePitch`).
-- **The autopilot loops for the mouse** (`may_loop`): a target behind and above is pulled through
-  rather than turned flat, without waiting for a bank or easing off near the stall. The edge turn-back,
-  an empty plane's glide and the loitering drone still turn flat.
+- **The autopilot loops for the mouse** (`may_loop`, asked for by `point`): a target behind and above
+  is pulled through rather than turned flat, without waiting for a bank or easing off near the stall.
+  The edge turn-back, an empty plane's glide and the loitering drone still turn flat.
 - **Levelling governs turns, not loops** (`level_weight`): wings are held level and within the bank
   limit in a turn, and that fades as the plane rolls past its side or the look climbs far up the sky;
   upside down near the top of a half loop it rolls upright.

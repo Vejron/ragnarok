@@ -466,14 +466,9 @@ impl Game {
         let team = team.max(TEAM_BOTS);
         // One outfit per team, so a squad reads as one.
         let color = crate::battle::side_of(team).map_or(team.wrapping_mul(5) % PLAYER_COLOR_COUNT, crate::battle::outfit);
-        // One in `ANTI_TANK_ONE_IN` carries a Carl Gustaf in place of the flare, for the tanks: by its
-        // id, so a squad's are spread through it and nothing else's dice change.
-        let mut hotbar = starting_hotbar();
-        if (id + 1).is_multiple_of(ANTI_TANK_ONE_IN)
-            && let Some(slot) = hotbar.iter_mut().find(|slot| slot.item == shared::items::ITEM_FLARE)
-        {
-            *slot = hotbar_of([shared::items::ITEM_CARL_GUSTAF; HOTBAR_SLOTS])[0];
-        }
+        // One in `ANTI_TANK_ONE_IN` carries a Carl Gustaf, for the tanks: by its id, so a squad's are
+        // spread through it and nothing else's dice change.
+        let hotbar = if (id + 1).is_multiple_of(ANTI_TANK_ONE_IN) { anti_tank_hotbar() } else { starting_hotbar() };
         self.world.entities.spawn(id, Player::new(name, color, team, vec![home.map(to_cm)], hotbar));
         let temper = Temper::rolled(|| self.world.rng.next_f64() as f32);
         self.world.entities.insert(id, (soldier_life(), Bot { temper, ..Bot::new(home, route) }));
@@ -1366,10 +1361,15 @@ mod tests {
     #[test]
     fn craters_pile_up_to_a_depth_and_no_further() {
         let mut game = hilly_game();
-        for _ in 0..20 {
-            game.world.dig_crater([0.0, game.world.map.ground.height_at(0.0, 0.0), 0.0], 5.6, 1.0, Strike::DOWN);
+        for depth in [0.6, 1.4] {
+            for _ in 0..20 {
+                let here = [0.0, game.world.map.ground.height_at(0.0, 0.0), 0.0];
+                assert!(game.world.dig_crater(here, 5.6, depth, Strike::DOWN), "everyone is told of each, for its marks");
+            }
+            let dug = 3.0 - game.world.map.ground.height_at(0.0, 0.0);
+            assert!((dug - (1.5 * depth).min(CRATER_MAX_DEPTH)).abs() < 0.03, "{dug} m");
         }
-        assert_eq!(game.world.map.ground.height_at(0.0, 0.0), 0.0f32.max(3.0 - CRATER_MAX_DEPTH));
+        assert_eq!(game.world.fresh.craters.len(), 40);
     }
 
     #[test]

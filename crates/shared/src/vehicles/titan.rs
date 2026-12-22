@@ -162,7 +162,7 @@ pub const TITAN_ROUND_RADIUS: f32 = 4.0;
 pub const TITAN_ROUND_DAMAGE: f32 = 110.0;
 pub const TITAN_ROUND_KNOCK: f32 = 14.0;
 /// The crater it digs, radius and depth, metres, and how hard it knocks a vehicle it strikes, m/s.
-pub const TITAN_ROUND_CRATER: [f32; 2] = [3.0, 0.5];
+pub const TITAN_ROUND_CRATER: [f32; 2] = [3.0, 0.3];
 pub const TITAN_ROUND_HIT_KNOCK: f32 = 0.35;
 /// The missile tubes: how many, and where each one's mouth is, in the hull frame. They are hatches set
 /// in the top of the left shoulder block (`TUBES` in `tools/vehicles/build_titan.py`).

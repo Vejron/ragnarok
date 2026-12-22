@@ -193,7 +193,7 @@ pub struct Physics {
 /// (`LOITER_CEILING`) above it, since the client builds them before it knows the world's ground.
 const BOUNDARY_HEIGHT: f32 = shared::consts::MAX_RELIEF + 1000.0;
 
-/// The collision group of a tree that can be felled. A tank's hull leaves this group out of what it
+/// The collision group of a tree that can be felled. A heavy vehicle's hull leaves this group out of what it
 /// touches, so it drives through such a trunk (felling it, see `plow_trees`) instead of stopping on it.
 pub const TREE_GROUP: Group = Group::GROUP_2;
 

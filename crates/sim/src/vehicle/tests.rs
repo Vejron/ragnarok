@@ -289,17 +289,66 @@ fn an_amv_gets_going_like_a_heavy_truck_and_stays_on_its_eight_wheels_at_full_lo
     assert!(turned > 0.5, "and turns: {turned}");
 }
 
+/// How far `kind` gets up a slope of `rise` (metres a metre) in ten seconds from a standstill, metres.
+fn climbs(kind: u8, rise: f32) -> f32 {
+    let side = 81u32;
+    let heights = (0..side * side).map(|at| ((80 - at / side) as f32 * 500.0 * rise).round() as i32).collect();
+    let world = WorldFile { ground: shared::terrain::Ground { origin: -20_000, cell: 500, side, heights }, half_extent: 20_000, ..flat() };
+    let mut physics = Physics::new(&world).unwrap();
+    physics.add_car(1, kind, [0.0, world.ground.height_at(0.0, 100.0) + 2.5, 100.0], 0.0);
+    let hold = CarControls { handbrake: true, ..CarControls::IDLE };
+    let start = run(&mut physics, hold, 120).position[2];
+    start - run(&mut physics, FORWARD, 600).position[2]
+}
+
+#[test]
+fn an_amv_pulls_away_up_a_steep_bank_from_a_standstill() {
+    // 33 degrees, which a tank gets 52 m up.
+    let up = climbs(KIND_AMV, 0.65);
+    assert!(up > 30.0, "only {up} m");
+}
+
+/// How long `kind` takes over 120 m of ground shelled by sixty mortar bombs, seconds, if it gets over it.
+fn crosses_shelled_ground(kind: u8) -> Option<f32> {
+    use shared::consts::{CRATER_MAX_DEPTH, CRATER_MORTAR_DEPTH, CRATER_MORTAR_RADIUS};
+    let side = 161u32;
+    let mut ground = shared::terrain::Ground { origin: -20_000, cell: 250, side, heights: vec![1_000; (side * side) as usize] };
+    let pristine = ground.heights.clone();
+    let cm = |v: f32| (v * 100.0) as i32;
+    // Spread over the way by the golden ratio, most of them over others.
+    for n in 0..60 {
+        let (x, z) = (((n as f32 * 0.618_034).fract() - 0.5) * 16.0, 40.0 - n as f32 * 1.6);
+        ground.dig(cm(x), cm(z), cm(CRATER_MORTAR_RADIUS), cm(CRATER_MORTAR_DEPTH), &pristine, cm(CRATER_MAX_DEPTH));
+    }
+    let mut physics = Physics::new(&WorldFile { ground, half_extent: 20_000, ..flat() }).unwrap();
+    physics.add_car(1, kind, [0.0, 12.0, 60.0], 0.0);
+    run(&mut physics, COAST, 60);
+    (0..60 * 40).find(|_| run(&mut physics, FORWARD, 1).position[2] < -60.0).map(|tick| tick as f32 / 60.0)
+}
+
+#[test]
+fn ground_shelled_over_and_over_can_still_be_driven_over() {
+    for kind in [KIND_AMV, KIND_TANK, KIND_STRF, KIND_TECHNICAL] {
+        let took = crosses_shelled_ground(kind);
+        assert!(took.is_some_and(|seconds| seconds < 25.0), "kind {kind} took {took:?} s over 120 m");
+    }
+}
+
 /// How tight a circle `kind` drives at full lock and a crawl, metres: its radius, from how far it goes
 /// against how far round it turns.
 fn turning_radius(kind: u8) -> f32 {
     let mut physics = Physics::new(&flat()).unwrap();
     physics.add_car(1, kind, [0.0, 1.8, 0.0], 0.0);
     run(&mut physics, COAST, 60);
-    let crawl = CarControls { throttle: 0.3, steer: -1.0, ..CarControls::IDLE };
-    let mut pose = run(&mut physics, crawl, 60 * 3);
+    // As slow whatever its engine: the lock narrows with speed.
+    let crawl = |pose: &CarPose| CarControls { throttle: if pose.forward_speed < 3.0 { 0.3 } else { 0.0 }, steer: -1.0, ..CarControls::IDLE };
+    let mut pose = physics.car_pose(1).unwrap();
+    for _ in 0..60 * 3 {
+        pose = run(&mut physics, crawl(&pose), 1);
+    }
     let (mut along, mut turned) = (0.0, 0.0);
     for _ in 0..60 * 3 {
-        let next = run(&mut physics, crawl, 1);
+        let next = run(&mut physics, crawl(&pose), 1);
         along += (next.position[0] - pose.position[0]).hypot(next.position[2] - pose.position[2]);
         turned += (yaw(&next) - yaw(&pose) + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         pose = next;
@@ -1969,6 +2018,58 @@ fn the_mouse_turns_it_towards_where_the_pilot_points_banking_into_the_turn() {
         let error = shared::quant::wrap_angle(arrived.yaw() - shared::quant::wrap_angle(start.yaw() + turn)).abs();
         assert!(error < 0.2, "it points where the mouse does: {error} {arrived:?}");
         assert!(arrived.up_y > 0.97, "and levels its wings there: {arrived:?}");
+    }
+}
+
+/// How a cruising plane came round to a mouse held `turn` radians off its heading (+ left).
+#[derive(Debug)]
+struct Pointed {
+    /// The steepest it banked, radians.
+    bank: f32,
+    /// The last moment its nose was more than a degree and a half off the look, seconds.
+    settled: f32,
+    /// How far its nose swung past the look, radians.
+    past: f32,
+}
+
+fn point_at(physics: &mut Physics, turn: f32) -> Pointed {
+    airborne(physics, 80.0);
+    let start = physics.car_pose(1).unwrap().yaw();
+    let look = shared::quant::wrap_angle(start + turn);
+    let mouse = CarControls { aim: Some([look, 0.0]), ..pilot(0.0, 0.0, 0.0) };
+    let mut pointed = Pointed { bank: 0.0, settled: 0.0, past: 0.0 };
+    for tick in 1..=60 * 5 {
+        let pose = run(physics, mouse, 1);
+        let short = shared::quant::wrap_angle(look - pose.yaw()) * turn.signum();
+        let off = short.hypot(nose_pitch(&pose));
+        pointed.bank = pointed.bank.max(pose.up_y.clamp(-1.0, 1.0).acos());
+        pointed.past = pointed.past.max(-short);
+        if off > 1.5_f32.to_radians() {
+            pointed.settled = tick as f32 * TICK_DT;
+        }
+    }
+    pointed
+}
+
+#[test]
+fn a_small_mouse_correction_points_a_planes_nose_with_a_gentle_bank() {
+    for with in [with_plane as fn() -> Physics, with_seaplane] {
+        for (degrees, bank, seconds) in [(5.0_f32, 8.0_f32, 0.8), (15.0, 20.0, 1.2)] {
+            for side in [1.0, -1.0] {
+                let pointed = point_at(&mut with(), side * degrees.to_radians());
+                assert!(pointed.bank < bank.to_radians(), "{degrees} degrees off it banks gently: {pointed:?}");
+                assert!(pointed.settled < seconds, "{degrees} degrees off it is soon on the look: {pointed:?}");
+                assert!(pointed.past < 1.0_f32.to_radians(), "{degrees} degrees off it does not swing past: {pointed:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wide_mouse_turn_still_banks_a_plane_hard() {
+    for with in [with_plane as fn() -> Physics, with_seaplane] {
+        let pointed = point_at(&mut with(), std::f32::consts::FRAC_PI_2);
+        assert!(pointed.bank > 60.0_f32.to_radians(), "{pointed:?}");
     }
 }
 

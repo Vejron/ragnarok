@@ -33,12 +33,19 @@ const CORNER: f32 = 4.0;
 /// much a radian.
 const PIVOT: f32 = 0.7;
 const GAIN: f32 = 2.0;
-/// Not `PROGRESS` metres nearer in `STALL` seconds it is stuck: it backs out for `REVERSE` seconds,
-/// and after `TRIES` of those makes for a point further on.
+/// Not `PROGRESS` metres nearer in `STALL` seconds it is stuck: it backs out for `REVERSE` seconds, that
+/// much longer every time, and after `TRIES` of those makes for a point further on.
 const PROGRESS: f32 = 3.0;
 const STALL: f32 = 5.0;
 const REVERSE: f32 = 2.0;
 const TRIES: u32 = 2;
+/// Not even doing this, m/s, it is up against something: a second of that counts for `HELD` more.
+const STANDS: f32 = 0.3;
+const HELD: u32 = 2;
+/// Backing, wheels are kept straight until it rolls this fast, m/s: turned, they hold its side against the
+/// trunk it is stuck on. It backs no faster than `BACKS`.
+const ROLLS: f32 = 1.0;
+const BACKS: f32 = 4.0;
 
 pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &CarPose, idle: InputFrame) -> InputFrame {
     let at = pose.position;
@@ -46,9 +53,22 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
     let speed = pose.forward_speed;
     let reached = REACHED + REACHED_PER_SPEED * speed.abs();
     let far = |[x, z]: [f32; 2]| (x - at[0]).hypot(z - at[2]);
-    while bot.next < bot.route.len() && far(bot.route[bot.next]) < reached {
+    let spec = &vehicle_def(kind).spec;
+    let wheeled = spec.steer_lock > 0.0;
+    let wheelbase = spec.axles.iter().fold(f32::MIN, |high, &z| high.max(z)) - spec.axles.iter().fold(f32::MAX, |low, &z| low.min(z));
+    // A point beside it that it cannot turn tightly enough to meet: inside the circle its wheels take it round.
+    let inside_turn = |[x, z]: [f32; 2]| {
+        let ([dx, dz], (sin, cos)) = ([x - at[0], z - at[2]], pose.yaw().sin_cos());
+        let (ahead, aside) = (-sin * dx - cos * dz, (cos * dx - sin * dz).abs());
+        let radius = wheelbase / spec.steer_lock.tan();
+        wheeled && ahead.hypot(aside - radius) < radius
+    };
+    while bot.next < bot.route.len() && (far(bot.route[bot.next]) < reached || bot.next + 1 < bot.route.len() && inside_turn(bot.route[bot.next])) {
         bot.next += 1;
-        bot.walk.tries = 0;
+        // One that is stuck has not got anywhere by it.
+        if speed > ROLLS {
+            bot.walk.tries = 0;
+        }
         new_goal(bot);
     }
     let Some(&goal) = bot.route.get(bot.next) else { return halt };
@@ -57,8 +77,6 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
         new_goal(bot);
         return halt;
     }
-    let spec = &vehicle_def(kind).spec;
-    let wheeled = spec.steer_lock > 0.0;
     let mut limit = TOP.min(spec.cruise_speed());
     let fights = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(gunner_seat(kind).unwrap_or(DRIVER))).and_then(|id| world.entities.get::<Bot>(id)).is_some_and(|gunner| gunner.sight.sees);
     if fights {
@@ -93,10 +111,9 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
     // A positive steer turns the hull clockwise seen from above, which takes its yaw down. Wheels are
     // turned as for a point a few metres ahead that way, further the faster it goes.
     let steer = if wheeled {
-        let ends = spec.axles.iter().fold((f32::MAX, f32::MIN), |(low, high), &z| (low.min(z), high.max(z)));
         let ahead = (5.0 + 0.6 * speed.abs()).min(14.0);
         let side = if off.abs() > PI / 2.0 { off.signum() } else { off.sin() };
-        -(2.0 * (ends.1 - ends.0) * side / ahead).atan() / spec.steer_lock
+        -(2.0 * wheelbase * side / ahead).atan() / spec.steer_lock
     } else {
         -off * GAIN
     };
@@ -106,7 +123,15 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
             new_goal(bot);
         }
         // Backing, wheels swing the nose the other way.
-        return controls(-0.8, if wheeled { -steer } else { steer }, false, idle);
+        let steer = match wheeled {
+            true if speed > -ROLLS => 0.0,
+            true => -steer,
+            false => steer,
+        };
+        return controls(if speed > -BACKS { -0.8 } else { 0.0 }, steer, false, idle);
+    }
+    if speed.abs() < STANDS {
+        bot.walk.stalled += HELD;
     }
     if stalled_by(bot, far(goal), PROGRESS, (STALL * TICK_RATE as f32) as u32) {
         new_goal(bot);
@@ -118,7 +143,7 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
         if bot.walk.tries > TRIES {
             (bot.next, bot.walk.tries) = (bot.next + 1, 0);
         } else {
-            bot.walk.reverse_left = (REVERSE * TICK_RATE as f32) as u32;
+            bot.walk.reverse_left = (REVERSE * bot.walk.tries as f32 * TICK_RATE as f32) as u32;
         }
         return halt;
     }
@@ -127,7 +152,7 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
         return controls(0.0, steer, over > 2.0, idle);
     }
     let throttle = if wheeled {
-        (-over * 0.5).clamp(0.25, 1.0)
+        (-over).clamp(0.25, 1.0)
     } else if off.abs() > PIVOT {
         0.0
     } else {

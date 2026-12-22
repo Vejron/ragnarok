@@ -3418,7 +3418,7 @@
       "doors": [],
       "drive": "All",
       "drone": null,
-      "engineForce": 120000.0,
+      "engineForce": 155000.0,
       "fuel": 540.0,
       "gait": null,
       "height": 1.850000023841858,
@@ -3433,8 +3433,8 @@
       "mounts": [
         {
           "aim": {
-            "maxRange": 200.0,
-            "minRange": 40.0,
+            "maxRange": 300.0,
+            "minRange": 55.0,
             "slew": 57.295780181884766,
             "type": "lob"
           },
@@ -3461,7 +3461,7 @@
                 }
               }
             ],
-            "speed": 63.25,
+            "speed": 77.45999908447266,
             "type": "shell"
           },
           "jamRounds": null,

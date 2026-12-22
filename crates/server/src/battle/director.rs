@@ -8,9 +8,9 @@ use platoon::Platoon;
 
 use super::{Battle, Enlisted, Place, SIDES, count, side_of};
 use crate::entities::{Respawn, With};
-use crate::game::{Bot, Crew, Died, Drill, Game, Player, Seats, Vehicle, World};
-use crate::mechanics::{DRIVER, Graph, alight, gunner_seat, human, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
-use shared::consts::{BLUE_COLOR, KIND_PBV, KIND_PLANE, KIND_STRF, KIND_TANK, KIND_TECHNICAL, RED_COLOR, TICK_RATE};
+use crate::game::{Bot, Crew, Died, Drill, Game, Player, Seats, Vehicle, World, anti_tank_hotbar, starting_hotbar};
+use crate::mechanics::{DRIVER, Graph, alight, gunner_seat, human, lobs, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
+use shared::consts::{BLUE_COLOR, KIND_AMV, KIND_PBV, KIND_PLANE, KIND_STRF, KIND_TANK, KIND_TECHNICAL, RED_COLOR, TICK_RATE};
 use shared::protocol::NOTICE_SAY;
 use shared::quant::to_cm;
 use shared::vec3;
@@ -28,12 +28,17 @@ pub struct Army {
 }
 
 /// The vehicles a platoon can have, by the names `scenario.json` gives them.
-pub const KINDS: [(&str, u8); 4] = [("tank", KIND_TANK), ("strf", KIND_STRF), ("pbv", KIND_PBV), ("technical", KIND_TECHNICAL)];
+pub const KINDS: [(&str, u8); 5] = [("tank", KIND_TANK), ("strf", KIND_STRF), ("pbv", KIND_PBV), ("technical", KIND_TECHNICAL), ("amv", KIND_AMV)];
 
-/// Whether troops ride in the back of a vehicle of `kind`: one they get out of by a door or a ramp there.
+/// One in this many of the soldiers on foot carries a Carl Gustaf, the first of them always; and so does one of the
+/// troops of each carrier.
+const FOOT_SQUAD: usize = 4;
+
+/// Whether troops ride in the back of a vehicle of `kind`: one they get out of by a door or a ramp there. A mortar
+/// carrier takes nobody along, as it stays away from the fight.
 fn carries(kind: u8) -> bool {
     let def = vehicle_def(kind);
-    def.exit.is_some() && def.seats > 2 && gunner_seat(kind).is_some()
+    !lobs(kind) && def.exit.is_some() && def.seats > 2 && gunner_seat(kind).is_some()
 }
 
 /// A time from `least` to `most` seconds, in ticks.
@@ -206,11 +211,13 @@ struct Post {
     fell: bool,
     /// Whether its man rides in the back of the carrier, rather than fighting on foot.
     rides: bool,
+    /// Whether its man is his squad's with the Carl Gustaf.
+    anti_tank: bool,
 }
 
 impl Post {
     fn new(name: String, home: [f32; 2], unit: Option<(usize, usize)>) -> Self {
-        Self { name, home, unit, bot: None, sent: None, waited: 0, fell: false, rides: true }
+        Self { name, home, unit, bot: None, sent: None, waited: 0, fell: false, rides: true, anti_tank: false }
     }
 }
 
@@ -335,7 +342,7 @@ impl Director {
                 crews.push(post("driver", DRIVER, 0.0));
                 crews.push(post("gunner", gunner_seat(kind).unwrap_or(1), 1.5));
                 if carries(kind) {
-                    troops.extend((2..vehicle_def(kind).seats).map(|index| post("rifle", index, 1.5 * index as f32)));
+                    troops.extend((2..vehicle_def(kind).seats).map(|index| Post { anti_tank: index == 2, ..post("rifle", index, 1.5 * index as f32) }));
                 }
             }
             self.platoons[side].push(Platoon::new(units));
@@ -355,7 +362,7 @@ impl Director {
             self.units[side].push(Unit::new(vid, KIND_PLANE));
         }
         let clear: Vec<[f32; 2]> = spots(&game.world, base, RANKS).into_iter().filter(|&spot| stood.iter().all(|&at| far(at, spot) > 6.0)).take(self.army.infantry).collect();
-        let foot = clear.into_iter().enumerate().map(|(n, home)| Post::new(format!("Rifleman {}", n + 1), home, None));
+        let foot = clear.into_iter().enumerate().map(|(n, home)| Post { anti_tank: n.is_multiple_of(FOOT_SQUAD), ..Post::new(format!("Rifleman {}", n + 1), home, None) });
         self.posts[side] = crews.into_iter().chain(pilots).chain(troops).chain(foot).collect();
         tracing::info!(side, vehicles = self.units[side].len(), soldiers = self.posts[side].len(), "army mustered");
     }
@@ -382,6 +389,10 @@ impl Director {
                         }
                         if let Some(mut bot) = game.world.entities.get_mut::<Bot>(id) {
                             (bot.march, bot.aim.skill) = (true, skill);
+                        }
+                        if let Some(mut player) = game.world.entities.get_mut::<Player>(id) {
+                            let hotbar = if post.anti_tank { anti_tank_hotbar() } else { starting_hotbar() };
+                            (player.hands.hotbar, player.hands.loadout) = (hotbar, hotbar);
                         }
                         (post.bot, post.sent) = (Some(id), None);
                     }
@@ -780,11 +791,13 @@ impl Director {
     }
 }
 
-/// Sets bot `id` off down `route`.
+/// Sets bot `id` off down `route`. Sent to the same place again, one that is stuck goes on with what it was doing
+/// to get loose.
 fn send(world: &mut World, id: u32, route: Vec<[f32; 2]>) {
     let Some(mut bot) = world.entities.get_mut::<Bot>(id) else { return };
+    let (tries, reverse_left) = if bot.route.last() == route.last() { (bot.walk.tries, bot.walk.reverse_left) } else { (0, 0) };
     (bot.route, bot.next, bot.pause_left) = (route, 0, 0);
-    bot.walk = Default::default();
+    bot.walk = crate::game::Walk { tries, reverse_left, ..Default::default() };
 }
 
 /// The outfit a side wears.

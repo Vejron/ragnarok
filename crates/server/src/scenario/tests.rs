@@ -448,4 +448,5 @@ fn a_battle_is_read_once_and_goes_with_no_traffic_and_no_army_too_big() {
     assert!(read(&file(r#", "traffic": { "per_km": 2 }"#, 5), &map).is_err());
     assert!(read(&file("", 500), &map).is_err());
     assert!(read(&army("", "bicycle", 5), &map).is_err_and(|error| format!("{error:#}").contains("bicycle")));
+    assert!(read(&army("", "amv", 5), &map).is_err_and(|error| format!("{error:#}").contains("a platoon of their own")));
 }

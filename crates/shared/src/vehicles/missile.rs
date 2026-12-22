@@ -38,11 +38,11 @@ pub const MISSILE_RANGE: f32 = 1500.0;
 pub const MISSILE_BLAST_RADIUS: f32 = 8.0;
 pub const MISSILE_DAMAGE: f32 = 250.0;
 pub const MISSILE_KNOCK: f32 = 20.0;
-pub const MISSILE_CRATER: [f32; 2] = [6.0, 1.2];
+pub const MISSILE_CRATER: [f32; 2] = [6.0, 0.6];
 /// Shot down, its warhead only partly goes off.
 pub const MISSILE_POP_RADIUS: f32 = 3.0;
 pub const MISSILE_POP_DAMAGE: f32 = 40.0;
-pub const MISSILE_POP_CRATER: [f32; 2] = [2.4, 0.4];
+pub const MISSILE_POP_CRATER: [f32; 2] = [2.4, 0.25];
 /// A contact that takes this much speed (m/s) out of it sets it off, as does coming this close to a
 /// soldier (metres); out of fuel or its link lost, it falls this many ticks at most before it goes off.
 pub const MISSILE_IMPACT_DV: f32 = 3.0;

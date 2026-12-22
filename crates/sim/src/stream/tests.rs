@@ -318,7 +318,8 @@ fn a_crater_lowers_the_ground_the_server_collides_with() {
     let open = |physics: &Physics, z: f32| physics.cast_ray_static([x, 80.0, z], [0.0, -1.0, 0.0], 200.0).is_some_and(|t| (80.0 - t - world.ground.height_at(x, z)).abs() < 0.01);
     let z = (-120..120).map(|k| k as f32 * 2.0 + 0.3).find(|&z| (-12..=12).all(|d| open(&physics, z + d as f32))).expect("a clear stretch of seam");
     let before = physics.cast_ray_static([x, 80.0, z], [0.0, -1.0, 0.0], 200.0).unwrap();
-    let changed = world.ground.dig((x * 100.0) as i32, (z * 100.0) as i32, 600, 150, &|_| -1000).expect("the ground is dug");
+    let pristine = world.ground.heights.clone();
+    let changed = world.ground.dig((x * 100.0) as i32, (z * 100.0) as i32, 600, 150, &pristine, 1000).expect("the ground is dug");
     physics.dig_ground(&world.ground, changed);
     physics.apply_removals();
     let after = physics.cast_ray_static([x, 80.0, z], [0.0, -1.0, 0.0], 200.0).unwrap();
@@ -340,7 +341,8 @@ fn a_streamed_tile_given_dented_ground_collides_with_it() {
     let x = -50.0;
     let open = |physics: &Physics, z: f32| physics.cast_ray_normal([x, 80.0, z], [0.0, -1.0, 0.0], 200.0).is_some_and(|(t, _)| (80.0 - t - world.ground.height_at(x, z)).abs() < 0.01);
     let z = (-120..120).map(|k| k as f32 * 2.0 + 0.3).find(|&z| (-12..=12).all(|d| open(&physics, z + d as f32))).expect("a clear stretch of seam");
-    let changed = world.ground.dig((x * 100.0) as i32, (z * 100.0) as i32, 600, 150, &|_| -1000).unwrap();
+    let pristine = world.ground.heights.clone();
+    let changed = world.ground.dig((x * 100.0) as i32, (z * 100.0) as i32, 600, 150, &pristine, 1000).unwrap();
     // Every tile the crater touched, with its own block of the dug ground.
     let n = manifest.tile_samples() as usize;
     let cells = n as u32 - 1;

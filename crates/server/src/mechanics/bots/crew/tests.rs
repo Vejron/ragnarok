@@ -482,3 +482,111 @@ fn a_strfs_gunner_fires_at_an_aircraft_and_a_tanks_does_not() {
         assert_eq!(shells_fired(&game, vid) > 0, fires, "kind {kind}");
     }
 }
+
+/// An AMV of a battle at the origin with a wall 20 m in front, a tank with a person in it 150 m out behind that, and a friend of
+/// the gunner far to the side who has the tank in sight. Returns how many bombs it fired in `seconds`, and the tank and its
+/// health at the end, with another friend at `beside` if one is there.
+fn shelled(seconds: u32, beside: Option<[f32; 2]>) -> (u32, i32, i32) {
+    use shared::consts::KIND_AMV;
+    let mut game = game(true, vec![]);
+    let (mortar, _) = manned(&mut game, KIND_AMV);
+    let spotter = game.add_bot([0.0, 200.0], TEAM_BOTS, vec![[0.0, 200.0]]).unwrap();
+    let friend = beside.map(|at| (join(&mut game), at));
+    if let Some((id, _)) = friend {
+        game.world.entities.of_mut::<Player>(id).team = TEAM_BOTS;
+    }
+    let person = join(&mut game);
+    let tank = crate::mechanics::park(&mut game.world, KIND_TANK, [150.0, 0.0], 0.0).unwrap();
+    assert!(seat(&mut game.world, person, tank, 0));
+    at_war(&mut game);
+    let hp = |game: &Game| i32::from(game.world.entities.of::<crate::entities::Health>(tank).hp);
+    let start = hp(&game);
+    let (mut fired, mut shots) = (0, shells_fired(&game, mortar));
+    for _ in 0..seconds * TICK_RATE {
+        {
+            let mut bot = game.world.entities.of_mut::<Bot>(spotter);
+            (bot.sight.sees, bot.sight.target) = (true, Some(person));
+        }
+        if let Some((id, at)) = friend {
+            put(&mut game, id, at);
+        }
+        game.step();
+        let now = shells_fired(&game, mortar);
+        fired += u32::from(now != shots);
+        shots = now;
+        if game.world.entities.dead(tank) {
+            return (fired, start, 0);
+        }
+    }
+    (fired, start, hp(&game))
+}
+
+/// Whether an AMV under orders gets to a place 60 m behind it within 40 s, with a boulder at `[x, z]` centimetres
+/// from its middle: it would push a tree over.
+fn turns_back_past_a_boulder([x, z]: [i32; 2]) -> bool {
+    use shared::world::{ObjId, TREE_ROCK_BOULDER, Tree};
+    let map = WorldFile {
+        version: WORLD_VERSION,
+        half_extent: 30_000,
+        spawns: vec![[-25_000, -25_000]],
+        trees: vec![Tree { x, z, base: 0, height: 250, crown: 25, kind: TREE_ROCK_BOULDER, solid: true }],
+        tree_ids: vec![ObjId { col: 2, row: 2, index: 0 }],
+        ..Default::default()
+    };
+    let mut game = Game::new(map, 0).unwrap();
+    let vid = crate::mechanics::park(&mut game.world, shared::consts::KIND_AMV, [0.0, 0.0], 0.0).unwrap();
+    let id = game.add_bot([4.0, 0.0], TEAM_BOTS, vec![[4.0, 0.0]]).unwrap();
+    assert!(seat(&mut game.world, id, vid, DRIVER));
+    let end = [-10.0, 60.0];
+    {
+        let mut bot = game.world.entities.get_mut::<Bot>(id).unwrap();
+        (bot.crew, bot.march, bot.route, bot.next) = (Some(Crew { vehicle: vid, seat: DRIVER }), true, vec![[-4.0, 9.0], [-8.0, 20.0], [-10.0, 40.0], end], 0);
+    }
+    (0..40).any(|_| {
+        run(&mut game, 1.0);
+        let at = tank(&game, vid).position;
+        (at[0] - end[0]).hypot(at[2] - end[1]) < 8.0
+    })
+}
+
+#[test]
+fn an_amv_told_to_turn_back_gets_past_a_boulder_wherever_it_lies_beside_it() {
+    let boulders = [-240, -200, -175].into_iter().flat_map(|x| [-480, -380, -300, -200, -100, 0, 150, 300].map(|z| [x, z]));
+    let held: Vec<[i32; 2]> = boulders.filter(|&at| !turns_back_past_a_boulder(at)).collect();
+    assert!(held.is_empty(), "it never got past the boulder at {held:?}");
+}
+
+#[test]
+fn a_mortars_gunner_hits_a_tank_behind_a_wall_that_only_a_friend_sees() {
+    let (fired, start, left) = shelled(75, None);
+    assert!((4..=16).contains(&fired), "in pairs with long pauses: {fired} bombs");
+    assert!(left < start, "none of {fired} bombs hurt it: {left} of {start}");
+}
+
+#[test]
+fn a_mortars_gunner_holds_its_fire_with_a_friend_by_the_mark() {
+    assert_eq!(shelled(25, Some([150.0, 12.0])).0, 0);
+    assert!(shelled(25, Some([150.0, 40.0])).0 > 0);
+}
+
+#[test]
+fn two_mortars_do_not_keep_each_other_firing_at_someone_nobody_sees_any_more() {
+    use shared::consts::KIND_AMV;
+    let mut game = game(false, vec![]);
+    let (_, first) = manned(&mut game, KIND_AMV);
+    let other = crate::mechanics::park(&mut game.world, KIND_AMV, [30.0, 0.0], 0.0).unwrap();
+    let second = game.add_bot([34.0, 0.0], TEAM_BOTS, vec![[34.0, 0.0]]).unwrap();
+    assert!(seat(&mut game.world, second, other, 1));
+    game.world.entities.of_mut::<Bot>(second).crew = Some(Crew { vehicle: other, seat: 1 });
+    let person = join(&mut game);
+    put(&mut game, person, [0.0, -200.0]);
+    at_war(&mut game);
+    for id in [first, second] {
+        let mut bot = game.world.entities.of_mut::<Bot>(id);
+        (bot.sight.sees, bot.sight.target) = (true, Some(person));
+    }
+    run(&mut game, 0.5);
+    for id in [first, second] {
+        assert!(!game.world.entities.of::<Bot>(id).sight.sees);
+    }
+}

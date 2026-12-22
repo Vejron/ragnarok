@@ -229,8 +229,8 @@ spin. It holds the rate asked for, none included, so a side slope does not swing
 - **End wheels.** Each track has a ray-cast wheel at the nose and the tail riding `TRACK_END_CLEAR` (0.25 m)
   over flat ground: they touch nothing on the flat and lift that end where the ground rises, so the engine
   (shared over the road wheels) pulls it up a step or a hump.
-- **Belly.** Friction `TRACKED_HULL_FRICTION` (0.1, against 0.4), so it slides over what it touches. Its
-  wheel rays skip the trees its hull goes through. A broken track drags (`BROKEN_TRACK_DRAG`).
+- **Belly.** Friction `HEAVY_HULL_FRICTION` (0.1, against 0.4), so it slides over what it touches. Its
+  wheel rays skip the trees its hull goes through. The AMV, `heavy` on wheels, has both. A broken track drags (`BROKEN_TRACK_DRAG`).
 - **Ride heights** such as `TANK_RIDE_HEIGHT` are whole centimetres, as snapshots carry positions: a hull
   settled half a centimetre off drifted from the server over seconds of hard driving.
 
@@ -271,7 +271,8 @@ health, `damage` and parts), and the driver's client from the snapshot before ea
   its share, so a jeep at 54 km/h stops at about the third. Crash damage is by the raw `dv`. Bridges never
   break to what drives.
 - **Trees.** From `TREE_RAM_MIN_SPEED` (4 m/s) a car hurts a tree and keeps `CAR_PLOW_KEEP` of its speed
-  through one it fells; a `heavy` kind fells trunks at a walking pace. A tree crash hurts half as much.
+  through one it fells; a `heavy` kind (the tracked ones and the AMV) goes through trunks as if they were not there and
+  fells them at a walking pace. A tree crash hurts half as much.
 - **Fences** cost a light vehicle `1 − FENCE_KEEP` (5 %) of its speed.
 
 How buildings break is in [DESTRUCTION.md](DESTRUCTION.md).

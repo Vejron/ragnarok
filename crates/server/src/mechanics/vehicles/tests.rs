@@ -919,10 +919,12 @@ fn drive_into_a_pine(kind: u8, speed: f32) -> Option<(f32, f32, f32)> {
 }
 
 #[test]
-fn a_tank_plows_through_a_tree_without_slowing() {
-    let (before, after, braked) = drive_into_a_pine(KIND_TANK, 10.0).expect("the tank felled the pine");
-    // It loses no more than its own brake takes off it each tick.
-    assert!(before - after < braked + 0.05, "{before} -> {after}, against {braked} the tick before");
+fn a_tank_and_an_amv_plow_through_a_tree_without_slowing() {
+    for (kind, speed) in [(KIND_TANK, 10.0), (KIND_AMV, 10.0), (KIND_AMV, 7.0)] {
+        let (before, after, braked) = drive_into_a_pine(kind, speed).expect("it felled the pine");
+        // It loses no more than its own brake takes off it each tick.
+        assert!(before - after < braked + 0.05, "{kind} at {speed}: {before} -> {after}, against {braked} the tick before");
+    }
 }
 
 #[test]

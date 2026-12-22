@@ -28,7 +28,7 @@ export interface Lob {
 
 /** The field mortar's. */
 export const MORTAR_LOB: Lob = { speed: MORTAR_SHELL_SPEED, min: MORTAR_RANGE_MIN, max: MORTAR_RANGE_MAX, start: MORTAR_RANGE_START, length: MORTAR_BARREL_LENGTH, ttl: MORTAR_SHELL_TTL_TICKS, radius: MORTAR_RADIUS }
-/** The AMV's: a slower bomb, out to 200 m. */
+/** The AMV's: as far as the field mortar's, with a smaller burst. */
 export const AMV_LOB: Lob = { speed: AMV_SHELL_SPEED, min: AMV_RANGE_MIN, max: AMV_RANGE_MAX, start: AMV_RANGE_START, length: AMV_BARREL_LENGTH, ttl: MORTAR_SHELL_TTL_TICKS, radius: AMV_BOMB_RADIUS }
 
 /** The elevation of the high lob that lands `range` metres out on level ground, radians: the server's `Dial::pitch`, unclamped. */

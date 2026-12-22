@@ -297,6 +297,11 @@ impl Spec {
     pub const FLAT: f32 = 0.0;
     /// The `boost` of a kind whose run does not boost its engine.
     pub const NO_BOOST: Option<Boost> = None;
+
+    /// Whether it turns on the spot on tracks rather than steering its wheels.
+    pub fn tracked(&self) -> bool {
+        self.turn_rate > 0.0 && self.steer_lock == 0.0 && self.lift.wheeled()
+    }
     /// The `fuel` of a kind that burns none, and so never runs dry.
     pub const NO_FUEL: Option<f32> = None;
     /// The `fuel` of an ordinary car: ten minutes flat out.
