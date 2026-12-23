@@ -579,6 +579,9 @@ server's. When and why is [SOLDIER.md](SOLDIER.md#knockdown).
 - **Joints**: the waist and neck bend within 0.5 and 0.7 rad, shoulders and hips swing within 1.8 and
   1.3 rad, elbows and knees are hinges opening 0 to 2.5 rad one way. They hold at `KNOCK_MAX_SPEED`
   into a wall.
+- **Jolts**: a body bent far in several joints at once now and then comes out of the solver at tens of metres
+  a second, even from lying still. A step that speeds its fastest part up by more than `JOLT` (2.5 m/s) is
+  taken again no faster than the body was going (`undo_jolts`).
 - **Launch**: every part sets off at the soldier's throw, turning head over heels about the level axis
   across it at 0.45 rad/s per m/s.
 - **Tether**: a damped spring pulls the pelvis horizontally towards where the server has the soldier,

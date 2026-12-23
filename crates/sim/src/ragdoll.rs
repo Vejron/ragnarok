@@ -74,6 +74,11 @@ const SCENERY_EVERY: f32 = 0.5;
 /// seconds, has come to rest.
 const REST_DRIFT: f32 = 0.04;
 const REST_AFTER: f32 = 0.5;
+/// Now and then the solver does not settle a body bent far in several joints at once, and flings it off at tens of metres
+/// a second out of a pose it lay still in. Nothing here speeds a body's fastest part up by more than this in a step, m/s:
+/// a step that does is taken only as far as leaves that part as fast as it was, or this fast.
+const JOLT: f32 = 2.5;
+const SETTLES_AT: f32 = 0.2;
 /// The most substeps one call to `step` runs, so a long stall does not run away.
 const MAX_SUBSTEPS: u32 = 4;
 
@@ -352,6 +357,7 @@ impl Ragdolls {
         while self.owed >= TICK_DT {
             self.owed -= TICK_DT;
             self.tether();
+            let before = self.moving();
             self.pipeline.step(
                 Vector::new(0.0, -GRAVITY, 0.0),
                 &self.parameters,
@@ -367,7 +373,33 @@ impl Ragdolls {
                 &(),
                 &(),
             );
+            self.undo_jolts(&before);
             self.watch_rest();
+        }
+    }
+
+    /// Where every part of every ragdoll is and how fast it goes, m/s, a ragdoll after the other.
+    fn moving(&self) -> Vec<Option<(Pose, f32)>> {
+        let parts = self.dolls.values().flat_map(|doll| doll.parts);
+        parts.map(|part| self.bodies.get(part?).map(|body| (*body.position(), body.linvel().length()))).collect()
+    }
+
+    /// Takes the last step again, slower, for each ragdoll it flung off (`JOLT`) from where it was `before`.
+    fn undo_jolts(&mut self, before: &[Option<(Pose, f32)>]) {
+        for (doll, before) in self.dolls.values().zip(before.chunks(PARTS)) {
+            let was = before.iter().flatten().map(|(_, speed)| *speed).fold(0.0, f32::max);
+            let is = doll.parts.iter().flatten().filter_map(|part| self.bodies.get(*part)).map(|body| body.linvel().length()).fold(0.0, f32::max);
+            if is <= was + JOLT {
+                continue;
+            }
+            let share = was.max(SETTLES_AT) / is;
+            for (part, before) in doll.parts.iter().zip(before) {
+                let (Some(body), Some((pose, _))) = (part.and_then(|part| self.bodies.get_mut(part)), before) else { continue };
+                let (velocity, spin) = (body.linvel() * share, body.angvel() * share);
+                body.set_position(Pose::from_parts(pose.translation + velocity * TICK_DT, Rotation::from_scaled_axis(spin * TICK_DT) * pose.rotation), true);
+                body.set_linvel(velocity, true);
+                body.set_angvel(spin, true);
+            }
         }
     }
 
