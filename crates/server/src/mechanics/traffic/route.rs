@@ -88,6 +88,12 @@ impl Graph {
     /// its road, if there is one that takes no longer than `longest` seconds. It never turns straight
     /// back (`exits`), so a place just behind is reached round the block.
     pub fn route(&self, from: Way, along: f32, to: Spot, longest: f32) -> Option<Route> {
+        self.route_from(&[(from, along)], to, longest).map(|(_, route)| route)
+    }
+
+    /// The same for one that may set off by any of `starts`, each a way and how far down it: which of them is
+    /// quickest, and the way from there. One search for them all.
+    pub fn route_from(&self, starts: &[(Way, f32)], to: Spot, longest: f32) -> Option<(usize, Route)> {
         let time = |way: Way, metres: f32| metres.max(0.0) / self.edge(way).speed.max(1.0);
         // Where on `way` the place is, if it is on it: on its own way, or the same road the other way.
         let stop_on = |way: Way| {
@@ -99,23 +105,30 @@ impl Graph {
                 None
             }
         };
-        if let Some(stop) = stop_on(from).filter(|&stop| stop >= along) {
-            return Some(Route { ways: Vec::new(), stop, cost: time(from, stop - along) });
-        }
+        // Straight on down the way it is on, where the place is ahead there.
+        let ahead = starts.iter().enumerate().filter_map(|(n, &(from, along))| stop_on(from).filter(|&stop| stop >= along).map(|stop| (n, Route { ways: Vec::new(), stop, cost: time(from, stop - along) })));
+        let ahead = ahead.min_by(|a, b| a.1.cost.total_cmp(&b.1.cost));
         // The least time to the end of each way, and the way each was come to by.
         let mut best = vec![f32::MAX; self.live.len()];
         let mut came: Vec<Option<Way>> = vec![None; self.live.len()];
         let mut open: BinaryHeap<(Reverse<u32>, u32, bool)> = BinaryHeap::new();
         let key = |cost: f32| Reverse((cost * 1000.0) as u32);
-        best[from.index()] = time(from, self.length(from) - along);
-        open.push((key(best[from.index()]), from.edge, from.back));
+        for &(from, along) in starts {
+            best[from.index()] = time(from, self.length(from) - along);
+            open.push((key(best[from.index()]), from.edge, from.back));
+        }
         // The quickest arrival found so far: its time, the way it ends on and the one before that.
         let mut found: Option<(f32, Way, f32, Way)> = None;
-        while let Some((_, edge, back)) = open.pop() {
+        let enough = ahead.as_ref().map_or(longest, |(_, route)| route.cost);
+        while let Some((reached, edge, back)) = open.pop() {
             let way = Way { edge, back };
             let cost = best[way.index()];
-            if cost > longest || found.is_some_and(|(total, ..)| cost >= total) {
+            if cost > enough || found.is_some_and(|(total, ..)| cost >= total) {
                 break;
+            }
+            // It was come to sooner since, and has been gone on from.
+            if reached != key(cost) {
+                continue;
             }
             for out in self.exits(way) {
                 if let Some(stop) = stop_on(out) {
@@ -132,14 +145,14 @@ impl Graph {
                 }
             }
         }
-        let (cost, last, stop, mut way) = found.filter(|&(total, ..)| total <= longest)?;
+        let Some((cost, last, stop, mut way)) = found.filter(|&(total, ..)| total <= longest && ahead.as_ref().is_none_or(|(_, route)| total < route.cost)) else { return ahead };
         let mut ways = vec![last];
-        while way != from {
+        while let Some(before) = came[way.index()] {
             ways.push(way);
-            way = came[way.index()]?;
+            way = before;
         }
         ways.reverse();
-        Some(Route { ways, stop, cost })
+        Some((starts.iter().position(|&(from, _)| from == way)?, Route { ways, stop, cost }))
     }
 }
 

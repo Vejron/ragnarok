@@ -68,7 +68,7 @@ impl Physics {
         let velocity = [character.knock[0], character.vy, character.knock[1]];
         let fall = Vector::new(velocity[0], velocity[1] - APE_GRAVITY * dt, velocity[2]) * dt;
         let start = Vector::from(character.position);
-        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::default());
+        let queries = self.broad_phase.as_query_pipeline(&crate::sweep::Sweep, &self.bodies, &self.colliders, QueryFilter::default());
         let ball = Ball::new(APE_HAND_RADIUS);
         let grips = [BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT].map(|button| input.buttons & button != 0);
 
@@ -139,7 +139,7 @@ impl Physics {
     fn tumble(&self, character: &mut Character, dt: f32) {
         let fall = Vector::new(character.knock[0], character.vy - APE_GRAVITY * dt, character.knock[1]) * dt;
         let start = Vector::from(character.position);
-        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::default());
+        let queries = self.broad_phase.as_query_pipeline(&crate::sweep::Sweep, &self.bodies, &self.colliders, QueryFilter::default());
         let shape = self.ape_shape.shape();
         let horizontal = self.controller.move_shape(dt, &queries, shape, &Pose::from_translation(start), Vector::new(fall.x, 0.0, fall.z), |_| {});
         let middle = start + horizontal.translation;

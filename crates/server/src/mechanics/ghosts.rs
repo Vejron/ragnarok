@@ -74,7 +74,7 @@ pub(super) fn rise(world: &mut World, id: u32) {
 fn spot(world: &World, id: u32) -> u8 {
     let Some(player) = world.entities.get::<Player>(id) else { return GHOST_BLOCK_GROUND };
     let [x, _, z] = player.character.position;
-    if !spawn::usable(&world.map, [to_cm(x), to_cm(z)]) {
+    if !spawn::usable(world, [to_cm(x), to_cm(z)]) {
         return GHOST_BLOCK_GROUND;
     }
     if !crate::battle::may_return(world, id, [x, z]) {

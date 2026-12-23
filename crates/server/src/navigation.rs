@@ -11,13 +11,17 @@
 //! its ends.
 //!
 //! The grid is built a chunk of 16 x 16 cells at a time, when a search first looks there, and a
-//! chunk is built again after a building in it is bitten or comes down (`forget`).
+//! chunk is built again after a building in it is bitten or comes down (`forget`). That is dear, so a
+//! search over ground not yet looked at builds as much of it as its budget is good for and is cut
+//! short there (`cut_short`): asked again the next tick, it gets further.
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use sim::Physics;
 use shared::consts::CAPSULE_RADIUS;
 use shared::world::WorldFile;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
+use std::collections::hash_map::Entry;
+use std::collections::{BinaryHeap, VecDeque};
 
 /// The side of a cell, metres.
 pub const CELL: f32 = 1.0;
@@ -43,7 +47,7 @@ const ISLAND: usize = 400;
 /// open cell to start or finish at, cells.
 const NEAR_OPEN: i32 = 2;
 /// What building a chunk costs, counted in the cells a search looks at: about as long (`chunk_cost_in_cells`).
-const CHUNK_COST: usize = 1_000;
+const CHUNK_COST: usize = 4_000;
 /// A cell is shut when a fence or wall passes this near its middle, metres: over half a cell's
 /// diagonal, so no step from cell to cell, straight or slanting, crosses one however thin it is.
 const FENCE_REACH: f32 = 0.75;
@@ -59,9 +63,12 @@ const AROUND: [Cell; 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-
 #[derive(Default)]
 pub struct NavGrid {
     /// Built chunks by chunk coordinates: each cell's floor height, row by row, NaN if blocked.
-    chunks: HashMap<Cell, Box<[f32]>>,
-    /// Chunks built so far.
+    chunks: FxHashMap<Cell, Box<[f32]>>,
+    /// Chunks built so far, and how many there may be before the search under way is cut short.
     fresh: usize,
+    most: Option<usize>,
+    /// Whether the last search was.
+    short: bool,
 }
 
 /// The cell `[x, z]` (metres) is in.
@@ -81,13 +88,27 @@ impl NavGrid {
         self.chunks.len()
     }
 
-    /// The height of `cell`'s floor, if a standing soldier can be there.
+    /// Whether the last way looked for (`find_path`) was not found for want of ground looked at yet:
+    /// some of it now has been, so it is worth asking again the next tick.
+    pub fn cut_short(&self) -> bool {
+        self.short
+    }
+
+    /// The height of `cell`'s floor, if a standing soldier can be there. A search that may build no more
+    /// ground is told there is none, and gives up (`short`).
     pub fn floor(&mut self, physics: &Physics, map: &WorldFile, (i, j): Cell) -> Option<f32> {
         let key = (i.div_euclid(CHUNK), j.div_euclid(CHUNK));
-        let cells = self.chunks.entry(key).or_insert_with(|| {
-            self.fresh += 1;
-            build_chunk(physics, map, key)
-        });
+        let cells = match self.chunks.entry(key) {
+            Entry::Occupied(built) => built.into_mut(),
+            Entry::Vacant(_) if self.most.is_some_and(|most| self.fresh >= most) => {
+                self.short = true;
+                return None;
+            }
+            Entry::Vacant(unbuilt) => {
+                self.fresh += 1;
+                unbuilt.insert(build_chunk(physics, map, key))
+            }
+        };
         let floor = cells[(j.rem_euclid(CHUNK) * CHUNK + i.rem_euclid(CHUNK)) as usize];
         (!floor.is_nan()).then_some(floor)
     }
@@ -159,10 +180,13 @@ impl NavGrid {
 
     /// The cells joined to `cell`, if there are fewer than `ISLAND` of them; `None` if there are more.
     /// It spreads evenly, nearest first, so that it looks at (and builds) only the ground close by.
-    fn island(&mut self, physics: &Physics, map: &WorldFile, cell: Cell) -> Option<HashSet<Cell>> {
-        let mut seen = HashSet::from([cell]);
+    fn island(&mut self, physics: &Physics, map: &WorldFile, cell: Cell) -> Option<FxHashSet<Cell>> {
+        let mut seen = FxHashSet::from_iter([cell]);
         let mut todo = VecDeque::from([cell]);
         while let Some(at) = todo.pop_front() {
+            if self.short {
+                break;
+            }
             for (di, dj) in SIDES {
                 let next = (at.0 + di, at.1 + dj);
                 if !seen.contains(&next) && self.joins(physics, map, at, next) {
@@ -181,10 +205,18 @@ impl NavGrid {
     /// to head for in turn, ending at `to`, each in a clear straight line from the one before (the
     /// first from `from`). `None` when there is no way, or none found within `MAX_SEARCH` cells or
     /// what is left of `budget`, from which the cells it looks at are taken, and `CHUNK_COST` for
-    /// every chunk it has to build.
+    /// every chunk it has to build: once that runs out it is cut short (`cut_short`), but it builds one
+    /// at least, so that asking again gets there.
     pub fn find_path(&mut self, physics: &Physics, map: &WorldFile, from: [f32; 3], to: [f32; 3], budget: &mut usize) -> Option<Vec<[f32; 2]>> {
+        // With nothing left, it is not looked for at all yet.
+        self.short = *budget == 0;
+        if self.short {
+            return None;
+        }
         let fresh = self.fresh;
-        let found = self.search(physics, map, from, to, budget);
+        self.most = Some(fresh + (*budget / CHUNK_COST).max(1));
+        let found = self.search(physics, map, from, to, budget).filter(|_| !self.short);
+        self.most = None;
         *budget = budget.saturating_sub((self.fresh - fresh) * CHUNK_COST);
         found
     }
@@ -197,10 +229,13 @@ impl NavGrid {
         }
         let start = self.near_open(physics, map, cell_of(from), level_from)?;
         let goal = self.near_open(physics, map, cell_of(to), level_to)?;
+        if self.short {
+            return None;
+        }
         // Either end on a small island the other is not on: no way, found out cheaply.
         for (end, other) in [(goal, start), (start, goal)] {
             let island = self.island(physics, map, end);
-            *budget = budget.saturating_sub(island.as_ref().map_or(ISLAND, HashSet::len));
+            *budget = budget.saturating_sub(island.as_ref().map_or(ISLAND, FxHashSet::len));
             if island.is_some_and(|cells| !cells.contains(&other)) {
                 return None;
             }
@@ -212,8 +247,8 @@ impl NavGrid {
             10 * di.max(dj) + 4 * di.min(dj)
         };
         let mut open = BinaryHeap::from([Reverse((guess(start), 0, start))]);
-        let mut cost: HashMap<Cell, i32> = HashMap::from([(start, 0)]);
-        let mut came: HashMap<Cell, Cell> = HashMap::new();
+        let mut cost: FxHashMap<Cell, i32> = FxHashMap::from_iter([(start, 0)]);
+        let mut came: FxHashMap<Cell, Cell> = FxHashMap::default();
         let mut searched = 0;
         let found = loop {
             let Some(Reverse((_, so_far, cell))) = open.pop() else { break false };
@@ -224,7 +259,7 @@ impl NavGrid {
                 continue;
             }
             searched += 1;
-            if searched > limit {
+            if searched > limit || self.short {
                 break false;
             }
             for (di, dj) in AROUND {
@@ -249,7 +284,7 @@ impl NavGrid {
     }
 
     /// Builds the grid within `radius` metres of `at` now, where many are about to walk, so that no
-    /// search has to: a chunk takes about a third of a millisecond.
+    /// search has to: a chunk takes about half a millisecond.
     pub fn prepare(&mut self, physics: &Physics, map: &WorldFile, at: [f32; 2], radius: f32) {
         let (from, to) = (cell_of(at.map(|v| v - radius)), cell_of(at.map(|v| v + radius)));
         for ci in from.0.div_euclid(CHUNK)..=to.0.div_euclid(CHUNK) {
@@ -288,7 +323,7 @@ impl NavGrid {
 }
 
 /// The cells from `start` to `goal`, both included, from what each was reached from.
-fn trace(came: &HashMap<Cell, Cell>, start: Cell, goal: Cell) -> Vec<Cell> {
+fn trace(came: &FxHashMap<Cell, Cell>, start: Cell, goal: Cell) -> Vec<Cell> {
     let mut cells = vec![goal];
     while let Some(&before) = came.get(cells.last().expect("never empty")) {
         cells.push(before);

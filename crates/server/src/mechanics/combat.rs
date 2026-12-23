@@ -944,11 +944,8 @@ pub(super) fn break_glass(world: &mut World, shooter: u32, origin: [f32; 3], dir
     let lo: [f32; 3] = std::array::from_fn(|i| origin[i].min(end[i]) - 0.5);
     let hi: [f32; 3] = std::array::from_fn(|i| origin[i].max(end[i]) + 0.5);
     let mut panes = Vec::new();
-    for (index, look) in world.map.looks.iter().enumerate() {
-        if look.windows.is_empty() {
-            continue;
-        }
-        let Some(building) = world.map.buildings.get(index) else { continue };
+    for index in world.glazed.near([lo[0], lo[2]], [hi[0], hi[2]]) {
+        let (look, building) = (&world.map.looks[index], &world.map.buildings[index]);
         let [x0, z0, x1, z1] = building.bounds().map(|v| v as f32 / 100.0);
         let (y0, y1) = (building.base as f32 / 100.0, (building.base + building.height) as f32 / 100.0);
         if x1 < lo[0] || x0 > hi[0] || z1 < lo[2] || z0 > hi[2] || y1 < lo[1] || y0 > hi[1] {

@@ -9,6 +9,7 @@
 pub mod ambience;
 pub mod ape;
 pub mod cockpit;
+pub mod colours;
 pub mod figures;
 pub mod echo;
 pub mod engines;

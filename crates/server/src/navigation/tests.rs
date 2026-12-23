@@ -32,7 +32,7 @@ fn feet([x, z]: [f32; 2]) -> [f32; 3] {
 }
 
 fn plenty() -> usize {
-    MAX_SEARCH
+    1_000_000
 }
 
 fn length(from: [f32; 2], path: &[[f32; 2]]) -> f32 {
@@ -191,6 +191,26 @@ fn ground_prepared_beforehand_is_not_built_again_by_a_search_across_it() {
     let built = grid.fresh;
     assert!(grid.find_path(&physics, &map, feet([0.0, -10.0]), feet([0.0, 12.0]), &mut plenty()).is_some());
     assert_eq!(grid.fresh, built);
+}
+
+#[test]
+fn a_search_over_ground_not_looked_at_yet_builds_a_little_of_it_at_a_time_and_gets_there() {
+    let (map, physics) = world(&[[10, -30, 12, 30]]);
+    let mut grid = NavGrid::default();
+    let (from, to) = (feet([0.0, 0.0]), feet([25.0, 0.0]));
+    let mut asked = 0;
+    let path = loop {
+        let built = grid.built();
+        let found = grid.find_path(&physics, &map, from, to, &mut { 2 * CHUNK_COST });
+        assert!(grid.built() - built <= 2, "{} chunks at once", grid.built() - built);
+        if !grid.cut_short() {
+            break found;
+        }
+        assert!(found.is_none() && grid.built() > built);
+        asked += 1;
+    };
+    assert!(asked > 1, "asked {asked} times");
+    assert_eq!(path, NavGrid::default().find_path(&physics, &map, from, to, &mut plenty()));
 }
 
 /// Not a regression test: what building a chunk takes against looking at a cell, for `CHUNK_COST`.

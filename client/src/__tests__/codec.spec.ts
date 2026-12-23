@@ -50,7 +50,7 @@ describe('codec', () => {
       type: 'front',
       blue: 'Umeås',
       red: 'Röda',
-      places: [{ name: 'Åkern', x: -123.45, z: 678.9, radius: 45, owner: TEAM_BLUE, taker: TEAM_RED, progress: 0.2, contested: true }],
+      places: [{ name: 'Åkern', x: -123.45, z: 678.9, poleX: -121, poleZ: 680, radius: 45, owner: TEAM_BLUE, taker: TEAM_RED, progress: 0.2, contested: true }],
       left: 754,
       blueKills: 12,
       redKills: 9,

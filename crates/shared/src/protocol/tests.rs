@@ -105,7 +105,7 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
             tag: S_FRONT,
             blue: "Umeås".into(),
             red: "Röda".into(),
-            places: vec![FrontPlace { name: "Åkern".into(), x: -12_345, z: 67_890, radius: 4_500, owner: crate::consts::TEAM_BLUE, taker: crate::consts::TEAM_RED, progress: 51, contested: true }],
+            places: vec![FrontPlace { name: "Åkern".into(), x: -12_345, z: 67_890, pole_x: -12_100, pole_z: 68_000, radius: 4_500, owner: crate::consts::TEAM_BLUE, taker: crate::consts::TEAM_RED, progress: 51, contested: true }],
             left: 754,
             blue_kills: 12,
             red_kills: 9,

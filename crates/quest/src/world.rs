@@ -820,6 +820,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     // What cars have lost: the wear of each, and the pieces thrown off them.
     let mut wears = wear::Wears::default();
     let mut shed = crate::shed::Shed::default();
+    let mut flying_flags = crate::colours::Flying::default();
     let mut wreckage = vkengine::debris::Debris::default();
     // Where rounds have marked vehicles.
     let mut hull_marks = hull::HullMarks::default();
@@ -1641,6 +1642,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 }
                 if let ServerMessage::Front(front) = &event {
                     menu.sides = [front.blue.clone(), front.red.clone()];
+                    flying_flags.told(front, now);
                 }
                 match event {
                     // A hit taken shakes both hands, and a shot of one's own that landed ticks
@@ -2452,6 +2454,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 crate::shed::Off::Gone => {}
                             }
                         }
+                        // The emblem of the army it is of, until its paint is burnt off.
+                        if let (Some(side), Some(colours), false) = (&shown.entity.side, &models.colours, wrecked) {
+                            let away = (x - floor[0]).hypot(z - floor[2]);
+                            let on = |node: &str| parts.loose.iter().all(|piece| looks::wear::WRECK_PIECES.get(piece.piece) != Some(&node) || !part_gone(piece.shed_by));
+                            colours.emblems(side.team, shown.kind, position, orientation, away, lay.as_ref(), on, &mut bodies);
+                        }
                         if let Some(kit) = &parts.wear {
                             let doors = shown.entity.doors.as_ref().map_or((0.0, 0.0, 0), |doors| (f32::from(doors.left) / 255.0, f32::from(doors.right) / 255.0, doors.gone));
                             let car = wear::Car { id: shown.id, kind: shown.kind, position, orientation, velocity: [shown.velocity[0], 0.0, shown.velocity[1]], ground, damage, doors, ridden: ridden == Some(shown.id), lit, clear: models::seen_through(shown.kind), wrecked };
@@ -2917,6 +2925,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 bleeds.sweep();
                 wears.sweep();
                 shed.sweep();
+                if let Some(colours) = &models.colours {
+                    let eye = std::array::from_fn(|k| floor[k] + f64::from(head[k]));
+                    let tick = link.client.clock.tick_at(now) - link.client.clock.interp_delay();
+                    flying_flags.draw(colours, eye, tick, now, seconds, |x, z| link.client.world.ground_at(x, z), &mut bodies);
+                }
                 for landed in bled {
                     let turn = engine.particles.roll(0.0, TAU);
                     harm.stain(landed.at, landed.size, turn, now);

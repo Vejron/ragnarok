@@ -1,7 +1,7 @@
 {
   "battle": {
     "minutes": 20,
-    "sides": ["Umedalens frihetskämpar", "Grubbes demokratiska front"],
+    "sides": ["Grubbes demokratiska front", "Backens frihetskämpar"],
     "army": {
       "platoons": [
         ["tank", "tank", "strf"],
@@ -15,14 +15,14 @@
       "infantry": 3,
       "drones": 2
     },
-    "blue": {"name": "Umedalen", "lat": 63.835256, "lon": 20.165278, "radius": 85},
+    "blue": {"name": "Grubbe", "lat": 63.834984, "lon": 20.210992, "radius": 85},
     "points": [
-      {"name": "Playing fields", "lat": 63.837348, "lon": 20.170262, "radius": 45},
-      {"name": "Crossroads", "lat": 63.838347, "lon": 20.178708, "radius": 45},
-      {"name": "The meadow", "lat": 63.836717, "lon": 20.184853, "radius": 45},
+      {"name": "Park street", "lat": 63.834581, "lon": 20.203723, "radius": 45},
       {"name": "Roundabouts", "lat": 63.835763, "lon": 20.193534, "radius": 45},
-      {"name": "Park street", "lat": 63.834581, "lon": 20.203723, "radius": 45}
+      {"name": "The meadow", "lat": 63.836717, "lon": 20.184853, "radius": 45},
+      {"name": "Crossroads", "lat": 63.838347, "lon": 20.178708, "radius": 45},
+      {"name": "Playing fields", "lat": 63.837348, "lon": 20.170262, "radius": 45}
     ],
-    "red": {"name": "Grubbe", "lat": 63.834984, "lon": 20.210992, "radius": 85}
+    "red": {"name": "Umedalen", "lat": 63.835256, "lon": 20.165278, "radius": 85}
   }
 }

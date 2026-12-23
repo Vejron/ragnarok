@@ -465,12 +465,10 @@ pub(crate) fn road_way(graph: &Graph, from: [f32; 3], to: [f32; 3], apart: f32) 
     const LONGEST: f32 = 3_600.0;
     let (start, end) = (graph.locate(from, REACH)?, graph.locate(to, REACH)?);
     // Either way along the road it stands by: whichever gets there first.
-    let ways = [(start.way, start.along), (start.way.reversed(), graph.length(start.way) - start.along)];
-    let (way, along, route) = ways
-        .into_iter()
-        .filter(|(way, _)| graph.live[way.index()])
-        .filter_map(|(way, along)| Some((way, along, graph.route(way, along, end, LONGEST)?)))
-        .min_by(|a, b| a.2.cost.total_cmp(&b.2.cost))?;
+    let mut ways = vec![(start.way, start.along), (start.way.reversed(), graph.length(start.way) - start.along)];
+    ways.retain(|(way, _)| graph.live[way.index()]);
+    let (n, route) = graph.route_from(&ways, end, LONGEST)?;
+    let (way, along) = ways[n];
     let mut points = Vec::new();
     let all: Vec<Way> = std::iter::once(way).chain(route.ways).collect();
     for (n, &way) in all.iter().enumerate() {

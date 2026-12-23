@@ -77,6 +77,11 @@ pub(super) fn find(world: &mut World, bot: &mut Bot, at: [f32; 3], threat: [f32;
         if distance_2d(spot, threat) + TOWARDS >= far && !clear_line_past(world, eye, [x, spot[1] + EYE_HEIGHT - CROUCH_EYE_DROP, z], bot.sight.vehicle) && run_to(world, at, spot, budget).is_some_and(|run| run < LONGEST_RUN) {
             return Some(spot);
         }
+        // Not known yet, as the ground on the way has not been looked at: it looks again the next tick.
+        if world.nav.cut_short() {
+            bot.cover_wait = 0;
+            break;
+        }
     }
     None
 }

@@ -18,6 +18,7 @@
 //! - `figure`: the people as both clients pose them: the gait that chooses each soldier's clips and
 //!   the turns its bones are given, and the poses made of them, near and in the far crowd, which the
 //!   browser runs through `sim-wasm`'s `People` and the Quest through `quest/figures.rs`.
+//! - `flag`: a battle's flags: whose flies from each pole, how high, and how the cloth hangs on the wind.
 //! - `flinch`: vehicles rocking from the blows that land on them, as both clients draw them.
 //! - `others`: what the Quest draws of everyone else, read from `entities`' sampled numbers.
 //! - `rounds`: gun rounds in flight, flown from where the server says each left, for both clients:
@@ -46,6 +47,7 @@ pub mod feedback;
 pub mod figure;
 #[cfg(feature = "native")]
 pub mod files;
+pub mod flag;
 pub mod flinch;
 pub mod fold;
 pub mod frames;

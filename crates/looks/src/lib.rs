@@ -10,6 +10,7 @@
 
 pub mod blasts;
 pub mod effects;
+pub mod emblems;
 pub mod engines;
 pub mod figure;
 pub mod ground;

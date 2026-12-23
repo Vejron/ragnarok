@@ -3,7 +3,7 @@
 //! predicting the local soldier and the vehicle they drive exactly as the server steps them
 //! (`predict.rs`); everyone else, from each snapshot datagram to what is drawn at the render tick
 //! (`others.rs`); a vehicle's gun's rounds in flight (`mounted.rs`); vehicles rocking from the blows
-//! that land on them (`flinch.rs`); what is heard of the vehicles and of what flies (`audible.rs`); the people's gaits and poses (`people.rs`); a Titan as it is drawn and
+//! that land on them (`flinch.rs`); a battle's flags on their poles (`flag.rs`); what is heard of the vehicles and of what flies (`audible.rs`); the people's gaits and poses (`people.rs`); a Titan as it is drawn and
 //! its fists under mouse and keyboard (`titan.rs`); and how a building is cut into cells, which the
 //! client draws (`carve_*`). Everything crosses the boundary as numbers, byte slices and a few plain
 //! structs; `client/src/sim/motor.ts`, `predict.ts`, `driver.ts`, `carve.ts`, `entities/others.ts`,
@@ -12,6 +12,7 @@
 
 pub mod audible;
 pub mod client;
+pub mod flag;
 pub mod flinch;
 pub mod fold;
 pub mod instruments;

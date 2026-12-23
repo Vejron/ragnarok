@@ -4,7 +4,7 @@ How much of the 60 Hz tick (16.7 ms) the server uses, how that is measured from 
 what has been learnt about where its time goes, and how to put a world back after a test. The client's
 side is [PERFORMANCE.md](PERFORMANCE.md).
 
-In short: a full room of 64 players moving and firing costs about 2 to 3.5 ms of the tick, and fifty
+In short: a full room of 64 players moving and firing costs about 1.5 to 2.5 ms of the tick, and fifty
 real connections fighting in one spot a little over 4 ms. Movement is nearly all of the mechanics' cost,
 world size barely matters, and snapshots are cheap once shedding works out sizes rather than encoding.
 Always measure a `--release` build: a debug server runs past its tick as soon as a rocket carves a
@@ -13,7 +13,7 @@ building, and says nothing about play.
 ## The in-process benches
 
 Ignored tests in `crates/server/src/game.rs` build a `Game` from a world file and time each mechanic's
-`on_tick` and the snapshot build apart (`step_timed` gives each mechanic's share). `RAGNAROK_WORLD` picks
+`on_tick` and the snapshot build apart (every tick is timed part by part, `Game::parts`). `RAGNAROK_WORLD` picks
 the world; without it they use the committed city (`fixtures/world`).
 
 ```sh
@@ -36,13 +36,24 @@ tasks, a slow client or memory, which the [load test](#the-load-test) covers. `d
 `DEMOLITION_OUT=<file>` writes its cuts for the client's `frame-bench.mjs --scenario demolish` and
 `destruction.bench`.
 
+**A battle** is the dearest thing the live server runs, and `a_battle_of_the_armies_alone`
+(`battle/tests.rs`, [GAME-MODES.md](GAME-MODES.md#trying-the-balance)) measures it: the mean of every part of
+the tick and its worst, the twelve slowest ticks with the three dearest parts of each, and how many soldiers are on foot.
+
+```sh
+SEED=1 MINUTES=6 RAGNAROK_WORLD=$PWD/worlds/grubbe/world.msgpack cargo test --release -p server -- --ignored --nocapture a_battle_of_the_armies_alone
+```
+
+A change to the bots or the physics makes it another battle, and where the fighting happens to be moves the
+mean by a fifth: compare several seeds, and the parts rather than the whole.
+
 Other benches: `buses_on_a_real_world` (`mechanics/buses/tests.rs`, `WORLD=… MINUTES=20`, and `NO_BUSES=1`
 for the comparison) runs a world's buses with nobody connected, about 0.025 ms a bus a tick; traffic's
 are in [TRAFFIC.md](TRAFFIC.md).
 
 ## What the costs say
 
-- **Movement is the cost, and it is cheap**: about 30 to 36 µs a player a tick, two `move_shape` calls
+- **Movement is the cost, and it is cheap**: about 15 to 30 µs a player a tick, two `move_shape` calls
   through the character controller against the static colliders, over 90% of the mechanics.
 - **World size barely matters.** From a 228-building city to 13,633 buildings and half a million trees the
   cost hardly moves: Rapier's broad phase and per-building colliders keep queries local.
@@ -53,6 +64,10 @@ are in [TRAFFIC.md](TRAFFIC.md).
 - **Per-player snapshot assembly is O(players × world)**, and at 64 players under 1 ms for the room: a
   spatial grid would gain almost nothing until the room is several times larger.
 
+- **In a battle** a third to a half is soldiers on foot, a third or so the vehicles (half of it their wheels' rays,
+  half Rapier's step), and a sixth the bots' minds. The slowest ticks are the
+  first cut of a big building and the new colliders of one that is shot to pieces.
+
 ### One trap: a buried character
 
 A character buried in the ground or inside geometry is expensive: the controller depenetrates every
@@ -62,6 +77,40 @@ just a stuck player. When the server warns of ticks over (`tick load`, [below](#
 that is the first thing to check.
 
 ## What has been made cheap
+
+### Sweeping a soldier
+
+A step sweeps the soldier's capsule over the ground and along the walls near it. Parry runs its general solver on every
+triangle around, so `crates/sim/src/sweep.rs` first rules out the ones the body cannot reach and works out
+by plain geometry where it meets a triangle's face; only edges and corners go to the solver. It is given to the
+controller as its `QueryDispatcher`, on the server and in both clients' prediction. The
+controller's own look at whether it stands on something (`detect_grounded_status_and_apply_friction`) always asks
+Parry, and is the biggest single thing in a step: getting at it takes a controller of our own.
+
+### Ground the bots have not walked
+
+A chunk of the walking grid takes about half a millisecond to build, as long as a search looking at several thousand
+cells. A search pays for each as it builds it and is cut short when its budget is gone, to go on the next
+tick ([BOTS.md](BOTS.md#finding-the-way)), and a battle has the ground round its points built before it starts
+(`NavGrid::prepare`).
+
+### Buildings near a place
+
+Every round in flight looks for windows it breaks, every tick, and a battle's director for ground clear of walls, a
+hundred spots or more for one wreck to come back on. `game/squares.rs` sorts the buildings into 32 m squares, so
+both ask only those near by and not every building in the world.
+
+### The ground as it was
+
+Craters are measured from the ground as the importer left it (`World::pristine`), a copy of the whole world's
+heights. It is made as the world is built, since memory a process has not touched before is slow to come by on a small
+virtual server: made as the first shell lands, it holds that tick up for a tenth of a second or more.
+
+### AVX2
+
+The `Dockerfile` builds the x86 server for processors with AVX2 (`x86-64-v3`), which takes 5 to 8% off a
+battle's tick on the live server's processor. FMA is left out: it rounds otherwise, so the same seed makes another battle
+and the two builds cannot be compared.
 
 ### Shedding snapshots
 
@@ -209,11 +258,12 @@ The running server times every tick and says so in its log every ten seconds of 
 (`crates/server/src/game/load.rs`):
 
 ```
-INFO  tick load players=50 mean_ms=4.21 p99_ms=7.29 worst_ms=52.16 over=1
+INFO  tick load players=50 mean_ms=4.21 p99_ms=7.29 worst_ms=52.16 over=1 worst_in=Gunnery worst_in_ms=41.80
 ```
 
 `over` is how many of the 600 ticks ran past 16.7 ms, each of which made the next one late; the line is a
-warning when there were any. On the live server:
+warning when there were any. `worst_in` is the part of the worst tick that took longest (a mechanic, or
+`Director`, `react`, `carved`, `sent` or `snapshots` after them), and `worst_in_ms` how long. On the live server:
 
 ```sh
 ssh "$SSH_USER@$SSH_HOST" 'docker logs ragnarok 2>&1' | sed 's/\x1b\[[0-9;]*m//g' | grep 'tick load' | tail

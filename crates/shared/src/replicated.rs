@@ -570,6 +570,11 @@ replicated! {
     /// hand they hang from (`anchor`, 0 its left). They are carried where that hand is, which is where
     /// their `place` is too, and the other hand pulls at what it holds until it comes off.
     Gripped { ape: u32, left: u8, right: u8, anchor: u8 }
+
+    set 33 side
+    /// The side of a battle whose army a vehicle belongs to (`TEAM_BLUE`, `TEAM_RED`), whoever is in it: whose
+    /// emblem is painted on it (GAME-MODES.md#the-battle).
+    Side { team: u8 }
 }
 
 /// The structs a component field can hold a list of, with their fields in wire order and each one's

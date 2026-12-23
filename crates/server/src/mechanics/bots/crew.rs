@@ -395,7 +395,7 @@ fn drive(world: &World, bot: &mut Bot, vid: u32, pose: &CarPose, idle: InputFram
 
     // Round whatever it feels ahead on the way.
     let kind = world.entities.get::<crate::game::Vehicle>(vid).map_or(KIND_TANK, |vehicle| vehicle.kind);
-    let (yaw, cap) = crate::mechanics::steering::avoid(world, vid, kind, pose, heading(at, goal), pose.forward_speed, &mut bot.lean);
+    let (yaw, cap) = crate::mechanics::steering::feel(world, vid, kind, pose, heading(at, goal), pose.forward_speed, bot);
     limit = limit.min(cap.max(1.5));
     let off = wrap_angle(yaw - pose.yaw());
     // A positive steer turns the hull clockwise seen from above, which takes its yaw down.

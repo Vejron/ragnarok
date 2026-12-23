@@ -858,7 +858,7 @@ mod tests {
     #[test]
     fn everything_on_the_panel_fits_on_it() {
         let mut menu = Menu::new(Choices { name: "Wwwwwwwwwwwwwwww".into(), ..Choices::default() }, true);
-        menu.sides = ["Umedalens frihetskämpar", "Grubbes demokratiska front"].map(String::from);
+        menu.sides = ["Grubbes demokratiska front", "Backens frihetskämpar"].map(String::from);
         for page in [Page::Main, Page::Name, Page::Voice] {
             menu.code = "WWW".into();
             menu.page = page;

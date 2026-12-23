@@ -9,12 +9,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Rust is pinned, as a newer clippy brings new rules that fail code nobody touched. Raise it in both jobs when
+# the version everyone develops with is raised.
 jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.97.1
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
@@ -36,7 +38,7 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
       # The soldier's prediction runs the server's physics, built to WASM from crates/sim-wasm.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.97.1
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2

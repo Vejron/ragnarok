@@ -88,7 +88,7 @@ const ROUTE_MIN: f32 = 8.0;
 const ROUTE_RADIUS: f32 = 25.0;
 const ROUTE_ATTEMPTS: usize = 16;
 /// The most grid cells looked at in one tick to find ways, among all the bots: the rest wait their
-/// turn. About 2 ms.
+/// turn. Under a millisecond of looking, or two chunks of the grid built.
 const SEARCH_PER_TICK: usize = 8_000;
 /// It looks for a way again when its goal moves this far, metres, or this often on the way.
 const GOAL_MOVED: f32 = 2.0;
@@ -494,9 +494,14 @@ pub(super) fn follow(world: &mut World, walk: &mut Walk, at: [f32; 3], goal: [f3
     let moved = (to[0] - walk.path_to[0]).hypot(to[1] - walk.path_to[1]) > GOAL_MOVED;
     if (walk.path.is_empty() || moved || walk.replan_in == 0) && *budget > 0 {
         let was = walk.path.first().copied();
-        walk.path = world.nav.find_path(&world.physics, &world.map, feet(at), feet(goal), budget).unwrap_or_else(|| vec![to]);
-        walk.path_to = to;
-        walk.replan_in = REPLAN_TICKS;
+        let found = world.nav.find_path(&world.physics, &world.map, feet(at), feet(goal), budget);
+        // Not yet: it goes on the way it was going, and looks further the next tick.
+        let later = found.is_none() && world.nav.cut_short();
+        if !later || walk.path.is_empty() {
+            walk.path = found.unwrap_or_else(|| vec![to]);
+            walk.path_to = to;
+        }
+        walk.replan_in = if later { 1 } else { REPLAN_TICKS };
         // Only a new corner to head for is a fresh start: the same way again does not hide being stuck.
         if walk.path.first().copied() != was {
             fresh_goal(walk);

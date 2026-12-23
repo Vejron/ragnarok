@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Group, Vec3 } from '@ragnarok/engine'
+import { Group, Mesh, Vec3 } from '@ragnarok/engine'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Presenters, type Frame } from '@/entities/presenter'
 import { Turrets } from '@/entities/presenters/guns'
@@ -8,9 +8,12 @@ import { Smoke } from '@/entities/presenters/smoke'
 import { Seating } from '@/entities/presenters/seating'
 import { Vehicles, type Driven, type VehicleWorld } from '@/entities/presenters/vehicles'
 import { Wear } from '@/entities/presenters/wear'
+import { Emblems } from '@/entities/presenters/emblems'
 import { SceneFeed } from './snapshots'
 import { DAMAGE_PARTS, DAMAGE_TURRET, FLAG_WRECKED, KIND_PLANE, KIND_SKUA, KIND_TANK, TURRET_GONE } from '@/net/codec'
 import type { Components } from '@/net/components.generated'
+import { TEAM_BLUE, TEAM_RED } from '@/sim/consts'
+import { battleModel, parseBattleModel } from '@/render/battle'
 import { Particles } from '@/render/particles'
 import { Skidmarks } from '@/render/skidmarks'
 import { parsePlaneModel } from '@/render/plane'
@@ -26,6 +29,7 @@ function modelFile(name: string): ArrayBuffer {
 }
 
 beforeAll(async () => {
+  await parseBattleModel(modelFile('battle'))
   await parseTankModel(modelFile('tank'))
   await parsePlaneModel(modelFile('plane'))
   await parseSkuaModel(modelFile('skua'))
@@ -78,6 +82,7 @@ function harness(driven: Driven | null = null) {
   const machines = new Presenters<Frame>()
   const vehicles = machines.add(new Vehicles(world, machines.add(new Seating())))
   const wear = machines.add(new Wear(world, vehicles))
+  machines.add(new Emblems(world, vehicles))
   machines.add(new Smoke(world, vehicles))
   machines.add(new Turrets(world, vehicles))
   const frame = (tick: number, localId: number | null = 7): Frame => ({ tick, dt: 1 / 60, now: tick * 33, localId })
@@ -131,6 +136,24 @@ describe('the vehicle presenters', () => {
     store.push(12, new Map([[3, tank(1, { shots: 1 })]]))
     draw(12)
     expect(log).toEqual(['flash of 3', 'muzzle light', 'cannon'])
+  })
+
+  it('paint an army’s vehicle with its side’s emblem, on the turret where that is where it goes, until it is a wreck', () => {
+    const { store, draw, vehicles } = harness()
+    const emblems = (id: number) => {
+      const found: Mesh[] = []
+      vehicles.model(id)!.root.traverse((node) => void (node instanceof Mesh && node.material.name === 'emblem' && found.push(node)))
+      return found
+    }
+    store.push(10, new Map([[3, { ...tank(1), side: { team: TEAM_RED } }], [4, tank(2)], [5, { ...plane(3), side: { team: TEAM_BLUE } }]]))
+    draw(10)
+    const turret = vehicles.model(3)!.root.getObjectByName('turret')
+    expect(emblems(3).map((disc) => [disc.parent === turret, disc.geometry === battleModel()!.sides.get(TEAM_RED)!.emblem])).toEqual([[true, true], [true, true]])
+    expect(emblems(4)).toEqual([])
+    expect(emblems(5).map((disc) => disc.parent!.name).filter((name) => name.startsWith('wing')).sort()).toEqual(['wing_L', 'wing_R'])
+    store.push(12, new Map([[3, { ...tank(1, { hp: 0 }), side: { team: TEAM_RED }, flags: { flags: FLAG_WRECKED, stance: 0, held: 0 } }]]))
+    draw(12)
+    expect(emblems(3)).toEqual([])
   })
 
   it('throw a shot-off turret clear once, and smoke and burn as the hull dies', () => {

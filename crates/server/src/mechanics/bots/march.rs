@@ -102,7 +102,7 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
         let corner = (2.0 * CORNER * (1.0 - turn / PI)).max(1.5);
         limit = limit.min(corner + (limit - corner).max(0.0) * ((far(goal) - reached).max(0.0) / SLOW_OVER).min(1.0));
     }
-    let (yaw, cap) = steering::avoid(world, vid, kind, pose, heading(at, to), speed, &mut bot.lean);
+    let (yaw, cap) = steering::feel(world, vid, kind, pose, heading(at, to), speed, bot);
     let off = wrap_angle(yaw - pose.yaw());
     limit = limit.min(cap.max(1.5));
     if wheeled {

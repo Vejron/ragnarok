@@ -406,9 +406,9 @@ fn a_battle_is_read_once_and_goes_with_no_traffic_and_no_army_too_big() {
         )
     };
     let file = |more: &str, infantry: usize| army(more, "tank", infantry);
-    let called = |blue: &str| read(&file("", 5).replacen("\"blue\"", &format!(r#""sides": ["{blue}", "Grubbes demokratiska front"], "blue""#), 1), &map);
-    let names = called("Umedalens frihetskämpar").unwrap().take_battle().expect("a battle").0.names;
-    assert_eq!(names, ["Umedalens frihetskämpar", "Grubbes demokratiska front"]);
+    let called = |blue: &str| read(&file("", 5).replacen("\"blue\"", &format!(r#""sides": ["{blue}", "Backens frihetskämpar"], "blue""#), 1), &map);
+    let names = called("Grubbes demokratiska front").unwrap().take_battle().expect("a battle").0.names;
+    assert_eq!(names, ["Grubbes demokratiska front", "Backens frihetskämpar"]);
     assert!(called(&"å".repeat(33)).is_err() && called(" ").is_err());
     let mut scenario = read(&file("", 5), &map).unwrap();
     let (battle, sides) = scenario.take_battle().expect("a battle");

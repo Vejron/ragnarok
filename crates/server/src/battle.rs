@@ -73,6 +73,8 @@ pub struct Battle {
     pub bases: [Place; 2],
     /// From blue's base to red's.
     pub points: Vec<Place>,
+    /// Where the flagpole of each place stands, `[x, z]` metres: blue's base's, the points' and red's base's.
+    pub poles: Vec<[f32; 2]>,
     /// How many points each side holds, counted from its own base.
     pub held: [usize; 2],
     /// How far each side is with taking its goal, 0 to 1.
@@ -89,7 +91,18 @@ pub struct Battle {
 impl Battle {
     pub fn new(bases: [Place; 2], points: Vec<Place>, minutes: f32) -> Self {
         let left = (minutes * 60.0 * TICK_RATE as f32) as u32;
-        Self { names: ["Blue", "Red"].map(String::from), bases, points, held: [0; 2], taking: [0.0; 2], contested: [false; 2], kills: [0; 2], left, ended: None }
+        let poles = std::iter::once(&bases[0]).chain(&points).chain(&bases[1..]).map(|place| place.at).collect();
+        Self { names: ["Blue", "Red"].map(String::from), bases, points, poles, held: [0; 2], taking: [0.0; 2], contested: [false; 2], kills: [0; 2], left, ended: None }
+    }
+
+    /// Its places from blue's base to red's, as `poles` has them.
+    pub fn places(&self) -> impl Iterator<Item = &Place> {
+        std::iter::once(&self.bases[0]).chain(&self.points).chain(&self.bases[1..])
+    }
+
+    /// Stands every place's flagpole on open ground beside the roads, clear of the armies' vehicles where they are now.
+    pub fn plant(&mut self, world: &World) {
+        self.poles = self.places().map(|place| director::pole(world, place)).collect();
     }
 
     /// What `side` has to take next.

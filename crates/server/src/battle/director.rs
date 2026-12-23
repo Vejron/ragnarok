@@ -15,6 +15,7 @@ use shared::protocol::NOTICE_SAY;
 use shared::quant::to_cm;
 use shared::vec3;
 use shared::vehicles::vehicle_def;
+use shared::world::WorldFile;
 
 /// What each side has. Two bots crew a vehicle, and two more ride in the back of a troop carrier.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -249,12 +250,12 @@ pub struct Director {
     first_wing: [platoon::Wing; 2],
 }
 
-fn far(a: [f32; 2], b: [f32; 2]) -> f32 {
+pub(super) fn far(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
 /// Where player or vehicle `id` is on the map.
-fn flat(world: &World, id: u32) -> Option<[f32; 2]> {
+pub(super) fn flat(world: &World, id: u32) -> Option<[f32; 2]> {
     let at = world.physics.car_pose(id).map(|pose| pose.position).or_else(|| position_of(world, id))?;
     Some([at[0], at[2]])
 }
@@ -265,10 +266,48 @@ pub(super) fn spots(world: &World, place: &Place, step: f32) -> Vec<[f32; 2]> {
     let mut found: Vec<[f32; 2]> = (-n..=n)
         .flat_map(|i| (-n..=n).map(move |j| [i as f32 * step, j as f32 * step]))
         .map(|[x, z]| [place.at[0] + x, place.at[1] + z])
-        .filter(|&spot| place.holds(spot) && spawn_usable(&world.map, spot.map(to_cm)))
+        .filter(|&spot| place.holds(spot) && spawn_usable(world, spot.map(to_cm)))
         .collect();
     found.sort_by(|&a, &b| far(a, place.at).total_cmp(&far(b, place.at)));
     found
+}
+
+/// How far apart the places tried for a flagpole are, metres.
+const POLES: f32 = 4.0;
+/// How far a flagpole keeps from the edge of a road, and from an army's vehicle, metres.
+const POLE_VERGE: f32 = 2.0;
+const POLE_PARKED: f32 = 7.0;
+/// How far it keeps from the crown of a tree as tall as its flag hangs, metres: the flag's length and a little.
+const POLE_CROWN: f32 = 4.0;
+const POLE_TREE: i32 = 400;
+
+/// Where the flagpole of `place` stands: the open ground nearest its middle that is beside the roads and clear of
+/// the armies' vehicles, and of trees that would hide its flag; failing that among the trees, or on any open
+/// ground there.
+pub(super) fn pole(world: &World, place: &Place) -> [f32; 2] {
+    let parked: Vec<[f32; 2]> = world.entities.all::<Enlisted>().filter_map(|(vid, _)| flat(world, vid)).collect();
+    let open = spots(world, place, POLES);
+    let clear = |spot: &&[f32; 2]| off_roads(&world.map, **spot) > POLE_VERGE && parked.iter().all(|&at| far(at, **spot) > POLE_PARKED);
+    let reach = place.radius + POLE_CROWN;
+    let trees: Vec<([f32; 2], f32)> = world.map.trees.iter().filter(|tree| tree.height > POLE_TREE).map(|tree| ([tree.x, tree.z].map(|v| v as f32 / 100.0), tree.crown as f32 / 100.0)).filter(|&(at, crown)| far(at, place.at) < reach + crown).collect();
+    let seen = |spot: &&[f32; 2]| clear(spot) && trees.iter().all(|&(at, crown)| far(at, **spot) > crown + POLE_CROWN);
+    open.iter().find(seen).or_else(|| open.iter().find(clear)).or(open.first()).copied().unwrap_or(place.at)
+}
+
+/// How far `at` is from the edge of the nearest road or path, metres: less than 0 on one.
+pub(super) fn off_roads(map: &WorldFile, at: [f32; 2]) -> f32 {
+    let mut nearest = f32::INFINITY;
+    for road in &map.roads {
+        let half = road.width as f32 / 200.0;
+        for ends in road.points.windows(2) {
+            let [a, b] = [ends[0], ends[1]].map(|p| p.map(|v| v as f32 / 100.0));
+            let along = [b[0] - a[0], b[1] - a[1]];
+            let length = (along[0] * along[0] + along[1] * along[1]).max(1e-6);
+            let t = (((at[0] - a[0]) * along[0] + (at[1] - a[1]) * along[1]) / length).clamp(0.0, 1.0);
+            nearest = nearest.min(far(at, [a[0] + along[0] * t, a[1] + along[1] * t]) - half);
+        }
+    }
+    nearest
 }
 
 /// The `n`-th of many places to stand in the circle, spread through it.
@@ -280,7 +319,7 @@ fn stand(world: &World, place: &Place, n: usize) -> [f32; 2] {
             let out = place.radius * 0.75 * ((k % 24) as f32 / 24.0).sqrt();
             [place.at[0] + out * turn(k).cos(), place.at[1] + out * turn(k).sin()]
         })
-        .find(|&spot| spawn_usable(&world.map, spot.map(to_cm)))
+        .find(|&spot| spawn_usable(world, spot.map(to_cm)))
         .unwrap_or(place.at)
 }
 
@@ -584,11 +623,9 @@ impl Director {
     /// Sees that vehicle `vid` comes back in its side's rally, on ground nothing stands on, as near `middle`, where its
     /// platoon gathers, as may be.
     fn bring_back(world: &mut World, rally: &Place, middle: [f32; 2], vid: u32) {
-        let clear = |spot: [f32; 2]| {
-            let vehicles = world.entities.ids::<With<Vehicle>>().into_iter().filter(|&other| other != vid).filter_map(|other| flat(world, other));
-            let people = world.entities.all::<Player>().filter(|(_, player)| player.seat.is_none()).map(|(_, player)| [player.character.position[0], player.character.position[2]]);
-            vehicles.into_iter().all(|at| far(at, spot) > CLEAR_OF_VEHICLES) && people.into_iter().all(|at| far(at, spot) > CLEAR_OF_PEOPLE)
-        };
+        let vehicles: Vec<[f32; 2]> = world.entities.ids::<With<Vehicle>>().into_iter().filter(|&other| other != vid).filter_map(|other| flat(world, other)).collect();
+        let people: Vec<[f32; 2]> = world.entities.all::<Player>().filter(|(_, player)| player.seat.is_none()).map(|(_, player)| [player.character.position[0], player.character.position[2]]).collect();
+        let clear = |spot: [f32; 2]| vehicles.iter().all(|&at| far(at, spot) > CLEAR_OF_VEHICLES) && people.iter().all(|&at| far(at, spot) > CLEAR_OF_PEOPLE);
         let Some((was, yaw)) = world.entities.get::<Vehicle>(vid).map(|vehicle| vehicle.home) else { return };
         if rally.holds([was[0], was[2]]) && clear([was[0], was[2]]) {
             return;
@@ -657,7 +694,7 @@ impl Director {
             let rally = if post.unit.is_some_and(|(unit, _)| self.units[side][unit].flies()) { &battle.bases[side] } else { &rally };
             // Not on a point the side has lost since, nor in the enemy's sight.
             let quiet = |at: [f32; 2]| rally.holds(at) || count(world, &Place { name: String::new(), at, radius: 2.0 * TOO_HOT })[1 - side] == 0;
-            let home = beside.filter(|&at| quiet(at) && spawn_usable(&world.map, at.map(to_cm))).unwrap_or_else(|| stand(world, rally, n));
+            let home = beside.filter(|&at| quiet(at) && spawn_usable(world, at.map(to_cm))).unwrap_or_else(|| stand(world, rally, n));
             if let Some(mut player) = world.entities.get_mut::<Player>(id) {
                 player.spawns = vec![home.map(to_cm)];
             }

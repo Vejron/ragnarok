@@ -1005,7 +1005,7 @@ mod tests {
     #[test]
     fn a_battle_is_told_under_the_panel_and_its_places_and_vehicles_marked_on_the_map_until_it_is_not_heard_of() {
         let mut wrist = Wrist::default();
-        let place = |name: &str, x: i32, owner: u8, taker: u8| shared::protocol::FrontPlace { name: name.into(), x, z: 0, radius: 4_000, owner, taker, progress: 100, contested: false };
+        let place = |name: &str, x: i32, owner: u8, taker: u8| shared::protocol::FrontPlace { name: name.into(), x, z: 0, pole_x: x, pole_z: 0, radius: 4_000, owner, taker, progress: 100, contested: false };
         let front = Front {
             tag: shared::protocol::S_FRONT,
             blue: "Blue".into(),

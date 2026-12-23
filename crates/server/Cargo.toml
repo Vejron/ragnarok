@@ -14,6 +14,7 @@ h3-datagram = "0.0.2"
 reqwest = { version = "0.13", features = ["json"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 rmp-serde.workspace = true
+rustc-hash = "2"
 salvo = { version = "1.0.1", features = ["quinn", "acme", "serve-static"] }
 sha2 = "0.10"
 serde.workspace = true

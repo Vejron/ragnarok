@@ -366,6 +366,8 @@ export interface FrontPlace {
   name: string
   x: number
   z: number
+  poleX: number
+  poleZ: number
   radius: number
   owner: number
   taker: number
@@ -633,17 +635,19 @@ function decodeJobState(r: unknown): JobState | undefined {
 }
 
 function decodeFrontPlace(r: unknown): FrontPlace | undefined {
-  if (!Array.isArray(r) || r.length !== 8) return undefined
+  if (!Array.isArray(r) || r.length !== 10) return undefined
   const name = w.text(r[0])
   const x = w.int(r[1])
   const z = w.int(r[2])
-  const radius = w.int(r[3])
-  const owner = w.int(r[4])
-  const taker = w.int(r[5])
-  const progress = w.int(r[6])
-  const contested = w.bool(r[7])
-  if (name === undefined || x === undefined || z === undefined || radius === undefined || owner === undefined || taker === undefined || progress === undefined || contested === undefined) return undefined
-  return { name, x: x / 100, z: z / 100, radius: radius / 100, owner, taker, progress: progress / 255, contested }
+  const poleX = w.int(r[3])
+  const poleZ = w.int(r[4])
+  const radius = w.int(r[5])
+  const owner = w.int(r[6])
+  const taker = w.int(r[7])
+  const progress = w.int(r[8])
+  const contested = w.bool(r[9])
+  if (name === undefined || x === undefined || z === undefined || poleX === undefined || poleZ === undefined || radius === undefined || owner === undefined || taker === undefined || progress === undefined || contested === undefined) return undefined
+  return { name, x: x / 100, z: z / 100, poleX: poleX / 100, poleZ: poleZ / 100, radius: radius / 100, owner, taker, progress: progress / 255, contested }
 }
 
 function decodeFrontVehicle(r: unknown): FrontVehicle | undefined {

@@ -13,6 +13,7 @@ use crate::wear;
 use crate::muzzles::{MUZZLES, Muzzle, SMALL_ARMS};
 use crate::paint::{APRON_WIDTH, BED, BED_EDGE, BED_EDGE_WIDTH, FLOORS, FOOT_SHADE, FOOT_SHADE_REACH, GRASS as MEADOW_GRASS, GRAVEL, LITTER, LITTER_MIN, Layer, MEADOW, NOISE_CASES, OPEN, STRAW, TEXELS_PER_METRE, TREE_SHADE, TREE_SHADE_REACH, cover_colour, cover_layers, layer_salt, layer_tile};
 use crate::prizes::LYING;
+use crate::emblems::{EMBLEMS, emblems};
 use crate::ragdolls::HEAD_LENGTH;
 use crate::tyres::{CLOD_RATE, CLOD_SPAN, CLOD_SPEED, CLODS, DOWNWASH_HEIGHT, DUST as TYRE_DUST, GRASS, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, JUMP, Kick, MARK_JUMP, MARK_LIFE, MARK_LIFT, MARK_RANGE, MARK_STEP, MARKS, MARKS_KEPT, Marked, PLOUGHED, RUT, SLIP, SLIP_CASES, SNOW, SPRAY_RATE, SPRAY_SPEED, STONES, TYRE_PARTICLES, TYRE_SMOKE, tyre_slip};
 use crate::trees::{BIRCH_BARK, BIRCH_BOW, LEAF_SPRAY, BIRCH_LEADER, CARVINGS, FOOT, HASH_CASES, LEAFY, LEAVES, PINE_BARK, PINE_SPRAY, Part, ROCK_LEVELS, SINK, SPRUCE, SPRUCE_SPRAY, STONE_SHADE, STONES as ROCK_STONES, TREE_FADE, TREE_LEVELS, TREES, TRUNK_BARK, TRUNK_BIRCH, TURN_CASES, hash_at, tree_turn};
@@ -421,7 +422,7 @@ fn looks_json() -> String {
     }).collect();
     let kinds = kinds.join(",");
     format!(
-        "{{\n  \"kinds\": [{kinds}\n  ],\n  \"bodyColours\": [{}],\n  \"blood\": {BLOOD},\n  \"bloodThin\": {BLOOD_THIN},\n  \"crowd\": [{}, {}],\n  \"crowdShares\": [{}, {}],\n  \"thrusterRate\": {},\n  \"lying\": [{}],\n  {}\n}}\n",
+        "{{\n  \"kinds\": [{kinds}\n  ],\n  \"bodyColours\": [{}],\n  \"blood\": {BLOOD},\n  \"bloodThin\": {BLOOD_THIN},\n  \"crowd\": [{}, {}],\n  \"crowdShares\": [{}, {}],\n  \"thrusterRate\": {},\n  \"lying\": [{}],\n  \"emblems\": [{}],\n  {}\n}}\n",
         list(BODY_COLOURS, u32::to_string),
         CROWD.browser[0],
         CROWD.browser[1],
@@ -429,6 +430,9 @@ fn looks_json() -> String {
         CROWD_SHARES[1],
         THRUSTER_RATE.browser,
         list(LYING, |l| format!("{{\"kind\": {}, \"lift\": {}, \"scale\": {}}}", l.kind, l.lift, l.scale)),
+        list(EMBLEMS.iter().flat_map(|&(kind, _)| emblems(kind).map(move |laid| (kind, laid))), |(kind, laid)| {
+            format!("{{\"kind\": {kind}, \"node\": {}, \"at\": [{}], \"turn\": [{}], \"size\": {}}}", laid.node.map_or("null".into(), |node| format!("\"{node}\"")), list(laid.at, |c| c.to_string()), list(laid.turn, |c| c.to_string()), laid.size)
+        }),
         effects_json()
     )
 }

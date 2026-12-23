@@ -264,6 +264,7 @@ fn every_component() -> Replicated {
         titan: Some(Titan { lx: -1000, ly: -1500, lz: -300, rx: 850, ry: 600, rz: -2400, flx: -500, fly: -3318, flz: 120, frx: 500, fry: -3018, frz: -700, flags: 0b10_0110, step: 142, weight: 64, head_yaw: -700, head_pitch: 250 }),
         held: Some(Held { vehicle: 41, hand: 1 }),
         gripped: Some(Gripped { ape: 9, left: 255, right: 1, anchor: 1 }),
+        side: Some(Side { team: crate::consts::TEAM_RED }),
         limbs: Some(Limbs { lost: 0b0101_0110 }),
         struck: Some(Struck { count: 7, part: 4, amount: 12, yaw: -1500, x: 12, y: -45, z: 3 }),
         thrust: Some(Thrust { air: 200, flags: 3 }),

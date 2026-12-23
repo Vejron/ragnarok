@@ -651,8 +651,9 @@ messages! {
     /// A base or a point of a battle (GAME-MODES.md#the-battle): a circle `radius` round `(x, z)`. `owner` is the
     /// side holding it (`TEAM_BLUE`, `TEAM_RED`, or 0 for neither), `taker` the side taking it, 0 for
     /// nobody, `progress` how far they are with that, and `contested` whether both sides are in it.
+    /// Its flagpole stands at `(pole_x, pole_z)`.
     #[derive(Eq)]
-    [] FrontPlace { name: String, x: i32 as cm, z: i32 as cm, radius: u16 as cm, owner: u8, taker: u8, progress: u8 as byte, contested: bool }
+    [] FrontPlace { name: String, x: i32 as cm, z: i32 as cm, pole_x: i32 as cm, pole_z: i32 as cm, radius: u16 as cm, owner: u8, taker: u8, progress: u8 as byte, contested: bool }
 
     /// A vehicle of the player's own side, crewed or not, wherever it is, as a snapshot reaches only so far; or
     /// one of the enemy's that is in sight.

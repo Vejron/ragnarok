@@ -357,6 +357,11 @@ fn a_battle_of_the_armies_alone() {
     game.start_battle(battle, army);
     println!("mustered in {:?}", started.elapsed());
     let mut took = Vec::new();
+    let names = game.parts();
+    // Every tick's parts, for the mean of each and what the slowest were slow for.
+    let mut parts: Vec<Vec<std::time::Duration>> = Vec::new();
+    // Soldiers on foot, and those of them who stand still, summed over the seconds.
+    let (mut on_foot, mut still) = (0, 0);
     let mut seconds = 0;
     let mut held = [0; 2];
     let mut looks = Looks::default();
@@ -367,6 +372,7 @@ fn a_battle_of_the_armies_alone() {
             let started = std::time::Instant::now();
             game.step();
             took.push(started.elapsed());
+            parts.push(game.took().to_vec());
             mortars.fell(&game.world);
             drones.tick(&game.world);
             let now = game.world.battle.as_ref().unwrap().held;
@@ -376,6 +382,10 @@ fn a_battle_of_the_armies_alone() {
             }
         }
         seconds += 1;
+        for (_, player) in game.world.entities.all::<Player>().filter(|(id, player)| player.seat.is_none() && game.world.entities.alive(*id)) {
+            on_foot += 1;
+            still += usize::from(player.input.forward == 0 && player.input.strafe == 0 && player.character.grounded);
+        }
         looks.at(&game.world);
         mortars.at(&game.world);
         let battle = game.world.battle.as_ref().unwrap();
@@ -412,6 +422,23 @@ fn a_battle_of_the_armies_alone() {
     mortars.print();
     drones.print();
     dug(&game.world);
+    let ticks = took.len();
+    println!("on foot {:.1} at a time, {:.1} of them standing still", on_foot as f32 / seconds as f32, still as f32 / seconds as f32);
+    let dearest = |of: &[std::time::Duration], most: usize| {
+        let mut dearest: Vec<_> = names.iter().zip(of).collect();
+        dearest.sort_by_key(|&(_, took)| std::cmp::Reverse(took));
+        dearest.iter().take(most).map(|(name, took)| format!("{name} {:.3}", took.as_secs_f64() * 1e3)).collect::<Vec<_>>().join(", ")
+    };
+    let means: Vec<_> = (0..names.len()).map(|part| parts.iter().map(|tick| tick[part]).sum::<std::time::Duration>() / ticks as u32).collect();
+    println!("mean ms of a tick's parts: {}", dearest(&means, 12));
+    let worst: Vec<_> = (0..names.len()).map(|part| parts.iter().map(|tick| tick[part]).max().unwrap_or_default()).collect();
+    println!("worst ms of each part: {}", dearest(&worst, 12));
+    let mut slowest: Vec<usize> = (0..ticks).collect();
+    slowest.sort_by_key(|&tick| std::cmp::Reverse(took[tick]));
+    for &tick in &slowest[..12.min(ticks)] {
+        println!("  slow: tick {tick} took {:?}: {}", took[tick], dearest(&parts[tick], 3));
+    }
+    println!("mean {:?}", took.iter().sum::<std::time::Duration>() / ticks as u32);
     took.sort();
     println!("a tick: p50 {:?} p99 {:?} worst {:?}", took[took.len() / 2], took[took.len() * 99 / 100], took[took.len() - 1]);
 }
@@ -894,4 +921,25 @@ fn a_platoon_near_a_person_who_pushes_on_goes_with_them_and_lets_go_when_they_tu
     assert_eq!(led(&game)[p], Some(person));
     hold_at(&mut game, person, [-150.0, 0.0], 8.0);
     assert!(led(&game).iter().all(Option::is_none));
+}
+
+#[test]
+fn a_places_flagpole_stands_beside_the_road_inside_its_circle_clear_of_the_parked_army_and_of_the_trees() {
+    use shared::world::{Road, Tree};
+    // Two roads that cross in the middle of the point, one of which runs on through both bases, and trees at the crossing.
+    let mut game = field();
+    let road = |points: Vec<[i32; 2]>| Road { points, width: 800, ..Default::default() };
+    game.world.map.roads = vec![road(vec![[-30_000, 0], [30_000, 0]]), road(vec![[0, -30_000], [0, 30_000]])];
+    game.world.map.trees = [[700, 700], [-700, 700], [700, -700], [-700, -700]].map(|[x, z]| Tree { x, z, height: 900, crown: 300, ..Default::default() }).to_vec();
+    let mut battle = game.world.battle.take().unwrap();
+    battle.plant(&game.world);
+    assert_eq!(battle.poles.len(), 3);
+    let parked: Vec<[f32; 2]> = game.world.entities.all::<Enlisted>().filter_map(|(vid, _)| director::flat(&game.world, vid)).collect();
+    assert!(!parked.is_empty());
+    for (place, &pole) in battle.places().zip(&battle.poles) {
+        assert!(director::far(pole, place.at) < place.radius, "{} at {pole:?}", place.name);
+        assert!(director::off_roads(&game.world.map, pole) > 0.0, "{} at {pole:?}", place.name);
+        assert!(parked.iter().all(|&at| director::far(at, pole) > 5.0), "{} at {pole:?}", place.name);
+        assert!(game.world.map.trees.iter().all(|tree| director::far([tree.x, tree.z].map(|v| v as f32 / 100.0), pole) > 6.0), "{} at {pole:?}", place.name);
+    }
 }

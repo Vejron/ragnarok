@@ -38,6 +38,7 @@ pub use craters::Strike;
 pub(crate) mod feedback;
 mod replicate;
 mod snapshot;
+mod squares;
 mod state;
 
 pub use crate::events::{Damaged, Died, Noise};
@@ -105,7 +106,12 @@ pub struct Game {
     /// Where signed-in players' statistics go to be written down (`accounts::Accounts::writer`), when
     /// accounts are kept.
     pub stats_writer: Option<mpsc::UnboundedSender<crate::accounts::Save>>,
+    /// What each part of the last tick took, in the order of `parts`.
+    took: Vec<Duration>,
 }
+
+/// The parts of a tick after the mechanics, as the tick's times name them.
+const AFTER: [&str; 5] = ["Director", "react", "carved", "sent", "snapshots"];
 
 /// Queues a reliable message, noting the player as stalled when the outbox is full. A closed one
 /// needs no note: its session is ending and removes the player itself.
@@ -132,6 +138,8 @@ impl Game {
                 trees_by_id: map.tree_ids.iter().enumerate().filter(|&(index, _)| map.trees[index].solid).map(|(index, &id)| (id, index)).collect(),
                 lines_by_id: shared::world::line_pieces(&map.lines).into_iter().map(|piece| (piece.id, piece)).collect(),
                 buildings_by_id: map.building_ids.iter().enumerate().map(|(index, &id)| (id, index)).collect(),
+                built: squares::Squares::of(&map),
+                glazed: squares::Squares::glazed(&map),
                 object_hp: HashMap::new(),
                 destroyed: Vec::new(),
                 felled: Default::default(),
@@ -142,7 +150,7 @@ impl Game {
                 rubble: Vec::new(),
                 craters: Default::default(),
                 dug_tiles: Default::default(),
-                pristine: Vec::new(),
+                pristine: map.ground.heights.clone(),
                 construct: Default::default(),
                 construct_dirty: Default::default(),
                 backpack: None,
@@ -177,9 +185,9 @@ impl Game {
             scenario: None,
             director: None,
             stats_writer: None,
+            took: Vec::new(),
         };
-        let names: Vec<&str> = game.mechanics.iter().map(|mechanic| mechanic.name()).collect();
-        tracing::debug!(mechanics = ?names, "room created");
+        tracing::debug!(parts = ?game.parts(), "room created");
         for mechanic in &game.mechanics {
             mechanic.hooks(&mut game.world.hooks);
         }
@@ -254,7 +262,7 @@ impl Game {
         // In a battle they are on a side, wear its outfit and come on in its base.
         let side = self.world.battle.as_ref().map(|_| self.side_for(profile.side));
         let color = side.map(crate::battle::outfit).or(profile.color).unwrap_or((id % PLAYER_COLOR_COUNT as u32) as u8);
-        let spawns: Vec<[i32; 2]> = profile.spawns.into_iter().filter(|&point| crate::mechanics::spawn_usable(&self.world.map, point)).collect();
+        let spawns: Vec<[i32; 2]> = profile.spawns.into_iter().filter(|&point| crate::mechanics::spawn_usable(&self.world, point)).collect();
         let spawns = match (side, &self.world.battle) {
             (Some(side), Some(battle)) => crate::battle::entries(&self.world, &battle.bases[side]),
             _ => spawns,
@@ -363,6 +371,10 @@ impl Game {
     pub fn start_battle(&mut self, battle: crate::battle::Battle, army: crate::battle::Army) {
         self.world.battle = Some(battle.clone());
         self.director = Some(crate::battle::Director::muster(self, &battle, army));
+        // Once the armies are parked, so that no pole stands in a vehicle.
+        let mut planted = battle;
+        planted.plant(&self.world);
+        self.world.battle = Some(planted);
     }
 
     /// Tells everyone what has just changed in `battle`, where the sides `held` as many points as this: who
@@ -403,6 +415,8 @@ impl Game {
                 name: place.name.clone(),
                 x: to_cm(place.at[0]),
                 z: to_cm(place.at[1]),
+                pole_x: to_cm(battle.poles[n][0]),
+                pole_z: to_cm(battle.poles[n][1]),
                 radius: (place.radius * 100.0) as u16,
                 owner: owner.map_or(0, |side| SIDES[side]),
                 taker: taker.map_or(0, |side| SIDES[side]),
@@ -733,15 +747,25 @@ impl Game {
         }
     }
 
-    /// One fixed simulation step.
-    pub fn step(&mut self) {
-        self.step_timed(None);
+    /// What the times in `took` are of: the mechanics in order, then what comes after them (`AFTER`).
+    pub(crate) fn parts(&self) -> Vec<&'static str> {
+        self.mechanics.iter().map(|mechanic| mechanic.name()).chain(AFTER).collect()
     }
 
-    /// `step`, adding to `timed` when given (for the benches) what each mechanic's `on_tick` took, one
-    /// entry a mechanic in order, then what came after them up to the snapshots, then the snapshots.
-    pub(crate) fn step_timed(&mut self, mut timed: Option<&mut [std::time::Duration]>) {
-        let count = self.mechanics.len();
+    /// What each of `parts` took in the last tick.
+    #[cfg(test)]
+    pub(crate) fn took(&self) -> &[Duration] {
+        &self.took
+    }
+
+    /// The part of the last tick that took longest, and how long that was.
+    fn dearest(&self) -> (&'static str, Duration) {
+        let (part, &took) = self.took.iter().enumerate().max_by_key(|&(_, took)| took).expect("a tick has parts");
+        (self.mechanics.get(part).map_or_else(|| AFTER[part - self.mechanics.len()], |mechanic| mechanic.name()), took)
+    }
+
+    /// One fixed simulation step, noting in `took` what each part of it took.
+    pub fn step(&mut self) {
         for id in self.world.entities.ids::<With<Player>>() {
             let mut player = self.world.entities.of_mut::<Player>(id);
             let consumed = player.inputs.pop();
@@ -750,14 +774,16 @@ impl Game {
                 player.ack = consumed.input.seq();
             }
         }
-        for (index, mechanic) in self.mechanics.iter_mut().enumerate() {
-            let started = timed.is_some().then(std::time::Instant::now);
+        self.took.clear();
+        let mut since = std::time::Instant::now();
+        let mut lap = move || {
+            let before = std::mem::replace(&mut since, std::time::Instant::now());
+            since - before
+        };
+        for mechanic in &mut self.mechanics {
             mechanic.on_tick(&mut self.world, TICK_DT);
-            if let (Some(timed), Some(started)) = (timed.as_deref_mut(), started) {
-                timed[index] += started.elapsed();
-            }
+            self.took.push(lap());
         }
-        let after = timed.is_some().then(std::time::Instant::now);
         self.staff_buses();
         self.street();
         self.crew();
@@ -769,15 +795,18 @@ impl Game {
             director.tick(self);
             self.director = Some(director);
         }
+        self.took.push(lap());
         for mechanic in &mut self.mechanics {
             mechanic.react(&mut self.world);
         }
+        self.took.push(lap());
         self.broadcast_kills();
         self.send_hits();
         self.send_armor_hits();
         self.broadcast_destroyed();
         self.broadcast_damaged();
         self.broadcast_carved();
+        self.took.push(lap());
         self.broadcast_cratered();
         self.heal();
         self.broadcast_built();
@@ -799,16 +828,11 @@ impl Game {
         crate::events::update(&mut self.world.entities.ecs);
         self.world.tick = self.world.tick.wrapping_add(1);
         crate::mechanics::record_trails(&mut self.world);
-        if let (Some(timed), Some(after)) = (timed.as_deref_mut(), after) {
-            timed[count] += after.elapsed();
-        }
+        self.took.push(lap());
         if self.world.tick.is_multiple_of(SNAPSHOT_EVERY) {
-            let started = timed.is_some().then(std::time::Instant::now);
             self.send_snapshots();
-            if let (Some(timed), Some(started)) = (timed, started) {
-                timed[count + 1] += started.elapsed();
-            }
         }
+        self.took.push(lap());
     }
 
     /// Hands the statistics the tick asked to have written down to the writer, if there is one.
@@ -1061,7 +1085,7 @@ pub async fn run(mut game: Game, mut commands: mpsc::Receiver<Command>, rebuild:
         }
         let started = std::time::Instant::now();
         game.step();
-        if let Some(report) = load.took(started.elapsed()) {
+        if let Some(report) = load.took(started.elapsed(), game.dearest()) {
             report.log(game.outboxes.len());
         }
         if game.battle_over() {
@@ -1647,11 +1671,9 @@ mod tests {
             let (mut bytes, mut crater_bytes) = (0usize, 0usize);
             let mut per_tick = Vec::with_capacity(ticks);
             // What each part of the tick took, by mechanic and then after them and the snapshots: in the worst ticks, summed.
-            let mut names: Vec<String> = game.mechanics.iter().map(|mechanic| mechanic.name().to_string()).collect();
-            names.extend(["after the mechanics".to_string(), "snapshots".to_string()]);
+            let names = game.parts();
             let mut in_spikes = vec![Duration::ZERO; names.len()];
-            let mut parts = vec![Duration::ZERO; names.len()];
-            let mut worst_parts = parts.clone();
+            let mut worst_parts = in_spikes.clone();
             for t in 0..ticks {
                 for _ in 0..shells {
                     let (x, z) = (centre[0] + (random() - 0.5) * 300.0, centre[1] + (random() - 0.5) * 300.0);
@@ -1660,18 +1682,17 @@ mod tests {
                     game.world.launch(Flying::new(kind, ids[fired % ids.len()], [x, y, z], [(random() - 0.5) * 10.0, -30.0, (random() - 0.5) * 10.0], 600));
                     fired += 1;
                 }
-                parts.iter_mut().for_each(|part| *part = Duration::ZERO);
                 let started = Instant::now();
-                game.step_timed(Some(&mut parts));
+                game.step();
                 let took = started.elapsed();
                 per_tick.push(took);
                 if took > budget / 2 {
-                    in_spikes.iter_mut().zip(&parts).for_each(|(sum, part)| *sum += *part);
+                    in_spikes.iter_mut().zip(&game.took).for_each(|(sum, part)| *sum += *part);
                 }
                 total += took;
                 if took > worst {
                     worst = took;
-                    worst_parts.clone_from(&parts);
+                    worst_parts.clone_from(&game.took);
                 }
                 if took > budget {
                     over += 1;
@@ -1693,10 +1714,10 @@ mod tests {
             let pick = |q: f64| per_tick[((per_tick.len() - 1) as f64 * q) as usize];
             println!("--- {label}: {fired} shots in {ticks} ticks, {} craters dug", game.world.craters.len());
             println!("tick: avg {:?}, p50 {:?}, p99 {:?}, worst {:?}; over the {budget:?} budget: {over}; over half of it: {}", total / ticks as u32, pick(0.5), pick(0.99), worst, spikes.len());
-            let mut dearest: Vec<(&String, Duration)> = names.iter().zip(in_spikes.iter().copied()).filter(|(_, took)| !took.is_zero()).collect();
+            let mut dearest: Vec<(&&str, Duration)> = names.iter().zip(in_spikes.iter().copied()).filter(|(_, took)| !took.is_zero()).collect();
             dearest.sort_by_key(|&(_, took)| std::cmp::Reverse(took));
             println!("in the ticks over half the budget, summed: {:?}", &dearest[..5.min(dearest.len())]);
-            let mut worst_of: Vec<(&String, Duration)> = names.iter().zip(worst_parts.iter().copied()).collect();
+            let mut worst_of: Vec<(&&str, Duration)> = names.iter().zip(worst_parts.iter().copied()).collect();
             worst_of.sort_by_key(|&(_, took)| std::cmp::Reverse(took));
             println!("the worst tick: {:?}", &worst_of[..5.min(worst_of.len())]);
             println!("sent to the room: {} KiB, {} B a player a second, of which {} B a player a second are `cratered`", bytes / 1024, bytes / ids.len() / (ticks / TICK_RATE as usize).max(1), crater_bytes / ids.len() / (ticks / TICK_RATE as usize).max(1));

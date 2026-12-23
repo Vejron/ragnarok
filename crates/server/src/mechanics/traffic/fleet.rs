@@ -600,8 +600,12 @@ impl Traffic {
         if reach < PATH_WITHIN && world.tick.wrapping_sub(plan.path_at) >= TICK_RATE {
             let feet = |p: [f32; 3]| [p[0], world.map.ground.height_at(p[0], p[2]), p[2]];
             let mut cells = PATH_CELLS;
-            plan.path = world.nav.find_path(&world.physics, &world.map, feet(pose.position), feet(target), &mut cells).unwrap_or_default();
-            plan.path_at = world.tick;
+            let found = world.nav.find_path(&world.physics, &world.map, feet(pose.position), feet(target), &mut cells);
+            // Cut short, it looks further the next tick, on the way it has meanwhile.
+            if found.is_some() || !world.nav.cut_short() {
+                plan.path = found.unwrap_or_default();
+                plan.path_at = world.tick;
+            }
         } else if reach >= PATH_WITHIN {
             plan.path.clear();
         }

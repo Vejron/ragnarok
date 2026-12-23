@@ -257,8 +257,7 @@ impl World {
     /// be buried if it healed.
     pub(super) fn on_dug_ground(&self, [x, z]: [f32; 2]) -> bool {
         let ground = &self.map.ground;
-        // No crater has landed yet (`pristine` is copied with the first), or there is no ground to dig.
-        if ground.is_flat() || self.pristine.len() != ground.heights.len() {
+        if ground.is_flat() || self.dug_tiles.is_empty() {
             return false;
         }
         let last = i64::from(ground.side) - 1;
@@ -295,9 +294,6 @@ impl World {
     /// Digs `crater` into the world's ground and queues the new heightfield, if any of it moved.
     fn apply_crater(&mut self, crater: CraterEntry) {
         // However many land, no sample goes more than `CRATER_MAX_DEPTH` under what the importer left.
-        if self.pristine.is_empty() {
-            self.pristine = self.map.ground.heights.clone();
-        }
         let Some(changed) = self.map.ground.dig(crater.x, crater.z, crater.radius, crater.depth, &self.pristine, to_cm(CRATER_MAX_DEPTH)) else { return };
         self.physics.dig_ground(&self.map.ground, changed);
         self.note_dug(changed);

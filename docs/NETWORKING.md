@@ -93,7 +93,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 24 | `washed` | reliable | These vehicles came out of a car wash mended, so every client takes the marks off them |
 | 25 | `ordered` | reliable | Someone bought a vehicle at a dealer |
 | 26 | `sold` | reliable | Someone sold a vehicle at a dealer |
-| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): what the sides are called, each place from blue's base to red's with its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). To each player twice a second, and when a point changes hands or the battle ends |
+| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): what the sides are called, each place from blue's base to red's with where its flagpole stands, its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). To each player twice a second, and when a point changes hands or the battle ends |
 
 ### The snapshot
 
@@ -190,6 +190,7 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 30 | `doors` | set | A car's doors open and gone; left out while all are shut and on |
 | 31 | `reach` | set | An ape's hands, which others draw its arms to and its own prediction resumes from |
 | 32 | `gripped` | set | A soldier in an ape's hands; their own client does not predict their walk |
+| 33 | `side` | set | The army a vehicle belongs to in a battle, whose emblem it wears; absent on any other |
 
 What each carries:
 
@@ -198,7 +199,7 @@ What each carries:
 | Soldier | `kind`, `place`, `heading`, `look`, `motion`, `flags`; `vitals` and `hotbar` for themself; `seated` too for a drone's pilot, who kneels where they stood; `limbs`, `struck`, `carry`, `lifted`, `held`, `gripped` or `reach` while they apply |
 | Creature (rooster, deer and the rest) | `kind`, `place`, `heading`, `flags`; `struck` once hit; `fell` while a dead wild animal lies |
 | Rider | `kind`, `seated` and no `place`, drawn at the kind's seat head point; where the crew show, also `heading`, `look` and `flags`; `vitals`, `hotbar` and `struck` as on foot |
-| Vehicle | `kind`, `place`, `orientation`, `steer`, `health`, and whichever of `turret`, `pintle`, `thrust`, `arms`, `fuel`, `damage`, `doors`, `sub`, `titan`, `flags` it has; `drive` for its driver |
+| Vehicle | `kind`, `place`, `orientation`, `steer`, `health`, and whichever of `turret`, `pintle`, `thrust`, `arms`, `fuel`, `damage`, `doors`, `sub`, `titan`, `side`, `flags` it has; `drive` for its driver |
 | Projectile | `projectile`, `place`, `velocity` |
 | Item on the ground | `pickup`, `place` |
 

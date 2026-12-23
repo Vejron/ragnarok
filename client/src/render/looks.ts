@@ -255,6 +255,20 @@ export interface Lying {
   scale: number
 }
 
+/** A side's emblem on a vehicle (`looks::emblems`): the node of its model it is on (null the hull), its middle in the model's frame at rest, metres, the turn that lays it on its plate, and its diameter, metres. */
+export interface Emblem {
+  kind: number
+  node: string | null
+  at: Point
+  turn: readonly [number, number, number, number]
+  size: number
+}
+
+const EMBLEMS = looks.emblems as unknown as readonly Emblem[]
+
+/** The emblems a vehicle of `kind` wears in a battle; none for a kind no army has. */
+export const emblemsOf = (kind: number) => EMBLEMS.filter((emblem) => emblem.kind === kind)
+
 /** How a prize of kind `kind` (the backpack, a parcel) is drawn lying on the ground. */
 export function lyingOf(kind: number): Lying {
   const lying = (looks.lying as Lying[]).find((prize) => prize.kind === kind)

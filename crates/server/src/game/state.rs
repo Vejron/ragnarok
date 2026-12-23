@@ -336,8 +336,9 @@ pub struct Bot {
     /// A spot to the side it is moving to before it fires again, and ticks before it next moves.
     pub shift: Option<[f32; 3]>,
     pub shift_wait: u32,
-    /// Driving: the side it last steered round something on (`steering::avoid`).
+    /// Driving: the side it last steered round something on (`steering::avoid`), and what it last felt ahead.
     pub lean: f32,
+    pub felt: Option<crate::mechanics::Felt>,
 }
 
 /// What someone a bot sees is to it: a soldier, someone in a vehicle a rifle can reach (through its
@@ -491,6 +492,7 @@ impl Bot {
             shift: None,
             shift_wait: 0,
             lean: 0.0,
+            felt: None,
         }
     }
 }
@@ -928,6 +930,9 @@ pub struct World {
     pub(super) lines_by_id: HashMap<ObjId, shared::world::LinePiece>,
     /// Buildings by identity.
     pub(super) buildings_by_id: HashMap<ObjId, usize>,
+    /// The buildings, and those with glass in them, by place.
+    pub built: super::squares::Squares,
+    pub glazed: super::squares::Squares,
     /// Health left on buildings and trees that have been hurt but still stand.
     pub object_hp: HashMap<Obj, u16>,
     /// Everything destroyed so far and not yet grown back or mended, oldest first. A joiner is told all of it.
@@ -949,8 +954,9 @@ pub struct World {
     /// The craters dug in the last `CRATER_FADE_SECONDS` (at most `CRATER_MAX_KEPT`), oldest first, with
     /// the tick each was dug: their marks, for a joiner (`game/craters.rs`). Their heights stay in `map.ground`.
     pub craters: std::collections::VecDeque<(u32, shared::protocol::CraterEntry)>,
-    /// The ground as the importer left it, copied when the first crater lands: what `CRATER_MAX_DEPTH`
-    /// is measured from, and what a joiner's `Dug` is the difference from.
+    /// The ground as the importer left it: what `CRATER_MAX_DEPTH` is measured from, and what a joiner's
+    /// `Dug` is the difference from. Copied as the world is built, not when the first crater lands: a big
+    /// world's is megabytes, and fresh memory is slow to come by on a small virtual server.
     pub pristine: Vec<i32>,
     /// The tiles `(col, row)` whose ground a crater changed and has not healed, with the tick the last
     /// crater changed each.
@@ -1195,7 +1201,7 @@ impl World {
             // The ground as the importer left it, so a crater dug at a pier's foot does not leave it
             // standing on nothing: the nearest sample is near enough for a tolerance of a cell.
             let ground = &self.map.ground;
-            let heights = if self.pristine.is_empty() { &ground.heights } else { &self.pristine };
+            let heights = &self.pristine;
             let last = i64::from(ground.side.max(1)) - 1;
             let at = |v: i32| (((i64::from(v) - i64::from(ground.origin)) as f64 / f64::from(ground.cell.max(1))).round() as i64).clamp(0, last);
             shell.anchor_to_ground(|x, z| if ground.is_flat() { 0 } else { heights.get((at(z) * (last + 1) + at(x)) as usize).copied().unwrap_or(0) });

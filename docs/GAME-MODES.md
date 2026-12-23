@@ -180,6 +180,8 @@ The bots are many and shoot well, so a battle gives the people in it more of a c
 
 A bar at the top has the clock, the points in their owners' colours with how far the next is taken, and the kills. The minimap and the full map draw the points, your side's vehicles, however far off, and in red the enemy's that your side has in sight. In the view friends are marked, and the enemy's vehicles in sight have a red arrowhead over them. On the Quest the bar and the map are on the wrist, and nothing is marked in the view.
 
+A flagpole, 8 m tall, stands at every point and in both bases, flying the flag of the side that holds the place. While a held point is being taken its flag comes down the pole for the first half and the taker's goes up for the second. At a point nobody holds the taker's goes up for the whole of it, and until someone starts on it the pole is bare. The armies' vehicles wear their side's emblem on both flanks, a plane on its wings as well. It says which army a vehicle belongs to, not who sits in it, and a wreck has none.
+
 ### Setting it up
 
 `"battle"` in `scenario.json`. It goes with no squads, triggers, `zombies`, `traffic`, `emergency`, `deliveries` or `backpack`.
@@ -205,7 +207,7 @@ A bar at the top has the clock, the points in their owners' colours with how far
 }
 ```
 
-`points` run from blue's base to red's. `army` and `minutes` may be left out, for the numbers above. `sides` is what blue and red are called, up to 32 characters each, in the news, on the scoreboard and where a side is picked; without it they are Blue and Red. Their colours are the same whatever they are called. An army has up to eight platoons of one to five vehicles, each a `tank`, `strf`, `pbv`, `technical` or `amv`, the AMVs in a platoon of their own, and `drones` is how many drone operators it has; they park, and first set out, in the order they are listed. The points want to be on roads, as far apart as each other, and the middle one as far by road from both bases; a base wants open ground for all the vehicles. The editor keeps the key but has no tools for it.
+`points` run from blue's base to red's. `army` and `minutes` may be left out, for the numbers above. `sides` is what blue and red are called, up to 32 characters each, in the news, on the scoreboard and where a side is picked; without it they are Blue and Red. Their colours, flags and emblems are the same whatever they are called. An army has up to eight platoons of one to five vehicles, each a `tank`, `strf`, `pbv`, `technical` or `amv`, the AMVs in a platoon of their own, and `drones` is how many drone operators it has; they park, and first set out, in the order they are listed. The points want to be on roads, as far apart as each other, and the middle one as far by road from both bases; a base wants open ground for all the vehicles. The editor keeps the key but has no tools for it.
 
 ### How the armies fight
 
@@ -222,8 +224,11 @@ A bar at the top has the clock, the points in their owners' colours with how far
 ### How it works
 
 - **Server.** `Battle` (`crates/server/src/battle.rs`) is the rules alone: who holds what, the clock and the outcome. `Game::start_battle` puts it in `World::battle` with a `Director`, and `Game::step` runs both. A soldier's side is their team, `TEAM_BLUE` or `TEAM_RED`, so friendly fire and whom a bot shoots at need nothing of their own; an army's vehicle carries `Enlisted`. `ghosts` asks `Battle::may_return`.
-- **Wire.** `front` holds the points, the clock, the kills, the outcome, one's own side's vehicles and the enemy's it has in sight, twice a second and when a point changes hands. The side asked for is `side=` when joining ([NETWORKING.md](NETWORKING.md)).
+- **Wire.** `front` holds the points, the clock, the kills, the outcome, one's own side's vehicles and the enemy's it has in sight, twice a second and when a point changes hands. The side asked for is `side=` when joining ([NETWORKING.md](NETWORKING.md)). An army's vehicle has the `side` component.
 - **Client.** The browser's `client/src/front.ts` keeps the last `front`, and `hud/panels.ts` (`frontBar`) and `hud/map.ts` draw it; `game.ts` (`foesMarked`) puts the marks over the enemy's vehicles. The Quest's is in `quest/wrist.rs`, and the side in `quest/menu.rs`.
+- **Flags.** Once the armies are parked `Battle::plant` finds each pole the open ground nearest the middle of its place that is beside the roads and clear of the vehicles, and of trees that would hide the flag. Poles are not solid. `client_core::flag` works out for both clients which flag is up, how far, and how its eight strips ripple in the wind; `render/flags.ts` and `quest/colours.rs` draw it, from 250 m off as one flat piece.
+- **Emblems.** `looks::emblems` says where on each kind they are. They are discs laid on the model, on its turret or wing where that is what moves, by `presenters/emblems.ts` and `quest/colours.rs`. A kind added to what an army may have needs a row there.
+- **The model.** `tools/vehicles/build_battle.py` cuts the flags and emblems out of `tools/vehicles/battle/flags.jpeg` into one picture of 1024 × 768 and puts it in `battle.glb` with the pole.
 
 ### Trying the balance
 

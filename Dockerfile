@@ -19,6 +19,10 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 ARG CARGO_BUILD_JOBS=4
 ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
+# On x86 the server is built for processors with AVX2, which makes a battle's tick cheaper
+# (docs/SERVER-PERFORMANCE.md) and does not start on one without it. Without FMA, which rounds otherwise: the
+# physics then comes to the same numbers as in a build for any processor.
+ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C target-cpu=x86-64-v3 -C target-feature=-fma"
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     triple=$(cat /target) && gnu=$(echo "${triple%%-unknown-*}-linux-gnu") && TRIPLE=$(echo "$triple" | tr a-z- A-Z_) \

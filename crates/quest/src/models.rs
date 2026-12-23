@@ -654,6 +654,12 @@ impl Giant {
     }
 }
 
+/// The file `kind`'s model is in, without `.glb`.
+#[cfg(test)]
+pub(crate) fn file_of(kind: u8) -> Option<&'static str> {
+    MODELS.iter().find(|named| named.kind == kind).map(|named| named.file)
+}
+
 /// The shapes of the kinds, in the engine.
 #[derive(Default)]
 pub struct Models {
@@ -662,6 +668,8 @@ pub struct Models {
     pub people: Option<People>,
     /// `None` if the ape's file could not be read.
     pub apes: Option<Apes>,
+    /// The flags and emblems of a battle's sides; `None` if their file could not be read.
+    pub colours: Option<crate::colours::Colours>,
 }
 
 impl Models {
@@ -816,9 +824,16 @@ impl Models {
                 None
             }
         };
+        let colours = match crate::colours::Colours::load(engine, dir, painted) {
+            Ok(colours) => Some(colours),
+            Err(error) => {
+                log::warn!("a battle has no flags: {error:#}");
+                None
+            }
+        };
         let read = shapes.len() + people.as_ref().map_or(0, |people| people.outfits.len());
         log::info!("{read} of {} models read", MODELS.len());
-        Self { shapes, people, apes }
+        Self { shapes, people, apes, colours }
     }
 
     /// The soldier's file: its rig, the outfit of each kind that is a person, and every weapon.

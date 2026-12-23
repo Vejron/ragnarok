@@ -178,13 +178,13 @@ pub(super) fn across(world: &World, from: [f32; 2], to: [f32; 2]) -> Option<Vec<
         if rise > CLIFF || !passable(world, [x, z], 0.0) {
             return None;
         }
-        blocked += usize::from(!passable(world, [x, z], rise) || !spawn_usable(&world.map, [x, z].map(to_cm)));
+        blocked += usize::from(!passable(world, [x, z], rise) || !spawn_usable(world, [x, z].map(to_cm)));
         last = ground;
     }
     if blocked * 4 > steps {
         return None;
     }
-    let mut way: Vec<[f32; 2]> = (1..(length / STRIDE) as usize).map(|n| on(n as f32 * STRIDE)).filter(|&at| spawn_usable(&world.map, at.map(to_cm))).collect();
+    let mut way: Vec<[f32; 2]> = (1..(length / STRIDE) as usize).map(|n| on(n as f32 * STRIDE)).filter(|&at| spawn_usable(world, at.map(to_cm))).collect();
     way.push(to);
     Some(way)
 }
@@ -533,7 +533,7 @@ impl Director {
             let along = towards(way[n.max(1) - 1], way[n]);
             for out in [aside, -aside] {
                 let spot = [way[n][0] - along[1] * out, way[n][1] + along[0] * out];
-                let free = taken.iter().all(|&at| far(at, spot) > room) && spawn_usable(&world.map, spot.map(to_cm));
+                let free = taken.iter().all(|&at| far(at, spot) > room) && spawn_usable(world, spot.map(to_cm));
                 if free && across(world, way[n], spot).is_some() && open(spot) {
                     return Ok(spot);
                 }
@@ -786,7 +786,7 @@ impl Director {
         let around = (1..=4).flat_map(|ring| (0..8).map(move |k| (ring as f32 * 9.0, k as f32 * std::f32::consts::FRAC_PI_4)));
         std::iter::once(wanted)
             .chain(around.map(|(out, turn)| [wanted[0] + out * turn.cos(), wanted[1] + out * turn.sin()]))
-            .find(|&spot| within.is_none_or(|place| place.holds(spot)) && taken.iter().all(|&at| far(at, spot) > ROOM) && spawn_usable(&world.map, spot.map(to_cm)))
+            .find(|&spot| within.is_none_or(|place| place.holds(spot)) && taken.iter().all(|&at| far(at, spot) > ROOM) && spawn_usable(world, spot.map(to_cm)))
             .unwrap_or(wanted)
     }
 }

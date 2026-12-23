@@ -130,6 +130,8 @@ import type { DoorStep } from './render/character'
 import { LiftRiders } from './entities/presenters/liftriders'
 import { TeePads } from './render/baskets'
 import { BusStops } from './render/busstops'
+import { battleModel, loadBattleModel } from './render/battle'
+import { BattleFlags } from './render/flags'
 import { ChainsView } from './render/chains'
 import { FuelStations } from './render/fuelstations'
 import { Dealers } from './render/dealers'
@@ -139,6 +141,7 @@ import { Seating } from './entities/presenters/seating'
 import { poseOf, Vehicles, type Placed, type VehicleWorld } from './entities/presenters/vehicles'
 import { PlaneGuns, RoofGuns, Turrets } from './entities/presenters/guns'
 import { Wear } from './entities/presenters/wear'
+import { Emblems } from './entities/presenters/emblems'
 import { Smoke } from './entities/presenters/smoke'
 import { Slits } from './entities/presenters/slits'
 import { Jets } from './entities/presenters/jets'
@@ -558,6 +561,8 @@ export class Game {
   private liftView: LiftView | null = null
   /** The signs at the world's bus stops, once the world is known. */
   private busStops: BusStops | null = null
+  /** The flags on a battle's places, while there is one. */
+  private battleFlags: BattleFlags | null = null
   private fuelStations: FuelStations | null = null
   /** The world's vehicle dealers' carports (GAME-MODES.md#vehicle-dealers). */
   private dealers: Dealers | null = null
@@ -706,6 +711,7 @@ export class Game {
     this.surroundings = new Surroundings(this.scene, () => this.fxWorld)
     this.vehicles = this.machines.add(new Vehicles(world, this.machines.add(new Seating())))
     this.wear = this.machines.add(new Wear(world, this.vehicles))
+    this.machines.add(new Emblems(world, this.vehicles))
     this.events = new Events({
       scene: this.scene, effects: this.effects, scorches: this.scorches, sounds: this.sounds, debris: this.debris, damageNumbers: this.damageNumbers, rockets: this.rocketModels, trails: this.trails, rounds: this.rounds,
       hullMarks: this.hullMarks,
@@ -857,7 +863,7 @@ export class Game {
     // Vehicles and animals are only seen once the server sends them, so the first frame does not wait
     // for their models, and on a slow line they do not take its share: they are asked for once what
     // the first frame needs has arrived.
-    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), loadGunModels(), this.troop.load()])))
+    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), loadBattleModel(), loadGunModels(), this.troop.load()])))
     this.models.catch(() => {})
     await sim
     this.backoff = new Backoff(1000, 30_000, Math.random())
@@ -1004,6 +1010,8 @@ export class Game {
     this.backpack.clear()
     this.deliveries.clear()
     this.front = null
+    this.battleFlags?.dispose()
+    this.battleFlags = null
     forgetAllPlayers()
     this.hits.clear()
     this.driverSnapshot = null
@@ -1131,6 +1139,7 @@ export class Game {
       }
       case 'front':
         this.front = message
+        this.raiseFlags(message)
         break
       case 'armor':
         this.callouts.receive(message, now, this.vehicles.placed.get(message.vehicle)?.kind)
@@ -1483,6 +1492,7 @@ export class Game {
     this.followClock(renderTick)
     this.liftView?.update(this.liftTick(now), eye, this.scene.scene.fog?.far ?? Infinity)
     this.busStops?.update(eye, this.scene.scene.fog?.far ?? Infinity, (x, z) => this.terrain?.sample(x, z) ?? null)
+    this.battleFlags?.update(eye, this.scene.scene.fog?.far ?? Infinity, renderTick, dt, (x, z) => this.terrain?.sample(x, z) ?? null)
     this.teePads?.update(eye, this.scene.scene.fog?.far ?? Infinity, (x, z) => this.terrain?.sample(x, z) ?? null)
     this.fuelStations?.update(eye, this.scene.scene.fog?.far ?? Infinity, nightAt(this.scene.phase), dt, this.vehicles.placed.values(), this.halo)
     this.dealers?.update(eye, this.scene.scene.fog?.far ?? Infinity, nightAt(this.scene.phase), dt, this.vehicles.placed.values(), this.halo)
@@ -2208,6 +2218,16 @@ export class Game {
       if (avatar?.visible && allies(this.localId, id)) found.push({ id, x: avatar.position.x, z: avatar.position.z })
     }
     return found
+  }
+
+  /** Shows on its poles how the battle stands, once their model has loaded. */
+  private raiseFlags(front: Front) {
+    const model = battleModel()
+    if (!this.battleFlags && model) {
+      this.battleFlags = new BattleFlags(model)
+      this.scene.scene.add(this.battleFlags.root)
+    }
+    this.battleFlags?.told(front)
   }
 
   /** Joins the battle on `side`: at once, as a player who comes anew. */

@@ -1,0 +1,118 @@
+//! Where a side's emblem is painted on its army's vehicles (GAME-MODES.md#the-battle): a disc
+//! (`emblem_blue` and `emblem_red` of `battle.glb`, built by `tools/vehicles/build_battle.py`) laid on a flat
+//! plate of the model, on both sides of it. Every kind an army can have has a row.
+
+use shared::consts::{KIND_AMV, KIND_PBV, KIND_PLANE, KIND_STRF, KIND_TANK, KIND_TECHNICAL};
+
+/// What of a vehicle an emblem is on, and moves and comes off with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum On {
+    /// All that does not move.
+    Hull,
+    Turret,
+    /// The model's nodes `wing_L` and `wing_R`: the one on the emblem's side.
+    Wing,
+}
+
+/// An emblem on the right side of a kind; there is another opposite it on the left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Emblem {
+    pub on: On,
+    /// Its middle in the model's frame at rest, metres, just clear of the plate.
+    pub at: [f32; 3],
+    /// Out of the plate, unit.
+    pub out: [f32; 3],
+    /// Which way its top is, about.
+    pub up: [f32; 3],
+    /// Its diameter, metres.
+    pub size: f32,
+}
+
+/// An emblem as it is laid on one side of the model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Laid {
+    /// The node it is on, or none for the hull.
+    pub node: Option<&'static str>,
+    pub at: [f32; 3],
+    /// The turn that lays the disc, which faces +Z with its top towards +Y, on the plate: x, y, z, w.
+    pub turn: [f32; 4],
+    pub size: f32,
+}
+
+const UP: [f32; 3] = [0.0, 1.0, 0.0];
+const AHEAD: [f32; 3] = [0.0, 0.0, -1.0];
+const RIGHT: [f32; 3] = [1.0, 0.0, 0.0];
+
+/// The emblems of each kind an army can have.
+pub const EMBLEMS: [(u8, &[Emblem]); 6] = [
+    (KIND_TANK, &[Emblem { on: On::Turret, at: [1.234, 1.06, 0.24], out: RIGHT, up: UP, size: 0.45 }]),
+    (KIND_STRF, &[Emblem { on: On::Hull, at: [1.714, 0.25, 1.05], out: RIGHT, up: UP, size: 0.6 }]),
+    // Between the rail along its side and the edge of its roof.
+    (KIND_PBV, &[Emblem { on: On::Hull, at: [1.434, 0.53, 0.3], out: RIGHT, up: UP, size: 0.4 }]),
+    (KIND_AMV, &[Emblem { on: On::Hull, at: [1.404, 0.41, 0.0], out: RIGHT, up: UP, size: 0.8 }]),
+    // On the side of its bed: its doors open and come off.
+    (KIND_TECHNICAL, &[Emblem { on: On::Hull, at: [0.863, 0.126, 0.7], out: [0.998, 0.053, -0.032], up: UP, size: 0.35 }]),
+    (KIND_PLANE, &[
+        Emblem { on: On::Hull, at: [0.414, 0.3, -0.4], out: [0.995, 0.074, 0.06], up: UP, size: 0.4 },
+        Emblem { on: On::Wing, at: [1.7, 1.259, -1.2], out: UP, up: AHEAD, size: 0.8 },
+    ]),
+];
+
+impl Emblem {
+    /// It as laid on the right side of the model, or with `left` on the left.
+    pub fn laid(&self, left: bool) -> Laid {
+        let sided = |v: [f32; 3]| if left { [-v[0], v[1], v[2]] } else { v };
+        let node = match self.on {
+            On::Hull => None,
+            On::Turret => Some("turret"),
+            On::Wing => Some(if left { "wing_L" } else { "wing_R" }),
+        };
+        let z = unit(sided(self.out));
+        let x = unit(cross(self.up, z));
+        Laid { node, at: sided(self.at), turn: turned(x, cross(z, x), z), size: self.size }
+    }
+}
+
+/// The emblems a vehicle of `kind` wears, on both its sides; none for a kind no army has.
+pub fn emblems(kind: u8) -> impl Iterator<Item = Laid> {
+    EMBLEMS.iter().filter(move |(of, _)| *of == kind).flat_map(|(_, emblems)| emblems.iter()).flat_map(|emblem| [false, true].map(|left| emblem.laid(left)))
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let length = v.iter().map(|c| c * c).sum::<f32>().sqrt();
+    v.map(|c| c / length)
+}
+
+/// The unit quaternion that turns the axes onto `x`, `y` and `z`, which are square to one another.
+fn turned(x: [f32; 3], y: [f32; 3], z: [f32; 3]) -> [f32; 4] {
+    let root = |v: f32| v.max(0.0).sqrt() / 2.0;
+    let w = root(1.0 + x[0] + y[1] + z[2]);
+    let q = [root(1.0 + x[0] - y[1] - z[2]).copysign(y[2] - z[1]), root(1.0 - x[0] + y[1] - z[2]).copysign(z[0] - x[2]), root(1.0 - x[0] - y[1] + z[2]).copysign(x[1] - y[0]), w];
+    let length = q.iter().map(|c| c * c).sum::<f32>().sqrt();
+    q.map(|c| c / length)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::quat::rotate;
+
+    #[test]
+    fn an_emblem_faces_out_of_its_plate_and_stands_upright_on_both_sides() {
+        for (kind, rows) in EMBLEMS {
+            for (emblem, left) in rows.iter().flat_map(|emblem| [(emblem, false), (emblem, true)]) {
+                let laid = emblem.laid(left);
+                let out = rotate(laid.turn, [0.0, 0.0, 1.0]);
+                let top = rotate(laid.turn, [0.0, 1.0, 0.0]);
+                let dot = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| a[k] * b[k]).sum::<f32>();
+                let want = unit([if left { -emblem.out[0] } else { emblem.out[0] }, emblem.out[1], emblem.out[2]]);
+                assert!(dot(out, want) > 0.999, "{kind} {left}: {out:?}");
+                assert!(dot(top, emblem.up) > 0.99, "{kind} {left}: {top:?}");
+            }
+        }
+    }
+}

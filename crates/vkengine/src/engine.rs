@@ -76,9 +76,9 @@ const FIGURE_INDICES: usize = 1 << 19;
 /// `models::PICTURE_SIDE` square: the clothes' atlas cut into three and six skins.
 pub const PEOPLE_PICTURES: u32 = 9;
 /// The layers after the people's for the vehicles painted by pictures: the gunship's airframe and its
-/// cabin's inside, the technical's body and its smaller pictures shelved into one, and the Skua's
-/// skin, cut into four.
-pub const VEHICLE_PICTURES: u32 = 8;
+/// cabin's inside, the technical's body and its smaller pictures shelved into one, the Skua's
+/// skin, cut into four, and the flags and emblems of a battle's sides.
+pub const VEHICLE_PICTURES: u32 = 9;
 /// Every layer of pictures.
 pub const PICTURE_LAYERS: u32 = PEOPLE_PICTURES + VEHICLE_PICTURES;
 /// How much further than its shape as it was bound a figure's pose may reach, metres.

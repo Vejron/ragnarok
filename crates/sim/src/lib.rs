@@ -29,6 +29,7 @@ pub mod fences;
 pub mod waters;
 mod ragdoll;
 mod stream;
+mod sweep;
 mod vehicle;
 pub use stream::Ram;
 
@@ -1094,7 +1095,7 @@ impl Physics {
         let speed_scale = speed_scale * self.walk_slope(character, &walk) * self.walk_stones(character);
         let (vy, desired) = desired_translation(character.vy, character.grounded, character.knock, &walk, dt, speed_scale, character.chute, jump_speed);
         let queries = self.broad_phase.as_query_pipeline(
-            self.narrow_phase.query_dispatcher(),
+            &sweep::Sweep,
             &self.bodies,
             &self.colliders,
             // Vehicles are solid. The client mirrors them as colliders at their last snapshot pose.
@@ -1182,7 +1183,7 @@ impl Physics {
         character.knock = if knock[0].hypot(knock[1]) < KNOCK_MIN_SPEED { [0.0, 0.0] } else { knock };
         // The current carries them on top of their strokes: across a rapid, not up it.
         let desired = [(vx + character.knock[0] + flow[0]) * dt, vy * dt, (vz + character.knock[1] + flow[1]) * dt];
-        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::default());
+        let queries = self.broad_phase.as_query_pipeline(&sweep::Sweep, &self.bodies, &self.colliders, QueryFilter::default());
         let shape = self.shape(character.prone).shape();
         let start = Vector::from(character.position);
         let horizontal = self.swimmer.move_shape(dt, &queries, shape, &Pose::from_translation(start), Vector::new(desired[0], 0.0, desired[2]), |_| {});

@@ -521,12 +521,12 @@ mod tests {
     #[test]
     fn the_technical_is_painted_from_two_layers_its_small_pictures_shelved_into_one_and_its_lamps_and_panes_are_not() {
         let read = |file: &str| std::fs::read(format!("{}/../../client/public/models/{file}.glb", env!("CARGO_MANIFEST_DIR"))).unwrap();
-        let (heli, technical, skua) = (read("heli"), read("technical"), read("skua"));
+        let (heli, technical, skua, battle) = (read("heli"), read("technical"), read("skua"), read("battle"));
         let first = crate::engine::PEOPLE_PICTURES as u16 + 2;
         let technical = Model::read(&technical).unwrap().painted_from(first);
         // The body's picture is a layer of its own; the cab's, the gun's, the fittings' and the tyres' share one.
         assert_eq!(technical.pictures().unwrap().len(), 2);
-        let painted = [heli, skua].iter().map(|bytes| Model::read(bytes).unwrap().pictures().unwrap().len()).sum::<usize>() + technical.pictures().unwrap().len();
+        let painted = [heli, skua, battle].iter().map(|bytes| Model::read(bytes).unwrap().pictures().unwrap().len()).sum::<usize>() + technical.pictures().unwrap().len();
         assert_eq!(painted, crate::engine::VEHICLE_PICTURES as usize, "the layers kept for the vehicles painted by pictures");
         let body = technical.shape_of(|_| true, |material| !matches!(material, GLASS | "lamp" | "red")).unwrap();
         let pictured = body.vertices.iter().filter(|v| v.extra[3] == PICTURED).count();

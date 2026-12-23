@@ -7,7 +7,8 @@
 //! found by the soldiers' grid (`navigation`), which knows nothing of how wide the vehicle is: now
 //! and then it scrapes a corner, and backs out (its driver's own rule) when it sticks.
 
-use crate::game::World;
+use crate::game::{Bot, World};
+use shared::quant::wrap_angle;
 use shared::vehicles::vehicle_def;
 use sim::CarPose;
 
@@ -37,6 +38,32 @@ const SHORT: f32 = 2.0;
 /// The slowest it takes a turn of `SHARP` radians or more off the way it points, m/s.
 const SHARP: f32 = 1.0;
 const TURNING: f32 = 5.0;
+
+/// A bot at the wheel feels ahead every this many ticks, and goes by what it felt in between: at full speed
+/// that is under a metre. It feels again at once when the way it wants turns more than `TURNED` radians.
+const FEELS_EVERY: u32 = 3;
+const TURNED: f32 = 0.1;
+
+/// What a driver felt ahead: on which tick, along which heading, how far off that it is to go, radians,
+/// and how fast at most, m/s.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Felt {
+    tick: u32,
+    want: f32,
+    off: f32,
+    cap: f32,
+}
+
+/// `avoid` for `bot` at the wheel, who feels ahead only every `FEELS_EVERY` ticks.
+pub(crate) fn feel(world: &World, vid: u32, kind: u8, pose: &CarPose, want: f32, speed: f32, bot: &mut Bot) -> (f32, f32) {
+    let fresh = |felt: &Felt| world.tick.wrapping_sub(felt.tick) < FEELS_EVERY && wrap_angle(want - felt.want).abs() < TURNED;
+    let felt = bot.felt.filter(fresh).unwrap_or_else(|| {
+        let (yaw, cap) = avoid(world, vid, kind, pose, want, speed, &mut bot.lean);
+        Felt { tick: world.tick, want, off: yaw - want, cap }
+    });
+    bot.felt = Some(felt);
+    (want + felt.off, felt.cap)
+}
 
 /// The fastest it may go with `turn` radians to turn yet, m/s, if it goes `top` straight on.
 pub(crate) fn turning(turn: f32, top: f32) -> f32 {

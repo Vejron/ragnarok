@@ -2,7 +2,7 @@ use super::Mechanic;
 use crate::game::{Bot, Player, World};
 use sim::{Character, STANDING_Y};
 use shared::quant::from_cm;
-use shared::world::{Building, WorldFile};
+use shared::world::Building;
 
 /// Drops new human players in under an open parachute from `World::drop_from` above a spawn point. `Combat` calls `place` again when a dead player respawns.
 /// A player who chose their own spawn points (`Player::spawns`) uses them in turn; anyone else gets
@@ -19,8 +19,10 @@ const WALL_CLEARANCE: i32 = 100;
 
 /// Whether `[x, z]`, centimetres, is somewhere a player may choose to spawn: in the world, on dry
 /// ground, and clear of every building.
-pub fn usable(map: &WorldFile, [x, z]: [i32; 2]) -> bool {
-    map.is_inside(x, z) && !map.wet(x, z) && !map.buildings.iter().any(|building| near_building(building, [x, z]))
+pub fn usable(world: &World, [x, z]: [i32; 2]) -> bool {
+    let map = &world.map;
+    let reach = |by: i32| [x + by, z + by].map(from_cm);
+    map.is_inside(x, z) && !map.wet(x, z) && !world.built.over(reach(-WALL_CLEARANCE), reach(WALL_CLEARANCE)).any(|index| near_building(&map.buildings[index], [x, z]))
 }
 
 /// Whether `point` is under `building`'s roof or within `WALL_CLEARANCE` of a wall: inside its
@@ -93,7 +95,7 @@ mod tests {
     use super::*;
     use crate::game::{Command, Game, Profile};
     use shared::consts::SPAWN_ALTITUDE;
-    use shared::world::{NO_WATER, WORLD_VERSION};
+    use shared::world::{NO_WATER, WORLD_VERSION, WorldFile};
     use tokio::sync::{mpsc, oneshot};
 
     /// A 200 m square with a 10 m house at (50, 50) m and a pond sample at (-50, -50) m.
@@ -109,19 +111,21 @@ mod tests {
 
     #[test]
     fn usable_refuses_outside_the_world_in_water_and_in_or_against_a_building() {
-        let map = map();
-        assert!(usable(&map, [0, 0]));
-        assert!(!usable(&map, [10_500, 0]), "outside the square");
-        assert!(!usable(&map, [-5_000, -5_000]), "in the pond");
-        assert!(!usable(&map, [5_000, 5_000]), "inside the house");
+        let world = |map: WorldFile| Game::new(map, 0).unwrap().world;
+        let open = world(map());
+        assert!(usable(&open, [0, 0]));
+        assert!(!usable(&open, [10_500, 0]), "outside the square");
+        assert!(!usable(&open, [-5_000, -5_000]), "in the pond");
+        assert!(!usable(&open, [5_000, 5_000]), "inside the house");
         // A 40 m block round a 20 m yard: the yard is ground to spawn on, clear of its walls.
-        let mut map = map;
+        let mut map = map();
         map.buildings.push(Building { height: 600, footprint: vec![[-6_000, 2_000], [-2_000, 2_000], [-2_000, 6_000], [-6_000, 6_000]], holes: vec![vec![[-5_000, 3_000], [-5_000, 5_000], [-3_000, 5_000], [-3_000, 3_000]]], ..Default::default() });
-        assert!(usable(&map, [-4_000, 4_000]), "in the yard");
-        assert!(!usable(&map, [-5_500, 4_000]), "under the block's roof");
-        assert!(!usable(&map, [-4_950, 4_000]), "against the yard's wall");
-        assert!(!usable(&map, [4_450, 5_000]), "half a metre from its wall");
-        assert!(usable(&map, [4_300, 5_000]), "two metres from its wall");
+        let built = world(map);
+        assert!(usable(&built, [-4_000, 4_000]), "in the yard");
+        assert!(!usable(&built, [-5_500, 4_000]), "under the block's roof");
+        assert!(!usable(&built, [-4_950, 4_000]), "against the yard's wall");
+        assert!(!usable(&built, [4_450, 5_000]), "half a metre from its wall");
+        assert!(usable(&built, [4_300, 5_000]), "two metres from its wall");
     }
 
     fn join(game: &mut Game, spawns: Vec<[i32; 2]>) -> u32 {
