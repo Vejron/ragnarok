@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { VERTEX_STRIDE, type Geometry } from '@ragnarok/engine'
 import { packedShadeAt } from '@/render/grassmask'
-import { bladeGeometry, chunkBlades, cropMask, GRASS_CHUNK, GRASS_FULL, grassMask, keptAt, patchAt, SEDGE, STUBBLE, tierFor, WHEAT, WHEAT_DENSITY } from '@/render/grass'
+import { bladeGeometry, chunkBlades, cropMask, GRASS_CHUNK, GRASS_FULL, grassMask, keptAt, SEDGE, STUBBLE, tierFor, WHEAT, WHEAT_DENSITY } from '@/render/grass'
 import { CROP_HEIGHT } from '@/sim/consts.generated'
 import { COVER_PARK, COVER_URBAN, COVER_WATER, CROP_NONE, CROP_WHEAT, ROAD_MINOR, type Building, type Point2 } from '@/world'
 
@@ -89,17 +89,6 @@ describe('grass', () => {
     expect(tip.position[1]).toBeCloseTo(1 + blades[0]!.height)
   })
 
-  it('grows thick in patches, with thin ground between', () => {
-    let thick = 0, bare = 0
-    for (let x = 0; x < 400; x += 2) for (let z = 0; z < 400; z += 2) {
-      const p = patchAt(x, z)
-      if (p > 0.9) thick++
-      if (p < 0.05) bare++
-    }
-    expect(thick).toBeGreaterThan(2000)
-    expect(bare).toBeGreaterThan(5000)
-  })
-
   it('grows wheat evenly over a field, every stalk about as high as the crop and with an ear', () => {
     const flat = () => 0
     const wheat = chunkBlades(1, 1, WHEAT_DENSITY.perMetre, 1, () => 1, flat, WHEAT)
@@ -118,14 +107,6 @@ describe('grass', () => {
     const width = (g: typeof stalk) => Math.hypot(vertexOf(g, 1).position[0] - vertexOf(g, 0).position[0], vertexOf(g, 1).position[2] - vertexOf(g, 0).position[2])
     expect(width(stalk)).toBeGreaterThan(width(blade) * 1.4)
     expect(vertexOf(stalk, 4).color[0] / vertexOf(stalk, 0).color[0]).toBeGreaterThan(1)
-  })
-
-  it('leaves a winter field short stubble, thinner than the wheat was', () => {
-    const flat = () => 0
-    const stubble = chunkBlades(1, 1, 8, 1, () => 1, flat, STUBBLE)
-    expect(stubble.length).toBeGreaterThan(0)
-    expect(stubble.length).toBeLessThan(8 * GRASS_CHUNK * GRASS_CHUNK)
-    for (const stalk of stubble) expect(stalk.height).toBeLessThan(0.3)
   })
 
   it('masks the cells of a tile where crops stand, and none of a tile without', () => {

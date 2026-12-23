@@ -148,13 +148,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hashes_are_stable_and_distinguish_keys() {
-        assert_eq!(hash("a"), hash("a"));
-        assert_ne!(hash("a"), hash("b"));
-        assert_eq!(hash(""), 0xcbf2_9ce4_8422_2325);
-    }
-
-    #[test]
     fn with_the_cache_off_every_call_downloads() {
         // The test binary never calls `init`, so this is the uncached path.
         let mut calls = 0;

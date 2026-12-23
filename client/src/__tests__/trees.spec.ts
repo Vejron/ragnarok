@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import './blanktrees'
 import { InstancedMesh } from '@ragnarok/engine'
 import { LEAF_CARD, TREE_FADE, TREE_LEVELS, TREE_LEVELS_FROM, buildTrees, treeGeometries } from '@/render/trees'
 import { SPRAY_PINE, SPRAY_SPRUCE } from '@/render/leafspray'

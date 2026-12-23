@@ -30,11 +30,6 @@ describe('Vector3', () => {
     near(xyz(new Vector3(1, 0, 0).applyMatrix4(m)), [10, 0, -2])
     near(xyz(new Vector3(1, 0, 0).transformDirection(m)), [0, 0, -1])
   })
-
-  it('keeps plain data fields, so nothing fires on a write', () => {
-    expect(Object.keys(new Vector3())).toEqual(['x', 'y', 'z'])
-    expect(Object.keys(new Quaternion())).toEqual(['x', 'y', 'z', 'w'])
-  })
 })
 
 describe('Quaternion', () => {

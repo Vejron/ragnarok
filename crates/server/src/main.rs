@@ -144,6 +144,10 @@ fn build_game(first_id: u32, stats_writer: Option<mpsc::UnboundedSender<accounts
     if game.world.traffic > 0.0 {
         tracing::info!(per_km = game.world.traffic, "traffic");
     }
+    // `RAGNAROK_DROP_FROM=n` has people drop in from `n` metres up, for getting to the ground sooner while trying things out.
+    if let Some(metres) = env("RAGNAROK_DROP_FROM").and_then(|n| n.parse().ok()) {
+        game.world.drop_from = metres;
+    }
     // `RAGNAROK_EMERGENCY=n` gives the world police and ambulances with `n` police cars on patrol, whatever the scenario says,
     // and `RAGNAROK_EMERGENCY=0` neither, for a world with nobody in it but the players.
     let (patrols, police, ambulance) = env("RAGNAROK_EMERGENCY").and_then(|n| n.parse::<usize>().ok()).map(|n| (n, n > 0, n > 0)).unwrap_or_else(|| game.scenario.as_ref().map_or((0, false, false), scenario::Scenario::emergency));

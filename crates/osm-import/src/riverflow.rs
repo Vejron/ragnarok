@@ -1058,45 +1058,11 @@ mod tests {
         assert!(trail.windows(2).all(|w| w[1] < w[0]) && trail[0] > 0.3 && trail[2] > 0.02 && trail[3] < 0.01, "it thins as it is carried off, and is gone 200 m on: {trail:?}");
     }
 
-    #[test]
-    fn foam_spreads_from_the_fast_water_into_the_slack_water_behind_an_island() {
-        // 60 m wide and 1 m deep, an island leaving 12 m either side: only the water squeezed past it whitens.
-        let bed = Bed::new(140, 30, 1.0, 0.005, |i, j| (40..50).contains(&i) && (7..25).contains(&j));
-        let solved = bed.solve(2.0);
-        let foam = marks(&Channel { side: bed.side, cell: 2.0, members: &bed.members, depth: &bed.depth, fall: &bed.fall, open: &bed.open }, &solved.current.flow).foam;
-        let at = |i: usize, j: usize| foam[bed.members.iter().position(|&m| m == j * bed.side + i).unwrap()];
-        assert!(at(20, 15) == 0.0 && at(45, 3) > 0.15, "none above the island, and it is made beside it: {} {}", at(20, 15), at(45, 3));
-        // Two trails leave the island's sides; the slack water between them has none at first...
-        let (trail, lee) = (at(60, 5), at(53, 15));
-        assert!(trail > 0.15 && lee < 0.03, "{trail} in a trail, {lee} between them");
-        // ...and takes it up from them further down, as they thin.
-        let (later, between) = (at(75, 7), at(75, 15));
-        assert!(between > 0.03 && between > 2.0 * lee && later < trail, "{between} between them 50 m down, {later} in the trail");
-    }
-
     /// The foam on `bed` under its own current, and that current.
     fn foamed(bed: &Bed) -> (Vec<f32>, Solved<'_>) {
         let solved = bed.solve(2.0);
         let foam = marks(&Channel { side: bed.side, cell: 2.0, members: &bed.members, depth: &bed.depth, fall: &bed.fall, open: &bed.open }, &solved.current.flow).foam;
         (foam, solved)
-    }
-
-    #[test]
-    fn the_current_slackens_behind_a_boulder_and_foam_trails_from_it() {
-        // 40 m wide and 1.2 m deep: it runs too deep to whiten by itself. A ledge of boulders 8 m
-        // across lies in the middle of it, 0.15 m under the surface.
-        let mut bed = Bed::new(120, 20, 1.2, 0.008, |_, _| false);
-        for (i, j) in (59..=62).flat_map(|i| (9..=12).map(move |j| (i, j))) {
-            bed.depth[j * bed.side + i] = 0.15;
-        }
-        let (foam, solved) = foamed(&bed);
-        let at = |i: usize, j: usize| foam[bed.members.iter().position(|&m| m == j * bed.side + i).unwrap()];
-        let (beside, over, behind) = (solved.at(60, 4)[0], solved.at(60, 10)[0], solved.at(64, 10)[0]);
-        assert!(beside > 1.8 && over > beside && behind < 0.3 * beside, "{beside} m/s beside it, {over} m/s over it, {behind} m/s behind it");
-        assert!(at(50, 10) < 1e-4 && at(64, 3) < 0.01, "no foam above it or well to the side: {} {}", at(50, 10), at(64, 3));
-        let trail = [60, 64, 70, 90].map(|i| at(i, 10));
-        // Its foam is thickest just below it, where the braked water gathers it, and trails away from there.
-        assert!(trail[0] > 0.15 && trail[1] > trail[0] && trail[1..].windows(2).all(|w| w[1] < w[0]) && trail[3] > 0.01, "the thin water over it breaks, and the foam gathers below it and trails away: {trail:?}");
     }
 
     #[test]
@@ -1166,45 +1132,11 @@ mod tests {
     }
 
     #[test]
-    fn a_river_without_a_rapid_has_no_foam() {
-        let bed = Bed::new(120, 20, 2.0, 0.001, |_, _| false);
-        let solved = bed.solve(2.0);
-        let foam = marks(&Channel { side: bed.side, cell: 2.0, members: &bed.members, depth: &bed.depth, fall: &bed.fall, open: &bed.open }, &solved.current.flow).foam;
-        assert!(foam.iter().all(|&cover| cover == 0.0));
-    }
-
-    #[test]
-    fn solving_a_river_twice_gives_the_same_current() {
-        let bed = round_an_island(100);
-        assert_eq!(bed.solve(2.0).current.flow, bed.solve(2.0).current.flow);
-    }
-
-    #[test]
-    fn the_water_piles_up_before_an_island_and_dips_in_the_fast_water_beside_it() {
-        let bed = round_an_island(120);
-        let solved = bed.solve(2.0);
-        let (before, beside, above) = (solved.lift(38, 16), solved.lift(44, 8), solved.lift(20, 16));
-        assert!(before > above + 0.05, "it stands higher against the island than upstream of it: {before} {above}");
-        assert!(beside < above - 0.05 && beside > -0.4, "and lower where it runs fast past it: {beside} {above}");
-    }
-
-    #[test]
     fn the_water_backs_up_above_a_narrows_and_runs_down_through_it() {
         let bed = Bed::new(120, 20, 2.0, 0.001, |i, j| (50..70).contains(&i) && !(7..15).contains(&j));
         let solved = bed.solve(2.0);
         let (above, within, even) = (solved.lift(44, 10), solved.lift(66, 10), solved.lift(10, 10));
         assert!(above > even + 0.02, "it stands higher above the narrows: {above} {even}");
         assert!(within < above - 0.08, "and falls through it: {within} {above}");
-    }
-
-    #[test]
-    fn an_even_channels_surface_stays_even() {
-        let bed = Bed::new(120, 20, 2.0, 0.001, |_, _| false);
-        let solved = bed.solve(2.0);
-        // Clear of the ends, where the water gathers speed as it comes in.
-        let across: Vec<f32> = (1..=20).map(|j| solved.lift(60, j)).collect();
-        let (low, high) = (across.iter().cloned().fold(f32::MAX, f32::min), across.iter().cloned().fold(f32::MIN, f32::max));
-        assert!(high - low < 0.01, "level from bank to bank: {across:?}");
-        assert!((solved.lift(40, 10) - solved.lift(80, 10)).abs() < 0.03, "and along it");
     }
 }

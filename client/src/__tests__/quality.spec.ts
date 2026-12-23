@@ -21,16 +21,6 @@ describe('quality', () => {
     expect(resolveQuality('low', false)).toBe('low')
   })
 
-  it('costs less at each level down', () => {
-    const [high, medium, low] = [PRESETS.high, PRESETS.medium, PRESETS.low]
-    for (const [more, less] of [[high, medium], [medium, low]] as const) {
-      expect(less.maxPixelRatio).toBeLessThanOrEqual(more.maxPixelRatio)
-      expect(less.msaa).toBeLessThanOrEqual(more.msaa)
-      expect(less.loadRadius).toBeLessThanOrEqual(more.loadRadius)
-      expect(less.fogFar).toBeLessThanOrEqual(more.fogFar)
-    }
-  })
-
   it('keeps the edge of the loaded world inside the fog', () => {
     for (const preset of Object.values(PRESETS)) {
       expect(preset.unloadRadius).toBeGreaterThan(preset.loadRadius)

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import './blanktrees'
 import { Craters, Mesh } from '@ragnarok/engine'
 import { Grass, chunkBlades } from '@/render/grass'
 import { Terrain } from '@/sim/terrain'

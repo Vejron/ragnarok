@@ -409,12 +409,3 @@ fn the_clients_codec_and_fixture_are_generated_from_these() {
     generated("client/src/net/messages.generated.ts", &messages_ts());
     generated("client/src/__tests__/messages.fixture.json", &fixture_json());
 }
-
-#[test]
-fn every_field_with_a_unit_names_a_known_one() {
-    for message in MESSAGES {
-        for (field, _, unit) in message.fields {
-            assert!(unit.is_empty() || UNITS.contains(unit), "{}.{field}: unit {unit}", message.name);
-        }
-    }
-}

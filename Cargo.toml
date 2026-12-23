@@ -4,8 +4,11 @@ members = ["crates/shared", "crates/sim", "crates/sim-wasm", "crates/server", "c
 
 # File and line numbers for backtraces, without the full debug info: it made up most of `target/`,
 # which is what slows every rebuild once it has grown.
+# The game's own crates are lightly optimised: the tests run several times faster for it, and an edit
+# builds in about the same time.
 [profile.dev]
 debug = "line-tables-only"
+opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3

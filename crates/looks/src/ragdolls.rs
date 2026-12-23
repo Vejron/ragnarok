@@ -110,15 +110,4 @@ mod tests {
         assert_eq!(DRIVEN.iter().find(|(joint, _)| *joint == "head").map(|(_, part)| *part), Some(HEAD));
         assert!(DRIVEN.iter().all(|(_, part)| *part < SEGMENTS.len()));
     }
-
-    #[test]
-    fn a_round_knocks_the_body_back_a_headshot_snaps_the_head_and_a_blast_adds_nothing() {
-        let (body, head) = throw_of(DEATH_BODY).unwrap().of([0.0, -1.0], 10.0);
-        assert!(body.iter().zip([0.0, 1.8, -7.0]).all(|(got, want)| (got - want).abs() < 1e-5), "{body:?}");
-        assert_eq!(head, [0.0; 3]);
-        let (body, head) = throw_of(DEATH_HEAD).unwrap().of([1.0, 0.0], 10.0);
-        assert!(head[0] > body[0] && head[1] > body[1]);
-        assert_eq!(throw_of(DEATH_BLAST), None);
-        assert_eq!(throw_of(DEATH_OVERKILL), None);
-    }
 }

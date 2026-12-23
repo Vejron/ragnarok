@@ -967,6 +967,8 @@ pub struct World {
     /// How many cars of traffic there are for each kilometre of lane that they drive
     /// (`mechanics::Traffic`); 0 for none.
     pub traffic: f32,
+    /// How high above the ground people drop in under their parachutes, metres.
+    pub drop_from: f32,
     /// The police cars and ambulances: what is asked of them and where they are (`mechanics::Traffic`
     /// drives them).
     pub fleet: crate::mechanics::Fleet,

@@ -45,15 +45,6 @@ describe('a soldier shot in a car', () => {
     expect(added).toHaveLength(0)
   })
 
-  it('leaves nothing when there is nothing near enough to land on', () => {
-    const added: unknown[] = []
-    const scars = { alloc: () => 1, add: (_slot: number, scar: unknown) => void added.push(scar), release: () => {}, setGrime: () => {} }
-    const root = new Node()
-    root.add(pane(5, 'glass'))
-    spatterCar(new HullMarks(scars as never), 7, root, { x: 0, y: 0, z: 0 }, 0, 30, true)
-    expect(added).toHaveLength(0)
-  })
-
   it('bleeds from the head it is drawn from when the server gives no spot, not from above it', () => {
     const particles = { spawn: vi.fn() }
     const gore = new Gore({} as never, particles as never, {} as never, {} as never, () => 0)

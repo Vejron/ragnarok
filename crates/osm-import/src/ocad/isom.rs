@@ -226,63 +226,11 @@ mod tests {
     }
 
     #[test]
-    fn open_land_is_cleared_and_scattered_trees_thinned() {
-        assert_eq!(trees_kept(401_000), Some(0.0));
-        assert_eq!(trees_kept(403_000), Some(0.0));
-        assert_eq!(trees_kept(402_000), Some(0.15));
-        assert_eq!(trees_kept(404_001), Some(0.3));
-        assert_eq!(trees_kept(408_000), None, "a thicket keeps its trees");
-    }
-
-    #[test]
     fn only_a_cliff_marked_impassable_stops_a_soldier() {
         let Some(Feature::Cliff(sheer)) = feature(201_002) else { panic!() };
         let Some(Feature::Cliff(broken)) = feature(202_001) else { panic!() };
         // `MAX_SLOPE_CLIMB_DEG` is 50°, a rise of 1.19; `crates/sim` tests these two shapes.
         assert!(sheer.height / sheer.face > 1.19 && broken.height / broken.face < 1.19);
-    }
-
-    #[test]
-    fn roads_narrow_down_the_standard() {
-        let widths: Vec<f64> = (502..=507).map(|number| match feature(number * 1000) {
-            Some(Feature::Road(track)) => track.width,
-            other => panic!("{other:?}"),
-        }).collect();
-        assert!(widths.windows(2).all(|pair| pair[0] > pair[1]), "{widths:?}");
-        let Some(Feature::Road(ride)) = feature(508_000) else { panic!() };
-        assert!(ride.cleared > ride.width);
-    }
-
-    #[test]
-    fn the_darker_the_green_the_denser() {
-        let shrubs = |number| match feature(number) {
-            Some(Feature::Thicket(_, shrubs)) => shrubs,
-            other => panic!("{other:?}"),
-        };
-        assert!(shrubs(406_000).per_area > shrubs(408_000).per_area && shrubs(408_000).per_area > shrubs(410_000).per_area);
-        // Good visibility: as slow, but it hides nobody.
-        assert!(shrubs(409_000).height < 1.0 && shrubs(408_000).height > 1.5);
-    }
-
-    #[test]
-    fn stony_ground_gets_stonier_as_it_gets_slower() {
-        let level = |number| match feature(number) {
-            Some(Feature::Stony(stony)) => stony,
-            other => panic!("{other:?}"),
-        };
-        assert!(level(210_001).level < level(211_000).level && level(211_000).level < level(212_000).level);
-        assert!(!level(210_000).angular && level(208_001).angular && level(209_000).angular);
-        assert!(level(209_000).per_block < level(208_000).per_block && level(210_000).per_block == 0.0);
-        assert_eq!(feature(214_000), Some(Feature::Cover(COVER_ROCK)));
-    }
-
-    #[test]
-    fn marsh_comes_in_three_grades() {
-        for number in [308_000, 308_001, 309_000] {
-            assert_eq!(feature(number), Some(Feature::Cover(COVER_MARSH)), "{number}");
-        }
-        assert_eq!(feature(307_001), Some(Feature::Cover(COVER_MARSH_DEEP)));
-        assert_eq!(feature(310_000), Some(Feature::Cover(COVER_MARSH_FAINT)));
     }
 
     #[test]

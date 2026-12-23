@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import './blanktrees'
 import { Craters, InstancedMesh } from '@ragnarok/engine'
 import { OBJ_LINE, OBJ_TREE } from '@/net/codec'
 import { GROWN_LOG, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE } from '@/sim/consts'

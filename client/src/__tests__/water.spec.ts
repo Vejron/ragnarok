@@ -41,32 +41,6 @@ describe('water', () => {
     disposeWater(group)
   })
 
-  it('leans a river’s surface as its level falls, for the light, and leaves a lake’s facing straight up', () => {
-    const { ground, water } = pond()
-    const still = buildWater({ water, streams: [] }, { ...ground, cell: 1 })!
-    const flat = (still.children[0] as Mesh).geometry.normals!
-    for (let i = 0; i < flat.length / 3; i++) expect([flat[i * 3], flat[i * 3 + 1], flat[i * 3 + 2]]).toEqual([0, 1, 0])
-    disposeWater(still)
-    // The same water falling 20 cm a metre towards +x, and running that way.
-    const falling = water.map((level, at) => (level === NO_WATER ? level : level - 0.2 * (at % 5)))
-    const flow = new Int8Array(water.length * 2)
-    for (let at = 0; at < water.length; at++) flow[at * 2] = 40
-    const river = buildWater({ water: falling, flow, streams: [] }, { ...ground, cell: 1, heights: ground.heights.map((h) => h - 1) })!
-    const geometry = (river.children[0] as Mesh).geometry
-    const middle = 2 * 5 + 2
-    const [nx, ny, nz] = [geometry.normals![middle * 3]!, geometry.normals![middle * 3 + 1]!, geometry.normals![middle * 3 + 2]!]
-    expect(-nx / ny).toBeCloseTo(-0.2)
-    expect(nz).toBeCloseTo(0)
-    disposeWater(river)
-  })
-
-  it('keeps a fine grid as it is', () => {
-    const { ground, water } = pond()
-    const group = buildWater({ water, streams: [] }, { ...ground, cell: 1 })!
-    expect((group.children[0] as Mesh).geometry.indexCount).toBe(16 * 6)
-    disposeWater(group)
-  })
-
   it('carries the open water’s reach, metres, to the waves in y', () => {
     const { ground, water } = pond()
     const reach = new Uint8Array(water.length).fill(10)

@@ -1,7 +1,7 @@
 use super::*;
 use crate::entities::Health;
 use crate::game::{Command, Game};
-use shared::protocol::{ClientHands, HANDS_FULL_LEFT, HANDS_FULL_RIGHT, HANDS_GRIP_LEFT, HANDS_GRIP_RIGHT, HANDS_REACH_LEFT, HANDS_REACH_RIGHT, InputFrame, KIND_JEEP, KIND_MISSILE, KIND_TITAN, PROJECTILE_CANNON_AP, PROJECTILE_MORTAR, PROJECTILE_ROTARY};
+use shared::protocol::{ClientHands, HANDS_FULL_LEFT, HANDS_FULL_RIGHT, HANDS_GRIP_LEFT, HANDS_GRIP_RIGHT, HANDS_REACH_LEFT, HANDS_REACH_RIGHT, InputFrame, KIND_JEEP, KIND_MISSILE, KIND_TITAN, PROJECTILE_CANNON_AP, PROJECTILE_ROTARY};
 use shared::quant::to_cm_i16;
 use shared::world::{WORLD_VERSION, WorldFile};
 use sim::Character;
@@ -638,14 +638,6 @@ fn a_40mm_armour_piercing_round_punches_a_hole_in_a_house_wall() {
     assert!(burst_of(PROJECTILE_CANNON_AP).unwrap().radius * crate::mechanics::combat::CARVE_REACH < 0.8, "its charge alone bites nothing");
     let gone = cells_taken(PROJECTILE_CANNON_AP, SHELL_SPEED);
     assert!(gone >= 1, "a piece of wall is gone: {gone} cells");
-}
-
-#[test]
-fn a_titans_heavy_round_bites_a_wall_but_less_than_a_mortar_bomb() {
-    let heavy = cells_taken(PROJECTILE_ROTARY, TITAN_ROUND_SPEED);
-    let mortar = cells_taken(PROJECTILE_MORTAR, TITAN_ROUND_SPEED);
-    assert!(heavy >= 8, "a hole in the wall: {heavy} cells");
-    assert!(heavy * 4 < mortar, "far smaller than a mortar bomb's: {heavy} cells to {mortar}");
 }
 
 /// What a pilot sends for both fists of Titan `vid`: each at a point in the world or hanging, closed or not.

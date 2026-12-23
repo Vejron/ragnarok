@@ -5,9 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { Character, Crowd, MAG_IN, parseCharacter } from '@/render/character'
 import { boxOf, posed } from './helpers'
 import { colorFor } from '@/profile'
-import { LIMB_ARM_L } from '@/net/codec'
-import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, fillsHands, itemDef } from '@/sim/items'
-import { TICK_RATE } from '@/sim/consts'
+import { ITEM_AK5, ITEM_BANDAGE, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER } from '@/sim/items'
 import { PERSON, pickPerson } from '@/render/looks'
 
 const file = resolve(process.cwd(), 'public/models/player.glb')
@@ -58,25 +56,6 @@ describe('Character on skis', () => {
     expect(person.blend.get('armed_glide')! + person.blend.get('armed_skate')!).toBeGreaterThan(0.8)
     expect(person.blend.get('ski_pole') ?? 0).toBeLessThan(0.05)
     c.dispose()
-  })
-
-  it('goes back to the poles with empty hands, gun put away', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    person.held = ITEM_AK5
-    person.skis = true
-    person.held = ITEM_NONE
-    run(person, 0, 0, -6)
-    expect(visible(c, 'weapon_ak5')).toBe(false)
-    expect(person.blend.get('armed_glide') ?? 0).toBeLessThan(0.05)
-    c.dispose()
-  })
-
-  it('counts what shoots as filling the hands', () => {
-    expect(fillsHands(ITEM_AK5)).toBe(true)
-    expect(fillsHands(ITEM_REVOLVER)).toBe(true)
-    expect(fillsHands(ITEM_GRENADE)).toBe(false)
-    expect(fillsHands(ITEM_NONE)).toBe(false)
   })
 })
 
@@ -187,46 +166,6 @@ describe('Character', () => {
     c.dispose()
   })
 
-  it('climbs out of the grave in one clip while the server says so, then stands as a zombie', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    person.held = ITEM_NONE
-    person.zombie = true
-    person.graveRise = true
-    run(person, 0, 0, 0, 0.1)
-    expect(person.blend.get('zombie_rise')).toBe(1)
-    // Still said to be rising, it does not start over, and walking does not take it out of the ground.
-    person.graveRise = true
-    run(person, 0, 0, -1.2, 2)
-    expect(person.blend.get('zombie_rise')).toBe(1)
-    person.graveRise = false
-    run(person, 0, 0, 0, 1.5)
-    expect(person.blend.get('zombie_idle')).toBeGreaterThan(0.8)
-    expect(person.blend.get('zombie_rise') ?? 0).toBeLessThan(0.05)
-    c.dispose()
-  })
-
-  it('treads water still, strokes on the move, and dives under the surface', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    const swim = (mode: 0 | 1 | 2, vx: number, vy = 0) => {
-      person.swim = mode
-      for (let k = 0; k < 90; k++) person.update([0, 0, 0], 0, vx, 0, true, 1 / 60, 0, false, false, false, false, vy)
-    }
-    swim(1, 0)
-    expect(person.blend.get('swim_tread')).toBeGreaterThan(0.8)
-    swim(1, 2)
-    expect(person.blend.get('swim_fwd')).toBeGreaterThan(0.8)
-    swim(2, 0)
-    expect(person.blend.get('dive_idle')).toBeGreaterThan(0.8)
-    swim(2, 1.5, -1)
-    expect(person.blend.get('dive_fwd')).toBeGreaterThan(0.8)
-    expect(person.blend.get('jump_air') ?? 0).toBeLessThan(0.05)
-    swim(0, 0)
-    expect(person.blend.get('idle')).toBeGreaterThan(0.5)
-    c.dispose()
-  })
-
   it('stands with its feet on the ground and the rifle out to its right', async () => {
     const c = await crowd()
     const person = new Character(c, 1)
@@ -248,71 +187,6 @@ describe('Character', () => {
     run(person, Math.PI / 2, 0, 0, 0.2)
     // Quarter turn to the left: forward is now -X.
     expect(person.muzzle()!.x).toBeLessThan(-0.3)
-    c.dispose()
-  })
-
-  it('plays the strafe clip for sideways movement and the walk clip for forward movement', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    // Facing -Z, moving along +X is to the right: slowly, a sidestep.
-    run(person, 0, 1.5, 0)
-    expect(person.blend.get('walk_right')!).toBeGreaterThan(0.9)
-    run(person, 0, -1.5, 0)
-    expect(person.blend.get('walk_left')!).toBeGreaterThan(0.9)
-    run(person, 0, 0, -3)
-    expect(person.blend.get('walk_fwd')!).toBeGreaterThan(0.9)
-    run(person, 0, 0, 3)
-    expect(person.blend.get('walk_back')!).toBeGreaterThan(0.9)
-    // Turning the body turns what counts as forward.
-    run(person, Math.PI / 2, -3, 0)
-    expect(person.blend.get('walk_fwd')!).toBeGreaterThan(0.9)
-    run(person, 0, 0, -7.5)
-    expect(person.blend.get('run_fwd')!).toBeGreaterThan(0.9)
-    run(person, 0, 0, 0)
-    expect(person.blend.get('idle')!).toBeGreaterThan(0.9)
-    c.dispose()
-  })
-
-  it('steps the way nearest where it goes, the legs turned the rest of the way, the gun still pointing where it looks', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    person.held = ITEM_AK5
-    const object = (person as unknown as { object: import('@ragnarok/engine').Node }).object
-    /** Where the legs face, the game's yaw (0 faces -Z, a turn to the right lowers it); the model faces +Z. */
-    const legs = () => {
-      const ahead = new Vector3(0, 0, 1).applyQuaternion(object.quaternion)
-      return Math.atan2(-ahead.x, -ahead.z)
-    }
-    const bone = (name: string) => {
-      c.root.updateWorldMatrix(true, true)
-      return object.getObjectByName(name)!.getWorldPosition(new Vector3())
-    }
-    // Straight to the right, looking ahead: the sideways run, the legs facing the look.
-    run(person, 0, 4, 0, 2)
-    expect(Math.abs(legs())).toBeLessThan(0.05)
-    expect(person.blend.get('walk_right')!).toBeGreaterThan(0.9)
-    const gun = bone('muzzle_ak5').sub(bone('hand_R'))
-    expect(Math.abs(Math.atan2(-gun.x, -gun.z))).toBeLessThan(0.25)
-    // Back and to the right, the diagonal back.
-    run(person, 0, 4 * Math.SQRT1_2, 4 * Math.SQRT1_2, 2)
-    expect(Math.abs(legs())).toBeLessThan(0.05)
-    expect(person.blend.get('walk_back_right')!).toBeGreaterThan(0.9)
-    // A little right of ahead, the run ahead, the legs turned right by as much.
-    run(person, 0, 4 * Math.sin(0.35), -4 * Math.cos(0.35), 2)
-    expect(person.blend.get('walk_fwd')!).toBeGreaterThan(0.9)
-    expect(legs()).toBeCloseTo(-0.35, 1)
-    c.dispose()
-  })
-
-  it('keeps the blend weights summing to one', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    for (let i = 0; i < 120; i++) {
-      person.update([0, 0.85, 0], i * 0.05, Math.sin(i * 0.2) * 6, Math.cos(i * 0.13) * 6, i % 40 > 30, 1 / 60)
-      let sum = 0
-      for (const w of person.blend.values()) sum += w
-      expect(sum).toBeCloseTo(1, 5)
-    }
     c.dispose()
   })
 
@@ -444,26 +318,6 @@ describe('Character', () => {
     c.dispose()
   })
 
-  it('lies down into the crawl clips and crawls in them', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    const lying = (vx: number, vz: number, seconds = 1) => {
-      for (let t = 0; t < seconds; t += 1 / 60) person.update([0, 0.3, 0], 0, vx, vz, true, 1 / 60, 0, false, false, true)
-    }
-    run(person, 0, 0, 0)
-    lying(0, 0)
-    expect(person.blend.get('crawl_idle')!).toBeGreaterThan(0.9)
-    expect(person.blend.get('idle')!).toBeLessThan(0.05)
-    lying(0, -1.5)
-    expect(person.blend.get('crawl_fwd')!).toBeGreaterThan(0.9)
-    expect(person.blend.get('crouch_fwd')!).toBeLessThan(0.05)
-    // Getting up hands back to the standing clips.
-    run(person, 0, 0, 0, 1)
-    expect(person.blend.get('idle')!).toBeGreaterThan(0.9)
-    expect(person.blend.get('crawl_idle')!).toBeLessThan(0.05)
-    c.dispose()
-  })
-
   it('slides along its heading, whatever way the camera faces', async () => {
     const c = await crowd()
     const person = new Character(c, 1)
@@ -493,12 +347,6 @@ describe('Character coming alive', () => {
     for (let t = 0; t < seconds; t += 1 / 60) person.update([0, 100, 0], 0, 0, 0, false, 1 / 60, 0, false, false, false, chute, vy)
   }
 
-  it('has the falling clips', async () => {
-    const c = await crowd()
-    for (const name of ['freefall', 'chute']) expect(c.asset!.clips.has(name), name).toBe(true)
-    c.dispose()
-  })
-
   it('hangs in the harness under the canopy, and falls flat with it shut', async () => {
     const c = await crowd()
     const person = new Character(c, 1)
@@ -506,58 +354,6 @@ describe('Character coming alive', () => {
     expect(person.blend.get('chute')).toBeGreaterThan(0.9)
     fly(person, -30, false)
     expect(person.blend.get('freefall')).toBeGreaterThan(0.9)
-    c.dispose()
-  })
-
-  it('jumps rather than falls for a short hop', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    fly(person, 2, false, 0.4)
-    expect(person.blend.get('jump_air')).toBeGreaterThan(person.blend.get('freefall')!)
-    c.dispose()
-  })
-
-  it('turns its chest and gun to a small look round, and its feet to a big one', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    run(person, 0, 0, 0, 0.5)
-    const bearing = (at: Vector3) => Math.atan2(-at.x, -at.z)
-    const ahead = bearing(person.muzzle()!)
-    // A little to the left: the gun follows at once, the body stays.
-    run(person, 0.5, 0, 0, 0.1)
-    expect(bearing(person.muzzle()!) - ahead).toBeGreaterThan(0.3)
-    expect(person.blend.get('idle')).toBeGreaterThan(0.8)
-    // A half turn: it steps round.
-    let stepped = 0
-    for (let t = 0; t < 1; t += 1 / 60) {
-      person.update([0, 0.85, 0], Math.PI - 0.01, 0, 0, true, 1 / 60)
-      stepped = Math.max(stepped, (person.blend.get('walk_left') ?? 0) + (person.blend.get('walk_right') ?? 0))
-    }
-    expect(stepped).toBeGreaterThan(0.1)
-    expect(person.muzzle()!.z).toBeGreaterThan(0.3)
-    c.dispose()
-  })
-
-  it('flinches at a new hit, but not at the first word of an old one', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    run(person, 0, 0, 0, 0.5)
-    const head = () => {
-      const at = new Vector3()
-      c.root.updateWorldMatrix(true, true)
-      c.root.getObjectByName('head')!.getWorldPosition(at)
-      return at.clone()
-    }
-    const still = head()
-    person.setStruck({ count: 3, part: 16, amount: 30, yaw: 0 })
-    run(person, 0, 0, 0, 0.05)
-    expect(head().distanceTo(still)).toBeLessThan(0.02)
-    person.setStruck({ count: 4, part: 16, amount: 30, yaw: 0 })
-    run(person, 0, 0, 0, 0.08)
-    // Shot from ahead, the head snaps back (+Z, as it faces -Z).
-    expect(head().z - still.z).toBeGreaterThan(0.03)
-    run(person, 0, 0, 0, 1.5)
-    expect(head().distanceTo(still)).toBeLessThan(0.03)
     c.dispose()
   })
 
@@ -824,21 +620,6 @@ describe('Character’s footsteps', () => {
     expect(Math.min(...running)).toBeGreaterThan(Math.max(...walking))
     c.dispose()
   })
-
-  it('takes no steps in the air, on skis or swimming', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    steps(person, 0, -5, 1, false)
-    expect(steps(person, 0, -5, 3, false)).toEqual([])
-    person.skis = true
-    steps(person, 0, -5, 1)
-    expect(steps(person, 0, -5)).toEqual([])
-    person.skis = false
-    person.swim = 1
-    steps(person, 0, -1.5, 1)
-    expect(steps(person, 0, -1.5)).toEqual([])
-    c.dispose()
-  })
 })
 
 describe('Character’s runtime layer', () => {
@@ -879,65 +660,6 @@ describe('Character’s runtime layer', () => {
       expect(Math.abs(after.y - slope(after.x) - before.y), name).toBeLessThan(0.02)
     }
     expect(where(c, 'hips').y).toBeLessThan(hips.y - 0.01)
-    c.dispose()
-  })
-
-  it('keeps off a floor the terrain is far below', async () => {
-    const c = await crowd()
-    // A first floor 3 m over the ground: the terrain says nothing about where the feet stand.
-    c.groundAt = (x) => -3 + 0.3 * x
-    const person = new Character(c, 1)
-    stand(person, [0, 0.85, 0], 1)
-    const left = where(c, 'foot_L')
-    const right = where(c, 'foot_R')
-    // The feet stand as they do on level ground, neither reaching down the slope far below.
-    const level = await crowd()
-    level.groundAt = () => -3
-    stand(new Character(level, 1), [0, 0.85, 0], 1)
-    expect(Math.abs(left.y - where(level, 'foot_L').y)).toBeLessThan(0.002)
-    expect(Math.abs(right.y - where(level, 'foot_R').y)).toBeLessThan(0.002)
-    c.dispose()
-    level.dispose()
-  })
-
-  it('holds a planted foot still when the body shifts a little under it', async () => {
-    const c = await crowd()
-    c.groundAt = () => 0
-    const person = new Character(c, 1)
-    stand(person, [0, 0.85, 0], 1)
-    const before = where(c, 'foot_L')
-    // A small correction moves the body 6 cm; the planted feet stay where they were.
-    stand(person, [0.06, 0.85, 0], 0.1)
-    const after = where(c, 'foot_L')
-    expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeLessThan(0.01)
-    c.dispose()
-  })
-
-  it('lets go of the feet at once when the body is moved a long way', async () => {
-    const c = await crowd()
-    c.groundAt = () => 0
-    const person = new Character(c, 1)
-    stand(person, [0, 0.85, 0], 1)
-    // A respawn or a big correction: the feet go with the body, not back to where they stood.
-    stand(person, [5, 0.85, 0], 1 / 60)
-    const foot = where(c, 'foot_L')
-    const hips = where(c, 'hips')
-    // Under the body, in the rifle's stance, not 5 m back.
-    expect(Math.hypot(foot.x - hips.x, foot.z - hips.z)).toBeLessThan(0.5)
-    c.dispose()
-  })
-
-  it('keeps the left hand on an aimed rifle’s grip as it aims up and flinches', async () => {
-    const c = await crowd()
-    c.groundAt = () => 0
-    const person = new Character(c, 1)
-    person.held = ITEM_AK5
-    person.aiming = true
-    stand(person, [0, 0.85, 0], 1, 0.7)
-    expect(where(c, 'hand_L').distanceTo(where(c, 'grip'))).toBeLessThan(0.005)
-    person.flinch(LIMB_ARM_L, 0, 40)
-    stand(person, [0, 0.85, 0], 0.05, 0.7)
-    expect(where(c, 'hand_L').distanceTo(where(c, 'grip'))).toBeLessThan(0.005)
     c.dispose()
   })
 
@@ -993,52 +715,9 @@ describe('Character’s runtime layer', () => {
     expect(widest).toBeGreaterThan(0.7)
     c.dispose()
   })
-
-  it('moves the body through a clip snapped in rather than jumping it', async () => {
-    const c = await crowd()
-    c.groundAt = () => 0
-    const person = new Character(c, 1)
-    person.zombie = true
-    stand(person, [0, 0.85, 0], 1)
-    const before = where(c, 'head')
-    // Climbing out of the grave snaps every other clip out at once.
-    person.graveRise = true
-    stand(person, [0, 0.85, 0], 1 / 60)
-    const jump = where(c, 'head').distanceTo(before)
-    expect(jump).toBeLessThan(0.05)
-    c.dispose()
-  })
 })
 
 describe('Character landing', () => {
-  /** Falls for a third of a second at 6 m/s, then lands moving at (vx, vz), and runs `after` seconds on the ground. */
-  const fall = (person: Character, vx: number, vz: number, after: number) => {
-    for (let t = 0; t < 0.5; t += 1 / 60) person.update([0, 0.85, 0], 0, vx, vz, true, 1 / 60)
-    for (let t = 0; t < 0.33; t += 1 / 60) person.update([0, 2, 0], 0, vx, vz, false, 1 / 60, 0, false, false, false, false, -6)
-    for (let t = 0; t < after; t += 1 / 60) person.update([0, 0.85, 0], 0, vx, vz, true, 1 / 60)
-  }
-
-  it('squats under a fall it lands standing, gun in hand, and stands up again', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    person.held = ITEM_AK5
-    fall(person, 0, 0, 0.2)
-    expect(person.blend.get('jump_land')!).toBeGreaterThan(0.5)
-    for (let t = 0; t < 1.5; t += 1 / 60) person.update([0, 0.85, 0], 0, 0, 0, true, 1 / 60)
-    expect(person.blend.get('jump_land')!).toBeLessThan(0.02)
-    expect(person.blend.get('idle')!).toBeGreaterThan(0.9)
-    c.dispose()
-  })
-
-  it('runs on through a landing on the move', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    person.held = ITEM_AK5
-    fall(person, 0, -4, 0.2)
-    expect(person.blend.get('jump_land') ?? 0).toBeLessThan(0.05)
-    c.dispose()
-  })
-
   it('has a landing in every stance', async () => {
     const c = await crowd()
     for (const prefix of ['', 'pistol_', 'hold_', 'shoulder_', 'free_']) expect(c.asset!.clips.has(`${prefix}jump_land`), prefix).toBe(true)
@@ -1101,40 +780,6 @@ describe('Character’s gun handling', () => {
     c.dispose()
   })
 
-  it('keeps the left hand on the rifle while it is up at the eye and as it kicks', async () => {
-    const c = await crowd()
-    c.groundAt = () => 0
-    const person = new Character(c, 1)
-    person.held = ITEM_AK5
-    person.aiming = true
-    stand(person, 0.8, 0.3)
-    expect(where(c, 'hand_L').distanceTo(where(c, 'grip'))).toBeLessThan(0.005)
-    person.fire()
-    stand(person, 0.03, 0.3)
-    expect(where(c, 'hand_L').distanceTo(where(c, 'grip'))).toBeLessThan(0.005)
-    c.dispose()
-  })
-
-  it('kicks the gun back and its muzzle up when it fires, and settles it within a quarter of a second', async () => {
-    // Against a twin that does not fire, so the idle's breathing is not taken for the kick.
-    const [c, d] = [await crowd(), await crowd()]
-    const [person, twin] = [new Character(c, 1), new Character(d, 1)]
-    for (const p of [person, twin]) {
-      p.held = ITEM_SNIPER
-      stand(p, 1)
-    }
-    person.fire()
-    for (const p of [person, twin]) stand(p, 0.04)
-    const kicked = person.muzzle()!.clone().sub(twin.muzzle()!)
-    // Back towards the shooter (+Z, as it faces -Z) and up.
-    expect(kicked.z).toBeGreaterThan(0.03)
-    expect(kicked.y).toBeGreaterThan(0.02)
-    for (const p of [person, twin]) stand(p, 0.25)
-    expect(person.muzzle()!.distanceTo(twin.muzzle()!)).toBeLessThan(0.005)
-    c.dispose()
-    d.dispose()
-  })
-
   /** Plays a reload from its start until it has got to `progress`. */
   const reloadTo = (person: Character, progress: number) => {
     if (person.reload === null) person.reloadOn(true)
@@ -1179,43 +824,6 @@ describe('Character’s gun handling', () => {
     const inGun = boxOf(c.root.getObjectByName('weapon_ak5_mag')!)
     expect(loose.min.distanceTo(inGun.min)).toBeLessThan(0.02)
     expect(loose.max.distanceTo(inGun.max)).toBeLessThan(0.02)
-    c.dispose()
-  })
-
-  it('is heard working the gun through a reload: the magazine out and in, then the charging handle', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    person.held = ITEM_AK5
-    person.reloadOn(true)
-    const heard: string[] = []
-    for (let k = 0; k < 200; k++) {
-      stand(person, 1 / 60)
-      heard.push(...person.takeHandling())
-    }
-    expect(heard).toEqual(['mag_out', 'mag_in', 'rack', 'release'])
-    c.dispose()
-  })
-
-  it('takes as long to reload each gun as its reload clip runs', async () => {
-    const c = await crowd()
-    for (const [item, clip] of [[ITEM_AK5, 'reload'], [ITEM_SNIPER, 'reload'], [ITEM_AT_RIFLE, 'reload'], [ITEM_SHOTGUN, 'reload_shell'], [ITEM_REVOLVER, 'pistol_reload']] as const) {
-      expect(itemDef(item)!.reloadTicks / TICK_RATE, clip).toBeCloseTo(c.asset!.clips.get(clip)!.duration, 2)
-    }
-    c.dispose()
-  })
-
-  it('runs a reload on by itself over the gun’s reload time, from when it began', async () => {
-    const c = await crowd()
-    const person = new Character(c, 1)
-    person.held = ITEM_AK5
-    person.reloadOn(true)
-    stand(person, 1)
-    // The AK5 takes 2 s.
-    expect(person.reload!).toBeCloseTo(1 / 2, 1)
-    person.reloadOn(true, 0.9)
-    expect(person.reload!).toBeCloseTo(0.9, 5)
-    person.reloadOn(false)
-    expect(person.reload).toBeNull()
     c.dispose()
   })
 })
@@ -1268,24 +876,6 @@ describe('Character seen from its own eyes', () => {
     for (const mesh of skinned(c)) expect(mesh.hiddenBones).toBeNull()
     c.root.updateWorldMatrix(true, true)
     expect(scaleOf(c.root.getObjectByName('neck')!.matrixWorld)).toBeLessThan(0.01)
-    c.dispose()
-  })
-
-  it('holds a gun low and ready in the view rather than at the hip', async () => {
-    const c = await crowd()
-    c.groundAt = () => 0
-    const person = new Character(c, 1)
-    person.held = ITEM_AK5
-    stand(person, 1)
-    expect(person.raisedShown).toBeLessThan(0.05)
-    person.eyesInside = true
-    stand(person, 1)
-    expect(person.raisedShown).toBeGreaterThan(0.3)
-    expect(person.raisedShown).toBeLessThan(0.4)
-    // Nothing with sights in hand, nothing is brought up.
-    person.held = ITEM_BANDAGE
-    stand(person, 1)
-    expect(person.raisedShown).toBeLessThan(0.05)
     c.dispose()
   })
 

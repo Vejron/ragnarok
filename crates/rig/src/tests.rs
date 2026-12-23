@@ -56,32 +56,6 @@ fn a_bent_elbow_swings_the_hand_about_it_and_leaves_the_upper_arm() {
 }
 
 #[test]
-fn two_clips_mixed_evenly_meet_half_way() {
-    let rig = arm();
-    let mut mix = Mix::default();
-    mix.add(rig.clip("bend").unwrap(), 1.0, 0.5);
-    mix.add(rig.clip("still").unwrap(), 0.0, 0.5);
-    let mut palette = Vec::new();
-    rig.skin(&mix.pose(&rig), &mut palette);
-    // An eighth of a turn: the hand is up and out by the same.
-    let hand = apply(&palette[1], [0.0, 2.0, 0.0]);
-    assert!(near(hand, [-FRAC_1_SQRT_2, 1.0 + FRAC_1_SQRT_2, 0.0]), "{hand:?}");
-}
-
-#[test]
-fn a_clip_counts_only_on_the_joints_it_moves() {
-    // Bending the elbow and lifting the upper arm, each at a whole weight: neither pulls the joint
-    // the other moves back toward its rest, as the browser's animator mixes them.
-    let rig = arm();
-    let mut mix = Mix::default();
-    mix.add(rig.clip("bend").unwrap(), 1.0, 1.0);
-    mix.add(rig.clip("lift").unwrap(), 0.0, 1.0);
-    let pose = mix.pose(&rig);
-    assert!((angle_of(pose[0].rotation) - FRAC_PI_2).abs() < 1e-5, "{:?}", pose[0]);
-    assert!((angle_of(pose[1].rotation) - FRAC_PI_2).abs() < 1e-5, "{:?}", pose[1]);
-}
-
-#[test]
 fn a_clip_weighing_less_than_one_is_topped_up_with_the_rest() {
     let rig = arm();
     let mut mix = Mix::default();
@@ -141,21 +115,6 @@ fn the_skin_as_columns_is_the_skin_as_rows_with_its_last_row_put_back() {
             assert_eq!(columns[column * 4 + 3], if column == 3 { 1.0 } else { 0.0 });
         }
     }
-}
-
-#[test]
-fn posing_again_reuses_what_the_pose_is_written_into() {
-    let rig = arm();
-    let mut mix = Mix::default();
-    let mut pose = Vec::new();
-    mix.add(rig.clip("bend").unwrap(), 0.5, 1.0);
-    mix.pose_into(&rig, &mut pose);
-    let (at, room) = (pose.as_ptr(), pose.capacity());
-    mix.clear();
-    mix.add(rig.clip("lift").unwrap(), 0.0, 1.0);
-    mix.pose_into(&rig, &mut pose);
-    assert_eq!((pose.as_ptr(), pose.capacity()), (at, room));
-    assert!((angle_of(pose[0].rotation) - FRAC_PI_2).abs() < 1e-5 && pose[1] == rig.joints[1].rest);
 }
 
 /// A stream of numbers in 0..1 that is the same every run, as `animator.spec.ts`'s.

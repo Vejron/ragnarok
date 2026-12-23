@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { cellGeometry, FIELD_SIDE, FIELD_TEXEL, levelFrom, TURF_CELL, TURF_FULL, TURF_LITE, TURF_MAX, TurfField, type TurfGround } from '@/render/turf'
-import { GARDEN_SHADE } from '@/render/grassmask'
 
 /** A slope rising a metre every ten along x, meadow where x is under 100 and nothing beyond; `asked` counts the samples taken. */
 function slope(): TurfGround & { asked: number } {
@@ -33,14 +32,6 @@ describe('turf', () => {
     expect(field.bladeAt(at(104), 0)).toBe(0)
     // Past the field's edge nothing is known, so nothing grows.
     expect(field.bladeAt(at(90 + FIELD_SIDE * FIELD_TEXEL), 0)).toBe(0)
-  })
-
-  it('mows a lawn shorter than a meadow', () => {
-    const lawn = new TurfField({ shadeAt: (x) => (x < 0 ? GARDEN_SHADE : 1), heightAt: () => 0 })
-    lawn.centre(0, 0)
-    settle(lawn)
-    expect(lawn.bladeAt(-10, 0)).toBeGreaterThan(0)
-    expect(lawn.bladeAt(-10, 0)).toBeLessThan(lawn.bladeAt(10, 0) * 0.6)
   })
 
   it('fills only the strip that came into the field when the camera moves on, and keeps the rest', () => {

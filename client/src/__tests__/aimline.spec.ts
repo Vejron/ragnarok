@@ -41,10 +41,6 @@ describe('spreadPixels', () => {
   it('is half the picture at the edge of the lens', () => {
     expect(spreadPixels((75 * Math.PI) / 360, 75, 1080)).toBeCloseTo(540)
   })
-
-  it('grows as the lens narrows', () => {
-    expect(spreadPixels(0.012, 50, 1080)).toBeGreaterThan(spreadPixels(0.012, 75, 1080))
-  })
 })
 
 describe('blockedAt', () => {

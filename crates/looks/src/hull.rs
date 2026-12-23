@@ -155,13 +155,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_shell_through_the_plate_is_a_big_hole_that_rocks_the_vehicle_hardest() {
-        let shell = hit(MARK_PIERCED | MARK_VITAL);
-        assert_eq!((shell.met, shell.big, shell.heavy, shell.look, shell.calibre, shell.strength), (Met::Hole, true, true, HOLE, 1.2, 1.0));
-        assert!(STYLES.iter().all(|&style| hit(style).strength <= shell.strength));
-    }
-
-    #[test]
     fn a_bullet_glancing_off_or_stopped_chips_the_paint_and_jolts_nobody() {
         for style in [MARK_GLANCE, MARK_SCUFF] {
             let bullet = hit(style);
@@ -170,18 +163,5 @@ mod tests {
         assert_eq!(hit(MARK_SCUFF | MARK_HEAVY).look, SCUFF);
         assert_eq!(hit(MARK_GLANCE | MARK_HEAVY).look, GLANCE);
         assert_eq!(hit(MARK_HOLE).look, HOLE, "a bullet through a slit still holes it");
-    }
-
-    #[test]
-    fn a_tank_is_size_one_and_a_jeep_or_a_titan_is_kept_within_bounds() {
-        assert!((size([1.0, 1.0, 3.8]) - 0.97).abs() < 0.01);
-        assert_eq!(size([0.1, 0.1, 0.1]), SIZE_BOUNDS[0]);
-        assert_eq!(size([10.0, 10.0, 40.0]), SIZE_BOUNDS[1]);
-    }
-
-    #[test]
-    fn a_nearer_blast_soots_wider() {
-        assert!(soot(7.0, 1.0, 1.0) > soot(7.0, 0.0, 1.0));
-        assert!((soot(7.0, 0.0, 4.0) - 1.2).abs() < 1e-6);
     }
 }

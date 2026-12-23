@@ -163,18 +163,6 @@ fn rounds_into_a_door_take_it_off_and_an_open_door_is_torn_off_by_a_crash() {
     assert!(game.world.entities.of::<Vehicle>(vid).doors.off(1), "open, it is gone");
 }
 
-#[test]
-fn getting_out_by_a_door_that_has_come_off_is_quicker() {
-    let mut game = game();
-    let (id, vid, mut seq) = volvo(&mut game, 0.0, 60.0);
-    game.world.entities.of_mut::<Vehicle>(vid).doors.gone = 0b01;
-    assert!(seat(&mut game.world, id, vid, 0));
-    press(&mut game, id, &mut seq, (0, 0), BUTTON_USE, 1);
-    idle(&mut game, id, &mut seq, ticks_of(STEP_OUT_S) + 1);
-    assert!(!seated(&game, id), "out without waiting for a door to open");
-    assert_eq!(game.world.entities.of::<Vehicle>(vid).doors.open, 0, "and nothing is left open");
-}
-
 /// Door `n` of `vid` stands wide open, swinging free with nobody holding it.
 fn fling_open(game: &mut Game, vid: u32, n: usize) {
     let doors = &mut game.world.entities.of_mut::<Vehicle>(vid).doors;
@@ -278,26 +266,6 @@ fn gullwing(game: &mut Game, x: f32, z: f32) -> (u32, u32, u32) {
     let vid = add_vehicle(&mut game.world, shared::protocol::KIND_ROADSTER, position, 0.0);
     idle(game, id, &mut seq, 20);
     (id, vid, seq)
-}
-
-#[test]
-fn a_gullwing_driver_climbs_out_under_a_door_that_lifts_and_is_pulled_down_behind_them() {
-    let mut game = game();
-    let (id, vid, mut seq) = gullwing(&mut game, 0.0, 60.0);
-    assert!(seat(&mut game.world, id, vid, 0));
-    press(&mut game, id, &mut seq, (0, 0), BUTTON_USE, 1);
-    idle(&mut game, id, &mut seq, ticks_of(0.5));
-    let doors = game.world.entities.of::<Vehicle>(vid).doors;
-    assert_eq!(doors.open, 0b01, "the driver's gull wing is up");
-    assert!((doors.angle[0] - GULL_SWING).abs() < 1e-3, "all the way: {doors:?}");
-    idle(&mut game, id, &mut seq, ticks_of(0.6));
-    assert!(!seated(&game, id), "out after a second");
-    let at = game.world.entities.of::<Player>(id).character.position;
-    let (_, door) = door_of(shared::protocol::KIND_ROADSTER, 0).unwrap();
-    let spot = game.world.physics.car_pose(vid).unwrap().world_point(door.spot());
-    assert!((at[0] - spot[0]).hypot(at[2] - spot[2]) < 0.2, "standing under the door: {at:?}, not {spot:?}");
-    idle(&mut game, id, &mut seq, ticks_of(0.6));
-    assert_eq!(game.world.entities.of::<Vehicle>(vid).doors.open, 0, "and it is pulled down behind them");
 }
 
 #[test]

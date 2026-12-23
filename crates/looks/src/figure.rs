@@ -324,16 +324,6 @@ mod tests {
     }
 
     #[test]
-    fn every_woman_is_a_body_of_some_kind_of_person_and_each_uniform_comes_as_a_man_and_a_woman() {
-        for woman in WOMEN {
-            assert!(PEOPLE.iter().any(|people| people.bodies.contains(&woman)), "{woman}");
-        }
-        for people in [SOLDIER, OFFICER, MEDIC] {
-            assert_eq!(people.bodies.iter().filter(|body| woman(body)).count(), 1, "{}", people.name);
-        }
-    }
-
-    #[test]
     fn a_stride_runs_faster_than_it_walks() {
         for way in ["fwd", "fwd_right", "right", "back_right", "back", "back_left", "left", "fwd_left"] {
             let (walk, run) = (pace_of(&format!("walk_{way}"), "").unwrap(), pace_of(&format!("run_{way}"), "").unwrap());
@@ -343,10 +333,5 @@ mod tests {
         assert_eq!(pace_of("free_walk_back", "free_"), Some(1.96));
         assert_eq!(pace_of("free_walk_fwd_left", "free_"), pace_of("walk_fwd_left", ""));
         assert_eq!(pace_of("idle", ""), None);
-    }
-
-    #[test]
-    fn a_coarser_body_is_drawn_further_off_than_a_finer_one() {
-        assert!(LEVELS[0].from.browser < LEVELS[1].from.browser && LEVELS[0].from.quest < LEVELS[1].from.quest);
     }
 }

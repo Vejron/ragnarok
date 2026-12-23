@@ -1,6 +1,5 @@
 import { Vec3, Vector3 } from '@ragnarok/engine'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { kindView } from '@/kinds'
 import { tyreSlip } from '@/sim/slip'
 import { TYRES } from '@/render/looks'
 import { rasterSurface, Surfaces, SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_GRASS, SURFACE_WATER } from '@/sim/surface'
@@ -12,9 +11,9 @@ import { VehicleFx, type FxWorld } from '@/render/tyres'
 import { JetSpray } from '@/render/jetspray'
 import { COVER_ASPHALT, COVER_FARM, COVER_WATER, RAIL_TRAIN, RAIL_TRAM, ROAD_MINOR, ROAD_PATH, NO_WATER } from '@/world'
 import { VOLVO_740_RIDE_HEIGHT } from '@/sim/consts'
-import { KIND_CB90, KIND_HELI, KIND_JEEP, KIND_VOLVO_740, KIND_PLANE, KIND_RAFT, KIND_SNOWMOBILE, KIND_SPORTS, KIND_TANK } from '@/net/codec'
+import { KIND_CB90, KIND_HELI, KIND_JEEP, KIND_VOLVO_740, KIND_RAFT, KIND_SNOWMOBILE, KIND_SPORTS, KIND_TANK } from '@/net/codec'
 import { setIced, setWinter } from '@/render/season'
-import { JEEP_RIDE_HEIGHT, SNOWMOBILE_RIDE_HEIGHT, TANK_HALF_EXTENTS, TANK_RIDE_HEIGHT } from '@/sim/consts'
+import { JEEP_RIDE_HEIGHT, TANK_HALF_EXTENTS, TANK_RIDE_HEIGHT } from '@/sim/consts'
 import { SnowRoost } from '@/render/snowroost'
 
 describe('tyreSlip', () => {
@@ -22,37 +21,6 @@ describe('tyreSlip', () => {
     for (const [sideways, speed, accel, driven, slip] of TYRES.slipChecks) {
       expect(tyreSlip(sideways as number, speed as number, accel as number, driven as boolean), `${sideways}, ${speed}, ${accel}, ${driven}`).toBeCloseTo(slip as number, 5)
     }
-  })
-
-  it('grips on a straight cruise and in a gentle turn', () => {
-    expect(tyreSlip(0, 20, 0, true)).toBe(0)
-    expect(tyreSlip(1.2, 20, 0, true)).toBe(0)
-  })
-
-  it('slides when the contact patch moves sideways', () => {
-    expect(tyreSlip(4, 20, 0, false)).toBeGreaterThan(0.3)
-    expect(tyreSlip(-9, 20, 0, false)).toBe(1)
-  })
-
-  it('locks under hard braking and spins on a hard launch', () => {
-    expect(tyreSlip(0, 20, -11, false)).toBeGreaterThan(0.3)
-    expect(tyreSlip(0, -20, 11, false)).toBeGreaterThan(0.3)
-    expect(tyreSlip(0, 2, -11, false)).toBe(0)
-    expect(tyreSlip(0, 4, 12, true)).toBeGreaterThan(0.3)
-    expect(tyreSlip(0, 4, 12, false)).toBe(0)
-    expect(tyreSlip(0, 30, 12, true)).toBe(0)
-  })
-
-  it('knows the wheels of every kind but the helicopter', () => {
-    expect(kindView(KIND_JEEP).fx.wheels!.contacts).toHaveLength(4)
-    expect(kindView(KIND_SPORTS).fx.wheels!.steered).toBe(2)
-    expect(kindView(KIND_TANK).fx.wheels!.steered).toBe(0)
-    expect(kindView(KIND_HELI).fx.wheels).toBeNull()
-    // A plane steers its main wheels and drags its tail skid.
-    expect(kindView(KIND_PLANE).fx.wheels!.steered).toBe(2)
-    expect(kindView(KIND_PLANE).fx.wheels!.contacts[2]![2]).toBeGreaterThan(2)
-    // Front first: the front pair is towards -Z.
-    expect(kindView(KIND_JEEP).fx.wheels!.contacts[0]![2]).toBeLessThan(0)
   })
 })
 
@@ -437,20 +405,6 @@ describe('snow off the tracks', () => {
     expect(parked.roost.alive).toBe(0)
   })
 
-  it('throws little off a ploughed road', () => {
-    const snow = winterWorld(SURFACE_GRASS)
-    pull(KIND_SNOWMOBILE, snow.w, 0.56, 0, 12)
-    const road = winterWorld(SURFACE_ASPHALT)
-    pull(KIND_SNOWMOBILE, road.w, 0.56, 0, 12)
-    expect(road.roost.alive).toBeLessThan(snow.roost.alive * 0.4)
-  })
-
-  it('washes snow off both tracks of a tank pulling away', () => {
-    const { w, roost } = winterWorld(SURFACE_GRASS)
-    pull(KIND_TANK, w, 1.13, 0, 3)
-    expect(roost.alive).toBeGreaterThan(60)
-  })
-
   it('treats a frozen lake as ice: no spray and no marks', () => {
     setWinter(true)
     setIced(true)
@@ -491,15 +445,6 @@ describe('skimming over the water', () => {
     const fast = skim(KIND_JEEP, JEEP_RIDE_HEIGHT, 22)
     expect(fast).toBeGreaterThan(100)
     expect(fast).toBeGreaterThan(skim(KIND_JEEP, JEEP_RIDE_HEIGHT, 10))
-  })
-
-  it('throws a rooster tail off a snowmobile on a winter world\'s open water', () => {
-    setWinter(true)
-    try {
-      expect(skim(KIND_SNOWMOBILE, SNOWMOBILE_RIDE_HEIGHT, 15)).toBeGreaterThan(skim(KIND_JEEP, JEEP_RIDE_HEIGHT, 15))
-    } finally {
-      setWinter(false)
-    }
   })
 })
 

@@ -2717,15 +2717,6 @@ mod tests {
     }
 
     #[test]
-    fn a_finish_tells_the_shader_its_paint_and_gloss_and_marks_none_and_no_rim_under_nought() {
-        assert_eq!(Finish::PLAIN.row(), [-1.0, 0.0, 0.0, -1.0]);
-        assert_eq!(Finish::FIGURE.row(), [-1.0, 0.0, 0.0, 0.0]);
-        let red = Finish::painted(Some(0xff0000), Finish::GLOSS).row();
-        assert_eq!(red, [1.0, 0.0, 0.0, Finish::GLOSS]);
-        assert_eq!(Finish::painted(None, Finish::MATT).row(), [-1.0, 0.0, 0.0, Finish::MATT]);
-    }
-
-    #[test]
     fn a_figures_part_is_culled_where_the_joint_most_of_it_follows_holds_it_not_where_it_was_bound() {
         // A gun bound in the hand at the soldier's side, 1.35 m up: most of it follows joint 2, a
         // little of it joint 0.

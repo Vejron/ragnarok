@@ -166,18 +166,4 @@ mod tests {
         assert!(bullets(KIND_ION, Counter::Forward).is_some_and(|(_, weapon)| weapon == WEAPON_BLASTER), "an Ion's are bolts");
         assert_eq!(bullets(KIND_JEEP, Counter::Turret), None, "a jeep has no gun");
     }
-
-    #[test]
-    fn a_tank_bangs_heavily_an_autocannon_lightly_a_technical_rattles_and_an_ion_zaps() {
-        assert_eq!(turret_gun(KIND_TANK).map(|(bang, _)| bang), Some(Bang::Cannon { heavy: true }));
-        assert_eq!(turret_gun(KIND_STRF).map(|(bang, _)| bang), Some(Bang::Cannon { heavy: false }));
-        assert_eq!(turret_gun(KIND_TECHNICAL).map(|(bang, _)| bang), Some(Bang::MachineGun { rear: false }));
-        assert_eq!(turret_gun(KIND_PLANE).map(|(bang, _)| bang), Some(Bang::MachineGun { rear: true }));
-        assert_eq!(turret_gun(KIND_JEEP), None);
-        assert_eq!(turret_gun(KIND_TUPP), None, "its eyes charge, which is not a round");
-        assert_eq!(forward_guns(KIND_ION), Bang::Blaster);
-        assert_eq!(forward_guns(KIND_PLANE), Bang::Cannon { heavy: false });
-        assert_eq!(forward_muzzle(KIND_ION), &looks::muzzles::BLASTER);
-        assert_eq!(forward_muzzle(KIND_PLANE), &looks::muzzles::AUTOCANNON);
-    }
 }

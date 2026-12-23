@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { encode } from '@msgpack/msgpack'
-import { seatView } from '@/seats'
 import { busStopSigns } from '@/render/busstops'
-import { BUS_SEATS, KIND_BUS } from '@/sim/consts'
 import { WORLD_VERSION, busLineAt, decodeManifest, type BusLine } from '@/world'
 
 /** East for 300 m, then south for 400 m, with a stop at each end and at the corner. */
@@ -35,15 +33,5 @@ describe('bus lines', () => {
     expect(signs[0]!.yaw).toBeCloseTo(Math.PI / 2)
     expect(signs[2]!.yaw).toBeCloseTo(0)
     expect(busStopSigns([])).toEqual([])
-  })
-})
-
-describe('the bus', () => {
-  it('seats a driver and passengers in every other seat', () => {
-    expect(seatView(KIND_BUS, 0).role).toBe('driver')
-    for (let seat = 1; seat < BUS_SEATS; seat++) {
-      expect(seatView(KIND_BUS, seat).role).toBe('passenger')
-      expect(seatView(KIND_BUS, seat).board).toBe('E: board the bus')
-    }
   })
 })

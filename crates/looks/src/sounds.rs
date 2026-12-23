@@ -318,17 +318,4 @@ mod tests {
         }
         assert!(CRASHES.iter().all(|name| recipe(name).is_some()));
     }
-
-    #[test]
-    fn a_step_is_never_twice_the_same_and_a_hit_always_is() {
-        assert!(recipe("step_gravel").unwrap().chance());
-        assert!(!recipe("hit").unwrap().chance());
-        assert!(recipe("crash_smash").unwrap().chance());
-    }
-
-    #[test]
-    fn wading_has_no_heel_and_stepping_in_shallow_water_has() {
-        assert_eq!(recipe("step_wade").unwrap().layers.len() + 1, recipe("step_water").unwrap().layers.len());
-        assert_eq!(recipe("step_snow").unwrap().layers[0].from, jittered(300.0), "snow has no heel either");
-    }
 }

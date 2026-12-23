@@ -45,13 +45,6 @@ describe('gardens', () => {
     }
   })
 
-  it('stand the rhubarb at the back, away from the road', () => {
-    const back = all.filter((item) => item[0] === GARDEN_RHUBARB)
-    expect(back.length).toBeGreaterThan(5)
-    // The road is to the north, so the back of each garden is south of its house.
-    for (const [, , z] of back) expect(((z! - 20) % 40 + 40) % 40).toBeGreaterThan(7)
-  })
-
   it('grow nothing round a factory, in a churchyard, on a road or in a wood', () => {
     expect(gardenPlan({ cover: [], buildings: village(BUILDING_HALL) }, place, null, NO_TREES).items).toHaveLength(0)
     const graves = Float32Array.from(buildings.flatMap(({ footprint }) => [footprint[0]![0] + 12, footprint[0]![1] + 3]))

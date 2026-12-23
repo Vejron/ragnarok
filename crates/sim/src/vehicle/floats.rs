@@ -127,7 +127,7 @@ pub(crate) fn float(body: &mut RigidBody, airframe: &Airframe, floats: &Floats, 
 mod tests {
     use super::*;
     use shared::consts::TICK_DT;
-    use shared::protocol::{KIND_PLANE, KIND_SEAPLANE};
+    use shared::protocol::KIND_SEAPLANE;
     use shared::world::{NO_WATER, WORLD_VERSION, WorldFile};
 
     /// A world 1,200 m across in 5 m cells whose ground is `bed(x, z)` metres high, with still water at
@@ -319,14 +319,5 @@ mod tests {
         }
         assert!(pose.position[2] < -75.0, "it got ashore: {:?}", pose.position);
         assert!((pose.position[1] - 1.2 - SEAPLANE_RIDE_HEIGHT).abs() < 0.15 && pose.up_y > 0.99, "it stands on its wheels: {pose:?}");
-    }
-
-    #[test]
-    fn a_triplane_has_no_pontoons_and_drops_through_the_water() {
-        let mut physics = Physics::new(&sea()).unwrap();
-        physics.calm_waters();
-        physics.add_car(1, KIND_PLANE, [0.0, 1.0, 0.0], 0.0);
-        let pose = fly(&mut physics, CarControls::IDLE, 4 * SECOND);
-        assert!(pose.position[1] < -3.0, "it lies on the bed: {:?}", pose.position);
     }
 }

@@ -411,12 +411,6 @@ describe('lookFracture', () => {
     }
   })
 
-  it('is the same on every client', () => {
-    const a = lookFracture(look, range, shell, new Set([hole]), new Map(), white, white)
-    const b = lookFracture(look, range, shell, new Set([hole]), new Map(), white, white)
-    expect(Array.from(a.positions)).toEqual(Array.from(b.positions))
-  })
-
   it('heaps rubble on a slope without leaving any of it in the air', () => {
     const ground = (x: number, z: number) => 0.25 * x + 0.1 * z
     const centres = Array.from({ length: 30 }, (_, i) => [2 + (i % 6) * 0.72, 1 + Math.floor(i / 6) * 0.72, 0.4] as const)

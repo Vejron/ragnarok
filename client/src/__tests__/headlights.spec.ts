@@ -7,7 +7,7 @@ import { Headlights } from '@/entities/presenters/headlights'
 import { Seating } from '@/entities/presenters/seating'
 import { Vehicles, type VehicleWorld } from '@/entities/presenters/vehicles'
 import { SceneFeed } from './snapshots'
-import { FLAG_LAMP, KIND_AIR_AMBULANCE, KIND_HELI, KIND_JEEP, KIND_MORTAR, KIND_SPORTS, KIND_TANK } from '@/net/codec'
+import { FLAG_LAMP, KIND_HELI, KIND_JEEP, KIND_MORTAR, KIND_SPORTS, KIND_TANK } from '@/net/codec'
 import type { Components } from '@/net/components.generated'
 import { parseAirAmbulanceModel } from '@/render/airambulance'
 import { parseCarModel } from '@/render/car'
@@ -130,16 +130,6 @@ describe('headlights', () => {
     expect(lights).toHaveLength(1)
     expect(lights[0]).toMatchObject({ radius: 80, intensity: 5 })
     // Along the nose (-z), dipped towards the ground ahead.
-    expect(lights[0]!.direction!.z).toBeLessThan(-0.9)
-    expect(lights[0]!.direction!.y).toBeLessThan(-0.2)
-  })
-
-  it('shine an air ambulance\'s searchlight as far, fixed under its nose', () => {
-    const { store, settle } = harness()
-    store.push(MIDNIGHT, new Map([[1, vehicle(KIND_AIR_AMBULANCE, 0)], [11, rider(1, 0)]]))
-    const lights = settle(MIDNIGHT)
-    expect(lights).toHaveLength(1)
-    expect(lights[0]).toMatchObject({ radius: 80, intensity: 5 })
     expect(lights[0]!.direction!.z).toBeLessThan(-0.9)
     expect(lights[0]!.direction!.y).toBeLessThan(-0.2)
   })

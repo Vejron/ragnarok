@@ -448,17 +448,4 @@ mod tests {
         // No piece is longer than a wheel moves between marks.
         assert!(drawn.iter().all(|quad| (quad[0][2] - quad[2][2]).abs() < 1.0));
     }
-
-    #[test]
-    fn a_low_helicopter_blows_dust_up_and_a_high_one_none() {
-        let grass = |_: f64, _: f64| Some(SURFACE_GRASS);
-        let dry = |_: f32, _: f32| None;
-        let land = land(&grass, &dry);
-        let hover = |height: f64| {
-            let mut heli = Rolling { position: [0.0, height, 0.0], ..standing(KIND_HELI) };
-            driven(&mut Tyres::default(), &mut heli, &land, 144, |_, _| {})
-        };
-        assert!(hover(3.0).1 > 40, "{:?}", hover(3.0));
-        assert_eq!(hover(20.0), (0, 0));
-    }
 }

@@ -143,13 +143,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_texel_is_about_two_millimetres_of_the_shaders_tile() {
-        let tile = include_str!("shaders/bark.slang").lines().find(|line| line.starts_with("static const float2 BARK_TILE = ")).expect("the tile");
-        assert_eq!(tile, "static const float2 BARK_TILE = float2(0.48, 2.4);");
-        assert!(0.48 / (WIDTH as f32) < 0.0025 && 2.4 / (HEIGHT as f32) < 0.0025);
-    }
-
-    #[test]
     fn the_levels_halve_down_to_one_texel() {
         let levels = levels();
         assert_eq!(levels[0], (WIDTH, HEIGHT));

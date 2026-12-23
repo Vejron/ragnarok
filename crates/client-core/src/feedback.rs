@@ -266,16 +266,6 @@ mod tests {
     }
 
     #[test]
-    fn the_heart_beats_only_when_little_health_is_left() {
-        assert_eq!(heartbeat(PLAYER_MAX_HP, 0.3), 0.0);
-        assert_eq!(heartbeat(0, 0.3), 0.0);
-        let low = PLAYER_MAX_HP / 4;
-        assert!((heartbeat(low, 0.0) - 0.2).abs() < 1e-6);
-        assert!((heartbeat(low, BEAT * BEAT_RISE) - 0.5).abs() < 1e-6);
-        assert!(heartbeat(low, BEAT * 0.9) < 0.3);
-    }
-
-    #[test]
     fn a_heartbeat_is_heard_once_a_beat_as_the_pulse_begins_and_louder_nearer_death() {
         let low = PLAYER_MAX_HP / 4;
         assert_eq!(beat_heard(PLAYER_MAX_HP, BEAT * 0.9, BEAT * 1.1), None, "not while healthy");

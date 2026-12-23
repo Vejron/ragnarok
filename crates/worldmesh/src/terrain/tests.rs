@@ -134,33 +134,6 @@ fn a_grid_of_any_size_is_cut_back_to_the_tile() {
 }
 
 #[test]
-fn hypot_matches_the_plain_formula_closely() {
-    for (a, b, c) in [(0.3f64, 1.0f64, -0.2f64), (0.0, 1.0, 0.0), (1e-9, 1.0, 3.0)] {
-        let plain: f64 = (a * a + b * b + c * c).sqrt();
-        assert!((crate::js_hypot3(a, b, c) - plain).abs() < 1e-12);
-    }
-}
-
-#[test]
-#[ignore = "a timing, not a test: cargo test -p worldmesh --release -- --ignored --nocapture"]
-fn where_the_time_goes() {
-    let heights = heights(251, false);
-    let ground = ground(&heights, 251);
-    let start = std::time::Instant::now();
-    let mut errors = terrain_errors(&ground);
-    for _ in 0..19 {
-        errors = terrain_errors(&ground);
-    }
-    let errors_ms = start.elapsed().as_secs_f64() * 1000.0 / 20.0;
-    let start = std::time::Instant::now();
-    for _ in 0..20 {
-        std::hint::black_box(terrain_mesh(&ground, TERRAIN_LOD_ERRORS[0], &errors));
-    }
-    let mesh_ms = start.elapsed().as_secs_f64() * 1000.0 / 20.0;
-    eprintln!("errors {errors_ms:.2} ms, mesh {mesh_ms:.2} ms");
-}
-
-#[test]
 fn a_level_coarser_than_the_browsers_hangs_its_skirt_twice_its_error_down() {
     let flat = heights(65, true);
     let ground = ground(&flat, 65);

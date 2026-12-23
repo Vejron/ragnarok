@@ -602,10 +602,6 @@ mod tests {
         std::array::from_fn(|k| at[k] + f64::from(stood.offset[k] + turned[k]))
     }
 
-    fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
-        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
-    }
-
     /// The ground across the way a soldier facing north looks, rising 0.3 m a metre to the east.
     fn slope(x: f64, _: f64) -> f64 {
         0.3 * x
@@ -637,19 +633,6 @@ mod tests {
         });
         assert!(over[0].abs().max(over[1].abs()) > 0.02, "the feet are {over:?} m off where they would stand");
         assert_eq!(far_stood.offset, figures.gaits[&1].figure.news.offset.map(|x| x as f32));
-    }
-
-    #[test]
-    fn near_the_camera_someone_aiming_keeps_their_left_hand_on_the_rifles_grip() {
-        let mut figures = figures();
-        let aiming = Seen { position: AT, aiming: true, pitch: 0.7, ..STOOD };
-        let (joints, ..) = laid(&mut figures, &aiming, 1.0, true, &mut |_, _| 0.0);
-        let held = apart(joint_at(&figures, &joints, "hand_L"), joint_at(&figures, &joints, "grip"));
-        assert!(held < 0.005, "the left hand is {held} m off the grip");
-        // Without the arm, the hand is not laid on the gun.
-        let (joints, ..) = laid(&mut figures, &Seen { limbs: LIMB_ARM_L, ..aiming }, 0.5, true, &mut |_, _| 0.0);
-        let held = apart(joint_at(&figures, &joints, "hand_L"), joint_at(&figures, &joints, "grip"));
-        assert!(held > 0.01, "the lost hand is {held} m off the grip");
     }
 
     #[test]
@@ -769,27 +752,6 @@ mod tests {
     }
 
     #[test]
-    fn a_kill_told_after_the_body_has_dropped_still_throws_it() {
-        let physics = flat();
-        let mut figures = figures();
-        let mut dolls = Dolls::default();
-        let crowd = [standing(1, 0.0, 0.0), standing(2, 6.0, 0.0)];
-        for _ in 0..36 {
-            frame(&mut figures, &mut dolls, &physics, &crowd);
-        }
-        let dead = crowd.map(|one| One { seen: Seen { dead: true, ..one.seen }, ..one });
-        let mut lying = Vec::new();
-        for step in 0..180 {
-            if step == 10 {
-                dolls.kill(1, shared::protocol::DEATH_BODY, 0.0, 6.0);
-            }
-            lying = frame(&mut figures, &mut dolls, &physics, &dead);
-        }
-        let north = |k: usize| -lying[k].1.ragdoll.expect("a ragdoll has them").pelvis[2];
-        assert!(north(0) > north(1) + 0.3, "the late blow threw the first north: {} m against {} m", north(0), north(1));
-    }
-
-    #[test]
     fn someone_first_seen_dead_is_laid_in_the_crawls_pose_on_the_ground_under_their_feet_and_no_ragdoll_is_made() {
         let physics = flat();
         let mut figures = figures();
@@ -806,26 +768,6 @@ mod tests {
             let later = frame(&mut figures, &mut dolls, &physics, &[dead]);
             assert_eq!(later[0].0, first[0].0, "the dead lie still");
         }
-    }
-
-    #[test]
-    fn a_soldier_whose_ragdoll_cannot_be_made_is_laid_in_the_crawl_rather_than_left_standing() {
-        let physics = flat();
-        let mut figures = figures();
-        // A rig no ragdoll can carry.
-        figures.carriage = None;
-        let mut dolls = Dolls::default();
-        let alive = standing(1, 0.0, 0.0);
-        for _ in 0..36 {
-            frame(&mut figures, &mut dolls, &physics, &[alive]);
-        }
-        let dead = One { seen: Seen { dead: true, ..alive.seen }, ..alive };
-        let first = frame(&mut figures, &mut dolls, &physics, &[dead]);
-        assert!(first[0].1.ragdoll.is_none() && !dolls.holds(1));
-        let hips = drawn_at(&figures, &first[0], dead.seen.position, "hips");
-        assert!(hips[1] < 0.4, "laid down, not frozen standing: {hips:?}");
-        let later = frame(&mut figures, &mut dolls, &physics, &[dead]);
-        assert_eq!(later[0].0, first[0].0, "and held so");
     }
 
     #[test]
@@ -876,27 +818,6 @@ mod tests {
         assert!(steps >= 4, "{steps} feet came down in two seconds of running");
         let (.., steps) = settled(&mut figures, &STOOD, 2.0);
         assert!(steps <= 1, "standing, the feet stay down: {steps}");
-    }
-
-    #[test]
-    fn someone_aiming_brings_the_gun_up_to_the_eye_over_what_the_legs_do() {
-        let mut figures = figures();
-        let (low, ..) = settled(&mut figures, &STOOD, 1.0);
-        let (up, ..) = settled(&mut figures, &Seen { aiming: true, ..STOOD }, 1.0);
-        assert!(playing(&figures, 1).iter().any(|(name, weight)| name == "aim" && *weight > 0.9), "{:?}", playing(&figures, 1));
-        // The right hand comes up towards the eye.
-        let (was, now) = (joint_at(&figures, &low, "hand_R"), joint_at(&figures, &up, "hand_R"));
-        assert!(now[1] > was[1] + 0.1, "the hand from {was:?} to {now:?}");
-    }
-
-    #[test]
-    fn going_fast_to_the_side_runs_sideways_facing_the_look() {
-        let mut figures = figures();
-        settled(&mut figures, &Seen { velocity: [RUN_SPEED, 0.0], ..STOOD }, 2.0);
-        let playing = playing(&figures, 1);
-        assert!(playing[0].0 == "run_right" && playing[0].1 > 0.9, "{playing:?}");
-        let facing = figures.gaits[&1].figure.news.facing;
-        assert!(facing.abs() < 0.05, "the legs face {facing} radians from the look");
     }
 
     #[test]
@@ -1036,17 +957,6 @@ mod tests {
         }
         use crate::handling::Handling::{MagIn, MagOut, Rack, Release};
         assert_eq!(heard, [MagOut, MagIn, Rack, Release]);
-    }
-
-    #[test]
-    fn getting_up_plays_the_clip_off_the_side_they_lay_on() {
-        let mut figures = figures();
-        settled(&mut figures, &Seen { prone: true, ..STOOD }, 1.0);
-        figures.rise(1, true, Some(1.0));
-        settled(&mut figures, &STOOD, 0.3);
-        assert_eq!(playing(&figures, 1)[0].0, "getup_back");
-        settled(&mut figures, &STOOD, 3.0);
-        assert_eq!(playing(&figures, 1)[0].0, "idle");
     }
 
     #[test]

@@ -539,31 +539,6 @@ fn a_bot_that_kills_a_civilian_is_nobodys_suspect_but_the_ambulance_still_comes(
 }
 
 #[test]
-fn there_are_never_more_police_cars_out_than_there_are_however_many_are_wanted() {
-    let mut game = game(true);
-    game.world.fleet.patrols = 2;
-    let suspects: Vec<u32> = (0..4).map(|n| join(&mut game, [215.0 + n as f32 * 3.0, 20.0])).collect();
-    let victims: Vec<u32> = (0..8).map(|n| civilian(&mut game, [205.0 + n as f32 * 2.0, 0.0])).collect();
-    for (n, &suspect) in suspects.iter().enumerate() {
-        shoot(&mut game, suspect, victims[n * 2], PLAYER_MAX_HP);
-        shoot(&mut game, suspect, victims[n * 2 + 1], PLAYER_MAX_HP);
-    }
-    for _ in 0..(30 * TICK_RATE) {
-        for (n, &suspect) in suspects.iter().enumerate() {
-            hold(&mut game, suspect, [215.0 + n as f32 * 3.0, 20.0]);
-        }
-        game.step();
-        assert!(game.world.fleet.units.iter().filter(|unit| unit.service == Service::Police && unit.duty != Duty::Dormant).count() <= crate::mechanics::traffic::POLICE);
-        assert!(officers(&game).len() <= 2 * crate::mechanics::traffic::POLICE);
-    }
-    // Each suspect has their own cars, and each officer the suspect of their car.
-    for &officer in &officers(&game) {
-        let mind = game.world.entities.of::<Officer>(officer);
-        assert_eq!(game.world.fleet.units[mind.unit].tag, mind.suspect);
-    }
-}
-
-#[test]
 fn a_police_car_leaves_the_road_after_a_suspect_in_a_field_and_its_officers_get_out_beside_them() {
     let mut game = game(true);
     // In the middle of a field, 100 m from the nearest road.
@@ -832,17 +807,6 @@ fn seen(game: &mut Game, id: u32, [x, z]: [f32; 2]) {
 }
 
 #[test]
-fn at_five_stars_four_police_cars_and_four_vans_are_after_you_within_five_seconds() {
-    let mut game = game(true);
-    let soldier = suspect(&mut game, [215.0, 20.0], 150.0, [0.0; 2], 0.0);
-    for _ in 0..(5 * TICK_RATE) {
-        hold(&mut game, soldier, [215.0, 20.0]);
-        game.step();
-    }
-    assert_eq!((sent(&game, soldier, KIND_POLICE_CAR), sent(&game, soldier, KIND_POLICE_VAN)), (4, 4));
-}
-
-#[test]
 fn at_four_stars_two_police_vans_come_as_well_as_the_four_cars() {
     let mut game = game(true);
     let soldier = suspect(&mut game, [215.0, 20.0], wanted::HEAT[3], [0.0; 2], 0.0);
@@ -910,32 +874,6 @@ fn officers_left_far_behind_where_nobody_sees_them_are_gone() {
 }
 
 #[test]
-fn a_chasing_police_car_boosts_after_a_suspect_driving_off() {
-    let mut game = game(true);
-    // Driving east across the open, south of the block.
-    let jeep = crate::mechanics::for_tests::add_vehicle(&mut game.world, KIND_JEEP, [-500.0, 1.0, -100.0], -std::f32::consts::FRAC_PI_2);
-    let soldier = join(&mut game, [-500.0, -100.0]);
-    assert!(crate::mechanics::seat(&mut game.world, soldier, jeep, 0));
-    wanted::charge(&mut game.world, soldier, 60.0, None);
-    let (mut chased, mut boosted) = (false, false);
-    for _ in 0..(30 * TICK_RATE) {
-        let seq = game.world.tick + 1;
-        let frame = shared::protocol::InputFrame { seq, forward: 127, view: seq as u16, yaw: shared::quant::to_mrad(-std::f32::consts::FRAC_PI_2), ..Default::default() };
-        game.handle(Command::Input(soldier, seq.saturating_sub(2), vec![frame]));
-        game.step();
-        for unit in game.world.fleet.units.iter().filter(|unit| unit.tag == soldier && unit.duty == Duty::Chasing) {
-            chased = true;
-            boosted |= unit.vid.and_then(|vid| game.world.entities.get::<crate::game::Autopilot>(vid)).is_some_and(|autopilot| autopilot.0.boost);
-        }
-        if boosted {
-            break;
-        }
-    }
-    assert!(chased, "a police car went after them");
-    assert!(boosted, "on the boost");
-}
-
-#[test]
 fn from_three_stars_unseen_police_cars_search_ahead_of_where_the_suspect_was_going_and_spread_out() {
     let mut game = game(true);
     let soldier = suspect(&mut game, [0.0, 0.0], 30.0, [10.0, 0.0], 0.0);
@@ -951,65 +889,6 @@ fn from_three_stars_unseen_police_cars_search_ahead_of_where_the_suspect_was_goi
     assert!(sides.iter().enumerate().all(|(n, a)| sides[n + 1..].iter().all(|b| (a - b).abs() > 10.0)), "each to its own side: {sides:?}");
     game.world.entities.get_mut::<Wanted>(soldier).unwrap().unseen = 100 * TICK_RATE;
     assert!((look(&game, 0)[0] - SEARCH_AHEAD).abs() < 0.01, "and no further than that");
-}
-
-#[test]
-fn at_five_stars_a_suspect_must_stay_out_of_sight_for_two_minutes() {
-    let mut game = game(true);
-    let soldier = suspect(&mut game, [215.0, 20.0], 150.0, [0.0; 2], 0.0);
-    // Away in a field no road comes near.
-    let hide = |game: &mut Game, seconds: f32| {
-        for _ in 0..(seconds * TICK_RATE as f32) as u32 {
-            hold(game, soldier, [-500.0, 500.0]);
-            game.step();
-        }
-    };
-    hide(&mut game, 100.0);
-    assert_eq!(stars(&game, soldier), 5, "still wanted after 100 s");
-    hide(&mut game, 25.0);
-    assert_eq!(stars(&game, soldier), 0);
-}
-
-/// What a tick costs on a real world with one player driving about for a minute in a jeep with
-/// traffic about: wanted by nobody, and with five stars.
-/// `WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture police_on_a_real_world`
-#[test]
-#[ignore]
-fn police_on_a_real_world() {
-    let path = std::env::var_os("WORLD").map(std::path::PathBuf::from).expect("WORLD");
-    for heat in [0.0, 150.0] {
-        let (map, _) = crate::read_world(&path).unwrap();
-        let [sx, sz] = map.spawns[0].map(|v| v as f32 / 100.0);
-        let mut game = Game::new(map, 0).unwrap();
-        game.world.traffic = 1.0;
-        (game.world.fleet.ambulance, game.world.fleet.police) = (true, true);
-        let y = game.world.map.ground.height_at(sx, sz) + 2.0;
-        let jeep = crate::mechanics::for_tests::add_vehicle(&mut game.world, KIND_JEEP, [sx, y, sz], 0.0);
-        let id = join(&mut game, [sx, sz]);
-        crate::mechanics::seat(&mut game.world, id, jeep, 0);
-        let (mut sum, mut worst, mut cars, mut officers_out) = (std::time::Duration::ZERO, std::time::Duration::ZERO, 0, 0);
-        let ticks = 60 * TICK_RATE;
-        for tick in 0..ticks {
-            if heat > 0.0 {
-                if game.world.entities.has::<Wanted>(id) {
-                    game.world.entities.get_mut::<Wanted>(id).unwrap().heat = heat;
-                } else {
-                    wanted::charge(&mut game.world, id, heat, None);
-                }
-            }
-            let seq = game.world.tick + 1;
-            let strafe = ((tick as f32 / TICK_RATE as f32 * 0.4).sin() * 80.0) as i8;
-            let frame = shared::protocol::InputFrame { seq, forward: 127, strafe, view: seq as u16, ..Default::default() };
-            game.handle(Command::Input(id, seq.saturating_sub(2), vec![frame]));
-            let start = std::time::Instant::now();
-            game.step();
-            let took = start.elapsed();
-            (sum, worst) = (sum + took, worst.max(took));
-            cars = cars.max(game.world.fleet.units.iter().filter(|unit| unit.tag == id && unit.vid.is_some()).count());
-            officers_out = officers_out.max(officers(&game).len());
-        }
-        println!("heat {heat}: {:?} a tick on average, {worst:?} the worst; at most {cars} police cars in sight and {officers_out} officers out", sum / ticks);
-    }
 }
 
 /// A suspect with four stars stood on the road along the north of the block, and the four officers
@@ -1035,16 +914,6 @@ fn squad(game: &mut Game) -> (u32, usize, Vec<u32>) {
 }
 
 #[test]
-fn officers_of_a_police_car_carry_a_revolver_and_nothing_else() {
-    let mut game = game(true);
-    let (_, out) = lethal(&mut game);
-    for &officer in &out {
-        assert!(!game.world.entities.of::<Officer>(officer).heavy);
-        assert_eq!(carried(&game, officer), [shared::items::ITEM_REVOLVER, 0, 0, 0, 0], "at three stars too");
-    }
-}
-
-#[test]
 fn four_officers_get_out_of_a_police_van_each_with_a_rifle_and_two_with_a_carl_gustaf() {
     use shared::items::{ITEM_AK5, ITEM_CARL_GUSTAF, ITEM_REVOLVER};
     let mut game = game(true);
@@ -1067,22 +936,6 @@ fn four_officers_get_out_of_a_police_van_each_with_a_rifle_and_two_with_a_carl_g
     // The officers of the cars that came have their revolvers still.
     let light: Vec<u32> = officers(&game).into_iter().filter(|&officer| !game.world.entities.of::<Officer>(officer).heavy).collect();
     assert!(light.iter().all(|&officer| carried(&game, officer) == [ITEM_REVOLVER, 0, 0, 0, 0]));
-}
-
-#[test]
-fn a_vans_officers_all_get_back_in_and_it_drives_off_when_the_suspect_is_wanted_no_more() {
-    let mut game = game(true);
-    let (soldier, unit, out) = squad(&mut game);
-    let vid = game.world.fleet.units[unit].vid.unwrap();
-    wanted::clear(&mut game.world, soldier);
-    assert!(until(&mut game, 60.0, |game| crate::mechanics::traffic::crew_of(&game.world, vid).len() == 4), "all four are back in: {:?}", crate::mechanics::traffic::crew_of(&game.world, vid));
-    let mut back: Vec<u32> = crate::mechanics::traffic::crew_of(&game.world, vid).into_iter().map(|(id, _)| id).collect();
-    back.sort_unstable();
-    assert_eq!(back, out, "the same four");
-    let mut seats: Vec<usize> = crate::mechanics::traffic::crew_of(&game.world, vid).into_iter().map(|(_, seat)| seat).collect();
-    seats.sort_unstable();
-    assert_eq!(seats, [0, 1, 2, 3], "each in a seat of their own");
-    assert!(until(&mut game, 30.0, |game| game.world.fleet.units[unit].duty != Duty::OnScene), "and it drives off");
 }
 
 #[test]

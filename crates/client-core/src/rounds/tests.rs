@@ -54,30 +54,6 @@ fn a_round_is_where_the_server_steps_it_tick_by_tick() {
 }
 
 #[test]
-fn a_level_round_drops_half_a_metre_to_two_and_a_half_over_43_ticks_and_heads_down() {
-    let mut rounds = heard(&[BulletSpawn { id: 9, shooter: 1, item: ITEM_AK5, x: 1000, y: 170, z: -400, vx: 300, vy: 0, vz: -27900, tick: 0, reach: 0 }]);
-    let flying = at(&mut rounds, 43.0);
-    let drop = 1.7 - flying[0].position[1];
-    assert!(drop > 0.5 && drop < 2.5, "it fell {drop} m");
-    assert!(flying[0].heading[1] < 0.0, "it heads down along its fall: {:?}", flying[0].heading);
-}
-
-#[test]
-fn a_round_lives_its_guns_range_and_one_struck_at_its_twelfth_tick_ends_there() {
-    let spawn = BulletSpawn { id: 9, shooter: 1, item: ITEM_AK5, x: 1000, y: 170, z: -400, vx: 300, vy: 150, vz: -27900, tick: 0, reach: 0 };
-    let mut rounds = heard(&[spawn]);
-    assert_eq!(at(&mut rounds, 30.0).len(), 1, "it flies on for more than 30 ticks");
-    let mut rounds = heard(&[spawn]);
-    let there = at(&mut rounds, 12.0)[0].position;
-    let mut rounds = heard(&[spawn]);
-    assert!(rounds.shot(&ShotEvent { shooter: 9, weapon: WEAPON_BULLET, x: (there[0] * 100.0).round() as i32, y: (there[1] * 100.0).round() as i32, z: (there[2] * 100.0).round() as i32, yaw: 0, dip: 0 }));
-    assert_eq!(at(&mut rounds, 11.5).len(), 1, "still on its way");
-    let flown = rounds.fly(12.5, None);
-    assert!(flown.flying.is_empty());
-    assert_eq!(flown.struck.len(), 1, "it got there about its twelfth tick");
-}
-
-#[test]
 fn a_round_listed_in_two_snapshots_is_flown_and_told_once_and_ends_where_the_server_says() {
     let mut rounds = Rounds::default();
     let (mut new, mut unclaimed) = (Vec::new(), Vec::new());

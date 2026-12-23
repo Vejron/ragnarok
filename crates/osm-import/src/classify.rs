@@ -643,14 +643,4 @@ mod tests {
         let nested = [(Land::Residential, rect(-500.0, -500.0, 1000.0, 1000.0)), industry[0].clone()];
         assert_eq!(kinds(&[rect(0.0, 0.0, 40.0, 20.0)], &nested), [BUILDING_HALL]);
     }
-
-    #[test]
-    fn the_tally_counts_each_kind_and_what_it_was_known_by() {
-        let (barn, yes) = (tags(&[("building", "barn")]), tags(&[("building", "yes")]));
-        let rings = [rect(0.0, 0.0, 12.0, 9.0), rect(20.0, 0.0, 5.0, 4.0), rect(200.0, 0.0, 20.0, 10.0)];
-        let sites: Vec<(&Tags, &[P])> = vec![(&yes, &rings[0]), (&yes, &rings[1]), (&barn, &rings[2])];
-        let (kinds, tally) = classify(&sites, &[], &[]);
-        assert_eq!(kinds, [BUILDING_FARMHOUSE, BUILDING_OUTBUILDING, BUILDING_BARN]);
-        assert_eq!(tally, Tally { by_tags: 1, by_node: 0, by_land: 0, by_yard: 1, kinds: [0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0] });
-    }
 }

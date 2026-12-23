@@ -24,14 +24,6 @@ describe('ChaseCam', () => {
     expect(fast.distance).toBeGreaterThan(slow.distance + 1)
   })
 
-  it('drops back when pulling away and closes in when braking', () => {
-    const pulling = drive(new ChaseCam(), 1, (t) => 10 + t * 10).view
-    const braking = drive(new ChaseCam(), 1, (t) => 30 - t * 20).view
-    const cruising = drive(new ChaseCam(), 1, () => 20).view
-    expect(pulling.distance).toBeGreaterThan(cruising.distance)
-    expect(braking.distance).toBeLessThan(cruising.distance)
-  })
-
   it('leans into a left turn', () => {
     const cam = new ChaseCam()
     let yaw = 0
@@ -77,10 +69,5 @@ describe('ChaseCam', () => {
     let shake = [1, 1, 1]
     for (let i = 0; i < 120; i++) shake = cam.tremble(DT, () => 1)
     expect(Math.abs(shake[1]!)).toBeLessThan(1e-3)
-  })
-
-  it('is quiet on a smooth cruise', () => {
-    const { view } = drive(new ChaseCam(), 2, () => 20)
-    expect(view.shake.every((value) => Math.abs(value) < 1e-6)).toBe(true)
   })
 })

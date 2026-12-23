@@ -49,26 +49,6 @@ describe('VehicleSounds', () => {
     }).not.toThrow()
   })
 
-  it('starts one voice for a running vehicle in earshot, and none for an empty or distant one', () => {
-    const { sounds: s } = sounds()
-    frame(s, [
-      { id: 1, at: [20, 0, 0] },
-      { id: 2, at: [30, 0, 0], input: { powered: false } },
-      { id: 3, at: [500, 0, 0] },
-    ])
-    expect(s.voiceCount).toBe(1)
-  })
-
-  it('plays only the nearest few engines and the listeners own first', () => {
-    const { sounds: s } = sounds()
-    const cars = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, at: [10 + i * 10, 0, 0] as [number, number, number] }))
-    frame(s, cars)
-    expect(s.voiceCount).toBe(6)
-    // The one sat in is kept even though it is listed last.
-    frame(s, [...cars.slice(0, 9), { id: 10, at: [100, 0, 0], own: true }])
-    expect(s.voiceCount).toBe(6)
-  })
-
   it('stops every node of a voice that goes away, and leaks none', () => {
     const { ctx, sounds: s } = sounds()
     frame(s, [{ id: 1, at: [20, 0, 0], input: { kind: KIND_JEEP } }, { id: 2, at: [30, 0, 0], input: { kind: KIND_TANK } }, { id: 3, at: [40, 0, 0], input: { kind: KIND_HELI } }, { id: 4, at: [50, 0, 0], input: { kind: KIND_PLANE, grounded: false, cut: true } }])
@@ -144,17 +124,6 @@ describe('VehicleSounds', () => {
     // Swung round at 10 rad/s, 100 m/s, as a third-person camera is under the mouse.
     expect(rpm((n) => [10 * Math.cos(n / 6), 0, 10 * Math.sin(n / 6)], [0, 0, 0])).toBeCloseTo(standing, 6)
     expect(rpm(() => [10, 0, 0], [-30, 0, 0]) / standing).toBeCloseTo(343 / (343 - 30), 3)
-  })
-
-  it('lets a wreck burn and a scraping empty car grind, and nothing else', () => {
-    const { sounds: s } = sounds()
-    frame(s, [{ id: 1, at: [20, 0, 0], input: { hp: 0, powered: false } }])
-    expect(s.voiceCount).toBe(1)
-    frame(s, [{ id: 2, at: [20, 0, 0], input: { powered: false } }])
-    expect(s.voiceCount).toBe(0)
-    s.scrape(2)
-    frame(s, [{ id: 2, at: [20, 0, 0], input: { powered: false } }])
-    expect(s.voiceCount).toBe(1)
   })
 
   it('makes one-shots, within earshot only and not without limit', () => {

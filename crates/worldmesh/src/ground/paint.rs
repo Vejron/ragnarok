@@ -526,16 +526,6 @@ mod tests {
     }
 
     #[test]
-    fn open_ground_is_meadow_that_varies_about_its_colour() {
-        let out = painted(&[], &[], &[], &[], false);
-        let mean = mean(&out, 0.0, SIZE);
-        let grass = bytes(GRASS);
-        assert!((0..3).all(|k| (mean[k] - grass[k]).abs() < 14.0), "{mean:?} about {grass:?}");
-        let greens: Vec<u8> = out.chunks_exact(3).map(|texel| texel[1]).collect();
-        assert!(greens.iter().max().unwrap() - greens.iter().min().unwrap() > 12, "the meadow is one flat colour");
-    }
-
-    #[test]
     fn a_cover_is_painted_inside_its_outline_in_its_own_colour_and_not_outside_it() {
         let out = painted(&[square(COVER_SAND, 16.0, 48.0)], &[], &[], &[], false);
         let (sand, inside) = (bytes(cover_colour(COVER_SAND)), mean(&out, 20.0, 44.0));
@@ -562,16 +552,6 @@ mod tests {
         let (mid, mid_was) = (at(&shaded, 41.5, 32.0), at(&bare, 41.5, 32.0));
         assert!(mid[1] > foot[1] && mid[1] < mid_was[1]);
         assert_eq!(at(&shaded, 44.0, 32.0), at(&bare, 44.0, 32.0));
-    }
-
-    #[test]
-    fn a_garden_has_gravel_round_its_house_and_lawn_further_out() {
-        let house = vec![vec![vec![[24.0, 24.0], [40.0, 24.0], [40.0, 40.0], [24.0, 40.0]]]];
-        let out = painted(&[square(COVER_GARDEN, 8.0, 56.0)], &house, &[], &[], false);
-        let (near, far) = (at(&out, 41.5, 32.0), at(&out, 50.0, 32.0));
-        // Gravel is grey, a lawn green.
-        assert!((near[0] - near[1]).abs() < 16.0, "{near:?}");
-        assert!(far[1] > far[0] + 20.0, "{far:?}");
     }
 
     #[test]

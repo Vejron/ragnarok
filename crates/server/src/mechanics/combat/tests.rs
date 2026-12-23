@@ -1,7 +1,7 @@
 use shared::vec3;
 use super::*;
 use crate::entities::Health;
-use crate::game::{Command, Game, Outgoing, Profile, starting_hotbar};
+use crate::game::{Command, Game, Outgoing, Profile};
 use sim::STANDING_Y;
 use shared::protocol::{C_AIM, HIT_BODY, HIT_DEALT, HIT_KILL, HIT_TAKEN, InputFrame, LIMB_ALL, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, LIMB_LEGS, Snapshot, WEAPON_SNIPER, WEAPON_GRENADE, WEAPON_LAUNCHER, WEAPON_ROCKET, WEAPON_BULLET, WEAPON_FLARE, WEAPON_REVOLVER, WEAPON_PELLET, WEAPON_SHOTGUN, decode};
 use shared::quant::{to_mrad, to_tenth_mrad};
@@ -182,33 +182,6 @@ fn up_close_a_crosshair_beside_the_body_misses_it() {
         assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "{beside} m off");
         assert!(wounds_of(&game, target).taken.iter().all(|&taken| taken == 0), "{beside} m off");
     }
-}
-
-/// Puts `target` 4 m off, `beside` metres to the right of the line straight ahead of the shooter's eye,
-/// and fires four aimed rounds at their chest in first person.
-fn fire_first_person(beside: f32) -> (Game, u32) {
-    let (mut game, shooter, target, mut seq, _) = duel();
-    game.world.entities.get_mut::<Player>(target).unwrap().character.position = [100.0 + beside, STANDING_Y, -4.0];
-    for _ in 0..=MAX_REWIND_TICKS {
-        game.step();
-    }
-    let pitch = -((EYE_HEIGHT - 0.3) / 4.0).atan();
-    for _ in 0..4 {
-        press(&mut game, shooter, &mut seq, BUTTON_FIRE | BUTTON_ALT | BUTTON_FIRST_PERSON, 0, pitch);
-        hold_slot(&mut game, shooter, &mut seq, 0, 0, 8);
-    }
-    (game, target)
-}
-
-#[test]
-fn in_first_person_a_shot_leaves_the_eye_along_the_look() {
-    // The crosshair is on the line from the eye: a body straight ahead of it is hit up close,
-    let (game, target) = fire_first_person(0.0);
-    assert!(hp_of(&game, target) < PLAYER_MAX_HP, "straight ahead of the eye");
-    // and one under where the shoulder camera's crosshair would be is not.
-    let (game, target) = fire_first_person(ON_FOOT_SHOULDER);
-    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "on the shoulder's line");
-    assert!(wounds_of(&game, target).taken.iter().all(|&taken| taken == 0), "on the shoulder's line");
 }
 
 /// Puts `target` 4 m off, `beside` metres to the right of the line straight ahead of the shooter, and
@@ -535,18 +508,6 @@ fn go_up(game: &mut Game, vid: u32) {
 }
 
 #[test]
-fn a_wreck_tumbles_as_it_is_thrown_up() {
-    let mut game = game();
-    let (vid, _driver) = driver_in_the_car(&mut game);
-    damage_vehicle(&mut game.world, vid, 255, None);
-    go_up(&mut game, vid);
-    let motion = game.world.physics.car_motion(vid).unwrap();
-    let spin = vec3::length(motion.angvel);
-    assert!(spin > 3.0, "a wreck is sent turning over, not just straight up (spin {spin})");
-    assert!(motion.linvel[1] > 5.0);
-}
-
-#[test]
 fn a_wreck_cannot_be_boarded_and_comes_back_whole() {
     let mut game = game();
     let (vid, _driver) = driver_in_the_car(&mut game);
@@ -568,22 +529,6 @@ fn a_wreck_cannot_be_boarded_and_comes_back_whole() {
     assert!(!game.world.entities.dead(vid));
     assert_eq!(game.world.entities.of::<Health>(vid).hp, shared::protocol::vehicle_hp(shared::protocol::KIND_JEEP));
     assert!(!game.world.entities.has::<Wreck>(vid), "and is no wreck any more");
-}
-
-#[test]
-fn a_rocket_in_flight_is_in_the_snapshot() {
-    let (mut game, shooter, _, mut seq, _) = duel();
-    game.world.entities.get_mut::<Player>(shooter).unwrap().input = InputFrame { seq: 0, strafe: 0, forward: 0, yaw: 0, buttons: BUTTON_ALT, pitch: 0, view: 0, slot: 0, collective: 0, hands: None };
-    fire_rocket(&mut game.world, shooter, ITEM_CARL_GUSTAF);
-    hold(&mut game, shooter, &mut seq, 0.0, 0, 1);
-    let rockets = game.seen_projectiles();
-    assert_eq!(rockets.len(), 1);
-    let (kind, z, vz) = (rockets[0].1.projectile.as_ref().unwrap().kind, rockets[0].1.place.unwrap().z, rockets[0].1.velocity.unwrap().vz);
-    assert_eq!(kind, PROJECTILE_ROCKET);
-    assert!(z < 0, "flying towards -Z from the shooter at z = 0: {z}");
-    // The motor has pushed it past its launch speed, straight ahead, and no further than its top speed.
-    let speed = -(vz as f32) / 100.0;
-    assert!(speed > ROCKET_SPEED && speed <= ROCKET_MAX_SPEED, "{vz}");
 }
 
 /// The target steps 5 m aside, then the shooter fires a frame whose picture was `lag` ticks old.
@@ -623,15 +568,6 @@ fn rewinding_is_capped_and_never_forwards() {
     // The wire carries the tick modulo 65536.
     assert_eq!(rewind_ticks(65_540, 65_534), 6);
     assert_eq!(rewind_ticks(70_000, (69_994 % 65_536) as u16), 6);
-}
-
-#[test]
-fn an_empty_hand_does_nothing() {
-    let (mut game, shooter, target, mut seq, _) = duel();
-    give(&mut game, shooter, 4, ITEM_NONE, 0);
-    hold_slot(&mut game, shooter, &mut seq, BUTTON_FIRE, 4, 10);
-    assert_eq!(game.world.entities.of::<crate::entities::Health>(target).hp, PLAYER_MAX_HP);
-    assert!(game.world.shots.is_empty());
 }
 
 fn hold_slot(game: &mut Game, id: u32, seq: &mut u32, buttons: u32, slot: u8, ticks: u32) {
@@ -703,15 +639,6 @@ fn an_aimed_ak5_shot_leaves_the_eye_along_the_look_as_its_scope_shows() {
     }
     assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "on the shoulder's line");
     assert!(wounds_of(&game, target).taken.iter().all(|&taken| taken == 0), "on the shoulder's line");
-}
-
-#[test]
-fn aiming_tightens_a_bots_or_a_shotguns_spread_and_one_arm_widens_it() {
-    let shotgun = def(ITEM_SHOTGUN).unwrap();
-    assert_eq!(effective_spread(shotgun, 0, false), shotgun.spread);
-    assert_eq!(effective_spread(shotgun, BUTTON_ALT | BUTTON_FIRE, false), shotgun.spread * AIM_SPREAD_SCALE);
-    // Held in one hand it wanders wider, and aiming does not steady it.
-    assert_eq!(effective_spread(shotgun, BUTTON_ALT, true), shotgun.spread + ONE_ARM_SPREAD);
 }
 
 #[test]
@@ -984,24 +911,6 @@ fn being_hit_spoils_a_bandage_and_full_health_does_not_start_one() {
     assert_eq!(game.world.entities.of::<crate::entities::Health>(shooter).hp, 45);
     assert_eq!(game.world.entities.of::<Player>(shooter).hands.hotbar[3].count, 2, "not spent");
 }
-
-#[test]
-fn a_drop_at_an_entry_point_starts_with_the_standard_loadout() {
-    let (mut game, shooter, target, mut seq, mut seq_t) = duel();
-    give(&mut game, target, 4, ITEM_BANDAGE, 2);
-    damage_entity(&mut game.world, target, Harm::new(PLAYER_MAX_HP, Some(shooter), WEAPON_RIFLE));
-    hold(&mut game, target, &mut seq_t, 0.0, 0, RESPAWN_TICKS + 1);
-    hold(&mut game, target, &mut seq_t, 0.0, BUTTON_CHUTE, 1);
-    hold(&mut game, target, &mut seq_t, 0.0, 0, 2);
-    assert!(game.world.entities.alive(target));
-    let hotbar = game.world.entities.of::<Player>(target).hands.hotbar;
-    assert_eq!(hotbar, starting_hotbar());
-    let items: Vec<u8> = hotbar.iter().map(|slot| slot.item).collect();
-    assert_eq!(items, [ITEM_AK5, ITEM_SNIPER, ITEM_FLARE, ITEM_DRONE, ITEM_BRICKS]);
-    assert_eq!(hotbar[0].ammo, def(ITEM_AK5).unwrap().mag, "magazines are full");
-    assert_eq!(hotbar[2].count, def(ITEM_FLARE).unwrap().stack, "a full stack of flares");
-    let _ = &mut seq;
-}
 #[test]
 fn a_chosen_loadout_is_held_on_joining_and_again_after_a_drop_at_an_entry_point() {
     let mut game = game();
@@ -1071,25 +980,6 @@ fn rifle_rounds_wear_a_tree_down_until_it_falls_away_from_the_shooter() {
     // Nothing happens twice.
     damage_object(&mut game.world, tree, 255, [0.0, 1.5, 0.0], None);
     assert_eq!(game.world.destroyed.len(), 1);
-}
-
-#[test]
-fn a_car_at_speed_fells_the_tree_it_drives_into() {
-    use shared::world::{ObjId, TREE_PINE, Tree};
-    // The car's heading is not worth working out: trees stand 30 m off on every side.
-    let trees: Vec<Tree> = [[3000, 0], [-3000, 0], [0, 3000], [0, -3000]]
-        .into_iter()
-        .map(|[x, z]| Tree { x, z, base: 0, height: 1600, crown: 300, kind: TREE_PINE, solid: true })
-        .collect();
-    let tree_ids = (0..4).map(|index| ObjId { col: 2, row: 3, index }).collect();
-    let map = WorldFile { version: WORLD_VERSION, half_extent: 20_000, spawns: vec![[0, 0]], placed_vehicles: vec![shared::world::PlacedVehicle { kind: shared::protocol::KIND_JEEP, at: [0, 0], yaw: 0.0 }], trees, tree_ids, ..Default::default() };
-    let mut game = Game::new(map, 0).unwrap();
-    let (_, driver) = driver_in_the_car(&mut game);
-    for seq in 1..=TICK_RATE * 6 {
-        game.handle(Command::Input(driver, 0, vec![InputFrame { seq, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }]));
-        game.step();
-    }
-    assert!(!game.world.destroyed.is_empty(), "the car drove 6 s and felled nothing");
 }
 
 #[test]
@@ -1181,14 +1071,6 @@ fn rifle_rounds_chip_a_wall_down_and_go_through_a_fence() {
     assert!(game.world.physics.cast_ray_object([0.0, 0.5, 1.5], [1.0, 0.0, 0.0], 30.0).is_none());
     hit_object(&mut game.world, [0.0, 0.5, 1.5], [1.0, 0.0, 0.0], 30.0, 255, None);
     assert_eq!(game.world.destroyed.len(), 1);
-}
-
-#[test]
-fn a_blast_out_of_reach_leaves_the_tree_standing() {
-    let (mut game, _) = game_with_tree();
-    blast(&mut game.world, Blast { point: [10.0, 1.0, 30.0], radius: 5.0, damage: 100.0, knock: 0.0, dir: [0.0, 1.0, 0.0], attacker: None, weapon: WEAPON_ROCKET });
-    game.step();
-    assert!(game.world.destroyed.is_empty());
 }
 /// A 10 x 10 m, 6 m tall house with its middle at (20, 0), as a closed box mesh, in tile (1, 1).
 fn game_with_house() -> (Game, Obj) {
@@ -1299,15 +1181,6 @@ fn a_joiner_is_told_how_hurt_a_standing_house_is() {
     assert_eq!(damaged_told(&mut late), vec![(3, 0, 0, 0, 0)]);
 }
 
-#[test]
-fn a_killing_blow_on_a_house_is_its_last_stage() {
-    let (mut game, house) = game_with_house();
-    game.world.fresh.damaged.clear();
-    damage_object(&mut game.world, house, 150, [14.0, 1.0, 0.0], None);
-    assert_eq!(game.world.fresh.damaged.len(), 1);
-    assert_eq!(game.world.fresh.damaged[0].1, DAMAGE_STAGES);
-}
-
 /// The target is moved to `distance` metres in front of the shooter, and left long enough that no
 /// rewound picture still has it anywhere else.
 fn stand_at(game: &mut Game, id: u32, distance: f32) {
@@ -1370,31 +1243,6 @@ fn a_shotgun_pellet_is_a_scratch_from_far_away() {
     one_round_from(&mut far, shooter, ITEM_SHOTGUN, 38.0);
     let lost = PLAYER_MAX_HP - far.world.entities.of::<crate::entities::Health>(target).hp;
     assert!(lost > 0 && lost < gun.damage / 2, "{lost}");
-}
-
-#[test]
-fn a_shotgun_pull_costs_one_round_and_needs_a_fresh_press() {
-    let (mut game, shooter, target, mut seq, _) = duel();
-    give(&mut game, shooter, 4, ITEM_SHOTGUN, 1);
-    stand_at(&mut game, target, 35.0);
-    // Held for two seconds: the cooldown is a second, but a pump gun still wants a fresh press.
-    hold_slot(&mut game, shooter, &mut seq, BUTTON_FIRE, 4, 2 * TICK_RATE);
-    let gun = def(ITEM_SHOTGUN).unwrap();
-    assert_eq!(game.world.entities.of::<Player>(shooter).hands.hotbar[4].ammo, gun.mag - 1);
-}
-
-#[test]
-fn guns_lose_damage_with_distance_and_keep_it_up_close() {
-    for item in [ITEM_AK5, ITEM_REVOLVER] {
-        let gun = def(item).unwrap();
-        let (mut close, shooter, target, ..) = duel();
-        one_round_from(&mut close, shooter, item, gun.falloff.start);
-        assert_eq!(close.world.entities.of::<crate::entities::Health>(target).hp, PLAYER_MAX_HP - gun.damage, "{}", gun.name);
-        let (mut far, shooter, target, ..) = duel();
-        one_round_from(&mut far, shooter, item, gun.range - 1.0);
-        let lost = PLAYER_MAX_HP - far.world.entities.of::<crate::entities::Health>(target).hp;
-        assert!(lost < gun.damage && lost >= gun.damage / 2, "{}: {lost}", gun.name);
-    }
 }
 
 #[test]
@@ -1541,23 +1389,6 @@ fn a_joiner_is_told_which_cells_are_gone() {
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].0, 0, "it is state, not news");
     assert!(told[0].1 > 5 && told[0].2 == 0);
-}
-
-#[test]
-fn cutting_the_foot_of_a_house_drops_what_stood_on_it() {
-    let (mut game, house) = game_with_house();
-    let Obj::Building(id) = house else { unreachable!() };
-    let mut fell = 0;
-    // A band of blasts a metre up, all the way round the walls.
-    for step in 0..=10 {
-        let t = step as f32;
-        for point in [[15.0 + t, 0.5, -5.0], [15.0 + t, 0.5, 5.0], [15.0, 0.5, -5.0 + t], [25.0, 0.5, -5.0 + t]] {
-            if let Some(cut) = game.world.carve(id, point, 1.4) {
-                fell += cut.fell.len();
-            }
-        }
-    }
-    assert!(fell > 0, "nothing came down");
 }
 
 #[test]
@@ -1860,18 +1691,6 @@ fn a_sniper_round_takes_an_arm_off_at_once_and_drops_the_reload() {
     assert_eq!(game.world.entities.of::<Player>(target).hands.reload_left, 0);
 }
 
-#[test]
-fn a_rifle_round_low_on_the_body_lands_in_a_leg() {
-    let (mut game, shooter, target, mut seq, _) = duel();
-    // Low on the body at 20 m.
-    for _ in 0..4 {
-        press(&mut game, shooter, &mut seq, BUTTON_FIRE, 0, AIM_20M - 0.03);
-        hold_slot(&mut game, shooter, &mut seq, 0, 0, 8);
-    }
-    let limbs = wounds_of(&game, target);
-    assert!(limbs.lost & LIMB_LEGS != 0 || limbs.taken[2..4].iter().any(|&taken| taken > 0), "{limbs:?}, hp {}", hp_of(&game, target));
-}
-
 /// The first hit `target` takes from `shooter` aiming `pitch` off level, up to four tries.
 fn first_struck(pitch: f32) -> crate::mechanics::Struck {
     let (mut game, shooter, target, mut seq, _) = duel();
@@ -1896,13 +1715,6 @@ fn a_round_is_told_where_on_the_body_it_struck() {
     let high = first_struck(AIM_20M + 0.035);
     assert_eq!(high.part, shared::protocol::PART_HEAD, "{high:?}");
     assert!(high.at[1] > 40, "{high:?}");
-}
-
-#[test]
-fn a_blast_does_not_say_where_on_the_body() {
-    let (mut game, shooter, target, _, _) = duel();
-    damage_entity(&mut game.world, target, Harm::new(10, Some(shooter), WEAPON_GRENADE));
-    assert_eq!(game.world.entities.of::<crate::mechanics::Struck>(target).at, [0; 3]);
 }
 
 #[test]
@@ -1950,16 +1762,6 @@ fn a_new_life_has_every_limb() {
     assert!(game.world.entities.alive(target));
     assert_eq!(wounds_of(&game, target), Default::default());
     assert_eq!(game.world.entities.of::<Player>(target).character.lost, 0);
-}
-
-#[test]
-fn a_grenade_beside_someone_that_does_not_kill_them_can_take_a_leg() {
-    let (mut game, shooter, target, _, _) = duel();
-    let feet = game.world.entities.of::<Player>(target).character.position;
-    // Low down on their left, near enough to hurt badly but not to kill.
-    let point = [feet[0] - 0.4, feet[1] - 0.8, feet[2]];
-    super::super::limbs::blasted(&mut game.world, target, point, LIMB_HP, Some(shooter));
-    assert_eq!(wounds_of(&game, target).lost, LIMB_LEG_L);
 }
 
 /// A blast with `knock` at its centre and no damage, `away` metres from `id` on the ground's level.

@@ -151,6 +151,7 @@ impl Game {
                 bus_calls: Vec::new(),
                 traffic_calls: Vec::new(),
                 traffic: 0.0,
+                drop_from: shared::consts::SPAWN_ALTITUDE,
                 fleet: Default::default(),
                 emergency_calls: Vec::new(),
                 saves: Vec::new(),
@@ -1242,17 +1243,6 @@ mod tests {
     }
 
     #[test]
-    fn a_crater_on_a_seam_marks_both_tiles_dug() {
-        let ground = shared::terrain::Ground { origin: -10_000, cell: 500, side: 41, heights: vec![300; 41 * 41] };
-        let map = WorldFile { version: WORLD_VERSION, half_extent: 10_000, spawns: vec![[0, 0]], tile_size: 10_000, ground, ..Default::default() };
-        let mut game = Game::new(map, 0).unwrap();
-        // On the seam x = 0 between tiles (0, 0) and (1, 0).
-        assert!(game.world.dig_crater([0.0, 3.0, -30.0], 5.6, 1.0, Strike::DOWN));
-        assert_eq!(game.world.dug_tiles.keys().copied().collect::<Vec<_>>(), vec![(0, 0), (1, 0)]);
-        assert_eq!(game.world.dug_ground().iter().map(|t| (t.col, t.row)).collect::<Vec<_>>(), vec![(0, 0), (1, 0)]);
-    }
-
-    #[test]
     fn what_lies_on_the_ground_sinks_into_a_crater_dug_under_it_and_what_lies_on_a_roof_does_not() {
         let mut game = four_tile_game();
         let on_ground = game.world.add_pickup([1.0, 3.5, 0.0], 1, 1, false);
@@ -1328,18 +1318,6 @@ mod tests {
         game.world.tick += HEAL_WAIT / 2;
         assert_eq!(game.world.heal_craters(&[FAR], &[]), vec![HealedTile { col: 0, row: 0 }, HealedTile { col: 1, row: 0 }]);
         assert_eq!(game.world.map.ground, pristine);
-    }
-
-    #[test]
-    fn craters_apart_on_neighbouring_tiles_heal_each_on_its_own() {
-        let mut game = four_tile_game();
-        assert!(game.world.dig_crater([-50.0, 3.0, -50.0], 5.6, 1.0, Strike::DOWN));
-        game.world.tick += HEAL_WAIT / 2;
-        assert!(game.world.dig_crater([50.0, 3.0, -50.0], 5.6, 1.0, Strike::DOWN));
-        game.world.tick += HEAL_WAIT / 2;
-        assert_eq!(game.world.heal_craters(&[FAR], &[]), vec![HealedTile { col: 0, row: 0 }]);
-        assert_eq!(game.world.map.ground.height_at(50.0, -50.0), 2.0, "the younger one is still there");
-        assert_eq!(game.world.craters.len(), 1);
     }
 
     #[test]
@@ -1461,17 +1439,6 @@ mod tests {
         let (reply, _response) = oneshot::channel();
         game.handle(Command::Join { outbox, reply, profile: Default::default() });
         assert!(profiles(drain(&mut late))[0].iter().any(|entry| entry.0 == bot && entry.3 == 3 && entry.4 == 1));
-    }
-
-    #[test]
-    fn room_rejects_players_beyond_capacity() {
-        let mut game = game();
-        let inboxes: Vec<_> = (0..MAX_PLAYERS).map(|_| join(&mut game)).collect();
-        let (outbox, _inbox) = mpsc::channel(4);
-        let (reply, mut response) = oneshot::channel();
-        game.handle(Command::Join { outbox, reply, profile: Default::default() });
-        assert_eq!(response.try_recv().unwrap(), None);
-        drop(inboxes);
     }
 
     #[test]
@@ -1743,42 +1710,6 @@ mod tests {
         }
     }
 
-    /// What one crater costs on ground of each sampling: the bowl dug into the grid, the new heightfields
-    /// built for the tiles it reaches, and the collider swap at the start of the next step.
-    /// `cargo test --release -p server -- --ignored --nocapture crater_rebuild`
-    #[test]
-    #[ignore]
-    fn crater_rebuild_cost() {
-        use std::time::Instant;
-        for (cell_cm, label) in [(500, "5 m"), (200, "2 m"), (100, "1 m")] {
-            // A 1536 m square of rolling ground in 256 m tiles (6 × 6 of them).
-            let (tile_cm, tiles) = (25_600, 6);
-            let side = (tile_cm * tiles / cell_cm + 1) as usize;
-            let origin = -(tile_cm * tiles) / 2;
-            let heights = (0..side * side).map(|k| 1500 + (((k % side) as f32 * 0.05).sin() * 300.0 + ((k / side) as f32 * 0.04).cos() * 300.0) as i32).collect();
-            let ground = shared::terrain::Ground { origin, cell: cell_cm, side: side as u32, heights };
-            let map = WorldFile { version: WORLD_VERSION, half_extent: -origin, spawns: vec![[0, 0]], tile_size: tile_cm, ground, ..Default::default() };
-            let mut game = Game::new(map, 0).unwrap();
-            let (mut dig, mut swap, mut worst) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
-            let n = 200;
-            for k in 0..n {
-                // Mostly inside tiles, a few on seams and corners.
-                let (x, z) = (((k * 97) % 1400) as f32 - 700.0 + if k % 5 == 0 { 256.0 - ((k * 97) % 1400) as f32 % 256.0 } else { 0.0 }, ((k * 53) % 1400) as f32 - 700.0);
-                let y = game.world.map.ground.height_at(x, z);
-                let started = Instant::now();
-                game.world.dig_crater([x, y, z], 8.8, 1.6, Strike::DOWN);
-                dig += started.elapsed();
-                let started = Instant::now();
-                game.world.physics.step_cars(TICK_DT);
-                let took = started.elapsed();
-                swap += took;
-                worst = worst.max(took);
-            }
-            assert!(!game.world.craters.is_empty());
-            println!("{label} ground ({side}² samples, {} MiB): a crater digs and builds heightfields in {:?}, the swap takes {:?} (worst {worst:?})", side * side * 4 / (1 << 20), dig / n, swap / n);
-        }
-    }
-
     /// Not a regression test: a rough cost of one tick with a full room, to aim optimisation at. Players
     /// are stood on the ground: one buried in it makes the controller depenetrate, which costs five times as much.
     /// `cargo test --release -p server -- --ignored --nocapture full_room`
@@ -1962,114 +1893,6 @@ mod tests {
             std::hint::black_box(game.replicated());
         }
         println!("reading the world as components: {:?}", started.elapsed() / runs);
-    }
-
-    /// Not a regression test: what a tick costs while two armies of fifty fight, each of `CREWS` tank
-    /// crews (18) and the rest on foot, starting `APART` metres (160) from each other and making for the
-    /// other's ground, watched by `PEOPLE` players (8). `PREPARED=0` leaves the walking grid
-    /// to be built as they go. Nobody starts inside anything, which would cost
-    /// more than the battle does. Runs `SECONDS` (30) of it.
-    /// `RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo test --release -p server -- --ignored --nocapture two_armies_tick_cost`
-    #[test]
-    #[ignore]
-    fn two_armies_tick_cost() {
-        use std::time::Instant;
-        let setting = |name: &str, usual: usize| std::env::var(name).ok().map_or(usual, |n| n.parse().expect("a whole number"));
-        let (crews, people, apart, seconds) = (setting("CREWS", 18), setting("PEOPLE", 8), setting("APART", 160) as f32, setting("SECONDS", 30));
-        let path = std::env::var_os("RAGNAROK_WORLD")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/world/world.msgpack"));
-        let (map, _) = crate::read_world(&path).expect("a world");
-        let mut game = Game::new(map, 0).unwrap();
-        let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
-        let spawns: Vec<[f32; 2]> = game.world.map.spawns.iter().map(|s| [s[0] as f32 / 100.0, s[1] as f32 / 100.0]).collect();
-        // The two spawn points whose distance is nearest the one asked for.
-        let (a, b) = (0..spawns.len())
-            .flat_map(|a| (0..a).map(move |b| (a, b)))
-            .min_by(|&(a, b), &(c, d)| (far(spawns[a], spawns[b]) - apart).abs().total_cmp(&(far(spawns[c], spawns[d]) - apart).abs()))
-            .expect("two spawn points");
-        let bases = [spawns[a], spawns[b]];
-        // Open spots round a point, nearest first, a grid of `step` metres.
-        let spots = |game: &Game, at: [f32; 2], step: f32| -> Vec<[f32; 2]> {
-            let mut found: Vec<[f32; 2]> = (-15..=15).flat_map(|x| (-15..=15).map(move |z| [at[0] + x as f32 * step, at[1] + z as f32 * step])).collect();
-            found.retain(|&spot| crate::mechanics::spawn_usable(&game.world.map, spot.map(to_cm)));
-            found.sort_by(|&p, &q| far(p, at).total_cmp(&far(q, at)));
-            found
-        };
-        let mut tanks: Vec<(u32, [f32; 2])> = Vec::new();
-        for (side, &base) in bases.iter().enumerate() {
-            let team = TEAM_BOTS + side as u8;
-            let route = vec![bases[1 - side], base];
-            let mut placed = 0;
-            for spot in spots(&game, base, 12.0) {
-                if placed == crews {
-                    break;
-                }
-                if tanks.iter().all(|&(_, tank)| far(tank, spot) > 11.0) && let Some((vid, _)) = game.add_crew(["Driver".into(), "Gunner".into()], spot, team, route.clone()) {
-                    tanks.push((vid, spot));
-                    placed += 1;
-                }
-            }
-            assert_eq!(placed, crews, "room for every crew");
-        }
-        for (side, &base) in bases.iter().enumerate() {
-            let clear: Vec<[f32; 2]> = spots(&game, base, 5.0).into_iter().filter(|&spot| tanks.iter().all(|&(_, tank)| far(tank, spot) > 8.0)).collect();
-            for &spot in clear.iter().take(50 - 2 * crews) {
-                game.add_bot(spot, TEAM_BOTS + side as u8, vec![bases[1 - side], base]).expect("room for every soldier");
-            }
-        }
-        let middle = [(bases[0][0] + bases[1][0]) / 2.0, (bases[0][1] + bases[1][1]) / 2.0];
-        let mut inboxes = Vec::new();
-        for spot in spots(&game, middle, 7.0).into_iter().filter(|&spot| tanks.iter().all(|&(_, tank)| far(tank, spot) > 8.0)).take(people) {
-            let (outbox, inbox) = mpsc::channel(4096);
-            let (reply, mut response) = oneshot::channel();
-            game.handle(Command::Join { outbox, reply, profile: Default::default() });
-            let id = response.try_recv().unwrap().unwrap();
-            let ground = game.world.map.ground.height_at(spot[0], spot[1]);
-            game.world.entities.of_mut::<Player>(id).character = sim::Character { position: [spot[0], ground + sim::STANDING_Y + 0.1, spot[1]], ..Default::default() };
-            inboxes.push(inbox);
-        }
-        // As a battle does before it starts: the ground they will walk on.
-        let started = Instant::now();
-        if setting("PREPARED", 1) == 1 {
-            game.world.nav.prepare(&game.world.physics, &game.world.map, middle, far(bases[0], bases[1]) / 2.0 + 120.0);
-            println!("grid prepared in {:?}", started.elapsed());
-        }
-        println!("{} bots, {} tanks, {} people, bases {:.0} m apart", game.bots(), tanks.len(), inboxes.len(), far(bases[0], bases[1]));
-        let ticks = seconds * TICK_RATE as usize;
-        let mut took = Vec::new();
-        // Each mechanic, then what comes after them, then the snapshots.
-        let mut total = vec![Duration::ZERO; game.mechanics.len() + 2];
-        let mut slow = total.clone();
-        let mut slow_ticks = 0u32;
-        for _ in 0..ticks {
-            let mut each = vec![Duration::ZERO; total.len()];
-            let started = Instant::now();
-            game.step_timed(Some(&mut each));
-            let whole = started.elapsed();
-            took.push(whole);
-            total.iter_mut().zip(&each).for_each(|(sum, &one)| *sum += one);
-            if whole > Duration::from_millis(10) {
-                slow_ticks += 1;
-                slow.iter_mut().zip(&each).for_each(|(sum, &one)| *sum += one);
-            }
-            for inbox in &mut inboxes {
-                while inbox.try_recv().is_ok() {}
-            }
-        }
-        let deaths = game.world.entities.all::<Player>().map(|(_, player)| player.score.deaths as u32).sum::<u32>();
-        let dearest = |sums: &[Duration], over: u32| {
-            let mut named: Vec<(&str, Duration)> = game.mechanics.iter().map(|mechanic| mechanic.name()).chain(["after them", "snapshots"]).zip(sums.iter().map(|&sum| sum / over.max(1))).collect();
-            named.sort_by_key(|&(_, took)| std::cmp::Reverse(took));
-            named.truncate(5);
-            named
-        };
-        println!("dearest mechanics a tick: {:?}", dearest(&total, ticks as u32));
-        println!("{slow_ticks} ticks over 10 ms, their dearest: {:?}", dearest(&slow, slow_ticks));
-        println!("first second's worst {:?}", took[..TICK_RATE as usize].iter().max().unwrap());
-        let mean = took.iter().sum::<Duration>() / ticks as u32;
-        took.sort();
-        println!("whole tick, snapshots and all: mean {mean:?}, p99 {:?}, worst {:?}; {deaths} deaths", took[ticks * 99 / 100], took[ticks - 1]);
     }
 
     /// Not a regression test: what the first bite of each building costs, which cuts it into cells

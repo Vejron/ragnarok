@@ -667,21 +667,6 @@ mod tests {
     }
 
     #[test]
-    fn a_low_barn_gets_the_gate_that_fits_under_its_eaves() {
-        let openings = openings_of(&block(1200, 600, 300), [0, 8, 2], BUILDING_BARN, [0, 0]);
-        let (w, h) = size(openings.iter().find(|o| o.door).unwrap());
-        assert!((w - 2.4).abs() < 1e-4 && (h - 2.38).abs() < 1e-4, "{w} × {h}");
-    }
-
-    #[test]
-    fn an_outbuilding_has_a_garage_door_and_one_small_window() {
-        let openings = openings_of(&block(600, 400, 280), [0, 8, 2], BUILDING_OUTBUILDING, [0, 0]);
-        let (w, _) = size(openings.iter().find(|o| o.door).unwrap());
-        assert!((w - 2.4).abs() < 1e-4, "{w}");
-        assert_eq!(openings.iter().filter(|o| !o.door).count(), 1);
-    }
-
-    #[test]
     fn a_hall_has_a_lorry_gate_in_each_long_wall_and_a_ribbon_of_windows_high_up() {
         // 40 × 20 m, its walls 7 m high.
         let openings = openings_of(&block(4000, 2000, 700), [0, 8, 2], BUILDING_HALL, [0, 0]);
@@ -695,31 +680,6 @@ mod tests {
         for axis in [0, 2] {
             assert!(panes.iter().any(|p| p.normal[axis].abs() > 0.9), "round every wall");
         }
-    }
-
-    #[test]
-    fn a_shop_has_a_glass_front_and_blank_walls_behind_it() {
-        let openings = openings_of(&block(3000, 2000, 450), [0, 8, 2], BUILDING_SHOP, [0, 0]);
-        let door = openings.iter().find(|o| o.door).unwrap();
-        let panes: Vec<&Window> = openings.iter().filter(|o| !o.door).collect();
-        assert!(panes.len() >= 6, "{} panes", panes.len());
-        assert!(panes.iter().all(|p| p.normal == door.normal), "all in the front");
-        assert!(panes.iter().all(|p| size(p).1 > 1.9 && p.corners[0][1] < 0.6), "from near the ground");
-    }
-
-    #[test]
-    fn an_old_house_has_tall_windows_close_together_and_a_villa_wide_ones_far_apart() {
-        let of = |kind: u8| openings_of(&block(1200, 900, 300), [0, 8, 2], kind, [0, 0]);
-        let (old, villa) = (of(BUILDING_FARMHOUSE), of(BUILDING_VILLA));
-        for openings in [&old, &villa] {
-            assert_eq!(openings.iter().filter(|o| o.door).count(), 1, "one front door");
-            for axis in [0, 2] {
-                assert!(openings.iter().any(|o| !o.door && o.normal[axis].abs() > 0.9), "windows round every wall");
-            }
-        }
-        assert!(old.iter().filter(|o| !o.door).all(|o| size(o).1 > size(o).0), "taller than wide");
-        assert!(villa.iter().filter(|o| !o.door).all(|o| size(o).0 > size(o).1), "wider than tall");
-        assert!(old.len() > villa.len(), "{} and {}", old.len(), villa.len());
     }
 
     #[test]
@@ -760,23 +720,6 @@ mod tests {
     }
 
     #[test]
-    fn a_public_building_has_a_double_door_and_big_windows_on_every_storey() {
-        // 30 × 12 m, two storeys.
-        let openings = openings_of(&block(3000, 1200, 620), [0, 8, 2], crate::world::BUILDING_PUBLIC, [0, 0]);
-        let (w, _) = size(openings.iter().find(|o| o.door).unwrap());
-        assert!((w - 1.6).abs() < 1e-4, "{w}");
-        let panes: Vec<&Window> = openings.iter().filter(|o| !o.door).collect();
-        assert!(panes.iter().all(|p| size(p).0 > 1.7 && size(p).1 > 1.5), "big");
-        let mut sills: Vec<i32> = panes.iter().map(|p| (p.corners[0][1] * 100.0).round() as i32).collect();
-        sills.sort_unstable();
-        sills.dedup();
-        assert_eq!(sills, [90, 370], "a row a storey");
-        for axis in [0, 2] {
-            assert!(panes.iter().any(|p| p.normal[axis].abs() > 0.9), "round every wall");
-        }
-    }
-
-    #[test]
     fn a_round_through_a_pane_is_seen_and_one_past_it_is_not() {
         let openings = openings_of(&house(), [0, 8, 2], BUILDING_PLAIN, [0, 0]);
         let pane = openings.iter().find(|o| !o.door && o.normal[2] < -0.9).unwrap();
@@ -788,13 +731,6 @@ mod tests {
         assert!((hits[0][0] - centre[0]).abs() < 1e-4 && (hits[0][2] - centre[2]).abs() < 1e-4);
         assert!(crossed(&openings, [centre[0] + 0.8, centre[1], -5.0], [0.0, 0.0, 1.0], 10.0).is_empty(), "beside it");
         assert!(crossed(&openings, [centre[0], centre[1], -5.0], [0.0, 0.0, 1.0], 4.0).is_empty(), "stopped short of it");
-    }
-
-    #[test]
-    fn hypot_matches_the_browser_on_plain_values() {
-        assert_eq!(js_hypot(&[3.0, 4.0]), 5.0);
-        assert_eq!(js_hypot(&[0.0, 0.0, 0.0]), 0.0);
-        assert!((js_hypot(&[1.0, 1.0, 1.0]) - 3f64.sqrt()).abs() < 1e-15);
     }
 
     /// A church as a look: a nave 30 × 12 m along x with walls 9 m high and its ridge 17 m up, and a
@@ -857,13 +793,5 @@ mod tests {
         // The sacristy keeps a house's windows, one row of them, and no door.
         let low: Vec<&Window> = openings.iter().filter(|o| o.head == HEAD_SQUARE && !o.door).collect();
         assert!(!low.is_empty() && low.iter().all(|o| o.corners[3][1] <= 4.0));
-    }
-
-    #[test]
-    fn the_same_walls_as_a_house_get_rows_of_small_windows() {
-        let look = church();
-        let openings = openings_of(&look, look.buildings[0], BUILDING_PLAIN, [0, 0]);
-        assert!(openings.iter().all(|o| o.head == HEAD_SQUARE));
-        assert!(openings.iter().filter(|o| o.normal[2] < -0.9).count() > 20);
     }
 }

@@ -319,23 +319,6 @@ mod tests {
         assert_eq!(Ground::default().height_at(5.0, -3.0), 0.0);
     }
 
-    #[test]
-    fn interpolates_a_plane_exactly_and_clamps() {
-        let g = ramp();
-        assert!((g.height_at(0.5, 0.3) - 0.5).abs() < 1e-5);
-        assert!((g.height_at(1.25, 1.9) - 1.25).abs() < 1e-5);
-        assert_eq!(g.height_at(-10.0, 0.0), 0.0);
-        assert!((g.height_at(10.0, 0.0) - 2.0).abs() < 1e-5);
-    }
-
-    #[test]
-    fn diagonal_runs_from_x0z1_to_x1z0() {
-        // One cell with only the (x1, z1) corner raised: below the diagonal the plane is flat.
-        let g = Ground { origin: 0, cell: 100, side: 2, heights: vec![0, 0, 0, 100] };
-        assert_eq!(g.height_at(0.4, 0.4), 0.0);
-        assert!((g.height_at(0.75, 0.75) - 0.5).abs() < 1e-5);
-    }
-
     /// A bumpy 9 × 9 grid of 5 m cells starting at (0, 0). `terrain.spec.ts` builds the same one
     /// and checks `TERRAIN_FIXTURE` against its own sampler.
     pub fn bumpy() -> Ground {

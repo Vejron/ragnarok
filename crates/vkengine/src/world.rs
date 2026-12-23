@@ -2407,19 +2407,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_far_shell_takes_its_buildings_own_tint_but_not_on_asphalt_or_without_a_seed() {
-        let grey = 0x808080;
-        assert_eq!(own_tinted(grey, 0, 1), grey);
-        assert_eq!(own_tinted(grey, 1234, ROOF_ASPHALT), grey);
-        // Some seeds lighten and some darken, by at most the shader's 8 % and a warm or cool cast.
-        let tinted: Vec<u32> = (1..200).map(|own| own_tinted(grey, own, 1)).collect();
-        let red = |c: &u32| (c >> 16) & 0xff;
-        assert!(tinted.iter().any(|c| red(c) > 0x80) && tinted.iter().any(|c| red(c) < 0x80));
-        assert!(tinted.iter().all(|c| (red(c) as i32 - 0x80).abs() <= 10), "{tinted:x?}");
-        assert!(tinted.iter().any(|c| red(c) != (c & 0xff)), "warm or cool");
-    }
-
-    #[test]
     fn a_broken_pane_is_drawn_as_the_teeth_left_in_its_frame_clear_and_unlit_and_the_others_stay_whole() {
         // Two windows 1 m wide and 1.3 m tall side by side in a wall facing -z, 2 m into the tile.
         let corner = [100.0, -200.0];

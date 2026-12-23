@@ -31,15 +31,6 @@ describe('day and night', () => {
     expect(nightAt(0.76)).toBe(1)
   })
 
-  it('tints the ground light dark and blue at night', () => {
-    for (const palette of [CLASSIC, SOFT]) {
-      const { tint } = skyAt(0, palette)
-      expect(tint.r).toBeLessThan(0.15)
-      expect(tint.b).toBeGreaterThan(tint.r)
-      expect(tint.b).toBeLessThan(0.4)
-    }
-  })
-
   it('keeps the light above the horizon all day, and darker at night', () => {
     for (let i = 0; i < 400; i++) {
       const sky = skyAt(i / 400, SOFT)

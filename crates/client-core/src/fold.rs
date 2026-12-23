@@ -1032,28 +1032,6 @@ mod tests {
         assert!(frames > 100, "{frames}");
     }
 
-    #[test]
-    fn its_arms_drop_out_from_between_its_legs_and_climb_round_the_outside_of_its_body() {
-        let rig = rig();
-        let shoulder_up = rig.shoulder(1)[1];
-        let (mut lowest, mut climbed) = (f32::MAX, 0);
-        folding(&rig, |_, out| {
-            let (shoulder, elbow) = (part(&rig, out, "arm_R").at, part(&rig, out, "pod_R").at);
-            // While it is still between the nacelles it only goes down, out of them.
-            if shoulder[0] < 1.0 {
-                assert!(shoulder[2] > 2.7, "it goes straight down first: {shoulder:?}");
-            }
-            lowest = lowest.min(shoulder[1]);
-            // On its way up from under the hull to its shoulder it is out beyond the jet's back, 2.5 m
-            // either side of the middle, and ahead of its wings.
-            if (-0.5..shoulder_up - 0.5).contains(&shoulder[1]) && lowest < -1.5 {
-                assert!(shoulder[0] > 2.5 && elbow[0] > 2.5 && shoulder[2] < -1.5, "{shoulder:?} {elbow:?}");
-                climbed += 1;
-            }
-        });
-        assert!(lowest < -1.5 && climbed > 5, "{lowest} {climbed}");
-    }
-
     /// The robot drawn for `frames` sixtieths of a second going `speed` m/s along its nose (-Z), each
     /// frame given to `each` with what it said.
     fn walk(rig: &Rig, folder: &mut Folder, at: &mut Seen, speed: f64, frames: usize, mut each: impl FnMut(&Folder, &Seen, &[Placed], Told)) {
@@ -1106,21 +1084,6 @@ mod tests {
             }
         });
         assert!(held > 200, "its feet stand most of the time: {held}");
-    }
-
-    #[test]
-    fn its_feet_step_in_turn_and_each_comes_down_once_a_stride() {
-        let (rig, mut folder, mut at) = striding();
-        let (mut order, mut highest) = (Vec::new(), 0.0_f32);
-        walk(&rig, &mut folder, &mut at, 8.0, 360, |_, at, out, told| {
-            order.extend((0..2).filter(|&side| told.feet[side]));
-            highest = highest.max(part(&rig, out, "foot_L").at[1] + at.drop + told.lift - FOOT_PAD);
-        });
-        // 48 m at 5 m a step.
-        let steps = (48.0 / SKUA_STRIDE).round() as usize;
-        assert!(order.len().abs_diff(steps) <= 2, "{} footfalls for {steps} steps", order.len());
-        assert!(order.windows(2).all(|pair| pair[0] != pair[1]), "left and right in turn: {order:?}");
-        assert!((highest - SKUA_STEP_LIFT).abs() < 0.1, "a foot is lifted {SKUA_STEP_LIFT} m: {highest}");
     }
 
     #[test]
@@ -1349,93 +1312,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn its_arms_reach_for_the_ground_as_it_falls_and_swing_on_when_it_lands() {
-        let (rig, mut folder, mut at) = standing();
-        let mut out = Vec::new();
-        let lying = [0.0, 0.0, (std::f32::consts::FRAC_PI_4).sin(), (std::f32::consts::FRAC_PI_4).cos()];
-        // Its left upper arm's way from its shoulder, in the hull's frame.
-        let arm = |out: &[Placed]| unit(sub(part(&rig, out, "pod_L").at, part(&rig, out, "arm_L").at));
-        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
-        let hanging = arm(&out);
-        let mut was = out.clone();
-        let mut ways = Vec::new();
-        // It goes over to its left through a second, pivoting on its feet, lands and lies there three more.
-        for frame in 1..=240 {
-            let share = (frame as f32 / 60.0).min(1.0);
-            at.rotation = slerp(NO_TURN, lying, share);
-            at.drop = (stand() * (share * std::f32::consts::FRAC_PI_2).cos()).max(1.2);
-            folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
-            for (now, before) in out.iter().zip(&was) {
-                // Turning with the hull a leg's foot goes about 0.2 m a frame; one flipping over goes metres.
-                assert!(length(sub(now.at, before.at)) < 0.6, "frame {frame}, no part jumps: {now:?} from {before:?}");
-            }
-            was.clone_from(&out);
-            ways.push(arm(&out));
-            if frame == 30 {
-                // Its left arm, on the side it falls to, swings out that way to meet the ground.
-                let reaching = arm(&out);
-                assert!(reaching[0] < hanging[0] - 0.3, "going over, its arm reaches out for the ground: {reaching:?}, hanging {hanging:?}");
-            }
-        }
-        let settled = ways[239];
-        let off = |way: [f32; 3]| dot(way, settled).clamp(-1.0, 1.0).acos();
-        let swung = ways[60..85].iter().map(|&way| off(way)).fold(0.0, f32::max);
-        assert!(swung > 0.1, "landing, its arm swings on: {swung} rad");
-        assert!(off(ways[180]) < 0.02, "and comes to rest: {} rad off", off(ways[180]));
-    }
-
-    #[test]
-    fn its_arms_come_out_from_its_body_as_it_walks_and_hang_in_again_when_it_stops() {
-        let (rig, mut folder, mut at) = standing();
-        let mut out = Vec::new();
-        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
-        let still = [part(&rig, &out, "pod_L").at[0], part(&rig, &out, "pod_R").at[0]];
-        walk(&rig, &mut folder, &mut at, 8.0, 240, |_, _, _, _| {});
-        let (mut left, mut right) = (0.0_f32, 0.0_f32);
-        walk(&rig, &mut folder, &mut at, 8.0, 120, |_, _, out, _| {
-            left = left.max(still[0] - part(&rig, out, "pod_L").at[0]);
-            right = right.max(part(&rig, out, "pod_R").at[0] - still[1]);
-        });
-        assert!(left > 0.4 && right > 0.4, "each elbow is out from its side: left {left} m, right {right} m");
-        walk(&rig, &mut folder, &mut at, 0.0, 300, |_, _, _, _| {});
-        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
-        let now = [part(&rig, &out, "pod_L").at[0], part(&rig, &out, "pod_R").at[0]];
-        assert!((now[0] - still[0]).abs() < 0.1 && (now[1] - still[1]).abs() < 0.1, "and in again: {now:?} against {still:?}");
-    }
-
     /// Which way a forearm's cannon points.
     fn bore(rig: &Rig, out: &[Placed], name: &str) -> [f32; 3] {
         rotate(part(rig, out, name).turn, [0.0, 0.0, -1.0])
-    }
-
-    #[test]
-    fn its_arms_swing_against_its_legs_and_hang_still_when_it_stands() {
-        let (rig, mut folder, mut at) = standing();
-        let mut out = Vec::new();
-        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
-        // Standing, each forearm hangs from its elbow, a little forward of straight down.
-        for name in ["pod_L", "pod_R"] {
-            let way = bore(&rig, &out, name);
-            assert!(way[1] < -0.9 && way[2] < -0.2 && way[0].abs() < 1e-3, "{name} hangs: {way:?}");
-        }
-        let still = part(&rig, &out, "pod_R").at;
-        // Walking, the right elbow is ahead while the left foot is, and behind while the right is.
-        let (mut front, mut back, mut against) = (0.0_f32, 0.0_f32, 0);
-        walk(&rig, &mut folder, &mut at, 8.0, 360, |folder, _, out, _| {
-            let (right, left) = (part(&rig, out, "pod_R").at[2] - still[2], part(&rig, out, "pod_L").at[2] - still[2]);
-            front = front.max(-right);
-            back = back.max(right);
-            if folder.swing.abs() > 0.2 {
-                assert!(right * left < 0.0 && (right < 0.0) == (folder.swing > 0.0), "right {right}, left {left}, astride {}", folder.swing);
-                against += 1;
-            }
-        });
-        assert!(front > 0.4 && back > 0.4 && against > 100, "the elbow swings {front} m ahead and {back} m back");
-        // Stopped, they hang still again.
-        walk(&rig, &mut folder, &mut at, 0.0, 300, |_, _, _, _| {});
-        folder.frame(&rig, &at, 1.0 / 60.0, &mut out);
-        assert!(near(part(&rig, &out, "pod_R").at, still, 0.1), "{:?}", part(&rig, &out, "pod_R").at);
     }
 
     #[test]

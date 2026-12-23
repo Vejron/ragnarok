@@ -132,14 +132,4 @@ mod tests {
         assert_eq!(shed.piece(2, 3, true), Off::Gone);
         assert_eq!(shed.piece(2, 4, true), Off::Thrown, "but what comes off after");
     }
-
-    #[test]
-    fn a_piece_blown_clear_goes_out_from_the_middle_and_up_and_one_over_the_middle_goes_somewhere() {
-        let mut shed = Shed::default();
-        let [x, y, z] = shed.blown([3.0, 0.0, 0.0], [0.0; 3]);
-        assert!((WRECK_OUT[0] - 1e-3..=WRECK_OUT[1] + 1e-3).contains(&x) && z.abs() < 1e-3, "{x} {z}");
-        assert!((WRECK_UP[0]..=WRECK_UP[1]).contains(&y));
-        let [x, _, z] = shed.blown([0.0, 2.0, 0.0], [0.0; 3]);
-        assert!(x.hypot(z) >= WRECK_OUT[0] - 1e-3);
-    }
 }

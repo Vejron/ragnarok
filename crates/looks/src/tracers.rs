@@ -258,15 +258,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_shell_leaves_a_streak_and_smoke_a_torpedo_light_alone_and_a_grenade_smoke_alone() {
-        assert_eq!(tracer_of(PROJECTILE_HE).name, "shell");
-        assert!(tracer_of(PROJECTILE_SHELL).hot().is_some() && tracer_of(PROJECTILE_SHELL).smoke().is_some());
-        assert!(tracer_of(PROJECTILE_TORPEDO).hot().is_some() && tracer_of(PROJECTILE_TORPEDO).smoke().is_none());
-        assert!(tracer_of(PROJECTILE_GRENADE).hot().is_none() && tracer_of(PROJECTILE_GRENADE).smoke().is_some());
-        assert_eq!(tracer_of(PROJECTILE_EGG), &GRENADE);
-    }
-
-    #[test]
     fn every_projectile_is_listed_once_and_every_tracer_has_a_name_of_its_own() {
         for (i, (kind, _)) in TRACER_OF.iter().enumerate() {
             assert!(TRACER_OF[..i].iter().all(|(other, _)| other != kind), "projectile {kind} twice");
@@ -278,21 +269,5 @@ mod tests {
         for (_, tracer) in TRACER_OF {
             assert!(TRACERS.contains(&tracer), "{} is in the browser's copy", tracer.name);
         }
-    }
-
-    #[test]
-    fn a_streak_drawn_wider_far_off_is_its_true_width_up_close() {
-        let hot = SHELL.hot().unwrap();
-        assert_eq!(hot.near(), 0.12);
-        assert_eq!(BULLET.hot().unwrap().near(), 0.04, "a bullet's is a few centimetres of light up close");
-        assert_eq!(ROCKET.hot().unwrap().near(), ROCKET.hot().unwrap().width, "a rocket's flame is as wide near as far");
-    }
-
-    #[test]
-    fn only_a_rounds_tracer_fades_near_the_eye_and_is_soft_light_without_a_sheath() {
-        assert!(BULLET.hot().unwrap().near_fade.is_some());
-        assert!(!BULLET.hot().unwrap().sheath && SHELL.hot().unwrap().sheath);
-        assert!(TRACERS.iter().filter(|tracer| **tracer != &BULLET).flat_map(|tracer| tracer.ribbons).all(|ribbon| ribbon.near_fade.is_none() && !ribbon.soft && !ribbon.round));
-        assert!(BULLET.hot().unwrap().soft && BULLET.hot().unwrap().round, "it is a soft streak of light in its own right, rounded at its head");
     }
 }

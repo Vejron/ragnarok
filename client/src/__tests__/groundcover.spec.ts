@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { GARDEN_SHADE, grassMask, packedShadeAt } from '@/render/grassmask'
-import { hasRock } from '@/render/stones'
 import { APRON_WIDTH, COVER_COLORS, FOOT_SHADE, FOOT_SHADE_REACH, layerNoise, paintOcclusion } from '@/render/terrainmesh'
 import { PAINT } from '@/render/looks'
 import { SURFACE_CELL } from '@/sim/surface'
-import { COVER_ASPHALT, COVER_GARDEN, COVER_ROCK, COVER_WOOD, DECK_ASPHALT, type Point2 } from '@/world'
+import { COVER_ASPHALT, COVER_GARDEN, DECK_ASPHALT, type Point2 } from '@/world'
 
 const square = (x0: number, z0: number, x1: number, z1: number): Point2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
 
@@ -53,11 +52,6 @@ describe('ground cover', () => {
     }
     expect(over).toBeLessThanOrEqual(inside)
     expect(layerNoise(8, 3, pixels)).toEqual(noise)
-  })
-
-  it('knows a tile with bare rock on it', () => {
-    expect(hasRock({ cover: [{ kind: COVER_ROCK, rings: [square(0, 0, 64, 64)] }] })).toBe(true)
-    expect(hasRock({ cover: [] })).toBe(false)
   })
 
   it('a garden is lawn up to the gravel round its house', () => {

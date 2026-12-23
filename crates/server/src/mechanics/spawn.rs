@@ -1,11 +1,10 @@
 use super::Mechanic;
 use crate::game::{Bot, Player, World};
 use sim::{Character, STANDING_Y};
-use shared::consts::SPAWN_ALTITUDE;
 use shared::quant::from_cm;
 use shared::world::{Building, WorldFile};
 
-/// Drops new human players in under an open parachute from `SPAWN_ALTITUDE` above a spawn point. `Combat` calls `place` again when a dead player respawns.
+/// Drops new human players in under an open parachute from `World::drop_from` above a spawn point. `Combat` calls `place` again when a dead player respawns.
 /// A player who chose their own spawn points (`Player::spawns`) uses them in turn; anyone else gets
 /// a random outdoor one of the world's. Those are sorted centre-first by `osm-import`; picking among
 /// the first few keeps players close.
@@ -76,7 +75,7 @@ pub(super) fn place(world: &mut World, id: u32) {
         let (x, z) = (from_cm(point[0]), from_cm(point[1]));
         let ground = world.map.ground.height_at(x, z);
         player.character = Character {
-            position: [x, ground + STANDING_Y + if drop { SPAWN_ALTITUDE } else { SPAWN_DROP }, z],
+            position: [x, ground + STANDING_Y + if drop { world.drop_from } else { SPAWN_DROP }, z],
             chute: drop,
             ..Default::default()
         };
@@ -93,6 +92,7 @@ impl Mechanic for Spawn {
 mod tests {
     use super::*;
     use crate::game::{Command, Game, Profile};
+    use shared::consts::SPAWN_ALTITUDE;
     use shared::world::{NO_WATER, WORLD_VERSION};
     use tokio::sync::{mpsc, oneshot};
 

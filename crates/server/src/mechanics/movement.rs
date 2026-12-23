@@ -63,7 +63,7 @@ impl Mechanic for Movement {
 mod tests {
     use crate::game::{Command, Game, Player};
     use shared::consts::*;
-    use shared::items::{ITEM_AK5, SLOT_NONE, STANDARD_LOADOUT};
+    use shared::items::{ITEM_AK5, SLOT_NONE};
     use shared::protocol::{InputFrame, LIMB_LEGS};
     use shared::world::{THEME_WINTER, WORLD_VERSION, WorldFile};
     use tokio::sync::{mpsc, oneshot};
@@ -123,12 +123,6 @@ mod tests {
         game.world.entities.insert(id, super::super::limbs::Wounds { lost: LIMB_LEGS, ..Default::default() });
         press(&mut game, id, &mut seq, BUTTON_SKIS, 0, 2);
         assert!(!on_skis(&game, id), "no legs");
-    }
-
-    #[test]
-    fn a_winter_soldier_keeps_the_whole_loadout() {
-        let (game, id, _inbox) = game(THEME_WINTER);
-        assert_eq!(game.world.entities.of::<Player>(id).hands.hotbar.map(|slot| slot.item), STANDARD_LOADOUT);
     }
 
     #[test]

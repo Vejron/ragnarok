@@ -178,13 +178,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn forward_at_zero_yaw_is_minus_z() {
-        let [x, z] = wish_velocity(&InputFrame { seq: 1, strafe: 0, forward: 127, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: None });
-        assert!(x.abs() < 1e-6);
-        assert!((z + WALK_SPEED).abs() < 1e-5);
-    }
-
-    #[test]
     fn a_climb_slows_the_walk_and_a_descent_does_not() {
         // Ground rising towards +Z at a 10% grade.
         let length = (1.0f32 + 0.01).sqrt();

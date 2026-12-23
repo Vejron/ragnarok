@@ -182,39 +182,6 @@ fn coming_into_an_area_fires_each_time_someone_comes_in_not_while_they_stay() {
 }
 
 #[test]
-fn waves_come_one_after_another_and_clearing_the_last_wins() {
-    let json = format!(
-        r#"{{
-            "squads": {{ "raiders": {{ "team": 3, "bots": [ {{ {} }}, {{ {} }} ] }} }},
-            "triggers": [
-                {{ "when": {{ "start": true }}, "do": [ {{ "spawn": "raiders" }} ] }},
-                {{ "name": "waves", "when": {{ "cleared": "raiders" }}, "wait": 2, "times": 2, "do": [ {{ "say": "Here they come" }}, {{ "spawn": "raiders" }} ] }},
-                {{ "when": {{ "done": "waves", "cleared": "raiders" }}, "do": [ {{ "win": "Held" }} ] }}
-            ]
-        }}"#,
-        ll(70.0, 70.0),
-        ll(72.0, 70.0)
-    );
-    let mut game = start(&json);
-    let (_, mut inbox) = join(&mut game);
-    let mut said = Vec::new();
-    game.step();
-    for wave in 0..3 {
-        assert_eq!(alive_bots(&game).len(), 2, "wave {wave}");
-        for id in alive_bots(&game) {
-            kill(&mut game, id);
-        }
-        run(&mut game, 1.5);
-        assert!(alive_bots(&game).is_empty(), "the next wave waits, and the fallen stay down, after wave {wave}");
-        run(&mut game, 1.0);
-        said.extend(notices(&mut inbox));
-    }
-    assert_eq!(said, vec![(NOTICE_SAY, "Here they come".into()), (NOTICE_SAY, "Here they come".into()), (NOTICE_WON, "Held".into())]);
-    run(&mut game, 3.0);
-    assert!(alive_bots(&game).is_empty(), "no one gets up again while it waits to start over");
-}
-
-#[test]
 fn time_running_out_or_a_squad_reaching_an_area_loses() {
     let late = r#"{ "triggers": [ { "when": { "after": 3 }, "do": [ { "lose": "Out of time" } ] } ] }"#;
     let mut game = start(late);

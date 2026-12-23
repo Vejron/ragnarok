@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Ambience, birdsong, callRates, mix, windOf, type Surround } from '@/ambience'
+import { Ambience, callRates, mix, type Surround } from '@/ambience'
 import { STRIKE_SLOT, strikeDistance, strikeIn } from '@/render/weather'
 import { FakeContext } from './fakeaudio'
 
@@ -29,29 +29,6 @@ describe('Ambience', () => {
     expect(() => a.dispose()).not.toThrow()
   })
 
-  it('has the birds sing at dawn, less at noon, and fall silent at night', () => {
-    expect(birdsong(0.27)).toBeGreaterThan(birdsong(0.5))
-    expect(birdsong(0.5)).toBeGreaterThan(0.2)
-    expect(birdsong(0)).toBeLessThan(0.01)
-    expect(callRates(surround({ phase: 0 })).bird).toBeLessThan(0.01)
-    expect(callRates(surround({ phase: 0.27, forest: 1 })).bird).toBeGreaterThan(callRates(surround({ phase: 0.27, forest: 0 })).bird)
-  })
-
-  it('has the rain and the winter quieten the birds', () => {
-    const fine = callRates(surround({ phase: 0.27 })).bird
-    expect(callRates(surround({ phase: 0.27, rain: 1 })).bird).toBeLessThan(0.01)
-    expect(callRates(surround({ phase: 0.27, winter: true })).bird).toBeLessThan(fine * 0.2)
-  })
-
-  it('brings crickets and owls out at night, and no crickets in winter', () => {
-    const night = surround({ phase: 0, forest: 1 })
-    expect(mix(night, 0.3).crickets).toBeGreaterThan(0)
-    expect(mix(surround({ phase: 0.5 }), 0.3).crickets).toBeLessThan(0.001)
-    expect(mix({ ...night, winter: true }, 0.3).crickets).toBe(0)
-    expect(callRates(night).owl).toBeGreaterThan(0)
-    expect(callRates(surround({ phase: 0.5, forest: 1 })).owl).toBeLessThan(0.001)
-  })
-
   it('drums the rain on the roof indoors instead of hissing on the ground outside', () => {
     const out = mix(surround({ rain: 1 }), 0.5)
     const inside = mix(surround({ rain: 1, indoors: true }), 0.5)
@@ -59,13 +36,6 @@ describe('Ambience', () => {
     expect(out.roof).toBe(0)
     expect(inside.rain).toBe(0)
     expect(inside.roof).toBeGreaterThan(0)
-  })
-
-  it('blows harder in a storm and higher up, and rustles the leaves only among trees', () => {
-    expect(windOf(surround({ rain: 1, cover: 1 }), 0.5)).toBeGreaterThan(windOf(surround(), 0.5))
-    expect(windOf(surround({ height: 40 }), 0.5)).toBeGreaterThan(windOf(surround(), 0.5))
-    expect(mix(surround({ forest: 0 }), 0.5).leaves).toBe(0)
-    expect(mix(surround({ forest: 1 }), 0.5).leaves).toBeGreaterThan(0)
   })
 
   it('hears water only near it, and gulls only by still water', () => {

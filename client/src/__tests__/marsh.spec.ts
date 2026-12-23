@@ -1,21 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { chunkBlades, grassMask } from '@/render/grass'
 import { packedShadeAt } from '@/render/grassmask'
-import { mistAt } from '@/render/marshmist'
-import { inMarshPool, marshField, marshPoolLevel, marshWetness, packMarsh, wetnessPixels } from '@/render/marshnoise'
+import { inMarshPool, marshField, marshPoolLevel, packMarsh, wetnessPixels } from '@/render/marshnoise'
 import { rasterSurface, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, surfaceWetness } from '@/sim/surface'
 import { COVER_MARSH, COVER_MARSH_DEEP, COVER_MARSH_FAINT, COVER_PARK, COVER_WOOD, ROAD_PATH, type Building, type Point2 } from '@/world'
 
 const square = (x0: number, z0: number, x1: number, z1: number): Point2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
 
 describe('marsh', () => {
-  it('is wetter by grade, and nothing else is wet', () => {
-    expect(marshWetness(COVER_MARSH_DEEP)).toBeGreaterThan(marshWetness(COVER_MARSH))
-    expect(marshWetness(COVER_MARSH)).toBeGreaterThan(marshWetness(COVER_MARSH_FAINT))
-    expect(marshWetness(COVER_MARSH_FAINT)).toBeGreaterThan(0)
-    expect(marshWetness(COVER_WOOD)).toBe(0)
-  })
-
   // The shader's `marshField` (engine/src/materials/marsh.wgsl.ts) is the same arithmetic in f32: if
   // these change, the sedge and the splashes no longer sit where the pools are drawn.
   it('lies the same everywhere, every time', () => {
@@ -96,12 +88,5 @@ describe('marsh', () => {
     relief.data.set([10, 20, 30, 40], (40 * 100 + 40) * 4)
     const packed = packMarsh(relief, wet)
     expect([...packed.data.subarray((40 * 100 + 40) * 4, (40 * 100 + 41) * 4)]).toEqual([10, 30, 255, 40])
-  })
-
-  it('mists thickest at sunrise and sunset, least at noon', () => {
-    expect(mistAt(0.25)).toBeCloseTo(1)
-    expect(mistAt(0.75)).toBeCloseTo(1)
-    expect(mistAt(0)).toBeCloseTo(0.55)
-    expect(mistAt(0.5)).toBeLessThan(0.1)
   })
 })

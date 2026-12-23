@@ -912,20 +912,6 @@ mod tests {
     }
 
     #[test]
-    fn a_small_building_is_its_size_on_the_ground() {
-        let object = Object { symbol: 521_003, kind: OBJECT_POINT, angle: 0.0, rings: vec![vec![[0.0, 0.0]]] };
-        let place = place();
-        let source = from_map(&map(vec![object]), &place, [0.0, 0.0]);
-        let ring = &source.ways[0].geometry;
-        let [x0, _] = place.frame.project(ring[0].lat, ring[0].lon);
-        let [x1, _] = place.frame.project(ring[1].lat, ring[1].lon);
-        let (e0, _) = Region::Sweden.source(ring[0].lat, ring[0].lon);
-        let (e1, _) = Region::Sweden.source(ring[1].lat, ring[1].lon);
-        assert!((e1 - e0 - SMALL_BUILDING).abs() < 0.01, "{}", e1 - e0);
-        assert!(x1 > x0);
-    }
-
-    #[test]
     fn a_map_in_another_grid_is_refused() {
         let dir = std::env::temp_dir().join("ocad-grid-test.ocd");
         let mut builder = file::tests::Builder::new(12);

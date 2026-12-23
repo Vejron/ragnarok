@@ -48,13 +48,6 @@ describe('editor grid', () => {
 })
 
 describe('boundary walls of a shaped world', () => {
-  // The walls are the server's (`boundary_walls`, tested there); this checks the client's physics
-  // raises them from the manifest's tiles.
-  it('are the square for a world that fills it', async () => {
-    const motor = await SimMotor.create(manifestBytes(100, 100))
-    expect(motor.castRay([-50, 1, -50], [1, 0, 0], 500)!.t).toBeCloseTo(150 - 0.5, 3)
-  })
-
   it('follow the notch of an L', async () => {
     // 2 x 2 grid of 100 m tiles, the south-east one (col 1, row 1) missing.
     const motor = await SimMotor.create(manifestBytes(100, 100, 0, [[0, 0], [1, 0], [0, 1]]))

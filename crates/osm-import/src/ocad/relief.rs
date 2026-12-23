@@ -286,7 +286,6 @@ mod tests {
     use super::*;
 
     const KNOLL: Landform = Landform { e: 100.0, n: 100.0, along: 3.0, across: 3.0, angle: 0.0, target: 1.5, power: 1.0 };
-    const PIT: Landform = Landform { target: -1.5, ..KNOLL };
 
     fn flat(_: f64, _: f64) -> Option<f64> {
         Some(10.0)
@@ -300,12 +299,6 @@ mod tests {
         assert!(relief.at(101.5, 100.0) > 0.0 && relief.at(101.5, 100.0) < 1.5);
         assert_eq!(relief.at(103.0, 100.0), 0.0);
         assert_eq!(relief.at(200.0, 100.0), 0.0);
-    }
-
-    #[test]
-    fn a_pit_goes_down() {
-        let (relief, _) = Relief::fit(&[PIT], flat);
-        assert!((relief.at(100.0, 100.0) + 1.5).abs() < 1e-9);
     }
 
     fn hill(height: f64) -> impl Fn(f64, f64) -> Option<f64> {

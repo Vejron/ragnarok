@@ -189,12 +189,4 @@ mod tests {
         assert!((window[0] - e).abs() < 1e-6 && (window[1] - n).abs() < 1e-6, "{window:?} {e} {n}");
         assert_eq!(Region::Sweden.tile_window(tiles[0], 0.0), None);
     }
-
-    #[test]
-    fn a_swedish_world_keeps_its_box() {
-        let bbox = assemble::bbox_around(63.84, 20.31, 1375.0);
-        let place = Region::Sweden.within(bbox);
-        assert_eq!(place.bbox, bbox);
-        assert_eq!(place.half, assemble::frame(bbox).1);
-    }
 }

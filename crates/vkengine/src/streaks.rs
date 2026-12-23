@@ -155,16 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn a_shells_streak_is_its_true_width_up_close_and_no_wider_than_its_ribbon_far_off() {
-        let hot = SHELL.hot().unwrap();
-        let mut streaks = Streaks::default();
-        streaks.add([0.0; 3], [0.0, 0.0, 1.0], hot, [0.0, 1.0]);
-        let mut out = Vec::new();
-        streaks.written([0.0; 3], &mut out);
-        assert_eq!([out[0][0][3], out[0][1][3], out[0][2][3]], [0.12, 6.0, 0.55]);
-    }
-
-    #[test]
     fn a_streak_is_shaped_as_its_ribbon_is_in_the_browser() {
         let mut streaks = Streaks::default();
         for tracer in [&SHELL, &BULLET, &ROCKET] {

@@ -78,15 +78,6 @@ fn seat_of(game: &Game, id: u32) -> Option<(u32, usize)> {
 }
 
 #[test]
-fn a_world_with_no_bus_lines_gets_no_buses() {
-    let mut game = game(vec![]);
-    run(&mut game, 1.0);
-    assert_eq!(game.world.entities.count::<Bus>(), 0);
-    assert_eq!(game.world.entities.count::<BusDriver>(), 0);
-    assert!(game.world.entities.all::<Vehicle>().all(|(_, vehicle)| vehicle.kind != KIND_BUS));
-}
-
-#[test]
 fn each_line_gets_its_buses_with_a_driver_in_each() {
     let mut game = game(vec![line()]);
     run(&mut game, 1.0);

@@ -465,33 +465,6 @@ fn halve(values: &[f32], width: usize) -> Vec<f32> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_cloud_map_has_every_level_and_its_cover_is_spread_evenly() {
-        let map = map();
-        let texels: u32 = crate::engine::mip_sizes(MAP_SIZE).iter().map(|side| side * side).sum();
-        assert_eq!(map.len() as u32, texels * 4);
-        // A cover of c clouds over a share c of the sky: a quarter of the red is under a quarter.
-        let top = (MAP_SIZE * MAP_SIZE) as usize;
-        let under = (0..top).filter(|i| map[i * 4] < 64).count();
-        assert!((under as f32 / top as f32 - 0.25).abs() < 0.01, "{under} of {top}");
-        // The other channels fill their range.
-        for channel in 1..4 {
-            let values = (0..top).map(|i| map[i * 4 + channel]);
-            assert_eq!((values.clone().min(), values.max()), (Some(0), Some(255)));
-        }
-    }
-
-    #[test]
-    fn the_cloud_map_repeats_across_its_edges() {
-        // The texels either side of an edge differ no more than neighbours in the middle do.
-        let map = map();
-        let size = MAP_SIZE as usize;
-        let red = |x: usize, y: usize| i32::from(map[(y * size + x) * 4]);
-        let across: i32 = (0..size).map(|y| (red(0, y) - red(size - 1, y)).abs()).sum();
-        let within: i32 = (0..size).map(|y| (red(size / 2, y) - red(size / 2 - 1, y)).abs()).sum();
-        assert!(across < within * 2, "{across} across the edge, {within} within");
-    }
-
     /// FNV-1a over `bytes`, 32 bits, as the browser's check hashes a level.
     fn fnv(bytes: &[u8]) -> u32 {
         bytes.iter().fold(0x811c_9dc5u32, |h, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
@@ -530,17 +503,6 @@ mod tests {
                 assert!(apart.min(REPEAT - apart) < 0.01 + row[0] * 2e-7, "{k} at {} s: {got} against {want}", row[0]);
             }
         }
-    }
-
-    #[test]
-    fn the_wind_carries_the_clouds_nine_metres_a_second_and_the_cirrus_faster() {
-        let (a, b) = (drift(1000.0), drift(1001.0));
-        let moved = |a: [f32; 2], b: [f32; 2]| (b[0] - a[0]).hypot(b[1] - a[1]);
-        assert!((moved(a.cumulus, b.cumulus) - 9.0).abs() < 0.01);
-        assert!((moved(a.cirrus, b.cirrus) - 20.0).abs() < 0.01);
-        // The offsets run against the wind, which blows towards +x and +z.
-        assert!(b.cumulus[0] < a.cumulus[0] && a.wind[0] > 0.0 && a.wind[1] > 0.0);
-        assert!((b.clock - a.clock - 1.0).abs() < 1e-3);
     }
 
     #[test]

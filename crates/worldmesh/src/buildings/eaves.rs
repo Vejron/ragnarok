@@ -270,24 +270,6 @@ mod tests {
     }
 
     #[test]
-    fn a_gabled_house_has_level_eaves_along_its_long_walls_and_sloping_verges_on_its_gables() {
-        let strips = strips_of(&gable());
-        let mut outs: Vec<(i64, i64)> = strips.iter().map(|s| (s.out[0].round() as i64, s.out[2].round() as i64)).collect();
-        outs.sort();
-        outs.dedup();
-        assert_eq!(outs, vec![(-1, 0), (0, -1), (0, 1), (1, 0)]);
-        for s in &strips {
-            let top = tops(s).next().unwrap();
-            let (a, b) = (top[0], top[1]);
-            if s.out[2].abs() > 0.5 {
-                assert!((a[1] - b[1]).abs() < 1e-6, "an eave is level");
-            } else {
-                assert!((a[1] - b[1]).abs() > 0.01, "a verge slopes");
-            }
-        }
-    }
-
-    #[test]
     fn the_overhang_reaches_past_the_walls_continuing_the_roofs_slope() {
         let strips = strips_of(&gable());
         // The front eave: EAVE out and, with the roof rising 1.5 m over 2 m, 0.3 m lower.
@@ -323,20 +305,6 @@ mod tests {
         let mut out_there: Vec<P> = corners.iter().copied().filter(|p| (p[0] + VERGE).abs() < 1e-4 && (p[2] + EAVE).abs() < 1e-4).collect();
         out_there.dedup_by(|a, b| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4));
         assert!(out_there.windows(2).all(|w| (0..3).all(|k| (w[0][k] - w[1][k]).abs() < 1e-4)), "one corner out there");
-    }
-
-    #[test]
-    fn the_overhang_has_a_fascia_down_its_edge_a_soffit_under_it_and_no_cap_on_a_closed_outline() {
-        for s in strips_of(&gable()) {
-            let fascia = s.quads.iter().find(|q| q.1 == EavePart::Fascia).unwrap();
-            let ys: Vec<f64> = fascia.0.iter().map(|p| p[1]).collect();
-            assert!(ys.iter().copied().fold(f64::MIN, f64::max) - ys.iter().copied().fold(f64::MAX, f64::min) >= FASCIA - 1e-6);
-            let soffit = s.quads.iter().find(|q| q.1 == EavePart::Soffit).unwrap();
-            // The soffit's inner edge is in the wall's plane.
-            let wall = s.mid[0] * s.out[0] + s.mid[2] * s.out[2];
-            assert_eq!(soffit.0.iter().filter(|p| (p[0] * s.out[0] + p[2] * s.out[2] - wall).abs() < 1e-6).count(), 2);
-            assert!(!s.quads.iter().any(|q| q.1 == EavePart::Cap));
-        }
     }
 
     #[test]

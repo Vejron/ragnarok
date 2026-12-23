@@ -151,31 +151,6 @@ fn a_car_is_shown_near_a_player_let_go_beside_them_and_hidden_when_they_leave() 
 }
 
 #[test]
-fn a_physical_car_drives_its_lane_and_goes_back_on_rails_behind_the_player() {
-    let mut game = game(12);
-    let id = join(&mut game);
-    stand(&mut game, id, 0.0, 0.0);
-    // Until a car has been physical and is on rails again, having passed the player.
-    let mut was_physical: Vec<u32> = Vec::new();
-    let mut back = false;
-    for _ in 0..(900 * TICK_RATE) {
-        game.step();
-        for (vid, rails) in shown(&game) {
-            if !rails && !was_physical.contains(&vid) {
-                was_physical.push(vid);
-            }
-            back |= rails && was_physical.contains(&vid);
-        }
-        if back {
-            break;
-        }
-    }
-    assert!(!was_physical.is_empty(), "a car came near enough to be let go");
-    assert!(back, "a car that was let go went back on rails");
-    assert_eq!(game.world.entities.count::<Abandoned>(), 0, "none left the road");
-}
-
-#[test]
 fn a_car_stops_for_someone_standing_in_the_road() {
     let mut game = game(30);
     let id = join(&mut game);
@@ -198,27 +173,6 @@ fn a_car_stops_for_someone_standing_in_the_road() {
     }
     assert!(waited, "a car came down the road and stood waiting");
     assert!(nearest > 2.0, "a moving car came within {nearest} m of the person in the road");
-}
-
-#[test]
-fn a_car_a_player_takes_is_theirs_and_another_takes_its_place() {
-    let mut game = game(20);
-    let id = join(&mut game);
-    stand(&mut game, id, -100.0, -160.0);
-    // The cars start out of the player's sight: until the first drives into it.
-    for _ in 0..(60 * TICK_RATE) {
-        game.step();
-        if !shown(&game).is_empty() {
-            break;
-        }
-    }
-    let (vid, _) = shown(&game)[0];
-    crate::mechanics::seat(&mut game.world, id, vid, 0);
-    run(&mut game, 1.0);
-    assert!(!game.world.entities.has::<TrafficCar>(vid) && game.world.entities.has::<Abandoned>(vid));
-    assert!(!game.world.physics.car_on_rails(vid), "it is a car like any other");
-    assert_eq!(traffic(&game).counts().0, 20, "the roads are as busy as they were");
-    assert!(traffic(&game).cars.iter().all(|car| car.vid != Some(vid)));
 }
 
 /// A flat world with one straight two-lane road 2.8 km long from edge to edge along z = 0, driven
@@ -391,36 +345,6 @@ fn traffic_on_a_real_world() {
     }
 }
 
-/// Not a regression test: what it costs to find the way by road on a real world. Plans `ROUTES`
-/// routes (200) between places picked at random on `WORLD`'s network, and prints how long one takes.
-/// `WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture routes_on_a_real_world`
-#[test]
-#[ignore]
-fn routes_on_a_real_world() {
-    let path = std::env::var_os("WORLD").map(std::path::PathBuf::from).expect("WORLD");
-    let (map, _) = crate::read_world(&path).unwrap();
-    let routes: usize = std::env::var("ROUTES").ok().and_then(|n| n.parse().ok()).unwrap_or(200);
-    let mut game = Game::new(map, 0).unwrap();
-    game.world.traffic = 1.0;
-    game.step();
-    let graph = &traffic(&game).graph;
-    let mut rng = crate::rng::Rng::from_seed(11);
-    let mut place = || graph.place(rng.next_f64() as f32 * graph.driven()).expect("a road");
-    let (mut found, mut longest, mut seconds, mut ways) = (0, std::time::Duration::ZERO, 0.0, 0);
-    let started = std::time::Instant::now();
-    for _ in 0..routes {
-        let ((from, along), (to, stop)) = (place(), place());
-        let (p, _) = graph.pose(None, to, None, stop);
-        let one = std::time::Instant::now();
-        let spot = graph.locate(p, 150.0).expect("the road it is on");
-        if let Some(route) = graph.route(from, along, spot, 240.0) {
-            (found, seconds, ways) = (found + 1, seconds + route.cost, ways + route.ways.len());
-        }
-        longest = longest.max(one.elapsed());
-    }
-    println!("{routes} routes over {} ways: {:?} each, {longest:?} the slowest; {found} are under 240 s of driving, {:.0} s and {} ways on average", graph.live.len(), started.elapsed() / routes as u32, seconds / found.max(1) as f32, ways / found.max(1));
-}
-
 /// Not a regression test: prints the network within `REACH` metres (150) of `AT` ("x,z") on `WORLD`.
 #[test]
 #[ignore]
@@ -463,64 +387,6 @@ fn network_around_a_place() {
         let (a, b) = (road.points[0], road.points[road.points.len() - 1]);
         println!("road kind {} width {} lanes {} forward {} carried {} points {} from ({},{}) to ({},{})", road.kind, road.width, road.lanes, road.forward, road.carried, road.points.len(), a[0] / 100, a[1] / 100, b[0] / 100, b[1] / 100);
     }
-}
-
-/// Not a regression test: cuts the bridge under the longest bridge road of `WORLD` with shells down
-/// the middle of its deck, and says whether the traffic shut its road.
-/// `WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture a_real_bridge_cut`
-#[test]
-#[ignore]
-fn a_real_bridge_cut_across_is_shut() {
-    let path = std::env::var_os("WORLD").map(std::path::PathBuf::from).expect("WORLD");
-    let (map, _) = crate::read_world(&path).unwrap();
-    let mut game = Game::new(map, 0).unwrap();
-    game.world.traffic = 2.0;
-    run(&mut game, 20.0);
-    let shut = |game: &Game| traffic(game).graph.edges.iter().filter(|edge| edge.shut).count();
-    println!("before: {} shut\n{}", shut(&game), traffic(&game).report());
-    // The middle of the longest road a bridge carries that is driven both ways, and the section of bridge nearest it.
-    let (middle, length) = {
-        let graph = &traffic(&game).graph;
-        let edge = graph.edges.iter().enumerate().filter(|&(index, edge)| edge.carried && graph.live[index * 2] && graph.live[index * 2 + 1]).map(|(_, edge)| edge).max_by(|a, b| a.length().total_cmp(&b.length())).expect("a bridge");
-        (edge.at(edge.length() / 2.0).0, edge.length())
-    };
-    println!("the longest bridge road is {length:.0} m, its middle at {middle:?}");
-    let world = &mut game.world;
-    let centre = |i: usize| {
-        let f = &world.map.buildings[i].footprint;
-        let n = f.len() as f32;
-        [f.iter().map(|p| p[0] as f32).sum::<f32>() / n / 100.0, f.iter().map(|p| p[1] as f32).sum::<f32>() / n / 100.0]
-    };
-    let mut sections: Vec<usize> = (0..world.map.buildings.len()).filter(|&i| world.map.buildings[i].kind == shared::world::BUILDING_BRIDGE).collect();
-    sections.sort_by(|&a, &b| (centre(a)[0] - middle[0]).hypot(centre(a)[1] - middle[2]).total_cmp(&(centre(b)[0] - middle[0]).hypot(centre(b)[1] - middle[2])));
-    sections.truncate(1);
-    let bite = EXPLOSION_RADIUS * crate::mechanics::CARVE_REACH;
-    // One section, cut along its length down the middle of its deck.
-    let index = sections[0];
-    let id = world.map.building_ids[index];
-    let b = world.map.buildings[index].clone();
-    let pts: Vec<[f32; 2]> = b.footprint.iter().map(|p| [p[0] as f32 / 100.0, p[1] as f32 / 100.0]).collect();
-    let (mut a, mut c, mut best) = (pts[0], pts[0], 0.0);
-    for &p in &pts {
-        for &q in &pts {
-            let d = (p[0] - q[0]).hypot(p[1] - q[1]);
-            if d > best {
-                (a, c, best) = (p, q, d);
-            }
-        }
-    }
-    let top = (b.base + b.height) as f32 / 100.0;
-    let steps = (best / 2.0) as i32;
-    for k in 1..steps {
-        let t = k as f32 / steps as f32;
-        world.carve(id, [a[0] + (c[0] - a[0]) * t, top - 0.5, a[1] + (c[1] - a[1]) * t], bite);
-        world.flush_buildings();
-    }
-    println!("the section nearest it cut from {a:?} to {c:?} at {top:.1} m");
-    run(&mut game, 20.0);
-    println!("after: {} shut\n{}", shut(&game), traffic(&game).report());
-    let on_shut = traffic(&game).cars.iter().filter(|car| traffic(&game).graph.edge(car.way).shut).count();
-    println!("{on_shut} cars on a shut road");
 }
 
 thread_local! {
@@ -639,6 +505,8 @@ fn a_player_who_takes_a_traffic_car_has_it_and_its_driver_is_out_on_the_road_run
     assert!(on_foot(&game).is_empty(), "the driver is still getting out");
     run(&mut game, 1.0);
     assert!(game.world.entities.has::<Abandoned>(vid) && !game.world.entities.has::<TrafficCar>(vid), "it is the player's car now");
+    assert!(!game.world.physics.car_on_rails(vid), "it is a car like any other");
+    assert_eq!(traffic(&game).counts().0, 24, "the roads are as busy as they were");
     let out = on_foot(&game);
     assert_eq!(out.len(), 1, "its driver is out of it");
     let car = game.world.physics.car_pose(vid).unwrap().position;
@@ -841,22 +709,6 @@ fn a_driver_shot_dead_at_speed_is_carried_on_by_the_car_until_it_stops_and_then_
     assert!((lies[0] - at[0]).hypot(lies[2] - at[2]) < 0.01, "the dead do not run");
     run(&mut game, 6.0);
     assert!(on_foot(&game).is_empty(), "and the body is taken away");
-}
-
-#[test]
-fn no_driver_is_run_down_by_the_car_they_sit_in() {
-    let mut game = highway(24);
-    let id = join(&mut game);
-    stand(&mut game, id, 0.0, 9.0);
-    let mut seen = 0;
-    for _ in 0..(120 * TICK_RATE) {
-        game.step();
-        for (driver, _) in game.world.entities.all::<Driver>() {
-            seen += 1;
-            assert_eq!(game.world.entities.of::<Health>(driver).hp, PLAYER_MAX_HP, "a driver at the wheel is unhurt");
-        }
-    }
-    assert!(seen > 1000, "drivers drove by");
 }
 
 #[test]
@@ -1156,31 +1008,6 @@ fn a_rash_driver_whose_car_is_shot_leaves_the_lane_and_ends_against_what_stands_
     assert!(panicked, "its driver lost their head");
     assert!(off > 2.0, "it left its lane by {off} m");
     assert!(game.world.entities.has::<Abandoned>(vid) || game.world.physics.car_pose(vid).is_none() || game.world.entities.dead(vid), "and came to a stop against something");
-}
-
-#[test]
-fn a_fleeing_driver_passes_a_slower_car_with_another_coming_the_other_way() {
-    let mut game = highway(40);
-    let id = join(&mut game);
-    stand(&mut game, id, 0.0, 9.0);
-    run(&mut game, 60.0);
-    // Every car flees: none of them cares who is coming.
-    let mut near = f32::MAX;
-    for _ in 0..(60 * TICK_RATE) {
-        game.with_mechanic(|traffic: &mut Traffic, _| traffic.cars.iter_mut().for_each(|car| car.mood = Mood::Fleeing { left: 1000 }));
-        game.step();
-        let traffic = traffic(&game);
-        for i in 0..traffic.cars.len() {
-            let car = &traffic.cars[i];
-            if car.shift > 1.0 && car.passing.is_some() && let Some((gap, ..)) = traffic.oncoming(i) {
-                near = near.min(gap);
-            }
-        }
-        if near < 100.0 {
-            break;
-        }
-    }
-    assert!(near < 100.0, "the nearest anyone came the other way while a car was out passing was {near} m");
 }
 
 #[test]

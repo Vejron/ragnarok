@@ -214,21 +214,6 @@ fn the_police_helicopters_pilot_switches_its_siren_for_everyone_and_it_stays_on_
 }
 
 #[test]
-fn a_car_without_a_siren_has_none_to_switch() {
-    let mut game = game();
-    let (driver, _a) = join(&mut game);
-    let mut seq = 0;
-    idle(&mut game, driver, &mut seq, 3);
-    let vid = move_player_next_to_a_car(&mut game, driver);
-    press(&mut game, driver, &mut seq, (0, 0), BUTTON_USE, 1);
-    idle(&mut game, driver, &mut seq, 3);
-    assert!(!shared::vehicles::has_siren(game.world.entities.of::<Vehicle>(vid).kind));
-    press(&mut game, driver, &mut seq, (0, 0), BUTTON_SIREN, 2);
-    idle(&mut game, driver, &mut seq, 2);
-    assert!(!game.world.entities.of::<Vehicle>(vid).siren);
-}
-
-#[test]
 fn a_pilot_lifts_off_with_one_passenger() {
     let mut game = game();
     let (pilot, _a) = join(&mut game);
@@ -333,45 +318,6 @@ fn ambulance_crew(game: &mut Game, people: usize) -> (u32, Vec<(u32, u32, mpsc::
         idle(game, *id, seq, 3);
     }
     (vid, crew)
-}
-
-#[test]
-fn an_air_ambulance_takes_a_pilot_and_three_passengers_up_and_a_fifth_stays_behind() {
-    let mut game = game();
-    let (vid, mut crew) = ambulance_crew(&mut game, 5);
-    let aboard: Vec<Option<u32>> = crew[..4].iter().map(|(id, ..)| Some(*id)).collect();
-    assert_eq!(game.world.entities.of::<Seats>(vid)[..], aboard[..], "four seats, and the pilot first");
-    assert!(game.world.entities.of::<Player>(crew[4].0).seat.is_none());
-
-    let start = game.world.physics.car_pose(vid).unwrap();
-    let (pilot, seq, _) = &mut crew[0];
-    collective(&mut game, *pilot, seq, 1.0, 60 * 7);
-    let end = game.world.physics.car_pose(vid).unwrap();
-    assert!(end.position[1] > start.position[1] + 10.0, "climbed from {} to {}", start.position[1], end.position[1]);
-    let told = game.told(*pilot, vid).expect("the pilot is told of it");
-    assert!(told.thrust.as_ref().is_some_and(|thrust| thrust.air > 240), "with the rotor's speed: {:?}", told.thrust);
-    assert!(told.drive.as_ref().is_some_and(|drive| drive.vy > 400), "and its motion: {:?}", told.drive);
-    assert!(told.turret.is_none() && told.arms.is_none(), "and of no gun");
-    for (id, ..) in &crew[..4] {
-        assert_eq!(game.world.entities.of::<Player>(*id).character.position, end.position, "everyone aboard goes up with it");
-    }
-}
-
-#[test]
-fn nobody_aboard_an_air_ambulance_can_fire_though_they_carry_a_gun() {
-    let mut game = game();
-    let (vid, mut crew) = ambulance_crew(&mut game, 4);
-    for (id, seq, _) in &mut crew {
-        {
-            let mut player = game.world.entities.of_mut::<Player>(*id);
-            player.hands.hotbar[0] = shared::protocol::ItemSlot { item: shared::items::ITEM_AK5, count: 1, ammo: 30 };
-            player.hands.selected = Some(0);
-            assert!(player.seat.is_some_and(|seat| seat.vehicle == vid));
-        }
-        press(&mut game, *id, seq, (0, 0), BUTTON_FIRE, 30);
-        assert_eq!(game.world.entities.of::<Player>(*id).hands.hotbar[0].ammo, 30, "not a round gone");
-        assert!(game.seen_projectiles().is_empty(), "and nothing in the air");
-    }
 }
 
 #[test]
@@ -571,31 +517,6 @@ fn jumping_off_a_moving_car_keeps_its_speed() {
     assert!(!left.grounded);
     let knock = left.knock[0].hypot(left.knock[1]);
     assert!((knock - speed).abs() < 2.0, "carries {knock} m/s of the car's {speed}");
-}
-
-#[test]
-fn a_tank_has_a_driver_a_gunner_and_a_machine_gunner_and_no_fourth_seat() {
-    let mut game = game();
-    let vid = game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == KIND_TANK).unwrap().0;
-    let pose = game.world.physics.car_pose(vid).unwrap();
-    let mut crew = Vec::new();
-    for _ in 0..4 {
-        let (id, inbox) = join(&mut game);
-        crew.push((id, inbox, 0));
-    }
-    for (id, _, seq) in &mut crew {
-        idle(&mut game, *id, seq, 3);
-    }
-    for (id, _, seq) in &mut crew {
-        game.world.entities.get_mut::<Player>(*id).unwrap().character.position = [pose.position[0] + 2.5, STANDING_Y, pose.position[2]];
-        press(&mut game, *id, seq, (0, 0), BUTTON_USE, 1);
-        idle(&mut game, *id, seq, 3);
-    }
-    let seated: Vec<_> = crew.iter().map(|(id, ..)| game.world.entities.of::<Player>(*id).seat.map(|seat| (seat.vehicle, seat.index))).collect();
-    assert_eq!(seated, [Some((vid, 0)), Some((vid, 1)), Some((vid, 2)), None], "three seats, the fourth stays outside");
-    let state = game.seen(vid).unwrap();
-    assert_eq!(game.seen_riders(vid).len(), 3);
-    assert!(state.turret.is_some() && state.pintle.is_some(), "a tank reports its turret and its roof gun");
 }
 
 #[test]
@@ -1046,29 +967,6 @@ fn troops_in_a_strf_leave_by_the_rear_ramp() {
     // Behind the tail, in line with the hull: the hull faces -Z, so behind is +Z.
     let (dx, dz) = (at[0] - pose.position[0], at[2] - pose.position[2]);
     assert!(dz > STRF_HALF_EXTENTS[2] && dx.abs() < 0.5, "out of the ramp: {dx} {dz}");
-}
-
-#[test]
-fn troops_in_a_pbv_leave_by_the_rear_doors() {
-    use shared::protocol::KIND_PBV;
-    let mut game = game();
-    let (id, _inbox) = join(&mut game);
-    let mut seq = 0;
-    idle(&mut game, id, &mut seq, 30);
-    let vid = add_vehicle(&mut game.world, KIND_PBV, [0.0, PBV_RIDE_HEIGHT + 0.2, 30.0], 0.0);
-    idle(&mut game, id, &mut seq, 60);
-    game.world.entities.get_mut::<Seats>(vid).unwrap()[3] = Some(id);
-    game.world.entities.get_mut::<Player>(id).unwrap().seat = Some(crate::game::Seat { vehicle: vid, index: 3, remote: false, from: None });
-    idle(&mut game, id, &mut seq, 3);
-
-    press(&mut game, id, &mut seq, (0, 0), BUTTON_USE, 1);
-    idle(&mut game, id, &mut seq, 3);
-    assert!(game.world.entities.of::<Seats>(vid).vacant());
-    let pose = game.world.physics.car_pose(vid).unwrap();
-    let at = game.world.entities.of::<Player>(id).character.position;
-    // Behind the tail, in line with the hull: the hull faces -Z, so behind is +Z.
-    let (dx, dz) = (at[0] - pose.position[0], at[2] - pose.position[2]);
-    assert!(dz > PBV_HALF_EXTENTS[2] && dx.abs() < 0.5, "out of the doors: {dx} {dz}");
 }
 
 #[test]

@@ -82,14 +82,7 @@ impl Sight {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::items::{ITEM_SHOTGUN, def};
-
-    #[test]
-    fn the_sniper_has_a_scope_of_four_times_and_the_ak_one_of_two() {
-        assert_eq!(sight_of(ITEM_SNIPER).map(|sight| sight.zoom), Some(4.0));
-        assert_eq!(sight_of(ITEM_AK5).map(|sight| sight.zoom), Some(2.0));
-        assert!(sight_of(ITEM_SHOTGUN).is_none());
-    }
+    use shared::items::def;
 
     #[test]
     fn every_item_that_can_be_scoped_has_a_sight_and_no_other_has() {

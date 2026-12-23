@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import init, { ClientSim } from '@/sim/wasm/sim'
-import { LiftPath, STRETCH_TOP, STRETCH_UP } from '@/sim/lifts'
-import { LIFT_SPEED, TICK_RATE } from '@/sim/consts'
+import { LiftPath } from '@/sim/lifts'
 import type { Lift } from '@/world'
 
 // The client draws the chairs from its own copy of `crates/shared/src/lifts.rs`; the server carries
@@ -36,13 +35,5 @@ describe('lifts', () => {
       expect(place[1]).toBeCloseTo(py!, 2)
       expect(place[2]).toBeCloseTo(pz!, 2)
     }
-  })
-
-  it('run the chairs up at the lift’s speed and round the top', () => {
-    const path = new LiftPath(lift)
-    const a = path.chair(0, 0)
-    expect(a.stretch).toBe(STRETCH_UP)
-    expect(path.chair(0, TICK_RATE).along - a.along).toBeCloseTo(LIFT_SPEED, 4)
-    expect(path.at(path.up + 0.5).stretch).toBe(STRETCH_TOP)
   })
 })

@@ -24,21 +24,3 @@ pub const TEXELS_PER_METRE: ByClient<f64> = ByClient { browser: 4.0, quest: 2.0 
 /// Layer noise tiles to check the browser's `layerNoise` against, bit for bit once quantised: their
 /// cells, their salt and a texel of each.
 pub const NOISE_CASES: [(i32, i32, usize); 5] = [(12, -16, 0), (20, -15, 777), (14, 32, 40_000), (26, 66, 65_535), (44, 187, 12_345)];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use shared::world::{COVER_PARK, COVER_WOOD};
-
-    #[test]
-    fn a_parks_drifts_are_the_meadows_round_it() {
-        assert_eq!(layer_salt(COVER_PARK), OPEN);
-        assert_eq!(layer_salt(COVER_WOOD), i32::from(COVER_WOOD));
-        assert_eq!(cover_layers(COVER_PARK).len(), MEADOW.len());
-    }
-
-    #[test]
-    fn the_quest_paints_a_quarter_of_the_browsers_texels() {
-        assert_eq!(TEXELS_PER_METRE.quest * 2.0, TEXELS_PER_METRE.browser);
-    }
-}

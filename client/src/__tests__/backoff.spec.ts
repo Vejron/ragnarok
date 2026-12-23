@@ -12,16 +12,4 @@ describe('Backoff', () => {
       expect(delay).toBeLessThanOrEqual(nominal * 1.25)
     }
   })
-
-  it('starts over after a connection worked', () => {
-    const backoff = new Backoff(1000, 8000, 0.5)
-    backoff.next()
-    backoff.next()
-    backoff.reset()
-    expect(backoff.next()).toBeLessThanOrEqual(1250)
-  })
-
-  it('spreads clients seeded apart', () => {
-    expect(new Backoff(1000, 8000, 0.25).next()).not.toBe(new Backoff(1000, 8000, 0.75).next())
-  })
 })

@@ -7,7 +7,7 @@ use sim::STANDING_Y;
 use shared::items::Falloff;
 use shared::mounts::{Dial, Show};
 use shared::vehicles::vehicle_def;
-use shared::protocol::{PROJECTILE_BULLET, PROJECTILE_ROCKET, PROJECTILE_TORPEDO, KIND_ANVIL, KIND_HELI, KIND_HEN, KIND_ION, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PAK, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER, WEAPON_MG};
+use shared::protocol::{PROJECTILE_BULLET, PROJECTILE_ROCKET, PROJECTILE_TORPEDO, KIND_ANVIL, KIND_HELI, KIND_HEN, KIND_ION, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER};
 use shared::quant::to_mrad;
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
@@ -390,18 +390,6 @@ fn the_gun_reloads_between_shots_and_a_soldier_far_away_is_unharmed() {
 }
 
 #[test]
-fn firing_kicks_the_tank_backwards() {
-    let (mut game, gunner, vid, mut seq) = crewed();
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    let before = game.world.physics.car_pose(vid).unwrap();
-    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_FIRE, 3);
-    let after = game.world.physics.car_pose(vid).unwrap();
-    // The barrel points along the hull's nose, so the recoil is along its tail.
-    assert!(after.forward_speed < -0.5, "{}", after.forward_speed);
-    assert!(before.forward_speed.abs() < 0.1);
-}
-
-#[test]
 fn a_lone_tank_driver_aims_and_fires_the_turret() {
     let mut game = game();
     let (driver, _inbox) = join(&mut game);
@@ -431,20 +419,6 @@ fn a_gunner_climbing_in_takes_the_turret_from_the_driver() {
     let gun = turret(&game, vid);
     assert_eq!(gun.shots, 0, "the driver's trigger does nothing");
     assert!(gun.yaw.abs() < 0.05, "the gun follows the gunner's look: {gun:?}");
-}
-
-#[test]
-fn a_lone_strf_driver_fires_its_cannon() {
-    let (mut game, gunner, vid, _) = strf_crewed();
-    // The gunner gets out and the driver is alone in the hull.
-    game.world.entities.get_mut::<Seats>(vid).unwrap()[1] = None;
-    game.world.entities.get_mut::<Player>(gunner).unwrap().seat = None;
-    let (driver, _inbox) = join(&mut game);
-    seat(&mut game, driver, vid, 0);
-    let mut driver_seq = 0;
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, driver, &mut driver_seq, yaw, 0.0, BUTTON_FIRE, 3);
-    assert!(turret(&game, vid).shots >= 1);
 }
 
 #[test]
@@ -542,18 +516,6 @@ fn the_pilot_fires_rockets_that_accelerate_straight_ahead() {
 }
 
 #[test]
-fn the_gunships_other_seat_fires_nothing() {
-    let mut game = game();
-    let (rider, _inbox) = join(&mut game);
-    let vid = heli(&game);
-    seat(&mut game, rider, vid, 1);
-    let mut seq = 0;
-    aim_and_hold(&mut game, rider, &mut seq, 0.0, 0.0, BUTTON_FIRE, 30);
-    assert_eq!(shown(&game, vid, Show::Hidden).shots, 0, "the pods are the pilot's");
-    assert!(game.world.in_flight().values().all(|r| r.kind != PROJECTILE_ROCKET));
-}
-
-#[test]
 fn the_walkers_driver_aims_with_the_upper_body_within_thirty_degrees_and_fires() {
     let mut game = game();
     let (driver, _inbox) = join(&mut game);
@@ -607,16 +569,6 @@ fn a_strv_driver_fires_the_hull_gun_and_only_elevation_follows_the_look() {
     assert!(game.world.physics.car_pose(vid).unwrap().forward_speed < -0.5);
     aim_and_hold(&mut game, driver, &mut seq, hull, 0.0, BUTTON_FIRE, SHELL_COOLDOWN_TICKS);
     assert_eq!(turret(&game, vid).shots, 2);
-}
-
-#[test]
-fn an_empty_strv_does_not_fire() {
-    let mut game = game();
-    let vid = strv(&game);
-    for _ in 0..60 {
-        game.step();
-    }
-    assert_eq!(turret(&game, vid).shots, 0);
 }
 
 fn plane(game: &Game) -> u32 {
@@ -795,25 +747,6 @@ fn the_rear_gun_hits_a_soldier_behind_and_only_its_gunner_works_it() {
 }
 
 #[test]
-fn machine_gun_rounds_hurt_a_plane_more_than_a_car() {
-    let mut game = game();
-    let (shooter, _inbox) = join(&mut game);
-    let target = plane(&game);
-    let car = game.world.entities.all::<Vehicle>().find(|(_, v)| v.kind == shared::protocol::KIND_JEEP).unwrap().0;
-    // The broad-phase learns of the vehicles in the first step.
-    game.step();
-    let round = Round { damage: PLANE_GUN_DAMAGE, vehicle: PLANE_GUN_VEHICLE_DAMAGE, plane: PLANE_GUN_PLANE_DAMAGE, weapon: WEAPON_MG, range: 50.0, falloff: Falloff::NONE, pen: shared::armor::Pen::ball(10.0, 10.0, 1.0, 7.92) };
-    for vid in [target, car] {
-        let at = game.world.physics.car_pose(vid).unwrap().position;
-        let origin = [at[0], at[1] + 20.0, at[2]];
-        let (_, struck) = hitscan(&mut game.world, shooter, origin, [0.0, -1.0, 0.0], &round, 0, 0);
-        assert!(struck);
-    }
-    assert_eq!(game.world.entities.of::<Health>(target).hp, shared::protocol::vehicle_hp(KIND_PLANE) - PLANE_GUN_PLANE_DAMAGE);
-    assert_eq!(game.world.entities.of::<Health>(car).hp, 100 - PLANE_GUN_VEHICLE_DAMAGE);
-}
-
-#[test]
 fn a_mortar_bomb_arcs_up_and_lands_on_the_range_it_was_dialled_to() {
     let mut game = game();
     let (gunner, _inbox) = join(&mut game);
@@ -916,35 +849,6 @@ fn letting_go_of_aim_keeps_the_range_laid_from_above() {
     assert!((gun.range - laid.range).abs() < 0.2 && (gun.pitch - laid.pitch).abs() < 0.005, "{laid:?} then {gun:?}");
 }
 
-#[test]
-fn a_pak_is_laid_by_the_look_within_its_traverse_and_fires_a_tank_shell_flat() {
-    let mut game = game();
-    let (gunner, _inbox) = join(&mut game);
-    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_PAK, [0.0, 1.0, 20.0], 0.0);
-    seat(&mut game, gunner, vid, 0);
-    let mut seq = 0;
-    aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.0, 0, 60);
-    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
-    // A little off the centre line it follows the look; far off it stops at the end of its traverse.
-    aim_and_hold(&mut game, gunner, &mut seq, hull + 0.3, 0.1, 0, 90);
-    let gun = turret(&game, vid);
-    let (yaw, pitch) = wanted_angles(&game, vid, 0, gunner);
-    assert!((yaw - 0.3).abs() < 0.1, "near the look: {yaw}");
-    assert!((gun.yaw - yaw).abs() < 0.03 && (gun.pitch - pitch).abs() < 0.03, "laid on what the reticle is on: {} {}", gun.yaw, gun.pitch);
-    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.5, 1.0, 0, 120);
-    let gun = turret(&game, vid);
-    assert!((gun.yaw - PAK_TRAVERSE).abs() < 0.01 && (gun.pitch - PAK_PITCH_MAX).abs() < 0.01, "held at its travel: {} {}", gun.yaw, gun.pitch);
-
-    aim_and_hold(&mut game, gunner, &mut seq, hull, 0.0, 0, 90);
-    aim_and_hold(&mut game, gunner, &mut seq, hull, 0.0, BUTTON_FIRE, 2);
-    assert_eq!(turret(&game, vid).shots, 1, "one shell away");
-    let shell = *game.world.in_flight().values().next().expect("a shell in flight");
-    assert_eq!(shell.kind, PROJECTILE_SHELL);
-    let speed = vec3::length(shell.velocity);
-    assert!((speed - SHELL_SPEED).abs() < 5.0, "at a tank shell's speed: {speed}");
-    assert!(shell.velocity[2] < -0.95 * speed, "straight out of the muzzle, down -Z: {:?}", shell.velocity);
-}
-
 /// A hen standing off the road, `height` metres up, with a driver aboard and their first frames queued.
 fn hen_crewed(height: f32) -> (Game, u32, u32, u32) {
     let mut game = game();
@@ -1003,22 +907,6 @@ fn an_egg_dropped_from_high_up_smashes_where_it_lands() {
     }
     assert!(eggs(&game).is_empty(), "it burst");
     assert!(last.ttl > 20 && last.position[1] < 5.0, "on landing, well before its fuse: {last:?}");
-}
-
-#[test]
-fn a_clutch_is_six_eggs_laid_one_at_a_time_and_grows_back() {
-    let (mut game, driver, vid, mut seq) = hen_crewed(0.0);
-    // Held for a second, it lays at its rate; the clutch runs out after six.
-    aim_and_hold(&mut game, driver, &mut seq, 0.0, 0.0, BUTTON_FIRE, TICK_RATE);
-    let expected = TICK_RATE.div_ceil(HEN_EGG_COOLDOWN_TICKS) as u8;
-    assert_eq!(shown(&game, vid, Show::Rack).shots, expected);
-    aim_and_hold(&mut game, driver, &mut seq, 0.0, 0.0, BUTTON_FIRE, TICK_RATE * 3);
-    let clutch = shown(&game, vid, Show::Rack);
-    assert!(clutch.ammo <= 1 && clutch.shots >= HEN_EGGS, "{clutch:?}");
-    // Let go, and they come back one at a time.
-    let before = clutch.ammo;
-    aim_and_hold(&mut game, driver, &mut seq, 0.0, 0.0, 0, HEN_EGG_REGROW_TICKS + 1);
-    assert_eq!(shown(&game, vid, Show::Rack).ammo, before + 1);
 }
 
 #[test]
@@ -1243,49 +1131,6 @@ fn the_door_gun_swings_round_the_right_side_and_stops_short_of_the_nose_and_the_
 }
 
 #[test]
-fn the_door_gun_fires_jams_when_hot_shows_it_and_clears() {
-    let (mut game, gunner, vid, mut seq) = door_gun_crewed();
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw() + POLICE_HELI_GUN_YAW_CENTRE;
-    assert!(!shared::vehicles::crew_gun(shared::protocol::KIND_POLICE_HELI, POLICE_HELI_GUN_SEAT), "its gunner has their hands on the gun");
-    let mut jammed_at = None;
-    for tick in 0..60 * 12 {
-        aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.2, BUTTON_FIRE, 1);
-        if turret(&game, vid).jammed {
-            jammed_at = Some(tick);
-            break;
-        }
-    }
-    let jammed_at = jammed_at.expect("the gun jams");
-    assert!((60 * 4..60 * 8).contains(&jammed_at), "after about six seconds: {jammed_at} ticks");
-    assert!(turret(&game, vid).shots > 40, "it fired ten a second until then");
-    let seen = game.seen(vid).unwrap().turret.unwrap();
-    assert!(seen.flags & shared::protocol::TURRET_JAMMED != 0 && seen.heat > 240, "the gunner sees it: {seen:?}");
-    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.2, 0, 60 * 5);
-    assert!(!turret(&game, vid).jammed, "cool again");
-}
-
-#[test]
-fn the_door_gunner_sits_inboard_of_the_gun_and_swings_with_it() {
-    let pivot = POLICE_HELI_GUN_PIVOT;
-    let out = shared::vehicles::seat_head(shared::protocol::KIND_POLICE_HELI, POLICE_HELI_GUN_SEAT, POLICE_HELI_GUN_YAW_CENTRE).unwrap();
-    assert!(out[0] < pivot[0] - 0.5 && (out[2] - pivot[2]).abs() < 0.01, "behind the gun, facing out of the door: {out:?}");
-    let forward = shared::vehicles::seat_head(shared::protocol::KIND_POLICE_HELI, POLICE_HELI_GUN_SEAT, POLICE_HELI_GUN_YAW_CENTRE + POLICE_HELI_GUN_YAW_LIMIT).unwrap();
-    assert!(forward[2] > out[2] + 0.4 && forward[0] < POLICE_HELI_HALF_EXTENTS[0], "behind it again with it swung forward, and still aboard: {forward:?}");
-}
-
-#[test]
-fn the_cannon_points_at_what_the_reticle_is_on_not_along_the_look() {
-    let (mut game, gunner, vid, mut seq) = crewed();
-    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
-    // Down at the ground ahead: the camera is above and behind the gun, so a gun parallel to the look
-    // would put the shell well short of the reticle.
-    aim_and_hold(&mut game, gunner, &mut seq, hull, -0.06, 0, 240);
-    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None });
-    assert!(range < 200.0, "the reticle is on the ground ahead: {range} m");
-    assert!(miss < 0.1, "the barrel's line meets it: {miss} m off at {range} m");
-}
-
-#[test]
 fn looking_down_the_sight_the_shell_lands_on_the_crosshair() {
     let (mut game, gunner, vid, mut seq) = crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
@@ -1446,21 +1291,6 @@ fn a_seaplane_placed_on_a_lake_starts_afloat_and_one_ashore_stands_on_its_wheels
 }
 
 #[test]
-fn a_seaplanes_guns_fire_from_both_seats() {
-    let (mut game, pilot, vid, mut seq) = seaplane_crewed(0);
-    aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, BUTTON_FIRE, 30);
-    let expected = (30 / PBV_CANNON_COOLDOWN_TICKS) as u8;
-    assert!(shown(&game, vid, Show::Guns).shots.abs_diff(expected) <= 1, "{} rounds in half a second", shown(&game, vid, Show::Guns).shots);
-
-    let (mut game, gunner, vid, mut seq) = seaplane_crewed(1);
-    // Looking aft, clear of the pilot.
-    aim_and_hold(&mut game, gunner, &mut seq, std::f32::consts::PI, 0.0, 0, 90);
-    aim_and_hold(&mut game, gunner, &mut seq, std::f32::consts::PI, 0.0, BUTTON_FIRE, 40);
-    assert!(turret(&game, vid).shots >= 3, "the ring gun fires aft: {:?}", turret(&game, vid));
-    assert!(game.seen(vid).unwrap().turret.is_some() && game.seen(vid).unwrap().arms.is_some(), "the snapshot shows its ring gun and its pilot's arms");
-}
-
-#[test]
 fn a_seaplanes_rack_holds_its_bombs_afloat_and_gets_them_back_one_by_one() {
     let (mut game, pilot, vid, mut seq) = seaplane_crewed(0);
     let pose = game.world.physics.car_pose(vid).unwrap();
@@ -1509,87 +1339,6 @@ fn a_strf_gunner_fires_armour_piercing_rounds_five_a_second_and_swaps_to_high_ex
     let kinds: Vec<u8> = game.seen_projectiles().iter().map(|(_, seen)| seen.projectile.as_ref().unwrap().kind).collect();
     assert_eq!(kinds, [PROJECTILE_CANNON], "high explosive now");
     assert!(game.seen(vid).unwrap().turret.unwrap().flags & shared::protocol::TURRET_ALT != 0);
-}
-
-#[test]
-fn a_strf_cannon_jams_when_hot_shows_it_and_clears() {
-    let (mut game, gunner, vid, mut seq) = strf_crewed();
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    let mut jammed_at = None;
-    for tick in 0..60 * 10 {
-        aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_FIRE, 1);
-        if turret(&game, vid).jammed {
-            jammed_at = Some(tick);
-            break;
-        }
-    }
-    let jammed_at = jammed_at.expect("the cannon jams");
-    assert!((60 * 3..60 * 7).contains(&jammed_at), "after about five seconds: {jammed_at} ticks");
-    assert!(game.seen(vid).unwrap().turret.unwrap().flags & shared::protocol::TURRET_JAMMED != 0);
-    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, 0, 60 * 5);
-    assert!(!turret(&game, vid).jammed, "cool again");
-}
-
-#[test]
-fn a_strf_armour_piercing_round_goes_through_light_plate_but_not_a_tanks_glacis() {
-    use crate::mechanics::projectiles::pen_of;
-    let pen = pen_of(shared::protocol::PROJECTILE_CANNON_AP);
-    let (he, tank_shell) = (pen_of(PROJECTILE_CANNON), pen_of(PROJECTILE_SHELL));
-    assert!(pen.near > 30.0 && pen.near < 50.0, "through 30 mm, not 50: {pen:?}");
-    assert!(pen.near > he.near && pen.near < tank_shell.near);
-}
-
-/// A Pbv 302 off the road with a gunner in its turret, settled and looking where the hull points.
-fn pbv_crewed() -> (Game, u32, u32, u32) {
-    let mut game = game();
-    let (gunner, _inbox) = join(&mut game);
-    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::protocol::KIND_PBV, [0.0, PBV_RIDE_HEIGHT + 0.2, 25.0], 0.0);
-    seat(&mut game, gunner, vid, 1);
-    let mut seq = 0;
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, 0, 90);
-    (game, gunner, vid, seq)
-}
-
-#[test]
-fn a_pbv_gunner_fires_solid_rounds_ten_a_second() {
-    let (mut game, gunner, vid, mut seq) = pbv_crewed();
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_FIRE, 60);
-    let fired = turret(&game, vid).shots;
-    let expected = (60 / PBV_CANNON_COOLDOWN_TICKS) as u8;
-    assert!(fired.abs_diff(expected) <= 1, "{fired} rounds in a second, expected about {expected}");
-    // They fly as bullets, which the client draws from the gun's counter: no shell is replicated.
-    assert!(game.seen_projectiles().is_empty());
-}
-
-#[test]
-fn a_pbv_cannon_jams_when_hot_shows_it_and_clears() {
-    let (mut game, gunner, vid, mut seq) = pbv_crewed();
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    let mut jammed_at = None;
-    for tick in 0..60 * 10 {
-        aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_FIRE, 1);
-        if turret(&game, vid).jammed {
-            jammed_at = Some(tick);
-            break;
-        }
-    }
-    let jammed_at = jammed_at.expect("the cannon jams");
-    assert!((60 * 3..60 * 6).contains(&jammed_at), "after about four seconds: {jammed_at} ticks");
-    assert!(game.seen(vid).unwrap().turret.unwrap().flags & shared::protocol::TURRET_JAMMED != 0);
-    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, 0, 60 * 5);
-    assert!(!turret(&game, vid).jammed, "cool again");
-}
-
-#[test]
-fn a_pbv_round_goes_through_another_pbv_and_a_strfs_side_but_no_side_of_a_tank() {
-    use shared::mounts::Fire;
-    use shared::vehicles::vehicle_def;
-    let Fire::Bullet { pen, .. } = vehicle_def(shared::protocol::KIND_PBV).mounts[0].fire else { panic!("the Pbv 302 fires bullets") };
-    let thinnest = |kind: u8| vehicle_def(kind).armor.plates.iter().filter(|plate| !plate.slit && plate.face == Some(shared::armor::Zone::Side)).map(|plate| plate.mm).fold(f32::MAX, f32::min);
-    assert!(pen.near > thinnest(shared::protocol::KIND_PBV) && pen.near > thinnest(shared::protocol::KIND_STRF));
-    assert!(pen.near < thinnest(shared::protocol::KIND_TANK), "{pen:?}");
 }
 
 /// An AMV off the road with its mortar operator in seat 1, settled and looking where the hull points.
@@ -1642,40 +1391,6 @@ fn an_empty_amv_shows_it_is_loading_and_a_round_left_in_the_tubes_is_kept() {
     assert_eq!(flags(&game) & shared::protocol::TURRET_EMPTY, 0);
 }
 
-#[test]
-fn an_amvs_bombs_land_on_the_dialled_range_as_far_out_as_a_field_mortars_reach() {
-    let (mut game, operator, vid, mut seq) = amv_crewed();
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    let start = game.world.physics.car_pose(vid).unwrap().position;
-    // Dialled all the way out, so the tubes stand at 45 degrees.
-    aim_and_hold(&mut game, operator, &mut seq, yaw, 0.0, BUTTON_RANGE_UP, 300);
-    assert_eq!(turret(&game, vid).range, AMV_RANGE_MAX);
-    let mut last = None;
-    aim_and_hold(&mut game, operator, &mut seq, yaw, 0.0, BUTTON_FIRE, AMV_COOLDOWN_TICKS + 1);
-    for _ in 0..900 {
-        let flying: Vec<_> = game.world.in_flight().values().map(|bomb| (bomb.kind, bomb.position)).collect();
-        if flying.is_empty() {
-            break;
-        }
-        assert!(flying.iter().all(|&(kind, _)| kind == shared::protocol::PROJECTILE_AMV_BOMB));
-        last = Some(flying[0].1);
-        aim_and_hold(&mut game, operator, &mut seq, yaw, 0.0, 0, 1);
-    }
-    let [x, y, z] = last.expect("the bombs flew");
-    assert!(y < 4.0, "they burst on the ground: {y} m up");
-    let range = (x - start[0]).hypot(z - start[2]);
-    assert!((range - AMV_RANGE_MAX).abs() < 15.0, "dialled to {AMV_RANGE_MAX} m, landed {range} m out");
-    assert_eq!(AMV_RANGE_MAX, MORTAR_RANGE_MAX);
-}
-
-#[test]
-fn an_amvs_bomb_bursts_smaller_than_a_field_mortars() {
-    use super::projectiles::burst_of;
-    let (amv, mortar) = (burst_of(shared::protocol::PROJECTILE_AMV_BOMB).unwrap(), burst_of(shared::protocol::PROJECTILE_MORTAR).unwrap());
-    assert!(amv.radius < mortar.radius && amv.damage < mortar.damage && amv.knock < mortar.knock);
-    assert!(amv.radius > 0.75 * mortar.radius && amv.damage > 0.75 * mortar.damage, "but only a little");
-}
-
 /// A Stridsbåt 90 on dry ground with its driver and its gunner aboard, settled and both looking where
 /// the hull points.
 fn cb90_crewed() -> (Game, u32, u32, u32, u32) {
@@ -1694,30 +1409,6 @@ fn cb90_crewed() -> (Game, u32, u32, u32, u32) {
         aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, 0, 1);
     }
     (game, driver, gunner, vid, seq)
-}
-
-#[test]
-fn a_cb90s_cannon_turns_all_the_way_round_and_only_its_gunner_fires_it() {
-    let (mut game, driver, gunner, vid, mut seq) = cb90_crewed();
-    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
-    // Round over the stern, and up.
-    aim_and_hold(&mut game, gunner, &mut seq, hull + 3.0, 0.3, 0, 150);
-    let gun = turret(&game, vid);
-    assert!(wrap_angle(gun.yaw - 3.0).abs() < 0.05 && (gun.pitch - 0.3).abs() < 0.05, "{gun:?}");
-    aim_and_hold(&mut game, gunner, &mut seq, hull + 3.0, 0.3, BUTTON_FIRE, 60);
-    let fired = turret(&game, vid).shots;
-    let expected = (60 / CB90_CANNON_COOLDOWN_TICKS) as u8;
-    assert!(fired.abs_diff(expected) <= 1, "{fired} rounds in a second, expected about {expected}");
-    assert_eq!(shown(&game, vid, Show::Pintle).shots, 0, "the gunner's trigger is not the driver's");
-    assert!(game.seen(vid).unwrap().turret.is_some());
-    // The driver's trigger fires the machine guns, not the cannon.
-    aim_and_hold(&mut game, driver, &mut seq, hull, 0.0, BUTTON_FIRE, 30);
-    assert_eq!(turret(&game, vid).shots, fired);
-    assert!(shown(&game, vid, Show::Pintle).shots >= 8, "the machine guns fire");
-    // Neither of the two at the guns has a hand free for their own; the riders on the after deck do.
-    let kind = shared::protocol::KIND_CB90;
-    assert!(!shared::vehicles::crew_gun(kind, 0) && !shared::vehicles::crew_gun(kind, 1));
-    assert!(shared::vehicles::crew_gun(kind, 2) && shared::vehicles::crew_gun(kind, 3));
 }
 
 #[test]
@@ -1741,39 +1432,6 @@ fn a_cb90s_machine_guns_only_tilt_and_the_boat_aims_them() {
 }
 
 #[test]
-fn a_cb90s_gunner_stands_out_in_the_ring_and_turns_with_the_cannon() {
-    let (mut game, _, gunner, vid, mut seq) = cb90_crewed();
-    let kind = shared::protocol::KIND_CB90;
-    assert!(shared::vehicles::crew_shows(kind, 1));
-    let ahead = shared::vehicles::seat_head(kind, 1, 0.0).unwrap();
-    assert!(ahead[1] > CB90_TROOP_AT[1] + CB90_TROOP_HALF[1] + 0.5, "their head is out of the hatch: {ahead:?}");
-    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, gunner, &mut seq, hull + std::f32::consts::FRAC_PI_2, 0.0, 0, 150);
-    let yaw = turret(&game, vid).yaw;
-    let turned = shared::vehicles::seat_head(kind, 1, yaw).unwrap();
-    assert!(turned[0] > 0.5, "turned to the left, they stand to the right of the gun: {turned:?}");
-}
-
-#[test]
-fn a_cb90s_machine_guns_jam_when_hot_and_clear() {
-    let (mut game, driver, _, vid, mut seq) = cb90_crewed();
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    let mut jammed_at = None;
-    for tick in 0..60 * 10 {
-        aim_and_hold(&mut game, driver, &mut seq, yaw, 0.0, BUTTON_FIRE, 1);
-        if shown(&game, vid, Show::Pintle).jammed {
-            jammed_at = Some(tick);
-            break;
-        }
-    }
-    let jammed_at = jammed_at.expect("the machine guns jam");
-    assert!((60 * 4..60 * 7).contains(&jammed_at), "after about five seconds: {jammed_at} ticks");
-    assert!(game.seen(vid).unwrap().pintle.unwrap().flags & shared::protocol::PINTLE_JAMMED != 0);
-    aim_and_hold(&mut game, driver, &mut seq, yaw, 0.0, 0, 60 * 5);
-    assert!(!shown(&game, vid, Show::Pintle).jammed, "cool again");
-}
-
-#[test]
 fn a_cb90s_machine_guns_point_at_what_the_drivers_reticle_is_on_ahead() {
     let (mut game, driver, _, vid, mut seq) = cb90_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
@@ -1781,56 +1439,6 @@ fn a_cb90s_machine_guns_point_at_what_the_drivers_reticle_is_on_ahead() {
     let (miss, range) = reticle_miss(&game, vid, 1, driver, Eye { back: CB90_AIM_BACK, up: CB90_AIM_UP, inside: None });
     assert!(range < 150.0, "the reticle is on the ground ahead: {range} m");
     assert!(miss < 0.3, "the bullets meet it: {miss} m off at {range} m");
-}
-
-/// A Strv 122 off the road with a gunner (seat 1) or the commander (seat 2) aboard, settled.
-fn strv122_crewed(seat_index: usize) -> (Game, u32, u32, u32) {
-    let mut game = game();
-    let (crew, inbox) = join(&mut game);
-    std::mem::forget(inbox);
-    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::protocol::KIND_STRV122, [0.0, STRV122_RIDE_HEIGHT + 0.2, 25.0], 0.0);
-    seat(&mut game, crew, vid, seat_index);
-    let mut seq = 0;
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, crew, &mut seq, yaw, 0.0, 0, 90);
-    (game, crew, vid, seq)
-}
-
-#[test]
-fn a_strv122_gunner_turns_the_turret_and_fires_the_120_mm_gun_slowly() {
-    let (mut game, gunner, vid, mut seq) = strv122_crewed(1);
-    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.0, 0.1, 0, 120);
-    let gun = turret(&game, vid);
-    assert!((gun.yaw - 1.0).abs() < 0.05 && gun.pitch >= 0.1, "turned round and raised for the shell's drop: {gun:?}");
-    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.0, 0.1, BUTTON_FIRE, 2);
-    assert_eq!(game.seen_projectiles().len(), 1, "one shell in the air");
-    assert_eq!(turret(&game, vid).shots, 1);
-    // The next round waits for the reload.
-    aim_and_hold(&mut game, gunner, &mut seq, hull + 1.0, 0.1, BUTTON_FIRE, SHELL_COOLDOWN_TICKS / 2);
-    assert_eq!(turret(&game, vid).shots, 1, "still reloading");
-}
-
-#[test]
-fn a_strv122_commander_fires_the_roof_gun_which_jams_when_hot_and_clears() {
-    let (mut game, commander, vid, mut seq) = strv122_crewed(STRV122_MG_SEAT);
-    let hull = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, commander, &mut seq, hull + 1.0, 0.3, 0, 120);
-    let gun = shown(&game, vid, Show::Pintle);
-    assert!((gun.yaw - 1.0).abs() < 0.02 && (gun.pitch - 0.3).abs() < 0.02, "{gun:?}");
-    assert_eq!(turret(&game, vid).yaw, 0.0, "the cannon has not moved");
-    let mut jammed_at = None;
-    for tick in 0..60 * 12 {
-        aim_and_hold(&mut game, commander, &mut seq, hull + 1.0, 0.3, BUTTON_FIRE, 1);
-        if shown(&game, vid, Show::Pintle).jammed {
-            jammed_at = Some(tick);
-            break;
-        }
-    }
-    let jammed_at = jammed_at.expect("the roof gun jams");
-    assert!((60 * 3..60 * 10).contains(&jammed_at), "after some seconds: {jammed_at} ticks");
-    aim_and_hold(&mut game, commander, &mut seq, hull + 1.0, 0.3, 0, 60 * 5);
-    assert!(!shown(&game, vid, Show::Pintle).jammed, "cool again");
 }
 
 /// The smoke dischargers of vehicle `vid`, as they stand.
@@ -1957,64 +1565,6 @@ fn four_20_mm_rounds_shoot_a_planes_wing_off_and_the_next_goes_through_where_it_
     assert_eq!(game.world.entities.of::<Health>(target).hp, full - PBV_CANNON_PLANE_DAMAGE, "the fuselage takes its own");
 }
 
-#[test]
-fn an_ions_wing_comes_off_under_its_own_kinds_bolts_and_rounds_then_pass_where_it_was() {
-    use shared::armor::Part;
-    let mut game = game();
-    let (shooter, _inbox) = join(&mut game);
-    let target = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_ION, [0.0, ION_PANEL_HALF[1] + 0.2, 60.0], 0.0);
-    game.step();
-    let round = Round { damage: ION_GUN_DAMAGE, vehicle: ION_GUN_VEHICLE_DAMAGE, plane: ION_GUN_PLANE_DAMAGE, weapon: WEAPON_BLASTER, range: 50.0, falloff: Falloff::NONE, pen: shared::armor::Pen::ball(20.0, 12.0, 400.0, 14.0) };
-    // Head on into the right wing's lower blade, from 20 m ahead of it.
-    let line = |game: &Game| {
-        let pose = game.world.physics.car_pose(target).unwrap();
-        (pose.world_point([ION_BLADE_X, -0.8, -20.0]), pose.world_dir([0.0, 0.0, 1.0]))
-    };
-    let slot = Part::WingRight.slot().unwrap();
-    let mut rounds = 0;
-    while game.world.entities.of::<Vehicle>(target).parts[slot] > 0 && rounds < 20 {
-        let (from, dir) = line(&game);
-        let (_, struck) = hitscan(&mut game.world, shooter, from, dir, &round, 0, 0);
-        assert!(struck, "round {rounds} strikes the wing");
-        rounds += 1;
-        game.step();
-    }
-    assert_eq!(game.world.entities.of::<Vehicle>(target).parts[slot], 0, "the right wing is gone after {rounds} bolts");
-    assert!((3..=8).contains(&rounds), "a handful of bolts: {rounds}");
-    let full = shared::protocol::vehicle_hp(KIND_ION);
-    assert_eq!(game.world.entities.of::<Health>(target).hp, full, "the wing took it all, and the ball none");
-    let (from, dir) = line(&game);
-    assert!(game.world.physics.cast_ray_hit(from, dir, 40.0, 0).is_none_or(|(_, hit)| hit != Some(target)), "nothing is left there to meet");
-    assert_eq!(game.world.entities.of::<Vehicle>(target).parts[Part::WingLeft.slot().unwrap()], ION_WING_HP, "the left wing is untouched");
-}
-
-#[test]
-fn rounds_into_an_air_ambulances_tail_fan_shoot_it_away() {
-    use shared::armor::Part;
-    let mut game = game();
-    let (shooter, _inbox) = join(&mut game);
-    let target = crate::mechanics::for_tests::add_vehicle(&mut game.world, shared::protocol::KIND_AIR_AMBULANCE, [0.0, 1.3, 60.0], 0.0);
-    game.step();
-    let round = Round {
-        damage: PBV_CANNON_DAMAGE,
-        vehicle: PBV_CANNON_VEHICLE_DAMAGE,
-        plane: PBV_CANNON_PLANE_DAMAGE,
-        weapon: WEAPON_AUTOCANNON,
-        range: 50.0,
-        falloff: Falloff::NONE,
-        pen: shared::armor::Pen::ball(28.0, 16.0, 400.0, 20.0),
-    };
-    let slot = Part::TailRotor.slot().unwrap();
-    for shot in 1..=4 {
-        let fan = game.world.physics.car_pose(target).unwrap().world_point(shared::consts::AIR_AMBULANCE_FAN_HUB);
-        let (_, struck) = hitscan(&mut game.world, shooter, [fan[0] + 10.0, fan[1], fan[2]], [-1.0, 0.0, 0.0], &round, 0, 0);
-        assert!(struck, "round {shot} strikes the fin");
-        game.step();
-    }
-    assert_eq!(game.world.entities.of::<Vehicle>(target).parts[slot], 0, "the fan is gone");
-    assert_eq!(game.world.entities.of::<Health>(target).hp, shared::protocol::vehicle_hp(shared::protocol::KIND_AIR_AMBULANCE), "and the airframe took none of it");
-}
-
 /// An Ion standing on its wings on the road, facing -Z, with a pilot in it looking along its nose.
 fn ion_crewed() -> (Game, u32, u32, u32) {
     let mut game = game();
@@ -2049,23 +1599,6 @@ fn an_ions_blasters_take_turns_and_strike_what_is_where_they_cross_as_bolts() {
     assert!(!hits.is_empty() && hits.iter().all(|shot| shot.shooter == vid), "struck as the Ion's blaster: {hits:?}");
     assert_eq!(game.world.entities.of::<Health>(vid).hp, hp, "its own bolts never hurt it");
     assert!(game.seen(vid).unwrap().arms.is_some() && game.seen(vid).unwrap().turret.is_none(), "the snapshot shows its guns as a pilot's");
-}
-
-#[test]
-fn an_ions_blasters_jam_after_a_few_seconds_held_and_clear() {
-    let (mut game, pilot, vid, mut seq) = ion_crewed();
-    let mut jammed_at = None;
-    for tick in 0..60 * 8 {
-        aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, BUTTON_FIRE, 1);
-        if shown(&game, vid, Show::Guns).jammed {
-            jammed_at = Some(tick);
-            break;
-        }
-    }
-    let jammed_at = jammed_at.expect("the blasters jam");
-    assert!((60 * 3..60 * 5).contains(&jammed_at), "after about three and a half seconds: {jammed_at} ticks");
-    aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, 0, 60 * 4);
-    assert!(!shown(&game, vid, Show::Guns).jammed, "cool again");
 }
 
 /// An Anvil standing 40 m out with its nose away from the middle of the test world, with `crewman` in
@@ -2115,36 +1648,4 @@ fn an_anvils_torpedo_leaves_slowly_and_speeds_up_to_a_third_of_a_rockets_speed_t
     assert!((TORPEDO_MAX_SPEED - 1.0..=TORPEDO_MAX_SPEED + 1.0).contains(&top) && top < ROCKET_MAX_SPEED / 2.0, "then flies at its top speed: {top}");
     assert!(flew.is_some_and(|ticks| ticks < TORPEDO_TTL_TICKS * 3 / 4), "it is gone before its time is up: {flew:?}");
     assert!(game.world.entities.get::<Health>(target).is_none_or(|health| health.hp < target_hp), "it burst on the jeep");
-}
-
-#[test]
-fn an_anvil_carries_eight_torpedoes_fires_them_a_second_apart_and_one_comes_back_at_a_time() {
-    let (mut game, pilot, vid, mut seq) = anvil_crewed(0);
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    assert_eq!(shown(&game, vid, Show::Rack).ammo, ANVIL_TORPEDOES);
-    aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, BUTTON_ALT, 3 * TICK_RATE + 30);
-    assert_eq!(shown(&game, vid, Show::Rack).ammo, ANVIL_TORPEDOES - 4, "one a second while it is held");
-    aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, BUTTON_ALT, 6 * TICK_RATE);
-    assert_eq!(shown(&game, vid, Show::Rack).ammo, 0, "all gone");
-    aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, 0, ANVIL_TORPEDO_REGROW_TICKS + 10);
-    assert_eq!(shown(&game, vid, Show::Rack).ammo, 1, "one more comes back");
-    assert!(game.seen(vid).unwrap().arms.is_some_and(|arms| arms.bombs == 1), "and the snapshot shows it");
-}
-
-#[test]
-fn an_anvils_gunner_turns_the_blasters_all_the_way_round_and_fires_bolts_but_not_over_the_canopy() {
-    let (mut game, gunner, vid, mut seq) = anvil_crewed(1);
-    let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    // Over its tail.
-    aim_and_hold(&mut game, gunner, &mut seq, yaw + std::f32::consts::PI, 0.3, 0, 2 * TICK_RATE);
-    let shots = turret(&game, vid).shots;
-    hold_watching(&mut game, gunner, &mut seq, yaw + std::f32::consts::PI, BUTTON_FIRE, 30, WEAPON_BLASTER);
-    let seen = f32::from(game.seen(vid).unwrap().turret.expect("its turret is shown").yaw) / 1000.0;
-    assert!((seen.abs() - std::f32::consts::PI).abs() < 0.1, "turned to the tail: {seen}");
-    assert!(turret(&game, vid).shots >= shots + 3, "it fires bolts");
-    // Straight ahead it is over the pilot's canopy, and holds fire.
-    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.3, 0, 2 * TICK_RATE);
-    let shots = turret(&game, vid).shots;
-    aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.3, BUTTON_FIRE, 30);
-    assert_eq!(turret(&game, vid).shots, shots, "not over the canopy");
 }

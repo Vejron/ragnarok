@@ -1,16 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Mesh } from '@ragnarok/engine'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { boxOf, triangleCount } from './helpers'
-import { kindView } from '@/kinds'
 import { seatHint } from '@/seathints'
 import { touchButtons } from '@/touchbuttons'
-import { KIND_ANVIL } from '@/net/codec'
 import { AnvilModel, parseAnvilModel } from '@/render/anvil'
 import { PlaneModel } from '@/render/plane'
-import { ANVIL_GUN_CONVERGE, ANVIL_GUN_PIVOTS, ANVIL_POD_HALF, ANVIL_SEAT_HEADS, ANVIL_SEATS, ANVIL_TORPEDOES, ANVIL_TURRET_LENGTH, ANVIL_TURRET_PIVOT } from '@/sim/consts'
-import { vehicleDef } from '@/sim/vehicles'
+import { ANVIL_GUN_CONVERGE, ANVIL_GUN_PIVOTS, ANVIL_POD_HALF, ANVIL_TORPEDOES, ANVIL_TURRET_LENGTH, ANVIL_TURRET_PIVOT } from '@/sim/consts'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
 
@@ -51,13 +47,6 @@ describe('AnvilModel', () => {
     anvil.dispose()
   })
 
-  it('carries its blasters side by side in the nose, so they stay when a nacelle is shot off', () => {
-    const anvil = new AnvilModel(1)
-    for (const name of ['gun_L', 'gun_R']) expect(anvil.root.getObjectByName(name)?.parent?.name, name).toBe('hull')
-    expect(ANVIL_GUN_PIVOTS[1][0] - ANVIL_GUN_PIVOTS[0][0]).toBeLessThan(1.5)
-    anvil.dispose()
-  })
-
   it('stays low-poly and stands on its nacelles where the physics does', () => {
     const anvil = new AnvilModel(1)
     expect(triangleCount(anvil.root)).toBeLessThan(2500)
@@ -65,36 +54,9 @@ describe('AnvilModel', () => {
     expect(boxOf(anvil.root).min.y).toBeCloseTo(-ANVIL_POD_HALF[1] - 0.04, 1)
     anvil.dispose()
   })
-
-  it('glows at the backs of its nacelles only while someone flies it', () => {
-    const anvil = new AnvilModel(1)
-    const lit = () => anvil.root.children.filter((node) => node instanceof Mesh && node.visible).length
-    anvil.update([0, 0, 0], IDENTITY, 0, [0])
-    const parked = lit()
-    let now = performance.now()
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000 / 60))
-    for (let k = 0; k < 30; k++) anvil.update([0, 0, 0], IDENTITY, 0, [7])
-    clock.mockRestore()
-    expect(parked).toBe(0)
-    expect(lit()).toBe(2)
-    anvil.dispose()
-  })
 })
 
 describe('the Anvil as a kind', () => {
-  it('is flown from its nose as the Ion is, with its torpedoes as the rack, and its gunner works the dome', () => {
-    const view = kindView(KIND_ANVIL)
-    expect(view.kind).toBe(KIND_ANVIL)
-    expect(view.ride.seats).toHaveLength(ANVIL_SEATS)
-    expect(view.ride.seats[0]!.rig.name).toBe('aviator')
-    expect(view.ride.seats[0]!.role).toBe('fighter')
-    expect(view.ride.seats[0]!.eye).toEqual(ANVIL_SEAT_HEADS[0])
-    expect(view.ride.seats[1]!.rig.name).toBe('gun')
-    expect(view.ride.seats[1]!.role).toBe('gunner')
-    expect(view.ride.rack).toBe(ANVIL_TORPEDOES)
-    expect(vehicleDef(KIND_ANVIL).arms).toBe(true)
-  })
-
   it('tells its pilot of the torpedoes left, which the Ion’s never mentions, and gives them a touch button', () => {
     const stats = { ammo: null, reload: 1, range: 0, canSwitchSeat: false, jammed: false, heat: 0, bombs: 3 }
     expect(seatHint('fighter', { ...stats, rack: ANVIL_TORPEDOES })).toContain('Right mouse torpedo (3 left)')

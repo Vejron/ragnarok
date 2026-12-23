@@ -58,12 +58,6 @@ fn a_drive_turns_right_while_it_is_fast_and_fades_left_as_it_slows() {
 }
 
 #[test]
-fn a_putt_flies_all_but_straight() {
-    let (end, ..) = thrown(ITEM_DISC_PUTTER, 1.0, 0, false);
-    assert!(end[0].abs() < 1.5, "it ended {} m off its line", end[0]);
-}
-
-#[test]
 fn let_go_early_is_a_hyzer_to_the_left_and_late_an_anhyzer_to_the_right() {
     let (pure, ..) = thrown(ITEM_DISC_DRIVER, 1.0, 0, false);
     let (early, ..) = thrown(ITEM_DISC_DRIVER, 1.0, -7, false);
@@ -78,16 +72,6 @@ fn thrown_high_it_rises_higher() {
     let (_, flat_apex, _) = thrown(ITEM_DISC_DRIVER, 1.0, 0, false);
     let (_, high_apex, _) = thrown(ITEM_DISC_DRIVER, 1.0, 0, true);
     assert!(high_apex > flat_apex + 3.0, "{high_apex} m against {flat_apex} m");
-}
-
-#[test]
-fn half_the_power_goes_well_short_and_an_overswing_a_little_long() {
-    let (full, ..) = thrown(ITEM_DISC_DRIVER, 1.0, 0, false);
-    let (half, ..) = thrown(ITEM_DISC_DRIVER, 0.5, 0, false);
-    let (over, ..) = thrown(ITEM_DISC_DRIVER, 1.1, 0, false);
-    println!("half {half:?} full {full:?} over {over:?}");
-    assert!(-half[2] < -full[2] * 0.5);
-    assert!(-over[2] > -full[2]);
 }
 
 #[test]

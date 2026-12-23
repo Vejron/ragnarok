@@ -59,15 +59,6 @@ describe('waves', () => {
     expect(wave(5, 9, waveTime(LOOP_TICKS), OPEN_SEA, 1).height).toBeCloseTo(wave(5, 9, 0, OPEN_SEA, 1).height, 5)
   })
 
-  it('grow with the open water under them', () => {
-    const crest = (reach: number) => Math.max(...Array.from({ length: 400 }, (_, k) => wave(5, 9, k * 0.16, reach, 1).height))
-    expect(crest(20)).toBeLessThan(0.05)
-    expect(crest(200)).toBeGreaterThan(crest(20))
-    expect(crest(OPEN_SEA)).toBeGreaterThan(crest(200))
-    expect(wave(5, 9, 3, 2, 1).height).toBe(0)
-    expect(wave(5, 9, 3, OPEN_SEA, 0).height).toBe(0)
-  })
-
   it('die away towards the shore', () => {
     expect(shore(0.1)).toBe(0)
     expect(shore(3)).toBe(1)

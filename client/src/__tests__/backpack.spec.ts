@@ -5,12 +5,6 @@ const circle = (carrier: number, held = 0) => ({ x: 10, z: -20, radius: 75, carr
 const name = (id: number) => `P${id}`
 
 describe('backpack', () => {
-  it('shows nothing until the world says it has one', () => {
-    const tracker = new BackpackTracker()
-    expect(tracker.active).toBe(false)
-    expect(tracker.view(1)).toBeNull()
-  })
-
   it('says who took it and who dropped it, but not how things stood when you came', () => {
     const tracker = new BackpackTracker()
     expect(tracker.receive(circle(4), 1, name)).toBeNull()

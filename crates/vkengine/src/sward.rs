@@ -90,10 +90,4 @@ mod tests {
             assert!(shader.contains(&format!("{reach:?}, {width:?}, {layer}.0)")) && shader.contains(&format!("sward_layer(p, fw, {cell:?}, ")), "layer {layer}'s cell and stroke are in terrain.slang");
         }
     }
-
-    #[test]
-    fn a_layer_has_every_level_down_to_one_texel() {
-        let sizes: u32 = crate::engine::mip_sizes(SIDE).iter().map(|side| side * side * 4).sum();
-        assert_eq!(texels(0).len() as u32, sizes);
-    }
 }

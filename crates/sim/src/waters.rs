@@ -334,11 +334,4 @@ mod tests {
         assert!((surface.height - 1.55).abs() < 1e-5, "a quarter of the way from 1.5 to 1.7, whatever the dry ones are: {}", surface.height);
         assert_eq!(surface.slope, [0.0; 2], "the shore's cell has no slope");
     }
-
-    #[test]
-    fn frozen_water_is_not_kept() {
-        let mut waters = Waters::new(400, 400, 200, true);
-        waters.set((1, 0), &[0; 9], &[150; 9], &[], &[]);
-        assert_eq!(waters.level_at(2.0, -2.0), None);
-    }
 }

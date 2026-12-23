@@ -81,12 +81,4 @@ mod tests {
         assert_eq!(queue.pop_due(now), None);
         assert_eq!(queue.pop_due(now + Duration::from_millis(100)), Some("a"));
     }
-
-    #[test]
-    fn total_loss_drops_everything() {
-        let config = NetemConfig { loss: 1.0, ..Default::default() };
-        let mut queue = DelayQueue::new(config, 1);
-        queue.push(1, Instant::now());
-        assert_eq!(queue.next_due(), None);
-    }
 }

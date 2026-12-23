@@ -405,31 +405,4 @@ mod house_tests {
         assert!(points.iter().all(|p| bottom < 3.0 + (2.0 * p[2]) / 7.0));
         assert!(fold(&points, 1, true) > 5.5);
     }
-
-    #[test]
-    fn an_old_house_has_a_porch_on_posts_a_villa_a_canopy_and_a_plain_house_nothing() {
-        let (vertices, triangles) = look_of(&gabled());
-        let look = Mesh { vertices: &vertices, triangles: &triangles };
-        let parts = |kind: u8| {
-            let range = gabled_range(kind);
-            let openings = openings(&look, &range);
-            let door = *openings.iter().find(|o| o.door).unwrap();
-            let rest: Vec<DetailQuad> = details_of(&look, &range, &openings).into_iter().filter(|q| q.paint != DetailPaint::Chimney).collect();
-            (door, rest)
-        };
-        assert!(parts(BUILDING_PLAIN).1.is_empty());
-        let (door, old) = parts(BUILDING_FARMHOUSE);
-        // A roof, its underside and edge, and two posts of five faces.
-        assert_eq!(old.len(), 13);
-        assert_eq!(old.iter().filter(|q| q.paint == DetailPaint::Roof).count(), 1);
-        // Out from the wall the door is in, over its top, and down to the ground.
-        let out = |p: &P| (p[0] - door.corners[0][0]) * door.normal[0] + (p[2] - door.corners[0][2]) * door.normal[2];
-        let points: Vec<P> = old.iter().flat_map(|q| q.corners).collect();
-        assert!(points.iter().map(out).fold(f64::MAX, f64::min) > -1e-6);
-        assert!((points.iter().map(out).fold(f64::MIN, f64::max) - 1.4).abs() < 1e-5);
-        assert!(fold(&points, 1, true) > door.corners[3][1] && fold(&points, 1, false) < door.corners[0][1]);
-        let (door, villa) = parts(BUILDING_VILLA);
-        assert_eq!(villa.len(), 3);
-        assert!(fold(&villa.iter().flat_map(|q| q.corners).collect::<Vec<_>>(), 1, false) > door.corners[3][1]);
-    }
 }

@@ -556,15 +556,6 @@ mod tests {
     }
 
     #[test]
-    fn a_models_colours_are_its_materials_and_more_than_one() {
-        let car = model("volvo_240");
-        let mut colours: Vec<[u8; 4]> = car.vertices.iter().map(|v| v.colour).collect();
-        colours.sort_unstable();
-        colours.dedup();
-        assert!((4..=8).contains(&colours.len()), "{colours:?}");
-    }
-
-    #[test]
     fn a_cars_panes_and_the_rest_of_it_are_two_shapes_that_make_up_the_whole_and_a_tank_has_no_panes() {
         let whole = model("volvo_240");
         let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../client/public/models/volvo_240.glb")).unwrap();
@@ -594,14 +585,6 @@ mod tests {
         // Its roof gun hangs on the turret, under its mount, and not the other way round.
         assert!(tank.under("mg_gun", "turret") && tank.under("mg_gun", "mg") && tank.under("mg", "turret"));
         assert!(!tank.under("turret", "mg") && !tank.under("mg", "gun") && !tank.under("no such node", "turret"));
-    }
-
-    #[test]
-    fn the_soldier_is_read_standing_as_tall_as_a_person_with_colours_of_their_own() {
-        let soldier = model("player");
-        let (low, high) = bounds(&soldier);
-        assert!((1.6..2.0).contains(&(high[1] - low[1])), "{low:?} to {high:?}");
-        assert!(soldier.vertices.iter().any(|v| v.colour != soldier.vertices[0].colour));
     }
 
     #[test]

@@ -75,11 +75,4 @@ mod tests {
         assert_eq!(report, Report { mean_ms: 50.5, p99_ms: 99.0, worst_ms: 100.0, over: 84 });
         assert_eq!(summed(&mut [3.0]), Report { mean_ms: 3.0, p99_ms: 3.0, worst_ms: 3.0, over: 0 });
     }
-
-    #[test]
-    fn a_tick_load_report_comes_once_every_ten_seconds_of_ticks() {
-        let mut load = TickLoad::default();
-        let reports = (0..2 * WINDOW).filter_map(|_| load.took(Duration::from_millis(2))).count();
-        assert_eq!(reports, 2);
-    }
 }

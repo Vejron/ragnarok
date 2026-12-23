@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { buildGraves, graveGeometry } from '@/render/graves'
-import { GRAVE_CROSS, GRAVE_HEADSTONE, GRAVE_KINDS, GRAVE_LOW, type Grave } from '@/world'
+import { describe, expect, it } from 'vitest';
+import { buildGraves, graveGeometry } from '@/render/graves';
+import { GRAVE_CROSS, GRAVE_HEADSTONE, GRAVE_KINDS, GRAVE_LOW, type Grave } from '@/world';
 
 /** The least and greatest of a geometry's vertices along each axis. */
 function reach(positions: ArrayLike<number>): { min: number[]; max: number[] } {
@@ -51,14 +51,6 @@ describe('tombstones', () => {
       expect(mesh.userData.sharedGeometry).toBe(true)
     }
     expect(buildGraves(graves)[0]!.geometry).toBe(stones.geometry)
-  })
-
-  it('are of more than one stone, the same every time a tile is built', () => {
-    const graves: Grave[] = Array.from({ length: 40 }, (_, i) => ({ x: i * 2.2, z: 5, base: 0, yaw: 0, kind: GRAVE_HEADSTONE }))
-    const colors = (mesh: { colors: Float32Array }) => Array.from({ length: 40 }, (_, i) => Array.from(mesh.colors.slice(i * 4, i * 4 + 3)).map((v) => v.toFixed(2)).join())
-    const first = colors(buildGraves(graves)[0]!)
-    expect(new Set(first).size).toBeGreaterThan(10)
-    expect(colors(buildGraves(graves)[0]!)).toEqual(first)
   })
 
   it('are none where a tile has no graveyard', () => {

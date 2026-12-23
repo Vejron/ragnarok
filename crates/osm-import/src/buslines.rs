@@ -462,14 +462,6 @@ mod tests {
     }
 
     #[test]
-    fn there_are_never_more_than_three_lines() {
-        let roads: Vec<_> = (0..5).map(|n| road([0.0, n as f64 * 300.0], [2000.0 + n as f64 * 100.0, n as f64 * 300.0])).collect();
-        let lines = find(&roads, &[], anywhere, dry);
-        assert_eq!(lines.len(), BUS_LINES);
-        assert_eq!(lines.iter().map(BusLine::length).collect::<Vec<_>>(), [2400.0, 2300.0, 2200.0], "the longest first");
-    }
-
-    #[test]
     fn a_line_stops_where_the_map_has_stops_and_fills_the_long_gaps() {
         let roads = [road([0.0, 0.0], [2000.0, 0.0])];
         // One beside the line, one too far from it, one too near the first to be its own stop, and

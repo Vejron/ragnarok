@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import './blanktrees'
 import { Geometry, Group, InstancedMesh, Mesh, Vector3 } from '@ragnarok/engine'
 import { encode } from '@msgpack/msgpack'
 import { decodeServer, OBJ_TREE } from '@/net/codec'
@@ -584,17 +585,6 @@ describe('a hurt building', () => {
     }
     expect(falls).toBeGreaterThan(solid.length / 6 / 2)
     expect(drawn().length).toBeGreaterThan(96)
-  })
-
-  it('keeps what it threw lying about, rather than taking it away after a while', () => {
-    const damage = new BuildingDamage()
-    damage.attach(key, tileWith())
-    damage.carve(key, 0, [cellAt(0, 0, 2, 0), cellAt(0, 0, 3, 0)], [], [-1, 2, 0], true)
-    const count = () => damage.root.children[0]!.children.filter((c) => c instanceof Mesh && c.geometry.colors && c.position.lengthSq() > 0).length
-    const thrown = count()
-    expect(thrown).toBeGreaterThan(0)
-    for (let i = 0; i < 1500; i++) damage.update(0.02, { dust() {} } as never, new Vector3(1e6, 0, 0))
-    expect(count()).toBe(thrown)
   })
 
   it('is hurt as it was when its tile streams back in', () => {

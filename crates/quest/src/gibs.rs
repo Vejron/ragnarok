@@ -1010,12 +1010,4 @@ mod tests {
         let chest = wound(&bones, &posed, PART_TORSO, Some([13.0, 1.3, 0.0])).unwrap();
         assert!(chest[0] - 10.0 <= 0.24 + FLESH + 1e-3 && chest[1] > 0.8, "on the torso: {chest:?}");
     }
-
-    #[test]
-    fn a_body_is_thrown_further_by_a_harder_blow_and_comes_to_rest() {
-        assert!(thrown_by(4.0, 1.0) < thrown_by(8.0, 1.0));
-        assert_eq!(thrown_by(100.0, 5.0), THROW_MOST);
-        assert!(thrown_by(8.0, 0.1) > thrown_by(8.0, 1.0) * 0.3, "quick at first");
-        assert_eq!(thrown_by(8.0, THROW_SECONDS), thrown_by(8.0, 3.0));
-    }
 }

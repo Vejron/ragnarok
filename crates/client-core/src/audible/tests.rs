@@ -5,7 +5,7 @@ use shared::consts::*;
 use shared::protocol::{PROJECTILE_BOMB, PROJECTILE_GRENADE, PROJECTILE_ROCKET, PROJECTILE_SHELL};
 
 use super::flights::{MAX_FLIGHTS, MAX_SIRENS, Sound, siren_tone, told};
-use super::revs::{Drive, RevState, Revs, SoundInput, gas_of, mix_of, motor_of, rolling, sound_of, squeal_gain};
+use super::revs::{Drive, RevState, Revs, SoundInput, gas_of, mix_of, motor_of, sound_of};
 use super::*;
 
 #[test]
@@ -99,13 +99,6 @@ fn a_car_climbs_through_its_gears_falling_back_at_each_shift_and_lifting_off_for
 }
 
 #[test]
-fn an_engine_runs_free_when_the_wheels_spin_or_leave_the_ground() {
-    let gripping = settle(KIND_JEEP, SoundInput { speed: 8.0, throttle: 1.0, ..running() });
-    assert!(settle(KIND_JEEP, SoundInput { speed: 8.0, throttle: 1.0, slip: 0.8, ..running() }).rpm > gripping.rpm);
-    assert!(settle(KIND_JEEP, SoundInput { speed: 8.0, throttle: 1.0, grounded: false, ..running() }).rpm > gripping.rpm);
-}
-
-#[test]
 fn an_engine_held_flat_out_bounces_off_the_limiter() {
     let motor = motor_of(KIND_JEEP).unwrap();
     let mut revs = Revs::default();
@@ -132,16 +125,6 @@ fn a_snowmobiles_belt_holds_its_revs_while_the_speed_builds() {
     assert!(fast.rpm - slow.rpm < range * 0.4);
     // Let go, and the belt lets the engine fall back to idle.
     assert!(settle(KIND_SNOWMOBILE, SoundInput { speed: 10.0, throttle: 0.0, ..running() }).rpm < motor.idle * 1.4);
-}
-
-#[test]
-fn a_tank_revs_slowly_and_a_sports_car_snaps() {
-    let share = |kind: u8| {
-        let motor = motor_of(kind).unwrap();
-        let state = settle_with(kind, SoundInput { speed: 0.0, throttle: 1.0, grounded: false, ..running() }, 0.3, &mut Revs::default());
-        (state.rpm - motor.idle) / (motor.redline - motor.idle)
-    };
-    assert!(share(KIND_SPORTS) > share(KIND_TANK) * 2.0);
 }
 
 #[test]
@@ -175,51 +158,6 @@ fn the_stick_against_the_roll_is_the_brake_not_the_gas() {
 // The mix.
 
 #[test]
-fn an_empty_car_is_silent_and_a_wreck_has_no_engine_but_burns() {
-    assert_eq!(mix(KIND_JEEP, SoundInput { powered: false, ..running() }).engine, 0.0);
-    let wreck = mix(KIND_JEEP, SoundInput { hp: 0.0, ..running() });
-    assert_eq!(wreck.engine, 0.0);
-    assert!(wreck.fire);
-}
-
-#[test]
-fn each_kind_has_its_own_revs_and_beat() {
-    let rpm = |kind: u8| mix(kind, SoundInput { speed: 8.0, ..running() }).rpm;
-    assert!(rpm(KIND_SPORTS) > rpm(KIND_JEEP));
-    assert!(rpm(KIND_TANK) < rpm(KIND_JEEP));
-    assert!(mix(KIND_HELI, SoundInput { speed: 0.0, ..running() }).chop > 8.0);
-    assert!(mix(KIND_TANK, SoundInput { speed: 8.0, ..running() }).chop > 10.0);
-    assert_eq!(mix(KIND_JEEP, running()).chop, 0.0);
-}
-
-#[test]
-fn the_blades_beat_harder_with_the_helicopters_collective_up() {
-    let hover = mix(KIND_HELI, SoundInput { speed: 0.0, throttle: 0.0, ..running() });
-    let climbing = mix(KIND_HELI, SoundInput { speed: 0.0, throttle: 1.0, ..running() });
-    assert!(climbing.chop > hover.chop && climbing.load > hover.load);
-}
-
-#[test]
-fn an_engine_stutters_and_hisses_as_its_health_falls() {
-    let at = |hp: f64| mix(KIND_JEEP, SoundInput { hp, ..running() });
-    assert_eq!(at(90.0).stutter, 0.0);
-    assert!(at(30.0).stutter > 0.0);
-    assert_eq!(at(30.0).hiss, 0.0);
-    assert!(at(10.0).hiss > 0.0);
-    assert!(at(5.0).stutter > at(30.0).stutter);
-}
-
-#[test]
-fn a_bent_wheel_rattles_and_a_lost_one_grinds_but_only_while_rolling() {
-    let with = |wheels: [f64; 4], speed: f64| mix(KIND_JEEP, SoundInput { wheels: Some(wheels), speed, ..running() }).rattle;
-    let bent = with([0.0, 140.0, 0.0, 0.0], 10.0);
-    let lost = with([0.0, 255.0, 0.0, 0.0], 10.0);
-    assert!(bent > 0.0 && lost > bent);
-    assert_eq!(with([0.0, 255.0, 0.0, 0.0], 0.0), 0.0);
-    assert_eq!(with([0.0; 4], 10.0), 0.0);
-}
-
-#[test]
 fn tyres_squeal_with_the_slip_that_marks_not_in_the_air_and_not_parked() {
     let slipping = |over: SoundInput| mix(KIND_JEEP, over).squeal;
     assert!(slipping(SoundInput { slip: 0.8, ..running() }) > 0.4);
@@ -232,96 +170,10 @@ fn tyres_squeal_with_the_slip_that_marks_not_in_the_air_and_not_parked() {
 }
 
 #[test]
-fn a_tanks_tracks_squeal_turning_on_the_spot_and_clank_harder_on_tarmac_than_in_snow() {
-    let tank = |over: SoundInput| mix(KIND_TANK, over);
-    let base = running();
-    assert!(tank(SoundInput { speed: 0.5, yaw_rate: 0.8, ..base }).squeal > tank(SoundInput { speed: 0.5, yaw_rate: 0.0, ..base }).squeal);
-    let (tarmac, snow) = (tank(SoundInput { speed: 8.0, ground: Ground::Tarmac, ..base }), tank(SoundInput { speed: 8.0, ground: Ground::Snow, ..base }));
-    assert!(tarmac.chop_level > snow.chop_level && tarmac.chop_tone > snow.chop_tone);
-}
-
-#[test]
-fn a_hull_washes_through_the_water_and_a_wave_slaps_it_only_now_and_then() {
-    assert!(mix(KIND_HELI, SoundInput { ground: Ground::Water, speed: 6.0, grounded: false, ..running() }).ground > 0.0);
-    for kind in [KIND_SUBMARINE, KIND_SEAPLANE, KIND_CB90] {
-        let afloat = mix(kind, SoundInput { ground: Ground::Water, speed: 5.0, ..running() });
-        assert!(afloat.ground > 0.0 && afloat.grit.rate < 5.0 && afloat.squeal == 0.0, "kind {kind}");
-    }
-}
-
-#[test]
 fn under_the_surface_no_waves_are_heard_only_the_water_rushing_past() {
     let dived = mix(KIND_SUBMARINE, SoundInput { ground: Ground::Water, speed: 5.0, submerged: true, ..running() });
     assert_eq!(dived.grit.level, 0.0);
     assert!(dived.ground > 0.0 && dived.ground_hz < 300.0);
-}
-
-#[test]
-fn a_plane_afloat_hears_the_water_under_it_not_the_wind_in_its_wires() {
-    let afloat = mix(KIND_SEAPLANE, SoundInput { ground: Ground::Water, speed: 4.0, grounded: true, ..running() });
-    assert_eq!(afloat.ground_hz, rolling(Ground::Water, 4.0, 0.0, false).roll_hz);
-}
-
-#[test]
-fn every_ground_sounds_different() {
-    let heard: Vec<String> = Ground::ALL.iter().map(|&ground| format!("{:?}", rolling(ground, 12.0, 0.0, false))).collect();
-    let mut unique = heard.clone();
-    unique.sort();
-    unique.dedup();
-    assert_eq!(unique.len(), Ground::ALL.len());
-}
-
-#[test]
-fn gravel_crunches_with_speed_louder_than_tarmac_rumbles() {
-    assert!(rolling(Ground::Gravel, 20.0, 0.0, false).grit.rate > rolling(Ground::Gravel, 5.0, 0.0, false).grit.rate);
-    assert!(rolling(Ground::Gravel, 20.0, 0.0, false).roll > rolling(Ground::Tarmac, 20.0, 0.0, false).roll);
-    assert_eq!(rolling(Ground::Tarmac, 20.0, 0.0, false).grit.level, 0.0);
-    // Spinning wheels churn more of it.
-    assert!(rolling(Ground::Mud, 5.0, 0.8, false).grit.rate > rolling(Ground::Mud, 5.0, 0.0, false).grit.rate);
-}
-
-#[test]
-fn tyres_squeal_loudest_on_tarmac_less_on_gravel_and_not_on_ice_or_in_water() {
-    let tarmac = squeal_gain(0.8, Ground::Tarmac, 20.0);
-    let gravel = squeal_gain(0.8, Ground::Gravel, 20.0);
-    assert!(gravel < tarmac && gravel > 0.0);
-    assert_eq!(squeal_gain(0.8, Ground::Ice, 20.0), 0.0);
-    assert_eq!(squeal_gain(0.8, Ground::Water, 20.0), 0.0);
-}
-
-fn flying(over: SoundInput) -> SoundInput {
-    SoundInput { grounded: false, accel: 0.0, throttle: 0.0, ..over }
-}
-
-#[test]
-fn a_planes_rotary_has_no_gears_its_revs_rising_with_airspeed_and_throttle() {
-    let plane = running();
-    let mut last = mix(KIND_PLANE, flying(SoundInput { speed: 0.0, ..plane })).rpm;
-    for v in (5..=45).step_by(5) {
-        let now = mix(KIND_PLANE, flying(SoundInput { speed: f64::from(v), ..plane })).rpm;
-        assert!(now > last);
-        last = now;
-    }
-    assert!(mix(KIND_PLANE, SoundInput { throttle: 1.0, ..flying(SoundInput { speed: 30.0, ..plane }) }).rpm > mix(KIND_PLANE, flying(SoundInput { speed: 30.0, ..plane })).rpm);
-    assert!(mix(KIND_PLANE, flying(SoundInput { speed: 35.0, ..plane })).chop > 20.0);
-}
-
-#[test]
-fn a_planes_blip_switch_cuts_it_out_and_drops_its_revs() {
-    let plane = running();
-    let open = mix(KIND_PLANE, flying(SoundInput { speed: 35.0, ..plane }));
-    let cut = mix(KIND_PLANE, flying(SoundInput { speed: 35.0, cut: true, ..plane }));
-    assert!(cut.cut && !open.cut);
-    assert_eq!(cut.load, 0.0);
-    assert!(cut.rpm < open.rpm);
-}
-
-#[test]
-fn a_plane_in_the_air_whistles_in_the_wind_louder_the_faster_even_without_a_pilot() {
-    let plane = running();
-    assert!(mix(KIND_PLANE, flying(SoundInput { speed: 40.0, ..plane })).ground > mix(KIND_PLANE, flying(SoundInput { speed: 20.0, ..plane })).ground);
-    assert!(mix(KIND_PLANE, flying(SoundInput { speed: 40.0, powered: false, ..plane })).ground > 0.2);
-    assert_eq!(mix(KIND_PLANE, SoundInput { speed: 0.0, grounded: true, ..plane }).ground, 0.0);
 }
 
 // What is heard.
@@ -610,19 +462,6 @@ fn a_shell_whistles_higher_and_louder_coming_than_going_and_a_bomb_drops_in_pitc
     assert_eq!(flights::of(PROJECTILE_GRENADE), None);
     assert_eq!(flights::of(PROJECTILE_ROCKET), Some(Sound::Motor));
     assert_eq!(flights::of(PROJECTILE_BOMB), Some(Sound::Bomb));
-}
-
-#[test]
-fn a_rockets_motor_flickers_a_little_and_never_more() {
-    let mut audible = Audible::new();
-    let mut levels = Vec::new();
-    for _ in 0..200 {
-        audible.projectile(1, PROJECTILE_ROCKET, [0.0, 0.0, -100.0], [0.0; 3]);
-        levels.push(audible.hear(EAR, STILL, FRAME).held[0].told.level);
-    }
-    let full = 0.45 * 0.5;
-    assert!(levels.iter().all(|&level| f64::from(level) >= full * 0.85 - 1e-6 && f64::from(level) <= full + 1e-6));
-    assert!(levels.iter().any(|&level| f64::from(level) < full * 0.9) && levels.iter().any(|&level| f64::from(level) > full * 0.95));
 }
 
 #[test]

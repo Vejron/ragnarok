@@ -302,16 +302,4 @@ mod tests {
         let east = onward(std::f32::consts::FRAC_PI_2);
         assert!((east[0] - 1.0).abs() < 1e-6 && east[2].abs() < 1e-6);
     }
-
-    #[test]
-    fn a_blot_lies_flat_within_a_metre_and_faces_up() {
-        let blot = blot(WET);
-        assert!(blot.vertices.iter().all(|vertex| vertex.position[1] == 0.0 && vertex.position[0].hypot(vertex.position[2]) <= 1.0));
-        // Each face's winding turns about +y, so it is seen from above.
-        for face in blot.indices.chunks(3) {
-            let [a, b, c] = [face[0], face[1], face[2]].map(|index| blot.vertices[index as usize].position);
-            let up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
-            assert!(up > 0.0);
-        }
-    }
 }

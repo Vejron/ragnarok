@@ -32,6 +32,8 @@ fn start_server(port: u16) -> Server {
         .env("RAGNAROK_WORLD", "fixtures/world/world.msgpack")
         .env("RAGNAROK_PORT", port.to_string())
         .env("RUST_LOG", "warn")
+        // A few seconds under the parachute, not the whole way down.
+        .env("RAGNAROK_DROP_FROM", "20")
         .stdout(Stdio::null())
         .spawn()
         .expect("starting the server");
@@ -61,7 +63,7 @@ async fn a_native_client_drops_in_lands_walks_and_its_prediction_agrees_with_the
     let seconds = || started.elapsed().as_secs_f64();
     let mut link = Link::new(world, Joined::Development("127.0.0.1".into(), port), "name=Native&spawn=0,2000", Handle::current(), seconds());
     let tick = Duration::from_secs_f64(1.0 / f64::from(shared::consts::TICK_RATE));
-    // A new player drops in under a parachute from `SPAWN_ALTITUDE`, then lands and walks ahead for
+    // A new player drops in under a parachute, then lands and walks ahead for
     // a few seconds.
     let mut landed: Option<(f64, [f32; 3])> = None;
     let mut gliding = Vec::new();

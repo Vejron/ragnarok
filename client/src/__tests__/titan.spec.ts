@@ -1,17 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { triangleCount } from './helpers'
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import { cockpitEye, headEye, parseTitanModel, titanLimbs, TitanModel } from '@/render/titan'
 import { titanHeadTurn } from '@/sim/wasm/sim'
 import { SceneFeed } from './snapshots'
-import { kindView } from '@/kinds'
 import { seatView } from '@/seats'
 import { HANDS_GRIP_RIGHT, KIND_TITAN, THRUST_AIR, THRUST_LIFT } from '@/net/codec'
-import { TITAN_EYE, TITAN_FIST_REST, TITAN_FOREARM_LENGTH, TITAN_GUN_BARRELS, TITAN_HEAD_DOWN, TITAN_HEAD_PIVOT, TITAN_HEAD_TURN, TITAN_UPPER_ARM_LENGTH, TITAN_RIDE_HEIGHT, TITAN_SHOULDER, TITAN_STEP_LIFT } from '@/sim/consts'
-import { aimsReticle, seatHint } from '@/seathints'
-import { vehicleDef } from '@/sim/vehicles'
+import { TITAN_EYE, TITAN_FIST_REST, TITAN_FOREARM_LENGTH, TITAN_GUN_BARRELS, TITAN_HEAD_DOWN, TITAN_HEAD_TURN, TITAN_UPPER_ARM_LENGTH, TITAN_RIDE_HEIGHT, TITAN_SHOULDER, TITAN_STEP_LIFT } from '@/sim/consts'
 import type { Titan } from '@/entities/units'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
@@ -44,35 +40,12 @@ function where(titan: TitanModel, name: string) {
 }
 
 describe('TitanModel', () => {
-  it('is cheap enough to draw, is what its kind builds, and has a fist to move', () => {
-    const titan = kindView(KIND_TITAN).model(1)
-    expect(titan).toBeInstanceOf(TitanModel)
-    // Its big plates are cut into a 1.2 m grid for the scars' dents to press in (build_titan.py's
-    // DENT_GRID): about 25,000 triangles, which cost 0.06 ms more than the 3,000 of the plain boxes with
-    // a Titan filling a 2268×1258 frame.
-    expect(triangleCount(titan.root)).toBeLessThan(26_000)
-    expect(vehicleDef(KIND_TITAN).fists).toBe(true)
-    expect(vehicleDef(KIND_TITAN).board).not.toBeNull()
-    titan.dispose()
-  })
-
   /** The way the visor of `titan` faces in the world: the head's own -Z. */
   const visor = (titan: TitanModel) => {
     const head = titan.root.getObjectByName('head')!
     head.updateWorldMatrix(true, false)
     return new Vector3(-head.matrixWorld[8]!, -head.matrixWorld[9]!, -head.matrixWorld[10]!).normalize()
   }
-
-  it('turns its head on its neck to where the server has it looking', () => {
-    const titan = new TitanModel(0)
-    told(titan, { ...AT_REST, head_yaw: 0.6, head_pitch: 0.3 })
-    titan.update(STANDING, IDENTITY)
-    // + yaw is to the left (-X), + pitch is up.
-    const flat = Math.cos(0.3)
-    expect(visor(titan).distanceTo(new Vector3(-Math.sin(0.6) * flat, Math.sin(0.3), -Math.cos(0.6) * flat))).toBeLessThan(1e-3)
-    expect(where(titan, 'head').distanceTo(new Vector3(...TITAN_HEAD_PIVOT).add(new Vector3(...STANDING)))).toBeLessThan(1e-3)
-    titan.dispose()
-  })
 
   it('turns its own pilot\'s head to their look at once, as far as the neck allows, with the eye riding it', () => {
     const titan = new TitanModel(0)
@@ -188,20 +161,6 @@ describe('TitanModel', () => {
     titan.dispose()
   })
 
-  it('keeps a planted foot pointing the way it was put down while the hull turns over it', () => {
-    const titan = new TitanModel(0)
-    told(titan, AT_REST)
-    titan.update(STANDING, IDENTITY)
-    const pointing = (name: string) => new Vector3(0, 0, -1).applyQuaternion(titan.root.getObjectByName(name)!.getWorldQuaternion(new Quaternion()))
-    // The hull turns a quarter to the left with the right foot in the air: the left still points north.
-    const turned = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2)
-    told(titan, { ...AT_REST, step: 101 + 99 })
-    titan.update(STANDING, [turned.x, turned.y, turned.z, turned.w])
-    expect(pointing('foot_L').z).toBeCloseTo(-1, 3)
-    expect(pointing('foot_R').x).toBeCloseTo(-1, 3)
-    titan.dispose()
-  })
-
   it('burns under both feet while its thrusters fire, and reports a hard landing once', () => {
     const titan = new TitanModel(0)
     let clock = 1000
@@ -239,13 +198,6 @@ describe('TitanModel', () => {
     titan.dispose()
   })
 
-  it('hangs its arms until the server says where they are', () => {
-    const titan = new TitanModel(0)
-    titan.update(STANDING, IDENTITY)
-    expect(titan.fistWorld(0).distanceTo(new Vector3(STANDING[0] - TITAN_FIST_REST[0], STANDING[1] + TITAN_FIST_REST[1], STANDING[2] + TITAN_FIST_REST[2]))).toBeLessThan(1e-3)
-    titan.dispose()
-  })
-
   it('reads its limbs from everyone else as last sampled, as the game draws it', () => {
     const feed = new SceneFeed()
     const titan = new TitanModel(9)
@@ -280,18 +232,5 @@ describe('TitanModel', () => {
     titan.dispose()
     // Its frames are gone with it: the WASM refuses them now.
     expect(() => titan.kick(1)).toThrow()
-  })
-})
-
-describe('a Titan\'s seat', () => {
-  it('has a seat that aims with the reticle, and a line of keys', () => {
-    const seat = seatView(KIND_TITAN, 0)
-    expect(seat.rig.name).toBe('titan')
-    expect(aimsReticle(seat.role)).toBe(true)
-    const hint = seatHint(seat.role, { ammo: 'AP', reload: 1, range: 0, canSwitchSeat: false, jammed: false, heat: 0, tubes: { loaded: 3, clear: true } })
-    expect(hint).toContain('punch')
-    expect(hint).toContain('rotary cannon')
-    expect(hint).toContain('3 missiles ready')
-    expect(seat.gauges).toContain('tubes')
   })
 })

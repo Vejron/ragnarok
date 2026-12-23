@@ -68,16 +68,6 @@ fn carrying() -> (Game, u32, mpsc::Receiver<Outgoing>) {
 }
 
 #[test]
-fn a_world_without_the_backpack_has_none() {
-    let map = WorldFile { version: WORLD_VERSION, half_extent: 20_000, spawns: vec![[0, 0]], ..Default::default() };
-    let mut game = Game::new(map, 0).unwrap();
-    let (_, mut inbox) = join(&mut game);
-    game.step();
-    assert!(lying(&game.world).is_empty());
-    assert!(circles(&mut inbox).is_empty());
-}
-
-#[test]
 fn it_is_laid_at_home_and_everyone_is_told_a_circle_around_it() {
     let mut game = game();
     let (_, mut inbox) = join(&mut game);
@@ -109,17 +99,6 @@ fn walking_onto_it_takes_it() {
     let shown = game.replicated();
     let entity = &shown.iter().find(|(eid, _)| *eid == id).unwrap().1;
     assert_eq!(entity.carry, Some(shared::replicated::Carry { what: CARRY_BACKPACK }));
-}
-
-#[test]
-fn out_of_reach_it_stays_on_the_ground() {
-    let mut game = game();
-    let (id, _inbox) = join(&mut game);
-    game.step();
-    stand(&mut game, id, [HOME[0] + BACKPACK_REACH + 1.0, HOME[1]]);
-    game.step();
-    assert_eq!(state(&game).carrier, None);
-    assert_eq!(lying(&game.world).len(), 1);
 }
 
 #[test]

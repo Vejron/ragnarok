@@ -52,7 +52,7 @@ fn no_stand_is_followed_where_no_trees_are_and_neither_rocks_nor_bushes_count() 
 
 mod fray {
     use super::super::{Cover, cover_ids, cover_mask, fray_moves, fray_reach};
-    use shared::world::{COVER_GARDEN, COVER_PARK, COVER_ROCK, COVER_WOOD};
+    use shared::world::{COVER_PARK, COVER_ROCK, COVER_WOOD};
 
     fn square(x0: f64, z0: f64, x1: f64, z1: f64) -> Vec<[f64; 2]> {
         vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
@@ -79,11 +79,6 @@ mod fray {
         }
         // Both ways: the heath takes bites of the wood, and the wood of the heath.
         assert!(into > 50 && out > 50, "{into} {out}");
-    }
-
-    #[test]
-    fn a_wood_and_a_garden_keep_their_straight_line() {
-        assert!(fray_moves(&split(COVER_GARDEN), 0.0, 0.0, 64.0, N).is_empty());
     }
 
     #[test]

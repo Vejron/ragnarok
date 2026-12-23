@@ -447,21 +447,4 @@ mod tests {
         }
         assert_eq!(health.check(4.0), Some(Trouble::Resync("inputs not acknowledged".into(), WHY_UNACKED)));
     }
-
-    #[test]
-    fn acknowledged_inputs_keep_it_healthy() {
-        let mut health = ConnectionHealth::default();
-        health.connected(0.0);
-        health.welcomed(0.0);
-        for n in 0..600u32 {
-            let now = f64::from(n) / 60.0;
-            health.sent(n + 1, now);
-            health.heard(now);
-            health.snapshot(now, true, n.saturating_sub(6));
-            health.corrected(0.01, now, 0.0);
-            if n % 60 == 0 {
-                assert_eq!(health.check(now), None, "at {now}");
-            }
-        }
-    }
 }

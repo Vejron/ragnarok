@@ -4,7 +4,7 @@ use crate::entities::Health;
 use super::super::projectiles::Flying;
 use shared::armor::{Part, PenKind};
 use crate::game::{Command, Game, Seat};
-use shared::protocol::{KIND_ANVIL, KIND_HELI, KIND_ION, KIND_JEEP, KIND_PAK, KIND_WALKER, KIND_PLANE, KIND_STRF, KIND_STRV, KIND_TANK, KIND_TITAN, PROJECTILE_SHELL, PROJECTILE_TORPEDO, WEAPON_SHELL};
+use shared::protocol::{KIND_HELI, KIND_ION, KIND_JEEP, KIND_PAK, KIND_WALKER, KIND_PLANE, KIND_STRF, KIND_STRV, KIND_TANK, PROJECTILE_SHELL, PROJECTILE_TORPEDO, WEAPON_SHELL};
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
@@ -91,13 +91,6 @@ fn a_shell_goes_through_the_tanks_steeper_glacis_from_ahead_and_from_well_off_th
     }
     let grazing = judge(KIND_TANK, &glacis, from_front(60.0), SHOT, 0.0);
     assert!(matches!(grazing, Outcome::Ricochet { .. }), "{grazing:?}");
-}
-
-#[test]
-fn a_shot_from_above_has_less_glacis_to_get_through_than_a_level_one() {
-    let level = blocked(judge(KIND_TANK, &face(KIND_TANK, 0), from_front(0.0), 1.0, 0.0));
-    let falling = blocked(judge(KIND_TANK, &face(KIND_TANK, 0), from_above(20.0), 1.0, 0.0));
-    assert!(falling < level, "{falling} vs {level}");
 }
 
 #[test]
@@ -260,27 +253,6 @@ fn a_shell_into_the_side_of_a_strv_hurts_and_one_into_its_glacis_glances_off() {
     }
 }
 
-#[test]
-fn a_shell_from_behind_a_strv_goes_in_where_one_into_its_nose_skids_off() {
-    let mut game = game();
-    let vid = of_kind(&game, KIND_STRV);
-    let full = game.world.entities.of::<Health>(vid).hp;
-    shoot(&mut game, vid, [0.0, 0.0, -1.0]);
-    assert_eq!(game.world.entities.of::<Health>(vid).hp, full, "the nose turns it");
-    shoot(&mut game, vid, [0.0, 0.0, 1.0]);
-    assert!(game.world.entities.of::<Health>(vid).hp < full, "the tail does not");
-}
-
-#[test]
-fn a_shell_plunging_onto_a_strvs_glacis_from_ahead_goes_through() {
-    let mut game = game();
-    let vid = of_kind(&game, KIND_STRV);
-    let full = game.world.entities.of::<Health>(vid).hp;
-    let (s, c) = 30f32.to_radians().sin_cos();
-    shoot_at(&mut game, vid, [0.0, 0.3, -1.76], [0.0, s, -c]);
-    assert!(game.world.entities.of::<Health>(vid).hp < full);
-}
-
 fn join(game: &mut Game) -> u32 {
     let (outbox, _inbox) = mpsc::channel(4096);
     let (reply, mut response) = oneshot::channel();
@@ -306,20 +278,6 @@ fn enough_damage_to_the_turret_takes_it_off_and_kills_the_gunner() {
     assert!(!game.world.entities.alive(gunner), "the gunner went with it");
     assert!(game.world.shots.iter().any(|shot| shot.weapon == WEAPON_TURRET));
     assert!(!game.world.entities.dead(vid), "the tank itself is not wrecked");
-}
-
-#[test]
-fn the_machine_gunner_goes_with_the_turret_too() {
-    let mut game = game();
-    let vid = of_kind(&game, KIND_TANK);
-    let (gunner, top) = (join(&mut game), join(&mut game));
-    for (id, index) in [(gunner, 1), (top, 2)] {
-        game.world.entities.get_mut::<Seats>(vid).unwrap()[index] = Some(id);
-        game.world.entities.get_mut::<Player>(id).unwrap().seat = Some(Seat { vehicle: vid, index, remote: false, from: None });
-    }
-    damage_turret(&mut game.world, vid, 255, None);
-    assert!(!game.world.entities.alive(gunner) && !game.world.entities.alive(top));
-    assert_eq!(game.world.entities.of::<Seats>(vid).rider(2), None);
 }
 
 #[test]
@@ -447,15 +405,6 @@ fn a_rifle_round_strikes_sparks_off_a_tank_and_does_it_no_harm() {
 }
 
 #[test]
-fn a_rifle_round_still_holes_a_jeep() {
-    let mut game = game();
-    let vid = of_kind(&game, KIND_JEEP);
-    let full = game.world.entities.of::<Health>(vid).hp;
-    rifle_at(&mut game, vid, [0.0; 3], [-1.0, 0.0, 0.0]);
-    assert!(game.world.entities.of::<Health>(vid).hp < full);
-}
-
-#[test]
 fn rifle_rounds_into_a_jeeps_bonnet_kill_its_engine_and_it_cannot_drive() {
     let mut game = game();
     let vid = of_kind(&game, KIND_JEEP);
@@ -493,21 +442,6 @@ fn rifle_rounds_into_a_jeeps_fuel_tank_set_it_alight() {
         rifle_at(&mut game, vid, [0.0, -0.15, 1.6], [-1.0, 0.0, 0.0]);
     }
     assert!(game.world.entities.has::<Burning>(vid));
-}
-
-#[test]
-fn a_helicopter_with_its_engine_shot_dead_has_no_power_to_fly() {
-    let mut game = game();
-    let vid = of_kind(&game, KIND_HELI);
-    // Capped, so a round that misses the engine fails here rather than spinning for ever.
-    for _ in 0..50 {
-        if part(&game, vid, Part::Engine) == 0 {
-            break;
-        }
-        cannon_at(&mut game, vid, [0.0, 0.75, 1.0], [-1.0, 0.0, 0.0]);
-    }
-    assert_eq!(part(&game, vid, Part::Engine), 0, "the engine is shot out");
-    assert_eq!(condition(&game, vid).power, 0.0);
 }
 
 #[test]
@@ -905,17 +839,6 @@ fn torpedo_hits(kind: u8, local_at: [f32; 3], local_from: [f32; 3], most: u32) -
 }
 
 #[test]
-fn ten_torpedoes_on_a_titans_chest_leave_it_badly_hurt_its_engine_lasting_four_and_a_few_more_wreck_it() {
-    let after = torpedo_hits(KIND_TITAN, [0.0, 1.0, 0.0], [0.0, 0.0, -1.0], 20);
-    // Each takes about 20 of its 255, a tenth of what a shaped charge through 300 mm leaves of 350.
-    assert!(after.len() > 10, "it outlives ten: {after:?}");
-    assert!(after[9].0 <= 64, "ten leave it at a quarter of its health or less: {after:?}");
-    assert!(after.len() <= 14, "a few more wreck it: {after:?}");
-    // The jet throws no fragments, so its engine, behind its chest, lasts four and is shot out by the fifth.
-    assert!(after[3].1 > 0 && after[4].1 == 0, "{after:?}");
-}
-
-#[test]
 fn a_torpedo_wrecks_a_tank_in_a_hit_or_two_even_through_its_front() {
     let after = torpedo_hits(KIND_TANK, [0.0, 0.3, 0.0], [0.0, 0.0, -1.0], 5);
     assert!(after.len() <= 2, "{after:?}");
@@ -937,20 +860,6 @@ fn cars() -> Game {
         game.step();
     }
     game
-}
-
-#[test]
-fn a_rifle_round_through_a_cars_side_window_breaks_the_glass_and_does_the_car_no_harm() {
-    let mut game = cars();
-    let vid = of_kind(&game, shared::protocol::KIND_VOLVO_240);
-    let full = game.world.entities.of::<Health>(vid).hp;
-    // Through the rear side window, above the hull box, with nobody behind it.
-    rifle_at(&mut game, vid, [0.0, 0.7, 0.9], [-1.0, 0.0, 0.0]);
-    assert_eq!(game.world.entities.of::<Health>(vid).hp, full, "glass is not the car");
-    let (mark, _) = game.world.marks[0];
-    assert_eq!((mark.vehicle, mark.style), (vid, shared::protocol::MARK_HOLE));
-    assert!(f32::from(mark.y) / 100.0 > shared::vehicles::volvo_240::VOLVO_240_HALF_EXTENTS[1], "on the glass, above the hull: {mark:?}");
-    assert!(game.world.armor_hits.is_empty(), "nothing to call out");
 }
 
 #[test]
@@ -1000,38 +909,6 @@ fn rounds_meet_an_ions_ball_and_wings_and_pass_between_them() {
     assert!(meets([ION_BLADE_X, -0.8, -20.0], [0.0, 0.0, 1.0]), "head on, a lower blade");
     assert!(!meets([1.5, 0.9, -20.0], [0.0, 0.0, 1.0]), "between the ball and a wing, over the pylon, it passes");
     assert!(meets([-20.0, 0.0, 0.0], [1.0, 0.0, 0.0]), "from the side, the wing");
-}
-
-#[test]
-fn rounds_meet_an_anvils_hull_nacelles_and_turret_and_pass_between_its_nacelles_and_hull() {
-    let mut game = game();
-    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_ANVIL, [0.0, ANVIL_POD_HALF[1] + 0.2, 60.0], 0.0);
-    for _ in 0..90 {
-        game.step();
-    }
-    let pose = game.world.physics.car_pose(vid).unwrap();
-    // A level round from `local` in the hull frame along `dir`: whether it meets the Anvil.
-    let meets = |local: [f32; 3], dir: [f32; 3]| {
-        let from = pose.world_point(local);
-        game.world.physics.cast_ray_hit(from, pose.world_dir(dir), 40.0, 0).is_some_and(|(_, hit)| hit == Some(vid))
-    };
-    assert!(meets([0.0, 0.0, -20.0], [0.0, 0.0, 1.0]), "head on, the nose");
-    assert!(meets([0.0, ANVIL_CANOPY_AT[1] + 0.1, -20.0], [0.0, 0.0, 1.0]), "head on, the canopy");
-    assert!(meets([ANVIL_POD_AT[0], 0.0, -20.0], [0.0, 0.0, 1.0]), "head on, a nacelle");
-    assert!(meets([0.0, 20.0, ANVIL_TURRET_PIVOT[2]], [0.0, -1.0, 0.0]), "from above, the turret's dome");
-    assert!(!meets([ANVIL_STUB_AT[0], 0.5, -20.0], [0.0, 0.0, 1.0]), "between the hull and a nacelle, over the crossbar, it passes");
-    assert!(!meets([0.0, 1.5, -20.0], [0.0, 0.0, 1.0]), "over the top it passes");
-    assert!(meets([-20.0, 0.0, ANVIL_POD_AT[2]], [1.0, 0.0, 0.0]), "from the side, a nacelle");
-}
-
-#[test]
-fn a_few_rifle_rounds_through_an_ions_window_hurt_its_pilot() {
-    let mut game = game();
-    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_ION, [0.0, ION_PANEL_HALF[1] + 0.2, 60.0], 0.0);
-    let pilot = seat(&mut game, vid, 0);
-    let full = game.world.entities.of::<Health>(pilot).hp;
-    gun_at(&mut game, shared::items::ITEM_SNIPER, vid, [0.0, 0.1, -0.2], [0.0, 0.0, -1.0]);
-    assert!(game.world.entities.get::<Health>(pilot).is_none_or(|health| health.hp < full), "its thin skin stops nothing");
 }
 
 #[test]

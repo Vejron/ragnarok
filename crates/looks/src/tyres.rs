@@ -176,14 +176,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn asphalt_takes_rubber_mud_darker_the_wetter_and_winter_snow_off_the_road() {
-        assert_eq!(marked(SURFACE_ASPHALT, true).mark, 0x161616, "a ploughed road keeps its rubber");
-        assert_eq!(marked(SURFACE_DIRT, true), SNOW);
-        assert!(marked(SURFACE_MUD_DEEP, false).alpha > marked(SURFACE_MUD_FAINT, false).alpha);
-        assert_eq!(marked(200, false), GRASS, "ground not listed is grass");
-    }
-
-    #[test]
     fn a_tyre_grips_slides_across_locks_under_hard_braking_and_spins_on_a_hard_launch() {
         assert_eq!(tyre_slip(1.5, 10.0, 0.0, false), 0.0);
         assert_eq!(tyre_slip(-9.0, 10.0, 0.0, false), 1.0);

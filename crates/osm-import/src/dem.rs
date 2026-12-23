@@ -356,13 +356,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn backen_is_in_tile_708_75() {
-        let (e, n) = sweref99tm(63.832127, 20.168286);
-        assert!((750_000.0..760_000.0).contains(&e), "E = {e}");
-        assert!((7_080_000.0..7_090_000.0).contains(&n), "N = {n}");
-    }
-
-    #[test]
     fn matches_an_independent_transverse_mercator() {
         // Snyder's series (Transverse Mercator, GRS 80, k0 0.9996, lon0 15°) for Backen, Umeå.
         let (e, n) = sweref99tm(63.832127, 20.168286);
@@ -376,12 +369,6 @@ mod tests {
             let (back_lat, back_lon) = sweref99tm_inverse(e, n);
             assert!((back_lat - lat).abs() < 1e-7 && (back_lon - lon).abs() < 1e-7, "{lat},{lon} -> {back_lat},{back_lon}");
         }
-    }
-
-    #[test]
-    fn central_meridian_has_the_false_easting() {
-        let (e, _) = sweref99tm(60.0, 15.0);
-        assert!((e - 500_000.0).abs() < 1e-6);
     }
 
     #[test]

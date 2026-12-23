@@ -70,6 +70,7 @@ cd client && npm run build:wasm && npm run type-check && npm run lint && npx vit
 - In the client, run one spec: `npx vitest run src/__tests__/car.spec.ts`. The real type check is `vue-tsc --build`; `tsc` on the root `tsconfig.json` checks nothing.
 - Vehicle physics tests run on a small flat world that ends about 200 m out. Water in a test world has waves; call `calm_waters()` for still water.
 - A server test that feeds input with `press(...)` sees it acted on a couple of ticks later (the jitter buffer holds two frames).
+- **A change to the netcode or to the world's reset** also needs the synthetic players, who play in real time for half a minute and so run only when asked: `cargo test -p server --test stress -- --ignored a_`.
 - Tests are deterministic: a server test's world has a fixed seed, and client specs mock `Math.random` and `performance.now`. Never assert on wall-clock time or unseeded chance.
 - **Keep `target/` small.** Rebuilds slow down badly once it grows; check `du -sh target` and `cargo clean` when they feel slow.
 - `npm run build:wasm` is the fast dev profile; performance runs want `--release`.
@@ -89,6 +90,7 @@ cd client && npm run build:wasm && npm run type-check && npm run lint && npx vit
 - **Vehicle definitions are plain `const` data,** every field listed, no `Default`. A new `Spec` field touches every file in `vehicles/`; give the old behaviour a named constant (as `Springs::FIRM`).
 - **Mechanics are generic over the data.** Arming a vehicle is a `MountDef` row, not new gunnery code.
 - **Comments are full sentences** that say what a thing is in the game's terms, with units, in British spelling. Match the density of the code around you.
+- **A test earns its place.** It guards something a player would miss, the wire format, or the two clients agreeing. Don't check a table against itself, a look, sound or balance that will be tuned, or code another test already goes through. A new vehicle joins the loop over kinds that is there, not a copy of another kind's tests.
 - **Tests describe behaviour in their names** (`a_technicals_gun_jams_when_hot_shows_it_and_clears`). Physics numbers such as ride heights are measured by tests, then written into the constants.
 - **Docs describe how the game works now.** Add to the doc of the area (README lists them) rather than starting a new doc per feature. No history ("used to", "before vN"), no lists of test names, no dated measurements: git and the commit message keep those. Name modules and main types, not every function. Wire changes also update docs/NETWORKING.md.
 

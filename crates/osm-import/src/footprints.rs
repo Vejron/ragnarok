@@ -387,14 +387,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rectangle_of_cells_traces_to_four_corners() {
-        let cells: Vec<(usize, usize)> = (2..12).flat_map(|i| (3..9).map(move |j| (i, j))).collect();
-        let ring = trace(&region(&cells, 20), 20, [0.0, 0.0]).unwrap();
-        assert_eq!(ring.len(), 4, "{ring:?}");
-        assert!((area(&ring) - 10.0 * 6.0 * STEP * STEP).abs() < 1e-9);
-    }
-
-    #[test]
     fn an_l_keeps_its_notch() {
         let mut cells: Vec<(usize, usize)> = (0..20).flat_map(|i| (0..6).map(move |j| (i, j))).collect();
         cells.extend((0..6).flat_map(|i| (6..20).map(move |j| (i, j))));

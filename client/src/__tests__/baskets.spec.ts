@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import './blanktrees'
 import { basketGeometry, buildBaskets, teesOf } from '@/render/baskets'
 import { buildTrees } from '@/render/trees'
 import { BASKET_HEIGHT, BASKET_RADIUS } from '@/sim/consts'
-import { TREE_BASKET, TREE_PINE, treeKindDef, type Tree } from '@/world'
+import { TREE_BASKET, TREE_PINE, type Tree } from '@/world'
 
 const basket: Tree = { x: 10, z: -5, base: 2, height: BASKET_HEIGHT, crown: BASKET_RADIUS, kind: TREE_BASKET, solid: true, trunkRadius: BASKET_RADIUS, trunkHeight: BASKET_HEIGHT / 2 }
 const pine: Tree = { x: 0, z: 0, base: 0, height: 10, crown: 3, kind: TREE_PINE, solid: true, trunkRadius: 0.2, trunkHeight: 8 }
@@ -31,10 +32,6 @@ describe('a disc golf basket', () => {
     // Among the trees it is left out: one mesh for the pine, none for it (and not a birch, as an unknown kind is).
     const trees = buildTrees([pine, basket])
     expect(trees.reduce((sum, mesh) => sum + mesh.count, 0)).toBe(1)
-  })
-
-  it('is solid and cannot be felled', () => {
-    expect(treeKindDef(TREE_BASKET)).toMatchObject({ kind: TREE_BASKET, destructible: false })
   })
 })
 

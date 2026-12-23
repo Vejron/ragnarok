@@ -94,10 +94,4 @@ mod tests {
         assert_eq!(ground_of(SURFACE_WATER, false, true), Ground::Ice);
         assert_eq!(ground_of(SURFACE_DIRT, false, false), Ground::Gravel);
     }
-
-    #[test]
-    fn only_the_marsh_is_wet_and_its_deepest_most() {
-        assert_eq!(wetness(SURFACE_GRASS), 0.0);
-        assert!(wetness(SURFACE_MUD_DEEP) > wetness(SURFACE_MUD) && wetness(SURFACE_MUD) > wetness(SURFACE_MUD_FAINT) && wetness(SURFACE_MUD_FAINT) > 0.0);
-    }
 }

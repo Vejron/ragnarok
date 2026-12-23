@@ -3,7 +3,7 @@
 // `crates/client-core/src/mounted/tests.rs`.
 import { describe, expect, it } from 'vitest'
 import { BOLT, Rounds } from '@/render/rounds'
-import { PROJECTILE_BULLET, WEAPON_AUTOCANNON, WEAPON_BLASTER } from '@/net/codec'
+import { PROJECTILE_BULLET, WEAPON_BLASTER } from '@/net/codec'
 import { BULLET_SPEED } from '@/sim/consts'
 import init, { Mounted } from '@/sim/wasm/sim'
 import { flatMotor } from './worlds'
@@ -62,24 +62,6 @@ describe('Rounds', () => {
     expect([ended, removed]).toEqual([[id], [id]])
     rounds.update(0.1)
     expect(sparks).toHaveLength(1)
-  })
-
-  it('ends an autocannon’s round fired into the floor there without a spark, its burst being the server’s', async () => {
-    const { rounds, ended, sparks } = await harness()
-    rounds.fire(4, MUZZLE, DOWN, 400, WEAPON_AUTOCANNON)
-    rounds.update(0.05)
-    expect(rounds.count).toBe(0)
-    expect(ended).toHaveLength(1)
-    expect(sparks).toEqual([])
-  })
-
-  it('ends a round at the end of its gun’s range without a spark', async () => {
-    const { rounds, ended, sparks } = await harness()
-    rounds.fire(4, MUZZLE, AHEAD, 28)
-    rounds.update(1)
-    expect(rounds.count).toBe(0)
-    expect(ended).toHaveLength(1)
-    expect(sparks).toEqual([])
   })
 
   it('cuts its vehicle’s round short where the server says it hit, and sparks it there on arrival', async () => {

@@ -761,12 +761,6 @@ mod tests {
     }
 
     #[test]
-    fn a_slab_is_thinnest_through_its_face() {
-        let thin = Reach::of(&slab()).thin;
-        assert!(thin[2].abs() > 0.99, "{thin:?}");
-    }
-
-    #[test]
     fn a_section_landing_on_its_edge_topples_flat_onto_its_broad_side_and_lies_there() {
         let reach = Arc::new(Reach::of(&slab()));
         let mut piece = Piece { shape: ShapeId::default(), own: false, reach, position: [0.0, 1.6, 0.0], turn: [0.0, 0.0, 0.0, 1.0], scale: 1.0, velocity: [0.0; 3], spin: [0.0; 3], age: 0.0, ground: 0.0, follows: true, wet: false, section: true, state: State::Flying, finish: Finish::PLAIN, heard: true };

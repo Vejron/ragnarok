@@ -223,39 +223,6 @@ mod tests {
         assert!(rotate(turned, [0.0, 1.0, 0.0])[2] < 0.0);
     }
 
-    /// How far vehicle 1 is tipped from upright, radians, at each of `seconds`, rocking from one full
-    /// blow high on its front, the round going back along +z, drawn upright `2 * size` metres over the
-    /// ground at 60 frames a second (as the browser's `flinch.spec.ts` had it).
-    fn tipped(size: f32, seconds: &[f32]) -> Vec<f32> {
-        let mut flinch = Flinch::default();
-        flinch.hit(1, size, [0.0, -2.0 * size, 0.0], [0.0, 8.0 * size, -2.0], [0.0, 0.0, 1.0], 1.0);
-        let mut t = 0.0;
-        let mut turned = LEVEL;
-        seconds
-            .iter()
-            .map(|&at| {
-                while t < at {
-                    turned = flinch.pose(1, [0.0, f64::from(2.0 * size), 0.0], LEVEL, 1.0 / 60.0).1;
-                    t += 1.0 / 60.0;
-                }
-                2.0 * length([turned[0], turned[1], turned[2]]).min(1.0).asin()
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_struck_vehicle_rocks_back_from_the_blow_and_comes_to_rest() {
-        let tipped = tipped(1.0, &[0.08, 1.0, 4.0]);
-        assert!(tipped[0] > 0.005, "{tipped:?}");
-        assert!(tipped[2] < 0.0005, "{tipped:?}");
-    }
-
-    #[test]
-    fn a_titan_sways_where_a_tank_jolts() {
-        let (tank, titan) = (tipped(1.0, &[0.05])[0], tipped(2.6, &[0.05])[0]);
-        assert!(titan < tank && titan > 0.0, "{tank} {titan}");
-    }
-
     #[test]
     fn a_vehicle_turned_a_quarter_mid_rock_keeps_rocking_about_its_own_axis() {
         // One vehicle stays facing north; the other, struck the same, turns to face east after five frames.

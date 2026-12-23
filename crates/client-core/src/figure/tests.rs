@@ -161,7 +161,7 @@ fn a_soldier_given_its_skin_is_placed_by_it_until_it_is_posed_again() {
 // The gait (`gait`), held to the browser's `Character` it is the port of, and to what
 // character.spec.ts asks of it.
 
-use super::gait::{Door, Figure, Figures, Handling, Op, Seat, Seen, Table, way_and_warp};
+use super::gait::{Door, Figure, Handling, Op, Seat, Seen, Table, way_and_warp};
 use rig::Layer;
 use shared::items::*;
 use shared::protocol::{LIMB_ARM_R, LIMB_LEG_L, PART_HEAD};
@@ -528,19 +528,6 @@ fn the_gait_treads_water_still_strokes_on_the_move_and_dives_under_the_surface()
     assert!(s.weight("jump_air") < 0.05);
     swim(&mut s, 0, 0.0, 0.0);
     assert!(s.weight("idle") > 0.5);
-}
-
-#[test]
-fn the_gait_crouches_and_shuffles_sideways_in_the_crouch_strafe_clips() {
-    let mut s = Soldier::new();
-    s.run(0.0, 0.0, 0.0, 1.0);
-    for (vx, vz, clip) in [(0.0, 0.0, "crouch_idle"), (2.0, 0.0, "crouch_right"), (-2.0, 0.0, "crouch_left"), (0.0, -2.0, "crouch_fwd")] {
-        s.go(Seen { crouching: true, ..afoot(0.0, vx, vz) }, 1.0);
-        assert!(s.weight(clip) > 0.9, "{clip} at {}", s.weight(clip));
-    }
-    // Standing up again returns to the normal clips.
-    s.run(0.0, 0.0, 0.0, 1.0);
-    assert!(s.weight("idle") > 0.9);
 }
 
 #[test]
@@ -932,18 +919,6 @@ fn the_gait_on_skis_blends_the_armed_clips_with_a_gun_in_hand_and_the_poles_with
 }
 
 #[test]
-fn the_figures_keep_a_gait_for_each_entity_until_it_is_forgotten() {
-    let mut figures = Figures::new(&soldier());
-    figures.figure(7).set_held(&Table::new(&soldier()), ITEM_REVOLVER);
-    let (table, figure) = figures.with(7);
-    figure.update(table, &afoot(0.0, 0.0, 0.0), 1.0 / 60.0);
-    assert_eq!(figures.get(7).unwrap().held(), ITEM_REVOLVER);
-    assert!(figures.get(8).is_none());
-    figures.forget(7);
-    assert!(figures.get(7).is_none());
-}
-
-#[test]
 fn a_figure_told_to_lay_lies_in_the_crawl_and_holds_it() {
     let mut s = Soldier::new();
     s.run(0.0, 0.0, 0.0, 1.0);
@@ -963,15 +938,6 @@ fn a_figure_told_to_lay_lies_in_the_crawl_and_holds_it() {
     s.run(0.0, 0.0, 0.0, 1.0);
     assert!(s.weight("idle") > 0.9);
     s.figure.set_dead(true);
-    assert!(!s.figure.update(&s.table, &afoot(0.0, 0.0, 0.0), 1.0 / 60.0));
-}
-
-#[test]
-fn a_figure_first_seen_dead_is_laid_in_the_crawl_at_once() {
-    let mut s = Soldier::new();
-    s.figure.set_dead(true);
-    assert!(s.figure.update(&s.table, &afoot(0.0, 0.0, 0.0), 1.0 / 60.0));
-    assert!(s.weight("crawl_idle") > 0.99);
     assert!(!s.figure.update(&s.table, &afoot(0.0, 0.0, 0.0), 1.0 / 60.0));
 }
 

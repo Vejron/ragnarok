@@ -101,25 +101,4 @@ mod tests {
             assert_eq!(js_round(value).to_bits(), f64::to_bits(rounded), "{value}");
         }
     }
-
-    /// Compares `libm` and the platform's own functions with V8's on a dump of its results:
-    /// `V8_MATH=<file> cargo test -p worldmesh -- --ignored v8`.
-    #[test]
-    #[ignore = "needs a dump of V8's results"]
-    fn v8_trigonometry_is_libms() {
-        let Ok(path) = std::env::var("V8_MATH") else { return };
-        let rows: Vec<(String, f64, f64, f64)> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let (mut libm_off, mut std_off) = (std::collections::BTreeMap::new(), std::collections::BTreeMap::new());
-        for (f, a, b, v8) in &rows {
-            let (by_libm, by_std) = match f.as_str() {
-                "cos" => (libm::cos(*a), a.cos()),
-                "sin" => (libm::sin(*a), a.sin()),
-                "tan" => (libm::tan(*a), a.tan()),
-                _ => (libm::atan2(*a, *b), a.atan2(*b)),
-            };
-            *libm_off.entry(f.clone()).or_insert(0) += usize::from(by_libm.to_bits() != v8.to_bits());
-            *std_off.entry(f.clone()).or_insert(0) += usize::from(by_std.to_bits() != v8.to_bits());
-        }
-        eprintln!("of {} results, differing from V8: libm {libm_off:?}, std {std_off:?}", rows.len());
-    }
 }

@@ -461,23 +461,3 @@ mod tests {
         assert_eq!(made.bytes().len(), (SIDE * SIDE * 4) as usize);
     }
 }
-
-#[cfg(test)]
-mod timing {
-    use super::*;
-
-    /// `cargo test --release -p vkengine -- --ignored far_shadows_cost`: what making the far shadows
-    /// costs at their worst, a sun near the horizon over rough ground, so every march goes the whole way.
-    #[test]
-    #[ignore]
-    fn far_shadows_cost() {
-        let side = SIDE as usize;
-        let heights: Vec<f32> = (0..side * side).map(|k| ((k % side) as f32 * 0.05).sin() * 30.0 + ((k / side) as f32 * 0.031).cos() * 25.0 + (k % 7) as f32).collect();
-        for degrees in [3.0f32, 10.0, 30.0] {
-            let up = degrees.to_radians();
-            let began = Instant::now();
-            let made = march([0.0, 0.0], &heights, [up.cos() * 0.8, up.sin(), up.cos() * 0.6]);
-            println!("sun {degrees}° up: {:.0} ms, {} texels shaded", began.elapsed().as_secs_f64() * 1000.0, made.texels.iter().filter(|t| t[0] != OPEN).count());
-        }
-    }
-}

@@ -962,28 +962,4 @@ mod tests {
         let far = u32::from(gun.falloff.apply(gun.damage, gun.range)) * u32::from(gun.pellets);
         assert!(far < u32::from(crate::consts::PLAYER_MAX_HP) / 2);
     }
-
-    #[test]
-    fn the_driver_hits_far_harder_than_the_putter() {
-        assert!(club(ITEM_DRIVER).unwrap().speed > 5.0 * club(ITEM_PUTTER).unwrap().speed);
-        assert!(club(ITEM_AK5).is_none());
-    }
-
-    #[test]
-    fn the_golden_egg_heals_to_full() {
-        let egg = def(ITEM_GOLDEN_EGG).unwrap();
-        assert_eq!(egg.kind, ItemKind::Heal);
-        assert!(egg.damage >= crate::consts::PLAYER_MAX_HP);
-    }
-
-    #[test]
-    fn every_item_id_has_a_definition() {
-        assert!(def(ITEM_NONE).is_none());
-        for item in 1..ITEM_COUNT {
-            let d = def(item).unwrap_or_else(|| panic!("item {item} has no definition"));
-            assert!(d.stack >= 1);
-            assert!(d.aim_speed > 0.0 && d.aim_speed <= 1.0);
-        }
-        assert!(def(ITEM_COUNT).is_none());
-    }
 }

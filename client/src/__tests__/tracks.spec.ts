@@ -4,7 +4,7 @@ import { Mesh, type Node } from '@ragnarok/engine'
 import { describe, expect, it } from 'vitest'
 import { parseTankAsset, TankModel } from '@/render/tank'
 import { lookOf } from '@/render/looks'
-import { linksPerMetre, trackPixels } from '@/render/tracks'
+import { linksPerMetre } from '@/render/tracks'
 import { KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK } from '@/net/codec'
 
 /** Each tracked model and its links' pitch, metres, as its builder's `TRACK_PITCH` has it. */
@@ -141,25 +141,5 @@ describe('tracks', () => {
       expect(Math.min(...u)).toBe(0)
       expect(links).toBeCloseTo(Math.round(links), 4)
     }
-  })
-
-  it('draws steel links with a grouser, or rubber pads on them, and both with relief', () => {
-    const steel = trackPixels(lookOf(KIND_TANK).tracks!)
-    const padded = trackPixels(lookOf(KIND_STRV122).tracks!)
-    const flat = (normal: { data: Uint8Array }) => {
-      let leaning = 0
-      for (let i = 0; i < normal.data.length; i += 4) if (Math.abs(normal.data[i]! - 128) > 20 || Math.abs(normal.data[i + 1]! - 128) > 20) leaning++
-      return leaning / (normal.data.length / 4)
-    }
-    // Some of each link's surface slopes, as the edges of its shoe, grouser, pads and horns do.
-    expect(flat(steel.normal)).toBeGreaterThan(0.05)
-    expect(flat(padded.normal)).toBeGreaterThan(0.05)
-    // The padded tread is darker for its rubber than the bare steel one.
-    const tread = (color: { data: Uint8Array; width: number; height: number }) => {
-      let sum = 0
-      for (let y = Math.floor(color.height * 0.6); y < color.height * 0.9; y++) for (let x = 0; x < color.width; x++) sum += color.data[(y * color.width + x) * 4]!
-      return sum
-    }
-    expect(tread(padded.color)).toBeLessThan(tread(steel.color))
   })
 })

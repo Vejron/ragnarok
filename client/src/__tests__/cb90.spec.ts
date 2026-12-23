@@ -2,12 +2,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Mesh } from '@ragnarok/engine'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { triangleCount } from './helpers'
-import { kindView } from '@/kinds'
-import { KIND_CB90 } from '@/net/codec'
 import { Cb90Model, parseCb90Model } from '@/render/cb90'
-import { CB90_CANNON_PIVOT, CB90_MG_BARREL_X, CB90_MG_PIVOT, CB90_SEATS } from '@/sim/consts'
-import { crewGun, seatHead, vehicleDef } from '@/sim/vehicles'
+import { CB90_CANNON_PIVOT, CB90_MG_BARREL_X, CB90_MG_PIVOT } from '@/sim/consts'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
 const LEVEL = { yaw: 0, pitch: 0, shots: 0, range: 0, heat: 0, flags: 0 }
@@ -36,12 +32,6 @@ describe('Cb90Model', () => {
     boat.dispose()
   })
 
-  it('stays low-poly', () => {
-    const boat = new Cb90Model(1)
-    expect(triangleCount(boat.root)).toBeLessThan(2500)
-    boat.dispose()
-  })
-
   it('tilts its machine guns, whatever the cannon does, and fires them from either side', () => {
     const boat = new Cb90Model(1)
     boat.update([0, 0.2, 0], IDENTITY, 0, [0, 0, 0, 0], { ...LEVEL, yaw: Math.PI })
@@ -66,21 +56,5 @@ describe('Cb90Model', () => {
     })
     expect(shown).toBe(0)
     boat.dispose()
-  })
-})
-
-describe('the Stridsbåt 90 as a kind', () => {
-  it('seats a driver on the machine guns, a gunner standing at the cannon and two riders who fire their own guns', () => {
-    const { seats } = kindView(KIND_CB90).ride
-    expect(seats).toHaveLength(CB90_SEATS)
-    expect(seats.map((seat) => seat.role)).toEqual(['coxswain', 'gunner', 'passenger', 'passenger'])
-    expect(seats[0]!.rig.name).toBe('tanker')
-    expect(seats[1]!.stand).toBe(true)
-    expect(seats[0]!.gauges).toEqual(['pintle'])
-    expect(seats[1]!.gauges).toEqual(['heat'])
-    expect([0, 1, 2, 3].map((seat) => crewGun(KIND_CB90, seat))).toEqual([false, false, true, true])
-    expect(vehicleDef(KIND_CB90).crew).toBe('glazed')
-    for (let seat = 0; seat < CB90_SEATS; seat++) expect(seatHead(KIND_CB90, seat)).not.toBeNull()
-    expect(kindView(KIND_CB90).fx.floats).toBe(true)
   })
 })

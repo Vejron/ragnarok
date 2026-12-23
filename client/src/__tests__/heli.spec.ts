@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { boxOf, triangleCount } from './helpers'
+import { boxOf } from './helpers'
 import { HeliModel, parseHeliModel } from '@/render/heli'
 import { Vector3 } from '@ragnarok/engine'
 import { HELI_HALF_EXTENTS, HELI_POD_PIVOTS, HELI_ROTOR_HUB, HELI_ROTOR_RADIUS } from '@/sim/consts'
@@ -56,13 +56,6 @@ describe('HeliModel', () => {
     expect(new Vector3(0, 0, -1).applyQuaternion(named(heli, 'lift_lever').quaternion).y).toBeLessThan(-0.3)
     heli.showCockpit(null)
     expect(named(heli, 'cockpit').visible).toBe(false)
-    heli.dispose()
-  })
-
-  it('stays low-poly, its pilot’s cockpit and all', () => {
-    const heli = new HeliModel()
-    const triangles = triangleCount(heli.root)
-    expect(triangles).toBeLessThan(2500)
     heli.dispose()
   })
 

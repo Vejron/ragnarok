@@ -293,44 +293,6 @@ mod tests {
         assert_eq!(forward, assign(&reversed, shares));
     }
 
-    /// The real layers over a world, against the mix measured when this was built:
-    /// `cargo test --release -p osm-import nmd_mix -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn nmd_mix() {
-        #[derive(serde::Deserialize)]
-        struct Area {
-            tiles: Vec<crate::grid::Tile>,
-        }
-        let text = std::fs::read_to_string("../../worlds/umea/area.json").unwrap();
-        let area: Area = serde_json::from_str(&text).unwrap();
-        let region = crate::region::Region::Sweden;
-        let centres: Vec<(f64, f64)> = area.tiles.iter().map(|tile| {
-            let [south, west, north, east] = tile.bbox(region);
-            crate::dem::sweref99tm((south + north) / 2.0, (west + east) / 2.0)
-        }).collect();
-        let bound = |pick: fn(f64, f64) -> f64, init, axis: fn(&(f64, f64)) -> f64| centres.iter().map(axis).fold(init, pick);
-        let window = [bound(f64::min, f64::MAX, |c| c.0) - 200.0, bound(f64::min, f64::MAX, |c| c.1) - 200.0, bound(f64::max, f64::MIN, |c| c.0) + 200.0, bound(f64::max, f64::MIN, |c| c.1) + 200.0];
-        let species = Species::open(Path::new("../../temp-maps/nmd2023"), window).unwrap();
-        let (mut sum, mut blocks) = ([0.0; 4], 0.0);
-        for (e, n) in centres {
-            for dx in -4..4 {
-                for dy in -4..4 {
-                    if let Some(s) = species.shares(block(e + f64::from(dx) * 30.0, n + f64::from(dy) * 30.0)) {
-                        for (total, part) in sum.iter_mut().zip([s.pine, s.spruce, s.deciduous, s.noble]) {
-                            *total += part;
-                        }
-                        blocks += 1.0;
-                    }
-                }
-            }
-        }
-        let mean = sum.map(|part| part / blocks);
-        eprintln!("kulla: {blocks} forest blocks, pine {:.1} spruce {:.1} deciduous {:.1} noble {:.1}", mean[0], mean[1], mean[2], mean[3]);
-        assert!((70.0..=82.0).contains(&mean[0]), "{mean:?}");
-        assert!(mean[3] < 0.5, "the noble layers' 255s were read as shares: {mean:?}");
-    }
-
     /// A built world's trees by kind, and a hash of where they stand that a change of species keeps:
     /// `WORLD=kulla cargo test --release -p osm-import world_trees -- --ignored --nocapture`.
     #[test]

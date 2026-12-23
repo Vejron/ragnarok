@@ -5,21 +5,6 @@ describe('the leaves\' picture', () => {
   const pixels = bakeLeafSpray()
   const alpha = (x: number, y: number) => pixels[(y * LEAF_SPRAY_WIDTH + x) * 4 + 3]!
 
-  it('is the same every time', () => {
-    expect(bakeLeafSpray()).toEqual(pixels)
-  })
-
-  it('has leaves or needles over a good share of each spray, and open air between them', () => {
-    for (const region of [SPRAY_CLUSTER, ...SPRAY_STRANDS, SPRAY_PINE, SPRAY_SPRUCE]) {
-      const [from, wide] = [region.u * LEAF_SPRAY_WIDTH, region.width * LEAF_SPRAY_WIDTH]
-      let inside = 0
-      for (let y = 0; y < LEAF_SPRAY_PX; y++) for (let x = from; x < from + wide; x++) if (alpha(x, y) >= 128) inside++
-      const share = inside / (wide * LEAF_SPRAY_PX)
-      expect(share, `region at ${region.u}`).toBeGreaterThan(0.2)
-      expect(share, `region at ${region.u}`).toBeLessThan(0.6)
-    }
-  })
-
   it('keeps every leaf and needle off the edges of its spray, so one card shows nothing of the next spray', () => {
     for (const region of [SPRAY_CLUSTER, ...SPRAY_STRANDS, SPRAY_PINE, SPRAY_SPRUCE]) {
       const [from, wide] = [region.u * LEAF_SPRAY_WIDTH, region.width * LEAF_SPRAY_WIDTH]

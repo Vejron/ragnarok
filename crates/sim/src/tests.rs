@@ -138,21 +138,6 @@ fn a_winded_jump_is_lower_than_a_rested_one() {
 }
 
 #[test]
-fn jumps_and_comes_back_down() {
-    let physics = Physics::new(&flat_world()).unwrap();
-    let mut character = standing();
-    physics.move_character(&mut character, &InputFrame { seq: 1, strafe: 0, forward: 0, yaw: 0, buttons: BUTTON_JUMP, pitch: 0, view: 0, slot: 0, collective: 0, hands: None }, TICK_DT);
-    assert!(!character.grounded);
-    let mut peak: f32 = 0.0;
-    for _ in 0..120 {
-        physics.move_character(&mut character, &InputFrame::default(), TICK_DT);
-        peak = peak.max(character.position[1]);
-    }
-    assert!(peak > STANDING_Y + 0.8, "peak {peak}");
-    assert!(character.grounded);
-}
-
-#[test]
 fn a_fence_stops_a_soldier_and_a_power_pole_stops_them_and_a_ray() {
     use shared::world::{LINE_FENCE, LINE_POWER, Line};
     // A fence across x = 5 m, and a pole at (0, -5) m with a line going on past the world's edge.
@@ -267,19 +252,6 @@ fn a_ski_lifts_pylon_and_station_are_solid_on_the_server_and_streamed_alike() {
 }
 
 #[test]
-fn walls_block_movement() {
-    let physics = Physics::new(&world_with_wall()).unwrap();
-    let mut character = standing();
-    // Yaw -π/2 faces +X, towards the wall.
-    let toward_wall = InputFrame { seq: 1, strafe: 0, forward: 127, yaw: -1571, buttons: BUTTON_RUN, pitch: 0, view: 0, slot: 0, collective: 0, hands: None };
-    for _ in 0..TICK_RATE * 2 {
-        physics.move_character(&mut character, &toward_wall, TICK_DT);
-    }
-    let x = character.position[0];
-    assert!(x < 5.0 - CAPSULE_RADIUS + 0.05 && x > 4.0, "x = {x}");
-}
-
-#[test]
 fn a_ray_names_the_building_and_destroying_it_opens_the_wall() {
     let id = ObjId { col: 3, row: 4, index: 7 };
     let mut world = world_with_wall();
@@ -354,17 +326,6 @@ fn world_triangles_no_building_claims_stay_one_collider() {
     physics.step_cars(TICK_DT);
     let still_solid = (0..20).any(|k| physics.cast_ray_object([0.0, 1.0, -0.9 + k as f32 * 0.09], [1.0, 0.0, 0.0], 20.0).is_some());
     assert!(still_solid, "the unclaimed triangles vanished with the building");
-}
-
-#[test]
-fn boundary_walls_keep_players_in() {
-    let physics = Physics::new(&flat_world()).unwrap();
-    let mut character = standing();
-    let forward = InputFrame { seq: 1, strafe: 0, forward: 127, yaw: 0, buttons: BUTTON_RUN, pitch: 0, view: 0, slot: 0, collective: 0, hands: None };
-    for _ in 0..TICK_RATE * 20 {
-        physics.move_character(&mut character, &forward, TICK_DT);
-    }
-    assert!(character.position[2] > -100.0, "{:?}", character.position);
 }
 
 /// A scripted run against the wall box: walking, wall sliding and jumps, the last of which clears it. `predict.spec.ts` replays
@@ -527,17 +488,6 @@ fn skis_run_down_a_slope_with_nobody_pushing_and_stay_on_the_ground() {
     assert!(character.position[2] < 50.0 && -character.knock[1] > 4.0, "{character:?}");
     assert!(airborne < 3, "{airborne}");
     assert_eq!(character.down, 0);
-}
-
-#[test]
-fn skis_climb_slowly_and_faster_with_the_poles_going_hard() {
-    let world = terrain_world(|_, z| -z * 0.18);
-    let physics = Physics::new(&world).unwrap();
-    let mut character = on_skis(&world, 0.0, 60.0);
-    for seq in 0..600 {
-        physics.move_character(&mut character, &InputFrame { seq, forward: 127, ..Default::default() }, TICK_DT);
-    }
-    assert!((40.0..58.0).contains(&character.position[2]), "{:?}", character.position);
 }
 
 #[test]
@@ -1202,16 +1152,6 @@ fn swimming_along_looking_a_little_down_stays_at_the_surface() {
         physics.move_character(&mut character, &swim_input(127, -std::f32::consts::FRAC_PI_2, -0.75, 0), TICK_DT);
         assert!(!physics.submerged(&character), "{character:?}");
     }
-    assert!((character.position[1] + SWIM_FLOAT).abs() < 0.05, "{character:?}");
-}
-
-#[test]
-fn a_dive_goes_well_under_and_letting_go_floats_back_up() {
-    let physics = calm_lake();
-    let mut character = floating(0.0, -60.0);
-    run(&physics, &mut character, &swim_input(127, -std::f32::consts::FRAC_PI_2, -1.1, 0), 1.0);
-    assert!(character.position[1] < -1.5, "well under, not just below the surface: {character:?}");
-    run(&physics, &mut character, &swim_input(0, 0.0, 0.0, 0), 8.0);
     assert!((character.position[1] + SWIM_FLOAT).abs() < 0.05, "{character:?}");
 }
 

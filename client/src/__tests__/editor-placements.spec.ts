@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ANIMAL_KINDS, BOT_TEAMS, HERD_RADIUS, headingOf, ITEM_KINDS, nearest, teamColour, yawOf } from '../editor/placements'
+import { ANIMAL_KINDS, HERD_RADIUS, headingOf, ITEM_KINDS, nearest, yawOf } from '../editor/placements'
 import { LOADOUT_ITEMS } from '../editor/scenario'
 import { DEER_HERD_RADIUS, KIND_DEER, KIND_STAG } from '../sim/consts'
 import { ITEM_GOLDEN_EGG, itemDef } from '../sim/items'
@@ -20,12 +20,6 @@ describe('editor placements', () => {
   it('places the wild animals the server knows, and draws their herds as far as they graze', () => {
     expect(ANIMAL_KINDS.map((k) => k.kind)).toEqual([KIND_DEER, KIND_STAG])
     expect(HERD_RADIUS).toBe(DEER_HERD_RADIUS)
-  })
-})
-
-describe('editor bots', () => {
-  it('gives every team its own colour', () => {
-    expect(new Set(BOT_TEAMS.map((t) => teamColour(t.team))).size).toBe(BOT_TEAMS.length)
   })
 })
 

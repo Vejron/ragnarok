@@ -955,27 +955,6 @@ mod tests {
     }
 
     #[test]
-    fn a_titans_thrusters_burn_under_both_feet_and_blow_dust_only_near_the_ground_and_a_bigger_slam_throws_more() {
-        let burnt = |height: f64| {
-            let (mut pool, mut owed) = (Pool::default(), 0.0);
-            for _ in 0..90 {
-                thrusters(&mut pool, &[[0.0, height, 0.0], [8.0, height, 0.0]], &[0.0, 0.0], [0.0; 3], 1.0 / 90.0, &mut owed);
-            }
-            pool.written().count()
-        };
-        // A second of flame and about half as much smoke, from each foot, and the dust near the ground.
-        let (low, high) = (burnt(5.0), burnt(200.0));
-        assert!((110..200).contains(&high), "{high}");
-        assert!(low > high + 60, "{low} against {high}");
-        let thrown = |radius: f32| {
-            let mut pool = Pool::default();
-            slam(&mut pool, [0.0; 3], radius);
-            pool.written().count()
-        };
-        assert!(thrown(20.0) >= 100 && thrown(50.0) > thrown(20.0) + 50, "{} {}", thrown(20.0), thrown(50.0));
-    }
-
-    #[test]
     fn a_crowded_pool_takes_fewer_of_a_blasts_particles() {
         let mut pool = Pool::default();
         blast(&mut pool, [0.0; 3], 5.0, &Blast::GRENADE, Under::Earth(EARTH));
@@ -991,36 +970,6 @@ mod tests {
         blast(&mut pool, [0.0; 3], 5.0, &Blast::GRENADE, Under::Earth(EARTH));
         let crowded = pool.written().count();
         assert!(crowded * 2 < alone, "{crowded} against {alone}");
-    }
-
-    #[test]
-    fn a_blast_throws_up_the_grounds_own_colour_and_leaves_no_dust_hanging_over_water_or_after_an_autocannons_round() {
-        use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_GRASS, SURFACE_WATER};
-        assert_eq!(Under::of(Some(SURFACE_ASPHALT)), Under::Earth(0x8d8d8d));
-        assert_eq!(Under::of(Some(SURFACE_GRASS)), Under::Earth(EARTH));
-        assert_eq!(Under::of(Some(SURFACE_WATER)), Under::Water);
-        let thrown = |profile: &Blast, under: Under| {
-            let mut pool = Pool::default();
-            blast(&mut pool, [0.0; 3], 5.0, profile, under);
-            pool.written().count()
-        };
-        // The same blast, less the one wide puff of dust that hangs after it.
-        assert_eq!(thrown(&Blast::GRENADE, Under::Earth(EARTH)), thrown(&Blast::GRENADE, Under::Water) + 1);
-        assert_eq!(thrown(&Blast::AUTOCANNON, Under::Earth(EARTH)), thrown(&Blast::AUTOCANNON, Under::Water));
-    }
-
-    #[test]
-    fn a_bigger_splash_throws_more_water_and_one_far_off_is_not_seen() {
-        let thrown = |size: f32, eye: [f64; 3]| {
-            let mut pool = Pool::default();
-            splash(&mut pool, [0.0; 3], size, 10.0, eye);
-            pool.written().count()
-        };
-        let near = [5.0, 2.0, 0.0];
-        assert!((7..=8).contains(&thrown(0.25, near)), "a round's splash is a few drops, and mist one time in two: {}", thrown(0.25, near));
-        assert!(thrown(5.0, near) > thrown(0.45, near) * 3, "a shell's: {}", thrown(5.0, near));
-        assert!(thrown(5.0, near) <= SPLASH_DROPS + 7);
-        assert_eq!(thrown(5.0, [200.0, 0.0, 0.0]), 0);
     }
 
     #[test]

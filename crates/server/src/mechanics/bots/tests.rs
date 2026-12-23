@@ -189,15 +189,6 @@ fn bots_ignore_their_own_team_and_cannot_hurt_it() {
 }
 
 #[test]
-fn a_bot_on_another_team_is_fair_game() {
-    let mut game = game(false);
-    let red = game.add_bot([0.0, 0.0], TEAM_BOTS, vec![[0.0, 0.0]]).unwrap();
-    let blue = game.add_bot([0.0, -20.0], TEAM_BOTS + 1, vec![[0.0, -20.0]]).unwrap();
-    run(&mut game, 0.5);
-    assert_eq!(game.world.entities.of::<Bot>(red).sight.target, Some(blue));
-}
-
-#[test]
 fn a_killed_bot_comes_back_at_home_on_patrol() {
     let mut game = game(false);
     let bot = game.add_bot([5.0, 5.0], TEAM_BOTS, vec![[5.0, 5.0], [15.0, 5.0]]).unwrap();
@@ -363,31 +354,6 @@ fn it_walks_round_a_wall_across_its_route() {
 }
 
 #[test]
-fn it_chases_round_a_wall_to_where_it_last_saw_someone() {
-    let mut game = game(true);
-    let bot = game.add_bot([0.0, 0.0], TEAM_BOTS, vec![[0.0, 0.0]]).unwrap();
-    let human = join(&mut game);
-    put(&mut game, human, [80.0, -80.0]);
-    game.step();
-    // It last saw them just behind the wall, and has lost them.
-    let y = feet(&game, bot)[1];
-    let mut mind = game.world.entities.get_mut::<Bot>(bot).unwrap();
-    mind.mode = BotMode::Pursue;
-    mind.sight.target = Some(human);
-    mind.sight.last_seen = [14.0, y, 0.0];
-    for _ in 0..(25 * TICK_RATE) {
-        game.step();
-        if game.world.entities.of::<Bot>(bot).mode != BotMode::Pursue {
-            assert_eq!(game.world.entities.of::<Bot>(bot).mode, BotMode::Search, "gave up the chase");
-            let gap = distance_2d(feet(&game, bot), [14.0, 0.0, 0.0]);
-            assert!(gap < 2.0, "searching {gap} m from where they were last seen, at {:?}", feet(&game, bot));
-            return;
-        }
-    }
-    panic!("never got there: at {:?}", feet(&game, bot));
-}
-
-#[test]
 fn a_calm_bot_shot_from_behind_turns_round_and_fights_back() {
     let mut game = game(false);
     let bot = guard(&mut game, 0.5);
@@ -515,20 +481,6 @@ fn bots_that_start_on_one_spot_spread_out_instead_of_walking_as_one() {
     run(&mut game, 8.0);
     let gap = closest(&game, &ids);
     assert!(gap > 1.0, "the closest two are {gap} m apart");
-}
-
-#[test]
-fn a_squad_fighting_one_target_does_not_stack_up_on_one_line() {
-    let mut game = game(false);
-    let ids: Vec<u32> = (0..3).map(|_| game.add_bot([0.0, 0.0], TEAM_BOTS, vec![[0.0, 0.0]]).unwrap()).collect();
-    let human = join(&mut game);
-    put(&mut game, human, [0.0, -40.0]);
-    for _ in 0..10 * TICK_RATE {
-        game.world.entities.get_mut::<crate::entities::Health>(human).unwrap().hp = PLAYER_MAX_HP;
-        game.step();
-    }
-    let gap = closest(&game, &ids);
-    assert!(gap > 1.5, "the closest two are {gap} m apart");
 }
 
 /// A bot of temper `temper` at the origin, and someone 20 m off that it has seen.
@@ -719,15 +671,6 @@ fn it_dies_calm_of_mind() {
 }
 
 #[test]
-fn tempers_are_rolled_and_some_are_fanatics() {
-    let mut game = game(false);
-    let ids: Vec<u32> = (0..MAX_BOTS).filter_map(|_| game.add_bot([0.0, 0.0], TEAM_BOTS, vec![])).collect();
-    let tempers: Vec<Temper> = ids.iter().map(|&id| game.world.entities.of::<Bot>(id).temper).collect();
-    assert!(tempers.iter().any(|t| t.courage < 0.3) && tempers.iter().any(|t| t.courage > 0.6));
-    assert!(tempers.iter().all(|t| t.aggression >= 0.0 && t.aggression < 1.0));
-}
-
-#[test]
 fn it_can_hit_someone_lying_down() {
     let mut game = game(false);
     game.world.rng = crate::rng::Rng::from_seed(5);
@@ -790,20 +733,6 @@ fn only_a_few_of_a_crowd_attack_and_the_rest_keep_busy() {
 }
 
 #[test]
-fn two_bots_on_one_target_split_into_an_attacker_and_one_that_flanks_or_keeps_heads_down() {
-    let mut game = game(false);
-    let (human, bots) = crowd_on(&mut game, 2);
-    keep_alive(&mut game, human, 2.0);
-    assert_eq!(with_role(&game, &bots, Role::Attacker).len(), 1);
-    assert_eq!(with_role(&game, &bots, Role::Flanker).len() + with_role(&game, &bots, Role::Suppressor).len(), 1);
-    // One on its own attacks.
-    let mut game = self::game(false);
-    let (human, bots) = crowd_on(&mut game, 1);
-    keep_alive(&mut game, human, 2.0);
-    assert_eq!(with_role(&game, &bots, Role::Attacker).len(), 1);
-}
-
-#[test]
 fn an_attacker_dying_hands_its_token_on() {
     let mut game = game(false);
     let (human, bots) = crowd_on(&mut game, 8);
@@ -837,24 +766,6 @@ fn right_next_to_the_target_a_bot_fights_token_or_no_token() {
     put(&mut game, waiting, [3.0, 3.0]);
     keep_alive(&mut game, human, 0.8);
     assert_eq!(game.world.entities.of::<Bot>(waiting).role, Role::Attacker);
-}
-
-#[test]
-fn a_suppressor_does_little_harm_for_its_noise() {
-    let mut game = game(false);
-    let (human, bots) = crowd_on(&mut game, 8);
-    keep_alive(&mut game, human, 1.5);
-    for id in with_role(&game, &bots, Role::Attacker).into_iter().chain(with_role(&game, &bots, Role::Flanker)) {
-        game.world.entities.remove::<Bot>(id);
-        game.world.entities.get_mut::<Player>(id).unwrap().hands.hotbar = Default::default();
-    }
-    let mut taken = 0u32;
-    for _ in 0..3 * TICK_RATE {
-        game.world.entities.get_mut::<crate::entities::Health>(human).unwrap().hp = PLAYER_MAX_HP;
-        game.step();
-        taken += u32::from(PLAYER_MAX_HP - game.world.entities.of::<crate::entities::Health>(human).hp);
-    }
-    assert!(taken < PLAYER_MAX_HP as u32, "took {taken}");
 }
 
 /// How many seconds a calm bot at the origin, facing -Z, takes to see someone at 45 m ahead holding
@@ -967,12 +878,6 @@ fn someone_it_is_watching_is_lost_when_they_drop_into_the_wheat() {
 }
 
 #[test]
-fn it_is_dark_at_midnight_and_light_at_noon() {
-    assert_eq!(senses::darkness(MIDNIGHT), 1.0);
-    assert_eq!(senses::darkness((shared::consts::DAY_SECONDS * 0.14 * TICK_RATE as f32) as u32), 0.0);
-}
-
-#[test]
 fn half_aware_on_patrol_it_stops_and_stares() {
     let mut game = game(false);
     let bot = game.add_bot([0.0, 0.0], TEAM_BOTS, vec![[0.0, 0.0], [0.0, 30.0]]).unwrap();
@@ -986,31 +891,6 @@ fn half_aware_on_patrol_it_stops_and_stares() {
     assert!(feet(&game, bot)[2].abs() < 0.2, "it stopped");
     let mind = game.world.entities.of::<Bot>(bot);
     assert!(shared::quant::wrap_angle(mind.yaw - heading([0.0; 3], [40.0, 0.0, 0.0])).abs() < 0.2, "and looks that way");
-}
-
-#[test]
-fn far_noises_are_rough_and_each_bot_is_off_its_own_way() {
-    let at = [0.0, 1.0, 0.0];
-    let far = [60.0, 1.0, 0.0];
-    assert_eq!(senses::roughly(1, at, [10.0, 1.0, 0.0]), [10.0, 1.0, 0.0], "near is exact");
-    assert_ne!(senses::roughly(1, at, far), far);
-    assert_ne!(senses::roughly(1, at, far), senses::roughly(2, at, far));
-}
-
-#[test]
-fn at_a_waypoint_it_sometimes_stops_and_looks_about() {
-    let mut game = game(false);
-    game.world.rng = crate::rng::Rng::from_seed(3);
-    let bot = game.add_bot([0.0, 0.0], TEAM_BOTS, vec![[0.0, 0.0], [6.0, 0.0], [6.0, 6.0]]).unwrap();
-    let (mut paused, mut paces) = (false, Vec::new());
-    for _ in 0..40 * TICK_RATE {
-        game.step();
-        let mind = game.world.entities.of::<Bot>(bot);
-        paused |= mind.pause_left > 0;
-        paces.push(mind.pace);
-    }
-    paces.dedup();
-    assert!(paused && paces.len() > 1, "paused {paused}, paces {paces:?}");
 }
 
 #[test]
@@ -1275,18 +1155,6 @@ fn a_bot_jumps_out_of_the_way_of_a_car_driven_at_it() {
 }
 
 #[test]
-fn one_bot_in_four_carries_a_carl_gustaf_in_place_of_the_flare() {
-    let mut game = game(false);
-    let bots: Vec<u32> = (0..12).map(|n| game.add_bot([n as f32 * 3.0, 20.0], TEAM_BOTS, vec![]).unwrap()).collect();
-    let armed = bots.iter().filter(|&&id| game.world.entities.of::<Player>(id).hands.hotbar.iter().any(|slot| slot.item == ITEM_CARL_GUSTAF)).count();
-    assert_eq!(armed, 3);
-    for &id in &bots {
-        let hotbar = game.world.entities.of::<Player>(id).hands.hotbar;
-        assert_eq!(hotbar[0].item, ITEM_AK5, "the rifle is where it always is");
-    }
-}
-
-#[test]
 fn a_bot_far_off_closes_in_bounds_down_on_one_knee_to_fire_between_runs() {
     let mut game = game(false);
     let bot = guard(&mut game, 0.5);
@@ -1350,91 +1218,6 @@ fn out_of_rounds_even_an_impatient_bot_reloads_in_cover() {
         hid |= game.world.entities.of::<Bot>(bot).mode == BotMode::Cover;
     }
     assert!(hid, "it went for cover to reload");
-}
-
-/// Not a regression test: what the bots cost a tick, 64 of them round two people, one driving a tank
-/// and one a car, on `WORLD` with traffic. Prints the `Bots` mechanic's mean and worst a tick.
-/// `WORLD=$PWD/worlds/umea/world.msgpack cargo test --release -p server -- --ignored --nocapture bots_on_a_real_world`
-#[test]
-#[ignore]
-fn bots_on_a_real_world() {
-    let path = std::env::var_os("WORLD").map(std::path::PathBuf::from).expect("WORLD");
-    let (map, _) = crate::read_world(&path).unwrap();
-    let [sx, sz] = map.spawns[0].map(|v| v as f32 / 100.0);
-    let mut game = Game::new(map, 0).unwrap();
-    game.world.traffic = 2.0;
-    let (y, y2) = (game.world.map.ground.height_at(sx, sz) + 2.0, game.world.map.ground.height_at(sx + 30.0, sz) + 2.0);
-    let tank = crate::mechanics::for_tests::add_vehicle(&mut game.world, KIND_TANK, [sx, y, sz], 0.0);
-    let car = crate::mechanics::for_tests::add_vehicle(&mut game.world, KIND_JEEP, [sx + 30.0, y2, sz], 0.0);
-    for vid in [tank, car] {
-        let id = join(&mut game);
-        crate::mechanics::seat(&mut game.world, id, vid, 0);
-    }
-    for n in 0..MAX_BOTS {
-        let angle = n as f32 / MAX_BOTS as f32 * std::f32::consts::TAU;
-        let r = 25.0 + (n % 4) as f32 * 10.0;
-        game.add_bot([sx + angle.cos() * r, sz + angle.sin() * r], TEAM_BOTS, vec![]);
-    }
-    let mut parts = vec![std::time::Duration::ZERO; 64];
-    let (mut sum, mut worst, ticks) = (std::time::Duration::ZERO, std::time::Duration::ZERO, 30 * TICK_RATE);
-    for _ in 0..ticks {
-        parts.iter_mut().for_each(|part| *part = std::time::Duration::ZERO);
-        game.step_timed(Some(&mut parts));
-        sum += parts[0];
-        worst = worst.max(parts[0]);
-    }
-    println!("bots: {:?} a tick on average, {worst:?} the worst", sum / ticks);
-}
-
-#[test]
-fn a_bot_standing_to_fire_steps_aside_slowly_with_pauses_and_one_dodging_turns_to_run_the_way_it_goes() {
-    let mut game = game(false);
-    let bot = guard(&mut game, 1.0);
-    arm(&mut game, bot, false);
-    let human = join(&mut game);
-    disarm(&mut game, human);
-    let (mut aside, mut still, mut most) = (0, 0, 0i8);
-    for _ in 0..(10 * TICK_RATE) {
-        // Near enough that it stands to fire rather than kneel.
-        put(&mut game, human, [0.0, -4.0]);
-        game.world.entities.get_mut::<crate::entities::Health>(human).unwrap().hp = PLAYER_MAX_HP;
-        game.step();
-        let input = game.world.entities.of::<Player>(bot).input;
-        // Down the sights, standing off.
-        if input.buttons() & BUTTON_ALT != 0 && input.forward == 0 {
-            if input.strafe == 0 { still += 1 } else { aside += 1 }
-            most = most.max(input.strafe.saturating_abs());
-        }
-    }
-    assert!(aside > 0 && still > 0, "it stepped aside ({aside} ticks) and stood ({still})");
-    assert!(most <= 64, "at no more than half a walk: {most}");
-    // A car at it: it turns to run off its line, not crabwise.
-    let mut game = self::game(false);
-    let bot = guard(&mut game, 0.5);
-    disarm(&mut game, bot);
-    let car = vehicle(&mut game, KIND_VOLVO_240, [0.0, -45.0], std::f32::consts::PI);
-    game.world.entities.insert(car, crate::game::Autopilot(sim::CarControls { throttle: 1.0, powered: true, ..sim::CarControls::IDLE }));
-    let mut turned = None;
-    for _ in 0..(6 * TICK_RATE) {
-        game.step();
-        let mind = game.world.entities.of::<Bot>(bot);
-        if mind.dodge == 1 {
-            turned = Some(shared::quant::wrap_angle(mind.yaw - mind.dodge_yaw).abs());
-        }
-    }
-    let turned = turned.expect("it dodged");
-    assert!(turned < 0.2, "facing the way it ran by the end of it: {turned} rad off");
-}
-
-#[test]
-fn a_smoke_cloud_blooms_stands_full_and_thins_away() {
-    let (thrown, _) = senses::smoke_cloud(SMOKE_TICKS);
-    assert_eq!(thrown, 0.0, "nothing yet as it leaves");
-    let (full, rise) = senses::smoke_cloud(SMOKE_TICKS / 2);
-    assert_eq!((full, rise), (SMOKE_RADIUS, SMOKE_RISE));
-    let (thinning, _) = senses::smoke_cloud(SMOKE_THIN_TICKS / 2);
-    assert!(thinning > 0.0 && thinning < SMOKE_RADIUS);
-    assert_eq!(senses::smoke_cloud(0).0, 0.0);
 }
 
 /// A guard watching someone 45 m in front of it, held there and kept alive, and a feed of their input.

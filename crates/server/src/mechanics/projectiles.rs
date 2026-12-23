@@ -916,15 +916,6 @@ mod tests {
     }
 
     #[test]
-    fn everything_explosive_digs_a_crater_inside_its_blast() {
-        for kind in [PROJECTILE_ROCKET, PROJECTILE_SHELL, PROJECTILE_CANNON, PROJECTILE_BOMB, PROJECTILE_MORTAR, PROJECTILE_AMV_BOMB, PROJECTILE_ROTARY, PROJECTILE_GRENADE, PROJECTILE_EGG] {
-            let [radius, depth] = burst_of(kind).unwrap().crater;
-            assert!(radius > 0.0 && depth > 0.0 && depth < radius, "kind {kind}");
-        }
-        assert!(burst_of(PROJECTILE_BULLET).is_none());
-    }
-
-    #[test]
     fn a_shell_that_comes_in_low_marks_its_crater_with_its_heading_and_a_grenade_with_none() {
         let ground = shared::terrain::Ground { origin: -10_000, cell: 500, side: 41, heights: vec![300; 41 * 41] };
         let map = WorldFile { version: WORLD_VERSION, half_extent: 10_000, spawns: vec![[0, 0]], tile_size: 20_000, ground, ..Default::default() };

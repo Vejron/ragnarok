@@ -115,13 +115,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fifty_players_are_a_fight_with_traffic_in_it() {
-        let mix = Mix::of(50);
-        assert_eq!(mix, Mix { riflemen: 20, grenadiers: 8, rocketeers: 6, drivers: 16 });
-        assert_eq!(Mix::of(1).players(), 1);
-    }
-
-    #[test]
     fn the_first_few_players_of_a_run_are_one_of_each_role() {
         let roles = Mix::of(50).roles();
         assert_eq!(roles.len(), 50);

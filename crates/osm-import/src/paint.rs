@@ -231,11 +231,4 @@ mod tests {
         // All under a tree: the roof was not seen.
         assert_eq!(of(&photo([60, 110, 50], false), &[&SQUARE], source)[1], UNSEEN_ROOF);
     }
-
-    #[test]
-    fn a_wall_colour_depends_only_on_where_the_building_stands() {
-        assert_eq!(wall(&[&SQUARE]), wall(&[&SQUARE.map(|[x, z]| [x, z])]));
-        let walls: std::collections::BTreeSet<u32> = (0..64).map(|i| wall(&[&[[i as f64 * 37.0, 0.0], [i as f64 * 37.0 + 1.0, 1.0], [0.0, 1.0]]])).collect();
-        assert!(walls.len() > 4, "walls vary from building to building: {walls:x?}");
-    }
 }

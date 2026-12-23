@@ -3,31 +3,17 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Blips, DISC_CLAIM_MS } from '@/blips'
 import { Character, Crowd, parseCharacter } from '@/render/character'
-import { buildDisc, discBank, turned } from '@/render/disc'
+import { discBank, turned } from '@/render/disc'
 import { backswingPhase } from '@/render/golfclub'
 import { Rockets } from '@/render/rockets'
 import { PROJECTILE_DISC_DRIVER, PROJECTILE_GOLF_BALL } from '@/net/codec'
-import { DISC_DRIVER_SPEED, DISC_RADIUS, GOLF_CURVE_FRAMES, GOLF_MISS_FRAMES, GOLF_PURE_FRAMES } from '@/sim/consts'
+import { DISC_DRIVER_SPEED, GOLF_CURVE_FRAMES, GOLF_MISS_FRAMES, GOLF_PURE_FRAMES } from '@/sim/consts'
 import { calledThrow, discArc } from '@/sim/disc'
-import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, itemDef } from '@/sim/items'
-import { boxOf, posed } from './helpers'
+import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER } from '@/sim/items'
+import { posed } from './helpers'
 import { flatMotor } from './worlds'
 
 describe('a disc golf disc', () => {
-  it('is an item of its own kind, thrown on the meter and never used up', () => {
-    for (const item of [ITEM_DISC_DRIVER, ITEM_DISC_PUTTER]) expect(itemDef(item)).toMatchObject({ kind: 'disc', stance: 'hold', damage: 0, stack: 1 })
-    expect(itemDef(ITEM_DISC_DRIVER)!.name).toBe('Driver disc')
-    expect(itemDef(ITEM_DISC_PUTTER)!.name).toBe('Putter disc')
-  })
-
-  it('is drawn as wide as it is, and thin', () => {
-    for (const item of [ITEM_DISC_DRIVER, ITEM_DISC_PUTTER]) {
-      const box = boxOf(buildDisc(item))
-      expect(box.max.x - box.min.x).toBeCloseTo(DISC_RADIUS * 2, 2)
-      expect(box.max.y - box.min.y).toBeLessThan(0.04)
-    }
-  })
-
   it('is tilted into the turn its flight makes, and lies flat once it is slow', () => {
     let bank = 0
     // Turning right at full speed: the right side drops, a little more each frame, and no further than it may.

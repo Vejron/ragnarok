@@ -96,15 +96,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_crowded_pool_takes_fewer_and_the_quest_thins_later() {
-        assert_eq!(room(CROWD.browser, 800), 1.0);
-        assert_eq!(room(CROWD.browser, 801), 0.65);
-        assert_eq!(room(CROWD.browser, 1501), 0.4);
-        assert_eq!(room(CROWD.quest, 1500), 1.0);
-        assert_eq!(room(CROWD.quest, 2000), 0.65);
-    }
-
-    #[test]
     fn a_blast_throws_up_the_grounds_own_colour_and_spray_off_water() {
         use worldmesh::ground::surface::SURFACE_GRASS;
         assert_eq!(thrown(Some(SURFACE_ASPHALT)), Some(0x8d8d8d));

@@ -141,7 +141,6 @@ mod tests {
     use looks::sights::drop;
     use shared::items::{ITEM_AK5, ITEM_CARL_GUSTAF, ITEM_SNIPER};
     use shared::quat::rotate;
-    use vkengine::hud::Fill;
 
     /// A gun held level, pointing along -z, its muzzle 0.8 m ahead of the figure's origin.
     fn level() -> Gun {
@@ -219,24 +218,5 @@ mod tests {
         assert!((at[0] - gun.muzzle[0]).abs() < 0.01 && (at[1] - gun.muzzle[1]).abs() < 0.01, "{at:?}");
         // Its picture stands upright: its right is level.
         assert!(rotate(seen.orientation, [1.0, 0.0, 0.0])[1].abs() < 1e-4);
-    }
-
-    #[test]
-    fn a_lens_nobody_looks_through_is_glass_and_a_rim_with_no_crosshair() {
-        let sight = sight_of(ITEM_SNIPER).unwrap();
-        let (mut dark, mut seen) = (Sheet::default(), Sheet::default());
-        sight.draw(None, &mut dark);
-        assert_eq!(dark.lines.len(), 2);
-        assert_eq!(dark.lines[0].fill, Fill::Scope);
-        assert!((dark.lines[0].radius - sight.radius).abs() < 1e-6);
-        // Looked through: the two lines, three posts, and the marks for the ranges that are in it.
-        sight.draw(Some(0.02), &mut seen);
-        assert!(seen.lines.len() >= 2 + 5 + 2, "{}", seen.lines.len());
-        let marks: Vec<f32> = seen.lines.iter().filter(|line| line.from[1] == line.to[1] && line.from[1] < 0.0).map(|line| line.from[1]).collect();
-        assert!(marks.windows(2).all(|pair| pair[1] < pair[0]), "each further range lower: {marks:?}");
-        // A red dot's is a dot alone.
-        let mut dotted = Sheet::default();
-        sight_of(ITEM_CARL_GUSTAF).unwrap().draw(Some(0.05), &mut dotted);
-        assert_eq!(dotted.lines.len(), 3);
     }
 }

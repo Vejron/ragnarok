@@ -171,12 +171,14 @@ the live server fills 50 of its 64 places and wrecks its world until it is reset
 
 `crates/server/tests/stress.rs` runs the same players against the server binary Cargo built:
 `a_handful_of_synthetic_players_join_shoot_and_drive` and `a_reset_puts_the_world_back_and_players_rejoin`
-run with every `cargo test`, on the fixture world, for about 50 s together, and assert what happened,
-never how long it took. `fifty_players_fighting_and_driving_hold_the_tick` asserts the verdict and is asked
-for by name:
+on the fixture world, asserting what happened and never how long it took, and
+`fifty_players_fighting_and_driving_hold_the_tick`, which asserts the verdict. They play in real time, half
+a minute for the first two together, so none runs with `cargo test` or in CI until it is asked for. Run the
+first two after a change to the netcode or the reset:
 
 ```sh
-RAGNAROK_WORLD=worlds/umea/world.msgpack cargo test --release -p server --test stress -- --ignored --nocapture
+cargo test -p server --test stress -- --ignored a_
+RAGNAROK_WORLD=worlds/umea/world.msgpack cargo test --release -p server --test stress -- --ignored --nocapture fifty
 ```
 
 ### The report

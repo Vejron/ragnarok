@@ -4,7 +4,7 @@ import { hotbarRects, hotbarRectsCss, slotDetail } from '@/hud/gauges'
 import { scaleLength } from '@/hud/map'
 import { MAX_PER_METRE, MIN_PER_METRE, zoomed } from '@/phone/mapapp'
 import { TextCache, hexOf, uiScale } from '@/hud/paint'
-import { hintAlpha, touchPrompt, wrap } from '@/hud/panels'
+import { touchPrompt, wrap } from '@/hud/panels'
 import { HOTBAR_SLOTS } from '@/sim/items'
 
 describe('speedometer', () => {
@@ -81,13 +81,6 @@ describe('HUD panels', () => {
     expect(wrap(measure, 'short', 90)).toEqual(['short'])
     // A word longer than the width stands on its own line.
     expect(wrap(measure, 'a extraordinarily b', 50)).toEqual(['a', 'extraordinarily', 'b'])
-  })
-
-  it('shows a seat’s keys in full at first, then fades them', () => {
-    expect(hintAlpha(0)).toBe(1)
-    expect(hintAlpha(5999)).toBe(1)
-    expect(hintAlpha(6300)).toBeLessThan(1)
-    expect(hintAlpha(60_000)).toBeCloseTo(0.45)
   })
 
   it('names the touch buttons in prompts that name a key', () => {

@@ -29,7 +29,8 @@ describe('FrameReader', () => {
     const out: Uint8Array[] = []
     for (let at = 0; at < all.length; at += 1000) out.push(...reader.push(all.subarray(at, at + 1000)))
     expect(out.length).toBe(2)
-    expect(out[0]).toEqual(message)
+    // Compared as buffers: `toEqual` takes seconds over a megabyte.
+    expect(Buffer.compare(out[0]!, message)).toBe(0)
     expect([...out[1]!]).toEqual([7])
   })
 

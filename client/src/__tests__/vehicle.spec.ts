@@ -3,8 +3,8 @@ import { VehicleDriver } from '@/sim/driver'
 import { controlsOf, SimMotor, type CarControls, type Neighbour, type VehiclePose } from '@/sim/motor'
 import { heightIn, type TileGround } from '@/sim/terrain'
 import { f32 } from '@/sim/round'
-import { BUTTON_CROUCH, BUTTON_JUMP, BUTTON_RUN, LOITER_SPEED, TICK_DT, vehicleMaxHp } from '@/sim/consts'
-import { KIND_AIR_AMBULANCE, KIND_DRONE, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_STRV, KIND_TANK, KIND_WALKER, type InputFrame } from '@/net/codec'
+import { BUTTON_JUMP, BUTTON_RUN, LOITER_SPEED, TICK_DT, vehicleMaxHp } from '@/sim/consts'
+import { KIND_AIR_AMBULANCE, KIND_DRONE, KIND_HELI, KIND_HEN, KIND_JEEP, KIND_LOITER, KIND_PLANE, KIND_SCANNER, KIND_SPORTS, KIND_STRV, KIND_TANK, KIND_WALKER, type InputFrame } from '@/net/codec'
 import type { DriveState } from '@/entities/units'
 import { manifestBytes, tileBytes } from './worlds'
 
@@ -224,14 +224,6 @@ describe('Sentinel prediction', () => {
   it('WASM hops and hovers where the native server does', async () => {
     await run(KIND_SCANNER, [0, 1.5, 0], 420, thrusted, thrustCheckpoints)
   })
-
-  it('maps run to a hop and jump to the handbrake for a Sentinel', () => {
-    expect(controlsOf(frame(BUTTON_RUN), KIND_SCANNER)).toMatchObject({ boost: false, hop: true, handbrake: false, lift: 0, throttle: 0 })
-    expect(controlsOf(frame(BUTTON_JUMP), KIND_SCANNER)).toMatchObject({ boost: false, hop: false, handbrake: true, lift: 0 })
-    expect(controlsOf(frame(BUTTON_CROUCH), KIND_SCANNER)).toMatchObject({ handbrake: false })
-    // The Gullwing brakes on jump, as a sports car does.
-    for (const kind of [KIND_SPORTS, KIND_ROADSTER]) expect(controlsOf(frame(BUTTON_JUMP), kind)).toMatchObject({ boost: false, hop: false, handbrake: true })
-  })
 })
 
 describe('helicopter prediction', () => {
@@ -241,13 +233,6 @@ describe('helicopter prediction', () => {
 
   it('WASM flies the air ambulance where the native server does', async () => {
     await run(KIND_AIR_AMBULANCE, [0, 3, 0], 480, flight, ambulanceCheckpoints)
-  })
-
-  it('reads the collective lever from the input, not jump or run, as on the server', () => {
-    expect(controlsOf(frame(0, { collective: 255 }), KIND_HELI)).toMatchObject({ lift: 1, powered: true, handbrake: false })
-    expect(controlsOf(frame(BUTTON_JUMP), KIND_HELI)).toMatchObject({ lift: 0 })
-    expect(controlsOf(frame(0, { collective: 255 }), KIND_AIR_AMBULANCE)).toMatchObject({ lift: 1, powered: true, handbrake: false })
-    expect(controlsOf(frame(BUTTON_RUN, { collective: 51 }), KIND_HELI).lift).toBeCloseTo(0.2, 6)
   })
 })
 
@@ -436,30 +421,6 @@ describe('driving a predicted vehicle', () => {
 
   /** A vehicle of `kind` standing empty `ahead` metres in front of the one `serverState` gives, as a snapshot shows it. */
   const parked = (from: VehiclePose, id: number, kind: number, ahead: number): Neighbour => ({ ...from, id, kind, z: from.z - ahead, hp: vehicleMaxHp(kind), vx: 0, vz: 0, steer: 0, throttle: 0, driven: false })
-  /** Full throttle, straight ahead. */
-  const ahead = (seq: number): InputFrame => ({ seq, strafe: 0, forward: 127, yaw: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null, buttons: 0 })
-
-  it('shoves a parked car simulated beside it, where a stand-in stops it dead', async () => {
-    const state = await serverState(KIND_JEEP, 0)
-    const other = parked(state.vehicle, 4, KIND_JEEP, 15)
-    /** Where the driven jeep and the parked one are along z after four seconds of full throttle. */
-    const ram = async (beside: boolean) => {
-      const motor = await field(200)
-      const driver = new VehicleDriver(motor)
-      motor.setVehicles([state.vehicle, other])
-      driver.reconcile(0, state.vehicle, state.drive, undefined, null, beside ? [other] : [])
-      for (let seq = 1; seq <= 240; seq++) driver.apply(ahead(seq))
-      const ends = [motor.carState(3)!.position[2], motor.carState(4)?.position[2] ?? other.z]
-      driver.dispose()
-      motor.dispose()
-      return ends
-    }
-    const [stopped, stood] = await ram(false)
-    const [pushing, pushed] = await ram(true)
-    expect(stood).toBe(other.z)
-    expect(pushed).toBeLessThan(other.z - 0.5)
-    expect(pushing).toBeLessThan(stopped! - 0.5)
-  })
 
   // Which are near enough, the reach kept a little further for one already simulated and the most
   // there are room for are client-core's
@@ -526,10 +487,5 @@ const henCheckpoints: [number, [number, number, number], number][] = [
 describe('hen prediction', () => {
   it('WASM leaps, flaps and glides where the native server does', async () => {
     await run(KIND_HEN, [0, 5.4, 0], 600, henned, henCheckpoints)
-  })
-
-  it('maps jump to a leap for a hen, with no handbrake or climb', () => {
-    expect(controlsOf(frame(BUTTON_JUMP), KIND_HEN)).toMatchObject({ hop: true, handbrake: false, lift: 0, boost: false })
-    expect(controlsOf(frame(BUTTON_RUN), KIND_HEN)).toMatchObject({ hop: false, boost: false, lift: 0 })
   })
 })

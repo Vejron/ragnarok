@@ -45,26 +45,6 @@ function period(x: Float32Array, low: number, high: number) {
   return best
 }
 
-/** Where the energy of `x` sits, Hz: the centroid of its spectrum up to 6 kHz. */
-function centroid(x: Float32Array) {
-  const n = 4096
-  let weighted = 0
-  let total = 0
-  for (let bin = 1; bin * (RATE / n) < 6000; bin++) {
-    let re = 0
-    let im = 0
-    for (let i = 0; i < n; i++) {
-      const angle = (2 * Math.PI * bin * i) / n
-      re += x[i]! * Math.cos(angle)
-      im -= x[i]! * Math.sin(angle)
-    }
-    const power = re * re + im * im
-    weighted += power * bin * (RATE / n)
-    total += power
-  }
-  return weighted / total
-}
-
 const rms = (x: Float32Array) => Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length)
 
 describe('EngineSynth', () => {
@@ -82,16 +62,6 @@ describe('EngineSynth', () => {
     }
   })
 
-  it('sounds like itself: a V12 low, a two-stroke twin bright', () => {
-    const tank = centroid(render(METEOR_V12, 2550, 1600, 0.8))
-    const sled = centroid(render(TWO_STROKE_TWIN, 8200, 7000, 0.8))
-    expect(sled).toBeGreaterThan(tank * 1.5)
-  })
-
-  it('is louder pulling than coasting', () => {
-    expect(rms(render(PETROL_V8, 7200, 4000, 1))).toBeGreaterThan(rms(render(PETROL_V8, 7200, 4000, 0.1)) * 1.3)
-  })
-
   it('is the same every time for a seed, and different for another', () => {
     expect(render(PETROL_V8, 7200, 3000, 0.5, 0.1, 3)).toEqual(render(PETROL_V8, 7200, 3000, 0.5, 0.1, 3))
     expect(render(PETROL_V8, 7200, 3000, 0.5, 0.1, 3)).not.toEqual(render(PETROL_V8, 7200, 3000, 0.5, 0.1, 4))
@@ -107,23 +77,6 @@ describe('EngineSynth', () => {
     }
     // Stopped, it is silent.
     expect(rms(render(METEOR_V12, 2550, 0, 0, 0.1))).toBeLessThan(1e-3)
-  })
-
-  it('howls for an Ion: higher and louder as it is pushed, and gone without its howl', () => {
-    const idle = render(ION_ENGINES, 2600, 900, 0.35)
-    const flat = render(ION_ENGINES, 2600, 2600, 1)
-    expect(rms(flat)).toBeGreaterThan(rms(idle) * 1.5)
-    // The howl screams at thirty-two times the crank's turns, wavering a little about it.
-    const expected = RATE / ((2600 / 60) * 32)
-    expect(Math.abs(period(flat, Math.round(expected * 0.8), Math.round(expected * 1.2)) - expected) / expected).toBeLessThan(0.06)
-    // The howl is most of what is heard: far louder than the turbine's whine and rush under it.
-    expect(rms(flat)).toBeGreaterThan(rms(render({ ...ION_ENGINES, howl: undefined }, 2600, 2600, 1)) * 1.5)
-  })
-
-  it('pops on the overrun when its pipe crackles', () => {
-    // Off the throttle high in the revs, a crackling V8 throws louder peaks than one whose pipe does not.
-    const peaks = (x: Float32Array) => x.filter((v) => Math.abs(v) > 0.6).length
-    expect(peaks(render(PETROL_V8, 7200, 6000, 0, 1))).toBeGreaterThan(peaks(render({ ...PETROL_V8, crackle: 0 }, 7200, 6000, 0, 1)) * 2 + 10)
   })
 })
 

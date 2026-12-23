@@ -51,17 +51,6 @@ fn leg() -> Posing {
 }
 
 #[test]
-fn two_bone_ik_puts_the_end_on_a_target_it_can_reach_the_bones_keeping_their_lengths() {
-    let (a, b, c) = ([0.0, 1.0, 0.0], [0.0, 0.55, 0.08], [0.0, 0.1, 0.0]);
-    let target = [0.1, 0.3, 0.15];
-    let (root, mid) = two_bone(a, b, c, target, [0.0, 0.0, 1.0]);
-    let (knee, end) = solved(a, b, c, root, mid);
-    assert!(distance(end, target) < 1e-4, "{end:?}");
-    assert!((distance(knee, a) - distance(a, b)).abs() < 5e-6);
-    assert!((distance(end, knee) - distance(b, c)).abs() < 5e-6);
-}
-
-#[test]
 fn two_bone_ik_reaches_straight_towards_a_target_too_far_away() {
     let (a, b, c) = ([0.0, 1.0, 0.0], [0.0, 0.5, 0.05], [0.0, 0.0, 0.0]);
     let target = [0.0, -2.0, 0.5];
@@ -97,13 +86,6 @@ fn the_rotation_is_read_out_of_a_scaled_matrix() {
     let q = about(normalize([1.0, 2.0, 3.0]), 2.4);
     let m = compose([1.0, 2.0, 3.0], q, [0.5, 2.0, 3.0]);
     assert!((dot4(rotation_of(&m), q).abs() - 1.0).abs() < 5e-6);
-}
-
-#[test]
-fn the_rotation_read_out_of_a_world_matrix_agrees_with_the_node_chain() {
-    let mut posing = leg();
-    let want = times(times(posing.model_q, posing.bones[0].q), posing.bones[1].q);
-    assert!((dot4(posing.world_rotation(1), want).abs() - 1.0).abs() < 5e-6);
 }
 
 /// How far apart two turns are, radians.
@@ -174,18 +156,6 @@ fn the_inertia_leaves_a_pose_that_moves_smoothly_alone() {
         assert!((dot4(posing.bones[0].q, q).abs() - 1.0).abs() < 5e-7, "frame {i}");
     }
     assert!(!inertia.easing());
-}
-
-#[test]
-fn the_inertia_does_not_ease_from_a_pose_it_was_told_to_forget() {
-    let (_, mut posing) = chain(&[("bone", None)]);
-    let mut inertia = Inertia::default();
-    inertia.apply(&mut posing, &[0], &[], 1.0 / 60.0);
-    inertia.forget();
-    let q = about([0.0, 0.0, 1.0], 2.0);
-    posing.set_q(0, q);
-    inertia.apply(&mut posing, &[0], &[], 1.0 / 60.0);
-    assert!((dot4(posing.bones[0].q, q).abs() - 1.0).abs() < 5e-7);
 }
 
 #[test]

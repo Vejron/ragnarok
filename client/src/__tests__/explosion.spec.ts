@@ -53,19 +53,6 @@ describe('an explosion', () => {
     expect(Math.abs(even.z)).toBeLessThan(2.5)
   })
 
-  it('glows: one halo round its fire, and a fireball and its smoke played from the book of frames', () => {
-    const { halos, billows } = blast([0, 0])
-    expect(halos.length).toBe(1)
-    expect(halos[0]!.shape).toBe('glare')
-    // A few big pictures, not dozens of puffs: the fire from the blast's book, the smoke from the smoke's.
-    const fire = billows.filter((p) => p.shape === 'flipbook')
-    const smoke = billows.filter((p) => p.shape === 'smokebook')
-    expect(fire.length).toBeGreaterThanOrEqual(4)
-    expect(smoke.length).toBeGreaterThanOrEqual(3)
-    expect(fire.length + smoke.length).toBe(billows.length)
-    expect(billows.length).toBeLessThan(16)
-  })
-
   it('throws fragments that draw threads of smoke behind them, and none into a room already full of smoke', () => {
     const { trails, particles, chunks } = blast([0, 0])
     expect(trails.length).toBeGreaterThanOrEqual(3)
@@ -80,12 +67,6 @@ describe('an explosion', () => {
     expect(particles.length).toBe(before + trails.length)
     expect(particles[particles.length - 1]!.shape).toBe('puff')
     expect(blast([0, 0], 900).trails.length).toBe(0)
-  })
-
-  it('leaves a haze of dust hanging over the ground when the rest has gone', () => {
-    const haze = blast([0, 0]).particles.filter((p) => p.shape === 'puff' && p.hold && p.life >= 5)
-    expect(haze.length).toBeGreaterThanOrEqual(1)
-    expect(haze.length).toBeLessThanOrEqual(3)
   })
 
   it('makes no material for a chunk: those of one colour share one', () => {

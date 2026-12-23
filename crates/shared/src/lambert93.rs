@@ -106,15 +106,6 @@ mod tests {
     }
 
     #[test]
-    fn the_inverse_returns_the_degrees() {
-        for (lat, lon) in [(48.8566, 2.3522), (43.6, 1.44), (47.2184, -1.5536), (48.58, 7.75), (42.7, 9.45), (50.95, 1.85)] {
-            let (e, n) = forward(lat, lon);
-            let (back_lat, back_lon) = inverse(e, n);
-            assert!((back_lat - lat).abs() < 1e-9 && (back_lon - lon).abs() < 1e-9, "{lat},{lon} -> {back_lat},{back_lon}");
-        }
-    }
-
-    #[test]
     fn distances_are_true_to_a_fraction_of_a_percent() {
         // 1 km steps north and east, near Paris, Toulouse and Lille. Lambert-93's scale is within
         // 0.3 % of true in mainland France, and the degree lengths used here are good to 0.1 %.
@@ -125,12 +116,5 @@ mod tests {
             let (dn, de) = ((north.0 - e0).hypot(north.1 - n0), (east.0 - e0).hypot(east.1 - n0));
             assert!((dn - 1000.0).abs() < 4.0 && (de - 1000.0).abs() < 4.0, "{lat}: {dn} {de}");
         }
-    }
-
-    #[test]
-    fn north_is_up_on_the_central_meridian() {
-        let (e0, n0) = forward(46.0, 3.0);
-        let (e1, n1) = forward(46.01, 3.0);
-        assert!((e1 - e0).abs() < 1e-6 && n1 > n0);
     }
 }

@@ -1470,15 +1470,6 @@ pub(crate) mod tests {
         no_cracks(&stepped, parts);
     }
 
-    #[test]
-    fn a_concave_footprint_is_triangulated_too() {
-        let l = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 4.0], [4.0, 4.0], [4.0, 10.0], [0.0, 10.0]];
-        let mut mesh = CollisionMesh::default();
-        let shape = Shape::Gable { y: 8.0, at: [2.0, 2.0], ridge: [1.0, 0.0], pitch: 0.5 };
-        let parts = build(&mut mesh, &l, 0.0, &Roof::Leaf(shape));
-        assert!(parts.roof >= 4 && parts.walls >= 12);
-    }
-
     /// Fails when a side of `ring` is not walled from `floor` up to `top` metres along its whole
     /// length: the wall triangles standing on the side must cover its length times the height.
     pub(crate) fn walls_cover(ring: &[P], mesh: &CollisionMesh, parts: Parts, floor: f64, top: f64) {

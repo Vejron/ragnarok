@@ -16,7 +16,7 @@ pub const STRV122_WHEEL_RADIUS: f32 = 0.4;
 pub const STRV122_TRACK_HALF: f32 = 1.38;
 /// Z of the three axles the physics rides on, front first. The model draws seven road wheels between.
 pub const STRV122_AXLES_Z: [f32; 3] = [-2.7, 0.0, 2.7];
-/// Where the hull's centre settles over flat ground, metres: measured by `a_strv122_settles_at_its_ride_height`.
+/// Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`.
 pub const STRV122_RIDE_HEIGHT: f32 = 1.18;
 pub const STRV122_HARD_POINT_Y: f32 = -0.3;
 pub const STRV122_SUSPENSION_REST: f32 = 0.54;

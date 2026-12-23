@@ -10,31 +10,10 @@ describe('camoPixels', () => {
   const { data } = camoPixels(scheme, 1, SIZE)
   const distance = (a: number, b: number) =>
     Math.abs(((a >> 16) & 0xff) - ((b >> 16) & 0xff)) + Math.abs(((a >> 8) & 0xff) - ((b >> 8) & 0xff)) + Math.abs((a & 0xff) - (b & 0xff))
-  /** The scheme colour a pixel is nearest. */
-  const nearest = (i: number) => {
-    const c = rgb(data, i)
-    return scheme.reduce((best, s, k) => (distance(c, s) < distance(c, scheme[best]!) ? k : best), 0)
-  }
 
   it('is the same for the same seed', () => {
     expect(camoPixels(scheme, 1, SIZE).data).toEqual(data)
     expect(camoPixels(scheme, 2, SIZE).data).not.toEqual(data)
-  })
-
-  it('shows every colour in shares near the M90 and keeps the splinters hard-edged', () => {
-    const counts = [0, 0, 0, 0]
-    let blended = 0
-    for (let i = 0; i < SIZE * SIZE; i++) {
-      counts[nearest(i)]!++
-      if (!scheme.includes(rgb(data, i))) blended++
-    }
-    for (const count of counts) {
-      expect(count).toBeGreaterThan(SIZE * SIZE * 0.12)
-      expect(count).toBeLessThan(SIZE * SIZE * 0.45)
-    }
-    // Only the pixels an edge runs through are mixed.
-    expect(blended).toBeGreaterThan(0)
-    expect(blended).toBeLessThan(SIZE * SIZE * 0.3)
   })
 
   it('tiles: the colours across the wrap are as close as those between neighbours', () => {

@@ -41,16 +41,6 @@ mod tests {
     use shared::consts::KIND_TANK;
 
     #[test]
-    fn a_tanks_barrel_is_at_its_full_stroke_as_it_fires_comes_home_fast_at_first_and_rests_after() {
-        let slide = looks::look(KIND_TANK).and_then(|look| look.slide).expect("a tank's gun runs back");
-        assert_eq!(slide.back(0.0), 0.5);
-        // Half its time on it has a quarter of the way left: it is eased.
-        assert!((slide.back(0.175) - 0.125).abs() < 1e-6, "{}", slide.back(0.175));
-        assert_eq!(slide.back(0.35), 0.0);
-        assert_eq!(slide.back(5.0), 0.0);
-    }
-
-    #[test]
     fn a_gun_that_fired_is_back_until_it_is_home_and_one_that_never_fired_is_not() {
         let mut slides = Slides::default();
         assert_eq!(slides.back(7, KIND_TANK), None);

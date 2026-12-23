@@ -17,7 +17,7 @@ pub const STRF_WHEEL_RADIUS: f32 = 0.42;
 pub const STRF_TRACK_HALF: f32 = 1.33;
 /// Z of the three axles, front first, metres.
 pub const STRF_AXLES_Z: [f32; 3] = [-2.3, 0.0, 2.3];
-/// Where the hull's centre settles over flat ground, metres: measured by `a_strf_settles_at_its_ride_height`.
+/// Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`.
 pub const STRF_RIDE_HEIGHT: f32 = 1.1;
 pub const STRF_HARD_POINT_Y: f32 = -0.3;
 pub const STRF_SUSPENSION_REST: f32 = 0.44;

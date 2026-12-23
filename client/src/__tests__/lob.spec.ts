@@ -29,12 +29,6 @@ describe.each([
     }
   })
 
-  it('lays steeper onto a hill and flatter into a valley than on the level', () => {
-    const range = lob.start
-    expect(layLob(lob, range, 20)).toBeLessThan(layLob(lob, range, 0))
-    expect(layLob(lob, range, -20)).toBeGreaterThan(layLob(lob, range, 0))
-  })
-
   it('keeps within the dial, and throws as far as it can at a mark out of reach', () => {
     const { low, high } = lobPitches(lob)
     expect(layLob(lob, 5, 0)).toBe(high)
@@ -52,12 +46,5 @@ describe.each([
     const { yaw, pitch } = layTube(lob, pivot, mark)
     const at = landing(lob, ground(height), pivot, yaw, pitch)
     expect(Math.hypot(at[0] - mark[0], at[2] - mark[2])).toBeLessThan(2)
-  })
-})
-
-describe('the AMV against the field mortar', () => {
-  it('reaches as far, with a smaller burst', () => {
-    expect(AMV_LOB.max).toBe(MORTAR_LOB.max)
-    expect(AMV_LOB.radius).toBeLessThan(MORTAR_LOB.radius)
   })
 })

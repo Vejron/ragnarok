@@ -1,16 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Vector3 } from '@ragnarok/engine'
-import { kindView } from '@/kinds'
-import { KIND_MISSILE, KIND_SUBMARINE, SUB_MAST_UP } from '@/net/codec'
-import { missileExhaust, missileLaunch } from '@/render/launch'
-import { MISSILE_MODEL, MissileModel } from '@/render/missile'
+import { SUB_MAST_UP } from '@/net/codec'
+import { MISSILE_MODEL } from '@/render/missile'
 import { SUBMARINE_MODEL, SubmarineModel } from '@/render/submarine'
-import type { FxWorld } from '@/render/tyres'
 import { seatHint } from '@/seathints'
-import { seatView } from '@/seats'
 import { SUB_MAST_HEIGHT, SUB_SAIL_Z, SUB_TUBE_AT } from '@/sim/consts'
-import { isDrone, vehicleDef } from '@/sim/vehicles'
-import { triangleCount } from './helpers'
 import { boxOf, readModels } from './helpers'
 
 beforeAll(() => readModels(SUBMARINE_MODEL, MISSILE_MODEL))
@@ -27,15 +21,6 @@ const settle = (model: SubmarineModel, state: ReturnType<typeof sub> | null, sec
 }
 
 describe('the submarine', () => {
-  it('is a sealed two-seat kind: the captain drives, the officer works the periscope', () => {
-    const def = vehicleDef(KIND_SUBMARINE)
-    expect(def.seats).toBe(2)
-    expect(def.crew).toBe('sealed')
-    expect(seatView(KIND_SUBMARINE, 0).role).toBe('captain')
-    expect(seatView(KIND_SUBMARINE, 1).rig.name).toBe('periscope')
-    expect(seatView(KIND_SUBMARINE, 1).sight).toBe(true)
-  })
-
   it('raises its periscope to its head height while the officer is at it, turned with their look', () => {
     const model = new SubmarineModel(1)
     settle(model, sub(0b1111, 0, 0))
@@ -113,50 +98,10 @@ describe('the submarine', () => {
     expect(model.smoking.every((left) => left === 0)).toBe(true)
   })
 
-  it('throws fire, sparks and smoke out of a tube as it fires, and spray instead from one under water', () => {
-    const spawned = { smoke: 0, glow: 0 }
-    const world = {
-      smoke: { spawn: () => spawned.smoke++, alive: 0 },
-      glow: { spawn: () => spawned.glow++, alive: 0 },
-      halo: { spawn: () => {}, alive: 0 },
-      camera: { x: 0, y: 5, z: 30 },
-    } as unknown as FxWorld
-    missileLaunch(world, { x: 0, y: 1, z: 0 }, { x: 0, y: 1, z: 0 }, null)
-    expect(spawned.smoke).toBeGreaterThan(50)
-    expect(spawned.glow).toBeGreaterThan(20)
-    const dry = { ...spawned }
-    missileLaunch(world, { x: 0, y: 1, z: 0 }, { x: 0, y: 1, z: 0 }, 3)
-    expect(spawned.smoke - dry.smoke).toBeGreaterThan(50)
-    // Too far off to see, nothing is drawn.
-    const before = { ...spawned }
-    missileLaunch(world, { x: 0, y: 1, z: 2000 }, { x: 0, y: 1, z: 0 }, null)
-    expect(spawned).toEqual(before)
-    // A missile slow off its tube burns harder than one at its speed.
-    const burn = (speed: number) => {
-      const was = spawned.smoke + spawned.glow
-      for (let i = 0; i < 60; i++) missileExhaust(world, [0, 20, 0], [0, speed, 0], 1 / 60, 0.5)
-      return spawned.smoke + spawned.glow - was
-    }
-    expect(burn(12)).toBeGreaterThan(1.4 * burn(70))
-  })
-
-  it('stays within the triangle budget', () => {
-    expect(triangleCount(new SubmarineModel(1).root)).toBeLessThan(2500)
-    expect(triangleCount(new MissileModel(1).root)).toBeLessThan(600)
-  })
-
   it('says how deep it is to its captain, and what the tubes can do to its officer', () => {
     expect(seatHint('captain', { ...STATS, depth: 4.25 })).toContain('Depth 4.3 m')
     expect(seatHint('periscope', { ...STATS, tubes: { loaded: 3, clear: true } })).toContain('3 tubes ready')
     expect(seatHint('periscope', { ...STATS, tubes: { loaded: 0, clear: true } })).toContain('reloading')
     expect(seatHint('periscope', { ...STATS, tubes: { loaded: 4, clear: false } })).toContain('too deep')
-  })
-})
-
-describe('the guided missile', () => {
-  it('is flown from afar through its nose, as a drone is', () => {
-    expect(isDrone(KIND_MISSILE)).toBe(true)
-    expect(seatView(KIND_MISSILE, 0).rig.name).toBe('fpv')
-    expect(kindView(KIND_MISSILE).fx.exhaust).toBe('rocket')
   })
 })

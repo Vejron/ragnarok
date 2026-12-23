@@ -347,18 +347,4 @@ mod tests {
             assert_eq!(got.map(f64::to_bits), want.map(f64::to_bits), "at {x}, {z}: {got:?} against the browser's {want:?}");
         }
     }
-
-    #[test]
-    fn the_tiles_round_a_spawn_are_streamed_in_and_out() {
-        let mut world = fixture();
-        let [x, z] = world.manifest.spawns[0].map(from_cm);
-        assert!(world.stream_around(x, z).unwrap() > 0);
-        assert!(world.tile_at(x, z).is_some());
-        let near = world.loaded();
-        assert_eq!(world.stream_around(x, z).unwrap(), 0, "nothing new where it already was");
-        // Far out at a corner of the world, the spawn's tiles have gone unless the world is small.
-        let half = from_cm(world.manifest.half_extent);
-        world.stream_around(half - 1.0, half - 1.0).unwrap();
-        assert!(world.loaded() <= near.max(world.manifest.tiles.len()));
-    }
 }

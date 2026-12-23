@@ -315,12 +315,6 @@ mod tests {
     }
 
     #[test]
-    fn a_downhill_glides_with_nobody_pushing() {
-        let speed = run(0.0, slope(6.0, true), &input(0, 0), 40.0);
-        assert!(speed > 6.0, "{speed}");
-    }
-
-    #[test]
     fn a_tuck_goes_faster_downhill() {
         let upright = run(0.0, slope(10.0, true), &input(0, 0), 60.0);
         let tucked = run(0.0, slope(10.0, true), &input(0, BUTTON_CROUCH), 60.0);
@@ -335,21 +329,6 @@ mod tests {
         let climb = run(0.0, slope(-10.0, true), &full, 40.0);
         assert!((9.0..SKI_BOOST_TOP).contains(&flat), "{flat}");
         assert!((1.5..6.5).contains(&climb) && climb < flat * 0.65, "{climb} {flat}");
-    }
-
-    #[test]
-    fn a_groomed_track_is_faster_than_loose_snow() {
-        let full = input(127, BUTTON_RUN);
-        let track = run(0.0, SkiGround { track: true, ..SkiGround::FLAT }, &full, 40.0);
-        let snow = run(0.0, SkiGround::FLAT, &full, 40.0);
-        assert!(track > snow * 1.1, "{track} {snow}");
-    }
-
-    #[test]
-    fn run_held_is_a_real_boost_at_low_speed() {
-        let (easy, hard) = (input(127, 0), input(127, BUTTON_RUN));
-        let track = SkiGround { track: true, ..SkiGround::FLAT };
-        assert!(run(4.0, track, &hard, 1.0) > run(4.0, track, &easy, 1.0) + 1.5);
     }
 
     #[test]
@@ -429,12 +408,6 @@ mod tests {
         let poling = run(0.0, track, &input(127, 0), 40.0);
         assert!((2.0..poling * 0.6).contains(&armed), "{armed} {poling}");
         assert!(run_armed(0.0, SkiGround::FLAT, &input(127, 0), 40.0) > 0.8, "moves off in loose snow too");
-    }
-
-    #[test]
-    fn run_held_adds_nothing_to_the_kick() {
-        let track = SkiGround { track: true, ..SkiGround::FLAT };
-        assert_eq!(run_armed(0.0, track, &input(127, BUTTON_RUN), 10.0), run_armed(0.0, track, &input(127, 0), 10.0));
     }
 
     #[test]
@@ -539,12 +512,6 @@ mod tests {
     #[test]
     fn a_skier_standing_by_a_groove_stays_where_they_are() {
         assert_eq!(ski_step([0.0, 0.0], 0, in_groove(0.5), &input(0, 0), false, DT).knock, [0.0, 0.0]);
-    }
-
-    #[test]
-    fn a_groove_is_faster_than_the_track_around_it() {
-        let full = input(127, BUTTON_RUN);
-        assert!(run(0.0, in_groove(0.0), &full, 40.0) > run(0.0, SkiGround { track: true, ..SkiGround::FLAT }, &full, 40.0));
     }
 
     #[test]

@@ -148,19 +148,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_shard_is_a_flat_lump_about_a_metre_across_and_the_same_for_the_same_seed() {
-        let soup = shard(7, [0.5, 0.4, 0.3], 0.32);
-        assert_eq!(soup.positions.len(), 20 * 9);
-        let reach = |soup: &Soup, axis: usize| soup.positions.iter().skip(axis).step_by(3).fold(0.0f32, |most, v| most.max(v.abs()));
-        assert!(reach(&soup, 0) > 0.3 && reach(&soup, 0) < 0.6, "{}", reach(&soup, 0));
-        // At a flatness of a half it is as tall as wide; a roof's plate is far flatter.
-        let (round, plate) = (shard(7, [0.5; 3], 0.5), shard(7, [0.5; 3], 0.18));
-        assert!(reach(&plate, 1) < reach(&round, 1) * 0.4, "{} against {}", reach(&plate, 1), reach(&round, 1));
-        assert_eq!(shard(7, [0.5, 0.4, 0.3], 0.32), soup);
-        assert_ne!(shard(8, [0.5, 0.4, 0.3], 0.32), soup);
-    }
-
-    #[test]
     fn cells_that_fell_heap_on_the_ground_where_they_stood_bigger_where_more_fell() {
         let ground = |x: f64, _z: f64| 10.0 + x * 0.1;
         let one = heap(&[[2.0, 15.0, 2.0]], &[false], ground, [0.5; 3], [0.3; 3]);

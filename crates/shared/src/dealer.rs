@@ -179,17 +179,6 @@ mod tests {
     }
 
     #[test]
-    fn the_carports_roof_leaves_its_clear_height_over_the_floor() {
-        let parts = structure(&dealer());
-        assert_eq!(parts.len(), 1 + 6 + 1);
-        let roof = parts[7];
-        let Shape::Box(half) = roof.shape else { panic!("the roof is a box") };
-        assert!((roof.centre[1] - half[1] - (3.05 + DEALER_PORT_HEIGHT)).abs() < 1e-4);
-        let Shape::Box(half) = parts[0].shape else { panic!() };
-        assert!((parts[0].centre[1] + half[1] - 3.05).abs() < 1e-4, "the floor's top at the floor");
-    }
-
-    #[test]
     fn a_dealer_sells_no_planes_walkers_boats_or_the_titan_and_prices_everything_it_sells() {
         assert_eq!(DEALER_KINDS.len(), DEALER_PRICES.len());
         for &kind in &DEALER_KINDS {

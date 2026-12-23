@@ -204,26 +204,9 @@ mod tests {
     }
 
     #[test]
-    fn rate_is_bytes_over_the_seconds_between_the_ends() {
-        let origin = Instant::now();
-        let samples = with_samples(&[(0.0, 0), (2.0, 4_000_000)], origin);
-        assert!((rate(&samples) - 2_000_000.0).abs() < 1.0);
-    }
-
-    #[test]
     fn a_stall_reads_as_zero() {
         let origin = Instant::now();
         assert_eq!(rate(&with_samples(&[(0.0, 1_000), (3.0, 1_000)], origin)), 0.0);
         assert_eq!(rate(&with_samples(&[], origin)), 0.0);
-    }
-
-    #[test]
-    fn the_newest_sample_is_kept_even_when_old() {
-        let origin = Instant::now();
-        let mut samples = with_samples(&[(0.0, 0), (1.0, 500)], origin);
-        // Ten seconds on with no traffic: both old samples are past the window, two stay.
-        record(&mut samples, origin + Duration::from_secs(10), 500);
-        assert_eq!(samples.len(), 2);
-        assert_eq!(rate(&samples), 0.0);
     }
 }

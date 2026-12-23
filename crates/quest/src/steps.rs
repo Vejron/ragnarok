@@ -111,7 +111,7 @@ impl Apes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_MUD, SURFACE_MUD_FAINT, SURFACE_WATER};
+    use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_DIRT, SURFACE_MUD, SURFACE_WATER};
 
     #[test]
     fn the_footing_is_the_ground_as_heard_a_wade_in_water_or_a_floor_above_the_ground() {
@@ -120,19 +120,9 @@ mod tests {
         assert_eq!(footing(10.0, Some(10.0), None, None, false, false), Footing::Ground(Ground::Grass), "grass where the ground is not known yet");
         assert_eq!(footing(10.0, Some(10.0), None, Some(SURFACE_MUD), false, false), Footing::Ground(Ground::Mud));
         assert_eq!(footing(10.0, Some(9.7), Some(10.3), Some(SURFACE_WATER), false, false), Footing::Wade);
+        assert_eq!(footing(10.0, Some(9.0), Some(10.5), Some(SURFACE_WATER), true, true), Footing::Floor, "frozen water is walked on, not waded");
         assert_eq!(footing(10.0, Some(9.9), Some(10.05), Some(SURFACE_DIRT), false, false), Footing::Ground(Ground::Gravel), "a puddle under the ankles is the ground");
         assert_eq!(footing(13.0, Some(10.0), None, Some(SURFACE_ASPHALT), false, false), Footing::Floor);
-    }
-
-    #[test]
-    fn in_winter_the_ground_is_snow_but_the_ploughed_road_and_the_marsh_and_lakes_are_ice() {
-        assert_eq!(ground_of(SURFACE_DIRT, true, true), Ground::Snow);
-        assert_eq!(ground_of(SURFACE_ASPHALT, true, true), Ground::Tarmac);
-        assert_eq!(ground_of(SURFACE_MUD_FAINT, true, true), Ground::Ice);
-        assert_eq!(ground_of(SURFACE_WATER, true, true), Ground::Ice);
-        assert_eq!(ground_of(SURFACE_WATER, true, false), Ground::Water, "a winter world that keeps its open water");
-        // Frozen water is walked on, not waded.
-        assert_eq!(footing(10.0, Some(9.0), Some(10.0 + 0.5), Some(SURFACE_WATER), true, true), Footing::Floor);
     }
 
     #[test]

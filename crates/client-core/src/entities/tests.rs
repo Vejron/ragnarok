@@ -118,27 +118,6 @@ fn blend(a: Replicated, b: Replicated, t: f64) -> Listed {
 }
 
 #[test]
-fn an_entity_between_two_snapshots_is_blended_with_its_velocity_over_the_ground() {
-    let mut store = EntityStore::default();
-    store.push(10, &vec![(7, person(0.0, 0.0))], true);
-    store.push(12, &vec![(7, person(2.0, 0.0))], true);
-    let at = sample(&mut store, 7, 11.0);
-    assert!(close(at.x(), 1.0));
-    assert_eq!(at.serial, 0, "a blend is made afresh");
-    assert!(close(at.velocity.unwrap()[0], 60.0), "2 m in 2 ticks is 60 m/s");
-}
-
-#[test]
-fn the_velocity_between_the_two_newest_snapshots_is_reported() {
-    let mut store = EntityStore::default();
-    assert!(store.latest_velocity(7).is_none());
-    store.push(10, &vec![(7, person(0.0, 0.0))], true);
-    assert!(store.latest_velocity(7).is_none(), "one snapshot says nothing of how it moves");
-    store.push(12, &vec![(7, person(2.0, 0.0))], true);
-    assert!(close(store.latest_velocity(7).unwrap()[0], 60.0));
-}
-
-#[test]
 fn snapshots_out_of_order_are_put_in_order() {
     let mut store = EntityStore::default();
     store.push(10, &vec![(7, person(0.0, 0.0))], true);

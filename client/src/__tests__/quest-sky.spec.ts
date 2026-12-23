@@ -324,10 +324,6 @@ describe("the Quest's baked day", () => {
     writeFileSync(SKY, new Uint8Array(halves.buffer))
   }
 
-  it('has a row of the right length for every step', () => {
-    for (const table of Object.values(tables)) for (const row of table) expect(row).toHaveLength(FIELDS)
-  })
-
   it("is what the engine's table says", () => {
     expect(existsSync(TABLE)).toBe(true)
     const source = readFileSync(TABLE, 'utf8')

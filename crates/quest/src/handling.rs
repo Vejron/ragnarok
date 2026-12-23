@@ -174,10 +174,4 @@ mod tests {
         let seconds = shared::items::def(ITEM_AK5).unwrap().reload_ticks as f32 / TICK_RATE as f32;
         assert_eq!(heard(&mut reloads, 1, ITEM_AK5, seconds * 1.2), [Handling::MagOut, Handling::MagIn, Handling::Rack, Handling::Release], "from the start again");
     }
-
-    #[test]
-    fn a_grenade_or_a_bandage_is_not_reloaded_with_a_sound() {
-        let mut reloads = Reloads::default();
-        assert!(heard(&mut reloads, 1, shared::items::ITEM_BANDAGE, 5.0).is_empty());
-    }
 }

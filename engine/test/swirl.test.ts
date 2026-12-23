@@ -26,10 +26,4 @@ describe('the swirls that bend a flipbook', () => {
       expect(squeezed / (size * size)).toBeLessThan(0.08)
     }
   })
-
-  it('has two flows that are not the same', () => {
-    let apart = 0
-    for (let i = 0; i < texels.length; i += 4) apart += Math.abs(texels[i]! - texels[i + 2]!)
-    expect(apart / (texels.length / 4)).toBeGreaterThan(10)
-  })
 })

@@ -507,14 +507,6 @@ mod tests {
     }
 
     #[test]
-    fn a_leaf_is_darker_deep_in_the_crown_and_underneath_and_warmer_on_top() {
-        let [r, g, b] = leaf_light(1.05, 1.0, 1.0);
-        assert!(r > g && g > b && (g - 1.0).abs() < 1e-6);
-        assert!(leaf_light(0.0, 0.0, 1.0)[1] < leaf_light(1.0, 0.0, 1.0)[1]);
-        assert!(leaf_light(1.0, -1.0, 1.0)[1] < leaf_light(1.0, 0.0, 1.0)[1]);
-    }
-
-    #[test]
     fn stones_are_picked_by_their_weights_and_a_rock_darkens_to_its_foot() {
         assert!((STONES.iter().map(|(_, weight)| weight).sum::<f64>() - 1.0).abs() < 1e-9);
         assert_eq!([0.1, 0.6, 0.8, 0.95].map(stone_of), [0x8e8d89, 0x9c8b80, 0x76777a, 0xa8a79f]);

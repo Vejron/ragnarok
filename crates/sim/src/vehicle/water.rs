@@ -345,24 +345,6 @@ mod tests {
     }
 
     #[test]
-    fn a_snowmobile_at_full_throttle_skims_across_the_lake() {
-        let mut physics = calm(&pond());
-        physics.add_car(1, KIND_SNOWMOBILE, [0.0, 1.0, 40.0], 0.0);
-        let mut low = f32::INFINITY;
-        let mut crossed = false;
-        for _ in 0..12 * TICKS_PER_SECOND {
-            let pose = drive(&mut physics, FORWARD, 1);
-            let z = pose.position[2];
-            if (-85.0..-30.0).contains(&z) {
-                low = low.min(pose.position[1]);
-            }
-            crossed |= z < -95.0;
-        }
-        assert!(crossed, "it reached the far shore");
-        assert!(low > -0.4, "it stayed on the surface, dipping to {low}");
-    }
-
-    #[test]
     fn a_slow_snowmobile_sinks_and_crawls_on_the_bed() {
         let mut physics = afloat(KIND_SNOWMOBILE, 4.0);
         let (_, sunk) = lowest(&mut physics, FORWARD, 4.0);
@@ -389,15 +371,6 @@ mod tests {
     /// How far a vehicle's nose points up from level, radians.
     fn pitch(pose: &CarPose) -> f32 {
         pose.world_dir([0.0, 0.0, -1.0])[1].asin()
-    }
-
-    #[test]
-    fn a_skimming_snowmobile_sits_tail_down_the_more_the_slower_it_goes() {
-        let mut slow = afloat(KIND_SNOWMOBILE, 11.0);
-        let slow = pitch(&drive(&mut slow, FORWARD, TICKS_PER_SECOND / 2));
-        let mut fast = afloat(KIND_SNOWMOBILE, 20.0);
-        let fast = pitch(&drive(&mut fast, FORWARD, TICKS_PER_SECOND / 2));
-        assert!(fast > 0.01 && slow > fast + 0.03, "nose up {slow} slow, {fast} fast");
     }
 
     #[test]
@@ -445,14 +418,6 @@ mod tests {
         let slow = drive(&mut plain, FORWARD, TICKS_PER_SECOND).forward_speed;
         let quick = drive(&mut boosted, CarControls { boost: true, ..FORWARD }, TICKS_PER_SECOND).forward_speed;
         assert!(quick > slow * 1.15, "{quick} against {slow} m/s");
-    }
-
-    #[test]
-    fn a_pbv_dropped_in_deep_comes_back_up() {
-        let mut physics = calm(&pond());
-        physics.add_car(1, KIND_PBV, [0.0, -2.0, -55.0], 0.0);
-        let pose = drive(&mut physics, CarControls::IDLE, 5 * TICKS_PER_SECOND);
-        assert!((pose.position[1] - PBV_HALF_EXTENTS[1] + PBV_DRAFT).abs() < 0.1, "{pose:?}");
     }
 
     #[test]

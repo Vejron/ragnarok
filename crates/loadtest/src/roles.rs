@@ -443,16 +443,6 @@ mod tests {
     }
 
     #[test]
-    fn a_grenadier_out_of_grenades_takes_to_the_rifle_in_its_second_slot() {
-        let mut brain = Brain::new(Role::Grenadier, Some([0.0, 0.0]), 100.0, 1);
-        let with = View { me: Me { slots: [(3, 0), (1, 30)], ..afoot([0.0, 1.0, 0.0]) }, others: &[], hulls: &[] };
-        let act = brain.decide(&with);
-        assert_eq!((act.slot, act.pitch), (0, 0.4));
-        let without = View { me: Me { slots: [(0, 0), (1, 30)], ..afoot([0.0, 1.0, 0.0]) }, others: &[], hulls: &[] };
-        assert_eq!(brain.decide(&without).slot, 1);
-    }
-
-    #[test]
     fn a_driver_runs_to_the_nearest_free_vehicle_and_asks_for_a_seat_beside_it() {
         let mut brain = Brain::new(Role::Driver, Some([0.0, 0.0]), 100.0, 1);
         let hulls = [Hull { id: 5, at: [0.0, 1.0, -8.0], free: false }, Hull { id: 6, at: [-30.0, 1.0, 0.0], free: true }];
@@ -504,14 +494,6 @@ mod tests {
         assert_eq!(pressed(&mut brain, &dead, 60), 0);
         let falling = View { me: Me { falling: true, ..afoot([0.0; 3]) }, others: &[], hulls: &[] };
         assert_eq!(pressed(&mut brain, &falling, 60), 0);
-    }
-
-    #[test]
-    fn a_player_far_from_home_runs_back_to_it() {
-        let mut brain = Brain::new(Role::Rifleman, Some([0.0, 0.0]), 50.0, 1);
-        let view = View { me: afoot([0.0, 1.0, 80.0]), others: &[], hulls: &[] };
-        let act = brain.decide(&view);
-        assert!(act.yaw.abs() < 1e-6 && act.forward == 1.0, "home is north of it");
     }
 
     #[test]

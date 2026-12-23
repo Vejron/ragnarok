@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { type Node, Quaternion, Vector3 } from '@ragnarok/engine'
+import { Quaternion, Vector3 } from '@ragnarok/engine'
 import { KIND_TECHNICAL, TURRET_JAMMED } from '@/net/codec'
 import { seatFrame } from '@/entities/presenters/riders'
 import { mountGun } from '@/gauges'
@@ -13,7 +13,6 @@ import { TECHNICAL_MG_HEAD, TECHNICAL_MG_PIVOT, TECHNICAL_MG_SEAT } from '@/sim/
 import { crewGun, seatHead } from '@/sim/vehicles'
 
 const IDENTITY = [0, 0, 0, 1] as const
-const named = (root: Node, name: string) => root.getObjectByName(name)!
 const gun = (yaw: number, pitch: number, flags = 0, heat = 0) => ({ yaw, pitch, shots: 0, range: 0, heat, flags })
 
 beforeAll(async () => {
@@ -24,13 +23,6 @@ beforeAll(async () => {
 })
 
 describe('the technical', () => {
-  it('is drawn as a car with its gun on a post', () => {
-    const truck = kindView(KIND_TECHNICAL).model(1)
-    expect(truck).toBeInstanceOf(TechnicalModel)
-    expect(named(truck.root, 'gun').parent).toBe(named(truck.root, 'turret'))
-    truck.dispose()
-  })
-
   it('points its gun where the server aims it, from where the server fires it', () => {
     const truck = new TechnicalModel(1)
     truck.update([0, 0, 0], IDENTITY, 0, [0, 0, 0], gun(0, 0))

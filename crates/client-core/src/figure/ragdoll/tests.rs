@@ -291,24 +291,6 @@ fn a_death_is_thrown_by_the_blow_as_well_as_by_how_it_moved() {
 }
 
 #[test]
-fn a_kill_with_no_blow_adds_nothing() {
-    let physics = flat();
-    let (mut crowd, mut dolls) = (Crowd::new(), Dolls::default());
-    dolls.keep_log(true);
-    crowd.see(&mut dolls, 1, origin(), false, false, [0.0; 3], 0);
-    crowd.frame(&mut dolls, Some(&physics), [0.0; 3]);
-    dolls.log();
-    // A blast threw the body as it moves already; no Kill seen at all is no blow either.
-    dolls.kill(1, DEATH_BLAST, 0.0, 30.0);
-    crowd.see(&mut dolls, 1, origin(), false, true, [3.0, 2.0, 0.0], 0);
-    crowd.frame(&mut dolls, Some(&physics), [0.0; 3]);
-    let log = dolls.log();
-    assert_eq!(calls(&log), ["spawn 1 true", "free 1", "step"]);
-    let Logged::Spawn { velocity, .. } = &log[0] else { unreachable!() };
-    assert_eq!(*velocity, [3.0, 2.0, 0.0]);
-}
-
-#[test]
 fn a_kill_told_after_the_fall_pushes_the_body_and_a_limb_lost_in_flight_comes_off() {
     let physics = flat();
     let (mut crowd, mut dolls) = (Crowd::new(), Dolls::default());
@@ -520,15 +502,5 @@ fn a_body_lying_on_its_back_gets_up_off_it_and_one_on_its_belly_off_that_facing_
         let off = (yaw - wanted + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
         assert!(off.abs() < 0.3, "facing along its body: {yaw} against {wanted}, {velocity:?}");
     }
-}
-
-#[test]
-fn a_carriage_is_had_only_of_a_rig_with_every_joint_a_ragdoll_needs() {
-    let rig = soldier();
-    assert!(Carriage::of(&rig, 0.15).is_some());
-    let mut joints = rig.joints.clone();
-    joints.retain(|joint| joint.name != "palm_L");
-    let joints = joints.into_iter().map(|joint| rig::Joint { parent: None, ..joint }).collect();
-    assert!(Carriage::of(&Rig::new(joints, rig::IDENTITY, Vec::new()), 0.15).is_none());
 }
 

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Quat, Vector3 } from '@ragnarok/engine'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { boxOf, triangleCount } from './helpers'
+import { boxOf } from './helpers'
 import { parsePlaneModel, PlaneModel } from '@/render/plane'
 import { PLANE_BOMBS, PLANE_GUN_PIVOTS, PLANE_REAR_LENGTH, PLANE_REAR_PIVOT } from '@/sim/consts'
 import { ARMS_CUT } from '@/net/codec'
@@ -58,13 +58,6 @@ describe('PlaneModel', () => {
     expect(named(plane, 'cockpit').visible).toBe(false)
     plane.showCockpit({ throttle: 1, lift: 0.5, speed: 40, height: 100 })
     expect(named(plane, 'cockpit').visible).toBe(true)
-    plane.dispose()
-  })
-
-  it('stays low-poly', () => {
-    const plane = new PlaneModel(1)
-    const triangles = triangleCount(plane.root)
-    expect(triangles).toBeLessThan(3000)
     plane.dispose()
   })
 

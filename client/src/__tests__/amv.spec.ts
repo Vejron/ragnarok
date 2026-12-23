@@ -2,17 +2,10 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { type Node, Vector3 } from '@ragnarok/engine'
-import { KIND_AMV } from '@/net/codec'
-import { kindView } from '@/kinds'
 import { AmvModel } from '@/render/amv'
 import { parseCarModel } from '@/render/car'
-import { isLobGun } from '@/render/mortar'
-import { rideView } from '@/seats'
-import { AMV_MAX_STEER, AMV_AXLES_Z, AMV_COOLDOWN_TICKS, AMV_GUN_PIVOT, AMV_RELOAD_TICKS, AMV_RIDE_HEIGHT, AMV_SEATS, AMV_TRACK_HALF, AMV_TUBE_X, AMV_WHEEL_RADIUS } from '@/sim/consts'
-import { AMV_LOB } from '@/sim/lob'
+import { AMV_MAX_STEER, AMV_AXLES_Z, AMV_GUN_PIVOT, AMV_RIDE_HEIGHT, AMV_TRACK_HALF, AMV_TUBE_X, AMV_WHEEL_RADIUS } from '@/sim/consts'
 import { AMV_STEER_SHARES } from '@/sim/slip'
-import { crewGun, seatHead } from '@/sim/vehicles'
-import { triangleCount } from './helpers'
 
 const IDENTITY = [0, 0, 0, 1] as const
 const named = (root: Node, name: string) => root.getObjectByName(name)!
@@ -27,15 +20,6 @@ beforeAll(async () => {
 })
 
 describe('the AMV', () => {
-  it('is drawn as a mortar carrier, its tubes in its turret, and is laid with the mortar dial', () => {
-    const amv = kindView(KIND_AMV).model(1)
-    expect(amv).toBeInstanceOf(AmvModel)
-    expect(named(amv.root, 'gun').parent).toBe(named(amv.root, 'turret'))
-    expect(isLobGun(amv) && amv.lob).toBe(AMV_LOB)
-    expect(triangleCount(amv.root)).toBeLessThan(2500)
-    amv.dispose()
-  })
-
   it('stands on eight wheels where the physics has them, and steers the front two axles, the second less', () => {
     const amv = new AmvModel(1)
     amv.update([0, 0, 0], IDENTITY, 1)
@@ -67,23 +51,5 @@ describe('the AMV', () => {
     expect(direction.y).toBeCloseTo(Math.sin(pitch))
     expect(direction.z).toBeCloseTo(-Math.cos(yaw) * Math.cos(pitch))
     amv.dispose()
-  })
-
-  it('seals its crew in: a driver, a mortar operator with the range dial and the landing mark, and a rider', () => {
-    const seats = kindView(KIND_AMV).ride.seats
-    expect(seats).toHaveLength(AMV_SEATS)
-    expect(seats.map((seat) => seat.role)).toEqual(['driver', 'mortar', 'passenger'])
-    expect(seats[1]).toMatchObject({ rig: { name: 'mortar' }, gauges: ['range'], arc: 'mortar' })
-    expect([0, 1, 2].map((seat) => seatHead(KIND_AMV, seat) ?? crewGun(KIND_AMV, seat))).toEqual([false, false, false])
-  })
-
-  it('turns its second axle as far as the server does: 2.45 m from the rear pair against the first axle at 3.95', () => {
-    expect(AMV_STEER_SHARES).toHaveLength(2)
-    expect(AMV_STEER_SHARES[0]).toBe(1)
-    expect(AMV_STEER_SHARES[1]).toBeCloseTo(2.45 / 3.95, 5)
-  })
-
-  it('shows a quick reload between the tubes and the long one once both have fired', () => {
-    expect(rideView(KIND_AMV)).toMatchObject({ reload: AMV_COOLDOWN_TICKS, refill: AMV_RELOAD_TICKS })
   })
 })

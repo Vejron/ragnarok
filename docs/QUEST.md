@@ -150,7 +150,8 @@ scripts/quest-run.sh --at 300,-520 --server <the Mac's address>:8798
 ```
 
 - `RAGNAROK_BIND=0.0.0.0` lets the headset reach a development server. `RAGNAROK_TRAFFIC=0
-  RAGNAROK_EMERGENCY=0` keep the world still while working; `RAGNAROK_PARK=<kind>:<x>,<z>` parks a
+  RAGNAROK_EMERGENCY=0` keep the world still while working; `RAGNAROK_DROP_FROM=20` has players drop in
+  from 20 m up rather than 100; `RAGNAROK_PARK=<kind>:<x>,<z>` parks a
   vehicle there.
 - **The server must run the same rules** (`welcome.rules`, [client-core](#client-core)): build the
   server and the app from one checkout, and the live server deployed from the app's commit.

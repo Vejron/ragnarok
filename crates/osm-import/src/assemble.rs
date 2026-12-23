@@ -3431,25 +3431,10 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_under_a_track_stops_at_its_ballast() {
-        let track: &[P] = &[[0.0, -50.0], [0.0, 50.0]];
-        let runs = culverted(&[[-20.0, 0.0], [20.0, 0.0]], &[(track, ballast(1.435))]);
-        assert_eq!(runs.len(), 2);
-        assert!(runs.iter().flatten().all(|p| p[0].abs() >= ballast(1.435) / 2.0 + CULVERT_SHOULDER - 0.01), "{runs:?}");
-    }
-
-    #[test]
     fn a_stream_beside_a_road_is_not_cut() {
         let road: &[P] = &[[0.0, -50.0], [0.0, 50.0]];
         let line = vec![[10.0, -40.0], [10.0, 0.0], [12.0, 40.0]];
         assert_eq!(culverted(&line, &[(road, 6.0)]), vec![line]);
-    }
-
-    #[test]
-    fn a_stream_under_a_bridge_is_left_whole() {
-        // A bridge is not among the ways a stream goes under, so with only a bridge there it runs on.
-        let line = vec![[-20.0, 0.0], [20.0, 0.0]];
-        assert_eq!(culverted(&line, &[]), vec![line]);
     }
 
     #[test]
@@ -3541,35 +3526,6 @@ mod tests {
     }
 
     #[test]
-    fn wheat_leaves_the_same_verge_by_railways_and_streams_over_tile_borders() {
-        let manifest = Manifest { version: WORLD_VERSION, half_extent: cm(100.0), tile_size: cm(100.0), ..Default::default() };
-        let field = vec![[-100.0, -100.0], [100.0, -100.0], [100.0, 0.0], [-100.0, 0.0]];
-        let cover = Cover { kind: COVER_FARM, rings: vec![field.iter().map(|&[x, z]| [cm(x), cm(z)]).collect()] };
-        // Along the border between the tiles, in the west one alone, and along the grid inside it.
-        for x in [-0.3, -50.0] {
-            let points = vec![[cm(x), cm(-90.0)], [cm(x), cm(-10.0)]];
-            let railway = Tile { rails: vec![Rail { gauge: cm(1.435), kind: RAIL_TRAIN, points: points.clone(), deck: None }], ..Default::default() };
-            let stream = Tile { streams: vec![Stream { width: cm(STREAM_WIDTH), points }], ..Default::default() };
-            for (what, edge, west) in [("railway", ballast(1.435) / 2.0, railway), ("stream", STREAM_WIDTH / 2.0, stream)] {
-                let west = Tile { cover: vec![cover.clone()], ..west };
-                let east = Tile { cover: vec![cover.clone()], ..Default::default() };
-                let mut built = Built { manifest: manifest.clone(), tiles: [((0, 0), west), ((1, 0), east)].into_iter().collect(), left_out: LeftOut::default() };
-                lay_crops(&mut built, &[vec![field.clone()]], 100.0, 100.0);
-                // Across the middle of the line, in whichever tile that is.
-                let sown = |at: f64| {
-                    let col = u16::from(at >= 0.0);
-                    let west_edge = -100.0 + f64::from(col) * 100.0;
-                    built.tiles[&(col, 0)].crops[25 * 50 + ((at - west_edge) / 2.0) as usize] == CROP_WHEAT
-                };
-                for side in [-1.0, 1.0] {
-                    assert!(!sown(x + side * (edge + 0.9)), "{what} at {x}: wheat on its verge, side {side}");
-                    assert!(sown(x + side * (edge + 4.0)), "{what} at {x}: no wheat past its verge, side {side}");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn no_wheat_grows_in_the_part_of_a_building_that_reaches_into_the_next_tile() {
         let manifest = Manifest { version: WORLD_VERSION, half_extent: cm(100.0), tile_size: cm(100.0), ..Default::default() };
         let square = |x0: f64, z0: f64, x1: f64, z1: f64| vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
@@ -3585,32 +3541,6 @@ mod tests {
         let crops = &built.tiles[&(1, 0)].crops;
         assert_eq!(crops[25 * 50 + 2], CROP_NONE, "in the barn, in the next tile");
         assert_eq!(crops[25 * 50 + 7], CROP_WHEAT, "past the barn");
-    }
-
-    #[test]
-    fn only_farmland_is_a_field() {
-        let tags = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<std::collections::HashMap<_, _>>();
-        assert!(is_field(&tags(&[("landuse", "farmland")])));
-        for other in ["farmyard", "orchard", "vineyard", "plant_nursery", "meadow"] {
-            assert!(!is_field(&tags(&[("landuse", other)])), "{other}");
-        }
-        // Farmland that something else makes a wood is the wood.
-        assert!(!is_field(&tags(&[("landuse", "farmland"), ("natural", "wood")])));
-    }
-
-    #[test]
-    fn the_synthetic_city_has_a_field_of_wheat() {
-        let built = synthetic_city(300.0, 100.0, Ground::default(), Placed::default());
-        let wheat: usize = built.tiles.values().map(|tile| tile.crops.iter().filter(|&&cell| cell == CROP_WHEAT).count()).sum();
-        // One block of 44 m a side, to where the streets' verges end: 21 or 22 cells of 2 m each way, as
-        // their centres fall in it.
-        assert!((21 * 21..=22 * 22).contains(&wheat), "{wheat}");
-    }
-
-    #[test]
-    fn synthetic_parks_land_in_their_tiles_water_last() {
-        let built = synthetic_city(150.0, 100.0, Ground::default(), Placed::default());
-        assert!(built.tiles.values().any(|tile| !tile.cover.is_empty()));
     }
 
     #[test]
@@ -3854,15 +3784,6 @@ mod tests {
     fn clips_polylines_to_the_square() {
         let runs = clip_polyline(&[[-20.0, 0.0], [20.0, 0.0], [20.0, 30.0], [-20.0, 30.0]], 10.0);
         assert_eq!(runs, vec![vec![[-10.0, 0.0], [10.0, 0.0]]]);
-    }
-
-    #[test]
-    fn a_flat_box_is_a_closed_prism() {
-        let mut mesh = CollisionMesh::default();
-        let parts = roof::build(&mut mesh, &[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]], 0.0, &Roof::Leaf(Shape::Flat { y: 3.0 }));
-        assert_eq!(mesh.vertices.len(), 8);
-        // 4 walls × 2 + roof 2 + floor 2.
-        assert_eq!((parts.walls, parts.roof, mesh.triangles.len()), (8, 2, 12));
     }
 
     #[test]

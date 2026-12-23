@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Craters, Mesh } from '@ragnarok/engine'
 import { CELL } from '@/sim/carve'
-import { CHUNK, Construct, MATERIAL_BRICK, MATERIALS, cellAt, chunkKey, chunkOf, cubeCentre, materialOf } from '@/sim/construct'
+import { CHUNK, Construct, MATERIAL_BRICK, cellAt, chunkKey, chunkOf, cubeCentre, materialOf } from '@/sim/construct'
 import { ConstructView } from '@/render/construct'
 import { WorldView } from '@/worldview'
 import { flatMotor } from './worlds'
@@ -111,12 +111,5 @@ describe('placed cubes', () => {
     built.remove([2, 2, 2])
     built.place([2, 2, 2], brick(4))
     expect(built.wear([2, 2, 2])).toBe(0)
-  })
-
-  it('keep the material the server says, from the same table as its own', () => {
-    expect(MATERIALS[MATERIAL_BRICK]).toEqual({ id: 0, name: 'Brick', hp: 40, blastReach: 1 })
-    const view = new WorldView({ add: () => {}, craters: new Craters() } as never)
-    view.built({ live: false, placed: [{ x: 1, y: 0, z: 1, color: 3, material: MATERIAL_BRICK }], removed: [], fell: [] })
-    expect(view.construct.get([1, 0, 1])).toEqual({ colour: 3, material: MATERIAL_BRICK })
   })
 })

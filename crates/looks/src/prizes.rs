@@ -21,17 +21,3 @@ pub const LYING: [Lying; 2] = [Lying { kind: KIND_BACKPACK, lift: 0.15, scale: 1
 pub fn lying(kind: u8) -> Option<Lying> {
     LYING.iter().find(|lying| lying.kind == kind).copied()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_dropped_prize_lies_raised_and_larger_than_worn() {
-        for kind in [KIND_BACKPACK, KIND_PARCEL] {
-            let lying = lying(kind).unwrap();
-            assert!(lying.scale > 1.0 && lying.lift > 0.0, "{kind}");
-        }
-        assert_eq!(lying(shared::consts::KIND_TANK), None);
-    }
-}

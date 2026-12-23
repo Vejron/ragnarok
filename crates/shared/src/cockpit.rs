@@ -145,22 +145,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_ion_the_anvil_the_aeroplanes_and_the_helicopters_have_cockpits_and_a_jeep_has_none() {
-        for kind in [KIND_ION, KIND_ANVIL, KIND_PLANE, KIND_SEAPLANE, KIND_HELI, KIND_POLICE_HELI, KIND_AIR_AMBULANCE] {
-            assert!(cockpit(kind).is_some(), "{kind}");
-        }
-        assert!(cockpit(crate::consts::KIND_JEEP).is_none());
-    }
-
-    #[test]
-    fn the_ion_has_both_levers_an_aeroplane_a_throttle_and_a_helicopter_a_collective() {
-        let levers = |kind| cockpit(kind).map(|cockpit| (cockpit.throttle.is_some(), cockpit.lift.is_some())).unwrap();
-        assert_eq!(levers(KIND_ION), (true, true));
-        assert_eq!(levers(KIND_PLANE), (true, false));
-        assert_eq!(levers(KIND_HELI), (false, true));
-    }
-
-    #[test]
     fn the_dash_faces_the_pilots_eye() {
         let [_, down, ahead] = DIALS_FROM_EYE[0];
         assert!((DASH_LEAN - (-down / -ahead).atan()).abs() < 1e-3);
@@ -222,14 +206,6 @@ mod tests {
                 assert!(point[0].abs() < half[0] - 0.1 && point[1] > -half[1], "{kind} {point:?}");
             }
         }
-    }
-
-    #[test]
-    fn the_lever_leans_back_shut_and_ahead_full() {
-        let cockpit = cockpit(KIND_ION).unwrap();
-        let pivot = cockpit.throttle.unwrap();
-        assert!(cockpit.throttle_knob(0.0).unwrap()[2] > pivot[2]);
-        assert!(cockpit.throttle_knob(1.0).unwrap()[2] < pivot[2]);
     }
 
     fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {

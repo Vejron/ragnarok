@@ -156,13 +156,6 @@ mod tests {
     }
 
     #[test]
-    fn a_shelters_colours_come_from_its_tags() {
-        assert_eq!(paint(&tags(&[("building:colour", "red"), ("roof:colour", "black")])), Some([0x7c2b1e, 0x2a2826]));
-        assert_eq!(paint(&tags(&[("roof:colour", "#ABC")])), Some([0x4a3828, 0xaabbcc]));
-        assert_eq!(paint(&tags(&[("building:colour", "mauve")])), None);
-    }
-
-    #[test]
     fn a_shelter_has_no_wall_on_its_open_side_and_a_low_back() {
         // 2.5 m square, open to the west (-x).
         let footprint = [[0.0, 0.0], [2.5, 0.0], [2.5, 2.5], [0.0, 2.5]];

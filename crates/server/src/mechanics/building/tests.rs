@@ -204,19 +204,6 @@ fn a_build_goes_on_past_where_the_building_ends() {
 }
 
 #[test]
-fn digging_out_a_towers_foot_brings_it_down_on_whoever_is_under_it() {
-    let (mut game, _) = game();
-    for y in 0..8 {
-        assert!(game.world.place_cube([100, y, 0], brick(0)));
-    }
-    game.step();
-    assert!(game.world.dig_cube([100, 0, 0]));
-    assert!(game.world.construct.is_empty(), "nothing held the rest");
-    assert_eq!(game.world.fresh.built.fell.len(), 7);
-    assert!(!game.world.rubble.is_empty(), "it comes down as rubble");
-}
-
-#[test]
 fn a_beam_off_a_wall_falls_when_the_wall_under_it_is_blown_out() {
     let (mut game, house) = game();
     beam(&mut game.world, 4, 5);

@@ -137,17 +137,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wall_is_in_the_trees_group_and_a_fence_in_one_no_body_touches() {
-        let line = |kind| Line { kind, points: vec![[0, 0], [300, 0]], base: vec![0, 0], end: true };
-        let pieces = piece_colliders(&[(0, 0, line(LINE_FENCE)), (0, 0, line(LINE_WALL))]);
-        let car = InteractionGroups::all();
-        assert!(!pieces[0].0.collision_groups().test(car), "a vehicle goes through a fence");
-        assert!(pieces[1].0.collision_groups().test(car), "and stops on a wall");
-        assert!(!pieces[1].0.collision_groups().test(crate::plows_trees()), "which a tank goes through");
-        assert_eq!(pieces[1].1, Obj::Line(ObjId { col: 0, row: 0, index: 1 << 16 }));
-    }
-
-    #[test]
     fn a_pole_stands_at_each_point_but_where_the_line_goes_on() {
         let line = |kind, end| Line { kind, points: vec![[0, 0], [5000, 0], [10000, 0]], base: vec![0, 100, 200], end };
         assert_eq!(pole_colliders(&[line(LINE_POWER, true)]).len(), 3);

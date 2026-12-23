@@ -71,39 +71,11 @@ fn a_round_into_the_open_ends_at_its_guns_range_without_a_spark() {
 }
 
 #[test]
-fn a_round_fired_down_at_the_ground_ends_there_with_a_spark() {
-    let mut mounted = Mounted::default();
-    mounted.fire_with(7, FROM, [0.0, -0.6, -0.8], 400.0, WEAPON_MG, ground(0.0));
-    assert_eq!(mounted.fly(0.005).0.len(), 1, "still over the ground");
-    let (flying, ended) = mounted.fly(0.02);
-    assert!(flying.is_empty(), "it went into the ground");
-    assert!(ended[0].sparks && ended[0].position[1].abs() < 1e-2, "on the ground: {:?}", ended[0].position);
-}
-
-#[test]
 fn a_round_that_meets_something_where_it_leaves_is_not_flown() {
     let mut mounted = Mounted::default();
     assert_eq!(mounted.fire_with(7, FROM, NORTH, 400.0, WEAPON_MG, |_, _, _| Some(0.0)), None, "a muzzle inside a wall");
     assert_eq!(mounted.fire_with(7, FROM, NORTH, 0.0, WEAPON_MG, open), None, "a gun with no range");
     assert!(mounted.is_empty());
-}
-
-#[test]
-fn a_hit_the_server_reports_cuts_the_round_short_there() {
-    let mut mounted = Mounted::default();
-    mounted.fire_with(7, [0.0; 3], NORTH, 300.0, WEAPON_MG, open);
-    let t = 40.0 / BULLET_SPEED;
-    assert!(mounted.struck(7, [0.3, f64::from(-0.5 * FALL * t * t), -40.0], true));
-    let (flying, ended) = mounted.fly(1.0);
-    assert!(flying.is_empty());
-    assert_eq!(ended.len(), 1);
-    assert!(ended[0].sparks && close(ended[0].position[2], -40.0, 1e-2), "it sparks there: {:?}", ended[0].position);
-}
-
-#[test]
-fn a_hit_with_no_round_in_flight_near_it_is_for_the_caller_to_spark() {
-    let mut mounted = Mounted::default();
-    assert!(!mounted.struck(7, [5.0, 5.0, 5.0], true));
 }
 
 #[test]

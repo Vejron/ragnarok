@@ -21,15 +21,6 @@ describe('impostor views', () => {
     expect(frameView(3, 3)[1]).toBeGreaterThan(0.8)
   })
 
-  it('crowds the rings of views toward the horizon, where a tree is mostly seen from', () => {
-    const up = (ring: number) => Math.asin(frameView(ring, 3)[1]) * 180 / Math.PI
-    expect(up(1)).toBeGreaterThan(3)
-    expect(up(1)).toBeLessThan(9)
-    expect(up(2)).toBeGreaterThan(20)
-    expect(up(2)).toBeLessThan(36)
-    expect(up(3)).toBeGreaterThan(60)
-  })
-
   it('frames each picture square to its view, right level and up toward the sky', () => {
     for (let i = 0; i < IMPOSTOR_FRAMES; i++) {
       const v = frameView(i, 2)

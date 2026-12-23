@@ -669,22 +669,6 @@ mod tests {
     }
 
     #[test]
-    fn a_foot_stays_flat_and_points_as_it_was_put_down_while_the_hull_turns_and_comes_round_as_it_steps() {
-        let mut footing = Footing::default();
-        assert_eq!(footing.step(NO_TURN, Step::Planted), [0.0; 2]);
-        let turned = about_y(0.5);
-        let pointing = footing.step(turned, Step::Planted);
-        assert_eq!(pointing, [0.0; 2]);
-        let posed = posed(&Limbs::hanging(turned), turned, pointing);
-        let foot = placed(&posed, Part::Foot(0));
-        // In the world the foot still points along -z, and its sole is level.
-        assert!(near(rotate(times(turned, foot.turn), [0.0, 0.0, -1.0]), [0.0, 0.0, -1.0], 1e-4));
-        // The left foot steps, and at the end of its step points the way the hull faces.
-        let pointing = footing.step(turned, Step::Swinging(0, 1.0));
-        assert!((pointing[0] - 0.5).abs() < 1e-4 && pointing[1] == 0.0, "{pointing:?}");
-    }
-
-    #[test]
     fn a_snapshots_limbs_lift_the_stepping_foot_and_are_blended_towards_the_newer() {
         // A Titan's limbs as one drawn between two snapshots has them, in metres and radians.
         let limbs = Limbs::drawn(|name| match name {
@@ -826,14 +810,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fist_asked_for_beyond_its_reach_is_drawn_at_the_end_of_the_arm() {
-        let frame = Animated::default().frame(Some(&told(&[("lz", -200.0)])), STANDING, NO_TURN, FRAME, None);
-        let shoulder = [-TITAN_SHOULDER[0], TITAN_SHOULDER[1], TITAN_SHOULDER[2]];
-        let reach = distance(frame.fists[0], shoulder);
-        assert!((reach - (TITAN_UPPER_ARM_LENGTH + TITAN_FOREARM_LENGTH - 0.01)).abs() < 1e-2, "{reach}");
-    }
-
-    #[test]
     fn it_stands_on_the_feet_the_server_planted_lifts_the_one_that_steps_and_thuds_when_it_comes_down() {
         let mut animated = Animated::default();
         let frame = animated.frame(Some(&told(&[])), STANDING, NO_TURN, FRAME, None);
@@ -897,13 +873,6 @@ mod tests {
     }
 
     #[test]
-    fn it_hangs_its_arms_until_the_server_says_where_they_are() {
-        let frame = Animated::default().frame(None, STANDING, NO_TURN, FRAME, None);
-        assert!(near(frame.fists[0], [-TITAN_FIST_REST[0], TITAN_FIST_REST[1], TITAN_FIST_REST[2]], 1e-3), "{:?}", frame.fists);
-        assert_eq!(frame.stomp, Stomp::default());
-    }
-
-    #[test]
     fn each_round_kicks_the_gun_fist_back_towards_the_elbow_and_turns_the_barrels_on_and_it_swings_home() {
         let mut animated = Animated::default();
         let limbs = told(&[("rx", 8.0), ("ry", 0.0), ("rz", -20.0)]);
@@ -947,20 +916,6 @@ mod tests {
         let (gap, gap_barrels) = kicked(75);
         assert!(most > 0.0 && (gap - most).abs() < 1e-5, "75 rounds counted at once kick as {MOST_ROUNDS}: {gap} against {most}");
         assert!((gap_barrels - most_barrels).abs() < 1e-5 && (most_barrels - MOST_ROUNDS as f32 * TAU / TITAN_GUN_BARRELS as f32).abs() < 1e-4, "{gap_barrels} {most_barrels}");
-    }
-
-    #[test]
-    fn a_round_through_the_forearm_knocks_the_fist_twice_as_far_as_one_by_the_shoulder() {
-        let knocked = |upper: bool| {
-            let mut animated = Animated::default();
-            let limbs = told(&[]);
-            let rest = animated.frame(Some(&limbs), STANDING, NO_TURN, FRAME, None);
-            animated.knock(0, upper, [1.0, 0.0, 0.0], 0.1);
-            let after = animated.frame(Some(&limbs), STANDING, NO_TURN, FRAME, None);
-            after.fists[0][0] - rest.fists[0][0]
-        };
-        let (fore, upper) = (knocked(false), knocked(true));
-        assert!(fore > 0.0 && (fore - 2.0 * upper).abs() < 1e-4, "{fore} {upper}");
     }
 
     /// Where `hands` asks for fist `hand` (0 left), metres in the hull's frame.

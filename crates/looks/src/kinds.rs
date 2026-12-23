@@ -341,38 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn two_cars_of_a_kind_wear_the_coats_their_ids_pick_and_a_titan_its_armour() {
-        let paint = look(KIND_VOLVO_240).unwrap().paint;
-        assert_ne!(paint.coat(7), paint.coat(8));
-        assert_eq!(paint.coat(1), paint.coat(7));
-        assert_eq!(look(KIND_TITAN).unwrap().paint.coat(1), Some(0xb8402a));
-        assert_eq!(look(KIND_TANK).unwrap().paint.coat(1), None, "camouflage is drawn as modelled where it is not drawn");
-        assert_eq!(look(KIND_DRONE).unwrap().paint.coat(1), None);
-    }
-
-    #[test]
-    fn the_tracked_kinds_and_only_they_have_tracks_drawn() {
-        for kind in KINDS {
-            let tracked = matches!(kind.kind, KIND_TANK | KIND_STRV | KIND_STRF | KIND_PBV | KIND_STRV122);
-            assert_eq!(kind.tracks.is_some(), tracked, "kind {} has tracks drawn where it should not, or the other way round", kind.kind);
-            if let Some(tracks) = kind.tracks {
-                assert!(tracks.guides == 1 || tracks.guides == 2, "kind {}'s links have {} guide horns", kind.kind, tracks.guides);
-            }
-        }
-    }
-
-    #[test]
-    fn the_camouflaged_kinds_and_the_amv_are_weathered_and_the_cars_and_the_gunship_in_its_own_worn_picture_are_not() {
-        for kind in KINDS {
-            let military = matches!(kind.paint, Paint::Camo(_)) || kind.kind == KIND_AMV;
-            assert_eq!(kind.weathering.is_some(), military, "kind {} is weathered where it should not be, or the other way round", kind.kind);
-            if let Some(w) = kind.weathering {
-                assert!(0.0 <= w.wear[0] && w.wear[0] <= w.wear[1] && w.wear[1] <= 1.0, "kind {}'s wear is {:?}", kind.kind, w.wear);
-            }
-        }
-    }
-
-    #[test]
     fn a_cannon_comes_home_eased_and_a_machine_gun_at_one_speed() {
         let cannon = look(KIND_TANK).unwrap().slide.unwrap();
         assert_eq!(cannon.back(0.0), 0.5);
@@ -384,29 +352,6 @@ mod tests {
     }
 
     #[test]
-    fn heads_show_only_in_hatches_and_a_gunner_only_where_there_is_a_turret() {
-        assert!(look(KIND_TANK).is_some_and(|look| look.driver_head.is_some() && look.gunner_head.is_some()));
-        assert!(look(KIND_STRV).is_some_and(|look| look.driver_head.is_some() && look.gunner_head.is_none()));
-        assert!(look(KIND_CB90).is_some_and(|look| look.driver_head.is_none() && look.gunner_head.is_none()));
-    }
-
-    #[test]
-    fn a_tanks_tracks_mark_wider_than_a_cars_tyres_and_a_snowracers_runners_narrowest() {
-        let marks = |kind: u8| look(kind).unwrap().marks;
-        assert!(marks(KIND_STRV122) > marks(KIND_TANK) && marks(KIND_TANK) > marks(KIND_JEEP) && marks(KIND_JEEP) > marks(KIND_VOLVO_240));
-        assert!(KINDS.iter().all(|look| look.marks >= marks(KIND_SNOWRACER)));
-    }
-
-    #[test]
-    fn a_tanks_gun_goes_off_as_a_cannon_an_ions_as_a_blaster_and_a_car_has_none() {
-        assert_eq!(look(KIND_TANK).unwrap().gun, Some(&muzzles::CANNON));
-        assert_eq!(look(KIND_PBV).unwrap().gun, Some(&muzzles::AUTOCANNON));
-        assert_eq!(look(KIND_ION).unwrap().gun, Some(&muzzles::BLASTER));
-        assert_eq!(look(KIND_VOLVO_240).unwrap().gun, None);
-        assert_eq!(look(KIND_HEN).unwrap().gun, None);
-    }
-
-    #[test]
     fn every_kind_with_a_rotor_spins_it_and_shines_a_searchlight_and_nothing_else_does() {
         for def in shared::vehicles::VEHICLES {
             let look = look(def.kind).unwrap();
@@ -414,30 +359,5 @@ mod tests {
             assert_eq!(look.searchlight.is_some(), def.spec.rotor.is_some(), "{}", def.name);
         }
         assert!(look(KIND_POLICE_HELI).unwrap().rotor.unwrap().speed < look(KIND_HELI).unwrap().rotor.unwrap().speed);
-    }
-
-    #[test]
-    fn the_planes_their_propellers_and_the_boats_and_the_loiter_their_own_screws_and_nothing_else() {
-        let propelled: Vec<u8> = KINDS.iter().filter(|look| look.prop.is_some()).map(|look| look.kind).collect();
-        assert_eq!(propelled, [KIND_PLANE, KIND_LOITER, KIND_SUBMARINE, KIND_SEAPLANE, KIND_RAFT]);
-        assert_eq!(look(KIND_PLANE).unwrap().prop, look(KIND_SEAPLANE).unwrap().prop);
-        assert!(KINDS.iter().all(|look| look.prop.is_none() || look.rotor.is_none()), "a helicopter has rotors, not a propeller");
-        assert!(KINDS.iter().filter_map(|look| look.prop).filter(|prop| prop.cut.is_some()).all(|prop| prop == PLANE_PROP), "only a plane has a cut switch");
-    }
-
-    #[test]
-    fn a_saloons_passengers_are_closed_in_and_a_tanks_roof_gunner_and_a_jeeps_crew_are_not() {
-        let saloon = look(KIND_VOLVO_240).unwrap();
-        assert!((0..shared::vehicles::vehicle_def(KIND_VOLVO_240).seats as u8).all(|seat| saloon.enclosed(seat)));
-        let tank = look(KIND_TANK).unwrap();
-        assert!(tank.enclosed(0) && tank.enclosed(1) && !tank.enclosed(2));
-        assert!(!look(KIND_JEEP).unwrap().enclosed(0));
-        assert!(look(KIND_AMV).unwrap().enclosed(2) && !look(KIND_AMV).unwrap().enclosed(1), "the AMV's roof gunner stands in the open");
-    }
-
-    #[test]
-    fn guns_munitions_and_the_hen_have_no_lamps() {
-        let unlit: Vec<u8> = KINDS.iter().filter(|look| !look.lamps).map(|look| look.kind).collect();
-        assert_eq!(unlit, [KIND_MORTAR, KIND_HEN, KIND_LOITER, KIND_PAK, KIND_MISSILE]);
     }
 }

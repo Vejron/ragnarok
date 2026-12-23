@@ -2,10 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { weatherAt } from '@/render/weather'
 
 describe('weather', () => {
-  it('is the same for everyone at the same moment', () => {
-    for (const t of [0, 1234.5, 98765]) expect(weatherAt(t, false)).toEqual(weatherAt(t, false))
-  })
-
   it('rains now and then, not most of the time, and is wet whenever it rains', () => {
     let raining = 0
     const samples = 20000

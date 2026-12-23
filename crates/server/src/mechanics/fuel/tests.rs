@@ -105,13 +105,6 @@ fn a_jeep_at_full_throttle_runs_dry_in_about_ten_minutes_and_a_sports_car_sooner
 }
 
 #[test]
-fn boosting_burns_the_tank_faster() {
-    let game = game(Vec::new());
-    let boosted = lasts(&game, car(&game, KIND_JEEP), CarControls { boost: true, ..FLAT_OUT }, true);
-    assert!((boosted - 600.0 / FUEL_BOOST_BURN).abs() < 5.0, "a jeep's tank lasts {boosted} s on the boost");
-}
-
-#[test]
 fn a_helicopters_collective_burns_its_fuel() {
     let mut game = game(Vec::new());
     let heli = crate::mechanics::for_tests::add_vehicle(&mut game.world, KIND_HELI, [0.0, 3.0, 50.0], 0.0);

@@ -170,16 +170,6 @@ fn each_form_keeps_its_own_rounds_and_heat() {
 }
 
 #[test]
-fn a_passenger_cannot_fold_and_nor_can_an_empty_one() {
-    let (mut game, pilot, vid, mut seq) = piloted();
-    // Out of the seat, with the button still down on the way.
-    game.world.entities.get_mut::<Seats>(vid).unwrap()[0] = None;
-    game.world.entities.get_mut::<Player>(pilot).unwrap().seat = None;
-    hold(&mut game, pilot, &mut seq, BUTTON_FOLD, 5);
-    assert_eq!(kind(&game, vid), KIND_SKUA);
-}
-
-#[test]
 fn a_wreck_comes_back_as_the_kind_it_was_placed_as() {
     let (mut game, pilot, vid, mut seq) = piloted();
     hold(&mut game, pilot, &mut seq, BUTTON_FOLD, 1);

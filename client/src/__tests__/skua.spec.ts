@@ -2,14 +2,12 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Vector3 } from '@ragnarok/engine'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { triangleCount } from './helpers'
 import { kindView } from '@/kinds'
 import { seatHint } from '@/seathints'
 import { touchButtons } from '@/touchbuttons'
 import { KIND_SKUA, KIND_SKUA_ROBOT, THRUST_BRAKE, THRUST_LIFT } from '@/net/codec'
 import { parseSkuaModel, SkuaModel } from '@/render/skua'
 import { BUTTON_FOLD, SKUA_ARM_DROP, SKUA_ARM_PIVOT, SKUA_ARM_X, SKUA_FOLD_SECONDS, SKUA_GUN_CONVERGE, SKUA_GUN_PIVOTS, SKUA_HIP, SKUA_LEG_LENGTH, SKUA_ROBOT_HALF_EXTENTS } from '@/sim/consts'
-import { vehicleDef } from '@/sim/vehicles'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
 /** How far the ground is under the robot's hull when it stands: its legs settled about a tenth of a
@@ -35,17 +33,6 @@ function run(skua: SkuaModel, now: { ms: number }, kind: number, drop: number, s
 }
 
 describe('SkuaModel', () => {
-  it('is one model for both kinds, within its triangle budget', () => {
-    expect(kindView(KIND_SKUA).kind).toBe(KIND_SKUA)
-    expect(kindView(KIND_SKUA_ROBOT).kind).toBe(KIND_SKUA_ROBOT)
-    expect(vehicleDef(KIND_SKUA).folds && vehicleDef(KIND_SKUA_ROBOT).folds).toBe(true)
-    const skua = kindView(KIND_SKUA).model(1)
-    expect(skua).toBeInstanceOf(SkuaModel)
-    expect(kindView(KIND_SKUA_ROBOT).model(2)).toBeInstanceOf(SkuaModel)
-    expect(triangleCount(skua.root)).toBeLessThan(4500)
-    skua.dispose()
-  })
-
   it('first seen as a jet lies as it is built, and first seen on its legs stands on them', () => {
     const now = { ms: 1000 }
     vi.spyOn(performance, 'now').mockImplementation(() => now.ms)

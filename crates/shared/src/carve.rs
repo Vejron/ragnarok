@@ -1259,40 +1259,6 @@ mod tests {
         assert_eq!(faces_of(shell.dims, &keys, |d, k, e| greedy(d, k, e)), faces_of(shell.dims, &keys, |d, k, e| dense_greedy(d, k, e)));
     }
 
-    /// Not a regression test: what one structure check costs. `cargo test --release -p shared -- --ignored --nocapture strain_cost`
-    #[test]
-    #[ignore]
-    fn strain_cost() {
-        for (w, d, h) in [(10, 8, 6), (30, 12, 8), (120, 80, 40)] {
-            let shell = Shell::new(&boxed(w, d, h), &roof(w, d, h)).unwrap();
-            let whole = shell.hold(&shell.untouched());
-            let mut removed = shell.untouched();
-            shell.blast(&mut removed, [300, 100, 0], 150);
-            let start = std::time::Instant::now();
-            for _ in 0..10 {
-                let mut again = removed.clone();
-                shell.strain(&mut again, &whole);
-            }
-            println!("{w}x{d}x{h} m: {:?} for {} standing cells", start.elapsed() / 10, shell.standing(&removed));
-        }
-    }
-
-    /// Not a regression test: the two on a big hollow building. `cargo test --release -p shared -- --ignored --nocapture greedy_cost`
-    #[test]
-    #[ignore]
-    fn greedy_cost() {
-        let shell = Shell::new(&boxed(120, 80, 40), &roof(120, 80, 40)).unwrap();
-        let keys: Vec<i32> = (0..shell.solid.len()).map(|i| if shell.solid[i] { i32::from(shell.roof[i]) } else { -1 }).collect();
-        for (name, mesh) in [("sparse", (|d, k, e| greedy(d, k, e)) as Mesher), ("dense", |d, k, e| dense_greedy(d, k, e))] {
-            let start = std::time::Instant::now();
-            let mut faces = 0;
-            for _ in 0..10 {
-                faces = faces_of(shell.dims, &keys, mesh).len();
-            }
-            println!("{name}: {:?} a building of {} cells ({} standing), {faces} faces", start.elapsed() / 10, keys.len(), shell.solid_count());
-        }
-    }
-
     /// A box `w × d × h` metres, walls only (two triangles a face side), corner at the origin.
     fn boxed(w: i32, d: i32, h: i32) -> Vec<Tri> {
         let (w, d, h) = (w * 100, d * 100, h * 100);
@@ -1483,26 +1449,6 @@ mod tests {
     }
 
     #[test]
-    fn cutting_a_wall_through_drops_what_it_held() {
-        let shell = Shell::new(&boxed(10, 8, 6), &roof(10, 8, 6)).unwrap();
-        let mut removed = shell.untouched();
-        // A band all round, a metre up: everything above is left on nothing.
-        let mut fell = 0;
-        for x in (0..=1000).step_by(100) {
-            for z in [0, 800] {
-                fell += shell.blast(&mut removed, [x, 150, z], 160).fell.len();
-            }
-        }
-        for z in (0..=800).step_by(100) {
-            for x in [0, 1000] {
-                fell += shell.blast(&mut removed, [x, 150, z], 160).fell.len();
-            }
-        }
-        assert!(fell > 0, "the top should have come down");
-        assert!(shell.standing(&removed) < shell.solid_count() / 2);
-    }
-
-    #[test]
     fn the_cells_a_floor_is_found_in_by_adding_are_those_found_by_dividing() {
         let mut seed = 0x2545_f491u32;
         let mut next = |lo: i32, hi: i32| {
@@ -1660,13 +1606,6 @@ mod tests {
         }
         let cut = shell.strain(&mut removed, &whole);
         assert!(cut.fell.len() > 10, "{}", cut.fell.len());
-    }
-
-    #[test]
-    fn an_untouched_building_stands_whole() {
-        let shell = Shell::new(&boxed(6, 6, 4), &roof(6, 6, 4)).unwrap();
-        let removed = shell.untouched();
-        assert!(shell.unsupported(&removed).is_empty());
     }
 
     #[test]

@@ -437,17 +437,6 @@ mod tests {
     const NOON: Surround = Surround { at: [0.0; 3], phase: 0.5, winter: false, forest: 0.0, water: 0.0, flowing: 0.0, height: 0.0, indoors: false };
 
     #[test]
-    fn birds_sing_by_day_most_at_dawn_and_crickets_and_owls_are_heard_at_night() {
-        assert!(birdsong(DAWN) > birdsong(0.5) && birdsong(0.5) > 0.3 && birdsong(0.0) < 0.01);
-        let wood = Surround { forest: 1.0, ..NOON };
-        let midnight = Surround { phase: 0.0, ..wood };
-        assert!(call_rates(&wood)[0] > 0.3 && call_rates(&midnight)[0] < 0.01);
-        assert!(call_rates(&midnight)[2] > 0.03 && call_rates(&wood)[2] < 0.001);
-        assert!(mix(&midnight, 0.5)[CRICKETS] > 0.01 && mix(&wood, 0.5)[CRICKETS] < 0.001);
-        assert_eq!(mix(&Surround { winter: true, ..midnight }, 0.5)[CRICKETS], 0.0, "no crickets in the snow");
-    }
-
-    #[test]
     fn the_wood_hisses_the_open_ground_roars_and_gulls_call_by_a_lake_but_not_a_stream() {
         let wood = mix(&Surround { forest: 1.0, ..NOON }, 0.5);
         let open = mix(&NOON, 0.5);

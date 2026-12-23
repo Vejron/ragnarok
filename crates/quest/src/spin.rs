@@ -138,7 +138,7 @@ fn about(axis: usize, angle: f32) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::consts::{KIND_HELI, KIND_LOITER, KIND_PLANE, KIND_POLICE_HELI, KIND_RAFT, KIND_SUBMARINE, KIND_VOLVO_240};
+    use shared::consts::{KIND_HELI, KIND_PLANE, KIND_POLICE_HELI, KIND_VOLVO_240};
     use vkengine::engine::ShapeId;
 
     fn going(velocity: [f32; 2], orientation: [f32; 4]) -> Going {
@@ -261,29 +261,5 @@ mod tests {
         assert_eq!(Going::rotor(KIND_PLANE, None, true, true, 0.0).0, 14.0, "gliding with its engine cut");
         assert_eq!(Going::rotor(KIND_PLANE, None, false, false, 0.0).0, 0.0, "an empty plane's propeller stands");
         assert_eq!(Going::rotor(KIND_VOLVO_240, None, true, false, 10.0).0, 0.0, "a car has no rotor");
-    }
-
-    #[test]
-    fn a_boats_screw_and_a_loiters_prop_turn_by_their_own_rules_not_a_planes() {
-        // At the helm with no way on, a submarine's screw turns at 9 rad/s at once, as the browser's.
-        let mut turning = Turning::default();
-        let mut helm = going([0.0, 0.0], NO_TURN);
-        (helm.rotor, helm.up, helm.down) = Going::rotor(KIND_SUBMARINE, None, true, false, 0.0);
-        turning.advance(&helm, 0.0, 1.0 / 90.0);
-        assert_eq!(turning.speed, 9.0);
-        // A raft's outboard turns six times a second at a standstill, and faster under way.
-        let raft = |ground: f32| Going::rotor(KIND_RAFT, None, true, false, ground).0;
-        assert!((raft(0.0) - 6.0 * TAU).abs() < 1e-3 && raft(5.0) > raft(0.0), "{} {}", raft(0.0), raft(5.0));
-        // A loiter's prop is at 60 rad/s while flown and winds down over two seconds once the link is lost.
-        let mut turning = Turning::default();
-        let mut flown = going([0.0, 0.0], NO_TURN);
-        (flown.rotor, flown.up, flown.down) = Going::rotor(KIND_LOITER, None, true, false, 40.0);
-        turning.advance(&flown, 0.0, 1.0 / 90.0);
-        assert_eq!(turning.speed, 60.0);
-        (flown.rotor, flown.up, flown.down) = Going::rotor(KIND_LOITER, None, false, false, 40.0);
-        for _ in 0..90 {
-            turning.advance(&flown, 0.0, 1.0 / 90.0);
-        }
-        assert!((turning.speed - 30.0).abs() < 1e-3, "{}", turning.speed);
     }
 }

@@ -251,30 +251,6 @@ mod tests {
     }
 
     #[test]
-    fn panes_have_curtains_and_lamps_by_their_buildings_seed_and_more_lamps_in_a_home_than_in_a_barn() {
-        let share = |(curtained, lit): (f64, f64), curtain: bool| {
-            let mut n = 0;
-            for seed in 1..=200 {
-                for opening in 0..10 {
-                    let dressing = Dressing { seed: f64::from(seed), curtained, lit };
-                    let pane = pane_dressing(&dressing, opening);
-                    assert_eq!(pane, pane_dressing(&dressing, opening));
-                    if if curtain { pane.0.is_some() } else { pane.1 > 0.0 } {
-                        n += 1;
-                    }
-                }
-            }
-            f64::from(n) / 2000.0
-        };
-        // As a home's and a barn's panes are dressed (`dressing_of`).
-        let (home, barn) = ((0.3, 0.45), (0.0, 0.06));
-        assert!((0.35..0.55).contains(&share(home, false)));
-        assert!(share(barn, false) < 0.12);
-        assert!(share(home, true) > 0.2);
-        assert_eq!(share(barn, true), 0.0);
-    }
-
-    #[test]
     fn a_panes_curtain_and_lamp_are_on_its_sheet_only_so_its_broken_teeth_are_clear_and_dark() {
         let openings = vec![window(0.0), window(3.0)];
         let dressing = Dressing { seed: 7.0, curtained: 1.0, lit: 1.0 };

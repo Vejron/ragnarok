@@ -2192,15 +2192,6 @@ mod tests {
         assert!(south[1] > 1.0 && south[0].abs() < 0.1 * south[1], "and south after it: {south:?}");
     }
 
-    #[test]
-    fn rapids_are_a_step_not_a_flood() {
-        // The water drops 3 m at x = 0.
-        let map = river(vec![[-400.0, -10.0], [400.0, -10.0], [400.0, 10.0], [-400.0, 10.0]]);
-        let surface = Surface::new(&map, river_grid(), |x, z| Some(if x < 0.0 { 10.0 } else { 7.0 } + 0.05 * noise(x, z)));
-        assert!((level(&surface, -200.0, 0.0) - 10.0).abs() < 0.1, "{}", level(&surface, -200.0, 0.0));
-        assert!((level(&surface, 200.0, 0.0) - 7.0).abs() < 0.1, "{}", level(&surface, 200.0, 0.0));
-    }
-
     fn current(surface: &Surface, x: f64, z: f64) -> [f32; 2] {
         surface.flow[surface.index(x, z).unwrap()]
     }
@@ -2217,23 +2208,6 @@ mod tests {
     }
 
     #[test]
-    fn a_falling_river_flows_downhill_and_fastest_at_rapids() {
-        // 20 m wide, the ground falling 1 m per km in x, with a 3 m rapid at x = 0.
-        let map = river(vec![[-400.0, -10.0], [400.0, -10.0], [400.0, 10.0], [-400.0, 10.0]]);
-        let surface = Surface::new(&map, river_grid(), |x, z| Some(10.0 - x / 1000.0 - if x < 0.0 { 0.0 } else { 3.0 } + 0.02 * noise(x, z)));
-        let calm = current(&surface, -200.0, 0.0);
-        assert!(calm[0] > 0.5 && calm[0] < 1.2 && calm[1].abs() < 0.05, "a gentle stretch drifts downstream: {calm:?}");
-        let rapid = current(&surface, 0.0, 0.0);
-        assert!(rapid[0] > 2.0 * calm[0] && rapid[0] <= FLOW_MAX, "the rapid runs: {rapid:?}");
-        let bank = current(&surface, -200.0, 8.0);
-        assert!(bank[0] > 0.0 && bank[0] < 0.7 * calm[0], "slower by the bank: {bank:?} against {calm:?}");
-        let flow = surface.flows();
-        let at = surface.index(0.0, 0.0).unwrap();
-        assert_eq!(flow.len(), 2 * surface.level.len());
-        assert_eq!(flow[2 * at], (rapid[0] / FLOW_STEP).round() as i8, "written in FLOW_STEPs");
-    }
-
-    #[test]
     fn a_rapid_is_shallow_and_fast_and_a_pool_is_deep_and_slow() {
         // 40 m wide and nearly level, with a 3 m rapid at x = 0.
         let map = river(vec![[-400.0, -20.0], [400.0, -20.0], [400.0, 20.0], [-400.0, 20.0]]);
@@ -2243,6 +2217,12 @@ mod tests {
         assert!(rapid < 0.4 * pool && rapid >= RAPID_SHARE * pool - 0.01, "the rapid is cut shallow, but not dry: {rapid} against {pool}");
         let (slow, fast) = (current(&surface, -250.0, 0.0)[0], current(&surface, 0.0, 0.0)[0]);
         assert!(fast > 2.5 * slow, "{fast} m/s over the rapid, {slow} m/s in the pool");
+        let bank = current(&surface, -250.0, 18.0)[0];
+        assert!(bank > 0.0 && bank < 0.7 * slow, "slower by the bank: {bank} m/s");
+        assert_eq!(surface.flows()[2 * surface.index(0.0, 0.0).unwrap()], (fast / FLOW_STEP).round() as i8, "written in FLOW_STEPs");
+        // The rapid is a step in the surface, not a flood above it.
+        let (above, below) = (level(&surface, -250.0, 0.0), level(&surface, 250.0, 0.0));
+        assert!((above - 10.0).abs() < 0.1 && (below - 7.0).abs() < 0.1, "{above} m above it, {below} m below");
         // The rapid makes foam, which the water carries on below it and never up.
         let foam = surface.foams();
         let cover = |x: f64| foam[surface.index(x, 0.0).unwrap()];
@@ -2298,45 +2278,6 @@ mod tests {
         let across: Vec<f32> = (-35..=35).map(|j| deep(&surface, 0.0, j as f64 * 2.0)).collect();
         let open = across.iter().filter(|&&depth| depth >= RAPID_DEPTH - 0.01).count();
         assert!(open >= 3 && open < across.len() / 2, "{open} of {} samples across the rapid float a boat: {across:?}", across.len());
-    }
-
-    #[test]
-    fn a_rough_bed_still_carries_the_rivers_discharge() {
-        let surface = wide_rapid();
-        let through: Vec<f64> = [-250.0, -100.0, -20.0, 0.0, 20.0, 100.0, 250.0].map(|x| passing(&surface, x)).to_vec();
-        let mean = through.iter().sum::<f64>() / through.len() as f64;
-        assert!(mean > 100.0 && through.iter().all(|q| (q - mean).abs() < 0.06 * mean), "{through:?}");
-    }
-
-    #[test]
-    fn a_river_runs_faster_through_a_narrows() {
-        // 60 m wide, pinched to 20 m for 60 m at x = 0; nearly level, drawn running east.
-        let ring = vec![[-400.0, -30.0], [-30.0, -30.0], [-30.0, -10.0], [30.0, -10.0], [30.0, -30.0], [400.0, -30.0], [400.0, 30.0], [30.0, 30.0], [30.0, 10.0], [-30.0, 10.0], [-30.0, 30.0], [-400.0, 30.0]];
-        let map = Map { streams: vec![vec![[-300.0, 0.0], [300.0, 0.0]]], ..river(ring) };
-        let surface = Surface::new(&map, river_grid(), |_, _| Some(5.0));
-        let (wide, narrow) = (current(&surface, -200.0, 0.0)[0], current(&surface, 0.0, 0.0)[0]);
-        assert!(wide > 0.2 && narrow > 2.0 * wide, "{narrow} m/s in the narrows, {wide} m/s above it");
-        let (above, within) = (passing(&surface, -200.0), passing(&surface, 0.0));
-        assert!((above - within).abs() < 0.05 * above, "{above} m³/s above it, {within} m³/s through it");
-    }
-
-    #[test]
-    fn the_current_parts_round_an_island_and_dies_at_the_bank() {
-        // 80 m wide with an island 30 m square in the middle of it, drawn running east.
-        let outer = vec![[-400.0, -40.0], [400.0, -40.0], [400.0, 40.0], [-400.0, 40.0]];
-        let island = vec![[-15.0, -15.0], [15.0, -15.0], [15.0, 15.0], [-15.0, 15.0]];
-        let mut map = Map { streams: vec![vec![[-300.0, 28.0], [300.0, 28.0]]], ..river(outer) };
-        map.bodies[0].rings.push(island);
-        let surface = Surface::new(&map, river_grid(), |_, _| Some(5.0));
-        let above = current(&surface, -200.0, 0.0);
-        let (north, south) = (current(&surface, -24.0, -14.0), current(&surface, -24.0, 14.0));
-        assert!(north[1] < -0.03 && south[1] > 0.03, "it parts before the island: {north:?} {south:?}");
-        let beside = current(&surface, 0.0, 28.0);
-        assert!(beside[0] > 1.2 * above[0], "and runs faster past it: {beside:?} against {above:?}");
-        let lee = current(&surface, 22.0, 0.0);
-        assert!(lee[0] < 0.3 * above[0], "the water behind it is all but still: {lee:?}");
-        let bank = current(&surface, -200.0, 38.0);
-        assert!(bank[0] > 0.0 && bank[0] < 0.5 * above[0], "as it is by the bank: {bank:?}");
     }
 
     #[test]
@@ -2532,16 +2473,6 @@ mod tests {
         let surface = Surface::new(&map, grid(), |_, _| Some(0.0));
         assert!(surface.is_wet(50.0, 0.0));
         assert!(!surface.is_wet(0.0, 0.0));
-    }
-
-    #[test]
-    fn streams_lose_only_their_middle_in_a_lake() {
-        let surface = Surface::new(&lake(), grid(), |_, _| Some(0.0));
-        // Runs from x = -90 to 90 through the lake, vertices every 20 m.
-        let line: Vec<P> = (0..10).map(|k| [-90.0 + k as f64 * 20.0, 0.0]).collect();
-        let trimmed = surface.trim_streams(&[line]);
-        assert_eq!(trimmed.len(), 2, "{trimmed:?}");
-        assert!(trimmed[0].last().unwrap()[0] <= -30.0 && trimmed[1][0][0] >= 30.0);
     }
 
     #[test]

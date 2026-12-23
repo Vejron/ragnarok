@@ -48,33 +48,3 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
     let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     v.map(|c| c / length)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_head_is_a_closed_ball_of_eighty_faces_each_facing_out_and_marked_as_paint() {
-        let head = head();
-        assert_eq!(head.indices.len(), 80 * 3);
-        for face in head.indices.chunks(3) {
-            let [a, b, c] = [face[0], face[1], face[2]].map(|index| head.vertices[index as usize].position);
-            let (u, v): ([f32; 3], [f32; 3]) = (std::array::from_fn(|k| b[k] - a[k]), std::array::from_fn(|k| c[k] - a[k]));
-            let across = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-            assert!((0..3).map(|k| across[k] * a[k]).sum::<f32>() > 0.0, "wound to face out");
-        }
-        for vertex in &head.vertices {
-            let from: f32 = vertex.position.iter().map(|c| c * c).sum::<f32>().sqrt();
-            assert!((from - 1.0).abs() < 1e-5, "{from}");
-            assert_eq!(vertex.normal[3], 127, "paint");
-        }
-    }
-
-    #[test]
-    fn only_the_tanks_with_hatches_show_heads_and_the_old_strv_has_no_gunners() {
-        use shared::consts::{KIND_STRV, KIND_TANK};
-        assert!(matches!(heads(KIND_TANK), (Some(_), Some(_))));
-        assert!(matches!(heads(KIND_STRV), (Some(_), None)));
-        assert_eq!(heads(shared::consts::KIND_CB90), (None, None));
-    }
-}

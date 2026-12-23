@@ -3570,7 +3570,7 @@ export const PBV_TRACK_HALF = 1.24
  */
 export const PBV_AXLES_Z = [-2.0, 0.0, 2.0] as const
 
-/** Where the hull's centre settles over flat ground, metres: measured by `a_pbv_settles_at_its_ride_height`. */
+/** Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`. */
 export const PBV_RIDE_HEIGHT = 1.1
 export const PBV_HARD_POINT_Y = -0.3
 export const PBV_SUSPENSION_REST = 0.44
@@ -4657,7 +4657,7 @@ export const STRF_TRACK_HALF = 1.33
 /** Z of the three axles, front first, metres. */
 export const STRF_AXLES_Z = [-2.3, 0.0, 2.3] as const
 
-/** Where the hull's centre settles over flat ground, metres: measured by `a_strf_settles_at_its_ride_height`. */
+/** Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`. */
 export const STRF_RIDE_HEIGHT = 1.1
 export const STRF_HARD_POINT_Y = -0.3
 export const STRF_SUSPENSION_REST = 0.44
@@ -4774,7 +4774,7 @@ export const STRV122_TRACK_HALF = 1.38
 /** Z of the three axles the physics rides on, front first. The model draws seven road wheels between. */
 export const STRV122_AXLES_Z = [-2.7, 0.0, 2.7] as const
 
-/** Where the hull's centre settles over flat ground, metres: measured by `a_strv122_settles_at_its_ride_height`. */
+/** Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`. */
 export const STRV122_RIDE_HEIGHT = 1.18
 export const STRV122_HARD_POINT_Y = -0.3
 export const STRV122_SUSPENSION_REST = 0.54

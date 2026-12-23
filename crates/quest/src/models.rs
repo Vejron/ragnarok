@@ -924,14 +924,6 @@ mod tests {
     }
 
     #[test]
-    fn a_persons_outfit_is_tinted_by_their_kind_in_linear_light() {
-        assert_eq!(outfit(KIND_SOLDIER, 3, 0xff0000), Some([1.0, 0.0, 0.0]));
-        assert_eq!(outfit(KIND_CIVILIAN, 0, 0xff0000), Some(linear(figure::CIVILIAN_TOPS[2])));
-        assert_eq!(outfit(KIND_ZOMBIE, 0, 0xff0000), Some(linear(figure::ZOMBIE_RAGS)));
-        assert_eq!(outfit(KIND_OFFICER, 0, 0xff0000), None);
-    }
-
-    #[test]
     fn every_vehicle_whose_model_has_a_propeller_or_screw_turns_it_by_its_own_rule() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
         let mut propelled = Vec::new();

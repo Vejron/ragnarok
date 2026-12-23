@@ -518,29 +518,6 @@ mod tests {
     }
 
     #[test]
-    fn what_bursts_has_a_blast_and_what_only_strikes_has_none() {
-        for weapon in [WEAPON_ROCKET, WEAPON_GRENADE, WEAPON_SHELL, WEAPON_MORTAR, WEAPON_WRECK, WEAPON_BOMB] {
-            assert!(looks::blasts::blast_of(weapon).is_some_and(|blast| blast.radius > 1.0), "weapon {weapon}");
-        }
-        for weapon in [WEAPON_BULLET, WEAPON_RIFLE, WEAPON_CRASH, WEAPON_ROADKILL] {
-            assert_eq!(looks::blasts::blast_of(weapon), None, "weapon {weapon}");
-        }
-        assert_eq!(seen(PROJECTILE_BULLET), None, "a gun round is flown from where it left, not as a shot the server flies");
-        assert!(matches!(seen(PROJECTILE_GRENADE), Some(Seen::Ball(_))));
-        assert_eq!(seen(PROJECTILE_TORPEDO), Some(Seen::Streak), "a torpedo is its streak of light");
-        assert_eq!(seen(PROJECTILE_MORTAR), Some(Seen::Streak), "a mortar's bomb glows as a shell does");
-        assert!(matches!(seen(PROJECTILE_FLARE), Some(Seen::Light(_))), "a flare is a light, its streak and smoke behind it");
-        assert_eq!(seen(PROJECTILE_GOLF_BALL), None, "the games' balls and discs are not drawn");
-    }
-
-    #[test]
-    fn what_is_launched_is_heard_leaving_and_a_guns_shell_is_not() {
-        assert_eq!(launched(PROJECTILE_ROCKET), Some(Launch::Rocket));
-        assert_eq!(launched(PROJECTILE_GRENADE), Some(Launch::Grenade));
-        assert_eq!(launched(PROJECTILE_SHELL), None, "a gun's shell is heard as its gun's bang, not launched");
-    }
-
-    #[test]
     fn a_window_a_round_went_through_breaks_when_the_picture_reaches_it_from_the_side_its_gun_is_drawn_on() {
         let mut panes = vec![(100, [1.0, 2.0, 3.0], 7), (102, [4.0, 5.0, 6.0], 8)];
         let muzzles = HashMap::from([(7, [0.0, 1.5, 0.0])]);

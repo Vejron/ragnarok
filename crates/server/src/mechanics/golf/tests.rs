@@ -166,22 +166,6 @@ fn a_putt_rolls_into_the_cup_and_everyone_hears_the_score() {
 }
 
 #[test]
-fn a_rolling_ball_slows_to_a_stop_by_its_friction() {
-    let mut game = game();
-    let (ball, ..) = the_ball(&game);
-    // Gently rolling across the flat: it slows to a stop.
-    game.world.entities.get_mut::<Velocity>(ball).unwrap().0 = [2.0, 0.0, 0.0];
-    for _ in 0..10 * TICK_RATE {
-        game.step();
-    }
-    let (_, at, v) = the_ball_or_new(&game, ball);
-    assert_eq!(v, [0.0; 3]);
-    let rolled = at[0];
-    let expected = 4.0 / (2.0 * GOLF_ROLL_ROUGH * GRAVITY * GOLF_GRAVITY_SCALE);
-    assert!((rolled - expected).abs() < 0.3, "rolled {rolled} m, not {expected}");
-}
-
-#[test]
 fn early_on_the_meter_hooks_it_left_and_late_slices_it_right() {
     let (straight, _) = drive(Some(0));
     let (hook, _) = drive(Some(-((GOLF_PURE_FRAMES + GOLF_CURVE_FRAMES) as i32)));

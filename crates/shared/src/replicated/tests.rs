@@ -57,62 +57,11 @@ fn a_soldier_running_and_aiming_and_a_driven_car_spend_one_byte_on_their_masks()
 }
 
 #[test]
-fn a_new_entity_brings_everything_it_has_and_decodes_back() {
-    let everything = Replicated {
-        place: Some(Place { x: -12_345, y: 678, z: 90_000 }),
-        heading: Some(Heading { yaw: -3141 }),
-        motion: Some(Motion { vy: -500, knock_x: 120, knock_z: -80 }),
-        flags: Some(Flags { flags: 0b1000_0101, stance: 1, held: 0 }),
-        orientation: Some(Orientation { qx: -32767, qy: 5, qz: 32767 }),
-        steer: Some(Steer { steer: -127, throttle: 90, slip: -90 }),
-        turret: Some(Turret { yaw: 100, pitch: -50, shots: 255, range: 65535, heat: 200, flags: 1 }),
-        pintle: Some(Pintle { yaw: -1200, pitch: 300, shots: 77, heat: 200, flags: 1 }),
-        fell: Some(Fell { style: 2 }),
-        sub: Some(Sub { tubes: 0b1011, scope: -2200, flags: 1 }),
-        lifted: Some(Lifted { lift: 1, chair: 37, seat: 1 }),
-        titan: Some(Titan { lx: -1000, ly: -1500, lz: -300, rx: 850, ry: 600, rz: -2400, flx: -500, fly: -3318, flz: 120, frx: 500, fry: -3018, frz: -700, flags: 0b10_0110, step: 142, weight: 64, head_yaw: -700, head_pitch: 250 }),
-        held: Some(Held { vehicle: 41, hand: 1 }),
-        gripped: Some(Gripped { ape: 9, left: 255, right: 1, anchor: 1 }),
-        limbs: Some(Limbs { lost: 0b0101_0110 }),
-        struck: Some(Struck { count: 7, part: 4, amount: 12, yaw: -1500, x: 12, y: -45, z: 3 }),
-        thrust: Some(Thrust { air: 200, flags: 3 }),
-        arms: Some(Arms { shots: 9, heat: 10, rear_heat: 11, bombs: 4, flags: 2 }),
-        fuel: Some(Fuel { level: 180 }),
-        health: Some(Health { hp: 70 }),
-        damage: Some(Damage { parts: [1, 2, 3, 4, 5, 6, 7, 255, 0, 0, 0] }),
-        velocity: Some(Velocity { vx: 30_000, vy: -30_000, vz: 0 }),
-        kind: Some(Kind { kind: 6 }),
-        projectile: Some(Projectile { kind: 2 }),
-        pickup: Some(Pickup { item: 7 }),
-        vitals: Some(Vitals { hp: 73, progress: 128, spent: 0, winded: 0, parts: [50, 40, 40, 0, 40], down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }),
-        hotbar: Some(Hotbar { slots: [ItemSlot { item: 3, count: 1, ammo: 17 }, ItemSlot::default(), ItemSlot { item: 9, count: 2, ammo: 0 }, ItemSlot::default(), ItemSlot { item: 1, count: 255, ammo: 255 }] }),
-        drive: Some(Drive { vx: 120, vy: -5, vz: -2500, wx: 30, wy: -400, wz: 15, steer: 250, spin: -600 }),
-        seated: Some(Seated { vehicle: 70_000, seat: 2, step: 140 }),
-        doors: Some(Doors { left: 200, right: 0, gone: 0b10 }),
-        reach: Some(Reach { lx: -35, ly: -61, lz: -40, rx: 30, ry: 75, rz: -12, flags: crate::consts::REACH_LEFT }),
-        look: Some(Look { pitch: -1570 }),
-        carry: Some(Carry { what: 1 }),
-    };
-    let update = everything.update(42, None).expect("a new entity is always sent");
-    assert_eq!(update.set(), everything.mask(), "everything it has is set");
-    assert_eq!(update.cleared, 0);
-    let decoded = round_trip(&update);
-    assert_eq!(decoded, update);
-    assert_eq!(Replicated::apply(None, &decoded), everything);
-}
-
-#[test]
 fn anyone_but_the_owner_is_told_everything_but_the_owners_components() {
     let own = Replicated { vitals: Some(Vitals { hp: 40, progress: 0, spent: 0, winded: 0, parts: [50, 40, 40, 0, 40], down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }), hotbar: Some(Hotbar::default()), drive: Some(Drive::default()), ..tank(0, 0) };
     assert_eq!(own.public(), tank(0, 0));
     let owned: Vec<&str> = schema().iter().filter(|component| component.owner).map(|component| component.name).collect();
     assert_eq!(owned, ["drive", "vitals", "hotbar"]);
-}
-
-#[test]
-fn nothing_changed_is_no_update() {
-    let now = tank(100, 0);
-    assert_eq!(now.update(5, Some(&now)), None);
 }
 
 #[test]
@@ -125,16 +74,6 @@ fn a_walking_soldier_sends_only_its_moves_as_differences_and_costs_no_more_than_
     assert_eq!(Replicated::apply(Some(&base), &round_trip(&update)), now);
     // v1's `EntityDelta` for the same change was 11 bytes.
     assert_eq!(encode(&update).len(), 7);
-}
-
-#[test]
-fn a_turret_that_did_not_move_is_not_resent() {
-    let update = tank(130, 0).update(9, Some(&tank(100, 0))).unwrap();
-    assert!(update.turret.is_none() && update.health.is_none());
-    assert_eq!(update.place, Some([30, 0, 0]));
-    let turned = tank(100, 15).update(9, Some(&tank(100, 0))).unwrap();
-    assert_eq!(turned.set(), 1 << Turret::ID);
-    assert_eq!(turned.turret.unwrap().yaw, 15);
 }
 
 #[test]

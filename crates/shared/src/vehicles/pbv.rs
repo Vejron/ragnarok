@@ -18,7 +18,7 @@ pub const PBV_TRACK_HALF: f32 = 1.24;
 /// Z of the three axles, front first, metres: set well out towards the ends of the hull, so that its
 /// tail stays off the ground on a steep climb.
 pub const PBV_AXLES_Z: [f32; 3] = [-2.0, 0.0, 2.0];
-/// Where the hull's centre settles over flat ground, metres: measured by `a_pbv_settles_at_its_ride_height`.
+/// Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`.
 pub const PBV_RIDE_HEIGHT: f32 = 1.1;
 pub const PBV_HARD_POINT_Y: f32 = -0.3;
 pub const PBV_SUSPENSION_REST: f32 = 0.44;

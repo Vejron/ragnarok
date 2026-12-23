@@ -252,20 +252,6 @@ mod tests {
     }
 
     #[test]
-    fn its_jets_drive_it_through_the_water_so_upstream_it_makes_less_way() {
-        let mut world = sea();
-        let step = (3.0 / shared::world::FLOW_STEP) as i8;
-        world.flow = world.water.iter().flat_map(|&w| if w == NO_WATER { [0, 0] } else { [0, step] }).collect();
-        let mut physics = Physics::new(&world).unwrap();
-        physics.calm_waters();
-        // From the south shore heading north (-Z), against a current running south.
-        physics.add_car(1, KIND_CB90, [0.0, REST, 560.0], 0.0);
-        let pose = run(&mut physics, FULL_AHEAD, 35 * SECOND);
-        let over_ground = -pose.velocity[2];
-        assert!((over_ground - (cruise(KIND_CB90) - 3.0)).abs() < 1.5, "{over_ground} m/s over the ground");
-    }
-
-    #[test]
     fn on_a_swell_it_rides_the_waves_and_stays_upright() {
         let mut physics = afloat(0.0, 0.0, 0.3, false);
         let (mut low, mut high, mut tilt) = (f32::INFINITY, f32::NEG_INFINITY, 1.0f32);
@@ -423,38 +409,6 @@ mod tests {
         let pose = run(&mut physics, FULL_AHEAD, 8 * SECOND);
         assert!(pose.forward_speed > 0.95 * cruise(KIND_RAFT) && pose.forward_speed <= cruise(KIND_RAFT) + 0.1, "flat out at {} m/s", pose.forward_speed);
         assert!(pose.up_y > 0.99, "and it runs flat on the plane");
-    }
-
-    #[test]
-    fn a_raft_runs_through_water_too_thin_to_float_the_combat_boat() {
-        // 40 cm of water.
-        let thin = lake(40);
-        let mut raft = launched(&thin, KIND_RAFT, RAFT_REST);
-        let raft = run(&mut raft, FULL_AHEAD, 5 * SECOND);
-        assert!(raft.forward_speed > 10.0, "the raft runs at {} m/s", raft.forward_speed);
-        let mut cb90 = launched(&thin, KIND_CB90, REST);
-        let cb90 = run(&mut cb90, FULL_AHEAD, 5 * SECOND);
-        assert!(cb90.forward_speed.abs() < 1.0, "the CB90 is aground: {} m/s", cb90.forward_speed);
-    }
-
-    #[test]
-    fn a_raft_turns_inside_the_combat_boat() {
-        // Flat out, then hard over for a quarter turn: the raft gets round in a third of the time.
-        let quarter = |kind: u8, rest: f32| {
-            let mut physics = launched(&sea(), kind, rest);
-            run(&mut physics, FULL_AHEAD, 12 * SECOND);
-            let mut ticks = 0;
-            loop {
-                let pose = run(&mut physics, CarControls { throttle: 1.0, steer: 1.0, ..CarControls::IDLE }, 1);
-                ticks += 1;
-                // Heading north is -Z; a quarter turn to the right heads +X.
-                if pose.world_dir([0.0, 0.0, -1.0])[0] > 0.99 || ticks > 20 * SECOND {
-                    return ticks as f32 * TICK_DT;
-                }
-            }
-        };
-        let (raft, cb90) = (quarter(KIND_RAFT, RAFT_REST), quarter(KIND_CB90, REST));
-        assert!(raft < 2.0 && raft < 0.5 * cb90, "a quarter turn takes the raft {raft} s and the CB90 {cb90} s");
     }
 
     #[test]

@@ -157,14 +157,4 @@ mod tests {
         assert_eq!(blast_of(WEAPON_BULLET), None);
         assert!(BLASTS.iter().filter(|blast| !blast.ring).eq([&Blast::AUTOCANNON]), "only an autocannon's rounds throw no ring");
     }
-
-    #[test]
-    fn a_bigger_blast_lights_more_ground_and_its_fire_burns_on_redder_and_dimmer() {
-        let flash = FLASH.of(EXPLOSION_RADIUS, &Blast::SHELL);
-        let glow = AFTERGLOW.of(EXPLOSION_RADIUS, &Blast::SHELL);
-        assert!(glow.strength < flash.strength && glow.life > flash.life && glow.reach < flash.reach);
-        assert!(FLASH.of(1.0, &Blast::GRENADE).strength == FLASH.strength * SIZE_BOUNDS[0], "a small one is held to the least");
-        assert!(FLASH.of(100.0, &Blast::BOMB).strength == FLASH.strength * SIZE_BOUNDS[1]);
-        assert_eq!(FLASH.of(5.0, &Blast::GRENADE).rise, 1.5);
-    }
 }

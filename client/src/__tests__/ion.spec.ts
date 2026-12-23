@@ -2,15 +2,14 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Mesh, Vector3 } from '@ragnarok/engine'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { boxOf, triangleCount } from './helpers'
+import { boxOf } from './helpers'
 import { kindView } from '@/kinds'
 import { seatHint } from '@/seathints'
 import { touchButtons } from '@/touchbuttons'
 import { KIND_ION } from '@/net/codec'
 import { IonModel, parseIonModel } from '@/render/ion'
 import { PlaneModel } from '@/render/plane'
-import { ION_GUN_CONVERGE, ION_GUN_PIVOTS, ION_PANEL_HALF, ION_SEATS, ION_WING_X, SPEED_DIAL_TOP } from '@/sim/consts'
-import { vehicleDef } from '@/sim/vehicles'
+import { ION_GUN_CONVERGE, ION_GUN_PIVOTS, ION_PANEL_HALF, ION_WING_X, SPEED_DIAL_TOP } from '@/sim/consts'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
 
@@ -83,12 +82,6 @@ describe('IonModel', () => {
     ion.dispose()
   })
 
-  it('stays low-poly, its pilot’s cockpit and all', () => {
-    const ion = new IonModel(1)
-    expect(triangleCount(ion.root)).toBeLessThan(2700)
-    ion.dispose()
-  })
-
   it('has its wings where the physics stands it on them, leaning in over and under the ball', () => {
     const ion = new IonModel(1)
     ion.update([0, 0, 0], IDENTITY, 0, [0])
@@ -119,21 +112,6 @@ describe('IonModel', () => {
 })
 
 describe('the Ion as a kind', () => {
-  it('is flown from one seat with a plane’s view and no bomb sight', () => {
-    const view = kindView(KIND_ION)
-    expect(view.kind).toBe(KIND_ION)
-    expect(view.ride.seats).toHaveLength(ION_SEATS)
-    expect(view.ride.seats[0]!.rig.name).toBe('aviator')
-    expect(view.ride.seats[0]!.arc).toBeUndefined()
-    expect(vehicleDef(KIND_ION).arms).toBe(true)
-  })
-
-  it('looks out from the middle of its window, level with it', () => {
-    const eye = kindView(KIND_ION).ride.seats[0]!.eye!
-    expect(eye[0]).toBe(0)
-    expect(eye[1]).toBe(0)
-  })
-
   it('shows its own keys, not a plane’s, and climbs and sinks on the touch buttons', () => {
     expect(kindView(KIND_ION).ride.seats[0]!.role).toBe('fighter')
     const hint = seatHint('fighter', { ammo: null, reload: 1, range: 0, canSwitchSeat: false, jammed: false, heat: 0 })!

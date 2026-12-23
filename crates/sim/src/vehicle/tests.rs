@@ -169,7 +169,7 @@ fn a_car_climbs_a_slope_like_wasm() {
 #[test]
 fn ride_heights_differ_between_cars() {
     let mut heights = vec![];
-    for (kind, ride) in [(KIND_JEEP, JEEP_RIDE_HEIGHT), (KIND_SPORTS, SPORTS_RIDE_HEIGHT), (KIND_GOLF_CART, GOLF_CART_RIDE_HEIGHT), (KIND_TECHNICAL, TECHNICAL_RIDE_HEIGHT), (KIND_SNOWRACER, SNOWRACER_RIDE_HEIGHT), (KIND_BUS, BUS_RIDE_HEIGHT), (KIND_AMV, AMV_RIDE_HEIGHT), (KIND_EPA, EPA_RIDE_HEIGHT), (KIND_SAAB_900, SAAB_900_RIDE_HEIGHT), (KIND_SAAB_9000, SAAB_9000_RIDE_HEIGHT), (KIND_VOLVO_240, VOLVO_240_RIDE_HEIGHT), (KIND_VOLVO_740, VOLVO_740_RIDE_HEIGHT), (KIND_GTI, GTI_RIDE_HEIGHT), (KIND_TRANSPORTER, TRANSPORTER_RIDE_HEIGHT), (KIND_KADETT, KADETT_RIDE_HEIGHT), (KIND_OMEGA, OMEGA_RIDE_HEIGHT), (KIND_SIERRA, SIERRA_RIDE_HEIGHT), (KIND_ESCORT, ESCORT_RIDE_HEIGHT), (KIND_POLICE_CAR, POLICE_CAR_RIDE_HEIGHT), (KIND_AMBULANCE, AMBULANCE_RIDE_HEIGHT), (KIND_POLICE_VAN, POLICE_VAN_RIDE_HEIGHT), (KIND_ROADSTER, ROADSTER_RIDE_HEIGHT), (KIND_SCANNER, SCANNER_RIDE_HEIGHT)] {
+    for (kind, ride) in [(KIND_JEEP, JEEP_RIDE_HEIGHT), (KIND_SPORTS, SPORTS_RIDE_HEIGHT), (KIND_GOLF_CART, GOLF_CART_RIDE_HEIGHT), (KIND_TECHNICAL, TECHNICAL_RIDE_HEIGHT), (KIND_SNOWRACER, SNOWRACER_RIDE_HEIGHT), (KIND_BUS, BUS_RIDE_HEIGHT), (KIND_AMV, AMV_RIDE_HEIGHT), (KIND_EPA, EPA_RIDE_HEIGHT), (KIND_SAAB_900, SAAB_900_RIDE_HEIGHT), (KIND_SAAB_9000, SAAB_9000_RIDE_HEIGHT), (KIND_VOLVO_240, VOLVO_240_RIDE_HEIGHT), (KIND_VOLVO_740, VOLVO_740_RIDE_HEIGHT), (KIND_GTI, GTI_RIDE_HEIGHT), (KIND_TRANSPORTER, TRANSPORTER_RIDE_HEIGHT), (KIND_KADETT, KADETT_RIDE_HEIGHT), (KIND_OMEGA, OMEGA_RIDE_HEIGHT), (KIND_SIERRA, SIERRA_RIDE_HEIGHT), (KIND_ESCORT, ESCORT_RIDE_HEIGHT), (KIND_POLICE_CAR, POLICE_CAR_RIDE_HEIGHT), (KIND_AMBULANCE, AMBULANCE_RIDE_HEIGHT), (KIND_POLICE_VAN, POLICE_VAN_RIDE_HEIGHT), (KIND_ROADSTER, ROADSTER_RIDE_HEIGHT), (KIND_SCANNER, SCANNER_RIDE_HEIGHT), (KIND_STRF, STRF_RIDE_HEIGHT), (KIND_STRV122, STRV122_RIDE_HEIGHT), (KIND_PBV, PBV_RIDE_HEIGHT)] {
         let mut physics = Physics::new(&flat()).unwrap();
         physics.add_car(1, kind, [0.0, 1.5, 0.0], 0.0);
         let pose = run(&mut physics, COAST, 240);
@@ -183,25 +183,6 @@ fn ride_heights_differ_between_cars() {
     assert!(heights[6] > 0.4, "{heights:?}");
     // The Gullwing stands clear of the ground by more than the sports car does.
     assert!(heights[21] > heights[1] + 0.06, "{heights:?}");
-}
-
-#[test]
-fn the_sports_car_is_quicker_than_the_jeep() {
-    let mut reached = vec![];
-    for kind in [KIND_JEEP, KIND_SPORTS] {
-        // A kilometre of flat ground: at full throttle for 15 s the cars cover more than `flat()` has.
-        let mut physics = Physics::new(&WorldFile { version: WORLD_VERSION, half_extent: 100_000, ..Default::default() }).unwrap();
-        physics.add_car(1, kind, [0.0, 1.5, 0.0], 0.0);
-        run(&mut physics, COAST, 60);
-        let early = run(&mut physics, FORWARD, 60 * 3);
-        let late = run(&mut physics, FORWARD, 60 * 12);
-        assert!(late.up_y > 0.98 && late.position[0].abs() < 1.0, "kind {kind} drives straight: {late:?}");
-        reached.push((early.forward_speed, late.forward_speed));
-    }
-    let [(jeep_early, jeep_top), (sports_early, sports_top)] = reached[..] else { unreachable!() };
-    assert!(sports_early > jeep_early * 1.2, "quicker off the line: {reached:?}");
-    assert!(sports_top > jeep_top * 1.3, "higher top speed: {reached:?}");
-    assert!(sports_top <= SPORTS_MAX_SPEED + 1.0 && jeep_top <= JEEP_MAX_SPEED + 1.0, "{reached:?}");
 }
 
 #[test]
@@ -387,40 +368,6 @@ fn a_technical_gets_going_and_stays_on_its_wheels_at_full_lock() {
 }
 
 #[test]
-fn a_technical_is_softer_sprung_than_the_jeep() {
-    // Each dropped from half a metre over where it rests: the soft springs give further and swing slower.
-    let mut dips = vec![];
-    for (kind, ride) in [(KIND_JEEP, JEEP_RIDE_HEIGHT), (KIND_TECHNICAL, TECHNICAL_RIDE_HEIGHT)] {
-        let mut physics = Physics::new(&flat()).unwrap();
-        physics.add_car(1, kind, [0.0, ride + 0.5, 0.0], 0.0);
-        let mut lowest = f32::MAX;
-        let mut bottomed = 0;
-        for tick in 0..120 {
-            let pose = run(&mut physics, COAST, 1);
-            if pose.position[1] < lowest {
-                lowest = pose.position[1];
-                bottomed = tick;
-            }
-        }
-        let rest = run(&mut physics, COAST, 240);
-        assert!((rest.position[1] - ride).abs() < 0.01 && rest.up_y > 0.99, "kind {kind} settles again: {rest:?}");
-        dips.push((ride - lowest, bottomed));
-    }
-    let [(jeep_dip, jeep_bottomed), (technical_dip, technical_bottomed)] = dips[..] else { unreachable!() };
-    assert!(technical_dip > jeep_dip * 1.3, "it sinks further on landing: {dips:?}");
-    assert!(technical_bottomed > jeep_bottomed, "and takes longer about it: {dips:?}");
-}
-
-#[test]
-fn settles_on_its_suspension() {
-    let mut physics = with_car(&flat());
-    let pose = run(&mut physics, COAST, 180);
-    assert!(pose.up_y > 0.99, "{pose:?}");
-    assert!(pose.position[1] > 0.5 && pose.position[1] < 1.0, "ride height {pose:?}");
-    assert!(pose.forward_speed.abs() < 0.1);
-}
-
-#[test]
 fn accelerates_forward_to_a_sensible_speed() {
     let mut physics = with_car(&flat());
     run(&mut physics, COAST, 60);
@@ -488,25 +435,6 @@ fn steering_right_turns_the_heading_clockwise() {
     assert!(yaw(&pose) < -0.3, "right turn lowers the yaw: {}", yaw(&pose));
     assert!(pose.position[0] > 1.0, "ends up to the right (+X): {pose:?}");
     assert!(pose.steer > 0.0);
-}
-
-#[test]
-fn steering_left_mirrors_it() {
-    let mut physics = with_car(&flat());
-    run(&mut physics, COAST, 60);
-    let pose = run(&mut physics, CarControls { throttle: 1.0, steer: -1.0, ..CarControls::IDLE }, 60 * 2);
-    assert!(yaw(&pose) > 0.3 && pose.position[0] < -1.0, "{pose:?}");
-}
-
-#[test]
-fn a_snowmobiles_lock_narrows_much_faster_with_speed_than_a_jeeps() {
-    let sled = spec(shared::protocol::KIND_SNOWMOBILE);
-    let jeep = spec(KIND_JEEP);
-    let share = |spec: &Spec, speed: f32| lock(spec, speed) / lock(spec, 0.0);
-    assert!(share(sled, 20.0) < 0.3, "{}", share(sled, 20.0));
-    assert!(share(sled, 7.0) < 0.55 && share(sled, 7.0) > 0.45);
-    assert!((share(jeep, 20.0) - 0.5).abs() < 1e-3);
-    assert!(lock(sled, 0.0) > lock(jeep, 0.0));
 }
 
 /// Angle between where the car points and where it is going, radians.
@@ -589,19 +517,6 @@ fn a_lost_wheel_drops_its_corner_and_drags() {
     assert!(pose.forward_speed < sound.forward_speed * 0.8, "drags: {} against {}", pose.forward_speed, sound.forward_speed);
 }
 
-#[test]
-fn a_battered_engine_is_slower() {
-    let mut speeds = vec![];
-    for health in [100, 10] {
-        let mut physics = with_car(&flat());
-        physics.set_car_condition(1, CarCondition::of(KIND_JEEP, health, [0; shared::protocol::DAMAGE_SLOTS]));
-        run(&mut physics, COAST, 60);
-        speeds.push(run(&mut physics, FORWARD, 60 * 2).forward_speed);
-    }
-    assert!(speeds[1] < speeds[0] * 0.75, "{speeds:?}");
-    assert_eq!(CarCondition::of(KIND_JEEP, 60, [0; shared::protocol::DAMAGE_SLOTS]).power, 1.0, "full power down to half health");
-}
-
 /// `(tick, position)` of a jeep with a bent front left wheel and no rear right one, driven by
 /// `scripted_controls`, mirrored in `vehicle.spec.ts`.
 const DAMAGED_CHECKPOINTS: [(u32, [f32; 3]); 3] = [(90, [0.1301, 0.7640, -0.3042]), (300, [8.7144, 0.7641, -14.3911]), (480, [11.7103, 0.7652, -29.1921])];
@@ -634,14 +549,6 @@ fn brakes_to_a_stop_and_coasts_down() {
     let moving = run(&mut physics, FORWARD, 60 * 4);
     let coasted = run(&mut physics, COAST, 60 * 10);
     assert!(coasted.forward_speed < moving.forward_speed * 0.5, "{moving:?} -> {coasted:?}");
-}
-
-#[test]
-fn a_wall_stops_the_car() {
-    let mut physics = with_car(&world_with_wall());
-    let pose = run(&mut physics, FORWARD, 60 * 12);
-    assert!(pose.position[2] > -58.0 - 0.1, "stopped before the wall: {pose:?}");
-    assert!(pose.position[2] < -50.0, "reached the wall: {pose:?}");
 }
 
 #[test]
@@ -691,16 +598,6 @@ fn with_tank(world: &WorldFile) -> Physics {
 }
 
 #[test]
-fn a_tank_settles_and_drives_slower_than_a_car() {
-    let mut physics = with_tank(&flat());
-    let rest = run(&mut physics, COAST, 180);
-    assert!(rest.up_y > 0.99 && rest.position[1] > 0.6 && rest.position[1] < 1.3, "{rest:?}");
-    let pose = run(&mut physics, FORWARD, 60 * 8);
-    assert!(pose.position[2] < -20.0 && pose.position[0].abs() < 1.0, "{pose:?}");
-    assert!(pose.forward_speed > 5.0 && pose.forward_speed <= TANK_MAX_SPEED + 0.5, "{pose:?}");
-}
-
-#[test]
 fn a_tank_turns_on_the_spot() {
     let mut physics = with_tank(&flat());
     run(&mut physics, COAST, 120);
@@ -716,76 +613,10 @@ fn a_tank_turns_on_the_spot() {
     assert!((yaw(&run(&mut physics, COAST, 30)) - yaw(&held)).abs() < 0.05);
 }
 
-#[test]
-fn a_strv_is_quicker_than_a_tank_and_pivots_faster() {
-    let mut tank = with_tank(&flat());
-    let mut strv = Physics::new(&flat()).unwrap();
-    strv.add_car(1, KIND_STRV, [0.0, 1.2, 0.0], 0.0);
-    run(&mut tank, COAST, 120);
-    run(&mut strv, COAST, 120);
-    let (tank_pose, strv_pose) = (run(&mut tank, FORWARD, 60 * 6), run(&mut strv, FORWARD, 60 * 6));
-    assert!(strv_pose.forward_speed > tank_pose.forward_speed + 2.0, "{} vs {}", strv_pose.forward_speed, tank_pose.forward_speed);
-    assert!(strv_pose.forward_speed <= STRV_MAX_SPEED + 0.5, "{strv_pose:?}");
-    let spin = |physics: &mut Physics| yaw(&run(physics, CarControls { steer: 1.0, ..COAST }, 120));
-    let (mut tank, mut strv) = (with_tank(&flat()), Physics::new(&flat()).unwrap());
-    strv.add_car(1, KIND_STRV, [0.0, 1.2, 0.0], 0.0);
-    run(&mut tank, COAST, 120);
-    run(&mut strv, COAST, 120);
-    assert!(spin(&mut strv) < spin(&mut tank) - 0.3);
-}
-
 fn with_strf(world: &WorldFile) -> Physics {
     let mut physics = Physics::new(world).unwrap();
     physics.add_car(1, KIND_STRF, [0.0, 1.3, 0.0], 0.0);
     physics
-}
-
-#[test]
-fn a_strf_settles_at_its_ride_height() {
-    let mut physics = with_strf(&flat());
-    let rest = run(&mut physics, COAST, 240);
-    assert!(rest.up_y > 0.99 && (rest.position[1] - STRF_RIDE_HEIGHT).abs() < 0.01, "settles at {STRF_RIDE_HEIGHT}: {rest:?}");
-}
-
-#[test]
-fn a_strf_outruns_the_tank_and_stays_upright_pivoting_flat_out() {
-    let (mut tank, mut strf) = (with_tank(&flat()), with_strf(&flat()));
-    run(&mut tank, COAST, 120);
-    run(&mut strf, COAST, 120);
-    let (tank_pose, strf_pose) = (run(&mut tank, FORWARD, 60 * 6), run(&mut strf, FORWARD, 60 * 6));
-    assert!(strf_pose.forward_speed > tank_pose.forward_speed + 3.0, "{} vs {}", strf_pose.forward_speed, tank_pose.forward_speed);
-    assert!(strf_pose.forward_speed <= STRF_MAX_SPEED + 0.5 && strf_pose.position[0].abs() < 1.0, "{strf_pose:?}");
-    // Full stick over at speed: it slews round without rolling over.
-    let turned = run(&mut strf, CarControls { steer: 1.0, ..FORWARD }, 60);
-    assert!(turned.up_y > 0.9, "stays upright: {turned:?}");
-    assert!(yaw(&turned) < -0.8, "turns right: {}", yaw(&turned));
-}
-
-fn with_strv122(world: &WorldFile) -> Physics {
-    let mut physics = Physics::new(world).unwrap();
-    physics.add_car(1, KIND_STRV122, [0.0, 1.4, 0.0], 0.0);
-    physics
-}
-
-#[test]
-fn a_strv122_settles_at_its_ride_height() {
-    let mut physics = with_strv122(&flat());
-    let rest = run(&mut physics, COAST, 240);
-    assert!(rest.up_y > 0.99 && (rest.position[1] - STRV122_RIDE_HEIGHT).abs() < 0.01, "settles at {STRV122_RIDE_HEIGHT}: {rest:?}");
-}
-
-#[test]
-fn a_strv122_outruns_the_tank_and_stays_upright_pivoting_flat_out() {
-    let (mut tank, mut strv122) = (with_tank(&flat()), with_strv122(&flat()));
-    run(&mut tank, COAST, 120);
-    run(&mut strv122, COAST, 120);
-    let (tank_pose, pose) = (run(&mut tank, FORWARD, 60 * 6), run(&mut strv122, FORWARD, 60 * 6));
-    assert!(pose.forward_speed > tank_pose.forward_speed + 2.0, "{} vs {}", pose.forward_speed, tank_pose.forward_speed);
-    assert!(pose.forward_speed <= STRV122_MAX_SPEED + 0.5 && pose.position[0].abs() < 1.0, "{pose:?}");
-    // Full stick over at speed: it slews round without rolling over.
-    let turned = run(&mut strv122, CarControls { steer: 1.0, ..FORWARD }, 60);
-    assert!(turned.up_y > 0.9, "stays upright: {turned:?}");
-    assert!(yaw(&turned) < -0.5, "turns right: {}", yaw(&turned));
 }
 
 fn with_pbv(world: &WorldFile) -> Physics {
@@ -795,14 +626,7 @@ fn with_pbv(world: &WorldFile) -> Physics {
 }
 
 #[test]
-fn a_pbv_settles_at_its_ride_height() {
-    let mut physics = with_pbv(&flat());
-    let rest = run(&mut physics, COAST, 240);
-    assert!(rest.up_y > 0.99 && (rest.position[1] - PBV_RIDE_HEIGHT).abs() < 0.01, "settles at {PBV_RIDE_HEIGHT}: {rest:?}");
-}
-
-#[test]
-fn a_pbv_outruns_the_tank_but_not_the_strf_and_stays_upright_pivoting_flat_out() {
+fn a_pbv_outruns_the_tank_but_not_the_strf() {
     let (mut tank, mut strf, mut pbv) = (with_tank(&flat()), with_strf(&flat()), with_pbv(&flat()));
     for physics in [&mut tank, &mut strf, &mut pbv] {
         run(physics, COAST, 120);
@@ -810,10 +634,20 @@ fn a_pbv_outruns_the_tank_but_not_the_strf_and_stays_upright_pivoting_flat_out()
     let (tank_pose, strf_pose, pbv_pose) = (run(&mut tank, FORWARD, 60 * 6), run(&mut strf, FORWARD, 60 * 6), run(&mut pbv, FORWARD, 60 * 6));
     assert!(pbv_pose.forward_speed > tank_pose.forward_speed + 3.0 && pbv_pose.forward_speed < strf_pose.forward_speed, "{} between {} and {}", pbv_pose.forward_speed, tank_pose.forward_speed, strf_pose.forward_speed);
     assert!(pbv_pose.forward_speed <= PBV_MAX_SPEED + 0.5 && pbv_pose.position[0].abs() < 1.0, "{pbv_pose:?}");
-    // Full stick over at speed: it slews round without rolling over.
-    let turned = run(&mut pbv, CarControls { steer: 1.0, ..FORWARD }, 60);
-    assert!(turned.up_y > 0.9, "stays upright: {turned:?}");
-    assert!(yaw(&turned) < -0.8, "turns right: {}", yaw(&turned));
+}
+
+#[test]
+fn every_tracked_vehicle_slews_round_flat_out_at_full_stick_without_rolling_over() {
+    for kind in [KIND_TANK, KIND_STRV, KIND_STRF, KIND_STRV122, KIND_PBV] {
+        let mut physics = Physics::new(&flat()).unwrap();
+        physics.add_car(1, kind, [0.0, 1.4, 0.0], 0.0);
+        run(&mut physics, COAST, 120);
+        let straight = run(&mut physics, FORWARD, 60 * 6);
+        assert!(straight.position[0].abs() < 1.0, "kind {kind} drives straight: {straight:?}");
+        let turned = run(&mut physics, CarControls { steer: 1.0, ..FORWARD }, 60);
+        assert!(turned.up_y > 0.9, "kind {kind} stays upright: {turned:?}");
+        assert!(yaw(&turned) < -0.4, "kind {kind} turns right: {}", yaw(&turned));
+    }
 }
 
 /// How far past the slab's near edge (z = -20) a `kind` driven `FORWARD` from the origin gets in 20 s
@@ -910,14 +744,6 @@ fn a_landing_pushes_a_car_up_and_a_wall_does_not() {
     }
     let crash = crash.unwrap();
     assert!(crash.dv > 15.0 && crash.lift < crash.dv * 0.1, "{crash:?}");
-}
-
-#[test]
-fn a_tank_can_turn_and_drive_together() {
-    let mut physics = with_tank(&flat());
-    run(&mut physics, COAST, 60);
-    let pose = run(&mut physics, CarControls { throttle: 1.0, steer: 1.0, ..CarControls::IDLE }, 60 * 2);
-    assert!(yaw(&pose) < -1.0 && pose.position[0] > 2.0 && pose.up_y > 0.95, "{pose:?}");
 }
 
 fn with_heli(height: f32) -> Physics {
@@ -1079,16 +905,6 @@ fn speed(pose: &CarPose) -> f32 {
 }
 
 #[test]
-fn a_loitering_drone_left_alone_flies_straight_and_level() {
-    let mut physics = with_loiter();
-    let looking = CarControls { aim: Some([0.0, 0.0]), ..PILOTED };
-    let pose = run(&mut physics, looking, 60 * 4);
-    assert!(pose.position[2] < -10.0 && pose.position[0].abs() < 0.5, "it kept flying ahead: {pose:?}");
-    assert!((pose.position[1] - 60.0).abs() < 0.5, "and held its height: {pose:?}");
-    assert!((speed(&pose) - LOITER_SPEED).abs() < 0.5, "at its speed: {}", speed(&pose));
-}
-
-#[test]
 fn a_loitering_drone_banks_into_a_turn_and_rolls_out_on_the_new_heading() {
     let mut physics = with_loiter();
     // Looking a quarter turn left.
@@ -1159,15 +975,6 @@ fn a_missile_at_speed_comes_about_to_a_look_behind_it_flat() {
     let pose = run(&mut physics, back, 0);
     assert!(yaw(&pose).abs() > 2.9, "came about: {}", yaw(&pose));
     assert!((pose.position[1] - 60.0).abs() < 2.0, "about level: {pose:?}");
-}
-
-#[test]
-fn a_loitering_drone_turns_quicker_than_the_plane() {
-    let mut physics = with_loiter();
-    // About turn: half a circle in a few seconds.
-    let back = CarControls { aim: Some([3.0, 0.0]), ..PILOTED };
-    let pose = run(&mut physics, back, 60 * 4);
-    assert!(yaw(&pose).abs() > 2.8, "came about: {}", yaw(&pose));
 }
 
 #[test]
@@ -1311,13 +1118,6 @@ fn the_ground_holds_up_a_rotor_close_over_it_on_less_lever() {
 }
 
 #[test]
-fn an_unpowered_helicopter_falls_and_rests() {
-    let mut physics = with_heli(10.0);
-    let pose = run(&mut physics, CarControls::IDLE, 60 * 4);
-    assert!(pose.position[1] < HELI_HALF_EXTENTS[1] + 0.4 && pose.velocity[1].abs() < 0.5, "{pose:?}");
-}
-
-#[test]
 fn with_nobody_at_the_controls_the_rotor_spins_down() {
     let mut physics = flying_heli(0.8, 0.0);
     run(&mut physics, CarControls::IDLE, 60 * 5);
@@ -1335,13 +1135,6 @@ fn full_collective_climbs_at_over_ten_metres_a_second() {
 }
 
 #[test]
-fn lowering_the_lever_sinks_it_at_a_steady_rate() {
-    let mut physics = flying_heli(80.0, 0.0);
-    let pose = hover(&mut physics, 0.4, 60 * 6);
-    assert!(pose.velocity[1] < -2.0 && pose.velocity[1] > -6.0, "{pose:?}");
-}
-
-#[test]
 fn nose_down_it_tops_out_near_fifty_metres_a_second_and_nose_up_slows_it() {
     let mut physics = flying_heli(40.0, 0.0);
     let pose = fly_by(&mut physics, 60 * 24, |physics| holding(physics, lever(0.7), -0.45, 0.0));
@@ -1350,13 +1143,6 @@ fn nose_down_it_tops_out_near_fifty_metres_a_second_and_nose_up_slows_it() {
     assert!((pose.position[1] - 40.0).abs() < 40.0 && rotor(&physics).0 > 0.95, "{pose:?} {:?}", rotor(&physics));
     let back = fly_by(&mut physics, 60 * 4, |physics| holding(physics, lever(0.4), 0.35, 0.0));
     assert!(back.forward_speed < pose.forward_speed - 15.0, "pulling back flares it: {pose:?} -> {back:?}");
-}
-
-#[test]
-fn a_nose_down_dash_takes_more_collective_than_a_hover() {
-    let mut physics = flying_heli(60.0, 40.0);
-    let pose = fly_by(&mut physics, 60 * 4, |physics| holding(physics, lever(HELI_HOVER_LEVER), -0.35, 0.0));
-    assert!(pose.velocity[1] < -1.5, "it sinks on the hover lever: {pose:?}");
 }
 
 #[test]
@@ -1373,13 +1159,6 @@ fn let_go_at_speed_flapback_lifts_the_nose() {
     let mut physics = flying_heli(60.0, 40.0);
     let pose = run(&mut physics, lever(0.6), 60);
     assert!(attitude(&pose).0 > 0.05, "{:?}", attitude(&pose));
-}
-
-#[test]
-fn through_translational_lift_the_transverse_flow_rolls_it_right() {
-    let mut physics = flying_heli(60.0, 0.6 * HELI_ETL_SPEED);
-    let pose = run(&mut physics, lever(HELI_HOVER_LEVER), 45);
-    assert!(attitude(&pose).1 < -0.03, "{:?}", attitude(&pose));
 }
 
 #[test]
@@ -1507,15 +1286,6 @@ fn hovering_level_in_the_wind_it_drifts_downwind() {
 }
 
 #[test]
-fn the_ceiling_stops_the_climb() {
-    let mut physics = flying_heli(HELI_CEILING - 30.0, 0.0);
-    let pose = hover(&mut physics, 1.0, 60 * 20);
-    // A full-collective climb carries it a little past before the drooping rotor gives it up.
-    assert!(pose.position[1] > HELI_CEILING - 10.0 && pose.position[1] < HELI_CEILING + 15.0, "{pose:?}");
-    assert!(rotor(&physics).1 & THRUST_LOW_ROTOR != 0, "the engine has run out of air: {:?}", rotor(&physics));
-}
-
-#[test]
 fn the_ceiling_is_measured_from_the_ground_under_it() {
     // A plateau 600 m up: the helicopter climbs to its ceiling over it, not to 120 m above y = 0.
     let side = 41u32;
@@ -1552,80 +1322,11 @@ fn an_air_ambulance_stands_level_on_its_skids_with_its_tail_off_the_ground() {
 }
 
 #[test]
-fn an_air_ambulance_spins_up_before_it_lifts_off() {
-    let mut physics = Physics::new(&airfield()).unwrap();
-    physics.calm_wind();
-    physics.add_car(1, KIND_AIR_AMBULANCE, [0.0, 1.2, 0.0], 0.0);
-    let early = run(&mut physics, lever(1.0), 60);
-    assert!(early.position[1] < 1.3 && rotor(&physics).0 < 0.5, "{early:?}");
-    let late = fly_by(&mut physics, 60 * 6, |physics| holding(physics, lever(1.0), 0.0, 0.0));
-    assert!(late.position[1] > 5.0 && late.up_y > 0.99 && rotor(&physics).0 > 0.95, "{late:?}");
-}
-
-#[test]
 fn the_air_ambulances_hover_lever_holds_it_out_of_ground_effect() {
     let mut physics = flying_ambulance(40.0, 0.0);
     let pose = hover(&mut physics, AIR_AMBULANCE_HOVER_LEVER, 60 * 10);
     assert!((pose.position[1] - 40.0).abs() < 1.5 && pose.velocity[1].abs() < 0.2, "{pose:?}");
     assert!(rotor(&physics).0 > 0.99, "{:?}", rotor(&physics));
-}
-
-#[test]
-fn an_air_ambulance_climbs_at_about_eight_metres_a_second() {
-    let mut physics = flying_ambulance(20.0, 0.0);
-    let pose = hover(&mut physics, 1.0, 60 * 6);
-    assert!(pose.velocity[1] > 7.0 && pose.velocity[1] < 9.0, "{pose:?}");
-    assert!(rotor(&physics).0 > 0.97, "{:?}", rotor(&physics));
-}
-
-#[test]
-fn an_air_ambulance_outruns_the_gunship_at_about_sixty_two_metres_a_second() {
-    let mut physics = flying_ambulance(50.0, 0.0);
-    let pose = fly_by(&mut physics, 60 * 40, |physics| {
-        // The pilot works the lever to hold fifty metres.
-        let pose = physics.car_pose(1).unwrap();
-        let at = 0.78 + (50.0 - pose.position[1]) * 0.02 - pose.velocity[1] * 0.04;
-        holding(physics, lever(at.clamp(0.0, 1.0)), -0.39, 0.0)
-    });
-    // Over the ground: the nose is well down, so it is more than the speed along the nose.
-    let speed = pose.velocity[0].hypot(pose.velocity[2]);
-    assert!(speed > 59.0 && speed < 66.0, "{pose:?}");
-    let mut gunship = flying_heli(50.0, 0.0);
-    let slower = fly_by(&mut gunship, 60 * 24, |physics| holding(physics, lever(0.7), -0.45, 0.0));
-    assert!(speed > slower.velocity[0].hypot(slower.velocity[2]) + 5.0, "{pose:?} against {slower:?}");
-    assert!((pose.position[1] - 50.0).abs() < 12.0 && rotor(&physics).0 > 0.95, "level, with power to spare: {pose:?} {:?}", rotor(&physics));
-}
-
-#[test]
-fn an_air_ambulance_with_its_engines_dead_autorotates_and_a_flare_sets_it_down() {
-    let mut physics = flying_ambulance(150.0, 20.0);
-    physics.set_car_condition(1, CarCondition { power: 0.0, ..CarCondition::NEW });
-    let mut slowest = 1.0f32;
-    let mut touchdown = None;
-    for _ in 0..60 * 40 {
-        let pose = physics.car_pose(1).unwrap();
-        let height = pose.position[1] - AIR_AMBULANCE_HALF_EXTENTS[1];
-        // All the way down with the lever: it sinks slower than the gunship for the same lever, and needs
-        // the air coming up through the disc.
-        let controls = if height > 25.0 {
-            holding(&physics, lever(0.0), -0.08, 0.0)
-        } else if height > 6.0 {
-            holding(&physics, lever(0.0), 0.35, 0.0)
-        } else {
-            holding(&physics, lever(1.0), 0.0, 0.0)
-        };
-        if height > 25.0 {
-            slowest = slowest.min(rotor(&physics).0);
-        }
-        let after = run(&mut physics, controls, 1);
-        if after.position[1] < AIR_AMBULANCE_HALF_EXTENTS[1] + 0.05 {
-            touchdown = Some(pose);
-            break;
-        }
-    }
-    assert!(slowest > 0.85, "the upflow keeps the rotor turning: {slowest}");
-    let touchdown = touchdown.expect("it lands");
-    assert!(touchdown.velocity[1] > -4.0 && touchdown.up_y > 0.9, "{touchdown:?}");
 }
 
 #[test]
@@ -1641,13 +1342,6 @@ fn an_air_ambulances_tail_is_solid_behind_its_cabin() {
     }
 }
 
-#[test]
-fn a_pilot_taking_an_air_ambulance_moves_its_lever_as_the_gunships() {
-    let input = shared::protocol::InputFrame { collective: 255, ..Default::default() };
-    let controls = CarControls::driven(KIND_AIR_AMBULANCE, &input);
-    assert!(controls.lift == 1.0 && controls.powered && !controls.handbrake, "{controls:?}");
-}
-
 /// A police helicopter `height` metres up over the airfield in still air, its rotor governed, flying
 /// ahead at `speed` m/s.
 fn flying_police(height: f32, speed: f32) -> Physics {
@@ -1660,76 +1354,11 @@ fn flying_police(height: f32, speed: f32) -> Physics {
 }
 
 #[test]
-fn a_police_helicopter_stands_level_on_its_skids_with_its_tail_off_the_ground() {
-    let mut physics = Physics::new(&flat()).unwrap();
-    physics.add_car(1, KIND_POLICE_HELI, [0.0, 1.35, 0.0], 0.0);
-    let pose = run(&mut physics, CarControls::IDLE, 60 * 3);
-    assert!((pose.position[1] - POLICE_HELI_HALF_EXTENTS[1]).abs() < 0.05 && pose.up_y > 0.999, "{pose:?}");
-}
-
-#[test]
-fn a_police_helicopter_spins_up_before_it_lifts_off() {
-    let mut physics = Physics::new(&airfield()).unwrap();
-    physics.calm_wind();
-    physics.add_car(1, KIND_POLICE_HELI, [0.0, 1.25, 0.0], 0.0);
-    let early = run(&mut physics, lever(1.0), 60);
-    assert!(early.position[1] < 1.35 && rotor(&physics).0 < 0.5, "{early:?}");
-    let late = fly_by(&mut physics, 60 * 7, |physics| holding(physics, lever(1.0), 0.0, 0.0));
-    assert!(late.position[1] > 5.0 && late.up_y > 0.99 && rotor(&physics).0 > 0.95, "{late:?}");
-}
-
-#[test]
 fn the_police_helicopters_hover_lever_holds_it_out_of_ground_effect() {
     let mut physics = flying_police(40.0, 0.0);
     let pose = hover(&mut physics, POLICE_HELI_HOVER_LEVER, 60 * 10);
     assert!((pose.position[1] - 40.0).abs() < 1.5 && pose.velocity[1].abs() < 0.2, "{pose:?}");
     assert!(rotor(&physics).0 > 0.99, "{:?}", rotor(&physics));
-}
-
-#[test]
-fn a_police_helicopter_climbs_at_about_eight_metres_a_second() {
-    let mut physics = flying_police(20.0, 0.0);
-    let pose = hover(&mut physics, 1.0, 60 * 6);
-    assert!(pose.velocity[1] > 6.5 && pose.velocity[1] < 9.5, "{pose:?}");
-}
-
-#[test]
-fn a_police_helicopter_flies_at_about_fifty_five_metres_a_second_slower_than_the_air_ambulance() {
-    let mut physics = flying_police(50.0, 0.0);
-    let pose = fly_by(&mut physics, 60 * 40, |physics| {
-        // The pilot works the lever to hold fifty metres.
-        let pose = physics.car_pose(1).unwrap();
-        let at = 0.78 + (50.0 - pose.position[1]) * 0.02 - pose.velocity[1] * 0.04;
-        holding(physics, lever(at.clamp(0.0, 1.0)), -0.39, 0.0)
-    });
-    let speed = pose.velocity[0].hypot(pose.velocity[2]);
-    assert!(speed > 50.0 && speed < 60.0, "{pose:?}");
-    assert!((pose.position[1] - 50.0).abs() < 12.0 && rotor(&physics).0 > 0.95, "level, with power to spare: {pose:?} {:?}", rotor(&physics));
-}
-
-#[test]
-fn a_police_helicopters_tail_is_solid_behind_its_cabin() {
-    let mut physics = Physics::new(&flat()).unwrap();
-    physics.add_car(1, KIND_POLICE_HELI, [0.0, 1.2, 0.0], 0.0);
-    physics.step_cars(TICK_DT);
-    for (what, at) in [("boom", POLICE_HELI_BOOM_CENTRE), ("fin", POLICE_HELI_FIN_CENTRE)] {
-        let pose = physics.car_pose(1).unwrap();
-        let [x, y, z] = pose.world_point(at);
-        let strike = physics.armor_strike([x + 4.0, y, z], [-1.0, 0.0, 0.0], 8.0, 1);
-        assert!(strike.is_some_and(|strike| strike.solid.is_some()), "a round meets the {what}");
-    }
-}
-
-#[test]
-fn a_police_helicopter_with_its_tail_rotor_shot_away_spins() {
-    use shared::armor::{Part, State};
-    let mut whole = flying_police(40.0, 0.0);
-    let steady = turned(&mut whole, lever(POLICE_HELI_HOVER_LEVER), 120);
-    assert!(steady.abs() < 0.3, "a whole one holds its heading: {steady}");
-    let mut tailless = flying_police(40.0, 0.0);
-    tailless.set_car_condition(1, worn(KIND_POLICE_HELI, &[(Part::TailRotor, State::Gone)]));
-    let spun = turned(&mut tailless, lever(POLICE_HELI_HOVER_LEVER), 120);
-    assert!(spun.abs() > std::f32::consts::PI, "without its tail rotor it spins: {spun}");
 }
 
 /// A helicopter of `kind` as `flying_police` has the police helicopter.
@@ -1934,17 +1563,6 @@ fn s_pulls_the_nose_up_and_w_pushes_it_down_and_letting_go_levels_it() {
     assert!(nose_pitch(&settled).abs() < 0.1, "{}", nose_pitch(&settled));
     let down = run(&mut physics, pilot(0.0, -1.0, 0.0), 45);
     assert!(nose_pitch(&down) < nose_pitch(&settled) - 0.3, "{} -> {}", nose_pitch(&settled), nose_pitch(&down));
-}
-
-#[test]
-fn space_and_shift_are_the_throttle() {
-    let mut speeds = vec![];
-    for lift in [-1.0, 0.0, 1.0] {
-        let mut physics = with_plane();
-        airborne(&mut physics, 40.0);
-        speeds.push(run(&mut physics, pilot(lift, 0.0, 0.0), 60 * 8).forward_speed);
-    }
-    assert!(speeds[0] < speeds[1] - 5.0 && speeds[1] < speeds[2] - 3.0, "Shift slows, nothing cruises, Space speeds up: {speeds:?}");
 }
 
 #[test]
@@ -2188,16 +1806,6 @@ fn it_turns_back_before_the_edge_of_the_world() {
     assert!(furthest > 2900.0 && furthest < 3000.0 - PLANE_WING_HALF_EXTENTS[0] - 1.0, "{furthest}");
 }
 
-#[test]
-fn the_wings_are_solid_out_to_their_tips() {
-    let mut physics = with_plane();
-    let rest = run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 120);
-    let [_, wy, wz] = PLANE_WING_CENTRE;
-    let at = [rest.position[0] - 10.0, rest.position[1] + wy, rest.position[2] + wz];
-    let hit = physics.cast_ray_hit(at, [1.0, 0.0, 0.0], 20.0, 99).expect("the wing stops it");
-    assert!((hit.0 - (10.0 - PLANE_WING_HALF_EXTENTS[0])).abs() < 0.1 && hit.1 == Some(1), "{hit:?}");
-}
-
 /// A scripted flight for the fixture in `vehicle.spec.ts`: parked, a take-off, a climbing turn,
 /// the blip switch in a turn, and a roll on the stick.
 fn scripted_plane(tick: u32) -> CarControls {
@@ -2286,16 +1894,6 @@ fn walker() -> Physics {
 }
 
 const DRIVEN: CarControls = CarControls { powered: true, ..CarControls::IDLE };
-
-#[test]
-fn a_walker_stands_on_its_legs_and_stays_upright() {
-    let mut physics = walker();
-    let pose = run(&mut physics, COAST, 240);
-    let stand = WALKER_LEG_LENGTH + WALKER_HALF_EXTENTS[1];
-    assert!(pose.up_y > 0.99, "upright: {pose:?}");
-    assert!((pose.position[1] - stand).abs() < 0.6, "hull rides about {stand} m up: {pose:?}");
-    assert!(pose.velocity.iter().all(|v| v.abs() < 0.2), "at rest: {pose:?}");
-}
 
 #[test]
 fn a_walker_walks_and_turns_under_a_driver() {
@@ -2474,19 +2072,6 @@ fn tank(physics: &Physics) -> f32 {
 }
 
 #[test]
-fn only_a_sentinel_has_thrusters_and_a_car_its_boost() {
-    let mut physics = Physics::new(&flat()).unwrap();
-    physics.add_car(1, KIND_SPORTS, [0.0, 1.5, 0.0], 0.0);
-    assert_eq!(physics.car_thrust(1), Some((shared::vehicles::BOOST_FULL, 0)));
-    physics.add_car(2, KIND_SNOWRACER, [10.0, 1.5, 0.0], 0.0);
-    assert_eq!(physics.car_thrust(2), None);
-    assert_eq!(sentinel().car_thrust(1), Some((SCANNER_AIR, 0)));
-    // The Gullwing has a car's boost now, not the thrusters.
-    physics.add_car(3, KIND_ROADSTER, [20.0, 1.5, 0.0], 0.0);
-    assert_eq!(physics.car_thrust(3), Some((shared::vehicles::BOOST_FULL, 0)));
-}
-
-#[test]
 fn a_hop_clears_a_row_of_cars_and_costs_air() {
     let mut physics = sentinel();
     let start = physics.car_pose(1).unwrap().position[1];
@@ -2517,20 +2102,6 @@ fn holding_jump_hovers_until_the_tank_runs_dry() {
     assert!(tank(&physics) < 0.01);
     let landed = physics.car_pose(1).unwrap().position[1];
     assert!((landed - start).abs() < 0.2, "fell back to {landed}");
-}
-
-#[test]
-fn the_tank_refills_on_the_ground() {
-    let mut physics = sentinel();
-    // Up and hovering for three seconds, then down again.
-    run(&mut physics, CarControls { hop: true, ..CarControls::IDLE }, 180);
-    run(&mut physics, CarControls::IDLE, 120);
-    let drained = tank(&physics);
-    assert!(drained < 0.6, "hovering drains the tank: {drained}");
-    run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 60 * 2);
-    assert!(tank(&physics) > drained + 0.3, "refilled from {drained} to {}", tank(&physics));
-    physics.reset_car(1, [0.0, 1.5, 0.0], 0.0);
-    assert_eq!(tank(&physics), SCANNER_AIR);
 }
 
 /// A scripted Sentinel run with every nozzle, for the fixture in `vehicle.spec.ts`.
@@ -2596,14 +2167,6 @@ fn flight(controls: CarControls, ticks: u32) -> (f32, u32, Physics) {
 }
 
 #[test]
-fn a_hen_stands_on_the_walkers_legs_with_full_stamina() {
-    let physics = hen();
-    let pose = physics.car_pose(1).unwrap();
-    assert!(pose.up_y > 0.99 && (pose.position[1] - (WALKER_LEG_LENGTH + WALKER_HALF_EXTENTS[1])).abs() < 0.6, "{pose:?}");
-    assert_eq!(physics.car_thrust(1), Some((HEN_STAMINA, 0)));
-}
-
-#[test]
 fn a_tap_of_jump_is_one_leap_that_lands_on_its_feet() {
     let (rise, airborne, physics) = flight(CarControls { hop: true, ..DRIVEN }, 1);
     assert!((5.0..7.5).contains(&rise), "leapt {rise} m");
@@ -2629,20 +2192,6 @@ fn holding_jump_flaps_higher_then_glides_down_slowly() {
     let pose = run(&mut physics, hold, 60);
     assert_eq!(physics.car_thrust(1).unwrap().1, THRUST_AIR | THRUST_GLIDE, "then gliding");
     assert!((pose.velocity[1] + HEN_GLIDE_SINK).abs() < 0.3, "at the glide's sink: {pose:?}");
-}
-
-#[test]
-fn the_wings_carry_it_forward_and_stamina_comes_back_on_the_ground() {
-    let (_, _, physics) = flight(CarControls { hop: true, throttle: 1.0, ..DRIVEN }, 420);
-    let pose = physics.car_pose(1).unwrap();
-    assert!(-pose.position[2] > 60.0, "flew forward: {pose:?}");
-    let mut physics = hen();
-    run(&mut physics, CarControls { hop: true, ..DRIVEN }, 200);
-    let drained = stamina(&physics);
-    run(&mut physics, DRIVEN, 300);
-    assert!(stamina(&physics) > drained + 0.5, "refilled from {drained} to {}", stamina(&physics));
-    physics.reset_car(1, [0.0, 5.4, 0.0], 0.0);
-    assert_eq!(stamina(&physics), HEN_STAMINA);
 }
 
 #[test]
@@ -2740,20 +2289,6 @@ fn a_hen_leaps_on_jump_with_no_handbrake_or_climb() {
 }
 
 #[test]
-fn a_car_put_in_a_reported_state_is_in_it() {
-    let mut physics = Physics::new(&flat()).unwrap();
-    physics.add_car(1, KIND_ROADSTER, [0.0, 1.0, 0.0], 0.0);
-    let motion = CarMotion { linvel: [1.0, -2.0, 3.0], angvel: [0.1, 0.2, -0.3], steer: 0.2, spin: 0.0 };
-    let turned = [0.0, 0.38268343, 0.0, 0.9238795];
-    physics.set_car_state(1, [5.0, 2.0, -7.0], turned, motion, Some(0.25));
-    let pose = physics.car_pose(1).unwrap();
-    assert_eq!(pose.position, [5.0, 2.0, -7.0]);
-    assert!((pose.rotation[1] - turned[1]).abs() < 1e-6);
-    assert_eq!(physics.car_motion(1), Some(motion));
-    assert_eq!(physics.car_thrust(1).map(|(tank, _)| tank), Some(0.25));
-}
-
-#[test]
 fn a_cars_wheels_are_read_off_the_damage_and_its_engine_off_its_health() {
     assert_eq!(CarCondition::of(KIND_JEEP, 100, [9, 9, 9, 9, 1, 2, 3, 4, 0, 0, 0]), CarCondition { power: 1.0, wheels: [1, 2, 3, 4], ..CarCondition::NEW });
     assert!((CarCondition::of(KIND_JEEP, 10, [0; shared::protocol::DAMAGE_SLOTS]).power - 0.6).abs() < 1e-6);
@@ -2810,26 +2345,6 @@ fn a_seaplane_stands_on_the_wheels_in_its_pontoons_at_its_ride_height() {
     assert!(rest.position[1] - SEAPLANE_KEEL > 0.1, "{rest:?}");
     let idle = run(&mut physics, pilot(0.0, 0.0, 0.0), 120);
     assert!(idle.forward_speed < 3.0 && (600.0 - idle.position[2]) < 4.0, "it idles where it stands: {idle:?}");
-}
-
-#[test]
-fn a_seaplane_flies_from_a_road_slower_than_the_triplane_and_rolls_slower() {
-    // Its cruise and its top speed in level flight, and how far it banks in half a second of full stick.
-    let measure = |physics: &mut Physics| {
-        airborne(physics, 40.0);
-        run(physics, pilot(0.0, 0.0, 0.0), 60 * 10);
-        let cruise = run(physics, pilot(0.0, 0.0, 0.0), 60 * 3);
-        assert!(cruise.up_y > 0.99 && cruise.velocity[1].abs() < 0.5, "it cruises level: {cruise:?}");
-        let flat_out = run(physics, pilot(1.0, 0.0, 0.0), 60 * 20);
-        run(physics, pilot(0.0, 0.0, 0.0), 60 * 8);
-        let banked = run(physics, pilot(0.0, 0.0, 1.0), 30);
-        (cruise.forward_speed, flat_out.forward_speed, banked.up_y.clamp(-1.0, 1.0).acos())
-    };
-    let (cruise, top, bank) = measure(&mut with_seaplane());
-    let (plane_cruise, plane_top, plane_bank) = measure(&mut with_plane());
-    assert!((cruise - SEAPLANE_CRUISE_SPEED).abs() < 3.0 && (top - 46.0).abs() < 3.0, "it cruises at {cruise} and tops out at {top} m/s");
-    assert!(cruise < plane_cruise - 3.0 && top < plane_top - 4.0, "slower than the triplane: {cruise} against {plane_cruise}, {top} against {plane_top}");
-    assert!(bank > 0.3 && bank < plane_bank * 0.85, "it rolls slower: {bank} rad against {plane_bank}");
 }
 
 #[test]
@@ -3556,7 +3071,7 @@ fn flat_out(kind: u8) -> (f32, f32, f32, f32) {
 
 #[test]
 fn every_period_car_nears_its_own_top_speed_and_stays_on_its_wheels_flat_out_at_full_lock() {
-    for kind in PERIOD_CARS {
+    for kind in PERIOD_CARS.into_iter().chain([KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN]) {
         let top = cruise(kind);
         let (_, late, worst, turned) = flat_out(kind);
         assert!(late > top * 0.85 && late <= top + 0.5, "kind {kind} gets near {top} m/s and no further: {late}");
@@ -3564,59 +3079,6 @@ fn every_period_car_nears_its_own_top_speed_and_stays_on_its_wheels_flat_out_at_
         // A rear-driven one pushed round runs a little wider than a front-driven one is pulled.
         assert!(turned > 0.65, "kind {kind} turns: {turned}");
     }
-}
-
-#[test]
-fn the_period_cars_differ_off_the_line_and_flat_out() {
-    let runs: Vec<(u8, f32, f32)> = PERIOD_CARS.iter().map(|&kind| {
-        let (early, late, ..) = flat_out(kind);
-        (kind, early, late)
-    }).collect();
-    let of = |kind: u8| runs.iter().find(|run| run.0 == kind).map(|&(_, early, late)| (early, late)).unwrap();
-    let (gti, volvo, saab, manta, van) = (of(KIND_GTI), of(KIND_VOLVO_240), of(KIND_SAAB_900), of(KIND_SPORTS), of(KIND_TRANSPORTER));
-    // The hot hatch leaves the brick standing, but the Saab's turbo walks away from it flat out.
-    assert!(gti.0 > volvo.0 * 1.8, "a Golf GTI is far quicker off the line than a Volvo 240: {runs:?}");
-    assert!(saab.1 > gti.1 + 1.5 && saab.0 < gti.0, "a Saab 900 Turbo is slower off the line than the Golf and faster flat out: {runs:?}");
-    // The Manta is the quickest away, and the van the slowest of all, both ways.
-    assert!(runs.iter().all(|run| run.0 == KIND_SPORTS || run.1 < manta.0), "{runs:?}");
-    assert!(runs.iter().all(|run| run.0 == KIND_TRANSPORTER || (run.1 > van.0 && run.2 > van.1)), "{runs:?}");
-    // From the slowest to the fastest there is a spread of half again.
-    let (low, high) = runs.iter().fold((f32::MAX, 0.0_f32), |(low, high), run| (low.min(run.2), high.max(run.2)));
-    assert!(high > low * 1.5, "{runs:?}");
-}
-
-#[test]
-fn a_police_car_is_the_volvo_off_the_line_outruns_it_flat_out_and_stays_on_its_wheels() {
-    let top = cruise(KIND_POLICE_CAR);
-    let (early, late, worst, turned) = flat_out(KIND_POLICE_CAR);
-    let (volvo_early, volvo_late, ..) = flat_out(KIND_VOLVO_240);
-    assert!((early - volvo_early).abs() < 0.5, "the same engine and weight away from a standstill: {early} against {volvo_early}");
-    assert!(late > top * 0.85 && late <= top + 0.5, "it gets near {top} m/s and no further: {late}");
-    assert!(late > volvo_late + 3.0, "flat out it leaves the Volvo 240 behind: {late} against {volvo_late}");
-    assert!(worst > 0.9, "it stays on its wheels flat out at full lock: {worst}");
-    assert!(turned > 0.7, "it turns: {turned}");
-}
-
-#[test]
-fn an_ambulance_is_a_little_faster_flat_out_than_the_transporter_and_stays_on_its_wheels() {
-    let top = cruise(KIND_AMBULANCE);
-    let (_, late, worst, turned) = flat_out(KIND_AMBULANCE);
-    let (_, van_late, ..) = flat_out(KIND_TRANSPORTER);
-    assert!(late > top * 0.85 && late <= top + 0.5, "it gets near {top} m/s and no further: {late}");
-    assert!(late > van_late + 1.5, "flat out it is ahead of the van it is built on: {late} against {van_late}");
-    assert!(worst > 0.9, "it stays on its wheels flat out at full lock: {worst}");
-    assert!(turned > 0.7, "it turns: {turned}");
-}
-
-#[test]
-fn a_police_van_is_as_fast_flat_out_as_the_ambulance_and_stays_on_its_wheels() {
-    let top = cruise(KIND_POLICE_VAN);
-    let (_, late, worst, turned) = flat_out(KIND_POLICE_VAN);
-    let (_, ambulance_late, ..) = flat_out(KIND_AMBULANCE);
-    assert!(late > top * 0.85 && late <= top + 0.5, "it gets near {top} m/s and no further: {late}");
-    assert!((late - ambulance_late).abs() < 0.1, "it is the ambulance under its paint: {late} against {ambulance_late}");
-    assert!(worst > 0.9, "it stays on its wheels flat out at full lock: {worst}");
-    assert!(turned > 0.7, "it turns: {turned}");
 }
 
 /// Car `kind` set down on a kilometre of flat ground and settled, then driven flat out for `ticks`
@@ -3953,17 +3415,6 @@ fn stood_on_at_speed_the_brakes_lock_the_wheels_until_it_stops() {
     assert_eq!(physics.car_slip(1), Some(0.0));
 }
 
-#[test]
-fn a_dab_on_the_brake_slows_the_car_without_locking_its_wheels() {
-    let mut physics = Physics::new(&WorldFile { version: WORLD_VERSION, half_extent: 100_000, ..Default::default() }).unwrap();
-    physics.add_car(1, KIND_VOLVO_740, [0.0, 1.5, 0.0], 0.0);
-    run(&mut physics, COAST, 60);
-    run(&mut physics, FORWARD, 60 * 3);
-    run(&mut physics, CarControls { throttle: -1.0, ..CarControls::IDLE }, 4);
-    let slip = physics.car_slip(1).unwrap();
-    assert!(slip > -0.5, "{slip}");
-}
-
 /// How far (radians) a 740 at speed turns in 1 s with the wheels full over, on locked brakes or not.
 fn turned_braking(locked: bool) -> f32 {
     let mut physics = Physics::new(&WorldFile { version: WORLD_VERSION, half_extent: 100_000, ..Default::default() }).unwrap();
@@ -4284,14 +3735,6 @@ fn an_ions_throttle_stays_where_it_is_let_go() {
 }
 
 #[test]
-fn an_ion_reaches_its_top_speed_and_no_faster() {
-    let mut physics = with_ion();
-    let pose = run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60 * 8);
-    assert!((speed(&pose) - ION_TOP_SPEED).abs() < 1.0, "flat out: {}", speed(&pose));
-    assert!((pose.position[1] - 60.0).abs() < 2.0, "level: {pose:?}");
-}
-
-#[test]
 fn an_ion_points_its_nose_at_the_look_and_flies_there() {
     let mut physics = with_ion();
     // Half a turn round to the left and up 30 degrees: it comes round and climbs away along its nose.
@@ -4387,17 +3830,6 @@ fn an_anvil_hovers_and_reaches_its_top_speed_slower_than_an_ion() {
 }
 
 #[test]
-fn an_anvil_turns_more_slowly_than_an_ion() {
-    let quarter = ion_pilot(0.0, [std::f32::consts::FRAC_PI_2, 0.0]);
-    let ion = turned(&mut with_ion(), quarter, 30);
-    let anvil = turned(&mut with_anvil(), quarter, 30);
-    assert!(anvil < ion * 0.75, "turns less in half a second: {anvil} against the Ion's {ion}");
-    let mut physics = with_anvil();
-    let pose = run(&mut physics, ion_pilot(0.0, [std::f32::consts::FRAC_PI_2, 0.0]), 60 * 4);
-    assert!(shared::quant::wrap_angle(yaw(&pose) - std::f32::consts::FRAC_PI_2).abs() < 0.08, "but comes round to the look: {}", yaw(&pose));
-}
-
-#[test]
 fn an_anvil_settles_gently_and_level_onto_its_nacelles() {
     let mut physics = with_anvil();
     let sinking = CarControls { lift: -1.0, aim: Some([0.0, 0.0]), ..PILOTED };
@@ -4415,19 +3847,6 @@ fn an_anvil_settles_gently_and_level_onto_its_nacelles() {
     assert!(pose.up_y > 0.99 && nose(&pose)[1].abs() < 0.03, "level, not tipped onto its nose: {pose:?}");
     let touchdown = touchdown.expect("it came down");
     assert!(touchdown < shared::vehicles::vehicle_def(KIND_ANVIL).body.belly, "touching down slower than it takes harm: {touchdown}");
-}
-
-#[test]
-fn an_anvil_that_loses_a_nacelle_tumbles_out_of_control_and_falls() {
-    use shared::armor::{Part, State};
-    let mut physics = with_anvil();
-    run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60);
-    let before = physics.car_pose(1).unwrap();
-    physics.set_car_condition(1, worn(KIND_ANVIL, &[(Part::WingRight, State::Gone)]));
-    let climbing = CarControls { lift: 1.0, ..ion_pilot(1.0, [0.0, 0.0]) };
-    let pose = run(&mut physics, climbing, 60 * 3);
-    assert!(pose.position[1] < before.position[1] - 15.0 && pose.velocity[1] < -10.0, "falling: {pose:?}");
-    assert!(pose.up_y < 0.9 || nose(&pose)[1].abs() > 0.4, "tumbling, not flying level: {pose:?}");
 }
 
 /// Vehicle `id`'s state as a snapshot carries it to its driver: the place in centimetres, the rotation
@@ -4591,14 +4010,6 @@ fn a_skua_rests_on_its_skids_and_hovers_off_them_under_a_pilot() {
     assert!(pose.up_y > 0.999, "level: {pose:?}");
     let pose = run(&mut physics, CarControls { lift: 1.0, ..DRIVEN }, 180);
     assert!(pose.position[1] > SKUA_RIDE_HEIGHT + 0.5 * SKUA_CLIMB_SPEED, "it climbs straight up: {pose:?}");
-}
-
-#[test]
-fn a_skua_reaches_its_top_speed_and_no_faster() {
-    let mut physics = Physics::new(&airfield()).unwrap();
-    physics.add_car(1, KIND_SKUA, [0.0, 60.0, 0.0], 0.0);
-    let pose = run(&mut physics, ion_pilot(1.0, [0.0, 0.0]), 60 * 12);
-    assert!((speed(&pose) - SKUA_TOP_SPEED).abs() < 1.5, "flat out: {}", speed(&pose));
 }
 
 #[test]

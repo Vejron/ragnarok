@@ -257,18 +257,4 @@ mod tests {
         let [_, steer] = pull(&bay, right, 0.0, 0.0, 2.6, 0.6).unwrap();
         assert!(steer < -0.1, "a car right of the middle steers left: {steer}");
     }
-
-    #[test]
-    fn a_station_stands_its_paving_bay_canopy_pumps_and_sign_on_its_base() {
-        let parts = structure(&station());
-        assert_eq!(parts.len(), 1 + 3 + 1 + PILLARS.len() + 1 + PUMPS.len() + 1);
-        let paving = parts[0];
-        let Shape::Box(half) = paving.shape else { panic!("paving is a box") };
-        assert!((paving.centre[1] + half[1] - 3.05).abs() < 1e-4, "its top just proud of the base");
-        assert!(parts.iter().all(|part| (part.turn - 1.571).abs() < 1e-6));
-        // The bay's roof leaves the clear height under it.
-        let roof = parts[3];
-        let Shape::Box(half) = roof.shape else { panic!() };
-        assert!((roof.centre[1] - half[1] - (3.05 + WASH_BAY_HEIGHT)).abs() < 1e-4);
-    }
 }

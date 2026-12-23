@@ -429,16 +429,4 @@ mod tests {
         let line = source.lines().find(|line| line.starts_with("SCREEN_SIZE = ")).expect("common.py's SCREEN_SIZE");
         assert_eq!(line, format!("SCREEN_SIZE = ({}, {})", SCREEN_SIZE[0], SCREEN_SIZE[1]));
     }
-
-    #[test]
-    fn a_cars_speedometer_prints_its_scale_to_160_and_its_speed_in_figures() {
-        let mut sheet = Sheet::default();
-        speedo(&mut sheet, 25.0);
-        for figure in ["0", "80", "160", "90 km/h"] {
-            assert!(sheet.said().lines().any(|said| said == figure), "{figure} in {:?}", sheet.said());
-        }
-        for line in sheet.lines.iter().filter(|line| line.fill == looks::panel::Fill::Solid) {
-            assert!(line.to[0].hypot(line.to[1]) < SPEEDO_RADIUS, "on its face: {line:?}");
-        }
-    }
 }

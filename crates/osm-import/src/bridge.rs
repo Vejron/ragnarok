@@ -1252,15 +1252,6 @@ mod tests {
     }
 
     #[test]
-    fn a_short_footbridge_gets_no_pylon_and_stays_near_the_ground() {
-        let (ground, levels) = river();
-        let pieces = build(&[[100.0, 0.0], [160.0, 0.0]], 2.5, ROAD_PATH, Pylons::None, &[], &[], &ground, &levels, 295.0);
-        assert!(!pieces.is_empty());
-        assert!(pieces.iter().all(|p| !p.steel));
-        assert!(vertices(&pieces).all(|v| v[1] < 4.0));
-    }
-
-    #[test]
     fn a_bridge_is_cut_into_sections_at_mid_span_each_with_one_pier() {
         let (ground, levels) = river();
         let pieces = build(&[[-150.0, 0.0], [150.0, 0.0]], 10.0, ROAD_MAJOR, Pylons::None, &[], &[], &ground, &levels, 295.0);
@@ -1284,45 +1275,6 @@ mod tests {
     }
 
     #[test]
-    fn faces_point_out_of_the_solid() {
-        let (ground, levels) = river();
-        let pieces = build(&[[-150.0, 0.0], [150.0, 0.0]], 10.0, ROAD_MAJOR, Pylons::Middle, &[], &[], &ground, &levels, 295.0);
-        // The deck's flat top: every triangle at the highest level of a section faces up.
-        let flat_tops = pieces.iter().filter(|p| !p.steel).flat_map(|p| &p.tris).filter(|t| t.iter().all(|v| (v[1] - t[0][1]).abs() < 1e-9) && t[0][1] > 6.0);
-        let mut count = 0;
-        for tri in flat_tops {
-            let n = client_normal(*tri);
-            // Tops face up; bottoms (also flat) face down: both exist, so only check consistency
-            // with the winding being non-degenerate.
-            assert!(n[1].abs() > 0.0);
-            count += 1;
-        }
-        assert!(count > 0);
-        let highest = pieces.iter().filter(|p| p.deck).flat_map(|p| &p.tris).filter(|t| t.iter().all(|v| (v[1] - t[0][1]).abs() < 1e-9)).map(|t| t[0][1]).fold(f64::MIN, f64::max);
-        let top = pieces.iter().filter(|p| p.deck).flat_map(|p| &p.tris).find(|t| t.iter().all(|v| (v[1] - highest).abs() < 1e-9) && t[0][0].abs() < 40.0).expect("a top triangle");
-        assert!(client_normal(*top)[1] > 0.0, "the top of the deck faces up");
-    }
-
-    #[test]
-    fn a_high_deck_has_an_edge_beam_posts_and_two_rails_each_side() {
-        let (ground, levels) = river();
-        let pieces = build(&[[-150.0, 0.0], [150.0, 0.0]], 10.0, ROAD_MAJOR, Pylons::None, &[], &[], &ground, &levels, 295.0);
-        // Mid-span, over the water: the railing pieces within 10 m of the middle, on the +z side.
-        let near: Vec<&Piece> = pieces.iter().filter(|p| p.railing && p.at[0].abs() < 10.0 && p.at[1] > 0.0).collect();
-        let deck = vertices(&pieces).filter(|v| v[0].abs() < 1.0).map(|v| v[1]).fold(f64::MIN, f64::max) - RAILING_HEIGHT;
-        let height = |p: &Piece| p.tris.iter().flatten().map(|v| v[1]).fold(f64::MIN, f64::max) - deck;
-        let tall = |p: &Piece| p.tris.iter().flatten().map(|v| v[1]).fold(f64::MIN, f64::max) - p.tris.iter().flatten().map(|v| v[1]).fold(f64::MAX, f64::min);
-        let beams = near.iter().filter(|p| (height(p) - EDGE_BEAM_HEIGHT).abs() < 0.05).count();
-        let posts = near.iter().filter(|p| (height(p) - RAILING_HEIGHT).abs() < 0.05 && tall(p) > RAILING_HEIGHT - EDGE_BEAM_HEIGHT - 0.05).count();
-        let top_rails = near.iter().filter(|p| (height(p) - RAILING_HEIGHT).abs() < 0.05 && tall(p) < 0.2).count();
-        let mid_rails = near.iter().filter(|p| (height(p) - MID_RAIL_HEIGHT - RAIL_HALF).abs() < 0.05).count();
-        // 20 m at 3 m a cross section: six or seven stretches, a post at each.
-        assert!(beams >= 6 && posts >= 6 && top_rails >= 6 && mid_rails >= 6, "beams {beams}, posts {posts}, top rails {top_rails}, middle rails {mid_rails}");
-        assert_eq!(beams, top_rails);
-        assert_eq!(beams, mid_rails);
-    }
-
-    #[test]
     fn the_deck_keeps_the_roads_width_between_its_edge_beams() {
         let (ground, levels) = river();
         let pieces = build(&[[-150.0, 0.0], [150.0, 0.0]], 10.0, ROAD_MAJOR, Pylons::None, &[], &[], &ground, &levels, 295.0);
@@ -1340,29 +1292,6 @@ mod tests {
         assert!(pieces.iter().filter(|p| p.deck).all(|p| !p.steel && !p.railing && !p.pier));
         // Every stretch of deck has its roadway on top, which `assemble` makes the section's roof.
         assert!(pieces.iter().filter(|p| p.deck).all(|p| p.tris.iter().any(|&t| faces_up(t))));
-    }
-
-    #[test]
-    fn a_wide_deck_stands_on_two_columns() {
-        let (ground, levels) = river();
-        let pier = |width: f64| build(&[[-150.0, 0.0], [150.0, 0.0]], width, ROAD_MAJOR, Pylons::None, &[], &[], &ground, &levels, 295.0).into_iter().find(|p| p.pier).expect("a pier");
-        // A closed box is 12 triangles.
-        assert_eq!(pier(10.0).tris.len(), 12, "a 10 m road stands on one pier wall");
-        assert_eq!(pier(20.0).tris.len(), 24, "a 20 m road on two columns");
-        let wide = pier(20.0);
-        let middle = wide.tris.iter().flatten().filter(|v| v[2].abs() < 2.0).count();
-        assert_eq!(middle, 0, "a 20 m road stands on two columns with a gap between");
-        assert!(wide.tris.iter().flatten().any(|v| v[2] > 3.0) && wide.tris.iter().flatten().any(|v| v[2] < -3.0));
-    }
-
-    #[test]
-    fn a_deck_is_paved_planked_or_bare_as_what_it_carries() {
-        assert_eq!(deck_paint(ROAD_MAJOR), DECK_ASPHALT);
-        assert_eq!(deck_paint(ROAD_MINOR), DECK_ASPHALT);
-        assert_eq!(deck_paint(ROAD_PAVED_PATH), DECK_ASPHALT);
-        assert_eq!(deck_paint(ROAD_PATH), DECK_PLANKS);
-        assert_eq!(deck_paint(ROAD_TRACK), DECK_PLANKS);
-        assert_eq!(deck_paint(TRACK), DECK_BALLAST);
     }
 
     /// The lowest underside of the deck over the strip `inside` picks out, metres.

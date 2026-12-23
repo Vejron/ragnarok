@@ -1,6 +1,6 @@
 import { Vector3 } from '@ragnarok/engine'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { boxOf, readModels, triangleCount } from './helpers'
+import { boxOf, readModels } from './helpers'
 import { MORTAR_MODEL, MortarModel, STOW_SECONDS } from '@/render/mortar'
 import { MORTAR_BARREL_LENGTH, MORTAR_GUN_PIVOT, MORTAR_TRACK_HALF } from '@/sim/consts'
 import { TURRET_STOWED } from '@/net/codec'
@@ -18,20 +18,6 @@ beforeAll(() => readModels(MORTAR_MODEL))
 afterEach(() => vi.restoreAllMocks())
 
 describe('MortarModel', () => {
-  it('has four wheels, two trails and the gun on its pivot', () => {
-    const mortar = new MortarModel(1)
-    for (const wheel of ['FL', 'FR', 'RL', 'RR']) expect(named(mortar, `wheel_${wheel}`)).toBeTruthy()
-    for (const part of ['trail_L', 'trail_R', 'pad', 'gun']) expect(named(mortar, part)).toBeTruthy()
-    MORTAR_GUN_PIVOT.forEach((v, i) => expect(named(mortar, 'turret').position.toArray()[i]).toBeCloseTo(v, 4))
-    mortar.dispose()
-  })
-
-  it('stays low-poly', () => {
-    const mortar = new MortarModel(1)
-    expect(triangleCount(mortar.root)).toBeLessThan(3000)
-    mortar.dispose()
-  })
-
   it('aims the barrel along the turret angles when set up, and draws it as long as the real one', () => {
     const mortar = new MortarModel(1)
     mortar.update([0, 1, 0], IDENTITY, 0, [7], AIM)

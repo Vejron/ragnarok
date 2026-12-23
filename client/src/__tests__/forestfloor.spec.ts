@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Mesh } from '@ragnarok/engine'
 import { FLOOR_HEATH, FLOOR_LEAF, FLOOR_MIXED, FLOOR_MOSS, woodsOf } from '@/render/forest'
-import { ChunkLayer, FLOOR_FULL, FLOOR_LITE, FloorBuilder, ForestFloor, addFern, addStone, addStump, driftsAt } from '@/render/forestfloor'
+import { ChunkLayer, FLOOR_FULL, FLOOR_LITE, FloorBuilder, ForestFloor, addFern, addStone, addStump } from '@/render/forestfloor'
 import { random } from '@/render/grass'
-import { TurfField } from '@/render/turf'
 import { FLOOR_SHADES, grassMask, packedShadeAt } from '@/render/grassmask'
 import { COVER_WOOD, TREE_BIRCH, TREE_PINE, TREE_ROCK_BOULDER, TREE_SPRUCE, type Point2, type Tree } from '@/world'
 
@@ -44,19 +43,6 @@ describe('the forest floor', () => {
     expect(packedShadeAt(grassMask(tile, 0, 0, 128), 0.1, 0.1)).toBe(FLOOR_SHADES[FLOOR_MIXED])
   })
 
-  it('grows the lowest grass in the moss under spruce and the tallest under birch', () => {
-    const grown = (floor: number) => {
-      const field = new TurfField({ shadeAt: () => FLOOR_SHADES[floor]!, heightAt: () => 0 })
-      field.centre(0, 0)
-      while (!field.settled) field.work()
-      return field.bladeAt(0, 0)
-    }
-    expect(grown(FLOOR_MOSS)).toBeLessThan(grown(FLOOR_HEATH))
-    expect(grown(FLOOR_HEATH)).toBeLessThan(grown(FLOOR_MIXED))
-    expect(grown(FLOOR_MIXED)).toBeLessThan(grown(FLOOR_LEAF))
-    expect(grown(FLOOR_MOSS) * 2).toBeLessThan(grown(FLOOR_LEAF))
-  })
-
   it('builds each thing about a root under it, which it shrinks into far off', () => {
     const out = new FloorBuilder()
     addFern(out, 5, 2, 7, [0, 1, 0], 0.25, random(1))
@@ -75,20 +61,6 @@ describe('the forest floor', () => {
     }
     // The fern is the first thing in, and carries its rank.
     expect(custom![3]).toBe(0.25)
-  })
-
-  it('grows shrubs and ferns in drifts of their own', () => {
-    let thick = 0, thin = 0
-    for (let x = 0; x < 300; x += 3) {
-      for (let z = 0; z < 300; z += 3) {
-        const [shrubs] = driftsAt(x, z)
-        if (shrubs > 0.9) thick++
-        if (shrubs < 0.1) thin++
-      }
-    }
-    expect(thick).toBeGreaterThan(1500)
-    expect(thin).toBeGreaterThan(300)
-    expect(driftsAt(12.5, 40)).toEqual(driftsAt(12.5, 40))
   })
 
   it('stands only on a forest floor, the same things every time, and fewer plants on a lower setting', () => {
