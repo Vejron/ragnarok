@@ -109,6 +109,7 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
             red_kills: 9,
             outcome: 0,
             vehicles: vec![FrontVehicle { id: 70_000, kind: 2, x: 4_000, z: -70_000 }],
+            seen: vec![FrontVehicle { id: 70_001, kind: 3, x: -300, z: 5 }],
         }),
         case("washed", S_WASHED, &Washed { tag: S_WASHED, vehicles: vec![7, 70_000] }),
         case("sold", S_SOLD, &Sold { tag: S_SOLD, by: 3, kind: 42, vehicle: 900, pay: 25, cash: 1_275, dealer: 2 }),

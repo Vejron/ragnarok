@@ -4,6 +4,7 @@ use super::armor::Outcome;
 use super::bots::{HEAR_BLAST, make_noise, make_shot};
 use super::life::{Harm, blasted, body, damage_entity, first_hurtbox_hit};
 use super::spawn;
+use crate::battle::favour;
 use super::projectiles::{self, Flying, Stage};
 use crate::entities::{Health, HurtBy, Respawn, With};
 use crate::events::Hooks;
@@ -504,6 +505,12 @@ pub fn damage_vehicle(world: &mut World, vid: u32, amount: u8, attacker: Option<
 /// `damage_vehicle`, struck at world point `point` (metres) when it is known, as a round or a shell
 /// that landed on it is: the shooter's number shows there rather than in the vehicle's middle.
 pub fn damage_vehicle_at(world: &mut World, vid: u32, amount: u8, attacker: Option<u32>, point: Option<[f32; 3]>) {
+    let amount = favour::softened(amount, favour::share_of_vehicle(world, vid, attacker));
+    wear_vehicle(world, vid, amount, attacker, point);
+}
+
+/// The same with nothing softened (`battle::favour`).
+fn wear_vehicle(world: &mut World, vid: u32, amount: u8, attacker: Option<u32>, point: Option<[f32; 3]>) {
     let Some(seated) = world.entities.get::<Seats>(vid).map(|seats| seats.riders().collect::<Vec<u32>>()) else { return };
     if spares(world, vid, attacker) {
         return;
@@ -560,7 +567,7 @@ pub fn part_struck(world: &mut World, vid: u32, lost: u8, attacker: Option<u32>,
 
 /// Vehicle `vid`'s ammunition goes up: it is a wreck at once, with nobody given the time to get out.
 pub fn cook_off(world: &mut World, vid: u32, attacker: Option<u32>) {
-    damage_vehicle(world, vid, u8::MAX, attacker);
+    wear_vehicle(world, vid, u8::MAX, attacker, None);
     if world.entities.has::<Doomed>(vid) {
         wreck(world, vid);
     }

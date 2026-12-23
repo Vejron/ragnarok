@@ -26,6 +26,8 @@ const MOVING: f32 = 12.0;
 const COMPANY: f32 = 20.0;
 const TOGETHER: f32 = 10.0;
 const KEEPS: f32 = 45.0;
+/// And for a person's vehicle (`battle::favour`).
+const PERSONS: f32 = 60.0;
 /// How far from the mark each pair in turn comes down, metres, at skill 0.5.
 const WIDE: [f32; 4] = [12.0, 7.0, 4.0, 2.5];
 /// How long the word of a new mark takes to reach it, seconds, and its pause after a pair.
@@ -160,7 +162,8 @@ fn mark(world: &World, id: u32, on: [f32; 3], dial: &Dial, speed: f32, current: 
     let friends: Vec<[f32; 3]> = world.entities.all::<Player>().filter(|&(other, _)| world.entities.alive(other) && same_team(world, id, other)).filter_map(|(other, _)| position_of(world, other)).collect();
     let points = |&(target, at, pace, on_foot): &(u32, [f32; 3], f32, bool)| {
         let company = marks.iter().filter(|other| other.0 != target && distance_2d(other.1, at) < TOGETHER).count().min(3);
-        pace * MOVING + if on_foot { ON_FOOT } else { 0.0 } - company as f32 * COMPANY - if current == Some(target) { KEEPS } else { 0.0 }
+        let persons = world.entities.get::<Player>(target).and_then(|player| player.seat).is_some_and(|seat| crate::battle::favour::favoured(world, seat.vehicle));
+        pace * MOVING + if persons { PERSONS } else { 0.0 } + if on_foot { ON_FOOT } else { 0.0 } - company as f32 * COMPANY - if current == Some(target) { KEEPS } else { 0.0 }
     };
     marks.iter().filter(|(_, at, ..)| friends.iter().all(|&friend| distance_2d(friend, *at) > SPARES)).min_by(|a, b| points(a).total_cmp(&points(b))).map(|&(target, at, ..)| (target, at))
 }

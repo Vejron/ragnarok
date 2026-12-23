@@ -35,6 +35,8 @@ export interface Sides {
 export const BOT_COLOR = '#e63946'
 export const UNKNOWN_COLOR = '#ff9f1c'
 export const ALLY_COLOR = '#2ec4b6'
+/** An enemy's vehicle that the player's side has in sight in a battle, whichever colour its side wears. */
+export const FOE_COLOR = '#d00000'
 /** A police car's or a police van's mark, the blue of its stripe, and an ambulance's, the red of its own. */
 export const POLICE_COLOR = '#2456c8'
 export const AMBULANCE_COLOR = '#d62839'

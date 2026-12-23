@@ -54,6 +54,7 @@ describe('codec', () => {
       redKills: 9,
       outcome: 0,
       vehicles: [{ id: 70_000, kind: 2, x: 40, z: -700 }],
+      seen: [{ id: 70_001, kind: 3, x: -3, z: 0.05 }],
     })
     expect(decodeServer(encode([12, 1]))).toBeNull()
     expect(decodeServer(encode([12, 1, 5]))).toBeNull()

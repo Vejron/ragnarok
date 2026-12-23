@@ -1,10 +1,11 @@
 //! The platoons an army fights in: two or three vehicles, and the troops in the back of one of them, that
 //! make ready together, drive to the front in a column, spread out in a line when they meet the enemy and
 //! come at a point from a side of their own. One that has been shot to pieces falls back and makes ready again.
-//! A platoon of mortar carriers, a battery, goes with the others but stays far behind them.
+//! A platoon of mortar carriers, a battery, goes with the others but stays far behind them. One near a person who
+//! pushes on for the next place follows them there, whatever its orders were.
 
 use super::*;
-use crate::mechanics::passable;
+use crate::mechanics::{Ghost, passable};
 
 /// What a platoon is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,11 +109,32 @@ pub(super) struct Platoon {
     pub fell: bool,
     /// Ticks a battery has been out with no other platoon ahead of it.
     alone: u32,
+    /// The person it follows, if any.
+    pub led: Option<Led>,
 }
+
+/// A person whose push a platoon follows, the ticks since they last pushed on, and whether they are close in on the
+/// place they are going for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Led {
+    pub by: u32,
+    hangs_back: u32,
+    close_in: bool,
+}
+
+/// A person leads who is this near the next place to take, metres, and this far out past the last their side holds.
+const LEADS_FROM: f32 = 450.0;
+const OUT_BY: f32 = 20.0;
+/// The platoon that follows them is within this of them, metres, and does so until it is this far away.
+const JOINS_WITHIN: f32 = 250.0;
+const LOSES_AT: f32 = 600.0;
+/// When they have not pushed on for this long it waits for them where the front is, and after this long goes its own way, seconds.
+const WAITS_AFTER: u32 = 5;
+const LEAVES_AFTER: u32 = 20;
 
 impl Platoon {
     pub fn new(units: Vec<usize>) -> Self {
-        Self { units, state: State::Forming, since: 0, place: None, wing: Wing::Front, inside: false, strength: 0, fell: false, alone: 0 }
+        Self { units, state: State::Forming, since: 0, place: None, wing: Wing::Front, inside: false, strength: 0, fell: false, alone: 0, led: None }
     }
 
     fn begin(&mut self, state: State) {
@@ -182,6 +204,18 @@ impl Director {
         self.platoons[side].iter().map(one).collect::<Vec<_>>().join(" ")
     }
 
+    /// Whom each platoon of `side` follows.
+    #[cfg(test)]
+    pub fn led(&self, side: usize) -> Vec<Option<u32>> {
+        self.platoons[side].iter().map(|platoon| platoon.led.map(|led| led.by)).collect()
+    }
+
+    /// The name of the place platoon `p` of `side` is on its way to or in.
+    #[cfg(test)]
+    pub fn bound_for(&self, side: usize, p: usize) -> Option<String> {
+        self.platoons[side][p].place.as_ref().map(|(place, _)| place.name.clone())
+    }
+
     /// The bot at the wheel of unit `u`, if one is and the vehicle is whole.
     fn driver(&self, world: &World, side: usize, u: usize) -> Option<u32> {
         let vid = self.units[side][u].vid;
@@ -216,8 +250,67 @@ impl Director {
         self.platoons[side].iter().position(|platoon| platoon.units.contains(&u))
     }
 
+    /// Finds each of `side`'s people who push on for the next place a platoon to go with them, and lets go of those whose
+    /// person has fallen or turned back.
+    pub(super) fn follow(&mut self, game: &mut Game, battle: &Battle, side: usize) {
+        let world = &game.world;
+        let (next, last) = (battle.target(side), battle.front(side));
+        // Where the people of the side are who are on the ground, and which of them push on.
+        let people: Vec<(u32, [f32; 2], bool)> = world
+            .entities
+            .all::<Player>()
+            .filter(|&(id, player)| player.team == SIDES[side] && human(world, id) && world.entities.alive(id) && !world.entities.has::<Ghost>(id))
+            .filter(|(_, player)| !player.seat.and_then(|seat| world.entities.get::<Vehicle>(seat.vehicle)).is_some_and(|vehicle| vehicle_def(vehicle.kind).body.flies))
+            .filter_map(|(id, _)| Some((id, flat(world, id)?)))
+            .map(|(id, at)| (id, at, far(at, last.at) > last.radius + OUT_BY && far(at, next.at) < LEADS_FROM.min(far(last.at, next.at))))
+            .collect();
+        for p in 0..self.platoons[side].len() {
+            let Some(led) = self.platoons[side][p].led else { continue };
+            let leader = people.iter().find(|&&(id, ..)| id == led.by);
+            let near = |at: [f32; 2]| self.gap(world, side, p, at).is_none_or(|gap| gap < LOSES_AT);
+            self.platoons[side][p].led = leader.filter(|&&(_, at, _)| near(at)).and_then(|&(_, at, pushes)| {
+                let hangs_back = if pushes { 0 } else { led.hangs_back + EVERY };
+                (hangs_back < LEAVES_AFTER * TICK_RATE).then_some(Led { by: led.by, hangs_back, close_in: pushes && far(at, next.at) < next.radius + LINES_UP / 2.0 })
+            });
+        }
+        let mut joined = Vec::new();
+        for &(id, at, _) in people.iter().filter(|&&(_, _, pushes)| pushes) {
+            if self.platoons[side].iter().any(|platoon| platoon.led.is_some_and(|led| led.by == id)) {
+                continue;
+            }
+            // Their own, if they are in one of its vehicles, and else the nearest.
+            let ridden = world.entities.get::<Player>(id).and_then(|player| player.seat).and_then(|seat| self.units[side].iter().position(|unit| unit.vid == seat.vehicle)).and_then(|u| self.platoon_of(side, u));
+            let free = |p: usize| self.platoons[side][p].led.is_none() && self.platoons[side][p].state != State::FallingBack && !self.battery(side, p);
+            let nearest = (0..self.platoons[side].len())
+                .filter(|&p| free(p))
+                .filter_map(|p| Some((p, if ridden == Some(p) { 0.0 } else { self.gap(world, side, p, at)? })))
+                .filter(|&(_, gap)| gap < JOINS_WITHIN)
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((p, _)) = nearest {
+                tracing::debug!(side, platoon = p, person = id, "platoon follows a person");
+                (self.platoons[side][p].led, self.platoons[side][p].fell) = (Some(Led { by: id, hangs_back: 0, close_in: false }), false);
+                joined.push(id);
+            }
+        }
+        for id in joined {
+            game.tell(id, NOTICE_SAY, "A platoon is with you");
+        }
+    }
+
+    /// How far the nearest vehicle of platoon `p` with a bot at the wheel is from `at`, metres.
+    fn gap(&self, world: &World, side: usize, p: usize, at: [f32; 2]) -> Option<f32> {
+        let driven = self.platoons[side][p].units.iter().filter(|&&u| self.driver(world, side, u).is_some());
+        driven.filter_map(|&u| flat(world, self.units[side][u].vid)).map(|there| far(there, at)).min_by(f32::total_cmp)
+    }
+
     /// Where platoon `p` is wanted now, and whether to hold it.
     pub(super) fn task(&self, battle: &Battle, side: usize, p: usize) -> (Place, bool) {
+        // With a person who pushes on it goes for the next place, whatever its orders, and waits for one who has stopped at the last.
+        match self.platoons[side][p].led {
+            Some(led) if led.hangs_back < WAITS_AFTER * TICK_RATE => return (battle.target(side).clone(), false),
+            Some(_) if battle.held[side] > 0 => return (battle.front(side).clone(), true),
+            _ => {}
+        }
         let holds = match self.posture(side) {
             Posture::Even => p % 3 == 1,
             Posture::Offensive => false,
@@ -277,7 +370,7 @@ impl Director {
         let task = self.task(battle, side, p);
         // The last of a platoon goes back for the others, unless it is holding or has the place already.
         let there = flat(world, self.units[side][out[0]].vid).is_some_and(|at| task.0.holds(at));
-        if out.len() == 1 && self.platoons[side][p].strength > 1 && !task.1 && !there {
+        if out.len() == 1 && self.platoons[side][p].strength > 1 && !task.1 && !there && self.platoons[side][p].led.is_none() {
             self.platoons[side][p].fell = self.posture(side) == Posture::Defensive;
             return self.fall_back(world, side, p);
         }
@@ -447,7 +540,9 @@ impl Director {
         let (all, since) = (units.len(), self.platoons[side][p].since);
         let patience = self.posture(side).makes_ready() * TICK_RATE;
         let whole = ready.len() == all || (since > patience && ready.len() + 1 >= all) || since > 2 * patience;
-        if ready.is_empty() || !whole || (self.gate[side] > 0 && !battery) || self.platoons[side][p].fell {
+        // With a person to follow it neither waits for its last nor for its turn.
+        let led = self.platoons[side][p].led.is_some();
+        if ready.is_empty() || !(whole || led) || (self.gate[side] > 0 && !battery && !led) || self.platoons[side][p].fell {
             return;
         }
         // Whoever else waits at the rally for a platoon that is out goes along, rather than alone.
@@ -593,7 +688,8 @@ impl Director {
                         _ => false,
                     }
                 });
-            if holds || nobody || since > LINED_UP_BY * TICK_RATE || (lined_up * 2 > out.len() && !others_come) {
+            let led_in = self.platoons[side][p].led.is_some_and(|led| led.close_in);
+            if holds || nobody || led_in || since > LINED_UP_BY * TICK_RATE || (lined_up * 2 > out.len() && !others_come) {
                 self.platoons[side][p].inside = true;
                 for &u in out {
                     self.units[side][u].spot = None;

@@ -8,7 +8,7 @@ import { Transport } from './net/transport'
 import {
   BUTTON_CROUCH, BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, BYE_LEAVING, BYE_REJOINING, CROUCH_EYE_DROP, PRONE_EYE_AHEAD, PRONE_EYE_HEIGHT, SLIDE_MIN_SPEED, EYE_HEIGHT, INPUT_REDUNDANCY, PLAYER_MAX_HP, PROTOCOL_VERSION,
   SHELL_COOLDOWN_TICKS, STANDING_Y, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_SWIM, STANCE_GHOST,
-  DOOM_TICKS, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, STAMINA_FULL, ONE_ARM_SWAY, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH } from './sim/consts'
+  DOOM_TICKS, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, STAMINA_FULL, ONE_ARM_SWAY, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH, INTEREST_RADIUS, INTEREST_HYSTERESIS } from './sim/consts'
 import { easeSway, sway, swayAmplitude } from './sway'
 import { mayPlace } from './sim/bricks'
 import { crewGun, vehicleDef } from './sim/vehicles'
@@ -178,6 +178,8 @@ export type { Blip } from './blips'
 /** How the minimap tells sides apart. */
 /** How far off a friend's vehicle is marked in a battle, metres (a soldier, half that), and how far over its middle and a soldier's feet the marks are. */
 const FRIENDS_SEEN = 300
+/** And an enemy's vehicle this far: as far as one is sent (`INTEREST_RADIUS` and its margin). */
+const FOES_SEEN = INTEREST_RADIUS + INTEREST_HYSTERESIS
 const VEHICLE_MARK = 3.4
 const SOLDIER_MARK = 2.3
 
@@ -2167,6 +2169,7 @@ export class Game {
       delivery: this.deliveries.view(this.board.cashOf(this.localId)),
       front: this.front && { ...this.front, side: teamFor(this.localId ?? 0) },
       friends: this.front ? this.friendsMarked() : [],
+      foes: this.front ? this.foesMarked() : [],
       phoneUp: this.input.phone !== null,
       netStats: this.scene.look.netStats,
     }
@@ -2215,15 +2218,29 @@ export class Game {
     void this.transport.leave(BYE_REJOINING)
   }
 
+  /** Where a mark over `(x, y, z)` goes, as fractions of the screen, fainter further off, to `faintest` at `reach` metres; null out of view or further. */
+  private markAt(x: number, y: number, z: number, reach: number, faintest: number): { x: number; y: number; alpha: number } | null {
+    const eye = this.scene.camera.position
+    const far = Math.hypot(x - eye.x, y - eye.y, z - eye.z)
+    if (far > reach) return null
+    const point = new Vector3(x, y, z)
+    return this.scene.camera.project(point) ? { x: (point.x + 1) / 2, y: (1 - point.y) / 2, alpha: 1 - (1 - faintest) * (far / reach) } : null
+  }
+
+  /** Where the enemy's vehicles that the player's side has in sight are marked, over their roofs. */
+  private foesMarked(): { x: number; y: number; alpha: number }[] {
+    return (this.front?.seen ?? []).flatMap(({ id }) => {
+      const car = this.vehicles.placed.get(id)
+      return (car && this.markAt(car.x, car.y + VEHICLE_MARK, car.z, FOES_SEEN, 0.7)) ?? []
+    })
+  }
+
   /** Where the friends in view are marked over their heads, as fractions of the screen: fainter further off, to `FRIENDS_SEEN`. */
   private friendsMarked(): { x: number; y: number; alpha: number }[] {
-    const eye = this.scene.camera.position
     const marks: { x: number; y: number; alpha: number }[] = []
     const mark = (x: number, y: number, z: number, reach: number) => {
-      const far = Math.hypot(x - eye.x, y - eye.y, z - eye.z)
-      if (far > reach) return
-      const point = new Vector3(x, y, z)
-      if (this.scene.camera.project(point)) marks.push({ x: (point.x + 1) / 2, y: (1 - point.y) / 2, alpha: 1 - 0.7 * (far / reach) })
+      const at = this.markAt(x, y, z, reach, 0.3)
+      if (at) marks.push(at)
     }
     const own = this.seat?.vehicle
     for (const { id } of this.front?.vehicles ?? []) {

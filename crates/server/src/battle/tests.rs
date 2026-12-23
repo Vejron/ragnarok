@@ -736,3 +736,100 @@ fn a_battery_stays_far_behind_the_platoons_and_moves_up_when_the_front_does() {
         assert!(stood > 20, "they never came within reach of point {n}: {:?} {}", of(&game, KIND_AMV), game.director.as_ref().unwrap().platoons(0));
     }
 }
+
+/// Two people's tanks of either side 120 m apart on open ground with nobody else about, and blue's and red's vehicles.
+fn two_tanks() -> (crate::game::Game, [u32; 2], [u32; 2]) {
+    let mut game = field_of(army_of(&[]), 300);
+    let people = [join(&mut game, "blue"), join(&mut game, "red")];
+    let tanks = [[0.0, 60.0], [0.0, -60.0]].map(|at| crate::mechanics::park(&mut game.world, shared::consts::KIND_TANK, at, 0.0).unwrap());
+    for side in [0, 1] {
+        assert!(crate::mechanics::seat(&mut game.world, people[side], tanks[side], 0));
+    }
+    (game, people, tanks)
+}
+
+fn marked(game: &crate::game::Game, vid: u32, side: usize) -> bool {
+    game.world.entities.get::<Spotted>(vid).is_some_and(|spotted| spotted.marked(side, game.world.tick))
+}
+
+#[test]
+fn an_enemys_vehicle_in_the_open_is_marked_behind_ones_back_too_and_not_for_long_once_it_is_out_of_sight() {
+    let (mut game, _, [blue, red]) = two_tanks();
+    steps(&mut game, 0.6);
+    // Both face north: red's is ahead of blue's, and blue's behind red's.
+    assert!(marked(&game, red, 0) && marked(&game, blue, 1));
+    assert!(!marked(&game, red, 1) && !marked(&game, blue, 0), "nobody's own are");
+    // Out of sight, further off than anyone sees.
+    game.world.physics.reset_car(red, [280.0, 2.0, -280.0], 0.0);
+    steps(&mut game, 3.0);
+    assert!(marked(&game, red, 0), "it is kept a while");
+    steps(&mut game, 2.0);
+    assert!(!marked(&game, red, 0) && !marked(&game, blue, 1));
+}
+
+#[test]
+fn an_enemys_vehicle_behind_a_hill_is_marked_only_when_a_friend_sees_it() {
+    // A ridge 12 m high across the middle, and the tanks off the lines of the ground's grid: a ray that starts on one goes through.
+    let mut game = field_with(army_of(&[]), 300, |_, z| if z.abs() < 15 { 1200 } else { 0 });
+    let (blue, red) = (join(&mut game, "blue"), join(&mut game, "red"));
+    let tanks = [[2.3, 61.3], [2.3, -61.3]].map(|at| crate::mechanics::park(&mut game.world, shared::consts::KIND_TANK, at, 0.0).unwrap());
+    assert!(crate::mechanics::seat(&mut game.world, blue, tanks[0], 0) && crate::mechanics::seat(&mut game.world, red, tanks[1], 0));
+    steps(&mut game, 1.1);
+    assert!(!marked(&game, tanks[1], 0), "the ridge is in the way");
+    let friend = game.add_bot([60.0, -60.0], TEAM_BLUE, vec![[60.0, -60.0]]).unwrap();
+    for _ in 0..TICK_RATE {
+        {
+            let mut bot = game.world.entities.of_mut::<crate::game::Bot>(friend);
+            (bot.sight.sees, bot.sight.target) = (true, Some(red));
+        }
+        game.step();
+    }
+    assert!(marked(&game, tanks[1], 0));
+}
+
+/// A battle on open ground whose second platoon, a technical alone, has orders to hold the point blue has, with a person of
+/// blue's who stands at `at`. Returns the game, the person and the technical.
+fn with_a_person_at(at: [f32; 2]) -> (crate::game::Game, u32, u32) {
+    use shared::consts::KIND_TECHNICAL;
+    let place = |name: &str, x: f32, radius: f32| Place { name: name.into(), at: [x, 0.0], radius };
+    let mut battle = Battle::new([place("blue", -500.0, 40.0), place("red", 500.0, 40.0)], vec![place("west", -150.0, 30.0), place("east", 150.0, 30.0)], 20.0);
+    battle.held = [1, 0];
+    let mut game = field_between(army_of(&[&[KIND_TECHNICAL], &[KIND_TECHNICAL]]), 600, |_, _| 0, battle);
+    no_enemy(&mut game);
+    let vid = blues(&game).iter().map(|&(vid, _)| vid).max().unwrap();
+    let person = join(&mut game, "blue");
+    hold_at(&mut game, person, at, 45.0);
+    (game, person, vid)
+}
+
+/// Steps `game` for `seconds` with person `id` kept at `at`, unhurt.
+fn hold_at(game: &mut crate::game::Game, id: u32, [x, z]: [f32; 2], seconds: f32) {
+    for _ in 0..(seconds * TICK_RATE as f32) as u32 {
+        if game.world.entities.has::<crate::mechanics::Ghost>(id) {
+            game.world.entities.remove::<crate::mechanics::Ghost>(id);
+        }
+        game.world.entities.of_mut::<Player>(id).character.position = [x, sim::STANDING_Y, z];
+        game.step();
+    }
+}
+
+fn led(game: &crate::game::Game) -> Vec<Option<u32>> {
+    game.director.as_ref().unwrap().led(0)
+}
+
+#[test]
+fn a_platoon_near_a_person_who_pushes_on_goes_with_them_and_lets_go_when_they_turn_back() {
+    // In the last place the side holds nobody leads anyone.
+    let (mut game, person, _) = with_a_person_at([-150.0, 0.0]);
+    assert!(led(&game).iter().all(Option::is_none));
+    // Out ahead of it, towards the next.
+    hold_at(&mut game, person, [-90.0, 0.0], 3.0);
+    assert_eq!(led(&game).iter().flatten().count(), 1, "one platoon and no more");
+    let p = led(&game).iter().position(Option::is_some).unwrap();
+    assert_eq!(game.director.as_ref().unwrap().bound_for(0, p).as_deref(), Some("east"));
+    // They go back and stay there: it waits a while, and is let go.
+    hold_at(&mut game, person, [-150.0, 0.0], 15.0);
+    assert_eq!(led(&game)[p], Some(person));
+    hold_at(&mut game, person, [-150.0, 0.0], 8.0);
+    assert!(led(&game).iter().all(Option::is_none));
+}

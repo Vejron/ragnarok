@@ -72,6 +72,8 @@ const GHOSTLY: u32 = 0xb8d8ff;
 /// nobody known, a police car's and an ambulance's.
 const ARROW: u32 = 0xff5a5f;
 const ALLY: u32 = 0x2ec4b6;
+/// An enemy's vehicle that the side has in sight in a battle (`FOE_COLOR` in `blips.ts`).
+const FOE: u32 = 0xd00000;
 const BOT: u32 = 0xe63946;
 const UNKNOWN: u32 = 0xff9f1c;
 const POLICE: u32 = 0x2456c8;
@@ -577,7 +579,7 @@ impl Wrist {
         let inside = |p: [f32; 2], margin: f32| (p[0] - centre[0]).hypot(p[1] - centre[1]) < radius - margin;
 
         // The battle's places, each a ring as wide as it is in the colour of who holds it, or is taking
-        // it, and the side's own vehicles.
+        // it, the side's own vehicles, and the enemy's that it has in sight.
         if let Some((front, _)) = &self.front {
             for place in &front.places {
                 let p = on_map(f64::from(from_cm(place.x)) - around.at[0], f64::from(from_cm(place.z)) - around.at[1]);
@@ -587,10 +589,12 @@ impl Wrist {
                     sheet.ring(p, across, 0.0009, rgb(side_colour(of), 1.0));
                 }
             }
-            for vehicle in &front.vehicles {
-                let p = on_map(f64::from(from_cm(vehicle.x)) - around.at[0], f64::from(from_cm(vehicle.z)) - around.at[1]);
-                if inside(p, 0.002) {
-                    sheet.plate(p, [0.0036, 0.0028], 0.0006, 0.0, rgb(ALLY, 1.0));
+            for (vehicles, colour) in [(&front.vehicles, ALLY), (&front.seen, FOE)] {
+                for vehicle in vehicles {
+                    let p = on_map(f64::from(from_cm(vehicle.x)) - around.at[0], f64::from(from_cm(vehicle.z)) - around.at[1]);
+                    if inside(p, 0.002) {
+                        sheet.plate(p, [0.0036, 0.0028], 0.0006, 0.0, rgb(colour, 1.0));
+                    }
                 }
             }
         }
@@ -1006,6 +1010,7 @@ mod tests {
             red_kills: 9,
             outcome: 0,
             vehicles: vec![shared::protocol::FrontVehicle { id: 5, kind: 2, x: 5_000, z: 0 }],
+            seen: vec![shared::protocol::FrontVehicle { id: 6, kind: 2, x: -5_000, z: 0 }],
         };
         wrist.heard(&ServerMessage::Front(front), Some(1), 10.0);
         wrist.heard(&ServerMessage::Notice(shared::protocol::Notice { tag: shared::protocol::S_NOTICE, kind: NOTICE_WON, text: "Blue has taken East".into() }), Some(1), 10.0);
@@ -1014,7 +1019,7 @@ mod tests {
         let marked = |wrist: &mut Wrist, now: f64| {
             let lines = wrist.sheet(&Seen { map: Some(around), ..seen(&slots) }, Some(1), now).to_vec();
             let on_map = |colour: u32| lines.iter().filter(|line| line.colour == rgb(colour, 1.0) && line.from[0] < -SIZE[0] * 0.5).count();
-            (on_map(side_colour(TEAM_RED)), on_map(ALLY), wrist.sheet.said().to_owned())
+            (on_map(side_colour(TEAM_RED)), on_map(ALLY).min(on_map(FOE)), wrist.sheet.said().to_owned())
         };
         let (rings, vehicles, said) = marked(&mut wrist, 10.5);
         assert!(rings >= 1 && vehicles >= 1, "{rings} {vehicles}");

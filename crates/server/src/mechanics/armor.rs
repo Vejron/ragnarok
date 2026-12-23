@@ -19,6 +19,7 @@
 
 use shared::vec3;
 use crate::game::{Burning, Mounts, Player, Seats, Vehicle, World};
+use crate::battle::favour;
 use sim::Strike;
 use shared::armor::{Box3, Module, PARTS, Part, PenKind, State, Zone, pack};
 use shared::consts::*;
@@ -239,6 +240,12 @@ pub fn report(world: &mut World, vid: u32, outcome: &Outcome, point: [f32; 3], d
 /// until the tank is put back, its solid goes, whoever works a gun on it dies with it and `DAMAGE_TURRET`
 /// tells clients.
 pub fn damage_turret(world: &mut World, vid: u32, damage: u8, attacker: Option<u32>) {
+    let damage = favour::softened(damage, favour::share_of_vehicle(world, vid, attacker));
+    wear_turret(world, vid, damage, attacker);
+}
+
+/// The same with nothing softened (`battle::favour`).
+fn wear_turret(world: &mut World, vid: u32, damage: u8, attacker: Option<u32>) {
     if world.entities.dead(vid) {
         return;
     }
@@ -392,7 +399,7 @@ pub fn part_gone(world: &World, vid: u32, part: Part) -> bool {
 }
 
 /// Writes vehicle `vid`'s part states, and whether it burns, into its damage as the snapshot carries it.
-fn sync_parts(world: &mut World, vid: u32) {
+pub fn sync_parts(world: &mut World, vid: u32) {
     let burning = world.entities.has::<Burning>(vid);
     let Some(mut vehicle) = world.entities.get_mut::<Vehicle>(vid) else { return };
     let armor = &vehicle_def(vehicle.kind).armor;
@@ -408,14 +415,17 @@ fn sync_parts(world: &mut World, vid: u32) {
 
 /// Takes `amount` off part `slot` of vehicle `vid`. A part that is finished off does what it does:
 /// ammunition cooks off and wrecks the vehicle, throwing its turret; fuel catches fire. A `fragment`
-/// can hurt the ammunition but not set it off: only a round itself does that.
+/// can hurt the ammunition but not set it off: only a round itself does that, and a bot's not at once in
+/// a person's vehicle (`battle::favour`).
 pub fn hit_part(world: &mut World, vid: u32, slot: usize, amount: f32, attacker: Option<u32>, fragment: bool) -> Inside {
+    let amount = amount * favour::share_of_vehicle(world, vid, attacker);
+    let holds = favour::ammunition_holds(world, vid, attacker);
     let Some(mut vehicle) = world.entities.get_mut::<Vehicle>(vid) else { return Inside::default() };
     let before = vehicle.parts[slot];
     if before == 0 || amount < 1.0 {
         return Inside::default();
     }
-    let least = u8::from(fragment && Part::Ammo.slot() == Some(slot));
+    let least = u8::from((fragment || holds) && Part::Ammo.slot() == Some(slot));
     vehicle.parts[slot] = before.saturating_sub(amount.min(255.0) as u8).max(least);
     let gone = vehicle.parts[slot] == 0;
     let bit = 1 << slot;
@@ -424,7 +434,7 @@ pub fn hit_part(world: &mut World, vid: u32, slot: usize, amount: f32, attacker:
             world.entities.insert(vid, crate::entities::HurtBy(id));
         }
         if Part::Ammo.slot() == Some(slot) {
-            damage_turret(world, vid, u8::MAX, attacker);
+            wear_turret(world, vid, u8::MAX, attacker);
             super::combat::cook_off(world, vid, attacker);
         } else if Part::Fuel.slot() == Some(slot) && !world.entities.dead(vid) {
             world.entities.insert(vid, Burning { ticks: 0 });
@@ -590,6 +600,12 @@ pub fn burn(world: &mut World) {
         }) else {
             continue;
         };
+        // Put out by the crew, if there is a person among them.
+        if ticks > (favour::BURNS_FOR * TICK_RATE as f32) as u32 && favour::favoured(world, vid) {
+            world.entities.remove::<Burning>(vid);
+            sync_parts(world, vid);
+            continue;
+        }
         if ticks == 1 {
             sync_parts(world, vid);
         }

@@ -14,7 +14,7 @@ use shared::world::{CROP_NONE, THEME_WINTER};
 /// Seconds to take in someone in plain view: near, on their feet, walking, in daylight.
 const FILL: f32 = 0.2;
 /// How fast it fades once they are gone, a second.
-const FADE: f32 = 0.25;
+pub(super) const FADE: f32 = 0.25;
 /// Already on edge it takes people in this many times faster.
 const ALERT_RATE: f32 = 3.0;
 /// From here it stops and stares, on patrol.

@@ -164,9 +164,20 @@ The page has to load the same world as the server: without `VITE_WORLD_BASE` it 
 - **Seats.** A person may take a seat a bot of their side sits in: the bot moves to a free one or gets out. A vehicle with an enemy in it cannot be boarded, and an army's empty vehicle is not shot at by its own side.
 - **Afterwards.** The result stands for 20 s. Then the world is built again, undamaged, and everyone rejoins on the side they had. A battle also starts over once everyone has left.
 
+### People in it
+
+The bots are many and shoot well, so a battle gives the people in it more of a chance (`crates/server/src/battle/favour.rs`, where the numbers are). It goes for a person, and for a vehicle with a person in it, against bots only: bots fight each other, and people each other, as anywhere.
+
+- **Noticed late.** A gunner takes 1 s to notice a person's vehicle within 60 m and up to 4 s at 250 m, half as long again if it is well off where the gun points, and a third of that if it has just fired. Until then the gunner fires at others.
+- **Aimed at with patience.** The first two shells, bursts or rockets go past the vehicle and the next close in, with longer between them than at a bot's. No more than two gunners and anti-tank soldiers further off than 30 m fire at it at once, one plane at a time bombs it, and the mortars would rather have someone else.
+- **Harder to kill.** Bots do half the harm to the vehicle, its turret and its parts, 0.3 of it to anyone shut in there, and two thirds to a person on foot or in an open vehicle. The ammunition does not go off while the hull has more than half its health, so no one shell ends it, and a fire goes out after 6 s. Going up with the vehicle still kills.
+- **Mending.** A person's vehicle that has not been hurt for 8 s mends, from nothing to whole in 60 s ([VEHICLES.md](VEHICLES.md#mending)).
+- **Enemies marked.** An enemy's vehicle that anyone of your side has in sight is marked for all of it, and for 4 s after (`battle/spotting.rs`). A person sees all round out to 300 m, so whoever fires at you from in sight is marked, even behind you. Hills, buildings, trees and smoke hide them.
+- **A platoon follows you.** Push on past the last point your side holds, towards the next and within 450 m of it, and the nearest platoon within 250 m, or the one whose vehicle you are in, goes with you, and you are told so. Whatever its orders were, it sets out without waiting its turn, goes in when you do and does not turn back when it is down to one vehicle. When you have stopped pushing on for 5 s it waits at the last point, and after 20 s, when you die or when you are 600 m away, it goes back to its orders. A person has one platoon at a time.
+
 ### On screen
 
-A bar at the top has the clock, the points in their owners' colours with how far the next is taken, and the kills. The minimap and the full map draw the points and your side's vehicles, however far off, and friends are marked. On the Quest the same is on the wrist.
+A bar at the top has the clock, the points in their owners' colours with how far the next is taken, and the kills. The minimap and the full map draw the points, your side's vehicles, however far off, and in red the enemy's that your side has in sight. In the view friends are marked, and the enemy's vehicles in sight have a red arrowhead over them. On the Quest the bar and the map are on the wrist, and nothing is marked in the view.
 
 ### Setting it up
 
@@ -207,8 +218,8 @@ A bar at the top has the clock, the points in their owners' colours with how far
 ### How it works
 
 - **Server.** `Battle` (`crates/server/src/battle.rs`) is the rules alone: who holds what, the clock and the outcome. `Game::start_battle` puts it in `World::battle` with a `Director`, and `Game::step` runs both. A soldier's side is their team, `TEAM_BLUE` or `TEAM_RED`, so friendly fire and whom a bot shoots at need nothing of their own; an army's vehicle carries `Enlisted`. `ghosts` asks `Battle::may_return`.
-- **Wire.** `front` holds the points, the clock, the kills, the outcome and one's own side's vehicles, once a second and when a point changes hands. The side asked for is `side=` when joining ([NETWORKING.md](NETWORKING.md)).
-- **Client.** The browser's `client/src/front.ts` keeps the last `front`, and `hud/panels.ts` (`frontBar`) and `hud/map.ts` draw it. The Quest's is in `quest/wrist.rs`, and the side in `quest/menu.rs`.
+- **Wire.** `front` holds the points, the clock, the kills, the outcome, one's own side's vehicles and the enemy's it has in sight, twice a second and when a point changes hands. The side asked for is `side=` when joining ([NETWORKING.md](NETWORKING.md)).
+- **Client.** The browser's `client/src/front.ts` keeps the last `front`, and `hud/panels.ts` (`frontBar`) and `hud/map.ts` draw it; `game.ts` (`foesMarked`) puts the marks over the enemy's vehicles. The Quest's is in `quest/wrist.rs`, and the side in `quest/menu.rs`.
 
 ### Trying the balance
 

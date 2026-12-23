@@ -186,6 +186,8 @@ export interface HudStats {
   front?: FrontView | null
   /** Friends in view in a battle: where to mark them, as fractions of the screen, and how strongly, 0..1. */
   friends?: readonly { x: number; y: number; alpha: number }[]
+  /** The same for the enemy's vehicles that the player's side has in sight. */
+  foes?: readonly { x: number; y: number; alpha: number }[]
   /** The delivery phone is up, with the mouse free to tap it. */
   phoneUp: boolean
 }

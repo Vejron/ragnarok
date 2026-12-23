@@ -1,10 +1,18 @@
 //! Mending by oneself: a soldier who has gone `MEND_DELAY_SECONDS` without being hurt heals their torso and
 //! their head evenly, from nothing to full in `MEND_SECONDS`. Limbs do not mend; that is a bandage's work.
+//!
+//! In a battle a vehicle with a person in it mends as well, once it has gone `VEHICLE_DELAY` without being
+//! hurt: its hull, its turret unless that has come off, and its parts, so a track or an engine shot to pieces
+//! works again.
 
-use super::{Mechanic, is_zombie, limbs};
+use super::{Mechanic, armor, is_zombie, limbs};
+use crate::battle::favour;
 use crate::entities::{Health, With};
-use crate::game::{Player, World};
+use crate::game::{Burning, Player, Vehicle, World};
+use shared::armor::PARTS;
 use shared::consts::*;
+use shared::protocol::{DAMAGE_TURRET, TURRET_GONE};
+use shared::vehicles::vehicle_def;
 use std::collections::HashMap;
 
 /// What each soldier's healing has to go on: their torso's health and their head's damage as of the
@@ -12,7 +20,12 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub struct Mend {
     seen: HashMap<u32, Seen>,
+    /// The same for people's vehicles in a battle: what they had left in all, and the ticks unhurt.
+    vehicles: HashMap<u32, (u32, u32)>,
 }
+
+/// How long a vehicle must go unhurt before it mends, seconds.
+const VEHICLE_DELAY: f32 = 8.0;
 
 #[derive(Clone, Copy)]
 struct Seen {
@@ -59,6 +72,62 @@ impl Mechanic for Mend {
             seen.insert(id, Seen { hp, head: limbs::head_taken(world, id), quiet });
         }
         self.seen = seen;
+        self.vehicles(world);
+    }
+}
+
+impl Mend {
+    fn vehicles(&mut self, world: &mut World) {
+        if world.battle.is_none() {
+            return;
+        }
+        let delay = (VEHICLE_DELAY * TICK_RATE as f32) as u32;
+        let mut seen = HashMap::new();
+        for vid in world.entities.ids::<With<Vehicle>>() {
+            if world.entities.dead(vid) || !favour::favoured(world, vid) {
+                continue;
+            }
+            let left = left_of(world, vid);
+            let quiet = match self.vehicles.get(&vid) {
+                Some(&(last, quiet)) if left >= last && !world.entities.has::<Burning>(vid) => quiet + 1,
+                _ => 0,
+            };
+            if quiet > delay {
+                mend(world, vid, quiet - delay - 1);
+            }
+            seen.insert(vid, (left_of(world, vid), quiet));
+        }
+        self.vehicles = seen;
+    }
+}
+
+/// What the hull, the turret and the parts of vehicle `vid` have left between them.
+fn left_of(world: &World, vid: u32) -> u32 {
+    let hull = world.entities.get::<Health>(vid).map_or(0, |health| u32::from(health.hp));
+    world.entities.get::<Vehicle>(vid).map_or(hull, |vehicle| hull + u32::from(vehicle.turret_hp) + vehicle.parts.iter().map(|&part| u32::from(part)).sum::<u32>())
+}
+
+/// The `n`th tick of vehicle `vid`'s mending.
+fn mend(world: &mut World, vid: u32, n: u32) {
+    if let Some(mut health) = world.entities.get_mut::<Health>(vid)
+        && health.hp < health.max
+    {
+        health.hp = health.hp.saturating_add(share(health.max, n)).min(health.max);
+    }
+    let Some(mut vehicle) = world.entities.get_mut::<Vehicle>(vid) else { return };
+    let armor = &vehicle_def(vehicle.kind).armor;
+    if vehicle.damage[DAMAGE_TURRET] != TURRET_GONE {
+        vehicle.turret_hp = vehicle.turret_hp.saturating_add(share(TANK_TURRET_HP, n)).min(TANK_TURRET_HP);
+    }
+    let mut mended = false;
+    for slot in 0..PARTS {
+        let Some(module) = armor.module(slot) else { continue };
+        let whole = vehicle.parts[slot].saturating_add(share(module.hp, n)).min(module.hp);
+        mended |= whole != vehicle.parts[slot];
+        vehicle.parts[slot] = whole;
+    }
+    if mended {
+        armor::sync_parts(world, vid);
     }
 }
 

@@ -388,6 +388,7 @@ export interface Front {
   redKills: number
   outcome: number
   vehicles: FrontVehicle[]
+  seen: FrontVehicle[]
 }
 
 export interface Washed {
@@ -813,15 +814,16 @@ function decodeJobs(r: readonly unknown[]): Jobs | undefined {
 }
 
 function decodeFront(r: readonly unknown[]): Front | undefined {
-  if (r.length !== 7) return undefined
+  if (r.length !== 8) return undefined
   const places = w.list(r[1], decodeFrontPlace)
   const left = w.int(r[2])
   const blueKills = w.int(r[3])
   const redKills = w.int(r[4])
   const outcome = w.int(r[5])
   const vehicles = w.list(r[6], decodeFrontVehicle)
-  if (places === undefined || left === undefined || blueKills === undefined || redKills === undefined || outcome === undefined || vehicles === undefined) return undefined
-  return { type: 'front', places, left, blueKills, redKills, outcome, vehicles }
+  const seen = w.list(r[7], decodeFrontVehicle)
+  if (places === undefined || left === undefined || blueKills === undefined || redKills === undefined || outcome === undefined || vehicles === undefined || seen === undefined) return undefined
+  return { type: 'front', places, left, blueKills, redKills, outcome, vehicles, seen }
 }
 
 function decodeWashed(r: readonly unknown[]): Washed | undefined {

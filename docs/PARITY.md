@@ -159,6 +159,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
   - A Skua's thrusters blow nothing from its feet, lifting it or slowing it, and a round leaves no mark on it (its parts have no `hull::Surfaces`).
   - A Titan's arm is not knocked by the rounds striking it (`Animated::knock`): the Quest's hull marks do not say which part was struck.
 - **Blasts:** the tumbling chunks and the fragments that trail smoke (`Blast::chunks`), the shockwave over the ground, and the earth, sparks and fire thrown ahead the way the shell flew (`lean`).
+- **In a battle:** the marks in the view over friends and over the enemy's vehicles in sight; the wrist's map has the vehicles.
 - **In the air:** a golf ball's and a disc's flight and their faint streaks.
 - **Guns:** the flash's cards from the baked book, its star and the glow on the screen (`MuzzleFlashes`, `Muzzle::star`), sparks as lines of light and the embers (`embers`), a muzzle's tongue of flame, the brake's jets, the dust it lifts, and the barrel smoking after (`Muzzle::flame`, `brake`, `dust`, `linger`); a blaster's green flash is its light and glow alone.
 - **Destruction:**

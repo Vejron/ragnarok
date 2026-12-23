@@ -89,7 +89,7 @@ pub(crate) use vehicles::reclaim_stranded;
 pub(crate) use fuel::byte as fuel_byte;
 pub use wildlife::{Wildlife, fell, grazing};
 pub use zombies::{Zombie, Zombies, clawing, is_zombie, rising, start_rising};
-pub(crate) use bots::darkness;
+pub(crate) use bots::{darkness, in_the_open};
 pub(crate) use life::{Harm, damage_entity, open_ground};
 
 use crate::game::World;
@@ -149,6 +149,7 @@ pub fn register_components(ecs: &mut bevy_ecs::world::World) {
     ecs.register_component::<traffic::Abandoned>();
     ecs.register_component::<dealers::Bought>();
     ecs.register_component::<crate::battle::Enlisted>();
+    ecs.register_component::<crate::battle::Spotted>();
     ecs.register_component::<traffic::Driver>();
     ecs.register_component::<vehicles::Stepping>();
     ecs.register_component::<crate::game::Player>();
@@ -202,6 +203,11 @@ pub(crate) mod for_tests {
     pub use super::vehicles::board;
     pub use super::drones::launch as launch_drone;
     pub use super::projectiles::Flying;
+
+    /// Takes `amount` off the part in `slot` of vehicle `vid`, by nobody.
+    pub fn hit_part(world: &mut crate::game::World, vid: u32, slot: usize, amount: f32) {
+        super::armor::hit_part(world, vid, slot, amount, None, false);
+    }
 
     pub fn add_vehicle(world: &mut crate::game::World, kind: u8, position: [f32; 3], yaw: f32) -> u32 {
         super::vehicles::add_vehicle(world, kind, position, yaw)

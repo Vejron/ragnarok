@@ -751,6 +751,13 @@ into its tank set it alight. Open and glazed crews are not parts; they are hit a
   one smokes black, burning fuel burns and lights the ground, out of the three newest holes, vital first
   (`HullMarks.vents`), or the engine bay.
 
+#### Mending
+
+In a [battle](GAME-MODES.md#people-in-it) a vehicle with a person in it mends (`mechanics/mend.rs`) once it has gone
+8 s (`VEHICLE_DELAY`) without being hurt: its hull, its turret and its parts, from nothing to whole in
+`MEND_SECONDS` (60 s). A track or an engine shot to pieces works again as soon as it has begun to mend. A turret
+that has come off stays off, and a wreck stays a wreck. Elsewhere only a [car wash](#the-car-wash) mends one.
+
 ### Parts that come off
 
 | Part | Health | Gone |

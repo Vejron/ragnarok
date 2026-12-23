@@ -389,7 +389,7 @@ impl Game {
 
     /// Tells everyone how `battle` stands, each side with where its own vehicles are.
     pub fn send_front(&mut self, battle: &crate::battle::Battle) {
-        use crate::battle::{Enlisted, Outcome, SIDES, side_of};
+        use crate::battle::{Enlisted, Outcome, Spotted, SIDES, side_of};
         let last = battle.points.len() + 1;
         let place = |n: usize| {
             let (place, owner) = match n {
@@ -412,10 +412,11 @@ impl Game {
         let places: Vec<FrontPlace> = (0..=last).map(place).collect();
         let fronts = [0, 1].map(|side| {
             let vehicles = self.world.entities.all::<Enlisted>().filter(|&(vid, enlisted)| enlisted.0 == SIDES[side] && !self.world.entities.dead(vid));
-            let vehicles = vehicles.filter_map(|(id, _)| {
+            let seen = self.world.entities.all::<Spotted>().filter(|&(vid, spotted)| spotted.marked(side, self.world.tick) && !self.world.entities.dead(vid));
+            let where_is = |id: u32| {
                 let [x, _, z] = self.world.physics.car_pose(id)?.position;
                 Some(FrontVehicle { id, kind: self.world.entities.get::<Vehicle>(id)?.kind, x: to_cm(x), z: to_cm(z) })
-            });
+            };
             let front = Front {
                 tag: S_FRONT,
                 places: places.clone(),
@@ -427,7 +428,8 @@ impl Game {
                     Some((Outcome::Draw, _)) => BATTLE_DRAW,
                     None => 0,
                 },
-                vehicles: vehicles.collect(),
+                vehicles: vehicles.filter_map(|(id, _)| where_is(id)).collect(),
+                seen: seen.filter_map(|(id, _)| where_is(id)).collect(),
             };
             Bytes::from(encode(&front))
         });
@@ -719,6 +721,13 @@ impl Game {
     /// Tells everyone something: a `Notice` of `kind` (`NOTICE_*`).
     pub fn notice(&mut self, kind: u8, text: &str) {
         self.broadcast(encode(&Notice { tag: S_NOTICE, kind, text: text.into() }));
+    }
+
+    /// A notice for player `id` alone.
+    pub fn tell(&mut self, id: u32, kind: u8, text: &str) {
+        if let Some(outbox) = self.outboxes.get(&id) {
+            send_reliable(outbox, id, &Bytes::from(encode(&Notice { tag: S_NOTICE, kind, text: text.into() })), &mut self.stalled);
+        }
     }
 
     /// One fixed simulation step.

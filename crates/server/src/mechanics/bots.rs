@@ -27,11 +27,13 @@ mod wounded;
 pub use crew::road_route;
 pub use pilot::Sortie;
 pub(crate) use senses::darkness;
+pub(crate) use crew::in_the_open;
 pub use crew::{DRIVER, GUNNER, gunner_seat, lobs, nearest_waypoint};
 
 use shared::vec3;
 use super::Mechanic;
 use bevy_ecs::message::MessageCursor;
+use crate::battle::favour;
 use crate::entities::With;
 use super::combat::same_team;
 use super::life::open_ground;
@@ -562,6 +564,10 @@ fn fight(world: &mut World, id: u32, bot: &mut Bot, eye: [f32; 3], slot: u8, dis
         Role::Attacker => MISS_BY * (-(bot.aim.tracked as f32) / walk_in).exp(),
         _ => SUPPRESS_BY,
     } / distance.max(CLOSE_IN);
+    // A rocket for a person's vehicle in a battle goes past it first, and waits while others fire at it.
+    let persons = bot.sight.vehicle.filter(|&ridden| anti_tank(&held) && favour::favoured(world, ridden));
+    let wide = persons.and_then(|_| favour::WIDE.get(bot.aim.walked as usize)).map_or(wide, |wide| wide / distance.max(CLOSE_IN));
+    let waits = persons.is_some_and(|ridden| crew::enough_on(world, id, ridden));
     let want_yaw = heading(eye, aim) + bot.aim.error[0] + bot.aim.side[0] * wide;
     let want_pitch = ((aim[1] - eye[1]).atan2(distance_2d(eye, aim)) + bot.aim.error[1] + bot.aim.side[1] * wide).clamp(-PITCH_LIMIT, PITCH_LIMIT);
     bot.yaw = turn_towards(bot.yaw, want_yaw, TURN_RATE * dt);
@@ -571,7 +577,7 @@ fn fight(world: &mut World, id: u32, bot: &mut Bot, eye: [f32; 3], slot: u8, dis
     let mut buttons = 0;
     // A launcher's rounds are its stack; a gun's, its magazine.
     let loaded = if gun.kind == ItemKind::Launcher { held.count > 0 } else { held.ammo > 0 };
-    if bot.aim.react == 0 && on_aim && !reloading && loaded && distance <= gun.range && !nerve::frozen(bot) {
+    if bot.aim.react == 0 && on_aim && !waits && !reloading && loaded && distance <= gun.range && !nerve::frozen(bot) {
         let pull = if !gun.auto {
             // A fresh press for every round.
             !trigger_held
@@ -592,6 +598,7 @@ fn fight(world: &mut World, id: u32, bot: &mut Bot, eye: [f32; 3], slot: u8, dis
         };
         if pull {
             buttons |= BUTTON_FIRE;
+            bot.aim.walked += u32::from(persons.is_some());
         }
     }
 
@@ -786,6 +793,9 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                     let startled = if bot.mode == BotMode::Patrol { world.rng.next_f64() as f32 * STARTLED * (1.0 - bot.aim.skill) } else { 0.0 };
                     bot.aim.react = ((lerp(REACT_POOR, REACT_GOOD, bot.aim.skill) + startled) * TICK_RATE as f32) as u32;
                     bot.aim.tracked = 0;
+                    if seen.vehicle.is_some_and(|ridden| favour::favoured(world, ridden)) {
+                        bot.aim.walked = 0;
+                    }
                     bot.aim.side = [if world.rng.next_f64() < 0.5 { -1.0 } else { 1.0 }, wobble(world) * 0.5];
                     // A bound starts with it down and firing.
                     (bot.bound, bot.bounding) = (0, true);

@@ -359,6 +359,8 @@ pub struct Sight {
     pub sees: bool,
     /// How far it has taken in whoever is in view, 0 to 1: at 1 it has seen them (see `bots::senses`).
     pub aware: f32,
+    /// The person's vehicle a gunner in a battle is taking in, and how far it has, 0 to 1 (`battle::favour`).
+    pub noticing: Option<(u32, f32)>,
     /// What they are to it, the vehicle they were in when last seen, and the point of them it aims
     /// at: a soldier's centre, a rider's head, or an armoured hull's middle.
     pub threat: Threat,

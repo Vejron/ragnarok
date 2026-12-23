@@ -5,6 +5,7 @@
 
 use shared::vec3;
 use super::Mechanic;
+use crate::battle::favour;
 use super::combat::{position_of, ray_capsule, same_team};
 use crate::entities::{DropOnDeath, Health, Home, Hurtbox, NetId, Posture, Respawn, Respawned, Trail, Transform, With};
 use crate::events;
@@ -333,6 +334,8 @@ pub fn damage_entity(world: &mut World, id: u32, harm: Harm) -> bool {
     if (!unsparing && other.is_some_and(|by| same_team(world, by, id))) || amount == 0 || !world.entities.alive(id) {
         return false;
     }
+    // A person takes less from a battle's bots, but for going up with a vehicle.
+    let amount = if weapon == WEAPON_WRECK { amount } else { favour::softened(amount, favour::share_of_soldier(world, id, other)) };
     let from = from.or_else(|| other.and_then(|by| position_of(world, by)));
     let at = at.unwrap_or_else(|| mark(world, id));
     let soldier = super::limbs::bodied(world, id);

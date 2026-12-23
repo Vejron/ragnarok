@@ -124,6 +124,14 @@ export class Panels {
       p.dot(x, y, 4.5, 0xffffff, friend.alpha)
       p.dot(x, y, 3.2, TEAL, friend.alpha)
     }
+    // An enemy's vehicle under a red arrowhead, which is not a friend's dot in any colours.
+    for (const foe of s.foes ?? []) {
+      const [x, y] = [foe.x * p.width, foe.y * p.height]
+      for (const [width, color] of [[6, 0xffffff], [3.2, RED]] as const) {
+        p.line(x - 7, y - 7, x, y, width, color, foe.alpha)
+        p.line(x + 7, y - 7, x, y, width, color, foe.alpha)
+      }
+    }
     // On a wide screen the front has the top to itself, between the pills and the map.
     if (s.front) pillsBottom = Math.max(pillsBottom, frontBar(p, s.front, p.width > WIDE ? 12 : pillsBottom + 10))
     if (s.prompt) {

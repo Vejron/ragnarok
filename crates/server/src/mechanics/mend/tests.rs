@@ -66,3 +66,57 @@ fn being_hurt_again_starts_the_wait_over() {
     run(&mut game, MEND_DELAY_SECONDS - 0.5);
     assert_eq!(hp(&game, id), hurt, "the wait begins again");
 }
+
+/// The soldier in a tank in a battle, and the tank.
+fn in_a_tank(at_war: bool) -> (Game, u32, u32) {
+    let (mut game, id, inbox) = soldier();
+    std::mem::forget(inbox);
+    let vid = crate::mechanics::park(&mut game.world, KIND_TANK, [60.0, 60.0], 0.0).unwrap();
+    assert!(crate::mechanics::seat(&mut game.world, id, vid, 0));
+    if at_war {
+        let place = |x: f32| crate::battle::Place { name: String::new(), at: [x, 150.0], radius: 10.0 };
+        game.world.battle = Some(crate::battle::Battle::new([place(-150.0), place(150.0)], vec![place(0.0)], 60.0));
+    }
+    (game, id, vid)
+}
+
+#[test]
+fn in_a_battle_a_persons_vehicle_mends_once_it_has_been_left_alone_and_its_tracks_with_it() {
+    let (mut game, id, vid) = in_a_tank(true);
+    run(&mut game, 0.1);
+    let track = shared::armor::Part::TrackLeft.slot().unwrap();
+    let full = game.world.entities.of::<Health>(vid).max;
+    game.world.entities.of_mut::<Health>(vid).hp = 1;
+    crate::mechanics::for_tests::hit_part(&mut game.world, vid, track, 200.0);
+    let part = |game: &Game| game.world.entities.of::<Vehicle>(vid).parts[track];
+    run(&mut game, VEHICLE_DELAY - 0.2);
+    assert_eq!((hp(&game, vid), part(&game)), (1, 0), "not while the hurt is fresh");
+    run(&mut game, 0.2 + MEND_SECONDS / 2.0);
+    assert!((i32::from(hp(&game, vid)) - 1 - i32::from(full) / 2).abs() <= 2 && part(&game) > 20, "half way: {} and {}", hp(&game, vid), part(&game));
+    // With nobody in it, it stays as it is.
+    crate::mechanics::alight(&mut game.world, id);
+    let left = hp(&game, vid);
+    run(&mut game, 20.0);
+    assert_eq!(hp(&game, vid), left);
+}
+
+#[test]
+fn outside_a_battle_a_vehicle_does_not_mend() {
+    let (mut game, _, vid) = in_a_tank(false);
+    game.world.entities.of_mut::<Health>(vid).hp = 100;
+    run(&mut game, 20.0);
+    assert_eq!(hp(&game, vid), 100);
+}
+
+#[test]
+fn a_fire_in_a_persons_vehicle_goes_out_in_a_battle_and_burns_it_down_elsewhere() {
+    for (at_war, lives) in [(true, true), (false, false)] {
+        let (mut game, _, vid) = in_a_tank(at_war);
+        crate::mechanics::for_tests::hit_part(&mut game.world, vid, shared::armor::Part::Fuel.slot().unwrap(), 200.0);
+        assert!(game.world.entities.has::<Burning>(vid));
+        run(&mut game, 7.0);
+        assert_eq!(game.world.entities.has::<Burning>(vid), !lives);
+        run(&mut game, 37.0);
+        assert_eq!(game.world.entities.alive(vid), lives);
+    }
+}

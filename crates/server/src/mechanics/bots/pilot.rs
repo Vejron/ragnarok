@@ -159,8 +159,13 @@ pub(super) fn fly(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPos
     } else if sortie.left == 0 && (world.tick + id).is_multiple_of(LOOK_EVERY) {
         // Whoever is nearest the nose of those worth it, armour first while it has a bomb: far enough off to come down on.
         let prey = world.entities.all::<Player>().filter(|&(other, player)| enemy_of(world, id, other, player));
+        // One plane at a time goes for a person in armour.
+        let vehicle_of = |other: u32| world.entities.get::<Player>(other).and_then(|player| player.seat).map(|seat| seat.vehicle);
+        let taken = |other: u32| {
+            vehicle_of(other).is_some_and(|ridden| crate::battle::favour::favoured(world, ridden) && world.entities.all::<Bot>().any(|(pilot, bot)| pilot != id && bot.sortie.target.and_then(vehicle_of) == Some(ridden)))
+        };
         let best = prey
-            .filter(|&(other, _)| loaded || !shut(other))
+            .filter(|&(other, _)| if shut(other) { loaded && !taken(other) } else { true })
             .filter_map(|(other, _)| Some((other, position_of(world, other)?)))
             .filter(|&(other, to)| {
                 let (hunts, within) = if shut(other) { (BOMB_HUNTS, BOMB_RUN_WITHIN) } else { (HUNTS, RUN_WITHIN) };

@@ -2,7 +2,7 @@ import { circleOnMap } from '@/sim/minimap'
 import type { MapTiles } from './maptiles'
 import { INK_CSS } from './paint'
 import { sideColor, type FrontView } from '@/front'
-import { ALLY_COLOR, type Blip } from '@/blips'
+import { ALLY_COLOR, FOE_COLOR, type Blip } from '@/blips'
 import { cssColor } from '@/profile'
 
 /** The paper colour of the map picture, the importer's `LAND`. */
@@ -126,14 +126,17 @@ export function paintMap(g: CanvasRenderingContext2D, tiles: MapTiles, cx: numbe
       g.stroke()
       g.globalAlpha = 1
     }
-    for (const vehicle of marks.front.vehicles) {
-      const [vx, vy] = at(vehicle.x, vehicle.z)
-      const edge = 5 * scale
-      if (vx < edge || vy < edge || vx > width - edge || vy > height - edge) continue
-      g.fillStyle = '#fff'
-      g.fillRect(vx - 5 * scale, vy - 3.5 * scale, 10 * scale, 7 * scale)
-      g.fillStyle = ALLY_COLOR
-      g.fillRect(vx - 3.8 * scale, vy - 2.3 * scale, 7.6 * scale, 4.6 * scale)
+    // The side's own vehicles, and over them the enemy's that it has in sight.
+    for (const [vehicles, color] of [[marks.front.vehicles, ALLY_COLOR], [marks.front.seen, FOE_COLOR]] as const) {
+      for (const vehicle of vehicles) {
+        const [vx, vy] = at(vehicle.x, vehicle.z)
+        const edge = 5 * scale
+        if (vx < edge || vy < edge || vx > width - edge || vy > height - edge) continue
+        g.fillStyle = '#fff'
+        g.fillRect(vx - 5 * scale, vy - 3.5 * scale, 10 * scale, 7 * scale)
+        g.fillStyle = color
+        g.fillRect(vx - 3.8 * scale, vy - 2.3 * scale, 7.6 * scale, 4.6 * scale)
+      }
     }
   }
 

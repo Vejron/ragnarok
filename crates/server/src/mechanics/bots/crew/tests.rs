@@ -370,8 +370,13 @@ fn at_war(game: &mut Game) {
 
 /// A vehicle of `kind` at the origin that stands still, with a gunner as good as those of an army.
 fn manned(game: &mut Game, kind: u8) -> (u32, u32) {
-    let vid = crate::mechanics::park(&mut game.world, kind, [0.0, 0.0], 0.0).unwrap();
-    let id = game.add_bot([4.0, 0.0], TEAM_BOTS, vec![[4.0, 0.0]]).unwrap();
+    manned_at(game, kind, 0.0)
+}
+
+/// The same `x` metres to the east.
+fn manned_at(game: &mut Game, kind: u8, x: f32) -> (u32, u32) {
+    let vid = crate::mechanics::park(&mut game.world, kind, [x, 0.0], 0.0).unwrap();
+    let id = game.add_bot([x + 4.0, 0.0], TEAM_BOTS, vec![[x + 4.0, 0.0]]).unwrap();
     let seat_of_gun = gunner_seat(kind).unwrap();
     assert!(seat(&mut game.world, id, vid, seat_of_gun));
     let mut bot = game.world.entities.get_mut::<Bot>(id).unwrap();
@@ -457,7 +462,8 @@ fn in_a_battle_a_gunner_takes_a_vehicle_before_someone_nearer_on_foot_and_loads_
     assert!(loaded(&game), "high explosive for someone on foot");
     let tank = crate::mechanics::park(&mut game.world, KIND_TANK, [30.0, -120.0], 0.0).unwrap();
     assert!(seat(&mut game.world, rider, tank, 0));
-    for _ in 0..TICK_RATE {
+    // A person's vehicle takes a while to notice.
+    for _ in 0..5 * TICK_RATE {
         put(&mut game, walker, [0.0, -60.0]);
         game.world.entities.of_mut::<crate::entities::Health>(walker).hp = 100;
         game.step();
@@ -588,5 +594,161 @@ fn two_mortars_do_not_keep_each_other_firing_at_someone_nobody_sees_any_more() {
     run(&mut game, 0.5);
     for id in [first, second] {
         assert!(!game.world.entities.of::<Bot>(id).sight.sees);
+    }
+}
+
+/// A person at the wheel of a vehicle of `kind`, `off` metres in front of `enemies` standing in a line, all of it a battle in a world of
+/// its own chances `n`.
+fn person_before(kind: u8, off: f32, enemies: &[u8], n: u32) -> (Game, u32, u32, Vec<(u32, u32)>) {
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 30_000, spawns: vec![[-25_000, -25_000]], ..Default::default() };
+    let mut game = Game::starting_at(map, 0, 1 + 1000 * n).unwrap();
+    // Every test's dice start the same: these are thrown `n` times first.
+    for _ in 0..n {
+        game.world.rng.next_f64();
+    }
+    let line = enemies.iter().enumerate().map(|(k, &enemy)| manned_at(&mut game, enemy, (k as f32 - (enemies.len() as f32 - 1.0) / 2.0) * 27.0)).collect();
+    let person = join(&mut game);
+    let vid = crate::mechanics::park(&mut game.world, kind, [0.0, -off], PI).unwrap();
+    assert!(seat(&mut game.world, person, vid, DRIVER));
+    at_war(&mut game);
+    (game, person, vid, line)
+}
+
+/// What `of` makes of each of 15 worlds, worked out side by side.
+fn fifteen<T: Send>(of: impl Fn(u32) -> T + Sync) -> Vec<T> {
+    std::thread::scope(|scope| {
+        let each: Vec<_> = (0..15).map(|n| scope.spawn({ let of = &of; move || of(n) })).collect();
+        each.into_iter().map(|one| one.join().unwrap()).collect()
+    })
+}
+
+/// How long a person's tank stands still in the open 150 m before two tanks and a Strf 90 with the person alive in it, seconds,
+/// `most` at the longest, in each of 15 worlds.
+fn stands_before_a_platoon(most: u32) -> Vec<f32> {
+    fifteen(|n| {
+        let (mut game, person, vid, _) = person_before(KIND_TANK, 150.0, &[KIND_TANK, KIND_TANK, KIND_STRF], n);
+        for tick in 0..most * TICK_RATE {
+            game.step();
+            if game.world.entities.dead(vid) || seated(&game, person).is_none() {
+                return tick as f32 / TICK_RATE as f32;
+            }
+        }
+        most as f32
+    })
+}
+
+#[test]
+fn a_persons_tank_lives_a_while_before_a_platoon_but_not_for_ever() {
+    let mut lived = stands_before_a_platoon(180);
+    lived.sort_by(f32::total_cmp);
+    println!("lived, seconds: {lived:.1?}");
+    assert!(lived[3] >= 25.0, "12 of 15 stand there for 25 s and live: {lived:.1?}");
+    assert!(lived[8] < 180.0, "and most are lost within three minutes: {lived:.1?}");
+}
+
+/// Lays the gun of vehicle `vid` with person `id` alone in it on `mark`, as someone who aims true does, and fires once it is
+/// there with `fires`: their frame `seq`. `look` is how high they look, which they raise or lower until the gun lies right: it is
+/// raised for the shell's fall by itself.
+fn aims(game: &mut Game, id: u32, seq: u32, vid: u32, mark: [f32; 3], fires: bool, look: &mut f32) {
+    let weapon = Gun::of(KIND_TANK).unwrap();
+    let (pose, turret) = (tank(game, vid), *game.world.entities.of::<Mounts>(vid).turret().unwrap());
+    let eye = pose.world_point(pivot(weapon.def.muzzle, &turret, turret.yaw));
+    let (yaw, pitch) = (heading(eye, mark), weapon.elevation(eye, mark));
+    let laid = wrap_angle(pose.yaw() + turret.yaw - yaw).abs() < 0.01 && (turret.pitch - pitch).abs() < 0.01;
+    let buttons = if fires && laid { BUTTON_FIRE } else { 0 };
+    *look += (pitch - turret.pitch) * 0.05;
+    game.handle(Command::Input(id, 0, vec![InputFrame { seq, yaw: to_mrad(yaw), pitch: to_mrad(*look), buttons, ..Default::default() }]));
+}
+
+#[test]
+fn a_person_who_aims_true_beats_a_bots_tank_alone() {
+    let won = fifteen(|n| {
+        let (mut game, person, vid, line) = person_before(KIND_TANK, 150.0, &[KIND_TANK], n);
+        let mut look = 0.0;
+        for tick in 0..120 * TICK_RATE {
+            let mark = tank(&game, line[0].0).position;
+            // It takes them two seconds to find it.
+            aims(&mut game, person, tick + 1, vid, mark, tick > 2 * TICK_RATE, &mut look);
+            game.step();
+            if game.world.entities.dead(vid) || seated(&game, person).is_none() {
+                return false;
+            }
+            // Beaten when it can fire no more.
+            if game.world.entities.dead(line[0].0) || seated(&game, line[0].1).is_none() {
+                return true;
+            }
+        }
+        false
+    });
+    let wins = won.iter().filter(|&&won| won).count();
+    println!("{wins} of 15 won");
+    assert!(wins >= 12, "{wins} of 15 won");
+}
+
+#[test]
+fn the_first_two_shells_at_a_persons_tank_miss_and_none_comes_before_it_is_noticed() {
+    let hurt = fifteen(|n| {
+        let (mut game, _, vid, line) = person_before(KIND_TANK, 150.0, &[KIND_TANK], n);
+        let whole = game.world.entities.of::<crate::entities::Health>(vid).hp;
+        let (mut fired, mut last) = (Vec::new(), 0);
+        for tick in 0..30 * TICK_RATE {
+            game.step();
+            let shots = shells_fired(&game, line[0].0);
+            if shots != last {
+                (last, fired) = (shots, [fired, vec![tick as f32 / TICK_RATE as f32]].concat());
+            }
+            // As the third is fired, both the first have landed.
+            if fired.len() == 3 {
+                break;
+            }
+        }
+        (whole - game.world.entities.of::<crate::entities::Health>(vid).hp, fired)
+    });
+    for (hurt, fired) in hurt {
+        assert_eq!(fired.len(), 3, "{fired:?}");
+        assert_eq!(hurt, 0, "shells at {fired:?} s");
+        assert!(fired[0] > 2.5, "the first came at {} s", fired[0]);
+        assert!(fired.windows(2).all(|pair| pair[1] - pair[0] >= 4.9), "{fired:?}");
+    }
+}
+
+#[test]
+fn no_more_than_two_guns_are_on_a_persons_tank_and_all_of_them_on_a_bots() {
+    for (persons, most) in [(true, 2), (false, 4)] {
+        let (mut game, person, vid, line) = person_before(KIND_TANK, 120.0, &[KIND_TANK, KIND_STRF, KIND_STRF, KIND_TANK], 0);
+        if !persons {
+            let bot = game.add_bot([0.0, -250.0], 9, vec![[0.0, -250.0]]).unwrap();
+            crate::mechanics::alight(&mut game.world, person);
+            put(&mut game, person, [-250.0, 250.0]);
+            assert!(seat(&mut game.world, bot, vid, DRIVER));
+        }
+        let mut at_once = 0;
+        for _ in 0..15 * TICK_RATE {
+            game.step();
+            at_once = at_once.max(line.iter().filter(|&&(_, gunner)| game.world.entities.of::<Bot>(gunner).sight.sees).count());
+        }
+        assert_eq!(at_once, most, "a person's: {persons}");
+    }
+}
+
+#[test]
+fn no_one_shell_of_a_bots_kills_a_person_or_wrecks_their_tank() {
+    use shared::protocol::PROJECTILE_SHELL;
+    // Fired point blank at every part of the hull and turret, from in front, behind and both sides.
+    for favoured in [true, false] {
+        let mut lost = 0;
+        for (dx, dz) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            for (along, high) in (-3..=3).flat_map(|along| [0.9, 1.3, 2.2].map(|high| (along as f32, high))) {
+                let (mut game, person, vid, line) = person_before(KIND_TANK, 100.0, &[KIND_TANK], 0);
+                if !favoured {
+                    game.world.battle = None;
+                }
+                let at = [dx * 9.0 + dz * along, high, -100.0 + dz * 9.0 + dx * along];
+                game.world.launch(crate::mechanics::for_tests::Flying::new(PROJECTILE_SHELL, line[0].1, at, [-dx * 140.0, 0.0, -dz * 140.0], 60));
+                run(&mut game, 0.3);
+                lost += u32::from(game.world.entities.dead(vid) || seated(&game, person).is_none());
+            }
+        }
+        assert_eq!(lost == 0, favoured, "{lost} were lost to one shell");
     }
 }

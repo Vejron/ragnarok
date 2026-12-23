@@ -654,16 +654,17 @@ messages! {
     #[derive(Eq)]
     [] FrontPlace { name: String, x: i32 as cm, z: i32 as cm, radius: u16 as cm, owner: u8, taker: u8, progress: u8 as byte, contested: bool }
 
-    /// A vehicle of the player's own side, crewed or not, wherever it is: a snapshot reaches only so far.
+    /// A vehicle of the player's own side, crewed or not, wherever it is, as a snapshot reaches only so far; or
+    /// one of the enemy's that is in sight.
     #[derive(Copy, Eq)]
     [] FrontVehicle { id: u32, kind: u8, x: i32 as cm, z: i32 as cm }
 
-    /// Sent on a reliable stream to everyone in a battle, once a second and when a point is taken or the
+    /// Sent on a reliable stream to everyone in a battle, twice a second and when a point is taken or the
     /// battle ends. `places` run from blue's base to red's, `left` is the seconds left to fight, and
     /// `outcome` the side that won, `BATTLE_DRAW` for neither, or 0 while it goes on. `vehicles` are
-    /// the side's own.
+    /// the side's own, and `seen` the enemy's that someone of the side has in sight, or had a moment ago.
     #[derive(Eq)]
-    [S_FRONT] Front { places: Vec<FrontPlace>, left: u16, blue_kills: u16, red_kills: u16, outcome: u8, vehicles: Vec<FrontVehicle> }
+    [S_FRONT] Front { places: Vec<FrontPlace>, left: u16, blue_kills: u16, red_kills: u16, outcome: u8, vehicles: Vec<FrontVehicle>, seen: Vec<FrontVehicle> }
 
     /// Sent on a reliable stream to everyone when vehicles come out of a fuel station's wash, healed
     /// (VEHICLES.md#fuel): the ids of those that did this tick, so every client takes the dents, holes, scorch

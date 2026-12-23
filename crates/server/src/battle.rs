@@ -11,8 +11,11 @@ use shared::consts::{TEAM_BLUE, TEAM_RED, TICK_RATE};
 use shared::vehicles::vehicle_def;
 
 mod director;
+pub mod favour;
+mod spotting;
 
 pub use director::{Army, Director, KINDS, outfit};
+pub use spotting::Spotted;
 
 /// How long one more fighter than the enemy takes over a point, and how long `CROWD` more or above
 /// take, seconds.

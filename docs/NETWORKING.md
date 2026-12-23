@@ -93,7 +93,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 24 | `washed` | reliable | These vehicles came out of a car wash mended, so every client takes the marks off them |
 | 25 | `ordered` | reliable | Someone bought a vehicle at a dealer |
 | 26 | `sold` | reliable | Someone sold a vehicle at a dealer |
-| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): each place from blue's base to red's with its owner and how far it is taken, the seconds left, the kills, the outcome, and the vehicles of the player's own side with where they are. To each player once a second, and when a point changes hands or the battle ends |
+| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): each place from blue's base to red's with its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). To each player twice a second, and when a point changes hands or the battle ends |
 
 ### The snapshot
 

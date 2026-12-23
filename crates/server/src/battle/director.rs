@@ -6,7 +6,7 @@ mod platoon;
 
 use platoon::Platoon;
 
-use super::{Battle, Enlisted, Place, SIDES, count, side_of};
+use super::{Battle, Enlisted, Place, SIDES, count, side_of, spotting};
 use crate::entities::{Respawn, With};
 use crate::game::{Bot, Crew, Died, Drill, Game, Player, Seats, Vehicle, World, anti_tank_hotbar, starting_hotbar};
 use crate::mechanics::{DRIVER, Graph, alight, gunner_seat, human, lobs, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
@@ -125,6 +125,8 @@ const WAIT_FOR_GUNNER: u32 = 12;
 /// far from any player it must be, metres.
 const ABANDONED: u32 = 20;
 const UNSEEN: f32 = 60.0;
+/// Everyone is told how the front stands, and where the enemy has been seen, every this many ticks.
+const TOLD_EVERY: u32 = TICK_RATE / 2;
 /// The orders are gone over every this many ticks.
 const EVERY: u32 = 30;
 /// Within this of the base a vehicle, or a soldier, counts as there, metres past its edge.
@@ -426,7 +428,8 @@ impl Director {
                 self.turn = self.turn.max((ROLLS_ON * TICK_RATE as f32) as u32);
             }
         }
-        if game.world.tick.is_multiple_of(TICK_RATE) {
+        if game.world.tick.is_multiple_of(TOLD_EVERY) {
+            spotting::look(&mut game.world);
             game.send_front(&battle);
         }
         game.world.battle = Some(battle.clone());
@@ -437,6 +440,7 @@ impl Director {
                 self.command(&mut game.world, &battle, side);
                 self.recover(&mut game.world, &battle, side);
                 self.air(&mut game.world, &battle, side);
+                self.follow(game, &battle, side);
             }
         }
         for side in [0, 1] {
