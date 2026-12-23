@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 133
+export const PROTOCOL_VERSION = 134
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -941,15 +941,17 @@ export const CRATER_HEAL_MARGIN = 4.0
 export const HEAL_CHECK_TICKS = 60
 
 /**
- * Regrowth (DESTRUCTION.md#regrowth): a felled tree grows back through stages, each taken only where nobody can
- * see it. `GROWN_LOG`: it lies felled. `GROWN_SAPLING`: the log has rotted and a sapling stands, not
- * solid. `GROWN_YOUNG`: a young tree, solid, which can be felled again. `GROWN_WHOLE`: as it was.
+ * Regrowth (DESTRUCTION.md#regrowth): a felled tree grows back through stages, each but the first taken only
+ * where nobody can see it. `GROWN_LOG`: it lies felled. `GROWN_CLEARED`: the log has sunk into the ground, and
+ * nothing is there. `GROWN_SAPLING`: a sapling stands, not solid. `GROWN_YOUNG`: a young tree, solid, which can
+ * be felled again. `GROWN_WHOLE`: as it was.
  * A broken piece of fence or wall goes from `GROWN_LOG` (broken) straight to `GROWN_WHOLE`.
  */
 export const GROWN_LOG = 0
-export const GROWN_SAPLING = 1
-export const GROWN_YOUNG = 2
-export const GROWN_WHOLE = 3
+export const GROWN_CLEARED = 1
+export const GROWN_SAPLING = 2
+export const GROWN_YOUNG = 3
+export const GROWN_WHOLE = 4
 
 /**
  * How big a sapling and a young tree are, as a share of the tree they grow into: drawn, and for a
@@ -958,7 +960,14 @@ export const GROWN_WHOLE = 3
 export const TREE_SAPLING_SCALE = 0.25
 export const TREE_YOUNG_SCALE = 0.6
 
-/** When each stage may come, seconds after the tree was felled. */
+/**
+ * A felled tree lies this long before it sinks into the ground, seconds, whoever is watching: logs left lying
+ * would hide the view. A client takes `TREE_SINK_SECONDS` to lower it out of sight.
+ */
+export const LOG_CLEAR_SECONDS = 30
+export const TREE_SINK_SECONDS = 2.0
+
+/** When each stage after that may come, seconds after the tree was felled. */
 export const REGROW_SAPLING_SECONDS = 4 * 60
 export const REGROW_YOUNG_SECONDS = 9 * 60
 export const REGROW_WHOLE_SECONDS = 15 * 60

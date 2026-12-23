@@ -22,8 +22,8 @@ import { CELL } from './sim/carve'
 import type { SimMotor } from './sim/motor'
 import type { Surfaces } from './sim/surface'
 import type { Waters } from './sim/waters'
-import { CRATER_MAX_DEPTH, GROWN_LOG, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE } from './sim/consts.generated'
-import { showTreeInstance } from './render/trees'
+import { CRATER_MAX_DEPTH, GROWN_CLEARED, GROWN_LOG, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE } from './sim/consts.generated'
+import { removeTreeInstance, showTreeInstance } from './render/trees'
 import { digCrater, groundOf, type Terrain, type TileGround } from './sim/terrain'
 import type { Grass } from './render/grass'
 import type { CropLid } from './render/croplid'
@@ -913,8 +913,9 @@ export class WorldView {
   }
 
   /**
-   * The server says these felled trees have grown back a stage and these broken pieces of fences and
-   * walls are mended (DESTRUCTION.md#regrowth), where this player could not see it happen.
+   * The server says these felled trees have sunk into the ground, which is seen, or have grown back a
+   * stage and these broken pieces of fences and walls are mended, where this player could not see it
+   * happen (DESTRUCTION.md#regrowth).
    */
   regrown(objects: readonly RegrownObject[]) {
     const redraw = new Set<number>()
@@ -931,7 +932,7 @@ export class WorldView {
       const fell = this.fellTrees.get(key) ?? new Map<number, { yaw: number; stage: number }>()
       this.fellTrees.set(key, fell)
       fell.set(object.index, { yaw: fell.get(object.index)?.yaw ?? 0, stage: object.stage })
-      this.placeTree(key, object.index, false)
+      this.placeTree(key, object.index, object.stage === GROWN_CLEARED)
       if (object.stage !== GROWN_WHOLE) continue
       fell.delete(object.index)
       if (fell.size === 0) this.fellTrees.delete(key)
@@ -1161,8 +1162,8 @@ export class WorldView {
   /**
    * Draws tree number `index` of tile `key`, if that tile is loaded, as it is now (`fellTrees`), and
    * makes it as solid as that in the prediction's physics: a log lying (falling first when
-   * `animate`, as hard as `force`, and `size` of a whole one for a young tree felled), a sapling, a
-   * young tree, or whole again.
+   * `animate`, as hard as `force`, and `size` of a whole one for a young tree felled), nothing (its log
+   * sinking first when `animate`), a sapling, a young tree, or whole again.
    */
   private placeTree(key: number, index: number, animate: boolean, force = 0, size = 1) {
     const group = this.groups.get(key)
@@ -1177,7 +1178,15 @@ export class WorldView {
       this.motor?.fellTree(col, row, index)
       return
     }
-    // Growing back: the log has rotted away.
+    if (stage === GROWN_CLEARED) {
+      // One that never fell here, as when the tile has just streamed in, still stands.
+      removeTreeInstance(group, index)
+      if (animate) this.fallingTrees.sink(group, index)
+      else this.fallingTrees.lift(group, index)
+      this.motor?.fellTree(col, row, index)
+      return
+    }
+    // Growing back: the log is gone.
     this.fallingTrees.lift(group, index)
     const scale = stage === GROWN_SAPLING ? TREE_SAPLING_SCALE : stage === GROWN_YOUNG ? TREE_YOUNG_SCALE : 1
     showTreeInstance(group, index, scale)

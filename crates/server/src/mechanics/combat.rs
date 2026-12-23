@@ -469,7 +469,7 @@ pub fn damage_object(world: &mut World, object: Obj, amount: u16, from: [f32; 3]
     }
     // `look`'s convention: yaw 0 faces -Z.
     let yaw = to_mrad((-(at[0] - from[0])).atan2(-(at[1] - from[2])));
-    let felled = Felled { object, yaw, since: world.tick, stage: GROWN_LOG };
+    let felled = Felled { object, yaw, since: world.tick, stage: GROWN_LOG, for_good: false };
     match world.destroyed.iter_mut().find(|felled| felled.object == object) {
         // A young tree felled again starts over.
         Some(again) => *again = felled,

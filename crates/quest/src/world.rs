@@ -1680,7 +1680,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     ServerMessage::Regrown(regrown) => {
                         for object in &regrown.objects {
                             match object.kind {
-                                OBJ_TREE => streamer.fell(object.col, object.row, object.index, object.stage, 0.0, 0.0, false),
+                                OBJ_TREE => streamer.fell(object.col, object.row, object.index, object.stage, 0.0, 0.0, object.stage == shared::consts::GROWN_CLEARED),
                                 // A fence or a wall is mended in one go.
                                 OBJ_LINE if object.stage == shared::consts::GROWN_WHOLE => streamer.broke(object.col, object.row, object.index, false),
                                 _ => {}

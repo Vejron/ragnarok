@@ -16,6 +16,7 @@ use shared::quant::to_cm;
 use shared::vec3;
 use shared::vehicles::vehicle_def;
 use shared::world::WorldFile;
+use sim::Obj;
 
 /// What each side has. Two bots crew a vehicle, and two more ride in the back of a troop carrier.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,6 +167,10 @@ const SETS_OUT: f32 = 8.0;
 const SENT_UP_AT: (f32, f32) = (80.0, 42.0);
 /// The ground made ready for walking round each place before it starts, metres past its edge.
 const PREPARED: f32 = 50.0;
+/// The lane cleared of trees for the Spitfire to take off along, from where it stands towards the enemy's
+/// base, metres: it needs about 80 m to leave the ground, and the rest to climb over what stands past the end.
+const LANE_WIDTH: f32 = 30.0;
+const LANE_LENGTH: f32 = 200.0;
 
 /// A vehicle of an army.
 struct Unit {
@@ -289,7 +294,7 @@ pub(super) fn pole(world: &World, place: &Place) -> [f32; 2] {
     let open = spots(world, place, POLES);
     let clear = |spot: &&[f32; 2]| off_roads(&world.map, **spot) > POLE_VERGE && parked.iter().all(|&at| far(at, **spot) > POLE_PARKED);
     let reach = place.radius + POLE_CROWN;
-    let trees: Vec<([f32; 2], f32)> = world.map.trees.iter().filter(|tree| tree.height > POLE_TREE).map(|tree| ([tree.x, tree.z].map(|v| v as f32 / 100.0), tree.crown as f32 / 100.0)).filter(|&(at, crown)| far(at, place.at) < reach + crown).collect();
+    let trees: Vec<([f32; 2], f32)> = world.map.trees.iter().enumerate().filter(|&(index, tree)| tree.height > POLE_TREE && !world.map.tree_ids.get(index).is_some_and(|&id| world.felled.contains(&Obj::Tree(id)))).map(|(_, tree)| ([tree.x, tree.z].map(|v| v as f32 / 100.0), tree.crown as f32 / 100.0)).filter(|&(at, crown)| far(at, place.at) < reach + crown).collect();
     let seen = |spot: &&[f32; 2]| clear(spot) && trees.iter().all(|&(at, crown)| far(at, **spot) > crown + POLE_CROWN);
     open.iter().find(seen).or_else(|| open.iter().find(clear)).or(open.first()).copied().unwrap_or(place.at)
 }
@@ -310,6 +315,15 @@ pub(super) fn off_roads(map: &WorldFile, at: [f32; 2]) -> f32 {
     nearest
 }
 
+/// Whether `at` is in the lane a plane standing at `from`, facing `yaw`, takes off along.
+fn in_lane(from: [f32; 2], yaw: f32, at: [f32; 2]) -> bool {
+    let (sin, cos) = yaw.sin_cos();
+    let [x, z] = [at[0] - from[0], at[1] - from[1]];
+    // Yaw 0 faces -Z.
+    let (ahead, aside) = (-x * sin - z * cos, x * cos - z * sin);
+    (0.0..=LANE_LENGTH).contains(&ahead) && aside.abs() <= LANE_WIDTH / 2.0
+}
+
 /// The `n`-th of many places to stand in the circle, spread through it.
 fn stand(world: &World, place: &Place, n: usize) -> [f32; 2] {
     // The golden angle, which never lines two up.
@@ -326,6 +340,8 @@ fn stand(world: &World, place: &Place, n: usize) -> [f32; 2] {
 impl Director {
     /// Brings the armies of `battle` on.
     pub fn muster(game: &mut Game, battle: &Battle, army: Army) -> Self {
+        // The bases are open ground, so that planes can take off and vehicles find room.
+        game.world.clear_trees(|foot| battle.bases.iter().any(|base| base.holds(foot)));
         for place in battle.bases.iter().chain(&battle.points) {
             game.world.nav.prepare(&game.world.physics, &game.world.map, place.at, place.radius + PREPARED);
         }
@@ -396,17 +412,22 @@ impl Director {
         }
         let mut ground = ground.into_iter();
         let mut pilots = Vec::new();
+        let mut runway = base.at;
         for n in 0..=self.army.planes {
             // The last is a Spitfire for whoever wants to fly it, and has no post.
             let kind = if n < self.army.planes { KIND_PLANE } else { KIND_SPITFIRE };
             let Some((vid, spot)) = ground.by_ref().find_map(|spot| Some((park(&mut game.world, kind, spot, yaw)?, spot))) else { break };
             game.world.entities.insert(vid, Enlisted(team));
             stood.push(spot);
+            if n == self.army.planes {
+                runway = spot;
+            }
             if n < self.army.planes {
                 pilots.push(Post::new(format!("Pilot {}", n + 1), stand(&game.world, base, n), Some((self.units[side].len(), DRIVER))));
             }
             self.units[side].push(Unit::new(vid, kind));
         }
+        game.world.clear_trees(|foot| in_lane(runway, yaw, foot));
         let clear: Vec<[f32; 2]> = spots(&game.world, base, RANKS).into_iter().filter(|&spot| stood.iter().all(|&at| far(at, spot) > 6.0)).take(self.army.infantry + self.army.drones).collect();
         let mut clear = clear.into_iter();
         let operators: Vec<Post> = clear.by_ref().take(self.army.drones).enumerate().map(|(n, home)| Post { operator: true, ..Post::new(format!("Drone operator {}", n + 1), home, None) }).collect();

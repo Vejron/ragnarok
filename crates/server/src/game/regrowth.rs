@@ -1,6 +1,7 @@
-//! Regrowth (DESTRUCTION.md#regrowth): felled trees grow back, a stage at a time, and broken pieces of fences and
-//! walls are mended, each only where no player can see it happen and nothing stands in the way. The
-//! physics gets the colliders back, and everyone is told (`Regrown`).
+//! Regrowth (DESTRUCTION.md#regrowth): a felled tree soon sinks into the ground, and then trees grow back, a stage at
+//! a time, and broken pieces of fences and walls are mended, each only where no player can see it happen and
+//! nothing stands in the way. The physics gets the colliders back, and everyone is told (`Regrown`).
+//! Trees cleared to make room for an army (`World::clear_trees`) stay gone.
 
 use super::*;
 use shared::protocol::RegrownObject;
@@ -9,7 +10,8 @@ use shared::protocol::RegrownObject;
 /// grows through every stage, a piece of fence or wall is mended whole at once, a building never.
 fn next_stage(object: Obj, stage: u8) -> Option<(u8, u32)> {
     let seconds = match (object, stage) {
-        (Obj::Tree(_), GROWN_LOG) => (GROWN_SAPLING, REGROW_SAPLING_SECONDS),
+        (Obj::Tree(_), GROWN_LOG) => (GROWN_CLEARED, LOG_CLEAR_SECONDS),
+        (Obj::Tree(_), GROWN_CLEARED) => (GROWN_SAPLING, REGROW_SAPLING_SECONDS),
         (Obj::Tree(_), GROWN_SAPLING) => (GROWN_YOUNG, REGROW_YOUNG_SECONDS),
         (Obj::Tree(_), GROWN_YOUNG) => (GROWN_WHOLE, REGROW_WHOLE_SECONDS),
         (Obj::Line(_), GROWN_LOG) => (GROWN_WHOLE, LINE_MEND_SECONDS),
@@ -21,29 +23,33 @@ fn next_stage(object: Obj, stage: u8) -> Option<(u8, u32)> {
 impl World {
     /// Whether anything felled could grow back or be mended, some time.
     pub fn regrowing(&self) -> bool {
-        self.destroyed.iter().any(|felled| next_stage(felled.object, felled.stage).is_some())
+        self.destroyed.iter().any(|felled| !felled.for_good && next_stage(felled.object, felled.stage).is_some())
     }
 
     /// Takes every felled tree and broken piece that is due a step further (DESTRUCTION.md#regrowth): one stage
     /// each, and only where no eye in `eyes` (`(x, z)`, metres: the players) is within `HEAL_CLEAR`
     /// of it and, for a step that makes it solid, nothing (`things`, `(x, z)`, metres, and the placed
     /// cubes) is within `REGROW_CLEARANCE` of it. A tree also waits for dug ground under it to heal.
-    /// Returns what grew.
+    /// A log sinks away (`GROWN_CLEARED`) wherever it lies and whoever sees it. Returns what changed.
     pub fn regrow(&mut self, eyes: &[[f32; 2]], things: &[[f32; 2]]) -> Vec<RegrownObject> {
         let mut grown = Vec::new();
         let mut cubes: Option<Vec<[f32; 2]>> = None;
         for at in 0..self.destroyed.len() {
             let felled = self.destroyed[at];
+            if felled.for_good {
+                continue;
+            }
             let Some((stage, after)) = next_stage(felled.object, felled.stage) else { continue };
             if self.tick.wrapping_sub(felled.since) < after {
                 continue;
             }
             let Some((foot, reach)) = self.footprint(felled.object) else { continue };
             let within = |at: &[f32; 2], margin: f32| (at[0] - foot[0]).hypot(at[1] - foot[1]) - reach < margin;
-            if eyes.iter().any(|eye| within(eye, HEAL_CLEAR)) {
+            let sinks = stage == GROWN_CLEARED;
+            if !sinks && eyes.iter().any(|eye| within(eye, HEAL_CLEAR)) {
                 continue;
             }
-            if matches!(felled.object, Obj::Tree(_)) && self.on_dug_ground(foot) {
+            if !sinks && matches!(felled.object, Obj::Tree(_)) && self.on_dug_ground(foot) {
                 continue;
             }
             if stage >= GROWN_YOUNG {
@@ -76,6 +82,21 @@ impl World {
         }
         self.destroyed.retain(|felled| felled.stage != GROWN_WHOLE);
         grown
+    }
+
+    /// Takes every tree and bush whose foot (`(x, z)`, metres) is `within` out of the world for good, those that are
+    /// scenery only as well. Rocks, flags and baskets stay. For making room before anyone has joined: nobody is
+    /// told but by the catch-up.
+    pub fn clear_trees(&mut self, within: impl Fn([f32; 2]) -> bool) {
+        let feet = self.map.trees.iter().zip(&self.map.tree_ids).filter(|(tree, _)| tree.destructible() && within([from_cm(tree.x), from_cm(tree.z)]));
+        let cleared: Vec<Obj> = feet.map(|(_, &id)| Obj::Tree(id)).filter(|object| !self.felled.contains(object)).collect();
+        for object in cleared {
+            self.physics.destroy(object);
+            self.felled.insert(object);
+            self.destroyed.push(Felled { object, yaw: 0, since: self.tick, stage: GROWN_CLEARED, for_good: true });
+        }
+        // Whatever is parked or walked next finds the ground open.
+        self.physics.refresh();
     }
 
     /// Where `object` stands, `(x, z)` metres, and how far it reaches from there, metres: a tree's
@@ -125,6 +146,15 @@ mod tests {
         matches!(game.world.physics.cast_ray_object([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], 30.0), Some((_, Some(Obj::Tree(_)))))
     }
 
+    /// Fells tree `id` and waits until its log has sunk away, just before a sapling may come.
+    fn fell_and_clear(game: &mut Game, id: ObjId) {
+        fell(game, id);
+        game.world.tick += LOG_CLEAR_SECONDS * TICK_RATE;
+        assert_eq!(game.world.regrow(&[], &[]).len(), 1);
+        assert_eq!(stage(game), Some(GROWN_CLEARED));
+        game.world.tick += (REGROW_SAPLING_SECONDS - LOG_CLEAR_SECONDS) * TICK_RATE - 1;
+    }
+
     /// Somewhere well out of sight of the pine.
     const FAR: [f32; 2] = [2_000.0, 2_000.0];
 
@@ -136,9 +166,8 @@ mod tests {
     fn a_felled_tree_grows_back_through_sapling_and_young_while_nobody_is_near() {
         let (mut game, id) = wood();
         assert!(solid(&game));
-        fell(&mut game, id);
+        fell_and_clear(&mut game, id);
         assert!(!solid(&game));
-        game.world.tick += REGROW_SAPLING_SECONDS * TICK_RATE - 1;
         assert!(game.world.regrow(&[FAR], &[]).is_empty(), "not yet");
         game.world.tick += 1;
         assert_eq!(game.world.regrow(&[FAR], &[]), vec![RegrownObject { kind: OBJ_TREE, col: 0, row: 0, index: 0, stage: GROWN_SAPLING }]);
@@ -163,6 +192,8 @@ mod tests {
         fell(&mut game, id);
         game.world.tick += REGROW_WHOLE_SECONDS * TICK_RATE * 4;
         game.world.regrow(&[FAR], &[]);
+        assert_eq!(stage(&game), Some(GROWN_CLEARED));
+        game.world.regrow(&[FAR], &[]);
         assert_eq!(stage(&game), Some(GROWN_SAPLING));
         game.world.regrow(&[FAR], &[]);
         assert_eq!(stage(&game), Some(GROWN_YOUNG));
@@ -171,10 +202,24 @@ mod tests {
     #[test]
     fn a_tree_does_not_regrow_while_a_player_could_see_it() {
         let (mut game, id) = wood();
-        fell(&mut game, id);
-        game.world.tick += REGROW_SAPLING_SECONDS * TICK_RATE;
+        fell_and_clear(&mut game, id);
+        game.world.tick += 1;
         assert!(game.world.regrow(&[[10.0, 350.0]], &[]).is_empty());
         assert_eq!(game.world.regrow(&[[10.0, 450.0]], &[]).len(), 1);
+    }
+
+    #[test]
+    fn a_log_sinks_away_after_half_a_minute_though_a_player_stands_by_it() {
+        let (mut game, id) = wood();
+        fell(&mut game, id);
+        let beside = [[11.0, 0.0]];
+        game.world.tick += LOG_CLEAR_SECONDS * TICK_RATE - 1;
+        assert!(game.world.regrow(&beside, &beside).is_empty(), "not yet");
+        game.world.tick += 1;
+        assert_eq!(game.world.regrow(&beside, &beside), vec![RegrownObject { kind: OBJ_TREE, col: 0, row: 0, index: 0, stage: GROWN_CLEARED }]);
+        game.world.physics.step_cars(TICK_DT);
+        assert!(!solid(&game));
+        assert!(!crate::mechanics::damage_object(&mut game.world, Obj::Tree(id), u16::MAX, [0.0, 1.0, 0.0], None), "there is nothing left to fell");
     }
 
     #[test]
@@ -187,6 +232,7 @@ mod tests {
         fell(&mut game, id);
         assert!(game.world.dig_crater([10.0, 3.0, 0.0], 5.6, 1.0, crate::game::Strike::DOWN));
         game.world.tick += REGROW_SAPLING_SECONDS * TICK_RATE;
+        assert_eq!(game.world.regrow(&[FAR], &[]).len(), 1, "its log sinks away all the same");
         assert!(game.world.regrow(&[FAR], &[]).is_empty(), "it would stand in the air over the crater");
         game.world.tick += CRATER_HEAL_SECONDS * TICK_RATE;
         assert_eq!(game.world.heal_craters(&[FAR], &[]).len(), 1);
@@ -216,8 +262,8 @@ mod tests {
     #[test]
     fn a_tree_does_not_become_solid_where_something_stands() {
         let (mut game, id) = wood();
-        fell(&mut game, id);
-        game.world.tick += REGROW_SAPLING_SECONDS * TICK_RATE;
+        fell_and_clear(&mut game, id);
+        game.world.tick += 1;
         // A sapling is not solid: a vehicle on the stump does not stop it.
         assert_eq!(game.world.regrow(&[FAR], &[[10.0, 0.5]]).len(), 1);
         game.world.tick = REGROW_YOUNG_SECONDS * TICK_RATE + 1;
@@ -232,7 +278,7 @@ mod tests {
     #[test]
     fn a_young_tree_can_be_felled_again_and_starts_over() {
         let (mut game, id) = wood();
-        fell(&mut game, id);
+        fell_and_clear(&mut game, id);
         game.world.tick = REGROW_YOUNG_SECONDS * TICK_RATE + 1;
         game.world.regrow(&[FAR], &[]);
         game.world.regrow(&[FAR], &[]);
@@ -248,8 +294,8 @@ mod tests {
     #[test]
     fn a_joiner_hears_of_each_felled_tree_at_its_stage() {
         let (mut game, id) = wood();
-        fell(&mut game, id);
-        game.world.tick += REGROW_SAPLING_SECONDS * TICK_RATE;
+        fell_and_clear(&mut game, id);
+        game.world.tick += 1;
         game.world.regrow(&[FAR], &[]);
         let caught_up: Vec<DestroyedObject> = game
             .catch_up()

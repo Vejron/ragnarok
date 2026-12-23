@@ -1,6 +1,7 @@
 import { Group, type Node, Vector3 } from '@ragnarok/engine'
 import type { Tree } from '@/world'
 import type { Particles } from './particles'
+import { TREE_SINK_SECONDS } from '@/sim/consts'
 import { removeTreeInstance, standaloneTree } from './trees'
 
 /** Resting angle of a fallen tree from upright: a little short of flat, so the crown props it up. */
@@ -37,6 +38,16 @@ interface Falling {
   settled: number | null
 }
 
+/** A log on its way down into the ground, `depth` metres until all of it is under. */
+interface Sinking {
+  group: Node
+  index: number
+  pivot: Group
+  from: number
+  depth: number
+  elapsed: number
+}
+
 /** How long a landed tree takes to stop bouncing. */
 const SETTLE = 0.6
 /** Most trees animating at once: past this, further ones just lie down, so a forest fire of a barrage stays cheap. */
@@ -51,13 +62,15 @@ const GIVE_ANGLE = 0.12
 /**
  * Trees that have been cut down. A felled tree leaves its tile's instanced mesh and becomes a
  * standalone mesh that tips over about its foot, slowly at first and then faster, and lies
- * where it landed until its tile unloads. Purely visual: the server only says which tree fell
- * and which way.
+ * where it landed until the server has it sink into the ground (`sink`). Purely visual: the server
+ * only says which tree fell, which way, and when it goes.
  */
 export class FallingTrees {
   private readonly falling: Falling[] = []
-  /** The logs lying, by the tile group they lie in, then by tree number: taken away as they rot (`lift`). */
-  private readonly logs = new WeakMap<Node, Map<number, Group>>()
+  /** The logs lying, by the tile group they lie in, then by tree number, each with the tree it was. */
+  private readonly logs = new WeakMap<Node, Map<number, { pivot: Group; tree: Tree }>>()
+  /** Those of them sinking into the ground. */
+  private readonly sinking: Sinking[] = []
   /** The debris of fence and wall pieces broken since the last `update`, thrown then. */
   private readonly bursts: ((fx: TreeFx) => void)[] = []
 
@@ -75,9 +88,9 @@ export class FallingTrees {
     if (!removeTreeInstance(group, index)) return false
     const { pivot } = standaloneTree(tree)
     group.add(pivot)
-    const logs = this.logs.get(group) ?? new Map<number, Group>()
+    const logs = this.logs.get(group) ?? new Map<number, { pivot: Group; tree: Tree }>()
     this.logs.set(group, logs)
-    logs.set(index, pivot)
+    logs.set(index, { pivot, tree })
     // Where it falls to: yaw 0 faces -Z, so the direction is (-sin, -cos). Tipping over about
     // up × direction takes the top that way.
     const dx = -Math.sin(yaw)
@@ -122,6 +135,12 @@ export class FallingTrees {
   update(dt: number, fx: TreeFx) {
     for (const burst of this.bursts) burst(fx)
     this.bursts.length = 0
+    for (let i = this.sinking.length - 1; i >= 0; i--) {
+      const sink = this.sinking[i]!
+      sink.elapsed += dt
+      sink.pivot.position.y = sink.from - sink.depth * Math.min(1, sink.elapsed / TREE_SINK_SECONDS)
+      if (sink.elapsed >= TREE_SINK_SECONDS) this.lift(sink.group, sink.index)
+    }
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const fall = this.falling[i]!
       fall.elapsed += dt
@@ -171,21 +190,41 @@ export class FallingTrees {
   }
 
   /**
-   * Takes away the log of tree number `index` lying in `group`: it has rotted, and a sapling stands
-   * where it grew (DESTRUCTION.md#regrowth). Returns whether there was one.
+   * The log of tree number `index` lying in `group` sinks into the ground and is gone
+   * (DESTRUCTION.md#regrowth). Returns whether there was one.
    */
-  lift(group: Node, index: number): boolean {
-    const pivot = this.logs.get(group)?.get(index)
-    if (!pivot) return false
-    this.logs.get(group)!.delete(index)
-    group.remove(pivot)
-    const at = this.falling.findIndex((fall) => fall.pivot === pivot)
-    if (at >= 0) this.falling.splice(at, 1)
+  sink(group: Node, index: number): boolean {
+    const log = this.logs.get(group)?.get(index)
+    if (!log) return false
+    const { pivot, tree } = log
+    this.forget(pivot)
+    // It lies propped up on its crown, so its top end is a little higher than the crown is thick.
+    const depth = tree.crown + tree.height * Math.cos(LANDED)
+    this.sinking.push({ group, index, pivot, from: pivot.position.y, depth, elapsed: 0 })
     return true
+  }
+
+  /** Takes away the log of tree number `index` lying in `group` at once. Returns whether there was one. */
+  lift(group: Node, index: number): boolean {
+    const log = this.logs.get(group)?.get(index)
+    if (!log) return false
+    this.logs.get(group)!.delete(index)
+    group.remove(log.pivot)
+    this.forget(log.pivot)
+    return true
+  }
+
+  /** Stops the log or falling tree `pivot` where it is. */
+  private forget(pivot: Group) {
+    for (const moving of [this.falling, this.sinking]) {
+      const at = moving.findIndex((one) => one.pivot === pivot)
+      if (at >= 0) moving.splice(at, 1)
+    }
   }
 
   /** Forgets the animations in flight, for a tile group that is going away. */
   clear() {
+    for (const sink of [...this.sinking]) this.lift(sink.group, sink.index)
     this.falling.length = 0
     this.bursts.length = 0
   }

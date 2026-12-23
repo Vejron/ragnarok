@@ -474,11 +474,16 @@ fn field_with(army: Army, half: i32, height: impl Fn(i32, i32) -> i32) -> crate:
 
 /// The same for `battle`.
 fn field_between(army: Army, half: i32, height: impl Fn(i32, i32) -> i32, battle: Battle) -> crate::game::Game {
+    wooded(army, half, height, battle, Vec::new())
+}
+
+/// The same with `trees` standing in it.
+fn wooded(army: Army, half: i32, height: impl Fn(i32, i32) -> i32, battle: Battle, trees: Vec<shared::world::Tree>) -> crate::game::Game {
     use shared::world::{WORLD_VERSION, WorldFile};
     let side = 121u32;
     let half = half * 100;
     let ground = shared::terrain::Ground { origin: -half, cell: half / 60, side, heights: (0..side * side).map(|n| height(((n % side) as i32 * (half / 60) - half) / 100, ((n / side) as i32 * (half / 60) - half) / 100) as _).collect() };
-    let map = WorldFile { version: WORLD_VERSION, half_extent: half, ground, spawns: vec![[0, 20_000]], ..Default::default() };
+    let map = WorldFile { version: WORLD_VERSION, half_extent: half, ground, spawns: vec![[0, 20_000]], tree_ids: (0..trees.len() as u32).map(|index| shared::world::ObjId { col: 0, row: 0, index }).collect(), trees, ..Default::default() };
     let mut game = crate::game::Game::new(map, 0).unwrap();
     game.start_battle(battle, army);
     game
@@ -572,6 +577,43 @@ fn an_armys_empty_vehicle_is_spared_by_its_own_side_only() {
     }
     assert!(crate::mechanics::for_tests::spares(&game.world, vid, Some(blue)));
     assert!(!crate::mechanics::for_tests::spares(&game.world, vid, Some(red)));
+}
+
+#[test]
+fn the_bases_and_the_way_the_spitfire_takes_off_are_cleared_of_trees_for_good() {
+    use shared::consts::{GROWN_CLEARED, KIND_SPITFIRE, REGROW_WHOLE_SECONDS};
+    use shared::world::{ObjId, TREE_PINE, TREE_ROCK_BOULDER, Tree};
+    use sim::Obj;
+    // A wood over the whole field, every other tree of it scenery, and a boulder in blue's base.
+    let mut trees: Vec<Tree> = (-24..=24).flat_map(|i| (-10..=10).map(move |j| (i, j))).map(|(i, j)| Tree { x: i * 1200 + 300, z: j * 1200 + 300, base: 0, height: 1500, crown: 300, kind: TREE_PINE, solid: (i + j) % 2 == 0 }).collect();
+    trees.push(Tree { x: -21_700, z: 700, height: 100, crown: 100, kind: TREE_ROCK_BOULDER, solid: true, ..Default::default() });
+    let boulder = trees.len() - 1;
+    let place = |name: &str, x: f32, radius: f32| Place { name: name.into(), at: [x, 0.0], radius };
+    let battle = Battle::new([place("blue", -200.0, 40.0), place("red", 200.0, 40.0)], vec![place("middle", 0.0, 30.0)], 10.0);
+    let bases = battle.bases.clone();
+    let mut game = wooded(Army { platoons: vec![], planes: 1, infantry: 0, drones: 0 }, 400, |_, _| 0, battle, trees.clone());
+    let planes: Vec<[f32; 2]> = game.world.entities.all::<Vehicle>().filter(|(_, vehicle)| vehicle.kind == KIND_SPITFIRE).filter_map(|(vid, _)| super::director::flat(&game.world, vid)).collect();
+    let [blue, red] = [0, 1].map(|side| planes.iter().copied().find(|&at| bases[side].holds(at)).expect("a Spitfire in each base"));
+    let gone = |game: &crate::game::Game, index: usize| game.world.felled.contains(&Obj::Tree(ObjId { col: 0, row: 0, index: index as u32 }));
+    let mut lane = 0;
+    for (index, tree) in trees.iter().enumerate().filter(|&(index, _)| index != boulder) {
+        let foot = [tree.x as f32 / 100.0, tree.z as f32 / 100.0];
+        let based = bases.iter().any(|base| base.holds(foot));
+        // Blue's takes off to the east and red's to the west.
+        let ahead = [(blue, 1.0), (red, -1.0)].iter().any(|&(from, way)| (0.0..=200.0).contains(&((foot[0] - from[0]) * way)) && (foot[1] - from[1]).abs() <= 15.0);
+        lane += u32::from(ahead && !based);
+        assert_eq!(gone(&game, index), based || ahead, "the tree at {foot:?}");
+    }
+    assert!(lane > 0, "the lane goes on past the base");
+    assert!(!gone(&game, boulder), "a rock stays");
+    steps(&mut game, 0.1);
+    let still = |game: &crate::game::Game, index: usize| game.world.physics.objects_near([trees[index].x as f32 / 100.0, 1.0, trees[index].z as f32 / 100.0], 0.5).iter().any(|object| matches!(object, Obj::Tree(_)));
+    assert!((0..boulder).all(|index| still(&game, index) == (trees[index].solid && !gone(&game, index))));
+    // It stays so, with nobody there to see it grow, and that is what someone who joins is told.
+    let cleared = game.world.destroyed.len();
+    game.world.tick += REGROW_WHOLE_SECONDS * TICK_RATE * 2;
+    assert!(!game.world.regrowing() && game.world.regrow(&[], &[]).is_empty());
+    assert!(game.world.destroyed.len() == cleared && game.world.destroyed.iter().all(|felled| felled.stage == GROWN_CLEARED));
 }
 
 #[test]

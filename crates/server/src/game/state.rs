@@ -1270,6 +1270,8 @@ pub struct Felled {
     pub since: u32,
     /// How far it has grown back (`GROWN_*`): `GROWN_LOG` when it has just come down.
     pub stage: u8,
+    /// Whether it stays gone: a tree cleared from an army's base (`World::clear_trees`).
+    pub for_good: bool,
 }
 
 /// A building hurt: its identity, its damage stage and where a blast marked it.

@@ -601,13 +601,14 @@ messages! {
     #[derive(Eq)]
     [S_DUG] Dug { tiles: Vec<DugTile> }
 
-    /// A felled tree or a broken piece of fence or wall that has grown back a stage: `kind` is `OBJ_*`,
+    /// A felled tree that has sunk away or grown back a stage, or a broken piece of fence or wall mended: `kind` is `OBJ_*`,
     /// `(col, row, index)` its `ObjId`, `stage` the `GROWN_*` it is at now. `GROWN_WHOLE` is as it was.
     #[derive(Copy, Eq)]
     [] RegrownObject { kind: u8, col: u16, row: u16, index: u32, stage: u8 }
 
-    /// Sent on a reliable stream to everyone when felled trees grow back a stage or broken fences and
-    /// walls are mended (DESTRUCTION.md#regrowth), nowhere a player could see it happen.
+    /// Sent on a reliable stream to everyone when felled trees sink into the ground (`GROWN_CLEARED`), seen or
+    /// not, and when they grow back a stage or broken fences and walls are mended, nowhere a player could
+    /// see it happen (DESTRUCTION.md#regrowth).
     #[derive(Eq)]
     [S_REGROWN] Regrown { objects: Vec<RegrownObject> }
 

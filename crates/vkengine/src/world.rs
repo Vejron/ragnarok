@@ -10,7 +10,7 @@ use crate::horizon::{Horizon, SPAN, Tops};
 use crate::engine::{self, Engine, GroveId, Kind, MeshData, MeshId, Role, WATER_DEPTH, mip_sizes};
 use anyhow::{Context, Result};
 use looks::trees::{SALT_CARVING, SALT_SHADE, SALT_SINK, SALT_STONE, SALT_TURN, SINK, STONE_SHADE, hash_at, stone_of, tree_turn};
-use shared::consts::{CRATER_MAX_DEPTH, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE};
+use shared::consts::{CRATER_MAX_DEPTH, GROWN_CLEARED, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE};
 use shared::world::{COVER_ASPHALT, Manifest, NO_WATER, THEME_WINTER, TREE_BASKET, TREE_BUSH, TREE_FLAG, TREE_ROCK_BOULDER, TREE_ROCK_SLAB, Tile, TileRef};
 use shared::terrain::{Bowl, Dents, Patch};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -268,8 +268,8 @@ struct Felled {
     size: f32,
     /// How far along its fall its foot was thrown, metres.
     thrown: f32,
-    /// Whether its log is drawn lying in its tile's grove. Not while it falls by itself
-    /// (`falling::Falls`).
+    /// Whether its log is drawn lying in its tile's grove, or is under the ground if it was to sink
+    /// (`GROWN_CLEARED`). Not while it falls or sinks by itself (`falling::Falls`).
     lying: bool,
 }
 
@@ -1276,8 +1276,8 @@ fn water_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around) -> 
 /// A tile's trees and rocks in groves: those of one shape in one `GROVE` square of the tile, each
 /// turned about its trunk by its place, and a rock carved, sunk and coloured by it, as the browser
 /// places them (`spin` in `trees.ts`, `rockMeshes` in `rocks.ts`).
-/// A tree in `felled` lies as a log (or is handed back standing to fall by itself), and stands
-/// small while it grows back.
+/// A tree in `felled` lies as a log (or is handed back standing to fall or sink by itself), is not
+/// there once the log has sunk, and stands small while it grows back.
 fn groves_of(corner: [f64; 2], tile: &Tile, felled: &BTreeMap<u32, Felled>) -> Trees {
     let mut groves: HashMap<(u8, i32, i32), Vec<engine::Tree>> = HashMap::new();
     let (mut falling, mut lying) = (Vec::new(), BTreeSet::new());
@@ -1317,6 +1317,10 @@ fn groves_of(corner: [f64; 2], tile: &Tile, felled: &BTreeMap<u32, Felled>) -> T
         if let Some(fell) = fell.filter(|fell| !matches!(fell.stage, GROWN_WHOLE | GROWN_YOUNG | GROWN_SAPLING)) {
             if !fell.lying {
                 falling.push((index, shape, drawn));
+                continue;
+            }
+            if fell.stage == GROWN_CLEARED {
+                lying.insert(index);
                 continue;
             }
             // A log lies where it landed, thrown or not, over on its crown.
@@ -1592,9 +1596,10 @@ impl Streamer {
     }
 
     /// Tree `index` of tile `(col, row)` has been felled toward `heading` (radians, the server's
-    /// `yaw`) as hard as `force` (0 to 1), or has grown back to `stage` (`GROWN_*`): it is drawn so
-    /// from the next time the worker has made the tile's trees. One felled where it is seen falls
-    /// first if `fall`; otherwise it lies at once, as for a joiner's catch-up.
+    /// `yaw`) as hard as `force` (0 to 1), or has sunk away or grown back to `stage` (`GROWN_*`): it is
+    /// drawn so from the next time the worker has made the tile's trees. One felled where it is seen
+    /// falls first if `fall`, and a log sinks; otherwise it lies or is gone at once, as for a joiner's
+    /// catch-up.
     #[allow(clippy::too_many_arguments)]
     pub fn fell(&mut self, col: u16, row: u16, index: u32, stage: u8, heading: f32, force: f32, fall: bool) {
         let fall = fall && self.drawn.get(&(col, row)).is_some_and(|drawn| drawn.trees.is_some());
@@ -1610,6 +1615,11 @@ impl Streamer {
             GROWN_SAPLING | GROWN_YOUNG => {
                 damage.felled.insert(index, Felled { stage, ..was.unwrap_or(Felled { stage, heading, size: 1.0, thrown: 0.0, lying: true }) });
             }
+            GROWN_CLEARED => {
+                // Only a log that lies there sinks; one still coming down is just gone.
+                let sinks = fall && was.is_some_and(|was| was.lying);
+                damage.felled.insert(index, Felled { stage, lying: !sinks, ..was.unwrap_or(Felled { stage, heading, size: 1.0, thrown: 0.0, lying: true }) });
+            }
             // Already down; but a young tree growing back can be felled again, and lies young.
             _ if was.is_some_and(|was| was.stage != GROWN_YOUNG) => return,
             _ => {
@@ -1620,13 +1630,14 @@ impl Streamer {
         if let Some(stale) = stale {
             stale.trees = true;
         }
-        if fall && stage != GROWN_WHOLE && stage != GROWN_YOUNG && stage != GROWN_SAPLING {
+        if fall && !matches!(stage, GROWN_WHOLE | GROWN_YOUNG | GROWN_SAPLING | GROWN_CLEARED) {
             self.felling.insert((col, row, index), force);
         }
     }
 
     /// What is breaking goes on, `seconds` later, seen from `eye` (metres in the world): falling trees
-    /// come further down, and one that has landed is drawn lying in its tile's grove from then on;
+    /// come further down, and one that has landed is drawn lying in its tile's grove from then on; logs
+    /// sink, and are no longer drawn once under;
     /// pieces of buildings fly, land and sink, and the heaps of what fell show once it has landed.
     /// Returns what is heard of it. The pieces come down on the ground and into the water
     /// `lookups` say is where they fall.
@@ -1653,12 +1664,14 @@ impl Streamer {
         }
         let mut heard = std::mem::take(&mut self.heard);
         heard.extend(self.falls.advance(engine, seconds)?);
-        let landed: Vec<((u16, u16), u32, f32)> = self.falls.falls.iter().filter(|fall| fall.landed()).map(|fall| (fall.tile, fall.index, fall.thrown())).collect();
+        let landed: Vec<((u16, u16), u32, f32)> = self.falls.falls.iter().filter(|fall| fall.done()).map(|fall| (fall.tile, fall.index, fall.thrown())).collect();
         for ((col, row), index, thrown) in landed {
             let (damage, stale) = self.hit(col, row);
             if let Some(felled) = damage.felled.get_mut(&index).filter(|felled| !felled.lying) {
                 felled.lying = true;
-                felled.thrown = thrown;
+                if felled.stage != GROWN_CLEARED {
+                    felled.thrown = thrown;
+                }
                 if let Some(stale) = stale {
                     stale.trees = true;
                 }
@@ -2351,8 +2364,8 @@ impl Streamer {
                 held.extend(engine.add_grove(kind, &trees)?);
             }
             tile.trees = Some(held);
-            // A tree that lies in the groves now no longer falls by itself, and one felled to fall
-            // starts down.
+            // A tree that lies in the groves now, or has sunk away, no longer moves by itself, and one
+            // felled to fall or to sink starts down.
             let key = prepared.key;
             for fall in self.falls.falls.iter_mut().filter(|fall| fall.tile == key && trees.lying.contains(&fall.index)) {
                 fall.gone = true;
@@ -2368,7 +2381,10 @@ impl Streamer {
                         self.heard.push(noise);
                     }
                     (_, _) if in_flight => {}
-                    // No room to fall, or felled out of sight: it lies at once.
+                    (Some(felled), _) if felled.stage == GROWN_CLEARED && self.falls.room() => {
+                        self.falls.falls.push(falling::Fall::sinking(key, index, kind, tree, felled.heading, felled.thrown));
+                    }
+                    // No room to fall or sink, or felled out of sight: it lies, or is gone, at once.
                     (Some(felled), _) => {
                         felled.lying = true;
                         tile.stale.trees = true;
@@ -2667,6 +2683,12 @@ mod tests {
         let log = lying.groves.iter().flat_map(|(_, trees)| trees.iter()).find(|tree| tree.lean != [0.0; 3]).expect("a log");
         let stood = falling.falling[0].2;
         assert!((log.position[2] - (stood.position[2] - 2.0)).abs() < 1e-4, "thrown 2 m toward -z");
+        let drawn = |trees: &Trees| trees.groves.iter().map(|(_, trees)| trees.len()).sum::<usize>();
+        let sinking = groves_of([0.0, 0.0], &tile, &felled(GROWN_CLEARED, false));
+        assert_eq!((drawn(&sinking), sinking.falling.len()), (drawn(&whole) - 1, 1), "a sinking log is handed back too");
+        let sunk = groves_of([0.0, 0.0], &tile, &felled(GROWN_CLEARED, true));
+        assert_eq!((drawn(&sunk), sunk.falling.len()), (drawn(&whole) - 1, 0), "and then nothing is there");
+        assert_eq!(sunk.lying, BTreeSet::from([0]), "so that it is let go");
         let young = groves_of([0.0, 0.0], &tile, &felled(GROWN_YOUNG, true));
         assert_eq!(standing(&young), standing(&whole));
         assert!(heights(&young) < heights(&whole));

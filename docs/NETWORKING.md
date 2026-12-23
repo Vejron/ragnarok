@@ -89,7 +89,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 20 | `jobs` | reliable | One player's delivery phone: the board and their own jobs |
 | 21 | `delivered` | reliable | Someone handed in a job, and what it paid |
 | 22 | `healed` | reliable | These tiles' ground is the world file's heights again |
-| 23 | `regrown` | reliable | Felled trees grown back a stage and broken fences and walls mended, where no player could see it |
+| 23 | `regrown` | reliable | Felled trees sunk into the ground, and those grown back a stage and broken fences and walls mended where no player could see it |
 | 24 | `washed` | reliable | These vehicles came out of a car wash mended, so every client takes the marks off them |
 | 25 | `ordered` | reliable | Someone bought a vehicle at a dealer |
 | 26 | `sold` | reliable | Someone sold a vehicle at a dealer |

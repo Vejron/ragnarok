@@ -52,7 +52,7 @@ pub use crate::vehicles::anvil::*;
 pub use crate::vehicles::skua::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 133;
+pub const PROTOCOL_VERSION: u8 = 134;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -646,19 +646,25 @@ pub const CRATER_HEAL_MARGIN: f32 = 4.0;
 /// How often the server looks for ground to heal and trees to grow, ticks.
 pub const HEAL_CHECK_TICKS: u32 = 60;
 
-/// Regrowth (DESTRUCTION.md#regrowth): a felled tree grows back through stages, each taken only where nobody can
-/// see it. `GROWN_LOG`: it lies felled. `GROWN_SAPLING`: the log has rotted and a sapling stands, not
-/// solid. `GROWN_YOUNG`: a young tree, solid, which can be felled again. `GROWN_WHOLE`: as it was.
+/// Regrowth (DESTRUCTION.md#regrowth): a felled tree grows back through stages, each but the first taken only
+/// where nobody can see it. `GROWN_LOG`: it lies felled. `GROWN_CLEARED`: the log has sunk into the ground, and
+/// nothing is there. `GROWN_SAPLING`: a sapling stands, not solid. `GROWN_YOUNG`: a young tree, solid, which can
+/// be felled again. `GROWN_WHOLE`: as it was.
 /// A broken piece of fence or wall goes from `GROWN_LOG` (broken) straight to `GROWN_WHOLE`.
 pub const GROWN_LOG: u8 = 0;
-pub const GROWN_SAPLING: u8 = 1;
-pub const GROWN_YOUNG: u8 = 2;
-pub const GROWN_WHOLE: u8 = 3;
+pub const GROWN_CLEARED: u8 = 1;
+pub const GROWN_SAPLING: u8 = 2;
+pub const GROWN_YOUNG: u8 = 3;
+pub const GROWN_WHOLE: u8 = 4;
 /// How big a sapling and a young tree are, as a share of the tree they grow into: drawn, and for a
 /// young tree its trunk and its health too.
 pub const TREE_SAPLING_SCALE: f32 = 0.25;
 pub const TREE_YOUNG_SCALE: f32 = 0.6;
-/// When each stage may come, seconds after the tree was felled.
+/// A felled tree lies this long before it sinks into the ground, seconds, whoever is watching: logs left lying
+/// would hide the view. A client takes `TREE_SINK_SECONDS` to lower it out of sight.
+pub const LOG_CLEAR_SECONDS: u32 = 30;
+pub const TREE_SINK_SECONDS: f32 = 2.0;
+/// When each stage after that may come, seconds after the tree was felled.
 pub const REGROW_SAPLING_SECONDS: u32 = 4 * 60;
 pub const REGROW_YOUNG_SECONDS: u32 = 9 * 60;
 pub const REGROW_WHOLE_SECONDS: u32 = 15 * 60;

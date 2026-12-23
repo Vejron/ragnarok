@@ -356,12 +356,14 @@ Felled trees grow back and broken pieces of fences and walls are mended, so a lo
 end in a cleared wood. Buildings never come back.
 
 A felled tree goes through `GROWN_*` (`crates/shared/src/consts.rs`), each stage no sooner than its time
-after it was felled:
+after it was felled. Its log lies only for half a minute, so that a place fought over does not fill up with
+logs nobody can see past:
 
 | Stage | From | Drawn | Solid |
 |---|---|---|---|
 | `GROWN_LOG` | felling | the log lies where it fell | no |
-| `GROWN_SAPLING` | `REGROW_SAPLING_SECONDS` (4 min) | the log has rotted; the tree at `TREE_SAPLING_SCALE` (0.25) | no |
+| `GROWN_CLEARED` | `LOG_CLEAR_SECONDS` (30 s) | the log sinks into the ground over `TREE_SINK_SECONDS` (2 s); then nothing | no |
+| `GROWN_SAPLING` | `REGROW_SAPLING_SECONDS` (4 min) | the tree at `TREE_SAPLING_SCALE` (0.25) | no |
 | `GROWN_YOUNG` | `REGROW_YOUNG_SECONDS` (9 min) | at `TREE_YOUNG_SCALE` (0.6) | a trunk 0.6 the size, with 0.6 of the health; felled again, it starts over as a log |
 | `GROWN_WHOLE` | `REGROW_WHOLE_SECONDS` (15 min) | as it was | as it was; no longer felled |
 
@@ -371,18 +373,20 @@ The server looks every `HEAL_CHECK_TICKS`, with the craters, and takes each fell
 most one stage further (`World::regrow`, `crates/server/src/game/regrowth.rs`):
 
 - **Nobody sees it:** no player with a connection within `HEAL_CLEAR` (400 m). Bots do not hold it back.
+  A log sinks whoever sees it, and on dug ground too.
 - **Nothing is in the way:** a step that makes it solid (young, whole, a mended piece) waits while a
   soldier, a vehicle, any entity with a place or a placed cube is within `REGROW_CLEARANCE` (1 m) of its
   trunk or piece.
 - **The ground is whole:** a tree waits while the ground at its foot is dug by a crater, since it stands
   at the height its file gives.
 
-`World::destroyed` is a list of `Felled { object, yaw, since, stage }`; whole again, a thing leaves it
-and its health is forgotten. The physics gets the collider back (`Physics::restore`, built by
+`World::destroyed` is a list of `Felled { object, yaw, since, stage, for_good }`; whole again, a thing leaves
+it and its health is forgotten. `World::clear_trees` puts trees there as cleared `for_good`, which never grow
+back: those of the bases in a battle ([GAME-MODES.md](GAME-MODES.md#the-battle)). The physics gets the collider back (`Physics::restore`, built by
 `sim::tree_collider`, scaled for a young tree, or `fences::piece_collider`), and a restored collider
 marks the bots' walking grid out of date. `Regrown` tells everyone each step, and a joiner's `destroyed`
-has each entry at its stage. The client (`WorldView.regrown`) takes the log away (`FallingTrees.lift`),
-draws the tree again at its stage's size (`showTreeInstance`) and gives the prediction its collider
+has each entry at its stage. The client (`WorldView.regrown`) sinks the log (`FallingTrees.sink`; on the
+Quest `falling::Fall::sinking`), draws the tree again at its stage's size (`showTreeInstance`) and gives the prediction its collider
 (`growTree`, `mendLine`). A sapling does not count as wood for the forest's sound; a young tree does.
 
 ## Not done

@@ -3,12 +3,14 @@
 //! foot: it gives a moment under a soft blow, comes down slowly at first and then fast, bounces on
 //! its crown and lies. Chips fly off its foot as it cracks, leaves come off its crown, and dust rolls
 //! out where it lands. Once it lies, the streamer draws it lying in its tile's grove, and the fall
-//! is let go when that grove is drawn (`world::Streamer`).
+//! is let go when that grove is drawn (`world::Streamer`). A log sinks into the ground in the same way: by
+//! itself, out of its grove, until it is under.
 
 use crate::effects::room;
 use crate::engine::{Engine, GroveId, Tree};
 use crate::particles::{Particle, Pool, Shape};
 use anyhow::Result;
+use shared::consts::TREE_SINK_SECONDS;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// How far a fallen tree lies over from upright, radians: a little short of flat, since its crown
@@ -16,7 +18,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 pub const LANDED: f32 = FRAC_PI_2 - 0.08;
 /// Seconds a tree takes to stop bouncing once it is down.
 const SETTLE: f32 = 0.6;
-/// The most trees falling at once: past this, more lie down at once, so a barrage into a forest
+/// The most trees falling and sinking at once: past this, more lie down or are gone at once, so a barrage into a forest
 /// stays cheap.
 pub const MAX_FALLING: usize = 24;
 /// Above this force (0 to 1) a trunk snaps instead of tipping over, and is thrown clear.
@@ -43,7 +45,7 @@ pub struct Noise {
     pub size: f32,
 }
 
-/// One tree coming down.
+/// One tree coming down, or sinking into the ground where it lies.
 pub struct Fall {
     /// The tile it stands in and its number there.
     pub tile: (u16, u16),
@@ -66,6 +68,8 @@ pub struct Fall {
     cracked: bool,
     /// Seconds since it landed, while it bounces.
     settled: Option<f32>,
+    /// Seconds since it began to sink into the ground, if it does.
+    sunk: Option<f32>,
     /// It is to be let go: grown back, or forgotten.
     pub gone: bool,
     /// The grove of one it is drawn as this frame.
@@ -94,6 +98,7 @@ impl Fall {
             elapsed: -give,
             cracked: false,
             settled: None,
+            sunk: None,
             gone: false,
             grove: None,
         };
@@ -101,9 +106,20 @@ impl Fall {
         (fall, noise)
     }
 
-    /// Whether it has come down and stopped bouncing.
-    pub fn landed(&self) -> bool {
-        self.settled.is_some_and(|settled| settled >= SETTLE)
+    /// Tree `index` of `tile`, drawn as shape `kind`, stood as `tree` and lies toward `heading`, its foot thrown
+    /// `thrown` metres that way: it sinks into the ground, unheard.
+    pub fn sinking(tile: (u16, u16), index: u32, kind: u8, mut tree: Tree, heading: f32, thrown: f32) -> Self {
+        let along = [-heading.sin(), -heading.cos()];
+        tree.position = [tree.position[0] + along[0] * thrown, tree.position[1], tree.position[2] + along[1] * thrown];
+        Self { throw: 0.0, elapsed: 0.0, cracked: true, settled: Some(SETTLE), sunk: Some(0.0), ..Self::new(tile, index, kind, tree, heading, 0.0).0 }
+    }
+
+    /// Whether it has come down and stopped bouncing, or has sunk out of sight.
+    pub fn done(&self) -> bool {
+        match self.sunk {
+            Some(sunk) => sunk >= TREE_SINK_SECONDS,
+            None => self.settled.is_some_and(|settled| settled >= SETTLE),
+        }
     }
 
     /// How far along its fall it was thrown, metres: where its foot lies from where it stood.
@@ -133,7 +149,10 @@ impl Fall {
             // It bounces on its crown and settles: a quick, shrinking rebound.
             let k = (settled / SETTLE).min(1.0);
             let bounce = 0.09 * (-7.0 * k).exp() * (k * 14.0).sin().abs();
-            return (LANDED - bounce * (1.0 - k), self.thrown(), 0.0);
+            // It lies propped up on its crown, so its top end is a little higher than the crown is thick.
+            let depth = self.tree.crown + self.tree.height * LANDED.cos();
+            let under = self.sunk.map_or(0.0, |sunk| depth * (sunk / TREE_SINK_SECONDS).min(1.0));
+            return (LANDED - bounce * (1.0 - k), self.thrown(), -under);
         }
         let t = (self.elapsed / self.duration).min(1.0);
         // Gravity on a tipping rod: nearly still at first, then quick; a hard blow has it moving already.
@@ -147,6 +166,10 @@ impl Fall {
     /// into `heard`.
     fn advance(&mut self, seconds: f32, pool: &mut Pool, heard: &mut Vec<Noise>) {
         self.elapsed += seconds;
+        if let Some(sunk) = &mut self.sunk {
+            *sunk += seconds;
+            return;
+        }
         if !self.cracked && self.elapsed >= 0.0 {
             self.cracked = true;
             crack(pool, self.foot(), self.along, self.tree.height, self.tree.crown, self.force);
@@ -174,7 +197,7 @@ impl Fall {
     }
 }
 
-/// The trees coming down now.
+/// The trees coming down and sinking now.
 #[derive(Default)]
 pub struct Falls {
     pub falls: Vec<Fall>,
@@ -364,11 +387,11 @@ mod tests {
         assert!(heard.is_empty(), "it gives before it cracks");
         assert!(angle(&fall.drawn()) < GIVE_ANGLE + 1e-4);
         let mut seconds = 0.15;
-        while !fall.landed() && seconds < 5.0 {
+        while !fall.done() && seconds < 5.0 {
             fall.advance(1.0 / 90.0, &mut pool, &mut heard);
             seconds += 1.0 / 90.0;
         }
-        assert!(fall.landed(), "down within five seconds");
+        assert!(fall.done(), "down within five seconds");
         assert!(seconds > 1.0, "a 16 m tree pushed softly takes over a second, took {seconds}");
         assert_eq!(heard.iter().map(|noise| noise.phase).collect::<Vec<_>>(), [Phase::Crack, Phase::Thud]);
         let lying = fall.drawn();
@@ -377,11 +400,23 @@ mod tests {
     }
 
     #[test]
+    fn a_log_sinks_from_where_it_lay_until_all_of_it_is_under() {
+        let mut fall = Fall::sinking((0, 0), 7, 1, tree(), 0.0, 2.0);
+        let (mut pool, mut heard) = (Pool::default(), Vec::new());
+        let lay = fall.drawn();
+        assert_eq!(lay.position, [10.0, 2.0, -7.0], "thrown 2 m toward -z");
+        assert!((angle(&lay) - LANDED).abs() < 1e-3 && !fall.done());
+        fall.advance(TREE_SINK_SECONDS + 0.01, &mut pool, &mut heard);
+        assert!(fall.done() && heard.is_empty());
+        assert!(fall.drawn().position[1] < lay.position[1] - tree().crown);
+    }
+
+    #[test]
     fn a_tree_falls_the_way_it_was_felled() {
         // Felled toward -x: a quarter turn of yaw.
         let (mut fall, _) = Fall::new((0, 0), 7, 1, tree(), FRAC_PI_2, 0.3);
         let (mut pool, mut heard) = (Pool::default(), Vec::new());
-        while !fall.landed() {
+        while !fall.done() {
             fall.advance(1.0 / 90.0, &mut pool, &mut heard);
         }
         let lying = fall.drawn();
@@ -397,7 +432,7 @@ mod tests {
         let (mut fall, _) = Fall::new((0, 0), 7, 1, tree(), 0.0, 1.0);
         let (mut pool, mut heard) = (Pool::default(), Vec::new());
         let mut highest: f32 = 0.0;
-        while !fall.landed() {
+        while !fall.done() {
             fall.advance(1.0 / 90.0, &mut pool, &mut heard);
             highest = highest.max(fall.drawn().position[1] - tree().position[1]);
         }

@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import './blanktrees'
 import { Craters, InstancedMesh } from '@ragnarok/engine'
 import { OBJ_LINE, OBJ_TREE } from '@/net/codec'
-import { GROWN_LOG, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_YOUNG_SCALE } from '@/sim/consts'
+import type { FallingTrees } from '@/render/falling'
+import { GROWN_CLEARED, GROWN_LOG, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_SINK_SECONDS, TREE_YOUNG_SCALE } from '@/sim/consts'
 import { Terrain } from '@/sim/terrain'
 import { WorldView, tileKey } from '@/worldview'
 import { decodeManifest, decodeTile, TREE_BUSH, TREE_FLAG, type TileData, type TileRef } from '@/world'
@@ -80,6 +81,28 @@ describe('regrowth', () => {
     const whole = drawnSize(fresh.view, ref, index, 1)!
     expect(drawnSize(view, ref, index, whole)).toBeCloseTo(TREE_YOUNG_SCALE)
     expect(logs(view, ref)).toBe(logs(fresh.view, ref))
+  })
+
+  it('sinks a log into the ground, and shows nothing there in a tile that streams in later', () => {
+    const { view, tiles } = city()
+    const { ref, tile, index } = aTree(tiles)
+    view.attachTile(ref, tile)
+    const before = logs(view, ref)
+    const update = (seconds: number) => (view as unknown as { fallingTrees: FallingTrees }).fallingTrees.update(seconds, { smoke: { spawn: () => {} } })
+    view.destroyed([felled(ref, index)], false)
+    view.regrown([regrown(ref, index, GROWN_CLEARED)])
+    update(TREE_SINK_SECONDS / 2)
+    expect(logs(view, ref)).toBe(before + 1)
+    update(TREE_SINK_SECONDS)
+    expect(logs(view, ref)).toBe(before)
+    expect(drawnSize(view, ref, index, 1)).toBe(0)
+
+    // As someone who joins is told of the trees cleared from a base, before the tile is here.
+    const joiner = city().view
+    joiner.destroyed([felled(ref, index, GROWN_CLEARED)], false)
+    joiner.attachTile(ref, tile)
+    expect(logs(joiner, ref)).toBe(before)
+    expect(drawnSize(joiner, ref, index, 1)).toBe(0)
   })
 
   it('fells a young tree again, as a smaller log', () => {
